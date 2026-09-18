@@ -9,7 +9,7 @@ Pipeline per path
 """
 import numpy as np
 
-from svg_to_lottie import bezier_points, cubic_at, split_n, subdivide
+from svg_to_lottie import bezier_points, cubic_at, split_at, split_n, subdivide
 
 STATIC_TOLERANCE = 0.01  # px; below this a path is exported static
 SHAPE_TOLERANCE = 1.0    # px; allowed error of a deformed segment vs true deformation
@@ -17,6 +17,9 @@ KEY_TOLERANCE = 0.25     # px; allowed error when dropping a keyframe
 MAX_PIECES = 32
 PROBE_EVERY = 6          # frames between error probes
 SAMPLE_T = np.linspace(0, 1, 9)
+HINGE_SAMPLES = 129      # weight samples per segment when looking for hinges
+HINGE_LEVELS = (0.01, 0.99)  # a weight transition starts/ends at these levels
+HINGE_MAX_SPAN = 0.25        # cut only transitions narrower than this (segment param)
 
 
 def bake_frames(motion, step):
@@ -24,13 +27,16 @@ def bake_frames(motion, step):
 
 
 def pieces_for(skin, context, rig, motion):
-    """Split a segment only as much as skinning needs.
+    """Split a segment only as much as skinning needs; returns split parameters.
 
-    Deforming just a segment's control points is exact for a rigid move, but a
-    straight edge crossing the elbow would not bend at all. For each segment,
-    compare (a) points sampled on the rest curve and deformed individually with
-    (b) the curve rebuilt from deformed control points, over several probe
-    frames; split into more pieces until the error is below SHAPE_TOLERANCE.
+    1. Hinges: cut where a bone's weight transition starts and ends along the
+       segment (e.g. the narrow elbow blend), so each outer piece moves rigidly
+       with its bone and only the short transition piece may need more splits.
+    2. Between hinges, deforming just the control points is exact for a rigid
+       move; elsewhere compare (a) points sampled on the rest curve and deformed
+       individually with (b) the curve rebuilt from deformed control points, over
+       several probe frames, and split evenly until the error is below
+       SHAPE_TOLERANCE.
     """
     probes = list(range(0, motion.frames + 1, PROBE_EVERY))
 
@@ -44,11 +50,55 @@ def pieces_for(skin, context, rig, motion):
             worst = max(worst, float(np.linalg.norm(truth - approx, axis=1).max()))
         return worst
 
+    def hinges(curve):
+        """Parameters where some bone's weight leaves 0 or reaches 1 (levels
+        HINGE_LEVELS): cutting there leaves pieces that each follow a fixed set
+        of weights (rigid, no further splits) plus short transition pieces."""
+        ts = np.linspace(0, 1, HINGE_SAMPLES)
+        weights = skin.weight_fn(cubic_at(curve, ts), **context)
+        found = []
+        for bone, w in weights.items():
+            w = np.broadcast_to(w, ts.shape)
+            crossings = {}  # level -> [t]
+            for level in HINGE_LEVELS:
+                crossings[level] = []
+                above = w > level
+                for i in np.flatnonzero(above[1:] != above[:-1]):
+                    lo, hi = ts[i], ts[i + 1]
+                    for _ in range(20):  # bisection on the level crossing
+                        t = (lo + hi) / 2
+                        wt = float(np.broadcast_to(skin.weight_fn(cubic_at(curve, [t]), **context)[bone], (1,))[0])
+                        if (wt > level) == above[i]:
+                            lo = t
+                        else:
+                            hi = t
+                    crossings[level].append((lo + hi) / 2)
+            # only narrow transitions (a hinge like the elbow); wide gradual ones
+            # (the tail) bend smoothly and are handled by the error-based splits
+            low, high = crossings[HINGE_LEVELS[0]], crossings[HINGE_LEVELS[1]]
+            for t in low:
+                if any(abs(t - u) <= HINGE_MAX_SPAN for u in high):
+                    found.append(t)
+            for u in high:
+                if any(abs(u - t) <= HINGE_MAX_SPAN for t in low):
+                    found.append(u)
+        found = sorted(t for t in found if 1e-3 < t < 1 - 1e-3)
+        return [t for i, t in enumerate(found) if i == 0 or t - found[i - 1] > 1e-3]
+
     def fn(curve):
-        for n in range(1, MAX_PIECES + 1):
-            if all(error(piece) <= SHAPE_TOLERANCE for piece in split_n(curve, n)):
-                return n
-        return MAX_PIECES
+        if error(curve) <= SHAPE_TOLERANCE:
+            return []  # this motion barely bends it (e.g. idle's 2 deg arm sway)
+        cuts = hinges(curve)
+        bounds = [0.0] + cuts + [1.0]
+        ts = []
+        for (a, b), piece in zip(zip(bounds, bounds[1:]), split_at(curve, cuts)):
+            for n in range(1, MAX_PIECES + 1):
+                if all(error(q) <= SHAPE_TOLERANCE for q in split_n(piece, n)):
+                    break
+            ts += [a + (b - a) * j / n for j in range(1, n)]
+            if b < 1.0:
+                ts.append(b)
+        return sorted(ts)
 
     return fn
 

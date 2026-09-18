@@ -98,6 +98,17 @@ def split_n(curve, n):
     return pieces
 
 
+def split_at(curve, ts):
+    """Split a cubic at sorted parameters ts (0 < t < 1)."""
+    pieces, rest, done = [], curve, 0.0
+    for t in ts:
+        left, rest = split_cubic(*rest, (t - done) / (1 - done))
+        pieces.append(left)
+        done = t
+    pieces.append(rest)
+    return pieces
+
+
 def cubic_at(curve, t):
     p0, p1, p2, p3 = curve
     t = np.asarray(t, float)[:, None]
@@ -105,7 +116,8 @@ def cubic_at(curve, t):
 
 
 def subdivide(pts, closed, pieces_for):
-    """Split segments into pieces_for(curve) parts each (shape unchanged).
+    """Split segments as pieces_for(curve) says (shape unchanged): a piece count
+    (equal parameter steps) or a sorted list of split parameters.
 
     Needed before skinning: a long straight edge has vertices only at its ends,
     so it cannot bend at a joint in between (e.g. an arm edge spanning the elbow).
@@ -117,7 +129,8 @@ def subdivide(pts, closed, pieces_for):
     for k in range(seg_count):
         a, b = pts[k], pts[(k + 1) % n]
         curve = (a[0], a[2], b[1], b[0])
-        pieces = split_n(curve, max(1, int(pieces_for(curve))))
+        split = pieces_for(curve)
+        pieces = split_at(curve, split) if isinstance(split, list) else split_n(curve, max(1, int(split)))
         for piece in pieces[:-1]:
             out[-1][2] = piece[1]
             out.append([piece[3], piece[2], None])
@@ -195,14 +208,16 @@ LINEJOIN = {"miter": 1, "round": 2, "bevel": 3}  # SVG -> Lottie lj
 
 
 def paint_items(p):
+    """Stroke before fill: within a Lottie group the first style is drawn on top,
+    and SVG paints the stroke over the fill."""
     items = []
-    if p["fill"] is not None:
-        items.append({"ty": "fl", "nm": "fill", "c": static(p["fill"]), "o": static(p["fill_opacity"] * 100),
-                      "r": 2 if p["fill_rule"] == "evenodd" else 1})
     if p["stroke"] is not None:
         items.append({"ty": "st", "nm": "stroke", "c": static(p["stroke"]), "o": static(p["stroke_opacity"] * 100),
                       "w": static(p["stroke_width"]), "lc": LINECAP.get(p["attrs"].get("stroke-linecap"), 1),
                       "lj": LINEJOIN.get(p["attrs"].get("stroke-linejoin"), 1), "ml": 4})
+    if p["fill"] is not None:
+        items.append({"ty": "fl", "nm": "fill", "c": static(p["fill"]), "o": static(p["fill_opacity"] * 100),
+                      "r": 2 if p["fill_rule"] == "evenodd" else 1})
     return items
 
 

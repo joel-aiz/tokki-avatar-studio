@@ -69,7 +69,7 @@ def arm_coverage(label_map):
     return ctx
 
 
-def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.1, shoulder_blend=(0.1, 10.0),
+def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, shoulder_blend=(0.1, 10.0),
                    armpit_tube=(0.08, 4.0)):
     """Weights from a region label map (torso / arm_L / arm_R) instead of distance.
 

@@ -1,7 +1,7 @@
 """Parts that the assets do not have but expressions need, generated from the
-geometry of existing parts: happy "^ ^" eye arcs, eyelids, eye shine, dark
-circles, tear streams + puddle, a sweat drop. Effects are flat fills without
-outlines, like the avatar art.
+geometry of existing parts: happy "^ ^" eye arcs, eyelids, dark circles,
+tear streams, a sweat drop, a tongue. Effects are flat fills without
+outlines, like the avatar art — except the tear streams, which have a white rim.
 
 Each generated part is written to build/generated/<id>.svg (so exporters treat
 it like any other part) and is hidden (opacity 0) unless a motion shows it.
@@ -163,7 +163,8 @@ def sweat_part(eye):
 
 
 # ---------------------------------------------------------------- crying
-STREAM_WAVE = (2.2, 42.0)  # amplitude px, wavelength px of the stream edges
+STREAM_WAVE = (2.5, 40.0)  # amplitude px, wavelength px of the stream edges
+TEAR_EDGE, TEAR_EDGE_WIDTH = "#FFFFFF", 0.1  # white rim on the tear streams (eye radii)
 
 
 def _catmull(points):
@@ -178,101 +179,75 @@ def _catmull(points):
     return out
 
 
-def _stream_d(cx, top, bottom, w_top, w_bottom, phase, side=0, drift=0.0, step=10.0):
-    """A tear stream: round cap under the eye, wavy edges, flat end on the ground.
-    The first 40 px bend `drift` px toward `side` (-1 left, +1 right), like water
-    running over the cheek before it falls."""
+def _stream_d(x, top, bottom, w_top, w_bottom, phase, step=10.0):
+    """A straight tear stream with wavy edges: round cap under the eye, flat end
+    on the ground. The waves fade in over the first 20 px so the cap stays put."""
     amp, wavelength = STREAM_WAVE
     n = max(int((bottom - top) / step), 2)
     ys = np.linspace(top, bottom, n + 1)
     t = (ys - top) / (bottom - top)
-    ramp = np.clip((ys - top) / 20.0, 0, 1)  # the top stays attached under the eye
-    bend = np.clip((ys - top) / 40.0, 0, 1)
-    offset = amp * ramp * np.sin(2 * np.pi * (ys - top) / wavelength + phase) + side * drift * bend * bend * (3 - 2 * bend)
+    wave = amp * np.clip((ys - top) / 20.0, 0, 1) * np.sin(2 * np.pi * (ys - top) / wavelength + phase)
     hw = (w_top + (w_bottom - w_top) * t) / 2
-    left = np.c_[cx + offset - hw, ys]
-    right = np.c_[cx + offset + hw, ys][::-1]
+    left = np.c_[x + wave - hw, ys]
+    right = np.c_[x + wave + hw, ys][::-1]
     xl, xr = left[0][0], right[-1][0]
     return (f"M{xl:.2f} {top:.2f}" + _catmull(left) + f"L{right[0][0]:.2f} {right[0][1]:.2f}" + _catmull(right)
             + f"C{xr:.2f} {top - 1.1 * hw[0]:.2f} {xl:.2f} {top - 1.1 * hw[0]:.2f} {xl:.2f} {top:.2f}Z")
 
 
-def streams_part(eye, canvas, ground_y):
-    """Two tear streams from under the eyes down to the ground (world coords).
-    Morph target "flow" shifts the edge waves by half a wavelength; blending back
-    and forth makes the water wobble. The bone pivots at the top so scale-y grows
-    the streams downward."""
-    circles = eye_circles(eye)
+def streams_part(eye, canvas, ground_y, offset=0.72, width_top=1.15, width_bottom=1.3):
+    """Two straight tear streams with wavy edges from under the eyes down to the
+    ground (world coords). They start under the outer part of each eye (offset in
+    eye radii) so they frame the mouth. Morph target "flow" shifts the waves by
+    half a wavelength; blending back and forth makes the water ripple. The bone
+    pivots at the top so scale-y grows the streams downward.
+    Returns (part, morph targets)."""
     ex, ey = eye["x"], eye["y"]
-    # start under the outer half of each eye and drift outward, so the streams
-    # frame the mouth instead of covering it
     specs = []
-    for i, ((cx, cy), r) in enumerate(circles):
+    for i, ((cx, cy), r) in enumerate(eye_circles(eye)):
         side = -1 if i == 0 else 1
-        specs.append((cx + ex + side * 0.45 * r, cy + ey + 0.8 * r, 0.8 * r, 0.95 * r, side, 0.5 * r))
+        specs.append((cx + ex + side * offset * r, cy + ey + 0.8 * r, width_top * r, width_bottom * r))
 
     def d(phase):
-        return "".join(_stream_d(cx, top, ground_y - 2, wt, wb, phase, side, drift)
-                       for cx, top, wt, wb, side, drift in specs)
-
-    base = {"x": 0.0, "y": 0.0, "width": canvas[0], "height": canvas[1], "z": eye["z"]}
-    pivot = (np.mean([sp[0] for sp in specs]), min(sp[1] for sp in specs))
-    part = write_part("tear_streams", base, f'<path d="{d(0)}" fill="{TEAR_FILL}"/>', "tear_streams", pivot)
+        return "".join(_stream_d(x, top, ground_y - 2, wt, wb, phase) for x, top, wt, wb in specs)
 
     def points(dd):
         return [[bezier_points(b) for b in parse_d(dd)]]
 
+    base = {"x": 0.0, "y": 0.0, "width": canvas[0], "height": canvas[1], "z": eye["z"]}
+    pivot = (float(np.mean([sp[0] for sp in specs])), min(sp[1] for sp in specs))
+    r_mean = float(np.mean([r for _, r in eye_circles(eye)]))
+    markup = (f'<path d="{d(0)}" fill="{TEAR_FILL}" stroke="{TEAR_EDGE}" '
+              f'stroke-width="{TEAR_EDGE_WIDTH * r_mean:.2f}" stroke-linejoin="round"/>')
+    part = write_part("tear_streams", base, markup, "tear_streams", pivot)
     return part, {"flow": (points(d(0)), points(d(np.pi)))}
-
-
-def puddle_part(canvas, center_x, ground_y, width=280.0):
-    """A cloud-edged puddle on the ground; the bone pivots at its bottom center."""
-    base_y = ground_y - 4
-    x0, x1 = center_x - width / 2, center_x + width / 2
-    heights = [12, 18, 14, 20, 13, 17, 12]
-    xs = np.linspace(x0, x1, len(heights) + 1)
-    d = f"M{x0:.2f} {base_y:.2f}"
-    for (a, b), h in zip(zip(xs, xs[1:]), heights):
-        d += f"C{a:.2f} {base_y - 1.3 * h:.2f} {b:.2f} {base_y - 1.3 * h:.2f} {b:.2f} {base_y:.2f}"
-    d += f"C{x1 + 12:.2f} {base_y + 12:.2f} {x0 - 12:.2f} {base_y + 12:.2f} {x0:.2f} {base_y:.2f}Z"
-    base = {"x": 0.0, "y": 0.0, "width": canvas[0], "height": canvas[1], "z": 0}
-    return write_part("puddle", base, f'<path d="{d}" fill="{TEAR_FILL}"/>', "puddle", (center_x, base_y + 6))
-
-
-def shine_part(pupil):
-    """Glossy teary eyes: a big and a small white highlight on each pupil.
-    Uses the pupils bone, so it follows pupil scaling and movement."""
-    markup = ""
-    for (cx, cy), r in eye_circles(pupil):
-        for dx, dy, rr in ((-0.32, -0.32, 0.36), (0.38, 0.36, 0.17)):
-            x, y, q = cx + dx * r, cy + dy * r, rr * r
-            k = 0.5523 * q
-            markup += (f'<path d="M{x + q:.2f} {y:.2f}C{x + q:.2f} {y + k:.2f} {x + k:.2f} {y + q:.2f} {x:.2f} {y + q:.2f}'
-                       f'C{x - k:.2f} {y + q:.2f} {x - q:.2f} {y + k:.2f} {x - q:.2f} {y:.2f}'
-                       f'C{x - q:.2f} {y - k:.2f} {x - k:.2f} {y - q:.2f} {x:.2f} {y - q:.2f}'
-                       f'C{x + k:.2f} {y - q:.2f} {x + q:.2f} {y - k:.2f} {x + q:.2f} {y:.2f}Z" fill="#FFFFFF"/>')
-    return write_part("eye_shine", pupil, markup, "pupils", (0, 0))
 
 
 # ---------------------------------------------------------------- tired
 DARK_CIRCLE_TINT, DARK_CIRCLE_AMOUNT = "#6B4A7A", 0.5
 
 
-def dark_circles_part(eye, face):
-    """Crescents under the eyes in a darker, purplish skin color. Sits behind the
-    eye whites (their bottom edge covers the crescent's top) and behind the
-    lenses, so it is tinted like the face around it."""
+def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):
+    """Shadows wrapping the lower half of each eye: a band hugging the eye edge
+    from one side, around the bottom, to the other (angles in degrees, y down,
+    90 = bottom), thickest under the eye and tapering to the ends. It stays
+    within `1 + thickness` eye radii, clear of the mouth below. Drawn in a darker,
+    purplish skin color behind the eye whites (they cover the inner edge) and
+    behind the lenses, so it is tinted like the face around it."""
     skin = first_fill(ROOT / face["svg"])
     c = lambda h: np.array([int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], float)
     rgb = c(skin) + DARK_CIRCLE_AMOUNT * (c(DARK_CIRCLE_TINT) - c(skin))
     color = "#" + "".join(f"{int(round(v)):02X}" for v in rgb)
+    a0, a1 = np.radians(span[0]), np.radians(span[1])
+    angles = np.linspace(a0, a1, 15)
+    taper = np.sin(np.pi * (angles - a0) / (a1 - a0)) ** 0.7
     d = ""
     for (cx, cy), r in eye_circles(eye):
-        # visible band: from the eye bottom (1.0 r) down to ~1.5 r below the center
-        w, a, b, k = 0.9 * r, 0.7 * r, 1.8 * r, 1.0 * r
-        d += (f"M{cx - w:.2f} {cy + a:.2f}C{cx - 0.6 * w:.2f} {cy + b:.2f} {cx + 0.6 * w:.2f} {cy + b:.2f} "
-              f"{cx + w:.2f} {cy + a:.2f}C{cx + 0.5 * w:.2f} {cy + k:.2f} {cx - 0.5 * w:.2f} {cy + k:.2f} "
-              f"{cx - w:.2f} {cy + a:.2f}Z")
+        inner_r = 0.95 * r  # just inside the eye edge: no gap, the eye white covers it
+        outer = [(cx + (inner_r + thickness * r * k) * np.cos(a), cy + (inner_r + thickness * r * k) * np.sin(a))
+                 for a, k in zip(angles, taper)]
+        inner = [(cx + inner_r * np.cos(a), cy + inner_r * np.sin(a)) for a in angles[::-1]]
+        d += f"M{outer[0][0]:.2f} {outer[0][1]:.2f}" + _catmull(outer) + _catmull(inner) + "Z"
     return write_part("dark_circles", eye, f'<path d="{d}" fill="{color}"/>', "head", (0, 0))
 
 

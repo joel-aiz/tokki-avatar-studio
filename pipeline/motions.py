@@ -6,6 +6,7 @@ from rig_model import EASE_IN_OUT as EASE, LINEAR, BoneMotion, Motion, Track
 TAIL_SAMPLE_STEP = 2
 ANGER_RED = "#FF3B2F"
 MOUTH_DARK = "#2A1414"  # inside of a wide open mouth
+FEAR_PURPLE = "#8A63C8"
 
 
 def idle(fps=30, frames=90):
@@ -182,9 +183,8 @@ def angry(fps=30, frames=60):
 
 
 def cry(fps=30, frames=90):
-    """3 s of wailing: big glossy eyes under sad lids, an open oval mouth, two tear
-    streams gush from under the eyes down to the ground and wobble as they flow,
-    a puddle spreads at the feet, sobbing, tail droops."""
+    """3 s of wailing: sad lids, an open oval mouth, two wide tear streams with
+    rippling wavy edges pour straight down to the ground, sobbing, tail droops."""
     m = Motion("cry", fps, frames)
     on, off = 8, 80
     m.opacity["teeth"] = fade_out(1, frames - 1, frames)
@@ -192,23 +192,16 @@ def cry(fps=30, frames=90):
     m.morphs["lids"] = {"sad": hold(on, off, frames, 1, 0)}
     wail = [(0, 0), (on, 1)] + [(t, 0.8 if i % 2 == 0 else 1) for i, t in enumerate(range(20, off, 10))]
     m.morphs["mouth"] = {"wail": Track(wail + [(off, 1), (frames, 0)])}
-    # glossy, teary eyes: bigger pupils with white highlights
-    m.morphs["eye_pupil"] = {"big": hold(on, off, frames, 1, 0)}
-    m.opacity["eye_shine"] = show(on - 2, off + 4, frames)
-    # tear streams grow down from the eyes (bone pivots at the top), then keep flowing
+    # the streams grow down from the eyes (bone pivots at the top), fade at the end
     m.opacity["tear_streams"] = show(6, off + 5, frames)
     m.bones["tear_streams"] = BoneMotion(scale=Track(
-        [(0, [100, 1]), (6, [100, 1]), (24, [100, 100]), (frames, [100, 100])],
+        [(0, [100, 1]), (6, [100, 1]), (22, [100, 100]), (frames, [100, 100])],
         [LINEAR, (0.4, 0.0, 1.0, 1.0), LINEAR]))
+    # the wavy edges ripple: blend back and forth between two wave phases
     flow = [(0, 0)] + [(t, (i + 1) % 2) for i, t in enumerate(range(6, frames, 6))]
     if flow[-1][0] != frames:
         flow.append((frames, 0))
     m.morphs["tear_streams"] = {"flow": Track(flow, [LINEAR] * (len(flow) - 1))}
-    # puddle spreads once the streams reach the ground, wobbles a little
-    m.opacity["puddle"] = show(20, off + 6, frames)
-    m.bones["puddle"] = BoneMotion(scale=Track(
-        [(0, [2, 2]), (20, [2, 2]), (36, [100, 100]), (44, [104, 95]), (52, [100, 100]), (60, [104, 95]),
-         (68, [100, 100]), (off, [100, 100]), (88, [2, 2]), (frames, [2, 2])]))
     sob = [(0, [100, 100]), (on, [100, 100])]
     for t in range(on + 6, off - 4, 10):
         sob += [(t, [100, 98.5]), (t + 4, [100, 100])]
@@ -270,6 +263,10 @@ def scared(fps=30, frames=60):
     trembling, head pulls back, the halo jumps, tail tucked, free arm raised."""
     m = Motion("scared", fps, frames)
     on, off = 6, 50
+    # the face goes purple when the fright hits and stays so until the face relaxes
+    pale = hold(on, off, frames, 0.4, 0)
+    m.tints["skin"] = (FEAR_PURPLE, pale)
+    m.tints["skin_shade"] = (FEAR_PURPLE, pale)
     m.bones["eyes"] = BoneMotion(scale=hold(on, off, frames, [112, 118], [100, 100]))
     m.morphs["eye_pupil"] = {"small": hold(on, off, frames, 1, 0)}
     m.morphs["mouth"] = {"gasp": hold(on, off, frames, 1, 0)}
@@ -287,26 +284,44 @@ def scared(fps=30, frames=60):
     return m
 
 
+def shake(start, end, frames, amp, step=2):
+    """Violent trembling: a new random-looking offset every `step` frames (x and y)."""
+    pattern = [(1, -0.6), (-0.8, 0.9), (0.7, 0.5), (-1, -0.7), (0.4, -1), (-0.5, 0.6)]
+    keys = [(0, [0, 0]), (start, [0, 0])]
+    for i, t in enumerate(range(start + step, end, step)):
+        dx, dy = pattern[i % len(pattern)]
+        keys.append((t, [dx * amp, dy * amp]))
+    keys += [(end, [0, 0]), (frames, [0, 0])]
+    return Track(keys, [LINEAR] * (len(keys) - 1))
+
+
 def surprised(fps=30, frames=60):
-    """Sudden shock: a tall dark open mouth with a tongue, wide eyes with tiny
-    pupils flicking to the side, a jump, halo pops up, both forearms fly up,
-    tail bristles. Fast in (5 frames), hold, settle back."""
+    """Sudden shock: a tall dark open mouth with a tongue, wide trembling eyes
+    with tiny pupils flicking to the side, a jump, halo pops up, both forearms
+    fly up, tail bristles.
+
+    The mouth switches crisply in `switch` frames: shape and color share the
+    same keys, the teeth and the tongue are cut (no fades), and the tongue only
+    shows while the mouth is fully open — otherwise it would hang outside the
+    shrinking mouth and look like an afterimage."""
     m = Motion("surprised", fps, frames)
-    on, off = 5, 45
-    snap = (0.2, 0.0, 0.2, 1.0)  # fast start, soft landing
-    m.opacity["teeth"] = fade_out(1, frames - 1, frames, fade=3)
-    m.morphs["mouth"] = {"shock": Track([(0, 0), (on, 1), (off, 1), (frames - 2, 0), (frames, 0)],
-                                        [snap, EASE, EASE, LINEAR])}
-    m.tints["mouth"] = (MOUTH_DARK, Track([(0, 0), (on, 0.85), (off, 0.85), (frames - 4, 0), (frames, 0)],
-                                          [snap, EASE, EASE, LINEAR]))
-    m.opacity["tongue"] = show(3, frames - 6, frames)
-    m.bones["tongue"] = BoneMotion(scale=Track([(0, [100, 20]), (3, [100, 20]), (on + 2, [100, 100]),
-                                                (off, [100, 100]), (frames - 6, [100, 20]), (frames, [100, 20])]))
-    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [118, 112]), (off, [118, 112]),
-                                              (frames, [100, 100])], [snap, EASE, EASE]))
+    on, off, switch = 4, 46, 3
+    shut = off + switch
+    cut = [LINEAR] * 5
+    mouth_keys = [(0, 0), (1, 0), (1 + switch, 1), (off, 1), (shut, 0), (frames, 0)]
+    m.morphs["mouth"] = {"shock": Track(mouth_keys, cut)}
+    m.tints["mouth"] = (MOUTH_DARK, Track([(t, 0.85 * w) for t, w in mouth_keys], cut))
+    m.opacity["teeth"] = Track([(0, 100), (1, 100), (2, 0), (shut - 1, 0), (shut, 100), (frames, 100)], cut)
+    m.opacity["tongue"] = Track([(0, 0), (1 + switch, 0), (2 + switch, 100), (off - 1, 100), (off, 0),
+                                 (frames, 0)], cut)
+    m.bones["eyes"] = BoneMotion(
+        scale=Track([(0, [100, 100]), (on, [118, 112]), (off, [118, 112]), (frames, [100, 100])],
+                    [(0.2, 0.0, 0.2, 1.0), EASE, EASE]),
+        translate=shake(on + 2, off, frames, 2.2))
     m.morphs["eye_pupil"] = {"small": hold(on, off, frames, 0.82, 0)}  # ~55% size
     m.bones["pupils"] = BoneMotion(
         translate=Track([(0, [0, 0]), (on, [0, 0]), (12, [7, -1]), (off, [7, -1]), (frames, [0, 0])]))
+    snap = (0.2, 0.0, 0.2, 1.0)  # fast start, soft landing
     # jump: up fast, land, settle
     m.bones["root"] = BoneMotion(translate=Track([(0, [0, 0]), (4, [0, -10]), (9, [0, 0]), (frames, [0, 0])],
                                                  [snap, (0.5, 0.0, 1.0, 1.0), EASE]))
@@ -317,7 +332,7 @@ def surprised(fps=30, frames=60):
     m.bones["forearm_L"] = BoneMotion(rotate=Track([(0, 0), (on, 35), (off, 35), (frames, 0)], [snap, EASE, EASE]))
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (on, -16), (off, -16), (frames, 0)], [snap, EASE, EASE]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (on + 2, -14), (off, -14), (frames, 0)], [snap, EASE, EASE]))
-    m.check_frames = [0, 3, 6, 20, 40, 55]
+    m.check_frames = [0, 2, 3, 5, 20, 21, 47, 48, 55]
     return m
 
 

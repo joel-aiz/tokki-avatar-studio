@@ -19,8 +19,8 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from generated import (dark_circles_part, eye_arcs_part, first_fill, lids_part, puddle_part, shine_part,
-                       streams_part, sweat_part, tongue_part)
+from generated import (dark_circles_part, eye_arcs_part, first_fill, lids_part, streams_part, sweat_part,
+                       tongue_part)
 from morph import mouth_arch_target, mouth_bend_target, mouth_open_target, scale_each_target
 from raster import part_mask, row_runs
 from rig_model import Bone, Rig, Skin
@@ -255,18 +255,13 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     if "eye" in parts:
         eye, pupil = parts["eye"], parts.get("eye_pupil")
         index_of = lambda name: next(i for i, p in enumerate(ordered) if p["name"] == name)
-        # arcs, lids, eye shine: in front of the pupils, behind the glasses so the lenses tint them
-        # (front-to-back after insertion: arcs, lids, shine, pupils)
+        # arcs and lids: in front of the pupils, behind the glasses so the lenses tint them
         behind_lens = "eye_pupil" if pupil else "eye"
         arcs = eye_arcs_part(eye, pupil)
         lids, morph_targets["lids"] = lids_part(eye, parts["face"], pupil)
         generated = [arcs, lids]
         ordered.insert(index_of(behind_lens), arcs)
         ordered.insert(index_of(behind_lens), lids)
-        if pupil:
-            shine = shine_part(pupil)
-            ordered.insert(index_of(behind_lens), shine)
-            generated.append(shine)
         # dark circles: right behind the eye whites, in front of the face
         circles = dark_circles_part(eye, parts["face"])
         ordered.insert(index_of("eye") + 1, circles)
@@ -277,18 +272,13 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                     if p["name"] in masks and p["name"] not in EYE_PARTS and (masks[p["name"]] & masks["eye"]).any()]
         streams, morph_targets["tear_streams"] = streams_part(eye, canvas, float(geo["bottom_y"]))
         ordered.insert(index_of(covering[0]) if covering else 0, streams)
-        # puddle: on the ground in front of the outfit/feet, behind props
-        feet = next((p["name"] for p in ordered if p.get("role") == "outfit"), BODY_PART)
-        puddle = puddle_part(canvas, geo["torso_x"], float(geo["bottom_y"]))
-        ordered.insert(index_of(feet), puddle)
         sweat = sweat_part(eye)
         ordered.insert(0, sweat)  # frontmost
-        generated += [streams, puddle, sweat]
+        generated += [streams, sweat]
         known = {b.name for b in bones}
         for g in generated:
             if g["bone"] not in known:
-                parent = "root" if g["name"] == "puddle" else "head"
-                bones.append(Bone(g["bone"], tuple(g["pivot"]), parent))
+                bones.append(Bone(g["bone"], tuple(g["pivot"]), "head"))
                 known.add(g["bone"])
             report[g["name"]] = {"role": g["role"], "bone": g["bone"]}
     if MOUTH_PART in parts:
@@ -322,7 +312,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             "smile": mouth_open_target(mouth_paths, width_scale=1.2, depth=24.0, corner=0.97),  # wide grin
             "gasp": mouth_open_target(mouth_paths, width_scale=0.6, depth=24.0, corner=0.6),    # round "O"
             "frown": mouth_bend_target(mouth_paths, bend=7.0, width_scale=0.85),                # corners down
-            "wail": mouth_open_target(mouth_paths, width_scale=0.75, depth=22.0, corner=0.85,
+            "wail": mouth_open_target(mouth_paths, width_scale=0.55, depth=22.0, corner=0.85,
                                       top_arch=6.0),                                            # crying oval
             "shock": mouth_arch_target(mouth_paths, **SHOCK_MOUTH),                             # surprised
         }
