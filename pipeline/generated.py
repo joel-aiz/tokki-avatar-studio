@@ -1,6 +1,7 @@
 """Parts that the assets do not have but expressions need, generated from the
 geometry of existing parts: happy "^ ^" eye arcs, eyelids, dark circles,
-welling tears, falling tear drops, a sweat drop, heart eyes, a tongue. Effects are flat fills
+welling tears, falling tear drops, a sweat drop, heart eyes, spiral eyes,
+a bored scribble, dizzy stars, a tongue. Effects are flat fills
 without outlines, like the avatar art.
 
 Each generated part is written to build/generated/<id>.svg (so exporters treat
@@ -24,6 +25,7 @@ LID_SHAPES = {
     "tired": (0.75, 0.75),    # flat, almost shut (droopy = partial weight)
     "angry": (-0.85, -0.05),  # inner corner down
     "sad": (-0.10, -0.80),    # outer corner down
+    "bored": (-0.05, -0.2),   # half shut, almost flat
 }
 LID_REST = -1.05              # just above the eye: nothing covered
 LID_LINE_RADIUS = 0.9         # the lid line stays within this fraction of the eye radius
@@ -313,6 +315,125 @@ def heart_eyes_parts(eye, pupil):
         pid = f"heart_eye_{i}"
         parts.append(write_part(pid, pupil, _heart_markup(cx, cy, s), pid, (pupil["x"] + cx, pupil["y"] + cy)))
     return parts
+
+
+# ---------------------------------------------------------------- bored / dizzy
+SCRIBBLE_STROKE = "#6B7BA0"
+STAR_FILL = "#FFC934"  # warmer than the halo so the stars stand out against it
+SPIRAL = (0.78, 2.4, 0.15)  # radius, turns, stroke width (eye radii)
+
+
+def spiral_eyes_parts(eye, pupil):
+    """One spiral per eye, centered in the eye, in the pupil color and behind the
+    glasses (the lenses tint it like the pupils). Each has its own bone pivoting
+    on its center so it can spin."""
+    color = first_fill(ROOT / pupil["svg"]) if pupil else "black"
+    R, turns, width = SPIRAL
+    parts = []
+    for i, ((cx, cy), r) in enumerate(eye_circles(eye)):
+        t = np.linspace(0, 1, 40)
+        a = 2 * np.pi * turns * t
+        rad = r * R * (0.08 + 0.92 * t)
+        pts = np.c_[cx + rad * np.cos(a), cy + rad * np.sin(a)]
+        d = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}" + _catmull(pts)
+        pid = f"spiral_{i}"
+        markup = (f'<path d="{d}" stroke="{color}" stroke-width="{width * r:.2f}" stroke-linecap="round" '
+                  f'stroke-linejoin="round"/>')
+        parts.append(write_part(pid, eye, markup, pid, (eye["x"] + cx, eye["y"] + cy)))
+    return parts
+
+
+def scribble_part(eye, anchor, canvas):
+    """A gray coiled scribble floating beside the head (boredom), a loose coil
+    that winds down and ends in a short tail. `anchor`: the world point it hangs
+    around (right of the head item). Sizes from the eye radius."""
+    r = float(np.mean([rr for _, rr in eye_circles(eye)]))
+    ax, ay = anchor
+    t = np.linspace(0, 1, 48)
+    a = np.pi * (0.9 + 2 * 2.2 * t)
+    rad = r * (0.95 - 0.45 * t)
+    pts = np.c_[ax + 1.1 * rad * np.cos(a), ay + 1.6 * r * t + 0.55 * rad * np.sin(a)]
+    tail = pts[-1] + np.array([-0.5 * r, 0.5 * r])
+    d = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}" + _catmull(np.vstack([pts, tail]))
+    markup = (f'<path d="{d}" stroke="{SCRIBBLE_STROKE}" stroke-width="{0.16 * r:.2f}" stroke-linecap="round" '
+              f'stroke-linejoin="round"/>')
+    base = {"x": 0.0, "y": 0.0, "width": canvas[0], "height": canvas[1], "z": eye["z"]}
+    return write_part("scribble", base, markup, "scribble", (ax, ay + 0.8 * r))
+
+
+def _star_d(x, y, R, k=0.48):
+    """Five-point star, point up, outer radius R."""
+    pts = []
+    for i in range(10):
+        a = -np.pi / 2 + i * np.pi / 5
+        rr = R if i % 2 == 0 else k * R
+        pts.append((x + rr * np.cos(a), y + rr * np.sin(a)))
+    return "M" + "L".join(f"{px:.2f} {py:.2f}" for px, py in pts) + "Z"
+
+
+def star_parts(eye, center, canvas, n=2, color=STAR_FILL):
+    """Stars for a dizzy orbit, all drawn at `center` (world; the halo's center):
+    the motion moves each one around it. Rounded corners via a same-color stroke."""
+    r = float(np.mean([rr for _, rr in eye_circles(eye)]))
+    cx, cy = center
+    base = {"x": 0.0, "y": 0.0, "width": canvas[0], "height": canvas[1], "z": eye["z"]}
+    return [write_part(f"star_{i}", base,
+                       f'<path d="{_star_d(cx, cy, 0.8 * r)}" fill="{color}" stroke="{color}" '
+                       f'stroke-width="{0.12 * r:.2f}" stroke-linejoin="round"/>', f"star_{i}", (cx, cy))
+            for i in range(n)]
+
+
+DROOL_REST = (7.0, 2.6, 3.8, 0.0)     # hanging length, neck half-width, bulb radius, sideways bend (px)
+DROOL_LONG = (20.0, 1.7, 5.0, 1.8)    # stretched by gravity just before the drop falls
+DROOL_FLARE = (7.0, 3.0)              # spread along the lip toward the mouth's middle, toward the corner (px)
+
+
+def _drool_ds(x, top, inside, shape):
+    """d strings (drool, shine) for a strand hanging from (x, top + inside): a
+    root hidden inside the mouth that spreads along the lip as it comes out
+    (DROOL_FLARE: mostly toward the middle, following the lip's rise to the
+    corner), a neck that thins and bends a little
+    sideways, and a round bulb at the end with a shine. Same vertices for every
+    shape, so shapes blend."""
+    length, neck, rb, bend = shape
+    root = top + inside                       # where it leaves the lip
+    yb = root + length                        # bulb center
+    xb = x + bend
+    k = 0.7 * rb
+    fl, fr = DROOL_FLARE
+    pts = [(x - fl, top), (x - fl, root + 1.5), (x - 0.4 * fl - neck, root + 3.0),
+           (x - neck - 0.4 * bend, root + 0.45 * length), (xb - 0.8 * neck - 0.3 * rb, yb - 1.2 * rb),
+           (xb - rb, yb), (xb - k, yb + k), (xb, yb + rb), (xb + k, yb + k), (xb + rb, yb),
+           (xb + 0.8 * neck + 0.3 * rb, yb - 1.2 * rb), (x + neck + 0.2 * bend, root + 0.45 * length),
+           (x + 0.4 * fr + neck, root + 1.5), (x + fr, root - 0.5), (x + fr, top)]
+    drool = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}" + _catmull(pts) + "Z"
+    return drool, _circle_d(xb - 0.4 * rb, yb - 0.25 * rb, 0.22 * rb)
+
+
+def drool_part(mouth, corner, inside=6.0):
+    """Drool at the mouth corner (mouth-local point on the lip edge), in the blue
+    of the sweat and tear drops, drawn behind the mouth so its root is hidden.
+    Morph target "drip" stretches it (thinner neck, heavier bulb) the way
+    gravity pulls drool down; a separate drop part falls from the bulb.
+    Returns (part, morph targets, drop part)."""
+    x, y = corner
+    top = y - inside
+    rest = _drool_ds(x, top, inside, DROOL_REST)
+    long = _drool_ds(x, top, inside, DROOL_LONG)
+    markup = f'<path d="{rest[0]}" fill="{SWEAT_FILL}"/><path d="{rest[1]}" fill="white"/>'
+    part = write_part("drool", mouth, markup, "drool", (mouth["x"] + x, mouth["y"] + y))
+
+    length, _, rb, bend = DROOL_LONG
+    bx, by = x + bend, y + length
+    drop = write_part("drool_drop", mouth,
+                      f'<path d="{_circle_d(bx, by, 0.9 * rb)}" fill="{SWEAT_FILL}"/>'
+                      f'<path d="{_circle_d(bx - 0.35 * rb, by - 0.25 * rb, 0.2 * rb)}" fill="white"/>',
+                      "drool_drop", (mouth["x"] + bx, mouth["y"] + by))
+
+    def points(ds):
+        return [[bezier_points(b) for b in parse_d(d)] for d in ds]
+
+    return part, {"drip": (points(rest), points(long))}, drop
 
 
 # ---------------------------------------------------------------- tired

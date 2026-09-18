@@ -19,8 +19,9 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from generated import (dark_circles_part, drops_part, eye_arcs_part, eye_circles, first_fill, gloom_part,
-                       heart_eyes_parts, lids_part, pool_part, shine_part, sweat_part, tongue_part)
+from generated import (dark_circles_part, drool_part, drops_part, eye_arcs_part, eye_circles, first_fill,
+                       gloom_part, heart_eyes_parts, lids_part, pool_part, scribble_part, shine_part,
+                       spiral_eyes_parts, star_parts, sweat_part, tongue_part)
 from morph import mouth_arch_target, mouth_bend_target, mouth_open_target, scale_each_target
 from raster import part_mask, row_runs
 from rig_model import Bone, Rig, Skin
@@ -33,6 +34,8 @@ HEAD_PARTS = {"face", "earL", "earR", "nose", "teeth", "core_hair", "back_hair"}
 MOUTH_PART = "mouth"     # own bone + morph targets; teeth stay on the head as the upper teeth
 CHEEK_PART = "facedeco"  # blush; own bone so it can rise with a smile
 SHOCK_MOUTH = {"width_scale": 0.7, "depth": 30.0, "arch": 10.0}  # tall surprised mouth (+ tongue)
+WOOZY_MOUTH = {"width_scale": 1.0, "depth": 30.0, "corner": 0.9, "tilt": -4.0}  # dizzy, smooth and crooked (+ drool)
+DROOL_AT = 0.9  # where the drool leaves the dizzy mouth's bottom edge (-1 left .. 1 right corner): the right corner
 EYE_PARTS = {"eye", "eye_pupil"}
 BODY_PART = "body"
 OUTFIT_OVERLAP = 0.6
@@ -292,9 +295,26 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             for heart in heart_eyes_parts(eye, pupil):
                 ordered.insert(slot, heart)
                 generated.append(heart)
+        # spiral eyes: in place of the pupils, behind the glasses so the lenses tint them
+        for spiral in spiral_eyes_parts(eye, pupil):
+            ordered.insert(index_of(behind_lens), spiral)
+            generated.append(spiral)
         sweat = sweat_part(eye)
         ordered.insert(0, sweat)  # frontmost
         generated.append(sweat)
+        # floating effects over the head: a scribble right of the head item, stars around it
+        if "headitem" in parts:
+            hb = bbox(masks["headitem"])
+            halo = ((hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2)
+            anchor = (hb[2] + 0.3 * (hb[2] - hb[0]), halo[1] + 0.25 * (hb[2] - hb[0]))
+            stars = star_parts(eye, halo, canvas)
+        else:
+            eb = bbox(masks["eye"])
+            anchor, stars = (eb[2] + 60, eb[1] - 120), []
+        scribble = scribble_part(eye, anchor, canvas)
+        for g in [scribble] + stars:
+            ordered.insert(0, g)
+            generated.append(g)
         known = {b.name for b in bones}
         for g in generated:
             if g["bone"] not in known:
@@ -307,6 +327,19 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), tongue)
         bones.append(Bone("tongue", tuple(tongue["pivot"]), "mouth"))
         report["tongue"] = {"role": tongue["role"], "bone": "tongue"}
+        # drool from the right side of the dizzy mouth's bottom edge: behind the
+        # mouth, so it only shows below the lip
+        _, woozy = mouth_open_target(load_svg_paths(ROOT / parts[MOUTH_PART]["svg"]), **WOOZY_MOUTH)
+        v = np.concatenate([s[:, 0] for p in woozy for s in p])
+        x = (v[:, 0].min() + v[:, 0].max()) / 2 + DROOL_AT * (v[:, 0].max() - v[:, 0].min()) / 2
+        near = v[np.abs(v[:, 0] - x) < 2.0]
+        drool, morph_targets["drool"], drop = drool_part(parts[MOUTH_PART], (x, near[:, 1].max()))
+        behind_mouth = next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART) + 1
+        ordered.insert(behind_mouth, drop)
+        ordered.insert(behind_mouth, drool)
+        for g in (drool, drop):
+            bones.append(Bone(g["name"], tuple(g["pivot"]), "mouth"))
+            report[g["name"]] = {"role": g["role"], "bone": g["name"]}
     rig = Rig(bones, ordered, skins)
     rig.geometry = geo
     rig.labels = labels
@@ -338,6 +371,9 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             "wail": mouth_open_target(mouth_paths, width_scale=0.55, depth=22.0, corner=0.85,
                                       top_arch=6.0),                                            # crying oval
             "shock": mouth_arch_target(mouth_paths, **SHOCK_MOUTH),                             # surprised
+            "meh": mouth_open_target(mouth_paths, width_scale=0.82, depth=19.0, corner=0.88,
+                                     tilt=3.0, wave=(1.5, 3)),                                  # bored
+            "woozy": mouth_open_target(mouth_paths, **WOOZY_MOUTH),                             # dizzy
         }
     return rig, canvas
 

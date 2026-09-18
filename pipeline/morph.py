@@ -38,14 +38,16 @@ def mouth_bend_target(paths, bend=7.0, width_scale=0.85):
     return rest, target
 
 
-def mouth_open_target(paths, width_scale=1.0, depth=36.0, corner=0.92, top_arch=0.0):
+def mouth_open_target(paths, width_scale=1.0, depth=36.0, corner=0.92, top_arch=0.0, tilt=0.0, wave=(0.0, 0)):
     """Rest shape + an open, round mouth for a flat mouth bar.
 
     The bottom edge becomes a half-ellipse: a point at relative height v (0 top,
     1 bottom) and relative x u (-1..1) moves to y = v * depth * sqrt(1 - (corner*u)^2).
     The top edge stays flat under the upper teeth, unless top_arch > 0 lifts its
     middle by that many px (an oval, for a wailing mouth with the teeth hidden).
-    Returns (rest, target): per path, per subpath (N, 3, 2) arrays.
+    The bottom edge can also slant (tilt px: the screen-right corner rises) and
+    wobble (wave = (amplitude px, half-waves across the mouth)) for a crooked,
+    uneasy mouth. Returns (rest, target): per path, per subpath (N, 3, 2) arrays.
     """
     rest, (x0, y0, x1, y1) = subdivided_rest(paths)
     cx, hw, h = (x0 + x1) / 2, (x1 - x0) / 2, max(y1 - y0, 1e-6)
@@ -56,6 +58,7 @@ def mouth_open_target(paths, width_scale=1.0, depth=36.0, corner=0.92, top_arch=
         x = cx + (q[:, 0] - cx) * width_scale
         roundness = np.sqrt(np.clip(1 - (corner * u) ** 2, 0, None))
         y = y0 + v * depth * roundness - (1 - v) * top_arch * roundness
+        y += v * roundness * (wave[0] * np.sin(wave[1] * np.pi * (u + 1) / 2) - tilt * u)
         return np.stack([x, y], axis=1)
 
     target = [[field(s.reshape(-1, 2)).reshape(s.shape) for s in p] for p in rest]

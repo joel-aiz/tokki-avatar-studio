@@ -264,6 +264,116 @@ def love(fps=30, frames=90):
     return m
 
 
+def bored(fps=30, frames=90):
+    """3 s of boredom: half-shut flat lids, pupils drifting lazily low, a small
+    crooked open mouth, one slow heavy blink, a sigh, the head tilted and
+    sagging, a gray scribble floating beside the head, tail flat."""
+    m = Motion("bored", fps, frames)
+    on, off = 10, 80
+    m.opacity["lids"] = show(2, frames - 3, frames)
+    m.morphs["lids"] = {"bored": hold(on, off, frames, 1, 0)}
+    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (38, [100, 100]), (44, [100, 10]),
+                                              (48, [100, 10]), (55, [100, 100]), (frames, [100, 100])]))
+    m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [-3, 3]), (36, [-3, 3]), (60, [3, 3]),
+                                                    (off, [3, 3]), (frames, [0, 0])]))
+    # the mouth hangs a little open, then opens more for a sigh (inhale, long exhale)
+    m.morphs["mouth"] = {"meh": Track([(0, 0), (on, 0.75), (58, 0.75), (63, 1), (72, 0.7), (off, 0.75),
+                                       (frames, 0)])}
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (58, [100, 100]), (63, [100, 101.5]),
+                                              (74, [100, 98.8]), (off, [100, 100]), (frames, [100, 100])]))
+    m.bones["head"] = BoneMotion(rotate=hold(on + 4, off, frames, 5, 0),
+                                 translate=hold(on + 4, off, frames, [0, 2], [0, 0]))
+    # the scribble pops in, wobbles and bobs lazily, and pops out
+    m.opacity["scribble"] = show(8, off + 5, frames)
+    m.bones["scribble"] = BoneMotion(
+        scale=Track([(0, [0, 0]), (8, [0, 0]), (14, [110, 110]), (18, [100, 100]), (off, [100, 100]),
+                     (off + 5, [0, 0]), (frames, [0, 0])]),
+        rotate=Track([(0, 0), (14, 0), (34, 7), (54, -5), (74, 6), (frames, 0)]),
+        translate=Track([(0, [0, 0]), (14, [0, 0]), (34, [0, -3]), (54, [0, 2]), (74, [0, -2]), (frames, [0, 0])]))
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (on, 8), (45, 5), (off, 8), (frames, 0)]))
+    m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (on, 10), (50, 6), (off, 10), (frames, 0)]))
+    m.check_frames = [0, 10, 30, 46, 64, 86]
+    return m
+
+
+DIZZY_ORBIT = (125, 24, 30)  # stars' orbit around the halo: x, y radius (px), frames per turn
+
+
+def dizzy(fps=30, frames=90):
+    """3 s dizzy: spinning spiral eyes, a wobbly crooked open mouth with drool,
+    stars circling the halo, the head and body sway around in circles, tail limp."""
+    m = Motion("dizzy", fps, frames)
+    on, off = 8, 80
+
+    def env(f):
+        """0 -> 1 around `on`, 1 -> 0 around `off` (smoothstep), for the sways."""
+        a = min(max((f - on + 6) / 10, 0), 1) * min(max((off + 4 - f) / 10, 0), 1)
+        return a * a * (3 - 2 * a)
+
+    # spiral eyes replace the pupils: pop in and spin
+    swap, gone = 6, off + 3
+    m.opacity["eye_pupil"] = Track([(0, 100), (swap, 100), (swap + 1, 0), (gone, 0), (gone + 1, 100),
+                                    (frames, 100)], [LINEAR] * 5)
+    for i in range(2):
+        m.opacity[f"spiral_{i}"] = show(swap + 1, gone, frames)
+        m.bones[f"spiral_{i}"] = BoneMotion(
+            scale=Track([(0, [40, 40]), (swap, [40, 40]), (swap + 5, [100, 100]), (frames, [100, 100])]),
+            rotate=Track([(0, 0), (swap, 0), (gone, -1440), (frames, -1440)], [LINEAR] * 3))
+    # mouth: crooked and open, wobbling; darker inside
+    wob = [(0, 0), (on, 0.9)] + [(t, 0.75 if i % 2 == 0 else 1) for i, t in enumerate(range(on + 8, off, 8))]
+    m.morphs["mouth"] = {"woozy": Track(wob + [(off, 0.9), (frames, 0)])}
+    m.tints["mouth"] = (MOUTH_DARK, hold(on, off, frames, 0.3, 0))
+    # head and body sway around in circles
+    turn = 2 * math.pi / 40
+    m.bones["head"] = BoneMotion(
+        rotate=Track.sampled(lambda f: 5 * env(f) * math.sin(turn * (f - on)), frames, TAIL_SAMPLE_STEP),
+        translate=Track.sampled(lambda f: [3 * env(f) * math.cos(turn * (f - on)) - 3 * env(f),
+                                           2 * env(f) * math.sin(turn * (f - on))], frames, TAIL_SAMPLE_STEP))
+    # drool: a bulb gathers at the mouth corner and slowly sags (morph "drip"),
+    # a drop breaks off and falls, the strand springs back up; twice. It swings
+    # a little with the sway.
+    m.opacity["drool"] = show(on + 2, off + 4, frames)
+    drip, releases, t = [(0, 0), (on + 2, 0), (on + 8, 0.3)], [], on + 8
+    while t + 30 <= off - 4:
+        drip += [(t + 22, 1.0), (t + 25, 0.15), (t + 28, 0.4), (t + 30, 0.3)]
+        releases.append(t + 22)
+        t += 30
+    drip += [(off, 0.3), (off + 4, 0), (frames, 0)]
+    sag = (0.45, 0.0, 0.75, 1.0)  # slow start, gathering weight
+    m.morphs["drool"] = {"drip": Track(drip, [LINEAR, EASE] + [sag, LINEAR, EASE, EASE] * len(releases)
+                                       + [EASE, LINEAR, LINEAR])}
+    m.bones["drool"] = BoneMotion(
+        rotate=Track.sampled(lambda f: -3 * env(f) * math.sin(turn * (f - on) - 1.2), frames, TAIL_SAMPLE_STEP))
+    fall = 10
+    op, tr = [(0, 0)], [(0, [0, 0])]
+    for r in releases:
+        op += [(r - 1, 0), (r, 100), (r + fall - 3, 100), (r + fall, 0)]
+        tr += [(r, [0, 0]), (r + fall, [1, 20]), (r + fall + 1, [0, 0])]
+    op.append((frames, 0))
+    tr.append((frames, [0, 0]))
+    m.opacity["drool_drop"] = Track(op, [LINEAR] * (len(op) - 1))
+    m.bones["drool_drop"] = BoneMotion(translate=Track(
+        tr, [LINEAR] + [(0.5, 0.0, 1.0, 1.0), LINEAR, LINEAR] * len(releases)))
+    m.bones["root"] = BoneMotion(
+        rotate=Track.sampled(lambda f: 2 * env(f) * math.sin(turn * (f - on) - 0.8), frames, TAIL_SAMPLE_STEP))
+    # stars circle the halo, bigger when passing in front
+    rx, ry, period = DIZZY_ORBIT
+    for i in range(2):
+        def angle(f, i=i):
+            return 2 * math.pi * f / period + i * math.pi
+        m.opacity[f"star_{i}"] = Track([(0, 0), (on - 2, 0), (on + 2, 100), (off, 100), (off + 4, 0), (frames, 0)])
+        m.bones[f"star_{i}"] = BoneMotion(
+            translate=Track.sampled(lambda f, a=angle: [rx * math.cos(a(f)), ry * math.sin(a(f))],
+                                    frames, TAIL_SAMPLE_STEP),
+            scale=Track.sampled(lambda f, a=angle: [80 + 25 * math.sin(a(f))] * 2, frames, TAIL_SAMPLE_STEP),
+            rotate=Track.sampled(lambda f, a=angle: 20 * math.cos(a(f)), frames, TAIL_SAMPLE_STEP))
+    m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 6, 0))
+    m.bones["tail1"] = BoneMotion(rotate=Track.sampled(lambda f: 8 * env(f) * math.sin(turn * f), frames,
+                                                       TAIL_SAMPLE_STEP))
+    m.check_frames = [0, 8, 20, 35, 50, 65, 86]
+    return m
+
+
 def tired(fps=30, frames=90):
     """3 s: droopy half-closed lids, dozes off (lids almost shut, head sinks,
     mouth slack), jerks awake, back to droopy, then recovers."""
@@ -409,4 +519,4 @@ def surprised(fps=30, frames=60):
     return m
 
 
-ALL = [idle, wave, talk, smile, angry, cry, love, tired, nervous, scared, surprised]  # every motion build.py exports
+ALL = [idle, wave, talk, smile, angry, cry, love, bored, dizzy, tired, nervous, scared, surprised]  # every motion build.py exports
