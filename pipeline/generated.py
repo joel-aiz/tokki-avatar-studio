@@ -1,7 +1,7 @@
 """Parts that the assets do not have but expressions need, generated from the
 geometry of existing parts: happy "^ ^" eye arcs, eyelids, dark circles,
-tear streams, a sweat drop, a tongue. Effects are flat fills without
-outlines, like the avatar art — except the tear streams, which have a white rim.
+welling tears, falling tear drops, a sweat drop, heart eyes, a tongue. Effects are flat fills
+without outlines, like the avatar art.
 
 Each generated part is written to build/generated/<id>.svg (so exporters treat
 it like any other part) and is hidden (opacity 0) unless a motion shows it.
@@ -153,18 +153,20 @@ def _drop_d(tx, ty, w, h):
             f"{tx:.2f} {ty - h:.2f}Z")
 
 
+SWEAT_SIZE = (0.42, 0.8)  # half-width, height of the sweat drop (eye radii); tear drops reuse it
+
+
 def sweat_part(eye):
     """A big sweat drop at the temple beside the screen-right eye."""
     circles = eye_circles(eye)
     (cx, cy), r = circles[-1]
     tx, ty = cx + 2.3 * r, cy - 1.2 * r
-    markup = f'<path d="{_drop_d(tx, ty, 0.42 * r, 0.8 * r)}" fill="{SWEAT_FILL}"/>'
+    markup = f'<path d="{_drop_d(tx, ty, SWEAT_SIZE[0] * r, SWEAT_SIZE[1] * r)}" fill="{SWEAT_FILL}"/>'
     return write_part("sweat", eye, markup, "sweat", np.array([tx, ty]) + np.array([eye["x"], eye["y"]]))
 
 
 # ---------------------------------------------------------------- crying
-STREAM_WAVE = (2.5, 40.0)  # amplitude px, wavelength px of the stream edges
-TEAR_EDGE, TEAR_EDGE_WIDTH = "#FFFFFF", 0.1  # white rim on the tear streams (eye radii)
+TEAR_EDGE = "#FFFFFF"  # shine line on the welling tears
 
 
 def _catmull(points):
@@ -179,52 +181,148 @@ def _catmull(points):
     return out
 
 
-def _stream_d(x, top, bottom, w_top, w_bottom, phase, step=10.0):
-    """A straight tear stream with wavy edges: round cap under the eye, flat end
-    on the ground. The waves fade in over the first 20 px so the cap stays put."""
-    amp, wavelength = STREAM_WAVE
-    n = max(int((bottom - top) / step), 2)
-    ys = np.linspace(top, bottom, n + 1)
-    t = (ys - top) / (bottom - top)
-    wave = amp * np.clip((ys - top) / 20.0, 0, 1) * np.sin(2 * np.pi * (ys - top) / wavelength + phase)
-    hw = (w_top + (w_bottom - w_top) * t) / 2
-    left = np.c_[x + wave - hw, ys]
-    right = np.c_[x + wave + hw, ys][::-1]
-    xl, xr = left[0][0], right[-1][0]
-    return (f"M{xl:.2f} {top:.2f}" + _catmull(left) + f"L{right[0][0]:.2f} {right[0][1]:.2f}" + _catmull(right)
-            + f"C{xr:.2f} {top - 1.1 * hw[0]:.2f} {xl:.2f} {top - 1.1 * hw[0]:.2f} {xl:.2f} {top:.2f}Z")
+DROP_SPILL = (0.62, 0.78)  # where a drop leaves the pool: outward, down from the eye center (eye radii)
 
 
-def streams_part(eye, canvas, ground_y, offset=0.72, width_top=1.15, width_bottom=1.3):
-    """Two straight tear streams with wavy edges from under the eyes down to the
-    ground (world coords). They start under the outer part of each eye (offset in
-    eye radii) so they frame the mouth. Morph target "flow" shifts the waves by
-    half a wavelength; blending back and forth makes the water ripple. The bone
-    pivots at the top so scale-y grows the streams downward.
+def drops_part(eye, face_mask, index):
+    """A tear drop — the sweat drop of sweat_part (same shape, size and color) —
+    that spills from the outer lower rim of one eye's welling tears (pool_part,
+    drawn in front so the drop comes out of it) and runs down the cheek.
+    Morph target "fall" moves it down to the lowest spot where it
+    still sits inside the face outline; the bone pivots at the tip so scaling it
+    up makes the drop swell out of the pool. index 0 = screen-left eye.
     Returns (part, morph targets)."""
-    ex, ey = eye["x"], eye["y"]
-    specs = []
-    for i, ((cx, cy), r) in enumerate(eye_circles(eye)):
-        side = -1 if i == 0 else 1
-        specs.append((cx + ex + side * offset * r, cy + ey + 0.8 * r, width_top * r, width_bottom * r))
+    (cx, cy), r = eye_circles(eye)[index]
+    side = -1 if index == 0 else 1
+    x, tip = cx + side * DROP_SPILL[0] * r, cy + DROP_SPILL[1] * r
+    w, h = SWEAT_SIZE[0] * r, SWEAT_SIZE[1] * r
+    # lowest face pixel under every column the drop covers; the drop stays above it
+    wx = x + eye["x"]
+    cols = np.arange(int(np.floor(wx - w)), int(np.ceil(wx + w)) + 1)
+    chin = min(np.flatnonzero(face_mask[:, c]).max() for c in cols) - eye["y"]
+    low_tip = chin - 4 - 1.5 * h  # the drop spans tip .. tip + 1.5 h
 
-    def d(phase):
-        return "".join(_stream_d(x, top, ground_y - 2, wt, wb, phase) for x, top, wt, wb in specs)
+    def drop(tip_y):
+        return _drop_d(x, tip_y + h, w, h)  # _drop_d is centered 1 h below the tip
 
-    def points(dd):
-        return [[bezier_points(b) for b in parse_d(dd)]]
+    pid = f"tear_drop_{index}"
+    part = write_part(pid, eye, f'<path d="{drop(tip)}" fill="{SWEAT_FILL}"/>', pid,
+                      (eye["x"] + x, eye["y"] + tip))
+    points = lambda d: [[bezier_points(b) for b in parse_d(d)]]
+    return part, {"fall": (points(drop(tip)), points(drop(low_tip)))}
 
-    base = {"x": 0.0, "y": 0.0, "width": canvas[0], "height": canvas[1], "z": eye["z"]}
-    pivot = (float(np.mean([sp[0] for sp in specs])), min(sp[1] for sp in specs))
-    r_mean = float(np.mean([r for _, r in eye_circles(eye)]))
-    markup = (f'<path d="{d(0)}" fill="{TEAR_FILL}" stroke="{TEAR_EDGE}" '
-              f'stroke-width="{TEAR_EDGE_WIDTH * r_mean:.2f}" stroke-linejoin="round"/>')
-    part = write_part("tear_streams", base, markup, "tear_streams", pivot)
-    return part, {"flow": (points(d(0)), points(d(np.pi)))}
+
+POOL_LEVEL, POOL_WAVE, POOL_OPACITY = 0.25, 0.07, 0.85  # eye radii below the center; wave amp; fill
+
+
+def _pool_ds(circles, phase, samples=9):
+    """d strings (water, shine line) for tears welling up on the lower rim of each
+    eye: the eye's bottom arc closed by a wavy water line. The wave fades to 0 at
+    the ends so they stay on the eye edge."""
+    water, shine = "", ""
+    for (cx, cy), r in circles:
+        rr, h = 0.97 * r, POOL_LEVEL * r
+        w = np.sqrt(rr * rr - h * h)
+        xs = np.linspace(cx - w, cx + w, samples)
+        u = (xs - cx) / w
+        ys = cy + h + POOL_WAVE * r * (1 - u * u) * np.sin(2.5 * np.pi * u + phase)
+        top = np.c_[xs, ys]
+        a0, a1 = np.arcsin(h / rr), np.pi - np.arcsin(h / rr)
+        arc = np.c_[cx + rr * np.cos(np.linspace(a0, a1, samples)), cy + rr * np.sin(np.linspace(a0, a1, samples))]
+        water += f"M{top[0][0]:.2f} {top[0][1]:.2f}" + _catmull(top) + _catmull(arc) + "Z"
+        line = top[2:samples - 2] + np.array([0, 0.14 * r])  # just under the water line
+        shine += f"M{line[0][0]:.2f} {line[0][1]:.2f}" + _catmull(line)
+    return water, shine
+
+
+def pool_part(eye):
+    """Tears welling up in the lower half of each eye, in front of the glasses like
+    the drops (same untinted color; the drops come out from behind it), with a
+    white shine under the water line. Slightly see-through so the pupils show.
+    Morph target "wobble" shifts the water line's wave; the bone pivots on the
+    eyes' bottom so scale-y fills them upward. Returns (part, morph targets)."""
+    circles = eye_circles(eye)
+    r_mean = float(np.mean([r for _, r in circles]))
+
+    def markup_ds(phase):
+        return _pool_ds(circles, phase)
+
+    water, shine = markup_ds(0)
+    markup = (f'<path d="{water}" fill="{TEAR_FILL}" fill-opacity="{POOL_OPACITY}"/>'
+              f'<path d="{shine}" stroke="{TEAR_EDGE}" stroke-width="{0.09 * r_mean:.2f}" stroke-linecap="round"/>')
+    bottom = max(cy + r for (cx, cy), r in circles)
+    pivot = world_center(eye, circles)[0], bottom + eye["y"]
+    part = write_part("tear_pool", eye, markup, "tear_pool", pivot)
+
+    def points(ds):
+        return [[bezier_points(b) for b in parse_d(dd)] for dd in ds]
+
+    return part, {"wobble": (points(markup_ds(0)), points(markup_ds(np.pi)))}
+
+
+def _circle_d(x, y, r):
+    """Circle from four cubics (arcs would not survive the Lottie conversion)."""
+    k = 0.5523 * r
+    return (f"M{x:.2f} {y - r:.2f}C{x + k:.2f} {y - r:.2f} {x + r:.2f} {y - k:.2f} {x + r:.2f} {y:.2f}"
+            f"C{x + r:.2f} {y + k:.2f} {x + k:.2f} {y + r:.2f} {x:.2f} {y + r:.2f}"
+            f"C{x - k:.2f} {y + r:.2f} {x - r:.2f} {y + k:.2f} {x - r:.2f} {y:.2f}"
+            f"C{x - r:.2f} {y - k:.2f} {x - k:.2f} {y - r:.2f} {x:.2f} {y - r:.2f}Z")
+
+
+def shine_part(pupil):
+    """Glossy teary eyes: a big and a small white highlight on each pupil."""
+    d = ""
+    for (cx, cy), r in eye_circles(pupil):
+        for dx, dy, k in ((-0.32, -0.36, 0.34), (0.38, 0.28, 0.15)):
+            d += _circle_d(cx + dx * r, cy + dy * r, k * r)
+    return write_part("tear_shine", pupil, f'<path d="{d}" fill="white"/>', "pupils", (0, 0))
+
+
+# ---------------------------------------------------------------- in love
+HEART_FILL = "#F0305E"                   # deep enough to read on the red lens too
+HEART_EYE_SIZE = 0.78                    # heart half-width (eye radii)
+
+
+def _heart_d(x, y, s):
+    """Heart of half-width s, centered at (x, y): two round lobes, point down."""
+    y -= 0.07 * s
+    pts = [(x, y - 0.3 * s),
+           (x - 0.1 * s, y - 0.8 * s), (x - s, y - 0.85 * s), (x - s, y - 0.2 * s),
+           (x - s, y + 0.3 * s), (x - 0.4 * s, y + 0.55 * s), (x, y + 0.95 * s),
+           (x + 0.4 * s, y + 0.55 * s), (x + s, y + 0.3 * s), (x + s, y - 0.2 * s),
+           (x + s, y - 0.85 * s), (x + 0.1 * s, y - 0.8 * s), (x, y - 0.3 * s)]
+    d = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}"
+    for i in range(1, len(pts), 3):
+        d += "C" + " ".join(f"{px:.2f} {py:.2f}" for px, py in pts[i:i + 3])
+    return d + "Z"
+
+
+def _heart_markup(x, y, s):
+    """A heart with a small white shine on its left lobe."""
+    return (f'<path d="{_heart_d(x, y, s)}" fill="{HEART_FILL}"/>'
+            f'<path d="{_circle_d(x - 0.5 * s, y - 0.4 * s, 0.18 * s)}" fill="white"/>')
+
+
+def heart_eyes_parts(eye, pupil):
+    """One heart per eye, over the pupil, in front of the glasses so the lenses do
+    not tint it; each has its own bone pivoting on its center so it can beat in place."""
+    r_eye = float(np.mean([r for _, r in eye_circles(eye)]))
+    s = HEART_EYE_SIZE * r_eye
+    parts = []
+    for i, ((cx, cy), _) in enumerate(eye_circles(pupil)):
+        pid = f"heart_eye_{i}"
+        parts.append(write_part(pid, pupil, _heart_markup(cx, cy, s), pid, (pupil["x"] + cx, pupil["y"] + cy)))
+    return parts
 
 
 # ---------------------------------------------------------------- tired
 DARK_CIRCLE_TINT, DARK_CIRCLE_AMOUNT = "#6B4A7A", 0.5
+
+
+def _mix(a, b, amount):
+    """Hex color `amount` of the way from a to b."""
+    c = lambda h: np.array([int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], float)
+    return "#" + "".join(f"{int(round(v)):02X}" for v in c(a) + amount * (c(b) - c(a)))
 
 
 def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):
@@ -234,10 +332,7 @@ def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):
     within `1 + thickness` eye radii, clear of the mouth below. Drawn in a darker,
     purplish skin color behind the eye whites (they cover the inner edge) and
     behind the lenses, so it is tinted like the face around it."""
-    skin = first_fill(ROOT / face["svg"])
-    c = lambda h: np.array([int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)], float)
-    rgb = c(skin) + DARK_CIRCLE_AMOUNT * (c(DARK_CIRCLE_TINT) - c(skin))
-    color = "#" + "".join(f"{int(round(v)):02X}" for v in rgb)
+    color = _mix(first_fill(ROOT / face["svg"]), DARK_CIRCLE_TINT, DARK_CIRCLE_AMOUNT)
     a0, a1 = np.radians(span[0]), np.radians(span[1])
     angles = np.linspace(a0, a1, 15)
     taper = np.sin(np.pi * (angles - a0) / (a1 - a0)) ** 0.7
@@ -249,6 +344,39 @@ def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):
         inner = [(cx + inner_r * np.cos(a), cy + inner_r * np.sin(a)) for a in angles[::-1]]
         d += f"M{outer[0][0]:.2f} {outer[0][1]:.2f}" + _catmull(outer) + _catmull(inner) + "Z"
     return write_part("dark_circles", eye, f'<path d="{d}" fill="{color}"/>', "head", (0, 0))
+
+
+# ---------------------------------------------------------------- scared
+GLOOM_FILL = "#3E4C8C"               # cool blue shade (the 😱 look)
+GLOOM_FADE = (0.38, 0.66, 20, 0.045)  # fade from/to depth (face heights), steps, opacity per step
+
+
+def _face_rows(face_mask, y0, y1, step=3):
+    """Face outline (1 px inside) between rows y0..y1 as a closed polygon d."""
+    def span(y):
+        cols = np.flatnonzero(face_mask[int(round(y))])
+        return cols.min() + 1, cols.max()
+    rows = np.arange(y0, y1 + 0.01, step).tolist()
+    if rows[-1] < y1:
+        rows.append(y1)
+    pts = [(span(y)[0], y) for y in rows] + [(span(y)[1], y) for y in rows[::-1]]
+    return "M" + "L".join(f"{x:.2f} {y:.2f}" for x, y in pts) + "Z"
+
+
+def gloom_part(face, face_mask):
+    """Fright shade on the upper face (the 😱 look): a cool blue shade, darkest
+    at the top, fading out above the cheeks. The exporters draw flat fills only,
+    so the fade is stacked translucent bands of growing depth. Drawn right in
+    front of the face (the cap, hair, glasses, blush, nose and mouth all cover
+    it) and inside the face outline; shown by opacity only (scaling would push
+    it past the outline)."""
+    ys, xs = np.nonzero(face_mask)
+    top, h = ys.min(), ys.max() - ys.min()
+    y0, y1, steps, alpha = GLOOM_FADE
+    markup = "".join(f'<path d="{_face_rows(face_mask, top + 1, top + (y0 + (y1 - y0) * (k + 1) / steps) * h)}" '
+                     f'fill="{GLOOM_FILL}" fill-opacity="{alpha}"/>' for k in range(steps))
+    base = {"x": 0.0, "y": 0.0, "width": face_mask.shape[1], "height": face_mask.shape[0], "z": face["z"]}
+    return write_part("gloom", base, markup, "head", (xs.mean(), top))
 
 
 # ---------------------------------------------------------------- surprised

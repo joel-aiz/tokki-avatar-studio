@@ -19,8 +19,8 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from generated import (dark_circles_part, eye_arcs_part, first_fill, lids_part, streams_part, sweat_part,
-                       tongue_part)
+from generated import (dark_circles_part, drops_part, eye_arcs_part, eye_circles, first_fill, gloom_part,
+                       heart_eyes_parts, lids_part, pool_part, shine_part, sweat_part, tongue_part)
 from morph import mouth_arch_target, mouth_bend_target, mouth_open_target, scale_each_target
 from raster import part_mask, row_runs
 from rig_model import Bone, Rig, Skin
@@ -262,19 +262,39 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         generated = [arcs, lids]
         ordered.insert(index_of(behind_lens), arcs)
         ordered.insert(index_of(behind_lens), lids)
+        # fright shade: right in front of the face, behind everything else on it
+        gloom = gloom_part(parts["face"], face_mask)
+        ordered.insert(index_of("face"), gloom)
+        generated.append(gloom)
         # dark circles: right behind the eye whites, in front of the face
         circles = dark_circles_part(eye, parts["face"])
         ordered.insert(index_of("eye") + 1, circles)
         generated.append(circles)
-        # tear streams: in front of the frontmost part covering the eyes (the glasses)
-        # so they are not tinted, and in front of the body they run down
+        # tear drops: in front of the frontmost part covering the eyes (the glasses)
+        # so they are not tinted
         covering = [p["name"] for p in ordered
                     if p["name"] in masks and p["name"] not in EYE_PARTS and (masks[p["name"]] & masks["eye"]).any()]
-        streams, morph_targets["tear_streams"] = streams_part(eye, canvas, float(geo["bottom_y"]))
-        ordered.insert(index_of(covering[0]) if covering else 0, streams)
+        slot = index_of(covering[0]) if covering else 0
+        for i in range(len(eye_circles(eye))):
+            drop, morph_targets[f"tear_drop_{i}"] = drops_part(eye, face_mask, i)
+            ordered.insert(slot, drop)
+            generated.append(drop)
+        # welling tears: right in front of the drops, which come out from behind it
+        pool, morph_targets["tear_pool"] = pool_part(eye)
+        ordered.insert(slot, pool)
+        generated.append(pool)
+        if pupil:
+            # glossy highlights on the pupils, behind the lids
+            shine = shine_part(pupil)
+            ordered.insert(index_of("lids"), shine)
+            generated.append(shine)
+            # heart eyes: in front of the glasses (untinted), over the pupils
+            for heart in heart_eyes_parts(eye, pupil):
+                ordered.insert(slot, heart)
+                generated.append(heart)
         sweat = sweat_part(eye)
         ordered.insert(0, sweat)  # frontmost
-        generated += [streams, sweat]
+        generated.append(sweat)
         known = {b.name for b in bones}
         for g in generated:
             if g["bone"] not in known:
@@ -292,6 +312,9 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     rig.labels = labels
     rig.report = report
     rig.morph_targets.update(morph_targets)
+    if "eye" in parts:
+        # each eye white widened in place (fear): a bone scale would push them apart
+        rig.morph_targets["eye"] = {"wide": scale_each_target(load_svg_paths(ROOT / parts["eye"]["svg"]), 1.08)}
     if "eye_pupil" in parts:
         # each pupil resized in place (weight 1 = these factors)
         pupil_paths = load_svg_paths(ROOT / parts["eye_pupil"]["svg"])
