@@ -1,0 +1,186 @@
+"""Format-neutral rig + motion model shared by the Lottie and SVG exporters.
+
+Conventions
+  - All coordinates are scene (world) pixels, y down, rotation in degrees
+    clockwise (same as SVG and Lottie).
+  - A bone's local transform is  T(pivot + translate) · R(rotate) · S(scale) · T(-pivot),
+    which equals Lottie's  T(p) R S T(-a)  with a = pivot, p = pivot + translate.
+    At rest every bone is identity, so parts keep their scene coordinates.
+  - A Track holds keys [(frame, value)] and one cubic-bezier easing per segment
+    (x1, y1, x2, y2) — the same numbers Lottie stores as o/i and SMIL as keySplines.
+"""
+from dataclasses import dataclass, field
+
+import numpy as np
+
+EASE_IN_OUT = (0.55, 0.0, 0.45, 1.0)
+LINEAR = (0.0, 0.0, 1.0, 1.0)
+
+
+def cubic_bezier_ease(ease, x):
+    """CSS/SMIL timing function: y for progress x in [0, 1]."""
+    x1, y1, x2, y2 = ease
+    if (x1, y1, x2, y2) == LINEAR:
+        return x
+
+    def bez(a, b, s):
+        return 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3
+
+    lo, hi = 0.0, 1.0
+    for _ in range(40):  # bisection on the monotonic x(s)
+        mid = (lo + hi) / 2
+        if bez(x1, x2, mid) < x:
+            lo = mid
+        else:
+            hi = mid
+    return bez(y1, y2, (lo + hi) / 2)
+
+
+@dataclass
+class Track:
+    keys: list          # [(frame, value)]; value is float or list[float]
+    eases: list = None  # one ease per segment; default ease-in-out
+
+    def __post_init__(self):
+        if self.eases is None:
+            self.eases = [EASE_IN_OUT] * (len(self.keys) - 1)
+        assert len(self.eases) == len(self.keys) - 1
+
+    @classmethod
+    def sampled(cls, fn, frames, step):
+        """Dense linear keys from a function of frame (for procedural motion)."""
+        ts = list(range(0, frames, step)) + [frames]
+        return cls([(t, fn(t)) for t in ts], [LINEAR] * (len(ts) - 1))
+
+    def value(self, frame):
+        ks = self.keys
+        if frame <= ks[0][0]:
+            return np.asarray(ks[0][1], float)
+        for (t0, v0), (t1, v1), ease in zip(ks, ks[1:], self.eases):
+            if frame <= t1:
+                u = cubic_bezier_ease(ease, (frame - t0) / (t1 - t0))
+                return np.asarray(v0, float) + u * (np.asarray(v1, float) - np.asarray(v0, float))
+        return np.asarray(ks[-1][1], float)
+
+    def is_constant(self):
+        first = np.asarray(self.keys[0][1], float)
+        return all(np.allclose(np.asarray(v, float), first) for _, v in self.keys)
+
+
+@dataclass
+class Bone:
+    name: str
+    pivot: tuple
+    parent: str = None
+
+
+@dataclass
+class BoneMotion:
+    translate: Track = None  # [dx, dy]
+    rotate: Track = None     # degrees
+    scale: Track = None      # [sx%, sy%]
+
+
+@dataclass
+class Motion:
+    name: str
+    fps: int
+    frames: int
+    bones: dict = field(default_factory=dict)  # bone name -> BoneMotion
+    morphs: dict = field(default_factory=dict) # part name -> {target name: Track of weight 0..1}
+    # part name -> Track of opacity 0..100. Per part, not per bone: Lottie parenting
+    # does not pass opacity down to child layers.
+    opacity: dict = field(default_factory=dict)
+    # color role (see Rig.color_roles) -> (tint hex, Track of amount 0..1). Every path
+    # filled with the role's color is blended toward the tint — e.g. all skin blushes.
+    tints: dict = field(default_factory=dict)
+    check_frames: list = None                  # frames rendered during verification
+
+
+def translate_m(x, y):
+    return np.array([[1, 0, x], [0, 1, y], [0, 0, 1]], float)
+
+
+def rotate_m(deg):
+    r = np.radians(deg)
+    c, s = np.cos(r), np.sin(r)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]], float)
+
+
+def scale_m(sx, sy):
+    return np.array([[sx, 0, 0], [0, sy, 0], [0, 0, 1]], float)
+
+
+class Rig:
+    def __init__(self, bones, parts, skins=None):
+        self.bones = {b.name: b for b in bones}   # insertion order: parents first
+        self.parts = parts                        # scene parts + "bone" key, front-to-back
+        self.skins = skins or {}                  # part name -> Skin
+        self.morph_targets = {}                   # part name -> {target name: (rest, target)}
+        self.color_roles = {}                     # role name -> fill hex found in the parts
+
+    def chain(self, bone_name):
+        """Bones from root down to bone_name."""
+        out = []
+        while bone_name:
+            out.append(self.bones[bone_name])
+            bone_name = self.bones[bone_name].parent
+        return out[::-1]
+
+    def local_matrix(self, bone, motion, frame):
+        bm = motion.bones.get(bone.name, BoneMotion())
+        px, py = bone.pivot
+        dx, dy = bm.translate.value(frame) if bm.translate else (0, 0)
+        rot = float(bm.rotate.value(frame)) if bm.rotate else 0.0
+        sx, sy = (bm.scale.value(frame) / 100) if bm.scale else (1, 1)
+        return translate_m(px + dx, py + dy) @ rotate_m(rot) @ scale_m(sx, sy) @ translate_m(-px, -py)
+
+    def world_matrix(self, bone_name, motion, frame):
+        m = np.eye(3)
+        for b in self.chain(bone_name):
+            m = m @ self.local_matrix(b, motion, frame)
+        return m
+
+
+class Skin:
+    """Linear blend skinning: weight_fn(points Nx2) -> {bone name: N weights}.
+
+    Results are expressed in the local space of `base` (the bone the skinned
+    layer is parented to), so motion of the base bone itself — e.g. breathing
+    on root — is left to the player and does not force a bake.
+    """
+
+    def __init__(self, weight_fn, base="root", path_context=None):
+        self.weight_fn = weight_fn
+        self.base = base
+        # optional: rest points of one whole path -> kwargs for weight_fn, so a
+        # decision can be made per path (e.g. an overall bib never follows the arms)
+        self.path_context = path_context
+
+    def context_for(self, path_pts):
+        return self.path_context(path_pts) if self.path_context else {}
+
+    def deform(self, rig, motion, frame, pts, **context):
+        weights = self.weight_fn(pts, **context)
+        base_inv = np.linalg.inv(rig.world_matrix(self.base, motion, frame))
+        homo = np.c_[pts, np.ones(len(pts))]
+        out = np.zeros_like(pts)
+        for bone_name, w in weights.items():
+            m = base_inv @ rig.world_matrix(bone_name, motion, frame)
+            out += w[:, None] * (homo @ m.T)[:, :2]
+        return out
+
+
+def hex_rgb(color):
+    c = color.lstrip("#")
+    return np.array([int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)])
+
+
+def rgb_hex(rgb):
+    return "#" + "".join(f"{int(round(v * 255)):02X}" for v in np.clip(rgb, 0, 1))
+
+
+def tint_keys(source_hex, tint_hex, track):
+    """[(frame, rgb)] of source blended toward tint by the track's amount."""
+    src, dst = hex_rgb(source_hex), hex_rgb(tint_hex)
+    return [(t, src + float(a) * (dst - src)) for t, a in track.keys]

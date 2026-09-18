@@ -1,0 +1,336 @@
+"""Derive bones, pivots, part->bone mapping and skins from part geometry.
+
+Side naming follows the assets (earL is on the screen-left): L = screen left.
+
+Roles
+  known slot names (face, eye, ...)  -> fixed bone by name
+  unnamed groups, classified by mask geometry relative to face/body:
+    head_accessory  centroid above the neck               -> head
+    outfit          >= 60% of its pixels overlap the body -> skinned like the body
+    appendage       drawn behind the body                 -> chain-skinned (tail)
+    prop            anything else                         -> nearest hand
+
+Everything can be overridden per part in rig_overrides.json:
+  {"<part name>": {"role": "prop", "bone": "forearm_R"}}
+"""
+import json
+from pathlib import Path
+
+import numpy as np
+from scipy import ndimage
+
+from generated import (dark_circles_part, eye_arcs_part, first_fill, lids_part, puddle_part, shine_part,
+                       streams_part, sweat_part, tongue_part)
+from morph import mouth_arch_target, mouth_bend_target, mouth_open_target, scale_each_target
+from raster import part_mask, row_runs
+from rig_model import Bone, Rig, Skin
+from svg_to_lottie import bezier_points, load_svg_paths
+from weights import ARM_L, ARM_R, TORSO, arm_coverage, chain_weights, region_weights
+
+ROOT = Path(__file__).resolve().parent.parent
+
+HEAD_PARTS = {"face", "earL", "earR", "nose", "teeth", "core_hair", "back_hair"}
+MOUTH_PART = "mouth"     # own bone + morph targets; teeth stay on the head as the upper teeth
+CHEEK_PART = "facedeco"  # blush; own bone so it can rise with a smile
+SHOCK_MOUTH = {"width_scale": 0.7, "depth": 30.0, "arch": 10.0}  # tall surprised mouth (+ tongue)
+EYE_PARTS = {"eye", "eye_pupil"}
+BODY_PART = "body"
+OUTFIT_OVERLAP = 0.6
+
+
+def bbox(mask):
+    ys, xs = np.nonzero(mask)
+    return xs.min(), ys.min(), xs.max(), ys.max()
+
+
+def centroid(mask):
+    ys, xs = np.nonzero(mask)
+    return np.array([xs.mean(), ys.mean()])
+
+
+# ---------------------------------------------------------------- skeleton geometry
+def analyze_body(body_mask):
+    """Torso axis, root and arm joints from the row structure of the body silhouette.
+
+    Rows below the armpits split into 3 runs: arm | torso | arm.
+    """
+    x0, y0, x1, y1 = bbox(body_mask)
+    split_rows = []
+    for y in range(y0, y1 + 1):
+        runs = row_runs(body_mask[y])
+        if len(runs) == 3:
+            split_rows.append((y, runs))
+    if not split_rows:
+        raise ValueError("could not find separated arms in the body silhouette")
+
+    torso_centers = np.array([(r[1][0] + r[1][1]) / 2 for _, r in split_rows])
+    torso_half = float(np.median([(r[1][1] - r[1][0]) / 2 for _, r in split_rows]))
+    torso_x = float(np.median(torso_centers))
+    armpit_y = split_rows[0][0]
+
+    arms = {}
+    for side, idx in (("L", 0), ("R", 2)):
+        ys = np.array([y for y, _ in split_rows], float)
+        cx = np.array([(r[idx][0] + r[idx][1]) / 2 for _, r in split_rows])
+        width = float(np.median([r[idx][1] - r[idx][0] + 1 for _, r in split_rows]))
+        a, b = np.polyfit(ys, cx, 1)  # arm centerline x = a*y + b
+        shoulder_y = armpit_y - width  # the upper arm starts about one arm-width above the armpit
+        hand_y = ys.max() - width / 2   # center of the round hand at the bottom
+        shoulder = np.array([a * shoulder_y + b, shoulder_y])
+        hand = np.array([a * hand_y + b, hand_y])
+        arms[side] = {"shoulder": shoulder, "elbow": (shoulder + hand) / 2, "hand": hand, "radius": width / 2}
+
+    # inner arm edges (facing the torso), for splitting the shoulder area above the armpit
+    ys = np.array([y for y, _ in split_rows], float)
+    inner = {"L": np.polyfit(ys, [r[0][1] for _, r in split_rows], 1),
+             "R": np.polyfit(ys, [r[2][0] for _, r in split_rows], 1)}
+
+    return {
+        "torso_x": torso_x, "torso_half": torso_half, "armpit_y": armpit_y,
+        "top_y": y0, "bottom_y": y1, "arms": arms, "inner_edges": inner,
+        "arm_bottom_y": int(ys.max() + 1),
+    }
+
+
+def region_labels(body_mask, geo):
+    """Label every canvas pixel as torso / arm_L / arm_R (nearest body pixel decides
+    for pixels outside the body, e.g. sleeves or shoes of an outfit)."""
+    H, W = body_mask.shape
+    labels = np.zeros((H, W), np.int8)
+    labels[body_mask] = TORSO
+    xs = np.arange(W)
+    left_limit = geo["torso_x"] - geo["torso_half"]
+    right_limit = geo["torso_x"] + geo["torso_half"]
+    shoulder_y = int(min(a["shoulder"][1] for a in geo["arms"].values()))
+    hand_bottom = int(max(a["hand"][1] + a["radius"] for a in geo["arms"].values())) + 1
+
+    # shoulder area (between shoulder pivot and armpit): the arm/torso boundary runs
+    # from the inner armpit point up to the shoulder pivot. Extending the inner arm
+    # edge instead would cut into the chest, because that edge slants inward going up.
+    armpit = geo["armpit_y"]
+    boundary = {}
+    for s in ("L", "R"):
+        ax = np.polyval(geo["inner_edges"][s], armpit)
+        sx, sy = geo["arms"][s]["shoulder"]
+        boundary[s] = (ax, armpit, sx, sy)
+
+    def boundary_x(s, y):
+        ax, ay, sx, sy = boundary[s]
+        return ax + (sx - ax) * (y - ay) / (sy - ay)
+
+    for y in range(shoulder_y, min(hand_bottom, H)):
+        if y < armpit:
+            edge_l, edge_r = boundary_x("L", y), boundary_x("R", y)
+            row = body_mask[y]
+            labels[y, row & (xs <= edge_l)] = ARM_L
+            labels[y, row & (xs >= edge_r)] = ARM_R
+            continue
+        for a, b in row_runs(body_mask[y]):
+            center = (a + b) / 2
+            if center < left_limit:
+                labels[y, a:b + 1] = ARM_L
+            elif center > right_limit:
+                labels[y, a:b + 1] = ARM_R
+
+    idx = ndimage.distance_transform_edt(labels == 0, return_distances=False, return_indices=True)
+    return labels[idx[0], idx[1]]
+
+
+def appendage_joints(part, mask, attach_mask):
+    """Chain joints for a tail-like part: base buried deepest in the body, tip farthest away."""
+    depth = ndimage.distance_transform_edt(attach_mask)
+    pts = np.concatenate([bezier_points(b)[:, 0] for p in load_svg_paths(ROOT / part["svg"])
+                          for b in p["subpaths"]]) + np.array([part["x"], part["y"]])
+    xi = np.clip(pts[:, 0].round().astype(int), 0, mask.shape[1] - 1)
+    yi = np.clip(pts[:, 1].round().astype(int), 0, mask.shape[0] - 1)
+    j0 = pts[np.argmax(depth[yi, xi])]
+
+    ys, xs = np.nonzero(mask)
+    pix = np.c_[xs, ys].astype(float)
+    dist = np.linalg.norm(pix - j0, axis=1)
+    j2 = pix[dist >= np.quantile(dist, 0.9)].mean(axis=0)
+    axis = j2 - j0
+    t = (pix - j0) @ axis / (axis @ axis)
+    j1 = pix[(t > 0.45) & (t < 0.55)].mean(axis=0)
+    return j0, j1, j2
+
+
+# ---------------------------------------------------------------- rig assembly
+def classify(part, masks, face_bottom, body_mask, body_z):
+    m = masks[part["name"]]
+    if centroid(m)[1] < face_bottom:
+        return "head_accessory"
+    if (m & body_mask).sum() / max(m.sum(), 1) >= OUTFIT_OVERLAP:
+        return "outfit"
+    if part["z"] < body_z:
+        return "appendage"
+    return "prop"
+
+
+def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
+    scene = json.loads(Path(scene_path).read_text())
+    canvas = scene["canvas"]
+    overrides = json.loads(overrides_path.read_text()) if overrides_path.exists() else {}
+    parts = {p["name"]: dict(p) for p in scene["parts"]}
+    masks = {n: part_mask(p, canvas) for n, p in parts.items()}
+
+    body_mask = masks[BODY_PART]
+    face_mask = masks["face"]
+    geo = analyze_body(body_mask)
+    face_bottom = bbox(face_mask)[3]
+
+    bones = [
+        Bone("root", (geo["torso_x"], float(geo["bottom_y"]))),
+        Bone("head", (geo["torso_x"], float(face_bottom)), "root"),
+    ]
+    for side, arm in geo["arms"].items():
+        bones.append(Bone(f"upperarm_{side}", tuple(arm["shoulder"]), "root"))
+        bones.append(Bone(f"forearm_{side}", tuple(arm["elbow"]), f"upperarm_{side}"))
+    if any(n in parts for n in EYE_PARTS):
+        eye_box = bbox(np.logical_or.reduce([masks[n] for n in EYE_PARTS if n in parts]))
+        bones.append(Bone("eyes", ((eye_box[0] + eye_box[2]) / 2, (eye_box[1] + eye_box[3]) / 2), "head"))
+    if "eye_pupil" in parts:
+        # own bone so pupils can shrink (fear) or dart (nervousness) inside the eyes
+        pb = bbox(masks["eye_pupil"])
+        bones.append(Bone("pupils", ((pb[0] + pb[2]) / 2, (pb[1] + pb[3]) / 2), "eyes"))
+    if "headitem" in parts:
+        hb = bbox(masks["headitem"])
+        bones.append(Bone("headitem", ((hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2), "head"))
+    if MOUTH_PART in parts:
+        # pivot on the top edge: scaling y opens the mouth downward, under the upper teeth
+        mb = bbox(masks[MOUTH_PART])
+        bones.append(Bone("mouth", ((mb[0] + mb[2] + 1) / 2, float(mb[1])), "head"))
+    if CHEEK_PART in parts:
+        cb = bbox(masks[CHEEK_PART])
+        bones.append(Bone("cheeks", ((cb[0] + cb[2]) / 2, (cb[1] + cb[3]) / 2), "head"))
+
+    # one weight function shared by the body and every outfit so they bend identically
+    labels = region_labels(body_mask, geo)
+    body_skin = Skin(region_weights(labels, geo["arms"], geo["armpit_y"]), base="root",
+                     path_context=arm_coverage(labels))
+
+    skins, report = {BODY_PART: body_skin}, {}
+    attach_mask = body_mask.copy()
+    for name, part in parts.items():
+        ov = overrides.get(name, {})
+        if name == BODY_PART:
+            role, bone = "body", "root"
+        elif name in HEAD_PARTS:
+            role, bone = "head", "head"
+        elif name in EYE_PARTS:
+            role, bone = "eyes", "pupils" if name == "eye_pupil" else "eyes"
+        elif name == "headitem":
+            role, bone = "headitem", "headitem"
+        elif name == MOUTH_PART:
+            role, bone = "mouth", "mouth"
+        elif name == CHEEK_PART:
+            role, bone = "cheeks", "cheeks"
+        else:
+            role = ov.get("role") or classify(part, masks, face_bottom, body_mask, parts[BODY_PART]["z"])
+            bone = {"head_accessory": "head", "outfit": "root", "appendage": "root", "prop": None}[role]
+        part["role"], part["bone"] = role, ov.get("bone", bone)
+        if role == "outfit":
+            skins[name] = body_skin
+            attach_mask |= masks[name]
+
+    prop_count = 0
+    for name, part in parts.items():
+        if part["role"] == "appendage":
+            j0, j1, j2 = appendage_joints(part, masks[name], attach_mask)
+            prefix = "tail" if not any(b.name == "tail0" for b in bones) else f"tail_{part['id']}_"
+            bones += [Bone(f"{prefix}0", tuple(j0), "root"), Bone(f"{prefix}1", tuple(j1), f"{prefix}0")]
+            skins[name] = Skin(chain_weights("root", [f"{prefix}0", f"{prefix}1"], [j0, j1, j2]), base="root")
+        elif part["role"] == "prop" and part["bone"] is None:
+            ys, xs = np.nonzero(masks[name])
+            pix = np.c_[xs, ys]
+            side = min(geo["arms"], key=lambda s: np.min(np.linalg.norm(pix - geo["arms"][s]["hand"], axis=1)))
+            prop_count += 1
+            bone_name = f"prop_{side}" if prop_count == 1 else f"prop{prop_count}_{side}"
+            bones.append(Bone(bone_name, tuple(geo["arms"][side]["hand"]), f"forearm_{side}"))
+            part["bone"] = bone_name
+        report[name] = {"role": part["role"], "bone": part["bone"]}
+
+    ordered = [dict(parts[p["name"]]) for p in scene["parts"]]  # keep front-to-back order
+    morph_targets = {}
+    if "eye" in parts:
+        eye, pupil = parts["eye"], parts.get("eye_pupil")
+        index_of = lambda name: next(i for i, p in enumerate(ordered) if p["name"] == name)
+        # arcs, lids, eye shine: in front of the pupils, behind the glasses so the lenses tint them
+        # (front-to-back after insertion: arcs, lids, shine, pupils)
+        behind_lens = "eye_pupil" if pupil else "eye"
+        arcs = eye_arcs_part(eye, pupil)
+        lids, morph_targets["lids"] = lids_part(eye, parts["face"], pupil)
+        generated = [arcs, lids]
+        ordered.insert(index_of(behind_lens), arcs)
+        ordered.insert(index_of(behind_lens), lids)
+        if pupil:
+            shine = shine_part(pupil)
+            ordered.insert(index_of(behind_lens), shine)
+            generated.append(shine)
+        # dark circles: right behind the eye whites, in front of the face
+        circles = dark_circles_part(eye, parts["face"])
+        ordered.insert(index_of("eye") + 1, circles)
+        generated.append(circles)
+        # tear streams: in front of the frontmost part covering the eyes (the glasses)
+        # so they are not tinted, and in front of the body they run down
+        covering = [p["name"] for p in ordered
+                    if p["name"] in masks and p["name"] not in EYE_PARTS and (masks[p["name"]] & masks["eye"]).any()]
+        streams, morph_targets["tear_streams"] = streams_part(eye, canvas, float(geo["bottom_y"]))
+        ordered.insert(index_of(covering[0]) if covering else 0, streams)
+        # puddle: on the ground in front of the outfit/feet, behind props
+        feet = next((p["name"] for p in ordered if p.get("role") == "outfit"), BODY_PART)
+        puddle = puddle_part(canvas, geo["torso_x"], float(geo["bottom_y"]))
+        ordered.insert(index_of(feet), puddle)
+        sweat = sweat_part(eye)
+        ordered.insert(0, sweat)  # frontmost
+        generated += [streams, puddle, sweat]
+        known = {b.name for b in bones}
+        for g in generated:
+            if g["bone"] not in known:
+                parent = "root" if g["name"] == "puddle" else "head"
+                bones.append(Bone(g["bone"], tuple(g["pivot"]), parent))
+                known.add(g["bone"])
+            report[g["name"]] = {"role": g["role"], "bone": g["bone"]}
+    if MOUTH_PART in parts:
+        # tongue on the floor of the shocked mouth: in front of the mouth, behind the teeth
+        tongue = tongue_part(parts[MOUTH_PART], SHOCK_MOUTH["depth"], SHOCK_MOUTH["width_scale"])
+        ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), tongue)
+        bones.append(Bone("tongue", tuple(tongue["pivot"]), "mouth"))
+        report["tongue"] = {"role": tongue["role"], "bone": "tongue"}
+    rig = Rig(bones, ordered, skins)
+    rig.geometry = geo
+    rig.labels = labels
+    rig.report = report
+    rig.morph_targets.update(morph_targets)
+    if "eye_pupil" in parts:
+        # each pupil resized in place (weight 1 = these factors)
+        pupil_paths = load_svg_paths(ROOT / parts["eye_pupil"]["svg"])
+        rig.morph_targets["eye_pupil"] = {"small": scale_each_target(pupil_paths, 0.45),
+                                          "big": scale_each_target(pupil_paths, 1.35)}
+    # skin colors motions can tint: face (+ eyelid plates, same color) and the
+    # darker skin of ears/nose
+    if "face" in parts:
+        rig.color_roles["skin"] = first_fill(ROOT / parts["face"]["svg"])
+    shade = next((n for n in ("earL", "earR", "nose") if n in parts), None)
+    if shade:
+        rig.color_roles["skin_shade"] = first_fill(ROOT / parts[shade]["svg"])
+    if MOUTH_PART in parts:
+        rig.color_roles["mouth"] = first_fill(ROOT / parts[MOUTH_PART]["svg"])
+        mouth_paths = load_svg_paths(ROOT / parts[MOUTH_PART]["svg"])
+        rig.morph_targets[MOUTH_PART] = {
+            "open": mouth_open_target(mouth_paths),                                             # talking
+            "smile": mouth_open_target(mouth_paths, width_scale=1.2, depth=24.0, corner=0.97),  # wide grin
+            "gasp": mouth_open_target(mouth_paths, width_scale=0.6, depth=24.0, corner=0.6),    # round "O"
+            "frown": mouth_bend_target(mouth_paths, bend=7.0, width_scale=0.85),                # corners down
+            "wail": mouth_open_target(mouth_paths, width_scale=0.75, depth=22.0, corner=0.85,
+                                      top_arch=6.0),                                            # crying oval
+            "shock": mouth_arch_target(mouth_paths, **SHOCK_MOUTH),                             # surprised
+        }
+    return rig, canvas
+
+
+def describe(rig):
+    out = {"bones": [{"name": b.name, "parent": b.parent, "pivot": [round(float(v), 2) for v in b.pivot]}
+                     for b in rig.bones.values()],
+           "parts": rig.report}
+    return out
