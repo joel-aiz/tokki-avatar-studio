@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from morph import tongue_d, tongue_points
+from morph import mouth_bbox, tongue_d, tongue_points
 from svg_to_lottie import bezier_points, load_svg_paths, parse_d
 from svg_flatten import rect_d
 
@@ -300,8 +300,8 @@ def exclaim_part(canvas, z, corner, r, tilt=12.0):
     x, top = corner[0] + 1.2 * r, corner[1] - 0.2 * r
     bar = _rotate([(x, top), (x, top + 1.45 * r)], (x, top + 2.6 * r), tilt)
     dot = _rotate([(x, top + 2.25 * r)], (x, top + 2.6 * r), tilt)[0]
-    markup = (_stroke(_poly_d(bar), MARK_RED, 0.62 * r)
-              + f'<path d="{_circle_d(dot[0], dot[1], 0.34 * r)}" fill="{MARK_RED}"/>')
+    markup = (_stroke(_poly_d(bar), MARK_RED, 0.8 * r)
+              + f'<path d="{_circle_d(dot[0], dot[1], 0.44 * r)}" fill="{MARK_RED}"/>')
     return _mark_part("exclaim", canvas, z, markup, (x, top + 2.6 * r))
 
 
@@ -311,8 +311,8 @@ def zzz_part(canvas, z, corner, r):
         h = s / 2
         return _poly_d(_rotate([(cx - h, cy - h), (cx + h, cy - h), (cx - h, cy + h), (cx + h, cy + h)], (cx, cy), -10))
     small, big = (corner[0] + 0.6 * r, corner[1] + 1.5 * r), (corner[0] + 2.0 * r, corner[1] + 0.1 * r)
-    markup = (_stroke(z_letter(*small, 0.95 * r), MARK_BLUE, 0.26 * r)
-              + _stroke(z_letter(*big, 1.5 * r), MARK_BLUE, 0.32 * r))
+    markup = (_stroke(z_letter(*small, 0.95 * r), MARK_BLUE, 0.4 * r)
+              + _stroke(z_letter(*big, 1.5 * r), MARK_BLUE, 0.5 * r))
     return _mark_part("zzz", canvas, z, markup, small)
 
 
@@ -321,7 +321,7 @@ def zigzag_part(canvas, z, corner, r):
     x, top = corner[0] + 1.0 * r, corner[1] - 0.3 * r
     pts = [(x + dx * r, top + dy * r) for dx, dy in
            [(0.0, 0.0), (0.75, 0.8), (0.05, 1.25), (0.8, 2.05), (0.1, 2.5), (0.85, 3.3)]]
-    return _mark_part("zigzag", canvas, z, _stroke(_poly_d(pts), MARK_PURPLE, 0.26 * r), (x + 0.4 * r, top + 1.65 * r))
+    return _mark_part("zigzag", canvas, z, _stroke(_poly_d(pts), MARK_PURPLE, 0.42 * r), (x + 0.4 * r, top + 1.65 * r))
 
 
 def tension_part(canvas, z, corner, r):
@@ -332,7 +332,7 @@ def tension_part(canvas, z, corner, r):
     for deg in (-75, -45, -15):
         u = np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg))])
         d += _poly_d([o + 1.0 * r * u, o + 1.9 * r * u])
-    return _mark_part("tension", canvas, z, _stroke(d, MARK_RED, 0.22 * r), o)
+    return _mark_part("tension", canvas, z, _stroke(d, MARK_RED, 0.36 * r), o)
 
 
 def gloom_part(eye, canvas, r, xs=(2.2, 2.7, 3.2), lengths=(1.6, 2.1, 1.3)):
@@ -342,7 +342,7 @@ def gloom_part(eye, canvas, r, xs=(2.2, 2.7, 3.2), lengths=(1.6, 2.1, 1.3)):
     cx, cy = cx + eye["x"], cy + eye["y"]
     top = cy - 1.0 * r
     d = "".join(_poly_d([(cx + dx * r, top), (cx + dx * r, top + ln * r)]) for dx, ln in zip(xs, lengths))
-    return _mark_part("gloom", canvas, eye["z"], _stroke(d, MARK_GLOOM, 0.2 * r), (cx + 2.7 * r, top))
+    return _mark_part("gloom", canvas, eye["z"], _stroke(d, MARK_GLOOM, 0.32 * r), (cx + 2.7 * r, top))
 
 
 def drops_part(pid, eye, spots):
@@ -367,7 +367,7 @@ def blush_lines_part(cheeks, r, count=3, length=0.55, gap=0.32, slant=25.0):
             x = cx + (k - (count - 1) / 2) * gap * r
             seg = _rotate([(x, cy - length * r / 2), (x, cy + length * r / 2)], (x, cy), slant)
             d += _poly_d(seg)
-    return write_part("blush_lines", cheeks, _stroke(d, BLUSH_LINE, 0.12 * r), "cheeks", (0, 0))
+    return write_part("blush_lines", cheeks, _stroke(d, BLUSH_LINE, 0.2 * r), "cheeks", (0, 0))
 
 
 FLUSH_PINK = "#FF7A93"
@@ -419,8 +419,8 @@ def question_part(canvas, z, corner, r, size=1.25, tilt=10.0):
          + "".join(f"C{a[0]:.2f} {a[1]:.2f} {b[0]:.2f} {b[1]:.2f} {e[0]:.2f} {e[1]:.2f}"
                    for a, b, e in (pts[1:4], pts[4:7])))
     dot = _rotate([c + s * np.array([0.0, 0.95])], foot, tilt)[0]
-    markup = (_stroke(d, MARK_BLUE, 0.3 * r)
-              + f'<path d="{_circle_d(dot[0], dot[1], 0.2 * s)}" fill="{MARK_BLUE}"/>')
+    markup = (_stroke(d, MARK_BLUE, 0.45 * r)
+              + f'<path d="{_circle_d(dot[0], dot[1], 0.28 * s)}" fill="{MARK_BLUE}"/>')
     return _mark_part("question", canvas, z, markup, foot)
 
 
@@ -470,22 +470,29 @@ def fear_shade_part(face, eye, r, bands=10, alpha=0.07, top=-1.2, bottom=1.0):
 
 
 # ---------------------------------------------------------------- tired
-def drool_part(mouth, r, length=1.3):
-    """A drop of drool hanging from the right corner of the mouth: a thin strand
-    ending in a round drop with a white glint. Pivot at the top so scale-y lets
-    it run down."""
-    paths = load_svg_paths(ROOT / mouth["svg"])
-    v = np.concatenate([bezier_points(b)[:, 0] for p in paths for b in p["subpaths"]])
-    (x0, y0), (x1, y1) = v.min(axis=0), v.max(axis=0)
-    x, y = x1 - 0.12 * (x1 - x0), (y0 + y1) / 2
-    yb = y + length * r
-    d = (f"M{x - 0.07 * r:.2f} {y:.2f}L{x - 0.05 * r:.2f} {yb - 0.1 * r:.2f}"
-         f"C{x - 0.25 * r:.2f} {yb:.2f} {x - 0.2 * r:.2f} {yb + 0.3 * r:.2f} {x:.2f} {yb + 0.3 * r:.2f}"
-         f"C{x + 0.2 * r:.2f} {yb + 0.3 * r:.2f} {x + 0.25 * r:.2f} {yb:.2f} {x + 0.05 * r:.2f} {yb - 0.1 * r:.2f}"
-         f"L{x + 0.07 * r:.2f} {y:.2f}Z")
+def drool_part(mouth, r, shape, u=0.6, length=1.05, lip=0.11, strand=0.06, bead=0.15):
+    """Drool dribbling from the lower lip of the sagging mouth (`shape`, the tired
+    "yawn" fully open), right of the middle at `u` (-1..1 across the mouth): it
+    leaves the lip a little wide (`lip` eye radii, half width), thins to a
+    strand (`strand`), curves slightly outward and ends in a small bead
+    (`bead` radius) with a white glint. Pivot on the lip so scale-y lets it run
+    down from there."""
+    x0, y0, x1, y1 = mouth_bbox(load_svg_paths(ROOT / mouth["svg"]))
+    cx, hw = (x0 + x1) / 2, (x1 - x0) / 2
+    _, bottom = shape.edges(np.array(u), y0, y1 - y0)
+    ax, ay = cx + u * hw * shape.wb, float(bottom) - 0.08 * r  # just on the lip, not below it
+    L, R = length * r, bead * r
+    t = np.linspace(0, 0.86, 12)
+    center = np.stack([ax + 0.1 * r * t ** 2, ay + L * t], axis=1)
+    half = strand * r + (lip - strand) * r * (1 - t / 0.86) ** 3
+    bx, by = ax + 0.1 * r, ay + L
+    arc = [(bx + R * np.cos(a), by + R * np.sin(a)) for a in np.radians(np.linspace(-65, 245, 16))]
+    pts = [tuple(p) for p in center + np.stack([half, 0 * half], axis=1)] + arc \
+        + [tuple(p) for p in (center - np.stack([half, 0 * half], axis=1))[::-1]]
+    d = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}" + _catmull(pts + [pts[0]]) + "Z"
     markup = (f'<path d="{d}" fill="{DROOL_FILL}"/>'
-              f'<path d="{_circle_d(x - 0.07 * r, yb + 0.08 * r, 0.06 * r)}" fill="#FFFFFF"/>')
-    return write_part("drool", mouth, markup, "drool", (mouth["x"] + x, mouth["y"] + y))
+              f'<path d="{_circle_d(bx - 0.35 * R, by - 0.2 * R, 0.3 * R)}" fill="#FFFFFF"/>')
+    return write_part("drool", mouth, markup, "drool", (mouth["x"] + ax, mouth["y"] + ay))
 
 
 # ---------------------------------------------------------------- mouth
@@ -510,7 +517,7 @@ def tongue_part(mouth, shapes):
 
 
 # ---------------------------------------------------------------- new expressions
-STAR_YELLOW, HEART_PINK, SWIRL_GRAY = "#FFC928", "#FF6F91", "#6E80AD"
+STAR_YELLOW, HEART_PINK, SWIRL_GRAY = "#FFC928", "#FF6F91", "#D3D7DE"
 
 
 def _star_d(cx, cy, outer, inner_ratio=0.45, rot=-90.0):
@@ -595,9 +602,9 @@ def wink_arc_part(eye, face, pupil, index=-1, width=0.62, rise=0.45, stroke=0.24
 
 def sparkle_part(canvas, z, corner, r):
     """A yellow star twinkling beside the head (wink). Pivot at its center."""
-    c = (corner[0] + 1.1 * r, corner[1] + 0.2 * r)
-    d = _star_d(*c, 0.75 * r)
-    markup = f'<path d="{d}" fill="{STAR_YELLOW}" stroke="{STAR_YELLOW}" stroke-width="{0.12 * r:.2f}" ' \
+    c = (corner[0] + 1.5 * r, corner[1] + 0.1 * r)
+    d = _star_d(*c, 1.2 * r)
+    markup = f'<path d="{d}" fill="{STAR_YELLOW}" stroke="{STAR_YELLOW}" stroke-width="{0.18 * r:.2f}" ' \
              f'stroke-linejoin="round"/>'
     return _mark_part("sparkle", canvas, z, markup, c)
 
@@ -605,18 +612,20 @@ def sparkle_part(canvas, z, corner, r):
 def orbit_star_part(pid, canvas, z, center, r):
     """A small yellow star drawn at `center` (the orbit center over the head);
     the motion moves it around its orbit. Pivot at the center."""
-    d = _star_d(*center, 0.42 * r)
-    markup = f'<path d="{d}" fill="{STAR_YELLOW}" stroke="{STAR_YELLOW}" stroke-width="{0.08 * r:.2f}" ' \
+    d = _star_d(*center, 0.95 * r)
+    markup = f'<path d="{d}" fill="{STAR_YELLOW}" stroke="{STAR_YELLOW}" stroke-width="{0.16 * r:.2f}" ' \
              f'stroke-linejoin="round"/>'
     return _mark_part(pid, canvas, z, markup, center)
 
 
-def swirl_part(canvas, z, corner, r):
-    """A loose gray-blue swirl beside the head (bored): a spiral with a tail
-    trailing down-left. Pivot at the spiral's center."""
-    c = (corner[0] + 1.3 * r, corner[1] + 0.3 * r)
-    pts = _spiral_pts(*c, 0.9 * r, turns=2.2, start=np.pi)[::-1]
-    tail = [(pts[-1][0] - 0.3 * r, pts[-1][1] + 0.5 * r), (pts[-1][0] - 0.9 * r, pts[-1][1] + 0.9 * r)]
+def swirl_part(canvas, z, corner, r, size=1.35):
+    """A loose light-gray swirl beside the head (bored): a spiral with a tail
+    trailing down-left, `size` times the base swirl (0.9 eye radii). Pivot at
+    the spiral's center."""
+    k = size * r
+    c = (corner[0] + 1.3 * r + 0.3 * (k - r), corner[1] + 0.3 * r - 0.2 * (k - r))
+    pts = _spiral_pts(*c, 0.9 * k, turns=2.2, start=np.pi)[::-1]
+    tail = [(pts[-1][0] - 0.3 * k, pts[-1][1] + 0.5 * k), (pts[-1][0] - 0.9 * k, pts[-1][1] + 0.9 * k)]
     pts = pts + tail
     d = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}" + _catmull(pts)
-    return _mark_part("swirl", canvas, z, _stroke(d, SWIRL_GRAY, 0.16 * r), c)
+    return _mark_part("swirl", canvas, z, _stroke(d, SWIRL_GRAY, 0.16 * k), c)

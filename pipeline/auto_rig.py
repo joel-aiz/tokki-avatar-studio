@@ -366,8 +366,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), tongue)
         report["tongue"] = {"role": tongue["role"], "bone": "mouth"}
         if "eye" in parts:
-            # drool at the mouth corner, in front of the mouth
-            drool = drool_part(parts[MOUTH_PART], r)
+            # drool from the lower lip of the sagging (tired) mouth, in front of the mouth
+            drool = drool_part(parts[MOUTH_PART], r, MOUTH_SHAPES["yawn"])
             ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), drool)
             bones.append(Bone("drool", tuple(drool["pivot"]), "head"))
             report["drool"] = {"role": drool["role"], "bone": "drool"}
