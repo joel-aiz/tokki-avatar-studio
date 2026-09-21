@@ -1,0 +1,25 @@
+<svg width="200" height="280" viewBox="0 0 200 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="bottom025">
+<path id="bottom" d="M112.635 226.444H87.252L90.0361 177.459H109.85L112.635 226.444Z" fill="#6CAAF0"/>
+<g id="deco">
+<g id="Intersect">
+<path d="M92.166 226.444H90.2227L91.3828 177.459H93.3252L92.166 226.444Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M97.957 226.444H96.0146V177.459H97.957V226.444Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M103.875 226.444H101.932V177.459H103.875V226.444Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M109.666 226.444H107.723L106.563 177.459H108.507L109.666 226.444Z" fill="#FF85DD" fill-opacity="0.4"/>
+</g>
+<g id="Union">
+<path d="M112.487 223.828H87.4004L87.5107 221.885H112.377L112.487 223.828Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M112.186 218.536H87.7021L87.8125 216.593H112.075L112.186 218.536Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M111.886 213.245H88.0029L88.1133 211.302H111.774L111.886 213.245Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M111.584 207.953H88.3037L88.4141 206.01H111.474L111.584 207.953Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M111.283 202.662H88.6045L88.7148 200.719H111.173L111.283 202.662Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M110.982 197.37H88.9053L89.0156 195.427H110.872L110.982 197.37Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M110.682 192.079H89.2061L89.3164 190.136H110.571L110.682 192.079Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M110.381 186.787H89.5068L89.6172 184.844H110.27L110.381 186.787Z" fill="#FF85DD" fill-opacity="0.4"/>
+<path d="M110.08 181.496H89.8076L89.918 179.553H109.97L110.08 181.496Z" fill="#FF85DD" fill-opacity="0.4"/>
+</g>
+</g>
+<path id="line" opacity="0.15" d="M99.9551 188.05C100.096 188.05 100.211 188.164 100.211 188.306V226.444H99.6992V188.306C99.6992 188.165 99.814 188.05 99.9551 188.05Z" fill="black"/>
+</g>
+</svg>
