@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avatar Studio</title>
+<!--
+  Avatar editor for the whole master catalog (every store item):
+    편집         pick items by editor tab; the avatar on the left updates
+    랜덤 조합     a grid of random avatars (chosen slots can stay as they are); pick one to edit
+    저장한 세트   named combinations kept in this browser (+ JSON export/import); pick one to load
+  The current combination is also kept in the page address (#...), so a reload
+  or a bookmark reopens it.
+
+  The composition mirrors tokki-reactive src/features/user/domain/avatar
+  (resolve / visibility / rules / palette / editor) and
+  presentation/util/recolor-svg + ComposedAvatar.
+
+  Data: viewer-data.js (tools/build_catalog_viewer.py) — open this file directly.
+-->
+<style>
+  :root {
+    --bg: #f5f5f3; --panel: #ffffff; --fg: #1f1f22; --muted: #74747c; --line: #e4e4e0;
+    --accent: #3b6ff5; --accent-soft: #e6edff; --chip: #efefec; --lock: rgba(245, 245, 243, .72);
+    --free: #2e8b57; --event: #c2410c; --buy: #3b6ff5; --danger: #c93636;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17171a; --panel: #212125; --fg: #ececf0; --muted: #9a9aa3; --line: #34343a;
+      --accent: #7c9cff; --accent-soft: #28324d; --chip: #2c2c31; --lock: rgba(23, 23, 26, .72);
+      --free: #6fcf97; --event: #f59e62; --buy: #7c9cff; --danger: #ff7b7b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header span { color: var(--muted); font-size: 13px; }
+  .layout { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 20px; padding: 20px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; padding: 16px; } }
+  .preview-col { position: sticky; top: 16px; align-self: start; display: flex; flex-direction: column; gap: 12px; }
+  @media (max-width: 760px) { .preview-col { position: static; } }
+  .current { font-size: 13px; color: var(--muted); min-height: 19px; }
+  .current b { color: var(--fg); }
+
+  .frame { position: relative; width: 100%; aspect-ratio: 200 / 280; border-radius: 16px; overflow: hidden; background: #fff; border: 1px solid var(--line); }
+  .frame > .layer, .frame > .layer > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .frame .emoji { position: absolute; left: 70%; top: 12.5%; width: 20%; height: 14.2857%; z-index: 999; }
+  .frame.mini { border-radius: 10px; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type="text"] { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 0; }
+  .save-form { display: none; gap: 6px; }
+  .save-form.open { display: flex; }
+  .save-form input { flex: 1; }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  summary { cursor: pointer; font-weight: 600; }
+  .layers { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+  .layers td { padding: 3px 4px; border-top: 1px solid var(--line); vertical-align: top; }
+  .layers td:first-child { color: var(--muted); text-align: right; width: 34px; }
+  code { font-size: 11.5px; }
+  pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: 11.5px; background: var(--chip); border-radius: 6px; padding: 8px; }
+
+  .editor { min-width: 0; }
+  .modes { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .modes button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--muted); }
+  .modes button[aria-pressed="true"] { color: var(--fg); border-bottom-color: var(--accent); background: none; }
+  .panel[hidden] { display: none; }
+  .tabs, .subtabs, .groups, .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+  .chips { flex-wrap: wrap; overflow: visible; }
+  .tabs button { font-weight: 600; white-space: nowrap; }
+  .subtabs button, .groups button, .chips button { font-size: 13px; background: var(--chip); border-color: transparent; white-space: nowrap; }
+  .subtabs button[aria-pressed="true"], .groups button[aria-pressed="true"], .chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  .groups img { width: 18px; height: 18px; vertical-align: -4px; margin-right: 4px; border-radius: 4px; }
+  .note { color: var(--muted); font-size: 12.5px; margin: 6px 0 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .cell, .card { position: relative; background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; padding: 6px; cursor: pointer; text-align: center; }
+  .cell:hover, .card:hover { border-color: var(--accent); }
+  .cell.selected, .card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .cell.locked { cursor: not-allowed; }
+  .cell.locked::after { content: "잠김"; position: absolute; inset: 0; border-radius: 10px; background: var(--lock); display: grid; place-items: center; font-size: 12px; color: var(--muted); }
+  .thumb { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; border-radius: 8px; background: var(--chip); }
+  .none { width: 100%; aspect-ratio: 1; display: grid; place-items: center; border-radius: 8px; background: var(--chip); color: var(--muted); }
+  .swatch { width: 100%; aspect-ratio: 1; border-radius: 8px; display: flex; overflow: hidden; border: 1px solid var(--line); }
+  .swatch i { flex: 1; }
+  .name { font-size: 11.5px; margin-top: 4px; word-break: break-all; }
+  .card .name { font-size: 13px; font-weight: 600; }
+  .card .sub { font-size: 11.5px; color: var(--muted); }
+  .card .actions { display: flex; gap: 4px; justify-content: center; margin-top: 6px; }
+  .card .actions button { padding: 3px 8px; font-size: 12px; }
+  .badge { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 99px; margin-top: 3px; border: 1px solid currentColor; }
+  .badge.FREE { color: var(--free); } .badge.EVENT { color: var(--event); } .badge.PURCHASE { color: var(--buy); }
+  .empty { color: var(--muted); padding: 24px 0; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header><h1>Avatar Studio</h1><span id="meta"></span></header>
+<main class="layout">
+  <aside class="preview-col">
+    <div class="current" id="current"></div>
+    <div class="frame" id="frame"></div>
+    <div class="toolbar">
+      <button id="btn-save" class="primary" type="button">세트 저장</button>
+      <button id="btn-random" type="button">랜덤</button>
+      <button id="btn-default" type="button">기본값</button>
+      <button id="btn-undo" type="button">되돌리기</button>
+      <button id="btn-motion" type="button" aria-pressed="true">표정 모션</button>
+      <button id="btn-emoji" type="button" aria-pressed="true">이모지</button>
+    </div>
+    <form class="save-form" id="save-form">
+      <input type="text" id="save-name" maxlength="40" aria-label="세트 이름">
+      <button class="primary" type="submit">저장</button>
+      <button type="button" id="save-cancel">취소</button>
+    </form>
+    <details><summary>레이어 구성</summary><table class="layers" id="layers"></table></details>
+    <details><summary>선택 (selection)</summary>
+      <button id="btn-copy" type="button" style="margin-top:6px">JSON 복사</button><pre id="selection"></pre>
+    </details>
+  </aside>
+
+  <section class="editor">
+    <nav class="modes" id="modes">
+      <button type="button" data-mode="edit" aria-pressed="true">편집</button>
+      <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
+      <button type="button" data-mode="saved" aria-pressed="false">저장한 세트 <span id="saved-count"></span></button>
+    </nav>
+
+    <div class="panel" id="panel-edit">
+      <nav class="tabs" id="tabs"></nav>
+      <nav class="subtabs" id="subtabs"></nav>
+      <nav class="groups" id="groups"></nav>
+      <div class="note" id="slotinfo"></div>
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <div class="panel" id="panel-random" hidden>
+      <div class="row">
+        <button class="primary" type="button" id="btn-reroll">다시 뽑기</button>
+        <span class="note" style="margin:0">조합을 누르면 편집기로 가져옵니다.</span>
+      </div>
+      <div class="note">지금 조합에서 그대로 둘 항목</div>
+      <div class="chips" id="keep-chips"></div>
+      <div class="cards" id="random-cards" style="margin-top:12px"></div>
+    </div>
+
+    <div class="panel" id="panel-saved" hidden>
+      <div class="row">
+        <button type="button" id="btn-export">JSON 내보내기</button>
+        <button type="button" id="btn-import">JSON 가져오기</button>
+        <input type="file" id="import-file" accept="application/json,.json" hidden>
+        <span class="note" style="margin:0">세트는 이 브라우저에 저장됩니다. 옮기거나 보관할 때는 JSON으로 내보내세요.</span>
+      </div>
+      <div class="cards" id="saved-cards"></div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="vendor/lottie.min.js"></script>
+<script>window.lottie || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"><\/script>');</script>
+<script src="viewer-data.js"></script>
+<script>
+(() => {
+  "use strict";
+  const RAW = window.AVATAR_CATALOG, FILES = window.AVATAR_FILES || {}, THUMBS = window.AVATAR_THUMBS || {};
+  const $ = (id) => document.getElementById(id);
+  if (!RAW) {
+    document.body.innerHTML = "<p style='padding:20px'>viewer-data.js 가 없습니다. <code>python3 tools/build_catalog_viewer.py</code> 를 먼저 실행하세요.</p>";
+    return;
+  }
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // ---------------------------------------------------------------- catalog (catalog.ts parseCatalog)
+  const LOCALE = "ko";
+  const label = (v) => typeof v === "string" ? v : (v && typeof v === "object" ? (v[LOCALE] ?? v.ko ?? "-") : "-");
+  const parseTabs = (list) => (list || []).map((t) => ({
+    key: t.key, type: t.type || "", label: label(t.label), order: t.order || 0, slotKey: t.slot,
+    children: parseTabs(t.children),
+  })).sort((a, b) => a.order - b.order);
+  const slots = {};
+  for (const [key, s] of Object.entries(RAW.slots || {})) {
+    slots[key] = {
+      key, kind: String(s.kind || "").toLowerCase(), required: !!s.required, defaultItemId: s.defaultItemId,
+      layerKeys: s.layerKeys || [], paletteSchema: s.paletteSchema,
+      items: (s.items || []).map((it) => ({ ...it, tags: it.tags || [], layers: it.layers || [], palette: it.palette || {} })),
+      itemGroups: Object.entries(s.itemGroups || {}).map(([id, g]) => ({
+        id, label: label(g.label), order: g.order || 0, thumb: g.thumbnailUrl,
+      })).sort((a, b) => a.order - b.order),
+    };
+  }
+  const rules = (RAW.rules || []).map((r) => {
+    const disable = (r.then && r.then.disable) || [];
+    return {
+      id: r.id, type: r.type || "", enabled: r.enabled !== false, priority: r.priority || 0,
+      triggerTags: (r.when && r.when.anySelectedHasTag) || [],
+      unsetSlots: ((r.then && r.then.unset) || []).map((u) => u.slot).filter(Boolean),
+      disableSlots: disable.filter((d) => d.slot && !(d.items && d.items.length)).map((d) => d.slot),
+      disableItems: disable.filter((d) => d.slot && d.items && d.items.length),
+      scopeSlot: r.then && r.then.scope,
+    };
+  });
+  const catalog = {
+    version: RAW.version || "", tabs: parseTabs(RAW.tabs), slots, rules,
+    base: (RAW.base && RAW.base.layers) || [], layerBands: RAW.layerBands || {},
+    colorBindings: RAW.colorBindings || {}, layerVisibilityDefaults: RAW.layerVisibilityDefaults || {},
+  };
+  const findItem = (slotKey, id) => (slots[slotKey] ? slots[slotKey].items.find((i) => i.id === id) : undefined);
+
+  // ---------------------------------------------------------------- visibility.ts
+  const selectedItemId = (slotKey, sel) =>
+    Object.prototype.hasOwnProperty.call(sel, slotKey) ? (sel[slotKey] ?? undefined) : slots[slotKey]?.defaultItemId;
+  function activeTagSet(sel) {
+    const tags = new Set();
+    for (const key of Object.keys(slots)) {
+      const item = findItem(key, selectedItemId(key, sel));
+      if (item) item.tags.forEach((t) => tags.add(t));
+    }
+    return tags;
+  }
+  const intersects = (tags, active) => tags.some((t) => active.has(t));
+  function isVisible(vw, active) {
+    if (!vw) return true;
+    if (vw.anySelectedHasTag && !intersects(vw.anySelectedHasTag, active)) return false;
+    if (vw.noneSelectedHasTag && intersects(vw.noneSelectedHasTag, active)) return false;
+    return true;
+  }
+  const isLayerVisible = (layerKey, declared, active) =>
+    isVisible(declared ?? catalog.layerVisibilityDefaults[layerKey], active);
+
+  // ---------------------------------------------------------------- rules.ts
+  function hiddenSlotsByRules(sel, active) {
+    const hidden = new Set();
+    for (const rule of rules) {
+      if (!rule.enabled || rule.type !== "MUTEX_TAG" || !intersects(rule.triggerTags, active)) continue;
+      for (const key of rule.unsetSlots) {
+        if (slots[key] && selectedItemId(key, sel) === slots[key].defaultItemId) hidden.add(key);
+      }
+    }
+    return hidden;
+  }
+
+  // ---------------------------------------------------------------- palette.ts
+  const reachablePalettes = (() => {
+    const out = new Set();
+    const walk = (tabs) => tabs.forEach((t) => {
+      if (t.slotKey && slots[t.slotKey]?.kind === "palette") out.add(t.slotKey);
+      walk(t.children);
+    });
+    walk(catalog.tabs);
+    return out;
+  })();
+  function paletteValue(slotKey, tone, sel) {
+    const slot = slots[slotKey];
+    if (!slot || slot.kind !== "palette") return undefined;
+    return findItem(slotKey, selectedItemId(slotKey, sel))?.palette[tone];
+  }
+  function paletteResolved(sel) {
+    const out = {};
+    for (const [partId, binding] of Object.entries(catalog.colorBindings)) {
+      const dot = binding.indexOf(".");
+      if (dot < 0) continue;
+      const slotKey = binding.slice(0, dot);
+      if (!reachablePalettes.has(slotKey)) continue;
+      const hex = paletteValue(slotKey, binding.slice(dot + 1), sel);
+      if (hex !== undefined) out[partId] = hex;
+    }
+    return out;
+  }
+  function swatchHex(item, paletteSlotKey) {  // catalog.ts representativeSwatchHex
+    const prefix = paletteSlotKey + ".";
+    const bound = Object.values(catalog.colorBindings).filter((b) => b.startsWith(prefix)).sort();
+    for (const b of bound) { const hex = item.palette[b.slice(prefix.length)]; if (hex) return hex; }
+    return item.palette.color ?? Object.values(item.palette)[0];
+  }
+
+  // ---------------------------------------------------------------- resolve.ts
+  function resolveAvatar(sel) {
+    const active = activeTagSet(sel), hidden = hiddenSlotsByRules(sel, active), colorMap = paletteResolved(sel);
+    const parts = [];
+    const push = (layer, slotKey, itemId) => {
+      if (!isLayerVisible(layer.layerKey, layer.visibleWhen, active)) return;
+      const a = layer.assets || {};
+      parts.push({ layerKey: layer.layerKey, slotKey, itemId, svg: a.svg ?? a.png, lottie: a.lottie,
+                   z: catalog.layerBands[layer.layerKey] ?? 0 });
+    };
+    catalog.base.forEach((l) => push(l, "base", "-"));
+    for (const [key, slot] of Object.entries(slots)) {
+      if (slot.kind !== "asset" || key === "emoji" || hidden.has(key)) continue;
+      const item = findItem(key, selectedItemId(key, sel));
+      if (item) item.layers.forEach((l) => push(l, key, item.id));
+    }
+    parts.sort((a, b) => a.z - b.z);
+    const emojiItem = findItem("emoji", selectedItemId("emoji", sel));
+    const emojiLayer = emojiItem?.layers.find((l) => l.assets && l.assets.lottie);
+    return { parts, colorMap, background: paletteValue("background_palette", "color", sel),
+             emoji: emojiLayer ? emojiLayer.assets.lottie : undefined };
+  }
+
+  // ---------------------------------------------------------------- editor.ts
+  function applySelection(sel, slotKey, itemId) {
+    let next = { ...sel, [slotKey]: itemId };
+    if (itemId != null) {
+      const tags = new Set(findItem(slotKey, itemId)?.tags || []);
+      const firing = rules.filter((r) => r.enabled && r.type === "MUTEX_TAG" && r.triggerTags.some((t) => tags.has(t)))
+        .sort((a, b) => b.priority - a.priority);
+      for (const rule of firing) for (const key of rule.unsetSlots) next[key] = null;
+    }
+    for (const [key, slot] of Object.entries(slots)) {
+      if (slot.required && slot.defaultItemId && next[key] == null) next[key] = slot.defaultItemId;
+    }
+    return next;
+  }
+  function disableState(sel) {
+    const active = activeTagSet(sel), lockedSlots = new Set(), lockedItems = new Map();
+    const lock = (slot, ids) => { const s = lockedItems.get(slot) || new Set(); ids.forEach((i) => s.add(i)); lockedItems.set(slot, s); };
+    for (const rule of rules) {
+      if (!rule.enabled) continue;
+      if (rule.type === "MUTEX_TAG") {
+        if (!intersects(rule.triggerTags, active)) continue;
+        rule.disableSlots.forEach((s) => lockedSlots.add(s));
+        rule.disableItems.forEach((t) => lock(t.slot, t.items));
+      } else if (rule.type === "MUTEX_GROUP") {
+        const scope = rule.scopeSlot, slot = scope && slots[scope];
+        if (!slot || !rule.triggerTags.length) continue;
+        const pickedId = selectedItemId(scope, sel), picked = findItem(scope, pickedId);
+        if (!picked || !rule.triggerTags.some((t) => picked.tags.includes(t))) continue;
+        lock(scope, slot.items.filter((i) => i.id !== pickedId && rule.triggerTags.some((t) => i.tags.includes(t))).map((i) => i.id));
+      }
+    }
+    return { lockedSlots, lockedItems };
+  }
+  const isDisabled = (st, slotKey, id) => st.lockedSlots.has(slotKey) || !!st.lockedItems.get(slotKey)?.has(id);
+  function defaultSelection() {
+    const sel = {};
+    for (const [key, slot] of Object.entries(slots)) if (slot.defaultItemId) sel[key] = slot.defaultItemId;
+    return sel;
+  }
+  // every slot's effective item (null = none): the saved / shared form of a combination
+  function effectiveSelection(sel) {
+    const out = {};
+    for (const key of Object.keys(slots)) out[key] = selectedItemId(key, sel) ?? null;
+    return out;
+  }
+  // a stored combination back into a selection: unknown slots / items are dropped
+  function sanitizeSelection(raw) {
+    const sel = {}, dropped = [];
+    for (const [key, id] of Object.entries(raw || {})) {
+      if (!slots[key]) { dropped.push(key); continue; }
+      if (id === null || findItem(key, id)) sel[key] = id;
+      else dropped.push(`${key}/${id}`);
+    }
+    for (const [key, slot] of Object.entries(slots)) {
+      if (slot.required && slot.defaultItemId && sel[key] == null) sel[key] = slot.defaultItemId;
+    }
+    return { sel, dropped };
+  }
+
+  // ---------------------------------------------------------------- random combinations
+  const RARE_SLOTS = new Set(["setup", "spitem", "bditem", "bddeco", "beard"]);  // usually left empty
+  const tabSlotOrder = (() => {  // slots in editor tab order
+    const out = [];
+    const walk = (tabs) => tabs.forEach((t) => { if (t.slotKey) out.push(t.slotKey); walk(t.children); });
+    walk(catalog.tabs);
+    return out;
+  })();
+  const orderIndex = (key) => (tabSlotOrder.includes(key) ? tabSlotOrder.indexOf(key) : tabSlotOrder.length);
+  const randomSlots = () => Object.keys(slots).filter((key) => key !== "emoji" && slots[key].items.length &&
+    (slots[key].kind === "asset" || reachablePalettes.has(key))).sort((a, b) => orderIndex(a) - orderIndex(b));
+  function randomSelection(keepFrom = null, keep = new Set()) {
+    let sel = defaultSelection();
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    for (const key of randomSlots()) {  // kept slots first, so the rules see them
+      if (keep.has(key) && keepFrom) sel = applySelection(sel, key, selectedItemId(key, keepFrom) ?? null);
+    }
+    for (const key of randomSlots()) {
+      if (keep.has(key)) continue;
+      const slot = slots[key];
+      if (!slot.required && Math.random() < (RARE_SLOTS.has(key) ? 0.75 : 0.4)) {
+        sel = applySelection(sel, key, null);
+        continue;
+      }
+      const locks = disableState(sel);
+      const choices = slot.items.filter((i) => !isDisabled(locks, key, i.id));
+      if (choices.length) sel = applySelection(sel, key, pick(choices).id);
+    }
+    return sel;
+  }
+
+  // ---------------------------------------------------------------- drawing
+  function recolorSvg(xml, colorMap) {  // recolor-svg.ts
+    const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    let out = xml;
+    for (const [id, color] of Object.entries(colorMap)) {
+      out = out.replace(new RegExp(`<[^>]*\\bid="${escapeRe(id)}"[^>]*>`, "g"), (tag) =>
+        /\bfill="[^"]*"/.test(tag) ? tag.replace(/\bfill="[^"]*"/, `fill="${color}"`)
+                                   : tag.replace(/\s*\/?>$/, (end) => ` fill="${color}"${end}`));
+    }
+    return out;
+  }
+  const svgUri = (xml) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+  const hexRgba = (hex) => [0, 2, 4].map((i) => parseInt(hex.replace("#", "").slice(i, i + 2), 16) / 255).concat(1);
+  function paintShapes(shapes, rgba) {  // lottie-react-native colorFilters: fills/strokes under a named layer
+    for (const s of shapes || []) {
+      if ((s.ty === "fl" || s.ty === "st") && s.c) {
+        if (!s.c.a) s.c.k = rgba;
+        else (s.c.k || []).forEach((kf) => { if (kf.s) kf.s = rgba; if (kf.e) kf.e = rgba; });
+      }
+      if (s.it) paintShapes(s.it, rgba);
+    }
+  }
+  function recolorLottie(anim, colorMap) {
+    const data = structuredClone(anim);
+    const assets = new Map((data.assets || []).map((a) => [a.id, a]));
+    const paintLayer = (layer, rgba, depth = 0) => {
+      paintShapes(layer.shapes, rgba);
+      const comp = layer.refId && assets.get(layer.refId);
+      if (comp && comp.layers && depth < 8) comp.layers.forEach((l) => paintLayer(l, rgba, depth + 1));
+    };
+    const visit = (layers) => (layers || []).forEach((l) => { if (colorMap[l.nm]) paintLayer(l, hexRgba(colorMap[l.nm])); });
+    visit(data.layers);
+    (data.assets || []).forEach((a) => visit(a.layers));
+    return data;
+  }
+  function destroyAvatar(frame) {
+    (frame._anims || []).forEach((a) => a.destroy());
+    frame._anims = [];
+    frame.innerHTML = "";
+  }
+  // draws a combination into a .frame; still = first frame only (thumbnails)
+  function drawAvatar(frame, sel, { animate = false, emoji = true } = {}) {
+    destroyAvatar(frame);
+    const r = resolveAvatar(sel);
+    frame.style.background = r.background || "#ffffff";
+    const play = (container, anim, colorMap) => {
+      const a = lottie.loadAnimation({ container, renderer: "svg", loop: true, autoplay: animate,
+                                       animationData: recolorLottie(anim, colorMap) });
+      if (!animate) a.goToAndStop(0, true);
+      frame._anims.push(a);
+    };
+    for (const p of r.parts) {
+      const div = document.createElement("div");
+      div.className = "layer";
+      div.style.zIndex = p.z;
+      const anim = p.lottie && FILES[p.lottie], file = p.svg && FILES[p.svg];
+      if (anim && typeof anim === "object") play(div, anim, r.colorMap);
+      else {
+        const img = new Image();
+        img.alt = "";
+        img.src = typeof file === "string" ? svgUri(recolorSvg(file, r.colorMap)) : p.svg;
+        div.appendChild(img);
+      }
+      frame.appendChild(div);
+    }
+    const emojiAnim = emoji && r.emoji && FILES[r.emoji];
+    if (emojiAnim && typeof emojiAnim === "object") {
+      const div = document.createElement("div");
+      div.className = "emoji";
+      frame.appendChild(div);
+      play(div, emojiAnim, {});
+    }
+    return r;
+  }
+  function miniFrame(sel) {
+    const frame = document.createElement("div");
+    frame.className = "frame mini";
+    drawAvatar(frame, sel);
+    return frame;
+  }
+
+  // ---------------------------------------------------------------- saved sets (localStorage)
+  const STORE_KEY = "avatar-studio:sets";
+  function loadSets() {
+    try {
+      const v = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+      return Array.isArray(v) ? v.filter((s) => s && s.id && s.selection) : [];
+    } catch { return []; }
+  }
+  function storeSets(list) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); return true; }
+    catch { toast("이 브라우저에서는 저장할 수 없습니다. JSON으로 내보내 주세요."); return false; }
+  }
+  let sets = loadSets();
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  // ---------------------------------------------------------------- state
+  let selection = defaultSelection(), history = [], motion = true, showEmoji = true;
+  let mode = "edit", tabKey = catalog.tabs[0]?.key, leafKey = null, groupFilter = null;
+  let loadedSetId = null;  // the saved set the editor started from (cleared on any change)
+  let keepSlots = new Set(["faceexpression_palette"]), randomBatch = [];
+  const itemCount = Object.values(slots).reduce((n, s) => n + s.items.length, 0);
+  $("meta").textContent = `카탈로그 ${catalog.version} · 슬롯 ${Object.keys(slots).length}개 · 아이템 ${itemCount}개`;
+
+  let toastTimer;
+  function toast(text) {
+    const t = $("toast");
+    t.textContent = text; t.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
+  }
+
+  // the combination in the page address: #s=<base64url JSON of the effective selection>
+  const encodeHash = (sel) => "#s=" + btoa(unescape(encodeURIComponent(JSON.stringify(effectiveSelection(sel)))))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  function selectionFromHash() {
+    const m = location.hash.match(/^#s=([\w-]+)$/);
+    if (!m) return null;
+    try {
+      const b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
+      return sanitizeSelection(JSON.parse(decodeURIComponent(escape(atob(b64))))).sel;
+    } catch { return null; }
+  }
+
+  // ---------------------------------------------------------------- editor side
+  function setSelection(next, { remember = true, fromSet = null } = {}) {
+    if (remember) history = [...history, selection].slice(-20);
+    selection = next;
+    loadedSetId = fromSet;
+    try { window.history.replaceState(null, "", encodeHash(selection)); } catch { /* file:// may refuse */ }
+    renderPreview();
+    if (mode === "edit") renderEdit();
+    if (mode === "saved") renderSaved();
+  }
+
+  function renderPreview() {
+    const r = drawAvatar($("frame"), selection, { animate: motion, emoji: showEmoji });
+    $("layers").innerHTML = r.parts.map((p) =>
+      `<tr><td>${p.z}</td><td><code>${esc(p.layerKey)}</code><br><span style="color:var(--muted)">${esc(p.slotKey)}/${esc(p.itemId)} · ${p.lottie && FILES[p.lottie] ? "lottie" : "svg"}</span></td></tr>`).join("");
+    $("selection").textContent = JSON.stringify({ catalogVersion: catalog.version, selection: effectiveSelection(selection) }, null, 1);
+    $("btn-undo").disabled = history.length === 0;
+    const set = sets.find((s) => s.id === loadedSetId);
+    $("current").innerHTML = set ? `저장한 세트 <b>${esc(set.name)}</b>` : "";
+  }
+
+  const leafTabs = (tab) => (tab.children.length ? tab.children : [tab]).filter((l) => l.slotKey && slots[l.slotKey]?.items.length);
+  const visibleTabs = () => catalog.tabs.filter((t) => leafTabs(t).length);
+
+  function button(text, pressed, onclick, extra = "") {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.innerHTML = extra + esc(text);
+    if (pressed !== null) b.setAttribute("aria-pressed", String(pressed));
+    b.onclick = onclick;
+    return b;
+  }
+
+  function renderEdit() {
+    const tabs = visibleTabs();
+    const tab = tabs.find((t) => t.key === tabKey) || tabs[0];
+    tabKey = tab.key;
+    $("tabs").replaceChildren(...tabs.map((t) =>
+      button(t.label, t.key === tabKey, () => { tabKey = t.key; leafKey = null; groupFilter = null; renderEdit(); })));
+    const leaves = leafTabs(tab);
+    if (!leaves.some((l) => l.key === leafKey)) leafKey = leaves[0].key;
+    $("subtabs").replaceChildren(...(tab.children.length ? leaves.map((l) =>
+      button(l.label, l.key === leafKey, () => { leafKey = l.key; groupFilter = null; renderEdit(); })) : []));
+    renderGrid(leaves.find((l) => l.key === leafKey));
+  }
+
+  function renderGrid(leaf) {
+    const slot = slots[leaf.slotKey];
+    $("groups").replaceChildren(...(slot.itemGroups.length ? [
+      button("전체", groupFilter === null, () => { groupFilter = null; renderGrid(leaf); }),
+      ...slot.itemGroups.map((g) => button(g.label, groupFilter === g.id, () => { groupFilter = g.id; renderGrid(leaf); },
+                                           g.thumb ? `<img src="${esc(g.thumb)}" alt="">` : "")),
+    ] : []));
+    const kindText = slot.kind === "palette" ? `팔레트 · ${esc(slot.paletteSchema || "single")}`
+      : `에셋 · layerKeys ${slot.layerKeys.map((k) => `<code>${esc(k)}</code>`).join(" ")}`;
+    $("slotinfo").innerHTML = `<code>${esc(slot.key)}</code> · ${kindText} · 아이템 ${slot.items.length}개` +
+      (slot.required ? ` · 필수(기본 <code>${esc(slot.defaultItemId)}</code>)` : "");
+
+    const current = selectedItemId(slot.key, selection) ?? null;
+    const locks = disableState(selection);
+    const cells = [];
+    const cell = (id, inner, locked) => {
+      const c = document.createElement("div");
+      c.className = "cell" + (current === id ? " selected" : "") + (locked ? " locked" : "");
+      c.innerHTML = inner;
+      c.title = id ?? "없음";
+      if (!locked) c.onclick = () => setSelection(applySelection(selection, slot.key, id));
+      cells.push(c);
+    };
+    if (!slot.required) cell(null, `<div class="none">없음</div><div class="name">없음</div>`, false);
+    const items = slot.items.filter((i) => !groupFilter || i.group === groupFilter);
+    for (const item of items) {
+      const acq = item.monetization?.acquisition || "FREE";
+      const price = item.monetization?.prices?.[0];
+      const badge = acq === "PURCHASE" && price ? `${price.amount.toLocaleString()}P` : ({ FREE: "무료", EVENT: "이벤트" }[acq] || acq);
+      let visual;
+      if (slot.kind === "palette") {
+        const tones = Object.values(item.palette);
+        visual = `<div class="swatch">${(tones.length > 1 ? tones : [swatchHex(item, slot.key)]).map((h) => `<i style="background:${esc(h)}"></i>`).join("")}</div>`;
+      } else {
+        const thumb = THUMBS[`${slot.key}/${item.id}`];
+        visual = thumb ? `<img class="thumb" loading="lazy" src="${esc(thumb)}" alt="">` : `<div class="none">미리보기 없음</div>`;
+      }
+      cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(acq)}">${esc(badge)}</span>`,
+           isDisabled(locks, slot.key, item.id));
+    }
+    $("grid").replaceChildren(...cells);
+    if (!items.length) $("grid").innerHTML = `<p class="empty">아이템이 없습니다.</p>`;
+  }
+
+  // ---------------------------------------------------------------- random panel
+  const RANDOM_COUNT = 12;
+  const slotLabel = (() => {
+    const out = {};
+    const walk = (tabs) => tabs.forEach((t) => { if (t.slotKey) out[t.slotKey] = t.label; walk(t.children); });
+    walk(catalog.tabs);
+    return (key) => out[key] || key;
+  })();
+  function renderKeepChips() {
+    $("keep-chips").replaceChildren(...randomSlots().map((key) => button(slotLabel(key), keepSlots.has(key), () => {
+      keepSlots.has(key) ? keepSlots.delete(key) : keepSlots.add(key);
+      renderKeepChips();
+    })));
+  }
+  function reroll() {
+    randomBatch = Array.from({ length: RANDOM_COUNT }, () => randomSelection(selection, keepSlots));
+    renderRandom();
+  }
+  function renderRandom() {
+    const cards = $("random-cards");
+    cards.querySelectorAll(".frame").forEach(destroyAvatar);
+    cards.replaceChildren(...randomBatch.map((sel, i) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.title = "편집기로 가져오기";
+      card.appendChild(miniFrame(sel));
+      const name = document.createElement("div");
+      name.className = "name"; name.textContent = `조합 ${i + 1}`;
+      card.appendChild(name);
+      card.onclick = () => { setSelection(sel); toast(`조합 ${i + 1}을 편집기로 가져왔습니다`); };
+      return card;
+    }));
+  }
+
+  // ---------------------------------------------------------------- saved panel
+  const fmtDate = (ms) => new Date(ms).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" });
+  function renderSaved() {
+    $("saved-count").textContent = sets.length ? `(${sets.length})` : "";
+    if (mode !== "saved") return;
+    const cards = $("saved-cards");
+    cards.querySelectorAll(".frame").forEach(destroyAvatar);
+    if (!sets.length) {
+      cards.innerHTML = `<p class="empty">저장한 세트가 없습니다. 왼쪽의 <b>세트 저장</b>으로 지금 조합을 저장하세요.</p>`;
+      return;
+    }
+    cards.replaceChildren(...[...sets].reverse().map((set) => {
+      const { sel } = sanitizeSelection(set.selection);
+      const card = document.createElement("div");
+      card.className = "card" + (set.id === loadedSetId ? " selected" : "");
+      card.title = "이 조합 불러오기";
+      card.appendChild(miniFrame(sel));
+      card.insertAdjacentHTML("beforeend",
+        `<div class="name">${esc(set.name)}</div><div class="sub">${esc(fmtDate(set.createdAt))}</div>`);
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      actions.append(
+        button("이름 변경", null, (e) => {
+          e.stopPropagation();
+          const name = (prompt("세트 이름", set.name) || "").trim().slice(0, 40);
+          if (!name) return;
+          set.name = name;
+          storeSets(sets);
+          renderSaved(); renderPreview();
+        }),
+        button("삭제", null, (e) => {
+          e.stopPropagation();
+          if (!confirm(`'${set.name}' 세트를 삭제할까요?`)) return;
+          sets = sets.filter((s) => s.id !== set.id);
+          storeSets(sets);
+          if (loadedSetId === set.id) loadedSetId = null;
+          renderSaved(); renderPreview();
+        }));
+      actions.lastChild.classList.add("danger");
+      card.appendChild(actions);
+      card.onclick = () => {
+        const { sel: loaded, dropped } = sanitizeSelection(set.selection);
+        setSelection(loaded, { fromSet: set.id });
+        toast(dropped.length ? `'${set.name}' 불러옴 · 카탈로그에 없는 항목 ${dropped.length}개 제외` : `'${set.name}' 불러옴`);
+      };
+      return card;
+    }));
+  }
+
+  function openSaveForm() {
+    $("save-form").classList.add("open");
+    const input = $("save-name");
+    input.value = `세트 ${sets.length + 1}`;
+    input.focus(); input.select();
+  }
+  $("save-form").onsubmit = (e) => {
+    e.preventDefault();
+    const name = $("save-name").value.trim().slice(0, 40) || `세트 ${sets.length + 1}`;
+    const set = { id: newId(), name, createdAt: Date.now(), catalogVersion: catalog.version,
+                  selection: effectiveSelection(selection) };
+    sets = [...sets, set];
+    if (!storeSets(sets)) return;
+    loadedSetId = set.id;
+    $("save-form").classList.remove("open");
+    renderSaved(); renderPreview();
+    toast(`'${name}' 저장됨`);
+  };
+  $("save-cancel").onclick = () => $("save-form").classList.remove("open");
+
+  $("btn-export").onclick = () => {
+    if (!sets.length) { toast("내보낼 세트가 없습니다"); return; }
+    const blob = new Blob([JSON.stringify({ format: "avatar-studio-sets", version: 1, catalogVersion: catalog.version, sets }, null, 1)],
+                          { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `avatar-sets-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $("btn-import").onclick = () => $("import-file").click();
+  $("import-file").onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const list = Array.isArray(data) ? data : data.sets;
+      if (!Array.isArray(list)) throw new Error("sets 목록이 없습니다");
+      const known = new Set(sets.map((s) => s.id));
+      const added = list
+        .filter((s) => s && typeof s === "object" && s.selection && typeof s.selection === "object")
+        .map((s) => ({ id: typeof s.id === "string" && !known.has(s.id) ? s.id : newId(),
+                       name: String(s.name || "가져온 세트").slice(0, 40),
+                       createdAt: Number(s.createdAt) || Date.now(),
+                       catalogVersion: String(s.catalogVersion || ""),
+                       selection: s.selection }));
+      sets = [...sets, ...added];
+      storeSets(sets);
+      renderSaved();
+      toast(`세트 ${added.length}개를 가져왔습니다`);
+    } catch (err) {
+      toast("가져오지 못했습니다: " + err.message);
+    }
+  };
+
+  // ---------------------------------------------------------------- modes + toolbar
+  function setMode(next) {
+    mode = next;
+    document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+    $("panel-edit").hidden = mode !== "edit";
+    $("panel-random").hidden = mode !== "random";
+    $("panel-saved").hidden = mode !== "saved";
+    // thumbnails hold lottie players: free them when their panel is hidden
+    if (mode !== "random") $("random-cards").querySelectorAll(".frame").forEach(destroyAvatar);
+    if (mode !== "saved") $("saved-cards").querySelectorAll(".frame").forEach(destroyAvatar);
+    if (mode === "edit") renderEdit();
+    if (mode === "random") { renderKeepChips(); randomBatch.length ? renderRandom() : reroll(); }
+    if (mode === "saved") renderSaved();
+  }
+  document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+
+  $("btn-save").onclick = openSaveForm;
+  $("btn-random").onclick = () => setSelection(randomSelection());
+  $("btn-reroll").onclick = reroll;
+  $("btn-default").onclick = () => setSelection(defaultSelection());
+  $("btn-undo").onclick = () => {
+    if (!history.length) return;
+    const prev = history[history.length - 1];
+    history = history.slice(0, -1);
+    setSelection(prev, { remember: false });
+  };
+  $("btn-motion").onclick = (e) => { motion = !motion; e.currentTarget.setAttribute("aria-pressed", String(motion)); renderPreview(); };
+  $("btn-emoji").onclick = (e) => { showEmoji = !showEmoji; e.currentTarget.setAttribute("aria-pressed", String(showEmoji)); renderPreview(); };
+  $("btn-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("selection").textContent); toast("복사했습니다"); }
+    catch { toast("복사하지 못했습니다. 직접 선택해 복사하세요"); }
+  };
+
+  const fromHash = selectionFromHash();
+  if (fromHash) selection = fromHash;
+  renderPreview();
+  renderSaved();
+  renderEdit();
+})();
+</script>
+</body>
+</html>

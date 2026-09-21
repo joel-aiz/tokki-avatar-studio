@@ -1,3 +1,6 @@
+# local settings (template: .env.example)
+.env.local
+
 # dependencies (installed by run.sh)
 .venv/
 tools/node_modules/

@@ -1,0 +1,9310 @@
+{
+ "version": "0.49.14-sample",
+ "paletteSchemas": {
+  "single": {
+   "tones": [
+    "color"
+   ]
+  },
+  "skin_4color": {
+   "tones": [
+    "face",
+    "earL_nose",
+    "eyelid",
+    "body"
+   ]
+  },
+  "socks_multicolor": {
+   "tones": [
+    "socks",
+    "socks_deco01",
+    "socks_deco02"
+   ]
+  },
+  "faceitem_alpha": {
+   "tones": [
+    "faceitem",
+    "faceitem_alpha"
+   ]
+  }
+ },
+ "layerBands": {
+  "back_hair": 0,
+  "back_spitem": 45,
+  "body": 135,
+  "socks": 180,
+  "shoes": 220,
+  "bottom": 270,
+  "top": 315,
+  "setup": 360,
+  "face": 450,
+  "facedeco": 495,
+  "core_hair": 540,
+  "front_hair": 585,
+  "hood": 630,
+  "hat": 675,
+  "faceexpression": 720,
+  "beard": 765,
+  "faceitem": 810,
+  "headitem": 855,
+  "front_spitem": 900,
+  "emoji": 950,
+  "back_bddeco": 120,
+  "back_bditem": 90,
+  "front_bddeco": 430,
+  "front_bditem": 405
+ },
+ "base": {
+  "layers": [
+   {
+    "layerKey": "body",
+    "assets": {
+     "svg": "assets/base/body.7c1edc1c.svg"
+    },
+    "visibleWhen": {
+     "noneSelectedHasTag": [
+      "covers:body"
+     ]
+    }
+   },
+   {
+    "layerKey": "face",
+    "assets": {
+     "svg": "assets/base/face.dbb7d8c4.svg"
+    }
+   }
+  ]
+ },
+ "slots": {
+  "spitem": {
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "spitem001",
+     "tags": [
+      "is_spitem",
+      "covers:body"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2570
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_spitem",
+       "assets": {
+        "svg": "assets/spitem/spitem001.c518f055.svg",
+        "png": "assets/spitem/spitem001.0a8ca5df.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "spitem002",
+     "tags": [
+      "is_spitem",
+      "covers:body"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_spitem",
+       "assets": {
+        "svg": "assets/spitem/spitem002.e699a5d4.svg",
+        "png": "assets/spitem/spitem002.79fb4b90.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "spitem003",
+     "tags": [
+      "is_spitem",
+      "covers:body"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_spitem",
+       "assets": {
+        "svg": "assets/spitem/spitem003.d8b30dcc.svg",
+        "png": "assets/spitem/spitem003.e86f1e93.png"
+       }
+      }
+     ]
+    }
+   ],
+   "kind": "asset",
+   "layerKeys": [
+    "front_spitem",
+    "back_spitem"
+   ],
+   "defaultItemTags": [
+    "is_spitem",
+    "covers:body"
+   ]
+  },
+  "headitem": {
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "headitem001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem001.5a154aa8.svg",
+        "png": "assets/headitem/headitem001.fc9cfccd.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "png": "assets/headitem/headitem002.bcd88d4f.png",
+        "svg": "assets/headitem/headitem002.8b4e58a7.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem003.ad07fe86.svg",
+        "png": "assets/headitem/headitem003.cd7c0435.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem004.f6f254f0.svg",
+        "png": "assets/headitem/headitem004.24a07f3a.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem005",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem005.70ce40ce.svg",
+        "png": "assets/headitem/headitem005.bb4afd5a.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem006",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem006.0942bdf3.svg",
+        "png": "assets/headitem/headitem006.b2f71d2c.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem007",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem007.352034ac.svg",
+        "png": "assets/headitem/headitem007.b535e1ec.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem008",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem008.a99c40ab.svg",
+        "png": "assets/headitem/headitem008.9984c436.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem009",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem009.923df225.svg",
+        "png": "assets/headitem/headitem009.af6ed8e9.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem010",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2460
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem010.0f127a8b.svg",
+        "png": "assets/headitem/headitem010.b077b9fc.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem011",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem011.1b967ff0.svg",
+        "png": "assets/headitem/headitem011.c180077e.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem012",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem012.489c8d35.svg",
+        "png": "assets/headitem/headitem012.700c0049.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem013",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem013.2c47123c.svg",
+        "png": "assets/headitem/headitem013.2f73cd5e.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem014",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem014.9bb8209f.svg",
+        "png": "assets/headitem/headitem014.0d2e6718.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem015",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem015.e9233231.svg",
+        "png": "assets/headitem/headitem015.d214e5f6.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headitem016",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "headitem",
+       "assets": {
+        "svg": "assets/headitem/headitem016.36414935.svg",
+        "png": "assets/headitem/headitem016.8e798fd7.png"
+       }
+      }
+     ]
+    }
+   ],
+   "kind": "asset",
+   "layerKeys": [
+    "headitem"
+   ]
+  },
+  "faceitem": {
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "faceitem001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1380
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem001.ca0728fa.svg",
+        "png": "assets/faceitem/faceitem001.406f9004.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem002.000b29b9.svg",
+        "png": "assets/faceitem/faceitem002.b186d13c.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem003.7d254151.svg",
+        "png": "assets/faceitem/faceitem003.08bb338d.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem004.7670956b.svg",
+        "png": "assets/faceitem/faceitem004.df379a65.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem005",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem005.a3ca7989.svg",
+        "png": "assets/faceitem/faceitem005.8e742be8.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem006",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem006.e99d8afa.svg",
+        "png": "assets/faceitem/faceitem006.888c0280.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem007",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem007.c2699a24.svg",
+        "png": "assets/faceitem/faceitem007.fa928a7d.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem008",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem008.6228b953.svg",
+        "png": "assets/faceitem/faceitem008.6aa677c5.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem009",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem009.93765b99.svg",
+        "png": "assets/faceitem/faceitem009.750b9077.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem010",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem010.9d20f963.svg",
+        "png": "assets/faceitem/faceitem010.be307f0e.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem011",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5510
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem011.aebe6d93.svg",
+        "png": "assets/faceitem/faceitem011.0bc607e0.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem012",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem012.dd2543d4.svg",
+        "png": "assets/faceitem/faceitem012.24a25001.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem013",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem013.7a43e68e.svg",
+        "png": "assets/faceitem/faceitem013.4c23e329.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem014",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem014.f010fe0c.svg",
+        "png": "assets/faceitem/faceitem014.97f31f41.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem015",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem015.f8a3e0fa.svg",
+        "png": "assets/faceitem/faceitem015.d7be7c0c.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem016",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem016.52cfb9b1.svg",
+        "png": "assets/faceitem/faceitem016.b3598cfe.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceitem017",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "faceitem",
+       "assets": {
+        "svg": "assets/faceitem/faceitem017.496f38a0.svg",
+        "png": "assets/faceitem/faceitem017.b67f2b94.png"
+       }
+      }
+     ]
+    }
+   ],
+   "kind": "asset",
+   "layerKeys": [
+    "faceitem"
+   ]
+  },
+  "beard": {
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "beard001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1310
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard001.0263e9e4.svg",
+        "png": "assets/beard/beard001.080db73c.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2130
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard002.0b264443.svg",
+        "png": "assets/beard/beard002.d5ca2e7a.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2130
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard003.04f18f51.svg",
+        "png": "assets/beard/beard003.2a687c28.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5510
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard004.4ea13c11.svg",
+        "png": "assets/beard/beard004.f54255a9.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard005",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard005.839947e1.svg",
+        "png": "assets/beard/beard005.98ab6462.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard006",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard006.bbad8a1c.svg",
+        "png": "assets/beard/beard006.97dbab1f.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard007",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard007.ffb5d32c.svg",
+        "png": "assets/beard/beard007.d65d8831.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard008",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard008.fcc21923.svg",
+        "png": "assets/beard/beard008.9ad26568.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard009",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard009.3435bec8.svg",
+        "png": "assets/beard/beard009.3942f4f4.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard010",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard010.bc4500d8.svg",
+        "png": "assets/beard/beard010.8542cc96.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard011",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3410
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard011.e896dc63.svg",
+        "png": "assets/beard/beard011.8a1f6dd5.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard012",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard012.d95c3187.svg",
+        "png": "assets/beard/beard012.ab0a9012.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "beard013",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5510
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "beard",
+       "assets": {
+        "svg": "assets/beard/beard013.744ecea6.svg",
+        "png": "assets/beard/beard013.397a66d1.png"
+       }
+      }
+     ]
+    }
+   ],
+   "kind": "asset",
+   "layerKeys": [
+    "beard"
+   ]
+  },
+  "faceexpression": {
+   "kind": "asset",
+   "required": true,
+   "defaultItemId": "faceexpression001-01",
+   "selectionMode": "single",
+   "items": [
+    {
+     "id": "faceexpression001-01",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression001_01.fe72645e.svg",
+        "png": "assets/faceexpression/faceexpression001_01.597621d6.png",
+        "lottie": "assets/faceexpression/faceexpression001_01.887ce995.lottie"
+       }
+      }
+     ],
+     "group": "faceexpression001"
+    },
+    {
+     "id": "faceexpression001-02",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression001_02.fe72645e.svg",
+        "png": "assets/faceexpression/faceexpression001_02.967325a8.png",
+        "lottie": "assets/faceexpression/faceexpression001_02.c17823e1.lottie"
+       }
+      }
+     ],
+     "group": "faceexpression001"
+    },
+    {
+     "id": "faceexpression001-03",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression001_03.fe72645e.svg",
+        "png": "assets/faceexpression/faceexpression001_03.4e7a0758.png",
+        "lottie": "assets/faceexpression/faceexpression001_03.86fb5085.lottie"
+       }
+      }
+     ],
+     "group": "faceexpression001"
+    },
+    {
+     "id": "faceexpression001-04",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression001_04.fe72645e.svg",
+        "png": "assets/faceexpression/faceexpression001_04.90652c24.png",
+        "lottie": "assets/faceexpression/faceexpression001_04.375a9fd3.lottie"
+       }
+      }
+     ],
+     "group": "faceexpression001"
+    },
+    {
+     "id": "faceexpression001-05",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression001_05.fe72645e.svg",
+        "png": "assets/faceexpression/faceexpression001_05.c067386f.png",
+        "lottie": "assets/faceexpression/faceexpression001_05.59befd60.lottie"
+       }
+      }
+     ],
+     "group": "faceexpression001"
+    },
+    {
+     "id": "faceexpression001-06",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression001_06.fe72645e.svg",
+        "png": "assets/faceexpression/faceexpression001_06.487e7376.png",
+        "lottie": "assets/faceexpression/faceexpression001_06.99f4957a.lottie"
+       }
+      }
+     ],
+     "group": "faceexpression001"
+    },
+    {
+     "id": "faceexpression002-01",
+     "tags": [],
+     "group": "faceexpression002",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression002_01.5d1b318b.svg",
+        "png": "assets/faceexpression/faceexpression002_01.db64b44c.png",
+        "lottie": "assets/faceexpression/faceexpression002_01.b626ccca.lottie"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression002-02",
+     "tags": [],
+     "group": "faceexpression002",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression002_02.5d1b318b.svg",
+        "png": "assets/faceexpression/faceexpression002_02.3217da85.png",
+        "lottie": "assets/faceexpression/faceexpression002_02.cfed882f.lottie"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression002-03",
+     "tags": [],
+     "group": "faceexpression002",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression002_03.5d1b318b.svg",
+        "png": "assets/faceexpression/faceexpression002_03.109979e0.png",
+        "lottie": "assets/faceexpression/faceexpression002_03.eb163156.lottie"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression002-04",
+     "tags": [],
+     "group": "faceexpression002",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression002_04.5d1b318b.svg",
+        "png": "assets/faceexpression/faceexpression002_04.6215e131.png",
+        "lottie": "assets/faceexpression/faceexpression002_04.b66e3e9e.lottie"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression002-05",
+     "tags": [],
+     "group": "faceexpression002",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression002_05.5d1b318b.svg",
+        "png": "assets/faceexpression/faceexpression002_05.f5d43290.png",
+        "lottie": "assets/faceexpression/faceexpression002_05.397f4110.lottie"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression002-06",
+     "tags": [],
+     "group": "faceexpression002",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression002_06.5d1b318b.svg",
+        "png": "assets/faceexpression/faceexpression002_06.cb5d6e71.png",
+        "lottie": "assets/faceexpression/faceexpression002_06.e53565ad.lottie"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression003-01",
+     "tags": [],
+     "group": "faceexpression003",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "svg": "assets/faceexpression/faceexpression003_01.3bf8d036.svg",
+        "png": "assets/faceexpression/faceexpression003_01.783a521e.png",
+        "lottie": "assets/faceexpression/faceexpression003_01.d0c15951.lottie"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression003-02",
+     "tags": [],
+     "group": "faceexpression003",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "lottie": "assets/faceexpression/faceexpression003_02.67e2f876.lottie",
+        "png": "assets/faceexpression/faceexpression003_02.5082edd1.png",
+        "svg": "assets/faceexpression/faceexpression003_02.3bf8d036.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression003-03",
+     "tags": [],
+     "group": "faceexpression003",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "lottie": "assets/faceexpression/faceexpression003_03.f37ccc9b.lottie",
+        "png": "assets/faceexpression/faceexpression003_03.0d601525.png",
+        "svg": "assets/faceexpression/faceexpression003_03.3bf8d036.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression003-04",
+     "tags": [],
+     "group": "faceexpression003",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "lottie": "assets/faceexpression/faceexpression003_04.56b5dcee.lottie",
+        "png": "assets/faceexpression/faceexpression003_04.227bdb2d.png",
+        "svg": "assets/faceexpression/faceexpression003_04.3bf8d036.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression003-05",
+     "tags": [],
+     "group": "faceexpression003",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "lottie": "assets/faceexpression/faceexpression003_05.a36d7ea0.lottie",
+        "png": "assets/faceexpression/faceexpression003_05.47c34eae.png",
+        "svg": "assets/faceexpression/faceexpression003_05.3bf8d036.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "faceexpression003-06",
+     "tags": [],
+     "group": "faceexpression003",
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "faceexpression",
+       "assets": {
+        "lottie": "assets/faceexpression/faceexpression003_06.d7eefc65.lottie",
+        "png": "assets/faceexpression/faceexpression003_06.9929ed9d.png",
+        "svg": "assets/faceexpression/faceexpression003_06.3bf8d036.svg"
+       }
+      }
+     ]
+    }
+   ],
+   "layerKeys": [
+    "faceexpression"
+   ],
+   "itemGroups": {
+    "faceexpression001": {
+     "label": "인상 1",
+     "order": 1,
+     "thumbnailUrl": "assets/faceexpression/group_faceexpression001.70779946.png",
+     "defaultItemId": "faceexpression001-01"
+    },
+    "faceexpression002": {
+     "label": "인상2",
+     "order": 2,
+     "thumbnailUrl": "assets/faceexpression/group_faceexpression002.605e7761.png"
+    },
+    "faceexpression003": {
+     "label": "인상3",
+     "order": 3,
+     "thumbnailUrl": "assets/faceexpression/group_faceexpression003.c83319ec.png"
+    }
+   }
+  },
+  "headwear": {
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "headwear001",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2310
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear001.c8e472f9.svg",
+        "png": "assets/headwear/headwear001.f2327993.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear002",
+     "tags": [
+      "covers:front_hair",
+      "covers:back_hair"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hood",
+       "assets": {
+        "svg": "assets/headwear/headwear002.8679be32.svg",
+        "png": "assets/headwear/headwear002.4d942ddd.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear003",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear003.08a0c386.svg",
+        "png": "assets/headwear/headwear003.bc2ae0ce.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear004",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2460
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear004.28526ebb.svg",
+        "png": "assets/headwear/headwear004.019d63aa.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear005",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear005.5dbb67a1.svg",
+        "png": "assets/headwear/headwear005.0bbfcea7.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear006",
+     "tags": [
+      "covers:front_hair",
+      "covers:back_hair"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hood",
+       "assets": {
+        "svg": "assets/headwear/headwear006.1dc9c8d7.svg",
+        "png": "assets/headwear/headwear006.efc8d6e7.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear007",
+     "tags": [
+      "covers:front_hair",
+      "covers:back_hair"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hood",
+       "assets": {
+        "svg": "assets/headwear/headwear007.17e7c2f2.svg",
+        "png": "assets/headwear/headwear007.39003681.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear008",
+     "tags": [
+      "covers:front_hair",
+      "covers:back_hair"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hood",
+       "assets": {
+        "svg": "assets/headwear/headwear008.dcb4c6bf.svg",
+        "png": "assets/headwear/headwear008.71c2fc49.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear009",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1450
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear009.377e8173.svg",
+        "png": "assets/headwear/headwear009.99102021.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear010",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2460
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear010.47b6b3a1.svg",
+        "png": "assets/headwear/headwear010.7296eedb.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear011",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear011.9e4eacf2.svg",
+        "png": "assets/headwear/headwear011.14d5056a.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear012",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear012.def0c6be.svg",
+        "png": "assets/headwear/headwear012.4da86889.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear013",
+     "tags": [
+      "covers:front_hair",
+      "covers:back_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hood",
+       "assets": {
+        "svg": "assets/headwear/headwear013.c7e84755.svg",
+        "png": "assets/headwear/headwear013.6be3fa3e.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear014",
+     "tags": [
+      "covers:front_hair",
+      "covers:back_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hood",
+       "assets": {
+        "svg": "assets/headwear/headwear014.dbe989f6.svg",
+        "png": "assets/headwear/headwear014.24c7cd8b.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear015",
+     "tags": [
+      "covers:front_hair",
+      "covers:back_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hood",
+       "assets": {
+        "svg": "assets/headwear/headwear015.7551648d.svg",
+        "png": "assets/headwear/headwear015.9d0ab51e.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear016",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear016.53fa06c7.svg",
+        "png": "assets/headwear/headwear016.d715e744.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear017",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear017.7923ae09.svg",
+        "png": "assets/headwear/headwear017.44d40358.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear018",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear018.99b4752b.svg",
+        "png": "assets/headwear/headwear018.1d115dba.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear019",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear019.93c35aeb.svg",
+        "png": "assets/headwear/headwear019.66db1a17.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "headwear020",
+     "tags": [
+      "covers:front_hair"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "hat",
+       "assets": {
+        "svg": "assets/headwear/headwear020.60db63f2.svg",
+        "png": "assets/headwear/headwear020.6be4d034.png"
+       }
+      }
+     ]
+    }
+   ],
+   "kind": "asset",
+   "layerKeys": [
+    "hat",
+    "hood"
+   ],
+   "defaultItemTags": [
+    "covers:front_hair"
+   ]
+  },
+  "hair": {
+   "required": true,
+   "defaultItemId": "hair001",
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "hair001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair001.67483938.svg",
+        "png": "assets/hair/hair001.2b1c1c42.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair001.e8e4c011.svg"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "back_hair",
+       "assets": {
+        "svg": "assets/hair/hair001.61f9ff83.svg",
+        "png": "assets/hair/hair001.15845b9d.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:back_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair002.2e543bf4.svg",
+        "png": "assets/hair/hair002.5dd7c944.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair002.426a5f87.svg",
+        "png": "assets/hair/hair002.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair003.e1f4aaaf.svg",
+        "png": "assets/hair/hair003.13155ad9.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair003.6aa0c1ad.svg",
+        "png": "assets/hair/hair003.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1310
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair004.1f24f95b.svg",
+        "png": "assets/hair/hair004.a4b378e4.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair004.bcf603d4.svg",
+        "png": "assets/hair/hair004.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "back_hair",
+       "assets": {
+        "svg": "assets/hair/hair004.498c275b.svg",
+        "png": "assets/hair/hair004.15845b9d.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:back_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair005",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair005.5723131a.svg",
+        "png": "assets/hair/hair005.01e2ef1d.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair005.61555da6.svg",
+        "png": "assets/hair/hair005.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair006",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2460
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair006.77ebde45.svg",
+        "png": "assets/hair/hair006.489aa3a9.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair006.32454767.svg",
+        "png": "assets/hair/hair006.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair007",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair007.27a1e10c.svg",
+        "png": "assets/hair/hair007.e2e14589.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair007.f7f56ee3.svg",
+        "png": "assets/hair/hair007.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair008",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1520
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair008.11dd626f.svg",
+        "png": "assets/hair/hair008.31d41a1f.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair008.e5f16079.svg",
+        "png": "assets/hair/hair008.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair009",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair009.4ca17258.svg",
+        "png": "assets/hair/hair009.f8531961.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair009.996f2f61.svg",
+        "png": "assets/hair/hair009.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair010",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4090
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair010.430fe4ed.svg",
+        "png": "assets/hair/hair010.27b4dba2.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair010.6851f9bc.svg",
+        "png": "assets/hair/hair010.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair011",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4090
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair011.524dc109.svg",
+        "png": "assets/hair/hair011.9c22df45.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair011.c8c4d0ca.svg",
+        "png": "assets/hair/hair011.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair012",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair012.91d4a979.svg",
+        "png": "assets/hair/hair012.49f9be43.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair012.d7f19070.svg",
+        "png": "assets/hair/hair012.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair013",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair013.7e272660.svg",
+        "png": "assets/hair/hair013.cc506dcf.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair013.75872f0b.svg",
+        "png": "assets/hair/hair013.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair014",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair014.ce52d093.svg",
+        "png": "assets/hair/hair014.cd5a832a.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair014.cc4f59d9.svg",
+        "png": "assets/hair/hair014.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "back_hair",
+       "assets": {
+        "svg": "assets/hair/hair014.64113528.svg",
+        "png": "assets/hair/hair014.15845b9d.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:back_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair015",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair015.e2447f1b.svg",
+        "png": "assets/hair/hair015.2dcf21a8.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair015.8343f836.svg",
+        "png": "assets/hair/hair015.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair016",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1380
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair016.8ecf8ac8.svg",
+        "png": "assets/hair/hair016.b7cb0e64.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair016.c3c1d6a3.svg",
+        "png": "assets/hair/hair016.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair017",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1410
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair017.3200f712.svg",
+        "png": "assets/hair/hair017.8837a45a.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair017.62bd91ed.svg",
+        "png": "assets/hair/hair017.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "back_hair",
+       "assets": {
+        "svg": "assets/hair/hair017.bf226777.svg",
+        "png": "assets/hair/hair017.15845b9d.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:back_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair018",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1520
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair018.f127d753.svg",
+        "png": "assets/hair/hair018.cb791a2d.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair018.1b19eedc.svg",
+        "png": "assets/hair/hair018.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair019",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair019.723021ac.svg",
+        "png": "assets/hair/hair019.f401fd51.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair019.c572d84c.svg",
+        "png": "assets/hair/hair019.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair020",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair020.e1630027.svg",
+        "png": "assets/hair/hair020.2149e7a2.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair020.7a2fd159.svg",
+        "png": "assets/hair/hair020.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "back_hair",
+       "assets": {
+        "svg": "assets/hair/hair020.caa5d0bb.svg",
+        "png": "assets/hair/hair020.15845b9d.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:back_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair021",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2570
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair021.6592cc6a.svg",
+        "png": "assets/hair/hair021.4b7b42a3.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair021.98aabb16.svg",
+        "png": "assets/hair/hair021.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair022",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair022.f59fc33f.svg",
+        "png": "assets/hair/hair022.015e2b23.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair022.1a96b742.svg",
+        "png": "assets/hair/hair022.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair023",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4090
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair023.19f65dfa.svg",
+        "png": "assets/hair/hair023.293a7a37.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair023.60d9d52b.svg",
+        "png": "assets/hair/hair023.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair024",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair024.4dbc26d3.svg",
+        "png": "assets/hair/hair024.f2b73f63.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair024.331bca12.svg",
+        "png": "assets/hair/hair024.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair025",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair025.291e83c0.svg",
+        "png": "assets/hair/hair025.5699963b.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair025.0b7ef94e.svg",
+        "png": "assets/hair/hair025.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "back_hair",
+       "assets": {
+        "svg": "assets/hair/hair025.626cb307.svg",
+        "png": "assets/hair/hair025.15845b9d.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:back_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair026",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair026.ff691bb6.svg",
+        "png": "assets/hair/hair026.347c5fb1.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair026.aab8a68d.svg",
+        "png": "assets/hair/hair026.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair027",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair027.d8b80912.svg",
+        "png": "assets/hair/hair027.cc63c9e0.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair027.1e503ad8.svg",
+        "png": "assets/hair/hair027.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair028",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair028.211f5266.svg",
+        "png": "assets/hair/hair028.573ed925.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair028.2baf421d.svg",
+        "png": "assets/hair/hair028.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ],
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "back_hair",
+       "assets": {
+        "svg": "assets/hair/hair028.689d3a13.svg",
+        "png": "assets/hair/hair028.15845b9d.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:back_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair029",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair029.a73bc56c.svg",
+        "png": "assets/hair/hair029.26fb9b53.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair029.4dd9f984.svg",
+        "png": "assets/hair/hair029.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair030",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair030.f5a18afe.svg",
+        "png": "assets/hair/hair030.41aa9aa0.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair030.84d86619.svg",
+        "png": "assets/hair/hair030.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "back_hair",
+       "assets": {
+        "svg": "assets/hair/hair030.ef845156.svg",
+        "png": "assets/hair/hair030.15845b9d.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:back_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair031",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair031.f59e0daa.svg",
+        "png": "assets/hair/hair031.0668fa66.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair031.d72f67b9.svg",
+        "png": "assets/hair/hair031.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hair032",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_hair",
+       "assets": {
+        "svg": "assets/hair/hair032.99322e4d.svg",
+        "png": "assets/hair/hair032.ff300592.png"
+       },
+       "visibleWhen": {
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      },
+      {
+       "layerKey": "core_hair",
+       "assets": {
+        "svg": "assets/hair/hair032.27e11c0a.svg",
+        "png": "assets/hair/hair032.15845b9d.png"
+       },
+       "visibleWhen": {
+        "anySelectedHasTag": [
+         "covers:front_hair"
+        ],
+        "noneSelectedHasTag": [
+         "covers:front_hair"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "kind": "asset",
+   "layerKeys": [
+    "front_hair",
+    "core_hair",
+    "back_hair"
+   ]
+  },
+  "facedeco": {
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "facedeco001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco001.4a1abc9c.svg",
+        "png": "assets/facedeco/facedeco001.d8395fe7.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "png": "assets/facedeco/facedeco002.0e9549ed.png",
+        "svg": "assets/facedeco/facedeco002.0859c6ee.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco003.477d384d.svg",
+        "png": "assets/facedeco/facedeco003.00295e94.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3410
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco004.f050cee0.svg",
+        "png": "assets/facedeco/facedeco004.9b943e02.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco005",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3410
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco005.39db519a.svg",
+        "png": "assets/facedeco/facedeco005.d28eea00.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco006",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco006.a48ca94a.svg",
+        "png": "assets/facedeco/facedeco006.f8dc8a2e.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco007",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco007.cb5ff578.svg",
+        "png": "assets/facedeco/facedeco007.ac9fcc66.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco008",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5510
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco008.055de6a7.svg",
+        "png": "assets/facedeco/facedeco008.0bc80dae.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco009",
+     "tags": [],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco009.80f571d8.svg",
+        "png": "assets/facedeco/facedeco009.2363cad8.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco010",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco010.fa83cf0d.svg",
+        "png": "assets/facedeco/facedeco010.eacc38b2.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco011",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco011.1fd01a57.svg",
+        "png": "assets/facedeco/facedeco011.4fcdb71f.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco012",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco012.b14b47bc.svg",
+        "png": "assets/facedeco/facedeco012.7a91a74a.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco013",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco013.b0b63418.svg",
+        "png": "assets/facedeco/facedeco013.cbf03004.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco014",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco014.c79a76ba.svg",
+        "png": "assets/facedeco/facedeco014.4d2cf0f3.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco015",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco015.80da8bea.svg",
+        "png": "assets/facedeco/facedeco015.a0fbd104.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco016",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3410
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco016.fafe9388.svg",
+        "png": "assets/facedeco/facedeco016.c4dfe33d.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco017",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3410
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco017.6fd38c81.svg",
+        "png": "assets/facedeco/facedeco017.de5d8ba8.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "facedeco018",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "facedeco",
+       "assets": {
+        "svg": "assets/facedeco/facedeco018.4ab40327.svg",
+        "png": "assets/facedeco/facedeco018.c768b9f2.png"
+       }
+      }
+     ]
+    }
+   ],
+   "kind": "asset",
+   "layerKeys": [
+    "facedeco"
+   ]
+  },
+  "setup": {
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "setup001",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2570
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup001.c6e954c1.svg",
+        "png": "assets/setup/setup001.5772753f.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup002",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "png": "assets/setup/setup002.f624ce0a.png",
+        "svg": "assets/setup/setup002.316b0114.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup003",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup003.d745c5c1.svg",
+        "png": "assets/setup/setup003.e08f08ef.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup004",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup004.ba6053cc.svg",
+        "png": "assets/setup/setup004.aa6f1596.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup005",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup005.aa324728.svg",
+        "png": "assets/setup/setup005.7e54ff83.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup006",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup006.2f3a00f2.svg",
+        "png": "assets/setup/setup006.79f41137.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup007",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup007.e81ce779.svg",
+        "png": "assets/setup/setup007.9ac0e769.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup008",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup008.064669a6.svg",
+        "png": "assets/setup/setup008.e61c384d.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup009",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup009.0a3c8c55.svg",
+        "png": "assets/setup/setup009.93aa5119.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup010",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup010.0c9decab.svg",
+        "png": "assets/setup/setup010.21fdb738.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup011",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup011.fb82bb6e.svg",
+        "png": "assets/setup/setup011.1d861f8b.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup012",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup012.28d7263b.svg",
+        "png": "assets/setup/setup012.e53f8b72.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup013",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup013.a17851f0.svg",
+        "png": "assets/setup/setup013.62b70f90.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup014",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup014.cd377055.svg",
+        "png": "assets/setup/setup014.27cfad31.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup016",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup016.dfbf5853.svg",
+        "png": "assets/setup/setup016.9ac0c66c.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup017",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup017.1f802059.svg",
+        "png": "assets/setup/setup017.fec41efc.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup018",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup018.f665992d.svg",
+        "png": "assets/setup/setup018.a9fc0663.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup019",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup019.c6c24165.svg",
+        "png": "assets/setup/setup019.36c69937.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup020",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup020.e1967e22.svg",
+        "png": "assets/setup/setup020.e18060d9.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup021",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup021.445e3be7.svg",
+        "png": "assets/setup/setup021.9b4c1182.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup022",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup022.f2035667.svg",
+        "png": "assets/setup/setup022.9e73b123.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "setup023",
+     "tags": [
+      "is_setup",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "setup",
+       "assets": {
+        "svg": "assets/setup/setup023.7e210e2f.svg",
+        "png": "assets/setup/setup023.3ab51659.png"
+       }
+      }
+     ]
+    }
+   ],
+   "kind": "asset",
+   "layerKeys": [
+    "setup"
+   ],
+   "defaultItemTags": [
+    "is_setup",
+    "blocks_spitem"
+   ]
+  },
+  "top": {
+   "kind": "asset",
+   "required": true,
+   "defaultItemId": "top_inner",
+   "selectionMode": "single",
+   "items": [
+    {
+     "id": "top_inner",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem",
+      "no_palette"
+     ],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top_inner.eba47dbf.svg",
+        "png": "assets/top/top_inner.3f54bbcd.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top001",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1450
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top001.a13fe496.svg",
+        "png": "assets/top/top001.f2728bff.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top002",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1450
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top002.a4fdf9c0.svg",
+        "png": "assets/top/top002.221ecac3.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top003",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1520
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top003.1f5b9638.svg",
+        "png": "assets/top/top003.0ed3fd3f.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top004",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2130
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top004.a68f31a7.svg",
+        "png": "assets/top/top004.251a294b.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top005",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "png": "assets/top/top005.74760c22.png",
+        "svg": "assets/top/top005.3fcfe4a4.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top006",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top006.47c9cb8b.svg",
+        "png": "assets/top/top006.1dded7c8.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top007",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top007.bafbb66b.svg",
+        "png": "assets/top/top007.6dff9635.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top008",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top008.45b61a1a.svg",
+        "png": "assets/top/top008.d2b8aa91.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top009",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top009.5e8c0fef.svg",
+        "png": "assets/top/top009.3bd0fbaa.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top010",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top010.08871a7b.svg",
+        "png": "assets/top/top010.4c1e37d9.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top011",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2570
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top011.ddeec9c6.svg",
+        "png": "assets/top/top011.177766bb.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top012",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2570
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top012.89305271.svg",
+        "png": "assets/top/top012.9a28595d.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top013",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4090
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top013.a7259564.svg",
+        "png": "assets/top/top013.478492c6.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top014",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4090
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top014.9746a561.svg",
+        "png": "assets/top/top014.ddd0216f.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top015",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4090
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top015.6fa3658a.svg",
+        "png": "assets/top/top015.8c4e326d.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top016",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top016.60a83d59.svg",
+        "png": "assets/top/top016.e635d082.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top017",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top017.ffc3d618.svg",
+        "png": "assets/top/top017.0bab92cd.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top018",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top018.247d2b90.svg",
+        "png": "assets/top/top018.804914d9.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "top019",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "top",
+       "assets": {
+        "svg": "assets/top/top019.e1f76a12.svg",
+        "png": "assets/top/top019.884e9f6a.png"
+       }
+      }
+     ]
+    }
+   ],
+   "defaultItemTags": [
+    "partial_outfit",
+    "blocks_spitem"
+   ],
+   "layerKeys": [
+    "top"
+   ]
+  },
+  "bottom": {
+   "kind": "asset",
+   "required": true,
+   "defaultItemId": "bottom_inner",
+   "selectionMode": "single",
+   "items": [
+    {
+     "id": "bottom_inner",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem",
+      "no_palette"
+     ],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom_inner.e3481534.svg",
+        "png": "assets/bottom/bottom_inner.ac049573.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom001",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2460
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom001.59df7ca7.svg",
+        "png": "assets/bottom/bottom001.bc407fff.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom002",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom002.6d78d8d0.svg",
+        "png": "assets/bottom/bottom002.5328e049.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom003",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom003.47621210.svg",
+        "png": "assets/bottom/bottom003.f9229fb1.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom004",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4090
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "png": "assets/bottom/bottom004.ef319b77.png",
+        "svg": "assets/bottom/bottom004.871e6596.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom005",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2460
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom005.f19da995.svg",
+        "png": "assets/bottom/bottom005.1a4ab1bf.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom006",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom006.405972f7.svg",
+        "png": "assets/bottom/bottom006.08e312ee.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom007",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2570
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom007.784209f8.svg",
+        "png": "assets/bottom/bottom007.6ce46b32.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom008",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom008.d093e91f.svg",
+        "png": "assets/bottom/bottom008.e03c46e3.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom009",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom009.99896d1f.svg",
+        "png": "assets/bottom/bottom009.5941676d.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom010",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom010.0e0bb73a.svg",
+        "png": "assets/bottom/bottom010.df68b057.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom011",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom011.7f22bf0f.svg",
+        "png": "assets/bottom/bottom011.51058ef4.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom012",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom012.fbf5b9d9.svg",
+        "png": "assets/bottom/bottom012.48833416.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom013",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4090
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom013.3f2c3720.svg",
+        "png": "assets/bottom/bottom013.abbedcec.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom014",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2460
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom014.13fb7540.svg",
+        "png": "assets/bottom/bottom014.bdf4caf9.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom015",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom015.462906d2.svg",
+        "png": "assets/bottom/bottom015.bca822e7.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom016",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2460
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom016.ad5b21eb.svg",
+        "png": "assets/bottom/bottom016.a08576bf.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom017",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6320
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom017.4d931d7c.svg",
+        "png": "assets/bottom/bottom017.5c5d4df7.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom018",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4090
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom018.e7c8fb3e.svg",
+        "png": "assets/bottom/bottom018.643f5694.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom019",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom019.ad3fde1e.svg",
+        "png": "assets/bottom/bottom019.eacc5274.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom020",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom020.31d43d57.svg",
+        "png": "assets/bottom/bottom020.c4f91221.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "bottom021",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "bottom",
+       "assets": {
+        "svg": "assets/bottom/bottom021.da29fcae.svg",
+        "png": "assets/bottom/bottom021.02763a45.png"
+       }
+      }
+     ]
+    }
+   ],
+   "defaultItemTags": [
+    "partial_outfit",
+    "blocks_spitem"
+   ],
+   "layerKeys": [
+    "bottom"
+   ]
+  },
+  "shoes": {
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "shoes001",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1310
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes001.bc61c983.svg",
+        "png": "assets/shoes/shoes001.2692c7d7.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes002",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3410
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "png": "assets/shoes/shoes002.159dca9a.png",
+        "svg": "assets/shoes/shoes002.f593e1e3.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes003",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "png": "assets/shoes/shoes003.623024ea.png",
+        "svg": "assets/shoes/shoes003.86196b56.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes004",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3410
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes004.4d8304d6.svg",
+        "png": "assets/shoes/shoes004.213b2a82.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes005",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5510
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes005.17ef3919.svg",
+        "png": "assets/shoes/shoes005.78ed9914.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes006",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes006.fda426ad.svg",
+        "png": "assets/shoes/shoes006.638be0f5.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes007",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3419
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes007.608cab93.svg",
+        "png": "assets/shoes/shoes007.5667000a.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes008",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes008.4681b9cb.svg",
+        "png": "assets/shoes/shoes008.3e4a9c99.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes009",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1310
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes009.dbe9ef17.svg",
+        "png": "assets/shoes/shoes009.94c586cc.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes010",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes010.104b3b90.svg",
+        "png": "assets/shoes/shoes010.793d95a6.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes011",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes011.196db265.svg",
+        "png": "assets/shoes/shoes011.c72567c6.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes012",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes012.c4e3a31f.svg",
+        "png": "assets/shoes/shoes012.faaf79eb.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes013",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5510
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes013.4533cd5c.svg",
+        "png": "assets/shoes/shoes013.7425cc5e.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes014",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes014.ca3dc30d.svg",
+        "png": "assets/shoes/shoes014.7eb70408.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes015",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes015.3c75a695.svg",
+        "png": "assets/shoes/shoes015.2a747d52.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes016",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3410
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes016.46445d3c.svg",
+        "png": "assets/shoes/shoes016.ef891ba4.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "shoes017",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "shoes",
+       "assets": {
+        "svg": "assets/shoes/shoes017.c60e05e8.svg",
+        "png": "assets/shoes/shoes017.78ba37d2.png"
+       }
+      }
+     ]
+    }
+   ],
+   "kind": "asset",
+   "layerKeys": [
+    "shoes"
+   ],
+   "defaultItemTags": [
+    "partial_outfit",
+    "blocks_spitem"
+   ]
+  },
+  "socks": {
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "socks001",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1310
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks001.0abb3911.svg",
+        "png": "assets/socks/socks001.2692c7d7.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks002",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1310
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks002.7ae3dd7a.svg",
+        "png": "assets/socks/socks002.159dca9a.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks003",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "png": "assets/socks/socks003.b120ec12.png",
+        "svg": "assets/socks/socks003.528a2a16.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks004",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "png": "assets/socks/socks004.ff3c95a9.png",
+        "svg": "assets/socks/socks004.41e722b9.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks005",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks005.eb34faef.svg",
+        "png": "assets/socks/socks005.702fe300.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks006",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2130
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks006.633a8010.svg",
+        "png": "assets/socks/socks006.826bff4a.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks007",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1310
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks007.7ee56abb.svg",
+        "png": "assets/socks/socks007.23a8d4ac.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks008",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks008.3c7fb0cf.svg",
+        "png": "assets/socks/socks008.3a3abfff.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks009",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3410
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks009.94726314.svg",
+        "png": "assets/socks/socks009.6b4ea78a.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks010",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks010.84cadfef.svg",
+        "png": "assets/socks/socks010.dd00a389.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks011",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks011.de7f8b51.svg",
+        "png": "assets/socks/socks011.fac5e905.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks012",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks012.fe38230c.svg",
+        "png": "assets/socks/socks012.5e8b787e.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks013",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks013.31000646.svg",
+        "png": "assets/socks/socks013.fa5a90b6.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks014",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3410
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks014.9bdc01ed.svg",
+        "png": "assets/socks/socks014.94cf79c2.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "socks015",
+     "tags": [
+      "partial_outfit",
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "socks",
+       "assets": {
+        "svg": "assets/socks/socks015.86d39294.svg",
+        "png": "assets/socks/socks015.99af8da1.png"
+       }
+      }
+     ]
+    }
+   ],
+   "kind": "asset",
+   "layerKeys": [
+    "socks"
+   ],
+   "defaultItemTags": [
+    "partial_outfit",
+    "blocks_spitem"
+   ]
+  },
+  "faceexpression_palette": {
+   "kind": "palette",
+   "required": true,
+   "defaultItemId": "skincolor001",
+   "selectionMode": "single",
+   "items": [
+    {
+     "id": "skincolor001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "face": "#f5b3a4",
+      "earL_nose": "#f17f66",
+      "eyelid": "#f17f66",
+      "body": "#f39f8d"
+     }
+    },
+    {
+     "id": "skincolor002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "palette": {
+      "face": "#f28555",
+      "earL_nose": "#da561d",
+      "eyelid": "#da561d",
+      "body": "#ee723b"
+     }
+    },
+    {
+     "id": "skincolor003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "palette": {
+      "face": "#b46544",
+      "earL_nose": "#913e17",
+      "eyelid": "#913e17",
+      "body": "#a55a3b"
+     }
+    },
+    {
+     "id": "skincolor004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "palette": {
+      "face": "#8e6b5e",
+      "earL_nose": "#6e473a",
+      "eyelid": "#6e473a",
+      "body": "#846151"
+     }
+    },
+    {
+     "id": "skincolor005",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "palette": {
+      "face": "#fcc59b",
+      "earL_nose": "#f18e42",
+      "eyelid": "#f18e42",
+      "body": "#ffb781"
+     }
+    },
+    {
+     "id": "skincolor006",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "palette": {
+      "face": "#fcd308",
+      "earL_nose": "#f6a503",
+      "eyelid": "#f6a503",
+      "body": "#f5c501"
+     }
+    },
+    {
+     "id": "skincolor007",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "palette": {
+      "face": "#da4646",
+      "earL_nose": "#b81f21",
+      "eyelid": "#b81f21",
+      "body": "#c74c4c"
+     }
+    },
+    {
+     "id": "skincolor008",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "palette": {
+      "face": "#c596ef",
+      "earL_nose": "#b66bd3",
+      "eyelid": "#b66bd3",
+      "body": "#c087f2"
+     }
+    },
+    {
+     "id": "skincolor009",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "palette": {
+      "face": "#ffdfd3",
+      "earL_nose": "#fba398",
+      "eyelid": "#fba398",
+      "body": "#ffcfc0"
+     }
+    },
+    {
+     "id": "skincolor010",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "palette": {
+      "face": "#9cb576",
+      "earL_nose": "#988656",
+      "eyelid": "#988656",
+      "body": "#94a563"
+     }
+    },
+    {
+     "id": "skincolor011",
+     "tags": [],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6860
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "palette": {
+      "face": "#5fc2e9",
+      "earL_nose": "#5290d7",
+      "eyelid": "#5290d7",
+      "body": "#40b7df"
+     }
+    }
+   ],
+   "paletteSchema": "skin_4color"
+  },
+  "hair_palette": {
+   "kind": "palette",
+   "paletteSchema": "single",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "hair_color_001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#555555"
+     }
+    },
+    {
+     "id": "hair_color_002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#7f3700"
+     }
+    },
+    {
+     "id": "hair_color_003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#989191"
+     }
+    },
+    {
+     "id": "hair_color_004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#fffc5e"
+     }
+    },
+    {
+     "id": "hair_color_005",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ebe5e5"
+     }
+    },
+    {
+     "id": "hair_color_006",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#2dba47"
+     }
+    },
+    {
+     "id": "hair_color_007",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#246dec"
+     }
+    },
+    {
+     "id": "hair_color_008",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#f94f4c"
+     }
+    },
+    {
+     "id": "hair_color_009",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#00d5c7"
+     }
+    },
+    {
+     "id": "hair_color_010",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ff6213"
+     }
+    },
+    {
+     "id": "hair_color_011",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ff3fcc"
+     }
+    },
+    {
+     "id": "hair_color_012",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#942bf6"
+     }
+    }
+   ]
+  },
+  "top_palette": {
+   "kind": "palette",
+   "paletteSchema": "single",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "top_color",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ff6fd7"
+     }
+    },
+    {
+     "id": "top_color2",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ffe100"
+     }
+    },
+    {
+     "id": "top_color_003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#f9f2ed"
+     }
+    },
+    {
+     "id": "top_color_004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#444444"
+     }
+    },
+    {
+     "id": "top_color_005",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#c44b4b"
+     }
+    }
+   ]
+  },
+  "bottom_palette": {
+   "kind": "palette",
+   "paletteSchema": "single",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "bottom_color_001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#e0d2c8"
+     }
+    },
+    {
+     "id": "bottom_color_002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#83888d"
+     }
+    },
+    {
+     "id": "bottom_color_003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#363636"
+     }
+    },
+    {
+     "id": "bottom_color_004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#6caaf0"
+     }
+    }
+   ]
+  },
+  "shoes_palette": {
+   "kind": "palette",
+   "paletteSchema": "single",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "shoes_color_001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#e5e5e5"
+     }
+    },
+    {
+     "id": "shoes_color_002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#888888"
+     }
+    },
+    {
+     "id": "shoes_color_003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#2d2d2d"
+     }
+    },
+    {
+     "id": "shoes_color_004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#f1cc28"
+     }
+    }
+   ]
+  },
+  "socks_palette": {
+   "kind": "palette",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "items": [
+    {
+     "id": "socks_color_001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "socks": "#ffe9e9",
+      "socks_deco01": "#ff5252",
+      "socks_deco02": "#aeff4a"
+     }
+    },
+    {
+     "id": "socks_color_002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "socks": "#fff16f",
+      "socks_deco01": "#005eff",
+      "socks_deco02": "#d42e2e"
+     }
+    },
+    {
+     "id": "socks_color_003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "socks": "#936d6d",
+      "socks_deco01": "#ff6161",
+      "socks_deco02": "#0004ff"
+     }
+    },
+    {
+     "id": "socks_color_004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "socks": "#3d3535",
+      "socks_deco01": "#c7de56",
+      "socks_deco02": "#4bceda"
+     }
+    }
+   ],
+   "paletteSchema": "socks_multicolor"
+  },
+  "faceitem_palette": {
+   "kind": "palette",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "items": [
+    {
+     "id": "faceitem_color_001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#efefe6"
+     }
+    },
+    {
+     "id": "faceitem_color_002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#fff157"
+     }
+    },
+    {
+     "id": "faceitem_color_003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#8effff"
+     }
+    },
+    {
+     "id": "faceitem_color_004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ff9a47"
+     }
+    }
+   ],
+   "paletteSchema": "single"
+  },
+  "beard_palette": {
+   "kind": "palette",
+   "paletteSchema": "single",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "beard_color_001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#3e3939"
+     }
+    },
+    {
+     "id": "beard_color_002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#642c00"
+     }
+    },
+    {
+     "id": "beard_color_003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#767171"
+     }
+    },
+    {
+     "id": "beard_color_004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ebe5e5"
+     }
+    },
+    {
+     "id": "beard_color_005",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#16cdc1"
+     }
+    }
+   ]
+  },
+  "headwear_palette": {
+   "kind": "palette",
+   "paletteSchema": "single",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "items": [
+    {
+     "id": "headwear_color_001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#f9f2ed"
+     }
+    },
+    {
+     "id": "headwear_color_002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#524b50"
+     }
+    },
+    {
+     "id": "headwear_color_003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#989191"
+     }
+    },
+    {
+     "id": "headwear_color_004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#bc75ff"
+     }
+    }
+   ]
+  },
+  "headitem_palette": {
+   "kind": "palette",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "items": [
+    {
+     "id": "headitem_color_001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ff2a2a"
+     }
+    },
+    {
+     "id": "headitem_color_002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#4c3acd"
+     }
+    },
+    {
+     "id": "headitem_color_003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ff54d4"
+     }
+    },
+    {
+     "id": "headitem_color_004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#8effff"
+     }
+    }
+   ],
+   "paletteSchema": "single"
+  },
+  "background_palette": {
+   "kind": "palette",
+   "required": true,
+   "defaultItemId": "bg_color001",
+   "selectionMode": "single",
+   "items": [
+    {
+     "id": "bg_color001",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#04a8f2"
+     }
+    },
+    {
+     "id": "bg_color002",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ab4bff"
+     }
+    },
+    {
+     "id": "bg_color003",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#c7273a"
+     }
+    },
+    {
+     "id": "bg_color004",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#e3870f"
+     }
+    },
+    {
+     "id": "bg_color005",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#1f9070"
+     }
+    },
+    {
+     "id": "bg_color006",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#555875"
+     }
+    },
+    {
+     "id": "bg_color007",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#93dcff"
+     }
+    },
+    {
+     "id": "bg_color008",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#e3bbff"
+     }
+    },
+    {
+     "id": "bg_color009",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ffbfbf"
+     }
+    },
+    {
+     "id": "bg_color010",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#ffe680"
+     }
+    },
+    {
+     "id": "bg_color011",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#a7d781"
+     }
+    },
+    {
+     "id": "bg_color012",
+     "tags": [],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "palette": {
+      "color": "#b5bdca"
+     }
+    }
+   ],
+   "paletteSchema": "single"
+  },
+  "emoji": {
+   "kind": "asset",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "tags": [],
+   "layerKeys": [
+    "emoji"
+   ],
+   "defaultItemTags": [
+    "is_emoji"
+   ],
+   "items": [
+    {
+     "id": "emoji001",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "png": "assets/emoji/emoji001.6859baad.png",
+        "lottie": "assets/emoji/emoji001.10581273.lottie"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji002",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "png": "assets/emoji/emoji002.a856fd1c.png",
+        "lottie": "assets/emoji/emoji002.9c12f565.lottie"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji003",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji003.bbe6ba91.lottie",
+        "png": "assets/emoji/emoji003.49087f5f.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji004",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "png": "assets/emoji/emoji004.53d32399.png",
+        "lottie": "assets/emoji/emoji004.badf195d.lottie"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji005",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji005.dcdddc11.lottie",
+        "png": "assets/emoji/emoji005.45b9d7df.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji006",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji006.01e0387d.lottie",
+        "png": "assets/emoji/emoji006.524acd39.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji007",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji007.debe2a09.lottie",
+        "png": "assets/emoji/emoji007.b0f245ff.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji008",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "FREE"
+     },
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji008.0ab06430.lottie",
+        "png": "assets/emoji/emoji008.c20e7fe9.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji009",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji009.1ce17639.lottie",
+        "png": "assets/emoji/emoji009.90fa08ef.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji010",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji010.0bc892fd.lottie",
+        "png": "assets/emoji/emoji010.820831c6.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji011",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji011.26ddfaae.lottie",
+        "png": "assets/emoji/emoji011.328aa11d.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji012",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji012.c00736ec.lottie",
+        "png": "assets/emoji/emoji012.da583863.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji013",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji013.ef8d1ae4.lottie",
+        "png": "assets/emoji/emoji013.ee5d1599.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji014",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji014.65238768.lottie",
+        "png": "assets/emoji/emoji014.166e8a15.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji015",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji015.926e6d70.lottie",
+        "png": "assets/emoji/emoji015.7d0cbf47.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji016",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji016.12391e7c.lottie",
+        "png": "assets/emoji/emoji016.b4cdd2f6.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji017",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji017.085a936c.lottie",
+        "png": "assets/emoji/emoji017.fd9c3164.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji018",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji018.8bb141c2.lottie",
+        "png": "assets/emoji/emoji018.06367079.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji019",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji019.5db2c960.lottie",
+        "png": "assets/emoji/emoji019.568929b3.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji020",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji020.03b03aba.lottie",
+        "png": "assets/emoji/emoji020.770e7d44.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji021",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji021.73ea7f99.lottie",
+        "png": "assets/emoji/emoji021.4d152ea0.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji022",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji022.d17a8755.lottie",
+        "png": "assets/emoji/emoji022.96d1b229.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji023",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji023.1b8fadb4.lottie",
+        "png": "assets/emoji/emoji023.072590e8.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji024",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji024.308bbcae.lottie",
+        "png": "assets/emoji/emoji024.e0c83a95.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji025",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji025.e4019c63.lottie",
+        "png": "assets/emoji/emoji025.75a53288.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji026",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji026.27428ccf.lottie",
+        "png": "assets/emoji/emoji026.2453dbf2.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji027",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji027.cc502af5.lottie",
+        "png": "assets/emoji/emoji027.9ec3e4b7.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji028",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji028.21c683e5.lottie",
+        "png": "assets/emoji/emoji028.b2757ed7.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji029",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji029.29a010ac.lottie",
+        "png": "assets/emoji/emoji029.8fe75f4f.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji030",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji030.04644727.svg",
+        "png": "assets/emoji/emoji030.b8fba648.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji031",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji031.527feea1.lottie",
+        "png": "assets/emoji/emoji031.c9fcb9e4.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji032",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji032.4227b4af.lottie",
+        "png": "assets/emoji/emoji032.1ce9daf2.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "emoji033",
+     "tags": [
+      "is_emoji"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "emoji",
+       "assets": {
+        "lottie": "assets/emoji/emoji033.52df8ea3.lottie",
+        "png": "assets/emoji/emoji033.95caa69f.png"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "bditem": {
+   "kind": "asset",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "items": [
+    {
+     "id": "backitem001",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1590
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/backitem/backitem001.47107e12.svg",
+        "png": "assets/backitem/backitem001.60492f42.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem002",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/backitem/backitem002.93dae6c2.svg",
+        "png": "assets/backitem/backitem002.5c9250c4.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem003",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2460
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem003.6b8cb103.svg",
+        "png": "assets/bditem/backitem003.a08d7739.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem004",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem004.92620e9a.svg",
+        "png": "assets/bditem/backitem004.f0970438.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem005",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "EVENT"
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem005.a99cef8c.svg",
+        "png": "assets/bditem/backitem005.36599d7c.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem006",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem006.88a4663d.svg",
+        "png": "assets/bditem/backitem006.0fea8b00.png"
+       }
+      },
+      {
+       "layerKey": "front_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem006.04033822.svg"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem007",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4090
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem007.74d10f75.svg",
+        "png": "assets/bditem/backitem007.1990f9e1.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem008",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2460
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem008.d8feb24f.svg",
+        "png": "assets/bditem/backitem008.987a8271.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem009",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem009.f92c840f.svg",
+        "png": "assets/bditem/backitem009.eee7a0cd.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem010",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem010.42649b85.svg",
+        "png": "assets/bditem/backitem010.d67d558a.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem011",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem011.e4df52cf.svg",
+        "png": "assets/bditem/backitem011.2e6ef152.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem012",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem012.09353577.svg",
+        "png": "assets/bditem/backitem012.437b6ffb.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem013",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem013.94b39346.svg",
+        "png": "assets/bditem/backitem013.b82c9545.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "backitem014",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6050
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "back_bditem",
+       "assets": {
+        "svg": "assets/bditem/backitem014.7b6cacea.svg",
+        "png": "assets/bditem/backitem014.5ca1e60c.png"
+       }
+      }
+     ]
+    }
+   ],
+   "defaultItemTags": [
+    "blocks_spitem"
+   ],
+   "layerKeys": [
+    "back_bditem",
+    "front_bditem"
+   ]
+  },
+  "bddeco": {
+   "kind": "asset",
+   "required": false,
+   "defaultItemId": null,
+   "selectionMode": "single",
+   "items": [
+    {
+     "id": "item001",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 1450
+       }
+      ]
+     },
+     "grade": "NORMAL",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item001.e1172a92.svg",
+        "png": "assets/bddeco/item001.5563c831.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item002",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item002.00faed6d.svg",
+        "png": "assets/bddeco/item002.f228c003.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item003",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item003.55eed095.svg",
+        "png": "assets/bddeco/item003.b15ae732.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item004",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item004.deb8233a.svg",
+        "png": "assets/bddeco/item004.e1f3e152.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item005",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3750
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item005.3afdab33.svg",
+        "png": "assets/bddeco/item005.903a74cd.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item006",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3920
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item006.40e0a58b.svg",
+        "png": "assets/bddeco/item006.4ad979c0.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item007",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 4260
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item007.1ab3a219.svg",
+        "png": "assets/bddeco/item007.1e5e8ab4.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item008",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item008.b8c83a87.svg",
+        "png": "assets/bddeco/item008.901ebcc6.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item009",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 6590
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item009.46a861b6.svg",
+        "png": "assets/bddeco/item009.97815550.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item010",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item010.b6384862.svg",
+        "png": "assets/bddeco/item010.5a20fe7e.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item011",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 5780
+       }
+      ]
+     },
+     "grade": "SUPER_SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item011.df8a43ff.svg",
+        "png": "assets/bddeco/item011.7239f1e5.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item012",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2350
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item012.19fc9883.svg",
+        "png": "assets/bddeco/item012.9f069a09.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item013",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2680
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item013.20bfe081.svg",
+        "png": "assets/bddeco/item013.5afb2371.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item014",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item014.57b2fe44.svg",
+        "png": "assets/bddeco/item014.e9903343.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item015",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 2240
+       }
+      ]
+     },
+     "grade": "RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item015.87d18c7d.svg",
+        "png": "assets/bddeco/item015.b396fc5e.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item016",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item016.74aefd6a.svg",
+        "png": "assets/bddeco/item016.7acd9d45.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item017",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item017.6ac4bd09.svg",
+        "png": "assets/bddeco/item017.d1b440fa.png"
+       }
+      }
+     ]
+    },
+    {
+     "id": "item018",
+     "tags": [
+      "blocks_spitem"
+     ],
+     "monetization": {
+      "acquisition": "PURCHASE",
+      "prices": [
+       {
+        "currency": "POINT",
+        "amount": 3580
+       }
+      ]
+     },
+     "grade": "SUPER_RARE",
+     "layers": [
+      {
+       "layerKey": "front_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item018.190bdc88.svg",
+        "png": "assets/bddeco/item018.4ebe025e.png"
+       }
+      },
+      {
+       "layerKey": "back_bddeco",
+       "assets": {
+        "svg": "assets/bddeco/item018.bfcc9f3c.svg",
+        "png": "assets/bddeco/item018.15845b9d.png"
+       }
+      }
+     ]
+    }
+   ],
+   "defaultItemTags": [
+    "blocks_spitem"
+   ],
+   "layerKeys": [
+    "back_bddeco",
+    "front_bddeco"
+   ]
+  }
+ },
+ "tabs": [
+  {
+   "type": "SLOT",
+   "key": "tab_faceexpr",
+   "label": {
+    "ko": "얼굴",
+    "en": "Face",
+    "ja": "フェイス"
+   },
+   "order": 1,
+   "slot": "faceexpression"
+  },
+  {
+   "type": "SLOT",
+   "key": "tab_skincolor",
+   "label": {
+    "ko": "스킨 컬러",
+    "en": "Skin Color",
+    "ja": "スキン"
+   },
+   "order": 2,
+   "slot": "faceexpression_palette"
+  },
+  {
+   "type": "GROUP",
+   "key": "grp_hair",
+   "label": {
+    "ko": "헤어",
+    "en": "Hair",
+    "ja": "ヘア"
+   },
+   "order": 3,
+   "children": [
+    {
+     "type": "SLOT",
+     "key": "tab_hair",
+     "label": {
+      "ko": "헤어",
+      "en": "Hair",
+      "ja": "ヘア"
+     },
+     "order": 1,
+     "slot": "hair"
+    },
+    {
+     "type": "SLOT",
+     "key": "tab_haircolor",
+     "label": {
+      "ko": "헤어 컬러",
+      "en": "Hair Color",
+      "ja": "ヘアカラー"
+     },
+     "order": 2,
+     "slot": "hair_palette"
+    }
+   ]
+  },
+  {
+   "type": "GROUP",
+   "key": "tab_outfit",
+   "label": {
+    "ko": "의상",
+    "en": "Clothes",
+    "ja": "衣装"
+   },
+   "order": 4,
+   "children": [
+    {
+     "type": "SLOT",
+     "key": "tab_top",
+     "label": {
+      "ko": "상의",
+      "en": "Top",
+      "ja": "トップス"
+     },
+     "order": 1,
+     "slot": "top"
+    },
+    {
+     "type": "SLOT",
+     "key": "tab_bottom",
+     "label": {
+      "ko": "하의",
+      "en": "Bottom",
+      "ja": "ボトムス"
+     },
+     "order": 2,
+     "slot": "bottom"
+    },
+    {
+     "type": "SLOT",
+     "key": "tab_socks",
+     "label": {
+      "ko": "양말",
+      "en": "Socks",
+      "ja": "靴下"
+     },
+     "order": 3,
+     "slot": "socks"
+    },
+    {
+     "type": "SLOT",
+     "key": "tab_shoes",
+     "label": {
+      "ko": "신발",
+      "en": "Shoes",
+      "ja": "靴"
+     },
+     "order": 4,
+     "slot": "shoes"
+    }
+   ]
+  },
+  {
+   "type": "SLOT",
+   "key": "tab_setup",
+   "label": {
+    "ko": "셋업",
+    "en": "Setups",
+    "ja": "セットアップ"
+   },
+   "order": 5,
+   "slot": "setup"
+  },
+  {
+   "type": "GROUP",
+   "key": "tab_acc",
+   "label": {
+    "ko": "악세사리",
+    "en": "Acc",
+    "ja": "アクセ"
+   },
+   "order": 6,
+   "children": [
+    {
+     "type": "SLOT",
+     "key": "tab_headwear",
+     "label": {
+      "ko": "헤드웨어",
+      "en": "Headwear",
+      "ja": "ヘッドウェア"
+     },
+     "order": 1,
+     "slot": "headwear"
+    },
+    {
+     "type": "SLOT",
+     "key": "tab_headitem",
+     "label": {
+      "ko": "헤드템",
+      "en": "Hair Acc",
+      "ja": "ヘア小物"
+     },
+     "order": 2,
+     "slot": "headitem"
+    },
+    {
+     "type": "SLOT",
+     "key": "tab_facedeco",
+     "label": {
+      "ko": "페이스데코",
+      "en": "Face Deco",
+      "ja": "フェイスデコ"
+     },
+     "order": 3,
+     "slot": "facedeco"
+    },
+    {
+     "type": "SLOT",
+     "key": "tab_beard",
+     "label": {
+      "ko": "수염",
+      "en": "Beard",
+      "ja": "ひげ"
+     },
+     "order": 4,
+     "slot": "beard"
+    },
+    {
+     "type": "SLOT",
+     "key": "tab_faceitem",
+     "label": {
+      "ko": "페이스템",
+      "en": "Face Acc",
+      "ja": "フェイス小物"
+     },
+     "order": 5,
+     "slot": "faceitem"
+    }
+   ]
+  },
+  {
+   "type": "GROUP",
+   "key": "grp_bditem",
+   "label": {
+    "ko": "바디템",
+    "en": "Body Acc",
+    "ja": "ボディアクセ"
+   },
+   "order": 7,
+   "children": [
+    {
+     "type": "SLOT",
+     "key": "tab_mov2d2zb_bddeco",
+     "label": {
+      "ko": "아이템",
+      "en": "Props",
+      "ja": "小物"
+     },
+     "order": 1,
+     "slot": "bddeco"
+    },
+    {
+     "type": "SLOT",
+     "key": "tab_bditem",
+     "label": {
+      "ko": "백아이템",
+      "en": "Backside",
+      "ja": "背面"
+     },
+     "order": 2,
+     "slot": "bditem"
+    }
+   ]
+  },
+  {
+   "type": "SLOT",
+   "key": "tab_spitem",
+   "label": {
+    "ko": "스페셜",
+    "en": "Special",
+    "ja": "スペシャル"
+   },
+   "order": 8,
+   "slot": "spitem"
+  },
+  {
+   "type": "SLOT",
+   "key": "tab_emoji",
+   "label": {
+    "ko": "이모지",
+    "en": "Emoji",
+    "ja": "絵文字"
+   },
+   "slot": "emoji",
+   "order": 9
+  },
+  {
+   "type": "SLOT",
+   "key": "tab_bg",
+   "label": {
+    "ko": "배경",
+    "en": "Background",
+    "ja": "背景"
+   },
+   "order": 10,
+   "slot": "background_palette"
+  }
+ ],
+ "rules": [
+  {
+   "id": "rule_setup_unsets_partial",
+   "type": "MUTEX_TAG",
+   "name": "셋업 → 부분 의상 자동 해제",
+   "reason": "셋업 의상 착용 시 상의/하의/양말/신발 자동 해제",
+   "enabled": true,
+   "priority": 100,
+   "when": {
+    "anySelectedHasTag": [
+     "is_setup"
+    ]
+   },
+   "then": {
+    "unset": [
+     {
+      "slot": "top"
+     },
+     {
+      "slot": "bottom"
+     },
+     {
+      "slot": "shoes"
+     },
+     {
+      "slot": "socks"
+     }
+    ]
+   }
+  },
+  {
+   "id": "rule_partial_unsets_setup",
+   "type": "MUTEX_TAG",
+   "name": "부분 의상 → 셋업 자동 해제",
+   "reason": "부분 의상 선택 시 셋업 자동 해제",
+   "enabled": true,
+   "priority": 100,
+   "when": {
+    "anySelectedHasTag": [
+     "partial_outfit"
+    ]
+   },
+   "then": {
+    "unset": [
+     {
+      "slot": "setup"
+     }
+    ]
+   }
+  },
+  {
+   "id": "rule_spitem_unsets_outfit",
+   "type": "MUTEX_TAG",
+   "name": "스페셜템 → 의상/바디템 자동 해제",
+   "reason": "스페셜템 선택 시 의상/바디템 자동 해제",
+   "enabled": true,
+   "priority": 90,
+   "when": {
+    "anySelectedHasTag": [
+     "is_spitem"
+    ]
+   },
+   "then": {
+    "disable": [],
+    "unset": [
+     {
+      "slot": "top"
+     },
+     {
+      "slot": "bottom"
+     },
+     {
+      "slot": "shoes"
+     },
+     {
+      "slot": "socks"
+     },
+     {
+      "slot": "setup"
+     },
+     {
+      "slot": "bditem"
+     },
+     {
+      "slot": "bddeco"
+     }
+    ]
+   }
+  },
+  {
+   "id": "rule_outfit_unsets_spitem",
+   "type": "MUTEX_TAG",
+   "name": "의상/바디템 → 스페셜템 자동 해제",
+   "reason": "의상·바디템 선택 시 스페셜템 자동 해제",
+   "enabled": true,
+   "priority": 90,
+   "when": {
+    "anySelectedHasTag": [
+     "blocks_spitem"
+    ]
+   },
+   "then": {
+    "disable": [],
+    "unset": [
+     {
+      "slot": "spitem"
+     }
+    ]
+   }
+  },
+  {
+   "id": "rule_eyewear_single",
+   "type": "MUTEX_GROUP",
+   "name": "안경/썬글라스 단일 선택",
+   "reason": "아이웨어 그룹은 동시 선택 불가",
+   "enabled": true,
+   "priority": 100,
+   "groupTag": "group:eyewear",
+   "scope": [
+    "faceitem"
+   ]
+  }
+ ],
+ "tags": [
+  {
+   "key": "is_setup",
+   "description": "셋업 의상 아이템",
+   "category": "outfit"
+  },
+  {
+   "key": "partial_outfit",
+   "description": "상의/하의/양말/신발 (부분 의상)",
+   "category": "outfit"
+  },
+  {
+   "key": "is_spitem",
+   "description": "스페셜템 아이템",
+   "category": "outfit"
+  },
+  {
+   "key": "blocks_spitem",
+   "description": "스페셜템과 동시 착용 불가",
+   "category": "outfit"
+  },
+  {
+   "key": "covers:body",
+   "description": "베이스 body layer를 가림",
+   "category": "covers"
+  },
+  {
+   "key": "covers:front_hair",
+   "description": "앞머리 layer를 가림 (모자/후드)",
+   "category": "covers"
+  },
+  {
+   "key": "covers:back_hair",
+   "description": "뒷머리 layer를 가림 (후드)",
+   "category": "covers"
+  },
+  {
+   "key": "group:eyewear",
+   "description": "안경/썬글라스 충돌 그룹",
+   "category": "group"
+  },
+  {
+   "key": "no_palette",
+   "description": "선택 시 해당 슬롯의 컬러 팔레트 UI를 숨김",
+   "category": "ui"
+  }
+ ],
+ "colorBindings": {
+  "body": "faceexpression_palette.body",
+  "eyelid": "faceexpression_palette.eyelid",
+  "earL": "faceexpression_palette.earL_nose",
+  "nose": "faceexpression_palette.earL_nose",
+  "face": "faceexpression_palette.face",
+  "top": "top_palette.color",
+  "front_hair": "hair_palette.color",
+  "core_hair": "hair_palette.color",
+  "back_hair": "hair_palette.color",
+  "bottom": "bottom_palette.color",
+  "socks": "socks_palette.socks",
+  "shoes": "shoes_palette.color",
+  "faceitem": "faceitem_palette.color",
+  "beard": "beard_palette.color",
+  "headitem": "headitem_palette.color",
+  "hood": "headwear_palette.color",
+  "hat": "headwear_palette.color",
+  "socks_deco01": "socks_palette.socks_deco01",
+  "socks_deco02": "socks_palette.socks_deco02"
+ },
+ "layerVisibilityDefaults": {
+  "front_hair": {
+   "noneSelectedHasTag": [
+    "covers:front_hair"
+   ]
+  },
+  "core_hair": {
+   "anySelectedHasTag": [
+    "covers:front_hair"
+   ]
+  },
+  "back_hair": {
+   "noneSelectedHasTag": [
+    "covers:back_hair"
+   ]
+  }
+ },
+ "chatImageLayers": {
+  "belowLottie": [
+   "back_hair",
+   "face",
+   "facedeco",
+   "core_hair",
+   "front_hair",
+   "hood",
+   "hat"
+  ],
+  "lottie": [
+   "faceexpression"
+  ],
+  "aboveLottie": [
+   "beard",
+   "faceitem",
+   "headitem"
+  ]
+ }
+}

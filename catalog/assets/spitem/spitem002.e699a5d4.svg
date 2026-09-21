@@ -1,0 +1,37 @@
+<svg width="200" height="280" viewBox="0 0 200 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="spitem002">
+<g id="Group 1410081531">
+<g id="Group 1410081530">
+<path id="Union" d="M126.661 233.706C126.593 234.557 126.293 235.374 125.794 236.067C124.914 237.29 123.499 238.015 121.992 238.015H76.5829C75.076 238.015 73.6612 237.29 72.7812 236.067C72.2824 235.374 71.9827 234.557 71.9146 233.706L67.0898 173.423H131.485L126.661 233.706Z" fill="#F9D7B1"/>
+<path id="Intersect" d="M130.093 190.818H68.4824L67.0898 173.423H131.485L130.093 190.818Z" fill="#F3BA79"/>
+<g id="Group 1410080609">
+<path id="Vector 121" d="M123.867 207.642L118.676 212.833" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 122" d="M123.763 195.124L103.66 215.226" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 123" d="M111.188 195.076L99.9596 206.305" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 123_2" d="M94.3298 211.934L92.6838 213.58" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 124" d="M97.0444 198.704L113.568 215.227" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 125" d="M105.943 194.98L123.267 212.304" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 126" d="M113.936 190.374L124.611 201.026" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+</g>
+</g>
+<g id="Group 1410081529">
+<path id="Union_2" d="M149.129 174.506C149.015 176.419 147.918 178.136 146.229 179.043C145.426 179.475 144.528 179.701 143.615 179.701H54.9599C54.0477 179.701 53.1498 179.475 52.3462 179.043C50.6577 178.136 49.56 176.419 49.446 174.506L47.5315 142.385H151.044L149.129 174.506Z" fill="#F9D7B1"/>
+<path id="Intersect_2" d="M150.657 148.864H47.918L47.5312 142.385H151.044L150.657 148.864Z" fill="#F3BA79"/>
+<rect id="Rectangle 42771" x="44.0566" y="139.39" width="110.462" height="5.65999" rx="2.83" fill="#F9D7B1"/>
+<g id="Group 1410080608">
+<path id="Vector 119" d="M146.285 158.741L132.228 172.799" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 120" d="M140.211 152.193L117.681 174.722" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 121_2" d="M127.589 152.193L105.059 174.722" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 122_2" d="M114.967 152.193L92.4373 174.722" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 123_3" d="M102.345 152.193L86.432 168.106" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 123_4" d="M83.1074 171.43L79.8153 174.722" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 124_2" d="M85.8218 158.199L102.345 174.722" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 125_2" d="M92.4375 152.193L114.967 174.722" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 126_2" d="M105.06 152.193L127.589 174.722" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 127" d="M117.682 152.193L140.211 174.722" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+<path id="Vector 128" d="M130.304 152.193L145.635 167.524" stroke="#F3BA79" stroke-width="2.5" stroke-linecap="round"/>
+</g>
+</g>
+</g>
+</g>
+</svg>

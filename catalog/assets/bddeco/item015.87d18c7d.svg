@@ -1,0 +1,34 @@
+<svg width="200" height="280" viewBox="0 0 200 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="item015">
+<g id="bditem">
+<rect id="Rectangle 43122" x="93.8145" y="153.533" width="2.73657" height="4.75634" rx="1.36828" transform="rotate(-70.7143 93.8145 153.533)" stroke="#D9D9D9" stroke-width="1.44"/>
+<rect id="Rectangle 43123" x="88.4624" y="148.789" width="2.73657" height="4.75634" rx="1.36828" transform="rotate(-42.8119 88.4624 148.789)" stroke="#D9D9D9" stroke-width="1.44"/>
+<rect id="Rectangle 43124" x="85.2671" y="142.645" width="2.73657" height="4.75634" rx="1.36828" transform="rotate(-23.2334 85.2671 142.645)" stroke="#D9D9D9" stroke-width="1.44"/>
+<path id="Vector 384" d="M88.2793 145.658L90.1274 148.469" stroke="#B7B7B7" stroke-width="1.44" stroke-linecap="round"/>
+<path id="Vector 388" d="M86.1406 139.887L87.0054 143.138" stroke="#B7B7B7" stroke-width="1.44" stroke-linecap="round"/>
+<path id="Vector 385" d="M92.2764 150.516L95.0657 152.396" stroke="#B7B7B7" stroke-width="1.44" stroke-linecap="round"/>
+<rect id="Rectangle 43125" width="2.73657" height="4.75634" rx="1.36828" transform="matrix(-0.330279 -0.943883 -0.943883 0.330279 106.121 153.533)" stroke="#D9D9D9" stroke-width="1.44"/>
+<rect id="Rectangle 43126" width="2.73657" height="4.75634" rx="1.36828" transform="matrix(-0.733589 -0.679593 -0.679593 0.733589 111.473 148.789)" stroke="#D9D9D9" stroke-width="1.44"/>
+<rect id="Rectangle 43127" width="2.73657" height="4.75634" rx="1.36828" transform="matrix(-0.918905 -0.394478 -0.394478 0.918905 114.668 142.645)" stroke="#D9D9D9" stroke-width="1.44"/>
+<path id="Vector 386" d="M111.656 145.658L109.808 148.469" stroke="#B7B7B7" stroke-width="1.44" stroke-linecap="round"/>
+<path id="Vector 387" d="M107.659 150.516L104.87 152.396" stroke="#B7B7B7" stroke-width="1.44" stroke-linecap="round"/>
+<path id="Vector 389" d="M113.859 139.887L112.994 143.138" stroke="#B7B7B7" stroke-width="1.44" stroke-linecap="round"/>
+<path id="Rectangle 43129" d="M99.9731 151.563C101.559 151.564 102.844 152.85 102.844 154.436V157.455H97.1011V154.436C97.1011 152.85 98.3873 151.563 99.9731 151.563Z" stroke="#868686" stroke-width="1.44"/>
+<path id="Vector 391" d="M97.6167 152.247C97.8312 151.995 98.1471 151.711 98.5603 151.494" stroke="white" stroke-width="0.36" stroke-linecap="round"/>
+<path id="Vector 390" d="M99.0298 151.31C99.0696 151.299 99.1101 151.289 99.1512 151.279" stroke="white" stroke-width="0.36" stroke-linecap="round"/>
+<g id="Group 1410081867">
+<rect id="Rectangle 43128" x="94.6782" y="156.213" width="10.589" height="7.49397" rx="0.24" fill="#F6E35E"/>
+<path id="Rectangle 43130" d="M99.9731 156.213H105.028C105.16 156.213 105.268 156.32 105.268 156.453V163.467C105.268 163.599 105.16 163.707 105.028 163.707H99.9731V156.213Z" fill="#F8C04F"/>
+<g id="Intersect">
+<path d="M105.267 162.852H94.6772V162.394H105.267V162.852Z" fill="#FE9400" fill-opacity="0.2"/>
+<path d="M105.267 161.521H94.6772V161.061H105.267V161.521Z" fill="#FE9400" fill-opacity="0.2"/>
+<path d="M105.267 160.19H94.6772V159.731H105.267V160.19Z" fill="#FE9400" fill-opacity="0.2"/>
+<path d="M105.267 158.858H94.6772V158.399H105.267V158.858Z" fill="#FE9400" fill-opacity="0.2"/>
+<path d="M105.267 157.527H94.6772V157.066H105.267V157.527Z" fill="#FE9400" fill-opacity="0.2"/>
+</g>
+</g>
+<path id="Subtract" d="M97.2509 153.975C97.5884 154.092 97.9588 153.914 98.0771 153.576C98.0894 153.541 98.0957 153.504 98.1017 153.468L99.4481 154.01C99.4436 154.024 99.4412 154.038 99.4364 154.052C99.0555 155.14 97.8634 155.713 96.7751 155.333L95.2446 154.797L95.5751 153.389L97.2509 153.975Z" fill="#D9D9D9"/>
+<path id="Subtract_2" d="M102.686 153.975C102.348 154.092 101.978 153.914 101.859 153.576C101.847 153.541 101.841 153.504 101.835 153.468L100.488 154.01C100.493 154.024 100.495 154.038 100.5 154.052C100.881 155.14 102.073 155.713 103.161 155.333L104.692 154.797L104.361 153.389L102.686 153.975Z" fill="#D9D9D9"/>
+</g>
+</g>
+</svg>
