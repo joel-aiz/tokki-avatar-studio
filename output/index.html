@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avatar Motions</title>
+<style>
+  :root { --bg: #f4f4f2; --fg: #222; --muted: #777; --card: #fff; --line: #e3e3df;
+          --emotion: #d9485f; --action: #3a6fd8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1d1d1f; --fg: #eee; --muted: #999; --card: #2a2a2d; --line: #3a3a3e;
+            --emotion: #ff7a8c; --action: #7aa2ff; }
+  }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px system-ui, sans-serif; padding: 24px 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; text-align: center; }
+  p.sub { margin: 0 0 20px; text-align: center; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px;
+           max-width: 1280px; margin: 0 auto; }
+  figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  img { width: 100%; height: auto; aspect-ratio: 545 / 763; display: block; }
+  figcaption { padding-top: 8px; text-align: center; line-height: 1.7; }
+  strong { font-size: 15px; }
+  code { color: var(--muted); font-size: 12px; }
+  .kind { display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 99px; margin-right: 4px;
+           border: 1px solid currentColor; vertical-align: 1px; }
+  .kind-emotion { color: var(--emotion); }
+  .kind-action { color: var(--action); }
+  nav { font-size: 12px; color: var(--muted); }
+  a { color: inherit; }
+</style></head>
+<body>
+<h1>Avatar Motions</h1>
+<p class="sub">애니메이션 SVG 16종 · 카드 아래 링크로 원본 SVG, Lottie JSON, SVG/Lottie 비교 화면을 열 수 있습니다</p>
+<div class="grid">
+  <figure>
+    <img src="avatar_idle.svg" alt="기본 대기 (idle)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-action">동작</span>
+      <strong>기본 대기</strong> <code>idle</code>
+      <nav><a href="avatar_idle.svg">SVG</a> · <a href="avatar_idle.json">Lottie</a> · <a href="idle_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_wave.svg" alt="손 흔들기 (wave)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-action">동작</span>
+      <strong>손 흔들기</strong> <code>wave</code>
+      <nav><a href="avatar_wave.svg">SVG</a> · <a href="avatar_wave.json">Lottie</a> · <a href="wave_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_talk.svg" alt="말하기 (talk)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-action">동작</span>
+      <strong>말하기</strong> <code>talk</code>
+      <nav><a href="avatar_talk.svg">SVG</a> · <a href="avatar_talk.json">Lottie</a> · <a href="talk_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_smile.svg" alt="기쁨 · 웃음 (smile)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>기쁨 · 웃음</strong> <code>smile</code>
+      <nav><a href="avatar_smile.svg">SVG</a> · <a href="avatar_smile.json">Lottie</a> · <a href="smile_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_angry.svg" alt="화남 (angry)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>화남</strong> <code>angry</code>
+      <nav><a href="avatar_angry.svg">SVG</a> · <a href="avatar_angry.json">Lottie</a> · <a href="angry_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_cry.svg" alt="슬픔 · 울음 (cry)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>슬픔 · 울음</strong> <code>cry</code>
+      <nav><a href="avatar_cry.svg">SVG</a> · <a href="avatar_cry.json">Lottie</a> · <a href="cry_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_tired.svg" alt="피곤함 (tired)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>피곤함</strong> <code>tired</code>
+      <nav><a href="avatar_tired.svg">SVG</a> · <a href="avatar_tired.json">Lottie</a> · <a href="tired_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_nervous.svg" alt="긴장 · 초조 (nervous)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>긴장 · 초조</strong> <code>nervous</code>
+      <nav><a href="avatar_nervous.svg">SVG</a> · <a href="avatar_nervous.json">Lottie</a> · <a href="nervous_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_scared.svg" alt="무서움 · 겁먹음 (scared)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>무서움 · 겁먹음</strong> <code>scared</code>
+      <nav><a href="avatar_scared.svg">SVG</a> · <a href="avatar_scared.json">Lottie</a> · <a href="scared_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_surprised.svg" alt="놀람 (surprised)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>놀람</strong> <code>surprised</code>
+      <nav><a href="avatar_surprised.svg">SVG</a> · <a href="avatar_surprised.json">Lottie</a> · <a href="surprised_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_think.svg" alt="생각 중 (think)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>생각 중</strong> <code>think</code>
+      <nav><a href="avatar_think.svg">SVG</a> · <a href="avatar_think.json">Lottie</a> · <a href="think_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_wink.svg" alt="윙크 (wink)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>윙크</strong> <code>wink</code>
+      <nav><a href="avatar_wink.svg">SVG</a> · <a href="avatar_wink.json">Lottie</a> · <a href="wink_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_shy.svg" alt="부끄러움 (shy)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>부끄러움</strong> <code>shy</code>
+      <nav><a href="avatar_shy.svg">SVG</a> · <a href="avatar_shy.json">Lottie</a> · <a href="shy_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_love.svg" alt="사랑에 빠짐 (love)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>사랑에 빠짐</strong> <code>love</code>
+      <nav><a href="avatar_love.svg">SVG</a> · <a href="avatar_love.json">Lottie</a> · <a href="love_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_bored.svg" alt="지루함 (bored)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>지루함</strong> <code>bored</code>
+      <nav><a href="avatar_bored.svg">SVG</a> · <a href="avatar_bored.json">Lottie</a> · <a href="bored_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="avatar_dizzy.svg" alt="어지러움 (dizzy)" loading="lazy">
+    <figcaption>
+      <span class="kind kind-emotion">감정</span>
+      <strong>어지러움</strong> <code>dizzy</code>
+      <nav><a href="avatar_dizzy.svg">SVG</a> · <a href="avatar_dizzy.json">Lottie</a> · <a href="dizzy_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>
+</div>
+</body></html>

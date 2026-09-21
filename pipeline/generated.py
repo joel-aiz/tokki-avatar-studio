@@ -1,7 +1,10 @@
 """Parts that the assets do not have but expressions need, generated from the
 geometry of existing parts: happy "^ ^" eye arcs, eyelids, dark circles,
-tear streams, a sweat drop, a tongue. Effects are flat fills without
-outlines, like the avatar art — except the tear streams, which have a white rim.
+teardrops, sweat drops, drool, a tongue that follows the mouth, spiral and
+heart eyes (with afterimages), and comic marks ("!", "zZ", "?", a popping
+vein, a lightning squiggle, tension strokes, gloom lines, "///" blush
+hatching, stars, a swirl). Effects are flat fills or plain strokes without outlines, like the
+avatar art.
 
 Each generated part is written to build/generated/<id>.svg (so exporters treat
 it like any other part) and is hidden (opacity 0) unless a motion shows it.
@@ -11,12 +14,14 @@ from pathlib import Path
 
 import numpy as np
 
+from morph import tongue_d, tongue_points
 from svg_to_lottie import bezier_points, load_svg_paths, parse_d
 
 ROOT = Path(__file__).resolve().parent.parent
 GEN_DIR = ROOT / "build" / "generated"
 
 TEAR_FILL, SWEAT_FILL = "#86C3F0", "#9FD6FA"  # flat fills, no outlines (matches the art)
+DROOL_FILL = "#BFE4F8"
 
 # lid bottom edge per expression: (outer, inner) height relative to the eye
 # center, in eye radii (negative = above the center)
@@ -24,6 +29,8 @@ LID_SHAPES = {
     "tired": (0.75, 0.75),    # flat, almost shut (droopy = partial weight)
     "angry": (-0.85, -0.05),  # inner corner down
     "sad": (-0.10, -0.80),    # outer corner down
+    "bored": (-0.05, -0.05),  # flat, half closed
+    "wink": ((-1.05, -1.05), (1.05, 1.05)),  # per eye (screen left, right): right eye shut
 }
 LID_REST = -1.05              # just above the eye: nothing covered
 LID_LINE_RADIUS = 0.9         # the lid line stays within this fraction of the eye radius
@@ -112,10 +119,12 @@ def _chord(center, radius, a, b):
 
 
 def _lid_heights(circles, outer_inner):
-    """Per-eye (left y, right y). The inner corner faces the other eye."""
-    outer, inner = outer_inner
+    """Per-eye (left y, right y). The inner corner faces the other eye.
+    outer_inner is (outer, inner) for both eyes, or one such pair per eye."""
+    per_eye = outer_inner if isinstance(outer_inner[0], tuple) else [outer_inner] * len(circles)
     out = []
     for i, ((cx, cy), r) in enumerate(circles):
+        outer, inner = per_eye[i]
         left_is_outer = i == 0  # the screen-left eye has its outer corner on the left
         yl = cy + r * (outer if left_is_outer else inner)
         yr = cy + r * (inner if left_is_outer else outer)
@@ -163,10 +172,6 @@ def sweat_part(eye):
 
 
 # ---------------------------------------------------------------- crying
-STREAM_WAVE = (2.5, 40.0)  # amplitude px, wavelength px of the stream edges
-TEAR_EDGE, TEAR_EDGE_WIDTH = "#FFFFFF", 0.1  # white rim on the tear streams (eye radii)
-
-
 def _catmull(points):
     """Smooth cubic through points (Catmull-Rom): C commands only, no M."""
     pts = [np.asarray(p, float) for p in points]
@@ -179,48 +184,48 @@ def _catmull(points):
     return out
 
 
-def _stream_d(x, top, bottom, w_top, w_bottom, phase, step=10.0):
-    """A straight tear stream with wavy edges: round cap under the eye, flat end
-    on the ground. The waves fade in over the first 20 px so the cap stays put."""
-    amp, wavelength = STREAM_WAVE
-    n = max(int((bottom - top) / step), 2)
-    ys = np.linspace(top, bottom, n + 1)
-    t = (ys - top) / (bottom - top)
-    wave = amp * np.clip((ys - top) / 20.0, 0, 1) * np.sin(2 * np.pi * (ys - top) / wavelength + phase)
-    hw = (w_top + (w_bottom - w_top) * t) / 2
-    left = np.c_[x + wave - hw, ys]
-    right = np.c_[x + wave + hw, ys][::-1]
-    xl, xr = left[0][0], right[-1][0]
-    return (f"M{xl:.2f} {top:.2f}" + _catmull(left) + f"L{right[0][0]:.2f} {right[0][1]:.2f}" + _catmull(right)
-            + f"C{xr:.2f} {top - 1.1 * hw[0]:.2f} {xl:.2f} {top - 1.1 * hw[0]:.2f} {xl:.2f} {top:.2f}Z")
-
-
-def streams_part(eye, canvas, ground_y, offset=0.72, width_top=1.15, width_bottom=1.3):
-    """Two straight tear streams with wavy edges from under the eyes down to the
-    ground (world coords). They start under the outer part of each eye (offset in
-    eye radii) so they frame the mouth. Morph target "flow" shifts the waves by
-    half a wavelength; blending back and forth makes the water ripple. The bone
-    pivots at the top so scale-y grows the streams downward.
-    Returns (part, morph targets)."""
-    ex, ey = eye["x"], eye["y"]
-    specs = []
-    for i, ((cx, cy), r) in enumerate(eye_circles(eye)):
-        side = -1 if i == 0 else 1
-        specs.append((cx + ex + side * offset * r, cy + ey + 0.8 * r, width_top * r, width_bottom * r))
-
-    def d(phase):
-        return "".join(_stream_d(x, top, ground_y - 2, wt, wb, phase) for x, top, wt, wb in specs)
-
-    def points(dd):
-        return [[bezier_points(b) for b in parse_d(dd)]]
-
+def tear_drop_part(pid, eye, canvas, index, dx=0.0, size=0.78):
+    """One teardrop (tip up, as in the reference) hanging from the lower rim of
+    eye `index`, `dx` eye radii off its center; drawn with a white glint, in
+    front of the glasses. Pivot at the tip so scaling swells it from there."""
+    (cx, cy), r = eye_circles(eye)[index]
+    x, tip = cx + eye["x"] + dx * r, cy + eye["y"] + 0.78 * r
+    w, h = 0.5 * size * r, size * r
+    ty = tip + h  # _drop_d's center: the tip is h above it
+    markup = (f'<path d="{_drop_d(x, ty, w, h)}" fill="{TEAR_FILL}"/>'
+              f'<path d="{_circle_d(x - 0.35 * w, ty + 0.05 * h, 0.22 * w)}" fill="#FFFFFF" fill-opacity="0.85"/>')
     base = {"x": 0.0, "y": 0.0, "width": canvas[0], "height": canvas[1], "z": eye["z"]}
-    pivot = (float(np.mean([sp[0] for sp in specs])), min(sp[1] for sp in specs))
-    r_mean = float(np.mean([r for _, r in eye_circles(eye)]))
-    markup = (f'<path d="{d(0)}" fill="{TEAR_FILL}" stroke="{TEAR_EDGE}" '
-              f'stroke-width="{TEAR_EDGE_WIDTH * r_mean:.2f}" stroke-linejoin="round"/>')
-    part = write_part("tear_streams", base, markup, "tear_streams", pivot)
-    return part, {"flow": (points(d(0)), points(d(np.pi)))}
+    return write_part(pid, base, markup, pid, (x, tip))
+
+
+def welling_part(eye, pupil, water=0.3):
+    """Welling tears: a pool of water over the bottom of each eye (below
+    `water` eye radii under the center) with a white shine along its surface,
+    and two white sparkles on each pupil. Goes in front of the pupils, behind
+    the lenses. Bone "welling" pivots at the eyes' center."""
+    circles = eye_circles(eye)
+    r_mean = float(np.mean([r for _, r in circles]))
+    pool, shine = "", ""
+    for (cx, cy), r in circles:
+        rr = 0.96 * r
+        a = np.arcsin(np.clip(water * r / rr, -1, 1))
+        angles = np.linspace(a, np.pi - a, 13)  # y down: from the right waterline around the bottom
+        rim = [(cx + rr * np.cos(t), cy + rr * np.sin(t)) for t in angles]
+        y0 = cy + water * r
+        surface = [(rim[-1][0], y0), (cx - 0.3 * rr, y0 - 0.08 * r), (cx + 0.3 * rr, y0 + 0.05 * r), (rim[0][0], y0)]
+        pool += f"M{rim[0][0]:.2f} {rim[0][1]:.2f}" + _catmull(rim) + _catmull(surface) + "Z"
+        shine += _poly_d([(cx - 0.45 * rr, y0 + 0.14 * r), (cx + 0.1 * rr, y0 + 0.1 * r)])
+    sparkle = ""
+    if pupil:
+        off = np.array([pupil["x"] - eye["x"], pupil["y"] - eye["y"]])
+        for (px, py), pr in eye_circles(pupil):
+            px, py = px + off[0], py + off[1]
+            sparkle += _circle_d(px - 0.35 * pr, py - 0.35 * pr, 0.42 * pr)
+            sparkle += _circle_d(px + 0.4 * pr, py + 0.35 * pr, 0.2 * pr)
+    markup = (f'<path d="{pool}" fill="{TEAR_FILL}" fill-opacity="0.8"/>'
+              + _stroke(shine, "#FFFFFF", 0.1 * r_mean)
+              + (f'<path d="{sparkle}" fill="#FFFFFF"/>' if sparkle else ""))
+    return write_part("welling", eye, markup, "welling", world_center(eye, circles))
 
 
 # ---------------------------------------------------------------- tired
@@ -251,25 +256,330 @@ def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):
     return write_part("dark_circles", eye, f'<path d="{d}" fill="{color}"/>', "head", (0, 0))
 
 
-# ---------------------------------------------------------------- surprised
-TONGUE_FILL, TONGUE_SHADE = "#EE6A63", "#B84C45"
+# ---------------------------------------------------------------- comic marks
+# Manga symbols around the head (reference/face_expr*.png). Drawn in world
+# coordinates on a canvas-sized part; each part has its own bone (named like
+# the part) under the head. `corner` is the top-right corner of the head's
+# bounding box, `r` the eye radius.
+MARK_RED, MARK_BLUE, MARK_PURPLE, MARK_GLOOM = "#F2463A", "#4B6FE3", "#7B5CC9", "#6A55B8"
+BLUSH_LINE = "#E4506A"
+KAPPA = 0.5523  # cubic handle length for a quarter circle
 
 
-def tongue_part(mouth, depth, width_scale):
-    """Two-tone tongue lying on the flat bottom of the shocked mouth
-    (morph.mouth_arch_target with the same depth/width). Round top, flat bottom;
-    the bone pivots on the bottom so scale-y raises it as the mouth opens."""
+def _rotate(points, center, deg):
+    a = np.radians(deg)
+    rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+    c = np.asarray(center, float)
+    return (np.asarray(points, float) - c) @ rot.T + c
+
+
+def _poly_d(points):
+    return "M" + "L".join(f"{x:.2f} {y:.2f}" for x, y in points)
+
+
+def _circle_d(cx, cy, rad):
+    k = KAPPA * rad
+    return (f"M{cx:.2f} {cy - rad:.2f}C{cx + k:.2f} {cy - rad:.2f} {cx + rad:.2f} {cy - k:.2f} {cx + rad:.2f} {cy:.2f}"
+            f"C{cx + rad:.2f} {cy + k:.2f} {cx + k:.2f} {cy + rad:.2f} {cx:.2f} {cy + rad:.2f}"
+            f"C{cx - k:.2f} {cy + rad:.2f} {cx - rad:.2f} {cy + k:.2f} {cx - rad:.2f} {cy:.2f}"
+            f"C{cx - rad:.2f} {cy - k:.2f} {cx - k:.2f} {cy - rad:.2f} {cx:.2f} {cy - rad:.2f}Z")
+
+
+def _stroke(d, color, width):
+    return (f'<path d="{d}" stroke="{color}" stroke-width="{width:.2f}" stroke-linecap="round" '
+            f'stroke-linejoin="round"/>')
+
+
+def _mark_part(pid, canvas, z, markup, pivot, bone=None):
+    base = {"x": 0.0, "y": 0.0, "width": canvas[0], "height": canvas[1], "z": z}
+    return write_part(pid, base, markup, bone or pid, pivot)
+
+
+def exclaim_part(canvas, z, corner, r, tilt=12.0):
+    """A red "!" beside the top of the head, leaning outward. Pivot at its foot
+    so scaling pops it up from there."""
+    x, top = corner[0] + 1.2 * r, corner[1] - 0.2 * r
+    bar = _rotate([(x, top), (x, top + 1.45 * r)], (x, top + 2.6 * r), tilt)
+    dot = _rotate([(x, top + 2.25 * r)], (x, top + 2.6 * r), tilt)[0]
+    markup = (_stroke(_poly_d(bar), MARK_RED, 0.62 * r)
+              + f'<path d="{_circle_d(dot[0], dot[1], 0.34 * r)}" fill="{MARK_RED}"/>')
+    return _mark_part("exclaim", canvas, z, markup, (x, top + 2.6 * r))
+
+
+def zzz_part(canvas, z, corner, r):
+    """Sleepy "zZ": a small z low and a big Z higher up, tilted. Pivot at the small z."""
+    def z_letter(cx, cy, s):
+        h = s / 2
+        return _poly_d(_rotate([(cx - h, cy - h), (cx + h, cy - h), (cx - h, cy + h), (cx + h, cy + h)], (cx, cy), -10))
+    small, big = (corner[0] + 0.6 * r, corner[1] + 1.5 * r), (corner[0] + 2.0 * r, corner[1] + 0.1 * r)
+    markup = (_stroke(z_letter(*small, 0.95 * r), MARK_BLUE, 0.26 * r)
+              + _stroke(z_letter(*big, 1.5 * r), MARK_BLUE, 0.32 * r))
+    return _mark_part("zzz", canvas, z, markup, small)
+
+
+def zigzag_part(canvas, z, corner, r):
+    """A purple lightning squiggle beside the head (shivers with fright). Pivot at its middle."""
+    x, top = corner[0] + 1.0 * r, corner[1] - 0.3 * r
+    pts = [(x + dx * r, top + dy * r) for dx, dy in
+           [(0.0, 0.0), (0.75, 0.8), (0.05, 1.25), (0.8, 2.05), (0.1, 2.5), (0.85, 3.3)]]
+    return _mark_part("zigzag", canvas, z, _stroke(_poly_d(pts), MARK_PURPLE, 0.26 * r), (x + 0.4 * r, top + 1.65 * r))
+
+
+def tension_part(canvas, z, corner, r):
+    """Three short red strokes radiating from the top-right of the head. Pivot
+    at the point they radiate from, so scaling makes them pulse outward."""
+    o = np.array([corner[0] - 1.0 * r, corner[1] + 1.4 * r])
+    d = ""
+    for deg in (-75, -45, -15):
+        u = np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg))])
+        d += _poly_d([o + 1.0 * r * u, o + 1.9 * r * u])
+    return _mark_part("tension", canvas, z, _stroke(d, MARK_RED, 0.22 * r), o)
+
+
+def gloom_part(eye, canvas, r, xs=(2.2, 2.7, 3.2), lengths=(1.6, 2.1, 1.3)):
+    """Gloom lines: vertical purple strokes on the face beside the screen-right
+    eye (the cap hides the forehead). Pivot on their top so scale-y grows them down."""
+    (cx, cy), _ = eye_circles(eye)[-1]
+    cx, cy = cx + eye["x"], cy + eye["y"]
+    top = cy - 1.0 * r
+    d = "".join(_poly_d([(cx + dx * r, top), (cx + dx * r, top + ln * r)]) for dx, ln in zip(xs, lengths))
+    return _mark_part("gloom", canvas, eye["z"], _stroke(d, MARK_GLOOM, 0.2 * r), (cx + 2.7 * r, top))
+
+
+def drops_part(pid, eye, spots):
+    """Small sweat drops (tip up). spots: (eye index, dx, dy, size) in eye radii
+    from that eye's center. Pivot at the first drop."""
+    circles = eye_circles(eye)
+    d, first = "", None
+    for i, dx, dy, s in spots:
+        (cx, cy), r = circles[i]
+        tx, ty = cx + dx * r, cy + dy * r
+        d += _drop_d(tx, ty, 0.5 * s * r, s * r)
+        first = first if first is not None else (tx, ty)
+    return write_part(pid, eye, f'<path d="{d}" fill="{SWEAT_FILL}"/>', pid,
+                      np.array(first) + np.array([eye["x"], eye["y"]]))
+
+
+def blush_lines_part(cheeks, r, count=3, length=0.55, gap=0.32, slant=25.0):
+    """Shy "///" hatching over each cheek, on the cheek bone so it rises with them."""
+    d = ""
+    for (cx, cy), _ in eye_circles(cheeks):
+        for k in range(count):
+            x = cx + (k - (count - 1) / 2) * gap * r
+            seg = _rotate([(x, cy - length * r / 2), (x, cy + length * r / 2)], (x, cy), slant)
+            d += _poly_d(seg)
+    return write_part("blush_lines", cheeks, _stroke(d, BLUSH_LINE, 0.12 * r), "cheeks", (0, 0))
+
+
+def anger_part(canvas, z, corner, r, size=1.1):
+    """The popping-vein mark: four curved strokes around a center, each bowed
+    in toward it. Pivot at the center, so scaling makes it throb."""
+    c = np.array([corner[0] + 1.3 * r, corner[1] + 0.6 * r])
+    s = size * r
+    d = ""
+    for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+        p0, k, p1 = (c + s * np.array(v) for v in ((sx * 0.22, sy), (sx * 0.3, sy * 0.3), (sx, sy * 0.22)))
+        d += f"M{p0[0]:.2f} {p0[1]:.2f}C{k[0]:.2f} {k[1]:.2f} {k[0]:.2f} {k[1]:.2f} {p1[0]:.2f} {p1[1]:.2f}"
+    return _mark_part("anger", canvas, z, _stroke(d, MARK_RED, 0.3 * r), c)
+
+
+def question_part(canvas, z, corner, r, size=1.25, tilt=10.0):
+    """A blue "?" beside the top of the head. Pivot at the foot of the dot."""
+    c = np.array([corner[0] + 1.3 * r, corner[1] + 0.3 * r])
+    s = size * r
+    hook = [(-0.5, -0.45), (-0.5, -1.1), (0.55, -1.1), (0.55, -0.45), (0.55, 0.0), (0.0, 0.0), (0.0, 0.35)]
+    foot = c + s * np.array([0.0, 1.2])
+    pts = _rotate([c + s * np.array(p) for p in hook], foot, tilt)
+    d = (f"M{pts[0][0]:.2f} {pts[0][1]:.2f}"
+         + "".join(f"C{a[0]:.2f} {a[1]:.2f} {b[0]:.2f} {b[1]:.2f} {e[0]:.2f} {e[1]:.2f}"
+                   for a, b, e in (pts[1:4], pts[4:7])))
+    dot = _rotate([c + s * np.array([0.0, 0.95])], foot, tilt)[0]
+    markup = (_stroke(d, MARK_BLUE, 0.3 * r)
+              + f'<path d="{_circle_d(dot[0], dot[1], 0.2 * s)}" fill="{MARK_BLUE}"/>')
+    return _mark_part("question", canvas, z, markup, foot)
+
+
+# ---------------------------------------------------------------- scared
+FEAR_SHADE = "#7B5CC9"
+
+
+def _sample_polygon(subpath, per_curve=8):
+    """Points along a closed bezier subpath (per vertex [vertex, in handle, out handle])."""
+    t = np.linspace(0, 1, per_curve, endpoint=False)[:, None]
+    v = bezier_points(subpath)
+    pts = []
+    for a, b in zip(v, np.roll(v, -1, axis=0)):
+        p0, p1, p2, p3 = a[0], a[2], b[1], b[0]
+        pts.append((1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3 * p3)
+    return np.concatenate(pts)
+
+
+def _clip_above(poly, y_cut):
+    """Sutherland-Hodgman: the part of a polygon with y <= y_cut."""
+    out = []
+    for a, b in zip(poly, np.roll(poly, -1, axis=0)):
+        a_in, b_in = a[1] <= y_cut, b[1] <= y_cut
+        if a_in:
+            out.append(a)
+        if a_in != b_in:
+            t = (y_cut - a[1]) / (b[1] - a[1])
+            out.append(a + t * (b - a))
+    return np.array(out)
+
+
+def fear_shade_part(face, eye, r, bands=10, alpha=0.07, top=-1.2, bottom=1.0):
+    """Fear draining the color from the upper face: the face outline cut off at
+    a stack of heights from `top` to `bottom` eye radii around the eye center,
+    each a faint purple layer — so the shade is strongest at the top and fades
+    out by the bottom of the eyes (a gradient from flat fills). In front of the
+    face, behind everything on it."""
+    subs = [b for p in load_svg_paths(ROOT / face["svg"]) for b in p["subpaths"]]
+    outline = max((_sample_polygon(b) for b in subs), key=lambda q: np.ptp(q[:, 0]) * np.ptp(q[:, 1]))
+    eye_y = np.mean([c[1] for c, _ in eye_circles(eye)]) + eye["y"] - face["y"]
+    markup = ""
+    for y_cut in np.linspace(eye_y + top * r, eye_y + bottom * r, bands):
+        band = _clip_above(outline, y_cut)
+        if len(band) >= 3:  # one path per layer: subpaths of one path would not stack
+            markup += f'<path d="{_poly_d(band)}Z" fill="{FEAR_SHADE}" fill-opacity="{alpha}"/>'
+    return write_part("fear_shade", face, markup, "head", (0, 0))
+
+
+# ---------------------------------------------------------------- tired
+def drool_part(mouth, r, length=1.3):
+    """A drop of drool hanging from the right corner of the mouth: a thin strand
+    ending in a round drop with a white glint. Pivot at the top so scale-y lets
+    it run down."""
     paths = load_svg_paths(ROOT / mouth["svg"])
     v = np.concatenate([bezier_points(b)[:, 0] for p in paths for b in p["subpaths"]])
-    cx, top = (v[:, 0].min() + v[:, 0].max()) / 2, v[:, 1].min()
-    mouth_w = (v[:, 0].max() - v[:, 0].min()) * width_scale
-    by, hw, h = top + depth - 1.0, 0.34 * mouth_w, 0.3 * mouth_w
+    (x0, y0), (x1, y1) = v.min(axis=0), v.max(axis=0)
+    x, y = x1 - 0.12 * (x1 - x0), (y0 + y1) / 2
+    yb = y + length * r
+    d = (f"M{x - 0.07 * r:.2f} {y:.2f}L{x - 0.05 * r:.2f} {yb - 0.1 * r:.2f}"
+         f"C{x - 0.25 * r:.2f} {yb:.2f} {x - 0.2 * r:.2f} {yb + 0.3 * r:.2f} {x:.2f} {yb + 0.3 * r:.2f}"
+         f"C{x + 0.2 * r:.2f} {yb + 0.3 * r:.2f} {x + 0.25 * r:.2f} {yb:.2f} {x + 0.05 * r:.2f} {yb - 0.1 * r:.2f}"
+         f"L{x + 0.07 * r:.2f} {y:.2f}Z")
+    markup = (f'<path d="{d}" fill="{DROOL_FILL}"/>'
+              f'<path d="{_circle_d(x - 0.07 * r, yb + 0.08 * r, 0.06 * r)}" fill="#FFFFFF"/>')
+    return write_part("drool", mouth, markup, "drool", (mouth["x"] + x, mouth["y"] + y))
 
-    def lump(dy, scale):
-        w, hh, b = hw * scale, h * scale, by
-        return (f"M{cx - w:.2f} {b:.2f}C{cx - w:.2f} {b - 1.3 * hh + dy:.2f} {cx + w:.2f} {b - 1.3 * hh + dy:.2f} "
-                f"{cx + w:.2f} {b:.2f}Z")
 
-    markup = (f'<path d="{lump(-3.0, 1.0)}" fill="{TONGUE_SHADE}"/>'
-              f'<path d="{lump(0.0, 0.92)}" fill="{TONGUE_FILL}"/>')
-    return write_part("tongue", mouth, markup, "tongue", (mouth["x"] + cx, mouth["y"] + by))
+# ---------------------------------------------------------------- mouth
+TONGUE_FILL = "#F2545E"
+
+
+def tongue_part(mouth, shapes):
+    """A tongue dome on the bottom of the open mouth (reference: lighter red
+    under a darker inside). It morphs with the mouth — one target per mouth
+    shape, same names — and is a speck at rest, so it needs no opacity keys.
+    Returns (part, morph targets)."""
+    paths = load_svg_paths(ROOT / mouth["svg"])
+
+    def points(pts):
+        return [[bezier_points(b) for b in parse_d(tongue_d(pts))]]
+
+    rest_pts = tongue_points(paths, None)
+    rest = points(rest_pts)
+    part = write_part("tongue", mouth, f'<path d="{tongue_d(rest_pts)}" fill="{TONGUE_FILL}"/>', "mouth", (0, 0))
+    part["hidden"] = False
+    return part, {name: (rest, points(tongue_points(paths, shape))) for name, shape in shapes.items()}
+
+
+# ---------------------------------------------------------------- new expressions
+STAR_YELLOW, HEART_PINK, SWIRL_GRAY = "#FFC928", "#FF6F91", "#6E80AD"
+
+
+def _star_d(cx, cy, outer, inner_ratio=0.45, rot=-90.0):
+    pts = []
+    for k in range(10):
+        a = np.radians(rot + 36 * k)
+        rad = outer if k % 2 == 0 else outer * inner_ratio
+        pts.append((cx + rad * np.cos(a), cy + rad * np.sin(a)))
+    return _poly_d(pts) + "Z"
+
+
+def _heart_d(cx, cy, s):
+    """Heart with its point down, about 2s wide and 2s tall, centered."""
+    p = lambda x, y: f"{cx + x * s:.2f} {cy + y * s:.2f}"
+    return (f"M{p(0, 0.95)}C{p(-0.6, 0.5)} {p(-1.05, 0.05)} {p(-1.0, -0.4)}"
+            f"C{p(-0.95, -0.9)} {p(-0.25, -1.0)} {p(0, -0.5)}"
+            f"C{p(0.25, -1.0)} {p(0.95, -0.9)} {p(1.0, -0.4)}"
+            f"C{p(1.05, 0.05)} {p(0.6, 0.5)} {p(0, 0.95)}Z")
+
+
+def _spiral_pts(cx, cy, radius, turns=2.5, n=60, start=0.0):
+    t = np.linspace(0, 1, n)
+    a = start + 2 * np.pi * turns * t
+    rad = radius * (0.08 + 0.92 * t)
+    return [(cx + q * np.cos(b), cy + q * np.sin(b)) for q, b in zip(rad, a)]
+
+
+def spiral_eye_part(pid, eye, pupil, index, stroke=0.14):
+    """A dizzy spiral over one eye, in the pupil color (behind the lens, so it
+    is tinted like the eye). Own bone at the eye center so it can spin in place."""
+    (cx, cy), r = eye_circles(eye)[index]
+    color = first_fill(ROOT / pupil["svg"]) if pupil else "black"
+    pts = _spiral_pts(cx, cy, 0.78 * r)
+    d = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}" + _catmull(pts)
+    return write_part(pid, eye, _stroke(d, color, stroke * r), pid, (cx + eye["x"], cy + eye["y"]))
+
+
+def heart_eyes_part(eye, pid="heart_eyes", size=0.62, grow=1.3, opacity=1.0):
+    """A pink heart on each eye. Morph target "beat" enlarges each heart in
+    place by `grow` (a bone scale would pull them together). With a lower
+    `opacity` and a bigger `grow` the same hearts make the afterimage that
+    spreads out on a beat. Returns (part, morph targets)."""
+    circles = eye_circles(eye)
+
+    def d(k):
+        return "".join(_heart_d(cx, cy + 0.05 * r, size * k * r) for (cx, cy), r in circles)
+
+    def points(dd):
+        return [[bezier_points(b) for b in parse_d(dd)]]
+
+    markup = f'<path d="{d(1.0)}" fill="{HEART_PINK}" fill-opacity="{opacity}"/>'
+    part = write_part(pid, eye, markup, "head", (0, 0))
+    return part, {"beat": (points(d(1.0)), points(d(grow)))}
+
+
+def wink_arc_part(eye, face, pupil, index=-1, width=0.62, rise=0.45, stroke=0.24):
+    """A closed "^" eye for a wink, over eye `index` (screen right by default),
+    drawn over the eyelid plate. A skin-colored dot hides the plate's lid line,
+    which shrinks to a dot when the lid shuts past the eye (see _chord)."""
+    (cx, cy), r = eye_circles(eye)[index]
+    color = first_fill(ROOT / pupil["svg"]) if pupil else "black"
+    skin = first_fill(ROOT / face["svg"])
+    w, h = width * r, rise * r
+    d = (f"M{cx - w:.2f} {cy + 0.12 * r:.2f}C{cx - 0.55 * w:.2f} {cy - h:.2f} "
+         f"{cx + 0.55 * w:.2f} {cy - h:.2f} {cx + w:.2f} {cy + 0.12 * r:.2f}")
+    markup = (f'<path d="{_circle_d(cx, cy + LID_LINE_RADIUS * r, 0.12 * r)}" fill="{skin}"/>'
+              + _stroke(d, color, stroke * r))
+    return write_part("wink_arc", eye, markup, "head", (0, 0))
+
+
+def sparkle_part(canvas, z, corner, r):
+    """A yellow star twinkling beside the head (wink). Pivot at its center."""
+    c = (corner[0] + 1.1 * r, corner[1] + 0.2 * r)
+    d = _star_d(*c, 0.75 * r)
+    markup = f'<path d="{d}" fill="{STAR_YELLOW}" stroke="{STAR_YELLOW}" stroke-width="{0.12 * r:.2f}" ' \
+             f'stroke-linejoin="round"/>'
+    return _mark_part("sparkle", canvas, z, markup, c)
+
+
+def orbit_star_part(pid, canvas, z, center, r):
+    """A small yellow star drawn at `center` (the orbit center over the head);
+    the motion moves it around its orbit. Pivot at the center."""
+    d = _star_d(*center, 0.42 * r)
+    markup = f'<path d="{d}" fill="{STAR_YELLOW}" stroke="{STAR_YELLOW}" stroke-width="{0.08 * r:.2f}" ' \
+             f'stroke-linejoin="round"/>'
+    return _mark_part(pid, canvas, z, markup, center)
+
+
+def swirl_part(canvas, z, corner, r):
+    """A loose gray-blue swirl beside the head (bored): a spiral with a tail
+    trailing down-left. Pivot at the spiral's center."""
+    c = (corner[0] + 1.3 * r, corner[1] + 0.3 * r)
+    pts = _spiral_pts(*c, 0.9 * r, turns=2.2, start=np.pi)[::-1]
+    tail = [(pts[-1][0] - 0.3 * r, pts[-1][1] + 0.5 * r), (pts[-1][0] - 0.9 * r, pts[-1][1] + 0.9 * r)]
+    pts = pts + tail
+    d = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}" + _catmull(pts)
+    return _mark_part("swirl", canvas, z, _stroke(d, SWIRL_GRAY, 0.16 * r), c)

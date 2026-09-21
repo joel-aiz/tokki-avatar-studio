@@ -117,6 +117,7 @@ class Rig:
         self.parts = parts                        # scene parts + "bone" key, front-to-back
         self.skins = skins or {}                  # part name -> Skin
         self.morph_targets = {}                   # part name -> {target name: (rest, target)}
+        self.morph_follow = {}                    # part name -> part whose morph tracks it reuses
         self.color_roles = {}                     # role name -> fill hex found in the parts
 
     def chain(self, bone_name):

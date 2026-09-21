@@ -19,9 +19,12 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from generated import (dark_circles_part, eye_arcs_part, first_fill, lids_part, streams_part, sweat_part,
-                       tongue_part)
-from morph import mouth_arch_target, mouth_bend_target, mouth_open_target, scale_each_target
+from generated import (anger_part, blush_lines_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+                       eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
+                       lids_part, orbit_star_part, question_part, sparkle_part, spiral_eye_part,
+                       sweat_part, swirl_part, tear_drop_part, tension_part, tongue_part, welling_part,
+                       wink_arc_part, zigzag_part, zzz_part)
+from morph import MouthShape, mouth_bend_target, mouth_shape_target, scale_each_target
 from raster import part_mask, row_runs
 from rig_model import Bone, Rig, Skin
 from svg_to_lottie import bezier_points, load_svg_paths
@@ -32,8 +35,24 @@ ROOT = Path(__file__).resolve().parent.parent
 HEAD_PARTS = {"face", "earL", "earR", "nose", "teeth", "core_hair", "back_hair"}
 MOUTH_PART = "mouth"     # own bone + morph targets; teeth stay on the head as the upper teeth
 CHEEK_PART = "facedeco"  # blush; own bone so it can rise with a smile
-SHOCK_MOUTH = {"width_scale": 0.7, "depth": 30.0, "arch": 10.0}  # tall surprised mouth (+ tongue)
+# mouth shapes after reference/face_expr*.png (px for the 47x6 mouth bar; see morph.MouthShape)
+MOUTH_SHAPES = {
+    "open": MouthShape(0.8, 0.7, depth=18, corner=0.9, tongue=0.45),                # talking "a"
+    "o": MouthShape(0.3, 0.3, depth=12, corner=1.0, top_arch=4),                     # small oval (surprised)
+    "e": MouthShape(1.1, 1.0, depth=8, corner=0.95, top_curve=-2, tongue=0.3),      # talking "e"
+    "oh": MouthShape(0.7, 0.66, depth=15, corner=1.0, top_arch=2, tongue=0.3),       # talking "o" (teeth fit)
+    "smile": MouthShape(1.25, 1.0, depth=22, corner=0.97, top_curve=-4, tongue=0.45),  # happy "D"
+    "grimace": MouthShape(0.85, 1.05, depth=18, corner=0.45, bottom_bump=5, tongue=0.45),  # angry/flustered
+    "scream": MouthShape(1.1, 1.2, depth=24, corner=0.55, top_curve=3, bottom_bump=6, tongue=0.45),  # scared
+    "sad": MouthShape(0.88, 0.88, depth=13, corner=0.98, top_curve=10, bottom_curve=10, tongue=0.35),  # "∩"
+    "yawn": MouthShape(0.74, 0.68, depth=20, corner=0.85, tongue=0.45),              # tired: tall, teeth fit
+    "wobble": MouthShape(0.85, 1.0, depth=16, corner=0.6, bottom_bump=4, tilt=-4, tongue=0.45),  # dizzy
+    "bored": MouthShape(0.75, 0.75, top_curve=3, bottom_curve=3),                    # flat "∩", teeth below
+}
 EYE_PARTS = {"eye", "eye_pupil"}
+# teardrops (part = bone name, eye index, x offset in eye radii): two per eye so a new
+# one can form while the last one is still running down
+TEAR_DROPS = (("tear_l1", 0, -0.8), ("tear_l2", 0, -0.8), ("tear_r1", -1, 0.8), ("tear_r2", -1, 0.8))
 BODY_PART = "body"
 OUTFIT_OVERLAP = 0.6
 
@@ -266,15 +285,60 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         circles = dark_circles_part(eye, parts["face"])
         ordered.insert(index_of("eye") + 1, circles)
         generated.append(circles)
-        # tear streams: in front of the frontmost part covering the eyes (the glasses)
-        # so they are not tinted, and in front of the body they run down
+        # teardrops: in front of the frontmost part covering the eyes (the glasses)
+        # so they are not tinted, and in front of the body they fall past
         covering = [p["name"] for p in ordered
                     if p["name"] in masks and p["name"] not in EYE_PARTS and (masks[p["name"]] & masks["eye"]).any()]
-        streams, morph_targets["tear_streams"] = streams_part(eye, canvas, float(geo["bottom_y"]))
-        ordered.insert(index_of(covering[0]) if covering else 0, streams)
+        drops = [tear_drop_part(pid, eye, canvas, index, dx) for pid, index, dx in TEAR_DROPS]
+        for part in drops:
+            ordered.insert(index_of(covering[0]) if covering else 0, part)
         sweat = sweat_part(eye)
         ordered.insert(0, sweat)  # frontmost
-        generated += [streams, sweat]
+        generated += drops + [sweat]
+        # comic marks around the head and on the face (frontmost unless noted)
+        r = float(np.mean([rad for _, rad in eye_circles(eye)]))
+        head_box = bbox(np.logical_or.reduce([masks[n] for n, p in parts.items() if p["bone"] == "head"]))
+        corner = (float(head_box[2]), float(head_box[1]))
+        orbit = ((head_box[0] + head_box[2]) / 2, head_box[1] + 0.6 * r)  # dizzy stars circle the head top
+        marks = [exclaim_part(canvas, eye["z"], corner, r), zzz_part(canvas, eye["z"], corner, r),
+                 zigzag_part(canvas, eye["z"], corner, r), tension_part(canvas, eye["z"], corner, r),
+                 anger_part(canvas, eye["z"], corner, r), question_part(canvas, eye["z"], corner, r),
+                 sparkle_part(canvas, eye["z"], corner, r), swirl_part(canvas, eye["z"], corner, r),
+                 orbit_star_part("star_a", canvas, eye["z"], orbit, r),
+                 orbit_star_part("star_b", canvas, eye["z"], orbit, r),
+                 drops_part("sweat_drops", eye, [(1, 2.05, -0.2, 0.55), (1, 2.6, 0.45, 0.4)]),
+                 drops_part("cold_sweat", eye, [(0, -1.75, 0.9, 0.5), (0, -1.45, 1.8, 0.38), (1, 1.95, 0.7, 0.45)])]
+        for g in marks:
+            ordered.insert(0, g)
+        # gloom lines: in front of the hair that frames the face, behind the cap
+        gloom = gloom_part(eye, canvas, r)
+        ordered.insert(index_of("core_hair") if "core_hair" in parts else 0, gloom)
+        generated += marks + [gloom]
+        # welling tears: over the pupils, behind the lenses (tinted like the eyes)
+        welling = welling_part(eye, pupil)
+        ordered.insert(index_of(behind_lens), welling)
+        # fear shade: right in front of the face, behind everything drawn on it
+        shade = fear_shade_part(parts["face"], eye, r)
+        ordered.insert(index_of("face"), shade)
+        generated += [welling, shade]
+        # eyes for dizzy / in love / wink: over the pupils, behind the lenses
+        eye_marks = [spiral_eye_part("spiral_L", eye, pupil, 0), spiral_eye_part("spiral_R", eye, pupil, -1)]
+        for g in eye_marks:
+            ordered.insert(index_of(behind_lens), g)
+        # heart eyes: in front of the lenses so they stay pink; the two afterimages
+        # (fainter, spreading wider) sit right behind the hearts
+        for pid, grow, alpha in (("heart_echo2", 2.4, 0.5), ("heart_echo1", 1.9, 0.65), ("heart_eyes", 1.3, 1.0)):
+            part, morph_targets[pid] = heart_eyes_part(eye, pid, grow=grow, opacity=alpha)
+            ordered.insert(index_of(covering[0]) if covering else 0, part)
+            eye_marks.append(part)
+        # the wink "^" goes over the eyelid plate that shuts the eye
+        wink_arc = wink_arc_part(eye, parts["face"], pupil)
+        ordered.insert(index_of("lids"), wink_arc)
+        generated += eye_marks + [wink_arc]
+        if CHEEK_PART in parts:
+            blush = blush_lines_part(parts[CHEEK_PART], r)
+            ordered.insert(index_of(CHEEK_PART), blush)  # just in front of the blush
+            generated.append(blush)
         known = {b.name for b in bones}
         for g in generated:
             if g["bone"] not in known:
@@ -282,16 +346,23 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                 known.add(g["bone"])
             report[g["name"]] = {"role": g["role"], "bone": g["bone"]}
     if MOUTH_PART in parts:
-        # tongue on the floor of the shocked mouth: in front of the mouth, behind the teeth
-        tongue = tongue_part(parts[MOUTH_PART], SHOCK_MOUTH["depth"], SHOCK_MOUTH["width_scale"])
+        # tongue on the bottom of the open mouth: in front of the mouth, behind the teeth;
+        # it morphs with the mouth's tracks
+        tongue, morph_targets["tongue"] = tongue_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None})
         ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), tongue)
-        bones.append(Bone("tongue", tuple(tongue["pivot"]), "mouth"))
-        report["tongue"] = {"role": tongue["role"], "bone": "tongue"}
+        report["tongue"] = {"role": tongue["role"], "bone": "mouth"}
+        if "eye" in parts:
+            # drool at the mouth corner, in front of the mouth
+            drool = drool_part(parts[MOUTH_PART], r)
+            ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), drool)
+            bones.append(Bone("drool", tuple(drool["pivot"]), "head"))
+            report["drool"] = {"role": drool["role"], "bone": "drool"}
     rig = Rig(bones, ordered, skins)
     rig.geometry = geo
     rig.labels = labels
     rig.report = report
     rig.morph_targets.update(morph_targets)
+    rig.morph_follow["tongue"] = MOUTH_PART
     if "eye_pupil" in parts:
         # each pupil resized in place (weight 1 = these factors)
         pupil_paths = load_svg_paths(ROOT / parts["eye_pupil"]["svg"])
@@ -307,15 +378,9 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     if MOUTH_PART in parts:
         rig.color_roles["mouth"] = first_fill(ROOT / parts[MOUTH_PART]["svg"])
         mouth_paths = load_svg_paths(ROOT / parts[MOUTH_PART]["svg"])
-        rig.morph_targets[MOUTH_PART] = {
-            "open": mouth_open_target(mouth_paths),                                             # talking
-            "smile": mouth_open_target(mouth_paths, width_scale=1.2, depth=24.0, corner=0.97),  # wide grin
-            "gasp": mouth_open_target(mouth_paths, width_scale=0.6, depth=24.0, corner=0.6),    # round "O"
-            "frown": mouth_bend_target(mouth_paths, bend=7.0, width_scale=0.85),                # corners down
-            "wail": mouth_open_target(mouth_paths, width_scale=0.55, depth=22.0, corner=0.85,
-                                      top_arch=6.0),                                            # crying oval
-            "shock": mouth_arch_target(mouth_paths, **SHOCK_MOUTH),                             # surprised
-        }
+        rig.morph_targets[MOUTH_PART] = {name: mouth_shape_target(mouth_paths, shape)
+                                         for name, shape in MOUTH_SHAPES.items()}
+        rig.morph_targets[MOUTH_PART]["frown"] = mouth_bend_target(mouth_paths, bend=7.0, width_scale=0.85)
     return rig, canvas
 
 

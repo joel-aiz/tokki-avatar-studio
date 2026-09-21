@@ -7,6 +7,7 @@ Deliverables (output/):
   avatar_<motion>.json        Lottie
   avatar_<motion>.svg         animated SVG (SMIL)
   <motion>_preview.html       SVG and Lottie side by side (lottie-web inlined, works offline)
+  index.html                  every animated SVG in one grid, labelled with its emotion
 
 Verification (build/):
   rig.json, rig_overlay.png, weights_overlay.png   auto-rig result
@@ -31,6 +32,75 @@ BUILD = ROOT / "build"    # intermediate + verification
 OUTPUT = ROOT / "output"  # deliverables
 TOOLS = ROOT / "tools"
 BAKE_STEP = 2
+
+# motion name -> (kind, Korean label) shown on output/index.html
+LABELS = {
+    "idle": ("동작", "기본 대기"),
+    "wave": ("동작", "손 흔들기"),
+    "talk": ("동작", "말하기"),
+    "smile": ("감정", "기쁨 · 웃음"),
+    "angry": ("감정", "화남"),
+    "cry": ("감정", "슬픔 · 울음"),
+    "tired": ("감정", "피곤함"),
+    "nervous": ("감정", "긴장 · 초조"),
+    "scared": ("감정", "무서움 · 겁먹음"),
+    "surprised": ("감정", "놀람"),
+    "think": ("감정", "생각 중"),
+    "wink": ("감정", "윙크"),
+    "shy": ("감정", "부끄러움"),
+    "love": ("감정", "사랑에 빠짐"),
+    "bored": ("감정", "지루함"),
+    "dizzy": ("감정", "어지러움"),
+}
+
+
+def write_index(names):
+    cards = []
+    for name in names:
+        kind, label = LABELS.get(name, ("동작", name))
+        cards.append(f"""  <figure>
+    <img src="avatar_{name}.svg" alt="{label} ({name})" loading="lazy">
+    <figcaption>
+      <span class="kind kind-{'emotion' if kind == '감정' else 'action'}">{kind}</span>
+      <strong>{label}</strong> <code>{name}</code>
+      <nav><a href="avatar_{name}.svg">SVG</a> · <a href="avatar_{name}.json">Lottie</a> · <a href="{name}_preview.html">비교</a></nav>
+    </figcaption>
+  </figure>""")
+    html = f"""<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avatar Motions</title>
+<style>
+  :root {{ --bg: #f4f4f2; --fg: #222; --muted: #777; --card: #fff; --line: #e3e3df;
+          --emotion: #d9485f; --action: #3a6fd8; }}
+  @media (prefers-color-scheme: dark) {{
+    :root {{ --bg: #1d1d1f; --fg: #eee; --muted: #999; --card: #2a2a2d; --line: #3a3a3e;
+            --emotion: #ff7a8c; --action: #7aa2ff; }}
+  }}
+  body {{ margin: 0; background: var(--bg); color: var(--fg); font: 14px system-ui, sans-serif; padding: 24px 16px; }}
+  h1 {{ font-size: 20px; margin: 0 0 4px; text-align: center; }}
+  p.sub {{ margin: 0 0 20px; text-align: center; color: var(--muted); }}
+  .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px;
+           max-width: 1280px; margin: 0 auto; }}
+  figure {{ margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }}
+  img {{ width: 100%; height: auto; aspect-ratio: 545 / 763; display: block; }}
+  figcaption {{ padding-top: 8px; text-align: center; line-height: 1.7; }}
+  strong {{ font-size: 15px; }}
+  code {{ color: var(--muted); font-size: 12px; }}
+  .kind {{ display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 99px; margin-right: 4px;
+           border: 1px solid currentColor; vertical-align: 1px; }}
+  .kind-emotion {{ color: var(--emotion); }}
+  .kind-action {{ color: var(--action); }}
+  nav {{ font-size: 12px; color: var(--muted); }}
+  a {{ color: inherit; }}
+</style></head>
+<body>
+<h1>Avatar Motions</h1>
+<p class="sub">애니메이션 SVG {len(names)}종 · 카드 아래 링크로 원본 SVG, Lottie JSON, SVG/Lottie 비교 화면을 열 수 있습니다</p>
+<div class="grid">
+{chr(10).join(cards)}
+</div>
+</body></html>"""
+    (OUTPUT / "index.html").write_text(html)
 
 
 def write_preview(lottie, svg, name):
@@ -154,9 +224,12 @@ def main():
     rig, canvas = build_rig(BUILD / "scene.json")
     (BUILD / "rig.json").write_text(json.dumps(describe(rig), indent=2))
     draw_rig(rig)
+    names = []
     for make_motion in motions.ALL:
         motion = make_motion()
         build_motion(rig, canvas, motion, browser)
+        names.append(motion.name)
+    write_index(names)
 
 
 def build_motion(rig, canvas, motion, browser=True):
