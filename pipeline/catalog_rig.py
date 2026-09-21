@@ -173,8 +173,8 @@ def fragment(lottie, owned, meta):
             "layers": keep + list(bones.values()), "meta": {**meta, "layers": layers_meta}}
 
 
-def rig_item(catalog, slot, item, motions, head_box):
-    """Write the item's fragments; returns notes (unsupported SVG features etc.)."""
+def item_rig(catalog, slot, item, head_box):
+    """The item rigged in its scene: (scene, rig, canvas, owned {part name: (layerKey, band)})."""
     scene_path = item_scene(catalog, slot, item, head_box)
     scene = json.loads(scene_path.read_text())
     rig, canvas = build_rig(scene_path)
@@ -182,6 +182,12 @@ def rig_item(catalog, slot, item, motions, head_box):
     for name, (layer_key, band) in list(owned.items()):
         if band is None:
             owned[name] = (layer_key, catalog.bands.get(layer_key, 0))
+    return scene, rig, canvas, owned
+
+
+def rig_item(catalog, slot, item, motions, head_box):
+    """Write the item's fragments; returns notes (unsupported SVG features etc.)."""
+    scene, rig, canvas, owned = item_rig(catalog, slot, item, head_box)
     notes = [f"{k}: {', '.join(v)} ignored" for k, v in scene.get("notes", {}).items()
              if k.startswith(f"{slot}/{item}/") or (slot == "base" and k.startswith("base/"))]
     roles = {p["name"]: f"{rig.report.get(p['name'], {}).get('role')}/{rig.report.get(p['name'], {}).get('bone')}"

@@ -5,6 +5,7 @@ from catalog_scene import REFERENCE_SELECTION, build_scene
 from export_lottie import export_lottie
 import catalog_rig
 import fragments
+from fragments import REST
 
 FACE_SPANS = {
     "idle": None, "talk": (0, 90), "wave": (12, 48), "smile": (10, 50), "angry": (8, 50),
@@ -43,3 +44,42 @@ def test_bone_layers_from_tracks_equal_the_exported_bones(tmp_path):
             parent = names.index(bone.parent) + 1000 if bone.parent else None
             built = fragments.bone_layer(name, list(bone.pivot), 1000 + i, parent, tracks)
             assert built == exported[f"bone:{name}"], (motion.name, name)
+
+
+def static_of(rig, canvas, owned, slot, item):
+    lottie = export_lottie(rig, REST, canvas, only=set(owned))
+    return fragments.item_fragment(rig, lottie, owned, {"slot": slot, "item": item, "motion": "static"})
+
+
+def changed(item_rigs, slot, item, motion):
+    _, rig, canvas, owned = item_rigs(slot, item)
+    return fragments.motion_layers(rig, motion, owned, static_of(rig, canvas, owned, slot, item))
+
+
+def test_hair_never_needs_a_motion_fragment(item_rigs):
+    for make in motion_defs.ALL:
+        assert changed(item_rigs, "hair", "hair001", make()) == set()
+
+
+def test_top_needs_one_only_when_the_arms_move(item_rigs):
+    assert changed(item_rigs, "top", "top002", motion_defs.smile()) == set()
+    assert changed(item_rigs, "top", "top002", motion_defs.wave()) != set()
+
+
+def test_face_changes_only_its_expressive_layers(item_rigs):
+    names = changed(item_rigs, "faceexpression", "faceexpression001-01", motion_defs.smile())
+    assert "mouth" in names
+    assert "nose" not in names
+
+
+def test_item_fragment_names_parent_bones_and_orders_layers(item_rigs):
+    _, rig, canvas, owned = item_rigs("hair", "hair001")
+    frag = static_of(rig, canvas, owned, "hair", "hair001")
+    assert frag["layers"] and all("parent" not in l and "ind" not in l for l in frag["layers"])
+    for layer in frag["layers"]:
+        name = layer["parentBone"]
+        while name:  # the whole chain is defined
+            assert name in frag["bones"]
+            name = frag["bones"][name]["parent"]
+    orders = [m["order"] for m in frag["meta"]["layers"]]
+    assert orders == sorted(orders)

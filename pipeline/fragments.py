@@ -80,3 +80,92 @@ def bone_layer(name, pivot, ind, parent_ind, tracks):
     if parent_ind is not None:
         layer["parent"] = parent_ind
     return layer
+
+
+# ---------------------------------------------------------------- which layers a motion changes
+def animated_bones(motion):
+    """Bones whose transform changes during the motion."""
+    return {name for name, bm in motion.bones.items()
+            if any(t is not None and not t.is_constant() for t in (bm.translate, bm.rotate, bm.scale))}
+
+
+def _skin_moves(rig, part, skin, animated):
+    """Does the motion bend the skinned part (move a weighted bone relative to the skin's base)?"""
+    base_chain = {b.name for b in rig.chain(skin.base)}
+    movers = animated - base_chain
+    if not movers:
+        return False
+    offset = np.array([part["x"], part["y"]])
+    for path in load_svg_paths(ROOT / part["svg"]):
+        subs = [bezier_points(b) + offset for b in path["subpaths"]]
+        vertices = np.concatenate([s[:, 0] for s in subs])
+        points = np.concatenate([s.reshape(-1, 2) for s in subs])  # vertices + handles
+        weights = skin.weight_fn(points, **skin.context_for(vertices))
+        for bone, w in weights.items():
+            if np.max(w) > 1e-6 and movers & {b.name for b in rig.chain(bone)}:
+                return True
+    return False
+
+
+def _static_fills(items, out):
+    for it in items:
+        if it.get("ty") == "gr":
+            _static_fills(it["it"], out)
+        elif it.get("ty") == "fl" and not it["c"].get("a"):
+            out.append(it["c"]["k"][:3])
+    return out
+
+
+def needs_motion(rig, part, motion, static_layer):
+    """Does the motion change this part beyond moving it with its bone?
+    static_layer: the part's layer in the static fragment (None: hidden at rest)."""
+    name = part["name"]
+    if name in motion.opacity:
+        return True
+    if motion.morphs.get(name) or motion.morphs.get(rig.morph_follow.get(name)):
+        return True
+    skin = rig.skins.get(name)
+    if skin and _skin_moves(rig, part, skin, animated_bones(motion)):
+        return True
+    if static_layer is not None:  # export_lottie.apply_tints recolors fills of the role's color
+        fills = _static_fills(static_layer.get("shapes", []), [])
+        for role, (_, track) in motion.tints.items():
+            source = rig.color_roles.get(role)
+            if source is None or track.is_constant():
+                continue
+            rgb = hex_rgb(source)
+            if any(all(abs(a - b) < 1e-3 for a, b in zip(f, rgb)) for f in fills):
+                return True
+    return False
+
+
+def motion_layers(rig, motion, owned, static_frag):
+    """Names of the owned layers the motion changes."""
+    static_by_name = {l["nm"]: l for l in static_frag["layers"]}
+    parts = {p["name"]: p for p in rig.parts}
+    return {n for n in owned if needs_motion(rig, parts[n], motion, static_by_name.get(n))}
+
+
+# ---------------------------------------------------------------- item fragments
+def item_fragment(rig, lottie, owned, meta):
+    """The owned shape layers of an export, each naming its parent bone, with the
+    definitions of those bones (whole chains) and each layer's rig order."""
+    bone_names = list(rig.bones)
+    order = {p["name"]: i for i, p in enumerate(rig.parts)}
+    layers, bones, layers_meta = [], {}, []
+    for layer in lottie["layers"]:
+        if layer["ty"] != 4 or layer["nm"] not in owned:
+            continue
+        layer = dict(layer)
+        del layer["ind"]
+        parent = bone_names[layer.pop("parent") - BONE_IND_BASE]
+        layer["parentBone"] = parent
+        layers.append(layer)
+        name = parent
+        while name and name not in bones:
+            bone = rig.bones[name]
+            bones[name] = {"pivot": [float(bone.pivot[0]), float(bone.pivot[1])], "parent": bone.parent}
+            name = bone.parent
+        layer_key, band = owned[layer["nm"]]
+        layers_meta.append({"nm": layer["nm"], "layerKey": layer_key, "band": band, "order": order[layer["nm"]]})
+    return {"meta": {**meta, "layers": layers_meta}, "bones": bones, "layers": layers}
