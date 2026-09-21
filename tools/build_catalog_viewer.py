@@ -12,10 +12,13 @@ from tools/node_modules (installed by run.sh) for offline playback.
 import argparse
 import json
 import shutil
+import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "pipeline"))
+from catalog_model import apply_fixes  # noqa: E402
 LOTTIE_JS = ROOT / "tools/node_modules/lottie-web/build/player/lottie.min.js"
 
 
@@ -65,6 +68,7 @@ def main():
     base = args.catalog
 
     catalog = json.loads((base / "catalog.json").read_text())
+    fixes = apply_fixes(catalog, base / "fixes.json")  # same corrections the pipeline applies
     paths = set()
     asset_paths(catalog, paths)
     files, missing, mislabeled = {}, [], []
@@ -97,6 +101,8 @@ def main():
 
     print(f"catalog {catalog.get('version')}: {len(files)} files bundled "
           f"({len(data) / 1e6:.1f} MB) -> {base / 'viewer-data.js'}")
+    for fix in fixes:
+        print(f"  fixed {fix['slot']}/{fix['item']} layer {fix['layer']}: {fix['why']}")
     for rel in missing:
         print(f"  missing: {rel}")
     for rel in mislabeled:

@@ -16,6 +16,7 @@ import numpy as np
 
 from morph import tongue_d, tongue_points
 from svg_to_lottie import bezier_points, load_svg_paths, parse_d
+from svg_flatten import rect_d
 
 ROOT = Path(__file__).resolve().parent.parent
 GEN_DIR = ROOT / "build" / "generated"
@@ -30,10 +31,13 @@ LID_SHAPES = {
     "angry": (-0.85, -0.05),  # inner corner down
     "sad": (-0.10, -0.80),    # outer corner down
     "bored": (-0.05, -0.05),  # flat, half closed
-    "wink": ((-1.05, -1.05), (1.05, 1.05)),  # per eye (screen left, right): right eye shut
+    "half": (0.0, 0.0),       # blink, half way (blinks pass through it: a straight edge coming down)
+    "closed": (1.2, 1.2),     # blink, shut
+    "wink": ((-1.2, -1.2), (1.2, 1.2)),  # per eye (screen left, right): right eye shut
 }
-LID_REST = -1.05              # just above the eye: nothing covered
-LID_LINE_RADIUS = 0.9         # the lid line stays within this fraction of the eye radius
+LID_REST = -1.2               # above the eye: nothing covered
+LID_RADIUS = 1.03             # the lid is the eye circle (a hair larger, to cover its edge)
+LID_POINTS = 24               # points across the eye (the same for every shape, so they blend)
 
 
 def first_fill(svg_path, default="black"):
@@ -84,38 +88,27 @@ def eye_arcs_part(eye, pupil, width=0.62, rise=0.5, drop=0.12, stroke=0.24):
 
 
 def _lid_ds(circles, heights):
-    """d strings for (skin plate, lid line) given per-eye (left y, right y) of the bottom edge."""
-    fill_d, line_d = "", ""
+    """d of the eyelids (after faceexpression001-01): the part of each eye circle
+    above a straight edge through (left y, right y) at x = cx -+ 1.15r; no outline.
+
+    Points sit at fixed x across the eye (denser at the sides): the top runs along
+    the circle, the bottom along the edge, clamped into the circle (edge above the
+    eye: no area; below it: the whole eye). Every shape has the same points at the
+    same x, so any blend of two shapes is again a lid with a straight-ish edge
+    in between (a morph does not shrink it into a blob)."""
+    d = ""
+    theta = np.linspace(0.02, np.pi - 0.02, LID_POINTS)
     for ((cx, cy), r), (yl, yr) in zip(circles, heights):
-        top = cy - r - 6
-        x0, x1 = cx - 1.15 * r, cx + 1.15 * r
-        fill_d += f"M{x0:.2f} {top:.2f}L{x1:.2f} {top:.2f}L{x1:.2f} {yr:.2f}L{x0:.2f} {yl:.2f}Z"
-        (lx0, ly0), (lx1, ly1) = _chord((cx, cy), LID_LINE_RADIUS * r, (x0, yl), (x1, yr))
-        line_d += f"M{lx0:.2f} {ly0:.2f}L{lx1:.2f} {ly1:.2f}"
-    return fill_d, line_d
-
-
-def _chord(center, radius, a, b):
-    """Where the line a-b crosses the circle; a zero-length chord at the circle's
-    nearest point if it misses. The lid line runs along this chord, so it stays
-    inside the eye (and the lens) — also for any blend between two lid shapes,
-    because the circle is convex."""
-    c, a, b = np.asarray(center, float), np.asarray(a, float), np.asarray(b, float)
-    d = b - a
-    f = a - c
-    A, B, C = d @ d, 2 * f @ d, f @ f - radius ** 2
-    disc = B * B - 4 * A * C
-    if disc <= 0:
-        t = -B / (2 * A)
-        closest = a + t * d
-        n = (closest - c) / max(np.linalg.norm(closest - c), 1e-9)
-        p = c + radius * n
-        # keep a tiny length: a zero-length segment would be dropped by the path parser
-        # and the rest/target shapes would no longer have the same vertices
-        u = d / np.linalg.norm(d)
-        return p - 0.05 * u, p + 0.05 * u
-    s = np.sqrt(disc)
-    return a + (-B - s) / (2 * A) * d, a + (-B + s) / (2 * A) * d
+        rad = LID_RADIUS * r
+        xs = cx - rad * np.cos(theta)
+        half = np.sqrt(np.clip(rad ** 2 - (xs - cx) ** 2, 0, None))
+        top, bottom = cy - half, cy + half
+        edge = yl + (yr - yl) * (xs - (cx - 1.15 * r)) / (2.3 * r)
+        # a hair below the top at least: equal points would be dropped as zero-length edges
+        low = np.clip(edge, top + 0.01, bottom + 0.01)
+        pts = list(zip(xs, top)) + list(zip(xs[::-1], low[::-1]))
+        d += "M" + "L".join(f"{x:.3f} {y:.3f}" for x, y in pts) + "Z"
+    return d
 
 
 def _lid_heights(circles, outer_inner):
@@ -132,25 +125,22 @@ def _lid_heights(circles, outer_inner):
     return out
 
 
-def lids_part(eye, face, pupil):
-    """Skin-colored eyelid plates over the eye whites (behind the lenses, so the
-    tint matches the face around them) plus a lid line in the pupil color.
-    Returns (part, morph targets {name: (rest, target)})."""
+def lids_part(eye, shade, pupil=None):
+    """Eyelids as in faceexpression001-01: the eye circle above a straight edge, in the
+    eyelid color (the nose / ear color; recolor id "eyelid"), no outline. Over the
+    pupils, behind the lenses. Morph targets move the edge (LID_SHAPES); blinks go
+    rest -> half -> closed. Returns (part, morph targets {name: (rest, target)})."""
     circles = eye_circles(eye)
-    skin = first_fill(ROOT / face["svg"])
-    line = first_fill(ROOT / pupil["svg"]) if pupil else "black"
-    r_mean = float(np.mean([r for _, r in circles]))
-    rest_fill, rest_line = _lid_ds(circles, _lid_heights(circles, (LID_REST, LID_REST)))
-    markup = (f'<path d="{rest_fill}" fill="{skin}"/>'
-              f'<path d="{rest_line}" stroke="{line}" stroke-width="{0.12 * r_mean:.2f}" '
-              f'stroke-linecap="round"/>')
-    part = write_part("lids", eye, markup, "head", world_center(eye, circles))
+    color = first_fill(ROOT / shade["svg"]) if shade else "#F17F66"
+    rest_d = _lid_ds(circles, _lid_heights(circles, (LID_REST, LID_REST)))
+    part = write_part("lids", eye, f'<path d="{rest_d}" fill="{color}" data-color="eyelid"/>', "head",
+                      world_center(eye, circles))
 
-    def points(fill_d, line_d):
-        return [[bezier_points(b) for b in parse_d(fill_d)], [bezier_points(b) for b in parse_d(line_d)]]
+    def points(d):
+        return [[bezier_points(b) for b in parse_d(d)]]
 
-    rest = points(rest_fill, rest_line)
-    targets = {name: (rest, points(*_lid_ds(circles, _lid_heights(circles, shape))))
+    rest = points(rest_d)
+    targets = {name: (rest, points(_lid_ds(circles, _lid_heights(circles, shape))))
                for name, shape in LID_SHAPES.items()}
     return part, targets
 
@@ -184,48 +174,57 @@ def _catmull(points):
     return out
 
 
-def tear_drop_part(pid, eye, canvas, index, dx=0.0, size=0.78):
-    """One teardrop (tip up, as in the reference) hanging from the lower rim of
-    eye `index`, `dx` eye radii off its center; drawn with a white glint, in
-    front of the glasses. Pivot at the tip so scaling swells it from there."""
+TEAR_BLUE = "#2E9CF0"  # faceexpression001-04: clear blue water and tears
+
+
+def tear_drop_part(pid, eye, canvas, index, dx=0.0, width=0.26, length=0.55):
+    """One tear as in faceexpression001-04: a small upright capsule of water under
+    eye `index`, `dx` eye radii off its center, in front of the glasses. Pivot at
+    its top, so scale-y grows it down out of the eye."""
     (cx, cy), r = eye_circles(eye)[index]
-    x, tip = cx + eye["x"] + dx * r, cy + eye["y"] + 0.78 * r
-    w, h = 0.5 * size * r, size * r
-    ty = tip + h  # _drop_d's center: the tip is h above it
-    markup = (f'<path d="{_drop_d(x, ty, w, h)}" fill="{TEAR_FILL}"/>'
-              f'<path d="{_circle_d(x - 0.35 * w, ty + 0.05 * h, 0.22 * w)}" fill="#FFFFFF" fill-opacity="0.85"/>')
+    x, top = cx + eye["x"] + dx * r, cy + eye["y"] + 0.85 * r
+    w, h = width * r, length * r
+    d = rect_d(x - w / 2, top, w, h, w / 2, w / 2)
     base = {"x": 0.0, "y": 0.0, "width": canvas[0], "height": canvas[1], "z": eye["z"]}
-    return write_part(pid, base, markup, pid, (x, tip))
+    return write_part(pid, base, f'<path d="{d}" fill="{TEAR_BLUE}"/>', pid, (x, top))
 
 
-def welling_part(eye, pupil, water=0.3):
-    """Welling tears: a pool of water over the bottom of each eye (below
-    `water` eye radii under the center) with a white shine along its surface,
-    and two white sparkles on each pupil. Goes in front of the pupils, behind
-    the lenses. Bone "welling" pivots at the eyes' center."""
-    circles = eye_circles(eye)
-    r_mean = float(np.mean([r for _, r in circles]))
-    pool, shine = "", ""
+WELL_LEVEL, WELL_WAVE = 0.18, (0.09, 1.5)  # water surface below the eye center (eye radii); wave amp, cycles
+
+
+def _pool_ds(circles, phase):
+    """Water over the bottom of each eye up to a wavy surface (faceexpression001-04).
+    Points at fixed x across the eye (like the eyelids), so phases blend."""
+    d = ""
+    theta = np.linspace(0.02, np.pi - 0.02, 28)
+    amp, cycles = WELL_WAVE
     for (cx, cy), r in circles:
-        rr = 0.96 * r
-        a = np.arcsin(np.clip(water * r / rr, -1, 1))
-        angles = np.linspace(a, np.pi - a, 13)  # y down: from the right waterline around the bottom
-        rim = [(cx + rr * np.cos(t), cy + rr * np.sin(t)) for t in angles]
-        y0 = cy + water * r
-        surface = [(rim[-1][0], y0), (cx - 0.3 * rr, y0 - 0.08 * r), (cx + 0.3 * rr, y0 + 0.05 * r), (rim[0][0], y0)]
-        pool += f"M{rim[0][0]:.2f} {rim[0][1]:.2f}" + _catmull(rim) + _catmull(surface) + "Z"
-        shine += _poly_d([(cx - 0.45 * rr, y0 + 0.14 * r), (cx + 0.1 * rr, y0 + 0.1 * r)])
-    sparkle = ""
-    if pupil:
-        off = np.array([pupil["x"] - eye["x"], pupil["y"] - eye["y"]])
-        for (px, py), pr in eye_circles(pupil):
-            px, py = px + off[0], py + off[1]
-            sparkle += _circle_d(px - 0.35 * pr, py - 0.35 * pr, 0.42 * pr)
-            sparkle += _circle_d(px + 0.4 * pr, py + 0.35 * pr, 0.2 * pr)
-    markup = (f'<path d="{pool}" fill="{TEAR_FILL}" fill-opacity="0.8"/>'
-              + _stroke(shine, "#FFFFFF", 0.1 * r_mean)
-              + (f'<path d="{sparkle}" fill="#FFFFFF"/>' if sparkle else ""))
-    return write_part("welling", eye, markup, "welling", world_center(eye, circles))
+        rad = 1.0 * r
+        xs = cx - rad * np.cos(theta)
+        half = np.sqrt(np.clip(rad ** 2 - (xs - cx) ** 2, 0, None))
+        top, bottom = cy - half, cy + half
+        u = (xs - (cx - rad)) / (2 * rad)
+        surface = cy + WELL_LEVEL * r + amp * r * np.sin(2 * np.pi * cycles * u + phase)
+        level = np.clip(surface, top, bottom - 0.01)
+        pts = list(zip(xs, bottom)) + list(zip(xs[::-1], level[::-1]))
+        d += "M" + "L".join(f"{x:.3f} {y:.3f}" for x, y in pts) + "Z"
+    return d
+
+
+def welling_part(eye, pupil=None):
+    """Brimming eyes as in faceexpression001-04: clear blue water over the bottom
+    of each eye with a wavy surface. Morph target "flow" moves the waves (blend
+    back and forth to make the water ripple). In front of the pupils, behind the
+    lenses. Bone "welling" pivots at the eyes' center. Returns (part, targets)."""
+    circles = eye_circles(eye)
+    rest = _pool_ds(circles, 0.0)
+    part = write_part("welling", eye, f'<path d="{rest}" fill="{TEAR_BLUE}"/>', "welling", world_center(eye, circles))
+
+    def points(d):
+        return [[bezier_points(b) for b in parse_d(d)]]
+
+    # the surface a quarter wave further each: stepping 0 -> 1 -> 2 -> 3 makes the waves travel
+    return part, {f"flow{k}": (points(rest), points(_pool_ds(circles, k * np.pi / 2))) for k in (1, 2, 3)}
 
 
 # ---------------------------------------------------------------- tired
@@ -369,6 +368,32 @@ def blush_lines_part(cheeks, r, count=3, length=0.55, gap=0.32, slant=25.0):
             seg = _rotate([(x, cy - length * r / 2), (x, cy + length * r / 2)], (x, cy), slant)
             d += _poly_d(seg)
     return write_part("blush_lines", cheeks, _stroke(d, BLUSH_LINE, 0.12 * r), "cheeks", (0, 0))
+
+
+FLUSH_PINK = "#FF7A93"
+
+
+def flush_part(eye, layers=5, alpha=0.16, width=1.5, height=0.8):
+    """A shy flush: a soft pink glow over each cheek under the eyes, faded out at
+    the edge by stacking a few translucent ellipses (no blur in Lottie). Placed
+    from the eyes, so it works whatever cheek blush item is worn."""
+    markup = ""
+    for i, ((cx, cy), r) in enumerate(eye_circles(eye)):
+        side = -1 if i == 0 else 1
+        x, y = cx + side * 0.2 * r, cy + 1.25 * r
+        for k in range(layers):
+            f = 1 - 0.16 * k  # outer to inner
+            markup += (f'<path d="{_ellipse_d(x, y, width * r * f, height * r * f)}" fill="{FLUSH_PINK}" '
+                       f'fill-opacity="{alpha}"/>')
+    return write_part("flush", eye, markup, "head", (0, 0))
+
+
+def _ellipse_d(cx, cy, rx, ry):
+    kx, ky = KAPPA * rx, KAPPA * ry
+    return (f"M{cx + rx:.2f} {cy:.2f}C{cx + rx:.2f} {cy + ky:.2f} {cx + kx:.2f} {cy + ry:.2f} {cx:.2f} {cy + ry:.2f}"
+            f"C{cx - kx:.2f} {cy + ry:.2f} {cx - rx:.2f} {cy + ky:.2f} {cx - rx:.2f} {cy:.2f}"
+            f"C{cx - rx:.2f} {cy - ky:.2f} {cx - kx:.2f} {cy - ry:.2f} {cx:.2f} {cy - ry:.2f}"
+            f"C{cx + kx:.2f} {cy - ry:.2f} {cx + rx:.2f} {cy - ky:.2f} {cx + rx:.2f} {cy:.2f}Z")
 
 
 def anger_part(canvas, z, corner, r, size=1.1):
@@ -541,19 +566,31 @@ def heart_eyes_part(eye, pid="heart_eyes", size=0.62, grow=1.3, opacity=1.0):
     return part, {"beat": (points(d(1.0)), points(d(grow)))}
 
 
+def wink_lid_part(eye, face):
+    """The wink's lid: shaped like the eyelids (LID_SHAPES["wink"]: only the screen-right
+    eye shuts) but in the face color, so the shut eye is plain skin under the "^" and
+    no eyelid shows. Returns (part, morph targets {"wink": ...})."""
+    circles = eye_circles(eye)
+    skin = first_fill(ROOT / face["svg"])
+    rest_d = _lid_ds(circles, _lid_heights(circles, (LID_REST, LID_REST)))
+    part = write_part("wink_lid", eye, f'<path d="{rest_d}" fill="{skin}" data-color="face"/>', "head",
+                      world_center(eye, circles))
+
+    def points(d):
+        return [[bezier_points(b) for b in parse_d(d)]]
+
+    return part, {"wink": (points(rest_d), points(_lid_ds(circles, _lid_heights(circles, LID_SHAPES["wink"]))))}
+
+
 def wink_arc_part(eye, face, pupil, index=-1, width=0.62, rise=0.45, stroke=0.24):
     """A closed "^" eye for a wink, over eye `index` (screen right by default),
-    drawn over the eyelid plate. A skin-colored dot hides the plate's lid line,
-    which shrinks to a dot when the lid shuts past the eye (see _chord)."""
+    drawn over the eyelid that shuts that eye."""
     (cx, cy), r = eye_circles(eye)[index]
     color = first_fill(ROOT / pupil["svg"]) if pupil else "black"
-    skin = first_fill(ROOT / face["svg"])
     w, h = width * r, rise * r
     d = (f"M{cx - w:.2f} {cy + 0.12 * r:.2f}C{cx - 0.55 * w:.2f} {cy - h:.2f} "
          f"{cx + 0.55 * w:.2f} {cy - h:.2f} {cx + w:.2f} {cy + 0.12 * r:.2f}")
-    markup = (f'<path d="{_circle_d(cx, cy + LID_LINE_RADIUS * r, 0.12 * r)}" fill="{skin}"/>'
-              + _stroke(d, color, stroke * r))
-    return write_part("wink_arc", eye, markup, "head", (0, 0))
+    return write_part("wink_arc", eye, _stroke(d, color, stroke * r), "head", (0, 0))
 
 
 def sparkle_part(canvas, z, corner, r):

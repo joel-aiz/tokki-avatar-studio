@@ -1,0 +1,11 @@
+{
+ "_comment": "Local corrections to catalog data errors, applied by pipeline/catalog_model.py and tools/build_catalog_viewer.py. The downloaded catalog.json stays as served. Each fix: slot, item, layer (index in the item's layers), and the fields to set.",
+ "fixes": [
+  {"slot": "hair", "item": "hair028", "layer": 1,
+   "set": {"layerKey": "core_hair", "visibleWhen": {"anySelectedHasTag": ["covers:front_hair"]}},
+   "why": "the file is the core hair (id core_hair) but is keyed front_hair, and visibleWhen requires covers:front_hair both present and absent, so it never shows"},
+  {"slot": "hair", "item": "hair032", "layer": 1,
+   "set": {"visibleWhen": {"anySelectedHasTag": ["covers:front_hair"]}},
+   "why": "visibleWhen requires covers:front_hair both present and absent, so the core hair never shows"}
+ ]
+}

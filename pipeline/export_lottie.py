@@ -121,11 +121,14 @@ def apply_tints(layers, rig, motion):
             walk(layer.get("shapes", []))
 
 
-def export_lottie(rig, motion, canvas, bake_step=2):
+def export_lottie(rig, motion, canvas, bake_step=2, only=None):
+    """only: part names to export (others skipped; all bones are still written)."""
     W, H = canvas
     bone_ind = {name: BONE_IND_BASE + i for i, name in enumerate(rig.bones)}
     layers = []
     for ind, part in enumerate(rig.parts, start=1):  # front-to-back == Lottie order
+        if only is not None and part["name"] not in only:
+            continue
         if part.get("hidden") and part["name"] not in motion.opacity:
             continue  # generated part this motion never shows
         paths = load_svg_paths(ROOT / part["svg"])

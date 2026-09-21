@@ -20,6 +20,16 @@ def mouth(m, **tracks):
         m.tints["mouth"] = (MOUTH_INNER, Track(amount, [LINEAR] * (len(amount) - 1)))
 
 
+def blink(m, at, frames):
+    """A blink as in faceexpression001-01: the eyelids come down over the eyes with a
+    straight edge (rest -> half -> closed) and go back up. Uses the lids part."""
+    lin = lambda keys: Track(keys, [LINEAR] * (len(keys) - 1))
+    tracks = m.morphs.setdefault("lids", {})
+    tracks["half"] = lin([(0, 0), (at, 0), (at + 2, 1), (at + 4, 0), (at + 5, 0), (at + 7, 1), (at + 9, 0), (frames, 0)])
+    tracks["closed"] = lin([(0, 0), (at + 2, 0), (at + 4, 1), (at + 5, 1), (at + 7, 0), (frames, 0)])
+    m.opacity.setdefault("lids", show(1, frames - 1, frames))
+
+
 def idle(fps=30, frames=90):
     """3 s loop. Frame 0 is the rest pose."""
 
@@ -34,8 +44,7 @@ def idle(fps=30, frames=90):
     m = Motion("idle", fps, frames)
     m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (45, [100, 101.5]), (90, [100, 100])]))
     m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (23, 2.5), (45, 0), (68, -2.5), (90, 0)]))
-    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (60, [100, 100]), (63, [100, 8]),
-                                              (66, [100, 100]), (90, [100, 100])]))
+    blink(m, 59, frames)
     m.bones["headitem"] = BoneMotion(translate=Track([(0, [0, 0]), (45, [0, -4]), (90, [0, 0])]))
     m.bones["prop_L"] = BoneMotion(rotate=Track([(0, 0), (30, -3), (60, 2), (90, 0)]))
     m.bones["tail0"] = BoneMotion(rotate=Track.sampled(tail0, frames, TAIL_SAMPLE_STEP))
@@ -68,8 +77,7 @@ def talk(fps=30, frames=90):
     m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (11, -1.5), (22, 0.5), (34, -1), (48, 1.5),
                                                (60, 0), (72, -1.5), (90, 0)]))
     m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (45, [100, 101]), (90, [100, 100])]))
-    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (26, [100, 100]), (29, [100, 8]),
-                                              (32, [100, 100]), (90, [100, 100])]))
+    blink(m, 25, frames)
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (30, 4), (60, -4), (90, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (40, 7), (70, -7), (90, 0)]))
     m.check_frames = [0, 11, 29, 48, 56, 78]
@@ -236,51 +244,48 @@ def angry(fps=30, frames=60):
     return m
 
 
-TEAR_SLIDE, TEAR_DRIP = 62, 45  # px a teardrop runs down the cheek, then drips below the chin
+TEAR_FALL = 110  # px a tear falls before it is gone
 
 
-def teardrop(m, part, start, frames, drift=0.0):
-    """One teardrop (part and bone share the name), as in the reference: a
-    tip-up drop under the eye. It swells out of the lower lid with a jelly
-    wobble, hangs and stretches under its own weight, lets go and runs down the
-    cheek (slow, then faster, drifting `drift` px along the cheek), and drips
-    off past the chin while fading out. It stays a little stretched while it runs."""
-    formed, hang, go, chin, gone = start + 9, start + 17, start + 22, start + 44, start + 52
-    m.opacity[part] = Track([(0, 0), (start - 1, 0), (start, 100), (chin, 100), (gone, 0), (frames, 0)],
+def teardrop(m, part, start, frames):
+    """One tear as in faceexpression001-04 (part and bone share the name): a capsule
+    of water grows down out of the eye, hangs a moment, then drops straight down,
+    speeding up and stretching a little, and fades out."""
+    grown, go, gone = start + 5, start + 9, start + 25
+    m.opacity[part] = Track([(0, 0), (start - 1, 0), (start, 100), (gone - 5, 100), (gone, 0), (frames, 0)],
                             [LINEAR] * 5)
-    swell = (0.2, 0.6, 0.4, 1.0)  # quick then settling
     m.bones[part] = BoneMotion(
-        scale=Track([(0, [15, 15]), (start, [15, 15]), (formed, [100, 100]), (start + 12, [110, 92]),
-                     (start + 15, [95, 106]), (hang, [100, 100]), (go, [90, 116]), (go + 4, [96, 106]),
-                     (chin, [94, 110]), (gone, [90, 118]), (gone + 1, [15, 15]), (frames, [15, 15])],
-                    [LINEAR, swell] + [EASE] * 7 + [LINEAR, LINEAR]),
-        translate=Track([(0, [0, 0]), (hang, [0, 0]), (go, [0, 3]), (chin, [drift, TEAR_SLIDE]),
-                         (gone, [drift * 1.3, TEAR_SLIDE + TEAR_DRIP]), (gone + 1, [0, 0]), (frames, [0, 0])],
-                        [LINEAR, EASE, (0.45, 0.0, 0.75, 0.8), (0.4, 0.0, 1.0, 1.0), LINEAR, LINEAR]))
+        scale=Track([(0, [100, 10]), (start, [100, 10]), (grown, [100, 100]), (go, [100, 100]), (gone, [92, 118]),
+                     (gone + 1, [100, 10]), (frames, [100, 10])],
+                    [LINEAR, (0.2, 0.6, 0.4, 1.0), LINEAR, (0.5, 0.0, 1.0, 1.0), LINEAR, LINEAR]),
+        translate=Track([(0, [0, 0]), (go, [0, 0]), (gone, [0, TEAR_FALL]), (gone + 1, [0, 0]), (frames, [0, 0])],
+                        [LINEAR, (0.5, 0.0, 1.0, 1.0), LINEAR, LINEAR]))
 
 
 def cry(fps=30, frames=120):
-    """4 s of crying (reference "sad"): sad lids, a small trembling "∩" mouth,
-    eyes brimming with trembling tears (a pool along the bottom of each eye,
-    sparkles on the pupils), teardrops forming under each eye in turn and
-    running down the cheeks, sobbing, tail droops."""
+    """4 s of crying (after faceexpression001-04): sad lids, a small trembling "∩"
+    mouth, eyes brimming with clear blue water whose surface ripples, the pupils
+    looking up, capsule tears dropping from under the eyes in turn, sobbing,
+    tail droops."""
     m = Motion("cry", fps, frames)
     on, off = 8, 110
     m.opacity["lids"] = show(2, frames - 3, frames)
-    m.morphs["lids"] = {"sad": hold(on, off, frames, 1, 0)}
+    m.morphs["lids"] = {"sad": hold(on, off, frames, 0.7, 0)}
     tremble = [(0, 0), (on, 1)] + [(t, 0.8 if i % 2 == 0 else 1) for i, t in enumerate(range(on + 6, off, 5))]
     mouth(m, sad=Track(tremble + [(off, 1), (frames, 0)]))
-    # the eyes fill up first, then brim and quiver while the tears run
+    m.bones["pupils"] = BoneMotion(translate=hold(on, off, frames, [0, -3], [0, 0]))
+    # the eyes fill up, then the water ripples and quivers while the tears drop
     m.opacity["welling"] = fade(2, off + 2, frames, fade_len=8)
+    # the waves travel: a quarter wave further every 6 frames (one flow target at a time)
+    steps = [(0, 0)] + [(tt, (i + 1) % 4) for i, tt in enumerate(range(6, frames - 3, 6))] + [(frames, 0)]
+    m.morphs["welling"] = {f"flow{k}": Track([(tt, 1 if ph == k else 0) for tt, ph in steps], [LINEAR] * (len(steps) - 1))
+                           for k in (1, 2, 3)}
     quiver = [(0, [100, 100]), (6, [100, 100])]
-    quiver += [(t, [100, 108] if i % 2 == 0 else [100, 100]) for i, t in enumerate(range(10, off, 4))]
+    quiver += [(t, [100, 104] if i % 2 == 0 else [100, 100]) for i, t in enumerate(range(10, off, 4))]
     quiver += [(off + 4, [100, 100]), (frames, [100, 100])]
     m.bones["welling"] = BoneMotion(scale=Track(quiver))
-    # the eyes take turns; a new drop forms while the last one is still running
-    teardrop(m, "tear_l1", 8, frames, drift=-6)
-    teardrop(m, "tear_r1", 22, frames, drift=6)
-    teardrop(m, "tear_l2", 52, frames, drift=-6)
-    teardrop(m, "tear_r2", 64, frames, drift=6)
+    for part, start in (("tear_l1", 10), ("tear_r1", 28), ("tear_l2", 50), ("tear_r2", 70)):
+        teardrop(m, part, start, frames)
     sob = [(0, [100, 100]), (on, [100, 100])]
     for t in range(on + 6, off - 4, 10):
         sob += [(t, [100, 98.5]), (t + 4, [100, 100])]
@@ -289,7 +294,7 @@ def cry(fps=30, frames=120):
     m.bones["head"] = BoneMotion(translate=hold(on, off, frames, [0, 3], [0, 0]))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
-    m.check_frames = [0, 12, 20, 28, 36, 50, 60, 76, 100, 116]
+    m.check_frames = [0, 12, 20, 30, 40, 50, 62, 76, 100, 116]
     return m
 
 
@@ -457,16 +462,15 @@ def think(fps=30, frames=90):
     the chin, so the head leans down onto it."""
     m = Motion("think", fps, frames)
     on, off = 10, 78
-    m.bones["upperarm_R"] = BoneMotion(rotate=hold(on, off, frames, -10, 0))
-    m.bones["forearm_R"] = BoneMotion(rotate=hold(on, off, frames, -166, 0))
+    m.bones["upperarm_R"] = BoneMotion(rotate=hold(on, off, frames, 8, 0))
+    m.bones["forearm_R"] = BoneMotion(rotate=hold(on, off, frames, 160, 0))
     m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 5), (40, 4), (60, 6), (off, 5), (frames, 0)]),
                                  translate=hold(on, off, frames, [2, 5], [0, 0]))
     # look up-right, wander up-left, back up-right
     m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [5, -4]), (34, [5, -4]), (40, [-4, -5]),
                                                     (58, [-4, -5]), (63, [4, -4]), (off, [4, -4]),
                                                     (frames, [0, 0])]))
-    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (48, [100, 100]), (51, [100, 8]),
-                                              (54, [100, 100]), (frames, [100, 100])]))
+    blink(m, 47, frames)
     m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)
     mouth(m, frown=hold(on, off, frames, 0.35, 0))
     m.bones["mouth"] = BoneMotion(translate=hold(on, off, frames, [6, 0], [0, 0]))
@@ -498,8 +502,9 @@ def wink(fps=30, frames=60):
     a star twinkles beside the head, the head tilts toward the wink, cheeks lift."""
     m = Motion("wink", fps, frames)
     on, off = 6, 46
-    m.opacity["lids"] = show(1, frames - 2, frames)
-    m.morphs["lids"] = {"wink": Track([(0, 0), (2, 0), (on, 1), (off, 1), (off + 4, 0), (frames, 0)])}
+    # the right eye shuts under a skin-colored lid (no eyelid shows), leaving the "^"
+    m.opacity["wink_lid"] = show(1, frames - 2, frames)
+    m.morphs["wink_lid"] = {"wink": Track([(0, 0), (2, 0), (on, 1), (off, 1), (off + 4, 0), (frames, 0)])}
     m.opacity["wink_arc"] = show(on - 1, off + 1, frames)
     mouth(m, smile=hold(on + 2, off, frames, 0.85, 0))
     m.bones["head"] = BoneMotion(rotate=hold(on, off, frames, 6, 0))
@@ -526,12 +531,14 @@ def shy(fps=30, frames=60):
     flutter beside the head, a small closed smile, a bashful sway."""
     m = Motion("shy", fps, frames)
     on, off = 8, 50
-    m.bones["pupils"] = BoneMotion(translate=hold(on, off, frames, [-4, 3], [0, 0]))
-    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (28, [100, 100]), (31, [100, 8]), (34, [100, 100]),
-                                              (frames, [100, 100])]))
+    # eyes down and away, one glance across to the other side, then back
+    m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [-4, 3]), (18, [-4, 3]), (22, [5, 2]),
+                                                    (30, [5, 2]), (34, [-4, 3]), (off, [-4, 3]), (frames, [0, 0])]))
+    blink(m, 40, frames)
     m.bones["head"] = BoneMotion(rotate=hold(on, off, frames, -6, 0), translate=hold(on, off, frames, [0, 2], [0, 0]))
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [120, 120], [100, 100]))
     m.opacity["blush_lines"] = fade(on, off, frames)
+    m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8)  # the cheeks go pink
     m.opacity["tension"] = show(on + 2, off + 2, frames)
     flutter = [(0, [20, 20]), (on + 2, [20, 20]), (on + 5, [110, 110])]
     flutter += [(t, [100, 100] if i % 2 == 0 else [115, 115]) for i, t in enumerate(range(on + 8, off, 5))]
@@ -599,11 +606,12 @@ def bored(fps=30, frames=90):
     m = Motion("bored", fps, frames)
     on, off = 10, 80
     m.opacity["lids"] = show(2, frames - 3, frames)
-    m.morphs["lids"] = {"bored": hold(on, off, frames, 1, 0)}
+    # half-closed lids; a slow blink hands them over to "closed" and back (adding both would overshoot)
+    lin = lambda keys: Track(keys, [LINEAR] * (len(keys) - 1))
+    m.morphs["lids"] = {"bored": Track([(0, 0), (on, 1), (56, 1), (60, 0), (62, 0), (66, 1), (off, 1), (frames, 0)]),
+                        "closed": lin([(0, 0), (56, 0), (60, 1), (62, 1), (66, 0), (frames, 0)])}
     m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [-5, 2]), (38, [-5, 2]), (50, [4, 2]),
                                                     (off, [4, 2]), (frames, [0, 0])]))
-    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (56, [100, 100]), (61, [100, 8]), (66, [100, 100]),
-                                              (frames, [100, 100])]))
     mouth(m, bored=hold(on, off, frames, 1, 0))
     m.bones["head"] = BoneMotion(rotate=hold(on, off, frames, 5, 0), translate=hold(on, off, frames, [0, 3], [0, 0]))
     # sigh: breathe in, then a long breath out

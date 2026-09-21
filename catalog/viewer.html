@@ -8,7 +8,7 @@
   Avatar editor for the whole master catalog (every store item):
     편집         pick items by editor tab; the avatar on the left updates
     랜덤 조합     a grid of random avatars (chosen slots can stay as they are); pick one to edit
-    저장한 세트   named combinations kept in this browser (+ JSON export/import); pick one to load
+    세트         named combinations kept in this browser (저장하기, JSON export/import); pick one to load
   The current combination is also kept in the page address (#...), so a reload
   or a bookmark reopens it.
 
@@ -49,6 +49,7 @@
   .frame.mini { border-radius: 10px; }
 
   .toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
+  .toolbar[hidden] { display: none; }
   button { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
   button:hover { border-color: var(--accent); }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -57,7 +58,7 @@
   button.danger { color: var(--danger); }
   button:disabled { opacity: .45; cursor: default; }
   input[type="text"] { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 0; }
-  .save-form { display: none; gap: 6px; }
+  .save-form { display: none; gap: 6px; margin-bottom: 12px; max-width: 520px; }
   .save-form.open { display: flex; }
   .save-form input { flex: 1; }
   details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
@@ -105,6 +106,48 @@
   .badge { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 99px; margin-top: 3px; border: 1px solid currentColor; }
   .badge.FREE { color: var(--free); } .badge.EVENT { color: var(--event); } .badge.PURCHASE { color: var(--buy); }
   .empty { color: var(--muted); padding: 24px 0; }
+  .player { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; }
+  .player[hidden] { display: none; }
+  .player input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .player .loop { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; font-size: 13px; }
+  .player .loop input { margin: 0; }
+  .player select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; }
+  .player .frame-label { font-size: 12px; color: var(--muted); min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .progress { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .progress[hidden] { display: none; }
+  .progress .bar { height: 8px; border-radius: 99px; background: var(--chip); overflow: hidden; margin-bottom: 6px; }
+  .progress .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .progress.failed .bar i { background: var(--danger); }
+  .progress .msg { font-size: 12.5px; color: var(--muted); }
+  .status-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+  .status-chips span { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--chip); }
+  .status-chips span::before { content: "●"; margin-right: 4px; }
+  .st-ok::before { color: var(--free); } .st-partial::before { color: var(--event); }
+  .st-missing::before { color: var(--muted); } .st-error::before { color: var(--danger); }
+  .warn { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
+  .warn[hidden] { display: none; }
+  .card .dur { font-size: 11.5px; color: var(--muted); }
+  .card.pending { cursor: default; }
+  .card .pick { position: absolute; top: 6px; left: 6px; z-index: 1001; display: grid; place-items: center;
+                width: 26px; height: 26px; background: transparent; cursor: pointer; }
+  #motion-cards:not(.editing) .pick { display: none; }
+  .card .pick input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+  .card.checked { border-color: var(--accent); }
+  .select-all { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
+  .filter-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .filter-row .chips { flex: 1; padding-bottom: 0; }
+  .edit-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; padding: 8px 10px;
+              background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .edit-bar[hidden] { display: none; }
+  .edit-bar .spacer { flex: 1; }
+  /* not generated yet: dimmed as before; the "생성 필요" badge (outside the frame) stays crisp */
+  .card.pending .frame, .card.pending .name, .card.pending .dur { opacity: .5; }
+  .card .thumbwrap { position: relative; }
+  .card .thumbwrap .need { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 1000;
+                       font-size: 11.5px; padding: 2px 8px; border-radius: 99px; background: var(--fg); color: var(--bg);
+                       white-space: nowrap; }
+  .need-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .need-note[hidden] { display: none; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; }
   .toast.show { opacity: 1; }
 </style>
@@ -115,19 +158,20 @@
   <aside class="preview-col">
     <div class="current" id="current"></div>
     <div class="frame" id="frame"></div>
-    <div class="toolbar">
-      <button id="btn-save" class="primary" type="button">세트 저장</button>
+    <div class="player" id="player" hidden>
+      <select id="speed" aria-label="속도"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
+      <label class="loop"><input type="checkbox" id="loop" checked> 반복</label>
+      <button type="button" id="btn-play" aria-label="재생 / 일시정지">❚❚</button>
+      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="프레임">
+      <span class="frame-label" id="frame-label"></span>
+    </div>
+    <div class="toolbar" id="toolbar">
       <button id="btn-random" type="button">랜덤</button>
       <button id="btn-default" type="button">기본값</button>
       <button id="btn-undo" type="button">되돌리기</button>
       <button id="btn-motion" type="button" aria-pressed="true">표정 모션</button>
       <button id="btn-emoji" type="button" aria-pressed="true">이모지</button>
     </div>
-    <form class="save-form" id="save-form">
-      <input type="text" id="save-name" maxlength="40" aria-label="세트 이름">
-      <button class="primary" type="submit">저장</button>
-      <button type="button" id="save-cancel">취소</button>
-    </form>
     <details><summary>레이어 구성</summary><table class="layers" id="layers"></table></details>
     <details><summary>선택 (selection)</summary>
       <button id="btn-copy" type="button" style="margin-top:6px">JSON 복사</button><pre id="selection"></pre>
@@ -137,8 +181,9 @@
   <section class="editor">
     <nav class="modes" id="modes">
       <button type="button" data-mode="edit" aria-pressed="true">편집</button>
+      <button type="button" data-mode="motion" aria-pressed="false">모션</button>
+      <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
       <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
-      <button type="button" data-mode="saved" aria-pressed="false">저장한 세트 <span id="saved-count"></span></button>
     </nav>
 
     <div class="panel" id="panel-edit">
@@ -159,13 +204,47 @@
       <div class="cards" id="random-cards" style="margin-top:12px"></div>
     </div>
 
+    <div class="panel" id="panel-motion" hidden>
+      <div class="warn" id="motion-offline" hidden>
+        모션은 스튜디오 서버로 열어야 볼 수 있습니다. 터미널에서 <code>.venv/bin/python tools/studio_server.py</code> 를 실행한 뒤
+        <code>http://127.0.0.1:8765/viewer.html</code> 로 여세요.
+      </div>
+      <div id="motion-main">
+        <div class="progress" id="gen-progress" hidden><div class="bar"><i id="gen-bar"></i></div><div class="msg" id="gen-msg"></div></div>
+        <div class="warn" id="motion-warn" hidden></div>
+        <div class="warn need-note" id="motion-need" hidden>
+          <span id="motion-need-text"></span>
+          <button type="button" class="primary" id="btn-gen-inline">생성</button>
+        </div>
+        <div class="note" id="motion-summary"></div>
+        <div class="status-chips" id="motion-items"></div>
+        <div class="filter-row">
+          <nav class="chips" id="motion-filter"></nav>
+          <button type="button" id="btn-edit-motions" aria-pressed="false">편집</button>
+        </div>
+        <div class="edit-bar" id="motion-edit-bar" hidden>
+          <label class="select-all"><input type="checkbox" id="pick-all"> 전체 선택</label>
+          <span class="spacer"></span>
+          <button type="button" class="primary" id="btn-gen-picked" title="선택한 모션을 생성합니다. 이미 있으면 덮어씁니다">생성</button>
+          <button type="button" class="danger" id="btn-del-picked" title="선택한 모션을 삭제합니다">삭제</button>
+        </div>
+        <div class="cards" id="motion-cards"></div>
+      </div>
+    </div>
+
     <div class="panel" id="panel-saved" hidden>
       <div class="row">
+        <button type="button" class="primary" id="btn-save" title="지금 아바타를 세트로 저장합니다">저장하기</button>
         <button type="button" id="btn-export">JSON 내보내기</button>
         <button type="button" id="btn-import">JSON 가져오기</button>
         <input type="file" id="import-file" accept="application/json,.json" hidden>
         <span class="note" style="margin:0">세트는 이 브라우저에 저장됩니다. 옮기거나 보관할 때는 JSON으로 내보내세요.</span>
       </div>
+      <form class="save-form" id="save-form">
+        <input type="text" id="save-name" maxlength="40" aria-label="세트 이름">
+        <button class="primary" type="submit">저장</button>
+        <button type="button" id="save-cancel">취소</button>
+      </form>
       <div class="cards" id="saved-cards"></div>
     </div>
   </section>
@@ -536,13 +615,14 @@
   }
 
   function renderPreview() {
+    if (mode === "motion") { renderMotion(); return; }
     const r = drawAvatar($("frame"), selection, { animate: motion, emoji: showEmoji });
     $("layers").innerHTML = r.parts.map((p) =>
       `<tr><td>${p.z}</td><td><code>${esc(p.layerKey)}</code><br><span style="color:var(--muted)">${esc(p.slotKey)}/${esc(p.itemId)} · ${p.lottie && FILES[p.lottie] ? "lottie" : "svg"}</span></td></tr>`).join("");
     $("selection").textContent = JSON.stringify({ catalogVersion: catalog.version, selection: effectiveSelection(selection) }, null, 1);
     $("btn-undo").disabled = history.length === 0;
     const set = sets.find((s) => s.id === loadedSetId);
-    $("current").innerHTML = set ? `저장한 세트 <b>${esc(set.name)}</b>` : "";
+    $("current").innerHTML = set ? `세트 <b>${esc(set.name)}</b>` : "";
   }
 
   const leafTabs = (tab) => (tab.children.length ? tab.children : [tab]).filter((l) => l.slotKey && slots[l.slotKey]?.items.length);
@@ -682,7 +762,7 @@
     const cards = $("saved-cards");
     cards.querySelectorAll(".frame").forEach(destroyAvatar);
     if (!sets.length) {
-      cards.innerHTML = `<p class="empty">저장한 세트가 없습니다. 왼쪽의 <b>세트 저장</b>으로 지금 조합을 저장하세요.</p>`;
+      cards.innerHTML = `<p class="empty">저장한 세트가 없습니다. <b>저장하기</b>로 왼쪽의 지금 아바타를 저장하세요.</p>`;
       return;
     }
     cards.replaceChildren(...[...sets].reverse().map((set) => {
@@ -696,6 +776,11 @@
       const actions = document.createElement("div");
       actions.className = "actions";
       actions.append(
+        button("모션", null, (e) => {
+          e.stopPropagation();
+          setSelection(sanitizeSelection(set.selection).sel, { fromSet: set.id });
+          setMode("motion");
+        }),
         button("이름 변경", null, (e) => {
           e.stopPropagation();
           const name = (prompt("세트 이름", set.name) || "").trim().slice(0, 40);
@@ -779,6 +864,365 @@
     }
   };
 
+  // ---------------------------------------------------------------- 모션: rigged fragments (tools/studio_server.py)
+  // A saved set's items are rigged one by one into catalog/rigged/<slot>/<item>/<motion>.json
+  // (pipeline/catalog_rig.py); a motion of the set is those fragments stacked by band,
+  // recolored with the set's palettes. composeMotion mirrors catalog_rig.compose.
+  const SERVER = location.protocol === "http:" || location.protocol === "https:";
+  const FACE_PREFIX = "faceexpression001-";  // the rig's effects are fitted to this face
+  const STATUS_TEXT = { ok: "생성됨", partial: "일부 모션만", missing: "없음", error: "오류" };
+  let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;
+  let rigJob = null, rigToken = 0, rigPaused = false;
+  const fragCache = new Map();
+
+  async function fetchJson(url, opts) {
+    const res = await fetch(url, opts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  }
+  async function refreshManifest() {
+    manifest = await fetchJson("api/manifest");
+    fragCache.clear();
+  }
+  function selectedItems(sel) {  // catalog_model.Catalog.selected_items
+    const out = [["base", "-"]];
+    for (const [key, slot] of Object.entries(slots)) {
+      if (slot.kind !== "asset" || key === "emoji") continue;
+      const id = selectedItemId(key, sel);
+      if (id && findItem(key, id)) out.push([key, id]);
+    }
+    return out;
+  }
+  const itemMotions = (slot, item) => manifest?.items?.[`${slot}/${item}`]?.motions || {};  // motion -> rig version
+  function itemStatus(slot, item) {
+    const e = manifest?.items?.[`${slot}/${item}`];
+    if (!e) return "missing";
+    if (e.error) return "error";
+    const now = manifest.motionsNow || Object.keys(manifest.motions || {});
+    const have = e.motions || {};
+    if (!now.some((m) => m in have)) return "missing";
+    if (!now.every((m) => m in have)) return "partial";
+    return "ok";
+  }
+  function loadFragment(slot, item, motionName) {
+    const key = `${slot}/${item}/${motionName}`;
+    if (!fragCache.has(key)) {
+      const stamp = encodeURIComponent(manifest?.items?.[`${slot}/${item}`]?.generatedAt || "");
+      fragCache.set(key, fetch(`rigged/${key}.json?t=${stamp}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+    }
+    return fragCache.get(key);
+  }
+  function recolorGroups(items, colorMap) {  // groups tagged "#c:<id>" by the pipeline
+    for (const it of items || []) {
+      if (it.ty !== "gr") continue;
+      const id = (it.nm || "").split("#c:")[1];
+      const hex = id && colorMap[id];
+      if (hex) {
+        const rgb = hexRgba(hex).slice(0, 3);
+        for (const f of it.it) {
+          if (f.ty !== "fl") continue;
+          if (!f.c.a) f.c.k = [...rgb, 1];
+          else {  // a tint: shift every key by the same difference
+            const base = f.c.k[0].s.slice(0, 3);
+            f.c.k.forEach((kf) => { kf.s = kf.s.slice(0, 3).map((v, i) => Math.min(1, Math.max(0, v + rgb[i] - base[i]))).concat(1); });
+          }
+        }
+      }
+      recolorGroups(it.it, colorMap);
+    }
+  }
+  async function composeMotion(sel, motionName) {
+    const r = resolveAvatar(sel);
+    const visible = new Map();  // "slot/item" -> visible layerKeys
+    for (const p of r.parts) {
+      const k = `${p.slotKey}/${p.itemId}`;
+      if (!visible.has(k)) visible.set(k, new Set());
+      visible.get(k).add(p.layerKey);
+    }
+    const items = selectedItems(sel);
+    const frags = await Promise.all(items.map(([s, i]) => loadFragment(s, i, motionName)));
+    let nextInd = 1, head = null;
+    const parts = [], bones = [], missing = [];
+    items.forEach(([slot, item], n) => {
+      const frag = frags[n];
+      if (!frag) { missing.push(`${slot}/${item}`); return; }
+      head = head || frag;
+      const remap = new Map(frag.layers.map((l) => [l.ind, nextInd++]));
+      const meta = new Map(frag.meta.layers.map((m) => [m.nm, m]));
+      const shown = visible.get(`${slot}/${item}`) || new Set();
+      for (const src of frag.layers) {
+        const layer = structuredClone(src);
+        layer.ind = remap.get(src.ind);
+        if (src.parent !== undefined) layer.parent = remap.get(src.parent);
+        const m = layer.ty === 4 ? meta.get(layer.nm) : null;
+        if (!m) { bones.push(layer); continue; }
+        if (m.layerKey !== "effect" && !shown.has(m.layerKey)) continue;  // hidden by visibleWhen / rules
+        recolorGroups(layer.shapes, r.colorMap);
+        parts.push({ band: m.band, order: parts.length, layer });
+      }
+    });
+    parts.sort((a, b) => b.band - a.band || a.order - b.order);  // Lottie: first layer on top
+    const data = head && { v: head.v, fr: head.fr, ip: head.ip, op: head.op, w: head.w, h: head.h, ddd: 0,
+                           nm: motionName, assets: [], layers: [...parts.map((p) => p.layer), ...bones] };
+    return { data, missing, background: r.background };
+  }
+
+  // the avatar the motions are for: the combination on the left (the editor's)
+  const avatarLabel = () => { const set = sets.find((x) => x.id === loadedSetId); return set ? set.name : "현재 아바타"; };
+  const motionLabel = (name) => (manifest?.motions?.[name]?.label || [])[1] || name;
+  const motionKind = (name) => (manifest?.motions?.[name]?.label || [])[0] || "";
+
+  async function renderMotion() {
+    $("motion-offline").hidden = SERVER;
+    $("motion-main").hidden = !SERVER;
+    const frame = $("frame");
+    if (!SERVER) { drawAvatar(frame, selection, { animate: motion, emoji: showEmoji }); return; }
+    if (!manifest) {
+      try { await refreshManifest(); }
+      catch (e) { $("motion-summary").textContent = "서버에서 생성 상태를 받지 못했습니다: " + e.message; return; }
+    }
+    $("current").innerHTML = `모션 · <b>${esc(avatarLabel())}</b>`;
+    const sel = selection;
+    const face = selectedItemId("faceexpression", sel) || "";
+    const faceOk = face.startsWith(FACE_PREFIX);
+    $("motion-warn").hidden = faceOk;
+    $("motion-warn").innerHTML = faceOk ? "" :
+      `이 아바타의 얼굴(<code>${esc(face || "없음")}</code>)은 아직 모션을 지원하지 않습니다. 지금은 <code>faceexpression001-*</code> 얼굴만 됩니다. <b>편집</b> 탭에서 얼굴을 바꿔 주세요.`;
+    const items = selectedItems(sel).map(([s, i]) => ({ slot: s, item: i, status: itemStatus(s, i) }));
+    const count = (st) => items.filter((x) => x.status === st).length;
+    $("motion-items").innerHTML = items.map((x) =>
+      `<span class="st-${x.status}" title="${esc(STATUS_TEXT[x.status])}">${esc(x.slot === "base" ? "기본 몸·얼굴" : `${slotLabel(x.slot)} · ${x.item}`)}</span>`).join("");
+    // a motion plays when every item of the set has its fragment
+    const ready = (name) => faceOk && items.every((x) => {
+      return name in itemMotions(x.slot, x.item);
+    });
+    const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
+    $("motion-summary").textContent = `아이템 ${items.length}개 · 생성됨 ${count("ok")}` +
+      (count("partial") ? ` · 일부 모션만 ${count("partial")}` : "") +
+      ` · 없음 ${count("missing")}` +
+      (count("error") ? ` · 오류 ${count("error")}` : "");
+    rigCtx = { sel, items, faceOk, busy };
+    updatePickButtons();
+    const notReady = Object.keys(manifest.motions || {}).filter((n) => !ready(n)).length;
+    const todo = items.filter((x) => x.status !== "ok").length;
+    $("motion-need").hidden = !faceOk || !notReady;
+    $("motion-need-text").textContent = busy ? "생성 중입니다. 끝나면 모션이 나타납니다."
+      : `생성이 필요한 아이템이 ${todo}개 있어 모션 ${notReady}개를 재생할 수 없습니다. 생성하면 모두 재생됩니다.`;
+    $("btn-gen-inline").hidden = !!busy;
+    renderMotionFilter();
+    await renderMotionCards(sel, ready);
+    await playRig(sel, ready(rigMotion));
+  }
+
+  function renderMotionFilter() {
+    const kinds = [["all", "전체"], ["동작", "동작"], ["감정", "감정"]];
+    $("motion-filter").replaceChildren(...kinds.map(([k, text]) => button(text, rigFilter === k, () => {
+      rigFilter = k; renderMotion();
+    })));
+  }
+
+  async function renderMotionCards(sel, ready) {
+    const token = ++rigToken;
+    const cards = $("motion-cards");
+    cards.classList.toggle("editing", rigEditing);
+    cards.querySelectorAll(".frame").forEach(destroyAvatar);
+    const names = Object.keys(manifest.motions || {}).filter((n) => rigFilter === "all" || motionKind(n) === rigFilter);
+    const built = names.map((name) => {
+      const info = manifest.motions[name];
+      const card = document.createElement("div");
+      const playable = ready(name);
+      card.className = "card" + (name === rigMotion ? " selected" : "") + (playable ? "" : " pending");
+      const wrap = document.createElement("div");
+      wrap.className = "thumbwrap";
+      const frame = document.createElement("div");
+      frame.className = "frame mini";
+      wrap.appendChild(frame);
+      if (!playable) wrap.insertAdjacentHTML("beforeend", `<span class="need">생성 필요</span>`);
+      const pick = document.createElement("label");
+      pick.className = "pick";
+      pick.title = "선택";
+      pick.innerHTML = `<input type="checkbox" aria-label="${esc(motionLabel(name))} 선택"${rigChecked.has(name) ? " checked" : ""}>`;
+      pick.onclick = (e) => e.stopPropagation();
+      pick.querySelector("input").onchange = (e) => {
+        e.target.checked ? rigChecked.add(name) : rigChecked.delete(name);
+        card.classList.toggle("checked", e.target.checked);
+        updatePickButtons();
+      };
+      wrap.appendChild(pick);
+      if (rigChecked.has(name)) card.classList.add("checked");
+      card.appendChild(wrap);
+      card.insertAdjacentHTML("beforeend", `<div class="name">${esc(motionLabel(name))}</div>` +
+        `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초</div>`);
+      card.onclick = () => {
+        if (rigEditing) { const input = pick.querySelector("input"); input.checked = !input.checked; input.onchange({ target: input }); return; }
+        if (playable) { rigMotion = name; renderMotion(); }
+      };
+      if (!playable) card.title = "생성하면 재생할 수 있습니다";
+      return { name, card, frame, playable };
+    });
+    cards.replaceChildren(...built.map((b) => b.card));
+    for (const b of built.filter((x) => !x.playable)) drawAvatar(b.frame, sel, { emoji: false });  // the still combination
+    for (const b of built.filter((x) => x.playable)) {  // one after another: fetch + compose + a still (or playing) thumbnail
+      const { data, background } = await composeMotion(sel, b.name);
+      if (token !== rigToken) return;
+      b.frame.style.background = background || "#fff";
+      if (!data) continue;
+      const holder = document.createElement("div");
+      holder.className = "layer";
+      b.frame.appendChild(holder);
+      const anim = lottie.loadAnimation({ container: holder, renderer: "svg", loop: true, autoplay: false, animationData: data });
+      anim.goToAndStop(Math.floor(data.op / 2), true);  // a still thumbnail
+      b.frame._anims = [anim];
+    }
+  }
+
+  let playerToken = 0;
+  async function playRig(sel, playable) {
+    const token = ++playerToken;
+    const frame = $("frame");
+    if (!playable) {  // not generated yet: the still combination
+      drawAvatar(frame, sel, { animate: false, emoji: false });
+      $("scrub").max = 0; $("frame-label").textContent = "";
+      return;
+    }
+    const { data, missing, background } = await composeMotion(sel, rigMotion);
+    if (token !== playerToken) return;
+    destroyAvatar(frame);
+    frame.style.background = background || "#fff";
+    if (!data) { frame.innerHTML = `<p class="empty" style="padding:16px">생성된 모션이 없습니다</p>`; return; }
+    if (missing.length) toast(`조각이 없는 아이템 ${missing.length}개는 빠졌습니다`);
+    const holder = document.createElement("div");
+    holder.className = "layer";
+    frame.appendChild(holder);
+    const anim = lottie.loadAnimation({ container: holder, renderer: "svg", loop: $("loop").checked,
+                                        autoplay: !rigPaused, animationData: data });
+    anim.setSpeed(Number($("speed").value));
+    if (rigPaused) anim.goToAndStop(0, true);
+    frame._anims = [anim];
+    $("scrub").max = String(data.op - 1);
+    const show = () => {
+      const f = Math.floor(anim.currentFrame);
+      $("scrub").value = String(f);
+      $("frame-label").textContent = `${f} / ${data.op}`;
+    };
+    anim.addEventListener("enterFrame", show);
+    anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
+    show();
+    $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
+  }
+  const currentPlayer = () => ($("frame")._anims || [])[0];
+  $("btn-play").onclick = () => {
+    const a = currentPlayer();
+    if (!a) return;
+    rigPaused = !rigPaused;
+    if (rigPaused) a.pause();
+    else { if (a.currentFrame >= a.totalFrames - 1) a.goToAndPlay(0, true); else a.play(); }
+    $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
+  };
+  $("scrub").oninput = () => {
+    const a = currentPlayer();
+    if (!a) return;
+    rigPaused = true; a.goToAndStop(Number($("scrub").value), true);
+    $("btn-play").textContent = "▶";
+  };
+  $("speed").onchange = () => { const a = currentPlayer(); if (a) a.setSpeed(Number($("speed").value)); };
+  $("loop").onchange = () => { const a = currentPlayer(); if (a) a.loop = $("loop").checked; };
+  $("btn-edit-motions").onclick = () => {
+    rigEditing = !rigEditing;
+    $("btn-edit-motions").textContent = rigEditing ? "닫기" : "편집";
+    $("btn-edit-motions").setAttribute("aria-pressed", String(rigEditing));
+    $("motion-edit-bar").hidden = !rigEditing;
+    $("motion-cards").classList.toggle("editing", rigEditing);
+    if (!rigEditing) {  // leaving edit mode clears the picks
+      rigChecked.clear();
+      $("motion-cards").querySelectorAll(".card").forEach((c) => {
+        c.classList.remove("checked");
+        const input = c.querySelector(".pick input");
+        if (input) input.checked = false;
+      });
+    }
+    updatePickButtons();
+  };
+
+  function renderProgress(job) {
+    const box = $("gen-progress");
+    box.hidden = false;
+    box.classList.toggle("failed", job.state === "failed" || !!(job.failures || []).length);
+    const pct = job.total ? Math.round((job.done / job.total) * 100) : (job.state === "done" ? 100 : 0);
+    $("gen-bar").style.width = pct + "%";
+    const head = { queued: "대기 중", running: job.action === "delete" ? "삭제 중" : "생성 중", done: "완료",
+                   failed: "실패" }[job.state] || job.state;
+    $("gen-msg").textContent = `${head} · ${job.done}/${job.total || "?"} · ${job.message}` +
+      ((job.failures || []).length ? ` · 실패: ${job.failures.map((f) => f.item).join(", ")}` : "");
+  }
+  let rigCtx = { sel: {}, items: [], faceOk: false, busy: false };
+  const rigChecked = new Set();  // motions picked with the card checkboxes
+  const visibleMotionNames = () => Object.keys(manifest?.motions || {})
+    .filter((n) => rigFilter === "all" || motionKind(n) === rigFilter);
+  // how many of the set's items have the motion's fragment
+  const motionHave = (name) => rigCtx.items.filter((x) => name in itemMotions(x.slot, x.item)).length;
+  function updatePickButtons() {
+    const picked = [...rigChecked];
+    const names = visibleMotionNames();
+    const all = $("pick-all");
+    all.disabled = !names.length;
+    all.checked = names.length > 0 && names.every((n) => rigChecked.has(n));
+    all.indeterminate = !all.checked && names.some((n) => rigChecked.has(n));
+    $("btn-gen-picked").textContent = picked.length ? `생성 (${picked.length})` : "생성";
+    $("btn-del-picked").textContent = picked.length ? `삭제 (${picked.length})` : "삭제";
+    $("btn-gen-picked").disabled = !picked.length || !rigCtx.faceOk || rigCtx.busy;
+    $("btn-del-picked").disabled = !picked.length || rigCtx.busy || !picked.some((n) => motionHave(n));
+  }
+  $("pick-all").onchange = (e) => {
+    visibleMotionNames().forEach((n) => (e.target.checked ? rigChecked.add(n) : rigChecked.delete(n)));
+    $("motion-cards").querySelectorAll(".card").forEach((card) => {
+      const input = card.querySelector(".pick input");
+      if (input) { input.checked = e.target.checked; card.classList.toggle("checked", e.target.checked); }
+    });
+    updatePickButtons();
+  };
+  function deleteMotions(names) {
+    if (!names.length) return;
+    const what = names.length === 1 ? `'${motionLabel(names[0])}' 모션을` : `모션 ${names.length}개를`;
+    if (!confirm(`이 아바타의 아이템 ${rigCtx.items.length}개에서 ${what} 삭제할까요?\n` +
+                 "생성 결과는 아이템 단위로 공유되므로, 같은 아이템(기본 몸·얼굴 포함)을 쓰는 다른 아바타에서도 사라집니다.")) return;
+    startJob({ motions: names, action: "delete" });
+  }
+  $("btn-gen-picked").onclick = () => startJob({ motions: [...rigChecked], force: true });  // overwrite
+  $("btn-del-picked").onclick = () => deleteMotions([...rigChecked]);
+
+  async function startJob({ motions = null, force = false, action = "generate" } = {}) {
+    try {
+      const body = { action, selection: effectiveSelection(selection), force, label: avatarLabel() };
+      if (motions) body.motions = motions;
+      const job = await fetchJson("api/jobs", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      rigJob = job;
+      renderProgress(job);
+      renderMotion();
+      pollJob(job.id);
+    } catch (e) { toast("생성을 시작하지 못했습니다: " + e.message); }
+  }
+  async function pollJob(id) {
+    for (;;) {
+      let job;
+      try { job = await fetchJson(`api/jobs/${id}`); }
+      catch (e) { toast("진행 상태를 받지 못했습니다: " + e.message); return; }
+      rigJob = job;
+      renderProgress(job);
+      if (job.state === "done" || job.state === "failed") break;
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    try { await refreshManifest(); } catch { /* keep the old one */ }
+    const verb = rigJob.action === "delete" ? "삭제" : "생성";
+    toast(rigJob.state === "done" ? `'${rigJob.label}' ${rigJob.action === "delete" ? rigJob.message : `생성 ${rigJob.message}`}`
+                                  : `${verb} 실패: ${rigJob.message}`);
+    if (mode === "motion") renderMotion();
+  }
+  $("btn-gen-inline").onclick = () => startJob();
+
   // ---------------------------------------------------------------- modes + toolbar
   function setMode(next) {
     mode = next;
@@ -786,12 +1230,18 @@
     $("panel-edit").hidden = mode !== "edit";
     $("panel-random").hidden = mode !== "random";
     $("panel-saved").hidden = mode !== "saved";
+    $("panel-motion").hidden = mode !== "motion";
+    $("player").hidden = mode !== "motion";
+    $("toolbar").hidden = mode === "motion";  // the motion tab plays a saved set, not the editor
+    $("save-form").classList.remove("open");
     // thumbnails hold lottie players: free them when their panel is hidden
     if (mode !== "random") $("random-cards").querySelectorAll(".frame").forEach(destroyAvatar);
     if (mode !== "saved") $("saved-cards").querySelectorAll(".frame").forEach(destroyAvatar);
+    if (mode !== "motion") { $("motion-cards").querySelectorAll(".frame").forEach(destroyAvatar); rigToken++; }
     if (mode === "edit") renderEdit();
     if (mode === "random") { renderKeepChips(); randomBatch.length ? renderRandom() : reroll(); }
     if (mode === "saved") renderSaved();
+    renderPreview();
   }
   document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
 

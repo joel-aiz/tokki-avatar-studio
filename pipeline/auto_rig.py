@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from generated import (anger_part, blush_lines_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (anger_part, flush_part, wink_lid_part, blush_lines_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, orbit_star_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, tension_part, tongue_part, welling_part,
@@ -38,7 +38,7 @@ CHEEK_PART = "facedeco"  # blush; own bone so it can rise with a smile
 # mouth shapes after reference/face_expr*.png (px for the 47x6 mouth bar; see morph.MouthShape)
 MOUTH_SHAPES = {
     "open": MouthShape(0.8, 0.7, depth=18, corner=0.9, tongue=0.45),                # talking "a"
-    "o": MouthShape(0.3, 0.3, depth=12, corner=1.0, top_arch=4),                     # small oval (surprised)
+    "o": MouthShape(0.46, 0.46, depth=17, corner=1.0, top_arch=6, tongue=0.3),      # round "O" (surprised)
     "e": MouthShape(1.1, 1.0, depth=8, corner=0.95, top_curve=-2, tongue=0.3),      # talking "e"
     "oh": MouthShape(0.7, 0.66, depth=15, corner=1.0, top_arch=2, tongue=0.3),       # talking "o" (teeth fit)
     "smile": MouthShape(1.25, 1.0, depth=22, corner=0.97, top_curve=-4, tongue=0.45),  # happy "D"
@@ -52,7 +52,8 @@ MOUTH_SHAPES = {
 EYE_PARTS = {"eye", "eye_pupil"}
 # teardrops (part = bone name, eye index, x offset in eye radii): two per eye so a new
 # one can form while the last one is still running down
-TEAR_DROPS = (("tear_l1", 0, -0.8), ("tear_l2", 0, -0.8), ("tear_r1", -1, 0.8), ("tear_r2", -1, 0.8))
+# (faceexpression001-04: the left one from the outer side, the right one from the inner side)
+TEAR_DROPS = (("tear_l1", 0, -0.45), ("tear_l2", 0, -0.45), ("tear_r1", -1, -0.45), ("tear_r2", -1, -0.45))
 BODY_PART = "body"
 OUTFIT_OVERLAP = 0.6
 
@@ -245,14 +246,17 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         elif name == CHEEK_PART:
             role, bone = "cheeks", "cheeks"
         else:
-            role = ov.get("role") or classify(part, masks, face_bottom, body_mask, parts[BODY_PART]["z"])
-            bone = {"head_accessory": "head", "outfit": "root", "appendage": "root", "prop": None}[role]
+            # catalog scenes name the role by layerKey (catalog_scene.LAYER_ROLES); else guess from geometry
+            role = ov.get("role") or part.get("role") or classify(part, masks, face_bottom, body_mask,
+                                                                parts[BODY_PART]["z"])
+            bone = part.get("bone") or {"head": "head", "head_accessory": "head", "outfit": "root",
+                                        "appendage": "root", "prop": None}[role]
         part["role"], part["bone"] = role, ov.get("bone", bone)
         if role == "outfit":
             skins[name] = body_skin
             attach_mask |= masks[name]
 
-    prop_count = 0
+    props_per_hand = {}
     for name, part in parts.items():
         if part["role"] == "appendage":
             j0, j1, j2 = appendage_joints(part, masks[name], attach_mask)
@@ -263,8 +267,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             ys, xs = np.nonzero(masks[name])
             pix = np.c_[xs, ys]
             side = min(geo["arms"], key=lambda s: np.min(np.linalg.norm(pix - geo["arms"][s]["hand"], axis=1)))
-            prop_count += 1
-            bone_name = f"prop_{side}" if prop_count == 1 else f"prop{prop_count}_{side}"
+            n = props_per_hand[side] = props_per_hand.get(side, 0) + 1  # prop_L, prop_R, then prop2_L ...
+            bone_name = f"prop_{side}" if n == 1 else f"prop{n}_{side}"
             bones.append(Bone(bone_name, tuple(geo["arms"][side]["hand"]), f"forearm_{side}"))
             part["bone"] = bone_name
         report[name] = {"role": part["role"], "bone": part["bone"]}
@@ -277,7 +281,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         # arcs and lids: in front of the pupils, behind the glasses so the lenses tint them
         behind_lens = "eye_pupil" if pupil else "eye"
         arcs = eye_arcs_part(eye, pupil)
-        lids, morph_targets["lids"] = lids_part(eye, parts["face"], pupil)
+        # eyelids in the eyelid color: the nose / ear color (faceexpression001: eyelid == earL_nose)
+        lids, morph_targets["lids"] = lids_part(eye, parts.get("nose") or parts.get("earL"), pupil)
         generated = [arcs, lids]
         ordered.insert(index_of(behind_lens), arcs)
         ordered.insert(index_of(behind_lens), lids)
@@ -297,8 +302,11 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         generated += drops + [sweat]
         # comic marks around the head and on the face (frontmost unless noted)
         r = float(np.mean([rad for _, rad in eye_circles(eye)]))
-        head_box = bbox(np.logical_or.reduce([masks[n] for n, p in parts.items() if p["bone"] == "head"]))
+        # catalog scenes pin the head box (catalog_rig), so marks sit alike whatever hat an item scene has
+        head_box = scene.get("headBox") or bbox(np.logical_or.reduce(
+            [masks[n] for n, p in parts.items() if p["bone"] == "head"]))
         corner = (float(head_box[2]), float(head_box[1]))
+        geo["head_box"] = [float(v) for v in head_box]
         orbit = ((head_box[0] + head_box[2]) / 2, head_box[1] + 0.6 * r)  # dizzy stars circle the head top
         marks = [exclaim_part(canvas, eye["z"], corner, r), zzz_part(canvas, eye["z"], corner, r),
                  zigzag_part(canvas, eye["z"], corner, r), tension_part(canvas, eye["z"], corner, r),
@@ -315,12 +323,14 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         ordered.insert(index_of("core_hair") if "core_hair" in parts else 0, gloom)
         generated += marks + [gloom]
         # welling tears: over the pupils, behind the lenses (tinted like the eyes)
-        welling = welling_part(eye, pupil)
+        welling, morph_targets["welling"] = welling_part(eye, pupil)
         ordered.insert(index_of(behind_lens), welling)
-        # fear shade: right in front of the face, behind everything drawn on it
+        # fear shade and the shy flush: right in front of the face, behind everything drawn on it
         shade = fear_shade_part(parts["face"], eye, r)
         ordered.insert(index_of("face"), shade)
-        generated += [welling, shade]
+        flush = flush_part(eye)
+        ordered.insert(index_of("face"), flush)
+        generated += [welling, shade, flush]
         # eyes for dizzy / in love / wink: over the pupils, behind the lenses
         eye_marks = [spiral_eye_part("spiral_L", eye, pupil, 0), spiral_eye_part("spiral_R", eye, pupil, -1)]
         for g in eye_marks:
@@ -332,8 +342,12 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             ordered.insert(index_of(covering[0]) if covering else 0, part)
             eye_marks.append(part)
         # the wink "^" goes over the eyelid plate that shuts the eye
+        # the wink: a skin-colored lid over the eyelids, the "^" over it
+        wink_lid, morph_targets["wink_lid"] = wink_lid_part(eye, parts["face"])
+        ordered.insert(index_of("lids"), wink_lid)
+        generated.append(wink_lid)
         wink_arc = wink_arc_part(eye, parts["face"], pupil)
-        ordered.insert(index_of("lids"), wink_arc)
+        ordered.insert(index_of("wink_lid"), wink_arc)
         generated += eye_marks + [wink_arc]
         if CHEEK_PART in parts:
             blush = blush_lines_part(parts[CHEEK_PART], r)

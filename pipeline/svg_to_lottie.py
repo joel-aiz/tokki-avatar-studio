@@ -224,7 +224,9 @@ def paint_items(p):
 def path_group(p, name, shape_values):
     """shape_values: list (per subpath) of Lottie path property dicts ({"a":0|1,"k":...})."""
     shapes = [{"ty": "sh", "nm": f"{name}_sub{k}", "ks": ks} for k, ks in enumerate(shape_values)]
-    return {"ty": "gr", "nm": name, "it": shapes + paint_items(p) + [group_transform(p["opacity"] * 100)]}
+    color = p["attrs"].get("data-color")  # catalog recolor id (svg_flatten): "...#c:<id>" lets a player recolor it
+    return {"ty": "gr", "nm": f"{name}#c:{color}" if color else name,
+            "it": shapes + paint_items(p) + [group_transform(p["opacity"] * 100)]}
 
 
 def static_groups(paths, name):
