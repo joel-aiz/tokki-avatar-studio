@@ -83,6 +83,10 @@
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
+  .group-section + .group-section, .grid + .group-section { margin-top: 18px; }
+  .group-section h3 { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 0 0 8px; }
+  .group-section h3 img { width: 22px; height: 22px; border-radius: 5px; }
+  .group-section h3 span { color: var(--muted); font-size: 12px; font-weight: 400; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
   .cell, .card { position: relative; background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; padding: 6px; cursor: pointer; text-align: center; }
   .cell:hover, .card:hover { border-color: var(--accent); }
@@ -142,7 +146,7 @@
       <nav class="subtabs" id="subtabs"></nav>
       <nav class="groups" id="groups"></nav>
       <div class="note" id="slotinfo"></div>
-      <div class="grid" id="grid"></div>
+      <div id="grid"></div>
     </div>
 
     <div class="panel" id="panel-random" hidden>
@@ -580,18 +584,15 @@
 
     const current = selectedItemId(slot.key, selection) ?? null;
     const locks = disableState(selection);
-    const cells = [];
     const cell = (id, inner, locked) => {
       const c = document.createElement("div");
       c.className = "cell" + (current === id ? " selected" : "") + (locked ? " locked" : "");
       c.innerHTML = inner;
       c.title = id ?? "없음";
       if (!locked) c.onclick = () => setSelection(applySelection(selection, slot.key, id));
-      cells.push(c);
+      return c;
     };
-    if (!slot.required) cell(null, `<div class="none">없음</div><div class="name">없음</div>`, false);
-    const items = slot.items.filter((i) => !groupFilter || i.group === groupFilter);
-    for (const item of items) {
+    const itemCell = (item) => {
       const acq = item.monetization?.acquisition || "FREE";
       const price = item.monetization?.prices?.[0];
       const badge = acq === "PURCHASE" && price ? `${price.amount.toLocaleString()}P` : ({ FREE: "무료", EVENT: "이벤트" }[acq] || acq);
@@ -603,10 +604,39 @@
         const thumb = THUMBS[`${slot.key}/${item.id}`];
         visual = thumb ? `<img class="thumb" loading="lazy" src="${esc(thumb)}" alt="">` : `<div class="none">미리보기 없음</div>`;
       }
-      cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(acq)}">${esc(badge)}</span>`,
-           isDisabled(locks, slot.key, item.id));
+      return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(acq)}">${esc(badge)}</span>`,
+                  isDisabled(locks, slot.key, item.id));
+    };
+    const gridOf = (cells) => {
+      const g = document.createElement("div");
+      g.className = "grid";
+      g.replaceChildren(...cells);
+      return g;
+    };
+    const noneCell = slot.required ? [] : [cell(null, `<div class="none">없음</div><div class="name">없음</div>`, false)];
+
+    // "전체" of a slot with item groups (e.g. the faces: 인상 1/2/3): one row per group
+    if (slot.itemGroups.length && groupFilter === null) {
+      const sections = [];
+      if (noneCell.length) sections.push(gridOf(noneCell));
+      const groupIds = new Set(slot.itemGroups.map((g) => g.id));
+      const others = slot.items.filter((i) => !groupIds.has(i.group));
+      for (const g of [...slot.itemGroups, ...(others.length ? [{ id: null, label: "기타" }] : [])]) {
+        const members = g.id === null ? others : slot.items.filter((i) => i.group === g.id);
+        if (!members.length) continue;
+        const section = document.createElement("section");
+        section.className = "group-section";
+        section.innerHTML = `<h3>${g.thumb ? `<img src="${esc(g.thumb)}" alt="">` : ""}${esc(g.label)}` +
+          `<span>${members.length}개</span></h3>`;
+        section.appendChild(gridOf(members.map(itemCell)));
+        sections.push(section);
+      }
+      $("grid").replaceChildren(...sections);
+      return;
     }
-    $("grid").replaceChildren(...cells);
+
+    const items = slot.items.filter((i) => !groupFilter || i.group === groupFilter);
+    $("grid").replaceChildren(gridOf([...noneCell, ...items.map(itemCell)]));
     if (!items.length) $("grid").innerHTML = `<p class="empty">아이템이 없습니다.</p>`;
   }
 
