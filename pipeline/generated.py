@@ -368,15 +368,16 @@ def cheek_centers(eye, out=0.5, down=1.3):
 FLUSH_PINK = "#FF7A93"
 
 
-def flush_part(eye, layers=5, alpha=0.24, radius=1.0):
-    """A shy flush: a round pink glow on each cheekbone, faded out at the edge by
-    stacking a few translucent circles (no blur in Lottie). Placed from the eyes,
-    so it works whatever cheek blush item is worn."""
+def flush_part(eye, layers=5, alpha=0.24, width=1.1, height=0.9):
+    """A shy flush: a slightly wide, rounded pink glow on each cheekbone (half axes
+    in eye radii), faded out at the edge by stacking a few translucent ellipses (no
+    blur in Lottie). Placed from the eyes, so it works whatever cheek blush item is worn."""
     markup = ""
     for x, y, r in cheek_centers(eye):
         for k in range(layers):
             f = 1 - 0.16 * k  # outer to inner
-            markup += f'<path d="{_circle_d(x, y, radius * r * f)}" fill="{FLUSH_PINK}" fill-opacity="{alpha}"/>'
+            markup += (f'<path d="{_ellipse_d(x, y, width * r * f, height * r * f)}" fill="{FLUSH_PINK}" '
+                       f'fill-opacity="{alpha}"/>')
     return write_part("flush", eye, markup, "head", (0, 0))
 
 
