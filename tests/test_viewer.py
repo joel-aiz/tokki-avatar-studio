@@ -1,0 +1,59 @@
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+import catalog_rig
+from test_equivalence import SELECTIONS, store  # noqa: F401 - the generated store fixture
+
+ROOT = Path(__file__).resolve().parent.parent
+CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+pytestmark = pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+
+
+@pytest.fixture(scope="module")
+def server(store):  # noqa: F811
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {**os.environ, "AVATAR_RIGGED_DIR": str(store)}
+    proc = subprocess.Popen([sys.executable, str(ROOT / "tools" / "studio_server.py"), "--port", str(port)],
+                            cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1.5)
+    yield f"http://127.0.0.1:{port}/viewer.html"
+    proc.terminate()
+
+
+def lottie_web_frames(lottie, frames, out_dir):
+    path = out_dir / "anim.json"
+    path.write_text(json.dumps(lottie))
+    subprocess.run(["node", str(ROOT / "tools" / "render_frames.js"), "lottie", str(path), str(out_dir),
+                    ",".join(map(str, frames)), str(lottie["fr"])], check=True, capture_output=True)
+    return [np.asarray(Image.open(out_dir / f"lottie_{f:03d}.png").convert("RGBA"), dtype=np.int16) for f in frames]
+
+
+@pytest.mark.parametrize("motion_name", ["smile", "wave", "angry", "sulky"])
+@pytest.mark.parametrize("set_name", list(SELECTIONS))
+def test_viewer_stacks_like_python(server, catalog, tmp_path, set_name, motion_name):
+    selection = SELECTIONS[set_name]
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_compose.js"), server, json.dumps(selection),
+                          motion_name], check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    viewer = json.loads(out)
+    assert viewer["missing"] == []
+    python, missing = catalog_rig.compose(catalog, selection, motion_name)
+    assert missing == []
+    frames = [0, 10, 30, 45]
+    (tmp_path / "v").mkdir()
+    (tmp_path / "p").mkdir()
+    for a, b in zip(lottie_web_frames(viewer["data"], frames, tmp_path / "v"),
+                    lottie_web_frames(python, frames, tmp_path / "p")):
+        diff = np.abs(a - b)
+        assert diff.max() <= 2 and (diff > 0).mean() < 0.001

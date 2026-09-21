@@ -864,16 +864,16 @@
     }
   };
 
-  // ---------------------------------------------------------------- 모션: rigged fragments (tools/studio_server.py)
-  // A saved set's items are rigged one by one into catalog/rigged/<slot>/<item>/<motion>.json
-  // (pipeline/catalog_rig.py); a motion of the set is those fragments stacked by band,
-  // recolored with the set's palettes. composeMotion mirrors catalog_rig.compose.
+  // ---------------------------------------------------------------- 모션: the rigged store (tools/studio_server.py)
+  // catalog/rigged holds per motion the bone tracks (_tracks/<motion>.json, pivot-free), per item
+  // a static fragment and, per motion, only the layers that motion changes (pipeline/catalog_rig.py).
+  // composeMotion mirrors fragments.compose_layers + catalog_rig.compose.
   const SERVER = location.protocol === "http:" || location.protocol === "https:";
   const FACE_PREFIX = "faceexpression001-";  // the rig's effects are fitted to this face
   const STATUS_TEXT = { ok: "생성됨", partial: "일부 모션만", missing: "없음", error: "오류" };
   let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;
   let rigJob = null, rigToken = 0, rigPaused = false;
-  const fragCache = new Map();
+  const jsonCache = new Map();
 
   async function fetchJson(url, opts) {
     const res = await fetch(url, opts);
@@ -883,7 +883,7 @@
   }
   async function refreshManifest() {
     manifest = await fetchJson("api/manifest");
-    fragCache.clear();
+    jsonCache.clear();
   }
   function selectedItems(sel) {  // catalog_model.Catalog.selected_items
     const out = [["base", "-"]];
@@ -894,24 +894,23 @@
     }
     return out;
   }
-  const itemMotions = (slot, item) => manifest?.items?.[`${slot}/${item}`]?.motions || {};  // motion -> rig version
+  const itemReady = (slot, item) => new Set(manifest?.items?.[`${slot}/${item}`]?.ready || []);  // up-to-date motions
   function itemStatus(slot, item) {
     const e = manifest?.items?.[`${slot}/${item}`];
     if (!e) return "missing";
     if (e.error) return "error";
     const now = manifest.motionsNow || Object.keys(manifest.motions || {});
-    const have = e.motions || {};
-    if (!now.some((m) => m in have)) return "missing";
-    if (!now.every((m) => m in have)) return "partial";
+    const have = itemReady(slot, item);
+    if (!now.some((m) => have.has(m))) return "missing";
+    if (!now.every((m) => have.has(m))) return "partial";
     return "ok";
   }
-  function loadFragment(slot, item, motionName) {
-    const key = `${slot}/${item}/${motionName}`;
-    if (!fragCache.has(key)) {
-      const stamp = encodeURIComponent(manifest?.items?.[`${slot}/${item}`]?.generatedAt || "");
-      fragCache.set(key, fetch(`rigged/${key}.json?t=${stamp}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  function loadJson(path, stamp) {  // a store file; stamp: when it was made (so a remade file is fetched again)
+    const key = `${path}?t=${encodeURIComponent(stamp || "")}`;
+    if (!jsonCache.has(key)) {
+      jsonCache.set(key, fetch(`rigged/${key}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
     }
-    return fragCache.get(key);
+    return jsonCache.get(key);
   }
   function recolorGroups(items, colorMap) {  // groups tagged "#c:<id>" by the pipeline
     for (const it of items || []) {
@@ -932,6 +931,32 @@
       recolorGroups(it.it, colorMap);
     }
   }
+  function eyeCoverOpacity(span, frames, fade) {  // fragments.eye_cover_opacity
+    if (!span) return null;
+    const [on, off] = span, low = fade.opacity, n = fade.frames;
+    if (on <= 0 && off >= frames) return { a: 0, k: low };
+    const keys = [];
+    for (const [t, v] of [[0, 100], [Math.max(0, on - n), 100], [on, low], [off, low],
+                          [Math.min(frames, off + n), 100], [frames, 100]]) {
+      if (keys.length && keys[keys.length - 1][0] === t) keys[keys.length - 1] = [t, v];
+      else keys.push([t, v]);
+    }
+    return { a: 1, k: keys.map(([t, v], i) => (i < keys.length - 1
+      ? { t, s: [v], o: { x: [0], y: [0] }, i: { x: [1], y: [1] } } : { t, s: [v] })) };
+  }
+  function withPivot(prop, px, py) {
+    if (!prop.a) return { a: 0, k: [px + prop.k[0], py + prop.k[1], 0] };
+    return { a: 1, k: prop.k.map((kf) => ({ ...kf, s: [px + kf.s[0], py + kf.s[1], 0] })) };
+  }
+  function boneLayer(name, def, ind, parentInd, tracks) {  // fragments.bone_layer
+    const [px, py] = def.pivot, t = tracks.bones[name];
+    const layer = { ddd: 0, ind, ty: 3, nm: `bone:${name}`, sr: 1,
+      ks: { o: { a: 0, k: 100 }, r: t ? t.r : { a: 0, k: 0 }, p: t ? withPivot(t.t, px, py) : { a: 0, k: [px, py, 0] },
+            a: { a: 0, k: [px, py, 0] }, s: t ? t.s : { a: 0, k: [100, 100, 100] } },
+      ao: 0, ip: 0, op: tracks.op, st: 0, bm: 0 };
+    if (parentInd != null) layer.parent = parentInd;
+    return layer;
+  }
   async function composeMotion(sel, motionName) {
     const r = resolveAvatar(sel);
     const visible = new Map();  // "slot/item" -> visible layerKeys
@@ -941,32 +966,63 @@
       visible.get(k).add(p.layerKey);
     }
     const items = selectedItems(sel);
-    const frags = await Promise.all(items.map(([s, i]) => loadFragment(s, i, motionName)));
-    let nextInd = 1, head = null;
+    const info = manifest?.motions?.[motionName];
+    const tracks = info ? await loadJson(`_tracks/${motionName}.json`, info.motionHash) : null;
+    if (!tracks) return { data: null, missing: [`_tracks/${motionName}`], background: r.background };
+    const loaded = await Promise.all(items.map(async ([slot, item]) => {
+      const e = manifest.items?.[`${slot}/${item}`];
+      if (!e || !(e.ready || []).includes(motionName)) return null;
+      const done = e.motions[motionName];
+      const [st, mo] = await Promise.all([
+        loadJson(`${slot}/${item}/static.json`, e.static),
+        done.own ? loadJson(`${slot}/${item}/${motionName}.json`, done.at) : null]);
+      return st && (!done.own || mo) ? { st, mo, coversEyes: !!e.coversEyes } : null;
+    }));
+    const face = selectedItemId("faceexpression", sel);
+    const fade = eyeCoverOpacity(info.faceSpan, tracks.op, manifest.eyeCoverFade || { opacity: 20, frames: 6 });
+    let nextInd = 1;
     const parts = [], bones = [], missing = [];
     items.forEach(([slot, item], n) => {
-      const frag = frags[n];
-      if (!frag) { missing.push(`${slot}/${item}`); return; }
-      head = head || frag;
-      const remap = new Map(frag.layers.map((l) => [l.ind, nextInd++]));
-      const meta = new Map(frag.meta.layers.map((m) => [m.nm, m]));
+      const it = loaded[n];
+      if (!it) { missing.push(`${slot}/${item}`); return; }
+      const layers = new Map(), meta = new Map(), defs = {};
+      for (const frag of [it.st, it.mo]) {
+        if (!frag) continue;
+        Object.assign(defs, frag.bones);
+        frag.meta.layers.forEach((m) => meta.set(m.nm, m));
+        frag.layers.forEach((l) => layers.set(l.nm, l));
+      }
+      const boneInd = {};
+      for (const name of Object.keys(defs)) boneInd[name] = nextInd++;
+      for (const [name, def] of Object.entries(defs)) {
+        bones.push(boneLayer(name, def, boneInd[name], def.parent ? boneInd[def.parent] : null, tracks));
+      }
       const shown = visible.get(`${slot}/${item}`) || new Set();
-      for (const src of frag.layers) {
-        const layer = structuredClone(src);
-        layer.ind = remap.get(src.ind);
-        if (src.parent !== undefined) layer.parent = remap.get(src.parent);
-        const m = layer.ty === 4 ? meta.get(layer.nm) : null;
-        if (!m) { bones.push(layer); continue; }
-        if (m.layerKey !== "effect" && !shown.has(m.layerKey)) continue;  // hidden by visibleWhen / rules
+      const effects = slot !== "faceexpression" || item === face;
+      for (const nm of [...layers.keys()].sort((a, b) => meta.get(a).order - meta.get(b).order)) {
+        const m = meta.get(nm);
+        if (m.layerKey === "effect" ? !effects : !shown.has(m.layerKey)) continue;  // hidden by visibleWhen / rules
+        const layer = structuredClone(layers.get(nm));
+        layer.ind = nextInd++;
+        layer.parent = boneInd[layer.parentBone];
+        delete layer.parentBone;
+        layer.ip = 0;
+        layer.op = tracks.op;
+        if (fade && it.coversEyes) layer.ks.o = structuredClone(fade);
         recolorGroups(layer.shapes, r.colorMap);
         parts.push({ band: m.band, order: parts.length, layer });
       }
     });
     parts.sort((a, b) => b.band - a.band || a.order - b.order);  // Lottie: first layer on top
-    const data = head && { v: head.v, fr: head.fr, ip: head.ip, op: head.op, w: head.w, h: head.h, ddd: 0,
-                           nm: motionName, assets: [], layers: [...parts.map((p) => p.layer), ...bones] };
+    const [w, h] = manifest.canvas || [545, 763];
+    const data = parts.length ? { v: "5.7.0", fr: tracks.fr, ip: 0, op: tracks.op, w, h, ddd: 0, nm: motionName,
+                                  assets: [], layers: [...parts.map((p) => p.layer), ...bones] } : null;
     return { data, missing, background: r.background };
   }
+  window.studioCompose = async (sel, name) => {  // tests/viewer_compose.js (the 모션 tab may not have loaded yet)
+    if (!manifest) await refreshManifest();
+    return composeMotion(sel, name);
+  };
 
   // the avatar the motions are for: the combination on the left (the editor's)
   const avatarLabel = () => { const set = sets.find((x) => x.id === loadedSetId); return set ? set.name : "현재 아바타"; };
@@ -995,13 +1051,16 @@
       `<span class="st-${x.status}" title="${esc(STATUS_TEXT[x.status])}">${esc(x.slot === "base" ? "기본 몸·얼굴" : `${slotLabel(x.slot)} · ${x.item}`)}</span>`).join("");
     // a motion plays when every item of the set has its fragment
     const ready = (name) => faceOk && items.every((x) => {
-      return name in itemMotions(x.slot, x.item);
+      return itemReady(x.slot, x.item).has(name);
     });
     const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
     $("motion-summary").textContent = `아이템 ${items.length}개 · 생성됨 ${count("ok")}` +
       (count("partial") ? ` · 일부 모션만 ${count("partial")}` : "") +
       ` · 없음 ${count("missing")}` +
       (count("error") ? ` · 오류 ${count("error")}` : "");
+    if (manifest.previousFormat) {
+      $("motion-summary").textContent += " · 저장소 형식이 바뀌어 다시 생성이 필요합니다";
+    }
     rigCtx = { sel, items, faceOk, busy };
     updatePickButtons();
     const notReady = Object.keys(manifest.motions || {}).filter((n) => !ready(n)).length;
@@ -1161,7 +1220,7 @@
   const visibleMotionNames = () => Object.keys(manifest?.motions || {})
     .filter((n) => rigFilter === "all" || motionKind(n) === rigFilter);
   // how many of the set's items have the motion's fragment
-  const motionHave = (name) => rigCtx.items.filter((x) => name in itemMotions(x.slot, x.item)).length;
+  const motionHave = (name) => rigCtx.items.filter((x) => itemReady(x.slot, x.item).has(name)).length;
   function updatePickButtons() {
     const picked = [...rigChecked];
     const names = visibleMotionNames();
