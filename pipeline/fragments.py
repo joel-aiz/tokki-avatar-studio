@@ -169,3 +169,28 @@ def item_fragment(rig, lottie, owned, meta):
         layer_key, band = owned[layer["nm"]]
         layers_meta.append({"nm": layer["nm"], "layerKey": layer_key, "band": band, "order": order[layer["nm"]]})
     return {"meta": {**meta, "layers": layers_meta}, "bones": bones, "layers": layers}
+
+
+# ---------------------------------------------------------------- eye-covering items
+def eye_cover_opacity(face_span, frames, fade=EYE_COVER_FADE):
+    """Opacity of an eye-covering item's layers: dimmed while the expression is on,
+    so the eyes show. None: the motion has no expression (idle)."""
+    if not face_span:
+        return None
+    on, off = face_span
+    low, n = fade["opacity"], fade["frames"]
+    if on <= 0 and off >= frames:
+        return static(low)
+    keys = []
+    for t, v in [(0, 100), (max(0, on - n), 100), (on, low), (off, low), (min(frames, off + n), 100), (frames, 100)]:
+        if keys and keys[-1][0] == t:
+            keys[-1] = (t, v)  # a later key at the same frame wins
+        else:
+            keys.append((t, v))
+    out = []
+    for i, (t, v) in enumerate(keys):
+        k = {"t": t, "s": [v]}
+        if i < len(keys) - 1:
+            k["o"], k["i"] = {"x": [0], "y": [0]}, {"x": [1], "y": [1]}
+        out.append(k)
+    return {"a": 1, "k": out}

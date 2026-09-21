@@ -7,5 +7,10 @@
   {"slot": "hair", "item": "hair032", "layer": 1,
    "set": {"visibleWhen": {"anySelectedHasTag": ["covers:front_hair"]}},
    "why": "visibleWhen requires covers:front_hair both present and absent, so the core hair never shows"}
- ]
+ ],
+ "coversEyes": {
+  "_comment": "Eye-covering face items the measure in catalog_rig.covers_eyes gets wrong: true = dim during expressions.",
+  "faceitem015": true,
+  "faceitem018": true
+ }
 }

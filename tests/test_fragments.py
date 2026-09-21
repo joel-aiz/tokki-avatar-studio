@@ -83,3 +83,20 @@ def test_item_fragment_names_parent_bones_and_orders_layers(item_rigs):
             name = frag["bones"][name]["parent"]
     orders = [m["order"] for m in frag["meta"]["layers"]]
     assert orders == sorted(orders)
+
+
+def opacity_keys(prop):
+    return [(k["t"], k["s"][0]) for k in prop["k"]]
+
+
+def test_eye_cover_fade():
+    assert fragments.eye_cover_opacity(None, 90) is None
+    assert fragments.eye_cover_opacity((0, 90), 90) == {"a": 0, "k": 20}
+    assert opacity_keys(fragments.eye_cover_opacity((8, 50), 60)) == [
+        (0, 100), (2, 100), (8, 20), (50, 20), (56, 100), (60, 100)]
+    # a span starting within the fade: it fades from frame 0
+    assert opacity_keys(fragments.eye_cover_opacity((4, 46), 60)) == [
+        (0, 100), (4, 20), (46, 20), (52, 100), (60, 100)]
+    # a span ending within the fade at the end: back to 100 by the last frame
+    assert opacity_keys(fragments.eye_cover_opacity((6, 84), 90)) == [
+        (0, 100), (6, 20), (84, 20), (90, 100)]

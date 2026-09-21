@@ -34,10 +34,13 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
+
 from auto_rig import build_rig
 from catalog_model import FIXES, Catalog
 from catalog_scene import REFERENCE_SELECTION, write_scene
 from export_lottie import export_lottie
+from raster import part_mask
 import motions as motion_defs
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,6 +50,8 @@ CANVAS = (545, 763)
 BAKE_STEP = 2
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 SUPPORTED_FACE_PREFIX = "faceexpression001-"  # the effects are fitted to this face
+EYE_COVER_SLOT = "faceitem"
+EYE_COVER_OPAQUE, EYE_COVER_RATIO = 0.8, 0.5  # opacity counted as covering; share of the eyes covered
 
 # generated effects -> band (catalog layerBands: face 450, facedeco 495, core_hair 540,
 # faceexpression 720, faceitem 810, headitem 855): where the full pipeline draws them
@@ -154,6 +159,25 @@ def owned_parts(rig, slot, item):
         elif part["slot"] == slot and part["item"] == item:
             out[name] = (part["layerKey"], part.get("band"))
     return out
+
+
+def eye_cover_ratio(scene, slot, item):
+    """Share of the sample face's eyes covered by the item's opaque pixels (tinted lenses do not count)."""
+    canvas = scene["canvas"]
+    eye_mask = part_mask(next(p for p in scene["parts"] if p["name"] == "eye"), canvas)
+    cover = np.zeros_like(eye_mask)
+    for part in scene["parts"]:
+        if part.get("slot") == slot and part.get("item") == item:
+            cover |= part_mask(part, canvas, threshold=EYE_COVER_OPAQUE)
+    return float((eye_mask & cover).sum() / eye_mask.sum())
+
+
+def covers_eyes(scene, slot, item):
+    """Does the face item hide the eyes? catalog/fixes.json "coversEyes" overrides the measure."""
+    overrides = json.loads(FIXES.read_text()).get("coversEyes", {}) if FIXES.exists() else {}
+    if item in overrides:
+        return bool(overrides[item])
+    return eye_cover_ratio(scene, slot, item) >= EYE_COVER_RATIO
 
 
 def fragment(lottie, owned, meta):
