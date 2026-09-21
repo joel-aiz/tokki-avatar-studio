@@ -49,8 +49,8 @@ import fragments
 from catalog_model import FIXES, Catalog
 from catalog_scene import REFERENCE_SELECTION, write_scene
 from export_lottie import export_lottie
-from fragments import EYE_COVER_FADE, REST, eye_cover_opacity, item_fragment, motion_hash, \
-    motion_layers, motion_tracks
+from fragments import EYE_COVER_FADE, REST, compose_layers, eye_cover_opacity, item_fragment, \
+    motion_hash, motion_layers, motion_tracks
 from raster import part_mask
 import motions as motion_defs
 
@@ -383,46 +383,44 @@ def recolor_shapes(items, colors):
         recolor_shapes(it.get("it", []), colors)
 
 
-def compose(catalog, selection, motion_name):
-    """Stack the stored fragments of a selection into one Lottie (the viewer does the same in JS).
-    Returns (lottie, missing items)."""
+def compose(catalog, selection, motion_name, manifest=None, fade=True):
+    """Stack the stored pieces of a selection into one Lottie (the viewer does the same in JS).
+    fade: dim eye-covering face items over the motion's face span.
+    Returns (lottie or None, missing: items not current for the motion, or "_tracks/<motion>")."""
+    manifest = manifest or load_manifest()
+    path = tracks_path(motion_name)
+    if not path.exists():
+        return None, [f"_tracks/{motion_name}"]
+    tracks = json.loads(path.read_text())
     visible = {}  # (slot, item) -> visible layerKeys
     for layer in catalog.layers(selection):
         visible.setdefault((layer.slot, layer.item), set()).add(layer.layer_key)
     face = catalog.selected(FACE_SLOT, selection)
-    stack, missing, next_ind, frame = [], [], 1, None
+    items, missing = [], []
     for slot, item in catalog.selected_items(selection):
-        path = fragment_path(slot, item, motion_name)
-        if not path.exists():
-            missing.append(f"{slot}/{item}")
+        key = f"{slot}/{item}"
+        if not is_current(manifest, key, motion_name):
+            missing.append(key)
             continue
-        frag = json.loads(path.read_text())
-        frame = frame or frag
-        remap = {}
-        for layer in frag["layers"]:
-            remap[layer["ind"]] = next_ind
-            next_ind += 1
-        meta = {m["nm"]: m for m in frag["meta"]["layers"]}
-        for order, layer in enumerate(frag["layers"]):
-            layer = json.loads(json.dumps(layer))
-            layer["ind"] = remap[layer["ind"]]
-            if "parent" in layer:
-                layer["parent"] = remap[layer["parent"]]
-            m = meta.get(layer["nm"]) if layer["ty"] == 4 else None
-            if m and m["layerKey"] != "effect" and m["layerKey"] not in visible.get((slot, item), set()):
-                continue  # hidden by the catalog's visibility rules (e.g. hair under a cap)
-            if m and m["layerKey"] == "effect" and slot == FACE_SLOT and item != face:
-                continue
-            stack.append((m["band"] if m else -1, len(stack), layer))
-    colors = catalog.colors(selection)
-    parts = sorted((s for s in stack if s[0] >= 0), key=lambda s: (-s[0], s[1]))
-    bones = [s[2] for s in stack if s[0] < 0]
-    for _, _, layer in parts:
-        recolor_shapes(layer.get("shapes", []), colors)
-    if frame is None:
+        entry = manifest["items"][key]
+        own = entry["motions"][motion_name]["own"]
+        items.append({"slot": slot, "item": item,
+                      "static": json.loads(static_path(slot, item).read_text()),
+                      "motion": json.loads(fragment_path(slot, item, motion_name).read_text()) if own else None,
+                      "visible": visible.get((slot, item), set()),
+                      "effects": slot != FACE_SLOT or item == face,
+                      "coversEyes": bool(entry.get("coversEyes"))})
+    if not items:
         return None, missing
-    return {**{k: frame[k] for k in ("v", "fr", "ip", "op", "w", "h", "ddd")}, "nm": motion_name,
-            "assets": [], "layers": [p[2] for p in parts] + bones}, missing
+    info = manifest.get("motions", {}).get(motion_name, {})
+    fade_prop = eye_cover_opacity(info.get("faceSpan"), tracks["op"],
+                                  manifest.get("eyeCoverFade", EYE_COVER_FADE)) if fade else None
+    parts, bones = compose_layers(tracks, items, fade_prop)
+    colors = catalog.colors(selection)
+    for layer in parts:
+        recolor_shapes(layer.get("shapes", []), colors)
+    return {"v": "5.7.0", "fr": tracks["fr"], "ip": 0, "op": tracks["op"], "w": CANVAS[0], "h": CANVAS[1],
+            "ddd": 0, "nm": motion_name, "assets": [], "layers": parts + bones}, missing
 
 
 # ---------------------------------------------------------------- CLI

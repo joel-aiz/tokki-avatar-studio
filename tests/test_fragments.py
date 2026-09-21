@@ -100,3 +100,17 @@ def test_eye_cover_fade():
     # a span ending within the fade at the end: back to 100 by the last frame
     assert opacity_keys(fragments.eye_cover_opacity((6, 84), 90)) == [
         (0, 100), (6, 20), (84, 20), (90, 100)]
+
+
+def test_compose_dims_only_eye_covering_items():
+    tracks = {"fr": 30, "op": 60, "bones": {}}
+    frag = {"meta": {"layers": [{"nm": "a", "layerKey": "faceitem", "band": 810, "order": 0}]},
+            "bones": {"head": {"pivot": [0, 0], "parent": None}},
+            "layers": [{"ty": 4, "nm": "a", "parentBone": "head", "ks": {"o": {"a": 0, "k": 100}}, "shapes": []}]}
+    fade = fragments.eye_cover_opacity((8, 50), 60)
+    item = {"slot": "faceitem", "item": "x", "static": frag, "motion": None, "visible": {"faceitem"},
+            "effects": True}
+    dimmed, _ = fragments.compose_layers(tracks, [{**item, "coversEyes": True}], fade)
+    plain, _ = fragments.compose_layers(tracks, [{**item, "coversEyes": False}], fade)
+    assert dimmed[0]["ks"]["o"] == fade
+    assert plain[0]["ks"]["o"] == {"a": 0, "k": 100}

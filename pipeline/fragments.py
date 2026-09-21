@@ -194,3 +194,44 @@ def eye_cover_opacity(face_span, frames, fade=EYE_COVER_FADE):
             k["o"], k["i"] = {"x": [0], "y": [0]}, {"x": [1], "y": [1]}
         out.append(k)
     return {"a": 1, "k": out}
+
+
+# ---------------------------------------------------------------- stacking
+def compose_layers(tracks, items, fade=None):
+    """Stack items into Lottie layers: shape layers front to back, then bone layers.
+    items: [{"slot", "item", "static": fragment, "motion": fragment or None,
+             "visible": layerKeys the catalog shows, "effects": show effect layers,
+             "coversEyes": dim with `fade`}]. A motion fragment's layers replace the
+    static ones of the same name; each item gets its own bone layers."""
+    next_ind, stack, bones_out = 1, [], []
+    for it in items:
+        layers, meta, bone_defs = {}, {}, {}
+        for frag in (it["static"], it["motion"]):
+            if frag is None:
+                continue
+            bone_defs.update(frag["bones"])
+            meta.update({m["nm"]: m for m in frag["meta"]["layers"]})
+            layers.update({l["nm"]: l for l in frag["layers"]})
+        bone_ind = {}
+        for name in bone_defs:
+            bone_ind[name] = next_ind
+            next_ind += 1
+        for name, d in bone_defs.items():
+            parent = bone_ind[d["parent"]] if d["parent"] else None
+            bones_out.append(bone_layer(name, d["pivot"], bone_ind[name], parent, tracks))
+        for nm in sorted(layers, key=lambda n: meta[n]["order"]):
+            m = meta[nm]
+            if m["layerKey"] == "effect" and not it["effects"]:
+                continue
+            if m["layerKey"] != "effect" and m["layerKey"] not in it["visible"]:
+                continue  # hidden by the catalog's visibility rules (e.g. hair under a cap)
+            layer = json.loads(json.dumps(layers[nm]))
+            layer["ind"] = next_ind
+            next_ind += 1
+            layer["parent"] = bone_ind[layer.pop("parentBone")]
+            layer["ip"], layer["op"] = 0, tracks["op"]
+            if fade is not None and it.get("coversEyes"):
+                layer["ks"]["o"] = json.loads(json.dumps(fade))
+            stack.append((m["band"], len(stack), layer))
+    parts = [s[2] for s in sorted(stack, key=lambda s: (-s[0], s[1]))]
+    return parts, bones_out
