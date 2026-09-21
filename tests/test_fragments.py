@@ -131,16 +131,8 @@ def test_compose_dims_only_eye_covering_items():
     assert plain[0]["ks"]["o"] == {"a": 0, "k": 100}
 
 
-def blush_shapes(item_rigs, slot, item):
-    _, rig, canvas, _ = item_rigs(slot, item)
-    lottie = export_lottie(rig, motion_defs.shy(), canvas, only={"blush_lines"})
-    return next(l["shapes"] for l in lottie["layers"] if l["nm"] == "blush_lines")
 
-
-def test_blush_lines_belong_to_the_face_whatever_cheek_blush_is_worn(item_rigs):
-    face = item_rigs("faceexpression", "faceexpression001-01")[3]
-    assert "blush_lines" in face
-    for deco in ("facedeco001", "facedeco002"):
-        assert "blush_lines" not in item_rigs("facedeco", deco)[3]
-        assert blush_shapes(item_rigs, "facedeco", deco) == blush_shapes(item_rigs, "faceexpression",
-                                                                          "faceexpression001-01")
+def test_cheeks_blush_only_with_the_flush():
+    shown = {m.name for m in (make() for make in motion_defs.ALL) if "flush" in m.opacity}
+    assert {"nervous", "shy", "love", "tease"} <= shown
+    assert not any("blush_lines" in make().opacity for make in motion_defs.ALL)

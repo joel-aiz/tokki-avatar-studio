@@ -2,8 +2,8 @@
 geometry of existing parts: happy "^ ^" eye arcs, eyelids, dark circles,
 teardrops, sweat drops, drool, a tongue that follows the mouth, spiral and
 heart eyes (with afterimages), and comic marks ("!", "zZ", "?", a popping
-vein, a lightning squiggle, tension strokes, gloom lines, "///" blush
-hatching, stars, a swirl). Effects are flat fills or plain strokes without outlines, like the
+vein, a lightning squiggle, tension strokes, gloom lines, stars, a swirl),
+a pink cheek flush. Effects are flat fills or plain strokes without outlines, like the
 avatar art.
 
 Each generated part is written to build/generated/<id>.svg (so exporters treat
@@ -262,7 +262,6 @@ def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):
 # the part) under the head. `corner` is the top-right corner of the head's
 # bounding box, `r` the eye radius.
 MARK_RED, MARK_BLUE, MARK_PURPLE, MARK_GLOOM = "#F2463A", "#4B6FE3", "#7B5CC9", "#6A55B8"
-BLUSH_LINE = "#E4506A"
 KAPPA = 0.5523  # cubic handle length for a quarter circle
 
 
@@ -361,25 +360,8 @@ def drops_part(pid, eye, spots):
 
 
 def cheek_centers(eye):
-    """The cheek under each eye (where the flush and the "///" go): (x, y, eye radius) in the eye part's frame."""
+    """The cheek under each eye (where the flush goes): (x, y, eye radius) in the eye part's frame."""
     return [(cx + (-1 if i == 0 else 1) * 0.2 * r, cy + 1.25 * r, r) for i, ((cx, cy), r) in enumerate(eye_circles(eye))]
-
-
-def blush_lines_part(eye, count=3, length=0.55, gap=0.32, slant=25.0):
-    """Shy "///" hatching over each cheek, placed from the eyes like the flush, so every
-    face of a type gets the same hatching whatever cheek blush item is worn (or none).
-    On the cheek bone so it rises with the cheeks; pivot (used when the scene has no
-    cheek blush to make that bone) between the two cheeks."""
-    d = ""
-    cheeks = cheek_centers(eye)
-    for cx, cy, r in cheeks:
-        for k in range(count):
-            x = cx + (k - (count - 1) / 2) * gap * r
-            seg = _rotate([(x, cy - length * r / 2), (x, cy + length * r / 2)], (x, cy), slant)
-            d += _poly_d(seg)
-    r = float(np.mean([c[2] for c in cheeks]))
-    pivot = (np.mean([c[0] for c in cheeks]) + eye["x"], np.mean([c[1] for c in cheeks]) + eye["y"])
-    return write_part("blush_lines", eye, _stroke(d, BLUSH_LINE, 0.2 * r), "cheeks", pivot)
 
 
 FLUSH_PINK = "#FF7A93"

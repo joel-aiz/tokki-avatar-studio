@@ -365,14 +365,14 @@ def nervous(fps=30, frames=60):
     m.bones["root"] = BoneMotion(translate=jitter(on, off, frames, 0.8))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 15, 0))
-    # flustered: tension strokes pulse beside the head, more sweat, "///" on the cheeks
+    # flustered: tension strokes pulse beside the head, more sweat, the cheeks go pink
     m.opacity["tension"] = show(on, off + 2, frames)
     pulse = [(0, [20, 20]), (on, [20, 20]), (on + 3, [110, 110])]
     pulse += [(t, [100, 100] if i % 2 == 0 else [118, 118]) for i, t in enumerate(range(on + 6, off, 4))]
     pulse += [(off, [100, 100]), (off + 3, [20, 20]), (frames, [20, 20])]
     m.bones["tension"] = BoneMotion(scale=Track(pulse))
     slide_drop("sweat_drops", m, 12, frames, dist=6)
-    m.opacity["blush_lines"] = fade(on, off, frames)
+    m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8, peak=70)
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [110, 110], [100, 100]))
     m.check_frames = [0, 8, 15, 25, 35, 52]
     m.face_span = (on, off)
@@ -533,7 +533,7 @@ def wink(fps=30, frames=60):
 
 def shy(fps=30, frames=60):
     """2 s (reference "shy"): eyes glance down and away, the head ducks and
-    tilts, cheeks flush and swell with "///" hatching, three short strokes
+    tilts, cheeks flush pink and swell, three short strokes
     flutter beside the head, a small closed smile, a bashful sway."""
     m = Motion("shy", fps, frames)
     on, off = 8, 50
@@ -543,7 +543,6 @@ def shy(fps=30, frames=60):
     blink(m, 40, frames)
     m.bones["head"] = BoneMotion(rotate=hold(on, off, frames, -6, 0), translate=hold(on, off, frames, [0, 2], [0, 0]))
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [120, 120], [100, 100]))
-    m.opacity["blush_lines"] = fade(on, off, frames)
     m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8)  # the cheeks go pink
     m.opacity["tension"] = show(on + 2, off + 2, frames)
     flutter = [(0, [20, 20]), (on + 2, [20, 20]), (on + 5, [110, 110])]
@@ -563,8 +562,8 @@ def shy(fps=30, frames=60):
 def love(fps=30, frames=60):
     """2 s (reference "in love"): the pupils turn into pink hearts that beat
     with a bounce (swell past full size, dip, settle) while two faint
-    afterimages ripple out from them like waves, a big smile, flushed cheeks
-    with "///", the head sways dreamily, tail wags."""
+    afterimages ripple out from them like waves, a big smile, pink flushed
+    cheeks, the head sways dreamily, tail wags."""
     m = Motion("love", fps, frames)
     on, off, every = 6, 50, 10
     m.opacity["eye_pupil"] = Track([(0, 100), (on - 1, 100), (on, 0), (off, 0), (off + 1, 100), (frames, 100)],
@@ -592,7 +591,7 @@ def love(fps=30, frames=60):
     mouth(m, smile=hold(on, off, frames, 1, 0))
     m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -3], [0, 0]),
                                    scale=hold(on, off, frames, [115, 115], [100, 100]))
-    m.opacity["blush_lines"] = fade(on, off, frames)
+    m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8)  # the cheeks go pink
     m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 4), (20, -3), (34, 4), (46, -2), (off + 4, 0),
                                                (frames, 0)]))
     m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [100, 100]), (14, [100.5, 99]),
@@ -723,7 +722,7 @@ def sulky(fps=30, frames=90):
 def tease(fps=30, frames=60):
     """2 s of teasing (reference: smug half-lidded eyes, blushing): lazy
     half-closed lids, a sneer from the start (one corner of the mouth creeps
-    up), back to the normal mouth at the end, "///" blush on the
+    up), back to the normal mouth at the end, pink flushed
     cheeks, the head tilts and bobs from side to side ("nyah nyah"), tail wags."""
     m = Motion("tease", fps, frames)
     on, off = 8, 50
@@ -735,7 +734,6 @@ def tease(fps=30, frames=60):
     # and eases back to the normal mouth at the end
     mouth(m, smirk=Track([(0, 0), (3, 0), (on + 10, 1), (off, 1), (off + 6, 0), (frames, 0)],
                          [LINEAR, (0.35, 0.0, 0.25, 1.0), EASE, EASE, LINEAR]))
-    m.opacity["blush_lines"] = fade(on, off, frames)
     m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8, peak=70)
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [110, 110], [100, 100]))
     # "nyah nyah": the head tilts and bobs from side to side

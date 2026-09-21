@@ -22,7 +22,7 @@ item's bone layers from the tracks (see fragments.py).
 
 An item is rigged in a scene of the base body + face, the sample face
 (faceexpression001-01) and the item, so the rig and the generated effects
-(tears, lids, marks, "///" blush lines, ...) come out the same in every item's
+(tears, lids, marks, the cheek flush, ...) come out the same in every item's
 scene. The effects belong to the face expression item; they are placed from the
 face (eyes, mouth), so a face looks the same whatever else is worn. Each fragment layer carries its
 layerKey and band (catalog layerBands; effects get a band that puts them where
@@ -69,7 +69,6 @@ EYE_COVER_OPAQUE, EYE_COVER_RATIO = 0.8, 0.5  # opacity counted as covering; sha
 EFFECT_BANDS = {
     "fear_shade": 451,                                    # on the face, under the cheek blush
     "flush": 452,                                         # shy flush: on the face, under the cheek blush
-    "blush_lines": 496,                                   # on the cheek blush
     "gloom": 541,                                         # over the core hair, under the cap
     **{n: 811 for n in ("tear_l1", "tear_l2", "tear_r1", "tear_r2",
                         "heart_eyes", "heart_echo1", "heart_echo2")},  # in front of the glasses

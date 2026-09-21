@@ -11,7 +11,7 @@ from legacy_compose import legacy_compose
 SELECTIONS = {
     # glasses (tinted), halo (own pivot bone), cap over hair, outfit set
     "reference": REFERENCE_SELECTION,
-    # skinned top/bottom, props in both hands, eye-covering sunglasses, cheek blush ("///")
+    # skinned top/bottom, props in both hands, eye-covering sunglasses, cheek blush item
     "outfit": {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top002",
                "bottom": "bottom001", "shoes": "shoes001", "socks": "socks004", "bddeco": "item002",
                "faceitem": "faceitem005", "facedeco": "facedeco001"},

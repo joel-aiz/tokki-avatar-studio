@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from generated import (anger_part, flush_part, wink_lid_part, blush_lines_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (anger_part, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, tension_part, tongue_part, welling_part,
@@ -350,10 +350,6 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         wink_arc = wink_arc_part(eye, parts["face"], pupil)
         ordered.insert(index_of("wink_lid"), wink_arc)
         generated += eye_marks + [wink_arc]
-        # "///" from the eyes: just in front of the cheek blush item, or of the flush without one
-        blush = blush_lines_part(eye)
-        ordered.insert(index_of(CHEEK_PART if CHEEK_PART in parts else "flush"), blush)
-        generated.append(blush)
         known = {b.name for b in bones}
         for g in generated:
             if g["bone"] not in known:
