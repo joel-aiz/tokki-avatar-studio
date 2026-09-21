@@ -367,7 +367,7 @@ def cheek_centers(eye):
 FLUSH_PINK = "#FF7A93"
 
 
-def flush_part(eye, layers=5, alpha=0.16, width=1.5, height=0.8):
+def flush_part(eye, layers=5, alpha=0.24, width=1.5, height=0.8):
     """A shy flush: a soft pink glow over each cheek under the eyes, faded out at
     the edge by stacking a few translucent ellipses (no blur in Lottie). Placed
     from the eyes, so it works whatever cheek blush item is worn."""
