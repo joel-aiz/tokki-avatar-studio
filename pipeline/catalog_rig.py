@@ -58,7 +58,7 @@ EFFECT_BANDS = {
     **{n: 811 for n in ("tear_l1", "tear_l2", "tear_r1", "tear_r2",
                         "heart_eyes", "heart_echo1", "heart_echo2")},  # in front of the glasses
     **{n: 1000 for n in ("sweat", "sweat_drops", "cold_sweat", "exclaim", "zzz", "zigzag", "tension",
-                         "anger", "question", "sparkle", "swirl", "star_a", "star_b")},  # frontmost
+                         "anger", "question", "sparkle", "swirl", "star_a", "star_b", "sigh")},  # frontmost
 }
 EFFECT_DEFAULT_BAND = 720  # eye/mouth effects (lids, arcs, welling, spirals, tongue, drool, ...): with the face
 

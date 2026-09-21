@@ -6,7 +6,7 @@ from rig_model import EASE_IN_OUT as EASE, LINEAR, BoneMotion, Motion, Track
 TAIL_SAMPLE_STEP = 2
 ANGER_RED = "#FF3B2F"
 MOUTH_INNER = "#A31E2B"  # the inside of an open mouth (reference: darker than the lips)
-CLOSED_SHAPES = {"frown", "bored"}  # mouth shapes that stay shut
+CLOSED_SHAPES = {"frown", "bored", "smirk"}  # mouth shapes that stay shut
 
 
 def mouth(m, **tracks):
@@ -597,14 +597,17 @@ def love(fps=30, frames=60):
 def bored(fps=30, frames=90):
     """3 s (reference "bored"): flat half-closed lids, the eyes drift lazily
     from side to side, a flat "∩" mouth, the head leans and sinks, a long sigh
-    in the shoulders, a slow blink, a light-gray swirl turns beside the head."""
+    in the shoulders, the lids sink slowly and lift at the end, a light-gray swirl turns beside the head."""
     m = Motion("bored", fps, frames)
     on, off = 10, 80
     m.opacity["lids"] = show(2, frames - 3, frames)
-    # half-closed lids; a slow blink hands them over to "closed" and back (adding both would overshoot)
-    lin = lambda keys: Track(keys, [LINEAR] * (len(keys) - 1))
-    m.morphs["lids"] = {"bored": Track([(0, 0), (on, 1), (56, 1), (60, 0), (62, 0), (66, 1), (off, 1), (frames, 0)]),
-                        "closed": lin([(0, 0), (56, 0), (60, 1), (62, 1), (66, 0), (frames, 0)])}
+    # half-closed lids that keep sinking, slowly, almost shut (handed over to "closed":
+    # adding both would overshoot); at the end they lift back up
+    sink, low, lift = 18, 72, 80
+    m.morphs["lids"] = {"bored": Track([(0, 0), (on, 1), (sink, 1), (low, 0.3), (lift, 1), (frames, 0)],
+                                       [EASE, LINEAR, (0.4, 0.0, 0.6, 1.0), EASE, EASE]),
+                        "closed": Track([(0, 0), (sink, 0), (low, 0.7), (lift, 0), (frames, 0)],
+                                        [LINEAR, (0.4, 0.0, 0.6, 1.0), EASE, EASE])}
     m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [-5, 2]), (38, [-5, 2]), (50, [4, 2]),
                                                     (off, [4, 2]), (frames, [0, 0])]))
     mouth(m, bored=hold(on, off, frames, 1, 0))
@@ -659,5 +662,79 @@ def dizzy(fps=30, frames=90):
     return m
 
 
+def sulky(fps=30, frames=90):
+    """3 s of sulking (references: a heavy-lidded frown; eyes shut with a pout):
+    heavy half-closed lids with the inner corners a little low, a small closed
+    "∩" pout, the eyes cast down and shifting from side to side as if avoiding a
+    look, the head tilts and sinks, a "hmph" (eyes shut, head turned further
+    away), a sigh with a puff of breath from the mouth, tail down."""
+    m = Motion("sulky", fps, frames)
+    on, off = 10, 78
+    m.opacity["lids"] = show(2, frames - 3, frames)
+    # heavy lids, handed over to "closed" for the hmph (34-50) and back
+    m.morphs["lids"] = {"sulky": Track([(0, 0), (on, 1), (34, 1), (38, 0), (48, 0), (53, 1), (off, 1), (frames, 0)]),
+                        "closed": Track([(0, 0), (34, 0), (38, 1), (48, 1), (53, 0), (frames, 0)])}
+    # eyes cast down, avoiding: the gaze shifts from one side to the other and back
+    # (quick moves, short holds), before and after the hmph
+    left, right = [-5, 5], [5, 5]
+    m.bones["pupils"] = BoneMotion(translate=Track(
+        [(0, [0, 0]), (on, left), (20, left), (24, right), (30, right), (34, left), (53, left), (58, left),
+         (62, right), (68, right), (72, left), (off, left), (frames, [0, 0])]))
+    # a small closed pout (no teeth), pushed a little to the side
+    m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)
+    mouth(m, frown=hold(on, off, frames, 0.85, 0))
+    m.bones["mouth"] = BoneMotion(translate=hold(on, off, frames, [-3, 1], [0, 0]))
+    # the head tilts and sinks; it turns further away with the hmph
+    m.bones["head"] = BoneMotion(
+        rotate=Track([(0, 0), (on, 5), (34, 5), (40, 8), (48, 8), (54, 5), (off, 5), (frames, 0)]),
+        translate=hold(on, off, frames, [0, 3], [0, 0]))
+    # a sulky sigh through the hmph: breathe in, then out through the pout, a puff of
+    # breath blowing out of the mouth, drifting down and fading
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (26, [100, 100]), (36, [100, 101.2]),
+                                              (54, [100, 98.8]), (off, [100, 99.5]), (frames, [100, 100])]))
+    m.opacity["sigh"] = Track([(0, 0), (38, 0), (40, 100), (48, 90), (56, 0), (frames, 0)], [LINEAR] * 5)
+    m.bones["sigh"] = BoneMotion(
+        scale=Track([(0, [30, 30]), (38, [30, 30]), (44, [100, 100]), (56, [125, 125]), (57, [30, 30]),
+                     (frames, [30, 30])], [LINEAR, (0.2, 0.6, 0.4, 1.0), EASE, LINEAR, LINEAR]),
+        translate=Track([(0, [0, 0]), (38, [0, 0]), (56, [-6, 18]), (57, [0, 0]), (frames, [0, 0])],
+                        [LINEAR, (0.2, 0.6, 0.4, 1.0), LINEAR, LINEAR]))
+    m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
+    m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
+    m.check_frames = [0, 12, 30, 42, 60, 85]
+    return m
+
+
+def tease(fps=30, frames=60):
+    """2 s of teasing (reference: smug half-lidded eyes, blushing): lazy
+    half-closed lids, a sneer from the start (one corner of the mouth creeps
+    up), back to the normal mouth at the end, "///" blush on the
+    cheeks, the head tilts and bobs from side to side ("nyah nyah"), tail wags."""
+    m = Motion("tease", fps, frames)
+    on, off = 8, 50
+    m.opacity["lids"] = show(2, frames - 3, frames)
+    m.morphs["lids"] = {"bored": hold(on, off, frames, 0.85, 0)}
+    m.bones["pupils"] = BoneMotion(translate=hold(on, off, frames, [0, -2], [0, 0]))
+    m.opacity["teeth"] = fade_out(on - 5, off + 5, frames)
+    # a sneer from the start: one corner of the mouth creeps up slowly, is held,
+    # and eases back to the normal mouth at the end
+    mouth(m, smirk=Track([(0, 0), (3, 0), (on + 10, 1), (off, 1), (off + 6, 0), (frames, 0)],
+                         [LINEAR, (0.35, 0.0, 0.25, 1.0), EASE, EASE, LINEAR]))
+    m.opacity["blush_lines"] = fade(on, off, frames)
+    m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8, peak=70)
+    m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [110, 110], [100, 100]))
+    # "nyah nyah": the head tilts and bobs from side to side
+    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 6), (18, -4), (28, 6), (38, -4), (off, 5),
+                                               (frames, 0)]))
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [100, 100]), (13, [100.5, 99]), (18, [100, 100.8]),
+                                              (23, [100.5, 99]), (28, [100, 100.8]), (off, [100, 100]),
+                                              (frames, [100, 100])]))
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (8, 8), (16, -6), (24, 8), (32, -6), (40, 8), (48, -6),
+                                               (frames, 0)]))
+    m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (11, 12), (19, -9), (27, 12), (35, -9), (43, 12),
+                                               (51, -9), (frames, 0)]))
+    m.check_frames = [0, 8, 12, 20, 30, 45, 55]
+    return m
+
+
 ALL = [idle, wave, talk, smile, angry, cry, tired, nervous, scared, surprised, think,
-       wink, shy, love, bored, dizzy]  # every motion build.py exports
+       wink, shy, love, bored, dizzy, sulky, tease]  # every motion build.py exports

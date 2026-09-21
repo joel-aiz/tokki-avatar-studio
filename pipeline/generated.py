@@ -31,6 +31,7 @@ LID_SHAPES = {
     "angry": (-0.85, -0.05),  # inner corner down
     "sad": (-0.10, -0.80),    # outer corner down
     "bored": (-0.05, -0.05),  # flat, half closed
+    "sulky": (-0.1, 0.1),     # heavy, half closed, inner corner a little lower (grumpy)
     "half": (0.0, 0.0),       # blink, half way (blinks pass through it: a straight edge coming down)
     "closed": (1.2, 1.2),     # blink, shut
     "wink": ((-1.2, -1.2), (1.2, 1.2)),  # per eye (screen left, right): right eye shut
@@ -493,6 +494,26 @@ def drool_part(mouth, r, shape, u=0.6, length=1.05, lip=0.11, strand=0.06, bead=
     markup = (f'<path d="{d}" fill="{DROOL_FILL}"/>'
               f'<path d="{_circle_d(bx - 0.35 * R, by - 0.2 * R, 0.3 * R)}" fill="#FFFFFF"/>')
     return write_part("drool", mouth, markup, "drool", (mouth["x"] + ax, mouth["y"] + ay))
+
+
+SIGH_FILL, SIGH_EDGE = "#FFFFFF", "#C9D3DF"
+
+
+def sigh_part(mouth, r, size=0.8):
+    """A sigh: a small puff of breath (three overlapping round lobes) coming out of
+    the middle of the mouth, white with a thin gray-blue edge. Own bone (under the
+    mouth's, so it follows the mouth) pivoting at the mouth's center, so the
+    motion can blow it out from there."""
+    x0, y0, x1, y1 = mouth_bbox(load_svg_paths(ROOT / mouth["svg"]))
+    ax, ay = (x0 + x1) / 2, (y0 + y1) / 2
+    s = size * r
+    cx, cy = ax, ay + 0.55 * s  # right under the middle of the mouth: it comes out of it
+    lobes = [(cx - 0.55 * s, cy + 0.1 * s, 0.55 * s), (cx + 0.1 * s, cy - 0.25 * s, 0.7 * s),
+             (cx + 0.6 * s, cy + 0.2 * s, 0.5 * s)]
+    markup = "".join(f'<path d="{_circle_d(x, y, rad)}" fill="{SIGH_EDGE}"/>' for x, y, rad in lobes)
+    edge = 0.1 * s
+    markup += "".join(f'<path d="{_circle_d(x, y, rad - edge)}" fill="{SIGH_FILL}"/>' for x, y, rad in lobes)
+    return write_part("sigh", mouth, markup, "sigh", (mouth["x"] + ax, mouth["y"] + ay))
 
 
 # ---------------------------------------------------------------- mouth

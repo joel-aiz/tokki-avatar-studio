@@ -21,7 +21,7 @@ from scipy import ndimage
 
 from generated import (anger_part, flush_part, wink_lid_part, blush_lines_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
-                       lids_part, orbit_star_part, question_part, sparkle_part, spiral_eye_part,
+                       lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, tension_part, tongue_part, welling_part,
                        wink_arc_part, zigzag_part, zzz_part)
 from morph import MouthShape, mouth_bend_target, mouth_shape_target, scale_each_target
@@ -48,6 +48,7 @@ MOUTH_SHAPES = {
     "yawn": MouthShape(0.74, 0.68, depth=20, corner=0.85, tongue=0.45),              # tired: tall, teeth fit
     "wobble": MouthShape(0.85, 1.0, depth=16, corner=0.6, bottom_bump=4, tilt=-4, tongue=0.45),  # dizzy
     "bored": MouthShape(0.75, 0.75, top_curve=3, bottom_curve=3),                    # flat "∩", teeth below
+    "smirk": MouthShape(0.9, 0.9, top_curve=-4, bottom_curve=-4, tilt=-7),           # closed, right corner up
 }
 EYE_PARTS = {"eye", "eye_pupil"}
 # teardrops (part = bone name, eye index, x offset in eye radii): two per eye so a new
@@ -371,6 +372,11 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), drool)
             bones.append(Bone("drool", tuple(drool["pivot"]), "head"))
             report["drool"] = {"role": drool["role"], "bone": "drool"}
+            # a puff of breath out of the mouth (sighs), in front of everything
+            sigh = sigh_part(parts[MOUTH_PART], r)
+            ordered.insert(0, sigh)
+            bones.append(Bone("sigh", tuple(sigh["pivot"]), MOUTH_PART))
+            report["sigh"] = {"role": sigh["role"], "bone": "sigh"}
     rig = Rig(bones, ordered, skins)
     rig.geometry = geo
     rig.labels = labels
