@@ -6,14 +6,19 @@ usage:
   .venv/bin/python pipeline/catalog_rig.py --reference                      the avatar.png set
   options: --motions idle smile ...   --force (regenerate up-to-date items)   --progress-json
 
-Every avatar shares the base body and face, so the rig (bones, pivots, the
-body/outfit weights) is common, and each item can be rigged on its own and
-stacked later: a fragment holds the item's layers for one motion plus the
-bone chain they hang from. The store is shared by generating one saved set and
-generating everything; a set only (re)writes its own items:
+Every avatar shares the base body and face, so an item can be rigged on its own
+and stacked later. The store (manifest format 4):
 
-  catalog/rigged/manifest.json                  motions, items (which motions each has, when made)
-  catalog/rigged/<slot>/<item>/<motion>.json    fragment (Lottie with a "meta" block)
+  catalog/rigged/manifest.json                  motions (hash, face span), items (what each has)
+  catalog/rigged/_tracks/<motion>.json          the motion's bone tracks, pivot-free: shared by all items
+  catalog/rigged/<slot>/<item>/static.json      the item at rest: made once, whatever the motion
+  catalog/rigged/<slot>/<item>/<motion>.json    only the layers the motion changes (none: no file)
+
+A layer needs a motion fragment when the motion bends it (skinned outfit,
+arms moving), morphs it (mouth, lids), fades it (effects) or tints its color
+(fragments.needs_motion); anything else just follows its bone. Fragments name
+their parent bones and carry those bones' pivots, so compose() builds each
+item's bone layers from the tracks (see fragments.py).
 
 An item is rigged in a scene of the base body + face, the sample face
 (faceexpression001-01) and the item, so the rig and the generated effects
@@ -22,13 +27,16 @@ effects belong to the face expression item, except the "///" blush lines,
 which hang on the cheek blush item (facedeco). Each fragment layer carries its
 layerKey and band (catalog layerBands; effects get a band that puts them where
 the full-avatar pipeline draws them), so compose() can stack any combination.
+Face items that hide the eyes (covers_eyes) are dimmed during expressions.
 
-A motion either exists for an item or not; generating it again overwrites it
-(--force, or "다시 생성" in the viewer). Without --force only missing motions are made.
+A motion fragment is current while its motionHash matches the motion's; a
+changed motion makes only its own fragments stale. --force remakes everything
+requested (the static fragment too).
 """
 import argparse
 import json
 import os
+import shutil
 import sys
 import time
 from datetime import datetime, timezone
@@ -37,9 +45,12 @@ from pathlib import Path
 import numpy as np
 
 from auto_rig import build_rig
+import fragments
 from catalog_model import FIXES, Catalog
 from catalog_scene import REFERENCE_SELECTION, write_scene
 from export_lottie import export_lottie
+from fragments import EYE_COVER_FADE, REST, eye_cover_opacity, item_fragment, motion_hash, \
+    motion_layers, motion_tracks
 from raster import part_mask
 import motions as motion_defs
 
@@ -48,6 +59,7 @@ RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged"
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2
+FORMAT = 4
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 SUPPORTED_FACE_PREFIX = "faceexpression001-"  # the effects are fitted to this face
 EYE_COVER_SLOT = "faceitem"
@@ -82,31 +94,41 @@ def motion_labels():
 def store_info(motions=None):
     """What the viewer needs to list and stack motions (also before anything is rigged)."""
     motions = motions or all_motions()
-    return {"canvas": list(CANVAS),
-            "motions": {m.name: {"fps": m.fps, "frames": m.frames,
-                                 "label": list(motion_labels().get(m.name, ("", m.name)))}
+    labels = motion_labels()
+    return {"format": FORMAT, "canvas": list(CANVAS),
+            "motions": {m.name: {"fps": m.fps, "frames": m.frames, "label": list(labels.get(m.name, ("", m.name))),
+                                 "motionHash": motion_hash(m),
+                                 "faceSpan": list(m.face_span) if m.face_span else None}
                         for m in motions.values()},
-            "effectBands": EFFECT_BANDS, "supportedFace": SUPPORTED_FACE_PREFIX}
+            "effectBands": EFFECT_BANDS, "supportedFace": SUPPORTED_FACE_PREFIX, "eyeCoverFade": EYE_COVER_FADE}
 
 
 # ---------------------------------------------------------------- store
+def tracks_path(motion):
+    return RIGGED / "_tracks" / f"{motion}.json"
+
+
+def static_path(slot, item):
+    return RIGGED / slot / item / "static.json"
+
+
 def fragment_path(slot, item, motion):
     return RIGGED / slot / item / f"{motion}.json"
 
 
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, separators=(",", ":")))
+
+
 def load_manifest():
-    """The store's manifest. items: {"slot/item": {"motions": {motion: generated at}, ...}}
-    (a motion list from an earlier manifest is read the same way)."""
+    """The store's manifest. A store of an older format reads as empty ("previousFormat" says
+    which); generate() clears it."""
     path = RIGGED / "manifest.json"
-    manifest = json.loads(path.read_text()) if path.exists() else {"items": {}}
-    old = manifest.get("format", 1) < 3  # earlier: a motion list, or {motion: rig version}
-    manifest.pop("rigVersion", None)
-    for entry in manifest.get("items", {}).values():
-        entry.pop("rigVersion", None)
-        if old and entry.get("motions"):
-            entry["motions"] = {m: entry.get("generatedAt") for m in entry["motions"]}
-        entry.setdefault("motions", {})
-    manifest["format"] = 3
+    manifest = json.loads(path.read_text()) if path.exists() else {"format": FORMAT, "items": {}}
+    if manifest.get("format", 1) < FORMAT:
+        return {"format": FORMAT, "items": {}, "previousFormat": manifest.get("format", 1)}
+    manifest.setdefault("items", {})
     return manifest
 
 
@@ -117,10 +139,32 @@ def save_manifest(manifest):
     tmp.replace(RIGGED / "manifest.json")
 
 
-def missing_motions(manifest, slot, item, motion_names):
-    """The motions (of motion_names) the item does not have yet."""
-    have = manifest.get("items", {}).get(f"{slot}/{item}", {}).get("motions", {})
-    return [m for m in motion_names if m not in have]
+def clear_store():
+    """Remove everything but the manifest (an older store's files)."""
+    for child in RIGGED.iterdir() if RIGGED.exists() else []:
+        if child.is_dir():
+            shutil.rmtree(child)
+
+
+def is_current(manifest, key, motion):
+    """Does the item have the motion, made from the motion as it is now?"""
+    entry = manifest.get("items", {}).get(key) or {}
+    done = (entry.get("motions") or {}).get(motion)
+    want = (manifest.get("motions") or {}).get(motion, {}).get("motionHash")
+    return bool(entry.get("static")) and done is not None and want is not None and done.get("motionHash") == want
+
+
+def ready_motions(manifest, key):
+    return [m for m in manifest.get("motions", {}) if is_current(manifest, key, m)]
+
+
+def write_tracks(motions):
+    """_tracks/<motion>.json for every motion whose file is missing or was made from another version."""
+    for motion in motions.values():
+        path, h = tracks_path(motion.name), motion_hash(motion)
+        if path.exists() and json.loads(path.read_text()).get("motionHash") == h:
+            continue
+        write_json(path, {**motion_tracks(motion), "motionHash": h})
 
 
 # ---------------------------------------------------------------- rigging one item
@@ -180,23 +224,6 @@ def covers_eyes(scene, slot, item):
     return eye_cover_ratio(scene, slot, item) >= EYE_COVER_RATIO
 
 
-def fragment(lottie, owned, meta):
-    """The owned part layers of a full export + the bone layers they hang from."""
-    by_ind = {l["ind"]: l for l in lottie["layers"]}
-    keep, bones = [], {}
-    for layer in lottie["layers"]:
-        if layer["ty"] == 4 and layer["nm"] in owned:
-            keep.append(layer)
-            parent = layer.get("parent")
-            while parent is not None and parent not in bones:
-                bones[parent] = by_ind[parent]
-                parent = by_ind[parent].get("parent")
-    layers_meta = [{"nm": l["nm"], "layerKey": owned[l["nm"]][0], "band": owned[l["nm"]][1]} for l in keep]
-    return {**{k: lottie[k] for k in ("v", "fr", "ip", "op", "w", "h", "ddd")},
-            "nm": f"{meta['slot']}/{meta['item']}/{meta['motion']}", "assets": [],
-            "layers": keep + list(bones.values()), "meta": {**meta, "layers": layers_meta}}
-
-
 def item_rig(catalog, slot, item, head_box):
     """The item rigged in its scene: (scene, rig, canvas, owned {part name: (layerKey, band)})."""
     scene_path = item_scene(catalog, slot, item, head_box)
@@ -209,33 +236,56 @@ def item_rig(catalog, slot, item, head_box):
     return scene, rig, canvas, owned
 
 
-def rig_item(catalog, slot, item, motions, head_box):
-    """Write the item's fragments; returns notes (unsupported SVG features etc.)."""
+def rig_item(catalog, slot, item, need_static, motions, head_box):
+    """Write the item's static fragment (need_static) and its fragments for the motions.
+    Returns (notes, roles, covers_eyes or None, {motion: has its own fragment})."""
     scene, rig, canvas, owned = item_rig(catalog, slot, item, head_box)
     notes = [f"{k}: {', '.join(v)} ignored" for k, v in scene.get("notes", {}).items()
              if k.startswith(f"{slot}/{item}/") or (slot == "base" and k.startswith("base/"))]
     roles = {p["name"]: f"{rig.report.get(p['name'], {}).get('role')}/{rig.report.get(p['name'], {}).get('bone')}"
              for p in rig.parts if p["name"] in owned}
+    meta = {"slot": slot, "item": item}
+    if need_static:
+        static_frag = item_fragment(rig, export_lottie(rig, REST, canvas, BAKE_STEP, only=set(owned)), owned,
+                                    {**meta, "motion": "static"})
+        write_json(static_path(slot, item), static_frag)
+    else:
+        static_frag = json.loads(static_path(slot, item).read_text())
+    covers = covers_eyes(scene, slot, item) if need_static and slot == EYE_COVER_SLOT else None
+    own = {}
     for motion in motions:
-        lottie = export_lottie(rig, motion, canvas, BAKE_STEP, only=set(owned))
-        frag = fragment(lottie, owned, {"slot": slot, "item": item, "motion": motion.name})
+        names = motion_layers(rig, motion, owned, static_frag)
         path = fragment_path(slot, item, motion.name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(frag, separators=(",", ":")))
-    return notes, roles
+        if names:
+            lottie = export_lottie(rig, motion, canvas, BAKE_STEP, only=names)
+            write_json(path, item_fragment(rig, lottie, owned, {**meta, "motion": motion.name}))
+        elif path.exists():
+            path.unlink()
+        own[motion.name] = bool(names)
+    return notes, roles, covers, own
 
 
 def generate(items, motion_names=None, force=False, progress=None, catalog=None):
     """Rig items [(slot, item)] for the motions; updates the shared manifest.
-    force: make every requested motion again (overwrite); else only the missing ones.
+    Makes an item's static fragment when it has none (or force), and the motion
+    fragments that are missing or stale (or all requested, with force).
     progress(done, total, message) is called as work advances."""
     catalog = catalog or Catalog()
     motions = all_motions()
     names = motion_names or list(motions)
     manifest = load_manifest()
+    if manifest.pop("previousFormat", None) is not None:
+        clear_store()
     manifest.update({"catalogVersion": catalog.version, **store_info(motions)})
-    todo = [(s, i, names if force else missing_motions(manifest, s, i, names)) for s, i in dict.fromkeys(items)]
-    todo = [t for t in todo if t[2]]
+    write_tracks(motions)
+    todo = []
+    for slot, item in dict.fromkeys(items):
+        key = f"{slot}/{item}"
+        entry = manifest["items"].get(key, {})
+        need_static = force or not entry.get("static") or "error" in entry
+        stale = [m for m in names if force or need_static or not is_current(manifest, key, m)]
+        if need_static or stale:
+            todo.append((slot, item, need_static, stale))
     report = progress or (lambda done, total, msg: None)
     report(0, len(todo), f"{len(items)} items, {len(todo)} to rig")
     if not todo:
@@ -243,32 +293,37 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
         return manifest, []
     head_box = reference_head_box(catalog)
     failures = []
-    for n, (slot, item, item_motions) in enumerate(todo, 1):
-        started = time.time()
+    for n, (slot, item, need_static, stale) in enumerate(todo, 1):
+        started, key = time.time(), f"{slot}/{item}"
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        prev = manifest["items"].get(key, {})
         try:
             if slot == FACE_SLOT and not item.startswith(SUPPORTED_FACE_PREFIX):
                 raise ValueError("only faceexpression001-* faces are supported for now")
-            notes, roles = rig_item(catalog, slot, item, [motions[m] for m in item_motions], head_box)
-            prev = manifest["items"].get(f"{slot}/{item}", {})
-            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            motions_done = {**prev.get("motions", {}), **{m: now for m in item_motions}}
-            manifest["items"][f"{slot}/{item}"] = {
-                "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "motions": dict(sorted(motions_done.items())), "notes": notes, "roles": roles}
+            notes, roles, covers, own = rig_item(catalog, slot, item, need_static, [motions[m] for m in stale],
+                                                 head_box)
+            done = {} if need_static else dict(prev.get("motions", {}))  # a new static fragment: old ones are void
+            done.update({m: {"at": now, "own": own[m], "motionHash": manifest["motions"][m]["motionHash"]}
+                         for m in stale})
+            entry = {"static": now if need_static else prev["static"], "motions": dict(sorted(done.items())),
+                     "notes": notes, "roles": roles}
+            if slot == EYE_COVER_SLOT:
+                entry["coversEyes"] = covers if need_static else prev.get("coversEyes", False)
+            manifest["items"][key] = entry
             save_manifest(manifest)
-            report(n, len(todo), f"{slot}/{item} · 모션 {len(item_motions)}개 ({time.time() - started:.1f}s)")
+            report(n, len(todo), f"{key} · 모션 {len(stale)}개 ({time.time() - started:.1f}s)")
         except Exception as e:  # noqa: BLE001 - one bad item must not stop the rest
             failures.append((slot, item, str(e)))
-            manifest["items"][f"{slot}/{item}"] = {**manifest["items"].get(f"{slot}/{item}", {"motions": {}}), "error": str(e),
-                                                   "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            manifest["items"][key] = {**prev, "motions": prev.get("motions", {}), "error": str(e)}
             save_manifest(manifest)
-            report(n, len(todo), f"{slot}/{item} failed: {e}")
+            report(n, len(todo), f"{key} failed: {e}")
     return manifest, failures
 
 
 def delete(items, motion_names, progress=None):
     """Remove the items' fragments of the motions from the shared store (other sets
-    wearing the same items lose them too) and update the manifest."""
+    wearing the same items lose them too); an item left without motions loses its
+    static fragment and entry."""
     manifest = load_manifest()
     report = progress or (lambda done, total, msg: None)
     items = list(dict.fromkeys(items))
@@ -280,16 +335,22 @@ def delete(items, motion_names, progress=None):
             if path.exists():
                 path.unlink()
                 removed += 1
-        entry = manifest.get("items", {}).get(f"{slot}/{item}")
+        key = f"{slot}/{item}"
+        entry = manifest.get("items", {}).get(key)
         if entry:
             entry["motions"] = {m: v for m, v in entry.get("motions", {}).items() if m not in motion_names}
             if not entry["motions"]:
-                del manifest["items"][f"{slot}/{item}"]
+                del manifest["items"][key]
+                if static_path(slot, item).exists():
+                    static_path(slot, item).unlink()
         folder = RIGGED / slot / item
         if folder.exists() and not any(folder.iterdir()):
             folder.rmdir()
+        slot_dir = RIGGED / slot
+        if slot_dir.exists() and not any(slot_dir.iterdir()):
+            slot_dir.rmdir()
         save_manifest(manifest)
-        report(n, len(items), f"{slot}/{item}")
+        report(n, len(items), key)
     return removed
 
 
