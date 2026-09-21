@@ -149,6 +149,8 @@ def clear_store():
 def is_current(manifest, key, motion):
     """Does the item have the motion, made from the motion as it is now?"""
     entry = manifest.get("items", {}).get(key) or {}
+    if entry.get("error"):
+        return False
     done = (entry.get("motions") or {}).get(motion)
     want = (manifest.get("motions") or {}).get(motion, {}).get("motionHash")
     return bool(entry.get("static")) and done is not None and want is not None and done.get("motionHash") == want
@@ -282,8 +284,13 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
     for slot, item in dict.fromkeys(items):
         key = f"{slot}/{item}"
         entry = manifest["items"].get(key, {})
-        need_static = force or not entry.get("static") or "error" in entry
-        stale = [m for m in names if force or need_static or not is_current(manifest, key, m)]
+        need_static = (force or not entry.get("static") or "error" in entry
+                       or not static_path(slot, item).exists())
+        if need_static:  # the static fragment is remade: every motion the item had needs remaking too
+            stale = list(dict.fromkeys(names + [m for m in entry.get("motions", {})
+                                                if m in motions and m not in names]))
+        else:
+            stale = [m for m in names if not is_current(manifest, key, m)]
         if need_static or stale:
             todo.append((slot, item, need_static, stale))
     report = progress or (lambda done, total, msg: None)

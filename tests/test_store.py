@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -62,6 +63,37 @@ def test_delete_removes_the_item_when_no_motion_is_left(store, catalog):
     catalog_rig.delete([("top", "top002")], ["smile", "wave"])
     assert "top/top002" not in catalog_rig.load_manifest()["items"]
     assert not (store / "top" / "top002").exists()
+
+
+def test_force_regenerating_picked_motions_keeps_the_others(store, catalog):
+    catalog_rig.generate([("top", "top002")], ["smile", "wave"], catalog=catalog)
+    before = entry("top/top002")
+    time.sleep(1.1)  # so a remade motion's "at" timestamp (second precision) is guaranteed to differ
+
+    catalog_rig.generate([("top", "top002")], ["smile"], force=True, catalog=catalog)
+    manifest = catalog_rig.load_manifest()
+    after = manifest["items"]["top/top002"]
+    assert set(after["motions"]) == {"smile", "wave"}
+    assert catalog_rig.is_current(manifest, "top/top002", "smile")
+    assert catalog_rig.is_current(manifest, "top/top002", "wave")
+    assert after["motions"]["wave"]["at"] != before["motions"]["wave"]["at"]  # remade, not just kept
+
+
+def test_an_item_with_an_error_is_not_current():
+    manifest = {"motions": {"smile": {"motionHash": "h"}},
+                "items": {"top/top002": {"static": "t", "error": "boom",
+                                         "motions": {"smile": {"motionHash": "h"}}}}}
+    assert not catalog_rig.is_current(manifest, "top/top002", "smile")
+
+
+def test_a_missing_static_file_is_regenerated_without_force(store, catalog):
+    catalog_rig.generate([("top", "top002")], ["smile", "wave"], catalog=catalog)
+    catalog_rig.static_path("top", "top002").unlink()
+
+    manifest, failures = catalog_rig.generate([("top", "top002")], ["smile", "wave"], catalog=catalog)
+    assert failures == []
+    assert catalog_rig.static_path("top", "top002").exists()
+    assert "error" not in entry("top/top002")
 
 
 def test_an_old_store_is_reset(store, catalog):
