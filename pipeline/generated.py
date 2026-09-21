@@ -360,15 +360,26 @@ def drops_part(pid, eye, spots):
                       np.array(first) + np.array([eye["x"], eye["y"]]))
 
 
-def blush_lines_part(cheeks, r, count=3, length=0.55, gap=0.32, slant=25.0):
-    """Shy "///" hatching over each cheek, on the cheek bone so it rises with them."""
+def cheek_centers(eye):
+    """The cheek under each eye (where the flush and the "///" go): (x, y, eye radius) in the eye part's frame."""
+    return [(cx + (-1 if i == 0 else 1) * 0.2 * r, cy + 1.25 * r, r) for i, ((cx, cy), r) in enumerate(eye_circles(eye))]
+
+
+def blush_lines_part(eye, count=3, length=0.55, gap=0.32, slant=25.0):
+    """Shy "///" hatching over each cheek, placed from the eyes like the flush, so every
+    face of a type gets the same hatching whatever cheek blush item is worn (or none).
+    On the cheek bone so it rises with the cheeks; pivot (used when the scene has no
+    cheek blush to make that bone) between the two cheeks."""
     d = ""
-    for (cx, cy), _ in eye_circles(cheeks):
+    cheeks = cheek_centers(eye)
+    for cx, cy, r in cheeks:
         for k in range(count):
             x = cx + (k - (count - 1) / 2) * gap * r
             seg = _rotate([(x, cy - length * r / 2), (x, cy + length * r / 2)], (x, cy), slant)
             d += _poly_d(seg)
-    return write_part("blush_lines", cheeks, _stroke(d, BLUSH_LINE, 0.2 * r), "cheeks", (0, 0))
+    r = float(np.mean([c[2] for c in cheeks]))
+    pivot = (np.mean([c[0] for c in cheeks]) + eye["x"], np.mean([c[1] for c in cheeks]) + eye["y"])
+    return write_part("blush_lines", eye, _stroke(d, BLUSH_LINE, 0.2 * r), "cheeks", pivot)
 
 
 FLUSH_PINK = "#FF7A93"
@@ -379,9 +390,7 @@ def flush_part(eye, layers=5, alpha=0.16, width=1.5, height=0.8):
     the edge by stacking a few translucent ellipses (no blur in Lottie). Placed
     from the eyes, so it works whatever cheek blush item is worn."""
     markup = ""
-    for i, ((cx, cy), r) in enumerate(eye_circles(eye)):
-        side = -1 if i == 0 else 1
-        x, y = cx + side * 0.2 * r, cy + 1.25 * r
+    for x, y, r in cheek_centers(eye):
         for k in range(layers):
             f = 1 - 0.16 * k  # outer to inner
             markup += (f'<path d="{_ellipse_d(x, y, width * r * f, height * r * f)}" fill="{FLUSH_PINK}" '

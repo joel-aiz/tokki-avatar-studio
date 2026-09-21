@@ -22,9 +22,9 @@ item's bone layers from the tracks (see fragments.py).
 
 An item is rigged in a scene of the base body + face, the sample face
 (faceexpression001-01) and the item, so the rig and the generated effects
-(tears, lids, marks, ...) come out the same in every item's scene. The
-effects belong to the face expression item, except the "///" blush lines,
-which hang on the cheek blush item (facedeco). Each fragment layer carries its
+(tears, lids, marks, "///" blush lines, ...) come out the same in every item's
+scene. The effects belong to the face expression item; they are placed from the
+face (eyes, mouth), so a face looks the same whatever else is worn. Each fragment layer carries its
 layerKey and band (catalog layerBands; effects get a band that puts them where
 the full-avatar pipeline draws them), so compose() can stack any combination.
 Face items that hide the eyes (covers_eyes) are dimmed during expressions.
@@ -199,8 +199,7 @@ def owned_parts(rig, slot, item):
     for part in rig.parts:
         name = part["name"]
         if part.get("role") == "generated" or "slot" not in part:
-            owner = ("facedeco", None) if name == "blush_lines" else (FACE_SLOT, None)
-            if owner[0] != slot:
+            if slot != FACE_SLOT:  # generated effects belong to the face expression item
                 continue
             out[name] = ("effect", EFFECT_BANDS.get(name, EFFECT_DEFAULT_BAND))
         elif part["slot"] == slot and part["item"] == item:

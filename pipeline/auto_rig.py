@@ -350,10 +350,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         wink_arc = wink_arc_part(eye, parts["face"], pupil)
         ordered.insert(index_of("wink_lid"), wink_arc)
         generated += eye_marks + [wink_arc]
-        if CHEEK_PART in parts:
-            blush = blush_lines_part(parts[CHEEK_PART], r)
-            ordered.insert(index_of(CHEEK_PART), blush)  # just in front of the blush
-            generated.append(blush)
+        # "///" from the eyes: just in front of the cheek blush item, or of the flush without one
+        blush = blush_lines_part(eye)
+        ordered.insert(index_of(CHEEK_PART if CHEEK_PART in parts else "flush"), blush)
+        generated.append(blush)
         known = {b.name for b in bones}
         for g in generated:
             if g["bone"] not in known:

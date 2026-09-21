@@ -129,3 +129,18 @@ def test_compose_dims_only_eye_covering_items():
     plain, _ = fragments.compose_layers(tracks, [{**item, "coversEyes": False}], fade)
     assert dimmed[0]["ks"]["o"] == fade
     assert plain[0]["ks"]["o"] == {"a": 0, "k": 100}
+
+
+def blush_shapes(item_rigs, slot, item):
+    _, rig, canvas, _ = item_rigs(slot, item)
+    lottie = export_lottie(rig, motion_defs.shy(), canvas, only={"blush_lines"})
+    return next(l["shapes"] for l in lottie["layers"] if l["nm"] == "blush_lines")
+
+
+def test_blush_lines_belong_to_the_face_whatever_cheek_blush_is_worn(item_rigs):
+    face = item_rigs("faceexpression", "faceexpression001-01")[3]
+    assert "blush_lines" in face
+    for deco in ("facedeco001", "facedeco002"):
+        assert "blush_lines" not in item_rigs("facedeco", deco)[3]
+        assert blush_shapes(item_rigs, "facedeco", deco) == blush_shapes(item_rigs, "faceexpression",
+                                                                          "faceexpression001-01")
