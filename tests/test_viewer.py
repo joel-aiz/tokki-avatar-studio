@@ -5,6 +5,8 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -27,9 +29,19 @@ def server(store):  # noqa: F811
     env = {**os.environ, "AVATAR_RIGGED_DIR": str(store)}
     proc = subprocess.Popen([sys.executable, str(ROOT / "tools" / "studio_server.py"), "--port", str(port)],
                             cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(1.5)
+    deadline = time.time() + 20
+    while True:
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/api/manifest", timeout=1)
+            break
+        except (urllib.error.URLError, ConnectionError):
+            if time.time() > deadline or proc.poll() is not None:
+                proc.terminate()
+                raise RuntimeError("studio_server.py did not come up in time")
+            time.sleep(0.1)
     yield f"http://127.0.0.1:{port}/viewer.html"
     proc.terminate()
+    proc.wait(timeout=5)
 
 
 def lottie_web_frames(lottie, frames, out_dir):

@@ -84,9 +84,12 @@ def bone_layer(name, pivot, ind, parent_ind, tracks):
 
 # ---------------------------------------------------------------- which layers a motion changes
 def animated_bones(motion):
-    """Bones whose transform changes during the motion."""
+    """Bones whose transform differs from rest at any key (translate [0, 0], rotate 0,
+    scale [100, 100]) - a constant non-rest pose counts too, not only a changing one."""
+    def differs(track, rest):
+        return track is not None and any(not np.allclose(v, rest) for _, v in track.keys)
     return {name for name, bm in motion.bones.items()
-            if any(t is not None and not t.is_constant() for t in (bm.translate, bm.rotate, bm.scale))}
+            if differs(bm.translate, [0, 0]) or differs(bm.rotate, 0) or differs(bm.scale, [100, 100])}
 
 
 def _skin_moves(rig, part, skin, animated):
@@ -131,7 +134,7 @@ def needs_motion(rig, part, motion, static_layer):
         fills = _static_fills(static_layer.get("shapes", []), [])
         for role, (_, track) in motion.tints.items():
             source = rig.color_roles.get(role)
-            if source is None or track.is_constant():
+            if source is None or all(np.isclose(a, 0) for _, a in track.keys):  # rest amount is 0
                 continue
             rgb = hex_rgb(source)
             if any(all(abs(a - b) < 1e-3 for a, b in zip(f, rgb)) for f in fills):

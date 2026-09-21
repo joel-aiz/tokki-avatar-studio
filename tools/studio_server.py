@@ -37,6 +37,7 @@ import catalog_rig  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
 
 CATALOG_DIR = ROOT / "catalog"
+PIPELINE_DIR = ROOT / "pipeline"
 MAX_BODY = 1 << 20
 LOG_LINES = 200
 
@@ -44,6 +45,34 @@ jobs = {}                 # id -> job dict
 job_order = []            # ids, oldest first
 work = queue.Queue()
 lock = threading.Lock()
+
+store_info_lock = threading.Lock()
+_store_info_cache = {"mtime": None, "data": None}
+
+
+def pipeline_mtime():
+    """Max mtime of pipeline/*.py: changes whenever a rig or motion edit is saved."""
+    return max((p.stat().st_mtime for p in PIPELINE_DIR.glob("*.py")), default=0.0)
+
+
+def get_store_info(run=subprocess.run, mtime_fn=pipeline_mtime):
+    """catalog_rig.store_info(), from a fresh subprocess (pipeline/catalog_rig.py --store-info),
+    so edits to the rig or the motions apply without restarting the server. Cached until a
+    pipeline file's mtime changes, so a repeated /api/manifest does not re-run the pipeline."""
+    mtime = mtime_fn()
+    with store_info_lock:
+        if _store_info_cache["data"] is not None and _store_info_cache["mtime"] == mtime:
+            return _store_info_cache["data"]
+    proc = run([sys.executable, str(ROOT / "pipeline" / "catalog_rig.py"), "--store-info"],
+               cwd=str(ROOT), capture_output=True, text=True)
+    if proc.returncode != 0:
+        err = (proc.stderr or "").strip()
+        raise RuntimeError(err.splitlines()[-1] if err else f"exit {proc.returncode}")
+    data = json.loads(proc.stdout)
+    with store_info_lock:
+        _store_info_cache["mtime"] = mtime
+        _store_info_cache["data"] = data
+    return data
 
 
 def new_job(items, motions, force, label, action="generate"):
@@ -146,10 +175,10 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/api/manifest":
             manifest = catalog_rig.load_manifest()
-            manifest.update(catalog_rig.store_info())  # the motions as they are now: stale fragments show
-            for key, entry in manifest["items"].items():
+            manifest.update(get_store_info())  # the motions as they are now (a fresh subprocess):
+            for key, entry in manifest["items"].items():  # stale fragments show, even after edits
                 entry["ready"] = catalog_rig.ready_motions(manifest, key)
-            manifest["motionsNow"] = list(catalog_rig.all_motions())
+            manifest["motionsNow"] = list(manifest["motions"])
             return self.send_json(manifest)
         if path == "/api/jobs":
             with lock:

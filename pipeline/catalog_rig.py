@@ -1,4 +1,4 @@
-"""Rigged catalog items: one Lottie fragment per item per motion.
+"""Rigged catalog items: shared motion tracks, a static fragment per item, motion fragments only where needed.
 
 usage:
   .venv/bin/python pipeline/catalog_rig.py --set sets.json [--name NAME]   items of a saved set
@@ -45,7 +45,6 @@ from pathlib import Path
 import numpy as np
 
 from auto_rig import build_rig
-import fragments
 from catalog_model import FIXES, Catalog
 from catalog_scene import REFERENCE_SELECTION, write_scene
 from export_lottie import export_lottie
@@ -118,7 +117,9 @@ def fragment_path(slot, item, motion):
 
 def write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, separators=(",", ":")))
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, separators=(",", ":")))
+    tmp.replace(path)
 
 
 def load_manifest():
@@ -275,6 +276,9 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
     catalog = catalog or Catalog()
     motions = all_motions()
     names = motion_names or list(motions)
+    unknown = [n for n in names if n not in motions]
+    if unknown:
+        raise ValueError(f"unknown motions: {', '.join(unknown)}")
     manifest = load_manifest()
     if manifest.pop("previousFormat", None) is not None:
         clear_store()
@@ -440,7 +444,7 @@ def items_of_set(path, name=None, catalog=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    src = ap.add_mutually_exclusive_group(required=True)
+    src = ap.add_mutually_exclusive_group(required=False)
     src.add_argument("--set", type=Path, help="saved set(s) JSON (viewer export, one set, or a selection)")
     src.add_argument("--items", nargs="+", help="slot/item ...")
     src.add_argument("--reference", action="store_true", help="the avatar.png set")
@@ -448,7 +452,15 @@ def main():
     ap.add_argument("--motions", nargs="+", help="default: all")
     ap.add_argument("--force", action="store_true", help="regenerate items that are up to date")
     ap.add_argument("--progress-json", action="store_true", help="progress as JSON lines (for the studio server)")
+    ap.add_argument("--store-info", action="store_true",
+                    help="print store_info() as JSON and exit (no source needed)")
     args = ap.parse_args()
+
+    if args.store_info:
+        print(json.dumps(store_info()))
+        return 0
+    if not (args.set or args.items or args.reference):
+        ap.error("one of --set, --items, --reference or --store-info is required")
 
     catalog = Catalog()
     if args.set:

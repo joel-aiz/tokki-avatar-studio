@@ -3,9 +3,10 @@ from auto_rig import build_rig
 from catalog_model import Catalog
 from catalog_scene import REFERENCE_SELECTION, build_scene
 from export_lottie import export_lottie
-import catalog_rig
 import fragments
 from fragments import REST
+from motions import MOUTH_INNER
+from rig_model import BoneMotion, Motion, Track
 
 FACE_SPANS = {
     "idle": None, "talk": (0, 90), "wave": (12, 48), "smile": (10, 50), "angry": (8, 50),
@@ -64,6 +65,20 @@ def test_hair_never_needs_a_motion_fragment(item_rigs):
 def test_top_needs_one_only_when_the_arms_move(item_rigs):
     assert changed(item_rigs, "top", "top002", motion_defs.smile()) == set()
     assert changed(item_rigs, "top", "top002", motion_defs.wave()) != set()
+
+
+def test_a_constant_nonrest_bone_pose_still_needs_a_motion_fragment(item_rigs):
+    # forearm held at a constant 30 degree bend (no keyframe change): differs from rest,
+    # so the skinned top still needs its own motion fragment for it (not just a moving pose).
+    motion = Motion("constant_bend", 30, 10, bones={
+        "forearm_R": BoneMotion(rotate=Track([(0, 30), (10, 30)]))})
+    assert changed(item_rigs, "top", "top002", motion) != set()
+
+
+def test_a_constant_zero_tint_does_not_need_a_motion_fragment(item_rigs):
+    # the tint amount never leaves 0 (rest): no fill ever differs, so no fragment is needed.
+    motion = Motion("no_tint", 30, 10, tints={"mouth": (MOUTH_INNER, Track([(0, 0.0), (10, 0.0)]))})
+    assert "mouth" not in changed(item_rigs, "faceexpression", "faceexpression001-01", motion)
 
 
 def test_face_changes_only_its_expressive_layers(item_rigs):

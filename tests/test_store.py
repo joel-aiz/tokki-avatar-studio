@@ -79,6 +79,12 @@ def test_force_regenerating_picked_motions_keeps_the_others(store, catalog):
     assert after["motions"]["wave"]["at"] != before["motions"]["wave"]["at"]  # remade, not just kept
 
 
+def test_unknown_motion_names_fail_before_any_item_work(store, catalog):
+    with pytest.raises(ValueError, match="unknown motions"):
+        catalog_rig.generate([("hair", "hair001")], ["not_a_real_motion"], catalog=catalog)
+    assert catalog_rig.load_manifest()["items"] == {}  # rejected up front: no item was touched
+
+
 def test_an_item_with_an_error_is_not_current():
     manifest = {"motions": {"smile": {"motionHash": "h"}},
                 "items": {"top/top002": {"static": "t", "error": "boom",
