@@ -145,6 +145,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/api/manifest":
             manifest = catalog_rig.load_manifest()
+            for key, value in catalog_rig.store_info().items():  # an empty store has none of these yet
+                manifest.setdefault(key, value)
             manifest["motionsNow"] = list(catalog_rig.all_motions())
             return self.send_json(manifest)
         if path == "/api/jobs":

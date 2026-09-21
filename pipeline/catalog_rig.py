@@ -74,6 +74,16 @@ def motion_labels():
         return {}
 
 
+def store_info(motions=None):
+    """What the viewer needs to list and stack motions (also before anything is rigged)."""
+    motions = motions or all_motions()
+    return {"canvas": list(CANVAS),
+            "motions": {m.name: {"fps": m.fps, "frames": m.frames,
+                                 "label": list(motion_labels().get(m.name, ("", m.name)))}
+                        for m in motions.values()},
+            "effectBands": EFFECT_BANDS, "supportedFace": SUPPORTED_FACE_PREFIX}
+
+
 # ---------------------------------------------------------------- store
 def fragment_path(slot, item, motion):
     return RIGGED / slot / item / f"{motion}.json"
@@ -193,11 +203,7 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
     motions = all_motions()
     names = motion_names or list(motions)
     manifest = load_manifest()
-    manifest.update({"catalogVersion": catalog.version, "canvas": list(CANVAS),
-                     "motions": {m.name: {"fps": m.fps, "frames": m.frames,
-                                          "label": list(motion_labels().get(m.name, ("", m.name)))}
-                                 for m in motions.values()},
-                     "effectBands": EFFECT_BANDS, "supportedFace": SUPPORTED_FACE_PREFIX})
+    manifest.update({"catalogVersion": catalog.version, **store_info(motions)})
     todo = [(s, i, names if force else missing_motions(manifest, s, i, names)) for s, i in dict.fromkeys(items)]
     todo = [t for t in todo if t[2]]
     report = progress or (lambda done, total, msg: None)
