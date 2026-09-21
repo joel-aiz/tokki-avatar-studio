@@ -359,24 +359,24 @@ def drops_part(pid, eye, spots):
                       np.array(first) + np.array([eye["x"], eye["y"]]))
 
 
-def cheek_centers(eye):
-    """The cheek under each eye (where the flush goes): (x, y, eye radius) in the eye part's frame."""
-    return [(cx + (-1 if i == 0 else 1) * 0.2 * r, cy + 1.25 * r, r) for i, ((cx, cy), r) in enumerate(eye_circles(eye))]
+def cheek_centers(eye, out=0.5, down=1.3):
+    """The cheekbone under each eye, a little outward (where the flush goes):
+    (x, y, eye radius) in the eye part's frame."""
+    return [(cx + (-1 if i == 0 else 1) * out * r, cy + down * r, r) for i, ((cx, cy), r) in enumerate(eye_circles(eye))]
 
 
 FLUSH_PINK = "#FF7A93"
 
 
-def flush_part(eye, layers=5, alpha=0.24, width=1.5, height=0.8):
-    """A shy flush: a soft pink glow over each cheek under the eyes, faded out at
-    the edge by stacking a few translucent ellipses (no blur in Lottie). Placed
-    from the eyes, so it works whatever cheek blush item is worn."""
+def flush_part(eye, layers=5, alpha=0.24, radius=0.75):
+    """A shy flush: a round pink glow on each cheekbone, faded out at the edge by
+    stacking a few translucent circles (no blur in Lottie). Placed from the eyes,
+    so it works whatever cheek blush item is worn."""
     markup = ""
     for x, y, r in cheek_centers(eye):
         for k in range(layers):
             f = 1 - 0.16 * k  # outer to inner
-            markup += (f'<path d="{_ellipse_d(x, y, width * r * f, height * r * f)}" fill="{FLUSH_PINK}" '
-                       f'fill-opacity="{alpha}"/>')
+            markup += f'<path d="{_circle_d(x, y, radius * r * f)}" fill="{FLUSH_PINK}" fill-opacity="{alpha}"/>'
     return write_part("flush", eye, markup, "head", (0, 0))
 
 
