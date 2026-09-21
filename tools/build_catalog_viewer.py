@@ -6,7 +6,8 @@ Reads <catalog>/catalog.json (written by tools/fetch_catalog.py) and writes
 <catalog>/viewer-data.js with the catalog plus the text of every SVG and the
 animation JSON of every .lottie (dotLottie = zip; its first animation), so
 the viewer works from file:// without a server (browsers block fetch() there).
-PNGs stay files and are shown with <img>. lottie-web is copied next to it
+PNGs stay files and are shown with <img>. Items with an asset that was not
+downloaded are left out of the bundle, so the studio never offers them. lottie-web is copied next to it
 from tools/node_modules (installed by run.sh) for offline playback.
 """
 import argparse
@@ -31,6 +32,28 @@ def asset_paths(node, out):
             asset_paths(v, out)
     elif isinstance(node, str) and node.startswith("assets/") and node.endswith((".svg", ".lottie")):
         out.add(node)
+
+
+def drop_unavailable_items(catalog, base):
+    """Remove items with an asset that is not on disk (a download that failed keeps its URL).
+
+    The viewer then never offers them: not in the editor, the random grid or the
+    rigging jobs, and saved combinations holding one drop it on load. A slot
+    whose default item is removed loses its default. Returns "slot/item" ids.
+    """
+    dropped = []
+    for slot_key, slot in catalog.get("slots", {}).items():
+        keep = []
+        for item in slot.get("items", []):
+            files = [p for l in item.get("layers", []) for p in (l.get("assets") or {}).values()]
+            if all(p.startswith("assets/") and (base / p).exists() for p in files):
+                keep.append(item)
+            else:
+                dropped.append(f"{slot_key}/{item['id']}")
+        slot["items"] = keep
+        if slot.get("defaultItemId") is not None and not any(i["id"] == slot["defaultItemId"] for i in keep):
+            print(f"  {slot_key}: default item {slot.pop('defaultItemId')} dropped, the slot has no default")
+    return dropped
 
 
 def lottie_json(path):
@@ -69,6 +92,7 @@ def main():
 
     catalog = json.loads((base / "catalog.json").read_text())
     fixes = apply_fixes(catalog, base / "fixes.json")  # same corrections the pipeline applies
+    dropped = drop_unavailable_items(catalog, base)
     paths = set()
     asset_paths(catalog, paths)
     files, missing, mislabeled = {}, [], []
@@ -103,6 +127,8 @@ def main():
           f"({len(data) / 1e6:.1f} MB) -> {base / 'viewer-data.js'}")
     for fix in fixes:
         print(f"  fixed {fix['slot']}/{fix['item']} layer {fix['layer']}: {fix['why']}")
+    if dropped:
+        print(f"  {len(dropped)} items left out (an asset was not downloaded): {', '.join(dropped)}")
     for rel in missing:
         print(f"  missing: {rel}")
     for rel in mislabeled:
