@@ -94,6 +94,9 @@ class Motion:
     # color role (see Rig.color_roles) -> (tint hex, Track of amount 0..1). Every path
     # filled with the role's color is blended toward the tint — e.g. all skin blushes.
     tints: dict = field(default_factory=dict)
+    # (on, off) frames the expression is on (the face differs from rest); None: never (idle).
+    # compose() dims eye-covering items over this span; it does not affect the fragments.
+    face_span: tuple = None
     check_frames: list = None                  # frames rendered during verification
 
 

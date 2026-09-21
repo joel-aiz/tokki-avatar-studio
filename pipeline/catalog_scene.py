@@ -140,7 +140,7 @@ def write_scene(layers, out_dir, colors=None, extra=None):
         svg = out_dir / f"{pid}.svg"
         svg.write_text(to_svg(ps, *CANVAS))
         part = {"id": pid, "name": pid, "z": z, "x": 0.0, "y": 0.0, "width": float(CANVAS[0]),
-                "height": float(CANVAS[1]), "svg": str(svg.relative_to(ROOT)),
+                "height": float(CANVAS[1]), "svg": str(svg.relative_to(ROOT, walk_up=True)),
                 "layerKey": layer.layer_key, "slot": layer.slot, "item": layer.item, "band": layer.band}
         if layer.layer_key in LAYER_ROLES:
             part["role"], part["bone"] = LAYER_ROLES[layer.layer_key]

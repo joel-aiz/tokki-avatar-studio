@@ -81,6 +81,7 @@ def talk(fps=30, frames=90):
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (30, 4), (60, -4), (90, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (40, 7), (70, -7), (90, 0)]))
     m.check_frames = [0, 11, 29, 48, 56, 78]
+    m.face_span = (0, frames)
     return m
 
 
@@ -121,6 +122,7 @@ def smile(fps=30, frames=60):
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (11, 12), (19, -9), (27, 12), (35, -9),
                                                (43, 12), (51, -9), (frames, 0)]))
     m.check_frames = [0, 4, 7, 10, 30, 52]
+    m.face_span = (on, off)
     return m
 
 
@@ -145,6 +147,7 @@ def wave(fps=30, frames=60):
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (15, 8), (30, -6), (45, 8), (60, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (20, 14), (35, -10), (50, 12), (60, 0)]))
     m.check_frames = [0, 6, 12, 18, 24, 30, 48, 54]
+    m.face_span = (up, hold_end)
     return m
 
 
@@ -242,6 +245,7 @@ def angry(fps=30, frames=60):
     throb += [(off, [100, 100]), (off + 4, [20, 20]), (frames, [20, 20])]
     m.bones["anger"] = BoneMotion(scale=Track(throb))
     m.check_frames = [0, 5, 10, 30, 55]
+    m.face_span = (on, off)
     return m
 
 
@@ -296,6 +300,7 @@ def cry(fps=30, frames=120):
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
     m.check_frames = [0, 12, 20, 30, 40, 50, 62, 76, 100, 116]
+    m.face_span = (on, off)
     return m
 
 
@@ -337,6 +342,7 @@ def tired(fps=30, frames=90):
                      (frames, [100, 1])], [LINEAR, (0.3, 0.3, 0.6, 1.0), EASE, LINEAR, LINEAR]),
         rotate=Track([(0, 0), (40, 0), (45, 2), (49, -1.5), (50, 0), (frames, 0)]))
     m.check_frames = [0, 10, 30, 44, 50, 55, 72, 85]
+    m.face_span = (10, 80)
     return m
 
 
@@ -369,6 +375,7 @@ def nervous(fps=30, frames=60):
     m.opacity["blush_lines"] = fade(on, off, frames)
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [110, 110], [100, 100]))
     m.check_frames = [0, 8, 15, 25, 35, 52]
+    m.face_span = (on, off)
     return m
 
 
@@ -400,6 +407,7 @@ def scared(fps=30, frames=60):
                                                (off, [100, 100]), (off + 6, [100, 1]), (frames, [100, 1])]))
     slide_drop("cold_sweat", m, on + 6, frames)
     m.check_frames = [0, 4, 10, 30, 52]
+    m.face_span = (on, off)
     return m
 
 
@@ -443,6 +451,7 @@ def surprised(fps=30, frames=60):
     m.bones["exclaim"] = BoneMotion(scale=pop(2, off, frames, overshoot=135),
                                     rotate=Track([(0, 0), (10, 0), (13, -8), (16, 6), (19, -3), (22, 0), (frames, 0)]))
     m.check_frames = [0, 2, 3, 5, 20, 21, 47, 48, 55]
+    m.face_span = (on, off)
     return m
 
 
@@ -479,6 +488,7 @@ def think(fps=30, frames=90):
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (30, 5), (60, -3), (90, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (40, 8), (70, -6), (90, 0)]))
     m.check_frames = [0, 5, 14, 30, 45, 60, 85]
+    m.face_span = (on, off)
     return m
 
 
@@ -517,6 +527,7 @@ def wink(fps=30, frames=60):
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (10, 8), (20, -5), (30, 8), (40, -5), (frames, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (13, 12), (23, -8), (33, 12), (43, -8), (frames, 0)]))
     m.check_frames = [0, 3, 8, 20, 40, 52]
+    m.face_span = (on, off)
     return m
 
 
@@ -545,6 +556,7 @@ def shy(fps=30, frames=60):
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (on, 12), (26, 4), (off, 12), (frames, 0)]))
     m.check_frames = [0, 8, 20, 32, 44, 55]
+    m.face_span = (on, off)
     return m
 
 
@@ -591,6 +603,7 @@ def love(fps=30, frames=60):
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (11, 12), (19, -9), (27, 12), (35, -9), (43, 12),
                                                (51, -9), (frames, 0)]))
     m.check_frames = [0, 8, 10, 12, 14, 16, 30, 55]
+    m.face_span = (on, off)
     return m
 
 
@@ -624,6 +637,7 @@ def bored(fps=30, frames=90):
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 8, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
     m.check_frames = [0, 12, 30, 45, 61, 75]
+    m.face_span = (on, off)
     return m
 
 
@@ -659,6 +673,7 @@ def dizzy(fps=30, frames=90):
     m.bones["tail0"] = BoneMotion(rotate=Track.sampled(lambda t: 8 * env(t) * wave_at(t, 2.0), frames, 2))
     m.bones["tail1"] = BoneMotion(rotate=Track.sampled(lambda t: 10 * env(t) * wave_at(t, 2.6), frames, 2))
     m.check_frames = [0, 8, 20, 34, 50, 70, 88]
+    m.face_span = (on, off)
     return m
 
 
@@ -701,6 +716,7 @@ def sulky(fps=30, frames=90):
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
     m.check_frames = [0, 12, 30, 42, 60, 85]
+    m.face_span = (on, off)
     return m
 
 
@@ -733,6 +749,7 @@ def tease(fps=30, frames=60):
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (11, 12), (19, -9), (27, 12), (35, -9), (43, 12),
                                                (51, -9), (frames, 0)]))
     m.check_frames = [0, 8, 12, 20, 30, 45, 55]
+    m.face_span = (on, off)
     return m
 
 
