@@ -1,0 +1,23 @@
+{
+ "backitem004": {"flap_L": {"ids": ["Union"], "side": "L"}, "flap_R": {"ids": ["Union"], "side": "R"}},
+ "backitem009": {"flap_L": {"ids": ["Union_2"]}, "flap_R": {"ids": ["Union"]}},
+ "backitem010": {"flap_L": {"ids": ["Union_2"]}, "flap_R": {"ids": ["Union"]}},
+ "headwear029": {"ear_L": {"ids": ["Union", "Union_2", "Ellipse 488"], "side": "L"},
+                 "ear_R": {"ids": ["Union", "Union_2"], "side": "R"}},
+ "headwear030": {"ear_L": {"ids": ["Subtract", "Subtract_2", "Subtract_3"]}, "ear_R": {"ids": ["Ellipse 484", "Ellipse 486"]}},
+ "headwear031": {"ear_L": {"ids": ["Ellipse 571_2", "Ellipse 572_2", "Ellipse 1064"]}, "ear_R": {"ids": ["Ellipse 571", "Ellipse 572"]}},
+ "headwear032": {"ear_L": {"ids": ["Ellipse 571_2", "Ellipse 572_2", "Ellipse 1064"]}, "ear_R": {"ids": ["Ellipse 571", "Ellipse 572"]}},
+ "headwear033": {"ear_L": {"ids": ["Union", "Vector 62"], "side": "L"}, "ear_R": {"ids": ["Union", "Vector 63"], "side": "R"}},
+ "headwear034": {"ear_L": {"ids": ["Ellipse 1186", "Ellipse 1187", "Ellipse 1188"]}, "ear_R": {"ids": ["Ellipse 1184", "Ellipse 1185"]}},
+ "headwear035": {"ear_L": {"ids": ["Ellipse 485", "Ellipse 487", "Ellipse 488"]}, "ear_R": {"ids": ["Ellipse 484", "Ellipse 486"]}},
+ "headwear036": {"ear_L": {"ids": ["Ellipse 485", "Ellipse 487", "Ellipse 488"]}, "ear_R": {"ids": ["Ellipse 484", "Ellipse 486"]}},
+ "headwear037": {"ear_L": {"ids": ["Ellipse 485", "Ellipse 487", "Ellipse 488"]}, "ear_R": {"ids": ["Ellipse 484", "Ellipse 486"]}},
+ "headwear038": {"ear_L": {"ids": ["Ellipse 485", "Ellipse 487", "Ellipse 488"]}, "ear_R": {"ids": ["Ellipse 484", "Ellipse 486"]}},
+ "item005": {"spin": {"ids": ["Group 1410081752", "Group 1410081753"]}},
+ "item006": {"flash": {"ids": ["Group 1410081783", "Group 1410081752"]}},
+ "item007": {"flicker": {"ids": ["Group 1410081784"]}},
+ "item022": {"twinkle": {"ids": ["Group 1410081923", "Group 1410081920", "Group 1410081921", "Group 1410081919",
+                                  "Group 1410081910", "Group 1410081911", "Group 1410081894", "Group 1410081913",
+                                  "Group 1410081918"], "layer": "front_bddeco"}},
+ "item010": {"flicker": {"ids": ["Group 1410081793"]}}
+}
