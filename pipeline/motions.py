@@ -677,44 +677,48 @@ def dizzy(fps=30, frames=90):
 
 
 def sulky(fps=30, frames=90):
-    """3 s of sulking (references: a heavy-lidded frown; eyes shut with a pout):
+    """3 s of sulking (reference: a heavy-lidded frown):
     heavy half-closed lids with the inner corners a little low, a small closed
     "∩" pout, the eyes cast down and shifting from side to side as if avoiding a
-    look, the head tilts and sinks, a "hmph" (eyes shut, head turned further
-    away), a sigh with a puff of breath from the mouth, tail down."""
+    look, the head tilts and sinks; at the end the eyes stay open and come back
+    to stare at the middle of the screen for a moment, then a sigh with a puff
+    of breath from the mouth, and back to rest, tail down."""
     m = Motion("sulky", fps, frames)
     on, off = 10, 78
+    stare, sigh = 52, 64  # the gaze reaches the middle / the sigh starts
     m.opacity["lids"] = show(2, frames - 3, frames)
-    # heavy lids, handed over to "closed" for the hmph (34-50) and back
-    m.morphs["lids"] = {"sulky": Track([(0, 0), (on, 1), (34, 1), (38, 0), (48, 0), (53, 1), (off, 1), (frames, 0)]),
-                        "closed": Track([(0, 0), (34, 0), (38, 1), (48, 1), (53, 0), (frames, 0)])}
+    m.morphs["lids"] = {"sulky": hold(on, off, frames, 1, 0)}  # heavy lids throughout, never shut
     # eyes cast down, avoiding: the gaze shifts from one side to the other and back
-    # (quick moves, short holds), before and after the hmph
+    # (quick moves, short holds), then comes to the middle of the screen and stares
     left, right = [-5, 5], [5, 5]
     m.bones["pupils"] = BoneMotion(translate=Track(
-        [(0, [0, 0]), (on, left), (20, left), (24, right), (30, right), (34, left), (53, left), (58, left),
-         (62, right), (68, right), (72, left), (off, left), (frames, [0, 0])]))
+        [(0, [0, 0]), (on, left), (20, left), (24, right), (30, right), (34, left), (40, left), (44, right),
+         (48, right), (stare, [0, 0]), (frames, [0, 0])]))
     # a small closed pout (no teeth), pushed a little to the side
     m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)
     mouth(m, frown=hold(on, off, frames, 0.85, 0))
     m.bones["mouth"] = BoneMotion(translate=hold(on, off, frames, [-3, 1], [0, 0]))
-    # the head tilts and sinks; it turns further away with the hmph
+    # the head tilts and sinks; it straightens a little for the stare and sinks
+    # further with the breath out
     m.bones["head"] = BoneMotion(
-        rotate=Track([(0, 0), (on, 5), (34, 5), (40, 8), (48, 8), (54, 5), (off, 5), (frames, 0)]),
-        translate=hold(on, off, frames, [0, 3], [0, 0]))
-    # a sulky sigh through the hmph: breathe in, then out through the pout, a puff of
+        rotate=Track([(0, 0), (on, 5), (48, 5), (stare, 3), (off, 3), (frames, 0)]),
+        translate=Track([(0, [0, 0]), (on, [0, 3]), (sigh + 2, [0, 3]), (sigh + 10, [0, 5]), (off, [0, 4]),
+                         (frames, [0, 0])]))
+    # the sigh after the stare: breathe in, then out through the pout, a puff of
     # breath blowing out of the mouth, drifting down and fading
-    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (26, [100, 100]), (36, [100, 101.2]),
-                                              (54, [100, 98.8]), (off, [100, 99.5]), (frames, [100, 100])]))
-    m.opacity["sigh"] = Track([(0, 0), (38, 0), (40, 100), (48, 90), (56, 0), (frames, 0)], [LINEAR] * 5)
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (sigh - 4, [100, 100]), (sigh + 2, [100, 101.2]),
+                                              (sigh + 12, [100, 98.8]), (frames, [100, 100])]))
+    puff = sigh + 2
+    m.opacity["sigh"] = Track([(0, 0), (puff, 0), (puff + 2, 100), (puff + 10, 90), (puff + 18, 0), (frames, 0)],
+                              [LINEAR] * 5)
     m.bones["sigh"] = BoneMotion(
-        scale=Track([(0, [30, 30]), (38, [30, 30]), (44, [100, 100]), (56, [125, 125]), (57, [30, 30]),
-                     (frames, [30, 30])], [LINEAR, (0.2, 0.6, 0.4, 1.0), EASE, LINEAR, LINEAR]),
-        translate=Track([(0, [0, 0]), (38, [0, 0]), (56, [-6, 18]), (57, [0, 0]), (frames, [0, 0])],
+        scale=Track([(0, [30, 30]), (puff, [30, 30]), (puff + 6, [100, 100]), (puff + 18, [125, 125]),
+                     (puff + 19, [30, 30]), (frames, [30, 30])], [LINEAR, (0.2, 0.6, 0.4, 1.0), EASE, LINEAR, LINEAR]),
+        translate=Track([(0, [0, 0]), (puff, [0, 0]), (puff + 18, [-6, 18]), (puff + 19, [0, 0]), (frames, [0, 0])],
                         [LINEAR, (0.2, 0.6, 0.4, 1.0), LINEAR, LINEAR]))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
-    m.check_frames = [0, 12, 30, 42, 60, 85]
+    m.check_frames = [0, 12, 26, 42, 56, 70, 85]
     m.face_span = (on, off)
     return m
 
