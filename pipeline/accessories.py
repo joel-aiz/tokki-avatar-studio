@@ -2,7 +2,8 @@
 an animal hood's ears flicking, a wand swung with sparkles around it, nunchaku whirling, a bat
 tapped on the other hand, ripples off a glove, soap bubbles out of a toy gun, a sword swished,
 claw marks by a paw, a glint along goggles, a scouter's power reading, a halo spinning, stars
-twinkling, rain on an umbrella), over whatever motion plays.
+twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling,
+flies buzzing, steam rising), over whatever motion plays.
 
 catalog/accessory_parts.json names, per item, the SVG elements of each moving part:
   {"backitem009": {"flap_L": {"ids": ["Union_2"]}, "flap_R": {"ids": ["Union"]}}, ...}
@@ -49,15 +50,17 @@ TWINKLE_KINDS = tuple(f"twinkle_{n}" for n in range(1, 5))
 # rule -> the kinds of its shapes
 GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_KINDS, "scratch": SCRATCH_KINDS,
              "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS}
+BUZZ_KINDS, STEAM_KINDS = ("buzz_1", "buzz_2"), ("steam_1", "steam_2")
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash",
-         "spin_y") + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + SCRATCH_KINDS + GLINT_KINDS + POWER_KINDS \
+         "spin_y", "sway", "float", "jelly", "wiggle") + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + SCRATCH_KINDS + GLINT_KINDS + POWER_KINDS \
     + RAIN_KINDS + TWINKLE_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
 # the part's point nearest it (nunchaku whirled where the chain meets the stick held)
 PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bottom",
           "spin": "center", "flash": "center", "flicker": "bottom", "swing": "parent",
           "whirl": "near_parent", "tap": "parent", "slash": "parent",
-          "spin_y": "center",
+          "spin_y": "center", "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center",
+          **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS},
           **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + SCRATCH_KINDS + GLINT_KINDS
              + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS}}
 SPARKLE_FILL = "#FFE45C"
@@ -429,6 +432,22 @@ def tracks(frames):
             (o, [100, 100]), (o + 3, [70, 70]), (o + 6, [118, 118]), (o + 10, [100, 100]), (30, [100, 100])], frames),
             rotate=_repeat(([(0, 0)] if o else []) + [(o, 0), (o + 6, 12), (o + 10, 0), (30, 0)], frames))
            for k, o in zip(TWINKLE_KINDS, TWINKLE_STARTS)},
+        # a sprout / antennas swaying from their foot, once a second
+        "acc_sway": BoneMotion(rotate=Track.sampled(lambda t: 6 * wave(t, 30), frames, 1)),
+        # bobbing up and down
+        "acc_float": BoneMotion(translate=Track.sampled(lambda t: [0, -5 * wave(t, 30)], frames, 1)),
+        # squashed and stretched from its foot, twice a second
+        "acc_jelly": BoneMotion(scale=Track.sampled(lambda t: [100 + 5 * wave(t, 15), 100 - 5 * wave(t, 15)],
+                                                    frames, 1)),
+        # a small quick rock, twice a second
+        "acc_wiggle": BoneMotion(rotate=Track.sampled(lambda t: 4 * wave(t, 15), frames, 1)),
+        # flies: little loops of their own
+        "acc_buzz_1": BoneMotion(translate=Track.sampled(lambda t: [7 * wave(t, 15), 4 * wave(t, 7.5)], frames, 1)),
+        "acc_buzz_2": BoneMotion(translate=Track.sampled(lambda t: [-6 * wave(t, 10), 4 * wave(t, 5)], frames, 1)),
+        # steam: puffs rising, swelling and thinning out, in turn
+        **{f"acc_{k}": BoneMotion(translate=Track.sampled(lambda t, o=o: [0, -14 * _steam(t, o)], frames, 1),
+                                  scale=Track.sampled(lambda t, o=o: [100 + 12 * _steam(t, o)] * 2, frames, 1))
+           for k, o in zip(STEAM_KINDS, STEAM_STARTS)},
         # the scouter's readings only show and hide (opacity)
         **{f"acc_{k}": BoneMotion() for k in POWER_KINDS},
         # raindrops falling onto the canopy in turn
@@ -439,7 +458,13 @@ def tracks(frames):
 
 RIPPLE_LIFE, RIPPLE_STARTS = 14, (0, 15)
 BUBBLE_LIFE, BUBBLE_STARTS = 22, (0, 7, 15, 22)
-TWINKLE_STARTS = (0, 15, 7, 20)  # each twinkle (10 frames) within the period
+TWINKLE_STARTS = (0, 15, 7, 20)
+STEAM_STARTS = (0, 15)
+
+
+def _steam(t, start):
+    """How far a steam puff has risen, 0..1 over a period."""
+    return ((t - start) % PERIOD) / PERIOD  # each twinkle (10 frames) within the period
 RAIN_LIFE, RAIN_STARTS = 9, (0, 12, 6, 18, 24)
 POWER_ON, POWER_STEP, POWER_BLINKS = 4, 5, ((24, 28), (31, 35), (38, 42))  # once a motion
 
@@ -488,7 +513,10 @@ def opacity(frames):
                for k, o in zip(BUBBLE_KINDS, BUBBLE_STARTS)},
             "acc_scratch_1": _repeat([(0, 0), (2, 100), (10, 100), (16, 0), (30, 0)], frames),
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _rain(t, o)[1], frames, 1) for k, o in zip(RAIN_KINDS, RAIN_STARTS)},
-            **{f"acc_{k}": _power(n, frames) for n, k in enumerate(POWER_KINDS, 1)}}
+            **{f"acc_{k}": _power(n, frames) for n, k in enumerate(POWER_KINDS, 1)},
+            # a puff shows, then thins out as it rises
+            **{f"acc_{k}": Track.sampled(lambda t, o=o: 85 * min(_steam(t, o) / 0.2, 1) * (1 - _steam(t, o)),
+                                         frames, 1) for k, o in zip(STEAM_KINDS, STEAM_STARTS)}}
 
 
 def accessory_motion(frames):

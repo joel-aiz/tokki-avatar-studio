@@ -189,6 +189,10 @@ ACCESSORIES = {
     ("headitem", "headitem003"): ("headitem", ["spin_y"]),
     ("headitem", "headitem014"): ("headitem", list(__import__("accessories").TWINKLE_KINDS)),
     ("headitem", "headitem008"): ("headitem", list(__import__("accessories").RAIN_KINDS)),
+    ("headitem", "headitem010"): ("headitem", ["sway"]), ("headitem", "headitem012"): ("headitem", ["float"]),
+    ("headwear", "headwear002"): ("head", ["buzz_1", "buzz_2"]), ("headwear", "headwear006"): ("head", ["steam_1", "steam_2"]),
+    ("bditem", "backitem014"): ("root", ["wiggle"]), ("bddeco", "Item033"): ("prop", ["jelly"]),
+    ("bddeco", "item023"): ("prop", ["spin"]), ("bddeco", "item012"): ("prop", list(__import__("accessories").SPARKLE_KINDS)),
     ("bddeco", "item010"): ("prop", ["flicker"]),
 }
 
@@ -200,7 +204,7 @@ def test_accessory_parts_ride_on_their_own_bones(item_rigs):
         riding = {rig.report[n]["bone"] for n in owned if rig.report[n]["role"] == "accessory"}
         assert riding == {f"acc_{k}" for k in kinds}, item
         for k in kinds:
-            want = "acc_swing" if k.startswith("sparkle") else parent  # sparkles ride on the swung wand
+            want = "acc_swing" if item == "item022" and k.startswith("sparkle") else parent  # the wand's ride on it
             assert rig.bones[f"acc_{k}"].parent.startswith(want), (item, k, rig.bones[f"acc_{k}"].parent)
         moving = {n for n in owned if rig.report[n]["role"] == "accessory"}
         assert changed(item_rigs, slot, item, motion_defs.wave()) & moving == set(), item  # one piece each: no fragments

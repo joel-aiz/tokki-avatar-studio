@@ -9,13 +9,13 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 32
+    assert len(config) == 51
     assert acc.errors(config, catalog) == []
 
 
 def test_errors_catch_bad_entries(catalog):
     bad = {"nope001": {"spin": {"ids": ["x"]}},
-           "item007": {"wiggle": {"ids": ["Group 1410081784"]}},
+           "item007": {"wobble": {"ids": ["Group 1410081784"]}},
            "item010": {"flicker": {"ids": ["No Such Id"]}},
            "backitem004": {"flap_L": {"ids": ["Union"], "side": "middle"}}}
     assert len(acc.errors(bad, catalog)) == 4
@@ -54,7 +54,7 @@ def test_pivots():
 
 
 ONCE = {"ear_L", "ear_R"}  # once per motion, not every 30 frames
-STREAM = set(acc.BUBBLE_KINDS + acc.RAIN_KINDS)  # a steady stream: some are on their way at frame 0
+STREAM = set(acc.BUBBLE_KINDS + acc.RAIN_KINDS + acc.STEAM_KINDS)  # a steady stream: some are on their way at frame 0
 
 
 def test_tracks_loop_every_30_frames_and_start_at_rest():
