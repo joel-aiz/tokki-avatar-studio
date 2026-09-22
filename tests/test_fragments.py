@@ -184,6 +184,11 @@ ACCESSORIES = {
     ("bddeco", "item021"): ("prop_R", ["tap"]),
     **{("bddeco", f"item0{n}"): ("prop", list(__import__("accessories").BUBBLE_KINDS)) for n in (24, 25, 26, 27)},
     ("bddeco", "item020"): ("prop", ["slash"]), ("bddeco", "item019"): ("prop", ["scratch_1"]),
+    ("faceitem", "faceitem012"): ("head", ["glint_1"]),
+    ("faceitem", "faceitem015"): ("head", list(__import__("accessories").POWER_KINDS)),
+    ("headitem", "headitem003"): ("headitem", ["spin_y"]),
+    ("headitem", "headitem014"): ("headitem", list(__import__("accessories").TWINKLE_KINDS)),
+    ("headitem", "headitem008"): ("headitem", list(__import__("accessories").RAIN_KINDS)),
     ("bddeco", "item010"): ("prop", ["flicker"]),
 }
 

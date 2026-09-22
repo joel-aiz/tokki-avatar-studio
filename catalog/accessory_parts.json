@@ -27,5 +27,11 @@
  "item026": {"bubble": {"layer": "front_bddeco"}},
  "item027": {"bubble": {"layer": "front_bddeco"}},
  "item020": {"slash": {"ids": ["item020", "item020_back"]}},
- "item019": {"scratch": {"layer": "front_bddeco", "of": ["Union"], "from": ["Union_2"], "hand": "L"}}
+ "item019": {"scratch": {"layer": "front_bddeco", "of": ["Union"], "from": ["Union_2"], "hand": "L"}},
+ "faceitem012": {"glint": {"layer": "faceitem", "of": ["Rectangle 42962"]}},
+ "faceitem015": {"power": {"layer": "faceitem", "of": ["faceitem"]}},
+ "headitem003": {"spin_y": {"ids": ["headitem003"]}},
+ "headitem014": {"twinkle_1": {"ids": ["headitem014"], "piece": 1}, "twinkle_2": {"ids": ["headitem014"], "piece": 2},
+                 "twinkle_3": {"ids": ["headitem014"], "piece": 3}, "twinkle_4": {"ids": ["headitem014"], "piece": 4}},
+ "headitem008": {"rain": {"layer": "headitem", "of": ["headitem_2"]}}
 }

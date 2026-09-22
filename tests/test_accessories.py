@@ -9,7 +9,7 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 27
+    assert len(config) == 32
     assert acc.errors(config, catalog) == []
 
 
@@ -54,7 +54,7 @@ def test_pivots():
 
 
 ONCE = {"ear_L", "ear_R"}  # once per motion, not every 30 frames
-STREAM = set(acc.BUBBLE_KINDS)  # a steady stream: some are on their way at frame 0
+STREAM = set(acc.BUBBLE_KINDS + acc.RAIN_KINDS)  # a steady stream: some are on their way at frame 0
 
 
 def test_tracks_loop_every_30_frames_and_start_at_rest():
@@ -82,6 +82,8 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
         at0 = track.value(0)
         assert (name.removeprefix("acc_") in STREAM or at0 == 0) and all(
             np.isclose(track.value(t), at0) for t in (30, 60, 90, 120)), name
+    shown = [[t for t in range(60) if m.opacity[f"acc_{k}"].value(t) > 0] for k in acc.POWER_KINDS]
+    assert all(a[-1] < b[0] for a, b in zip(shown, shown[1:])) and not any(t > 45 for ts in shown for t in ts)
     left, right = (max(range(60), key=lambda t: abs(m.bones[f"acc_ear_{s}"].rotate.value(t))) for s in "LR")
     assert left < right  # one ear, then the other
     assert max(m.opacity["acc_ripple_1"].value(t) for t in range(15)) > 0

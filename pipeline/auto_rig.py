@@ -318,6 +318,12 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                                     body_mask, parts[BODY_PART]["z"]) == "prop":
                 own = hand_bone(mask)
             parent = own or accessories.SLOT_PARENT.get(slot, "root")
+            if parent not in {b.name for b in bones}:  # a headitem that all moves: its bone from all of it
+                whole = np.logical_or.reduce([part_mask(parts[n], canvas, threshold=FAINT_THRESHOLD)
+                                              for (s, i, _), ns in acc_parts.items() if (s, i) == (slot, item)
+                                              for n in ns])
+                hb = bbox(whole)
+                bones.append(Bone(parent, ((hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2), "head"))
             parent_pivot = np.asarray(next(b.pivot for b in bones if b.name == parent), float)
             if accessories.PIVOTS[kind] == "parent":
                 pivot = parent_pivot
