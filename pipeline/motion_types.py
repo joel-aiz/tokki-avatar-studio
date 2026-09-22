@@ -1,0 +1,140 @@
+"""Motion types: the motions of special items whose body is not a person's.
+
+A combination wearing a special item (spitem001 toilet, spitem003 cat, ...) cannot follow a
+person's joints: its motions are the person's motions in a version for its motion type.
+
+  human   a person (no special item): the motions as they are
+  tub     a body moving as one piece, no arms or legs (toilet, cone)
+  animal  a body moving as one piece with a tail of its own (cat)
+
+A type version changes only bone tracks: the face (morphs), opacity and tints stay the
+person's, so every item's stored fragments serve every type and only the bone tracks differ
+(catalog_rig writes _tracks/<motion>@<type>.json). By default a version leaves out the arm
+and hand-prop tracks; the motions whose point is the arms have a version of their own that
+says it with the whole body (root) and the head. tub and animal share them for now.
+
+catalog/motion_types.json assigns a type to each special item ({"spitem001": "tub", ...});
+a special item without one moves as DEFAULT.
+"""
+import dataclasses
+import json
+import os
+import re
+from pathlib import Path
+
+from motions import hold, jitter
+from rig_model import BoneMotion, Track
+
+ROOT = Path(__file__).resolve().parent.parent
+MOTION_TYPES = Path(os.environ.get("AVATAR_MOTION_TYPES") or ROOT / "catalog" / "motion_types.json")
+SPITEM_SLOT = "spitem"
+TYPES = {"human": "사람", "tub": "통형", "animal": "동물형"}
+DEFAULT = "tub"
+ARM_BONE = re.compile(r"(upperarm|forearm)_[LR]$|prop\d*_[LR]$")
+
+
+def strip_arms(motion):
+    """The motion without its arm and hand-prop tracks."""
+    return dataclasses.replace(motion, bones={n: b for n, b in motion.bones.items() if not ARM_BONE.match(n)})
+
+
+def _with(motion, **bones):
+    """The motion with these bones' tracks replaced (a BoneMotion each)."""
+    return dataclasses.replace(motion, bones={**motion.bones, **bones})
+
+
+def wave(m):
+    """An arm up and waving -> the body sways from side to side on its feet, a small hop in."""
+    f, up, end = m.frames, 12, 48
+    sway = [(0, 0), (up, 5)] + [(t, -5 if i % 2 == 0 else 5) for i, t in enumerate(range(up + 6, end, 6))]
+    return _with(m, root=BoneMotion(
+        rotate=Track(sway + [(end, 0), (f, 0)]),
+        translate=Track([(0, [0, 0]), (6, [0, -8]), (up, [0, 0]), (f, [0, 0])]),
+        scale=Track([(0, [100, 100]), (up, [102, 98]), (up + 4, [100, 100]), (f, [100, 100])])))
+
+
+def think(m):
+    """A hand to the chin -> the body leans to one side and the head tilts further, held."""
+    f, on, off = m.frames, 10, 78
+    head = m.bones.get("head") or BoneMotion()
+    return _with(m, root=BoneMotion(rotate=hold(on, off, f, 4, 0)),
+                 head=BoneMotion(rotate=Track([(0, 0), (on, 9), (40, 8), (60, 11), (off, 9), (f, 0)]),
+                                 translate=head.translate))
+
+
+def surprised(m):
+    """Both arms flung up -> a bigger jump, the body stretching up and landing squashed."""
+    snap = (0.2, 0.0, 0.2, 1.0)
+    return _with(m, root=BoneMotion(
+        translate=Track([(0, [0, 0]), (4, [0, -16]), (9, [0, 0]), (m.frames, [0, 0])],
+                        [snap, (0.5, 0.0, 1.0, 1.0), (0.55, 0.0, 0.45, 1.0)]),
+        scale=Track([(0, [100, 100]), (4, [96, 108]), (9, [105, 94]), (14, [100, 100]), (m.frames, [100, 100])])))
+
+
+def scared(m):
+    """An arm raised in fright -> the body cowers (squashed down) and trembles."""
+    f, on, off = m.frames, 6, 50
+    root = m.bones.get("root") or BoneMotion()
+    return _with(m, root=BoneMotion(translate=root.translate, rotate=root.rotate,
+                                    scale=hold(on, off, f, [104, 93], [100, 100])))
+
+
+def angry(m):
+    """A hammer brandished -> stronger trembling, the body puffed up."""
+    f, on, off = m.frames, 8, 50
+    return _with(m, root=BoneMotion(translate=jitter(on + 4, off - 4, f, 2.2),
+                                    scale=hold(on, off, f, [105, 105], [100, 100])))
+
+
+DEDICATED = {"wave": wave, "think": think, "surprised": surprised, "scared": scared, "angry": angry}
+
+
+def variant(motion, motion_type):
+    """The motion's version for a motion type (the motion itself for human)."""
+    if motion_type == "human":
+        return motion
+    base = strip_arms(motion)
+    make = DEDICATED.get(motion.name)
+    return make(base) if make else base
+
+
+def variants_of(motion):
+    """{type: version} for every motion type but human."""
+    return {t: variant(motion, t) for t in TYPES if t != "human"}
+
+
+def load(path=None):
+    path = Path(path or MOTION_TYPES)
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def save(config, path=None):
+    path = Path(path or MOTION_TYPES)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(config, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
+    tmp.replace(path)
+
+
+def errors(config, catalog):
+    """What is wrong with the assignments (empty: nothing)."""
+    if not isinstance(config, dict):
+        return ["motion_types.json must hold a JSON object"]
+    choices = ", ".join(t for t in TYPES if t != "human")
+    msgs = []
+    for item, t in config.items():
+        if not catalog.item(SPITEM_SLOT, item):
+            msgs.append(f"{item!r} is not a special item")
+        elif t not in TYPES or t == "human":
+            msgs.append(f"{item}: {t!r} is not a special item's motion type ({choices})")
+    return msgs
+
+
+def type_of_selection(catalog, selection, config=None):
+    """(motion type, special item or None, assigned in the file?) of a combination."""
+    item = catalog.selected(SPITEM_SLOT, selection)
+    if not item or not catalog.item(SPITEM_SLOT, item):
+        return "human", None, False
+    config = load() if config is None else config
+    t = config.get(item)
+    return (t, item, True) if t in TYPES and t != "human" else (DEFAULT, item, False)

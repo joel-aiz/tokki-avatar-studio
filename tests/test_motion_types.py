@@ -1,0 +1,56 @@
+from pathlib import Path
+
+import motion_types as mt
+import motions as motion_defs
+
+ARM = ("upperarm_L", "upperarm_R", "forearm_L", "forearm_R")
+
+
+def all_motions():
+    return [make() for make in motion_defs.ALL]
+
+
+def test_a_type_version_changes_only_bones():
+    for m in all_motions():
+        for t in ("tub", "animal"):
+            v = mt.variant(m, t)
+            for f in ("name", "fps", "frames", "morphs", "opacity", "tints", "face_span"):
+                assert getattr(v, f) == getattr(m, f), (m.name, t, f)
+
+
+def test_type_versions_have_no_arm_or_prop_tracks():
+    for m in all_motions():
+        v = mt.variant(m, "tub")
+        assert not [b for b in v.bones if b in ARM or b.startswith("prop")], m.name
+
+
+def test_dedicated_versions_differ_from_the_plain_rule():
+    for m in all_motions():
+        if m.name in mt.DEDICATED:
+            assert mt.variant(m, "tub").bones != mt.strip_arms(m).bones, m.name
+    assert set(mt.DEDICATED) == {"wave", "think", "surprised", "scared", "angry"}
+
+
+def test_human_is_the_motion_itself():
+    m = motion_defs.wave()
+    assert mt.variant(m, "human") is m
+    assert set(mt.variants_of(m)) == {"tub", "animal"}
+
+
+def test_assignments_and_selection_types(catalog, tmp_path):
+    path = tmp_path / "motion_types.json"
+    assert mt.load(path) == {}
+    mt.save({"spitem003": "animal"}, path)
+    config = mt.load(path)
+    sp = {"faceexpression": "faceexpression001-01"}
+    assert mt.type_of_selection(catalog, sp, config) == ("human", None, False)
+    assert mt.type_of_selection(catalog, {**sp, "spitem": "spitem003"}, config) == ("animal", "spitem003", True)
+    assert mt.type_of_selection(catalog, {**sp, "spitem": "spitem001"}, config) == ("tub", "spitem001", False)
+    assert mt.errors({"spitem003": "animal"}, catalog) == []
+    assert len(mt.errors({"spitem999": "tub", "spitem001": "human", "spitem002": "wing"}, catalog)) == 3
+
+
+def test_the_studio_file_assigns_the_known_special_items(catalog):
+    real = mt.load(Path(__file__).resolve().parent.parent / "catalog" / "motion_types.json")
+    assert real == {"spitem001": "tub", "spitem002": "tub", "spitem003": "animal"}
+    assert mt.errors(real, catalog) == []

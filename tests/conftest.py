@@ -35,6 +35,11 @@ def item_rigs(catalog, head_box):
 
 @pytest.fixture(autouse=True, scope="session")
 def isolated_studio_files(tmp_path_factory):
-    """Studio servers started by tests never touch the studio's own saved sets (sets/)."""
+    """Tests and the studio servers they start never touch the studio's own files."""
     os.environ["AVATAR_SETS_DIR"] = str(tmp_path_factory.mktemp("sets"))
+    # nor catalog/motion_types.json: an empty assignment file of their own
+    import motion_types
+    path = tmp_path_factory.mktemp("mtypes") / "motion_types.json"
+    os.environ["AVATAR_MOTION_TYPES"] = str(path)
+    motion_types.MOTION_TYPES = path
     yield
