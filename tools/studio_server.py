@@ -20,6 +20,9 @@ API (JSON)
   GET  /api/sets              {"sets": [...]}: the saved sets (sets/<id>.json), oldest first
   PUT  /api/sets/<id>         {"name", "createdAt", "catalogVersion", "selection"} -> written to sets/<id>.json
   DELETE /api/sets/<id>       -> {"deleted": bool}
+  GET  /api/motion-types      {"types": {id: name}, "default", "assigned": {special item: type}}
+                              (also in /api/manifest as "motionTypes")
+  PUT  /api/motion-types/<id> {"type"}: a special item's motion type -> catalog/motion_types.json
 """
 import argparse
 import json
@@ -40,6 +43,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 import catalog_rig  # noqa: E402
+import motion_types  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
 
 CATALOG_DIR = ROOT / "catalog"
@@ -58,6 +62,7 @@ lock = threading.Lock()
 store_info_lock = threading.Lock()
 _store_info_cache = {"mtime": None, "data": None}
 sets_lock = threading.Lock()
+motion_types_lock = threading.Lock()
 
 
 # ---------------------------------------------------------------- saved sets: sets/<id>.json
@@ -109,6 +114,26 @@ def delete_set(set_id):
             return False
         path.unlink()
         return True
+
+
+# ---------------------------------------------------------------- motion types (special items)
+def motion_types_info():
+    return {"types": motion_types.TYPES, "default": motion_types.DEFAULT, "assigned": motion_types.load()}
+
+
+def save_motion_type(item, body, catalog=None):
+    """(status, payload) of PUT /api/motion-types/<item>: {"type"} -> catalog/motion_types.json."""
+    catalog = catalog or Catalog()
+    if not catalog.item(motion_types.SPITEM_SLOT, item):
+        return HTTPStatus.NOT_FOUND, {"error": f"{item} is not a special item"}
+    t = body.get("type") if isinstance(body, dict) else None
+    with motion_types_lock:
+        config = {**motion_types.load(), item: t}
+        errs = motion_types.errors(config, catalog)
+        if errs:
+            return HTTPStatus.BAD_REQUEST, {"error": "; ".join(errs)}
+        motion_types.save(config)
+    return HTTPStatus.OK, motion_types_info()
 
 
 def pipeline_mtime():
@@ -240,6 +265,7 @@ class Handler(SimpleHTTPRequestHandler):
             for key, entry in manifest["items"].items():  # stale fragments show, even after edits
                 entry["ready"] = catalog_rig.ready_motions(manifest, key)
             manifest["motionsNow"] = list(manifest["motions"])
+            manifest["motionTypes"] = motion_types_info()  # read each time: the studio changes it
             return self.send_json(manifest)
         if path == "/api/jobs":
             with lock:
@@ -250,6 +276,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(job) if job else self.send_json({"error": "no such job"}, HTTPStatus.NOT_FOUND)
         if path == "/api/sets":
             return self.send_json({"sets": list_sets()})
+        if path == "/api/motion-types":
+            return self.send_json(motion_types_info())
         if path.startswith("/api/"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         return super().do_GET()
@@ -275,7 +303,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_PUT(self):
         path = self.path.split("?", 1)[0]
-        if not path.startswith("/api/sets/"):
+        if not path.startswith(("/api/sets/", "/api/motion-types/")):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
@@ -284,6 +312,9 @@ class Handler(SimpleHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
         except json.JSONDecodeError as e:
             return self.send_json({"error": str(e), "errors": []}, HTTPStatus.BAD_REQUEST)
+        if path.startswith("/api/motion-types/"):
+            status, payload = save_motion_type(unquote(path[len("/api/motion-types/"):]), body)
+            return self.send_json(payload, status)
         try:
             return self.send_json(save_set(unquote(path[len("/api/sets/"):]), body))
         except ValueError as e:

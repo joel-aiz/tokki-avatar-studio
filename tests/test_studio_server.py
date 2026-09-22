@@ -94,3 +94,17 @@ def test_sets_reject_bad_ids_and_selections(tmp_path, monkeypatch):
     (tmp_path / "sets" / "broken.json").write_text("{nope")
     assert studio_server.list_sets() == []
 
+
+
+def test_motion_type_api_validates_and_writes(tmp_path, monkeypatch):
+    import motion_types
+    path = tmp_path / "motion_types.json"
+    monkeypatch.setattr(motion_types, "MOTION_TYPES", path)
+    info = studio_server.motion_types_info()
+    assert info["types"] == {"human": "사람", "tub": "통형", "animal": "동물형"} and info["default"] == "tub"
+    assert studio_server.save_motion_type("spitem003", {"type": "animal"})[0] == 200
+    assert motion_types.load(path) == {"spitem003": "animal"}
+    assert studio_server.save_motion_type("spitem003", {"type": "human"})[0] == 400
+    assert studio_server.save_motion_type("hair001", {"type": "tub"})[0] == 404
+    assert studio_server.save_motion_type("spitem001", "tub")[0] == 400
+    assert studio_server.motion_types_info()["assigned"] == {"spitem003": "animal"}
