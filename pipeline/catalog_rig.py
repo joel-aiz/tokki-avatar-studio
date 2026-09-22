@@ -50,7 +50,7 @@ from auto_rig import build_rig
 import motion_types
 from catalog_model import FIXES, Catalog
 from catalog_scene import REFERENCE_SELECTION, write_scene
-from export_lottie import export_lottie
+from export_lottie import export_lottie, track_prop
 from fragments import EYE_COVER_FADE, REST, compose_layers, eye_cover_opacity, item_fragment, \
     motion_hash, motion_layers, motion_tracks
 from raster import part_mask
@@ -190,7 +190,8 @@ def write_tracks(motions):
     motion = accessory_motion(motions)
     path, h = accessory_tracks_path(), motion_hash(motion)
     if not (path.exists() and json.loads(path.read_text()).get("motionHash") == h):
-        write_json(path, {**motion_tracks(motion), "motionHash": h})
+        write_json(path, {**motion_tracks(motion), "motionHash": h,
+                          "boneOpacity": {b: track_prop(t, 1, lambda v: [v], 100) for b, t in motion.opacity.items()}})
 
 
 # ---------------------------------------------------------------- rigging one item
@@ -422,7 +423,9 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
     tracks = json.loads(path.read_text())
     acc_path = accessory_tracks_path()
     if acc_path.exists():  # the accessories' secondary motions, where the motion does not move those bones itself
-        tracks["bones"] = {**json.loads(acc_path.read_text())["bones"], **tracks["bones"]}
+        acc = json.loads(acc_path.read_text())
+        tracks["boneOpacity"] = {b: o for b, o in acc.get("boneOpacity", {}).items() if b not in tracks["bones"]}
+        tracks["bones"] = {**acc["bones"], **tracks["bones"]}
     visible = {}  # (slot, item) -> visible layerKeys
     for layer in catalog.layers(selection):
         visible.setdefault((layer.slot, layer.item), set()).add(layer.layer_key)

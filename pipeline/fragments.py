@@ -231,7 +231,10 @@ def compose_layers(tracks, items, fade=None):
             layer = json.loads(json.dumps(layers[nm]))
             layer["ind"] = next_ind
             next_ind += 1
-            layer["parent"] = bone_ind[layer.pop("parentBone")]
+            bone = layer.pop("parentBone")
+            layer["parent"] = bone_ind[bone]
+            if bone in tracks.get("boneOpacity", {}):  # an accessory that fades (accessories.opacity)
+                layer["ks"]["o"] = json.loads(json.dumps(tracks["boneOpacity"][bone]))
             layer["ip"], layer["op"] = 0, tracks["op"]
             if fade is not None and it.get("coversEyes"):
                 layer["ks"]["o"] = json.loads(json.dumps(fade))

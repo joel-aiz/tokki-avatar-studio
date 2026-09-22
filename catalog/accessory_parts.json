@@ -18,5 +18,8 @@
  "item007": {"flicker": {"ids": ["Group 1410081784"]}},
  "item022": {"swing": {"ids": ["item022", "item022_back"]},
              "sparkle": {"around": "swing", "layer": "front_bddeco"}},
- "item010": {"flicker": {"ids": ["Group 1410081793"]}}
+ "item010": {"flicker": {"ids": ["Group 1410081793"]}},
+ "item017": {"whirl": {"ids": ["Vector 409", "Rectangle 43134", "Vector 410", "Vector 410_2"]}},
+ "item001": {"ripple": {"layer": "front_bddeco", "from": ["Union_2"]}},
+ "item021": {"tap": {"ids": ["item021"], "hand": "R"}}
 }

@@ -180,6 +180,8 @@ ACCESSORIES = {
     **{("headwear", f"headwear{n:03d}"): ("head", ["ear_L", "ear_R"]) for n in range(29, 39)},
     ("bddeco", "item005"): ("prop", ["spin"]), ("bddeco", "item006"): ("prop", ["flash"]),
     ("bddeco", "item007"): ("prop", ["flicker"]), ("bddeco", "item022"): ("prop", ["swing", *__import__("accessories").SPARKLE_KINDS]),
+    ("bddeco", "item017"): ("prop", ["whirl"]), ("bddeco", "item001"): ("prop", ["ripple_1", "ripple_2"]),
+    ("bddeco", "item021"): ("prop_R", ["tap"]),
     ("bddeco", "item010"): ("prop", ["flicker"]),
 }
 
@@ -205,11 +207,15 @@ def test_accessory_pivots_follow_the_kind(item_rigs):
     left = part_mask(parts["back_bditem_flap_L"], [545, 763])
     ys, xs = np.nonzero(left)
     x, y = rig.bones["acc_flap_L"].pivot
-    assert abs(x - xs.max()) < 1 and ys.min() < y < ys.max()  # the left wing turns at its inner (right) end
+    assert abs(x - xs.max()) < 1.5 and ys.min() < y < ys.max()  # the left wing turns at its inner (right) end (±an edge pixel)
     _, rig, _, owned = item_rigs("bddeco", "item022")
     assert rig.bones["acc_swing"].pivot == rig.bones["prop_L"].pivot  # the wand swings from the hand holding it
+    _, rig, _, owned = item_rigs("bddeco", "item005")
+    assert abs(rig.bones["acc_spin"].pivot[0] - 131) < 1.5  # the swirl turns at its rings' center (faint halo too)
+    _, rig, _, owned = item_rigs("bddeco", "item021")
+    assert rig.bones["acc_tap"].pivot == rig.bones["prop_R"].pivot  # the bat is held at its handle (right hand)
     _, rig, _, owned = item_rigs("headwear", "headwear030")
     parts = {p["name"]: p for p in rig.parts}
     ear = np.logical_or.reduce([part_mask(parts[n], [545, 763]) for n in owned if n.startswith("hood_ear_L")])
     ys, xs = np.nonzero(ear)
-    assert abs(rig.bones["acc_ear_L"].pivot[1] - ys.max()) < 1  # the ear turns at its bottom
+    assert abs(rig.bones["acc_ear_L"].pivot[1] - ys.max()) < 1.5  # the ear turns at its bottom

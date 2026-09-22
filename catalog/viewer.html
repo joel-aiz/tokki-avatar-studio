@@ -940,7 +940,8 @@
     return out;
   }
   // accessories with a secondary motion (manifest "accessories": item -> kinds, from the studio server)
-  const ACCESSORY_KINDS = { flap: "날개 파닥임", ear: "귀 까딱임", spin: "회전", flash: "번쩍임", flicker: "일렁임", swing: "흔들기", sparkle: "반짝이" };
+  const ACCESSORY_KINDS = { flap: "날개 파닥임", ear: "귀 까딱임", spin: "회전", flash: "번쩍임", flicker: "일렁임", swing: "흔들기", sparkle: "반짝이",
+                           whirl: "돌리기", tap: "탁탁 치기", ripple: "물결" };
   function accessoryMotionText(item) {
     const kinds = manifest?.accessories?.[item];
     if (!kinds?.length) return "";
@@ -1037,7 +1038,10 @@
     if (!tracks) return { data: null, missing: [trackFile], background: r.background };
     // accessories' secondary motions (_tracks/_accessory.json): for acc_* bones the motion does not move
     const acc = manifest.accessoryHash ? await loadJson("_tracks/_accessory.json", manifest.accessoryHash) : null;
-    if (acc) tracks = { ...tracks, bones: { ...acc.bones, ...tracks.bones } };
+    if (acc) {
+      const boneOpacity = Object.fromEntries(Object.entries(acc.boneOpacity || {}).filter(([b]) => !(b in tracks.bones)));
+      tracks = { ...tracks, bones: { ...acc.bones, ...tracks.bones }, boneOpacity };
+    }
     const loaded = await Promise.all(items.map(async ([slot, item]) => {
       const e = manifest.items?.[`${slot}/${item}`];
       if (!e || !(e.ready || []).includes(motionName)) return null;
@@ -1074,6 +1078,7 @@
         const layer = structuredClone(layers.get(nm));
         layer.ind = nextInd++;
         layer.parent = boneInd[layer.parentBone];
+        if (tracks.boneOpacity?.[layer.parentBone]) layer.ks.o = structuredClone(tracks.boneOpacity[layer.parentBone]);
         delete layer.parentBone;
         layer.ip = 0;
         layer.op = tracks.op;

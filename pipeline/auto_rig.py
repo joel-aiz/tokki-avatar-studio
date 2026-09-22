@@ -267,11 +267,11 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
 
     props_per_hand = {}
 
-    def hand_bone(mask):
-        """A new bone on the hand nearest the shape (a prop held in it)."""
+    def hand_bone(mask, side=None):
+        """A new bone on the hand nearest the shape, or on `side` (a prop held in it)."""
         ys, xs = np.nonzero(mask)
         pix = np.c_[xs, ys]
-        side = min(geo["arms"], key=lambda s: np.min(np.linalg.norm(pix - geo["arms"][s]["hand"], axis=1)))
+        side = side or min(geo["arms"], key=lambda s: np.min(np.linalg.norm(pix - geo["arms"][s]["hand"], axis=1)))
         n = props_per_hand[side] = props_per_hand.get(side, 0) + 1  # prop_L, prop_R, then prop2_L ...
         bone_name = f"prop_{side}" if n == 1 else f"prop{n}_{side}"
         bones.append(Bone(bone_name, tuple(geo["arms"][side]["hand"]), f"forearm_{side}"))
@@ -297,7 +297,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     # accessory parts (accessories.py): one bone per kind, turning at the pivot its parts' shape
     # gives, hanging on the bone of the item's other rigid parts (not a bending appendage); with
     # none, where the parts would ride on their own: a hand when they are a prop, else the slot's
-    # usual bone. Sparkles hang on the kind they are drawn around (made first).
+    # usual bone (or a hand the settings name). Shapes drawn around a kind hang on it (made first).
+    # The shape counts its faint parts too: a pale halo is part of what turns.
     acc_parts = {}
     for name, part in parts.items():
         if part["role"] == "accessory":
@@ -305,18 +306,27 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     for (slot, item, kind), names in sorted(acc_parts.items(), key=lambda kv: "accessoryParent" in parts[kv[1][0]]):
         bone = f"acc_{kind}"
         if bone not in {b.name for b in bones}:
-            mask = np.logical_or.reduce([masks[n] for n in names])
+            mask = np.logical_or.reduce([part_mask(parts[n], canvas, threshold=FAINT_THRESHOLD) for n in names])
+            hand = parts[names[0]].get("accessoryHand")
             own = parts[names[0]].get("accessoryParent")
             own = own and f"acc_{own}"
-            own = own or next((p["bone"] for p in parts.values() if p.get("item") == item and p.get("slot") == slot
-                               and p["role"] not in ("accessory", "appendage") and p["bone"]), None)
+            own = own or (hand and hand_bone(mask, hand)) or next(
+                (p["bone"] for p in parts.values() if p.get("item") == item and p.get("slot") == slot
+                 and p["role"] not in ("accessory", "appendage") and p["bone"]), None)
             z = max(parts[n]["z"] for n in names)  # in front of the body when any of it is
             if not own and classify({"name": bone, "z": z}, {bone: mask}, face_bottom,
                                     body_mask, parts[BODY_PART]["z"]) == "prop":
                 own = hand_bone(mask)
             parent = own or accessories.SLOT_PARENT.get(slot, "root")
-            pivot = next(b.pivot for b in bones if b.name == parent) if accessories.PIVOTS[kind] == "parent" \
-                else accessories.pivot(kind, mask)
+            parent_pivot = np.asarray(next(b.pivot for b in bones if b.name == parent), float)
+            if accessories.PIVOTS[kind] == "parent":
+                pivot = parent_pivot
+            elif accessories.PIVOTS[kind] == "near_parent":
+                ys, xs = np.nonzero(mask)
+                pix = np.c_[xs, ys].astype(float)
+                pivot = pix[np.argmin(np.linalg.norm(pix - parent_pivot, axis=1))]
+            else:
+                pivot = accessories.pivot(kind, mask)
             bones.append(Bone(bone, tuple(pivot), parent))
         for n in names:
             report[n] = {"role": "accessory", "bone": bone}

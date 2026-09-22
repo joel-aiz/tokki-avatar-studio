@@ -9,7 +9,7 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 18
+    assert len(config) == 21
     assert acc.errors(config, catalog) == []
 
 
@@ -57,8 +57,10 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
     m = acc.accessory_motion(120)
     assert set(m.bones) == {f"acc_{k}" for k in acc.KINDS}
     for name, bm in m.bones.items():
-        hidden = name.removeprefix("acc_") in acc.SPARKLE_KINDS  # sparkles: not there at rest
-        for prop, rest in (("rotate", 0), ("scale", [0, 0] if hidden else [100, 100])):
+        kind = name.removeprefix("acc_")
+        # at rest: sparkles are not there, ripples are small and clear (their opacity is 0)
+        rest_scale = [0, 0] if kind in acc.SPARKLE_KINDS else [40, 40] if kind in acc.RIPPLE_KINDS else [100, 100]
+        for prop, rest in (("rotate", 0), ("scale", rest_scale)):
             track = getattr(bm, prop)
             if track is None:
                 continue
@@ -67,6 +69,9 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
                 same = (track.value(t) - track.value(0) + 180) % 360 - 180 if prop == "rotate" else track.value(t) - track.value(0)
                 assert np.allclose(same, 0), (name, prop, t)  # a whole turn is the same pose
     assert not np.allclose(m.bones["acc_flap_L"].rotate.value(7.5), 0)  # it moves in between
+    for name, track in m.opacity.items():
+        assert track.value(0) == 0 and all(track.value(t) == 0 for t in (30, 60, 90, 120)), name
+    assert max(m.opacity["acc_ripple_1"].value(t) for t in range(15)) > 0
     peaks = [max(range(30), key=lambda t: m.bones[f"acc_{k}"].scale.value(t)[0]) for k in acc.SPARKLE_KINDS]
     assert peaks == sorted(peaks) and len(set(peaks)) == acc.SPARKLES  # the sparkles take turns
 

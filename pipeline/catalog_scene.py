@@ -104,6 +104,13 @@ REFERENCE_SELECTION = {
 }
 
 
+def accessory_fields(kind, rule):
+    """Scene fields of an accessory part (auto_rig makes its bone)."""
+    return {"role": "accessory", "bone": f"acc_{kind}", "accessory": kind,
+            **({"accessoryParent": rule["around"]} if "around" in rule else {}),  # shapes drawn around a kind
+            **({"accessoryHand": rule["hand"]} if "hand" in rule else {})}
+
+
 def split_paths(paths, spec):
     """{part name: paths} by the ids on each path's id chain."""
     out = {name: [] for name in spec}
@@ -146,9 +153,7 @@ def write_scene(layers, out_dir, colors=None, extra=None):
             groups = [(n, ps, {}) for n, ps in split_paths(paths, spec).items()]
         elif layer.item in acc_rules:  # an accessory with moving parts (accessories.py)
             rules = acc_rules[layer.item]
-            groups = [(n, ps, {} if kind is None else
-                       {"role": "accessory", "bone": f"acc_{kind}", "accessory": kind,
-                        **({"accessoryParent": rules["sparkle"]["around"]} if kind in accessories.SPARKLE_KINDS else {})})
+            groups = [(n, ps, {} if kind is None else accessory_fields(kind, accessories.rule_of(rules, kind)))
                       for n, kind, ps in accessories.split(paths, rules, layer.layer_key, hands=HANDS)]
         elif layer.slot == "spitem" and any(map(is_tail, paths)) and not all(map(is_tail, paths)):
             groups = [(layer.layer_key, [p for p in paths if not is_tail(p)], {}),

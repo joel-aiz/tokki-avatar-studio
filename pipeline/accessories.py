@@ -1,14 +1,17 @@
 """Accessory secondary motion: parts of an item that move on their own (wings flapping,
-an animal hood's ears flicking, a wand swung with sparkles around it), over whatever motion plays.
+an animal hood's ears flicking, a wand swung with sparkles around it, nunchaku whirling, a bat
+tapped on the other hand, ripples off a glove), over whatever motion plays.
 
 catalog/accessory_parts.json names, per item, the SVG elements of each moving part:
   {"backitem009": {"flap_L": {"ids": ["Union_2"]}, "flap_R": {"ids": ["Union"]}}, ...}
   ids    a path belongs to the part when any id on its id chain (its own or a group's) is listed
   side   "L" / "R": only the path's subpaths left / right of the middle (one element holding both)
   layer  only in this layer (an item with several)
-"sparkle" is not drawn in the item: {"around": <kind>, "layer": <layerKey>} adds SPARKLES small
-stars around the far end (from the hand) of that kind's paths in the layer, each on its own bone
-acc_sparkle_<n> hanging on acc_<around>, twinkling one after another.
+  hand   "L" / "R": the part is held in this hand (its bone hangs on a prop bone there)
+"sparkle" and "ripple" are not drawn in the item (GENERATED): {"layer": <layerKey>} adds shapes
+around the far end of the layer's paths, far from the hand holding them or, with "from": [ids],
+from those paths; with "around": <kind>, of that kind's paths only, on bones hanging on
+acc_<around>. Each shape is on its own bone (acc_sparkle_<n>, acc_ripple_<n>) and they take turns.
 
 Each kind is a bone acc_<kind>: its parts ride on it as one piece, it turns / scales around a
 pivot found from the parts' shape (PIVOTS) and hangs on the bone of the item's other parts (or
@@ -29,16 +32,21 @@ from svg_to_lottie import bezier_points, parse_d
 
 ROOT = Path(__file__).resolve().parent.parent
 ACCESSORY_PARTS = Path(os.environ.get("AVATAR_ACCESSORY_PARTS") or ROOT / "catalog" / "accessory_parts.json")
-SPARKLES = 3
+SPARKLES, RIPPLES = 3, 2
 SPARKLE_KINDS = tuple(f"sparkle_{n}" for n in range(1, SPARKLES + 1))
-KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing") + SPARKLE_KINDS
-# "parent": at the parent bone's pivot (a wand swung from the hand holding it)
+RIPPLE_KINDS = tuple(f"ripple_{n}" for n in range(1, RIPPLES + 1))
+GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS}  # rule -> the kinds of its shapes
+KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap") \
+    + SPARKLE_KINDS + RIPPLE_KINDS
+# "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
+# the part's point nearest it (nunchaku whirled where the chain meets the stick held)
 PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bottom",
           "spin": "center", "flash": "center", "flicker": "bottom", "swing": "parent",
-          **{k: "center" for k in SPARKLE_KINDS}}
+          "whirl": "near_parent", "tap": "parent", **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS}}
 SPARKLE_FILL = "#FFE45C"
 # sparkles around the far end: (angle from the outward direction in degrees, distance, size) in canvas px
 SPARKLE_SPOTS = ((-65, 40, 16), (5, 46, 12), (70, 38, 14))
+RIPPLE_STROKE, RIPPLE_RADIUS, RIPPLE_WIDTH = "#FFFFFF", 26, 3
 # an item whose parts all move hangs them on its slot's usual bone (headitem: only when a headitem part made it)
 SLOT_PARENT = {"bditem": "root", "bddeco": "root", "headwear": "head", "faceitem": "head", "headitem": "headitem"}
 PERIOD = 30
@@ -64,22 +72,26 @@ def errors(config, catalog):
             msgs.append(f"{item!r} is not a catalog item")
             continue
         layers = {l.layer_key: flatten(l.svg.read_text(), 1.0)[0] for l in catalog.item_layers(slot, item)}
+        drawn = set(parts) - set(GENERATED)
         for kind, rule in parts.items():
-            if kind == "sparkle":
-                if rule.get("around") not in set(parts) - {"sparkle"}:
-                    msgs.append(f"{item}.sparkle: around must be another kind of the item")
+            if kind in GENERATED:
+                if "around" in rule and rule["around"] not in drawn:
+                    msgs.append(f"{item}.{kind}: around must be another kind of the item")
                 if rule.get("layer") not in layers:
-                    msgs.append(f"{item}.sparkle: layer must be one of {', '.join(layers)}")
-                continue
-            if kind not in KINDS or kind in SPARKLE_KINDS:
+                    msgs.append(f"{item}.{kind}: layer must be one of {', '.join(layers)}")
+                    continue
+                ids = rule.get("from", [])
+            elif kind not in KINDS or any(kind in ks for ks in GENERATED.values()):
                 msgs.append(f"{item}: {kind!r} is not a kind ({', '.join(KINDS)})")
                 continue
-            if rule.get("side") not in (None, "L", "R"):
-                msgs.append(f"{item}.{kind}: side must be L or R")
+            else:
+                ids = rule.get("ids") or [""]
+            if rule.get("side") not in (None, "L", "R") or rule.get("hand") not in (None, "L", "R"):
+                msgs.append(f"{item}.{kind}: side and hand must be L or R")
                 continue
             chains = [set(p.get("ids") or []) for key, ps in layers.items()
                       if rule.get("layer", key) == key for p in ps]
-            missing = [i for i in rule.get("ids") or [""] if not any(i in c for c in chains)]
+            missing = [i for i in ids if not any(i in c for c in chains)]
             if missing:
                 msgs.append(f"{item}.{kind}: no element {', '.join(map(repr, missing))}")
     return msgs
@@ -101,13 +113,25 @@ def _star4_d(cx, cy, r, inner=0.28):
     return "M" + "L".join(f"{x:.2f} {y:.2f}" for x, y in pts) + "Z"
 
 
-def sparkle_paths(paths, hands):
-    """SPARKLES four-pointed stars around the end of `paths` farthest from the nearest hand."""
-    pts = np.concatenate([bezier_points(b)[:, 0] for p in paths for b in parse_d(p["d"])])
-    hand = min((np.asarray(h, float) for h in hands.values()),
-               key=lambda h: np.linalg.norm(pts - h, axis=1).min())
-    far = pts[np.argmax(np.linalg.norm(pts - hand, axis=1))]
-    inward = (hand - far) / np.linalg.norm(hand - far)
+def _far_end(paths, hands, origin_paths=None):
+    """(far end, unit vector from it back inward): the point of `paths` farthest from the
+    origin: the center of origin_paths, else the hand nearest the paths."""
+    def points(ps):
+        return np.concatenate([bezier_points(b)[:, 0] for p in ps for b in parse_d(p["d"])])
+    pts = points(paths)
+    if origin_paths:
+        o = points(origin_paths)
+        origin = (o.min(axis=0) + o.max(axis=0)) / 2
+    else:
+        origin = min((np.asarray(h, float) for h in hands.values()),
+                     key=lambda h: np.linalg.norm(pts - h, axis=1).min())
+    far = pts[np.argmax(np.linalg.norm(pts - origin, axis=1))]
+    return far, (origin - far) / np.linalg.norm(origin - far)
+
+
+def sparkle_paths(paths, hands, origin_paths=None):
+    """SPARKLES four-pointed stars around the far end of `paths`."""
+    far, inward = _far_end(paths, hands, origin_paths)
     center = far + 22 * inward  # about the middle of the wand's head
     out = []
     for n, (deg, dist, size) in enumerate(SPARKLE_SPOTS, 1):
@@ -119,17 +143,39 @@ def sparkle_paths(paths, hands):
     return out
 
 
+def ripple_paths(paths, hands, origin_paths=None):
+    """RIPPLES rings (drawn in one place, spreading in turn) at the far end of `paths`."""
+    far, inward = _far_end(paths, hands, origin_paths)
+    x, y = far + 12 * inward
+    r, k = RIPPLE_RADIUS, 0.5523 * RIPPLE_RADIUS
+    d = (f"M{x:.2f} {y - r:.2f}C{x + k:.2f} {y - r:.2f} {x + r:.2f} {y - k:.2f} {x + r:.2f} {y:.2f}"
+         f"C{x + r:.2f} {y + k:.2f} {x + k:.2f} {y + r:.2f} {x:.2f} {y + r:.2f}"
+         f"C{x - k:.2f} {y + r:.2f} {x - r:.2f} {y + k:.2f} {x - r:.2f} {y:.2f}"
+         f"C{x - r:.2f} {y - k:.2f} {x - k:.2f} {y - r:.2f} {x:.2f} {y - r:.2f}Z")
+    return [(n, {"d": d, "fill": "none", "stroke": RIPPLE_STROKE, "stroke-width": RIPPLE_WIDTH,
+                 "ids": [f"ripple_{n}"], "element_id": f"ripple_{n}", "color_id": None})
+            for n in range(1, RIPPLES + 1)]
+
+
+GENERATORS = {"sparkle": sparkle_paths, "ripple": ripple_paths}
+
+
+def rule_of(rules, kind):
+    """The item's rule a kind comes from (sparkle_2 -> the "sparkle" rule)."""
+    return next((rules[g] for g, ks in GENERATED.items() if kind in ks and g in rules), rules.get(kind, {}))
+
+
 def split(paths, rules, layer_key, mid_x=MID_X, hands=None):
     """A layer's paths as [(part name, kind or None, paths)] by the item's rules, in drawing order:
     runs of consecutive paths of one part. The item's own part keeps the layer's name, a moving
     part is <layerKey>_<kind>; a part that comes back after another gets _2, _3 ...
-    With hands ({side: (x, y)}), a "sparkle" rule for the layer adds its stars in front."""
+    With hands ({side: (x, y)}), a GENERATED rule for the layer adds its shapes in front."""
     pieces = []
     for p in paths:
         chain = set(p.get("ids") or [])
         pending = [p]
         for kind, rule in rules.items():
-            if kind == "sparkle" or rule.get("layer", layer_key) != layer_key or not chain & set(rule["ids"]):
+            if kind in GENERATED or rule.get("layer", layer_key) != layer_key or not chain & set(rule["ids"]):
                 continue
             if "side" not in rule:
                 pieces += [(kind, q) for q in pending]
@@ -150,10 +196,11 @@ def split(paths, rules, layer_key, mid_x=MID_X, hands=None):
             runs[-1][1].append(q)
         else:
             runs.append((kind, [q]))
-    sparkle = rules.get("sparkle")
-    if hands and sparkle and sparkle["layer"] == layer_key:
-        around = [q for kind, q in pieces if kind == sparkle["around"]]
-        runs += [(f"sparkle_{n}", [q]) for n, q in sparkle_paths(around, hands)] if around else []
+    for gen, rule in rules.items():  # shapes the item does not have, in front of the layer
+        if hands and gen in GENERATED and rule["layer"] == layer_key:
+            around = [q for kind, q in pieces if kind == rule["around"]] if "around" in rule else paths
+            origin = [q for q in paths if set(q.get("ids") or []) & set(rule.get("from", []))]
+            runs += [(f"{gen}_{n}", [q]) for n, q in GENERATORS[gen](around, hands, origin)] if around else []
     out, count = [], {}
     for kind, ps in runs:
         base = layer_key if kind is None else f"{layer_key}_{kind}"
@@ -189,7 +236,7 @@ def _repeat(keys, frames, period=PERIOD):
 def tracks(frames):
     """{acc_<kind>: BoneMotion}: the secondary motions over frames (a multiple of PERIOD)."""
     wave = lambda t, period: math.sin(2 * math.pi * t / period)  # noqa: E731
-    flap = lambda t: 14 * (0.5 - 0.5 * math.cos(2 * math.pi * t / 15))  # noqa: E731  up to 14 deg, twice a second
+    flap = lambda t: 14 * (0.5 - 0.5 * math.cos(2 * math.pi * t / 30))  # noqa: E731  up to 14 deg, once a second
 
     def flicker(t):
         s = wave(t, 10)
@@ -210,9 +257,28 @@ def tracks(frames):
         **{f"acc_{k}": BoneMotion(scale=_repeat([(0, [0, 0]), (o, [0, 0]), (o + 4, [115, 115]), (o + 6, [100, 100]),
                                                  (o + 10, [0, 0]), (30, [0, 0])], frames))
            for k, o in zip(SPARKLE_KINDS, range(0, PERIOD, PERIOD // SPARKLES))},
+        "acc_whirl": BoneMotion(rotate=Track([(t, 24 * t) for t in range(0, frames + 1, 15)],
+                                             [LINEAR] * (frames // 15))),  # a turn every half second
+        # lifted and brought down on the other hand twice, then a rest (the part is left of the hand holding it)
+        "acc_tap": BoneMotion(rotate=_repeat([(0, 0), (4, 9), (7, -1.5), (9, 0), (12, 7), (15, -1.5), (17, 0), (30, 0)],
+                                             frames)),
+        # ripples: each spreads from small and fades out (opacity: ripple_opacity), in turn
+        **{f"acc_{k}": BoneMotion(scale=_repeat(([(0, [40, 40])] if o else []) + [
+            (o, [40, 40]), (o + RIPPLE_LIFE, [140, 140]), (o + RIPPLE_LIFE + 1, [40, 40]), (30, [40, 40])], frames))
+           for k, o in zip(RIPPLE_KINDS, RIPPLE_STARTS)},
     }
 
 
+RIPPLE_LIFE, RIPPLE_STARTS = 14, (0, 15)
+
+
+def opacity(frames):
+    """{acc_<kind>: Track of opacity 0..100} for the kinds that fade (compose sets it on their parts)."""
+    return {f"acc_{k}": _repeat(([(0, 0)] if o else []) + [(o, 0), (o + 3, 70), (o + RIPPLE_LIFE, 0), (30, 0)], frames)
+            for k, o in zip(RIPPLE_KINDS, RIPPLE_STARTS)}
+
+
 def accessory_motion(frames):
-    """The secondary motions as a Motion of bone tracks only (catalog_rig stores it apart)."""
-    return Motion("accessory", 30, frames, bones=tracks(frames))
+    """The secondary motions as a Motion of bone tracks, with opacity per bone (not per part as in
+    other motions; catalog_rig stores it apart as boneOpacity)."""
+    return Motion("accessory", 30, frames, bones=tracks(frames), opacity=opacity(frames))
