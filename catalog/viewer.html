@@ -216,6 +216,10 @@
           <span id="motion-need-text"></span>
           <button type="button" class="primary" id="btn-gen-inline">생성</button>
         </div>
+        <div class="row" id="motion-type-row" hidden>
+          <label>모션 타입 <select id="motion-type"></select></label>
+          <span class="note" id="motion-type-note" style="margin:0"></span>
+        </div>
         <div class="note" id="motion-summary"></div>
         <div class="status-chips" id="motion-items"></div>
         <div class="filter-row">
@@ -996,6 +1000,17 @@
     if (parentInd != null) layer.parent = parentInd;
     return layer;
   }
+  // motion types (pipeline/motion_types.py): a special item moves by its type's version of the
+  // motions, which differs from a person's only in bone tracks (_tracks/<motion>@<type>.json)
+  const DEDICATED_VERSIONS = new Set(["wave", "think", "surprised", "scared", "angry"]);
+  function motionTypeOf(sel) {  // motion_types.type_of_selection: {type, item, assigned}
+    const item = selectedItemId("spitem", sel);
+    if (!item || !findItem("spitem", item)) return { type: "human", item: null, assigned: false };
+    const mt = manifest?.motionTypes || {};
+    const t = mt.assigned?.[item];
+    return t && t !== "human" && mt.types?.[t] ? { type: t, item, assigned: true }
+      : { type: mt.default || "tub", item, assigned: false };
+  }
   async function composeMotion(sel, motionName) {
     const r = resolveAvatar(sel);
     const visible = new Map();  // "slot/item" -> visible layerKeys
@@ -1006,8 +1021,11 @@
     }
     const items = selectedItems(sel);
     const info = manifest?.motions?.[motionName];
-    const tracks = info ? await loadJson(`_tracks/${motionName}.json`, info.motionHash) : null;
-    if (!tracks) return { data: null, missing: [`_tracks/${motionName}`], background: r.background };
+    const mtype = motionTypeOf(sel).type;
+    const trackFile = mtype === "human" ? `_tracks/${motionName}` : `_tracks/${motionName}@${mtype}`;
+    const stamp = mtype === "human" ? info?.motionHash : info?.variants?.[mtype];
+    const tracks = info ? await loadJson(`${trackFile}.json`, stamp) : null;
+    if (!tracks) return { data: null, missing: [trackFile], background: r.background };
     const loaded = await Promise.all(items.map(async ([slot, item]) => {
       const e = manifest.items?.[`${slot}/${item}`];
       if (!e || !(e.ready || []).includes(motionName)) return null;
@@ -1068,6 +1086,28 @@
   const motionLabel = (name) => (manifest?.motions?.[name]?.label || [])[1] || name;
   const motionKind = (name) => (manifest?.motions?.[name]?.label || [])[0] || "";
 
+  function renderMotionType(sel) {
+    const { type, item, assigned } = motionTypeOf(sel);
+    $("motion-type-row").hidden = !item;
+    if (!item) return;
+    const types = manifest.motionTypes?.types || {};
+    $("motion-type").innerHTML = Object.entries(types).filter(([t]) => t !== "human")
+      .map(([t, label]) => `<option value="${esc(t)}"${t === type ? " selected" : ""}>${esc(label)}</option>`).join("");
+    $("motion-type-note").textContent = `· ${item}` + (assigned ? "" : ` · 미지정: ${types[type] || type}(으)로 동작`) +
+      " · 몸이 다른 스페셜 아이템은 이 타입의 모션으로 움직입니다";
+  }
+  $("motion-type").onchange = async (e) => {
+    const { item } = motionTypeOf(selection);
+    if (!item) return;
+    try {
+      await fetchJson(`api/motion-types/${encodeURIComponent(item)}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: e.target.value }) });
+      await refreshManifest();
+      window.studioMotionTypeSaved = (window.studioMotionTypeSaved || 0) + 1;  // tests/viewer_motion_type.js
+      toast(`${item}의 모션 타입을 저장했습니다`);
+    } catch (err) { toast("모션 타입을 저장하지 못했습니다: " + err.message); }
+    renderMotion();
+  };
   async function renderMotion() {
     $("motion-offline").hidden = SERVER;
     $("motion-main").hidden = !SERVER;
@@ -1084,6 +1124,7 @@
     $("motion-warn").hidden = faceOk;
     $("motion-warn").innerHTML = faceOk ? "" :
       `이 아바타의 얼굴(<code>${esc(face || "없음")}</code>)은 아직 모션을 지원하지 않습니다. 지금은 <code>faceexpression001-*</code> 얼굴만 됩니다. <b>편집</b> 탭에서 얼굴을 바꿔 주세요.`;
+    renderMotionType(sel);
     const items = selectedItems(sel).map(([s, i]) => ({ slot: s, item: i, status: itemStatus(s, i) }));
     const count = (st) => items.filter((x) => x.status === st).length;
     $("motion-items").innerHTML = items.map((x) =>
@@ -1150,8 +1191,11 @@
       wrap.appendChild(pick);
       if (rigChecked.has(name)) card.classList.add("checked");
       card.appendChild(wrap);
+      const mt = motionTypeOf(sel).type;
+      const version = mt !== "human" && DEDICATED_VERSIONS.has(name)
+        ? ` · ${esc(manifest.motionTypes?.types?.[mt] || mt)} 버전` : "";
       card.insertAdjacentHTML("beforeend", `<div class="name">${esc(motionLabel(name))}</div>` +
-        `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초</div>`);
+        `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초${version}</div>`);
       card.onclick = () => {
         if (rigEditing) { const input = pick.querySelector("input"); input.checked = !input.checked; input.onchange({ target: input }); return; }
         if (playable) { rigMotion = name; renderMotion(); }
