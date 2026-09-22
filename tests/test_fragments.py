@@ -67,6 +67,14 @@ def test_top_needs_one_only_when_the_arms_move(item_rigs):
     assert changed(item_rigs, "top", "top002", motion_defs.wave()) != set()
 
 
+def test_special_items_are_one_rigid_piece_on_root(item_rigs):
+    # a special item replaces the body: not split per hand, not bent by the base body's arms
+    for item in ("spitem001", "spitem002", "spitem003"):
+        _, rig, _, owned = item_rigs("spitem", item)
+        assert [rig.report[n] for n in owned] == [{"role": "prop", "bone": "root"}], item
+        assert changed(item_rigs, "spitem", item, motion_defs.wave()) == set(), item
+
+
 def test_a_constant_nonrest_bone_pose_still_needs_a_motion_fragment(item_rigs):
     # forearm held at a constant 30 degree bend (no keyframe change): differs from rest,
     # so the skinned top still needs its own motion fragment for it (not just a moving pose).

@@ -14,8 +14,8 @@ Parts are named so auto_rig finds them the way it finds the avatar.png parts:
                  anything else stays "faceexpression")
   other items -> their layerKey (core_hair, hat, setup, headitem, ...)
 and carry a rig role by layerKey (LAYER_ROLES), so auto_rig does not have to
-guess them from the geometry. Layers without a role (body items, special
-items) are still classified by geometry.
+guess them from the geometry. Layers without a role (body items) are still
+classified by geometry.
 
 Colors: with bake_colors the selection's palettes are painted in (for a
 preview of one combination); without, the item's own colors stay and the
@@ -46,11 +46,14 @@ LAYER_ROLES = {
     "faceexpression": ("head", "head"),
     "top": ("outfit", "root"), "bottom": ("outfit", "root"), "setup": ("outfit", "root"),
     "socks": ("outfit", "root"), "shoes": ("outfit", "root"),
+    # special items replace the body (covers:body) with a shape of their own: one rigid
+    # piece on root, so the base body's arms do not bend or split it
+    "front_spitem": ("prop", "root"), "back_spitem": ("prop", "root"),
 }
 
 # body items worn on both hands (gloves) are split into a left and a right part so each
 # follows its own hand; the hands of the base body (auto_rig.analyze_body, pipeline canvas)
-HAND_ITEM_KEYS = {"front_bddeco", "back_bddeco", "front_bditem", "back_bditem", "front_spitem", "back_spitem"}
+HAND_ITEM_KEYS = {"front_bddeco", "back_bddeco", "front_bditem", "back_bditem"}
 HANDS = {"L": (218.0, 547.5), "R": (326.0, 547.5)}
 TORSO_X, HAND_REACH = 272.0, 80.0
 
