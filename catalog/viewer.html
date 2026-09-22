@@ -1024,8 +1024,11 @@
     const mtype = motionTypeOf(sel).type;
     const trackFile = mtype === "human" ? `_tracks/${motionName}` : `_tracks/${motionName}@${mtype}`;
     const stamp = mtype === "human" ? info?.motionHash : info?.variants?.[mtype];
-    const tracks = info ? await loadJson(`${trackFile}.json`, stamp) : null;
+    let tracks = info ? await loadJson(`${trackFile}.json`, stamp) : null;
     if (!tracks) return { data: null, missing: [trackFile], background: r.background };
+    // accessories' secondary motions (_tracks/_accessory.json): for acc_* bones the motion does not move
+    const acc = manifest.accessoryHash ? await loadJson("_tracks/_accessory.json", manifest.accessoryHash) : null;
+    if (acc) tracks = { ...tracks, bones: { ...acc.bones, ...tracks.bones } };
     const loaded = await Promise.all(items.map(async ([slot, item]) => {
       const e = manifest.items?.[`${slot}/${item}`];
       if (!e || !(e.ready || []).includes(motionName)) return null;
