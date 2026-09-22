@@ -145,9 +145,11 @@ def write_scene(layers, out_dir, colors=None, extra=None):
         if spec:
             groups = [(n, ps, {}) for n, ps in split_paths(paths, spec).items()]
         elif layer.item in acc_rules:  # an accessory with moving parts (accessories.py)
+            rules = acc_rules[layer.item]
             groups = [(n, ps, {} if kind is None else
-                       {"role": "accessory", "bone": f"acc_{kind}", "accessory": kind})
-                      for n, kind, ps in accessories.split(paths, acc_rules[layer.item], layer.layer_key)]
+                       {"role": "accessory", "bone": f"acc_{kind}", "accessory": kind,
+                        **({"accessoryParent": rules["sparkle"]["around"]} if kind in accessories.SPARKLE_KINDS else {})})
+                      for n, kind, ps in accessories.split(paths, rules, layer.layer_key, hands=HANDS)]
         elif layer.slot == "spitem" and any(map(is_tail, paths)) and not all(map(is_tail, paths)):
             groups = [(layer.layer_key, [p for p in paths if not is_tail(p)], {}),
                       (f"{layer.layer_key}_tail", [p for p in paths if is_tail(p)],

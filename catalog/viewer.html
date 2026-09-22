@@ -940,11 +940,11 @@
     return out;
   }
   // accessories with a secondary motion (manifest "accessories": item -> kinds, from the studio server)
-  const ACCESSORY_KINDS = { flap: "날개 파닥임", ear: "귀 까딱임", spin: "회전", flash: "번쩍임", flicker: "일렁임", twinkle: "반짝임" };
+  const ACCESSORY_KINDS = { flap: "날개 파닥임", ear: "귀 까딱임", spin: "회전", flash: "번쩍임", flicker: "일렁임", swing: "흔들기", sparkle: "반짝이" };
   function accessoryMotionText(item) {
     const kinds = manifest?.accessories?.[item];
     if (!kinds?.length) return "";
-    return [...new Set(kinds.map((k) => ACCESSORY_KINDS[k.replace(/_[LR]$/, "")] || k))].join(", ");
+    return [...new Set(kinds.map((k) => ACCESSORY_KINDS[k.replace(/_(L|R|\d+)$/, "")] || k))].join(", ");
   }
   const itemReady = (slot, item) => new Set(manifest?.items?.[`${slot}/${item}`]?.ready || []);  // up-to-date motions
   function itemStatus(slot, item) {

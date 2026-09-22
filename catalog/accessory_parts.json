@@ -16,8 +16,7 @@
  "item005": {"spin": {"ids": ["Group 1410081752", "Group 1410081753"]}},
  "item006": {"flash": {"ids": ["Group 1410081783", "Group 1410081752"]}},
  "item007": {"flicker": {"ids": ["Group 1410081784"]}},
- "item022": {"twinkle": {"ids": ["Group 1410081923", "Group 1410081920", "Group 1410081921", "Group 1410081919",
-                                  "Group 1410081910", "Group 1410081911", "Group 1410081894", "Group 1410081913",
-                                  "Group 1410081918"], "layer": "front_bddeco"}},
+ "item022": {"swing": {"ids": ["item022", "item022_back"]},
+             "sparkle": {"around": "swing", "layer": "front_bddeco"}},
  "item010": {"flicker": {"ids": ["Group 1410081793"]}}
 }

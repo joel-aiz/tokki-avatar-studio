@@ -297,22 +297,27 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     # accessory parts (accessories.py): one bone per kind, turning at the pivot its parts' shape
     # gives, hanging on the bone of the item's other rigid parts (not a bending appendage); with
     # none, where the parts would ride on their own: a hand when they are a prop, else the slot's
-    # usual bone
+    # usual bone. Sparkles hang on the kind they are drawn around (made first).
     acc_parts = {}
     for name, part in parts.items():
         if part["role"] == "accessory":
             acc_parts.setdefault((part.get("slot"), part.get("item"), part["accessory"]), []).append(name)
-    for (slot, item, kind), names in acc_parts.items():
+    for (slot, item, kind), names in sorted(acc_parts.items(), key=lambda kv: "accessoryParent" in parts[kv[1][0]]):
         bone = f"acc_{kind}"
         if bone not in {b.name for b in bones}:
-            own = next((p["bone"] for p in parts.values() if p.get("item") == item and p.get("slot") == slot
-                        and p["role"] not in ("accessory", "appendage") and p["bone"]), None)
             mask = np.logical_or.reduce([masks[n] for n in names])
-            if not own and classify({"name": bone, "z": parts[names[0]]["z"]}, {bone: mask}, face_bottom,
+            own = parts[names[0]].get("accessoryParent")
+            own = own and f"acc_{own}"
+            own = own or next((p["bone"] for p in parts.values() if p.get("item") == item and p.get("slot") == slot
+                               and p["role"] not in ("accessory", "appendage") and p["bone"]), None)
+            z = max(parts[n]["z"] for n in names)  # in front of the body when any of it is
+            if not own and classify({"name": bone, "z": z}, {bone: mask}, face_bottom,
                                     body_mask, parts[BODY_PART]["z"]) == "prop":
                 own = hand_bone(mask)
             parent = own or accessories.SLOT_PARENT.get(slot, "root")
-            bones.append(Bone(bone, tuple(accessories.pivot(kind, mask)), parent))
+            pivot = next(b.pivot for b in bones if b.name == parent) if accessories.PIVOTS[kind] == "parent" \
+                else accessories.pivot(kind, mask)
+            bones.append(Bone(bone, tuple(pivot), parent))
         for n in names:
             report[n] = {"role": "accessory", "bone": bone}
 

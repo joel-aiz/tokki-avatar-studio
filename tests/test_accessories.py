@@ -1,3 +1,5 @@
+import re
+
 import numpy as np
 
 import accessories as acc
@@ -55,7 +57,8 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
     m = acc.accessory_motion(120)
     assert set(m.bones) == {f"acc_{k}" for k in acc.KINDS}
     for name, bm in m.bones.items():
-        for prop, rest in (("rotate", 0), ("scale", [100, 100])):
+        hidden = name.removeprefix("acc_") in acc.SPARKLE_KINDS  # sparkles: not there at rest
+        for prop, rest in (("rotate", 0), ("scale", [0, 0] if hidden else [100, 100])):
             track = getattr(bm, prop)
             if track is None:
                 continue
@@ -64,3 +67,17 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
                 same = (track.value(t) - track.value(0) + 180) % 360 - 180 if prop == "rotate" else track.value(t) - track.value(0)
                 assert np.allclose(same, 0), (name, prop, t)  # a whole turn is the same pose
     assert not np.allclose(m.bones["acc_flap_L"].rotate.value(7.5), 0)  # it moves in between
+    peaks = [max(range(30), key=lambda t: m.bones[f"acc_{k}"].scale.value(t)[0]) for k in acc.SPARKLE_KINDS]
+    assert peaks == sorted(peaks) and len(set(peaks)) == acc.SPARKLES  # the sparkles take turns
+
+
+def test_sparkles_are_drawn_around_the_far_end_from_the_hand():
+    stick = PATH(["wand", "stick"], "M100 500L200 540L204 530L104 490Z")  # the far end is at x ~ 100
+    rules = {"swing": {"ids": ["wand"]}, "sparkle": {"around": "swing", "layer": "front"}}
+    out = acc.split([stick], rules, "front", hands={"L": (210, 540), "R": (400, 540)})
+    assert [(n, k) for n, k, _ in out] == [("front_swing", "swing")] + [
+        (f"front_{k}", k) for k in acc.SPARKLE_KINDS]
+    for _, _, (star,) in out[1:]:
+        xs = [float(v) for v in re.findall(r"[ML]([\d.]+) ", star["d"])]
+        assert max(xs) < 150  # around the far end, not the hand
+    assert acc.split([stick], rules, "back", hands={"L": (210, 540)}) == [("back_swing", "swing", [stick])]  # no sparkles

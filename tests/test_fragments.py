@@ -179,7 +179,7 @@ ACCESSORIES = {
     ("bditem", "backitem010"): ("root", ["flap_L", "flap_R"]),
     **{("headwear", f"headwear{n:03d}"): ("head", ["ear_L", "ear_R"]) for n in range(29, 39)},
     ("bddeco", "item005"): ("prop", ["spin"]), ("bddeco", "item006"): ("prop", ["flash"]),
-    ("bddeco", "item007"): ("prop", ["flicker"]), ("bddeco", "item022"): ("prop", ["twinkle"]),
+    ("bddeco", "item007"): ("prop", ["flicker"]), ("bddeco", "item022"): ("prop", ["swing", *__import__("accessories").SPARKLE_KINDS]),
     ("bddeco", "item010"): ("prop", ["flicker"]),
 }
 
@@ -191,7 +191,8 @@ def test_accessory_parts_ride_on_their_own_bones(item_rigs):
         riding = {rig.report[n]["bone"] for n in owned if rig.report[n]["role"] == "accessory"}
         assert riding == {f"acc_{k}" for k in kinds}, item
         for k in kinds:
-            assert rig.bones[f"acc_{k}"].parent.startswith(parent), (item, k, rig.bones[f"acc_{k}"].parent)
+            want = "acc_swing" if k.startswith("sparkle") else parent  # sparkles ride on the swung wand
+            assert rig.bones[f"acc_{k}"].parent.startswith(want), (item, k, rig.bones[f"acc_{k}"].parent)
         moving = {n for n in owned if rig.report[n]["role"] == "accessory"}
         assert changed(item_rigs, slot, item, motion_defs.wave()) & moving == set(), item  # one piece each: no fragments
 
@@ -205,6 +206,8 @@ def test_accessory_pivots_follow_the_kind(item_rigs):
     ys, xs = np.nonzero(left)
     x, y = rig.bones["acc_flap_L"].pivot
     assert abs(x - xs.max()) < 1 and ys.min() < y < ys.max()  # the left wing turns at its inner (right) end
+    _, rig, _, owned = item_rigs("bddeco", "item022")
+    assert rig.bones["acc_swing"].pivot == rig.bones["prop_L"].pivot  # the wand swings from the hand holding it
     _, rig, _, owned = item_rigs("headwear", "headwear030")
     parts = {p["name"]: p for p in rig.parts}
     ear = np.logical_or.reduce([part_mask(parts[n], [545, 763]) for n in owned if n.startswith("hood_ear_L")])
