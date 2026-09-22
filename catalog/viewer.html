@@ -941,7 +941,8 @@
   }
   // accessories with a secondary motion (manifest "accessories": item -> kinds, from the studio server)
   const ACCESSORY_KINDS = { flap: "날개 파닥임", ear: "귀 까딱임", spin: "회전", flash: "번쩍임", flicker: "일렁임", swing: "흔들기", sparkle: "반짝이",
-                           whirl: "돌리기", tap: "탁탁 치기", ripple: "물결" };
+                           whirl: "돌리기", tap: "탁탁 치기", ripple: "물결",
+                           bubble: "비눗방울", slash: "휘두르기", scratch: "할퀴기" };
   function accessoryMotionText(item) {
     const kinds = manifest?.accessories?.[item];
     if (!kinds?.length) return "";

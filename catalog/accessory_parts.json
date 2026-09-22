@@ -21,5 +21,11 @@
  "item010": {"flicker": {"ids": ["Group 1410081793"]}},
  "item017": {"whirl": {"ids": ["Vector 409", "Rectangle 43134", "Vector 410", "Vector 410_2"]}},
  "item001": {"ripple": {"layer": "front_bddeco", "from": ["Union_2"]}},
- "item021": {"tap": {"ids": ["item021"], "hand": "R"}}
+ "item021": {"tap": {"ids": ["item021"], "hand": "R"}},
+ "item024": {"bubble": {"layer": "front_bddeco"}},
+ "item025": {"bubble": {"layer": "front_bddeco"}},
+ "item026": {"bubble": {"layer": "front_bddeco"}},
+ "item027": {"bubble": {"layer": "front_bddeco"}},
+ "item020": {"slash": {"ids": ["item020", "item020_back"]}},
+ "item019": {"scratch": {"layer": "front_bddeco", "of": ["Union"], "from": ["Union_2"], "hand": "L"}}
 }

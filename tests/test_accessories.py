@@ -9,7 +9,7 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 21
+    assert len(config) == 27
     assert acc.errors(config, catalog) == []
 
 
@@ -53,24 +53,37 @@ def test_pivots():
     assert acc.pivot("spin", mask) == (14.5, 9.5)
 
 
+ONCE = {"ear_L", "ear_R"}  # once per motion, not every 30 frames
+STREAM = set(acc.BUBBLE_KINDS)  # a steady stream: some are on their way at frame 0
+
+
 def test_tracks_loop_every_30_frames_and_start_at_rest():
     m = acc.accessory_motion(120)
     assert set(m.bones) == {f"acc_{k}" for k in acc.KINDS}
     for name, bm in m.bones.items():
         kind = name.removeprefix("acc_")
-        # at rest: sparkles are not there, ripples are small and clear (their opacity is 0)
-        rest_scale = [0, 0] if kind in acc.SPARKLE_KINDS else [40, 40] if kind in acc.RIPPLE_KINDS else [100, 100]
-        for prop, rest in (("rotate", 0), ("scale", rest_scale)):
+        # at rest: sparkles and claw marks are not there, ripples are small and clear (their opacity is 0)
+        rest_scale = [0, 0] if kind in acc.SPARKLE_KINDS + acc.SCRATCH_KINDS else \
+            [40, 40] if kind in acc.RIPPLE_KINDS else [100, 100]
+        for prop, rest in (("rotate", 0), ("scale", rest_scale), ("translate", [0, 0])):
             track = getattr(bm, prop)
             if track is None:
                 continue
-            assert np.allclose(track.value(0), rest), (name, prop)
-            for t in (30, 60, 90, 120):
+            if kind not in STREAM:
+                assert np.allclose(track.value(0), rest), (name, prop)
+            for t in (30, 60, 90, 120) if kind not in ONCE else (45, 60, 90, 120):
+                if kind in ONCE:
+                    assert np.allclose(track.value(t), 0), (name, t)  # still after its one move
+                    continue
                 same = (track.value(t) - track.value(0) + 180) % 360 - 180 if prop == "rotate" else track.value(t) - track.value(0)
                 assert np.allclose(same, 0), (name, prop, t)  # a whole turn is the same pose
     assert not np.allclose(m.bones["acc_flap_L"].rotate.value(7.5), 0)  # it moves in between
     for name, track in m.opacity.items():
-        assert track.value(0) == 0 and all(track.value(t) == 0 for t in (30, 60, 90, 120)), name
+        at0 = track.value(0)
+        assert (name.removeprefix("acc_") in STREAM or at0 == 0) and all(
+            np.isclose(track.value(t), at0) for t in (30, 60, 90, 120)), name
+    left, right = (max(range(60), key=lambda t: abs(m.bones[f"acc_ear_{s}"].rotate.value(t))) for s in "LR")
+    assert left < right  # one ear, then the other
     assert max(m.opacity["acc_ripple_1"].value(t) for t in range(15)) > 0
     peaks = [max(range(30), key=lambda t: m.bones[f"acc_{k}"].scale.value(t)[0]) for k in acc.SPARKLE_KINDS]
     assert peaks == sorted(peaks) and len(set(peaks)) == acc.SPARKLES  # the sparkles take turns

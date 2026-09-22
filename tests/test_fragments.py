@@ -182,6 +182,8 @@ ACCESSORIES = {
     ("bddeco", "item007"): ("prop", ["flicker"]), ("bddeco", "item022"): ("prop", ["swing", *__import__("accessories").SPARKLE_KINDS]),
     ("bddeco", "item017"): ("prop", ["whirl"]), ("bddeco", "item001"): ("prop", ["ripple_1", "ripple_2"]),
     ("bddeco", "item021"): ("prop_R", ["tap"]),
+    **{("bddeco", f"item0{n}"): ("prop", list(__import__("accessories").BUBBLE_KINDS)) for n in (24, 25, 26, 27)},
+    ("bddeco", "item020"): ("prop", ["slash"]), ("bddeco", "item019"): ("prop", ["scratch_1"]),
     ("bddeco", "item010"): ("prop", ["flicker"]),
 }
 
@@ -212,6 +214,9 @@ def test_accessory_pivots_follow_the_kind(item_rigs):
     assert rig.bones["acc_swing"].pivot == rig.bones["prop_L"].pivot  # the wand swings from the hand holding it
     _, rig, _, owned = item_rigs("bddeco", "item005")
     assert abs(rig.bones["acc_spin"].pivot[0] - 131) < 1.5  # the swirl turns at its rings' center (faint halo too)
+    _, rig, _, owned = item_rigs("bddeco", "item019")
+    assert {rig.report[n]["bone"] for n in owned if rig.report[n]["role"] != "accessory"} == {"prop_L", "prop_R"}  # a paw each
+    assert rig.bones["acc_scratch_1"].parent.endswith("_L")  # claw marks by the left paw
     _, rig, _, owned = item_rigs("bddeco", "item021")
     assert rig.bones["acc_tap"].pivot == rig.bones["prop_R"].pivot  # the bat is held at its handle (right hand)
     _, rig, _, owned = item_rigs("headwear", "headwear030")

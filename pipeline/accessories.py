@@ -1,6 +1,7 @@
 """Accessory secondary motion: parts of an item that move on their own (wings flapping,
 an animal hood's ears flicking, a wand swung with sparkles around it, nunchaku whirling, a bat
-tapped on the other hand, ripples off a glove), over whatever motion plays.
+tapped on the other hand, ripples off a glove, soap bubbles out of a toy gun, a sword swished,
+claw marks by a paw), over whatever motion plays.
 
 catalog/accessory_parts.json names, per item, the SVG elements of each moving part:
   {"backitem009": {"flap_L": {"ids": ["Union_2"]}, "flap_R": {"ids": ["Union"]}}, ...}
@@ -8,10 +9,11 @@ catalog/accessory_parts.json names, per item, the SVG elements of each moving pa
   side   "L" / "R": only the path's subpaths left / right of the middle (one element holding both)
   layer  only in this layer (an item with several)
   hand   "L" / "R": the part is held in this hand (its bone hangs on a prop bone there)
-"sparkle" and "ripple" are not drawn in the item (GENERATED): {"layer": <layerKey>} adds shapes
-around the far end of the layer's paths, far from the hand holding them or, with "from": [ids],
-from those paths; with "around": <kind>, of that kind's paths only, on bones hanging on
-acc_<around>. Each shape is on its own bone (acc_sparkle_<n>, acc_ripple_<n>) and they take turns.
+"sparkle", "ripple", "bubble" and "scratch" are not drawn in the item (GENERATED): {"layer": <layerKey>}
+adds shapes around the far end of the layer's paths, far from the hand holding them or, with
+"from": [ids], from those paths; with "of": [ids], of those paths only; with "around": <kind>, of
+that kind's paths only, on bones hanging on acc_<around>. Each shape is on its own bone
+(acc_sparkle_<n>, acc_ripple_<n> ...) and they take turns.
 
 Each kind is a bone acc_<kind>: its parts ride on it as one piece, it turns / scales around a
 pivot found from the parts' shape (PIVOTS) and hangs on the bone of the item's other parts (or
@@ -32,21 +34,29 @@ from svg_to_lottie import bezier_points, parse_d
 
 ROOT = Path(__file__).resolve().parent.parent
 ACCESSORY_PARTS = Path(os.environ.get("AVATAR_ACCESSORY_PARTS") or ROOT / "catalog" / "accessory_parts.json")
-SPARKLES, RIPPLES = 3, 2
+SPARKLES, RIPPLES, BUBBLES = 3, 2, 4
 SPARKLE_KINDS = tuple(f"sparkle_{n}" for n in range(1, SPARKLES + 1))
 RIPPLE_KINDS = tuple(f"ripple_{n}" for n in range(1, RIPPLES + 1))
-GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS}  # rule -> the kinds of its shapes
-KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap") \
-    + SPARKLE_KINDS + RIPPLE_KINDS
+BUBBLE_KINDS = tuple(f"bubble_{n}" for n in range(1, BUBBLES + 1))
+SCRATCH_KINDS = ("scratch_1",)
+# rule -> the kinds of its shapes
+GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_KINDS, "scratch": SCRATCH_KINDS}
+KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash") \
+    + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + SCRATCH_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
 # the part's point nearest it (nunchaku whirled where the chain meets the stick held)
 PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bottom",
           "spin": "center", "flash": "center", "flicker": "bottom", "swing": "parent",
-          "whirl": "near_parent", "tap": "parent", **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS}}
+          "whirl": "near_parent", "tap": "parent", "slash": "parent",
+          **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + SCRATCH_KINDS}}
 SPARKLE_FILL = "#FFE45C"
 # sparkles around the far end: (angle from the outward direction in degrees, distance, size) in canvas px
 SPARKLE_SPOTS = ((-65, 40, 16), (5, 46, 12), (70, 38, 14))
 RIPPLE_STROKE, RIPPLE_RADIUS, RIPPLE_WIDTH = "#FFFFFF", 26, 3
+# bubbles out of the muzzle: (dx, dy, radius) each, canvas px
+BUBBLE_SPOTS = ((0, 0, 9), (-3, 4, 6.5), (2, -3, 11), (-2, -2, 7.5))
+BUBBLE_FILL, BUBBLE_EDGE = "#D6F0FF", "#FFFFFF"
+SCRATCH_STROKE, SCRATCH_WIDTH, SCRATCH_LENGTH, SCRATCH_GAP = "#FFFFFF", 4.5, 38, 10
 # an item whose parts all move hangs them on its slot's usual bone (headitem: only when a headitem part made it)
 SLOT_PARENT = {"bditem": "root", "bddeco": "root", "headwear": "head", "faceitem": "head", "headitem": "headitem"}
 PERIOD = 30
@@ -80,7 +90,7 @@ def errors(config, catalog):
                 if rule.get("layer") not in layers:
                     msgs.append(f"{item}.{kind}: layer must be one of {', '.join(layers)}")
                     continue
-                ids = rule.get("from", [])
+                ids = rule.get("from", []) + rule.get("of", [])
             elif kind not in KINDS or any(kind in ks for ks in GENERATED.values()):
                 msgs.append(f"{item}: {kind!r} is not a kind ({', '.join(KINDS)})")
                 continue
@@ -138,26 +148,65 @@ def sparkle_paths(paths, hands, origin_paths=None):
         a = math.radians(deg)
         rot = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
         x, y = center + dist * (rot @ -inward)
-        out.append((n, {"d": _star4_d(x, y, size), "fill": SPARKLE_FILL, "ids": [f"sparkle_{n}"],
-                        "element_id": f"sparkle_{n}", "color_id": None}))
+        out.append((n, [{"d": _star4_d(x, y, size), "fill": SPARKLE_FILL, "ids": [f"sparkle_{n}"],
+                         "element_id": f"sparkle_{n}", "color_id": None}]))
     return out
 
 
 def ripple_paths(paths, hands, origin_paths=None):
     """RIPPLES rings (drawn in one place, spreading in turn) at the far end of `paths`."""
     far, inward = _far_end(paths, hands, origin_paths)
-    x, y = far + 12 * inward
-    r, k = RIPPLE_RADIUS, 0.5523 * RIPPLE_RADIUS
-    d = (f"M{x:.2f} {y - r:.2f}C{x + k:.2f} {y - r:.2f} {x + r:.2f} {y - k:.2f} {x + r:.2f} {y:.2f}"
-         f"C{x + r:.2f} {y + k:.2f} {x + k:.2f} {y + r:.2f} {x:.2f} {y + r:.2f}"
-         f"C{x - k:.2f} {y + r:.2f} {x - r:.2f} {y + k:.2f} {x - r:.2f} {y:.2f}"
-         f"C{x - r:.2f} {y - k:.2f} {x - k:.2f} {y - r:.2f} {x:.2f} {y - r:.2f}Z")
-    return [(n, {"d": d, "fill": "none", "stroke": RIPPLE_STROKE, "stroke-width": RIPPLE_WIDTH,
-                 "ids": [f"ripple_{n}"], "element_id": f"ripple_{n}", "color_id": None})
+    d = _circle_d(*(far + 12 * inward), RIPPLE_RADIUS)
+    return [(n, [{"d": d, "fill": "none", "stroke": RIPPLE_STROKE, "stroke-width": RIPPLE_WIDTH,
+                  "ids": [f"ripple_{n}"], "element_id": f"ripple_{n}", "color_id": None}])
             for n in range(1, RIPPLES + 1)]
 
 
-GENERATORS = {"sparkle": sparkle_paths, "ripple": ripple_paths}
+def _circle_d(x, y, r):
+    k = 0.5523 * r
+    return (f"M{x:.2f} {y - r:.2f}C{x + k:.2f} {y - r:.2f} {x + r:.2f} {y - k:.2f} {x + r:.2f} {y:.2f}"
+            f"C{x + r:.2f} {y + k:.2f} {x + k:.2f} {y + r:.2f} {x:.2f} {y + r:.2f}"
+            f"C{x - k:.2f} {y + r:.2f} {x - r:.2f} {y + k:.2f} {x - r:.2f} {y:.2f}"
+            f"C{x - r:.2f} {y - k:.2f} {x - k:.2f} {y - r:.2f} {x:.2f} {y - r:.2f}Z")
+
+
+def bubble_paths(paths, hands, origin_paths=None):
+    """BUBBLES soap bubbles (a pale disc with a white rim and a glint) just out of the muzzle: the
+    far end of `paths`. They start there and float away (tracks)."""
+    far, inward = _far_end(paths, hands, origin_paths)
+    x0, y0 = far - 8 * inward
+    out = []
+    for n, (dx, dy, r) in enumerate(BUBBLE_SPOTS, 1):
+        x, y = x0 + dx, y0 + dy
+        ids = {"ids": [f"bubble_{n}"], "element_id": f"bubble_{n}", "color_id": None}
+        out.append((n, [{"d": _circle_d(x, y, r), "fill": BUBBLE_FILL, "fill-opacity": 0.35,
+                         "stroke": BUBBLE_EDGE, "stroke-width": 1.8, **ids},
+                        {"d": _circle_d(x - 0.4 * r, y - 0.4 * r, 0.22 * r), "fill": BUBBLE_EDGE, **ids}]))
+    return out
+
+
+def scratch_paths(paths, hands, origin_paths=None):
+    """Three claw marks beside the far end of `paths` (a paw), on its outer side (away from the body)."""
+    far, inward = _far_end(paths, hands, origin_paths)
+    out_dir = -inward
+    side = np.array([-out_dir[1], out_dir[0]])
+    if np.sign(side[0]) != np.sign(far[0] - MID_X):
+        side = -side
+    center = far + 6 * out_dir + 34 * side
+    along = out_dir + 0.5 * side
+    along /= np.linalg.norm(along)
+    across = np.array([-along[1], along[0]])
+    ds = []
+    for i in (-1, 0, 1):
+        a = center + i * SCRATCH_GAP * across - (SCRATCH_LENGTH / 2 - 4 * abs(i)) * along
+        b = center + i * SCRATCH_GAP * across + (SCRATCH_LENGTH / 2 - 4 * abs(i)) * along
+        ds.append(f"M{a[0]:.2f} {a[1]:.2f}L{b[0]:.2f} {b[1]:.2f}")
+    ids = {"ids": ["scratch_1"], "element_id": "scratch_1", "color_id": None}
+    return [(1, [{"d": d, "fill": "none", "stroke": SCRATCH_STROKE, "stroke-width": SCRATCH_WIDTH,
+                  "stroke-linecap": "round", **ids} for d in ds])]
+
+
+GENERATORS = {"sparkle": sparkle_paths, "ripple": ripple_paths, "bubble": bubble_paths, "scratch": scratch_paths}
 
 
 def rule_of(rules, kind):
@@ -198,9 +247,10 @@ def split(paths, rules, layer_key, mid_x=MID_X, hands=None):
             runs.append((kind, [q]))
     for gen, rule in rules.items():  # shapes the item does not have, in front of the layer
         if hands and gen in GENERATED and rule["layer"] == layer_key:
-            around = [q for kind, q in pieces if kind == rule["around"]] if "around" in rule else paths
+            around = [q for kind, q in pieces if kind == rule["around"]] if "around" in rule else \
+                [q for q in paths if set(q.get("ids") or []) & set(rule["of"])] if "of" in rule else paths
             origin = [q for q in paths if set(q.get("ids") or []) & set(rule.get("from", []))]
-            runs += [(f"{gen}_{n}", [q]) for n, q in GENERATORS[gen](around, hands, origin)] if around else []
+            runs += [(f"{gen}_{n}", qs) for n, qs in GENERATORS[gen](around, hands, origin)] if around else []
     out, count = [], {}
     for kind, ps in runs:
         base = layer_key if kind is None else f"{layer_key}_{kind}"
@@ -245,8 +295,9 @@ def tracks(frames):
     return {
         "acc_flap_L": BoneMotion(rotate=Track.sampled(lambda t: flap(t), frames, 1)),   # left wing up: clockwise
         "acc_flap_R": BoneMotion(rotate=Track.sampled(lambda t: -flap(t), frames, 1)),
-        "acc_ear_L": BoneMotion(rotate=_repeat([(0, 0), (3, 0), (6, -12), (9, 0), (30, 0)], frames)),  # outward
-        "acc_ear_R": BoneMotion(rotate=_repeat([(0, 0), (18, 0), (21, 12), (24, 0), (30, 0)], frames)),
+        # each ear once, slowly, outward (eased), then still to the end of the motion (not every PERIOD)
+        "acc_ear_L": BoneMotion(rotate=Track([(0, 0), (4, 0), (12, -12), (20, 0), (frames, 0)])),
+        "acc_ear_R": BoneMotion(rotate=Track([(0, 0), (24, 0), (32, 12), (40, 0), (frames, 0)])),
         "acc_spin": BoneMotion(rotate=Track([(t, 12 * t) for t in range(0, frames + 1, PERIOD)],
                                             [LINEAR] * (frames // PERIOD))),  # a turn a second
         "acc_flash": BoneMotion(scale=_repeat([(0, [100, 100]), (1, [125, 125]), (3, [100, 100]), (15, [100, 100])],
@@ -266,16 +317,42 @@ def tracks(frames):
         **{f"acc_{k}": BoneMotion(scale=_repeat(([(0, [40, 40])] if o else []) + [
             (o, [40, 40]), (o + RIPPLE_LIFE, [140, 140]), (o + RIPPLE_LIFE + 1, [40, 40]), (30, [40, 40])], frames))
            for k, o in zip(RIPPLE_KINDS, RIPPLE_STARTS)},
+        # a light swish from the hand: raised back, brought down past rest, settling (the blade left of the hand)
+        "acc_slash": BoneMotion(rotate=_repeat([(0, 0), (7, 10), (12, -12), (18, -8), (24, 0), (30, 0)], frames)),
+        # bubbles: a steady stream, each floats up and away from the muzzle, growing, and pops
+        **{f"acc_{k}": BoneMotion(translate=Track.sampled(lambda t, o=o: _bubble(t, o)[0], frames, 1),
+                                  scale=Track.sampled(lambda t, o=o: _bubble(t, o)[1], frames, 1))
+           for k, o in zip(BUBBLE_KINDS, BUBBLE_STARTS)},
+        # claw marks: slashed on at once, held, faded (opacity), once a second
+        "acc_scratch_1": BoneMotion(scale=_repeat([(0, [0, 0]), (2, [70, 70]), (4, [110, 110]), (6, [100, 100]),
+                                                   (16, [100, 100]), (17, [0, 0]), (30, [0, 0])], frames)),
     }
 
 
 RIPPLE_LIFE, RIPPLE_STARTS = 14, (0, 15)
+BUBBLE_LIFE, BUBBLE_STARTS = 22, (0, 7, 15, 22)
+
+
+def _bubble(t, start):
+    """(translate, scale, opacity) of a bubble at frame t: out of the muzzle, left and up, growing."""
+    u = ((t - start) % PERIOD) / BUBBLE_LIFE
+    if u >= 1:
+        return [0, 0], [30, 30], 0
+    x = -36 * u + 3 * math.sin(3 * math.pi * u)
+    y = 8 * u - 42 * u * u
+    s = 30 + 70 * min(u / 0.3, 1) + (15 if u > 0.92 else 0)
+    o = 90 * min(u / 0.12, 1) * (1 if u < 0.9 else max(0.0, (1 - u) / 0.1))
+    return [x, y], [s, s], o
 
 
 def opacity(frames):
     """{acc_<kind>: Track of opacity 0..100} for the kinds that fade (compose sets it on their parts)."""
-    return {f"acc_{k}": _repeat(([(0, 0)] if o else []) + [(o, 0), (o + 3, 70), (o + RIPPLE_LIFE, 0), (30, 0)], frames)
-            for k, o in zip(RIPPLE_KINDS, RIPPLE_STARTS)}
+    return {**{f"acc_{k}": _repeat(([(0, 0)] if o else []) + [(o, 0), (o + 3, 70), (o + RIPPLE_LIFE, 0), (30, 0)],
+                                   frames)
+               for k, o in zip(RIPPLE_KINDS, RIPPLE_STARTS)},
+            **{f"acc_{k}": Track.sampled(lambda t, o=o: _bubble(t, o)[2], frames, 1)
+               for k, o in zip(BUBBLE_KINDS, BUBBLE_STARTS)},
+            "acc_scratch_1": _repeat([(0, 0), (2, 100), (10, 100), (16, 0), (30, 0)], frames)}
 
 
 def accessory_motion(frames):
