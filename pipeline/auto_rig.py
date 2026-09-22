@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
+import accessories
+
 from generated import (anger_part, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
@@ -264,7 +266,20 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             attach_mask |= masks[name]  # a special item's body: where its tail is attached
 
     props_per_hand = {}
+
+    def hand_bone(mask):
+        """A new bone on the hand nearest the shape (a prop held in it)."""
+        ys, xs = np.nonzero(mask)
+        pix = np.c_[xs, ys]
+        side = min(geo["arms"], key=lambda s: np.min(np.linalg.norm(pix - geo["arms"][s]["hand"], axis=1)))
+        n = props_per_hand[side] = props_per_hand.get(side, 0) + 1  # prop_L, prop_R, then prop2_L ...
+        bone_name = f"prop_{side}" if n == 1 else f"prop{n}_{side}"
+        bones.append(Bone(bone_name, tuple(geo["arms"][side]["hand"]), f"forearm_{side}"))
+        return bone_name
+
     for name, part in parts.items():
+        if part["role"] == "accessory":
+            continue  # below, once the bones they may hang on (props) are made
         if part["role"] == "tail_rigid":  # a special item's tail: turns where it leaves the body
             if "tail0" not in {b.name for b in bones}:
                 bones.append(Bone("tail0", tuple(appendage_joints(part, masks[name], attach_mask)[0]), "root"))
@@ -276,14 +291,30 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             bones += [Bone(f"{prefix}0", tuple(j0), "root"), Bone(f"{prefix}1", tuple(j1), f"{prefix}0")]
             skins[name] = Skin(chain_weights("root", [f"{prefix}0", f"{prefix}1"], [j0, j1, j2]), base="root")
         elif part["role"] == "prop" and part["bone"] is None:
-            ys, xs = np.nonzero(masks[name])
-            pix = np.c_[xs, ys]
-            side = min(geo["arms"], key=lambda s: np.min(np.linalg.norm(pix - geo["arms"][s]["hand"], axis=1)))
-            n = props_per_hand[side] = props_per_hand.get(side, 0) + 1  # prop_L, prop_R, then prop2_L ...
-            bone_name = f"prop_{side}" if n == 1 else f"prop{n}_{side}"
-            bones.append(Bone(bone_name, tuple(geo["arms"][side]["hand"]), f"forearm_{side}"))
-            part["bone"] = bone_name
+            part["bone"] = hand_bone(masks[name])
         report[name] = {"role": part["role"], "bone": part["bone"]}
+
+    # accessory parts (accessories.py): one bone per kind, turning at the pivot its parts' shape
+    # gives, hanging on the bone of the item's other rigid parts (not a bending appendage); with
+    # none, where the parts would ride on their own: a hand when they are a prop, else the slot's
+    # usual bone
+    acc_parts = {}
+    for name, part in parts.items():
+        if part["role"] == "accessory":
+            acc_parts.setdefault((part.get("slot"), part.get("item"), part["accessory"]), []).append(name)
+    for (slot, item, kind), names in acc_parts.items():
+        bone = f"acc_{kind}"
+        if bone not in {b.name for b in bones}:
+            own = next((p["bone"] for p in parts.values() if p.get("item") == item and p.get("slot") == slot
+                        and p["role"] not in ("accessory", "appendage") and p["bone"]), None)
+            mask = np.logical_or.reduce([masks[n] for n in names])
+            if not own and classify({"name": bone, "z": parts[names[0]]["z"]}, {bone: mask}, face_bottom,
+                                    body_mask, parts[BODY_PART]["z"]) == "prop":
+                own = hand_bone(mask)
+            parent = own or accessories.SLOT_PARENT.get(slot, "root")
+            bones.append(Bone(bone, tuple(accessories.pivot(kind, mask)), parent))
+        for n in names:
+            report[n] = {"role": "accessory", "bone": bone}
 
     ordered = [dict(parts[p["name"]]) for p in scene["parts"]]  # keep front-to-back order
     morph_targets = {}

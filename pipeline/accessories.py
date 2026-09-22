@@ -29,6 +29,7 @@ ACCESSORY_PARTS = Path(os.environ.get("AVATAR_ACCESSORY_PARTS") or ROOT / "catal
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "twinkle")
 PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bottom",
           "spin": "center", "flash": "center", "flicker": "bottom", "twinkle": "center"}
+# an item whose parts all move hangs them on its slot's usual bone (headitem: only when a headitem part made it)
 SLOT_PARENT = {"bditem": "root", "bddeco": "root", "headwear": "head", "faceitem": "head", "headitem": "headitem"}
 PERIOD = 30
 MID_X = 545 / 2  # the pipeline canvas's middle

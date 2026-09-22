@@ -171,3 +171,42 @@ def test_a_faint_item_still_has_a_shape(item_rigs):
     _, rig, _, owned = item_rigs("facedeco", "facedeco012")
     x, y = rig.bones["cheeks"].pivot
     assert 150 < x < 400 and 290 < y < 360, (x, y)  # between the cheeks, where the freckles are
+
+
+ACCESSORIES = {
+    ("bditem", "backitem004"): ("root", ["flap_L", "flap_R"]),
+    ("bditem", "backitem009"): ("root", ["flap_L", "flap_R"]),
+    ("bditem", "backitem010"): ("root", ["flap_L", "flap_R"]),
+    **{("headwear", f"headwear{n:03d}"): ("head", ["ear_L", "ear_R"]) for n in range(29, 39)},
+    ("bddeco", "item005"): ("prop", ["spin"]), ("bddeco", "item006"): ("prop", ["flash"]),
+    ("bddeco", "item007"): ("prop", ["flicker"]), ("bddeco", "item022"): ("prop", ["twinkle"]),
+    ("bddeco", "item010"): ("prop", ["flicker"]),
+}
+
+
+def test_accessory_parts_ride_on_their_own_bones(item_rigs):
+    import accessories
+    for (slot, item), (parent, kinds) in ACCESSORIES.items():
+        _, rig, _, owned = item_rigs(slot, item)
+        riding = {rig.report[n]["bone"] for n in owned if rig.report[n]["role"] == "accessory"}
+        assert riding == {f"acc_{k}" for k in kinds}, item
+        for k in kinds:
+            assert rig.bones[f"acc_{k}"].parent.startswith(parent), (item, k, rig.bones[f"acc_{k}"].parent)
+        moving = {n for n in owned if rig.report[n]["role"] == "accessory"}
+        assert changed(item_rigs, slot, item, motion_defs.wave()) & moving == set(), item  # one piece each: no fragments
+
+
+def test_accessory_pivots_follow_the_kind(item_rigs):
+    import numpy as np
+    from raster import part_mask
+    _, rig, _, owned = item_rigs("bditem", "backitem009")
+    parts = {p["name"]: p for p in rig.parts}
+    left = part_mask(parts["back_bditem_flap_L"], [545, 763])
+    ys, xs = np.nonzero(left)
+    x, y = rig.bones["acc_flap_L"].pivot
+    assert abs(x - xs.max()) < 1 and ys.min() < y < ys.max()  # the left wing turns at its inner (right) end
+    _, rig, _, owned = item_rigs("headwear", "headwear030")
+    parts = {p["name"]: p for p in rig.parts}
+    ear = np.logical_or.reduce([part_mask(parts[n], [545, 763]) for n in owned if n.startswith("hood_ear_L")])
+    ys, xs = np.nonzero(ear)
+    assert abs(rig.bones["acc_ear_L"].pivot[1] - ys.max()) < 1  # the ear turns at its bottom
