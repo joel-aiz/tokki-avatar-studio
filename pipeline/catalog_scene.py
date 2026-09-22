@@ -55,6 +55,8 @@ LAYER_ROLES = {
 # follows its own hand; the hands of the base body (auto_rig.analyze_body, pipeline canvas)
 HAND_ITEM_KEYS = {"front_bddeco", "back_bddeco", "front_bditem", "back_bditem"}
 HANDS = {"L": (218.0, 547.5), "R": (326.0, 547.5)}
+# a special item's tail (element id): a part of its own on the tail bone, so it can swing
+TAIL_IDS = {"꼬리", "tail"}
 TORSO_X, HAND_REACH = 272.0, 80.0
 
 
@@ -63,6 +65,18 @@ def path_center(p):
     import numpy as np
     v = np.concatenate([bezier_points(b)[:, 0] for b in parse_d(p["d"])])
     return (v.min(axis=0) + v.max(axis=0)) / 2
+
+
+def readable(key):
+    """Some exports carry Korean ids as UTF-8 bytes read as Latin-1 ("ê¼¬ë¦¬" is 꼬리)."""
+    try:
+        return key.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return key
+
+
+def is_tail(path):
+    return any(readable(i).lower() in TAIL_IDS for i in path.get("ids") or [])
 
 
 def split_by_hand(paths):
@@ -128,6 +142,9 @@ def write_scene(layers, out_dir, colors=None, extra=None):
         spec = SPLITS.get("face" if layer.layer_key == "face" else layer.layer_key)
         if spec:
             groups = split_paths(paths, spec)
+        elif layer.slot == "spitem" and any(map(is_tail, paths)) and not all(map(is_tail, paths)):
+            groups = {layer.layer_key: [p for p in paths if not is_tail(p)],
+                      f"{layer.layer_key}_tail": [p for p in paths if is_tail(p)]}
         elif layer.layer_key in HAND_ITEM_KEYS and (hands := split_by_hand(paths)):
             groups = {f"{layer.layer_key}_{side}": ps for side, ps in hands.items()}  # one per hand
         else:
@@ -149,6 +166,8 @@ def write_scene(layers, out_dir, colors=None, extra=None):
                 "layerKey": layer.layer_key, "slot": layer.slot, "item": layer.item, "band": layer.band}
         if layer.layer_key in LAYER_ROLES:
             part["role"], part["bone"] = LAYER_ROLES[layer.layer_key]
+        if layer.slot == "spitem" and name == f"{layer.layer_key}_tail":
+            part["role"], part["bone"] = "tail_rigid", "tail0"  # auto_rig: turns where it leaves the body
         parts.append(part)
     scene = {"canvas": list(CANVAS), "parts": parts[::-1],  # front to back, like compose_svg.py
              "notes": notes, **(extra or {})}

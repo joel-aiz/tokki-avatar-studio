@@ -256,9 +256,16 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         if role == "outfit":
             skins[name] = body_skin
             attach_mask |= masks[name]
+        if part.get("slot") == "spitem" and role != "tail_rigid":
+            attach_mask |= masks[name]  # a special item's body: where its tail is attached
 
     props_per_hand = {}
     for name, part in parts.items():
+        if part["role"] == "tail_rigid":  # a special item's tail: turns where it leaves the body
+            if "tail0" not in {b.name for b in bones}:
+                bones.append(Bone("tail0", tuple(appendage_joints(part, masks[name], attach_mask)[0]), "root"))
+            report[name] = {"role": part["role"], "bone": part["bone"]}
+            continue
         if part["role"] == "appendage":
             j0, j1, j2 = appendage_joints(part, masks[name], attach_mask)
             prefix = "tail" if not any(b.name == "tail0" for b in bones) else f"tail_{part['id']}_"

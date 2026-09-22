@@ -71,8 +71,27 @@ def test_special_items_are_one_rigid_piece_on_root(item_rigs):
     # a special item replaces the body: not split per hand, not bent by the base body's arms
     for item in ("spitem001", "spitem002", "spitem003"):
         _, rig, _, owned = item_rigs("spitem", item)
-        assert [rig.report[n] for n in owned] == [{"role": "prop", "bone": "root"}], item
+        body = [n for n in owned if not n.endswith("_tail")]
+        assert [rig.report[n] for n in body] == [{"role": "prop", "bone": "root"}], item
         assert changed(item_rigs, "spitem", item, motion_defs.wave()) == set(), item
+
+
+def test_a_special_items_tail_rides_on_its_own_bone(item_rigs):
+    _, rig, _, owned = item_rigs("spitem", "spitem003")
+    assert rig.report["back_spitem_tail"] == {"role": "tail_rigid", "bone": "tail0"}
+    assert rig.bones["tail0"].parent == "root"
+    assert rig.report["back_spitem"] == {"role": "prop", "bone": "root"}
+    # the tail turns around where it leaves the body: its upper end, inside the cat's body
+    import numpy as np
+    from raster import part_mask
+    parts = {p["name"]: p for p in rig.parts}
+    tail = part_mask(parts["back_spitem_tail"], [545, 763])
+    body = part_mask(parts["back_spitem"], [545, 763])
+    ys, xs = np.nonzero(tail)
+    x, y = (int(round(v)) for v in rig.bones["tail0"].pivot)
+    assert body[y, x] and y - ys.min() < 15 and xs.min() <= x <= xs.max(), (x, y)
+    for make in (motion_defs.wave, motion_defs.idle):  # rigid: it only follows its bone
+        assert changed(item_rigs, "spitem", "spitem003", make()) == set()
 
 
 def test_a_constant_nonrest_bone_pose_still_needs_a_motion_fragment(item_rigs):
