@@ -145,6 +145,7 @@ def test_accessory_tracks_are_stored_apart_and_fill_the_acc_bones(store, catalog
     manifest = catalog_rig.load_manifest()
     data = json.loads((store / "_tracks" / "_accessory.json").read_text())
     assert data["motionHash"] == manifest["accessoryHash"]
+    assert manifest["accessories"]["headwear030"] == ["ear_L", "ear_R"]  # the studio marks these items
     lottie, missing = catalog_rig.compose(catalog, ACC, "wave")
     assert not missing
 

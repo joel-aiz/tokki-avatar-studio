@@ -105,6 +105,7 @@ def store_info(motions=None):
                         for m in motions.values()},
             # the accessories' secondary motions (_tracks/_accessory.json), apart from the motions'
             "accessoryHash": motion_hash(accessory_motion(motions)),
+            "accessories": {item: list(parts) for item, parts in accessories.load().items()},  # item -> its kinds
             "effectBands": EFFECT_BANDS, "supportedFace": SUPPORTED_FACE_PREFIX, "eyeCoverFade": EYE_COVER_FADE}
 
 

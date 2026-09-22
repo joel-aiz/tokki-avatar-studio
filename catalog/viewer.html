@@ -104,6 +104,7 @@
   .card .actions { display: flex; gap: 4px; justify-content: center; margin-top: 6px; }
   .card .actions button { padding: 3px 8px; font-size: 12px; }
   .badge { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 99px; margin-top: 3px; border: 1px solid currentColor; }
+  .badge.motion { color: #fff; background: var(--accent); border-color: var(--accent); margin-left: 3px; }
   .badge.FREE { color: var(--free); } .badge.EVENT { color: var(--event); } .badge.PURCHASE { color: var(--buy); }
   .empty { color: var(--muted); padding: 24px 0; }
   .player { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; }
@@ -725,7 +726,9 @@
         const thumb = THUMBS[`${slot.key}/${item.id}`];
         visual = thumb ? `<img class="thumb" loading="lazy" src="${esc(thumb)}" alt="">` : `<div class="none">미리보기 없음</div>`;
       }
-      return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(acq)}">${esc(badge)}</span>`,
+      const moves = accessoryMotionText(item.id);  // parts that move on their own (pipeline/accessories.py)
+      const motionBadge = moves ? `<span class="badge motion" title="${esc(moves)}">모션</span>` : "";
+      return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(acq)}">${esc(badge)}</span>${motionBadge}`,
                   isDisabled(locks, slot.key, item.id));
     };
     const gridOf = (cells) => {
@@ -935,6 +938,13 @@
       if (id && findItem(key, id)) out.push([key, id]);
     }
     return out;
+  }
+  // accessories with a secondary motion (manifest "accessories": item -> kinds, from the studio server)
+  const ACCESSORY_KINDS = { flap: "날개 파닥임", ear: "귀 까딱임", spin: "회전", flash: "번쩍임", flicker: "일렁임", twinkle: "반짝임" };
+  function accessoryMotionText(item) {
+    const kinds = manifest?.accessories?.[item];
+    if (!kinds?.length) return "";
+    return [...new Set(kinds.map((k) => ACCESSORY_KINDS[k.replace(/_[LR]$/, "")] || k))].join(", ");
   }
   const itemReady = (slot, item) => new Set(manifest?.items?.[`${slot}/${item}`]?.ready || []);  // up-to-date motions
   function itemStatus(slot, item) {
@@ -1417,6 +1427,8 @@
   renderPreview();
   renderSaved();
   renderEdit();
+  // the manifest marks the items that move on their own: draw the grid again once it is here
+  if (SERVER) refreshManifest().then(() => { if (mode === "edit") renderEdit(); }).catch(() => {});
   // the saved sets from sets/ (tests/viewer_sets.js waits on it)
   window.studioSetsReady = SERVER ? loadServerSets().then(() => { renderSaved(); renderPreview(); }) : Promise.resolve();
 })();
