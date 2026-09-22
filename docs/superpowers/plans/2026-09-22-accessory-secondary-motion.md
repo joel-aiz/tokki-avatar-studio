@@ -1,6 +1,6 @@
 # 액세서리 보조 모션 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 날개·동물 탈 귀·이펙트 소품 18개 아이템의 일부분이 어떤 모션 위에서도 계속 움직이게(보조 모션) 한다.
 
@@ -38,7 +38,7 @@
 
 ### Task 0: 브랜치
 
-- [ ] `git checkout -b feature/accessory-motion main`
+- [x] `git checkout -b feature/accessory-motion main`
 
 ---
 
@@ -53,7 +53,7 @@
 - `pivot(kind, mask) -> (x, y)`
 - `tracks(frames) -> {bone: BoneMotion}`, `accessory_motion(frames) -> Motion`
 
-- [ ] **Step 1: 실패하는 테스트** — `tests/test_accessories.py`:
+- [x] **Step 1: 실패하는 테스트** — `tests/test_accessories.py`:
 
 ```python
 import numpy as np
@@ -123,9 +123,9 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
     assert not np.allclose(m.bones["acc_flap_L"].rotate.value(7.5), 0)  # it moves in between
 ```
 
-- [ ] **Step 2:** Run `.venv/bin/python -m pytest tests/test_accessories.py -v` → FAIL (`No module named 'accessories'`)
+- [x] **Step 2:** Run `.venv/bin/python -m pytest tests/test_accessories.py -v` → FAIL (`No module named 'accessories'`)
 
-- [ ] **Step 3: 구현** — `pipeline/accessories.py`:
+- [x] **Step 3: 구현** — `pipeline/accessories.py`:
 
 ```python
 """Accessory secondary motion: parts of an item that move on their own (wings flapping,
@@ -302,8 +302,8 @@ def accessory_motion(frames):
 
 `catalog/accessory_parts.json`: 설계 문서의 "이번 대상의 매핑" JSON 그대로.
 
-- [ ] **Step 4:** Run `tests/test_accessories.py` → PASS
-- [ ] **Step 5:** 전체 테스트 후 커밋 "accessories: moving parts of accessories and their secondary motion tracks"
+- [x] **Step 4:** Run `tests/test_accessories.py` → PASS
+- [x] **Step 5:** 전체 테스트 후 커밋 "accessories: moving parts of accessories and their secondary motion tracks"
 
 ---
 
@@ -313,7 +313,7 @@ def accessory_motion(frames):
 
 **Interfaces:** 씬 파트 필드 `"role": "accessory"`, `"bone": "acc_<kind>"`, `"accessory": <kind>`. auto_rig는 소품 뼈를 만든 뒤, 종류마다 뼈를 한 번 만든다(기준점 `accessories.pivot(kind, 그 종류 파트들의 합친 마스크)`, 부모 = 같은 아이템의 accessory가 아닌 첫 파트의 뼈, 없으면 `SLOT_PARENT[slot]`).
 
-- [ ] **Step 1: 실패하는 테스트** — `tests/test_fragments.py`에 추가:
+- [x] **Step 1: 실패하는 테스트** — `tests/test_fragments.py`에 추가:
 
 ```python
 ACCESSORIES = {
@@ -354,9 +354,9 @@ def test_accessory_pivots_follow_the_kind(item_rigs):
     assert abs(rig.bones["acc_ear_L"].pivot[1] - ys.max()) < 1  # the ear turns at its bottom
 ```
 
-- [ ] **Step 2:** Run → FAIL
+- [x] **Step 2:** Run → FAIL
 
-- [ ] **Step 3: 구현**
+- [x] **Step 3: 구현**
 
 `pipeline/catalog_scene.py`: import `import accessories`. `write_scene`의 그룹 나누기를 목록 `[(name, paths, fields)]`로 바꾼다:
 
@@ -410,8 +410,8 @@ def test_accessory_pivots_follow_the_kind(item_rigs):
 
 (부모가 `headitem`처럼 아직 없는 뼈이면 안 된다: 헤드템은 이번 범위에 없음. `SLOT_PARENT`의 `headitem` 값은 헤드템 파트가 있을 때만 유효하다는 주석을 남긴다.)
 
-- [ ] **Step 4:** Run `tests/test_fragments.py` → PASS
-- [ ] **Step 5:** 전체 테스트 후 커밋 "Accessories: moving parts ride on acc_* bones (wings, animal-hood ears, effect props)"
+- [x] **Step 4:** Run `tests/test_fragments.py` → PASS
+- [x] **Step 5:** 전체 테스트 후 커밋 "Accessories: moving parts ride on acc_* bones (wings, animal-hood ears, effect props)"
 
 ---
 
@@ -421,7 +421,7 @@ def test_accessory_pivots_follow_the_kind(item_rigs):
 
 **Interfaces:** `accessory_tracks_path()`, `store_info()["accessoryHash"]`, `write_tracks`가 `_tracks/_accessory.json`도 씀, `compose`가 모션에 없는 `acc_*` 뼈를 채움.
 
-- [ ] **Step 1: 실패하는 테스트**:
+- [x] **Step 1: 실패하는 테스트**:
 
 ```python
 ACC = {"faceexpression": "faceexpression001-01", "headwear": "headwear030", "bditem": "backitem009",
@@ -455,9 +455,9 @@ def test_accessory_tracks_are_stored_apart_and_fill_the_acc_bones(store, catalog
     assert bone(lottie, "acc_ear_L")["ks"]["r"] == {"a": 0, "k": 20}
 ```
 
-- [ ] **Step 2:** Run → FAIL
+- [x] **Step 2:** Run → FAIL
 
-- [ ] **Step 3: 구현** (`pipeline/catalog_rig.py`): import `import accessories`
+- [x] **Step 3: 구현** (`pipeline/catalog_rig.py`): import `import accessories`
 
 ```python
 def accessory_tracks_path():
@@ -488,8 +488,8 @@ def accessory_motion(motions):
         tracks["bones"] = {**json.loads(acc_path.read_text())["bones"], **tracks["bones"]}
 ```
 
-- [ ] **Step 4:** Run `tests/test_store.py tests/test_equivalence.py` → PASS
-- [ ] **Step 5:** 전체 테스트 후 커밋 "Store: accessory secondary tracks apart from the motions; compose fills the acc_* bones"
+- [x] **Step 4:** Run `tests/test_store.py tests/test_equivalence.py` → PASS
+- [x] **Step 5:** 전체 테스트 후 커밋 "Store: accessory secondary tracks apart from the motions; compose fills the acc_* bones"
 
 ---
 
@@ -497,7 +497,7 @@ def accessory_motion(motions):
 
 **Files:** Modify `catalog/viewer.html`; Create `tests/test_accessories_viewer.py`
 
-- [ ] **Step 1: 실패하는 테스트** — `tests/test_accessories_viewer.py`:
+- [x] **Step 1: 실패하는 테스트** — `tests/test_accessories_viewer.py`:
 
 ```python
 import json
@@ -543,9 +543,9 @@ def test_viewer_moves_accessories_like_python(acc_server, catalog, tmp_path):
         assert diff.max() <= 2 and (diff > 0).mean() < 0.001
 ```
 
-- [ ] **Step 2:** Run → FAIL (날개·귀·불꽃이 뷰어에서 안 움직여 프레임 4·8·22에서 차이)
+- [x] **Step 2:** Run → FAIL (날개·귀·불꽃이 뷰어에서 안 움직여 프레임 4·8·22에서 차이)
 
-- [ ] **Step 3: 구현** (`catalog/viewer.html`의 `composeMotion`): 트랙을 읽은 다음 줄에
+- [x] **Step 3: 구현** (`catalog/viewer.html`의 `composeMotion`): 트랙을 읽은 다음 줄에
 
 ```js
     // accessories' secondary motions (_tracks/_accessory.json): for acc_* bones the motion does not move
@@ -555,11 +555,11 @@ def test_viewer_moves_accessories_like_python(acc_server, catalog, tmp_path):
 
 (`tracks`를 `let`으로 바꾸거나 새 이름으로 받는다.)
 
-- [ ] **Step 4:** Run `tests/test_accessories_viewer.py tests/test_viewer.py tests/test_motion_types_viewer.py` → PASS
-- [ ] **Step 5:** 전체 테스트 후 커밋 "Viewer: accessories move with their secondary motion like compose()"
+- [x] **Step 4:** Run `tests/test_accessories_viewer.py tests/test_viewer.py tests/test_motion_types_viewer.py` → PASS
+- [x] **Step 5:** 전체 테스트 후 커밋 "Viewer: accessories move with their secondary motion like compose()"
 
 ---
 
 ### Task 5: 마무리
 
-- [ ] 전체 테스트, `./run.sh`의 `output/`이 이전과 같은지(체크섬), 스크래치 스토어에서 날개·동물 탈·이펙트 5종의 손 흔들기·기본 대기 프레임을 렌더링해 눈으로 확인하고 수치(각도·크기)를 필요하면 조정, 설계 문서 상태 "구현됨".
+- [x] 전체 테스트, `./run.sh`의 `output/`이 이전과 같은지(체크섬), 스크래치 스토어에서 날개·동물 탈·이펙트 5종의 손 흔들기·기본 대기 프레임을 렌더링해 눈으로 확인하고 수치(각도·크기)를 필요하면 조정, 설계 문서 상태 "구현됨".

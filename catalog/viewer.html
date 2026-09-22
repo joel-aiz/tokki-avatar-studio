@@ -104,6 +104,7 @@
   .card .actions { display: flex; gap: 4px; justify-content: center; margin-top: 6px; }
   .card .actions button { padding: 3px 8px; font-size: 12px; }
   .badge { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 99px; margin-top: 3px; border: 1px solid currentColor; }
+  .badge.motion { color: #fff; background: var(--accent); border-color: var(--accent); margin-left: 3px; }
   .badge.FREE { color: var(--free); } .badge.EVENT { color: var(--event); } .badge.PURCHASE { color: var(--buy); }
   .empty { color: var(--muted); padding: 24px 0; }
   .player { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; }
@@ -136,6 +137,8 @@
   .select-all { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
   .filter-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
   .filter-row .chips { flex: 1; padding-bottom: 0; }
+  .filter-row .motion-type { flex: 0 1 auto; align-items: center; }
+  .motion-type .label { font-size: 13px; color: var(--muted); }
   .edit-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; padding: 8px 10px;
               background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
   .edit-bar[hidden] { display: none; }
@@ -216,15 +219,12 @@
           <span id="motion-need-text"></span>
           <button type="button" class="primary" id="btn-gen-inline">생성</button>
         </div>
-        <div class="row" id="motion-type-row" hidden>
-          <label>모션 타입 <select id="motion-type"></select></label>
-          <span class="note" id="motion-type-note" style="margin:0"></span>
-        </div>
         <div class="note" id="motion-summary"></div>
         <div class="status-chips" id="motion-items"></div>
         <div class="filter-row">
           <nav class="chips" id="motion-filter"></nav>
-          <button type="button" id="btn-edit-motions" aria-pressed="false">편집</button>
+          <nav class="chips motion-type" id="motion-type" hidden></nav>
+          <button type="button" id="btn-edit-motions" aria-pressed="false">관리</button>
         </div>
         <div class="edit-bar" id="motion-edit-bar" hidden>
           <label class="select-all"><input type="checkbox" id="pick-all"> 전체 선택</label>
@@ -726,7 +726,9 @@
         const thumb = THUMBS[`${slot.key}/${item.id}`];
         visual = thumb ? `<img class="thumb" loading="lazy" src="${esc(thumb)}" alt="">` : `<div class="none">미리보기 없음</div>`;
       }
-      return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(acq)}">${esc(badge)}</span>`,
+      const moves = accessoryMotionText(item.id);  // parts that move on their own (pipeline/accessories.py)
+      const motionBadge = moves ? `<span class="badge motion" title="${esc(moves)}">모션</span>` : "";
+      return cell(item.id, `${visual}<div class="name">${esc(item.id)}</div><span class="badge ${esc(acq)}">${esc(badge)}</span>${motionBadge}`,
                   isDisabled(locks, slot.key, item.id));
     };
     const gridOf = (cells) => {
@@ -937,6 +939,17 @@
     }
     return out;
   }
+  // accessories with a secondary motion (manifest "accessories": item -> kinds, from the studio server)
+  const ACCESSORY_KINDS = { flap: "날개 파닥임", ear: "귀 까딱임", spin: "회전", flash: "번쩍임", flicker: "일렁임", swing: "흔들기", sparkle: "반짝이",
+                           whirl: "돌리기", tap: "탁탁 치기", ripple: "물결",
+                           bubble: "비눗방울", slash: "휘두르기", scratch: "할퀴기", glint: "반사광",
+                           power: "전투력 숫자", spin_y: "회전", twinkle: "반짝임", rain: "빗줄기",
+                           sway: "살랑", float: "둥실", jelly: "말랑", wiggle: "까딱", buzz: "윙윙", steam: "김" };
+  function accessoryMotionText(item) {
+    const kinds = manifest?.accessories?.[item];
+    if (!kinds?.length) return "";
+    return [...new Set(kinds.map((k) => ACCESSORY_KINDS[k.replace(/_(L|R|\d+)$/, "")] || k))].join(", ");
+  }
   const itemReady = (slot, item) => new Set(manifest?.items?.[`${slot}/${item}`]?.ready || []);  // up-to-date motions
   function itemStatus(slot, item) {
     const e = manifest?.items?.[`${slot}/${item}`];
@@ -1024,8 +1037,14 @@
     const mtype = motionTypeOf(sel).type;
     const trackFile = mtype === "human" ? `_tracks/${motionName}` : `_tracks/${motionName}@${mtype}`;
     const stamp = mtype === "human" ? info?.motionHash : info?.variants?.[mtype];
-    const tracks = info ? await loadJson(`${trackFile}.json`, stamp) : null;
+    let tracks = info ? await loadJson(`${trackFile}.json`, stamp) : null;
     if (!tracks) return { data: null, missing: [trackFile], background: r.background };
+    // accessories' secondary motions (_tracks/_accessory.json): for acc_* bones the motion does not move
+    const acc = manifest.accessoryHash ? await loadJson("_tracks/_accessory.json", manifest.accessoryHash) : null;
+    if (acc) {
+      const boneOpacity = Object.fromEntries(Object.entries(acc.boneOpacity || {}).filter(([b]) => !(b in tracks.bones)));
+      tracks = { ...tracks, bones: { ...acc.bones, ...tracks.bones }, boneOpacity };
+    }
     const loaded = await Promise.all(items.map(async ([slot, item]) => {
       const e = manifest.items?.[`${slot}/${item}`];
       if (!e || !(e.ready || []).includes(motionName)) return null;
@@ -1062,6 +1081,7 @@
         const layer = structuredClone(layers.get(nm));
         layer.ind = nextInd++;
         layer.parent = boneInd[layer.parentBone];
+        if (tracks.boneOpacity?.[layer.parentBone]) layer.ks.o = structuredClone(tracks.boneOpacity[layer.parentBone]);
         delete layer.parentBone;
         layer.ip = 0;
         layer.op = tracks.op;
@@ -1086,28 +1106,34 @@
   const motionLabel = (name) => (manifest?.motions?.[name]?.label || [])[1] || name;
   const motionKind = (name) => (manifest?.motions?.[name]?.label || [])[0] || "";
 
+  // the special item's motion type: buttons in the filter row, only while one is worn
   function renderMotionType(sel) {
     const { type, item, assigned } = motionTypeOf(sel);
-    $("motion-type-row").hidden = !item;
-    if (!item) return;
+    const nav = $("motion-type");
+    nav.hidden = !item;
+    if (!item) return nav.replaceChildren();
     const types = manifest.motionTypes?.types || {};
-    $("motion-type").innerHTML = Object.entries(types).filter(([t]) => t !== "human")
-      .map(([t, label]) => `<option value="${esc(t)}"${t === type ? " selected" : ""}>${esc(label)}</option>`).join("");
-    $("motion-type-note").textContent = `· ${item}` + (assigned ? "" : ` · 미지정: ${types[type] || type}(으)로 동작`) +
+    const label = document.createElement("span");
+    label.className = "label";
+    label.textContent = "모션 타입";
+    nav.title = `${item}` + (assigned ? "" : ` · 미지정: ${types[type] || type}(으)로 동작`) +
       " · 몸이 다른 스페셜 아이템은 이 타입의 모션으로 움직입니다";
+    nav.replaceChildren(label, ...Object.entries(types).filter(([t]) => t !== "human").map(([t, text]) => {
+      const b = button(text, t === type, () => pickMotionType(item, t));
+      b.dataset.type = t;
+      return b;
+    }));
   }
-  $("motion-type").onchange = async (e) => {
-    const { item } = motionTypeOf(selection);
-    if (!item) return;
+  async function pickMotionType(item, t) {
     try {
       await fetchJson(`api/motion-types/${encodeURIComponent(item)}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: e.target.value }) });
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: t }) });
       await refreshManifest();
       window.studioMotionTypeSaved = (window.studioMotionTypeSaved || 0) + 1;  // tests/viewer_motion_type.js
       toast(`${item}의 모션 타입을 저장했습니다`);
     } catch (err) { toast("모션 타입을 저장하지 못했습니다: " + err.message); }
     renderMotion();
-  };
+  }
   async function renderMotion() {
     $("motion-offline").hidden = SERVER;
     $("motion-main").hidden = !SERVER;
@@ -1272,7 +1298,7 @@
   $("loop").onchange = () => { const a = currentPlayer(); if (a) a.loop = $("loop").checked; };
   $("btn-edit-motions").onclick = () => {
     rigEditing = !rigEditing;
-    $("btn-edit-motions").textContent = rigEditing ? "닫기" : "편집";
+    $("btn-edit-motions").textContent = rigEditing ? "닫기" : "관리";
     $("btn-edit-motions").setAttribute("aria-pressed", String(rigEditing));
     $("motion-edit-bar").hidden = !rigEditing;
     $("motion-cards").classList.toggle("editing", rigEditing);
@@ -1409,6 +1435,8 @@
   renderPreview();
   renderSaved();
   renderEdit();
+  // the manifest marks the items that move on their own: draw the grid again once it is here
+  if (SERVER) refreshManifest().then(() => { if (mode === "edit") renderEdit(); }).catch(() => {});
   // the saved sets from sets/ (tests/viewer_sets.js waits on it)
   window.studioSetsReady = SERVER ? loadServerSets().then(() => { renderSaved(); renderPreview(); }) : Promise.resolve();
 })();

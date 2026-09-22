@@ -25,6 +25,7 @@ import argparse
 import json
 from pathlib import Path
 
+import accessories
 from catalog_model import Catalog
 from svg_flatten import flatten, to_svg
 
@@ -103,6 +104,13 @@ REFERENCE_SELECTION = {
 }
 
 
+def accessory_fields(kind, rule):
+    """Scene fields of an accessory part (auto_rig makes its bone)."""
+    return {"role": "accessory", "bone": f"acc_{kind}", "accessory": kind,
+            **({"accessoryParent": rule["around"]} if "around" in rule else {}),  # shapes drawn around a kind
+            **({"accessoryHand": rule["hand"]} if "hand" in rule else {})}
+
+
 def split_paths(paths, spec):
     """{part name: paths} by the ids on each path's id chain."""
     out = {name: [] for name in spec}
@@ -132,6 +140,7 @@ def write_scene(layers, out_dir, colors=None, extra=None):
         old.unlink()
     colors = colors or {}
     back_to_front, notes = [], {}
+    acc_rules = accessories.load()
     for layer in layers:
         paths, _, _, layer_notes = flatten(layer.svg.read_text(), SCALE)
         if layer_notes:
@@ -141,20 +150,33 @@ def write_scene(layers, out_dir, colors=None, extra=None):
                 p["fill"] = colors[p["color_id"]]
         spec = SPLITS.get("face" if layer.layer_key == "face" else layer.layer_key)
         if spec:
-            groups = split_paths(paths, spec)
+            groups = [(n, ps, {}) for n, ps in split_paths(paths, spec).items()]
+        elif layer.item in acc_rules:  # an accessory with moving parts (accessories.py)
+            rules = acc_rules[layer.item]
+            groups = []
+            for n, kind, ps in accessories.split(paths, rules, layer.layer_key, hands=HANDS):
+                hands = kind is None and layer.layer_key in HAND_ITEM_KEYS and split_by_hand(ps)
+                if hands:  # the item's own part worn on both hands (gloves): one per hand, as below
+                    groups += [(f"{n}_{side}", hps, {}) for side, hps in hands.items()]
+                else:
+                    groups.append((n, ps, {} if kind is None else
+                                   accessory_fields(kind, accessories.rule_of(rules, kind))))
         elif layer.slot == "spitem" and any(map(is_tail, paths)) and not all(map(is_tail, paths)):
-            groups = {layer.layer_key: [p for p in paths if not is_tail(p)],
-                      f"{layer.layer_key}_tail": [p for p in paths if is_tail(p)]}
+            groups = [(layer.layer_key, [p for p in paths if not is_tail(p)], {}),
+                      (f"{layer.layer_key}_tail", [p for p in paths if is_tail(p)],
+                       {"role": "tail_rigid", "bone": "tail0"})]  # auto_rig: turns where it leaves the body
         elif layer.layer_key in HAND_ITEM_KEYS and (hands := split_by_hand(paths)):
-            groups = {f"{layer.layer_key}_{side}": ps for side, ps in hands.items()}  # one per hand
+            groups = [(f"{layer.layer_key}_{side}", ps, {}) for side, ps in hands.items()]  # one per hand
         else:
-            groups = {layer.layer_key: paths}
+            groups = [(layer.layer_key, paths, {})]
         # a file's later paths are in front: keep document order back to front
-        for name, ps in sorted(groups.items(), key=lambda kv: paths.index(kv[1][0])):
-            back_to_front.append((name, layer, ps))
+        # (accessories.split already returns its runs in drawing order, with subpaths not in `paths`)
+        ordered = groups if layer.item in acc_rules else sorted(groups, key=lambda g: paths.index(g[1][0]))
+        for name, ps, fields in ordered:
+            back_to_front.append((name, layer, ps, fields))
 
     parts, used = [], set()
-    for z, (name, layer, ps) in enumerate(back_to_front):
+    for z, (name, layer, ps, fields) in enumerate(back_to_front):
         pid = name if name not in used else f"{name}_{z}"
         used.add(pid)
         svg = out_dir / f"{pid}.svg"
@@ -166,8 +188,7 @@ def write_scene(layers, out_dir, colors=None, extra=None):
                 "layerKey": layer.layer_key, "slot": layer.slot, "item": layer.item, "band": layer.band}
         if layer.layer_key in LAYER_ROLES:
             part["role"], part["bone"] = LAYER_ROLES[layer.layer_key]
-        if layer.slot == "spitem" and name == f"{layer.layer_key}_tail":
-            part["role"], part["bone"] = "tail_rigid", "tail0"  # auto_rig: turns where it leaves the body
+        part.update(fields)
         parts.append(part)
     scene = {"canvas": list(CANVAS), "parts": parts[::-1],  # front to back, like compose_svg.py
              "notes": notes, **(extra or {})}

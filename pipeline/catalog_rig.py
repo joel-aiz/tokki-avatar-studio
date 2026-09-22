@@ -45,11 +45,12 @@ from pathlib import Path
 
 import numpy as np
 
+import accessories
 from auto_rig import build_rig
 import motion_types
 from catalog_model import FIXES, Catalog
 from catalog_scene import REFERENCE_SELECTION, write_scene
-from export_lottie import export_lottie
+from export_lottie import export_lottie, track_prop
 from fragments import EYE_COVER_FADE, REST, compose_layers, eye_cover_opacity, item_fragment, \
     motion_hash, motion_layers, motion_tracks
 from raster import part_mask
@@ -102,6 +103,9 @@ def store_info(motions=None):
                                  # the motion's version per motion type (special items): its tracks' hash
                                  "variants": {t: motion_hash(v) for t, v in motion_types.variants_of(m).items()}}
                         for m in motions.values()},
+            # the accessories' secondary motions (_tracks/_accessory.json), apart from the motions'
+            "accessoryHash": motion_hash(accessory_motion(motions)),
+            "accessories": {item: list(parts) for item, parts in accessories.load().items()},  # item -> its kinds
             "effectBands": EFFECT_BANDS, "supportedFace": SUPPORTED_FACE_PREFIX, "eyeCoverFade": EYE_COVER_FADE}
 
 
@@ -165,6 +169,15 @@ def variant_tracks_path(motion, motion_type):
     return RIGGED / "_tracks" / (f"{motion}.json" if motion_type == "human" else f"{motion}@{motion_type}.json")
 
 
+def accessory_tracks_path():
+    return RIGGED / "_tracks" / "_accessory.json"
+
+
+def accessory_motion(motions):
+    """The accessories' secondary motions over the longest motion (every length is a multiple of their period)."""
+    return accessories.accessory_motion(max(m.frames for m in motions.values()))
+
+
 def write_tracks(motions):
     """_tracks/<motion>.json and _tracks/<motion>@<type>.json for every motion and motion type
     whose file is missing or was made from another version."""
@@ -174,6 +187,11 @@ def write_tracks(motions):
             if path.exists() and json.loads(path.read_text()).get("motionHash") == h:
                 continue
             write_json(path, {**motion_tracks(m), "motionHash": h})
+    motion = accessory_motion(motions)
+    path, h = accessory_tracks_path(), motion_hash(motion)
+    if not (path.exists() and json.loads(path.read_text()).get("motionHash") == h):
+        write_json(path, {**motion_tracks(motion), "motionHash": h,
+                          "boneOpacity": {b: track_prop(t, 1, lambda v: [v], 100) for b, t in motion.opacity.items()}})
 
 
 # ---------------------------------------------------------------- rigging one item
@@ -403,6 +421,11 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
     if not path.exists():
         return None, [str(path.relative_to(RIGGED).with_suffix(""))]
     tracks = json.loads(path.read_text())
+    acc_path = accessory_tracks_path()
+    if acc_path.exists():  # the accessories' secondary motions, where the motion does not move those bones itself
+        acc = json.loads(acc_path.read_text())
+        tracks["boneOpacity"] = {b: o for b, o in acc.get("boneOpacity", {}).items() if b not in tracks["bones"]}
+        tracks["bones"] = {**acc["bones"], **tracks["bones"]}
     visible = {}  # (slot, item) -> visible layerKeys
     for layer in catalog.layers(selection):
         visible.setdefault((layer.slot, layer.item), set()).add(layer.layer_key)

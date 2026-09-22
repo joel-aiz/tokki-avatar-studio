@@ -21,16 +21,33 @@ MOTIONS = list(catalog_rig.all_motions())
 
 @pytest.fixture(scope="module")
 def store(tmp_path_factory, catalog):
+    import accessories
     path = tmp_path_factory.mktemp("rigged")
-    old = catalog_rig.RIGGED
+    old, old_acc, old_work = catalog_rig.RIGGED, accessories.ACCESSORY_PARTS, catalog_rig.WORK
     catalog_rig.RIGGED = path
+    catalog_rig.WORK = tmp_path_factory.mktemp("work")  # its scenes differ from the other tests' (no accessories)
+    # the whole exports know nothing of accessory motion (the halo would spin): compare without it
+    accessories.ACCESSORY_PARTS = path / "no_accessory_parts.json"
     items = []
     for selection in SELECTIONS.values():
         items += catalog.selected_items(selection)
     _, failures = catalog_rig.generate(items, catalog=catalog)
     assert not failures
     yield path
-    catalog_rig.RIGGED = old
+    catalog_rig.RIGGED, accessories.ACCESSORY_PARTS, catalog_rig.WORK = old, old_acc, old_work
+
+
+@pytest.fixture(scope="module")
+def plain_rigs(store, catalog, head_box):
+    """Like conftest's item_rigs, but rigged without accessory motion and kept to this module
+    (the shared cache would hand those rigs to the other tests)."""
+    cache = {}
+
+    def get(slot, item):
+        if (slot, item) not in cache:
+            cache[(slot, item)] = catalog_rig.item_rig(catalog, slot, item, head_box)
+        return cache[(slot, item)]
+    return get
 
 
 def render(lottie, frames, path):
@@ -41,12 +58,12 @@ def render(lottie, frames, path):
 
 @pytest.mark.parametrize("motion_name", MOTIONS)
 @pytest.mark.parametrize("set_name", list(SELECTIONS))
-def test_stacked_store_matches_whole_exports(store, catalog, item_rigs, tmp_path, set_name, motion_name):
+def test_stacked_store_matches_whole_exports(store, catalog, plain_rigs, tmp_path, set_name, motion_name):
     motion = catalog_rig.all_motions()[motion_name]
     selection = SELECTIONS[set_name]
     new, missing = catalog_rig.compose(catalog, selection, motion_name, fade=False)
     assert not missing
-    old = legacy_compose(catalog, selection, motion, item_rigs)
+    old = legacy_compose(catalog, selection, motion, plain_rigs)
     frames = motion.check_frames or [0, motion.frames // 2]
     for f, a, b in zip(frames, render(new, frames, tmp_path / "new.json"), render(old, frames, tmp_path / "old.json")):
         diff = np.abs(a - b)

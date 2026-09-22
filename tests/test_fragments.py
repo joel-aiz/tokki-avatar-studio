@@ -171,3 +171,65 @@ def test_a_faint_item_still_has_a_shape(item_rigs):
     _, rig, _, owned = item_rigs("facedeco", "facedeco012")
     x, y = rig.bones["cheeks"].pivot
     assert 150 < x < 400 and 290 < y < 360, (x, y)  # between the cheeks, where the freckles are
+
+
+ACCESSORIES = {
+    ("bditem", "backitem004"): ("root", ["flap_L", "flap_R"]),
+    ("bditem", "backitem009"): ("root", ["flap_L", "flap_R"]),
+    ("bditem", "backitem010"): ("root", ["flap_L", "flap_R"]),
+    **{("headwear", f"headwear{n:03d}"): ("head", ["ear_L", "ear_R"]) for n in range(29, 39)},
+    ("bddeco", "item005"): ("prop", ["spin"]), ("bddeco", "item006"): ("prop", ["flash"]),
+    ("bddeco", "item007"): ("prop", ["flicker"]), ("bddeco", "item022"): ("prop", ["swing", *__import__("accessories").SPARKLE_KINDS]),
+    ("bddeco", "item017"): ("prop", ["whirl"]), ("bddeco", "item001"): ("prop", ["ripple_1", "ripple_2"]),
+    ("bddeco", "item021"): ("prop_R", ["tap"]),
+    **{("bddeco", f"item0{n}"): ("prop", list(__import__("accessories").BUBBLE_KINDS)) for n in (24, 25, 26, 27)},
+    ("bddeco", "item020"): ("prop", ["slash"]), ("bddeco", "item019"): ("prop", ["scratch_1"]),
+    ("faceitem", "faceitem012"): ("head", ["glint_1"]),
+    ("faceitem", "faceitem015"): ("head", list(__import__("accessories").POWER_KINDS)),
+    ("headitem", "headitem003"): ("headitem", ["spin_y"]),
+    ("headitem", "headitem014"): ("headitem", list(__import__("accessories").TWINKLE_KINDS)),
+    ("headitem", "headitem008"): ("headitem", list(__import__("accessories").RAIN_KINDS)),
+    ("headitem", "headitem010"): ("headitem", ["sway"]), ("headitem", "headitem012"): ("headitem", ["float"]),
+    ("headwear", "headwear002"): ("head", ["buzz_1", "buzz_2"]), ("headwear", "headwear006"): ("head", ["steam_1", "steam_2"]),
+    ("bditem", "backitem014"): ("root", ["wiggle"]), ("bddeco", "Item033"): ("prop", ["jelly"]),
+    ("bddeco", "item023"): ("prop", ["spin"]), ("bddeco", "item012"): ("prop", list(__import__("accessories").SPARKLE_KINDS)),
+    ("bddeco", "item010"): ("prop", ["flicker"]),
+}
+
+
+def test_accessory_parts_ride_on_their_own_bones(item_rigs):
+    import accessories
+    for (slot, item), (parent, kinds) in ACCESSORIES.items():
+        _, rig, _, owned = item_rigs(slot, item)
+        riding = {rig.report[n]["bone"] for n in owned if rig.report[n]["role"] == "accessory"}
+        assert riding == {f"acc_{k}" for k in kinds}, item
+        for k in kinds:
+            want = "acc_swing" if item == "item022" and k.startswith("sparkle") else parent  # the wand's ride on it
+            assert rig.bones[f"acc_{k}"].parent.startswith(want), (item, k, rig.bones[f"acc_{k}"].parent)
+        moving = {n for n in owned if rig.report[n]["role"] == "accessory"}
+        assert changed(item_rigs, slot, item, motion_defs.wave()) & moving == set(), item  # one piece each: no fragments
+
+
+def test_accessory_pivots_follow_the_kind(item_rigs):
+    import numpy as np
+    from raster import part_mask
+    _, rig, _, owned = item_rigs("bditem", "backitem009")
+    parts = {p["name"]: p for p in rig.parts}
+    left = part_mask(parts["back_bditem_flap_L"], [545, 763])
+    ys, xs = np.nonzero(left)
+    x, y = rig.bones["acc_flap_L"].pivot
+    assert abs(x - xs.max()) < 1.5 and ys.min() < y < ys.max()  # the left wing turns at its inner (right) end (±an edge pixel)
+    _, rig, _, owned = item_rigs("bddeco", "item022")
+    assert rig.bones["acc_swing"].pivot == rig.bones["prop_L"].pivot  # the wand swings from the hand holding it
+    _, rig, _, owned = item_rigs("bddeco", "item005")
+    assert abs(rig.bones["acc_spin"].pivot[0] - 131) < 1.5  # the swirl turns at its rings' center (faint halo too)
+    _, rig, _, owned = item_rigs("bddeco", "item019")
+    assert {rig.report[n]["bone"] for n in owned if rig.report[n]["role"] != "accessory"} == {"prop_L", "prop_R"}  # a paw each
+    assert rig.bones["acc_scratch_1"].parent.endswith("_L")  # claw marks by the left paw
+    _, rig, _, owned = item_rigs("bddeco", "item021")
+    assert rig.bones["acc_tap"].pivot == rig.bones["prop_R"].pivot  # the bat is held at its handle (right hand)
+    _, rig, _, owned = item_rigs("headwear", "headwear030")
+    parts = {p["name"]: p for p in rig.parts}
+    ear = np.logical_or.reduce([part_mask(parts[n], [545, 763]) for n in owned if n.startswith("hood_ear_L")])
+    ys, xs = np.nonzero(ear)
+    assert abs(rig.bones["acc_ear_L"].pivot[1] - ys.max()) < 1.5  # the ear turns at its bottom

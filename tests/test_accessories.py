@@ -1,0 +1,103 @@
+import re
+
+import numpy as np
+
+import accessories as acc
+
+PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"}  # noqa: E731
+
+
+def test_the_studio_config_has_no_errors(catalog):
+    config = acc.load()
+    assert len(config) == 51
+    assert acc.errors(config, catalog) == []
+
+
+def test_errors_catch_bad_entries(catalog):
+    bad = {"nope001": {"spin": {"ids": ["x"]}},
+           "item007": {"wobble": {"ids": ["Group 1410081784"]}},
+           "item010": {"flicker": {"ids": ["No Such Id"]}},
+           "backitem004": {"flap_L": {"ids": ["Union"], "side": "middle"}}}
+    assert len(acc.errors(bad, catalog)) == 4
+
+
+def test_split_keeps_order_and_splits_sides():
+    p1 = PATH(["item", "a"], "M0 0L1 1")
+    p2 = PATH(["item", "b"], "M300 0L301 1M100 0L101 1")  # right subpath, then left
+    p3 = PATH(["item", "c"], "M5 5L6 6")
+    rules = {"ear_L": {"ids": ["b"], "side": "L"}, "spin": {"ids": ["a"]}}
+    out = acc.split([p1, p2, p3], rules, "hood")
+    assert [(n, k, [q["d"] for q in ps]) for n, k, ps in out] == [
+        ("hood_spin", "spin", ["M0 0L1 1"]),
+        ("hood_ear_L", "ear_L", ["M100 0L101 1"]),
+        ("hood", None, ["M300 0L301 1", "M5 5L6 6"])]
+
+
+def test_split_numbers_parts_that_come_back():
+    ps = [PATH(["i", "a"], "M0 0L1 1"), PATH(["i", "x"], "M0 0L1 1"), PATH(["i", "a"], "M0 0L1 1")]
+    names = [n for n, _, _ in acc.split(ps, {"spin": {"ids": ["a"]}}, "k")]
+    assert names == ["k_spin", "k", "k_spin_2"]
+
+
+def test_split_honours_layer():
+    ps = [PATH(["i", "a"], "M0 0L1 1")]
+    assert acc.split(ps, {"spin": {"ids": ["a"], "layer": "front"}}, "back") == [("back", None, ps)]
+
+
+def test_pivots():
+    mask = np.zeros((20, 30), bool)
+    mask[5:15, 10:20] = True  # x 10..19, y 5..14
+    assert acc.pivot("flap_L", mask) == (19.0, 9.5)
+    assert acc.pivot("flap_R", mask) == (10.0, 9.5)
+    assert acc.pivot("ear_L", mask) == (14.5, 14.0)
+    assert acc.pivot("spin", mask) == (14.5, 9.5)
+
+
+ONCE = {"ear_L", "ear_R"}  # once per motion, not every 30 frames
+STREAM = set(acc.BUBBLE_KINDS + acc.RAIN_KINDS + acc.STEAM_KINDS)  # a steady stream: some are on their way at frame 0
+
+
+def test_tracks_loop_every_30_frames_and_start_at_rest():
+    m = acc.accessory_motion(120)
+    assert set(m.bones) == {f"acc_{k}" for k in acc.KINDS}
+    for name, bm in m.bones.items():
+        kind = name.removeprefix("acc_")
+        # at rest: sparkles and claw marks are not there, ripples are small and clear (their opacity is 0)
+        rest_scale = [0, 0] if kind in acc.SPARKLE_KINDS + acc.SCRATCH_KINDS else \
+            [40, 40] if kind in acc.RIPPLE_KINDS else [100, 100]
+        for prop, rest in (("rotate", 0), ("scale", rest_scale), ("translate", [0, 0])):
+            track = getattr(bm, prop)
+            if track is None:
+                continue
+            if kind not in STREAM:
+                assert np.allclose(track.value(0), rest), (name, prop)
+            for t in (30, 60, 90, 120) if kind not in ONCE else (45, 60, 90, 120):
+                if kind in ONCE:
+                    assert np.allclose(track.value(t), 0), (name, t)  # still after its one move
+                    continue
+                same = (track.value(t) - track.value(0) + 180) % 360 - 180 if prop == "rotate" else track.value(t) - track.value(0)
+                assert np.allclose(same, 0), (name, prop, t)  # a whole turn is the same pose
+    assert not np.allclose(m.bones["acc_flap_L"].rotate.value(7.5), 0)  # it moves in between
+    for name, track in m.opacity.items():
+        at0 = track.value(0)
+        assert (name.removeprefix("acc_") in STREAM or at0 == 0) and all(
+            np.isclose(track.value(t), at0) for t in (30, 60, 90, 120)), name
+    shown = [[t for t in range(60) if m.opacity[f"acc_{k}"].value(t) > 0] for k in acc.POWER_KINDS]
+    assert all(a[-1] < b[0] for a, b in zip(shown, shown[1:])) and not any(t > 45 for ts in shown for t in ts)
+    left, right = (max(range(60), key=lambda t: abs(m.bones[f"acc_ear_{s}"].rotate.value(t))) for s in "LR")
+    assert left < right  # one ear, then the other
+    assert max(m.opacity["acc_ripple_1"].value(t) for t in range(15)) > 0
+    peaks = [max(range(30), key=lambda t: m.bones[f"acc_{k}"].scale.value(t)[0]) for k in acc.SPARKLE_KINDS]
+    assert peaks == sorted(peaks) and len(set(peaks)) == acc.SPARKLES  # the sparkles take turns
+
+
+def test_sparkles_are_drawn_around_the_far_end_from_the_hand():
+    stick = PATH(["wand", "stick"], "M100 500L200 540L204 530L104 490Z")  # the far end is at x ~ 100
+    rules = {"swing": {"ids": ["wand"]}, "sparkle": {"around": "swing", "layer": "front"}}
+    out = acc.split([stick], rules, "front", hands={"L": (210, 540), "R": (400, 540)})
+    assert [(n, k) for n, k, _ in out] == [("front_swing", "swing")] + [
+        (f"front_{k}", k) for k in acc.SPARKLE_KINDS]
+    for _, _, (star,) in out[1:]:
+        xs = [float(v) for v in re.findall(r"[ML]([\d.]+) ", star["d"])]
+        assert max(xs) < 150  # around the far end, not the hand
+    assert acc.split([stick], rules, "back", hands={"L": (210, 540)}) == [("back_swing", "swing", [stick])]  # no sparkles
