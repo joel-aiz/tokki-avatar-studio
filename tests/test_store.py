@@ -111,3 +111,26 @@ def test_an_old_store_is_reset(store, catalog):
     catalog_rig.generate([("shoes", "shoes001")], ["idle"], catalog=catalog)
     assert not (store / "hair").exists()
     assert "previousFormat" not in catalog_rig.load_manifest()
+
+
+SP = {"faceexpression": "faceexpression001-01", "spitem": "spitem003"}
+
+
+def test_type_tracks_are_written_with_their_hashes(store, catalog):
+    catalog_rig.generate([("hair", "hair001")], ["wave"], catalog=catalog)
+    info = catalog_rig.load_manifest()["motions"]["wave"]
+    for t in ("tub", "animal"):
+        data = json.loads((store / "_tracks" / f"wave@{t}.json").read_text())
+        assert data["motionHash"] == info["variants"][t]
+        assert "forearm_R" not in data["bones"] and "root" in data["bones"]
+
+
+def test_a_special_item_combination_moves_by_its_type(store, catalog):
+    catalog_rig.generate(catalog.selected_items(SP), ["wave"], catalog=catalog)
+    human, _ = catalog_rig.compose(catalog, {"faceexpression": "faceexpression001-01"}, "wave")
+    cat, missing = catalog_rig.compose(catalog, SP, "wave")
+    assert not missing
+    turning = lambda lottie, bone: [l for l in lottie["layers"]  # noqa: E731
+                                    if l["ty"] == 3 and l["nm"] == f"bone:{bone}" and l["ks"]["r"].get("a")]
+    assert turning(cat, "root") and not turning(human, "root")  # the tub/animal wave sways the whole body
+    assert not turning(cat, "forearm_R")  # no arm swings on a special item

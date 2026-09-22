@@ -11,6 +11,7 @@ and stacked later. The store (manifest format 4):
 
   catalog/rigged/manifest.json                  motions (hash, face span), items (what each has)
   catalog/rigged/_tracks/<motion>.json          the motion's bone tracks, pivot-free: shared by all items
+  catalog/rigged/_tracks/<motion>@<type>.json   its version for a motion type (special items; motion_types)
   catalog/rigged/<slot>/<item>/static.json      the item at rest: made once, whatever the motion
   catalog/rigged/<slot>/<item>/<motion>.json    only the layers the motion changes (none: no file)
 
@@ -45,6 +46,7 @@ from pathlib import Path
 import numpy as np
 
 from auto_rig import build_rig
+import motion_types
 from catalog_model import FIXES, Catalog
 from catalog_scene import REFERENCE_SELECTION, write_scene
 from export_lottie import export_lottie
@@ -96,16 +98,14 @@ def store_info(motions=None):
     return {"format": FORMAT, "canvas": list(CANVAS),
             "motions": {m.name: {"fps": m.fps, "frames": m.frames, "label": list(labels.get(m.name, ("", m.name))),
                                  "motionHash": motion_hash(m),
-                                 "faceSpan": list(m.face_span) if m.face_span else None}
+                                 "faceSpan": list(m.face_span) if m.face_span else None,
+                                 # the motion's version per motion type (special items): its tracks' hash
+                                 "variants": {t: motion_hash(v) for t, v in motion_types.variants_of(m).items()}}
                         for m in motions.values()},
             "effectBands": EFFECT_BANDS, "supportedFace": SUPPORTED_FACE_PREFIX, "eyeCoverFade": EYE_COVER_FADE}
 
 
 # ---------------------------------------------------------------- store
-def tracks_path(motion):
-    return RIGGED / "_tracks" / f"{motion}.json"
-
-
 def static_path(slot, item):
     return RIGGED / slot / item / "static.json"
 
@@ -160,13 +160,20 @@ def ready_motions(manifest, key):
     return [m for m in manifest.get("motions", {}) if is_current(manifest, key, m)]
 
 
+def variant_tracks_path(motion, motion_type):
+    """_tracks/<motion>.json (human) or _tracks/<motion>@<type>.json (a motion type's version)."""
+    return RIGGED / "_tracks" / (f"{motion}.json" if motion_type == "human" else f"{motion}@{motion_type}.json")
+
+
 def write_tracks(motions):
-    """_tracks/<motion>.json for every motion whose file is missing or was made from another version."""
+    """_tracks/<motion>.json and _tracks/<motion>@<type>.json for every motion and motion type
+    whose file is missing or was made from another version."""
     for motion in motions.values():
-        path, h = tracks_path(motion.name), motion_hash(motion)
-        if path.exists() and json.loads(path.read_text()).get("motionHash") == h:
-            continue
-        write_json(path, {**motion_tracks(motion), "motionHash": h})
+        for t, m in [("human", motion), *motion_types.variants_of(motion).items()]:
+            path, h = variant_tracks_path(motion.name, t), motion_hash(m)
+            if path.exists() and json.loads(path.read_text()).get("motionHash") == h:
+                continue
+            write_json(path, {**motion_tracks(m), "motionHash": h})
 
 
 # ---------------------------------------------------------------- rigging one item
@@ -390,9 +397,11 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
     fade: dim eye-covering face items over the motion's face span.
     Returns (lottie or None, missing: items not current for the motion, or "_tracks/<motion>")."""
     manifest = manifest or load_manifest()
-    path = tracks_path(motion_name)
+    # a special item moves by its motion type: that version's bone tracks (the items are the same)
+    motion_type, _, _ = motion_types.type_of_selection(catalog, selection)
+    path = variant_tracks_path(motion_name, motion_type)
     if not path.exists():
-        return None, [f"_tracks/{motion_name}"]
+        return None, [str(path.relative_to(RIGGED).with_suffix(""))]
     tracks = json.loads(path.read_text())
     visible = {}  # (slot, item) -> visible layerKeys
     for layer in catalog.layers(selection):
