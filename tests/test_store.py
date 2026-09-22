@@ -134,3 +134,34 @@ def test_a_special_item_combination_moves_by_its_type(store, catalog):
                                     if l["ty"] == 3 and l["nm"] == f"bone:{bone}" and l["ks"]["r"].get("a")]
     assert turning(cat, "root") and not turning(human, "root")  # the tub/animal wave sways the whole body
     assert not turning(cat, "forearm_R")  # no arm swings on a special item
+
+
+ACC = {"faceexpression": "faceexpression001-01", "headwear": "headwear030", "bditem": "backitem009",
+       "bddeco": "item007"}
+
+
+def test_accessory_tracks_are_stored_apart_and_fill_the_acc_bones(store, catalog, monkeypatch):
+    catalog_rig.generate(catalog.selected_items(ACC), ["wave"], catalog=catalog)
+    manifest = catalog_rig.load_manifest()
+    data = json.loads((store / "_tracks" / "_accessory.json").read_text())
+    assert data["motionHash"] == manifest["accessoryHash"]
+    lottie, missing = catalog_rig.compose(catalog, ACC, "wave")
+    assert not missing
+
+    def bone(lottie, nm):
+        return next(l for l in lottie["layers"] if l["ty"] == 3 and l["nm"] == f"bone:{nm}")
+    for nm in ("acc_flap_L", "acc_ear_R", "acc_flicker"):
+        ks = bone(lottie, nm)["ks"]
+        assert ks["r"].get("a") or ks["s"].get("a"), nm  # moving
+    # a motion that moves an acc_* bone itself wins over the secondary motion
+    real = catalog_rig.all_motions
+
+    def with_ears():
+        ms = real()
+        from rig_model import BoneMotion, Track
+        ms["wave"].bones["acc_ear_L"] = BoneMotion(rotate=Track([(0, 20), (60, 20)]))
+        return ms
+    monkeypatch.setattr(catalog_rig, "all_motions", with_ears)
+    catalog_rig.write_tracks(catalog_rig.all_motions())
+    lottie, _ = catalog_rig.compose(catalog, ACC, "wave")
+    assert bone(lottie, "acc_ear_L")["ks"]["r"] == {"a": 0, "k": 20}
