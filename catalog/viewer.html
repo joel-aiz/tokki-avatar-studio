@@ -136,6 +136,8 @@
   .select-all { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
   .filter-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
   .filter-row .chips { flex: 1; padding-bottom: 0; }
+  .filter-row .motion-type { flex: 0 1 auto; align-items: center; }
+  .motion-type .label { font-size: 13px; color: var(--muted); }
   .edit-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; padding: 8px 10px;
               background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
   .edit-bar[hidden] { display: none; }
@@ -216,15 +218,12 @@
           <span id="motion-need-text"></span>
           <button type="button" class="primary" id="btn-gen-inline">생성</button>
         </div>
-        <div class="row" id="motion-type-row" hidden>
-          <label>모션 타입 <select id="motion-type"></select></label>
-          <span class="note" id="motion-type-note" style="margin:0"></span>
-        </div>
         <div class="note" id="motion-summary"></div>
         <div class="status-chips" id="motion-items"></div>
         <div class="filter-row">
           <nav class="chips" id="motion-filter"></nav>
-          <button type="button" id="btn-edit-motions" aria-pressed="false">편집</button>
+          <nav class="chips motion-type" id="motion-type" hidden></nav>
+          <button type="button" id="btn-edit-motions" aria-pressed="false">관리</button>
         </div>
         <div class="edit-bar" id="motion-edit-bar" hidden>
           <label class="select-all"><input type="checkbox" id="pick-all"> 전체 선택</label>
@@ -1089,28 +1088,34 @@
   const motionLabel = (name) => (manifest?.motions?.[name]?.label || [])[1] || name;
   const motionKind = (name) => (manifest?.motions?.[name]?.label || [])[0] || "";
 
+  // the special item's motion type: buttons in the filter row, only while one is worn
   function renderMotionType(sel) {
     const { type, item, assigned } = motionTypeOf(sel);
-    $("motion-type-row").hidden = !item;
-    if (!item) return;
+    const nav = $("motion-type");
+    nav.hidden = !item;
+    if (!item) return nav.replaceChildren();
     const types = manifest.motionTypes?.types || {};
-    $("motion-type").innerHTML = Object.entries(types).filter(([t]) => t !== "human")
-      .map(([t, label]) => `<option value="${esc(t)}"${t === type ? " selected" : ""}>${esc(label)}</option>`).join("");
-    $("motion-type-note").textContent = `· ${item}` + (assigned ? "" : ` · 미지정: ${types[type] || type}(으)로 동작`) +
+    const label = document.createElement("span");
+    label.className = "label";
+    label.textContent = "모션 타입";
+    nav.title = `${item}` + (assigned ? "" : ` · 미지정: ${types[type] || type}(으)로 동작`) +
       " · 몸이 다른 스페셜 아이템은 이 타입의 모션으로 움직입니다";
+    nav.replaceChildren(label, ...Object.entries(types).filter(([t]) => t !== "human").map(([t, text]) => {
+      const b = button(text, t === type, () => pickMotionType(item, t));
+      b.dataset.type = t;
+      return b;
+    }));
   }
-  $("motion-type").onchange = async (e) => {
-    const { item } = motionTypeOf(selection);
-    if (!item) return;
+  async function pickMotionType(item, t) {
     try {
       await fetchJson(`api/motion-types/${encodeURIComponent(item)}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: e.target.value }) });
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: t }) });
       await refreshManifest();
       window.studioMotionTypeSaved = (window.studioMotionTypeSaved || 0) + 1;  // tests/viewer_motion_type.js
       toast(`${item}의 모션 타입을 저장했습니다`);
     } catch (err) { toast("모션 타입을 저장하지 못했습니다: " + err.message); }
     renderMotion();
-  };
+  }
   async function renderMotion() {
     $("motion-offline").hidden = SERVER;
     $("motion-main").hidden = !SERVER;
@@ -1275,7 +1280,7 @@
   $("loop").onchange = () => { const a = currentPlayer(); if (a) a.loop = $("loop").checked; };
   $("btn-edit-motions").onclick = () => {
     rigEditing = !rigEditing;
-    $("btn-edit-motions").textContent = rigEditing ? "닫기" : "편집";
+    $("btn-edit-motions").textContent = rigEditing ? "닫기" : "관리";
     $("btn-edit-motions").setAttribute("aria-pressed", String(rigEditing));
     $("motion-edit-bar").hidden = !rigEditing;
     $("motion-cards").classList.toggle("editing", rigEditing);

@@ -12,14 +12,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="motion"]');
-    await page.waitForFunction(() => !document.getElementById('motion-type-row').hidden, { timeout: 60000 });
-    const before = await page.$eval('#motion-type', (e) => e.value);
-    const note = await page.$eval('#motion-type-note', (e) => e.textContent);
+    await page.waitForFunction(() => !document.getElementById('motion-type').hidden, { timeout: 60000 });
+    const pressed = () => page.$eval('#motion-type button[aria-pressed="true"]', (e) => e.dataset.type);
+    const before = await pressed();
+    const note = await page.$eval('#motion-type', (e) => e.title);
     const badge = await page.evaluate(() => [...document.querySelectorAll('#motion-cards .card')]
       .some((c) => c.textContent.includes('버전')));
-    await page.$eval('#motion-type', (e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }, pick);
+    await page.click(`#motion-type button[data-type="${pick}"]`);
     await page.waitForFunction(() => (window.studioMotionTypeSaved || 0) > 0, { timeout: 30000 });
-    const after = await page.$eval('#motion-type', (e) => e.value);
+    const after = await pressed();
     process.stdout.write(JSON.stringify({ before, after, note, badge }));
   } finally {
     await browser.close();
