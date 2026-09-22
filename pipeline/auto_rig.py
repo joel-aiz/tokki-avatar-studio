@@ -57,6 +57,7 @@ EYE_PARTS = {"eye", "eye_pupil"}
 TEAR_DROPS = (("tear_l1", 0, -0.45), ("tear_l2", 0, -0.45), ("tear_r1", -1, -0.45), ("tear_r2", -1, -0.45))
 BODY_PART = "body"
 OUTFIT_OVERLAP = 0.6
+FAINT_THRESHOLD = 0.02  # a part's shape when none of it is over half opaque
 
 
 def bbox(mask):
@@ -194,6 +195,9 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     overrides = json.loads(overrides_path.read_text()) if overrides_path.exists() else {}
     parts = {p["name"]: dict(p) for p in scene["parts"]}
     masks = {n: part_mask(p, canvas) for n, p in parts.items()}
+    for n, m in masks.items():
+        if not m.any():  # drawn faint all over (e.g. freckles at 30% opacity): whatever it draws
+            masks[n] = part_mask(parts[n], canvas, threshold=FAINT_THRESHOLD)
 
     body_mask = masks[BODY_PART]
     face_mask = masks["face"]

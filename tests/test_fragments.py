@@ -163,3 +163,11 @@ def test_cheeks_blush_only_with_the_flush():
     shown = {m.name for m in (make() for make in motion_defs.ALL) if "flush" in m.opacity}
     assert {"nervous", "shy", "love", "tease"} <= shown
     assert not any("blush_lines" in make().opacity for make in motion_defs.ALL)
+
+
+def test_a_faint_item_still_has_a_shape(item_rigs):
+    # facedeco012's freckles are drawn at 30% opacity: under the usual 50% cut its shape was
+    # empty and rigging failed; a faint part is measured by whatever it draws
+    _, rig, _, owned = item_rigs("facedeco", "facedeco012")
+    x, y = rig.bones["cheeks"].pivot
+    assert 150 < x < 400 and 290 < y < 360, (x, y)  # between the cheeks, where the freckles are
