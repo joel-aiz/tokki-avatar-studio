@@ -86,14 +86,14 @@
 - `variant(motion, type) -> Motion`: 타입 버전. `human`이면 그대로. 전용 버전이 있으면 그것,
   없으면 기본 규칙.
 - `load(path=MOTION_TYPES)`, `save(...)`, `errors(config, catalog)`: 지정 파일 읽기·쓰기·검증.
-- `type_of_selection(catalog, selection, config) -> (type, assigned: bool)`.
+- `type_of_selection(catalog, selection, config) -> (type, 스페셜 아이템 또는 None, assigned: bool)`.
 - 전용 버전 함수들(`wave`, `think`, `surprised`, `scared`, `angry`)은 사람 모션을 받아 뼈
   트랙을 바꾼 사본을 돌려준다.
 
 ### 씬·리깅
 
 - `catalog_scene`: 스페셜 아이템 레이어에서 꼬리 요소를 따로 떼어 파트 `<layerKey>_tail`로
-  만들고 `bind: "tail_rigid"`를 적는다. 나머지는 지금처럼 한 파트로 `root`에 붙는다.
+  만들고 역할 `tail_rigid`, 뼈 `tail0`을 적는다. 나머지는 지금처럼 한 파트로 `root`에 붙는다.
 - `auto_rig`: `tail_rigid` 파트는 `appendage_joints`로 붙은 자리(`j0`)를 구해 `tail0` 뼈를
   만들고(부모 `root`) 그 뼈에 통째로 붙인다.
 
