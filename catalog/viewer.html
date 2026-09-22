@@ -238,7 +238,7 @@
         <button type="button" id="btn-export">JSON 내보내기</button>
         <button type="button" id="btn-import">JSON 가져오기</button>
         <input type="file" id="import-file" accept="application/json,.json" hidden>
-        <span class="note" style="margin:0">세트는 이 브라우저에 저장됩니다. 옮기거나 보관할 때는 JSON으로 내보내세요.</span>
+        <span class="note" id="saved-note" style="margin:0"></span>
       </div>
       <form class="save-form" id="save-form">
         <input type="text" id="save-name" maxlength="40" aria-label="세트 이름">
@@ -561,20 +561,58 @@
     return frame;
   }
 
-  // ---------------------------------------------------------------- saved sets (localStorage)
-  const STORE_KEY = "avatar-studio:sets";
-  function loadSets() {
+  // ---------------------------------------------------------------- saved sets
+  // With the studio server: one file per set in sets/ (tools/studio_server.py, api/sets); sets
+  // an older page left in this browser move there once (the old list stays under a backup key).
+  // Opened from file://: in this browser (localStorage).
+  const SERVER = location.protocol === "http:" || location.protocol === "https:";
+  const STORE_KEY = "avatar-studio:sets", MOVED_KEY = "avatar-studio:sets:moved";
+  function loadLocalSets() {
     try {
       const v = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
       return Array.isArray(v) ? v.filter((s) => s && s.id && s.selection) : [];
     } catch { return []; }
   }
-  function storeSets(list) {
+  function storeLocalSets(list) {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); return true; }
     catch { toast("이 브라우저에서는 저장할 수 없습니다. JSON으로 내보내 주세요."); return false; }
   }
-  let sets = loadSets();
+  let sets = SERVER ? [] : loadLocalSets();
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  // keep one added or changed set (sets already holds it); false if it could not be kept
+  async function keepSet(set) {
+    if (!SERVER) return storeLocalSets(sets);
+    try {
+      await fetchJson(`api/sets/${encodeURIComponent(set.id)}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(set) });
+      return true;
+    } catch (e) { toast("세트를 저장하지 못했습니다: " + e.message); return false; }
+  }
+  async function forgetSet(id) {  // sets no longer holds it
+    if (!SERVER) return storeLocalSets(sets);
+    try { await fetchJson(`api/sets/${encodeURIComponent(id)}`, { method: "DELETE" }); return true; }
+    catch (e) { toast("세트를 지우지 못했습니다: " + e.message); return false; }
+  }
+  async function loadServerSets() {
+    let stored;
+    try { stored = (await fetchJson("api/sets")).sets; }
+    catch (e) { toast("세트를 불러오지 못했습니다: " + e.message); return; }
+    const known = new Set(stored.map((s) => s.id));
+    const local = loadLocalSets(), moved = local.filter((s) => !known.has(s.id));
+    const kept = [];
+    for (const s of moved) {
+      try {
+        kept.push(await fetchJson(`api/sets/${encodeURIComponent(s.id)}`, {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) }));
+      } catch { /* stays in the browser: moved on the next load */ }
+    }
+    if (local.length && kept.length === moved.length) {  // all moved: the browser list is done with
+      try { localStorage.setItem(MOVED_KEY, localStorage.getItem(STORE_KEY)); localStorage.removeItem(STORE_KEY); }
+      catch { /* nothing to clean up */ }
+    }
+    sets = [...stored, ...kept].sort((a, b) => a.createdAt - b.createdAt);
+    if (kept.length) toast(`브라우저에 있던 세트 ${kept.length}개를 sets/ 폴더로 옮겼습니다`);
+  }
 
   // ---------------------------------------------------------------- state
   let selection = defaultSelection(), history = [], motion = true, showEmoji = true;
@@ -758,6 +796,8 @@
   const fmtDate = (ms) => new Date(ms).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" });
   function renderSaved() {
     $("saved-count").textContent = sets.length ? `(${sets.length})` : "";
+    $("saved-note").textContent = SERVER ? "세트는 저장소의 sets/ 폴더에 세트마다 파일로 저장됩니다."
+      : "세트는 이 브라우저에 저장됩니다. 옮기거나 보관할 때는 JSON으로 내보내세요.";
     if (mode !== "saved") return;
     const cards = $("saved-cards");
     cards.querySelectorAll(".frame").forEach(destroyAvatar);
@@ -786,14 +826,14 @@
           const name = (prompt("세트 이름", set.name) || "").trim().slice(0, 40);
           if (!name) return;
           set.name = name;
-          storeSets(sets);
+          keepSet(set);
           renderSaved(); renderPreview();
         }),
         button("삭제", null, (e) => {
           e.stopPropagation();
           if (!confirm(`'${set.name}' 세트를 삭제할까요?`)) return;
           sets = sets.filter((s) => s.id !== set.id);
-          storeSets(sets);
+          forgetSet(set.id);
           if (loadedSetId === set.id) loadedSetId = null;
           renderSaved(); renderPreview();
         }));
@@ -814,13 +854,13 @@
     input.value = `세트 ${sets.length + 1}`;
     input.focus(); input.select();
   }
-  $("save-form").onsubmit = (e) => {
+  $("save-form").onsubmit = async (e) => {
     e.preventDefault();
     const name = $("save-name").value.trim().slice(0, 40) || `세트 ${sets.length + 1}`;
     const set = { id: newId(), name, createdAt: Date.now(), catalogVersion: catalog.version,
                   selection: effectiveSelection(selection) };
     sets = [...sets, set];
-    if (!storeSets(sets)) return;
+    if (!(await keepSet(set))) { sets = sets.filter((s) => s !== set); return; }
     loadedSetId = set.id;
     $("save-form").classList.remove("open");
     renderSaved(); renderPreview();
@@ -850,13 +890,13 @@
       const known = new Set(sets.map((s) => s.id));
       const added = list
         .filter((s) => s && typeof s === "object" && s.selection && typeof s.selection === "object")
-        .map((s) => ({ id: typeof s.id === "string" && !known.has(s.id) ? s.id : newId(),
+        .map((s) => ({ id: typeof s.id === "string" && /^[\w-]{1,64}$/.test(s.id) && !known.has(s.id) ? s.id : newId(),
                        name: String(s.name || "가져온 세트").slice(0, 40),
                        createdAt: Number(s.createdAt) || Date.now(),
                        catalogVersion: String(s.catalogVersion || ""),
                        selection: s.selection }));
       sets = [...sets, ...added];
-      storeSets(sets);
+      if (SERVER) { for (const s of added) await keepSet(s); } else storeLocalSets(sets);
       renderSaved();
       toast(`세트 ${added.length}개를 가져왔습니다`);
     } catch (err) {
@@ -868,7 +908,6 @@
   // catalog/rigged holds per motion the bone tracks (_tracks/<motion>.json, pivot-free), per item
   // a static fragment and, per motion, only the layers that motion changes (pipeline/catalog_rig.py).
   // composeMotion mirrors fragments.compose_layers + catalog_rig.compose.
-  const SERVER = location.protocol === "http:" || location.protocol === "https:";
   const FACE_PREFIX = "faceexpression001-";  // the rig's effects are fitted to this face
   const STATUS_TEXT = { ok: "생성됨", partial: "일부 모션만", missing: "없음", error: "오류" };
   let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;
@@ -1326,6 +1365,8 @@
   renderPreview();
   renderSaved();
   renderEdit();
+  // the saved sets from sets/ (tests/viewer_sets.js waits on it)
+  window.studioSetsReady = SERVER ? loadServerSets().then(() => { renderSaved(); renderPreview(); }) : Promise.resolve();
 })();
 </script>
 </body>

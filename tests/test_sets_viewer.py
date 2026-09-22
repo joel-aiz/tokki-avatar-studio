@@ -1,0 +1,60 @@
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from test_viewer import CHROME, run_server
+
+ROOT = Path(__file__).resolve().parent.parent
+pytestmark = pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+
+
+def a_set(set_id, name, created):
+    return {"id": set_id, "name": name, "createdAt": created, "catalogVersion": "0.52.5",
+            "selection": {"faceexpression": "faceexpression001-01", "hair": "hair001"}}
+
+
+@pytest.fixture
+def sets_server(tmp_path):
+    sets_dir = tmp_path / "sets"
+    sets_dir.mkdir()
+    (sets_dir / "onserver.json").write_text(json.dumps(a_set("onserver", "서버 세트", 1)))
+    (tmp_path / "rigged").mkdir()
+    yield from ((url, sets_dir) for url in run_server(tmp_path / "rigged", {"AVATAR_SETS_DIR": str(sets_dir)}))
+
+
+def test_viewer_loads_the_sets_dir_and_moves_browser_sets_into_it(sets_server):
+    url, sets_dir = sets_server
+    local = [a_set("inbrowser", "브라우저 세트", 2), a_set("onserver", "같은 id: 서버 쪽이 남음", 3)]
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_sets.js"), url, json.dumps(local)],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["count"] == "(2)"
+    assert set(shown["names"]) == {"서버 세트", "브라우저 세트"}
+    assert "sets/" in shown["note"]
+    assert json.loads((sets_dir / "inbrowser.json").read_text())["name"] == "브라우저 세트"  # moved to the server
+    assert json.loads((sets_dir / "onserver.json").read_text())["name"] == "서버 세트"  # the server's kept
+    assert shown["local"] is None and json.loads(shown["backup"]) == local  # moved once, kept as a backup
+
+
+def test_sets_api_round_trip(sets_server):
+    import urllib.error
+    import urllib.request
+    url, sets_dir = sets_server
+    api = url.rsplit("/", 1)[0] + "/api/sets"
+
+    def call(method, path="", body=None):
+        req = urllib.request.Request(api + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+
+    assert call("PUT", "/new1", a_set("new1", "새 세트", 5))["name"] == "새 세트"
+    assert [s["id"] for s in call("GET")["sets"]] == ["onserver", "new1"]
+    assert call("DELETE", "/new1") == {"deleted": True}
+    assert not (sets_dir / "new1.json").exists()
+    with pytest.raises(urllib.error.HTTPError) as bad:
+        call("PUT", "/..%2Fevil", a_set("x", "x", 1))
+    assert bad.value.code == 400 and not (sets_dir.parent / "evil.json").exists()

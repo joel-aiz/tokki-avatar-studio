@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -30,3 +31,10 @@ def item_rigs(catalog, head_box):
             cache[(slot, item)] = catalog_rig.item_rig(catalog, slot, item, head_box)
         return cache[(slot, item)]
     return get
+
+
+@pytest.fixture(autouse=True, scope="session")
+def isolated_studio_files(tmp_path_factory):
+    """Studio servers started by tests never touch the studio's own saved sets (sets/)."""
+    os.environ["AVATAR_SETS_DIR"] = str(tmp_path_factory.mktemp("sets"))
+    yield

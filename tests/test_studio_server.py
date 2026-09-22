@@ -56,3 +56,41 @@ def test_get_store_info_propagates_subprocess_failure():
         assert False, "expected RuntimeError"
     except RuntimeError as e:
         assert "boom" in str(e)
+
+
+def test_sets_are_one_file_each_in_the_sets_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "SETS_DIR", tmp_path / "sets")
+    assert studio_server.list_sets() == []
+    a = {"id": "a1", "name": "첫 세트", "createdAt": 2, "catalogVersion": "0.52.5",
+         "selection": {"hair": "hair001", "spitem": None}}
+    assert studio_server.save_set("a1", a) == a
+    studio_server.save_set("b2", {**a, "id": "b2", "name": "둘째", "createdAt": 1})
+    assert json.loads((tmp_path / "sets" / "a1.json").read_text()) == a
+    assert [s["id"] for s in studio_server.list_sets()] == ["b2", "a1"]  # oldest first
+    studio_server.save_set("a1", {**a, "name": "이름 바꿈"})
+    assert studio_server.list_sets()[1]["name"] == "이름 바꿈"
+    assert studio_server.delete_set("a1") is True and studio_server.delete_set("a1") is False
+    assert [s["id"] for s in studio_server.list_sets()] == ["b2"]
+
+
+def test_sets_reject_bad_ids_and_selections(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "SETS_DIR", tmp_path / "sets")
+    good = {"name": "x", "createdAt": 1, "selection": {"hair": "hair001"}}
+    for bad_id in ("../evil", "a/b", "", "x" * 65):
+        try:
+            studio_server.save_set(bad_id, good)
+            assert False, bad_id
+        except ValueError:
+            pass
+    for bad in ({"selection": ["hair001"]}, {"selection": {"hair": 3}}, "not an object"):
+        try:
+            studio_server.save_set("ok", bad)
+            assert False, bad
+        except ValueError:
+            pass
+    assert not (tmp_path / "sets").exists() or not list((tmp_path / "sets").iterdir())
+    # a broken file on disk is skipped, not fatal
+    (tmp_path / "sets").mkdir(exist_ok=True)
+    (tmp_path / "sets" / "broken.json").write_text("{nope")
+    assert studio_server.list_sets() == []
+

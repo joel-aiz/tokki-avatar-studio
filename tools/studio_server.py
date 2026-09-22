@@ -17,10 +17,15 @@ API (JSON)
                               delete never races a generation on the manifest
   GET  /api/jobs              recent jobs
   GET  /api/jobs/<id>         {"state": queued|running|done|failed, "done", "total", "message", "log", "failures"}
+  GET  /api/sets              {"sets": [...]}: the saved sets (sets/<id>.json), oldest first
+  PUT  /api/sets/<id>         {"name", "createdAt", "catalogVersion", "selection"} -> written to sets/<id>.json
+  DELETE /api/sets/<id>       -> {"deleted": bool}
 """
 import argparse
 import json
+import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -30,6 +35,7 @@ import uuid
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
@@ -38,6 +44,9 @@ from catalog_model import Catalog  # noqa: E402
 
 CATALOG_DIR = ROOT / "catalog"
 PIPELINE_DIR = ROOT / "pipeline"
+SETS_DIR = Path(os.environ.get("AVATAR_SETS_DIR") or ROOT / "sets")  # env: a separate folder (tests)
+SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MAX_BODY = 1 << 20
 LOG_LINES = 200
 
@@ -48,6 +57,58 @@ lock = threading.Lock()
 
 store_info_lock = threading.Lock()
 _store_info_cache = {"mtime": None, "data": None}
+sets_lock = threading.Lock()
+
+
+# ---------------------------------------------------------------- saved sets: sets/<id>.json
+def clean_set(set_id, body):
+    """A saved set as it is kept in sets/<id>.json; ValueError when it is not one."""
+    if not isinstance(set_id, str) or not SET_ID.fullmatch(set_id):
+        raise ValueError("set id: letters, digits, - and _ only (at most 64)")
+    if not isinstance(body, dict):
+        raise ValueError("a set must be a JSON object")
+    selection = body.get("selection")
+    if not isinstance(selection, dict) or not all(
+            isinstance(k, str) and len(k) <= 64 and (v is None or (isinstance(v, str) and len(v) <= 128))
+            for k, v in selection.items()):
+        raise ValueError("selection must be {slot: item id or null}")
+    created = body.get("createdAt")
+    if not isinstance(created, (int, float)) or isinstance(created, bool):
+        created = int(time.time() * 1000)
+    return {"id": set_id, "name": str(body.get("name") or "").strip()[:40] or "세트", "createdAt": created,
+            "catalogVersion": str(body.get("catalogVersion") or "")[:32], "selection": selection}
+
+
+def list_sets():
+    """Every readable set in sets/, oldest first (a broken file is skipped)."""
+    out = []
+    for path in SETS_DIR.glob("*.json") if SETS_DIR.exists() else []:
+        try:
+            out.append(clean_set(path.stem, json.loads(path.read_text())))
+        except (OSError, ValueError):  # json.JSONDecodeError is a ValueError
+            continue
+    return sorted(out, key=lambda s: (s["createdAt"], s["id"]))
+
+
+def save_set(set_id, body):
+    data = clean_set(set_id, body)
+    with sets_lock:
+        SETS_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = SETS_DIR / f".{set_id}.json.tmp"
+        tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
+        tmp.replace(SETS_DIR / f"{set_id}.json")
+    return data
+
+
+def delete_set(set_id):
+    if not isinstance(set_id, str) or not SET_ID.fullmatch(set_id):
+        raise ValueError("set id: letters, digits, - and _ only (at most 64)")
+    with sets_lock:
+        path = SETS_DIR / f"{set_id}.json"
+        if not path.exists():
+            return False
+        path.unlink()
+        return True
 
 
 def pipeline_mtime():
@@ -187,6 +248,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/api/jobs/"):
             job = jobs.get(path.rsplit("/", 1)[-1])
             return self.send_json(job) if job else self.send_json({"error": "no such job"}, HTTPStatus.NOT_FOUND)
+        if path == "/api/sets":
+            return self.send_json({"sets": list_sets()})
         if path.startswith("/api/"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         return super().do_GET()
@@ -209,6 +272,31 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "delete needs motions"}, HTTPStatus.BAD_REQUEST)
         job = new_job(items, motions, bool(body.get("force")), str(body.get("label") or "")[:80], action)
         return self.send_json(summary(job), HTTPStatus.ACCEPTED)
+
+    def do_PUT(self):
+        path = self.path.split("?", 1)[0]
+        if not path.startswith("/api/sets/"):
+            return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > MAX_BODY:
+            return self.send_json({"error": "body required (at most 1 MB)"}, HTTPStatus.BAD_REQUEST)
+        try:
+            body = json.loads(self.rfile.read(length))
+        except json.JSONDecodeError as e:
+            return self.send_json({"error": str(e), "errors": []}, HTTPStatus.BAD_REQUEST)
+        try:
+            return self.send_json(save_set(unquote(path[len("/api/sets/"):]), body))
+        except ValueError as e:
+            return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+
+    def do_DELETE(self):
+        path = self.path.split("?", 1)[0]
+        if not path.startswith("/api/sets/"):
+            return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
+        try:
+            return self.send_json({"deleted": delete_set(unquote(path[len("/api/sets/"):]))})
+        except ValueError as e:
+            return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
 
 
 def validate(body):

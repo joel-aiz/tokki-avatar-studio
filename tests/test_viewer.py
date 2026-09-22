@@ -21,12 +21,12 @@ CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 pytestmark = pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
 
 
-@pytest.fixture(scope="module")
-def server(store):  # noqa: F811
+def run_server(store, extra_env=None):
+    """Start tools/studio_server.py on the store; yields the viewer URL (a fixture body)."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = {**os.environ, "AVATAR_RIGGED_DIR": str(store)}
+    env = {**os.environ, "AVATAR_RIGGED_DIR": str(store), **(extra_env or {})}
     proc = subprocess.Popen([sys.executable, str(ROOT / "tools" / "studio_server.py"), "--port", str(port)],
                             cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     deadline = time.time() + 20
@@ -42,6 +42,11 @@ def server(store):  # noqa: F811
     yield f"http://127.0.0.1:{port}/viewer.html"
     proc.terminate()
     proc.wait(timeout=5)
+
+
+@pytest.fixture(scope="module")
+def server(store):  # noqa: F811
+    yield from run_server(store)
 
 
 def lottie_web_frames(lottie, frames, out_dir):
