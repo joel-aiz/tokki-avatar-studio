@@ -75,6 +75,17 @@ def test_a_face_without_teeth_gets_teeth_that_open_with_the_mouth(item_rigs):
     assert height(shapes[times.index(10)]) > 5 * height(shapes[0])  # a speck at rest, teeth once open
 
 
+def test_the_teeth_are_as_big_as_the_drawn_angry_face_s(item_rigs):
+    """faceexpression002-05 bares two teeth about half the mouth wide; a yawn shows none (002-06)."""
+    _, rig, _, _ = item_rigs(*FACE2)
+    box = lambda shape: np.ptp(np.concatenate([s.reshape(-1, 2) for p in shape for s in p]), axis=0)  # noqa: E731
+    teeth, mouth = rig.morph_targets["teeth"], rig.morph_targets["mouth"]
+    (tw, th), (mw, mh) = box(teeth["grimace"][1]), box(mouth["grimace"][1])
+    assert tw > 0.45 * mw and th > 0.3 * mh
+    assert box(teeth["smile"][1])[0] < 1.2 * tw  # a wider mouth: teeth about as wide
+    assert box(teeth["yawn"][1])[1] < 0.1 * th
+
+
 def test_face1_keeps_its_drawn_teeth_and_has_no_brows(item_rigs):
     _, rig, _, _ = item_rigs(*FACE1)
     assert "teeth" not in rig.morph_follow and "brows" not in rig.morph_targets

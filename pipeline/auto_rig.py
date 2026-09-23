@@ -47,7 +47,8 @@ MOUTH_SHAPES = {
     "grimace": MouthShape(0.85, 1.05, depth=18, corner=0.45, bottom_bump=5, tongue=0.45),  # angry/flustered
     "scream": MouthShape(1.1, 1.2, depth=24, corner=0.55, top_curve=3, bottom_bump=6, tongue=0.45),  # scared
     "sad": MouthShape(0.88, 0.88, depth=13, corner=0.98, top_curve=10, bottom_curve=10, tongue=0.35),  # "∩"
-    "yawn": MouthShape(0.74, 0.68, depth=20, corner=0.85, tongue=0.45),              # tired: tall, teeth fit
+    "yawn": MouthShape(0.74, 0.68, depth=20, corner=0.85, tongue=0.45, teeth=0),     # tired: tall, drawn teeth
+    # fit; a face drawn without teeth yawns without them (as faceexpression002-06 is drawn)
     "wobble": MouthShape(0.85, 1.0, depth=16, corner=0.6, bottom_bump=4, tilt=-4, tongue=0.45),  # dizzy
     "bored": MouthShape(0.75, 0.75, top_curve=3, bottom_curve=3),                    # flat "∩", teeth below
     "smirk": MouthShape(0.9, 0.9, top_curve=-4, bottom_curve=-4, tilt=-7),           # closed, right corner up

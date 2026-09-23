@@ -105,12 +105,13 @@ class MouthShape:
     top_arch lifts the middle of the top edge (an oval); bottom_bump raises the
     middle of the bottom edge (a grimace); tilt makes it lopsided (px at u=1).
     depth 0 keeps the bar's thickness. `tongue` is the tongue's height as a
-    fraction of the opening (0: no tongue shows)."""
+    fraction of the opening (0: no tongue shows); `teeth` scales the upper teeth made for a
+    face drawn without them (teeth_points; 0: none show, as in a yawn)."""
 
     def __init__(self, width_top=1.0, width_bottom=None, depth=0.0, corner=0.9, top_curve=0.0, top_arch=0.0,
-                 bottom_bump=0.0, bottom_curve=0.0, tilt=0.0, tongue=0.0):
+                 bottom_bump=0.0, bottom_curve=0.0, tilt=0.0, tongue=0.0, teeth=1.0):
         self.wt, self.wb = width_top, width_top if width_bottom is None else width_bottom
-        self.depth, self.corner, self.tongue = depth, corner, tongue
+        self.depth, self.corner, self.tongue, self.teeth = depth, corner, tongue, teeth
         self.top_curve, self.top_arch, self.bottom_bump = top_curve, top_arch, bottom_bump
         self.bottom_curve, self.tilt = bottom_curve, tilt
 
@@ -174,28 +175,35 @@ def tongue_points(paths, shape):
     return lower + upper[::-1]
 
 
-TEETH_SPAN, TEETH_POINTS = 0.3, 9  # the upper teeth's half width (fraction of the mouth top), points per edge
+# the upper teeth: half width (fraction of the mouth top, for a mouth opened at most TEETH_WIDE of
+# the rest width: a wider shape keeps the teeth as wide), points per edge, height (fraction of
+# the opening). About as big as in faceexpression002-05's angry mouth
+TEETH_SPAN, TEETH_WIDE, TEETH_POINTS, TEETH_TALL = 0.6, 0.9, 13, 0.7
 
 
 def teeth_points(paths, shape):
-    """Upper teeth for a face drawn without them: two rounded teeth hanging from the middle of
-    the open mouth's top edge, a fifth of the opening tall. Every shape gives the same points;
-    a closed shape gives a speck under the middle of the bar's top edge."""
+    """Upper teeth for a face drawn without them: two teeth hanging from the middle of the open
+    mouth's top edge, each about as tall as it is wide (at most 70% of the opening: they may hide
+    the top of the tongue), with round bottom corners, times the shape's `teeth`. Every shape
+    gives the same points; a closed shape (or one without teeth) gives a speck under the middle
+    of the bar's top edge."""
     f = MouthFrame(subdivided_rest(paths)[0])
-    us = np.linspace(-TEETH_SPAN, TEETH_SPAN, TEETH_POINTS)
-    if shape is None or shape.depth <= 0:
+    if shape is None or shape.depth <= 0 or shape.teeth <= 0:
         speck = np.linspace(-0.05, 0.05, TEETH_POINTS)
         return [(f.cx + s, f.y0 + 0.02) for s in speck] + [(f.cx + s, f.y0 + 0.04) for s in speck[::-1]]
+    span = TEETH_SPAN * min(1.0, TEETH_WIDE / shape.wt)  # before sizing: a narrow mouth's teeth widen with it
     shape = f.sized(shape)
-    top, bottom = shape.edges(us, f.y0, f.h)
+    us = np.linspace(-span, span, TEETH_POINTS)
+    top, _ = shape.edges(us, f.y0, f.h)
     mid_top, mid_bottom = shape.edges(np.array(0.0), f.y0, f.h)
-    tall = min(0.24 * float(mid_bottom - mid_top), 0.2 * f.hw * shape.wt * 2)
+    tooth = span * f.hw * shape.wt  # one tooth's width
+    tall = shape.teeth * min(TEETH_TALL * float(mid_bottom - mid_top), 0.95 * tooth)
     xs = f.cx + us * f.hw * shape.wt
     upper = [(x, y - 0.4) for x, y in zip(xs, top)]  # a hair into the lip: no gap
-    # two teeth: round bottoms either side of a notch in the middle
-    k = np.abs(us) / TEETH_SPAN  # 0 middle .. 1 ends
-    lobe = np.sqrt(np.clip(1 - (2 * k - 1) ** 2, 0, None))  # a round bottom per tooth
-    lower = [(x, y + max(tall * (0.35 + 0.65 * l), 0.3)) for x, y, l in zip(xs, top, lobe)]
+    # two teeth side by side, flat-sided with round bottom corners (a superellipse per tooth)
+    k = np.abs(us) / span  # 0 middle .. 1 ends
+    lobe = np.clip(1 - np.abs(2 * k - 1) ** 2.5, 0, None) ** (1 / 2.5)
+    lower = [(x, y + max(tall * (0.3 + 0.7 * l), 0.3)) for x, y, l in zip(xs, top, lobe)]
     return upper + lower[::-1]
 
 
