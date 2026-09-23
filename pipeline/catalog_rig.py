@@ -105,6 +105,8 @@ def store_info(motions=None):
                         for m in motions.values()},
             # the accessories' secondary motions (_tracks/_accessory.json), apart from the motions'
             "accessoryHash": motion_hash(accessory_motion(motions)),
+            # the tail sway baked into some back items' motion fragments (accessories.with_tail_sway)
+            "tailSwayHash": motion_hash(accessories.tail_sway_motion(max(m.frames for m in motions.values()))),
             "accessories": {item: list(parts) for item, parts in accessories.load().items()},  # item -> its kinds
             "effectBands": EFFECT_BANDS, "supportedFace": SUPPORTED_FACE_PREFIX, "eyeCoverFade": EYE_COVER_FADE}
 
@@ -150,13 +152,26 @@ def clear_store():
             shutil.rmtree(child)
 
 
+def sways(manifest, key):
+    """Is the item a tail that sways (its motion fragments are baked with the sway)?"""
+    return "tailsway" in (manifest.get("accessories") or {}).get(key.split("/", 1)[1], [])
+
+
+def wanted_hash(manifest, key, motion):
+    """The hash the item's fragment of the motion must be made from: the motion's (and the tail sway's)."""
+    want = (manifest.get("motions") or {}).get(motion, {}).get("motionHash")
+    if want is not None and sways(manifest, key):
+        want = f"{want}+{manifest.get('tailSwayHash')}"
+    return want
+
+
 def is_current(manifest, key, motion):
     """Does the item have the motion, made from the motion as it is now?"""
     entry = manifest.get("items", {}).get(key) or {}
     if entry.get("error"):
         return False
     done = (entry.get("motions") or {}).get(motion)
-    want = (manifest.get("motions") or {}).get(motion, {}).get("motionHash")
+    want = wanted_hash(manifest, key, motion)
     return bool(entry.get("static")) and done is not None and want is not None and done.get("motionHash") == want
 
 
@@ -278,12 +293,14 @@ def rig_item(catalog, slot, item, need_static, motions, head_box):
     else:
         static_frag = json.loads(static_path(slot, item).read_text())
     covers = covers_eyes(scene, slot, item) if need_static and slot == EYE_COVER_SLOT else None
+    sway = "tailsway" in accessories.load().get(item, {})
     own = {}
     for motion in motions:
-        names = motion_layers(rig, motion, owned, static_frag)
+        baked = accessories.with_tail_sway(motion) if sway else motion  # the tail sways over the motion's bend
+        names = motion_layers(rig, baked, owned, static_frag)
         path = fragment_path(slot, item, motion.name)
         if names:
-            lottie = export_lottie(rig, motion, canvas, BAKE_STEP, only=names)
+            lottie = export_lottie(rig, baked, canvas, BAKE_STEP, only=names)
             write_json(path, item_fragment(rig, lottie, owned, {**meta, "motion": motion.name}))
         elif path.exists():
             path.unlink()
@@ -337,7 +354,7 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
             notes, roles, covers, own = rig_item(catalog, slot, item, need_static, [motions[m] for m in stale],
                                                  head_box)
             done = {} if need_static else dict(prev.get("motions", {}))  # a new static fragment: old ones are void
-            done.update({m: {"at": now, "own": own[m], "motionHash": manifest["motions"][m]["motionHash"]}
+            done.update({m: {"at": now, "own": own[m], "motionHash": wanted_hash(manifest, key, m)}
                          for m in stale})
             entry = {"static": now if need_static else prev["static"], "motions": dict(sorted(done.items())),
                      "notes": notes, "roles": roles}

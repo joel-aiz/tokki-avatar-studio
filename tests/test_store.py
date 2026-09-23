@@ -1,4 +1,5 @@
 import json
+import math
 import time
 
 import pytest
@@ -166,3 +167,35 @@ def test_accessory_tracks_are_stored_apart_and_fill_the_acc_bones(store, catalog
     catalog_rig.write_tracks(catalog_rig.all_motions())
     lottie, _ = catalog_rig.compose(catalog, ACC, "wave")
     assert bone(lottie, "acc_ear_L")["ks"]["r"] == {"a": 0, "k": 20}
+
+
+def test_a_swaying_tail_is_made_from_the_sway_too(store, catalog):
+    catalog_rig.generate([("bditem", "backitem019"), ("bditem", "backitem001")], ["idle"], catalog=catalog)
+    manifest = catalog_rig.load_manifest()
+    motion = manifest["motions"]["idle"]["motionHash"]
+    assert entry("bditem/backitem019")["motions"]["idle"]["motionHash"] == f"{motion}+{manifest['tailSwayHash']}"
+    assert entry("bditem/backitem001")["motions"]["idle"]["motionHash"] == motion
+    assert catalog_rig.is_current(manifest, "bditem/backitem019", "idle")
+
+
+def test_a_changed_sway_makes_only_the_swaying_tails_stale(store, catalog):
+    catalog_rig.generate([("bditem", "backitem019"), ("bditem", "backitem001")], ["idle"], catalog=catalog)
+    manifest = catalog_rig.load_manifest()
+    manifest["tailSwayHash"] = "changed"
+    assert not catalog_rig.is_current(manifest, "bditem/backitem019", "idle")
+    assert catalog_rig.is_current(manifest, "bditem/backitem001", "idle")
+
+
+def test_the_sway_is_baked_into_swaying_tails(store, catalog, monkeypatch):
+    seen = {}
+    real = catalog_rig.export_lottie
+
+    def spy(rig, motion, *args, **kwargs):
+        seen[motion.name] = motion
+        return real(rig, motion, *args, **kwargs)
+    monkeypatch.setattr(catalog_rig, "export_lottie", spy)
+    catalog_rig.generate([("bditem", "backitem019")], ["idle"], catalog=catalog)
+    idle = motion_defs.idle()
+    baked = float(seen["idle"].bones["tail0"].rotate.value(7))
+    assert baked == pytest.approx(float(idle.bones["tail0"].rotate.value(7)) + 3 * math.sin(2 * math.pi * 7 / 30),
+                                  abs=1e-6)
