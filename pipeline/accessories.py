@@ -476,9 +476,10 @@ def tracks(frames):
         "acc_fan": BoneMotion(rotate=Track.sampled(lambda t: FAN_SWAY * wave(t, 30), frames, 1)),
         # a sword shaken up and down from the hand, twice a second, never still
         "acc_shake": BoneMotion(rotate=Track.sampled(lambda t: SHAKE_TURN * wave(t, 15), frames, 1)),
-        # a cape filled by the wind from its top: wider as it gets shorter, twice a second
+        # a cape filled by the wind from its top: wider as it gets shorter, slowly (once a second:
+        # the slowest that loops in every motion)
         "acc_billow": BoneMotion(scale=Track.sampled(
-            lambda t: [100 + BILLOW[0] * wave(t, 15), 100 - BILLOW[1] * wave(t, 15)], frames, 1)),
+            lambda t: [100 + BILLOW[0] * wave(t, 30), 100 - BILLOW[1] * wave(t, 30)], frames, 1)),
         # water tilting to and fro in its flask, with a little ripple on top of the swing
         "acc_slosh": BoneMotion(rotate=Track.sampled(
             lambda t: SLOSH[0] * wave(t, 30) + SLOSH[1] * wave(t, 15), frames, 1)),

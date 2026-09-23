@@ -183,6 +183,9 @@ def test_the_cape_billows():
     s = [m.bones["acc_billow"].scale.value(t) for t in range(31)]
     assert max(v[0] for v in s) == pytest.approx(103, abs=0.1) and min(v[1] for v in s) == pytest.approx(98.5, abs=0.1)
     assert all((v[0] - 100) * (v[1] - 100) <= 0 for v in s)  # wider as it gets shorter: filled by the wind
+    widths = [float(v[0]) for v in s]
+    peaks = sum(1 for a, b, c in zip(widths, widths[1:], widths[2:]) if b > a and b >= c)
+    assert peaks == 1  # very slowly: once a second, the slowest that loops in every motion
 
 
 def test_the_water_sloshes_gently():
