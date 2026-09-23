@@ -1,7 +1,7 @@
 """Accessory secondary motion: parts of an item that move on their own (wings flapping,
 an animal hood's ears flicking, a wand swung with sparkles around it, nunchaku whirling, a bat
 tapped on the other hand, ripples off a glove, soap bubbles out of a toy gun, a sword swished,
-a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling,
+a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling, a fan waved,
 flies buzzing, steam rising), over whatever motion plays.
 
 catalog/accessory_parts.json names, per item, the SVG elements of each moving part:
@@ -53,14 +53,14 @@ GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_
              "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS, "drip": DRIP_KINDS}
 BUZZ_KINDS, STEAM_KINDS = ("buzz_1", "buzz_2"), ("steam_1", "steam_2")
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash",
-         "sway", "float", "jelly", "wiggle") + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
+         "sway", "float", "jelly", "wiggle", "fan") + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
     + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
 # the part's point nearest it (nunchaku whirled where the chain meets the stick held)
 PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bottom",
           "spin": "center", "flash": "center", "flicker": "bottom", "swing": "parent",
           "whirl": "near_parent", "tap": "parent", "slash": "parent",
-          "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center",
+          "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center", "fan": "parent",
           **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS},
           **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + GLINT_KINDS
              + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS}}
@@ -82,6 +82,7 @@ DRIP_WIDTH, DRIP_HEIGHT = 7, 10
 DRIP_XS = (0.3, 0.55, 0.78)  # under the cloud (0 left .. 1 right)
 # an item whose parts all move hangs them on its slot's usual bone (headitem: only when a headitem part made it)
 SLOT_PARENT = {"bditem": "root", "bddeco": "root", "headwear": "head", "faceitem": "head", "headitem": "headitem"}
+FAN_SWAY = 5  # degrees each way: a fan waved gently from the hand
 PERIOD = 30
 MID_X = 545 / 2  # the pipeline canvas's middle
 
@@ -445,6 +446,8 @@ def tracks(frames):
                                                     frames, 1)),
         # a small quick rock, twice a second
         "acc_wiggle": BoneMotion(rotate=Track.sampled(lambda t: 4 * wave(t, 15), frames, 1)),
+        # a fan waved gently from the hand holding it, once a second
+        "acc_fan": BoneMotion(rotate=Track.sampled(lambda t: FAN_SWAY * wave(t, 30), frames, 1)),
         # flies: little loops of their own
         "acc_buzz_1": BoneMotion(translate=Track.sampled(lambda t: [7 * wave(t, 15), 4 * wave(t, 7.5)], frames, 1)),
         "acc_buzz_2": BoneMotion(translate=Track.sampled(lambda t: [-6 * wave(t, 10), 4 * wave(t, 5)], frames, 1)),

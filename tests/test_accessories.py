@@ -149,3 +149,9 @@ def test_the_cloud_drips_a_few_then_rests():
     assert max(t for ts in shown for t in ts) <= 22  # then none to the period's end
     y = [float(m.bones["acc_drip_1"].translate.value(t)[1]) for t in range(14)]
     assert y == sorted(y) and y[-1] > 20  # falling
+
+
+def test_the_fan_rocks_a_little():
+    m = acc.accessory_motion(30)
+    assert max(abs(float(m.bones["acc_fan"].rotate.value(t))) for t in range(31)) == pytest.approx(5, abs=0.05)
+    assert acc.PIVOTS["fan"] == "parent"  # from the hand holding it

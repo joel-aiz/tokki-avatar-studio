@@ -345,8 +345,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                 (p["bone"] for p in parts.values() if p.get("item") == item and p.get("slot") == slot
                  and p["role"] not in ("accessory", "appendage") and p["bone"]), None)
             z = max(parts[n]["z"] for n in names)  # in front of the body when any of it is
-            if not own and classify({"name": bone, "z": z}, {bone: mask}, face_bottom,
-                                    body_mask, parts[BODY_PART]["z"]) == "prop":
+            # a back item is never held: its accessories stay on its slot's bone (a bow with a knot drawn
+            # in front of the body is not a prop)
+            if not own and slot != "bditem" and classify({"name": bone, "z": z}, {bone: mask}, face_bottom,
+                                                         body_mask, parts[BODY_PART]["z"]) == "prop":
                 own = hand_bone(mask)
             parent = own or accessories.SLOT_PARENT.get(slot, "root")
             if parent not in {b.name for b in bones}:  # a headitem that all moves: its bone from all of it

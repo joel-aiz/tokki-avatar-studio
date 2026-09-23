@@ -194,6 +194,7 @@ ACCESSORIES = {
     ("bditem", "backitem014"): ("root", ["wiggle"]), ("bddeco", "Item033"): ("prop", ["jelly"]),
     ("bddeco", "item023"): ("prop", ["spin"]), ("bddeco", "item012"): ("prop", list(__import__("accessories").SPARKLE_KINDS)),
     ("bddeco", "item010"): ("prop", ["flicker"]),
+    ("bddeco", "Item030"): ("prop", ["fan"]), ("bditem", "backitem006"): ("root", ["wiggle"]),
 }
 
 
@@ -249,3 +250,16 @@ def test_a_held_item_is_one_piece(item_rigs):
 def test_gloves_still_get_a_bone_per_hand(item_rigs):
     _, rig, _, owned = item_rigs("bddeco", "item019")  # claw gloves: a paw on each hand
     assert {rig.report[n]["bone"] for n in owned} == {"prop_L", "prop_R"}
+
+
+def test_the_fan_rocks_from_the_hand_holding_it(item_rigs):
+    _, rig, _, owned = item_rigs("bddeco", "Item030")
+    assert {rig.report[n]["bone"] for n in owned} == {"acc_fan"}  # the handle's back half too
+    parent = rig.bones["acc_fan"].parent
+    assert parent.startswith("prop_") and rig.bones["acc_fan"].pivot == rig.bones[parent].pivot
+
+
+def test_back_items_hang_their_accessories_on_root(item_rigs):
+    _, rig, _, owned = item_rigs("bditem", "backitem006")
+    assert {rig.report[n]["bone"] for n in owned} == {"acc_wiggle"}  # the knot in front too
+    assert rig.bones["acc_wiggle"].parent == "root"
