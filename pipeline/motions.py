@@ -283,6 +283,19 @@ def angry(fps=30, frames=60):
     return m
 
 
+def hanging_tear(m, part, start, off, frames):
+    """A tear that wells out of the eye (part and bone share the name, pivot where it hangs):
+    it swells out from nothing, overshooting a little, hangs heavy and quivers on every sob
+    (10 frames apart, like cry's), and shrinks back into the eye after `off`."""
+    m.opacity[part] = Track([(0, 0), (start - 1, 0), (start, 100), (off + 7, 100), (off + 8, 0), (frames, 0)],
+                            [LINEAR] * 5)
+    keys = [(0, [10, 10]), (start, [10, 10]), (start + 6, [106, 108]), (start + 9, [100, 100])]
+    for t in range(start + 14, off - 4, 10):
+        keys += [(t, [100, 106]), (t + 4, [100, 100])]
+    keys += [(off, [100, 100]), (off + 8, [10, 10]), (frames, [10, 10])]
+    m.bones[part] = BoneMotion(scale=Track(keys))
+
+
 TEAR_FALL = 110  # px a tear falls before it is gone
 
 
@@ -330,6 +343,9 @@ def cry(fps=30, frames=120):
     m.bones["welling"] = BoneMotion(scale=Track(quiver))
     for part, start in (("tear_l1", 10), ("tear_r1", 28), ("tear_l2", 50), ("tear_r2", 70)):
         teardrop(m, part, start, frames)
+    # 인상 3 (faceexpression003-04): a drop wells out under each dot instead, and hangs there
+    for part, start in (("pupil_tear_L", on + 4), ("pupil_tear_R", on + 18)):
+        hanging_tear(m, part, start, off, frames)
     sob = [(0, [100, 100]), (on, [100, 100])]
     for t in range(on + 6, off - 4, 10):
         sob += [(t, [100, 98.5]), (t + 4, [100, 100])]

@@ -32,7 +32,7 @@ def test_effects_are_made_around_eyes_that_are_not_drawn(item_rigs):
     scene, rig, _, _ = item_rigs(*FACE3)
     parts = parts_of(rig)
     assert "eye" not in parts
-    for name in ("eye_arcs", "lids", "dark_circles", "tear_l1", "sweat", "anger", "spiral_L", "heart_eyes",
+    for name in ("eye_arcs", "lids", "dark_circles", "pupil_tear_L", "sweat", "anger", "spiral_L", "heart_eyes",
                  "wink_lid", "wink_arc", "drool", "sigh"):
         assert name in parts, name
     assert "welling" not in parts  # no eye white for the water to fill
@@ -111,3 +111,16 @@ def test_other_faces_cry_and_glare_as_before(item_rigs):
     assert np.allclose(rest[0][0], grown[0][0])
     sad, cry = rig.morph_targets["lids"]["sad"][1], rig.morph_targets["lids"]["cry"][1]
     assert np.allclose(sad[0][0], cry[0][0])
+
+
+def test_face3_cries_drops_that_hang_from_its_dots(item_rigs):
+    """faceexpression003-04: a big drop on a tail and a small one hang under the dots, not falling capsules."""
+    _, rig, _, _ = item_rigs(*FACE3)
+    parts = parts_of(rig)
+    assert "tear_l1" not in parts
+    cry = motion_defs.cry()
+    for name in ("pupil_tear_L", "pupil_tear_R"):
+        assert rig.bones[name].parent == "pupils"  # they go where the dots look
+        assert rig.opacity(cry, name) is not None and name in cry.bones
+    _, face1, _, _ = item_rigs(*FACE1)
+    assert "tear_l1" in parts_of(face1) and "pupil_tear_L" not in parts_of(face1)

@@ -226,6 +226,42 @@ def pupil_shine_part(pupil):
     return write_part("pupil_shine", pupil, markup, "pupils", world_center(pupil, circles))
 
 
+# 인상 3's drawn tears (faceexpression003-04), in grown-dot radii from the dot center: per tear
+# (eye index, where it hangs from the dot, bulb center, bulb radius, tail half width, white spot x, y, r)
+PUPIL_TEARS = {"pupil_tear_L": (0, (-0.71, 0.71), (-1.5, 1.5), 0.71, 0.24, (-1.69, 1.27, 0.15)),   # a big drop on a tail
+               "pupil_tear_R": (-1, (0.73, 0.68), (0.96, 0.9), 0.52, 0.0, (1.13, 0.9, 0.15))}   # a small one on the edge
+PUPIL_TEAR_BLUE = "#00B2FF"
+
+
+def _neck_d(a, b, half, n=12):
+    """A tail from a to b that flares where it leaves a (twice `half` wide there) and narrows to
+    `half` toward b, where the drop's bulb covers its end."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    along = (b - a) / np.linalg.norm(b - a)
+    side = np.array([-along[1], along[0]])
+    ts = np.linspace(0, 1, n)
+    widths = half * (1 + (1 - ts) ** 2)
+    left = [tuple(a + t * (b - a) + w * side) for t, w in zip(ts, widths)]
+    right = [tuple(a + t * (b - a) - w * side) for t, w in zip(ts, widths)]
+    return _poly_d(left + right[::-1])
+
+
+def pupil_tear_part(pid, pupil):
+    """One of the tears a face drawn with pupils only cries with (faceexpression003-04): a blue drop
+    with a white spot hanging from the grown dot (SHINE_GROW), behind it. Own bone (pid) where it
+    hangs from the dot, so scaling grows it out of the eye."""
+    index, hang, bulb, size, tail, spot = PUPIL_TEARS[pid]
+    (cx, cy), r = eye_circles(pupil)[index]
+    big = SHINE_GROW * r
+    at = lambda p: (cx + p[0] * big, cy + p[1] * big)  # noqa: E731
+    markup = f'<path d="{_circle_d(*at(bulb), size * big)}" fill="{PUPIL_TEAR_BLUE}"/>'
+    if tail:
+        markup += f'<path d="{_neck_d(at(hang), at(bulb), tail * big)}" fill="{PUPIL_TEAR_BLUE}"/>'
+    markup += f'<path d="{_circle_d(*at(spot[:2]), spot[2] * big)}" fill="white"/>'
+    x, y = at(hang)
+    return write_part(pid, pupil, markup, pid, (x + pupil["x"], y + pupil["y"]))
+
+
 def mouth_line_part(paths, mouth):
     """A filled bar where a mouth drawn as a plain line paints (인상 3: a stroke, no fill), with the
     same round caps and color, so the mouth has an outline the mouth shapes can open. Assumes the
