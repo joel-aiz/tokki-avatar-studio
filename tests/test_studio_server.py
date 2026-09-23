@@ -1,6 +1,8 @@
 import json
+import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -108,3 +110,52 @@ def test_motion_type_api_validates_and_writes(tmp_path, monkeypatch):
     assert studio_server.save_motion_type("hair001", {"type": "tub"})[0] == 404
     assert studio_server.save_motion_type("spitem001", "tub")[0] == 400
     assert studio_server.motion_types_info()["assigned"] == {"spitem003": "animal"}
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def start_server(port):
+    return subprocess.Popen([sys.executable, str(ROOT / "tools" / "studio_server.py"), "--port", str(port)],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT)
+
+
+def listening(port, timeout=30):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                return True
+        except OSError:
+            time.sleep(0.2)
+    return False
+
+
+def test_a_new_server_replaces_the_one_already_on_its_port():
+    port = free_port()
+    old = start_server(port)
+    new = None
+    try:
+        assert listening(port)
+        new = start_server(port)
+        old.wait(timeout=30)  # the earlier server was stopped (it ran the pipeline as it was then)
+        assert listening(port) and new.poll() is None  # the new one serves in its place
+    finally:
+        for proc in (old, new):
+            if proc and proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
+def test_a_port_held_by_another_program_is_left_alone():
+    port = free_port()
+    with socket.socket() as holder:  # this test process holds it: not a studio server, never stopped
+        holder.bind(("127.0.0.1", port))
+        holder.listen()
+        proc = subprocess.run([sys.executable, str(ROOT / "tools" / "studio_server.py"), "--port", str(port)],
+                              capture_output=True, text=True, timeout=30, cwd=ROOT)
+    assert proc.returncode != 0
+    assert f"port {port}" in proc.stderr and "Traceback" not in proc.stderr

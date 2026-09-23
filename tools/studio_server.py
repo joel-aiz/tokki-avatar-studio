@@ -2,6 +2,7 @@
 
 usage: .venv/bin/python tools/studio_server.py [--port 8765]
 then open http://127.0.0.1:8765/viewer.html
+A studio server already on the port is stopped first (another program there is left alone).
 
 The viewer's 모션 tab needs it: a page opened from file:// can neither run
 the rigging pipeline nor load the rigged fragments. Listens on 127.0.0.1 only.
@@ -25,10 +26,12 @@ API (JSON)
   PUT  /api/motion-types/<id> {"type"}: a special item's motion type -> catalog/motion_types.json
 """
 import argparse
+import errno
 import json
 import os
 import queue
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -360,12 +363,51 @@ def summary(job):
     return {k: job[k] for k in ("id", "label", "action", "state", "done", "total", "message", "created")}
 
 
+def listeners(port):
+    """PIDs of the processes listening on the port (lsof; none when it cannot tell)."""
+    try:
+        out = subprocess.run(["lsof", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout
+    except FileNotFoundError:
+        return []
+    return [int(p) for p in out.split()]
+
+
+def is_studio_server(pid):
+    """Is the process an Avatar Studio server (this script, not e.g. its tests)?"""
+    cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
+    return pid != os.getpid() and any(Path(arg).name == Path(__file__).name for arg in cmd)
+
+
+def bind(port, wait=5.0):
+    """The server on the port. An earlier studio server there is stopped first: it would keep
+    rigging with the pipeline as it was when it started. Exits when another program holds the port."""
+    deadline = None
+    while True:
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE:
+                raise
+            if deadline is None:
+                pids = listeners(port)
+                if not pids or not all(map(is_studio_server, pids)):
+                    sys.exit(f"port {port} is in use by another program (see: lsof -iTCP:{port} -sTCP:LISTEN)")
+                for pid in pids:
+                    os.kill(pid, signal.SIGTERM)
+                print(f"stopped the studio server already on port {port} (pid {', '.join(map(str, pids))})",
+                      flush=True)
+                deadline = time.time() + wait
+            elif time.time() > deadline:
+                sys.exit(f"port {port} is still in use after stopping the earlier studio server")
+            time.sleep(0.1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=8765)
     args = ap.parse_args()
+    server = bind(args.port)
     threading.Thread(target=worker, daemon=True).start()
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"Avatar Studio: http://127.0.0.1:{args.port}/viewer.html  (Ctrl+C to stop)", flush=True)
     try:
         server.serve_forever()
