@@ -1,3 +1,4 @@
+import base64
 import json
 import shutil
 import subprocess
@@ -45,3 +46,20 @@ def test_viewer_moves_accessories_like_python(acc_server, catalog, tmp_path, sel
                     lottie_web_frames(python, frames, tmp_path / "p")):
         diff = np.abs(a - b)
         assert diff.max() <= 2 and (diff > 0).mean() < 0.001
+
+
+def test_the_editor_preview_plays_the_items_that_move(tmp_path):
+    # an empty store: the editor asks the server to rig the moving items, then plays only their parts
+    selection = {"faceexpression": "faceexpression001-01", "headitem": "headitem012", "bddeco": "Item030"}
+    serving = run_server(tmp_path / "rigged")
+    url = next(serving)
+    try:
+        code = base64.urlsafe_b64encode(json.dumps(selection).encode()).decode().rstrip("=")
+        out = subprocess.run(["node", str(ROOT / "tests" / "viewer_part_motion.js"), f"{url}#s={code}",
+                              "headitem/headitem012", "bddeco/Item030"],
+                             check=True, capture_output=True, text=True, cwd=ROOT, timeout=200).stdout
+    finally:
+        next(serving, None)
+    moving = json.loads(out)["moving"]
+    assert {"/".join(p.split("/")[:2]) for p in moving} == {"headitem/headitem012", "bddeco/Item030"}  # nothing else
+    assert {p.split("/")[2] for p in moving if p.startswith("bddeco/")} == {"front_bddeco", "back_bddeco"}

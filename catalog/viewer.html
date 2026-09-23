@@ -659,6 +659,7 @@
   function renderPreview() {
     if (mode === "motion") { renderMotion(); return; }
     const r = drawAvatar($("frame"), selection, { animate: motion, emoji: showEmoji });
+    showPartMotions(r);  // the items that move on their own play (async, once their fragments load)
     $("layers").innerHTML = r.parts.map((p) =>
       `<tr><td>${p.z}</td><td><code>${esc(p.layerKey)}</code><br><span style="color:var(--muted)">${esc(p.slotKey)}/${esc(p.itemId)} · ${p.lottie && FILES[p.lottie] ? "lottie" : "svg"}</span></td></tr>`).join("");
     $("selection").textContent = JSON.stringify({ catalogVersion: catalog.version, selection: effectiveSelection(selection) }, null, 1);
@@ -1063,41 +1064,122 @@
     items.forEach(([slot, item], n) => {
       const it = loaded[n];
       if (!it) { missing.push(`${slot}/${item}`); return; }
-      const layers = new Map(), meta = new Map(), defs = {};
-      for (const frag of [it.st, it.mo]) {
-        if (!frag) continue;
-        Object.assign(defs, frag.bones);
-        frag.meta.layers.forEach((m) => meta.set(m.nm, m));
-        frag.layers.forEach((l) => layers.set(l.nm, l));
-      }
-      const boneInd = {};
-      for (const name of Object.keys(defs)) boneInd[name] = nextInd++;
-      for (const [name, def] of Object.entries(defs)) {
-        bones.push(boneLayer(name, def, boneInd[name], def.parent ? boneInd[def.parent] : null, tracks));
-      }
       const shown = visible.get(`${slot}/${item}`) || new Set();
       const effects = slot !== "faceexpression" || item === face;
-      for (const nm of [...layers.keys()].sort((a, b) => meta.get(a).order - meta.get(b).order)) {
-        const m = meta.get(nm);
-        if (m.layerKey === "effect" ? !effects : !shown.has(m.layerKey)) continue;  // hidden by visibleWhen / rules
-        const layer = structuredClone(layers.get(nm));
-        layer.ind = nextInd++;
-        layer.parent = boneInd[layer.parentBone];
-        if (tracks.boneOpacity?.[layer.parentBone]) layer.ks.o = structuredClone(tracks.boneOpacity[layer.parentBone]);
-        delete layer.parentBone;
-        layer.ip = 0;
-        layer.op = tracks.op;
-        if (fade && it.coversEyes) layer.ks.o = structuredClone(fade);
-        recolorGroups(layer.shapes, r.colorMap);
-        parts.push({ band: m.band, order: parts.length, layer });
+      const out = itemLayers([it.st, it.mo], tracks, r.colorMap, nextInd,
+                             (m) => (m.layerKey === "effect" ? effects : shown.has(m.layerKey)));  // visibleWhen / rules
+      nextInd = out.next;
+      bones.push(...out.bones);
+      for (const p of out.parts) {
+        if (fade && it.coversEyes) p.layer.ks.o = structuredClone(fade);
+        parts.push({ band: p.band, order: parts.length, layer: p.layer });
       }
     });
+    return { data: lottieOf(parts, bones, tracks, motionName), missing, background: r.background };
+  }
+  // one item's bone layers and part layers from its fragments (fragments.compose_layers): the
+  // layers keep(meta) takes, in drawing order, numbered from ind
+  function itemLayers(frags, tracks, colorMap, ind, keep) {
+    const layers = new Map(), meta = new Map(), defs = {};
+    for (const frag of frags) {
+      if (!frag) continue;
+      Object.assign(defs, frag.bones);
+      frag.meta.layers.forEach((m) => meta.set(m.nm, m));
+      frag.layers.forEach((l) => layers.set(l.nm, l));
+    }
+    const boneInd = {};
+    for (const name of Object.keys(defs)) boneInd[name] = ind++;
+    const bones = Object.entries(defs).map(([name, def]) =>
+      boneLayer(name, def, boneInd[name], def.parent ? boneInd[def.parent] : null, tracks));
+    const parts = [];
+    for (const nm of [...layers.keys()].sort((a, b) => meta.get(a).order - meta.get(b).order)) {
+      const m = meta.get(nm);
+      if (!keep(m)) continue;
+      const layer = structuredClone(layers.get(nm));
+      layer.ind = ind++;
+      layer.parent = boneInd[layer.parentBone];
+      if (tracks.boneOpacity?.[layer.parentBone]) layer.ks.o = structuredClone(tracks.boneOpacity[layer.parentBone]);
+      delete layer.parentBone;
+      layer.ip = 0;
+      layer.op = tracks.op;
+      recolorGroups(layer.shapes, colorMap);
+      parts.push({ band: m.band, layer });
+    }
+    return { bones, parts, next: ind };
+  }
+  function lottieOf(parts, bones, tracks, name) {
     parts.sort((a, b) => b.band - a.band || a.order - b.order);  // Lottie: first layer on top
     const [w, h] = manifest.canvas || [545, 763];
-    const data = parts.length ? { v: "5.7.0", fr: tracks.fr, ip: 0, op: tracks.op, w, h, ddd: 0, nm: motionName,
-                                  assets: [], layers: [...parts.map((p) => p.layer), ...bones] } : null;
-    return { data, missing, background: r.background };
+    return parts.length ? { v: "5.7.0", fr: tracks.fr, ip: 0, op: tracks.op, w, h, ddd: 0, nm: name,
+                            assets: [], layers: [...parts.map((p) => p.layer), ...bones] } : null;
   }
+  // ---------------------------------------------------------------- the editor's moving items
+  // An item that moves on its own (the 모션 badge) plays in the editor's preview: its rigged layers
+  // in place of its drawings, the body at rest and only its own parts moving (the accessory tracks;
+  // a tail that sways: its idle fragment, where the sway is baked). Not rigged yet: the server rigs it.
+  const PREVIEW_MOTION = "idle";
+  const partRigged = new Set();  // "slot/item" the preview asked the server to rig (once each)
+  let partToken = 0;
+  window.studioMovingParts = [];  // "slot/item/layerKey" playing (tests/viewer_part_motion.js)
+  // the item's layers of one layerKey as a Lottie; undefined: not rigged for it yet
+  async function partLottie(slot, item, layerKey, colorMap) {
+    const e = manifest.items?.[`${slot}/${item}`];
+    if (!e || !(e.ready || []).includes(PREVIEW_MOTION) || !manifest.accessoryHash) return undefined;
+    const done = e.motions[PREVIEW_MOTION];
+    const baked = (manifest.accessories?.[item] || []).includes("tailsway") && done.own;
+    const [acc, st, mo] = await Promise.all([
+      loadJson("_tracks/_accessory.json", manifest.accessoryHash),
+      loadJson(`${slot}/${item}/static.json`, e.static),
+      baked ? loadJson(`${slot}/${item}/${PREVIEW_MOTION}.json`, done.at) : null]);
+    if (!acc || !st || (baked && !mo)) return undefined;
+    const tracks = { fr: acc.fr, op: manifest.motions?.[PREVIEW_MOTION]?.frames || acc.op,
+                     bones: acc.bones, boneOpacity: acc.boneOpacity || {} };
+    const { bones, parts } = itemLayers([st, mo], tracks, colorMap, 1, (m) => m.layerKey === layerKey);
+    parts.forEach((p, i) => { p.order = i; });
+    return lottieOf(parts, bones, tracks, `${item}:${layerKey}`);
+  }
+  // after drawAvatar: the moving items' layers (frame.children follow r.parts) become players
+  async function showPartMotions(r) {
+    const token = ++partToken;
+    window.studioMovingParts = [];
+    if (!SERVER || !manifest) return;
+    const frame = $("frame"), moving = [], need = new Set();
+    for (const [i, p] of r.parts.entries()) {
+      if (!(manifest.accessories?.[p.itemId] || []).length) continue;
+      const data = await partLottie(p.slotKey, p.itemId, p.layerKey, r.colorMap);
+      if (token !== partToken) return;  // the preview was drawn again meanwhile
+      if (data === undefined) { need.add(`${p.slotKey}/${p.itemId}`); continue; }
+      if (!data) continue;
+      const div = frame.children[i];
+      frame._anims = frame._anims.filter((a) => (a.wrapper === div ? (a.destroy(), false) : true));
+      div.replaceChildren();
+      const a = lottie.loadAnimation({ container: div, renderer: "svg", loop: true, autoplay: motion, animationData: data });
+      if (!motion) a.goToAndStop(0, true);
+      frame._anims.push(a);
+      moving.push(`${p.slotKey}/${p.itemId}/${p.layerKey}`);
+    }
+    window.studioMovingParts = moving;
+    rigForPreview([...need].filter((k) => !partRigged.has(k)));
+  }
+  async function rigForPreview(keys) {
+    if (!keys.length) return;
+    keys.forEach((k) => partRigged.add(k));  // asked once: a failed item stays still, not asked again
+    toast("움직이는 아이템을 준비하고 있습니다…");
+    try {
+      const job = await fetchJson("api/jobs", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: keys.map((k) => k.split("/")), motions: [PREVIEW_MOTION], label: "편집 미리보기" }),
+      });
+      let state = job.state;
+      while (state !== "done" && state !== "failed") {
+        await new Promise((res) => setTimeout(res, 700));
+        state = (await fetchJson(`api/jobs/${job.id}`)).state;
+      }
+      await refreshManifest();
+    } catch (e) { toast("미리보기 모션을 준비하지 못했습니다: " + e.message); return; }
+    if (mode !== "motion") renderPreview();
+  }
+
   window.studioCompose = async (sel, name) => {  // tests/viewer_compose.js (the 모션 tab may not have loaded yet)
     if (!manifest) await refreshManifest();
     return composeMotion(sel, name);
@@ -1438,7 +1520,9 @@
   renderSaved();
   renderEdit();
   // the manifest marks the items that move on their own: draw the grid again once it is here
-  if (SERVER) refreshManifest().then(() => { if (mode === "edit") renderEdit(); }).catch(() => {});
+  // (and the preview plays those items)
+  if (SERVER) refreshManifest().then(() => { if (mode === "edit") renderEdit(); if (mode !== "motion") renderPreview(); })
+    .catch(() => {});
   // the saved sets from sets/ (tests/viewer_sets.js waits on it)
   window.studioSetsReady = SERVER ? loadServerSets().then(() => { renderSaved(); renderPreview(); }) : Promise.resolve();
 })();
