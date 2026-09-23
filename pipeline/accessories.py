@@ -563,8 +563,8 @@ def tracks(frames):
         # flies: little loops of their own
         "acc_buzz_1": BoneMotion(translate=Track.sampled(lambda t: [7 * wave(t, 15), 4 * wave(t, 7.5)], frames, 1)),
         "acc_buzz_2": BoneMotion(translate=Track.sampled(lambda t: [-6 * wave(t, 10), 4 * wave(t, 5)], frames, 1)),
-        # steam: puffs rising, swelling and thinning out, in turn
-        **{f"acc_{k}": BoneMotion(translate=Track.sampled(lambda t, o=o: [0, -14 * _steam(t, o)], frames, 1),
+        # steam: a puff each, one after the other, rising slowly, swelling and thinning out; once a motion
+        **{f"acc_{k}": BoneMotion(translate=Track.sampled(lambda t, o=o: [0, -STEAM_RISE * _steam(t, o)], frames, 1),
                                   scale=Track.sampled(lambda t, o=o: [100 + 12 * _steam(t, o)] * 2, frames, 1))
            for k, o in zip(STEAM_KINDS, STEAM_STARTS)},
         # the scouter's readings only show and hide (opacity)
@@ -581,12 +581,16 @@ def tracks(frames):
 RIPPLE_LIFE, RIPPLE_STARTS = 14, (0, 15)
 BUBBLE_LIFE, BUBBLE_STARTS = 14, (0, 3, 6, 9)  # all out by frame 23, then a rest to the period's end
 TWINKLE_STARTS, TWINKLE_TURN = (0, 15, 7, 20), 3  # degrees: a hint of a turn, not a spin
-STEAM_STARTS = (0, 15)
+# each puff once a motion, slowly: gone by frame 54, within the shortest motion (60)
+STEAM_STARTS, STEAM_LIFE, STEAM_RISE = (2, 14), 40, 18
 
 
 def _steam(t, start):
-    """How far a steam puff has risen, 0..1 over a period."""
-    return ((t - start) % PERIOD) / PERIOD  # each twinkle (10 frames) within the period
+    """How far a steam puff has risen, 0..1 over its STEAM_LIFE frames; 0 before and after."""
+    u = (t - start) / STEAM_LIFE
+    return u if 0 <= u <= 1 else 0
+
+
 RAIN_LIFE, RAIN_STARTS = 11, (0, 12, 6, 18, 24)  # frames to fall RAIN_FALL (about 4.4 px a frame)
 DRIP_LIFE, DRIP_STARTS, DRIP_FALL = 14, (0, 4, 8), 34  # the last is gone by frame 22: a rest to the period's end
 POWER_ON, POWER_STEP, POWER_BLINKS = 4, 5, ((24, 28), (31, 35), (38, 42))  # once a motion

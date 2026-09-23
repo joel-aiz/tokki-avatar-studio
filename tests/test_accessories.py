@@ -59,8 +59,8 @@ def test_pivots():
     assert acc.pivot("antenna_R", mask) == (10.0, 14.0)
 
 
-ONCE = {"ear_L", "ear_R", *acc.FLAME_KINDS}  # once per motion, not every 30 frames
-STREAM = set(acc.BUBBLE_KINDS + acc.RAIN_KINDS + acc.STEAM_KINDS)  # a steady stream: some are on their way at frame 0
+ONCE = {"ear_L", "ear_R", *acc.FLAME_KINDS, *acc.STEAM_KINDS}  # once per motion (done by frame 60), not every 30
+STREAM = set(acc.BUBBLE_KINDS + acc.RAIN_KINDS)  # a steady stream: some are on their way at frame 0
 HIDDEN_AT_0 = set(acc.GLINT_KINDS)  # out of sight at frame 0 (opacity 0): where it waits does not matter
 
 
@@ -78,17 +78,18 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
                 continue
             if kind not in STREAM | HIDDEN_AT_0:
                 assert np.allclose(track.value(0), rest), (name, prop)
-            for t in (30, 60, 90, 120) if kind not in ONCE else (45, 60, 90, 120):
+            for t in (30, 60, 90, 120) if kind not in ONCE else (60, 90, 120):
                 if kind in ONCE:
-                    assert np.allclose(track.value(t), 0), (name, t)  # still after its one move
+                    assert np.allclose(track.value(t), rest), (name, t)  # back at rest after its one move
                     continue
                 same = (track.value(t) - track.value(0) + 180) % 360 - 180 if prop == "rotate" else track.value(t) - track.value(0)
                 assert np.allclose(same, 0), (name, prop, t)  # a whole turn is the same pose
     assert not np.allclose(m.bones["acc_flap_L"].rotate.value(7.5), 0)  # it moves in between
     for name, track in m.opacity.items():
         at0 = track.value(0)
-        assert (name.removeprefix("acc_") in STREAM or at0 == 0) and all(
-            np.isclose(track.value(t), at0) for t in (30, 60, 90, 120)), name
+        kind = name.removeprefix("acc_")
+        assert (kind in STREAM or at0 == 0) and all(
+            np.isclose(track.value(t), at0) for t in ((60, 90, 120) if kind in ONCE else (30, 60, 90, 120))), name
     shown = [[t for t in range(60) if m.opacity[f"acc_{k}"].value(t) > 0] for k in acc.POWER_KINDS]
     assert all(a[-1] < b[0] for a, b in zip(shown, shown[1:])) and not any(t > 45 for ts in shown for t in ts)
     left, right = (max(range(60), key=lambda t: abs(m.bones[f"acc_ear_{s}"].rotate.value(t))) for s in "LR")
@@ -238,6 +239,17 @@ def test_antennas_close_in_and_spread_out():
     right = [float(m.bones["acc_antenna_R"].rotate.value(t)) for t in range(31)]
     assert max(left) == pytest.approx(10, abs=0.1) and min(left) == pytest.approx(-10, abs=0.1)
     assert all(a == pytest.approx(-b) for a, b in zip(left, right))  # mirrored: the V narrows, then widens
+
+
+def test_steam_rises_slowly_once_a_motion():
+    m = acc.accessory_motion(120)
+    starts = []
+    for k in acc.STEAM_KINDS:
+        seen = [t for t in range(121) if m.opacity[f"acc_{k}"].value(t) > 0]
+        assert seen and seen == list(range(seen[0], seen[-1] + 1)), k  # one puff, not a stream
+        assert seen[-1] - seen[0] >= 36 and seen[-1] < 60, k  # slowly, and gone within the shortest motion
+        starts.append(seen[0])
+    assert starts == sorted(starts) and starts[0] < starts[1]  # one after the other
 
 
 def test_tail_sway_is_added_to_the_motions_tail_bend():
