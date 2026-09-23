@@ -1,7 +1,7 @@
 """Accessory secondary motion: parts of an item that move on their own (wings flapping,
 an animal hood's ears flicking, a wand swung with sparkles around it, nunchaku whirling, a bat
 tapped on the other hand, ripples off a glove, soap bubbles out of a toy gun, a sword swished,
-a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling, a fan waved, a sword shaken, a cape billowing, magic rings pulsing, water sloshing in a flask,
+a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling, a fan waved, a sword shaken, a cape billowing, magic rings pulsing, water sloshing in a flask, a rainbow spun like a fan,
 flies buzzing, steam rising), over whatever motion plays.
 
 catalog/accessory_parts.json names, per item, the SVG elements of each moving part:
@@ -61,7 +61,7 @@ GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_
              "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS, "drip": DRIP_KINDS}
 BUZZ_KINDS, STEAM_KINDS = ("buzz_1", "buzz_2"), ("steam_1", "steam_2")
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash",
-         "sway", "float", "jelly", "wiggle", "fan", "shake", "billow", "slosh") + PULSE_KINDS + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
+         "sway", "float", "jelly", "wiggle", "fan", "shake", "billow", "slosh", "propeller") + PULSE_KINDS + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
     + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
 # the part's point nearest it (nunchaku whirled where the chain meets the stick held)
@@ -69,7 +69,7 @@ PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bott
           "spin": "center", "flash": "center", "flicker": "bottom", "swing": "parent",
           "whirl": "near_parent", "tap": "parent", "slash": "parent",
           "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center", "fan": "parent",
-          "shake": "parent", "billow": "top", "slosh": "bowl",
+          "shake": "parent", "billow": "top", "slosh": "bowl", "propeller": "top",
           **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS + PULSE_KINDS},
           **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + GLINT_KINDS
              + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS}}
@@ -95,6 +95,7 @@ FAN_SWAY = 5  # degrees each way: a fan waved gently from the hand
 SHAKE_TURN = 8  # degrees each way: a sword shaken up and down
 BILLOW = (3, 1.5)  # % wider, % shorter: a cape filling with wind
 SLOSH = (3.5, 1)  # degrees: the swing once a second, a ripple twice a second
+PROPELLER_TURNS, PROPELLER_SPIN = 2, 40  # whole turns, frames to stop: within the shortest motion (60)
 PULSE_GROW, PULSE_LIFE, PULSE_STARTS = 8, 16, (0, 4, 8, 12)  # % bigger; each ring 4 frames after the one inside
 PERIOD = 30
 MID_X = 545 / 2  # the pipeline canvas's middle
@@ -475,6 +476,10 @@ def tracks(frames):
         # a cape filled by the wind from its top: wider as it gets shorter, twice a second
         "acc_billow": BoneMotion(scale=Track.sampled(
             lambda t: [100 + BILLOW[0] * wave(t, 15), 100 - BILLOW[1] * wave(t, 15)], frames, 1)),
+        # a rainbow turned like a fan's blade: fast at first, slowing to a stop, then still to the end
+        # of the motion (once a motion, not every PERIOD; whole turns, so it stops where it started)
+        "acc_propeller": BoneMotion(rotate=Track.sampled(
+            lambda t: 360 * PROPELLER_TURNS * (1 - (1 - min(t / PROPELLER_SPIN, 1)) ** 3), frames, 1)),
         # water tilting to and fro in its flask, with a little ripple on top of the swing
         "acc_slosh": BoneMotion(rotate=Track.sampled(
             lambda t: SLOSH[0] * wave(t, 30) + SLOSH[1] * wave(t, 15), frames, 1)),

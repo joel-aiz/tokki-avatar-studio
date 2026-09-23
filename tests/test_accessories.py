@@ -10,7 +10,7 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 57
+    assert len(config) == 58
     assert acc.errors(config, catalog) == []
 
 
@@ -56,7 +56,7 @@ def test_pivots():
     assert acc.pivot("slosh", mask) == (14.5, 9.5)  # water in a round flask: the circle its bottom is an arc of
 
 
-ONCE = {"ear_L", "ear_R"}  # once per motion, not every 30 frames
+ONCE = {"ear_L", "ear_R", "propeller"}  # once per motion, not every 30 frames
 STREAM = set(acc.BUBBLE_KINDS + acc.RAIN_KINDS + acc.STEAM_KINDS)  # a steady stream: some are on their way at frame 0
 HIDDEN_AT_0 = set(acc.GLINT_KINDS)  # out of sight at frame 0 (opacity 0): where it waits does not matter
 
@@ -77,7 +77,7 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
                 assert np.allclose(track.value(0), rest), (name, prop)
             for t in (30, 60, 90, 120) if kind not in ONCE else (45, 60, 90, 120):
                 if kind in ONCE:
-                    assert np.allclose(track.value(t), 0), (name, t)  # still after its one move
+                    assert np.allclose((track.value(t) + 180) % 360 - 180, 0), (name, t)  # still after its one move
                     continue
                 same = (track.value(t) - track.value(0) + 180) % 360 - 180 if prop == "rotate" else track.value(t) - track.value(0)
                 assert np.allclose(same, 0), (name, prop, t)  # a whole turn is the same pose
@@ -190,6 +190,16 @@ def test_the_water_sloshes_gently():
     assert 3.5 < max(map(abs, turn)) < 5.5  # a slight tilt of the surface
     assert all(abs(a - b) < 1.5 for a, b in zip(turn, turn[1:]))
     assert turn[0] == pytest.approx(0) and turn[30] == pytest.approx(0, abs=1e-9)
+
+
+def test_the_rainbow_spins_fast_then_stops():
+    m = acc.accessory_motion(120)
+    turn = [float(m.bones["acc_propeller"].rotate.value(t)) for t in range(121)]
+    speed = [b - a for a, b in zip(turn, turn[1:])]
+    assert turn[-1] == pytest.approx(720) and turn[40] == pytest.approx(720)  # two whole turns, done by frame 40
+    assert all(s >= 0 for s in speed) and speed[0] > 30 and speed == sorted(speed, reverse=True)  # fast, slowing
+    assert all(s == 0 for s in speed[40:])  # then still to the end of the motion
+    assert acc.PIVOTS["propeller"] == "top"  # the middle of the rainbow's arcs
 
 
 def test_tail_sway_is_added_to_the_motions_tail_bend():
