@@ -1,5 +1,18 @@
 # avatar_rigging
 
+## 공통
+
+- 그림(Figma 에셋)은 바꿀 수 없다. 에셋에 없는 모양은 기존 파트의 위치·크기에서 계산해 그려 넣는다.
+- 수치는 처음부터 확정하지 않는다. 만든 뒤 스튜디오에서 보고 조정한다. 사용자가 여러 번 보고 정한
+  값(볼 홍조의 크기·진하기 등)은 바꾸기 전에 확인을 받는다.
+- 확인 방법:
+  - 스튜디오: `./studio.sh --open`. 서버는 실행할 때의 코드로 리깅하므로, 파이프라인을 고쳤으면 다시
+    실행한다. 모션을 바꾸면 그 모션의 아이템 조각이 낡은 것이 되므로 스튜디오에서 다시 생성한다.
+  - 감정 모션 전체 보기: `./run.sh --open` → `output/index.html`
+  - 테스트: `.venv/bin/python -m pytest tests/`
+- 커밋은 아이템 하나 또는 감정 하나(같은 원인이면 묶음)에 하나. 제목은 바뀐 움직임을 영어 문장으로
+  쓴다(`Accessories: the octopus hat's nose sniffs`, `Sulky: stare at the middle of the screen, ...`).
+
 ## 액세서리 모션
 
 액세서리 보조 모션(`pipeline/accessories.py`, `catalog/accessory_parts.json`)을 추가하거나 고치기 전에
