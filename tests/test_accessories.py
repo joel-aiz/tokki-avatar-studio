@@ -233,12 +233,60 @@ def test_one_shape_is_cut_in_the_middle_for_each_side():
     assert acc.split([v], {"antenna_L": {"ids": ["v"], "side": "L"}}, "hood", mid_x=50)[0][1] is None  # no cut: whole
 
 
-def test_antennas_close_in_and_spread_out():
+def test_antennas_close_in_step_by_step_like_a_machine():
     m = acc.accessory_motion(30)
     left = [float(m.bones["acc_antenna_L"].rotate.value(t)) for t in range(31)]
     right = [float(m.bones["acc_antenna_R"].rotate.value(t)) for t in range(31)]
-    assert max(left) == pytest.approx(10, abs=0.1) and min(left) == pytest.approx(-10, abs=0.1)
     assert all(a == pytest.approx(-b) for a, b in zip(left, right))  # mirrored: the V narrows, then widens
+    steps = [b - a for a, b in zip(left, left[1:])]
+    assert sum(1 for s in steps if s == 0) >= 12  # it stops and holds between moves
+    assert len({round(v, 3) for v in left if v > 0}) >= 2 and max(left) == pytest.approx(12)  # in two clicks
+    moving = [abs(s) for s in steps if s]
+    assert max(moving) - min(moving) < 1.5  # at an even speed: no easing in or out
+
+
+def test_signal_arcs_are_drawn_at_each_antenna_tip():
+    v = PATH(["hat", "v"], "M0 0L10 0L50 40L90 0L100 0L50 50Z")
+    dome = PATH(["hat", "dome"], "M40 45L60 45L60 52L40 52Z")
+    rules = {"antenna_L": {"ids": ["v"], "side": "L", "cut": True},
+             "antenna_R": {"ids": ["v"], "side": "R", "cut": True},
+             "signal_L": {"around": "antenna_L", "layer": "hood", "from": ["dome"]},
+             "signal_R": {"around": "antenna_R", "layer": "hood", "from": ["dome"]}}
+    out = {k: ps for _, k, ps in acc.split([v, dome], rules, "hood", mid_x=50, hands={"L": (0, 0)})}
+    for side, tip in (("L", (5, 0)), ("R", (95, 0))):
+        for k in (f"signal_{side}_1", f"signal_{side}_2"):
+            x0, y0, x1, y1 = acc._bbox(out[k])
+            assert np.hypot((x0 + x1) / 2 - tip[0], (y0 + y1) / 2 - tip[1]) < 25, k  # at the tip, off the rod
+
+
+def test_signals_blink_while_the_antennas_hold():
+    m = acc.accessory_motion(30)
+    for side in "LR":
+        inner = [float(m.opacity[f"acc_signal_{side}_1"].value(t)) for t in range(31)]
+        outer = [float(m.opacity[f"acc_signal_{side}_2"].value(t)) for t in range(31)]
+        turn = [float(m.bones[f"acc_antenna_{side}"].rotate.value(t)) for t in range(31)]
+        assert inner[0] == outer[0] == 0 and inner.index(100) < outer.index(100)  # inner first, then outer
+        assert all(turn[t] == turn[t + 1] for t in range(30) if outer[t] == 100)  # received while held still
+
+
+def test_the_screen_flickers_as_the_antennas_move_and_clears_on_the_signal():
+    m = acc.accessory_motion(30)
+    flash = [float(m.opacity["acc_screen_1"].value(t)) for t in range(31)]
+    turn = [float(m.bones["acc_antenna_L"].rotate.value(t)) for t in range(31)]
+    outer = [float(m.opacity["acc_signal_L_2"].value(t)) for t in range(31)]
+    moves = [t for t in range(30) if turn[t] != turn[t + 1]]
+    assert flash[0] == flash[30] == 0 and max(flash) >= 40
+    for start in (moves[0], next(t for t in moves if turn[t] > 0 and turn[t] < turn[t - 1])):  # first click, the return
+        after = flash[start:start + 6]
+        assert max(after) > 0 and any(b > a for a, b in zip(after[1:], after[2:])), start  # a flash that flickers back
+    assert all(f == 0 for f, o in zip(flash, outer) if o == 100)  # a clear picture once the signal is in
+
+
+def test_screen_flash_is_the_screen_shape():
+    screen = PATH(["tv", "screen"], "M10 10L90 10L90 70L10 70Z")
+    out = acc.split([screen], {"screen": {"layer": "hood", "of": ["screen"]}}, "hood", hands={"L": (0, 0)})
+    (flash,) = [ps for _, k, ps in out if k == "screen_1"]
+    assert [p["d"] for p in flash] == [screen["d"]] and flash[0]["fill"] == "#FFFFFF"
 
 
 def test_steam_rises_slowly_once_a_motion():

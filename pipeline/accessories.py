@@ -56,15 +56,19 @@ DRIP_KINDS = tuple(f"drip_{n}" for n in range(1, DRIPS + 1))
 TWINKLE_KINDS = tuple(f"twinkle_{n}" for n in range(1, 5))
 PULSE_KINDS = tuple(f"pulse_{n}" for n in range(1, 5))  # concentric rings, inner to outer
 FLAME_KINDS = ("flame_1", "flame_2")  # a rocket's exhaust: outer, inner
+SIGNAL_L_KINDS, SIGNAL_R_KINDS = ("signal_L_1", "signal_L_2"), ("signal_R_1", "signal_R_2")  # inner, outer arcs
+SCREEN_KINDS = ("screen_1",)  # a TV screen's flicker
 TRACK_KINDS = ("tailsway",)  # no parts, no bone: tracks added to the item's own bones (a tail's chain)
 TAIL_SWAY = {"tail0": (3, 0), "tail1": (5, 4)}  # bone: (degrees each way, frames behind): the tip lags
 # rule -> the kinds of its shapes
 GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_KINDS,
-             "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS, "drip": DRIP_KINDS, "flame": FLAME_KINDS}
+             "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS, "drip": DRIP_KINDS, "flame": FLAME_KINDS,
+             "signal_L": SIGNAL_L_KINDS, "signal_R": SIGNAL_R_KINDS, "screen": SCREEN_KINDS}
 BUZZ_KINDS, STEAM_KINDS = ("buzz_1", "buzz_2"), ("steam_1", "steam_2")
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash",
          "sway", "float", "jelly", "wiggle", "fan", "shake", "billow", "slosh", "antenna_L", "antenna_R") + PULSE_KINDS + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
-    + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS + FLAME_KINDS
+    + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS + FLAME_KINDS \
+    + SIGNAL_L_KINDS + SIGNAL_R_KINDS + SCREEN_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
 # the part's point nearest it (nunchaku whirled where the chain meets the stick held); "near_item":
 # where the part meets the rest of its item (a flame grows out of the nozzle); both in auto_rig
@@ -74,6 +78,7 @@ PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bott
           "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center", "fan": "parent",
           "shake": "parent", "billow": "top", "slosh": "bowl", **{k: "near_item" for k in FLAME_KINDS},
           "antenna_L": "bottom_right", "antenna_R": "bottom_left",
+          **{k: "center" for k in SIGNAL_L_KINDS + SIGNAL_R_KINDS + SCREEN_KINDS},  # they only show and hide
           **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS + PULSE_KINDS},
           **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + GLINT_KINDS
              + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS}}
@@ -95,6 +100,7 @@ RAIN_EDGE, RAIN_EDGE_WIDTH = "#3D8BD9", 6.5  # a blue edge round a light core: s
 # is the whole fall in the picture
 RAIN_XS = (0.06, 0.14, 0.22, 0.8, 0.9)
 FLAME_COLORS = ("#FF8A1F", "#FFD93B")  # outer, inner
+SIGNAL_COLOR, SIGNAL_WIDTH, SIGNAL_RADII, SIGNAL_SPAN = "#FFD54A", 3, (9, 16), 45  # arcs about a tip, ± degrees
 FLAME_SIZES = ((0.7, 1.7), (0.4, 1.1))  # (width, length) times the nozzle's width: outer, inner
 DRIP_WIDTH, DRIP_HEIGHT = 7, 10
 DRIP_XS = (0.3, 0.55, 0.78)  # under the cloud (0 left .. 1 right)
@@ -104,7 +110,14 @@ FAN_SWAY = 5  # degrees each way: a fan waved gently from the hand
 SHAKE_TURN = 8  # degrees each way: a sword shaken up and down
 BILLOW = (3, 1.5)  # % wider, % shorter: a cape filling with wind
 SLOSH = (3.5, 1)  # degrees: the swing once a second, a ripple twice a second
-ANTENNA_TURN = 10  # degrees each rod turns in and out
+# a TV's antennas tuned: (frame, degrees the left rod turns in), held between the clicks
+ANTENNA_KEYS = ((0, 0), (4, 0), (7, 6), (12, 6), (15, 12), (22, 12), (26, 0), (30, 0))
+# the signal comes in while they hold: the inner arc at each hold, the outer one too at the last
+SIGNAL_KEYS = (((0, 0), (8, 0), (9, 100), (11, 100), (12, 0), (16, 0), (17, 100), (21, 100), (22, 0), (30, 0)),
+               ((0, 0), (18, 0), (19, 100), (21, 100), (22, 0), (30, 0)))
+# the screen flashes as they move and flickers back out (an afterimage); clear while the signal is in
+SCREEN_KEYS = ((0, 0), (4, 0), (5, 45), (6, 15), (7, 30), (10, 0), (12, 0), (13, 40), (14, 12), (15, 25), (18, 0),
+               (22, 0), (23, 50), (24, 20), (25, 35), (29, 0), (30, 0))
 PULSE_GROW, PULSE_LIFE, PULSE_STARTS = 8, 16, (0, 4, 8, 12)  # % bigger; each ring 4 frames after the one inside
 PERIOD = 30
 MID_X = 545 / 2  # the pipeline canvas's middle
@@ -360,6 +373,33 @@ def flame_paths(paths, hands, origin_paths=None):
             for i, ((w, l), color) in enumerate(zip(FLAME_SIZES, FLAME_COLORS), 1)]
 
 
+def _arc_d(c, r, a, b):
+    """An arc of radius r about c from angle a to b (radians, under 180 degrees) as one cubic."""
+    k = 4 / 3 * math.tan((b - a) / 4) * r
+    p0, p3 = c + r * np.array([math.cos(a), math.sin(a)]), c + r * np.array([math.cos(b), math.sin(b)])
+    p1, p2 = p0 + k * np.array([-math.sin(a), math.cos(a)]), p3 - k * np.array([-math.sin(b), math.cos(b)])
+    f = lambda p: f"{p[0]:.2f} {p[1]:.2f}"  # noqa: E731
+    return f"M{f(p0)}C{f(p1)} {f(p2)} {f(p3)}"
+
+
+def signal_paths(paths, hands, origin_paths=None):
+    """Radio-wave arcs (inner, outer) about the far end of `paths` from origin_paths (an antenna's
+    tip, away from its foot), facing outward."""
+    far, inward = _far_end(paths, hands, origin_paths)
+    a = math.atan2(-inward[1], -inward[0])
+    span = math.radians(SIGNAL_SPAN)
+    return [(n, [{"d": _arc_d(far + 2 * inward, r, a - span, a + span), "fill": "none", "stroke": SIGNAL_COLOR,
+                  "stroke-width": SIGNAL_WIDTH, "stroke-linecap": "round",
+                  "ids": [f"signal_{n}"], "element_id": f"signal_{n}", "color_id": None}])
+            for n, r in enumerate(SIGNAL_RADII, 1)]
+
+
+def screen_paths(paths, hands, origin_paths=None):
+    """The screen `paths` again, white: a flash over it (opacity)."""
+    return [(1, [{"d": p["d"], "fill": "#FFFFFF", "ids": ["screen_1"], "element_id": "screen_1", "color_id": None}
+                 for p in paths])]
+
+
 def _bottom_y(paths, x):
     """The bottom of the shape `paths` at x (sampled along its outline)."""
     from svgpathtools import parse_path
@@ -391,7 +431,7 @@ def drip_paths(paths, hands, origin_paths=None):
 
 GENERATORS = {"sparkle": sparkle_paths, "ripple": ripple_paths, "bubble": bubble_paths,
               "glint": glint_paths, "power": power_paths, "rain": rain_paths, "drip": drip_paths,
-              "flame": flame_paths}
+              "flame": flame_paths, "signal_L": signal_paths, "signal_R": signal_paths, "screen": screen_paths}
 
 
 def rule_of(rules, kind):
@@ -548,9 +588,12 @@ def tracks(frames):
         # the slowest that loops in every motion)
         "acc_billow": BoneMotion(scale=Track.sampled(
             lambda t: [100 + BILLOW[0] * wave(t, 30), 100 - BILLOW[1] * wave(t, 30)], frames, 1)),
-        # TV antennas: the rods close in and spread out from their foot, mirrored, once a second
-        "acc_antenna_L": BoneMotion(rotate=Track.sampled(lambda t: ANTENNA_TURN * wave(t, 30), frames, 1)),
-        "acc_antenna_R": BoneMotion(rotate=Track.sampled(lambda t: -ANTENNA_TURN * wave(t, 30), frames, 1)),
+        # TV antennas tuned like a machine: the rods close in click by click from their foot, holding
+        # between, at an even speed, then back at once; mirrored, once a second
+        "acc_antenna_L": BoneMotion(rotate=_repeat(ANTENNA_KEYS, frames)),
+        "acc_antenna_R": BoneMotion(rotate=_repeat([(t, -v) for t, v in ANTENNA_KEYS], frames)),
+        # the signal arcs and the screen only show and hide (opacity)
+        **{f"acc_{k}": BoneMotion() for k in SIGNAL_L_KINDS + SIGNAL_R_KINDS + SCREEN_KINDS},
         # a rocket's engine: lit, burning with a flicker, going out; once a motion (still to its end)
         **{f"acc_{k}": BoneMotion(scale=Track.sampled(lambda t, ph=ph: [_flame(t, ph)] * 2, frames, 1))
            for k, ph in zip(FLAME_KINDS, (0, 2))},
@@ -676,6 +719,9 @@ def opacity(frames):
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _bubble(t, o)[2], frames, 1)
                for k, o in zip(BUBBLE_KINDS, BUBBLE_STARTS)},
             "acc_glint_1": _repeat([(0, 0), (3, 100), (GLINT_PASS - 3, 100), (GLINT_PASS, 0), (30, 0)], frames),
+            **{f"acc_{k}": _repeat(keys, frames) for kinds in (SIGNAL_L_KINDS, SIGNAL_R_KINDS)
+               for k, keys in zip(kinds, SIGNAL_KEYS)},
+            "acc_screen_1": _repeat(SCREEN_KEYS, frames),
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _rain(t, o)[1], frames, 1) for k, o in zip(RAIN_KINDS, RAIN_STARTS)},
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _drip(t, o)[1], frames, 1) for k, o in zip(DRIP_KINDS, DRIP_STARTS)},
             **{f"acc_{k}": _power(n, frames) for n, k in enumerate(POWER_KINDS, 1)},
