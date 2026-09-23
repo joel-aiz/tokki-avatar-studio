@@ -21,7 +21,7 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (SHINE_GROW, pupil_glare_part, pupil_shine_part, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
@@ -434,6 +434,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         generated = [arcs, lids]
         ordered.insert(index_of(behind_lens), arcs)
         ordered.insert(index_of(behind_lens), lids)
+        if not drawn_eyes:  # the angry and crying eyes 인상 3 is drawn with: over the lids
+            for g in (pupil_glare_part(pupil), pupil_shine_part(pupil)):
+                ordered.insert(index_of("lids"), g)
+                generated.append(g)
         # dark circles: right behind the eye whites, in front of the face (on a face with pupils only,
         # hugging the dots, a little wider: the shade under them is what shows)
         circles = dark_circles_part(eye, parts["face"]) if drawn_eyes else \
@@ -551,6 +555,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         # drawn eye's lids come down over its pupils instead, so they stay as they are
         rig.morph_targets["eye_pupil"].update(
             {name: scale_each_target(pupil_paths, 1.0 if drawn_eyes else k) for name, k in PUPIL_BLINK.items()})
+        # crying (motions.cry): a face drawn with pupils only cries with big dots (faceexpression003-04)
+        rig.morph_targets["eye_pupil"]["teary"] = scale_each_target(pupil_paths, 1.0 if drawn_eyes else SHINE_GROW)
     # skin colors motions can tint: face (+ eyelid plates, same color) and the
     # darker skin of ears/nose
     if "face" in parts:

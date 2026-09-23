@@ -84,3 +84,30 @@ def test_face3_items_can_be_rigged(tmp_path, monkeypatch, catalog):
     monkeypatch.setattr(catalog_rig, "RIGGED", tmp_path / "rigged")
     _, failures = catalog_rig.generate([FACE3], ["idle", "smile"], catalog=catalog)
     assert not failures
+
+
+def test_angry_and_crying_eyes_are_drawn_like_the_face_s_own(item_rigs):
+    """faceexpression003-05 glares with yellow eyes under a lid line; 003-04 cries with big shining dots."""
+    _, rig, _, _ = item_rigs(*FACE3)
+    parts = parts_of(rig)
+    for name in ("pupil_glare", "pupil_shine"):
+        assert parts[name]["bone"] == "pupils" and parts[name]["hidden"]
+    order = [p["name"] for p in rig.parts]
+    assert order.index("pupil_glare") < order.index("lids")  # in front of the lids that cut the dots
+    assert rig.opacity(motion_defs.angry(), "pupil_glare") is not None
+    cry = motion_defs.cry()
+    assert rig.opacity(cry, "pupil_shine") is not None
+    rest, grown = rig.morph_targets["eye_pupil"]["teary"]
+    width = lambda shape: np.ptp(shape[0][0][:, 0, 0])  # noqa: E731
+    assert width(grown) > 1.3 * width(rest)
+    lids = rig.morph_targets["lids"]["cry"]
+    assert np.allclose(lids[0][0][0], lids[1][0][0])  # no sad lids cut the growing dots
+
+
+def test_other_faces_cry_and_glare_as_before(item_rigs):
+    _, rig, _, _ = item_rigs(*FACE1)
+    assert "pupil_glare" not in parts_of(rig) and "pupil_shine" not in parts_of(rig)
+    rest, grown = rig.morph_targets["eye_pupil"]["teary"]
+    assert np.allclose(rest[0][0], grown[0][0])
+    sad, cry = rig.morph_targets["lids"]["sad"][1], rig.morph_targets["lids"]["cry"][1]
+    assert np.allclose(sad[0][0], cry[0][0])

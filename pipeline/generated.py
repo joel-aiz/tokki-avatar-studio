@@ -30,6 +30,7 @@ LID_SHAPES = {
     "tired": (0.75, 0.75),    # flat, almost shut (droopy = partial weight)
     "angry": (-0.85, -0.05),  # inner corner down
     "sad": (-0.10, -0.80),    # outer corner down
+    "cry": (-0.10, -0.80),    # crying: sad (a face with pupils only cries with big shining dots instead)
     "bored": (-0.05, -0.05),  # flat, half closed
     "sulky": (-0.1, 0.1),     # heavy, half closed, inner corner a little lower (grumpy)
     "half": (0.0, 0.0),       # blink, half way (blinks pass through it: a straight edge coming down)
@@ -46,7 +47,9 @@ DRAWN_LID_SHAPES = {**LID_SHAPES, "bored": (0.3, 0.3), "sulky": (0.2, 0.45),
 # a face drawn with pupils only (인상 3): lids in the skin color over the dots cut them for the heavy and
 # slanted looks (in pupil radii); a blink squashes the dots instead, so these lids do not shut
 PUPIL_LID_SHAPES = {**LID_SHAPES, "half": (LID_REST, LID_REST), "closed": (LID_REST, LID_REST),
-                    "heavy": (0.6, 0.6)}
+                    "heavy": (0.6, 0.6),
+                    "cry": (LID_REST, LID_REST),  # the dots grow and shine (pupil_shine_part), uncut
+                    "angry": (-1.22, 0.12)}  # hides the dot above the glare's lid line (pupil_glare_part)
 PUPIL_LID_GROW = 1.08          # a lid over a dot: its soft edge is a larger share of it
 LID_RADIUS = 1.03             # the lid is the eye circle (a hair larger, to cover its edge)
 WINK_LID_GROW = 1.1           # the wink's skin lid over a shut eye
@@ -151,6 +154,76 @@ def pupil_eye_part(pupil):
     circles = eye_circles(pupil)
     markup = "".join(f'<path d="{_circle_d(cx, cy, PUPIL_EYE_SCALE * r)}" fill="none"/>' for (cx, cy), r in circles)
     return write_part("pupil_eye", pupil, markup, "eyes", world_center(pupil, circles))
+
+
+# 인상 3's drawn angry eyes (faceexpression003-05), in dot radii: a disc GLARE_RADIUS times the dot,
+# a thick outline around a yellow eye, cut by a slanted lid line (inner end lower) that runs a
+# little past the disc: the line's outer and inner ends (outer x, y; inner x, y) and thickness
+GLARE_RADIUS, GLARE_RING, GLARE_LINE, GLARE_WIDTH = 1.22, 0.33, ((1.31, -1.31), (-1.33, 0.22)), 0.46
+GLARE_YELLOW = "#EFBA00"
+# 인상 3's drawn crying eyes (faceexpression003-04): the dots grow this much and shine with two
+# white spots (x, y, radius in grown-dot radii): a big one up left, a small one down right
+SHINE_GROW, SHINE_SPOTS = 1.38, ((-0.17, -0.26, 0.33), (0.37, 0.29, 0.17))
+
+
+def _half_plane_clip(pts, a, b):
+    """The polygon pts cut to the side of the line a->b its right-hand normal points to
+    (below a line running left to right, y down)."""
+    side = lambda p: (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])  # noqa: E731
+    out = []
+    for p, q in zip(pts, pts[1:] + pts[:1]):
+        sp, sq = side(p), side(q)
+        if sp >= 0:
+            out.append(p)
+        if (sp >= 0) != (sq >= 0):
+            t = sp / (sp - sq)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def _poly_d(pts):
+    return "M" + "L".join(f"{x:.2f} {y:.2f}" for x, y in pts) + "Z"
+
+
+def _capsule_d(a, b, half, n=10):
+    """A thick line from a to b with round caps, as a filled outline."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    ang = np.arctan2(*(b - a)[::-1])
+    cap = lambda c, start: [tuple(c + half * np.array([np.cos(t), np.sin(t)]))  # noqa: E731
+                            for t in np.linspace(start, start + np.pi, n)]
+    return _poly_d(cap(b, ang - np.pi / 2) + cap(a, ang + np.pi / 2))
+
+
+def pupil_glare_part(pupil):
+    """The angry eyes of a face drawn with pupils only, as faceexpression003-05 draws them: over
+    each dot a disc in the dot color with a yellow eye inside, the part above a slanted lid line
+    cut off (PUPIL_LID_SHAPES "angry" hides the dot there), the line drawn thick past the disc.
+    On the pupils bone: it goes where the dots look."""
+    circles = eye_circles(pupil)
+    color = first_fill(ROOT / pupil["svg"])
+    markup = ""
+    for i, ((cx, cy), r) in enumerate(circles):
+        o = -1 if i == 0 else 1  # the outer side: the screen-left eye's is on the left
+        (ox, oy), (ix, iy) = GLARE_LINE
+        outer, inner = (cx + o * ox * r, cy + oy * r), (cx + o * ix * r, cy + iy * r)
+        a, b = (outer, inner) if o < 0 else (inner, outer)  # left to right: keep what is below
+        big = GLARE_RADIUS * r
+        ring = [(cx + big * np.cos(t), cy + big * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 64, endpoint=False)]
+        eye = [(cx + (big - GLARE_RING * r) * np.cos(t), cy + (big - GLARE_RING * r) * np.sin(t))
+               for t in np.linspace(0, 2 * np.pi, 64, endpoint=False)]
+        markup += f'<path d="{_poly_d(_half_plane_clip(ring, a, b))}" fill="{color}"/>'
+        markup += f'<path d="{_poly_d(_half_plane_clip(eye, a, b))}" fill="{GLARE_YELLOW}"/>'
+        markup += f'<path d="{_capsule_d(outer, inner, GLARE_WIDTH * r / 2)}" fill="{color}"/>'
+    return write_part("pupil_glare", pupil, markup, "pupils", world_center(pupil, circles))
+
+
+def pupil_shine_part(pupil):
+    """The crying eyes of a face drawn with pupils only (faceexpression003-04): two white spots on
+    each dot once it has grown SHINE_GROW times (eye_pupil "teary"). On the pupils bone."""
+    circles = eye_circles(pupil)
+    markup = "".join(f'<path d="{_circle_d(cx + x * SHINE_GROW * r, cy + y * SHINE_GROW * r, s * SHINE_GROW * r)}" '
+                     f'fill="white"/>' for (cx, cy), r in circles for x, y, s in SHINE_SPOTS)
+    return write_part("pupil_shine", pupil, markup, "pupils", world_center(pupil, circles))
 
 
 def mouth_line_part(paths, mouth):

@@ -259,6 +259,7 @@ def angry(fps=30, frames=60):
     grit = [(0, 0), (on, 1)] + [(t, 0.85 if i % 2 == 0 else 1) for i, t in enumerate(range(on + 6, off - 2, 6))]
     mouth(m, grimace=Track(grit + [(off, 1), (frames, 0)]))
     m.morphs["eye_pupil"] = {"small": hold(on, off, frames, 0.36, 0)}  # ~80% size
+    m.opacity["pupil_glare"] = fade(on - 4, off, frames, fade_len=4)  # 인상 3: yellow eyes under a lid line
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [122, 122], [100, 100]))
     brows(m, {"angry": hold(on, off, frames, 1, 0)})  # a V
     # the face flushes red (eyelid plates share the skin color, so they follow)
@@ -308,8 +309,11 @@ def cry(fps=30, frames=120):
     m = Motion("cry", fps, frames)
     on, off = 8, 110
     m.opacity["lids"] = show(2, frames - 3, frames)
-    m.morphs["lids"] = {"sad": hold(on, off, frames, 0.7, 0)}
+    m.morphs["lids"] = {"cry": hold(on, off, frames, 0.7, 0)}  # sad lids (인상 3: none, the dots grow)
     lids_open(m, hold(on, off, frames, 0.6, 0))  # drawn lids lift: the brimming eyes show
+    # 인상 3 (faceexpression003-04): big dots that shine with two white spots
+    m.morphs["eye_pupil"] = {"teary": hold(on, off, frames, 1, 0)}
+    m.opacity["pupil_shine"] = fade(on, off - 4, frames, fade_len=4)
     brows(m, {"sad": hold(on, off, frames, 1, 0)})
     tremble = [(0, 0), (on, 1)] + [(t, 0.8 if i % 2 == 0 else 1) for i, t in enumerate(range(on + 6, off, 5))]
     mouth(m, sad=Track(tremble + [(off, 1), (frames, 0)]))
