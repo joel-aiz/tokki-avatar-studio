@@ -10,7 +10,7 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 57
+    assert len(config) == 58
     assert "headwear010" not in config  # the pom-pom hat keeps still
     assert acc.errors(config, catalog) == []
 
@@ -297,6 +297,16 @@ def test_steam_rises_slowly_once_a_motion():
         assert seen[-1] - seen[0] >= 36 and seen[-1] < 60, k  # slowly, and gone within the shortest motion
         starts.append(seen[0])
     assert starts == sorted(starts) and starts[0] < starts[1]  # one after the other
+
+
+def test_the_nose_sniffs_twice_then_rests():
+    m = acc.accessory_motion(30)
+    width = [float(m.bones["acc_sniff"].scale.value(t)[0]) for t in range(31)]
+    height = [float(m.bones["acc_sniff"].scale.value(t)[1]) for t in range(31)]
+    peaks = [t for t in range(1, 30) if width[t] > width[t - 1] and width[t] >= width[t + 1]]
+    assert len(peaks) == 2 and peaks[1] - peaks[0] <= 5  # two quick sniffs
+    assert all(w == 100 for w in width[peaks[1] + 3:])  # then still for the rest of the second
+    assert all(h <= 100 for h in height) and min(height) < 96  # flaring wider, flatter
 
 
 def test_tail_sway_is_added_to_the_motions_tail_bend():

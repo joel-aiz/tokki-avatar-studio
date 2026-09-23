@@ -1,7 +1,7 @@
 """Accessory secondary motion: parts of an item that move on their own (wings flapping,
 an animal hood's ears flicking, a wand swung with sparkles around it, nunchaku whirling, a bat
 tapped on the other hand, ripples off a glove, soap bubbles out of a toy gun, a sword swished,
-a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling, a fan waved, a sword shaken, a cape billowing, magic rings pulsing, water sloshing in a flask, a rocket firing,
+a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling, a fan waved, a sword shaken, a cape billowing, magic rings pulsing, water sloshing in a flask, a rocket firing, a nose sniffing,
 flies buzzing, steam rising), over whatever motion plays.
 
 catalog/accessory_parts.json names, per item, the SVG elements of each moving part:
@@ -66,7 +66,7 @@ GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_
              "signal_L": SIGNAL_L_KINDS, "signal_R": SIGNAL_R_KINDS, "screen": SCREEN_KINDS}
 BUZZ_KINDS, STEAM_KINDS = ("buzz_1", "buzz_2"), ("steam_1", "steam_2")
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash",
-         "sway", "float", "jelly", "wiggle", "fan", "shake", "billow", "slosh", "antenna_L", "antenna_R") + PULSE_KINDS + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
+         "sway", "float", "jelly", "wiggle", "fan", "shake", "billow", "slosh", "antenna_L", "antenna_R", "sniff") + PULSE_KINDS + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
     + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS + FLAME_KINDS \
     + SIGNAL_L_KINDS + SIGNAL_R_KINDS + SCREEN_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
@@ -77,7 +77,7 @@ PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bott
           "whirl": "near_parent", "tap": "parent", "slash": "parent",
           "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center", "fan": "parent",
           "shake": "parent", "billow": "top", "slosh": "bowl", **{k: "near_item" for k in FLAME_KINDS},
-          "antenna_L": "bottom_right", "antenna_R": "bottom_left",
+          "antenna_L": "bottom_right", "antenna_R": "bottom_left", "sniff": "center",
           **{k: "center" for k in SIGNAL_L_KINDS + SIGNAL_R_KINDS + SCREEN_KINDS},  # they only show and hide
           **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS + PULSE_KINDS},
           **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + GLINT_KINDS
@@ -113,6 +113,7 @@ FAN_SWAY = 5  # degrees each way: a fan waved gently from the hand
 SHAKE_TURN = 8  # degrees each way: a sword shaken up and down
 BILLOW = (3, 1.5)  # % wider, % shorter: a cape filling with wind
 SLOSH = (3.5, 1)  # degrees: the swing once a second, a ripple twice a second
+SNIFF = [110, 93]  # % a sniffing nose flares to: wider, flatter
 # a TV's antenna tuned: (frame, degrees the right rod turns in), held between the clicks
 ANTENNA_KEYS = ((0, 0), (4, 0), (7, 6), (12, 6), (15, 12), (22, 12), (26, 0), (30, 0))
 # the signal comes in while they hold: the inner arc at each hold, the outer one too at the last
@@ -607,6 +608,9 @@ def tracks(frames):
         # holding between, at an even speed, then back at once, once a second; the left one stays put
         "acc_antenna_L": BoneMotion(),
         "acc_antenna_R": BoneMotion(rotate=_repeat([(t, -v) for t, v in ANTENNA_KEYS], frames)),
+        # a nose sniffing: two quick flares, wider and flatter, then a rest, once a second
+        "acc_sniff": BoneMotion(scale=_repeat([(0, [100, 100]), (2, SNIFF), (4, [100, 100]), (6, SNIFF),
+                                               (8, [100, 100]), (30, [100, 100])], frames)),
         # the signal arcs only show and hide (opacity)
         **{f"acc_{k}": BoneMotion() for k in SIGNAL_L_KINDS + SIGNAL_R_KINDS},
         # a dark band rolling slowly up the screen, once a motion

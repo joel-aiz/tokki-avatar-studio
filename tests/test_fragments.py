@@ -186,6 +186,7 @@ ACCESSORIES = {
     ("bddeco", "item020"): ("prop", ["shake"]), ("bditem", "backitem007"): ("root", ["billow"]),
     ("bditem", "backitem011"): ("root", ["slosh"]),
     ("bditem", "backitem003"): ("root", list(__import__("accessories").FLAME_KINDS)),
+    ("headwear", "headwear015"): ("head", ["sniff"]),
     ("headwear", "headwear007"): ("head", ["antenna_L", "antenna_R", "signal_L_1", "signal_L_2",
                                            "signal_R_1", "signal_R_2", "screen_1"]),
     ("faceitem", "faceitem012"): ("head", ["glint_1"]),
