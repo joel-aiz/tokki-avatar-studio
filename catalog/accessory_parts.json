@@ -34,7 +34,7 @@
                  "twinkle_3": {"ids": ["headitem014"], "piece": 3}, "twinkle_4": {"ids": ["headitem014"], "piece": 4}},
  "headitem008": {"rain": {"layer": "headitem", "of": ["headitem_2"]}},
  "headitem010": {"sway": {"ids": ["headitem010"]}},
- "headitem012": {"float": {"ids": ["headitem012"]}},
+ "headitem012": {"float": {"ids": ["headitem012"]}, "drip": {"around": "float", "layer": "headitem"}},
  "headitem004": {"jelly": {"ids": ["headitem004"]}},
  "headitem005": {"sparkle": {"layer": "headitem"}},
  "headwear002": {"buzz_1": {"ids": ["Union_2"]}, "buzz_2": {"ids": ["Union"]}},

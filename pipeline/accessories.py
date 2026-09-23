@@ -11,7 +11,7 @@ catalog/accessory_parts.json names, per item, the SVG elements of each moving pa
   layer  only in this layer (an item with several)
   hand   "L" / "R": the part is held in this hand (its bone hangs on a prop bone there)
   piece  n: only the n-th subpath of the element, counted from the left (one element, several shapes)
-"sparkle", "ripple", "bubble", "glint", "power" and "rain" are not drawn in the item (GENERATED): {"layer": <layerKey>}
+"sparkle", "ripple", "bubble", "glint", "power", "rain" and "drip" are not drawn in the item (GENERATED): {"layer": <layerKey>}
 adds shapes around the far end of the layer's paths, far from the hand holding them or, with
 "from": [ids], from those paths; with "of": [ids], of those paths only; with "around": <kind>, of
 that kind's paths only, on bones hanging on acc_<around>. Each shape is on its own bone
@@ -45,14 +45,16 @@ POWER_READINGS = ("5", "82", "530", "4800", "9000")  # a scouter counting up
 POWER_KINDS = tuple(f"power_{n}" for n in range(1, len(POWER_READINGS) + 1))
 RAINDROPS = 5
 RAIN_KINDS = tuple(f"rain_{n}" for n in range(1, RAINDROPS + 1))
+DRIPS = 3
+DRIP_KINDS = tuple(f"drip_{n}" for n in range(1, DRIPS + 1))
 TWINKLE_KINDS = tuple(f"twinkle_{n}" for n in range(1, 5))
 # rule -> the kinds of its shapes
 GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_KINDS,
-             "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS}
+             "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS, "drip": DRIP_KINDS}
 BUZZ_KINDS, STEAM_KINDS = ("buzz_1", "buzz_2"), ("steam_1", "steam_2")
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash",
          "sway", "float", "jelly", "wiggle") + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
-    + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS
+    + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
 # the part's point nearest it (nunchaku whirled where the chain meets the stick held)
 PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bottom",
@@ -61,7 +63,7 @@ PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bott
           "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center",
           **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS},
           **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + GLINT_KINDS
-             + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS}}
+             + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS}}
 SPARKLE_FILL = "#FFE45C"
 # sparkles around the far end: (angle from the outward direction in degrees, distance, size) in canvas px
 SPARKLE_SPOTS = ((-65, 40, 16), (5, 46, 12), (70, 38, 14))
@@ -76,6 +78,8 @@ GLINT_PASS = 24  # frames the glint takes across (seen); the rest of the period 
 POWER_COLOR, POWER_HEIGHT, POWER_STROKE = "#FFFFFF", 11, 2  # seven-segment digits
 RAIN_COLOR, RAIN_LENGTH, RAIN_FALL, RAIN_WIDTH = "#8FD3FF", 22, 40, 3.5
 RAIN_XS = (0.16, 0.34, 0.62, 0.8, 0.92)  # across the canopy (0 left .. 1 right), clear of the tip
+DRIP_WIDTH, DRIP_HEIGHT = 7, 10
+DRIP_XS = (0.3, 0.55, 0.78)  # under the cloud (0 left .. 1 right)
 # an item whose parts all move hangs them on its slot's usual bone (headitem: only when a headitem part made it)
 SLOT_PARENT = {"bditem": "root", "bddeco": "root", "headwear": "head", "faceitem": "head", "headitem": "headitem"}
 PERIOD = 30
@@ -271,8 +275,37 @@ def rain_paths(paths, hands, origin_paths=None):
     return out
 
 
+def _bottom_y(paths, x):
+    """The bottom of the shape `paths` at x (sampled along its outline)."""
+    from svgpathtools import parse_path
+    ys = [pt.imag for p in paths for seg in parse_path(p["d"]) for pt in (seg.point(t) for t in np.linspace(0, 1, 40))
+          if abs(pt.real - x) < 3]
+    return max(ys)
+
+
+def _drop_d(x, top, w=DRIP_WIDTH, h=DRIP_HEIGHT):
+    """A raindrop: pointed at the top, round at the bottom."""
+    r = w / 2
+    cy, k, mid = top + h - r, 0.5523 * r, top + (h - 2 * r) / 2
+    return (f"M{x:.2f} {top:.2f}C{x + 0.2 * r:.2f} {mid:.2f} {x + r:.2f} {cy - 0.6 * r:.2f} {x + r:.2f} {cy:.2f}"
+            f"C{x + r:.2f} {cy + k:.2f} {x + k:.2f} {cy + r:.2f} {x:.2f} {cy + r:.2f}"
+            f"C{x - k:.2f} {cy + r:.2f} {x - r:.2f} {cy + k:.2f} {x - r:.2f} {cy:.2f}"
+            f"C{x - r:.2f} {cy - 0.6 * r:.2f} {x - 0.2 * r:.2f} {mid:.2f} {x:.2f} {top:.2f}Z")
+
+
+def drip_paths(paths, hands, origin_paths=None):
+    """DRIPS raindrops just under the cloud `paths` (they fall from there: tracks)."""
+    x0, _, x1, _ = _bbox(paths)
+    out = []
+    for n, f in enumerate(DRIP_XS, 1):
+        x = x0 + f * (x1 - x0)
+        out.append((n, [{"d": _drop_d(x, _bottom_y(paths, x) + 2), "fill": RAIN_COLOR,
+                         "ids": [f"drip_{n}"], "element_id": f"drip_{n}", "color_id": None}]))
+    return out
+
+
 GENERATORS = {"sparkle": sparkle_paths, "ripple": ripple_paths, "bubble": bubble_paths,
-              "glint": glint_paths, "power": power_paths, "rain": rain_paths}
+              "glint": glint_paths, "power": power_paths, "rain": rain_paths, "drip": drip_paths}
 
 
 def rule_of(rules, kind):
@@ -424,6 +457,9 @@ def tracks(frames):
         # raindrops falling onto the canopy in turn
         **{f"acc_{k}": BoneMotion(translate=Track.sampled(lambda t, o=o: [0, RAIN_FALL * _rain(t, o)[0]], frames, 1))
            for k, o in zip(RAIN_KINDS, RAIN_STARTS)},
+        # raindrops from a cloud: a few fall in turn, then a rest
+        **{f"acc_{k}": BoneMotion(translate=Track.sampled(lambda t, o=o: [0, DRIP_FALL * _drip(t, o)[0]], frames, 1))
+           for k, o in zip(DRIP_KINDS, DRIP_STARTS)},
     }
 
 
@@ -437,7 +473,16 @@ def _steam(t, start):
     """How far a steam puff has risen, 0..1 over a period."""
     return ((t - start) % PERIOD) / PERIOD  # each twinkle (10 frames) within the period
 RAIN_LIFE, RAIN_STARTS = 9, (0, 12, 6, 18, 24)
+DRIP_LIFE, DRIP_STARTS, DRIP_FALL = 14, (0, 4, 8), 34  # the last is gone by frame 22: a rest to the period's end
 POWER_ON, POWER_STEP, POWER_BLINKS = 4, 5, ((24, 28), (31, 35), (38, 42))  # once a motion
+
+
+def _drip(t, start):
+    """(how far down 0..1, opacity) of a raindrop from a cloud at frame t: hangs, then falls faster."""
+    u = ((t - start) % PERIOD) / DRIP_LIFE
+    if u >= 1:
+        return 0, 0
+    return u * u, 90 * min(u / 0.15, 1) * (1 if u < 0.6 else (1 - u) / 0.4)
 
 
 def _rain(t, start):
@@ -492,6 +537,7 @@ def opacity(frames):
                for k, o in zip(BUBBLE_KINDS, BUBBLE_STARTS)},
             "acc_glint_1": _repeat([(0, 0), (3, 100), (GLINT_PASS - 3, 100), (GLINT_PASS, 0), (30, 0)], frames),
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _rain(t, o)[1], frames, 1) for k, o in zip(RAIN_KINDS, RAIN_STARTS)},
+            **{f"acc_{k}": Track.sampled(lambda t, o=o: _drip(t, o)[1], frames, 1) for k, o in zip(DRIP_KINDS, DRIP_STARTS)},
             **{f"acc_{k}": _power(n, frames) for n, k in enumerate(POWER_KINDS, 1)},
             # a puff shows, then thins out as it rises
             **{f"acc_{k}": Track.sampled(lambda t, o=o: 85 * min(_steam(t, o) / 0.2, 1) * (1 - _steam(t, o)),

@@ -130,3 +130,22 @@ def test_bubbles_come_in_bursts():
     m = acc.accessory_motion(30)
     seen = [t for t in range(30) if any(m.opacity[f"acc_{k}"].value(t) > 0 for k in acc.BUBBLE_KINDS)]
     assert seen[0] <= 1 and max(seen) <= 23  # a burst, then a rest until the next period
+
+
+def test_raindrops_are_drawn_under_the_cloud():
+    cloud = PATH(["cloud"], "M100 100L200 100L200 140L100 140Z")
+    rules = {"float": {"ids": ["cloud"]}, "drip": {"around": "float", "layer": "headitem"}}
+    out = acc.split([cloud], rules, "headitem", hands={"L": (0, 0)})
+    assert [n for n, _, _ in out] == ["headitem_float"] + [f"headitem_{k}" for k in acc.DRIP_KINDS]
+    for _, _, (drop,) in out[1:]:
+        x0, y0, x1, y1 = acc._bbox([drop])
+        assert 100 < x0 and x1 < 200 and y0 >= 140  # under the cloud, within its width
+
+
+def test_the_cloud_drips_a_few_then_rests():
+    m = acc.accessory_motion(30)
+    shown = [[t for t in range(30) if m.opacity[f"acc_{k}"].value(t) > 0] for k in acc.DRIP_KINDS]
+    assert [ts[0] for ts in shown] == sorted(ts[0] for ts in shown)  # one after another
+    assert max(t for ts in shown for t in ts) <= 22  # then none to the period's end
+    y = [float(m.bones["acc_drip_1"].translate.value(t)[1]) for t in range(14)]
+    assert y == sorted(y) and y[-1] > 20  # falling
