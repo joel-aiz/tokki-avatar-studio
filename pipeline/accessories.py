@@ -85,8 +85,11 @@ BUBBLE_FILL, BUBBLE_EDGE = "#D6F0FF", "#FFFFFF"
 GLINT_WIDTH, GLINT_TRAVEL = 20, 62
 GLINT_PASS = 24  # frames the glint takes across (seen); the rest of the period it goes back unseen
 POWER_COLOR, POWER_HEIGHT, POWER_STROKE = "#FFFFFF", 11, 2  # seven-segment digits
-RAIN_COLOR, RAIN_LENGTH, RAIN_FALL, RAIN_WIDTH = "#8FD3FF", 22, 40, 3.5
-RAIN_XS = (0.16, 0.34, 0.62, 0.8, 0.92)  # across the canopy (0 left .. 1 right), clear of the tip
+RAIN_COLOR, RAIN_LENGTH, RAIN_FALL, RAIN_WIDTH = "#8FD3FF", 18, 48, 4
+RAIN_EDGE, RAIN_EDGE_WIDTH = "#3D8BD9", 6.5  # a blue edge round a light core: seen on any background
+# over the canopy's sloping sides (0 left .. 1 right): its top reaches the canvas's, so only there
+# is the whole fall in the picture
+RAIN_XS = (0.06, 0.14, 0.22, 0.8, 0.9)
 DRIP_WIDTH, DRIP_HEIGHT = 7, 10
 DRIP_XS = (0.3, 0.55, 0.78)  # under the cloud (0 left .. 1 right)
 # an item whose parts all move hangs them on its slot's usual bone (headitem: only when a headitem part made it)
@@ -287,9 +290,10 @@ def rain_paths(paths, hands, origin_paths=None):
     for n, f in enumerate(RAIN_XS, 1):
         x = x0 + f * (x1 - x0)
         bottom = _top_y(paths, x) - RAIN_FALL - 2
-        out.append((n, [{"d": f"M{x:.2f} {bottom - RAIN_LENGTH:.2f}L{x:.2f} {bottom:.2f}", "fill": "none",
-                         "stroke": RAIN_COLOR, "stroke-width": RAIN_WIDTH, "stroke-linecap": "round",
-                         "ids": [f"rain_{n}"], "element_id": f"rain_{n}", "color_id": None}]))
+        streak = {"d": f"M{x:.2f} {bottom - RAIN_LENGTH:.2f}L{x:.2f} {bottom:.2f}", "fill": "none",
+                  "stroke-linecap": "round", "ids": [f"rain_{n}"], "element_id": f"rain_{n}", "color_id": None}
+        out.append((n, [{**streak, "stroke": RAIN_EDGE, "stroke-width": RAIN_EDGE_WIDTH},
+                        {**streak, "stroke": "#FFFFFF", "stroke-width": RAIN_WIDTH - 1}]))
     return out
 
 
@@ -508,7 +512,7 @@ STEAM_STARTS = (0, 15)
 def _steam(t, start):
     """How far a steam puff has risen, 0..1 over a period."""
     return ((t - start) % PERIOD) / PERIOD  # each twinkle (10 frames) within the period
-RAIN_LIFE, RAIN_STARTS = 9, (0, 12, 6, 18, 24)
+RAIN_LIFE, RAIN_STARTS = 11, (0, 12, 6, 18, 24)  # frames to fall RAIN_FALL (about 4.4 px a frame)
 DRIP_LIFE, DRIP_STARTS, DRIP_FALL = 14, (0, 4, 8), 34  # the last is gone by frame 22: a rest to the period's end
 POWER_ON, POWER_STEP, POWER_BLINKS = 4, 5, ((24, 28), (31, 35), (38, 42))  # once a motion
 

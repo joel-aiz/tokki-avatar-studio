@@ -302,6 +302,21 @@ def test_the_bottle_holds_still_while_its_water_sloshes(item_rigs):
     assert abs(x - (xs.min() + xs.max()) / 2) < 1.5 and abs(y - (ys.max() - (xs.max() - xs.min()) / 2)) < 1.5
 
 
+def test_rain_is_seen_falling_onto_the_umbrella(item_rigs):
+    import re
+    import accessories
+    from catalog_scene import ROOT
+    scene, rig, _, owned = item_rigs("headitem", "headitem008")
+    drops = [p for p in scene["parts"] if p["name"].startswith("headitem_rain_")]
+    assert len(drops) == accessories.RAINDROPS
+    for p in drops:
+        svg = (ROOT / p["svg"]).read_text()
+        _, y0, _, _ = accessories._bbox([{"d": d} for d in re.findall(r' d="([^"]+)"', svg)])
+        assert y0 >= 0, p["name"]  # starts inside the picture (the umbrella's top is near the canvas's)
+        strokes = set(re.findall(r'stroke="([^"]+)"', svg))
+        assert "#FFFFFF" in strokes and len(strokes) == 2, strokes  # a light core in a blue edge: seen on any background
+
+
 def test_swaying_tails_are_still_bending_tails(item_rigs):
     for item in ("backitem002", "backitem018", "backitem019", "backitem020", "backitem021"):
         _, rig, _, owned = item_rigs("bditem", item)
