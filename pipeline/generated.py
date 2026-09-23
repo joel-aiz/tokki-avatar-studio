@@ -246,20 +246,25 @@ def _neck_d(a, b, half, n=12):
     return _poly_d(left + right[::-1])
 
 
-def pupil_tear_part(pid, pupil):
+def pupil_tear_parts(pid, pupil):
     """One of the tears a face drawn with pupils only cries with (faceexpression003-04): a blue drop
-    with a white spot hanging from the grown dot (SHINE_GROW), behind it. Own bone (pid) where it
-    hangs from the dot, so scaling grows it out of the eye."""
+    with a white spot hanging from the grown dot (SHINE_GROW), behind it, and the tail it hangs on
+    (if any; part "<pid>_neck"), so the drop can fall while the tail draws back into the eye. Each
+    has its own bone (its name) where the tear hangs from the dot, so scaling grows it out of the eye.
+    Returns [drop, neck (if any)]."""
     index, hang, bulb, size, tail, spot = PUPIL_TEARS[pid]
     (cx, cy), r = eye_circles(pupil)[index]
     big = SHINE_GROW * r
     at = lambda p: (cx + p[0] * big, cy + p[1] * big)  # noqa: E731
-    markup = f'<path d="{_circle_d(*at(bulb), size * big)}" fill="{PUPIL_TEAR_BLUE}"/>'
-    if tail:
-        markup += f'<path d="{_neck_d(at(hang), at(bulb), tail * big)}" fill="{PUPIL_TEAR_BLUE}"/>'
-    markup += f'<path d="{_circle_d(*at(spot[:2]), spot[2] * big)}" fill="white"/>'
     x, y = at(hang)
-    return write_part(pid, pupil, markup, pid, (x + pupil["x"], y + pupil["y"]))
+    pivot = (x + pupil["x"], y + pupil["y"])
+    drop = (f'<path d="{_circle_d(*at(bulb), size * big)}" fill="{PUPIL_TEAR_BLUE}"/>'
+            f'<path d="{_circle_d(*at(spot[:2]), spot[2] * big)}" fill="white"/>')
+    parts = [write_part(pid, pupil, drop, pid, pivot)]
+    if tail:
+        neck = f'<path d="{_neck_d(at(hang), at(bulb), tail * big)}" fill="{PUPIL_TEAR_BLUE}"/>'
+        parts.append(write_part(f"{pid}_neck", pupil, neck, f"{pid}_neck", pivot))
+    return parts
 
 
 def mouth_line_part(paths, mouth):

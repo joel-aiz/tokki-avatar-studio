@@ -114,13 +114,18 @@ def test_other_faces_cry_and_glare_as_before(item_rigs):
 
 
 def test_face3_cries_drops_that_hang_from_its_dots(item_rigs):
-    """faceexpression003-04: a big drop on a tail and a small one hang under the dots, not falling capsules."""
+    """faceexpression003-04: a big drop on a tail and a small one hang under the dots and fall
+    (the tail draws back), instead of 인상 1's capsules."""
     _, rig, _, _ = item_rigs(*FACE3)
     parts = parts_of(rig)
     assert "tear_l1" not in parts
     cry = motion_defs.cry()
-    for name in ("pupil_tear_L", "pupil_tear_R"):
+    for name in ("pupil_tear_L", "pupil_tear_L_neck", "pupil_tear_R"):
         assert rig.bones[name].parent == "pupils"  # they go where the dots look
         assert rig.opacity(cry, name) is not None and name in cry.bones
+    for name in ("pupil_tear_L", "pupil_tear_R"):
+        falls = [float(cry.bones[name].translate.value(t)[1]) for t in range(cry.frames)]
+        assert max(falls) > 50 and falls[0] == falls[-1] == 0  # each drop falls, then is gone
+    assert cry.bones["pupil_tear_L_neck"].scale.value(47)[1] < 20  # the tail drew back as the drop fell
     _, face1, _, _ = item_rigs(*FACE1)
     assert "tear_l1" in parts_of(face1) and "pupil_tear_L" not in parts_of(face1)

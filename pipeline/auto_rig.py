@@ -21,7 +21,7 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (PUPIL_TEARS, SHINE_GROW, pupil_glare_part, pupil_shine_part, pupil_tear_part, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (PUPIL_TEARS, SHINE_GROW, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
@@ -453,8 +453,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             for part in drops:
                 ordered.insert(index_of(covering[0]) if covering else 0, part)
         else:  # 인상 3 cries with drops hanging from its dots, as drawn (faceexpression003-04): behind the dots
-            drops = [pupil_tear_part(pid, pupil) for pid in PUPIL_TEARS]
-            for part in drops:
+            drops = [p for pid in PUPIL_TEARS for p in pupil_tear_parts(pid, pupil)]
+            for part in drops:  # the neck behind its drop
                 ordered.insert(index_of("eye_pupil") + 1, part)
                 bones.append(Bone(part["bone"], tuple(part["pivot"]), "pupils"))  # they go where the dots look
         sweat = sweat_part(eye)
