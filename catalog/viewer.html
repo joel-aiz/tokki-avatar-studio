@@ -915,7 +915,7 @@
   // catalog/rigged holds per motion the bone tracks (_tracks/<motion>.json, pivot-free), per item
   // a static fragment and, per motion, only the layers that motion changes (pipeline/catalog_rig.py).
   // composeMotion mirrors fragments.compose_layers + catalog_rig.compose.
-  const FACE_PREFIXES = ["faceexpression001-", "faceexpression002-", "faceexpression003-"];  // faces the rig's effects are fitted to (인상 1, 2, 3)
+  const FACE_PREFIXES = ["faceexpression001-", "faceexpression002-", "faceexpression003-", "faceexpression004-"];  // faces the rig's effects are fitted to (인상 1-4)
   const STATUS_TEXT = { ok: "생성됨", partial: "일부 모션만", missing: "없음", error: "오류" };
   let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;
   let rigJob = null, rigToken = 0, rigPaused = false;
@@ -1234,7 +1234,7 @@
     const faceOk = FACE_PREFIXES.some((p) => face.startsWith(p));
     $("motion-warn").hidden = faceOk;
     $("motion-warn").innerHTML = faceOk ? "" :
-      `이 아바타의 얼굴(<code>${esc(face || "없음")}</code>)은 아직 모션을 지원하지 않습니다. 지금은 인상 1(<code>faceexpression001-*</code>), 인상 2(<code>faceexpression002-*</code>), 인상 3(<code>faceexpression003-*</code>) 얼굴만 됩니다. <b>편집</b> 탭에서 얼굴을 바꿔 주세요.`;
+      `이 아바타의 얼굴(<code>${esc(face || "없음")}</code>)은 아직 모션을 지원하지 않습니다. 지금은 인상 1~4(<code>faceexpression001-*</code>~<code>faceexpression004-*</code>) 얼굴만 됩니다. <b>편집</b> 탭에서 얼굴을 바꿔 주세요.`;
     renderMotionType(sel);
     const items = selectedItems(sel).map(([s, i]) => ({ slot: s, item: i, status: itemStatus(s, i) }));
     const count = (st) => items.filter((x) => x.status === st).length;

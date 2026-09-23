@@ -70,6 +70,18 @@ def eye_circles(eye):
     return sorted(circles, key=lambda c: c[0][0])
 
 
+def eye_fit_circles(eye):
+    """Like eye_circles, but the radius is the eye's narrower half: what fits inside a tall or tilted
+    eye (faceexpression004's tall eyes). A round eye: the same."""
+    circles = []
+    for p in load_svg_paths(ROOT / eye["svg"]):
+        for b in p["subpaths"]:
+            v = bezier_points(b)[:, 0]
+            lo, hi = v.min(axis=0), v.max(axis=0)
+            circles.append(((lo + hi) / 2, (hi - lo).min() / 2))
+    return sorted(circles, key=lambda c: c[0][0])
+
+
 def eye_outlines(eye, n=48):
     """Points along each eye's outline (local), in the order of eye_circles: the eyes' real
     shape (a circle, or a tilted almond), so lids and water fit inside it."""
@@ -175,7 +187,7 @@ def eye_arcs_part(eye, pupil, width=0.62, rise=0.5, drop=0.12, stroke=0.24):
     return write_part("eye_arcs", eye, markup, "eye_arcs", world_center(eye, circles))
 
 
-def _lid_ds(circles, heights, outlines, grow=None):
+def _lid_ds(circles, heights, outlines, grow=None, arch=0.0):
     """d of the eyelids (after faceexpression001-01): the part of each eye (its outline
     grown by LID_RADIUS) above a straight edge through (left y, right y) at x = cx -+ 1.15r;
     no outline.
@@ -184,12 +196,21 @@ def _lid_ds(circles, heights, outlines, grow=None):
     the eye's top, the bottom along the edge, clamped into the eye (edge above the
     eye: no area; below it: the whole eye). Every shape has the same points at the
     same x, so any blend of two shapes is again a lid with a straight-ish edge
-    in between (a morph does not shrink it into a blob)."""
+    in between (a morph does not shrink it into a blob).
+
+    `arch` (eye radii): the edge's middle rises above the straight line, as drawn lids arch
+    (faceexpression004). The lower a shape's edge sits, the flatter it gets, so a shut lid covers the
+    whole eye."""
     d = ""
     for ((cx, cy), r), (yl, yr), outline in zip(circles, heights, outlines):
         xs, grown = _across(outline, grow or LID_RADIUS, LID_POINTS)
         top, bottom = profile(grown, xs)
         edge = yl + (yr - yl) * (xs - (cx - 1.15 * r)) / (2.3 * r)
+        if arch:
+            x0, x1 = outline[:, 0].min(), outline[:, 0].max()
+            bump = np.clip(1 - ((xs - (x0 + x1) / 2) / ((x1 - x0) / 2)) ** 2, 0, None)
+            low_by = np.clip(((yl + yr) / 2 - cy) / r / 1.2, 0, 1)  # 0 at the middle of the eye .. 1 shut
+            edge = edge - arch * r * (1 - low_by) * bump
         # a hair below the top at least: equal points would be dropped as zero-length edges
         low = np.clip(edge, top + 0.01, bottom + 0.01)
         pts = list(zip(xs, top)) + list(zip(xs[::-1], low[::-1]))
@@ -211,35 +232,54 @@ def _lid_heights(circles, outer_inner):
     return out
 
 
+def _drawn_lid_edges(eye, eyelid):
+    """Per eye: (y at x = cx - 1.15r, y at cx + 1.15r, arch) of the bottom edge of the eyelids drawn in
+    a face: the line through the edge near its two ends, and how far (in eye radii) its middle rises
+    above that line (0: a straight edge, faceexpression002; faceexpression004's arches up)."""
+    circles = eye_circles(eye)
+    lids = eye_outlines(eyelid)  # one closed outline per lid, left to right
+    out = []
+    for ((cx, cy), r), lid in zip(circles, lids):
+        lid = lid + np.array([eyelid["x"] - eye["x"], eyelid["y"] - eye["y"]])
+        x0, x1 = lid[:, 0].min(), lid[:, 0].max()
+        inset = 0.05 * (x1 - x0)
+        xa, xb, xm = x0 + inset, x1 - inset, (x0 + x1) / 2
+        _, (ya, yb, ym) = profile(lid, np.array([xa, xb, xm]))
+        line = lambda x: ya + (yb - ya) * (x - xa) / (xb - xa)  # noqa: E731
+        arch = (line(xm) - ym) / r
+        out.append((line(cx - 1.15 * r), line(cx + 1.15 * r), float(arch) if arch > 0.02 else 0.0))
+    return circles, out
+
+
 def art_lid_rest(eye, eyelid):
-    """(outer, inner) in eye radii of the straight bottom edge of the eyelids drawn in a face
-    (faceexpression002: the lids cover the top half of the eyes at rest)."""
-    circles, heights = eye_circles(eye), []
-    paths = load_svg_paths(ROOT / eyelid["svg"])
-    pts = np.concatenate([bezier_points(b)[:, 0] for p in paths for b in p["subpaths"]])
-    pts = pts + np.array([eyelid["x"] - eye["x"], eyelid["y"] - eye["y"]])
-    for i, ((cx, cy), r) in enumerate(circles):
-        own = pts[np.abs(pts[:, 0] - cx) <= 1.3 * r]
-        low = own[own[:, 1] >= own[:, 1].max() - 0.5]  # the straight bottom edge
-        a, b = low[np.argmin(low[:, 0])], low[np.argmax(low[:, 0])]
-        yl, yr = (a[1], b[1]) if abs(b[0] - a[0]) < 1e-6 else \
-            [a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) for x in (cx - 1.15 * r, cx + 1.15 * r)]
+    """(outer, inner) in eye radii of the bottom edge of the eyelids drawn in a face (faceexpression002:
+    the lids cover the top half of the eyes at rest), through its two ends."""
+    circles, edges = _drawn_lid_edges(eye, eyelid)
+    heights = []
+    for i, (((cx, cy), r), (yl, yr, _)) in enumerate(zip(circles, edges)):
         outer, inner = (yl, yr) if i == 0 else (yr, yl)
         heights.append(((outer - cy) / r, (inner - cy) / r))
     return tuple(float(v) for v in np.mean(heights, axis=0))
 
 
-def lids_part(eye, shade, pupil=None, rest=(LID_REST, LID_REST), shapes=None, recolor="eyelid", grow=None):
+def art_lid_arch(eye, eyelid):
+    """How far (eye radii) the middle of the drawn lids' edge rises above its ends (0: straight)."""
+    return float(np.mean([arch for _, _, arch in _drawn_lid_edges(eye, eyelid)[1]]))
+
+
+def lids_part(eye, shade, pupil=None, rest=(LID_REST, LID_REST), shapes=None, recolor="eyelid", grow=None,
+              arch=0.0):
     """Eyelids as in faceexpression001-01: the eye above a straight edge, in the
     eyelid color (the nose / ear color; recolor id "eyelid"), no outline. Over the
     pupils, behind the lenses. Morph targets move the edge (LID_SHAPES, or `shapes`);
     blinks go rest -> half -> closed. `rest`: the edge at rest (above the eye: none shows;
     a face with drawn lids: where they are). `recolor`: the palette id its color follows; `grow`:
-    how much larger than the eye (LID_RADIUS; more over a small dot, to cover its soft edge).
+    how much larger than the eye (LID_RADIUS; more over a small dot, to cover its soft edge); `arch`:
+    how far the edge's middle rises (drawn lids that arch, faceexpression004).
     Returns (part, morph targets {name: (rest, target)})."""
     circles, outlines = eye_circles(eye), eye_outlines(eye)
     color = first_fill(ROOT / shade["svg"]) if shade else "#F17F66"
-    rest_d = _lid_ds(circles, _lid_heights(circles, rest), outlines, grow)
+    rest_d = _lid_ds(circles, _lid_heights(circles, rest), outlines, grow, arch)
     part = write_part("lids", eye, f'<path d="{rest_d}" fill="{color}" data-color="{recolor}"/>', "eyes",
                       world_center(eye, circles))
 
@@ -247,7 +287,7 @@ def lids_part(eye, shade, pupil=None, rest=(LID_REST, LID_REST), shapes=None, re
         return [[bezier_points(b) for b in parse_d(d)]]
 
     rest_pts = points(rest_d)
-    targets = {name: (rest_pts, points(_lid_ds(circles, _lid_heights(circles, shape), outlines, grow)))
+    targets = {name: (rest_pts, points(_lid_ds(circles, _lid_heights(circles, shape), outlines, grow, arch)))
                for name, shape in (shapes or LID_SHAPES).items()}
     return part, targets
 
@@ -376,8 +416,9 @@ PUPIL_DARK_CIRCLE = 0.9  # band width in pupil radii, on a face drawn with pupil
 def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):
     """Shadows wrapping the lower half of each eye: a band hugging the eye edge
     from one side, around the bottom, to the other (angles in degrees, y down,
-    90 = bottom), thickest under the eye and tapering to the ends. It stays
-    within `1 + thickness` eye radii, clear of the mouth below. Drawn in a darker,
+    90 = bottom), thickest under the eye and tapering to the ends, following the eye's own outline
+    (a tall or tilted eye too). It stays within `thickness` of the eye's narrower half past the eye,
+    clear of the mouth below. Drawn in a darker,
     purplish skin color behind the eye whites (they cover the inner edge) and
     behind the lenses, so it is tinted like the face around it."""
     skin = first_fill(ROOT / face["svg"])
@@ -388,11 +429,19 @@ def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):
     angles = np.linspace(a0, a1, 15)
     taper = np.sin(np.pi * (angles - a0) / (a1 - a0)) ** 0.7
     d = ""
-    for (cx, cy), r in eye_circles(eye):
-        inner_r = 0.95 * r  # just inside the eye edge: no gap, the eye white covers it
-        outer = [(cx + (inner_r + thickness * r * k) * np.cos(a), cy + (inner_r + thickness * r * k) * np.sin(a))
-                 for a, k in zip(angles, taper)]
-        inner = [(cx + inner_r * np.cos(a), cy + inner_r * np.sin(a)) for a in angles[::-1]]
+    for ((cx, cy), _), outline in zip(eye_circles(eye), eye_outlines(eye)):
+        # the eye's edge at each angle (a circle: its radius; a tall or tilted eye: its own outline),
+        # and the band as wide as the eye's narrower half
+        lo, hi = outline.min(axis=0), outline.max(axis=0)
+        rel = outline - np.array([cx, cy])
+        order = np.argsort(np.arctan2(rel[:, 1], rel[:, 0]))
+        theta, rho = np.arctan2(rel[:, 1], rel[:, 0])[order], np.hypot(rel[:, 0], rel[:, 1])[order]
+        edge = np.interp(np.angle(np.exp(1j * angles)), theta, rho, period=2 * np.pi)
+        width = thickness * float(min(hi - lo)) / 2
+        inner_r = 0.95 * edge  # just inside the eye edge: no gap, the eye white covers it
+        outer = [(cx + (ri + width * k) * np.cos(a), cy + (ri + width * k) * np.sin(a))
+                 for a, k, ri in zip(angles, taper, inner_r)]
+        inner = [(cx + ri * np.cos(a), cy + ri * np.sin(a)) for a, ri in zip(angles[::-1], inner_r[::-1])]
         d += f"M{outer[0][0]:.2f} {outer[0][1]:.2f}" + _catmull(outer) + _catmull(inner) + "Z"
     return write_part("dark_circles", eye, f'<path d="{d}" fill="{color}"/>', "head", (0, 0))
 
@@ -721,8 +770,8 @@ def _spiral_pts(cx, cy, radius, turns=2.5, n=60, start=0.0):
 
 def spiral_eye_part(pid, eye, pupil, index, stroke=0.14):
     """A dizzy spiral over one eye, in the pupil color (behind the lens, so it
-    is tinted like the eye). Own bone at the eye center so it can spin in place."""
-    (cx, cy), r = eye_circles(eye)[index]
+    is tinted like the eye). Own bone at the eye center so it can spin in place. Sized to fit the eye."""
+    (cx, cy), r = eye_fit_circles(eye)[index]
     color = first_fill(ROOT / pupil["svg"]) if pupil else "black"
     pts = _spiral_pts(cx, cy, 0.78 * r)
     d = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}" + _catmull(pts)
@@ -733,8 +782,8 @@ def heart_eyes_part(eye, pid="heart_eyes", size=0.62, grow=1.3, opacity=1.0):
     """A pink heart on each eye. Morph target "beat" enlarges each heart in
     place by `grow` (a bone scale would pull them together). With a lower
     `opacity` and a bigger `grow` the same hearts make the afterimage that
-    spreads out on a beat. Returns (part, morph targets)."""
-    circles = eye_circles(eye)
+    spreads out on a beat. Sized to fit the eyes. Returns (part, morph targets)."""
+    circles = eye_fit_circles(eye)
 
     def d(k):
         return "".join(_heart_d(cx, cy + 0.05 * r, size * k * r) for (cx, cy), r in circles)

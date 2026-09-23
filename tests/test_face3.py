@@ -33,9 +33,15 @@ def test_effects_are_made_around_eyes_that_are_not_drawn(item_rigs):
     parts = parts_of(rig)
     assert "eye" not in parts
     for name in ("eye_arcs", "lids", "dark_circles", "tear_l1", "sweat", "anger", "spiral_L", "heart_eyes",
-                 "wink_lid", "wink_arc", "drool", "sigh", "teeth"):
+                 "wink_lid", "wink_arc", "drool", "sigh"):
         assert name in parts, name
     assert "welling" not in parts  # no eye white for the water to fill
+
+
+def test_the_line_mouth_opens_without_teeth(item_rigs):
+    _, rig, _, _ = item_rigs(*FACE3)
+    assert "teeth" not in parts_of(rig) and "teeth" not in rig.morph_follow  # drawn without teeth
+    assert "tongue" in parts_of(rig)
 
 
 def test_the_marks_are_sized_like_on_a_face_with_eye_whites(item_rigs):

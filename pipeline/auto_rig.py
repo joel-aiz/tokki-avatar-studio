@@ -21,7 +21,7 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
@@ -201,9 +201,11 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     parts = {p["name"]: dict(p) for p in scene["parts"]}
     # a mouth drawn as a plain line (인상 3: a stroke, no fill) is drawn as a filled bar where it
     # paints, so it has an outline the mouth shapes can open and a fill the motions can tint
+    line_mouth = False
     if MOUTH_PART in parts:
         drawn_mouth = load_svg_paths(ROOT / parts[MOUTH_PART]["svg"])
-        if drawn_mouth and all(p["fill"] is None and p["stroke"] for p in drawn_mouth):
+        line_mouth = bool(drawn_mouth) and all(p["fill"] is None and p["stroke"] for p in drawn_mouth)
+        if line_mouth:
             parts[MOUTH_PART]["svg"] = mouth_line_part(drawn_mouth, parts[MOUTH_PART])["svg"]
     masks = {n: part_mask(p, canvas) for n, p in parts.items()}
     for n, m in masks.items():
@@ -421,7 +423,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         else:
             lids, morph_targets["lids"] = lids_part(
                 eye, parts.get("nose") or parts.get("earL"), pupil,
-                **({"rest": art_lid_rest(eye, drawn), "shapes": DRAWN_LID_SHAPES} if drawn else {}))
+                **({"rest": art_lid_rest(eye, drawn), "arch": art_lid_arch(eye, drawn), "shapes": DRAWN_LID_SHAPES}
+                   if drawn else {}))
         if drawn:
             lids["hidden"] = False
             fixed_opacity.add("lids")
@@ -510,7 +513,9 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         tongue, morph_targets["tongue"] = tongue_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None})
         ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), tongue)
         report["tongue"] = {"role": tongue["role"], "bone": "mouth"}
-        if "teeth" not in parts:  # a face drawn without teeth: upper teeth show when the mouth opens
+        # a face drawn without teeth: upper teeth show when the mouth opens (인상 2's open mouths have
+        # them). A mouth drawn as a plain line (인상 3) opens without teeth, as the face is drawn
+        if "teeth" not in parts and not line_mouth:
             teeth, morph_targets["teeth"] = teeth_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None})
             ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == "tongue"), teeth)
             report["teeth"] = {"role": teeth["role"], "bone": "mouth"}
