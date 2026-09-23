@@ -11,6 +11,7 @@ catalog/accessory_parts.json names, per item, the SVG elements of each moving pa
   layer  only in this layer (an item with several)
   hand   "L" / "R": the part is held in this hand (its bone hangs on a prop bone there)
   piece  n: only the n-th subpath of the element, counted from the left (one element, several shapes)
+  cut    true, with side: a subpath across the middle is cut there first (two rods drawn as one V)
 "sparkle", "ripple", "bubble", "glint", "power", "rain", "drip" and "flame" are not drawn in the item (GENERATED): {"layer": <layerKey>}
 adds shapes around the far end of the layer's paths, far from the hand holding them or, with
 "from": [ids], from those paths; with "of": [ids], of those paths only; with "around": <kind>, of
@@ -62,7 +63,7 @@ GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_
              "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS, "drip": DRIP_KINDS, "flame": FLAME_KINDS}
 BUZZ_KINDS, STEAM_KINDS = ("buzz_1", "buzz_2"), ("steam_1", "steam_2")
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash",
-         "sway", "float", "jelly", "wiggle", "fan", "shake", "billow", "slosh") + PULSE_KINDS + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
+         "sway", "float", "jelly", "wiggle", "fan", "shake", "billow", "slosh", "antenna_L", "antenna_R") + PULSE_KINDS + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
     + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS + FLAME_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
 # the part's point nearest it (nunchaku whirled where the chain meets the stick held); "near_item":
@@ -72,6 +73,7 @@ PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bott
           "whirl": "near_parent", "tap": "parent", "slash": "parent",
           "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center", "fan": "parent",
           "shake": "parent", "billow": "top", "slosh": "bowl", **{k: "near_item" for k in FLAME_KINDS},
+          "antenna_L": "bottom_right", "antenna_R": "bottom_left",
           **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS + PULSE_KINDS},
           **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + GLINT_KINDS
              + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS}}
@@ -102,6 +104,7 @@ FAN_SWAY = 5  # degrees each way: a fan waved gently from the hand
 SHAKE_TURN = 8  # degrees each way: a sword shaken up and down
 BILLOW = (3, 1.5)  # % wider, % shorter: a cape filling with wind
 SLOSH = (3.5, 1)  # degrees: the swing once a second, a ripple twice a second
+ANTENNA_TURN = 10  # degrees each rod turns in and out
 PULSE_GROW, PULSE_LIFE, PULSE_STARTS = 8, 16, (0, 4, 8, 12)  # % bigger; each ring 4 frames after the one inside
 PERIOD = 30
 MID_X = 545 / 2  # the pipeline canvas's middle
@@ -158,6 +161,29 @@ def errors(config, catalog):
 def subpaths(path):
     """The path split into one path per subpath (flattened d: every subpath starts with an absolute M)."""
     return [{**path, "d": d} for d in re.split(r"(?=M)", path["d"]) if d.strip()]
+
+
+def _cut(path, x):
+    """A closed subpath across the vertical line x as its two halves either side (closed by the
+    line); one that does not cross it, or crosses it other than twice, as it is."""
+    from svgpathtools import Line, Path as SvgPath, parse_path
+    shape = parse_path(path["d"])
+    x0, x1, y0, y1 = shape.bbox()
+    if not x0 + 1e-3 < x < x1 - 1e-3:  # a half already cut ends on the line (to rounding)
+        return [path]
+    cutter = Line(complex(x, y0 - 1), complex(x, y1 + 1))
+    hits = []
+    for i, seg in enumerate(shape):
+        for t, _ in seg.intersect(cutter):
+            T = shape.t2T(i, t)
+            if all(abs(shape.point(T) - shape.point(h)) > 1e-6 for h in hits):  # a vertex: once
+                hits.append(T)
+    if len(hits) != 2:
+        return [path]
+    a, b = sorted(hits)
+    between = list(shape.cropped(a, b))
+    around = (list(shape.cropped(b, 1)) if b < 1 else []) + (list(shape.cropped(0, a)) if a > 0 else [])
+    return [{**path, "d": SvgPath(*segs).d() + "Z"} for segs in (between, around)]  # Z: along the cut
 
 
 def _center_x(path):
@@ -399,7 +425,7 @@ def split(paths, rules, layer_key, mid_x=MID_X, hands=None):
                 break
             keep = []
             for q in pending:
-                for s in subpaths(q):
+                for s in (x for sub in subpaths(q) for x in (_cut(sub, mid_x) if rule.get("cut") else [sub])):
                     if ("L" if _center_x(s) < mid_x else "R") == rule["side"]:
                         pieces.append((kind, s))
                     else:
@@ -439,6 +465,10 @@ def pivot(kind, mask):
         return (x0 + x1) / 2, y1
     if rule == "top":
         return (x0 + x1) / 2, y0
+    if rule == "bottom_right":  # a rod leaning out to the left, at its foot
+        return x1, y1
+    if rule == "bottom_left":
+        return x0, y1
     if rule == "bowl":  # the center of the circle the shape's round bottom is an arc of (water in a flask)
         return (x0 + x1) / 2, y1 - (x1 - x0) / 2
     return (x0 + x1) / 2, (y0 + y1) / 2
@@ -518,6 +548,9 @@ def tracks(frames):
         # the slowest that loops in every motion)
         "acc_billow": BoneMotion(scale=Track.sampled(
             lambda t: [100 + BILLOW[0] * wave(t, 30), 100 - BILLOW[1] * wave(t, 30)], frames, 1)),
+        # TV antennas: the rods close in and spread out from their foot, mirrored, once a second
+        "acc_antenna_L": BoneMotion(rotate=Track.sampled(lambda t: ANTENNA_TURN * wave(t, 30), frames, 1)),
+        "acc_antenna_R": BoneMotion(rotate=Track.sampled(lambda t: -ANTENNA_TURN * wave(t, 30), frames, 1)),
         # a rocket's engine: lit, burning with a flicker, going out; once a motion (still to its end)
         **{f"acc_{k}": BoneMotion(scale=Track.sampled(lambda t, ph=ph: [_flame(t, ph)] * 2, frames, 1))
            for k, ph in zip(FLAME_KINDS, (0, 2))},

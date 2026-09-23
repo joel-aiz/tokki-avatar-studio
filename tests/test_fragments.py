@@ -186,6 +186,7 @@ ACCESSORIES = {
     ("bddeco", "item020"): ("prop", ["shake"]), ("bditem", "backitem007"): ("root", ["billow"]),
     ("bditem", "backitem011"): ("root", ["slosh"]),
     ("bditem", "backitem003"): ("root", list(__import__("accessories").FLAME_KINDS)),
+    ("headwear", "headwear007"): ("head", ["antenna_L", "antenna_R"]),
     ("faceitem", "faceitem012"): ("head", ["glint_1"]),
     ("faceitem", "faceitem015"): ("head", list(__import__("accessories").POWER_KINDS)),
     ("headitem", "headitem003"): ("headitem", ["float"]),
@@ -316,6 +317,14 @@ def test_the_flame_grows_out_of_the_rockets_nozzle(item_rigs):
     for k in accessories.FLAME_KINDS:
         x, y = rig.bones[f"acc_{k}"].pivot
         assert near_body[int(round(y)), int(round(x))] < 3, k  # it grows from where it meets the rocket
+
+
+def test_the_tv_antennas_turn_at_their_foot(item_rigs):
+    _, rig, _, owned = item_rigs("headwear", "headwear007")
+    (lx, ly), (rx, ry) = rig.bones["acc_antenna_L"].pivot, rig.bones["acc_antenna_R"].pivot
+    assert abs(lx - rx) < 4 and abs(ly - ry) < 1.5  # both rods turn where the V meets
+    still = {rig.report[n]["bone"] for n in owned if rig.report[n]["role"] != "accessory"}
+    assert still == {"head"}  # the set and the dome under the rods keep still on the head
 
 
 def test_rain_is_seen_falling_onto_the_umbrella(item_rigs):

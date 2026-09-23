@@ -55,6 +55,8 @@ def test_pivots():
     assert acc.pivot("spin", mask) == (14.5, 9.5)
     assert acc.pivot("billow", mask) == (14.5, 5.0)  # a cape hangs from the middle of its top
     assert acc.pivot("slosh", mask) == (14.5, 9.5)  # water in a round flask: the circle its bottom is an arc of
+    assert acc.pivot("antenna_L", mask) == (19.0, 14.0)  # a rod turns at its foot, where the V meets
+    assert acc.pivot("antenna_R", mask) == (10.0, 14.0)
 
 
 ONCE = {"ear_L", "ear_R", *acc.FLAME_KINDS}  # once per motion, not every 30 frames
@@ -216,6 +218,26 @@ def test_the_flame_is_drawn_out_of_the_far_end_from_the_nose():
     for ps in flames:
         x0, y0, x1, y1 = acc._bbox(ps)
         assert 95 <= x0 <= 100 and x1 > 115 and abs((y0 + y1) / 2 - 50) < 1  # from the tail's middle, outward
+
+
+def test_one_shape_is_cut_in_the_middle_for_each_side():
+    v = PATH(["hat", "v"], "M0 0L10 0L50 40L90 0L100 0L50 50Z")  # two rods joined at the foot
+    rules = {"antenna_L": {"ids": ["v"], "side": "L", "cut": True},
+             "antenna_R": {"ids": ["v"], "side": "R", "cut": True}}
+    out = {k: ps for _, k, ps in acc.split([v], rules, "hood", mid_x=50)}
+    assert set(out) == {"antenna_L", "antenna_R"}  # nothing left over
+    lx0, ly0, lx1, ly1 = acc._bbox(out["antenna_L"])
+    rx0, ry0, rx1, ry1 = acc._bbox(out["antenna_R"])
+    assert (lx0, lx1, rx0, rx1, ly1, ry1) == pytest.approx((0, 50, 50, 100, 50, 50))
+    assert acc.split([v], {"antenna_L": {"ids": ["v"], "side": "L"}}, "hood", mid_x=50)[0][1] is None  # no cut: whole
+
+
+def test_antennas_close_in_and_spread_out():
+    m = acc.accessory_motion(30)
+    left = [float(m.bones["acc_antenna_L"].rotate.value(t)) for t in range(31)]
+    right = [float(m.bones["acc_antenna_R"].rotate.value(t)) for t in range(31)]
+    assert max(left) == pytest.approx(10, abs=0.1) and min(left) == pytest.approx(-10, abs=0.1)
+    assert all(a == pytest.approx(-b) for a, b in zip(left, right))  # mirrored: the V narrows, then widens
 
 
 def test_tail_sway_is_added_to_the_motions_tail_bend():
