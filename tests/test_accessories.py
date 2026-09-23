@@ -59,7 +59,7 @@ def test_pivots():
     assert acc.pivot("antenna_R", mask) == (10.0, 14.0)
 
 
-ONCE = {"ear_L", "ear_R", *acc.FLAME_KINDS, *acc.STEAM_KINDS}  # once per motion (done by frame 60), not every 30
+ONCE = {"ear_L", "ear_R", *acc.FLAME_KINDS, *acc.STEAM_KINDS, *acc.SCREEN_KINDS}  # once per motion (done by frame 60), not every 30
 STREAM = set(acc.BUBBLE_KINDS + acc.RAIN_KINDS)  # a steady stream: some are on their way at frame 0
 HIDDEN_AT_0 = set(acc.GLINT_KINDS)  # out of sight at frame 0 (opacity 0): where it waits does not matter
 
@@ -233,14 +233,13 @@ def test_one_shape_is_cut_in_the_middle_for_each_side():
     assert acc.split([v], {"antenna_L": {"ids": ["v"], "side": "L"}}, "hood", mid_x=50)[0][1] is None  # no cut: whole
 
 
-def test_antennas_close_in_step_by_step_like_a_machine():
+def test_the_right_antenna_closes_in_step_by_step_like_a_machine():
     m = acc.accessory_motion(30)
-    left = [float(m.bones["acc_antenna_L"].rotate.value(t)) for t in range(31)]
-    right = [float(m.bones["acc_antenna_R"].rotate.value(t)) for t in range(31)]
-    assert all(a == pytest.approx(-b) for a, b in zip(left, right))  # mirrored: the V narrows, then widens
-    steps = [b - a for a, b in zip(left, left[1:])]
+    assert m.bones["acc_antenna_L"].rotate is None  # the left rod stays put
+    turn = [-float(m.bones["acc_antenna_R"].rotate.value(t)) for t in range(31)]  # in: counterclockwise
+    steps = [b - a for a, b in zip(turn, turn[1:])]
     assert sum(1 for s in steps if s == 0) >= 12  # it stops and holds between moves
-    assert len({round(v, 3) for v in left if v > 0}) >= 2 and max(left) == pytest.approx(12)  # in two clicks
+    assert len({round(v, 3) for v in turn if v > 0}) >= 2 and max(turn) == pytest.approx(12)  # in two clicks
     moving = [abs(s) for s in steps if s]
     assert max(moving) - min(moving) < 1.5  # at an even speed: no easing in or out
 
@@ -264,29 +263,29 @@ def test_signals_blink_while_the_antennas_hold():
     for side in "LR":
         inner = [float(m.opacity[f"acc_signal_{side}_1"].value(t)) for t in range(31)]
         outer = [float(m.opacity[f"acc_signal_{side}_2"].value(t)) for t in range(31)]
-        turn = [float(m.bones[f"acc_antenna_{side}"].rotate.value(t)) for t in range(31)]
+        turn = [float(m.bones["acc_antenna_R"].rotate.value(t)) for t in range(31)]  # the rod being tuned
         assert inner[0] == outer[0] == 0 and inner.index(100) < outer.index(100)  # inner first, then outer
         assert all(turn[t] == turn[t + 1] for t in range(30) if outer[t] == 100)  # received while held still
 
 
-def test_the_screen_flickers_as_the_antennas_move_and_clears_on_the_signal():
-    m = acc.accessory_motion(30)
-    flash = [float(m.opacity["acc_screen_1"].value(t)) for t in range(31)]
-    turn = [float(m.bones["acc_antenna_L"].rotate.value(t)) for t in range(31)]
-    outer = [float(m.opacity["acc_signal_L_2"].value(t)) for t in range(31)]
-    moves = [t for t in range(30) if turn[t] != turn[t + 1]]
-    assert flash[0] == flash[30] == 0 and max(flash) >= 40
-    for start in (moves[0], next(t for t in moves if turn[t] > 0 and turn[t] < turn[t - 1])):  # first click, the return
-        after = flash[start:start + 6]
-        assert max(after) > 0 and any(b > a for a, b in zip(after[1:], after[2:])), start  # a flash that flickers back
-    assert all(f == 0 for f, o in zip(flash, outer) if o == 100)  # a clear picture once the signal is in
+def test_a_dark_band_rolls_slowly_up_the_screen_now_and_then():
+    m = acc.accessory_motion(120)
+    y = [float(m.bones["acc_screen_1"].translate.value(t)[1]) for t in range(121)]
+    seen = [t for t in range(121) if m.opacity["acc_screen_1"].value(t) > 0]
+    assert seen == list(range(seen[0], seen[-1] + 1)) and seen[-1] < 60  # once a motion, over within the shortest
+    assert seen[-1] - seen[0] >= 40  # slowly
+    up = [y[t] for t in seen]
+    assert up == sorted(up, reverse=True) and up[0] - up[-1] > 0.8 * acc.SCREEN_ROLL  # upward, across the screen
 
 
-def test_screen_flash_is_the_screen_shape():
-    screen = PATH(["tv", "screen"], "M10 10L90 10L90 70L10 70Z")
+def test_the_rolling_band_is_drawn_across_the_bottom_of_the_screen():
+    screen = PATH(["tv", "screen"], "M10 10L290 10L290 250L10 250Z")  # a screen as tall as the TV hat's
     out = acc.split([screen], {"screen": {"layer": "hood", "of": ["screen"]}}, "hood", hands={"L": (0, 0)})
-    (flash,) = [ps for _, k, ps in out if k == "screen_1"]
-    assert [p["d"] for p in flash] == [screen["d"]] and flash[0]["fill"] == "#FFFFFF"
+    (band,) = [ps for _, k, ps in out if k == "screen_1"]
+    x0, y0, x1, y1 = acc._bbox(band)
+    assert 10 < x0 < 30 and 270 < x1 < 290  # the screen's width, clear of its corners
+    assert y1 < 250 and y0 - acc.SCREEN_ROLL > 10  # starts inside at the bottom, ends inside at the top
+    assert {p["fill"] for p in band} == {"#000000"}
 
 
 def test_steam_rises_slowly_once_a_motion():

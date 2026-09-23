@@ -101,6 +101,9 @@ RAIN_EDGE, RAIN_EDGE_WIDTH = "#3D8BD9", 6.5  # a blue edge round a light core: s
 RAIN_XS = (0.06, 0.14, 0.22, 0.8, 0.9)
 FLAME_COLORS = ("#FF8A1F", "#FFD93B")  # outer, inner
 SIGNAL_COLOR, SIGNAL_WIDTH, SIGNAL_RADII, SIGNAL_SPAN = "#FFD54A", 3, (9, 16), 45  # arcs about a tip, ± degrees
+# an old TV filmed: a dark band rolling up its screen. SCREEN_ROLL is how far it goes (canvas px): the
+# tracks are shared by every item, so it is set for headwear007's screen (212 px tall)
+SCREEN_BAND, SCREEN_MARGIN, SCREEN_INSET, SCREEN_ROLL = 24, 8, 0.06, 170
 FLAME_SIZES = ((0.7, 1.7), (0.4, 1.1))  # (width, length) times the nozzle's width: outer, inner
 DRIP_WIDTH, DRIP_HEIGHT = 7, 10
 DRIP_XS = (0.3, 0.55, 0.78)  # under the cloud (0 left .. 1 right)
@@ -110,14 +113,20 @@ FAN_SWAY = 5  # degrees each way: a fan waved gently from the hand
 SHAKE_TURN = 8  # degrees each way: a sword shaken up and down
 BILLOW = (3, 1.5)  # % wider, % shorter: a cape filling with wind
 SLOSH = (3.5, 1)  # degrees: the swing once a second, a ripple twice a second
-# a TV's antennas tuned: (frame, degrees the left rod turns in), held between the clicks
+# a TV's antenna tuned: (frame, degrees the right rod turns in), held between the clicks
 ANTENNA_KEYS = ((0, 0), (4, 0), (7, 6), (12, 6), (15, 12), (22, 12), (26, 0), (30, 0))
 # the signal comes in while they hold: the inner arc at each hold, the outer one too at the last
 SIGNAL_KEYS = (((0, 0), (8, 0), (9, 100), (11, 100), (12, 0), (16, 0), (17, 100), (21, 100), (22, 0), (30, 0)),
                ((0, 0), (18, 0), (19, 100), (21, 100), (22, 0), (30, 0)))
-# the screen flashes as they move and flickers back out (an afterimage); clear while the signal is in
-SCREEN_KEYS = ((0, 0), (4, 0), (5, 45), (6, 15), (7, 30), (10, 0), (12, 0), (13, 40), (14, 12), (15, 25), (18, 0),
-               (22, 0), (23, 50), (24, 20), (25, 35), (29, 0), (30, 0))
+SCREEN_START, SCREEN_LIFE = 6, 45  # frames: the band rolls up over 1.5 s, gone by 51 (the shortest motion: 60)
+
+
+def _roll(t):
+    """(how far up 0..1, opacity) of the screen's band at frame t: fading in and out at the ends."""
+    u = (t - SCREEN_START) / SCREEN_LIFE
+    if not 0 <= u <= 1:
+        return 0, 0
+    return u, 100 * min(u / 0.15, 1) * min((1 - u) / 0.15, 1)
 PULSE_GROW, PULSE_LIFE, PULSE_STARTS = 8, 16, (0, 4, 8, 12)  # % bigger; each ring 4 frames after the one inside
 PERIOD = 30
 MID_X = 545 / 2  # the pipeline canvas's middle
@@ -395,9 +404,15 @@ def signal_paths(paths, hands, origin_paths=None):
 
 
 def screen_paths(paths, hands, origin_paths=None):
-    """The screen `paths` again, white: a flash over it (opacity)."""
-    return [(1, [{"d": p["d"], "fill": "#FFFFFF", "ids": ["screen_1"], "element_id": "screen_1", "color_id": None}
-                 for p in paths])]
+    """A dark band across the bottom of the screen `paths` (it rolls up it: tracks), clear of its
+    corners, soft at its edges: a darker core between two fainter strips."""
+    x0, y0, x1, y1 = _bbox(paths)
+    left, right = x0 + SCREEN_INSET * (x1 - x0), x1 - SCREEN_INSET * (x1 - x0)
+    top = y1 - SCREEN_MARGIN - SCREEN_BAND
+    strips = ((0, 0.25, 0.12), (0.25, 0.75, 0.28), (0.75, 1, 0.12))  # (from, to) of the band's height, opacity
+    return [(1, [{"d": f"M{left:.2f} {top + a * SCREEN_BAND:.2f}H{right:.2f}V{top + b * SCREEN_BAND:.2f}H{left:.2f}Z",
+                  "fill": "#000000", "fill-opacity": o, "ids": ["screen_1"], "element_id": "screen_1",
+                  "color_id": None} for a, b, o in strips])]
 
 
 def _bottom_y(paths, x):
@@ -588,12 +603,14 @@ def tracks(frames):
         # the slowest that loops in every motion)
         "acc_billow": BoneMotion(scale=Track.sampled(
             lambda t: [100 + BILLOW[0] * wave(t, 30), 100 - BILLOW[1] * wave(t, 30)], frames, 1)),
-        # TV antennas tuned like a machine: the rods close in click by click from their foot, holding
-        # between, at an even speed, then back at once; mirrored, once a second
-        "acc_antenna_L": BoneMotion(rotate=_repeat(ANTENNA_KEYS, frames)),
+        # a TV antenna tuned like a machine: the right rod closes in click by click from its foot,
+        # holding between, at an even speed, then back at once, once a second; the left one stays put
+        "acc_antenna_L": BoneMotion(),
         "acc_antenna_R": BoneMotion(rotate=_repeat([(t, -v) for t, v in ANTENNA_KEYS], frames)),
-        # the signal arcs and the screen only show and hide (opacity)
-        **{f"acc_{k}": BoneMotion() for k in SIGNAL_L_KINDS + SIGNAL_R_KINDS + SCREEN_KINDS},
+        # the signal arcs only show and hide (opacity)
+        **{f"acc_{k}": BoneMotion() for k in SIGNAL_L_KINDS + SIGNAL_R_KINDS},
+        # a dark band rolling slowly up the screen, once a motion
+        "acc_screen_1": BoneMotion(translate=Track.sampled(lambda t: [0, -SCREEN_ROLL * _roll(t)[0]], frames, 1)),
         # a rocket's engine: lit, burning with a flicker, going out; once a motion (still to its end)
         **{f"acc_{k}": BoneMotion(scale=Track.sampled(lambda t, ph=ph: [_flame(t, ph)] * 2, frames, 1))
            for k, ph in zip(FLAME_KINDS, (0, 2))},
@@ -721,7 +738,7 @@ def opacity(frames):
             "acc_glint_1": _repeat([(0, 0), (3, 100), (GLINT_PASS - 3, 100), (GLINT_PASS, 0), (30, 0)], frames),
             **{f"acc_{k}": _repeat(keys, frames) for kinds in (SIGNAL_L_KINDS, SIGNAL_R_KINDS)
                for k, keys in zip(kinds, SIGNAL_KEYS)},
-            "acc_screen_1": _repeat(SCREEN_KEYS, frames),
+            "acc_screen_1": Track.sampled(lambda t: _roll(t)[1], frames, 1),
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _rain(t, o)[1], frames, 1) for k, o in zip(RAIN_KINDS, RAIN_STARTS)},
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _drip(t, o)[1], frames, 1) for k, o in zip(DRIP_KINDS, DRIP_STARTS)},
             **{f"acc_{k}": _power(n, frames) for n, k in enumerate(POWER_KINDS, 1)},
