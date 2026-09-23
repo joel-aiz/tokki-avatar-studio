@@ -265,6 +265,16 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         if part.get("slot") == "spitem" and role != "tail_rigid":
             attach_mask |= masks[name]  # a special item's body: where its tail is attached
 
+    # an item held in the hand is one piece: when any of its parts is a hand prop, its parts drawn
+    # behind the body (a stick's back half) are props too, not a bending tail or an outfit
+    held = {}  # (slot, item) -> names of its hand props
+    for name, part in parts.items():
+        if part["role"] == "prop" and part["bone"] is None and part.get("item"):
+            held.setdefault((part.get("slot"), part["item"]), []).append(name)
+    for name, part in parts.items():
+        if (part.get("slot"), part.get("item")) in held and part["role"] in ("appendage", "outfit"):
+            part["role"], part["bone"] = "prop", None
+
     props_per_hand = {}
 
     def hand_bone(mask, side=None):
@@ -276,6 +286,27 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         bone_name = f"prop_{side}" if n == 1 else f"prop{n}_{side}"
         bones.append(Bone(bone_name, tuple(geo["arms"][side]["hand"]), f"forearm_{side}"))
         return bone_name
+
+    def nearest_hand(mask):
+        ys, xs = np.nonzero(mask)
+        pix = np.c_[xs, ys]
+        return min(geo["arms"], key=lambda s: np.min(np.linalg.norm(pix - geo["arms"][s]["hand"], axis=1)))
+
+    # the hand each held item is in, when all its props are in one (gloves: one per hand, None)
+    held_side = {}
+    for key, names in held.items():
+        sides = {nearest_hand(masks[n]) for n in names}
+        held_side[key] = sides.pop() if len(sides) == 1 else None
+    item_bones = {}  # (slot, item, side) -> the prop bone the item's parts in that hand share
+
+    def item_hand_bone(part, mask):
+        key = (part.get("slot"), part.get("item"))
+        if key not in held:
+            return hand_bone(mask)
+        side = held_side[key] or nearest_hand(mask)
+        if (*key, side) not in item_bones:
+            item_bones[(*key, side)] = hand_bone(mask, side)
+        return item_bones[(*key, side)]
 
     for name, part in parts.items():
         if part["role"] == "accessory":
@@ -291,7 +322,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             bones += [Bone(f"{prefix}0", tuple(j0), "root"), Bone(f"{prefix}1", tuple(j1), f"{prefix}0")]
             skins[name] = Skin(chain_weights("root", [f"{prefix}0", f"{prefix}1"], [j0, j1, j2]), base="root")
         elif part["role"] == "prop" and part["bone"] is None:
-            part["bone"] = hand_bone(masks[name])
+            part["bone"] = item_hand_bone(part, masks[name])
         report[name] = {"role": part["role"], "bone": part["bone"]}
 
     # accessory parts (accessories.py): one bone per kind, turning at the pivot its parts' shape

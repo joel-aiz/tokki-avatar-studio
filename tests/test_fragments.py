@@ -231,3 +231,21 @@ def test_accessory_pivots_follow_the_kind(item_rigs):
     ear = np.logical_or.reduce([part_mask(parts[n], [545, 763]) for n in owned if n.startswith("hood_ear_L")])
     ys, xs = np.nonzero(ear)
     assert abs(rig.bones["acc_ear_L"].pivot[1] - ys.max()) < 1.5  # the ear turns at its bottom
+
+
+def test_a_held_item_is_one_piece(item_rigs):
+    # the back half of a stick is drawn behind the body: it must ride the hand, not bend like a tail
+    for item in ("item023", "item018"):
+        _, rig, _, owned = item_rigs("bddeco", item)
+        own = [n for n in owned if rig.report[n]["role"] != "accessory"]
+        assert {rig.report[n]["role"] for n in own} == {"prop"}, item
+        bones = {rig.report[n]["bone"] for n in own}
+        assert len(bones) == 1 and next(iter(bones)).startswith("prop_"), (item, bones)
+    _, rig, _, owned = item_rigs("bddeco", "item023")
+    stick = next(rig.report[n]["bone"] for n in owned if rig.report[n]["role"] == "prop")
+    assert rig.bones["acc_spin"].parent == stick  # the candy turns on the stick's bone
+
+
+def test_gloves_still_get_a_bone_per_hand(item_rigs):
+    _, rig, _, owned = item_rigs("bddeco", "item019")  # claw gloves: a paw on each hand
+    assert {rig.report[n]["bone"] for n in owned} == {"prop_L", "prop_R"}
