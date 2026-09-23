@@ -238,7 +238,7 @@ def morph_keys(rig, motion, part_name):
 
 
 def scale_each_target(paths, k):
-    """Scale every subpath about its own center by k (e.g. each pupil in place).
+    """Scale every subpath about its own center by k, or (kx, ky) (e.g. each pupil in place).
     Scaling the whole part with a bone would pull both pupils toward their
     common center, out of the eye whites."""
     rest = [[bezier_points(b) for b in p["subpaths"]] for p in paths]
@@ -248,6 +248,6 @@ def scale_each_target(paths, k):
         for s in p:
             v = s[:, 0]
             c = (v.min(axis=0) + v.max(axis=0)) / 2
-            subs.append(c + k * (s - c))
+            subs.append(c + np.broadcast_to(np.asarray(k, float), (2,)) * (s - c))
         target.append(subs)
     return rest, target

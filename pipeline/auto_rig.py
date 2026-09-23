@@ -21,7 +21,7 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (DRAWN_LID_SHAPES, anger_part, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
@@ -54,6 +54,7 @@ MOUTH_SHAPES = {
 }
 EYE_PARTS = {"eye", "eye_pupil"}
 DRAWN_LID_PART = "eyelid"  # lids drawn in the face (faceexpression002): the generated lids replace them
+PUPIL_BLINK = {"half": (1.1, 0.55), "closed": (1.3, 0.16)}  # (x, y) scale of a dot mid-blink / shut: a dash
 BROWS_PART = "brows"       # eyebrows drawn in the face: they morph (generated.BROW_SHAPES)
 # teardrops (part = bone name, eye index, x offset in eye radii): two per eye so a new
 # one can form while the last one is still running down
@@ -198,6 +199,12 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     canvas = scene["canvas"]
     overrides = json.loads(overrides_path.read_text()) if overrides_path.exists() else {}
     parts = {p["name"]: dict(p) for p in scene["parts"]}
+    # a mouth drawn as a plain line (인상 3: a stroke, no fill) is drawn as a filled bar where it
+    # paints, so it has an outline the mouth shapes can open and a fill the motions can tint
+    if MOUTH_PART in parts:
+        drawn_mouth = load_svg_paths(ROOT / parts[MOUTH_PART]["svg"])
+        if drawn_mouth and all(p["fill"] is None and p["stroke"] for p in drawn_mouth):
+            parts[MOUTH_PART]["svg"] = mouth_line_part(drawn_mouth, parts[MOUTH_PART])["svg"]
     masks = {n: part_mask(p, canvas) for n, p in parts.items()}
     for n, m in masks.items():
         if not m.any():  # drawn faint all over (e.g. freckles at 30% opacity): whatever it draws
@@ -392,8 +399,11 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
 
     ordered = [dict(parts[p["name"]]) for p in scene["parts"]]  # keep front-to-back order
     morph_targets, fixed_opacity = {}, set()
-    if "eye" in parts:
-        eye, pupil = parts["eye"], parts.get("eye_pupil")
+    drawn_eyes = "eye" in parts  # eye whites drawn; else pupils only (인상 3)
+    if drawn_eyes or "eye_pupil" in parts:
+        pupil = parts.get("eye_pupil")
+        # a face drawn with pupils only: the effects are made around an eye that is not drawn
+        eye = parts["eye"] if drawn_eyes else pupil_eye_part(pupil)
         index_of = lambda name: next(i for i, p in enumerate(ordered) if p["name"] == name)
         # arcs and lids: in front of the pupils, behind the glasses so the lenses tint them
         behind_lens = "eye_pupil" if pupil else "eye"
@@ -401,10 +411,17 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         # eyelids in the eyelid color: the nose / ear color (faceexpression001: eyelid == earL_nose).
         # A face with lids drawn over its eyes (faceexpression002): the generated lids take their
         # place, starting where they are and always shown, so they can blink, lift and slant
+        # A face drawn with pupils only (인상 3): lids in the skin color over the dots themselves cut
+        # them for the heavy and slanted looks; a blink squashes the dots instead (eye_pupil below)
         drawn = parts.get(DRAWN_LID_PART)
-        lids, morph_targets["lids"] = lids_part(
-            eye, parts.get("nose") or parts.get("earL"), pupil,
-            **({"rest": art_lid_rest(eye, drawn), "shapes": DRAWN_LID_SHAPES} if drawn else {}))
+        if not drawn_eyes:
+            lids, morph_targets["lids"] = lids_part(pupil, parts["face"], pupil, shapes=PUPIL_LID_SHAPES,
+                                                    recolor="face", grow=PUPIL_LID_GROW)
+            lids["bone"] = "pupils"  # the cut goes where the dots look
+        else:
+            lids, morph_targets["lids"] = lids_part(
+                eye, parts.get("nose") or parts.get("earL"), pupil,
+                **({"rest": art_lid_rest(eye, drawn), "shapes": DRAWN_LID_SHAPES} if drawn else {}))
         if drawn:
             lids["hidden"] = False
             fixed_opacity.add("lids")
@@ -413,14 +430,16 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         generated = [arcs, lids]
         ordered.insert(index_of(behind_lens), arcs)
         ordered.insert(index_of(behind_lens), lids)
-        # dark circles: right behind the eye whites, in front of the face
-        circles = dark_circles_part(eye, parts["face"])
-        ordered.insert(index_of("eye") + 1, circles)
+        # dark circles: right behind the eye whites, in front of the face (on a face with pupils only,
+        # hugging the dots, a little wider: the shade under them is what shows)
+        circles = dark_circles_part(eye, parts["face"]) if drawn_eyes else \
+            dark_circles_part(pupil, parts["face"], thickness=PUPIL_DARK_CIRCLE)
+        ordered.insert(index_of("eye" if drawn_eyes else "eye_pupil") + 1, circles)
         generated.append(circles)
         # teardrops: in front of the frontmost part covering the eyes (the glasses)
         # so they are not tinted, and in front of the body they fall past
         covering = [p["name"] for p in ordered
-                    if p["name"] in masks and p["name"] not in EYE_PARTS and (masks[p["name"]] & masks["eye"]).any()]
+                    if p["name"] in masks and p["name"] not in EYE_PARTS and (masks[p["name"]] & masks["eye" if drawn_eyes else "eye_pupil"]).any()]
         drops = [tear_drop_part(pid, eye, canvas, index, dx) for pid, index, dx in TEAR_DROPS]
         for part in drops:
             ordered.insert(index_of(covering[0]) if covering else 0, part)
@@ -449,15 +468,18 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         gloom = gloom_part(eye, canvas, r)
         ordered.insert(index_of("core_hair") if "core_hair" in parts else 0, gloom)
         generated += marks + [gloom]
-        # welling tears: over the pupils, behind the lenses (tinted like the eyes)
-        welling, morph_targets["welling"] = welling_part(eye, pupil)
-        ordered.insert(index_of(behind_lens), welling)
+        # welling tears: over the pupils, behind the lenses (tinted like the eyes). Not on a face
+        # with pupils only: there is no eye white for the water to fill
+        if drawn_eyes:
+            welling, morph_targets["welling"] = welling_part(eye, pupil)
+            ordered.insert(index_of(behind_lens), welling)
+            generated.append(welling)
         # fear shade and the shy flush: right in front of the face, behind everything drawn on it
         shade = fear_shade_part(parts["face"], eye, r)
         ordered.insert(index_of("face"), shade)
         flush = flush_part(eye)
         ordered.insert(index_of("face"), flush)
-        generated += [welling, shade, flush]
+        generated += [shade, flush]
         # eyes for dizzy / in love / wink: over the pupils, behind the lenses
         eye_marks = [spiral_eye_part("spiral_L", eye, pupil, 0), spiral_eye_part("spiral_R", eye, pupil, -1)]
         for g in eye_marks:
@@ -470,7 +492,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             eye_marks.append(part)
         # the wink "^" goes over the eyelid plate that shuts the eye
         # the wink: a skin-colored lid over the eyelids, the "^" over it
-        wink_lid, morph_targets["wink_lid"] = wink_lid_part(eye, parts["face"])
+        wink_lid, morph_targets["wink_lid"] = wink_lid_part(eye if drawn_eyes else pupil, parts["face"])
         ordered.insert(index_of("lids"), wink_lid)
         generated.append(wink_lid)
         wink_arc = wink_arc_part(eye, parts["face"], pupil)
@@ -492,7 +514,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             teeth, morph_targets["teeth"] = teeth_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None})
             ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == "tongue"), teeth)
             report["teeth"] = {"role": teeth["role"], "bone": "mouth"}
-        if "eye" in parts:
+        if drawn_eyes or "eye_pupil" in parts:
             # drool from the lower lip of the sagging (tired) mouth, in front of the mouth
             drool = drool_part(parts[MOUTH_PART], r, MOUTH_SHAPES["yawn"])
             ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), drool)
@@ -519,6 +541,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         pupil_paths = load_svg_paths(ROOT / parts["eye_pupil"]["svg"])
         rig.morph_targets["eye_pupil"] = {"small": scale_each_target(pupil_paths, 0.45),
                                           "big": scale_each_target(pupil_paths, 1.35)}
+        # a blink (motions.blink): on a face drawn with pupils only the dots squash into dashes; a
+        # drawn eye's lids come down over its pupils instead, so they stay as they are
+        rig.morph_targets["eye_pupil"].update(
+            {name: scale_each_target(pupil_paths, 1.0 if drawn_eyes else k) for name, k in PUPIL_BLINK.items()})
     # skin colors motions can tint: face (+ eyelid plates, same color) and the
     # darker skin of ears/nose
     if "face" in parts:

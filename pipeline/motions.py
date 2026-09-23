@@ -40,6 +40,9 @@ def blink(m, at, frames):
     tracks["half"] = lin([(0, 0), (at, 0), (at + 2, 1), (at + 4, 0), (at + 5, 0), (at + 7, 1), (at + 9, 0), (frames, 0)])
     tracks["closed"] = lin([(0, 0), (at + 2, 0), (at + 4, 1), (at + 5, 1), (at + 7, 0), (frames, 0)])
     m.opacity.setdefault("lids", show(1, frames - 1, frames))
+    # a face drawn with pupils only (인상 3) has no lids to bring down: its dots squash into dashes
+    # at the same beats (a face with drawn eyes keeps its pupils as they are under the lids)
+    m.morphs.setdefault("eye_pupil", {}).update(half=tracks["half"], closed=tracks["closed"])
 
 
 def idle(fps=30, frames=90):
@@ -656,12 +659,12 @@ def bored(fps=30, frames=90):
     m = Motion("bored", fps, frames)
     on, off = 10, 80
     m.opacity["lids"] = show(2, frames - 3, frames)
-    # half-closed lids that keep sinking, slowly, almost shut (handed over to "closed":
+    # half-closed lids that keep sinking, slowly, almost shut (handed over to "heavy":
     # adding both would overshoot); at the end they lift back up
     sink, low, lift = 18, 72, 80
     m.morphs["lids"] = {"bored": Track([(0, 0), (on, 1), (sink, 1), (low, 0.3), (lift, 1), (frames, 0)],
                                        [EASE, LINEAR, (0.4, 0.0, 0.6, 1.0), EASE, EASE]),
-                        "closed": Track([(0, 0), (sink, 0), (low, 0.7), (lift, 0), (frames, 0)],
+                        "heavy": Track([(0, 0), (sink, 0), (low, 0.7), (lift, 0), (frames, 0)],
                                         [LINEAR, (0.4, 0.0, 0.6, 1.0), EASE, EASE])}
     m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [-5, 2]), (38, [-5, 2]), (50, [4, 2]),
                                                     (off, [4, 2]), (frames, [0, 0])]))

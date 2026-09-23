@@ -100,5 +100,5 @@ def test_face2_items_can_be_rigged(tmp_path, monkeypatch, catalog):
     monkeypatch.setattr(catalog_rig, "RIGGED", tmp_path / "rigged")
     _, failures = catalog_rig.generate([FACE2], ["idle"], catalog=catalog)
     assert not failures
-    _, failures = catalog_rig.generate([("faceexpression", "faceexpression003-01")], ["idle"], catalog=catalog)
+    _, failures = catalog_rig.generate([("faceexpression", "faceexpression004-01")], ["idle"], catalog=catalog)
     assert failures  # not fitted yet

@@ -34,6 +34,7 @@ LID_SHAPES = {
     "sulky": (-0.1, 0.1),     # heavy, half closed, inner corner a little lower (grumpy)
     "half": (0.0, 0.0),       # blink, half way (blinks pass through it: a straight edge coming down)
     "closed": (1.2, 1.2),     # blink, shut
+    "heavy": (1.2, 1.2),      # sunk almost shut (bored), not a blink
     "wink": ((-1.2, -1.2), (1.2, 1.2)),  # per eye (screen left, right): right eye shut
     "open": (-1.2, -1.2),     # lifted off the eye (a face with drawn lids opens its eyes wide)
 }
@@ -42,6 +43,11 @@ LID_REST = -1.2               # above the eye: nothing covered
 # its heavy looks sit lower, so they still read as a change
 DRAWN_LID_SHAPES = {**LID_SHAPES, "bored": (0.3, 0.3), "sulky": (0.2, 0.45),
                     "angry": (-0.3, 0.35)}  # a glare: lower at the inner corner than at rest, not lifted
+# a face drawn with pupils only (인상 3): lids in the skin color over the dots cut them for the heavy and
+# slanted looks (in pupil radii); a blink squashes the dots instead, so these lids do not shut
+PUPIL_LID_SHAPES = {**LID_SHAPES, "half": (LID_REST, LID_REST), "closed": (LID_REST, LID_REST),
+                    "heavy": (0.6, 0.6)}
+PUPIL_LID_GROW = 1.08          # a lid over a dot: its soft edge is a larger share of it
 LID_RADIUS = 1.03             # the lid is the eye circle (a hair larger, to cover its edge)
 WINK_LID_GROW = 1.1           # the wink's skin lid over a shut eye
 LID_POINTS = 24               # points across the eye (the same for every shape, so they blend)
@@ -121,6 +127,36 @@ def write_part(pid, base, markup, bone, pivot, role="generated"):
             "pivot": np.asarray(pivot, float)}
 
 
+# a face drawn with pupils only (인상 3: black dots, no eye whites): the eye every effect is made
+# around sits on each pupil, this many times its radius (인상 1's eye white is 9 px to a 4 px pupil)
+PUPIL_EYE_SCALE = 2.25
+
+
+def pupil_eye_part(pupil):
+    """An eye that is not drawn: a circle PUPIL_EYE_SCALE times each pupil, on it, for a face
+    drawn with pupils only (인상 3). The effects (lids, "^ ^" arcs, tears, marks, ...) are placed
+    and sized from it as from a drawn eye white. Never shown: only its outline is read."""
+    circles = eye_circles(pupil)
+    markup = "".join(f'<path d="{_circle_d(cx, cy, PUPIL_EYE_SCALE * r)}" fill="none"/>' for (cx, cy), r in circles)
+    return write_part("pupil_eye", pupil, markup, "eyes", world_center(pupil, circles))
+
+
+def mouth_line_part(paths, mouth):
+    """A filled bar where a mouth drawn as a plain line paints (인상 3: a stroke, no fill), with the
+    same round caps and color, so the mouth has an outline the mouth shapes can open. Assumes the
+    line runs about level (the only such mouth there is)."""
+    pts = np.concatenate([bezier_points(b)[:, 0] for p in paths for b in p["subpaths"]])
+    x0, x1, y = float(pts[:, 0].min()), float(pts[:, 0].max()), float(pts[:, 1].mean())
+    width, color = paths[0]["stroke_width"], paths[0]["attrs"].get("stroke", "#D50000")
+    half = width / 2
+    d = rect_d(x0 - half, y - half, x1 - x0 + width, width, half, half)
+    recolor = paths[0]["attrs"].get("data-color")
+    markup = f'<path d="{d}" fill="{color}"' + (f' data-color="{recolor}"' if recolor else "") + "/>"
+    part = write_part("mouth", mouth, markup, "mouth", (0, 0))
+    part["hidden"] = False
+    return part
+
+
 def world_center(base, circles):
     return np.array([c for c, _ in circles]).mean(axis=0) + np.array([base["x"], base["y"]])
 
@@ -193,23 +229,25 @@ def art_lid_rest(eye, eyelid):
     return tuple(float(v) for v in np.mean(heights, axis=0))
 
 
-def lids_part(eye, shade, pupil=None, rest=(LID_REST, LID_REST), shapes=None):
+def lids_part(eye, shade, pupil=None, rest=(LID_REST, LID_REST), shapes=None, recolor="eyelid", grow=None):
     """Eyelids as in faceexpression001-01: the eye above a straight edge, in the
     eyelid color (the nose / ear color; recolor id "eyelid"), no outline. Over the
     pupils, behind the lenses. Morph targets move the edge (LID_SHAPES, or `shapes`);
     blinks go rest -> half -> closed. `rest`: the edge at rest (above the eye: none shows;
-    a face with drawn lids: where they are). Returns (part, morph targets {name: (rest, target)})."""
+    a face with drawn lids: where they are). `recolor`: the palette id its color follows; `grow`:
+    how much larger than the eye (LID_RADIUS; more over a small dot, to cover its soft edge).
+    Returns (part, morph targets {name: (rest, target)})."""
     circles, outlines = eye_circles(eye), eye_outlines(eye)
     color = first_fill(ROOT / shade["svg"]) if shade else "#F17F66"
-    rest_d = _lid_ds(circles, _lid_heights(circles, rest), outlines)
-    part = write_part("lids", eye, f'<path d="{rest_d}" fill="{color}" data-color="eyelid"/>', "eyes",
+    rest_d = _lid_ds(circles, _lid_heights(circles, rest), outlines, grow)
+    part = write_part("lids", eye, f'<path d="{rest_d}" fill="{color}" data-color="{recolor}"/>', "eyes",
                       world_center(eye, circles))
 
     def points(d):
         return [[bezier_points(b) for b in parse_d(d)]]
 
     rest_pts = points(rest_d)
-    targets = {name: (rest_pts, points(_lid_ds(circles, _lid_heights(circles, shape), outlines)))
+    targets = {name: (rest_pts, points(_lid_ds(circles, _lid_heights(circles, shape), outlines, grow)))
                for name, shape in (shapes or LID_SHAPES).items()}
     return part, targets
 
@@ -332,6 +370,7 @@ def welling_part(eye, pupil=None):
 
 # ---------------------------------------------------------------- tired
 DARK_CIRCLE_TINT, DARK_CIRCLE_AMOUNT = "#6B4A7A", 0.5
+PUPIL_DARK_CIRCLE = 0.9  # band width in pupil radii, on a face drawn with pupils only (인상 3)
 
 
 def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):

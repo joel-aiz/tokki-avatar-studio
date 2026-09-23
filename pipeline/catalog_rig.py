@@ -63,8 +63,9 @@ CANVAS = (545, 763)
 BAKE_STEP = 2
 FORMAT = 4
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
-# faces the effects are fitted to (인상 1, 2): a face with lids and brows drawn in (002) moves them too
-SUPPORTED_FACE_PREFIXES = ("faceexpression001-", "faceexpression002-")
+# faces the effects are fitted to (인상 1, 2, 3): a face with lids and brows drawn in (002) moves them too;
+# a face drawn with pupils only (003) gets its effects around eyes that are not drawn
+SUPPORTED_FACE_PREFIXES = ("faceexpression001-", "faceexpression002-", "faceexpression003-")
 EYE_COVER_SLOT = "faceitem"
 EYE_COVER_OPAQUE, EYE_COVER_RATIO = 0.8, 0.5  # opacity counted as covering; share of the eyes covered
 
@@ -351,7 +352,7 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
         prev = manifest["items"].get(key, {})
         try:
             if slot == FACE_SLOT and not item.startswith(SUPPORTED_FACE_PREFIXES):
-                raise ValueError("only faceexpression001-* and faceexpression002-* faces are supported for now")
+                raise ValueError("only faceexpression001-*, 002-* and 003-* faces are supported for now")
             notes, roles, covers, own = rig_item(catalog, slot, item, need_static, [motions[m] for m in stale],
                                                  head_box)
             done = {} if need_static else dict(prev.get("motions", {}))  # a new static fragment: old ones are void

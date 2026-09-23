@@ -18,6 +18,9 @@ SELECTIONS = {
     # 인상 2: lids and brows drawn in the face, a curved mouth without teeth
     "face2": {"faceexpression": "faceexpression002-01", "hair": "hair028", "setup": "setup001",
               "facedeco": "facedeco001"},
+    # 인상 3: pupils only (no eye whites), a mouth drawn as a plain line
+    "face3": {"faceexpression": "faceexpression003-01", "hair": "hair001", "top": "top002",
+              "bottom": "bottom001", "faceitem": "faceitem002"},
 }
 MOTIONS = list(catalog_rig.all_motions())
 
