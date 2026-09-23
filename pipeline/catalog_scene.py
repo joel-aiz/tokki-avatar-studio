@@ -10,7 +10,7 @@ tuned on avatar.png apply unchanged.
 Parts are named so auto_rig finds them the way it finds the avatar.png parts:
   base face   -> face, earL          (split by element id)
   base body   -> body
-  face exp.   -> eye, eye_pupil, mouth, teeth, nose (split by element id;
+  face exp.   -> eye, eye_pupil, mouth, teeth, nose, eyelid, brows (split by element id;
                  anything else stays "faceexpression")
   other items -> their layerKey (core_hair, hat, setup, headitem, ...)
 and carry a rig role by layerKey (LAYER_ROLES), so auto_rig does not have to
@@ -37,7 +37,8 @@ SCALE = CANVAS[0] / 200
 SPLITS = {
     "face": {"earL": {"earL"}, "face": None},  # None: everything not taken by another part
     "faceexpression": {"eye": {"eye"}, "eye_pupil": {"eye_pupil"}, "mouth": {"mouth"},
-                       "teeth": {"teeth"}, "nose": {"nose"}, "faceexpression": None},
+                       "teeth": {"teeth"}, "nose": {"nose"}, "eyelid": {"eyelid"}, "brows": {"eyebrows"},
+                       "faceexpression": None},
 }
 # layerKey -> (role, bone) for auto_rig; roles as in auto_rig.classify
 LAYER_ROLES = {

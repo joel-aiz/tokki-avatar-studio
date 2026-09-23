@@ -63,7 +63,8 @@ CANVAS = (545, 763)
 BAKE_STEP = 2
 FORMAT = 4
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
-SUPPORTED_FACE_PREFIX = "faceexpression001-"  # the effects are fitted to this face
+# faces the effects are fitted to (인상 1, 2): a face with lids and brows drawn in (002) moves them too
+SUPPORTED_FACE_PREFIXES = ("faceexpression001-", "faceexpression002-")
 EYE_COVER_SLOT = "faceitem"
 EYE_COVER_OPAQUE, EYE_COVER_RATIO = 0.8, 0.5  # opacity counted as covering; share of the eyes covered
 
@@ -108,7 +109,7 @@ def store_info(motions=None):
             # the tail sway baked into some back items' motion fragments (accessories.with_tail_sway)
             "tailSwayHash": motion_hash(accessories.tail_sway_motion(max(m.frames for m in motions.values()))),
             "accessories": {item: list(parts) for item, parts in accessories.load().items()},  # item -> its kinds
-            "effectBands": EFFECT_BANDS, "supportedFace": SUPPORTED_FACE_PREFIX, "eyeCoverFade": EYE_COVER_FADE}
+            "effectBands": EFFECT_BANDS, "supportedFaces": list(SUPPORTED_FACE_PREFIXES), "eyeCoverFade": EYE_COVER_FADE}
 
 
 # ---------------------------------------------------------------- store
@@ -349,8 +350,8 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         prev = manifest["items"].get(key, {})
         try:
-            if slot == FACE_SLOT and not item.startswith(SUPPORTED_FACE_PREFIX):
-                raise ValueError("only faceexpression001-* faces are supported for now")
+            if slot == FACE_SLOT and not item.startswith(SUPPORTED_FACE_PREFIXES):
+                raise ValueError("only faceexpression001-* and faceexpression002-* faces are supported for now")
             notes, roles, covers, own = rig_item(catalog, slot, item, need_static, [motions[m] for m in stale],
                                                  head_box)
             done = {} if need_static else dict(prev.get("motions", {}))  # a new static fragment: old ones are void

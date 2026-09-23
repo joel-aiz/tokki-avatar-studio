@@ -1,0 +1,104 @@
+"""인상 2 (faceexpression002): lids and brows drawn in the face, a curved mouth without teeth."""
+import numpy as np
+import pytest
+
+import catalog_rig
+import motions as motion_defs
+from generated import BROW_SHAPES, LID_RADIUS, eye_outlines, profile
+from morph import MouthFrame, morph_keys, subdivided_rest
+from svg_to_lottie import load_svg_paths
+
+FACE2 = ("faceexpression", "faceexpression002-01")
+FACE1 = ("faceexpression", "faceexpression001-01")
+
+
+def parts_of(rig):
+    return {p["name"]: p for p in rig.parts}
+
+
+def test_the_drawn_lids_give_way_to_lids_that_move(item_rigs):
+    _, rig, _, owned = item_rigs(*FACE2)
+    parts = parts_of(rig)
+    assert "eyelid" not in parts and "eyelid" not in owned  # replaced, not drawn twice
+    assert not parts["lids"].get("hidden") and "lids" in rig.fixed_opacity  # always shown
+    assert "open" in rig.morph_targets["lids"] and "closed" in rig.morph_targets["lids"]
+
+
+def test_the_lids_start_where_the_drawn_ones_are(item_rigs):
+    from generated import art_lid_rest
+    scene, rig, _, _ = item_rigs(*FACE2)
+    scene_parts = {p["name"]: p for p in scene["parts"]}
+    outer, inner = art_lid_rest(scene_parts["eye"], scene_parts["eyelid"])
+    assert abs(outer) < 0.1 and abs(inner) < 0.1  # about the middle of the eyes
+
+
+def test_lids_fit_inside_the_eyes(item_rigs):
+    _, rig, _, _ = item_rigs(*FACE2)
+    parts = parts_of(rig)
+    outlines = eye_outlines(parts["eye"])
+    rest, closed = rig.morph_targets["lids"]["closed"]
+    for eye, lid in zip(outlines, closed[0]):
+        # within the eye grown by LID_RADIUS (a hair larger, to cover its edge), not a circle around it
+        c = (eye.min(axis=0) + eye.max(axis=0)) / 2
+        grown = c + LID_RADIUS * (eye - c)
+        pts = lid[:, 0]
+        top, bottom = profile(grown, pts[:, 0])
+        assert np.all(pts[:, 1] >= top - 0.3) and np.all(pts[:, 1] <= bottom + 0.3)
+        assert np.all(pts[:, 0] >= grown[:, 0].min() - 0.3) and np.all(pts[:, 0] <= grown[:, 0].max() + 0.3)
+
+
+def test_the_motions_opacity_does_not_hide_the_lids(item_rigs):
+    _, rig, _, _ = item_rigs(*FACE2)
+    angry = motion_defs.angry()
+    assert "lids" in angry.opacity and rig.opacity(angry, "lids") is None
+    assert rig.opacity(angry, "anger") is not None
+
+
+def test_brows_morph_by_look(item_rigs):
+    _, rig, _, _ = item_rigs(*FACE2)
+    targets = rig.morph_targets["brows"]
+    assert set(targets) == set(BROW_SHAPES)
+    rest, angry = targets["angry"]
+    (left, right), (left_t, right_t) = sorted(rest[0], key=lambda s: s[:, 0, 0].mean()), \
+        sorted(angry[0], key=lambda s: s[:, 0, 0].mean())
+    # a V: each brow's inner end (toward the other) is lower than its outer end
+    assert left_t[np.argmax(left_t[:, 0, 0]), 0, 1] > left_t[np.argmin(left_t[:, 0, 0]), 0, 1]
+    assert right_t[np.argmin(right_t[:, 0, 0]), 0, 1] > right_t[np.argmax(right_t[:, 0, 0]), 0, 1]
+    assert morph_keys(rig, motion_defs.angry(), "brows")  # the motion moves them
+
+
+def test_a_face_without_teeth_gets_teeth_that_open_with_the_mouth(item_rigs):
+    _, rig, _, _ = item_rigs(*FACE2)
+    assert rig.morph_follow["teeth"] == "mouth"
+    times, _, shapes = morph_keys(rig, motion_defs.smile(), "teeth")
+    height = lambda shape: np.ptp(np.concatenate([s[:, 0, 1] for p in shape for s in p]))  # noqa: E731
+    assert height(shapes[times.index(10)]) > 5 * height(shapes[0])  # a speck at rest, teeth once open
+
+
+def test_face1_keeps_its_drawn_teeth_and_has_no_brows(item_rigs):
+    _, rig, _, _ = item_rigs(*FACE1)
+    assert "teeth" not in rig.morph_follow and "brows" not in rig.morph_targets
+    assert not rig.fixed_opacity
+
+
+def test_a_flat_mouth_bar_reads_as_itself():
+    rest, (x0, y0, x1, y1) = subdivided_rest(load_svg_paths(catalog_rig.ROOT / "parts" / "mouth.svg"))
+    f = MouthFrame(rest)
+    assert f.y0 == pytest.approx(y0, abs=0.3) and f.y0 + f.h == pytest.approx(y1, abs=0.3)
+
+
+def test_the_curved_mouth_is_read_along_its_curve(item_rigs):
+    scene, _, _, _ = item_rigs(*FACE2)
+    mouth = next(p for p in scene["parts"] if p["name"] == "mouth")
+    f = MouthFrame(subdivided_rest(load_svg_paths(catalog_rig.ROOT / mouth["svg"]))[0])
+    mid = (f.top + f.bottom) / 2
+    assert mid[len(mid) // 2] - min(mid[0], mid[-1]) > 2  # a smile: the middle lower than the ends
+    assert 3 < f.h < 8  # the line's thickness, not the curve's height
+
+
+def test_face2_items_can_be_rigged(tmp_path, monkeypatch, catalog):
+    monkeypatch.setattr(catalog_rig, "RIGGED", tmp_path / "rigged")
+    _, failures = catalog_rig.generate([FACE2], ["idle"], catalog=catalog)
+    assert not failures
+    _, failures = catalog_rig.generate([("faceexpression", "faceexpression003-01")], ["idle"], catalog=catalog)
+    assert failures  # not fitted yet

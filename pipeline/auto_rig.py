@@ -21,10 +21,10 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (anger_part, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (DRAWN_LID_SHAPES, anger_part, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
-                       sweat_part, swirl_part, tear_drop_part, tension_part, tongue_part, welling_part,
+                       sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
                        wink_arc_part, zigzag_part, zzz_part)
 from morph import MouthShape, mouth_bend_target, mouth_shape_target, scale_each_target
 from raster import part_mask, row_runs
@@ -53,6 +53,8 @@ MOUTH_SHAPES = {
     "smirk": MouthShape(0.9, 0.9, top_curve=-4, bottom_curve=-4, tilt=-7),           # closed, right corner up
 }
 EYE_PARTS = {"eye", "eye_pupil"}
+DRAWN_LID_PART = "eyelid"  # lids drawn in the face (faceexpression002): the generated lids replace them
+BROWS_PART = "brows"       # eyebrows drawn in the face: they morph (generated.BROW_SHAPES)
 # teardrops (part = bone name, eye index, x offset in eye radii): two per eye so a new
 # one can form while the last one is still running down
 # (faceexpression001-04: the left one from the outer side, the right one from the inner side)
@@ -389,15 +391,25 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             report[n] = {"role": "accessory", "bone": bone}
 
     ordered = [dict(parts[p["name"]]) for p in scene["parts"]]  # keep front-to-back order
-    morph_targets = {}
+    morph_targets, fixed_opacity = {}, set()
     if "eye" in parts:
         eye, pupil = parts["eye"], parts.get("eye_pupil")
         index_of = lambda name: next(i for i, p in enumerate(ordered) if p["name"] == name)
         # arcs and lids: in front of the pupils, behind the glasses so the lenses tint them
         behind_lens = "eye_pupil" if pupil else "eye"
         arcs = eye_arcs_part(eye, pupil)
-        # eyelids in the eyelid color: the nose / ear color (faceexpression001: eyelid == earL_nose)
-        lids, morph_targets["lids"] = lids_part(eye, parts.get("nose") or parts.get("earL"), pupil)
+        # eyelids in the eyelid color: the nose / ear color (faceexpression001: eyelid == earL_nose).
+        # A face with lids drawn over its eyes (faceexpression002): the generated lids take their
+        # place, starting where they are and always shown, so they can blink, lift and slant
+        drawn = parts.get(DRAWN_LID_PART)
+        lids, morph_targets["lids"] = lids_part(
+            eye, parts.get("nose") or parts.get("earL"), pupil,
+            **({"rest": art_lid_rest(eye, drawn), "shapes": DRAWN_LID_SHAPES} if drawn else {}))
+        if drawn:
+            lids["hidden"] = False
+            fixed_opacity.add("lids")
+            ordered = [p for p in ordered if p["name"] != DRAWN_LID_PART]
+            report.pop(DRAWN_LID_PART, None)
         generated = [arcs, lids]
         ordered.insert(index_of(behind_lens), arcs)
         ordered.insert(index_of(behind_lens), lids)
@@ -476,6 +488,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         tongue, morph_targets["tongue"] = tongue_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None})
         ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), tongue)
         report["tongue"] = {"role": tongue["role"], "bone": "mouth"}
+        if "teeth" not in parts:  # a face drawn without teeth: upper teeth show when the mouth opens
+            teeth, morph_targets["teeth"] = teeth_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None})
+            ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == "tongue"), teeth)
+            report["teeth"] = {"role": teeth["role"], "bone": "mouth"}
         if "eye" in parts:
             # drool from the lower lip of the sagging (tired) mouth, in front of the mouth
             drool = drool_part(parts[MOUTH_PART], r, MOUTH_SHAPES["yawn"])
@@ -492,7 +508,12 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     rig.labels = labels
     rig.report = report
     rig.morph_targets.update(morph_targets)
+    rig.fixed_opacity = fixed_opacity
     rig.morph_follow["tongue"] = MOUTH_PART
+    if "teeth" in morph_targets:  # generated teeth (a face drawn without them) open with the mouth
+        rig.morph_follow["teeth"] = MOUTH_PART
+    if BROWS_PART in parts and "eye" in parts:
+        rig.morph_targets[BROWS_PART] = brow_targets(parts[BROWS_PART], r)
     if "eye_pupil" in parts:
         # each pupil resized in place (weight 1 = these factors)
         pupil_paths = load_svg_paths(ROOT / parts["eye_pupil"]["svg"])

@@ -135,7 +135,8 @@ def export_svg(rig, motion, canvas, bake_step=2):
     W, H = canvas
     body = []
     for part in reversed(rig.parts):  # back to front
-        if part.get("hidden") and part["name"] not in motion.opacity:
+        opacity = rig.opacity(motion, part["name"])
+        if part.get("hidden") and opacity is None:
             continue  # generated part this motion never shows
         paths = load_svg_paths(ROOT / part["svg"])
         skin = rig.skins.get(part["name"])
@@ -147,7 +148,7 @@ def export_svg(rig, motion, canvas, bake_step=2):
             markup = skinned_part(rig, motion, part, paths, baked, skin.base)
         else:
             markup = rigid_part(rig, motion, part, paths, skin.base if skin else part["bone"])
-        body.append(with_opacity(markup, motion.opacity.get(part["name"]), part.get("hidden"), motion))
+        body.append(with_opacity(markup, opacity, part.get("hidden"), motion))
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" '
            f'viewBox="0 0 {W} {H}" fill="none">' + "".join(body) + "</svg>")
     return apply_tints(svg, rig, motion)

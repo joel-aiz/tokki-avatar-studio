@@ -25,15 +25,67 @@ def subdivided_rest(paths):
     return rest, (*allv.min(axis=0), *allv.max(axis=0))
 
 
+MOUTH_REF_WIDTH = 46.3  # px: the faceexpression001 mouth bar; a narrower mouth opens as wide as it
+
+
+class MouthFrame:
+    """A mouth seen as a flat bar: (u, v) of each rest point, u -1..1 across, v 0..1 from the
+    top edge to the bottom one at its x. A flat bar (faceexpression001) is itself; a curved
+    mouth (faceexpression002's smile line) is read along its curve, so shapes map it as if flat.
+    y0, h: the flat bar's top and thickness."""
+
+    def __init__(self, rest):
+        allv = np.concatenate([s.reshape(-1, 2) for p in rest for s in p])
+        x0, _, x1, _ = (*allv.min(axis=0), *allv.max(axis=0))
+        self.cx, self.hw = (x0 + x1) / 2, max((x1 - x0) / 2, 1e-6)
+        outline = np.concatenate([s[:, 0] for p in rest for s in p])  # one closed shape (the lip line)
+        xs = np.linspace(x0, x1, 61)
+        a, b = outline, np.roll(outline, -1, axis=0)
+        top, bottom = [], []
+        for x in xs:
+            lo, hi = np.minimum(a[:, 0], b[:, 0]), np.maximum(a[:, 0], b[:, 0])
+            hit = (lo <= x + 1e-9) & (x - 1e-9 <= hi) & (hi > lo)
+            t = (x - a[hit, 0]) / (b[hit, 0] - a[hit, 0])
+            ys = a[hit, 1] + t * (b[hit, 1] - a[hit, 1])
+            top.append(ys.min() if len(ys) else np.nan)
+            bottom.append(ys.max() if len(ys) else np.nan)
+        top, bottom = np.array(top), np.array(bottom)
+        ok = ~np.isnan(top)
+        self.xs, self.top, self.bottom = xs[ok], top[ok], bottom[ok]
+        thick = self.bottom - self.top
+        middle = np.abs(self.xs - self.cx) <= 0.6 * self.hw
+        self.h = float(np.median(thick[middle])) if middle.any() else float(thick.max())
+        self.y0 = float(np.mean(((self.top + self.bottom) / 2)[middle])) - self.h / 2 if middle.any() \
+            else float(self.top.min())
+        self.width = 2 * self.hw
+
+    def uv(self, q):
+        """v from the mouth's middle line at x and its thickness h (not the thickness at x): a flat
+        bar reads as before, round ends included, and a curved one is straightened."""
+        u = np.clip((q[:, 0] - self.cx) / self.hw, -1, 1)
+        mid = np.interp(q[:, 0], self.xs, (self.top + self.bottom) / 2)
+        v = np.clip((q[:, 1] - (mid - self.h / 2)) / self.h, 0, 1)
+        return u, v
+
+    def sized(self, shape):
+        """The shape, as wide on a narrow mouth as on the reference bar when it opens."""
+        k = min(max(MOUTH_REF_WIDTH / self.width, 1.0), 1.35) if shape.depth > 0 else 1.0
+        if k == 1.0:
+            return shape
+        out = MouthShape.__new__(MouthShape)
+        out.__dict__.update(shape.__dict__, wt=shape.wt * k, wb=shape.wb * k)
+        return out
+
+
 def mouth_bend_target(paths, bend=7.0, width_scale=0.85):
     """Closed mouth arched like an upside-down U: corners drop by `bend` px
     (parabolic in x), the bar keeps its thickness. Used for frowns."""
-    rest, (x0, y0, x1, y1) = subdivided_rest(paths)
-    cx, hw = (x0 + x1) / 2, (x1 - x0) / 2
+    rest, _ = subdivided_rest(paths)
+    f = MouthFrame(rest)
 
     def field(q):
-        u = (q[:, 0] - cx) / hw
-        return np.stack([cx + (q[:, 0] - cx) * width_scale, q[:, 1] + bend * u * u], axis=1)
+        u, v = f.uv(q)
+        return np.stack([f.cx + (q[:, 0] - f.cx) * width_scale, f.y0 + v * f.h + bend * u * u], axis=1)
 
     target = [[field(s.reshape(-1, 2)).reshape(s.shape) for s in p] for p in rest]
     return rest, target
@@ -76,14 +128,14 @@ def mouth_bbox(paths):
 
 def mouth_shape_target(paths, shape):
     """(rest, target) for a MouthShape: per path, per subpath (N, 3, 2) arrays."""
-    rest, (x0, y0, x1, y1) = subdivided_rest(paths)
-    cx, hw, h = (x0 + x1) / 2, (x1 - x0) / 2, max(y1 - y0, 1e-6)
+    rest, _ = subdivided_rest(paths)
+    f = MouthFrame(rest)
+    shape = f.sized(shape)
 
     def field(q):
-        u = np.clip((q[:, 0] - cx) / hw, -1, 1)
-        v = np.clip((q[:, 1] - y0) / h, 0, 1)
-        x = cx + (q[:, 0] - cx) * (shape.wt + v * (shape.wb - shape.wt))
-        top, bottom = shape.edges(u, y0, h)
+        u, v = f.uv(q)
+        x = f.cx + u * f.hw * (shape.wt + v * (shape.wb - shape.wt))
+        top, bottom = shape.edges(u, f.y0, f.h)
         return np.stack([x, top + v * (bottom - top)], axis=1)
 
     return rest, [[field(s.reshape(-1, 2)).reshape(s.shape) for s in p] for p in rest]
@@ -102,12 +154,14 @@ def tongue_points(paths, shape):
     `shape.tongue` of the opening tall. Every shape gives the same number of
     points, so they blend; shapes without a tongue give the rest (a speck at
     the middle of the bar's bottom edge)."""
-    x0, y0, x1, y1 = mouth_bbox(paths)
-    cx, hw, h = (x0 + x1) / 2, (x1 - x0) / 2, y1 - y0
+    f = MouthFrame(subdivided_rest(paths)[0])
+    cx, hw, y0, h = f.cx, f.hw, f.y0, f.h
+    y1 = y0 + h
     us = np.linspace(-TONGUE_SPAN, TONGUE_SPAN, TONGUE_POINTS)
     if shape is None or shape.tongue <= 0:
         speck = np.linspace(-0.05, 0.05, TONGUE_POINTS)
         return [(cx + s, y1 - 0.02) for s in speck] + [(cx + s, y1 - 0.04) for s in speck[::-1]]
+    shape = f.sized(shape)
     top0, bottom0 = shape.edges(np.array(0.0), y0, h)
     height = shape.tongue * float(bottom0 - top0)
     _, bottom = shape.edges(us, y0, h)
@@ -118,6 +172,31 @@ def tongue_points(paths, shape):
     # path parser and the shapes would no longer have the same points
     upper = [(x, y - 0.6 - max(height * d, 0.3)) for x, y, d in zip(xs, bottom, dome)]
     return lower + upper[::-1]
+
+
+TEETH_SPAN, TEETH_POINTS = 0.3, 9  # the upper teeth's half width (fraction of the mouth top), points per edge
+
+
+def teeth_points(paths, shape):
+    """Upper teeth for a face drawn without them: two rounded teeth hanging from the middle of
+    the open mouth's top edge, a fifth of the opening tall. Every shape gives the same points;
+    a closed shape gives a speck under the middle of the bar's top edge."""
+    f = MouthFrame(subdivided_rest(paths)[0])
+    us = np.linspace(-TEETH_SPAN, TEETH_SPAN, TEETH_POINTS)
+    if shape is None or shape.depth <= 0:
+        speck = np.linspace(-0.05, 0.05, TEETH_POINTS)
+        return [(f.cx + s, f.y0 + 0.02) for s in speck] + [(f.cx + s, f.y0 + 0.04) for s in speck[::-1]]
+    shape = f.sized(shape)
+    top, bottom = shape.edges(us, f.y0, f.h)
+    mid_top, mid_bottom = shape.edges(np.array(0.0), f.y0, f.h)
+    tall = min(0.24 * float(mid_bottom - mid_top), 0.2 * f.hw * shape.wt * 2)
+    xs = f.cx + us * f.hw * shape.wt
+    upper = [(x, y - 0.4) for x, y in zip(xs, top)]  # a hair into the lip: no gap
+    # two teeth: round bottoms either side of a notch in the middle
+    k = np.abs(us) / TEETH_SPAN  # 0 middle .. 1 ends
+    lobe = np.sqrt(np.clip(1 - (2 * k - 1) ** 2, 0, None))  # a round bottom per tooth
+    lower = [(x, y + max(tall * (0.35 + 0.65 * l), 0.3)) for x, y, l in zip(xs, top, lobe)]
+    return upper + lower[::-1]
 
 
 def blend(rest, target, w):

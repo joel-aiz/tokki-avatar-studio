@@ -123,7 +123,7 @@ def needs_motion(rig, part, motion, static_layer):
     """Does the motion change this part beyond moving it with its bone?
     static_layer: the part's layer in the static fragment (None: hidden at rest)."""
     name = part["name"]
-    if name in motion.opacity:
+    if rig.opacity(motion, name) is not None:
         return True
     if motion.morphs.get(name) or motion.morphs.get(rig.morph_follow.get(name)):
         return True

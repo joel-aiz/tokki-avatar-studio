@@ -129,7 +129,8 @@ def export_lottie(rig, motion, canvas, bake_step=2, only=None):
     for ind, part in enumerate(rig.parts, start=1):  # front-to-back == Lottie order
         if only is not None and part["name"] not in only:
             continue
-        if part.get("hidden") and part["name"] not in motion.opacity:
+        opacity = rig.opacity(motion, part["name"])
+        if part.get("hidden") and opacity is None:
             continue  # generated part this motion never shows
         paths = load_svg_paths(ROOT / part["svg"])
         layer = {"ddd": 0, "ind": ind, "ty": 4, "nm": part["name"], "sr": 1, "ao": 0,
@@ -150,7 +151,6 @@ def export_lottie(rig, motion, canvas, bake_step=2, only=None):
             layer["ks"] = layer_transform(p=(part["x"], part["y"]))
             layer["shapes"] = static_groups(paths, part["id"])
             layer["parent"] = bone_ind[skin.base if skin else part["bone"]]
-        opacity = motion.opacity.get(part["name"])
         if opacity is not None or part.get("hidden"):
             layer["ks"]["o"] = track_prop(opacity, 1, lambda v: [v], 0)
         layers.append(layer)

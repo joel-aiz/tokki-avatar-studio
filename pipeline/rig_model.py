@@ -122,6 +122,11 @@ class Rig:
         self.morph_targets = {}                   # part name -> {target name: (rest, target)}
         self.morph_follow = {}                    # part name -> part whose morph tracks it reuses
         self.color_roles = {}                     # role name -> fill hex found in the parts
+        self.fixed_opacity = set()                # parts always shown: the motions' opacity does not apply
+
+    def opacity(self, motion, part_name):
+        """The motion's opacity track for a part (None: none, or the part ignores it)."""
+        return None if part_name in self.fixed_opacity else motion.opacity.get(part_name)
 
     def chain(self, bone_name):
         """Bones from root down to bone_name."""

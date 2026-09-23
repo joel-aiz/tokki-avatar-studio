@@ -15,6 +15,9 @@ SELECTIONS = {
     "outfit": {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top002",
                "bottom": "bottom001", "shoes": "shoes001", "socks": "socks004", "bddeco": "item002",
                "faceitem": "faceitem005", "facedeco": "facedeco001"},
+    # 인상 2: lids and brows drawn in the face, a curved mouth without teeth
+    "face2": {"faceexpression": "faceexpression002-01", "hair": "hair028", "setup": "setup001",
+              "facedeco": "facedeco001"},
 }
 MOTIONS = list(catalog_rig.all_motions())
 
