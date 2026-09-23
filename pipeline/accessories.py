@@ -22,7 +22,12 @@ pivot found from the parts' shape (PIVOTS) and hangs on the bone of the item's o
 SLOT_PARENT). The bone's tracks (tracks) repeat every PERIOD frames, which every motion's length
 is a multiple of; catalog_rig keeps them apart from the motions' (_tracks/_accessory.json) and
 compose() uses them for any acc_* bone a motion does not move itself.
+
+"tailsway" takes no settings ({}) and makes no bone: a back item's tail (a bending chain, tail0 /
+tail1) sways on its own over whatever bend the motion gives it. The tail is baked into the item's
+motion fragments, so catalog_rig adds the sway to the motion before baking (with_tail_sway).
 """
+import dataclasses
 import json
 import math
 import os
@@ -48,6 +53,8 @@ RAIN_KINDS = tuple(f"rain_{n}" for n in range(1, RAINDROPS + 1))
 DRIPS = 3
 DRIP_KINDS = tuple(f"drip_{n}" for n in range(1, DRIPS + 1))
 TWINKLE_KINDS = tuple(f"twinkle_{n}" for n in range(1, 5))
+TRACK_KINDS = ("tailsway",)  # no parts, no bone: tracks added to the item's own bones (a tail's chain)
+TAIL_SWAY = {"tail0": (3, 0), "tail1": (5, 4)}  # bone: (degrees each way, frames behind): the tip lags
 # rule -> the kinds of its shapes
 GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_KINDS,
              "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS, "drip": DRIP_KINDS}
@@ -108,6 +115,10 @@ def errors(config, catalog):
         layers = {l.layer_key: flatten(l.svg.read_text(), 1.0)[0] for l in catalog.item_layers(slot, item)}
         drawn = set(parts) - set(GENERATED)
         for kind, rule in parts.items():
+            if kind in TRACK_KINDS:
+                if rule or slot != "bditem":
+                    msgs.append(f"{item}.{kind}: takes no settings ({{}}) and is for back items (bditem) only")
+                continue
             if kind in GENERATED:
                 if "around" in rule and rule["around"] not in drawn:
                     msgs.append(f"{item}.{kind}: around must be another kind of the item")
@@ -324,7 +335,8 @@ def split(paths, rules, layer_key, mid_x=MID_X, hands=None):
         chain = set(p.get("ids") or [])
         pending = [p]
         for kind, rule in rules.items():
-            if kind in GENERATED or rule.get("layer", layer_key) != layer_key or not chain & set(rule["ids"]):
+            if kind in GENERATED or kind in TRACK_KINDS or rule.get("layer", layer_key) != layer_key \
+                    or not chain & set(rule["ids"]):
                 continue
             if "piece" in rule:  # the n-th shape of the element from the left (counted in the whole element)
                 whole = subpaths(p)
@@ -551,3 +563,25 @@ def accessory_motion(frames):
     """The secondary motions as a Motion of bone tracks, with opacity per bone (not per part as in
     other motions; catalog_rig stores it apart as boneOpacity)."""
     return Motion("accessory", 30, frames, bones=tracks(frames), opacity=opacity(frames))
+
+
+def tail_sway(frames):
+    """{tail0, tail1: Track of degrees}: a tail swaying to and fro once a PERIOD, the tip lagging."""
+    return {bone: Track.sampled(lambda t, a=a, lag=lag: a * math.sin(2 * math.pi * (t - lag) / PERIOD), frames, 1)
+            for bone, (a, lag) in TAIL_SWAY.items()}
+
+
+def tail_sway_motion(frames):
+    """The tail sway as a Motion (for its hash)."""
+    return Motion("tailsway", 30, frames, bones={b: BoneMotion(rotate=t) for b, t in tail_sway(frames).items()})
+
+
+def with_tail_sway(motion):
+    """A copy of the motion with the tail sway added to its tail bones' turn (the motion is not changed)."""
+    bones = dict(motion.bones)
+    for bone, sway in tail_sway(motion.frames).items():
+        old = bones.get(bone) or BoneMotion()
+        turn = Track.sampled(lambda t, base=old.rotate, s=sway: (float(base.value(t)) if base else 0.0)
+                             + float(s.value(t)), motion.frames, 1)
+        bones[bone] = BoneMotion(translate=old.translate, rotate=turn, scale=old.scale)
+    return dataclasses.replace(motion, bones=bones)

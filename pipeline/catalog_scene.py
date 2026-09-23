@@ -142,6 +142,7 @@ def write_scene(layers, out_dir, colors=None, extra=None):
     back_to_front, notes = [], {}
     acc_rules = accessories.load()
     for layer in layers:
+        rules = None
         paths, _, _, layer_notes = flatten(layer.svg.read_text(), SCALE)
         if layer_notes:
             notes[f"{layer.slot}/{layer.item}/{layer.layer_key}"] = layer_notes
@@ -151,8 +152,8 @@ def write_scene(layers, out_dir, colors=None, extra=None):
         spec = SPLITS.get("face" if layer.layer_key == "face" else layer.layer_key)
         if spec:
             groups = [(n, ps, {}) for n, ps in split_paths(paths, spec).items()]
-        elif layer.item in acc_rules:  # an accessory with moving parts (accessories.py)
-            rules = acc_rules[layer.item]
+        elif rules := {k: r for k, r in acc_rules.get(layer.item, {}).items() if k not in accessories.TRACK_KINDS}:
+            # an accessory with moving parts (accessories.py); a tail sway alone splits nothing
             groups = []
             for n, kind, ps in accessories.split(paths, rules, layer.layer_key, hands=HANDS):
                 hands = kind is None and layer.layer_key in HAND_ITEM_KEYS and split_by_hand(ps)
@@ -171,7 +172,7 @@ def write_scene(layers, out_dir, colors=None, extra=None):
             groups = [(layer.layer_key, paths, {})]
         # a file's later paths are in front: keep document order back to front
         # (accessories.split already returns its runs in drawing order, with subpaths not in `paths`)
-        ordered = groups if layer.item in acc_rules else sorted(groups, key=lambda g: paths.index(g[1][0]))
+        ordered = groups if rules else sorted(groups, key=lambda g: paths.index(g[1][0]))
         for name, ps, fields in ordered:
             back_to_front.append((name, layer, ps, fields))
 

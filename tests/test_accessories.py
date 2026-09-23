@@ -10,7 +10,7 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 50
+    assert len(config) == 55
     assert acc.errors(config, catalog) == []
 
 
@@ -155,3 +155,32 @@ def test_the_fan_rocks_a_little():
     m = acc.accessory_motion(30)
     assert max(abs(float(m.bones["acc_fan"].rotate.value(t))) for t in range(31)) == pytest.approx(5, abs=0.05)
     assert acc.PIVOTS["fan"] == "parent"  # from the hand holding it
+
+
+def test_tail_sway_is_added_to_the_motions_tail_bend():
+    import motions as motion_defs
+    m = motion_defs.idle()
+    before = [float(m.bones["tail0"].rotate.value(t)) for t in range(0, 91, 5)]
+    swayed = acc.with_tail_sway(m)
+    sway = acc.tail_sway(m.frames)
+    for bone in ("tail0", "tail1"):
+        for t in (0, 7, 22, 45):
+            assert float(swayed.bones[bone].rotate.value(t)) == pytest.approx(
+                float(m.bones[bone].rotate.value(t)) + float(sway[bone].value(t)), abs=1e-6), (bone, t)
+    assert swayed.bones["head"] is m.bones["head"]  # the rest as it was
+    assert [float(m.bones["tail0"].rotate.value(t)) for t in range(0, 91, 5)] == before  # the motion untouched
+    assert max(abs(float(sway["tail0"].value(t))) for t in range(31)) == pytest.approx(3, abs=0.05)
+    assert max(abs(float(sway["tail1"].value(t))) for t in range(31)) == pytest.approx(5, abs=0.05)
+    for bone, track in sway.items():
+        assert float(track.value(0)) == pytest.approx(float(track.value(90))), bone  # loops
+
+
+def test_tail_sway_takes_no_settings_and_is_for_back_items(catalog):
+    assert acc.errors({"backitem019": {"tailsway": {}}}, catalog) == []
+    bad = {"backitem019": {"tailsway": {"ids": ["x"]}}, "headitem012": {"tailsway": {}}}
+    assert len(acc.errors(bad, catalog)) == 2
+
+
+def test_split_leaves_a_tail_sway_item_whole():
+    ps = [PATH(["tail"], "M0 0L1 1")]
+    assert acc.split(ps, {"tailsway": {}}, "back_bditem") == [("back_bditem", None, ps)]

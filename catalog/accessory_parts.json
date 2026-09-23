@@ -51,5 +51,10 @@
  "item028": {"bubble": {"layer": "front_bddeco"}},
  "item029": {"bubble": {"layer": "front_bddeco"}},
  "item009": {"slash": {"ids": ["item009"]}},
- "item012": {"sparkle": {"layer": "front_bddeco"}}
+ "item012": {"sparkle": {"layer": "front_bddeco"}},
+ "backitem002": {"tailsway": {}},
+ "backitem018": {"tailsway": {}},
+ "backitem019": {"tailsway": {}},
+ "backitem020": {"tailsway": {}},
+ "backitem021": {"tailsway": {}}
 }

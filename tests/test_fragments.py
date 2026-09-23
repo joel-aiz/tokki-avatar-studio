@@ -263,3 +263,20 @@ def test_back_items_hang_their_accessories_on_root(item_rigs):
     _, rig, _, owned = item_rigs("bditem", "backitem006")
     assert {rig.report[n]["bone"] for n in owned} == {"acc_wiggle"}  # the knot in front too
     assert rig.bones["acc_wiggle"].parent == "root"
+
+
+def test_swaying_tails_are_still_bending_tails(item_rigs):
+    for item in ("backitem002", "backitem018", "backitem019", "backitem020", "backitem021"):
+        _, rig, _, owned = item_rigs("bditem", item)
+        assert {rig.report[n]["role"] for n in owned} == {"appendage"}, item  # no accessory part split off
+
+
+def test_the_sway_changes_the_baked_tail(item_rigs):
+    import json
+    import accessories
+    from export_lottie import export_lottie
+    _, rig, canvas, owned = item_rigs("bditem", "backitem019")
+    m = motion_defs.idle()
+    plain = export_lottie(rig, m, canvas, 2, only=set(owned))
+    swayed = export_lottie(rig, accessories.with_tail_sway(m), canvas, 2, only=set(owned))
+    assert json.dumps(plain["layers"]) != json.dumps(swayed["layers"])
