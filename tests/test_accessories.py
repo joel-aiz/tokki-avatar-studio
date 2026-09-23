@@ -56,6 +56,7 @@ def test_pivots():
 
 ONCE = {"ear_L", "ear_R"}  # once per motion, not every 30 frames
 STREAM = set(acc.BUBBLE_KINDS + acc.RAIN_KINDS + acc.STEAM_KINDS)  # a steady stream: some are on their way at frame 0
+HIDDEN_AT_0 = set(acc.GLINT_KINDS)  # out of sight at frame 0 (opacity 0): where it waits does not matter
 
 
 def test_tracks_loop_every_30_frames_and_start_at_rest():
@@ -70,7 +71,7 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
             track = getattr(bm, prop)
             if track is None:
                 continue
-            if kind not in STREAM:
+            if kind not in STREAM | HIDDEN_AT_0:
                 assert np.allclose(track.value(0), rest), (name, prop)
             for t in (30, 60, 90, 120) if kind not in ONCE else (45, 60, 90, 120):
                 if kind in ONCE:
@@ -114,3 +115,18 @@ def test_stars_turn_only_a_little():
     for k in acc.TWINKLE_KINDS:
         turn = max(abs(float(m.bones[f"acc_{k}"].rotate.value(t))) for t in range(31))
         assert turn == pytest.approx(acc.TWINKLE_TURN) and acc.TWINKLE_TURN == 3
+
+
+def test_the_glint_sweeps_slowly_one_way_and_comes_back_unseen():
+    m = acc.accessory_motion(30)
+    x = [float(m.bones["acc_glint_1"].translate.value(t)[0]) for t in range(31)]
+    o = [float(m.opacity["acc_glint_1"].value(t)) for t in range(31)]
+    assert x[:25] == sorted(x[:25])  # one way over 24 frames
+    assert x[0] == pytest.approx(-acc.GLINT_TRAVEL) and x[24] == pytest.approx(acc.GLINT_TRAVEL)
+    assert o[12] == 100 and all(v == 0 for v in o[24:])  # seen on the way, not on the way back
+
+
+def test_bubbles_come_in_bursts():
+    m = acc.accessory_motion(30)
+    seen = [t for t in range(30) if any(m.opacity[f"acc_{k}"].value(t) > 0 for k in acc.BUBBLE_KINDS)]
+    assert seen[0] <= 1 and max(seen) <= 23  # a burst, then a rest until the next period

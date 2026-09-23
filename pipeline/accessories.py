@@ -72,6 +72,7 @@ BUBBLE_FILL, BUBBLE_EDGE = "#D6F0FF", "#FFFFFF"
 # the glint: a white capsule on a line, travelling GLINT_TRAVEL either way of its middle (faceitem012's
 # line is 157 px long: the tracks are shared by every item, so the travel is set for it)
 GLINT_WIDTH, GLINT_TRAVEL = 20, 62
+GLINT_PASS = 24  # frames the glint takes across (seen); the rest of the period it goes back unseen
 POWER_COLOR, POWER_HEIGHT, POWER_STROKE = "#FFFFFF", 11, 2  # seven-segment digits
 RAIN_COLOR, RAIN_LENGTH, RAIN_FALL, RAIN_WIDTH = "#8FD3FF", 22, 40, 3.5
 RAIN_XS = (0.16, 0.34, 0.62, 0.8, 0.92)  # across the canopy (0 left .. 1 right), clear of the tip
@@ -391,13 +392,12 @@ def tracks(frames):
            for k, o in zip(RIPPLE_KINDS, RIPPLE_STARTS)},
         # a light swish from the hand: raised back, brought down past rest, settling (the blade left of the hand)
         "acc_slash": BoneMotion(rotate=_repeat([(0, 0), (7, 10), (12, -12), (18, -8), (24, 0), (30, 0)], frames)),
-        # bubbles: a steady stream, each floats up and away from the muzzle, growing, and pops
+        # bubbles: a burst, each floats up and away from the muzzle, growing, and pops; then a rest
         **{f"acc_{k}": BoneMotion(translate=Track.sampled(lambda t, o=o: _bubble(t, o)[0], frames, 1),
                                   scale=Track.sampled(lambda t, o=o: _bubble(t, o)[1], frames, 1))
            for k, o in zip(BUBBLE_KINDS, BUBBLE_STARTS)},
-        # the glint slides along the line and back, once a second
-        "acc_glint_1": BoneMotion(translate=Track.sampled(
-            lambda t: [GLINT_TRAVEL * math.sin(2 * math.pi * t / PERIOD), 0], frames, 1)),
+        # the glint sweeps slowly across the line, then goes back unseen (opacity), once a second
+        "acc_glint_1": BoneMotion(translate=Track.sampled(lambda t: [_glint_x(t), 0], frames, 1)),
         # stars twinkling in turn: a dip, a flare with a little turn, back
         **{f"acc_{k}": BoneMotion(scale=_repeat(([(0, [100, 100])] if o else []) + [
             (o, [100, 100]), (o + 3, [70, 70]), (o + 6, [118, 118]), (o + 10, [100, 100]), (30, [100, 100])], frames),
@@ -428,7 +428,7 @@ def tracks(frames):
 
 
 RIPPLE_LIFE, RIPPLE_STARTS = 14, (0, 15)
-BUBBLE_LIFE, BUBBLE_STARTS = 22, (0, 7, 15, 22)
+BUBBLE_LIFE, BUBBLE_STARTS = 14, (0, 3, 6, 9)  # all out by frame 23, then a rest to the period's end
 TWINKLE_STARTS, TWINKLE_TURN = (0, 15, 7, 20), 3  # degrees: a hint of a turn, not a spin
 STEAM_STARTS = (0, 15)
 
@@ -468,11 +468,19 @@ def _bubble(t, start):
     u = ((t - start) % PERIOD) / BUBBLE_LIFE
     if u >= 1:
         return [0, 0], [30, 30], 0
-    x = -36 * u + 3 * math.sin(3 * math.pi * u)
-    y = 8 * u - 42 * u * u
+    x = -23 * u + 2 * math.sin(3 * math.pi * u)
+    y = 5 * u - 27 * u * u
     s = 30 + 70 * min(u / 0.3, 1) + (15 if u > 0.92 else 0)
     o = 90 * min(u / 0.12, 1) * (1 if u < 0.9 else max(0.0, (1 - u) / 0.1))
     return [x, y], [s, s], o
+
+
+def _glint_x(t):
+    """Where the glint is along its line at frame t: eased across in GLINT_PASS frames, straight back."""
+    p = t % PERIOD
+    if p <= GLINT_PASS:
+        return -GLINT_TRAVEL * math.cos(math.pi * p / GLINT_PASS)
+    return GLINT_TRAVEL - 2 * GLINT_TRAVEL * (p - GLINT_PASS) / (PERIOD - GLINT_PASS)
 
 
 def opacity(frames):
@@ -482,6 +490,7 @@ def opacity(frames):
                for k, o in zip(RIPPLE_KINDS, RIPPLE_STARTS)},
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _bubble(t, o)[2], frames, 1)
                for k, o in zip(BUBBLE_KINDS, BUBBLE_STARTS)},
+            "acc_glint_1": _repeat([(0, 0), (3, 100), (GLINT_PASS - 3, 100), (GLINT_PASS, 0), (30, 0)], frames),
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _rain(t, o)[1], frames, 1) for k, o in zip(RAIN_KINDS, RAIN_STARTS)},
             **{f"acc_{k}": _power(n, frames) for n, k in enumerate(POWER_KINDS, 1)},
             # a puff shows, then thins out as it rises
