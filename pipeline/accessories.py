@@ -113,7 +113,8 @@ FAN_SWAY = 5  # degrees each way: a fan waved gently from the hand
 SHAKE_TURN = 8  # degrees each way: a sword shaken up and down
 BILLOW = (3, 1.5)  # % wider, % shorter: a cape filling with wind
 SLOSH = (3.5, 1)  # degrees: the swing once a second, a ripple twice a second
-SNIFF = [110, 93]  # % a sniffing nose flares to: wider, flatter
+SNIFF = (18, 12, 2.5)  # a sniff at its height: % wider, % flatter, px lifted
+SNIFF_STARTS, SNIFF_LIFE = (1, 10), 7  # frames: two sniffs a second, each swelling and settling over 7
 # a TV's antenna tuned: (frame, degrees the right rod turns in), held between the clicks
 ANTENNA_KEYS = ((0, 0), (4, 0), (7, 6), (12, 6), (15, 12), (22, 12), (26, 0), (30, 0))
 # the signal comes in while they hold: the inner arc at each hold, the outer one too at the last
@@ -608,9 +609,10 @@ def tracks(frames):
         # holding between, at an even speed, then back at once, once a second; the left one stays put
         "acc_antenna_L": BoneMotion(),
         "acc_antenna_R": BoneMotion(rotate=_repeat([(t, -v) for t, v in ANTENNA_KEYS], frames)),
-        # a nose sniffing: two quick flares, wider and flatter, then a rest, once a second
-        "acc_sniff": BoneMotion(scale=_repeat([(0, [100, 100]), (2, SNIFF), (4, [100, 100]), (6, SNIFF),
-                                               (8, [100, 100]), (30, [100, 100])], frames)),
+        # a nose sniffing: two flares, wider, flatter and lifted a little, then a rest, once a second
+        "acc_sniff": BoneMotion(
+            scale=Track.sampled(lambda t: [100 + SNIFF[0] * _sniff(t), 100 - SNIFF[1] * _sniff(t)], frames, 1),
+            translate=Track.sampled(lambda t: [0, -SNIFF[2] * _sniff(t)], frames, 1)),
         # the signal arcs only show and hide (opacity)
         **{f"acc_{k}": BoneMotion() for k in SIGNAL_L_KINDS + SIGNAL_R_KINDS},
         # a dark band rolling slowly up the screen, once a motion
@@ -716,6 +718,13 @@ def _flame(t, phase):
     if t <= FLAME_OUT:
         return 100 * (FLAME_OUT - t) / (FLAME_OUT - FLAME_BURN)
     return 0
+
+
+def _sniff(t):
+    """How far into a sniff the nose is at frame t: 0 at rest, 1 at its height; smooth."""
+    p = t % PERIOD
+    return max((math.sin(math.pi * (p - s) / SNIFF_LIFE) ** 2 if 0 <= p - s <= SNIFF_LIFE else 0)
+               for s in SNIFF_STARTS)
 
 
 def _pulse(t, start):

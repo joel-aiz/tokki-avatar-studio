@@ -304,9 +304,13 @@ def test_the_nose_sniffs_twice_then_rests():
     width = [float(m.bones["acc_sniff"].scale.value(t)[0]) for t in range(31)]
     height = [float(m.bones["acc_sniff"].scale.value(t)[1]) for t in range(31)]
     peaks = [t for t in range(1, 30) if width[t] > width[t - 1] and width[t] >= width[t + 1]]
-    assert len(peaks) == 2 and peaks[1] - peaks[0] <= 5  # two quick sniffs
-    assert all(w == 100 for w in width[peaks[1] + 3:])  # then still for the rest of the second
-    assert all(h <= 100 for h in height) and min(height) < 96  # flaring wider, flatter
+    assert len(peaks) == 2 and 6 <= peaks[1] - peaks[0] <= 12  # two sniffs, unhurried
+    start = next(t for t in range(30) if width[t] > 100)
+    assert peaks[0] - start >= 2  # each swells over a few frames, not in a blink
+    assert all(w == pytest.approx(100) for w in width[peaks[1] + 4:])  # then still for the rest of the second
+    assert max(width) >= 115 and min(height) <= 90  # flaring clearly wider, flatter
+    lift = [float(m.bones["acc_sniff"].translate.value(t)[1]) for t in range(31)]
+    assert min(lift) < -2 and lift[0] == 0  # the nose lifts a little as it sniffs
 
 
 def test_tail_sway_is_added_to_the_motions_tail_bend():
