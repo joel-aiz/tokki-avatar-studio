@@ -266,13 +266,14 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             attach_mask |= masks[name]  # a special item's body: where its tail is attached
 
     # an item held in the hand is one piece: when any of its parts is a hand prop, its parts drawn
-    # behind the body (a stick's back half) are props too, not a bending tail or an outfit
+    # behind the body (a stick's back half) are props too, not a bending tail. A part lying over the
+    # body (an outfit) stays skinned to it: that skin is what draws it
     held = {}  # (slot, item) -> names of its hand props
     for name, part in parts.items():
         if part["role"] == "prop" and part["bone"] is None and part.get("item"):
             held.setdefault((part.get("slot"), part["item"]), []).append(name)
     for name, part in parts.items():
-        if (part.get("slot"), part.get("item")) in held and part["role"] in ("appendage", "outfit"):
+        if (part.get("slot"), part.get("item")) in held and part["role"] == "appendage":
             part["role"], part["bone"] = "prop", None
 
     props_per_hand = {}

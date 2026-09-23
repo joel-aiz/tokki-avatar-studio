@@ -247,6 +247,14 @@ def test_a_held_item_is_one_piece(item_rigs):
     assert rig.bones["acc_spin"].parent == stick  # the candy turns on the stick's bone
 
 
+def test_a_held_item_keeps_the_parts_skinned_to_the_body(item_rigs):
+    # the mouse doll's left half lies over the body (an outfit, skinned to it): the held-item rule
+    # leaves it so, and does not report it on the other hand's prop bone
+    _, rig, _, owned = item_rigs("bddeco", "Item031")
+    assert "front_bddeco_L" in rig.skins
+    assert rig.report["front_bddeco_L"] == {"role": "outfit", "bone": "root"}
+
+
 def test_gloves_still_get_a_bone_per_hand(item_rigs):
     _, rig, _, owned = item_rigs("bddeco", "item019")  # claw gloves: a paw on each hand
     assert {rig.report[n]["bone"] for n in owned} == {"prop_L", "prop_R"}
