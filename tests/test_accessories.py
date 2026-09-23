@@ -10,7 +10,8 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 57
+    assert len(config) == 56
+    assert "headwear010" not in config  # the pom-pom hat keeps still
     assert acc.errors(config, catalog) == []
 
 
