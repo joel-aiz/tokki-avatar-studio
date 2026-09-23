@@ -184,23 +184,32 @@ def worker():
         if not job:
             continue
         job.update(state="running", started=time.time(), message="시작")
+        action = "삭제" if job["action"] == "delete" else "생성"
+        print(f"[job {job_id}] {action} 시작: {job['label']} ({len(job['items'])}개 아이템)", flush=True)
 
         def progress(done, total, message):
             job.update(done=done, total=total, message=message)
             job["log"] = (job["log"] + [message])[-LOG_LINES:]
+            print(f"[job {job_id}] {done}/{total} {message}", flush=True)
 
         try:
             if job["action"] == "delete":
                 removed = catalog_rig.delete([tuple(i) for i in job["items"]], job["motions"], progress)
                 job.update(state="done", finished=time.time(), message=f"삭제 완료 (파일 {removed}개)")
+                print(f"[job {job_id}] 삭제 완료: 파일 {removed}개 "
+                      f"({time.time() - job['started']:.1f}s)", flush=True)
                 continue
             failures = run_generate(job, progress)
             job["failures"] = failures
             job.update(state="done", finished=time.time(),
                        message="완료" if not failures else f"완료 (실패 {len(failures)}개)")
+            print(f"[job {job_id}] 완료: 실패 {len(failures)}개 "
+                  f"({time.time() - job['started']:.1f}s)", flush=True)
         except Exception as e:  # noqa: BLE001 - report to the page
             job.update(state="failed", finished=time.time(), message=f"실패: {e}")
             job["log"].append(traceback.format_exc(limit=5))
+            print(f"[job {job_id}] 실패: {e}", flush=True)
+            traceback.print_exc()
 
 
 def run_generate(job, progress):
