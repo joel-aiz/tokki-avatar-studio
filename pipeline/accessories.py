@@ -1,8 +1,7 @@
 """Accessory secondary motion: parts of an item that move on their own (wings flapping,
 an animal hood's ears flicking, a wand swung with sparkles around it, nunchaku whirling, a bat
 tapped on the other hand, ripples off a glove, soap bubbles out of a toy gun, a sword swished,
-claw marks by a paw, a glint along goggles, a scouter's power reading, a halo spinning, stars
-twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling,
+a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling,
 flies buzzing, steam rising), over whatever motion plays.
 
 catalog/accessory_parts.json names, per item, the SVG elements of each moving part:
@@ -12,7 +11,7 @@ catalog/accessory_parts.json names, per item, the SVG elements of each moving pa
   layer  only in this layer (an item with several)
   hand   "L" / "R": the part is held in this hand (its bone hangs on a prop bone there)
   piece  n: only the n-th subpath of the element, counted from the left (one element, several shapes)
-"sparkle", "ripple", "bubble", "scratch", "glint", "power" and "rain" are not drawn in the item (GENERATED): {"layer": <layerKey>}
+"sparkle", "ripple", "bubble", "glint", "power" and "rain" are not drawn in the item (GENERATED): {"layer": <layerKey>}
 adds shapes around the far end of the layer's paths, far from the hand holding them or, with
 "from": [ids], from those paths; with "of": [ids], of those paths only; with "around": <kind>, of
 that kind's paths only, on bones hanging on acc_<around>. Each shape is on its own bone
@@ -41,27 +40,27 @@ SPARKLES, RIPPLES, BUBBLES = 3, 2, 4
 SPARKLE_KINDS = tuple(f"sparkle_{n}" for n in range(1, SPARKLES + 1))
 RIPPLE_KINDS = tuple(f"ripple_{n}" for n in range(1, RIPPLES + 1))
 BUBBLE_KINDS = tuple(f"bubble_{n}" for n in range(1, BUBBLES + 1))
-SCRATCH_KINDS, GLINT_KINDS = ("scratch_1",), ("glint_1",)
+GLINT_KINDS = ("glint_1",)
 POWER_READINGS = ("5", "82", "530", "4800", "9000")  # a scouter counting up
 POWER_KINDS = tuple(f"power_{n}" for n in range(1, len(POWER_READINGS) + 1))
 RAINDROPS = 5
 RAIN_KINDS = tuple(f"rain_{n}" for n in range(1, RAINDROPS + 1))
 TWINKLE_KINDS = tuple(f"twinkle_{n}" for n in range(1, 5))
 # rule -> the kinds of its shapes
-GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_KINDS, "scratch": SCRATCH_KINDS,
+GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_KINDS,
              "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS}
 BUZZ_KINDS, STEAM_KINDS = ("buzz_1", "buzz_2"), ("steam_1", "steam_2")
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash",
-         "spin_y", "sway", "float", "jelly", "wiggle") + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + SCRATCH_KINDS + GLINT_KINDS + POWER_KINDS \
-    + RAIN_KINDS + TWINKLE_KINDS
+         "sway", "float", "jelly", "wiggle") + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
+    + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
 # the part's point nearest it (nunchaku whirled where the chain meets the stick held)
 PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bottom",
           "spin": "center", "flash": "center", "flicker": "bottom", "swing": "parent",
           "whirl": "near_parent", "tap": "parent", "slash": "parent",
-          "spin_y": "center", "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center",
+          "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center",
           **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS},
-          **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + SCRATCH_KINDS + GLINT_KINDS
+          **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + GLINT_KINDS
              + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS}}
 SPARKLE_FILL = "#FFE45C"
 # sparkles around the far end: (angle from the outward direction in degrees, distance, size) in canvas px
@@ -70,7 +69,6 @@ RIPPLE_STROKE, RIPPLE_RADIUS, RIPPLE_WIDTH = "#FFFFFF", 26, 3
 # bubbles out of the muzzle: (dx, dy, radius) each, canvas px
 BUBBLE_SPOTS = ((0, 0, 9), (-3, 4, 6.5), (2, -3, 11), (-2, -2, 7.5))
 BUBBLE_FILL, BUBBLE_EDGE = "#D6F0FF", "#FFFFFF"
-SCRATCH_STROKE, SCRATCH_WIDTH, SCRATCH_LENGTH, SCRATCH_GAP = "#FFFFFF", 4.5, 38, 10
 # the glint: a white capsule on a line, travelling GLINT_TRAVEL either way of its middle (faceitem012's
 # line is 157 px long: the tracks are shared by every item, so the travel is set for it)
 GLINT_WIDTH, GLINT_TRAVEL = 20, 62
@@ -209,27 +207,6 @@ def bubble_paths(paths, hands, origin_paths=None):
     return out
 
 
-def scratch_paths(paths, hands, origin_paths=None):
-    """Three claw marks beside the far end of `paths` (a paw), on its outer side (away from the body)."""
-    far, inward = _far_end(paths, hands, origin_paths)
-    out_dir = -inward
-    side = np.array([-out_dir[1], out_dir[0]])
-    if np.sign(side[0]) != np.sign(far[0] - MID_X):
-        side = -side
-    center = far + 6 * out_dir + 34 * side
-    along = out_dir + 0.5 * side
-    along /= np.linalg.norm(along)
-    across = np.array([-along[1], along[0]])
-    ds = []
-    for i in (-1, 0, 1):
-        a = center + i * SCRATCH_GAP * across - (SCRATCH_LENGTH / 2 - 4 * abs(i)) * along
-        b = center + i * SCRATCH_GAP * across + (SCRATCH_LENGTH / 2 - 4 * abs(i)) * along
-        ds.append(f"M{a[0]:.2f} {a[1]:.2f}L{b[0]:.2f} {b[1]:.2f}")
-    ids = {"ids": ["scratch_1"], "element_id": "scratch_1", "color_id": None}
-    return [(1, [{"d": d, "fill": "none", "stroke": SCRATCH_STROKE, "stroke-width": SCRATCH_WIDTH,
-                  "stroke-linecap": "round", **ids} for d in ds])]
-
-
 def _bbox(paths):
     pts = np.concatenate([bezier_points(b)[:, 0] for p in paths for b in parse_d(p["d"])])
     return (*pts.min(axis=0), *pts.max(axis=0))
@@ -293,7 +270,7 @@ def rain_paths(paths, hands, origin_paths=None):
     return out
 
 
-GENERATORS = {"sparkle": sparkle_paths, "ripple": ripple_paths, "bubble": bubble_paths, "scratch": scratch_paths,
+GENERATORS = {"sparkle": sparkle_paths, "ripple": ripple_paths, "bubble": bubble_paths,
               "glint": glint_paths, "power": power_paths, "rain": rain_paths}
 
 
@@ -418,19 +395,13 @@ def tracks(frames):
         **{f"acc_{k}": BoneMotion(translate=Track.sampled(lambda t, o=o: _bubble(t, o)[0], frames, 1),
                                   scale=Track.sampled(lambda t, o=o: _bubble(t, o)[1], frames, 1))
            for k, o in zip(BUBBLE_KINDS, BUBBLE_STARTS)},
-        # claw marks: slashed on at once, held, faded (opacity), once a second
-        "acc_scratch_1": BoneMotion(scale=_repeat([(0, [0, 0]), (2, [70, 70]), (4, [110, 110]), (6, [100, 100]),
-                                                   (16, [100, 100]), (17, [0, 0]), (30, [0, 0])], frames)),
         # the glint slides along the line and back, once a second
         "acc_glint_1": BoneMotion(translate=Track.sampled(
             lambda t: [GLINT_TRAVEL * math.sin(2 * math.pi * t / PERIOD), 0], frames, 1)),
-        # a coin turning about its upright axis: half a turn a second (a halo looks the same either side)
-        "acc_spin_y": BoneMotion(scale=Track.sampled(lambda t: [100 * abs(math.cos(math.pi * t / PERIOD)), 100],
-                                                     frames, 1)),
         # stars twinkling in turn: a dip, a flare with a little turn, back
         **{f"acc_{k}": BoneMotion(scale=_repeat(([(0, [100, 100])] if o else []) + [
             (o, [100, 100]), (o + 3, [70, 70]), (o + 6, [118, 118]), (o + 10, [100, 100]), (30, [100, 100])], frames),
-            rotate=_repeat(([(0, 0)] if o else []) + [(o, 0), (o + 6, 12), (o + 10, 0), (30, 0)], frames))
+            rotate=_repeat(([(0, 0)] if o else []) + [(o, 0), (o + 6, TWINKLE_TURN), (o + 10, 0), (30, 0)], frames))
            for k, o in zip(TWINKLE_KINDS, TWINKLE_STARTS)},
         # a sprout / antennas swaying from their foot, once a second
         "acc_sway": BoneMotion(rotate=Track.sampled(lambda t: 6 * wave(t, 30), frames, 1)),
@@ -458,7 +429,7 @@ def tracks(frames):
 
 RIPPLE_LIFE, RIPPLE_STARTS = 14, (0, 15)
 BUBBLE_LIFE, BUBBLE_STARTS = 22, (0, 7, 15, 22)
-TWINKLE_STARTS = (0, 15, 7, 20)
+TWINKLE_STARTS, TWINKLE_TURN = (0, 15, 7, 20), 3  # degrees: a hint of a turn, not a spin
 STEAM_STARTS = (0, 15)
 
 
@@ -511,7 +482,6 @@ def opacity(frames):
                for k, o in zip(RIPPLE_KINDS, RIPPLE_STARTS)},
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _bubble(t, o)[2], frames, 1)
                for k, o in zip(BUBBLE_KINDS, BUBBLE_STARTS)},
-            "acc_scratch_1": _repeat([(0, 0), (2, 100), (10, 100), (16, 0), (30, 0)], frames),
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _rain(t, o)[1], frames, 1) for k, o in zip(RAIN_KINDS, RAIN_STARTS)},
             **{f"acc_{k}": _power(n, frames) for n, k in enumerate(POWER_KINDS, 1)},
             # a puff shows, then thins out as it rises

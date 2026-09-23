@@ -1,6 +1,7 @@
 import re
 
 import numpy as np
+import pytest
 
 import accessories as acc
 
@@ -9,7 +10,7 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 51
+    assert len(config) == 50
     assert acc.errors(config, catalog) == []
 
 
@@ -63,7 +64,7 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
     for name, bm in m.bones.items():
         kind = name.removeprefix("acc_")
         # at rest: sparkles and claw marks are not there, ripples are small and clear (their opacity is 0)
-        rest_scale = [0, 0] if kind in acc.SPARKLE_KINDS + acc.SCRATCH_KINDS else \
+        rest_scale = [0, 0] if kind in acc.SPARKLE_KINDS else \
             [40, 40] if kind in acc.RIPPLE_KINDS else [100, 100]
         for prop, rest in (("rotate", 0), ("scale", rest_scale), ("translate", [0, 0])):
             track = getattr(bm, prop)
@@ -101,3 +102,15 @@ def test_sparkles_are_drawn_around_the_far_end_from_the_hand():
         xs = [float(v) for v in re.findall(r"[ML]([\d.]+) ", star["d"])]
         assert max(xs) < 150  # around the far end, not the hand
     assert acc.split([stick], rules, "back", hands={"L": (210, 540)}) == [("back_swing", "swing", [stick])]  # no sparkles
+
+
+def test_removed_kinds_are_gone():
+    assert "spin_y" not in acc.KINDS and "scratch_1" not in acc.KINDS
+    assert "scratch" not in acc.GENERATED and "scratch" not in acc.GENERATORS
+
+
+def test_stars_turn_only_a_little():
+    m = acc.accessory_motion(30)
+    for k in acc.TWINKLE_KINDS:
+        turn = max(abs(float(m.bones[f"acc_{k}"].rotate.value(t))) for t in range(31))
+        assert turn == pytest.approx(acc.TWINKLE_TURN) and acc.TWINKLE_TURN == 3
