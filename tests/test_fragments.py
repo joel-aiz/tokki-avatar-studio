@@ -184,6 +184,7 @@ ACCESSORIES = {
     ("bddeco", "item021"): ("prop_R", ["tap"]),
     **{("bddeco", f"item0{n}"): ("prop", list(__import__("accessories").BUBBLE_KINDS)) for n in (24, 25, 26, 27)},
     ("bddeco", "item020"): ("prop", ["shake"]), ("bditem", "backitem007"): ("root", ["billow"]),
+    ("bditem", "backitem011"): ("root", ["slosh"]),
     ("faceitem", "faceitem012"): ("head", ["glint_1"]),
     ("faceitem", "faceitem015"): ("head", list(__import__("accessories").POWER_KINDS)),
     ("headitem", "headitem003"): ("headitem", ["float"]),
@@ -286,6 +287,19 @@ def test_the_cape_billows_from_its_top_and_no_longer_bends(item_rigs):
     assert abs(y - ys.min()) < 1.5 and abs(x - (xs.min() + xs.max()) / 2) < 1.5
     _, rig, _, owned = item_rigs("bddeco", "item020")
     assert rig.bones["acc_shake"].pivot == rig.bones[rig.bones["acc_shake"].parent].pivot  # from the hand
+
+
+def test_the_bottle_holds_still_while_its_water_sloshes(item_rigs):
+    import numpy as np
+    from raster import part_mask
+    _, rig, _, owned = item_rigs("bditem", "backitem011")
+    glass = [n for n in owned if rig.report[n]["role"] != "accessory"]
+    assert glass and {(rig.report[n]["role"], rig.report[n]["bone"]) for n in glass} == {("prop", "root")}  # no tail
+    parts = {p["name"]: p for p in rig.parts}
+    water = [n for n in owned if rig.report[n]["role"] == "accessory"]
+    ys, xs = np.nonzero(np.logical_or.reduce([part_mask(parts[n], [545, 763]) for n in water]))
+    x, y = rig.bones["acc_slosh"].pivot
+    assert abs(x - (xs.min() + xs.max()) / 2) < 1.5 and abs(y - (ys.max() - (xs.max() - xs.min()) / 2)) < 1.5
 
 
 def test_swaying_tails_are_still_bending_tails(item_rigs):

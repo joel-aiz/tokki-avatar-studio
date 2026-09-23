@@ -265,6 +265,15 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         if part.get("slot") == "spitem" and role != "tail_rigid":
             attach_mask |= masks[name]  # a special item's body: where its tail is attached
 
+    # a back item with parts moving on their own (accessories.py) is one piece around them: the rest
+    # of it stays still on root, neither bending like a tail nor riding the head where it reaches up
+    # (a flask whose water sloshes, its cork high on the back)
+    moving = {(p.get("slot"), p.get("item")) for p in parts.values() if p["role"] == "accessory"}
+    for name, part in parts.items():
+        if part.get("slot") == "bditem" and (part["slot"], part.get("item")) in moving \
+                and part["role"] in ("appendage", "head_accessory"):
+            part["role"], part["bone"] = "prop", "root"
+
     # an item held in the hand is one piece: when any of its parts is a hand prop, its parts drawn
     # behind the body (a stick's back half) are props too, not a bending tail. A part lying over the
     # body (an outfit) stays skinned to it: that skin is what draws it

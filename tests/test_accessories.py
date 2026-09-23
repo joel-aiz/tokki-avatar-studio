@@ -10,7 +10,7 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 56
+    assert len(config) == 57
     assert acc.errors(config, catalog) == []
 
 
@@ -53,6 +53,7 @@ def test_pivots():
     assert acc.pivot("ear_L", mask) == (14.5, 14.0)
     assert acc.pivot("spin", mask) == (14.5, 9.5)
     assert acc.pivot("billow", mask) == (14.5, 5.0)  # a cape hangs from the middle of its top
+    assert acc.pivot("slosh", mask) == (14.5, 9.5)  # water in a round flask: the circle its bottom is an arc of
 
 
 ONCE = {"ear_L", "ear_R"}  # once per motion, not every 30 frames
@@ -181,6 +182,14 @@ def test_the_cape_billows():
     s = [m.bones["acc_billow"].scale.value(t) for t in range(31)]
     assert max(v[0] for v in s) == pytest.approx(103, abs=0.1) and min(v[1] for v in s) == pytest.approx(98.5, abs=0.1)
     assert all((v[0] - 100) * (v[1] - 100) <= 0 for v in s)  # wider as it gets shorter: filled by the wind
+
+
+def test_the_water_sloshes_gently():
+    m = acc.accessory_motion(30)
+    turn = [float(m.bones["acc_slosh"].rotate.value(t)) for t in range(31)]
+    assert 3.5 < max(map(abs, turn)) < 5.5  # a slight tilt of the surface
+    assert all(abs(a - b) < 1.5 for a, b in zip(turn, turn[1:]))
+    assert turn[0] == pytest.approx(0) and turn[30] == pytest.approx(0, abs=1e-9)
 
 
 def test_tail_sway_is_added_to_the_motions_tail_bend():
