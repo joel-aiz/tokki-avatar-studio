@@ -1,7 +1,7 @@
 """Accessory secondary motion: parts of an item that move on their own (wings flapping,
 an animal hood's ears flicking, a wand swung with sparkles around it, nunchaku whirling, a bat
 tapped on the other hand, ripples off a glove, soap bubbles out of a toy gun, a sword swished,
-a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling, a fan waved,
+a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling, a fan waved, a sword shaken, a cape billowing, magic rings pulsing,
 flies buzzing, steam rising), over whatever motion plays.
 
 catalog/accessory_parts.json names, per item, the SVG elements of each moving part:
@@ -53,6 +53,7 @@ RAIN_KINDS = tuple(f"rain_{n}" for n in range(1, RAINDROPS + 1))
 DRIPS = 3
 DRIP_KINDS = tuple(f"drip_{n}" for n in range(1, DRIPS + 1))
 TWINKLE_KINDS = tuple(f"twinkle_{n}" for n in range(1, 5))
+PULSE_KINDS = tuple(f"pulse_{n}" for n in range(1, 5))  # concentric rings, inner to outer
 TRACK_KINDS = ("tailsway",)  # no parts, no bone: tracks added to the item's own bones (a tail's chain)
 TAIL_SWAY = {"tail0": (3, 0), "tail1": (5, 4)}  # bone: (degrees each way, frames behind): the tip lags
 # rule -> the kinds of its shapes
@@ -60,7 +61,7 @@ GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_
              "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS, "drip": DRIP_KINDS}
 BUZZ_KINDS, STEAM_KINDS = ("buzz_1", "buzz_2"), ("steam_1", "steam_2")
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash",
-         "sway", "float", "jelly", "wiggle", "fan") + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
+         "sway", "float", "jelly", "wiggle", "fan", "shake", "billow") + PULSE_KINDS + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
     + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
 # the part's point nearest it (nunchaku whirled where the chain meets the stick held)
@@ -68,7 +69,8 @@ PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bott
           "spin": "center", "flash": "center", "flicker": "bottom", "swing": "parent",
           "whirl": "near_parent", "tap": "parent", "slash": "parent",
           "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center", "fan": "parent",
-          **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS},
+          "shake": "parent", "billow": "top",
+          **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS + PULSE_KINDS},
           **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + GLINT_KINDS
              + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS}}
 SPARKLE_FILL = "#FFE45C"
@@ -90,6 +92,9 @@ DRIP_XS = (0.3, 0.55, 0.78)  # under the cloud (0 left .. 1 right)
 # an item whose parts all move hangs them on its slot's usual bone (headitem: only when a headitem part made it)
 SLOT_PARENT = {"bditem": "root", "bddeco": "root", "headwear": "head", "faceitem": "head", "headitem": "headitem"}
 FAN_SWAY = 5  # degrees each way: a fan waved gently from the hand
+SHAKE_TURN = 8  # degrees each way: a sword shaken up and down
+BILLOW = (3, 1.5)  # % wider, % shorter: a cape filling with wind
+PULSE_GROW, PULSE_LIFE, PULSE_STARTS = 8, 16, (0, 4, 8, 12)  # % bigger; each ring 4 frames after the one inside
 PERIOD = 30
 MID_X = 545 / 2  # the pipeline canvas's middle
 
@@ -389,6 +394,8 @@ def pivot(kind, mask):
         return x0, (y0 + y1) / 2
     if rule == "bottom":
         return (x0 + x1) / 2, y1
+    if rule == "top":
+        return (x0 + x1) / 2, y0
     return (x0 + x1) / 2, (y0 + y1) / 2
 
 
@@ -460,6 +467,14 @@ def tracks(frames):
         "acc_wiggle": BoneMotion(rotate=Track.sampled(lambda t: 4 * wave(t, 15), frames, 1)),
         # a fan waved gently from the hand holding it, once a second
         "acc_fan": BoneMotion(rotate=Track.sampled(lambda t: FAN_SWAY * wave(t, 30), frames, 1)),
+        # a sword shaken up and down from the hand, twice a second, never still
+        "acc_shake": BoneMotion(rotate=Track.sampled(lambda t: SHAKE_TURN * wave(t, 15), frames, 1)),
+        # a cape filled by the wind from its top: wider as it gets shorter, twice a second
+        "acc_billow": BoneMotion(scale=Track.sampled(
+            lambda t: [100 + BILLOW[0] * wave(t, 15), 100 - BILLOW[1] * wave(t, 15)], frames, 1)),
+        # rings swelling in turn from the inner one out: a wave spreading, once a second
+        **{f"acc_{k}": BoneMotion(scale=Track.sampled(lambda t, o=o: [_pulse(t, o)] * 2, frames, 1))
+           for k, o in zip(PULSE_KINDS, PULSE_STARTS)},
         # flies: little loops of their own
         "acc_buzz_1": BoneMotion(translate=Track.sampled(lambda t: [7 * wave(t, 15), 4 * wave(t, 7.5)], frames, 1)),
         "acc_buzz_2": BoneMotion(translate=Track.sampled(lambda t: [-6 * wave(t, 10), 4 * wave(t, 5)], frames, 1)),
@@ -533,6 +548,12 @@ def _bubble(t, start):
     s = 30 + 70 * min(u / 0.3, 1) + (15 if u > 0.92 else 0)
     o = 90 * min(u / 0.12, 1) * (1 if u < 0.9 else max(0.0, (1 - u) / 0.1))
     return [x, y], [s, s], o
+
+
+def _pulse(t, start):
+    """Scale % of a ring at frame t: swells and settles smoothly over PULSE_LIFE frames from start."""
+    u = ((t - start) % PERIOD) / PULSE_LIFE
+    return 100 + PULSE_GROW * math.sin(math.pi * u) ** 2 if u < 1 else 100
 
 
 def _glint_x(t):

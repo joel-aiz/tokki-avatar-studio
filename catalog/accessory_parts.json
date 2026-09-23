@@ -13,7 +13,8 @@
  "headwear036": {"ear_L": {"ids": ["Ellipse 485", "Ellipse 487", "Ellipse 488"]}, "ear_R": {"ids": ["Ellipse 484", "Ellipse 486"]}},
  "headwear037": {"ear_L": {"ids": ["Ellipse 485", "Ellipse 487", "Ellipse 488"]}, "ear_R": {"ids": ["Ellipse 484", "Ellipse 486"]}},
  "headwear038": {"ear_L": {"ids": ["Ellipse 485", "Ellipse 487", "Ellipse 488"]}, "ear_R": {"ids": ["Ellipse 484", "Ellipse 486"]}},
- "item005": {"spin": {"ids": ["Group 1410081752", "Group 1410081753"]}},
+ "item005": {"pulse_1": {"ids": ["Ellipse 968"]}, "pulse_2": {"ids": ["Ellipse 969"]},
+             "pulse_3": {"ids": ["Ellipse 971"]}, "pulse_4": {"ids": ["Ellipse 970"]}},
  "item006": {"flash": {"ids": ["Group 1410081783", "Group 1410081752"]}},
  "item007": {"flicker": {"ids": ["Group 1410081784"]}},
  "item022": {"swing": {"ids": ["item022", "item022_back"]},
@@ -26,7 +27,7 @@
  "item025": {"bubble": {"layer": "front_bddeco"}},
  "item026": {"bubble": {"layer": "front_bddeco"}},
  "item027": {"bubble": {"layer": "front_bddeco"}},
- "item020": {"slash": {"ids": ["item020", "item020_back"]}},
+ "item020": {"shake": {"ids": ["item020", "item020_back"]}},
  "faceitem012": {"glint": {"layer": "faceitem", "of": ["Rectangle 42962"]}},
  "faceitem015": {"power": {"layer": "faceitem", "of": ["faceitem"]}},
  "headitem003": {"float": {"ids": ["headitem003"]}},
@@ -56,5 +57,6 @@
  "backitem018": {"tailsway": {}},
  "backitem019": {"tailsway": {}},
  "backitem020": {"tailsway": {}},
- "backitem021": {"tailsway": {}}
+ "backitem021": {"tailsway": {}},
+ "backitem007": {"billow": {"ids": ["backitem007"]}}
 }

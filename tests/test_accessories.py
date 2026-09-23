@@ -10,7 +10,7 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 55
+    assert len(config) == 56
     assert acc.errors(config, catalog) == []
 
 
@@ -52,6 +52,7 @@ def test_pivots():
     assert acc.pivot("flap_R", mask) == (10.0, 9.5)
     assert acc.pivot("ear_L", mask) == (14.5, 14.0)
     assert acc.pivot("spin", mask) == (14.5, 9.5)
+    assert acc.pivot("billow", mask) == (14.5, 5.0)  # a cape hangs from the middle of its top
 
 
 ONCE = {"ear_L", "ear_R"}  # once per motion, not every 30 frames
@@ -155,6 +156,31 @@ def test_the_fan_rocks_a_little():
     m = acc.accessory_motion(30)
     assert max(abs(float(m.bones["acc_fan"].rotate.value(t))) for t in range(31)) == pytest.approx(5, abs=0.05)
     assert acc.PIVOTS["fan"] == "parent"  # from the hand holding it
+
+
+def test_rings_pulse_outward_in_turn():
+    m = acc.accessory_motion(30)
+    size = {k: [float(m.bones[f"acc_{k}"].scale.value(t)[0]) for t in range(31)] for k in acc.PULSE_KINDS}
+    peaks = [max(range(31), key=lambda t: size[k][t]) for k in acc.PULSE_KINDS]
+    assert peaks == sorted(peaks) and len(set(peaks)) == len(peaks)  # inner ring first, outward
+    assert all(max(s) == pytest.approx(108, abs=0.1) and min(s) == pytest.approx(100) for s in size.values())
+    assert all(abs(a - b) < 3 for s in size.values() for a, b in zip(s, s[1:]))  # gently, no jumps
+
+
+def test_the_sword_shakes_up_and_down_twice_smoothly():
+    m = acc.accessory_motion(30)
+    turn = [float(m.bones["acc_shake"].rotate.value(t / 2)) for t in range(61)]
+    assert max(turn) == pytest.approx(8, abs=0.1) and min(turn) == pytest.approx(-8, abs=0.1)
+    ups = sum(1 for a, b, c in zip(turn, turn[1:], turn[2:]) if b > a and b >= c)
+    assert ups == 2  # twice a second, never still
+    assert acc.PIVOTS["shake"] == "parent"
+
+
+def test_the_cape_billows():
+    m = acc.accessory_motion(30)
+    s = [m.bones["acc_billow"].scale.value(t) for t in range(31)]
+    assert max(v[0] for v in s) == pytest.approx(103, abs=0.1) and min(v[1] for v in s) == pytest.approx(98.5, abs=0.1)
+    assert all((v[0] - 100) * (v[1] - 100) <= 0 for v in s)  # wider as it gets shorter: filled by the wind
 
 
 def test_tail_sway_is_added_to_the_motions_tail_bend():
