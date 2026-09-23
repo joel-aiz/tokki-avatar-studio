@@ -20,6 +20,13 @@ def mouth(m, **tracks):
         m.tints["mouth"] = (MOUTH_INNER, Track(amount, [LINEAR] * (len(amount) - 1)))
 
 
+def made_teeth(m, frames, **tracks):
+    """The upper teeth made for a face drawn without them (faceexpression002) take these mouth
+    shape tracks instead of the mouth's: a heavier weight shows them bigger, none hides them
+    (a small smile or "e" would show a sliver of teeth). Drawn teeth ignore them."""
+    m.morphs["teeth"] = tracks or {"smile": Track([(0, 0), (frames, 0)])}
+
+
 def brows(m, tracks):
     """{look: Track} of drawn eyebrows (faceexpression002; generated.BROW_SHAPES: raise, low, angry,
     sad, quirk, wink). A face without eyebrows has no part for them and ignores them."""
@@ -166,6 +173,7 @@ def wave(fps=30, frames=60):
     m.bones["forearm_R"] = BoneMotion(rotate=Track(fk))
     m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (up, -4), (hold_end, -4), (frames, 0)]))
     mouth(m, smile=hold(up, hold_end, frames, 0.3, 0))  # a light, friendly smile while waving
+    made_teeth(m, frames)  # too little opening for teeth to read: none
     lids_open(m, hold(up, hold_end, frames, 0.5, 0))  # bright, open eyes
     brows(m, {"raise": hold(up, hold_end, frames, 0.5, 0)})
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (15, 8), (30, -6), (45, 8), (60, 0)]))
@@ -393,8 +401,10 @@ def nervous(fps=30, frames=60):
                                                     (22, [5, 0]), (30, [5, 0]), (33, [-5, 0]), (41, [-5, 0]),
                                                     (44, [3, 0]), (off, [0, 0]), (frames, [0, 0])]))
     # flustered: a wobbling open grimace (reference "flustered")
-    mouth(m, grimace=Track([(0, 0), (on, 0.6), (14, 0.4), (20, 0.6), (26, 0.4), (32, 0.6), (38, 0.4), (44, 0.6),
-                            (off, 0.5), (58, 0), (frames, 0)]))
+    wobble = [(0, 0), (on, 0.6), (14, 0.4), (20, 0.6), (26, 0.4), (32, 0.6), (38, 0.4), (44, 0.6), (off, 0.5),
+              (58, 0), (frames, 0)]
+    mouth(m, grimace=Track(wobble))
+    made_teeth(m, frames, grimace=Track([(t, min(1.0, 1.5 * w)) for t, w in wobble]))  # teeth bared bigger
     m.bones["root"] = BoneMotion(translate=jitter(on, off, frames, 0.8))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 15, 0))
@@ -594,6 +604,7 @@ def shy(fps=30, frames=60):
     flutter += [(off, [100, 100]), (off + 3, [20, 20]), (frames, [20, 20])]
     m.bones["tension"] = BoneMotion(scale=Track(flutter))
     mouth(m, e=hold(on, off, frames, 0.25, 0))
+    made_teeth(m, frames)  # a small smile: no teeth
     m.bones["root"] = BoneMotion(rotate=Track([(0, 0), (on, 0), (20, 1.5), (32, -1.5), (44, 1.5), (off + 4, 0),
                                                (frames, 0)]))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))

@@ -86,6 +86,21 @@ def test_the_teeth_are_as_big_as_the_drawn_angry_face_s(item_rigs):
     assert box(teeth["yawn"][1])[1] < 0.1 * th
 
 
+def test_motions_size_the_made_teeth_apart_from_the_mouth(item_rigs):
+    """A light smile (wave, shy) shows no made teeth; nervous bares them bigger than its opening would."""
+    _, rig, _, _ = item_rigs(*FACE2)
+    height = lambda shape: np.ptp(np.concatenate([s[:, 0, 1] for p in shape for s in p]))  # noqa: E731
+    for motion in (motion_defs.wave(), motion_defs.shy()):
+        times, _, shapes = morph_keys(rig, motion, "teeth")
+        assert max(height(s) for s in shapes) == pytest.approx(height(shapes[0]))
+    nervous = motion_defs.nervous()
+    times, _, shapes = morph_keys(rig, nervous, "teeth")
+    grimace = rig.morph_targets["teeth"]["grimace"][1]
+    assert height(shapes[times.index(20)]) > 0.8 * height(grimace)
+    _, face1, _, _ = item_rigs(*FACE1)
+    assert morph_keys(face1, nervous, "teeth") is None  # drawn teeth ignore the tracks
+
+
 def test_face1_keeps_its_drawn_teeth_and_has_no_brows(item_rigs):
     _, rig, _, _ = item_rigs(*FACE1)
     assert "teeth" not in rig.morph_follow and "brows" not in rig.morph_targets

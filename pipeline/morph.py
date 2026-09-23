@@ -222,7 +222,7 @@ def morph_keys(rig, motion, part_name):
     """
     # a follower part (e.g. the tongue) morphs with the tracks of its leader (the mouth)
     tracks = motion.morphs.get(part_name) or motion.morphs.get(rig.morph_follow.get(part_name))
-    if not tracks:
+    if not tracks or part_name not in rig.morph_targets:  # e.g. drawn teeth: the made teeth's tracks
         return None
     targets = rig.morph_targets[part_name]
     items = [(targets[name], track) for name, track in tracks.items()]

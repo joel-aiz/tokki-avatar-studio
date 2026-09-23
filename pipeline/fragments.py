@@ -125,7 +125,7 @@ def needs_motion(rig, part, motion, static_layer):
     name = part["name"]
     if rig.opacity(motion, name) is not None:
         return True
-    if motion.morphs.get(name) or motion.morphs.get(rig.morph_follow.get(name)):
+    if name in rig.morph_targets and (motion.morphs.get(name) or motion.morphs.get(rig.morph_follow.get(name))):
         return True
     skin = rig.skins.get(name)
     if skin and _skin_moves(rig, part, skin, animated_bones(motion)):
