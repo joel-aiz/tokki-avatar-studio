@@ -277,6 +277,7 @@ class Handler(SimpleHTTPRequestHandler):
             for key, entry in manifest["items"].items():  # stale fragments show, even after edits
                 entry["ready"] = catalog_rig.ready_motions(manifest, key)
             manifest["motionsNow"] = list(manifest["motions"])
+            manifest["sharedRigs"] = catalog_rig.shared_rigs(Catalog())  # a face's colorings share one rig
             manifest["motionTypes"] = motion_types_info()  # read each time: the studio changes it
             return self.send_json(manifest)
         if path == "/api/jobs":

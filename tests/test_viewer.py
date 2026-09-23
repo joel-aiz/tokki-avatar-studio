@@ -74,3 +74,12 @@ def test_viewer_stacks_like_python(server, catalog, tmp_path, set_name, motion_n
                     lottie_web_frames(python, frames, tmp_path / "p")):
         diff = np.abs(a - b)
         assert diff.max() <= 2 and (diff > 0).mean() < 0.001
+
+
+def test_viewer_plays_another_coloring_of_a_rigged_face(server, catalog):
+    selection = {**SELECTIONS["face2"], "faceexpression": "faceexpression002-04"}  # rigged as 002-01 only
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_compose.js"), server, json.dumps(selection),
+                          "smile"], check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    viewer = json.loads(out)
+    assert viewer["missing"] == [] and viewer["data"]
+    assert catalog_rig.compose(catalog, selection, "smile")[1] == []

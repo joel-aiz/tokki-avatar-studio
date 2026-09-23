@@ -954,9 +954,11 @@
     if (!kinds?.length) return "";
     return [...new Set(kinds.map((k) => ACCESSORY_KINDS[k.replace(/_(L|R|\d+)$/, "")] || k))].join(", ");
   }
-  const itemReady = (slot, item) => new Set(manifest?.items?.[`${slot}/${item}`]?.ready || []);  // up-to-date motions
+  // the store key of an item: a face's colorings share one rig (manifest "sharedRigs", catalog_rig.shared_rigs)
+  const rigKey = (slot, item) => manifest?.sharedRigs?.[`${slot}/${item}`] || `${slot}/${item}`;
+  const itemReady = (slot, item) => new Set(manifest?.items?.[rigKey(slot, item)]?.ready || []);  // up-to-date motions
   function itemStatus(slot, item) {
-    const e = manifest?.items?.[`${slot}/${item}`];
+    const e = manifest?.items?.[rigKey(slot, item)];
     if (!e) return "missing";
     if (e.error) return "error";
     const now = manifest.motionsNow || Object.keys(manifest.motions || {});
@@ -1050,12 +1052,12 @@
       tracks = { ...tracks, bones: { ...acc.bones, ...tracks.bones }, boneOpacity };
     }
     const loaded = await Promise.all(items.map(async ([slot, item]) => {
-      const e = manifest.items?.[`${slot}/${item}`];
+      const key = rigKey(slot, item), e = manifest.items?.[key];
       if (!e || !(e.ready || []).includes(motionName)) return null;
       const done = e.motions[motionName];
       const [st, mo] = await Promise.all([
-        loadJson(`${slot}/${item}/static.json`, e.static),
-        done.own ? loadJson(`${slot}/${item}/${motionName}.json`, done.at) : null]);
+        loadJson(`${key}/static.json`, e.static),
+        done.own ? loadJson(`${key}/${motionName}.json`, done.at) : null]);
       return st && (!done.own || mo) ? { st, mo, coversEyes: !!e.coversEyes } : null;
     }));
     const face = selectedItemId("faceexpression", sel);
@@ -1124,14 +1126,14 @@
   window.studioMovingParts = [];  // "slot/item/layerKey" playing (tests/viewer_part_motion.js)
   // the item's layers of one layerKey as a Lottie; undefined: not rigged for it yet
   async function partLottie(slot, item, layerKey, colorMap) {
-    const e = manifest.items?.[`${slot}/${item}`];
+    const key = rigKey(slot, item), e = manifest.items?.[key];
     if (!e || !(e.ready || []).includes(PREVIEW_MOTION) || !manifest.accessoryHash) return undefined;
     const done = e.motions[PREVIEW_MOTION];
     const baked = (manifest.accessories?.[item] || []).includes("tailsway") && done.own;
     const [acc, st, mo] = await Promise.all([
       loadJson("_tracks/_accessory.json", manifest.accessoryHash),
-      loadJson(`${slot}/${item}/static.json`, e.static),
-      baked ? loadJson(`${slot}/${item}/${PREVIEW_MOTION}.json`, done.at) : null]);
+      loadJson(`${key}/static.json`, e.static),
+      baked ? loadJson(`${key}/${PREVIEW_MOTION}.json`, done.at) : null]);
     if (!acc || !st || (baked && !mo)) return undefined;
     const tracks = { fr: acc.fr, op: manifest.motions?.[PREVIEW_MOTION]?.frames || acc.op,
                      bones: acc.bones, boneOpacity: acc.boneOpacity || {} };

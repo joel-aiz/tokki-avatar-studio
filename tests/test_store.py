@@ -199,3 +199,23 @@ def test_the_sway_is_baked_into_swaying_tails(store, catalog, monkeypatch):
     baked = float(seen["idle"].bones["tail0"].rotate.value(7))
     assert baked == pytest.approx(float(idle.bones["tail0"].rotate.value(7)) + 3 * math.sin(2 * math.pi * 7 / 30),
                                   abs=1e-6)
+
+
+def test_a_faces_colorings_share_one_rig(catalog):
+    shared = catalog_rig.shared_rigs(catalog)
+    for face in ("001", "002", "003", "004"):
+        assert shared[f"faceexpression/faceexpression{face}-02"] == f"faceexpression/faceexpression{face}-01"
+        assert shared[f"faceexpression/faceexpression{face}-06"] == f"faceexpression/faceexpression{face}-01"
+        assert f"faceexpression/faceexpression{face}-01" not in shared
+    assert "hair/hair001" not in shared
+
+
+def test_another_coloring_of_a_rigged_face_needs_no_rigging(store, catalog):
+    catalog_rig.generate([("faceexpression", "faceexpression001-03")], ["smile"], catalog=catalog)
+    assert (store / "faceexpression" / "faceexpression001-01" / "static.json").exists()
+    assert not (store / "faceexpression" / "faceexpression001-03").exists()
+
+    _, failures = catalog_rig.generate([("faceexpression", "faceexpression001-05")], ["smile"], catalog=catalog)
+    assert not failures and not (store / "faceexpression" / "faceexpression001-05").exists()
+    lottie, missing = catalog_rig.compose(catalog, {"faceexpression": "faceexpression001-05"}, "smile")
+    assert lottie is not None and "faceexpression/faceexpression001-05" not in missing

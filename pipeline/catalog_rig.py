@@ -30,6 +30,10 @@ layerKey and band (catalog layerBands; effects get a band that puts them where
 the full-avatar pipeline draws them), so compose() can stack any combination.
 Face items that hide the eyes (covers_eyes) are dimmed during expressions.
 
+The six colorings of a face (a catalog item group: 인상 1 is faceexpression001-01 to -06) are
+the same drawing, so they share one rig: an item drawn the same as an earlier item of its
+group is stored under that item (shared_rigs), and picking another coloring needs no rigging.
+
 A motion fragment is current while its motionHash matches the motion's; a
 changed motion makes only its own fragments stale. --force remakes everything
 requested (the static fragment too).
@@ -211,6 +215,27 @@ def write_tracks(motions):
                           "boneOpacity": {b: track_prop(t, 1, lambda v: [v], 100) for b, t in motion.opacity.items()}})
 
 
+def shared_rigs(catalog):
+    """{"slot/item": "slot/source"} for items drawn the same (the same SVGs) as an earlier item of
+    their catalog group: they use the source's fragments (a face's colorings share its motions)."""
+    out = {}
+    for slot, spec in catalog.slots.items():
+        firsts = {}  # (group, drawing) -> the first item drawn so
+        for it in spec.get("items", []):
+            if not it.get("group"):
+                continue
+            drawing = tuple((l.layer_key, l.svg.read_bytes()) for l in catalog.item_layers(slot, it["id"]))
+            source = firsts.setdefault((it["group"], drawing), it["id"])
+            if source != it["id"]:
+                out[f"{slot}/{it['id']}"] = f"{slot}/{source}"
+    return out
+
+
+def rig_source(shared, slot, item):
+    """(slot, item) whose fragments the item uses (itself unless shared_rigs maps it)."""
+    return tuple(shared.get(f"{slot}/{item}", f"{slot}/{item}").split("/", 1))
+
+
 # ---------------------------------------------------------------- rigging one item
 def reference_head_box(catalog):
     """The head box of the avatar.png set: comic marks are placed from it in every scene."""
@@ -326,8 +351,9 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
         clear_store()
     manifest.update({"catalogVersion": catalog.version, **store_info(motions)})
     write_tracks(motions)
+    shared = shared_rigs(catalog)
     todo = []
-    for slot, item in dict.fromkeys(items):
+    for slot, item in dict.fromkeys(rig_source(shared, *i) for i in items):
         key = f"{slot}/{item}"
         entry = manifest["items"].get(key, {})
         need_static = (force or not entry.get("static") or "error" in entry
@@ -373,13 +399,14 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
     return manifest, failures
 
 
-def delete(items, motion_names, progress=None):
+def delete(items, motion_names, progress=None, catalog=None):
     """Remove the items' fragments of the motions from the shared store (other sets
-    wearing the same items lose them too); an item left without motions loses its
-    static fragment and entry."""
+    wearing the same items, or items sharing their rig, lose them too); an item left
+    without motions loses its static fragment and entry."""
     manifest = load_manifest()
     report = progress or (lambda done, total, msg: None)
-    items = list(dict.fromkeys(items))
+    shared = shared_rigs(catalog or Catalog())
+    items = list(dict.fromkeys(rig_source(shared, *i) for i in items))
     report(0, len(items), f"{len(items)} items, {len(motion_names)} motions to delete")
     removed = 0
     for n, (slot, item) in enumerate(items, 1):
@@ -449,17 +476,19 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
     for layer in catalog.layers(selection):
         visible.setdefault((layer.slot, layer.item), set()).add(layer.layer_key)
     face = catalog.selected(FACE_SLOT, selection)
+    shared = shared_rigs(catalog)
     items, missing = [], []
     for slot, item in catalog.selected_items(selection):
-        key = f"{slot}/{item}"
+        src = rig_source(shared, slot, item)
+        key = "/".join(src)
         if not is_current(manifest, key, motion_name):
-            missing.append(key)
+            missing.append(f"{slot}/{item}")
             continue
         entry = manifest["items"][key]
         own = entry["motions"][motion_name]["own"]
         items.append({"slot": slot, "item": item,
-                      "static": json.loads(static_path(slot, item).read_text()),
-                      "motion": json.loads(fragment_path(slot, item, motion_name).read_text()) if own else None,
+                      "static": json.loads(static_path(*src).read_text()),
+                      "motion": json.loads(fragment_path(*src, motion_name).read_text()) if own else None,
                       "visible": visible.get((slot, item), set()),
                       "effects": slot != FACE_SLOT or item == face,
                       "coversEyes": bool(entry.get("coversEyes"))})
