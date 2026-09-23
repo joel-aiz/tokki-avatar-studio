@@ -374,6 +374,14 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                 ys, xs = np.nonzero(mask)
                 pix = np.c_[xs, ys].astype(float)
                 pivot = pix[np.argmin(np.linalg.norm(pix - parent_pivot, axis=1))]
+            elif accessories.PIVOTS[kind] == "near_item" and (rest := [
+                    part_mask(p, canvas) for p in parts.values()
+                    if p.get("slot") == slot and p.get("item") == item and p["role"] != "accessory"]):
+                # where the shape meets the rest of its item: the middle of its pixels nearest it
+                dist = ndimage.distance_transform_edt(~np.logical_or.reduce(rest))
+                ys, xs = np.nonzero(mask)
+                near = dist[ys, xs] <= dist[ys, xs].min() + 0.5
+                pivot = (float(xs[near].mean()), float(ys[near].mean()))
             else:
                 pivot = accessories.pivot(kind, mask)
             bones.append(Bone(bone, tuple(pivot), parent))

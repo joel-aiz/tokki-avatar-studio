@@ -10,7 +10,7 @@ PATH = lambda ids, d: {"d": d, "ids": ids, "element_id": ids[-1], "fill": "#000"
 
 def test_the_studio_config_has_no_errors(catalog):
     config = acc.load()
-    assert len(config) == 56
+    assert len(config) == 57
     assert "headwear010" not in config  # the pom-pom hat keeps still
     assert acc.errors(config, catalog) == []
 
@@ -57,7 +57,7 @@ def test_pivots():
     assert acc.pivot("slosh", mask) == (14.5, 9.5)  # water in a round flask: the circle its bottom is an arc of
 
 
-ONCE = {"ear_L", "ear_R"}  # once per motion, not every 30 frames
+ONCE = {"ear_L", "ear_R", *acc.FLAME_KINDS}  # once per motion, not every 30 frames
 STREAM = set(acc.BUBBLE_KINDS + acc.RAIN_KINDS + acc.STEAM_KINDS)  # a steady stream: some are on their way at frame 0
 HIDDEN_AT_0 = set(acc.GLINT_KINDS)  # out of sight at frame 0 (opacity 0): where it waits does not matter
 
@@ -68,7 +68,7 @@ def test_tracks_loop_every_30_frames_and_start_at_rest():
     for name, bm in m.bones.items():
         kind = name.removeprefix("acc_")
         # at rest: sparkles and claw marks are not there, ripples are small and clear (their opacity is 0)
-        rest_scale = [0, 0] if kind in acc.SPARKLE_KINDS else \
+        rest_scale = [0, 0] if kind in acc.SPARKLE_KINDS + acc.FLAME_KINDS else \
             [40, 40] if kind in acc.RIPPLE_KINDS else [100, 100]
         for prop, rest in (("rotate", 0), ("scale", rest_scale), ("translate", [0, 0])):
             track = getattr(bm, prop)
@@ -194,6 +194,28 @@ def test_the_water_sloshes_gently():
     assert 3.5 < max(map(abs, turn)) < 5.5  # a slight tilt of the surface
     assert all(abs(a - b) < 1.5 for a, b in zip(turn, turn[1:]))
     assert turn[0] == pytest.approx(0) and turn[30] == pytest.approx(0, abs=1e-9)
+
+
+def test_the_rocket_fires_once_then_goes_out():
+    m = acc.accessory_motion(120)
+    for k in acc.FLAME_KINDS:
+        size = [float(m.bones[f"acc_{k}"].scale.value(t)[1]) for t in range(121)]
+        assert size[0] == 0 and max(size[:8]) >= 100  # lit at once
+        burning = size[6:24]
+        assert min(burning) > 80 and len({round(s) for s in burning}) > 3  # flickering while it burns
+        assert all(s == 0 for s in size[34:])  # out, until the motion starts again
+
+
+def test_the_flame_is_drawn_out_of_the_far_end_from_the_nose():
+    body = PATH(["rocket", "body"], "M0 40L100 40L100 60L0 60Z")  # nose on the left: fires to the right
+    nose = PATH(["rocket", "nose"], "M0 40L10 40L10 60L0 60Z")
+    rules = {"flame": {"layer": "back", "of": ["body"], "from": ["nose"]}}
+    out = acc.split([body, nose], rules, "back", hands={"L": (0, 0)})
+    flames = [ps for n, k, ps in out if k in acc.FLAME_KINDS]
+    assert len(flames) == len(acc.FLAME_KINDS)
+    for ps in flames:
+        x0, y0, x1, y1 = acc._bbox(ps)
+        assert 95 <= x0 <= 100 and x1 > 115 and abs((y0 + y1) / 2 - 50) < 1  # from the tail's middle, outward
 
 
 def test_tail_sway_is_added_to_the_motions_tail_bend():

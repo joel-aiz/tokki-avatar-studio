@@ -1,7 +1,7 @@
 """Accessory secondary motion: parts of an item that move on their own (wings flapping,
 an animal hood's ears flicking, a wand swung with sparkles around it, nunchaku whirling, a bat
 tapped on the other hand, ripples off a glove, soap bubbles out of a toy gun, a sword swished,
-a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling, a fan waved, a sword shaken, a cape billowing, magic rings pulsing, water sloshing in a flask,
+a glint along goggles, a scouter's power reading, stars twinkling, rain on an umbrella, a sprout swaying, a cloud floating, jelly wobbling, a bow wiggling, a fan waved, a sword shaken, a cape billowing, magic rings pulsing, water sloshing in a flask, a rocket firing,
 flies buzzing, steam rising), over whatever motion plays.
 
 catalog/accessory_parts.json names, per item, the SVG elements of each moving part:
@@ -11,7 +11,7 @@ catalog/accessory_parts.json names, per item, the SVG elements of each moving pa
   layer  only in this layer (an item with several)
   hand   "L" / "R": the part is held in this hand (its bone hangs on a prop bone there)
   piece  n: only the n-th subpath of the element, counted from the left (one element, several shapes)
-"sparkle", "ripple", "bubble", "glint", "power", "rain" and "drip" are not drawn in the item (GENERATED): {"layer": <layerKey>}
+"sparkle", "ripple", "bubble", "glint", "power", "rain", "drip" and "flame" are not drawn in the item (GENERATED): {"layer": <layerKey>}
 adds shapes around the far end of the layer's paths, far from the hand holding them or, with
 "from": [ids], from those paths; with "of": [ids], of those paths only; with "around": <kind>, of
 that kind's paths only, on bones hanging on acc_<around>. Each shape is on its own bone
@@ -54,22 +54,24 @@ DRIPS = 3
 DRIP_KINDS = tuple(f"drip_{n}" for n in range(1, DRIPS + 1))
 TWINKLE_KINDS = tuple(f"twinkle_{n}" for n in range(1, 5))
 PULSE_KINDS = tuple(f"pulse_{n}" for n in range(1, 5))  # concentric rings, inner to outer
+FLAME_KINDS = ("flame_1", "flame_2")  # a rocket's exhaust: outer, inner
 TRACK_KINDS = ("tailsway",)  # no parts, no bone: tracks added to the item's own bones (a tail's chain)
 TAIL_SWAY = {"tail0": (3, 0), "tail1": (5, 4)}  # bone: (degrees each way, frames behind): the tip lags
 # rule -> the kinds of its shapes
 GENERATED = {"sparkle": SPARKLE_KINDS, "ripple": RIPPLE_KINDS, "bubble": BUBBLE_KINDS,
-             "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS, "drip": DRIP_KINDS}
+             "glint": GLINT_KINDS, "power": POWER_KINDS, "rain": RAIN_KINDS, "drip": DRIP_KINDS, "flame": FLAME_KINDS}
 BUZZ_KINDS, STEAM_KINDS = ("buzz_1", "buzz_2"), ("steam_1", "steam_2")
 KINDS = ("flap_L", "flap_R", "ear_L", "ear_R", "spin", "flash", "flicker", "swing", "whirl", "tap", "slash",
          "sway", "float", "jelly", "wiggle", "fan", "shake", "billow", "slosh") + PULSE_KINDS + BUZZ_KINDS + STEAM_KINDS + SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS \
-    + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS
+    + GLINT_KINDS + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS + FLAME_KINDS
 # "parent": at the parent bone's pivot (a wand swung from the hand holding it); "near_parent":
-# the part's point nearest it (nunchaku whirled where the chain meets the stick held)
+# the part's point nearest it (nunchaku whirled where the chain meets the stick held); "near_item":
+# where the part meets the rest of its item (a flame grows out of the nozzle); both in auto_rig
 PIVOTS = {"flap_L": "right", "flap_R": "left", "ear_L": "bottom", "ear_R": "bottom",
           "spin": "center", "flash": "center", "flicker": "bottom", "swing": "parent",
           "whirl": "near_parent", "tap": "parent", "slash": "parent",
           "sway": "bottom", "float": "center", "jelly": "bottom", "wiggle": "center", "fan": "parent",
-          "shake": "parent", "billow": "top", "slosh": "bowl",
+          "shake": "parent", "billow": "top", "slosh": "bowl", **{k: "near_item" for k in FLAME_KINDS},
           **{k: "center" for k in BUZZ_KINDS + STEAM_KINDS + PULSE_KINDS},
           **{k: "center" for k in SPARKLE_KINDS + RIPPLE_KINDS + BUBBLE_KINDS + GLINT_KINDS
              + POWER_KINDS + RAIN_KINDS + TWINKLE_KINDS + DRIP_KINDS}}
@@ -90,6 +92,8 @@ RAIN_EDGE, RAIN_EDGE_WIDTH = "#3D8BD9", 6.5  # a blue edge round a light core: s
 # over the canopy's sloping sides (0 left .. 1 right): its top reaches the canvas's, so only there
 # is the whole fall in the picture
 RAIN_XS = (0.06, 0.14, 0.22, 0.8, 0.9)
+FLAME_COLORS = ("#FF8A1F", "#FFD93B")  # outer, inner
+FLAME_SIZES = ((0.7, 1.7), (0.4, 1.1))  # (width, length) times the nozzle's width: outer, inner
 DRIP_WIDTH, DRIP_HEIGHT = 7, 10
 DRIP_XS = (0.3, 0.55, 0.78)  # under the cloud (0 left .. 1 right)
 # an item whose parts all move hangs them on its slot's usual bone (headitem: only when a headitem part made it)
@@ -297,6 +301,39 @@ def rain_paths(paths, hands, origin_paths=None):
     return out
 
 
+def _outline(paths, n=24):
+    """Points along the outline of `paths` (canvas px)."""
+    from svgpathtools import parse_path
+    return np.array([[pt.real, pt.imag] for p in paths for seg in parse_path(p["d"])
+                     for pt in (seg.point(t) for t in np.linspace(0, 1, n))])
+
+
+def _flame_d(base, u, width, length):
+    """A flame from `base` along the unit vector u: as wide as width there, coming to a point."""
+    n, h = np.array([-u[1], u[0]]), width / 2
+    a, b, tip = base + n * h, base - n * h, base + u * length
+    f = lambda p: f"{p[0]:.2f} {p[1]:.2f}"  # noqa: E731
+    return (f"M{f(a)}C{f(a + u * length * 0.45)} {f(tip - u * length * 0.2 + n * h * 0.35)} {f(tip)}"
+            f"C{f(tip - u * length * 0.2 - n * h * 0.35)} {f(b + u * length * 0.45)} {f(b)}Z")
+
+
+def flame_paths(paths, hands, origin_paths=None):
+    """Flames (outer, inner) out of the end of `paths` farthest from origin_paths: a rocket's
+    nozzle, away from its nose. They start a little inside it, so they grow out of it."""
+    pts = _outline(paths)
+    o = _outline(origin_paths) if origin_paths else pts
+    axis = (pts.min(0) + pts.max(0)) / 2 - (o.min(0) + o.max(0)) / 2
+    u = axis / np.linalg.norm(axis)
+    along = pts @ u
+    face = pts[along >= along.max() - 2]  # the end's outline
+    across = face @ np.array([-u[1], u[0]])
+    nozzle = across.max() - across.min()
+    base = face.mean(axis=0) - 2 * u
+    return [(i, [{"d": _flame_d(base, u, w * nozzle, l * nozzle), "fill": color,
+                  "ids": [f"flame_{i}"], "element_id": f"flame_{i}", "color_id": None}])
+            for i, ((w, l), color) in enumerate(zip(FLAME_SIZES, FLAME_COLORS), 1)]
+
+
 def _bottom_y(paths, x):
     """The bottom of the shape `paths` at x (sampled along its outline)."""
     from svgpathtools import parse_path
@@ -327,7 +364,8 @@ def drip_paths(paths, hands, origin_paths=None):
 
 
 GENERATORS = {"sparkle": sparkle_paths, "ripple": ripple_paths, "bubble": bubble_paths,
-              "glint": glint_paths, "power": power_paths, "rain": rain_paths, "drip": drip_paths}
+              "glint": glint_paths, "power": power_paths, "rain": rain_paths, "drip": drip_paths,
+              "flame": flame_paths}
 
 
 def rule_of(rules, kind):
@@ -480,6 +518,9 @@ def tracks(frames):
         # the slowest that loops in every motion)
         "acc_billow": BoneMotion(scale=Track.sampled(
             lambda t: [100 + BILLOW[0] * wave(t, 30), 100 - BILLOW[1] * wave(t, 30)], frames, 1)),
+        # a rocket's engine: lit, burning with a flicker, going out; once a motion (still to its end)
+        **{f"acc_{k}": BoneMotion(scale=Track.sampled(lambda t, ph=ph: [_flame(t, ph)] * 2, frames, 1))
+           for k, ph in zip(FLAME_KINDS, (0, 2))},
         # water tilting to and fro in its flask, with a little ripple on top of the swing
         "acc_slosh": BoneMotion(rotate=Track.sampled(
             lambda t: SLOSH[0] * wave(t, 30) + SLOSH[1] * wave(t, 15), frames, 1)),
@@ -559,6 +600,21 @@ def _bubble(t, start):
     s = 30 + 70 * min(u / 0.3, 1) + (15 if u > 0.92 else 0)
     o = 90 * min(u / 0.12, 1) * (1 if u < 0.9 else max(0.0, (1 - u) / 0.1))
     return [x, y], [s, s], o
+
+
+FLAME_ON, FLAME_BURN, FLAME_OUT = 5, 24, 32  # frames: lit by, burning until, gone by (once a motion)
+
+
+def _flame(t, phase):
+    """Scale % of a flame at frame t: grows out to 110%, flickers about 100%, dies down, then none."""
+    if t <= FLAME_ON:
+        return 110 * math.sin(math.pi / 2 * t / FLAME_ON)
+    if t <= FLAME_BURN:
+        u = t + phase  # two waves out of step: an uneven flicker, not a beat
+        return 100 + 7 * math.sin(2 * math.pi * u / 5) + 4 * math.sin(2 * math.pi * u / 3)
+    if t <= FLAME_OUT:
+        return 100 * (FLAME_OUT - t) / (FLAME_OUT - FLAME_BURN)
+    return 0
 
 
 def _pulse(t, start):

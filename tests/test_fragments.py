@@ -185,6 +185,7 @@ ACCESSORIES = {
     **{("bddeco", f"item0{n}"): ("prop", list(__import__("accessories").BUBBLE_KINDS)) for n in (24, 25, 26, 27)},
     ("bddeco", "item020"): ("prop", ["shake"]), ("bditem", "backitem007"): ("root", ["billow"]),
     ("bditem", "backitem011"): ("root", ["slosh"]),
+    ("bditem", "backitem003"): ("root", list(__import__("accessories").FLAME_KINDS)),
     ("faceitem", "faceitem012"): ("head", ["glint_1"]),
     ("faceitem", "faceitem015"): ("head", list(__import__("accessories").POWER_KINDS)),
     ("headitem", "headitem003"): ("headitem", ["float"]),
@@ -300,6 +301,21 @@ def test_the_bottle_holds_still_while_its_water_sloshes(item_rigs):
     ys, xs = np.nonzero(np.logical_or.reduce([part_mask(parts[n], [545, 763]) for n in water]))
     x, y = rig.bones["acc_slosh"].pivot
     assert abs(x - (xs.min() + xs.max()) / 2) < 1.5 and abs(y - (ys.max() - (xs.max() - xs.min()) / 2)) < 1.5
+
+
+def test_the_flame_grows_out_of_the_rockets_nozzle(item_rigs):
+    import numpy as np
+    from scipy import ndimage
+    import accessories
+    from raster import part_mask
+    _, rig, _, owned = item_rigs("bditem", "backitem003")
+    parts = {p["name"]: p for p in rig.parts}
+    body = [n for n in owned if rig.report[n]["role"] != "accessory"]
+    assert {(rig.report[n]["role"], rig.report[n]["bone"]) for n in body} == {("prop", "root")}  # no tail bending
+    near_body = ndimage.distance_transform_edt(~np.logical_or.reduce([part_mask(parts[n], [545, 763]) for n in body]))
+    for k in accessories.FLAME_KINDS:
+        x, y = rig.bones[f"acc_{k}"].pivot
+        assert near_body[int(round(y)), int(round(x))] < 3, k  # it grows from where it meets the rocket
 
 
 def test_rain_is_seen_falling_onto_the_umbrella(item_rigs):

@@ -58,5 +58,6 @@
  "backitem020": {"tailsway": {}},
  "backitem021": {"tailsway": {}},
  "backitem007": {"billow": {"ids": ["backitem007"]}},
- "backitem011": {"slosh": {"ids": ["Group 1410081670"]}}
+ "backitem011": {"slosh": {"ids": ["Group 1410081670"]}},
+ "backitem003": {"flame": {"layer": "back_bditem", "of": ["Group 1410079737"], "from": ["Rectangle 42642"]}}
 }
