@@ -210,7 +210,8 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
                     path_context=splitting.piece_region(labels))
         for n in names:
             out = Path(out_dir) / "regions" / f"{n}.svg"
-            splitting.split_svg(parts[n], geo, arm_polys, legs, out, dividers)
+            splitting.split_svg(parts[n], geo, arm_polys, legs, out, dividers,
+                                skirts=slot not in regions.ALWAYS_LEGS)
             parts[n]["svg"] = str(out.relative_to(ROOT)) if out.is_relative_to(ROOT) else str(out)
             skins[n] = skin
         if slot == "base":

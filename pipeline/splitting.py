@@ -238,6 +238,18 @@ def _is_leg_divider(line, geo):
     return x1 - x0 <= 4 and abs((x0 + x1) / 2 - geo["leg_split_x"]) <= 3 and y1 > geo["crotch_y"] + 10
 
 
+def _across_the_legs(line, exact, geo):
+    """[(leg, part)] of a line drawn across both legs below the crotch (a sole's line under both
+    shoes), cut across its width at the leg split, so each leg takes its own half; [] for any other."""
+    x0, y0, x1, y1 = line.bounds
+    split = geo["leg_split_x"]
+    if not (y0 > geo["crotch_y"] and x0 < split - 3 < split + 3 < x1 and x1 - x0 > y1 - y0):
+        return []
+    out = [(label, pathops.op(line, exact[label], pathops.PathOp.INTERSECTION))
+           for label in (regions.LEG_L, regions.LEG_R) if label in exact]
+    return [(label, piece) for label, piece in out if list(piece)]
+
+
 def _line_region(line, exact):
     """The region most of a thin outline's area lies in (exact: the arms reaching a line's width
     past the seam, so a sleeve's outline drawn along the seam goes with the sleeve)."""
@@ -286,10 +298,11 @@ def across_legs(shape, geo, order, dividers):
     return True
 
 
-def split_svg(part, geo, arm_polys, legs, out_path, dividers=()):
+def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True):
     """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut.
     dividers: leg_dividers of the item's parts: a path running across the legs with none drawn over
-    it (a skirt, a coat) is not cut at the legs (across_legs)."""
+    it (a skirt, a coat) is not cut at the legs (across_legs). skirts=False: the item has none (shoes,
+    socks: one per leg, though a pair may touch at the leg split)."""
     variants = {}
     for with_legs in ({legs, False}):
         exact_v = limb_shapes(geo, arm_polys, with_legs)
@@ -317,11 +330,13 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=()):
             if legs and _is_leg_divider(shape, geo):  # the line between the legs, on its own: too thin to
                 el.set("data-region", "vertex")      # cut; each side's vertices go with their own leg
                 continue
-            if across_legs(shape, geo, order[id(el)], dividers):
-                exact, under, wide = variants[False]  # a skirt or a coat's hem: whole over the legs,
-                skirt = True                           # flaring with them (regions.SKIRT)
             try:
                 body, lines = _lines(shape)
+                # by its filled shape, not its lines: a shoe's sole line drawn in one path with the line
+                # between the legs covers the leg split without running across the legs
+                if skirts and list(body) and across_legs(body, geo, order[id(el)], dividers):
+                    exact, under, wide = variants[False]  # a skirt or a coat's hem: whole over the legs,
+                    skirt = True                           # flaring with them (regions.SKIRT)
                 # the line between the legs: each side's vertices go with their own leg (too thin to cut)
                 split_lines = [line for line in lines if legs and _is_leg_divider(line, geo)]
                 lines = [line for line in lines if not any(line is s for s in split_lines)]
@@ -330,7 +345,9 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=()):
                 line_pieces = set()  # indexes of the pieces that are drawn lines
                 grouped = {}  # drawn lines go whole, grouped by region
                 for line in lines:
-                    grouped.setdefault(_line_region(line, wide), []).append(line)
+                    halves = _across_the_legs(line, exact, geo) if legs and not skirt else []
+                    for label, half in halves or [(_line_region(line, wide), line)]:
+                        grouped.setdefault(label, []).append(half)
                 for line in split_lines:
                     pieces.append(("vertex", line))
                 for label, group in grouped.items():

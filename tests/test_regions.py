@@ -292,3 +292,20 @@ def test_the_outfit_check_passes_a_fixed_item_and_catches_legs_out_of_a_skirt(he
         return flared(*args, **{**kwargs, "split_x": None})
     monkeypatch.setattr(auto_rig, "region_weights", no_flare)
     assert "poke" in outfit_check.check("bottom", "bottom011")["over"]
+
+
+def test_a_sole_line_under_both_shoes_is_cut_at_the_leg_split(item_rigs):
+    """shoes019 draws the sole line and the line between the shoes in one path: it is not a skirt
+    (only a filled shape runs across the legs), and each shoe takes its half of the sole line."""
+    _, rig, _, _ = item_rigs("shoes", "shoes019")
+    found = [(rid(region), attrs.get("data-cut")) for name in outfit_parts(rig, "shoes")
+             for region, attrs, _ in pieces(rig, name)]
+    assert not [r for r, _ in found if r == regions.SKIRT]
+    assert {(regions.LEG_L, "line"), (regions.LEG_R, "line")} <= set(found)
+
+
+def test_shoes_are_never_a_skirt(item_rigs):
+    """shoes005's pair of sandals is one shape touching at the leg split: still one per leg."""
+    _, rig, _, _ = item_rigs("shoes", "shoes005")
+    found = {rid(region) for name in outfit_parts(rig, "shoes") for region, _, _ in pieces(rig, name)}
+    assert regions.SKIRT not in found and {regions.LEG_L, regions.LEG_R} <= found
