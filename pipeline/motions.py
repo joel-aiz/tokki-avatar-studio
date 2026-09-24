@@ -651,7 +651,7 @@ CHEER_FOREARM = (45, -70)  # degrees each forearm comes up (screen left, right):
 def hop(fps=30, frames=60):
     """2 s of joy with the whole body: the knees bend, then one hop straight up with the legs
     swinging out and both forearms thrown up at the elbows in a cheer (the upper arms stay still),
-    a landing that squashes and bounces once; the face grins with "^ ^" eyes and a sparkle pops.
+    a landing that squashes and bounces once; the face grins with "^ ^" eyes (no star: the body says it).
 
     The legs only swing sideways and bend (a front view shows those); the feet keep their drawn
     angle. Crouching shortens the legs, so the body sinks by as much to keep the feet on the ground."""
@@ -701,12 +701,6 @@ def hop(fps=30, frames=60):
     brows(m, {"raise": hold(on, off, frames, 0.8, 0)})
     m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -4], [0, 0]),
                                    scale=hold(on, off, frames, [112, 112], [100, 100]))
-    # a sparkle pops beside the head at the top of the hop and twinkles
-    m.opacity["sparkle"] = show(up + 2, off + 3, frames)
-    twinkle = [(0, [20, 20]), (up + 2, [20, 20]), (up + 5, [130, 130]), (up + 8, [100, 100])]
-    twinkle += [(t, [75, 75] if i % 2 == 0 else [105, 105]) for i, t in enumerate(range(up + 14, off - 2, 6))]
-    twinkle += [(off, [100, 100]), (off + 4, [20, 20]), (frames, [20, 20])]
-    m.bones["sparkle"] = BoneMotion(scale=Track(twinkle))
     m.bones["headitem"] = BoneMotion(translate=Track([(0, [0, 0]), (top, [0, -5]), (land + 2, [0, 2]),
                                                       (settle, [0, 0]), (frames, [0, 0])]))
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (10, 9), (18, -7), (26, 9), (34, -6), (42, 5), (frames, 0)]))
