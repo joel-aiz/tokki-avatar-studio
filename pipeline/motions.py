@@ -645,12 +645,12 @@ HOP_HEIGHT = 30   # px the body leaves the ground at the top of the hop
 HOP_SPREAD = 16   # degrees each leg swings out in the air
 HOP_CROUCH = 9    # px the body sinks as the knees bend (the legs shortened by LEGS_BENT)
 LEGS_BENT = ([100, 94], [100, 92])  # thigh, shin scale of bent knees (seen from the front: shorter)
-CHEER_ARM = (28, 75)  # degrees out of the upper arm, up of the forearm (the screen-left arm; mirrored)
+CHEER_FOREARM = (45, -70)  # degrees each forearm comes up (screen left, right): as far as angry and surprised
 
 
 def hop(fps=30, frames=60):
     """2 s of joy with the whole body: the knees bend, then one hop straight up with the legs
-    swinging out and both forearms thrown up in a cheer (upper arms kept, folded at the elbows),
+    swinging out and both forearms thrown up at the elbows in a cheer (the upper arms stay still),
     a landing that squashes and bounces once; the face grins with "^ ^" eyes and a sparkle pops.
 
     The legs only swing sideways and bend (a front view shows those); the feet keep their drawn
@@ -677,14 +677,12 @@ def hop(fps=30, frames=60):
             rotate=Track([(0, 0), (up, 0), (top, -out * 8), (land - 2, 0), (frames, 0)]),  # the feet tuck in
             scale=Track([(0, [100, 100]), (crouch, LEGS_BENT[1]), (up, [100, 100]), (top, [100, 94]),
                          (land - 1, [100, 100]), (land, [100, 95]), (settle, [100, 100]), (frames, [100, 100])]))
-    # a cheer: the forearms fly up at the elbows as the body springs, the hands up beside the head
-    # (not over the face: a thing held in the hand would hide it), up through the landing
-    m.bones["upperarm_L"] = BoneMotion(rotate=hold(up, off - 6, frames, CHEER_ARM[0], 0))
-    m.bones["upperarm_R"] = BoneMotion(rotate=hold(up, off - 6, frames, -CHEER_ARM[0], 0))
-    m.bones["forearm_L"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (up + 3, CHEER_ARM[1]), (off - 6, CHEER_ARM[1] - 5),
-                                                    (frames, 0)], [EASE, snap, EASE, EASE]))
-    m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (up + 3, -CHEER_ARM[1]),
-                                                    (off - 6, -CHEER_ARM[1] + 5), (frames, 0)], [EASE, snap, EASE, EASE]))
+    # a cheer: the forearms fly up at the elbows as the body springs (the upper arms stay: turning them
+    # at the shoulder opens the armpit of every sleeve), within the range the other motions use
+    m.bones["forearm_L"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (up + 3, CHEER_FOREARM[0]),
+                                                    (off - 6, CHEER_FOREARM[0] - 5), (frames, 0)], [EASE, snap, EASE, EASE]))
+    m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (up + 3, CHEER_FOREARM[1]),
+                                                    (off - 6, CHEER_FOREARM[1] + 5), (frames, 0)], [EASE, snap, EASE, EASE]))
     m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (top, -4), (land, 2), (off, 0), (frames, 0)]))
     # the face: a grin with "^ ^" eyes (as smile)
     mouth(m, smile=hold(on, off, frames, 1, 0))
