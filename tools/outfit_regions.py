@@ -64,8 +64,8 @@ def render(parts, canvas):
     return Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg)))).convert("RGBA")
 
 
-def check(catalog, slot, item, head_box):
-    scene, rig, canvas, owned = catalog_rig.item_rig(catalog, slot, item, head_box)
+def item_regions(rig, canvas, slot, owned):
+    """(body, outfit parts, outfit mask, region label map, legs split?) of an item, or None if it has no outfit."""
     geo = rig.geometry
     body = next(p for p in rig.parts if p["name"] == "body")
     body_mask = part_mask(body, canvas)
@@ -81,20 +81,26 @@ def check(catalog, slot, item, head_box):
     gaps = regions.own_gaps(regions.body_gaps(body_mask, geo), mask & ~splitting.line_mask(outfit, mask.shape), geo)
     arm_polys = None if slot in regions.NO_ARMS else regions.arm_polygons(geo, gaps, mask)
     legs = regions.has_legs(slot, subs, mask, geo)
-    labels = regions.region_map(mask.shape, geo, arm_polys, legs)
+    return body, outfit, mask, regions.region_map(mask.shape, geo, arm_polys, legs), legs
 
-    names = {p["name"] for p in outfit}
-    # the limbs' tracks only: the body itself stays put, so whatever else moves was dragged
-    motions = {m.name: dataclasses.replace(m, bones={n: b for n, b in m.bones.items() if LIMB.match(n)})
-               for m in (make() for make in motion_defs.ALL)}
+
+def limb_motions():
+    """Every motion with the limbs' tracks only: the body itself stays put, so whatever else moves was dragged."""
+    return {m.name: dataclasses.replace(m, bones={n: b for n, b in m.bones.items() if LIMB.match(n)})
+            for m in (make() for make in motion_defs.ALL)}
+
+
+def arm_strays(rig, canvas, names, labels, motions):
+    """(motion, frame, extra, missing, stray px) of the arm motion frame (MOTIONS) where the parts `names`
+    stray most from how the regions say they should move: every rest pixel with its region's bones."""
+    geo = rig.geometry
     rest = frame_alpha(rig, motions["wave"], 0, canvas, names)
-    # how the regions say it should move: every rest pixel with its region's bones
     arm_labels = np.where(np.isin(labels, (regions.ARM_L, regions.ARM_R)), labels, regions.TORSO)
     ideal_skin = Skin(region_weights(arm_labels, geo["arms"], geo["armpit_y"]), base="root")
     ys, xs = np.nonzero(rest)
     pix = np.stack([xs, ys], axis=1).astype(float)
     H, W = rest.shape
-    worst, dragged = None, 0
+    worst = None
     for name, frame in MOTIONS.items():
         moved = ideal_skin.deform(rig, motions[name], frame, pix)
         ideal = np.zeros_like(rest)
@@ -107,15 +113,26 @@ def check(catalog, slot, item, head_box):
         extra = actual & ~ndimage.binary_dilation(ideal, iterations=2)
         missing = ideal & ~ndimage.binary_dilation(actual, iterations=2)
         n = int(extra.sum() + missing.sum())
-        if worst is None or n > dragged:
-            worst, dragged = (name, frame, extra, missing), n
+        if worst is None or n > worst[4]:
+            worst = (name, frame, extra, missing, n)
+    return worst
+
+
+def check(catalog, slot, item, head_box):
+    scene, rig, canvas, owned = catalog_rig.item_rig(catalog, slot, item, head_box)
+    found = item_regions(rig, canvas, slot, owned)
+    if found is None:
+        return None
+    body, outfit, mask, labels, legs = found
+    names = {p["name"] for p in outfit}
+    motions = limb_motions()
+    name, frame, extra, missing, dragged = arm_strays(rig, canvas, names, labels, motions)
 
     img = render([body] + outfit, canvas)
     tint = np.zeros((*mask.shape, 4), np.uint8)
     for label, rgb in TINT.items():
         tint[(labels == label) & mask] = (*rgb, 110)
     img.alpha_composite(Image.fromarray(tint))
-    name, frame, extra, missing = worst
     from rlottie_python import LottieAnimation
     moved = LottieAnimation.from_data(json.dumps(export_lottie(rig, motions[name], canvas, only=names)))
     moved = moved.render_pillow_frame(frame_num=frame).convert("RGBA")

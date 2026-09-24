@@ -274,3 +274,21 @@ def test_a_leg_motion_bakes_an_item_without_leg_pieces(item_rigs):
     for name in outfit_parts(rig, "top"):
         part = next(p for p in rig.parts if p["name"] == name)
         bake_part(rig, _thigh_swing(), part, load_svg_paths(catalog_rig.ROOT / part["svg"]), 2)
+
+
+def test_the_outfit_check_passes_a_fixed_item_and_catches_legs_out_of_a_skirt(head_box, monkeypatch):
+    """tools/outfit_check.py: bottom011 is clean now; with its skirt pinned to the body (the old
+    rigging) its legs step out of the skirt when they spread, and the check says so."""
+    import sys
+    sys.path.insert(0, str(catalog_rig.ROOT / "tools"))
+    import auto_rig
+    import outfit_check
+    outfit_check._init(head_box)
+    row = outfit_check.check("bottom", "bottom011")
+    assert row["over"] == {}, row["numbers"]
+    flared = auto_rig.region_weights
+
+    def no_flare(*args, **kwargs):
+        return flared(*args, **{**kwargs, "split_x": None})
+    monkeypatch.setattr(auto_rig, "region_weights", no_flare)
+    assert "poke" in outfit_check.check("bottom", "bottom011")["over"]
