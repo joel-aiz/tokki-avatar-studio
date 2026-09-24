@@ -4,7 +4,8 @@ Each filled path becomes a torso piece and a piece per limb region it reaches, s
 in the path's place: the torso piece first, a hair (SEAM_OVERLAP) past the borders so no
 hairline shows between the pieces, the limb pieces over it. Paths drawn with a stroke are
 not cut (a stroke cannot be clipped as a fill): their vertices take their region's label.
-Every path is marked with its region (attribute data-region: Skin.context_for reads it). A
+Every path is marked with its region (attribute data-region: Skin.context_for reads it); what
+the cut made is marked data-cut ("piece", or "line" for a drawn line kept whole). A
 A filled outline thin as a drawn line (LINE_WIDTH: a fold or seam line along the sleeve) is not
 cut lengthwise either: it goes whole with the region most of it lies in, or a strip of it would be
 left behind as the limb moves. A
@@ -264,6 +265,7 @@ def split_svg(part, geo, arm_polys, legs, out_path):
                 body, lines = _lines(shape)
                 radii = {regions.ARM_L: geo["arms"]["L"]["radius"], regions.ARM_R: geo["arms"]["R"]["radius"]}
                 pieces = _cut(body, exact, under, radii, wide) if list(body) else []
+                line_pieces = set()  # indexes of the pieces that are drawn lines
                 grouped = {}  # drawn lines go whole, grouped by region
                 for line in lines:
                     grouped.setdefault(_line_region(line, wide), []).append(line)
@@ -272,6 +274,7 @@ def split_svg(part, geo, arm_polys, legs, out_path):
                     for line in group:
                         merged.addPath(line)
                     pieces.append((label, merged))
+                    line_pieces.add(len(pieces) - 1)
             except pathops.PathOpsError:  # a path the cut cannot handle: whole, with most of its points
                 pts = [(p.real + part["x"], p.imag + part["y"]) for seg in parse_path(el.get("d"))
                        for p in (seg.start, seg.end)]
@@ -290,6 +293,7 @@ def split_svg(part, geo, arm_polys, legs, out_path):
                 if piece.fillType == pathops.FillType.EVEN_ODD:
                     new.set("fill-rule", "evenodd")
                 new.set("data-region", str(label))
+                new.set("data-cut", "line" if k in line_pieces else "piece")  # for tests / checks
                 parent.insert(i + k, new)
             cut += 1
     for el in strokes:

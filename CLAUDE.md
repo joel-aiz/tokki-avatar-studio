@@ -26,6 +26,16 @@
 
 종류를 새로 만들거나 바꾸거나 지우면 가이드의 종류 표와 사례도 함께 고친다.
 
+## 의상 팔·다리 영역
+
+의상이 팔·다리 모션에서 끌려가거나 조각이 남는 문제(`pipeline/regions.py`, `pipeline/splitting.py`)를 고치기 전에
+`docs/outfit-regions.md`를 읽는다. 특히 **실패 사례** 표와 **반복하지 않기 위한 작업 순서**. 자주 틀린 규칙:
+
+- 숫자(점검표의 어긋난 픽셀)만 보고 끝내지 않는다. `tools/outfit_frames.py`로 모션 프레임을 확대해서 본다.
+- 규칙 하나를 고치면 전에 고친 아이템(top005·top011·top029·top034·setup018·setup019·setup033)을 모두 다시 본다.
+- 그려진 선은 길이 방향으로 자르지 않는다. 경계를 넘는 가는 조각은 제자리(몸통·소매)로 돌려보낸다.
+- 새로 고친 사례는 가이드의 실패 사례 표와 `tests/test_regions.py`의 `REGRESSIONS`에 더한다.
+
 ## 감정·상태 모션
 
 감정·상태 모션(`pipeline/motions.py`, `pipeline/generated.py`)을 추가하거나 고치기 전에

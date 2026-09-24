@@ -148,3 +148,68 @@ def test_a_short_sleeve_ends_at_its_cuff(item_rigs):
     assert arm_pieces  # the sleeves
     elbow_y = min(a["elbow"][1] for a in rig.geometry["arms"].values())
     assert max(p[:, 1].max() for p in arm_pieces) < elbow_y
+
+
+# items whose leftovers were fixed one by one (docs/outfit-regions.md, 실패 사례): each rule once broke another
+REGRESSIONS = [("top", "top005"), ("top", "top011"), ("top", "top029"), ("top", "top034"),
+               ("setup", "setup018"), ("setup", "setup019"), ("setup", "setup033")]
+
+
+def _outlines_of(pts_path):
+    import splitting
+    return splitting._outlines(pts_path)
+
+
+@pytest.mark.parametrize("slot, item", REGRESSIONS)
+def test_no_sliver_rides_an_arm_and_none_is_left_by_one(item_rigs, slot, item):
+    """No thin strip of a cut path moves with an arm (the body's edge past the seam), and no thin
+    strip is cut off the torso piece on its own (a sleeve's inner edge left behind)."""
+    import splitting
+    _, rig, _, _ = item_rigs(slot, item)
+    radius = min(a["radius"] for a in rig.geometry["arms"].values())
+    for name in outfit_parts(rig, slot):
+        part = next(p for p in rig.parts if p["name"] == name)
+        for path in load_svg_paths(catalog_rig.ROOT / part["svg"]):
+            if path["attrs"].get("data-cut") != "piece":
+                continue
+            outlines = _outlines_of(splitting._to_pathops(path["d"], path["attrs"].get("fill-rule"), (0, 0)))
+            widths = []
+            for c in outlines:
+                x0, y0, x1, y1 = c.bounds
+                widths.append((abs(c.area), abs(c.area) / max(x1 - x0, y1 - y0, 1e-6)))
+            region = int(path["attrs"]["data-region"])
+            if region in (regions.ARM_L, regions.ARM_R):
+                # bits of a few px under the sleeve are hidden by it: only visible strips count
+                assert all(w >= splitting.SLIVER_WIDTH * radius for a, w in widths if a > 20), (item, name, widths)
+            if region == regions.TORSO and len(widths) > 1:
+                biggest = max(widths)[0]
+                strays = [w for a, w in widths if a < biggest and a > 20 and w < splitting.SLIVER_WIDTH * radius]
+                assert not strays, (item, name, strays)
+
+
+def test_drawn_lines_go_whole(item_rigs):
+    """A sleeve's outline drawn along the seam goes with the sleeve in one piece (top034, setup033)."""
+    for slot, item in (("top", "top034"), ("setup", "setup033")):
+        _, rig, _, _ = item_rigs(slot, item)
+        lines = [p for name in outfit_parts(rig, slot) for p in
+                 load_svg_paths(catalog_rig.ROOT / next(q for q in rig.parts if q["name"] == name)["svg"])
+                 if p["attrs"].get("data-cut") == "line"]
+        # each sleeve's outline goes with its arm (a line between the legs goes with a leg)
+        assert {regions.ARM_L, regions.ARM_R} <= {int(p["attrs"]["data-region"]) for p in lines}, item
+
+
+def test_sleeve_stripes_stay_on_the_sleeve(item_rigs):
+    _, rig, _, _ = item_rigs("top", "top005")
+    on_arms = [region for name in outfit_parts(rig, "top") for region, _, _ in pieces(rig, name)
+               if int(region) in (regions.ARM_L, regions.ARM_R)]
+    assert len(on_arms) >= 10  # every stripe of both sleeves
+
+
+def test_each_rig_keeps_its_own_made_shapes(catalog, head_box):
+    """Shapes made for a rig (lids, smile arcs, ...) live next to its scene: rigging another face
+    after it must not change the files it reads when it exports (a shared folder did)."""
+    _, first, _, _ = catalog_rig.item_rig(catalog, "faceexpression", "faceexpression002-01", head_box)
+    arcs = next(p for p in first.parts if p["name"] == "eye_arcs")
+    before = (catalog_rig.ROOT / arcs["svg"]).read_text()
+    catalog_rig.item_rig(catalog, "faceexpression", "faceexpression001-01", head_box)
+    assert (catalog_rig.ROOT / arcs["svg"]).read_text() == before
