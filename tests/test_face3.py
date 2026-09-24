@@ -120,12 +120,17 @@ def test_face3_cries_drops_that_hang_from_its_dots(item_rigs):
     parts = parts_of(rig)
     assert "tear_l1" not in parts
     cry = motion_defs.cry()
-    for name in ("pupil_tear_L", "pupil_tear_L_neck", "pupil_tear_R"):
+    for name in ("pupil_tear_L", "pupil_tear_L_neck", "pupil_tear_R", "pupil_tear_R_neck"):
         assert rig.bones[name].parent == "pupils"  # they go where the dots look
         assert rig.opacity(cry, name) is not None and name in cry.bones
     for name in ("pupil_tear_L", "pupil_tear_R"):
         falls = [float(cry.bones[name].translate.value(t)[1]) for t in range(cry.frames)]
         assert max(falls) > 50 and falls[0] == falls[-1] == 0  # each drop falls, then is gone
     assert cry.bones["pupil_tear_L_neck"].scale.value(47)[1] < 20  # the tail drew back as the drop fell
+    left, right = (parts[n] for n in ("pupil_tear_L", "pupil_tear_R"))
+    dots = [c for c, _ in eye_circles(parts["eye_pupil"])]
+    mid = (dots[0][0] + dots[1][0]) / 2 + parts["eye_pupil"]["x"]
+    assert abs((left["pivot"][0] - mid) + (right["pivot"][0] - mid)) < 1  # mirror images, out at the outer corners
+    assert abs(left["pivot"][1] - right["pivot"][1]) < 1
     _, face1, _, _ = item_rigs(*FACE1)
     assert "tear_l1" in parts_of(face1) and "pupil_tear_L" not in parts_of(face1)

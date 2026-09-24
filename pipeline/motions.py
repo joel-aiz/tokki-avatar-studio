@@ -364,9 +364,9 @@ def cry(fps=30, frames=120):
     for part, start in (("tear_l1", 10), ("tear_r1", 28), ("tear_l2", 50), ("tear_r2", 70)):
         teardrop(m, part, start, frames)
     # 인상 3 (faceexpression003-04): drops well out under the dots instead and run down at once,
-    # one after another in turn (the big one on its tail on the left)
+    # one after another in turn, each out from the eye's outer corner on a tail
     pupil_tears(m, "pupil_tear_L", [12, 34, 56, 78], frames, neck=True)
-    pupil_tears(m, "pupil_tear_R", [23, 45, 67, 89], frames)
+    pupil_tears(m, "pupil_tear_R", [23, 45, 67, 89], frames, neck=True)
     sob = [(0, [100, 100]), (on, [100, 100])]
     for t in range(on + 6, off - 4, 10):
         sob += [(t, [100, 98.5]), (t + 4, [100, 100])]

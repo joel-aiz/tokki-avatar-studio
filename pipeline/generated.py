@@ -228,8 +228,9 @@ def pupil_shine_part(pupil):
 
 # 인상 3's drawn tears (faceexpression003-04), in grown-dot radii from the dot center: per tear
 # (eye index, where it hangs from the dot, bulb center, bulb radius, tail half width, white spot x, y, r)
-PUPIL_TEARS = {"pupil_tear_L": (0, (-0.71, 0.71), (-1.5, 1.5), 0.71, 0.24, (-1.69, 1.27, 0.15)),   # a big drop on a tail
-               "pupil_tear_R": (-1, (0.73, 0.68), (0.96, 0.9), 0.52, 0.0, (1.13, 0.9, 0.15))}   # a small one on the edge
+# (the left eye's drop, as drawn; the right eye's is its mirror image, out from the outer corner too)
+PUPIL_TEARS = {"pupil_tear_L": (0, (-0.71, 0.71), (-1.5, 1.5), 0.71, 0.24, (-1.69, 1.27, 0.15)),
+               "pupil_tear_R": (-1, (0.71, 0.71), (1.5, 1.5), 0.71, 0.24, (1.69, 1.27, 0.15))}
 PUPIL_TEAR_BLUE = "#00B2FF"
 
 
