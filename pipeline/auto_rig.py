@@ -77,10 +77,25 @@ def centroid(mask):
 
 
 # ---------------------------------------------------------------- skeleton geometry
-def analyze_body(body_mask):
-    """Torso axis, root and arm joints from the row structure of the body silhouette.
+def leg_divider(body_paths, part):
+    """The line drawn between the legs (a thin, tall subpath low on the body): (x, top y) in
+    canvas coordinates, or None."""
+    best = None
+    for p in body_paths:
+        for b in p["subpaths"]:
+            v = bezier_points(b)[:, 0] + np.array([part["x"], part["y"]])
+            (x0, y0), (x1, y1) = v.min(axis=0), v.max(axis=0)
+            if x1 - x0 <= 4 and y1 - y0 >= 30 and (best is None or y1 - y0 > best[2]):
+                best = ((x0 + x1) / 2, y0, y1 - y0)
+    return None if best is None else (float(best[0]), float(best[1]))
 
-    Rows below the armpits split into 3 runs: arm | torso | arm.
+
+def analyze_body(body_mask, divider=None):
+    """Torso axis, root, arm and leg joints from the row structure of the body silhouette.
+
+    Rows below the armpits split into 3 runs: arm | torso | arm. The legs part below the
+    crotch: where the line drawn between them starts (`divider`: (x, top y), see leg_divider),
+    else two thirds of the way from the armpits to the feet, split at the torso axis.
     """
     x0, y0, x1, y1 = bbox(body_mask)
     split_rows = []
@@ -113,10 +128,23 @@ def analyze_body(body_mask):
     inner = {"L": np.polyfit(ys, [r[0][1] for _, r in split_rows], 1),
              "R": np.polyfit(ys, [r[2][0] for _, r in split_rows], 1)}
 
+    # legs: hip at the crotch over each leg's middle, knee halfway to the foot
+    split_x, crotch_y = divider if divider else (torso_x, armpit_y + 2 * (y1 - armpit_y) / 3)
+    leg_rows = [row_runs(body_mask[y]) for y in range(int(crotch_y), int(crotch_y + 0.6 * (y1 - crotch_y)))]
+    spans = [next(((a, b) for a, b in runs if a <= split_x <= b), None) for runs in leg_rows]
+    spans = [s for s in spans if s] or [(torso_x - torso_half, torso_x + torso_half)]
+    legs = {}
+    for side, pick in (("L", lambda s: (s[0], split_x)), ("R", lambda s: (split_x, s[1]))):
+        edges = np.array([pick(s) for s in spans], float)
+        cx, half = float(np.median(edges.mean(axis=1))), float(np.median(edges[:, 1] - edges[:, 0])) / 2
+        hip, foot = np.array([cx, crotch_y]), np.array([cx, y1 - half / 2])
+        legs[side] = {"hip": hip, "knee": (hip + foot) / 2, "foot": foot, "radius": half}
+
     return {
         "torso_x": torso_x, "torso_half": torso_half, "armpit_y": armpit_y,
         "top_y": y0, "bottom_y": y1, "arms": arms, "inner_edges": inner,
         "arm_bottom_y": int(ys.max() + 1),
+        "crotch_y": float(crotch_y), "leg_split_x": float(split_x), "legs": legs,
     }
 
 
@@ -215,7 +243,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
 
     body_mask = masks[BODY_PART]
     face_mask = masks["face"]
-    geo = analyze_body(body_mask)
+    geo = analyze_body(body_mask, leg_divider(load_svg_paths(ROOT / parts[BODY_PART]["svg"]), parts[BODY_PART]))
     face_bottom = bbox(face_mask)[3]
 
     bones = [
@@ -225,6 +253,9 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     for side, arm in geo["arms"].items():
         bones.append(Bone(f"upperarm_{side}", tuple(arm["shoulder"]), "root"))
         bones.append(Bone(f"forearm_{side}", tuple(arm["elbow"]), f"upperarm_{side}"))
+    for side, leg in geo["legs"].items():
+        bones.append(Bone(f"thigh_{side}", tuple(leg["hip"]), "root"))
+        bones.append(Bone(f"shin_{side}", tuple(leg["knee"]), f"thigh_{side}"))
     if any(n in parts for n in EYE_PARTS):
         eye_box = bbox(np.logical_or.reduce([masks[n] for n in EYE_PARTS if n in parts]))
         bones.append(Bone("eyes", ((eye_box[0] + eye_box[2]) / 2, (eye_box[1] + eye_box[3]) / 2), "head"))

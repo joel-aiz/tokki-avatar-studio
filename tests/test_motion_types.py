@@ -3,7 +3,7 @@ from pathlib import Path
 import motion_types as mt
 import motions as motion_defs
 
-ARM = ("upperarm_L", "upperarm_R", "forearm_L", "forearm_R")
+ARM = ("upperarm_L", "upperarm_R", "forearm_L", "forearm_R", "thigh_L", "thigh_R", "shin_L", "shin_R")
 
 
 def all_motions():

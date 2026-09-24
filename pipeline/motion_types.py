@@ -30,11 +30,11 @@ MOTION_TYPES = Path(os.environ.get("AVATAR_MOTION_TYPES") or ROOT / "catalog" / 
 SPITEM_SLOT = "spitem"
 TYPES = {"human": "사람", "tub": "통형", "animal": "동물형"}
 DEFAULT = "tub"
-ARM_BONE = re.compile(r"(upperarm|forearm)_[LR]$|prop\d*_[LR]$")
+ARM_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$")
 
 
 def strip_arms(motion):
-    """The motion without its arm and hand-prop tracks."""
+    """The motion without its arm, hand-prop and leg tracks (a special item has neither)."""
     return dataclasses.replace(motion, bones={n: b for n, b in motion.bones.items() if not ARM_BONE.match(n)})
 
 
