@@ -24,6 +24,9 @@ API (JSON)
   GET  /api/motion-types      {"types": {id: name}, "default", "assigned": {special item: type}}
                               (also in /api/manifest as "motionTypes")
   PUT  /api/motion-types/<id> {"type"}: a special item's motion type -> catalog/motion_types.json
+  POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot"|"user", "text"}]}}
+                              -> {"lottie", "beats", "duration", "missing"}: the script acted by the avatar
+                              (pipeline/acting.py), made on the spot; the items need their static fragments
 """
 import argparse
 import errno
@@ -117,6 +120,48 @@ def delete_set(set_id):
             return False
         path.unlink()
         return True
+
+
+# ---------------------------------------------------------------- acting: a script played on the spot
+acting_lock = threading.Lock()  # one performance at a time: they share the rigs
+acting_state = {"rigs": {}, "head_box": None}  # rigged with the code the server started with
+MAX_LINES, MAX_TEXT = 40, 400
+
+
+def clean_script(body):
+    """(selection, script) of a POST /api/acting body; ValueError when it is not one."""
+    selection = body.get("selection") if isinstance(body, dict) else None
+    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
+                                                  for k, v in selection.items()):
+        raise ValueError("selection must be {slot: item id or null}")
+    lines = (body.get("script") or {}).get("lines") if isinstance(body.get("script"), dict) else None
+    if not isinstance(lines, list) or not 0 < len(lines) <= MAX_LINES:
+        raise ValueError(f"script.lines: 1 to {MAX_LINES} lines")
+    clean = []
+    for line in lines:
+        if not isinstance(line, dict) or not isinstance(line.get("text"), str):
+            raise ValueError('each line: {"speaker": "bot" | "user", "text": "..."}')
+        out = {"speaker": "user" if line.get("speaker") == "user" else "bot", "text": line["text"][:MAX_TEXT]}
+        if isinstance(line.get("emotion"), str):
+            out["emotion"] = line["emotion"]
+        clean.append(out)
+    return selection, {"lines": clean}
+
+
+def perform(body):
+    """{"lottie", "beats", "duration", "missing"} of a script acted by the selection's avatar."""
+    import acting
+    selection, script = clean_script(body)
+    catalog = Catalog()
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        motion, perf = acting.performance_motion(script)
+        lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"],
+                                                   acting_state["rigs"])
+    return {"lottie": lottie, "missing": missing, "duration": perf.duration,
+            "beats": [vars(b) for b in perf.beats],
+            "emotions": acting.LABELS}
 
 
 # ---------------------------------------------------------------- motion types (special items)
@@ -296,11 +341,19 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path != "/api/jobs":
+        if self.path not in ("/api/jobs", "/api/acting"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
             return self.send_json({"error": "body required (at most 1 MB)"}, HTTPStatus.BAD_REQUEST)
+        if self.path == "/api/acting":
+            try:
+                return self.send_json(perform(json.loads(self.rfile.read(length))))
+            except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
+                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            except Exception as e:  # noqa: BLE001 - the studio shows it
+                traceback.print_exc()
+                return self.send_json({"error": f"{type(e).__name__}: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
         try:
             body = json.loads(self.rfile.read(length))
             items, motions = validate(body)

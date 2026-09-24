@@ -456,6 +456,48 @@ def recolor_shapes(items, colors):
         recolor_shapes(it.get("it", []), colors)
 
 
+def with_accessory_tracks(tracks):
+    """The accessories' secondary motions added to a motion's tracks, where it does not move those bones itself."""
+    acc_path = accessory_tracks_path()
+    if acc_path.exists():
+        acc = json.loads(acc_path.read_text())
+        tracks["boneOpacity"] = {b: o for b, o in acc.get("boneOpacity", {}).items() if b not in tracks["bones"]}
+        tracks["bones"] = {**acc["bones"], **tracks["bones"]}
+    return tracks
+
+
+def _stack(catalog, selection, tracks, fragments, face_span, manifest, fade, name):
+    """One Lottie of the selection's items. fragments(src, entry) -> (static, motion fragment or None),
+    or None when the item is missing (not generated)."""
+    visible = {}  # (slot, item) -> visible layerKeys
+    for layer in catalog.layers(selection):
+        visible.setdefault((layer.slot, layer.item), set()).add(layer.layer_key)
+    face = catalog.selected(FACE_SLOT, selection)
+    shared = shared_rigs(catalog)
+    items, missing = [], []
+    for slot, item in catalog.selected_items(selection):
+        src = rig_source(shared, slot, item)
+        entry = manifest["items"].get("/".join(src))
+        got = fragments(src, entry) if entry else None
+        if got is None:
+            missing.append(f"{slot}/{item}")
+            continue
+        items.append({"slot": slot, "item": item, "static": got[0], "motion": got[1],
+                      "visible": visible.get((slot, item), set()),
+                      "effects": slot != FACE_SLOT or item == face,
+                      "coversEyes": bool(entry.get("coversEyes"))})
+    if not items:
+        return None, missing
+    fade_prop = eye_cover_opacity(face_span, tracks["op"], manifest.get("eyeCoverFade", EYE_COVER_FADE)) \
+        if fade else None
+    parts, bones = compose_layers(tracks, items, fade_prop)
+    colors = catalog.colors(selection)
+    for layer in parts:
+        recolor_shapes(layer.get("shapes", []), colors)
+    return {"v": "5.7.0", "fr": tracks["fr"], "ip": 0, "op": tracks["op"], "w": CANVAS[0], "h": CANVAS[1],
+            "ddd": 0, "nm": name, "assets": [], "layers": parts + bones}, missing
+
+
 def compose(catalog, selection, motion_name, manifest=None, fade=True):
     """Stack the stored pieces of a selection into one Lottie (the viewer does the same in JS).
     fade: dim eye-covering face items over the motion's face span.
@@ -466,43 +508,46 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
     path = variant_tracks_path(motion_name, motion_type)
     if not path.exists():
         return None, [str(path.relative_to(RIGGED).with_suffix(""))]
-    tracks = json.loads(path.read_text())
-    acc_path = accessory_tracks_path()
-    if acc_path.exists():  # the accessories' secondary motions, where the motion does not move those bones itself
-        acc = json.loads(acc_path.read_text())
-        tracks["boneOpacity"] = {b: o for b, o in acc.get("boneOpacity", {}).items() if b not in tracks["bones"]}
-        tracks["bones"] = {**acc["bones"], **tracks["bones"]}
-    visible = {}  # (slot, item) -> visible layerKeys
-    for layer in catalog.layers(selection):
-        visible.setdefault((layer.slot, layer.item), set()).add(layer.layer_key)
-    face = catalog.selected(FACE_SLOT, selection)
-    shared = shared_rigs(catalog)
-    items, missing = [], []
-    for slot, item in catalog.selected_items(selection):
-        src = rig_source(shared, slot, item)
-        key = "/".join(src)
-        if not is_current(manifest, key, motion_name):
-            missing.append(f"{slot}/{item}")
-            continue
-        entry = manifest["items"][key]
+    tracks = with_accessory_tracks(json.loads(path.read_text()))
+
+    def fragments(src, entry):
+        if not is_current(manifest, "/".join(src), motion_name):
+            return None
         own = entry["motions"][motion_name]["own"]
-        items.append({"slot": slot, "item": item,
-                      "static": json.loads(static_path(*src).read_text()),
-                      "motion": json.loads(fragment_path(*src, motion_name).read_text()) if own else None,
-                      "visible": visible.get((slot, item), set()),
-                      "effects": slot != FACE_SLOT or item == face,
-                      "coversEyes": bool(entry.get("coversEyes"))})
-    if not items:
-        return None, missing
-    info = manifest.get("motions", {}).get(motion_name, {})
-    fade_prop = eye_cover_opacity(info.get("faceSpan"), tracks["op"],
-                                  manifest.get("eyeCoverFade", EYE_COVER_FADE)) if fade else None
-    parts, bones = compose_layers(tracks, items, fade_prop)
-    colors = catalog.colors(selection)
-    for layer in parts:
-        recolor_shapes(layer.get("shapes", []), colors)
-    return {"v": "5.7.0", "fr": tracks["fr"], "ip": 0, "op": tracks["op"], "w": CANVAS[0], "h": CANVAS[1],
-            "ddd": 0, "nm": motion_name, "assets": [], "layers": parts + bones}, missing
+        return (json.loads(static_path(*src).read_text()),
+                json.loads(fragment_path(*src, motion_name).read_text()) if own else None)
+    face_span = manifest.get("motions", {}).get(motion_name, {}).get("faceSpan")
+    return _stack(catalog, selection, tracks, fragments, face_span, manifest, fade, motion_name)
+
+
+# stored motions that move the face as the actor does: an item with its own layers in any of them (the
+# body, the face, hair bent with the head) is rigged for a live motion; the rest keep their static look
+LIVE_REFERENCE = ("talk", "smile", "angry", "cry", "shy", "surprised", "tease")
+
+
+def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade=True):
+    """Stack a selection moving by a motion made on the spot (the actor's, pipeline/acting.py), not stored.
+    rigs: {(slot, item): item_rig(...)} kept between calls (rigging is the slow part).
+    Returns (lottie or None, missing: items without a stored static fragment: generate them first)."""
+    manifest = manifest or load_manifest()
+    tracks = with_accessory_tracks(motion_tracks(motion))
+
+    def fragments(src, entry):
+        if not static_path(*src).exists():
+            return None
+        static = json.loads(static_path(*src).read_text())
+        if not any(entry.get("motions", {}).get(m, {}).get("own") for m in LIVE_REFERENCE):
+            return static, None
+        if src not in rigs:
+            rigs[src] = item_rig(catalog, *src, head_box)
+        _, rig, canvas, owned = rigs[src]
+        baked = accessories.with_tail_sway(motion) if "tailsway" in accessories.load().get(src[1], {}) else motion
+        names = motion_layers(rig, baked, owned, static)
+        if not names:
+            return static, None
+        lottie = export_lottie(rig, baked, canvas, BAKE_STEP, only=names)
+        return static, item_fragment(rig, lottie, owned, {"slot": src[0], "item": src[1], "motion": motion.name})
+    return _stack(catalog, selection, tracks, fragments, motion.face_span, manifest, fade, motion.name)
 
 
 # ---------------------------------------------------------------- CLI

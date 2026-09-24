@@ -1,0 +1,32 @@
+// Open the studio's 액팅 tab, load a sample script, act it and read what plays.
+// usage: node tests/viewer_acting.js <viewer url> <selection json> <sample id> [screenshot path]
+const puppeteer = require('../tools/node_modules/puppeteer-core');
+
+(async () => {
+  const [url, selection, sample, shot] = process.argv.slice(2);
+  const hash = Buffer.from(selection).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const browser = await puppeteer.launch({
+    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1200, height: 900 });
+    await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
+    await page.click('#modes button[data-mode="acting"]');
+    await page.waitForSelector(`#acting-sample option[value="${sample}"]`, { timeout: 10000 });
+    await page.select('#acting-sample', sample);
+    await page.click('#btn-acting-load');
+    await page.click('#btn-acting-play');
+    await page.waitForFunction(() => (window.studioActingReady || 0) > 0 || /못했/.test(document.getElementById('acting-msg').textContent),
+                               { timeout: 300000 });
+    const msg = await page.$eval('#acting-msg', (e) => e.textContent);
+    const beats = await page.$$eval('#acting-beats li', (lis) => lis.map((li) => [li.className.replace(' now', ''),
+      li.querySelector('.text').textContent, li.querySelector('.emo').textContent]));
+    await new Promise((r) => setTimeout(r, 2500));  // a few seconds into the performance
+    const now = await page.$$eval('#acting-beats li.now', (lis) => lis.length);
+    const label = await page.$eval('#frame-label', (e) => e.textContent);
+    if (shot) await page.screenshot({ path: shot });
+    process.stdout.write(JSON.stringify({ msg, beats, now, label }));
+  } finally {
+    await browser.close();
+  }
+})();

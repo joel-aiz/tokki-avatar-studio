@@ -138,6 +138,20 @@
   .card .seq-no { position: absolute; top: 6px; right: 6px; z-index: 1001; min-width: 22px; height: 22px; padding: 0 6px;
                   border-radius: 99px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700;
                   display: grid; place-items: center; box-sizing: border-box; }
+  .acting-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .acting-row .spacer { flex: 1; }
+  .acting-row select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; min-width: 0; }
+  #acting-script { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 14px; line-height: 1.6; color: var(--fg); background: var(--panel);
+                   border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; }
+  .beats { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .beats li { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; border-radius: 8px; background: var(--panel);
+              border: 1px solid var(--line); cursor: pointer; font-size: 13.5px; }
+  .beats li.user { background: var(--chip); color: var(--muted); }
+  .beats li.now { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+  .beats .who { font-size: 11.5px; color: var(--muted); min-width: 36px; }
+  .beats .text { flex: 1; }
+  .beats .emo { font-size: 11.5px; white-space: nowrap; color: var(--accent); }
+  .beats .at { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .sequence-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
   .sequence-bar[hidden] { display: none; }
   .sequence-bar .spacer { flex: 1; }
@@ -192,6 +206,7 @@
     <nav class="modes" id="modes">
       <button type="button" data-mode="edit" aria-pressed="true">편집</button>
       <button type="button" data-mode="motion" aria-pressed="false">모션</button>
+      <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
       <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
       <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
     </nav>
@@ -247,6 +262,23 @@
         </div>
         <div class="cards" id="motion-cards"></div>
       </div>
+    </div>
+
+    <div class="panel" id="panel-acting" hidden>
+      <div class="warn" id="acting-offline" hidden>액팅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <div class="row acting-row">
+        <select id="acting-sample" aria-label="샘플 대본"></select>
+        <button type="button" id="btn-acting-load">불러오기</button>
+        <span class="spacer"></span>
+        <button type="button" class="primary" id="btn-acting-play">연기하기</button>
+      </div>
+      <textarea id="acting-script" rows="8" spellcheck="false" aria-label="대본"
+        placeholder="한 줄에 대사 하나. '사용자:'로 시작하면 사용자, 나머지는 캐릭터가 말합니다.&#10;사용자: 나 합격했어!&#10;헉, 진짜?! [웃음] 축하해!"></textarea>
+      <div class="note">태그로 연기를 정할 수 있습니다(말하지 않음): <code>[기쁨]</code> <code>[슬픔 0.5]</code> <code>[생각]</code>
+        <code>[놀람]</code> <code>[부끄러움]</code> <code>[장난]</code> <code>[걱정]</code> <code>[화남]</code> <code>[웃음]</code> <code>[잔잔함]</code>.
+        없으면 문장을 읽고 정합니다. 얼굴은 편집 탭의 지금 아바타입니다.</div>
+      <div class="progress" id="acting-progress" hidden><div class="msg" id="acting-msg"></div></div>
+      <ol class="beats" id="acting-beats"></ol>
     </div>
 
     <div class="panel" id="panel-saved" hidden>
@@ -671,6 +703,7 @@
 
   function renderPreview() {
     if (mode === "motion") { renderMotion(); return; }
+    if (mode === "acting") { renderActing(); return; }
     const r = drawAvatar($("frame"), selection, { animate: motion, emoji: showEmoji });
     showPartMotions(r);  // the items that move on their own play (async, once their fragments load)
     $("layers").innerHTML = r.parts.map((p) =>
@@ -1517,6 +1550,105 @@
     updatePickButtons();
   };
 
+  // ---------------------------------------------------------------- 액팅: a script acted on the spot
+  // (POST api/acting: pipeline/acting.py makes the performance, the server stacks it like a motion)
+  let actingSamples = [], acting = null, actingToken = 0;
+  const USER_PREFIX = /^\s*(사용자|나|user|유저)\s*[:：]\s*/i;
+  const BOT_PREFIX = /^\s*(캐릭터|봇|bot|아바타)\s*[:：]\s*/i;
+  function scriptOf(text) {  // one line a line: "사용자: ..." is the user's, the rest the character's
+    return { lines: text.split("\n").filter((l) => l.trim()).map((l) => USER_PREFIX.test(l)
+      ? { speaker: "user", text: l.replace(USER_PREFIX, "") }
+      : { speaker: "bot", text: l.replace(BOT_PREFIX, "") }) };
+  }
+  const textOf = (script) => script.lines.map((l) => (l.speaker === "user" ? "사용자: " : "") + l.text).join("\n");
+  async function loadActingSamples() {
+    if (actingSamples.length) return;
+    try { actingSamples = (await fetchJson("acting_samples.json")).samples || []; } catch { actingSamples = []; }
+    $("acting-sample").innerHTML = actingSamples.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("");
+    if (!$("acting-script").value.trim() && actingSamples.length) $("acting-script").value = textOf(actingSamples[0]);
+  }
+  $("btn-acting-load").onclick = () => {
+    const s = actingSamples.find((x) => x.id === $("acting-sample").value);
+    if (s) $("acting-script").value = textOf(s);
+  };
+  function renderActing() {
+    $("acting-offline").hidden = SERVER;
+    $("btn-acting-play").disabled = !SERVER;
+    $("current").innerHTML = `액팅 · <b>${esc(avatarLabel())}</b>`;
+    loadActingSamples();
+    if (acting) playActing(); else drawAvatar($("frame"), selection, { animate: false, emoji: false });
+  }
+  function actingStatus(text) { $("acting-progress").hidden = !text; $("acting-msg").textContent = text || ""; }
+  $("btn-acting-play").onclick = async () => {
+    const script = scriptOf($("acting-script").value);
+    if (!script.lines.length) { toast("대사를 입력하세요"); return; }
+    const face = selectedItemId("faceexpression", selection) || "";
+    if (!FACE_PREFIXES.some((p) => face.startsWith(p))) { toast("인상 1~4 얼굴만 연기할 수 있습니다"); return; }
+    const token = ++actingToken;
+    $("btn-acting-play").disabled = true;
+    actingStatus("연기를 만드는 중… (처음 한 번은 리깅 때문에 오래 걸립니다)");
+    const started = performance.now();
+    try {
+      const res = await fetchJson("api/acting", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selection: effectiveSelection(selection), script }) });
+      if (token !== actingToken) return;
+      if (!res.lottie) throw new Error(`생성된 조각이 없습니다: ${res.missing.join(", ")} (모션 탭에서 생성)`);
+      acting = { ...res, background: resolveAvatar(selection).background };
+      actingStatus(res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 빠졌습니다 (모션 탭에서 생성)`
+        : `${res.duration.toFixed(1)}초 연기 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);
+      rigPaused = false;
+      renderBeats();
+      playActing();
+      window.studioActingReady = (window.studioActingReady || 0) + 1;  // tests/viewer_acting.js
+    } catch (e) {
+      actingStatus("연기를 만들지 못했습니다: " + e.message);
+    } finally {
+      $("btn-acting-play").disabled = false;
+    }
+  };
+  function renderBeats() {
+    const fps = acting.lottie.fr;
+    $("acting-beats").innerHTML = acting.beats.map((b, i) =>
+      `<li class="${b.speaker}" data-i="${i}"><span class="who">${b.speaker === "user" ? "사용자" : "캐릭터"}</span>` +
+      `<span class="text">${esc(b.text)}</span>` +
+      `<span class="emo">${esc(acting.emotions[b.emotion] || b.emotion)}${b.speaker === "bot" ? " " + Math.round(b.intensity * 100) + "%" : ""}</span>` +
+      `<span class="at">${b.start.toFixed(1)}s</span></li>`).join("");
+    $("acting-beats").querySelectorAll("li").forEach((li) => {
+      li.onclick = () => {
+        const a = currentPlayer();
+        if (!a) return;
+        a.goToAndPlay(Math.floor(acting.beats[Number(li.dataset.i)].start * fps), true);
+        rigPaused = false; $("btn-play").textContent = "❚❚";
+      };
+    });
+  }
+  function playActing() {
+    const frame = $("frame");
+    destroyAvatar(frame);
+    frame._active = 0; frame._sequence = false;
+    frame.style.background = acting.background || "#fff";
+    const holder = document.createElement("div");
+    holder.className = "layer";
+    frame.appendChild(holder);
+    const anim = lottie.loadAnimation({ container: holder, renderer: "svg", loop: $("loop").checked,
+                                        autoplay: !rigPaused, animationData: acting.lottie });
+    anim.setSpeed(Number($("speed").value));
+    frame._anims = [anim];
+    const op = acting.lottie.op, fps = acting.lottie.fr;
+    $("scrub").max = String(op - 1);
+    const items = [...$("acting-beats").querySelectorAll("li")];
+    const show = () => {
+      const f = Math.floor(anim.currentFrame), t = f / fps;
+      $("scrub").value = String(f);
+      $("frame-label").textContent = `${t.toFixed(1)} / ${(op / fps).toFixed(1)}초`;
+      items.forEach((li, i) => { const b = acting.beats[i]; li.classList.toggle("now", t >= b.start && t < b.end + 0.3); });
+    };
+    anim.addEventListener("enterFrame", show);
+    anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
+    show();
+    $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
+  }
+
   function renderProgress(job) {
     const box = $("gen-progress");
     box.hidden = false;
@@ -1603,8 +1735,9 @@
     $("panel-random").hidden = mode !== "random";
     $("panel-saved").hidden = mode !== "saved";
     $("panel-motion").hidden = mode !== "motion";
-    $("player").hidden = mode !== "motion";
-    $("toolbar").hidden = mode === "motion";  // the motion tab plays a saved set, not the editor
+    $("panel-acting").hidden = mode !== "acting";
+    $("player").hidden = mode !== "motion" && mode !== "acting";
+    $("toolbar").hidden = mode === "motion" || mode === "acting";  // these tabs play the avatar, not the editor
     $("save-form").classList.remove("open");
     // thumbnails hold lottie players: free them when their panel is hidden
     if (mode !== "random") $("random-cards").querySelectorAll(".frame").forEach(destroyAvatar);
