@@ -1,7 +1,45 @@
-"""Arm / leg / torso regions of the body and the outfits (auto_rig.analyze_body, regions.py)."""
+"""Arm / leg / torso regions of the body and the outfits (auto_rig.analyze_body, regions.py,
+splitting.py): each piece of an outfit moves with its own limb only."""
 import numpy as np
+import pathops
+import pytest
+
+import motions as motion_defs
+import regions
+from rig_model import BoneMotion, Motion, Track
+from splitting import _to_pathops
+from svg_to_lottie import bezier_points, load_svg_paths
+
+import catalog_rig
 
 BOTTOM = ("bottom", "bottom001")
+ROBE = ("setup", "setup018")      # long sleeves over a robe that reaches the feet
+SKIRT = ("bottom", "bottom014")   # drawn across the legs
+LIMBS = ("upperarm", "forearm", "thigh", "shin")
+
+
+def pieces(rig, part_name):
+    """[(region, canvas vertices)] of the part's paths."""
+    part = next(p for p in rig.parts if p["name"] == part_name)
+    out = []
+    for path in load_svg_paths(catalog_rig.ROOT / part["svg"]):
+        pts = np.concatenate([bezier_points(b)[:, 0] for b in path["subpaths"]]) + [part["x"], part["y"]]
+        out.append((path["attrs"].get("data-region"), path["attrs"], pts))
+    return out
+
+
+def weights_of(rig, part_name):
+    skin = rig.skins[part_name]
+    for region, attrs, pts in pieces(rig, part_name):
+        yield region, pts, skin.weight_fn(pts, **skin.context_for(pts, attrs))
+
+
+def outfit_parts(rig, slot):
+    return [p["name"] for p in rig.parts if p.get("slot") == slot and p.get("role") == "outfit"]
+
+
+def limb_weight(w, limbs=LIMBS):
+    return sum((v for k, v in w.items() if k.split("_")[0] in limbs), np.zeros(1))
 
 
 def test_the_legs_part_at_the_line_drawn_between_them(item_rigs):
@@ -13,3 +51,100 @@ def test_the_legs_part_at_the_line_drawn_between_them(item_rigs):
         assert hip.parent == "root" and knee.parent == f"thigh_{side}"
         assert hip.pivot[1] == geo["crotch_y"] < knee.pivot[1] < geo["bottom_y"]
     assert rig.bones["thigh_L"].pivot[0] < geo["leg_split_x"] < rig.bones["thigh_R"].pivot[0]
+
+
+def test_a_robe_hem_beside_the_hands_stays_with_the_body(item_rigs):
+    """The arms swing the sleeves only: the robe's panels next to the hanging hands stay put."""
+    _, rig, _, _ = item_rigs(*ROBE)
+    hand_y = max(a["hand"][1] for a in rig.geometry["arms"].values())
+    moved_sleeve = False
+    for name in outfit_parts(rig, "setup"):
+        for region, pts, w in weights_of(rig, name):
+            arm = limb_weight(w, ("upperarm", "forearm"))
+            if int(region or 0) == regions.TORSO:  # the torso piece does not follow the arms (but for the
+                far = np.min([np.linalg.norm(pts - a["shoulder"], axis=1)  # shoulders' own soft crease)
+                              for a in rig.geometry["arms"].values()], axis=0) > 12
+                assert np.allclose(arm[far], 0), name
+            if int(region or 0) in (regions.ARM_L, regions.ARM_R) and arm.max() > 0.9:
+                moved_sleeve = True
+        for region, pts, w in weights_of(rig, name):  # below the hands: nothing follows the arms
+            if pts[:, 1].min() > hand_y + 5:
+                assert np.allclose(limb_weight(w, ("upperarm", "forearm")), 0), name
+    assert moved_sleeve
+
+
+def test_bottoms_never_follow_the_arms(item_rigs):
+    for item in ("bottom001", "bottom014", "bottom015"):
+        _, rig, _, _ = item_rigs("bottom", item)
+        for name in outfit_parts(rig, "bottom"):
+            for _, _, w in weights_of(rig, name):
+                assert np.allclose(limb_weight(w, ("upperarm", "forearm")), 0), (item, name)
+
+
+def test_trousers_split_into_legs_and_a_skirt_does_not(item_rigs):
+    _, rig, _, _ = item_rigs(*BOTTOM)
+    sides = set()
+    for name in outfit_parts(rig, "bottom"):
+        for _, pts, w in weights_of(rig, name):
+            for side in "LR":
+                if w.get(f"thigh_{side}", np.zeros(1)).max() > 0.9:
+                    sides.add(side)
+    assert sides == {"L", "R"}
+    _, rig, _, _ = item_rigs(*SKIRT)
+    for name in outfit_parts(rig, "bottom"):
+        for _, _, w in weights_of(rig, name):
+            assert np.allclose(limb_weight(w, ("thigh", "shin")), 0), name
+
+
+def test_the_pieces_add_up_to_the_drawing(item_rigs):
+    """Cut pieces cover what the paths drew: nothing lost, nothing added (the seams overlap)."""
+    scene, rig, _, _ = item_rigs(*ROBE)
+
+    def area(paths, offset):
+        union = pathops.Path()
+        for p in paths:
+            if p["fill"] is not None:
+                union = pathops.op(union, _to_pathops(p["d"], p["attrs"].get("fill-rule"), offset),
+                                   pathops.PathOp.UNION)
+        return union
+
+    cut, drawn = pathops.Path(), pathops.Path()
+    for name in outfit_parts(rig, "setup"):
+        part = next(p for p in rig.parts if p["name"] == name)
+        cut = pathops.op(cut, area(load_svg_paths(catalog_rig.ROOT / part["svg"]), (part["x"], part["y"])),
+                         pathops.PathOp.UNION)
+    for part in scene["parts"]:  # as the scene drew them, before the cut
+        if part["name"] in outfit_parts(rig, "setup"):
+            drawn = pathops.op(drawn, area(load_svg_paths(catalog_rig.ROOT / part["svg"]), (part["x"], part["y"])),
+                               pathops.PathOp.UNION)
+    assert pathops.op(cut, drawn, pathops.PathOp.XOR).area < 0.01 * drawn.area
+
+
+def test_a_leg_swing_moves_each_trouser_leg_alone(item_rigs):
+    _, rig, _, _ = item_rigs(*BOTTOM)
+    swing = Motion("swing", 30, 10, bones={"thigh_L": BoneMotion(rotate=Track([(0, 0), (10, 20)]))})
+    for name in outfit_parts(rig, "bottom"):
+        skin = rig.skins[name]
+        for region, attrs, pts in pieces(rig, name):
+            moved = np.abs(skin.deform(rig, swing, 10, pts, **skin.context_for(pts, attrs)) - pts).max()
+            if int(region) == regions.LEG_L and pts[:, 1].min() > rig.geometry["crotch_y"] + 20:
+                assert moved > 5
+            elif int(region) in (regions.LEG_R, regions.TORSO):
+                assert moved < 1e-6
+
+
+def test_a_sleeveless_top_has_no_arm_pieces(item_rigs):
+    _, rig, _, _ = item_rigs("top", "top029")
+    for name in outfit_parts(rig, "top"):
+        for _, _, w in weights_of(rig, name):
+            assert np.allclose(limb_weight(w, ("upperarm", "forearm")), 0), name
+
+
+def test_a_short_sleeve_ends_at_its_cuff(item_rigs):
+    """An open shirt's body panel over the arm below the short sleeve stays with the torso."""
+    _, rig, _, _ = item_rigs("top", "top011")
+    arm_pieces = [pts for name in outfit_parts(rig, "top") for region, _, pts in pieces(rig, name)
+                  if int(region) in (regions.ARM_L, regions.ARM_R)]
+    assert arm_pieces  # the sleeves
+    elbow_y = min(a["elbow"][1] for a in rig.geometry["arms"].values())
+    assert max(p[:, 1].max() for p in arm_pieces) < elbow_y

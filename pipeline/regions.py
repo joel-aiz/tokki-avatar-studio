@@ -8,7 +8,9 @@ limb, so a shirt's side seam stays on the torso while its sleeve swings with the
   the SLEEVE_MARGIN a sleeve may puff out: a loose side seam or a skirt next to the hand
   stays on the torso. The seam runs from the shoulder pivot down to the inner armpit (as the
   body's labels always did), then down the gap between arm and torso: the outfit's own gap
-  where it has one near the body's, else the middle of the body's.
+  where it has one near the body's, else the middle of the body's. An outfit's arm ends at
+  its cuff (sleeve_end): a sleeve wraps the arm's outer edge too, where a loose body panel
+  lying over the arm's inner edge does not; below the cuff (and on a sleeveless top) it is torso.
 - A leg is below the crotch, on its side of the line drawn between the legs. Only an outfit
   drawn with the legs apart (trousers, socks, shoes, the body) is cut there (has_legs); a
   skirt stays on the torso.
@@ -21,6 +23,8 @@ TORSO, ARM_L, ARM_R, LEG_L, LEG_R = 1, 2, 3, 4, 5
 SLEEVE_MARGIN = 0.6    # arm radii past the arm's own edge a sleeve may reach
 OWN_GAP_REACH = 1.0    # arm radii around the body's gap where the outfit's own gap is looked for
 FAR = 10_000.0         # "off the canvas" for polygon corners
+CUFF_SAMPLE = 0.7      # arm radii out from the centerline where a sleeve is looked for
+CUFF_MARGIN = 0.3      # arm radii past the cuff that still belong to the arm (the cuff's own edge)
 NO_ARMS = {"bottom", "socks", "shoes"}           # slots that never follow the arms
 ALWAYS_LEGS = {"socks", "shoes"}                 # drawn one per leg
 
@@ -81,11 +85,37 @@ def _capsule(a, b, r, n=16):
     return np.array(cap(b, ang - np.pi / 2) + cap(a, ang + np.pi / 2))
 
 
-def arm_polygons(geo, gaps):
-    """{ARM_L: (side polygon, reach polygon), ARM_R: ...}: the arm is inside both."""
+def sleeve_end(arm, outward, mask, steps=60):
+    """How far down the arm (param 0 shoulder .. 1 hand) the outfit wraps the arm's outer edge:
+    the sleeve's cuff. 0: no sleeve. mask None: the whole arm (the body)."""
+    if mask is None:
+        return 1.0
+    sh, hand = np.asarray(arm["shoulder"], float), np.asarray(arm["hand"], float)
+    axis = hand - sh
+    normal = np.array([axis[1], -axis[0]]) / np.linalg.norm(axis)
+    if normal[0] * outward < 0:
+        normal = -normal
+    H, W = mask.shape
+    end, started = 0.0, False
+    for t in np.linspace(0.05, 1.0, steps):
+        x, y = sh + t * axis + normal * CUFF_SAMPLE * arm["radius"]
+        on = 0 <= int(y) < H and 0 <= int(x) < W and mask[int(y), int(x)]
+        if on:
+            end, started = t, True
+        elif started:
+            break
+    return end
+
+
+def arm_polygons(geo, gaps, mask=None):
+    """{ARM_L: (side polygon, reach polygon), ARM_R: ...}: the arm is inside both. mask: the
+    outfit's own (its arm ends at its cuff, sleeve_end); None: the body's whole arm."""
     out = {}
     for side, label, outward in (("L", ARM_L, -1.0), ("R", ARM_R, 1.0)):
         arm = geo["arms"][side]
+        end = sleeve_end(arm, outward, mask)
+        if end <= 0:
+            continue  # sleeveless
         sx, sy = arm["shoulder"]
         ys, xs = gaps[side]
         ax, ay = xs[0], ys[0]  # inner armpit: the seam starts up at the shoulder pivot
@@ -94,9 +124,43 @@ def arm_polygons(geo, gaps):
         seam.append((xs[-1], bottom))
         far = outward * FAR
         side_poly = np.array([(far, sy)] + seam + [(far, bottom)])
-        reach = _capsule(arm["shoulder"], arm["hand"], arm["radius"] * (1 + SLEEVE_MARGIN))
+        sh, hand = np.asarray(arm["shoulder"], float), np.asarray(arm["hand"], float)
+        cuff = sh + (hand - sh) * min(end + CUFF_MARGIN * arm["radius"] / np.linalg.norm(hand - sh), 1.0)
+        reach = _capsule(sh, cuff, arm["radius"] * (1 + SLEEVE_MARGIN)) if end < 1.0 else \
+            _capsule(sh, hand, arm["radius"] * (1 + SLEEVE_MARGIN))
+        if end < 1.0:  # cut square at the cuff, not rounded past it
+            axis = (hand - sh) / np.linalg.norm(hand - sh)
+            normal = np.array([-axis[1], axis[0]])
+            back = sh - axis * FAR
+            reach_limit = np.array([back + normal * FAR, cuff + normal * FAR, cuff - normal * FAR, back - normal * FAR])
+            reach = _clip_convex(reach, reach_limit)
         out[label] = (side_poly, reach)
     return out
+
+
+def _clip_convex(poly, clip):
+    """Sutherland-Hodgman: the polygon cut to the inside of a convex polygon (both as (N, 2))."""
+    def inside(p, a, b):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0
+
+    orient = np.sign(sum((q[0] - p[0]) * (q[1] + p[1]) for p, q in zip(clip, np.roll(clip, -1, axis=0))))
+    if orient > 0:  # make the clip polygon's inside the left of its edges
+        clip = clip[::-1]
+    out = list(poly)
+    for a, b in zip(clip, np.roll(clip, -1, axis=0)):
+        if not out:
+            break
+        src, out = out, []
+        for p, q in zip(src, src[1:] + src[:1]):
+            pin, qin = inside(p, a, b), inside(q, a, b)
+            if pin:
+                out.append(p)
+            if pin != qin:
+                d = np.asarray(q) - np.asarray(p)
+                e = b - a
+                t = ((a[0] - p[0]) * e[1] - (a[1] - p[1]) * e[0]) / (d[0] * e[1] - d[1] * e[0])
+                out.append(np.asarray(p) + t * d)
+    return np.array(out)
 
 
 def leg_polygons(geo):

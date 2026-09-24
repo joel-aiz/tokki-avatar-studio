@@ -212,7 +212,8 @@ def draw_rig(rig):
     bg.save(BUILD / "rig_overlay.png")
 
     # region labels that drive the body/outfit weights, tinted over the avatar
-    colors = np.array([[0, 0, 0], [120, 120, 120], [40, 110, 230], [230, 70, 60]], np.float32)
+    colors = np.array([[0, 0, 0], [120, 120, 120], [40, 110, 230], [230, 70, 60], [40, 170, 90], [230, 190, 40]],
+                      np.float32)
     base = np.asarray(Image.open(ROOT / "avatar.png").convert("RGBA"), np.float32)
     rgb = base[..., :3] * (base[..., 3:] / 255) + 255 * (1 - base[..., 3:] / 255)
     tint = colors[rig.labels]

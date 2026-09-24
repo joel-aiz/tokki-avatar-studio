@@ -103,7 +103,7 @@ def _skin_moves(rig, part, skin, animated):
         subs = [bezier_points(b) + offset for b in path["subpaths"]]
         vertices = np.concatenate([s[:, 0] for s in subs])
         points = np.concatenate([s.reshape(-1, 2) for s in subs])  # vertices + handles
-        weights = skin.weight_fn(points, **skin.context_for(vertices))
+        weights = skin.weight_fn(points, **skin.context_for(vertices, path["attrs"]))
         for bone, w in weights.items():
             if np.max(w) > 1e-6 and movers & {b.name for b in rig.chain(bone)}:
                 return True

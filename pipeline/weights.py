@@ -50,27 +50,9 @@ def chain_weights(anchor_bone, bones, joints, anchor_span=0.25, blend=(0.15, 0.2
     return fn
 
 
-TORSO, ARM_L, ARM_R = 1, 2, 3
-ARM_COVERAGE_MIN = 0.15
-
-
-def arm_coverage(label_map):
-    """path_context: a path may follow the arms only if enough of its vertices lie
-    on an arm region (sleeves, skin). Bibs, pockets and shoes stay on the torso
-    even where they touch the armpit."""
-    H, W = label_map.shape
-
-    def ctx(vertices):
-        xi = np.clip(vertices[:, 0].round().astype(int), 0, W - 1)
-        yi = np.clip(vertices[:, 1].round().astype(int), 0, H - 1)
-        on_arm = np.isin(label_map[yi, xi], (ARM_L, ARM_R)).mean()
-        return {"allow_arms": bool(on_arm >= ARM_COVERAGE_MIN)}
-
-    return ctx
-
-
+TORSO, ARM_L, ARM_R, LEG_L, LEG_R = 1, 2, 3, 4, 5  # regions.py
 def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, shoulder_blend=(0.1, 10.0),
-                   armpit_tube=(0.08, 4.0)):
+                   armpit_tube=(0.08, 4.0), legs=None, knee_blend=0.02, hip_blend=0.15):
     """Weights from a region label map (torso / arm_L / arm_R) instead of distance.
 
     The arms of this art style are separated from the torso by a gap of only a
@@ -80,20 +62,28 @@ def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, sho
     - arm vertices are split between upper arm and forearm by their position
       along shoulder->hand, blended over +-elbow_blend around the elbow, and
       handed back to root just around the shoulder (param < shoulder_blend[0])
-    - allow_arms=False (per path, see arm_coverage) pins the whole path to root
+    - leg vertices (legs given) are split between thigh and shin the same way along
+      hip->foot, blended over +-knee_blend around the knee, and handed over from root
+      just below the hip (param 0 .. hip_blend), so the top of a leg stays with the hips
+    - allow_arms=False (per path) pins the whole path to root
+    - region (per path: a piece cut at the region borders, splitting.py) labels every
+      vertex of the path; the armpit tube is not needed then
     label_map: full-canvas int array where every pixel has a label.
-    arms: {"L"|"R": {"shoulder", "elbow", "hand", "radius"}}.
+    arms: {"L"|"R": {"shoulder", "elbow", "hand", "radius"}}; legs: {"L"|"R": {"hip", "knee", "foot"}}.
     """
     H, W = label_map.shape
 
-    def fn(pts, allow_arms=True):
+    def fn(pts, allow_arms=True, region=None):
         n = len(pts)
         out = {root: np.ones(n)}
         if not allow_arms:
             return out
-        xi = np.clip(pts[:, 0].round().astype(int), 0, W - 1)
-        yi = np.clip(pts[:, 1].round().astype(int), 0, H - 1)
-        labels = label_map[yi, xi]
+        if region is not None:
+            labels = np.full(n, region)
+        else:
+            xi = np.clip(pts[:, 0].round().astype(int), 0, W - 1)
+            yi = np.clip(pts[:, 1].round().astype(int), 0, H - 1)
+            labels = label_map[yi, xi]
         for side, label in (("L", ARM_L), ("R", ARM_R)):
             arm = arms[side]
             upper, fore = np.zeros(n), np.zeros(n)
@@ -111,7 +101,7 @@ def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, sho
             # only above the armpit: below it the row-run labels are reliable, and the
             # shirt's side seam (inside the tube's reach) must stay on the torso
             in_tube = ((t >= armpit_tube[0]) & (lateral <= arm["radius"] + armpit_tube[1])
-                       & (pts[:, 1] < armpit_y))
+                       & (pts[:, 1] < armpit_y) & (region is None))
             on_arm = (labels == label) | (in_tube & (labels == TORSO))
             w_fore = smoothstep(elbow_t - elbow_blend, elbow_t + elbow_blend, t)
             w_arm = smoothstep(-shoulder_blend[0], shoulder_blend[0], t)
@@ -125,6 +115,19 @@ def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, sho
             out[root] = out[root] - upper - fore
             out[f"upperarm_{side}"] = upper
             out[f"forearm_{side}"] = fore
+        for side, label in (("L", LEG_L), ("R", LEG_R)) if legs else ():
+            leg, on_leg = legs[side], labels == label
+            if not on_leg.any():
+                continue
+            hip, foot = np.asarray(leg["hip"]), np.asarray(leg["foot"])
+            axis = foot - hip
+            t = ((pts - hip) @ axis) / (axis @ axis)
+            knee_t = ((np.asarray(leg["knee"]) - hip) @ axis) / (axis @ axis)
+            w_leg = smoothstep(0, hip_blend, t) * on_leg
+            w_shin = smoothstep(knee_t - knee_blend, knee_t + knee_blend, t)
+            out[root] = out[root] - w_leg
+            out[f"thigh_{side}"] = w_leg * (1 - w_shin)
+            out[f"shin_{side}"] = w_leg * w_shin
         return out
 
     return fn

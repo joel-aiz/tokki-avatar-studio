@@ -138,7 +138,7 @@ def bake_part(rig, motion, part, paths, step):
     baked, any_motion = [], False
     for p in paths:
         original = [bezier_points(b) + offset for b in p["subpaths"]]
-        context = skin.context_for(np.concatenate([s[:, 0] for s in original]))
+        context = skin.context_for(np.concatenate([s[:, 0] for s in original]), p["attrs"])
         split = pieces_for(skin, context, rig, motion)
         rest = [subdivide(s, b["closed"], split) for s, b in zip(original, p["subpaths"])]
         flat = np.concatenate([s.reshape(-1, 2) for s in rest])

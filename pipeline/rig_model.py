@@ -171,7 +171,11 @@ class Skin:
         # decision can be made per path (e.g. an overall bib never follows the arms)
         self.path_context = path_context
 
-    def context_for(self, path_pts):
+    def context_for(self, path_pts, attrs=None):
+        """kwargs for weight_fn for one path: a path cut out of one region says which
+        (attribute data-region, splitting.py); else path_context decides from its points."""
+        if attrs and attrs.get("data-region"):
+            return {"region": int(attrs["data-region"])}
         return self.path_context(path_pts) if self.path_context else {}
 
     def deform(self, rig, motion, frame, pts, **context):

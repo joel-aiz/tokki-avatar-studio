@@ -30,7 +30,9 @@ from morph import MouthShape, mouth_bend_target, mouth_shape_target, scale_each_
 from raster import part_mask, row_runs
 from rig_model import Bone, Rig, Skin
 from svg_to_lottie import bezier_points, load_svg_paths
-from weights import ARM_L, ARM_R, TORSO, arm_coverage, chain_weights, region_weights
+from weights import chain_weights, region_weights
+import regions
+import splitting
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -148,50 +150,6 @@ def analyze_body(body_mask, divider=None):
     }
 
 
-def region_labels(body_mask, geo):
-    """Label every canvas pixel as torso / arm_L / arm_R (nearest body pixel decides
-    for pixels outside the body, e.g. sleeves or shoes of an outfit)."""
-    H, W = body_mask.shape
-    labels = np.zeros((H, W), np.int8)
-    labels[body_mask] = TORSO
-    xs = np.arange(W)
-    left_limit = geo["torso_x"] - geo["torso_half"]
-    right_limit = geo["torso_x"] + geo["torso_half"]
-    shoulder_y = int(min(a["shoulder"][1] for a in geo["arms"].values()))
-    hand_bottom = int(max(a["hand"][1] + a["radius"] for a in geo["arms"].values())) + 1
-
-    # shoulder area (between shoulder pivot and armpit): the arm/torso boundary runs
-    # from the inner armpit point up to the shoulder pivot. Extending the inner arm
-    # edge instead would cut into the chest, because that edge slants inward going up.
-    armpit = geo["armpit_y"]
-    boundary = {}
-    for s in ("L", "R"):
-        ax = np.polyval(geo["inner_edges"][s], armpit)
-        sx, sy = geo["arms"][s]["shoulder"]
-        boundary[s] = (ax, armpit, sx, sy)
-
-    def boundary_x(s, y):
-        ax, ay, sx, sy = boundary[s]
-        return ax + (sx - ax) * (y - ay) / (sy - ay)
-
-    for y in range(shoulder_y, min(hand_bottom, H)):
-        if y < armpit:
-            edge_l, edge_r = boundary_x("L", y), boundary_x("R", y)
-            row = body_mask[y]
-            labels[y, row & (xs <= edge_l)] = ARM_L
-            labels[y, row & (xs >= edge_r)] = ARM_R
-            continue
-        for a, b in row_runs(body_mask[y]):
-            center = (a + b) / 2
-            if center < left_limit:
-                labels[y, a:b + 1] = ARM_L
-            elif center > right_limit:
-                labels[y, a:b + 1] = ARM_R
-
-    idx = ndimage.distance_transform_edt(labels == 0, return_distances=False, return_indices=True)
-    return labels[idx[0], idx[1]]
-
-
 def appendage_joints(part, mask, attach_mask):
     """Chain joints for a tail-like part: base buried deepest in the body, tip farthest away."""
     depth = ndimage.distance_transform_edt(attach_mask)
@@ -221,6 +179,40 @@ def classify(part, masks, face_bottom, body_mask, body_z):
     if part["z"] < body_z:
         return "appendage"
     return "prop"
+
+
+def region_skins(parts, masks, body_mask, geo, out_dir):
+    """Cut the body and each outfit item at its arm / leg / torso borders (regions.py: from the
+    item's own shape, splitting.py: the pieces) and give each item a skin whose pieces move with
+    their own limb. Rewrites the parts' "svg" to the cut files in out_dir.
+    Returns ({part: Skin}, the body's region label map)."""
+    groups = {}
+    for name, part in parts.items():
+        if name == BODY_PART or part["role"] == "outfit":
+            key = ("base", "-") if name == BODY_PART else (part.get("slot") or "", part.get("item") or name)
+            groups.setdefault(key, []).append(name)
+    body_gaps = regions.body_gaps(body_mask, geo)
+    body_shape = splitting.fill_shape(parts[BODY_PART])  # before it is cut: arm pieces must lie over it
+    skins, body_labels = {}, None
+    for (slot, item), names in groups.items():
+        mask = np.logical_or.reduce([masks[n] for n in names])
+        subs = [bezier_points(b)[:, 0] + np.array([parts[n]["x"], parts[n]["y"]])
+                for n in names for q in load_svg_paths(ROOT / parts[n]["svg"]) for b in q["subpaths"]]
+        gaps = body_gaps if slot == "base" else regions.own_gaps(body_gaps, mask, geo)
+        arm_polys = None if slot in regions.NO_ARMS else \
+            regions.arm_polygons(geo, gaps, None if slot == "base" else mask)
+        legs = slot == "base" or regions.has_legs(slot, subs, mask, geo)
+        labels = regions.region_map(mask.shape, geo, arm_polys, legs)
+        skin = Skin(region_weights(labels, geo["arms"], geo["armpit_y"], legs=geo["legs"]), base="root",
+                    path_context=splitting.piece_region(labels))
+        for n in names:
+            out = Path(out_dir) / "regions" / f"{n}.svg"
+            splitting.split_svg(parts[n], geo, arm_polys, legs, out, body=body_shape)
+            parts[n]["svg"] = str(out.relative_to(ROOT)) if out.is_relative_to(ROOT) else str(out)
+            skins[n] = skin
+        if slot == "base":
+            body_labels = labels
+    return skins, body_labels
 
 
 def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
@@ -274,12 +266,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         cb = bbox(masks[CHEEK_PART])
         bones.append(Bone("cheeks", ((cb[0] + cb[2]) / 2, (cb[1] + cb[3]) / 2), "head"))
 
-    # one weight function shared by the body and every outfit so they bend identically
-    labels = region_labels(body_mask, geo)
-    body_skin = Skin(region_weights(labels, geo["arms"], geo["armpit_y"]), base="root",
-                     path_context=arm_coverage(labels))
-
-    skins, report = {BODY_PART: body_skin}, {}
+    skins, report = {}, {}
     attach_mask = body_mask.copy()
     for name, part in parts.items():
         ov = overrides.get(name, {})
@@ -303,10 +290,13 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                                         "appendage": "root", "prop": None}[role]
         part["role"], part["bone"] = role, ov.get("bone", bone)
         if role == "outfit":
-            skins[name] = body_skin
             attach_mask |= masks[name]
         if part.get("slot") == "spitem" and role != "tail_rigid":
             attach_mask |= masks[name]  # a special item's body: where its tail is attached
+
+    # the body and the outfits: each piece with its own limb (the same formulas: they bend alike)
+    region_skin, labels = region_skins(parts, masks, body_mask, geo, Path(scene_path).resolve().parent)
+    skins.update(region_skin)
 
     # a back item with parts moving on their own (accessories.py) is one piece around them: the rest
     # of it stays still on root, neither bending like a tail nor riding the head where it reaches up

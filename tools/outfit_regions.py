@@ -78,7 +78,7 @@ def check(catalog, slot, item, head_box):
             for b in q["subpaths"]:
                 subs.append(bezier_points(b)[:, 0] + np.array([p["x"], p["y"]]))
     gaps = regions.own_gaps(regions.body_gaps(body_mask, geo), mask, geo)
-    arm_polys = None if slot in regions.NO_ARMS else regions.arm_polygons(geo, gaps)
+    arm_polys = None if slot in regions.NO_ARMS else regions.arm_polygons(geo, gaps, mask)
     legs = regions.has_legs(slot, subs, mask, geo)
     labels = regions.region_map(mask.shape, geo, arm_polys, legs)
 
