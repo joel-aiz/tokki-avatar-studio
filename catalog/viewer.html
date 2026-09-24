@@ -134,6 +134,13 @@
   #motion-cards:not(.editing) .pick { display: none; }
   .card .pick input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
   .card.checked { border-color: var(--accent); }
+  .card.in-seq { border-color: var(--accent); }
+  .card .seq-no { position: absolute; top: 6px; right: 6px; z-index: 1001; min-width: 22px; height: 22px; padding: 0 6px;
+                  border-radius: 99px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700;
+                  display: grid; place-items: center; box-sizing: border-box; }
+  .sequence-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+  .sequence-bar[hidden] { display: none; }
+  .sequence-bar .spacer { flex: 1; }
   .select-all { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
   .filter-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
   .filter-row .chips { flex: 1; padding-bottom: 0; }
@@ -224,7 +231,13 @@
         <div class="filter-row">
           <nav class="chips" id="motion-filter"></nav>
           <nav class="chips motion-type" id="motion-type" hidden></nav>
+          <button type="button" id="btn-sequence" aria-pressed="false" title="여러 모션을 골라 이어서 봅니다">이어 보기</button>
           <button type="button" id="btn-edit-motions" aria-pressed="false">관리</button>
+        </div>
+        <div class="sequence-bar" id="sequence-bar" hidden>
+          <span id="sequence-text"></span>
+          <span class="spacer"></span>
+          <button type="button" id="btn-sequence-clear">비우기</button>
         </div>
         <div class="edit-bar" id="motion-edit-bar" hidden>
           <label class="select-all"><input type="checkbox" id="pick-all"> 전체 선택</label>
@@ -919,6 +932,7 @@
   const STATUS_TEXT = { ok: "생성됨", partial: "일부 모션만", missing: "없음", error: "오류" };
   let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;
   let rigJob = null, rigToken = 0, rigPaused = false;
+  let rigSeqMode = false, rigSequence = [];  // 이어 보기: motions picked in order, played one after another
   const jsonCache = new Map();
 
   async function fetchJson(url, opts) {
@@ -1254,7 +1268,7 @@
     if (manifest.previousFormat) {
       $("motion-summary").textContent += " · 저장소 형식이 바뀌어 다시 생성이 필요합니다";
     }
-    rigCtx = { sel, items, faceOk, busy };
+    rigCtx = { sel, items, faceOk, busy, ready };
     updatePickButtons();
     const notReady = Object.keys(manifest.motions || {}).filter((n) => !ready(n)).length;
     const todo = items.filter((x) => x.status !== "ok").length;
@@ -1263,6 +1277,7 @@
       : `생성이 필요한 아이템이 ${todo}개 있어 모션 ${notReady}개를 재생할 수 없습니다. 생성하면 모두 재생됩니다.`;
     $("btn-gen-inline").hidden = !!busy;
     renderMotionFilter();
+    updateSequence();
     await renderMotionCards(sel, ready);
     await playRig(sel, ready(rigMotion));
   }
@@ -1284,7 +1299,8 @@
       const info = manifest.motions[name];
       const card = document.createElement("div");
       const playable = ready(name);
-      card.className = "card" + (name === rigMotion ? " selected" : "") + (playable ? "" : " pending");
+      card.className = "card" + (!rigSeqMode && name === rigMotion ? " selected" : "") + (playable ? "" : " pending");
+      card.dataset.motion = name;
       const wrap = document.createElement("div");
       wrap.className = "thumbwrap";
       const frame = document.createElement("div");
@@ -1304,6 +1320,7 @@
       wrap.appendChild(pick);
       if (rigChecked.has(name)) card.classList.add("checked");
       card.appendChild(wrap);
+      markSequence(card);
       const mt = motionTypeOf(sel).type;
       const version = mt !== "human" && DEDICATED_VERSIONS.has(name)
         ? ` · ${esc(manifest.motionTypes?.types?.[mt] || mt)} 버전` : "";
@@ -1311,7 +1328,15 @@
         `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초${version}</div>`);
       card.onclick = () => {
         if (rigEditing) { const input = pick.querySelector("input"); input.checked = !input.checked; input.onchange({ target: input }); return; }
-        if (playable) { rigMotion = name; renderMotion(); }
+        if (!playable) return;
+        if (rigSeqMode) {  // add in order, or take it out again
+          const at = rigSequence.indexOf(name);
+          at < 0 ? rigSequence.push(name) : rigSequence.splice(at, 1);
+          updateSequence();
+          playRig(sel, true);
+          return;
+        }
+        rigMotion = name; renderMotion();
       };
       if (!playable) card.title = "생성하면 재생할 수 있습니다";
       return { name, card, frame, playable };
@@ -1332,10 +1357,97 @@
     }
   }
 
+  function markSequence(card) {
+    const at = rigSeqMode ? rigSequence.indexOf(card.dataset.motion) : -1;
+    card.classList.toggle("in-seq", at >= 0);
+    card.querySelector(".seq-no")?.remove();
+    if (at >= 0) card.querySelector(".thumbwrap").insertAdjacentHTML("beforeend", `<span class="seq-no">${at + 1}</span>`);
+  }
+  function updateSequence() {
+    $("btn-sequence").setAttribute("aria-pressed", String(rigSeqMode));
+    $("sequence-bar").hidden = !rigSeqMode;
+    $("sequence-text").textContent = rigSequence.length
+      ? `${rigSequence.map(motionLabel).join(" → ")} (${rigSequence.length}개)`
+      : "카드를 누른 순서대로 이어서 재생합니다. 다시 누르면 빠집니다.";
+    $("btn-sequence-clear").disabled = !rigSequence.length;
+    $("motion-cards").querySelectorAll(".card").forEach((card) => {
+      card.classList.toggle("selected", !rigSeqMode && card.dataset.motion === rigMotion);
+      markSequence(card);
+    });
+  }
+  $("btn-sequence").onclick = () => {
+    rigSeqMode = !rigSeqMode;
+    if (!rigSeqMode) rigSequence = [];
+    updateSequence();
+    playRig(rigCtx.sel, rigCtx.ready?.(rigMotion));
+  };
+  $("btn-sequence-clear").onclick = () => { rigSequence = []; updateSequence(); playRig(rigCtx.sel, rigCtx.ready?.(rigMotion)); };
+
+  // the picked motions one after another in the preview: each is its own player, shown in turn (a
+  // motion starts and ends on the rest pose, so they join up); 반복 loops the whole sequence
+  async function playSequence(sel, names, token) {
+    const frame = $("frame");
+    const composed = [];
+    for (const name of names) {
+      const { data, missing, background } = await composeMotion(sel, name);
+      if (token !== playerToken) return;
+      if (data) composed.push({ name, data, missing, background });
+    }
+    destroyAvatar(frame);
+    if (!composed.length) { frame.innerHTML = `<p class="empty" style="padding:16px">생성된 모션이 없습니다</p>`; return; }
+    frame.style.background = composed[0].background || "#fff";
+    const missing = Math.max(...composed.map((c) => c.missing.length));
+    if (missing) toast(`조각이 없는 아이템 ${missing}개는 빠졌습니다`);
+    const speed = Number($("speed").value);
+    const anims = composed.map((c) => {
+      const holder = document.createElement("div");
+      holder.className = "layer";
+      holder.style.visibility = "hidden";
+      frame.appendChild(holder);
+      const anim = lottie.loadAnimation({ container: holder, renderer: "svg", loop: false, autoplay: false,
+                                          animationData: c.data });
+      anim.setSpeed(speed);
+      anim._holder = holder;
+      return anim;
+    });
+    frame._anims = anims;
+    frame._sequence = true;
+    const show = () => {
+      const i = frame._active, a = anims[i], f = Math.floor(a.currentFrame);
+      $("scrub").value = String(f);
+      $("frame-label").textContent = `${i + 1}/${anims.length} · ${f} / ${composed[i].data.op}`;
+    };
+    const activate = (i, play) => {
+      anims.forEach((a, k) => { a._holder.style.visibility = k === i ? "visible" : "hidden"; if (k !== i) a.goToAndStop(0, true); });
+      frame._active = i;
+      frame._done = false;
+      $("scrub").max = String(composed[i].data.op - 1);
+      play ? anims[i].goToAndPlay(0, true) : anims[i].goToAndStop(0, true);
+      show();
+      (window.studioSequencePlayed = window.studioSequencePlayed || []).push(composed[i].name);  // tests/viewer_sequence.js
+    };
+    frame._restart = () => activate(0, true);
+    anims.forEach((a, i) => {
+      a.addEventListener("enterFrame", () => { if (frame._active === i) show(); });
+      a.addEventListener("complete", () => {
+        if (frame._active !== i) return;
+        if (i + 1 < anims.length) activate(i + 1, true);
+        else if ($("loop").checked) activate(0, true);
+        else { frame._done = true; rigPaused = true; $("btn-play").textContent = "▶"; }
+      });
+    });
+    activate(0, !rigPaused);
+    $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
+  }
+
   let playerToken = 0;
   async function playRig(sel, playable) {
     const token = ++playerToken;
     const frame = $("frame");
+    frame._active = 0;
+    frame._sequence = false;
+    const sequence = rigSeqMode ? rigSequence.filter((n) => rigCtx.ready?.(n)) : [];
+    if (sequence.length) return playSequence(sel, sequence, token);
     if (!playable) {  // not generated yet: the still combination
       drawAvatar(frame, sel, { animate: false, emoji: false });
       $("scrub").max = 0; $("frame-label").textContent = "";
@@ -1366,11 +1478,16 @@
     show();
     $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
   }
-  const currentPlayer = () => ($("frame")._anims || [])[0];
+  const currentPlayer = () => ($("frame")._anims || [])[$("frame")._active || 0];
   $("btn-play").onclick = () => {
     const a = currentPlayer();
     if (!a) return;
     rigPaused = !rigPaused;
+    if (!rigPaused && $("frame")._sequence && $("frame")._done) {  // played through: from the first again
+      $("frame")._restart();
+      $("btn-play").textContent = "❚❚";
+      return;
+    }
     if (rigPaused) a.pause();
     else { if (a.currentFrame >= a.totalFrames - 1) a.goToAndPlay(0, true); else a.play(); }
     $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
@@ -1381,8 +1498,8 @@
     rigPaused = true; a.goToAndStop(Number($("scrub").value), true);
     $("btn-play").textContent = "▶";
   };
-  $("speed").onchange = () => { const a = currentPlayer(); if (a) a.setSpeed(Number($("speed").value)); };
-  $("loop").onchange = () => { const a = currentPlayer(); if (a) a.loop = $("loop").checked; };
+  $("speed").onchange = () => ($("frame")._anims || []).forEach((a) => a.setSpeed(Number($("speed").value)));
+  $("loop").onchange = () => { const a = currentPlayer(); if (a && !$("frame")._sequence) a.loop = $("loop").checked; };
   $("btn-edit-motions").onclick = () => {
     rigEditing = !rigEditing;
     $("btn-edit-motions").textContent = rigEditing ? "닫기" : "관리";

@@ -83,3 +83,14 @@ def test_viewer_plays_another_coloring_of_a_rigged_face(server, catalog):
     viewer = json.loads(out)
     assert viewer["missing"] == [] and viewer["data"]
     assert catalog_rig.compose(catalog, selection, "smile")[1] == []
+
+
+def test_picked_motions_play_one_after_another(server):
+    """이어 보기: the motions picked in order play in turn in the preview, then from the first again."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_sequence.js"), server,
+                          json.dumps(SELECTIONS["face2"]), "wave", "smile"],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["played"][-3:] == ["wave", "smile", "wave"], shown["played"]
+    assert sorted(shown["badges"]) == [["smile", "2"], ["wave", "1"]]
+    assert "(2개)" in shown["text"]
