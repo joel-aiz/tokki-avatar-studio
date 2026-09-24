@@ -31,6 +31,7 @@ from raster import part_mask, row_runs
 from rig_model import Bone, Rig, Skin
 from svg_to_lottie import bezier_points, load_svg_paths
 from weights import chain_weights, region_weights
+import generated as generated_shapes
 import regions
 import splitting
 
@@ -197,7 +198,8 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
         mask = np.logical_or.reduce([masks[n] for n in names])
         subs = [bezier_points(b)[:, 0] + np.array([parts[n]["x"], parts[n]["y"]])
                 for n in names for q in load_svg_paths(ROOT / parts[n]["svg"]) for b in q["subpaths"]]
-        gaps = body_gaps if slot == "base" else regions.own_gaps(body_gaps, mask, geo)
+        gaps = body_gaps if slot == "base" else \
+            regions.own_gaps(body_gaps, mask & ~splitting.line_mask([parts[n] for n in names], mask.shape), geo)
         arm_polys = None if slot in regions.NO_ARMS else \
             regions.arm_polygons(geo, gaps, None if slot == "base" else mask)
         legs = slot == "base" or regions.has_legs(slot, subs, mask, geo)
@@ -216,6 +218,9 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
 
 def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     scene = json.loads(Path(scene_path).read_text())
+    # the shapes made for this rig (lids, arcs, tears, ...) next to its scene: one shared folder
+    # would let the next rig (another face) overwrite files this one still reads when exporting
+    generated_shapes.GEN_DIR = Path(scene_path).resolve().parent / "generated"
     canvas = scene["canvas"]
     overrides = json.loads(overrides_path.read_text()) if overrides_path.exists() else {}
     parts = {p["name"]: dict(p) for p in scene["parts"]}

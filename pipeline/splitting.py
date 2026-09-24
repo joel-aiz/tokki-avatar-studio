@@ -24,6 +24,8 @@ import regions
 SVG_NS = "http://www.w3.org/2000/svg"
 SEAM_OVERLAP = 1.0  # px the torso piece reaches under a limb piece
 LINE_WIDTH = 2.5    # px an outline is wide on average (area / its longer side) at most to be a drawn line
+SLIVER_WIDTH = 0.35  # arm radii: a limb piece of a path crossing the seam thinner than this on average is
+                     # the body's edge poking past the seam (a sleeve is drawn over it), and stays with the torso
 ET.register_namespace("", SVG_NS)
 
 
@@ -143,13 +145,85 @@ def _lines(shape):
     return body, lines
 
 
-def _cut(shape, exact, under):
+def line_mask(parts, shape):
+    """Canvas mask of the parts' drawn lines (the line-thin outlines of their filled paths, _lines):
+    where a sleeve's outline runs between sleeve and body, its line is the seam (regions.own_gaps)."""
+    import cv2
+    H, W = shape
+    out = np.zeros((H, W), np.uint8)
+    for part in parts:
+        tree = ET.parse(part["svg"] if Path(part["svg"]).is_absolute() else regions_root() / part["svg"])
+        root = tree.getroot()
+        for el in root.iter(f"{{{SVG_NS}}}path"):
+            if not el.get("d") or el.get("fill", root.get("fill", "black")) == "none" or \
+                    el.get("stroke") not in (None, "none"):
+                continue
+            try:
+                _, lines = _lines(_to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"])))
+            except pathops.PathOpsError:
+                continue
+            for line in lines:
+                pts = np.array([pt for _, pts in line for pt in pts], float)
+                if len(pts) >= 3:
+                    cv2.fillPoly(out, [np.round(pts).astype(np.int32)], 1)
+    return out.astype(bool)
+
+
+def _outlines(path):
+    """The path's outlines, each as a filled shape of its own."""
+    out = []
+    for contour in path.contours:
+        c = pathops.Path()
+        c.addPath(contour)
+        c.fillType = pathops.FillType.WINDING
+        out.append(c)
+    return out
+
+
+def _cut(shape, exact, under, radii=None, wide=None):
     """[(region, piece)] of a filled shape: the torso piece first; [(region, shape)] if it lies
-    in one region."""
+    in one region. radii: {arm label: radius}; a path crossing into an arm keeps there only its
+    outlines wider than a sliver (SLIVER_WIDTH), and a sliver cut off the torso piece on its own
+    lying along an arm (wide: the arms reaching a little past the seam) goes with that arm."""
     limbs = {label: pathops.op(shape, region, pathops.PathOp.INTERSECTION) for label, region in exact.items()}
+    whole = [label for label, p in limbs.items() if _empty(pathops.op(shape, p, pathops.PathOp.XOR))]
+    if whole:
+        return [(whole[0], shape)]
+    for label, radius in (radii or {}).items():
+        if label not in limbs or _empty(limbs[label]):
+            continue
+        kept = None
+        for c in _outlines(limbs[label]):
+            x0, y0, x1, y1 = c.bounds
+            if abs(c.area) / max(x1 - x0, y1 - y0, 1e-6) >= SLIVER_WIDTH * radius:
+                kept = c if kept is None else pathops.op(kept, c, pathops.PathOp.UNION)
+        if kept is None:
+            del limbs[label]
+        else:
+            limbs[label] = pathops.op(limbs[label], kept, pathops.PathOp.INTERSECTION)
+            under = {**under, label: pathops.op(under[label], kept, pathops.PathOp.INTERSECTION)}
     torso = shape
     for label in limbs:
         torso = pathops.op(torso, under[label], pathops.PathOp.DIFFERENCE)
+    if radii and wide:  # slivers of the torso piece cut off along an arm (a sleeve's inner edge)
+        outlines = _outlines(torso)
+        biggest = max(range(len(outlines)), key=lambda k: abs(outlines[k].area), default=None)
+        keep = []
+        for k, c in enumerate(outlines):
+            x0, y0, x1, y1 = c.bounds
+            thin = abs(c.area) / max(x1 - x0, y1 - y0, 1e-6) < SLIVER_WIDTH * min(radii.values())
+            arm = [label for label in radii if label in wide and
+                   abs(pathops.op(c, wide[label], pathops.PathOp.INTERSECTION).area) > 0.5 * abs(c.area)]
+            if k != biggest and thin and arm and arm[0] in limbs:
+                limbs[arm[0]] = pathops.op(limbs[arm[0]], c, pathops.PathOp.UNION)
+            else:
+                keep.append(k)
+        if len(keep) < len(outlines):
+            rebuilt = pathops.Path()
+            for k in keep:
+                rebuilt.addPath(list(torso.contours)[k])
+            rebuilt.fillType = torso.fillType
+            torso = rebuilt
     pieces = [(label, p) for label, p in [(regions.TORSO, torso)] + list(limbs.items()) if not _empty(p)]
     whole = [label for label, p in pieces if label != regions.TORSO and
              _empty(pathops.op(shape, p, pathops.PathOp.XOR))] or \
@@ -158,7 +232,8 @@ def _cut(shape, exact, under):
 
 
 def _line_region(line, exact):
-    """The region most of a thin outline's area lies in."""
+    """The region most of a thin outline's area lies in (exact: the arms reaching a line's width
+    past the seam, so a sleeve's outline drawn along the seam goes with the sleeve)."""
     total = abs(line.area)
     shares = {label: abs(pathops.op(line, region, pathops.PathOp.INTERSECTION).area) for label, region in exact.items()}
     shares[regions.TORSO] = total - sum(shares.values())
@@ -169,6 +244,8 @@ def split_svg(part, geo, arm_polys, legs, out_path):
     """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut."""
     exact = limb_shapes(geo, arm_polys, legs)
     under = limb_shapes(geo, arm_polys, legs, grow=-SEAM_OVERLAP)  # the torso piece reaches past these
+    # drawn lines: a sleeve is drawn over the body, so its outline along the seam is the sleeve's
+    wide = {**exact, **{label: shape for label, shape in limb_shapes(geo, arm_polys, False, grow=LINE_WIDTH).items()}}
     tree = ET.parse(part["svg"] if Path(part["svg"]).is_absolute() else regions_root() / part["svg"])
     root = tree.getroot()
     cut = 0
@@ -185,10 +262,11 @@ def split_svg(part, geo, arm_polys, legs, out_path):
             shape = _to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
             try:
                 body, lines = _lines(shape)
-                pieces = _cut(body, exact, under) if list(body) else []
+                radii = {regions.ARM_L: geo["arms"]["L"]["radius"], regions.ARM_R: geo["arms"]["R"]["radius"]}
+                pieces = _cut(body, exact, under, radii, wide) if list(body) else []
                 grouped = {}  # drawn lines go whole, grouped by region
                 for line in lines:
-                    grouped.setdefault(_line_region(line, exact), []).append(line)
+                    grouped.setdefault(_line_region(line, wide), []).append(line)
                 for label, group in grouped.items():
                     merged = pathops.Path()
                     for line in group:

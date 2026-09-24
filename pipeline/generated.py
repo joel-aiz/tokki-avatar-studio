@@ -136,7 +136,8 @@ def write_part(pid, base, markup, bone, pivot, role="generated"):
     path.write_text(f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" fill="none" '
                     f'xmlns="http://www.w3.org/2000/svg">{markup}</svg>')
     return {"id": pid, "name": pid, "z": base["z"], "x": base["x"], "y": base["y"], "width": w, "height": h,
-            "svg": str(path.relative_to(ROOT)), "bone": bone, "role": role, "hidden": True,
+            "svg": str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path), "bone": bone, "role": role,
+            "hidden": True,
             "pivot": np.asarray(pivot, float)}
 
 

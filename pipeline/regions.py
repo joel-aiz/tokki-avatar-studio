@@ -54,7 +54,8 @@ def body_gaps(body_mask, geo):
 
 def own_gaps(gaps, outfit_mask, geo):
     """The body's gaps moved to the outfit's own gap between sleeve and body where the outfit
-    shows one near it (a run of background in the row), smoothed over the rows."""
+    shows one near it (a run of background in the row), smoothed over the rows. A line drawn
+    between sleeve and body counts as a gap: leave it out of outfit_mask (splitting.line_mask)."""
     if outfit_mask is None or not outfit_mask.any():
         return gaps
     out = {}
@@ -83,7 +84,16 @@ def own_gaps(gaps, outfit_mask, geo):
                 found[i] = open_r[0] - 0.5
         if np.isfinite(found).sum() >= 3:
             filled = np.where(np.isfinite(found), found, xs)
-            xs = ndimage.median_filter(filled, size=5, mode="nearest")
+            # a smooth seam, not a pixel staircase: where the outfit shows its gap, through the rows
+            # that show it (outliers out); past them the body's gap, eased in from the last one
+            at = np.flatnonzero(np.isfinite(found))
+            seen = ndimage.median_filter(found[at], size=3, mode="nearest")
+            inside = np.interp(ys, ys[at], seen)
+            ease = np.where(ys < ys[at[0]], np.exp(-(ys[at[0]] - ys) / 8.0),
+                            np.where(ys > ys[at[-1]], np.exp(-(ys - ys[at[-1]]) / 8.0), 1.0))
+            first, last = seen[0] - xs[at[0]], seen[-1] - xs[at[-1]]
+            offset = np.where(ys < ys[at[0]], first, last)
+            xs = np.where((ys >= ys[at[0]]) & (ys <= ys[at[-1]]), inside, xs + offset * ease)
         out[side] = (ys, xs)
     return out
 
