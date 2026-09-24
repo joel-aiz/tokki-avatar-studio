@@ -11,6 +11,8 @@ limb, so a shirt's side seam stays on the torso while its sleeve swings with the
   where it has one near the body's, else the middle of the body's. An outfit's arm ends at
   its cuff (sleeve_end): a sleeve wraps the arm's outer edge too, where a loose body panel
   lying over the arm's inner edge does not; below the cuff (and on a sleeveless top) it is torso.
+  Outward, away from the torso, nothing else is in the way: an outfit's arm reaches as far out as
+  its sleeve does (a sleeve puffed wider than SLEEVE_MARGIN, measured row by row along the arm).
 - A leg is below the crotch, on its side of the line drawn between the legs. Only an outfit
   drawn with the legs apart (trousers, socks, shoes, the body) is cut there (has_legs); a
   skirt stays on the torso.
@@ -66,10 +68,19 @@ def own_gaps(gaps, outfit_mask, geo):
             row = outfit_mask[y, lo:hi + 1]
             if row.all() or not row.any():
                 continue  # the outfit covers the gap here, or is not here at all: the body decides
-            holes = [(a + lo, b + lo) for a, b in row_runs(~row) if a > 0 and b < len(row) - 1]
+            runs = row_runs(~row)
+            holes = [(a + lo, b + lo) for a, b in runs if a > 0 and b < len(row) - 1]
+            # nothing on the torso's side (a sleeve hanging below the body's hem): the whole
+            # sleeve is arm, the seam just past its inner edge
+            open_l = [a + lo for a, b in runs if b == len(row) - 1 and a > 0]  # the torso is to the right
+            open_r = [b + lo for a, b in runs if a == 0 and b < len(row) - 1]  # the torso is to the left
             if holes:  # a gap inside the outfit's own row near the body's gap
                 a, b = min(holes, key=lambda h: abs((h[0] + h[1]) / 2 - x))
                 found[i] = (a + b) / 2
+            elif side == "L" and open_l and open_l[0] > x:
+                found[i] = open_l[0] + 0.5
+            elif side == "R" and open_r and open_r[0] < x:
+                found[i] = open_r[0] - 0.5
         if np.isfinite(found).sum() >= 3:
             filled = np.where(np.isfinite(found), found, xs)
             xs = ndimage.median_filter(filled, size=5, mode="nearest")
@@ -126,9 +137,11 @@ def arm_polygons(geo, gaps, mask=None):
         side_poly = np.array([(far, sy)] + seam + [(far, bottom)])
         sh, hand = np.asarray(arm["shoulder"], float), np.asarray(arm["hand"], float)
         cuff = sh + (hand - sh) * min(end + CUFF_MARGIN * arm["radius"] / np.linalg.norm(hand - sh), 1.0)
-        reach = _capsule(sh, cuff, arm["radius"] * (1 + SLEEVE_MARGIN)) if end < 1.0 else \
-            _capsule(sh, hand, arm["radius"] * (1 + SLEEVE_MARGIN))
-        if end < 1.0:  # cut square at the cuff, not rounded past it
+        if mask is not None:  # as wide outward as the sleeve is drawn
+            reach = _sleeve_band(arm, outward, mask, end)
+        else:
+            reach = _capsule(sh, hand, arm["radius"] * (1 + SLEEVE_MARGIN))
+        if mask is None and end < 1.0:  # cut square at the cuff, not rounded past it
             axis = (hand - sh) / np.linalg.norm(hand - sh)
             normal = np.array([-axis[1], axis[0]])
             back = sh - axis * FAR
@@ -136,6 +149,34 @@ def arm_polygons(geo, gaps, mask=None):
             reach = _clip_convex(reach, reach_limit)
         out[label] = (side_poly, reach)
     return out
+
+
+def _sleeve_band(arm, outward, mask, end, steps=48):
+    """The arm's reach for an outfit: a band along the arm from above the shoulder to the cuff
+    (end: sleeve_end; a full sleeve reaches past the hand), SLEEVE_MARGIN wide on the torso's side
+    and on the outer side as wide as the outfit's own run outward from the arm's centerline."""
+    sh, hand = np.asarray(arm["shoulder"], float), np.asarray(arm["hand"], float)
+    length = np.linalg.norm(hand - sh)
+    axis = (hand - sh) / length
+    normal = np.array([axis[1], -axis[0]])
+    if normal[0] * outward < 0:
+        normal = -normal
+    r, base = arm["radius"], arm["radius"] * (1 + SLEEVE_MARGIN)
+    t0 = -base / length
+    t1 = 1 + base / length if end >= 1.0 else end + CUFF_MARGIN * r / length
+    H, W = mask.shape
+    outer, inner = [], []
+    for t in np.linspace(t0, t1, steps):
+        c = sh + t * (hand - sh)
+        reach = base
+        for d in np.arange(0, 6 * r, 0.5):  # the sleeve's own run outward from the centerline
+            x, y = c + normal * d
+            if not (0 <= int(y) < H and 0 <= int(x) < W and mask[int(y), int(x)]):
+                reach = max(reach, d + 1.0) if d > 0 else reach
+                break
+        outer.append(c + normal * reach)
+        inner.append(c - normal * base)
+    return np.array(outer + inner[::-1])
 
 
 def _clip_convex(poly, clip):

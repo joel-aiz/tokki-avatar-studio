@@ -5,6 +5,9 @@ in the path's place: the torso piece first, a hair (SEAM_OVERLAP) past the borde
 hairline shows between the pieces, the limb pieces over it. Paths drawn with a stroke are
 not cut (a stroke cannot be clipped as a fill): their vertices take their region's label.
 Every path is marked with its region (attribute data-region: Skin.context_for reads it). A
+A filled outline thin as a drawn line (LINE_WIDTH: a fold or seam line along the sleeve) is not
+cut lengthwise either: it goes whole with the region most of it lies in, or a strip of it would be
+left behind as the limb moves. A
 stroke is not cut: it follows a limb whole if all its vertices lie in a piece cut out for that
 limb (a cuff line on a sleeve), the torso whole if none do, else each of its vertices follows
 its own region (data-region "vertex": piping running from the collar down a sleeve bends).
@@ -20,6 +23,7 @@ import regions
 
 SVG_NS = "http://www.w3.org/2000/svg"
 SEAM_OVERLAP = 1.0  # px the torso piece reaches under a limb piece
+LINE_WIDTH = 2.5    # px an outline is wide on average (area / its longer side) at most to be a drawn line
 ET.register_namespace("", SVG_NS)
 
 
@@ -116,6 +120,51 @@ def _majority(shape_pts, exact):
     return best if best is not None and counts[best] > len(shape_pts) / 2 else regions.TORSO
 
 
+def _lines(shape):
+    """(the shape without its line-thin outlines, [those outlines]): outlines lying inside another
+    outline of the path (holes) stay."""
+    kept, lines = [], []
+    contours = []
+    for contour in shape.contours:
+        c = pathops.Path()
+        c.addPath(contour)
+        c.fillType = pathops.FillType.WINDING
+        contours.append(c)
+    for k, c in enumerate(contours):
+        x0, y0, x1, y1 = c.bounds
+        thin = abs(c.area) / max(x1 - x0, y1 - y0, 1e-6) < LINE_WIDTH
+        start = next(iter(c))[1][0] if list(c) else None
+        hole = start is not None and any(o.contains(start) for j, o in enumerate(contours) if j != k)
+        (lines if thin and not hole else kept).append(contours[k] if thin and not hole else k)
+    body = pathops.Path()
+    for contour in (list(shape.contours)[k] for k in kept):
+        body.addPath(contour)
+    body.fillType = shape.fillType
+    return body, lines
+
+
+def _cut(shape, exact, under):
+    """[(region, piece)] of a filled shape: the torso piece first; [(region, shape)] if it lies
+    in one region."""
+    limbs = {label: pathops.op(shape, region, pathops.PathOp.INTERSECTION) for label, region in exact.items()}
+    torso = shape
+    for label in limbs:
+        torso = pathops.op(torso, under[label], pathops.PathOp.DIFFERENCE)
+    pieces = [(label, p) for label, p in [(regions.TORSO, torso)] + list(limbs.items()) if not _empty(p)]
+    whole = [label for label, p in pieces if label != regions.TORSO and
+             _empty(pathops.op(shape, p, pathops.PathOp.XOR))] or \
+        [label for label, p in pieces if _empty(pathops.op(shape, p, pathops.PathOp.XOR))]
+    return [(whole[0], shape)] if whole else pieces
+
+
+def _line_region(line, exact):
+    """The region most of a thin outline's area lies in."""
+    total = abs(line.area)
+    shares = {label: abs(pathops.op(line, region, pathops.PathOp.INTERSECTION).area) for label, region in exact.items()}
+    shares[regions.TORSO] = total - sum(shares.values())
+    return max(shares, key=shares.get)
+
+
 def split_svg(part, geo, arm_polys, legs, out_path):
     """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut."""
     exact = limb_shapes(geo, arm_polys, legs)
@@ -135,25 +184,26 @@ def split_svg(part, geo, arm_polys, legs, out_path):
                 continue
             shape = _to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
             try:
-                limbs = {label: pathops.op(shape, region, pathops.PathOp.INTERSECTION)
-                         for label, region in exact.items()}
-                torso = shape
-                for label in limbs:
-                    torso = pathops.op(torso, under[label], pathops.PathOp.DIFFERENCE)
+                body, lines = _lines(shape)
+                pieces = _cut(body, exact, under) if list(body) else []
+                grouped = {}  # drawn lines go whole, grouped by region
+                for line in lines:
+                    grouped.setdefault(_line_region(line, exact), []).append(line)
+                for label, group in grouped.items():
+                    merged = pathops.Path()
+                    for line in group:
+                        merged.addPath(line)
+                    pieces.append((label, merged))
             except pathops.PathOpsError:  # a path the cut cannot handle: whole, with most of its points
                 pts = [(p.real + part["x"], p.imag + part["y"]) for seg in parse_path(el.get("d"))
                        for p in (seg.start, seg.end)]
                 el.set("data-region", str(_majority(pts, exact)))
                 continue
-            pieces = [(regions.TORSO, torso)] + list(limbs.items())
-            for label, piece in limbs.items():
-                cut_limbs.setdefault(label, []).append(piece)
-            pieces = [(label, p) for label, p in pieces if not _empty(p)]
-            whole = [label for label, p in pieces if label != regions.TORSO and
-                     _empty(pathops.op(shape, p, pathops.PathOp.XOR))] or \
-                [label for label, p in pieces if _empty(pathops.op(shape, p, pathops.PathOp.XOR))]
-            if whole:  # all in one region: left as drawn
-                el.set("data-region", str(whole[0]))
+            for label, piece in pieces:
+                if label != regions.TORSO:
+                    cut_limbs.setdefault(label, []).append(piece)
+            if len(pieces) == 1 and not lines:  # all in one region: left as drawn
+                el.set("data-region", str(pieces[0][0]))
                 continue
             parent.remove(el)
             for k, (label, piece) in enumerate(pieces):
