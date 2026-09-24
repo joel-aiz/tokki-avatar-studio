@@ -1,0 +1,41 @@
+{
+ "samples": [
+  {"id": "greeting", "title": "인사",
+   "lines": [
+    {"speaker": "user", "text": "안녕! 오늘 처음 왔어."},
+    {"speaker": "bot", "text": "와, 반가워! 나는 네 친구야. 오늘 기분은 어때?"},
+    {"speaker": "user", "text": "그냥 그래."},
+    {"speaker": "bot", "text": "그렇구나. 그럼 오늘은 내가 재밌는 얘기 해줄게!"}
+   ]},
+  {"id": "comfort", "title": "위로",
+   "lines": [
+    {"speaker": "user", "text": "오늘 시험을 망쳤어… 너무 속상해."},
+    {"speaker": "bot", "text": "[걱정] 아이고, 많이 속상했겠다. 열심히 준비했잖아."},
+    {"speaker": "bot", "text": "[잔잔함] 괜찮아. 한 번 실수했다고 네가 달라지는 건 아니야. 다음엔 분명 잘할 거야."}
+   ]},
+  {"id": "news", "title": "깜짝 소식",
+   "lines": [
+    {"speaker": "user", "text": "나 드디어 합격했어!"},
+    {"speaker": "bot", "text": "헉, 진짜?! 대박! 정말 축하해!"},
+    {"speaker": "bot", "text": "[웃음] 역시 너는 해낼 줄 알았어. ㅎㅎ 오늘은 맛있는 거 먹자!"}
+   ]},
+  {"id": "thinking", "title": "고민 질문",
+   "lines": [
+    {"speaker": "user", "text": "주말에 바다 갈까, 산에 갈까?"},
+    {"speaker": "bot", "text": "음… 글쎄. 어디 보자. 요즘 날씨가 덥잖아?"},
+    {"speaker": "bot", "text": "[기쁨] 그럼 바다가 좋겠다! 시원한 바람 맞으면서 산책하자."}
+   ]},
+  {"id": "tease", "title": "장난",
+   "lines": [
+    {"speaker": "user", "text": "나 어제 넘어졌어."},
+    {"speaker": "bot", "text": "[장난] 에이~ 또 뛰어다녔지? 메롱."},
+    {"speaker": "bot", "text": "[걱정 0.6] 근데 다친 데는 없어? 괜찮아?"}
+   ]},
+  {"id": "apology", "title": "사과와 부끄러움",
+   "lines": [
+    {"speaker": "user", "text": "어제 약속 잊어버렸지?"},
+    {"speaker": "bot", "text": "[슬픔 0.5] 앗… 미안해. 내가 깜빡했어."},
+    {"speaker": "bot", "text": "[부끄러움] 사실 너한테 줄 선물 고르느라 정신이 없었거든."}
+   ]}
+ ]
+}

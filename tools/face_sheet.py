@@ -1,6 +1,6 @@
 """Check sheet of the face channels (pipeline/face_channels.py) on each face.
 
-usage: .venv/bin/python tools/face_channels.py [--faces faceexpression001-01 ...] [--channels gaze_x blink ...]
+usage: .venv/bin/python tools/face_sheet.py [--faces faceexpression001-01 ...] [--channels gaze_x blink ...]
   -> build/face_channels/index.html
 
 Per face: the rest face, then each channel at its ends (and half way for a 0..1 channel), cropped to

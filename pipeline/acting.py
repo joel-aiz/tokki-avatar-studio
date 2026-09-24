@@ -1,0 +1,445 @@
+"""The actor: a script (dialogue lines, optional tags) -> face channel curves over time.
+
+A script is {"lines": [{"speaker": "bot" | "user", "text": "...", "emotion"?: name, "intensity"?: 0..1}]}.
+The character speaks the bot's lines and listens to the user's. Tags in a line's text set the
+acting by hand and are not spoken: [기쁨], [슬픔 0.6], [생각], [시선:아래], [끄덕], [윙크]... (TAGS).
+
+Layers, added up per channel (face_channels.py), each from its own rules (docs/face-acting.md):
+  emotion  a pose per sentence (EMOTIONS x intensity), in a little before the words, settling if held long
+  gaze     at the listener by default; away before a long or thoughtful answer and now and then between
+           phrases; back to the listener to hand over the turn; small saccades all the time
+  blink    every few seconds, with the big gaze shifts and at sentence ends
+  mouth    one shape per Hangul syllable from its vowel, shut on ㅁ/ㅂ/ㅍ, closed in the pauses
+  head     a tilt on questions, a small nod on stressed phrase ends; nods while listening
+Randomness (blinks, saccades) is seeded by the script's text: the same script acts the same.
+"""
+import hashlib
+import random
+import re
+from dataclasses import dataclass, field
+
+import face_channels as fc
+
+FPS = 30
+SYLLABLE = 1 / 7.0       # s per spoken syllable (Korean speech: ~7 syllables a second)
+READ_SYLLABLE = 1 / 11.0  # s per syllable of the user's line while the character listens (reading)
+PAUSE = {",": 0.25, ".": 0.45, "?": 0.5, "!": 0.45, "…": 0.6, "~": 0.3, "\n": 0.4}
+LEAD = 0.15              # s the face changes before the words
+EASE_IN = 0.25           # s an emotion takes to come on
+SETTLE_AFTER = 3.0       # s an emotion holds full before settling
+SETTLE_TO = 0.75         # share of the intensity it settles to
+START_REST = 0.4         # s of rest face before the first line
+END_REST = 0.8           # s after the last line
+
+EMOTIONS = {  # name -> channel pose at full intensity (face_channels.CHANNELS)
+    "neutral": {},
+    "calm": {"smile": 0.35, "cheek_raise": 0.2, "lid_heavy": 0.08},
+    "joy": {"smile": 0.75, "cheek_raise": 0.6, "brow_raise": 0.3, "mouth_open": 0.1, "eye_smile": 0.1},
+    # a laugh narrows the eyes; they close into "^ ^" only in the bursts of laughter (LAUGHTER)
+    "laugh": {"smile": 1.0, "eye_smile": 0.25, "cheek_raise": 1.0, "mouth_open": 0.3, "head_tilt": 0.3},
+    "sad": {"mouth_sad": 0.6, "lid_sad": 0.7, "brow_sad": 1.0, "gaze_y": 0.35, "head_nod": 0.3, "teary": 0.35},
+    "angry": {"lid_angry": 0.8, "brow_angry": 1.0, "frown": 0.6, "pupil_size": -0.35, "flush_red": 0.3},
+    "surprise": {"eyes_wide": 0.9, "brow_raise": 1.0, "mouth_o": 0.5, "pupil_size": -0.5},
+    "fear": {"eyes_wide": 0.7, "brow_sad": 0.8, "pupil_size": -0.7, "mouth_sad": 0.3, "grimace": 0.2},
+    "shy": {"blush": 0.8, "smile": 0.4, "gaze_y": 0.5, "gaze_x": 0.35, "head_tilt": 0.3, "head_nod": 0.25,
+            "lid_heavy": 0.12},
+    "love": {"smile": 0.6, "blush": 1.0, "teary": 0.5, "head_tilt": 0.4, "pupil_size": 0.4, "cheek_raise": 0.5},
+    "think": {"gaze_y": -0.7, "gaze_x": 0.6, "brow_quirk": 0.6, "pout": 0.3, "head_tilt": -0.3},
+    "curious": {"brow_raise": 0.5, "head_tilt": 0.45, "eyes_wide": 0.25},
+    "worry": {"brow_sad": 0.7, "lid_sad": 0.3, "mouth_sad": 0.3},
+    "tease": {"smirk": 0.8, "lid_sulky": 0.4, "brow_quirk": 0.7, "blush": 0.3},
+    "sulky": {"lid_sulky": 0.7, "pout": 0.6, "brow_low": 0.5, "gaze_x": -0.5},
+    "tired": {"lid_heavy": 0.6, "pout": 0.4, "gaze_y": 0.3},
+    "proud": {"smile": 0.6, "lid_sulky": 0.25, "head_nod": -0.5, "cheek_raise": 0.4},
+}
+LABELS = {"neutral": "평온", "calm": "잔잔함", "joy": "기쁨", "laugh": "웃음", "sad": "슬픔", "angry": "화남",
+          "surprise": "놀람", "fear": "두려움", "shy": "부끄러움", "love": "애정", "think": "생각",
+          "curious": "궁금함", "worry": "걱정", "tease": "장난", "sulky": "시무룩", "tired": "피곤함",
+          "proud": "뿌듯함"}
+TAG_EMOTIONS = {v: k for k, v in LABELS.items()} | {"미소": "joy", "행복": "joy", "궁금": "curious",
+                                                    "짜증": "sulky", "당황": "surprise", "민망": "shy"}
+
+# rules: words that suggest an emotion (a sentence takes the strongest; weights add)
+KEYWORDS = {
+    "laugh": ["ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "웃겨", "재밌", "재미있"],
+    "joy": ["좋아", "좋다", "좋은", "기뻐", "기쁘", "행복", "신나", "최고", "다행", "축하", "고마", "감사", "반가",
+            "멋지", "멋진", "대박", "야호", "와아", "좋겠", "합격", "성공", "드디어"],
+    "sad": ["슬퍼", "슬프", "속상", "우울", "힘들", "외로", "눈물", "ㅠ", "ㅜ", "아쉽", "그리워", "보고 싶"],
+    "angry": ["화나", "화가", "짜증나", "열받", "싫어", "용서", "나빠", "어이없"],
+    "surprise": ["헉", "헐", "깜짝", "진짜?", "정말?", "놀라", "세상에", "어머", "와!", "대박!"],
+    "fear": ["무서", "두려", "겁나", "불안", "떨려"],
+    "shy": ["부끄", "쑥스", "민망", "창피", "수줍"],
+    "love": ["사랑", "좋아해", "보고싶", "설레", "두근"],
+    "think": ["음…", "음...", "글쎄", "생각해", "고민", "어디 보자", "그러니까", "흠"],
+    "curious": ["궁금", "왜?", "뭐야", "어떻게", "무슨", "어때"],
+    "worry": ["걱정", "괜찮아?", "괜찮을", "혹시", "조심", "아프"],
+    "tease": ["메롱", "에이~", "놀리", "장난", "흥흥"],
+    "sulky": ["흥", "치,", "몰라", "됐어", "삐졌"],
+    "tired": ["피곤", "졸려", "졸리", "지쳐", "하암", "힘이 없"],
+    "proud": ["해냈", "역시", "당연하지", "자랑"],
+    "calm": ["괜찮아", "천천히", "그렇구나", "그래", "응"],
+}
+
+# Hangul vowels (jungseong index) -> mouth pose while the syllable is said
+VOWELS = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+VOWEL_MOUTH = {
+    "ㅏ": {"mouth_open": 0.8}, "ㅑ": {"mouth_open": 0.75}, "ㅘ": {"mouth_open": 0.7, "mouth_oh": 0.2},
+    "ㅓ": {"mouth_open": 0.5, "mouth_oh": 0.25}, "ㅕ": {"mouth_open": 0.5, "mouth_oh": 0.2},
+    "ㅝ": {"mouth_open": 0.4, "mouth_oh": 0.35},
+    "ㅗ": {"mouth_oh": 0.8}, "ㅛ": {"mouth_oh": 0.75}, "ㅚ": {"mouth_oh": 0.5, "mouth_e": 0.3},
+    "ㅜ": {"mouth_o": 0.6}, "ㅠ": {"mouth_o": 0.6}, "ㅟ": {"mouth_o": 0.4, "mouth_e": 0.3},
+    "ㅡ": {"mouth_e": 0.35}, "ㅢ": {"mouth_e": 0.45},
+    "ㅣ": {"mouth_e": 0.6},
+    "ㅐ": {"mouth_e": 0.7, "mouth_open": 0.2}, "ㅔ": {"mouth_e": 0.7, "mouth_open": 0.2},
+    "ㅒ": {"mouth_e": 0.65, "mouth_open": 0.2}, "ㅖ": {"mouth_e": 0.65, "mouth_open": 0.2},
+    "ㅙ": {"mouth_e": 0.5, "mouth_oh": 0.3}, "ㅞ": {"mouth_e": 0.5, "mouth_o": 0.3},
+}
+LATIN_MOUTH = {"a": {"mouth_open": 0.7}, "e": {"mouth_e": 0.6}, "i": {"mouth_e": 0.55}, "o": {"mouth_oh": 0.7},
+               "u": {"mouth_o": 0.55}, "y": {"mouth_e": 0.4}}
+LIPS_SHUT = set("ㅁㅂㅍ")  # consonants said with the lips shut
+CHOSEONG = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+JONGSEONG = ["", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅁ", "ㅂ",
+             "ㅄ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"]
+MOUTH_CHANNELS = ("mouth_open", "mouth_oh", "mouth_e", "mouth_o")
+LAUGHTER = ("ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "호호")  # the eyes close into "^ ^" for a moment
+
+
+def jamo(ch):
+    """(initial, vowel, final) of a Hangul syllable, or None."""
+    code = ord(ch) - 0xAC00
+    if not 0 <= code < 11172:
+        return None
+    return CHOSEONG[code // 588], VOWELS[(code % 588) // 28], JONGSEONG[code % 28]
+
+
+TAG = re.compile(r"\[([^\]]+)\]")
+
+
+@dataclass
+class Sentence:
+    text: str             # spoken text (tags removed)
+    end: str              # the punctuation that ends it ("" at the end of a line)
+    emotion: dict         # {emotion: weight}
+    intensity: float
+    tags: list = field(default_factory=list)
+    start: float = 0.0    # s
+    stop: float = 0.0     # s, the last syllable's end
+    syllables: list = field(default_factory=list)  # [(t0, t1, mouth pose)]
+
+
+@dataclass
+class Beat:
+    """A span of the performance for the studio: who acts, what, when."""
+    speaker: str
+    text: str
+    start: float
+    end: float
+    emotion: str
+    intensity: float
+
+
+def classify(text):
+    """({emotion: weight}, intensity 0..1) of a sentence by the rules (KEYWORDS, punctuation)."""
+    scores = {}
+    for emotion, words in KEYWORDS.items():
+        for w in words:
+            if w in text:
+                scores[emotion] = scores.get(emotion, 0) + (1.5 if len(w) > 2 else 1.0)
+    bangs = text.count("!")
+    if "?!" in text or "!?" in text:
+        scores["surprise"] = scores.get("surprise", 0) + 1.5
+    if text.rstrip().endswith("?") and not scores:
+        scores["curious"] = 0.6
+    if text.strip().startswith(("음", "글쎄", "어…", "어...")):
+        scores["think"] = scores.get("think", 0) + 1.2
+    if not scores:
+        return {"calm": 1.0}, 0.4
+    top = sorted(scores.items(), key=lambda kv: -kv[1])[:2]
+    total = sum(s for _, s in top)
+    mix = {e: s / total for e, s in top if s / total >= 0.3}
+    intensity = min(1.0, 0.45 + 0.15 * top[0][1] + 0.12 * bangs)
+    return mix, intensity
+
+
+def parse_line(text, emotion=None, intensity=None):
+    """[Sentence] of a line: split at . ? ! … ~ and line breaks; tags taken out.
+    A tag sets the emotion of its sentence and after, until the next emotion tag."""
+    out, current_tags = [], []
+    forced = ({emotion: 1.0}, intensity if intensity is not None else 0.7) if emotion else None
+    # tags first (a "." inside "[슬픔 0.5]" does not end a sentence): each piece carries the tags before it
+    pieces, pending = [], []
+    for k, chunk in enumerate(TAG.split(text)):
+        if k % 2:
+            pending.append(chunk)
+            continue
+        for piece in re.findall(r"[^.?!…~\n]+[.?!…~\n]*|[.?!…~\n]+", chunk):
+            pieces.append((pending, piece))
+            pending = []
+    for tags, piece in pieces:
+        spoken = piece.strip()
+        for tag in tags:
+            name, *rest = tag.replace(":", " ").split()
+            if name in TAG_EMOTIONS:
+                forced = ({TAG_EMOTIONS[name]: 1.0}, float(rest[0]) if rest else 0.75)
+            else:
+                current_tags.append(tag)
+        if not spoken:
+            continue
+        m = re.match(r"(.*?)([.?!…~\n]*)$", spoken, re.S)
+        body, end = m.group(1).strip(), m.group(2)
+        if not re.search(r"[\w가-힣]", body):
+            continue
+        mix, level = forced if forced else classify(spoken)
+        out.append(Sentence(body, end, mix, level, current_tags))
+        current_tags = []
+    return out
+
+
+def syllable_mouths(text, t0, rate=SYLLABLE):
+    """[(t0, t1, mouth pose)] of the text said from t0, and the end time. Commas pause."""
+    out, t = [], t0
+    for ch in text:
+        if ch in ",":
+            t += PAUSE[","]
+            continue
+        j = jamo(ch)
+        if j:
+            initial, vowel, final = j
+            pose = dict(VOWEL_MOUTH[vowel])
+            out.append((t, t + rate, pose, initial in LIPS_SHUT, final in LIPS_SHUT))
+            t += rate
+        elif ch.lower() in LATIN_MOUTH:
+            out.append((t, t + rate * 0.6, dict(LATIN_MOUTH[ch.lower()]), False, False))
+            t += rate * 0.6
+        elif ch.isalnum():
+            t += rate * 0.4
+        elif ch == " ":
+            t += rate * 0.25
+    return out, t
+
+
+class Curves:
+    """{channel: [(t s, value)]} per layer; summed at render time."""
+
+    def __init__(self):
+        self.keys = {}
+
+    def add(self, channel, t, value):
+        self.keys.setdefault(channel, []).append((t, value))
+
+    def value(self, channel, t):
+        keys = self.keys.get(channel, [])
+        if keys and getattr(self, "_sorted", {}).get(channel) != len(keys):
+            keys.sort(key=lambda kv: kv[0])
+            self.__dict__.setdefault("_sorted", {})[channel] = len(keys)
+        if not keys:
+            return 0.0
+        if t <= keys[0][0]:  # before a layer's first key it rests (0), easing in over the last 0.1 s
+            u = max(0.0, 1 - (keys[0][0] - t) / 0.1)
+            return keys[0][1] * u * u * (3 - 2 * u)
+        for (ta, va), (tb, vb) in zip(keys, keys[1:]):
+            if ta <= t <= tb:
+                if tb == ta:
+                    return vb
+                u = (t - ta) / (tb - ta)
+                u = u * u * (3 - 2 * u)  # ease in and out
+                return va + (vb - va) * u
+        return keys[-1][1]
+
+
+@dataclass
+class Performance:
+    duration: float
+    layers: dict          # layer name -> Curves
+    beats: list           # [Beat]
+
+    def pose(self, t):
+        pose = {}
+        for curves in self.layers.values():
+            for ch in curves.keys:
+                pose[ch] = pose.get(ch, 0.0) + curves.value(ch, t)
+        return pose
+
+    def poses(self, fps=FPS):
+        return [self.pose(k / fps) for k in range(int(round(self.duration * fps)) + 1)]
+
+
+def blend(mix, intensity):
+    pose = {}
+    for emotion, w in mix.items():
+        for ch, v in EMOTIONS[emotion].items():
+            pose[ch] = pose.get(ch, 0.0) + v * w * intensity
+    return pose
+
+
+def perform(script):
+    """The Performance of a script."""
+    seed = int(hashlib.sha1(repr(script).encode()).hexdigest()[:8], 16)
+    rng = random.Random(seed)
+    names = ("emotion", "accent", "gaze", "blink", "mouth", "head", "saccade")
+    layers = {name: Curves() for name in names}
+    emo, accent, gaze, blinks, mouth, head, sacc = (layers[n] for n in names)
+    beats = []
+    t = START_REST
+    targets = []  # [(time, emotion pose)]: laid out as curves once all times are known
+    gaze_shifts = []  # times the gaze moves a lot (a blink goes with them)
+    sentence_ends = []
+
+    def emotion_to(pose, at):
+        targets.append((max(at, 0.0), pose))
+
+    for line_no, line in enumerate(script.get("lines", [])):
+        speaker = line.get("speaker", "bot")
+        text = line.get("text", "")
+        if speaker != "bot":  # listening: eyes on the speaker, a soft attentive look, nods at the phrase ends
+            sentences = parse_line(text)
+            start = t
+            listen = {"calm": 1.0}
+            if sentences:
+                mix, level = sentences[-1].emotion, sentences[-1].intensity
+                # the listener mirrors the speaker a little (sad news -> a worried face)
+                listen = {("worry" if e in ("sad", "fear") else "joy" if e == "laugh" else e): w
+                          for e, w in mix.items()}
+                emotion_to(blend(listen, 0.45 * level + 0.1), t + 0.3)
+            for s in sentences:
+                _, end = syllable_mouths(s.text, t, READ_SYLLABLE)
+                t = end + 0.25
+                head.add("head_nod", t - 0.35, 0.0)
+                head.add("head_nod", t - 0.15, 0.35)
+                head.add("head_nod", t + 0.1, 0.0)
+            t = max(t, start + 1.2) + 0.3
+            head.add("head_tilt", start, 0.0)
+            head.add("head_tilt", start + 0.6, 0.25)
+            head.add("head_tilt", t, 0.25)
+            head.add("head_tilt", t + 0.5, 0.0)
+            beats.append(Beat("user", TAG.sub("", text).strip(), start, t, max(listen, key=listen.get), 0.5))
+            continue
+
+        sentences = parse_line(text, line.get("emotion"), line.get("intensity"))
+        if not sentences:
+            continue
+        syll_total = sum(len([c for c in s.text if jamo(c) or c.isalpha()]) for s in sentences)
+        thoughtful = any("think" in s.emotion for s in sentences[:1]) or syll_total > 30
+        # before answering: a glance away to find the words, then back to the listener
+        if thoughtful or (line_no > 0 and rng.random() < 0.5):
+            side = rng.choice((-1, 1))
+            away = (0.55 * side, -0.45) if thoughtful else (0.4 * side, 0.15)
+            gaze.add("gaze_x", t, 0.0)
+            gaze.add("gaze_y", t, 0.0)
+            gaze.add("gaze_x", t + 0.15, away[0])
+            gaze.add("gaze_y", t + 0.15, away[1])
+            gaze_shifts.append(t + 0.1)
+            pause = 0.7 if thoughtful else 0.35
+            gaze.add("gaze_x", t + pause, away[0])
+            gaze.add("gaze_y", t + pause, away[1])
+            t += pause
+            gaze.add("gaze_x", t + 0.2, 0.0)
+            gaze.add("gaze_y", t + 0.2, 0.0)
+            gaze_shifts.append(t + 0.15)
+        for k, s in enumerate(sentences):
+            s.start = t
+            emotion_to(blend(s.emotion, s.intensity), t - LEAD)
+            sylls, s.stop = syllable_mouths(s.text, t)
+            s.syllables = sylls
+            # the mouth: each syllable opens to its vowel, lips shut on ㅁㅂㅍ, closed at the end
+            for ch in MOUTH_CHANNELS:  # shut until the first syllable (not opening across the pause before)
+                mouth.add(ch, s.start, 0.0)
+            for a, b, pose, shut_start, shut_end in sylls:
+                scale = 0.8 + 0.3 * rng.random()
+                mid = a + (b - a) * 0.45
+                if shut_start:
+                    for ch in MOUTH_CHANNELS:
+                        mouth.add(ch, a, 0.0)
+                for ch in MOUTH_CHANNELS:
+                    mouth.add(ch, mid, pose.get(ch, 0.0) * scale)
+                if shut_end:
+                    for ch in MOUTH_CHANNELS:
+                        mouth.add(ch, b - 0.01, 0.0)
+            for ch in MOUTH_CHANNELS:
+                mouth.add(ch, s.stop + 0.08, 0.0)
+            # the head: a tilt on a question, a small nod to close a statement, up on an exclamation
+            if "?" in s.end:
+                head.add("head_tilt", s.stop - 0.6, 0.0)
+                head.add("head_tilt", s.stop, 0.5 * rng.choice((-1, 1)))
+                head.add("head_tilt", s.stop + 0.8, 0.0)
+                accent.add("brow_raise", s.stop - 0.5, 0.0)
+                accent.add("brow_raise", s.stop, 0.45)
+                accent.add("brow_raise", s.stop + 0.6, 0.0)
+            elif "!" in s.end:
+                head.add("head_nod", s.stop - 0.3, 0.0)
+                head.add("head_nod", s.stop - 0.1, -0.35)
+                head.add("head_nod", s.stop + 0.3, 0.0)
+                accent.add("brow_raise", s.stop - 0.35, 0.0)
+                accent.add("brow_raise", s.stop - 0.1, 0.35)
+                accent.add("brow_raise", s.stop + 0.4, 0.0)
+            else:
+                head.add("head_nod", s.stop - 0.2, 0.0)
+                head.add("head_nod", s.stop, 0.3)
+                head.add("head_nod", s.stop + 0.35, 0.0)
+            # between sentences of a long line: now and then a short look aside, back before speaking on
+            pause = PAUSE.get(s.end[:1], 0.3) if s.end else 0.35
+            if k < len(sentences) - 1 and rng.random() < 0.4:
+                side = rng.choice((-1, 1))
+                gaze.add("gaze_x", s.stop, 0.0)
+                gaze.add("gaze_x", s.stop + 0.12, 0.3 * side)
+                gaze.add("gaze_x", s.stop + pause, 0.3 * side)
+                gaze.add("gaze_x", s.stop + pause + 0.15, 0.0)
+            if any(w in s.text for w in LAUGHTER):  # a burst of laughter: "^ ^" for a moment
+                for dt, v in ((-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)):
+                    accent.add("eye_smile", s.start + dt, v)
+            sentence_ends.append(s.stop + 0.05)
+            t = s.stop + pause
+            emotion_key = max(s.emotion, key=s.emotion.get)
+            beats.append(Beat("bot", s.text + s.end, s.start, s.stop, emotion_key, round(s.intensity, 2)))
+        t += 0.2
+    emotion_to({}, t + 0.3)  # back to the rest face
+    duration = t + END_REST + 0.3
+
+    # the emotion curves: ease from one pose into the next; a pose held long settles a little
+    targets.sort(key=lambda tp: tp[0])
+    prev = {}
+    for i, (at, pose) in enumerate(targets):
+        nxt = targets[i + 1][0] if i + 1 < len(targets) else duration
+        start = at - EASE_IN if not i else max(at - EASE_IN, targets[i - 1][0] + 0.01)
+        for ch in set(pose) | set(prev):
+            emo.add(ch, start, prev.get(ch, 0.0))
+            emo.add(ch, at, pose.get(ch, 0.0))
+        prev = dict(pose)
+        if nxt - EASE_IN - at > SETTLE_AFTER + 0.5:
+            for ch in pose:
+                emo.add(ch, at + SETTLE_AFTER, pose[ch])
+                emo.add(ch, nxt - EASE_IN, pose[ch] * SETTLE_TO)
+            prev = {ch: v * SETTLE_TO for ch, v in pose.items()}
+
+    # blinks: every 2.5-5 s, and with the big gaze shifts and the sentence ends (not twice in 0.8 s)
+    wanted = sorted(set(gaze_shifts + [e for e in sentence_ends if rng.random() < 0.5]))
+    k = 1.2 + rng.random()
+    while k < duration - 0.5:
+        wanted.append(k)
+        k += 2.5 + 2.5 * rng.random()
+    last = -9.0
+    for at in sorted(wanted):
+        if at - last < 0.8 or at > duration - 0.3:
+            continue
+        for dt, v in ((0, 0.0), (0.05, 0.5), (0.09, 1.0), (0.14, 0.5), (0.2, 0.0)):
+            blinks.add("blink", at + dt, v)
+        last = at
+    # saccades: tiny darts of the eyes, held a while (the gaze is never quite still)
+    k = 0.6
+    while k < duration:
+        dx, dy = rng.uniform(-0.08, 0.08), rng.uniform(-0.06, 0.06)
+        sacc.add("gaze_x", k, dx)
+        sacc.add("gaze_y", k, dy)
+        k += 0.03
+        sacc.add("gaze_x", k, dx)
+        sacc.add("gaze_y", k, dy)
+        k += rng.uniform(0.4, 1.0)
+    for ch in ("gaze_x", "gaze_y"):
+        sacc.add(ch, duration, 0.0)
+    return Performance(duration, layers, beats)
+
+
+def performance_motion(script, name="acting", fps=FPS):
+    """(Motion, Performance) of a script: every frame the pose the actor holds then."""
+    perf = perform(script)
+    return fc.pose_motion(perf.poses(fps), name=name, fps=fps), perf
