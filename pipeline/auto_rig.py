@@ -26,7 +26,7 @@ from generated import (PUPIL_TEARS, SHINE_GROW, TEARY_GROW, eye_shine_part, pupi
                        lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
                        wink_arc_part, zigzag_part, zzz_part)
-from morph import MouthShape, mouth_bend_target, mouth_shape_target, scale_each_target
+from morph import MouthShape, mouth_bend_target, mouth_shape_target, scale_each_target, side_target
 from raster import part_mask, row_runs
 from rig_model import Bone, Rig, Skin
 from svg_to_lottie import bezier_points, load_svg_paths
@@ -621,7 +621,25 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         else:
             rig.morph_targets[MOUTH_PART]["cry"] = rig.morph_targets[MOUTH_PART]["sad"]
             rig.color_roles["cry_mouth"] = rig.color_roles["mouth"]
+    add_side_targets(rig)
     return rig, canvas
+
+
+# one-sided looks for the face channels (face_channels.py: a wink, one brow up, a lopsided smile):
+# part -> (targets, how soft the hand-over across the middle is, x its width). The tongue and the made
+# teeth morph by the mouth's tracks, so they get the mouth's one-sided targets too.
+SIDE_TARGETS = {"lids": (("half", "closed", "heavy"), 0.05), "eye_pupil": (("half", "closed"), 0.05),
+                BROWS_PART: (("raise", "sad"), 0.05),
+                MOUTH_PART: (("smile", "sad"), 0.6), "tongue": (("smile", "sad"), 0.6), "teeth": (("smile", "sad"), 0.6)}
+
+
+def add_side_targets(rig):
+    for part, (names, soft) in SIDE_TARGETS.items():
+        targets = rig.morph_targets.get(part)
+        for name in names if targets else ():
+            if name in targets:
+                for side in ("L", "R"):
+                    targets[f"{name}_{side}"] = side_target(*targets[name], side, soft)
 
 
 def describe(rig):

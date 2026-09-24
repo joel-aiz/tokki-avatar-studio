@@ -39,6 +39,10 @@ CHANNELS = [
     Channel("head_nod", "고개 숙임", "시선·머리", -1, 1),
     Channel("head_turn", "고개 돌림", "시선·머리", -1, 1),
     Channel("blink", "깜빡임", "눈"),
+    Channel("blink_L", "깜빡임 왼쪽", "눈"),
+    Channel("blink_R", "깜빡임 오른쪽", "눈"),
+    Channel("squint_L", "찡긋 왼쪽", "눈"),
+    Channel("squint_R", "찡긋 오른쪽", "눈"),
     Channel("lid_heavy", "눈꺼풀 무거움", "눈"),
     Channel("lid_angry", "눈꺼풀 화남", "눈"),
     Channel("lid_sad", "눈꺼풀 슬픔", "눈"),
@@ -52,11 +56,15 @@ CHANNELS = [
     Channel("brow_angry", "눈썹 V자", "눈썹"),
     Channel("brow_sad", "눈썹 걱정", "눈썹"),
     Channel("brow_quirk", "눈썹 한쪽", "눈썹"),
+    Channel("brow_raise_L", "눈썹 올림 왼쪽", "눈썹"),
+    Channel("brow_raise_R", "눈썹 올림 오른쪽", "눈썹"),
     Channel("mouth_open", "입 벌림 (아)", "입"),
     Channel("mouth_oh", "입 오", "입"),
     Channel("mouth_e", "입 에", "입"),
     Channel("mouth_o", "입 작은 o", "입"),
     Channel("smile", "미소", "입"),
+    Channel("smile_L", "미소 왼쪽", "입"),
+    Channel("smile_R", "미소 오른쪽", "입"),
     Channel("frown", "찡그림 ∩", "입"),
     Channel("mouth_sad", "슬픈 입", "입"),
     Channel("smirk", "한쪽 입꼬리", "입"),
@@ -70,12 +78,13 @@ BY_NAME = {c.name: c for c in CHANNELS}
 
 # mouth channel -> mouth target (auto_rig.MOUTH_SHAPES; the tongue and made teeth follow the mouth)
 MOUTH_TARGETS = {"mouth_open": "open", "mouth_oh": "oh", "mouth_e": "e", "mouth_o": "o", "smile": "smile",
+                 "smile_L": "smile_L", "smile_R": "smile_R",
                  "frown": "frown", "mouth_sad": "sad", "smirk": "smirk", "grimace": "grimace", "pout": "bored"}
 SHUT = {"frown", "mouth_sad", "smirk", "pout", "mouth_o"}  # the drawn upper teeth hide (motions.fade_out)
-OPENING = {"mouth_open", "mouth_oh", "mouth_e", "mouth_o", "smile", "grimace"}
+OPENING = {"mouth_open", "mouth_oh", "mouth_e", "mouth_o", "smile", "smile_L", "smile_R", "grimace"}
 LID_TARGETS = {"lid_heavy": "heavy", "lid_angry": "angry", "lid_sad": "sad", "lid_sulky": "sulky"}
 BROW_TARGETS = {"brow_raise": "raise", "brow_low": "low", "brow_angry": "angry", "brow_sad": "sad",
-                "brow_quirk": "quirk"}
+                "brow_quirk": "quirk", "brow_raise_L": "raise_L", "brow_raise_R": "raise_R"}
 
 
 class Controls:
@@ -115,13 +124,16 @@ def controls(pose):
 
     # eyes: a blink goes rest -> half -> closed (motions.blink), on the drawn lids and, for a face of
     # dots only (인상 3), on the dots themselves
-    b = v["blink"]
-    half, closed = (2 * b, 0.0) if b <= 0.5 else (2 - 2 * b, 2 * b - 1)
-    for part in ("lids", "eye_pupil"):
-        c.morph(part, "half", half)
-        c.morph(part, "closed", closed)
+    for ch, suffix in (("blink", ""), ("blink_L", "_L"), ("blink_R", "_R")):  # one eye: a wink
+        b = v[ch]
+        half, closed = (2 * b, 0.0) if b <= 0.5 else (2 - 2 * b, 2 * b - 1)
+        for part in ("lids", "eye_pupil"):
+            c.morph(part, "half" + suffix, half)
+            c.morph(part, "closed" + suffix, closed)
     for ch, target in LID_TARGETS.items():
         c.morph("lids", target, v[ch])
+    for side in ("L", "R"):  # one eye narrowed: a knowing look, a doubt
+        c.morph("lids", f"heavy_{side}", 0.6 * v[f"squint_{side}"])
     wide = v["eyes_wide"]
     c.morph("lids", "open", wide)  # drawn lids (인상 2) lift off the eyes
     c.bone("eyes", scale=(100 + EYES_WIDE[0] * wide, 100 + EYES_WIDE[1] * wide))
@@ -130,7 +142,7 @@ def controls(pose):
     c.morph("eye_pupil", "teary", v["teary"])
     for part in ("eye_shine", "pupil_shine"):
         c.opacity[part] = 100 * v["teary"]
-    if any(v[ch] for ch in ("blink", *LID_TARGETS)):
+    if any(v[ch] for ch in ("blink", "blink_L", "blink_R", "squint_L", "squint_R", *LID_TARGETS)):
         c.opacity["lids"] = 100
     # eye smile: the eyes shut like a blink, then turn into "^ ^" arcs that grow in (motions.smile)
     s = v["eye_smile"]

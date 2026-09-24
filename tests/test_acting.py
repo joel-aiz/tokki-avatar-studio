@@ -61,3 +61,37 @@ def test_a_performance_is_a_motion(item_rigs):
     motion, perf = acting.performance_motion(SAMPLES[2])
     assert motion.frames == round(perf.duration * acting.FPS)
     assert "mouth" in motion.morphs and "pupils" in motion.bones
+
+
+def test_direction_tags_wink_nod_and_look():
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "비밀이야. [윙크]"},
+                                     {"speaker": "bot", "text": "[시선:아래] 사실은 조금 부끄러워."}]})
+    first, second = perf.beats
+    wink = perf.pose(first.end + 0.25)
+    assert wink.get("blink_R", 0) > 0.9 and wink.get("blink_L", 0) == 0
+    mid = (second.start + second.end) / 2
+    assert perf.layers["look"].value("gaze_y", mid) > 0.6
+    assert perf.pose(mid)["lid_heavy"] > 0.1  # the lids come down with the look down
+
+
+def test_the_head_follows_the_eyes_a_moment_later():
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[시선:옆] 저기 좀 봐."}]})
+    beat = perf.beats[0]
+    assert perf.pose(beat.start + 0.3)["head_turn"] > 0.15
+    assert abs(perf.pose(beat.start - 0.3).get("head_turn", 0)) < 0.05
+
+
+@pytest.mark.parametrize("part, name", [("lids", "closed"), ("mouth", "smile")])
+def test_a_one_sided_target_moves_its_side_only(item_rigs, part, name):
+    """_L (screen left) keeps the target's offsets on the left and none on the right; _L and _R add up to it."""
+    import numpy as np
+    _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
+    rest, both = rig.morph_targets[part][name]
+    left, right = rig.morph_targets[part][f"{name}_L"][1], rig.morph_targets[part][f"{name}_R"][1]
+    xs = np.concatenate([r[..., 0].ravel() for p in rest for r in p])
+    mid, reach = (xs.min() + xs.max()) / 2, (xs.max() - xs.min()) / 2
+    for rp, bp, lp, qp in zip(rest, both, left, right):
+        for r, b, l, q in zip(rp, bp, lp, qp):
+            assert np.allclose((l - r) + (q - r), b - r)
+            far_right = r[..., 0] > mid + 0.7 * reach
+            assert np.allclose(l[far_right], r[far_right])

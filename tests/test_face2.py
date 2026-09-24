@@ -57,7 +57,8 @@ def test_the_motions_opacity_does_not_hide_the_lids(item_rigs):
 def test_brows_morph_by_look(item_rigs):
     _, rig, _, _ = item_rigs(*FACE2)
     targets = rig.morph_targets["brows"]
-    assert set(targets) == set(BROW_SHAPES)
+    # the looks, and the one-sided ones the face channels turn (auto_rig.SIDE_TARGETS)
+    assert set(targets) == set(BROW_SHAPES) | {f"{n}_{s}" for n in ("raise", "sad") for s in "LR"}
     rest, angry = targets["angry"]
     (left, right), (left_t, right_t) = sorted(rest[0], key=lambda s: s[:, 0, 0].mean()), \
         sorted(angry[0], key=lambda s: s[:, 0, 0].mean())

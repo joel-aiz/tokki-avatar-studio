@@ -28,7 +28,10 @@ LEAD = 0.15              # s the face changes before the words
 EASE_IN = 0.25           # s an emotion takes to come on
 SETTLE_AFTER = 3.0       # s an emotion holds full before settling
 SETTLE_TO = 0.75         # share of the intensity it settles to
-START_REST = 0.4         # s of rest face before the first line
+GAZE_FOLLOW_LAG = 0.1    # s the head follows the eyes after
+HEAD_FOLLOW = (0.35, 0.25)  # head turn per gaze x, head bow per gaze y
+LID_FOLLOW = (0.3, 0.15)    # upper lids down per look down, eyes wider per look up
+START_REST = 0.4        # s of rest face before the first line
 END_REST = 0.8           # s after the last line
 
 EMOTIONS = {  # name -> channel pose at full intensity (face_channels.CHANNELS)
@@ -41,13 +44,13 @@ EMOTIONS = {  # name -> channel pose at full intensity (face_channels.CHANNELS)
     "angry": {"lid_angry": 0.8, "brow_angry": 1.0, "frown": 0.6, "pupil_size": -0.35, "flush_red": 0.3},
     "surprise": {"eyes_wide": 0.9, "brow_raise": 1.0, "mouth_o": 0.5, "pupil_size": -0.5},
     "fear": {"eyes_wide": 0.7, "brow_sad": 0.8, "pupil_size": -0.7, "mouth_sad": 0.3, "grimace": 0.2},
-    "shy": {"blush": 0.8, "smile": 0.4, "gaze_y": 0.5, "gaze_x": 0.35, "head_tilt": 0.3, "head_nod": 0.25,
+    "shy": {"blush": 0.8, "smile": 0.25, "smile_L": 0.2, "gaze_y": 0.5, "gaze_x": 0.35, "head_tilt": 0.3, "head_nod": 0.25,
             "lid_heavy": 0.12},
     "love": {"smile": 0.6, "blush": 1.0, "teary": 0.5, "head_tilt": 0.4, "pupil_size": 0.4, "cheek_raise": 0.5},
-    "think": {"gaze_y": -0.7, "gaze_x": 0.6, "brow_quirk": 0.6, "pout": 0.3, "head_tilt": -0.3},
+    "think": {"gaze_y": -0.7, "gaze_x": 0.6, "brow_quirk": 0.6, "pout": 0.3, "head_tilt": -0.3, "squint_L": 0.35},
     "curious": {"brow_raise": 0.5, "head_tilt": 0.45, "eyes_wide": 0.25},
     "worry": {"brow_sad": 0.7, "lid_sad": 0.3, "mouth_sad": 0.3},
-    "tease": {"smirk": 0.8, "lid_sulky": 0.4, "brow_quirk": 0.7, "blush": 0.3},
+    "tease": {"smile_R": 0.7, "lid_sulky": 0.35, "brow_raise_L": 0.6, "squint_R": 0.3, "blush": 0.3},
     "sulky": {"lid_sulky": 0.7, "pout": 0.6, "brow_low": 0.5, "gaze_x": -0.5},
     "tired": {"lid_heavy": 0.6, "pout": 0.4, "gaze_y": 0.3},
     "proud": {"smile": 0.6, "lid_sulky": 0.25, "head_nod": -0.5, "cheek_raise": 0.4},
@@ -192,6 +195,8 @@ def parse_line(text, emotion=None, intensity=None):
         mix, level = forced if forced else classify(spoken)
         out.append(Sentence(body, end, mix, level, current_tags))
         current_tags = []
+    if out:  # tags after the last words ("비밀이야. [윙크]") go with the last sentence
+        out[-1].tags += current_tags + [t for t in pending if t.replace(":", " ").split()[0] not in TAG_EMOTIONS]
     return out
 
 
@@ -258,10 +263,48 @@ class Performance:
         for curves in self.layers.values():
             for ch in curves.keys:
                 pose[ch] = pose.get(ch, 0.0) + curves.value(ch, t)
+        # the face follows the eyes a moment later: the head turns and bows a little after them, the
+        # upper lids come down with a look down and open with a look up
+        gx, gy = (sum(self.layers[n].value(ch, t - GAZE_FOLLOW_LAG) for n in ("gaze", "look", "saccade"))
+                  for ch in ("gaze_x", "gaze_y"))
+        for ch, v in (("head_turn", HEAD_FOLLOW[0] * gx), ("head_nod", HEAD_FOLLOW[1] * gy),
+                      ("lid_heavy", LID_FOLLOW[0] * max(gy, 0.0)), ("eyes_wide", LID_FOLLOW[1] * max(-gy, 0.0))):
+            if v:
+                pose[ch] = pose.get(ch, 0.0) + v
         return pose
 
     def poses(self, fps=FPS):
         return [self.pose(k / fps) for k in range(int(round(self.duration * fps)) + 1)]
+
+
+LOOKS = {"아래": (0.0, 0.7), "위": (0.0, -0.7), "옆": (0.7, 0.1), "왼쪽": (-0.7, 0.1), "오른쪽": (0.7, 0.1),
+         "정면": (0.0, 0.0)}
+
+
+def direct(s, rng, accent, head, look, gaze_shifts):
+    """The direction tags of a sentence (not emotions): [윙크] [끄덕] [갸웃] [시선:아래|위|옆|왼쪽|오른쪽]."""
+    for tag in s.tags:
+        name, *arg = tag.replace(":", " ").split()
+        if name == "윙크":  # at the end of the sentence, one eye, with a lopsided smile
+            for dt, w, sm in ((-0.1, 0.0, 0.0), (0.05, 1.0, 0.5), (0.45, 1.0, 0.5), (0.65, 0.0, 0.0)):
+                accent.add("blink_R", s.stop + dt, w)
+                accent.add("smile_L", s.stop + dt, sm)
+        elif name == "끄덕":
+            for dt, v in ((0.0, 0.0), (0.15, 0.7), (0.35, 0.1), (0.5, 0.6), (0.75, 0.0)):
+                head.add("head_nod", s.start + dt, v)
+        elif name == "갸웃":
+            side = rng.choice((-1, 1))
+            for dt, v in ((0.0, 0.0), (0.3, 0.8 * side), (max(0.6, s.stop - s.start), 0.8 * side),
+                          (max(0.9, s.stop - s.start + 0.3), 0.0)):
+                head.add("head_tilt", s.start + dt, v)
+        elif name == "시선" and arg and arg[0] in LOOKS:  # held over the sentence, back to the listener after
+            x, y = LOOKS[arg[0]]
+            for ch, v in (("gaze_x", x), ("gaze_y", y)):
+                look.add(ch, s.start - 0.2, 0.0)
+                look.add(ch, s.start, v)
+                look.add(ch, s.stop, v)
+                look.add(ch, s.stop + 0.25, 0.0)
+            gaze_shifts += [s.start - 0.1, s.stop + 0.1]
 
 
 def blend(mix, intensity):
@@ -276,9 +319,9 @@ def perform(script):
     """The Performance of a script."""
     seed = int(hashlib.sha1(repr(script).encode()).hexdigest()[:8], 16)
     rng = random.Random(seed)
-    names = ("emotion", "accent", "gaze", "blink", "mouth", "head", "saccade")
+    names = ("emotion", "accent", "gaze", "look", "blink", "mouth", "head", "saccade")
     layers = {name: Curves() for name in names}
-    emo, accent, gaze, blinks, mouth, head, sacc = (layers[n] for n in names)
+    emo, accent, gaze, look, blinks, mouth, head, sacc = (layers[n] for n in names)
     beats = []
     t = START_REST
     targets = []  # [(time, emotion pose)]: laid out as curves once all times are known
@@ -387,6 +430,7 @@ def perform(script):
             if any(w in s.text for w in LAUGHTER):  # a burst of laughter: "^ ^" for a moment
                 for dt, v in ((-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)):
                     accent.add("eye_smile", s.start + dt, v)
+            direct(s, rng, accent, head, look, gaze_shifts)
             sentence_ends.append(s.stop + 0.05)
             t = s.stop + pause
             emotion_key = max(s.emotion, key=s.emotion.get)

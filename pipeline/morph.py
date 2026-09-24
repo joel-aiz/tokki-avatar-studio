@@ -207,6 +207,25 @@ def teeth_points(paths, shape):
     return upper + lower[::-1]
 
 
+def side_target(rest, target, side, soft):
+    """The target on one side only ("L": screen left, "R": screen right) of the part's middle: each
+    point keeps its offset by how far it is on that side, handed over across `soft` x the part's width
+    (small for parts in two pieces, the eyes; wide for one piece, the mouth, so it bends smoothly)."""
+    xs = np.concatenate([s[..., 0].ravel() for p in rest for s in p])
+    x0, x1 = xs.min(), xs.max()
+    cx, half = (x0 + x1) / 2, max(soft * (x1 - x0) / 2, 1e-6)
+    out = []
+    for rp, tp in zip(rest, target):
+        subs = []
+        for r, t in zip(rp, tp):
+            u = np.clip((r[..., 0] - cx) / half * 0.5 + 0.5, 0, 1)
+            w = u * u * (3 - 2 * u)  # 0 on the left .. 1 on the right
+            w = 1 - w if side == "L" else w
+            subs.append(r + (t - r) * w[..., None])
+        out.append(subs)
+    return rest, out
+
+
 def blend(rest, target, w):
     return [[r + w * (t - r) for r, t in zip(rp, tp)] for rp, tp in zip(rest, target)]
 

@@ -22,19 +22,19 @@
   {"id": "thinking", "title": "고민 질문",
    "lines": [
     {"speaker": "user", "text": "주말에 바다 갈까, 산에 갈까?"},
-    {"speaker": "bot", "text": "음… 글쎄. 어디 보자. 요즘 날씨가 덥잖아?"},
+    {"speaker": "bot", "text": "음… 글쎄. 어디 보자. [갸웃] 요즘 날씨가 덥잖아?"},
     {"speaker": "bot", "text": "[기쁨] 그럼 바다가 좋겠다! 시원한 바람 맞으면서 산책하자."}
    ]},
   {"id": "tease", "title": "장난",
    "lines": [
     {"speaker": "user", "text": "나 어제 넘어졌어."},
-    {"speaker": "bot", "text": "[장난] 에이~ 또 뛰어다녔지? 메롱."},
+    {"speaker": "bot", "text": "[장난] 에이~ 또 뛰어다녔지? 메롱. [윙크]"},
     {"speaker": "bot", "text": "[걱정 0.6] 근데 다친 데는 없어? 괜찮아?"}
    ]},
   {"id": "apology", "title": "사과와 부끄러움",
    "lines": [
     {"speaker": "user", "text": "어제 약속 잊어버렸지?"},
-    {"speaker": "bot", "text": "[슬픔 0.5] 앗… 미안해. 내가 깜빡했어."},
+    {"speaker": "bot", "text": "[슬픔 0.5] 앗… 미안해. [시선:아래] 내가 깜빡했어."},
     {"speaker": "bot", "text": "[부끄러움] 사실 너한테 줄 선물 고르느라 정신이 없었거든."}
    ]}
  ]
