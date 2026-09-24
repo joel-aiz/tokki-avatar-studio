@@ -313,11 +313,13 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=()):
                 continue
             shape = _to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
             exact, under, wide = variants[legs]
+            skirt = False
             if legs and _is_leg_divider(shape, geo):  # the line between the legs, on its own: too thin to
                 el.set("data-region", "vertex")      # cut; each side's vertices go with their own leg
                 continue
-            if legs and across_legs(shape, geo, order[id(el)], dividers):
-                exact, under, wide = variants[False]  # a skirt or a coat's hem: whole over the legs
+            if across_legs(shape, geo, order[id(el)], dividers):
+                exact, under, wide = variants[False]  # a skirt or a coat's hem: whole over the legs,
+                skirt = True                           # flaring with them (regions.SKIRT)
             try:
                 body, lines = _lines(shape)
                 # the line between the legs: each side's vertices go with their own leg (too thin to cut)
@@ -342,8 +344,10 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=()):
                        for p in (seg.start, seg.end)]
                 el.set("data-region", str(_majority(pts, exact)))
                 continue
+            if skirt:
+                pieces = [(regions.SKIRT if label == regions.TORSO else label, p) for label, p in pieces]
             for label, piece in pieces:
-                if label not in (regions.TORSO, "vertex"):
+                if label not in (regions.TORSO, regions.SKIRT, "vertex"):
                     cut_limbs.setdefault(label, []).append(piece)
             if len(pieces) == 1 and not lines:  # all in one region: left as drawn
                 el.set("data-region", str(pieces[0][0]))

@@ -21,7 +21,7 @@ Everything else is torso.
 import numpy as np
 from scipy import ndimage
 
-TORSO, ARM_L, ARM_R, LEG_L, LEG_R = 1, 2, 3, 4, 5
+TORSO, ARM_L, ARM_R, LEG_L, LEG_R, SKIRT = 1, 2, 3, 4, 5, 6  # SKIRT: across the legs, flaring with them
 SLEEVE_MARGIN = 0.6    # arm radii past the arm's own edge a sleeve may reach
 OWN_GAP_REACH = 1.0    # arm radii around the body's gap where the outfit's own gap is looked for
 FAR = 10_000.0         # "off the canvas" for polygon corners

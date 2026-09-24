@@ -50,9 +50,10 @@ def chain_weights(anchor_bone, bones, joints, anchor_span=0.25, blend=(0.15, 0.2
     return fn
 
 
-TORSO, ARM_L, ARM_R, LEG_L, LEG_R = 1, 2, 3, 4, 5  # regions.py
+TORSO, ARM_L, ARM_R, LEG_L, LEG_R, SKIRT = 1, 2, 3, 4, 5, 6  # regions.py
 def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, shoulder_blend=(0.1, 10.0),
-                   armpit_tube=(0.08, 4.0), legs=None, knee_blend=0.02, hip_blend=0.15):
+                   armpit_tube=(0.08, 4.0), legs=None, knee_blend=0.02, hip_blend=0.15, split_x=None,
+                   skirt_waist=(-0.15, 0.08)):
     """Weights from a region label map (torso / arm_L / arm_R) instead of distance.
 
     The arms of this art style are separated from the torso by a gap of only a
@@ -129,6 +130,17 @@ def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, sho
             out[root] = out[root] - w_leg
             out[f"thigh_{side}"] = w_leg * (1 - w_shin)
             out[f"shin_{side}"] = w_leg * w_shin
+        if legs and split_x is not None and region == SKIRT:
+            # a skirt (or a coat's hem, a dress) over the legs flares with them: below the hips each side
+            # swings with its thigh, the more the farther out (0 down the middle, all past the leg's
+            # middle), so the legs stay under it; the waist stays put
+            for side in ("L", "R"):
+                hip, foot = np.asarray(legs[side]["hip"]), np.asarray(legs[side]["foot"])
+                axis = foot - hip
+                t = ((pts - hip) @ axis) / (axis @ axis)
+                w = smoothstep(skirt_waist[0], skirt_waist[1], t) * smoothstep(split_x, hip[0], pts[:, 0])
+                out[root] = out[root] - w
+                out[f"thigh_{side}"] = out[f"thigh_{side}"] + w
         return out
 
     return fn

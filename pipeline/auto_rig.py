@@ -205,7 +205,8 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
         legs = slot == "base" or regions.has_legs(slot, subs, mask, geo)
         dividers = splitting.leg_dividers([parts[n] for n in names], geo) if legs else []
         labels = regions.region_map(mask.shape, geo, arm_polys, legs)
-        skin = Skin(region_weights(labels, geo["arms"], geo["armpit_y"], legs=geo["legs"]), base="root",
+        skin = Skin(region_weights(labels, geo["arms"], geo["armpit_y"], legs=geo["legs"],
+                                   split_x=geo["leg_split_x"]), base="root",
                     path_context=splitting.piece_region(labels))
         for n in names:
             out = Path(out_dir) / "regions" / f"{n}.svg"

@@ -95,10 +95,11 @@ def test_trousers_split_into_legs_and_a_skirt_does_not(item_rigs):
                 if w.get(f"thigh_{side}", np.zeros(1)).max() > 0.9:
                     sides.add(side)
     assert sides == {"L", "R"}
-    _, rig, _, _ = item_rigs(*SKIRT)
+    _, rig, _, _ = item_rigs(*SKIRT)  # a skirt is not split: it flares with the legs (test_a_skirt_...)
     for name in outfit_parts(rig, "bottom"):
-        for _, _, w in weights_of(rig, name):
-            assert np.allclose(limb_weight(w, ("thigh", "shin")), 0), name
+        for region, _, w in weights_of(rig, name):
+            assert rid(region) != regions.LEG_L and rid(region) != regions.LEG_R, name
+            assert np.allclose(limb_weight(w, ("shin",)), 0), name
 
 
 def test_the_pieces_add_up_to_the_drawing(item_rigs):
@@ -232,20 +233,27 @@ def _moved(rig, name, motion):
             for region, attrs, pts in pieces(rig, name)]
 
 
-@pytest.mark.parametrize("slot, item", [("setup", "setup033"), ("setup", "setup029"), ("setup", "setup018")])
-def test_a_coat_or_dress_hem_stays_while_the_legs_swing(item_rigs, slot, item):
-    """A coat, dress or robe drawn across the legs is not split by them, even when trousers or shoes
-    in the same layer are (their line between the legs lies under it)."""
+@pytest.mark.parametrize("slot, item", [("setup", "setup033"), ("setup", "setup029"), ("setup", "setup018"),
+                                        ("bottom", "bottom011"), ("bottom", "bottom014")])
+def test_a_skirt_coat_or_dress_flares_with_the_legs(item_rigs, slot, item):
+    """A skirt, coat or dress drawn across the legs is not split by them (even when trousers or shoes
+    in the same layer are: their line between the legs lies under it); it flares with them instead,
+    its middle and waist still, its sides swinging out with the thighs so the legs stay under it."""
     _, rig, _, _ = item_rigs(slot, item)
-    crotch = rig.geometry["crotch_y"]
+    geo = rig.geometry
     swing = _thigh_swing()
+    flared = False
     for name in outfit_parts(rig, slot):
         skin = rig.skins[name]
         for region, attrs, pts in pieces(rig, name):
-            if rid(region) != regions.TORSO or pts[:, 1].max() < crotch + 20:
+            if rid(region) != regions.SKIRT:
                 continue
-            moved = np.abs(skin.deform(rig, swing, 10, pts, **skin.context_for(pts, attrs)) - pts).max()
-            assert moved < 1e-6, (item, name)
+            moved = np.abs(skin.deform(rig, swing, 10, pts, **skin.context_for(pts, attrs)) - pts).max(axis=1)
+            middle = np.abs(pts[:, 0] - geo["leg_split_x"]) < 2
+            waist = pts[:, 1] < geo["crotch_y"] - 25
+            assert moved[middle | waist].max(initial=0) < 1, (item, name)
+            flared = flared or moved.max() > 5
+    assert flared, item
 
 
 @pytest.mark.parametrize("slot, item", [("setup", "setup001"), ("bottom", "bottom001"), ("bottom", "bottom015")])
