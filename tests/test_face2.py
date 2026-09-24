@@ -126,3 +126,40 @@ def test_face2_items_can_be_rigged(tmp_path, monkeypatch, catalog):
     monkeypatch.setattr(catalog_rig, "RIGGED", tmp_path / "rigged")
     _, failures = catalog_rig.generate([FACE2], ["idle"], catalog=catalog)
     assert not failures
+
+
+
+FACE4 = ("faceexpression", "faceexpression004-01")
+
+
+@pytest.mark.parametrize("face", [FACE1, FACE2, FACE4])
+def test_crying_eyes_are_as_the_faces_draw_them(item_rigs, face):
+    """faceexpression001/002/004-04: open eyes (no lids), grown pupils that shine, water in the
+    bottom third of the eyes that rises and sinks, capsule tears under the eyes' middles."""
+    _, rig, _, _ = item_rigs(*face)
+    parts = parts_of(rig)
+    cry = motion_defs.cry()
+    assert set(cry.morphs["lids"]) == {"open"}  # no lids come down; drawn ones lift
+    rest, grown = rig.morph_targets["eye_pupil"]["teary"]
+    width = lambda shape: np.ptp(np.concatenate([s[:, 0, 0] for p in shape for s in p[:1]]))  # noqa: E731
+    assert width(grown) > 1.4 * width(rest)
+    assert rig.opacity(cry, "eye_shine") is not None and parts["eye_shine"]["bone"] == "pupils"
+    assert "twinkle" in rig.morph_targets["eye_shine"] and "empty" in rig.morph_targets["welling"]
+    left_eye = sorted(eye_outlines(parts["eye"]), key=lambda o: o[:, 0].mean())[0]
+    tear = rig.bones["tear_l1"].pivot
+    assert abs(tear[0] - (left_eye[:, 0].min() + left_eye[:, 0].max()) / 2) < 1  # under the eye's middle
+    assert 0 < tear[1] - left_eye[:, 1].max() < 10  # right under the eye
+    falls = [float(cry.bones["tear_r1"].translate.value(t)[1]) for t in range(cry.frames)]
+    assert 65 < max(falls) < 75 and falls[0] == falls[-1] == 0
+
+
+@pytest.mark.parametrize("face, shuts", [(FACE1, True), (FACE2, False), (FACE4, True)])
+def test_the_crying_mouth_follows_the_drawn_mouth(item_rigs, face, shuts):
+    """A mouth with front teeth drawn (인상 1, 4) shuts in a frown over its hidden teeth; a curved one opens."""
+    _, rig, _, _ = item_rigs(*face)
+    cry = motion_defs.cry()
+    targets = rig.morph_targets["mouth"]
+    assert (targets["cry"] is targets["frown"]) == shuts
+    assert ("cry_mouth" in rig.color_roles) != shuts  # only an opening mouth darkens inside
+    teeth_hide = rig.opacity(cry, "teeth")
+    assert (teeth_hide is not None and float(teeth_hide.value(60)) == 0) == shuts

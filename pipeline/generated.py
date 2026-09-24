@@ -30,7 +30,6 @@ LID_SHAPES = {
     "tired": (0.75, 0.75),    # flat, almost shut (droopy = partial weight)
     "angry": (-0.85, -0.05),  # inner corner down
     "sad": (-0.10, -0.80),    # outer corner down
-    "cry": (-0.10, -0.80),    # crying: sad (a face with pupils only cries with big shining dots instead)
     "bored": (-0.05, -0.05),  # flat, half closed
     "sulky": (-0.1, 0.1),     # heavy, half closed, inner corner a little lower (grumpy)
     "half": (0.0, 0.0),       # blink, half way (blinks pass through it: a straight edge coming down)
@@ -48,7 +47,6 @@ DRAWN_LID_SHAPES = {**LID_SHAPES, "bored": (0.3, 0.3), "sulky": (0.2, 0.45),
 # slanted looks (in pupil radii); a blink squashes the dots instead, so these lids do not shut
 PUPIL_LID_SHAPES = {**LID_SHAPES, "half": (LID_REST, LID_REST), "closed": (LID_REST, LID_REST),
                     "heavy": (0.6, 0.6),
-                    "cry": (LID_REST, LID_REST),  # the dots grow and shine (pupil_shine_part), uncut
                     "angry": (-1.22, 0.12)}  # hides the dot above the glare's lid line (pupil_glare_part)
 PUPIL_LID_GROW = 1.08          # a lid over a dot: its soft edge is a larger share of it
 LID_RADIUS = 1.03             # the lid is the eye circle (a hair larger, to cover its edge)
@@ -217,13 +215,45 @@ def pupil_glare_part(pupil):
     return write_part("pupil_glare", pupil, markup, "pupils", world_center(pupil, circles))
 
 
+# crying pupils on a face with eyes drawn (faceexpression001/002/004-04's animation): they grow this
+# much and shine with two white spots (x, y, radius in grown-pupil half widths)
+TEARY_GROW, TEARY_SPOTS = 1.48, ((-0.3, -0.15, 0.45), (0.42, 0.55, 0.23))
+TWINKLE = 0.79  # the spots shrink to this and back as they twinkle (the animations' 47 -> 37 %)
+
+
+def shine_part(pid, pupil, grow, spots):
+    """Crying pupils' shine: two white spots on each pupil once it has grown `grow` times (eye_pupil
+    "teary"), placed by the pupil's half width (a tall pupil too). On the pupils bone. Morph target
+    "twinkle" shrinks each spot in place. Returns (part, morph targets)."""
+    circles = eye_circles(pupil)
+    boxes = []
+    for p in load_svg_paths(ROOT / pupil["svg"]):
+        for b in p["subpaths"]:
+            v = bezier_points(b)[:, 0]
+            boxes.append(((v.min(axis=0) + v.max(axis=0)) / 2, (v.max(axis=0) - v.min(axis=0))[0] / 2))
+    boxes.sort(key=lambda c: c[0][0])
+
+    def d(k):
+        return "".join(_circle_d(cx + x * grow * hw, cy + y * grow * hw, k * s * grow * hw)
+                       for (cx, cy), hw in boxes for x, y, s in spots)
+
+    def points(dd):
+        return [[bezier_points(b) for b in parse_d(dd)]]
+
+    part = write_part(pid, pupil, f'<path d="{d(1.0)}" fill="white"/>', "pupils", world_center(pupil, circles))
+    return part, {"twinkle": (points(d(1.0)), points(d(TWINKLE)))}
+
+
 def pupil_shine_part(pupil):
     """The crying eyes of a face drawn with pupils only (faceexpression003-04): two white spots on
-    each dot once it has grown SHINE_GROW times (eye_pupil "teary"). On the pupils bone."""
-    circles = eye_circles(pupil)
-    markup = "".join(f'<path d="{_circle_d(cx + x * SHINE_GROW * r, cy + y * SHINE_GROW * r, s * SHINE_GROW * r)}" '
-                     f'fill="white"/>' for (cx, cy), r in circles for x, y, s in SHINE_SPOTS)
-    return write_part("pupil_shine", pupil, markup, "pupils", world_center(pupil, circles))
+    each dot once it has grown SHINE_GROW times. Returns (part, morph targets)."""
+    return shine_part("pupil_shine", pupil, SHINE_GROW, SHINE_SPOTS)
+
+
+def eye_shine_part(pupil):
+    """The crying eyes of a face with eyes drawn (faceexpression001/002/004-04): two white spots
+    on each pupil once it has grown TEARY_GROW times. Returns (part, morph targets)."""
+    return shine_part("eye_shine", pupil, TEARY_GROW, TEARY_SPOTS)
 
 
 # 인상 3's drawn tears (faceexpression003-04), in grown-dot radii from the dot center: per tear
@@ -473,27 +503,33 @@ def _catmull(points):
     return out
 
 
-TEAR_BLUE = "#2E9CF0"  # faceexpression001-04: clear blue water and tears
+TEAR_BLUE = "#269EFF"  # faceexpression001/002/004-04: clear blue water and tears
 
 
-def tear_drop_part(pid, eye, canvas, index, dx=0.0, width=0.26, length=0.55):
-    """One tear as in faceexpression001-04: a small upright capsule of water under
-    eye `index`, `dx` eye radii off its center, in front of the glasses. Pivot at
-    its top, so scale-y grows it down out of the eye."""
-    (cx, cy), r = eye_circles(eye)[index]
-    x, top = cx + eye["x"] + dx * r, cy + eye["y"] + 0.85 * r
+def tear_drop_part(pid, eye, canvas, index, dx=0.0, width=0.42, length=0.5, gap=0.2):
+    """One tear as in faceexpression001/002/004-04's animation: an upright capsule of water
+    `width` x `length` eye half widths, `gap` of it below the bottom of eye `index`, under its
+    middle (`dx` half widths off it), in front of the glasses. Pivot at its top, so scale-y
+    lengthens it downward."""
+    (cx, _), _ = eye_circles(eye)[index]
+    outline = sorted(eye_outlines(eye), key=lambda o: o[:, 0].mean())[index]
+    r = (outline[:, 0].max() - outline[:, 0].min()) / 2  # an eye taller than wide: its width counts
+    x, top = cx + eye["x"] + dx * r, outline[:, 1].max() + eye["y"] + gap * r
     w, h = width * r, length * r
     d = rect_d(x - w / 2, top, w, h, w / 2, w / 2)
     base = {"x": 0.0, "y": 0.0, "width": canvas[0], "height": canvas[1], "z": eye["z"]}
     return write_part(pid, base, f'<path d="{d}" fill="{TEAR_BLUE}"/>', pid, (x, top))
 
 
-WELL_LEVEL, WELL_WAVE = 0.18, (0.09, 1.5)  # water surface below the eye center (eye radii); wave amp, cycles
+# water surface below the eye center (eye radii: faceexpression001/002/004-04 fill about the bottom
+# third of the eye); wave amplitude, cycles across
+WELL_LEVEL, WELL_WAVE = 0.38, (0.07, 1.5)
 
 
-def _pool_ds(circles, phase, outlines):
+def _pool_ds(circles, phase, outlines, empty=False):
     """Water over the bottom of each eye up to a wavy surface (faceexpression001-04).
-    Points at fixed x across the eye (like the eyelids), so phases blend."""
+    Points at fixed x across the eye (like the eyelids), so phases blend. empty: the
+    surface down at the bottom (the water about to rise, or gone)."""
     d = ""
     amp, cycles = WELL_WAVE
     for ((cx, cy), r), outline in zip(circles, outlines):
@@ -501,6 +537,8 @@ def _pool_ds(circles, phase, outlines):
         top, bottom = profile(grown, xs)
         u = (xs - xs.min()) / max(xs.max() - xs.min(), 1e-6)
         surface = cy + WELL_LEVEL * r + amp * r * np.sin(2 * np.pi * cycles * u + phase)
+        if empty:
+            surface = bottom
         level = np.clip(surface, top, bottom - 0.01)
         pts = list(zip(xs, bottom)) + list(zip(xs[::-1], level[::-1]))
         d += "M" + "L".join(f"{x:.3f} {y:.3f}" for x, y in pts) + "Z"
@@ -519,8 +557,11 @@ def welling_part(eye, pupil=None):
     def points(d):
         return [[bezier_points(b) for b in parse_d(d)]]
 
-    # the surface a quarter wave further each: stepping 0 -> 1 -> 2 -> 3 makes the waves travel
-    return part, {f"flow{k}": (points(rest), points(_pool_ds(circles, k * np.pi / 2, outlines))) for k in (1, 2, 3)}
+    # the surface a quarter wave further each: stepping 0 -> 1 -> 2 -> 3 makes the waves travel;
+    # "empty": the water down at the bottom of the eye, so it can rise and sink
+    targets = {f"flow{k}": (points(rest), points(_pool_ds(circles, k * np.pi / 2, outlines))) for k in (1, 2, 3)}
+    targets["empty"] = (points(rest), points(_pool_ds(circles, 0.0, outlines, empty=True)))
+    return part, targets
 
 
 # ---------------------------------------------------------------- tired

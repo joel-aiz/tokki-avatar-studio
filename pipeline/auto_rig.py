@@ -21,7 +21,7 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (PUPIL_TEARS, SHINE_GROW, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (PUPIL_TEARS, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
@@ -60,7 +60,7 @@ BROWS_PART = "brows"       # eyebrows drawn in the face: they morph (generated.B
 # teardrops (part = bone name, eye index, x offset in eye radii): two per eye so a new
 # one can form while the last one is still running down
 # (faceexpression001-04: the left one from the outer side, the right one from the inner side)
-TEAR_DROPS = (("tear_l1", 0, -0.45), ("tear_l2", 0, -0.45), ("tear_r1", -1, -0.45), ("tear_r2", -1, -0.45))
+TEAR_DROPS = (("tear_l1", 0, 0.0), ("tear_l2", 0, 0.0), ("tear_r1", -1, 0.0), ("tear_r2", -1, 0.0))
 BODY_PART = "body"
 OUTFIT_OVERLAP = 0.6
 FAINT_THRESHOLD = 0.02  # a part's shape when none of it is over half opaque
@@ -435,7 +435,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         ordered.insert(index_of(behind_lens), arcs)
         ordered.insert(index_of(behind_lens), lids)
         if not drawn_eyes:  # the angry and crying eyes 인상 3 is drawn with: over the lids
-            for g in (pupil_glare_part(pupil), pupil_shine_part(pupil)):
+            shine, morph_targets["pupil_shine"] = pupil_shine_part(pupil)
+            for g in (pupil_glare_part(pupil), shine):
                 ordered.insert(index_of("lids"), g)
                 generated.append(g)
         # dark circles: right behind the eye whites, in front of the face (on a face with pupils only,
@@ -488,6 +489,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             welling, morph_targets["welling"] = welling_part(eye, pupil)
             ordered.insert(index_of(behind_lens), welling)
             generated.append(welling)
+            if pupil:  # crying pupils shine (faceexpression001/002/004-04): right on the pupils, under the water
+                shine, morph_targets["eye_shine"] = eye_shine_part(pupil)
+                ordered.insert(index_of("eye_pupil"), shine)
+                generated.append(shine)
         # fear shade and the shy flush: right in front of the face, behind everything drawn on it
         shade = fear_shade_part(parts["face"], eye, r)
         ordered.insert(index_of("face"), shade)
@@ -521,13 +526,16 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     if MOUTH_PART in parts:
         # tongue on the bottom of the open mouth: in front of the mouth, behind the teeth;
         # it morphs with the mouth's tracks
-        tongue, morph_targets["tongue"] = tongue_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None})
+        # the crying mouth follows the face's drawn mouth (faceexpression001/002/004-04): one with front
+        # teeth drawn shuts in a frown over them, a curved one without teeth (and a line) opens
+        cry = None if "teeth" in parts else MOUTH_SHAPES["sad"]
+        tongue, morph_targets["tongue"] = tongue_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None, "cry": cry})
         ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), tongue)
         report["tongue"] = {"role": tongue["role"], "bone": "mouth"}
         # a face drawn without teeth: upper teeth show when the mouth opens (인상 2's open mouths have
         # them). A mouth drawn as a plain line (인상 3) opens without teeth, as the face is drawn
         if "teeth" not in parts and not line_mouth:
-            teeth, morph_targets["teeth"] = teeth_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None})
+            teeth, morph_targets["teeth"] = teeth_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None, "cry": cry})
             ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == "tongue"), teeth)
             report["teeth"] = {"role": teeth["role"], "bone": "mouth"}
         if drawn_eyes or "eye_pupil" in parts:
@@ -562,7 +570,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         rig.morph_targets["eye_pupil"].update(
             {name: scale_each_target(pupil_paths, 1.0 if drawn_eyes else k) for name, k in PUPIL_BLINK.items()})
         # crying (motions.cry): a face drawn with pupils only cries with big dots (faceexpression003-04)
-        rig.morph_targets["eye_pupil"]["teary"] = scale_each_target(pupil_paths, 1.0 if drawn_eyes else SHINE_GROW)
+        rig.morph_targets["eye_pupil"]["teary"] = scale_each_target(pupil_paths, TEARY_GROW if drawn_eyes else SHINE_GROW)
     # skin colors motions can tint: face (+ eyelid plates, same color) and the
     # darker skin of ears/nose
     if "face" in parts:
@@ -576,6 +584,15 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         rig.morph_targets[MOUTH_PART] = {name: mouth_shape_target(mouth_paths, shape)
                                          for name, shape in MOUTH_SHAPES.items()}
         rig.morph_targets[MOUTH_PART]["frown"] = mouth_bend_target(mouth_paths, bend=7.0, width_scale=0.85)
+        # crying (see the tongue above): a frown over drawn front teeth, which hide ("drawn_teeth"
+        # opacity: the teeth made for a face without them stay), else the sad open mouth, whose
+        # inside darkens (tint role "cry_mouth")
+        if "teeth" in parts:
+            rig.morph_targets[MOUTH_PART]["cry"] = rig.morph_targets[MOUTH_PART]["frown"]
+            rig.opacity_alias["teeth"] = "drawn_teeth"
+        else:
+            rig.morph_targets[MOUTH_PART]["cry"] = rig.morph_targets[MOUTH_PART]["sad"]
+            rig.color_roles["cry_mouth"] = rig.color_roles["mouth"]
     return rig, canvas
 
 

@@ -100,17 +100,12 @@ def test_angry_and_crying_eyes_are_drawn_like_the_face_s_own(item_rigs):
     rest, grown = rig.morph_targets["eye_pupil"]["teary"]
     width = lambda shape: np.ptp(shape[0][0][:, 0, 0])  # noqa: E731
     assert width(grown) > 1.3 * width(rest)
-    lids = rig.morph_targets["lids"]["cry"]
-    assert np.allclose(lids[0][0][0], lids[1][0][0])  # no sad lids cut the growing dots
+    assert set(cry.morphs["lids"]) == {"open"}  # no lids cut the growing dots (drawn lids lift)
 
 
-def test_other_faces_cry_and_glare_as_before(item_rigs):
+def test_other_faces_glare_as_before(item_rigs):
     _, rig, _, _ = item_rigs(*FACE1)
     assert "pupil_glare" not in parts_of(rig) and "pupil_shine" not in parts_of(rig)
-    rest, grown = rig.morph_targets["eye_pupil"]["teary"]
-    assert np.allclose(rest[0][0], grown[0][0])
-    sad, cry = rig.morph_targets["lids"]["sad"][1], rig.morph_targets["lids"]["cry"][1]
-    assert np.allclose(sad[0][0], cry[0][0])
 
 
 def test_face3_cries_drops_that_hang_from_its_dots(item_rigs):

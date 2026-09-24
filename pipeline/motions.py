@@ -316,53 +316,69 @@ def pupil_tears(m, part, starts, frames, neck=False):
         m.bones[f"{part}_neck"] = BoneMotion(scale=Track(stem + [(frames, [10, 10])]))
 
 
-TEAR_FALL = 110  # px a tear falls before it is gone
+# a tear as faceexpression001/002/004-04's animation plays it (60 fps there; px for the studio eye,
+# about 24.5 px half wide): per frame from its start, how far it has fallen and how long it is
+# (scale-y of the capsule), speeding up, gone past the cheek after TEAR_GONE frames
+TEAR_RUN = [0, 1, 4.7, 9.3, 15.7, 23, 31.4, 40.7, 50, 60, 69.3]
+TEAR_LENGTH = [100, 123, 131, 146, 154, 162, 169, 177]
+TEAR_GONE = 11
 
 
-def teardrop(m, part, start, frames):
-    """One tear as in faceexpression001-04 (part and bone share the name): a capsule
-    of water grows down out of the eye, hangs a moment, then drops straight down,
-    speeding up and stretching a little, and fades out."""
-    grown, go, gone = start + 5, start + 9, start + 25
-    m.opacity[part] = Track([(0, 0), (start - 1, 0), (start, 100), (gone - 5, 100), (gone, 0), (frames, 0)],
-                            [LINEAR] * 5)
-    m.bones[part] = BoneMotion(
-        scale=Track([(0, [100, 10]), (start, [100, 10]), (grown, [100, 100]), (go, [100, 100]), (gone, [92, 118]),
-                     (gone + 1, [100, 10]), (frames, [100, 10])],
-                    [LINEAR, (0.2, 0.6, 0.4, 1.0), LINEAR, (0.5, 0.0, 1.0, 1.0), LINEAR, LINEAR]),
-        translate=Track([(0, [0, 0]), (go, [0, 0]), (gone, [0, TEAR_FALL]), (gone + 1, [0, 0]), (frames, [0, 0])],
-                        [LINEAR, (0.5, 0.0, 1.0, 1.0), LINEAR, LINEAR]))
+def teardrop(m, part, starts, frames):
+    """Tears as faceexpression001/002/004-04 play them (part and bone share the name, pivot at the
+    top of the capsule), one per start: a capsule of water shows right under the eye and at once
+    runs down, speeding up and lengthening (TEAR_RUN, TEAR_LENGTH), and is gone past the cheek."""
+    opacity, scale, move = [(0, 0)], [(0, [100, 100])], [(0, [0, 0])]
+    for start in starts:
+        opacity += [(start - 1, 0), (start, 100), (start + TEAR_GONE - 2, 100), (start + TEAR_GONE, 0)]
+        scale += [(start + t, [100, v]) for t, v in enumerate(TEAR_LENGTH)] + [(start + TEAR_GONE, [100, 100])]
+        move += [(start + t, [0, v]) for t, v in enumerate(TEAR_RUN)] + [(start + TEAR_GONE, [0, 0])]
+    m.opacity[part] = Track(opacity + [(frames, 0)], [LINEAR] * len(opacity))
+    m.bones[part] = BoneMotion(scale=Track(scale + [(frames, [100, 100])], [LINEAR] * len(scale)),
+                               translate=Track(move + [(frames, [0, 0])], [LINEAR] * len(move)))
+
+
+def twinkle(frames, start, end, period=8):
+    """Weight of a "twinkle" target: the shine shrinks and swells every `period` frames."""
+    keys = [(0, 0)] + [(t, 1 if i % 2 == 0 else 0) for i, t in enumerate(range(start, end, period // 2))]
+    keys += [(frames, 0)]
+    return Track(keys)
 
 
 def cry(fps=30, frames=120):
-    """4 s of crying (after faceexpression001-04): sad lids, a small trembling "∩"
-    mouth, eyes brimming with clear blue water whose surface ripples, the pupils
-    looking up, capsule tears dropping from under the eyes in turn, sobbing,
-    tail droops."""
+    """4 s of crying, as faceexpression001-04 to 004-04 are drawn and animated: the eyes open (no
+    lids; drawn lids lift away), the pupils grow and shine with two twinkling white spots, clear
+    blue water rises in the bottom of the eyes and ripples, capsule tears run down from under
+    them in turn (the right eye first), the mouth frowns and trembles (a mouth with front teeth
+    drawn shuts over them; a curved or line mouth opens), sobbing, tail droops. 인상 3 cries
+    with its own drawn drops (pupil_tears)."""
     m = Motion("cry", fps, frames)
     on, off = 8, 110
-    m.opacity["lids"] = show(2, frames - 3, frames)
-    m.morphs["lids"] = {"cry": hold(on, off, frames, 0.7, 0)}  # sad lids (인상 3: none, the dots grow)
-    lids_open(m, hold(on, off, frames, 0.6, 0))  # drawn lids lift: the brimming eyes show
-    # 인상 3 (faceexpression003-04): big dots that shine with two white spots
-    m.morphs["eye_pupil"] = {"teary": hold(on, off, frames, 1, 0)}
-    m.opacity["pupil_shine"] = fade(on, off - 4, frames, fade_len=4)
+    lids_open(m, hold(on, off, frames, 1, 0))  # drawn lids lift away: wide, brimming eyes
     brows(m, {"sad": hold(on, off, frames, 1, 0)})
-    tremble = [(0, 0), (on, 1)] + [(t, 0.8 if i % 2 == 0 else 1) for i, t in enumerate(range(on + 6, off, 5))]
-    mouth(m, sad=Track(tremble + [(off, 1), (frames, 0)]))
-    m.bones["pupils"] = BoneMotion(translate=hold(on, off, frames, [0, -3], [0, 0]))
-    # the eyes fill up, then the water ripples and quivers while the tears drop
-    m.opacity["welling"] = fade(2, off + 2, frames, fade_len=8)
-    # the waves travel: a quarter wave further every 6 frames (one flow target at a time)
-    steps = [(0, 0)] + [(tt, (i + 1) % 4) for i, tt in enumerate(range(6, frames - 3, 6))] + [(frames, 0)]
+    # the pupils grow at once and shine (the animations: in 5 frames, out in the last 6)
+    grown = Track([(0, 0), (5, 1), (frames - 6, 1), (frames, 0)])
+    m.morphs["eye_pupil"] = {"teary": grown}
+    for shine in ("eye_shine", "pupil_shine"):
+        m.opacity[shine] = Track([(0, 0), (5, 100), (frames - 6, 100), (frames, 0)], [LINEAR] * 3)
+        m.morphs[shine] = {"twinkle": twinkle(frames, 5, frames - 6)}
+    # the mouth frowns (a drawn-teeth mouth shuts over its teeth), eases flat on a sob, frowns again
+    wail = [(0, 0), (on, 1), (26, 1), (30, 0.3), (38, 0.3), (42, 1), (68, 1), (72, 0.3), (80, 0.3), (84, 1),
+            (off, 1), (frames, 0)]
+    m.morphs["mouth"] = {"cry": Track(wail)}
+    m.tints["cry_mouth"] = (MOUTH_INNER, Track([(t, 0.55 * w) for t, w in wail], [LINEAR] * (len(wail) - 1)))
+    m.opacity["drawn_teeth"] = fade_out(on - 6, off + 6, frames)
+    # the water rises into the bottom of the eyes, ripples, and sinks away at the end
+    m.opacity["welling"] = show(1, frames - 1, frames)
+    rise, sink = 12, off - 6
+    steps = [(0, 0)] + [(tt, (i + 1) % 4) for i, tt in enumerate(range(rise + 6, sink, 6))]
+    steps += [(steps[-1][0] + 6, 0), (frames, 0)] if steps[-1][0] + 6 < frames else [(frames, 0)]
     m.morphs["welling"] = {f"flow{k}": Track([(tt, 1 if ph == k else 0) for tt, ph in steps], [LINEAR] * (len(steps) - 1))
                            for k in (1, 2, 3)}
-    quiver = [(0, [100, 100]), (6, [100, 100])]
-    quiver += [(t, [100, 104] if i % 2 == 0 else [100, 100]) for i, t in enumerate(range(10, off, 4))]
-    quiver += [(off + 4, [100, 100]), (frames, [100, 100])]
-    m.bones["welling"] = BoneMotion(scale=Track(quiver))
-    for part, start in (("tear_l1", 10), ("tear_r1", 28), ("tear_l2", 50), ("tear_r2", 70)):
-        teardrop(m, part, start, frames)
+    m.morphs["welling"]["empty"] = Track([(0, 1), (2, 1), (rise, 0), (sink, 0), (sink + 9, 1), (frames, 1)])
+    # tears in turn, right eye first, at the animations' pace (about every 13 frames)
+    for part, starts in (("tear_r1", [12, 62]), ("tear_l1", [29, 79]), ("tear_r2", [38, 88]), ("tear_l2", [50, 100])):
+        teardrop(m, part, starts, frames)
     # 인상 3 (faceexpression003-04): drops well out under the dots instead and run down at once,
     # one after another in turn, each out from the eye's outer corner on a tail
     pupil_tears(m, "pupil_tear_L", [12, 34, 56, 78], frames, neck=True)
