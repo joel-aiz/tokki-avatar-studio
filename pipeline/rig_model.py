@@ -150,10 +150,18 @@ class Rig:
         return translate_m(px + dx, py + dy) @ rotate_m(rot) @ scale_m(sx, sy) @ translate_m(-px, -py)
 
     def world_matrix(self, bone_name, motion, frame):
-        m = np.eye(3)
-        for b in self.chain(bone_name):
-            m = m @ self.local_matrix(b, motion, frame)
-        return m
+        # baking asks for the same bones at the same frames over and over: remembered per motion
+        # (the motion itself is kept with them, so a new motion never meets an old one's matrices)
+        cache = getattr(self, "_world_cache", None)
+        if cache is None or cache[0] is not motion:
+            cache = self._world_cache = (motion, {})
+        key = (bone_name, frame)
+        if key not in cache[1]:
+            m = np.eye(3)
+            for b in self.chain(bone_name):
+                m = m @ self.local_matrix(b, motion, frame)
+            cache[1][key] = m
+        return cache[1][key]
 
 
 class Skin:
@@ -173,9 +181,13 @@ class Skin:
 
     def context_for(self, path_pts, attrs=None):
         """kwargs for weight_fn for one path: a path cut out of one region says which
-        (attribute data-region, splitting.py); else path_context decides from its points."""
-        if attrs and attrs.get("data-region"):
-            return {"region": int(attrs["data-region"])}
+        (attribute data-region, splitting.py; "vertex": a stroke across regions, each vertex by
+        its own); else path_context decides from its points."""
+        region = (attrs or {}).get("data-region")
+        if region == "vertex":  # a line running across regions: each vertex by its own region
+            return {}
+        if region:
+            return {"region": int(region)}
         return self.path_context(path_pts) if self.path_context else {}
 
     def deform(self, rig, motion, frame, pts, **context):

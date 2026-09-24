@@ -5,8 +5,9 @@ in the path's place: the torso piece first, a hair (SEAM_OVERLAP) past the borde
 hairline shows between the pieces, the limb pieces over it. Paths drawn with a stroke are
 not cut (a stroke cannot be clipped as a fill): their vertices take their region's label.
 Every path is marked with its region (attribute data-region: Skin.context_for reads it). A
-stroke is not cut: it follows a limb only if all its vertices lie in a piece cut out for that
-limb (a cuff line on a sleeve), else the torso (an edge line running down the body).
+stroke is not cut: it follows a limb whole if all its vertices lie in a piece cut out for that
+limb (a cuff line on a sleeve), the torso whole if none do, else each of its vertices follows
+its own region (data-region "vertex": piping running from the collar down a sleeve bends).
 """
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -19,10 +20,6 @@ import regions
 
 SVG_NS = "http://www.w3.org/2000/svg"
 SEAM_OVERLAP = 1.0  # px the torso piece reaches under a limb piece
-ARM_COVER = 0.5     # share of an arm piece that must lie over the body's own arm: else it is a
-                    # sliver of a loose body poking into the gap by the arm, and stays with the torso
-ARM_MIN_WIDTH = 0.35  # arm radii an arm piece is wide on average (area / its longer side): thinner is a
-                      # sliver of the body's edge along the arm, not a sleeve
 ET.register_namespace("", SVG_NS)
 
 
@@ -112,42 +109,15 @@ def limb_shapes(geo, arm_polys, legs, grow=0.0):
     return out
 
 
-def fill_shape(part):
-    """Union of the part's filled paths, in canvas coordinates."""
-    tree = ET.parse(part["svg"] if Path(part["svg"]).is_absolute() else regions_root() / part["svg"])
-    root = tree.getroot()
-    out = pathops.Path()
-    for el in root.iter(f"{{{SVG_NS}}}path"):
-        if el.get("d") and el.get("fill", root.get("fill", "black")) != "none":
-            out = pathops.op(out, _to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"])),
-                             pathops.PathOp.UNION)
-    return out
+def _majority(shape_pts, exact):
+    """The limb region most of these points lie in, else the torso."""
+    counts = {label: sum(region.contains(p) for p in shape_pts) for label, region in exact.items()}
+    best = max(counts, key=counts.get, default=None)
+    return best if best is not None and counts[best] > len(shape_pts) / 2 else regions.TORSO
 
 
-def arm_part(piece, body, radius):
-    """The outlines of the piece cut out of the arm region that are a sleeve (filled shapes, their
-    union), or None: each outline on its own must be wide enough (ARM_MIN_WIDTH) and lie mostly
-    over the body's arm (ARM_COVER); a thin or off-arm one is a sliver of the body's edge."""
-    kept = None
-    for contour in piece.contours:
-        shape = pathops.Path()
-        shape.addPath(contour)
-        shape.fillType = pathops.FillType.WINDING
-        area = abs(shape.area)
-        if area < 0.5:
-            continue
-        x0, y0, x1, y1 = shape.bounds
-        thin = area / max(x1 - x0, y1 - y0) < ARM_MIN_WIDTH * radius
-        off_arm = body is not None and \
-            abs(pathops.op(shape, body, pathops.PathOp.INTERSECTION).area) < ARM_COVER * area
-        if not (thin or off_arm):
-            kept = shape if kept is None else pathops.op(kept, shape, pathops.PathOp.UNION)
-    return kept
-
-
-def split_svg(part, geo, arm_polys, legs, out_path, body=None):
-    """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut.
-    body: the body's filled shape (fill_shape): an arm piece must lie mostly over the body's arm."""
+def split_svg(part, geo, arm_polys, legs, out_path):
+    """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut."""
     exact = limb_shapes(geo, arm_polys, legs)
     under = limb_shapes(geo, arm_polys, legs, grow=-SEAM_OVERLAP)  # the torso piece reaches past these
     tree = ET.parse(part["svg"] if Path(part["svg"]).is_absolute() else regions_root() / part["svg"])
@@ -164,25 +134,24 @@ def split_svg(part, geo, arm_polys, legs, out_path, body=None):
                 strokes.append(el)
                 continue
             shape = _to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
-            limbs = {label: pathops.op(shape, region, pathops.PathOp.INTERSECTION) for label, region in exact.items()}
-            keep = {label: under[label] for label in limbs}  # where the torso piece gives way
-            for label, side in ((regions.ARM_L, "L"), (regions.ARM_R, "R")):
-                if label in limbs:  # slivers of a loose body along the arm stay with the torso
-                    sleeve = arm_part(limbs[label], body, geo["arms"][side]["radius"])
-                    if sleeve is None:
-                        del limbs[label], keep[label]
-                    else:
-                        limbs[label] = pathops.op(limbs[label], sleeve, pathops.PathOp.INTERSECTION)
-                        keep[label] = pathops.op(under[label], sleeve, pathops.PathOp.INTERSECTION)
-            torso = shape
-            for label in limbs:
-                torso = pathops.op(torso, keep[label], pathops.PathOp.DIFFERENCE)
+            try:
+                limbs = {label: pathops.op(shape, region, pathops.PathOp.INTERSECTION)
+                         for label, region in exact.items()}
+                torso = shape
+                for label in limbs:
+                    torso = pathops.op(torso, under[label], pathops.PathOp.DIFFERENCE)
+            except pathops.PathOpsError:  # a path the cut cannot handle: whole, with most of its points
+                pts = [(p.real + part["x"], p.imag + part["y"]) for seg in parse_path(el.get("d"))
+                       for p in (seg.start, seg.end)]
+                el.set("data-region", str(_majority(pts, exact)))
+                continue
             pieces = [(regions.TORSO, torso)] + list(limbs.items())
             for label, piece in limbs.items():
-                cut_limbs[label] = piece if label not in cut_limbs else \
-                    pathops.op(cut_limbs[label], piece, pathops.PathOp.UNION)
+                cut_limbs.setdefault(label, []).append(piece)
             pieces = [(label, p) for label, p in pieces if not _empty(p)]
-            whole = [label for label, p in pieces if _empty(pathops.op(shape, p, pathops.PathOp.XOR))]
+            whole = [label for label, p in pieces if label != regions.TORSO and
+                     _empty(pathops.op(shape, p, pathops.PathOp.XOR))] or \
+                [label for label, p in pieces if _empty(pathops.op(shape, p, pathops.PathOp.XOR))]
             if whole:  # all in one region: left as drawn
                 el.set("data-region", str(whole[0]))
                 continue
@@ -197,8 +166,10 @@ def split_svg(part, geo, arm_polys, legs, out_path, body=None):
             cut += 1
     for el in strokes:
         pts = [(p.real + part["x"], p.imag + part["y"]) for seg in parse_path(el.get("d")) for p in (seg.start, seg.end)]
-        inside = [label for label, piece in cut_limbs.items() if all(piece.contains(p) for p in pts)]
-        el.set("data-region", str(inside[0] if inside else regions.TORSO))
+        on = {label: [any(piece.contains(p) for piece in pieces) for p in pts] for label, pieces in cut_limbs.items()}
+        whole = [label for label, flags in on.items() if all(flags)]
+        crossing = any(any(flags) for flags in on.values())
+        el.set("data-region", str(whole[0]) if whole else "vertex" if crossing else str(regions.TORSO))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tree.write(out_path, xml_declaration=False)
     return cut

@@ -192,7 +192,6 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
             key = ("base", "-") if name == BODY_PART else (part.get("slot") or "", part.get("item") or name)
             groups.setdefault(key, []).append(name)
     body_gaps = regions.body_gaps(body_mask, geo)
-    body_shape = splitting.fill_shape(parts[BODY_PART])  # before it is cut: arm pieces must lie over it
     skins, body_labels = {}, None
     for (slot, item), names in groups.items():
         mask = np.logical_or.reduce([masks[n] for n in names])
@@ -207,7 +206,7 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
                     path_context=splitting.piece_region(labels))
         for n in names:
             out = Path(out_dir) / "regions" / f"{n}.svg"
-            splitting.split_svg(parts[n], geo, arm_polys, legs, out, body=body_shape)
+            splitting.split_svg(parts[n], geo, arm_polys, legs, out)
             parts[n]["svg"] = str(out.relative_to(ROOT)) if out.is_relative_to(ROOT) else str(out)
             skins[n] = skin
         if slot == "base":
