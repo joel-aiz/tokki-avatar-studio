@@ -28,6 +28,11 @@ def pieces(rig, part_name):
     return out
 
 
+def rid(region):
+    """A piece's region as a number (0: none, or "vertex": a line whose vertices each go their own way)."""
+    return int(region) if region and region != "vertex" else 0
+
+
 def weights_of(rig, part_name):
     skin = rig.skins[part_name]
     for region, attrs, pts in pieces(rig, part_name):
@@ -61,11 +66,11 @@ def test_a_robe_hem_beside_the_hands_stays_with_the_body(item_rigs):
     for name in outfit_parts(rig, "setup"):
         for region, pts, w in weights_of(rig, name):
             arm = limb_weight(w, ("upperarm", "forearm"))
-            if int(region or 0) == regions.TORSO:  # the torso piece does not follow the arms (but for the
+            if rid(region) == regions.TORSO:  # the torso piece does not follow the arms (but for the
                 far = np.min([np.linalg.norm(pts - a["shoulder"], axis=1)  # shoulders' own soft crease)
                               for a in rig.geometry["arms"].values()], axis=0) > 12
                 assert np.allclose(arm[far], 0), name
-            if int(region or 0) in (regions.ARM_L, regions.ARM_R) and arm.max() > 0.9:
+            if rid(region) in (regions.ARM_L, regions.ARM_R) and arm.max() > 0.9:
                 moved_sleeve = True
         for region, pts, w in weights_of(rig, name):  # below the hands: nothing follows the arms
             if pts[:, 1].min() > hand_y + 5:
@@ -127,9 +132,9 @@ def test_a_leg_swing_moves_each_trouser_leg_alone(item_rigs):
         skin = rig.skins[name]
         for region, attrs, pts in pieces(rig, name):
             moved = np.abs(skin.deform(rig, swing, 10, pts, **skin.context_for(pts, attrs)) - pts).max()
-            if int(region) == regions.LEG_L and pts[:, 1].min() > rig.geometry["crotch_y"] + 20:
+            if rid(region) == regions.LEG_L and pts[:, 1].min() > rig.geometry["crotch_y"] + 20:
                 assert moved > 5
-            elif int(region) in (regions.LEG_R, regions.TORSO):
+            elif rid(region) in (regions.LEG_R, regions.TORSO):
                 assert moved < 1e-6
 
 
@@ -144,7 +149,7 @@ def test_a_short_sleeve_ends_at_its_cuff(item_rigs):
     """An open shirt's body panel over the arm below the short sleeve stays with the torso."""
     _, rig, _, _ = item_rigs("top", "top011")
     arm_pieces = [pts for name in outfit_parts(rig, "top") for region, _, pts in pieces(rig, name)
-                  if int(region) in (regions.ARM_L, regions.ARM_R)]
+                  if rid(region) in (regions.ARM_L, regions.ARM_R)]
     assert arm_pieces  # the sleeves
     elbow_y = min(a["elbow"][1] for a in rig.geometry["arms"].values())
     assert max(p[:, 1].max() for p in arm_pieces) < elbow_y
@@ -201,7 +206,7 @@ def test_drawn_lines_go_whole(item_rigs):
 def test_sleeve_stripes_stay_on_the_sleeve(item_rigs):
     _, rig, _, _ = item_rigs("top", "top005")
     on_arms = [region for name in outfit_parts(rig, "top") for region, _, _ in pieces(rig, name)
-               if int(region) in (regions.ARM_L, regions.ARM_R)]
+               if rid(region) in (regions.ARM_L, regions.ARM_R)]
     assert len(on_arms) >= 10  # every stripe of both sleeves
 
 
@@ -213,3 +218,51 @@ def test_each_rig_keeps_its_own_made_shapes(catalog, head_box):
     before = (catalog_rig.ROOT / arcs["svg"]).read_text()
     catalog_rig.item_rig(catalog, "faceexpression", "faceexpression001-01", head_box)
     assert (catalog_rig.ROOT / arcs["svg"]).read_text() == before
+
+
+def _thigh_swing():
+    return Motion("swing", 30, 10, bones={"thigh_L": BoneMotion(rotate=Track([(0, 0), (10, 25)])),
+                                          "thigh_R": BoneMotion(rotate=Track([(0, 0), (10, -25)]))})
+
+
+def _moved(rig, name, motion):
+    """[(region, max px moved at the last frame)] of the part's paths."""
+    skin = rig.skins[name]
+    return [(region, float(np.abs(skin.deform(rig, motion, 10, pts, **skin.context_for(pts, attrs)) - pts).max()))
+            for region, attrs, pts in pieces(rig, name)]
+
+
+@pytest.mark.parametrize("slot, item", [("setup", "setup033"), ("setup", "setup029"), ("setup", "setup018")])
+def test_a_coat_or_dress_hem_stays_while_the_legs_swing(item_rigs, slot, item):
+    """A coat, dress or robe drawn across the legs is not split by them, even when trousers or shoes
+    in the same layer are (their line between the legs lies under it)."""
+    _, rig, _, _ = item_rigs(slot, item)
+    crotch = rig.geometry["crotch_y"]
+    swing = _thigh_swing()
+    for name in outfit_parts(rig, slot):
+        skin = rig.skins[name]
+        for region, attrs, pts in pieces(rig, name):
+            if rid(region) != regions.TORSO or pts[:, 1].max() < crotch + 20:
+                continue
+            moved = np.abs(skin.deform(rig, swing, 10, pts, **skin.context_for(pts, attrs)) - pts).max()
+            assert moved < 1e-6, (item, name)
+
+
+@pytest.mark.parametrize("slot, item", [("setup", "setup001"), ("bottom", "bottom001"), ("bottom", "bottom015")])
+def test_trouser_legs_and_their_middle_line_follow_the_legs(item_rigs, slot, item):
+    _, rig, _, _ = item_rigs(slot, item)
+    swing = _thigh_swing()
+    moved = [m for name in outfit_parts(rig, slot) for m in _moved(rig, name, swing)]
+    assert any(rid(r) == regions.LEG_L and m > 5 for r, m in moved)
+    assert any(rid(r) == regions.LEG_R and m > 5 for r, m in moved)
+    middle = [m for r, m in moved if r == "vertex"]  # the line between the legs parts with them
+    assert not middle or max(middle) > 5, item
+
+
+def test_a_leg_motion_bakes_an_item_without_leg_pieces(item_rigs):
+    """Every path keeps a weight for each leg bone, 0 where it has no leg piece: baking asks per bone."""
+    from bake import bake_part
+    _, rig, _, _ = item_rigs("top", "top001")
+    for name in outfit_parts(rig, "top"):
+        part = next(p for p in rig.parts if p["name"] == name)
+        bake_part(rig, _thigh_swing(), part, load_svg_paths(catalog_rig.ROOT / part["svg"]), 2)

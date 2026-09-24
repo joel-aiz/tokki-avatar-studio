@@ -117,7 +117,8 @@ def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, sho
             out[f"forearm_{side}"] = fore
         for side, label in (("L", LEG_L), ("R", LEG_R)) if legs else ():
             leg, on_leg = legs[side], labels == label
-            if not on_leg.any():
+            if not on_leg.any():  # every bone keeps a weight (0 here): baking asks per bone
+                out[f"thigh_{side}"], out[f"shin_{side}"] = np.zeros(n), np.zeros(n)
                 continue
             hip, foot = np.asarray(leg["hip"]), np.asarray(leg["foot"])
             axis = foot - hip

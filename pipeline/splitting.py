@@ -232,6 +232,12 @@ def _cut(shape, exact, under, radii=None, wide=None):
     return [(whole[0], shape)] if whole else pieces
 
 
+def _is_leg_divider(line, geo):
+    """Is this drawn line the one between the legs (thin, upright, on the leg split, below the crotch)?"""
+    x0, y0, x1, y1 = line.bounds
+    return x1 - x0 <= 4 and abs((x0 + x1) / 2 - geo["leg_split_x"]) <= 3 and y1 > geo["crotch_y"] + 10
+
+
 def _line_region(line, exact):
     """The region most of a thin outline's area lies in (exact: the arms reaching a line's width
     past the seam, so a sleeve's outline drawn along the seam goes with the sleeve)."""
@@ -241,16 +247,61 @@ def _line_region(line, exact):
     return max(shares, key=shares.get)
 
 
-def split_svg(part, geo, arm_polys, legs, out_path):
-    """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut."""
-    exact = limb_shapes(geo, arm_polys, legs)
-    under = limb_shapes(geo, arm_polys, legs, grow=-SEAM_OVERLAP)  # the torso piece reaches past these
-    # drawn lines: a sleeve is drawn over the body, so its outline along the seam is the sleeve's
-    wide = {**exact, **{label: shape for label, shape in limb_shapes(geo, arm_polys, False, grow=LINE_WIDTH).items()}}
+def leg_dividers(parts, geo):
+    """[((part z, path index), top y, bottom y)] of the lines drawn between the legs (thin, upright,
+    on the leg split, reaching below the crotch) in the parts, in drawing order."""
+    out = []
+    x, crotch = geo["leg_split_x"], geo["crotch_y"]
+    for part in parts:
+        tree = ET.parse(part["svg"] if Path(part["svg"]).is_absolute() else regions_root() / part["svg"])
+        for k, el in enumerate(tree.getroot().iter(f"{{{SVG_NS}}}path")):
+            if not el.get("d"):
+                continue
+            for sub in parse_path(el.get("d")).continuous_subpaths():
+                xs = [p.real + part["x"] for seg in sub for p in (seg.start, seg.end)]
+                ys = [p.imag + part["y"] for seg in sub for p in (seg.start, seg.end)]
+                if max(xs) - min(xs) <= 4 and abs((max(xs) + min(xs)) / 2 - x) <= 3 and max(ys) > crotch + 10:
+                    out.append(((part["z"], k), min(ys), max(ys)))
+    return out
+
+
+def across_legs(shape, geo, order, dividers):
+    """Does a filled shape run across both legs below the crotch (a skirt, a coat's hem) rather than
+    down each leg (trousers)? It covers the leg split in most of its rows there, and no line between
+    the legs is drawn over it (a coat drawn over the trousers' line hides it)."""
+    x, crotch = geo["leg_split_x"], geo["crotch_y"]
+    x0, y0, x1, y1 = shape.bounds
+    if x1 - x0 <= 4:
+        return False  # the line between the legs itself
+    ys = np.arange(max(y0, crotch + 2), y1, 1.0)
+    if len(ys) < 3:
+        return False
+    covered = [shape.contains((x, y)) for y in ys]
+    if np.mean(covered) < 0.5:
+        return False  # drawn with the legs apart
+    rows = ys[np.asarray(covered)]
+    for key, top, bottom in dividers:
+        if key > order and np.mean((rows >= top) & (rows <= bottom)) >= 0.5:
+            return False  # a line between the legs drawn over it: trousers
+    return True
+
+
+def split_svg(part, geo, arm_polys, legs, out_path, dividers=()):
+    """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut.
+    dividers: leg_dividers of the item's parts: a path running across the legs with none drawn over
+    it (a skirt, a coat) is not cut at the legs (across_legs)."""
+    variants = {}
+    for with_legs in ({legs, False}):
+        exact_v = limb_shapes(geo, arm_polys, with_legs)
+        # drawn lines: a sleeve is drawn over the body, so its outline along the seam is the sleeve's
+        variants[with_legs] = (exact_v, limb_shapes(geo, arm_polys, with_legs, grow=-SEAM_OVERLAP),
+                               {**exact_v, **limb_shapes(geo, arm_polys, False, grow=LINE_WIDTH)})
+    exact, under, wide = variants[legs]  # the torso piece reaches past `under`
     tree = ET.parse(part["svg"] if Path(part["svg"]).is_absolute() else regions_root() / part["svg"])
     root = tree.getroot()
     cut = 0
     strokes, cut_limbs = [], {}  # strokes are placed once every fill's limb pieces are known
+    order = {id(el): (part["z"], k) for k, el in enumerate(root.iter(f"{{{SVG_NS}}}path"))}
     for parent in list(root.iter()):
         for i, el in reversed(list(enumerate(list(parent)))):
             if el.tag != f"{{{SVG_NS}}}path" or not el.get("d"):
@@ -261,14 +312,25 @@ def split_svg(part, geo, arm_polys, legs, out_path):
                 strokes.append(el)
                 continue
             shape = _to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
+            exact, under, wide = variants[legs]
+            if legs and _is_leg_divider(shape, geo):  # the line between the legs, on its own: too thin to
+                el.set("data-region", "vertex")      # cut; each side's vertices go with their own leg
+                continue
+            if legs and across_legs(shape, geo, order[id(el)], dividers):
+                exact, under, wide = variants[False]  # a skirt or a coat's hem: whole over the legs
             try:
                 body, lines = _lines(shape)
+                # the line between the legs: each side's vertices go with their own leg (too thin to cut)
+                split_lines = [line for line in lines if legs and _is_leg_divider(line, geo)]
+                lines = [line for line in lines if not any(line is s for s in split_lines)]
                 radii = {regions.ARM_L: geo["arms"]["L"]["radius"], regions.ARM_R: geo["arms"]["R"]["radius"]}
                 pieces = _cut(body, exact, under, radii, wide) if list(body) else []
                 line_pieces = set()  # indexes of the pieces that are drawn lines
                 grouped = {}  # drawn lines go whole, grouped by region
                 for line in lines:
                     grouped.setdefault(_line_region(line, wide), []).append(line)
+                for line in split_lines:
+                    pieces.append(("vertex", line))
                 for label, group in grouped.items():
                     merged = pathops.Path()
                     for line in group:
@@ -281,7 +343,7 @@ def split_svg(part, geo, arm_polys, legs, out_path):
                 el.set("data-region", str(_majority(pts, exact)))
                 continue
             for label, piece in pieces:
-                if label != regions.TORSO:
+                if label not in (regions.TORSO, "vertex"):
                     cut_limbs.setdefault(label, []).append(piece)
             if len(pieces) == 1 and not lines:  # all in one region: left as drawn
                 el.set("data-region", str(pieces[0][0]))
