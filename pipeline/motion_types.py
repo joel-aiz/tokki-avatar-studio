@@ -22,7 +22,7 @@ import os
 import re
 from pathlib import Path
 
-from motions import hold, jitter
+from motions import EASE, hold, jitter
 from rig_model import BoneMotion, Track
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -86,7 +86,20 @@ def angry(m):
                                     scale=hold(on, off, f, [105, 105], [100, 100])))
 
 
-DEDICATED = {"wave": wave, "think": think, "surprised": surprised, "scared": scared, "angry": angry}
+def hop(m):
+    """A hop with legs swinging and arms cheering -> the whole body squashes, springs higher
+    stretched tall, and lands squashed with a bounce."""
+    f = m.frames
+    snap, drop = (0.2, 0.0, 0.2, 1.0), (0.5, 0.0, 1.0, 1.0)
+    return _with(m, root=BoneMotion(
+        translate=Track([(0, [0, 0]), (7, [0, 0]), (11, [0, -8]), (17, [0, -36]), (24, [0, 0]), (29, [0, -4]),
+                         (34, [0, 0]), (f, [0, 0])],
+                        [EASE, snap, (0.2, 0.6, 0.4, 1.0), drop, EASE, EASE, EASE]),
+        scale=Track([(0, [100, 100]), (7, [108, 92]), (11, [94, 108]), (17, [100, 102]), (24, [110, 90]),
+                     (29, [98, 103]), (34, [100, 100]), (f, [100, 100])])))
+
+
+DEDICATED = {"wave": wave, "think": think, "surprised": surprised, "scared": scared, "angry": angry, "hop": hop}
 
 
 def variant(motion, motion_type):

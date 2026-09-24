@@ -641,6 +641,83 @@ def wink(fps=30, frames=60):
     return m
 
 
+HOP_HEIGHT = 30   # px the body leaves the ground at the top of the hop
+HOP_SPREAD = 16   # degrees each leg swings out in the air
+HOP_CROUCH = 9    # px the body sinks as the knees bend (the legs shortened by LEGS_BENT)
+LEGS_BENT = ([100, 94], [100, 92])  # thigh, shin scale of bent knees (seen from the front: shorter)
+CHEER_ARM = (28, 75)  # degrees out of the upper arm, up of the forearm (the screen-left arm; mirrored)
+
+
+def hop(fps=30, frames=60):
+    """2 s of joy with the whole body: the knees bend, then one hop straight up with the legs
+    swinging out and both forearms thrown up in a cheer (upper arms kept, folded at the elbows),
+    a landing that squashes and bounces once; the face grins with "^ ^" eyes and a sparkle pops.
+
+    The legs only swing sideways and bend (a front view shows those); the feet keep their drawn
+    angle. Crouching shortens the legs, so the body sinks by as much to keep the feet on the ground."""
+    m = Motion("hop", fps, frames)
+    on, off = 8, 46
+    crouch, up, top, land, bounce, settle = 7, 11, 17, 24, 29, 34
+    snap, drop = (0.2, 0.0, 0.2, 1.0), (0.5, 0.0, 1.0, 1.0)  # fast start, soft top; falling faster
+    # the body: sink, spring up, fall, land squashed, bounce once, settle
+    m.bones["root"] = BoneMotion(
+        translate=Track([(0, [0, 0]), (crouch, [0, HOP_CROUCH]), (up, [0, -6]), (top, [0, -HOP_HEIGHT]),
+                         (land, [0, HOP_CROUCH / 2]), (bounce, [0, -3]), (settle, [0, 0]), (frames, [0, 0])],
+                        [EASE, snap, (0.2, 0.6, 0.4, 1.0), drop, EASE, EASE, EASE]),
+        scale=Track([(0, [100, 100]), (crouch, [102, 97]), (up, [97, 104]), (top, [100, 100]),
+                     (land, [105, 94]), (bounce, [99, 102]), (settle, [100, 100]), (frames, [100, 100])]))
+    # the legs: bent in the crouch and on landing, swung out and a little bent in the air
+    for side, out in (("L", 1), ("R", -1)):
+        m.bones[f"thigh_{side}"] = BoneMotion(
+            rotate=Track([(0, 0), (crouch, 0), (up, out * 6), (top, out * HOP_SPREAD), (land - 2, out * 3),
+                          (land, 0), (frames, 0)]),
+            scale=Track([(0, [100, 100]), (crouch, LEGS_BENT[0]), (up, [100, 100]), (top, [100, 97]),
+                         (land - 1, [100, 100]), (land, [100, 97]), (settle, [100, 100]), (frames, [100, 100])]))
+        m.bones[f"shin_{side}"] = BoneMotion(
+            rotate=Track([(0, 0), (up, 0), (top, -out * 8), (land - 2, 0), (frames, 0)]),  # the feet tuck in
+            scale=Track([(0, [100, 100]), (crouch, LEGS_BENT[1]), (up, [100, 100]), (top, [100, 94]),
+                         (land - 1, [100, 100]), (land, [100, 95]), (settle, [100, 100]), (frames, [100, 100])]))
+    # a cheer: the forearms fly up at the elbows as the body springs, the hands up beside the head
+    # (not over the face: a thing held in the hand would hide it), up through the landing
+    m.bones["upperarm_L"] = BoneMotion(rotate=hold(up, off - 6, frames, CHEER_ARM[0], 0))
+    m.bones["upperarm_R"] = BoneMotion(rotate=hold(up, off - 6, frames, -CHEER_ARM[0], 0))
+    m.bones["forearm_L"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (up + 3, CHEER_ARM[1]), (off - 6, CHEER_ARM[1] - 5),
+                                                    (frames, 0)], [EASE, snap, EASE, EASE]))
+    m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (up + 3, -CHEER_ARM[1]),
+                                                    (off - 6, -CHEER_ARM[1] + 5), (frames, 0)], [EASE, snap, EASE, EASE]))
+    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (top, -4), (land, 2), (off, 0), (frames, 0)]))
+    # the face: a grin with "^ ^" eyes (as smile)
+    mouth(m, smile=hold(on, off, frames, 1, 0))
+    closed, reopen = 5, off
+    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (2, [100, 100]), (closed, [100, 10]),
+                                              (reopen, [100, 10]), (reopen + 4, [100, 100]), (frames, [100, 100])]))
+    visible = Track([(0, 100), (closed - 1, 100), (closed, 0), (reopen, 0), (reopen + 1, 100), (frames, 100)],
+                    [LINEAR] * 5)
+    m.opacity["eye"] = m.opacity["eye_pupil"] = visible
+    m.opacity["eye_arcs"] = Track([(0, 0), (closed - 1, 0), (closed, 100), (reopen, 100), (reopen + 1, 0),
+                                   (frames, 0)], [LINEAR] * 5)
+    m.bones["eye_arcs"] = BoneMotion(scale=Track([(0, [100, 30]), (closed - 1, [100, 30]), (on - 1, [100, 100]),
+                                                  (reopen - 1, [100, 100]), (reopen + 1, [100, 30]),
+                                                  (frames, [100, 30])]))
+    lids_open(m, Track([(0, 0), (closed, 1), (reopen, 1), (reopen + 4, 0), (frames, 0)]))
+    brows(m, {"raise": hold(on, off, frames, 0.8, 0)})
+    m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -4], [0, 0]),
+                                   scale=hold(on, off, frames, [112, 112], [100, 100]))
+    # a sparkle pops beside the head at the top of the hop and twinkles
+    m.opacity["sparkle"] = show(up + 2, off + 3, frames)
+    twinkle = [(0, [20, 20]), (up + 2, [20, 20]), (up + 5, [130, 130]), (up + 8, [100, 100])]
+    twinkle += [(t, [75, 75] if i % 2 == 0 else [105, 105]) for i, t in enumerate(range(up + 14, off - 2, 6))]
+    twinkle += [(off, [100, 100]), (off + 4, [20, 20]), (frames, [20, 20])]
+    m.bones["sparkle"] = BoneMotion(scale=Track(twinkle))
+    m.bones["headitem"] = BoneMotion(translate=Track([(0, [0, 0]), (top, [0, -5]), (land + 2, [0, 2]),
+                                                      (settle, [0, 0]), (frames, [0, 0])]))
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (10, 9), (18, -7), (26, 9), (34, -6), (42, 5), (frames, 0)]))
+    m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (13, 13), (21, -10), (29, 12), (37, -8), (45, 6), (frames, 0)]))
+    m.check_frames = [0, 5, 7, 11, 17, 24, 29, 40, 55]
+    m.face_span = (on, off)
+    return m
+
+
 def shy(fps=30, frames=60):
     """2 s (reference "shy"): eyes glance down and away, the head ducks and
     tilts, cheeks flush pink and swell, three short strokes
@@ -882,5 +959,5 @@ def tease(fps=30, frames=60):
     return m
 
 
-ALL = [idle, wave, talk, smile, angry, cry, tired, nervous, scared, surprised, think,
+ALL = [idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
        wink, shy, love, bored, dizzy, sulky, tease]  # every motion build.py exports
