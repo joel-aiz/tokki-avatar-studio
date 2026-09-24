@@ -1,0 +1,198 @@
+"""Face channels: the face as a set of dials (0..1, or -1..1) an actor turns, instead of fixed clips.
+
+A pose is {channel: value}; `controls` turns it into what the rig understands (morph target
+weights, bone transforms, part opacity, color tints), and `pose_motion` lays poses out as the
+frames of a Motion, so the pipeline renders them as it renders any motion. This is the reference
+the runtime engine follows (docs/face-acting.md): the same pose must look the same there.
+
+Channels add up: morph targets move the rest shape by weight * their offset (morph.morph_keys),
+bone translations and rotations add, bone scales multiply. Channels whose parts a face lacks
+(eyebrows on a face drawn without them) change nothing there.
+"""
+from dataclasses import dataclass
+
+from motions import ANGER_RED, MOUTH_INNER
+from rig_model import LINEAR, BoneMotion, Motion, Track
+
+GAZE = (5.0, 4.0)       # px the pupils move at full gaze (x, y): as far as the motions look
+HEAD_TILT = 6.0         # degrees
+HEAD_NOD = 4.0          # px the head moves down at a full nod
+HEAD_TURN = 3.0         # px the eyes and mouth slide toward the side the head turns to
+EYES_WIDE = (12.0, 10.0)  # % the eyes grow (x, y) wide open (surprised: 18 / 12)
+CHEEK_RAISE = (4.0, 12.0)  # px up, % bigger
+MOUTH_OPENING = 0.55    # the inside of an open mouth darkens this much at full opening (motions.mouth)
+
+
+@dataclass(frozen=True)
+class Channel:
+    name: str
+    label: str      # Korean, for the studio
+    group: str      # 시선·머리 / 눈 / 눈썹 / 입 / 볼
+    lo: float = 0.0
+    hi: float = 1.0
+
+
+CHANNELS = [
+    Channel("gaze_x", "시선 좌우", "시선·머리", -1, 1),
+    Channel("gaze_y", "시선 위아래", "시선·머리", -1, 1),
+    Channel("head_tilt", "고개 기울임", "시선·머리", -1, 1),
+    Channel("head_nod", "고개 숙임", "시선·머리", -1, 1),
+    Channel("head_turn", "고개 돌림", "시선·머리", -1, 1),
+    Channel("blink", "깜빡임", "눈"),
+    Channel("lid_heavy", "눈꺼풀 무거움", "눈"),
+    Channel("lid_angry", "눈꺼풀 화남", "눈"),
+    Channel("lid_sad", "눈꺼풀 슬픔", "눈"),
+    Channel("lid_sulky", "눈꺼풀 시무룩", "눈"),
+    Channel("eyes_wide", "눈 크게", "눈"),
+    Channel("pupil_size", "눈동자 크기", "눈", -1, 1),
+    Channel("teary", "촉촉한 눈", "눈"),
+    Channel("eye_smile", "눈웃음 ^^", "눈"),
+    Channel("brow_raise", "눈썹 올림", "눈썹"),
+    Channel("brow_low", "눈썹 내림", "눈썹"),
+    Channel("brow_angry", "눈썹 V자", "눈썹"),
+    Channel("brow_sad", "눈썹 걱정", "눈썹"),
+    Channel("brow_quirk", "눈썹 한쪽", "눈썹"),
+    Channel("mouth_open", "입 벌림 (아)", "입"),
+    Channel("mouth_oh", "입 오", "입"),
+    Channel("mouth_e", "입 에", "입"),
+    Channel("mouth_o", "입 작은 o", "입"),
+    Channel("smile", "미소", "입"),
+    Channel("frown", "찡그림 ∩", "입"),
+    Channel("mouth_sad", "슬픈 입", "입"),
+    Channel("smirk", "한쪽 입꼬리", "입"),
+    Channel("grimace", "이 드러냄", "입"),
+    Channel("pout", "삐죽 입", "입"),
+    Channel("cheek_raise", "볼 올림", "볼"),
+    Channel("blush", "홍조", "볼"),
+    Channel("flush_red", "붉어짐(화)", "볼"),
+]
+BY_NAME = {c.name: c for c in CHANNELS}
+
+# mouth channel -> mouth target (auto_rig.MOUTH_SHAPES; the tongue and made teeth follow the mouth)
+MOUTH_TARGETS = {"mouth_open": "open", "mouth_oh": "oh", "mouth_e": "e", "mouth_o": "o", "smile": "smile",
+                 "frown": "frown", "mouth_sad": "sad", "smirk": "smirk", "grimace": "grimace", "pout": "bored"}
+SHUT = {"frown", "mouth_sad", "smirk", "pout", "mouth_o"}  # the drawn upper teeth hide (motions.fade_out)
+OPENING = {"mouth_open", "mouth_oh", "mouth_e", "mouth_o", "smile", "grimace"}
+LID_TARGETS = {"lid_heavy": "heavy", "lid_angry": "angry", "lid_sad": "sad", "lid_sulky": "sulky"}
+BROW_TARGETS = {"brow_raise": "raise", "brow_low": "low", "brow_angry": "angry", "brow_sad": "sad",
+                "brow_quirk": "quirk"}
+
+
+class Controls:
+    """What a pose sets on the rig."""
+
+    def __init__(self):
+        self.morphs = {}    # part -> {target: weight}
+        self.bones = {}     # bone -> {"translate": [x, y], "rotate": deg, "scale": [sx%, sy%]}
+        self.opacity = {}   # part -> 0..100
+        self.tints = {}     # color role -> (hex, amount)
+
+    def morph(self, part, target, w):
+        if w:
+            d = self.morphs.setdefault(part, {})
+            d[target] = d.get(target, 0.0) + w
+
+    def bone(self, name, translate=(0, 0), rotate=0.0, scale=(100, 100)):
+        b = self.bones.setdefault(name, {"translate": [0.0, 0.0], "rotate": 0.0, "scale": [100.0, 100.0]})
+        b["translate"] = [b["translate"][0] + translate[0], b["translate"][1] + translate[1]]
+        b["rotate"] += rotate
+        b["scale"] = [b["scale"][0] * scale[0] / 100, b["scale"][1] * scale[1] / 100]
+
+
+def controls(pose):
+    """The rig controls of a pose {channel: value} (missing channels are at rest, 0)."""
+    v = {c.name: max(c.lo, min(c.hi, float(pose.get(c.name, 0.0)))) for c in CHANNELS}
+    unknown = set(pose) - set(BY_NAME)
+    assert not unknown, f"unknown channels: {sorted(unknown)}"
+    c = Controls()
+
+    # gaze and head
+    c.bone("pupils", translate=(GAZE[0] * v["gaze_x"], GAZE[1] * v["gaze_y"]))
+    c.bone("head", translate=(0, HEAD_NOD * v["head_nod"]), rotate=HEAD_TILT * v["head_tilt"])
+    turn = HEAD_TURN * v["head_turn"]
+    c.bone("eyes", translate=(turn, 0))
+    c.bone("mouth", translate=(turn, 0))
+
+    # eyes: a blink goes rest -> half -> closed (motions.blink), on the drawn lids and, for a face of
+    # dots only (인상 3), on the dots themselves
+    b = v["blink"]
+    half, closed = (2 * b, 0.0) if b <= 0.5 else (2 - 2 * b, 2 * b - 1)
+    for part in ("lids", "eye_pupil"):
+        c.morph(part, "half", half)
+        c.morph(part, "closed", closed)
+    for ch, target in LID_TARGETS.items():
+        c.morph("lids", target, v[ch])
+    wide = v["eyes_wide"]
+    c.morph("lids", "open", wide)  # drawn lids (인상 2) lift off the eyes
+    c.bone("eyes", scale=(100 + EYES_WIDE[0] * wide, 100 + EYES_WIDE[1] * wide))
+    size = v["pupil_size"]
+    c.morph("eye_pupil", "big" if size > 0 else "small", abs(size))
+    c.morph("eye_pupil", "teary", v["teary"])
+    for part in ("eye_shine", "pupil_shine"):
+        c.opacity[part] = 100 * v["teary"]
+    if any(v[ch] for ch in ("blink", *LID_TARGETS)):
+        c.opacity["lids"] = 100
+    # eye smile: the eyes shut like a blink, then turn into "^ ^" arcs that grow in (motions.smile)
+    s = v["eye_smile"]
+    if s:
+        c.morph("lids", "open", 1.0)  # drawn lids lift away first (no sliver left)
+        if s < 0.5:
+            c.bone("eyes", scale=(100, 100 - 180 * s))  # 100 -> 10
+        else:
+            c.bone("eyes", scale=(100, 10))
+            for part in ("eye", "eye_pupil"):
+                c.opacity[part] = 0
+            c.opacity["eye_arcs"] = 100
+            c.bone("eye_arcs", scale=(100, 30 + 140 * (s - 0.5)))  # 30 -> 100
+
+    # eyebrows (drawn on 인상 2 only)
+    for ch, target in BROW_TARGETS.items():
+        c.morph("brows", target, v[ch])
+
+    # mouth: shapes mix; the inside darkens as it opens; the drawn upper teeth hide on a shut mouth
+    for ch, target in MOUTH_TARGETS.items():
+        c.morph("mouth", target, v[ch])
+    opening = min(1.0, sum(v[ch] for ch in OPENING))
+    if opening:
+        c.tints["mouth"] = (MOUTH_INNER, MOUTH_OPENING * opening)
+    shut = min(1.0, sum(v[ch] for ch in SHUT))
+    c.opacity["drawn_teeth"] = 100 * (1 - shut)
+
+    # cheeks
+    r = v["cheek_raise"]
+    c.bone("cheeks", translate=(0, -CHEEK_RAISE[0] * r), scale=(100 + CHEEK_RAISE[1] * r,) * 2)
+    c.opacity["flush"] = 100 * v["blush"]
+    if v["flush_red"]:
+        c.tints["skin"] = (ANGER_RED, 0.35 * v["flush_red"])
+        c.tints["skin_shade"] = (ANGER_RED, 0.3 * v["flush_red"])
+    return c
+
+
+# parts shown at rest (their opacity track rests at 100); every other opacity rests at 0
+VISIBLE_AT_REST = {"eye", "eye_pupil", "drawn_teeth"}
+
+
+def pose_motion(poses, name="pose", fps=30):
+    """A Motion whose frame k is poses[k] (held: one key per frame, linear between)."""
+    ctl = [controls(p) for p in poses]
+    frames = max(len(poses) - 1, 1)
+    m = Motion(name, fps, frames)
+    keys = lambda values: Track(list(enumerate(values)) + ([(1, values[0])] if len(values) == 1 else []),
+                                [LINEAR] * max(len(values) - 1, 1))
+
+    for part in {p for c in ctl for p in c.morphs}:
+        targets = {t for c in ctl for t in c.morphs.get(part, {})}
+        m.morphs[part] = {t: keys([c.morphs.get(part, {}).get(t, 0.0) for c in ctl]) for t in sorted(targets)}
+    for bone in {b for c in ctl for b in c.bones}:
+        got = [c.bones.get(bone, {"translate": [0, 0], "rotate": 0, "scale": [100, 100]}) for c in ctl]
+        m.bones[bone] = BoneMotion(translate=keys([g["translate"] for g in got]),
+                                   rotate=keys([g["rotate"] for g in got]),
+                                   scale=keys([g["scale"] for g in got]))
+    for part in {p for c in ctl for p in c.opacity}:
+        rest = 100 if part in VISIBLE_AT_REST else 0
+        m.opacity[part] = keys([c.opacity.get(part, rest) for c in ctl])
+    for role in {r for c in ctl for r in c.tints}:
+        color = next(c.tints[role][0] for c in ctl if role in c.tints)
+        m.tints[role] = (color, keys([c.tints.get(role, (color, 0.0))[1] for c in ctl]))
+    m.face_span = (0, frames)
+    return m
