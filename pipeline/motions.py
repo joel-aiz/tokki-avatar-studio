@@ -283,39 +283,37 @@ def angry(fps=30, frames=60):
     return m
 
 
-PUPIL_TEAR_FALL, PUPIL_TEAR_FALL_FRAMES = 70, 14  # px a hanging tear falls before it is gone, in frames
-FALL_EASE = (0.5, 0.0, 1.0, 1.0)  # speeding up
+# 인상 3's tears, timed as faceexpression003-04's animation plays them (60 fps there): each wells out
+# in 5 frames and at once runs down PUPIL_TEAR_FALL px (4.5 grown-dot radii) in 16, slowly at
+# first and faster toward the end: (frame after welling, share of the way)
+PUPIL_TEAR_WELL, PUPIL_TEAR_FALL = 5, 65
+PUPIL_TEAR_RUN = ((0, 0.0), (3, 0.07), (7, 0.18), (12, 0.5), (16, 1.0))
 
 
-def hanging_tear(m, part, drops, frames, neck=False):
-    """Tears as faceexpression003-04 draws them (part and bone share the name, pivot where the tear
-    hangs from the eye), one per (start, go) in `drops`: the drop swells out of the eye, overshooting
-    a little, hangs heavy with a quiver, then at `go` lets go and falls, speeding up, stretching and
-    fading. neck: the tail it hangs on ("<part>_neck") grows with it and draws back into the eye as it
-    falls. Every drop is gone by the end."""
-    fall = PUPIL_TEAR_FALL_FRAMES
+def pupil_tears(m, part, starts, frames, neck=False):
+    """Tears as faceexpression003-04 plays them (part and bone share the name, pivot where the tear
+    hangs from the eye), one per start: the drop swells out of the eye, overshooting a little, and
+    runs straight down without waiting (PUPIL_TEAR_RUN), stretching a little, gone at the bottom.
+    neck: the tail it hangs on ("<part>_neck") grows with it and draws back as it runs off."""
+    run_end = PUPIL_TEAR_WELL + PUPIL_TEAR_RUN[-1][0]
     opacity, scale, move, stem = [(0, 0)], [(0, [10, 10])], [(0, [0, 0])], [(0, [10, 10])]
-    o_ease, s_ease, m_ease, n_ease = [], [], [], []
-    for start, go in drops:
-        gone = go + fall
-        opacity += [(start - 1, 0), (start, 100), (gone - 4, 100), (gone, 0)]
-        o_ease += [LINEAR] * 4
-        scale += [(start, [10, 10]), (start + 6, [106, 108]), (start + 9, [100, 100]),
-                  ((start + go) // 2 + 4, [100, 106]), (go, [100, 102]), (gone, [92, 118]), (gone + 1, [10, 10])]
-        s_ease += [LINEAR, (0.2, 0.6, 0.4, 1.0), EASE, EASE, EASE, FALL_EASE, LINEAR]
-        move += [(go, [0, 0]), (gone, [0, PUPIL_TEAR_FALL]), (gone + 1, [0, 0])]
-        m_ease += [LINEAR, FALL_EASE, LINEAR]
-        stem += [(start, [10, 10]), (start + 6, [100, 100]), (go, [100, 100]), (go + 6, [10, 10])]
-        n_ease += [LINEAR, (0.2, 0.6, 0.4, 1.0), LINEAR, EASE]
-    opacity.append((frames, 0))
-    scale.append((frames, [10, 10]))
-    move.append((frames, [0, 0]))
-    stem.append((frames, [10, 10]))
-    m.opacity[part] = Track(opacity, o_ease + [LINEAR])
-    m.bones[part] = BoneMotion(scale=Track(scale, s_ease + [LINEAR]), translate=Track(move, m_ease + [LINEAR]))
+
+    def add(keys, new):  # a tear may start right where the last one is gone
+        keys += [(t, v) for t, v in new if t > keys[-1][0]]
+
+    for start in starts:
+        go, gone = start + PUPIL_TEAR_WELL, start + run_end
+        add(opacity, [(start - 1, 0), (start, 100), (gone - 3, 100), (gone, 0)])
+        add(scale, [(start, [10, 10]), (go, [104, 106]), (go + 3, [100, 100]), (gone, [92, 116])])
+        add(move, [(start, [0, 0])] + [(go + t, [0, PUPIL_TEAR_FALL * k]) for t, k in PUPIL_TEAR_RUN])
+        add(stem, [(start, [10, 10]), (go, [100, 100]), (go + 5, [10, 10])])
+    add(move, [(move[-1][0] + 1, [0, 0])])  # back in place once the last one is gone
+    m.opacity[part] = Track(opacity + [(frames, 0)], [LINEAR] * len(opacity))
+    m.bones[part] = BoneMotion(scale=Track(scale + [(frames, [10, 10])], [LINEAR] * len(scale)),
+                               translate=Track(move + [(frames, [0, 0])], [LINEAR] * len(move)))
     if neck:
-        m.opacity[f"{part}_neck"] = Track(opacity, o_ease + [LINEAR])
-        m.bones[f"{part}_neck"] = BoneMotion(scale=Track(stem, n_ease + [LINEAR]))
+        m.opacity[f"{part}_neck"] = Track(opacity + [(frames, 0)], [LINEAR] * len(opacity))
+        m.bones[f"{part}_neck"] = BoneMotion(scale=Track(stem + [(frames, [10, 10])]))
 
 
 TEAR_FALL = 110  # px a tear falls before it is gone
@@ -365,10 +363,10 @@ def cry(fps=30, frames=120):
     m.bones["welling"] = BoneMotion(scale=Track(quiver))
     for part, start in (("tear_l1", 10), ("tear_r1", 28), ("tear_l2", 50), ("tear_r2", 70)):
         teardrop(m, part, start, frames)
-    # 인상 3 (faceexpression003-04): drops well out under the dots instead, hang a while and fall,
-    # two per eye in turn (the big one on its tail on the left)
-    hanging_tear(m, "pupil_tear_L", [(on + 4, 40), (62, 86)], frames, neck=True)
-    hanging_tear(m, "pupil_tear_R", [(28, 54), (72, 98)], frames)
+    # 인상 3 (faceexpression003-04): drops well out under the dots instead and run down at once,
+    # one after another in turn (the big one on its tail on the left)
+    pupil_tears(m, "pupil_tear_L", [12, 34, 56, 78], frames, neck=True)
+    pupil_tears(m, "pupil_tear_R", [23, 45, 67, 89], frames)
     sob = [(0, [100, 100]), (on, [100, 100])]
     for t in range(on + 6, off - 4, 10):
         sob += [(t, [100, 98.5]), (t + 4, [100, 100])]
