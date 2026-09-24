@@ -7,7 +7,7 @@ usage: .venv/bin/python tools/outfit_check.py [--slots top bottom setup shoes so
 
 Per item, the rules docs/outfit-regions.md was built from (its 실패 사례), as numbers:
   drag       arm motions: pixels that stray from how the regions say they should move (outfit_regions.py)
-  poke       a leg spread (the hop's widest frame): the body's legs showing past an outfit that covered them
+  poke       a leg spread (the hop's widest frame): the body's legs, hidden at rest, showing past the outfit
   arm_sliver a thin strip of a cut path that moves with an arm (the body's edge past the seam)
   left_sliver a thin strip cut off the torso piece on its own (a sleeve's inner edge left behind)
   cut_line   a drawn line cut along its length (half of it stays)
@@ -46,7 +46,6 @@ OUT = ROOT / "build" / "outfit_check"
 SLOTS = ["top", "bottom", "setup", "shoes", "socks"]
 CROP = (150, 360, 400, 670)  # shoulders to feet
 BACKGROUND = (250, 230, 150, 255)  # a warm color: pale and white outfit parts still show
-HEM_BAND = 12  # px above an outfit's hem where a spread leg may show (it steps out from under the hem)
 VISIBLE = 20  # px²: bits smaller than this hide under the seam's overlap
 # over these an item is suspicious (all 110 outfits were at most 18 px off once fixed, 2026-09-24)
 LIMITS = {"drag": 40, "poke": 40, "arm_sliver": 1, "left_sliver": 1, "cut_line": 1, "arm_hem": 1, "skirt_move": 1}
@@ -63,12 +62,16 @@ def _init(head_box):
     CATALOG, HEAD_BOX = Catalog(), head_box
 
 
-def _widths(path):
-    """[(area, mean width)] of the path's outlines."""
+def _widths(path, offset, near_arm):
+    """[(area, mean width, at an arm's seam?)] of the path's outlines (near_arm: a mask of the arm
+    regions grown a few px): thin strips cut elsewhere (a stripe cut across at the hips) are fine."""
     out = []
+    H, W = near_arm.shape
     for c in splitting._outlines(splitting._to_pathops(path["d"], path["attrs"].get("fill-rule"), (0, 0))):
         x0, y0, x1, y1 = c.bounds
-        out.append((abs(c.area), abs(c.area) / max(x1 - x0, y1 - y0, 1e-6)))
+        box = near_arm[max(int(y0 + offset[1]), 0):min(int(y1 + offset[1]) + 1, H),
+                       max(int(x0 + offset[0]), 0):min(int(x1 + offset[0]) + 1, W)]
+        out.append((abs(c.area), abs(c.area) / max(x1 - x0, y1 - y0, 1e-6), bool(box.any())))
     return out
 
 
@@ -82,12 +85,13 @@ def _leg_spread(motions):
     return "hop_legs", max(range(m.frames + 1), key=lambda f: abs(float(track.value(f))))
 
 
-def pieces_found(rig, slot, names, spread):
+def pieces_found(rig, slot, names, spread, labels):
     """{rule: [canvas boxes of the pieces breaking it]} from the cut pieces and their weights."""
     geo = rig.geometry
     radius = min(a["radius"] for a in geo["arms"].values())
     hand_y = max(a["hand"][1] for a in geo["arms"].values())
     found = {k: [] for k in ("arm_sliver", "left_sliver", "cut_line", "arm_hem", "skirt_move")}
+    near_arm = ndimage.binary_dilation(np.isin(labels, (regions.ARM_L, regions.ARM_R)), iterations=4)
     for name in names:
         part = next(p for p in rig.parts if p["name"] == name)
         skin = rig.skins[name]
@@ -98,17 +102,16 @@ def pieces_found(rig, slot, names, spread):
             region = attrs.get("data-region")
             region = int(region) if region and region != "vertex" else 0
             if attrs.get("data-cut") == "piece" and path.get("fill") is not None:
-                widths = [(a, w) for a, w in _widths(path) if a > VISIBLE]
-                if region in (regions.ARM_L, regions.ARM_R) and any(w < splitting.SLIVER_WIDTH * radius
-                                                                   for _, w in widths):
+                widths = [o for o in _widths(path, (part["x"], part["y"]), near_arm) if o[0] > VISIBLE]
+                thin = [(a, near) for a, w, near in widths if w < splitting.SLIVER_WIDTH * radius]
+                if region in (regions.ARM_L, regions.ARM_R) and any(near for _, near in thin):
                     found["arm_sliver"].append(box)
                 if region == regions.TORSO and len(widths) > 1:
                     biggest = max(widths)[0]
-                    if any(a < biggest and w < splitting.SLIVER_WIDTH * radius for a, w in widths):
+                    if any(a < biggest and near for a, near in thin):
                         found["left_sliver"].append(box)
-                # at the arm seams (a thin strip along the leg split is the gap between trouser legs)
                 if region in (regions.TORSO, regions.ARM_L, regions.ARM_R) and widths and \
-                        all(w <= splitting.LINE_WIDTH for _, w in widths):
+                        all(w <= splitting.LINE_WIDTH and near for _, w, near in widths):
                     found["cut_line"].append(box)
             w = skin.weight_fn(pts, **skin.context_for(pts, attrs))
             arm = sum((v for k, v in w.items() if k.startswith(("upperarm", "forearm"))), np.zeros(1))
@@ -124,24 +127,34 @@ def pieces_found(rig, slot, names, spread):
 
 
 def legs_poking(rig, canvas, names, motions, spread):
-    """Pixels of the body's legs that show past the outfit when the legs spread, where it covered them
-    at rest (down to its hem at the leg split): a skirt the legs step out of."""
+    """Pixels of the body's legs, hidden under the outfit at rest, that show when the legs spread: each
+    hidden pixel moved with the legs, where the outfit no longer covers it (a skirt the legs step out
+    of; a trouser leg moves with its leg and keeps covering it, however its cuff tilts)."""
     geo = rig.geometry
     name, frame = spread
-    body = {"body"}
     outfit_rest = frame_alpha(rig, motions[name], 0, canvas, names)
-    split = int(round(geo["leg_split_x"]))
-    crotch = int(round(geo["crotch_y"]))
-    column = outfit_rest[crotch:, split - 1:split + 2].any(axis=1)
-    hem = crotch + (int(np.argmin(column)) if not column.all() else len(column))
-    poke = np.zeros_like(outfit_rest)
-    if hem - HEM_BAND <= crotch:
+    body_rest = frame_alpha(rig, motions[name], 0, canvas, {"body"})
+    # a pixel's slack at the outfit's edge; the legs only
+    hidden = body_rest & ndimage.binary_erosion(outfit_rest, iterations=2)
+    hidden[:int(round(geo["crotch_y"])) + 1] = False
+    poke = np.zeros_like(hidden)
+    ys, xs = np.nonzero(hidden)
+    if not len(ys):
         return poke
-    shown_rest = frame_alpha(rig, motions[name], 0, canvas, body) & ~outfit_rest
-    shown = frame_alpha(rig, motions[name], frame, canvas, body) & ~frame_alpha(rig, motions[name], frame, canvas, names)
-    top, bottom = crotch, hem - HEM_BAND  # at the hem's corners a spread leg comes out from under it
-    poke[top:bottom] = (shown & ~ndimage.binary_dilation(shown_rest, iterations=2))[top:bottom]
-    return ndimage.binary_opening(poke)  # a pixel's slack at the edges
+    pix = np.stack([xs, ys], axis=1).astype(float)
+    skin = rig.skins["body"]
+    w = skin.weight_fn(pix)
+    pix = pix[sum((v for k, v in w.items() if k.startswith(("thigh", "shin"))), np.zeros(len(pix))) > 0.5]
+    if not len(pix):  # the hands hanging under a long hem are no legs
+        return poke
+    moved = np.round(skin.deform(rig, motions[name], frame, pix)).astype(int)
+    H, W = hidden.shape
+    ok = (moved[:, 0] >= 0) & (moved[:, 0] < W) & (moved[:, 1] >= 0) & (moved[:, 1] < H)
+    moved = moved[ok]
+    covered = frame_alpha(rig, motions[name], frame, canvas, names)
+    out = ~covered[moved[:, 1], moved[:, 0]]
+    poke[moved[out, 1], moved[out, 0]] = True
+    return ndimage.binary_opening(poke)  # a pixel's slack
 
 
 def frame_image(rig, canvas, names, motion, frame, marks=(), boxes=()):
@@ -170,7 +183,7 @@ def check(slot, item):
     names = {p["name"] for p in outfit}
     motions = limb_motions()
     spread = _leg_spread(motions)
-    boxes = pieces_found(rig, slot, names, (motions[spread[0]], spread[1]))
+    boxes = pieces_found(rig, slot, names, (motions[spread[0]], spread[1]), labels)
     numbers = {k: len(v) for k, v in boxes.items()}
     arm = None
     if slot not in regions.NO_ARMS:
