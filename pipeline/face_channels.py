@@ -237,7 +237,13 @@ def controls(pose):
             had = c.tints.get(role, (color, 0.0))
             c.tints[role] = (had[0], had[1] + amount * w)
         for part, o in f["opacity"].items():
-            shown[part] = shown.get(part, 0.0) + (o - rest_opacity(part)) * w
+            if part in expressions.LIDDED:
+                k = 1.0 if w > 0.01 else 0.0
+            elif part in expressions.SWAPPED:
+                k = 1.0 if w >= 0.5 else 0.0
+            else:
+                k = w
+            shown[part] = shown.get(part, 0.0) + (o - rest_opacity(part)) * k
     for part, d in shown.items():
         c.opacity[part] = max(0.0, min(100.0, c.opacity.get(part, rest_opacity(part)) + d))
     return c

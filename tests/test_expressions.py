@@ -44,6 +44,16 @@ def test_a_pose_of_an_expression_is_the_motions_face():
     assert fc.controls({fc.EXPR + "think": 1.0}).opacity["drawn_teeth"] == 0  # pushed aside, the motion hides them
 
 
+@pytest.mark.parametrize("name", ["tired", "bored", "angry", "sulky", "tease"])
+def test_a_weaker_expression_lowers_its_lids_less_but_never_fades_them(name):
+    """The lid plates of an expression at 75% are opaque (a see-through lid showed the pupil through it
+    in 피곤함 and 지루함): how far down is the lids' shape, not their opacity; a blush fades."""
+    c = fc.controls({fc.EXPR + name: 0.75})
+    for part in expressions.LIDDED | expressions.SWAPPED:
+        if part in c.opacity:
+            assert c.opacity[part] in (0, 100), (part, c.opacity[part])
+
+
 def test_joy_keeps_the_eyes_open():
     """A grin held through a sentence with the smile motion's "^ ^" would read as eyes shut."""
     c = fc.controls({fc.EXPR + "joy": 1.0})

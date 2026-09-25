@@ -20,6 +20,11 @@ FACE_OPACITY = {"lids", "eye", "eye_pupil", "eye_arcs", "flush", "pupil_glare", 
                 "dark_circles", "fear_shade", "wink_lid", "wink_arc"}
 FACE_BONES = {"head", "eyes", "pupils", "mouth", "cheeks", "eye_arcs"}
 FACE_TINTS = {"skin", "skin_shade", "cry_mouth"}
+# how a weighted expression shows a part the motion shows or hides (the rest fade with the weight: blush,
+# dark circles, the fear shade, the crying shine):
+LIDDED = {"lids", "wink_lid"}  # plates whose shape morphs say how far down: fully opaque at any weight (a
+                               # faded lid shows the pupil through it)
+SWAPPED = {"eye", "eye_pupil", "eye_arcs", "pupil_glare", "wink_arc"}  # one look for another: at half weight
 # never taken: the actor blinks by itself; drawn teeth hide by the mouth's shape (face_channels)
 ALWAYS_DROP = {"lids:half", "lids:closed", "eye_pupil:half", "eye_pupil:closed"}
 EYES_SHUT_TO_ARCS = {"eye", "eye_pupil", "eye_arcs", "bone:eyes", "bone:eye_arcs", "lids:open"}  # smile's "^ ^"
