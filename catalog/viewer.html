@@ -268,7 +268,6 @@
       <div class="warn" id="acting-offline" hidden>액팅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <div class="row acting-row">
         <select id="acting-sample" aria-label="샘플 대본"></select>
-        <button type="button" id="btn-acting-load">불러오기</button>
         <span class="spacer"></span>
         <button type="button" class="primary" id="btn-acting-play">연기하기</button>
       </div>
@@ -1567,7 +1566,7 @@
     $("acting-sample").innerHTML = actingSamples.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("");
     if (!$("acting-script").value.trim() && actingSamples.length) $("acting-script").value = textOf(actingSamples[0]);
   }
-  $("btn-acting-load").onclick = () => {
+  $("acting-sample").onchange = () => {  // picking a sample loads it at once
     const s = actingSamples.find((x) => x.id === $("acting-sample").value);
     if (s) $("acting-script").value = textOf(s);
   };

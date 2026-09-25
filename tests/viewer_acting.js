@@ -13,8 +13,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="acting"]');
     await page.waitForSelector(`#acting-sample option[value="${sample}"]`, { timeout: 10000 });
-    await page.select('#acting-sample', sample);
-    await page.click('#btn-acting-load');
+    await page.select('#acting-sample', sample);  // picking it loads it
+    const loaded = await page.$eval('#acting-script', (e) => e.value);
     await page.click('#btn-acting-play');
     await page.waitForFunction(() => (window.studioActingReady || 0) > 0 || /못했/.test(document.getElementById('acting-msg').textContent),
                                { timeout: 300000 });
@@ -25,7 +25,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const now = await page.$$eval('#acting-beats li.now', (lis) => lis.length);
     const label = await page.$eval('#frame-label', (e) => e.textContent);
     if (shot) await page.screenshot({ path: shot });
-    process.stdout.write(JSON.stringify({ msg, beats, now, label }));
+    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded }));
   } finally {
     await browser.close();
   }

@@ -103,6 +103,7 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
                           json.dumps(SELECTIONS["face2"]), "news", str(tmp_path / "acting.png")],
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
+    assert "진짜" in shown["loaded"]  # picking the sample in the list loaded it, no button
     assert "초 연기" in shown["msg"], shown["msg"]
     assert [b[0] for b in shown["beats"]][:2] == ["user", "bot"]
     assert any("진짜" in b[1] for b in shown["beats"])
