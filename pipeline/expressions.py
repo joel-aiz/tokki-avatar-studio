@@ -1,0 +1,114 @@
+"""The actor's expressions, taken from the faces of the emotion motions (motions.py).
+
+The emotion motions are faces the user has looked at and tuned many times (docs/emotion-motion-guide.md):
+the acting builds on them instead of drawing new ones. An expression is the face of a motion at one
+frame of its hold: its eyelids, pupils, eyebrows, mouth, cheeks, blush, colors and the head's tilt.
+Everything else of the motion stays out: comic marks (vein, "!", "?", sweat, zzz), arms and props,
+trembling, tears running, blinks (the actor blinks on its own).
+
+What a motion lacks for acting is added as face channels (face_channels.py) on top: `extra`. An
+expression with no motion is channels only. Weights mix: 0.6 joy + 0.3 shy is 60% of the smile
+motion's face and 30% of the shy one's.
+"""
+from dataclasses import dataclass, field
+
+import motions as motion_defs
+
+# the tracks of a motion that are its face
+FACE_MORPHS = {"lids", "eye_pupil", "brows", "mouth", "eye_shine", "pupil_shine", "wink_lid"}
+FACE_OPACITY = {"lids", "eye", "eye_pupil", "eye_arcs", "flush", "pupil_glare", "eye_shine", "pupil_shine",
+                "dark_circles", "fear_shade", "wink_lid", "wink_arc"}
+FACE_BONES = {"head", "eyes", "pupils", "mouth", "cheeks", "eye_arcs"}
+FACE_TINTS = {"skin", "skin_shade", "cry_mouth"}
+# never taken: the actor blinks by itself; drawn teeth hide by the mouth's shape (face_channels)
+ALWAYS_DROP = {"lids:half", "lids:closed", "eye_pupil:half", "eye_pupil:closed"}
+EYES_SHUT_TO_ARCS = {"eye", "eye_pupil", "eye_arcs", "bone:eyes", "bone:eye_arcs", "lids:open"}  # smile's "^ ^"
+
+
+@dataclass(frozen=True)
+class Expression:
+    label: str                   # Korean, for the studio
+    motion: str = None           # the motion whose face it is (None: channels only)
+    frame: int = None            # the frame of it (default: the middle of its face span)
+    drop: frozenset = frozenset()  # tracks left out: "part" (opacity), "part:target" (morph), "bone:name"
+    extra: dict = field(default_factory=dict)  # face channels added (what the motion lacks), at full weight
+    weight: float = 1.0          # how much of the motion's face at full expression
+
+
+EXPRESSIONS = {
+    "neutral": Expression("평온"),
+    "calm": Expression("잔잔함", "wave", 30, weight=0.6, extra={"lid_heavy": 0.08}),
+    # the grin of 기쁨·웃음 without its "^ ^" eyes: held through a sentence they read as eyes shut
+    "joy": Expression("기쁨", "smile", 30, drop=frozenset(EYES_SHUT_TO_ARCS), weight=0.8, extra={"eye_smile": 0.12}),
+    "laugh": Expression("웃음", "smile", 30, drop=frozenset(EYES_SHUT_TO_ARCS), extra={"eye_smile": 0.22,
+                                                                                   "mouth_open": 0.2}),
+    "sad": Expression("슬픔", "cry", 60, weight=0.8, extra={"gaze_y": 0.3, "head_nod": 0.25}),
+    "angry": Expression("화남", "angry", 30),
+    "surprise": Expression("놀람", "surprised", 25),
+    "fear": Expression("두려움", "scared", 30, weight=0.8),
+    "shy": Expression("부끄러움", "shy", 30),
+    # 사랑에 빠짐 without its heart eyes (the pupils hide under them): the eyes stay, moist and big
+    "love": Expression("애정", "love", 30, drop=frozenset({"eye_pupil"}), extra={"teary": 0.5, "pupil_size": 0.4}),
+    "think": Expression("생각", "think", 45),
+    "curious": Expression("궁금함", extra={"brow_raise": 0.5, "head_tilt": 0.45, "eyes_wide": 0.25}),
+    "worry": Expression("걱정", "nervous", 30, weight=0.7),
+    "tease": Expression("장난", "tease", 30),
+    "sulky": Expression("시무룩", "sulky", 45),
+    "tired": Expression("피곤함", "tired", 45, drop=frozenset({"mouth:yawn"}), extra={"pout": 0.3}),
+    "bored": Expression("지루함", "bored", 45),
+    "proud": Expression("뿌듯함", extra={"smile": 0.6, "lid_sulky": 0.25, "head_nod": -0.5, "cheek_raise": 0.4}),
+}
+
+_MOTIONS = {}
+_FACES = {}
+
+
+def motion(name):
+    if not _MOTIONS:
+        _MOTIONS.update({m.name: m for m in (make() for make in motion_defs.ALL)})
+    return _MOTIONS[name]
+
+
+def frame_of(expr):
+    m = motion(expr.motion)
+    if expr.frame is not None:
+        return expr.frame
+    on, off = m.face_span
+    return (on + off) // 2
+
+
+def face(name):
+    """The face tracks of an expression's motion at its frame, at full weight:
+    {"morphs": {part: {target: w}}, "opacity": {part: 0..100}, "bones": {bone: (translate, rotate, scale)},
+     "tints": {role: (hex, amount)}}; empty for an expression with no motion."""
+    if name in _FACES:
+        return _FACES[name]
+    expr = EXPRESSIONS[name]
+    out = {"morphs": {}, "opacity": {}, "bones": {}, "tints": {}}
+    if expr.motion:
+        m, f = motion(expr.motion), frame_of(expr)
+        drop = expr.drop | ALWAYS_DROP
+        for part, tracks in m.morphs.items():
+            if part in FACE_MORPHS:
+                for target, track in tracks.items():
+                    if f"{part}:{target}" not in drop:
+                        w = float(track.value(f))
+                        if w:
+                            out["morphs"].setdefault(part, {})[target] = w
+        for part, track in m.opacity.items():
+            if part in FACE_OPACITY and part not in drop:
+                out["opacity"][part] = float(track.value(f))
+        for bone, bm in m.bones.items():
+            if bone in FACE_BONES and f"bone:{bone}" not in drop:
+                out["bones"][bone] = (list(bm.translate.value(f)) if bm.translate else [0.0, 0.0],
+                                      float(bm.rotate.value(f)) if bm.rotate else 0.0,
+                                      list(bm.scale.value(f)) if bm.scale else [100.0, 100.0])
+        for role, (color, track) in m.tints.items():
+            if role in FACE_TINTS:
+                out["tints"][role] = (color, float(track.value(f)))
+        # the drawn teeth the motion hides here (a mouth pushed aside while thinking would leave them behind)
+        teeth = m.opacity.get("teeth") or m.opacity.get("drawn_teeth")
+        if teeth is not None:
+            out["teeth_hidden"] = 1 - float(teeth.value(f)) / 100
+    _FACES[name] = out
+    return out

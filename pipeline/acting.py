@@ -5,7 +5,8 @@ The character speaks the bot's lines and listens to the user's. Tags in a line's
 acting by hand and are not spoken: [기쁨], [슬픔 0.6], [생각], [시선:아래], [끄덕], [윙크]... (TAGS).
 
 Layers, added up per channel (face_channels.py), each from its own rules (docs/face-acting.md):
-  emotion  a pose per sentence (EMOTIONS x intensity), in a little before the words, settling if held long
+  emotion  an expression per sentence (expressions.py: the emotion motions' faces x intensity), in a little
+           before the words, settling if held long
   gaze     at the listener by default; away before a long or thoughtful answer and now and then between
            phrases; back to the listener to hand over the turn; small saccades all the time
   blink    every few seconds, with the big gaze shifts and at sentence ends
@@ -20,6 +21,7 @@ import re
 from dataclasses import dataclass, field
 
 import face_channels as fc
+from expressions import EXPRESSIONS
 
 FPS = 30
 SYLLABLE = 1 / 7.0       # s per spoken syllable (Korean speech: ~7 syllables a second)
@@ -35,33 +37,8 @@ LID_FOLLOW = (0.3, 0.15)    # upper lids down per look down, eyes wider per look
 START_REST = 0.4        # s of rest face before the first line
 END_REST = 0.8           # s after the last line
 
-EMOTIONS = {  # name -> channel pose at full intensity (face_channels.CHANNELS)
-    "neutral": {},
-    "calm": {"smile": 0.35, "cheek_raise": 0.2, "lid_heavy": 0.08},
-    "joy": {"smile": 0.75, "cheek_raise": 0.6, "brow_raise": 0.3, "mouth_open": 0.1, "eye_smile": 0.1},
-    # a laugh narrows the eyes; they close into "^ ^" only in the bursts of laughter (LAUGHTER)
-    "laugh": {"smile": 1.0, "eye_smile": 0.25, "cheek_raise": 1.0, "mouth_open": 0.3, "head_tilt": 0.3},
-    "sad": {"mouth_sad": 0.6, "lid_sad": 0.7, "brow_sad": 1.0, "gaze_y": 0.35, "head_nod": 0.3, "teary": 0.35},
-    "angry": {"lid_angry": 0.8, "brow_angry": 1.0, "frown": 0.6, "pupil_size": -0.35, "flush_red": 0.3},
-    "surprise": {"eyes_wide": 0.9, "brow_raise": 1.0, "mouth_o": 0.5, "pupil_size": -0.5},
-    "fear": {"eyes_wide": 0.7, "brow_sad": 0.8, "pupil_size": -0.7, "mouth_sad": 0.3, "grimace": 0.2},
-    "shy": {"blush": 0.8, "smile": 0.25, "smile_L": 0.2, "gaze_y": 0.5, "gaze_x": 0.35, "head_tilt": 0.3, "head_nod": 0.25,
-            "lid_heavy": 0.12},
-    "love": {"smile": 0.6, "blush": 1.0, "teary": 0.5, "head_tilt": 0.4, "pupil_size": 0.4, "cheek_raise": 0.5},
-    "think": {"gaze_y": -0.7, "gaze_x": 0.6, "brow_quirk": 0.6, "pout": 0.3, "head_tilt": -0.3, "squint_L": 0.35},
-    "curious": {"brow_raise": 0.5, "head_tilt": 0.45, "eyes_wide": 0.25},
-    "worry": {"brow_sad": 0.7, "lid_sad": 0.3, "mouth_sad": 0.3},
-    # playful, not sulky: the one-sided smirk of motions.tease (it hides the drawn teeth; a one-sided
-    # smile pulls the mouth away from them), one brow up, the other eye a little narrow, the head cocked
-    "tease": {"smirk": 0.8, "brow_raise_L": 0.6, "squint_L": 0.25, "head_tilt": 0.35, "blush": 0.3},
-    "sulky": {"lid_sulky": 0.7, "pout": 0.6, "brow_low": 0.5, "gaze_x": -0.5},
-    "tired": {"lid_heavy": 0.6, "pout": 0.4, "gaze_y": 0.3},
-    "proud": {"smile": 0.6, "lid_sulky": 0.25, "head_nod": -0.5, "cheek_raise": 0.4},
-}
-LABELS = {"neutral": "평온", "calm": "잔잔함", "joy": "기쁨", "laugh": "웃음", "sad": "슬픔", "angry": "화남",
-          "surprise": "놀람", "fear": "두려움", "shy": "부끄러움", "love": "애정", "think": "생각",
-          "curious": "궁금함", "worry": "걱정", "tease": "장난", "sulky": "시무룩", "tired": "피곤함",
-          "proud": "뿌듯함"}
+# emotions are the expressions of expressions.py: the faces of the emotion motions, extended where they lack
+LABELS = {name: e.label for name, e in EXPRESSIONS.items()}
 TAG_EMOTIONS = {v: k for k, v in LABELS.items()} | {"미소": "joy", "행복": "joy", "궁금": "curious",
                                                     "짜증": "sulky", "당황": "surprise", "민망": "shy"}
 
@@ -82,6 +59,7 @@ KEYWORDS = {
     "tease": ["메롱", "에이~", "놀리", "장난", "흥흥"],
     "sulky": ["흥", "치,", "몰라", "됐어", "삐졌"],
     "tired": ["피곤", "졸려", "졸리", "지쳐", "하암", "힘이 없"],
+    "bored": ["지루", "심심", "재미없"],
     "proud": ["해냈", "역시", "당연하지", "자랑"],
     "calm": ["괜찮아", "천천히", "그렇구나", "그래", "응"],
 }
@@ -362,11 +340,8 @@ def direct(s, rng, accent, head, look, gaze_shifts):
 
 
 def blend(mix, intensity):
-    pose = {}
-    for emotion, w in mix.items():
-        for ch, v in EMOTIONS[emotion].items():
-            pose[ch] = pose.get(ch, 0.0) + v * w * intensity
-    return pose
+    """The pose of a mix of emotions: each its expression's weight (face_channels "expr:<name>")."""
+    return {fc.EXPR + emotion: w * intensity for emotion, w in mix.items() if emotion != "neutral"}
 
 
 def perform(script):

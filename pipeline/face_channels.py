@@ -84,8 +84,11 @@ BY_NAME = {c.name: c for c in CHANNELS}
 MOUTH_TARGETS = {"mouth_open": "open", "mouth_oh": "oh", "mouth_e": "e", "mouth_o": "o", "smile": "smile",
                  "smile_L": "smile_L", "smile_R": "smile_R",
                  "frown": "frown", "mouth_sad": "sad", "smirk": "smirk", "grimace": "grimace", "pout": "bored"}
-SHUT = {"frown", "mouth_sad", "smirk", "pout", "mouth_o"}  # the drawn upper teeth hide (motions.fade_out)
-OPENING = {"mouth_open", "mouth_oh", "mouth_e", "mouth_o", "smile", "smile_L", "smile_R", "grimace"}
+# mouth shapes (auto_rig.MOUTH_SHAPES) that stay shut: the drawn upper teeth hide (motions.fade_out); a
+# face's crying mouth is a frown over drawn teeth (and opens on faces without them, which have none to hide)
+SHUT_SHAPES = {"frown", "sad", "smirk", "bored", "o", "cry"}
+OPEN_SHAPES = {"open", "oh", "e", "o", "smile", "smile_L", "smile_R", "grimace", "yawn", "scream", "wobble"}
+EXPR = "expr:"  # a pose key "expr:<name>": an expression's weight (expressions.py)
 LID_TARGETS = {"lid_heavy": "heavy", "lid_angry": "angry", "lid_sad": "sad", "lid_sulky": "sulky"}
 BROW_TARGETS = {"brow_raise": "raise", "brow_low": "low", "brow_angry": "angry", "brow_sad": "sad",
                 "brow_quirk": "quirk", "brow_raise_L": "raise_L", "brow_raise_R": "raise_R"}
@@ -113,10 +116,19 @@ class Controls:
 
 
 def controls(pose):
-    """The rig controls of a pose {channel: value} (missing channels are at rest, 0)."""
-    v = {c.name: max(c.lo, min(c.hi, float(pose.get(c.name, 0.0)))) for c in CHANNELS}
-    unknown = set(pose) - set(BY_NAME)
+    """The rig controls of a pose {channel: value} (missing channels are at rest, 0). "expr:<name>": w
+    mixes in an expression (expressions.py): w x the face of its emotion motion, and its extra channels."""
+    import expressions
+    exprs = {k[len(EXPR):]: float(w) for k, w in pose.items() if k.startswith(EXPR) and w}
+    pose = {k: w for k, w in pose.items() if not k.startswith(EXPR)}
+    unknown = (set(pose) - set(BY_NAME)) | (set(exprs) - set(expressions.EXPRESSIONS))
     assert not unknown, f"unknown channels: {sorted(unknown)}"
+    pose = dict(pose)
+    for name, w in exprs.items():
+        for ch, x in expressions.EXPRESSIONS[name].extra.items():
+            pose[ch] = pose.get(ch, 0.0) + x * w
+    faces = [(expressions.face(name), w * expressions.EXPRESSIONS[name].weight) for name, w in exprs.items()]
+    v = {c.name: max(c.lo, min(c.hi, float(pose.get(c.name, 0.0)))) for c in CHANNELS}
     c = Controls()
 
     # gaze and head
@@ -177,21 +189,27 @@ def controls(pose):
 
     # mouth: shapes mix, their weights adding up to MOUTH_MAX at most (a smile and a spoken "e" on top
     # of it would push the lips and the tongue past any drawn shape); the inside darkens as it opens
-    mouth = {ch: v[ch] for ch in MOUTH_TARGETS}
+    mouth = {}  # target -> weight: the channels' and the expressions' motion mouths
+    for ch, target in MOUTH_TARGETS.items():
+        mouth[target] = mouth.get(target, 0.0) + v[ch]
+    for f, w in faces:
+        for target, x in f["morphs"].get("mouth", {}).items():
+            mouth[target] = mouth.get(target, 0.0) + x * w
     total = sum(mouth.values())
     if total > MOUTH_MAX:
-        mouth = {ch: w * MOUTH_MAX / total for ch, w in mouth.items()}
-    for ch, target in MOUTH_TARGETS.items():
-        c.morph("mouth", target, mouth[ch])
+        mouth = {t: w * MOUTH_MAX / total for t, w in mouth.items()}
+    for target, w in mouth.items():
+        c.morph("mouth", target, w)
         # the tongue takes the mouth's shapes (morph_follow), and its own when stuck out: a part with
         # tracks of its own follows no other, so it gets the mouth's weights too
-        c.morph("tongue", target, mouth[ch])
+        c.morph("tongue", target, w)
     c.morph("tongue", "out", v["tongue_out"])
-    opening = min(1.0, sum(mouth[ch] for ch in OPENING))
+    opening = min(1.0, sum(w for t, w in mouth.items() if t in OPEN_SHAPES))
     if opening:
         c.tints["mouth"] = (MOUTH_INNER, MOUTH_OPENING * opening)
     # the drawn upper teeth hide on a shut mouth, all at once: half see-through teeth look broken
-    shut = sum(mouth[ch] for ch in SHUT) + v["tongue_out"]  # teeth hidden while the tongue is out, not popping back
+    shut = sum(w for t, w in mouth.items() if t in SHUT_SHAPES) + v["tongue_out"]  # hidden while the tongue is out
+    shut += sum(f.get("teeth_hidden", 0.0) * w for f, w in faces)  # and where the expression's motion hides them
     u = min(1.0, max(0.0, (shut - TEETH_HIDE[0]) / (TEETH_HIDE[1] - TEETH_HIDE[0])))
     c.opacity["drawn_teeth"] = 100 * (1 - u * u * (3 - 2 * u))
 
@@ -202,7 +220,29 @@ def controls(pose):
     if v["flush_red"]:
         c.tints["skin"] = (ANGER_RED, 0.35 * v["flush_red"])
         c.tints["skin_shade"] = (ANGER_RED, 0.3 * v["flush_red"])
+
+    # the expressions' motion faces, weighted (the mouth is in above)
+    shown = {}  # part -> opacity change from rest
+    for f, w in faces:
+        for part, targets in f["morphs"].items():
+            if part != "mouth":
+                for target, x in targets.items():
+                    c.morph(part, target, x * w)
+        for bone, (t, r, s) in f["bones"].items():
+            c.bone(bone, translate=(t[0] * w, t[1] * w), rotate=r * w,
+                   scale=(100 + (s[0] - 100) * w, 100 + (s[1] - 100) * w))
+        for role, (color, amount) in f["tints"].items():
+            had = c.tints.get(role, (color, 0.0))
+            c.tints[role] = (had[0], had[1] + amount * w)
+        for part, o in f["opacity"].items():
+            shown[part] = shown.get(part, 0.0) + (o - rest_opacity(part)) * w
+    for part, d in shown.items():
+        c.opacity[part] = max(0.0, min(100.0, c.opacity.get(part, rest_opacity(part)) + d))
     return c
+
+
+def rest_opacity(part):
+    return 100 if part in VISIBLE_AT_REST else 0
 
 
 # parts shown at rest (their opacity track rests at 100); every other opacity rests at 0

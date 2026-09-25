@@ -51,9 +51,11 @@
 
 ## 얼굴 연기(액팅)
 
-얼굴 채널·연기자(`pipeline/face_channels.py`, `pipeline/acting.py`)와 스튜디오 액팅 탭을 고치기 전에
-`docs/face-acting.md`를 읽는다. 자주 틀린 규칙:
+얼굴 채널·표정·연기자(`pipeline/face_channels.py`, `pipeline/expressions.py`, `pipeline/acting.py`)와 스튜디오
+액팅 탭을 고치기 전에 `docs/face-acting.md`를 읽는다. 자주 틀린 규칙:
 
+- 액팅의 감정 표정은 감정 모션의 얼굴에서 가져온다(`expressions.py`). 새로 그리지 않고, 모션에 없는 것만 채널로 보탠다.
+  모션 표정을 고치면 액팅도 바뀌니 `tools/face_sheet.py --expressions`로 함께 본다.
 - 표정은 말보다 먼저 들어온다. 시선은 기본이 듣는 사람이고, 피했다가 말 차례를 넘길 때 돌아온다.
 - 오래 유지하는 강한 표정(`^ ^` 눈 등)은 짧게 쓰고, 유지 구간은 약하게(가는 눈) 둔다.
 - 층(감정·시선·입…)마다 곡선을 따로 두고 더한다. 한 층의 키가 다른 층의 곡선을 끊지 않게 한다.

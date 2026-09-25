@@ -52,6 +52,47 @@ def render_poses(catalog, head_box, face, poses):
     return out
 
 
+def render_motion_frames(catalog, head_box, face, specs):
+    """[PIL image] of motion frames [(motion name, frame)] of the face, cropped like render_poses."""
+    import expressions
+    from rlottie_python import LottieAnimation
+    _, rig, canvas, _ = catalog_rig.item_rig(catalog, "faceexpression", face, head_box)
+    x0, y0, x1, y1 = rig.geometry["head_box"]
+    box = (int(x0) - PAD, int(y0) - PAD, int(x1) + PAD, int(y1) + PAD)
+    out = []
+    for name, frame in specs:
+        anim = LottieAnimation.from_data(json.dumps(export_lottie(rig, expressions.motion(name), canvas,
+                                                                  catalog_rig.BAKE_STEP)))
+        im = anim.render_pillow_frame(frame_num=frame).convert("RGBA")
+        bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+        bg.alpha_composite(im)
+        crop = bg.crop(box)
+        out.append(crop.resize((int(crop.width * ZOOM), int(crop.height * ZOOM)), Image.LANCZOS))
+    return out
+
+
+def expression_sheet(catalog, head_box, face):
+    """Per expression (expressions.py): its motion at the frame it is taken from, then the expression the
+    actor plays (the face only, extended), side by side."""
+    import expressions
+    names = [n for n in expressions.EXPRESSIONS if n != "neutral"]
+    acted = render_poses(catalog, head_box, face, [{fc.EXPR + n: 1.0} for n in names])
+    specs = [(e.motion, expressions.frame_of(e)) for e in (expressions.EXPRESSIONS[n] for n in names) if e.motion]
+    frames = iter(render_motion_frames(catalog, head_box, face, specs))
+    images, captions = [], []
+    for n, im in zip(names, acted):
+        e = expressions.EXPRESSIONS[n]
+        if e.motion:
+            images.append(next(frames))
+            captions.append(f"모션 {e.motion} {expressions.frame_of(e)}")
+        else:
+            images.append(Image.new("RGBA", im.size, (255, 255, 255, 255)))
+            captions.append("(모션 없음)")
+        images.append(im)
+        captions.append(f"액팅 {e.label}")
+    return sheet(images, captions, columns=8)
+
+
 def sheet(images, captions, columns=8):
     w, h = images[0].size
     rows = (len(images) + columns - 1) // columns
@@ -72,9 +113,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--faces", nargs="+", default=FACES)
     ap.add_argument("--channels", nargs="+")
+    ap.add_argument("--expressions", action="store_true", help="each expression beside the motion frame it is from")
     args = ap.parse_args()
     catalog = Catalog()
     head_box = catalog_rig.reference_head_box(catalog)
+    if args.expressions:
+        OUT.mkdir(parents=True, exist_ok=True)
+        for face in args.faces:
+            path = OUT / f"expressions_{face}.png"
+            expression_sheet(catalog, head_box, face).save(path)
+            print(path, flush=True)
+        return
     channels = [fc.BY_NAME[n] for n in args.channels] if args.channels else fc.CHANNELS
     poses, captions = [{}], ["쉬는 얼굴"]
     for ch in channels:
