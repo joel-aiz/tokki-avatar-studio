@@ -149,3 +149,15 @@ def test_merong_sticks_the_tongue_out_and_a_tease_alone_does_not(item_rigs):
     assert all(perf.pose((b.start + b.end) / 2).get("tongue_out", 0) < 0.05 for b in others)
     c = fc.controls(perf.pose(merong.end))  # the tongue keeps the mouth's shape as it comes out
     assert c.morphs["tongue"]["out"] > 0.9 and c.morphs["tongue"].get("smirk") == c.morphs["mouth"].get("smirk")
+    assert c.opacity["drawn_teeth"] == 0  # hidden the whole time, not popping back as the smirk fades
+
+
+def test_merong_winks_once_and_nothing_else_moves_that_eye():
+    """One gesture for the eyes: no squeeze, no blink and no second [윙크] on the winking eye."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[장난] 메롱. [윙크]"}]})
+    poses = perf.poses()
+    winking = [p for p in poses if p.get("wink", 0) > 0.01]
+    assert winking and max(p["wink"] for p in winking) <= 1.0 + 1e-9  # one wink, not two stacked
+    assert all(p.get(ch, 0) < 0.01 for p in winking for ch in ("blink", "blink_R", "squint_R"))
+    shutting = [p["wink"] for p in poses if 0.05 < p.get("wink", 0) < 0.95]
+    assert len(shutting) <= 3  # quick in and out: a lid half way looks broken

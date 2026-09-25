@@ -191,7 +191,7 @@ def controls(pose):
     if opening:
         c.tints["mouth"] = (MOUTH_INNER, MOUTH_OPENING * opening)
     # the drawn upper teeth hide on a shut mouth, all at once: half see-through teeth look broken
-    shut = sum(mouth[ch] for ch in SHUT)
+    shut = sum(mouth[ch] for ch in SHUT) + v["tongue_out"]  # teeth hidden while the tongue is out, not popping back
     u = min(1.0, max(0.0, (shut - TEETH_HIDE[0]) / (TEETH_HIDE[1] - TEETH_HIDE[0])))
     c.opacity["drawn_teeth"] = 100 * (1 - u * u * (3 - 2 * u))
 

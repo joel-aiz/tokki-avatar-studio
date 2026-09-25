@@ -332,14 +332,22 @@ LOOKS = {"아래": (0.0, 0.7), "위": (0.0, -0.7), "옆": (0.7, 0.1), "왼쪽": 
          "정면": (0.0, 0.0)}
 
 
+WINK_SHUT, WINK_OPEN = 0.04, 0.07  # s the wink takes to shut and to open: a frame or two (a lid half way looks broken)
+
+
+def wink(accent, head, at, hold):
+    """The "^" wink (motions.wink) from `at` for `hold` s, with a grin and the head toward the winking eye."""
+    accent.pulse("wink", at, [(0.0, 0.0), (WINK_SHUT, 1.0), (WINK_SHUT + hold, 1.0), (WINK_SHUT + hold + WINK_OPEN, 0.0)])
+    accent.pulse("smile", at, [(-0.1, 0.0), (0.15, 0.5), (hold, 0.5), (hold + 0.35, 0.0)])
+    head.pulse("head_tilt", at, [(-0.15, 0.0), (0.2, 0.5), (hold, 0.5), (hold + 0.45, 0.0)])
+
+
 def direct(s, rng, accent, head, look, gaze_shifts):
     """The direction tags of a sentence (not emotions): [윙크] [끄덕] [갸웃] [시선:아래|위|옆|왼쪽|오른쪽]."""
     for tag in s.tags:
         name, *arg = tag.replace(":", " ").split()
-        if name == "윙크":  # at the end of the sentence: the "^" wink (motions.wink), a grin, the head toward it
-            accent.pulse("wink", s.stop, [(-0.1, 0.0), (0.08, 1.0), (0.6, 1.0), (0.8, 0.0)])
-            accent.pulse("smile", s.stop, [(-0.15, 0.0), (0.1, 0.5), (0.6, 0.5), (0.9, 0.0)])
-            head.pulse("head_tilt", s.stop, [(-0.2, 0.0), (0.15, 0.5), (0.6, 0.5), (1.0, 0.0)])
+        if name == "윙크":  # at the end of the sentence
+            wink(accent, head, s.stop, 0.55)
         elif name == "끄덕":
             head.pulse("head_nod", s.start, [(0.0, 0.0), (0.15, 0.7), (0.35, 0.1), (0.5, 0.6), (0.75, 0.0)])
         elif name == "갸웃":
@@ -450,11 +458,12 @@ def perform(script):
                 gaze.pulse("gaze_x", s.stop, [(0.0, 0.0), (0.12, 0.3 * side), (pause, 0.3 * side), (pause + 0.15, 0.0)])
             if any(w in s.text for w in LAUGHTER):  # a burst of laughter: "^ ^" for a moment
                 accent.pulse("eye_smile", s.start, [(-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)])
-            if any(w in s.text for w in RASPBERRY):  # "메롱": out comes the tongue, the eyes squeeze, the head cocks
+            if any(w in s.text for w in RASPBERRY):  # "메롱": out comes the tongue with a wink, the head toward it
                 held = s.stop - s.start + 0.6
-                for layer, ch, v in ((accent, "tongue_out", 1.0), (accent, "squint_L", 0.35), (accent, "squint_R", 0.35),
-                                     (head, "head_tilt", -0.5)):
-                    layer.pulse(ch, s.start, [(-0.05, 0.0), (0.15, v), (held, v), (held + 0.3, 0.0)])
+                accent.pulse("tongue_out", s.start, [(-0.05, 0.0), (0.15, 1.0), (held, 1.0), (held + 0.3, 0.0)])
+                # one gesture for the eyes (a squeeze of both and a wink on top fought over the same eye)
+                wink(accent, head, s.start + 0.1, held - 0.1)
+                s.tags = [tag for tag in s.tags if tag != "윙크"]  # it winks already
                 for ch in MOUTH_CHANNELS:  # the lips stay still around the tongue (no syllables)
                     mouth.keys[ch] = [(t, v) for t, v in mouth.keys.get(ch, []) if not s.start - 0.01 < t < s.stop + 0.1]
                     mouth.add(ch, s.start, 0.0)
@@ -493,6 +502,8 @@ def perform(script):
     last = -9.0
     for at in sorted(wanted):
         if at - last < 0.8 or at > duration - 0.3:
+            continue
+        if any(accent.value("wink", at + dt) > 0.01 for dt in (0.0, 0.1, 0.2)):  # not over a wink's lid
             continue
         for dt, v in ((0, 0.0), (0.05, 0.5), (0.09, 1.0), (0.14, 0.5), (0.2, 0.0)):
             blinks.add("blink", at + dt, v)
