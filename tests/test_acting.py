@@ -173,6 +173,25 @@ def test_the_stuck_out_tongue_keeps_its_size(item_rigs):
     assert widths and max(widths) - min(widths) < 0.5, (min(widths), max(widths))
 
 
+def test_merong_plays_one_thing_after_another_with_the_mouth_still():
+    """Tongue out, then the wink; the eye opens, then the tongue goes in; the next words' face only after.
+    Meanwhile the mouth keeps its shape (no syllables, no wink grin)."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[장난] 에이~ 메롱."},  # the tease face already on
+                                     {"speaker": "bot", "text": "[걱정] 괜찮아?"}]})
+    poses = perf.poses()
+    t = lambda k: k / acting.FPS
+    first = lambda ch, cond: next(t(k) for k, p in enumerate(poses) if cond(p.get(ch, 0.0)))
+    last = lambda ch: max(t(k) for k, p in enumerate(poses) if p.get(ch, 0.0) > 0.5)
+    assert first("tongue_out", lambda v: v > 0.9) < first("wink", lambda v: v > 0.9)
+    assert last("wink") < last("tongue_out")
+    tongue_in = max(t(k) for k, p in enumerate(poses) if p.get("tongue_out", 0) > 0.01)
+    assert first(fc.EXPR + "worry", lambda v: v > 0.01) >= tongue_in - 0.05
+    out = [p for p in poses if p.get("tongue_out", 0) > 0.99]
+    mouths = [fc.controls(p).morphs["mouth"] for p in out]
+    for m in mouths:
+        assert set(m) == set(mouths[0]) and all(abs(m[k] - mouths[0][k]) < 0.01 for k in m), m
+
+
 def test_merong_winks_once_and_nothing_else_moves_that_eye():
     """One gesture for the eyes: no squeeze, no blink and no second [윙크] on the winking eye."""
     perf = acting.perform({"lines": [{"speaker": "bot", "text": "[장난] 메롱. [윙크]"}]})

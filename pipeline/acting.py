@@ -313,11 +313,29 @@ LOOKS = {"아래": (0.0, 0.7), "위": (0.0, -0.7), "옆": (0.7, 0.1), "왼쪽": 
 WINK_SHUT, WINK_OPEN = 0.04, 0.07  # s the wink takes to shut and to open: a frame or two (a lid half way looks broken)
 
 
-def wink(accent, head, at, hold):
+def wink(accent, head, at, hold, grin=True):
     """The "^" wink (motions.wink) from `at` for `hold` s, with a grin and the head toward the winking eye."""
     accent.pulse("wink", at, [(0.0, 0.0), (WINK_SHUT, 1.0), (WINK_SHUT + hold, 1.0), (WINK_SHUT + hold + WINK_OPEN, 0.0)])
-    accent.pulse("smile", at, [(-0.1, 0.0), (0.15, 0.5), (hold, 0.5), (hold + 0.35, 0.0)])
+    if grin:
+        accent.pulse("smile", at, [(-0.1, 0.0), (0.15, 0.5), (hold, 0.5), (hold + 0.35, 0.0)])
     head.pulse("head_tilt", at, [(-0.15, 0.0), (0.2, 0.5), (hold, 0.5), (hold + 0.45, 0.0)])
+
+
+# "메롱" as an actor plays it, one thing after another rather than all at once (s from the word's start):
+# the tongue comes out, then the wink and the head's tilt, all held still; the eye opens, then the tongue
+# goes back in; only then the next words and their face. The mouth keeps its shape the whole time.
+RASPBERRY_TIMES = {"out": 0.18, "wink": 0.3, "hold": 1.3, "open_before_in": 0.2, "in": 0.25}
+
+
+def raspberry(s, accent, head):
+    """Play "메롱" from the sentence's start; returns when the tongue is back in."""
+    r = RASPBERRY_TIMES
+    held = max(r["hold"], s.stop - s.start + 0.4)  # the tongue out from r["out"] to held
+    accent.pulse("tongue_out", s.start, [(-0.02, 0.0), (r["out"], 1.0), (held, 1.0), (held + r["in"], 0.0)])
+    wink_hold = held - r["open_before_in"] - r["wink"] - WINK_SHUT - WINK_OPEN
+    wink(accent, head, s.start + r["wink"], wink_hold, grin=False)  # the mouth is busy with the tongue
+    s.tags = [tag for tag in s.tags if tag != "윙크"]  # it winks already
+    return s.start + held + r["in"]
 
 
 def direct(s, rng, accent, head, look, gaze_shifts):
@@ -401,6 +419,18 @@ def perform(script):
             emotion_to(blend(s.emotion, s.intensity), t - LEAD)
             sylls, s.stop = syllable_mouths(s.text, t)
             s.syllables = sylls
+            merong = any(w in s.text for w in RASPBERRY)
+            if merong:  # one gesture, held still: nothing else of the face moves meanwhile (RASPBERRY_TIMES)
+                sylls = []
+                end = raspberry(s, accent, head)
+                for ch in MOUTH_CHANNELS:
+                    mouth.add(ch, s.start, 0.0)
+                    mouth.add(ch, end, 0.0)
+                beats.append(Beat("bot", s.text + s.end, s.start, s.stop, max(s.emotion, key=s.emotion.get),
+                                  round(s.intensity, 2)))
+                sentence_ends.append(end)
+                t = end + LEAD + EASE_IN  # the next face starts changing once the tongue is back in
+                continue
             # the mouth: each syllable opens to its vowel, lips shut on ㅁㅂㅍ, closed at the end
             for ch in MOUTH_CHANNELS:  # shut until the first syllable (not opening across the pause before)
                 mouth.add(ch, s.start, 0.0)
@@ -433,16 +463,6 @@ def perform(script):
                 gaze.pulse("gaze_x", s.stop, [(0.0, 0.0), (0.12, 0.3 * side), (pause, 0.3 * side), (pause + 0.15, 0.0)])
             if any(w in s.text for w in LAUGHTER):  # a burst of laughter: "^ ^" for a moment
                 accent.pulse("eye_smile", s.start, [(-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)])
-            if any(w in s.text for w in RASPBERRY):  # "메롱": out comes the tongue with a wink, the head toward it
-                held = s.stop - s.start + 0.6
-                accent.pulse("tongue_out", s.start, [(-0.05, 0.0), (0.15, 1.0), (held, 1.0), (held + 0.3, 0.0)])
-                # one gesture for the eyes (a squeeze of both and a wink on top fought over the same eye)
-                wink(accent, head, s.start + 0.1, held - 0.1)
-                s.tags = [tag for tag in s.tags if tag != "윙크"]  # it winks already
-                for ch in MOUTH_CHANNELS:  # the lips stay still around the tongue (no syllables)
-                    mouth.keys[ch] = [(t, v) for t, v in mouth.keys.get(ch, []) if not s.start - 0.01 < t < s.stop + 0.1]
-                    mouth.add(ch, s.start, 0.0)
-                    mouth.add(ch, s.stop + 0.1, 0.0)
             direct(s, rng, accent, head, look, gaze_shifts)
             sentence_ends.append(s.stop + 0.05)
             t = s.stop + pause

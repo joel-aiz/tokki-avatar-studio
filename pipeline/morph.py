@@ -175,7 +175,7 @@ def tongue_points(paths, shape):
     return lower + upper[::-1]
 
 
-TONGUE_OUT = (0.5, 0.95)  # the stuck-out tongue's half width and length below the lips, x the mouth's half width
+TONGUE_OUT = (0.62, 0.95)  # the stuck-out tongue's half width and length below the lips, x the mouth's half width
 
 
 def tongue_out_points(paths):
