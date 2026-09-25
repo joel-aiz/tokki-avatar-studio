@@ -16,12 +16,14 @@ Randomness (blinks, saccades) is seeded by the script's text: the same script ac
 """
 import bisect
 import hashlib
+import math
 import random
 import re
 from dataclasses import dataclass, field, replace
 
 import face_channels as fc
 from expressions import EXPRESSIONS
+from expressions import motion as EXPRESSIONS_MOTION
 
 FPS = 30
 SYLLABLE = 1 / 7.0       # s per spoken syllable (Korean speech: ~7 syllables a second)
@@ -295,10 +297,46 @@ class Performance:
     duration: float
     layers: dict          # layer name -> Curves
     beats: list           # [Beat]
+    gestures: list = field(default_factory=list)  # [(start s, motion name)]: body gestures (GESTURE_TAGS)
+
+    def bodies(self, fps=FPS, motion_type="human"):
+        """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body")
+        and the gestures' arm and body tracks, sampled from their motions (a special item's version of them)."""
+        import motion_types
+        body = self.layers["body"]
+        frames = int(round(self.duration * fps)) + 1
+        out = [{} for _ in range(frames)]
+
+        def add(k, bone, t=(0.0, 0.0), r=0.0, s=(100.0, 100.0)):
+            got = out[k].get(bone, ([0.0, 0.0], 0.0, [100.0, 100.0]))
+            out[k][bone] = ([got[0][0] + t[0], got[0][1] + t[1]], got[1] + r,
+                            [got[2][0] * s[0] / 100, got[2][1] * s[1] / 100])
+        phase = 0.0
+        for k in range(frames):  # breathing: its pace changes with the feeling, so its phase adds up
+            t = k / fps
+            phase += 2 * math.pi / (fps * max(0.5, body.value("breath", t)))
+            ends = min(1.0, t / BREATH_EASE, (self.duration - t) / BREATH_EASE)
+            grow = body.value("breath_depth", t) * (1 - math.cos(phase)) / 2 * max(0.0, ends)
+            lean = 100 + LEAN * body.value("lean", t)
+            add(k, "root", s=(lean, lean + grow))
+        for start, name in self.gestures:
+            m = motion_types.variant(EXPRESSIONS_MOTION(name), motion_type)
+            k0 = int(round(start * fps))
+            for bone, bm in m.bones.items():
+                if not GESTURE_BONE.match(bone):
+                    continue
+                for f in range(m.frames + 1):
+                    if 0 <= k0 + f < frames:
+                        add(k0 + f, bone, t=list(bm.translate.value(f)) if bm.translate else (0.0, 0.0),
+                            r=float(bm.rotate.value(f)) if bm.rotate else 0.0,
+                            s=list(bm.scale.value(f)) if bm.scale else (100.0, 100.0))
+        return out
 
     def pose(self, t):
         pose = {}
-        for curves in self.layers.values():
+        for name, curves in self.layers.items():
+            if name == "body":  # bones, not face channels (bodies)
+                continue
             for ch in curves.channels():
                 pose[ch] = pose.get(ch, 0.0) + curves.value(ch, t)
         # the face follows the eyes a moment later: the head turns and bows a little after them, the
@@ -411,36 +449,58 @@ class Behavior:
     head: float = 1.0                # nods and tilts
     tremble: float = 0.0             # the head trembling while speaking (tilt)
     bob: float = 0.0                 # the head bobbing with the words (nod)
+    breath: float = 3.0              # s a breath takes (excited or scared: quick; calm, sad, tired: slow)
+    breath_depth: float = 1.2        # % the body grows with it (motions.idle: 1.5)
+    lean: float = 0.0                # toward the listener (+: interest, anger) or away (-: fear, surprise, sulking)
 
 
 BEHAVIORS = {
     "neutral": Behavior(),
-    "calm": Behavior(blink_every=(3.0, 5.5), speed=0.95, head=0.9),
-    "joy": Behavior(speed=1.1, mouth=1.15, head=1.3, bob=0.12, look_away=0.3),
-    "laugh": Behavior(speed=1.15, mouth=1.2, head=1.4, bob=0.2, look_away=0.3),
+    "calm": Behavior(blink_every=(3.0, 5.5), speed=0.95, head=0.9, breath=3.6),
+    "joy": Behavior(speed=1.1, mouth=1.15, head=1.3, bob=0.12, look_away=0.3, breath=2.2, breath_depth=1.5, lean=0.3),
+    "laugh": Behavior(speed=1.15, mouth=1.2, head=1.4, bob=0.2, look_away=0.3, breath=1.8, breath_depth=1.8, lean=0.2),
     "sad": Behavior(blink_every=(4.0, 7.0), blink_len=1.8, dart_every=(1.0, 2.0), dart_size=0.6, look_away=0.6,
-                    look_to=(0.15, 0.5), speed=0.8, mouth=0.75, pause=1.5, head=0.5),
+                    look_to=(0.15, 0.5), speed=0.8, mouth=0.75, pause=1.5, head=0.5, breath=4.0, breath_depth=1.8,
+                    lean=-0.4),
     "angry": Behavior(blink_every=(6.0, 9.0), dart_every=(1.2, 2.4), dart_size=0.4, look_away=0.05, speed=1.1,
-                      mouth=1.1, pause=0.8, head=1.2, tremble=0.05),
-    "surprise": Behavior(blink_every=(3.5, 6.0), dart_size=0.5, look_away=0.1, speed=1.15, mouth=1.1, head=1.1),
+                      mouth=1.1, pause=0.8, head=1.2, tremble=0.05, breath=1.8, breath_depth=1.6, lean=0.6),
+    "surprise": Behavior(blink_every=(3.5, 6.0), dart_size=0.5, look_away=0.1, speed=1.15, mouth=1.1, head=1.1,
+                         breath=2.0, lean=-0.6),
     "fear": Behavior(blink_every=(0.8, 1.5), dart_every=(0.25, 0.55), dart_size=1.8, look_away=0.7, look_to=(0.55, 0.0),
-                     speed=1.05, mouth=0.85, pause=1.2, head=0.6, tremble=0.07),
-    "shy": Behavior(blink_every=(1.2, 2.4), look_away=0.8, look_to=(0.4, 0.45), speed=0.9, mouth=0.8, head=0.8),
-    "love": Behavior(blink_every=(3.0, 5.0), blink_len=1.3, dart_size=0.5, look_away=0.15, speed=0.9, head=0.9),
+                     speed=1.05, mouth=0.85, pause=1.2, head=0.6, tremble=0.07, breath=1.3, breath_depth=0.8, lean=-0.8),
+    "shy": Behavior(blink_every=(1.2, 2.4), look_away=0.8, look_to=(0.4, 0.45), speed=0.9, mouth=0.8, head=0.8,
+                    breath=2.6, lean=-0.3),
+    "love": Behavior(blink_every=(3.0, 5.0), blink_len=1.3, dart_size=0.5, look_away=0.15, speed=0.9, head=0.9,
+                     breath=3.2, breath_depth=1.4, lean=0.4),
     "think": Behavior(blink_every=(4.0, 6.0), dart_every=(0.8, 1.6), look_away=0.9, look_to=(0.5, -0.5), speed=0.85,
-                      pause=1.4),
-    "curious": Behavior(look_away=0.2, head=1.2, speed=1.05),
+                      pause=1.4, breath=3.4),
+    "curious": Behavior(look_away=0.2, head=1.2, speed=1.05, lean=0.6),
     "worry": Behavior(blink_every=(1.5, 2.6), dart_every=(0.4, 0.8), dart_size=1.3, look_away=0.5, speed=0.95,
-                      mouth=0.85, pause=1.2),
-    "tease": Behavior(head=1.3, look_away=0.3, dart_size=0.8),
+                      mouth=0.85, pause=1.2, breath=2.0, lean=-0.2),
+    "tease": Behavior(head=1.3, look_away=0.3, dart_size=0.8, lean=0.3),
     "sulky": Behavior(blink_every=(3.0, 5.0), blink_len=1.3, look_away=0.8, look_to=(0.6, 0.1), speed=0.9, mouth=0.8,
-                      head=0.6),
+                      head=0.6, breath=3.2, breath_depth=1.5, lean=-0.4),
     "tired": Behavior(blink_every=(2.0, 3.5), blink_len=2.2, dart_every=(1.4, 2.6), dart_size=0.5, look_away=0.4,
-                      look_to=(0.2, 0.35), speed=0.75, mouth=0.7, pause=1.6, head=0.5),
+                      look_to=(0.2, 0.35), speed=0.75, mouth=0.7, pause=1.6, head=0.5, breath=4.2, breath_depth=2.0,
+                      lean=-0.4),
     "bored": Behavior(blink_every=(3.0, 5.0), blink_len=1.6, dart_every=(1.5, 3.0), dart_size=0.4, look_away=0.7,
-                      look_to=(0.5, 0.1), speed=0.8, mouth=0.7, pause=1.5, head=0.5),
-    "proud": Behavior(head=1.2, look_away=0.1),
+                      look_to=(0.5, 0.1), speed=0.8, mouth=0.7, pause=1.5, head=0.5, breath=4.0, breath_depth=1.8,
+                      lean=-0.3),
+    "proud": Behavior(head=1.2, look_away=0.1, breath=2.8, breath_depth=1.6, lean=-0.2),
 }
+
+# body gestures: the emotion motions' arms and body (their own tracks, rest to rest, so they join the acting
+# anywhere), played at a moment of the script; the face and the head stay the actor's. Once a line.
+GESTURE_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$|root$|tail\d$|headitem$")
+GESTURE_TAGS = {"손흔들기": "wave", "턱괴기": "think", "깡충": "hop", "팔올림": "surprised", "주먹": "angry",
+                "움츠림": "scared"}
+GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", "또 봐", "또봐", "바이바이"),
+                 "hop": ("야호", "만세", "신난다", "신나!")}
+GESTURE_FEELINGS = {"think": ("think", 0.7), "surprise": ("surprised", 0.75), "fear": ("scared", 0.75),
+                    "angry": ("angry", 0.75)}  # a feeling this strong shows in the body too
+GESTURE_LEAD = 0.2  # s the body moves before the words
+LEAN = 1.5          # % the body grows toward the listener at full lean (away: smaller)
+BREATH_EASE = 0.6   # s the breath takes to start and to settle at the ends
 
 
 def behavior(mix, intensity):
@@ -470,6 +530,11 @@ def perform(script):
     names = ("emotion", "accent", "gaze", "look", "blink", "mouth", "head", "saccade")
     layers = {name: Curves() for name in names}
     emo, accent, gaze, look, blinks, mouth, head, sacc = (layers[n] for n in names)
+    body = Curves()  # the breath and the lean (Performance.bodies: bones, not face channels)
+    rest = BEHAVIORS["neutral"]
+    for ch, v in (("breath", rest.breath), ("breath_depth", rest.breath_depth), ("lean", 0.0)):
+        body.add(ch, 0.0, v)
+    gestures = []  # [(start s, motion name)]
     beats = []
     t = START_REST
     targets = []  # [(time, emotion pose)]: laid out as curves once all times are known
@@ -479,14 +544,29 @@ def perform(script):
     sentence_ends = []
     feeling = [None]  # the strongest emotion of the last sentence: a change of it is an onset
     marked = [None]   # the line a comic mark popped on (one a line at most)
+    gestured = [None]  # the line a gesture played on (one a line at most)
     line_no = 0
 
     def emotion_to(pose, at):
         targets.append((max(at, 0.0), pose))
 
     def mood_from(mix, intensity, at):
+        was = moods[-1][1]
         moods.append((max(at, 0.0), behavior(mix, intensity)))
-        return moods[-1][1]
+        now = moods[-1][1]
+        for ch in ("breath", "breath_depth", "lean"):  # the body eases into the feeling as the face does
+            body.add(ch, max(at, 0.0), getattr(was, ch))
+            body.add(ch, max(at, 0.0) + EASE_IN + 0.3, getattr(now, ch))
+        return now
+
+    def gesture(name, at):
+        """The body gesture of a motion from `at`, once a line and never over another (they start and end at
+        rest, so one after another join up)."""
+        if gestured[0] == line_no or (gestures and at < gestures[-1][0] + EXPRESSIONS_MOTION(gestures[-1][1]).frames
+                                       / FPS + 0.2):
+            return
+        gestured[0] = line_no
+        gestures.append((max(at, 0.0), name))
 
     def onset(mix, intensity, at):
         """A new feeling comes on with the eyes and the head together: a blink as the face changes and the
@@ -562,6 +642,14 @@ def perform(script):
             if came_on:  # with the face at its fullest
                 mark(s.emotion, s.intensity, t + 0.05, s.stop + 0.3)
             merong = any(w in s.text for w in RASPBERRY)
+            # a body gesture: asked for by a tag, by a word (a greeting waves), or by a strong new feeling
+            asked = [GESTURE_TAGS[tag] for tag in s.tags if tag in GESTURE_TAGS]
+            worded = [g for g, words in GESTURE_WORDS.items() if any(w in s.text for w in words)]
+            top = max(s.emotion, key=s.emotion.get)
+            felt = [GESTURE_FEELINGS[top][0]] if came_on and top in GESTURE_FEELINGS and \
+                s.intensity >= GESTURE_FEELINGS[top][1] else []
+            for g in (asked + worded + felt)[:1] if not merong else ():
+                gesture(g, t - GESTURE_LEAD)
             if merong:  # one gesture, held still: nothing else of the face moves meanwhile (RASPBERRY_TIMES)
                 sylls = []
                 end = raspberry(s, accent, head)
@@ -623,6 +711,9 @@ def perform(script):
     emotion_to({}, t + 0.3)  # back to the rest face
     mood_from({}, 0.0, t + 0.3)
     duration = t + END_REST + 0.3
+    if gestures:  # a gesture plays to its end, back at rest
+        last_start, last = gestures[-1]
+        duration = max(duration, last_start + EXPRESSIONS_MOTION(last).frames / FPS + 0.3)
 
     # the emotion curves: ease from one pose into the next; a pose held long settles a little
     targets.sort(key=lambda tp: tp[0])
@@ -678,10 +769,14 @@ def perform(script):
         k += rng.uniform(*m.dart_every)
     for ch in ("gaze_x", "gaze_y"):
         sacc.add(ch, duration, 0.0)
-    return Performance(duration, layers, beats)
+    layers["body"] = body
+    return Performance(duration, layers, beats, gestures)
 
 
-def performance_motion(script, name="acting", fps=FPS):
-    """(Motion, Performance) of a script: every frame the pose the actor holds then."""
+def performance_motion(script, name="acting", fps=FPS, motion_type="human"):
+    """(Motion, Performance) of a script: every frame the pose the actor holds then, and the body's breath,
+    lean and gestures (a special item's motion type: its versions of the gestures, no arms)."""
+    import motion_types
     perf = perform(script)
-    return fc.pose_motion(perf.poses(fps), name=name, fps=fps), perf
+    m = fc.pose_motion(perf.poses(fps), name=name, fps=fps, bodies=perf.bodies(fps, motion_type))
+    return (m if motion_type == "human" else motion_types.strip_arms(m)), perf

@@ -156,7 +156,8 @@ def perform(body):
     with acting_lock:
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
-        motion, perf = acting.performance_motion(script)
+        mtype, _, _ = motion_types.type_of_selection(catalog, selection)  # a special item gestures its own way
+        motion, perf = acting.performance_motion(script, motion_type=mtype)
         lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"],
                                                    acting_state["rigs"])
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,

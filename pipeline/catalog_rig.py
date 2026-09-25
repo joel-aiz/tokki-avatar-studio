@@ -522,7 +522,7 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
 
 # stored motions that move the face as the actor does: an item with its own layers in any of them (the
 # body, the face, hair bent with the head) is rigged for a live motion; the rest keep their static look
-LIVE_REFERENCE = ("talk", "smile", "angry", "cry", "shy", "surprised", "tease")
+LIVE_REFERENCE = ("talk", "smile", "angry", "cry", "shy", "surprised", "tease", "wave", "think", "hop", "scared")
 
 
 def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade=True):

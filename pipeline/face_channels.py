@@ -295,9 +295,13 @@ def rest_opacity(part):
 VISIBLE_AT_REST = {"eye", "eye_pupil", "drawn_teeth"}
 
 
-def pose_motion(poses, name="pose", fps=30):
-    """A Motion whose frame k is poses[k] (held: one key per frame, linear between)."""
+def pose_motion(poses, name="pose", fps=30, bodies=None):
+    """A Motion whose frame k is poses[k] (held: one key per frame, linear between); bodies[k] adds bone
+    moves {bone: (translate, rotate, scale)} to frame k (the body's breath, lean and gestures)."""
     ctl = [controls(p) for p in poses]
+    for c, extra in zip(ctl, bodies or ()):
+        for bone, (t, r, s) in extra.items():
+            c.bone(bone, translate=t, rotate=r, scale=s)
     frames = max(len(poses) - 1, 1)
     m = Motion(name, fps, frames)
     keys = lambda values: Track(list(enumerate(values)) + ([(1, values[0])] if len(values) == 1 else []),

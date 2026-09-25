@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 import acting
+import expressions
 import face_channels as fc
 
 SAMPLES = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "acting_samples.json").read_text())["samples"]
@@ -88,6 +89,47 @@ def test_a_mild_feeling_wears_a_milder_face():
     assert high.get("joy", 0) == pytest.approx(0.9) and not high.get("calm")
     mid = acting.ladder({"angry": 1.0}, 0.55)
     assert mid["angry"] > 0 and mid["sulky"] > 0 and mid["angry"] + mid["sulky"] == pytest.approx(0.55)
+
+
+def test_gestures_come_from_the_motions_once_a_line_and_never_overlap():
+    """A greeting waves, a strong surprise throws the arms up, [깡충] hops: the motions' own arm and body
+    tracks, one a line, one after another (each starts and ends at rest, so they join the acting)."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "안녕! 반가워!"},
+                                     {"speaker": "bot", "text": "[놀람] 헉, 진짜?!"},
+                                     {"speaker": "bot", "text": "[기쁨] 신나! [깡충] 야호!"}]})
+    names = [n for _, n in perf.gestures]
+    assert names[0] == "wave" and len(names) == len(set(range(len(names))))
+    ends = [(s, s + expressions.motion(n).frames / acting.FPS) for s, n in perf.gestures]
+    assert all(b[0] >= a[1] for a, b in zip(ends, ends[1:]))  # never two at once
+    bodies = perf.bodies()
+    rest = lambda b: all(abs(x) < 1e-6 for x in b[0]) and abs(b[1]) < 1e-6 and \
+        all(abs(x - 100) < 0.05 for x in b[2])
+    for k in (0, len(bodies) - 1):  # at rest at both ends: the acting joins any other motion
+        assert all(rest(b) for b in bodies[k].values()), bodies[k]
+    arm = [b.get("forearm_R", ([0, 0], 0.0, [100, 100]))[1] for b in bodies]
+    assert max(abs(a) for a in arm) > 30  # the wave's forearm comes up
+    for s, e in ends:  # and is down at the gesture's ends: it joins what comes before and after
+        for k in (int(round(s * acting.FPS)), min(int(round(e * acting.FPS)), len(arm) - 1)):
+            assert abs(arm[k]) < 1.0, (s, e, arm[k])
+
+
+def test_a_special_item_gestures_its_own_way():
+    """A tub or animal type has no arms to wave: its version of the motion (motion_types), arms stripped."""
+    motion, perf = acting.performance_motion({"lines": [{"speaker": "bot", "text": "[놀람] 헉, 진짜?!"}]},
+                                             motion_type="tub")
+    assert perf.gestures and not [b for b in motion.bones if b.startswith(("forearm", "upperarm"))]
+
+
+def test_the_body_breathes_and_leans_with_the_feeling():
+    """Quick breaths when scared, slow deep ones when sad; toward the listener when curious, away in fear."""
+    def root(name):
+        perf = acting.perform({"lines": [{"speaker": "bot", "text": f"[{acting.LABELS[name]}] {LINES[0]}"}]})
+        return [b["root"][2] for b in perf.bodies()]
+    fear, sad, curious = root("fear"), root("sad"), root("curious")
+    mid = lambda r: r[len(r) // 2]
+    assert mid(curious)[0] > 100.3 and mid(fear)[0] < 99.7  # the lean: bigger toward, smaller away
+    peaks = lambda r: sum(1 for a, b, c in zip(r, r[1:], r[2:]) if b[1] - b[0] > a[1] - a[0] and b[1] - b[0] >= c[1] - c[0])
+    assert peaks(fear) / len(fear) > 1.5 * peaks(sad) / len(sad)  # breathing quicker
 
 
 def test_hangul_syllables_split_into_their_letters():
