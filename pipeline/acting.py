@@ -88,6 +88,15 @@ MOUTH_CHANNELS = ("mouth_open", "mouth_oh", "mouth_e", "mouth_o")
 LAUGHTER = ("ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "호호")  # the eyes close into "^ ^" for a moment
 RASPBERRY = ("메롱", "메에롱", "메롱롱")  # the tongue sticks out (only on these words: a tease otherwise smirks)
 
+# the comic mark of a feeling (generated.py, as its emotion motion shows it): popped once, as the feeling
+# comes on strongly, held about as long as the sentence, then shrunk away (motions.pop)
+MARKS = {"angry": "anger", "surprise": "exclaim", "think": "question", "curious": "question", "worry": "sweat",
+         "fear": "zigzag", "shy": "tension", "tired": "zzz", "bored": "swirl", "sulky": "sigh", "laugh": "sparkle",
+         "proud": "sparkle"}
+MARK_FROM = 0.65                # the intensity a feeling pops its mark from
+MARK_HOLD = (0.9, 1.6)          # s the mark stays up
+MARK_POP = [(0.0, 0.0), (0.02, 0.2), (0.12, 1.25), (0.22, 0.92), (0.3, 1.0)]  # in with an overshoot
+
 
 def jamo(ch):
     """(initial, vowel, final) of a Hangul syllable, or None."""
@@ -357,9 +366,32 @@ def direct(s, rng, accent, head, look, gaze_shifts):
             gaze_shifts += [s.start - 0.1, s.stop + 0.1]
 
 
+# a feeling held back wears a milder face, not a faded strong one: a little joy is a calm smile, a little
+# anger sulks, a little fear or sadness worries. Between these intensities the face goes from the milder
+# expression to the feeling's own.
+LADDER = {"joy": "calm", "laugh": "joy", "angry": "sulky", "fear": "worry", "sad": "worry", "surprise": "curious"}
+LADDER_SPAN = (0.35, 0.8)
+
+
+def ladder(mix, intensity):
+    """{emotion: weight} of a mix at an intensity, the milder expressions standing in at low intensity."""
+    out = {}
+    lo, hi = LADDER_SPAN
+    for emotion, w in mix.items():
+        if emotion == "neutral":
+            continue
+        x = min(1.0, max(0.0, (intensity - lo) / (hi - lo))) if emotion in LADDER else 1.0
+        x = x * x * (3 - 2 * x)
+        out[emotion] = out.get(emotion, 0.0) + w * intensity * x
+        if x < 1:
+            mild = LADDER[emotion]
+            out[mild] = out.get(mild, 0.0) + w * intensity * (1 - x)
+    return out
+
+
 def blend(mix, intensity):
     """The pose of a mix of emotions: each its expression's weight (face_channels "expr:<name>")."""
-    return {fc.EXPR + emotion: w * intensity for emotion, w in mix.items() if emotion != "neutral"}
+    return {fc.EXPR + emotion: w for emotion, w in ladder(mix, intensity).items()}
 
 
 @dataclass(frozen=True)
@@ -413,9 +445,10 @@ BEHAVIORS = {
 
 def behavior(mix, intensity):
     """The Behavior of a mix of emotions at an intensity: each field moved from the neutral's toward the
-    emotions' by their weights (look_to: the strongest emotion's that has one)."""
+    emotions' by their weights, the milder ones standing in as for the face (ladder; look_to: the strongest
+    emotion's that has one)."""
     base = BEHAVIORS["neutral"]
-    weights = {e: w * intensity for e, w in mix.items() if e in BEHAVIORS and e != "neutral"}
+    weights = {e: w for e, w in ladder(mix, intensity).items() if e in BEHAVIORS}
     out = {}
     for name in base.__dataclass_fields__:
         b = getattr(base, name)
@@ -445,6 +478,8 @@ def perform(script):
     onsets = []  # times a new feeling comes on (a blink goes with them first of all)
     sentence_ends = []
     feeling = [None]  # the strongest emotion of the last sentence: a change of it is an onset
+    marked = [None]   # the line a comic mark popped on (one a line at most)
+    line_no = 0
 
     def emotion_to(pose, at):
         targets.append((max(at, 0.0), pose))
@@ -457,10 +492,21 @@ def perform(script):
         """A new feeling comes on with the eyes and the head together: a blink as the face changes and the
         head settling into it, so the eyes, the mouth and the head read as one move (not one after another)."""
         top = max(mix, key=mix.get)
-        if top != feeling[0] and top != "neutral" and intensity >= 0.4:
+        new = top != feeling[0] and top != "neutral" and intensity >= 0.4
+        if new:
             onsets.append(at - EASE_IN * 0.5)
             head.pulse("head_nod", at - EASE_IN, [(0.0, 0.0), (EASE_IN * 0.6, 0.12), (EASE_IN + 0.3, 0.0)])
         feeling[0] = top
+        return new
+
+    def mark(mix, intensity, at, until):
+        """The feeling's comic mark pops up as it comes on strongly, once a line (MARKS)."""
+        top = max(mix, key=mix.get)
+        if top not in MARKS or intensity < MARK_FROM or marked[0] == line_no:
+            return
+        marked[0] = line_no
+        hold = min(MARK_HOLD[1], max(MARK_HOLD[0], until - at))
+        accent.pulse("mark_" + MARKS[top], at, MARK_POP + [(hold, 1.0), (hold + 0.12, 0.2), (hold + 0.14, 0.0)])
 
     def glance(at, hold, mood, size):
         """A look away and back: toward where the feeling looks (down when sad, up when thinking), else aside."""
@@ -509,10 +555,12 @@ def perform(script):
         for k, s in enumerate(sentences):
             s.start = t
             emotion_to(blend(s.emotion, s.intensity), t - LEAD)
-            onset(s.emotion, s.intensity, t - LEAD)
+            came_on = onset(s.emotion, s.intensity, t - LEAD)
             mood = mood_from(s.emotion, s.intensity, t - LEAD)
             sylls, s.stop = syllable_mouths(s.text, t, SYLLABLE / mood.speed)
             s.syllables = sylls
+            if came_on:  # with the face at its fullest
+                mark(s.emotion, s.intensity, t + 0.05, s.stop + 0.3)
             merong = any(w in s.text for w in RASPBERRY)
             if merong:  # one gesture, held still: nothing else of the face moves meanwhile (RASPBERRY_TIMES)
                 sylls = []

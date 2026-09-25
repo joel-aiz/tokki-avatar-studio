@@ -68,6 +68,28 @@ def test_a_new_feeling_comes_on_with_a_blink_and_the_head():
     assert any(sad.start - acting.EASE_IN - acting.LEAD - 0.3 < t < sad.start + 0.2 for t in near), near
 
 
+def test_a_strong_feeling_pops_its_mark_once_a_line():
+    """The feeling's comic mark (as its emotion motion shows it) pops up as it comes on strongly, once a
+    line, and goes away again; a mild feeling has none."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[화남] 진짜 화나! 정말 화가 나!"}]})
+    v = [p.get("mark_anger", 0) for p in perf.poses()]
+    pops = sum(1 for a, b in zip(v, v[1:]) if a <= 0.02 < b)
+    assert pops == 1 and max(v) > 1.1 and v[-1] == 0  # in with an overshoot, once, and gone
+    c = fc.controls({"mark_anger": 1.0})
+    assert c.opacity["anger"] == 100 and c.bones["anger"]["scale"] == [100.0, 100.0]
+    mild = acting.perform({"lines": [{"speaker": "bot", "text": "[화남 0.4] 조금 화나."}]})
+    assert all(p.get("mark_anger", 0) == 0 for p in mild.poses())
+
+
+def test_a_mild_feeling_wears_a_milder_face():
+    """A little joy is a calm smile, a little anger sulks: not the strong face faded (LADDER)."""
+    low, high = acting.ladder({"joy": 1.0}, 0.3), acting.ladder({"joy": 1.0}, 0.9)
+    assert low.get("calm", 0) > 0.25 and low.get("joy", 0) < 0.01
+    assert high.get("joy", 0) == pytest.approx(0.9) and not high.get("calm")
+    mid = acting.ladder({"angry": 1.0}, 0.55)
+    assert mid["angry"] > 0 and mid["sulky"] > 0 and mid["angry"] + mid["sulky"] == pytest.approx(0.55)
+
+
 def test_hangul_syllables_split_into_their_letters():
     assert acting.jamo("밥") == ("ㅂ", "ㅏ", "ㅂ")
     assert acting.jamo("요") == ("ㅇ", "ㅛ", "")
@@ -178,7 +200,7 @@ def test_the_face_flows_from_one_moment_to_the_next(sample):
     """No jolt: the head, brows, lids and the emotion's face move at most a little each frame (overlapping
     gestures once cut each other off: the head jumped 8° in a frame)."""
     poses = acting.perform(sample).poses()
-    for ch in {c for p in poses for c in p} - QUICK:
+    for ch in {c for p in poses for c in p if not c.startswith("mark_")} - QUICK:  # marks pop in on purpose
         v = [p.get(ch, 0.0) for p in poses]
         jump = max(abs(b - a) for a, b in zip(v, v[1:]))
         assert jump < 0.2, (ch, jump)

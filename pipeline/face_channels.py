@@ -74,6 +74,9 @@ CHANNELS = [
     Channel("grimace", "이 드러냄", "입"),
     Channel("pout", "삐죽 입", "입"),
     Channel("tongue_out", "메롱(혀)", "입"),
+    *(Channel(f"mark_{m}", f"기호 {label}", "기호", 0.0, 1.5) for m, label in (
+        ("anger", "빠직"), ("exclaim", "!"), ("question", "?"), ("sweat", "땀"), ("zigzag", "번개"),
+        ("tension", "긴장선"), ("zzz", "zZ"), ("swirl", "소용돌이"), ("sigh", "입김"), ("sparkle", "반짝"))),
     Channel("cheek_raise", "볼 올림", "볼"),
     Channel("blush", "홍조", "볼"),
     Channel("flush_red", "붉어짐(화)", "볼"),
@@ -214,6 +217,15 @@ def controls(pose):
     shut += sum(f.get("teeth_hidden", 0.0) * w for f, w in faces)  # and where the expression's motion hides them
     u = min(1.0, max(0.0, (shut - TEETH_HIDE[0]) / (TEETH_HIDE[1] - TEETH_HIDE[0])))
     c.opacity["drawn_teeth"] = 100 * (1 - u * u * (3 - 2 * u))
+
+    # comic marks (generated.py, as the emotion motions pop them: motions.pop): the value is the mark's
+    # size, 0 hidden; a curve that overshoots and settles pops it in, one that shrinks to 0 takes it away
+    for ch in (c_.name for c_ in CHANNELS if c_.name.startswith("mark_")):
+        size = v[ch]
+        if size > 0.02:
+            part = ch[len("mark_"):]
+            c.opacity[part] = 100
+            c.bone(part, scale=(100 * size, 100 * size))
 
     # cheeks
     r = v["cheek_raise"]
