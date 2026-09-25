@@ -109,3 +109,15 @@ def test_the_mouth_stays_a_drawable_shape(sample):
         teeth = c.opacity["drawn_teeth"]
         run = run + 1 if 5 < teeth < 95 else 0
         assert run <= 2, teeth
+
+
+def test_merong_sticks_the_tongue_out_and_a_tease_alone_does_not(item_rigs):
+    _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
+    assert "out" in rig.morph_targets["tongue"]
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[장난] 에이~ 또 그랬지? 메롱."}]})
+    merong = next(b for b in perf.beats if "메롱" in b.text)
+    assert perf.pose(merong.end)["tongue_out"] > 0.9
+    others = [b for b in perf.beats if b is not merong]
+    assert all(perf.pose((b.start + b.end) / 2).get("tongue_out", 0) < 0.05 for b in others)
+    c = fc.controls(perf.pose(merong.end))  # the tongue keeps the mouth's shape as it comes out
+    assert c.morphs["tongue"]["out"] > 0.9 and c.morphs["tongue"].get("smirk") == c.morphs["mouth"].get("smirk")

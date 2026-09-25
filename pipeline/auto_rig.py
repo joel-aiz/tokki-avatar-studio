@@ -26,10 +26,11 @@ from generated import (PUPIL_TEARS, SHINE_GROW, TEARY_GROW, eye_shine_part, pupi
                        lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
                        wink_arc_part, zigzag_part, zzz_part)
-from morph import MouthShape, mouth_bend_target, mouth_shape_target, scale_each_target, side_target
+from morph import MouthShape, mouth_bend_target, mouth_shape_target, scale_each_target, side_target, \
+    tongue_d, tongue_out_points
 from raster import part_mask, row_runs
 from rig_model import Bone, Rig, Skin
-from svg_to_lottie import bezier_points, load_svg_paths
+from svg_to_lottie import bezier_points, load_svg_paths, parse_d
 from weights import chain_weights, region_weights
 import generated as generated_shapes
 import regions
@@ -558,6 +559,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         # teeth drawn shuts in a frown over them, a curved one without teeth (and a line) opens
         cry = None if "teeth" in parts else MOUTH_SHAPES["sad"]
         tongue, morph_targets["tongue"] = tongue_part(parts[MOUTH_PART], {**MOUTH_SHAPES, "frown": None, "cry": cry})
+        # stuck out ("메롱", face_channels tongue_out): its own target, not a mouth shape
+        tongue_rest = next(iter(morph_targets["tongue"].values()))[0]
+        morph_targets["tongue"]["out"] = (tongue_rest, [[bezier_points(b) for b in parse_d(tongue_d(
+            tongue_out_points(load_svg_paths(ROOT / parts[MOUTH_PART]["svg"]))))]])
         ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), tongue)
         report["tongue"] = {"role": tongue["role"], "bone": "mouth"}
         # a face drawn without teeth: upper teeth show when the mouth opens (인상 2's open mouths have

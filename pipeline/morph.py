@@ -175,6 +175,23 @@ def tongue_points(paths, shape):
     return lower + upper[::-1]
 
 
+TONGUE_OUT = (0.42, 0.95)  # the stuck-out tongue's half width and length below the lips, x the mouth's half width
+
+
+def tongue_out_points(paths):
+    """The tongue stuck out ("메롱"): a round-tipped tongue hanging over the middle of the lower lip, its
+    root tucked into the mouth. Same points as tongue_points, so it blends with every mouth shape."""
+    f = MouthFrame(subdivided_rest(paths)[0])
+    us = np.linspace(-TONGUE_SPAN, TONGUE_SPAN, TONGUE_POINTS)
+    half, length = TONGUE_OUT[0] * f.hw, TONGUE_OUT[1] * f.hw
+    y1 = f.y0 + f.h
+    xs = f.cx + us / TONGUE_SPAN * half
+    tip = np.sqrt(np.clip(1 - (us / TONGUE_SPAN) ** 2, 0, None))
+    lower = [(x, y1 + 0.35 * length + 0.65 * length * t) for x, t in zip(xs, tip)]  # straight sides, round tip
+    upper = [(x, y1 - 0.8) for x in xs]  # the root, just inside the lips
+    return lower + upper[::-1]
+
+
 # the upper teeth: half width (fraction of the mouth top, for a mouth opened at most TEETH_WIDE of
 # the rest width: a wider shape keeps the teeth as wide), points per edge, height (fraction of
 # the opening). About as big as in faceexpression002-05's angry mouth

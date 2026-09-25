@@ -73,6 +73,7 @@ CHANNELS = [
     Channel("smirk", "한쪽 입꼬리", "입"),
     Channel("grimace", "이 드러냄", "입"),
     Channel("pout", "삐죽 입", "입"),
+    Channel("tongue_out", "메롱(혀)", "입"),
     Channel("cheek_raise", "볼 올림", "볼"),
     Channel("blush", "홍조", "볼"),
     Channel("flush_red", "붉어짐(화)", "볼"),
@@ -166,7 +167,7 @@ def controls(pose):
     if w:
         c.opacity["wink_lid"] = 100
         c.morph("wink_lid", "wink", w)
-        c.opacity["wink_arc"] = 100 if w >= 0.6 else 0
+        c.opacity["wink_arc"] = 100 if w >= 0.9 else 0  # once the eye is (nearly) shut: no "^" over an open eye
         c.morph("lids", "open", 0.5 * w)
         c.morph("brows", "wink", w)
 
@@ -182,6 +183,10 @@ def controls(pose):
         mouth = {ch: w * MOUTH_MAX / total for ch, w in mouth.items()}
     for ch, target in MOUTH_TARGETS.items():
         c.morph("mouth", target, mouth[ch])
+        # the tongue takes the mouth's shapes (morph_follow), and its own when stuck out: a part with
+        # tracks of its own follows no other, so it gets the mouth's weights too
+        c.morph("tongue", target, mouth[ch])
+    c.morph("tongue", "out", v["tongue_out"])
     opening = min(1.0, sum(mouth[ch] for ch in OPENING))
     if opening:
         c.tints["mouth"] = (MOUTH_INNER, MOUTH_OPENING * opening)

@@ -107,6 +107,7 @@ JONGSEONG = ["", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", 
              "ㅄ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"]
 MOUTH_CHANNELS = ("mouth_open", "mouth_oh", "mouth_e", "mouth_o")
 LAUGHTER = ("ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "호호")  # the eyes close into "^ ^" for a moment
+RASPBERRY = ("메롱", "메에롱", "메롱롱")  # the tongue sticks out (only on these words: a tease otherwise smirks)
 
 
 def jamo(ch):
@@ -434,6 +435,18 @@ def perform(script):
             if any(w in s.text for w in LAUGHTER):  # a burst of laughter: "^ ^" for a moment
                 for dt, v in ((-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)):
                     accent.add("eye_smile", s.start + dt, v)
+            if any(w in s.text for w in RASPBERRY):  # "메롱": out comes the tongue, the eyes squeeze, the head cocks
+                for dt, v, eyes, tilt in ((-0.05, 0.0, 0.0, 0.0), (0.15, 1.0, 0.35, 0.5), (s.stop - s.start + 0.6, 1.0,
+                                          0.35, 0.5), (s.stop - s.start + 0.85, 0.0, 0.0, 0.0)):
+                    accent.add("tongue_out", s.start + dt, v)
+                    accent.add("squint_L", s.start + dt, eyes)
+                    accent.add("squint_R", s.start + dt, eyes)
+                    head.add("head_tilt", s.start + dt, -tilt)
+                for ch in MOUTH_CHANNELS:  # the lips stay still around the tongue (no syllables)
+                    mouth.keys[ch] = [(t, v) for t, v in mouth.keys.get(ch, []) if not s.start - 0.01 < t < s.stop + 0.1]
+                    mouth.__dict__.get("_sorted", {}).pop(ch, None)
+                    mouth.add(ch, s.start, 0.0)
+                    mouth.add(ch, s.stop + 0.1, 0.0)
             direct(s, rng, accent, head, look, gaze_shifts)
             sentence_ends.append(s.stop + 0.05)
             t = s.stop + pause
