@@ -54,6 +54,22 @@ def test_a_weaker_expression_lowers_its_lids_less_but_never_fades_them(name):
             assert c.opacity[part] in (0, 100), (part, c.opacity[part])
 
 
+def test_the_lids_never_come_down_past_the_eye():
+    """Lid shapes add up to shut (1) at most, even with a blink on bored lids (1.8 slid them below the eye),
+    and a blink only goes down from where the lids are (through "half" it first lifted heavy lids)."""
+    import json
+    from pathlib import Path
+    samples = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "acting_samples.json").read_text())
+    for s in samples["samples"]:
+        for pose in acting.perform(s).poses():
+            lids = fc.controls(pose).morphs.get("lids", {})
+            assert sum(w for t, w in lids.items() if t != "open") <= 1 + 1e-9, (s["id"], lids)
+    shut = lambda b: sum(w for t, w in fc.controls({fc.EXPR + "bored": 0.75, "blink": b}).morphs["lids"].items()
+                         if t != "open")
+    downs = [shut(b / 10) for b in range(11)]
+    assert all(b >= a - 1e-9 for a, b in zip(downs, downs[1:])), downs  # never back up on the way down
+
+
 def test_joy_keeps_the_eyes_open():
     """A grin held through a sentence with the smile motion's "^ ^" would read as eyes shut."""
     c = fc.controls({fc.EXPR + "joy": 1.0})

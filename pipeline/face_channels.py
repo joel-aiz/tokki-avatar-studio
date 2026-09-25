@@ -246,7 +246,33 @@ def controls(pose):
             shown[part] = shown.get(part, 0.0) + (o - rest_opacity(part)) * k
     for part, d in shown.items():
         c.opacity[part] = max(0.0, min(100.0, c.opacity.get(part, rest_opacity(part)) + d))
+    limit_lids(c.morphs.get("lids"))
     return c
+
+
+BLINK_SHAPES = ("half", "closed")
+
+
+def limit_lids(lids):
+    """The lids never come down past the eye: their shapes are each a way down, so their weights add up to
+    1 (shut) at most, as the mouth's do. A blink wins over the expression's lids (the bored lids and a
+    blink on top once reached 1.8: the lid slid below the eye); drawn lids lifting off ("open") don't count."""
+    if not lids:
+        return
+    shut = min(1.0, lids.get("closed", 0.0) + 0.5 * lids.get("half", 0.0))
+    held = [t for t in lids if t != "open" and t not in BLINK_SHAPES and not t.endswith(("_L", "_R"))]
+    if shut and any(lids[t] for t in held):
+        # from where the lids are down to shut: through "half" a blink would first lift heavy lids to it
+        for t in held:
+            lids[t] *= 1 - shut
+        lids.pop("half", None)
+        lids["closed"] = shut
+    sides = [sum(w for t, w in lids.items() if t.endswith(s)) for s in ("_L", "_R")]
+    total = sum(w for t, w in lids.items() if t != "open" and not t.endswith(("_L", "_R"))) + max(sides)
+    if total > 1:
+        for t in lids:
+            if t != "open":
+                lids[t] /= total
 
 
 def rest_opacity(part):
