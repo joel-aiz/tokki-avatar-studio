@@ -21,7 +21,7 @@ HEAD_TURN = 3.0         # px the eyes and mouth slide toward the side the head t
 EYES_WIDE = (12.0, 10.0)  # % the eyes grow (x, y) wide open (surprised: 18 / 12)
 CHEEK_RAISE = (4.0, 12.0)  # px up, % bigger
 MOUTH_MAX = 1.0         # the mouth shapes' weights add up to this at most
-TEETH_HIDE = (0.36, 0.4)  # the drawn teeth go between these shares of shut shapes (frown, pout, small o...): at once
+TEETH_HIDE = (0.37, 0.385)  # the drawn teeth go between these shares of shut shapes (frown, pout, small o...): at once
 MOUTH_OPENING = 0.55   # the inside of an open mouth darkens this much at full opening (motions.mouth)
 
 

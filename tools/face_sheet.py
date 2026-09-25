@@ -93,6 +93,38 @@ def expression_sheet(catalog, head_box, face):
     return sheet(images, captions, columns=8)
 
 
+DISTINCT_WEIGHT = 0.75  # the intensity the expressions are compared at (a sentence's default)
+
+
+def distinct_pairs(catalog, head_box, faces):
+    """[(difference, a, b)] of every pair of expressions, closest first: the share of the face's pixels that
+    differ between them (at DISTINCT_WEIGHT, averaged over the faces). The closest pairs are the ones a
+    viewer confuses; tell them apart by more than the face (docs/face-acting.md)."""
+    import expressions
+    import numpy as np
+    names = [n for n in expressions.EXPRESSIONS if n != "neutral"]
+    diffs = {}
+    still = fc.controls
+
+    def held_head(pose):  # the head held still: its tilt moves the whole outline and would outweigh the face
+        c = still(pose)
+        c.bones.pop("head", None)
+        return c
+    fc.controls = held_head
+    try:
+        rendered = {face: render_poses(catalog, head_box, face, [{fc.EXPR + n: DISTINCT_WEIGHT} for n in names])
+                    for face in faces}
+    finally:
+        fc.controls = still
+    for face in faces:
+        ims = [np.asarray(im.convert("RGB"), dtype=np.int16) for im in rendered[face]]
+        for i, a in enumerate(names):
+            for j in range(i + 1, len(names)):
+                d = float((np.abs(ims[i] - ims[j]).max(axis=2) > 24).mean())
+                diffs[(a, names[j])] = diffs.get((a, names[j]), 0.0) + d / len(faces)
+    return sorted((d, a, b) for (a, b), d in diffs.items())
+
+
 def sheet(images, captions, columns=8):
     w, h = images[0].size
     rows = (len(images) + columns - 1) // columns
@@ -114,9 +146,18 @@ def main():
     ap.add_argument("--faces", nargs="+", default=FACES)
     ap.add_argument("--channels", nargs="+")
     ap.add_argument("--expressions", action="store_true", help="each expression beside the motion frame it is from")
+    ap.add_argument("--distinct", type=int, nargs="?", const=12, metavar="N",
+                    help="the N most alike pairs of expressions (the ones to tell apart better)")
     args = ap.parse_args()
     catalog = Catalog()
     head_box = catalog_rig.reference_head_box(catalog)
+    if args.distinct:
+        import expressions
+        pairs = distinct_pairs(catalog, head_box, args.faces)
+        label = lambda n: expressions.EXPRESSIONS[n].label
+        for d, a, b in pairs[:args.distinct]:
+            print(f"{d * 100:5.2f}%  {label(a)} ↔ {label(b)}")
+        return
     if args.expressions:
         OUT.mkdir(parents=True, exist_ok=True)
         for face in args.faces:
