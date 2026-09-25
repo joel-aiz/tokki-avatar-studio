@@ -68,7 +68,7 @@ def test_direction_tags_wink_nod_and_look():
                                      {"speaker": "bot", "text": "[시선:아래] 사실은 조금 부끄러워."}]})
     first, second = perf.beats
     wink = perf.pose(first.end + 0.25)
-    assert wink.get("blink_R", 0) > 0.9 and wink.get("blink_L", 0) == 0
+    assert wink.get("wink", 0) > 0.9 and not wink.get("blink_L") and not wink.get("blink_R")
     mid = (second.start + second.end) / 2
     assert perf.layers["look"].value("gaze_y", mid) > 0.6
     assert perf.pose(mid)["lid_heavy"] > 0.1  # the lids come down with the look down
@@ -100,10 +100,12 @@ def test_a_one_sided_target_moves_its_side_only(item_rigs, part, name):
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s["id"])
 def test_the_mouth_stays_a_drawable_shape(sample):
     """A smile and a spoken vowel together never push the mouth past its shapes (their weights add up to
-    1 at most: more stretched the lips and pushed the tongue out), and the drawn teeth are there or not,
-    never half see-through."""
+    1 at most: more stretched the lips and pushed the tongue out), and the drawn teeth are there or not:
+    half see-through only while they go (2 frames at most, as a motion's fade_out takes 4)."""
+    run = 0
     for pose in acting.perform(sample).poses():
         c = fc.controls(pose)
         assert sum(c.morphs.get("mouth", {}).values()) <= fc.MOUTH_MAX + 1e-9
         teeth = c.opacity["drawn_teeth"]
-        assert teeth < 5 or teeth > 95, teeth
+        run = run + 1 if 5 < teeth < 95 else 0
+        assert run <= 2, teeth

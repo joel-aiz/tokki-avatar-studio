@@ -50,7 +50,9 @@ EMOTIONS = {  # name -> channel pose at full intensity (face_channels.CHANNELS)
     "think": {"gaze_y": -0.7, "gaze_x": 0.6, "brow_quirk": 0.6, "pout": 0.3, "head_tilt": -0.3, "squint_L": 0.35},
     "curious": {"brow_raise": 0.5, "head_tilt": 0.45, "eyes_wide": 0.25},
     "worry": {"brow_sad": 0.7, "lid_sad": 0.3, "mouth_sad": 0.3},
-    "tease": {"smile_R": 0.7, "lid_sulky": 0.35, "brow_raise_L": 0.6, "squint_R": 0.3, "blush": 0.3},
+    # playful, not sulky: the one-sided smirk of motions.tease (it hides the drawn teeth; a one-sided
+    # smile pulls the mouth away from them), one brow up, the other eye a little narrow, the head cocked
+    "tease": {"smirk": 0.8, "brow_raise_L": 0.6, "squint_L": 0.25, "head_tilt": 0.35, "blush": 0.3},
     "sulky": {"lid_sulky": 0.7, "pout": 0.6, "brow_low": 0.5, "gaze_x": -0.5},
     "tired": {"lid_heavy": 0.6, "pout": 0.4, "gaze_y": 0.3},
     "proud": {"smile": 0.6, "lid_sulky": 0.25, "head_nod": -0.5, "cheek_raise": 0.4},
@@ -285,10 +287,12 @@ def direct(s, rng, accent, head, look, gaze_shifts):
     """The direction tags of a sentence (not emotions): [윙크] [끄덕] [갸웃] [시선:아래|위|옆|왼쪽|오른쪽]."""
     for tag in s.tags:
         name, *arg = tag.replace(":", " ").split()
-        if name == "윙크":  # at the end of the sentence, one eye, with a lopsided smile
-            for dt, w, sm in ((-0.1, 0.0, 0.0), (0.05, 1.0, 0.5), (0.45, 1.0, 0.5), (0.65, 0.0, 0.0)):
-                accent.add("blink_R", s.stop + dt, w)
-                accent.add("smile_L", s.stop + dt, sm)
+        if name == "윙크":  # at the end of the sentence: the "^" wink (motions.wink), a grin, the head toward it
+            for dt, w, sm, tilt in ((-0.1, 0.0, 0.0, 0.0), (0.08, 1.0, 0.5, 0.5), (0.6, 1.0, 0.5, 0.5),
+                                    (0.8, 0.0, 0.0, 0.0)):
+                accent.add("wink", s.stop + dt, w)
+                accent.add("smile", s.stop + dt, sm)
+                head.add("head_tilt", s.stop + dt, tilt)
         elif name == "끄덕":
             for dt, v in ((0.0, 0.0), (0.15, 0.7), (0.35, 0.1), (0.5, 0.6), (0.75, 0.0)):
                 head.add("head_nod", s.start + dt, v)

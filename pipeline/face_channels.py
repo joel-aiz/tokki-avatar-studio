@@ -43,6 +43,7 @@ CHANNELS = [
     Channel("blink", "깜빡임", "눈"),
     Channel("blink_L", "깜빡임 왼쪽", "눈"),
     Channel("blink_R", "깜빡임 오른쪽", "눈"),
+    Channel("wink", "윙크 ^", "눈"),
     Channel("squint_L", "찡긋 왼쪽", "눈"),
     Channel("squint_R", "찡긋 오른쪽", "눈"),
     Channel("lid_heavy", "눈꺼풀 무거움", "눈"),
@@ -158,6 +159,16 @@ def controls(pose):
                 c.opacity[part] = 0
             c.opacity["eye_arcs"] = 100
             c.bone("eye_arcs", scale=(100, 30 + 140 * (s - 0.5)))  # 30 -> 100
+
+    # a wink (motions.wink): the screen-right eye shuts under a skin-colored lid, leaving a "^"; drawn
+    # lids (인상 2) lift a little on the open eye, the brows take their wink look
+    w = v["wink"]
+    if w:
+        c.opacity["wink_lid"] = 100
+        c.morph("wink_lid", "wink", w)
+        c.opacity["wink_arc"] = 100 if w >= 0.6 else 0
+        c.morph("lids", "open", 0.5 * w)
+        c.morph("brows", "wink", w)
 
     # eyebrows (drawn on 인상 2 only)
     for ch, target in BROW_TARGETS.items():
