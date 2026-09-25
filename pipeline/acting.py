@@ -90,15 +90,15 @@ VOWEL_MOUTH = {
     "ㅓ": {"mouth_open": 0.5, "mouth_oh": 0.25}, "ㅕ": {"mouth_open": 0.5, "mouth_oh": 0.2},
     "ㅝ": {"mouth_open": 0.4, "mouth_oh": 0.35},
     "ㅗ": {"mouth_oh": 0.8}, "ㅛ": {"mouth_oh": 0.75}, "ㅚ": {"mouth_oh": 0.5, "mouth_e": 0.3},
-    "ㅜ": {"mouth_o": 0.6}, "ㅠ": {"mouth_o": 0.6}, "ㅟ": {"mouth_o": 0.4, "mouth_e": 0.3},
+    "ㅜ": {"mouth_oh": 0.45}, "ㅠ": {"mouth_oh": 0.45}, "ㅟ": {"mouth_oh": 0.3, "mouth_e": 0.3},
     "ㅡ": {"mouth_e": 0.35}, "ㅢ": {"mouth_e": 0.45},
     "ㅣ": {"mouth_e": 0.6},
     "ㅐ": {"mouth_e": 0.7, "mouth_open": 0.2}, "ㅔ": {"mouth_e": 0.7, "mouth_open": 0.2},
     "ㅒ": {"mouth_e": 0.65, "mouth_open": 0.2}, "ㅖ": {"mouth_e": 0.65, "mouth_open": 0.2},
-    "ㅙ": {"mouth_e": 0.5, "mouth_oh": 0.3}, "ㅞ": {"mouth_e": 0.5, "mouth_o": 0.3},
+    "ㅙ": {"mouth_e": 0.5, "mouth_oh": 0.3}, "ㅞ": {"mouth_e": 0.5, "mouth_oh": 0.3},
 }
 LATIN_MOUTH = {"a": {"mouth_open": 0.7}, "e": {"mouth_e": 0.6}, "i": {"mouth_e": 0.55}, "o": {"mouth_oh": 0.7},
-               "u": {"mouth_o": 0.55}, "y": {"mouth_e": 0.4}}
+               "u": {"mouth_oh": 0.45}, "y": {"mouth_e": 0.4}}
 LIPS_SHUT = set("ㅁㅂㅍ")  # consonants said with the lips shut
 CHOSEONG = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
 JONGSEONG = ["", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅁ", "ㅂ",

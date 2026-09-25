@@ -39,7 +39,11 @@
 | 눈썹 | `brow_raise` `brow_low` `brow_angry` `brow_sad` `brow_quirk` | 인상 2의 눈썹 모양 |
 | | `brow_raise_L` `brow_raise_R` | 한쪽 눈썹만 올림 |
 | 입 | `mouth_open`(아) `mouth_oh`(오) `mouth_e`(에) `mouth_o`(작은 o) | 말하는 입 모양. 벌어질수록 입 안이 어두워진다 |
-| | `smile` `frown` `mouth_sad` `smirk` `grimace` `pout` | 표정 입. 닫힌 입(찡그림·슬픔·한쪽 입꼬리·삐죽·작은 o)은 그려진 앞니를 숨긴다 |
+| | `smile` `frown` `mouth_sad` `smirk` `grimace` `pout` | 표정 입. 닫힌 입(찡그림·슬픔·한쪽 입꼬리·삐죽·작은 o)이 36~40%를 넘으면 그려진 앞니를 한 번에 숨긴다(반투명 앞니는 깨져 보인다) |
+
+입 모양 가중치는 모두 더해 1을 넘지 않게 줄인다(`MOUTH_MAX`). 감정의 미소 위에 말하는 "에"·"아"가 더해지면 합이 1.9까지 가서
+입술이 늘어나고 혀가 입 밖으로 나왔다. 말할 때 "우"는 앞니를 숨기는 작은 o 대신 둥근 "오"를 작게 써서, 말하는 중에 앞니가
+깜빡이지 않게 한다.
 | | `smile_L` `smile_R` | 한쪽 입꼬리만 올린 미소 |
 | 볼 | `cheek_raise` `blush` `flush_red` | 볼 올림, 분홍 홍조, 화나서 붉어짐 |
 

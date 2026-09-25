@@ -95,3 +95,15 @@ def test_a_one_sided_target_moves_its_side_only(item_rigs, part, name):
             assert np.allclose((l - r) + (q - r), b - r)
             far_right = r[..., 0] > mid + 0.7 * reach
             assert np.allclose(l[far_right], r[far_right])
+
+
+@pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s["id"])
+def test_the_mouth_stays_a_drawable_shape(sample):
+    """A smile and a spoken vowel together never push the mouth past its shapes (their weights add up to
+    1 at most: more stretched the lips and pushed the tongue out), and the drawn teeth are there or not,
+    never half see-through."""
+    for pose in acting.perform(sample).poses():
+        c = fc.controls(pose)
+        assert sum(c.morphs.get("mouth", {}).values()) <= fc.MOUTH_MAX + 1e-9
+        teeth = c.opacity["drawn_teeth"]
+        assert teeth < 5 or teeth > 95, teeth

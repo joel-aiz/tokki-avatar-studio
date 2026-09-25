@@ -20,7 +20,9 @@ HEAD_NOD = 4.0          # px the head moves down at a full nod
 HEAD_TURN = 3.0         # px the eyes and mouth slide toward the side the head turns to
 EYES_WIDE = (12.0, 10.0)  # % the eyes grow (x, y) wide open (surprised: 18 / 12)
 CHEEK_RAISE = (4.0, 12.0)  # px up, % bigger
-MOUTH_OPENING = 0.55    # the inside of an open mouth darkens this much at full opening (motions.mouth)
+MOUTH_MAX = 1.0         # the mouth shapes' weights add up to this at most
+TEETH_HIDE = (0.36, 0.4)  # the drawn teeth go between these shares of shut shapes (frown, pout, small o...): at once
+MOUTH_OPENING = 0.55   # the inside of an open mouth darkens this much at full opening (motions.mouth)
 
 
 @dataclass(frozen=True)
@@ -161,14 +163,21 @@ def controls(pose):
     for ch, target in BROW_TARGETS.items():
         c.morph("brows", target, v[ch])
 
-    # mouth: shapes mix; the inside darkens as it opens; the drawn upper teeth hide on a shut mouth
+    # mouth: shapes mix, their weights adding up to MOUTH_MAX at most (a smile and a spoken "e" on top
+    # of it would push the lips and the tongue past any drawn shape); the inside darkens as it opens
+    mouth = {ch: v[ch] for ch in MOUTH_TARGETS}
+    total = sum(mouth.values())
+    if total > MOUTH_MAX:
+        mouth = {ch: w * MOUTH_MAX / total for ch, w in mouth.items()}
     for ch, target in MOUTH_TARGETS.items():
-        c.morph("mouth", target, v[ch])
-    opening = min(1.0, sum(v[ch] for ch in OPENING))
+        c.morph("mouth", target, mouth[ch])
+    opening = min(1.0, sum(mouth[ch] for ch in OPENING))
     if opening:
         c.tints["mouth"] = (MOUTH_INNER, MOUTH_OPENING * opening)
-    shut = min(1.0, sum(v[ch] for ch in SHUT))
-    c.opacity["drawn_teeth"] = 100 * (1 - shut)
+    # the drawn upper teeth hide on a shut mouth, all at once: half see-through teeth look broken
+    shut = sum(mouth[ch] for ch in SHUT)
+    u = min(1.0, max(0.0, (shut - TEETH_HIDE[0]) / (TEETH_HIDE[1] - TEETH_HIDE[0])))
+    c.opacity["drawn_teeth"] = 100 * (1 - u * u * (3 - 2 * u))
 
     # cheeks
     r = v["cheek_raise"]
