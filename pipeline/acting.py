@@ -13,6 +13,7 @@ Layers, added up per channel (face_channels.py), each from its own rules (docs/f
   head     a tilt on questions, a small nod on stressed phrase ends; nods while listening
 Randomness (blinks, saccades) is seeded by the script's text: the same script acts the same.
 """
+import bisect
 import hashlib
 import random
 import re
@@ -25,7 +26,7 @@ SYLLABLE = 1 / 7.0       # s per spoken syllable (Korean speech: ~7 syllables a 
 READ_SYLLABLE = 1 / 11.0  # s per syllable of the user's line while the character listens (reading)
 PAUSE = {",": 0.25, ".": 0.45, "?": 0.5, "!": 0.45, "…": 0.6, "~": 0.3, "\n": 0.4}
 LEAD = 0.15              # s the face changes before the words
-EASE_IN = 0.25           # s an emotion takes to come on
+EASE_IN = 0.45           # s an emotion takes to come on (a face changes over about half a second)
 SETTLE_AFTER = 3.0       # s an emotion holds full before settling
 SETTLE_TO = 0.75         # share of the intensity it settles to
 GAZE_FOLLOW_LAG = 0.1    # s the head follows the eyes after
@@ -227,32 +228,79 @@ def syllable_mouths(text, t0, rate=SYLLABLE):
 
 
 class Curves:
-    """{channel: [(t s, value)]} per layer; summed at render time."""
+    """A layer's curves: per channel one track laid out in order (`add`: the mouth's syllables, the emotion
+    poses) plus any number of gestures (`pulse`: a nod, a tilt, a glance), each a track of its own; they
+    add up. Gestures in one track would cut each other off where they overlap (a question's tilt and a
+    wink's: the head jumped 8° in a frame).
+
+    Keys join with a monotone cubic (Fritsch-Carlson): the value flows through a key at the speed of the
+    moves around it instead of stopping at every key, and never overshoots it (a pose held between two
+    equal keys stays put)."""
 
     def __init__(self):
-        self.keys = {}
+        self.keys = {}     # channel -> [(t s, value)]
+        self.pulses = {}   # channel -> [[(t s, value)]]
+        self._ready = {}   # id(track) -> (length when prepared, times, values, slopes)
 
     def add(self, channel, t, value):
         self.keys.setdefault(channel, []).append((t, value))
 
+    def pulse(self, channel, t0, keys):
+        """A gesture: keys [(dt s from t0, value)], 0 before and after unless its ends say otherwise."""
+        self.pulses.setdefault(channel, []).append([(t0 + dt, v) for dt, v in keys])
+
+    def channels(self):
+        return set(self.keys) | set(self.pulses)
+
     def value(self, channel, t):
-        keys = self.keys.get(channel, [])
-        if keys and getattr(self, "_sorted", {}).get(channel) != len(keys):
-            keys.sort(key=lambda kv: kv[0])
-            self.__dict__.setdefault("_sorted", {})[channel] = len(keys)
-        if not keys:
-            return 0.0
-        if t <= keys[0][0]:  # before a layer's first key it rests (0), easing in over the last 0.1 s
-            u = max(0.0, 1 - (keys[0][0] - t) / 0.1)
-            return keys[0][1] * u * u * (3 - 2 * u)
-        for (ta, va), (tb, vb) in zip(keys, keys[1:]):
-            if ta <= t <= tb:
-                if tb == ta:
-                    return vb
-                u = (t - ta) / (tb - ta)
-                u = u * u * (3 - 2 * u)  # ease in and out
-                return va + (vb - va) * u
-        return keys[-1][1]
+        out = 0.0
+        base = self.keys.get(channel)
+        if base:
+            first_t, first_v = min(base, key=lambda kv: kv[0])
+            if t <= first_t:  # before a layer's first key it rests (0), easing in over the last 0.1 s
+                u = max(0.0, 1 - (first_t - t) / 0.1)
+                out += first_v * u * u * (3 - 2 * u)
+            else:
+                out += self._at(base, t)
+        for track in self.pulses.get(channel, ()):
+            out += self._at(track, t)
+        return out
+
+    def _at(self, track, t):
+        got = self._ready.get(id(track))
+        if not got or got[0] != len(track):
+            got = (len(track), *_monotone(track))
+            self._ready[id(track)] = got
+        _, ts, vs, ms = got
+        if t <= ts[0]:
+            return vs[0]
+        if t >= ts[-1]:
+            return vs[-1]
+        i = bisect.bisect_right(ts, t) - 1
+        h = ts[i + 1] - ts[i]
+        u = (t - ts[i]) / h
+        return ((2 * u ** 3 - 3 * u ** 2 + 1) * vs[i] + (u ** 3 - 2 * u ** 2 + u) * h * ms[i]
+                + (-2 * u ** 3 + 3 * u ** 2) * vs[i + 1] + (u ** 3 - u ** 2) * h * ms[i + 1])
+
+
+def _monotone(track):
+    """(times, values, slopes) of a track for monotone cubic Hermite interpolation. Keys at the same time:
+    the last one wins (a step). The ends have slope 0: a move starts and settles softly."""
+    by_t = {}
+    for t, v in sorted(track, key=lambda kv: kv[0]):
+        by_t[round(t, 6)] = v
+    ts, vs = list(by_t), list(by_t.values())
+    n = len(ts)
+    if n == 1:
+        return ts, vs, [0.0]
+    d = [(vs[i + 1] - vs[i]) / (ts[i + 1] - ts[i]) for i in range(n - 1)]
+    ms = [0.0] * n
+    for i in range(1, n - 1):
+        if d[i - 1] * d[i] > 0:  # a key between two moves the same way: pass through it
+            h0, h1 = ts[i] - ts[i - 1], ts[i + 1] - ts[i]
+            w0, w1 = 2 * h1 + h0, h1 + 2 * h0
+            ms[i] = (w0 + w1) / (w0 / d[i - 1] + w1 / d[i])
+    return ts, vs, ms
 
 
 @dataclass
@@ -264,7 +312,7 @@ class Performance:
     def pose(self, t):
         pose = {}
         for curves in self.layers.values():
-            for ch in curves.keys:
+            for ch in curves.channels():
                 pose[ch] = pose.get(ch, 0.0) + curves.value(ch, t)
         # the face follows the eyes a moment later: the head turns and bows a little after them, the
         # upper lids come down with a look down and open with a look up
@@ -289,26 +337,19 @@ def direct(s, rng, accent, head, look, gaze_shifts):
     for tag in s.tags:
         name, *arg = tag.replace(":", " ").split()
         if name == "윙크":  # at the end of the sentence: the "^" wink (motions.wink), a grin, the head toward it
-            for dt, w, sm, tilt in ((-0.1, 0.0, 0.0, 0.0), (0.08, 1.0, 0.5, 0.5), (0.6, 1.0, 0.5, 0.5),
-                                    (0.8, 0.0, 0.0, 0.0)):
-                accent.add("wink", s.stop + dt, w)
-                accent.add("smile", s.stop + dt, sm)
-                head.add("head_tilt", s.stop + dt, tilt)
+            accent.pulse("wink", s.stop, [(-0.1, 0.0), (0.08, 1.0), (0.6, 1.0), (0.8, 0.0)])
+            accent.pulse("smile", s.stop, [(-0.15, 0.0), (0.1, 0.5), (0.6, 0.5), (0.9, 0.0)])
+            head.pulse("head_tilt", s.stop, [(-0.2, 0.0), (0.15, 0.5), (0.6, 0.5), (1.0, 0.0)])
         elif name == "끄덕":
-            for dt, v in ((0.0, 0.0), (0.15, 0.7), (0.35, 0.1), (0.5, 0.6), (0.75, 0.0)):
-                head.add("head_nod", s.start + dt, v)
+            head.pulse("head_nod", s.start, [(0.0, 0.0), (0.15, 0.7), (0.35, 0.1), (0.5, 0.6), (0.75, 0.0)])
         elif name == "갸웃":
             side = rng.choice((-1, 1))
-            for dt, v in ((0.0, 0.0), (0.3, 0.8 * side), (max(0.6, s.stop - s.start), 0.8 * side),
-                          (max(0.9, s.stop - s.start + 0.3), 0.0)):
-                head.add("head_tilt", s.start + dt, v)
+            hold = max(0.6, s.stop - s.start)
+            head.pulse("head_tilt", s.start, [(0.0, 0.0), (0.35, 0.8 * side), (hold, 0.8 * side), (hold + 0.45, 0.0)])
         elif name == "시선" and arg and arg[0] in LOOKS:  # held over the sentence, back to the listener after
             x, y = LOOKS[arg[0]]
             for ch, v in (("gaze_x", x), ("gaze_y", y)):
-                look.add(ch, s.start - 0.2, 0.0)
-                look.add(ch, s.start, v)
-                look.add(ch, s.stop, v)
-                look.add(ch, s.stop + 0.25, 0.0)
+                look.pulse(ch, s.start, [(-0.2, 0.0), (0.0, v), (s.stop - s.start, v), (s.stop - s.start + 0.25, 0.0)])
             gaze_shifts += [s.start - 0.1, s.stop + 0.1]
 
 
@@ -352,14 +393,9 @@ def perform(script):
             for s in sentences:
                 _, end = syllable_mouths(s.text, t, READ_SYLLABLE)
                 t = end + 0.25
-                head.add("head_nod", t - 0.35, 0.0)
-                head.add("head_nod", t - 0.15, 0.35)
-                head.add("head_nod", t + 0.1, 0.0)
+                head.pulse("head_nod", t, [(-0.4, 0.0), (-0.15, 0.35), (0.2, 0.0)])
             t = max(t, start + 1.2) + 0.3
-            head.add("head_tilt", start, 0.0)
-            head.add("head_tilt", start + 0.6, 0.25)
-            head.add("head_tilt", t, 0.25)
-            head.add("head_tilt", t + 0.5, 0.0)
+            head.pulse("head_tilt", start, [(0.0, 0.0), (0.6, 0.25), (t - start, 0.25), (t - start + 0.6, 0.0)])
             beats.append(Beat("user", TAG.sub("", text).strip(), start, t, max(listen, key=listen.get), 0.5))
             continue
 
@@ -372,18 +408,11 @@ def perform(script):
         if thoughtful or (line_no > 0 and rng.random() < 0.5):
             side = rng.choice((-1, 1))
             away = (0.55 * side, -0.45) if thoughtful else (0.4 * side, 0.15)
-            gaze.add("gaze_x", t, 0.0)
-            gaze.add("gaze_y", t, 0.0)
-            gaze.add("gaze_x", t + 0.15, away[0])
-            gaze.add("gaze_y", t + 0.15, away[1])
-            gaze_shifts.append(t + 0.1)
             pause = 0.7 if thoughtful else 0.35
-            gaze.add("gaze_x", t + pause, away[0])
-            gaze.add("gaze_y", t + pause, away[1])
+            for ch, v in (("gaze_x", away[0]), ("gaze_y", away[1])):  # the eyes dart away, rest, come back
+                gaze.pulse(ch, t, [(0.0, 0.0), (0.15, v), (pause, v), (pause + 0.2, 0.0)])
+            gaze_shifts += [t + 0.1, t + pause + 0.15]
             t += pause
-            gaze.add("gaze_x", t + 0.2, 0.0)
-            gaze.add("gaze_y", t + 0.2, 0.0)
-            gaze_shifts.append(t + 0.15)
         for k, s in enumerate(sentences):
             s.start = t
             emotion_to(blend(s.emotion, s.intensity), t - LEAD)
@@ -407,44 +436,27 @@ def perform(script):
                 mouth.add(ch, s.stop + 0.08, 0.0)
             # the head: a tilt on a question, a small nod to close a statement, up on an exclamation
             if "?" in s.end:
-                head.add("head_tilt", s.stop - 0.6, 0.0)
-                head.add("head_tilt", s.stop, 0.5 * rng.choice((-1, 1)))
-                head.add("head_tilt", s.stop + 0.8, 0.0)
-                accent.add("brow_raise", s.stop - 0.5, 0.0)
-                accent.add("brow_raise", s.stop, 0.45)
-                accent.add("brow_raise", s.stop + 0.6, 0.0)
+                head.pulse("head_tilt", s.stop, [(-0.6, 0.0), (0.0, 0.5 * rng.choice((-1, 1))), (0.8, 0.0)])
+                accent.pulse("brow_raise", s.stop, [(-0.5, 0.0), (0.0, 0.45), (0.6, 0.0)])
             elif "!" in s.end:
-                head.add("head_nod", s.stop - 0.3, 0.0)
-                head.add("head_nod", s.stop - 0.1, -0.35)
-                head.add("head_nod", s.stop + 0.3, 0.0)
-                accent.add("brow_raise", s.stop - 0.35, 0.0)
-                accent.add("brow_raise", s.stop - 0.1, 0.35)
-                accent.add("brow_raise", s.stop + 0.4, 0.0)
+                head.pulse("head_nod", s.stop, [(-0.35, 0.0), (-0.1, -0.35), (0.35, 0.0)])
+                accent.pulse("brow_raise", s.stop, [(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)])
             else:
-                head.add("head_nod", s.stop - 0.2, 0.0)
-                head.add("head_nod", s.stop, 0.3)
-                head.add("head_nod", s.stop + 0.35, 0.0)
+                head.pulse("head_nod", s.stop, [(-0.25, 0.0), (0.0, 0.3), (0.4, 0.0)])
             # between sentences of a long line: now and then a short look aside, back before speaking on
             pause = PAUSE.get(s.end[:1], 0.3) if s.end else 0.35
             if k < len(sentences) - 1 and rng.random() < 0.4:
                 side = rng.choice((-1, 1))
-                gaze.add("gaze_x", s.stop, 0.0)
-                gaze.add("gaze_x", s.stop + 0.12, 0.3 * side)
-                gaze.add("gaze_x", s.stop + pause, 0.3 * side)
-                gaze.add("gaze_x", s.stop + pause + 0.15, 0.0)
+                gaze.pulse("gaze_x", s.stop, [(0.0, 0.0), (0.12, 0.3 * side), (pause, 0.3 * side), (pause + 0.15, 0.0)])
             if any(w in s.text for w in LAUGHTER):  # a burst of laughter: "^ ^" for a moment
-                for dt, v in ((-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)):
-                    accent.add("eye_smile", s.start + dt, v)
+                accent.pulse("eye_smile", s.start, [(-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)])
             if any(w in s.text for w in RASPBERRY):  # "메롱": out comes the tongue, the eyes squeeze, the head cocks
-                for dt, v, eyes, tilt in ((-0.05, 0.0, 0.0, 0.0), (0.15, 1.0, 0.35, 0.5), (s.stop - s.start + 0.6, 1.0,
-                                          0.35, 0.5), (s.stop - s.start + 0.85, 0.0, 0.0, 0.0)):
-                    accent.add("tongue_out", s.start + dt, v)
-                    accent.add("squint_L", s.start + dt, eyes)
-                    accent.add("squint_R", s.start + dt, eyes)
-                    head.add("head_tilt", s.start + dt, -tilt)
+                held = s.stop - s.start + 0.6
+                for layer, ch, v in ((accent, "tongue_out", 1.0), (accent, "squint_L", 0.35), (accent, "squint_R", 0.35),
+                                     (head, "head_tilt", -0.5)):
+                    layer.pulse(ch, s.start, [(-0.05, 0.0), (0.15, v), (held, v), (held + 0.3, 0.0)])
                 for ch in MOUTH_CHANNELS:  # the lips stay still around the tongue (no syllables)
                     mouth.keys[ch] = [(t, v) for t, v in mouth.keys.get(ch, []) if not s.start - 0.01 < t < s.stop + 0.1]
-                    mouth.__dict__.get("_sorted", {}).pop(ch, None)
                     mouth.add(ch, s.start, 0.0)
                     mouth.add(ch, s.stop + 0.1, 0.0)
             direct(s, rng, accent, head, look, gaze_shifts)

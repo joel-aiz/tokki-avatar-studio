@@ -111,6 +111,34 @@ def test_the_mouth_stays_a_drawable_shape(sample):
         assert run <= 2, teeth
 
 
+QUICK = {"blink", "blink_L", "blink_R", "wink", "tongue_out", "mouth_open", "mouth_oh", "mouth_e", "mouth_o",
+         "gaze_x", "gaze_y"}  # meant to be quick: blinks, syllables, the eyes darting
+
+
+@pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s["id"])
+def test_the_face_flows_from_one_moment_to_the_next(sample):
+    """No jolt: the head, brows, lids and the emotion's face move at most a little each frame (overlapping
+    gestures once cut each other off: the head jumped 8° in a frame)."""
+    poses = acting.perform(sample).poses()
+    for ch in {c for p in poses for c in p} - QUICK:
+        v = [p.get(ch, 0.0) for p in poses]
+        jump = max(abs(b - a) for a, b in zip(v, v[1:]))
+        assert jump < 0.2, (ch, jump)
+
+
+def test_a_curve_passes_through_its_keys_without_stopping_or_overshooting():
+    c = acting.Curves()
+    for t, v in ((0, 0.0), (1, 0.5), (2, 1.0), (3, 1.0), (4, 0.0)):
+        c.add("x", t, v)
+    step = 0.01
+    speed = lambda t: (c.value("x", t + step) - c.value("x", t - step)) / (2 * step)
+    assert speed(1.0) > 0.3  # through the middle key at speed
+    assert all(0.0 <= c.value("x", k / 50) <= 1.0 for k in range(201))  # no overshoot
+    assert c.value("x", 2.5) == pytest.approx(1.0)  # held between equal keys
+    c.pulse("x", 2.0, [(0, 0.0), (0.5, 0.2), (1, 0.0)])  # a gesture adds on top
+    assert c.value("x", 2.5) == pytest.approx(1.2)
+
+
 def test_merong_sticks_the_tongue_out_and_a_tease_alone_does_not(item_rigs):
     _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
     assert "out" in rig.morph_targets["tongue"]
