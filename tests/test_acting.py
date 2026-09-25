@@ -16,6 +16,58 @@ def test_the_samples_show_every_emotion():
     assert shown == set(acting.LABELS), set(acting.LABELS) - shown
 
 
+LINES = ["오늘 있었던 일을 천천히 이야기해 줄게. 아침에 일어나서 밥을 먹고 학교에 갔어. 그리고 친구를 만났어.",
+         "어제는 비가 많이 왔어. 우산을 안 가져가서 옷이 다 젖었지 뭐야. 집에 와서 따뜻한 차를 마셨어.",
+         "주말에 공원에 갔는데 사람이 정말 많더라. 강아지도 많았고 꽃도 활짝 피어 있었어. 다음에 같이 가자."]
+
+
+class _Many:
+    """Several performances of one feeling (different words), for rates that don't hang on one roll."""
+
+    def __init__(self, name):
+        self.perfs = [acting.perform({"lines": [{"speaker": "bot", "text": f"[{acting.LABELS[name]}] {line}"}]})
+                      for line in LINES]
+        self.duration = sum(p.duration for p in self.perfs)
+        self.beats = [b for p in self.perfs for b in p.beats]
+
+
+def _one_feeling(name):
+    return _Many(name)
+
+
+def _blinks(many):
+    return sum(1 for p in many.perfs for t, v in p.layers["blink"].keys["blink"] if v == 1.0)
+
+
+def _darts(many):
+    return sum(len(p.layers["saccade"].keys["gaze_x"]) / 2 for p in many.perfs)
+
+
+def test_each_feeling_moves_in_its_own_rhythm():
+    """A feeling shows in how the eyes, the head and the voice move, not only in the face it wears."""
+    sad, joy, angry, fear, shy = (_one_feeling(n) for n in ("sad", "joy", "angry", "fear", "shy"))
+    speaking = lambda p: sum(b.end - b.start for b in p.beats)
+    assert speaking(sad) > 1.15 * speaking(joy)  # a sad voice is slower
+    rate = lambda p: _blinks(p) / p.duration
+    assert rate(angry) < rate(joy) < rate(fear)  # a glare barely blinks, fear blinks fast
+    assert _darts(fear) / fear.duration > 1.5 * _darts(angry) / angry.duration  # scared eyes dart about
+    down = lambda m: max(p.layers["gaze"].value("gaze_y", k / 30) for p in m.perfs for k in range(int(p.duration * 30)))
+    assert down(sad) > 0.3 and down(shy) > 0.3  # they look down, away from the listener
+    mouth = lambda m: max(sum(p.layers["mouth"].value(ch, k / 30) for ch in acting.MOUTH_CHANNELS)
+                          for p in m.perfs for k in range(int(p.duration * 30)))
+    assert mouth(sad) < mouth(joy)  # a sad voice barely opens the mouth
+
+
+def test_a_new_feeling_comes_on_with_a_blink_and_the_head():
+    """The eyes, the mouth and the head change together: a blink and a small settle of the head as a new
+    feeling comes on."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[기쁨] 좋아!"},
+                                     {"speaker": "bot", "text": "[슬픔] 그런데 조금 슬퍼."}]})
+    sad = perf.beats[1]
+    near = [k / 30 for k in range(int(perf.duration * 30)) if perf.pose(k / 30).get("blink", 0) > 0.9]
+    assert any(sad.start - acting.EASE_IN - acting.LEAD - 0.3 < t < sad.start + 0.2 for t in near), near
+
+
 def test_hangul_syllables_split_into_their_letters():
     assert acting.jamo("밥") == ("ㅂ", "ㅏ", "ㅂ")
     assert acting.jamo("요") == ("ㅇ", "ㅛ", "")

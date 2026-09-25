@@ -55,7 +55,8 @@ EXPRESSIONS = {
     # 사랑에 빠짐 without its heart eyes (the pupils hide under them): the eyes stay, moist and big
     "love": Expression("애정", "love", 30, drop=frozenset({"eye_pupil"}), extra={"teary": 0.5, "pupil_size": 0.4}),
     "think": Expression("생각", "think", 45),
-    "curious": Expression("궁금함", extra={"brow_raise": 0.5, "head_tilt": 0.45, "eyes_wide": 0.25}),
+    "curious": Expression("궁금함", extra={"brow_raise": 0.5, "head_tilt": 0.45, "eyes_wide": 0.25,
+                                        "pupil_size": 0.25}),  # interest opens the pupils
     "worry": Expression("걱정", "nervous", 30, weight=0.7),
     "tease": Expression("장난", "tease", 30),
     "sulky": Expression("시무룩", "sulky", 45),

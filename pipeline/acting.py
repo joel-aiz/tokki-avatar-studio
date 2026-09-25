@@ -18,7 +18,7 @@ import bisect
 import hashlib
 import random
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import face_channels as fc
 from expressions import EXPRESSIONS
@@ -362,6 +362,74 @@ def blend(mix, intensity):
     return {fc.EXPR + emotion: w * intensity for emotion, w in mix.items() if emotion != "neutral"}
 
 
+@dataclass(frozen=True)
+class Behavior:
+    """How a feeling moves, besides the face it wears: people read a feeling from the rhythm of the eyes,
+    the head and the voice as much as from the face (a glare barely blinks, sadness looks down and speaks
+    slowly, fear darts its eyes). Numbers are x the neutral's, but for the chances and offsets."""
+    blink_every: tuple = (2.5, 5.0)  # s between blinks
+    blink_len: float = 1.0           # x a blink's length (slow, heavy blinks > 1)
+    dart_every: tuple = (0.4, 1.0)   # s between the eyes' small darts
+    dart_size: float = 1.0
+    look_away: float = 0.4           # chance of a glance away before an answer and between sentences
+    look_to: tuple = None            # where the glances go (gaze x, y; x's side at random), None: to a side
+    speed: float = 1.0               # speaking rate
+    mouth: float = 1.0               # how wide the syllables open
+    pause: float = 1.0               # pauses between sentences
+    head: float = 1.0                # nods and tilts
+    tremble: float = 0.0             # the head trembling while speaking (tilt)
+    bob: float = 0.0                 # the head bobbing with the words (nod)
+
+
+BEHAVIORS = {
+    "neutral": Behavior(),
+    "calm": Behavior(blink_every=(3.0, 5.5), speed=0.95, head=0.9),
+    "joy": Behavior(speed=1.1, mouth=1.15, head=1.3, bob=0.12, look_away=0.3),
+    "laugh": Behavior(speed=1.15, mouth=1.2, head=1.4, bob=0.2, look_away=0.3),
+    "sad": Behavior(blink_every=(4.0, 7.0), blink_len=1.8, dart_every=(1.0, 2.0), dart_size=0.6, look_away=0.6,
+                    look_to=(0.15, 0.5), speed=0.8, mouth=0.75, pause=1.5, head=0.5),
+    "angry": Behavior(blink_every=(6.0, 9.0), dart_every=(1.2, 2.4), dart_size=0.4, look_away=0.05, speed=1.1,
+                      mouth=1.1, pause=0.8, head=1.2, tremble=0.05),
+    "surprise": Behavior(blink_every=(3.5, 6.0), dart_size=0.5, look_away=0.1, speed=1.15, mouth=1.1, head=1.1),
+    "fear": Behavior(blink_every=(0.8, 1.5), dart_every=(0.25, 0.55), dart_size=1.8, look_away=0.7, look_to=(0.55, 0.0),
+                     speed=1.05, mouth=0.85, pause=1.2, head=0.6, tremble=0.07),
+    "shy": Behavior(blink_every=(1.2, 2.4), look_away=0.8, look_to=(0.4, 0.45), speed=0.9, mouth=0.8, head=0.8),
+    "love": Behavior(blink_every=(3.0, 5.0), blink_len=1.3, dart_size=0.5, look_away=0.15, speed=0.9, head=0.9),
+    "think": Behavior(blink_every=(4.0, 6.0), dart_every=(0.8, 1.6), look_away=0.9, look_to=(0.5, -0.5), speed=0.85,
+                      pause=1.4),
+    "curious": Behavior(look_away=0.2, head=1.2, speed=1.05),
+    "worry": Behavior(blink_every=(1.5, 2.6), dart_every=(0.4, 0.8), dart_size=1.3, look_away=0.5, speed=0.95,
+                      mouth=0.85, pause=1.2),
+    "tease": Behavior(head=1.3, look_away=0.3, dart_size=0.8),
+    "sulky": Behavior(blink_every=(3.0, 5.0), blink_len=1.3, look_away=0.8, look_to=(0.6, 0.1), speed=0.9, mouth=0.8,
+                      head=0.6),
+    "tired": Behavior(blink_every=(2.0, 3.5), blink_len=2.2, dart_every=(1.4, 2.6), dart_size=0.5, look_away=0.4,
+                      look_to=(0.2, 0.35), speed=0.75, mouth=0.7, pause=1.6, head=0.5),
+    "bored": Behavior(blink_every=(3.0, 5.0), blink_len=1.6, dart_every=(1.5, 3.0), dart_size=0.4, look_away=0.7,
+                      look_to=(0.5, 0.1), speed=0.8, mouth=0.7, pause=1.5, head=0.5),
+    "proud": Behavior(head=1.2, look_away=0.1),
+}
+
+
+def behavior(mix, intensity):
+    """The Behavior of a mix of emotions at an intensity: each field moved from the neutral's toward the
+    emotions' by their weights (look_to: the strongest emotion's that has one)."""
+    base = BEHAVIORS["neutral"]
+    weights = {e: w * intensity for e, w in mix.items() if e in BEHAVIORS and e != "neutral"}
+    out = {}
+    for name in base.__dataclass_fields__:
+        b = getattr(base, name)
+        if name == "look_to":
+            with_to = [(w, BEHAVIORS[e].look_to) for e, w in weights.items() if BEHAVIORS[e].look_to]
+            out[name] = max(with_to)[1] if with_to and max(with_to)[0] >= 0.3 else None
+        elif isinstance(b, tuple):
+            out[name] = tuple(x + sum(w * (getattr(BEHAVIORS[e], name)[i] - x) for e, w in weights.items())
+                              for i, x in enumerate(b))
+        else:
+            out[name] = b + sum(w * (getattr(BEHAVIORS[e], name) - b) for e, w in weights.items())
+    return Behavior(**out)
+
+
 def perform(script):
     """The Performance of a script."""
     seed = int(hashlib.sha1(repr(script).encode()).hexdigest()[:8], 16)
@@ -372,11 +440,35 @@ def perform(script):
     beats = []
     t = START_REST
     targets = []  # [(time, emotion pose)]: laid out as curves once all times are known
+    moods = [(0.0, BEHAVIORS["neutral"])]  # [(from time, Behavior)]: how the eyes and the head move then
     gaze_shifts = []  # times the gaze moves a lot (a blink goes with them)
+    onsets = []  # times a new feeling comes on (a blink goes with them first of all)
     sentence_ends = []
+    feeling = [None]  # the strongest emotion of the last sentence: a change of it is an onset
 
     def emotion_to(pose, at):
         targets.append((max(at, 0.0), pose))
+
+    def mood_from(mix, intensity, at):
+        moods.append((max(at, 0.0), behavior(mix, intensity)))
+        return moods[-1][1]
+
+    def onset(mix, intensity, at):
+        """A new feeling comes on with the eyes and the head together: a blink as the face changes and the
+        head settling into it, so the eyes, the mouth and the head read as one move (not one after another)."""
+        top = max(mix, key=mix.get)
+        if top != feeling[0] and top != "neutral" and intensity >= 0.4:
+            onsets.append(at - EASE_IN * 0.5)
+            head.pulse("head_nod", at - EASE_IN, [(0.0, 0.0), (EASE_IN * 0.6, 0.12), (EASE_IN + 0.3, 0.0)])
+        feeling[0] = top
+
+    def glance(at, hold, mood, size):
+        """A look away and back: toward where the feeling looks (down when sad, up when thinking), else aside."""
+        side = rng.choice((-1, 1))
+        x, y = mood.look_to if mood.look_to else (size, 0.1 * rng.choice((-1, 1)))
+        for ch, v in (("gaze_x", x * side), ("gaze_y", y)):
+            gaze.pulse(ch, at, [(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)])
+        gaze_shifts.extend([at + 0.1, at + hold + 0.15])
 
     for line_no, line in enumerate(script.get("lines", [])):
         speaker = line.get("speaker", "bot")
@@ -391,10 +483,12 @@ def perform(script):
                 listen = {("worry" if e in ("sad", "fear") else "joy" if e == "laugh" else e): w
                           for e, w in mix.items()}
                 emotion_to(blend(listen, 0.45 * level + 0.1), t + 0.3)
+                onset(listen, 0.45 * level + 0.1, t + 0.3)
+            mood = mood_from(listen, 0.3, t)
             for s in sentences:
                 _, end = syllable_mouths(s.text, t, READ_SYLLABLE)
                 t = end + 0.25
-                head.pulse("head_nod", t, [(-0.4, 0.0), (-0.15, 0.35), (0.2, 0.0)])
+                head.pulse("head_nod", t, [(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)])
             t = max(t, start + 1.2) + 0.3
             head.pulse("head_tilt", start, [(0.0, 0.0), (0.6, 0.25), (t - start, 0.25), (t - start + 0.6, 0.0)])
             beats.append(Beat("user", TAG.sub("", text).strip(), start, t, max(listen, key=listen.get), 0.5))
@@ -405,19 +499,19 @@ def perform(script):
             continue
         syll_total = sum(len([c for c in s.text if jamo(c) or c.isalpha()]) for s in sentences)
         thoughtful = any("think" in s.emotion for s in sentences[:1]) or syll_total > 30
-        # before answering: a glance away to find the words, then back to the listener
-        if thoughtful or (line_no > 0 and rng.random() < 0.5):
-            side = rng.choice((-1, 1))
-            away = (0.55 * side, -0.45) if thoughtful else (0.4 * side, 0.15)
+        first = behavior(sentences[0].emotion, sentences[0].intensity)
+        # before answering: a glance away to find the words (up when thinking), then back to the listener
+        if thoughtful or (line_no > 0 and rng.random() < max(0.5, first.look_away)):
+            mood = replace(first, look_to=(0.55, -0.45)) if thoughtful and not first.look_to else first
             pause = 0.7 if thoughtful else 0.35
-            for ch, v in (("gaze_x", away[0]), ("gaze_y", away[1])):  # the eyes dart away, rest, come back
-                gaze.pulse(ch, t, [(0.0, 0.0), (0.15, v), (pause, v), (pause + 0.2, 0.0)])
-            gaze_shifts += [t + 0.1, t + pause + 0.15]
+            glance(t, pause, mood, 0.4)
             t += pause
         for k, s in enumerate(sentences):
             s.start = t
             emotion_to(blend(s.emotion, s.intensity), t - LEAD)
-            sylls, s.stop = syllable_mouths(s.text, t)
+            onset(s.emotion, s.intensity, t - LEAD)
+            mood = mood_from(s.emotion, s.intensity, t - LEAD)
+            sylls, s.stop = syllable_mouths(s.text, t, SYLLABLE / mood.speed)
             s.syllables = sylls
             merong = any(w in s.text for w in RASPBERRY)
             if merong:  # one gesture, held still: nothing else of the face moves meanwhile (RASPBERRY_TIMES)
@@ -431,11 +525,12 @@ def perform(script):
                 sentence_ends.append(end)
                 t = end + LEAD + EASE_IN  # the next face starts changing once the tongue is back in
                 continue
-            # the mouth: each syllable opens to its vowel, lips shut on ㅁㅂㅍ, closed at the end
+            # the mouth: each syllable opens to its vowel, lips shut on ㅁㅂㅍ, closed at the end; as wide as
+            # the feeling speaks (a sad voice barely opens, a glad one opens wide)
             for ch in MOUTH_CHANNELS:  # shut until the first syllable (not opening across the pause before)
                 mouth.add(ch, s.start, 0.0)
             for a, b, pose, shut_start, shut_end in sylls:
-                scale = 0.8 + 0.3 * rng.random()
+                scale = (0.8 + 0.3 * rng.random()) * mood.mouth
                 mid = a + (b - a) * 0.45
                 if shut_start:
                     for ch in MOUTH_CHANNELS:
@@ -447,20 +542,28 @@ def perform(script):
                         mouth.add(ch, b - 0.01, 0.0)
             for ch in MOUTH_CHANNELS:
                 mouth.add(ch, s.stop + 0.08, 0.0)
+            # the head with the words: bobbing on a glad voice, trembling on an angry or scared one
+            if mood.bob > 0.02:
+                for i in range(0, len(sylls) - 1, 3):
+                    head.pulse("head_nod", sylls[i][0], [(0.0, 0.0), (0.12, mood.bob), (0.3, 0.0)])
+            if mood.tremble > 0.01 and s.stop - s.start > 0.3:
+                n = int((s.stop - s.start) / 0.1)
+                head.pulse("head_tilt", s.start, [(0.0, 0.0)] + [((i + 1) * 0.1, mood.tremble * (1 if i % 2 else -1))
+                                                                for i in range(n)] + [((n + 1) * 0.1, 0.0)])
             # the head: a tilt on a question, a small nod to close a statement, up on an exclamation
+            h = mood.head
             if "?" in s.end:
-                head.pulse("head_tilt", s.stop, [(-0.6, 0.0), (0.0, 0.5 * rng.choice((-1, 1))), (0.8, 0.0)])
+                head.pulse("head_tilt", s.stop, [(-0.6, 0.0), (0.0, 0.5 * h * rng.choice((-1, 1))), (0.8, 0.0)])
                 accent.pulse("brow_raise", s.stop, [(-0.5, 0.0), (0.0, 0.45), (0.6, 0.0)])
             elif "!" in s.end:
-                head.pulse("head_nod", s.stop, [(-0.35, 0.0), (-0.1, -0.35), (0.35, 0.0)])
+                head.pulse("head_nod", s.stop, [(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)])
                 accent.pulse("brow_raise", s.stop, [(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)])
             else:
-                head.pulse("head_nod", s.stop, [(-0.25, 0.0), (0.0, 0.3), (0.4, 0.0)])
-            # between sentences of a long line: now and then a short look aside, back before speaking on
-            pause = PAUSE.get(s.end[:1], 0.3) if s.end else 0.35
-            if k < len(sentences) - 1 and rng.random() < 0.4:
-                side = rng.choice((-1, 1))
-                gaze.pulse("gaze_x", s.stop, [(0.0, 0.0), (0.12, 0.3 * side), (pause, 0.3 * side), (pause + 0.15, 0.0)])
+                head.pulse("head_nod", s.stop, [(-0.25, 0.0), (0.0, 0.3 * h), (0.4, 0.0)])
+            # between sentences of a long line: now and then a look away, back before speaking on
+            pause = (PAUSE.get(s.end[:1], 0.3) if s.end else 0.35) * mood.pause
+            if k < len(sentences) - 1 and rng.random() < mood.look_away:
+                glance(s.stop, max(pause, 0.3), mood, 0.3)
             if any(w in s.text for w in LAUGHTER):  # a burst of laughter: "^ ^" for a moment
                 accent.pulse("eye_smile", s.start, [(-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)])
             direct(s, rng, accent, head, look, gaze_shifts)
@@ -470,6 +573,7 @@ def perform(script):
             beats.append(Beat("bot", s.text + s.end, s.start, s.stop, emotion_key, round(s.intensity, 2)))
         t += 0.2
     emotion_to({}, t + 0.3)  # back to the rest face
+    mood_from({}, 0.0, t + 0.3)
     duration = t + END_REST + 0.3
 
     # the emotion curves: ease from one pose into the next; a pose held long settles a little
@@ -488,31 +592,42 @@ def perform(script):
                 emo.add(ch, nxt - EASE_IN, pose[ch] * SETTLE_TO)
             prev = {ch: v * SETTLE_TO for ch, v in pose.items()}
 
-    # blinks: every 2.5-5 s, and with the big gaze shifts and the sentence ends (not twice in 0.8 s)
-    wanted = sorted(set(gaze_shifts + [e for e in sentence_ends if rng.random() < 0.5]))
+    moods.sort(key=lambda m: m[0])
+    mood_at = lambda at: moods[max(0, bisect.bisect_right([m[0] for m in moods], at) - 1)][1]
+    # blinks: as often and as slow as the feeling blinks, and with the big gaze shifts and the sentence
+    # ends (not twice in 0.8 s, not over a wink's lid)
+    # (a sentence end blinks as often as the feeling blinks: half the time at the neutral's pace, never in a glare)
+    pace = lambda at: sum(BEHAVIORS["neutral"].blink_every) / sum(mood_at(at).blink_every)  # >1: blinks more
+    end_chance = lambda at: min(0.9, 0.5 * pace(at) ** 1.5)
+    wanted = sorted(set(gaze_shifts + [e for e in sentence_ends if rng.random() < end_chance(e)]))
     k = 1.2 + rng.random()
     while k < duration - 0.5:
         wanted.append(k)
-        k += 2.5 + 2.5 * rng.random()
-    last = -9.0
-    for at in sorted(wanted):
-        if at - last < 0.8 or at > duration - 0.3:
+        lo, hi = mood_at(k).blink_every
+        k += lo + (hi - lo) * rng.random()
+    placed = []  # the onsets' blinks first, then the others where there is room (0.8 s apart)
+    for at in sorted(onsets) + sorted(wanted):
+        if any(abs(at - p) < 0.8 for p in placed) or not 0.2 < at < duration - 0.3:
             continue
-        if any(accent.value("wink", at + dt) > 0.01 for dt in (0.0, 0.1, 0.2)):  # not over a wink's lid
+        if any(accent.value("wink", at + dt) > 0.01 for dt in (0.0, 0.1, 0.2)):
             continue
-        for dt, v in ((0, 0.0), (0.05, 0.5), (0.09, 1.0), (0.14, 0.5), (0.2, 0.0)):
-            blinks.add("blink", at + dt, v)
-        last = at
-    # saccades: tiny darts of the eyes, held a while (the gaze is never quite still)
+        placed.append(at)
+    for at in placed:
+        slow = mood_at(at).blink_len
+        for dt, v in ((0, 0.0), (0.05, 0.5), (0.08, 1.0), (0.12, 1.0), (0.16, 0.5), (0.22, 0.0)):  # shut a frame or more
+            blinks.add("blink", at + dt * slow, v)
+    # saccades: small darts of the eyes, held a while (the gaze is never quite still); frequent and wide
+    # when scared, slow and small when staring or tired
     k = 0.6
     while k < duration:
-        dx, dy = rng.uniform(-0.08, 0.08), rng.uniform(-0.06, 0.06)
+        m = mood_at(k)
+        dx, dy = rng.uniform(-0.08, 0.08) * m.dart_size, rng.uniform(-0.06, 0.06) * m.dart_size
         sacc.add("gaze_x", k, dx)
         sacc.add("gaze_y", k, dy)
         k += 0.03
         sacc.add("gaze_x", k, dx)
         sacc.add("gaze_y", k, dy)
-        k += rng.uniform(0.4, 1.0)
+        k += rng.uniform(*m.dart_every)
     for ch in ("gaze_x", "gaze_y"):
         sacc.add(ch, duration, 0.0)
     return Performance(duration, layers, beats)
