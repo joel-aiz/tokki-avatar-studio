@@ -147,9 +147,30 @@ def test_merong_sticks_the_tongue_out_and_a_tease_alone_does_not(item_rigs):
     assert perf.pose(merong.end)["tongue_out"] > 0.9
     others = [b for b in perf.beats if b is not merong]
     assert all(perf.pose((b.start + b.end) / 2).get("tongue_out", 0) < 0.05 for b in others)
-    c = fc.controls(perf.pose(merong.end))  # the tongue keeps the mouth's shape as it comes out
-    assert c.morphs["tongue"]["out"] > 0.9 and c.morphs["tongue"].get("smirk") == c.morphs["mouth"].get("smirk")
+    c = fc.controls(perf.pose(merong.end))  # out, the tongue is its own shape, not the mouth's
+    assert c.morphs["tongue"]["out"] > 0.9 and not c.morphs["tongue"].get("smirk") and c.morphs["mouth"]["smirk"]
     assert c.opacity["drawn_teeth"] == 0  # hidden the whole time, not popping back as the smirk fades
+
+
+def test_the_stuck_out_tongue_keeps_its_size(item_rigs):
+    """Out, the tongue is its own shape: the mouth's tongues (a smile's wide dome) no longer add to it, so
+    it does not widen as the face moves on to a smile or the next sentence."""
+    import numpy as np
+    _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
+    targets = rig.morph_targets["tongue"]
+    rest = targets["out"][0]
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[장난] 메롱."},
+                                     {"speaker": "bot", "text": "[웃음] 정말 재밌다!"}]})
+    widths = []
+    for pose in perf.poses():
+        if pose.get("tongue_out", 0) > 0.99:
+            shape = [[r.copy() for r in rp] for rp in rest]
+            for name, x in fc.controls(pose).morphs["tongue"].items():
+                for sp, rp, tp in zip(shape, rest, targets[name][1]):
+                    for s, r, t in zip(sp, rp, tp):
+                        s += x * (t - r)
+            widths.append(np.ptp(np.concatenate([s[..., 0, 0] for sp in shape for s in sp])))
+    assert widths and max(widths) - min(widths) < 0.5, (min(widths), max(widths))
 
 
 def test_merong_winks_once_and_nothing_else_moves_that_eye():

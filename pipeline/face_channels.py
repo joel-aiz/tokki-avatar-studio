@@ -198,12 +198,14 @@ def controls(pose):
     total = sum(mouth.values())
     if total > MOUTH_MAX:
         mouth = {t: w * MOUTH_MAX / total for t, w in mouth.items()}
+    out = v["tongue_out"]
     for target, w in mouth.items():
         c.morph("mouth", target, w)
         # the tongue takes the mouth's shapes (morph_follow), and its own when stuck out: a part with
-        # tracks of its own follows no other, so it gets the mouth's weights too
-        c.morph("tongue", target, w)
-    c.morph("tongue", "out", v["tongue_out"])
+        # tracks of its own follows no other, so it gets the mouth's weights too. Stuck out it keeps its
+        # own shape: the mouth's tongues (a wide dome for a smile) would widen it as the face moves on
+        c.morph("tongue", target, w * (1 - out))
+    c.morph("tongue", "out", out)
     opening = min(1.0, sum(w for t, w in mouth.items() if t in OPEN_SHAPES))
     if opening:
         c.tints["mouth"] = (MOUTH_INNER, MOUTH_OPENING * opening)
