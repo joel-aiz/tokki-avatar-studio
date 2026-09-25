@@ -273,9 +273,12 @@
       </div>
       <textarea id="acting-script" rows="8" spellcheck="false" aria-label="대본"
         placeholder="한 줄에 대사 하나. '사용자:'로 시작하면 사용자, 나머지는 캐릭터가 말합니다.&#10;사용자: 나 합격했어!&#10;헉, 진짜?! [웃음] 축하해!"></textarea>
-      <div class="note">태그로 연기를 정할 수 있습니다(말하지 않음): <code>[기쁨]</code> <code>[슬픔 0.5]</code> <code>[생각]</code>
-        <code>[놀람]</code> <code>[부끄러움]</code> <code>[장난]</code> <code>[걱정]</code> <code>[화남]</code> <code>[웃음]</code> <code>[잔잔함]</code>.
-        없으면 문장을 읽고 정합니다. 얼굴은 편집 탭의 지금 아바타입니다.</div>
+      <div class="note">태그로 연기를 정할 수 있습니다(말하지 않음). 감정(세기 0~1을 붙일 수 있음, 예: <code>[슬픔 0.5]</code>):
+        <code>[평온]</code> <code>[잔잔함]</code> <code>[기쁨]</code> <code>[웃음]</code> <code>[슬픔]</code> <code>[화남]</code>
+        <code>[놀람]</code> <code>[두려움]</code> <code>[부끄러움]</code> <code>[애정]</code> <code>[생각]</code> <code>[궁금함]</code>
+        <code>[걱정]</code> <code>[장난]</code> <code>[시무룩]</code> <code>[피곤함]</code> <code>[지루함]</code> <code>[뿌듯함]</code>.
+        연출: <code>[윙크]</code> <code>[끄덕]</code> <code>[갸웃]</code> <code>[시선:아래|위|옆|왼쪽|오른쪽|정면]</code>. "메롱"은 혀를 내밉니다.
+        태그가 없으면 문장을 읽고 정합니다. 얼굴은 편집 탭의 지금 아바타입니다.</div>
       <div class="progress" id="acting-progress" hidden><div class="msg" id="acting-msg"></div></div>
       <ol class="beats" id="acting-beats"></ol>
     </div>

@@ -36,6 +36,63 @@
     {"speaker": "user", "text": "어제 약속 잊어버렸지?"},
     {"speaker": "bot", "text": "[슬픔 0.5] 앗… 미안해. [시선:아래] 내가 깜빡했어."},
     {"speaker": "bot", "text": "[부끄러움] 사실 너한테 줄 선물 고르느라 정신이 없었거든."}
+   ]},
+  {"id": "angry", "title": "화남과 삐짐",
+   "lines": [
+    {"speaker": "user", "text": "냉장고에 있던 네 케이크 내가 먹었어."},
+    {"speaker": "bot", "text": "[놀람] 뭐?! [화남] 그거 내가 아껴 둔 거란 말이야! 진짜 화나!"},
+    {"speaker": "user", "text": "미안해, 새로 사 줄게."},
+    {"speaker": "bot", "text": "[시무룩] 흥, 몰라. [시선:옆] 됐어."},
+    {"speaker": "bot", "text": "[잔잔함 0.5] …딸기 케이크로 사 줘야 해."}
+   ]},
+  {"id": "scary", "title": "무서운 이야기",
+   "lines": [
+    {"speaker": "user", "text": "어젯밤에 창문 밖에서 이상한 소리가 났어."},
+    {"speaker": "bot", "text": "[두려움] 헉… 진짜? 무서워… [시선:옆] 누가 있었던 거야?"},
+    {"speaker": "user", "text": "알고 보니 고양이였어."},
+    {"speaker": "bot", "text": "[웃음] 아, 다행이다! 하하 깜짝 놀랐잖아."}
+   ]},
+  {"id": "love", "title": "고마움과 애정",
+   "lines": [
+    {"speaker": "user", "text": "너랑 얘기하면 기분이 좋아져."},
+    {"speaker": "bot", "text": "[애정] 정말? 나도 너랑 있는 게 제일 좋아."},
+    {"speaker": "bot", "text": "[부끄러움] [시선:아래] 이런 말 하니까 조금 쑥스럽다."},
+    {"speaker": "bot", "text": "[기쁨] 앞으로도 자주 놀러 와!"}
+   ]},
+  {"id": "tired", "title": "피곤하고 심심한 날",
+   "lines": [
+    {"speaker": "user", "text": "오늘 하루 어땠어?"},
+    {"speaker": "bot", "text": "[피곤함] 하암… 오늘은 너무 피곤해. 잠을 못 잤거든."},
+    {"speaker": "bot", "text": "[지루함] 그리고 하루 종일 할 게 없어서 심심했어."},
+    {"speaker": "bot", "text": "[궁금함] 너는 오늘 뭐 했어? 재밌는 일 있었어?"}
+   ]},
+  {"id": "proud", "title": "자랑과 궁금함",
+   "lines": [
+    {"speaker": "user", "text": "어제 낸 퀴즈 다 풀었어?"},
+    {"speaker": "bot", "text": "[뿌듯함] 당연하지! 내가 하나도 안 틀리고 다 풀었어. [끄덕]"},
+    {"speaker": "bot", "text": "[궁금함] 그런데 마지막 문제는 어떻게 만든 거야? [갸웃]"},
+    {"speaker": "bot", "text": "[생각] 음… 혹시 거꾸로 읽으면 답이 나오는 거야?"}
+   ]},
+  {"id": "all", "title": "전체 감정 보기",
+   "lines": [
+    {"speaker": "bot", "text": "[평온] 지금은 평온한 얼굴이야."},
+    {"speaker": "bot", "text": "[잔잔함] 잔잔하게 웃고 있어."},
+    {"speaker": "bot", "text": "[기쁨] 기뻐서 활짝 웃어!"},
+    {"speaker": "bot", "text": "[웃음] 하하, 너무 웃겨!"},
+    {"speaker": "bot", "text": "[슬픔] 너무 슬퍼…"},
+    {"speaker": "bot", "text": "[화남] 정말 화가 나!"},
+    {"speaker": "bot", "text": "[놀람] 깜짝이야!"},
+    {"speaker": "bot", "text": "[두려움] 무서워…"},
+    {"speaker": "bot", "text": "[부끄러움] 부끄러워."},
+    {"speaker": "bot", "text": "[애정] 정말 좋아해."},
+    {"speaker": "bot", "text": "[생각] 음, 생각 중이야."},
+    {"speaker": "bot", "text": "[궁금함] 그게 뭐야?"},
+    {"speaker": "bot", "text": "[걱정] 괜찮을까?"},
+    {"speaker": "bot", "text": "[장난] 에이, 장난이야."},
+    {"speaker": "bot", "text": "[시무룩] 흥, 몰라."},
+    {"speaker": "bot", "text": "[피곤함] 너무 피곤해."},
+    {"speaker": "bot", "text": "[지루함] 지루하다."},
+    {"speaker": "bot", "text": "[뿌듯함] 내가 해냈어!"}
    ]}
  ]
 }

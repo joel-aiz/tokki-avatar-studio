@@ -51,7 +51,7 @@
 | `pipeline/expressions.py` | 감정 표정: 감정 모션의 얼굴 + 보탠 채널 |
 | `pipeline/face_channels.py` | 채널 정의. 포즈 `{채널: 값, "expr:<감정>": 가중치}`를 리그 제어값(모양 가중치, 뼈, 투명도, 색)으로 바꾼다. 나중에 실시간 엔진이 따라 할 기준 구현 |
 | `pipeline/acting.py` | 연기자. 대본을 층(감정·강조·시선·깜빡임·입·머리·시선 튐)으로 나눠 곡선을 만든다 |
-| `catalog/acting_samples.json` | 테스트용 샘플 대본 |
+| `catalog/acting_samples.json` | 테스트용 샘플 대본 12개: 인사, 위로, 깜짝 소식, 고민 질문, 장난, 사과와 부끄러움, 화남과 삐짐, 무서운 이야기, 고마움과 애정, 피곤하고 심심한 날, 자랑과 궁금함, 전체 감정 보기(17개 감정을 한 줄씩). 모든 감정이 어느 샘플엔가 나온다(테스트) |
 | `catalog_rig.live_compose` | 즉석 모션을 저장된 모션처럼 조립한다. 얼굴 모션에서 자기 조각이 있던 아이템만 리깅(서버가 캐시), 나머지는 정지 조각 + 뼈 트랙 |
 | `tools/studio_server.py` `POST /api/acting` | 스튜디오 **액팅** 탭의 서버 쪽 |
 | `tools/face_sheet.py` | 채널 점검 시트: 인상 1~4마다 채널 끝값을 렌더 → `build/face_channels/index.html` |

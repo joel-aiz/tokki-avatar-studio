@@ -345,7 +345,7 @@ def direct(s, rng, accent, head, look, gaze_shifts):
         if name == "윙크":  # at the end of the sentence
             wink(accent, head, s.stop, 0.55)
         elif name == "끄덕":
-            head.pulse("head_nod", s.start, [(0.0, 0.0), (0.15, 0.7), (0.35, 0.1), (0.5, 0.6), (0.75, 0.0)])
+            head.pulse("head_nod", s.start, [(0.0, 0.0), (0.22, 0.65), (0.42, 0.1), (0.62, 0.5), (0.9, 0.0)])
         elif name == "갸웃":
             side = rng.choice((-1, 1))
             hold = max(0.6, s.stop - s.start)

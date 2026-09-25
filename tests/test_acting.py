@@ -10,6 +10,12 @@ import face_channels as fc
 SAMPLES = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "acting_samples.json").read_text())["samples"]
 
 
+def test_the_samples_show_every_emotion():
+    """Each emotion has a sample to look at it in the 액팅 tab (catalog/acting_samples.json)."""
+    shown = {b.emotion for s in SAMPLES for b in acting.perform(s).beats if b.speaker == "bot"}
+    assert shown == set(acting.LABELS), set(acting.LABELS) - shown
+
+
 def test_hangul_syllables_split_into_their_letters():
     assert acting.jamo("밥") == ("ㅂ", "ㅏ", "ㅂ")
     assert acting.jamo("요") == ("ㅇ", "ㅛ", "")
