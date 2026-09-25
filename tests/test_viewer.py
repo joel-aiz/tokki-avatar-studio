@@ -108,3 +108,12 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
     assert [b[0] for b in shown["beats"]][:2] == ["user", "bot"]
     assert any("진짜" in b[1] for b in shown["beats"])
     assert shown["now"] >= 1 and "초" in shown["label"]
+
+
+def test_the_page_and_its_data_are_never_cached(server):
+    """A new sample dialogue shows on the next visit: the page and its JSON come with no-store (a browser
+    kept the old sample list without it)."""
+    base = server.rsplit("/", 1)[0]
+    for path in ("viewer.html", "acting_samples.json", "api/manifest"):
+        with urllib.request.urlopen(f"{base}/{path}") as res:
+            assert res.headers.get("Cache-Control") == "no-store", path

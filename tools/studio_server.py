@@ -302,7 +302,10 @@ class Handler(SimpleHTTPRequestHandler):
         return super().translate_path(path)
 
     def end_headers(self):
-        if self.path.startswith("/rigged/") or self.path.startswith("/api/"):
+        # the page and its data files change as the studio is worked on (a new sample dialogue): never
+        # from the browser's cache (the pictures may be)
+        clean = self.path.split("?", 1)[0]
+        if clean.startswith(("/rigged/", "/api/")) or clean.endswith((".html", ".json")) or clean == "/":
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 

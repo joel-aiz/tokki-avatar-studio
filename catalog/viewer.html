@@ -1563,10 +1563,13 @@
       : { speaker: "bot", text: l.replace(BOT_PREFIX, "") }) };
   }
   const textOf = (script) => script.lines.map((l) => (l.speaker === "user" ? "사용자: " : "") + l.text).join("\n");
-  async function loadActingSamples() {
-    if (actingSamples.length) return;
-    try { actingSamples = (await fetchJson("acting_samples.json")).samples || []; } catch { actingSamples = []; }
+  async function loadActingSamples() {  // fresh each time the tab opens: samples are added as the acting grows
+    let got;
+    try { got = (await fetchJson("acting_samples.json", { cache: "no-store" })).samples || []; } catch { return; }
+    const picked = $("acting-sample").value;
+    actingSamples = got;
     $("acting-sample").innerHTML = actingSamples.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("");
+    if (actingSamples.some((s) => s.id === picked)) $("acting-sample").value = picked;
     if (!$("acting-script").value.trim() && actingSamples.length) $("acting-script").value = textOf(actingSamples[0]);
   }
   $("acting-sample").onchange = () => {  // picking a sample loads it at once
