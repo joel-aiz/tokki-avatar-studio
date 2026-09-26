@@ -21,7 +21,7 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts, expr_brows_part, brow_look, BROW_BROWN, EXPR_RIDGE, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts, expr_brows_part, brow_look, BROW_LIDS, BROW_BROWN, EXPR_RIDGE, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
@@ -562,9 +562,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             shade = first_fill(ROOT / lid_color["svg"]) if lid_color else BROW_BROWN
             if look.startswith("lids"):  # the brows' looks on the lids: their own shapes under the brows' names
                 lid_shapes = morph_targets["lids"]
-                morph_targets["lids"].update({"brow_angry": lid_shapes["angry"], "brow_sad": lid_shapes["sad"],
-                                              "brow_low": lid_shapes["heavy"],
-                                              "brow_quirk": side_target(*lid_shapes["heavy"], "R", 0.05)})
+                morph_targets["lids"].update({f"brow_{look_}": lid_shapes[shape] for look_, shape in BROW_LIDS.items()})
             if look == "lids":
                 brows = None
             elif look == "lids+ridge":  # the raised looks, which the lids cannot show, by the muscle over the eye

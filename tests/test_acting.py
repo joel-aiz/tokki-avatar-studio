@@ -571,7 +571,7 @@ def test_a_held_face_is_never_quite_still():
                                   "faceexpression004-01"])
 def test_a_face_without_brows_shows_the_brows_looks(item_rigs, face):
     """인상 1 shows the brows' looks on its lids (nothing drawn: a V is the angry lid, worried the sad lid, low the
-    heavy lid, one cocked that eye narrowed); 인상 3·4 get cartoon brows (as 인상 2's) while a feeling moves the
+    heavy lid; a cocked brow nothing: one eye narrowed alone looked broken); 인상 3·4 get cartoon brows (as 인상 2's) while a feeling moves the
     brows, over the hair; none at rest or for a calm face's lift; 인상 2 keeps its own."""
     _, rig, _, _ = item_rigs("faceexpression", face)
     names = [p["name"] for p in rig.parts]
@@ -580,7 +580,7 @@ def test_a_face_without_brows_shows_the_brows_looks(item_rigs, face):
         return
     if face.startswith("faceexpression001"):
         assert "expr_brows" not in names and "expr_ridge" not in names
-        assert {"brow_angry", "brow_sad", "brow_low", "brow_quirk"} <= set(rig.morph_targets["lids"])
+        assert {"brow_angry", "brow_sad", "brow_low"} <= set(rig.morph_targets["lids"]) and "brow_quirk" not in rig.morph_targets["lids"]
         worried = fc.controls({"expr:worry": 0.75})
         assert worried.morphs["lids"]["brow_sad"] > 0.1 and worried.opacity["lids"] == 100
         assert sum(w for t, w in worried.morphs["lids"].items() if t != "open") <= 1 + 1e-9  # never past the eye
@@ -598,6 +598,35 @@ def test_a_face_without_brows_shows_the_brows_looks(item_rigs, face):
     assert angry.morphs["expr_brows"] == angry.morphs["brows"]
     half = fc.controls({"brow_raise": 0.28})
     assert 0 < half.bones["expr_brows"]["scale"][1] < 100  # coming on: grown in from a line
+
+
+@pytest.mark.parametrize("pose", [{"expr:tired": 1.0}, {"expr:tired": 1.0, "gaze_y": 0.8}, {"expr:bored": 1.0},
+                                  {"expr:sulky": 1.0, "lid_heavy": 1.0}])
+def test_held_lids_leave_the_black_of_the_eye(pose):
+    """Tired, bored, heavy: the lids come down no further than over the top of the pupil (LID_FLOOR); a blink
+    still shuts them."""
+    import generated
+    lids = fc.controls(pose).morphs["lids"]
+    edge = lambda t: generated.LID_SHAPES[generated.BROW_LIDS[t[5:]] if t.startswith("brow_") else t]
+    down = sum(w * (sum(edge(t)) / 2 - generated.LID_REST) for t, w in lids.items() if t != "open")
+    assert generated.LID_REST + down <= fc.LID_FLOOR + 1e-9
+    assert fc.controls({**pose, "blink": 1.0}).morphs["lids"].get("closed", 0) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("feeling", ["think", "tease"])
+def test_a_cocked_brow_never_shuts_one_eye(feeling):
+    """On a face showing the brows' looks on its lids, one brow up is not one eye narrowed: that looked broken."""
+    lids = fc.controls({f"expr:{feeling}": 1.0}).morphs.get("lids", {})
+    assert not [t for t in lids if t.endswith(("_L", "_R")) or t == "brow_quirk"]
+
+
+def test_dark_circles_fade_out_from_the_eye(item_rigs):
+    """Soft shadows, not rings: see-through bands, each narrower, deepest at the eye."""
+    import re
+    _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
+    svg = (Path(ROOT) / next(p for p in rig.parts if p["name"] == "dark_circles")["svg"]).read_text()
+    paths = re.findall(r"<path [^>]*>", svg)
+    assert len(paths) >= 2 * 3 and all("fill-opacity" in p for p in paths)
 
 
 def test_the_muscle_over_the_eye_is_soft_shading_in_the_skins_shade(item_rigs):

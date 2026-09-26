@@ -68,7 +68,8 @@ EXPRESSIONS = {
     # they look (tools/face_sheet.py --distinct)
     "sulky": Expression("시무룩", "sulky", 45, extra={"head_turn": -0.5, "gaze_x": -0.45, "head_nod": 0.15,
                                                    "flush_red": 0.25}),  # a little red with annoyance
-    "tired": Expression("피곤함", "tired", 45, drop=frozenset({"mouth:yawn"}), extra={"pout": 0.3}),
+    # droopy, not dozing: the frame the eyes hang half shut (at 45 the motion dozes off: the lids had shut)
+    "tired": Expression("피곤함", "tired", 20, drop=frozenset({"mouth:yawn"}), extra={"pout": 0.3}),
     "bored": Expression("지루함", "bored", 45, extra={"head_tilt": 0.5, "gaze_y": -0.3, "gaze_x": 0.25}),
     # pleased with oneself: the chin up, the eyes half shut, a closed-mouth smile
     "proud": Expression("뿌듯함", extra={"smile": 0.65, "lid_sulky": 0.5, "head_nod": -0.8, "cheek_raise": 0.5,

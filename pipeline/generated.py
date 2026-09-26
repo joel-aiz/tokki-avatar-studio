@@ -39,6 +39,8 @@ LID_SHAPES = {
     "open": (-1.2, -1.2),     # lifted off the eye (a face with drawn lids opens its eyes wide)
 }
 LID_REST = -1.2               # above the eye: nothing covered
+# the brows' looks on the lids of a face that shows them there (BROW_LOOKS "lids"): brow look -> the lid shape
+BROW_LIDS = {"angry": "angry", "sad": "sad", "low": "heavy"}
 # a face whose lids are drawn half over the eyes (faceexpression002) already looks like "bored":
 # its heavy looks sit lower, so they still read as a change
 DRAWN_LID_SHAPES = {**LID_SHAPES, "bored": (0.3, 0.3), "sulky": (0.2, 0.45),
@@ -629,6 +631,7 @@ def welling_part(eye, pupil=None):
 
 # ---------------------------------------------------------------- tired
 DARK_CIRCLE_TINT, DARK_CIRCLE_AMOUNT = "#6B4A7A", 0.5
+DARK_CIRCLE_LAYERS, DARK_CIRCLE_ALPHA = 4, 0.35  # see-through bands stacked: deepest at the eye, fading out
 PUPIL_DARK_CIRCLE = 0.9  # band width in pupil radii, on a face drawn with pupils only (인상 3)
 
 
@@ -647,7 +650,7 @@ def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):
     a0, a1 = np.radians(span[0]), np.radians(span[1])
     angles = np.linspace(a0, a1, 15)
     taper = np.sin(np.pi * (angles - a0) / (a1 - a0)) ** 0.7
-    d = ""
+    markup = ""
     for ((cx, cy), _), outline in zip(eye_circles(eye), eye_outlines(eye)):
         # the eye's edge at each angle (a circle: its radius; a tall or tilted eye: its own outline),
         # and the band as wide as the eye's narrower half
@@ -658,11 +661,16 @@ def dark_circles_part(eye, face, thickness=0.5, span=(-12.0, 192.0)):
         edge = np.interp(np.angle(np.exp(1j * angles)), theta, rho, period=2 * np.pi)
         width = thickness * float(min(hi - lo)) / 2
         inner_r = 0.95 * edge  # just inside the eye edge: no gap, the eye white covers it
-        outer = [(cx + (ri + width * k) * np.cos(a), cy + (ri + width * k) * np.sin(a))
-                 for a, k, ri in zip(angles, taper, inner_r)]
         inner = [(cx + ri * np.cos(a), cy + ri * np.sin(a)) for a, ri in zip(angles[::-1], inner_r[::-1])]
-        d += f"M{outer[0][0]:.2f} {outer[0][1]:.2f}" + _catmull(outer) + _catmull(inner) + "Z"
-    return write_part("dark_circles", eye, f'<path d="{d}" fill="{color}"/>', "head", (0, 0))
+        # soft, not a ring: see-through bands stacked, each narrower (as the shy flush), so the shadow is
+        # deepest at the eye and fades out into the cheek and toward its ends (one solid band read as goggles)
+        for n in range(DARK_CIRCLE_LAYERS):
+            reach = width * (1 - n / DARK_CIRCLE_LAYERS)
+            outer = [(cx + (ri + reach * k) * np.cos(a), cy + (ri + reach * k) * np.sin(a))
+                     for a, k, ri in zip(angles, taper, inner_r)]
+            markup += (f'<path d="M{outer[0][0]:.2f} {outer[0][1]:.2f}{_catmull(outer)}{_catmull(inner)}Z" '
+                       f'fill="{color}" fill-opacity="{DARK_CIRCLE_ALPHA}"/>')
+    return write_part("dark_circles", eye, markup, "head", (0, 0))
 
 
 # ---------------------------------------------------------------- comic marks

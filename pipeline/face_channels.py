@@ -11,6 +11,7 @@ bone translations and rotations add, bone scales multiply. Channels whose parts 
 """
 from dataclasses import dataclass
 
+from generated import BROW_LIDS, LID_REST, LID_SHAPES
 from motions import ANGER_RED, MOUTH_INNER
 from rig_model import LINEAR, BoneMotion, Motion, Track
 
@@ -107,10 +108,10 @@ REGION_OF = {"brows": "brows", "expr_brows": "brows", "expr_ridge": "brows", "mo
 EXPR_BROWS = "expr_brows"   # generated.EXPR_BROWS
 EXPR_RIDGE = "expr_ridge"   # generated.EXPR_RIDGE
 # the brows' looks on the lids of a face that shows them there (a V: the angry lid, worried: the sad lid, low: the
-# heavy lid, one cocked: that eye a little narrowed), this much of the brows' weight: on top of the lids the
+# heavy lid), this much of the brows' weight: on top of the lids the
 # feeling's own face brings (angry and sad lids already), so a little
-BROW_ON_LIDS = {"angry": 0.35, "sad": 0.4, "low": 0.45, "quirk": 0.3}  # a cocked brow: one eye narrowed a little (half
-# closed it looked sleepy)
+BROW_ON_LIDS = {"angry": 0.35, "sad": 0.4, "low": 0.45}  # no cocked brow: one eye narrowed alone looked broken
+LID_FLOOR = -0.1  # eye radii from the eye's middle (up: -): as low as a held lid comes, over the top of the pupil
 EXPR_BROW_SHOW = (0.24, 0.32)  # the brows' pull they start to show at, and are whole at: a calm face's lift (0.22)
 # shows none, a feeling's (0.35 and up) whole brows; in between only while a face comes on (no brows held half grown)
 # asym: the shapes with a side version (auto_rig.SIDE_TARGETS) that lean to one side
@@ -397,6 +398,17 @@ def limit_lids(lids):
     extra = sum(looks.values())
     for t, w in looks.items():
         lids[t] = w * min(1.0, room / extra) if extra else 0.0
+    # held lids (not a blink) come down no further than LID_FLOOR: the black of the eye still shows (tired lids
+    # and a heavy look on top had shut the eyes). How far down each shape goes: its edge (generated.LID_SHAPES)
+    edge = lambda t: LID_SHAPES.get(BROW_LIDS.get(t[len("brow_"):]) if t.startswith("brow_") else t.rsplit("_", 1)[0]
+                                    if t.endswith(("_L", "_R")) else t)
+    depth = {t: w * (sum(edge(t)) / 2 - LID_REST) for t, w in lids.items()
+             if t not in ("open", *BLINK_SHAPES) and edge(t) and not isinstance(edge(t)[0], tuple)}
+    down = sum(depth.values())
+    if LID_REST + down > LID_FLOOR:
+        k = (LID_FLOOR - LID_REST) / down
+        for t in depth:
+            lids[t] *= k
 
 
 def rest_opacity(part):
