@@ -9,6 +9,7 @@ import catalog_rig
 import expressions
 import face_channels as fc
 from catalog_model import Catalog
+from generated import BROW_BROWN, ROOT, first_fill
 
 SAMPLES = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "acting_samples.json").read_text())["samples"]
 
@@ -577,6 +578,10 @@ def test_a_face_without_brows_gets_cartoon_brows_with_a_feeling(item_rigs, face)
         assert "expr_brows" not in names and "brows" in names
         return
     assert set(rig.morph_targets["expr_brows"]) >= {"raise", "low", "angry", "sad", "quirk", "raise_L"}
+    fill = first_fill(Path(ROOT) / next(p for p in rig.parts if p["name"] == "expr_brows")["svg"])
+    lids = first_fill(Path(ROOT) / next(p for p in rig.parts if p["name"] == "nose")["svg"])
+    # 인상 1: the muscle over the eye in the eyelid color, no brow drawn; the others: brown cartoon brows
+    assert (fill == lids) if face.startswith("faceexpression001") else fill == BROW_BROWN
     assert names.index("expr_brows") < names.index("face")
     bands = Catalog().bands
     assert bands["front_hair"] < catalog_rig.EFFECT_BANDS["expr_brows"] < min(bands["hood"], bands["hat"])

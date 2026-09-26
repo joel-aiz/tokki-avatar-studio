@@ -21,7 +21,7 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts, expr_brows_part, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts, expr_brows_part, brow_look, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
@@ -556,7 +556,11 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         # a face drawn without brows gets cartoon brows that come with a feeling (hidden at rest), drawn over the
         # hair as cartoons draw them through the bangs (catalog band: over the hair, under hats and glasses)
         if BROWS_PART not in parts:
-            brows = expr_brows_part(eye)
+            # the look by face (generated.BROW_LOOKS); a scene without item ids is the reference avatar (인상 1)
+            look = brow_look(parts[MOUTH_PART if MOUTH_PART in parts else "face"].get("item") or "faceexpression001-01")
+            lid_color = parts.get("nose") or parts.get("earL")
+            brows = expr_brows_part(eye, look, first_fill(ROOT / lid_color["svg"])) if look == "ridge" and lid_color \
+                else expr_brows_part(eye)
             over = [p["name"] for p in ordered if p["name"] in ("front_hair", "core_hair", "fear_shade")]
             ordered.insert(index_of(over[0]), brows)  # in front of the hair (or the fear shade: not tinted by it)
             generated.append(brows)

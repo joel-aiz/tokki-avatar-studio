@@ -458,9 +458,21 @@ EXPR_BROW_SIZE = (1.32, 0.5)
 EXPR_BROW_ABOVE = 0.62
 
 
-def expr_brows_part(eye):
-    """Two rounded bars over the eyes, one subpath each (left to right) so brow_targets moves them as it
-    moves drawn brows. Pivot on the line through their middles: the channels grow them in from a line."""
+# how a face without brows shows them: face item prefix -> "ridge" (the muscle over the eye in the eyelid color,
+# no brow drawn: 인상 1) or "bar" (cartoon brows as 인상 2's, the default)
+BROW_LOOKS = {"faceexpression001-": "ridge"}
+RIDGE_SIZE = (1.4, 0.36)  # the ridge: as wide and thick in its middle (eye half-widths), pointed at its ends
+
+
+def brow_look(item):
+    return next((look for prefix, look in BROW_LOOKS.items() if item.startswith(prefix)), "bar")
+
+
+def expr_brows_part(eye, look="bar", color=BROW_BROWN):
+    """Brows over the eyes, one subpath each (left to right) so brow_targets moves them as it moves drawn
+    brows: rounded bars as 인상 2's ("bar"), or the muscle over each eye ("ridge"): a crescent following the eye's
+    top, thick in the middle, pointed at the ends, in `color` (the eyelid color). Pivot on the line through
+    their middles: the channels grow them in from a line."""
     d, mids = "", []
     for p in load_svg_paths(ROOT / eye["svg"]):
         for b in p["subpaths"]:
@@ -468,17 +480,23 @@ def expr_brows_part(eye):
             lo, hi = v.min(axis=0), v.max(axis=0)
             half = (hi[0] - lo[0]) / 2
             cx, cy = (lo[0] + hi[0]) / 2, lo[1] - EXPR_BROW_ABOVE * half
-            w, h = EXPR_BROW_SIZE[0] * half, EXPR_BROW_SIZE[1] * half
-            k = h / 2
-            d += (f"M{cx - w / 2 + k:.2f} {cy - k:.2f}L{cx + w / 2 - k:.2f} {cy - k:.2f}"
-                  f"C{cx + w / 2 - k + KAPPA * k:.2f} {cy - k:.2f} {cx + w / 2:.2f} {cy - KAPPA * k:.2f} {cx + w / 2:.2f} {cy:.2f}"
-                  f"C{cx + w / 2:.2f} {cy + KAPPA * k:.2f} {cx + w / 2 - k + KAPPA * k:.2f} {cy + k:.2f} {cx + w / 2 - k:.2f} {cy + k:.2f}"
-                  f"L{cx - w / 2 + k:.2f} {cy + k:.2f}"
-                  f"C{cx - w / 2 + k - KAPPA * k:.2f} {cy + k:.2f} {cx - w / 2:.2f} {cy + KAPPA * k:.2f} {cx - w / 2:.2f} {cy:.2f}"
-                  f"C{cx - w / 2:.2f} {cy - KAPPA * k:.2f} {cx - w / 2 + k - KAPPA * k:.2f} {cy - k:.2f} {cx - w / 2 + k:.2f} {cy - k:.2f}Z")
+            if look == "ridge":
+                w, t = RIDGE_SIZE[0] * half, RIDGE_SIZE[1] * half / 1.25  # t: 1.25 t thick in the middle
+                end = cy + 0.25 * t
+                d += (f"M{cx - w / 2:.2f} {end:.2f}Q{cx:.2f} {cy - 1.75 * t:.2f} {cx + w / 2:.2f} {end:.2f}"
+                      f"Q{cx:.2f} {cy + 0.75 * t:.2f} {cx - w / 2:.2f} {end:.2f}Z")
+            else:
+                w, h = EXPR_BROW_SIZE[0] * half, EXPR_BROW_SIZE[1] * half
+                k = h / 2
+                d += (f"M{cx - w / 2 + k:.2f} {cy - k:.2f}L{cx + w / 2 - k:.2f} {cy - k:.2f}"
+                      f"C{cx + w / 2 - k + KAPPA * k:.2f} {cy - k:.2f} {cx + w / 2:.2f} {cy - KAPPA * k:.2f} {cx + w / 2:.2f} {cy:.2f}"
+                      f"C{cx + w / 2:.2f} {cy + KAPPA * k:.2f} {cx + w / 2 - k + KAPPA * k:.2f} {cy + k:.2f} {cx + w / 2 - k:.2f} {cy + k:.2f}"
+                      f"L{cx - w / 2 + k:.2f} {cy + k:.2f}"
+                      f"C{cx - w / 2 + k - KAPPA * k:.2f} {cy + k:.2f} {cx - w / 2:.2f} {cy + KAPPA * k:.2f} {cx - w / 2:.2f} {cy:.2f}"
+                      f"C{cx - w / 2:.2f} {cy - KAPPA * k:.2f} {cx - w / 2 + k - KAPPA * k:.2f} {cy - k:.2f} {cx - w / 2 + k:.2f} {cy - k:.2f}Z")
             mids.append((cx, cy))
     pivot = (np.mean([m[0] for m in mids]) + eye["x"], np.mean([m[1] for m in mids]) + eye["y"])
-    return write_part(EXPR_BROWS, eye, f'<path d="{d}" fill="{BROW_BROWN}"/>', EXPR_BROWS, pivot)
+    return write_part(EXPR_BROWS, eye, f'<path d="{d}" fill="{color}"/>', EXPR_BROWS, pivot)
 
 
 def brow_targets(brows, r):
