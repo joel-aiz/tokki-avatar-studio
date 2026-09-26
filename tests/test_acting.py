@@ -570,15 +570,15 @@ def test_a_held_face_is_never_quite_still():
 @pytest.mark.parametrize("face", ["faceexpression001-01", "faceexpression002-01", "faceexpression003-01",
                                   "faceexpression004-01"])
 def test_a_face_without_brows_shows_the_brows_looks(item_rigs, face):
-    """인상 1 shows the brows' looks on its lids (nothing drawn: a V is the angry lid, worried the sad lid, low the
-    heavy lid; a cocked brow nothing: one eye narrowed alone looked broken); 인상 3·4 get cartoon brows (as 인상 2's) while a feeling moves the
-    brows, over the hair; none at rest or for a calm face's lift; 인상 2 keeps its own."""
+    """인상 1·4 show the brows' looks on their lids (nothing drawn: a V is the angry lid, worried the sad lid, low the
+    heavy lid; a cocked brow nothing: one eye narrowed alone looked broken); 인상 3 gets cartoon brows (as 인상
+    2's) while a feeling moves the brows, over the hair; none at rest or for a calm face's lift; 인상 2 keeps its own."""
     _, rig, _, _ = item_rigs("faceexpression", face)
     names = [p["name"] for p in rig.parts]
     if face.startswith("faceexpression002"):
         assert "expr_brows" not in names and "brows" in names
         return
-    if face.startswith("faceexpression001"):
+    if face.startswith(("faceexpression001", "faceexpression004")):
         assert "expr_brows" not in names and "expr_ridge" not in names
         assert {"brow_angry", "brow_sad", "brow_low"} <= set(rig.morph_targets["lids"]) and "brow_quirk" not in rig.morph_targets["lids"]
         worried = fc.controls({"expr:worry": 0.75})

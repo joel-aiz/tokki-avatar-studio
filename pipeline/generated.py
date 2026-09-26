@@ -461,10 +461,10 @@ EXPR_BROW_ABOVE = 0.62
 
 
 # how a face without brows shows the brows' looks, by face item prefix: "lids" (on its own lids, nothing drawn:
-# 인상 1, the closest to its design), "lids+ridge" (the lids, and the muscle over the eye for the raised looks the
+# 인상 1·4, the closest to their design), "lids+ridge" (the lids, and the muscle over the eye for the raised looks the
 # lids cannot show), "ridge" (the muscle over the eye: soft shading in the skin's shade) or "bar" (cartoon brows
-# as 인상 2's, the default: 인상 3·4)
-BROW_LOOKS = {"faceexpression001-": "lids"}
+# as 인상 2's, the default: 인상 3)
+BROW_LOOKS = {"faceexpression001-": "lids", "faceexpression004-": "lids"}
 RIDGE_SIZE = (1.6, 0.42)  # the ridge: as wide and thick in its middle (eye half-widths), fading at its ends
 RIDGE_LAYERS, RIDGE_ALPHA = 4, 0.3  # see-through crescents stacked into soft shading (as the shy flush)
 
