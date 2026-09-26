@@ -55,6 +55,7 @@ import motion_types
 from catalog_model import FIXES, Catalog
 from catalog_scene import REFERENCE_SELECTION, write_scene
 from export_lottie import export_lottie, track_prop
+from generated import CONFETTI_COUNT, confetti_layout
 from fragments import EYE_COVER_FADE, REST, compose_layers, eye_cover_opacity, item_fragment, \
     motion_hash, motion_layers, motion_tracks
 from raster import part_mask
@@ -65,7 +66,7 @@ RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged"
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2
-FORMAT = 8  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye)
+FORMAT = 9  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate)
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 # faces the effects are fitted to (인상 1-4): a face with lids and brows drawn in (002, 004) moves them too;
 # a face drawn with pupils only (003) gets its effects around eyes that are not drawn
@@ -83,6 +84,8 @@ EFFECT_BANDS = {
                         "heart_eyes", "heart_echo1", "heart_echo2")},  # in front of the glasses
     **{n: 1000 for n in ("sweat", "sweat_drops", "cold_sweat", "exclaim", "zzz", "zigzag", "tension",
                          "anger", "question", "sparkle", "swirl", "star_a", "star_b", "sigh")},  # frontmost
+    # confetti: the pieces at the sides frontmost, the ones over the middle behind everything
+    **{f"confetti{i:02d}": 1000 if confetti_layout(i)[4] else -1 for i in range(CONFETTI_COUNT)},
 }
 EFFECT_DEFAULT_BAND = 720  # eye/mouth effects (lids, arcs, welling, spirals, tongue, drool, ...): with the face
 
@@ -522,7 +525,7 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
 
 # stored motions that move the face as the actor does: an item with its own layers in any of them (the
 # body, the face, hair bent with the head) is rigged for a live motion; the rest keep their static look
-LIVE_REFERENCE = ("talk", "smile", "angry", "cry", "shy", "surprised", "tease", "wave", "think", "hop", "scared")
+LIVE_REFERENCE = ("talk", "smile", "angry", "cry", "shy", "surprised", "tease", "wave", "think", "hop", "scared", "celebrate")
 
 
 def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade=True):

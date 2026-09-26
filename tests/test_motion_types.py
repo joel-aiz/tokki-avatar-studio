@@ -40,7 +40,7 @@ def test_dedicated_versions_differ_from_the_plain_rule():
     for m in all_motions():
         if m.name in mt.DEDICATED:
             assert mt.variant(m, "tub").bones != mt.strip_arms(m).bones, m.name
-    assert set(mt.DEDICATED) == {"wave", "think", "surprised", "scared", "angry", "hop"}
+    assert set(mt.DEDICATED) == {"wave", "think", "surprised", "scared", "angry", "hop", "celebrate"}
 
 
 def test_human_is_the_motion_itself():

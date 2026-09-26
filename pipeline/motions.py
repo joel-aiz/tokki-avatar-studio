@@ -1,6 +1,7 @@
 """Motion definitions in terms of bone names only (no output format here)."""
 import math
 
+from generated import CONFETTI_COUNT, confetti_layout
 from rig_model import EASE_IN_OUT as EASE, LINEAR, BoneMotion, Motion, Track
 
 TAIL_SAMPLE_STEP = 2
@@ -121,27 +122,12 @@ def smile(fps=30, frames=60):
     m = Motion("smile", fps, frames)
     on, off = 10, 50  # expression fully on between these frames
     mouth(m, smile=Track([(0, 0), (on, 1), (off, 1), (frames, 0)]))
-
-    # eyes: blink closed (2-6), swap to arcs at 6, arcs grow in; reverse at the end
-    closed, reopen = 6, off
-    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (2, [100, 100]), (closed, [100, 10]),
-                                              (reopen, [100, 10]), (reopen + 4, [100, 100]),
-                                              (frames, [100, 100])]))
-    visible = Track([(0, 100), (closed - 1, 100), (closed, 0), (reopen, 0), (reopen + 1, 100), (frames, 100)],
-                    [LINEAR] * 5)
-    m.opacity["eye"] = m.opacity["eye_pupil"] = visible
-    m.opacity["eye_arcs"] = Track([(0, 0), (closed - 1, 0), (closed, 100), (reopen, 100), (reopen + 1, 0),
-                                   (frames, 0)], [LINEAR] * 5)
-    m.bones["eye_arcs"] = BoneMotion(scale=Track([(0, [100, 30]), (closed - 1, [100, 30]), (on - 1, [100, 100]),
-                                                  (reopen - 1, [100, 100]), (reopen + 1, [100, 30]),
-                                                  (frames, [100, 30])]))
+    arc_eyes(m, 6, on, off, frames)
     m.bones["cheeks"] = BoneMotion(
         translate=Track([(0, [0, 0]), (on, [0, -4]), (off, [0, -4]), (frames, [0, 0])]),
         scale=Track([(0, [100, 100]), (on, [112, 112]), (off, [112, 112]), (frames, [100, 100])]))
     m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 4), (30, 3), (off, 4), (frames, 0)]))
-    # drawn lids lift away before the eyes shut into arcs (no sliver left), brows up with delight
-    lids_open(m, Track([(0, 0), (closed, 1), (reopen, 1), (reopen + 4, 0), (frames, 0)]))
-    brows(m, {"raise": hold(on, off, frames, 0.6, 0)})
+    brows(m, {"raise": hold(on, off, frames, 0.6, 0)})  # up with delight
     # giggle: two quick bounces while the grin is held
     m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [100, 100]), (17, [101, 98.5]),
                                               (24, [100, 101]), (31, [101, 98.5]), (38, [100, 101]),
@@ -153,6 +139,22 @@ def smile(fps=30, frames=60):
     m.check_frames = [0, 4, 7, 10, 30, 52]
     m.face_span = (on, off)
     return m
+
+
+def arc_eyes(m, closed, on, reopen, frames):
+    """Laughing "^ ^" eyes (smile, hop, celebrate): the eyes shut like a blink (2 -> `closed`) and turn into
+    arcs that grow in by `on`; at `reopen` the same backward. Drawn lids lift away first (no sliver left)."""
+    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (2, [100, 100]), (closed, [100, 10]),
+                                              (reopen, [100, 10]), (reopen + 4, [100, 100]), (frames, [100, 100])]))
+    visible = Track([(0, 100), (closed - 1, 100), (closed, 0), (reopen, 0), (reopen + 1, 100), (frames, 100)],
+                    [LINEAR] * 5)
+    m.opacity["eye"] = m.opacity["eye_pupil"] = visible
+    m.opacity["eye_arcs"] = Track([(0, 0), (closed - 1, 0), (closed, 100), (reopen, 100), (reopen + 1, 0),
+                                   (frames, 0)], [LINEAR] * 5)
+    m.bones["eye_arcs"] = BoneMotion(scale=Track([(0, [100, 30]), (closed - 1, [100, 30]), (on - 1, [100, 100]),
+                                                  (reopen - 1, [100, 100]), (reopen + 1, [100, 30]),
+                                                  (frames, [100, 30])]))
+    lids_open(m, Track([(0, 0), (closed, 1), (reopen, 1), (reopen + 4, 0), (frames, 0)]))
 
 
 def wave(fps=30, frames=60):
@@ -686,18 +688,7 @@ def hop(fps=30, frames=60):
     m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (top, -4), (land, 2), (off, 0), (frames, 0)]))
     # the face: a grin with "^ ^" eyes (as smile)
     mouth(m, smile=hold(on, off, frames, 1, 0))
-    closed, reopen = 5, off
-    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (2, [100, 100]), (closed, [100, 10]),
-                                              (reopen, [100, 10]), (reopen + 4, [100, 100]), (frames, [100, 100])]))
-    visible = Track([(0, 100), (closed - 1, 100), (closed, 0), (reopen, 0), (reopen + 1, 100), (frames, 100)],
-                    [LINEAR] * 5)
-    m.opacity["eye"] = m.opacity["eye_pupil"] = visible
-    m.opacity["eye_arcs"] = Track([(0, 0), (closed - 1, 0), (closed, 100), (reopen, 100), (reopen + 1, 0),
-                                   (frames, 0)], [LINEAR] * 5)
-    m.bones["eye_arcs"] = BoneMotion(scale=Track([(0, [100, 30]), (closed - 1, [100, 30]), (on - 1, [100, 100]),
-                                                  (reopen - 1, [100, 100]), (reopen + 1, [100, 30]),
-                                                  (frames, [100, 30])]))
-    lids_open(m, Track([(0, 0), (closed, 1), (reopen, 1), (reopen + 4, 0), (frames, 0)]))
+    arc_eyes(m, 5, on, off, frames)
     brows(m, {"raise": hold(on, off, frames, 0.8, 0)})
     m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -4], [0, 0]),
                                    scale=hold(on, off, frames, [112, 112], [100, 100]))
@@ -951,5 +942,130 @@ def tease(fps=30, frames=60):
     return m
 
 
+CONFETTI_BURST = 8  # the frame the confetti bursts out, with the arms flying up
+
+
+def confetti(m, burst, frames, gone=76):
+    """The confetti parts (generated.confetti_parts) burst out one after another from `burst`, each kicked up
+    and out a little, then flutter down (swaying, spinning, flipping over), faster or slower by piece, and
+    shrink away from `gone` (all gone before the end: the last frame is the rest picture). They pop in and out
+    whole, never half see-through: rlottie lets the whole picture show through a bit for each see-through layer,
+    and 32 fading pieces dimmed the face. At the ends of the motion a piece is at rest (in place, full size)."""
+    for i in range(CONFETTI_COUNT):
+        pid = f"confetti{i:02d}"
+        start, end = burst + (5 * i) % 9, gone + i % 6
+        side = 1 if confetti_layout(i)[0] > 0.5 else -1
+        kick, speed = (6 + 2 * (i % 4)) * side, 5.0 + 0.7 * ((3 * i) % 5)
+        sway, period, flip = 7 + 1.5 * (i % 4), 22 + 3 * (i % 5), 9 + (2 * i) % 7
+        spin = (4 + i % 5) * (1 if i % 2 else -1)
+        # shown through end + 5 (shrunk to nothing by then); the tracks hold on one more frame so that the
+        # step back to rest (the sampled keys: every 2 frames) comes while it is hidden
+        shown = lambda f, start=start, end=end: start <= f <= end + 6
+
+        def at(f, i=i, start=start, kick=kick, speed=speed, sway=sway, period=period, shown=shown):
+            if not shown(f):
+                return [0.0, 0.0]
+            tau = f - start
+            out = 1 - (1 - min(1.0, tau / 5)) ** 2        # the kick eases out
+            late = max(0.0, tau - 3)
+            fall = speed * (late * late / 12 if late < 6 else late - 3)  # picks up speed, then drifts down evenly
+            drift = sway * math.sin(2 * math.pi * tau / period + 1.3 * i) * min(1.0, tau / 10)
+            return [kick * out + drift, -14 * out + fall]
+
+        def size(f, start=start, end=end, flip=flip, shown=shown):  # pops out, flips over and over (narrow
+            # edge-on), shrinks away; small while waiting to pop out (at rest at frame 0)
+            if not shown(f):
+                return [20.0, 20.0] if 0 < f < start else [100.0, 100.0]
+            grown = min(100.0, 20 + 80 * (f - start) / 3) * max(0.0, 1 - max(0, f - end) / 5)
+            return [grown * (0.3 + 0.7 * abs(math.cos(math.pi * (f - start) / flip))), grown]
+
+        m.opacity[pid] = Track([(0, 0), (start - 1, 0), (start, 100), (end + 5, 100), (end + 6, 0), (frames, 0)],
+                               [LINEAR] * 5)
+        m.bones[pid] = BoneMotion(
+            translate=Track.sampled(at, frames, 2),
+            rotate=Track.sampled(lambda f, start=start, spin=spin, shown=shown: spin * (f - start) if shown(f) else 0.0,
+                                 frames, 2),
+            scale=Track.sampled(size, frames, 2))
+
+
+CELEBRATE_ARMS = (50, -140)  # degrees each forearm comes up (screen left, right): the left about as far as
+# angry, the right as high as the wave
+
+
+def celebrate(fps=30, frames=90):
+    """3 s of celebrating (reference: a kid cheering under falling confetti): two bouncy hops with both forearms
+    thrown up at the elbows (the right one high and shaking in a hooray, the left pumping), confetti bursting out
+    over the head and fluttering down all around, then happy bounces on the knees; the face grins with "^ ^" eyes,
+    raised cheeks and pink flushed cheeks.
+
+    The upper arms move only a little (4 degrees out) and the feet stay on the ground on the knee bounces, as in
+    the hop (bent knees shorten the legs, so the body sinks by as much)."""
+    m = Motion("celebrate", fps, frames)
+    on, off = 8, 76
+    crouch, up, top, land, top2, land2, settle = 5, 9, 14, 20, 25, 30, 35
+    dips, down = (40, 50, 60), 84  # knee bounces; the arms are down by `down`
+    snap, drop, rise = (0.2, 0.0, 0.2, 1.0), (0.5, 0.0, 1.0, 1.0), (0.2, 0.6, 0.4, 1.0)
+    bend = HOP_CROUCH / 2  # a half knee bend (thigh 97 %, shin 96 %) sinks the body this much
+    move = [(0, [0, 0]), (crouch, [0, HOP_CROUCH]), (up, [0, -4]), (top, [0, -18]), (land, [0, bend]),
+            (top2, [0, -10]), (land2, [0, bend]), (settle, [0, 0])]
+    squash = [(0, [100, 100]), (crouch, [102, 97]), (up, [97, 104]), (top, [100, 100]), (land, [104, 95]),
+              (top2, [99, 102]), (land2, [103, 96]), (settle, [100, 100])]
+    thigh = [(0, [100, 100]), (crouch, LEGS_BENT[0]), (up, [100, 100]), (land, [100, 97]), (top2, [100, 100]),
+             (land2, [100, 97]), (settle, [100, 100])]
+    shin = [(0, [100, 100]), (crouch, LEGS_BENT[1]), (up, [100, 100]), (land, [100, 96]), (top2, [100, 100]),
+            (land2, [100, 96]), (settle, [100, 100])]
+    for t in dips:
+        move += [(t, [0, bend]), (t + 5, [0, 0])]
+        squash += [(t, [101, 98.5]), (t + 5, [100, 100.5])]
+        thigh += [(t, [100, 97]), (t + 5, [100, 100])]
+        shin += [(t, [100, 96]), (t + 5, [100, 100])]
+    move.append((frames, [0, 0]))
+    squash.append((frames, [100, 100]))
+    m.bones["root"] = BoneMotion(
+        translate=Track(move, [EASE, snap, rise, drop, rise, drop] + [EASE] * (len(move) - 7)),
+        scale=Track(squash))
+    for side, out in (("L", 1), ("R", -1)):
+        m.bones[f"thigh_{side}"] = BoneMotion(
+            rotate=Track([(0, 0), (up, out * 3), (top, out * 7), (land, 0), (top2, out * 5), (land2, 0), (frames, 0)]),
+            scale=Track(thigh + [(frames, [100, 100])]))
+        m.bones[f"shin_{side}"] = BoneMotion(  # the feet tuck in, in the air
+            rotate=Track([(0, 0), (up, 0), (top, -out * 4), (land, 0), (top2, -out * 3), (land2, 0), (frames, 0)]),
+            scale=Track(shin + [(frames, [100, 100])]))
+        # the upper arms open a little (well under the think's 8 degrees)
+        m.bones[f"upperarm_{side}"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (up + 2, out * 4), (off, out * 4),
+                                                               (down, 0), (frames, 0)]))
+    # the arms: thrown up at the elbows as the body springs, the right hand shaking in a hooray, the left
+    # pumping with the knee bounces
+    left, right = CELEBRATE_ARMS
+    shake = [(t, right + (10 if i % 2 == 0 else -8)) for i, t in enumerate(range(up + 8, off - 4, 5))]
+    m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (up + 2, right)] + shake
+                                                   + [(off, right), (down, 0), (frames, 0)],
+                                                   [EASE, snap] + [EASE] * (len(shake) + 3)))
+    pump = sorted([(t, left - 8) for t in dips] + [(t + 5, left) for t in dips])
+    m.bones["forearm_L"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (up + 2, left), (land, left - 6),
+                                                    (settle, left)] + pump + [(off, left), (down, 0), (frames, 0)],
+                                                   [EASE, snap] + [EASE] * (len(pump) + 5)))
+    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (crouch, 0), (top, -3), (land, 2), (top2, -2), (land2, 2),
+                                               (settle, 0), (45, 3), (55, -3), (65, 2), (off, 0), (frames, 0)]))
+    m.bones["headitem"] = BoneMotion(translate=Track([(0, [0, 0]), (top, [0, -4]), (land + 2, [0, 2]),
+                                                      (top2, [0, -3]), (land2 + 2, [0, 1]), (settle, [0, 0]),
+                                                      (frames, [0, 0])]))
+    # the face: a grin with "^ ^" eyes, the cheeks up and flushed pink
+    mouth(m, smile=hold(on, off, frames, 1, 0))
+    arc_eyes(m, crouch, on, off, frames)
+    brows(m, {"raise": hold(on, off, frames, 0.8, 0)})
+    m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -4], [0, 0]),
+                                   scale=hold(on, off, frames, [112, 112], [100, 100]))
+    m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8)
+    confetti(m, CONFETTI_BURST, frames)
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (10, 9), (18, -7), (26, 9), (34, -7), (42, 9), (50, -7),
+                                               (58, 9), (66, -6), (74, 5), (frames, 0)]))
+    m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (13, 13), (21, -10), (29, 12), (37, -10), (45, 12),
+                                               (53, -10), (61, 12), (69, -8), (77, 6), (frames, 0)]))
+    m.check_frames = [0, 5, 10, 14, 20, 30, 45, 60, 78, 86]
+    m.face_span = (on, off)
+    return m
+
+
 ALL = [idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
-       wink, shy, love, bored, dizzy, sulky, tease]  # every motion build.py exports
+       wink, shy, love, bored, dizzy, sulky, tease, celebrate]  # every motion build.py exports

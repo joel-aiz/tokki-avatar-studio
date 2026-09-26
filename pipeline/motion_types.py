@@ -99,7 +99,27 @@ def hop(m):
                      (29, [98, 103]), (34, [100, 100]), (f, [100, 100])])))
 
 
-DEDICATED = {"wave": wave, "think": think, "surprised": surprised, "scared": scared, "angry": angry, "hop": hop}
+def celebrate(m):
+    """Two hops with arms thrown up and bounces on the knees -> the whole body springs twice, stretched tall and
+    landing squashed, then bounces on the spot rocking from side to side (the confetti falls as it does)."""
+    f = m.frames
+    snap, drop, rise = (0.2, 0.0, 0.2, 1.0), (0.5, 0.0, 1.0, 1.0), (0.2, 0.6, 0.4, 1.0)
+    move = [(0, [0, 0]), (5, [0, 0]), (9, [0, -6]), (14, [0, -26]), (20, [0, 0]), (25, [0, -14]), (30, [0, 0])]
+    squash = [(0, [100, 100]), (5, [107, 93]), (9, [95, 107]), (14, [100, 102]), (20, [108, 92]), (25, [97, 104]),
+              (30, [106, 94]), (35, [100, 100])]
+    rock = [(0, 0), (35, 0)]
+    for i, t in enumerate((40, 50, 60)):
+        move += [(t, [0, -5]), (t + 5, [0, 0])]
+        squash += [(t, [98, 103]), (t + 5, [103, 97])]
+        rock.append((t + 3, 4 if i % 2 == 0 else -4))
+    return _with(m, root=BoneMotion(
+        translate=Track(move + [(f, [0, 0])], [EASE, snap, rise, drop, rise, drop] + [EASE] * 7),
+        scale=Track(squash + [(72, [100, 100]), (f, [100, 100])]),
+        rotate=Track(rock + [(72, 0), (f, 0)])))
+
+
+DEDICATED = {"wave": wave, "think": think, "surprised": surprised, "scared": scared, "angry": angry, "hop": hop,
+             "celebrate": celebrate}
 
 
 def variant(motion, motion_type):

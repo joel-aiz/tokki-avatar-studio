@@ -1040,6 +1040,35 @@ def orbit_star_part(pid, canvas, z, center, r):
     return _mark_part(pid, canvas, z, markup, center)
 
 
+CONFETTI_COLORS = ("#FF7A59", "#FFC93C", "#3FA9F5", "#FF77C8", "#4CC76A", "#8E6CF0", "#F2463A")
+CONFETTI_COUNT = 32
+CONFETTI_FRONT = (0.3, 0.7)  # pieces this far to the sides (share of the canvas) fall in front; the ones
+# over the middle fall behind the avatar, so none crosses the face
+
+
+def confetti_layout(i):
+    """(x, y) share of the canvas a piece is drawn at (a 2D low-discrepancy sequence: even, never in a row), its
+    color, its tilt and whether it falls in front."""
+    x = 0.04 + 0.92 * ((0.13 + i * 0.7548777) % 1.0)
+    y = -0.04 + 0.55 * ((0.41 + i * 0.5698403) % 1.0)
+    return x, y, CONFETTI_COLORS[(3 * i) % len(CONFETTI_COLORS)], (37 * i) % 180 - 90, \
+        not CONFETTI_FRONT[0] < x < CONFETTI_FRONT[1]
+
+
+def confetti_parts(canvas, z, r):
+    """Paper confetti (celebrate): small colored slips across the top of the canvas, one part and bone each
+    (confetti00, ...), pivot at its center; the motion bursts them out and lets them flutter down."""
+    parts = []
+    for i in range(CONFETTI_COUNT):
+        x, y, color, tilt, _ = confetti_layout(i)
+        c = (x * canvas[0], y * canvas[1])
+        w, h = (0.8 + 0.15 * (i % 3) / 2) * r, 0.45 * r
+        corners = _rotate([(c[0] - w / 2, c[1] - h / 2), (c[0] + w / 2, c[1] - h / 2), (c[0] + w / 2, c[1] + h / 2),
+                           (c[0] - w / 2, c[1] + h / 2)], c, tilt)
+        parts.append(_mark_part(f"confetti{i:02d}", canvas, z, f'<path d="{_poly_d(corners)}Z" fill="{color}"/>', c))
+    return parts
+
+
 def swirl_part(canvas, z, corner, r, size=1.35):
     """A loose light-gray swirl beside the head (bored): a spiral with a tail
     trailing down-left, `size` times the base swirl (0.9 eye radii). Pivot at

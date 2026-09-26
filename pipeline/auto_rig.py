@@ -21,7 +21,7 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (PUPIL_TEARS, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (PUPIL_TEARS, confetti_layout, confetti_parts, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
@@ -520,6 +520,15 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                  drops_part("cold_sweat", eye, [(0, -1.75, 0.9, 0.5), (0, -1.45, 1.8, 0.38), (1, 1.95, 0.7, 0.45)])]
         for g in marks:
             ordered.insert(0, g)
+        # confetti (celebrate): over the whole picture, not on the head (bones of their own, under no other):
+        # the pieces at the sides in front of everything, the ones over the middle behind everything
+        for i, g in enumerate(confetti_parts(canvas, eye["z"], r)):
+            if confetti_layout(i)[4]:
+                ordered.insert(0, g)
+            else:
+                ordered.append(g)
+            bones.append(Bone(g["bone"], tuple(g["pivot"]), None))
+            report[g["name"]] = {"role": g["role"], "bone": g["bone"]}
         # gloom lines: in front of the hair that frames the face, behind the cap
         gloom = gloom_part(eye, canvas, r)
         ordered.insert(index_of("core_hair") if "core_hair" in parts else 0, gloom)
