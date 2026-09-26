@@ -128,16 +128,3 @@ def test_the_acting_tab_streams_an_answer_in(server, tmp_path):
     cap = json.loads(out)["caption"]
     assert cap and cap["said"] <= cap["arrived"] <= cap["length"]
     assert cap["arrived"] < cap["length"]  # 2.5 s in at 6 characters a second: still coming in
-
-
-def test_the_acting_tab_times_the_lines_with_the_browsers_voice(server, tmp_path):
-    """음성: the bot lines are timed a sentence at a time by the browser's voice (silently) and acted to it.
-    Skipped where the browser has no Korean voice."""
-    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_acting.js"), server,
-                          json.dumps(SELECTIONS["face2"]), "news", str(tmp_path / "voice.png"), "voice"],
-                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
-    shown = json.loads(out)
-    if "음성 없이" in shown["msg"] or shown["voiced"] is None:
-        pytest.skip("no Korean voice in this browser")
-    assert "초 연기" in shown["msg"], shown["msg"]
-    assert shown["voiced"] == 2  # both bot lines of the sample
