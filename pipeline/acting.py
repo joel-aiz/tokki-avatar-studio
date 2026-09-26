@@ -110,8 +110,22 @@ MARKS = {"angry": "anger", "surprise": "exclaim", "think": "question", "curious"
          "fear": "zigzag", "shy": "tension", "tired": "zzz", "bored": "swirl", "sulky": "sigh"}  # no stars: they read as
 # a sticker, not a feeling (the hop lost its star too)
 MARK_FROM = 0.65                # the intensity a feeling pops its mark from
-MARK_HOLD = (0.9, 1.6)          # s the mark stays up
-MARK_POP = [(0.0, 0.0), (0.02, 0.2), (0.12, 1.25), (0.22, 0.92), (0.3, 1.0)]  # in with an overshoot
+# each mark plays as its emotion motion plays it (the sigh's puff blows away, the zZ drift up, the sweat runs
+# down, the vein throbs): the motion's own tracks of these parts over the frames the mark shows there
+MARK_CLIPS = {"anger": ("angry", ("anger",)), "exclaim": ("surprised", ("exclaim",)),
+              "question": ("think", ("question",)), "sweat": ("nervous", ("sweat", "sweat_drops")),
+              "zigzag": ("scared", ("zigzag",)), "tension": ("shy", ("tension",)), "zzz": ("tired", ("zzz",)),
+              "swirl": ("bored", ("swirl",)), "sigh": ("sulky", ("sigh",))}
+MARK_AFTER = {"sigh"}           # breathed out once the words are said (sulky: a sigh after it)
+
+
+def mark_clip(name):
+    """(motion, parts, first frame, last frame) of a mark: the frames its first part shows in the motion,
+    a frame of rest either side."""
+    motion_name, parts = MARK_CLIPS[name]
+    m = EXPRESSIONS_MOTION(motion_name)
+    shown = [f for f in range(m.frames + 1) if float(m.opacity[parts[0]].value(f)) > 0]
+    return m, parts, max(0, shown[0] - 1), min(m.frames, shown[-1] + 1)
 
 
 def jamo(ch):
@@ -314,10 +328,12 @@ class Performance:
     gestures: list = field(default_factory=list)  # [(start s, motion name)]: body gestures (GESTURE_TAGS)
     # [{"speaker", "text" (tags out), "t0": s it starts, "cps": chars a second it streams in, or None: at once}]
     lines: list = field(default_factory=list)
+    marks: list = field(default_factory=list)  # [(start s, mark name)]: comic marks (MARK_CLIPS)
 
     def bodies(self, fps=FPS, motion_type="human"):
-        """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body")
-        and the gestures' arm and body tracks, sampled from their motions (a special item's version of them)."""
+        """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body"),
+        the gestures' arm and body tracks and the comic marks' tracks, sampled from their motions (a special
+        item's version of the gestures); OPACITY: {part: 0..100} of the marks' parts shown."""
         import motion_types
         body = self.layers["body"]
         frames = int(round(self.duration * fps)) + 1
@@ -335,6 +351,22 @@ class Performance:
             grow = body.value("breath_depth", t) * (1 - math.cos(phase)) / 2 * max(0.0, ends)
             lean = 100 + LEAN * body.value("lean", t)
             add(k, "root", s=(lean, lean + grow))
+        for start, name in self.marks:  # the marks, as their motions play them, and their parts shown then
+            m, parts, f0, f1 = mark_clip(name)
+            k0 = int(round(start * fps))
+            for f in range(f0, f1 + 1):
+                k = k0 + f - f0
+                if not 0 <= k < frames:
+                    continue
+                for part in parts:
+                    bm = m.bones.get(part)
+                    if bm:
+                        add(k, part, t=list(bm.translate.value(f)) if bm.translate else (0.0, 0.0),
+                            r=float(bm.rotate.value(f)) if bm.rotate else 0.0,
+                            s=list(bm.scale.value(f)) if bm.scale else (100.0, 100.0))
+                    if part in m.opacity:
+                        shown = out[k].setdefault(OPACITY, {})
+                        shown[part] = max(shown.get(part, 0.0), float(m.opacity[part].value(f)))
         for start, name in self.gestures:
             m = motion_types.variant(EXPRESSIONS_MOTION(name), motion_type)
             k0 = int(round(start * fps))
@@ -515,6 +547,7 @@ GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", 
 GESTURE_FEELINGS = {"think": ("think", 0.7), "surprise": ("surprised", 0.75), "fear": ("scared", 0.75),
                     "angry": ("angry", 0.75)}  # a feeling this strong shows in the body too
 GESTURE_LEAD = 0.2  # s the body moves before the words
+OPACITY = "_opacity"  # a bodies() frame's key for the parts it shows
 LEAN = 1.5          # % the body grows toward the listener at full lean (away: smaller)
 BREATH_EASE = 0.6   # s the breath takes to start and to settle at the ends
 
@@ -556,6 +589,7 @@ def perform(script):
         body.add(ch, 0.0, v)
     gestures = []  # [(start s, motion name)]
     lines = []     # Performance.lines
+    marks = []     # [(start s, mark name)]: Performance.marks
     cps = (script.get("stream") or {}).get("cps")  # the answer streams in, this many chars a second
     beats = []
     t = START_REST
@@ -601,14 +635,14 @@ def perform(script):
         feeling[0] = top
         return new
 
-    def mark(mix, intensity, at, until):
-        """The feeling's comic mark pops up as it comes on strongly, once a line (MARKS)."""
+    def mark(mix, intensity, at, after):
+        """The feeling's comic mark shows as it comes on strongly, once a line, as its motion shows it
+        (MARK_CLIPS; a sigh once the words are said)."""
         top = max(mix, key=mix.get)
         if top not in MARKS or intensity < MARK_FROM or marked[0] == line_no:
             return
         marked[0] = line_no
-        hold = min(MARK_HOLD[1], max(MARK_HOLD[0], until - at))
-        accent.pulse("mark_" + MARKS[top], at, MARK_POP + [(hold, 1.0), (hold + 0.12, 0.2), (hold + 0.14, 0.0)])
+        marks.append((after if MARKS[top] in MARK_AFTER else at, MARKS[top]))
 
     def glance(at, hold, mood, size):
         """A look away and back: toward where the feeling looks (down when sad, up when thinking), else aside."""
@@ -675,7 +709,7 @@ def perform(script):
             sylls, s.stop = syllable_mouths(s.text, t, SYLLABLE / mood.speed)
             s.syllables = sylls
             if came_on:  # with the face at its fullest
-                mark(s.emotion, s.intensity, t + 0.05, s.stop + 0.3)
+                mark(s.emotion, s.intensity, t + 0.05, s.stop + 0.1)
             top = max(s.emotion, key=s.emotion.get)
             if came_on and top in TAKE_BEFORE and s.intensity >= TAKE_FROM:  # the take, just before the face turns
                 accent.pulse(fc.EXPR + "surprise", t - LEAD - EASE_IN - TAKE[-1][0], TAKE)
@@ -753,6 +787,12 @@ def perform(script):
             t = s.stop + pause
             emotion_key = max(s.emotion, key=s.emotion.get)
             beats.append(Beat("bot", s.text + s.end, s.start, s.stop, emotion_key, round(s.intensity, 2)))
+        if marks and marked[0] == line_no and marks[-1][1] in MARK_AFTER:  # breathed out once the line is said,
+            _, name = marks[-1]                                            # the next words after it
+            said = max(b.end for b in beats if b.speaker == "bot") + 0.1
+            m, _, f0, f1 = mark_clip(name)
+            marks[-1] = (said, name)
+            t = max(t, said + 0.7 * (f1 - f0) / m.fps)
         t += 0.2
     emotion_to({}, t + 0.3)  # back to the rest face
     mood_from({}, 0.0, t + 0.3)
@@ -760,6 +800,9 @@ def perform(script):
     if gestures:  # a gesture plays to its end, back at rest
         last_start, last = gestures[-1]
         duration = max(duration, last_start + EXPRESSIONS_MOTION(last).frames / FPS + 0.3)
+    for start, name in marks:  # and a mark to its end
+        m, _, f0, f1 = mark_clip(name)
+        duration = max(duration, start + (f1 - f0) / m.fps + 0.2)
 
     # the emotion curves: ease from one pose into the next; a pose held long settles a little
     targets.sort(key=lambda tp: tp[0])
@@ -819,7 +862,7 @@ def perform(script):
     for ch in ("gaze_x", "gaze_y"):
         sacc.add(ch, duration, 0.0)
     layers["body"] = body
-    return Performance(duration, layers, beats, gestures, lines)
+    return Performance(duration, layers, beats, gestures, lines, marks)
 
 
 def performance_motion(script, name="acting", fps=FPS, motion_type="human"):

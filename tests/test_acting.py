@@ -73,13 +73,29 @@ def test_a_strong_feeling_pops_its_mark_once_a_line():
     """The feeling's comic mark (as its emotion motion shows it) pops up as it comes on strongly, once a
     line, and goes away again; a mild feeling has none."""
     perf = acting.perform({"lines": [{"speaker": "bot", "text": "[화남] 진짜 화나! 정말 화가 나!"}]})
-    v = [p.get("mark_anger", 0) for p in perf.poses()]
-    pops = sum(1 for a, b in zip(v, v[1:]) if a <= 0.02 < b)
-    assert pops == 1 and max(v) > 1.1 and v[-1] == 0  # in with an overshoot, once, and gone
-    c = fc.controls({"mark_anger": 1.0})
-    assert c.opacity["anger"] == 100 and c.bones["anger"]["scale"] == [100.0, 100.0]
+    assert [n for _, n in perf.marks] == ["anger"]
+    shown = [b.get(acting.OPACITY, {}).get("anger", 0) for b in perf.bodies()]
+    pops = sum(1 for a, b in zip(shown, shown[1:]) if a == 0 < b)
+    assert pops == 1 and shown[-1] == 0  # once, and gone
     mild = acting.perform({"lines": [{"speaker": "bot", "text": "[화남 0.4] 조금 화나."}]})
-    assert all(p.get("mark_anger", 0) == 0 for p in mild.poses())
+    assert not mild.marks
+
+
+def test_a_mark_plays_as_its_motion_plays_it():
+    """The sulky sigh's puff blows away as in the sulky motion (it stayed stuck over the mouth), once the
+    line is said, and the next words wait for it."""
+    import motions as motion_defs
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[시무룩] 흥, 몰라. 됐어."},
+                                     {"speaker": "bot", "text": "[잔잔함] 알았어."}]})
+    (start, name), = perf.marks
+    assert name == "sigh" and start >= perf.beats[1].end  # after the whole line
+    assert perf.beats[2].start > start + 0.3
+    bodies = perf.bodies()
+    moved = [b["sigh"][0] for b in bodies if b.get(acting.OPACITY, {}).get("sigh", 0) > 0]
+    sulky = motion_defs.sulky()
+    last = max(f for f in range(sulky.frames + 1) if float(sulky.opacity["sigh"].value(f)) > 0)
+    assert moved[-1] == pytest.approx(list(sulky.bones["sigh"].translate.value(last)), abs=0.01)  # it travels
+    assert abs(moved[-1][0] - moved[0][0]) + abs(moved[-1][1] - moved[0][1]) > 5
 
 
 def test_a_mild_feeling_wears_a_milder_face():

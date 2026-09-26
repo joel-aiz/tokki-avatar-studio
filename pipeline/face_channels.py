@@ -306,7 +306,12 @@ def pose_motion(poses, name="pose", fps=30, bodies=None):
     moves {bone: (translate, rotate, scale)} to frame k (the body's breath, lean and gestures)."""
     ctl = [controls(p) for p in poses]
     for c, extra in zip(ctl, bodies or ()):
-        for bone, (t, r, s) in extra.items():
+        for bone, move in extra.items():
+            if bone == "_opacity":  # parts the body clips show (acting.OPACITY: the comic marks)
+                for part, o in move.items():
+                    c.opacity[part] = max(c.opacity.get(part, 0.0), o)
+                continue
+            t, r, s = move
             c.bone(bone, translate=t, rotate=r, scale=s)
     frames = max(len(poses) - 1, 1)
     m = Motion(name, fps, frames)
