@@ -244,6 +244,35 @@ def syllable_mouths(text, t0, rate=SYLLABLE):
     return out, t
 
 
+# the mouth moves as a jaw does, open and back up once a beat: a syllable a beat, but no beat shorter than
+# MOUTH_BEAT (quicker syllables share one, opening to the widest of them: at 30 fps a beat of 3 frames only
+# trembled); between beats it comes up to MOUTH_DIP of the way, shut over a pause of MOUTH_PAUSE
+MOUTH_BEAT = 0.12   # s: 8 beats a second at most (4 frames a beat at 30 fps)
+MOUTH_DIP = 0.3
+MOUTH_PAUSE = 0.1
+
+
+def opening(pose):
+    return sum(pose.values())
+
+
+def mouth_beats(sylls):
+    """[(start, end, peak time, pose, lips shut at the start, at the end)] of the syllables (syllable_mouths):
+    each beat one syllable, or quick ones together (MOUTH_BEAT) peaking on the widest. A syllable said with the
+    lips shut (ㅁㅂㅍ) starts a beat of its own and one ending shut ends its beat, so they always close."""
+    out = []
+    for a, b, pose, shut_start, shut_end in sylls:
+        last = out[-1] if out else None
+        if last and not shut_start and not last[5] and a - last[1] < MOUTH_PAUSE and last[1] - last[0] < MOUTH_BEAT:
+            s0, _, peak, widest, ss, _ = last
+            if opening(pose) > opening(widest):
+                peak, widest = a + (b - a) * 0.45, pose
+            out[-1] = (s0, b, peak, widest, ss, shut_end)
+        else:
+            out.append((a, b, a + (b - a) * 0.45, pose, shut_start, shut_end))
+    return out
+
+
 def char_mouth(ch):
     """(mouth pose, lips shut at its start, at its end, length share) of a spoken character, or None."""
     j = jamo(ch)
@@ -916,20 +945,26 @@ def perform(script):
             # the feeling speaks (a sad voice barely opens, a glad one opens wide)
             for ch in MOUTH_CHANNELS:  # shut until the first syllable (not opening across the pause before)
                 mouth.add(ch, s.start, 0.0)
-            for a, b, pose, shut_start, shut_end in sylls:
-                scale = (0.8 + 0.3 * rng.random()) * mood.mouth
+            beats_of = mouth_beats(sylls)
+            for n, (a, b, peak, pose, shut_start, shut_end) in enumerate(beats_of):
+                scale = (0.85 + 0.3 * rng.random()) * mood.mouth
                 if levels:  # as loud as the voice says it; shut in its silences
-                    loud = voice_level(levels, a + (b - a) * 0.45 - voice_t0)
+                    loud = voice_level(levels, peak - voice_t0)
                     scale = 0.0 if loud < VOICED else mood.mouth * min(1.35, max(0.25, loud / LEVEL_FULL))
-                mid = a + (b - a) * 0.45
-                if shut_start:
+                after_pause = n and a - beats_of[n - 1][1] > MOUTH_PAUSE  # shut through the pause, not opening across it
+                if shut_start or after_pause:
                     for ch in MOUTH_CHANNELS:
-                        mouth.add(ch, a, 0.0)
+                        mouth.add(ch, a if shut_start else a - 0.02, 0.0)
                 for ch in MOUTH_CHANNELS:
-                    mouth.add(ch, mid, pose.get(ch, 0.0) * scale)
+                    mouth.add(ch, peak, pose.get(ch, 0.0) * scale)
+                nxt = beats_of[n + 1] if n + 1 < len(beats_of) else None
                 if shut_end:
                     for ch in MOUTH_CHANNELS:
                         mouth.add(ch, b - 0.01, 0.0)
+                elif nxt and not nxt[4]:  # the jaw comes up between beats: closed on a pause, half way else
+                    dip = 0.0 if nxt[0] - b > MOUTH_PAUSE else MOUTH_DIP
+                    for ch in MOUTH_CHANNELS:
+                        mouth.add(ch, b if dip else b + 0.03, pose.get(ch, 0.0) * scale * dip)
             for ch in MOUTH_CHANNELS:
                 mouth.add(ch, s.stop + 0.08, 0.0)
             # the head with the words: bobbing on a glad voice, trembling on an angry or scared one

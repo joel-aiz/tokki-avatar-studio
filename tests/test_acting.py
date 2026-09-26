@@ -468,3 +468,44 @@ def test_merong_winks_once_and_nothing_else_moves_that_eye():
     assert all(p.get(ch, 0) < 0.01 for p in winking for ch in ("blink", "blink_R", "squint_R"))
     shutting = [p["wink"] for p in poses if 0.05 < p.get("wink", 0) < 0.95]
     assert len(shutting) <= 3  # quick in and out: a lid half way looks broken
+
+
+def _spoken(text):
+    """Per frame of the bot's line, the weight of the spoken mouth shapes as the rig gets them (controls)."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": text}]})
+    b = next(b for b in perf.beats if b.speaker == "bot")
+    out = []
+    for k in range(int(b.start * acting.FPS), int(b.end * acting.FPS) + 1):
+        m = fc.controls(perf.pose(k / acting.FPS)).morphs.get("mouth", {})
+        out.append(sum(w for t, w in m.items() if t in ("open", "oh", "e", "o", "i", "u")))
+    return out
+
+
+@pytest.mark.parametrize("text", ["[기쁨] 우와, 정말 대단하다!", "안녕하세요 반갑습니다", "[웃음] 하하하 너무 웃겨!",
+                                  "[화남] 왜 그랬어 진짜!"])
+def test_the_jaw_opens_and_closes_with_the_beats_not_trembling(text):
+    """The mouth opens and comes back up once a beat (mouth_beats): swings of the jaw, not the mouth held open
+    with its shape wobbling (quick syllables at 30 fps trembled by a few hundredths)."""
+    said = []
+    for s in (round(min(s, 0.95), 3) for s in _spoken(text)):  # wide open at the limit (MOUTH_MAX): one flat peak
+        if not said or s != said[-1]:
+            said.append(s)
+    turns = [i for i in range(1, len(said) - 1) if (said[i] - said[i - 1]) * (said[i + 1] - said[i]) < 0]
+    swings = [abs(said[j] - said[i]) for i, j in zip(turns, turns[1:])]
+    assert len(swings) >= 4 and min(swings) > 0.12, [round(s, 2) for s in swings]
+    assert sum(swings) / len(swings) > 0.3
+
+
+def test_the_spoken_mouth_is_not_shrunk_under_a_smile():
+    """A glad face's smile gives way to the words (face_channels.SPOKEN): they open as wide as a calm face's."""
+    c = fc.controls({"expr:joy": 1.0, "mouth_open": 0.8})
+    assert c.morphs["mouth"]["open"] == pytest.approx(0.8)
+    assert sum(c.morphs["mouth"].values()) <= fc.MOUTH_MAX + 1e-9 and c.morphs["mouth"].get("smile", 0) > 0.1
+    assert max(_spoken("[기쁨] 우와, 정말 대단하다!")) > 0.85
+
+
+def test_quick_syllables_share_a_beat_and_lips_always_close():
+    sylls, _ = acting.syllable_mouths("아아아아아아 밥", 0.0, rate=0.06)
+    beats = acting.mouth_beats(sylls)
+    assert all(b[1] - b[0] >= acting.MOUTH_BEAT - 1e-9 for b in beats[:-2])  # 16 a second: two to a beat
+    assert beats[-1][4] and beats[-1][5]  # 밥: its own beat, lips shut at both ends

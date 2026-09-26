@@ -94,6 +94,7 @@ MOUTH_TARGETS = {"mouth_open": "open", "mouth_oh": "oh", "mouth_e": "e", "mouth_
 # mouth shapes (auto_rig.MOUTH_SHAPES) that stay shut: the drawn upper teeth hide (motions.fade_out); a
 # face's crying mouth is a frown over drawn teeth (and opens on faces without them, which have none to hide)
 SHUT_SHAPES = {"frown", "sad", "smirk", "bored", "o", "cry", "press"}
+SPOKEN = {"mouth_open", "mouth_oh", "mouth_e", "mouth_o", "mouth_i", "mouth_u"}  # speech: first in the mouth
 OPEN_SHAPES = {"open", "oh", "e", "o", "smile", "smile_L", "smile_R", "grimace", "yawn", "scream", "wobble", "i", "u"}
 EXPR = "expr:"  # a pose key "expr:<name>": an expression's weight (expressions.py)
 LID_TARGETS = {"lid_heavy": "heavy", "lid_angry": "angry", "lid_sad": "sad", "lid_sulky": "sulky"}
@@ -197,16 +198,26 @@ def controls(pose):
         c.morph("brows", target, v[ch])
 
     # mouth: shapes mix, their weights adding up to MOUTH_MAX at most (a smile and a spoken "e" on top
-    # of it would push the lips and the tongue past any drawn shape); the inside darkens as it opens
-    mouth = {}  # target -> weight: the channels' and the expressions' motion mouths
+    # of it would push the lips and the tongue past any drawn shape); the inside darkens as it opens.
+    # The spoken shapes come first: the face's mouth (a smile) gives way to them, and is back whenever the
+    # mouth closes between syllables. Shrinking both alike hid the speech under a strong feeling.
+    spoken = {}  # target -> weight: the spoken shapes (SPOKEN)
+    mouth = {}   # target -> weight: the other channels' and the expressions' motion mouths
     for ch, target in MOUTH_TARGETS.items():
-        mouth[target] = mouth.get(target, 0.0) + v[ch]
+        into = spoken if ch in SPOKEN else mouth
+        into[target] = into.get(target, 0.0) + v[ch]
     for f, w in faces:
         for target, x in f["morphs"].get("mouth", {}).items():
             mouth[target] = mouth.get(target, 0.0) + x * w
-    total = sum(mouth.values())
-    if total > MOUTH_MAX:
-        mouth = {t: w * MOUTH_MAX / total for t, w in mouth.items()}
+    said = sum(spoken.values())
+    if said > MOUTH_MAX:
+        spoken = {t: w * MOUTH_MAX / said for t, w in spoken.items()}
+        said = MOUTH_MAX
+    rest = sum(mouth.values())
+    if rest > MOUTH_MAX - said:
+        mouth = {t: w * (MOUTH_MAX - said) / rest for t, w in mouth.items()}
+    for target, w in spoken.items():
+        mouth[target] = mouth.get(target, 0.0) + w
     out = v["tongue_out"]
     for target, w in mouth.items():
         c.morph("mouth", target, w)
