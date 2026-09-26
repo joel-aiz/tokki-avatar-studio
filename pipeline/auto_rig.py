@@ -21,7 +21,7 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts, expr_brows_part, brow_look, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts, expr_brows_part, brow_look, BROW_BROWN, EXPR_RIDGE, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
@@ -559,12 +559,25 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             # the look by face (generated.BROW_LOOKS); a scene without item ids is the reference avatar (인상 1)
             look = brow_look(parts[MOUTH_PART if MOUTH_PART in parts else "face"].get("item") or "faceexpression001-01")
             lid_color = parts.get("nose") or parts.get("earL")
-            brows = expr_brows_part(eye, look, first_fill(ROOT / lid_color["svg"])) if look == "ridge" and lid_color \
-                else expr_brows_part(eye)
-            over = [p["name"] for p in ordered if p["name"] in ("front_hair", "core_hair", "fear_shade")]
-            ordered.insert(index_of(over[0]), brows)  # in front of the hair (or the fear shade: not tinted by it)
-            generated.append(brows)
-            morph_targets[EXPR_BROWS] = brow_targets(brows, r)
+            shade = first_fill(ROOT / lid_color["svg"]) if lid_color else BROW_BROWN
+            if look.startswith("lids"):  # the brows' looks on the lids: their own shapes under the brows' names
+                lid_shapes = morph_targets["lids"]
+                morph_targets["lids"].update({"brow_angry": lid_shapes["angry"], "brow_sad": lid_shapes["sad"],
+                                              "brow_low": lid_shapes["heavy"],
+                                              "brow_quirk": side_target(*lid_shapes["heavy"], "R", 0.05)})
+            if look == "lids":
+                brows = None
+            elif look == "lids+ridge":  # the raised looks, which the lids cannot show, by the muscle over the eye
+                brows = expr_brows_part(eye, "ridge", shade, pid=EXPR_RIDGE)
+            elif look == "ridge":
+                brows = expr_brows_part(eye, look, shade)
+            else:
+                brows = expr_brows_part(eye)
+            if brows:
+                over = [p["name"] for p in ordered if p["name"] in ("front_hair", "core_hair", "fear_shade")]
+                ordered.insert(index_of(over[0]), brows)  # in front of the hair (or the fear shade: not tinted by it)
+                generated.append(brows)
+                morph_targets[brows["name"]] = brow_targets(brows, r)
         # eyes for dizzy / in love / wink: over the pupils, behind the lenses
         eye_marks = [spiral_eye_part("spiral_L", eye, pupil, 0), spiral_eye_part("spiral_R", eye, pupil, -1)]
         for g in eye_marks:

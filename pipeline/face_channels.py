@@ -101,10 +101,16 @@ EXPR = "expr:"  # a pose key "expr:<name>": an expression's weight (expressions.
 # "expr:<name>@<region>": its weight on one region of the face only (the acting brings an expression in the
 # eyes first, then the brows, the mouth, the cheeks and the head); a region without one takes "expr:<name>"
 REGIONS = ("eyes", "brows", "mouth", "cheeks", "head")
-REGION_OF = {"brows": "brows", "expr_brows": "brows", "mouth": "mouth", "tongue": "mouth", "teeth": "mouth", "drawn_teeth": "mouth",
+REGION_OF = {"brows": "brows", "expr_brows": "brows", "expr_ridge": "brows", "mouth": "mouth", "tongue": "mouth", "teeth": "mouth", "drawn_teeth": "mouth",
              "cry_mouth": "mouth", "head": "head", "cheeks": "cheeks", "flush": "cheeks", "skin": "cheeks",
              "skin_shade": "cheeks"}  # a part, bone or color role -> its region (the rest: eyes)
 EXPR_BROWS = "expr_brows"   # generated.EXPR_BROWS
+EXPR_RIDGE = "expr_ridge"   # generated.EXPR_RIDGE
+# the brows' looks on the lids of a face that shows them there (a V: the angry lid, worried: the sad lid, low: the
+# heavy lid, one cocked: that eye a little narrowed), this much of the brows' weight: on top of the lids the
+# feeling's own face brings (angry and sad lids already), so a little
+BROW_ON_LIDS = {"angry": 0.35, "sad": 0.4, "low": 0.45, "quirk": 0.3}  # a cocked brow: one eye narrowed a little (half
+# closed it looked sleepy)
 EXPR_BROW_SHOW = (0.24, 0.32)  # the brows' pull they start to show at, and are whole at: a calm face's lift (0.22)
 # shows none, a feeling's (0.35 and up) whole brows; in between only while a face comes on (no brows held half grown)
 # asym: the shapes with a side version (auto_rig.SIDE_TARGETS) that lean to one side
@@ -342,6 +348,20 @@ def controls(pose):
             c.morphs[EXPR_BROWS] = dict(brows)
             c.opacity[EXPR_BROWS] = 100
             c.bone(EXPR_BROWS, translate=(turn, 0), scale=(100, 100 * s * s * (3 - 2 * s)))
+        # a face that shows the brows' looks on its lids (generated.BROW_LOOKS "lids": 인상 1) has lid shapes under
+        # the brows' names; the others have none and ignore them. The raised looks, which lids cannot show, are
+        # the muscle over the eye's ("lids+ridge")
+        lids = c.morphs.setdefault("lids", {})
+        for t, k in BROW_ON_LIDS.items():
+            if brows.get(t):
+                lids[f"brow_{t}"] = lids.get(f"brow_{t}", 0.0) + k * brows[t]
+                c.opacity["lids"] = 100
+        rise = {t: w for t, w in brows.items() if t.startswith("raise")}
+        s = min(1.0, max(0.0, (sum(rise.values()) - EXPR_BROW_SHOW[0]) / (EXPR_BROW_SHOW[1] - EXPR_BROW_SHOW[0])))
+        if s > 0.01:
+            c.morphs[EXPR_RIDGE] = rise
+            c.opacity[EXPR_RIDGE] = 100
+            c.bone(EXPR_RIDGE, translate=(turn, 0), scale=(100, 100 * s * s * (3 - 2 * s)))
     limit_lids(c.morphs.get("lids"))
     return c
 
@@ -363,12 +383,20 @@ def limit_lids(lids):
             lids[t] *= 1 - shut
         lids.pop("half", None)
         lids["closed"] = shut
+    # the brows' looks on the lids (brow_*: only a face that shows them there has them) take only the room the
+    # other shapes leave: counted with them, they would shrink the feeling's own lids on every other face
+    looks = {t: lids.pop(t) for t in [t for t in lids if t.startswith("brow_")]}
     sides = [sum(w for t, w in lids.items() if t.endswith(s)) for s in ("_L", "_R")]
     total = sum(w for t, w in lids.items() if t != "open" and not t.endswith(("_L", "_R"))) + max(sides)
     if total > 1:
         for t in lids:
             if t != "open":
                 lids[t] /= total
+        total = 1.0
+    room = max(0.0, 1.0 - total)
+    extra = sum(looks.values())
+    for t, w in looks.items():
+        lids[t] = w * min(1.0, room / extra) if extra else 0.0
 
 
 def rest_opacity(part):

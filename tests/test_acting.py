@@ -569,27 +569,25 @@ def test_a_held_face_is_never_quite_still():
 
 @pytest.mark.parametrize("face", ["faceexpression001-01", "faceexpression002-01", "faceexpression003-01",
                                   "faceexpression004-01"])
-def test_a_face_without_brows_gets_cartoon_brows_with_a_feeling(item_rigs, face):
-    """인상 1·3·4 are drawn without brows: cartoon brows (as 인상 2's) show while a feeling moves the brows, with the
-    drawn brows' looks, over the hair; none at rest or for a calm face's lift; 인상 2 keeps its own."""
+def test_a_face_without_brows_shows_the_brows_looks(item_rigs, face):
+    """인상 1 shows the brows' looks on its lids (nothing drawn: a V is the angry lid, worried the sad lid, low the
+    heavy lid, one cocked that eye narrowed); 인상 3·4 get cartoon brows (as 인상 2's) while a feeling moves the
+    brows, over the hair; none at rest or for a calm face's lift; 인상 2 keeps its own."""
     _, rig, _, _ = item_rigs("faceexpression", face)
     names = [p["name"] for p in rig.parts]
     if face.startswith("faceexpression002"):
         assert "expr_brows" not in names and "brows" in names
         return
+    if face.startswith("faceexpression001"):
+        assert "expr_brows" not in names and "expr_ridge" not in names
+        assert {"brow_angry", "brow_sad", "brow_low", "brow_quirk"} <= set(rig.morph_targets["lids"])
+        worried = fc.controls({"expr:worry": 0.75})
+        assert worried.morphs["lids"]["brow_sad"] > 0.1 and worried.opacity["lids"] == 100
+        assert sum(w for t, w in worried.morphs["lids"].items() if t != "open") <= 1 + 1e-9  # never past the eye
+        assert not fc.controls({"expr:calm": 0.75}).morphs.get("lids", {}).get("brow_sad")
+        return
     assert set(rig.morph_targets["expr_brows"]) >= {"raise", "low", "angry", "sad", "quirk", "raise_L"}
-    fill = first_fill(Path(ROOT) / next(p for p in rig.parts if p["name"] == "expr_brows")["svg"])
-    lids = first_fill(Path(ROOT) / next(p for p in rig.parts if p["name"] == "nose")["svg"])
-    # 인상 1: the muscle over the eye in the eyelid color, no brow drawn; the others: brown cartoon brows
-    assert (fill == lids) if face.startswith("faceexpression001") else fill == BROW_BROWN
-    if face.startswith("faceexpression001"):  # soft shading that follows the skin when it is recolored
-        from export_lottie import export_lottie
-        lottie = export_lottie(rig, fc.pose_motion([{"expr:angry": 0.8}]), (545, 763), 2)
-        layer = next(l for l in lottie["layers"] if l.get("nm") == "expr_brows")
-        catalog_rig.recolor_shapes(layer["shapes"], {"eyelid": "#8B5A3C"})
-        fills = [x for g in layer["shapes"] for x in g.get("it", []) if x.get("ty") == "fl"]
-        assert fills and all(f["c"]["k"][:3] == pytest.approx([0x8B / 255, 0x5A / 255, 0x3C / 255]) for f in fills)
-        assert all(f["o"]["k"] < 100 for f in fills)  # see-through: shading, not a drawn brow
+    assert first_fill(Path(ROOT) / next(p for p in rig.parts if p["name"] == "expr_brows")["svg"]) == BROW_BROWN
     assert names.index("expr_brows") < names.index("face")
     bands = Catalog().bands
     assert bands["front_hair"] < catalog_rig.EFFECT_BANDS["expr_brows"] < min(bands["hood"], bands["hat"])
@@ -600,6 +598,19 @@ def test_a_face_without_brows_gets_cartoon_brows_with_a_feeling(item_rigs, face)
     assert angry.morphs["expr_brows"] == angry.morphs["brows"]
     half = fc.controls({"brow_raise": 0.28})
     assert 0 < half.bones["expr_brows"]["scale"][1] < 100  # coming on: grown in from a line
+
+
+def test_the_muscle_over_the_eye_is_soft_shading_in_the_skins_shade(item_rigs):
+    """BROW_LOOKS "ridge" / "lids+ridge": see-through crescents in the eyelid tone, recolored with the skin (the
+    palette id the lids follow)."""
+    import re
+    from generated import expr_brows_part
+    _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
+    eye = next(p for p in rig.parts if p["name"] == "eye")
+    svg = (Path(ROOT) / expr_brows_part(eye, "ridge", "#E8836F", pid="expr_ridge")["svg"]).read_text()
+    paths = re.findall(r"<path [^>]*>", svg)
+    assert len(paths) >= 2 * 3  # layers per eye
+    assert all('data-color="eyelid"' in p and 'fill-opacity="0.3"' in p for p in paths)
 
 
 def test_a_sentence_trails_off_and_its_words_lean_on_their_starts():

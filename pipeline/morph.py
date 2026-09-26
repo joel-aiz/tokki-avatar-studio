@@ -261,7 +261,10 @@ def morph_keys(rig, motion, part_name):
     if not tracks or part_name not in rig.morph_targets:  # e.g. drawn teeth: the made teeth's tracks
         return None
     targets = rig.morph_targets[part_name]
-    items = [(targets[name], track) for name, track in tracks.items()]
+    # a look a face has no target for changes nothing there (the brows' looks on 인상 1's lids only)
+    items = [(targets[name], track) for name, track in tracks.items() if name in targets]
+    if not items:
+        return None
     rest = items[0][0][0]
     times = sorted({t for _, track in items for t, _ in track.keys})
     eases = []
