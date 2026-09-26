@@ -265,6 +265,31 @@ MOUTH_DIP = 0.45
 MOUTH_PAUSE = 0.1
 
 
+LIPS_HOLD = 0.05      # s the lips stay shut on ㅁㅂㅍ (a frame or two, not a flicker)
+COARTICULATE = 0.5    # share of the next vowel's shape the mouth takes on between beats
+INTONATION = (1.12, 0.82)  # the mouth's opening at a sentence's first beat and its last: it trails off
+WORD_STRESS = 1.06    # a word's first beat, a little wider
+# the mouth once a sentence is said, over the pause after it (channel, at full intensity): a glad face closes
+# into a smile, a heavy one presses the lips, a startled one leaves them parted
+SETTLE_MOUTH = {"joy": ("smile", 0.3), "laugh": ("smile", 0.3), "love": ("smile", 0.3), "proud": ("smile", 0.25),
+                "calm": ("smile", 0.15), "tease": ("smile", 0.2), "sad": ("press_lips", 0.3),
+                "sulky": ("press_lips", 0.35), "angry": ("press_lips", 0.3), "tired": ("press_lips", 0.2),
+                "think": ("press_lips", 0.25), "surprise": ("mouth_open", 0.2), "fear": ("mouth_open", 0.18),
+                "curious": ("mouth_open", 0.12)}
+
+
+def intonation(n, count, end):
+    """How wide the n-th of a sentence's `count` beats opens: from INTONATION[0] down to INTONATION[1]; the
+    last beat of a question stays up, of an exclamation opens wide."""
+    k = n / max(1, count - 1)
+    v = INTONATION[0] + (INTONATION[1] - INTONATION[0]) * k
+    if n == count - 1 and "!" in end:
+        return INTONATION[0]
+    if n == count - 1 and "?" in end:
+        return max(v, 1.0)
+    return v
+
+
 def opening(pose):
     return sum(pose.values())
 
@@ -980,22 +1005,42 @@ def perform(script):
                 if levels:  # as loud as the voice says it; shut in its silences
                     loud = voice_level(levels, peak - voice_t0)
                     scale = 0.0 if loud < VOICED else mood.mouth * min(1.35, max(0.25, loud / LEVEL_FULL))
+                else:  # as a sentence is said: louder at the start, trailing off, each word stressed on its start
+                    new_word = not n or a - beats_of[n - 1][1] > 0.005
+                    scale *= intonation(n, len(beats_of), s.end) * (WORD_STRESS if new_word else 1.0)
                 after_pause = n and a - beats_of[n - 1][1] > MOUTH_PAUSE  # shut through the pause, not opening across it
-                if shut_start or after_pause:
+                if shut_start:  # lips pressed for the consonant, a couple of frames, then open
                     for ch in MOUTH_CHANNELS:
-                        mouth.add(ch, a if shut_start else a - 0.02, 0.0)
+                        mouth.add(ch, a - 0.02, 0.0)
+                        mouth.add(ch, a + LIPS_HOLD, 0.0)
+                    peak = max(peak, a + LIPS_HOLD + 0.05)
+                elif after_pause:
+                    for ch in MOUTH_CHANNELS:
+                        mouth.add(ch, a - 0.02, 0.0)
                 for ch in MOUTH_CHANNELS:
                     mouth.add(ch, peak, pose.get(ch, 0.0) * scale)
                 nxt = beats_of[n + 1] if n + 1 < len(beats_of) else None
-                if shut_end:
+                if shut_end:  # the lips close on the consonant and hold a moment
                     for ch in MOUTH_CHANNELS:
-                        mouth.add(ch, b - 0.01, 0.0)
-                elif nxt and not nxt[4]:  # the jaw comes up between beats: closed on a pause, half way else
+                        mouth.add(ch, b - LIPS_HOLD, 0.0)
+                        mouth.add(ch, b, 0.0)
+                elif nxt and not nxt[4]:  # the jaw comes up between beats: closed on a pause, half way else,
+                    # already shaped toward the next vowel (the lips round before "오" and "우")
                     dip = 0.0 if nxt[0] - b > MOUTH_PAUSE else MOUTH_DIP
                     for ch in MOUTH_CHANNELS:
-                        mouth.add(ch, b if dip else b + 0.03, pose.get(ch, 0.0) * scale * dip)
+                        toward = (1 - COARTICULATE) * pose.get(ch, 0.0) + COARTICULATE * nxt[3].get(ch, 0.0)
+                        mouth.add(ch, b if dip else b + 0.03, toward * scale * dip)
             for ch in MOUTH_CHANNELS:
                 mouth.add(ch, s.stop + 0.08, 0.0)
+            # the words said, the mouth settles as the feeling does (a smile, lips pressed, lips left parted)
+            # over the pause after them
+            settle = SETTLE_MOUTH.get(max(s.emotion, key=s.emotion.get))
+            pause_after = (PAUSE.get(s.end[:1], 0.3) if s.end else 0.35) * mood.pause
+            merong_next = k + 1 < len(sentences) and any(w in sentences[k + 1].text for w in RASPBERRY)
+            if settle and pause_after >= 0.3 and not merong_next:  # (the mouth holds still for a 메롱)
+                ch, v = settle
+                hold = min(0.9, pause_after + 0.3)
+                accent.pulse(ch, s.stop, [(0.0, 0.0), (0.2, v * s.intensity), (hold, v * s.intensity), (hold + 0.4, 0.0)])
             # the head with the words: bobbing on a glad voice, trembling on an angry or scared one
             if mood.bob > 0.02:
                 for i in range(0, len(sylls) - 1, 3):

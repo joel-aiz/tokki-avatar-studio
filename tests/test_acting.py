@@ -586,6 +586,45 @@ def test_the_muscles_fold_lines_into_the_face(item_rigs, face, has):
     assert fc.controls({"expr:surprise": 0.8}).opacity.get("lid_crease_L") == 100
 
 
+def test_a_sentence_trails_off_and_its_words_lean_on_their_starts():
+    """intonation: the first beats open wider than the last; a question's last beat stays up."""
+    assert acting.intonation(0, 8, ".") > acting.intonation(7, 8, ".") + 0.2
+    assert acting.intonation(7, 8, "?") >= 1.0 and acting.intonation(7, 8, "!") == acting.INTONATION[0]
+    said = _spoken("[잔잔함] 오늘은 아침부터 하늘이 맑아서 산책하기 좋았어.")
+    third = len(said) // 3
+    assert max(said[:third]) > max(said[-third:])
+
+
+def test_the_lips_shut_a_moment_on_m_b_p_and_round_before_o():
+    """ㅁㅂㅍ: shut for a couple of frames, not a flicker; before "오"/"우" the lips already start to round."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "아마 아보"}]})
+    b = perf.beats[0]
+    mouth = lambda k: sum(perf.layers["mouth"].value(ch, k / acting.FPS) for ch in acting.MOUTH_CHANNELS)
+    frames = range(int(b.start * acting.FPS), int(b.end * acting.FPS))
+    shut = [k for k in frames if mouth(k) < 0.03]
+    runs, run = [], 1
+    for x, y in zip(shut, shut[1:]):
+        run = run + 1 if y == x + 1 else (runs.append(run) or 1)
+    runs.append(run)
+    assert max(runs) >= 2
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "가가 오오"}]})
+    b = perf.beats[0]
+    sylls, _ = acting.syllable_mouths("가가 오오", b.start, acting.SYLLABLE / acting.BEHAVIORS["neutral"].speed)
+    first = acting.mouth_beats(sylls)[0]
+    between = perf.layers["mouth"].value("mouth_oh", first[1])  # the jaw up between the beats
+    assert between > 0.05  # the lips already rounding for "오"
+
+
+@pytest.mark.parametrize("feeling, channel", [("기쁨", "smile"), ("슬픔", "press_lips"), ("놀람", "mouth_open")])
+def test_the_mouth_settles_as_the_feeling_does_after_the_words(feeling, channel):
+    """Once a sentence is said: a glad face closes into a smile, a sad one presses the lips, a startled one leaves
+    them parted, over the pause after it."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": f"[{feeling}] 오늘 그런 일이 있었어. 그리고 집에 왔어."}]})
+    end = perf.beats[0].end
+    assert perf.layers["accent"].value(channel, end + 0.3) > 0.1
+    assert perf.layers["accent"].value(channel, end - 0.2) < 0.01
+
+
 def test_quick_syllables_share_a_beat_and_lips_always_close():
     sylls, _ = acting.syllable_mouths("아아아아아아 밥", 0.0, rate=0.06)
     beats = acting.mouth_beats(sylls)
