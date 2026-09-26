@@ -520,6 +520,30 @@ def test_the_mouth_never_trembles_over_the_samples():
     assert trembles / seconds < 0.1, trembles
 
 
+@pytest.mark.parametrize("text", ["[웃음] 하하하 너무 웃겨!", "[기쁨] 하하 그거 좋다", "[웃음] ㅋㅋㅋ 진짜?"])
+def test_a_laugh_bursts_out_ha_ha_ha(text):
+    """A laugh is not said: each "하" (or typed ㅋ, ㅎ) a burst of its own, the grin flung open and falling back
+    (never shut, the smile kept: not a narrow "아"), the head tossed back and the body bouncing with each, the
+    "^ ^" eyes from a moment before the first burst to the end of the last."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": text}]})
+    b = perf.beats[0]
+    sylls, _ = acting.syllable_mouths(b.text, b.start, acting.SYLLABLE)
+    bursts = [x for x in acting.mouth_beats(sylls) if acting.LAUGH in x[3]]
+    assert len(bursts) >= 2 and all(x[1] - x[0] >= acting.LAUGH_BEAT - 1e-9 for x in bursts)
+    for a, e, peak, *_ in bursts:  # from its peak on (the first opens from the shut mouth before the words)
+        frames = range(int(peak * acting.FPS), int(e * acting.FPS) + 1)
+        mouths = [fc.controls(perf.pose(k / acting.FPS)).morphs["mouth"] for k in frames]
+        opens = [m.get("open", 0) for m in mouths]
+        assert max(opens) - min(opens) > 0.2 and min(opens) > 0.05  # flung open, falling back, never shut
+        assert all(m.get("smile", 0) > 0.15 for m in mouths)  # a grin, not a narrow "아"
+    nods = [perf.pose(k / acting.FPS).get("head_nod", 0) for k in range(int(bursts[0][0] * acting.FPS),
+                                                                      int(bursts[-1][1] * acting.FPS))]
+    assert min(nods) < -0.15  # the head tossed back
+    assert perf.pose(bursts[0][0]).get("eye_smile", 0) > 0.5 and perf.pose(bursts[-1][1] - 0.02).get("eye_smile", 0) > 0.5
+    k = int((bursts[0][0] + acting.LAUGH_ATTACK * (bursts[0][1] - bursts[0][0])) * acting.FPS)
+    assert perf.bodies()[k]["root"][2][1] < 100  # the body squashed with the burst
+
+
 def test_the_spoken_mouth_is_not_shrunk_under_a_smile():
     """A glad face's smile gives way to the words (face_channels.SPOKEN): they open as wide as a calm face's."""
     c = fc.controls({"expr:joy": 1.0, "mouth_open": 0.8})

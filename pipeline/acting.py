@@ -100,6 +100,18 @@ JONGSEONG = ["", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", 
              "ㅄ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"]
 MOUTH_CHANNELS = ("mouth_open", "mouth_oh", "mouth_e", "mouth_o", "mouth_i", "mouth_u")
 LAUGHTER = ("ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "호호")  # the eyes close into "^ ^" for a moment
+# a laugh is not said but burst out, "ha! ha! ha!": each syllable of a run (LAUGH_RUN) a beat of its own, LAUGH_BEAT
+# long at least, the mouth flung wide open fast (LAUGH_ATTACK of the beat) and falling back, never shut, the head
+# tossed back and the body bouncing with each; the "^ ^" eyes and raised cheeks over the whole laugh
+LAUGH_RUN = re.compile(r"푸?[하허헤히호후흐]{2,}|[ㅋㅎ]{2,}")
+LAUGH = "_laugh"          # a syllable_mouths pose's mark: a laugh's burst
+LAUGH_BEAT = 0.2          # s a burst takes at least (5 a second)
+LAUGH_OPEN, GIGGLE_OPEN = 0.45, 0.35  # how wide a burst opens: a laugh said (하), a giggle typed (ㅋ, ㅎ); the
+# face's smile keeps the rest of the mouth (at 0.9 it took all of it: a narrow "아", not a laughing grin)
+LAUGH_ATTACK = 0.25       # share of a burst the mouth takes to fly open
+LAUGH_TOSS = 0.22         # head_nod back with each burst (over LAUGH_TOSS_AT of it: a jolt any quicker)
+LAUGH_TOSS_AT = 0.45
+LAUGH_BOUNCE = (1.0, -1.5)  # % the body widens and squashes with each burst (the smile motion's giggle)
 RASPBERRY = ("메롱", "메에롱", "메롱롱")  # the tongue sticks out (only on these words: a tease otherwise smirks)
 # the stressed word of a sentence: the face peaks on it (a little over, then settles back), the brows go up
 EMPHASIS = ("대박", "진짜", "정말", "너무", "완전", "엄청", "최고", "제일", "진심")
@@ -232,15 +244,29 @@ def parse_line(text, emotion=None, intensity=None):
     return out
 
 
+def laugh_chars(text):
+    """Indices of the characters laughed, not said (LAUGH_RUN: 하하, 히히히, 푸하하, ㅋㅋ, ㅎㅎ...)."""
+    return {i for m in LAUGH_RUN.finditer(text) for i in range(m.start(), m.end())}
+
+
 def syllable_mouths(text, t0, rate=SYLLABLE):
-    """[(t0, t1, mouth pose)] of the text said from t0, and the end time. Commas pause."""
+    """[(t0, t1, mouth pose)] of the text said from t0, and the end time. Commas pause. A laugh's syllables
+    (laugh_chars) are bursts of their own, LAUGH_BEAT long at least, wide open, marked LAUGH in their pose;
+    a typed ㅋ or ㅎ too (a giggle)."""
     out, t = [], t0
-    for ch in text:
+    laughed = laugh_chars(text)
+    for i, ch in enumerate(text):
         if ch in ",":
             t += PAUSE[","]
             continue
         j = jamo(ch)
-        if j:
+        if i in laughed:
+            d = max(rate, LAUGH_BEAT)
+            wide = LAUGH_OPEN if j else GIGGLE_OPEN
+            flavor = {k: 0.3 * v for k, v in VOWEL_MOUTH[j[1]].items() if k != "mouth_open"} if j else {}
+            out.append((t, t + d, {"mouth_open": wide, **flavor, LAUGH: 1}, False, False))
+            t += d
+        elif j:
             initial, vowel, final = j
             pose = dict(VOWEL_MOUTH[vowel])
             out.append((t, t + rate, pose, initial in LIPS_SHUT, final in LIPS_SHUT))
@@ -294,7 +320,7 @@ def intonation(n, count, end):
 
 
 def opening(pose):
-    return sum(pose.values())
+    return sum(v for k, v in pose.items() if k != LAUGH)
 
 
 def mouth_beats(sylls):
@@ -314,17 +340,19 @@ def mouth_beats(sylls):
     for a, b, pose, shut_start, shut_end in sylls:
         last = out[-1] if out else None
         if last and a - last[1] < MOUTH_PAUSE and last[1] - last[0] < MOUTH_BEAT and b - last[0] <= MOUTH_BEAT_MAX \
-                and not (shut_start or last[5]):
+                and not (shut_start or last[5]) and not (LAUGH in pose or LAUGH in last[3]):  # a laugh's bursts: alone
             out[-1] = join(last, a, b, pose, shut_end)
         else:
             out.append((a, b, a + (b - a) * 0.45, pose, shut_start, shut_end))
     if len(out) > 1 and out[-1][1] - out[-1][0] < 0.6 * MOUTH_BEAT and out[-1][0] - out[-2][1] < MOUTH_PAUSE \
-            and not (out[-1][4] or out[-2][5]):  # (never over the lips shutting between them)
+            and not (out[-1][4] or out[-2][5] or LAUGH in out[-1][3] or LAUGH in out[-2][3]):  # (never over the
+        # lips shutting between them, never a laugh's burst)
         a, b, _, pose, _, shut_end = out.pop()
         out[-1] = join(out[-1], a, b, pose, shut_end)
     # the jaw takes a while to open and to close: the peak MOUTH_RISE of the beat from either end at least (on a
-    # last syllable it had come a frame or two before the jaw came up: a snap)
-    return [(a, b, min(max(peak, a + MOUTH_RISE * (b - a)), b - MOUTH_RISE * (b - a)), pose, ss, se)
+    # last syllable it had come a frame or two before the jaw came up: a snap); a laugh's burst flies open
+    return [(a, b, a + LAUGH_ATTACK * (b - a), pose, ss, se) if LAUGH in pose else
+            (a, b, min(max(peak, a + MOUTH_RISE * (b - a)), b - MOUTH_RISE * (b - a)), pose, ss, se)
             for a, b, peak, pose, ss, se in out]
 
 
@@ -556,6 +584,9 @@ class Performance:
             grow = body.value("breath_depth", t) * (1 - math.cos(phase)) / 2 * max(0.0, ends)
             lean = 100 + LEAN * body.value("lean", t)
             add(k, "root", s=(lean, lean + grow))
+            bounce = body.value("bounce", t)  # a laugh's bursts: widened and squashed a little, each
+            if bounce:
+                add(k, "root", s=(100 + LAUGH_BOUNCE[0] * bounce, 100 + LAUGH_BOUNCE[1] * bounce))
         for start, name in self.marks:  # the marks, as their motions play them, and their parts shown then
             m, parts, f0, f1 = mark_clip(name)
             k0 = int(round(start * fps))
@@ -1023,6 +1054,8 @@ def perform(script):
                 else:  # as a sentence is said: louder at the start, trailing off, each word stressed on its start
                     new_word = not n or a - beats_of[n - 1][1] > 0.005
                     scale *= intonation(n, len(beats_of), s.end) * (WORD_STRESS if new_word else 1.0)
+                if LAUGH in pose and scale:  # a laugh's bursts all alike (on the laughing face's own open mouth: more
+                    scale = 1.0              # filled the mouth with a narrow "아", no grin left)
                 peak_open = opening(pose) * scale
                 if 0 < peak_open < MOUTH_PEAK_MIN:  # a narrow vowel (ㅣ, ㅡ) still opens enough to be a beat
                     scale *= MOUTH_PEAK_MIN / peak_open
@@ -1089,7 +1122,17 @@ def perform(script):
             pause = (PAUSE.get(s.end[:1], 0.3) if s.end else 0.35) * mood.pause
             if k < len(sentences) - 1 and rng.random() < mood.look_away:
                 glance(s.stop, max(pause, 0.3), mood, 0.3)
-            if any(w in s.text for w in LAUGHTER):  # a burst of laughter: "^ ^" for a moment
+            bursts = [x for x in beats_of if LAUGH in x[3]]
+            if bursts:  # a laugh: each burst tosses the head back and bounces the body, the "^ ^" eyes and raised
+                # cheeks come a moment before the first and stay to the end of the last (one look, not by bursts)
+                for a, b, *_ in bursts:
+                    d = b - a
+                    head.pulse("head_nod", a, [(0.0, 0.0), (LAUGH_TOSS_AT * d, -LAUGH_TOSS * mood.head), (d, 0.0)])
+                    body.pulse("bounce", a, [(0.0, 0.0), (LAUGH_ATTACK * d, 1.0), (d, 0.0)])
+                a0, b1 = bursts[0][0], bursts[-1][1]
+                for ch, v in (("eye_smile", 0.75), ("cheek_raise", 0.6)):
+                    accent.pulse(ch, a0, [(-0.3, 0.0), (0.0, v), (b1 - a0, v), (b1 - a0 + 0.4, 0.0)])
+            elif any(w in s.text for w in LAUGHTER):  # a laugh said by a voice (its own timing): "^ ^" a moment
                 accent.pulse("eye_smile", s.start, [(-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)])
             direct(s, rng, accent, head, look, gaze_shifts)
             shown = max(s.emotion, key=s.emotion.get)
