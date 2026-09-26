@@ -259,9 +259,12 @@ def syllable_mouths(text, t0, rate=SYLLABLE):
 # second): syllables share a beat until it is MOUTH_BEAT long (never past MOUTH_BEAT_MAX), opening to the widest
 # of them; between beats it comes up to MOUTH_DIP of the way, shut over a pause of MOUTH_PAUSE. A beat a
 # syllable (7 a second, 4 frames at 30 fps) chattered; a shape a syllable with no beat only trembled
-MOUTH_BEAT = 0.2      # s: 5 beats a second at most
-MOUTH_BEAT_MAX = 0.4
-MOUTH_DIP = 0.45
+MOUTH_BEAT = 0.25     # s: 4 beats a second at most (5 still trembled)
+MOUTH_BEAT_MAX = 0.45
+MOUTH_SWING = 0.3     # the least the jaw opens past where it comes up to, a beat: smaller and quick read as trembling
+MOUTH_PEAK_MIN = 0.45  # the least a beat opens (a narrow vowel too)
+MOUTH_RISE = 0.35      # share of a beat the jaw takes at least to open to its peak (and to close from it)
+MOUTH_DIP = 0.3
 MOUTH_PAUSE = 0.1
 
 
@@ -296,21 +299,33 @@ def opening(pose):
 
 def mouth_beats(sylls):
     """[(start, end, peak time, pose, lips shut at the start, at the end)] of the syllables (syllable_mouths):
-    syllables together until the beat is MOUTH_BEAT long (MOUTH_BEAT_MAX at most), peaking on the widest. A
-    syllable said with the lips shut (ㅁㅂㅍ) starts a beat of its own and one ending shut ends its beat, so they
-    always close."""
+    syllables together until the beat is MOUTH_BEAT long (MOUTH_BEAT_MAX at most), peaking on the widest. The lips
+    shut (ㅁㅂㅍ) where a beat starts or ends on them; one inside a beat goes by with the jaw coming up (a beat of
+    its own for each made the mouth open and shut every 2-3 frames: it trembled). A short last beat joins the one
+    before."""
     out = []
+
+    def join(last, a, b, pose, shut_end):
+        s0, _, peak, widest, ss, _ = last
+        if opening(pose) > opening(widest):
+            peak, widest = a + (b - a) * 0.45, pose
+        return s0, b, peak, widest, ss, shut_end
+
     for a, b, pose, shut_start, shut_end in sylls:
         last = out[-1] if out else None
-        if last and not shut_start and not last[5] and a - last[1] < MOUTH_PAUSE and last[1] - last[0] < MOUTH_BEAT \
-                and b - last[0] <= MOUTH_BEAT_MAX:
-            s0, _, peak, widest, ss, _ = last
-            if opening(pose) > opening(widest):
-                peak, widest = a + (b - a) * 0.45, pose
-            out[-1] = (s0, b, peak, widest, ss, shut_end)
+        if last and a - last[1] < MOUTH_PAUSE and last[1] - last[0] < MOUTH_BEAT and b - last[0] <= MOUTH_BEAT_MAX \
+                and not (shut_start or last[5]):
+            out[-1] = join(last, a, b, pose, shut_end)
         else:
             out.append((a, b, a + (b - a) * 0.45, pose, shut_start, shut_end))
-    return out
+    if len(out) > 1 and out[-1][1] - out[-1][0] < 0.6 * MOUTH_BEAT and out[-1][0] - out[-2][1] < MOUTH_PAUSE \
+            and not (out[-1][4] or out[-2][5]):  # (never over the lips shutting between them)
+        a, b, _, pose, _, shut_end = out.pop()
+        out[-1] = join(out[-1], a, b, pose, shut_end)
+    # the jaw takes a while to open and to close: the peak MOUTH_RISE of the beat from either end at least (on a
+    # last syllable it had come a frame or two before the jaw came up: a snap)
+    return [(a, b, min(max(peak, a + MOUTH_RISE * (b - a)), b - MOUTH_RISE * (b - a)), pose, ss, se)
+            for a, b, peak, pose, ss, se in out]
 
 
 def char_mouth(ch):
@@ -1008,6 +1023,10 @@ def perform(script):
                 else:  # as a sentence is said: louder at the start, trailing off, each word stressed on its start
                     new_word = not n or a - beats_of[n - 1][1] > 0.005
                     scale *= intonation(n, len(beats_of), s.end) * (WORD_STRESS if new_word else 1.0)
+                peak_open = opening(pose) * scale
+                if 0 < peak_open < MOUTH_PEAK_MIN:  # a narrow vowel (ㅣ, ㅡ) still opens enough to be a beat
+                    scale *= MOUTH_PEAK_MIN / peak_open
+                    peak_open = MOUTH_PEAK_MIN
                 after_pause = n and a - beats_of[n - 1][1] > MOUTH_PAUSE  # shut through the pause, not opening across it
                 if shut_start:  # lips pressed for the consonant, a couple of frames, then open
                     for ch in MOUTH_CHANNELS:
@@ -1027,9 +1046,16 @@ def perform(script):
                 elif nxt and not nxt[4]:  # the jaw comes up between beats: closed on a pause, half way else,
                     # already shaped toward the next vowel (the lips round before "오" and "우")
                     dip = 0.0 if nxt[0] - b > MOUTH_PAUSE else MOUTH_DIP
+                    toward = {ch: (1 - COARTICULATE) * pose.get(ch, 0.0) + COARTICULATE * nxt[3].get(ch, 0.0)
+                              for ch in MOUTH_CHANNELS}
+                    # never less than MOUTH_SWING below this beat's peak and the next one's (as wide as this one's,
+                    # a narrow vowel's lifted: MOUTH_PEAK_MIN): a jaw coming up half way and opening again at
+                    # once trembled
+                    next_open = max(MOUTH_PEAK_MIN, opening(nxt[3]) * scale)
+                    up = sum(toward.values()) * scale * dip
+                    k_up = min(1.0, max(0.0, min(peak_open, next_open) - MOUTH_SWING) / up) if up else 1.0
                     for ch in MOUTH_CHANNELS:
-                        toward = (1 - COARTICULATE) * pose.get(ch, 0.0) + COARTICULATE * nxt[3].get(ch, 0.0)
-                        mouth.add(ch, b if dip else b + 0.03, toward * scale * dip)
+                        mouth.add(ch, b if dip else b + 0.03, toward[ch] * scale * dip * k_up)
             for ch in MOUTH_CHANNELS:
                 mouth.add(ch, s.stop + 0.08, 0.0)
             # the words said, the mouth settles as the feeling does (a smile, lips pressed, lips left parted)

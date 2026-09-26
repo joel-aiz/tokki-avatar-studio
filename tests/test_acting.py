@@ -490,7 +490,8 @@ def test_the_jaw_opens_and_closes_with_the_beats_not_trembling(text):
     """The mouth opens and comes back up once a beat (mouth_beats): swings of the jaw, not the mouth held open
     with its shape wobbling (quick syllables at 30 fps trembled by a few hundredths)."""
     said = []
-    for s in (round(min(s, 0.95), 3) for s in _spoken(text)):  # wide open at the limit (MOUTH_MAX): one flat peak
+    # wide open at the limit (MOUTH_MAX): one flat peak; in steps of 0.02 (a hundredth's wobble shows nothing)
+    for s in (round(round(min(s, 0.95) / 0.02) * 0.02, 2) for s in _spoken(text)):
         if not said or s != said[-1]:
             said.append(s)
     turns = [i for i in range(1, len(said) - 1) if (said[i] - said[i - 1]) * (said[i + 1] - said[i]) < 0]
@@ -500,6 +501,23 @@ def test_the_jaw_opens_and_closes_with_the_beats_not_trembling(text):
     # at the pace of cartoon lip sync: opening 7 times a second (every syllable) chattered
     opens = sum(1 for i in range(1, len(said) - 1) if said[i - 1] < said[i] > said[i + 1])
     assert opens / (len(_spoken(text)) / acting.FPS) <= 5
+
+
+def test_the_mouth_never_trembles_over_the_samples():
+    """Over every sample line: the mouth never turns back within 3 frames by a small step (0.02-0.25: the same
+    size, quickly, read as trembling); it opens and closes in beats a good way apart."""
+    trembles, seconds = 0, 0.0
+    for sample in SAMPLES:
+        perf = acting.perform(sample)
+        for b in (b for b in perf.beats if b.speaker == "bot"):
+            op = []
+            for k in range(int(b.start * acting.FPS), int(b.end * acting.FPS) + 1):
+                m = fc.controls(perf.pose(k / acting.FPS)).morphs.get("mouth", {})
+                op.append(sum(m.get(t, 0) for t in ("open", "oh", "e", "i", "u")))
+            seconds += len(op) / acting.FPS
+            turns = [i for i in range(1, len(op) - 1) if (op[i] - op[i - 1]) * (op[i + 1] - op[i]) < 0]
+            trembles += sum(1 for x, y in zip(turns, turns[1:]) if y - x <= 3 and 0.02 < abs(op[y] - op[x]) < 0.25)
+    assert trembles / seconds < 0.1, trembles
 
 
 def test_the_spoken_mouth_is_not_shrunk_under_a_smile():
