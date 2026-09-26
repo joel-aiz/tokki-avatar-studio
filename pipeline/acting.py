@@ -244,11 +244,13 @@ def syllable_mouths(text, t0, rate=SYLLABLE):
     return out, t
 
 
-# the mouth moves as a jaw does, open and back up once a beat: a syllable a beat, but no beat shorter than
-# MOUTH_BEAT (quicker syllables share one, opening to the widest of them: at 30 fps a beat of 3 frames only
-# trembled); between beats it comes up to MOUTH_DIP of the way, shut over a pause of MOUTH_PAUSE
-MOUTH_BEAT = 0.12   # s: 8 beats a second at most (4 frames a beat at 30 fps)
-MOUTH_DIP = 0.3
+# the mouth moves as a jaw does, open and back up once a beat, at the pace of cartoon lip sync (3 to 5 beats a
+# second): syllables share a beat until it is MOUTH_BEAT long (never past MOUTH_BEAT_MAX), opening to the widest
+# of them; between beats it comes up to MOUTH_DIP of the way, shut over a pause of MOUTH_PAUSE. A beat a
+# syllable (7 a second, 4 frames at 30 fps) chattered; a shape a syllable with no beat only trembled
+MOUTH_BEAT = 0.2      # s: 5 beats a second at most
+MOUTH_BEAT_MAX = 0.4
+MOUTH_DIP = 0.45
 MOUTH_PAUSE = 0.1
 
 
@@ -258,12 +260,14 @@ def opening(pose):
 
 def mouth_beats(sylls):
     """[(start, end, peak time, pose, lips shut at the start, at the end)] of the syllables (syllable_mouths):
-    each beat one syllable, or quick ones together (MOUTH_BEAT) peaking on the widest. A syllable said with the
-    lips shut (ㅁㅂㅍ) starts a beat of its own and one ending shut ends its beat, so they always close."""
+    syllables together until the beat is MOUTH_BEAT long (MOUTH_BEAT_MAX at most), peaking on the widest. A
+    syllable said with the lips shut (ㅁㅂㅍ) starts a beat of its own and one ending shut ends its beat, so they
+    always close."""
     out = []
     for a, b, pose, shut_start, shut_end in sylls:
         last = out[-1] if out else None
-        if last and not shut_start and not last[5] and a - last[1] < MOUTH_PAUSE and last[1] - last[0] < MOUTH_BEAT:
+        if last and not shut_start and not last[5] and a - last[1] < MOUTH_PAUSE and last[1] - last[0] < MOUTH_BEAT \
+                and b - last[0] <= MOUTH_BEAT_MAX:
             s0, _, peak, widest, ss, _ = last
             if opening(pose) > opening(widest):
                 peak, widest = a + (b - a) * 0.45, pose

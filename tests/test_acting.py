@@ -494,6 +494,9 @@ def test_the_jaw_opens_and_closes_with_the_beats_not_trembling(text):
     swings = [abs(said[j] - said[i]) for i, j in zip(turns, turns[1:])]
     assert len(swings) >= 4 and min(swings) > 0.12, [round(s, 2) for s in swings]
     assert sum(swings) / len(swings) > 0.3
+    # at the pace of cartoon lip sync: opening 7 times a second (every syllable) chattered
+    opens = sum(1 for i in range(1, len(said) - 1) if said[i - 1] < said[i] > said[i + 1])
+    assert opens / (len(_spoken(text)) / acting.FPS) <= 5
 
 
 def test_the_spoken_mouth_is_not_shrunk_under_a_smile():
