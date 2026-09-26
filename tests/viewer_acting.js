@@ -1,9 +1,9 @@
 // Open the studio's 액팅 tab, load a sample script, act it and read what plays.
-// usage: node tests/viewer_acting.js <viewer url> <selection json> <sample id> [screenshot path]
+// usage: node tests/viewer_acting.js <viewer url> <selection json> <sample id> [screenshot path] [stream] [face prefix]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
 (async () => {
-  const [url, selection, sample, shot, stream] = process.argv.slice(2);
+  const [url, selection, sample, shot, stream, face] = process.argv.slice(2);
   const hash = Buffer.from(selection).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const browser = await puppeteer.launch({
     executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
@@ -19,6 +19,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await page.click('#acting-stream');
       await page.select('#acting-cps', '6');
     }
+    if (face) await page.click(`#acting-faces button[data-face="${face}"]`);  // 인상 1-4 in place of the avatar's face
     await page.click('#btn-acting-play');
     await page.waitForFunction(() => (window.studioActingReady || 0) > 0 || /못했/.test(document.getElementById('acting-msg').textContent),
                                { timeout: 300000 });
@@ -29,8 +30,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const now = await page.$$eval('#acting-beats li.now', (lis) => lis.length);
     const label = await page.$eval('#frame-label', (e) => e.textContent);
     const caption = await page.evaluate(() => window.studioCaption || null);
+    const actedFace = await page.evaluate(() => window.studioActingFace || null);
+    const current = await page.$eval('#current', (e) => e.textContent);
     if (shot) await page.screenshot({ path: shot });
-    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded, caption }));
+    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded, caption, actedFace, current }));
   } finally {
     await browser.close();
   }

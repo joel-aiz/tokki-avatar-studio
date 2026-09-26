@@ -140,6 +140,8 @@
                   display: grid; place-items: center; box-sizing: border-box; }
   .acting-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .acting-row .spacer { flex: 1; }
+  .acting-row .acting-label { font-size: 13px; color: var(--muted); }
+  .acting-row .chips { padding-bottom: 0; }
   .acting-row select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; min-width: 0; }
   #acting-script { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 14px; line-height: 1.6; color: var(--fg); background: var(--panel);
                    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; }
@@ -282,6 +284,10 @@
           <option value="6">느림</option><option value="12" selected>보통</option><option value="24">빠름</option></select>
         <button type="button" class="primary" id="btn-acting-play">연기하기</button>
       </div>
+      <div class="row acting-row">
+        <span class="acting-label">얼굴</span>
+        <div class="chips" id="acting-faces" role="group" aria-label="연기할 얼굴 인상"></div>
+      </div>
       <textarea id="acting-script" rows="8" spellcheck="false" aria-label="대본"
         placeholder="한 줄에 대사 하나. '사용자:'로 시작하면 사용자, 나머지는 캐릭터가 말합니다.&#10;사용자: 나 합격했어!&#10;헉, 진짜?! [웃음] 축하해!"></textarea>
       <div class="note">태그로 연기를 정할 수 있습니다(말하지 않음). 감정(세기 0~1을 붙일 수 있음, 예: <code>[슬픔 0.5]</code>):
@@ -291,7 +297,8 @@
         연출: <code>[윙크]</code> <code>[끄덕]</code> <code>[갸웃]</code> <code>[시선:아래|위|옆|왼쪽|오른쪽|정면]</code>. "메롱"은 혀를 내밉니다.
         몸짓: <code>[손흔들기]</code> <code>[턱괴기]</code> <code>[깡충]</code> <code>[팔올림]</code> <code>[주먹]</code> <code>[움츠림]</code> <code>[축하]</code>
         (인사말, 강한 놀람·두려움·화남·생각에는 저절로 나옵니다).
-        태그가 없으면 문장을 읽고 정합니다. 얼굴은 편집 탭의 지금 아바타입니다.</div>
+        태그가 없으면 문장을 읽고 정합니다. 얼굴은 편집 탭의 지금 아바타이고, <b>얼굴</b>에서 인상 1~4로 바꿔 볼 수 있습니다
+        (나머지 아이템과 얼굴 색은 그대로, 아직 생성하지 않은 얼굴은 처음 한 번 만들어 씁니다).</div>
       <div class="progress" id="acting-progress" hidden><div class="msg" id="acting-msg"></div></div>
       <div class="caption" id="acting-caption" hidden><span class="who"></span><span class="said"></span><span class="come"></span></div>
       <ol class="beats" id="acting-beats"></ol>
@@ -1590,36 +1597,62 @@
     const s = actingSamples.find((x) => x.id === $("acting-sample").value);
     if (s) $("acting-script").value = textOf(s);
   };
+  // the face to act with: "" the avatar's own, or a face (인상 1-4) in place of it, in the same coloring
+  let actingFace = "";
+  function actingSelection() {
+    if (!actingFace) return selection;
+    const own = selectedItemId("faceexpression", selection) || "";
+    const coloring = (own.match(/-(\d+)$/) || [])[1] || "01";
+    const id = findItem("faceexpression", actingFace + coloring) ? actingFace + coloring : actingFace + "01";
+    return { ...selection, faceexpression: id };
+  }
+  function renderActingFaces() {
+    const choices = [["", "지금 아바타"], ...FACE_PREFIXES.map((p, i) => [p, `인상 ${i + 1}`])];
+    $("acting-faces").innerHTML = choices.map(([p, label]) =>
+      `<button type="button" data-face="${esc(p)}" aria-pressed="${p === actingFace}">${esc(label)}</button>`).join("");
+    $("acting-faces").querySelectorAll("button").forEach((b) => b.onclick = () => {
+      if (b.dataset.face === actingFace) return;
+      const was = acting;
+      actingFace = b.dataset.face;
+      acting = null;
+      renderActing();
+      if (was && SERVER) $("btn-acting-play").click();  // acting already: the same script with the new face
+    });
+  }
   function renderActing() {
     $("acting-offline").hidden = SERVER;
     $("btn-acting-play").disabled = !SERVER;
-    $("current").innerHTML = `액팅 · <b>${esc(avatarLabel())}</b>`;
+    const face = actingFace ? ` · 인상 ${FACE_PREFIXES.indexOf(actingFace) + 1} 얼굴` : "";
+    $("current").innerHTML = `액팅 · <b>${esc(avatarLabel())}</b>${esc(face)}`;
+    renderActingFaces();
     loadActingSamples();
-    if (acting) playActing(); else drawAvatar($("frame"), selection, { animate: false, emoji: false });
+    if (acting) playActing(); else drawAvatar($("frame"), actingSelection(), { animate: false, emoji: false });
   }
   function actingStatus(text) { $("acting-progress").hidden = !text; $("acting-msg").textContent = text || ""; }
   $("btn-acting-play").onclick = async () => {
     const script = scriptOf($("acting-script").value);
     if (!script.lines.length) { toast("대사를 입력하세요"); return; }
-    const face = selectedItemId("faceexpression", selection) || "";
-    if (!FACE_PREFIXES.some((p) => face.startsWith(p))) { toast("인상 1~4 얼굴만 연기할 수 있습니다"); return; }
+    const sel = actingSelection();
+    const face = selectedItemId("faceexpression", sel) || "";
+    if (!FACE_PREFIXES.some((p) => face.startsWith(p))) { toast("인상 1~4 얼굴만 연기할 수 있습니다: 위의 얼굴에서 골라 보세요"); return; }
     const token = ++actingToken;
     $("btn-acting-play").disabled = true;
     try {
-      actingStatus("연기를 만드는 중… (처음 한 번은 리깅 때문에 오래 걸립니다)");
+      actingStatus("연기를 만드는 중… (처음 한 번은 리깅 때문에, 처음 쓰는 얼굴은 얼굴을 만드느라 오래 걸립니다)");
       const started = performance.now();
       const res = await fetchJson("api/acting", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ selection: effectiveSelection(selection), script,
+        body: JSON.stringify({ selection: effectiveSelection(sel), script,
           ...($("acting-stream").checked ? { stream: { cps: Number($("acting-cps").value) } } : {}) }) });
       if (token !== actingToken) return;
       if (!res.lottie) throw new Error(`생성된 조각이 없습니다: ${res.missing.join(", ")} (모션 탭에서 생성)`);
-      acting = { ...res, background: resolveAvatar(selection).background };
+      acting = { ...res, background: resolveAvatar(sel).background };
       actingStatus(res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 빠졌습니다 (모션 탭에서 생성)`
         : `${res.duration.toFixed(1)}초 연기 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);
       rigPaused = false;
       renderBeats();
       playActing();
-      window.studioActingReady = (window.studioActingReady || 0) + 1;  // tests/viewer_acting.js
+      window.studioActingFace = face;  // tests/viewer_acting.js
+      window.studioActingReady = (window.studioActingReady || 0) + 1;
     } catch (e) {
       actingStatus("연기를 만들지 못했습니다: " + e.message);
     } finally {

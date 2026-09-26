@@ -175,11 +175,35 @@ def clean_script(body):
     return selection, script
 
 
+FACE_WAIT = 600  # s a face made for the acting may take (a job in the queue, behind others)
+
+
+def ensure_face(catalog, selection):
+    """A face picked in the 액팅 tab (인상 1-4 to try) may not be made yet: make it for the acting (its static look
+    and the talk, which rigs it live), as a job in the queue so it never runs alongside another. Not on a store of
+    an older format: making anything clears it, which only the 모션 tab's generate should do."""
+    face = selection.get(catalog_rig.FACE_SLOT)
+    manifest = catalog_rig.load_manifest()
+    if not face or "previousFormat" in manifest:
+        return
+    slot, item = catalog_rig.rig_source(catalog_rig.shared_rigs(catalog), catalog_rig.FACE_SLOT, face)
+    entry = manifest["items"].get(f"{slot}/{item}", {})
+    if catalog_rig.static_path(slot, item).exists() and any(
+            entry.get("motions", {}).get(m, {}).get("own") for m in catalog_rig.LIVE_REFERENCE):
+        return
+    job = new_job([(slot, item)], ["talk"], False, f"액팅 얼굴 {face}")
+    deadline = time.time() + FACE_WAIT
+    while job["state"] in ("queued", "running") and time.time() < deadline:
+        time.sleep(0.2)
+
+
 def perform(body):
-    """{"lottie", "beats", "duration", "missing"} of a script acted by the selection's avatar."""
+    """{"lottie", "beats", "duration", "missing"} of a script acted by the selection's avatar (its face made
+    first if it was not: ensure_face)."""
     import acting
     selection, script = clean_script(body)
     catalog = Catalog()
+    ensure_face(catalog, selection)
     with acting_lock:
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)

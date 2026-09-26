@@ -110,6 +110,18 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
     assert shown["now"] >= 1 and "초" in shown["label"]
 
 
+def test_the_acting_tab_tries_another_face(server, tmp_path):
+    """얼굴: 인상 3 in place of the avatar's face (인상 2 here), the rest and the coloring as they are; a face not
+    made yet is made for the acting first."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_acting.js"), server,
+                          json.dumps(SELECTIONS["face2"]), "news", str(tmp_path / "face3.png"), "-",
+                          "faceexpression003-"], check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert "초 연기" in shown["msg"], shown["msg"]
+    assert shown["actedFace"] == "faceexpression003-" + SELECTIONS["face2"]["faceexpression"].rsplit("-", 1)[1]
+    assert "인상 3" in shown["current"]
+
+
 def test_the_page_and_its_data_are_never_cached(server):
     """A new sample dialogue shows on the next visit: the page and its JSON come with no-store (a browser
     kept the old sample list without it)."""
