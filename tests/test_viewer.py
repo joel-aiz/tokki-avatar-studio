@@ -117,3 +117,14 @@ def test_the_page_and_its_data_are_never_cached(server):
     for path in ("viewer.html", "acting_samples.json", "api/manifest"):
         with urllib.request.urlopen(f"{base}/{path}") as res:
             assert res.headers.get("Cache-Control") == "no-store", path
+
+
+def test_the_acting_tab_streams_an_answer_in(server, tmp_path):
+    """스트리밍: the answer comes in a few characters at a time; the caption shows what has come in and, of
+    it, what has been said (never more than has come in)."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_acting.js"), server,
+                          json.dumps(SELECTIONS["face2"]), "news", str(tmp_path / "stream.png"), "stream"],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    cap = json.loads(out)["caption"]
+    assert cap and cap["said"] <= cap["arrived"] <= cap["length"]
+    assert cap["arrived"] < cap["length"]  # 2.5 s in at 6 characters a second: still coming in

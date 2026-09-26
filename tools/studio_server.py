@@ -24,8 +24,9 @@ API (JSON)
   GET  /api/motion-types      {"types": {id: name}, "default", "assigned": {special item: type}}
                               (also in /api/manifest as "motionTypes")
   PUT  /api/motion-types/<id> {"type"}: a special item's motion type -> catalog/motion_types.json
-  POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot"|"user", "text"}]}}
-                              -> {"lottie", "beats", "duration", "missing"}: the script acted by the avatar
+  POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot"|"user", "text"}]},
+                               "stream"?: {"cps": chars a second the answers come in}}
+                              -> {"lottie", "beats", "lines", "duration", "missing"}: the script acted by the avatar
                               (pipeline/acting.py), made on the spot; the items need their static fragments
 """
 import argparse
@@ -145,7 +146,11 @@ def clean_script(body):
         if isinstance(line.get("emotion"), str):
             out["emotion"] = line["emotion"]
         clean.append(out)
-    return selection, {"lines": clean}
+    script = {"lines": clean}
+    stream = body.get("stream")
+    if isinstance(stream, dict) and isinstance(stream.get("cps"), (int, float)) and not isinstance(stream["cps"], bool):
+        script["stream"] = {"cps": max(2.0, min(60.0, float(stream["cps"])))}  # the answer streams in (acting.STREAM_*)
+    return selection, script
 
 
 def perform(body):
@@ -161,7 +166,7 @@ def perform(body):
         lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"],
                                                    acting_state["rigs"])
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
-            "beats": [vars(b) for b in perf.beats],
+            "beats": [vars(b) for b in perf.beats], "lines": perf.lines,
             "emotions": acting.LABELS}
 
 

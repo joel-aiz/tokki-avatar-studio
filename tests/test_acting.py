@@ -167,6 +167,41 @@ def test_a_strong_joy_comes_on_through_a_beat_of_surprise():
     assert all(p.get(fc.EXPR + "surprise", 0.0) < 0.01 for p in calm.poses())
 
 
+def test_a_streamed_answer_is_said_as_its_sentences_come_in():
+    """{"stream": {"cps": n}}: a sentence is said once all of it has come in (never before), the mouth shut
+    while waiting, and the sentences already said are the same whatever comes after them."""
+    lines = [{"speaker": "user", "text": "안녕!"}, {"speaker": "bot", "text": "반가워! 오늘은 날씨가 정말 좋다. 산책 갈래?"}]
+    slow = acting.perform({"lines": lines, "stream": {"cps": 4}})
+    line = slow.lines[-1]
+    assert line["cps"] == 4 and line["text"].startswith("반가워!")
+    for b in (b for b in slow.beats if b.speaker == "bot"):
+        end = line["text"].index(b.text) + len(b.text)
+        assert b.start >= line["t0"] + end / 4 - 0.01, (b.text, b.start)
+    gaps = [(a.end + 0.2, b.start - 0.2) for a, b in zip(slow.beats[1:], slow.beats[2:]) if b.start - a.end > 0.6]
+    assert gaps  # it waited for the words
+    for a, b in gaps:
+        assert all(sum(slow.layers["mouth"].value(ch, a + k * (b - a) / 10) for ch in acting.MOUTH_CHANNELS) < 0.05
+                   for k in range(11))
+    fast = acting.perform({"lines": lines, "stream": {"cps": 1000}})
+    plain = acting.perform({"lines": lines})
+    assert [round(b.start - plain.beats[1].start, 1) for b in plain.beats[1:]] == \
+        [round(b.start - fast.beats[1].start, 1) for b in fast.beats[1:]]  # arriving at once: as if not streamed
+
+
+def test_what_comes_later_never_changes_what_was_acted():
+    """A streamed answer grows as it comes in: acting the first sentences, then again with one more,
+    plays the same up to shortly before the new one (seeds by line and in time order, settling on its
+    own clock)."""
+    head = [{"speaker": "user", "text": "오늘 뭐 했어?"}, {"speaker": "bot", "text": "[기쁨] 공원에 갔어. 날씨가 좋더라."}]
+    more = head + [{"speaker": "bot", "text": "[슬픔] 그런데 넘어졌어."}]
+    a, b = acting.perform({"lines": head}), acting.perform({"lines": more})
+    cut = b.beats[-1].start - acting.LEAD - acting.EASE_IN - 0.5
+    for k in range(int(cut * acting.FPS)):
+        pa, pb = a.pose(k / acting.FPS), b.pose(k / acting.FPS)
+        for ch in set(pa) | set(pb):
+            assert abs(pa.get(ch, 0) - pb.get(ch, 0)) < 1e-6, (k / acting.FPS, ch)
+
+
 def test_hangul_syllables_split_into_their_letters():
     assert acting.jamo("밥") == ("ㅂ", "ㅏ", "ㅂ")
     assert acting.jamo("요") == ("ㅇ", "ㅛ", "")

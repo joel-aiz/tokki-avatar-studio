@@ -3,7 +3,7 @@
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
 (async () => {
-  const [url, selection, sample, shot] = process.argv.slice(2);
+  const [url, selection, sample, shot, stream] = process.argv.slice(2);
   const hash = Buffer.from(selection).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const browser = await puppeteer.launch({
     executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
@@ -15,6 +15,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForSelector(`#acting-sample option[value="${sample}"]`, { timeout: 10000 });
     await page.select('#acting-sample', sample);  // picking it loads it
     const loaded = await page.$eval('#acting-script', (e) => e.value);
+    if (stream) {  // the answers stream in slowly: the caption shows them arriving
+      await page.click('#acting-stream');
+      await page.select('#acting-cps', '6');
+    }
     await page.click('#btn-acting-play');
     await page.waitForFunction(() => (window.studioActingReady || 0) > 0 || /못했/.test(document.getElementById('acting-msg').textContent),
                                { timeout: 300000 });
@@ -24,8 +28,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await new Promise((r) => setTimeout(r, 2500));  // a few seconds into the performance
     const now = await page.$$eval('#acting-beats li.now', (lis) => lis.length);
     const label = await page.$eval('#frame-label', (e) => e.textContent);
+    const caption = await page.evaluate(() => window.studioCaption || null);
     if (shot) await page.screenshot({ path: shot });
-    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded }));
+    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded, caption }));
   } finally {
     await browser.close();
   }

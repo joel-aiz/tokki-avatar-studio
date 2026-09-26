@@ -33,6 +33,7 @@ LEAD = 0.15              # s the face changes before the words
 EASE_IN = 0.45           # s an emotion takes to come on (a face changes over about half a second)
 SETTLE_AFTER = 3.0       # s an emotion holds full before settling
 SETTLE_TO = 0.75         # share of the intensity it settles to
+SETTLE_OVER = 2.0        # s it takes to settle
 GAZE_FOLLOW_LAG = 0.1    # s the head follows the eyes after
 HEAD_FOLLOW = (0.35, 0.25)  # head turn per gaze x, head bow per gaze y
 LID_FOLLOW = (0.3, 0.15)    # upper lids down per look down, eyes wider per look up
@@ -96,6 +97,12 @@ EMPHASIS_PEAK = [(-0.12, 0.0), (0.08, 0.3), (0.35, 0.12), (0.6, 0.0)]  # extra w
 TAKE_BEFORE = {"joy", "laugh", "fear"}
 TAKE_FROM = 0.8
 TAKE = [(0.0, 0.0), (0.1, 0.55), (0.28, 0.55), (0.45, 0.0)]  # the surprise's weight, before the feeling comes on
+
+# a streamed answer ({"stream": {"cps": ...}} in the script: a chatbot's reply coming in as text): a sentence is
+# said once all of it has come in, this long after its last character; waiting longer than STREAM_LOOK, the
+# eyes look for the words. The face acts only on what has arrived: a later sentence never changes an earlier one.
+STREAM_LATENCY = 0.15
+STREAM_LOOK = 0.6
 
 # the comic mark of a feeling (generated.py, as its emotion motion shows it): popped once, as the feeling
 # comes on strongly, held about as long as the sentence, then shrunk away (motions.pop)
@@ -305,6 +312,8 @@ class Performance:
     layers: dict          # layer name -> Curves
     beats: list           # [Beat]
     gestures: list = field(default_factory=list)  # [(start s, motion name)]: body gestures (GESTURE_TAGS)
+    # [{"speaker", "text" (tags out), "t0": s it starts, "cps": chars a second it streams in, or None: at once}]
+    lines: list = field(default_factory=list)
 
     def bodies(self, fps=FPS, motion_type="human"):
         """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body")
@@ -532,8 +541,12 @@ def behavior(mix, intensity):
 
 def perform(script):
     """The Performance of a script."""
-    seed = int(hashlib.sha1(repr(script).encode()).hexdigest()[:8], 16)
-    rng = random.Random(seed)
+    # randomness seeded by what has been said so far, never by what comes later: a streamed answer's later
+    # sentences leave the acting of the earlier ones as it was (each line its own seed, the eyes' rhythm one
+    # drawn in time order)
+    seed_of = lambda text: int(hashlib.sha1(text.encode()).hexdigest()[:8], 16)
+    first_text = (script.get("lines") or [{}])[0].get("text", "")
+    rng = random.Random(seed_of(first_text))
     names = ("emotion", "accent", "gaze", "look", "blink", "mouth", "head", "saccade")
     layers = {name: Curves() for name in names}
     emo, accent, gaze, look, blinks, mouth, head, sacc = (layers[n] for n in names)
@@ -542,6 +555,8 @@ def perform(script):
     for ch, v in (("breath", rest.breath), ("breath_depth", rest.breath_depth), ("lean", 0.0)):
         body.add(ch, 0.0, v)
     gestures = []  # [(start s, motion name)]
+    lines = []     # Performance.lines
+    cps = (script.get("stream") or {}).get("cps")  # the answer streams in, this many chars a second
     beats = []
     t = START_REST
     targets = []  # [(time, emotion pose)]: laid out as curves once all times are known
@@ -606,6 +621,7 @@ def perform(script):
     for line_no, line in enumerate(script.get("lines", [])):
         speaker = line.get("speaker", "bot")
         text = line.get("text", "")
+        rng = random.Random(seed_of(f"{line_no}:{speaker}:{text}"))
         if speaker != "bot":  # listening: eyes on the speaker, a soft attentive look, nods at the phrase ends
             sentences = parse_line(text)
             start = t
@@ -625,11 +641,15 @@ def perform(script):
             t = max(t, start + 1.2) + 0.3
             head.pulse("head_tilt", start, [(0.0, 0.0), (0.6, 0.25), (t - start, 0.25), (t - start + 0.6, 0.0)])
             beats.append(Beat("user", TAG.sub("", text).strip(), start, t, max(listen, key=listen.get), 0.5))
+            lines.append({"speaker": "user", "text": TAG.sub("", text).strip(), "t0": start, "cps": None})
             continue
 
         sentences = parse_line(text, line.get("emotion"), line.get("intensity"))
         if not sentences:
             continue
+        clean = TAG.sub("", text)
+        line_t0 = t  # a streamed answer starts arriving now (STREAM)
+        lines.append({"speaker": "bot", "text": clean.strip(), "t0": line_t0, "cps": cps})
         syll_total = sum(len([c for c in s.text if jamo(c) or c.isalpha()]) for s in sentences)
         thoughtful = any("think" in s.emotion for s in sentences[:1]) or syll_total > 30
         first = behavior(sentences[0].emotion, sentences[0].intensity)
@@ -639,7 +659,15 @@ def perform(script):
             pause = 0.7 if thoughtful else 0.35
             glance(t, pause, mood, 0.4)
             t += pause
+        cursor = 0
         for k, s in enumerate(sentences):
+            if cps:  # streamed: a sentence is said once it has all come in; meanwhile the mouth rests
+                at = clean.find(s.text, cursor)
+                cursor = (at if at >= 0 else cursor) + len(s.text) + len(s.end)
+                ready = line_t0 + len(clean[:cursor].strip()) / cps + STREAM_LATENCY
+                if ready - t > STREAM_LOOK:  # a long wait: the eyes look for the words, and come back
+                    glance(t, min(ready - t - 0.25, 1.2), moods[-1][1], 0.35)
+                t = max(t, ready)
             s.start = t
             emotion_to(blend(s.emotion, s.intensity), t - LEAD)
             came_on = onset(s.emotion, s.intensity, t - LEAD)
@@ -743,10 +771,10 @@ def perform(script):
             emo.add(ch, start, prev.get(ch, 0.0))
             emo.add(ch, at, pose.get(ch, 0.0))
         prev = dict(pose)
-        if nxt - EASE_IN - at > SETTLE_AFTER + 0.5:
+        if nxt - EASE_IN - at > SETTLE_AFTER + SETTLE_OVER:  # settling on its own clock, not the next pose's
             for ch in pose:
                 emo.add(ch, at + SETTLE_AFTER, pose[ch])
-                emo.add(ch, nxt - EASE_IN, pose[ch] * SETTLE_TO)
+                emo.add(ch, at + SETTLE_AFTER + SETTLE_OVER, pose[ch] * SETTLE_TO)
             prev = {ch: v * SETTLE_TO for ch, v in pose.items()}
 
     moods.sort(key=lambda m: m[0])
@@ -756,7 +784,9 @@ def perform(script):
     # (a sentence end blinks as often as the feeling blinks: half the time at the neutral's pace, never in a glare)
     pace = lambda at: sum(BEHAVIORS["neutral"].blink_every) / sum(mood_at(at).blink_every)  # >1: blinks more
     end_chance = lambda at: min(0.9, 0.5 * pace(at) ** 1.5)
-    wanted = sorted(set(gaze_shifts + [e for e in sentence_ends if rng.random() < end_chance(e)]))
+    ends_blink = [e for e in sentence_ends if random.Random(seed_of(f"end {e:.2f}")).random() < end_chance(e)]
+    wanted = sorted(set(gaze_shifts + ends_blink))
+    rng = random.Random(seed_of(first_text) + 1)  # in time order: what comes later changes nothing before it
     k = 1.2 + rng.random()
     while k < duration - 0.5:
         wanted.append(k)
@@ -775,6 +805,7 @@ def perform(script):
             blinks.add("blink", at + dt * slow, v)
     # saccades: small darts of the eyes, held a while (the gaze is never quite still); frequent and wide
     # when scared, slow and small when staring or tired
+    rng = random.Random(seed_of(first_text) + 2)
     k = 0.6
     while k < duration:
         m = mood_at(k)
@@ -788,7 +819,7 @@ def perform(script):
     for ch in ("gaze_x", "gaze_y"):
         sacc.add(ch, duration, 0.0)
     layers["body"] = body
-    return Performance(duration, layers, beats, gestures)
+    return Performance(duration, layers, beats, gestures, lines)
 
 
 def performance_motion(script, name="acting", fps=FPS, motion_type="human"):

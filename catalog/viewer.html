@@ -143,6 +143,13 @@
   .acting-row select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; min-width: 0; }
   #acting-script { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 14px; line-height: 1.6; color: var(--fg); background: var(--panel);
                    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; }
+  .stream-opt { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; white-space: nowrap; }
+  .caption { margin-top: 10px; padding: 10px 12px; min-height: 22px; border-radius: 10px; background: var(--panel);
+             border: 1px solid var(--line); font-size: 15px; line-height: 1.5; }
+  .caption[hidden] { display: none; }
+  .caption .who { font-size: 11.5px; color: var(--muted); margin-right: 8px; }
+  .caption .said { color: var(--fg); font-weight: 600; }
+  .caption .come { color: var(--muted); }
   .beats { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .beats li { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; border-radius: 8px; background: var(--panel);
               border: 1px solid var(--line); cursor: pointer; font-size: 13.5px; }
@@ -269,6 +276,10 @@
       <div class="row acting-row">
         <select id="acting-sample" aria-label="샘플 대본"></select>
         <span class="spacer"></span>
+        <label class="stream-opt" title="봇 응답이 글자 단위로 들어오는 것처럼: 문장이 다 들어오면 말합니다">
+          <input type="checkbox" id="acting-stream"> 스트리밍</label>
+        <select id="acting-cps" aria-label="스트리밍 속도">
+          <option value="6">느림</option><option value="12" selected>보통</option><option value="24">빠름</option></select>
         <button type="button" class="primary" id="btn-acting-play">연기하기</button>
       </div>
       <textarea id="acting-script" rows="8" spellcheck="false" aria-label="대본"
@@ -282,6 +293,7 @@
         (인사말, 강한 놀람·두려움·화남·생각에는 저절로 나옵니다).
         태그가 없으면 문장을 읽고 정합니다. 얼굴은 편집 탭의 지금 아바타입니다.</div>
       <div class="progress" id="acting-progress" hidden><div class="msg" id="acting-msg"></div></div>
+      <div class="caption" id="acting-caption" hidden><span class="who"></span><span class="said"></span><span class="come"></span></div>
       <ol class="beats" id="acting-beats"></ol>
     </div>
 
@@ -1597,7 +1609,8 @@
     const started = performance.now();
     try {
       const res = await fetchJson("api/acting", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ selection: effectiveSelection(selection), script }) });
+        body: JSON.stringify({ selection: effectiveSelection(selection), script,
+          ...($("acting-stream").checked ? { stream: { cps: Number($("acting-cps").value) } } : {}) }) });
       if (token !== actingToken) return;
       if (!res.lottie) throw new Error(`생성된 조각이 없습니다: ${res.missing.join(", ")} (모션 탭에서 생성)`);
       acting = { ...res, background: resolveAvatar(selection).background };
@@ -1629,6 +1642,36 @@
       };
     });
   }
+  // the line being said at t: what has come in (a streamed answer arrives a few characters at a time) and,
+  // in bold, what has been said of it (the beats of that line up to t)
+  function showCaption(t) {
+    const lines = acting.lines || [];
+    const box = $("acting-caption");
+    const line = [...lines].reverse().find((l) => l.t0 <= t);
+    box.hidden = !line;
+    if (!line) return;
+    const next = lines[lines.indexOf(line) + 1];
+    const arrived = line.cps ? Math.min(line.text.length, Math.floor((t - line.t0) * line.cps)) : line.text.length;
+    let said = 0;
+    if (line.speaker === "user") said = arrived;
+    else {
+      const own = acting.beats.filter((b) => b.speaker === "bot" && b.start >= line.t0 - 1e-6 && (!next || b.start < next.t0));
+      let at = 0;
+      for (const b of own) {
+        const i = line.text.indexOf(b.text, at);
+        if (i < 0 || t < b.start) break;
+        const share = Math.min(1, (t - b.start) / Math.max(0.01, b.end - b.start));
+        said = i + Math.round(b.text.length * share);
+        at = i + b.text.length;
+      }
+    }
+    said = Math.min(said, arrived);
+    box.querySelector(".who").textContent = line.speaker === "user" ? "사용자" : "캐릭터";
+    box.querySelector(".said").textContent = line.text.slice(0, said);
+    box.querySelector(".come").textContent = line.text.slice(said, arrived);
+    window.studioCaption = { t, said, arrived, length: line.text.length };  // tests/viewer_acting.js
+  }
+
   function playActing() {
     const frame = $("frame");
     destroyAvatar(frame);
@@ -1649,6 +1692,7 @@
       $("scrub").value = String(f);
       $("frame-label").textContent = `${t.toFixed(1)} / ${(op / fps).toFixed(1)}초`;
       items.forEach((li, i) => { const b = acting.beats[i]; li.classList.toggle("now", t >= b.start && t < b.end + 0.3); });
+      showCaption(t);
     };
     anim.addEventListener("enterFrame", show);
     anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
