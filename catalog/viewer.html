@@ -276,6 +276,8 @@
       <div class="row acting-row">
         <select id="acting-sample" aria-label="샘플 대본"></select>
         <span class="spacer"></span>
+        <label class="stream-opt" title="브라우저 음성(TTS)으로 읽고, 단어 타이밍에 입을 맞춥니다(1배속에서 소리)">
+          <input type="checkbox" id="acting-voice"> 음성</label>
         <label class="stream-opt" title="봇 응답이 글자 단위로 들어오는 것처럼: 문장이 다 들어오면 말합니다">
           <input type="checkbox" id="acting-stream"> 스트리밍</label>
         <select id="acting-cps" aria-label="스트리밍 속도">
@@ -1540,12 +1542,14 @@
     if (rigPaused) a.pause();
     else { if (a.currentFrame >= a.totalFrames - 1) a.goToAndPlay(0, true); else a.play(); }
     $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
+    if (mode === "acting") rigPaused ? stopVoice() : playVoice(a.currentFrame / (acting?.lottie.fr || 30));
   };
   $("scrub").oninput = () => {
     const a = currentPlayer();
     if (!a) return;
     rigPaused = true; a.goToAndStop(Number($("scrub").value), true);
     $("btn-play").textContent = "▶";
+    stopVoice();
   };
   $("speed").onchange = () => ($("frame")._anims || []).forEach((a) => a.setSpeed(Number($("speed").value)));
   $("loop").onchange = () => { const a = currentPlayer(); if (a && !$("frame")._sequence) a.loop = $("loop").checked; };
@@ -1605,9 +1609,30 @@
     if (!FACE_PREFIXES.some((p) => face.startsWith(p))) { toast("인상 1~4 얼굴만 연기할 수 있습니다"); return; }
     const token = ++actingToken;
     $("btn-acting-play").disabled = true;
-    actingStatus("연기를 만드는 중… (처음 한 번은 리깅 때문에 오래 걸립니다)");
-    const started = performance.now();
+    stopVoice();
     try {
+      if ($("acting-voice").checked) {  // time each bot line's words with the browser's voice, silently
+        const voice = await findKoreanVoice();
+        window.studioVoiceMissing = !voice;  // tests/viewer_acting.js
+        if (!voice) toast("한국어 음성이 없어 음성 없이 연기합니다");
+        for (const [i, line] of script.lines.entries()) {
+          if (!voice || line.speaker !== "bot" || token !== actingToken) continue;
+          actingStatus(`음성 타이밍을 재는 중… (${i + 1}/${script.lines.length})`);
+          // a sentence at a time (browsers seldom tell word timings; every one tells how long it spoke), with
+          // the pause of its punctuation between them, as the acting pauses (acting.PAUSE)
+          const spans = [];
+          let at = 0;
+          for (const s of sentencesOf(line.text)) {
+            // a sentence the voice says nothing of ("ㅎㅎ"): as long as its letters at the actor's pace
+            const d = (await measureVoice(s, voice)) || Math.max(0.3, s.replace(/[^\w가-힣ㄱ-ㅎ]/g, "").length / 7);
+            spans.push({ start: at, end: at + d });
+            at += d + (PAUSES[s.trim().slice(-1)] || 0.3);
+          }
+          if (spans.length) line.voice = { sentences: spans };
+        }
+      }
+      actingStatus("연기를 만드는 중… (처음 한 번은 리깅 때문에 오래 걸립니다)");
+      const started = performance.now();
       const res = await fetchJson("api/acting", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selection: effectiveSelection(selection), script,
           ...($("acting-stream").checked ? { stream: { cps: Number($("acting-cps").value) } } : {}) }) });
@@ -1619,6 +1644,7 @@
       rigPaused = false;
       renderBeats();
       playActing();
+      window.studioActingVoiced = (res.lines || []).filter((l) => l.voice_t0 !== undefined).length;
       window.studioActingReady = (window.studioActingReady || 0) + 1;  // tests/viewer_acting.js
     } catch (e) {
       actingStatus("연기를 만들지 못했습니다: " + e.message);
@@ -1637,11 +1663,71 @@
       li.onclick = () => {
         const a = currentPlayer();
         if (!a) return;
-        a.goToAndPlay(Math.floor(acting.beats[Number(li.dataset.i)].start * fps), true);
+        const at = acting.beats[Number(li.dataset.i)].start;
+        a.goToAndPlay(Math.floor(at * fps), true);
         rigPaused = false; $("btn-play").textContent = "❚❚";
+        playVoice(at);
       };
     });
   }
+  // 음성: the browser's voice (speechSynthesis) reads the bot lines. First silently, to time their words
+  // (word boundaries); the performance is made to those times; then aloud, each line when its voice starts
+  // (lines[].voice_t0), in step with the animation at 1x.
+  const PAUSES = { ",": 0.25, ".": 0.45, "?": 0.5, "!": 0.45, "…": 0.6, "~": 0.3 };  // acting.PAUSE
+  const spoken = (text) => text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
+  // the sentences of a line as the actor splits them (acting.parse_line: at the tags, then at . ? ! … ~ and
+  // line breaks): the same count, so each measured sentence goes with its own
+  const sentencesOf = (text) => text.split(/\[[^\]]*\]/)
+    .flatMap((chunk) => chunk.match(/[^.?!…~\n]+[.?!…~\n]*/g) || [])
+    .map((s) => s.replace(/\s+/g, " ").trim()).filter((s) => /[\w가-힣ㄱ-ㅎ]/.test(s.replace(/[.?!…~]+$/, "")));
+  let koVoice = null;
+  function koreanVoice() {  // the Korean voice found (findKoreanVoice)
+    return koVoice;
+  }
+  async function findKoreanVoice() {  // the voice list may fill in a while after the page loads
+    if (!window.speechSynthesis) return null;
+    for (let i = 0; i < 20 && !speechSynthesis.getVoices().length; i++) await new Promise((r) => setTimeout(r, 100));
+    koVoice = speechSynthesis.getVoices().find((v) => /^ko/i.test(v.lang)) || null;
+    return koVoice;
+  }
+  if (window.speechSynthesis) speechSynthesis.getVoices();  // starts loading the list
+  function measureVoice(text, voice) {  // s the voice takes to say the text (silently), or null
+    return new Promise((resolve) => {
+      const u = new SpeechSynthesisUtterance(text);
+      u.voice = voice; u.lang = voice.lang; u.volume = 0;
+      let t0 = null;
+      const done = (d) => { clearTimeout(timer); resolve(d); };
+      u.onstart = () => { t0 = performance.now(); };
+      u.onend = () => done(t0 === null ? null : (performance.now() - t0) / 1000);
+      u.onerror = () => done(null);
+      // a voice that says nothing (a line of "ㅎㅎ") never ends: give up after about three times its length
+      const timer = setTimeout(() => { speechSynthesis.cancel(); done(null); }, 2000 + 400 * text.length);
+      speechSynthesis.speak(u);
+    });
+  }
+  let voiceTimers = [];
+  function stopVoice() {
+    voiceTimers.forEach(clearTimeout);
+    voiceTimers = [];
+    // only when it speaks: Chrome drops the next utterance after a cancel of nothing
+    if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+  }
+  function playVoice(from) {  // speak the voiced sentences still to come, each when the face says it
+    stopVoice();
+    const voice = koreanVoice();
+    if (!voice || !acting || Number($("speed").value) !== 1) return;
+    const lines = acting.lines || [];
+    for (const b of acting.beats) {
+      const line = [...lines].reverse().find((l) => l.t0 <= b.start + 1e-6);
+      if (b.speaker !== "bot" || !line || line.voice_t0 === undefined || b.start < from - 0.05) continue;
+      voiceTimers.push(setTimeout(() => {
+        const u = new SpeechSynthesisUtterance(b.text);
+        u.voice = voice; u.lang = voice.lang;
+        speechSynthesis.speak(u);
+      }, (b.start - from) * 1000));
+    }
+  }
+
   // the line being said at t: what has come in (a streamed answer arrives a few characters at a time) and,
   // in bold, what has been said of it (the beats of that line up to t)
   function showCaption(t) {
@@ -1695,9 +1781,11 @@
       showCaption(t);
     };
     anim.addEventListener("enterFrame", show);
-    anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
+    anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; stopVoice(); });
+    anim.addEventListener("loopComplete", () => playVoice(0));  // the voice again from the top
     show();
     $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
+    if (!rigPaused) playVoice(0);
   }
 
   function renderProgress(job) {
@@ -1787,6 +1875,7 @@
     $("panel-saved").hidden = mode !== "saved";
     $("panel-motion").hidden = mode !== "motion";
     $("panel-acting").hidden = mode !== "acting";
+    if (mode !== "acting") stopVoice();
     $("player").hidden = mode !== "motion" && mode !== "acting";
     $("toolbar").hidden = mode === "motion" || mode === "acting";  // these tabs play the avatar, not the editor
     $("save-form").classList.remove("open");

@@ -244,6 +244,125 @@ def syllable_mouths(text, t0, rate=SYLLABLE):
     return out, t
 
 
+def char_mouth(ch):
+    """(mouth pose, lips shut at its start, at its end, length share) of a spoken character, or None."""
+    j = jamo(ch)
+    if j:
+        initial, vowel, final = j
+        return dict(VOWEL_MOUTH[vowel]), initial in LIPS_SHUT, final in LIPS_SHUT, 1.0
+    if ch.lower() in LATIN_MOUTH:
+        return dict(LATIN_MOUTH[ch.lower()]), False, False, 0.6
+    return None
+
+
+# a voice (TTS) for a bot line: {"words": [{"start", "end"} s from the line's voice start, in the order the
+# words are said], "sentences": [{"start", "end"}] (a voice timed a sentence at a time, as a browser's that
+# gives no word timings), "levels": {"fps", "values": 0..1 loudness}} (any of them; voice_levels makes the
+# levels of a WAV file). With words, each word's syllables share its time; with sentences, each sentence's;
+# with only levels, the syllables fill the voiced stretches. With levels, a syllable opens as loud as it is
+# said and a silence shuts the mouth.
+VOICED = 0.08      # loudness below this is silence
+LEVEL_FULL = 0.6   # loudness of a syllable said at its full opening
+
+
+def voice_level(levels, t):
+    """Loudness 0..1 at t s of the voice (levels: {"fps", "values"}), 0 outside."""
+    values, fps = levels.get("values") or [], float(levels.get("fps") or 60)
+    k = int(t * fps)
+    return float(values[k]) if 0 <= k < len(values) else 0.0
+
+
+def voiced_spans(levels):
+    """[(start, end)] s of the stretches the voice is heard (loudness over VOICED)."""
+    values, fps = levels.get("values") or [], float(levels.get("fps") or 60)
+    spans, start = [], None
+    for k, v in enumerate(list(values) + [0.0]):
+        if v >= VOICED and start is None:
+            start = k / fps
+        elif v < VOICED and start is not None:
+            spans.append((start, k / fps))
+            start = None
+    return spans
+
+
+def voice_plan(sentences, voice):
+    """Per sentence: (start, stop, [(t0, t1, mouth pose, shut at start, shut at end)]), times from the line's
+    voice start: the syllables timed by the voice (voice words, else its voiced stretches), None if the
+    voice gives no timing."""
+    words, levels = voice.get("words") or [], voice.get("levels")
+    tokens = [[w for w in s.text.split() if any(char_mouth(c) for c in w)] for s in sentences]
+    chars = [[[m for m in (char_mouth(c) for c in w) if m] for w in ws] for ws in tokens]
+    flat = [w for ws in chars for w in ws]
+    said = voice.get("sentences") or []
+    if said and len(said) == len(chars):  # sentence by sentence (a voice timed a sentence at a time): its
+        spans = []                        # words share its time by their syllables
+        for (a, b), ws in zip(((float(x["start"]), float(x["end"])) for x in said), chars):
+            whole = sum(m[3] for w in ws for m in w) or 1.0
+            at = a
+            for w in ws:
+                d = (b - a) * sum(m[3] for m in w) / whole
+                spans.append((at, at + d))
+                at += d
+    elif words and len(words) == len(flat):  # word by word: each word's syllables share its time
+        spans = [(float(w["start"]), float(w["end"])) for w in words]
+    else:  # the whole voice: its words' span, or its voiced stretches, shared out by the syllables
+        if words:
+            stretch = [(float(words[0]["start"]), float(words[-1]["end"]))]
+        elif levels:
+            stretch = voiced_spans(levels)
+        else:
+            return None
+        if not stretch:
+            return None
+        total = sum(b - a for a, b in stretch)
+        lengths = [sum(m[3] for m in w) for w in flat]
+        whole = sum(lengths) or 1.0
+        spans, done = [], 0.0
+        for n in lengths:  # walk the voiced time: each word as long as its syllables' share
+            spans.append((_along(stretch, done / whole * total), _along(stretch, (done + n) / whole * total)))
+            done += n
+    plan, k = [], 0
+    for ws in chars:
+        sylls = []
+        for w in ws:
+            a, b = spans[k]
+            k += 1
+            share = sum(m[3] for m in w) or 1.0
+            at = a
+            for pose, shut_start, shut_end, n in w:
+                d = (b - a) * n / share
+                sylls.append((at, at + d, pose, shut_start, shut_end))
+                at += d
+        plan.append((sylls[0][0], sylls[-1][1], sylls) if sylls else None)
+    return plan
+
+
+def _along(stretch, x):
+    """The time x s into the voiced stretches [(start, end)]."""
+    for a, b in stretch:
+        if x <= b - a:
+            return a + x
+        x -= b - a
+    return stretch[-1][1]
+
+
+def voice_levels(wav_path, fps=60):
+    """{"fps", "values": 0..1} loudness of a WAV file (a TTS's audio), for a line's "voice"."""
+    import wave
+
+    import numpy as np
+    with wave.open(str(wav_path)) as w:
+        rate, width, channels = w.getframerate(), w.getsampwidth(), w.getnchannels()
+        data = np.frombuffer(w.readframes(w.getnframes()), dtype={1: np.uint8, 2: np.int16, 4: np.int32}[width])
+    data = data.reshape(-1, channels).mean(axis=1).astype(float)
+    if width == 1:
+        data -= 128
+    step = max(1, int(rate / fps))
+    rms = np.sqrt([np.mean(data[i:i + step] ** 2) for i in range(0, len(data), step)] or [0.0])
+    peak = np.percentile(rms, 95) or 1.0
+    return {"fps": fps, "values": [round(float(min(1.0, v / peak)), 3) for v in rms]}
+
+
 class Curves:
     """A layer's curves: per channel one track laid out in order (`add`: the mouth's syllables, the emotion
     poses) plus any number of gestures (`pulse`: a nod, a tilt, a glance), each a track of its own; they
@@ -450,6 +569,26 @@ def direct(s, rng, accent, head, look, gaze_shifts):
             for ch, v in (("gaze_x", x), ("gaze_y", y)):
                 look.pulse(ch, s.start, [(-0.2, 0.0), (0.0, v), (s.stop - s.start, v), (s.stop - s.start + 0.25, 0.0)])
             gaze_shifts += [s.start - 0.1, s.stop + 0.1]
+        elif name == "속마음" and arg and arg[0] in TAG_EMOTIONS:  # [속마음:슬픔]: what the face hides shows
+            micro(s, TAG_EMOTIONS[arg[0]], accent, look)
+
+
+# a micro-expression: the feeling a face holds back shows for a moment in the middle of a sentence (a glad
+# "괜찮아" through which a flicker of worry shows), then the face covers it again
+MICRO = [(0.0, 0.0), (0.12, 0.5), (0.28, 0.5), (0.45, 0.0)]  # the hidden feeling's weight: brief, not a jolt
+MICRO_AT = 0.6  # share of the way through the sentence
+MASKS = ("괜찮아", "괜찮을", "괜찮다", "별거 아니", "아무렇지", "신경 쓰지 마")  # words that often cover a feeling
+MASKED = {"sad": "sad", "fear": "worry", "worry": "worry", "angry": "sulky"}  # what the listener heard -> shows
+
+
+def micro(s, feeling, accent, look):
+    """Flash `feeling` for a moment MICRO_AT through the sentence: the shown feeling dips, the eyes drop."""
+    at = s.syllables[int(len(s.syllables) * MICRO_AT)][0] if s.syllables else s.start + 0.3
+    shown = max(s.emotion, key=s.emotion.get)
+    accent.pulse(fc.EXPR + feeling, at, MICRO)
+    if shown != feeling and shown != "neutral":
+        accent.pulse(fc.EXPR + shown, at, [(t, -0.6 * v) for t, v in MICRO])  # the cover slips
+    look.pulse("gaze_y", at, [(0.0, 0.0), (0.1, 0.3), (0.3, 0.3), (0.45, 0.0)])
 
 
 # a feeling held back wears a milder face, not a faded strong one: a little joy is a calm smile, a little
@@ -601,6 +740,7 @@ def perform(script):
     feeling = [None]  # the strongest emotion of the last sentence: a change of it is an onset
     marked = [None]   # the line a comic mark popped on (one a line at most)
     gestured = [None]  # the line a gesture played on (one a line at most)
+    heard = [None]     # the feeling of the user's last line (MASKED)
     line_no = 0
 
     def emotion_to(pose, at):
@@ -662,6 +802,7 @@ def perform(script):
             listen = {"calm": 1.0}
             if sentences:
                 mix, level = sentences[-1].emotion, sentences[-1].intensity
+                heard[0] = max(mix, key=mix.get)  # what the character heard: a glad "괜찮아" may not hide it
                 # the listener mirrors the speaker a little (sad news -> a worried face)
                 listen = {("worry" if e in ("sad", "fear") else "joy" if e == "laugh" else e): w
                           for e, w in mix.items()}
@@ -694,8 +835,17 @@ def perform(script):
             glance(t, pause, mood, 0.4)
             t += pause
         cursor = 0
+        voice = line.get("voice") or {}
+        plan = voice_plan(sentences, voice) if voice else None  # the line's voice times its words (TTS)
+        voice_t0 = t
+        levels = voice.get("levels")
+        if plan:
+            lines[-1]["voice_t0"] = voice_t0  # the voice starts playing here
         for k, s in enumerate(sentences):
-            if cps:  # streamed: a sentence is said once it has all come in; meanwhile the mouth rests
+            said = plan[k] if plan and k < len(plan) else None
+            if said:  # voiced: the sentence is said when the voice says it
+                t = voice_t0 + said[0]
+            elif cps:  # streamed: a sentence is said once it has all come in; meanwhile the mouth rests
                 at = clean.find(s.text, cursor)
                 cursor = (at if at >= 0 else cursor) + len(s.text) + len(s.end)
                 ready = line_t0 + len(clean[:cursor].strip()) / cps + STREAM_LATENCY
@@ -706,7 +856,11 @@ def perform(script):
             emotion_to(blend(s.emotion, s.intensity), t - LEAD)
             came_on = onset(s.emotion, s.intensity, t - LEAD)
             mood = mood_from(s.emotion, s.intensity, t - LEAD)
-            sylls, s.stop = syllable_mouths(s.text, t, SYLLABLE / mood.speed)
+            if said:
+                sylls = [(voice_t0 + a, voice_t0 + b, pose, ss, se) for a, b, pose, ss, se in said[2]]
+                s.stop = voice_t0 + said[1]
+            else:
+                sylls, s.stop = syllable_mouths(s.text, t, SYLLABLE / mood.speed)
             s.syllables = sylls
             if came_on:  # with the face at its fullest
                 mark(s.emotion, s.intensity, t + 0.05, s.stop + 0.1)
@@ -747,6 +901,9 @@ def perform(script):
                 mouth.add(ch, s.start, 0.0)
             for a, b, pose, shut_start, shut_end in sylls:
                 scale = (0.8 + 0.3 * rng.random()) * mood.mouth
+                if levels:  # as loud as the voice says it; shut in its silences
+                    loud = voice_level(levels, a + (b - a) * 0.45 - voice_t0)
+                    scale = 0.0 if loud < VOICED else mood.mouth * min(1.35, max(0.25, loud / LEVEL_FULL))
                 mid = a + (b - a) * 0.45
                 if shut_start:
                     for ch in MOUTH_CHANNELS:
@@ -783,6 +940,11 @@ def perform(script):
             if any(w in s.text for w in LAUGHTER):  # a burst of laughter: "^ ^" for a moment
                 accent.pulse("eye_smile", s.start, [(-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)])
             direct(s, rng, accent, head, look, gaze_shifts)
+            shown = max(s.emotion, key=s.emotion.get)
+            if (heard[0] in MASKED and shown in ("calm", "joy", "neutral") and any(w in s.text for w in MASKS)
+                    and not any(tag.startswith("속마음") for tag in s.tags)):
+                micro(s, MASKED[heard[0]], accent, look)  # "괜찮아" after sad news: the worry shows through
+                heard[0] = None
             sentence_ends.append(s.stop + 0.05)
             t = s.stop + pause
             emotion_key = max(s.emotion, key=s.emotion.get)

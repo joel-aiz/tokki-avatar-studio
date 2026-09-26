@@ -218,6 +218,65 @@ def test_what_comes_later_never_changes_what_was_acted():
             assert abs(pa.get(ch, 0) - pb.get(ch, 0)) < 1e-6, (k / acting.FPS, ch)
 
 
+VOICED_LINE = "반가워! 오늘 날씨 좋다."
+
+
+def test_a_voice_times_the_words_and_the_mouth():
+    """A TTS's word timings: each sentence is said when its words are, each word's syllables in its time."""
+    words = [{"start": 0.0, "end": 0.5}, {"start": 1.0, "end": 1.3}, {"start": 1.35, "end": 1.7},
+             {"start": 1.75, "end": 2.2}]
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": VOICED_LINE, "voice": {"words": words}}]})
+    t0 = perf.lines[0]["voice_t0"]
+    first, second = perf.beats
+    assert first.start == pytest.approx(t0) and first.end == pytest.approx(t0 + 0.5)
+    assert second.start == pytest.approx(t0 + 1.0) and second.end == pytest.approx(t0 + 2.2)
+    mouth = lambda t: sum(perf.layers["mouth"].value(ch, t) for ch in acting.MOUTH_CHANNELS)
+    assert mouth(t0 + 0.75) < 0.05  # between the sentences the voice pauses: so does the mouth
+
+
+def test_a_voice_timed_a_sentence_at_a_time():
+    """A browser's voice that tells no word timings: each sentence's syllables share its measured time."""
+    said = [{"start": 0.0, "end": 0.6}, {"start": 1.1, "end": 2.4}]
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": VOICED_LINE, "voice": {"sentences": said}}]})
+    t0 = perf.lines[0]["voice_t0"]
+    assert [(round(b.start - t0, 2), round(b.end - t0, 2)) for b in perf.beats] == [(0.0, 0.6), (1.1, 2.4)]
+
+
+def test_the_voices_loudness_opens_the_mouth(tmp_path):
+    """Levels (loudness, voice_levels of a WAV): loud syllables open wide, the silences shut the mouth, and
+    with no word timings the syllables fill the voiced stretches."""
+    import wave
+
+    import numpy as np
+    fps, rate = 20, 8000
+    loud = [0, 0.9, 0.9, 0.9, 0.9, 0, 0, 0, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0]  # a loud word, a pause, a soft stretch
+    samples = np.concatenate([a * 20000 * np.sin(np.arange(rate // fps) * 0.3) for a in loud]).astype(np.int16)
+    path = tmp_path / "voice.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate), w.writeframes(samples.tobytes())
+    levels = acting.voice_levels(path, fps=fps)
+    assert len(levels["values"]) == len(loud) and levels["values"][2] > 0.9 and levels["values"][6] == 0
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": VOICED_LINE, "voice": {"levels": levels}}]})
+    t0 = perf.lines[0]["voice_t0"]
+    mouth = lambda t: sum(perf.layers["mouth"].value(ch, t) for ch in acting.MOUTH_CHANNELS)
+    assert max(mouth(t0 + 0.05 + k * 0.02) for k in range(10)) > max(mouth(t0 + 0.45 + k * 0.02) for k in range(10))
+    assert all(b.start >= t0 + 0.04 for b in perf.beats)  # said within the voiced stretches
+
+
+def test_a_hidden_feeling_shows_for_a_moment():
+    """[속마음:슬픔], or a glad "괜찮아" after sad news: the hidden feeling flickers mid-sentence and is gone."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[기쁨] 나는 정말 괜찮아, 걱정하지 마. [속마음:슬픔]"}]})
+    beat = perf.beats[0]
+    sad = [perf.pose(beat.start + k / 30).get(fc.EXPR + "sad", 0.0) for k in range(int((beat.end - beat.start) * 30))]
+    assert max(sad) > 0.4 and sad[0] < 0.05 and sad[-1] < 0.05
+    assert sum(1 for v in sad if v > 0.2) / 30 < 0.5  # a flicker, not a mood
+    heard = acting.perform({"lines": [{"speaker": "user", "text": "나 너무 슬퍼…"},
+                                      {"speaker": "bot", "text": "[잔잔함] 괜찮아, 다 잘될 거야."}]})
+    worry = [p.get(fc.EXPR + "sad", 0.0) for p in heard.poses()]
+    bot = heard.beats[1]
+    assert max(worry[int(bot.start * 30):int(bot.end * 30)]) > 0.3  # the sadness heard shows through
+
+
 def test_hangul_syllables_split_into_their_letters():
     assert acting.jamo("밥") == ("ㅂ", "ㅏ", "ㅂ")
     assert acting.jamo("요") == ("ㅇ", "ㅛ", "")

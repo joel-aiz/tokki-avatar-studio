@@ -25,7 +25,8 @@ API (JSON)
                               (also in /api/manifest as "motionTypes")
   PUT  /api/motion-types/<id> {"type"}: a special item's motion type -> catalog/motion_types.json
   POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot"|"user", "text"}]},
-                               "stream"?: {"cps": chars a second the answers come in}}
+                               "stream"?: {"cps": chars a second the answers come in}}; a bot line may carry
+                              "voice": {"words": [{"start", "end"}], "levels": {"fps", "values"}} (a TTS: acting.voice_plan)
                               -> {"lottie", "beats", "lines", "duration", "missing"}: the script acted by the avatar
                               (pipeline/acting.py), made on the spot; the items need their static fragments
 """
@@ -129,6 +130,24 @@ acting_state = {"rigs": {}, "head_box": None}  # rigged with the code the server
 MAX_LINES, MAX_TEXT = 40, 400
 
 
+def clean_voice(voice):
+    """A line's voice (acting.voice_plan): {"words": [{"start", "end"}], "levels": {"fps", "values"}}, or None."""
+    if not isinstance(voice, dict):
+        return None
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    out = {}
+    for key in ("words", "sentences"):
+        spans = voice.get(key)
+        if isinstance(spans, list) and len(spans) <= 400 and all(
+                isinstance(w, dict) and num(w.get("start")) and num(w.get("end")) for w in spans):
+            out[key] = [{"start": float(w["start"]), "end": float(max(w["end"], w["start"]))} for w in spans]
+    levels = voice.get("levels")
+    if isinstance(levels, dict) and num(levels.get("fps")) and isinstance(levels.get("values"), list) \
+            and len(levels["values"]) <= 20000 and all(num(v) for v in levels["values"]):
+        out["levels"] = {"fps": float(levels["fps"]), "values": [max(0.0, min(1.0, float(v))) for v in levels["values"]]}
+    return out or None
+
+
 def clean_script(body):
     """(selection, script) of a POST /api/acting body; ValueError when it is not one."""
     selection = body.get("selection") if isinstance(body, dict) else None
@@ -145,6 +164,9 @@ def clean_script(body):
         out = {"speaker": "user" if line.get("speaker") == "user" else "bot", "text": line["text"][:MAX_TEXT]}
         if isinstance(line.get("emotion"), str):
             out["emotion"] = line["emotion"]
+        voice = clean_voice(line.get("voice"))
+        if voice:
+            out["voice"] = voice
         clean.append(out)
     script = {"lines": clean}
     stream = body.get("stream")
