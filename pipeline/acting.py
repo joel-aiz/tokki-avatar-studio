@@ -46,8 +46,8 @@ TAG_EMOTIONS = {v: k for k, v in LABELS.items()} | {"미소": "joy", "행복": "
 
 # rules: words that suggest an emotion (a sentence takes the strongest; weights add)
 KEYWORDS = {
-    "laugh": ["ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "웃겨", "재밌", "재미있"],
-    "joy": ["좋아", "좋다", "좋은", "기뻐", "기쁘", "행복", "신나", "최고", "다행", "축하", "고마", "감사", "반가",
+    "laugh": ["ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "웃겨"],  # laughing, not "재밌는" (fun to come: joy)
+    "joy": ["재밌", "재미있", "좋아", "좋다", "좋은", "기뻐", "기쁘", "행복", "신나", "최고", "다행", "축하", "고마", "감사", "반가",
             "멋지", "멋진", "대박", "야호", "와아", "좋겠", "합격", "성공", "드디어"],
     "sad": ["슬퍼", "슬프", "속상", "우울", "힘들", "외로", "눈물", "ㅠ", "ㅜ", "아쉽", "그리워", "보고 싶"],
     "angry": ["화나", "화가", "짜증나", "열받", "싫어", "용서", "나빠", "어이없"],
@@ -93,8 +93,8 @@ RASPBERRY = ("메롱", "메에롱", "메롱롱")  # the tongue sticks out (only 
 # the comic mark of a feeling (generated.py, as its emotion motion shows it): popped once, as the feeling
 # comes on strongly, held about as long as the sentence, then shrunk away (motions.pop)
 MARKS = {"angry": "anger", "surprise": "exclaim", "think": "question", "curious": "question", "worry": "sweat",
-         "fear": "zigzag", "shy": "tension", "tired": "zzz", "bored": "swirl", "sulky": "sigh", "laugh": "sparkle",
-         "proud": "sparkle"}
+         "fear": "zigzag", "shy": "tension", "tired": "zzz", "bored": "swirl", "sulky": "sigh"}  # no stars: they read as
+# a sticker, not a feeling (the hop lost its star too)
 MARK_FROM = 0.65                # the intensity a feeling pops its mark from
 MARK_HOLD = (0.9, 1.6)          # s the mark stays up
 MARK_POP = [(0.0, 0.0), (0.02, 0.2), (0.12, 1.25), (0.22, 0.92), (0.3, 1.0)]  # in with an overshoot

@@ -972,6 +972,45 @@ def wink_lid_part(eye, face):
                                           WINK_LID_GROW)))}
 
 
+# the cheeks pushing up under smiling eyes (a real smile's lower lids): the eye below an edge rising
+# from the eye's bottom, its middle higher than its ends, so the eye left above it is a smiling crescent.
+# (height of the edge's ends, how far its middle rises), in eye radii below the eye's center
+LOWER_LID_REST = (1.25, 0.0)   # below the eye: nothing covered
+LOWER_LID_SMILE = (0.5, 0.45)  # a smiling eye: the lower third or so covered, the edge arched up
+
+
+def _lower_lid_ds(circles, shape, outlines, grow):
+    d = ""
+    height, rise = shape
+    for ((cx, cy), r), outline in zip(circles, outlines):
+        xs, grown = _across(outline, grow, LID_POINTS)
+        top, bottom = profile(grown, xs)
+        bump = np.clip(1 - ((xs - cx) / (1.1 * r)) ** 2, 0, None)
+        edge = cy + r * (height - rise * bump)
+        # a hair above the bottom at least: equal points would be dropped as zero-length edges
+        high = np.clip(edge, top - 0.01, bottom - 0.01)
+        pts = list(zip(xs, high)) + list(zip(xs[::-1], bottom[::-1]))
+        d += "M" + "L".join(f"{x:.3f} {y:.3f}" for x, y in pts) + "Z"
+    return d
+
+
+def lower_lids_part(eye, face, grow=None):
+    """The lower lids of a smiling eye, in the face color (the cheek pushing up): the eye narrows from
+    below into a crescent, as a real smile's do, instead of squashing. Behind the upper lids, over the
+    pupils. Returns (part, morph targets {"smile": ...})."""
+    circles, outlines = eye_circles(eye), eye_outlines(eye)
+    skin = first_fill(ROOT / face["svg"])
+    grow = grow or LID_RADIUS
+    rest_d = _lower_lid_ds(circles, LOWER_LID_REST, outlines, grow)
+    part = write_part("lower_lids", eye, f'<path d="{rest_d}" fill="{skin}" data-color="face"/>', "eyes",
+                      world_center(eye, circles))
+
+    def points(d):
+        return [[bezier_points(b) for b in parse_d(d)]]
+
+    return part, {"smile": (points(rest_d), points(_lower_lid_ds(circles, LOWER_LID_SMILE, outlines, grow)))}
+
+
 def wink_arc_part(eye, face, pupil, index=-1, width=0.62, rise=0.45, stroke=0.24):
     """A closed "^" eye for a wink, over eye `index` (screen right by default),
     drawn over the eyelid that shuts that eye."""

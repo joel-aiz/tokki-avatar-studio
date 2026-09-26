@@ -65,7 +65,7 @@ RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged"
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2
-FORMAT = 7  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt
+FORMAT = 8  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye)
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 # faces the effects are fitted to (인상 1-4): a face with lids and brows drawn in (002, 004) moves them too;
 # a face drawn with pupils only (003) gets its effects around eyes that are not drawn

@@ -163,13 +163,15 @@ def controls(pose):
         c.opacity[part] = 100 * v["teary"]
     if any(v[ch] for ch in ("blink", "blink_L", "blink_R", "squint_L", "squint_R", *LID_TARGETS)):
         c.opacity["lids"] = 100
-    # eye smile: the eyes shut like a blink, then turn into "^ ^" arcs that grow in (motions.smile)
+    # eye smile: up to half, the cheeks push the lower lids up and the eyes narrow into smiling crescents
+    # (squashing the eyes looked broken); past half they turn into "^ ^" arcs that grow in (motions.smile)
     s = v["eye_smile"]
     if s:
-        c.morph("lids", "open", 1.0)  # drawn lids lift away first (no sliver left)
         if s < 0.5:
-            c.bone("eyes", scale=(100, 100 - 180 * s))  # 100 -> 10
+            c.opacity["lower_lids"] = 100
+            c.morph("lower_lids", "smile", 2 * s)
         else:
+            c.morph("lids", "open", 1.0)  # drawn lids lift away first (no sliver left)
             c.bone("eyes", scale=(100, 10))
             for part in ("eye", "eye_pupil"):
                 c.opacity[part] = 0

@@ -23,7 +23,7 @@ import accessories
 
 from generated import (PUPIL_TEARS, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
-                       lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
+                       lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
                        wink_arc_part, zigzag_part, zzz_part)
 from morph import MouthShape, mouth_bend_target, mouth_shape_target, scale_each_target, side_target, \
@@ -460,9 +460,16 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             fixed_opacity.add("lids")
             ordered = [p for p in ordered if p["name"] != DRAWN_LID_PART]
             report.pop(DRAWN_LID_PART, None)
-        generated = [arcs, lids]
+        # the lower lids of a smiling eye (the cheek pushing up): behind the upper lids, over the pupils;
+        # on a face of dots they cut the dots from below and look where the dots look
+        lower, morph_targets["lower_lids"] = (lower_lids_part(eye, parts["face"]) if drawn_eyes else
+                                              lower_lids_part(pupil, parts["face"], grow=PUPIL_LID_GROW))
+        if not drawn_eyes:
+            lower["bone"] = "pupils"
+        generated = [arcs, lids, lower]
         ordered.insert(index_of(behind_lens), arcs)
         ordered.insert(index_of(behind_lens), lids)
+        ordered.insert(index_of(behind_lens), lower)
         if not drawn_eyes:  # the angry and crying eyes 인상 3 is drawn with: over the lids
             shine, morph_targets["pupil_shine"] = pupil_shine_part(pupil)
             for g in (pupil_glare_part(pupil), shine):

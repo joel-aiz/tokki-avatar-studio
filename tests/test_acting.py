@@ -132,6 +132,23 @@ def test_the_body_breathes_and_leans_with_the_feeling():
     assert peaks(fear) / len(fear) > 1.5 * peaks(sad) / len(sad)  # breathing quicker
 
 
+def test_smiling_eyes_narrow_from_below_not_squashed(item_rigs):
+    """A smile's narrow eyes are the cheeks pushing the lower lids up (a crescent), not the eyes squashed
+    flat (it looked broken); only past half do they turn into "^ ^"."""
+    c = fc.controls({"eye_smile": 0.25})
+    assert c.morphs["lower_lids"]["smile"] == pytest.approx(0.5) and c.opacity["lower_lids"] == 100
+    assert c.bones.get("eyes", {"scale": [100.0, 100.0]})["scale"] == [100.0, 100.0]
+    _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
+    assert "smile" in rig.morph_targets["lower_lids"]
+    names = [p["name"] for p in rig.parts]
+    assert names.index("lids") < names.index("lower_lids") < names.index("eye_pupil")  # under the lids, over the pupils
+
+
+def test_fun_to_come_is_joy_not_laughter_and_no_mark_is_a_star():
+    assert max(*[acting.classify("오늘은 내가 재밌는 얘기 해줄게!")[0].items()], key=lambda kv: kv[1])[0] == "joy"
+    assert "sparkle" not in acting.MARKS.values()  # a star beside the head reads as a sticker, not a feeling
+
+
 def test_hangul_syllables_split_into_their_letters():
     assert acting.jamo("밥") == ("ㅂ", "ㅏ", "ㅂ")
     assert acting.jamo("요") == ("ㅇ", "ㅛ", "")
