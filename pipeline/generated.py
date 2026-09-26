@@ -728,6 +728,46 @@ def flush_part(eye, layers=5, alpha=0.24, width=1.1, height=0.9):
     return write_part("flush", eye, markup, "head", (0, 0))
 
 
+# facial muscles (face_channels brow_furrow, brow_worry, lid_crease): the lines they fold into the skin, in
+# the skin's shade (the eyelid color), thinner than the comic marks: part of the face, not stickers. Each part
+# grows in from its pivot (the channels scale it from nothing), never half see-through
+MUSCLES = ("brow_furrow", "brow_worry_L", "brow_worry_R", "lid_crease_L", "lid_crease_R")
+MUSCLE_DARKEN = 0.15  # the lines: this much darker than the skin's shade
+
+
+def muscle_parts(eye, color, worry=True, crease=True):
+    """The muscle lines around the eyes, in eye radii from the eyes (eye_circles, left to right):
+    brow_furrow: two short upright lines between the brows, closer at the bottom (a knit brow: anger, a
+    frown of thought); brow_worry_L/R: the inner ends of the brows pulled up, a short line over each eye's
+    inner corner rising toward the middle (worry, sadness; not on a face with brows drawn: they do it);
+    lid_crease_L/R: an arc over each eye, the upper lid's fold as the eyes open wide (surprise, fear; not on
+    a face of dots: no eye to fold over)."""
+    (cl, rl), (cr, rr) = eye_circles(eye)[0], eye_circles(eye)[-1]
+    r = (rl + rr) / 2
+    rgb = [int(color.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)] if len(color) == 7 else None
+    if rgb:  # a little darker than the shade: still seen on a face flushed red with anger
+        color = "#" + "".join(f"{int(c * (1 - MUSCLE_DARKEN)):02X}" for c in rgb)
+    mid, top = (cl[0] + cr[0]) / 2, min(cl[1], cr[1])
+    ox, oy = eye["x"], eye["y"]
+    world = lambda p: (p[0] + ox, p[1] + oy)
+    parts = []
+    a, b = top - 1.6 * r, top - 1.0 * r
+    d = _poly_d([(mid - 0.2 * r, a), (mid - 0.13 * r, b)]) + _poly_d([(mid + 0.2 * r, a), (mid + 0.13 * r, b)])
+    parts.append(write_part("brow_furrow", eye, _stroke(d, color, 0.17 * r), "brow_furrow", world((mid, (a + b) / 2))))
+    if worry:
+        for side, sx in (("L", -1), ("R", 1)):
+            inner, outer = (mid + sx * 0.3 * r, top - 1.75 * r), (mid + sx * 1.05 * r, top - 1.45 * r)
+            parts.append(write_part(f"brow_worry_{side}", eye, _stroke(_poly_d([inner, outer]), color, 0.15 * r),
+                                    f"brow_worry_{side}", world(inner)))
+    if crease:
+        for side, ((cx, cy), ri) in (("L", (cl, rl)), ("R", (cr, rr))):
+            y0, y1 = cy - 1.02 * ri, cy - 1.24 * ri
+            dd = f"M{cx - 0.62 * ri:.2f} {y0:.2f}Q{cx:.2f} {2 * y1 - y0:.2f} {cx + 0.62 * ri:.2f} {y0:.2f}"
+            parts.append(write_part(f"lid_crease_{side}", eye, _stroke(dd, color, 0.12 * ri), f"lid_crease_{side}",
+                                    world((cx, y1))))
+    return parts
+
+
 def _ellipse_d(cx, cy, rx, ry):
     kx, ky = KAPPA * rx, KAPPA * ry
     return (f"M{cx + rx:.2f} {cy:.2f}C{cx + rx:.2f} {cy + ky:.2f} {cx + kx:.2f} {cy + ry:.2f} {cx:.2f} {cy + ry:.2f}"

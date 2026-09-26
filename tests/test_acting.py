@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 import acting
+import catalog_rig
 import expressions
 import face_channels as fc
 
@@ -562,6 +563,27 @@ def test_a_held_face_is_never_quite_still():
     assert all(amp <= 0.1 for _, amp, _ in acting.ALIVE)
     for p in (poses[0], poses[-1]):
         assert all(abs(p.get(ch, 0)) < 0.02 for ch, _, _ in acting.ALIVE)
+
+
+@pytest.mark.parametrize("face, has", [("faceexpression001-01", {"brow_furrow", "brow_worry_L", "lid_crease_L"}),
+                                       ("faceexpression002-01", {"brow_furrow", "lid_crease_L"}),  # brows drawn
+                                       ("faceexpression003-01", {"brow_furrow", "brow_worry_L"})])  # dots: no folds
+def test_the_muscles_fold_lines_into_the_face(item_rigs, face, has):
+    """A knit brow, worried inner brows, the lids' folds (generated.muscle_parts): lines on the face under the hair
+    and glasses (catalog band just over the face), grown in from nothing, never see-through."""
+    _, rig, _, _ = item_rigs("faceexpression", face)
+    names = [p["name"] for p in rig.parts]
+    assert has <= set(names) and not ({"brow_furrow", "brow_worry_L", "lid_crease_L"} - has) & set(names)
+    for n in has:
+        assert names.index(n) < names.index("face") and catalog_rig.EFFECT_BANDS[n] == 451
+    light, full = fc.controls({"brow_furrow": 0.25}), fc.controls({"brow_furrow": 1.0, "head_turn": 1.0})
+    assert light.opacity["brow_furrow"] == full.opacity["brow_furrow"] == 100
+    assert light.bones["brow_furrow"]["scale"][0] == pytest.approx(50)  # a light pull: a short line, not a dot
+    assert full.bones["brow_furrow"]["translate"] == full.bones["eyes"]["translate"]  # aside with the eyes
+    angry = fc.controls({"expr:angry": 0.8})
+    assert angry.opacity.get("brow_furrow") == 100 and not angry.opacity.get("brow_worry_L")
+    assert fc.controls({"expr:sad": 0.8}).opacity.get("brow_worry_L") == 100
+    assert fc.controls({"expr:surprise": 0.8}).opacity.get("lid_crease_L") == 100
 
 
 def test_quick_syllables_share_a_beat_and_lips_always_close():

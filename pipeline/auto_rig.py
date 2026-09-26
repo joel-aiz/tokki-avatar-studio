@@ -21,7 +21,7 @@ from scipy import ndimage
 
 import accessories
 
-from generated import (PUPIL_TEARS, confetti_layout, confetti_parts, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
+from generated import (PUPIL_TEARS, confetti_layout, confetti_parts, muscle_parts, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
@@ -553,6 +553,15 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         flush = flush_part(eye)
         ordered.insert(index_of("face"), flush)
         generated += [shade, flush]
+        # the muscles' lines (a knit brow, worried brows, the lids' folds): on the face too, under the hair, the
+        # glasses and hats, in the eyelid color; worried brows only where no brows are drawn, the folds only
+        # over drawn eyes
+        skin_shade = parts.get("nose") or parts.get("earL")
+        muscles = muscle_parts(eye, first_fill(ROOT / skin_shade["svg"]) if skin_shade else "#E8836F",
+                               worry=BROWS_PART not in parts, crease=drawn_eyes)
+        for g in muscles:
+            ordered.insert(index_of("face"), g)
+        generated += muscles
         # eyes for dizzy / in love / wink: over the pupils, behind the lenses
         eye_marks = [spiral_eye_part("spiral_L", eye, pupil, 0), spiral_eye_part("spiral_R", eye, pupil, -1)]
         for g in eye_marks:
