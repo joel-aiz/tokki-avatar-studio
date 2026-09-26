@@ -507,6 +507,16 @@ def test_the_spoken_mouth_is_not_shrunk_under_a_smile():
     assert max(_spoken("[기쁨] 우와, 정말 대단하다!")) > 0.85
 
 
+@pytest.mark.parametrize("face", ["faceexpression001-01", "faceexpression004-01"])
+def test_drawn_teeth_go_where_the_mouth_goes(item_rigs, face):
+    """A turned head shifts the mouth sideways (head_turn); the drawn upper teeth hang on its bone and go with
+    it (on the head they stayed behind, off the mouth)."""
+    _, rig, _, _ = item_rigs("faceexpression", face)
+    teeth = next(p for p in rig.parts if p["name"] == "teeth")
+    assert teeth["bone"] == "mouth"
+    assert fc.controls({"head_turn": 1.0}).bones["mouth"]["translate"][0] != 0
+
+
 def test_quick_syllables_share_a_beat_and_lips_always_close():
     sylls, _ = acting.syllable_mouths("아아아아아아 밥", 0.0, rate=0.06)
     beats = acting.mouth_beats(sylls)

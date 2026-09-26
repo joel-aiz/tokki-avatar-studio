@@ -39,7 +39,7 @@ import splitting
 ROOT = Path(__file__).resolve().parent.parent
 
 HEAD_PARTS = {"face", "earL", "earR", "nose", "teeth", "core_hair", "back_hair"}
-MOUTH_PART = "mouth"     # own bone + morph targets; teeth stay on the head as the upper teeth
+MOUTH_PART = "mouth"     # own bone + morph targets; drawn teeth ride its bone as the upper teeth (no morph)
 CHEEK_PART = "facedeco"  # blush; own bone so it can rise with a smile
 # mouth shapes after reference/face_expr*.png (px for the 47x6 mouth bar; see morph.MouthShape)
 MOUTH_SHAPES = {
@@ -285,6 +285,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         ov = overrides.get(name, {})
         if name == BODY_PART:
             role, bone = "body", "root"
+        elif name == "teeth" and MOUTH_PART in parts:
+            # the drawn upper teeth go where the mouth goes (a turned head shifts it sideways): on the head they
+            # stayed behind, off the mouth. Their bone only moves the mouth, never scales it
+            role, bone = "head", "mouth"
         elif name in HEAD_PARTS:
             role, bone = "head", "head"
         elif name in EYE_PARTS:
