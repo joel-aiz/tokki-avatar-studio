@@ -65,6 +65,9 @@ CHANNELS = [
     Channel("mouth_oh", "입 오", "입"),
     Channel("mouth_e", "입 에", "입"),
     Channel("mouth_o", "입 작은 o", "입"),
+    Channel("mouth_i", "입 이", "입"),
+    Channel("mouth_u", "입 우", "입"),
+    Channel("press_lips", "입 꾹 다물기", "입"),
     Channel("smile", "미소", "입"),
     Channel("smile_L", "미소 왼쪽", "입"),
     Channel("smile_R", "미소 오른쪽", "입"),
@@ -86,11 +89,12 @@ BY_NAME = {c.name: c for c in CHANNELS}
 # mouth channel -> mouth target (auto_rig.MOUTH_SHAPES; the tongue and made teeth follow the mouth)
 MOUTH_TARGETS = {"mouth_open": "open", "mouth_oh": "oh", "mouth_e": "e", "mouth_o": "o", "smile": "smile",
                  "smile_L": "smile_L", "smile_R": "smile_R",
-                 "frown": "frown", "mouth_sad": "sad", "smirk": "smirk", "grimace": "grimace", "pout": "bored"}
+                 "frown": "frown", "mouth_sad": "sad", "smirk": "smirk", "grimace": "grimace", "pout": "bored",
+                 "mouth_i": "i", "mouth_u": "u", "press_lips": "press"}
 # mouth shapes (auto_rig.MOUTH_SHAPES) that stay shut: the drawn upper teeth hide (motions.fade_out); a
 # face's crying mouth is a frown over drawn teeth (and opens on faces without them, which have none to hide)
-SHUT_SHAPES = {"frown", "sad", "smirk", "bored", "o", "cry"}
-OPEN_SHAPES = {"open", "oh", "e", "o", "smile", "smile_L", "smile_R", "grimace", "yawn", "scream", "wobble"}
+SHUT_SHAPES = {"frown", "sad", "smirk", "bored", "o", "cry", "press"}
+OPEN_SHAPES = {"open", "oh", "e", "o", "smile", "smile_L", "smile_R", "grimace", "yawn", "scream", "wobble", "i", "u"}
 EXPR = "expr:"  # a pose key "expr:<name>": an expression's weight (expressions.py)
 LID_TARGETS = {"lid_heavy": "heavy", "lid_angry": "angry", "lid_sad": "sad", "lid_sulky": "sulky"}
 BROW_TARGETS = {"brow_raise": "raise", "brow_low": "low", "brow_angry": "angry", "brow_sad": "sad",

@@ -73,22 +73,29 @@ VOWEL_MOUTH = {
     "ㅓ": {"mouth_open": 0.5, "mouth_oh": 0.25}, "ㅕ": {"mouth_open": 0.5, "mouth_oh": 0.2},
     "ㅝ": {"mouth_open": 0.4, "mouth_oh": 0.35},
     "ㅗ": {"mouth_oh": 0.8}, "ㅛ": {"mouth_oh": 0.75}, "ㅚ": {"mouth_oh": 0.5, "mouth_e": 0.3},
-    "ㅜ": {"mouth_oh": 0.45}, "ㅠ": {"mouth_oh": 0.45}, "ㅟ": {"mouth_oh": 0.3, "mouth_e": 0.3},
-    "ㅡ": {"mouth_e": 0.35}, "ㅢ": {"mouth_e": 0.45},
-    "ㅣ": {"mouth_e": 0.6},
+    "ㅜ": {"mouth_u": 0.6}, "ㅠ": {"mouth_u": 0.6}, "ㅟ": {"mouth_u": 0.35, "mouth_i": 0.3},
+    "ㅡ": {"mouth_i": 0.35}, "ㅢ": {"mouth_i": 0.45},
+    "ㅣ": {"mouth_i": 0.6},
     "ㅐ": {"mouth_e": 0.7, "mouth_open": 0.2}, "ㅔ": {"mouth_e": 0.7, "mouth_open": 0.2},
     "ㅒ": {"mouth_e": 0.65, "mouth_open": 0.2}, "ㅖ": {"mouth_e": 0.65, "mouth_open": 0.2},
     "ㅙ": {"mouth_e": 0.5, "mouth_oh": 0.3}, "ㅞ": {"mouth_e": 0.5, "mouth_oh": 0.3},
 }
-LATIN_MOUTH = {"a": {"mouth_open": 0.7}, "e": {"mouth_e": 0.6}, "i": {"mouth_e": 0.55}, "o": {"mouth_oh": 0.7},
-               "u": {"mouth_oh": 0.45}, "y": {"mouth_e": 0.4}}
+LATIN_MOUTH = {"a": {"mouth_open": 0.7}, "e": {"mouth_e": 0.6}, "i": {"mouth_i": 0.55}, "o": {"mouth_oh": 0.7},
+               "u": {"mouth_u": 0.55}, "y": {"mouth_i": 0.4}}
 LIPS_SHUT = set("ㅁㅂㅍ")  # consonants said with the lips shut
 CHOSEONG = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
 JONGSEONG = ["", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅁ", "ㅂ",
              "ㅄ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"]
-MOUTH_CHANNELS = ("mouth_open", "mouth_oh", "mouth_e", "mouth_o")
+MOUTH_CHANNELS = ("mouth_open", "mouth_oh", "mouth_e", "mouth_o", "mouth_i", "mouth_u")
 LAUGHTER = ("ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "호호")  # the eyes close into "^ ^" for a moment
 RASPBERRY = ("메롱", "메에롱", "메롱롱")  # the tongue sticks out (only on these words: a tease otherwise smirks)
+# the stressed word of a sentence: the face peaks on it (a little over, then settles back), the brows go up
+EMPHASIS = ("대박", "진짜", "정말", "너무", "완전", "엄청", "최고", "제일", "진심")
+EMPHASIS_PEAK = [(-0.12, 0.0), (0.08, 0.3), (0.35, 0.12), (0.6, 0.0)]  # extra weight of the feeling's expression
+# a strong good or scary surprise comes on through a beat of surprise first ("어?" then the grin)
+TAKE_BEFORE = {"joy", "laugh", "fear"}
+TAKE_FROM = 0.8
+TAKE = [(0.0, 0.0), (0.1, 0.55), (0.28, 0.55), (0.45, 0.0)]  # the surprise's weight, before the feeling comes on
 
 # the comic mark of a feeling (generated.py, as its emotion motion shows it): popped once, as the feeling
 # comes on strongly, held about as long as the sentence, then shrunk away (motions.pop)
@@ -641,7 +648,18 @@ def perform(script):
             s.syllables = sylls
             if came_on:  # with the face at its fullest
                 mark(s.emotion, s.intensity, t + 0.05, s.stop + 0.3)
+            top = max(s.emotion, key=s.emotion.get)
+            if came_on and top in TAKE_BEFORE and s.intensity >= TAKE_FROM:  # the take, just before the face turns
+                accent.pulse(fc.EXPR + "surprise", t - LEAD - EASE_IN - TAKE[-1][0], TAKE)
             merong = any(w in s.text for w in RASPBERRY)
+            stressed = next(((s.text.index(w), w) for w in EMPHASIS if w in s.text), None)
+            if stressed and top != "neutral" and not merong:  # the face peaks on the stressed word
+                n = sum(1 for ch in s.text[:stressed[0]] if jamo(ch) or ch.lower() in LATIN_MOUTH)
+                if n < len(sylls):
+                    at = sylls[n][0]
+                    accent.pulse(fc.EXPR + top, at, EMPHASIS_PEAK)
+                    accent.pulse("brow_raise", at, [(-0.12, 0.0), (0.08, 0.35), (0.5, 0.0)])
+                    head.pulse("head_nod", at, [(-0.12, 0.0), (0.08, -0.2 * mood.head), (0.45, 0.0)])
             # a body gesture: asked for by a tag, by a word (a greeting waves), or by a strong new feeling
             asked = [GESTURE_TAGS[tag] for tag in s.tags if tag in GESTURE_TAGS]
             worded = [g for g, words in GESTURE_WORDS.items() if any(w in s.text for w in words)]

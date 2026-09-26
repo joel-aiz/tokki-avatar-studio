@@ -149,6 +149,24 @@ def test_fun_to_come_is_joy_not_laughter_and_no_mark_is_a_star():
     assert "sparkle" not in acting.MARKS.values()  # a star beside the head reads as a sticker, not a feeling
 
 
+def test_the_face_peaks_on_the_stressed_word():
+    """"진짜", "정말", "너무"...: the feeling's face goes a little over on the word, then settles back."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[기쁨] 오늘 정말 좋았어."}]})
+    beat = perf.beats[0]
+    joy = lambda t: perf.pose(t).get(fc.EXPR + "joy", 0.0)
+    word = beat.start + 3 * acting.SYLLABLE / acting.behavior({"joy": 1.0}, 0.75).speed  # "오늘 " then "정"
+    assert max(joy(word + k * 0.02) for k in range(12)) > joy(beat.end) + 0.15
+
+
+def test_a_strong_joy_comes_on_through_a_beat_of_surprise():
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[기쁨 0.95] 우와, 너무 좋아!"}]})
+    beat = perf.beats[0]
+    before = [perf.pose(beat.start - 0.9 + k * 0.03).get(fc.EXPR + "surprise", 0.0) for k in range(20)]
+    assert max(before) > 0.4 and perf.pose(beat.end).get(fc.EXPR + "surprise", 0.0) < 0.05
+    calm = acting.perform({"lines": [{"speaker": "bot", "text": "[기쁨 0.5] 좋아."}]})
+    assert all(p.get(fc.EXPR + "surprise", 0.0) < 0.01 for p in calm.poses())
+
+
 def test_hangul_syllables_split_into_their_letters():
     assert acting.jamo("밥") == ("ㅂ", "ㅏ", "ㅂ")
     assert acting.jamo("요") == ("ㅇ", "ㅛ", "")
@@ -250,7 +268,7 @@ def test_the_mouth_stays_a_drawable_shape(sample):
         assert run <= 2, teeth
 
 
-QUICK = {"blink", "blink_L", "blink_R", "wink", "tongue_out", "mouth_open", "mouth_oh", "mouth_e", "mouth_o",
+QUICK = {"blink", "blink_L", "blink_R", "wink", "tongue_out", "mouth_open", "mouth_oh", "mouth_e", "mouth_o", "mouth_i", "mouth_u",
          "gaze_x", "gaze_y"}  # meant to be quick: blinks, syllables, the eyes darting
 
 

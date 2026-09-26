@@ -56,6 +56,11 @@ MOUTH_SHAPES = {
     "wobble": MouthShape(0.85, 1.0, depth=16, corner=0.6, bottom_bump=4, tilt=-4, tongue=0.45),  # dizzy
     "bored": MouthShape(0.75, 0.75, top_curve=3, bottom_curve=3),                    # flat "∩", teeth below
     "smirk": MouthShape(0.9, 0.9, top_curve=-4, bottom_curve=-4, tilt=-7),           # closed, right corner up
+    # speech and holding back (face_channels, acting): "i" wide and flat, "u" small and round (smaller
+    # than "o"), lips pressed thin
+    "i": MouthShape(1.2, 1.15, depth=5, corner=0.98, top_curve=-1.5, tongue=0.15),  # talking "i"
+    "u": MouthShape(0.6, 0.55, depth=11, corner=1.0, top_arch=5, tongue=0.0),       # talking "u" (drawn teeth fit)
+    "press": MouthShape(0.82, 0.82, depth=-2.0, corner=0.9),                          # pressed shut
 }
 EYE_PARTS = {"eye", "eye_pupil"}
 DRAWN_LID_PART = "eyelid"  # lids drawn in the face (faceexpression002): the generated lids replace them
