@@ -61,9 +61,6 @@ CHANNELS = [
     Channel("brow_quirk", "눈썹 한쪽", "눈썹"),
     Channel("brow_raise_L", "눈썹 올림 왼쪽", "눈썹"),
     Channel("brow_raise_R", "눈썹 올림 오른쪽", "눈썹"),
-    Channel("brow_furrow", "미간 주름", "눈썹"),
-    Channel("brow_worry", "눈썹 안쪽 올림(걱정 선)", "눈썹"),
-    Channel("lid_crease", "눈두덩 주름", "눈"),
     Channel("mouth_open", "입 벌림 (아)", "입"),
     Channel("mouth_oh", "입 오", "입"),
     Channel("mouth_e", "입 에", "입"),
@@ -236,16 +233,6 @@ def controls(pose):
     # eyebrows (drawn on 인상 2 only)
     for ch, target in BROW_TARGETS.items():
         c.morph("brows", target, v[ch])
-    # the muscles' lines (generated.muscle_parts): grown in from nothing as the muscle pulls, never see-through,
-    # and slid aside with the eyes when the head turns. A face without a part (worried lines where brows are
-    # drawn, folds on a face of dots) shows nothing for it
-    for ch, parts in (("brow_furrow", ("brow_furrow",)), ("brow_worry", ("brow_worry_L", "brow_worry_R")),
-                      ("lid_crease", ("lid_crease_L", "lid_crease_R"))):
-        if v[ch] > 0.02:
-            for part in parts:
-                c.opacity[part] = 100
-                size = 100 * v[ch] ** 0.5  # a light pull still a short line, not a dot
-                c.bone(part, translate=(turn, 0), scale=(size, size))
 
     # mouth: shapes mix, their weights adding up to MOUTH_MAX at most (a smile and a spoken "e" on top
     # of it would push the lips and the tongue past any drawn shape); the inside darkens as it opens.

@@ -49,28 +49,25 @@ EXPRESSIONS = {
     "laugh": Expression("웃음", "smile", 30, drop=frozenset(EYES_SHUT_TO_ARCS), extra={"eye_smile": 0.22,
                                                                                    "mouth_open": 0.35,
                                                                                    "head_nod": -0.35}),
-    "sad": Expression("슬픔", "cry", 60, weight=0.8, extra={"gaze_y": 0.3, "head_nod": 0.25, "brow_worry": 0.8}),
-    "angry": Expression("화남", "angry", 30, extra={"brow_furrow": 0.9}),
-    "surprise": Expression("놀람", "surprised", 25, extra={"lid_crease": 0.9}),
-    # the muscles the motions have no lines for (generated.muscle_parts): a knit brow in anger, sulking and
-    # thought, the inner brows pulled up in worry, sadness and fear, the lids' folds as the eyes fly open
-    "fear": Expression("두려움", "scared", 30, weight=0.8, extra={"brow_worry": 0.7, "lid_crease": 0.7}),
+    "sad": Expression("슬픔", "cry", 60, weight=0.8, extra={"gaze_y": 0.3, "head_nod": 0.25}),
+    "angry": Expression("화남", "angry", 30),
+    "surprise": Expression("놀람", "surprised", 25),
+    "fear": Expression("두려움", "scared", 30, weight=0.8),
     "shy": Expression("부끄러움", "shy", 30),
     # 사랑에 빠짐 without its heart eyes (the pupils hide under them): the eyes stay, moist and big
     "love": Expression("애정", "love", 30, drop=frozenset({"eye_pupil"}), extra={"teary": 0.5, "pupil_size": 0.4}),
     # the eyes up and aside, looking for the answer
-    "think": Expression("생각", "think", 45, extra={"gaze_y": -0.35, "gaze_x": 0.3, "brow_furrow": 0.35}),
+    "think": Expression("생각", "think", 45, extra={"gaze_y": -0.35, "gaze_x": 0.3}),
     # interest opens the pupils, and a small "o?" the mouth
     "curious": Expression("궁금함", extra={"brow_raise": 0.5, "head_tilt": 0.45, "eyes_wide": 0.25,
-                                        "pupil_size": 0.25, "mouth_o": 0.55, "lid_crease": 0.35}),
+                                        "pupil_size": 0.25, "mouth_o": 0.55}),
     # without the nervous motion's blush: with it worry read as shyness
-    "worry": Expression("걱정", "nervous", 30, drop=frozenset({"flush"}), weight=0.7,
-                        extra={"pupil_size": -0.3, "brow_worry": 0.9, "brow_furrow": 0.3}),
+    "worry": Expression("걱정", "nervous", 30, drop=frozenset({"flush"}), weight=0.7, extra={"pupil_size": -0.3}),
     "tease": Expression("장난", "tease", 30),
     # sulking turns the head and the eyes away (boredom lolls instead): alike faces, told apart by where
     # they look (tools/face_sheet.py --distinct)
     "sulky": Expression("시무룩", "sulky", 45, extra={"head_turn": -0.5, "gaze_x": -0.45, "head_nod": 0.15,
-                                                   "flush_red": 0.25, "brow_furrow": 0.45}),  # a little red with annoyance
+                                                   "flush_red": 0.25}),  # a little red with annoyance
     "tired": Expression("피곤함", "tired", 45, drop=frozenset({"mouth:yawn"}), extra={"pout": 0.3}),
     "bored": Expression("지루함", "bored", 45, extra={"head_tilt": 0.5, "gaze_y": -0.3, "gaze_x": 0.25}),
     # pleased with oneself: the chin up, the eyes half shut, a closed-mouth smile
