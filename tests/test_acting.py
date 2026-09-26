@@ -582,6 +582,14 @@ def test_a_face_without_brows_gets_cartoon_brows_with_a_feeling(item_rigs, face)
     lids = first_fill(Path(ROOT) / next(p for p in rig.parts if p["name"] == "nose")["svg"])
     # 인상 1: the muscle over the eye in the eyelid color, no brow drawn; the others: brown cartoon brows
     assert (fill == lids) if face.startswith("faceexpression001") else fill == BROW_BROWN
+    if face.startswith("faceexpression001"):  # soft shading that follows the skin when it is recolored
+        from export_lottie import export_lottie
+        lottie = export_lottie(rig, fc.pose_motion([{"expr:angry": 0.8}]), (545, 763), 2)
+        layer = next(l for l in lottie["layers"] if l.get("nm") == "expr_brows")
+        catalog_rig.recolor_shapes(layer["shapes"], {"eyelid": "#8B5A3C"})
+        fills = [x for g in layer["shapes"] for x in g.get("it", []) if x.get("ty") == "fl"]
+        assert fills and all(f["c"]["k"][:3] == pytest.approx([0x8B / 255, 0x5A / 255, 0x3C / 255]) for f in fills)
+        assert all(f["o"]["k"] < 100 for f in fills)  # see-through: shading, not a drawn brow
     assert names.index("expr_brows") < names.index("face")
     bands = Catalog().bands
     assert bands["front_hair"] < catalog_rig.EFFECT_BANDS["expr_brows"] < min(bands["hood"], bands["hat"])

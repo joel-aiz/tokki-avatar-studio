@@ -461,30 +461,36 @@ EXPR_BROW_ABOVE = 0.62
 # how a face without brows shows them: face item prefix -> "ridge" (the muscle over the eye in the eyelid color,
 # no brow drawn: 인상 1) or "bar" (cartoon brows as 인상 2's, the default)
 BROW_LOOKS = {"faceexpression001-": "ridge"}
-RIDGE_SIZE = (1.4, 0.36)  # the ridge: as wide and thick in its middle (eye half-widths), pointed at its ends
+RIDGE_SIZE = (1.6, 0.42)  # the ridge: as wide and thick in its middle (eye half-widths), fading at its ends
+RIDGE_LAYERS, RIDGE_ALPHA = 4, 0.3  # see-through crescents stacked into soft shading (as the shy flush)
 
 
 def brow_look(item):
     return next((look for prefix, look in BROW_LOOKS.items() if item.startswith(prefix)), "bar")
 
 
-def expr_brows_part(eye, look="bar", color=BROW_BROWN):
-    """Brows over the eyes, one subpath each (left to right) so brow_targets moves them as it moves drawn
-    brows: rounded bars as 인상 2's ("bar"), or the muscle over each eye ("ridge"): a crescent following the eye's
-    top, thick in the middle, pointed at the ends, in `color` (the eyelid color). Pivot on the line through
-    their middles: the channels grow them in from a line."""
-    d, mids = "", []
+def expr_brows_part(eye, look="bar", color=BROW_BROWN, recolor="eyelid"):
+    """Brows over the eyes, left to right so brow_targets moves them as it moves drawn brows: rounded bars as
+    인상 2's ("bar"), or the muscle over each eye ("ridge"): the skin bulging and folding over the eye's top,
+    soft shading in the skin's shade (`color`, recolored with the skin: palette id `recolor`). Pivot on the
+    line through their middles: the channels grow them in from a line."""
+    d, mids, markup = "", [], ""
     for p in load_svg_paths(ROOT / eye["svg"]):
         for b in p["subpaths"]:
             v = bezier_points(b)[:, 0]
             lo, hi = v.min(axis=0), v.max(axis=0)
             half = (hi[0] - lo[0]) / 2
             cx, cy = (lo[0] + hi[0]) / 2, lo[1] - EXPR_BROW_ABOVE * half
-            if look == "ridge":
-                w, t = RIDGE_SIZE[0] * half, RIDGE_SIZE[1] * half / 1.25  # t: 1.25 t thick in the middle
-                end = cy + 0.25 * t
-                d += (f"M{cx - w / 2:.2f} {end:.2f}Q{cx:.2f} {cy - 1.75 * t:.2f} {cx + w / 2:.2f} {end:.2f}"
-                      f"Q{cx:.2f} {cy + 0.75 * t:.2f} {cx - w / 2:.2f} {end:.2f}Z")
+            if look == "ridge":  # soft shading, not a shape: see-through crescents stacked, each smaller and
+                # nearer the fold at the bottom, so the fold is darkest and the bulge fades up into the brow
+                for k in range(RIDGE_LAYERS):
+                    f = 1 - k / RIDGE_LAYERS
+                    w, t = RIDGE_SIZE[0] * half * (0.55 + 0.45 * f), RIDGE_SIZE[1] * half * f / 1.25
+                    y = cy + (1 - f) * RIDGE_SIZE[1] * half * 0.35
+                    end = y + 0.25 * t
+                    markup += (f'<path d="M{cx - w / 2:.2f} {end:.2f}Q{cx:.2f} {y - 1.75 * t:.2f} {cx + w / 2:.2f} '
+                               f'{end:.2f}Q{cx:.2f} {y + 0.75 * t:.2f} {cx - w / 2:.2f} {end:.2f}Z" fill="{color}" '
+                               f'fill-opacity="{RIDGE_ALPHA}" data-color="{recolor}"/>')
             else:
                 w, h = EXPR_BROW_SIZE[0] * half, EXPR_BROW_SIZE[1] * half
                 k = h / 2
@@ -496,7 +502,9 @@ def expr_brows_part(eye, look="bar", color=BROW_BROWN):
                       f"C{cx - w / 2:.2f} {cy - KAPPA * k:.2f} {cx - w / 2 + k - KAPPA * k:.2f} {cy - k:.2f} {cx - w / 2 + k:.2f} {cy - k:.2f}Z")
             mids.append((cx, cy))
     pivot = (np.mean([m[0] for m in mids]) + eye["x"], np.mean([m[1] for m in mids]) + eye["y"])
-    return write_part(EXPR_BROWS, eye, f'<path d="{d}" fill="{color}"/>', EXPR_BROWS, pivot)
+    if d:
+        markup += f'<path d="{d}" fill="{color}"/>'
+    return write_part(EXPR_BROWS, eye, markup, EXPR_BROWS, pivot)
 
 
 def brow_targets(brows, r):
