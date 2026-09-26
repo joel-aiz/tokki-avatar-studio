@@ -96,7 +96,8 @@ MOUTH_TARGETS = {"mouth_open": "open", "mouth_oh": "oh", "mouth_e": "e", "mouth_
 # mouth shapes (auto_rig.MOUTH_SHAPES) that stay shut: the drawn upper teeth hide (motions.fade_out); a
 # face's crying mouth is a frown over drawn teeth (and opens on faces without them, which have none to hide)
 SHUT_SHAPES = {"frown", "sad", "smirk", "bored", "o", "cry", "press"}
-SPOKEN = {"mouth_open", "mouth_oh", "mouth_e", "mouth_o", "mouth_i", "mouth_u"}  # speech: first in the mouth
+SPOKEN = {"mouth_open", "mouth_oh", "mouth_e", "mouth_i", "mouth_u"}  # speech: first in the mouth (the small "o"
+# is a face's: curious, not a syllable)
 OPEN_SHAPES = {"open", "oh", "e", "o", "smile", "smile_L", "smile_R", "grimace", "yawn", "scream", "wobble", "i", "u"}
 EXPR = "expr:"  # a pose key "expr:<name>": an expression's weight (expressions.py)
 # "expr:<name>@<region>": its weight on one region of the face only (the acting brings an expression in the
@@ -261,6 +262,9 @@ def controls(pose):
         spoken = {t: w * MOUTH_MAX / said for t, w in spoken.items()}
         said = MOUTH_MAX
     rest = sum(mouth.values())
+    # whether the face's mouth is shut (the drawn teeth hide, below) is the face's, not the words': as the mouth
+    # gave way to each syllable the teeth came and went with it (a curious "o" flickered them)
+    held_shut = sum(w for t, w in mouth.items() if t in SHUT_SHAPES) * min(1.0, MOUTH_MAX / rest) if rest else 0.0
     if rest > MOUTH_MAX - said:
         mouth = {t: w * (MOUTH_MAX - said) / rest for t, w in mouth.items()}
     for target, w in spoken.items():
@@ -277,7 +281,7 @@ def controls(pose):
     if opening:
         c.tints["mouth"] = (MOUTH_INNER, MOUTH_OPENING * opening)
     # the drawn upper teeth hide on a shut mouth, all at once: half see-through teeth look broken
-    shut = sum(w for t, w in mouth.items() if t in SHUT_SHAPES) + v["tongue_out"]  # hidden while the tongue is out
+    shut = held_shut + v["tongue_out"]  # hidden while the tongue is out
     shut += sum(f.get("teeth_hidden", 0.0) * ws["mouth"] for f, ws in faces)  # and where the expression's motion hides them
     u = min(1.0, max(0.0, (shut - TEETH_HIDE[0]) / (TEETH_HIDE[1] - TEETH_HIDE[0])))
     c.opacity["drawn_teeth"] = 100 * (1 - u * u * (3 - 2 * u))

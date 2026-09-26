@@ -620,6 +620,17 @@ def test_a_cocked_brow_never_shuts_one_eye(feeling):
     assert not [t for t in lids if t.endswith(("_L", "_R")) or t == "brow_quirk"]
 
 
+@pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s["id"])
+def test_the_teeth_do_not_come_and_go_with_the_syllables(sample):
+    """Whether the drawn teeth hide is the face's (a shut look), not each syllable's: they change at most once
+    in a sentence (a curious "o" gave way to every syllable and the teeth flickered)."""
+    perf = acting.perform(sample)
+    for b in (b for b in perf.beats if b.speaker == "bot"):
+        shown = [fc.controls(perf.pose(k / acting.FPS)).opacity.get("drawn_teeth")
+                 for k in range(int(b.start * acting.FPS), int(b.end * acting.FPS))]
+        assert sum(1 for x, y in zip(shown, shown[1:]) if x != y) <= 1, b.text
+
+
 def test_dark_circles_fade_out_from_the_eye(item_rigs):
     """Soft shadows, not rings: see-through bands, each narrower, deepest at the eye."""
     import re
