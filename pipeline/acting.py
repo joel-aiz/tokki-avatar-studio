@@ -451,8 +451,9 @@ class Performance:
 
     def bodies(self, fps=FPS, motion_type="human"):
         """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body"),
-        the gestures' arm and body tracks and the comic marks' tracks, sampled from their motions (a special
-        item's version of the gestures); OPACITY: {part: 0..100} of the marks' parts shown."""
+        the gestures' arm and body tracks (and their effects: the confetti) and the comic marks' tracks, sampled
+        from their motions (a special item's version of the gestures); OPACITY: {part: 0..100} of the marks' and
+        the effects' parts shown."""
         import motion_types
         body = self.layers["body"]
         frames = int(round(self.duration * fps)) + 1
@@ -490,13 +491,19 @@ class Performance:
             m = motion_types.variant(EXPRESSIONS_MOTION(name), motion_type)
             k0 = int(round(start * fps))
             for bone, bm in m.bones.items():
-                if not GESTURE_BONE.match(bone):
+                if not (GESTURE_BONE.match(bone) or GESTURE_EFFECT.match(bone)):
                     continue
                 for f in range(m.frames + 1):
                     if 0 <= k0 + f < frames:
                         add(k0 + f, bone, t=list(bm.translate.value(f)) if bm.translate else (0.0, 0.0),
                             r=float(bm.rotate.value(f)) if bm.rotate else 0.0,
                             s=list(bm.scale.value(f)) if bm.scale else (100.0, 100.0))
+            for part, track in m.opacity.items():  # the effects' parts (the confetti) show as in the motion
+                if GESTURE_EFFECT.match(part):
+                    for f in range(m.frames + 1):
+                        if 0 <= k0 + f < frames:
+                            shown = out[k0 + f].setdefault(OPACITY, {})
+                            shown[part] = max(shown.get(part, 0.0), float(track.value(f)))
         return out
 
     def pose(self, t):
@@ -680,9 +687,15 @@ BEHAVIORS = {
 # anywhere), played at a moment of the script; the face and the head stay the actor's. Once a line.
 GESTURE_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$|root$|tail\d$|headitem$")
 GESTURE_TAGS = {"손흔들기": "wave", "턱괴기": "think", "깡충": "hop", "팔올림": "surprised", "주먹": "angry",
-                "움츠림": "scared"}
+                "움츠림": "scared", "축하": "celebrate", "만세": "celebrate"}
 GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", "또 봐", "또봐", "바이바이"),
-                 "hop": ("야호", "만세", "신난다", "신나!")}
+                 "hop": ("야호", "신난다", "신나!"),
+                 "celebrate": ("축하", "만세", "생일", "우승")}
+# a gesture's effects (not bones of the body): replayed with it, the parts shown as the motion shows them
+GESTURE_EFFECT = re.compile(r"confetti\d+$")
+# a gesture whose body is a feeling: this much of the feeling's face is added while its motion's face is on
+# (arms up under the confetti with a calm face read as two things)
+GESTURE_FACES = {"celebrate": ("joy", 0.3)}
 GESTURE_FEELINGS = {"think": ("think", 0.7), "surprise": ("surprised", 0.75), "fear": ("scared", 0.75),
                     "angry": ("angry", 0.75)}  # a feeling this strong shows in the body too
 GESTURE_LEAD = 0.2  # s the body moves before the words
@@ -763,6 +776,10 @@ def perform(script):
             return
         gestured[0] = line_no
         gestures.append((max(at, 0.0), name))
+        if name in GESTURE_FACES:  # the face stays with the body while it celebrates, whatever the next line says
+            feel, w = GESTURE_FACES[name]
+            on, off = (f / FPS for f in EXPRESSIONS_MOTION(name).face_span)
+            accent.pulse(fc.EXPR + feel, max(at, 0.0), [(0.0, 0.0), (on, w), (off, w), (off + 0.4, 0.0)])
 
     def onset(mix, intensity, at):
         """A new feeling comes on with the eyes and the head together: a blink as the face changes and the

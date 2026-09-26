@@ -16,8 +16,15 @@
   {"id": "news", "title": "깜짝 소식",
    "lines": [
     {"speaker": "user", "text": "나 드디어 합격했어!"},
-    {"speaker": "bot", "text": "헉, 진짜?! 대박! 정말 축하해!"},
-    {"speaker": "bot", "text": "[웃음] 역시 너는 해낼 줄 알았어. ㅎㅎ [깡충] 오늘은 맛있는 거 먹자!"}
+    {"speaker": "bot", "text": "헉, 진짜?! 대박!"},
+    {"speaker": "bot", "text": "[웃음] 역시 너는 해낼 줄 알았어. ㅎㅎ"},
+    {"speaker": "bot", "text": "정말 축하해! 오늘은 맛있는 거 먹자!"}
+   ]},
+  {"id": "birthday", "title": "생일 축하",
+   "lines": [
+    {"speaker": "user", "text": "오늘 내 생일이야!"},
+    {"speaker": "bot", "text": "[기쁨] 우와, 생일 축하해! [축하]"},
+    {"speaker": "bot", "text": "오늘은 네가 주인공이야. 하고 싶은 거 다 하자!"}
    ]},
   {"id": "thinking", "title": "고민 질문",
    "lines": [
