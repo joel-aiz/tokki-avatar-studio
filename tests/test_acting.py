@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 
 import acting
+import catalog_rig
 import expressions
 import face_channels as fc
+from catalog_model import Catalog
 
 SAMPLES = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "acting_samples.json").read_text())["samples"]
 
@@ -562,6 +564,29 @@ def test_a_held_face_is_never_quite_still():
     assert all(amp <= 0.1 for _, amp, _ in acting.ALIVE)
     for p in (poses[0], poses[-1]):
         assert all(abs(p.get(ch, 0)) < 0.02 for ch, _, _ in acting.ALIVE)
+
+
+@pytest.mark.parametrize("face", ["faceexpression001-01", "faceexpression002-01", "faceexpression003-01",
+                                  "faceexpression004-01"])
+def test_a_face_without_brows_gets_cartoon_brows_with_a_feeling(item_rigs, face):
+    """인상 1·3·4 are drawn without brows: cartoon brows (as 인상 2's) show while a feeling moves the brows, with the
+    drawn brows' looks, over the hair; none at rest or for a calm face's lift; 인상 2 keeps its own."""
+    _, rig, _, _ = item_rigs("faceexpression", face)
+    names = [p["name"] for p in rig.parts]
+    if face.startswith("faceexpression002"):
+        assert "expr_brows" not in names and "brows" in names
+        return
+    assert set(rig.morph_targets["expr_brows"]) >= {"raise", "low", "angry", "sad", "quirk", "raise_L"}
+    assert names.index("expr_brows") < names.index("face")
+    bands = Catalog().bands
+    assert bands["front_hair"] < catalog_rig.EFFECT_BANDS["expr_brows"] < min(bands["hood"], bands["hat"])
+    for pose in ({}, {"expr:calm": 0.75}, {"brow_raise": 0.08}):  # rest, calm, a held face's drift
+        assert fc.controls(pose).opacity.get("expr_brows", 0) == 0, pose
+    angry = fc.controls({"expr:angry": 0.75})
+    assert angry.opacity["expr_brows"] == 100 and angry.bones["expr_brows"]["scale"] == [100.0, 100.0]
+    assert angry.morphs["expr_brows"] == angry.morphs["brows"]
+    half = fc.controls({"brow_raise": 0.28})
+    assert 0 < half.bones["expr_brows"]["scale"][1] < 100  # coming on: grown in from a line
 
 
 def test_a_sentence_trails_off_and_its_words_lean_on_their_starts():

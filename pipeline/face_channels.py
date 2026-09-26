@@ -101,9 +101,12 @@ EXPR = "expr:"  # a pose key "expr:<name>": an expression's weight (expressions.
 # "expr:<name>@<region>": its weight on one region of the face only (the acting brings an expression in the
 # eyes first, then the brows, the mouth, the cheeks and the head); a region without one takes "expr:<name>"
 REGIONS = ("eyes", "brows", "mouth", "cheeks", "head")
-REGION_OF = {"brows": "brows", "mouth": "mouth", "tongue": "mouth", "teeth": "mouth", "drawn_teeth": "mouth",
+REGION_OF = {"brows": "brows", "expr_brows": "brows", "mouth": "mouth", "tongue": "mouth", "teeth": "mouth", "drawn_teeth": "mouth",
              "cry_mouth": "mouth", "head": "head", "cheeks": "cheeks", "flush": "cheeks", "skin": "cheeks",
              "skin_shade": "cheeks"}  # a part, bone or color role -> its region (the rest: eyes)
+EXPR_BROWS = "expr_brows"   # generated.EXPR_BROWS
+EXPR_BROW_SHOW = (0.24, 0.32)  # the brows' pull they start to show at, and are whole at: a calm face's lift (0.22)
+# shows none, a feeling's (0.35 and up) whole brows; in between only while a face comes on (no brows held half grown)
 # asym: the shapes with a side version (auto_rig.SIDE_TARGETS) that lean to one side
 ASYM = {"mouth": ("smile", "sad"), "tongue": ("smile", "sad"), "brows": ("raise", "sad")}
 
@@ -328,6 +331,17 @@ def controls(pose):
                     w = m[t]
                     m[t] = w * (1 - 2 * k)
                     m[f"{t}_{side}"] = m.get(f"{t}_{side}", 0.0) + 2 * k * w
+    # a face drawn without brows (인상 1·3·4) has cartoon brows (generated.expr_brows_part) that take the drawn
+    # brows' looks, shown only while a feeling moves the brows: grown in from a line as it does, never for the
+    # hair's breadth a held face drifts by (acting ALIVE)
+    brows = c.morphs.get("brows")
+    if brows:
+        pull = sum(abs(w) for w in brows.values())
+        s = min(1.0, max(0.0, (pull - EXPR_BROW_SHOW[0]) / (EXPR_BROW_SHOW[1] - EXPR_BROW_SHOW[0])))
+        if s > 0.01:
+            c.morphs[EXPR_BROWS] = dict(brows)
+            c.opacity[EXPR_BROWS] = 100
+            c.bone(EXPR_BROWS, translate=(turn, 0), scale=(100, 100 * s * s * (3 - 2 * s)))
     limit_lids(c.morphs.get("lids"))
     return c
 
