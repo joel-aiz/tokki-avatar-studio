@@ -83,6 +83,7 @@ CHANNELS = [
     Channel("cheek_raise", "볼 올림", "볼"),
     Channel("blush", "홍조", "볼"),
     Channel("flush_red", "붉어짐(화)", "볼"),
+    Channel("asym", "좌우 비대칭", "입", -1, 1),
 ]
 BY_NAME = {c.name: c for c in CHANNELS}
 
@@ -97,6 +98,29 @@ SHUT_SHAPES = {"frown", "sad", "smirk", "bored", "o", "cry", "press"}
 SPOKEN = {"mouth_open", "mouth_oh", "mouth_e", "mouth_o", "mouth_i", "mouth_u"}  # speech: first in the mouth
 OPEN_SHAPES = {"open", "oh", "e", "o", "smile", "smile_L", "smile_R", "grimace", "yawn", "scream", "wobble", "i", "u"}
 EXPR = "expr:"  # a pose key "expr:<name>": an expression's weight (expressions.py)
+# "expr:<name>@<region>": its weight on one region of the face only (the acting brings an expression in the
+# eyes first, then the brows, the mouth, the cheeks and the head); a region without one takes "expr:<name>"
+REGIONS = ("eyes", "brows", "mouth", "cheeks", "head")
+REGION_OF = {"brows": "brows", "mouth": "mouth", "tongue": "mouth", "teeth": "mouth", "drawn_teeth": "mouth",
+             "cry_mouth": "mouth", "head": "head", "cheeks": "cheeks", "flush": "cheeks", "skin": "cheeks",
+             "skin_shade": "cheeks"}  # a part, bone or color role -> its region (the rest: eyes)
+# asym: the shapes with a side version (auto_rig.SIDE_TARGETS) that lean to one side
+ASYM = {"mouth": ("smile", "sad"), "tongue": ("smile", "sad"), "brows": ("raise", "sad")}
+
+
+def region_of(name):
+    """The region of a part, bone or color role (REGION_OF), or of a channel (by its name)."""
+    if name in REGION_OF:
+        return REGION_OF[name]
+    if name.startswith("brow_"):
+        return "brows"
+    if name.startswith(("mouth_", "smile", "frown", "smirk", "grimace", "pout", "press_", "tongue")):
+        return "mouth"
+    if name.startswith("head_"):
+        return "head"
+    if name in ("cheek_raise", "blush", "flush_red"):
+        return "cheeks"
+    return "eyes"
 LID_TARGETS = {"lid_heavy": "heavy", "lid_angry": "angry", "lid_sad": "sad", "lid_sulky": "sulky"}
 BROW_TARGETS = {"brow_raise": "raise", "brow_low": "low", "brow_angry": "angry", "brow_sad": "sad",
                 "brow_quirk": "quirk", "brow_raise_L": "raise_L", "brow_raise_R": "raise_R"}
@@ -127,15 +151,28 @@ def controls(pose):
     """The rig controls of a pose {channel: value} (missing channels are at rest, 0). "expr:<name>": w
     mixes in an expression (expressions.py): w x the face of its emotion motion, and its extra channels."""
     import expressions
-    exprs = {k[len(EXPR):]: float(w) for k, w in pose.items() if k.startswith(EXPR) and w}
+    base, regional = {}, {}  # name -> weight; (name, region) -> weight ("expr:<name>@<region>")
+    for k, w in pose.items():
+        if k.startswith(EXPR):
+            name, _, region = k[len(EXPR):].partition("@")
+            assert not region or region in REGIONS, f"unknown region: {k}"
+            if region:
+                regional[name, region] = float(w)
+            else:
+                base[name] = float(w)
     pose = {k: w for k, w in pose.items() if not k.startswith(EXPR)}
-    unknown = (set(pose) - set(BY_NAME)) | (set(exprs) - set(expressions.EXPRESSIONS))
+    names = set(base) | {n for n, _ in regional}
+    unknown = (set(pose) - set(BY_NAME)) | (names - set(expressions.EXPRESSIONS))
     assert not unknown, f"unknown channels: {sorted(unknown)}"
+    weight = lambda name, region: regional.get((name, region), base.get(name, 0.0))
     pose = dict(pose)
-    for name, w in exprs.items():
+    for name in names:
         for ch, x in expressions.EXPRESSIONS[name].extra.items():
-            pose[ch] = pose.get(ch, 0.0) + x * w
-    faces = [(expressions.face(name), w * expressions.EXPRESSIONS[name].weight) for name, w in exprs.items()]
+            pose[ch] = pose.get(ch, 0.0) + x * weight(name, region_of(ch))
+    # [(its motion face, {region: weight})]
+    faces = [(expressions.face(name), {r: weight(name, r) * expressions.EXPRESSIONS[name].weight for r in REGIONS})
+             for name in names]
+    faces = [(f, ws) for f, ws in faces if any(ws.values())]
     v = {c.name: max(c.lo, min(c.hi, float(pose.get(c.name, 0.0)))) for c in CHANNELS}
     c = Controls()
 
@@ -206,9 +243,9 @@ def controls(pose):
     for ch, target in MOUTH_TARGETS.items():
         into = spoken if ch in SPOKEN else mouth
         into[target] = into.get(target, 0.0) + v[ch]
-    for f, w in faces:
+    for f, ws in faces:
         for target, x in f["morphs"].get("mouth", {}).items():
-            mouth[target] = mouth.get(target, 0.0) + x * w
+            mouth[target] = mouth.get(target, 0.0) + x * ws["mouth"]
     said = sum(spoken.values())
     if said > MOUTH_MAX:
         spoken = {t: w * MOUTH_MAX / said for t, w in spoken.items()}
@@ -231,7 +268,7 @@ def controls(pose):
         c.tints["mouth"] = (MOUTH_INNER, MOUTH_OPENING * opening)
     # the drawn upper teeth hide on a shut mouth, all at once: half see-through teeth look broken
     shut = sum(w for t, w in mouth.items() if t in SHUT_SHAPES) + v["tongue_out"]  # hidden while the tongue is out
-    shut += sum(f.get("teeth_hidden", 0.0) * w for f, w in faces)  # and where the expression's motion hides them
+    shut += sum(f.get("teeth_hidden", 0.0) * ws["mouth"] for f, ws in faces)  # and where the expression's motion hides them
     u = min(1.0, max(0.0, (shut - TEETH_HIDE[0]) / (TEETH_HIDE[1] - TEETH_HIDE[0])))
     c.opacity["drawn_teeth"] = 100 * (1 - u * u * (3 - 2 * u))
 
@@ -254,18 +291,20 @@ def controls(pose):
 
     # the expressions' motion faces, weighted (the mouth is in above)
     shown = {}  # part -> opacity change from rest
-    for f, w in faces:
+    for f, ws in faces:
         for part, targets in f["morphs"].items():
             if part != "mouth":
                 for target, x in targets.items():
-                    c.morph(part, target, x * w)
+                    c.morph(part, target, x * ws[region_of(part)])
         for bone, (t, r, s) in f["bones"].items():
+            w = ws[region_of(bone)]
             c.bone(bone, translate=(t[0] * w, t[1] * w), rotate=r * w,
                    scale=(100 + (s[0] - 100) * w, 100 + (s[1] - 100) * w))
         for role, (color, amount) in f["tints"].items():
             had = c.tints.get(role, (color, 0.0))
-            c.tints[role] = (had[0], had[1] + amount * w)
+            c.tints[role] = (had[0], had[1] + amount * ws[region_of(role)])
         for part, o in f["opacity"].items():
+            w = ws[region_of(part)]
             if part in expressions.LIDDED:
                 k = 1.0 if w > 0.01 else 0.0
             elif part in expressions.SWAPPED:
@@ -275,6 +314,20 @@ def controls(pose):
             shown[part] = shown.get(part, 0.0) + (o - rest_opacity(part)) * k
     for part, d in shown.items():
         c.opacity[part] = max(0.0, min(100.0, c.opacity.get(part, rest_opacity(part)) + d))
+    # asymmetry: the smile and the brows lean to one side, as no real face is the same on both sides (a > 0:
+    # the screen-left side stays, the other eases off by 2|a|): the whole shape gives up that share to its
+    # one-sided version, so the weights add up as before (the mouth stays within MOUTH_MAX). Nothing to lean
+    # on a face at rest
+    a = v["asym"]
+    if a:
+        side, k = ("L" if a > 0 else "R"), min(0.5, abs(a))
+        for part, targets in ASYM.items():
+            m = c.morphs.get(part, {})
+            for t in targets:
+                if m.get(t):
+                    w = m[t]
+                    m[t] = w * (1 - 2 * k)
+                    m[f"{t}_{side}"] = m.get(f"{t}_{side}", 0.0) + 2 * k * w
     limit_lids(c.morphs.get("lids"))
     return c
 

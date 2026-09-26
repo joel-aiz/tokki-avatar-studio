@@ -517,6 +517,53 @@ def test_drawn_teeth_go_where_the_mouth_goes(item_rigs, face):
     assert fc.controls({"head_turn": 1.0}).bones["mouth"]["translate"][0] != 0
 
 
+def test_a_feeling_comes_over_the_face_eyes_first_head_last():
+    """Not all at once like a switch: while the feeling comes on, the eyes are ahead of the brows, the brows of
+    the mouth, the mouth of the cheeks and the head (REGION_LAG); held, every region wears it alike."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[놀람] 헉, 이게 뭐야?"}]})
+    key = lambda region: fc.EXPR + "surprise@" + region
+    poses = perf.poses()
+    eyes = [p.get(key("eyes"), 0) for p in poses]
+    first = next(k for k, e in enumerate(eyes) if e > 0.1)
+    rising = []
+    for k in range(first, len(poses)):  # the first coming on, while the eyes' weight still grows
+        if eyes[k] <= eyes[k - 1]:
+            break
+        rising.append(poses[k])
+    assert len(rising) >= 3
+    for p in rising:
+        ws = [p[key(r)] for r in fc.REGIONS]
+        assert ws == sorted(ws, reverse=True) and ws[0] > ws[-1]
+    held = perf.pose(perf.beats[0].start + 0.3)
+    assert max(held[key(r)] for r in fc.REGIONS) - min(held[key(r)] for r in fc.REGIONS) < 0.02
+
+
+def test_a_face_leans_a_little_to_one_side():
+    """No face is the same on both sides: each sentence's smile and brows lean a little to a side at random
+    (asym), keeping the mouth's weights as they were."""
+    even = fc.controls({"smile": 0.8, "brow_raise": 0.6})
+    lean = fc.controls({"smile": 0.8, "brow_raise": 0.6, "asym": -0.1})
+    assert lean.morphs["mouth"]["smile_R"] > 0 and lean.morphs["mouth"]["smile"] < even.morphs["mouth"]["smile"]
+    assert sum(lean.morphs["mouth"].values()) == pytest.approx(sum(even.morphs["mouth"].values()))
+    assert lean.morphs["brows"]["raise_R"] > 0
+    leans = [acting.perform({"lines": [{"speaker": "bot", "text": f"[기쁨] {line}"}]}).pose(1.0).get("asym", 0)
+             for line in LINES]
+    assert all(0.02 < abs(a) < 0.2 for a in leans)
+
+
+def test_a_held_face_is_never_quite_still():
+    """alive: the head, the brows, the mouth's lean and the pupils drift a very little while a face is held
+    (a still picture otherwise), too little to read as a look, and none at the ends (rest)."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": f"[잔잔함] {LINES[0]}"}]})
+    poses = perf.poses()
+    for ch in ("head_tilt", "pupil_size"):
+        v = [p.get(ch, 0.0) for p in poses]
+        assert max(v) - min(v) > 0.03, ch  # it moves
+    assert all(amp <= 0.1 for _, amp, _ in acting.ALIVE)
+    for p in (poses[0], poses[-1]):
+        assert all(abs(p.get(ch, 0)) < 0.02 for ch, _, _ in acting.ALIVE)
+
+
 def test_quick_syllables_share_a_beat_and_lips_always_close():
     sylls, _ = acting.syllable_mouths("아아아아아아 밥", 0.0, rate=0.06)
     beats = acting.mouth_beats(sylls)

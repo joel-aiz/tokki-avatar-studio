@@ -37,6 +37,17 @@ SETTLE_OVER = 2.0        # s it takes to settle
 GAZE_FOLLOW_LAG = 0.1    # s the head follows the eyes after
 HEAD_FOLLOW = (0.35, 0.25)  # head turn per gaze x, head bow per gaze y
 LID_FOLLOW = (0.3, 0.15)    # upper lids down per look down, eyes wider per look up
+# a feeling comes over the face region by region, not all at once like a switch: the eyes first, the brows a
+# frame after, then the mouth, the cheeks it pushes up, and the head last (whole frames after the eyes: each
+# region shows the eyes' face of a few frames before, never a new in-between)
+REGION_LAG = {"eyes": 0.0, "brows": 1 / FPS, "mouth": 2 / FPS, "cheeks": 3 / FPS, "head": 4 / FPS}
+# alive: what a held face drifts by (channel, amplitude, only up from rest), over two slow waves each of
+# ALIVE_PERIOD s: small enough never to read as a look of its own (the head half a degree, the brows a hair)
+ALIVE = (("head_tilt", 0.08, False), ("head_nod", 0.1, False), ("brow_raise", 0.08, True),
+         ("asym", 0.035, False), ("pupil_size", 0.06, False))
+ALIVE_PERIOD = (2.6, 5.5)
+ALIVE_EASE = 0.8   # s the drifts take to come in at the start and die out at the end
+ASYM = (0.05, 0.12)  # how far a sentence's face leans to one side (face_channels asym), a side at random
 START_REST = 0.4        # s of rest face before the first line
 END_REST = 0.8           # s after the last line
 
@@ -481,6 +492,7 @@ class Performance:
     # [{"speaker", "text" (tags out), "t0": s it starts, "cps": chars a second it streams in, or None: at once}]
     lines: list = field(default_factory=list)
     marks: list = field(default_factory=list)  # [(start s, mark name)]: comic marks (MARK_CLIPS)
+    alive: list = field(default_factory=list)  # [(channel, amplitude, periods, phases, lifted)]: ALIVE drifts
 
     def bodies(self, fps=FPS, motion_type="human"):
         """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body"),
@@ -545,7 +557,19 @@ class Performance:
             if name == "body":  # bones, not face channels (bodies)
                 continue
             for ch in curves.channels():
+                if ch.startswith(fc.EXPR):  # an expression comes over the face region by region (REGION_LAG);
+                    for region, lag in REGION_LAG.items():  # every region has its own, so the plain key
+                        key = f"{ch}@{region}"                # (the eyes', read by the tests and the studio) is
+                        pose[key] = pose.get(key, 0.0) + curves.value(ch, t - lag)  # not applied again
                 pose[ch] = pose.get(ch, 0.0) + curves.value(ch, t)
+        # alive: the face held still drifts a very little (the head, the brows, the mouth's lean, the pupils),
+        # slowly, never quite the same twice; none at the ends, so the acting starts and ends at rest
+        ends = max(0.0, min(1.0, t / ALIVE_EASE, (self.duration - t) / ALIVE_EASE))
+        for ch, amp, periods, phases, lifted in self.alive:
+            wave = sum(math.sin(2 * math.pi * t / p + f) for p, f in zip(periods, phases)) / len(periods)
+            v = amp * ends * ((1 + wave) / 2 if lifted else wave)
+            if v:
+                pose[ch] = pose.get(ch, 0.0) + v
         # the face follows the eyes a moment later: the head turns and bows a little after them, the
         # upper lids come down with a look down and open with a look up
         gx, gy = (sum(self.layers[n].value(ch, t - GAZE_FOLLOW_LAG) for n in ("gaze", "look", "saccade"))
@@ -903,7 +927,8 @@ def perform(script):
                     glance(t, min(ready - t - 0.25, 1.2), moods[-1][1], 0.35)
                 t = max(t, ready)
             s.start = t
-            emotion_to(blend(s.emotion, s.intensity), t - LEAD)
+            # a face never quite the same on both sides: each sentence's leans a little, to a side at random
+            emotion_to({**blend(s.emotion, s.intensity), "asym": rng.choice((-1, 1)) * rng.uniform(*ASYM)}, t - LEAD)
             came_on = onset(s.emotion, s.intensity, t - LEAD)
             mood = mood_from(s.emotion, s.intensity, t - LEAD)
             if said:
@@ -1080,7 +1105,10 @@ def perform(script):
     for ch in ("gaze_x", "gaze_y"):
         sacc.add(ch, duration, 0.0)
     layers["body"] = body
-    return Performance(duration, layers, beats, gestures, lines, marks)
+    rng = random.Random(seed_of(first_text) + 3)  # the drifts: two slow waves each, at periods of their own
+    alive = [(ch, amp, tuple(rng.uniform(*ALIVE_PERIOD) for _ in range(2)),
+              tuple(rng.uniform(0, 2 * math.pi) for _ in range(2)), lifted) for ch, amp, lifted in ALIVE]
+    return Performance(duration, layers, beats, gestures, lines, marks, alive)
 
 
 def performance_motion(script, name="acting", fps=FPS, motion_type="human"):

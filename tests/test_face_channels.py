@@ -22,7 +22,10 @@ def test_the_rest_pose_sets_nothing():
 @pytest.mark.parametrize("channel", fc.CHANNELS, ids=lambda c: c.name)
 def test_every_channel_moves_the_face_at_its_ends(channel):
     for v in {channel.lo, channel.hi} - {0.0}:
-        c = fc.controls({channel.name: v})
+        # asym leans what is there (a smile, the brows): at rest there is nothing to lean
+        c = fc.controls({channel.name: v, **({"smile": 0.5} if channel.name == "asym" else {})})
+        if channel.name == "asym":
+            c.morphs["mouth"].pop("smile")
         moved = (any(w for t in c.morphs.values() for w in t.values()) or c.tints
                  or any(b != {"translate": [0.0, 0.0], "rotate": 0.0, "scale": [100.0, 100.0]} for b in c.bones.values())
                  or any(o != (100 if p in fc.VISIBLE_AT_REST else 0) for p, o in c.opacity.items()))
