@@ -276,7 +276,7 @@
       <div class="row acting-row">
         <select id="acting-sample" aria-label="샘플 대본"></select>
         <span class="spacer"></span>
-        <label class="stream-opt" title="브라우저 음성(TTS)으로 읽고, 단어 타이밍에 입을 맞춥니다(1배속에서 소리)">
+        <label class="stream-opt" title="브라우저 음성(TTS)이 읽는 시간을 소리 없이 재서, 그 타이밍에 입을 맞춥니다">
           <input type="checkbox" id="acting-voice"> 음성</label>
         <label class="stream-opt" title="봇 응답이 글자 단위로 들어오는 것처럼: 문장이 다 들어오면 말합니다">
           <input type="checkbox" id="acting-stream"> 스트리밍</label>
@@ -1542,14 +1542,12 @@
     if (rigPaused) a.pause();
     else { if (a.currentFrame >= a.totalFrames - 1) a.goToAndPlay(0, true); else a.play(); }
     $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
-    if (mode === "acting") rigPaused ? stopVoice() : playVoice(a.currentFrame / (acting?.lottie.fr || 30));
   };
   $("scrub").oninput = () => {
     const a = currentPlayer();
     if (!a) return;
     rigPaused = true; a.goToAndStop(Number($("scrub").value), true);
     $("btn-play").textContent = "▶";
-    stopVoice();
   };
   $("speed").onchange = () => ($("frame")._anims || []).forEach((a) => a.setSpeed(Number($("speed").value)));
   $("loop").onchange = () => { const a = currentPlayer(); if (a && !$("frame")._sequence) a.loop = $("loop").checked; };
@@ -1666,13 +1664,12 @@
         const at = acting.beats[Number(li.dataset.i)].start;
         a.goToAndPlay(Math.floor(at * fps), true);
         rigPaused = false; $("btn-play").textContent = "❚❚";
-        playVoice(at);
       };
     });
   }
-  // 음성: the browser's voice (speechSynthesis) reads the bot lines. First silently, to time their words
-  // (word boundaries); the performance is made to those times; then aloud, each line when its voice starts
-  // (lines[].voice_t0), in step with the animation at 1x.
+  // 음성: the browser's voice (speechSynthesis) reads the bot lines silently, to time them
+  // (a sentence at a time); the performance is made to those times. Nothing is spoken aloud: the studio
+  // shows the acting a voice would get (an app speaks with its own TTS).
   const PAUSES = { ",": 0.25, ".": 0.45, "?": 0.5, "!": 0.45, "…": 0.6, "~": 0.3 };  // acting.PAUSE
   const spoken = (text) => text.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
   // the sentences of a line as the actor splits them (acting.parse_line: at the tags, then at . ? ! … ~ and
@@ -1680,15 +1677,10 @@
   const sentencesOf = (text) => text.split(/\[[^\]]*\]/)
     .flatMap((chunk) => chunk.match(/[^.?!…~\n]+[.?!…~\n]*/g) || [])
     .map((s) => s.replace(/\s+/g, " ").trim()).filter((s) => /[\w가-힣ㄱ-ㅎ]/.test(s.replace(/[.?!…~]+$/, "")));
-  let koVoice = null;
-  function koreanVoice() {  // the Korean voice found (findKoreanVoice)
-    return koVoice;
-  }
   async function findKoreanVoice() {  // the voice list may fill in a while after the page loads
     if (!window.speechSynthesis) return null;
     for (let i = 0; i < 20 && !speechSynthesis.getVoices().length; i++) await new Promise((r) => setTimeout(r, 100));
-    koVoice = speechSynthesis.getVoices().find((v) => /^ko/i.test(v.lang)) || null;
-    return koVoice;
+    return speechSynthesis.getVoices().find((v) => /^ko/i.test(v.lang)) || null;
   }
   if (window.speechSynthesis) speechSynthesis.getVoices();  // starts loading the list
   function measureVoice(text, voice) {  // s the voice takes to say the text (silently), or null
@@ -1705,27 +1697,9 @@
       speechSynthesis.speak(u);
     });
   }
-  let voiceTimers = [];
-  function stopVoice() {
-    voiceTimers.forEach(clearTimeout);
-    voiceTimers = [];
+  function stopVoice() {  // a measuring still going (a new performance asked for, or the tab left)
     // only when it speaks: Chrome drops the next utterance after a cancel of nothing
     if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
-  }
-  function playVoice(from) {  // speak the voiced sentences still to come, each when the face says it
-    stopVoice();
-    const voice = koreanVoice();
-    if (!voice || !acting || Number($("speed").value) !== 1) return;
-    const lines = acting.lines || [];
-    for (const b of acting.beats) {
-      const line = [...lines].reverse().find((l) => l.t0 <= b.start + 1e-6);
-      if (b.speaker !== "bot" || !line || line.voice_t0 === undefined || b.start < from - 0.05) continue;
-      voiceTimers.push(setTimeout(() => {
-        const u = new SpeechSynthesisUtterance(b.text);
-        u.voice = voice; u.lang = voice.lang;
-        speechSynthesis.speak(u);
-      }, (b.start - from) * 1000));
-    }
   }
 
   // the line being said at t: what has come in (a streamed answer arrives a few characters at a time) and,
@@ -1781,11 +1755,9 @@
       showCaption(t);
     };
     anim.addEventListener("enterFrame", show);
-    anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; stopVoice(); });
-    anim.addEventListener("loopComplete", () => playVoice(0));  // the voice again from the top
+    anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
     show();
     $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
-    if (!rigPaused) playVoice(0);
   }
 
   function renderProgress(job) {
