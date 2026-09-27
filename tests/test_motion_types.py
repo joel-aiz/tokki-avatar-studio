@@ -80,7 +80,7 @@ def test_the_cat_moves_its_paws_and_legs_as_the_person_moves_arms_and_legs():
         v = mt.variant(m, "cat")
         assert not [b for b in v.bones if b in ARM or b.startswith("prop")], m.name
         for b, bm in v.bones.items():
-            if not b.startswith("cat_"):
+            if not b.startswith("cat_") or bm.rotate is None:  # (a straight sleeve only widens)
                 continue
             angles = [float(bm.rotate.value(f)) for f in range(m.frames + 1)]
             assert abs(angles[0]) < 0.5 and abs(angles[-1]) < 0.5, (m.name, b)
@@ -94,9 +94,13 @@ def test_the_cat_moves_its_paws_and_legs_as_the_person_moves_arms_and_legs():
         v = mt.variant(m, "cat")
         for bone, fade in v.bone_opacity.items():
             turn = v.bones[bone.removesuffix("_drawn")].rotate
+            wide = v.bones[bone.replace("_drawn", "_tube")].scale  # the straight one as wide as the arm once turned
             for f in range(m.frames + 1):
-                a, o = abs(float(turn.value(f))), float(fade.value(f))
-                assert (o > 99 if a < mt.CAT_DRAWN[0] else o < 1 if a > mt.CAT_DRAWN[1] else True), (m.name, f, a, o)
+                a, o, w = abs(float(turn.value(f))), float(fade.value(f)), float(wide.value(f)[0])
+                if a < mt.CAT_DRAWN[0]:
+                    assert o > 99 and w < 100.5, (m.name, f, a, o, w)
+                elif a > mt.CAT_DRAWN[1]:
+                    assert o < 1 and w > mt.CAT_TUBE_WIDE - 0.5, (m.name, f, a, o, w)
     assert set(mt.variant(motion_defs.wave(), "cat").bone_opacity) >= {"cat_arm_R_drawn"}
     assert not mt.variant(motion_defs.wave(), "tub").bone_opacity
     assert {"cat_leg_L", "cat_leg_R"} <= set(moved["hop"])
