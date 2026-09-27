@@ -116,8 +116,9 @@
    위팔 가운데부터 그린다. 손이 자리를 뜬 뒤(5프레임)부터 돌아오기 전까지만 켠다(쉬는 팔에 선이 갑자기 생기면 튄다).
 6. 사본이나 팔 모션을 고치면 모든 아이템을 본다:
    ```
-   .venv/bin/python tools/arm_front_check.py                 # 상의·일체형·손 아이템·머리·모자·수염·스페셜 228개
+   .venv/bin/python tools/arm_front_check.py                 # 상의·일체형·손 아이템·머리·모자·수염·안경·스페셜 249개
    .venv/bin/python tools/arm_front_check.py --items top/top034 setup/setup033
+   .venv/bin/python tools/arm_front_check.py --quick        # 전에 고친 17개만(약 2분): 고친 뒤 먼저 이것부터
    ```
    결과는 `build/arm_front_check/`(슬롯별 생각 중 프레임 0·5·20·45·80, `summary.json`의 쉬는 자세 변화 px)이다.
    - 쉬는 자세 변화가 20px을 넘으면 앞에 나온다. 같은 프레임에서 사본만 끄고 켜서 잰다. 두 프레임을 비교하면 아이템의

@@ -1,6 +1,6 @@
 """Check the arm drawn in front of the body (auto_rig.arm_front_copies, motions.think) on every item of the slots.
 
-usage: .venv/bin/python tools/arm_front_check.py [top setup bditem bddeco hair ...] [--items top/top034 ...]
+usage: .venv/bin/python tools/arm_front_check.py [top setup bditem bddeco hair ...] [--items top/top034 ...] [--quick]
                                                  [--workers 4] [--frames 0,5,20,45,80]
   -> build/arm_front_check/<slot>.png  (per item: think frames on the whole avatar, 2x around the arm)
      build/arm_front_check/summary.json  (per item: pixels changed at rest as the copies switch on)
@@ -25,7 +25,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "arm_front_check"
 BASE = {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top003", "bottom": "bottom001"}
-SLOTS = ["top", "setup", "bditem", "bddeco", "hair", "headwear", "beard", "spitem"]
+SLOTS = ["top", "setup", "bditem", "bddeco", "hair", "headwear", "beard", "faceitem", "spitem"]
+# --quick: one item for each thing once fixed (docs/emotion-motion-guide.md 3.5.1)
+QUICK = ["setup/setup033", "top/top003", "top/top034", "top/top005", "top/top029", "top/top013", "top/top025",
+         "setup/setup011", "setup/setup029", "setup/setup019", "bddeco/item019", "bddeco/item002", "bddeco/item013",
+         "headwear/headwear015", "headwear/headwear006", "faceitem/faceitem001", "spitem/spitem001"]
 SCALE = 2
 CROP = (170, 330, 390, 600)  # canvas px: the chin to the hips, the screen-right arm
 FRAMES = "0,5,20,45,80"
@@ -108,6 +112,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("slots", nargs="*", default=SLOTS)
     ap.add_argument("--items", nargs="*", default=[], help="slot/item (in place of whole slots)")
+    ap.add_argument("--quick", action="store_true", help="only the items once fixed (QUICK)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--frames", default=FRAMES)
     ap.add_argument("--per-sheet", type=int, default=12)
@@ -117,7 +122,7 @@ def main():
     sys.path.insert(0, str(ROOT / "pipeline"))
     from catalog_model import Catalog
     cat = Catalog()
-    specs = args.items or [f"{s}/{i['id']}" for s in args.slots for i in cat.slots[s]["items"]]
+    specs = QUICK if args.quick else args.items or [f"{s}/{i['id']}" for s in args.slots for i in cat.slots[s]["items"]]
     unknown = [s for s in specs if s.split("/")[1] not in {i["id"] for i in cat.slots[s.split("/")[0]]["items"]}]
     if unknown:
         ap.error(f"no such items: {unknown}")
