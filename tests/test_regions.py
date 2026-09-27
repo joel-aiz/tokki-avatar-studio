@@ -158,12 +158,15 @@ def test_the_arm_copies_look_the_same_as_the_arm_at_rest(item_rigs):
     for item in ("top034", "top005", "top029"):
         _, rig, _, _ = item_rigs("top", item)
         by = {p["name"]: p for p in rig.parts}
-        skin = auto_rig.region_shape(ET.parse(auto_rig.ROOT / by["body" + auto_rig.ARM_FRONT]["svg"]).getroot(),
-                                     by["body" + auto_rig.ARM_FRONT], str(regions.ARM_R))
+        skin = pathops.Path()
+        for half in ("body" + auto_rig.ARM_FRONT, "body" + auto_rig.ARM_FRONT + auto_rig.ARM_FRONT_FORE):
+            skin = auto_rig.region_shape(ET.parse(auto_rig.ROOT / by[half]["svg"]).getroot(), by[half],
+                                         str(regions.ARM_R), skin)
         for name in outfit_parts(rig, "top"):
             whole = auto_rig.region_shape(ET.parse(auto_rig.ROOT / by[name]["svg"]).getroot(), by[name], None)
             covered = pathops.Path()
-            for suffix in (auto_rig.ARM_FRONT, auto_rig.ARM_FRONT + auto_rig.ARM_FRONT_EDGE):
+            for suffix in (auto_rig.ARM_FRONT, auto_rig.ARM_FRONT + auto_rig.ARM_FRONT_FORE,
+                           auto_rig.ARM_FRONT + auto_rig.ARM_FRONT_EDGE):
                 if name + suffix in by:
                     copy = by[name + suffix]
                     covered = auto_rig.region_shape(ET.parse(auto_rig.ROOT / copy["svg"]).getroot(), copy,
@@ -186,7 +189,27 @@ def test_a_short_sleeve_ends_at_its_cuff(item_rigs):
 
 # items whose leftovers were fixed one by one (docs/outfit-regions.md, 실패 사례): each rule once broke another
 REGRESSIONS = [("top", "top005"), ("top", "top011"), ("top", "top029"), ("top", "top034"),
-               ("setup", "setup018"), ("setup", "setup019"), ("setup", "setup033")]
+               ("setup", "setup011"), ("setup", "setup018"), ("setup", "setup019"), ("setup", "setup033")]
+
+
+def test_a_long_glove_below_a_short_sleeve_goes_with_the_arm(item_rigs):
+    """A long glove under a short puffed sleeve, bare arm between (setup010~014): the sleeve's length stopped at the
+    first gap and the glove stayed at the hip. Below the gap the outfit wrapping both of the arm's edges is the arm
+    again, each outline there whole: the glove and the band at its top go with the arm, the skirt under the glove's
+    edge stays with the torso (a notch of it went with the arm)."""
+    _, rig, _, _ = item_rigs("setup", "setup011")
+    geo = rig.geometry
+    for name in outfit_parts(rig, "setup"):
+        for region, attrs, pts in pieces(rig, name):
+            fill = attrs.get("fill")
+            low = pts[:, 1].min() > geo["arms"]["R"]["elbow"][1] - 5  # below the elbow
+            if fill == "white" and low and pts[:, 0].min() > geo["arms"]["R"]["shoulder"][0] - 5:
+                assert rid(region) == regions.ARM_R, (name, "the right glove")
+            if fill == "white" and low and pts[:, 0].max() < geo["arms"]["L"]["shoulder"][0] + 5:
+                assert rid(region) == regions.ARM_L, (name, "the left glove")
+            if pts[:, 0].min() < geo["arms"]["L"]["shoulder"][0] + 5 < geo["arms"]["R"]["shoulder"][0] - 5 < \
+                    pts[:, 0].max() and pts[:, 1].min() > geo["armpit_y"]:
+                assert rid(region) in (regions.TORSO, regions.SKIRT, 0), (name, fill, "across the body: the skirt")
 
 
 def _outlines_of(pts_path):

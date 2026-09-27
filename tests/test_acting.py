@@ -142,19 +142,28 @@ def test_a_special_item_gestures_its_own_way():
 def test_a_hand_to_the_chin_is_drawn_in_front_of_the_body(item_rigs):
     """The arms are drawn behind the body: the thinking hand, brought up to the chin, went behind it. The body and
     each outfit carry a copy of their screen-right arm pieces (the body's but the arm's root), skinned alike,
-    shown by one track (arm_front_R) only while the arm is up, over the face and hair in the studio's stack; the
-    acting's gesture shows it too."""
+    shown by one track (arm_front_R) only while the arm is up, over the face and hair in the studio's stack but
+    under hats, hoods, glasses and the face's expression (an octopus hat's legs over the shoulders went behind the
+    arm the moment its copies showed); the forearms' over all the upper arms'. The acting's gesture shows it too."""
     import re
     import auto_rig
     _, rig, _, owned = item_rigs("top", "top002")
-    copies = [p for p in rig.parts if p["name"].endswith(auto_rig.ARM_FRONT)]
+    bands = Catalog().bands
+    copies = [p for p in rig.parts if p["name"].endswith((auto_rig.ARM_FRONT, auto_rig.ARM_FRONT_FORE))]
     assert copies and all(rig.opacity_alias[p["name"]] == auto_rig.ARM_FRONT_TRACK for p in copies)
     for p in copies:
-        name = p["name"][: -len(auto_rig.ARM_FRONT)]
+        name = p["name"].split(auto_rig.ARM_FRONT)[0]
+        fore = p["name"].endswith(auto_rig.ARM_FRONT_FORE)
         assert rig.skins[p["name"]] is rig.skins[name] and p["hidden"]
         if p["name"] in owned:
-            assert owned[p["name"]][1] == owned[name][1] + catalog_rig.ARM_FRONT_BAND
-            assert owned[p["name"]][1] > Catalog().bands["faceexpression"]
+            assert owned[p["name"]][1] == catalog_rig.arm_front_band(owned[name][1], int(fore))
+            assert max(bands["face"], bands["front_hair"]) < owned[p["name"]][1] < min(
+                bands["hood"], bands["hat"], bands["faceexpression"], bands["faceitem"])
+    ups = [owned[p["name"]][1] for p in copies if p["name"] in owned and not p["name"].endswith(auto_rig.ARM_FRONT_FORE)]
+    fores = [owned[p["name"]][1] for p in copies if p["name"] in owned and p["name"].endswith(auto_rig.ARM_FRONT_FORE)]
+    assert ups and fores and max(ups) < min(fores)
+    assert catalog_rig.arm_front_band(bands["front_bddeco"], 0) < catalog_rig.arm_front_band(bands["body"], 1)
+    assert catalog_rig.arm_front_band(bands["front_bddeco"], 2) < bands["hood"]
     body = next(p for p in copies if p["name"] == auto_rig.BODY_PART + auto_rig.ARM_FRONT)
     ds = re.findall(r' d="([^"]+)"', (Path(ROOT) / body["svg"]).read_text())
     ys = [float(y) for d in ds for y in re.findall(r"-?[\d.]+ (-?[\d.]+)", d)]
@@ -206,24 +215,45 @@ def test_the_arm_in_front_is_outlined_once_it_moves(item_rigs):
 
 
 def test_the_folded_forearm_covers_the_upper_arms_lines(item_rigs):
-    """A copy is one layer drawing its lines after its fills: the upper arm's seam line showed over the forearm
-    folded up in front of it (the arm looked folded backwards). The copy's pieces are cut at the elbow and the
-    forearm's drawn last."""
+    """A copy in one layer drew its lines after its fills: the upper arm's seam line showed over the forearm
+    folded up in front of it (the arm looked folded backwards); and a short sleeve's copy covered the skin forearm.
+    The copies are cut at the elbow, the forearms' halves drawn over all the upper arms'."""
     import re
     import numpy as np
     import auto_rig
-    _, rig, _, _ = item_rigs("setup", "setup033")
-    copy = next(p for p in rig.parts if p["name"] == "setup" + auto_rig.ARM_FRONT)
+    _, rig, _, owned = item_rigs("setup", "setup033")
     arm = rig.geometry["arms"]["R"]
     s, e = np.asarray(arm["shoulder"], float), np.asarray(arm["elbow"], float)
     along = (e - s) / np.linalg.norm(e - s)
-    past = []  # per piece, in drawing order: does it lie past the elbow (the forearm's)?
-    for d in re.findall(r' d="([^"]+)"', (Path(ROOT) / copy["svg"]).read_text()):
-        pts = np.array([[float(x), float(y)] for x, y in re.findall(r"(-?[\d.]+) (-?[\d.]+)", d)])
-        pts += (copy["x"], copy["y"])
-        past.append(bool(np.median((pts - e) @ along) > 0))
-    assert True in past and False in past
-    assert past == sorted(past)  # the upper arm's pieces (lines too) all before the forearm's
+    for suffix, past in ((auto_rig.ARM_FRONT, False), (auto_rig.ARM_FRONT + auto_rig.ARM_FRONT_FORE, True)):
+        copy = next(p for p in rig.parts if p["name"] == "setup" + suffix)
+        ds = re.findall(r' d="([^"]+)"', (Path(ROOT) / copy["svg"]).read_text())
+        assert ds
+        for d in ds:
+            pts = np.array([[float(x), float(y)] for x, y in re.findall(r"(-?[\d.]+) (-?[\d.]+)", d)])
+            pts += (copy["x"], copy["y"])
+            # (an opaque forearm piece reaches ELBOW_OVERLAP back over the upper arm's: no hairline between them)
+            assert (np.median((pts - e) @ along) > -(auto_rig.ELBOW_OVERLAP + 0.5) * past) == past, suffix
+    names = [p["name"] for p in rig.parts]
+    fore = [names.index(n) for n in names if n.endswith(auto_rig.ARM_FRONT_FORE)]
+    upper = [names.index(n) for n in names if n.endswith(auto_rig.ARM_FRONT)]
+    assert max(fore) < min(upper)  # front to back: every forearm's in front
+    assert owned["setup" + auto_rig.ARM_FRONT + auto_rig.ARM_FRONT_FORE][1] > \
+        owned.get("body" + auto_rig.ARM_FRONT, ("", 0))[1]
+
+
+def test_a_part_over_the_arm_at_rest_stays_over_it_at_rest(item_rigs):
+    """A barbell held in both hands rides neither arm and is drawn over the arm at rest: the copies went over it
+    the moment they showed. Its piece over the arm is copied in place, over the copies, shown only while the arm is
+    at rest (the edge's track)."""
+    import auto_rig
+    _, rig, _, owned = item_rigs("bddeco", "item013")
+    covers = [p for p in rig.parts if p["name"].endswith(auto_rig.ARM_FRONT_COVER)]
+    assert covers
+    for p in covers:
+        assert rig.opacity_alias[p["name"]] == auto_rig.ARM_FRONT_EDGE_TRACK and p["name"] not in rig.skins
+        if p["name"] in owned:
+            assert owned[p["name"]][1] >= catalog_rig.ARM_FRONT_BANDS[2]
 
 
 def test_the_body_breathes_and_leans_with_the_feeling():
