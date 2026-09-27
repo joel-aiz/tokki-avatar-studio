@@ -72,22 +72,23 @@ def test_the_studio_file_assigns_the_known_special_items(catalog):
     assert mt.errors(real, catalog) == []
 
 
-def test_the_cat_moves_its_paws_and_legs_as_the_person_moves_arms_and_legs():
-    """cat: the person's arm and leg swings moved onto spitem003's own paws and legs (cat_*), no person limb
-    tracks; a paw stays within its range, starts and ends at rest; thinking, the paw is raised beside the face."""
+def test_the_cat_turns_its_paws_in_a_little_only_where_that_says_the_feeling():
+    """cat: spitem003's paws keep their drawn shape and only turn in, a little, where that helps (scared: cowering);
+    the arms' meaning is otherwise the other special items' body version; the legs swing as the person's thighs."""
     moved = {}
     for m in all_motions():
         v = mt.variant(m, "cat")
         assert not [b for b in v.bones if b in ARM or b.startswith("prop")], m.name
+        assert v.bones.get("root") == mt.variant(m, "animal").bones.get("root"), m.name
         for b, bm in v.bones.items():
             if not b.startswith("cat_"):
                 continue
             angles = [float(bm.rotate.value(f)) for f in range(m.frames + 1)]
             assert abs(angles[0]) < 0.5 and abs(angles[-1]) < 0.5, (m.name, b)
-            lo, hi = (-mt.CAT_ARM_OUT, mt.CAT_ARM_IN) if b == "cat_arm_R" else (-mt.CAT_ARM_IN, mt.CAT_ARM_OUT)
-            if b.startswith("cat_arm") and m.name != "think":
-                assert lo - 0.01 <= min(angles) and max(angles) <= hi + 0.01, (m.name, b)
-            moved.setdefault(m.name, {})[b] = max(abs(a) for a in angles)
-    assert moved["wave"]["cat_arm_R"] > 100 and moved["think"]["cat_arm_R"] > 130
-    assert {"cat_leg_L", "cat_leg_R"} <= set(moved["hop"])
-    assert "cat_arm_R" not in moved.get("smile", {})
+            if b == "cat_arm_R":  # in only: positive on the right, negative on the left
+                assert 0 <= min(angles) and max(angles) <= mt.CAT_TUCK[m.name] + 0.01, (m.name, b)
+            elif b == "cat_arm_L":
+                assert -mt.CAT_TUCK[m.name] - 0.01 <= min(angles) and max(angles) <= 0, (m.name, b)
+            moved.setdefault(m.name, set()).add(b)
+    assert {n for n, bs in moved.items() if bs & {"cat_arm_R", "cat_arm_L"}} == set(mt.CAT_TUCK) == {"scared"}
+    assert {"cat_leg_L", "cat_leg_R"} <= moved["hop"]

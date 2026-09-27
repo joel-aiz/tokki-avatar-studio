@@ -116,11 +116,9 @@ DEDICATED = {"wave": wave, "surprised": surprised, "scared": scared, "angry": an
              "celebrate": celebrate}
 
 
-CAT_ARM = 0.75        # share of a person's arm swing (upper arm + forearm) a cat's paw turns at its shoulder: one
-                      # joint, a short stubby paw (a waving forearm's 150 degrees would flip it over its head)
-CAT_ARM_OUT = 115.0   # degrees a paw swings out and up at most
-CAT_ARM_IN = 15.0     # degrees a paw swings in at most: the cat's body is drawn behind the head (a paw brought in
-                      # to the chin went behind the face)
+CAT_TUCK = {"scared": 8.0}  # degrees the paws turn in (toward the belly), a little: cowering in fright. Only where
+                            # turning in says the feeling: the others raise the arms out (the round paw bent like a
+                            # sausage), thinking brings a hand to the chin (a paw turned in reads as nothing)
 CAT_LEG = 0.8         # share of a person's thigh swing a cat's leg turns at its hip
 CAT_STEP = 2          # frames between the keys sampled from the person's tracks
 
@@ -135,33 +133,26 @@ def _sampled(values, frames, fn):
     return Track(keys, [LINEAR] * (len(keys) - 1))
 
 
-def cat_think(m):
-    """think's paw: not to the chin (behind the face), raised beside it, a beckoning cat's paw that taps twice."""
-    f, on, off = m.frames, 10, 78
-    return Track([(0, 0), (3, 0), (on + 2, -140), (30, -140), (34, -125), (38, -140), (50, -140), (54, -125),
-                  (58, -140), (off - 4, -140), (f - 2, 0), (f, 0)],
-                 [EASE] * 11)
-
-
 def cat(m):
     """A person's motion for spitem003, a cat with paws and legs of its own (auto_rig.special_limbs: cat_arm_L/R
-    at the shoulders, cat_leg_L/R at the hips): the person's arms and legs moved on them, the paw one joint (the
-    person's upper arm and forearm together, CAT_ARM of it, CAT_ARM_OUT out and up at most, CAT_ARM_IN in), the
-    leg its thigh (CAT_LEG); the body, head and face as the person's. Thinking, the paw is raised beside the face.
-    Only that item has these bones: no other item moves by them."""
-    out = strip_arms(m)
+    at the shoulders, cat_leg_L/R at the hips). The paws keep their drawn shape: they only turn in, a little
+    (CAT_TUCK), where that says the feeling; the arms' meaning is otherwise said with the body as the other special
+    items do (DEDICATED). The legs swing as the person's thighs (CAT_LEG). Only that item has these bones."""
+    base = strip_arms(m)
+    make = DEDICATED.get(m.name)
+    out = make(base) if make else base
     bones = dict(out.bones)
-    for side, sign in (("R", 1.0), ("L", -1.0)):  # (outward: negative on the right, positive on the left)
-        arm = _rotations(m, [f"upperarm_{side}", f"forearm_{side}"])
-        if arm and max(abs(v) for v in arm) > 0.1:
-            lo, hi = (-CAT_ARM_OUT, CAT_ARM_IN) if sign > 0 else (-CAT_ARM_IN, CAT_ARM_OUT)
-            bones[f"cat_arm_{side}"] = BoneMotion(rotate=_sampled(arm, m.frames,
-                                                                  lambda v: max(lo, min(hi, CAT_ARM * v))))
+    for side in ("R", "L"):
         leg = _rotations(m, [f"thigh_{side}"])
         if leg and max(abs(v) for v in leg) > 0.1:
             bones[f"cat_leg_{side}"] = BoneMotion(rotate=_sampled(leg, m.frames, lambda v: CAT_LEG * v))
-    if m.name == "think":
-        bones["cat_arm_R"] = BoneMotion(rotate=cat_think(m))
+    tuck = CAT_TUCK.get(m.name)
+    if tuck and m.face_span:
+        on, off = m.face_span
+        for side, sign in (("R", 1.0), ("L", -1.0)):  # (in: positive on the right, negative on the left)
+            bones[f"cat_arm_{side}"] = BoneMotion(rotate=Track(
+                [(0, 0), (on, sign * tuck), (off, sign * tuck), (min(off + on, m.frames), 0), (m.frames, 0)],
+                [EASE] * 4))
     return dataclasses.replace(out, bones=bones)
 
 
