@@ -44,6 +44,8 @@ def motion_hash(motion):
     """What the fragments of a motion depend on (not its face_span: compose-time only)."""
     data = {"fps": motion.fps, "frames": motion.frames, "bones": motion.bones, "morphs": motion.morphs,
             "opacity": motion.opacity, "tints": motion.tints}
+    if motion.bone_opacity:  # (only a motion type's version has it: the others' hashes stay)
+        data["boneOpacity"] = motion.bone_opacity
     return hashlib.sha1(json.dumps(_plain(data), sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -56,7 +58,10 @@ def motion_tracks(motion):
             "r": track_prop(bm.rotate, 1, lambda v: [v], 0),
             "s": track_prop(bm.scale, 3, lambda v: [v[0], v[1], 100], [100, 100, 100]),
         }
-    return {"fr": motion.fps, "op": motion.frames, "bones": bones}
+    out = {"fr": motion.fps, "op": motion.frames, "bones": bones}
+    if motion.bone_opacity:
+        out["boneOpacity"] = {b: track_prop(t, 1, lambda v: [v], 100) for b, t in motion.bone_opacity.items()}
+    return out
 
 
 def _with_pivot(prop, px, py):

@@ -98,6 +98,9 @@ class Motion:
     # compose() dims eye-covering items over this span; it does not affect the fragments.
     face_span: tuple = None
     check_frames: list = None                  # frames rendered during verification
+    # bone name -> Track of opacity 0..100 for every part on the bone (a motion type's version fades a special
+    # item's own piece: the items' stored fragments stay the same, the tracks file carries it as boneOpacity)
+    bone_opacity: dict = field(default_factory=dict)
 
 
 def translate_m(x, y):

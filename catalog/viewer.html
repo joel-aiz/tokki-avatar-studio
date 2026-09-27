@@ -1182,7 +1182,8 @@
     // accessories' secondary motions (_tracks/_accessory.json): for acc_* bones the motion does not move
     const acc = manifest.accessoryHash ? await loadJson("_tracks/_accessory.json", manifest.accessoryHash) : null;
     if (acc) {
-      const boneOpacity = Object.fromEntries(Object.entries(acc.boneOpacity || {}).filter(([b]) => !(b in tracks.bones)));
+      const boneOpacity = { ...Object.fromEntries(Object.entries(acc.boneOpacity || {}).filter(([b]) => !(b in tracks.bones))),
+                            ...(tracks.boneOpacity || {}) };  // (a motion type's own: motion_types.cat)
       tracks = { ...tracks, bones: { ...acc.bones, ...tracks.bones }, boneOpacity };
     }
     const loaded = await Promise.all(items.map(async ([slot, item]) => {
