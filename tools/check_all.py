@@ -159,7 +159,7 @@ def run_arm(run, quick, workers, progress):
     import arm_front_check as afc
     from catalog_model import Catalog
     catalog = Catalog()
-    specs = afc.without_arm(afc.QUICK if quick else [f"{s}/{i['id']}" for s in afc.SLOTS for i in catalog.slots[s]["items"]])
+    specs = afc.QUICK if quick else [f"{s}/{i['id']}" for s in afc.SLOTS for i in catalog.slots[s]["items"]]
     done = 0
     with ProcessPoolExecutor(workers, initializer=afc._worker_init) as pool:
         jobs = {pool.submit(afc.rest_check, spec): spec for spec in specs}

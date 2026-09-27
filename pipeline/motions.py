@@ -625,20 +625,6 @@ def think(fps=30, frames=90):
     return m
 
 
-def think_hold(fps=30, frames=90):
-    """think for a hand holding something big (a barbell in both hands, a bat, a doll hugged: the items of
-    catalog/motion_swaps.json): the hand brought to the chin carried it across the face or tore it apart, so the arm
-    stays down; the head and the body ponder as in think, the head not resting on a hand."""
-    m = think(fps, frames)
-    m.name = "think_hold"
-    for bone in ("upperarm_R", "forearm_R"):
-        m.bones.pop(bone, None)
-    for track in (ARM_FRONT_TRACK, ARM_FRONT_LINE_TRACK, ARM_FRONT_EDGE_TRACK):
-        m.opacity.pop(track, None)
-    m.bones["head"] = BoneMotion(rotate=m.bones["head"].rotate)  # (no hand under the chin to lean down onto)
-    return m
-
-
 def envelope(on, off, ramp=8):
     """0 before `on`, eases up to 1 over `ramp` frames, back down to 0 by `off`."""
     def env(t):
@@ -1104,5 +1090,52 @@ def celebrate(fps=30, frames=90):
     return m
 
 
-ALL = [idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think, think_hold,
-       wink, shy, love, bored, dizzy, sulky, tease, celebrate]  # every motion build.py exports
+HELD_R, HELD_LR = "held_R", "held_LR"  # auto_rig.held_items: what the hands hold, away while they move
+HELD_FADE = 4        # frames the held item takes to go (as the arm starts) and come back (as it settles)
+HELD_GESTURE = 10.0  # degrees an arm bone must turn for the motion to be a gesture of the hands (the idle sway,
+                     # 2.5, is not: the held items stayed)
+HELD_STILL = 0.5     # degrees from rest a gesturing arm bone has left it (the item starts to go)
+
+
+def _moving(m, sides):
+    """(first frame a gesturing arm bone of `sides` has left rest, the frame it is back after the last) or None."""
+    tracks = [m.bones[f"{bone}_{side}"].rotate for side in sides for bone in ("upperarm", "forearm")
+              if m.bones.get(f"{bone}_{side}") and m.bones[f"{bone}_{side}"].rotate is not None]
+    gesturing = [t for t in tracks if max(abs(float(t.value(f))) for f in range(m.frames + 1)) > HELD_GESTURE]
+    frames = [f for f in range(m.frames + 1) if any(abs(float(t.value(f))) > HELD_STILL for t in gesturing)]
+    return (frames[0], min(frames[-1] + 1, m.frames)) if frames else None
+
+
+def with_held(m):
+    """The motion with the held items' tracks: an item held in the screen-right hand (a bat, a hugged doll: HELD_R)
+    or in both (a barbell: HELD_LR) goes while those arms move and is back when they are at rest, fading over
+    HELD_FADE frames (it rode the hand across the face to the chin, or tore apart between the hands). Every motion
+    has them, so a new motion follows the rule by itself."""
+    for track, sides in ((HELD_R, "R"), (HELD_LR, "LR")):
+        span = _moving(m, sides)
+        if span is None:
+            continue
+        a, b = span
+        gone, back = min(a + HELD_FADE, (a + b) // 2), max(b - HELD_FADE, (a + b) // 2)
+        keys = [(0, 100), (a, 100), (gone, 0), (back, 0), (b, 100), (m.frames, 100)]
+        clean = []
+        for t, v in keys:
+            if clean and clean[-1][0] >= t:
+                clean[-1] = (clean[-1][0], v) if clean[-1][0] == t else clean[-1]
+                continue
+            clean.append((t, v))
+        m.opacity[track] = Track(clean, [LINEAR] * (len(clean) - 1))
+    return m
+
+
+def _held(make):
+    def made(*args, **kwargs):
+        return with_held(make(*args, **kwargs))
+    made.__name__, made.__doc__ = make.__name__, make.__doc__
+    return made
+
+
+ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
+                                wink, shy, love, bored, dizzy, sulky, tease, celebrate)]  # every motion build.py exports
+for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
+    globals()[_make.__name__] = _make

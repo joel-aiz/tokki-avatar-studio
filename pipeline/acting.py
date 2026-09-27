@@ -564,7 +564,7 @@ class Performance:
     marks: list = field(default_factory=list)  # [(start s, mark name)]: comic marks (MARK_CLIPS)
     alive: list = field(default_factory=list)  # [(channel, amplitude, periods, phases, lifted)]: ALIVE drifts
 
-    def bodies(self, fps=FPS, motion_type="human", swaps=None):
+    def bodies(self, fps=FPS, motion_type="human"):
         """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body"),
         the gestures' arm and body tracks (and their effects: the confetti) and the comic marks' tracks, sampled
         from their motions (a special item's version of the gestures); OPACITY: {part: 0..100} of the marks' and
@@ -606,8 +606,7 @@ class Performance:
                         shown = out[k].setdefault(OPACITY, {})
                         shown[part] = max(shown.get(part, 0.0), float(m.opacity[part].value(f)))
         for start, name in self.gestures:
-            # (swaps: motion_types.swaps_of_selection, a hand holding something big thinks without it)
-            m = motion_types.variant(EXPRESSIONS_MOTION((swaps or {}).get(name, name)), motion_type)
+            m = motion_types.variant(EXPRESSIONS_MOTION(name), motion_type)
             k0 = int(round(start * fps))
             for bone, bm in m.bones.items():
                 if not (GESTURE_BONE.match(bone) or GESTURE_EFFECT.match(bone)):
@@ -823,7 +822,7 @@ GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", 
                  "hop": ("야호", "신난다", "신나!"),
                  "celebrate": ("축하", "만세", "생일", "우승")}
 # a gesture's effects (not bones of the body): replayed with it, the parts shown as the motion shows them
-GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$")  # (the arm drawn in front of the body: think)
+GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$|held_(R|LR)$")  # (the arm drawn in front: think; what the hand holds, gone while it gestures: motions.with_held)
 # a gesture whose body is a feeling: this much of the feeling's face is added while its motion's face is on
 # (arms up under the confetti with a calm face read as two things)
 GESTURE_FACES = {"celebrate": ("joy", 0.3)}
@@ -1228,11 +1227,10 @@ def perform(script):
     return Performance(duration, layers, beats, gestures, lines, marks, alive)
 
 
-def performance_motion(script, name="acting", fps=FPS, motion_type="human", swaps=None):
+def performance_motion(script, name="acting", fps=FPS, motion_type="human"):
     """(Motion, Performance) of a script: every frame the pose the actor holds then, and the body's breath,
-    lean and gestures (a special item's motion type: its versions of the gestures, no arms; swaps: the gestures
-    played in place of others, motion_types.swaps_of_selection)."""
+    lean and gestures (a special item's motion type: its versions of the gestures, no arms)."""
     import motion_types
     perf = perform(script)
-    m = fc.pose_motion(perf.poses(fps), name=name, fps=fps, bodies=perf.bodies(fps, motion_type, swaps))
+    m = fc.pose_motion(perf.poses(fps), name=name, fps=fps, bodies=perf.bodies(fps, motion_type))
     return (m if motion_type == "human" else motion_types.strip_arms(m)), perf

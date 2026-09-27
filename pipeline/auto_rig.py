@@ -429,7 +429,47 @@ def arm_front_lines(part, root, arm, outs):
     return tuple(written)
 
 
-def arm_front_copies(parts, skins, ordered, report, geo, bones):
+HELD_COVER = 0.5  # share of the screen-right hand (a disk of the arm's radius) a part riding it covers below which
+                  # the item is held in the hand, not worn (a glove covers all of it; a barbell, a bat, a hugged doll,
+                  # a honey dipper 0-7%)
+
+
+def held_items(parts, masks, skins, geo, bones):
+    """{part: motions.HELD_R / HELD_LR} of every part of the items held in the screen-right hand: they go while
+    the hands gesture (motions.with_held; carried to the chin a bat crossed the face, a doll held in both arms tore
+    apart). Held in both hands (a part riding each forearm: a barbell, a honey pot and its dipper): HELD_LR, gone
+    while either arm moves. Worn (a glove) or held in the other hand only: not held."""
+    from motions import HELD_LR, HELD_R
+    parent = {b.name: b.parent for b in bones}
+
+    def side_of(bone):
+        while bone:
+            if bone in ("forearm_R", "forearm_L"):
+                return bone[-1]
+            bone = parent.get(bone)
+        return None
+    arm = geo["arms"]["R"]
+    H, W = next(iter(masks.values())).shape
+    yy, xx = np.mgrid[:H, :W]
+    hand = np.hypot(xx - arm["hand"][0], yy - arm["hand"][1]) < arm["radius"]
+    items = {}
+    for name, part in parts.items():
+        if name in skins or not part.get("item") or part.get("slot") in (None, "base"):
+            continue
+        side = side_of(part.get("bone"))
+        if side:
+            items.setdefault((part.get("slot"), part["item"]), {}).setdefault(side, []).append(name)
+    out = {}
+    for (slot, item), sides in items.items():
+        held = [n for n in sides.get("R", []) if (masks[n] & hand).sum() < HELD_COVER * hand.sum()]
+        if not held:
+            continue
+        track = HELD_LR if "L" in sides else HELD_R
+        out.update({n: track for n, p in parts.items() if p.get("slot") == slot and p.get("item") == item})
+    return out
+
+
+def arm_front_copies(parts, skins, ordered, report, geo, bones, held=()):
     """The arms are drawn behind the body: a hand brought in front of it (to the chin, motions.think) went behind
     it. Each part cut into regions (the body, the outfits) gets a copy of its screen-right arm pieces
     (splitting: data-region ARM_R), skinned as it is; each part riding the screen-right forearm whole (a glove,
@@ -457,6 +497,8 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones):
     cover_arm = _grown(skin_arm, ARM_FRONT_SLEEVE_SIDE) if skin_arm is not None else None
     for name in [p["name"] for p in ordered if p["name"] in parts]:
         part = parts[name]
+        if name in held:  # (gone while the hand gestures: held_items)
+            continue
         if name not in skins and on_forearm(part.get("bone")):  # rigid on the hand: the whole of it
             suffix = ARM_FRONT + ARM_FRONT_FORE
             copy = {**part, "name": name + suffix, "id": str(part.get("id", name)) + suffix, "hidden": True,
@@ -467,7 +509,7 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones):
             continue
         if name not in skins and cover_arm is not None and body_band is not None \
                 and body_band < (part.get("band") or 0) < ARM_FRONT_COVER_UNDER:
-            # a part over the arm at rest, not riding it (a barbell in both hands): the copies went over it the
+            # a part over the arm at rest, not riding it (a bag's strap across the body): the copies went over it the
             # moment they showed. Its piece over the arm stays in place over them while the arm is at rest
             tree = ET.parse(ROOT / part["svg"])
             if clipped_copy(tree, part, cover_arm, arm_pieces=False, whole_arm=True):
@@ -756,7 +798,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
 
     ordered = [dict(parts[p["name"]]) for p in scene["parts"]]  # keep front-to-back order
     morph_targets, fixed_opacity = {}, set()
-    arm_front = arm_front_copies(parts, skins, ordered, report, geo, bones)
+    held = held_items(parts, masks, skins, geo, bones)
+    arm_front = arm_front_copies(parts, skins, ordered, report, geo, bones, held)
     drawn_eyes = "eye" in parts  # eye whites drawn; else pupils only (인상 3)
     if drawn_eyes or "eye_pupil" in parts:
         pupil = parts.get("eye_pupil")
@@ -953,6 +996,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     rig.report = report
     rig.morph_targets.update(morph_targets)
     rig.fixed_opacity = fixed_opacity
+    for name, track in held.items():  # what the hand holds, gone while the hands gesture (motions.with_held)
+        rig.opacity_alias.setdefault(name, track)
     for name in arm_front:  # the copies of the arm drawn in front: shown by one track for all of them
         rig.opacity_alias[name] = ARM_FRONT_LINE_TRACK if name.endswith(ARM_FRONT_LINE) else \
             ARM_FRONT_EDGE_TRACK if name.endswith((ARM_FRONT_EDGE, ARM_FRONT_COVER)) else ARM_FRONT_TRACK

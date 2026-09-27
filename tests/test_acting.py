@@ -243,17 +243,42 @@ def test_the_folded_forearm_covers_the_upper_arms_lines(item_rigs):
 
 
 def test_a_part_over_the_arm_at_rest_stays_over_it_at_rest(item_rigs):
-    """A barbell held in both hands rides neither arm and is drawn over the arm at rest: the copies went over it
-    the moment they showed. Its piece over the arm is copied in place, over the copies, shown only while the arm is
-    at rest (the edge's track)."""
+    """Another item's part over the arm at rest, riding neither arm (a bag's strap across the body; a barbell held
+    in both hands was one before it went while the hands gesture): the copies went over it the moment they showed.
+    Its piece over the arm is copied in place, over the copies, shown only while the arm is at rest (the edge's
+    track)."""
     import auto_rig
-    _, rig, _, owned = item_rigs("bddeco", "item013")
+    _, rig, _, owned = item_rigs("bditem", "backitem006")
     covers = [p for p in rig.parts if p["name"].endswith(auto_rig.ARM_FRONT_COVER)]
     assert covers
     for p in covers:
         assert rig.opacity_alias[p["name"]] == auto_rig.ARM_FRONT_EDGE_TRACK and p["name"] not in rig.skins
         if p["name"] in owned:
             assert owned[p["name"]][1] >= catalog_rig.ARM_FRONT_BANDS[2]
+
+
+@pytest.mark.parametrize("item, track", [("item013", "held_LR"), ("item021", "held_R"), ("Item031", "held_R"),
+                                         ("Item032", "held_LR"), ("item019", None), ("item002", None), ("item005", None)])
+def test_what_the_hand_holds_goes_while_the_hands_gesture(item_rigs, item, track):
+    """An item held in the screen-right hand (covering little of it: a barbell, a bat, a hugged doll, a honey
+    dipper) goes, all of it, while the hands gesture and is back at rest (carried to the chin a bat crossed the
+    face, a doll tore apart); held in both hands it goes while either arm moves. A glove (covering the hand) and an
+    item in the other hand only stay."""
+    import motions as motion_defs
+    _, rig, _, owned = item_rigs("bddeco", item)
+    mine = [p["name"] for p in rig.parts if p["name"] in owned and not p.get("armFront")]
+    assert mine and {rig.opacity_alias.get(n) for n in mine} == {track}
+    if track:
+        assert not [p for p in rig.parts if p.get("armFront") and p["name"].split("~")[0] in mine]  # no copies
+        think, wave, idle = motion_defs.think(), motion_defs.wave(), motion_defs.idle()
+        for m in (think, wave):
+            seen = [float(m.opacity[track].value(f)) for f in range(m.frames + 1)]
+            assert seen[0] == seen[-1] == 100 and min(seen) == 0
+            assert all(abs(b - a) <= 100 / motion_defs.HELD_FADE + 1e-6 for a, b in zip(seen, seen[1:]))  # faded
+        assert track not in idle.opacity  # (the idle sway is no gesture)
+        perf = acting.perform({"lines": [{"speaker": "bot", "text": "[턱괴기] 음, 어떻게 하지?"}]})
+        frame = int((perf.gestures[0][0] + 1.5) * acting.FPS)
+        assert perf.bodies()[frame][acting.OPACITY][track] == 0
 
 
 def test_a_glove_stays_over_the_rest_only_pieces(item_rigs):

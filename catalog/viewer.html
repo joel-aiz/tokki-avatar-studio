@@ -1164,16 +1164,7 @@
     return t && t !== "human" && mt.types?.[t] ? { type: t, item, assigned: true }
       : { type: mt.default || "tub", item, assigned: false };
   }
-  // a hand holding something big plays another motion in place of one (motion_types.swaps_of_selection:
-  // catalog/motion_swaps.json, e.g. think -> think_hold)
-  function swappedMotion(sel, motionName) {
-    const swaps = manifest?.motionSwaps || {};
-    let out = motionName;
-    for (const [, item] of selectedItems(sel)) out = swaps[item]?.[motionName] || out;
-    return out;
-  }
   async function composeMotion(sel, motionName) {
-    motionName = swappedMotion(sel, motionName);
     const r = resolveAvatar(sel);
     const visible = new Map();  // "slot/item" -> visible layerKeys
     for (const p of r.parts) {

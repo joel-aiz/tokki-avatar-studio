@@ -11,7 +11,7 @@ from rig_model import BoneMotion, Motion, Track
 FACE_SPANS = {
     "idle": None, "talk": (0, 90), "wave": (12, 48), "smile": (10, 50), "hop": (8, 46), "angry": (8, 50),
     "cry": (8, 110), "tired": (10, 80), "nervous": (8, 50), "scared": (6, 50), "surprised": (4, 46),
-    "think": (10, 78), "think_hold": (10, 78), "wink": (6, 46), "shy": (8, 50), "love": (6, 50), "bored": (10, 80),
+    "think": (10, 78), "wink": (6, 46), "shy": (8, 50), "love": (6, 50), "bored": (10, 80),
     "dizzy": (6, 84), "sulky": (10, 78), "tease": (8, 50), "celebrate": (8, 76),
 }
 
@@ -214,7 +214,8 @@ def test_accessory_parts_ride_on_their_own_bones(item_rigs):
                 "acc_float" if k.startswith("drip") else \
                 f"acc_antenna_{k.split('_')[1]}" if k.startswith("signal") else parent  # shapes drawn around a kind ride on it
             assert rig.bones[f"acc_{k}"].parent.startswith(want), (item, k, rig.bones[f"acc_{k}"].parent)
-        moving = {n for n in owned if rig.report[n]["role"] == "accessory"}
+        moving = {n for n in owned if rig.report[n]["role"] == "accessory"
+                  and not str(rig.opacity_alias.get(n, "")).startswith("held_")}  # (a held item goes: auto_rig.held_items)
         assert changed(item_rigs, slot, item, motion_defs.wave()) & moving == set(), item  # one piece each: no fragments
 
 

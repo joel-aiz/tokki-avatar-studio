@@ -66,7 +66,7 @@ RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged"
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2
-FORMAT = 25  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart; 23: the copy's forearm drawn over its upper arm; 24: the copies under hats and glasses, forearms over all upper arms, covers kept at rest; long gloves, sleeve bands and underlays cut anew; 25: a held item's copy over the rest-only pieces
+FORMAT = 26  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart; 23: the copy's forearm drawn over its upper arm; 24: the copies under hats and glasses, forearms over all upper arms, covers kept at rest; long gloves, sleeve bands and underlays cut anew; 25: a held item's copy over the rest-only pieces; 26: what the hand holds goes while the hands gesture
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 # faces the effects are fitted to (인상 1-4): a face with lids and brows drawn in (002, 004) moves them too;
 # a face drawn with pupils only (003) gets its effects around eyes that are not drawn
@@ -93,8 +93,8 @@ EFFECT_BANDS = {
 # (band // ARM_FRONT_STEP), the forearms' over all the upper arms': over the face and the hair, under the hats,
 # hoods, glasses, the face's expression and a costume over the body, as they are at rest (at +600, over them all,
 # an octopus hat's legs or a ramen bowl over the shoulders went behind the arm the moment its copies showed)
-# The pieces shown only while the arm is at rest over them all: another item's over the arm (a barbell in both
-# hands, auto_rig ARM_FRONT_COVER), an outfit's edge over the arm (ARM_FRONT_EDGE: under the forearms' copies a tiered
+# The pieces shown only while the arm is at rest over them all: another item's over the arm (a bag's strap across
+# the body, auto_rig ARM_FRONT_COVER), an outfit's edge over the arm (ARM_FRONT_EDGE: under the forearms' copies a tiered
 # dress's hem over the forearm went behind it the moment the copies showed).
 # What the hand holds whole (a glove) over those too: at rest a glove covered a sweater's seam line, and the
 # sweater's rest-only edge came over the glove as the copies showed.
@@ -529,7 +529,6 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
     fade: dim eye-covering face items over the motion's face span.
     Returns (lottie or None, missing: items not current for the motion, or "_tracks/<motion>")."""
     manifest = manifest or load_manifest()
-    motion_name = motion_types.swapped(catalog, selection, motion_name)  # (a hand holding something big)
     # a special item moves by its motion type: that version's bone tracks (the items are the same)
     motion_type, _, _ = motion_types.type_of_selection(catalog, selection)
     path = variant_tracks_path(motion_name, motion_type)

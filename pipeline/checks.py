@@ -242,12 +242,10 @@ def arm_issues(catalog, selection):
 def check_motions(selection, motions=None, progress=None):
     """{"kind": "motions", "checked", "missing", "issues"} of a combination's stored motions."""
     import catalog_rig
-    import motion_types
     from catalog_model import Catalog
     catalog = Catalog()
     manifest = catalog_rig.load_manifest()
-    names = motions or [n for n in manifest.get("motions", {}) if n != "think_hold" or
-                        motion_types.swapped(catalog, selection, "think") == "think_hold"]
+    names = motions or list(manifest.get("motions", {}))
     rest_lottie, _ = catalog_rig.compose(catalog, selection, "idle", manifest)
     rest = render(rest_lottie, [0])[0] if rest_lottie else None
     checked, missing, issues = [], [], []
@@ -280,8 +278,7 @@ def check_acting(selection, script, progress=None):
     if progress:
         progress(0, 3, "연기 만들기")
     mtype, _, _ = motion_types.type_of_selection(catalog, selection)
-    motion, perf = acting.performance_motion(script, motion_type=mtype,
-                                             swaps=motion_types.swaps_of_selection(catalog, selection))
+    motion, perf = acting.performance_motion(script, motion_type=mtype)
     lottie = _live(catalog, selection, motion)
     if progress:
         progress(1, 3, f"{lottie['op']}프레임 그리기")
