@@ -625,6 +625,20 @@ def think(fps=30, frames=90):
     return m
 
 
+def think_hold(fps=30, frames=90):
+    """think for a hand holding something big (a barbell in both hands, a bat, a doll hugged: the items of
+    catalog/motion_swaps.json): the hand brought to the chin carried it across the face or tore it apart, so the arm
+    stays down; the head and the body ponder as in think, the head not resting on a hand."""
+    m = think(fps, frames)
+    m.name = "think_hold"
+    for bone in ("upperarm_R", "forearm_R"):
+        m.bones.pop(bone, None)
+    for track in (ARM_FRONT_TRACK, ARM_FRONT_LINE_TRACK, ARM_FRONT_EDGE_TRACK):
+        m.opacity.pop(track, None)
+    m.bones["head"] = BoneMotion(rotate=m.bones["head"].rotate)  # (no hand under the chin to lean down onto)
+    return m
+
+
 def envelope(on, off, ramp=8):
     """0 before `on`, eases up to 1 over `ramp` frames, back down to 0 by `off`."""
     def env(t):
@@ -1090,5 +1104,5 @@ def celebrate(fps=30, frames=90):
     return m
 
 
-ALL = [idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
+ALL = [idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think, think_hold,
        wink, shy, love, bored, dizzy, sulky, tease, celebrate]  # every motion build.py exports

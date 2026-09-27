@@ -70,3 +70,27 @@ def test_the_studio_file_assigns_the_known_special_items(catalog):
     real = mt.load(Path(__file__).resolve().parent.parent / "catalog" / "motion_types.json")
     assert real == {"spitem001": "tub", "spitem002": "tub", "spitem003": "animal"}
     assert mt.errors(real, catalog) == []
+
+
+def test_a_hand_holding_something_big_thinks_without_it(catalog):
+    """Brought to the chin, a barbell held in both hands stood up by the head, a bat crossed the neck, a hugged doll
+    tore apart: those items play think_hold for think, the arm left down, the head and the body pondering alike."""
+    swaps = mt.load_swaps()
+    for item in ("item013", "item021", "Item031"):
+        assert swaps[item] == {"think": "think_hold"}
+        assert catalog.item("bddeco", item)
+    sel = {"faceexpression": "faceexpression001-01", "bddeco": "item013"}
+    assert mt.swapped(catalog, sel, "think") == "think_hold" and mt.swapped(catalog, sel, "wave") == "wave"
+    assert mt.swapped(catalog, {**sel, "bddeco": "Item032"}, "think") == "think"  # a honey dipper to the chin
+    think, hold = motion_defs.think(), motion_defs.think_hold()
+    assert not {"upperarm_R", "forearm_R"} & set(hold.bones)
+    assert not [t for t in hold.opacity if t.startswith("arm_front")]
+    assert hold.frames == think.frames and hold.face_span == think.face_span
+    assert [float(hold.bones["head"].rotate.value(f)) for f in (0, 45)] == \
+        [float(think.bones["head"].rotate.value(f)) for f in (0, 45)]
+    import acting
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[턱괴기] 음, 어떻게 하지?"}]})
+    frame = int((perf.gestures[0][0] + 1.5) * acting.FPS)
+    held = perf.bodies(swaps={"think": "think_hold"})[frame]
+    assert "forearm_R" not in held and not held.get(acting.OPACITY, {}).get("arm_front_R")
+    assert "forearm_R" in perf.bodies()[frame]

@@ -11,7 +11,7 @@ from rig_model import BoneMotion, Motion, Track
 FACE_SPANS = {
     "idle": None, "talk": (0, 90), "wave": (12, 48), "smile": (10, 50), "hop": (8, 46), "angry": (8, 50),
     "cry": (8, 110), "tired": (10, 80), "nervous": (8, 50), "scared": (6, 50), "surprised": (4, 46),
-    "think": (10, 78), "wink": (6, 46), "shy": (8, 50), "love": (6, 50), "bored": (10, 80),
+    "think": (10, 78), "think_hold": (10, 78), "wink": (6, 46), "shy": (8, 50), "love": (6, 50), "bored": (10, 80),
     "dizzy": (6, 84), "sulky": (10, 78), "tease": (8, 50), "celebrate": (8, 76),
 }
 

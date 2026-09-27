@@ -154,6 +154,30 @@ def errors(config, catalog):
     return msgs
 
 
+MOTION_SWAPS = Path(os.environ.get("AVATAR_MOTION_SWAPS") or ROOT / "catalog" / "motion_swaps.json")
+
+
+def load_swaps(path=None):
+    """{item: {motion: the motion played in its place}} (catalog/motion_swaps.json): a hand holding something big
+    (a barbell in both hands, a bat, a doll hugged) thinks without bringing it to the chin (motions.think_hold)."""
+    path = Path(path or MOTION_SWAPS)
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def swaps_of_selection(catalog, selection, config=None):
+    """{motion: its stand-in} for the items a combination wears (the viewer does the same in JS)."""
+    config = load_swaps() if config is None else config
+    out = {}
+    for _, item in catalog.selected_items(selection):
+        out.update(config.get(item, {}))
+    return out
+
+
+def swapped(catalog, selection, motion_name, config=None):
+    """The motion a combination plays for motion_name."""
+    return swaps_of_selection(catalog, selection, config).get(motion_name, motion_name)
+
+
 def type_of_selection(catalog, selection, config=None):
     """(motion type, special item or None, assigned in the file?) of a combination."""
     item = catalog.selected(SPITEM_SLOT, selection)

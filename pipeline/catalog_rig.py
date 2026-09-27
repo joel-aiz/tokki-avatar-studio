@@ -525,6 +525,7 @@ def compose(catalog, selection, motion_name, manifest=None, fade=True):
     fade: dim eye-covering face items over the motion's face span.
     Returns (lottie or None, missing: items not current for the motion, or "_tracks/<motion>")."""
     manifest = manifest or load_manifest()
+    motion_name = motion_types.swapped(catalog, selection, motion_name)  # (a hand holding something big)
     # a special item moves by its motion type: that version's bone tracks (the items are the same)
     motion_type, _, _ = motion_types.type_of_selection(catalog, selection)
     path = variant_tracks_path(motion_name, motion_type)

@@ -208,7 +208,8 @@ def perform(body):
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         mtype, _, _ = motion_types.type_of_selection(catalog, selection)  # a special item gestures its own way
-        motion, perf = acting.performance_motion(script, motion_type=mtype)
+        motion, perf = acting.performance_motion(script, motion_type=mtype,  # (and a hand holding something big)
+                                                 swaps=motion_types.swaps_of_selection(catalog, selection))
         lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"],
                                                    acting_state["rigs"])
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
@@ -379,6 +380,7 @@ class Handler(SimpleHTTPRequestHandler):
             manifest["motionsNow"] = list(manifest["motions"])
             manifest["sharedRigs"] = catalog_rig.shared_rigs(Catalog())  # a face's colorings share one rig
             manifest["motionTypes"] = motion_types_info()  # read each time: the studio changes it
+            manifest["motionSwaps"] = motion_types.load_swaps()  # (motions.think_hold)
             return self.send_json(manifest)
         if path == "/api/jobs":
             with lock:

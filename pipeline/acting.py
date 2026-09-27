@@ -562,7 +562,7 @@ class Performance:
     marks: list = field(default_factory=list)  # [(start s, mark name)]: comic marks (MARK_CLIPS)
     alive: list = field(default_factory=list)  # [(channel, amplitude, periods, phases, lifted)]: ALIVE drifts
 
-    def bodies(self, fps=FPS, motion_type="human"):
+    def bodies(self, fps=FPS, motion_type="human", swaps=None):
         """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body"),
         the gestures' arm and body tracks (and their effects: the confetti) and the comic marks' tracks, sampled
         from their motions (a special item's version of the gestures); OPACITY: {part: 0..100} of the marks' and
@@ -604,7 +604,8 @@ class Performance:
                         shown = out[k].setdefault(OPACITY, {})
                         shown[part] = max(shown.get(part, 0.0), float(m.opacity[part].value(f)))
         for start, name in self.gestures:
-            m = motion_types.variant(EXPRESSIONS_MOTION(name), motion_type)
+            # (swaps: motion_types.swaps_of_selection, a hand holding something big thinks without it)
+            m = motion_types.variant(EXPRESSIONS_MOTION((swaps or {}).get(name, name)), motion_type)
             k0 = int(round(start * fps))
             for bone, bm in m.bones.items():
                 if not (GESTURE_BONE.match(bone) or GESTURE_EFFECT.match(bone)):
@@ -1225,10 +1226,11 @@ def perform(script):
     return Performance(duration, layers, beats, gestures, lines, marks, alive)
 
 
-def performance_motion(script, name="acting", fps=FPS, motion_type="human"):
+def performance_motion(script, name="acting", fps=FPS, motion_type="human", swaps=None):
     """(Motion, Performance) of a script: every frame the pose the actor holds then, and the body's breath,
-    lean and gestures (a special item's motion type: its versions of the gestures, no arms)."""
+    lean and gestures (a special item's motion type: its versions of the gestures, no arms; swaps: the gestures
+    played in place of others, motion_types.swaps_of_selection)."""
     import motion_types
     perf = perform(script)
-    m = fc.pose_motion(perf.poses(fps), name=name, fps=fps, bodies=perf.bodies(fps, motion_type))
+    m = fc.pose_motion(perf.poses(fps), name=name, fps=fps, bodies=perf.bodies(fps, motion_type, swaps))
     return (m if motion_type == "human" else motion_types.strip_arms(m)), perf
