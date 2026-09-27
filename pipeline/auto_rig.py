@@ -460,7 +460,7 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones):
         if name not in skins and on_forearm(part.get("bone")):  # rigid on the hand: the whole of it
             suffix = ARM_FRONT + ARM_FRONT_FORE
             copy = {**part, "name": name + suffix, "id": str(part.get("id", name)) + suffix, "hidden": True,
-                    "armFront": True}
+                    "armFront": True, "armHeld": True}  # (over the rest-only pieces: catalog_rig.arm_front_band)
             parts[copy["name"]] = copy
             report[copy["name"]] = {**report.get(name, {}), "role": "arm_front"}
             fores.append(copy)

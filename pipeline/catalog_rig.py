@@ -66,7 +66,7 @@ RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged"
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2
-FORMAT = 24  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart; 23: the copy's forearm drawn over its upper arm; 24: the copies under hats and glasses, forearms over all upper arms, covers kept at rest; long gloves, sleeve bands and underlays cut anew
+FORMAT = 25  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart; 23: the copy's forearm drawn over its upper arm; 24: the copies under hats and glasses, forearms over all upper arms, covers kept at rest; long gloves, sleeve bands and underlays cut anew; 25: a held item's copy over the rest-only pieces
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 # faces the effects are fitted to (인상 1-4): a face with lids and brows drawn in (002, 004) moves them too;
 # a face drawn with pupils only (003) gets its effects around eyes that are not drawn
@@ -96,8 +96,10 @@ EFFECT_BANDS = {
 # The pieces shown only while the arm is at rest over them all: another item's over the arm (a barbell in both
 # hands, auto_rig ARM_FRONT_COVER), an outfit's edge over the arm (ARM_FRONT_EDGE: under the forearms' copies a tiered
 # dress's hem over the forearm went behind it the moment the copies showed).
-ARM_FRONT_BANDS = (586, 606, 626)  # upper arm, forearm, cover
-ARM_FRONT_STEPS = (25, 25, 200)
+# What the hand holds whole (a glove) over those too: at rest a glove covered a sweater's seam line, and the
+# sweater's rest-only edge came over the glove as the copies showed.
+ARM_FRONT_BANDS = (586, 606, 626, 629)  # upper arm, forearm, at rest, held
+ARM_FRONT_STEPS = (25, 25, 200, 1000)
 AT_REST = (ARM_FRONT_COVER, ARM_FRONT_EDGE)
 
 
@@ -317,11 +319,13 @@ def item_rig(catalog, slot, item, head_box):
     scene = json.loads(scene_path.read_text())
     rig, canvas = build_rig(scene_path)
     owned = owned_parts(rig, slot, item)
+    held = {p["name"] for p in rig.parts if p.get("armHeld")}
     for name, (layer_key, band) in list(owned.items()):
         if band is None:
             owned[name] = (layer_key, catalog.bands.get(layer_key, 0))
         if ARM_FRONT in name:  # the arm's copy (and its outline) in front: over the face and the hair
-            owned[name] = (owned[name][0], arm_front_band(owned[name][1], 2 if name.endswith(AT_REST) else
+            owned[name] = (owned[name][0], arm_front_band(owned[name][1], 3 if name in held else
+                                                          2 if name.endswith(AT_REST) else
                                                           1 if ARM_FRONT_FORE in name else 0))
     return scene, rig, canvas, owned
 

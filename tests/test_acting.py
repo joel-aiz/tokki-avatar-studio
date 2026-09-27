@@ -256,6 +256,30 @@ def test_a_part_over_the_arm_at_rest_stays_over_it_at_rest(item_rigs):
             assert owned[p["name"]][1] >= catalog_rig.ARM_FRONT_BANDS[2]
 
 
+def test_a_glove_stays_over_the_rest_only_pieces(item_rigs):
+    """What the hand holds whole (a glove) is drawn over every copy and the rest-only pieces: at rest it covered a
+    sweater's seam line, and the sweater's rest-only edge came over it as the copies showed."""
+    import auto_rig
+    _, rig, _, owned = item_rigs("bddeco", "item019")
+    held = [p["name"] for p in rig.parts if p.get("armHeld")]
+    assert held and all(owned[n][1] >= catalog_rig.ARM_FRONT_BANDS[3] for n in held if n in owned)
+    bands = Catalog().bands
+    at_rest = max(catalog_rig.arm_front_band(bands[k], 2) for k in ("top", "setup", "front_bddeco", "front_bditem"))
+    assert at_rest < catalog_rig.ARM_FRONT_BANDS[3] < bands["hood"]
+    assert all(n.endswith(auto_rig.ARM_FRONT_FORE) for n in held)
+
+
+def test_a_laugh_bounces_the_body_in_over_frames_not_at_once():
+    """The body squashes with each burst of a laugh, easing in over a few frames: at the mouth's quick attack it
+    reached the squash in a frame and a half (the studio's 점검 found the whole body jumping)."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[웃음] 하하하 너무 웃겨!"}]})
+    squash = [100 - b["root"][2][1] if "root" in b else 0.0 for b in perf.bodies()]
+    steps = [abs(b - a) for a, b in zip(squash, squash[1:])]
+    assert max(squash) > 0.8
+    # no frame changes much more than the frames either side of it (pipeline/checks.py JUMP_NEXT)
+    assert all(s <= 3 * max(steps[k - 1], steps[k + 1]) + 0.05 for k, s in enumerate(steps[1:-1], 1))
+
+
 def test_the_body_breathes_and_leans_with_the_feeling():
     """Quick breaths when scared, slow deep ones when sad; toward the listener when curious, away in fear."""
     def root(name):
