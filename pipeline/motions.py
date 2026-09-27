@@ -563,20 +563,34 @@ def surprised(fps=30, frames=60):
     return m
 
 
-def think(fps=30, frames=90):
-    """3 s of pondering, with the head and the body, not the arms: the body leans a little to one side and the
-    head tilts further, the eyes look up and wander, a "?" pops up and sways, the mouth is pushed to one side in a
-    small pout, one blink; a slow "hmm" sway midway.
+THINK_ARM = (35, 150)  # degrees the screen-right upper arm swings in and the forearm folds: the hand just under the
+# chin (swung in 60 degrees to reach it, the shoulder showed the sleeve's cut edge as a wedge)
+ARM_FRONT_TRACK = "arm_front_R"  # auto_rig.ARM_FRONT_TRACK: shows the arm's copies drawn in front of the body
 
-    The hand once came up to the chin, but with the upper arm left hanging (turning it at the shoulder stretches
-    every sleeve's armpit) the folded forearm went behind the body, drawn behind it: the arm looked folded behind
-    the back. The arms now stay at rest (as the tub and animal types' version always did)."""
+
+def think(fps=30, frames=90):
+    """3 s of pondering, the chin on the hand: the free (screen-right) hand comes up just under the chin and the
+    head tilts and rests on it, the body leans a little, the eyes look up and wander, a "?" pops up and sways, the
+    mouth is pushed to one side in a small pout, one blink.
+
+    The arm swings in across the body (THINK_ARM): drawn behind the body, it went behind it (the arm looked folded
+    behind the back), so its copies drawn in front are shown meanwhile (ARM_FRONT_TRACK). Swinging in, no armpit
+    opens (turning the upper arm out does: the 8 degree limit); at 60 degrees, the hand right on the chin, the
+    shoulder showed the sleeve's cut edge, so 35. A tub or animal type has no arms: it leans and tilts."""
     m = Motion("think", fps, frames)
     on, off = 10, 78
-    m.bones["root"] = BoneMotion(rotate=Track([(0, 0), (on, 2.5), (40, 2), (60, 3), (off, 2.5), (frames, 0)]),
+    # the hand up to the chin: the forearm folds first so the hand comes up in front, then the upper arm swings
+    # in; drawn in front of the body and the face meanwhile (the arm's copies, auto_rig.arm_front_copies)
+    up, forearm = THINK_ARM
+    m.bones["upperarm_R"] = BoneMotion(rotate=Track([(0, 0), (3, 0), (on + 4, up), (off - 4, up), (frames - 2, 0),
+                                                     (frames, 0)]))
+    m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (on, forearm), (off, forearm), (frames, 0)]))
+    m.opacity[ARM_FRONT_TRACK] = show(1, frames - 1, frames)
+    m.bones["root"] = BoneMotion(rotate=Track([(0, 0), (on, 1.5), (40, 1), (60, 2), (off, 1.5), (frames, 0)]),
                                  scale=Track([(0, [100, 100]), (45, [100, 101]), (90, [100, 100])]))
-    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 7), (40, 5.5), (60, 8), (off, 7), (frames, 0)]),
-                                 translate=hold(on, off, frames, [1, 1], [0, 0]))
+    # the head tilts and rests on the hand
+    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 5), (40, 4), (60, 6), (off, 5), (frames, 0)]),
+                                 translate=hold(on + 4, off - 2, frames, [1, 5], [0, 0]))
     # look up-right, wander up-left, back up-right
     m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [5, -4]), (34, [5, -4]), (40, [-4, -5]),
                                                     (58, [-4, -5]), (63, [4, -4]), (off, [4, -4]),

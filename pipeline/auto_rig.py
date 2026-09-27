@@ -14,9 +14,11 @@ Everything can be overridden per part in rig_overrides.json:
   {"<part name>": {"role": "prop", "bone": "forearm_R"}}
 """
 import json
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
+import pathops
 from scipy import ndimage
 
 import accessories
@@ -223,6 +225,71 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
         if slot == "base":
             body_labels = labels
     return skins, body_labels
+
+
+ARM_FRONT = "~armR"          # a part's copy of its screen-right arm pieces, drawn in front (arm_front_copies)
+ARM_FRONT_TRACK = "arm_front_R"  # the opacity track that shows them (motions.think)
+
+
+def forearm_side(arm, margin=0.15):
+    """The half of the canvas past the elbow, across the arm (a pathops polygon): the forearm and the hand, from a
+    little above the elbow (`margin` of the upper arm) so the bend stays whole."""
+    s, e = np.asarray(arm["shoulder"], float), np.asarray(arm["elbow"], float)
+    along = (e - s) / np.linalg.norm(e - s)
+    across = np.array([-along[1], along[0]])
+    start = e - margin * np.linalg.norm(e - s) * along
+    far = 5000.0
+    return splitting._polygon([start + far * across, start - far * across,
+                               start - far * across + far * along, start + far * across + far * along])
+
+
+def arm_front_copies(parts, skins, ordered, report, geo):
+    """The arms are drawn behind the body: a hand brought in front of it (to the chin, motions.think) went behind
+    it. Each part cut into regions (the body, the outfits) gets a copy of its screen-right arm pieces
+    (splitting: data-region ARM_R), skinned as it is, hidden but for the motions that show them (opacity track
+    ARM_FRONT_TRACK), in front of the face and the hair, behind the head's items (hats, glasses); the copies
+    keep the parts' order among them. Where the arm is not over the body the copy lies exactly on the arm.
+    Returns the copies' names."""
+    copies = []
+    for name in [p["name"] for p in ordered if p["name"] in skins and p["name"] in parts
+                 and parts[p["name"]]["svg"].find("/regions/") >= 0]:
+        part = parts[name]
+        path = ROOT / part["svg"]
+        tree = ET.parse(path)
+        kept = 0
+        # the body's skin from the elbow down only (the forearm and the hand): above it a sleeve's copy covers the
+        # arm, or the arm goes behind the torso at the shoulder; a whole skin arm showed past narrower sleeves
+        below = forearm_side(geo["arms"]["R"]) if name == BODY_PART else None
+        for parent in list(tree.getroot().iter()):
+            for el in list(parent):
+                if el.tag.endswith("path"):
+                    if el.get("data-region") != str(regions.ARM_R):
+                        parent.remove(el)
+                        continue
+                    if below is not None and el.get("d"):
+                        shape = splitting._to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
+                        cut = pathops.op(shape, below, pathops.PathOp.INTERSECTION)
+                        if splitting._empty(cut):
+                            parent.remove(el)
+                            continue
+                        el.set("d", splitting._d(cut, (part["x"], part["y"])))
+                    kept += 1
+        if not kept:
+            continue
+        out = path.with_name(path.stem + ARM_FRONT + ".svg")
+        tree.write(out)
+        copy = {**part, "name": name + ARM_FRONT, "id": str(part.get("id", name)) + ARM_FRONT,
+                "svg": str(out.relative_to(ROOT)) if out.is_relative_to(ROOT) else str(out), "hidden": True,
+                "armFront": True}
+        parts[copy["name"]] = copy
+        skins[copy["name"]] = skins[name]
+        report[copy["name"]] = {**report.get(name, {}), "role": "arm_front"}
+        copies.append(copy)
+    heads = [i for i, p in enumerate(ordered) if p.get("role") in ("head", "eyes", "mouth")]
+    at = heads[0] if heads else 0
+    for k, copy in enumerate(copies):  # in their parts' order (front to back)
+        ordered.insert(at + k, copy)
+    return [c["name"] for c in copies]
 
 
 def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
@@ -440,6 +507,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
 
     ordered = [dict(parts[p["name"]]) for p in scene["parts"]]  # keep front-to-back order
     morph_targets, fixed_opacity = {}, set()
+    arm_front = arm_front_copies(parts, skins, ordered, report, geo)
     drawn_eyes = "eye" in parts  # eye whites drawn; else pupils only (인상 3)
     if drawn_eyes or "eye_pupil" in parts:
         pupil = parts.get("eye_pupil")
@@ -636,6 +704,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     rig.report = report
     rig.morph_targets.update(morph_targets)
     rig.fixed_opacity = fixed_opacity
+    for name in arm_front:  # the copies of the arm drawn in front: shown by one track for all of them
+        rig.opacity_alias[name] = ARM_FRONT_TRACK
     rig.morph_follow["tongue"] = MOUTH_PART
     if "teeth" in morph_targets:  # generated teeth (a face drawn without them) open with the mouth
         rig.morph_follow["teeth"] = MOUTH_PART

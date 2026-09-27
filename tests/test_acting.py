@@ -139,6 +139,38 @@ def test_a_special_item_gestures_its_own_way():
     assert perf.gestures and not [b for b in motion.bones if b.startswith(("forearm", "upperarm"))]
 
 
+def test_a_hand_to_the_chin_is_drawn_in_front_of_the_body(item_rigs):
+    """The arms are drawn behind the body: the thinking hand, brought up to the chin, went behind it. The body and
+    each outfit carry a copy of their screen-right arm pieces (the body's from the elbow down), skinned alike,
+    shown by one track (arm_front_R) only while the arm is up, over the face and hair in the studio's stack; the
+    acting's gesture shows it too."""
+    import re
+    import auto_rig
+    _, rig, _, owned = item_rigs("top", "top002")
+    copies = [p for p in rig.parts if p["name"].endswith(auto_rig.ARM_FRONT)]
+    assert copies and all(rig.opacity_alias[p["name"]] == auto_rig.ARM_FRONT_TRACK for p in copies)
+    for p in copies:
+        name = p["name"][: -len(auto_rig.ARM_FRONT)]
+        assert rig.skins[p["name"]] is rig.skins[name] and p["hidden"]
+        if p["name"] in owned:
+            assert owned[p["name"]][1] == owned[name][1] + catalog_rig.ARM_FRONT_BAND
+            assert owned[p["name"]][1] > Catalog().bands["faceexpression"]
+    body = next(p for p in copies if p["name"] == auto_rig.BODY_PART + auto_rig.ARM_FRONT)
+    ds = re.findall(r' d="([^"]+)"', (Path(ROOT) / body["svg"]).read_text())
+    ys = [float(y) for d in ds for y in re.findall(r"-?[\d.]+ (-?[\d.]+)", d)]
+    elbow = rig.geometry["arms"]["R"]["elbow"][1] - body["y"]
+    assert ys and min(ys) > elbow - 0.2 * (elbow - (rig.geometry["arms"]["R"]["shoulder"][1] - body["y"]))
+    think = expressions.motion("think")
+    assert float(think.opacity[auto_rig.ARM_FRONT_TRACK].value(45)) == 100
+    assert float(think.opacity[auto_rig.ARM_FRONT_TRACK].value(0)) == 0 == float(
+        think.opacity[auto_rig.ARM_FRONT_TRACK].value(think.frames))
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[턱괴기] 음, 어떻게 하지?"}]})
+    assert [n for _, n in perf.gestures] == ["think"]
+    start = perf.gestures[0][0]
+    shown = perf.bodies()[int((start + 1.5) * acting.FPS)].get(acting.OPACITY, {})
+    assert shown.get(auto_rig.ARM_FRONT_TRACK) == 100
+
+
 def test_the_body_breathes_and_leans_with_the_feeling():
     """Quick breaths when scared, slow deep ones when sad; toward the listener when curious, away in fear."""
     def root(name):

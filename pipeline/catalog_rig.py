@@ -50,7 +50,7 @@ from pathlib import Path
 import numpy as np
 
 import accessories
-from auto_rig import build_rig
+from auto_rig import ARM_FRONT, build_rig
 import motion_types
 from catalog_model import FIXES, Catalog
 from catalog_scene import REFERENCE_SELECTION, write_scene
@@ -66,7 +66,7 @@ RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged"
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2
-FORMAT = 18  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant
+FORMAT = 19  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think)
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 # faces the effects are fitted to (인상 1-4): a face with lids and brows drawn in (002, 004) moves them too;
 # a face drawn with pupils only (003) gets its effects around eyes that are not drawn
@@ -89,6 +89,7 @@ EFFECT_BANDS = {
     # confetti: the pieces at the sides frontmost, the ones over the middle behind everything
     **{f"confetti{i:02d}": 1000 if confetti_layout(i)[4] else -1 for i in range(CONFETTI_COUNT)},
 }
+ARM_FRONT_BAND = 600  # auto_rig.arm_front_copies: the body (135) at 735, over the face (450) and its expression (720)
 EFFECT_DEFAULT_BAND = 720  # eye/mouth effects (lids, arcs, welling, spirals, tongue, drool, ...): with the face
 
 def all_motions():
@@ -306,6 +307,8 @@ def item_rig(catalog, slot, item, head_box):
     for name, (layer_key, band) in list(owned.items()):
         if band is None:
             owned[name] = (layer_key, catalog.bands.get(layer_key, 0))
+        if name.endswith(ARM_FRONT):  # the arm's copy in front: over the face and the hair, in its part's order
+            owned[name] = (owned[name][0], owned[name][1] + ARM_FRONT_BAND)
     return scene, rig, canvas, owned
 
 

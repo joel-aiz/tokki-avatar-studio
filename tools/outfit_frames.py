@@ -1,6 +1,6 @@
 """Render outfit items on the body in frames of arm motions, to look for leftovers at a glance.
 
-usage: .venv/bin/python tools/outfit_frames.py setup/setup033 top/top034 [--motions wave:30 surprised:30 angry:30]
+usage: .venv/bin/python tools/outfit_frames.py setup/setup033 top/top034 [--motions wave:30 think:45 surprised:30]
   -> build/outfit_frames/<slot>_<item>.png  (rest, then each frame; zoom to the arms before judging)
 
 The check sheet (tools/outfit_regions.py) scores how far an item strays from its regions, but it
@@ -49,7 +49,7 @@ def frames(catalog, head_box, slot, item, specs):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("items", nargs="+", help="slot/item")
-    ap.add_argument("--motions", nargs="+", default=["wave:30", "surprised:30", "angry:30"])
+    ap.add_argument("--motions", nargs="+", default=["wave:30", "think:45", "surprised:30"])
     args = ap.parse_args()
     specs = [(m.split(":")[0], int(m.split(":")[1])) for m in args.motions]
     catalog = Catalog()
