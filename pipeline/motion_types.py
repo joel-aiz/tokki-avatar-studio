@@ -123,9 +123,7 @@ CAT_ARM_IN = 15.0     # degrees a paw swings in at most: the cat's body is drawn
                       # to the chin went behind the face)
 CAT_DRAWN = (1.0, 6.0)  # degrees a paw has turned when its drawn sleeve starts to fade and is gone: the round body's
                          # side, turned it bent like a sausage; a straight one behind it shows (auto_rig: tube)
-CAT_TUBE_WIDE = 128.0    # % the straight sleeve widens to as the drawn one fades: hidden behind it at rest it is
-                         # narrower (15.2) than the drawn arm (19.6), thin once turned
-CAT_LEG = 0.8       # share of a person's thigh swing a cat's leg turns at its hip
+CAT_LEG = 0.8        # share of a person's thigh swing a cat's leg turns at its hip
 CAT_STEP = 2          # frames between the keys sampled from the person's tracks
 
 
@@ -173,10 +171,6 @@ def cat(m):
     fade = {f"cat_arm_{side}_drawn": Track.sampled(
                 lambda t, turn=turn: 100 * min(1.0, max(0.0, (hi - abs(float(turn.value(t)))) / (hi - lo))), m.frames, 1)
             for side, turn in drawn.items()}
-    for side, turn in drawn.items():  # the straight sleeve as wide as the drawn arm while the drawn one is gone
-        bones[f"cat_arm_{side}_tube"] = BoneMotion(scale=Track.sampled(
-            lambda t, turn=turn: [100 + (CAT_TUBE_WIDE - 100) * min(1.0, max(0.0, (abs(float(turn.value(t))) - lo)
-                                                                              / (hi - lo))), 100], m.frames, 1))
     return dataclasses.replace(out, bones=bones, bone_opacity=fade)
 
 

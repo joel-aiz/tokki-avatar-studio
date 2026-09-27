@@ -528,12 +528,8 @@ def special_limbs(parts, masks, canvas, bones, report):
             if lspec.get("tube"):  # the drawn sleeve fades into a straight one as the paw turns (motion_types.cat)
                 sleeve = f"cat_{piece}_drawn"
                 bones.append(Bone(sleeve, pivot, bone))
-                # the straight one widens round its own line as the drawn one fades: narrow enough to hide behind
-                # it at rest, as wide as the drawn arm once turned
-                tube = f"cat_{piece}_tube"
-                bones.append(Bone(tube, tuple(np.asarray(lspec["tube"]["from"], float) * s), bone))
                 made = [("paw", _only(tree, whole=True), bone), ("drawn", _only(tree, whole=False), sleeve),
-                        ("tube", _tube_tree(tree, lspec["tube"], lspec["pivot"], s, off), tube)]  # (front to back)
+                        ("tube", _tube_tree(tree, lspec["tube"], lspec["pivot"], s, off), bone)]  # (front to back)
             else:
                 made = [(None, tree, bone)]
             for suffix, piece_tree, piece_bone in made:
@@ -580,10 +576,10 @@ def _tube_tree(tree, tube, pivot, s, off):
     cut = [el for el in tree.getroot().iter() if el.tag.endswith("path") and el.get("d") and el.get(WHOLE_MARK) != "1"]
     main = max(cut, key=lambda el: abs(splitting._to_pathops(el.get("d"), el.get("fill-rule"), off).area))
     (x0, y0), (x1, y1) = (np.asarray(tube[k], float) * s for k in ("from", "to"))
-    r0, r1 = (np.asarray(tube["half"], float) * np.ones(2)) * s  # (at the shoulder, at the wrist: it may taper)
+    r = tube["half"] * s
     a = np.arctan2(y1 - y0, x1 - x0)
-    ring = [(x1 + r1 * np.cos(a + t), y1 + r1 * np.sin(a + t)) for t in np.linspace(-np.pi / 2, np.pi / 2, 20)]
-    ring += [(x0 + r0 * np.cos(a + t), y0 + r0 * np.sin(a + t)) for t in np.linspace(np.pi / 2, 3 * np.pi / 2, 20)]
+    ring = [(x1 + r * np.cos(a + t), y1 + r * np.sin(a + t)) for t in np.linspace(-np.pi / 2, np.pi / 2, 20)]
+    ring += [(x0 + r * np.cos(a + t), y0 + r * np.sin(a + t)) for t in np.linspace(np.pi / 2, 3 * np.pi / 2, 20)]
     shape = splitting._polygon(ring)
     if tube.get("ball"):  # its shoulder: a ball round the joint, out to the body's side under the shoulder
         cx, cy = np.asarray(pivot, float) * s
