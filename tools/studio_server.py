@@ -384,15 +384,19 @@ def run_check_all(job, progress):
 
 
 def check_runs():
-    """[{"id", "started", "finished", "quick", "groups"}] of the finished runs, newest first."""
+    """[{"id", "started", "finished", "quick", "groups", "running"}] of the runs, newest first: one still going
+    has the groups done so far ("running": a check-all job of this server is making it; else it was stopped)."""
+    going = {j.get("run") for j in jobs.values() if j.get("action") == "checkall" and j["state"] in ("queued", "running")}
     out = []
     for path in sorted(check_all.RUNS.glob("*/summary.json"), reverse=True):
         try:
             data = json.loads(path.read_text())
         except (OSError, ValueError):
             continue
-        if data.get("finished"):
-            out.append({k: data.get(k) for k in ("id", "started", "finished", "quick", "groups")})
+        row = {k: data.get(k) for k in ("id", "started", "finished", "quick", "groups")}
+        row["running"] = not data.get("finished") and data.get("id") in going
+        if data.get("finished") or row["running"] or data.get("groups"):
+            out.append(row)
     return out
 
 

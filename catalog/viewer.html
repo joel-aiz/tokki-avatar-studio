@@ -354,10 +354,10 @@
         <label><input type="checkbox" class="check-group" value="motions" checked> 모션 <span class="note" style="margin:0">(대표 조합 × 모든 모션)</span></label>
         <label><input type="checkbox" class="check-group" value="acting" checked> 액팅 <span class="note" style="margin:0">(샘플 대본 × 인상 1~4)</span></label>
         <span class="spacer"></span>
-        <label title="전에 고친 아이템, 빠른 대표 조합 3개, 대본 3개만(약 10분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
+        <label title="전에 고친 아이템, 빠른 대표 조합 3개, 대본 3개만(약 4분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
         <button type="button" class="primary" id="btn-check-all">점검 실행</button>
       </div>
-      <div class="note" id="check-note">전체는 1~2시간 걸립니다(처음 한 번은 대표 조합을 만드느라 더). 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
+      <div class="note" id="check-note">전체는 약 25분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
         모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 모션 탭에서 생성).</div>
       <div class="progress" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div></div>
       <div class="row" style="margin-top:10px">
@@ -1776,7 +1776,8 @@
     sel.innerHTML = checkRuns.length ? checkRuns.map((r) => {
       const total = Object.values(r.groups || {}).reduce((a, g) => a + (g.issues || 0), 0);
       const fresh = Object.values(r.groups || {}).reduce((a, g) => a + (g.new || 0), 0);
-      return `<option value="${esc(r.id)}">${esc(when(r.started))}${r.quick ? " · 빠른" : ""} · ` +
+      const state = r.finished ? "" : r.running ? " · 진행 중" : " · 끝나지 않음";
+      return `<option value="${esc(r.id)}">${esc(when(r.started))}${r.quick ? " · 빠른" : ""}${state} · ` +
         `${Object.keys(r.groups || {}).map((g) => CHECK_GROUPS[g]).join("·")} · 문제 ${total}` + (fresh ? ` (새 ${fresh})` : "") + "</option>";
     }).join("") : `<option value="">아직 점검 기록이 없습니다</option>`;
     if (checkRun && checkRuns.some((r) => r.id === checkRun.id)) sel.value = checkRun.id;
@@ -1859,8 +1860,14 @@
     try {
       const job = await fetchJson("api/check-runs", { method: "POST", headers: { "Content-Type": "application/json" },
                                                      body: JSON.stringify({ groups, quick: $("check-quick").checked }) });
+      let shownGroups = -1;
       for (;;) {
         const now = await fetchJson(`api/jobs/${job.id}`);
+        if (now.run && now.done !== shownGroups && mode === "check") {  // a group done: its issues shown already
+          shownGroups = now.done;
+          checkRun = { id: now.run };
+          renderCheckTab();
+        }
         const pct = now.total ? Math.round((now.done / now.total) * 100) : 0;
         $("check-bar").style.width = pct + "%";
         $("check-msg").textContent = { queued: "대기 중(다른 작업 뒤)", running: "점검 중", done: "완료", failed: "실패" }[now.state] +

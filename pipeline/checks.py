@@ -46,25 +46,56 @@ MOUTH_OPENS = 5.0    # a line's mouth opening more often a second chatters (test
 THUMB = 200         # px a side of an issue's picture
 
 
+_renderer = None  # tools/render_server.js, kept open for this process (one Chrome for every render)
+
+
+def _render_server():
+    global _renderer
+    if _renderer is None or _renderer.poll() is not None:
+        _renderer = subprocess.Popen(["node", str(ROOT / "tools" / "render_server.js")], cwd=str(ROOT / "tools"),
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     text=True)
+    return _renderer
+
+
 def render(lottie, frames, scale=1):
-    """[RGBA array] of the frames (lottie-web, as the studio shows it)."""
+    """[RGBA array] of the frames (lottie-web, as the studio shows it), on white."""
+    import shutil
     d = tempfile.mkdtemp()
-    (Path(d) / "a.json").write_text(json.dumps(lottie))
-    subprocess.run(["node", str(ROOT / "tools" / "render_frames.js"), "lottie", f"{d}/a.json", d,
-                    ",".join(map(str, frames)), str(lottie.get("fr", 30))], check=True, capture_output=True,
-                   env={**os.environ, "RENDER_SCALE": str(scale)})
-    out = []
-    for f in frames:  # on white, as seen: a faint part over nothing kept its full color in the PNG (a fading "zZ"
-        im = Image.open(f"{d}/lottie_{f:03d}.png").convert("RGBA")  # counted as shown at once)
-        bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
-        bg.alpha_composite(im)
-        out.append(np.asarray(bg, np.int16))
-    return out
+    try:
+        (Path(d) / "a.json").write_text(json.dumps(lottie))
+        server = _render_server()
+        server.stdin.write(json.dumps({"input": f"{d}/a.json", "outdir": d, "frames": list(frames),
+                                       "scale": scale}) + "\n")
+        server.stdin.flush()
+        answer = json.loads(server.stdout.readline() or '{"error": "the renderer stopped"}')
+        if "error" in answer:
+            raise RuntimeError(f"render: {answer['error']}")
+        out, grids = [], {}
+        cw, ch = answer["w"] * scale, answer["h"] * scale
+        for i, _ in enumerate(frames):  # frame i: grid i // GRID, cell i % GRID (render_server.js)
+            k, cell = divmod(i, answer["grid"])
+            if k not in grids:
+                grids[k] = Image.open(f"{d}/grid_{k}.png").convert("RGBA")
+            col, row = cell % answer["cols"], cell // answer["cols"]
+            im = grids[k].crop((col * cw, row * ch, (col + 1) * cw, (row + 1) * ch))
+            # on white, as seen: a faint part over nothing kept its full color in the PNG (a fading "zZ" counted
+            # as shown at once)
+            bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+            bg.alpha_composite(im)
+            out.append(np.asarray(bg))  # (uint8: compared with cv2, changed)
+        return out
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def changed(a, b):
-    """Mask of the pixels that differ between two frames."""
-    return np.abs(a - b).max(axis=2) > DIFF
+    """Mask of the pixels that differ between two frames (on white: the alpha is whole, the colors are compared)."""
+    import cv2
+    a, b = a[..., :3], b[..., :3]
+    if a.dtype != np.uint8:
+        a, b = a.astype(np.uint8), b.astype(np.uint8)
+    return cv2.absdiff(np.ascontiguousarray(a), np.ascontiguousarray(b)).max(axis=2) > DIFF
 
 
 def _box(mask):
@@ -130,10 +161,15 @@ def frame_issues(images, fps):
             g = f + span
             if g >= n or f in taken:
                 continue
-            into, out = counts[f], counts[g] if span == 1 else int(changed(images[f + 1], images[g]).sum())
-            back = int(changed(images[f - 1], images[g]).sum())
-            if into > POP_PX and out > POP_PX and back < POP_BACK * min(into, out):
-                mask = diffs[f] & ~changed(images[f - 1], images[g])
+            into = counts[f]
+            if into <= POP_PX or (span == 1 and counts[g] <= POP_PX) or (span == 2 and counts[g] <= 0):
+                continue  # (the frame comparisons below only where something changed enough)
+            out = counts[g] if span == 1 else int(changed(images[f + 1], images[g]).sum())
+            if out <= POP_PX:
+                continue
+            again = changed(images[f - 1], images[g])
+            if int(again.sum()) < POP_BACK * min(into, out):
+                mask = diffs[f] & ~again
                 if mask.sum() > POP_PX and _solid(mask):
                     issues.append({"kind": "pop", "frame": f, "px": int(mask.sum()), "box": _box(mask),
                                    "message": f"{f}프레임에 {'한' if span == 1 else '두'} 프레임만 보였다 사라지는 곳이 있습니다(깜빡임)",
@@ -175,9 +211,13 @@ def _through_end(lottie):
     return out
 
 
+_RIGS = {}  # live_compose's rigs, kept for the process (rigging a combination took longer than its acting)
+
+
 def _live(catalog, selection, motion):
     import catalog_rig
-    lottie, missing = catalog_rig.live_compose(catalog, selection, motion, catalog_rig.reference_head_box(catalog), {})
+    lottie, missing = catalog_rig.live_compose(catalog, selection, motion, catalog_rig.reference_head_box(catalog),
+                                               _RIGS)
     return lottie
 
 

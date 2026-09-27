@@ -53,6 +53,23 @@ def test_an_issue_is_new_only_the_first_run_it_shows_and_dismissed_ones_stay_hid
     assert [i["ignored"] for i in third["issues"]] == [False, True] and third["groups"]["motions"]["issues"] == 1
 
 
+def test_a_run_still_going_shows_its_groups_but_is_no_last_run(runs):
+    """A run is saved after each group (the tab shows them as they finish); one not finished (still going, or
+    stopped) is not what the next run compares with."""
+    make_run("20260101-000000", [issue(20)])
+    going = check_all.Run(["motions", "acting"], quick=False)
+    going.id, going.dir = "20260102-000000", check_all.RUNS / "20260102-000000"
+    going.summary["id"] = going.id
+    (going.dir / "images").mkdir(parents=True, exist_ok=True)
+    going.summary["groups"]["motions"] = {"checked": 1, "seconds": 0}
+    going.add(issue(60, "jump"))
+    saved = going.save()
+    assert saved["finished"] is None and saved["groups"]["motions"]["issues"] == 1
+    assert json.loads((going.dir / "summary.json").read_text())["finished"] is None
+    third = make_run("20260103-000000", [issue(20), issue(60, "jump")])
+    assert [i["new"] for i in third["issues"]] == [False, True]  # against the first (finished) run
+
+
 def test_the_combinations_are_real_and_each_face_acts(catalog):
     combos = check_all.combos()
     assert len({c["id"] for c in combos}) == len(combos) >= 8
