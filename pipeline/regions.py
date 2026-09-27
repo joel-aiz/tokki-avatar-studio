@@ -26,7 +26,8 @@ SLEEVE_MARGIN = 0.6    # arm radii past the arm's own edge a sleeve may reach
 OWN_GAP_REACH = 1.0    # arm radii around the body's gap where the outfit's own gap is looked for
 FAR = 10_000.0         # "off the canvas" for polygon corners
 CUFF_SAMPLE = 0.7      # arm radii out from the centerline where a sleeve is looked for
-CUFF_MARGIN = 0.3      # arm radii past the cuff that still belong to the arm (the cuff's own edge)
+GLOVE_MARGIN = 2.0     # px above where the outfit wraps the arm again that its glove zone starts (glove_zones)
+CUFF_MARGIN = 0.3     # arm radii past the cuff that still belong to the arm (the cuff's own edge)
 NO_ARMS = {"bottom", "socks", "shoes"}           # slots that never follow the arms
 ALWAYS_LEGS = {"socks", "shoes"}                 # drawn one per leg
 
@@ -108,7 +109,10 @@ def _capsule(a, b, r, n=16):
 
 def sleeve_end(arm, outward, mask, steps=60):
     """How far down the arm (param 0 shoulder .. 1 hand) the outfit wraps the arm's outer edge:
-    the sleeve's cuff. 0: no sleeve. mask None: the whole arm (the body)."""
+    the sleeve's cuff. 0: no sleeve. mask None: the whole arm (the body).
+    Below a gap of bare arm the outfit wraps the arm again only where it covers both its edges (a long glove under
+    a short puffed sleeve, setup010~014: the glove was left at the hip, the arm moving out of it); a skirt behind
+    the hand covers its inner edge only."""
     if mask is None:
         return 1.0
     sh, hand = np.asarray(arm["shoulder"], float), np.asarray(arm["hand"], float)
@@ -117,15 +121,68 @@ def sleeve_end(arm, outward, mask, steps=60):
     if normal[0] * outward < 0:
         normal = -normal
     H, W = mask.shape
-    end, started = 0.0, False
+
+    def covered(p):
+        x, y = p
+        return 0 <= int(y) < H and 0 <= int(x) < W and bool(mask[int(y), int(x)])
+
+    return _sleeve_runs(arm, normal, covered, steps)[0]
+
+
+def _sleeve_runs(arm, normal, covered, steps=60):
+    """(sleeve_end, where the outfit wraps the arm again below a gap of bare arm or None): see sleeve_end."""
+    sh, hand = np.asarray(arm["shoulder"], float), np.asarray(arm["hand"], float)
+    axis = hand - sh
+    end, started, gap, again = 0.0, False, False, None
     for t in np.linspace(0.05, 1.0, steps):
-        x, y = sh + t * axis + normal * CUFF_SAMPLE * arm["radius"]
-        on = 0 <= int(y) < H and 0 <= int(x) < W and mask[int(y), int(x)]
-        if on:
+        center = sh + t * axis
+        outer = covered(center + normal * CUFF_SAMPLE * arm["radius"])
+        if gap and outer and again is None:
+            again = t  # (a band at the glove's top wraps the outer edge first)
+        if outer and (not gap or covered(center - normal * CUFF_SAMPLE * arm["radius"])):
             end, started = t, True
         elif started:
-            break
-    return end
+            gap = True
+        if gap and not outer and end < (again or 0):
+            again = None  # an outer edge only, then bare again: not a glove's top
+    return end, (again if again is not None and end >= again else None)
+
+
+def glove_zones(geo, mask, steps=60):
+    """{ARM_L / ARM_R: polygon} of the arms' part below a gap of bare arm where the outfit wraps the arm again (a
+    long glove under a short puffed sleeve): the canvas past a line across the arm there, GLOVE_MARGIN px above.
+    In it an outline lying mostly on the arm goes with the arm whole (the glove, the band at its top: cut at the
+    seam, half of the band stayed on the body), and a path lying mostly on the torso is not cut (a skirt under
+    the glove at the hip: a notch of it went with the arm)."""
+    out = {}
+    H, W = mask.shape
+
+    def covered(p):
+        x, y = p
+        return 0 <= int(y) < H and 0 <= int(x) < W and bool(mask[int(y), int(x)])
+
+    for side, label, outward in (("L", ARM_L, -1.0), ("R", ARM_R, 1.0)):
+        arm = geo["arms"][side]
+        sh, hand = np.asarray(arm["shoulder"], float), np.asarray(arm["hand"], float)
+        axis = hand - sh
+        normal = np.array([axis[1], -axis[0]]) / np.linalg.norm(axis)
+        if normal[0] * outward < 0:
+            normal = -normal
+        _, again = _sleeve_runs(arm, normal, covered, steps)
+        if again is None:
+            continue
+        along = axis / np.linalg.norm(axis)
+        across = np.array([-along[1], along[0]])
+        start = sh + again * axis - along * GLOVE_MARGIN
+        past = np.array([start + FAR * across, start - FAR * across,
+                         start - FAR * across + FAR * along, start + FAR * across + FAR * along])
+        # as wide as the arm (not its seam: the band at a glove's top lies over it, half of it on the body's side)
+        capsule = _capsule(sh, hand, arm["radius"] * (1 + SLEEVE_MARGIN))
+        zone = _clip_convex(capsule, past)
+        if len(zone) < 3:
+            zone = _clip_convex(capsule, past[::-1])  # (the clip keeps the left of each edge)
+        out[label] = [tuple(p) for p in zone]
+    return out
 
 
 def arm_polygons(geo, gaps, mask=None):

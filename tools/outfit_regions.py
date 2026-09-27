@@ -69,7 +69,8 @@ def item_regions(rig, canvas, slot, owned):
     geo = rig.geometry
     body = next(p for p in rig.parts if p["name"] == "body")
     body_mask = part_mask(body, canvas)
-    outfit = [p for p in rig.parts if p["name"] in owned and p.get("role") == "outfit"]
+    # (not the arm's copies drawn in front, auto_rig.arm_front_copies: their outlines counted as slivers)
+    outfit = [p for p in rig.parts if p["name"] in owned and p.get("role") == "outfit" and not p.get("armFront")]
     if not outfit:
         return None
     mask = np.logical_or.reduce([part_mask(p, canvas) for p in outfit])
@@ -81,7 +82,46 @@ def item_regions(rig, canvas, slot, owned):
     gaps = regions.own_gaps(regions.body_gaps(body_mask, geo), mask & ~splitting.line_mask(outfit, mask.shape), geo)
     arm_polys = None if slot in regions.NO_ARMS else regions.arm_polygons(geo, gaps, mask)
     legs = regions.has_legs(slot, subs, mask, geo)
-    return body, outfit, mask, regions.region_map(mask.shape, geo, arm_polys, legs), legs
+    labels = regions.region_map(mask.shape, geo, arm_polys, legs)
+    if arm_polys:
+        # a base shape's thin border along a sleeve drawn over it stays with the torso (splitting._underlay); a
+        # thick piece left off the arm (a glove at the hip) still counts
+        arm_pieces = _region_mask(outfit, regions.ARM_L, mask.shape) | _region_mask(outfit, regions.ARM_R, mask.shape)
+        torso_pieces = _region_mask(outfit, regions.TORSO, mask.shape)
+        border = np.isin(labels, (regions.ARM_L, regions.ARM_R)) & torso_pieces & ~arm_pieces
+        half = int(splitting.UNDERLAY_BORDER // 2)  # (as wide as splitting gives back)
+        border &= ~ndimage.binary_dilation(ndimage.binary_erosion(border, iterations=half), iterations=half)
+        labels = np.where(border, regions.TORSO, labels)
+    if arm_polys:  # in a glove zone the pieces are the arm's by path, not by place (splitting._gloved)
+        for label, zone in regions.glove_zones(geo, mask).items():
+            inside = _poly_mask(zone, mask.shape)
+            on_arm = _region_mask(outfit, label, mask.shape)
+            labels = np.where(inside & on_arm, label, np.where(inside & (labels == label), regions.TORSO, labels))
+    return body, outfit, mask, labels, legs
+
+
+def _poly_mask(poly, shape):
+    import cv2
+    out = np.zeros(shape, np.uint8)
+    cv2.fillPoly(out, [np.round(np.asarray(poly, float)).astype(np.int32)], 1)
+    return out.astype(bool)
+
+
+def _region_mask(parts, label, shape):
+    """Canvas mask of the parts' cut pieces of one region (data-region)."""
+    import cv2
+    import xml.etree.ElementTree as ET
+    out = np.zeros(shape, np.uint8)
+    for p in parts:
+        root = ET.parse(ROOT / p["svg"]).getroot()
+        for el in root.iter():
+            if el.tag.endswith("path") and el.get("d") and el.get("data-region") == str(label):
+                shape_ = splitting._to_pathops(el.get("d"), el.get("fill-rule"), (p["x"], p["y"]))
+                for c in splitting._outlines(shape_):
+                    pts = np.array([pt for _, pts in c for pt in pts], float)
+                    if len(pts) >= 3:
+                        cv2.fillPoly(out, [np.round(pts).astype(np.int32)], 1)
+    return out.astype(bool)
 
 
 def limb_motions():
@@ -100,6 +140,11 @@ def arm_strays(rig, canvas, names, labels, motions):
     ys, xs = np.nonzero(rest)
     pix = np.stack([xs, ys], axis=1).astype(float)
     H, W = rest.shape
+    parts = [p for p in rig.parts if p["name"] in names and "/regions/" in p["svg"]]
+    arm_pieces = _region_mask(parts, regions.ARM_L, rest.shape) | _region_mask(parts, regions.ARM_R, rest.shape)
+    torso_pieces = _region_mask(parts, regions.TORSO, rest.shape) | _region_mask(parts, regions.SKIRT, rest.shape)
+    hidden = ndimage.binary_dilation(arm_pieces & torso_pieces, iterations=1)
+    copies = [p["name"] for p in rig.parts if p.get("armFront") and p["name"].split("~")[0] in set(names) | {"body"}]
     worst = None
     for name, frame in MOTIONS.items():
         moved = ideal_skin.deform(rig, motions[name], frame, pix)
@@ -109,8 +154,11 @@ def arm_strays(rig, canvas, names, labels, motions):
         ideal[yi[ok], xi[ok]] = True
         ideal = ndimage.binary_closing(ideal, iterations=1)
         actual = frame_alpha(rig, motions[name], frame, canvas, names)
-        # a pixel's slack either way: edges and rounding are not strays
-        extra = actual & ~ndimage.binary_dilation(ideal, iterations=2)
+        # a pixel's slack either way: edges and rounding are not strays; nor a torso piece that lay under an arm
+        # piece at rest, showing as the arm moves away (a skirt's edge under a long glove)
+        extra = actual & ~ndimage.binary_dilation(ideal, iterations=2) & ~hidden
+        if copies:  # nor what the arm drawn in front covers (motions.think: auto_rig.arm_front_copies)
+            extra &= ~frame_alpha(rig, motions[name], frame, canvas, copies)
         missing = ideal & ~ndimage.binary_dilation(actual, iterations=2)
         n = int(extra.sum() + missing.sum())
         if worst is None or n > worst[4]:

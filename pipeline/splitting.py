@@ -181,7 +181,39 @@ def _outlines(path):
     return out
 
 
-def _cut(shape, exact, under, radii=None, wide=None):
+BAND_IN_ARM = 0.8  # share of a thin outline of a path lying in an arm that makes it the sleeve's band (_cut)
+
+
+def _sleeve_bands(shape, exact, radii):
+    """([(arm, piece)], the rest of the shape): the path's thin outlines lying mostly in an arm (BAND_IN_ARM) go
+    with it whole: a short sleeve's hem band drawn in one path with the collar, thinner than a sliver, went to the
+    torso and stuck out as the arm swung in. (A sliver cut off a torso panel lies mostly on the torso.)"""
+    taken, rest = [], shape
+    for o in _outlines(shape):
+        x0, y0, x1, y1 = o.bounds
+        width = abs(o.area) / max(x1 - x0, y1 - y0, 1e-6)
+        for label, radius in radii.items():
+            if label in exact and width < SLIVER_WIDTH * radius and abs(o.area) > 0 and \
+                    abs(pathops.op(o, exact[label], pathops.PathOp.INTERSECTION).area) >= BAND_IN_ARM * abs(o.area):
+                piece = pathops.op(rest, o, pathops.PathOp.INTERSECTION)
+                if not _empty(piece):
+                    taken.append((label, piece))
+                    rest = pathops.op(rest, o, pathops.PathOp.DIFFERENCE)
+                break
+    return taken, rest
+
+
+def _cut(shape, exact, under, radii=None, wide=None, plain=None):
+    """(_cut_rest's pieces then the sleeve's bands (_sleeve_bands), how many bands)."""
+    bands = []
+    if radii:
+        bands, shape = _sleeve_bands(shape, exact, radii)
+        if _empty(shape):
+            return bands, len(bands)
+    return _cut_rest(shape, exact, under, radii, wide, plain) + bands, len(bands)
+
+
+def _cut_rest(shape, exact, under, radii=None, wide=None, plain=None):
     """[(region, piece)] of a filled shape: the torso piece first; [(region, shape)] if it lies
     in one region. radii: {arm label: radius}; a path crossing into an arm keeps there only its
     outlines wider than a sliver (SLIVER_WIDTH), and a sliver cut off the torso piece on its own
@@ -206,6 +238,14 @@ def _cut(shape, exact, under, radii=None, wide=None):
     torso = shape
     for label in limbs:
         torso = pathops.op(torso, under[label], pathops.PathOp.DIFFERENCE)
+    if plain is not None:  # what the torso keeps round the shoulder (shoulder_kept), but for line-thin bits of it:
+        bare = shape       # the ring of a patch on the sleeve left an arc of itself on the body
+        for label in limbs:
+            bare = pathops.op(bare, plain[label], pathops.PathOp.DIFFERENCE)
+        for c in _outlines(pathops.op(torso, bare, pathops.PathOp.DIFFERENCE)):
+            x0, y0, x1, y1 = c.bounds
+            if abs(c.area) / max(x1 - x0, y1 - y0, 1e-6) < LINE_WIDTH:
+                torso = pathops.op(torso, c, pathops.PathOp.DIFFERENCE)
     if radii and wide:  # slivers of the torso piece cut off along an arm (a sleeve's inner edge)
         outlines = _outlines(torso)
         biggest = max(range(len(outlines)), key=lambda k: abs(outlines[k].area), default=None)
@@ -313,22 +353,113 @@ def shoulder_kept(under, geo):
     return {**under, regions.ARM_R: pathops.op(under[regions.ARM_R], disk, pathops.PathOp.DIFFERENCE)}
 
 
-def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True):
+def _gloved(body, exact, gloves):
+    """(pieces going whole with an arm [(label, piece)], the rest of the shape) for regions.glove_zones: an outline
+    lying mostly in an arm's glove zone goes with that arm whole."""
+    taken, rest = [], body
+    for label, area in gloves.items():
+        if label not in exact:
+            continue
+        pick = None
+        for c in _outlines(rest):
+            if abs(c.area) > 0 and abs(pathops.op(c, area, pathops.PathOp.INTERSECTION).area) > 0.5 * abs(c.area):
+                pick = c if pick is None else pathops.op(pick, c, pathops.PathOp.UNION)
+        if pick is None:
+            continue
+        piece = pathops.op(rest, pick, pathops.PathOp.INTERSECTION)  # (the shape's own holes kept)
+        if not _empty(piece):
+            taken.append((label, piece))
+            rest = pathops.op(rest, pick, pathops.PathOp.DIFFERENCE)
+    return taken, rest
+
+
+UNDERLAY = 0.8  # share of a path's arm piece under sleeves drawn after it that makes it an underlay (_underlay)
+UNDERLAY_TOUCH = 1.5  # px: an underlay's uncovered bit this near the torso piece goes back to it
+UNDERLAY_BORDER = 8.0  # px: as wide on average as that bit may be (a border strip: a jacket's 5~6, a yoke's 17)
+ARMS = (regions.ARM_L, regions.ARM_R)
+
+
+def _thin(c, width):
+    x0, y0, x1, y1 = c.bounds
+    return abs(c.area) / max(x1 - x0, y1 - y0, 1e-6) < width
+
+
+def _grown(shape, r):
+    """The shape grown by r px all round."""
+    band = pathops.Path()
+    shape.draw(band.getPen())
+    band.stroke(2 * r, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+    band.convertConicsToQuads()
+    return pathops.op(shape, band, pathops.PathOp.UNION)
+
+
+def _underlay(pieces, line_pieces, over):
+    """A base shape's arm piece lying mostly (UNDERLAY) under the pieces of the same limb drawn after it (a
+    varsity jacket's pink body under its cream sleeves) goes with the arm only where they cover it; the rest of it,
+    along the sleeve's edge, stays with the path's torso piece (a pink border rode along the cream sleeve)."""
+    torso_k = next((k for k, (label, _) in enumerate(pieces) if label in (regions.TORSO, regions.SKIRT)), None)
+    if torso_k is None:
+        return pieces
+    out, give = [], []
+    for k, (label, piece) in enumerate(pieces):
+        if k not in line_pieces and label in over and label in ARMS:
+            try:
+                piece, rest = _underlaid(piece, over[label], pieces[torso_k][1])
+            except pathops.PathOpsError:  # left as cut
+                rest = None
+            if rest is not None:
+                give.append(rest)
+        out.append((label, piece))
+    if give:
+        label, torso = out[torso_k]
+        for rest in give:
+            torso = pathops.op(torso, rest, pathops.PathOp.UNION)
+        out[torso_k] = (label, torso)
+    return out
+
+
+def _underlaid(piece, over, torso):
+    """(the arm piece, its bit going back to the torso piece or None): see _underlay."""
+    covered = pathops.op(piece, over, pathops.PathOp.INTERSECTION)
+    if abs(covered.area) < UNDERLAY * abs(piece.area) or not abs(piece.area) > 0:
+        return piece, None
+    # only a thin border along the torso piece: the base showing between a sleeve and its cuff bands (the cuff's
+    # stripes) is the sleeve's, and so is a two-tone top's yoke over the shoulder (it stuck out as the arm swung in)
+    edge = [c for c in _outlines(pathops.op(piece, over, pathops.PathOp.DIFFERENCE)) if _thin(c, UNDERLAY_BORDER)
+            and not _empty(pathops.op(_grown(c, UNDERLAY_TOUCH), torso, pathops.PathOp.INTERSECTION))]
+    if not edge:
+        return piece, None
+    rest = edge[0]
+    for c in edge[1:]:
+        rest = pathops.op(rest, c, pathops.PathOp.UNION)
+    return pathops.op(piece, rest, pathops.PathOp.DIFFERENCE), rest
+
+
+def _without(regions_by_label, gloves):
+    """The limb regions but the arms' glove zones (a path lying mostly on the torso is not cut there)."""
+    return {label: pathops.op(r, gloves[label], pathops.PathOp.DIFFERENCE) if label in gloves else r
+            for label, r in regions_by_label.items()}
+
+
+def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gloves=None):
     """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut.
     dividers: leg_dividers of the item's parts: a path running across the legs with none drawn over
     it (a skirt, a coat) is not cut at the legs (across_legs). skirts=False: the item has none (shoes,
-    socks: one per leg, though a pair may touch at the leg split)."""
+    socks: one per leg, though a pair may touch at the leg split). gloves: regions.glove_zones (_gloved)."""
+    gloves = {label: _polygon(poly) for label, poly in (gloves or {}).items()}
     variants = {}
     for with_legs in ({legs, False}):
         exact_v = limb_shapes(geo, arm_polys, with_legs)
         # drawn lines: a sleeve is drawn over the body, so its outline along the seam is the sleeve's
-        variants[with_legs] = (exact_v, shoulder_kept(limb_shapes(geo, arm_polys, with_legs, grow=-SEAM_OVERLAP), geo),
-                               {**exact_v, **limb_shapes(geo, arm_polys, False, grow=LINE_WIDTH)})
-    exact, under, wide = variants[legs]  # the torso piece reaches past `under`
+        plain_v = limb_shapes(geo, arm_polys, with_legs, grow=-SEAM_OVERLAP)
+        variants[with_legs] = (exact_v, shoulder_kept(plain_v, geo),
+                               {**exact_v, **limb_shapes(geo, arm_polys, False, grow=LINE_WIDTH)}, plain_v)
+    exact, under, wide, plain = variants[legs]  # the torso piece reaches past `under`
     tree = ET.parse(part["svg"] if Path(part["svg"]).is_absolute() else regions_root() / part["svg"])
     root = tree.getroot()
     cut = 0
     strokes, cut_limbs = [], {}  # strokes are placed once every fill's limb pieces are known
+    over = {}  # {limb: opaque limb pieces of the paths drawn after the one being cut} (_underlay)
     order = {id(el): (part["z"], k) for k, el in enumerate(root.iter(f"{{{SVG_NS}}}path"))}
     for parent in list(root.iter()):
         for i, el in reversed(list(enumerate(list(parent)))):
@@ -340,7 +471,7 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True):
                 strokes.append(el)
                 continue
             shape = _to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
-            exact, under, wide = variants[legs]
+            exact, under, wide, plain = variants[legs]
             skirt = False
             if legs and _is_leg_divider(shape, geo):  # the line between the legs, on its own: too thin to
                 el.set("data-region", "vertex")      # cut; each side's vertices go with their own leg
@@ -350,18 +481,30 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True):
                 # by its filled shape, not its lines: a shoe's sole line drawn in one path with the line
                 # between the legs covers the leg split without running across the legs
                 if skirts and list(body) and across_legs(body, geo, order[id(el)], dividers):
-                    exact, under, wide = variants[False]  # a skirt or a coat's hem: whole over the legs,
+                    exact, under, wide, plain = variants[False]  # a skirt or a coat's hem: whole over the legs,
                     skirt = True                           # flaring with them (regions.SKIRT)
                 # the line between the legs: each side's vertices go with their own leg (too thin to cut)
                 split_lines = [line for line in lines if legs and _is_leg_divider(line, geo)]
                 lines = [line for line in lines if not any(line is s for s in split_lines)]
                 radii = {regions.ARM_L: geo["arms"]["L"]["radius"], regions.ARM_R: geo["arms"]["R"]["radius"]}
-                pieces = _cut(body, exact, under, radii, wide) if list(body) else []
+                gloved, line_gloved = [], {}
+                if gloves:
+                    for line in lines:  # a glove's drawn outline goes with it
+                        taken, _ = _gloved(line, exact, gloves)
+                        if taken:
+                            line_gloved[id(line)] = taken[0][0]
+                    if list(body):
+                        gloved, body = _gloved(body, exact, gloves)
+                    exact, under, wide, plain = (_without(exact, gloves), _without(under, gloves),
+                                                 _without(wide, gloves), _without(plain, gloves))
+                pieces, n_bands = _cut(body, exact, under, radii, wide, plain) if list(body) else ([], 0)
+                band_pieces = set(range(len(pieces) - n_bands, len(pieces)))  # (a sleeve's bands: _sleeve_bands)
+                pieces += gloved
                 line_pieces = set()  # indexes of the pieces that are drawn lines
                 grouped = {}  # drawn lines go whole, grouped by region
                 for line in lines:
                     halves = _across_the_legs(line, exact, geo) if legs and not skirt else []
-                    for label, half in halves or [(_line_region(line, wide), line)]:
+                    for label, half in halves or [(line_gloved.get(id(line)) or _line_region(line, wide), line)]:
                         grouped.setdefault(label, []).append(half)
                 for line in split_lines:
                     pieces.append(("vertex", line))
@@ -378,9 +521,13 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True):
                 continue
             if skirt:
                 pieces = [(regions.SKIRT if label == regions.TORSO else label, p) for label, p in pieces]
-            for label, piece in pieces:
+            pieces = _underlay(pieces, line_pieces, over)
+            opaque = float(el.get("fill-opacity", 1)) == 1 and float(el.get("opacity", 1)) == 1
+            for k, (label, piece) in enumerate(pieces):
                 if label not in (regions.TORSO, regions.SKIRT, "vertex"):
                     cut_limbs.setdefault(label, []).append(piece)
+                    if opaque and k not in line_pieces and label in ARMS:  # (from the last drawn path back)
+                        over[label] = pathops.op(over[label], piece, pathops.PathOp.UNION) if label in over else piece
             if len(pieces) == 1 and not lines:  # all in one region: left as drawn
                 el.set("data-region", str(pieces[0][0]))
                 continue
@@ -391,7 +538,7 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True):
                 if piece.fillType == pathops.FillType.EVEN_ODD:
                     new.set("fill-rule", "evenodd")
                 new.set("data-region", str(label))
-                new.set("data-cut", "line" if k in line_pieces else "piece")  # for tests / checks
+                new.set("data-cut", "line" if k in line_pieces else "band" if k in band_pieces else "piece")  # (checks)
                 parent.insert(i + k, new)
             cut += 1
     for el in strokes:
