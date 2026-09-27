@@ -612,34 +612,41 @@ def test_a_held_face_is_never_quite_still():
 @pytest.mark.parametrize("face", ["faceexpression001-01", "faceexpression002-01", "faceexpression003-01",
                                   "faceexpression004-01"])
 def test_a_face_without_brows_shows_the_brows_looks(item_rigs, face):
-    """인상 1·4 show the brows' looks on their lids (nothing drawn: a V is the angry lid, worried the sad lid, low the
-    heavy lid; a cocked brow nothing: one eye narrowed alone looked broken); 인상 3 gets cartoon brows (as 인상
-    2's) while a feeling moves the brows, over the hair; none at rest or for a calm face's lift; 인상 2 keeps its own."""
+    """인상 1·3·4 show the brows' looks on their lids, nothing drawn (a V is the angry lid, worried the sad lid, low
+    the heavy lid; a cocked brow nothing: one eye narrowed alone looked broken); 인상 2 keeps its own brows."""
     _, rig, _, _ = item_rigs("faceexpression", face)
     names = [p["name"] for p in rig.parts]
     if face.startswith("faceexpression002"):
         assert "expr_brows" not in names and "brows" in names
         return
-    if face.startswith(("faceexpression001", "faceexpression004")):
-        assert "expr_brows" not in names and "expr_ridge" not in names
-        assert {"brow_angry", "brow_sad", "brow_low"} <= set(rig.morph_targets["lids"]) and "brow_quirk" not in rig.morph_targets["lids"]
-        worried = fc.controls({"expr:worry": 0.75})
-        assert worried.morphs["lids"]["brow_sad"] > 0.1 and worried.opacity["lids"] == 100
-        assert sum(w for t, w in worried.morphs["lids"].items() if t != "open") <= 1 + 1e-9  # never past the eye
-        assert not fc.controls({"expr:calm": 0.75}).morphs.get("lids", {}).get("brow_sad")
-        return
-    assert set(rig.morph_targets["expr_brows"]) >= {"raise", "low", "angry", "sad", "quirk", "raise_L"}
-    assert first_fill(Path(ROOT) / next(p for p in rig.parts if p["name"] == "expr_brows")["svg"]) == BROW_BROWN
-    assert names.index("expr_brows") < names.index("face")
+    assert "expr_brows" not in names and "expr_ridge" not in names
+    lids = rig.morph_targets["lids"]
+    assert {"brow_angry", "brow_sad", "brow_low"} <= set(lids) and "brow_quirk" not in lids
+    worried = fc.controls({"expr:worry": 0.75})
+    assert worried.morphs["lids"]["brow_sad"] > 0.1 and worried.opacity["lids"] == 100
+    assert sum(w for t, w in worried.morphs["lids"].items() if t != "open") <= 1 + 1e-9  # never past the eye
+    assert not fc.controls({"expr:calm": 0.75}).morphs.get("lids", {}).get("brow_sad")
+
+
+def test_worried_dots_slant():
+    """인상 3's eyes are dots, their lid heights in dot radii: the worried lid cuts across a dot, down at the outer
+    side (as deep as the eyes' shape it barely touched the dot, and worry showed nothing)."""
+    import generated
+    outer, inner = generated.PUPIL_LID_SHAPES["sad"]
+    assert outer > 0.5 and inner < 0 and outer - inner > 1.0
+
+
+def test_cartoon_brows_grow_in_with_a_feeling():
+    """BROW_LOOKS "bar" (no face now): brown brows as 인상 2's over the hair, shown only while a feeling moves the
+    brows, grown in from a line; none at rest, for a calm face's lift or a held face's drift."""
     bands = Catalog().bands
     assert bands["front_hair"] < catalog_rig.EFFECT_BANDS["expr_brows"] < min(bands["hood"], bands["hat"])
-    for pose in ({}, {"expr:calm": 0.75}, {"brow_raise": 0.08}):  # rest, calm, a held face's drift
+    for pose in ({}, {"expr:calm": 0.75}, {"brow_raise": 0.08}):
         assert fc.controls(pose).opacity.get("expr_brows", 0) == 0, pose
     angry = fc.controls({"expr:angry": 0.75})
     assert angry.opacity["expr_brows"] == 100 and angry.bones["expr_brows"]["scale"] == [100.0, 100.0]
     assert angry.morphs["expr_brows"] == angry.morphs["brows"]
-    half = fc.controls({"brow_raise": 0.28})
-    assert 0 < half.bones["expr_brows"]["scale"][1] < 100  # coming on: grown in from a line
+    assert 0 < fc.controls({"brow_raise": 0.28}).bones["expr_brows"]["scale"][1] < 100
 
 
 @pytest.mark.parametrize("pose", [{"expr:tired": 1.0}, {"expr:tired": 1.0, "gaze_y": 0.8}, {"expr:bored": 1.0},

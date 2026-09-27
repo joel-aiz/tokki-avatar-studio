@@ -49,6 +49,9 @@ DRAWN_LID_SHAPES = {**LID_SHAPES, "bored": (0.3, 0.3), "sulky": (0.2, 0.45),
 # slanted looks (in pupil radii); a blink squashes the dots instead, so these lids do not shut
 PUPIL_LID_SHAPES = {**LID_SHAPES, "half": (LID_REST, LID_REST), "closed": (LID_REST, LID_REST),
                     "heavy": (0.6, 0.6),
+                    # worried: a slant across the dot, down at the outer side (a dot's top is its whole eye: the
+                    # eyes' shape barely touched it, and worry showed nothing with the brows gone)
+                    "sad": (1.6, -0.2),
                     "angry": (-1.22, 0.12)}  # hides the dot above the glare's lid line (pupil_glare_part)
 PUPIL_LID_GROW = 1.08          # a lid over a dot: its soft edge is a larger share of it
 LID_RADIUS = 1.03             # the lid is the eye circle (a hair larger, to cover its edge)
@@ -464,7 +467,7 @@ EXPR_BROW_ABOVE = 0.62
 # 인상 1·4, the closest to their design), "lids+ridge" (the lids, and the muscle over the eye for the raised looks the
 # lids cannot show), "ridge" (the muscle over the eye: soft shading in the skin's shade) or "bar" (cartoon brows
 # as 인상 2's, the default: 인상 3)
-BROW_LOOKS = {"faceexpression001-": "lids", "faceexpression004-": "lids"}
+BROW_LOOKS = {"faceexpression001-": "lids", "faceexpression003-": "lids", "faceexpression004-": "lids"}
 RIDGE_SIZE = (1.6, 0.42)  # the ridge: as wide and thick in its middle (eye half-widths), fading at its ends
 RIDGE_LAYERS, RIDGE_ALPHA = 4, 0.3  # see-through crescents stacked into soft shading (as the shy flush)
 
