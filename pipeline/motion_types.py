@@ -121,9 +121,7 @@ CAT_ARM = 0.75        # share of a person's arm swing (upper arm + forearm) a ca
 CAT_ARM_OUT = 115.0   # degrees a paw swings out and up at most
 CAT_ARM_IN = 15.0     # degrees a paw swings in at most: the cat's body is drawn behind the head (a paw brought in
                       # to the chin went behind the face)
-CAT_DRAWN = (1.0, 6.0)  # degrees a paw has turned when its drawn sleeve starts to fade and is gone: the round body's
-                         # side, turned it bent like a sausage; a straight one behind it shows (auto_rig: tube)
-CAT_LEG = 0.8        # share of a person's thigh swing a cat's leg turns at its hip
+CAT_LEG = 0.8         # share of a person's thigh swing a cat's leg turns at its hip
 CAT_STEP = 2          # frames between the keys sampled from the person's tracks
 
 
@@ -148,30 +146,23 @@ def cat_think(m):
 def cat(m):
     """A person's motion for spitem003, a cat with paws and legs of its own (auto_rig.special_limbs: cat_arm_L/R
     at the shoulders, cat_leg_L/R at the hips): the person's arms and legs moved on them, the paw one joint (the
-    person's upper arm and forearm together, CAT_ARM of it, CAT_ARM_OUT out and up at most, CAT_ARM_IN in), its
-    drawn sleeve fading into a straight one as it turns (CAT_DRAWN), the leg its thigh (CAT_LEG); the body, head
-    and face as the person's. Thinking, the paw is raised beside the face.
+    person's upper arm and forearm together, CAT_ARM of it, CAT_ARM_OUT out and up at most, CAT_ARM_IN in), the
+    leg its thigh (CAT_LEG); the body, head and face as the person's. Thinking, the paw is raised beside the face.
     Only that item has these bones: no other item moves by them."""
     out = strip_arms(m)
-    bones, drawn = dict(out.bones), {}
+    bones = dict(out.bones)
     for side, sign in (("R", 1.0), ("L", -1.0)):  # (outward: negative on the right, positive on the left)
         arm = _rotations(m, [f"upperarm_{side}", f"forearm_{side}"])
         if arm and max(abs(v) for v in arm) > 0.1:
             lo, hi = (-CAT_ARM_OUT, CAT_ARM_IN) if sign > 0 else (-CAT_ARM_IN, CAT_ARM_OUT)
             bones[f"cat_arm_{side}"] = BoneMotion(rotate=_sampled(arm, m.frames,
                                                                   lambda v: max(lo, min(hi, CAT_ARM * v))))
-            drawn[side] = bones[f"cat_arm_{side}"].rotate
         leg = _rotations(m, [f"thigh_{side}"])
         if leg and max(abs(v) for v in leg) > 0.1:
             bones[f"cat_leg_{side}"] = BoneMotion(rotate=_sampled(leg, m.frames, lambda v: CAT_LEG * v))
     if m.name == "think":
         bones["cat_arm_R"] = BoneMotion(rotate=cat_think(m))
-        drawn["R"] = bones["cat_arm_R"].rotate
-    lo, hi = CAT_DRAWN
-    fade = {f"cat_arm_{side}_drawn": Track.sampled(
-                lambda t, turn=turn: 100 * min(1.0, max(0.0, (hi - abs(float(turn.value(t)))) / (hi - lo))), m.frames, 1)
-            for side, turn in drawn.items()}
-    return dataclasses.replace(out, bones=bones, bone_opacity=fade)
+    return dataclasses.replace(out, bones=bones)
 
 
 def variant(motion, motion_type):

@@ -468,11 +468,7 @@ def special_limbs(parts, masks, canvas, bones, report):
                     region = pathops.op(region, splitting._polygon(np.asarray(ospec["poly"], float) * s),
                                         pathops.PathOp.DIFFERENCE)
             cut[limb] = region
-            kept = splitting._polygon(poly * s)
-            if lspec.get("armpit"):  # the body keeps the armpit's corner under its shoulder (a notch as the paw rises)
-                kept = pathops.op(kept, splitting._polygon(np.asarray(lspec["armpit"], float) * s),
-                                  pathops.PathOp.DIFFERENCE)
-            taken = pathops.op(taken, kept, pathops.PathOp.UNION)
+            taken = pathops.op(taken, splitting._polygon(poly * s), pathops.PathOp.UNION)
         path = ROOT / part["svg"]
         pieces = {"body": taken, **cut}
         drawn = {piece: pathops.Path() for piece in pieces}  # what each piece draws (canvas coordinates)
@@ -503,7 +499,6 @@ def special_limbs(parts, masks, canvas, bones, report):
                             parent.remove(el)
                         else:
                             drawn[piece] = pathops.op(drawn[piece], shape, pathops.PathOp.UNION)
-                            el.set(WHOLE_MARK, "1")
                             kept_any = True
                         continue
                     op = pathops.PathOp.DIFFERENCE if piece == "body" else pathops.PathOp.INTERSECTION
@@ -517,83 +512,24 @@ def special_limbs(parts, masks, canvas, bones, report):
                     kept_any = True
             if not kept_any:
                 continue
+            svg = path.with_name(f"{path.stem}~{piece}.svg")
+            tree.write(svg)
+            rel = str(svg.relative_to(ROOT)) if svg.is_relative_to(ROOT) else str(svg)
             if piece == "body":
-                part["svg"] = _write_piece(tree, path, piece)
+                part["svg"] = rel
                 masks[name] = part_mask(part, canvas)
                 continue
-            lspec = spec["limbs"][piece]
-            pivot = tuple(np.asarray(lspec["pivot"], float) * s)
             bone = f"cat_{piece}"
-            bones.append(Bone(bone, pivot, "root"))
-            if lspec.get("tube"):  # the drawn sleeve fades into a straight one as the paw turns (motion_types.cat)
-                sleeve = f"cat_{piece}_drawn"
-                bones.append(Bone(sleeve, pivot, bone))
-                made = [("paw", _only(tree, whole=True), bone), ("drawn", _only(tree, whole=False), sleeve),
-                        ("tube", _tube_tree(tree, lspec["tube"], lspec["pivot"], s, off), bone)]  # (front to back)
-            else:
-                made = [(None, tree, bone)]
-            for suffix, piece_tree, piece_bone in made:
-                full = piece if suffix is None else f"{piece}~{suffix}"
-                limb = {**part, "name": f"{name}~{full}", "id": f"{part.get('id', name)}~{full}",
-                        "svg": _write_piece(piece_tree, path, full), "role": "prop", "bone": piece_bone}
-                parts[limb["name"]] = limb
-                masks[limb["name"]] = part_mask(limb, canvas)
-                report[limb["name"]] = {"role": "prop", "bone": piece_bone}
-                out.append((name, limb))
+            bones.append(Bone(bone, tuple(np.asarray(spec["limbs"][piece]["pivot"], float) * s), "root"))
+            limb = {**part, "name": f"{name}~{piece}", "id": f"{part.get('id', name)}~{piece}", "svg": rel,
+                    "role": "prop", "bone": bone}
+            parts[limb["name"]] = limb
+            masks[limb["name"]] = part_mask(limb, canvas)
+            report[limb["name"]] = {"role": "prop", "bone": bone}
+            out.append((name, limb))
         for tail in [p for p in parts.values() if p.get("role") == "tail_rigid" and p.get("item") == part.get("item")]:
             _behind_limbs(tail, drawn, masks, canvas)
     return out
-
-
-WHOLE_MARK = "data-whole"  # (special_limbs: a path given whole to its limb, not cut)
-
-
-def _write_piece(tree, path, piece):
-    """A special item's piece written beside its drawing; its path from ROOT."""
-    for el in tree.getroot().iter():
-        el.attrib.pop(WHOLE_MARK, None)
-    svg = path.with_name(f"{path.stem}~{piece}.svg")
-    tree.write(svg)
-    return str(svg.relative_to(ROOT)) if svg.is_relative_to(ROOT) else str(svg)
-
-
-def _only(tree, whole):
-    """A copy of a limb's piece with only the paths given it whole (the paw) or only the ones cut (the sleeve)."""
-    import copy
-    tree = copy.deepcopy(tree)
-    for parent in list(tree.getroot().iter()):
-        for el in list(parent):
-            if el.tag.endswith("path") and el.get("d") and (el.get(WHOLE_MARK) == "1") != whole:
-                parent.remove(el)
-    return tree
-
-
-def _tube_tree(tree, tube, pivot, s, off):
-    """A straight sleeve (a stadium from `from` to `to`, `half` wide each side) in the sleeve's fill: the paw's
-    sleeve as it turns. The drawn one is the round body's side: turned out it bends like a sausage."""
-    import copy
-    tree = copy.deepcopy(tree)
-    cut = [el for el in tree.getroot().iter() if el.tag.endswith("path") and el.get("d") and el.get(WHOLE_MARK) != "1"]
-    main = max(cut, key=lambda el: abs(splitting._to_pathops(el.get("d"), el.get("fill-rule"), off).area))
-    (x0, y0), (x1, y1) = (np.asarray(tube[k], float) * s for k in ("from", "to"))
-    r = tube["half"] * s
-    a = np.arctan2(y1 - y0, x1 - x0)
-    ring = [(x1 + r * np.cos(a + t), y1 + r * np.sin(a + t)) for t in np.linspace(-np.pi / 2, np.pi / 2, 20)]
-    ring += [(x0 + r * np.cos(a + t), y0 + r * np.sin(a + t)) for t in np.linspace(np.pi / 2, 3 * np.pi / 2, 20)]
-    shape = splitting._polygon(ring)
-    if tube.get("ball"):  # its shoulder: a ball round the joint, out to the body's side under the shoulder
-        cx, cy = np.asarray(pivot, float) * s
-        rb = tube["ball"] * s
-        shape = pathops.op(shape, splitting._polygon([(cx + rb * np.cos(t), cy + rb * np.sin(t))
-                                                      for t in np.linspace(0, 2 * np.pi, 40, endpoint=False)]),
-                           pathops.PathOp.UNION)
-    main.set("d", splitting._d(shape, off))
-    main.attrib.pop("fill-rule", None)
-    for parent in list(tree.getroot().iter()):
-        for el in list(parent):
-            if el.tag.endswith("path") and el.get("d") and el is not main:
-                parent.remove(el)
-    return tree
 
 
 def _behind_limbs(part, drawn, masks, canvas):

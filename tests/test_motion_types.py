@@ -89,15 +89,5 @@ def test_the_cat_moves_its_paws_and_legs_as_the_person_moves_arms_and_legs():
                 assert lo - 0.01 <= min(angles) and max(angles) <= hi + 0.01, (m.name, b)
             moved.setdefault(m.name, {})[b] = max(abs(a) for a in angles)
     assert moved["wave"]["cat_arm_R"] > 100 and moved["think"]["cat_arm_R"] > 130
-    # the drawn sleeve (the round body's side) is there at rest and gone once the paw has turned
-    for m in all_motions():
-        v = mt.variant(m, "cat")
-        for bone, fade in v.bone_opacity.items():
-            turn = v.bones[bone.removesuffix("_drawn")].rotate
-            for f in range(m.frames + 1):
-                a, o = abs(float(turn.value(f))), float(fade.value(f))
-                assert (o > 99 if a < mt.CAT_DRAWN[0] else o < 1 if a > mt.CAT_DRAWN[1] else True), (m.name, f, a, o)
-    assert set(mt.variant(motion_defs.wave(), "cat").bone_opacity) >= {"cat_arm_R_drawn"}
-    assert not mt.variant(motion_defs.wave(), "tub").bone_opacity
     assert {"cat_leg_L", "cat_leg_R"} <= set(moved["hop"])
     assert "cat_arm_R" not in moved.get("smile", {})

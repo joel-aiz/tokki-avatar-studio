@@ -80,14 +80,8 @@ def test_only_the_cat_has_paws_and_legs_of_its_own(item_rigs):
     # catalog/special_limbs.json: spitem003's paws and legs cut from its drawing, each rigid on a bone of its own
     _, rig, _, owned = item_rigs("spitem", "spitem003")
     limbs = {n: rig.report[n]["bone"] for n in owned if "~" in n}
-    # a paw: its paw and its straight sleeve on its bone, the drawn sleeve on one of its own that fades
-    # (motion_types.cat), front to back
-    paws = {f"back_spitem~arm_{s}~{k}": f"cat_arm_{s}" + ("_drawn" if k == "drawn" else "")
-            for s in ("R", "L") for k in ("paw", "drawn", "tube")}
-    assert limbs == {**paws, **{f"back_spitem~{l}": f"cat_{l}" for l in ("leg_L", "leg_R")}}
-    assert {b: rig.bones[b].parent for b in set(limbs.values())} == {
-        "cat_arm_R": "root", "cat_arm_L": "root", "cat_arm_R_drawn": "cat_arm_R", "cat_arm_L_drawn": "cat_arm_L",
-        "cat_leg_L": "root", "cat_leg_R": "root"}
+    assert limbs == {f"back_spitem~{l}": f"cat_{l}" for l in ("arm_R", "arm_L", "leg_L", "leg_R")}
+    assert all(rig.bones[b].parent == "root" for b in limbs.values())
     order = [p["name"] for p in rig.parts]
     assert all(order.index(n) == order.index("back_spitem") + 1 + i for i, n in enumerate(limbs))  # behind the body
     for item in ("spitem001", "spitem002"):
