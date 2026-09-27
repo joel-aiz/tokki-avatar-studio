@@ -66,7 +66,7 @@ RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged"
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2
-FORMAT = 21  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm
+FORMAT = 22  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 # faces the effects are fitted to (인상 1-4): a face with lids and brows drawn in (002, 004) moves them too;
 # a face drawn with pupils only (003) gets its effects around eyes that are not drawn
@@ -307,7 +307,7 @@ def item_rig(catalog, slot, item, head_box):
     for name, (layer_key, band) in list(owned.items()):
         if band is None:
             owned[name] = (layer_key, catalog.bands.get(layer_key, 0))
-        if name.endswith(ARM_FRONT):  # the arm's copy in front: over the face and the hair, in its part's order
+        if ARM_FRONT in name:  # the arm's copy (and its outline) in front: over the face and the hair, in its part's order
             owned[name] = (owned[name][0], owned[name][1] + ARM_FRONT_BAND)
     return scene, rig, canvas, owned
 

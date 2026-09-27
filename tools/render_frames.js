@@ -42,7 +42,9 @@ async function main() {
                                              loop: false, autoplay: false, animationData: d });
       }, data);
     }
-    await page.setViewport({ width: Math.ceil(width), height: Math.ceil(height), deviceScaleFactor: 1 });
+    // RENDER_SCALE: pixels per canvas px (a closer look at thin lines)
+    const scale = Number(process.env.RENDER_SCALE || 1);
+    await page.setViewport({ width: Math.ceil(width), height: Math.ceil(height), deviceScaleFactor: scale });
 
     for (const f of frames) {
       if (mode === 'svg') {

@@ -174,6 +174,37 @@ def test_a_hand_to_the_chin_is_drawn_in_front_of_the_body(item_rigs):
     assert shown.get(auto_rig.ARM_FRONT_TRACK) == 100
 
 
+def test_the_arm_in_front_is_outlined_once_it_moves(item_rigs):
+    """Over a top of the sleeve's color the arm in front showed no shape: each copy has an outline in the outfits'
+    own line (black, see-through), drawn behind it (over it, the upper arm's outline showed through the folded
+    forearm), shown once the hand has left its place, gone before it is back (a line popping up around the still
+    arm). A sleeveless top's edge over the arm is on the arm only till then (a sliver of it rode on the skin)."""
+    import auto_rig
+    _, rig, _, owned = item_rigs("top", "top029")
+    names = [p["name"] for p in rig.parts]
+    lines = [n for n in names if n.endswith(auto_rig.ARM_FRONT_LINE)]
+    assert auto_rig.BODY_PART + auto_rig.ARM_FRONT + auto_rig.ARM_FRONT_LINE in lines
+    for n in lines:
+        copy = n[: -len(auto_rig.ARM_FRONT_LINE)]
+        assert rig.opacity_alias[n] == auto_rig.ARM_FRONT_LINE_TRACK and rig.skins[n] is rig.skins[copy]
+        assert names.index(n) == names.index(copy) + 1  # right behind its copy
+        svg = (Path(ROOT) / next(p for p in rig.parts if p["name"] == n)["svg"]).read_text()
+        assert 'fill="black"' in svg and f'fill-opacity="{auto_rig.ARM_FRONT_LINE_ALPHA}"' in svg
+        if copy in owned:
+            assert owned[n][1] == owned[copy][1]
+    edges = [n for n in names if n.endswith(auto_rig.ARM_FRONT_EDGE)]
+    assert edges and all(rig.opacity_alias[n] == auto_rig.ARM_FRONT_EDGE_TRACK for n in edges)
+    think = expressions.motion("think")
+    line, edge, copy = (think.opacity[t] for t in (auto_rig.ARM_FRONT_LINE_TRACK, auto_rig.ARM_FRONT_EDGE_TRACK,
+                                                   auto_rig.ARM_FRONT_TRACK))
+    for f in range(think.frames + 1):
+        up = float(line.value(f)) == 100
+        assert float(edge.value(f)) == (0 if up or float(copy.value(f)) == 0 else 100), f
+        assert not up or float(copy.value(f)) == 100
+    rest = [f for f in range(think.frames + 1) if float(line.value(f)) == 0]
+    assert 1 in rest and 2 in rest and think.frames - 2 in rest and 45 not in rest
+
+
 def test_the_body_breathes_and_leans_with_the_feeling():
     """Quick breaths when scared, slow deep ones when sad; toward the listener when curious, away in fear."""
     def root(name):

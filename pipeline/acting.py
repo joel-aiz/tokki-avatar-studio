@@ -820,7 +820,7 @@ GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", 
                  "hop": ("야호", "신난다", "신나!"),
                  "celebrate": ("축하", "만세", "생일", "우승")}
 # a gesture's effects (not bones of the body): replayed with it, the parts shown as the motion shows them
-GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front_R$")  # (the arm drawn in front of the body: think)
+GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$")  # (the arm drawn in front of the body: think)
 # a gesture whose body is a feeling: this much of the feeling's face is added while its motion's face is on
 # (arms up under the confetti with a calm face read as two things)
 GESTURE_FACES = {"celebrate": ("joy", 0.3)}

@@ -30,7 +30,7 @@ BACKGROUND = (250, 230, 150, 255)  # a warm color: pale and white outfit parts s
 def frames(catalog, head_box, slot, item, specs):
     from rlottie_python import LottieAnimation
     _, rig, canvas, owned = catalog_rig.item_rig(catalog, slot, item, head_box)
-    names = {p["name"] for p in rig.parts if p["name"] in owned or p["name"] in ("body", "body~armR")}  # (the arm drawn
+    names = {p["name"] for p in rig.parts if p["name"] in owned or p["name"] in ("body", "body~armR", "body~armR~line")}  # (the arm drawn
     # in front of the body, auto_rig.arm_front_copies)
     motions = {m.name: m for m in (make() for make in motion_defs.ALL)}
     tiles = []

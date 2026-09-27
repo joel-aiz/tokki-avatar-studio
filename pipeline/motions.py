@@ -566,6 +566,11 @@ def surprised(fps=30, frames=60):
 THINK_ARM = (20, 160)  # degrees the screen-right upper arm swings in and the forearm folds: the hand under the chin,
 # in front of the neck (swung in 35-60 degrees to reach the chin itself, the shoulder broke open at its outside)
 ARM_FRONT_TRACK = "arm_front_R"  # auto_rig.ARM_FRONT_TRACK: shows the arm's copies drawn in front of the body
+ARM_FRONT_LINE_TRACK = "arm_front_line_R"  # auto_rig.ARM_FRONT_LINE_TRACK: their outline (over a top of the
+# sleeve's color the arm showed no shape); shown once the hand has left its place, not at rest (a line popping up
+# around the still arm) and gone before it is back
+ARM_FRONT_EDGE_TRACK = "arm_front_edge_R"  # auto_rig.ARM_FRONT_EDGE_TRACK
+THINK_LINE = 5 # frames past the arm starting to move / before it is back the outline shows / goes
 
 
 def think(fps=30, frames=90):
@@ -587,6 +592,11 @@ def think(fps=30, frames=90):
                                                      (frames, 0)]))
     m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (on, forearm), (off, forearm), (frames, 0)]))
     m.opacity[ARM_FRONT_TRACK] = show(1, frames - 1, frames)
+    m.opacity[ARM_FRONT_LINE_TRACK] = show(THINK_LINE, frames - THINK_LINE, frames)
+    # a sleeveless top's edge over the arm, on the arm only while it has hardly left its place (as it lies at rest)
+    m.opacity[ARM_FRONT_EDGE_TRACK] = Track([(0, 0), (1, 100), (THINK_LINE - 1, 100), (THINK_LINE, 0),
+                                             (frames - THINK_LINE, 0), (frames - THINK_LINE + 1, 100),
+                                             (frames - 1, 100), (frames, 0)], [LINEAR] * 7)
     m.bones["root"] = BoneMotion(rotate=Track([(0, 0), (on, 1.5), (40, 1), (60, 2), (off, 1.5), (frames, 0)]),
                                  scale=Track([(0, [100, 100]), (45, [100, 101]), (90, [100, 100])]))
     # the head tilts and rests on the hand
