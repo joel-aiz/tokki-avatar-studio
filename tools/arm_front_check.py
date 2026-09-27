@@ -37,6 +37,14 @@ REST_LIMIT = 20  # px changed at rest past which an item is listed first
 TOGGLED = ("arm_front_R", "arm_front_edge_R")  # shown at rest in think (not the outline)
 
 
+def without_arm(specs):
+    """The specs but the items that never bring the arm in front (catalog/motion_swaps.json: think played as
+    think_hold, the hand holding something big): their copies never show, so their rest pose is not looked at."""
+    import motion_types
+    swaps = motion_types.load_swaps()
+    return [s for s in specs if swaps.get(s.split("/")[1], {}).get("think") != "think_hold"]
+
+
 def selection(slot, item):
     sel = dict(BASE)
     if slot == "setup":
@@ -133,7 +141,8 @@ def main():
     sys.path.insert(0, str(ROOT / "pipeline"))
     from catalog_model import Catalog
     cat = Catalog()
-    specs = QUICK if args.quick else args.items or [f"{s}/{i['id']}" for s in args.slots for i in cat.slots[s]["items"]]
+    specs = without_arm(QUICK if args.quick else args.items or
+                        [f"{s}/{i['id']}" for s in args.slots for i in cat.slots[s]["items"]])
     unknown = [s for s in specs if s.split("/")[1] not in {i["id"] for i in cat.slots[s.split("/")[0]]["items"]}]
     if unknown:
         ap.error(f"no such items: {unknown}")
