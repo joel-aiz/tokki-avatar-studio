@@ -298,6 +298,21 @@ def across_legs(shape, geo, order, dividers):
     return True
 
 
+SHOULDER_KEPT = 1.0  # arm radii around the screen-right shoulder joint the torso piece keeps under the arm
+
+
+def shoulder_kept(under, geo):
+    """`under` with the screen-right arm's root at the shoulder left to the torso piece (a disk SHOULDER_KEPT arm
+    radii round the joint): hidden under the arm at rest, it fills the shoulder when the arm swings in across the
+    body (motions.think), where the back hair once showed through a gap at the shoulder's outside."""
+    arm = (geo.get("arms") or {}).get("R")
+    if regions.ARM_R not in under or not arm:
+        return under
+    (cx, cy), r = arm["shoulder"], SHOULDER_KEPT * arm["radius"]
+    disk = _polygon([(cx + r * np.cos(a), cy + r * np.sin(a)) for a in np.linspace(0, 2 * np.pi, 32, endpoint=False)])
+    return {**under, regions.ARM_R: pathops.op(under[regions.ARM_R], disk, pathops.PathOp.DIFFERENCE)}
+
+
 def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True):
     """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut.
     dividers: leg_dividers of the item's parts: a path running across the legs with none drawn over
@@ -307,7 +322,7 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True):
     for with_legs in ({legs, False}):
         exact_v = limb_shapes(geo, arm_polys, with_legs)
         # drawn lines: a sleeve is drawn over the body, so its outline along the seam is the sleeve's
-        variants[with_legs] = (exact_v, limb_shapes(geo, arm_polys, with_legs, grow=-SEAM_OVERLAP),
+        variants[with_legs] = (exact_v, shoulder_kept(limb_shapes(geo, arm_polys, with_legs, grow=-SEAM_OVERLAP), geo),
                                {**exact_v, **limb_shapes(geo, arm_polys, False, grow=LINE_WIDTH)})
     exact, under, wide = variants[legs]  # the torso piece reaches past `under`
     tree = ET.parse(part["svg"] if Path(part["svg"]).is_absolute() else regions_root() / part["svg"])

@@ -563,8 +563,8 @@ def surprised(fps=30, frames=60):
     return m
 
 
-THINK_ARM = (35, 150)  # degrees the screen-right upper arm swings in and the forearm folds: the hand just under the
-# chin (swung in 60 degrees to reach it, the shoulder showed the sleeve's cut edge as a wedge)
+THINK_ARM = (20, 160)  # degrees the screen-right upper arm swings in and the forearm folds: the hand under the chin,
+# in front of the neck (swung in 35-60 degrees to reach the chin itself, the shoulder broke open at its outside)
 ARM_FRONT_TRACK = "arm_front_R"  # auto_rig.ARM_FRONT_TRACK: shows the arm's copies drawn in front of the body
 
 
@@ -575,8 +575,9 @@ def think(fps=30, frames=90):
 
     The arm swings in across the body (THINK_ARM): drawn behind the body, it went behind it (the arm looked folded
     behind the back), so its copies drawn in front are shown meanwhile (ARM_FRONT_TRACK). Swinging in, no armpit
-    opens (turning the upper arm out does: the 8 degree limit); at 60 degrees, the hand right on the chin, the
-    shoulder showed the sleeve's cut edge, so 35. A tub or animal type has no arms: it leans and tilts."""
+    opens (turning the upper arm out does: the 8 degree limit); but swung in 35-60 degrees (the hand right on the
+    chin) the shoulder broke open at its outside, so 20, the head leaning down onto the hand. A tub or animal type has no
+    arms: it leans and tilts."""
     m = Motion("think", fps, frames)
     on, off = 10, 78
     # the hand up to the chin: the forearm folds first so the hand comes up in front, then the upper arm swings
@@ -590,7 +591,7 @@ def think(fps=30, frames=90):
                                  scale=Track([(0, [100, 100]), (45, [100, 101]), (90, [100, 100])]))
     # the head tilts and rests on the hand
     m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 5), (40, 4), (60, 6), (off, 5), (frames, 0)]),
-                                 translate=hold(on + 4, off - 2, frames, [1, 5], [0, 0]))
+                                 translate=hold(on + 4, off - 2, frames, [1, 8], [0, 0]))
     # look up-right, wander up-left, back up-right
     m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [5, -4]), (34, [5, -4]), (40, [-4, -5]),
                                                     (58, [-4, -5]), (63, [4, -4]), (off, [4, -4]),

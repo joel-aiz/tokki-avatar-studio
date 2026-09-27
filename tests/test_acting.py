@@ -141,7 +141,7 @@ def test_a_special_item_gestures_its_own_way():
 
 def test_a_hand_to_the_chin_is_drawn_in_front_of_the_body(item_rigs):
     """The arms are drawn behind the body: the thinking hand, brought up to the chin, went behind it. The body and
-    each outfit carry a copy of their screen-right arm pieces (the body's from the elbow down), skinned alike,
+    each outfit carry a copy of their screen-right arm pieces (the body's but the arm's root), skinned alike,
     shown by one track (arm_front_R) only while the arm is up, over the face and hair in the studio's stack; the
     acting's gesture shows it too."""
     import re
@@ -158,8 +158,11 @@ def test_a_hand_to_the_chin_is_drawn_in_front_of_the_body(item_rigs):
     body = next(p for p in copies if p["name"] == auto_rig.BODY_PART + auto_rig.ARM_FRONT)
     ds = re.findall(r' d="([^"]+)"', (Path(ROOT) / body["svg"]).read_text())
     ys = [float(y) for d in ds for y in re.findall(r"-?[\d.]+ (-?[\d.]+)", d)]
+    # the skin but the arm's root (it stays behind the outfit's armhole): from ARM_FRONT_SKIN_FROM down the upper arm
     elbow = rig.geometry["arms"]["R"]["elbow"][1] - body["y"]
-    assert ys and min(ys) > elbow - 0.2 * (elbow - (rig.geometry["arms"]["R"]["shoulder"][1] - body["y"]))
+    shoulder = rig.geometry["arms"]["R"]["shoulder"][1] - body["y"]
+    start = shoulder + auto_rig.ARM_FRONT_SKIN_FROM * (elbow - shoulder)
+    assert ys and start - 3 < min(ys) < elbow  # the upper arm (below its root) is in front: a sleeveless one too
     think = expressions.motion("think")
     assert float(think.opacity[auto_rig.ARM_FRONT_TRACK].value(45)) == 100
     assert float(think.opacity[auto_rig.ARM_FRONT_TRACK].value(0)) == 0 == float(

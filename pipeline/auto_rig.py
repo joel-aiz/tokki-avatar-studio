@@ -231,13 +231,16 @@ ARM_FRONT = "~armR"          # a part's copy of its screen-right arm pieces, dra
 ARM_FRONT_TRACK = "arm_front_R"  # the opacity track that shows them (motions.think)
 
 
-def forearm_side(arm, margin=0.15):
-    """The half of the canvas past the elbow, across the arm (a pathops polygon): the forearm and the hand, from a
-    little above the elbow (`margin` of the upper arm) so the bend stays whole."""
+ARM_FRONT_SKIN_FROM = 0.3  # share of the upper arm down from the shoulder the body's copy starts at
+
+
+def below_shoulder(arm, share=ARM_FRONT_SKIN_FROM):
+    """The canvas past a line across the arm `share` of the way from the shoulder to the elbow (a pathops polygon):
+    the arm but its root at the shoulder."""
     s, e = np.asarray(arm["shoulder"], float), np.asarray(arm["elbow"], float)
     along = (e - s) / np.linalg.norm(e - s)
     across = np.array([-along[1], along[0]])
-    start = e - margin * np.linalg.norm(e - s) * along
+    start = s + share * (e - s)
     far = 5000.0
     return splitting._polygon([start + far * across, start - far * across,
                                start - far * across + far * along, start + far * across + far * along])
@@ -257,9 +260,10 @@ def arm_front_copies(parts, skins, ordered, report, geo):
         path = ROOT / part["svg"]
         tree = ET.parse(path)
         kept = 0
-        # the body's skin from the elbow down only (the forearm and the hand): above it a sleeve's copy covers the
-        # arm, or the arm goes behind the torso at the shoulder; a whole skin arm showed past narrower sleeves
-        below = forearm_side(geo["arms"]["R"]) if name == BODY_PART else None
+        # the body's skin but the arm's root at the shoulder, which stays behind the outfit's armhole: a whole skin
+        # arm showed past narrower sleeves at the shoulder, and from the elbow down only a sleeveless outfit hid the
+        # upper arm behind it
+        below = below_shoulder(geo["arms"]["R"]) if name == BODY_PART else None
         for parent in list(tree.getroot().iter()):
             for el in list(parent):
                 if el.tag.endswith("path"):

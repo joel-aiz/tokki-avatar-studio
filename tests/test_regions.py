@@ -309,3 +309,25 @@ def test_shoes_are_never_a_skirt(item_rigs):
     _, rig, _, _ = item_rigs("shoes", "shoes005")
     found = {rid(region) for name in outfit_parts(rig, "shoes") for region, _, _ in pieces(rig, name)}
     assert regions.SKIRT not in found and {regions.LEG_L, regions.LEG_R} <= found
+
+
+def test_the_torso_keeps_the_right_shoulder_under_the_arm(item_rigs):
+    """The screen-right arm swings in across the body (think): the torso piece keeps the arm's root round the
+    shoulder joint under the arm (hidden at rest), so no gap opens at the shoulder's outside (the back hair once
+    showed through it)."""
+    import splitting
+    _, rig, _, _ = item_rigs("top", "top002")
+    arm = rig.geometry["arms"]["R"]
+    (cx, cy), r = arm["shoulder"], arm["radius"]
+    under = {regions.ARM_R: splitting._polygon([(cx - 3 * r, cy - 3 * r), (cx + 3 * r, cy - 3 * r),
+                                                  (cx + 3 * r, cy + 3 * r), (cx - 3 * r, cy + 3 * r)])}
+    kept = splitting.shoulder_kept(under, rig.geometry)[regions.ARM_R]
+    assert not kept.contains((cx, cy)) and kept.contains((cx + 2.5 * r, cy + 2.5 * r))
+    from PIL import Image, ImageDraw
+    top = next(p["name"] for p in rig.parts if p.get("item") == "top002" and "~" not in p["name"])
+    img = Image.new("L", (545, 763), 0)
+    for region, _, pts in pieces(rig, top):
+        if region == str(regions.TORSO):
+            ImageDraw.Draw(img).polygon([tuple(p) for p in pts], fill=255)
+    inside = (cx + 0.6 * r, cy + 0.5 * r)  # the arm's side of the joint, under the arm at rest
+    assert img.getpixel((int(inside[0]), int(inside[1]))) == 255
