@@ -112,6 +112,8 @@ LAUGH_ATTACK = 0.25       # share of a burst the mouth takes to fly open
 LAUGH_TOSS = 0.22         # head_nod back with each burst (over LAUGH_TOSS_AT of it: a jolt any quicker)
 LAUGH_TOSS_AT = 0.45
 LAUGH_BOUNCE = (1.0, -1.5)  # % the body widens and squashes with each burst (the smile motion's giggle)
+LAUGH_BOUNCE_AT = 0.5      # share of a burst the body takes to squash (at the mouth's LAUGH_ATTACK it snapped in a
+                           # frame and a half: the studio's 점검 caught the whole body jumping)
 RASPBERRY = ("메롱", "메에롱", "메롱롱")  # the tongue sticks out (only on these words: a tease otherwise smirks)
 # the stressed word of a sentence: the face peaks on it (a little over, then settles back), the brows go up
 EMPHASIS = ("대박", "진짜", "정말", "너무", "완전", "엄청", "최고", "제일", "진심")
@@ -1129,7 +1131,7 @@ def perform(script):
                 for a, b, *_ in bursts:
                     d = b - a
                     head.pulse("head_nod", a, [(0.0, 0.0), (LAUGH_TOSS_AT * d, -LAUGH_TOSS * mood.head), (d, 0.0)])
-                    body.pulse("bounce", a, [(0.0, 0.0), (LAUGH_ATTACK * d, 1.0), (d, 0.0)])
+                    body.pulse("bounce", a, [(0.0, 0.0), (LAUGH_BOUNCE_AT * d, 1.0), (d, 0.0)])
                 a0, b1 = bursts[0][0], bursts[-1][1]
                 for ch, v in (("eye_smile", 0.75), ("cheek_raise", 0.6)):
                     accent.pulse(ch, a0, [(-0.3, 0.0), (0.0, v), (b1 - a0, v), (b1 - a0 + 0.4, 0.0)])
