@@ -53,15 +53,6 @@ def wave(m):
         scale=Track([(0, [100, 100]), (up, [102, 98]), (up + 4, [100, 100]), (f, [100, 100])])))
 
 
-def think(m):
-    """A hand to the chin -> the body leans to one side and the head tilts further, held."""
-    f, on, off = m.frames, 10, 78
-    head = m.bones.get("head") or BoneMotion()
-    return _with(m, root=BoneMotion(rotate=hold(on, off, f, 4, 0)),
-                 head=BoneMotion(rotate=Track([(0, 0), (on, 9), (40, 8), (60, 11), (off, 9), (f, 0)]),
-                                 translate=head.translate))
-
-
 def surprised(m):
     """Both arms flung up -> a bigger jump, the body stretching up and landing squashed."""
     snap = (0.2, 0.0, 0.2, 1.0)
@@ -118,7 +109,7 @@ def celebrate(m):
         rotate=Track(rock + [(72, 0), (f, 0)])))
 
 
-DEDICATED = {"wave": wave, "think": think, "surprised": surprised, "scared": scared, "angry": angry, "hop": hop,
+DEDICATED = {"wave": wave, "surprised": surprised, "scared": scared, "angry": angry, "hop": hop,
              "celebrate": celebrate}
 
 

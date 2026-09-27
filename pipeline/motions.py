@@ -564,20 +564,19 @@ def surprised(fps=30, frames=60):
 
 
 def think(fps=30, frames=90):
-    """3 s of pondering: the free (screen-right) hand comes up to the chin, the
-    eyes look up and wander, a "?" pops up and sways, the mouth is pushed to one
-    side in a small pout, the head tilts, one blink.
+    """3 s of pondering, with the head and the body, not the arms: the body leans a little to one side and the
+    head tilts further, the eyes look up and wander, a "?" pops up and sways, the mouth is pushed to one side in a
+    small pout, one blink; a slow "hmm" sway midway.
 
-    Like the wave, the arm folds at the elbow (forearm -166 degrees,
-    clockwise-positive with y down) and the upper arm barely moves (-10), so
-    the shoulder and armpit do not stretch. The hand then stops a little under
-    the chin, so the head leans down onto it."""
+    The hand once came up to the chin, but with the upper arm left hanging (turning it at the shoulder stretches
+    every sleeve's armpit) the folded forearm went behind the body, drawn behind it: the arm looked folded behind
+    the back. The arms now stay at rest (as the tub and animal types' version always did)."""
     m = Motion("think", fps, frames)
     on, off = 10, 78
-    m.bones["upperarm_R"] = BoneMotion(rotate=hold(on, off, frames, 8, 0))
-    m.bones["forearm_R"] = BoneMotion(rotate=hold(on, off, frames, 160, 0))
-    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 5), (40, 4), (60, 6), (off, 5), (frames, 0)]),
-                                 translate=hold(on, off, frames, [2, 5], [0, 0]))
+    m.bones["root"] = BoneMotion(rotate=Track([(0, 0), (on, 2.5), (40, 2), (60, 3), (off, 2.5), (frames, 0)]),
+                                 scale=Track([(0, [100, 100]), (45, [100, 101]), (90, [100, 100])]))
+    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 7), (40, 5.5), (60, 8), (off, 7), (frames, 0)]),
+                                 translate=hold(on, off, frames, [1, 1], [0, 0]))
     # look up-right, wander up-left, back up-right
     m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [5, -4]), (34, [5, -4]), (40, [-4, -5]),
                                                     (58, [-4, -5]), (63, [4, -4]), (off, [4, -4]),
@@ -594,7 +593,6 @@ def think(fps=30, frames=90):
         rotate=Track([(0, 0), (on + 10, 0), (32, -7), (50, 6), (68, -5), (off, 0), (frames, 0)]),
         translate=Track([(0, [0, 0]), (on + 10, [0, 0]), (32, [0, -3]), (50, [0, 2]), (68, [0, -3]),
                          (off, [0, 0]), (frames, [0, 0])]))
-    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (45, [100, 101]), (90, [100, 100])]))
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (30, 5), (60, -3), (90, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (40, 8), (70, -6), (90, 0)]))
     m.check_frames = [0, 5, 14, 30, 45, 60, 85]

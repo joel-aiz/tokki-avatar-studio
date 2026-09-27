@@ -40,7 +40,7 @@ import motions as motion_defs  # noqa: E402
 OUT = ROOT / "build" / "outfit_regions"
 CROP = (170, 370, 380, 660)  # shoulders to feet
 LIMB = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$")
-MOTIONS = {"wave": 30, "think": 45, "surprised": 30, "angry": 30, "scared": 30}  # frames with the arms out
+MOTIONS = {"wave": 30, "surprised": 30, "angry": 30, "scared": 30}  # frames with the arms out
 
 
 def frame_alpha(rig, motion, frame, canvas, only):
