@@ -1,0 +1,89 @@
+"""tools/check_all.py and the studio's 점검 tab: runs kept, issues new or not against the last run, dismissible."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import catalog_rig
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import check_all  # noqa: E402
+
+CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+SEL = {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top003", "bottom": "bottom001"}
+
+
+@pytest.fixture
+def runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_all, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(check_all, "IGNORES", tmp_path / "ignores.json")
+    return tmp_path
+
+
+def make_run(run_id, issues, groups=("motions",)):
+    run = check_all.Run(list(groups), quick=False)
+    run.id, run.dir = run_id, check_all.RUNS / run_id
+    run.summary["id"] = run_id
+    (run.dir / "images").mkdir(parents=True, exist_ok=True)
+    for g in groups:
+        run.summary["groups"][g] = {"checked": 1, "seconds": 0}
+    for issue in issues:
+        run.add(dict(issue))
+    return run.finish()
+
+
+def issue(frame, kind="pop", motion="wave"):
+    return {"group": "motions", "target": "인상1 · 반팔", "kind": kind, "mode": "motion", "selection": SEL,
+            "motion": motion, "frame": frame, "message": "..."}
+
+
+def test_an_issue_is_new_only_the_first_run_it_shows_and_dismissed_ones_stay_hidden(runs):
+    first = make_run("20260101-000000", [issue(20)])
+    assert [i["new"] for i in first["issues"]] == [False]  # no run before it: nothing to compare with
+    second = make_run("20260102-000000", [issue(21), issue(40, "jump")])  # (21: the same one, moved a frame)
+    assert [(i["frame"], i["new"]) for i in second["issues"]] == [(21, False), (40, True)]
+    assert second["groups"]["motions"]["issues"] == 2 and second["groups"]["motions"]["new"] == 1
+    check_all.save_ignores({second["issues"][1]["id"]: {"note": "", "at": 0}})
+    third = make_run("20260103-000000", [issue(21), issue(40, "jump")])
+    assert [i["ignored"] for i in third["issues"]] == [False, True] and third["groups"]["motions"]["issues"] == 1
+
+
+def test_the_combinations_are_real_and_each_face_acts(catalog):
+    combos = check_all.combos()
+    assert len({c["id"] for c in combos}) == len(combos) >= 8
+    for c in combos:
+        assert all(catalog.item(slot, item) for slot, item in c["selection"].items()), c["id"]
+    faces = {c["selection"]["faceexpression"][:17] for c in combos if c["id"] in check_all.ACTING_FACES}
+    assert faces == {f"faceexpression00{k}" for k in range(1, 5)}
+    assert any(c.get("quick") for c in combos) and check_all.combos(quick=True) != combos
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+def test_the_check_tab_lists_dismisses_and_opens(runs, catalog, tmp_path):
+    """A run made beforehand: its issues listed as cards, one dismissed (to the ignores) and shown again, one opened
+    in the motion tab stopped at its frame."""
+    from test_viewer import run_server
+    old = catalog_rig.RIGGED
+    catalog_rig.RIGGED = tmp_path / "rigged"
+    try:
+        _, failures = catalog_rig.generate(catalog.selected_items(SEL), ["idle", "wave"], catalog=catalog)
+        assert not failures
+        make_run("20260101-000000", [issue(20)])
+        make_run("20260102-000000", [issue(21), issue(40, "jump")])
+        env = {"AVATAR_CHECK_RUNS": str(check_all.RUNS), "AVATAR_CHECK_IGNORES": str(check_all.IGNORES)}
+        for url in run_server(tmp_path / "rigged", env):
+            out = subprocess.run(["node", str(ROOT / "tests" / "viewer_check_tab.js"), url], check=True,
+                                 capture_output=True, text=True, cwd=ROOT, timeout=300).stdout
+            shown = json.loads(out)
+            break
+    finally:
+        catalog_rig.RIGGED = old
+    assert shown["errors"] == [] and shown["listed"] == 2 and shown["fresh"] == 1 and "모션" in shown["summary"]
+    assert shown["afterDismiss"] == 1 and shown["hidden"] == 1 and shown["back"] == 2
+    assert shown["frame"].startswith("21 /")  # the first issue opened: wave stopped at its frame
+    assert json.loads(check_all.IGNORES.read_text()) == {}  # dismissed, then shown again

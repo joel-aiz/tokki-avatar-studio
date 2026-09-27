@@ -63,8 +63,15 @@ def _render(lottie, frames):
     return [np.asarray(Image.open(f"{d}/lottie_{f:03d}.png").convert("RGBA"), np.int16) for f in frames]
 
 
+def rest_check(spec):
+    """(spec, px changed at rest, a picture of it (checks.picture, a PNG data URL) or None): check() without the
+    frames (tools/check_all.py)."""
+    return check(spec, None)
+
+
 def check(spec, frames):
-    """(spec, px changed at rest, tiles as a uint8 array) for one slot/item."""
+    """(spec, px changed at rest, tiles as a uint8 array) for one slot/item; frames None: (spec, px changed at rest,
+    a picture of the change or None)."""
     import numpy as np
     import catalog_rig
     from catalog_model import Catalog
@@ -83,7 +90,11 @@ def check(spec, frames):
         lottie, _ = catalog_rig.live_compose(cat, sel, rest, catalog_rig.reference_head_box(cat), {})
         shots += _render(lottie, [1])
     off, on = shots
-    changed = int((np.abs(off - on).max(axis=2) > 40).sum())
+    mask = np.abs(off - on).max(axis=2) > 40
+    changed = int(mask.sum())
+    if frames is None:
+        import checks
+        return spec, changed, checks.picture([off, on], mask) if changed > REST_LIMIT else None
     lottie, _ = catalog_rig.compose(cat, sel, "think")
     x0, y0, x1, y1 = (v * SCALE for v in CROP)
     tiles = []

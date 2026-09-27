@@ -53,7 +53,13 @@ def render(lottie, frames, scale=1):
     subprocess.run(["node", str(ROOT / "tools" / "render_frames.js"), "lottie", f"{d}/a.json", d,
                     ",".join(map(str, frames)), str(lottie.get("fr", 30))], check=True, capture_output=True,
                    env={**os.environ, "RENDER_SCALE": str(scale)})
-    return [np.asarray(Image.open(f"{d}/lottie_{f:03d}.png").convert("RGBA"), np.int16) for f in frames]
+    out = []
+    for f in frames:  # on white, as seen: a faint part over nothing kept its full color in the PNG (a fading "zZ"
+        im = Image.open(f"{d}/lottie_{f:03d}.png").convert("RGBA")  # counted as shown at once)
+        bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+        bg.alpha_composite(im)
+        out.append(np.asarray(bg, np.int16))
+    return out
 
 
 def changed(a, b):

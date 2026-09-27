@@ -1,0 +1,23 @@
+{
+ "about": "대표 조합: 점검 탭(tools/check_all.py)이 모든 모션과 샘플 대본을 돌려 보는 아바타. 인상 1~4가 두 번씩, 전에 문제가 났던 옷·손 아이템·모자·스페셜이 한 번씩 들어가게 골랐다. quick: 빠른 점검에서도 보는 조합.",
+ "combos": [
+  {"id": "basic", "name": "인상1 · 반팔", "quick": true,
+   "selection": {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top003", "bottom": "bottom001"}},
+  {"id": "coat", "name": "인상2 · 긴 코트", "quick": true,
+   "selection": {"faceexpression": "faceexpression002-01", "hair": "hair028", "setup": "setup033"}},
+  {"id": "varsity", "name": "인상3 · 바시티 재킷 · 치마", "quick": false,
+   "selection": {"faceexpression": "faceexpression003-01", "hair": "hair010", "top": "top013", "bottom": "bottom012"}},
+  {"id": "sailor", "name": "인상4 · 세일러(긴 장갑)", "quick": true,
+   "selection": {"faceexpression": "faceexpression004-01", "hair": "hair020", "setup": "setup011", "shoes": "shoes005"}},
+  {"id": "gloves", "name": "인상1 · 스웨터 · 장갑 · 안경", "quick": false,
+   "selection": {"faceexpression": "faceexpression001-01", "hair": "hair035", "top": "top034", "bottom": "bottom001",
+                 "bddeco": "item019", "faceitem": "faceitem001"}},
+  {"id": "sleeveless", "name": "인상2 · 민소매 · 문어 모자", "quick": false,
+   "selection": {"faceexpression": "faceexpression002-01", "hair": "hair001", "top": "top029", "bottom": "bottom001",
+                 "headwear": "headwear015"}},
+  {"id": "barbell", "name": "인상3 · 원피스 · 바벨", "quick": false,
+   "selection": {"faceexpression": "faceexpression003-01", "hair": "hair028", "setup": "setup029", "bddeco": "item013"}},
+  {"id": "animal", "name": "인상4 · 동물형 스페셜", "quick": false,
+   "selection": {"faceexpression": "faceexpression004-01", "spitem": "spitem003"}}
+ ]
+}

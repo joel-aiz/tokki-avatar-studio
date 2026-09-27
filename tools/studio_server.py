@@ -27,6 +27,12 @@ API (JSON)
   POST /api/checks            {"kind": "motions", "selection": {...}, "motions"?: [...]} or
                               {"kind": "acting", "selection": {...}, "script": {...}} -> a job (as /api/jobs) whose
                               "result" is pipeline/checks.py's: {"kind", "checked", "missing", "issues": [...]}
+  POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting"], "quick": bool} -> a job running
+                              tools/check_all.py (the 점검 tab); its "result": {"run": id, ...}
+  GET  /api/check-runs        [{"id", "started", "finished", "quick", "groups"}], newest first
+  GET  /api/check-runs/<id>   the run's summary.json, "ignored" as catalog/check_ignores.json says now; its pictures
+                              are at /check-runs/<id>/images/<n>.png
+  PUT  /api/check-ignores     {"id": issue id, "ignored": bool, "note"?} -> catalog/check_ignores.json
   POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot"|"user", "text"}]},
                                "stream"?: {"cps": chars a second the answers come in}}; a bot line may carry
                               "voice": {"words": [{"start", "end"}], "levels": {"fps", "values"}} (a TTS: acting.voice_plan)
@@ -54,6 +60,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 import catalog_rig  # noqa: E402
+import check_all  # noqa: E402
 import motion_types  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
 
@@ -296,6 +303,11 @@ def worker():
             print(f"[job {job_id}] {done}/{total} {message}", flush=True)
 
         try:
+            if job["action"] == "checkall":
+                job["result"] = run_check_all(job, progress)
+                job.update(state="done", finished=time.time(), message="전체 점검 완료")
+                print(f"[job {job_id}] 전체 점검 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
             if job["action"] == "check":
                 job["result"] = run_check(job, progress)
                 n = len(job["result"].get("issues", []))
@@ -345,6 +357,74 @@ def run_check(job, progress):
     if proc.wait() != 0 or result is None:
         raise RuntimeError(err.strip().splitlines()[-1] if err.strip() else f"exit {proc.returncode}")
     return result
+
+
+def run_check_all(job, progress):
+    """tools/check_all.py in a fresh process: the run it made (its summary is in check_all.RUNS)."""
+    request = job["check"]
+    cmd = [sys.executable, str(ROOT / "tools" / "check_all.py"), "--progress-json", "--groups", *request["groups"]]
+    if request.get("quick"):
+        cmd.append("--quick")
+    proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    result = None
+    for line in proc.stdout:
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if "result" in msg:
+            result = msg["result"]
+        else:
+            job["run"] = msg.get("run")
+            progress(msg["done"], msg["total"], msg["message"])
+    err = proc.stderr.read()
+    if proc.wait() != 0 or result is None:
+        raise RuntimeError(err.strip().splitlines()[-1] if err.strip() else f"exit {proc.returncode}")
+    return result
+
+
+def check_runs():
+    """[{"id", "started", "finished", "quick", "groups"}] of the finished runs, newest first."""
+    out = []
+    for path in sorted(check_all.RUNS.glob("*/summary.json"), reverse=True):
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if data.get("finished"):
+            out.append({k: data.get(k) for k in ("id", "started", "finished", "quick", "groups")})
+    return out
+
+
+def check_run(run_id):
+    """A run's summary, each issue "ignored" as the ignores are now (None: no such run)."""
+    if not SET_ID.fullmatch(run_id or ""):
+        return None
+    path = check_all.RUNS / run_id / "summary.json"
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text())
+    ignores = check_all.load_ignores()
+    for issue in data["issues"]:
+        issue["ignored"] = issue["id"] in ignores
+    return data
+
+
+check_ignores_lock = threading.Lock()
+
+
+def set_ignored(body):
+    """PUT /api/check-ignores: an issue dismissed as no problem (or shown again) -> the ignores."""
+    if not isinstance(body, dict) or not isinstance(body.get("id"), str) or not 0 < len(body["id"]) <= 400:
+        raise ValueError('{"id": issue id, "ignored": bool}')
+    with check_ignores_lock:
+        ignores = check_all.load_ignores()
+        if body.get("ignored", True):
+            ignores[body["id"]] = {"note": str(body.get("note") or "")[:200], "at": int(time.time())}
+        else:
+            ignores.pop(body["id"], None)
+        check_all.save_ignores(ignores)
+    return {"ignored": sorted(ignores)}
 
 
 def clean_check(body):
@@ -403,6 +483,11 @@ class Handler(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         # /rigged/... comes from the store catalog_rig writes (AVATAR_RIGGED_DIR can move it)
         clean = path.split("?", 1)[0].split("#", 1)[0]
+        if clean.startswith("/check-runs/"):  # the 점검 tab's pictures (tools/check_all.py)
+            rel = Path(clean[len("/check-runs/"):])
+            if ".." in rel.parts:
+                return str(check_all.RUNS / "__invalid__")
+            return str(check_all.RUNS / rel)
         if clean.startswith("/rigged/"):
             rel = Path(clean[len("/rigged/"):])
             if ".." in rel.parts:
@@ -449,16 +534,33 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"sets": list_sets()})
         if path == "/api/motion-types":
             return self.send_json(motion_types_info())
+        if path == "/api/check-runs":
+            return self.send_json(check_runs())
+        if path.startswith("/api/check-runs/"):
+            data = check_run(unquote(path.rsplit("/", 1)[-1]))
+            return self.send_json(data) if data else self.send_json({"error": "no such run"}, HTTPStatus.NOT_FOUND)
         if path.startswith("/api/"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         return super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/api/jobs", "/api/acting", "/api/checks"):
+        if self.path not in ("/api/jobs", "/api/acting", "/api/checks", "/api/check-runs"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
             return self.send_json({"error": "body required (at most 1 MB)"}, HTTPStatus.BAD_REQUEST)
+        if self.path == "/api/check-runs":
+            try:
+                body = json.loads(self.rfile.read(length))
+                groups = body.get("groups") or list(check_all.GROUPS)
+                if not isinstance(groups, list) or not groups or not all(g in check_all.GROUPS for g in groups):
+                    raise ValueError(f"groups: some of {', '.join(check_all.GROUPS)}")
+            except (ValueError, TypeError, AttributeError) as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            quick = bool(body.get("quick"))
+            label = ("빠른 " if quick else "") + "전체 점검: " + ", ".join(check_all.GROUPS[g] for g in groups)
+            job = new_job([], None, False, label, "checkall", {"groups": groups, "quick": quick})
+            return self.send_json(summary(job), HTTPStatus.ACCEPTED)
         if self.path == "/api/checks":
             try:
                 check, label = clean_check(json.loads(self.rfile.read(length)))
@@ -488,6 +590,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_PUT(self):
         path = self.path.split("?", 1)[0]
+        if path == "/api/check-ignores":
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                if length <= 0 or length > MAX_BODY:
+                    raise ValueError("body required")
+                return self.send_json(set_ignored(json.loads(self.rfile.read(length))))
+            except (ValueError, TypeError) as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
         if not path.startswith(("/api/sets/", "/api/motion-types/")):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
@@ -542,7 +652,10 @@ def validate(body):
 
 
 def summary(job):
-    return {k: job[k] for k in ("id", "label", "action", "state", "done", "total", "message", "created")}
+    out = {k: job[k] for k in ("id", "label", "action", "state", "done", "total", "message", "created")}
+    if job.get("run"):
+        out["run"] = job["run"]
+    return out
 
 
 def listeners(port):

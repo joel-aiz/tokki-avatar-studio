@@ -198,6 +198,24 @@
                             border-radius: 99px; background: var(--free); color: #fff; }
   .card .thumbwrap .check.bad { background: var(--danger); }
   .beats li.has-issue .at::after { content: " ⚠"; color: var(--danger); }
+  /* 점검 tab (tools/check_all.py): runs, a summary a group, the issues as cards */
+  .check-opts { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 10px; font-size: 13.5px; }
+  .check-opts label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+  .check-opts .spacer { flex: 1; }
+  .check-sum { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  .check-sum button { font-size: 13px; }
+  .check-sum button .n { font-weight: 700; margin-left: 4px; }
+  .check-sum button.bad .n { color: var(--danger); }
+  .check-issues { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+  .check-issue { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex;
+                 flex-direction: column; gap: 6px; font-size: 13px; }
+  .check-issue.ignored { opacity: .55; }
+  .check-issue img { width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
+  .check-issue .tags { display: flex; flex-wrap: wrap; gap: 4px; font-size: 11.5px; }
+  .check-issue .tags span { padding: 1px 7px; border-radius: 99px; background: var(--chip); }
+  .check-issue .tags .new { background: var(--danger); color: #fff; }
+  .check-issue .where { color: var(--muted); font-size: 12px; }
+  .check-issue .acts { display: flex; gap: 6px; margin-top: auto; }
   .need-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .need-note[hidden] { display: none; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; }
@@ -237,6 +255,7 @@
       <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
       <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
       <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
+      <button type="button" data-mode="check" aria-pressed="false">점검</button>
     </nav>
 
     <div class="panel" id="panel-edit">
@@ -325,6 +344,28 @@
       <div class="checks" id="acting-check" hidden></div>
       <div class="caption" id="acting-caption" hidden><span class="who"></span><span class="said"></span><span class="come"></span></div>
       <ol class="beats" id="acting-beats"></ol>
+    </div>
+
+    <div class="panel" id="panel-check" hidden>
+      <div class="warn" id="check-offline" hidden>점검은 스튜디오 서버로 열어야 합니다(<code>./studio.sh --open</code>).</div>
+      <div class="check-opts">
+        <label><input type="checkbox" class="check-group" value="parts" checked> 파츠 <span class="note" style="margin:0">(의상 영역 163개)</span></label>
+        <label><input type="checkbox" class="check-group" value="arm" checked> 몸 앞 팔 <span class="note" style="margin:0">(아이템 249개)</span></label>
+        <label><input type="checkbox" class="check-group" value="motions" checked> 모션 <span class="note" style="margin:0">(대표 조합 × 모든 모션)</span></label>
+        <label><input type="checkbox" class="check-group" value="acting" checked> 액팅 <span class="note" style="margin:0">(샘플 대본 × 인상 1~4)</span></label>
+        <span class="spacer"></span>
+        <label title="전에 고친 아이템, 빠른 대표 조합 3개, 대본 3개만(약 10분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
+        <button type="button" class="primary" id="btn-check-all">점검 실행</button>
+      </div>
+      <div class="note" id="check-note">전체는 1~2시간 걸립니다(처음 한 번은 대표 조합을 만드느라 더). 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
+        모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 모션 탭에서 생성).</div>
+      <div class="progress" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div></div>
+      <div class="row" style="margin-top:10px">
+        <select id="check-run" aria-label="점검 기록"></select>
+        <nav class="chips" id="check-filter"></nav>
+      </div>
+      <div class="check-sum" id="check-sum"></div>
+      <div class="check-issues" id="check-issues"></div>
     </div>
 
     <div class="panel" id="panel-saved" hidden>
@@ -1720,6 +1761,123 @@
     } finally { btn.disabled = false; }
   };
 
+  // ---------------------------------------------------------------- 점검 tab: every check at once
+  // (tools/check_all.py as a job, POST api/check-runs): parts, the arm in front, the representative combinations'
+  // motions and the sample scripts; each run kept, its issues new or not against the last, dismissible
+  const CHECK_GROUPS = { parts: "파츠", arm: "몸 앞 팔", motions: "모션", acting: "액팅" };
+  const ALL_KINDS = { ...CHECK_KIND, parts: "의상 영역" };
+  let checkRuns = [], checkRun = null, checkFilter = { group: null, show: "open" };
+  async function renderCheckTab() {
+    $("check-offline").hidden = SERVER;
+    if (!SERVER) return;
+    try { checkRuns = await fetchJson("api/check-runs"); } catch (e) { $("check-note").textContent = "점검 기록을 받지 못했습니다: " + e.message; return; }
+    const sel = $("check-run");
+    const when = (t) => new Date(t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    sel.innerHTML = checkRuns.length ? checkRuns.map((r) => {
+      const total = Object.values(r.groups || {}).reduce((a, g) => a + (g.issues || 0), 0);
+      const fresh = Object.values(r.groups || {}).reduce((a, g) => a + (g.new || 0), 0);
+      return `<option value="${esc(r.id)}">${esc(when(r.started))}${r.quick ? " · 빠른" : ""} · ` +
+        `${Object.keys(r.groups || {}).map((g) => CHECK_GROUPS[g]).join("·")} · 문제 ${total}` + (fresh ? ` (새 ${fresh})` : "") + "</option>";
+    }).join("") : `<option value="">아직 점검 기록이 없습니다</option>`;
+    if (checkRun && checkRuns.some((r) => r.id === checkRun.id)) sel.value = checkRun.id;
+    await loadCheckRun(sel.value);
+  }
+  async function loadCheckRun(id) {
+    checkRun = id ? await fetchJson(`api/check-runs/${encodeURIComponent(id)}`) : null;
+    renderCheckIssues();
+  }
+  $("check-run").onchange = () => loadCheckRun($("check-run").value);
+  function renderCheckIssues() {
+    const run = checkRun;
+    const shows = [["open", "열린 문제"], ["new", "새로 생긴 것"], ["ignored", "숨긴 것"]];
+    $("check-filter").replaceChildren(...shows.map(([k, text]) => button(text, checkFilter.show === k, () => {
+      checkFilter.show = k; renderCheckIssues();
+    })));
+    if (!run) { $("check-sum").innerHTML = ""; $("check-issues").innerHTML = ""; return; }
+    const open = run.issues.filter((i) => !i.ignored);
+    $("check-sum").replaceChildren(
+      button(`전체`, !checkFilter.group, () => { checkFilter.group = null; renderCheckIssues(); }),
+      ...Object.entries(run.groups).map(([g, info]) => {
+        const n = open.filter((i) => i.group === g).length, fresh = open.filter((i) => i.group === g && i.new).length;
+        const b = button("", checkFilter.group === g, () => { checkFilter.group = g; renderCheckIssues(); });
+        b.classList.toggle("bad", n > 0);
+        b.innerHTML = `${CHECK_GROUPS[g]} <span class="note" style="margin:0">${info.checked}개 점검</span><span class="n">${n ? `⚠ ${n}` : "✓"}</span>` +
+          (fresh ? ` <span class="note" style="margin:0;color:var(--danger)">새 ${fresh}</span>` : "");
+        return b;
+      }),
+      ...(run.failed?.length ? [Object.assign(document.createElement("span"), { className: "note",
+        textContent: `실패 ${run.failed.length}개: ${run.failed.slice(0, 3).map((f) => f.target).join(", ")}${run.failed.length > 3 ? " …" : ""}` })] : []));
+    const shown = run.issues.filter((i) => (!checkFilter.group || i.group === checkFilter.group) &&
+      (checkFilter.show === "ignored" ? i.ignored : !i.ignored && (checkFilter.show !== "new" || i.new)));
+    $("check-issues").innerHTML = shown.length ? shown.map((it) => {
+      const where = it.mode === "acting" ? `${it.t.toFixed(1)}초` : it.motion ? `${motionLabel(it.motion)}${it.frame != null ? ` · ${it.frame}프레임` : ""}` : "";
+      return `<div class="check-issue${it.ignored ? " ignored" : ""}" data-id="${esc(it.id)}">` +
+        (it.image ? `<img src="check-runs/${esc(run.id)}/${esc(it.image)}" alt="" loading="lazy">` : "") +
+        `<div class="tags">${it.new ? `<span class="new">새로 생김</span>` : ""}<span>${esc(CHECK_GROUPS[it.group])}</span>` +
+        `<span>${esc(ALL_KINDS[it.kind] || it.kind)}</span></div>` +
+        `<div><b>${esc(it.target)}</b></div><div>${esc(it.message)}</div><div class="where">${esc(where)}</div>` +
+        `<div class="acts">${it.selection ? `<button type="button" class="open">열기</button>` : ""}` +
+        `<button type="button" class="dismiss">${it.ignored ? "다시 보이기" : "문제 아님 (숨기기)"}</button></div></div>`;
+    }).join("") : `<p class="note">${checkFilter.show === "ignored" ? "숨긴 문제가 없습니다" : "문제가 없습니다"}</p>`;
+    $("check-issues").querySelectorAll(".check-issue").forEach((card) => {
+      const it = run.issues.find((i) => i.id === card.dataset.id);
+      card.querySelector(".open")?.addEventListener("click", () => openIssue(it));
+      card.querySelector(".dismiss").onclick = async () => {
+        try {
+          await fetchJson("api/check-ignores", { method: "PUT", headers: { "Content-Type": "application/json" },
+                                                 body: JSON.stringify({ id: it.id, ignored: !it.ignored }) });
+          it.ignored = !it.ignored;
+          renderCheckIssues();
+        } catch (e) { toast("저장하지 못했습니다: " + e.message); }
+      };
+    });
+  }
+  async function openIssue(it) {  // the combination into the editor, its motion (or the script acted) stopped there
+    setSelection({ ...defaultSelection(), ...it.selection });
+    if (it.mode === "acting") {
+      setMode("acting");
+      await loadActingSamples();
+      const sample = actingSamples.find((x) => x.id === it.sample);
+      if (sample) { $("acting-sample").value = sample.id; $("acting-script").value = textOf(sample); }
+      const before = window.studioActingReady || 0;
+      $("btn-acting-play").click();
+      for (let k = 0; k < 600 && (window.studioActingReady || 0) === before; k++) await new Promise((r) => setTimeout(r, 200));
+      const a = currentPlayer();
+      if (a && acting) { rigPaused = true; a.goToAndStop(Math.floor(it.t * acting.lottie.fr), true); $("btn-play").textContent = "▶"; }
+      return;
+    }
+    setMode("motion");
+    if (it.motion) await seekMotion(it.motion, it.frame || 0);
+  }
+  $("btn-check-all").onclick = async () => {
+    const groups = [...document.querySelectorAll(".check-group:checked")].map((b) => b.value);
+    if (!groups.length) { toast("점검할 것을 고르세요"); return; }
+    const btn = $("btn-check-all");
+    btn.disabled = true;
+    const box = $("check-progress");
+    box.hidden = false; box.classList.remove("failed");
+    try {
+      const job = await fetchJson("api/check-runs", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                     body: JSON.stringify({ groups, quick: $("check-quick").checked }) });
+      for (;;) {
+        const now = await fetchJson(`api/jobs/${job.id}`);
+        const pct = now.total ? Math.round((now.done / now.total) * 100) : 0;
+        $("check-bar").style.width = pct + "%";
+        $("check-msg").textContent = { queued: "대기 중(다른 작업 뒤)", running: "점검 중", done: "완료", failed: "실패" }[now.state] +
+          ` · ${now.message}`;
+        if (now.state === "done") { checkRun = { id: now.result.run }; break; }
+        if (now.state === "failed") { box.classList.add("failed"); throw new Error(now.message); }
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      checkFilter = { group: null, show: "open" };
+      if (mode === "check") await renderCheckTab();
+      toast("전체 점검이 끝났습니다");
+      window.studioCheckAllDone = (window.studioCheckAllDone || 0) + 1;  // tests/viewer_check_all.js
+    } catch (e) {
+      toast("점검하지 못했습니다: " + e.message);
+    } finally { btn.disabled = false; }
+  };
+
   // ---------------------------------------------------------------- 액팅: a script acted on the spot
   // (POST api/acting: pipeline/acting.py makes the performance, the server stacks it like a motion)
   let actingSamples = [], acting = null, actingToken = 0;
@@ -1969,6 +2127,7 @@
     $("panel-saved").hidden = mode !== "saved";
     $("panel-motion").hidden = mode !== "motion";
     $("panel-acting").hidden = mode !== "acting";
+    $("panel-check").hidden = mode !== "check";
     $("player").hidden = mode !== "motion" && mode !== "acting";
     $("toolbar").hidden = mode === "motion" || mode === "acting";  // these tabs play the avatar, not the editor
     $("save-form").classList.remove("open");
@@ -1979,6 +2138,7 @@
     if (mode === "edit") renderEdit();
     if (mode === "random") { renderKeepChips(); randomBatch.length ? renderRandom() : reroll(); }
     if (mode === "saved") renderSaved();
+    if (mode === "check") renderCheckTab();
     renderPreview();
   }
   document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
