@@ -40,7 +40,8 @@ def weights_of(rig, part_name):
 
 
 def outfit_parts(rig, slot):
-    return [p["name"] for p in rig.parts if p.get("slot") == slot and p.get("role") == "outfit"]
+    return [p["name"] for p in rig.parts if p.get("slot") == slot and p.get("role") == "outfit"
+            and not p.get("armFront")]
 
 
 def limb_weight(w, limbs=LIMBS):
@@ -144,6 +145,30 @@ def test_a_sleeveless_top_has_no_arm_pieces(item_rigs):
     for name in outfit_parts(rig, "top"):
         for _, _, w in weights_of(rig, name):
             assert np.allclose(limb_weight(w, ("upperarm", "forearm")), 0), name
+
+
+def test_the_arm_copies_look_the_same_as_the_arm_at_rest(item_rigs):
+    """The front copies of the arm (auto_rig.arm_front_copies) switching on did not change the picture at rest: a
+    sweater's body over the skin arm's inner edge left skin showing, a striped top's sleeve hid the stripes at the
+    shoulder (a flicker as the hand came up). Where the outfit covers the skin copy, its copy covers it too."""
+    import xml.etree.ElementTree as ET
+    import auto_rig
+    import pathops
+    for item in ("top034", "top005"):
+        _, rig, _, _ = item_rigs("top", item)
+        by = {p["name"]: p for p in rig.parts}
+        skin = auto_rig.region_shape(ET.parse(auto_rig.ROOT / by["body" + auto_rig.ARM_FRONT]["svg"]).getroot(),
+                                     by["body" + auto_rig.ARM_FRONT], str(regions.ARM_R))
+        for name in outfit_parts(rig, "top"):
+            if name + auto_rig.ARM_FRONT not in by:
+                continue
+            whole = auto_rig.region_shape(ET.parse(auto_rig.ROOT / by[name]["svg"]).getroot(), by[name], None)
+            copy = by[name + auto_rig.ARM_FRONT]
+            covered = auto_rig.region_shape(ET.parse(auto_rig.ROOT / copy["svg"]).getroot(), copy, str(regions.ARM_R))
+            over = pathops.op(pathops.op(whole, skin, pathops.PathOp.INTERSECTION), covered,
+                              pathops.PathOp.DIFFERENCE)
+            left = over.bounds if list(over) else (0, 0, 0, 0)
+            assert (left[2] - left[0]) * (left[3] - left[1]) < 4, (item, name, left)
 
 
 def test_a_short_sleeve_ends_at_its_cuff(item_rigs):
