@@ -236,7 +236,8 @@ ARM_FRONT_LINE_TRACK = "arm_front_line_R"  # the opacity track that shows the ou
 ARM_FRONT_LINE_WIDTH = 1.4   # px: the outfits' own lines (0.5 at the assets' scale, 1.36 on the canvas)
 ARM_FRONT_LINE_ALPHA = 0.15  # black over the color, like the outfits' own lines
 ARM_FRONT_LINE_FROM = 0.5    # share of the upper arm down from the shoulder the outline starts at
-ARM_FRONT_SLEEVE_SIDE = 8.0  # px beside an outfit's sleeve its other pieces over the skin arm come along (sleeve_side)
+ELBOW_OVERLAP = 1.0          # px an opaque forearm piece of a copy reaches back over the upper arm's (forearm_last)
+ARM_FRONT_SLEEVE_SIDE = 8.0 # px beside an outfit's sleeve its other pieces over the skin arm come along (sleeve_side)
 
 
 ARM_FRONT_SKIN_FROM = 0.3  # share of the upper arm down from the shoulder the body's copy starts at
@@ -302,6 +303,39 @@ def clipped_copy(tree, part, clip, arm_pieces, whole_arm):
                 el.set("data-region", str(regions.ARM_R))
             kept += 1
     return kept
+
+
+def forearm_last(tree, part, arm):
+    """Cut the copy's pieces (tree: its SVG) at the elbow and draw the forearm's after the upper arm's: one layer
+    draws a drawn line after the fills, so the upper arm's seam lines showed over the forearm folded up in front of
+    it (the arm looked folded backwards). An opaque forearm piece reaches ELBOW_OVERLAP back over the upper arm's
+    (no hairline between them); a see-through one (a line) is cut exactly."""
+    root = tree.getroot()
+    past = below_shoulder(arm, 1.0)
+    reach = np.linalg.norm(np.subtract(arm["elbow"], arm["shoulder"]))
+    back = below_shoulder(arm, 1.0 - ELBOW_OVERLAP / reach)
+    fore = []
+    for parent in list(root.iter()):
+        for el in list(parent):
+            if not (el.tag.endswith("path") and el.get("d")):
+                continue
+            shape = splitting._to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
+            opaque = float(el.get("fill-opacity", 1)) == 1 and float(el.get("opacity", 1)) == 1
+            upper = pathops.op(shape, past, pathops.PathOp.DIFFERENCE)
+            lower = pathops.op(shape, back if opaque else past, pathops.PathOp.INTERSECTION)
+            if splitting._empty(lower):
+                continue
+            if not splitting._empty(upper):
+                piece = ET.Element(el.tag, dict(el.attrib))
+                piece.set("d", splitting._d(lower, (part["x"], part["y"])))
+                piece.attrib.pop("fill-rule", None)
+                el.set("d", splitting._d(upper, (part["x"], part["y"])))
+                el.attrib.pop("fill-rule", None)
+                fore.append(piece)
+            else:
+                parent.remove(el)
+                fore.append(el)
+    root.extend(fore)
 
 
 def sleeve_side(sleeve, skin_arm):
@@ -405,6 +439,8 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones):
             tree = ET.parse(path)
             if not clipped_copy(tree, part, clip, arm_pieces, whole_arm=name != BODY_PART):
                 continue
+            if suffix == ARM_FRONT:
+                forearm_last(tree, part, geo["arms"]["R"])
             out = path.with_name(path.stem + suffix + ".svg")
             tree.write(out)
             add(suffix, out)

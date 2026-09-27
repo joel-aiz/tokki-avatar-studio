@@ -205,6 +205,27 @@ def test_the_arm_in_front_is_outlined_once_it_moves(item_rigs):
     assert 1 in rest and 2 in rest and think.frames - 2 in rest and 45 not in rest
 
 
+def test_the_folded_forearm_covers_the_upper_arms_lines(item_rigs):
+    """A copy is one layer drawing its lines after its fills: the upper arm's seam line showed over the forearm
+    folded up in front of it (the arm looked folded backwards). The copy's pieces are cut at the elbow and the
+    forearm's drawn last."""
+    import re
+    import numpy as np
+    import auto_rig
+    _, rig, _, _ = item_rigs("setup", "setup033")
+    copy = next(p for p in rig.parts if p["name"] == "setup" + auto_rig.ARM_FRONT)
+    arm = rig.geometry["arms"]["R"]
+    s, e = np.asarray(arm["shoulder"], float), np.asarray(arm["elbow"], float)
+    along = (e - s) / np.linalg.norm(e - s)
+    past = []  # per piece, in drawing order: does it lie past the elbow (the forearm's)?
+    for d in re.findall(r' d="([^"]+)"', (Path(ROOT) / copy["svg"]).read_text()):
+        pts = np.array([[float(x), float(y)] for x, y in re.findall(r"(-?[\d.]+) (-?[\d.]+)", d)])
+        pts += (copy["x"], copy["y"])
+        past.append(bool(np.median((pts - e) @ along) > 0))
+    assert True in past and False in past
+    assert past == sorted(past)  # the upper arm's pieces (lines too) all before the forearm's
+
+
 def test_the_body_breathes_and_leans_with_the_feeling():
     """Quick breaths when scared, slow deep ones when sad; toward the listener when curious, away in fear."""
     def root(name):
