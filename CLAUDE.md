@@ -13,6 +13,7 @@
   - 스튜디오: `./studio.sh --open`. 서버는 실행할 때의 코드로 리깅하므로, 파이프라인을 고쳤으면 다시
     실행한다. 모션을 바꾸면 그 모션의 아이템 조각이 낡은 것이 되므로 스튜디오에서 다시 생성한다.
   - 감정 모션 전체 보기: `./run.sh --open` → `output/index.html`
+  - 스튜디오 **점검**: 모션 탭(이 아바타의 모든 모션)과 액팅 탭(지금 대본)의 `점검` 버튼. 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔·입 떨림을 찾는다(`pipeline/checks.py`). 모션·액팅을 고친 뒤 한 번 누른다.
   - 테스트: `.venv/bin/python -m pytest tests/`
 - 커밋은 아이템 하나 또는 감정 하나(같은 원인이면 묶음)에 하나. 제목은 바뀐 움직임을 영어 문장으로
   쓴다(`Accessories: the octopus hat's nose sniffs`, `Sulky: stare at the middle of the screen, ...`).

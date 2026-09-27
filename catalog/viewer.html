@@ -179,6 +179,25 @@
   .card .thumbwrap .need { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 1000;
                        font-size: 11.5px; padding: 2px 8px; border-radius: 99px; background: var(--fg); color: var(--bg);
                        white-space: nowrap; }
+  /* 점검 (pipeline/checks.py): the issues found, and a badge on each motion card / line checked */
+  .checks { margin: 0 0 12px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+            font-size: 13px; }
+  .checks[hidden] { display: none; }
+  .checks .head { display: flex; gap: 8px; align-items: center; }
+  .checks .head .spacer { flex: 1; }
+  .checks.bad .head b { color: var(--danger); }
+  .checks ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 420px;
+               overflow-y: auto; }
+  .checks li { display: flex; gap: 10px; align-items: flex-start; padding: 6px; border-radius: 8px; border: 1px solid var(--line);
+               cursor: pointer; }
+  .checks li:hover { border-color: var(--accent); }
+  .checks li img { width: 240px; height: auto; border-radius: 6px; border: 1px solid var(--line); background: #fff; flex: none; }
+  .checks li .what { display: flex; flex-direction: column; gap: 2px; }
+  .checks li .where { font-size: 11.5px; color: var(--muted); }
+  .card .thumbwrap .check { position: absolute; right: 6px; top: 6px; z-index: 1000; font-size: 11.5px; padding: 1px 7px;
+                            border-radius: 99px; background: var(--free); color: #fff; }
+  .card .thumbwrap .check.bad { background: var(--danger); }
+  .beats li.has-issue .at::after { content: " ⚠"; color: var(--danger); }
   .need-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .need-note[hidden] { display: none; }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; }
@@ -257,7 +276,9 @@
           <nav class="chips motion-type" id="motion-type" hidden></nav>
           <button type="button" id="btn-sequence" aria-pressed="false" title="여러 모션을 골라 이어서 봅니다">이어 보기</button>
           <button type="button" id="btn-edit-motions" aria-pressed="false">관리</button>
+          <button type="button" id="btn-check-motions" title="이 아바타의 모든 모션을 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔을 봅니다">점검</button>
         </div>
+        <div class="checks" id="motion-check" hidden></div>
         <div class="sequence-bar" id="sequence-bar" hidden>
           <span id="sequence-text"></span>
           <span class="spacer"></span>
@@ -283,6 +304,7 @@
         <select id="acting-cps" aria-label="스트리밍 속도">
           <option value="6">느림</option><option value="12" selected>보통</option><option value="24">빠름</option></select>
         <button type="button" class="primary" id="btn-acting-play">연기하기</button>
+        <button type="button" id="btn-acting-check" title="이 대본의 연기를 프레임마다 그려 깜빡임·급변과 입 떨림을 봅니다">점검</button>
       </div>
       <div class="row acting-row">
         <span class="acting-label">얼굴</span>
@@ -300,6 +322,7 @@
         태그가 없으면 문장을 읽고 정합니다. 얼굴은 편집 탭의 지금 아바타이고, <b>얼굴</b>에서 인상 1~4로 바꿔 볼 수 있습니다
         (나머지 아이템과 얼굴 색은 그대로, 아직 생성하지 않은 얼굴은 처음 한 번 만들어 씁니다).</div>
       <div class="progress" id="acting-progress" hidden><div class="msg" id="acting-msg"></div></div>
+      <div class="checks" id="acting-check" hidden></div>
       <div class="caption" id="acting-caption" hidden><span class="who"></span><span class="said"></span><span class="come"></span></div>
       <ol class="beats" id="acting-beats"></ol>
     </div>
@@ -1407,6 +1430,7 @@
       return { name, card, frame, playable };
     });
     cards.replaceChildren(...built.map((b) => b.card));
+    markChecks();
     for (const b of built.filter((x) => !x.playable)) drawAvatar(b.frame, sel, { emoji: false });  // the still combination
     for (const b of built.filter((x) => x.playable)) {  // one after another: fetch + compose + a still (or playing) thumbnail
       const { data, background } = await composeMotion(sel, b.name);
@@ -1582,6 +1606,120 @@
     updatePickButtons();
   };
 
+  // ---------------------------------------------------------------- 점검: pipeline/checks.py as a job
+  // (POST api/checks): every frame drawn as here, for flickers, jumps, a motion not starting / ending at rest,
+  // the arm drawn in front changing the rest pose, a mouth trembling. The issues list under the buttons; one
+  // picked plays its motion (or the acting) stopped at its frame.
+  const CHECK_KIND = { pop: "깜빡임", jump: "급변", rest: "시작·끝 자세", arm: "몸 앞 팔", mouth: "입 떨림" };
+  let motionCheck = null, actingCheck = null;  // {key: the selection checked, result} / {script, result}
+  const selKey = (sel) => JSON.stringify(effectiveSelection(sel));
+  async function runCheck(body, box, status) {
+    const job = await fetchJson("api/checks", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                body: JSON.stringify(body) });
+    for (;;) {
+      const now = await fetchJson(`api/jobs/${job.id}`);
+      status(`점검 중 · ${now.done}/${now.total || "?"} · ${now.message}`);
+      if (now.state === "done") return now.result;
+      if (now.state === "failed") throw new Error(now.message);
+      await new Promise((r) => setTimeout(r, 900));
+    }
+  }
+  function showChecks(box, result, where, pick, extra = "") {
+    const issues = result.issues || [];
+    box.hidden = false;
+    box.classList.toggle("bad", issues.length > 0);
+    const head = issues.length ? `<b>문제 ${issues.length}개</b>` : `<b>문제 없음</b>`;
+    box.innerHTML = `<div class="head">${head}<span class="note" style="margin:0">${esc(extra)}</span><span class="spacer"></span>` +
+      `<button type="button" class="close">닫기</button></div>` +
+      (issues.length ? `<ul>${issues.map((it, i) => `<li data-i="${i}">` +
+        (it.image ? `<img src="${it.image}" alt="">` : "") +
+        `<span class="what"><span>${esc(it.message)}</span><span class="where">${esc(CHECK_KIND[it.kind] || it.kind)} · ${esc(where(it))}</span></span></li>`).join("")}</ul>` : "");
+    box.querySelector(".close").onclick = () => { box.hidden = true; };
+    box.querySelectorAll("li").forEach((li) => { li.onclick = () => pick(issues[Number(li.dataset.i)]); });
+  }
+  window.studioShowMotionCheck = (result) => {  // tests: a result shown as a check's would be
+    motionCheck = { key: selKey(selection), result };
+    showChecks($("motion-check"), result, (it) => `${motionLabel(it.motion)} · ${it.frame}프레임`,
+               (it) => seekMotion(it.motion, it.frame), `모션 ${result.checked.length}개 점검`);
+    markChecks();
+  };
+  function markChecks() {  // a badge on each motion card checked for this avatar
+    const result = motionCheck && motionCheck.key === selKey(selection) ? motionCheck.result : null;
+    document.querySelectorAll("#motion-cards .card").forEach((card) => {
+      card.querySelector(".thumbwrap .check")?.remove();
+      const name = card.dataset.motion;
+      if (!result || !result.checked.includes(name)) return;
+      const n = result.issues.filter((it) => it.motion === name).length;
+      card.querySelector(".thumbwrap").insertAdjacentHTML("beforeend",
+        `<span class="check${n ? " bad" : ""}" title="점검: ${n ? `문제 ${n}개` : "문제 없음"}">${n ? `⚠ ${n}` : "✓"}</span>`);
+    });
+  }
+  async function seekMotion(name, frame) {
+    rigMotion = name; rigPaused = true;
+    await renderMotion();
+    const a = currentPlayer();
+    if (!a) return;
+    a.goToAndStop(Math.min(frame, a.totalFrames - 1), true);
+    $("scrub").value = String(Math.floor(a.currentFrame));
+    $("btn-play").textContent = "▶";
+  }
+  $("btn-check-motions").onclick = async () => {
+    const box = $("motion-check"), btn = $("btn-check-motions");
+    const sel = selection, key = selKey(sel);
+    const playable = Object.keys(manifest?.motions || {}).filter((n) => rigCtx.ready?.(n));
+    if (!playable.length) { toast("생성된 모션이 없습니다: 먼저 생성하세요"); return; }
+    btn.disabled = true;
+    box.hidden = false; box.classList.remove("bad");
+    const status = (text) => { box.innerHTML = `<div class="head">${esc(text)}</div>`; };
+    status("점검을 시작합니다 (모션마다 모든 프레임을 그려 봅니다: 몇 분 걸립니다)");
+    try {
+      const result = await runCheck({ kind: "motions", selection: effectiveSelection(sel), motions: playable,
+                                      label: avatarLabel() }, box, status);
+      motionCheck = { key, result };
+      if (selKey(selection) !== key) return;  // the avatar changed meanwhile
+      const skipped = (result.missing || []).length ? ` · 생성되지 않아 건너뜀 ${result.missing.length}개` : "";
+      showChecks(box, result, (it) => `${motionLabel(it.motion)} · ${it.frame}프레임`,
+                 (it) => seekMotion(it.motion, it.frame), `모션 ${result.checked.length}개 점검${skipped}`);
+      markChecks();
+      window.studioMotionCheck = result;  // tests
+    } catch (e) {
+      status("점검하지 못했습니다: " + e.message);
+    } finally { btn.disabled = false; }
+  };
+  function markBeatChecks() {
+    const issues = actingCheck?.result?.issues || [];
+    $("acting-beats").querySelectorAll("li").forEach((li) => {
+      const b = acting?.beats?.[Number(li.dataset.i)];
+      li.classList.toggle("has-issue", !!b && issues.some((it) => it.t >= b.start - 0.05 && it.t <= b.end + 0.3));
+    });
+  }
+  $("btn-acting-check").onclick = async () => {
+    const script = scriptOf($("acting-script").value);
+    if (!script.lines.length) { toast("대사를 입력하세요"); return; }
+    const sel = actingSelection();
+    const face = selectedItemId("faceexpression", sel) || "";
+    if (!FACE_PREFIXES.some((p) => face.startsWith(p))) { toast("인상 1~4 얼굴만 연기할 수 있습니다"); return; }
+    const box = $("acting-check"), btn = $("btn-acting-check");
+    btn.disabled = true;
+    const status = (text) => { box.hidden = false; box.classList.remove("bad"); box.innerHTML = `<div class="head">${esc(text)}</div>`; };
+    status("점검을 시작합니다 (연기를 만들어 모든 프레임을 그려 봅니다: 1분쯤 걸립니다)");
+    try {
+      const result = await runCheck({ kind: "acting", selection: effectiveSelection(sel), script,
+        ...($("acting-stream").checked ? { stream: { cps: Number($("acting-cps").value) } } : {}) }, box, status);
+      actingCheck = { script: $("acting-script").value, result };
+      showChecks(box, result, (it) => `${it.t.toFixed(1)}초`, (it) => {
+        const a = currentPlayer();
+        if (!acting || !a) { toast("연기하기로 먼저 재생하면 그 순간으로 갑니다"); return; }
+        rigPaused = true; a.goToAndStop(Math.floor(it.t * acting.lottie.fr), true);
+        $("btn-play").textContent = "▶";
+      }, `${result.duration.toFixed(1)}초 연기 점검`);
+      markBeatChecks();
+      window.studioActingCheck = result;  // tests
+    } catch (e) {
+      status("점검하지 못했습니다: " + e.message);
+    } finally { btn.disabled = false; }
+  };
+
   // ---------------------------------------------------------------- 액팅: a script acted on the spot
   // (POST api/acting: pipeline/acting.py makes the performance, the server stacks it like a motion)
   let actingSamples = [], acting = null, actingToken = 0;
@@ -1669,6 +1807,7 @@
     }
   };
   function renderBeats() {
+    setTimeout(markBeatChecks);  // (after the list below is drawn)
     const fps = acting.lottie.fr;
     $("acting-beats").innerHTML = acting.beats.map((b, i) =>
       `<li class="${b.speaker}" data-i="${i}"><span class="who">${b.speaker === "user" ? "사용자" : "캐릭터"}</span>` +

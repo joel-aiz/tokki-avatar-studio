@@ -24,6 +24,9 @@ API (JSON)
   GET  /api/motion-types      {"types": {id: name}, "default", "assigned": {special item: type}}
                               (also in /api/manifest as "motionTypes")
   PUT  /api/motion-types/<id> {"type"}: a special item's motion type -> catalog/motion_types.json
+  POST /api/checks            {"kind": "motions", "selection": {...}, "motions"?: [...]} or
+                              {"kind": "acting", "selection": {...}, "script": {...}} -> a job (as /api/jobs) whose
+                              "result" is pipeline/checks.py's: {"kind", "checked", "missing", "issues": [...]}
   POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot"|"user", "text"}]},
                                "stream"?: {"cps": chars a second the answers come in}}; a bot line may carry
                               "voice": {"words": [{"start", "end"}], "levels": {"fps", "values"}} (a TTS: acting.voice_plan)
@@ -262,10 +265,12 @@ def get_store_info(run=subprocess.run, mtime_fn=pipeline_mtime):
     return data
 
 
-def new_job(items, motions, force, label, action="generate"):
+def new_job(items, motions, force, label, action="generate", check=None):
     job = {"id": uuid.uuid4().hex[:12], "label": label, "action": action, "state": "queued", "created": time.time(),
            "items": [list(i) for i in items], "motions": motions, "force": force,
            "done": 0, "total": 0, "message": "대기 중", "log": [], "failures": []}
+    if check is not None:  # a check (pipeline/checks.py): its request, and its "result" when done
+        job["check"] = check
     with lock:
         jobs[job["id"]] = job
         job_order.append(job["id"])
@@ -291,6 +296,12 @@ def worker():
             print(f"[job {job_id}] {done}/{total} {message}", flush=True)
 
         try:
+            if job["action"] == "check":
+                job["result"] = run_check(job, progress)
+                n = len(job["result"].get("issues", []))
+                job.update(state="done", finished=time.time(), message=f"점검 완료 (문제 {n}개)" if n else "점검 완료 (문제 없음)")
+                print(f"[job {job_id}] 점검 완료: 문제 {n}개 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
             if job["action"] == "delete":
                 removed = catalog_rig.delete([tuple(i) for i in job["items"]], job["motions"], progress)
                 job.update(state="done", finished=time.time(), message=f"삭제 완료 (파일 {removed}개)")
@@ -308,6 +319,51 @@ def worker():
             job["log"].append(traceback.format_exc(limit=5))
             print(f"[job {job_id}] 실패: {e}", flush=True)
             traceback.print_exc()
+
+
+def run_check(job, progress):
+    """pipeline/checks.py in a fresh process (the code on disk, as run_generate): the result it prints last."""
+    check = job["check"]
+    what = check["selection"] if check["kind"] == "motions" else \
+        {"selection": check["selection"], "script": check["script"]}
+    cmd = [sys.executable, str(ROOT / "pipeline" / "checks.py"), check["kind"], json.dumps(what, ensure_ascii=False),
+           "--progress-json"]
+    if check.get("motions"):
+        cmd += ["--motions", *check["motions"]]
+    proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    result = None
+    for line in proc.stdout:
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if "result" in msg:
+            result = msg["result"]
+        else:
+            progress(msg["done"], msg["total"], msg["message"])
+    err = proc.stderr.read()
+    if proc.wait() != 0 or result is None:
+        raise RuntimeError(err.strip().splitlines()[-1] if err.strip() else f"exit {proc.returncode}")
+    return result
+
+
+def clean_check(body):
+    """(check request, label) of a POST /api/checks body; ValueError when it is not one."""
+    kind = body.get("kind") if isinstance(body, dict) else None
+    if kind not in ("motions", "acting"):
+        raise ValueError('kind must be "motions" or "acting"')
+    if kind == "acting":
+        selection, script = clean_script(body)
+        return {"kind": kind, "selection": selection, "script": script}, "액팅 점검"
+    selection = body.get("selection")
+    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
+                                                  for k, v in selection.items()):
+        raise ValueError("selection must be {slot: item id or null}")
+    motions = body.get("motions")
+    known = set(catalog_rig.load_manifest().get("motions", {}))
+    if motions is not None and (not isinstance(motions, list) or not all(m in known for m in motions)):
+        raise ValueError("motions: names of stored motions")
+    return {"kind": kind, "selection": selection, "motions": motions}, f"모션 점검 · {str(body.get('label') or '')[:60]}"
 
 
 def run_generate(job, progress):
@@ -398,11 +454,17 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/api/jobs", "/api/acting"):
+        if self.path not in ("/api/jobs", "/api/acting", "/api/checks"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
             return self.send_json({"error": "body required (at most 1 MB)"}, HTTPStatus.BAD_REQUEST)
+        if self.path == "/api/checks":
+            try:
+                check, label = clean_check(json.loads(self.rfile.read(length)))
+            except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
+                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            return self.send_json(summary(new_job([], None, False, label, "check", check)), HTTPStatus.ACCEPTED)
         if self.path == "/api/acting":
             try:
                 return self.send_json(perform(json.loads(self.rfile.read(length))))
