@@ -103,7 +103,10 @@ def test_motion_type_api_validates_and_writes(tmp_path, monkeypatch):
     path = tmp_path / "motion_types.json"
     monkeypatch.setattr(motion_types, "MOTION_TYPES", path)
     info = studio_server.motion_types_info()
-    assert info["types"] == {"human": "사람", "tub": "통형", "animal": "동물형"} and info["default"] == "tub"
+    assert info["types"] == {"human": "사람", "tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)"}
+    assert info["default"] == "tub"
+    assert studio_server.save_motion_type("spitem001", {"type": "cat"})[0] == 400  # the cat's own
+    assert studio_server.save_motion_type("spitem003", {"type": "cat"})[0] == 200
     assert studio_server.save_motion_type("spitem003", {"type": "animal"})[0] == 200
     assert motion_types.load(path) == {"spitem003": "animal"}
     assert studio_server.save_motion_type("spitem003", {"type": "human"})[0] == 400

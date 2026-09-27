@@ -71,9 +71,24 @@ def test_special_items_are_one_rigid_piece_on_root(item_rigs):
     # a special item replaces the body: not split per hand, not bent by the base body's arms
     for item in ("spitem001", "spitem002", "spitem003"):
         _, rig, _, owned = item_rigs("spitem", item)
-        body = [n for n in owned if not n.endswith("_tail")]
+        body = [n for n in owned if not n.endswith("_tail") and "~" not in n]
         assert [rig.report[n] for n in body] == [{"role": "prop", "bone": "root"}], item
         assert changed(item_rigs, "spitem", item, motion_defs.wave()) == set(), item
+
+
+def test_only_the_cat_has_paws_and_legs_of_its_own(item_rigs):
+    # catalog/special_limbs.json: spitem003's paws and legs cut from its drawing, each rigid on a bone of its own
+    _, rig, _, owned = item_rigs("spitem", "spitem003")
+    limbs = {n: rig.report[n]["bone"] for n in owned if "~" in n}
+    assert limbs == {f"back_spitem~{l}": f"cat_{l}" for l in ("arm_R", "arm_L", "leg_L", "leg_R")}
+    assert all(rig.bones[b].parent == "root" for b in limbs.values())
+    order = [p["name"] for p in rig.parts]
+    assert all(order.index(n) == order.index("back_spitem") + 1 + i for i, n in enumerate(limbs))  # behind the body
+    for item in ("spitem001", "spitem002"):
+        _, rig, _, owned = item_rigs("spitem", item)
+        assert not [n for n in owned if "~" in n] and not [b for b in rig.bones if b.startswith("cat_")], item
+    _, rig, _, _ = item_rigs("top", "top002")
+    assert not [b for b in rig.bones if b.startswith("cat_")]
 
 
 def test_a_special_items_tail_rides_on_its_own_bone(item_rigs):

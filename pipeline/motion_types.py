@@ -5,7 +5,9 @@ person's joints: its motions are the person's motions in a version for its motio
 
   human   a person (no special item): the motions as they are
   tub     a body moving as one piece, no arms or legs (toilet, cone)
-  animal  a body moving as one piece with a tail of its own (cat)
+  animal  a body moving as one piece with a tail of its own
+  cat     spitem003 only: its paws and legs cut from the drawing (catalog/special_limbs.json) move as the
+          person's arms and legs do (cat())
 
 A type version changes only bone tracks: the face (morphs), opacity and tints stay the
 person's, so every item's stored fragments serve every type and only the bone tracks differ
@@ -23,13 +25,14 @@ import re
 from pathlib import Path
 
 from motions import EASE, hold, jitter
-from rig_model import BoneMotion, Track
+from rig_model import LINEAR, BoneMotion, Track
 
 ROOT = Path(__file__).resolve().parent.parent
 MOTION_TYPES = Path(os.environ.get("AVATAR_MOTION_TYPES") or ROOT / "catalog" / "motion_types.json")
 SPITEM_SLOT = "spitem"
-TYPES = {"human": "사람", "tub": "통형", "animal": "동물형"}
+TYPES = {"human": "사람", "tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)"}
 DEFAULT = "tub"
+ONLY = {"cat": "spitem003"}  # a type moving bones only that item has (auto_rig.special_limbs)
 ARM_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$")
 
 
@@ -113,10 +116,61 @@ DEDICATED = {"wave": wave, "surprised": surprised, "scared": scared, "angry": an
              "celebrate": celebrate}
 
 
+CAT_ARM = 0.75        # share of a person's arm swing (upper arm + forearm) a cat's paw turns at its shoulder: one
+                      # joint, a short stubby paw (a waving forearm's 150 degrees would flip it over its head)
+CAT_ARM_OUT = 115.0   # degrees a paw swings out and up at most
+CAT_ARM_IN = 15.0     # degrees a paw swings in at most: the cat's body is drawn behind the head (a paw brought in
+                      # to the chin went behind the face)
+CAT_LEG = 0.8         # share of a person's thigh swing a cat's leg turns at its hip
+CAT_STEP = 2          # frames between the keys sampled from the person's tracks
+
+
+def _rotations(m, names):
+    tracks = [m.bones[n].rotate for n in names if m.bones.get(n) and m.bones[n].rotate is not None]
+    return [sum(float(t.value(f)) for t in tracks) for f in range(m.frames + 1)] if tracks else None
+
+
+def _sampled(values, frames, fn):
+    keys = [(f, fn(values[f])) for f in list(range(0, frames, CAT_STEP)) + [frames]]
+    return Track(keys, [LINEAR] * (len(keys) - 1))
+
+
+def cat_think(m):
+    """think's paw: not to the chin (behind the face), raised beside it, a beckoning cat's paw that taps twice."""
+    f, on, off = m.frames, 10, 78
+    return Track([(0, 0), (3, 0), (on + 2, -140), (30, -140), (34, -125), (38, -140), (50, -140), (54, -125),
+                  (58, -140), (off - 4, -140), (f - 2, 0), (f, 0)],
+                 [EASE] * 11)
+
+
+def cat(m):
+    """A person's motion for spitem003, a cat with paws and legs of its own (auto_rig.special_limbs: cat_arm_L/R
+    at the shoulders, cat_leg_L/R at the hips): the person's arms and legs moved on them, the paw one joint (the
+    person's upper arm and forearm together, CAT_ARM of it, CAT_ARM_OUT out and up at most, CAT_ARM_IN in), the
+    leg its thigh (CAT_LEG); the body, head and face as the person's. Thinking, the paw is raised beside the face.
+    Only that item has these bones: no other item moves by them."""
+    out = strip_arms(m)
+    bones = dict(out.bones)
+    for side, sign in (("R", 1.0), ("L", -1.0)):  # (outward: negative on the right, positive on the left)
+        arm = _rotations(m, [f"upperarm_{side}", f"forearm_{side}"])
+        if arm and max(abs(v) for v in arm) > 0.1:
+            lo, hi = (-CAT_ARM_OUT, CAT_ARM_IN) if sign > 0 else (-CAT_ARM_IN, CAT_ARM_OUT)
+            bones[f"cat_arm_{side}"] = BoneMotion(rotate=_sampled(arm, m.frames,
+                                                                  lambda v: max(lo, min(hi, CAT_ARM * v))))
+        leg = _rotations(m, [f"thigh_{side}"])
+        if leg and max(abs(v) for v in leg) > 0.1:
+            bones[f"cat_leg_{side}"] = BoneMotion(rotate=_sampled(leg, m.frames, lambda v: CAT_LEG * v))
+    if m.name == "think":
+        bones["cat_arm_R"] = BoneMotion(rotate=cat_think(m))
+    return dataclasses.replace(out, bones=bones)
+
+
 def variant(motion, motion_type):
     """The motion's version for a motion type (the motion itself for human)."""
     if motion_type == "human":
         return motion
+    if motion_type == "cat":
+        return cat(motion)
     base = strip_arms(motion)
     make = DEDICATED.get(motion.name)
     return make(base) if make else base
@@ -151,6 +205,8 @@ def errors(config, catalog):
             msgs.append(f"{item!r} is not a special item")
         elif t not in TYPES or t == "human":
             msgs.append(f"{item}: {t!r} is not a special item's motion type ({choices})")
+        elif ONLY.get(t, item) != item:
+            msgs.append(f"{item}: {t!r} is {ONLY[t]}'s own motion type")
     return msgs
 
 

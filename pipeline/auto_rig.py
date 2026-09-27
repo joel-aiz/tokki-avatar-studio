@@ -429,7 +429,148 @@ def arm_front_lines(part, root, arm, outs):
     return tuple(written)
 
 
-HELD_COVER = 0.5  # share of the screen-right hand (a disk of the arm's radius) a part riding it covers below which
+SPECIAL_LIMBS = ROOT / "catalog" / "special_limbs.json"
+WHOLE_IN = 0.5  # share of a path lying in a limb that takes it whole to the limb (special_limbs)
+WHOLE_OTHER = 0.1  # share of it in another limb above which it is cut between them instead (both feet in one path)
+
+
+def special_limbs(parts, masks, canvas, bones, report):
+    """A special item with limbs of its own (catalog/special_limbs.json: spitem003's paws and legs): its drawing
+    cut into a body piece and a piece a limb, each limb rigid on a bone of its own (cat_<limb>, from root at the
+    joint), drawn right behind the body. The body keeps a disk round each joint (`keep`) so no gap opens as the
+    limb turns; a leg reaches `overlap` up under the body. Only that item has these bones: the motions move them
+    in its motion type's version (motion_types: cat). Returns [(body part, limb part)]."""
+    import catalog_scene
+    config = json.loads(SPECIAL_LIMBS.read_text()) if SPECIAL_LIMBS.exists() else {}
+    out = []
+    for name, part in list(parts.items()):
+        spec = config.get(part.get("item") or "") if part.get("slot") == "spitem" else None
+        if not spec or part.get("role") == "tail_rigid" or name in [p for p, _ in out]:
+            continue
+        s, off = catalog_scene.SCALE, (part["x"], part["y"])
+        cut, taken = {}, pathops.Path()
+        for limb, lspec in spec["limbs"].items():
+            poly = np.asarray(lspec["poly"], float)
+            top = poly[:, 1].min()
+            reach = poly.copy()
+            reach[np.isclose(poly[:, 1], top), 1] -= lspec.get("overlap", 0)
+            region = splitting._polygon(reach * s)
+            if lspec.get("round"):  # the limb's top rounded round its joint
+                cx, cy = np.asarray(lspec["pivot"], float) * s
+                r = lspec["round"] * s
+                disk = splitting._polygon([(cx + r * np.cos(a), cy + r * np.sin(a))
+                                           for a in np.linspace(0, 2 * np.pi, 40, endpoint=False)])
+                side = splitting._polygon(poly * s)
+                x0, _, x1, _ = side.bounds
+                band = splitting._polygon([(x0, cy - r), (x1, cy - r), (x1, cy), (x0, cy)])
+                region = pathops.op(region, pathops.op(disk, band, pathops.PathOp.INTERSECTION), pathops.PathOp.UNION)
+            for other, ospec in spec["limbs"].items():  # a leg reaching up under the body stops at a paw
+                if other != limb:
+                    region = pathops.op(region, splitting._polygon(np.asarray(ospec["poly"], float) * s),
+                                        pathops.PathOp.DIFFERENCE)
+            cut[limb] = region
+            kept = splitting._polygon(poly * s)
+            if lspec.get("keep"):
+                cx, cy = np.asarray(lspec["pivot"], float) * s
+                r = lspec["keep"] * s
+                kept = pathops.op(kept, splitting._polygon([(cx + r * np.cos(a), cy + r * np.sin(a))
+                                                            for a in np.linspace(0, 2 * np.pi, 32, endpoint=False)]),
+                                  pathops.PathOp.DIFFERENCE)
+            taken = pathops.op(taken, kept, pathops.PathOp.UNION)
+        path = ROOT / part["svg"]
+        pieces = {"body": taken, **cut}
+        drawn = {piece: pathops.Path() for piece in pieces}  # what each piece draws (canvas coordinates)
+
+        def whole_in(el):
+            """The limb a path lies mostly in (a paw's white tip, a toe's line: whole with it, not cut), or None."""
+            shape = splitting._to_pathops(el.get("d"), el.get("fill-rule"), off)
+            area = abs(shape.area)
+            if not area:
+                return None
+            share = {limb: abs(pathops.op(shape, region, pathops.PathOp.INTERSECTION).area) / area
+                     for limb, region in cut.items()}
+            for limb, v in share.items():  # (both feet in one path: cut between them)
+                if v > WHOLE_IN and all(o < WHOLE_OTHER for other, o in share.items() if other != limb):
+                    return limb
+            return None
+        for piece, region in pieces.items():
+            tree = ET.parse(path)
+            kept_any = False
+            for parent in list(tree.getroot().iter()):
+                for el in list(parent):
+                    if not (el.tag.endswith("path") and el.get("d")):
+                        continue
+                    shape = splitting._to_pathops(el.get("d"), el.get("fill-rule"), off)
+                    owner = whole_in(el)
+                    if owner is not None:  # whole with its limb
+                        if owner != piece:
+                            parent.remove(el)
+                        else:
+                            drawn[piece] = pathops.op(drawn[piece], shape, pathops.PathOp.UNION)
+                            kept_any = True
+                        continue
+                    op = pathops.PathOp.DIFFERENCE if piece == "body" else pathops.PathOp.INTERSECTION
+                    shape = pathops.op(shape, region, op)
+                    if splitting._empty(shape):
+                        parent.remove(el)
+                        continue
+                    el.set("d", splitting._d(shape, off))
+                    el.attrib.pop("fill-rule", None)
+                    drawn[piece] = pathops.op(drawn[piece], shape, pathops.PathOp.UNION)
+                    kept_any = True
+            if not kept_any:
+                continue
+            svg = path.with_name(f"{path.stem}~{piece}.svg")
+            tree.write(svg)
+            rel = str(svg.relative_to(ROOT)) if svg.is_relative_to(ROOT) else str(svg)
+            if piece == "body":
+                part["svg"] = rel
+                masks[name] = part_mask(part, canvas)
+                continue
+            bone = f"cat_{piece}"
+            bones.append(Bone(bone, tuple(np.asarray(spec["limbs"][piece]["pivot"], float) * s), "root"))
+            limb = {**part, "name": f"{name}~{piece}", "id": f"{part.get('id', name)}~{piece}", "svg": rel,
+                    "role": "prop", "bone": bone}
+            parts[limb["name"]] = limb
+            masks[limb["name"]] = part_mask(limb, canvas)
+            report[limb["name"]] = {"role": "prop", "bone": bone}
+            out.append((name, limb))
+        for tail in [p for p in parts.values() if p.get("role") == "tail_rigid" and p.get("item") == part.get("item")]:
+            _behind_limbs(tail, drawn, masks, canvas)
+    return out
+
+
+def _behind_limbs(part, drawn, masks, canvas):
+    """A part drawn behind a special item (its tail) without what only its limbs hid: a paw raised or a leg
+    swung would leave that bit floating where the limb was."""
+    hidden = pathops.Path()
+    for piece, shape in drawn.items():
+        if piece != "body":
+            hidden = pathops.op(hidden, shape, pathops.PathOp.UNION)
+    hidden = pathops.op(hidden, drawn["body"], pathops.PathOp.DIFFERENCE)
+    if splitting._empty(hidden):
+        return
+    path = ROOT / part["svg"]
+    off = (part["x"], part["y"])
+    tree = ET.parse(path)
+    for parent in list(tree.getroot().iter()):
+        for el in list(parent):
+            if not (el.tag.endswith("path") and el.get("d")):
+                continue
+            shape = pathops.op(splitting._to_pathops(el.get("d"), el.get("fill-rule"), off), hidden,
+                               pathops.PathOp.DIFFERENCE)
+            if splitting._empty(shape):
+                parent.remove(el)
+                continue
+            el.set("d", splitting._d(shape, off))
+            el.attrib.pop("fill-rule", None)
+    svg = path.with_name(f"{path.stem}~shown.svg")
+    tree.write(svg)
+    part["svg"] = str(svg.relative_to(ROOT)) if svg.is_relative_to(ROOT) else str(svg)
+    masks[part["name"]] = part_mask(part, canvas)
+
+
+HELD_COVER = 0.5 # share of the screen-right hand (a disk of the arm's radius) a part riding it covers below which
                   # the item is held in the hand, not worn (a glove covers all of it; a barbell, a bat, a hugged doll,
                   # a honey dipper 0-7%)
 
@@ -796,7 +937,11 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         for n in names:
             report[n] = {"role": "accessory", "bone": bone}
 
+    limb_parts = special_limbs(parts, masks, canvas, bones, report)
     ordered = [dict(parts[p["name"]]) for p in scene["parts"]]  # keep front-to-back order
+    for base, limb in reversed(limb_parts):  # a special item's limbs: right behind its body (special_limbs)
+        at = next(i for i, p in enumerate(ordered) if p["name"] == base)
+        ordered.insert(at + 1, dict(limb))
     morph_targets, fixed_opacity = {}, set()
     held = held_items(parts, masks, skins, geo, bones)
     arm_front = arm_front_copies(parts, skins, ordered, report, geo, bones, held)

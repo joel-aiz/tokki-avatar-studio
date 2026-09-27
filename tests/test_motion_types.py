@@ -28,7 +28,7 @@ def test_arms_stay_in_the_range_every_sleeve_takes():
 
 def test_a_type_version_changes_only_bones():
     for m in all_motions():
-        for t in ("tub", "animal"):
+        for t in ("tub", "animal", "cat"):
             v = mt.variant(m, t)
             for f in ("name", "fps", "frames", "morphs", "opacity", "tints", "face_span"):
                 assert getattr(v, f) == getattr(m, f), (m.name, t, f)
@@ -50,7 +50,7 @@ def test_dedicated_versions_differ_from_the_plain_rule():
 def test_human_is_the_motion_itself():
     m = motion_defs.wave()
     assert mt.variant(m, "human") is m
-    assert set(mt.variants_of(m)) == {"tub", "animal"}
+    assert set(mt.variants_of(m)) == {"tub", "animal", "cat"}
 
 
 def test_assignments_and_selection_types(catalog, tmp_path):
@@ -68,5 +68,26 @@ def test_assignments_and_selection_types(catalog, tmp_path):
 
 def test_the_studio_file_assigns_the_known_special_items(catalog):
     real = mt.load(Path(__file__).resolve().parent.parent / "catalog" / "motion_types.json")
-    assert real == {"spitem001": "tub", "spitem002": "tub", "spitem003": "animal"}
+    assert real == {"spitem001": "tub", "spitem002": "tub", "spitem003": "cat"}
     assert mt.errors(real, catalog) == []
+
+
+def test_the_cat_moves_its_paws_and_legs_as_the_person_moves_arms_and_legs():
+    """cat: the person's arm and leg swings moved onto spitem003's own paws and legs (cat_*), no person limb
+    tracks; a paw stays within its range, starts and ends at rest; thinking, the paw is raised beside the face."""
+    moved = {}
+    for m in all_motions():
+        v = mt.variant(m, "cat")
+        assert not [b for b in v.bones if b in ARM or b.startswith("prop")], m.name
+        for b, bm in v.bones.items():
+            if not b.startswith("cat_"):
+                continue
+            angles = [float(bm.rotate.value(f)) for f in range(m.frames + 1)]
+            assert abs(angles[0]) < 0.5 and abs(angles[-1]) < 0.5, (m.name, b)
+            lo, hi = (-mt.CAT_ARM_OUT, mt.CAT_ARM_IN) if b == "cat_arm_R" else (-mt.CAT_ARM_IN, mt.CAT_ARM_OUT)
+            if b.startswith("cat_arm") and m.name != "think":
+                assert lo - 0.01 <= min(angles) and max(angles) <= hi + 0.01, (m.name, b)
+            moved.setdefault(m.name, {})[b] = max(abs(a) for a in angles)
+    assert moved["wave"]["cat_arm_R"] > 100 and moved["think"]["cat_arm_R"] > 130
+    assert {"cat_leg_L", "cat_leg_R"} <= set(moved["hop"])
+    assert "cat_arm_R" not in moved.get("smile", {})
