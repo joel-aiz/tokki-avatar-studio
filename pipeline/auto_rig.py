@@ -437,9 +437,11 @@ WHOLE_OTHER = 0.1  # share of it in another limb above which it is cut between t
 def special_limbs(parts, masks, canvas, bones, report):
     """A special item with limbs of its own (catalog/special_limbs.json: spitem003's paws and legs): its drawing
     cut into a body piece and a piece a limb, each limb rigid on a bone of its own (cat_<limb>, from root at the
-    joint), drawn right behind the body. The body keeps a disk round each joint (`keep`) so no gap opens as the
-    limb turns; a leg reaches `overlap` up under the body. Only that item has these bones: the motions move them
-    in its motion type's version (motion_types: cat). Returns [(body part, limb part)]."""
+    joint), drawn right behind the body. The body's side is the one drawn (the armpit's slit, the seam line) and
+    it keeps the shoulder above the joint; a paw's root is a ball round its joint (`ball`, the joint the middle of
+    the root) so no gap opens as it turns; a leg reaches `overlap` up under the body. Only that item has these
+    bones: the motions move them in its motion type's version (motion_types: cat). Returns [(body part, limb
+    part)]."""
     import catalog_scene
     config = json.loads(SPECIAL_LIMBS.read_text()) if SPECIAL_LIMBS.exists() else {}
     out = []
@@ -455,28 +457,18 @@ def special_limbs(parts, masks, canvas, bones, report):
             reach = poly.copy()
             reach[np.isclose(poly[:, 1], top), 1] -= lspec.get("overlap", 0)
             region = splitting._polygon(reach * s)
-            if lspec.get("round"):  # the limb's top rounded round its joint
+            if lspec.get("ball"):  # the limb's root: a ball round its joint, behind the body's shoulder
                 cx, cy = np.asarray(lspec["pivot"], float) * s
-                r = lspec["round"] * s
-                disk = splitting._polygon([(cx + r * np.cos(a), cy + r * np.sin(a))
-                                           for a in np.linspace(0, 2 * np.pi, 40, endpoint=False)])
-                side = splitting._polygon(poly * s)
-                x0, _, x1, _ = side.bounds
-                band = splitting._polygon([(x0, cy - r), (x1, cy - r), (x1, cy), (x0, cy)])
-                region = pathops.op(region, pathops.op(disk, band, pathops.PathOp.INTERSECTION), pathops.PathOp.UNION)
+                r = lspec["ball"] * s
+                region = pathops.op(region, splitting._polygon([(cx + r * np.cos(a), cy + r * np.sin(a))
+                                                                for a in np.linspace(0, 2 * np.pi, 40, endpoint=False)]),
+                                    pathops.PathOp.UNION)
             for other, ospec in spec["limbs"].items():  # a leg reaching up under the body stops at a paw
                 if other != limb:
                     region = pathops.op(region, splitting._polygon(np.asarray(ospec["poly"], float) * s),
                                         pathops.PathOp.DIFFERENCE)
             cut[limb] = region
-            kept = splitting._polygon(poly * s)
-            if lspec.get("keep"):
-                cx, cy = np.asarray(lspec["pivot"], float) * s
-                r = lspec["keep"] * s
-                kept = pathops.op(kept, splitting._polygon([(cx + r * np.cos(a), cy + r * np.sin(a))
-                                                            for a in np.linspace(0, 2 * np.pi, 32, endpoint=False)]),
-                                  pathops.PathOp.DIFFERENCE)
-            taken = pathops.op(taken, kept, pathops.PathOp.UNION)
+            taken = pathops.op(taken, splitting._polygon(poly * s), pathops.PathOp.UNION)
         path = ROOT / part["svg"]
         pieces = {"body": taken, **cut}
         drawn = {piece: pathops.Path() for piece in pieces}  # what each piece draws (canvas coordinates)
