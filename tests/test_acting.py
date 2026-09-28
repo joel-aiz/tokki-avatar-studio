@@ -815,6 +815,31 @@ def test_a_nod_bows_the_head_rather_than_moving_it_down():
         assert list(m.bones[bone].translate.value(0)) == [0, 0] == list(m.bones[bone].translate.value(m.frames))
 
 
+def test_a_bow_lifts_the_ears_bottom_keeping_their_top_where_the_hair_meets_it():
+    """A bow lifts the ears by their bottom, their top kept (moved up whole, the ear's tip stepped out of the hair's
+    outline and at a deep bow slid under it), no further than at the nod's big bow; the face still goes down."""
+    import motions
+    nod, thanks = motions.nod(), motions.thanks()
+    half = motions.EAR_HEIGHT / 2  # the ears' pivot is at their middle
+
+    def ends(m, f):  # (top, bottom) of the ears moved, from where they rest
+        bm = m.bones["ears"]
+        t, s = float(bm.translate.value(f)[1]), float(bm.scale.value(f)[1]) / 100
+        return t - half * (s - 1), t + half * (s - 1)
+    y = lambda m, bone, f: float(m.bones[bone].translate.value(f)[1])
+    for m in (nod, thanks):
+        for f in range(m.frames + 1):
+            assert abs(ends(m, f)[0]) < 1e-6, (m.name, f)
+    most = min(ends(nod, f)[1] for f in range(nod.frames + 1))
+    assert most < 0
+    assert min(ends(thanks, f)[1] for f in range(thanks.frames + 1)) >= most - 1e-6
+    deep = max(range(thanks.frames + 1), key=lambda f: y(thanks, auto_rig.FEATURES_BONE, f))
+    assert y(thanks, auto_rig.FEATURES_BONE, deep) > max(y(nod, auto_rig.FEATURES_BONE, f) for f in range(nod.frames + 1))
+    ears = fc.controls({"head_pitch": 3.0}).bones["ears"]
+    s = ears["scale"][1] / 100
+    assert abs(ears["translate"][1] - half * (s - 1)) < 1e-6 and ears["translate"][1] + half * (s - 1) >= most - 1e-6
+
+
 def test_the_face_looks_nine_ways_the_head_following_part_of_the_way():
     """look_at: the eyes all the way, the head (head_turn, head_pitch) part of it; head_pitch moves the face down
     in its outline (up with the chin up) and the ears the other way, as the nod's pitch does."""

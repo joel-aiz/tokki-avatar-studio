@@ -73,7 +73,21 @@ HEAD_TURN = {"head": 2.0, "features": 6.0, "nose": 3.0, "ears": -7.0, "back_hair
 # a head bowing forward (nodding), px down at a full bow, the same way: what is on the face goes down in the
 # outline, the nose further; the ears and the back hair, behind, rise. Moving the whole head down alone read as
 # the head sliding
-HEAD_PITCH = {"head": 2.0, "features": 4.0, "nose": 2.0, "ears": -5.0, "back_hair": -5.0}  # each on its parent
+HEAD_PITCH = {"head": 2.0, "features": 4.0, "nose": 2.0, "back_hair": -5.0}  # each on its parent
+# the ears rise by their bottom only (EARS_RISE px at a full bow), their top staying where the hair meets it: moved up
+# whole, the ear's tip stepped out of the hair's outline and at a deeper bow (thanks, sorry) slid under it, cut flat.
+# EAR_HEIGHT: the ears' height, the same on every face (their bone's pivot at its middle). No further than at the
+# nod's big bow (NOD_PITCH)
+EARS_RISE = 5.0
+EAR_HEIGHT = 59.0
+EARS_PITCH_MAX = 1.5
+
+
+def ears_pitch(v):
+    """(translate y, scale y %) of the ears at a bow of `v` (HEAD_PITCH's): the bottom up EARS_RISE * v, the top
+    kept (a scale about the pivot at their middle, moved back up by half of what it takes from the top)."""
+    rise = EARS_RISE * min(v, EARS_PITCH_MAX)
+    return -rise / 2, 100 * (1 - rise / EAR_HEIGHT)
 
 
 # where the face looks (x +: screen right, y +: down), each as far as the others: up, down, the sides and the
@@ -108,9 +122,13 @@ def turn(m, track):
 
 
 def pitch(m, track):
-    """Bow the head forward by a Track (0..1, a nod; -: the chin up): the face slides down in its outline, the ears
-    and the back hair up (HEAD_PITCH)."""
+    """Bow the head forward by a Track (0..1, a nod; -: the chin up): the face slides down in its outline, the back
+    hair up (HEAD_PITCH), the ears' bottom up (ears_pitch)."""
     slide(m, track, HEAD_PITCH, 1)
+    capped = Track([(t, min(v, EARS_PITCH_MAX)) for t, v in track.keys], track.eases)
+    slide(m, capped, {"ears": -EARS_RISE / 2}, 1)
+    bm = m.bones.setdefault("ears", BoneMotion())
+    bm.scale = Track([(t, [100.0, ears_pitch(v)[1]]) for t, v in capped.keys], capped.eases)
 
 
 # Breathing grows the body taller about its feet; the head, far up the body, rode it the most (the eyes 5 px, as
