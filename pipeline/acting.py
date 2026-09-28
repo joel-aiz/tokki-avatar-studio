@@ -827,7 +827,7 @@ BEHAVIORS = {
 # anywhere), played at a moment of the script; the face and the head stay the actor's. Once a line.
 GESTURE_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$|root$|tail\d$|headitem$")
 GESTURE_TAGS = {"손흔들기": "wave", "턱괴기": "think", "고민": "think", "깡충": "hop", "팔올림": "surprised", "주먹": "angry",
-                "움츠림": "scared", "축하": "celebrate", "만세": "celebrate"}
+                "움츠림": "scared", "축하": "celebrate", "만세": "celebrate", "어지러움": "dizzy"}
 GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", "또 봐", "또봐", "바이바이"),
                  "hop": ("야호", "신난다", "신나!"),
                  "celebrate": ("축하", "만세", "생일", "우승")}
