@@ -12,6 +12,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.setViewport({ width: 1200, height: 1000 });
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="chat"]');
+    await page.waitForFunction(() => window.studioChatPrepared, { timeout: 300000 });  // made and rigged on entering
     const send = async (who, text, n) => {
       await page.type(`#chat-input-${who}`, text);
       await page.click(`#chat-form-${who} button[type="submit"]`);

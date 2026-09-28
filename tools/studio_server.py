@@ -43,6 +43,8 @@ API (JSON)
                               while the other listens: {"me": {"lottie", "missing"}, "other": {...}, "duration",
                               "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}; messages classified
                               by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules
+  POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
+                              (static look + talk) and rigged for the chat, back when ready (the 채팅방 tab on entering)
 """
 import argparse
 import errno
@@ -234,6 +236,62 @@ def perform(body):
 CHAT_RATES = (5.0, 20.0)  # syllables a second a chat may be said at
 
 
+def unmade_items(catalog, selections, manifest):
+    """The items of the selections the live acting cannot draw yet: no static fragment, or a face not rigged to
+    talk (catalog_rig.live_compose leaves them out)."""
+    shared = catalog_rig.shared_rigs(catalog)
+    out = []
+    for selection in selections:
+        for slot, item in catalog.selected_items(selection):
+            src = catalog_rig.rig_source(shared, slot, item)
+            entry = manifest["items"].get("/".join(src), {})
+            unmade = not catalog_rig.static_path(*src).exists() or "error" in entry or not entry.get("static")
+            if slot == catalog_rig.FACE_SLOT and not any(entry.get("motions", {}).get(m, {}).get("own")
+                                                         for m in catalog_rig.LIVE_REFERENCE):
+                unmade = True
+            if unmade and src not in out:
+                out.append(src)
+    return out
+
+
+def ensure_items(catalog, selections, label):
+    """Make what the avatars need for the live acting (every item's static look, and the talk: it rigs the face
+    live), as a job in the queue so it never runs alongside another; back when done. Not on a store of an older
+    format: making anything clears it, which only the 모션 tab's generate should do. -> the items it made."""
+    manifest = catalog_rig.load_manifest()
+    if "previousFormat" in manifest:
+        return []
+    todo = unmade_items(catalog, selections, manifest)
+    if not todo:
+        return []
+    job = new_job(todo, ["talk"], False, label)
+    deadline = time.time() + FACE_WAIT
+    while job["state"] in ("queued", "running") and time.time() < deadline:
+        time.sleep(0.2)
+    return todo
+
+
+def prepare_chat(body):
+    """POST /api/chat/prepare: both avatars made for the chat (ensure_items) and rigged for the live acting (a word
+    acted once: the rigs stay in the server), so the first message plays at once. -> {"made", "missing"}."""
+    import acting
+    if not isinstance(body, dict):
+        raise ValueError("a JSON object")
+    avatars = {who: clean_selection(body.get(who), who) for who in ("me", "other")}
+    catalog = Catalog()
+    made = ensure_items(catalog, list(avatars.values()), "채팅방 아바타 준비")
+    missing = []
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        motions = acting.chat_motions({"lines": [{"who": "me", "text": "음"}]})
+        for who, (motion, _) in motions.items():
+            _, got = catalog_rig.live_compose(catalog, avatars[who], motion, acting_state["head_box"],
+                                              acting_state["rigs"])
+            missing += [m for m in got if m not in missing]
+    return {"made": ["/".join(i) for i in made], "missing": missing}
+
+
 def clean_selection(selection, name):
     if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
                                                   for k, v in selection.items()):
@@ -273,8 +331,7 @@ def chat(body):
     acted = [n for n, line in enumerate(lines) if not line.get("blocked")]
     script = {"lines": [lines[n] for n in acted], "rate": rate}
     catalog = Catalog()
-    for selection in avatars.values():
-        ensure_face(catalog, selection)
+    ensure_items(catalog, list(avatars.values()), "채팅방 아바타 준비")
     out = {}
     with acting_lock:
         if acting_state["head_box"] is None:
@@ -615,7 +672,8 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/api/jobs", "/api/acting", "/api/chat", "/api/checks", "/api/check-runs"):
+        if self.path not in ("/api/jobs", "/api/acting", "/api/chat", "/api/chat/prepare", "/api/checks",
+                             "/api/check-runs"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
@@ -638,9 +696,9 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
             return self.send_json(summary(new_job([], None, False, label, "check", check)), HTTPStatus.ACCEPTED)
-        if self.path in ("/api/acting", "/api/chat"):
+        if self.path in ("/api/acting", "/api/chat", "/api/chat/prepare"):
             try:
-                act = perform if self.path == "/api/acting" else chat
+                act = {"/api/acting": perform, "/api/chat": chat, "/api/chat/prepare": prepare_chat}[self.path]
                 return self.send_json(act(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)

@@ -2111,6 +2111,7 @@
     $("chat-offline").hidden = SERVER;
     $("current").innerHTML = `채팅방 · <b>${esc(avatarLabel())}</b>`;
     renderChatOthers();
+    prepareChat();
     $("btn-chat-replay").disabled = !chatRes;
     if (chatRes) return;  // (the frames hold the players)
     drawAvatar($("chat-frame-me"), selection, { animate: false, emoji: false });
@@ -2175,6 +2176,31 @@
     tick();
   }
   function chatStatus(text) { $("chat-progress").hidden = !text; $("chat-msg").textContent = text || ""; }
+  // on entering the tab (and when either avatar changes): the server makes what the two avatars need for the
+  // live acting (every item's look, the face's talk) and rigs them, so the first message plays at once
+  let chatPrepared = "";
+  async function prepareChat() {
+    const body = { me: effectiveSelection(selection), other: effectiveSelection(chatOtherSelection()) };
+    const key = JSON.stringify(body);
+    if (!SERVER || key === chatPrepared) return;
+    chatPrepared = key;
+    const faces = [selection, chatOtherSelection()].map((s) => selectedItemId("faceexpression", s) || "");
+    if (!faces.every((f) => FACE_PREFIXES.some((p) => f.startsWith(p)))) return;  // (said when a message is sent)
+    const started = performance.now();
+    chatStatus("아바타 준비 중… (처음 쓰는 아이템은 모습과 말하기 모션을 생성합니다)");
+    try {
+      const res = await fetchJson("api/chat/prepare", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                        body: JSON.stringify(body) });
+      if (key !== chatPrepared) return;
+      const made = res.made.length ? `아이템 ${res.made.length}개 생성 · ` : "";
+      chatStatus(res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 빠집니다: ${res.missing.join(", ")} (모션 탭에서 생성)`
+        : `준비 완료 · ${made}${((performance.now() - started) / 1000).toFixed(1)}초`);
+      if (!res.missing.length && !res.made.length) chatStatus("");
+      window.studioChatPrepared = res;  // tests/viewer_chat.js
+    } catch (e) {
+      if (key === chatPrepared) { chatPrepared = ""; chatStatus("아바타를 준비하지 못했습니다: " + e.message); }
+    }
+  }
   // the whole chat acted again (the same acting up to the new message: acting is seeded by the words); played on
   // from where it is, or from the new message's start
   async function actChat(fromLine) {

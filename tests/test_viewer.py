@@ -156,6 +156,21 @@ def test_the_chat_api_classifies_and_times_both_avatars(server):
     assert e.value.code == 400
 
 
+def test_the_chat_room_makes_both_avatars_on_entering(server):
+    """POST api/chat/prepare (the 채팅방 tab on entering): an item not made yet (a hair here) is made, its look and
+    the talk, so the chat draws the whole avatar, not the face alone."""
+    base = server.rsplit("/", 1)[0]
+    other = {**SELECTIONS["face2"], "hair": "hair011"}
+    post = lambda path, body: json.loads(urllib.request.urlopen(urllib.request.Request(  # noqa: E731
+        f"{base}/{path}", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}),
+        timeout=600).read())
+    got = post("api/chat/prepare", {"me": SELECTIONS["face2"], "other": other})
+    assert "hair/hair011" in got["made"] and not got["missing"]
+    assert post("api/chat/prepare", {"me": SELECTIONS["face2"], "other": other}) == {"made": [], "missing": []}
+    chat = post("api/chat", {"me": SELECTIONS["face2"], "other": other, "messages": [{"who": "other", "text": "안녕"}]})
+    assert not chat["other"]["missing"]
+
+
 def test_the_page_and_its_data_are_never_cached(server):
     """A new sample dialogue shows on the next visit: the page and its JSON come with no-store (a browser
     kept the old sample list without it)."""
