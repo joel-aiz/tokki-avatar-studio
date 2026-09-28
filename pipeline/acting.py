@@ -710,7 +710,7 @@ NOD = [(0.0, 0.0), (0.22, 0.65), (0.42, 0.1), (0.62, 0.5), (0.9, 0.0)]
 # an answer's first word says yes or no with the head as well: a nod, a shake (unless a tag already says it)
 YES_WORDS = {"응", "응응", "네", "넵", "예", "맞아", "맞아요", "맞지", "그럼", "그럼요", "물론", "물론이지", "당연하지"}
 NO_WORDS = {"아니", "아니야", "아니요", "아뇨", "아냐", "안돼", "싫어"}
-# a bow (motions.bow): the head bows (head_pitch) and comes up, a blink with it; slower than the motion's so the face
+# a bow (as the thanks motion's): the head bows (head_pitch) and comes up, a blink with it; slower than the motion's so the face
 # moves no more than 0.2 a frame. A line beginning with thanks or sorry bows (BOW_WORDS: the first word's start)
 BOW = [(0.0, 0.0), (0.4, 1.2), (0.65, 1.2), (1.2, 0.0)]
 BOW_WORDS = ("고마", "고맙", "감사", "미안", "죄송")

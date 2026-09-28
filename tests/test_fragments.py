@@ -14,7 +14,7 @@ FACE_SPANS = {
     "think": (10, 78), "wink": (6, 46), "shy": (8, 50), "love": (6, 50), "bored": (10, 80),
     "dizzy": (6, 84), "sulky": (10, 78), "tease": (8, 50), "celebrate": (8, 76),
     "touched": (10, 78), "doubt": (10, 78), "nod": (6, 44), "shake": (4, 44), "expect": (6, 46),
-    "look_around": (8, 104), "bow": (6, 40), "sorry": (8, 76), "listen": (4, 112), "ponder": (8, 104), "thanks": (8, 76),
+    "look_around": (8, 104), "sorry": (8, 76), "listen": (4, 112), "ponder": (8, 104), "thanks": (8, 76),
 }
 
 
