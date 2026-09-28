@@ -24,6 +24,7 @@ def test_two_feelings_mix_the_motion_leading():
     line = cc.to_line("me", "졸려 죽겠다 ㅋㅋ", label("joy", 1, "tired"))
     assert line["emotion"] == {"tired": cc.MOTION_SHARE, "joy": round(1 - cc.MOTION_SHARE, 2)}
     assert line["intensity"] == cc.LEVELS[0]  # tired as a motion is, the little joy only its share
+    assert cc.to_line("me", "ㅋㅋㅋㅋ 미쳤다", label("joy", 3, "laugh"))["intensity"] == 1.0  # a strong one: strong
 
 
 def test_no_motion_the_face_comes_from_the_emotion():
