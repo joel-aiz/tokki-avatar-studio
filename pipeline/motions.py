@@ -254,19 +254,25 @@ def jitter(start, end, frames, amp, step=2):
 EARS = (("acc_ear_L", -1), ("acc_ear_R", 1))  # an animal hood's ears (accessories: ear_L/R, turning round their
                                              # base) and which way is out
 EAR_LAG = 1         # frames the right ear follows the left
-EAR_DROOP = 15.0    # degrees the ears hang out when sad
+EAR_DROOP = 15.0    # degrees the ears hang out when sad (less when tired, bored, sulky, shy: `amount`)
 EAR_FLAT = 13.0     # degrees they lie out when afraid, trembling EAR_TREMBLE either way
 EAR_TREMBLE = 1.5
 EAR_PRESS = 94.0    # % tall they are pressed flat when afraid (hanging out alone it read as sad)
+EAR_PIN = 12.0      # degrees they snap back out and stay stiff when angry (the body's trembling shakes them)
+EAR_TILT = 10.0     # degrees one ear tilts out when wondering
+EAR_WOBBLE = 8.0    # degrees they flop either way, out of step, when dizzy
 
 
-def ears(m, mood, frames, at=()):
+def ears(m, mood, frames, at=(), amount=None):
     """An animal hood's ears saying the feeling a little, a help to the face, in place of the accessories' flick
-    (the motion's own acc_ear tracks win over it). `at`: the frames the mood keys on.
-      perk    stretch up and back at each frame of `at` (glad: with the giggle's bounces)
-      spring  up at once at at[0], held a little up, down by at[1] (surprise)
-      droop   out and down slowly from at[0], held, back by at[1] (sad)
-      flat    laid out from at[0], trembling a little, back by at[1] (afraid)"""
+    (the motion's own acc_ear tracks win over it). `at`: the frames the mood keys on (on, off for the held ones).
+      perk    stretch up and back at each frame of `at` (glad: with the body's bounces)
+      spring  up at once at on, held a little up, down by off (surprise)
+      droop   out and down slowly from on, held, back by off (sad; `amount` degrees)
+      flat    laid out and pressed from on, trembling a little, back by off (afraid; `amount` degrees)
+      pin     snapped out at on and held stiff, back by off (angry)
+      tilt    the left ear alone out, slowly, held, back by off (wondering)
+      wobble  flopping either way out of step from on, fading back by off (dizzy)"""
     snap = (0.2, 0.0, 0.2, 1.0)
     for i, (bone, out) in enumerate(EARS):
         lag = EAR_LAG * i
@@ -276,27 +282,41 @@ def ears(m, mood, frames, at=()):
                 keys += [(t + lag - 5, [100, 100]), (t + lag, [97, 109]), (t + lag + 6, [100, 100])]
             keys.append((frames, [100, 100]))
             m.bones[bone] = BoneMotion(scale=Track(keys))
-        elif mood == "spring":
-            on, off = at
+            continue
+        on, off = at
+        if mood == "spring":
             keys = [(0, [100, 100]), (on + lag, [100, 100]), (on + lag + 3, [95, 114]), (on + lag + 9, [98, 106]),
                     (off - 6, [98, 106]), (off + 2, [100, 100]), (frames, [100, 100])]
             m.bones[bone] = BoneMotion(scale=Track(keys, [EASE, snap] + [EASE] * 4))
-        elif mood == "droop":
-            on, off = at
-            m.bones[bone] = BoneMotion(rotate=Track([(0, 0), (on + lag, 0), (on + lag + 14, out * EAR_DROOP),
-                                                     (off - 6, out * EAR_DROOP), (off + 6, 0), (frames, 0)]))
+        elif mood in ("droop", "tilt"):
+            if mood == "tilt" and i:  # the right ear still (not flicking either)
+                m.bones[bone] = BoneMotion(rotate=Track([(0, 0), (frames, 0)]))
+                continue
+            a = out * (amount or (EAR_DROOP if mood == "droop" else EAR_TILT))
+            m.bones[bone] = BoneMotion(rotate=Track([(0, 0), (on + lag, 0), (on + lag + 14, a), (off - 6, a),
+                                                     (off + 6, 0), (frames, 0)]))
         elif mood == "flat":
-            on, off = at
-            keys = [(0, 0), (on + lag, 0), (on + lag + 6, out * EAR_FLAT)]
+            a = amount or EAR_FLAT
+            press = 100 - (100 - EAR_PRESS) * a / EAR_FLAT
+            keys = [(0, 0), (on + lag, 0), (on + lag + 6, out * a)]
             sign = 1
             for t in range(on + lag + 8, off - 6, 2):
-                keys.append((t, out * (EAR_FLAT + sign * EAR_TREMBLE)))
+                keys.append((t, out * (a + sign * EAR_TREMBLE)))
                 sign = -sign
-            keys += [(off - 4, out * EAR_FLAT), (off + 6, 0), (frames, 0)]
+            keys += [(off - 4, out * a), (off + 6, 0), (frames, 0)]
             m.bones[bone] = BoneMotion(rotate=Track(keys, [EASE, EASE] + [LINEAR] * (len(keys) - 6) + [EASE] * 3),
                                        scale=Track([(0, [100, 100]), (on + lag, [100, 100]),
-                                                    (on + lag + 6, [100, EAR_PRESS]), (off - 4, [100, EAR_PRESS]),
+                                                    (on + lag + 6, [100, press]), (off - 4, [100, press]),
                                                     (off + 6, [100, 100]), (frames, [100, 100])]))
+        elif mood == "pin":
+            m.bones[bone] = BoneMotion(rotate=Track([(0, 0), (on + lag, 0), (on + lag + 4, out * EAR_PIN),
+                                                     (off - 4, out * EAR_PIN), (off + 6, 0), (frames, 0)],
+                                                    [EASE, snap, EASE, EASE, EASE]))
+        elif mood == "wobble":
+            def flop(t, on=on, off=off, phase=math.pi * i):
+                env = min(1.0, max(0.0, (t - on) / 10), max(0.0, (off - t) / 10))
+                return EAR_WOBBLE * env * math.sin(2 * math.pi * (t - on) / 30 + phase)
+            m.bones[bone] = BoneMotion(rotate=Track.sampled(flop, frames, 2))
 
 
 def angry(fps=30, frames=60):
@@ -329,6 +349,7 @@ def angry(fps=30, frames=60):
         throb += [(t, [100, 100]), (t + 2, [120, 120])]
     throb += [(off, [100, 100]), (off + 4, [20, 20]), (frames, [20, 20])]
     m.bones["anger"] = BoneMotion(scale=Track(throb))
+    ears(m, "pin", frames, at=(on, off))
     m.check_frames = [0, 5, 10, 30, 55]
     m.face_span = (on, off)
     return m
@@ -489,6 +510,7 @@ def tired(fps=30, frames=90):
         scale=Track([(0, [100, 1]), (40, [100, 1]), (48, [100, 100]), (49, [100, 103]), (50, [100, 1]),
                      (frames, [100, 1])], [LINEAR, (0.3, 0.3, 0.6, 1.0), EASE, LINEAR, LINEAR]),
         rotate=Track([(0, 0), (40, 0), (45, 2), (49, -1.5), (50, 0), (frames, 0)]))
+    ears(m, "droop", frames, at=(10, 80), amount=10)  # heavy, less than sad
     m.check_frames = [0, 10, 30, 44, 50, 55, 72, 85]
     m.face_span = (10, 80)
     return m
@@ -526,6 +548,7 @@ def nervous(fps=30, frames=60):
     slide_drop("sweat_drops", m, 12, frames, dist=6)
     m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8, peak=70)
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [110, 110], [100, 100]))
+    ears(m, "flat", frames, at=(on, off), amount=7)  # uneasy: a little laid back, trembling
     m.check_frames = [0, 8, 15, 25, 35, 52]
     m.face_span = (on, off)
     return m
@@ -672,6 +695,7 @@ def think(fps=30, frames=90):
                          (off, [0, 0]), (frames, [0, 0])]))
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (30, 5), (60, -3), (90, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (40, 8), (70, -6), (90, 0)]))
+    ears(m, "tilt", frames, at=(on, off))  # wondering
     m.check_frames = [0, 5, 14, 30, 45, 60, 85]
     m.face_span = (on, off)
     return m
@@ -771,6 +795,7 @@ def hop(fps=30, frames=60):
                                                       (settle, [0, 0]), (frames, [0, 0])]))
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (10, 9), (18, -7), (26, 9), (34, -6), (42, 5), (frames, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (13, 13), (21, -10), (29, 12), (37, -8), (45, 6), (frames, 0)]))
+    ears(m, "perk", frames, at=(11, 29))  # with the take-off and the rebound
     m.check_frames = [0, 5, 7, 11, 17, 24, 29, 40, 55]
     m.face_span = (on, off)
     return m
@@ -801,6 +826,7 @@ def shy(fps=30, frames=60):
                                                (frames, 0)]))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (on, 12), (26, 4), (off, 12), (frames, 0)]))
+    ears(m, "droop", frames, at=(on, off), amount=7)  # bashful: a little down
     m.check_frames = [0, 8, 20, 32, 44, 55]
     m.face_span = (on, off)
     return m
@@ -850,6 +876,7 @@ def love(fps=30, frames=60):
                                                (frames, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (11, 12), (19, -9), (27, 12), (35, -9), (43, 12),
                                                (51, -9), (frames, 0)]))
+    ears(m, "perk", frames, at=(14, 30))  # with the heart beating
     m.check_frames = [0, 8, 10, 12, 14, 16, 30, 55]
     m.face_span = (on, off)
     return m
@@ -885,6 +912,7 @@ def bored(fps=30, frames=90):
                                                [LINEAR] * 4))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 8, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
+    ears(m, "droop", frames, at=(on, off), amount=8)
     m.check_frames = [0, 12, 30, 45, 61, 75]
     m.face_span = (on, off)
     return m
@@ -927,6 +955,7 @@ def dizzy(fps=30, frames=90):
               "quirk": Track.sampled(lambda t: 0.5 * env(t) * wave_at(t, 1.0), frames, 2)})
     m.bones["tail0"] = BoneMotion(rotate=Track.sampled(lambda t: 8 * env(t) * wave_at(t, 2.0), frames, 2))
     m.bones["tail1"] = BoneMotion(rotate=Track.sampled(lambda t: 10 * env(t) * wave_at(t, 2.6), frames, 2))
+    ears(m, "wobble", frames, at=(6, 84))
     m.check_frames = [0, 8, 20, 34, 50, 70, 88]
     m.face_span = (on, off)
     return m
@@ -977,6 +1006,7 @@ def sulky(fps=30, frames=90):
                         [LINEAR, (0.2, 0.6, 0.4, 1.0), LINEAR, LINEAR]))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
+    ears(m, "droop", frames, at=(on, off), amount=12)
     m.check_frames = [0, 12, 26, 42, 56, 70, 85]
     m.face_span = (on, off)
     return m
@@ -1137,6 +1167,7 @@ def celebrate(fps=30, frames=90):
                                                (58, 9), (66, -6), (74, 5), (frames, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (13, 13), (21, -10), (29, 12), (37, -10), (45, 12),
                                                (53, -10), (61, 12), (69, -8), (77, 6), (frames, 0)]))
+    ears(m, "perk", frames, at=(9, 25))  # with the two take-offs
     m.check_frames = [0, 5, 10, 14, 20, 30, 45, 60, 78, 86]
     m.face_span = (on, off)
     return m

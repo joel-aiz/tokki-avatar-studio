@@ -343,8 +343,8 @@ def test_split_leaves_a_tail_sway_item_whole():
 
 
 def test_the_ears_say_a_few_feelings_a_little():
-    """smile, surprised, cry and scared move an animal hood's ears their own way (motions.ears) in place of the
-    flick; the others leave them to it. A help to the face: small, at rest at both ends."""
+    """The feelings move an animal hood's ears their own way (motions.ears) in place of the flick; idle, talk,
+    wave, wink and tease leave them to it. A help to the face: small, at rest at both ends."""
     import motions as motion_defs
     own = {}
     for make in motion_defs.ALL:
@@ -360,4 +360,6 @@ def test_the_ears_say_a_few_feelings_a_little():
             for f in range(m.frames + 1):
                 assert bm.rotate is None or abs(float(bm.rotate.value(f))) <= 15.01, (m.name, bone, f)
                 assert bm.scale is None or 90 <= float(bm.scale.value(f)[1]) <= 115, (m.name, bone, f)
-    assert own == {n: {"acc_ear_L", "acc_ear_R"} for n in ("smile", "surprised", "cry", "scared")}
+    plain = {"idle", "talk", "wave", "wink", "tease"}
+    assert own == {m.name: {"acc_ear_L", "acc_ear_R"} for m in (make() for make in motion_defs.ALL)
+                   if m.name not in plain}
