@@ -240,9 +240,15 @@ def run_motions(run, quick, workers, progress):
     return len(todo)
 
 
+def checked_samples():
+    """The acting samples the check acts: those made to look at the acting rules; not a group's (드라마·연극 대본, to
+    watch in the 액팅 tab: every one of them x each face made the whole check an hour longer)."""
+    return [s for s in json.loads(SAMPLES.read_text())["samples"] if not s.get("group")]
+
+
 def run_acting(run, quick, workers, progress):
     catalog_rig = _store()
-    samples = json.loads(SAMPLES.read_text())["samples"]
+    samples = checked_samples()
     samples = samples[:QUICK_SCRIPTS] if quick else samples
     faces = [c for c in combos() if c["id"] in (ACTING_FACES[:1] if quick else ACTING_FACES)]
     _make(faces, list(catalog_rig.LIVE_REFERENCE) + ["idle"], progress, "액팅")
