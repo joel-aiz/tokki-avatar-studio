@@ -32,6 +32,9 @@
     }
   }
   * { box-sizing: border-box; }
+  /* the arrow drawn in, clear of the right edge (the native one sat against it) */
+  select { font: inherit; color: var(--fg); background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2374747c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center / 10px 6px;
+           border: 1px solid var(--line); border-radius: 8px; padding: 5px 30px 5px 8px; appearance: none; -webkit-appearance: none; cursor: pointer; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
   header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0; }
@@ -112,7 +115,6 @@
   .player input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
   .player .loop { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; font-size: 13px; }
   .player .loop input { margin: 0; }
-  .player select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; }
   .player .frame-label { font-size: 12px; color: var(--muted); min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .progress { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
   .progress[hidden] { display: none; }
@@ -142,7 +144,7 @@
   .acting-row .spacer { flex: 1; }
   .acting-row .acting-label { font-size: 13px; color: var(--muted); }
   .acting-row .chips { padding-bottom: 0; }
-  .acting-row select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; min-width: 0; }
+  .acting-row select { min-width: 0; }
   #acting-script { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 14px; line-height: 1.6; color: var(--fg); background: var(--panel);
                    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; }
   .stream-opt { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; white-space: nowrap; }
