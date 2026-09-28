@@ -750,7 +750,7 @@ def test_a_turned_head_takes_the_whole_face_along(item_rigs, face):
         assert auto_rig.FEATURES_BONE not in [b.name for b in rig.chain(bone[name])], name
     assert bone["nose"] == "nose" and rig.bones["nose"].parent == auto_rig.FEATURES_BONE
     assert bone["earL"] == "ears" and rig.bones["ears"].parent == "head"
-    assert set(rig.morph_targets["face"]) == {"ear_in", "ear_out"}
+    assert set(rig.morph_targets["face"]) == {"ear_in", "ear_out", "ear_up"}
     c = fc.controls({"head_turn": 1.0})
     x = lambda b: c.bones[b]["translate"][0]
     assert x("head") > 0 and x(auto_rig.FEATURES_BONE) > 0 and x("nose") > 0  # each on its parent
@@ -778,6 +778,20 @@ def test_the_new_feelings_are_read_and_only_touched_brims():
         assert max(acting.classify(text)[0], key=acting.classify(text)[0].get) == feeling, text
     assert fc.controls({"expr:touched": 1.0}).opacity.get("welling", 0) > 50
     assert fc.controls({"expr:sad": 1.0}).opacity.get("welling", 0) == 0
+
+
+def test_a_nod_bows_the_head_rather_than_moving_it_down():
+    """motions.nod: at the bottom of the nod the face has gone down in its outline (features, the nose further)
+    and the ears up, the whole head only a little (moving it down alone read as the head sliding)."""
+    import motions
+    m = motions.nod()
+    f = 12  # the bottom of the big nod
+    y = lambda bone: float(m.bones[bone].translate.value(f)[1])
+    assert 0 < y("head") < y("features") and y("nose") > 0
+    assert y("head") + y("ears") < 0 and y("head") + y("back_hair") < 0
+    assert float(m.morphs["face"]["ear_up"].value(f)) > 0
+    for bone in ("head", "features", "nose", "ears", "back_hair"):
+        assert list(m.bones[bone].translate.value(0)) == [0, 0] == list(m.bones[bone].translate.value(m.frames))
 
 
 def test_the_ear_tucks_onto_the_head_oval(item_rigs):

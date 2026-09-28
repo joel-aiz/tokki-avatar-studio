@@ -307,7 +307,8 @@ def ear_targets(paths):
     """The ear drawn into the face outline (the base face: its screen-right ear), for a turning head:
     "ear_in" tucks it in, the vertices bulging out of the head's oval on the right laid onto the oval (a
     head turned to that side hides it); "ear_out" slides it 1 px further out (turned away: more of it
-    shows, as the other ear slides out from behind the face). The oval: the outline's top and bottom (its x
+    shows, as the other ear slides out from behind the face); "ear_up" 1 px up (a head bowing: the ears,
+    behind the face, rise as the other ear's bone does). The oval: the outline's top and bottom (its x
     at the top) and its left side, which has no ear. {} when nothing bulges."""
     rest = [[bezier_points(b) for b in p["subpaths"]] for p in paths]  # per vertex [point, in, out]
     allv = np.concatenate([s[:, 0] for p in rest for s in p])
@@ -318,11 +319,11 @@ def ear_targets(paths):
     on_oval = lambda t: np.array([cx + rx * np.cos(t), cy + ry * np.sin(t)])
     tangent = lambda t: np.array([-rx * np.sin(t), ry * np.cos(t)])
     out = lambda q: q[0] > cx and ((q[0] - cx) / rx) ** 2 + ((q[1] - cy) / ry) ** 2 > 1 + EAR_OUT_TOL
-    target, slid, found = [], [], False
+    target, slid, raised, found = [], [], [], False
     for p in rest:
-        subs, slid_subs = [], []
+        subs, slid_subs, raised_subs = [], [], []
         for s in p:
-            t, o = s.copy(), s.copy()
+            t, o, lifted = s.copy(), s.copy(), s.copy()
             n = len(s)
             outside = [out(v) for v in s[:, 0]]
             if any(outside) and not all(outside):
@@ -342,9 +343,12 @@ def ear_targets(paths):
                 t[a, 2] = s[a, 0] + k * tangent(t0)  # the two ends stay where they are drawn
                 t[b, 1] = s[b, 0] - k * tangent(t1)
                 o[run] += (1.0, 0.0)
+                lifted[run] += (0.0, -1.0)
                 found = True
             subs.append(t)
             slid_subs.append(o)
+            raised_subs.append(lifted)
         target.append(subs)
         slid.append(slid_subs)
-    return {"ear_in": (rest, target), "ear_out": (rest, slid)} if found else {}
+        raised.append(raised_subs)
+    return {"ear_in": (rest, target), "ear_out": (rest, slid), "ear_up": (rest, raised)} if found else {}

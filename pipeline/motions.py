@@ -67,21 +67,41 @@ HEAD_TURN = {"head": 2.0, "features": 6.0, "nose": 3.0, "ears": -7.0, "back_hair
 HEAD_TURN_EAR = 0.4
 
 
+# a head bowing forward (nodding), px down at a full bow, the same way: what is on the face goes down in the
+# outline, the nose further; the ears and the back hair, behind, rise (the ear drawn into the outline by its
+# "ear_up" morph, 1 px, as far as the other ear). Moving the whole head down alone read as the head sliding
+HEAD_PITCH = {"head": 2.0, "features": 4.0, "nose": 2.0, "ears": -5.0, "back_hair": -5.0}  # each on its parent
+
+
+def slide(m, track, table, axis):
+    """Slide the bones of `table` (HEAD_TURN, HEAD_PITCH) along `axis` (0: x, 1: y) by a Track of the value:
+    on top of what the motion moves them by already, sampled every TAIL_SAMPLE_STEP frames when it does."""
+    for bone, px in table.items():
+        bm = m.bones.setdefault(bone, BoneMotion())
+        move = lambda v, px=px: [px * v, 0.0] if axis == 0 else [0.0, px * v]
+        moved = bm.translate
+        if moved is None:
+            bm.translate = Track([(t, move(v)) for t, v in track.keys], track.eases)
+        else:
+            bm.translate = Track.sampled(lambda f, moved=moved, move=move: moved.value(f) +
+                                         np.array(move(float(track.value(f)))), m.frames, TAIL_SAMPLE_STEP)
+
+
 def turn(m, track):
     """Turn the head by a Track of the head_turn value (-1..1, +: toward screen right): the face slides along
-    (HEAD_TURN). The head's share goes on top of the head's own moves, sampled every TAIL_SAMPLE_STEP frames."""
-    for bone, px in HEAD_TURN.items():
-        if bone == "head":
-            continue
-        m.bones[bone] = BoneMotion(translate=Track([(t, [px * v, 0]) for t, v in track.keys], track.eases))
-    m.morphs["face"] = {
-        "ear_in": Track([(t, HEAD_TURN_EAR * max(v, 0.0)) for t, v in track.keys], track.eases),
-        "ear_out": Track([(t, HEAD_TURN["ears"] * min(v, 0.0)) for t, v in track.keys], track.eases)}
-    head = m.bones.setdefault("head", BoneMotion())
-    moved = head.translate
-    head.translate = Track.sampled(lambda f: (moved.value(f) if moved else np.zeros(2)) +
-                                   np.array([HEAD_TURN["head"] * float(track.value(f)), 0.0]),
-                                   m.frames, TAIL_SAMPLE_STEP)
+    (HEAD_TURN)."""
+    slide(m, track, HEAD_TURN, 0)
+    m.morphs.setdefault("face", {}).update(
+        ear_in=Track([(t, HEAD_TURN_EAR * max(v, 0.0)) for t, v in track.keys], track.eases),
+        ear_out=Track([(t, HEAD_TURN["ears"] * min(v, 0.0)) for t, v in track.keys], track.eases))
+
+
+def pitch(m, track):
+    """Bow the head forward by a Track (0..1, a nod; -: the chin up): the face slides down in its outline, the ears
+    and the back hair up (HEAD_PITCH)."""
+    slide(m, track, HEAD_PITCH, 1)
+    m.morphs.setdefault("face", {})["ear_up"] = Track([(t, -HEAD_PITCH["ears"] * v) for t, v in track.keys],
+                                                      track.eases)
 
 
 def idle(fps=30, frames=90):
@@ -1171,16 +1191,24 @@ def doubt(fps=30, frames=90):
     return m
 
 
+NOD_PITCH = (1.0, 0.5)  # pitch at the bottom of the big nod and the small one
+NOD_LOOK_UP = 2.0       # px the pupils go up at a full bow: the eyes stay on the one answered
+
+
 def nod(fps=30, frames=60):
-    """2 s of yes: two nods, a big one and a small one; the eyes close softly as the head goes down the first
-    time, a small closed smile, the body bowing a little with the head."""
+    """2 s of yes: two nods, a big one and a small one; the head bows (pitch: the face goes down in its outline,
+    the ears up), not just moves down (that read as the head sliding); the eyes close softly as it goes down the
+    first time and look up a little to stay on the screen on the second, a small closed smile, the body bowing a
+    little with the head."""
     m = Motion("nod", fps, frames)
     on, off = 6, 44
     first, second = 12, 28  # the head at the bottom of each nod
-    m.bones["head"] = BoneMotion(
-        translate=Track([(0, [0, 0]), (on, [0, 0]), (first, [0, 6]), (first + 8, [0, 0]), (second, [0, 3]),
-                         (second + 7, [0, 0]), (frames, [0, 0])]),
-        rotate=Track([(0, 0), (on, 0), (first, 2), (first + 8, 0), (second, 1), (second + 7, 0), (frames, 0)]))
+    big, small = NOD_PITCH
+    bow = Track([(0, 0), (on, 0), (first, big), (first + 8, 0), (second, small), (second + 7, 0), (frames, 0)])
+    pitch(m, bow)
+    m.bones["head"].rotate = Track([(0, 0), (on, 0), (first, 2), (first + 8, 0), (second, 1), (second + 7, 0),
+                                    (frames, 0)])
+    m.bones["pupils"] = BoneMotion(translate=Track([(t, [0, -NOD_LOOK_UP * v]) for t, v in bow.keys], bow.eases))
     m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [100, 100]), (first, [100.5, 99]),
                                               (first + 8, [100, 100]), (second, [100.3, 99.5]), (second + 7, [100, 100]),
                                               (frames, [100, 100])]))
