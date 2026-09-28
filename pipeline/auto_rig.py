@@ -363,11 +363,6 @@ def split_at_elbow(tree, part, arm):
     past = below_shoulder(arm, 1.0)
     reach = np.linalg.norm(np.subtract(arm["elbow"], arm["shoulder"]))
     back = below_shoulder(arm, 1.0 - ELBOW_OVERLAP / reach)
-    # the upper arm's opaque pieces end in a round elbow: what lies within the arm's radius of the elbow joint comes
-    # along. Centered on the joint the forearm turns about, it fills the joint at any fold (cut straight, the cut's
-    # corner showed on the inside and a gap on the outside, a light top through them); under every forearm piece it is
-    # hidden while the arm is straight (the rest pose unchanged)
-    joint = _disc(arm["elbow"], arm["radius"])
     halves = []
     for fore in (False, True):
         half = copy_module.deepcopy(tree)
@@ -378,13 +373,8 @@ def split_at_elbow(tree, part, arm):
                     continue
                 shape = splitting._to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
                 opaque = float(el.get("fill-opacity", 1)) == 1 and float(el.get("opacity", 1)) == 1
-                if fore:
-                    cut = pathops.op(shape, back if opaque else past, pathops.PathOp.INTERSECTION)
-                else:
-                    cut = pathops.op(shape, past, pathops.PathOp.DIFFERENCE)
-                    if opaque:
-                        cut = pathops.op(cut, pathops.op(shape, joint, pathops.PathOp.INTERSECTION),
-                                         pathops.PathOp.UNION)
+                cut = pathops.op(shape, back if opaque else past, pathops.PathOp.INTERSECTION) if fore else \
+                    pathops.op(shape, past, pathops.PathOp.DIFFERENCE)
                 if splitting._empty(cut):
                     parent.remove(el)
                     continue
@@ -417,18 +407,6 @@ def _band(shape, r):
     band.stroke(2 * r, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
     band.convertConicsToQuads()
     return band
-
-
-def _disc(center, r):
-    """A pathops disc of radius r about center (a dot stroked round)."""
-    disc = pathops.Path()
-    pen = disc.getPen()
-    pen.moveTo((float(center[0]), float(center[1])))
-    pen.lineTo((float(center[0]) + 0.01, float(center[1])))
-    pen.endPath()
-    disc.stroke(2 * r, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
-    disc.convertConicsToQuads()
-    return disc
 
 
 def _grown(shape, r):
