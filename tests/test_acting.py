@@ -855,22 +855,22 @@ def test_the_wink_flings_a_star_off_its_eye():
     assert list(star.translate.value(wink.frames)) == [0, 0] and alpha(wink, "wink_star", wink.frames) == 0
 
 
-def test_looking_forward_to_it_the_heart_beats_on_the_chest_with_each_bob():
-    """두근: with each bob up on the toes a pink ring swells out from the chest and fades, the two rings taking
-    turns; each hidden and small at rest (the first and last frames)."""
+def test_looking_forward_to_it_the_heart_beats_softly_on_the_chest():
+    """두근: a soft glow on the chest (no sparkle by the head) beats as a heart does, a strong swell and a lesser one
+    right after, each beat over before the face goes back; hidden at rest (the first and last frames)."""
     import motions
     m = motions.expect()
-    for pid in ("beat_a", "beat_b"):
-        for track in (m.opacity[pid], m.bones[pid].scale):
-            keys = [t for t, _ in track.keys]
-            assert keys == sorted(set(keys)), pid
-        assert m.opacity[pid].value(0) == 0 == m.opacity[pid].value(m.frames)
-    alpha = lambda pid, f: float(m.opacity[pid].value(f))
-    size = lambda pid, f: float(m.bones[pid].scale.value(f)[0])
-    for k, t in enumerate(motions.EXPECT_HOPS):
-        pid = ("beat_a", "beat_b")[k % 2]
-        assert alpha(pid, t) == 100 and alpha(pid, t + 5) < 100 and size(pid, t + 5) > size(pid, t)
-    assert all(alpha(pid, 5) == 0 for pid in ("beat_a", "beat_b"))  # not before the first beat
+    assert "sparkle" not in m.opacity
+    alpha = lambda f: float(m.opacity["heartbeat"].value(f))
+    size = lambda f: float(m.bones["heartbeat"].scale.value(f)[0])
+    for track in (m.opacity["heartbeat"], m.bones["heartbeat"].scale):
+        keys = [t for t, _ in track.keys]
+        assert keys == sorted(set(keys))
+    assert alpha(0) == 0 == alpha(m.frames)
+    on, off = m.face_span
+    for t in motions.BEATS:
+        assert size(t + 2) > size(t + 6) > size(t + 4) > size(t) and alpha(t + 2) > alpha(t)
+        assert t + 11 <= off
 
 
 def test_the_face_looks_nine_ways_the_head_following_part_of_the_way():

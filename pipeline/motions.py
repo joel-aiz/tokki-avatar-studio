@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from generated import BEAT_PARTS, CONFETTI_COUNT, confetti_layout
+from generated import CONFETTI_COUNT, confetti_layout
 from rig_model import EASE_IN_OUT as EASE, LINEAR, BoneMotion, Motion, Track
 
 TAIL_SAMPLE_STEP = 2
@@ -1347,27 +1347,31 @@ def shake(fps=30, frames=60):
 
 
 EXPECT_HOPS = (14, 20, 26)  # frames the body is up on its toes
-BEAT_LIFE = 10      # frames a heartbeat ring swells out and fades (a ring beats every other bob, 12 frames apart)
-BEAT_SIZE = (35, 140)  # % of the drawn ring it swells from and to
+BEATS = (10, 22, 34)  # frames each heartbeat (두-근) starts, one every 12 frames (150 a minute: excited), done by off
+BEAT_GLOW = (40, 100)    # % opacity of the chest's glow between beats and at a beat's peak
+BEAT_SIZE = (90, 118, 110)  # % size of the glow between beats, at the 두 and at the 근
 
 
-def heartbeats(m, at, frames):
-    """두근: a pink ring (generated.heartbeat_part) swells out from the chest and fades at each frame of `at`, the
-    two rings taking turns; back small, hidden, in between and at the end."""
-    small, big = ([v, v] for v in BEAT_SIZE)
-    for k, pid in enumerate(BEAT_PARTS):
-        alpha, size = [(0, 0)], [(0, small)]
-        for t in at[k::len(BEAT_PARTS)]:
-            alpha += [(t - 1, 0), (t, 100), (t + BEAT_LIFE, 0)]
-            size += [(t, small), (t + BEAT_LIFE, big), (t + BEAT_LIFE + 1, small)]
-        m.opacity[pid] = Track(alpha + [(frames, 0)], [LINEAR] * len(alpha))
-        m.bones[pid] = BoneMotion(scale=Track(size + [(frames, small)], [LINEAR] + [FLING, LINEAR, LINEAR] * (len(size) // 3)))
+def heartbeats(m, on, off, frames):
+    """두근: the soft glow on the chest (generated.heartbeat_part) fades in by `on` and beats at BEATS as a heart
+    does, a strong swell (두) and a lesser one right after (근), easing back between; gone by `off` + 4."""
+    rest, peak = BEAT_GLOW
+    base, lub, dub = BEAT_SIZE
+    alpha, size = [(0, 0), (on, rest)], [(0, [base, base]), (on, [base, base])]
+    for t in BEATS:
+        alpha += [(t, rest), (t + 2, peak), (t + 4, 70), (t + 6, 90), (t + 11, rest)]
+        size += [(t, [base, base]), (t + 2, [lub, lub]), (t + 4, [100, 100]), (t + 6, [dub, dub]),
+                 (t + 11, [base, base])]
+    alpha += [(off, rest), (off + 4, 0), (frames, 0)]
+    size += [(frames, [base, base])]
+    m.opacity["heartbeat"] = Track(alpha, [LINEAR] + [EASE] * (len(alpha) - 3) + [LINEAR])
+    m.bones["heartbeat"] = BoneMotion(scale=Track(size))
 
 
 def expect(fps=30, frames=60):
     """2 s of looking forward to it: the eyes open wide and shine, the pupils grow, the brows go up, a closed
-    smile; the body leans in (grows toward the screen) and bobs up on its toes a few times, a sparkle beside
-    the head, pink rings swelling out from the chest as the heart beats with each bob (heartbeats)."""
+    smile; the body leans in (grows toward the screen) and bobs up on its toes a few times, a soft pink glow
+    on the chest beating as a heart does (heartbeats)."""
     m = Motion("expect", fps, frames)
     on, off = 6, 46
     m.bones["eyes"] = BoneMotion(scale=hold(on, off, frames, [106, 108], [100, 100]))
@@ -1386,12 +1390,7 @@ def expect(fps=30, frames=60):
     m.bones["root"] = BoneMotion(translate=Track(bob),
                                  scale=hold(on + 2, off, frames, [101.5, 101.5], [100, 100]))  # leaning in
     m.bones["head"] = BoneMotion(rotate=hold(on, off, frames, -3, 0))
-    m.opacity["sparkle"] = show(on + 4, off + 3, frames)
-    spark = [(0, [20, 20]), (on + 4, [20, 20]), (on + 7, [130, 130]), (on + 10, [100, 100])]
-    spark += [(t, [80, 80] if i % 2 == 0 else [105, 105]) for i, t in enumerate(range(on + 15, off - 2, 6))]
-    spark += [(off, [100, 100]), (off + 4, [20, 20]), (frames, [20, 20])]
-    m.bones["sparkle"] = BoneMotion(scale=Track(spark))
-    heartbeats(m, EXPECT_HOPS, frames)  # the heart beating with each bob
+    heartbeats(m, on, off, frames)  # 두근: the heart beating on the chest
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (10, 8), (17, -6), (23, 8), (29, -6), (35, 8), (off, 0),
                                                (frames, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (13, 12), (20, -9), (26, 12), (32, -9), (38, 12), (off, 0),
