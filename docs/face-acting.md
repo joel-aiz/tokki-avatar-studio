@@ -376,7 +376,7 @@
   | laugh | laugh |
   | cry | sad |
   | wink | tease + `[윙크]` |
-  | wave | calm + `[손흔들기]` |
+  | wave | joy + `[손흔들기]`, 감정이 없으면 강도 0.6(잔잔한 미소와 기쁨의 중간. calm으로 두었더니 "와! 반가워"가 밋밋했다) |
   | nervous | worry |
   | scared | fear |
   | surprised | surprise |

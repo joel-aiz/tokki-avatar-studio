@@ -30,7 +30,7 @@ TIMEOUT = 5.0  # s
 
 # motion -> (the actor's expression, a tag: a gesture or a direction, or None)
 MOTION_ACTS = {"laugh": ("laugh", None), "angry": ("angry", None), "cry": ("sad", None), "wink": ("tease", "윙크"),
-               "wave": ("calm", "손흔들기"), "tired": ("tired", None), "nervous": ("worry", None),
+               "wave": ("joy", "손흔들기"), "tired": ("tired", None), "nervous": ("worry", None),
                "scared": ("fear", None), "surprised": ("surprise", None), "thinking": ("think", None),
                "shy": ("shy", None), "in_love": ("love", None), "bored": ("bored", None),
                "dizzy": ("tired", "어지러움")}
@@ -41,6 +41,9 @@ EMOTION_ACTS = {"love": "love", "like": "calm", "joy": "joy", "surprise": "surpr
 # the others: the listener mirrors the speaker a little (acting)
 REACTIONS = {"skull": ("laugh", 1.0), "sadness": ("worry", 1.0), "like": ("joy", 0.6)}
 LEVELS = {0: 0.7, 1: 0.4, 2: 0.7, 3: 1.0}  # intensity 0-3 -> the actor's 0..1 (0: no emotion, a motion's own)
+# a motion's own intensity (no emotion said) where not LEVELS[0]: a greeting is glad, not beaming (a calm smile
+# half way to joy: acting.ladder; calm alone read flat on "와! 반가워")
+MOTION_LEVELS = {"wave": 0.6}
 MOTION_SHARE = 0.7  # the motion's share of the face when the emotion says another feeling
 
 _cache = {}
@@ -78,12 +81,13 @@ def to_line(who, text, label):
     if label.get("category", "none") != "none":
         return {**line, "blocked": True}
     emotion, motion = label["emotion"], label["motion"]
-    level = LEVELS.get(label.get("intensity", 0), 0.7) if emotion != "none" else LEVELS[0]
+    own = MOTION_LEVELS.get(motion, LEVELS[0])
+    level = LEVELS.get(label.get("intensity", 0), 0.7) if emotion != "none" else own
     act, tag = MOTION_ACTS.get(motion, (None, None))
     felt = EMOTION_ACTS.get(emotion)
     if act and felt and felt != act:  # (a mild feeling does not weaken the motion: "졸려 죽겠다 ㅋㅋ" is a little joy,
         line["emotion"] = {act: MOTION_SHARE, felt: round(1 - MOTION_SHARE, 2)}  # tired all the same; a strong
-        level = max(level, LEVELS[0])                                            # one makes it strong)
+        level = max(level, own)                                                  # one makes it strong)
     elif act or felt:
         line["emotion"] = act or felt
     if "emotion" in line:

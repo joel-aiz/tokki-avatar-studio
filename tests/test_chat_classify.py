@@ -33,7 +33,9 @@ def test_no_motion_the_face_comes_from_the_emotion():
 
 
 def test_a_motion_with_a_gesture_or_a_look_tags_the_line():
-    assert cc.to_line("me", "안녕", label(motion="wave"))["text"] == "안녕 [손흔들기]"
+    wave = cc.to_line("me", "안녕", label(motion="wave"))
+    assert wave["text"] == "안녕 [손흔들기]"
+    assert (wave["emotion"], wave["intensity"]) == ("joy", 0.6)  # a greeting: glad, a calm smile half way to joy
     assert cc.to_line("me", "몰라 몰라~", label(motion="wink"))["text"] == "몰라 몰라~ [윙크]"
     perf = acting.perform(acting.chat_script({"lines": [cc.to_line("me", "머리가 핑 돌아", label(motion="dizzy"))]},
                                              "me"))
