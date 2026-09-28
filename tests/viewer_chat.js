@@ -20,12 +20,13 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
                                  { timeout: 300000 }, n);
     };
     await send('other', '안녕! 오늘 뭐 했어?', 1);
-    await send('me', '시험 끝났어 ㅋㅋ 너무 신나!', 2);
+    await send('me', '시험 끝났어 ㅋㅋ. 생일이라 너무 신나!', 2);
     const msg = await page.$eval('#chat-msg', (e) => e.textContent);
     const early = await page.evaluate(() => window.studioChat || null);
     await new Promise((r) => setTimeout(r, 1500));
     const later = await page.evaluate(() => window.studioChat || null);
-    const bubbles = await page.$$eval('#chat-log li', (lis) => lis.map((li) => [li.className, li.querySelector('.bubble').textContent]));
+    const bubbles = await page.$$eval('#chat-log li', (lis) => lis.map((li) => [li.className, li.querySelector('.bubble').textContent,
+      [...li.querySelectorAll('.label')].map((x) => x.textContent)]));
     const players = await page.$$eval('.chat-stage .frame', (fs) => fs.map((f) => f.querySelectorAll('svg').length));
     if (shot) await page.screenshot({ path: shot });
     process.stdout.write(JSON.stringify({ msg, early, later, bubbles, players }));

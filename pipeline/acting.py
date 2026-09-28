@@ -225,6 +225,18 @@ CUE_TAGS = {"wave": "손흔들기", "wink": "윙크", "nod": "끄덕", "tilt": "
 TAGS_ONLY = "태그만"  # a line tag: its gestures are the tags' alone, no word or feeling rules (a classifier's line)
 
 
+def rule_gestures(text):
+    """The gesture the word and feeling rules would give each sentence of a line (GESTURE_WORDS, GESTURE_FEELINGS on
+    the words' feeling), or None: to set beside a classifier's cues (the 채팅방 labels)."""
+    out = []
+    for s in parse_line(text):
+        top = max(s.emotion, key=s.emotion.get)
+        worded = [g for g, words in GESTURE_WORDS.items() if any(w in s.text for w in words)]
+        felt = [GESTURE_FEELINGS[top][0]] if top in GESTURE_FEELINGS and s.intensity >= GESTURE_FEELINGS[top][1] else []
+        out.append((worded + felt or [None])[0])
+    return out
+
+
 def sentences_of(text):
     """The spoken sentences of a line, as the actor splits them (a classifier numbers them the same way)."""
     return [s.text + s.end for s in parse_line(text)]

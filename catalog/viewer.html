@@ -2139,19 +2139,41 @@
     drawAvatar($("chat-frame-other"), chatOtherSelection(), { animate: false, emoji: false });
     renderChatLog();
   }
+  // under a bubble: what the model said, what was acted of it (after the budget), what the word rules would have done
+  let chatWords = { emotions: {}, cues: {}, gestures: {} };  // (api/chat: the actor's names in Korean)
+  const circled = (n) => "①②③④⑤⑥⑦⑧"[n - 1] || `${n}.`;
+  const feelName = (e) => chatWords.emotions[e] || e;
   function chatLabel(l) {
     const x = l.label;
-    if (!x) return "";
-    if (x.source !== "model") return "단어 규칙";
-    const parts = [x.motion !== "none" && `모션 ${x.motion}`, x.emotion !== "none" && `리액션 ${x.emotion} ${x.intensity}`,
-                   x.category !== "none" && `필터 ${x.category} ${x.severity}`].filter(Boolean);
-    return "모델 · " + (parts.join(" · ") || "none");
+    if (!x) return [];
+    if (x.source !== "model") return ["단어 규칙"];
+    const rows = [];
+    if (x.format === "v2") {
+      const cue = (b) => b.cue === "none" ? "" : b.p !== undefined && b.p < 0.5
+        ? ` (${chatWords.cues[b.cue] || b.cue}? ${b.p.toFixed(2)}: 안 함)` : ` ${chatWords.cues[b.cue] || b.cue}`;
+      rows.push("모델 · " + x.beats.map((b) => `${circled(b.n)}${feelName(b.feel)} ${b.lv}${cue(b)}`).join(" · ") +
+        (x.hidden && x.hidden.feel !== "none" ? ` · 속마음 ${circled(x.hidden.n)}${feelName(x.hidden.feel)}` : "") +
+        (x.reaction !== "none" ? ` · 리액션 ${x.reaction} ${x.rlv}` : "") +
+        (x.category !== "none" ? ` · 필터 ${x.category} ${x.severity}` : ""));
+    } else {
+      const parts = [x.motion !== "none" && `모션 ${x.motion}`, x.emotion !== "none" && `리액션 ${x.emotion} ${x.intensity}`,
+                     x.category !== "none" && `필터 ${x.category} ${x.severity}`].filter(Boolean);
+      rows.push("모델 · " + (parts.join(" · ") || "none"));
+    }
+    if (l.acted && l.acted.length) {
+      rows.push("연기 · " + l.acted.map((a, i) => `${circled(i + 1)}${feelName(a.emotion)}` +
+        (a.glance ? `(${feelName(a.glance)} 스침)` : "") +
+        (a.gesture ? ` +${chatWords.gestures[a.gesture] || a.gesture}` : "")).join(" · "));
+    }
+    const ruled = (l.ruled || []).map((g, i) => g && `${circled(i + 1)}${chatWords.gestures[g] || g}`).filter(Boolean);
+    if (ruled.length) rows.push("단어 규칙이었다면 · " + ruled.join(" · "));
+    return rows;
   }
   function renderChatLog() {
     const lines = chatMessages.map((m, i) => chatLines[i] || m);
     $("chat-log").innerHTML = lines.map((l, i) => `<li class="${l.who}${l.blocked ? " blocked" : ""}${l.chars ? "" : " done"}" data-i="${i}">` +
       `<div class="bubble">${l.blocked ? "가려진 메시지" : `<span class="said"></span><span class="rest">${esc(l.text)}</span>`}</div>` +
-      `<span class="label">${esc(chatLabel(l))}</span></li>`).join("");
+      chatLabel(l).map((row) => `<span class="label">${esc(row)}</span>`).join("") + `</li>`).join("");
     $("chat-log").scrollTop = $("chat-log").scrollHeight;
   }
   // the bubbles at t: each line's characters said by then in full color (line.chars: [[n, s]])
@@ -2239,6 +2261,7 @@
                                messages: chatMessages, rate: Number($("chat-rate").value) }) });
       if (token !== chatToken) return;
       chatLines = res.lines;
+      chatWords = { emotions: res.emotions || {}, cues: res.cues || {}, gestures: res.gestures || {} };
       renderChatLog();
       if (!res.me) { chatStatus("가려진 메시지만 있어 연기하지 않았습니다"); return; }
       const missing = [...new Set([...res.me.missing, ...res.other.missing])];
@@ -2249,7 +2272,9 @@
       const at = line && line.t0 !== undefined ? Math.max(0, line.t0 - 0.2) : 0;
       playChat(was !== null && was < at ? was : at);
       $("btn-chat-replay").disabled = false;
-      const source = res.lines.some((l) => l.label.source === "model") ? "분류: 온디바이스 모델" : "분류: 단어 규칙 (CHAT_LLM_URL 없음)";
+      const model = res.lines.find((l) => l.label.source === "model");
+      const source = !model ? "분류: 단어 규칙 (CHAT_LLM_URL 없음)"
+        : model.label.format === "v2" ? "분류: 온디바이스 모델 · 액팅 형식(v2)" : "분류: 온디바이스 모델 · 기존 형식(v1)";
       $("chat-source").textContent = source;
       chatStatus(missing.length ? `조각이 없는 아이템 ${missing.length}개는 빠졌습니다 (모션 탭에서 생성)`
         : `${res.duration.toFixed(1)}초 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);

@@ -159,7 +159,7 @@ def test_the_chat_room_acts_both_avatars(server, tmp_path):
                           str(tmp_path / "chat.png")], check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert "초 만에 만듦" in shown["msg"], shown["msg"]
-    assert [c.split()[0] for c, _ in shown["bubbles"]] == ["other", "me"]
+    assert [c.split()[0] for c, *_ in shown["bubbles"]] == ["other", "me"]
     assert all(n > 0 for n in shown["players"])
     early, later = shown["early"], shown["later"]
     assert early["said"][0] == early["lengths"][0]  # played on from the new message: the first is said
@@ -184,6 +184,37 @@ def test_the_chat_api_classifies_and_times_both_avatars(server):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(bad)
     assert e.value.code == 400
+
+
+@pytest.fixture(scope="module")
+def v2_server(store):  # noqa: F811
+    """The studio with the acting classifier (format v2; a stand-in: tests/fake_llm.py)."""
+    import fake_llm
+    url, _, stop = fake_llm.start()
+    yield from run_server(store, {"CHAT_LLM_URL": url, "CHAT_LLM_FORMAT": "v2"})
+    stop()
+
+
+def test_the_chat_room_acts_the_acting_classifier_sentence_by_sentence(v2_server, tmp_path):
+    """v2: each sentence as the model says (the first glad and waving; the next sad, its unsure cheer not done),
+    and under the bubble what the model said, what was acted and what the word rules would have done."""
+    base = v2_server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face2"],
+            "messages": [{"who": "me", "text": "안녕! 나 생일 까먹었어."}]}
+    req = urllib.request.Request(f"{base}/api/chat", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as res:
+        line = json.loads(res.read())["lines"][0]
+    assert line["label"]["format"] == "v2"
+    # (the budget: "안녕!" too brief for a face of its own, the gladness passes over the sad face, the wave played)
+    assert [(a["emotion"], a["glance"], a["gesture"]) for a in line["acted"]] == [("sad", "joy", "wave"),
+                                                                              ("sad", None, None)]
+    assert line["ruled"] == ["wave", "celebrate"]  # "생일": the word rule would have celebrated
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat.js"), v2_server, json.dumps(SELECTIONS["face2"]),
+                          str(tmp_path / "chat_v2.png")], check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    labels = json.loads(out)["bubbles"][1][2]
+    assert labels[0].startswith("모델 · ①기쁨 2 손흔들기 · ②슬픔 2 (축하? 0.30: 안 함)"), labels
+    assert labels[1].startswith("연기 · ①") and "단어 규칙이었다면" in labels[2], labels
 
 
 def test_the_chat_room_makes_both_avatars_on_entering(server):

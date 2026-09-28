@@ -350,7 +350,7 @@ def chat(body):
     script = {"lines": [lines[n] for n in acted], "rate": rate}
     catalog = Catalog()
     ensure_items(catalog, list(avatars.values()), "채팅방 아바타 준비")
-    out = {}
+    out, timed = {}, {}
     with acting_lock:
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
@@ -361,13 +361,17 @@ def chat(body):
                                                        acting_state["rigs"])
             out[who] = {"lottie": lottie, "missing": missing}
             out["duration"] = perf.duration
-            timed = {acted[line["line"]]: line for line in perf.lines}
+            for line in perf.lines:  # each line as its speaker acted it (the times are the same on both sides)
+                if line["speaker"] == "bot":
+                    timed[acted[line["line"]]] = line
     said = []
     for n, ((who, text), label) in enumerate(zip(messages, labels)):
         line = timed.get(n, {}) if acted else {}
         said.append({"who": who, "text": line.get("text", text.strip()), "blocked": bool(lines[n].get("blocked")),
-                     "label": label, **{k: line[k] for k in ("t0", "t1", "chars") if k in line}})
-    return {**out, "lines": said}
+                     "label": label, "ruled": acting.rule_gestures(text),  # (what the word rules would gesture)
+                     **{k: line[k] for k in ("t0", "t1", "chars", "acted") if k in line}})
+    return {**out, "lines": said, "emotions": acting.LABELS, "cues": acting.CUE_TAGS,
+            "gestures": {g: tag for tag, g in reversed(acting.GESTURE_TAGS.items())}}  # (a gesture's first tag)
 
 
 # ---------------------------------------------------------------- motion types (special items)
