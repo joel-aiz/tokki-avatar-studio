@@ -1,5 +1,6 @@
 // Open the studio's 액팅 tab, load a sample script, act it and read what plays.
-// usage: node tests/viewer_acting.js <viewer url> <selection json> <sample id> [screenshot path] [stream] [face prefix]
+// usage: node tests/viewer_acting.js <viewer url> <selection json> <sample id> [screenshot path] [stream|write]
+//        [face prefix]   (write: 새 대사, new lines written by the on-device model, then acted)
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
 (async () => {
@@ -20,7 +21,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await page.select('#acting-cps', '6');
     }
     if (face) await page.click(`#acting-faces button[data-face="${face}"]`);  // 인상 1-4 in place of the avatar's face
-    await page.click('#btn-acting-play');
+    await page.click(stream === 'write' ? '#btn-acting-write' : '#btn-acting-play');  // 새 대사: written, then acted
     await page.waitForFunction(() => (window.studioActingReady || 0) > 0 || /못했/.test(document.getElementById('acting-msg').textContent),
                                { timeout: 300000 });
     const msg = await page.$eval('#acting-msg', (e) => e.textContent);
@@ -32,8 +33,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const caption = await page.evaluate(() => window.studioCaption || null);
     const actedFace = await page.evaluate(() => window.studioActingFace || null);
     const current = await page.$eval('#current', (e) => e.textContent);
+    const script = await page.$eval('#acting-script', (e) => e.value);
     if (shot) await page.screenshot({ path: shot });
-    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded, caption, actedFace, current }));
+    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded, caption, actedFace, current, script }));
   } finally {
     await browser.close();
   }

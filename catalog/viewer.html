@@ -337,6 +337,7 @@
       <div class="warn" id="acting-offline" hidden>액팅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <div class="row acting-row">
         <select id="acting-sample" aria-label="샘플 대본"></select>
+        <button type="button" id="btn-acting-write" title="온디바이스 모델이 이 샘플의 주제로 대사를 새로 쓰고, 분류 모델이 감정 태그를 붙인 뒤 연기합니다">새 대사</button>
         <span class="spacer"></span>
         <label class="stream-opt" title="봇 응답이 글자 단위로 들어오는 것처럼: 문장이 다 들어오면 말합니다">
           <input type="checkbox" id="acting-stream"> 스트리밍</label>
@@ -2008,6 +2009,26 @@
       actingStatus("연기를 만들지 못했습니다: " + e.message);
     } finally {
       $("btn-acting-play").disabled = false;
+    }
+  };
+  // 새 대사: the on-device model writes a new dialogue on the picked sample's theme (POST api/acting/write), the
+  // classifier's labels as tags in it; it goes in the script and is acted at once
+  $("btn-acting-write").onclick = async () => {
+    const sample = $("acting-sample").value;
+    if (!sample || !SERVER) return;
+    $("btn-acting-write").disabled = true;
+    actingStatus("온디바이스 모델이 대사를 쓰는 중…");
+    try {
+      const res = await fetchJson("api/acting/write", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                        body: JSON.stringify({ sample }) });
+      $("acting-script").value = textOf(res);
+      window.studioActingWritten = res;  // tests/viewer_acting.js
+      toast(res.tagged ? "새 대사를 썼습니다 (감정 태그: 분류 모델)" : "새 대사를 썼습니다 (분류 모델이 없어 태그 없이: 단어로 연기)");
+      $("btn-acting-play").click();
+    } catch (e) {
+      actingStatus("대사를 쓰지 못했습니다: " + e.message);
+    } finally {
+      $("btn-acting-write").disabled = false;
     }
   };
   function renderBeats() {

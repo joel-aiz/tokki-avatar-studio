@@ -38,6 +38,10 @@ API (JSON)
                               "voice": {"words": [{"start", "end"}], "levels": {"fps", "values"}} (a TTS: acting.voice_plan)
                               -> {"lottie", "beats", "lines", "duration", "missing"}: the script acted by the avatar
                               (pipeline/acting.py), made on the spot; the items need their static fragments
+  POST /api/acting/write      {"sample": id} -> {"lines": [{"speaker", "text"}], "tagged"}: a new dialogue on the
+                              sample's theme, written by the on-device model at $CHAT_GEN_URL (llama-server, the base
+                              Qwen3.5-2B) and tagged by the classifier at $CHAT_LLM_URL (dialogue_writer.py); 503
+                              without the writer
   POST /api/chat              {"me": selection, "other": selection, "messages": [{"who": "me"|"other", "text"}],
                                "rate"?: syllables a second} -> both avatars acting the chat, one saying a message
                               while the other listens: {"me": {"lottie", "missing"}, "other": {...}, "duration",
@@ -231,6 +235,20 @@ def perform(body):
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
             "beats": [vars(b) for b in perf.beats], "lines": perf.lines,
             "emotions": acting.LABELS}
+
+
+def write_lines(body):
+    """POST /api/acting/write: a new dialogue on an acting sample's theme by the on-device models
+    (dialogue_writer: CHAT_GEN_URL writes, CHAT_LLM_URL tags) -> {"lines", "tagged"}; ValueError for an unknown
+    sample, dialogue_writer.WriterUnavailable without the writer."""
+    import dialogue_writer
+    sample_id = body.get("sample") if isinstance(body, dict) else None
+    samples = json.loads((ROOT / "catalog" / "acting_samples.json").read_text())["samples"]
+    sample = next((s for s in samples if s["id"] == sample_id), None)
+    if not sample:
+        raise ValueError(f"unknown sample: {sample_id!r}")
+    got = dialogue_writer.write(sample)
+    return {"lines": [{"speaker": l["speaker"], "text": l["text"]} for l in got["lines"]], "tagged": got["tagged"]}
 
 
 CHAT_RATES = (5.0, 20.0)  # syllables a second a chat may be said at
@@ -672,8 +690,8 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/api/jobs", "/api/acting", "/api/chat", "/api/chat/prepare", "/api/checks",
-                             "/api/check-runs"):
+        if self.path not in ("/api/jobs", "/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare",
+                             "/api/checks", "/api/check-runs"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
@@ -696,12 +714,16 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
             return self.send_json(summary(new_job([], None, False, label, "check", check)), HTTPStatus.ACCEPTED)
-        if self.path in ("/api/acting", "/api/chat", "/api/chat/prepare"):
+        if self.path in ("/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare"):
+            import dialogue_writer
             try:
-                act = {"/api/acting": perform, "/api/chat": chat, "/api/chat/prepare": prepare_chat}[self.path]
+                act = {"/api/acting": perform, "/api/acting/write": write_lines, "/api/chat": chat,
+                       "/api/chat/prepare": prepare_chat}[self.path]
                 return self.send_json(act(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            except dialogue_writer.WriterUnavailable as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.SERVICE_UNAVAILABLE)
             except Exception as e:  # noqa: BLE001 - the studio shows it
                 traceback.print_exc()
                 return self.send_json({"error": f"{type(e).__name__}: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
