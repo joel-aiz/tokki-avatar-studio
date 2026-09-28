@@ -138,6 +138,26 @@ def breath_arms(grow):
     return {"upperarm_L": up, "upperarm_R": -up, "forearm_L": fore, "forearm_R": -fore}
 
 
+def breathe(m, depth=BREATH_REF, breaths=1):
+    """Breathing on top of what the motion moves (a held face that stays still is frozen, and a blink in it looked
+    like a flicker to the 점검): `breaths` breaths over the motion growing the body `depth` % at the top, rest to
+    rest; the head keeping only a little of it (breath_head), the arms swinging out with it (breath_arms)."""
+    grow = lambda f: depth * (1 - math.cos(2 * math.pi * breaths * f / m.frames)) / 2
+    zero = lambda: np.zeros(2)
+
+    def add(bone, kind, fn):
+        bm = m.bones.setdefault(bone, BoneMotion())
+        had = getattr(bm, kind)
+        base = (lambda f: had.value(f)) if had else (lambda f: 0.0 if kind == "rotate" else
+                                                      (np.array([100.0, 100.0]) if kind == "scale" else zero()))
+        setattr(bm, kind, Track.sampled(lambda f: fn(f, base(f)), m.frames, TAIL_SAMPLE_STEP))
+    add("root", "scale", lambda f, b: np.asarray(b) * [1.0, 1 + grow(f) / 100])
+    add("head", "translate", lambda f, b: np.asarray(b) + [0.0, breath_head(grow(f))[0]])
+    add("head", "scale", lambda f, b: np.asarray(b) * [1.0, breath_head(grow(f))[1] / 100])
+    for bone in ("upperarm_L", "upperarm_R", "forearm_L", "forearm_R"):
+        add(bone, "rotate", lambda f, b, bone=bone: float(b) + breath_arms(grow(f))[bone])
+
+
 def idle(fps=30, frames=90):
     """3 s loop. Frame 0 is the rest pose."""
 
@@ -1424,7 +1444,8 @@ def sorry(fps=30, frames=90):
     pitch(m, Track([(0, 0), (4, 0), (16, SORRY_PITCH), (off - 4, SORRY_PITCH), (off + 8, 0), (frames, 0)]))
     m.bones["pupils"] = BoneMotion(translate=Track([(t, list(p)) for t, p in SORRY_EYES]))
     # drooping a little (the eyes must show looking up from under them), let go for the blink as they glance away
-    wink = 40
+    # (as the glance starts: at 40 it fell on the top of the breath, the body still, a flicker to the 점검)
+    wink = 33
     m.opacity["lids"] = show(2, frames - 3, frames)
     m.morphs["lids"] = {"sad": Track([(0, 0), (on, 0.3), (wink - 1, 0.3), (wink + 2, 0), (wink + 7, 0),
                                       (wink + 11, 0.3), (off, 0.3), (frames, 0)])}
@@ -1433,10 +1454,13 @@ def sorry(fps=30, frames=90):
     m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)
     mouth(m, press=hold(on, off, frames, 0.6, 0))
     m.bones["root"] = BoneMotion(scale=hold(on + 4, off, frames, [99, 98.5], [100, 100]))  # shrinking a little
+    breathe(m)
     show_at, gone, slide = SORRY_DROP
     m.opacity["sorry_drop"] = show(show_at, gone, frames)
+    # it swells in softly (a pop past full size, a solid blob, flashed for two frames: the 점검 took it for a flicker)
     m.bones["sorry_drop"] = BoneMotion(
-        scale=pop(show_at, gone - 4, frames, overshoot=115),
+        scale=Track([(0, [20, 20]), (show_at, [20, 20]), (show_at + 8, [100, 100]), (gone - 4, [100, 100]),
+                     (gone, [20, 20]), (frames, [20, 20])], [LINEAR, (0.2, 0.6, 0.4, 1.0), EASE, EASE, LINEAR]),
         translate=Track([(0, [0, 0]), (show_at + 6, [0, 0]), (gone - 4, [0, slide]), (gone + 1, [0, slide]),
                          (gone + 2, [0, 0]), (frames, [0, 0])], [LINEAR, EASE, LINEAR, LINEAR, LINEAR]))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
@@ -1469,6 +1493,7 @@ def listen(fps=30, frames=120):
     mouth(m, smile=hold(on + 6, off, frames, 0.15, 0))
     made_teeth(m, frames)
     m.bones["root"] = BoneMotion(scale=hold(on + 6, off, frames, [100.8, 100.8], [100, 100]))  # leaning in
+    breathe(m)  # one slow breath: still otherwise, it looked frozen
     m.check_frames = [0, 16, 44, 62, 74, 86, 100, 116]
     m.face_span = (on, off)
     return m
