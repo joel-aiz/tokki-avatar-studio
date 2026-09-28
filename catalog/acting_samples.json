@@ -103,6 +103,8 @@
     {"speaker": "bot", "text": "[감동] 정말 감동이야."},
     {"speaker": "bot", "text": "[의심] 설마, 정말로?"},
     {"speaker": "bot", "text": "[기대] 얼른 보고 싶어!"},
+    {"speaker": "bot", "text": "[감사] 정말 고마워."},
+    {"speaker": "bot", "text": "[미안] 미안해, 내가 잘못했어."},
     {"speaker": "bot", "text": "응, 좋아."},
     {"speaker": "bot", "text": "아니, 그건 싫어."}
    ]}

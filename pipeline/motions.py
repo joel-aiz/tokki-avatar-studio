@@ -1334,6 +1334,58 @@ def expect(fps=30, frames=60):
     return m
 
 
+BOW_PITCH = 2.0   # pitch at the bottom of a bow (a nod goes to 1.5)
+
+
+def bow(fps=30, frames=60):
+    """2 s of a bow (hello, thank you): the eyes close as the head bows deep (pitch), held a moment, and it comes
+    up slowly, the eyes opening on the way; a small closed smile, the cheeks up, the body bowing a little."""
+    m = Motion("bow", fps, frames)
+    on, off = 6, 40
+    down, held, up = 14, 24, 40  # the head at the bottom, starting up, back
+    pitch(m, Track([(0, 0), (4, 0), (down, BOW_PITCH), (held, BOW_PITCH), (up, 0), (frames, 0)]))
+    blink(m, 6, frames, shut=held - 6)  # shut from the way down until it starts up
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (4, [100, 100]), (down, [100.5, 98.5]),
+                                              (held, [100.5, 98.5]), (up, [100, 100]), (frames, [100, 100])]))
+    mouth(m, smile=hold(on, off, frames, 0.35, 0))
+    made_teeth(m, frames)
+    brows(m, {"raise": hold(on, off, frames, 0.3, 0)})
+    m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -2], [0, 0]))
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (down, 6), (held, 6), (up, 0), (frames, 0)]))
+    m.check_frames = [0, 6, 14, 24, 32, 40, 55]
+    m.face_span = (on, off)
+    return m
+
+
+def sorry(fps=30, frames=90):
+    """3 s of sorry: worried brows and drooping lids, the eyes cast down; the head bows deep and stays down a
+    while, the eyes closed; coming up, the eyes open first and look up carefully before the head is back, the
+    lips pressed a little."""
+    m = Motion("sorry", fps, frames)
+    on, off = 10, 76
+    down, held, up = 24, 50, 70  # the head at the bottom, starting up, back
+    shut, opened = 18, 48  # the eyes closing, starting to open (as the head starts up)
+    # drooping lids, let go while the eyes are shut (a blink on top of them went past the eyes)
+    m.opacity["lids"] = show(2, frames - 3, frames)
+    m.morphs["lids"] = {"sad": Track([(0, 0), (on, 0.6), (shut - 1, 0.6), (shut + 2, 0), (opened + 2, 0),
+                                      (opened + 6, 0.6), (off, 0.6), (frames, 0)])}
+    blink(m, shut, frames, shut=opened - shut - 4)
+    brows(m, {"sad": hold(on, off, frames, 1, 0)})
+    m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [0, 3]), (opened, [0, 3]), (opened + 6, [0, -3]),
+                                                    (up, [0, -2]), (off, [0, 0]), (frames, [0, 0])]))
+    pitch(m, Track([(0, 0), (on, 0.2), (down, 1.8), (held, 1.8), (up, 0.2), (off + 6, 0), (frames, 0)]))
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [100, 100]), (down, [100.5, 98.5]),
+                                              (held, [100.5, 98.5]), (up, [100, 100]), (frames, [100, 100])]))
+    m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)
+    mouth(m, press=hold(on, off, frames, 0.6, 0))
+    m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
+    m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
+    ears(m, "droop", frames, at=(on, off), amount=10)
+    m.check_frames = [0, 12, 24, 40, 52, 60, 70, 84]
+    m.face_span = (on, off)
+    return m
+
+
 LOOK_GAZE = (5.0, 4.0)  # px the pupils go at full gaze (face_channels.GAZE)
 # glancing around (look_around): (frame, where the eyes go, how much of the way the head follows: 0 = a glance
 # of the eyes alone). Not round the compass in turn (that read as one way only), but as someone looks about: a
@@ -1563,6 +1615,6 @@ def _held(make):
 
 ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
                                 wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, nod, shake,
-                                expect, look_around)]  # every motion build.py exports
+                                expect, look_around, bow, sorry)]  # every motion build.py exports
 for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
     globals()[_make.__name__] = _make

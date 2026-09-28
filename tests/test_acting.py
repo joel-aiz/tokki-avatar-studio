@@ -777,6 +777,19 @@ def test_an_answer_says_yes_or_no_with_the_head(text, nods, shakes):
     assert (max(p.get("head_nod", 0.0) for p in poses) > 0.5) == nods
 
 
+@pytest.mark.parametrize("text, feeling, bows", [("고마워, 정말.", "thanks", True), ("감사합니다!", "thanks", True),
+                                                ("미안해, 내가 잘못했어.", "sorry", True), ("정말 [꾸벅] 좋아.", None, True),
+                                                ("오늘 날씨 좋다.", None, False)])
+def test_thanks_and_sorry_bow(text, feeling, bows):
+    """A line beginning with thanks or sorry bows its head (head_pitch, a blink with it), as [꾸벅] does; the
+    feelings 감사 and 미안 are read from those words."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": text}]})
+    assert (max(p.get("head_pitch", 0.0) for p in perf.poses()) > 1.0) == bows
+    if feeling:
+        emotion = acting.classify(text)[0]
+        assert max(emotion, key=emotion.get) == feeling
+
+
 def test_the_new_feelings_are_read_and_only_touched_brims():
     """감동, 의심, 기대 by their words; the brimming eyes are touched's (sadness was tuned without them)."""
     for text, feeling in (("정말 감동이야.", "touched"), ("설마 네가 그랬어?", "doubt"), ("내일이 기대돼, 얼른 가자!", "expect")):

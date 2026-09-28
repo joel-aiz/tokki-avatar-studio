@@ -60,7 +60,7 @@ TAG_EMOTIONS = {v: k for k, v in LABELS.items()} | {"미소": "joy", "행복": "
 # rules: words that suggest an emotion (a sentence takes the strongest; weights add)
 KEYWORDS = {
     "laugh": ["ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "웃겨"],  # laughing, not "재밌는" (fun to come: joy)
-    "joy": ["재밌", "재미있", "좋아", "좋다", "좋은", "기뻐", "기쁘", "행복", "신나", "최고", "다행", "축하", "고마", "감사", "반가",
+    "joy": ["재밌", "재미있", "좋아", "좋다", "좋은", "기뻐", "기쁘", "행복", "신나", "최고", "다행", "축하", "반가",
             "멋지", "멋진", "대박", "야호", "와아", "좋겠", "합격", "성공", "드디어"],
     "sad": ["슬퍼", "슬프", "속상", "우울", "힘들", "외로", "눈물", "ㅠ", "ㅜ", "아쉽", "그리워", "보고 싶"],
     "angry": ["화나", "화가", "짜증나", "열받", "싫어", "용서", "나빠", "어이없"],
@@ -79,6 +79,8 @@ KEYWORDS = {
     "touched": ["감동", "뭉클", "울컥", "감격"],
     "doubt": ["수상", "의심", "설마", "정말로?"],
     "expect": ["기대", "얼른", "빨리 보고"],
+    "thanks": ["고마", "고맙", "감사"],
+    "sorry": ["미안", "죄송", "잘못했"],
     "calm": ["괜찮아", "천천히", "그렇구나", "그래", "응"],
 }
 
@@ -311,7 +313,7 @@ SETTLE_MOUTH = {"joy": ("smile", 0.3), "laugh": ("smile", 0.3), "love": ("smile"
                 "sulky": ("press_lips", 0.35), "angry": ("press_lips", 0.3), "tired": ("press_lips", 0.2),
                 "think": ("press_lips", 0.25), "surprise": ("mouth_open", 0.2), "fear": ("mouth_open", 0.18),
                 "curious": ("mouth_open", 0.12), "touched": ("smile", 0.25), "expect": ("smile", 0.3),
-                "doubt": ("press_lips", 0.35)}
+                "doubt": ("press_lips", 0.35), "thanks": ("smile", 0.3), "sorry": ("press_lips", 0.3)}
 
 
 def intonation(n, count, end):
@@ -707,6 +709,11 @@ NOD = [(0.0, 0.0), (0.22, 0.65), (0.42, 0.1), (0.62, 0.5), (0.9, 0.0)]
 # an answer's first word says yes or no with the head as well: a nod, a shake (unless a tag already says it)
 YES_WORDS = {"응", "응응", "네", "넵", "예", "맞아", "맞아요", "맞지", "그럼", "그럼요", "물론", "물론이지", "당연하지"}
 NO_WORDS = {"아니", "아니야", "아니요", "아뇨", "아냐", "안돼", "싫어"}
+# a bow (motions.bow): the head bows (head_pitch) and comes up, a blink with it; slower than the motion's so the face
+# moves no more than 0.2 a frame. A line beginning with thanks or sorry bows (BOW_WORDS: the first word's start)
+BOW = [(0.0, 0.0), (0.4, 1.2), (0.65, 1.2), (1.2, 0.0)]
+BOW_WORDS = ("고마", "고맙", "감사", "미안", "죄송")
+HEAD_TAGS = ("끄덕", "도리도리", "꾸벅")  # tags moving the head that an answer's own nod, shake or bow gives way to
 
 
 def first_word(text):
@@ -727,6 +734,8 @@ def direct(s, rng, accent, head, look, gaze_shifts, answer=False):
             head.pulse("head_nod", s.start, NOD)
         elif word in NO_WORDS:
             shake_head(head, s.start)
+        elif word.startswith(BOW_WORDS):
+            bow_head(head, s.start, gaze_shifts)
     for tag in s.tags:
         name, *arg = tag.replace(":", " ").split()
         if name == "윙크":  # at the end of the sentence
@@ -735,6 +744,8 @@ def direct(s, rng, accent, head, look, gaze_shifts, answer=False):
             head.pulse("head_nod", s.start, NOD)
         elif name == "도리도리":
             shake_head(head, s.start)
+        elif name == "꾸벅":
+            bow_head(head, s.start, gaze_shifts)
         elif name == "갸웃":
             side = rng.choice((-1, 1))
             hold = max(0.6, s.stop - s.start)
@@ -746,6 +757,13 @@ def direct(s, rng, accent, head, look, gaze_shifts, answer=False):
             gaze_shifts += [s.start - 0.1, s.stop + 0.1]
         elif name == "속마음" and arg and arg[0] in TAG_EMOTIONS:  # [속마음:슬픔]: what the face hides shows
             micro(s, TAG_EMOTIONS[arg[0]], accent, look)
+
+
+def bow_head(head, at, gaze_shifts):
+    """A bow from `at` (BOW): the head bows and comes up; the actor blinks as it goes down (a gaze shift's blink:
+    no second blink of its own on top)."""
+    head.pulse("head_pitch", at, BOW)
+    gaze_shifts.append(at + 0.1)
 
 
 def shake_head(head, at):
@@ -864,6 +882,11 @@ BEHAVIORS = {
                       head=0.7, lean=-0.3),
     # looking forward to it: lively, the head bobbing, leaning in
     "expect": Behavior(speed=1.1, mouth=1.1, head=1.3, bob=0.15, look_away=0.1, breath=2.2, lean=0.7),
+    # thankful: warm, the eyes on the one thanked, leaning in a little
+    "thanks": Behavior(blink_every=(3.0, 5.0), look_away=0.2, head=1.1, speed=0.95, lean=0.3),
+    # sorry: frequent blinks, the eyes down and away, speaking slower and softer, drawing back a little
+    "sorry": Behavior(blink_every=(2.0, 3.5), look_away=0.6, look_to=(0.1, 0.5), speed=0.85, mouth=0.8, pause=1.3,
+                      head=0.7, lean=-0.3),
 }
 
 # body gestures: the emotion motions' arms and body (their own tracks, rest to rest, so they join the acting
@@ -1190,7 +1213,7 @@ def perform(script):
             elif any(w in s.text for w in LAUGHTER):  # a laugh said by a voice (its own timing): "^ ^" a moment
                 accent.pulse("eye_smile", s.start, [(-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)])
             # the line's first word answers yes or no with the head, unless a tag in the line moves it already
-            answer = k == 0 and not any(t.split(":")[0].strip() in ("끄덕", "도리도리") for x in sentences for t in x.tags)
+            answer = k == 0 and not any(t.split(":")[0].strip() in HEAD_TAGS for x in sentences for t in x.tags)
             direct(s, rng, accent, head, look, gaze_shifts, answer)
             shown = max(s.emotion, key=s.emotion.get)
             if (heard[0] in MASKED and shown in ("calm", "joy", "neutral") and any(w in s.text for w in MASKS)
