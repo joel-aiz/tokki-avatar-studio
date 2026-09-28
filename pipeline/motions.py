@@ -73,6 +73,17 @@ HEAD_TURN_EAR = 0.4
 HEAD_PITCH = {"head": 2.0, "features": 4.0, "nose": 2.0, "ears": -5.0, "back_hair": -5.0}  # each on its parent
 
 
+# where the face looks (x +: screen right, y +: down), each as far as the others: up, down, the sides and the
+# four diagonals between them. The eyes go all the way (face_channels.GAZE), the head only part (LOOK_HEAD:
+# head_turn per x, head_pitch per y) and a little after them (LOOK_LAG): a head that turned as far as the eyes
+# looked stiff, one that kept still looked like eyes rolling
+D = 0.7071
+LOOK_DIRECTIONS = {"정면": (0, 0), "위": (0, -1), "아래": (0, 1), "왼쪽": (-1, 0), "오른쪽": (1, 0),
+                   "왼쪽위": (-D, -D), "오른쪽위": (D, -D), "왼쪽아래": (-D, D), "오른쪽아래": (D, D)}
+LOOK_HEAD = (0.6, 0.8)
+LOOK_LAG = 3  # frames the head starts after the eyes
+
+
 def slide(m, track, table, axis):
     """Slide the bones of `table` (HEAD_TURN, HEAD_PITCH) along `axis` (0: x, 1: y) by a Track of the value:
     on top of what the motion moves them by already, sampled every TAIL_SAMPLE_STEP frames when it does."""
@@ -1290,6 +1301,36 @@ def expect(fps=30, frames=60):
     return m
 
 
+LOOK_GAZE = (5.0, 4.0)  # px the pupils go at full gaze (face_channels.GAZE)
+LOOK_ROUND = ("오른쪽", "오른쪽위", "위", "왼쪽위", "왼쪽", "왼쪽아래", "아래", "오른쪽아래", "정면")
+LOOK_EVERY = 24          # frames between looks
+LOOK_EYES, LOOK_HEAD_OVER = 4, 10  # frames the eyes take to get there, and the head after them
+
+
+def look_around(fps=30, frames=240):
+    """8 s of looking around, every way the face looks (LOOK_DIRECTIONS) in turn and back to the front: the eyes
+    go first, the head follows a little later and only part of the way (turn and pitch together on the
+    diagonals), a blink with some of the moves. A sample of the looks the actor and the idle can take."""
+    m = Motion("look_around", fps, frames)
+    first = 12
+    eyes, head = [(0, (0.0, 0.0))], [(0, (0.0, 0.0))]
+    for i, name in enumerate(LOOK_ROUND):
+        t, (x, y) = first + i * LOOK_EVERY, LOOK_DIRECTIONS[name]
+        eyes += [(t, eyes[-1][1]), (t + LOOK_EYES, (x, y))]
+        head += [(t + LOOK_LAG, head[-1][1]), (t + LOOK_LAG + LOOK_HEAD_OVER, (x, y))]
+    eyes.append((frames, (0.0, 0.0)))
+    head.append((frames, (0.0, 0.0)))
+    m.bones["pupils"] = BoneMotion(translate=Track([(t, [LOOK_GAZE[0] * x, LOOK_GAZE[1] * y]) for t, (x, y) in eyes]))
+    turn(m, Track([(t, LOOK_HEAD[0] * x) for t, (x, y) in head]))
+    pitch(m, Track([(t, LOOK_HEAD[1] * y) for t, (x, y) in head]))
+    for i in (2, 6):  # blinking as the head goes up, and down
+        blink(m, first + i * LOOK_EVERY + 2, frames)
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (60, 5), (120, -5), (180, 5), (frames, 0)]))
+    m.check_frames = [0] + [first + i * LOOK_EVERY + LOOK_LAG + LOOK_HEAD_OVER for i in range(len(LOOK_ROUND))]
+    m.face_span = (first, first + (len(LOOK_ROUND) - 1) * LOOK_EVERY + LOOK_LAG + LOOK_HEAD_OVER)
+    return m
+
+
 CONFETTI_BURST = 8  # the frame the confetti bursts out, with the arms flying up
 
 
@@ -1463,6 +1504,6 @@ def _held(make):
 
 ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
                                 wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, nod, shake,
-                                expect)]  # every motion build.py exports
+                                expect, look_around)]  # every motion build.py exports
 for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
     globals()[_make.__name__] = _make

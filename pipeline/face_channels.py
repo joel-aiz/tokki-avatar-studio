@@ -12,7 +12,7 @@ bone translations and rotations add, bone scales multiply. Channels whose parts 
 from dataclasses import dataclass
 
 from generated import BROW_LIDS, LID_REST, LID_SHAPES
-from motions import ANGER_RED, HEAD_TURN, HEAD_TURN_EAR, MOUTH_INNER  # HEAD_TURN: a turned head (motions.turn)
+from motions import ANGER_RED, HEAD_PITCH, HEAD_TURN, HEAD_TURN_EAR, LOOK_HEAD, MOUTH_INNER  # a turned, bowed head
 from rig_model import LINEAR, BoneMotion, Motion, Track
 
 GAZE = (5.0, 4.0)       # px the pupils move at full gaze (x, y): as far as the motions look
@@ -40,6 +40,7 @@ CHANNELS = [
     Channel("head_tilt", "고개 기울임", "시선·머리", -1, 1),
     Channel("head_nod", "고개 숙임", "시선·머리", -1, 1),
     Channel("head_turn", "고개 돌림", "시선·머리", -1, 1),
+    Channel("head_pitch", "고개 숙임·듦", "시선·머리", -1, 1),  # +: bowed (the face down in its outline), -: chin up
     Channel("blink", "깜빡임", "눈"),
     Channel("blink_L", "깜빡임 왼쪽", "눈"),
     Channel("blink_R", "깜빡임 오른쪽", "눈"),
@@ -136,6 +137,14 @@ BROW_TARGETS = {"brow_raise": "raise", "brow_low": "low", "brow_angry": "angry",
                 "brow_quirk": "quirk", "brow_raise_L": "raise_L", "brow_raise_R": "raise_R"}
 
 
+def look_at(x, y, head=1.0):
+    """The channels of a face looking at (x, y) (-1..1, x +: screen right, y +: down; motions.LOOK_DIRECTIONS
+    names nine of them): the eyes all the way, the head part of it (motions.LOOK_HEAD) times `head` (0: the eyes
+    alone). A runtime moving the face to where it looks sets these every frame, the eyes first and the head
+    following them a moment later (motions.LOOK_LAG)."""
+    return {"gaze_x": x, "gaze_y": y, "head_turn": LOOK_HEAD[0] * x * head, "head_pitch": LOOK_HEAD[1] * y * head}
+
+
 class Controls:
     """What a pose sets on the rig."""
 
@@ -197,6 +206,11 @@ def controls(pose):
             c.morph("face", "ear_in", HEAD_TURN_EAR * turn)
         else:
             c.morph("face", "ear_out", HEAD_TURN["ears"] * turn)
+    bow = v["head_pitch"]  # the head bowing (+) or the chin up (-): the face goes down or up in its outline
+    if bow:
+        for bone, px in HEAD_PITCH.items():
+            c.bone(bone, translate=(0, px * bow))
+        c.morph("face", "ear_up", -HEAD_PITCH["ears"] * bow)
 
     # eyes: a blink goes rest -> half -> closed (motions.blink), on the drawn lids and, for a face of
     # dots only (인상 3), on the dots themselves

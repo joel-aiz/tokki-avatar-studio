@@ -1,5 +1,6 @@
 """The actor (pipeline/acting.py): a script -> face channel curves."""
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -794,6 +795,24 @@ def test_a_nod_bows_the_head_rather_than_moving_it_down():
     # of the head with the bow read as tilting to one side
     for bone in ("head", "features", "nose", "ears", "back_hair"):
         assert list(m.bones[bone].translate.value(0)) == [0, 0] == list(m.bones[bone].translate.value(m.frames))
+
+
+def test_the_face_looks_nine_ways_the_head_following_part_of_the_way():
+    """look_at: the eyes all the way, the head (head_turn, head_pitch) part of it; head_pitch moves the face down
+    in its outline (up with the chin up) and the ears the other way, as the nod's pitch does."""
+    import motions
+    assert len(motions.LOOK_DIRECTIONS) == 9
+    for name, (x, y) in motions.LOOK_DIRECTIONS.items():
+        assert abs(math.hypot(x, y) - (0 if name == "정면" else 1)) < 1e-3, name
+        pose = fc.look_at(x, y)
+        assert (pose["gaze_x"], pose["gaze_y"]) == (x, y)
+        assert abs(pose["head_turn"]) <= abs(x) and abs(pose["head_pitch"]) <= abs(y)
+    assert fc.look_at(1, 1, head=0)["head_turn"] == 0
+    y = lambda c, b: c.bones[b]["translate"][1]
+    down, up = fc.controls({"head_pitch": 1.0}), fc.controls({"head_pitch": -1.0})
+    assert y(down, auto_rig.FEATURES_BONE) > 0 > y(up, auto_rig.FEATURES_BONE)
+    assert y(down, "head") + y(down, "ears") < 0 < y(up, "head") + y(up, "ears")
+    assert down.morphs["face"]["ear_up"] > 0 > up.morphs["face"]["ear_up"]
 
 
 def test_the_ear_tucks_onto_the_head_oval(item_rigs):
