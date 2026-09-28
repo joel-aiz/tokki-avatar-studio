@@ -226,6 +226,7 @@ def test_the_chat_room_plays_a_sample_conversation(server, tmp_path):
     assert "뜻이 반대" in shown["note"] and "초 만에 만듦" in shown["msg"], shown["msg"]
     assert [b[0] for b in shown["bubbles"]] == ["other", "me", "other", "me"]
     assert shown["chat"]["t"] < 5 and shown["chat"]["said"][0] > 0  # from the start: the first message being said
+    assert shown["now"].startswith("상대오늘 무슨 날") and shown["marked"] == ["0"]  # under the avatars, marked in the log
 
 
 def test_the_chat_room_makes_both_avatars_on_entering(server):

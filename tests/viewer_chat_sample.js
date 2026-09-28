@@ -23,6 +23,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       bubbles: [...document.querySelectorAll('#chat-log li')].map((li) => [li.className.split(' ')[0],
         li.querySelector('.bubble').textContent, [...li.querySelectorAll('.label')].map((x) => x.textContent)]),
       chat: window.studioChat || null,
+      now: document.getElementById('chat-now').hidden ? null : document.getElementById('chat-now').textContent,
+      marked: [...document.querySelectorAll('#chat-log li.now')].map((li) => li.dataset.i),
     }));
     if (shot) await page.screenshot({ path: shot });
     process.stdout.write(JSON.stringify(shown));

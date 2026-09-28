@@ -155,6 +155,9 @@
   .chat-stage { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 560px; margin: 0 auto 12px; }
   .chat-stage figure { margin: 0; display: flex; flex-direction: column; gap: 4px; align-items: center; }
   .chat-stage figcaption { font-size: 12px; color: var(--muted); }
+  .chat-now { max-width: 560px; margin: -4px auto 12px; }
+  .chat-now.me { text-align: right; }
+  .chat-now .acted { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
   .chat-log { list-style: none; margin: 0 0 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
               background: var(--panel); border: 1px solid var(--line); border-radius: 12px; max-height: 360px; overflow-y: auto; }
   .chat-log:empty::before { content: "아래에서 메시지를 보내면 두 아바타가 말하고 듣습니다."; color: var(--muted); font-size: 13px; }
@@ -166,6 +169,7 @@
   .chat-log .bubble .said { color: var(--fg); }
   .chat-log li.done .bubble { color: var(--fg); }
   .chat-log li.blocked .bubble { font-style: italic; }
+  .chat-log li.now .bubble { box-shadow: 0 0 0 2px var(--accent); }
   .chat-log .label { font-size: 11px; color: var(--muted); }
   .chat-send { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .chat-send form { display: flex; gap: 6px; }
@@ -387,6 +391,7 @@
         <figure><div class="frame" id="chat-frame-other"></div><figcaption>상대</figcaption></figure>
         <figure><div class="frame" id="chat-frame-me"></div><figcaption>나 (편집 탭의 아바타)</figcaption></figure>
       </div>
+      <div class="caption chat-now" id="chat-now" hidden><span class="who"></span><span class="said"></span><span class="come"></span><div class="acted"></div></div>
       <div class="progress" id="chat-progress" hidden><div class="msg" id="chat-msg"></div></div>
       <ol class="chat-log" id="chat-log"></ol>
       <div class="chat-send">
@@ -2131,7 +2136,7 @@
     if (chatMessages.length) actChat(0);
   };
   $("chat-rate").onchange = () => { if (chatMessages.length) actChat(0); };
-  function stopChat() { if (chatPlay) chatPlay.stop(); chatPlay = null; chatRes = null; }
+  function stopChat() { if (chatPlay) chatPlay.stop(); chatPlay = null; chatRes = null; $("chat-now").hidden = true; }
   // 샘플 대화 (catalog/chat_samples.json): picking one plays the whole conversation from the start, each sample one
   // thing to look at (its note)
   let chatSamples = [];
@@ -2171,9 +2176,9 @@
   function chatLabel(l) {
     const x = l.label;
     if (!x) return [];
-    if (x.source !== "model") return ["단어 규칙"];
     const rows = [];
-    if (x.format === "v2") {
+    if (x.source !== "model") rows.push("단어 규칙");
+    else if (x.format === "v2") {
       const cue = (b) => b.cue === "none" ? "" : b.p !== undefined && b.p < 0.5
         ? ` (${chatWords.cues[b.cue] || b.cue}? ${b.p.toFixed(2)}: 안 함)` : ` ${chatWords.cues[b.cue] || b.cue}`;
       rows.push("모델 · " + x.beats.map((b) => `${circled(b.n)}${feelName(b.feel)} ${b.lv}${cue(b)}`).join(" · ") +
@@ -2191,7 +2196,7 @@
         (a.gesture ? ` +${chatWords.gestures[a.gesture] || a.gesture}` : "")).join(" · "));
     }
     const ruled = (l.ruled || []).map((g, i) => g && `${circled(i + 1)}${chatWords.gestures[g] || g}`).filter(Boolean);
-    if (ruled.length) rows.push("단어 규칙이었다면 · " + ruled.join(" · "));
+    if (ruled.length && x.source === "model") rows.push("단어 규칙이었다면 · " + ruled.join(" · "));
     return rows;
   }
   function renderChatLog() {
@@ -2201,11 +2206,23 @@
       chatLabel(l).map((row) => `<span class="label">${esc(row)}</span>`).join("") + `</li>`).join("");
     $("chat-log").scrollTop = $("chat-log").scrollHeight;
   }
+  function showChatNow(l, n) {  // who says it, what of it is said, and how it is acted
+    const box = $("chat-now");
+    box.hidden = false;
+    box.className = `caption chat-now ${l.who}`;
+    box.querySelector(".who").textContent = l.who === "me" ? "나" : "상대";
+    box.querySelector(".said").textContent = l.text.slice(0, n);
+    box.querySelector(".come").textContent = l.text.slice(n);
+    box.querySelector(".acted").textContent = chatLabel(l).find((row) => row.startsWith("연기")) || "";
+  }
   // the bubbles at t: each line's characters said by then in full color (line.chars: [[n, s]])
   function showChatAt(t) {
     const said = [];
+    // the message being acted (the last to start by t): under the avatars, and marked in the log
+    const now = chatLines.reduce((k, l, i) => (!l.blocked && l.t0 !== undefined && l.t0 <= t ? i : k), -1);
     $("chat-log").querySelectorAll("li").forEach((li) => {
-      const l = chatLines[Number(li.dataset.i)];
+      const i = Number(li.dataset.i), l = chatLines[i];
+      li.classList.toggle("now", i === now);
       if (!l || l.blocked || !l.chars) return;
       let n = 0;
       for (const [k, at] of l.chars) { if (at <= t) n = k; else break; }
@@ -2213,7 +2230,9 @@
       li.querySelector(".said").textContent = l.text.slice(0, n);
       li.querySelector(".rest").textContent = l.text.slice(n);
       said.push(n);
+      if (i === now) showChatNow(l, n);
     });
+    if (now < 0) $("chat-now").hidden = true;
     window.studioChat = { t, said, lengths: chatLines.map((l) => l.text.length) };  // tests/viewer_chat.js
   }
   function playChat(from) {  // both avatars on one clock, from `from` s
