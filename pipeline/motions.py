@@ -1386,6 +1386,64 @@ def sorry(fps=30, frames=90):
     return m
 
 
+LISTEN_NODS = ((16, 0.5), (44, 0.35), (86, 0.45))  # (frame at the bottom, pitch): small nods, unevenly spaced
+LISTEN_HUH = (56, 82)  # a "hm?" between them: the head tilting and turning a little, the brows up
+
+
+def listen(fps=30, frames=120):
+    """4 s of listening (while the other types): the eyes on the one talking, small nods now and then, unevenly
+    spaced (pitch), a "hm?" between them (the head tilts and turns a little, the brows lift), leaning in a little,
+    a faint smile, two blinks. Rest to rest: it plays again and again while the other is typing."""
+    m = Motion("listen", fps, frames)
+    on, off = 4, 112
+    keys = [(0, 0)]
+    for t, v in LISTEN_NODS:
+        keys += [(t - 6, 0), (t, v), (t + 8, 0)]
+    pitch(m, Track(keys + [(frames, 0)]))
+    a, b = LISTEN_HUH
+    turn(m, Track([(0, 0), (a, 0), (a + 6, 0.15), (b - 8, 0.15), (b, 0), (frames, 0)]))
+    m.bones["head"].rotate = Track([(0, 0), (a, 0), (a + 6, 4), (b - 8, 4), (b, 0), (frames, 0)])
+    brows(m, {"raise": Track([(0, 0), (a, 0), (a + 4, 0.45), (b - 8, 0.45), (b - 2, 0), (frames, 0)])})
+    blink(m, [30, 100], frames)
+    mouth(m, smile=hold(on + 6, off, frames, 0.15, 0))
+    made_teeth(m, frames)
+    m.bones["root"] = BoneMotion(scale=hold(on + 6, off, frames, [100.8, 100.8], [100, 100]))  # leaning in
+    m.check_frames = [0, 16, 44, 62, 74, 86, 100, 116]
+    m.face_span = (on, off)
+    return m
+
+
+# pondering while an answer is made: where the eyes wander (frame, pupils px), up and to the sides, slowly
+PONDER_EYES = ((0, (0, 0)), (10, (3, -3.5)), (30, (3.5, -3)), (40, (-2, -4)), (60, (-3, -3.5)), (70, (1, -4)),
+               (90, (2.5, -3)), (106, (0, 0)), (120, (0, 0)))
+PONDER_HEAD = 0.5  # share of the look the head follows (look_around's LOOK_HEAD times this)
+
+
+def ponder(fps=30, frames=120):
+    """4 s of thinking without the hand (while an answer is made, in place of a loading sign): the eyes wander
+    slowly up and to the sides, the head following a moment later and part of the way, tilted a little; the
+    mouth drawn to one side, one brow cocked; a blink as the eyes cross over. Rest to rest: it plays again and
+    again until the answer comes."""
+    m = Motion("ponder", fps, frames)
+    on, off = 8, 104
+    m.bones["pupils"] = BoneMotion(translate=Track([(t, list(p)) for t, p in PONDER_EYES]))
+    look = [(min(frames, t + LOOK_LAG), (p[0] / LOOK_GAZE[0], p[1] / LOOK_GAZE[1])) for t, p in PONDER_EYES]
+    look = [(0, (0.0, 0.0))] + [(t, v) for t, v in look if 0 < t < frames] + [(frames, (0.0, 0.0))]
+    turn(m, Track([(t, LOOK_HEAD[0] * PONDER_HEAD * x) for t, (x, y) in look]))
+    pitch(m, Track([(t, LOOK_HEAD[1] * PONDER_HEAD * y) for t, (x, y) in look]))
+    m.bones["head"].rotate = hold(on, off, frames, 3, 0)
+    blink(m, 34, frames)  # as the eyes cross from one side to the other
+    lids_open(m, hold(on, off, frames, 0.4, 0))  # drawn lids lift so the eyes can look up
+    brows(m, {"quirk": hold(on, off, frames, 0.6, 0)})
+    m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)
+    mouth(m, frown=hold(on, off, frames, 0.25, 0))
+    m.bones["mouth"] = BoneMotion(translate=hold(on, off, frames, [4, 0], [0, 0]))
+    ears(m, "tilt", frames, at=(on, off))
+    m.check_frames = [0, 10, 30, 40, 60, 70, 90, 110]
+    m.face_span = (on, off)
+    return m
+
+
 LOOK_GAZE = (5.0, 4.0)  # px the pupils go at full gaze (face_channels.GAZE)
 # glancing around (look_around): (frame, where the eyes go, how much of the way the head follows: 0 = a glance
 # of the eyes alone). Not round the compass in turn (that read as one way only), but as someone looks about: a
@@ -1615,6 +1673,6 @@ def _held(make):
 
 ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
                                 wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, nod, shake,
-                                expect, look_around, bow, sorry)]  # every motion build.py exports
+                                expect, look_around, bow, sorry, listen, ponder)]  # every motion build.py exports
 for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
     globals()[_make.__name__] = _make
