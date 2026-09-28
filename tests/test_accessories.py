@@ -340,3 +340,24 @@ def test_tail_sway_takes_no_settings_and_is_for_back_items(catalog):
 def test_split_leaves_a_tail_sway_item_whole():
     ps = [PATH(["tail"], "M0 0L1 1")]
     assert acc.split(ps, {"tailsway": {}}, "back_bditem") == [("back_bditem", None, ps)]
+
+
+def test_the_ears_say_a_few_feelings_a_little():
+    """smile, surprised, cry and scared move an animal hood's ears their own way (motions.ears) in place of the
+    flick; the others leave them to it. A help to the face: small, at rest at both ends."""
+    import motions as motion_defs
+    own = {}
+    for make in motion_defs.ALL:
+        m = make()
+        for bone in ("acc_ear_L", "acc_ear_R"):
+            bm = m.bones.get(bone)
+            if bm is None:
+                continue
+            own.setdefault(m.name, set()).add(bone)
+            for f in (0, m.frames):
+                assert (bm.rotate is None or abs(float(bm.rotate.value(f))) < 0.01) and \
+                    (bm.scale is None or list(bm.scale.value(f)) == [100, 100]), (m.name, bone, f)
+            for f in range(m.frames + 1):
+                assert bm.rotate is None or abs(float(bm.rotate.value(f))) <= 15.01, (m.name, bone, f)
+                assert bm.scale is None or 90 <= float(bm.scale.value(f)[1]) <= 115, (m.name, bone, f)
+    assert own == {n: {"acc_ear_L", "acc_ear_R"} for n in ("smile", "surprised", "cry", "scared")}

@@ -136,6 +136,7 @@ def smile(fps=30, frames=60):
                                                (40, 7), (48, -5), (frames, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (11, 12), (19, -9), (27, 12), (35, -9),
                                                (43, 12), (51, -9), (frames, 0)]))
+    ears(m, "perk", frames, at=(17, 31))  # with the giggle's bounces
     m.check_frames = [0, 4, 7, 10, 30, 52]
     m.face_span = (on, off)
     return m
@@ -248,6 +249,54 @@ def jitter(start, end, frames, amp, step=2):
         sign = -sign
     keys += [(end, [0, 0]), (frames, [0, 0])]
     return Track(keys, [LINEAR] * (len(keys) - 1))
+
+
+EARS = (("acc_ear_L", -1), ("acc_ear_R", 1))  # an animal hood's ears (accessories: ear_L/R, turning round their
+                                             # base) and which way is out
+EAR_LAG = 1         # frames the right ear follows the left
+EAR_DROOP = 15.0    # degrees the ears hang out when sad
+EAR_FLAT = 13.0     # degrees they lie out when afraid, trembling EAR_TREMBLE either way
+EAR_TREMBLE = 1.5
+EAR_PRESS = 94.0    # % tall they are pressed flat when afraid (hanging out alone it read as sad)
+
+
+def ears(m, mood, frames, at=()):
+    """An animal hood's ears saying the feeling a little, a help to the face, in place of the accessories' flick
+    (the motion's own acc_ear tracks win over it). `at`: the frames the mood keys on.
+      perk    stretch up and back at each frame of `at` (glad: with the giggle's bounces)
+      spring  up at once at at[0], held a little up, down by at[1] (surprise)
+      droop   out and down slowly from at[0], held, back by at[1] (sad)
+      flat    laid out from at[0], trembling a little, back by at[1] (afraid)"""
+    snap = (0.2, 0.0, 0.2, 1.0)
+    for i, (bone, out) in enumerate(EARS):
+        lag = EAR_LAG * i
+        if mood == "perk":
+            keys = [(0, [100, 100])]
+            for t in at:
+                keys += [(t + lag - 5, [100, 100]), (t + lag, [97, 109]), (t + lag + 6, [100, 100])]
+            keys.append((frames, [100, 100]))
+            m.bones[bone] = BoneMotion(scale=Track(keys))
+        elif mood == "spring":
+            on, off = at
+            keys = [(0, [100, 100]), (on + lag, [100, 100]), (on + lag + 3, [95, 114]), (on + lag + 9, [98, 106]),
+                    (off - 6, [98, 106]), (off + 2, [100, 100]), (frames, [100, 100])]
+            m.bones[bone] = BoneMotion(scale=Track(keys, [EASE, snap] + [EASE] * 4))
+        elif mood == "droop":
+            on, off = at
+            m.bones[bone] = BoneMotion(rotate=Track([(0, 0), (on + lag, 0), (on + lag + 14, out * EAR_DROOP),
+                                                     (off - 6, out * EAR_DROOP), (off + 6, 0), (frames, 0)]))
+        elif mood == "flat":
+            on, off = at
+            keys = [(0, 0), (on + lag, 0), (on + lag + 6, out * EAR_FLAT)]
+            sign = 1
+            for t in range(on + lag + 8, off - 6, 2):
+                keys.append((t, out * (EAR_FLAT + sign * EAR_TREMBLE)))
+                sign = -sign
+            keys += [(off - 4, out * EAR_FLAT), (off + 6, 0), (frames, 0)]
+            m.bones[bone] = BoneMotion(rotate=Track(keys, [EASE, EASE] + [LINEAR] * (len(keys) - 6) + [EASE] * 3),
+                                       scale=Track([(0, [100, 100]), (on + lag, [100, 100]),
+                                                    (on + lag + 6, [100, EAR_PRESS]), (off - 4, [100, EAR_PRESS]),
+                                                    (off + 6, [100, 100]), (frames, [100, 100])]))
 
 
 def angry(fps=30, frames=60):
@@ -393,6 +442,7 @@ def cry(fps=30, frames=120):
     m.bones["head"] = BoneMotion(translate=hold(on, off, frames, [0, 3], [0, 0]))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
+    ears(m, "droop", frames, at=(on, off))
     m.check_frames = [0, 12, 20, 30, 40, 50, 62, 76, 100, 116]
     m.face_span = (on, off)
     return m
@@ -510,6 +560,7 @@ def scared(fps=30, frames=60):
     m.bones["gloom"] = BoneMotion(scale=Track([(0, [100, 1]), (on, [100, 1]), (on + 8, [100, 100]),
                                                (off, [100, 100]), (off + 6, [100, 1]), (frames, [100, 1])]))
     slide_drop("cold_sweat", m, on + 6, frames)
+    ears(m, "flat", frames, at=(on, off))
     m.check_frames = [0, 4, 10, 30, 52]
     m.face_span = (on, off)
     return m
@@ -554,6 +605,7 @@ def surprised(fps=30, frames=60):
     m.bones["forearm_L"] = BoneMotion(rotate=Track([(0, 0), (on, 35), (off, 35), (frames, 0)], [snap, EASE, EASE]))
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (on, -16), (off, -16), (frames, 0)], [snap, EASE, EASE]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (on + 2, -14), (off, -14), (frames, 0)], [snap, EASE, EASE]))
+    ears(m, "spring", frames, at=(on, off))  # up with the jump
     # "!" pops up beside the head, wobbles, and shrinks away with the mouth
     m.opacity["exclaim"] = show(2, off + 3, frames)
     m.bones["exclaim"] = BoneMotion(scale=pop(2, off, frames, overshoot=135),
