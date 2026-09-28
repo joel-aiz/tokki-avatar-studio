@@ -1346,7 +1346,6 @@ def shake(fps=30, frames=60):
     return m
 
 
-EXPECT_HOPS = (14, 20, 26)  # frames the body is up on its toes
 # frames each heartbeat (두-근) starts, one every 20 frames (every 12 was too quick). Its own rhythm, apart from the
 # eyes' shine twinkling every 8 frames (twinkle): none of its swells falls on one of the shine's
 BEATS = (7, 27)
@@ -1374,8 +1373,8 @@ def heartbeats(m, on, off, frames):
 
 def expect(fps=30, frames=60):
     """2 s of looking forward to it: the eyes open wide and shine, the pupils grow, the brows go up, a closed
-    smile; the body leans in (grows toward the screen) and bobs up on its toes a few times, a soft pink glow
-    on the chest beating as a heart does (heartbeats)."""
+    smile; the body leans in (grows toward the screen) and keeps still, a soft pink glow on the chest beating as
+    a heart does (heartbeats)."""
     m = Motion("expect", fps, frames)
     on, off = 6, 46
     m.bones["eyes"] = BoneMotion(scale=hold(on, off, frames, [106, 108], [100, 100]))
@@ -1387,20 +1386,16 @@ def expect(fps=30, frames=60):
     made_teeth(m, frames)
     m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -3], [0, 0]),
                                    scale=hold(on, off, frames, [108, 108], [100, 100]))
-    bob = [(0, [0, 0]), (EXPECT_HOPS[0] - 3, [0, 0])]
-    for t in EXPECT_HOPS:
-        bob += [(t, [0, -3]), (t + 3, [0, 0])]
-    bob.append((frames, [0, 0]))
-    m.bones["root"] = BoneMotion(translate=Track(bob),
-                                 scale=hold(on + 2, off, frames, [101.5, 101.5], [100, 100]))  # leaning in
+    # leaning in, still: bobbing up on the toes read as the body trembling
+    m.bones["root"] = BoneMotion(scale=hold(on + 2, off, frames, [101.5, 101.5], [100, 100]))
     m.bones["head"] = BoneMotion(rotate=hold(on, off, frames, -3, 0))
     heartbeats(m, on, off, frames)  # 두근: the heart beating on the chest
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (10, 8), (17, -6), (23, 8), (29, -6), (35, 8), (off, 0),
                                                (frames, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (13, 12), (20, -9), (26, 12), (32, -9), (38, 12), (off, 0),
                                                (frames, 0)]))
-    ears(m, "perk", frames, at=(EXPECT_HOPS[0], EXPECT_HOPS[-1]))  # with the first and last bob (two at most)
-    m.check_frames = [0, 6, 14, 17, 26, 40, 52]
+    ears(m, "perk", frames, at=tuple(t + 4 for t in BEATS))  # with the heart's two big swells
+    m.check_frames = [0, 6, 11, 19, 31, 40, 52]
     m.face_span = (on, off)
     return m
 
