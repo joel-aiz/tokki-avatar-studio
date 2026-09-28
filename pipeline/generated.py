@@ -821,6 +821,19 @@ def anger_part(canvas, z, corner, r, size=1.1):
     return _mark_part("anger", canvas, z, _stroke(d, MARK_RED, 0.3 * r), c)
 
 
+def sorry_drop_part(canvas, z, corner, r, w=0.85, h=1.6):
+    """A big manga sweat drop on the side of the head, below its top-right corner (sorry, awkward): light blue with
+    a blue outline and a white glint, about twice the temple's sweat drop. Pivot at its tip, so it swells from
+    there and slides down with a move of its bone."""
+    tx, ty = corner[0] + 0.1 * r, corner[1] + 2.4 * r
+    body = _drop_d(tx, ty, w * r, h * r)
+    glint = (f"M{tx - 0.35 * w * r:.2f} {ty - 0.05 * h * r:.2f}"
+             f"Q{tx - 0.55 * w * r:.2f} {ty + 0.25 * h * r:.2f} {tx - 0.3 * w * r:.2f} {ty + 0.35 * h * r:.2f}")
+    markup = (f'<path d="{body}" fill="{SWEAT_FILL}" stroke="{MARK_BLUE}" stroke-width="{0.14 * r:.2f}" '
+              f'stroke-linejoin="round"/>' + _stroke(glint, "#FFFFFF", 0.18 * r))
+    return _mark_part("sorry_drop", canvas, z, markup, (tx, ty - h * r))
+
+
 def question_part(canvas, z, corner, r, size=1.25, tilt=10.0):
     """A blue "?" beside the top of the head. Pivot at the foot of the dot."""
     c = np.array([corner[0] + 1.3 * r, corner[1] + 0.3 * r])

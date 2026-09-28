@@ -1334,7 +1334,8 @@ def expect(fps=30, frames=60):
     return m
 
 
-BOW_PITCH = 2.0   # pitch at the bottom of a bow (a nod goes to 1.5)
+BOW_PITCH = 2.6   # pitch at the bottom of a bow (a nod goes to 1.5; 2.0 was shallow)
+SORRY_PITCH = 1.6  # bowed, the eyes looking up from under it must still show
 
 
 def bow(fps=30, frames=60):
@@ -1344,7 +1345,9 @@ def bow(fps=30, frames=60):
     on, off = 6, 40
     down, held, up = 14, 24, 40  # the head at the bottom, starting up, back
     pitch(m, Track([(0, 0), (4, 0), (down, BOW_PITCH), (held, BOW_PITCH), (up, 0), (frames, 0)]))
-    blink(m, 6, frames, shut=held - 6)  # shut from the way down until it starts up
+    # shut as it reaches the bottom, open as it starts up (shut from the start of the bow down to the way up, the
+    # eyes stayed closed too long)
+    blink(m, down - 4, frames, shut=held - down)
     m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (4, [100, 100]), (down, [100.5, 98.5]),
                                               (held, [100.5, 98.5]), (up, [100, 100]), (frames, [100, 100])]))
     mouth(m, smile=hold(on, off, frames, 0.35, 0))
@@ -1357,31 +1360,43 @@ def bow(fps=30, frames=60):
     return m
 
 
+# sorry: where the eyes go while the head stays bowed (frame, pupils px): down, then up at the one wronged and
+# away again, twice, a quick glance aside, and up to stay (watching how it is taken)
+SORRY_EYES = ((0, (0, 0)), (8, (0, 3)), (16, (0, 3)), (20, (1, -3.5)), (32, (1, -3.5)), (36, (-4, 2)), (46, (-4, 2)),
+              (50, (0, -3.5)), (60, (0, -3.5)), (63, (3.5, 2)), (67, (0, -3.5)), (76, (0, -3.5)), (86, (0, 0)),
+              (90, (0, 0)))
+SORRY_DROP = (18, 74, 10)  # the big sweat drop: shows, gone, px it slides down meanwhile
+
+
 def sorry(fps=30, frames=90):
-    """3 s of sorry: worried brows and drooping lids, the eyes cast down; the head bows deep and stays down a
-    while, the eyes closed; coming up, the eyes open first and look up carefully before the head is back, the
-    lips pressed a little."""
+    """3 s of sorry: the head bows and stays down, but the eyes do not close: worried brows, the lids drooping a
+    little, the eyes look up from under them at the one wronged and away again (눈치), twice, a quick glance
+    aside, then up to stay; a big sweat drop swells on the side of the head and slides slowly down; the body
+    shrinks a little, the lips pressed. The first version closed the eyes through a deep bow: too long shut."""
     m = Motion("sorry", fps, frames)
-    on, off = 10, 76
-    down, held, up = 24, 50, 70  # the head at the bottom, starting up, back
-    shut, opened = 18, 48  # the eyes closing, starting to open (as the head starts up)
-    # drooping lids, let go while the eyes are shut (a blink on top of them went past the eyes)
+    on, off = 8, 76
+    pitch(m, Track([(0, 0), (4, 0), (16, SORRY_PITCH), (off - 4, SORRY_PITCH), (off + 8, 0), (frames, 0)]))
+    m.bones["pupils"] = BoneMotion(translate=Track([(t, list(p)) for t, p in SORRY_EYES]))
+    # drooping a little (the eyes must show looking up from under them), let go for the blink as they glance away
+    wink = 40
     m.opacity["lids"] = show(2, frames - 3, frames)
-    m.morphs["lids"] = {"sad": Track([(0, 0), (on, 0.6), (shut - 1, 0.6), (shut + 2, 0), (opened + 2, 0),
-                                      (opened + 6, 0.6), (off, 0.6), (frames, 0)])}
-    blink(m, shut, frames, shut=opened - shut - 4)
+    m.morphs["lids"] = {"sad": Track([(0, 0), (on, 0.3), (wink - 1, 0.3), (wink + 2, 0), (wink + 7, 0),
+                                      (wink + 11, 0.3), (off, 0.3), (frames, 0)])}
+    blink(m, wink, frames)
     brows(m, {"sad": hold(on, off, frames, 1, 0)})
-    m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [0, 3]), (opened, [0, 3]), (opened + 6, [0, -3]),
-                                                    (up, [0, -2]), (off, [0, 0]), (frames, [0, 0])]))
-    pitch(m, Track([(0, 0), (on, 0.2), (down, 1.8), (held, 1.8), (up, 0.2), (off + 6, 0), (frames, 0)]))
-    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [100, 100]), (down, [100.5, 98.5]),
-                                              (held, [100.5, 98.5]), (up, [100, 100]), (frames, [100, 100])]))
     m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)
     mouth(m, press=hold(on, off, frames, 0.6, 0))
+    m.bones["root"] = BoneMotion(scale=hold(on + 4, off, frames, [99, 98.5], [100, 100]))  # shrinking a little
+    show_at, gone, slide = SORRY_DROP
+    m.opacity["sorry_drop"] = show(show_at, gone, frames)
+    m.bones["sorry_drop"] = BoneMotion(
+        scale=pop(show_at, gone - 4, frames, overshoot=115),
+        translate=Track([(0, [0, 0]), (show_at + 6, [0, 0]), (gone - 4, [0, slide]), (gone + 1, [0, slide]),
+                         (gone + 2, [0, 0]), (frames, [0, 0])], [LINEAR, EASE, LINEAR, LINEAR, LINEAR]))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 10, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
     ears(m, "droop", frames, at=(on, off), amount=10)
-    m.check_frames = [0, 12, 24, 40, 52, 60, 70, 84]
+    m.check_frames = [0, 12, 20, 30, 38, 44, 52, 64, 72, 84]
     m.face_span = (on, off)
     return m
 

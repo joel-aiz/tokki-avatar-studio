@@ -27,7 +27,8 @@ import accessories
 from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts, expr_brows_part, brow_look, BROW_LIDS, BROW_BROWN, EXPR_RIDGE, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
-                       sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
+                       sorry_drop_part, sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part,
+                       welling_part,
                        wink_arc_part, zigzag_part, zzz_part)
 from morph import MouthShape, ear_targets, mouth_bend_target, mouth_shape_target, scale_each_target, \
     side_target, tongue_d, tongue_out_points
@@ -51,7 +52,7 @@ TURN_BONES = {"nose": "nose", "earL": "ears", "earR": "ears", "back_hair": "back
 FEATURE_LAYERS = {"faceitem", "beard"}  # layerKeys: glasses sit on the eyes, beards around the mouth
 # effects around the head, not on the face: they stay with the head as the features turn
 HEAD_EFFECTS = {"exclaim", "zzz", "zigzag", "tension", "anger", "question", "sparkle", "swirl", "star_a",
-                "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade"}
+                "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade", "sorry_drop"}
 MOUTH_PART = "mouth"     # own bone + morph targets; drawn teeth ride its bone as the upper teeth (no morph)
 CHEEK_PART = "facedeco"  # blush; own bone so it can rise with a smile
 # mouth shapes after reference/face_expr*.png (px for the 47x6 mouth bar; see morph.MouthShape)
@@ -1043,6 +1044,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         marks = [exclaim_part(canvas, eye["z"], corner, r), zzz_part(canvas, eye["z"], corner, r),
                  zigzag_part(canvas, eye["z"], corner, r), tension_part(canvas, eye["z"], corner, r),
                  anger_part(canvas, eye["z"], corner, r), question_part(canvas, eye["z"], corner, r),
+                 sorry_drop_part(canvas, eye["z"], corner, r),
                  sparkle_part(canvas, eye["z"], corner, r), swirl_part(canvas, eye["z"], corner, r),
                  orbit_star_part("star_a", canvas, eye["z"], orbit, r),
                  orbit_star_part("star_b", canvas, eye["z"], orbit, r),
