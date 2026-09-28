@@ -433,6 +433,10 @@ def pose_motion(poses, name="pose", fps=30, bodies=None):
                 for part, o in move.items():
                     c.opacity[part] = max(c.opacity.get(part, 0.0), o)
                 continue
+            if bone == "_hidden":  # and the face parts they hide (acting.HIDDEN: the pupils under dizzy spirals)
+                for part, o in move.items():
+                    c.opacity[part] = min(c.opacity.get(part, rest_opacity(part)), o)
+                continue
             t, r, s = move
             c.bone(bone, translate=t, rotate=r, scale=s)
     frames = max(len(poses) - 1, 1)

@@ -632,6 +632,11 @@ class Performance:
                         if 0 <= k0 + f < frames:
                             shown = out[k0 + f].setdefault(OPACITY, {})
                             shown[part] = max(shown.get(part, 0.0), float(track.value(f)))
+                elif part in GESTURE_HIDES.get(name, ()):  # and the face parts they take the place of hide
+                    for f in range(m.frames + 1):
+                        if 0 <= k0 + f < frames:
+                            hidden = out[k0 + f].setdefault(HIDDEN, {})
+                            hidden[part] = min(hidden.get(part, 100.0), float(track.value(f)))
         return out
 
     def pose(self, t):
@@ -823,21 +828,35 @@ BEHAVIORS = {
     "proud": Behavior(head=1.2, look_away=0.1, breath=2.8, breath_depth=1.6, lean=-0.2),
 }
 
+# how the listener takes what the speaker feels: (its own feeling, x the weight). A feeling it shares a little (glad,
+# shy, in love, teasing along); sadness and fear it worries over; a state it does not catch: sleepy, bored or dizzy
+# talk and anger and sulking concern it a little, a question in thought makes it curious (the listener had yawned
+# along, lolled and glared back)
+LISTEN_AS = {"sad": ("worry", 1.0), "fear": ("worry", 1.0), "laugh": ("joy", 1.0), "think": ("curious", 1.0),
+             "tired": ("worry", 0.6), "bored": ("worry", 0.6), "dizzy": ("worry", 0.6), "angry": ("worry", 0.8),
+             "sulky": ("worry", 0.6)}
+
+
 # body gestures: the emotion motions' arms and body (their own tracks, rest to rest, so they join the acting
 # anywhere), played at a moment of the script; the face and the head stay the actor's. Once a line.
 GESTURE_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$|root$|tail\d$|headitem$")
 GESTURE_TAGS = {"손흔들기": "wave", "턱괴기": "think", "고민": "think", "깡충": "hop", "팔올림": "surprised", "주먹": "angry",
-                "움츠림": "scared", "축하": "celebrate", "만세": "celebrate", "어지러움": "dizzy"}
+                "움츠림": "scared", "축하": "celebrate", "만세": "celebrate", "비틀": "dizzy"}
 GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", "또 봐", "또봐", "바이바이"),
                  "hop": ("야호", "신난다", "신나!"),
                  "celebrate": ("축하", "만세", "생일", "우승")}
 # a gesture's effects (not bones of the body): replayed with it, the parts shown as the motion shows them
-GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$|held_(R|LR)$")  # (the arm drawn in front: think; what the hand holds, gone while it gestures: motions.with_held)
+GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$|held_(R|LR)$|spiral_[LR]$|star_[ab]$")  # (the arm drawn in front: think; what the hand holds, gone while it gestures: motions.with_held; dizzy's spirals and stars)
+# face parts a gesture hides as its motion does, frame for frame with its effects (the dizzy spirals take the pupils'
+# place: hidden by the face instead, the pupils could be gone with no spiral yet)
+GESTURE_HIDES = {"dizzy": {"eye_pupil"}}
+HIDDEN = "_hidden"  # a bodies() frame's key for the parts it hides
 # a gesture whose body is a feeling: this much of the feeling's face is added while its motion's face is on
 # (arms up under the confetti with a calm face read as two things)
 GESTURE_FACES = {"celebrate": ("joy", 0.3)}
 GESTURE_FEELINGS = {"think": ("think", 0.7), "surprise": ("surprised", 0.75), "fear": ("scared", 0.75),
-                    "angry": ("angry", 0.75)}  # a feeling this strong shows in the body too
+                    "angry": ("angry", 0.75),  # a feeling this strong shows in the body too
+                    "dizzy": ("dizzy", 0.4)}   # (dizziness is the body's: the spinning eyes come with it)
 GESTURE_LEAD = 0.2  # s the body moves before the words
 OPACITY = "_opacity"  # a bodies() frame's key for the parts it shows
 LEAN = 1.5          # % the body grows toward the listener at full lean (away: smaller)
@@ -896,6 +915,7 @@ def perform(script):
     feeling = [None]  # the strongest emotion of the last sentence: a change of it is an onset
     marked = [None]   # the line a comic mark popped on (one a line at most)
     gestured = [None]  # the line a gesture played on (one a line at most)
+    covered = []  # [(from, to) s]: a gesture's effects in place of face parts (GESTURE_HIDES)
     heard = [None]     # the feeling of the user's last line (MASKED)
     line_no = 0
 
@@ -923,6 +943,9 @@ def perform(script):
             feel, w = GESTURE_FACES[name]
             on, off = (f / FPS for f in EXPRESSIONS_MOTION(name).face_span)
             accent.pulse(fc.EXPR + feel, max(at, 0.0), [(0.0, 0.0), (on, w), (off, w), (off + 0.4, 0.0)])
+        if name in GESTURE_HIDES:  # its effects in place of face parts (dizzy spirals): no blink over them, and the
+            on, off = (f / FPS for f in EXPRESSIONS_MOTION(name).face_span)  # face that goes with them (round eyes)
+            covered.append((max(at, 0.0) + on - 0.1, max(at, 0.0) + off + 0.1))  # held till they are gone
 
     def onset(mix, intensity, at):
         """A new feeling comes on with the eyes and the head together: a blink as the face changes and the
@@ -967,9 +990,11 @@ def perform(script):
             if sentences:
                 mix, level = sentences[-1].emotion, sentences[-1].intensity
                 heard[0] = max(mix, key=mix.get)  # what the character heard: a glad "괜찮아" may not hide it
-                # the listener mirrors the speaker a little (sad news -> a worried face)
-                listen = {("worry" if e in ("sad", "fear") else "joy" if e == "laugh" else e): w
-                          for e, w in mix.items()}
+                # the listener mirrors the speaker a little (sad news -> a worried face; LISTEN_AS)
+                listen = {}
+                for e, w in mix.items():
+                    as_, k = LISTEN_AS.get(e, (e, 1.0))
+                    listen[as_] = listen.get(as_, 0.0) + w * k  # (laugh and joy both glad: added, not one lost)
                 emotion_to(blend(listen, 0.45 * level + 0.1), t + 0.3)
                 onset(listen, 0.45 * level + 0.1, t + 0.3)
             mood = mood_from(listen, 0.3, t)
@@ -1202,9 +1227,12 @@ def perform(script):
         lines[-1].update(t1=t, ends=[s.stop for s in sentences], chars=chars)
     if script.get("_timing"):
         return lines
-    emotion_to({}, t + 0.3)  # back to the rest face
-    mood_from({}, 0.0, t + 0.3)
-    duration = max(t + END_REST + 0.3, script.get("until", 0.0))  # (a chat: as long as the other avatar's)
+    # back to the rest face (once a gesture's effects on the face are gone: the lids came down over dizzy spirals)
+    rest_at = max([t + 0.3] + [b + EASE_IN for _, b in covered])
+    emotion_to({}, rest_at)
+    mood_from({}, 0.0, rest_at)
+    duration = max(t + END_REST + 0.3, rest_at + END_REST, script.get("until", 0.0))  # (a chat: as long as the
+    # other avatar's)
     if gestures:  # a gesture plays to its end, back at rest
         last_start, last = gestures[-1]
         duration = max(duration, last_start + EXPRESSIONS_MOTION(last).frames / FPS + 0.3)
@@ -1247,7 +1275,8 @@ def perform(script):
     for at in sorted(onsets) + sorted(wanted):
         if any(abs(at - p) < 0.8 for p in placed) or not 0.2 < at < duration - 0.3:
             continue
-        if any(accent.value("wink", at + dt) > 0.01 for dt in (0.0, 0.1, 0.2)):
+        if any(accent.value("wink", at + dt) > 0.01 for dt in (0.0, 0.1, 0.2)) or \
+                any(a - 0.3 < at < b for a, b in covered):
             continue
         placed.append(at)
     for at in placed:

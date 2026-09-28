@@ -42,6 +42,17 @@ def test_a_motion_with_a_gesture_or_a_look_tags_the_line():
     assert [g for _, g in perf.gestures] == ["dizzy"]
 
 
+def test_nothing_felt_is_a_mild_calm_face_a_question_curious():
+    """No feeling and no motion: a mild calm face, not the actor's word rules ("좋아" found joy the model had not)."""
+    assert {k: v for k, v in cc.to_line("me", "좋아하는 음식이 뭐야?", label()).items() if k != "text"} == {
+        "who": "me", "emotion": "curious", "intensity": cc.PLAIN_LEVEL}
+    assert cc.to_line("me", "오늘 비 온대", label())["emotion"] == "calm"
+
+
+def test_dizzy_is_its_own_face():
+    assert cc.to_line("me", "머리가 핑 돌아", label(motion="dizzy"))["emotion"] == "dizzy"
+
+
 def test_a_filtered_message_is_not_acted():
     assert cc.to_line("other", "...", label("anger", 2, "angry", "profanity", 2)).get("blocked")
 

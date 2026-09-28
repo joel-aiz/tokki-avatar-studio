@@ -33,7 +33,7 @@ MOTION_ACTS = {"laugh": ("laugh", None), "angry": ("angry", None), "cry": ("sad"
                "wave": ("joy", "손흔들기"), "tired": ("tired", None), "nervous": ("worry", None),
                "scared": ("fear", None), "surprised": ("surprise", None), "thinking": ("think", None),
                "shy": ("shy", None), "in_love": ("love", None), "bored": ("bored", None),
-               "dizzy": ("tired", "어지러움")}
+               "dizzy": ("dizzy", None)}  # (its spinning eyes and stars: the dizzy gesture, acting GESTURE_FEELINGS)
 # emotion -> the speaker's expression when the motion is none
 EMOTION_ACTS = {"love": "love", "like": "calm", "joy": "joy", "surprise": "surprise", "skull": "laugh",
                 "anger": "angry", "sadness": "sad"}
@@ -44,6 +44,7 @@ LEVELS = {0: 0.7, 1: 0.4, 2: 0.7, 3: 1.0}  # intensity 0-3 -> the actor's 0..1 (
 # a motion's own intensity (no emotion said) where not LEVELS[0]: a greeting is glad, not beaming (a calm smile
 # half way to joy: acting.ladder; calm alone read flat on "와! 반가워")
 MOTION_LEVELS = {"wave": 0.6}
+PLAIN_LEVEL = 0.4  # a message with no feeling and no motion
 MOTION_SHARE = 0.7  # the motion's share of the face when the emotion says another feeling
 
 _cache = {}
@@ -90,6 +91,10 @@ def to_line(who, text, label):
         level = max(level, own)                                                  # one makes it strong)
     elif act or felt:
         line["emotion"] = act or felt
+    else:  # nothing felt, no motion: a mild calm face (a question: curious), not the actor's word rules, which
+        # found feelings the model had not ("좋아하는 음식이 뭐야?": glad)
+        line["emotion"] = "curious" if text.rstrip().endswith("?") else "calm"
+        level = PLAIN_LEVEL
     if "emotion" in line:
         line["intensity"] = level
     if tag:

@@ -970,6 +970,43 @@ def test_a_chat_listener_looks_at_the_speaker_and_takes_it_in():
     assert worry(heard["ends"][-1] + 0.1) > worry(heard["t0"] + 0.8) + 0.2
 
 
+@pytest.mark.parametrize("heard, caught", [("[피곤함] 너무 졸려.", "tired"), ("[지루함] 아 심심해.", "bored"),
+                                           ("[어지러움] 머리가 핑 돌아.", "dizzy"), ("[화남] 진짜 짜증나!", "angry")])
+def test_a_listener_worries_over_a_state_it_does_not_catch(heard, caught):
+    """Sleepy, bored, dizzy or angry talk: the listener looks concerned, not sleepy, bored, dizzy or angry itself."""
+    perf = acting.perform({"lines": [{"speaker": "user", "text": heard}, {"speaker": "bot", "text": "그랬구나."}]})
+    at = (perf.beats[0].start + perf.beats[0].end) / 2 + 0.2
+    assert perf.layers["emotion"].value(f"expr:{caught}", at) < 0.01
+    assert perf.layers["emotion"].value("expr:worry", at) > 0.1
+
+
+def test_a_listener_takes_a_glad_mix_whole():
+    """A laugh and joy heard together are both glad: added up, not one of them lost."""
+    mixed = acting.perform({"lines": [{"speaker": "user", "text": "나 합격했어!",
+                                       "emotion": {"laugh": 0.7, "joy": 0.3}, "intensity": 0.7}]})
+    whole = acting.perform({"lines": [{"speaker": "user", "text": "나 합격했어!", "emotion": "joy", "intensity": 0.7}]})
+    at = (mixed.beats[0].start + mixed.beats[0].end) / 2 + 0.2
+    for ch in ("expr:joy", "expr:calm"):  # (mild, the listener's: mostly the calm smile, ladder)
+        assert mixed.layers["emotion"].value(ch, at) > 0.01
+        assert mixed.layers["emotion"].value(ch, at) == pytest.approx(whole.layers["emotion"].value(ch, at))
+
+
+def test_dizzy_spins_its_eyes_the_pupils_hidden_meanwhile():
+    """어지러움: its own face (round eyes, worried brows, a wobbly mouth) and the dizzy gesture, whose spirals and
+    stars turn where the pupils were; the pupils hide frame for frame with the spirals and are back after."""
+    motion, perf = acting.performance_motion({"lines": [{"speaker": "bot", "text": "[어지러움] 머리가 빙빙 돌아…"}]})
+    assert [g for _, g in perf.gestures] == ["dizzy"]
+    start = perf.gestures[0][0]
+    fps = acting.FPS
+    during = int((start + 1.5) * fps)
+    assert motion.opacity["spiral_L"].value(during) == 100 and motion.opacity["eye_pupil"].value(during) == 0
+    assert "spiral_L" in motion.bones and "star_a" in motion.bones
+    assert motion.opacity["eye_pupil"].value(motion.frames) == 100
+    shown = [motion.opacity["spiral_L"].value(k) > 50 for k in range(motion.frames + 1)]
+    hidden = [motion.opacity["eye_pupil"].value(k) < 50 for k in range(motion.frames + 1)]
+    assert shown == hidden  # never an eye with neither
+
+
 def test_a_faster_chat_says_the_words_sooner():
     slow = acting.perform(acting.chat_script({**CHAT, "rate": 7}, "me"))
     fast = acting.perform(acting.chat_script({**CHAT, "rate": 14}, "me"))

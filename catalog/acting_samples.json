@@ -99,6 +99,7 @@
     {"speaker": "bot", "text": "[시무룩] 흥, 몰라."},
     {"speaker": "bot", "text": "[피곤함] 너무 피곤해."},
     {"speaker": "bot", "text": "[지루함] 지루하다."},
+    {"speaker": "bot", "text": "[어지러움] 머리가 빙빙 돌아…"},
     {"speaker": "bot", "text": "[뿌듯함] 내가 해냈어!"}
    ]}
  ]
