@@ -30,7 +30,7 @@ from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sorry_drop_part, sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part,
                        thanks_heart_part, welling_part,
-                       wink_arc_part, zigzag_part, zzz_part)
+                       wink_arc_part, wink_star_part, zigzag_part, zzz_part)
 from morph import MouthShape, points_d, split_ear, mouth_bend_target, mouth_shape_target, scale_each_target, \
     side_target, tongue_d, tongue_out_points
 from raster import part_mask, row_runs
@@ -53,7 +53,8 @@ TURN_BONES = {"nose": "nose", "earL": "ears", "earR": "ears", "back_hair": "back
 FEATURE_LAYERS = {"faceitem", "beard"}  # layerKeys: glasses sit on the eyes, beards around the mouth
 # effects around the head, not on the face: they stay with the head as the features turn
 HEAD_EFFECTS = {"exclaim", "zzz", "zigzag", "tension", "anger", "question", "sparkle", "swirl", "star_a",
-                "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade", "sorry_drop"}
+                "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade", "sorry_drop",
+                "wink_star"}
 BODY_EFFECTS = {"thanks_heart"}  # effects on the body (over the hand on the chest): on root, not moving with the head
 MOUTH_PART = "mouth"     # own bone + morph targets; drawn teeth ride its bone as the upper teeth (no morph)
 CHEEK_PART = "facedeco"  # blush; own bone so it can rise with a smile
@@ -1084,6 +1085,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         orbit = ((head_box[0] + head_box[2]) / 2, head_box[1] + 0.6 * r)  # dizzy stars circle the head top
         marks = [exclaim_part(canvas, eye["z"], corner, r), zzz_part(canvas, eye["z"], corner, r),
                  zigzag_part(canvas, eye["z"], corner, r), tension_part(canvas, eye["z"], corner, r),
+                 wink_star_part(eye, canvas),
                  anger_part(canvas, eye["z"], corner, r), question_part(canvas, eye["z"], corner, r),
                  sorry_drop_part(canvas, eye["z"], corner, r),
                  sparkle_part(canvas, eye["z"], corner, r), swirl_part(canvas, eye["z"], corner, r),

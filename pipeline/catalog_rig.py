@@ -85,7 +85,8 @@ EFFECT_BANDS = {
     **{n: 811 for n in ("tear_l1", "tear_l2", "tear_r1", "tear_r2",
                         "heart_eyes", "heart_echo1", "heart_echo2")},  # in front of the glasses
     **{n: 1000 for n in ("sweat", "sweat_drops", "cold_sweat", "exclaim", "zzz", "zigzag", "tension",
-                         "anger", "question", "sparkle", "swirl", "star_a", "star_b", "sigh", "sorry_drop", "thanks_heart")},  # frontmost
+                         "anger", "question", "sparkle", "swirl", "star_a", "star_b", "sigh", "sorry_drop", "thanks_heart",
+                         "wink_star")},  # frontmost
     # confetti: the pieces at the sides frontmost, the ones over the middle behind everything
     **{f"confetti{i:02d}": 1000 if confetti_layout(i)[4] else -1 for i in range(CONFETTI_COUNT)},
 }

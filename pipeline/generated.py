@@ -1127,6 +1127,17 @@ def sparkle_part(canvas, z, corner, r):
     return _mark_part("sparkle", canvas, z, markup, c)
 
 
+def wink_star_part(eye, canvas, index=-1):
+    """A small yellow star by the outer corner of the winking eye (screen right by default); the wink pops it
+    out there and flings it off outward. Pivot at its center."""
+    (cx, cy), r = eye_circles(eye)[index]
+    c = (eye["x"] + cx + 1.5 * r, eye["y"] + cy - 0.8 * r)
+    d = _star_d(*c, 0.7 * r)
+    markup = f'<path d="{d}" fill="{STAR_YELLOW}" stroke="{STAR_YELLOW}" stroke-width="{0.14 * r:.2f}" ' \
+             f'stroke-linejoin="round"/>'
+    return _mark_part("wink_star", canvas, eye["z"], markup, c)
+
+
 def orbit_star_part(pid, canvas, z, center, r):
     """A small yellow star drawn at `center` (the orbit center over the head);
     the motion moves it around its orbit. Pivot at the center."""

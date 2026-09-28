@@ -840,6 +840,21 @@ def test_a_bow_lifts_the_ears_bottom_keeping_their_top_where_the_hair_meets_it()
     assert abs(ears["translate"][1] - half * (s - 1)) < 1e-6 and ears["translate"][1] + half * (s - 1) >= most - 1e-6
 
 
+def test_the_wink_flings_a_star_off_its_eye():
+    """The wink's star pops out by the shut eye and flies off outward (screen right) and up, gone well before the
+    wink ends and back in place, hidden, at the end (the sparkle beside the head was the expect's too)."""
+    import motions
+    wink = motions.wink()
+    assert "sparkle" not in wink.opacity
+    alpha = lambda m, part, f: float(m.opacity[part].value(f))
+    star = wink.bones["wink_star"]
+    out = [f for f in range(wink.frames + 1) if alpha(wink, "wink_star", f) > 0]
+    assert out[0] >= 5 and out[-1] < 40  # with the eye shutting (on = 6), out for a moment only
+    dx, dy = star.translate.value(out[-1])
+    assert dx > 0 > dy
+    assert list(star.translate.value(wink.frames)) == [0, 0] and alpha(wink, "wink_star", wink.frames) == 0
+
+
 def test_the_face_looks_nine_ways_the_head_following_part_of_the_way():
     """look_at: the eyes all the way, the head (head_turn, head_pitch) part of it; head_pitch moves the face down
     in its outline (up with the chin up) and the ears the other way, as the nod's pitch does."""

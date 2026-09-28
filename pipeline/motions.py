@@ -842,9 +842,28 @@ def envelope(on, off, ramp=8):
     return env
 
 
+WINK_FLING = (14.0, -9.0)  # px the wink's star flies off outward (screen right) and up from the eye's corner
+WINK_STAR_LIFE = 18       # frames it is out, from the eye shutting
+FLING = (0.2, 0.6, 0.4, 1.0)  # off fast, slowing down
+
+
+def wink_star(m, at, frames):
+    """The wink's star (generated.wink_star_part): pops out by the eye's outer corner as it shuts at `at`, flies off
+    outward and up, slowing, turning a little, and shrinks away; back in place, hidden, for the rest pose."""
+    gone = at + WINK_STAR_LIFE
+    m.opacity["wink_star"] = show(at, gone, frames)
+    m.bones["wink_star"] = BoneMotion(
+        scale=Track([(0, [20, 20]), (at, [20, 20]), (at + 3, [125, 125]), (at + 6, [100, 100]),
+                     (gone - 6, [100, 100]), (gone, [20, 20]), (frames, [20, 20])],
+                    [LINEAR, EASE, EASE, LINEAR, EASE, LINEAR]),
+        translate=Track([(0, [0, 0]), (at, [0, 0]), (gone, list(WINK_FLING)), (gone + 1, [0, 0]), (frames, [0, 0])],
+                        [LINEAR, FLING, LINEAR, LINEAR]),
+        rotate=Track([(0, 0), (at, 0), (gone, 25), (gone + 1, 0), (frames, 0)], [LINEAR, FLING, LINEAR, LINEAR]))
+
+
 def wink(fps=30, frames=60):
-    """2 s (reference "wink"): the screen-right eye shuts into a "^" over a grin,
-    a star twinkles beside the head, the head tilts toward the wink, cheeks lift."""
+    """2 s (reference "wink"): the screen-right eye shuts into a "^" over a grin, a small star pops out by it and
+    flies off (wink_star), the head tilts toward the wink, cheeks lift."""
     m = Motion("wink", fps, frames)
     on, off = 6, 46
     # the right eye shuts under a skin-colored lid (no eyelid shows), leaving the "^"
@@ -857,13 +876,7 @@ def wink(fps=30, frames=60):
     m.bones["head"] = BoneMotion(rotate=hold(on, off, frames, 6, 0))
     m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -3], [0, 0]),
                                    scale=hold(on, off, frames, [110, 110], [100, 100]))
-    m.opacity["sparkle"] = show(on + 2, off + 3, frames)
-    twinkle = [(0, [20, 20]), (on + 2, [20, 20]), (on + 5, [130, 130]), (on + 8, [100, 100])]
-    twinkle += [(t, [75, 75] if i % 2 == 0 else [105, 105]) for i, t in enumerate(range(on + 14, off - 2, 6))]
-    twinkle += [(off, [100, 100]), (off + 4, [20, 20]), (frames, [20, 20])]
-    m.bones["sparkle"] = BoneMotion(scale=Track(twinkle),
-                                    rotate=Track([(0, 0), (on + 2, 0), (off + 3, 72), (off + 4, 0), (frames, 0)],
-                                                 [LINEAR] * 4))
+    wink_star(m, on, frames)
     m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [101, 98.5]), (on + 5, [100, 100.5]),
                                               (on + 9, [100, 100]), (frames, [100, 100])]))
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (10, 8), (20, -5), (30, 8), (40, -5), (frames, 0)]))
