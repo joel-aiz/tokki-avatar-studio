@@ -1014,7 +1014,7 @@ def thanks_heart_part(canvas, z, at, toward, size):
     return _mark_part("thanks_heart", canvas, z, markup, c)
 
 
-BEAT_GLOW = ((1.0, 0.16), (0.78, 0.2), (0.56, 0.24), (0.34, 0.28))  # (radius, opacity) of the stacked discs
+BEAT_GLOW = ((1.0, 0.24), (0.78, 0.3), (0.56, 0.36), (0.34, 0.42))  # (size, opacity) of the stacked hearts
 
 
 def heartbeat_part(canvas, z, torso_x, torso_half, top, bottom):
