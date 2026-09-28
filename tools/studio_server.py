@@ -38,6 +38,11 @@ API (JSON)
                               "voice": {"words": [{"start", "end"}], "levels": {"fps", "values"}} (a TTS: acting.voice_plan)
                               -> {"lottie", "beats", "lines", "duration", "missing"}: the script acted by the avatar
                               (pipeline/acting.py), made on the spot; the items need their static fragments
+  POST /api/chat              {"me": selection, "other": selection, "messages": [{"who": "me"|"other", "text"}],
+                               "rate"?: syllables a second} -> both avatars acting the chat, one saying a message
+                              while the other listens: {"me": {"lottie", "missing"}, "other": {...}, "duration",
+                              "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}; messages classified
+                              by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules
 """
 import argparse
 import errno
@@ -224,6 +229,70 @@ def perform(body):
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
             "beats": [vars(b) for b in perf.beats], "lines": perf.lines,
             "emotions": acting.LABELS}
+
+
+CHAT_RATES = (5.0, 20.0)  # syllables a second a chat may be said at
+
+
+def clean_selection(selection, name):
+    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
+                                                  for k, v in selection.items()):
+        raise ValueError(f"{name} must be {{slot: item id or null}}")
+    return selection
+
+
+def clean_chat(body):
+    """({"me": selection, "other": selection}, [(who, text)], rate) of a POST /api/chat body; ValueError if not one."""
+    if not isinstance(body, dict):
+        raise ValueError("a JSON object")
+    avatars = {who: clean_selection(body.get(who), who) for who in ("me", "other")}
+    messages = body.get("messages")
+    if not isinstance(messages, list) or not 0 < len(messages) <= MAX_LINES:
+        raise ValueError(f"messages: 1 to {MAX_LINES}")
+    clean = []
+    for m in messages:
+        if not isinstance(m, dict) or m.get("who") not in ("me", "other") or not isinstance(m.get("text"), str):
+            raise ValueError('each message: {"who": "me" | "other", "text": "..."}')
+        clean.append((m["who"], m["text"][:MAX_TEXT]))
+    rate = body.get("rate")
+    rate = max(CHAT_RATES[0], min(CHAT_RATES[1], float(rate))) if isinstance(rate, (int, float)) \
+        and not isinstance(rate, bool) else None
+    return avatars, clean, rate
+
+
+def chat(body):
+    """Both avatars of a chat acting it (acting.chat_motions): {"me": {"lottie", "missing"}, "other": {...},
+    "duration", "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}. Each message is classified
+    first (chat_classify: the on-device model at CHAT_LLM_URL, else the actor's rules); a message the filter holds
+    back is shown, not acted."""
+    import acting
+    import chat_classify
+    avatars, messages, rate = clean_chat(body)
+    labels = [chat_classify.classify_message(text) for _, text in messages]
+    lines = [chat_classify.to_line(who, text, label) for (who, text), label in zip(messages, labels)]
+    acted = [n for n, line in enumerate(lines) if not line.get("blocked")]
+    script = {"lines": [lines[n] for n in acted], "rate": rate}
+    catalog = Catalog()
+    for selection in avatars.values():
+        ensure_face(catalog, selection)
+    out = {}
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        mtypes = {who: motion_types.type_of_selection(catalog, sel)[0] for who, sel in avatars.items()}
+        motions = acting.chat_motions(script, motion_types=mtypes) if acted else {}
+        for who, (motion, perf) in motions.items():
+            lottie, missing = catalog_rig.live_compose(catalog, avatars[who], motion, acting_state["head_box"],
+                                                       acting_state["rigs"])
+            out[who] = {"lottie": lottie, "missing": missing}
+            out["duration"] = perf.duration
+            timed = {acted[line["line"]]: line for line in perf.lines}
+    said = []
+    for n, ((who, text), label) in enumerate(zip(messages, labels)):
+        line = timed.get(n, {}) if acted else {}
+        said.append({"who": who, "text": line.get("text", text.strip()), "blocked": bool(lines[n].get("blocked")),
+                     "label": label, **{k: line[k] for k in ("t0", "t1", "chars") if k in line}})
+    return {**out, "lines": said}
 
 
 # ---------------------------------------------------------------- motion types (special items)
@@ -546,7 +615,7 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/api/jobs", "/api/acting", "/api/checks", "/api/check-runs"):
+        if self.path not in ("/api/jobs", "/api/acting", "/api/chat", "/api/checks", "/api/check-runs"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
@@ -569,9 +638,10 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
             return self.send_json(summary(new_job([], None, False, label, "check", check)), HTTPStatus.ACCEPTED)
-        if self.path == "/api/acting":
+        if self.path in ("/api/acting", "/api/chat"):
             try:
-                return self.send_json(perform(json.loads(self.rfile.read(length))))
+                act = perform if self.path == "/api/acting" else chat
+                return self.send_json(act(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
             except Exception as e:  # noqa: BLE001 - the studio shows it

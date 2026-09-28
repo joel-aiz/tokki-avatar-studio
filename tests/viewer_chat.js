@@ -1,0 +1,34 @@
+// Open the studio's 채팅방 tab, send a message from each side and read what plays.
+// usage: node tests/viewer_chat.js <viewer url> <selection json> [screenshot path]
+const puppeteer = require('../tools/node_modules/puppeteer-core');
+
+(async () => {
+  const [url, selection, shot] = process.argv.slice(2);
+  const hash = Buffer.from(selection).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const browser = await puppeteer.launch({
+    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1200, height: 1000 });
+    await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
+    await page.click('#modes button[data-mode="chat"]');
+    const send = async (who, text, n) => {
+      await page.type(`#chat-input-${who}`, text);
+      await page.click(`#chat-form-${who} button[type="submit"]`);
+      await page.waitForFunction((k) => (window.studioChatReady || 0) >= k || /못했/.test(document.getElementById('chat-msg').textContent),
+                                 { timeout: 300000 }, n);
+    };
+    await send('other', '안녕! 오늘 뭐 했어?', 1);
+    await send('me', '시험 끝났어 ㅋㅋ 너무 신나!', 2);
+    const msg = await page.$eval('#chat-msg', (e) => e.textContent);
+    const early = await page.evaluate(() => window.studioChat || null);
+    await new Promise((r) => setTimeout(r, 1500));
+    const later = await page.evaluate(() => window.studioChat || null);
+    const bubbles = await page.$$eval('#chat-log li', (lis) => lis.map((li) => [li.className, li.querySelector('.bubble').textContent]));
+    const players = await page.$$eval('.chat-stage .frame', (fs) => fs.map((f) => f.querySelectorAll('svg').length));
+    if (shot) await page.screenshot({ path: shot });
+    process.stdout.write(JSON.stringify({ msg, early, later, bubbles, players }));
+  } finally {
+    await browser.close();
+  }
+})();

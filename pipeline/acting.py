@@ -568,8 +568,8 @@ class Performance:
     beats: list           # [Beat]
     gestures: list = field(default_factory=list)  # [(start s, motion name)]: body gestures (GESTURE_TAGS)
     # [{"speaker", "text" (tags out), "t0": s it starts, "cps": chars a second it streams in, or None: at once,
-    #   "t1": s the next line may start, "ends": [s each sentence is said by], "chars": [[index in text, s]]: the
-    #   characters said by then (a speech bubble colors them as they are said)}]
+    #   "line": its number in the script, "t1": s the next line may start, "ends": [s each sentence is said by],
+    #   "chars": [[n, s]]: the first n characters of the text said from s on (a speech bubble colors them)}]
     lines: list = field(default_factory=list)
     marks: list = field(default_factory=list)  # [(start s, mark name)]: comic marks (MARK_CLIPS)
     alive: list = field(default_factory=list)  # [(channel, amplitude, periods, phases, lifted)]: ALIVE drifts
@@ -1000,7 +1000,7 @@ def perform(script):
                 onset(felt, level, heard_until)
                 mood_from(felt, level, heard_until)
             beats.append(Beat("user", TAG.sub("", text).strip(), start, t, max(listen, key=listen.get), 0.5))
-            lines.append({"speaker": "user", "text": TAG.sub("", text).strip(), "t0": start, "cps": None,
+            lines.append({"speaker": "user", "text": TAG.sub("", text).strip(), "t0": start, "cps": None, "line": line_no,
                           **({k: span[k] for k in ("t1", "ends", "chars")} if span else {})})
             continue
 
@@ -1009,7 +1009,7 @@ def perform(script):
             continue
         clean = TAG.sub("", text)
         line_t0 = t  # a streamed answer starts arriving now (STREAM)
-        lines.append({"speaker": "bot", "text": clean.strip(), "t0": line_t0, "cps": cps})
+        lines.append({"speaker": "bot", "text": clean.strip(), "t0": line_t0, "cps": cps, "line": line_no})
         chars, found = [], 0  # Performance.lines "chars": a sentence's place in the line's text
         lead = len(clean) - len(clean.lstrip())
         syll_total = sum(len([c for c in s.text if jamo(c) or c.isalpha()]) for s in sentences)
@@ -1053,7 +1053,7 @@ def perform(script):
             at = clean.find(s.text, found)
             if at >= 0:  # each character said as its syllable starts; the end mark with the last
                 found = at + len(s.text)
-                chars += [[at - lead + i, round(syl[0], 3)] for i, syl in zip(syllable_chars(s.text), sylls)]
+                chars += [[at - lead + i + 1, round(syl[0], 3)] for i, syl in zip(syllable_chars(s.text), sylls)]
                 chars.append([found + len(s.end) - lead, round(s.stop, 3)])
             if came_on:  # with the face at its fullest
                 mark(s.emotion, s.intensity, t + 0.05, s.stop + 0.1)
@@ -1291,7 +1291,8 @@ def _motion(perf, name, fps, motion_type):
 
 # a chat: two avatars side by side, each saying its own lines ({"who": "me" | "other", "text", "emotion"?,
 # "intensity"?, "reaction"?}) and listening to the other's as it says them, on one timeline
-CHAT_SIDES = {"me": 1, "other": -1}  # me on the left, the other on the right: the side (gaze x) each looks to
+CHAT_SIDES = {"me": -1, "other": 1}  # me on the right as in a messenger, the other on the left: the side (gaze x)
+# each looks to
 CHAT_LOOK = 0.35  # how far the listener's eyes go to the other avatar
 
 

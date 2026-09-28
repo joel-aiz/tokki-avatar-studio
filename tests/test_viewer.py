@@ -122,6 +122,40 @@ def test_the_acting_tab_tries_another_face(server, tmp_path):
     assert "인상 3" in shown["current"]
 
 
+def test_the_chat_room_acts_both_avatars(server, tmp_path):
+    """채팅방: a message from each side; both avatars play, and the message being said fills its bubble as it
+    is said, from the start of the new message (the earlier one already said)."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat.js"), server, json.dumps(SELECTIONS["face2"]),
+                          str(tmp_path / "chat.png")], check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert "초 만에 만듦" in shown["msg"], shown["msg"]
+    assert [c.split()[0] for c, _ in shown["bubbles"]] == ["other", "me"]
+    assert all(n > 0 for n in shown["players"])
+    early, later = shown["early"], shown["later"]
+    assert early["said"][0] == early["lengths"][0]  # played on from the new message: the first is said
+    assert early["said"][1] < later["said"][1] <= later["lengths"][1]
+
+
+def test_the_chat_api_classifies_and_times_both_avatars(server):
+    """POST api/chat: each message labelled (the actor's rules here: no model), both avatars' Lottie, one timeline."""
+    base = server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face3"], "rate": 10,
+            "messages": [{"who": "me", "text": "안녕!"}, {"who": "other", "text": "반가워 ㅋㅋ"}]}
+    req = urllib.request.Request(f"{base}/api/chat", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as res:
+        got = json.loads(res.read())
+    assert got["me"]["lottie"] and got["other"]["lottie"]
+    assert got["me"]["lottie"]["op"] == got["other"]["lottie"]["op"]
+    assert [(l["who"], l["label"]["source"]) for l in got["lines"]] == [("me", "rule"), ("other", "rule")]
+    assert got["lines"][0]["t1"] <= got["lines"][1]["t0"] + 1e-9
+    bad = urllib.request.Request(f"{base}/api/chat", data=b'{"me": {}, "other": {}, "messages": []}',
+                                 headers={"Content-Type": "application/json"})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(bad)
+    assert e.value.code == 400
+
+
 def test_the_page_and_its_data_are_never_cached(server):
     """A new sample dialogue shows on the next visit: the page and its JSON come with no-store (a browser
     kept the old sample list without it)."""

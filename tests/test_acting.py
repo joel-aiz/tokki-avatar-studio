@@ -937,13 +937,14 @@ def test_both_avatars_of_a_chat_keep_one_timeline():
 
 
 def test_a_chat_line_colors_its_characters_as_they_are_said():
-    """Performance.lines "chars": the characters said by each time, in order, ending with the line's end mark."""
+    """Performance.lines "chars": how many characters are said from each time on, growing, ending with the whole
+    line (its end mark with the last syllable)."""
     line = acting.chat_motions(CHAT)["me"][1].lines[2]
-    at = [c[0] for c in line["chars"]]
+    counts = [c[0] for c in line["chars"]]
     times = [c[1] for c in line["chars"]]
-    assert at == sorted(at) and times == sorted(times)
-    assert at[-1] == len(line["text"]) and times[-1] == round(line["ends"][-1], 3)
-    assert line["text"][at[0]] == "헐"
+    assert counts == sorted(counts) and times == sorted(times)
+    assert counts[-1] == len(line["text"]) and times[-1] == round(line["ends"][-1], 3)
+    assert line["text"][:counts[0]] == "헐" and times[0] >= line["t0"] - 0.001  # (times to the ms)
 
 
 def test_a_chat_goes_on_without_changing_what_was_acted():
@@ -961,8 +962,8 @@ def test_a_chat_listener_looks_at_the_speaker_and_takes_it_in():
     """The listener's eyes go to the other avatar's side while it speaks, and its reaction comes on as it ends."""
     motions = acting.chat_motions(CHAT)
     other = motions["other"][1]
-    line = other.lines[0]  # me speaking: the other avatar (on the right) looks left
-    assert other.layers["look"].value("gaze_x", (line["t0"] + line["ends"][-1]) / 2) < -0.3
+    line = other.lines[0]  # me speaking: the other avatar (on the left) looks right, at me
+    assert other.layers["look"].value("gaze_x", (line["t0"] + line["ends"][-1]) / 2) > 0.3
     me = motions["me"][1]
     heard = me.lines[1]
     worry = lambda t: me.layers["emotion"].value("expr:worry", t)
