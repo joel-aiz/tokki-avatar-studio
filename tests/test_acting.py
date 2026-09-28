@@ -912,3 +912,64 @@ def test_quick_syllables_share_a_beat_and_lips_always_close():
     beats = acting.mouth_beats(sylls)
     assert all(b[1] - b[0] >= acting.MOUTH_BEAT - 1e-9 for b in beats[:-2])  # 16 a second: two to a beat
     assert beats[-1][4] and beats[-1][5]  # 밥: its own beat, lips shut at both ends
+
+
+CHAT = {"lines": [{"who": "me", "text": "안녕! 오늘 뭐 했어?"},
+                  {"who": "other", "text": "시험 망쳤어 ㅠㅠ 너무 속상해.", "emotion": "sad", "intensity": 0.7,
+                   "reaction": {"emotion": "worry", "intensity": 0.7}},
+                  {"who": "me", "text": "헐 진짜? 괜찮아, 다음엔 잘 될 거야 ㅋㅋ", "emotion": {"surprise": 0.7, "laugh": 0.3}},
+                  {"who": "other", "text": "[생각] 음… 그럴까? 고마워."}],
+        "rate": 10}
+
+
+def test_both_avatars_of_a_chat_keep_one_timeline():
+    """A chat: each avatar says its lines and listens to the other's while it says them: the same times on
+    both sides, and as long as each other."""
+    motions = acting.chat_motions(CHAT)
+    me, other = (motions[who][1] for who in ("me", "other"))
+    assert me.duration == other.duration
+    assert [l["speaker"] for l in me.lines] == ["bot", "user", "bot", "user"]
+    assert [l["speaker"] for l in other.lines] == ["user", "bot", "user", "bot"]
+    for a, b in zip(me.lines, other.lines):
+        assert (a["t0"], a["t1"], a["ends"], a["chars"]) == (b["t0"], b["t1"], b["ends"], b["chars"])
+    for a, b in zip(me.lines, me.lines[1:]):
+        assert a["t1"] <= b["t0"] + 1e-9
+
+
+def test_a_chat_line_colors_its_characters_as_they_are_said():
+    """Performance.lines "chars": the characters said by each time, in order, ending with the line's end mark."""
+    line = acting.chat_motions(CHAT)["me"][1].lines[2]
+    at = [c[0] for c in line["chars"]]
+    times = [c[1] for c in line["chars"]]
+    assert at == sorted(at) and times == sorted(times)
+    assert at[-1] == len(line["text"]) and times[-1] == round(line["ends"][-1], 3)
+    assert line["text"][at[0]] == "헐"
+
+
+def test_a_chat_goes_on_without_changing_what_was_acted():
+    """A message more leaves both avatars' acting of the earlier ones as it was."""
+    short = {**CHAT, "lines": CHAT["lines"][:3]}
+    for who in ("me", "other"):
+        a, b = acting.perform(acting.chat_script(short, who)), acting.perform(acting.chat_script(CHAT, who))
+        until = b.lines[3]["t0"] - acting.EASE_IN - 0.5
+        for t in [k / 10 for k in range(int(until * 10))]:
+            pa, pb = a.pose(t), b.pose(t)
+            assert all(abs(pa.get(ch, 0.0) - pb.get(ch, 0.0)) < 1e-6 for ch in set(pa) | set(pb)), (who, t)
+
+
+def test_a_chat_listener_looks_at_the_speaker_and_takes_it_in():
+    """The listener's eyes go to the other avatar's side while it speaks, and its reaction comes on as it ends."""
+    motions = acting.chat_motions(CHAT)
+    other = motions["other"][1]
+    line = other.lines[0]  # me speaking: the other avatar (on the right) looks left
+    assert other.layers["look"].value("gaze_x", (line["t0"] + line["ends"][-1]) / 2) < -0.3
+    me = motions["me"][1]
+    heard = me.lines[1]
+    worry = lambda t: me.layers["emotion"].value("expr:worry", t)
+    assert worry(heard["ends"][-1] + 0.1) > worry(heard["t0"] + 0.8) + 0.2
+
+
+def test_a_faster_chat_says_the_words_sooner():
+    slow = acting.perform(acting.chat_script({**CHAT, "rate": 7}, "me"))
+    fast = acting.perform(acting.chat_script({**CHAT, "rate": 14}, "me"))
+    assert fast.lines[-1]["t1"] < slow.lines[-1]["t1"] - 1.0

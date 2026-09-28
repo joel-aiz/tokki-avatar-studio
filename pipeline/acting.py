@@ -214,7 +214,9 @@ def parse_line(text, emotion=None, intensity=None):
     """[Sentence] of a line: split at . ? ! … ~ and line breaks; tags taken out.
     A tag sets the emotion of its sentence and after, until the next emotion tag."""
     out, current_tags = [], []
-    forced = ({emotion: 1.0}, intensity if intensity is not None else 0.7) if emotion else None
+    mix = emotion if isinstance(emotion, dict) else {emotion: 1.0}  # a mix: {name: weight} (a chat's classifier)
+    total = sum(mix.values())
+    forced = ({e: w / total for e, w in mix.items()}, intensity if intensity is not None else 0.7) if emotion else None
     # tags first (a "." inside "[슬픔 0.5]" does not end a sentence): each piece carries the tags before it
     pieces, pending = [], []
     for k, chunk in enumerate(TAG.split(text)):
@@ -244,6 +246,12 @@ def parse_line(text, emotion=None, intensity=None):
     if out:  # tags after the last words ("비밀이야. [윙크]") go with the last sentence
         out[-1].tags += current_tags + [t for t in pending if t.replace(":", " ").split()[0] not in TAG_EMOTIONS]
     return out
+
+
+def syllable_chars(text):
+    """Indices of the characters syllable_mouths gives a syllable, in its order."""
+    laughed = laugh_chars(text)
+    return [i for i, ch in enumerate(text) if ch not in "," and (i in laughed or jamo(ch) or ch.lower() in LATIN_MOUTH)]
 
 
 def laugh_chars(text):
@@ -559,7 +567,9 @@ class Performance:
     layers: dict          # layer name -> Curves
     beats: list           # [Beat]
     gestures: list = field(default_factory=list)  # [(start s, motion name)]: body gestures (GESTURE_TAGS)
-    # [{"speaker", "text" (tags out), "t0": s it starts, "cps": chars a second it streams in, or None: at once}]
+    # [{"speaker", "text" (tags out), "t0": s it starts, "cps": chars a second it streams in, or None: at once,
+    #   "t1": s the next line may start, "ends": [s each sentence is said by], "chars": [[index in text, s]]: the
+    #   characters said by then (a speech bubble colors them as they are said)}]
     lines: list = field(default_factory=list)
     marks: list = field(default_factory=list)  # [(start s, mark name)]: comic marks (MARK_CLIPS)
     alive: list = field(default_factory=list)  # [(channel, amplitude, periods, phases, lifted)]: ALIVE drifts
@@ -873,8 +883,11 @@ def perform(script):
     lines = []     # Performance.lines
     marks = []     # [(start s, mark name)]: Performance.marks
     cps = (script.get("stream") or {}).get("cps")  # the answer streams in, this many chars a second
+    rate = script.get("rate")  # syllables a second the character speaks at (a chat's pace); else SYLLABLE's
+    syllable = 1 / rate if rate else SYLLABLE
+    me = script.get("me")  # a chat (CHAT_*): whose avatar acts; it listens to the others as they say their lines
     beats = []
-    t = START_REST
+    t, first_no = script.get("_from", (START_REST, 0))  # speak_span: one line, from where it starts
     targets = []  # [(time, emotion pose)]: laid out as curves once all times are known
     moods = [(0.0, BEHAVIORS["neutral"])]  # [(from time, Behavior)]: how the eyes and the head move then
     gaze_shifts = []  # times the gaze moves a lot (a blink goes with them)
@@ -939,13 +952,17 @@ def perform(script):
             gaze.pulse(ch, at, [(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)])
         gaze_shifts.extend([at + 0.1, at + hold + 0.15])
 
-    for line_no, line in enumerate(script.get("lines", [])):
-        speaker = line.get("speaker", "bot")
+    for line_no, line in enumerate(script.get("lines", []), first_no):
+        speaker = line.get("speaker", "bot") if me is None else "bot" if line.get("who") == me else "user"
         text = line.get("text", "")
         rng = random.Random(seed_of(f"{line_no}:{speaker}:{text}"))
         if speaker != "bot":  # listening: eyes on the speaker, a soft attentive look, nods at the phrase ends
-            sentences = parse_line(text)
-            start = t
+            # in a chat, over the times the other avatar says the line (its own acting times them the same)
+            span = speak_span(line, t, line_no, rate) if me is not None else None
+            if me is not None and not span:
+                continue
+            sentences = parse_line(text, line.get("emotion"), line.get("intensity"))
+            start = span["t0"] if span else t
             listen = {"calm": 1.0}
             if sentences:
                 mix, level = sentences[-1].emotion, sentences[-1].intensity
@@ -956,14 +973,35 @@ def perform(script):
                 emotion_to(blend(listen, 0.45 * level + 0.1), t + 0.3)
                 onset(listen, 0.45 * level + 0.1, t + 0.3)
             mood = mood_from(listen, 0.3, t)
-            for s in sentences:
-                _, end = syllable_mouths(s.text, t, READ_SYLLABLE)
-                t = end + 0.25
-                head.pulse("head_nod", t, [(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)])
-            t = max(t, start + 1.2) + 0.3
+            if span:  # a nod as each sentence is said
+                for end in span["ends"]:
+                    head.pulse("head_nod", end + 0.25, [(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)])
+                t = span["t1"]
+                heard_until = span["ends"][-1]
+            else:
+                for s in sentences:
+                    _, end = syllable_mouths(s.text, t, READ_SYLLABLE)
+                    t = end + 0.25
+                    head.pulse("head_nod", t, [(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)])
+                t = max(t, start + 1.2) + 0.3
+                heard_until = t - 0.3
             head.pulse("head_tilt", start, [(0.0, 0.0), (0.6, 0.25), (t - start, 0.25), (t - start + 0.6, 0.0)])
+            toward = script.get("toward")  # a chat: the eyes on the other avatar while it speaks (its side, gaze x)
+            if span and toward:
+                look.pulse("gaze_x", start, [(0.0, 0.0), (0.3, toward), (heard_until - start, toward),
+                                             (heard_until - start + 0.3, 0.0)])
+                gaze_shifts.extend([start + 0.1, heard_until + 0.15])
+            reaction = line.get("reaction")  # a chat: how the listener takes what it heard, as it ends (CHAT_REACTIONS)
+            if reaction and sentences:
+                felt = reaction["emotion"] if isinstance(reaction["emotion"], dict) else {reaction["emotion"]: 1.0}
+                level = reaction.get("intensity", 0.7)
+                listen = felt
+                emotion_to(blend(felt, level), heard_until)
+                onset(felt, level, heard_until)
+                mood_from(felt, level, heard_until)
             beats.append(Beat("user", TAG.sub("", text).strip(), start, t, max(listen, key=listen.get), 0.5))
-            lines.append({"speaker": "user", "text": TAG.sub("", text).strip(), "t0": start, "cps": None})
+            lines.append({"speaker": "user", "text": TAG.sub("", text).strip(), "t0": start, "cps": None,
+                          **({k: span[k] for k in ("t1", "ends", "chars")} if span else {})})
             continue
 
         sentences = parse_line(text, line.get("emotion"), line.get("intensity"))
@@ -972,6 +1010,8 @@ def perform(script):
         clean = TAG.sub("", text)
         line_t0 = t  # a streamed answer starts arriving now (STREAM)
         lines.append({"speaker": "bot", "text": clean.strip(), "t0": line_t0, "cps": cps})
+        chars, found = [], 0  # Performance.lines "chars": a sentence's place in the line's text
+        lead = len(clean) - len(clean.lstrip())
         syll_total = sum(len([c for c in s.text if jamo(c) or c.isalpha()]) for s in sentences)
         thoughtful = any("think" in s.emotion for s in sentences[:1]) or syll_total > 30
         first = behavior(sentences[0].emotion, sentences[0].intensity)
@@ -1008,8 +1048,13 @@ def perform(script):
                 sylls = [(voice_t0 + a, voice_t0 + b, pose, ss, se) for a, b, pose, ss, se in said[2]]
                 s.stop = voice_t0 + said[1]
             else:
-                sylls, s.stop = syllable_mouths(s.text, t, SYLLABLE / mood.speed)
+                sylls, s.stop = syllable_mouths(s.text, t, syllable / mood.speed)
             s.syllables = sylls
+            at = clean.find(s.text, found)
+            if at >= 0:  # each character said as its syllable starts; the end mark with the last
+                found = at + len(s.text)
+                chars += [[at - lead + i, round(syl[0], 3)] for i, syl in zip(syllable_chars(s.text), sylls)]
+                chars.append([found + len(s.end) - lead, round(s.stop, 3)])
             if came_on:  # with the face at its fullest
                 mark(s.emotion, s.intensity, t + 0.05, s.stop + 0.1)
             top = max(s.emotion, key=s.emotion.get)
@@ -1151,11 +1196,15 @@ def perform(script):
             said = max(b.end for b in beats if b.speaker == "bot") + 0.1
             m, _, f0, f1 = mark_clip(name)
             marks[-1] = (said, name)
-            t = max(t, said + 0.7 * (f1 - f0) / m.fps)
+            if me is None:  # (a chat goes on: whether a sigh pops hangs on the line before, which the other
+                t = max(t, said + 0.7 * (f1 - f0) / m.fps)  # avatar's acting does not know)
         t += 0.2
+        lines[-1].update(t1=t, ends=[s.stop for s in sentences], chars=chars)
+    if script.get("_timing"):
+        return lines
     emotion_to({}, t + 0.3)  # back to the rest face
     mood_from({}, 0.0, t + 0.3)
-    duration = t + END_REST + 0.3
+    duration = max(t + END_REST + 0.3, script.get("until", 0.0))  # (a chat: as long as the other avatar's)
     if gestures:  # a gesture plays to its end, back at rest
         last_start, last = gestures[-1]
         duration = max(duration, last_start + EXPRESSIONS_MOTION(last).frames / FPS + 0.3)
@@ -1230,7 +1279,41 @@ def perform(script):
 def performance_motion(script, name="acting", fps=FPS, motion_type="human"):
     """(Motion, Performance) of a script: every frame the pose the actor holds then, and the body's breath,
     lean and gestures (a special item's motion type: its versions of the gestures, no arms)."""
-    import motion_types
     perf = perform(script)
+    return _motion(perf, name, fps, motion_type), perf
+
+
+def _motion(perf, name, fps, motion_type):
+    import motion_types
     m = fc.pose_motion(perf.poses(fps), name=name, fps=fps, bodies=perf.bodies(fps, motion_type))
-    return (m if motion_type == "human" else motion_types.strip_arms(m)), perf
+    return m if motion_type == "human" else motion_types.strip_arms(m)
+
+
+# a chat: two avatars side by side, each saying its own lines ({"who": "me" | "other", "text", "emotion"?,
+# "intensity"?, "reaction"?}) and listening to the other's as it says them, on one timeline
+CHAT_SIDES = {"me": 1, "other": -1}  # me on the left, the other on the right: the side (gaze x) each looks to
+CHAT_LOOK = 0.35  # how far the listener's eyes go to the other avatar
+
+
+def speak_span(line, t, line_no, rate=None):
+    """The times of a chat line as its speaker says it from t (a Performance.lines entry: t0, t1, ends, chars),
+    or None if it says nothing. They hang only on where it starts, its number and the line itself, so the
+    listening avatar times it as the speaking one does."""
+    said = perform({"lines": [{**line, "who": "_"}], "me": "_", "rate": rate, "_from": (t, line_no), "_timing": True})
+    return said[0] if said else None
+
+
+def chat_script(chat, me):
+    """The script of one avatar of a chat: its own lines said, the other's heard."""
+    return {"lines": chat.get("lines", []), "me": me, "rate": chat.get("rate"), "toward": CHAT_SIDES[me] * CHAT_LOOK}
+
+
+def chat_motions(chat, fps=FPS, motion_types=None):
+    """{who: (Motion, Performance)} of both avatars of a chat, as long as each other (motion_types: {who: its
+    motion type})."""
+    perfs = {who: perform(chat_script(chat, who)) for who in CHAT_SIDES}
+    until = max(p.duration for p in perfs.values())
+    perfs = {who: p if p.duration == until else perform({**chat_script(chat, who), "until": until})
+             for who, p in perfs.items()}
+    return {who: (_motion(p, f"chat_{who}", fps, (motion_types or {}).get(who, "human")), p)
+            for who, p in perfs.items()}
