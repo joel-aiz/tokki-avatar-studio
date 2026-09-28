@@ -745,7 +745,8 @@ ON_FACE = ["eye", "eye_pupil", "lids", "lower_lids", "eye_arcs", "wink_lid", "wi
 @pytest.mark.parametrize("face", ["faceexpression001-01", "faceexpression002-01", "faceexpression003-01"])
 def test_a_turned_head_takes_the_whole_face_along(item_rigs, face):
     """head_turn: everything on the face slides together (the features bone), the nose further, the ears and the
-    back hair the other way, the ear drawn into the outline tucks in; the marks around the head stay with it."""
+    back hair the other way, both ears (the one drawn into the outline taken out of it) behind the face; the marks
+    around the head stay with it."""
     _, rig, _, _ = item_rigs("faceexpression", face)
     bone = {p["name"]: p["bone"] for p in rig.parts}
     for name in ON_FACE:
@@ -754,14 +755,15 @@ def test_a_turned_head_takes_the_whole_face_along(item_rigs, face):
     for name in ("exclaim", "question", "fear_shade"):
         assert auto_rig.FEATURES_BONE not in [b.name for b in rig.chain(bone[name])], name
     assert bone["nose"] == "nose" and rig.bones["nose"].parent == auto_rig.FEATURES_BONE
-    assert bone["earL"] == "ears" and rig.bones["ears"].parent == "head"
-    assert set(rig.morph_targets["face"]) == {"ear_in", "ear_out", "ear_up"}
+    assert bone["earL"] == bone[auto_rig.EAR_R] == "ears" and rig.bones["ears"].parent == "head"
+    order = [p["name"] for p in rig.parts]
+    assert order.index("face") < order.index(auto_rig.EAR_R)  # behind the face (front to back)
+    assert "face" not in rig.morph_targets  # no ear morphs on the outline: they kinked its joins
     c = fc.controls({"head_turn": 1.0})
     x = lambda b: c.bones[b]["translate"][0]
     assert x("head") > 0 and x(auto_rig.FEATURES_BONE) > 0 and x("nose") > 0  # each on its parent
     assert x("head") + x("ears") < 0 and x("head") + x("back_hair") < 0
-    assert c.morphs["face"] == {"ear_in": fc.HEAD_TURN_EAR}
-    assert fc.controls({"head_turn": -1.0}).morphs["face"]["ear_out"] > 0
+    assert "face" not in c.morphs
     assert not fc.controls({"head_turn": 0.0}).bones.get(auto_rig.FEATURES_BONE)  # at rest: nothing moves
 
 
@@ -807,7 +809,6 @@ def test_a_nod_bows_the_head_rather_than_moving_it_down():
     y = lambda bone: float(m.bones[bone].translate.value(f)[1])
     assert 0 < y("head") < y("features") and y("nose") > 0
     assert y("head") + y("ears") < 0 and y("head") + y("back_hair") < 0
-    assert float(m.morphs["face"]["ear_up"].value(f)) > 0
     assert all(bm.rotate is None for b, bm in m.bones.items() if not b.startswith("tail"))  # facing front: a turn
     # of the head with the bow read as tilting to one side
     for bone in ("head", "features", "nose", "ears", "back_hair"):
@@ -829,7 +830,6 @@ def test_the_face_looks_nine_ways_the_head_following_part_of_the_way():
     down, up = fc.controls({"head_pitch": 1.0}), fc.controls({"head_pitch": -1.0})
     assert y(down, auto_rig.FEATURES_BONE) > 0 > y(up, auto_rig.FEATURES_BONE)
     assert y(down, "head") + y(down, "ears") < 0 < y(up, "head") + y(up, "ears")
-    assert down.morphs["face"]["ear_up"] > 0 > up.morphs["face"]["ear_up"]
 
 
 @pytest.mark.parametrize("dx, dy, snapped", [(300, 0, "오른쪽"), (-300, 0, "왼쪽"), (0, -300, "위"), (0, 300, "아래"),
@@ -863,18 +863,22 @@ def test_the_head_keeps_only_a_little_of_the_breath(item_rigs):
     assert any(f.get("upperarm_L") and f["upperarm_L"][1] > 0.5 for f in frames)
 
 
-def test_the_ear_tucks_onto_the_head_oval(item_rigs):
-    """ear_in lays the bulging ear onto the oval of the head (no dent, no bump), ending where it was drawn."""
-    _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
-    rest, tucked = rig.morph_targets["face"]["ear_in"]
-    v = tucked[0][0][:, 0]
+def test_the_ear_drawn_into_the_outline_is_taken_out_as_drawn(item_rigs):
+    """split_face_ear: the face's outline becomes the oval of the head (no dent, no bump) and its ear a circle
+    behind it; drawn together they cover what the outline did, to its anti-aliased edge."""
+    from raster import part_mask
+    from svg_to_lottie import bezier_points, load_svg_paths
+    scene, rig, canvas, _ = item_rigs("faceexpression", "faceexpression001-01")
+    face = next(p for p in rig.parts if p["name"] == "face")
+    ear = next(p for p in rig.parts if p["name"] == auto_rig.EAR_R)
+    v = np.concatenate([bezier_points(b)[:, 0] for p in load_svg_paths(ROOT / face["svg"]) for b in p["subpaths"]])
     top, bottom = v[v[:, 1].argmin()], v[v[:, 1].argmax()]
     cx, cy, ry = top[0], (top[1] + bottom[1]) / 2, (bottom[1] - top[1]) / 2
     rx = cx - v[:, 0].min()
-    e = ((v[:, 0] - cx) / rx) ** 2 + ((v[:, 1] - cy) / ry) ** 2
-    assert np.all(np.abs(e - 1) < 0.01)
-    moved = np.any(np.abs(tucked[0][0] - rest[0][0]) > 1e-6, axis=(1, 2))
-    assert 0 < moved.sum() < len(moved)
+    assert np.all(np.abs(((v[:, 0] - cx) / rx) ** 2 + ((v[:, 1] - cy) / ry) ** 2 - 1) < 0.01)
+    whole = part_mask(next(p for p in scene["parts"] if p["name"] == "face"), canvas)  # as drawn
+    split = part_mask(face, canvas) | part_mask(ear, canvas)
+    assert (split ^ whole).sum() <= 0.01 * whole.sum()
 
 
 def test_a_feeling_comes_over_the_face_eyes_first_head_last():

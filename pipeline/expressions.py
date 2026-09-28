@@ -83,8 +83,9 @@ EXPRESSIONS = {
     "doubt": Expression("의심", "doubt", 30, drop=frozenset({"bone:head"}), extra={"head_turn": -0.3,
                                                                               "head_tilt": -0.33}),
     "expect": Expression("기대", "expect", 30),
-    # thankful: the bow's smile as it comes up, the eyes open (the bow itself: [꾸벅], the head's pitch, not taken)
-    "thanks": Expression("감사", "bow", 36, drop=frozenset({"bone:head"}), extra={"eye_smile": 0.2}),
+    # thankful: the thanks motion's smile as the head comes up, the eyes open (the bow is the head's pitch and the
+    # hand on the chest a gesture: not taken)
+    "thanks": Expression("감사", "thanks", 44, drop=frozenset({"bone:head"}), extra={"eye_smile": 0.2}),
     # sorry: worried brows, the lids drooping a little, looking up from under them (눈치); the bow is the head's pitch
     "sorry": Expression("미안", "sorry", 26, drop=frozenset({"bone:head"}), extra={"head_pitch": 0.5}),
 }

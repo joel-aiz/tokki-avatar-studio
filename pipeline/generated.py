@@ -1004,6 +1004,16 @@ def _heart_d(cx, cy, s):
             f"C{p(1.05, 0.05)} {p(0.6, 0.5)} {p(0, 0.95)}Z")
 
 
+def thanks_heart_part(canvas, z, at, size):
+    """A pink heart over the hand laid on the chest (thanks), with a white rim so it reads over any sleeve or
+    skin; drawn topmost. `at`: where the hand lands, `size`: its radius. Pivot at its middle, so it pops there."""
+    s = 1.15 * size
+    d = _heart_d(at[0], at[1], s)
+    markup = (f'<path d="{d}" fill="{HEART_PINK}" stroke="#FFFFFF" stroke-width="{0.22 * s:.2f}" '
+              f'stroke-linejoin="round"/>')
+    return _mark_part("thanks_heart", canvas, z, markup, at)
+
+
 def _spiral_pts(cx, cy, radius, turns=2.5, n=60, start=0.0):
     t = np.linspace(0, 1, n)
     a = start + 2 * np.pi * turns * t

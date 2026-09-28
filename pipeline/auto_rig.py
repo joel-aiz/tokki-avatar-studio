@@ -23,14 +23,15 @@ import pathops
 from scipy import ndimage
 
 import accessories
+import motions as motion_defs
 
 from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts, expr_brows_part, brow_look, BROW_LIDS, BROW_BROWN, EXPR_RIDGE, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sorry_drop_part, sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part,
-                       welling_part,
+                       thanks_heart_part, welling_part,
                        wink_arc_part, zigzag_part, zzz_part)
-from morph import MouthShape, ear_targets, mouth_bend_target, mouth_shape_target, scale_each_target, \
+from morph import MouthShape, points_d, split_ear, mouth_bend_target, mouth_shape_target, scale_each_target, \
     side_target, tongue_d, tongue_out_points
 from raster import part_mask, row_runs
 from rig_model import Bone, Rig, Skin
@@ -53,6 +54,7 @@ FEATURE_LAYERS = {"faceitem", "beard"}  # layerKeys: glasses sit on the eyes, be
 # effects around the head, not on the face: they stay with the head as the features turn
 HEAD_EFFECTS = {"exclaim", "zzz", "zigzag", "tension", "anger", "question", "sparkle", "swirl", "star_a",
                 "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade", "sorry_drop"}
+BODY_EFFECTS = {"thanks_heart"}  # effects on the body (over the hand on the chest): on root, not moving with the head
 MOUTH_PART = "mouth"     # own bone + morph targets; drawn teeth ride its bone as the upper teeth (no morph)
 CHEEK_PART = "facedeco"  # blush; own bone so it can rise with a smile
 # mouth shapes after reference/face_expr*.png (px for the 47x6 mouth bar; see morph.MouthShape)
@@ -727,6 +729,42 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones, held=()):
     return [c["name"] for c in covers + fores + uppers]
 
 
+EAR_R = "earR"  # the screen-right ear, taken out of the face outline it is drawn into (split_face_ear)
+
+
+def _turned(point, center, degrees):
+    """`point` turned about `center` by `degrees` (clockwise on the page, as the bones turn)."""
+    a = np.radians(degrees)
+    rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+    return (np.asarray(point, float) - np.asarray(center, float)) @ rot.T + np.asarray(center, float)
+
+
+def split_face_ear(parts):
+    """The base face draws its screen-right ear into its outline (the left one is a part of its own, behind
+    it). Taken out as its own part, a circle in the face's color right behind the face, and the face left as the
+    oval, the two drawn together look as the outline does; the ear then slides behind the face with the ears'
+    bone as the head turns and bows, as the left one does (morphing the outline's ear kinked its joins)."""
+    face = parts.get("face")
+    if not face or EAR_R in parts:
+        return
+    paths = load_svg_paths(ROOT / face["svg"])
+    split = split_ear(paths)
+    if not split:
+        return
+    oval, (cx, cy, r) = split
+    attrs = " ".join(f'{k}="{v}"' for k, v in paths[0]["attrs"].items())
+    w, h = face["width"], face["height"]
+    head = f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    generated_shapes.GEN_DIR.mkdir(parents=True, exist_ok=True)
+    out = {}
+    for name, d in (("face", points_d(oval[0])), (EAR_R, generated_shapes._circle_d(cx, cy, r))):
+        path = generated_shapes.GEN_DIR / f"{name}_split.svg"
+        path.write_text(f'{head}<path d="{d}" {attrs}/></svg>')
+        out[name] = str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
+    parts["face"] = {**face, "svg": out["face"]}
+    parts[EAR_R] = {**face, "id": EAR_R, "name": EAR_R, "svg": out[EAR_R]}
+
+
 def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     scene = json.loads(Path(scene_path).read_text())
     # the shapes made for this rig (lids, arcs, tears, ...) next to its scene: one shared folder
@@ -743,6 +781,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         line_mouth = bool(drawn_mouth) and all(p["fill"] is None and p["stroke"] for p in drawn_mouth)
         if line_mouth:
             parts[MOUTH_PART]["svg"] = mouth_line_part(drawn_mouth, parts[MOUTH_PART])["svg"]
+    split_face_ear(parts)
     masks = {n: part_mask(p, canvas) for n, p in parts.items()}
     for n, m in masks.items():
         if not m.any():  # drawn faint all over (e.g. freckles at 30% opacity): whatever it draws
@@ -961,6 +1000,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
 
     limb_parts = special_limbs(parts, masks, canvas, bones, report)
     ordered = [dict(parts[p["name"]]) for p in scene["parts"]]  # keep front-to-back order
+    if EAR_R in parts and not any(p["name"] == EAR_R for p in ordered):  # right behind the face (split_face_ear)
+        ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == "face") + 1, dict(parts[EAR_R]))
     for base, limb in reversed(limb_parts):  # a special item's limbs: right behind its body (special_limbs)
         at = next(i for i, p in enumerate(ordered) if p["name"] == base)
         ordered.insert(at + 1, dict(limb))
@@ -1050,6 +1091,13 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                  orbit_star_part("star_b", canvas, eye["z"], orbit, r),
                  drops_part("sweat_drops", eye, [(1, 2.05, -0.2, 0.55), (1, 2.6, 0.45, 0.4)]),
                  drops_part("cold_sweat", eye, [(0, -1.75, 0.9, 0.5), (0, -1.45, 1.8, 0.38), (1, 1.95, 0.7, 0.45)])]
+        # the heart of thanks: over the screen-right hand where the thanks motion lays it on the chest (the arm's
+        # bones turned by its angles), frontmost; on root, so the head's bow leaves it where the hand is
+        arm = geo["arms"]["R"]
+        up, fold = motion_defs.THANKS_ARM
+        hand = _turned(_turned(arm["hand"], arm["elbow"], fold), arm["shoulder"], up)
+        heart = thanks_heart_part(canvas, eye["z"], hand, arm["radius"])
+        marks.append(heart)
         for g in marks:
             ordered.insert(0, g)
         # confetti (celebrate): over the whole picture, not on the head (bones of their own, under no other):
@@ -1124,11 +1172,12 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         generated += eye_marks + [wink_arc]
         known = {b.name for b in bones}
         for g in generated:
-            on_face = g["name"] not in HEAD_EFFECTS  # the lids, tears, flush...: where the eyes go
+            on_face = g["name"] not in HEAD_EFFECTS | BODY_EFFECTS  # the lids, tears, flush...: where the eyes go
             if on_face and g["bone"] == "head":
                 g["bone"] = FEATURES_BONE
             if g["bone"] not in known:
-                bones.append(Bone(g["bone"], tuple(g["pivot"]), FEATURES_BONE if on_face else "head"))
+                parent = "root" if g["name"] in BODY_EFFECTS else FEATURES_BONE if on_face else "head"
+                bones.append(Bone(g["bone"], tuple(g["pivot"]), parent))
                 known.add(g["bone"])
             report[g["name"]] = {"role": g["role"], "bone": g["bone"]}
     if MOUTH_PART in parts:
@@ -1177,10 +1226,6 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         rig.morph_follow["teeth"] = MOUTH_PART
     if BROWS_PART in parts and "eye" in parts:
         rig.morph_targets[BROWS_PART] = brow_targets(parts[BROWS_PART], r)
-    if "face" in parts:  # the ear drawn into the face outline tucks in as the head turns (face_channels)
-        ears = ear_targets(load_svg_paths(ROOT / parts["face"]["svg"]))
-        if ears:
-            rig.morph_targets["face"] = ears
     if "eye_pupil" in parts:
         # each pupil resized in place (weight 1 = these factors)
         pupil_paths = load_svg_paths(ROOT / parts["eye_pupil"]["svg"])

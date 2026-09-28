@@ -64,17 +64,15 @@ def blink(m, at, frames, shut=1):
 
 # a turned head (auto_rig.FEATURES_BONE), px at a full turn toward the side turned to (-: the other way), by
 # how far out of the face each lies: the head a little, what is on the face more, the nose (standing out)
-# most; the ears and the back hair (behind) the other way. The ear drawn into the face outline tucks in
-# this much turned toward it (its "ear_in" morph), about as far as the other ear slides in behind the face,
-# and turned away slides out as far as the other ear does ("ear_out": 1 px). The actor's head_turn
-# channel (face_channels) and the motions (turn) move it alike
+# most; the ears and the back hair (behind) the other way, both ears sliding behind the face and out (the one
+# drawn into the face outline is taken out of it: auto_rig.split_face_ear). The actor's head_turn channel
+# (face_channels) and the motions (turn) move it alike
 HEAD_TURN = {"head": 2.0, "features": 6.0, "nose": 3.0, "ears": -7.0, "back_hair": -5.0}  # each on its parent
-HEAD_TURN_EAR = 0.4
 
 
 # a head bowing forward (nodding), px down at a full bow, the same way: what is on the face goes down in the
-# outline, the nose further; the ears and the back hair, behind, rise (the ear drawn into the outline by its
-# "ear_up" morph, 1 px, as far as the other ear). Moving the whole head down alone read as the head sliding
+# outline, the nose further; the ears and the back hair, behind, rise. Moving the whole head down alone read as
+# the head sliding
 HEAD_PITCH = {"head": 2.0, "features": 4.0, "nose": 2.0, "ears": -5.0, "back_hair": -5.0}  # each on its parent
 
 
@@ -107,17 +105,12 @@ def turn(m, track):
     """Turn the head by a Track of the head_turn value (-1..1, +: toward screen right): the face slides along
     (HEAD_TURN)."""
     slide(m, track, HEAD_TURN, 0)
-    m.morphs.setdefault("face", {}).update(
-        ear_in=Track([(t, HEAD_TURN_EAR * max(v, 0.0)) for t, v in track.keys], track.eases),
-        ear_out=Track([(t, HEAD_TURN["ears"] * min(v, 0.0)) for t, v in track.keys], track.eases))
 
 
 def pitch(m, track):
     """Bow the head forward by a Track (0..1, a nod; -: the chin up): the face slides down in its outline, the ears
     and the back hair up (HEAD_PITCH)."""
     slide(m, track, HEAD_PITCH, 1)
-    m.morphs.setdefault("face", {})["ear_up"] = Track([(t, -HEAD_PITCH["ears"] * v) for t, v in track.keys],
-                                                      track.eases)
 
 
 # Breathing grows the body taller about its feet; the head, far up the body, rode it the most (the eyes 5 px, as
@@ -1360,6 +1353,51 @@ def bow(fps=30, frames=60):
     return m
 
 
+THANKS_ARM = (20, 140)  # degrees the screen-right upper arm swings in and the forearm folds: the hand on the chest,
+# just under the chin (the think's 160 brings it to the chin; the upper arm cannot swing in past 20: the shoulder opens)
+THANKS_HEART = (16, 44)  # the heart over the hand: pops up as the hand lands, gone
+THANKS_PITCH = 2.4
+
+
+def thanks(fps=30, frames=90):
+    """3 s of thank you: the free (screen-right) hand comes to the chest (drawn in front of the body: the arm's
+    copies, as the think's), a heart pops up over the hand as it lands (topmost, then shrinks away), and the head
+    bows (pitch) with the eyes shut at the bottom, coming up with a warm closed smile; the hand goes back down."""
+    m = Motion("thanks", fps, frames)
+    on, off = 8, 76
+    up, fold = THANKS_ARM
+    land, leave = 14, 60  # the hand on the chest, leaving it
+    m.bones["upperarm_R"] = BoneMotion(rotate=Track([(0, 0), (3, 0), (land, up), (leave, up), (frames - 12, 0),
+                                                     (frames, 0)]))
+    m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (land - 2, fold), (leave, fold), (frames - 14, 0),
+                                                    (frames, 0)]))
+    m.opacity[ARM_FRONT_TRACK] = show(1, frames - 1, frames)
+    m.opacity[ARM_FRONT_LINE_TRACK] = show(THINK_LINE, frames - THINK_LINE, frames)
+    m.opacity[ARM_FRONT_EDGE_TRACK] = Track([(0, 0), (1, 100), (THINK_LINE - 1, 100), (THINK_LINE, 0),
+                                             (frames - THINK_LINE, 0), (frames - THINK_LINE + 1, 100),
+                                             (frames - 1, 100), (frames, 0)], [LINEAR] * 7)
+    shown, gone = THANKS_HEART
+    m.opacity["thanks_heart"] = show(shown, gone, frames)
+    m.bones["thanks_heart"] = BoneMotion(scale=pop(shown, gone - 4, frames, overshoot=130),
+                                         translate=Track([(0, [0, 0]), (shown, [0, 0]), (gone - 4, [0, -8]),
+                                                          (gone + 1, [0, -8]), (gone + 2, [0, 0]), (frames, [0, 0])],
+                                                         [LINEAR, EASE, LINEAR, LINEAR, LINEAR]))
+    down, held, back = 24, 34, 50  # the head at the bottom, starting up, back
+    pitch(m, Track([(0, 0), (16, 0), (down, THANKS_PITCH), (held, THANKS_PITCH), (back, 0), (frames, 0)]))
+    blink(m, down - 4, frames, shut=held - down)
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (16, [100, 100]), (down, [100.5, 98.8]),
+                                              (held, [100.5, 98.8]), (back, [100, 100]), (frames, [100, 100])]))
+    mouth(m, smile=hold(on, off, frames, 0.35, 0))
+    made_teeth(m, frames)
+    brows(m, {"raise": hold(on, off, frames, 0.3, 0)})
+    m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -2], [0, 0]))
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (down, 6), (held, 6), (back, 0), (frames, 0)]))
+    ears(m, "perk", frames, at=(shown, back))  # glad: as the heart pops and as the head comes up
+    m.check_frames = [0, 8, 14, 18, 24, 34, 44, 60, 76, 88]
+    m.face_span = (on, off)
+    return m
+
+
 # sorry: where the eyes go while the head stays bowed (frame, pupils px): down, then up at the one wronged and
 # away again, twice, a quick glance aside, and up to stay (watching how it is taken)
 SORRY_EYES = ((0, (0, 0)), (8, (0, 3)), (16, (0, 3)), (20, (1, -3.5)), (32, (1, -3.5)), (36, (-4, 2)), (46, (-4, 2)),
@@ -1688,6 +1726,6 @@ def _held(make):
 
 ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
                                 wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, nod, shake,
-                                expect, look_around, bow, sorry, listen, ponder)]  # every motion build.py exports
+                                expect, look_around, bow, sorry, listen, ponder, thanks)]  # every motion build.py exports
 for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
     globals()[_make.__name__] = _make

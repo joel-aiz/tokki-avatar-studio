@@ -892,14 +892,15 @@ BEHAVIORS = {
 
 # body gestures: the emotion motions' arms and body (their own tracks, rest to rest, so they join the acting
 # anywhere), played at a moment of the script; the face and the head stay the actor's. Once a line.
-GESTURE_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$|root$|tail\d$|headitem$")
+GESTURE_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$|root$|tail\d$|headitem$|thanks_heart$")
 GESTURE_TAGS = {"손흔들기": "wave", "턱괴기": "think", "고민": "think", "깡충": "hop", "팔올림": "surprised", "주먹": "angry",
-                "움츠림": "scared", "축하": "celebrate", "만세": "celebrate"}
+                "움츠림": "scared", "축하": "celebrate", "만세": "celebrate", "감사": "thanks", "가슴에손": "thanks"}
 GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", "또 봐", "또봐", "바이바이"),
                  "hop": ("야호", "신난다", "신나!"),
-                 "celebrate": ("축하", "만세", "생일", "우승")}
+                 "celebrate": ("축하", "만세", "생일", "우승"),
+                 "thanks": ("고마", "고맙", "감사")}  # the hand on the chest and its heart (the bow: the head's, BOW_WORDS)
 # a gesture's effects (not bones of the body): replayed with it, the parts shown as the motion shows them
-GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$|held_(R|LR)$")  # (the arm drawn in front: think; what the hand holds, gone while it gestures: motions.with_held)
+GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$|held_(R|LR)$|thanks_heart$")  # (the arm drawn in front: think, thanks; what the hand holds, gone while it gestures: motions.with_held)
 # a gesture whose body is a feeling: this much of the feeling's face is added while its motion's face is on
 # (arms up under the confetti with a calm face read as two things)
 GESTURE_FACES = {"celebrate": ("joy", 0.3)}

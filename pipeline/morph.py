@@ -303,13 +303,14 @@ def scale_each_target(paths, k):
 EAR_OUT_TOL = 0.01  # an anchor this far outside the head's oval (in its radii, squared) is the ear's
 
 
-def ear_targets(paths):
-    """The ear drawn into the face outline (the base face: its screen-right ear), for a turning head:
-    "ear_in" tucks it in, the vertices bulging out of the head's oval on the right laid onto the oval (a
-    head turned to that side hides it); "ear_out" slides it 1 px further out (turned away: more of it
-    shows, as the other ear slides out from behind the face); "ear_up" 1 px up (a head bowing: the ears,
-    behind the face, rise as the other ear's bone does). The oval: the outline's top and bottom (its x
-    at the top) and its left side, which has no ear. {} when nothing bulges."""
+def split_ear(paths):
+    """The ear drawn into the face outline (the base face: its screen-right ear) taken out of it, so it can move
+    behind the face as the other ear does (a turning or bowing head): (the outline with the ear laid onto the
+    head's oval, as [[per vertex [point, in, out]]] per path and subpath; the ear's circle (cx, cy, radius)), or
+    None when nothing bulges. The oval: the outline's top and bottom (its x at the top) and its left side, which
+    has no ear. The ear: the circle through the bulging vertices and the two on the oval they run between, fitted
+    (the base face's: 30 px about (381.5, 299.8)); the oval and the circle together are the outline as drawn.
+    Morphing the outline's ear in and out instead (ear_in, ear_out, ear_up) kinked the joins as it moved."""
     rest = [[bezier_points(b) for b in p["subpaths"]] for p in paths]  # per vertex [point, in, out]
     allv = np.concatenate([s[:, 0] for p in rest for s in p])
     top, bottom = allv[allv[:, 1].argmin()], allv[allv[:, 1].argmax()]
@@ -319,11 +320,11 @@ def ear_targets(paths):
     on_oval = lambda t: np.array([cx + rx * np.cos(t), cy + ry * np.sin(t)])
     tangent = lambda t: np.array([-rx * np.sin(t), ry * np.cos(t)])
     out = lambda q: q[0] > cx and ((q[0] - cx) / rx) ** 2 + ((q[1] - cy) / ry) ** 2 > 1 + EAR_OUT_TOL
-    target, slid, raised, found = [], [], [], False
+    oval, ear = [], None
     for p in rest:
-        subs, slid_subs, raised_subs = [], [], []
+        subs = []
         for s in p:
-            t, o, lifted = s.copy(), s.copy(), s.copy()
+            t = s.copy()
             n = len(s)
             outside = [out(v) for v in s[:, 0]]
             if any(outside) and not all(outside):
@@ -342,13 +343,23 @@ def ear_targets(paths):
                     t[i] = [q, q - k * tangent(u), q + k * tangent(u)]
                 t[a, 2] = s[a, 0] + k * tangent(t0)  # the two ends stay where they are drawn
                 t[b, 1] = s[b, 0] - k * tangent(t1)
-                o[run] += (1.0, 0.0)
-                lifted[run] += (0.0, -1.0)
-                found = True
+                ring = s[[a] + run + [b], 0]  # least squares circle: x^2 + y^2 + D x + E y + F = 0
+                A = np.c_[ring, np.ones(len(ring))]
+                D, E, F = np.linalg.lstsq(A, -(ring ** 2).sum(axis=1), rcond=None)[0]
+                ear = (-D / 2, -E / 2, float(np.sqrt(D * D / 4 + E * E / 4 - F)))
             subs.append(t)
-            slid_subs.append(o)
-            raised_subs.append(lifted)
-        target.append(subs)
-        slid.append(slid_subs)
-        raised.append(raised_subs)
-    return {"ear_in": (rest, target), "ear_out": (rest, slid), "ear_up": (rest, raised)} if found else {}
+        oval.append(subs)
+    return (oval, ear) if ear else None
+
+
+def points_d(subpaths):
+    """SVG path data of closed subpaths given per vertex [point, in, out] (bezier_points)."""
+    d = ""
+    for s in subpaths:
+        d += f"M{s[0, 0, 0]:.3f} {s[0, 0, 1]:.3f}"
+        for i in range(len(s)):
+            j = (i + 1) % len(s)
+            d += (f"C{s[i, 2, 0]:.3f} {s[i, 2, 1]:.3f} {s[j, 1, 0]:.3f} {s[j, 1, 1]:.3f} "
+                  f"{s[j, 0, 0]:.3f} {s[j, 0, 1]:.3f}")
+        d += "Z"
+    return d

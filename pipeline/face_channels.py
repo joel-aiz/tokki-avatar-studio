@@ -13,8 +13,8 @@ import math
 from dataclasses import dataclass
 
 from generated import BROW_LIDS, LID_REST, LID_SHAPES
-from motions import (ANGER_RED, HEAD_PITCH, HEAD_TURN, HEAD_TURN_EAR, LOOK_DIRECTIONS, LOOK_HEAD,  # a turned,
-                     MOUTH_INNER)  # bowed head, where it looks
+from motions import (ANGER_RED, HEAD_PITCH, HEAD_TURN, LOOK_DIRECTIONS, LOOK_HEAD,  # a turned, bowed head,
+                     MOUTH_INNER)  # where it looks
 from rig_model import LINEAR, BoneMotion, Motion, Track
 
 GAZE = (5.0, 4.0)       # px the pupils move at full gaze (x, y): as far as the motions look
@@ -225,15 +225,10 @@ def controls(pose):
     if turn:
         for bone, px in HEAD_TURN.items():
             c.bone(bone, translate=(px * turn, 0))
-        if turn > 0:  # toward the ear drawn into the outline: it tucks in; away: it slides out as the other does
-            c.morph("face", "ear_in", HEAD_TURN_EAR * turn)
-        else:
-            c.morph("face", "ear_out", HEAD_TURN["ears"] * turn)
     bow = v["head_pitch"]  # the head bowing (+) or the chin up (-): the face goes down or up in its outline
     if bow:
         for bone, px in HEAD_PITCH.items():
             c.bone(bone, translate=(0, px * bow))
-        c.morph("face", "ear_up", -HEAD_PITCH["ears"] * bow)
 
     # eyes: a blink goes rest -> half -> closed (motions.blink), on the drawn lids and, for a face of
     # dots only (인상 3), on the dots themselves
