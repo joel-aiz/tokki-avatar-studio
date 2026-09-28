@@ -221,6 +221,17 @@ ACCESSORIES = {
 }
 
 
+def test_a_back_item_bends_only_when_it_is_a_tail(item_rigs):
+    """A back item drawn behind the body is a tail (bending with the motions' tail tracks) only with the
+    tailsway setting; a popsicle, a fan or a sword on the back is one hard piece on root (it wobbled)."""
+    import accessories
+    swaying = {i for i, spec in accessories.load().items() if "tailsway" in spec}
+    for item in ("backitem008", "backitem001", "backitem005", "backitem013", "backitem002", "backitem018"):
+        _, rig, _, owned = item_rigs("bditem", item)
+        roles = {(p["role"], p["bone"]) for p in rig.parts if p["name"] in owned}
+        assert roles == ({("appendage", "root")} if item in swaying else {("prop", "root")}), (item, roles)
+
+
 def test_accessory_parts_ride_on_their_own_bones(item_rigs):
     import accessories
     for (slot, item), (parent, kinds) in ACCESSORIES.items():

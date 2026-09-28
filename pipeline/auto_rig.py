@@ -847,6 +847,14 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         if (part.get("slot"), part.get("item")) in held and part["role"] == "appendage":
             part["role"], part["bone"] = "prop", None
 
+    # a back item drawn behind the body bends like a tail only when it is one (its "tailsway" setting,
+    # accessories.py): anything else on the back is a hard thing, one piece still on root. A popsicle, a fan, a
+    # sword and a rainbow bent with the motions' tail tracks, wobbling (and moved with no 모션 badge)
+    swaying = {item for item, spec in accessories.load().items() if "tailsway" in spec}
+    for name, part in parts.items():
+        if part.get("slot") == "bditem" and part["role"] == "appendage" and part.get("item") not in swaying:
+            part["role"], part["bone"] = "prop", "root"
+
     props_per_hand = {}
 
     def hand_bone(mask, side=None):
