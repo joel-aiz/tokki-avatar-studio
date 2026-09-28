@@ -790,6 +790,8 @@ def test_a_nod_bows_the_head_rather_than_moving_it_down():
     assert 0 < y("head") < y("features") and y("nose") > 0
     assert y("head") + y("ears") < 0 and y("head") + y("back_hair") < 0
     assert float(m.morphs["face"]["ear_up"].value(f)) > 0
+    assert all(bm.rotate is None for b, bm in m.bones.items() if not b.startswith("tail"))  # facing front: a turn
+    # of the head with the bow read as tilting to one side
     for bone in ("head", "features", "nose", "ears", "back_hair"):
         assert list(m.bones[bone].translate.value(0)) == [0, 0] == list(m.bones[bone].translate.value(m.frames))
 

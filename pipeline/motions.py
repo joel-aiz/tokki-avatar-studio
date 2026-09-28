@@ -1191,7 +1191,7 @@ def doubt(fps=30, frames=90):
     return m
 
 
-NOD_PITCH = (1.0, 0.5)  # pitch at the bottom of the big nod and the small one
+NOD_PITCH = (1.5, 0.7)  # pitch at the bottom of the big nod and the small one (1, 0.5 was too faint)
 NOD_LOOK_UP = 2.0       # px the pupils go up at a full bow: the eyes stay on the one answered
 
 
@@ -1205,9 +1205,7 @@ def nod(fps=30, frames=60):
     first, second = 12, 28  # the head at the bottom of each nod
     big, small = NOD_PITCH
     bow = Track([(0, 0), (on, 0), (first, big), (first + 8, 0), (second, small), (second + 7, 0), (frames, 0)])
-    pitch(m, bow)
-    m.bones["head"].rotate = Track([(0, 0), (on, 0), (first, 2), (first + 8, 0), (second, 1), (second + 7, 0),
-                                    (frames, 0)])
+    pitch(m, bow)  # straight down, facing front (a turn of the head with it read as tilting to one side)
     m.bones["pupils"] = BoneMotion(translate=Track([(t, [0, -NOD_LOOK_UP * v]) for t, v in bow.keys], bow.eases))
     m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [100, 100]), (first, [100.5, 99]),
                                               (first + 8, [100, 100]), (second, [100.3, 99.5]), (second + 7, [100, 100]),
