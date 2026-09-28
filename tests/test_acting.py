@@ -1039,6 +1039,43 @@ def test_a_near_face_eases_over_without_a_new_face():
     assert acting.close("calm", "joy") and not acting.close("joy", "sad")
 
 
+def test_a_classifier_numbers_the_sentences_as_the_actor_splits_them():
+    """sentences_of: the sentences a classifier is given, one for one with the actor's (tags, ellipses, breaks)."""
+    text = "헐! [놀람] 대박… 근데 너무 졸려.\n진짜? [윙크]"
+    assert acting.sentences_of(text) == ["헐!", "대박…", "근데 너무 졸려.", "진짜?"]
+    assert len(acting.sentences_of(text)) == len(acting.parse_line(text))
+
+
+def test_a_classifiers_beats_set_each_sentence():
+    """beats: each sentence its feeling, intensity and cue; one without a beat keeps the one before; a cue is its
+    sentence's own; an emotion tag written in the text wins over the classifier."""
+    beats = [{"emotion": "surprise", "intensity": 0.7, "cue": "arms_up"}, None,
+             {"emotion": {"tired": 0.7, "joy": 0.3}, "intensity": 1.0, "cue": "none"}]
+    s = acting.parse_line("헐 대박. 진짜로? 근데 너무 졸려. [슬픔] 아 몰라.", beats=beats)
+    assert [faces_of([x])[0] for x in s] == ["surprise", "surprise", "tired", "sad"]
+    assert s[0].tags == ["팔올림"] and s[1].tags == [] and s[2].intensity == 1.0
+    hidden = acting.parse_line("시험 망쳤어. 근데 괜찮아.", beats=[{"emotion": "sad"}, {"emotion": "calm"}],
+                               hidden={"emotion": "sad", "n": 1})
+    assert hidden[1].tags == ["속마음:슬픔"]
+
+
+def test_a_classifiers_line_gestures_only_as_it_cues():
+    """With beats the gestures are the cues' alone: "생일" and "안녕" wave and celebrate no more by the word rules,
+    nor does a strong feeling raise the arms; without beats (no classifier) the rules still do."""
+    text = "안녕! 나 생일 까먹었어."
+    ruled = acting.perform({"lines": [{"speaker": "bot", "text": text}]})
+    assert ruled.gestures
+    quiet = acting.perform({"lines": [{"speaker": "bot", "text": text,
+                                       "beats": [{"emotion": "calm", "cue": "none"}, {"emotion": "sad", "cue": "none"}]}]})
+    assert quiet.gestures == []
+    cued = acting.perform({"lines": [{"speaker": "bot", "text": text,
+                                      "beats": [{"emotion": "joy", "cue": "wave"}, {"emotion": "sad"}]}]})
+    assert [g for _, g in cued.gestures] == ["wave"]
+    assert cued.lines[0]["acted"][0]["gesture"] == "wave" and cued.lines[0]["acted"][1]["emotion"] == "sad"
+    tagged = acting.perform({"lines": [{"speaker": "bot", "text": f"[{acting.TAGS_ONLY}] {text}"}]})
+    assert tagged.gestures == []  # a written line can ask for it too
+
+
 def test_a_faster_chat_says_the_words_sooner():
     slow = acting.perform(acting.chat_script({**CHAT, "rate": 7}, "me"))
     fast = acting.perform(acting.chat_script({**CHAT, "rate": 14}, "me"))
