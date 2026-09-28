@@ -115,6 +115,31 @@ def pitch(m, track):
                                                       track.eases)
 
 
+# Breathing grows the body taller about its feet; the head, far up the body, rode it the most (the eyes 5 px, as
+# far as a look up) and with the head's looks on top the face swam (dizzying). The head keeps only a fifth of it:
+# the rest is taken back (moved back down, its height scaled back: it inherits the body's). The breath shows in the
+# arms instead, swinging out a little (the big head hides the shoulders). BODY_TO_HEAD: the root's pivot (the
+# feet) to the head's (the chin), the same on every avatar (the base body and face: auto_rig)
+HEAD_BREATH = 0.2
+BODY_TO_HEAD = 256.0
+BREATH_ARMS = (2.5, 2.0)   # degrees the upper arms and the forearms swing out at a breath of BREATH_REF
+BREATH_REF = 1.5           # % (motions.idle's breath)
+
+
+def breath_head(grow):
+    """(translate y, scale y %) of the head that take back all but HEAD_BREATH of a breath growing the body
+    `grow` % taller (the head's pivot lifted BODY_TO_HEAD * grow, in the grown body's space)."""
+    s = grow / 100
+    return (1 - HEAD_BREATH) * BODY_TO_HEAD * s / (1 + s), 100 / (1 + (1 - HEAD_BREATH) * s)
+
+
+def breath_arms(grow):
+    """{bone: rotate} of the arms swinging out with a breath growing the body `grow` % (L, screen left, turns
+    clockwise to go out)."""
+    up, fore = (a * grow / BREATH_REF for a in BREATH_ARMS)
+    return {"upperarm_L": up, "upperarm_R": -up, "forearm_L": fore, "forearm_R": -fore}
+
+
 def idle(fps=30, frames=90):
     """3 s loop. Frame 0 is the rest pose."""
 
@@ -127,8 +152,11 @@ def idle(fps=30, frames=90):
         return 12 * (math.sin(p) - 0.5 * math.sin(2 * p)) / 1.299
 
     m = Motion("idle", fps, frames)
-    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (45, [100, 101.5]), (90, [100, 100])]))
-    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (23, 2.5), (45, 0), (68, -2.5), (90, 0)]))
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (45, [100, 100 + BREATH_REF]), (90, [100, 100])]))
+    held_y, held_s = breath_head(BREATH_REF)  # the head keeps only a little of the breath
+    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (23, 2.5), (45, 0), (68, -2.5), (90, 0)]),
+                                 translate=Track([(0, [0, 0]), (45, [0, held_y]), (90, [0, 0])]),
+                                 scale=Track([(0, [100, 100]), (45, [100, held_s]), (90, [100, 100])]))
     blink(m, 59, frames)
     brows(m, {"raise": Track([(0, 0), (15, 0), (30, 0.25), (48, 0), (frames, 0)])})  # a little lift with the tilt
     m.bones["headitem"] = BoneMotion(translate=Track([(0, [0, 0]), (45, [0, -4]), (90, [0, 0])]))

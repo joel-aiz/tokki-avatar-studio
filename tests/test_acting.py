@@ -130,9 +130,13 @@ def test_gestures_come_from_the_motions_once_a_line_and_never_overlap():
         assert all(rest(b) for b in bodies[k].values()), bodies[k]
     arm = [b.get("forearm_R", ([0, 0], 0.0, [100, 100]))[1] for b in bodies]
     assert max(abs(a) for a in arm) > 30  # the wave's forearm comes up
-    for s, e in ends:  # and is down at the gesture's ends: it joins what comes before and after
+    # and is down at the gesture's ends (but for the breath's swing, motions.breath_arms): it joins what comes
+    # before and after
+    import motions
+    breath = motions.BREATH_ARMS[1] * max(b.breath_depth for b in acting.BEHAVIORS.values()) / motions.BREATH_REF
+    for s, e in ends:
         for k in (int(round(s * acting.FPS)), min(int(round(e * acting.FPS)), len(arm) - 1)):
-            assert abs(arm[k]) < 1.0, (s, e, arm[k])
+            assert abs(arm[k]) < 1.0 + breath, (s, e, arm[k])
 
 
 def test_a_special_item_gestures_its_own_way():
@@ -813,6 +817,23 @@ def test_the_face_looks_nine_ways_the_head_following_part_of_the_way():
     assert y(down, auto_rig.FEATURES_BONE) > 0 > y(up, auto_rig.FEATURES_BONE)
     assert y(down, "head") + y(down, "ears") < 0 < y(up, "head") + y(up, "ears")
     assert down.morphs["face"]["ear_up"] > 0 > up.morphs["face"]["ear_up"]
+
+
+def test_the_head_keeps_only_a_little_of_the_breath(item_rigs):
+    """Breathing grows the body about its feet; the head takes back all but HEAD_BREATH of the lift (riding it,
+    the eyes went 5 px up and down with the looks on top: dizzying) and the arms swing out with it instead."""
+    import motions
+    _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
+    assert rig.bones["root"].pivot[1] - rig.bones["head"].pivot[1] == pytest.approx(motions.BODY_TO_HEAD, abs=0.5)
+    grow = 2.0
+    s = grow / 100
+    t, _ = motions.breath_head(grow)
+    lift = motions.BODY_TO_HEAD * s - t * (1 + s)  # the head's pivot, on the page
+    assert lift == pytest.approx(motions.HEAD_BREATH * motions.BODY_TO_HEAD * s)
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[잔잔함] 천천히 숨 쉬어 보자."}]})
+    frames = perf.bodies()
+    assert any(f.get("head") and f["head"][0][1] > 0 for f in frames)
+    assert any(f.get("upperarm_L") and f["upperarm_L"][1] > 0.5 for f in frames)
 
 
 def test_the_ear_tucks_onto_the_head_oval(item_rigs):

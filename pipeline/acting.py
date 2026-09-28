@@ -22,6 +22,7 @@ import re
 from dataclasses import dataclass, field, replace
 
 import face_channels as fc
+import motions as motion_defs
 from expressions import EXPRESSIONS
 from expressions import motion as EXPRESSIONS_MOTION
 
@@ -590,6 +591,11 @@ class Performance:
             grow = body.value("breath_depth", t) * (1 - math.cos(phase)) / 2 * max(0.0, ends)
             lean = 100 + LEAN * body.value("lean", t)
             add(k, "root", s=(lean, lean + grow))
+            # the head keeps a little of the breath (riding it, it swam with the looks), the arms show it
+            held_y, held_s = motion_defs.breath_head(grow)
+            add(k, "head", t=(0.0, held_y), s=(100.0, held_s))
+            for bone, r in motion_defs.breath_arms(grow).items():
+                add(k, bone, r=r)
             bounce = body.value("bounce", t)  # a laugh's bursts: widened and squashed a little, each
             if bounce:
                 add(k, "root", s=(100 + LAUGH_BOUNCE[0] * bounce, 100 + LAUGH_BOUNCE[1] * bounce))
