@@ -819,6 +819,20 @@ def test_the_face_looks_nine_ways_the_head_following_part_of_the_way():
     assert down.morphs["face"]["ear_up"] > 0 > up.morphs["face"]["ear_up"]
 
 
+@pytest.mark.parametrize("dx, dy, snapped", [(300, 0, "오른쪽"), (-300, 0, "왼쪽"), (0, -300, "위"), (0, 300, "아래"),
+                                             (250, -210, "오른쪽위"), (-200, 260, "왼쪽아래"), (300, -60, "오른쪽"),
+                                             (10, 5, "정면")])
+def test_a_touch_turns_the_look_its_way(dx, dy, snapped):
+    """look_toward: a point on the screen (a touch) from the eyes gives the look its way, all the way from the
+    reach out and less nearer; snapped, the nearest of the nine looks."""
+    import motions
+    x, y = fc.look_toward(dx, dy)
+    d = math.hypot(dx, dy)
+    assert math.hypot(x, y) == pytest.approx(min(1.0, d / fc.LOOK_REACH))
+    assert x * dx >= 0 and y * dy >= 0
+    assert fc.look_toward(dx, dy, snap=True) == motions.LOOK_DIRECTIONS[snapped]
+
+
 def test_the_head_keeps_only_a_little_of_the_breath(item_rigs):
     """Breathing grows the body about its feet; the head takes back all but HEAD_BREATH of the lift (riding it,
     the eyes went 5 px up and down with the looks on top: dizzying) and the arms swing out with it instead."""

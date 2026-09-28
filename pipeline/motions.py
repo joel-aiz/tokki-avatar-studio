@@ -45,12 +45,17 @@ def lids_open(m, track):
 def blink(m, at, frames, shut=1):
     """A blink as in faceexpression001-01: the eyelids come down over the eyes with a
     straight edge (rest -> half -> closed) and go back up. Uses the lids part. `shut`: frames the eyes stay
-    closed (a longer one: eyes closed softly with a nod)."""
+    closed (a longer one: eyes closed softly with a nod). `at`: a frame, or several (called once per blink,
+    the last call replaced the ones before)."""
     lin = lambda keys: Track(keys, [LINEAR] * (len(keys) - 1))
     tracks = m.morphs.setdefault("lids", {})
-    up = at + 4 + shut  # the lids start back up
-    tracks["half"] = lin([(0, 0), (at, 0), (at + 2, 1), (at + 4, 0), (up, 0), (up + 2, 1), (up + 4, 0), (frames, 0)])
-    tracks["closed"] = lin([(0, 0), (at + 2, 0), (at + 4, 1), (up, 1), (up + 2, 0), (frames, 0)])
+    half, closed = [(0, 0)], [(0, 0)]
+    for at in sorted(at if isinstance(at, (list, tuple)) else [at]):
+        up = at + 4 + shut  # the lids start back up
+        half += [(at, 0), (at + 2, 1), (at + 4, 0), (up, 0), (up + 2, 1), (up + 4, 0)]
+        closed += [(at + 2, 0), (at + 4, 1), (up, 1), (up + 2, 0)]
+    tracks["half"] = lin(half + [(frames, 0)])
+    tracks["closed"] = lin(closed + [(frames, 0)])
     m.opacity.setdefault("lids", show(1, frames - 1, frames))
     # a face drawn with pupils only (인상 3) has no lids to bring down: its dots squash into dashes
     # at the same beats (a face with drawn eyes keeps its pupils as they are under the lids)
@@ -1330,32 +1335,58 @@ def expect(fps=30, frames=60):
 
 
 LOOK_GAZE = (5.0, 4.0)  # px the pupils go at full gaze (face_channels.GAZE)
-LOOK_ROUND = ("오른쪽", "오른쪽위", "위", "왼쪽위", "왼쪽", "왼쪽아래", "아래", "오른쪽아래", "정면")
-LOOK_EVERY = 24          # frames between looks
-LOOK_EYES, LOOK_HEAD_OVER = 4, 10  # frames the eyes take to get there, and the head after them
+# glancing around (look_around): (frame, where the eyes go, how much of the way the head follows: 0 = a glance
+# of the eyes alone). Not round the compass in turn (that read as one way only), but as someone looks about: a
+# look, a big swing the other way, a small correction, a peek back with the eyes alone, back, up, home
+GLANCES = ((8, (-0.85, -0.1), 0.6), (28, (0.75, -0.55), 1.0), (48, (0.85, 0.25), 0.9), (60, (-0.6, 0.55), 0.0),
+           (68, (0.7, 0.1), 0.9), (82, (0.05, -0.85), 0.8), (98, (0.0, 0.0), 1.0))
+GLANCE_EYES = 6         # frames the eyes take: off fast, settling softly, a little past the mark and back
+GLANCE_OVER = 0.08      # share of the way the eyes overshoot
+GLANCE_HEAD = (10, 8)   # frames the head takes: this, plus this much per unit of the way
+GLANCE_DRIFT = 0.06     # the eyes drift this much while a look is held (still eyes looked like a photo)
+GLANCE_BLINK = 0.7      # the head swinging this far (head_turn, head_pitch) blinks on the way: the big swings only
+SNAP = (0.2, 0.0, 0.2, 1.0)  # off fast, a soft landing
 
 
-def look_around(fps=30, frames=240):
-    """8 s of looking around, every way the face looks (LOOK_DIRECTIONS) in turn and back to the front: the eyes
-    go first, the head follows a little later and only part of the way (turn and pitch together on the
-    diagonals), a blink with some of the moves. A sample of the looks the actor and the idle can take."""
+def look_around(fps=30, frames=120):
+    """4 s of glancing around (두리번): the eyes dart to a spot and settle, drifting a little while there; the
+    head follows them a moment later (LOOK_LAG) and part of the way (LOOK_HEAD times each glance's share; a
+    peek with the eyes alone leaves it), slower the further it goes, turning and bowing together on the
+    diagonals; a blink as it swings far. Back to the front at the end."""
     m = Motion("look_around", fps, frames)
-    first = 12
-    eyes, head = [(0, (0.0, 0.0))], [(0, (0.0, 0.0))]
-    for i, name in enumerate(LOOK_ROUND):
-        t, (x, y) = first + i * LOOK_EVERY, LOOK_DIRECTIONS[name]
-        eyes += [(t, eyes[-1][1]), (t + LOOK_EYES, (x, y))]
-        head += [(t + LOOK_LAG, head[-1][1]), (t + LOOK_LAG + LOOK_HEAD_OVER, (x, y))]
+    eyes, eye_eases = [(0, (0.0, 0.0))], []
+    head, head_eases = [(0, (0.0, 0.0))], []
+    blinks = []
+    for i, (t, (x, y), share) in enumerate(GLANCES):
+        was = eyes[-1][1]
+        past = tuple(w + (1 + GLANCE_OVER) * (v - w) for w, v in zip(was, (x, y)))
+        eyes += [(t, was), (t + GLANCE_EYES - 2, past), (t + GLANCE_EYES, (x, y))]
+        eye_eases += [EASE, SNAP, EASE]
+        nxt = GLANCES[i + 1][0] if i + 1 < len(GLANCES) else frames
+        if (x, y) != (0.0, 0.0) and nxt - t > GLANCE_EYES + 6:  # a little drift while it is held
+            mid = (t + GLANCE_EYES + nxt) // 2
+            eyes.append((mid, (x + GLANCE_DRIFT * (1 if i % 2 else -1), y + GLANCE_DRIFT / 2)))
+            eye_eases.append(EASE)
+        if share:
+            to = (LOOK_HEAD[0] * x * share, LOOK_HEAD[1] * y * share)
+            far = math.dist(to, head[-1][1])
+            start = max(t + LOOK_LAG - 1, head[-1][0])
+            head += [(start, head[-1][1]), (start + GLANCE_HEAD[0] + round(GLANCE_HEAD[1] * far), to)]
+            head_eases += [EASE, EASE]
+            if far >= GLANCE_BLINK:
+                blinks.append(start + 2)
+    blink(m, blinks, frames)
     eyes.append((frames, (0.0, 0.0)))
     head.append((frames, (0.0, 0.0)))
-    m.bones["pupils"] = BoneMotion(translate=Track([(t, [LOOK_GAZE[0] * x, LOOK_GAZE[1] * y]) for t, (x, y) in eyes]))
-    turn(m, Track([(t, LOOK_HEAD[0] * x) for t, (x, y) in head]))
-    pitch(m, Track([(t, LOOK_HEAD[1] * y) for t, (x, y) in head]))
-    for i in (2, 6):  # blinking as the head goes up, and down
-        blink(m, first + i * LOOK_EVERY + 2, frames)
-    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (60, 5), (120, -5), (180, 5), (frames, 0)]))
-    m.check_frames = [0] + [first + i * LOOK_EVERY + LOOK_LAG + LOOK_HEAD_OVER for i in range(len(LOOK_ROUND))]
-    m.face_span = (first, first + (len(LOOK_ROUND) - 1) * LOOK_EVERY + LOOK_LAG + LOOK_HEAD_OVER)
+    eye_eases.append(EASE)
+    head_eases.append(EASE)
+    m.bones["pupils"] = BoneMotion(translate=Track([(t, [LOOK_GAZE[0] * x, LOOK_GAZE[1] * y]) for t, (x, y) in eyes],
+                                                   eye_eases))
+    turn(m, Track([(t, x) for t, (x, y) in head], head_eases))
+    pitch(m, Track([(t, y) for t, (x, y) in head], head_eases))
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (28, -5), (48, 5), (82, -3), (frames, 0)]))
+    m.check_frames = [0] + [t + GLANCE_EYES + 4 for t, _, _ in GLANCES]
+    m.face_span = (GLANCES[0][0], GLANCES[-1][0] + GLANCE_EYES)
     return m
 
 

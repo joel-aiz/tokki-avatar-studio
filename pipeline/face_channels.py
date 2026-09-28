@@ -9,10 +9,12 @@ Channels add up: morph targets move the rest shape by weight * their offset (mor
 bone translations and rotations add, bone scales multiply. Channels whose parts a face lacks
 (eyebrows on a face drawn without them) change nothing there.
 """
+import math
 from dataclasses import dataclass
 
 from generated import BROW_LIDS, LID_REST, LID_SHAPES
-from motions import ANGER_RED, HEAD_PITCH, HEAD_TURN, HEAD_TURN_EAR, LOOK_HEAD, MOUTH_INNER  # a turned, bowed head
+from motions import (ANGER_RED, HEAD_PITCH, HEAD_TURN, HEAD_TURN_EAR, LOOK_DIRECTIONS, LOOK_HEAD,  # a turned,
+                     MOUTH_INNER)  # bowed head, where it looks
 from rig_model import LINEAR, BoneMotion, Motion, Track
 
 GAZE = (5.0, 4.0)       # px the pupils move at full gaze (x, y): as far as the motions look
@@ -143,6 +145,27 @@ def look_at(x, y, head=1.0):
     alone). A runtime moving the face to where it looks sets these every frame, the eyes first and the head
     following them a moment later (motions.LOOK_LAG)."""
     return {"gaze_x": x, "gaze_y": y, "head_turn": LOOK_HEAD[0] * x * head, "head_pitch": LOOK_HEAD[1] * y * head}
+
+
+LOOK_REACH = 240.0  # px (the canvas: about the head's width) from the eyes a point is looked at all the way
+LOOK_NEAR = 0.15    # a point closer than this share of the reach: looked at straight ahead (snapped)
+
+
+def look_toward(dx, dy, reach=LOOK_REACH, snap=False):
+    """Where the face looks (x, y for look_at) for a point dx, dy px from the middle of the eyes on the screen
+    (a touch on a phone, in the avatar's own pixels: +x right, +y down): the point's direction as it is, all
+    the way from `reach` out and less nearer. snap: the nearest of the nine looks (motions.LOOK_DIRECTIONS)."""
+    d = math.hypot(dx, dy)
+    if d < 1e-6:
+        return 0.0, 0.0
+    k = min(1.0, d / reach)
+    x, y = k * dx / d, k * dy / d
+    if snap:
+        if k < LOOK_NEAR:
+            return 0.0, 0.0
+        return min((v for n, v in LOOK_DIRECTIONS.items() if n != "정면"),
+                   key=lambda v: (v[0] - dx / d) ** 2 + (v[1] - dy / d) ** 2)
+    return x, y
 
 
 class Controls:
