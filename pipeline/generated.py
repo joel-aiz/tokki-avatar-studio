@@ -822,15 +822,11 @@ def anger_part(canvas, z, corner, r, size=1.1):
 
 
 def sorry_drop_part(canvas, z, corner, r, w=0.85, h=1.6):
-    """A big manga sweat drop on the side of the head, below its top-right corner (sorry, awkward): light blue with
-    a blue outline and a white glint, about twice the temple's sweat drop. Pivot at its tip, so it swells from
-    there and slides down with a move of its bone."""
+    """A big manga sweat drop on the side of the head, below its top-right corner (sorry, awkward): flat, one fill
+    and no outline or glint (as the art is drawn: an outline and a glint looked like a sticker), about twice the
+    temple's sweat drop. Pivot at its tip, so it swells from there and slides down with a move of its bone."""
     tx, ty = corner[0] + 0.1 * r, corner[1] + 2.4 * r
-    body = _drop_d(tx, ty, w * r, h * r)
-    glint = (f"M{tx - 0.35 * w * r:.2f} {ty - 0.05 * h * r:.2f}"
-             f"Q{tx - 0.55 * w * r:.2f} {ty + 0.25 * h * r:.2f} {tx - 0.3 * w * r:.2f} {ty + 0.35 * h * r:.2f}")
-    markup = (f'<path d="{body}" fill="{SWEAT_FILL}" stroke="{MARK_BLUE}" stroke-width="{0.14 * r:.2f}" '
-              f'stroke-linejoin="round"/>' + _stroke(glint, "#FFFFFF", 0.18 * r))
+    markup = f'<path d="{_drop_d(tx, ty, w * r, h * r)}" fill="{SWEAT_FILL}"/>'
     return _mark_part("sorry_drop", canvas, z, markup, (tx, ty - h * r))
 
 
@@ -1005,12 +1001,9 @@ def _heart_d(cx, cy, s):
 
 
 def thanks_heart_part(canvas, z, at, size):
-    """A pink heart over the hand laid on the chest (thanks), with a white rim so it reads over any sleeve or
-    skin; drawn topmost. `at`: where the hand lands, `size`: its radius. Pivot at its middle, so it pops there."""
-    s = 1.15 * size
-    d = _heart_d(at[0], at[1], s)
-    markup = (f'<path d="{d}" fill="{HEART_PINK}" stroke="#FFFFFF" stroke-width="{0.22 * s:.2f}" '
-              f'stroke-linejoin="round"/>')
+    """A pink heart over the hand laid on the chest (thanks), drawn topmost: flat, one fill and no outline (as the
+    art is drawn). `at`: where the hand lands, `size`: its radius. Pivot at its middle, so it pops there."""
+    markup = f'<path d="{_heart_d(at[0], at[1], 1.15 * size)}" fill="{HEART_PINK}"/>'
     return _mark_part("thanks_heart", canvas, z, markup, at)
 
 
