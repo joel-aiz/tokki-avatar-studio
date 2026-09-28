@@ -204,8 +204,9 @@ ACCESSORIES = {
     ("headwear", "headwear015"): ("head", ["sniff"]),
     ("headwear", "headwear007"): ("head", ["antenna_L", "antenna_R", "signal_L_1", "signal_L_2",
                                            "signal_R_1", "signal_R_2", "screen_1"]),
-    ("faceitem", "faceitem012"): ("head", ["glint_1"]),
-    ("faceitem", "faceitem015"): ("head", list(__import__("accessories").POWER_KINDS)),
+    # face items go where the eyes go when the head turns (auto_rig.FEATURES_BONE)
+    ("faceitem", "faceitem012"): ("features", ["glint_1"]),
+    ("faceitem", "faceitem015"): ("features", list(__import__("accessories").POWER_KINDS)),
     ("headitem", "headitem003"): ("headitem", ["float"]),
     ("headitem", "headitem014"): ("headitem", list(__import__("accessories").TWINKLE_KINDS)),
     ("headitem", "headitem008"): ("headitem", list(__import__("accessories").RAIN_KINDS)),

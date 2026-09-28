@@ -298,3 +298,53 @@ def scale_each_target(paths, k):
             subs.append(c + np.broadcast_to(np.asarray(k, float), (2,)) * (s - c))
         target.append(subs)
     return rest, target
+
+
+EAR_OUT_TOL = 0.01  # an anchor this far outside the head's oval (in its radii, squared) is the ear's
+
+
+def ear_targets(paths):
+    """The ear drawn into the face outline (the base face: its screen-right ear), for a turning head:
+    "ear_in" tucks it in, the vertices bulging out of the head's oval on the right laid onto the oval (a
+    head turned to that side hides it); "ear_out" slides it 1 px further out (turned away: more of it
+    shows, as the other ear slides out from behind the face). The oval: the outline's top and bottom (its x
+    at the top) and its left side, which has no ear. {} when nothing bulges."""
+    rest = [[bezier_points(b) for b in p["subpaths"]] for p in paths]  # per vertex [point, in, out]
+    allv = np.concatenate([s[:, 0] for p in rest for s in p])
+    top, bottom = allv[allv[:, 1].argmin()], allv[allv[:, 1].argmax()]
+    cx, cy = top[0], (top[1] + bottom[1]) / 2
+    rx, ry = cx - allv[:, 0].min(), (bottom[1] - top[1]) / 2
+    angle = lambda q: np.arctan2((q[1] - cy) / ry, (q[0] - cx) / rx)
+    on_oval = lambda t: np.array([cx + rx * np.cos(t), cy + ry * np.sin(t)])
+    tangent = lambda t: np.array([-rx * np.sin(t), ry * np.cos(t)])
+    out = lambda q: q[0] > cx and ((q[0] - cx) / rx) ** 2 + ((q[1] - cy) / ry) ** 2 > 1 + EAR_OUT_TOL
+    target, slid, found = [], [], False
+    for p in rest:
+        subs, slid_subs = [], []
+        for s in p:
+            t, o = s.copy(), s.copy()
+            n = len(s)
+            outside = [out(v) for v in s[:, 0]]
+            if any(outside) and not all(outside):
+                # the bulging vertices between the two on the oval around them (it may wrap past the start)
+                a = next(i for i in range(n) if not outside[i] and outside[(i + 1) % n])
+                run = [(a + 1) % n]
+                while outside[(run[-1] + 1) % n]:
+                    run.append((run[-1] + 1) % n)
+                b = (run[-1] + 1) % n
+                t0, t1 = angle(s[a, 0]), angle(s[b, 0])
+                t1 = t0 + (t1 - t0 + np.pi) % (2 * np.pi) - np.pi  # the short way round
+                ts = np.linspace(t0, t1, len(run) + 2)
+                k = 4 / 3 * np.tan((ts[1] - ts[0]) / 4)  # handles of cubics along arcs of the oval
+                for i, u in zip(run, ts[1:-1]):
+                    q = on_oval(u)
+                    t[i] = [q, q - k * tangent(u), q + k * tangent(u)]
+                t[a, 2] = s[a, 0] + k * tangent(t0)  # the two ends stay where they are drawn
+                t[b, 1] = s[b, 0] - k * tangent(t1)
+                o[run] += (1.0, 0.0)
+                found = True
+            subs.append(t)
+            slid_subs.append(o)
+        target.append(subs)
+        slid.append(slid_subs)
+    return {"ear_in": (rest, target), "ear_out": (rest, slid)} if found else {}

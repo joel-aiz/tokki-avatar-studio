@@ -2,14 +2,16 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import acting
+import auto_rig
 import catalog_rig
 import expressions
 import face_channels as fc
 from catalog_model import Catalog
-from generated import BROW_BROWN, ROOT, first_fill
+from generated import BROW_BROWN, EXPR_BROWS, ROOT, first_fill
 
 SAMPLES = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "acting_samples.json").read_text())["samples"]
 
@@ -720,12 +722,56 @@ def test_the_spoken_mouth_is_not_shrunk_under_a_smile():
 
 @pytest.mark.parametrize("face", ["faceexpression001-01", "faceexpression004-01"])
 def test_drawn_teeth_go_where_the_mouth_goes(item_rigs, face):
-    """A turned head shifts the mouth sideways (head_turn); the drawn upper teeth hang on its bone and go with
-    it (on the head they stayed behind, off the mouth)."""
+    """A turned head shifts the mouth sideways with the features (head_turn); the drawn upper teeth hang on its
+    bone and go with it (on the head they stayed behind, off the mouth)."""
     _, rig, _, _ = item_rigs("faceexpression", face)
     teeth = next(p for p in rig.parts if p["name"] == "teeth")
     assert teeth["bone"] == "mouth"
-    assert fc.controls({"head_turn": 1.0}).bones["mouth"]["translate"][0] != 0
+    assert auto_rig.FEATURES_BONE in [b.name for b in rig.chain("mouth")]
+    assert fc.controls({"head_turn": 1.0}).bones[auto_rig.FEATURES_BONE]["translate"][0] != 0
+
+
+# the parts of a face that stay on the face as the head turns: the eyes and what is drawn on them, the mouth,
+# the cheeks (the face's own effects: a turn slid the eyes off the wink lid, the tears, the brows)
+ON_FACE = ["eye", "eye_pupil", "lids", "lower_lids", "eye_arcs", "wink_lid", "wink_arc", "dark_circles", "welling",
+           "heart_eyes", "spiral_L", "tear_l1", "flush", "sweat", "mouth", "tongue", "drool", "brows", EXPR_BROWS]
+
+
+@pytest.mark.parametrize("face", ["faceexpression001-01", "faceexpression002-01", "faceexpression003-01"])
+def test_a_turned_head_takes_the_whole_face_along(item_rigs, face):
+    """head_turn: everything on the face slides together (the features bone), the nose further, the ears and the
+    back hair the other way, the ear drawn into the outline tucks in; the marks around the head stay with it."""
+    _, rig, _, _ = item_rigs("faceexpression", face)
+    bone = {p["name"]: p["bone"] for p in rig.parts}
+    for name in ON_FACE:
+        if name in bone:
+            assert auto_rig.FEATURES_BONE in [b.name for b in rig.chain(bone[name])], name
+    for name in ("exclaim", "question", "fear_shade"):
+        assert auto_rig.FEATURES_BONE not in [b.name for b in rig.chain(bone[name])], name
+    assert bone["nose"] == "nose" and rig.bones["nose"].parent == auto_rig.FEATURES_BONE
+    assert bone["earL"] == "ears" and rig.bones["ears"].parent == "head"
+    assert set(rig.morph_targets["face"]) == {"ear_in", "ear_out"}
+    c = fc.controls({"head_turn": 1.0})
+    x = lambda b: c.bones[b]["translate"][0]
+    assert x("head") > 0 and x(auto_rig.FEATURES_BONE) > 0 and x("nose") > 0  # each on its parent
+    assert x("head") + x("ears") < 0 and x("head") + x("back_hair") < 0
+    assert c.morphs["face"] == {"ear_in": fc.HEAD_TURN_EAR}
+    assert fc.controls({"head_turn": -1.0}).morphs["face"]["ear_out"] > 0
+    assert not fc.controls({"head_turn": 0.0}).bones.get(auto_rig.FEATURES_BONE)  # at rest: nothing moves
+
+
+def test_the_ear_tucks_onto_the_head_oval(item_rigs):
+    """ear_in lays the bulging ear onto the oval of the head (no dent, no bump), ending where it was drawn."""
+    _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
+    rest, tucked = rig.morph_targets["face"]["ear_in"]
+    v = tucked[0][0][:, 0]
+    top, bottom = v[v[:, 1].argmin()], v[v[:, 1].argmax()]
+    cx, cy, ry = top[0], (top[1] + bottom[1]) / 2, (bottom[1] - top[1]) / 2
+    rx = cx - v[:, 0].min()
+    e = ((v[:, 0] - cx) / rx) ** 2 + ((v[:, 1] - cy) / ry) ** 2
+    assert np.all(np.abs(e - 1) < 0.01)
+    moved = np.any(np.abs(tucked[0][0] - rest[0][0]) > 1e-6, axis=(1, 2))
+    assert 0 < moved.sum() < len(moved)
 
 
 def test_a_feeling_comes_over_the_face_eyes_first_head_last():

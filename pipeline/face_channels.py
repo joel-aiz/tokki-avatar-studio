@@ -18,7 +18,13 @@ from rig_model import LINEAR, BoneMotion, Motion, Track
 GAZE = (5.0, 4.0)       # px the pupils move at full gaze (x, y): as far as the motions look
 HEAD_TILT = 6.0         # degrees
 HEAD_NOD = 4.0          # px the head moves down at a full nod
-HEAD_TURN = 3.0         # px the eyes and mouth slide toward the side the head turns to
+# a turned head (auto_rig.FEATURES_BONE), px at a full turn toward the side turned to (-: the other way), by
+# how far out of the face each lies: the head a little, what is on the face more, the nose (standing out)
+# most; the ears and the back hair (behind) the other way. The ear drawn into the face outline tucks in
+# this much turned toward it (its "ear_in" morph), about as far as the other ear slides in behind the face,
+# and turned away slides out as far as the other ear does ("ear_out": 1 px)
+HEAD_TURN = {"head": 2.0, "features": 6.0, "nose": 3.0, "ears": -7.0, "back_hair": -5.0}  # each on its parent
+HEAD_TURN_EAR = 0.4
 EYES_WIDE = (12.0, 10.0)  # % the eyes grow (x, y) wide open (surprised: 18 / 12)
 CHEEK_RAISE = (4.0, 12.0)  # px up, % bigger
 MOUTH_MAX = 1.0         # the mouth shapes' weights add up to this at most
@@ -190,9 +196,14 @@ def controls(pose):
     # gaze and head
     c.bone("pupils", translate=(GAZE[0] * v["gaze_x"], GAZE[1] * v["gaze_y"]))
     c.bone("head", translate=(0, HEAD_NOD * v["head_nod"]), rotate=HEAD_TILT * v["head_tilt"])
-    turn = HEAD_TURN * v["head_turn"]
-    c.bone("eyes", translate=(turn, 0))
-    c.bone("mouth", translate=(turn, 0))
+    turn = v["head_turn"]
+    if turn:
+        for bone, px in HEAD_TURN.items():
+            c.bone(bone, translate=(px * turn, 0))
+        if turn > 0:  # toward the ear drawn into the outline: it tucks in; away: it slides out as the other does
+            c.morph("face", "ear_in", HEAD_TURN_EAR * turn)
+        else:
+            c.morph("face", "ear_out", HEAD_TURN["ears"] * turn)
 
     # eyes: a blink goes rest -> half -> closed (motions.blink), on the drawn lids and, for a face of
     # dots only (인상 3), on the dots themselves
@@ -352,7 +363,7 @@ def controls(pose):
         if s > 0.01:
             c.morphs[EXPR_BROWS] = dict(brows)
             c.opacity[EXPR_BROWS] = 100
-            c.bone(EXPR_BROWS, translate=(turn, 0), scale=(100, 100 * s * s * (3 - 2 * s)))
+            c.bone(EXPR_BROWS, scale=(100, 100 * s * s * (3 - 2 * s)))
         # a face that shows the brows' looks on its lids (generated.BROW_LOOKS "lids": 인상 1) has lid shapes under
         # the brows' names; the others have none and ignore them. The raised looks, which lids cannot show, are
         # the muscle over the eye's ("lids+ridge")
@@ -366,7 +377,7 @@ def controls(pose):
         if s > 0.01:
             c.morphs[EXPR_RIDGE] = rise
             c.opacity[EXPR_RIDGE] = 100
-            c.bone(EXPR_RIDGE, translate=(turn, 0), scale=(100, 100 * s * s * (3 - 2 * s)))
+            c.bone(EXPR_RIDGE, scale=(100, 100 * s * s * (3 - 2 * s)))
     limit_lids(c.morphs.get("lids"))
     return c
 

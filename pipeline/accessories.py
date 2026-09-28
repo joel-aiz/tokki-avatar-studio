@@ -108,7 +108,8 @@ FLAME_SIZES = ((0.7, 1.7), (0.4, 1.1))  # (width, length) times the nozzle's wid
 DRIP_WIDTH, DRIP_HEIGHT = 7, 10
 DRIP_XS = (0.3, 0.55, 0.78)  # under the cloud (0 left .. 1 right)
 # an item whose parts all move hangs them on its slot's usual bone (headitem: only when a headitem part made it)
-SLOT_PARENT = {"bditem": "root", "bddeco": "root", "headwear": "head", "faceitem": "head", "headitem": "headitem"}
+# (faceitem: the features, as glasses go where the eyes go when the head turns: auto_rig.FEATURES_BONE)
+SLOT_PARENT = {"bditem": "root", "bddeco": "root", "headwear": "head", "faceitem": "features", "headitem": "headitem"}
 FAN_SWAY = 5  # degrees each way: a fan waved gently from the hand
 SHAKE_TURN = 8  # degrees each way: a sword shaken up and down
 BILLOW = (3, 1.5)  # % wider, % shorter: a cape filling with wind

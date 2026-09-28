@@ -29,8 +29,8 @@ from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part, welling_part,
                        wink_arc_part, zigzag_part, zzz_part)
-from morph import MouthShape, mouth_bend_target, mouth_shape_target, scale_each_target, side_target, \
-    tongue_d, tongue_out_points
+from morph import MouthShape, ear_targets, mouth_bend_target, mouth_shape_target, scale_each_target, \
+    side_target, tongue_d, tongue_out_points
 from raster import part_mask, row_runs
 from rig_model import Bone, Rig, Skin
 from svg_to_lottie import bezier_points, load_svg_paths, parse_d
@@ -42,6 +42,16 @@ import splitting
 ROOT = Path(__file__).resolve().parent.parent
 
 HEAD_PARTS = {"face", "earL", "earR", "nose", "teeth", "core_hair", "back_hair"}
+# a turned head (face_channels head_turn): what lies on the face (eyes, mouth, cheeks, brows, the effects
+# drawn on them, glasses and beards) rides the "features" bone under the head and slides toward the side
+# turned to; the nose, standing out of the face, slides further; the ears and the back hair, behind it,
+# slide the other way. The face outline and the hair around it stay with the head
+FEATURES_BONE = "features"
+TURN_BONES = {"nose": "nose", "earL": "ears", "earR": "ears", "back_hair": "back_hair"}  # part -> bone
+FEATURE_LAYERS = {"faceitem", "beard"}  # layerKeys: glasses sit on the eyes, beards around the mouth
+# effects around the head, not on the face: they stay with the head as the features turn
+HEAD_EFFECTS = {"exclaim", "zzz", "zigzag", "tension", "anger", "question", "sparkle", "swirl", "star_a",
+                "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade"}
 MOUTH_PART = "mouth"     # own bone + morph targets; drawn teeth ride its bone as the upper teeth (no morph)
 CHEEK_PART = "facedeco"  # blush; own bone so it can rise with a smile
 # mouth shapes after reference/face_expr*.png (px for the 47x6 mouth bar; see morph.MouthShape)
@@ -746,6 +756,13 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         Bone("root", (geo["torso_x"], float(geo["bottom_y"]))),
         Bone("head", (geo["torso_x"], float(face_bottom)), "root"),
     ]
+    fb = bbox(face_mask)
+    bones.append(Bone(FEATURES_BONE, ((fb[0] + fb[2]) / 2, (fb[1] + fb[3]) / 2), "head"))
+    for part, bone in TURN_BONES.items():
+        if part in parts and bone not in {b.name for b in bones}:
+            pb = bbox(np.logical_or.reduce([masks[p] for p, b in TURN_BONES.items() if b == bone and p in parts]))
+            bones.append(Bone(bone, ((pb[0] + pb[2]) / 2, (pb[1] + pb[3]) / 2),
+                              FEATURES_BONE if bone == "nose" else "head"))
     for side, arm in geo["arms"].items():
         bones.append(Bone(f"upperarm_{side}", tuple(arm["shoulder"]), "root"))
         bones.append(Bone(f"forearm_{side}", tuple(arm["elbow"]), f"upperarm_{side}"))
@@ -754,7 +771,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         bones.append(Bone(f"shin_{side}", tuple(leg["knee"]), f"thigh_{side}"))
     if any(n in parts for n in EYE_PARTS):
         eye_box = bbox(np.logical_or.reduce([masks[n] for n in EYE_PARTS if n in parts]))
-        bones.append(Bone("eyes", ((eye_box[0] + eye_box[2]) / 2, (eye_box[1] + eye_box[3]) / 2), "head"))
+        bones.append(Bone("eyes", ((eye_box[0] + eye_box[2]) / 2, (eye_box[1] + eye_box[3]) / 2), FEATURES_BONE))
     if "eye_pupil" in parts:
         # own bone so pupils can shrink (fear) or dart (nervousness) inside the eyes
         pb = bbox(masks["eye_pupil"])
@@ -765,10 +782,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     if MOUTH_PART in parts:
         # pivot on the top edge: scaling y opens the mouth downward, under the upper teeth
         mb = bbox(masks[MOUTH_PART])
-        bones.append(Bone("mouth", ((mb[0] + mb[2] + 1) / 2, float(mb[1])), "head"))
+        bones.append(Bone("mouth", ((mb[0] + mb[2] + 1) / 2, float(mb[1])), FEATURES_BONE))
     if CHEEK_PART in parts:
         cb = bbox(masks[CHEEK_PART])
-        bones.append(Bone("cheeks", ((cb[0] + cb[2]) / 2, (cb[1] + cb[3]) / 2), "head"))
+        bones.append(Bone("cheeks", ((cb[0] + cb[2]) / 2, (cb[1] + cb[3]) / 2), FEATURES_BONE))
 
     skins, report = {}, {}
     attach_mask = body_mask.copy()
@@ -781,7 +798,9 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             # stayed behind, off the mouth. Their bone only moves the mouth, never scales it
             role, bone = "head", "mouth"
         elif name in HEAD_PARTS:
-            role, bone = "head", "head"
+            role, bone = "head", TURN_BONES.get(name, "head")
+        elif name == BROWS_PART:
+            role, bone = "head", FEATURES_BONE
         elif name in EYE_PARTS:
             role, bone = "eyes", "pupils" if name == "eye_pupil" else "eyes"
         elif name == "headitem":
@@ -796,6 +815,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                                                                 parts[BODY_PART]["z"])
             bone = part.get("bone") or {"head": "head", "head_accessory": "head", "outfit": "root",
                                         "appendage": "root", "prop": None}[role]
+            if bone == "head" and part.get("layerKey") in FEATURE_LAYERS:
+                bone = FEATURES_BONE
         part["role"], part["bone"] = role, ov.get("bone", bone)
         if role == "outfit":
             attach_mask |= masks[name]
@@ -1093,8 +1114,11 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         generated += eye_marks + [wink_arc]
         known = {b.name for b in bones}
         for g in generated:
+            on_face = g["name"] not in HEAD_EFFECTS  # the lids, tears, flush...: where the eyes go
+            if on_face and g["bone"] == "head":
+                g["bone"] = FEATURES_BONE
             if g["bone"] not in known:
-                bones.append(Bone(g["bone"], tuple(g["pivot"]), "head"))
+                bones.append(Bone(g["bone"], tuple(g["pivot"]), FEATURES_BONE if on_face else "head"))
                 known.add(g["bone"])
             report[g["name"]] = {"role": g["role"], "bone": g["bone"]}
     if MOUTH_PART in parts:
@@ -1120,7 +1144,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             # drool from the lower lip of the sagging (tired) mouth, in front of the mouth
             drool = drool_part(parts[MOUTH_PART], r, MOUTH_SHAPES["yawn"])
             ordered.insert(next(i for i, p in enumerate(ordered) if p["name"] == MOUTH_PART), drool)
-            bones.append(Bone("drool", tuple(drool["pivot"]), "head"))
+            bones.append(Bone("drool", tuple(drool["pivot"]), FEATURES_BONE))
             report["drool"] = {"role": drool["role"], "bone": "drool"}
             # a puff of breath out of the mouth (sighs), in front of everything
             sigh = sigh_part(parts[MOUTH_PART], r)
@@ -1143,6 +1167,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         rig.morph_follow["teeth"] = MOUTH_PART
     if BROWS_PART in parts and "eye" in parts:
         rig.morph_targets[BROWS_PART] = brow_targets(parts[BROWS_PART], r)
+    if "face" in parts:  # the ear drawn into the face outline tucks in as the head turns (face_channels)
+        ears = ear_targets(load_svg_paths(ROOT / parts["face"]["svg"]))
+        if ears:
+            rig.morph_targets["face"] = ears
     if "eye_pupil" in parts:
         # each pupil resized in place (weight 1 = these factors)
         pupil_paths = load_svg_paths(ROOT / parts["eye_pupil"]["svg"])
