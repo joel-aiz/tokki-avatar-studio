@@ -49,6 +49,8 @@ ALIVE_PERIOD = (2.6, 5.5)
 ALIVE_EASE = 0.8   # s the drifts take to come in at the start and die out at the end
 ASYM = (0.05, 0.12)  # how far a sentence's face leans to one side (face_channels asym), a side at random
 START_REST = 0.4        # s of rest face before the first line
+# ...and before the words of a performance that opens by speaking (or a chat: its first line is someone's words),
+# room for the face to come in from rest: it did before the start, the first frame already half a feeling
 END_REST = 0.8           # s after the last line
 
 # emotions are the expressions of expressions.py: the faces of the emotion motions, extended where they lack
@@ -118,6 +120,9 @@ RASPBERRY = ("메롱", "메에롱", "메롱롱")  # the tongue sticks out (only 
 # the stressed word of a sentence: the face peaks on it (a little over, then settles back), the brows go up
 EMPHASIS = ("대박", "진짜", "정말", "너무", "완전", "엄청", "최고", "제일", "진심")
 EMPHASIS_PEAK = [(-0.12, 0.0), (0.08, 0.3), (0.35, 0.12), (0.6, 0.0)]  # extra weight of the feeling's expression
+# ...in the eyes, the brows, the cheeks and the head, not the mouth, busy with the words: pushed with the rest,
+# a curious face's small "o" crossed the drawn teeth's line and they hid and came back on "너무"
+EMPHASIS_ON = ("eyes", "brows", "cheeks", "head")
 # a strong good or scary surprise comes on through a beat of surprise first ("어?" then the grin)
 TAKE_BEFORE = {"joy", "laugh", "fear"}
 TAKE_FROM = 0.8
@@ -696,6 +701,9 @@ class Performance:
             if name == "body":  # bones, not face channels (bodies)
                 continue
             for ch in curves.channels():
+                if ch.startswith(fc.EXPR) and "@" in ch:  # a curve on some regions only (the stress: EMPHASIS_ON)
+                    pose[ch] = pose.get(ch, 0.0) + curves.value(ch, t)
+                    continue
                 if ch.startswith(fc.EXPR):  # an expression comes over the face region by region (REGION_LAG);
                     for region, lag in REGION_LAG.items():  # every region has its own, so the plain key
                         key = f"{ch}@{region}"                # (the eyes', read by the tests and the studio) is
@@ -1012,7 +1020,10 @@ def perform(script):
     syllable = 1 / rate if rate else SYLLABLE
     me = script.get("me")  # a chat (CHAT_*): whose avatar acts; it listens to the others as they say their lines
     beats = []
-    t, first_no = script.get("_from", (START_REST, 0))  # speak_span: one line, from where it starts
+    opens_speaking = me is not None or (script.get("lines") or [{}])[0].get("speaker", "bot") == "bot"
+    # (room for the take too, the surprise just before a strong joy: TAKE)
+    t, first_no = script.get("_from", (START_REST + (LEAD + EASE_IN + 0.1 if opens_speaking else 0.0), 0))
+    # (speak_span: one line, from where it starts)
     targets = []  # [(time, emotion pose)]: laid out as curves once all times are known
     moods = [(0.0, BEHAVIORS["neutral"])]  # [(from time, Behavior)]: how the eyes and the head move then
     gaze_shifts = []  # times the gaze moves a lot (a blink goes with them)
@@ -1198,7 +1209,8 @@ def perform(script):
             if came_on:  # with the face at its fullest
                 mark(s.emotion, s.intensity, t + 0.05, s.stop + 0.1)
             top = max(s.emotion, key=s.emotion.get)
-            if came_on and top in TAKE_BEFORE and s.intensity >= TAKE_FROM:  # the take, just before the face turns
+            if came_on and top in TAKE_BEFORE and s.intensity >= TAKE_FROM and \
+                    t - LEAD - EASE_IN - TAKE[-1][0] >= 0:  # the take, just before the face turns (after the start)
                 accent.pulse(fc.EXPR + "surprise", t - LEAD - EASE_IN - TAKE[-1][0], TAKE)
             merong = any(w in s.text for w in RASPBERRY)
             stressed = next(((s.text.index(w), w) for w in EMPHASIS if w in s.text), None)
@@ -1206,7 +1218,8 @@ def perform(script):
                 n = sum(1 for ch in s.text[:stressed[0]] if jamo(ch) or ch.lower() in LATIN_MOUTH)
                 if n < len(sylls):
                     at = sylls[n][0]
-                    accent.pulse(fc.EXPR + top, at, EMPHASIS_PEAK)
+                    for region in EMPHASIS_ON:  # (lagging as a feeling comes over the face, REGION_LAG)
+                        accent.pulse(f"{fc.EXPR}{top}@{region}", at + REGION_LAG[region], EMPHASIS_PEAK)
                     accent.pulse("brow_raise", at, [(-0.12, 0.0), (0.08, 0.35), (0.5, 0.0)])
                     head.pulse("head_nod", at, [(-0.12, 0.0), (0.08, -0.2 * mood.head), (0.45, 0.0)])
             # a body gesture: asked for by a tag, by a word (a greeting waves), or by a strong new feeling
@@ -1303,13 +1316,17 @@ def perform(script):
                                                                 for i in range(n)] + [((n + 1) * 0.1, 0.0)])
             # the head: a tilt on a question, a small nod to close a statement, up on an exclamation
             h = mood.head
+            # (a laugh tosses the head with its bursts: no nod of the sentence's end over them; added, the head
+            # jumped on "하하하하하!")
+            laughing = any(LAUGH in x[3] for x in beats_of)
             if "?" in s.end:
                 head.pulse("head_tilt", s.stop, [(-0.6, 0.0), (0.0, 0.5 * h * rng.choice((-1, 1))), (0.8, 0.0)])
                 accent.pulse("brow_raise", s.stop, [(-0.5, 0.0), (0.0, 0.45), (0.6, 0.0)])
             elif "!" in s.end:
-                head.pulse("head_nod", s.stop, [(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)])
+                if not laughing:
+                    head.pulse("head_nod", s.stop, [(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)])
                 accent.pulse("brow_raise", s.stop, [(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)])
-            else:
+            elif not laughing:
                 head.pulse("head_nod", s.stop, [(-0.25, 0.0), (0.0, 0.3 * h), (0.4, 0.0)])
             # between sentences of a long line: now and then a look away, back before speaking on
             pause = (PAUSE.get(s.end[:1], 0.3) if s.end else 0.35) * mood.pause

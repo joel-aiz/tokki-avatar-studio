@@ -298,7 +298,9 @@ def test_a_laugh_bounces_the_body_in_over_frames_not_at_once():
     """The body squashes with each burst of a laugh, easing in over a few frames: at the mouth's quick attack it
     reached the squash in a frame and a half (the studio's 점검 found the whole body jumping)."""
     perf = acting.perform({"lines": [{"speaker": "bot", "text": "[웃음] 하하하 너무 웃겨!"}]})
-    squash = [100 - b["root"][2][1] if "root" in b else 0.0 for b in perf.bodies()]
+    # (the bursts' share of the body's height: the breath and the lean move it too, slowly)
+    squash = [-acting.LAUGH_BOUNCE[1] * perf.layers["body"].value("bounce", k / acting.FPS)
+              for k in range(len(perf.bodies()))]
     steps = [abs(b - a) for a, b in zip(squash, squash[1:])]
     assert max(squash) > 0.8
     # no frame changes much more than the frames either side of it (pipeline/checks.py JUMP_NEXT)
@@ -335,12 +337,14 @@ def test_fun_to_come_is_joy_not_laughter_and_no_mark_is_a_star():
 
 
 def test_the_face_peaks_on_the_stressed_word():
-    """"진짜", "정말", "너무"...: the feeling's face goes a little over on the word, then settles back."""
+    """"진짜", "정말", "너무"...: the feeling's face goes a little over on the word, then settles back: in the eyes,
+    the brows, the cheeks and the head; the mouth, saying the word, as it was (EMPHASIS_ON)."""
     perf = acting.perform({"lines": [{"speaker": "bot", "text": "[기쁨] 오늘 정말 좋았어."}]})
     beat = perf.beats[0]
-    joy = lambda t: perf.pose(t).get(fc.EXPR + "joy", 0.0)
+    joy = lambda t, region: perf.pose(t).get(f"{fc.EXPR}joy@{region}", 0.0)
     word = beat.start + 3 * acting.SYLLABLE / acting.behavior({"joy": 1.0}, 0.75).speed  # "오늘 " then "정"
-    assert max(joy(word + k * 0.02) for k in range(12)) > joy(beat.end) + 0.15
+    assert max(joy(word + k * 0.02, "eyes") for k in range(12)) > joy(beat.end, "eyes") + 0.15
+    assert max(joy(word + k * 0.02, "mouth") for k in range(12)) < joy(beat.end, "mouth") + 0.05
 
 
 def test_a_strong_joy_comes_on_through_a_beat_of_surprise():
@@ -707,7 +711,8 @@ def test_a_laugh_bursts_out_ha_ha_ha(text):
     assert min(nods) < -0.15  # the head tossed back
     assert perf.pose(bursts[0][0]).get("eye_smile", 0) > 0.5 and perf.pose(bursts[-1][1] - 0.02).get("eye_smile", 0) > 0.5
     k = int((bursts[0][0] + acting.LAUGH_ATTACK * (bursts[0][1] - bursts[0][0])) * acting.FPS)
-    assert perf.bodies()[k]["root"][2][1] < 100  # the body squashed with the burst
+    before = int(bursts[0][0] * acting.FPS)
+    assert perf.bodies()[k]["root"][2][1] < perf.bodies()[before]["root"][2][1] - 0.3  # squashed with the burst
 
 
 def test_the_spoken_mouth_is_not_shrunk_under_a_smile():
@@ -757,8 +762,8 @@ def test_a_face_leans_a_little_to_one_side():
     assert lean.morphs["mouth"]["smile_R"] > 0 and lean.morphs["mouth"]["smile"] < even.morphs["mouth"]["smile"]
     assert sum(lean.morphs["mouth"].values()) == pytest.approx(sum(even.morphs["mouth"].values()))
     assert lean.morphs["brows"]["raise_R"] > 0
-    leans = [acting.perform({"lines": [{"speaker": "bot", "text": f"[기쁨] {line}"}]}).pose(1.0).get("asym", 0)
-             for line in LINES]
+    performed = [acting.perform({"lines": [{"speaker": "bot", "text": f"[기쁨] {line}"}]}) for line in LINES]
+    leans = [p.pose(p.beats[0].start + 0.6).get("asym", 0) for p in performed]  # a moment into the words
     assert all(0.02 < abs(a) < 0.2 for a in leans)
 
 
