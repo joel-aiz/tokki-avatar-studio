@@ -29,7 +29,7 @@ from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
                        sorry_drop_part, sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part,
-                       thanks_heart_part, welling_part,
+                       thanks_heart_part, heartbeat_part, BEAT_PARTS, welling_part,
                        wink_arc_part, wink_star_part, zigzag_part, zzz_part)
 from morph import MouthShape, points_d, split_ear, mouth_bend_target, mouth_shape_target, scale_each_target, \
     side_target, tongue_d, tongue_out_points
@@ -55,7 +55,7 @@ FEATURE_LAYERS = {"faceitem", "beard"}  # layerKeys: glasses sit on the eyes, be
 HEAD_EFFECTS = {"exclaim", "zzz", "zigzag", "tension", "anger", "question", "sparkle", "swirl", "star_a",
                 "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade", "sorry_drop",
                 "wink_star"}
-BODY_EFFECTS = {"thanks_heart"}  # effects on the body (over the hand on the chest): on root, not moving with the head
+BODY_EFFECTS = {"thanks_heart", "beat_a", "beat_b"}  # effects on the body (over the hand on the chest): on root, not moving with the head
 MOUTH_PART = "mouth"     # own bone + morph targets; drawn teeth ride its bone as the upper teeth (no morph)
 CHEEK_PART = "facedeco"  # blush; own bone so it can rise with a smile
 # mouth shapes after reference/face_expr*.png (px for the 47x6 mouth bar; see morph.MouthShape)
@@ -1101,6 +1101,9 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         elbow = _turned(arm["elbow"], arm["shoulder"], up)
         heart = thanks_heart_part(canvas, eye["z"], hand, (hand - elbow) / np.linalg.norm(hand - elbow), arm["radius"])
         marks.append(heart)
+        # the heartbeat rings (expect) on the chest, between the armpits and the crotch
+        marks += [heartbeat_part(pid, canvas, eye["z"], geo["torso_x"], geo["torso_half"], geo["armpit_y"],
+                                 geo["crotch_y"]) for pid in BEAT_PARTS]
         for g in marks:
             ordered.insert(0, g)
         # confetti (celebrate): over the whole picture, not on the head (bones of their own, under no other):

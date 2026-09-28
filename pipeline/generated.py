@@ -1014,6 +1014,18 @@ def thanks_heart_part(canvas, z, at, toward, size):
     return _mark_part("thanks_heart", canvas, z, markup, c)
 
 
+BEAT_PARTS = ("beat_a", "beat_b")  # two rings, taking turns: the next beat comes before one has faded
+
+
+def heartbeat_part(pid, canvas, z, torso_x, torso_half, top, bottom):
+    """A pink ring on the chest, on the heart's side (screen right of the middle), a flat line: the expect motion
+    swells it out from small as the heart beats and fades it. Pivot at its center."""
+    c = (torso_x + 0.3 * torso_half, top + 0.12 * (bottom - top))
+    rad = 0.55 * torso_half
+    markup = f'<path d="{_circle_d(c[0], c[1], rad)}" stroke="{HEART_PINK}" stroke-width="{0.14 * torso_half:.2f}"/>'
+    return _mark_part(pid, canvas, z, markup, c)
+
+
 def _spiral_pts(cx, cy, radius, turns=2.5, n=60, start=0.0):
     t = np.linspace(0, 1, n)
     a = start + 2 * np.pi * turns * t

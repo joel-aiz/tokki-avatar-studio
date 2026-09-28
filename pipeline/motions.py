@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from generated import CONFETTI_COUNT, confetti_layout
+from generated import BEAT_PARTS, CONFETTI_COUNT, confetti_layout
 from rig_model import EASE_IN_OUT as EASE, LINEAR, BoneMotion, Motion, Track
 
 TAIL_SAMPLE_STEP = 2
@@ -1347,12 +1347,27 @@ def shake(fps=30, frames=60):
 
 
 EXPECT_HOPS = (14, 20, 26)  # frames the body is up on its toes
+BEAT_LIFE = 10      # frames a heartbeat ring swells out and fades (a ring beats every other bob, 12 frames apart)
+BEAT_SIZE = (35, 140)  # % of the drawn ring it swells from and to
+
+
+def heartbeats(m, at, frames):
+    """두근: a pink ring (generated.heartbeat_part) swells out from the chest and fades at each frame of `at`, the
+    two rings taking turns; back small, hidden, in between and at the end."""
+    small, big = ([v, v] for v in BEAT_SIZE)
+    for k, pid in enumerate(BEAT_PARTS):
+        alpha, size = [(0, 0)], [(0, small)]
+        for t in at[k::len(BEAT_PARTS)]:
+            alpha += [(t - 1, 0), (t, 100), (t + BEAT_LIFE, 0)]
+            size += [(t, small), (t + BEAT_LIFE, big), (t + BEAT_LIFE + 1, small)]
+        m.opacity[pid] = Track(alpha + [(frames, 0)], [LINEAR] * len(alpha))
+        m.bones[pid] = BoneMotion(scale=Track(size + [(frames, small)], [LINEAR] + [FLING, LINEAR, LINEAR] * (len(size) // 3)))
 
 
 def expect(fps=30, frames=60):
     """2 s of looking forward to it: the eyes open wide and shine, the pupils grow, the brows go up, a closed
     smile; the body leans in (grows toward the screen) and bobs up on its toes a few times, a sparkle beside
-    the head."""
+    the head, pink rings swelling out from the chest as the heart beats with each bob (heartbeats)."""
     m = Motion("expect", fps, frames)
     on, off = 6, 46
     m.bones["eyes"] = BoneMotion(scale=hold(on, off, frames, [106, 108], [100, 100]))
@@ -1376,6 +1391,7 @@ def expect(fps=30, frames=60):
     spark += [(t, [80, 80] if i % 2 == 0 else [105, 105]) for i, t in enumerate(range(on + 15, off - 2, 6))]
     spark += [(off, [100, 100]), (off + 4, [20, 20]), (frames, [20, 20])]
     m.bones["sparkle"] = BoneMotion(scale=Track(spark))
+    heartbeats(m, EXPECT_HOPS, frames)  # the heart beating with each bob
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (10, 8), (17, -6), (23, 8), (29, -6), (35, 8), (off, 0),
                                                (frames, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (13, 12), (20, -9), (26, 12), (32, -9), (38, 12), (off, 0),
