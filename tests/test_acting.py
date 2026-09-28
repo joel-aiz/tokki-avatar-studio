@@ -224,7 +224,8 @@ def test_the_arm_in_front_is_outlined_once_it_moves(item_rigs):
 def test_the_folded_forearm_covers_the_upper_arms_lines(item_rigs):
     """A copy in one layer drew its lines after its fills: the upper arm's seam line showed over the forearm
     folded up in front of it (the arm looked folded backwards); and a short sleeve's copy covered the skin forearm.
-    The copies are cut at the elbow, the forearms' halves drawn over all the upper arms'."""
+    The copies are cut at the elbow, the forearms' halves drawn over all the upper arms'; the upper arms' end in a
+    round elbow (reaching no further than the arm's radius past the joint)."""
     import re
     import numpy as np
     import auto_rig
@@ -240,7 +241,10 @@ def test_the_folded_forearm_covers_the_upper_arms_lines(item_rigs):
             pts = np.array([[float(x), float(y)] for x, y in re.findall(r"(-?[\d.]+) (-?[\d.]+)", d)])
             pts += (copy["x"], copy["y"])
             # (an opaque forearm piece reaches ELBOW_OVERLAP back over the upper arm's: no hairline between them)
-            assert (np.median((pts - e) @ along) > -(auto_rig.ELBOW_OVERLAP + 0.5) * past) == past, suffix
+            if past:
+                assert np.median((pts - e) @ along) > -(auto_rig.ELBOW_OVERLAP + 0.5), suffix
+            else:  # the upper arm's: above the elbow but for its round end about the joint
+                assert np.max((pts - e) @ along) <= arm["radius"] + 1.0, suffix
     names = [p["name"] for p in rig.parts]
     fore = [names.index(n) for n in names if n.endswith(auto_rig.ARM_FRONT_FORE)]
     upper = [names.index(n) for n in names if n.endswith(auto_rig.ARM_FRONT)]
