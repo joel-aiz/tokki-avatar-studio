@@ -122,6 +122,128 @@ def test_the_acting_tab_tries_another_face(server, tmp_path):
     assert "인상 3" in shown["current"]
 
 
+@pytest.fixture(scope="module")
+def llm_server(store):  # noqa: F811
+    """The studio with the on-device models (a stand-in: tests/fake_llm.py) for writing and tagging lines."""
+    import fake_llm
+    url, _, stop = fake_llm.start()
+    yield from run_server(store, {"CHAT_GEN_URL": url, "CHAT_LLM_URL": url})
+    stop()
+
+
+def test_the_acting_tab_writes_new_lines_and_acts_them(llm_server, tmp_path):
+    """새 대사: the on-device model writes a new dialogue on the sample's theme, the classifier tags it; it goes in
+    the script and is acted."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_acting.js"), llm_server,
+                          json.dumps(SELECTIONS["face2"]), "news", str(tmp_path / "write.png"), "write"],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["script"].splitlines()[0] == "사용자: [웃음 1] 나 오늘 상 받았어!"
+    assert "초 연기" in shown["msg"], shown["msg"]
+    assert any("대단하다" in b[1] for b in shown["beats"])
+
+
+def test_without_the_writer_the_acting_tab_says_so(server):
+    base = server.rsplit("/", 1)[0]
+    req = urllib.request.Request(f"{base}/api/acting/write", data=b'{"sample": "news"}',
+                                 headers={"Content-Type": "application/json"})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req)
+    assert e.value.code == 503 and "CHAT_GEN_URL" in json.loads(e.value.read())["error"]
+
+
+def test_the_chat_room_acts_both_avatars(server, tmp_path):
+    """채팅방: a message from each side; both avatars play, and the message being said fills its bubble as it
+    is said, from the start of the new message (the earlier one already said)."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat.js"), server, json.dumps(SELECTIONS["face2"]),
+                          str(tmp_path / "chat.png")], check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert "초 만에 만듦" in shown["msg"], shown["msg"]
+    assert [c.split()[0] for c, *_ in shown["bubbles"]] == ["other", "me"]
+    assert all(n > 0 for n in shown["players"])
+    early, later = shown["early"], shown["later"]
+    assert early["said"][0] == early["lengths"][0]  # played on from the new message: the first is said
+    assert early["said"][1] < later["said"][1] <= later["lengths"][1]
+
+
+def test_the_chat_api_classifies_and_times_both_avatars(server):
+    """POST api/chat: each message labelled (the actor's rules here: no model), both avatars' Lottie, one timeline."""
+    base = server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face3"], "rate": 10,
+            "messages": [{"who": "me", "text": "안녕!"}, {"who": "other", "text": "반가워 ㅋㅋ"}]}
+    req = urllib.request.Request(f"{base}/api/chat", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as res:
+        got = json.loads(res.read())
+    assert got["me"]["lottie"] and got["other"]["lottie"]
+    assert got["me"]["lottie"]["op"] == got["other"]["lottie"]["op"]
+    assert [(l["who"], l["label"]["source"]) for l in got["lines"]] == [("me", "rule"), ("other", "rule")]
+    assert got["lines"][0]["t1"] <= got["lines"][1]["t0"] + 1e-9
+    bad = urllib.request.Request(f"{base}/api/chat", data=b'{"me": {}, "other": {}, "messages": []}',
+                                 headers={"Content-Type": "application/json"})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(bad)
+    assert e.value.code == 400
+
+
+@pytest.fixture(scope="module")
+def v2_server(store):  # noqa: F811
+    """The studio with the acting classifier (format v2; a stand-in: tests/fake_llm.py)."""
+    import fake_llm
+    url, _, stop = fake_llm.start()
+    yield from run_server(store, {"CHAT_LLM_URL": url, "CHAT_LLM_FORMAT": "v2"})
+    stop()
+
+
+def test_the_chat_room_acts_the_acting_classifier_sentence_by_sentence(v2_server, tmp_path):
+    """v2: each sentence as the model says (the first glad and waving; the next sad, its unsure cheer not done),
+    and under the bubble what the model said, what was acted and what the word rules would have done."""
+    base = v2_server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face2"],
+            "messages": [{"who": "me", "text": "안녕! 나 생일 까먹었어."}]}
+    req = urllib.request.Request(f"{base}/api/chat", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as res:
+        line = json.loads(res.read())["lines"][0]
+    assert line["label"]["format"] == "v2"
+    # (the budget: "안녕!" too brief for a face of its own, the gladness passes over the sad face, the wave played)
+    assert [(a["emotion"], a["glance"], a["gesture"]) for a in line["acted"]] == [("sad", "joy", "wave"),
+                                                                              ("sad", None, None)]
+    assert line["ruled"] == ["wave", "celebrate"]  # "생일": the word rule would have celebrated
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat.js"), v2_server, json.dumps(SELECTIONS["face2"]),
+                          str(tmp_path / "chat_v2.png")], check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    labels = json.loads(out)["bubbles"][1][2]
+    assert labels[0].startswith("모델 · ①기쁨 2 손흔들기 · ②슬픔 2 (축하? 0.30: 안 함)"), labels
+    assert labels[1].startswith("연기 · ①") and "단어 규칙이었다면" in labels[2], labels
+
+
+def test_the_chat_room_plays_a_sample_conversation(server, tmp_path):
+    """샘플 대화: picking one shows what to look for and plays the whole conversation from the start."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_sample.js"), server, json.dumps(SELECTIONS["face2"]),
+                          "negation", str(tmp_path / "sample.png")], check=True, capture_output=True, text=True,
+                         cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert "뜻이 반대" in shown["note"] and "초 만에 만듦" in shown["msg"], shown["msg"]
+    assert [b[0] for b in shown["bubbles"]] == ["other", "me", "other", "me"]
+    assert shown["chat"]["t"] < 5 and shown["chat"]["said"][0] > 0  # from the start: the first message being said
+    assert shown["now"].startswith("상대오늘 무슨 날") and shown["marked"] == ["0"]  # under the avatars, marked in the log
+
+
+def test_the_chat_room_makes_both_avatars_on_entering(server):
+    """POST api/chat/prepare (the 채팅방 tab on entering): an item not made yet (a hair here) is made, its look and
+    the talk, so the chat draws the whole avatar, not the face alone."""
+    base = server.rsplit("/", 1)[0]
+    other = {**SELECTIONS["face2"], "hair": "hair011"}
+    post = lambda path, body: json.loads(urllib.request.urlopen(urllib.request.Request(  # noqa: E731
+        f"{base}/{path}", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}),
+        timeout=600).read())
+    got = post("api/chat/prepare", {"me": SELECTIONS["face2"], "other": other})
+    assert "hair/hair011" in got["made"] and not got["missing"]
+    assert post("api/chat/prepare", {"me": SELECTIONS["face2"], "other": other}) == {"made": [], "missing": []}
+    chat = post("api/chat", {"me": SELECTIONS["face2"], "other": other, "messages": [{"who": "other", "text": "안녕"}]})
+    assert not chat["other"]["missing"]
+
+
 def test_the_page_and_its_data_are_never_cached(server):
     """A new sample dialogue shows on the next visit: the page and its JSON come with no-store (a browser
     kept the old sample list without it)."""

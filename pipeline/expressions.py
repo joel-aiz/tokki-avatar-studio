@@ -73,6 +73,10 @@ EXPRESSIONS = {
     # droopy, not dozing: the frame the eyes hang half shut (at 45 the motion dozes off: the lids had shut)
     "tired": Expression("피곤함", "tired", 20, drop=frozenset({"mouth:yawn"}), extra={"pout": 0.3}),
     "bored": Expression("지루함", "bored", 45, extra={"head_tilt": 0.5, "gaze_y": -0.3, "gaze_x": 0.25}),
+    # dazed: the drawn lids up (round eyes), worried brows, the wobbly mouth; the pupils stay: the spinning spirals
+    # that take their place turn, which a face held still cannot (the dizzy gesture brings them and hides the
+    # pupils meanwhile: acting GESTURE_HIDES)
+    "dizzy": Expression("어지러움", "dizzy", 45, drop=frozenset({"eye_pupil"})),
     # pleased with oneself: the chin up, the eyes half shut, a closed-mouth smile
     "proud": Expression("뿌듯함", extra={"smile": 0.65, "lid_sulky": 0.5, "head_nod": -0.8, "cheek_raise": 0.5,
                                       "head_tilt": -0.25}),

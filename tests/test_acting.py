@@ -305,7 +305,9 @@ def test_a_laugh_bounces_the_body_in_over_frames_not_at_once():
     """The body squashes with each burst of a laugh, easing in over a few frames: at the mouth's quick attack it
     reached the squash in a frame and a half (the studio's 점검 found the whole body jumping)."""
     perf = acting.perform({"lines": [{"speaker": "bot", "text": "[웃음] 하하하 너무 웃겨!"}]})
-    squash = [100 - b["root"][2][1] if "root" in b else 0.0 for b in perf.bodies()]
+    # (the bursts' share of the body's height: the breath and the lean move it too, slowly)
+    squash = [-acting.LAUGH_BOUNCE[1] * perf.layers["body"].value("bounce", k / acting.FPS)
+              for k in range(len(perf.bodies()))]
     steps = [abs(b - a) for a, b in zip(squash, squash[1:])]
     assert max(squash) > 0.8
     # no frame changes much more than the frames either side of it (pipeline/checks.py JUMP_NEXT)
@@ -342,12 +344,14 @@ def test_fun_to_come_is_joy_not_laughter_and_no_mark_is_a_star():
 
 
 def test_the_face_peaks_on_the_stressed_word():
-    """"진짜", "정말", "너무"...: the feeling's face goes a little over on the word, then settles back."""
+    """"진짜", "정말", "너무"...: the feeling's face goes a little over on the word, then settles back: in the eyes,
+    the brows, the cheeks and the head; the mouth, saying the word, as it was (EMPHASIS_ON)."""
     perf = acting.perform({"lines": [{"speaker": "bot", "text": "[기쁨] 오늘 정말 좋았어."}]})
     beat = perf.beats[0]
-    joy = lambda t: perf.pose(t).get(fc.EXPR + "joy", 0.0)
+    joy = lambda t, region: perf.pose(t).get(f"{fc.EXPR}joy@{region}", 0.0)
     word = beat.start + 3 * acting.SYLLABLE / acting.behavior({"joy": 1.0}, 0.75).speed  # "오늘 " then "정"
-    assert max(joy(word + k * 0.02) for k in range(12)) > joy(beat.end) + 0.15
+    assert max(joy(word + k * 0.02, "eyes") for k in range(12)) > joy(beat.end, "eyes") + 0.15
+    assert max(joy(word + k * 0.02, "mouth") for k in range(12)) < joy(beat.end, "mouth") + 0.05
 
 
 def test_a_strong_joy_comes_on_through_a_beat_of_surprise():
@@ -714,7 +718,8 @@ def test_a_laugh_bursts_out_ha_ha_ha(text):
     assert min(nods) < -0.15  # the head tossed back
     assert perf.pose(bursts[0][0]).get("eye_smile", 0) > 0.5 and perf.pose(bursts[-1][1] - 0.02).get("eye_smile", 0) > 0.5
     k = int((bursts[0][0] + acting.LAUGH_ATTACK * (bursts[0][1] - bursts[0][0])) * acting.FPS)
-    assert perf.bodies()[k]["root"][2][1] < 100  # the body squashed with the burst
+    before = int(bursts[0][0] * acting.FPS)
+    assert perf.bodies()[k]["root"][2][1] < perf.bodies()[before]["root"][2][1] - 0.3  # squashed with the burst
 
 
 def test_the_spoken_mouth_is_not_shrunk_under_a_smile():
@@ -971,8 +976,8 @@ def test_a_face_leans_a_little_to_one_side():
     assert lean.morphs["mouth"]["smile_R"] > 0 and lean.morphs["mouth"]["smile"] < even.morphs["mouth"]["smile"]
     assert sum(lean.morphs["mouth"].values()) == pytest.approx(sum(even.morphs["mouth"].values()))
     assert lean.morphs["brows"]["raise_R"] > 0
-    leans = [acting.perform({"lines": [{"speaker": "bot", "text": f"[기쁨] {line}"}]}).pose(1.0).get("asym", 0)
-             for line in LINES]
+    performed = [acting.perform({"lines": [{"speaker": "bot", "text": f"[기쁨] {line}"}]}) for line in LINES]
+    leans = [p.pose(p.beats[0].start + 0.6).get("asym", 0) for p in performed]  # a moment into the words
     assert all(0.02 < abs(a) < 0.2 for a in leans)
 
 
@@ -1126,3 +1131,171 @@ def test_quick_syllables_share_a_beat_and_lips_always_close():
     beats = acting.mouth_beats(sylls)
     assert all(b[1] - b[0] >= acting.MOUTH_BEAT - 1e-9 for b in beats[:-2])  # 16 a second: two to a beat
     assert beats[-1][4] and beats[-1][5]  # 밥: its own beat, lips shut at both ends
+
+
+CHAT = {"lines": [{"who": "me", "text": "안녕! 오늘 뭐 했어?"},
+                  {"who": "other", "text": "시험 망쳤어 ㅠㅠ 너무 속상해.", "emotion": "sad", "intensity": 0.7,
+                   "reaction": {"emotion": "worry", "intensity": 0.7}},
+                  {"who": "me", "text": "헐 진짜? 괜찮아, 다음엔 잘 될 거야 ㅋㅋ", "emotion": {"surprise": 0.7, "laugh": 0.3}},
+                  {"who": "other", "text": "[생각] 음… 그럴까? 고마워."}],
+        "rate": 10}
+
+
+def test_both_avatars_of_a_chat_keep_one_timeline():
+    """A chat: each avatar says its lines and listens to the other's while it says them: the same times on
+    both sides, and as long as each other."""
+    motions = acting.chat_motions(CHAT)
+    me, other = (motions[who][1] for who in ("me", "other"))
+    assert me.duration == other.duration
+    assert [l["speaker"] for l in me.lines] == ["bot", "user", "bot", "user"]
+    assert [l["speaker"] for l in other.lines] == ["user", "bot", "user", "bot"]
+    for a, b in zip(me.lines, other.lines):
+        assert (a["t0"], a["t1"], a["ends"], a["chars"]) == (b["t0"], b["t1"], b["ends"], b["chars"])
+    for a, b in zip(me.lines, me.lines[1:]):
+        assert a["t1"] <= b["t0"] + 1e-9
+
+
+def test_a_chat_line_colors_its_characters_as_they_are_said():
+    """Performance.lines "chars": how many characters are said from each time on, growing, ending with the whole
+    line (its end mark with the last syllable)."""
+    line = acting.chat_motions(CHAT)["me"][1].lines[2]
+    counts = [c[0] for c in line["chars"]]
+    times = [c[1] for c in line["chars"]]
+    assert counts == sorted(counts) and times == sorted(times)
+    assert counts[-1] == len(line["text"]) and times[-1] == round(line["ends"][-1], 3)
+    assert line["text"][:counts[0]] == "헐" and times[0] >= line["t0"] - 0.001  # (times to the ms)
+
+
+def test_a_chat_goes_on_without_changing_what_was_acted():
+    """A message more leaves both avatars' acting of the earlier ones as it was."""
+    short = {**CHAT, "lines": CHAT["lines"][:3]}
+    for who in ("me", "other"):
+        a, b = acting.perform(acting.chat_script(short, who)), acting.perform(acting.chat_script(CHAT, who))
+        until = b.lines[3]["t0"] - acting.EASE_IN - 0.5
+        for t in [k / 10 for k in range(int(until * 10))]:
+            pa, pb = a.pose(t), b.pose(t)
+            assert all(abs(pa.get(ch, 0.0) - pb.get(ch, 0.0)) < 1e-6 for ch in set(pa) | set(pb)), (who, t)
+
+
+def test_a_chat_listener_looks_at_the_speaker_and_takes_it_in():
+    """The listener's eyes go to the other avatar's side while it speaks, and its reaction comes on as it ends."""
+    motions = acting.chat_motions(CHAT)
+    other = motions["other"][1]
+    line = other.lines[0]  # me speaking: the other avatar (on the left) looks right, at me
+    assert other.layers["look"].value("gaze_x", (line["t0"] + line["ends"][-1]) / 2) > 0.3
+    me = motions["me"][1]
+    heard = me.lines[1]
+    worry = lambda t: me.layers["emotion"].value("expr:worry", t)
+    assert worry(heard["ends"][-1] + 0.1) > worry(heard["t0"] + 0.8) + 0.2
+
+
+@pytest.mark.parametrize("heard, caught", [("[피곤함] 너무 졸려.", "tired"), ("[지루함] 아 심심해.", "bored"),
+                                           ("[어지러움] 머리가 핑 돌아.", "dizzy"), ("[화남] 진짜 짜증나!", "angry")])
+def test_a_listener_worries_over_a_state_it_does_not_catch(heard, caught):
+    """Sleepy, bored, dizzy or angry talk: the listener looks concerned, not sleepy, bored, dizzy or angry itself."""
+    perf = acting.perform({"lines": [{"speaker": "user", "text": heard}, {"speaker": "bot", "text": "그랬구나."}]})
+    at = (perf.beats[0].start + perf.beats[0].end) / 2 + 0.2
+    assert perf.layers["emotion"].value(f"expr:{caught}", at) < 0.01
+    assert perf.layers["emotion"].value("expr:worry", at) > 0.1
+
+
+def test_a_listener_takes_a_glad_mix_whole():
+    """A laugh and joy heard together are both glad: added up, not one of them lost."""
+    mixed = acting.perform({"lines": [{"speaker": "user", "text": "나 합격했어!",
+                                       "emotion": {"laugh": 0.7, "joy": 0.3}, "intensity": 0.7}]})
+    whole = acting.perform({"lines": [{"speaker": "user", "text": "나 합격했어!", "emotion": "joy", "intensity": 0.7}]})
+    at = (mixed.beats[0].start + mixed.beats[0].end) / 2 + 0.2
+    for ch in ("expr:joy", "expr:calm"):  # (mild, the listener's: mostly the calm smile, ladder)
+        assert mixed.layers["emotion"].value(ch, at) > 0.01
+        assert mixed.layers["emotion"].value(ch, at) == pytest.approx(whole.layers["emotion"].value(ch, at))
+
+
+def test_dizzy_spins_its_eyes_the_pupils_hidden_meanwhile():
+    """어지러움: its own face (round eyes, worried brows, a wobbly mouth) and the dizzy gesture, whose spirals and
+    stars turn where the pupils were; the pupils hide frame for frame with the spirals and are back after."""
+    motion, perf = acting.performance_motion({"lines": [{"speaker": "bot", "text": "[어지러움] 머리가 빙빙 돌아…"}]})
+    assert [g for _, g in perf.gestures] == ["dizzy"]
+    start = perf.gestures[0][0]
+    fps = acting.FPS
+    during = int((start + 1.5) * fps)
+    assert motion.opacity["spiral_L"].value(during) == 100 and motion.opacity["eye_pupil"].value(during) == 0
+    assert "spiral_L" in motion.bones and "star_a" in motion.bones
+    assert motion.opacity["eye_pupil"].value(motion.frames) == 100
+    shown = [motion.opacity["spiral_L"].value(k) > 50 for k in range(motion.frames + 1)]
+    hidden = [motion.opacity["eye_pupil"].value(k) < 50 for k in range(motion.frames + 1)]
+    assert shown == hidden  # never an eye with neither
+
+
+BUSY = "[기쁨] 좋아! [슬픔] 근데 좀 아쉽다. [기쁨] 그래도 재밌었어! [화남] 아 근데 걔는 좀 짜증났어. [웃음] 하하 암튼 최고!"
+
+
+def faces_of(sentences):
+    return [max(s.emotion, key=s.emotion.get) for s in sentences]
+
+
+def test_the_budget_lets_a_line_change_its_face_twice_at_most_holding_each():
+    """연출 예산: a new face at most MAX_CHANGES times a line, each held HOLD_MIN (but the last), the line's end kept."""
+    sentences = acting.parse_line(BUSY)
+    passing = acting.budget(sentences)
+    faces = faces_of(sentences)
+    runs = [f for k, f in enumerate(faces) if not k or f != faces[k - 1]]
+    assert len(runs) - 1 <= acting.MAX_CHANGES and runs[-1] == "laugh"
+    assert passing and all(faces_of([sentences[k]])[0] != max(m, key=m.get) for k, (m, _) in passing.items())
+
+
+def test_a_brief_feeling_passes_over_the_face_held():
+    """A -> a brief B -> A: A held throughout, B a glance over it (the accent layer), no new face for it."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[슬픔] 오늘 정말 힘든 하루였어. [놀람] 헉! [슬픔] 그래도 이제 집에 왔어."}]})
+    assert [b.emotion for b in perf.beats] == ["sad", "sad", "sad"]
+    b = perf.beats[1]
+    assert max(perf.layers["accent"].value("expr:surprise", b.start + k / 30) for k in range(-6, 12)) > 0.2
+
+
+def test_a_near_face_eases_over_without_a_new_face():
+    """calm into joy: no glance, no blink and nod as a new feeling (CLOSE)."""
+    sentences = acting.parse_line("[잔잔함] 응. [기쁨] 그거 정말 좋다! 다음에 또 가자.")
+    assert acting.budget(sentences) == {} and set(faces_of(sentences)) == {"joy"}
+    assert acting.close("calm", "joy") and not acting.close("joy", "sad")
+
+
+def test_a_classifier_numbers_the_sentences_as_the_actor_splits_them():
+    """sentences_of: the sentences a classifier is given, one for one with the actor's (tags, ellipses, breaks)."""
+    text = "헐! [놀람] 대박… 근데 너무 졸려.\n진짜? [윙크]"
+    assert acting.sentences_of(text) == ["헐!", "대박…", "근데 너무 졸려.", "진짜?"]
+    assert len(acting.sentences_of(text)) == len(acting.parse_line(text))
+
+
+def test_a_classifiers_beats_set_each_sentence():
+    """beats: each sentence its feeling, intensity and cue; one without a beat keeps the one before; a cue is its
+    sentence's own; an emotion tag written in the text wins over the classifier."""
+    beats = [{"emotion": "surprise", "intensity": 0.7, "cue": "arms_up"}, None,
+             {"emotion": {"tired": 0.7, "joy": 0.3}, "intensity": 1.0, "cue": "none"}]
+    s = acting.parse_line("헐 대박. 진짜로? 근데 너무 졸려. [슬픔] 아 몰라.", beats=beats)
+    assert [faces_of([x])[0] for x in s] == ["surprise", "surprise", "tired", "sad"]
+    assert s[0].tags == ["팔올림"] and s[1].tags == [] and s[2].intensity == 1.0
+    hidden = acting.parse_line("시험 망쳤어. 근데 괜찮아.", beats=[{"emotion": "sad"}, {"emotion": "calm"}],
+                               hidden={"emotion": "sad", "n": 1})
+    assert hidden[1].tags == ["속마음:슬픔"]
+
+
+def test_a_classifiers_line_gestures_only_as_it_cues():
+    """With beats the gestures are the cues' alone: "생일" and "안녕" wave and celebrate no more by the word rules,
+    nor does a strong feeling raise the arms; without beats (no classifier) the rules still do."""
+    text = "안녕! 나 생일 까먹었어."
+    ruled = acting.perform({"lines": [{"speaker": "bot", "text": text}]})
+    assert ruled.gestures
+    quiet = acting.perform({"lines": [{"speaker": "bot", "text": text,
+                                       "beats": [{"emotion": "calm", "cue": "none"}, {"emotion": "sad", "cue": "none"}]}]})
+    assert quiet.gestures == []
+    cued = acting.perform({"lines": [{"speaker": "bot", "text": text,
+                                      "beats": [{"emotion": "joy", "cue": "wave"}, {"emotion": "sad"}]}]})
+    assert [g for _, g in cued.gestures] == ["wave"]
+    assert cued.lines[0]["acted"][0]["gesture"] == "wave" and cued.lines[0]["acted"][1]["emotion"] == "sad"
+    tagged = acting.perform({"lines": [{"speaker": "bot", "text": f"[{acting.TAGS_ONLY}] {text}"}]})
+    assert tagged.gestures == []  # a written line can ask for it too
+
+
+def test_a_faster_chat_says_the_words_sooner():
+    slow = acting.perform(acting.chat_script({**CHAT, "rate": 7}, "me"))
+    fast = acting.perform(acting.chat_script({**CHAT, "rate": 14}, "me"))
+    assert fast.lines[-1]["t1"] < slow.lines[-1]["t1"] - 1.0

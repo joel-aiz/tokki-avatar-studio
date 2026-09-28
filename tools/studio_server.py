@@ -38,6 +38,17 @@ API (JSON)
                               "voice": {"words": [{"start", "end"}], "levels": {"fps", "values"}} (a TTS: acting.voice_plan)
                               -> {"lottie", "beats", "lines", "duration", "missing"}: the script acted by the avatar
                               (pipeline/acting.py), made on the spot; the items need their static fragments
+  POST /api/acting/write      {"sample": id} -> {"lines": [{"speaker", "text"}], "tagged"}: a new dialogue on the
+                              sample's theme, written by the on-device model at $CHAT_GEN_URL (llama-server, the base
+                              Qwen3.5-2B) and tagged by the classifier at $CHAT_LLM_URL (dialogue_writer.py); 503
+                              without the writer
+  POST /api/chat              {"me": selection, "other": selection, "messages": [{"who": "me"|"other", "text"}],
+                               "rate"?: syllables a second} -> both avatars acting the chat, one saying a message
+                              while the other listens: {"me": {"lottie", "missing"}, "other": {...}, "duration",
+                              "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}; messages classified
+                              by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules
+  POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
+                              (static look + talk) and rigged for the chat, back when ready (the 채팅방 tab on entering)
 """
 import argparse
 import errno
@@ -224,6 +235,143 @@ def perform(body):
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
             "beats": [vars(b) for b in perf.beats], "lines": perf.lines,
             "emotions": acting.LABELS}
+
+
+def write_lines(body):
+    """POST /api/acting/write: a new dialogue on an acting sample's theme by the on-device models
+    (dialogue_writer: CHAT_GEN_URL writes, CHAT_LLM_URL tags) -> {"lines", "tagged"}; ValueError for an unknown
+    sample, dialogue_writer.WriterUnavailable without the writer."""
+    import dialogue_writer
+    sample_id = body.get("sample") if isinstance(body, dict) else None
+    samples = json.loads((ROOT / "catalog" / "acting_samples.json").read_text())["samples"]
+    sample = next((s for s in samples if s["id"] == sample_id), None)
+    if not sample:
+        raise ValueError(f"unknown sample: {sample_id!r}")
+    got = dialogue_writer.write(sample)
+    return {"lines": [{"speaker": l["speaker"], "text": l["text"]} for l in got["lines"]], "tagged": got["tagged"]}
+
+
+CHAT_RATES = (5.0, 20.0)  # syllables a second a chat may be said at
+
+
+def unmade_items(catalog, selections, manifest):
+    """The items of the selections the live acting cannot draw yet: no static fragment, or a face not rigged to
+    talk (catalog_rig.live_compose leaves them out)."""
+    shared = catalog_rig.shared_rigs(catalog)
+    out = []
+    for selection in selections:
+        for slot, item in catalog.selected_items(selection):
+            src = catalog_rig.rig_source(shared, slot, item)
+            entry = manifest["items"].get("/".join(src), {})
+            unmade = not catalog_rig.static_path(*src).exists() or "error" in entry or not entry.get("static")
+            if slot == catalog_rig.FACE_SLOT and not any(entry.get("motions", {}).get(m, {}).get("own")
+                                                         for m in catalog_rig.LIVE_REFERENCE):
+                unmade = True
+            if unmade and src not in out:
+                out.append(src)
+    return out
+
+
+def ensure_items(catalog, selections, label):
+    """Make what the avatars need for the live acting (every item's static look, and the talk: it rigs the face
+    live), as a job in the queue so it never runs alongside another; back when done. Not on a store of an older
+    format: making anything clears it, which only the 모션 tab's generate should do. -> the items it made."""
+    manifest = catalog_rig.load_manifest()
+    if "previousFormat" in manifest:
+        return []
+    todo = unmade_items(catalog, selections, manifest)
+    if not todo:
+        return []
+    job = new_job(todo, ["talk"], False, label)
+    deadline = time.time() + FACE_WAIT
+    while job["state"] in ("queued", "running") and time.time() < deadline:
+        time.sleep(0.2)
+    return todo
+
+
+def prepare_chat(body):
+    """POST /api/chat/prepare: both avatars made for the chat (ensure_items) and rigged for the live acting (a word
+    acted once: the rigs stay in the server), so the first message plays at once. -> {"made", "missing"}."""
+    import acting
+    if not isinstance(body, dict):
+        raise ValueError("a JSON object")
+    avatars = {who: clean_selection(body.get(who), who) for who in ("me", "other")}
+    catalog = Catalog()
+    made = ensure_items(catalog, list(avatars.values()), "채팅방 아바타 준비")
+    missing = []
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        motions = acting.chat_motions({"lines": [{"who": "me", "text": "음"}]})
+        for who, (motion, _) in motions.items():
+            _, got = catalog_rig.live_compose(catalog, avatars[who], motion, acting_state["head_box"],
+                                              acting_state["rigs"])
+            missing += [m for m in got if m not in missing]
+    return {"made": ["/".join(i) for i in made], "missing": missing}
+
+
+def clean_selection(selection, name):
+    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
+                                                  for k, v in selection.items()):
+        raise ValueError(f"{name} must be {{slot: item id or null}}")
+    return selection
+
+
+def clean_chat(body):
+    """({"me": selection, "other": selection}, [(who, text)], rate) of a POST /api/chat body; ValueError if not one."""
+    if not isinstance(body, dict):
+        raise ValueError("a JSON object")
+    avatars = {who: clean_selection(body.get(who), who) for who in ("me", "other")}
+    messages = body.get("messages")
+    if not isinstance(messages, list) or not 0 < len(messages) <= MAX_LINES:
+        raise ValueError(f"messages: 1 to {MAX_LINES}")
+    clean = []
+    for m in messages:
+        if not isinstance(m, dict) or m.get("who") not in ("me", "other") or not isinstance(m.get("text"), str):
+            raise ValueError('each message: {"who": "me" | "other", "text": "..."}')
+        clean.append((m["who"], m["text"][:MAX_TEXT]))
+    rate = body.get("rate")
+    rate = max(CHAT_RATES[0], min(CHAT_RATES[1], float(rate))) if isinstance(rate, (int, float)) \
+        and not isinstance(rate, bool) else None
+    return avatars, clean, rate
+
+
+def chat(body):
+    """Both avatars of a chat acting it (acting.chat_motions): {"me": {"lottie", "missing"}, "other": {...},
+    "duration", "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}. Each message is classified
+    first (chat_classify: the on-device model at CHAT_LLM_URL, else the actor's rules); a message the filter holds
+    back is shown, not acted."""
+    import acting
+    import chat_classify
+    avatars, messages, rate = clean_chat(body)
+    labels = [chat_classify.classify_message(text) for _, text in messages]
+    lines = [chat_classify.to_line(who, text, label) for (who, text), label in zip(messages, labels)]
+    acted = [n for n, line in enumerate(lines) if not line.get("blocked")]
+    script = {"lines": [lines[n] for n in acted], "rate": rate}
+    catalog = Catalog()
+    ensure_items(catalog, list(avatars.values()), "채팅방 아바타 준비")
+    out, timed = {}, {}
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        mtypes = {who: motion_types.type_of_selection(catalog, sel)[0] for who, sel in avatars.items()}
+        motions = acting.chat_motions(script, motion_types=mtypes) if acted else {}
+        for who, (motion, perf) in motions.items():
+            lottie, missing = catalog_rig.live_compose(catalog, avatars[who], motion, acting_state["head_box"],
+                                                       acting_state["rigs"])
+            out[who] = {"lottie": lottie, "missing": missing}
+            out["duration"] = perf.duration
+            for line in perf.lines:  # each line as its speaker acted it (the times are the same on both sides)
+                if line["speaker"] == "bot":
+                    timed[acted[line["line"]]] = line
+    said = []
+    for n, ((who, text), label) in enumerate(zip(messages, labels)):
+        line = timed.get(n, {}) if acted else {}
+        said.append({"who": who, "text": line.get("text", text.strip()), "blocked": bool(lines[n].get("blocked")),
+                     "label": label, "ruled": acting.rule_gestures(text),  # (what the word rules would gesture)
+                     **{k: line[k] for k in ("t0", "t1", "chars", "acted") if k in line}})
+    return {**out, "lines": said, "emotions": acting.LABELS, "cues": acting.CUE_TAGS,
+            "gestures": {g: tag for tag, g in reversed(acting.GESTURE_TAGS.items())}}  # (a gesture's first tag)
 
 
 # ---------------------------------------------------------------- motion types (special items)
@@ -546,7 +694,8 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/api/jobs", "/api/acting", "/api/checks", "/api/check-runs"):
+        if self.path not in ("/api/jobs", "/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare",
+                             "/api/checks", "/api/check-runs"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
@@ -569,11 +718,16 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
             return self.send_json(summary(new_job([], None, False, label, "check", check)), HTTPStatus.ACCEPTED)
-        if self.path == "/api/acting":
+        if self.path in ("/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare"):
+            import dialogue_writer
             try:
-                return self.send_json(perform(json.loads(self.rfile.read(length))))
+                act = {"/api/acting": perform, "/api/acting/write": write_lines, "/api/chat": chat,
+                       "/api/chat/prepare": prepare_chat}[self.path]
+                return self.send_json(act(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            except dialogue_writer.WriterUnavailable as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.SERVICE_UNAVAILABLE)
             except Exception as e:  # noqa: BLE001 - the studio shows it
                 traceback.print_exc()
                 return self.send_json({"error": f"{type(e).__name__}: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
