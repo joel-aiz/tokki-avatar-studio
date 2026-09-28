@@ -15,9 +15,11 @@ from dataclasses import dataclass, field
 import motions as motion_defs
 
 # the tracks of a motion that are its face
-FACE_MORPHS = {"lids", "eye_pupil", "brows", "mouth", "eye_shine", "pupil_shine", "wink_lid"}
+FACE_MORPHS = {"lids", "eye_pupil", "brows", "mouth", "eye_shine", "pupil_shine", "wink_lid", "welling"}
 FACE_OPACITY = {"lids", "eye", "eye_pupil", "eye_arcs", "flush", "pupil_glare", "eye_shine", "pupil_shine",
-                "dark_circles", "fear_shade", "wink_lid", "wink_arc"}
+                "dark_circles", "fear_shade", "wink_lid", "wink_arc", "welling"}
+WELLING = frozenset({"welling", "welling:flow1", "welling:flow2", "welling:flow3", "welling:empty"})  # brimming
+# eyes (touched keeps them; sad leaves them out, as its face was tuned without)
 FACE_BONES = {"head", "eyes", "pupils", "mouth", "cheeks", "eye_arcs"}
 FACE_TINTS = {"skin", "skin_shade", "cry_mouth"}
 # how a weighted expression shows a part the motion shows or hides (the rest fade with the weight: blush,
@@ -49,7 +51,7 @@ EXPRESSIONS = {
     "laugh": Expression("웃음", "smile", 30, drop=frozenset(EYES_SHUT_TO_ARCS), extra={"eye_smile": 0.22,
                                                                                    "mouth_open": 0.35,
                                                                                    "head_nod": -0.35}),
-    "sad": Expression("슬픔", "cry", 60, weight=0.8, extra={"gaze_y": 0.3, "head_nod": 0.25}),
+    "sad": Expression("슬픔", "cry", 60, drop=WELLING, weight=0.8, extra={"gaze_y": 0.3, "head_nod": 0.25}),
     "angry": Expression("화남", "angry", 30),
     "surprise": Expression("놀람", "surprised", 25),
     "fear": Expression("두려움", "scared", 30, weight=0.8),
@@ -74,6 +76,13 @@ EXPRESSIONS = {
     # pleased with oneself: the chin up, the eyes half shut, a closed-mouth smile
     "proud": Expression("뿌듯함", extra={"smile": 0.65, "lid_sulky": 0.5, "head_nod": -0.8, "cheek_raise": 0.5,
                                       "head_tilt": -0.25}),
+    # moved: brimming, shining eyes over a small smile (no tears running: that is sadness)
+    "touched": Expression("감동", "touched", 30),
+    # a side glance: the head a little away (head_turn: the motion's turn rides bones the faces leave out), the
+    # eyes on the one talking, narrowed
+    "doubt": Expression("의심", "doubt", 30, drop=frozenset({"bone:head"}), extra={"head_turn": -0.3,
+                                                                              "head_tilt": -0.33}),
+    "expect": Expression("기대", "expect", 30),
 }
 
 _MOTIONS = {}

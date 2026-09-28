@@ -99,7 +99,12 @@
     {"speaker": "bot", "text": "[시무룩] 흥, 몰라."},
     {"speaker": "bot", "text": "[피곤함] 너무 피곤해."},
     {"speaker": "bot", "text": "[지루함] 지루하다."},
-    {"speaker": "bot", "text": "[뿌듯함] 내가 해냈어!"}
+    {"speaker": "bot", "text": "[뿌듯함] 내가 해냈어!"},
+    {"speaker": "bot", "text": "[감동] 정말 감동이야."},
+    {"speaker": "bot", "text": "[의심] 설마, 정말로?"},
+    {"speaker": "bot", "text": "[기대] 얼른 보고 싶어!"},
+    {"speaker": "bot", "text": "응, 좋아."},
+    {"speaker": "bot", "text": "아니, 그건 싫어."}
    ]}
  ]
 }

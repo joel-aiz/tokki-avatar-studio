@@ -75,6 +75,9 @@ KEYWORDS = {
     "tired": ["피곤", "졸려", "졸리", "지쳐", "하암", "힘이 없"],
     "bored": ["지루", "심심", "재미없"],
     "proud": ["해냈", "역시", "당연하지", "자랑"],
+    "touched": ["감동", "뭉클", "울컥", "감격"],
+    "doubt": ["수상", "의심", "설마", "정말로?"],
+    "expect": ["기대", "얼른", "빨리 보고"],
     "calm": ["괜찮아", "천천히", "그렇구나", "그래", "응"],
 }
 
@@ -306,7 +309,8 @@ SETTLE_MOUTH = {"joy": ("smile", 0.3), "laugh": ("smile", 0.3), "love": ("smile"
                 "calm": ("smile", 0.15), "tease": ("smile", 0.2), "sad": ("press_lips", 0.3),
                 "sulky": ("press_lips", 0.35), "angry": ("press_lips", 0.3), "tired": ("press_lips", 0.2),
                 "think": ("press_lips", 0.25), "surprise": ("mouth_open", 0.2), "fear": ("mouth_open", 0.18),
-                "curious": ("mouth_open", 0.12)}
+                "curious": ("mouth_open", 0.12), "touched": ("smile", 0.25), "expect": ("smile", 0.3),
+                "doubt": ("press_lips", 0.35)}
 
 
 def intonation(n, count, end):
@@ -689,14 +693,42 @@ def raspberry(s, accent, head):
     return s.start + held + r["in"]
 
 
-def direct(s, rng, accent, head, look, gaze_shifts):
-    """The direction tags of a sentence (not emotions): [윙크] [끄덕] [갸웃] [시선:아래|위|옆|왼쪽|오른쪽]."""
+# a head shake (motions.shake): head_turn swings, each smaller, the head tipping with them (s from its start).
+# A little smaller and slower than the motion's (0.6, 0.23 s apart): the face moves no more than 0.2 a frame
+SHAKE = [(0.0, 0.0), (0.25, -0.5), (0.55, 0.5), (0.85, -0.35), (1.15, 0.2), (1.45, 0.0)]
+SHAKE_TIP = 0.5  # head_tilt per head_turn of a shake (motions.SHAKE_TIP: 3 of HEAD_TILT's 6 degrees)
+NOD = [(0.0, 0.0), (0.22, 0.65), (0.42, 0.1), (0.62, 0.5), (0.9, 0.0)]
+# an answer's first word says yes or no with the head as well: a nod, a shake (unless a tag already says it)
+YES_WORDS = {"응", "응응", "네", "넵", "예", "맞아", "맞아요", "맞지", "그럼", "그럼요", "물론", "물론이지", "당연하지"}
+NO_WORDS = {"아니", "아니야", "아니요", "아뇨", "아냐", "안돼", "싫어"}
+
+
+def first_word(text):
+    """The sentence's first word, without its punctuation ("아니, 그게" -> "아니"; "안 돼" -> "안돼")."""
+    words = re.findall(r"[가-힣A-Za-z]+", text)
+    if len(words) > 1 and words[0] == "안" and words[1].startswith("돼"):
+        return "안돼"
+    return words[0] if words else ""
+
+
+def direct(s, rng, accent, head, look, gaze_shifts, answer=False):
+    """The direction tags of a sentence (not emotions): [윙크] [끄덕] [도리도리] [갸웃] [시선:아래|위|옆|왼쪽|오른쪽].
+    `answer`: the first sentence of a line with no nod or shake tag, which nods or shakes its head by its first word
+    (YES_WORDS, NO_WORDS). A tag later in the line nodding too had doubled the nod: the head jolted."""
+    if answer:
+        word = first_word(s.text)
+        if word in YES_WORDS:
+            head.pulse("head_nod", s.start, NOD)
+        elif word in NO_WORDS:
+            shake_head(head, s.start)
     for tag in s.tags:
         name, *arg = tag.replace(":", " ").split()
         if name == "윙크":  # at the end of the sentence
             wink(accent, head, s.stop, 0.55)
         elif name == "끄덕":
-            head.pulse("head_nod", s.start, [(0.0, 0.0), (0.22, 0.65), (0.42, 0.1), (0.62, 0.5), (0.9, 0.0)])
+            head.pulse("head_nod", s.start, NOD)
+        elif name == "도리도리":
+            shake_head(head, s.start)
         elif name == "갸웃":
             side = rng.choice((-1, 1))
             hold = max(0.6, s.stop - s.start)
@@ -708,6 +740,12 @@ def direct(s, rng, accent, head, look, gaze_shifts):
             gaze_shifts += [s.start - 0.1, s.stop + 0.1]
         elif name == "속마음" and arg and arg[0] in TAG_EMOTIONS:  # [속마음:슬픔]: what the face hides shows
             micro(s, TAG_EMOTIONS[arg[0]], accent, look)
+
+
+def shake_head(head, at):
+    """A head shake from `at` (SHAKE): the head turns from side to side, tipping a little with each swing."""
+    head.pulse("head_turn", at, SHAKE)
+    head.pulse("head_tilt", at, [(t, SHAKE_TIP * v) for t, v in SHAKE])
 
 
 # a micro-expression: the feeling a face holds back shows for a moment in the middle of a sentence (a glad
@@ -731,7 +769,8 @@ def micro(s, feeling, accent, look):
 # a feeling held back wears a milder face, not a faded strong one: a little joy is a calm smile, a little
 # anger sulks, a little fear or sadness worries. Between these intensities the face goes from the milder
 # expression to the feeling's own.
-LADDER = {"joy": "calm", "laugh": "joy", "angry": "sulky", "fear": "worry", "sad": "worry", "surprise": "curious"}
+LADDER = {"joy": "calm", "laugh": "joy", "angry": "sulky", "fear": "worry", "sad": "worry", "surprise": "curious",
+          "touched": "joy", "expect": "curious"}
 LADDER_SPAN = (0.35, 0.8)
 
 
@@ -811,6 +850,14 @@ BEHAVIORS = {
                       look_to=(0.5, 0.1), speed=0.8, mouth=0.7, pause=1.5, head=0.5, breath=4.0, breath_depth=1.8,
                       lean=-0.3),
     "proud": Behavior(head=1.2, look_away=0.1, breath=2.8, breath_depth=1.6, lean=-0.2),
+    # moved: slow, soft blinks, the eyes now and then down and back, speaking a little slower
+    "touched": Behavior(blink_every=(3.5, 6.0), blink_len=1.5, look_away=0.4, look_to=(0.1, 0.4), speed=0.85,
+                        mouth=0.85, pause=1.3, head=0.8, breath=3.4, breath_depth=1.5),
+    # doubting: hardly a blink, the eyes held on the one talking, the head still, leaning back a little
+    "doubt": Behavior(blink_every=(5.0, 8.0), dart_every=(1.5, 3.0), dart_size=0.5, look_away=0.15, speed=0.9,
+                      head=0.7, lean=-0.3),
+    # looking forward to it: lively, the head bobbing, leaning in
+    "expect": Behavior(speed=1.1, mouth=1.1, head=1.3, bob=0.15, look_away=0.1, breath=2.2, lean=0.7),
 }
 
 # body gestures: the emotion motions' arms and body (their own tracks, rest to rest, so they join the acting
@@ -1136,7 +1183,9 @@ def perform(script):
                     accent.pulse(ch, a0, [(-0.3, 0.0), (0.0, v), (b1 - a0, v), (b1 - a0 + 0.4, 0.0)])
             elif any(w in s.text for w in LAUGHTER):  # a laugh said by a voice (its own timing): "^ ^" a moment
                 accent.pulse("eye_smile", s.start, [(-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)])
-            direct(s, rng, accent, head, look, gaze_shifts)
+            # the line's first word answers yes or no with the head, unless a tag in the line moves it already
+            answer = k == 0 and not any(t.split(":")[0].strip() in ("끄덕", "도리도리") for x in sentences for t in x.tags)
+            direct(s, rng, accent, head, look, gaze_shifts, answer)
             shown = max(s.emotion, key=s.emotion.get)
             if (heard[0] in MASKED and shown in ("calm", "joy", "neutral") and any(w in s.text for w in MASKS)
                     and not any(tag.startswith("속마음") for tag in s.tags)):

@@ -42,13 +42,15 @@ def lids_open(m, track):
     m.morphs.setdefault("lids", {})["open"] = track
 
 
-def blink(m, at, frames):
+def blink(m, at, frames, shut=1):
     """A blink as in faceexpression001-01: the eyelids come down over the eyes with a
-    straight edge (rest -> half -> closed) and go back up. Uses the lids part."""
+    straight edge (rest -> half -> closed) and go back up. Uses the lids part. `shut`: frames the eyes stay
+    closed (a longer one: eyes closed softly with a nod)."""
     lin = lambda keys: Track(keys, [LINEAR] * (len(keys) - 1))
     tracks = m.morphs.setdefault("lids", {})
-    tracks["half"] = lin([(0, 0), (at, 0), (at + 2, 1), (at + 4, 0), (at + 5, 0), (at + 7, 1), (at + 9, 0), (frames, 0)])
-    tracks["closed"] = lin([(0, 0), (at + 2, 0), (at + 4, 1), (at + 5, 1), (at + 7, 0), (frames, 0)])
+    up = at + 4 + shut  # the lids start back up
+    tracks["half"] = lin([(0, 0), (at, 0), (at + 2, 1), (at + 4, 0), (up, 0), (up + 2, 1), (up + 4, 0), (frames, 0)])
+    tracks["closed"] = lin([(0, 0), (at + 2, 0), (at + 4, 1), (up, 1), (up + 2, 0), (frames, 0)])
     m.opacity.setdefault("lids", show(1, frames - 1, frames))
     # a face drawn with pupils only (인상 3) has no lids to bring down: its dots squash into dashes
     # at the same beats (a face with drawn eyes keeps its pupils as they are under the lids)
@@ -1081,6 +1083,187 @@ def tease(fps=30, frames=60):
     return m
 
 
+SHINE_FADE = 4
+
+
+def shine(m, on, off, frames, grow=None):
+    """Shining eyes (cry's two twinkling white spots on the pupils), from `on` to `off`, fading in and out over
+    SHINE_FADE frames (switched in a frame they blinked); the pupils grow by the "teary" target to `grow` (None:
+    as they are)."""
+    for part in ("eye_shine", "pupil_shine"):
+        m.opacity[part] = Track([(0, 0), (on - SHINE_FADE, 0), (on, 100), (off, 100), (off + SHINE_FADE, 0),
+                                 (frames, 0)], [LINEAR] * 5)
+        m.morphs[part] = {"twinkle": twinkle(frames, on, off)}
+    if grow:
+        m.morphs.setdefault("eye_pupil", {})["teary"] = hold(on, off, frames, grow, 0)
+
+
+def touched(fps=30, frames=90):
+    """3 s of being moved: the eyes brim (cry's water rising in them, no tears running: that is sadness) and
+    shine, the pupils grow moist, a small closed smile, the cheeks lift, the inner brows go up; a slow blink
+    with a small nod, the head tilted a little, a soft breath."""
+    m = Motion("touched", fps, frames)
+    on, off = 10, 78
+    brows(m, {"sad": hold(on, off, frames, 0.6, 0), "raise": hold(on, off, frames, 0.3, 0)})
+    shine(m, on - 4, off, frames, grow=0.8)
+    # the water rises into the bottom of the eyes, ripples slowly, and sinks away
+    m.opacity["welling"] = show(1, frames - 1, frames)
+    rise, sink = on + 8, off - 4
+    steps = [(0, 0)] + [(t, (i + 1) % 4) for i, t in enumerate(range(rise + 8, sink, 8))]
+    steps += [(steps[-1][0] + 8, 0), (frames, 0)]
+    m.morphs["welling"] = {f"flow{k}": Track([(t, 1 if ph == k else 0) for t, ph in steps], [LINEAR] * (len(steps) - 1))
+                           for k in (1, 2, 3)}
+    m.morphs["welling"]["empty"] = Track([(0, 1), (on, 1), (rise, 0), (sink, 0), (sink + 10, 1), (frames, 1)])
+    mouth(m, smile=hold(on, off, frames, 0.3, 0))
+    made_teeth(m, frames)  # a small smile: no teeth
+    m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -2], [0, 0]),
+                                   scale=hold(on, off, frames, [108, 108], [100, 100]))
+    m.opacity["flush"] = fade(on, off, frames, fade_len=10, peak=50)
+    # a slow blink with a small nod: overcome for a moment
+    nod = 44
+    blink(m, nod, frames, shut=4)
+    m.bones["head"] = BoneMotion(rotate=hold(on, off, frames, 3, 0),
+                                 translate=Track([(0, [0, 0]), (nod, [0, 0]), (nod + 5, [0, 3]), (nod + 14, [0, 0]),
+                                                  (frames, [0, 0])]))
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [100, 100]), (30, [100, 101.2]),
+                                              (nod + 4, [100, 99.4]), (60, [100, 100.6]), (frames, [100, 100])]))
+    m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 6, 0))
+    m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (on, 8), (45, 3), (off, 8), (frames, 0)]))
+    ears(m, "droop", frames, at=(on, off), amount=7)  # softened: a little down
+    m.check_frames = [0, 10, 25, 46, 50, 60, 84]
+    m.face_span = (on, off)
+    return m
+
+
+DOUBT_TURN = (-0.3, 0.2)  # head_turn: away, eyeing the screen sideways, then slowly the other way
+DOUBT_LIDS = 0.45         # the "heavy" lids narrowing the eyes
+
+
+def doubt(fps=30, frames=90):
+    """3 s of doubt: the lids narrow, the head turns a little away while the eyes stay on the screen (a side
+    glance), the lips pressed, one brow cocked; the head turns slowly the other way, blinking as it turns,
+    and eyes the screen again from there."""
+    m = Motion("doubt", fps, frames)
+    on, off = 10, 78
+    away, back = DOUBT_TURN
+    wink = 48  # the blink, as the head turns over
+    m.opacity["lids"] = show(2, frames - 3, frames)
+    # narrowed, the pupils still showing (at 0.7 인상 1 looked asleep); let go for the blink, which comes down
+    # from rest: on top of them the lids went past the eyes
+    narrow = DOUBT_LIDS
+    m.morphs["lids"] = {"heavy": Track([(0, 0), (on, narrow), (wink - 1, narrow), (wink + 2, 0), (wink + 7, 0),
+                                        (wink + 11, narrow), (off, narrow), (frames, 0)])}
+    lids_open(m, hold(on, off, frames, 0.5, 0))  # drawn lids (인상 2), half down at rest, first lift: else shut
+    brows(m, {"quirk": hold(on, off, frames, 1, 0)})
+    turn(m, Track([(0, 0), (4, 0), (16, away), (44, away), (58, back), (off, back), (frames - 2, 0), (frames, 0)]))
+    # the pupils keep to the screen, against the turn: to the right while the head is turned left, and over
+    m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [4, 0]), (44, [4, 0]), (54, [-4, 0]),
+                                                    (off, [-4, 0]), (frames, [0, 0])]))
+    blink(m, wink, frames)
+    m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)
+    mouth(m, press=hold(on, off, frames, 0.8, 0))
+    m.bones["head"].rotate = Track([(0, 0), (on, -2), (44, -2), (58, 1.5), (off, 1.5), (frames, 0)])
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (on, 5), (44, 5), (58, -4), (off, -4), (frames, 0)]))
+    m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (on, 8), (44, 8), (58, -6), (off, -6), (frames, 0)]))
+    ears(m, "tilt", frames, at=(on, off))
+    m.check_frames = [0, 10, 30, 48, 52, 66, 84]
+    m.face_span = (on, off)
+    return m
+
+
+def nod(fps=30, frames=60):
+    """2 s of yes: two nods, a big one and a small one; the eyes close softly as the head goes down the first
+    time, a small closed smile, the body bowing a little with the head."""
+    m = Motion("nod", fps, frames)
+    on, off = 6, 44
+    first, second = 12, 28  # the head at the bottom of each nod
+    m.bones["head"] = BoneMotion(
+        translate=Track([(0, [0, 0]), (on, [0, 0]), (first, [0, 6]), (first + 8, [0, 0]), (second, [0, 3]),
+                         (second + 7, [0, 0]), (frames, [0, 0])]),
+        rotate=Track([(0, 0), (on, 0), (first, 2), (first + 8, 0), (second, 1), (second + 7, 0), (frames, 0)]))
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [100, 100]), (first, [100.5, 99]),
+                                              (first + 8, [100, 100]), (second, [100.3, 99.5]), (second + 7, [100, 100]),
+                                              (frames, [100, 100])]))
+    blink(m, first - 4, frames, shut=5)  # shut as the head reaches the bottom, open as it comes up
+    mouth(m, smile=hold(on, off, frames, 0.3, 0))
+    made_teeth(m, frames)
+    brows(m, {"raise": hold(on, off, frames, 0.3, 0)})
+    m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -2], [0, 0]))
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (first, 6), (second, -4), (off, 0), (frames, 0)]))
+    m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (first + 3, 9), (second + 3, -6), (off, 0), (frames, 0)]))
+    m.check_frames = [0, 8, 12, 20, 28, 40, 55]
+    m.face_span = (on, off)
+    return m
+
+
+SHAKE_TURN = (-0.6, 0.6, -0.45, 0.25)  # head_turn at each swing of a head shake, dying out
+SHAKE_TIP = 3.0  # degrees the head tips toward the side it swings to, at a full turn
+
+
+def shake(fps=30, frames=60):
+    """2 s of no: the head shakes from side to side (turn), each swing smaller, the eyes held on the screen
+    against it, a pout, the brows a little low, a blink on the first swing."""
+    m = Motion("shake", fps, frames)
+    on, off = 4, 44
+    swings = [(10 + 7 * i, v) for i, v in enumerate(SHAKE_TURN)]
+    done = swings[-1][0] + 7
+    turn(m, Track([(0, 0), (on, 0)] + swings + [(done, 0), (frames, 0)]))
+    # the head tips a little with each swing, as a shaken head does
+    m.bones["head"].rotate = Track([(0, 0), (on, 0)] + [(t, SHAKE_TIP * v) for t, v in swings] + [(done, 0), (frames, 0)])
+    # the pupils against the swing (the eyes stay on the one asked)
+    m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [0, 0])] + [(t, [-2.5 * v, 0]) for t, v in swings]
+                                                   + [(done, [0, 0]), (frames, [0, 0])]))
+    blink(m, 7, frames)
+    m.opacity["teeth"] = fade_out(on - 2, off + 6, frames)
+    mouth(m, bored=hold(on + 4, off, frames, 0.8, 0))
+    brows(m, {"low": hold(on, off, frames, 0.5, 0)})
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (on, 0)] + [(t, 10 * v) for t, v in swings] +
+                                               [(done, 0), (frames, 0)]))
+    m.check_frames = [0, 10, 17, 24, 31, 40, 55]
+    m.face_span = (on, off)
+    return m
+
+
+EXPECT_HOPS = (14, 20, 26)  # frames the body is up on its toes
+
+
+def expect(fps=30, frames=60):
+    """2 s of looking forward to it: the eyes open wide and shine, the pupils grow, the brows go up, a closed
+    smile; the body leans in (grows toward the screen) and bobs up on its toes a few times, a sparkle beside
+    the head."""
+    m = Motion("expect", fps, frames)
+    on, off = 6, 46
+    m.bones["eyes"] = BoneMotion(scale=hold(on, off, frames, [106, 108], [100, 100]))
+    lids_open(m, hold(on, off, frames, 0.8, 0))
+    m.morphs["eye_pupil"] = {"big": hold(on, off, frames, 0.5, 0)}
+    shine(m, on, off, frames)
+    brows(m, {"raise": hold(on, off, frames, 0.8, 0)})
+    mouth(m, smile=hold(on, off, frames, 0.35, 0))
+    made_teeth(m, frames)
+    m.bones["cheeks"] = BoneMotion(translate=hold(on, off, frames, [0, -3], [0, 0]),
+                                   scale=hold(on, off, frames, [108, 108], [100, 100]))
+    bob = [(0, [0, 0]), (EXPECT_HOPS[0] - 3, [0, 0])]
+    for t in EXPECT_HOPS:
+        bob += [(t, [0, -3]), (t + 3, [0, 0])]
+    bob.append((frames, [0, 0]))
+    m.bones["root"] = BoneMotion(translate=Track(bob),
+                                 scale=hold(on + 2, off, frames, [101.5, 101.5], [100, 100]))  # leaning in
+    m.bones["head"] = BoneMotion(rotate=hold(on, off, frames, -3, 0))
+    m.opacity["sparkle"] = show(on + 4, off + 3, frames)
+    spark = [(0, [20, 20]), (on + 4, [20, 20]), (on + 7, [130, 130]), (on + 10, [100, 100])]
+    spark += [(t, [80, 80] if i % 2 == 0 else [105, 105]) for i, t in enumerate(range(on + 15, off - 2, 6))]
+    spark += [(off, [100, 100]), (off + 4, [20, 20]), (frames, [20, 20])]
+    m.bones["sparkle"] = BoneMotion(scale=Track(spark))
+    m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (10, 8), (17, -6), (23, 8), (29, -6), (35, 8), (off, 0),
+                                               (frames, 0)]))
+    m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (13, 12), (20, -9), (26, 12), (32, -9), (38, 12), (off, 0),
+                                               (frames, 0)]))
+    ears(m, "perk", frames, at=(EXPECT_HOPS[0], EXPECT_HOPS[-1]))  # with the first and last bob (two at most)
+    m.check_frames = [0, 6, 14, 17, 26, 40, 52]
+    m.face_span = (on, off)
+    return m
+
+
 CONFETTI_BURST = 8  # the frame the confetti bursts out, with the arms flying up
 
 
@@ -1253,6 +1436,7 @@ def _held(make):
 
 
 ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
-                                wink, shy, love, bored, dizzy, sulky, tease, celebrate)]  # every motion build.py exports
+                                wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, nod, shake,
+                                expect)]  # every motion build.py exports
 for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
     globals()[_make.__name__] = _make

@@ -760,6 +760,26 @@ def test_a_turned_head_takes_the_whole_face_along(item_rigs, face):
     assert not fc.controls({"head_turn": 0.0}).bones.get(auto_rig.FEATURES_BONE)  # at rest: nothing moves
 
 
+@pytest.mark.parametrize("text, nods, shakes", [
+    ("응, 좋아.", True, False), ("맞아요 그거예요.", True, False), ("아니, 그건 싫어.", False, True),
+    ("안 돼, 위험해.", False, True), ("[도리도리] 안 할래.", False, True), ("응원할게!", False, False),
+    ("어? 뭐야.", False, False), ("아니 근데 [끄덕]", True, False)])
+def test_an_answer_says_yes_or_no_with_the_head(text, nods, shakes):
+    """A line's first word says yes (a nod) or no (a head shake) with the head, as a tag does; a word merely
+    beginning so ("응원") does not, nor a tag's own nod doubled by one."""
+    poses = acting.perform({"lines": [{"speaker": "bot", "text": text}]}).poses()
+    assert (max(abs(p.get("head_turn", 0.0)) for p in poses) > 0.4) == shakes
+    assert (max(p.get("head_nod", 0.0) for p in poses) > 0.5) == nods
+
+
+def test_the_new_feelings_are_read_and_only_touched_brims():
+    """감동, 의심, 기대 by their words; the brimming eyes are touched's (sadness was tuned without them)."""
+    for text, feeling in (("정말 감동이야.", "touched"), ("설마 네가 그랬어?", "doubt"), ("내일이 기대돼, 얼른 가자!", "expect")):
+        assert max(acting.classify(text)[0], key=acting.classify(text)[0].get) == feeling, text
+    assert fc.controls({"expr:touched": 1.0}).opacity.get("welling", 0) > 50
+    assert fc.controls({"expr:sad": 1.0}).opacity.get("welling", 0) == 0
+
+
 def test_the_ear_tucks_onto_the_head_oval(item_rigs):
     """ear_in lays the bulging ear onto the oval of the head (no dent, no bump), ending where it was drawn."""
     _, rig, _, _ = item_rigs("faceexpression", "faceexpression001-01")
