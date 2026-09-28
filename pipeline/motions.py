@@ -894,6 +894,9 @@ def hop(fps=30, frames=60):
     return m
 
 
+SHY_HEAD = (0.8, -0.3, -3)  # pitch, turn (toward the screen-left the eyes glance down to), tilt degrees
+
+
 def shy(fps=30, frames=60):
     """2 s (reference "shy"): eyes glance down and away, the head ducks and
     tilts, cheeks flush pink and swell, three short strokes
@@ -905,7 +908,12 @@ def shy(fps=30, frames=60):
                                                     (30, [5, 2]), (34, [-4, 3]), (off, [-4, 3]), (frames, [0, 0])]))
     blink(m, 40, frames)
     brows(m, {"sad": hold(on, off, frames, 0.5, 0)})  # bashful
-    m.bones["head"] = BoneMotion(rotate=hold(on, off, frames, -6, 0), translate=hold(on, off, frames, [0, 2], [0, 0]))
+    # the head ducks (bows: pitch) and turns a little toward where the eyes hide, tilted less than before (moving it
+    # down 2 px and tilting 6 degrees read as the head sliding; SHY_HEAD)
+    duck, away, tilt = SHY_HEAD
+    pitch(m, hold(on, off, frames, duck, 0))
+    turn(m, hold(on, off, frames, away, 0))
+    m.bones["head"].rotate = hold(on, off, frames, tilt, 0)
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [120, 120], [100, 100]))
     m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8)  # the cheeks go pink
     m.opacity["tension"] = show(on + 2, off + 2, frames)
