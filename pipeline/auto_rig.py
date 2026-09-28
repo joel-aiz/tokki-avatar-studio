@@ -1096,7 +1096,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         arm = geo["arms"]["R"]
         up, fold = motion_defs.THANKS_ARM
         hand = _turned(_turned(arm["hand"], arm["elbow"], fold), arm["shoulder"], up)
-        heart = thanks_heart_part(canvas, eye["z"], hand, arm["radius"])
+        elbow = _turned(arm["elbow"], arm["shoulder"], up)
+        heart = thanks_heart_part(canvas, eye["z"], hand, (hand - elbow) / np.linalg.norm(hand - elbow), arm["radius"])
         marks.append(heart)
         for g in marks:
             ordered.insert(0, g)
