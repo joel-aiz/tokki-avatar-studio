@@ -1,6 +1,8 @@
 """Motion definitions in terms of bone names only (no output format here)."""
 import math
 
+import numpy as np
+
 from generated import CONFETTI_COUNT, confetti_layout
 from rig_model import EASE_IN_OUT as EASE, LINEAR, BoneMotion, Motion, Track
 
@@ -51,6 +53,33 @@ def blink(m, at, frames):
     # a face drawn with pupils only (인상 3) has no lids to bring down: its dots squash into dashes
     # at the same beats (a face with drawn eyes keeps its pupils as they are under the lids)
     m.morphs.setdefault("eye_pupil", {}).update(half=tracks["half"], closed=tracks["closed"])
+
+
+# a turned head (auto_rig.FEATURES_BONE), px at a full turn toward the side turned to (-: the other way), by
+# how far out of the face each lies: the head a little, what is on the face more, the nose (standing out)
+# most; the ears and the back hair (behind) the other way. The ear drawn into the face outline tucks in
+# this much turned toward it (its "ear_in" morph), about as far as the other ear slides in behind the face,
+# and turned away slides out as far as the other ear does ("ear_out": 1 px). The actor's head_turn
+# channel (face_channels) and the motions (turn) move it alike
+HEAD_TURN = {"head": 2.0, "features": 6.0, "nose": 3.0, "ears": -7.0, "back_hair": -5.0}  # each on its parent
+HEAD_TURN_EAR = 0.4
+
+
+def turn(m, track):
+    """Turn the head by a Track of the head_turn value (-1..1, +: toward screen right): the face slides along
+    (HEAD_TURN). The head's share goes on top of the head's own moves, sampled every TAIL_SAMPLE_STEP frames."""
+    for bone, px in HEAD_TURN.items():
+        if bone == "head":
+            continue
+        m.bones[bone] = BoneMotion(translate=Track([(t, [px * v, 0]) for t, v in track.keys], track.eases))
+    m.morphs["face"] = {
+        "ear_in": Track([(t, HEAD_TURN_EAR * max(v, 0.0)) for t, v in track.keys], track.eases),
+        "ear_out": Track([(t, HEAD_TURN["ears"] * min(v, 0.0)) for t, v in track.keys], track.eases)}
+    head = m.bones.setdefault("head", BoneMotion())
+    moved = head.translate
+    head.translate = Track.sampled(lambda f: (moved.value(f) if moved else np.zeros(2)) +
+                                   np.array([HEAD_TURN["head"] * float(track.value(f)), 0.0]),
+                                   m.frames, TAIL_SAMPLE_STEP)
 
 
 def idle(fps=30, frames=90):
@@ -646,6 +675,7 @@ ARM_FRONT_LINE_TRACK = "arm_front_line_R"  # auto_rig.ARM_FRONT_LINE_TRACK: thei
 # around the still arm) and gone before it is back
 ARM_FRONT_EDGE_TRACK = "arm_front_edge_R"  # auto_rig.ARM_FRONT_EDGE_TRACK
 THINK_LINE = 5 # frames past the arm starting to move / before it is back the outline shows / goes
+THINK_TURN = (0.6, -0.2)  # head_turn (turn) toward the hand while pondering, and away as the eyes wander
 
 
 def think(fps=30, frames=90):
@@ -677,11 +707,15 @@ def think(fps=30, frames=90):
     # the head tilts and rests on the hand
     m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 5), (40, 4), (60, 6), (off, 5), (frames, 0)]),
                                  translate=hold(on + 4, off - 2, frames, [1, 8], [0, 0]))
-    # look up-right, wander up-left, back up-right
+    # look up-right, wander up-left, back up-right; the head turns after the eyes a few frames later (toward the
+    # hand it leans on, a little the other way as they wander), blinking as it turns back
     m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [5, -4]), (34, [5, -4]), (40, [-4, -5]),
                                                     (58, [-4, -5]), (63, [4, -4]), (off, [4, -4]),
                                                     (frames, [0, 0])]))
-    blink(m, 47, frames)
+    toward, away = THINK_TURN
+    turn(m, Track([(0, 0), (3, 0), (14, toward), (40, toward), (50, away), (63, away), (70, toward), (off, toward),
+                   (frames - 2, 0), (frames, 0)]))
+    blink(m, 42, frames)
     lids_open(m, hold(on, off, frames, 0.5, 0))  # drawn lids lift so the eyes can look up
     brows(m, {"quirk": hold(on, off, frames, 1, 0)})  # one brow cocked
     m.opacity["teeth"] = fade_out(on - 6, off + 6, frames)

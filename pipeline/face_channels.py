@@ -12,19 +12,12 @@ bone translations and rotations add, bone scales multiply. Channels whose parts 
 from dataclasses import dataclass
 
 from generated import BROW_LIDS, LID_REST, LID_SHAPES
-from motions import ANGER_RED, MOUTH_INNER
+from motions import ANGER_RED, HEAD_TURN, HEAD_TURN_EAR, MOUTH_INNER  # HEAD_TURN: a turned head (motions.turn)
 from rig_model import LINEAR, BoneMotion, Motion, Track
 
 GAZE = (5.0, 4.0)       # px the pupils move at full gaze (x, y): as far as the motions look
 HEAD_TILT = 6.0         # degrees
 HEAD_NOD = 4.0          # px the head moves down at a full nod
-# a turned head (auto_rig.FEATURES_BONE), px at a full turn toward the side turned to (-: the other way), by
-# how far out of the face each lies: the head a little, what is on the face more, the nose (standing out)
-# most; the ears and the back hair (behind) the other way. The ear drawn into the face outline tucks in
-# this much turned toward it (its "ear_in" morph), about as far as the other ear slides in behind the face,
-# and turned away slides out as far as the other ear does ("ear_out": 1 px)
-HEAD_TURN = {"head": 2.0, "features": 6.0, "nose": 3.0, "ears": -7.0, "back_hair": -5.0}  # each on its parent
-HEAD_TURN_EAR = 0.4
 EYES_WIDE = (12.0, 10.0)  # % the eyes grow (x, y) wide open (surprised: 18 / 12)
 CHEEK_RAISE = (4.0, 12.0)  # px up, % bigger
 MOUTH_MAX = 1.0         # the mouth shapes' weights add up to this at most
