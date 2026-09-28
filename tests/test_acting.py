@@ -1007,6 +1007,38 @@ def test_dizzy_spins_its_eyes_the_pupils_hidden_meanwhile():
     assert shown == hidden  # never an eye with neither
 
 
+BUSY = "[기쁨] 좋아! [슬픔] 근데 좀 아쉽다. [기쁨] 그래도 재밌었어! [화남] 아 근데 걔는 좀 짜증났어. [웃음] 하하 암튼 최고!"
+
+
+def faces_of(sentences):
+    return [max(s.emotion, key=s.emotion.get) for s in sentences]
+
+
+def test_the_budget_lets_a_line_change_its_face_twice_at_most_holding_each():
+    """연출 예산: a new face at most MAX_CHANGES times a line, each held HOLD_MIN (but the last), the line's end kept."""
+    sentences = acting.parse_line(BUSY)
+    passing = acting.budget(sentences)
+    faces = faces_of(sentences)
+    runs = [f for k, f in enumerate(faces) if not k or f != faces[k - 1]]
+    assert len(runs) - 1 <= acting.MAX_CHANGES and runs[-1] == "laugh"
+    assert passing and all(faces_of([sentences[k]])[0] != max(m, key=m.get) for k, (m, _) in passing.items())
+
+
+def test_a_brief_feeling_passes_over_the_face_held():
+    """A -> a brief B -> A: A held throughout, B a glance over it (the accent layer), no new face for it."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[슬픔] 오늘 정말 힘든 하루였어. [놀람] 헉! [슬픔] 그래도 이제 집에 왔어."}]})
+    assert [b.emotion for b in perf.beats] == ["sad", "sad", "sad"]
+    b = perf.beats[1]
+    assert max(perf.layers["accent"].value("expr:surprise", b.start + k / 30) for k in range(-6, 12)) > 0.2
+
+
+def test_a_near_face_eases_over_without_a_new_face():
+    """calm into joy: no glance, no blink and nod as a new feeling (CLOSE)."""
+    sentences = acting.parse_line("[잔잔함] 응. [기쁨] 그거 정말 좋다! 다음에 또 가자.")
+    assert acting.budget(sentences) == {} and set(faces_of(sentences)) == {"joy"}
+    assert acting.close("calm", "joy") and not acting.close("joy", "sad")
+
+
 def test_a_faster_chat_says_the_words_sooner():
     slow = acting.perform(acting.chat_script({**CHAT, "rate": 7}, "me"))
     fast = acting.perform(acting.chat_script({**CHAT, "rate": 14}, "me"))

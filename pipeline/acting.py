@@ -766,6 +766,61 @@ def ladder(mix, intensity):
     return out
 
 
+# the directing budget: a face changing at every sentence reads as a slot machine, not a person. Within a line a
+# face holds HOLD_MIN at least; a feeling said in less passes over the face held as a glance (GLANCE, as the take);
+# to a near face (CLOSE) the face only eases over, no blink and nod; at most MAX_CHANGES new faces a line, the
+# line's last and its strongest kept (people remember how it ended)
+HOLD_MIN = 1.2      # s
+MAX_CHANGES = 2
+GLANCE = [(0.0, 0.0), (0.12, 0.5), (0.3, 0.5), (0.45, 0.0)]  # x the passing feeling's weights
+CLOSE = {frozenset(p) for p in (("calm", "joy"), ("joy", "laugh"), ("joy", "proud"), ("calm", "neutral"),
+                                ("worry", "fear"), ("worry", "sad"), ("sulky", "bored"), ("bored", "tired"),
+                                ("surprise", "curious"), ("think", "curious"))}
+
+
+def close(a, b):
+    return a == b or frozenset((a, b)) in CLOSE
+
+
+def budget(sentences, syllable=SYLLABLE):
+    """The directing budget of a line's sentences: those whose feeling is too brief (HOLD_MIN) or one change too
+    many (MAX_CHANGES) wear the face around them instead, changed in place. -> {sentence index: (mix, intensity)}
+    of the feelings they had: passing glances (GLANCE)."""
+    passing = {}
+
+    def spans():  # [[first, last, top, s said, strength]]: runs of sentences with one face
+        out = []
+        for k, s in enumerate(sentences):
+            secs = len(syllable_chars(s.text)) * syllable / behavior(s.emotion, s.intensity).speed + \
+                PAUSE.get(s.end[:1], 0.3)
+            top = max(s.emotion, key=s.emotion.get)
+            if out and out[-1][2] == top:
+                out[-1][1], out[-1][3], out[-1][4] = k, out[-1][3] + secs, max(out[-1][4], s.intensity)
+            else:
+                out.append([k, k, top, secs, s.intensity])
+        return out
+
+    while True:
+        runs = spans()
+        if len(runs) < 2:
+            return passing
+        brief = [i for i in range(len(runs) - 1) if runs[i][3] < HOLD_MIN]  # (the last: how the line ends, kept)
+        changes = sum(not close(a[2], b[2]) for a, b in zip(runs, runs[1:]))
+        if brief:
+            i = min(brief, key=lambda i: runs[i][3])
+        elif changes > MAX_CHANGES:
+            i = min(range(len(runs) - 1), key=lambda i: runs[i][3] * runs[i][4])  # the weakest, the last kept
+        else:
+            return passing
+        face = sentences[runs[i - 1][1] if i else runs[i + 1][0]]  # the face before it (at the start: after it)
+        near = close(runs[i][2], max(face.emotion, key=face.emotion.get))  # (a near feeling: just the face, no glance)
+        for k in range(runs[i][0], runs[i][1] + 1):
+            s = sentences[k]
+            if not near:
+                passing.setdefault(k, (dict(s.emotion), s.intensity))
+            s.emotion, s.intensity = dict(face.emotion), face.intensity
+
+
 def blend(mix, intensity):
     """The pose of a mix of emotions: each its expression's weight (face_channels "expr:<name>")."""
     return {fc.EXPR + emotion: w for emotion, w in ladder(mix, intensity).items()}
@@ -951,7 +1006,8 @@ def perform(script):
         """A new feeling comes on with the eyes and the head together: a blink as the face changes and the
         head settling into it, so the eyes, the mouth and the head read as one move (not one after another)."""
         top = max(mix, key=mix.get)
-        new = top != feeling[0] and top != "neutral" and intensity >= 0.4
+        # (to a near face, a calm smile into joy: the face only eases over, no blink and nod: CLOSE)
+        new = top != feeling[0] and top != "neutral" and intensity >= 0.4 and not close(top, feeling[0])
         if new:
             onsets.append(at - EASE_IN * 0.5)
             head.pulse("head_nod", at - EASE_IN, [(0.0, 0.0), (EASE_IN * 0.6, 0.12), (EASE_IN + 0.3, 0.0)])
@@ -1032,6 +1088,7 @@ def perform(script):
         sentences = parse_line(text, line.get("emotion"), line.get("intensity"))
         if not sentences:
             continue
+        passing = budget(sentences, syllable)  # feelings too brief or too many for a face of their own: glances
         clean = TAG.sub("", text)
         line_t0 = t  # a streamed answer starts arriving now (STREAM)
         lines.append({"speaker": "bot", "text": clean.strip(), "t0": line_t0, "cps": cps, "line": line_no})
@@ -1067,6 +1124,9 @@ def perform(script):
             s.start = t
             # a face never quite the same on both sides: each sentence's leans a little, to a side at random
             emotion_to({**blend(s.emotion, s.intensity), "asym": rng.choice((-1, 1)) * rng.uniform(*ASYM)}, t - LEAD)
+            if k in passing:  # a feeling passing over the face held (budget), as the take does
+                for ch, w in blend(*passing[k]).items():
+                    accent.pulse(ch, t - LEAD, [(a, v * w) for a, v in GLANCE])
             came_on = onset(s.emotion, s.intensity, t - LEAD)
             mood = mood_from(s.emotion, s.intensity, t - LEAD)
             if said:
@@ -1209,7 +1269,8 @@ def perform(script):
             direct(s, rng, accent, head, look, gaze_shifts)
             shown = max(s.emotion, key=s.emotion.get)
             if (heard[0] in MASKED and shown in ("calm", "joy", "neutral") and any(w in s.text for w in MASKS)
-                    and not any(tag.startswith("속마음") for tag in s.tags)):
+                    and not any(tag.startswith("속마음") for tag in s.tags)
+                    and k not in passing):  # (not over a glance: one flicker at a time, budget)
                 micro(s, MASKED[heard[0]], accent, look)  # "괜찮아" after sad news: the worry shows through
                 heard[0] = None
             sentence_ends.append(s.stop + 0.05)
