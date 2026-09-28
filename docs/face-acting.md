@@ -426,10 +426,17 @@
   - 먼저 셋만 만들었다: skull→laugh, sadness→worry, like→joy × 0.6.
   - 스튜디오에서 보고 괜찮으면 나머지로 넓힌다.
 - **필터:** category가 none이 아니면 말풍선에 "가려진 메시지"로 보이고 연기하지 않는다.
-- **모델 켜기:**
-  - `llama-server -m qwen-unified-motion-2b-Q4_K_M.gguf --reasoning off -c 4096 -np 1 --port 8090`을 켠다.
-  - 그 뒤 `CHAT_LLM_URL=http://127.0.0.1:8090 ./studio.sh --open`으로 스튜디오를 연다.
-  - `-c 4096`을 빼면 모델의 최대 문맥 길이만큼 GPU 메모리를 잡는다. 대사 모델과 함께 켜면 메모리가 모자라 "Compute error"(500)가 난다.
+- **모델 켜기:** `./studio.sh --open --models`
+  - 분류 모델(8090, `CHAT_LLM_URL`)과 대사 모델(8091, `CHAT_GEN_URL`)의 llama-server를 켜고, 스튜디오를 끌 때 함께 끈다.
+  - 그 포트에 이미 떠 있는 서버는 그대로 쓰고 끄지 않는다. 로그는 `build/llama-<포트>.log`에 남는다.
+  - 모델은 `ondevice-model-test` 프로젝트에서 가져온다(`ONDEVICE_DIR`, 기본값 `~/Worksapce/Python/ondevice-model-test`).
+    - `llama.cpp/build/bin/llama-server`
+    - `lora/models/qwen-unified-motion-2b-Q4_K_M.gguf`(분류)
+    - `lora/models/qwen35-2b-base-Q4_K_M.gguf`(대사)
+    - 경로는 `LLAMA_SERVER`, `CHAT_CLASSIFIER_GGUF`, `CHAT_WRITER_GGUF`로 바꿀 수 있다.
+  - `CHAT_LLM_URL`·`CHAT_GEN_URL`은 스튜디오에 서버 주소를 알려 줄 뿐, 서버를 켜지 않는다.
+    `--models` 없이 이 변수만 주면 서버를 따로 켜 두어야 한다.
+  - `-c 4096`을 빼면 모델의 최대 문맥 길이만큼 GPU 메모리를 잡는다. 두 모델을 함께 켜면 메모리가 모자라 "Compute error"(500)가 난다.
   - 시스템 프롬프트는 학습 때와 바이트 단위로 같아야 한다(`PROMPT`).
   - 서버가 없거나 실패하면 액팅의 단어 규칙(`classify`)으로 대신하고, 말풍선 아래에 "단어 규칙"으로 표시한다.
   - M3 Max에서 메시지당 약 300ms가 걸린다.
@@ -462,11 +469,10 @@
 
 **품질:** 2B 베이스의 한국어가 어색할 때가 있고, 존댓말이 섞이거나 뜻이 흐려진다. 연기 확인용으로는 쓸 만하지만, 앱에 쓸 대사라면 대사용 LoRA가 필요하다.
 
-**켜기:**
-- 베이스 GGUF는 HF `Qwen/Qwen3.5-2B`를 `convert_hf_to_gguf.py --no-mtp`로 바꾸고 Q4_K_M으로 양자화해 만든다.
-  - LM Studio의 unsloth GGUF는 이 llama.cpp에서 계산 오류가 났다.
-- `llama-server -m qwen35-2b-Q4_K_M.gguf --reasoning off -c 4096 -np 1 --port 8091`을 켠다.
-- 그 뒤 `CHAT_GEN_URL=http://127.0.0.1:8091 CHAT_LLM_URL=http://127.0.0.1:8090 ./studio.sh --open`으로 스튜디오를 연다.
+**켜기:** `./studio.sh --open --models` (위 "모델 켜기").
+- 대사 모델 GGUF(`lora/models/qwen35-2b-base-Q4_K_M.gguf`)는 HF `Qwen/Qwen3.5-2B`를 원래 프로젝트와 같은 방식으로 만든다.
+  `convert_hf_to_gguf.py --no-mtp`로 바꾸고, `llama-quantize`로 Q4_K_M으로 양자화한다.
+- LM Studio의 unsloth GGUF도 "Compute error"가 났다. 그때는 `-c 4096` 없이 두 서버를 켰으므로 메모리 부족 때문이었을 수 있다. 다시 확인하지는 않았다.
 
 ## 확인 방법
 
