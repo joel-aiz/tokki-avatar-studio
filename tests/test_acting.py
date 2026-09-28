@@ -869,8 +869,11 @@ def test_looking_forward_to_it_the_heart_beats_softly_on_the_chest():
     assert alpha(0) == 0 == alpha(m.frames)
     on, off = m.face_span
     for t in motions.BEATS:
-        assert size(t + 3) > size(t + 9) > size(t + 6) > size(t) and alpha(t + 3) > alpha(t)
+        assert size(t + 4) > size(t + 12) > size(t + 8) > size(t) and alpha(t + 4) > alpha(t)
         assert t + motions.BEAT_LEN <= off
+        # its own rhythm: no swell on a frame the eyes' shine twinkles on
+        shine = {k for k, _ in m.morphs["eye_shine"]["twinkle"].keys}
+        assert not {t + 4, t + 12} & shine
 
 
 def test_the_face_looks_nine_ways_the_head_following_part_of_the_way():
