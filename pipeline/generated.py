@@ -1018,12 +1018,12 @@ BEAT_GLOW = ((1.0, 0.16), (0.78, 0.2), (0.56, 0.24), (0.34, 0.28))  # (radius, o
 
 
 def heartbeat_part(canvas, z, torso_x, torso_half, top, bottom):
-    """A soft pink glow on the chest, on the heart's side (screen right of the middle): no line, discs of one pink
-    stacked faint (BEAT_GLOW, as the soft blush and dark circles), deepest in the middle and fading out to its edge.
-    The expect motion beats it (두-근). Pivot at its center."""
+    """A soft pink heart glowing on the chest, on the heart's side (screen right of the middle): no line, hearts of
+    one pink stacked faint (BEAT_GLOW, as the soft blush and dark circles), deepest in the middle and fading out to
+    its edge. The expect motion beats it (두-근). Pivot at its center."""
     c = (torso_x + 0.3 * torso_half, top + 0.12 * (bottom - top))
-    rad = 0.6 * torso_half
-    markup = "".join(f'<path d="{_circle_d(c[0], c[1], k * rad)}" fill="{HEART_PINK}" fill-opacity="{a}"/>'
+    size = 0.85 * torso_half  # the heart about twice as wide (_heart_d): nearly the body's width
+    markup = "".join(f'<path d="{_heart_d(c[0], c[1], k * size)}" fill="{HEART_PINK}" fill-opacity="{a}"/>'
                      for k, a in BEAT_GLOW)
     return _mark_part("heartbeat", canvas, z, markup, c)
 

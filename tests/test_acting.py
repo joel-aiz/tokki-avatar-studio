@@ -856,7 +856,7 @@ def test_the_wink_flings_a_star_off_its_eye():
 
 
 def test_looking_forward_to_it_the_heart_beats_softly_on_the_chest():
-    """두근: a soft glow on the chest (no sparkle by the head) beats as a heart does, a strong swell and a lesser one
+    """두근: a soft heart glowing on the chest (no sparkle by the head) beats as a heart does, a strong swell and a lesser one
     right after, each beat over before the face goes back; hidden at rest (the first and last frames)."""
     import motions
     m = motions.expect()
@@ -869,8 +869,8 @@ def test_looking_forward_to_it_the_heart_beats_softly_on_the_chest():
     assert alpha(0) == 0 == alpha(m.frames)
     on, off = m.face_span
     for t in motions.BEATS:
-        assert size(t + 2) > size(t + 6) > size(t + 4) > size(t) and alpha(t + 2) > alpha(t)
-        assert t + 11 <= off
+        assert size(t + 3) > size(t + 9) > size(t + 6) > size(t) and alpha(t + 3) > alpha(t)
+        assert t + motions.BEAT_LEN <= off
 
 
 def test_the_face_looks_nine_ways_the_head_following_part_of_the_way():

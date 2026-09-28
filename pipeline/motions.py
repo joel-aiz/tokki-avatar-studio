@@ -1347,9 +1347,10 @@ def shake(fps=30, frames=60):
 
 
 EXPECT_HOPS = (14, 20, 26)  # frames the body is up on its toes
-BEATS = (10, 22, 34)  # frames each heartbeat (두-근) starts, one every 12 frames (150 a minute: excited), done by off
+BEATS = (10, 28)  # frames each heartbeat (두-근) starts, one every 18 frames (100 a minute; every 12 was too quick)
 BEAT_GLOW = (40, 100)    # % opacity of the chest's glow between beats and at a beat's peak
 BEAT_SIZE = (90, 118, 110)  # % size of the glow between beats, at the 두 and at the 근
+BEAT_LEN = 16  # frames a beat takes, the 두 at 3, the 근 at 9, easing back after
 
 
 def heartbeats(m, on, off, frames):
@@ -1359,9 +1360,9 @@ def heartbeats(m, on, off, frames):
     base, lub, dub = BEAT_SIZE
     alpha, size = [(0, 0), (on, rest)], [(0, [base, base]), (on, [base, base])]
     for t in BEATS:
-        alpha += [(t, rest), (t + 2, peak), (t + 4, 70), (t + 6, 90), (t + 11, rest)]
-        size += [(t, [base, base]), (t + 2, [lub, lub]), (t + 4, [100, 100]), (t + 6, [dub, dub]),
-                 (t + 11, [base, base])]
+        alpha += [(t, rest), (t + 3, peak), (t + 6, 70), (t + 9, 90), (t + BEAT_LEN, rest)]
+        size += [(t, [base, base]), (t + 3, [lub, lub]), (t + 6, [100, 100]), (t + 9, [dub, dub]),
+                 (t + BEAT_LEN, [base, base])]
     alpha += [(off, rest), (off + 4, 0), (frames, 0)]
     size += [(frames, [base, base])]
     m.opacity["heartbeat"] = Track(alpha, [LINEAR] + [EASE] * (len(alpha) - 3) + [LINEAR])
