@@ -22,8 +22,8 @@ def test_the_motion_is_the_speakers_expression_and_the_emotion_the_listeners_rea
 
 def test_two_feelings_mix_the_motion_leading():
     line = cc.to_line("me", "졸려 죽겠다 ㅋㅋ", label("joy", 1, "tired"))
-    assert line["emotion"] == {"tired": cc.MOTION_SHARE, "joy": 1 - cc.MOTION_SHARE}
-    assert line["intensity"] == 0.4
+    assert line["emotion"] == {"tired": cc.MOTION_SHARE, "joy": round(1 - cc.MOTION_SHARE, 2)}
+    assert line["intensity"] == cc.LEVELS[0]  # tired as a motion is, the little joy only its share
 
 
 def test_no_motion_the_face_comes_from_the_emotion():

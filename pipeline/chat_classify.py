@@ -81,8 +81,9 @@ def to_line(who, text, label):
     level = LEVELS.get(label.get("intensity", 0), 0.7) if emotion != "none" else LEVELS[0]
     act, tag = MOTION_ACTS.get(motion, (None, None))
     felt = EMOTION_ACTS.get(emotion)
-    if act and felt and felt != act:
-        line["emotion"] = {act: MOTION_SHARE, felt: 1 - MOTION_SHARE}
+    if act and felt and felt != act:  # (the emotion's intensity is its own, not the motion's: "졸려 죽겠다 ㅋㅋ" is
+        line["emotion"] = {act: MOTION_SHARE, felt: round(1 - MOTION_SHARE, 2)}  # a little joy, tired all the same)
+        level = LEVELS[0]
     elif act or felt:
         line["emotion"] = act or felt
     if "emotion" in line:
