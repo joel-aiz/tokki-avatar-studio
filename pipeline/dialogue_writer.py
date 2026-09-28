@@ -79,16 +79,38 @@ def tags_of(line):
     return tags, acting.TAG.findall(line["text"])
 
 
+def tagged_v2(text, line):
+    """A line with a v2 classifier's labels as tags, sentence by sentence (a tag goes with the sentence after it):
+    its feeling where it changes, its cue, a hidden feeling; [태그만] first, so it gestures as cued alone."""
+    parts, prev = [f"[{acting.TAGS_ONLY}]"], None
+    hidden = line.get("hidden") or {}
+    for k, sentence in enumerate(acting.sentences_of(text)):
+        b = line["beats"][k] if k < len(line["beats"]) else None
+        if b and (b["emotion"], b["intensity"]) != prev:
+            parts.append(f"[{acting.LABELS[b['emotion']]} {b['intensity']:g}]")
+            prev = (b["emotion"], b["intensity"])
+        if b and b.get("cue") in acting.CUE_TAGS:
+            parts.append(f"[{acting.CUE_TAGS[b['cue']]}]")
+        if hidden.get("n") == k:
+            parts.append(f"[속마음:{acting.LABELS[hidden['emotion']]}]")
+        parts.append(sentence)
+    return " ".join(parts)
+
+
 def tag(lines, classify=chat_classify.classify_message):
-    """The lines with the classifier's labels as tags: the feeling before the words, a gesture or a look after."""
+    """The lines with the classifier's labels as tags: the feeling before the words, a gesture or a look after
+    (v2: sentence by sentence, tagged_v2)."""
     out = []
     for l in lines:
         label = classify(l["text"])
         chatty = chat_classify.to_line("me", l["text"], label)
         if chatty.get("blocked"):
             continue
-        before, after = tags_of(chatty)
-        text = " ".join(before + [l["text"]] + [f"[{t}]" for t in after])
+        if chatty.get("beats"):
+            text = tagged_v2(l["text"], chatty)
+        else:
+            before, after = tags_of(chatty)
+            text = " ".join(before + [l["text"]] + [f"[{t}]" for t in after])
         out.append({**l, "text": text, "label": label})
     return out
 

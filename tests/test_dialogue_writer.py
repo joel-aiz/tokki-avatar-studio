@@ -40,6 +40,18 @@ def test_the_classifier_tags_each_line_for_the_actor(llm):
     assert s.emotion == {"laugh": 1.0} and s.intensity == 1.0 and s.text == "나 오늘 상 받았어"
 
 
+def test_a_v2_classifier_tags_sentence_by_sentence(llm):
+    """v2: a tag before each sentence (a tag goes with the sentence after it): its feeling where it changes, its
+    cue, the hidden feeling; [태그만] first, so the lines gesture as cued alone. Read back as it was labelled."""
+    url, _ = llm
+    got = dw.write(SAMPLE, url=url, classify=lambda text: chat_classify.classify_message(text, url=url, fmt="v2"))
+    text = got["lines"][2]["text"]  # "우와, 축하해! 정말 대단하다.": joy and waving, then sad (the unsure cheer: none)
+    assert text == "[태그만] [기쁨 0.7] [손흔들기] 우와, 축하해! [슬픔 0.7] [속마음:슬픔] 정말 대단하다."
+    s = acting.parse_line(text)
+    assert [max(x.emotion, key=x.emotion.get) for x in s] == ["joy", "sad"]
+    assert s[0].tags == ["태그만", "손흔들기"] and s[1].tags == ["속마음:슬픔"]
+
+
 def test_without_the_classifier_the_lines_go_untagged(llm):
     url, _ = llm
     got = dw.write(SAMPLE, url=url, classify=lambda text: {"source": "rule"})

@@ -1,5 +1,6 @@
 """A chat message's labels (the on-device classifier) -> the chat script line (pipeline/chat_classify.py)."""
 import json
+import math
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -90,12 +91,59 @@ def server():
 
 def test_the_model_is_asked_as_it_was_trained(server):
     url, seen = server
-    got = cc.classify_message("ㅋㅋㅋ 대박", url=url)
-    assert got == label("joy", 2, "laugh")
+    got = cc.classify_message("ㅋㅋㅋ 대박", url=url, fmt="v1")
+    assert got == {**label("joy", 2, "laugh"), "format": "v1"}
     path, body = seen[0]
     assert path == "/v1/chat/completions" and body["temperature"] == 0
     assert body["messages"] == [{"role": "system", "content": cc.PROMPT}, {"role": "user", "content": "ㅋㅋㅋ 대박"}]
     assert body["response_format"]["json_schema"]["schema"]["required"] == [
         "emotion", "intensity", "motion", "category", "severity"]
-    cc.classify_message("ㅋㅋㅋ 대박", url=url)
+    cc.classify_message("ㅋㅋㅋ 대박", url=url, fmt="v1")
     assert len(seen) == 1  # the same message: asked once
+
+
+@pytest.fixture
+def v2():
+    import fake_llm
+    url, seen, stop = fake_llm.start()
+    cc._cache.clear()
+    yield url, seen
+    stop()
+
+
+def test_v2_the_sentences_are_numbered_as_the_actor_splits_them(v2):
+    url, seen = v2
+    got = cc.classify_message("안녕! 나 생일 까먹었어… 괜찮아 ㅋㅋ", url=url, fmt="v2")
+    ask = seen[0]
+    assert ask["response_format"]["json_schema"]["name"] == "acting" and ask["messages"][0]["content"] == cc.PROMPT_V2
+    assert ask["messages"][1]["content"] == "1: 안녕!\n2: 나 생일 까먹었어…\n3: 괜찮아 ㅋㅋ"
+    assert got["format"] == "v2" and [b["n"] for b in got["beats"]] == [1, 2, 3]
+    assert got["beats"][0]["p"] == 1.0 and got["beats"][1]["p"] == pytest.approx(0.3, abs=0.01)  # from the logprobs
+
+
+def test_v2_labels_are_the_actors_own_words(v2):
+    """Each sentence its feeling, level and cue; a cue the model is unsure of: none; the hidden feeling on its
+    sentence; the reaction for the listener. Acted: the waving first sentence, no cheer for the unsure one."""
+    url, _ = v2
+    text = "안녕! 나 생일 까먹었어… 괜찮아 ㅋㅋ"
+    line = cc.to_line("other", text, cc.classify_message(text, url=url, fmt="v2"))
+    assert line["beats"] == [{"emotion": "joy", "intensity": 0.7, "cue": "wave"},
+                             {"emotion": "sad", "intensity": 0.7, "cue": "none"},
+                             {"emotion": "sad", "intensity": 0.7, "cue": "none"}]
+    assert line["hidden"] == {"emotion": "sad", "n": 2} and line["reaction"]["emotion"] == "worry"
+    perf = acting.perform(acting.chat_script({"lines": [line]}, "other"))
+    assert [g for _, g in perf.gestures] == ["wave"]  # no cheer for "생일": the model was unsure, the rules are off
+    assert perf.lines[0]["acted"][2]["tags"] == ["속마음:슬픔"]
+
+
+def test_v2_streams_a_sentence_at_a_time_after_what_was_said(v2):
+    url, seen = v2
+    beat = cc.classify_sentence([("헐 대박.", {"feel": "surprise", "lv": 2})], "근데 너무 졸려.", url=url)
+    assert seen[-1]["messages"][1]["content"] == "앞: 1: 헐 대박. → surprise 2\n이번: 2: 근데 너무 졸려."
+    assert beat["n"] == 2 and beat["feel"] == "sad"
+
+
+def test_the_probability_of_a_value_is_its_tokens():
+    tokens = [{"token": t, "logprob": lp} for t, lp in
+              [('{"cue": "', 0.0), ("wa", -0.1), ("ve", -0.2), ('"}', 0.0)]]
+    assert cc.value_probs(tokens, "cue") == [pytest.approx(math.exp(-0.3))]
