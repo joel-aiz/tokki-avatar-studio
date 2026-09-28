@@ -1,0 +1,32 @@
+// Open the studio's 채팅방 tab, pick a sample conversation and read what plays.
+// usage: node tests/viewer_chat_sample.js <viewer url> <selection json> <sample id> [screenshot path]
+const puppeteer = require('../tools/node_modules/puppeteer-core');
+
+(async () => {
+  const [url, selection, sample, shot] = process.argv.slice(2);
+  const hash = Buffer.from(selection).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const browser = await puppeteer.launch({
+    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1200, height: 1200 });
+    await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
+    await page.click('#modes button[data-mode="chat"]');
+    await page.waitForSelector(`#chat-sample option[value="${sample}"]`, { timeout: 10000 });
+    await page.select('#chat-sample', sample);  // picking it plays it
+    await page.waitForFunction(() => (window.studioChatReady || 0) > 0 || /못했/.test(document.getElementById('chat-msg').textContent),
+                               { timeout: 300000 });
+    await new Promise((r) => setTimeout(r, 1500));
+    const shown = await page.evaluate(() => ({
+      note: document.getElementById('chat-sample-note').textContent,
+      msg: document.getElementById('chat-msg').textContent,
+      bubbles: [...document.querySelectorAll('#chat-log li')].map((li) => [li.className.split(' ')[0],
+        li.querySelector('.bubble').textContent, [...li.querySelectorAll('.label')].map((x) => x.textContent)]),
+      chat: window.studioChat || null,
+    }));
+    if (shot) await page.screenshot({ path: shot });
+    process.stdout.write(JSON.stringify(shown));
+  } finally {
+    await browser.close();
+  }
+})();

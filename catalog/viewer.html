@@ -370,6 +370,10 @@
     <div class="panel" id="panel-chat" hidden>
       <div class="warn" id="chat-offline" hidden>채팅방은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <div class="row acting-row">
+        <select id="chat-sample" aria-label="샘플 대화"><option value="">샘플 대화…</option></select>
+        <span class="acting-label" id="chat-sample-note"></span>
+      </div>
+      <div class="row acting-row">
         <span class="acting-label">상대</span>
         <select id="chat-other" aria-label="상대 아바타"></select>
         <span class="acting-label">말 속도</span>
@@ -2128,10 +2132,31 @@
   };
   $("chat-rate").onchange = () => { if (chatMessages.length) actChat(0); };
   function stopChat() { if (chatPlay) chatPlay.stop(); chatPlay = null; chatRes = null; }
+  // 샘플 대화 (catalog/chat_samples.json): picking one plays the whole conversation from the start, each sample one
+  // thing to look at (its note)
+  let chatSamples = [];
+  async function loadChatSamples() {
+    if (chatSamples.length) return;
+    try { chatSamples = (await fetchJson("chat_samples.json", { cache: "no-store" })).samples || []; } catch { return; }
+    $("chat-sample").innerHTML = `<option value="">샘플 대화…</option>` +
+      chatSamples.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("");
+  }
+  $("chat-sample").onchange = () => {
+    const s = chatSamples.find((x) => x.id === $("chat-sample").value);
+    $("chat-sample-note").textContent = s ? s.note : "";
+    if (!s || !SERVER) return;
+    chatMessages = s.messages.map((m) => ({ who: m.who, text: m.text }));
+    chatLines = [];
+    chatToken++;
+    stopChat();
+    renderChat();
+    actChat(0);
+  };
   function renderChat() {
     $("chat-offline").hidden = SERVER;
     $("current").innerHTML = `채팅방 · <b>${esc(avatarLabel())}</b>`;
     renderChatOthers();
+    loadChatSamples();
     prepareChat();
     $("btn-chat-replay").disabled = !chatRes;
     if (chatRes) return;  // (the frames hold the players)

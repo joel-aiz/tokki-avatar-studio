@@ -1,0 +1,36 @@
+"""The 채팅방 samples (catalog/chat_samples.json) and the comparison sheet (tools/chat_compare.py)."""
+import json
+import sys
+from pathlib import Path
+
+import acting
+
+ROOT = Path(__file__).resolve().parent.parent
+SAMPLES = json.loads((ROOT / "catalog" / "chat_samples.json").read_text())["samples"]
+COMPARE = json.loads((ROOT / "catalog" / "chat_compare.json").read_text())["messages"]
+sys.path.insert(0, str(ROOT / "tools"))
+import chat_compare  # noqa: E402
+
+
+def test_each_sample_is_a_conversation_both_avatars_act():
+    """Ids unique, a note to look for, messages from both sides; acted by both avatars on one timeline."""
+    assert len({s["id"] for s in SAMPLES}) == len(SAMPLES)
+    for s in SAMPLES:
+        assert s["title"] and s["note"] and {m["who"] for m in s["messages"]} == {"me", "other"}, s["id"]
+        motions = acting.chat_motions({"lines": s["messages"], "rate": 10})
+        assert len(motions["me"][1].lines) == len(s["messages"]), s["id"]
+
+
+def test_the_comparison_messages_each_say_what_to_expect():
+    assert len(COMPARE) >= 40 and all(m["group"] and m["text"] and m["expect"] for m in COMPARE)
+    assert len({m["text"] for m in COMPARE}) == len(COMPARE)
+
+
+def test_the_comparison_sheet_marks_where_the_acting_and_the_rules_part():
+    """Without a model the acting is the rules' (nothing marked); a row whose gestures differ is marked."""
+    rows = [{"group": "g", "text": t, "expect": "", **chat_compare.row_of(t, "", "v1")}
+            for t in ("안녕!", "그냥 그래.")]
+    assert rows[0]["ruled"] == ["wave"] and [a["gesture"] for a in rows[0]["acted"]] == ["wave"]
+    assert 'class="differs"' not in chat_compare.page(rows, "rules")
+    rows[0]["acted"][0]["gesture"] = None  # (as a classifier that said no gesture)
+    assert chat_compare.page(rows, "rules").count('class="differs"') == 1

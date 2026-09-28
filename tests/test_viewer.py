@@ -217,6 +217,17 @@ def test_the_chat_room_acts_the_acting_classifier_sentence_by_sentence(v2_server
     assert labels[1].startswith("연기 · ①") and "단어 규칙이었다면" in labels[2], labels
 
 
+def test_the_chat_room_plays_a_sample_conversation(server, tmp_path):
+    """샘플 대화: picking one shows what to look for and plays the whole conversation from the start."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_sample.js"), server, json.dumps(SELECTIONS["face2"]),
+                          "negation", str(tmp_path / "sample.png")], check=True, capture_output=True, text=True,
+                         cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert "뜻이 반대" in shown["note"] and "초 만에 만듦" in shown["msg"], shown["msg"]
+    assert [b[0] for b in shown["bubbles"]] == ["other", "me", "other", "me"]
+    assert shown["chat"]["t"] < 5 and shown["chat"]["said"][0] > 0  # from the start: the first message being said
+
+
 def test_the_chat_room_makes_both_avatars_on_entering(server):
     """POST api/chat/prepare (the 채팅방 tab on entering): an item not made yet (a hair here) is made, its look and
     the talk, so the chat draws the whole avatar, not the face alone."""
