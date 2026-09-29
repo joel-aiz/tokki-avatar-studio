@@ -764,8 +764,10 @@ def surprised(fps=30, frames=60):
     return m
 
 
-THINK_ARM = (20, 160)  # degrees the screen-right upper arm swings in and the forearm folds: the hand under the chin,
-# in front of the neck (swung in 35-60 degrees to reach the chin itself, the shoulder broke open at its outside)
+THINK_ARM = (0, 160)  # degrees the screen-right upper arm swings in and the forearm folds: the hand under the chin,
+# in front of the neck. The upper arm stays, as the thanks' (swung in 20 its edge over a sleeveless top showed cut in a
+# step; 35-60 to reach the chin itself, the shoulder broke open at its outside); folded further (170) the hand stands
+# up by the shoulder, away from the chin
 ARM_FRONT_TRACK = "arm_front_R"  # auto_rig.ARM_FRONT_TRACK: shows the arm's copies drawn in front of the body
 ARM_FRONT_LINE_TRACK = "arm_front_line_R"  # auto_rig.ARM_FRONT_LINE_TRACK: their outline (over a top of the
 # sleeve's color the arm showed no shape); shown once the hand has left its place, not at rest (a line popping up
@@ -783,12 +785,13 @@ def think(fps=30, frames=90):
     The arm swings in across the body (THINK_ARM): drawn behind the body, it went behind it (the arm looked folded
     behind the back), so its copies drawn in front are shown meanwhile (ARM_FRONT_TRACK). Swinging in, no armpit
     opens (turning the upper arm out does: the 8 degree limit); but swung in 35-60 degrees (the hand right on the
-    chin) the shoulder broke open at its outside, so 20, the head leaning down onto the hand. A tub or animal type has no
+    chin) the shoulder broke open at its outside, and at 20 a sleeveless top's edge showed cut in a step, so it stays
+    and only the forearm folds, the head leaning down onto the hand. A tub or animal type has no
     arms: it leans and tilts."""
     m = Motion("think", fps, frames)
     on, off = 10, 78
-    # the hand up to the chin: the forearm folds first so the hand comes up in front, then the upper arm swings
-    # in; drawn in front of the body and the face meanwhile (the arm's copies, auto_rig.arm_front_copies)
+    # the hand up to the chin: the forearm folds (the upper arm stays, THINK_ARM); drawn in front of the body and the
+    # face meanwhile (the arm's copies, auto_rig.arm_front_copies)
     up, forearm = THINK_ARM
     m.bones["upperarm_R"] = BoneMotion(rotate=Track([(0, 0), (3, 0), (on + 4, up), (off - 4, up), (frames - 2, 0),
                                                      (frames, 0)]))
@@ -1404,7 +1407,7 @@ SORRY_PITCH = 1.6  # bowed, the eyes looking up from under it must still show
 
 
 THANKS_ARM = (0, 140)  # degrees the screen-right upper arm swings in and the forearm folds: the hand on the chest.
-# The upper arm stays: swung in 20 (as the think's) it came over a sleeveless top's body, whose edge showed cut in a
+# The upper arm stays (as the think's): swung in 20 it came over a sleeveless top's body, whose edge showed cut in a
 # step between the arm's pieces where the skin copy starts (30% down the upper arm); folding the forearm further
 # (150, 155) to cover it looked stiff and flickered on other outfits
 THANKS_HEART = (16, 44)  # the heart over the hand: pops up as the hand lands, gone
