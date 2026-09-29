@@ -980,7 +980,7 @@ def teeth_part(mouth, shapes):
 
 
 # ---------------------------------------------------------------- new expressions
-STAR_YELLOW, HEART_PINK, SWIRL_WHITE = "#FFC928", "#FF6F91", "#FFFFFF"  # the swirl white (light gray before)
+STAR_YELLOW, HEART_PINK, SWIRL_WHITE = "#FFC928", "#FF6F91", "#FFFFFF"  # the swirl's disc
 
 
 def _star_d(cx, cy, outer, inner_ratio=0.45, rot=-90.0):
@@ -1197,14 +1197,17 @@ def confetti_parts(canvas, z, r):
     return parts
 
 
+SWIRL_DISC_ALPHA = 0.7  # the swirl's white disc, a little see-through (the hair's color through it: less of a sticker)
+
+
 def swirl_part(canvas, z, corner, r, size=1.35):
-    """A loose white swirl beside the head (bored): a spiral with a tail
-    trailing down-left, `size` times the base swirl (0.9 eye radii). Pivot at
-    the spiral's center."""
+    """A black swirl on a see-through white disc over the head (bored), `size` times the base swirl (0.9 eye
+    radii). One color alone did not show over every hair (light gray and white went into white and yellow hair,
+    black into black hair): black on the disc shows over any hair, hat or background, with no color picked by the
+    hair. No tail (it stuck out of the disc). Pivot at the spiral's center."""
     k = size * r
     c = (corner[0] + 1.3 * r + 0.3 * (k - r), corner[1] + 0.3 * r - 0.2 * (k - r))
     pts = _spiral_pts(*c, 0.9 * k, turns=2.2, start=np.pi)[::-1]
-    tail = [(pts[-1][0] - 0.3 * k, pts[-1][1] + 0.5 * k), (pts[-1][0] - 0.9 * k, pts[-1][1] + 0.9 * k)]
-    pts = pts + tail
     d = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}" + _catmull(pts)
-    return _mark_part("swirl", canvas, z, _stroke(d, SWIRL_WHITE, 0.16 * k), c)
+    disc = f'<path d="{_circle_d(c[0], c[1], 1.05 * k)}" fill="{SWIRL_WHITE}" fill-opacity="{SWIRL_DISC_ALPHA}"/>'
+    return _mark_part("swirl", canvas, z, disc + _stroke(d, "#000000", 0.16 * k), c)
