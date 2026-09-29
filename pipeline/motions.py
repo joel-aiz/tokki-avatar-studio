@@ -1403,8 +1403,10 @@ def expect(fps=30, frames=60):
 SORRY_PITCH = 1.6  # bowed, the eyes looking up from under it must still show
 
 
-THANKS_ARM = (20, 140)  # degrees the screen-right upper arm swings in and the forearm folds: the hand on the chest,
-# just under the chin (the think's 160 brings it to the chin; the upper arm cannot swing in past 20: the shoulder opens)
+THANKS_ARM = (0, 140)  # degrees the screen-right upper arm swings in and the forearm folds: the hand on the chest.
+# The upper arm stays: swung in 20 (as the think's) it came over a sleeveless top's body, whose edge showed cut in a
+# step between the arm's pieces where the skin copy starts (30% down the upper arm); folding the forearm further
+# (150, 155) to cover it looked stiff and flickered on other outfits
 THANKS_HEART = (16, 44)  # the heart over the hand: pops up as the hand lands, gone
 THANKS_PITCH = 2.4
 
