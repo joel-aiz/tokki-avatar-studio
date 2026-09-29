@@ -14,12 +14,12 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#modes button[data-mode="chat"]');
     await page.waitForSelector(`#chat-sample option[value="${sample}"]`, { timeout: 10000 });
     await page.select('#chat-sample', sample);  // picking it plays it
-    await page.waitForFunction(() => (window.studioChatReady || 0) > 0 || /못했/.test(document.getElementById('chat-msg').textContent),
+    await page.waitForFunction(() => (window.studioChatReady || 0) > 0 || /못했/.test(document.getElementById('chat-need-text').textContent),
                                { timeout: 300000 });
     await new Promise((r) => setTimeout(r, 1500));
     const shown = await page.evaluate(() => ({
       note: document.getElementById('chat-sample-note').textContent,
-      msg: document.getElementById('chat-msg').textContent,
+      msg: document.getElementById('chat-msg').textContent || document.getElementById('chat-need-text').textContent,
       bubbles: [...document.querySelectorAll('#chat-log li')].map((li) => [li.className.split(' ')[0],
         li.querySelector('.bubble').textContent, [...li.querySelectorAll('.label')].map((x) => x.textContent)]),
       chat: window.studioChat || null,

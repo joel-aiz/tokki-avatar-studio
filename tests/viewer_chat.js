@@ -16,12 +16,14 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const send = async (who, text, n) => {
       await page.type(`#chat-input-${who}`, text);
       await page.click(`#chat-form-${who} button[type="submit"]`);
-      await page.waitForFunction((k) => (window.studioChatReady || 0) >= k || /못했/.test(document.getElementById('chat-msg').textContent),
+      // a failure shows in the box over the tab (#chat-need)
+      await page.waitForFunction((k) => (window.studioChatReady || 0) >= k || /못했/.test(document.getElementById('chat-need-text').textContent),
                                  { timeout: 300000 }, n);
     };
     await send('other', '안녕! 오늘 뭐 했어?', 1);
     await send('me', '시험 끝났어 ㅋㅋ. 생일이라 너무 신나!', 2);
-    const msg = await page.$eval('#chat-msg', (e) => e.textContent);
+    const msg = await page.evaluate(() => document.getElementById('chat-msg').textContent
+      || document.getElementById('chat-need-text').textContent);
     const early = await page.evaluate(() => window.studioChat || null);
     await new Promise((r) => setTimeout(r, 1500));
     const later = await page.evaluate(() => window.studioChat || null);

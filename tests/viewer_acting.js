@@ -22,9 +22,11 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     }
     if (face) await page.click(`#acting-faces button[data-face="${face}"]`);  // 인상 1-4 in place of the avatar's face
     await page.click(stream === 'write' ? '#btn-acting-write' : '#btn-acting-play');  // 새 대사: written, then acted
-    await page.waitForFunction(() => (window.studioActingReady || 0) > 0 || /못했/.test(document.getElementById('acting-msg').textContent),
+    // a failure shows in the box over the tab (#acting-need), with its 모두 생성 / 초기화
+    await page.waitForFunction(() => (window.studioActingReady || 0) > 0 || /못했/.test(document.getElementById('acting-need-text').textContent),
                                { timeout: 300000 });
-    const msg = await page.$eval('#acting-msg', (e) => e.textContent);
+    const acted = await page.evaluate(() => (window.studioActingReady || 0) > 0);
+    const msg = await page.$eval(acted ? '#acting-msg' : '#acting-need-text', (e) => e.textContent);
     const beats = await page.$$eval('#acting-beats li', (lis) => lis.map((li) => [li.className.replace(' now', ''),
       li.querySelector('.text').textContent, li.querySelector('.emo').textContent]));
     await new Promise((r) => setTimeout(r, 2500));  // a few seconds into the performance

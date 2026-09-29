@@ -84,6 +84,13 @@
   .subtabs button[aria-pressed="true"], .groups button[aria-pressed="true"], .chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
   .groups img { width: 18px; height: 18px; vertical-align: -4px; margin-right: 4px; border-radius: 4px; }
   .note { color: var(--muted); font-size: 12.5px; margin: 6px 0 10px; }
+  /* a tab's information or log line: a capsule with a dot, like the 모션 tab's item chips */
+  .note.info { width: fit-content; max-width: 100%; box-sizing: border-box; background: var(--chip);
+               border-radius: 14px; padding: 4px 12px; }
+  span.note.info { display: inline-block; }
+  .note.info::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+                       background: currentColor; vertical-align: middle; margin: -2px 7px 0 0; }
+  .note.info:empty { display: none; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
@@ -110,12 +117,17 @@
   .badge.motion { color: #fff; background: var(--accent); border-color: var(--accent); margin-left: 3px; }
   .badge.FREE { color: var(--free); } .badge.EVENT { color: var(--event); } .badge.PURCHASE { color: var(--buy); }
   .empty { color: var(--muted); padding: 24px 0; }
-  .player { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; }
+  /* play, then the scrubber taking what the controls leave, so the row is exactly the preview's width */
+  .player { display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; width: 100%; min-width: 0; }
   .player[hidden] { display: none; }
-  .player input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .player input[type="range"] { flex: 1 1 auto; min-width: 80px; margin: 0; accent-color: var(--accent); }
+  .player > select, .player > button, .player > .loop { flex: none; }
+  .player > select { padding: 5px 22px 5px 8px; background-position: right 7px center; }
+  .player > button { padding: 6px 9px; }
   .player .loop { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; font-size: 13px; }
   .player .loop input { margin: 0; }
-  .player .frame-label { font-size: 12px; color: var(--muted); min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .player .frame-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .player .frame-label:empty { display: none; }
   .progress { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
   .progress[hidden] { display: none; }
   .progress .bar { height: 8px; border-radius: 99px; background: var(--chip); overflow: hidden; margin-bottom: 6px; }
@@ -123,8 +135,10 @@
   .progress.failed .bar i { background: var(--danger); }
   .progress .msg { font-size: 12.5px; color: var(--muted); }
   .status-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+  .status-chips[hidden] { display: none; }
   .status-chips span { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--chip); }
-  .status-chips span::before { content: "●"; margin-right: 4px; }
+  .status-chips span::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+                               background: currentColor; vertical-align: middle; margin: -2px 6px 0 0; }  /* .st-*: its color */
   .st-ok::before { color: var(--free); } .st-partial::before { color: var(--event); }
   .st-missing::before { color: var(--muted); } .st-error::before { color: var(--danger); }
   .warn { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
@@ -147,6 +161,7 @@
   .acting-row select { min-width: 0; }
   #acting-script { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 14px; line-height: 1.6; color: var(--fg); background: var(--panel);
                    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; }
+  .acting-go { display: flex; gap: 8px; align-items: center; margin-left: auto; }  /* wraps as one, at the right end */
   .stream-opt { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; white-space: nowrap; }
   .caption { margin-top: 10px; padding: 10px 12px; min-height: 22px; border-radius: 10px; background: var(--panel);
              border: 1px solid var(--line); font-size: 15px; line-height: 1.5; }
@@ -243,6 +258,12 @@
   .check-issue .acts { display: flex; gap: 6px; margin-top: auto; }
   .need-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .need-note[hidden] { display: none; }
+  /* a long message wraps in its own column; the buttons stay at the right end, at the top */
+  .need-note { flex-wrap: nowrap; align-items: flex-start; }
+  .need-note > span:first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .need-note:has(.need-acts) > span:first-child { padding-top: 6px; }  /* its first line level with the buttons' text */
+  .need-note .need-acts { display: flex; flex: none; gap: 6px; margin-left: auto; }
+  .need-note .danger { border-color: var(--danger); }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; }
   .toast.show { opacity: 1; }
 </style>
@@ -254,11 +275,11 @@
     <div class="current" id="current"></div>
     <div class="frame" id="frame"></div>
     <div class="player" id="player" hidden>
-      <select id="speed" aria-label="속도"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
-      <label class="loop"><input type="checkbox" id="loop" checked> 반복</label>
       <button type="button" id="btn-play" aria-label="재생 / 일시정지">❚❚</button>
       <input type="range" id="scrub" min="0" max="0" value="0" aria-label="프레임">
       <span class="frame-label" id="frame-label"></span>
+      <select id="speed" aria-label="속도"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
+      <label class="loop"><input type="checkbox" id="loop" checked> 반복</label>
     </div>
     <div class="toolbar" id="toolbar">
       <button id="btn-random" type="button">랜덤</button>
@@ -285,19 +306,19 @@
     </nav>
 
     <div class="panel" id="panel-edit">
+      <div class="warn need-note" id="edit-fail" hidden><span class="need-text"></span></div>
       <nav class="tabs" id="tabs"></nav>
       <nav class="subtabs" id="subtabs"></nav>
       <nav class="groups" id="groups"></nav>
-      <div class="note" id="slotinfo"></div>
+      <div class="note info" id="slotinfo"></div>
       <div id="grid"></div>
     </div>
 
     <div class="panel" id="panel-random" hidden>
       <div class="row">
         <button class="primary" type="button" id="btn-reroll">다시 뽑기</button>
-        <span class="note" style="margin:0">조합을 누르면 편집기로 가져옵니다.</span>
+        <span class="note info" style="margin:0">조합을 누르면 편집기로 가져옵니다.</span>
       </div>
-      <div class="note">지금 조합에서 그대로 둘 항목</div>
       <div class="chips" id="keep-chips"></div>
       <div class="cards" id="random-cards" style="margin-top:12px"></div>
     </div>
@@ -312,9 +333,12 @@
         <div class="warn" id="motion-warn" hidden></div>
         <div class="warn need-note" id="motion-need" hidden>
           <span id="motion-need-text"></span>
-          <button type="button" class="primary" id="btn-gen-inline">생성</button>
+          <span class="need-acts">
+            <button type="button" class="primary" id="btn-gen-inline">모두 생성</button>
+            <button type="button" class="danger" id="btn-reset-inline">초기화</button>
+          </span>
         </div>
-        <div class="note" id="motion-summary"></div>
+        <div class="note info" id="motion-summary"></div>
         <div class="status-chips" id="motion-items"></div>
         <div class="filter-row">
           <nav class="chips" id="motion-filter"></nav>
@@ -341,24 +365,33 @@
 
     <div class="panel" id="panel-acting" hidden>
       <div class="warn" id="acting-offline" hidden>액팅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <div class="warn need-note" id="acting-need" hidden>
+        <span id="acting-need-text"></span>
+        <span class="need-acts">
+          <button type="button" class="primary" id="btn-acting-gen">모두 생성</button>
+          <button type="button" class="danger" id="btn-acting-reset">초기화</button>
+        </span>
+      </div>
+      <div class="status-chips" id="acting-items" hidden></div>
       <div class="row acting-row">
         <select id="acting-sample" aria-label="샘플 대본"></select>
         <button type="button" id="btn-acting-write" title="온디바이스 모델이 이 샘플의 주제로 대사를 새로 쓰고, 분류 모델이 감정 태그를 붙인 뒤 연기합니다">새 대사</button>
-        <span class="spacer"></span>
-        <label class="stream-opt" title="봇 응답이 글자 단위로 들어오는 것처럼: 문장이 다 들어오면 말합니다">
-          <input type="checkbox" id="acting-stream"> 스트리밍</label>
-        <select id="acting-cps" aria-label="스트리밍 속도">
-          <option value="6">느림</option><option value="12" selected>보통</option><option value="24">빠름</option></select>
-        <button type="button" class="primary" id="btn-acting-play">연기하기</button>
         <button type="button" id="btn-acting-check" title="이 대본의 연기를 프레임마다 그려 깜빡임·급변과 입 떨림을 봅니다">점검</button>
       </div>
       <div class="row acting-row">
         <span class="acting-label">얼굴</span>
         <div class="chips" id="acting-faces" role="group" aria-label="연기할 얼굴 인상"></div>
+        <span class="acting-go">
+          <label class="stream-opt" title="봇 응답이 글자 단위로 들어오는 것처럼: 문장이 다 들어오면 말합니다">
+            <input type="checkbox" id="acting-stream"> 스트리밍</label>
+          <select id="acting-cps" aria-label="스트리밍 속도">
+            <option value="6">느림</option><option value="12" selected>보통</option><option value="24">빠름</option></select>
+          <button type="button" class="primary" id="btn-acting-play">연기하기</button>
+        </span>
       </div>
       <textarea id="acting-script" rows="8" spellcheck="false" aria-label="대본"
         placeholder="한 줄에 대사 하나. '사용자:'로 시작하면 사용자, 나머지는 캐릭터가 말합니다.&#10;사용자: 나 합격했어!&#10;헉, 진짜?! [웃음] 축하해!"></textarea>
-      <div class="note">태그로 연기를 정할 수 있습니다(말하지 않음). 감정(세기 0~1을 붙일 수 있음, 예: <code>[슬픔 0.5]</code>):
+      <div class="note info">태그로 연기를 정할 수 있습니다(말하지 않음). 감정(세기 0~1을 붙일 수 있음, 예: <code>[슬픔 0.5]</code>):
         <code>[평온]</code> <code>[잔잔함]</code> <code>[기쁨]</code> <code>[웃음]</code> <code>[슬픔]</code> <code>[화남]</code>
         <code>[놀람]</code> <code>[두려움]</code> <code>[부끄러움]</code> <code>[애정]</code> <code>[생각]</code> <code>[궁금함]</code>
         <code>[걱정]</code> <code>[장난]</code> <code>[시무룩]</code> <code>[피곤함]</code> <code>[지루함]</code> <code>[뿌듯함]</code>.
@@ -375,6 +408,14 @@
 
     <div class="panel" id="panel-chat" hidden>
       <div class="warn" id="chat-offline" hidden>채팅방은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <div class="warn need-note" id="chat-need" hidden>
+        <span class="need-text" id="chat-need-text"></span>
+        <span class="need-acts">
+          <button type="button" class="primary" id="btn-chat-gen">모두 생성</button>
+          <button type="button" class="danger" id="btn-chat-reset">초기화</button>
+        </span>
+      </div>
+      <div class="status-chips" id="chat-items" hidden></div>
       <div class="row acting-row">
         <select id="chat-sample" aria-label="샘플 대화"><option value="">샘플 대화…</option></select>
         <span class="acting-label" id="chat-sample-note"></span>
@@ -400,13 +441,14 @@
         <form id="chat-form-other"><input type="text" id="chat-input-other" maxlength="400" placeholder="상대(사람 또는 봇)의 메시지" aria-label="상대 메시지"><button type="submit">보내기</button></form>
         <form id="chat-form-me"><input type="text" id="chat-input-me" maxlength="400" placeholder="내 메시지" aria-label="내 메시지"><button type="submit" class="primary">보내기</button></form>
       </div>
-      <div class="note" id="chat-source"></div>
-      <div class="note">메시지를 보내면 분류 모델(<code>CHAT_LLM_URL</code>의 llama-server, 없으면 액팅의 단어 규칙)이 감정·모션을 정하고,
+      <div class="note info" id="chat-source"></div>
+      <div class="note info">메시지를 보내면 분류 모델(<code>CHAT_LLM_URL</code>의 llama-server, 없으면 액팅의 단어 규칙)이 감정·모션을 정하고,
         보낸 쪽 아바타가 말하는 동안 다른 쪽이 그쪽을 보며 듣습니다. 말풍선은 말한 글자까지 진해집니다.</div>
     </div>
 
     <div class="panel" id="panel-check" hidden>
       <div class="warn" id="check-offline" hidden>점검은 스튜디오 서버로 열어야 합니다(<code>./studio.sh --open</code>).</div>
+      <div class="warn need-note" id="check-fail" hidden><span class="need-text"></span></div>
       <div class="check-opts">
         <label><input type="checkbox" class="check-group" value="parts" checked> 파츠 <span class="note" style="margin:0">(의상 영역 163개)</span></label>
         <label><input type="checkbox" class="check-group" value="arm" checked> 몸 앞 팔 <span class="note" style="margin:0">(아이템 249개)</span></label>
@@ -416,7 +458,7 @@
         <label title="전에 고친 아이템, 빠른 대표 조합 3개, 대본 3개만(약 4분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
         <button type="button" class="primary" id="btn-check-all">점검 실행</button>
       </div>
-      <div class="note" id="check-note">전체는 약 25분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
+      <div class="note info" id="check-note">전체는 약 25분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
         모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 모션 탭에서 생성).</div>
       <div class="progress" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div></div>
       <div class="row" style="margin-top:10px">
@@ -428,12 +470,13 @@
     </div>
 
     <div class="panel" id="panel-saved" hidden>
+      <div class="warn need-note" id="saved-fail" hidden><span class="need-text"></span></div>
       <div class="row">
         <button type="button" class="primary" id="btn-save" title="지금 아바타를 세트로 저장합니다">저장하기</button>
         <button type="button" id="btn-export">JSON 내보내기</button>
         <button type="button" id="btn-import">JSON 가져오기</button>
         <input type="file" id="import-file" accept="application/json,.json" hidden>
-        <span class="note" id="saved-note" style="margin:0"></span>
+        <span class="note info" id="saved-note" style="margin:0"></span>
       </div>
       <form class="save-form" id="save-form">
         <input type="text" id="save-name" maxlength="40" aria-label="세트 이름">
@@ -769,8 +812,8 @@
     } catch { return []; }
   }
   function storeLocalSets(list) {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); return true; }
-    catch { toast("이 브라우저에서는 저장할 수 없습니다. JSON으로 내보내 주세요."); return false; }
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); noteBox("saved-fail", ""); return true; }
+    catch { noteBox("saved-fail", "이 브라우저에서는 저장할 수 없습니다. JSON으로 내보내 주세요."); return false; }
   }
   let sets = SERVER ? [] : loadLocalSets();
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -780,18 +823,19 @@
     try {
       await fetchJson(`api/sets/${encodeURIComponent(set.id)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(set) });
+      noteBox("saved-fail", "");
       return true;
-    } catch (e) { toast("세트를 저장하지 못했습니다: " + e.message); return false; }
+    } catch (e) { noteBox("saved-fail", "세트를 저장하지 못했습니다: " + e.message); return false; }
   }
   async function forgetSet(id) {  // sets no longer holds it
     if (!SERVER) return storeLocalSets(sets);
-    try { await fetchJson(`api/sets/${encodeURIComponent(id)}`, { method: "DELETE" }); return true; }
-    catch (e) { toast("세트를 지우지 못했습니다: " + e.message); return false; }
+    try { await fetchJson(`api/sets/${encodeURIComponent(id)}`, { method: "DELETE" }); noteBox("saved-fail", ""); return true; }
+    catch (e) { noteBox("saved-fail", "세트를 지우지 못했습니다: " + e.message); return false; }
   }
   async function loadServerSets() {
     let stored;
     try { stored = (await fetchJson("api/sets")).sets; }
-    catch (e) { toast("세트를 불러오지 못했습니다: " + e.message); return; }
+    catch (e) { noteBox("saved-fail", "세트를 불러오지 못했습니다: " + e.message); return; }
     const known = new Set(stored.map((s) => s.id));
     const local = loadLocalSets(), moved = local.filter((s) => !known.has(s.id));
     const kept = [];
@@ -817,6 +861,11 @@
   const itemCount = Object.values(slots).reduce((n, s) => n + s.items.length, 0);
   $("meta").textContent = `카탈로그 ${catalog.version} · 슬롯 ${Object.keys(slots).length}개 · 아이템 ${itemCount}개`;
 
+  // the box over a tab for what went wrong there (text only: the tab's own buttons do it again); "" hides it
+  function noteBox(id, text) {
+    $(id).hidden = !text;
+    $(id).querySelector(".need-text").textContent = text || "";
+  }
   let toastTimer;
   function toast(text) {
     const t = $("toast");
@@ -1100,7 +1149,7 @@
       renderSaved();
       toast(`세트 ${added.length}개를 가져왔습니다`);
     } catch (err) {
-      toast("가져오지 못했습니다: " + err.message);
+      noteBox("saved-fail", "가져오지 못했습니다: " + err.message);
     }
   };
 
@@ -1161,6 +1210,13 @@
     if (!now.every((m) => have.has(m))) return "partial";
     return "ok";
   }
+  const itemName = (slot, item) => (slot === "base" ? "기본 몸·얼굴" : `${slotLabel(slot)} · ${item}`);
+  function statusChip(slot, item) {  // an item as the 모션 tab shows it: a capsule, its dot the item's state
+    const st = manifest ? itemStatus(slot, item) : "missing";
+    return `<span class="st-${st}" title="${esc(STATUS_TEXT[st])}">${esc(itemName(slot, item))}</span>`;
+  }
+  // a tab's items under its box, as the 모션 tab shows them
+  const statusChips = (items) => items.map(([s, i]) => statusChip(s, i)).join("");
   function loadJson(path, stamp) {  // a store file; stamp: when it was made (so a remade file is fetched again)
     const key = `${path}?t=${encodeURIComponent(stamp || "")}`;
     if (!jsonCache.has(key)) {
@@ -1373,7 +1429,8 @@
         state = (await fetchJson(`api/jobs/${job.id}`)).state;
       }
       await refreshManifest();
-    } catch (e) { toast("미리보기 모션을 준비하지 못했습니다: " + e.message); return; }
+      noteBox("edit-fail", "");
+    } catch (e) { noteBox("edit-fail", "미리보기 모션을 준비하지 못했습니다: " + e.message); return; }
     if (mode !== "motion") renderPreview();
   }
 
@@ -1422,7 +1479,7 @@
     if (!SERVER) { drawAvatar(frame, selection, { animate: motion, emoji: showEmoji }); return; }
     if (!manifest) {
       try { await refreshManifest(); }
-      catch (e) { $("motion-summary").textContent = "서버에서 생성 상태를 받지 못했습니다: " + e.message; return; }
+      catch (e) { $("motion-summary").hidden = false; $("motion-summary").textContent = "서버에서 생성 상태를 받지 못했습니다: " + e.message; return; }
     }
     $("current").innerHTML = `모션 · <b>${esc(avatarLabel())}</b>`;
     const sel = selection;
@@ -1434,8 +1491,7 @@
     renderMotionType(sel);
     const items = selectedItems(sel).map(([s, i]) => ({ slot: s, item: i, status: itemStatus(s, i) }));
     const count = (st) => items.filter((x) => x.status === st).length;
-    $("motion-items").innerHTML = items.map((x) =>
-      `<span class="st-${x.status}" title="${esc(STATUS_TEXT[x.status])}">${esc(x.slot === "base" ? "기본 몸·얼굴" : `${slotLabel(x.slot)} · ${x.item}`)}</span>`).join("");
+    $("motion-items").innerHTML = items.map((x) => statusChip(x.slot, x.item)).join("");
     // a motion plays when every item of the set has its fragment
     const ready = (name) => faceOk && items.every((x) => {
       return itemReady(x.slot, x.item).has(name);
@@ -1445,17 +1501,21 @@
       (count("partial") ? ` · 일부 모션만 ${count("partial")}` : "") +
       ` · 없음 ${count("missing")}` +
       (count("error") ? ` · 오류 ${count("error")}` : "");
-    if (manifest.previousFormat) {
-      $("motion-summary").textContent += " · 저장소 형식이 바뀌어 다시 생성이 필요합니다";
-    }
     rigCtx = { sel, items, faceOk, busy, ready };
     updatePickButtons();
     const notReady = Object.keys(manifest.motions || {}).filter((n) => !ready(n)).length;
     const todo = items.filter((x) => x.status !== "ok").length;
+    // the box says what is missing and why; the count line under it only when there is no box
     $("motion-need").hidden = !faceOk || !notReady;
+    $("motion-summary").hidden = !$("motion-need").hidden;
+    const errors = count("error") ? ` (오류 ${count("error")}개 포함)` : "";
     $("motion-need-text").textContent = busy ? "생성 중입니다. 끝나면 모션이 나타납니다."
-      : `생성이 필요한 아이템이 ${todo}개 있어 모션 ${notReady}개를 재생할 수 없습니다. 생성하면 모두 재생됩니다.`;
+      : manifest.previousFormat
+        ? `저장소 형식이 바뀌어 아이템 ${todo}개를 다시 생성해야 합니다${errors}. 그 전에는 모션 ${notReady}개를 재생할 수 없습니다.`
+        : `생성이 필요한 아이템이 ${todo}개${errors} 있어 모션 ${notReady}개를 재생할 수 없습니다. 생성하면 모두 재생됩니다.`;
     $("btn-gen-inline").hidden = !!busy;
+    $("btn-reset-inline").hidden = !!busy;
+    $("btn-reset-inline").disabled = items.every((x) => x.status === "missing");  // nothing made yet
     renderMotionFilter();
     updateSequence();
     await renderMotionCards(sel, ready);
@@ -1908,6 +1968,7 @@
     btn.disabled = true;
     const box = $("check-progress");
     box.hidden = false; box.classList.remove("failed");
+    noteBox("check-fail", "");
     try {
       const job = await fetchJson("api/check-runs", { method: "POST", headers: { "Content-Type": "application/json" },
                                                      body: JSON.stringify({ groups, quick: $("check-quick").checked }) });
@@ -1932,7 +1993,7 @@
       toast("전체 점검이 끝났습니다");
       window.studioCheckAllDone = (window.studioCheckAllDone || 0) + 1;  // tests/viewer_check_all.js
     } catch (e) {
-      toast("점검하지 못했습니다: " + e.message);
+      noteBox("check-fail", "점검하지 못했습니다: " + e.message);
     } finally { btn.disabled = false; }
   };
 
@@ -1987,6 +2048,7 @@
       const was = acting;
       actingFace = b.dataset.face;
       acting = null;
+      actingNeed = "";  // it was about the other face
       renderActing();
       if (was && SERVER) $("btn-acting-play").click();  // acting already: the same script with the new face
     });
@@ -1997,9 +2059,37 @@
     const face = actingFace ? ` · 인상 ${FACE_PREFIXES.indexOf(actingFace) + 1} 얼굴` : "";
     $("current").innerHTML = `액팅 · <b>${esc(avatarLabel())}</b>${esc(face)}`;
     renderActingFaces();
+    renderActingNeed();
     loadActingSamples();
     if (acting) playActing(); else drawAvatar($("frame"), actingSelection(), { animate: false, emoji: false });
   }
+  // what the live acting cannot draw yet (studio_server.unmade_items): an item with no static fragment, or a face
+  // not rigged to talk; the box makes them (the talk: it brings the static look along) or clears the set's motions
+  let actingNeed = "";  // the last 연기하기's trouble (items left out, or no acting at all)
+  const LIVE_REFERENCE = ["talk", "smile", "angry", "cry", "shy", "surprised", "tease", "wave", "think", "hop", "scared", "celebrate"];
+  async function renderActingNeed() {
+    const box = $("acting-need");
+    if (!SERVER) { box.hidden = $("acting-items").hidden = true; return; }
+    if (!manifest) { try { await refreshManifest(); } catch { box.hidden = $("acting-items").hidden = true; return; } }
+    const items = selectedItems(actingSelection());
+    $("acting-items").hidden = false;
+    $("acting-items").innerHTML = statusChips(items);
+    const unmade = items.filter(([s, i]) => {
+      const e = manifest.items?.[rigKey(s, i)];
+      if (!e || e.error || !e.static) return true;
+      return s === "faceexpression" && !LIVE_REFERENCE.some((m) => e.motions?.[m]?.own);
+    });
+    const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
+    box.hidden = !unmade.length && !busy && !actingNeed;
+    $("acting-need-text").textContent = busy ? "생성 중입니다. 끝나면 연기할 수 있습니다."
+      : actingNeed || (manifest.previousFormat
+        ? `저장소 형식이 바뀌어 아이템 ${unmade.length}개를 다시 생성해야 연기할 수 있습니다.`
+        : `연기에 필요한 조각이 없는 아이템이 ${unmade.length}개 있어 연기에서 빠집니다. 생성하면 모두 나옵니다.`);
+    $("btn-acting-gen").hidden = $("btn-acting-reset").hidden = !!busy;
+    $("btn-acting-reset").disabled = items.every(([s, i]) => !manifest.items?.[rigKey(s, i)]);  // nothing made yet
+  }
+  $("btn-acting-gen").onclick = () => startJob({ motions: ["talk"], sel: actingSelection() });
+  $("btn-acting-reset").onclick = () => deleteMotions(Object.keys(manifest.motions || {}), { sel: actingSelection() });
   function actingStatus(text) { $("acting-progress").hidden = !text; $("acting-msg").textContent = text || ""; }
   $("btn-acting-play").onclick = async () => {
     const script = scriptOf($("acting-script").value);
@@ -2016,19 +2106,24 @@
         body: JSON.stringify({ selection: effectiveSelection(sel), script,
           ...($("acting-stream").checked ? { stream: { cps: Number($("acting-cps").value) } } : {}) }) });
       if (token !== actingToken) return;
-      if (!res.lottie) throw new Error(`생성된 조각이 없습니다: ${res.missing.join(", ")} (모션 탭에서 생성)`);
+      if (!res.lottie) throw new Error(`생성된 조각이 없는 아이템이 ${res.missing.length}개 있습니다`);
       acting = { ...res, background: resolveAvatar(sel).background };
-      actingStatus(res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 빠졌습니다 (모션 탭에서 생성)`
-        : `${res.duration.toFixed(1)}초 연기 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);
+      actingNeed = res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 연기에서 빠졌습니다` : "";
+      actingStatus(`${res.duration.toFixed(1)}초 연기 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);
       rigPaused = false;
       renderBeats();
       playActing();
       window.studioActingFace = face;  // tests/viewer_acting.js
       window.studioActingReady = (window.studioActingReady || 0) + 1;
     } catch (e) {
-      actingStatus("연기를 만들지 못했습니다: " + e.message);
+      actingStatus("");
+      actingNeed = "연기를 만들지 못했습니다: " + e.message;
     } finally {
       $("btn-acting-play").disabled = false;
+      if (token === actingToken) {  // the acting may have made the face (ensure_face): the box as the store is now
+        try { await refreshManifest(); } catch { /* keep the old one */ }
+        renderActingNeed();
+      }
     }
   };
   // 새 대사: the on-device model writes a new dialogue on the picked sample's theme (POST api/acting/write), the
@@ -2172,6 +2267,7 @@
     $("current").innerHTML = `채팅방 · <b>${esc(avatarLabel())}</b>`;
     renderChatOthers();
     loadChatSamples();
+    renderChatNeed();
     prepareChat();
     $("btn-chat-replay").disabled = !chatRes;
     if (chatRes) return;  // (the frames hold the players)
@@ -2273,6 +2369,30 @@
     tick();
   }
   function chatStatus(text) { $("chat-progress").hidden = !text; $("chat-msg").textContent = text || ""; }
+  // the box over the tab: items left out or the acting not made, with 모두 생성 (the two avatars' looks and talk)
+  // and 초기화 (every motion of their items)
+  // under it, both avatars' items as the 모션 tab shows them
+  let chatNeedMsg = "";
+  function chatNeed(text) { chatNeedMsg = text || ""; renderChatNeed(); }
+  function renderChatNeed() {
+    const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
+    $("chat-need").hidden = !chatNeedMsg;
+    $("chat-need-text").textContent = busy ? "생성 중입니다. 끝나면 다시 준비합니다." : chatNeedMsg;
+    $("btn-chat-gen").hidden = $("btn-chat-reset").hidden = !!busy;
+    $("chat-items").hidden = !SERVER;
+    $("chat-items").innerHTML = SERVER ? statusChips(chatItems()) : "";
+    if (SERVER && !manifest) refreshManifest().then(renderChatNeed, () => {});  // the dots once the store is known
+  }
+  function chatItems() {  // both avatars' items, each once
+    const out = new Map();
+    for (const sel of [selection, chatOtherSelection()]) for (const [s, i] of selectedItems(sel)) out.set(`${s}/${i}`, [s, i]);
+    return [...out.values()];
+  }
+  $("btn-chat-gen").onclick = () => startJob({ motions: ["talk"], items: chatItems() });
+  $("btn-chat-reset").onclick = async () => {
+    if (!manifest) { try { await refreshManifest(); } catch (e) { chatNeed("생성 상태를 받지 못했습니다: " + e.message); return; } }
+    deleteMotions(Object.keys(manifest.motions || {}), { items: chatItems(), who: "두 아바타" });
+  };
   // on entering the tab (and when either avatar changes): the server makes what the two avatars need for the
   // live acting (every item's look, the face's talk) and rigs them, so the first message plays at once
   let chatPrepared = "";
@@ -2289,13 +2409,14 @@
       const res = await fetchJson("api/chat/prepare", { method: "POST", headers: { "Content-Type": "application/json" },
                                                         body: JSON.stringify(body) });
       if (key !== chatPrepared) return;
+      try { await refreshManifest(); } catch { /* keep the old one: only the item dots are late */ }
       const made = res.made.length ? `아이템 ${res.made.length}개 생성 · ` : "";
-      chatStatus(res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 빠집니다: ${res.missing.join(", ")} (모션 탭에서 생성)`
+      chatNeed(res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 빠집니다` : "");
+      chatStatus(res.missing.length || !res.made.length ? ""
         : `준비 완료 · ${made}${((performance.now() - started) / 1000).toFixed(1)}초`);
-      if (!res.missing.length && !res.made.length) chatStatus("");
       window.studioChatPrepared = res;  // tests/viewer_chat.js
     } catch (e) {
-      if (key === chatPrepared) { chatPrepared = ""; chatStatus("아바타를 준비하지 못했습니다: " + e.message); }
+      if (key === chatPrepared) { chatPrepared = ""; chatStatus(""); chatNeed("아바타를 준비하지 못했습니다: " + e.message); }
     }
   }
   // the whole chat acted again (the same acting up to the new message: acting is seeded by the words); played on
@@ -2319,7 +2440,7 @@
       renderChatLog();
       if (!res.me) { chatStatus("가려진 메시지만 있어 연기하지 않았습니다"); return; }
       const missing = [...new Set([...res.me.missing, ...res.other.missing])];
-      if (!res.me.lottie || !res.other.lottie) throw new Error(`생성된 조각이 없습니다: ${missing.join(", ")} (모션 탭에서 생성)`);
+      if (!res.me.lottie || !res.other.lottie) throw new Error(`생성된 조각이 없는 아이템이 ${missing.length}개 있습니다`);
       const was = chatPlay ? chatPlay.now() : null;
       chatRes = res;
       const line = res.lines[fromLine];
@@ -2330,11 +2451,11 @@
       const source = !model ? "분류: 단어 규칙 (CHAT_LLM_URL 없음)"
         : model.label.format === "v2" ? "분류: 온디바이스 모델 · 액팅 형식(v2)" : "분류: 온디바이스 모델 · 기존 형식(v1)";
       $("chat-source").textContent = source;
-      chatStatus(missing.length ? `조각이 없는 아이템 ${missing.length}개는 빠졌습니다 (모션 탭에서 생성)`
-        : `${res.duration.toFixed(1)}초 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);
+      chatNeed(missing.length ? `조각이 없는 아이템 ${missing.length}개는 연기에서 빠졌습니다` : "");
+      chatStatus(`${res.duration.toFixed(1)}초 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);
       window.studioChatReady = (window.studioChatReady || 0) + 1;  // tests/viewer_chat.js
     } catch (e) {
-      if (token === chatToken) chatStatus("연기를 만들지 못했습니다: " + e.message);
+      if (token === chatToken) { chatStatus(""); chatNeed("연기를 만들지 못했습니다: " + e.message); }
     }
   }
   for (const who of ["me", "other"]) {
@@ -2350,7 +2471,7 @@
     };
   }
   $("btn-chat-replay").onclick = () => { if (chatRes) playChat(0); };
-  $("btn-chat-clear").onclick = () => { chatMessages = []; chatLines = []; chatToken++; stopChat(); chatStatus(""); renderChat(); };
+  $("btn-chat-clear").onclick = () => { chatMessages = []; chatLines = []; chatToken++; stopChat(); chatStatus(""); chatNeed(""); renderChat(); };
 
   function renderProgress(job) {
     const box = $("gen-progress");
@@ -2362,6 +2483,8 @@
                    failed: "실패" }[job.state] || job.state;
     $("gen-msg").textContent = `${head} · ${job.done}/${job.total || "?"} · ${job.message}` +
       ((job.failures || []).length ? ` · 실패: ${job.failures.map((f) => f.item).join(", ")}` : "");
+    if (mode === "acting") actingStatus($("gen-msg").textContent);  // the 모션 tab's bar is out of sight
+    if (mode === "chat") chatStatus($("gen-msg").textContent);
   }
   let rigCtx = { sel: {}, items: [], faceOk: false, busy: false };
   const rigChecked = new Set();  // motions picked with the card checkboxes
@@ -2389,26 +2512,28 @@
     });
     updatePickButtons();
   };
-  function deleteMotions(names) {
+  // the motions deleted from a selection's items, or from a list of items (the 채팅방: both avatars'), once confirmed
+  function deleteMotions(names, { sel = selection, items = null, who = "이 아바타" } = {}) {
     if (!names.length) return;
     const what = names.length === 1 ? `'${motionLabel(names[0])}' 모션을` : `모션 ${names.length}개를`;
-    if (!confirm(`이 아바타의 아이템 ${rigCtx.items.length}개에서 ${what} 삭제할까요?\n` +
+    if (!confirm(`${who}의 아이템 ${(items || selectedItems(sel)).length}개에서 ${what} 삭제할까요?\n` +
                  "생성 결과는 아이템 단위로 공유되므로, 같은 아이템(기본 몸·얼굴 포함)을 쓰는 다른 아바타에서도 사라집니다.")) return;
-    startJob({ motions: names, action: "delete" });
+    startJob({ motions: names, action: "delete", sel, items });
   }
   $("btn-gen-picked").onclick = () => startJob({ motions: [...rigChecked], force: true });  // overwrite
   $("btn-del-picked").onclick = () => deleteMotions([...rigChecked]);
 
-  async function startJob({ motions = null, force = false, action = "generate" } = {}) {
+  async function startJob({ motions = null, force = false, action = "generate", sel = selection, items = null } = {}) {
     try {
-      const body = { action, selection: effectiveSelection(selection), force, label: avatarLabel() };
+      const body = { action, force, label: avatarLabel(),
+                     ...(items ? { items } : { selection: effectiveSelection(sel) }) };
       if (motions) body.motions = motions;
       const job = await fetchJson("api/jobs", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       rigJob = job;
       renderProgress(job);
-      renderMotion();
+      if (mode === "acting") renderActingNeed(); else if (mode === "chat") renderChatNeed(); else renderMotion();
       pollJob(job.id);
     } catch (e) { toast("생성을 시작하지 못했습니다: " + e.message); }
   }
@@ -2427,8 +2552,11 @@
     toast(rigJob.state === "done" ? `'${rigJob.label}' ${rigJob.action === "delete" ? rigJob.message : `생성 ${rigJob.message}`}`
                                   : `${verb} 실패: ${rigJob.message}`);
     if (mode === "motion") renderMotion();
+    if (mode === "acting") { actingStatus(""); actingNeed = ""; renderActingNeed(); }
+    if (mode === "chat") { chatStatus(""); chatNeedMsg = ""; renderChatNeed(); chatPrepared = ""; prepareChat(); }
   }
   $("btn-gen-inline").onclick = () => startJob();
+  $("btn-reset-inline").onclick = () => deleteMotions(Object.keys(manifest.motions || {}));  // every motion of the set
 
   // ---------------------------------------------------------------- modes + toolbar
   function setMode(next) {
