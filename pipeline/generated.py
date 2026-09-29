@@ -720,8 +720,8 @@ def exclaim_part(canvas, z, corner, r, tilt=12.0):
     x, top = corner[0] + 1.2 * r, corner[1] - 0.2 * r
     bar = _rotate([(x, top), (x, top + 1.45 * r)], (x, top + 2.6 * r), tilt)
     dot = _rotate([(x, top + 2.25 * r)], (x, top + 2.6 * r), tilt)[0]
-    markup = (_stroke(_poly_d(bar), MARK_RED, 0.8 * r)
-              + f'<path d="{_circle_d(dot[0], dot[1], 0.44 * r)}" fill="{MARK_RED}"/>')
+    markup = (_stroke(_poly_d(bar), MARK_RED, 0.45 * r)  # as thick as the "?" (question_part), its dot as big
+              + f'<path d="{_circle_d(dot[0], dot[1], 0.35 * r)}" fill="{MARK_RED}"/>')
     return _mark_part("exclaim", canvas, z, markup, (x, top + 2.6 * r))
 
 
