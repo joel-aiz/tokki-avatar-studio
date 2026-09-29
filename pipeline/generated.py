@@ -1004,24 +1004,30 @@ THANKS_HEART_SIZE = 1.6   # the heart's half width in hand radii (1.15 was small
 THANKS_HEART_PAST = 0.55  # its middle this far past the fingertips (heart sizes): its edge just over them
 
 
-def thanks_heart_part(canvas, z, at, toward, size):
+def thanks_heart_part(canvas, z, at, toward, size, pid="thanks_heart"):
     """A pink heart at the fingertips of the hand laid on the chest (thanks), drawn topmost, just covering them:
     flat, one fill and no outline (as the art is drawn). `at`: the middle of the hand where it lands, `toward`: the
-    way the fingers point (a unit vector), `size`: the hand's radius. Pivot at its middle, so it pops there."""
+    way the fingers point (a unit vector; zero: the heart right at `at`), `size`: the hand's radius. Pivot at its
+    middle, so it pops there."""
     s = THANKS_HEART_SIZE * size
     c = np.asarray(at, float) + np.asarray(toward, float) * (size + THANKS_HEART_PAST * s)
     markup = f'<path d="{_heart_d(c[0], c[1], s)}" fill="{HEART_PINK}"/>'
-    return _mark_part("thanks_heart", canvas, z, markup, c)
+    return _mark_part(pid, canvas, z, markup, c)
 
 
 BEAT_GLOW = ((1.0, 0.24), (0.78, 0.3), (0.56, 0.36), (0.34, 0.42))  # (size, opacity) of the stacked hearts
+
+
+def heartbeat_center(torso_x, torso_half, top, bottom):
+    """Where the heart beats on the chest (heartbeat_part): on the heart's side, just under the armpits."""
+    return (torso_x + 0.3 * torso_half, top + 0.12 * (bottom - top))
 
 
 def heartbeat_part(canvas, z, torso_x, torso_half, top, bottom):
     """A soft pink heart glowing on the chest, on the heart's side (screen right of the middle): no line, hearts of
     one pink stacked faint (BEAT_GLOW, as the soft blush and dark circles), deepest in the middle and fading out to
     its edge. The expect motion beats it (두-근). Pivot at its center."""
-    c = (torso_x + 0.3 * torso_half, top + 0.12 * (bottom - top))
+    c = heartbeat_center(torso_x, torso_half, top, bottom)
     size = 0.85 * torso_half  # the heart about twice as wide (_heart_d): nearly the body's width
     markup = "".join(f'<path d="{_heart_d(c[0], c[1], k * size)}" fill="{HEART_PINK}" fill-opacity="{a}"/>'
                      for k, a in BEAT_GLOW)

@@ -156,15 +156,29 @@ def cat(m):
     return dataclasses.replace(out, bones=bones)
 
 
+HAND_HEART, CHEST_HEART = "thanks_heart", "thanks_heart_chest"  # (auto_rig: over the hand / where the heart beats)
+
+
+def heart_on_chest(m):
+    """The thanks' heart where the heart beats (the heartbeat's place), not over a hand laid on the chest: a special
+    item has none there, and the hand's heart floated beside its body. A type changes bone tracks only (the items'
+    layers, their opacity too, are made with the person's motion): both hearts are shown there, the hand's at no
+    size (motions.thanks), so the chest's takes the hand's pop and the hand's goes to no size."""
+    if HAND_HEART not in m.bones or CHEST_HEART not in m.bones:
+        return m
+    return dataclasses.replace(m, bones={**m.bones, CHEST_HEART: m.bones[HAND_HEART],
+                                         HAND_HEART: m.bones[CHEST_HEART]})
+
+
 def variant(motion, motion_type):
     """The motion's version for a motion type (the motion itself for human)."""
     if motion_type == "human":
         return motion
     if motion_type == "cat":
-        return cat(motion)
+        return heart_on_chest(cat(motion))
     base = strip_arms(motion)
     make = DEDICATED.get(motion.name)
-    return make(base) if make else base
+    return heart_on_chest(make(base) if make else base)
 
 
 def variants_of(motion):

@@ -1408,6 +1408,7 @@ THANKS_ARM = (0, 140)  # degrees the screen-right upper arm swings in and the fo
 # step between the arm's pieces where the skin copy starts (30% down the upper arm); folding the forearm further
 # (150, 155) to cover it looked stiff and flickered on other outfits
 THANKS_HEART = (16, 44)  # the heart over the hand: pops up as the hand lands, gone
+CHEST_HEART = "thanks_heart_chest"  # the same heart where the heart beats (a special item's: no hand on the chest)
 THANKS_PITCH = 2.4
 
 
@@ -1418,18 +1419,18 @@ def thanks(fps=30, frames=90):
     m = Motion("thanks", fps, frames)
     on, off = 8, 76
     up, fold = THANKS_ARM
-    land, leave, back = 14, 60, frames - 12  # the hand on the chest, leaving it, the arm at rest again
-    m.bones["upperarm_R"] = BoneMotion(rotate=Track([(0, 0), (3, 0), (land, up), (leave, up), (back, 0),
+    land, leave, arm_back = 14, 60, frames - 12  # the hand on the chest, leaving it, the arm at rest again
+    m.bones["upperarm_R"] = BoneMotion(rotate=Track([(0, 0), (3, 0), (land, up), (leave, up), (arm_back, 0),
                                                      (frames, 0)]))
-    m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (land - 2, fold), (leave, fold), (back - 2, 0),
+    m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (land - 2, fold), (leave, fold), (arm_back - 2, 0),
                                                     (frames, 0)]))
     m.opacity[ARM_FRONT_TRACK] = show(1, frames - 1, frames)
     # the outline gone and the rest-only edge back as the arm comes back (at the think's end, THINK_LINE before
     # it is still): on the motion's last frames instead, the still arm kept its outline 10 frames and then a
     # tiered dress's hem popped over it (a jump at frame 86)
-    m.opacity[ARM_FRONT_LINE_TRACK] = show(THINK_LINE, back - THINK_LINE, frames)
+    m.opacity[ARM_FRONT_LINE_TRACK] = show(THINK_LINE, arm_back - THINK_LINE, frames)
     m.opacity[ARM_FRONT_EDGE_TRACK] = Track([(0, 0), (1, 100), (THINK_LINE - 1, 100), (THINK_LINE, 0),
-                                             (back - THINK_LINE, 0), (back - THINK_LINE + 1, 100),
+                                             (arm_back - THINK_LINE, 0), (arm_back - THINK_LINE + 1, 100),
                                              (frames - 1, 100), (frames, 0)], [LINEAR] * 7)
     shown, gone = THANKS_HEART
     m.opacity["thanks_heart"] = show(shown, gone, frames)
@@ -1437,6 +1438,11 @@ def thanks(fps=30, frames=90):
                                          translate=Track([(0, [0, 0]), (shown, [0, 0]), (gone - 4, [0, -8]),
                                                           (gone + 1, [0, -8]), (gone + 2, [0, 0]), (frames, [0, 0])],
                                                          [LINEAR, EASE, LINEAR, LINEAR, LINEAR]))
+    # the heart where the heart beats (auto_rig: thanks_heart_chest), shown with the hand's but at no size: a
+    # special item, with no hand on its chest, shows this one instead (motion_types.heart_on_chest: the types move
+    # bones only, the items' layers are made with this motion)
+    m.opacity[CHEST_HEART] = m.opacity["thanks_heart"]
+    m.bones[CHEST_HEART] = BoneMotion(scale=Track([(0, [0, 0]), (frames, [0, 0])], [LINEAR]))
     down, held, back = 24, 34, 50  # the head at the bottom, starting up, back
     pitch(m, Track([(0, 0), (16, 0), (down, THANKS_PITCH), (held, THANKS_PITCH), (back, 0), (frames, 0)]))
     blink(m, down - 4, frames, shut=held - down)

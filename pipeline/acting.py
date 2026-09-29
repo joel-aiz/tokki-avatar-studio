@@ -1030,7 +1030,7 @@ LISTEN_AS = {"sad": ("worry", 1.0), "fear": ("worry", 1.0), "laugh": ("joy", 1.0
 
 # body gestures: the emotion motions' arms and body (their own tracks, rest to rest, so they join the acting
 # anywhere), played at a moment of the script; the face and the head stay the actor's. Once a line.
-GESTURE_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$|root$|tail\d$|headitem$|thanks_heart$")
+GESTURE_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$|root$|tail\d$|headitem$|thanks_heart(_chest)?$")
 GESTURE_TAGS = {"손흔들기": "wave", "턱괴기": "think", "고민": "think", "깡충": "hop", "팔올림": "surprised", "주먹": "angry",
                 "움츠림": "scared", "축하": "celebrate", "만세": "celebrate", "감사": "thanks", "가슴에손": "thanks",
                 "비틀": "dizzy"}
@@ -1039,7 +1039,7 @@ GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", 
                  "celebrate": ("축하", "만세", "생일", "우승"),
                  "thanks": ("고마", "고맙", "감사")}  # the hand on the chest and its heart (the bow: the head's, BOW_WORDS)
 # a gesture's effects (not bones of the body): replayed with it, the parts shown as the motion shows them
-GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$|held_(R|LR)$|thanks_heart$|spiral_[LR]$|star_[ab]$")  # (the arm drawn in front: think, thanks; what the hand holds, gone while it gestures: motions.with_held; dizzy's spirals and stars)
+GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$|held_(R|LR)$|thanks_heart(_chest)?$|spiral_[LR]$|star_[ab]$")  # (the arm drawn in front: think, thanks; what the hand holds, gone while it gestures: motions.with_held; dizzy's spirals and stars)
 # face parts a gesture hides as its motion does, frame for frame with its effects (the dizzy spirals take the pupils'
 # place: hidden by the face instead, the pupils could be gone with no spiral yet)
 GESTURE_HIDES = {"dizzy": {"eye_pupil"}}
