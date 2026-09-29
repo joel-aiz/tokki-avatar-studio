@@ -856,6 +856,30 @@ def thought_parts(canvas, z, spot, r, size=1.15):
     return parts
 
 
+BULB_YELLOW, BULB_BASE = "#FFD84A", "#9AA0AB"
+
+
+def bulb_parts(canvas, z, spot, r, size=1.0):
+    """The light bulb of realizing ("aha!"), its glass on `spot` (where the comic marks go): a yellow glass with a
+    gray screw base under it, and short yellow rays around its top as a part of their own (they flash as it lights):
+    flat, no outline or glint (3.7). Pivots: the glass's middle."""
+    k = size * r
+    cx, cy = spot
+    glass = _circle_d(cx, cy - 0.15 * k, 0.8 * k)
+    neck = _poly_d([(cx - 0.42 * k, cy + 0.45 * k), (cx + 0.42 * k, cy + 0.45 * k), (cx + 0.34 * k, cy + 0.85 * k),
+                    (cx - 0.34 * k, cy + 0.85 * k)]) + "Z"
+    base = (f'<path d="{rect_d(cx - 0.36 * k, cy + 0.85 * k, 0.72 * k, 0.42 * k, 0.12 * k, 0.12 * k)}" '
+            f'fill="{BULB_BASE}"/>')
+    bulb = f'<path d="{glass}{neck}" fill="{BULB_YELLOW}"/>' + base
+    rays = ""
+    for deg in (-150, -115, -90, -65, -30):
+        u = np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg))])
+        o = np.array([cx, cy - 0.15 * k])
+        rays += _poly_d([o + 1.15 * k * u, o + 1.6 * k * u])
+    return [_mark_part("bulb", canvas, z, bulb, (cx, cy)),
+            _mark_part("bulb_rays", canvas, z, _stroke(rays, BULB_YELLOW, 0.22 * k), (cx, cy - 0.15 * k))]
+
+
 def question_part(canvas, z, corner, r, size=1.25, tilt=10.0):
     """A blue "?" beside the top of the head. Pivot at the foot of the dot."""
     c = np.array([corner[0] + 1.3 * r, corner[1] + 0.3 * r])

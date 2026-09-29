@@ -13,7 +13,8 @@ FACE_SPANS = {
     "cry": (8, 110), "tired": (10, 80), "nervous": (8, 50), "scared": (6, 50), "surprised": (4, 46),
     "think": (10, 78), "wink": (6, 46), "shy": (8, 50), "love": (6, 50), "bored": (10, 80),
     "dizzy": (6, 84), "sulky": (10, 78), "tease": (8, 50), "celebrate": (8, 76),
-    "touched": (10, 78), "doubt": (10, 78), "unamused": (6, 80), "nod": (6, 44), "shake": (4, 44), "expect": (6, 46),
+    "touched": (10, 78), "doubt": (10, 78), "unamused": (6, 80), "curious": (6, 48),
+    "awkward": (6, 50), "relief": (8, 80), "realize": (8, 48), "nod": (6, 44), "shake": (4, 44), "expect": (6, 46),
     "look_around": (8, 104), "sorry": (8, 76), "listen": (4, 112), "ponder": (8, 104), "thanks": (8, 76),
 }
 

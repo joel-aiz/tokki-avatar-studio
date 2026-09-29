@@ -62,10 +62,10 @@ TAG_EMOTIONS = {v: k for k, v in LABELS.items()} | {"미소": "joy", "행복": "
 # rules: words that suggest an emotion (a sentence takes the strongest; weights add)
 KEYWORDS = {
     "laugh": ["ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "웃겨"],  # laughing, not "재밌는" (fun to come: joy)
-    "joy": ["재밌", "재미있", "좋아", "좋다", "좋은", "기뻐", "기쁘", "행복", "신나", "최고", "다행", "축하", "반가",
+    "joy": ["재밌", "재미있", "좋아", "좋다", "좋은", "기뻐", "기쁘", "행복", "신나", "최고", "축하", "반가",
             "멋지", "멋진", "대박", "야호", "와아", "좋겠", "합격", "성공", "드디어"],
     "sad": ["슬퍼", "슬프", "속상", "우울", "힘들", "외로", "눈물", "ㅠ", "ㅜ", "아쉽", "그리워", "보고 싶"],
-    "angry": ["화나", "화가", "짜증나", "열받", "싫어", "용서", "나빠", "어이없"],
+    "angry": ["화나", "화가", "짜증나", "열받", "싫어", "용서", "나빠"],
     "surprise": ["헉", "헐", "깜짝", "진짜?", "정말?", "놀라", "세상에", "어머", "와!", "대박!"],
     "fear": ["무서", "두려", "겁나", "불안", "떨려"],
     "shy": ["부끄", "쑥스", "민망", "창피", "수줍"],
@@ -83,6 +83,10 @@ KEYWORDS = {
     "expect": ["기대", "얼른", "빨리 보고"],
     "thanks": ["고마", "고맙", "감사"],
     "sorry": ["미안", "죄송", "잘못했"],
+    "unamused": ["어이없", "어이가 없", "황당", "기가 막", "ㅡㅡ", "-_-", "할 말을 잃"],
+    "awkward": ["머쓱", ";;", "아하하", "멋쩍", "그게 말이지"],
+    "relief": ["다행", "휴…", "휴...", "휴,", "살았다", "안심", "한숨 돌"],
+    "realize": ["아하", "아 맞다", "아, 맞다", "알았다!", "그거였구나", "깨달"],
     "calm": ["괜찮아", "천천히", "그렇구나", "그래", "응"],
 }
 
@@ -144,7 +148,8 @@ STREAM_LOOK = 0.6
 # comes on strongly, held about as long as the sentence, then shrunk away (motions.pop)
 MARKS = {"angry": "anger", "surprise": "exclaim", "think": "question", "curious": "question", "worry": "sweat",
          "tired": "zzz", "bored": "swirl", "sulky": "sigh",
-         "sorry": "sorry_drop"}  # no stars: they read as
+         "sorry": "sorry_drop", "unamused": "thought", "awkward": "sorry_drop", "relief": "sigh",
+         "realize": "bulb"}  # no stars: they read as
 # a sticker, not a feeling (the hop lost its star too); no lightning for fear nor strokes for shyness (their
 # motions lost them too)
 MARK_FROM = 0.65                # the intensity a feeling pops its mark from
@@ -153,7 +158,9 @@ MARK_FROM = 0.65                # the intensity a feeling pops its mark from
 MARK_CLIPS = {"anger": ("angry", ("anger",)), "exclaim": ("surprised", ("exclaim",)),
               "question": ("think", ("question",)), "sweat": ("nervous", ("sweat", "sweat_drops")),
               "zzz": ("tired", ("zzz",)),
-              "swirl": ("bored", ("swirl",)), "sigh": ("sulky", ("sigh",)), "sorry_drop": ("sorry", ("sorry_drop",))}
+              "swirl": ("bored", ("swirl",)), "sigh": ("sulky", ("sigh",)), "sorry_drop": ("sorry", ("sorry_drop",)),
+              "thought": ("unamused", ("thought", "thought_dot1", "thought_dot2", "thought_dot3")),
+              "bulb": ("realize", ("bulb", "bulb_rays"))}
 MARK_AFTER = {"sigh"}           # breathed out once the words are said (sulky: a sigh after it)
 
 
@@ -378,7 +385,9 @@ SETTLE_MOUTH = {"joy": ("smile", 0.3), "laugh": ("smile", 0.3), "love": ("smile"
                 "sulky": ("press_lips", 0.35), "angry": ("press_lips", 0.3), "tired": ("press_lips", 0.2),
                 "think": ("press_lips", 0.25), "surprise": ("mouth_open", 0.2), "fear": ("mouth_open", 0.18),
                 "curious": ("mouth_open", 0.12), "touched": ("smile", 0.25), "expect": ("smile", 0.3),
-                "doubt": ("press_lips", 0.35), "thanks": ("smile", 0.3), "sorry": ("press_lips", 0.3)}
+                "doubt": ("press_lips", 0.35), "thanks": ("smile", 0.3), "sorry": ("press_lips", 0.3),
+                "unamused": ("press_lips", 0.4), "awkward": ("smile", 0.15), "relief": ("smile", 0.25),
+                "realize": ("smile", 0.3)}
 
 
 def intonation(n, count, end):
@@ -1018,6 +1027,16 @@ BEHAVIORS = {
     # sorry: frequent blinks, the eyes down and away, speaking slower and softer, drawing back a little
     "sorry": Behavior(blink_every=(2.0, 3.5), look_away=0.6, look_to=(0.1, 0.5), speed=0.85, mouth=0.8, pause=1.3,
                       head=0.7, lean=-0.3),
+    # 😑: slow heavy blinks, the eyes held steady on the one talking (a stare, not darting), the head still, flat speech
+    "unamused": Behavior(blink_every=(4.0, 7.0), blink_len=1.4, dart_every=(1.5, 3.0), dart_size=0.3, look_away=0.1,
+                         speed=0.85, mouth=0.8, head=0.5, lean=-0.3),
+    # 😅: blinking often, the eyes slipping aside, a little quicker, drawing back a little
+    "awkward": Behavior(blink_every=(1.5, 3.0), look_away=0.6, look_to=(0.5, 0.2), speed=1.05, head=0.9, lean=-0.2),
+    # phew: slow soft blinks, a long slow breath, speaking a little slower
+    "relief": Behavior(blink_every=(3.0, 5.0), blink_len=1.4, look_away=0.2, speed=0.9, pause=1.2, head=0.8,
+                       breath=3.6, breath_depth=1.6),
+    # aha: lively, the eyes on the one talking, the head up and nodding, leaning in
+    "realize": Behavior(blink_every=(3.5, 6.0), look_away=0.1, speed=1.1, mouth=1.1, head=1.2, lean=0.3),
 }
 
 # how the listener takes what the speaker feels: (its own feeling, x the weight). A feeling it shares a little (glad,

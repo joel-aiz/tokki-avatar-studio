@@ -1333,6 +1333,136 @@ def unamused(fps=30, frames=90):
     return m
 
 
+def curious(fps=30, frames=60):
+    """2 s of "what's that?": the brows go up and the eyes open a little wider on the one talking, the head tilts
+    and leans in a little toward them, the mouth a small "o", a "?" pops up over the head (as the think's), the ears
+    tilt. The eyes first, the head a few frames after."""
+    m = Motion("curious", fps, frames)
+    on, off = 6, 48
+    brows(m, {"raise": Track([(0, 0), (2, 0), (on + 2, 0.7), (off, 0.6), (off + 6, 0), (frames, 0)])})
+    lids_open(m, hold(on, off, frames, 0.5, 0))  # drawn lids lift: the eyes open wider
+    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (2, [100, 100]), (on + 2, [104, 106]),
+                                              (off, [104, 106]), (off + 6, [100, 100]), (frames, [100, 100])]))
+    m.opacity["teeth"] = fade_out(on - 2, off + 4, frames)
+    mouth(m, o=Track([(0, 0), (on, 0), (on + 6, 0.3), (off - 4, 0.3), (off + 2, 0), (frames, 0)]))
+    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on, 0), (on + 8, 7), (off - 2, 6), (off + 6, 0), (frames, 0)]))
+    turn(m, Track([(0, 0), (on, 0), (on + 8, 0.15), (off - 2, 0.15), (off + 6, 0), (frames, 0)]))
+    m.bones["root"] = BoneMotion(scale=hold(on + 6, off, frames, [100.8, 100.8], [100, 100]))  # leaning in
+    m.opacity["question"] = show(on + 4, off + 3, frames)
+    m.bones["question"] = BoneMotion(scale=pop(on + 4, off, frames),
+                                     rotate=Track([(0, 0), (on + 12, 0), (30, -6), (42, 4), (off, 0), (frames, 0)]))
+    blink(m, 36, frames)
+    ears(m, "tilt", frames, at=(on, off))
+    m.check_frames = [0, 6, 12, 24, 36, 50]
+    m.face_span = (on, off)
+    return m
+
+
+AWKWARD_LOOK = (-5, 1)  # px the eyes slide aside (and a little down): not meeting the one talking
+
+
+def awkward(fps=30, frames=60):
+    """2 s of "ahaha..." (😅): a stiff little smile, one corner higher, the eyes slide aside and come back, the
+    inner brows up, the head ducks a little and tilts, the big sweat drop of sorry swells on the side of the head
+    and slides down. The eyes go first, the drop after, one blink as the eyes come back."""
+    m = Motion("awkward", fps, frames)
+    on, off = 6, 50
+    brows(m, {"sad": Track([(0, 0), (2, 0), (on + 4, 0.6), (off, 0.6), (off + 6, 0), (frames, 0)])})
+    m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [0, 0]), (on + 6, list(AWKWARD_LOOK)),
+                                                    (32, list(AWKWARD_LOOK)), (38, [0, 0]), (frames, [0, 0])]))
+    blink(m, 34, frames)
+    m.opacity["teeth"] = fade_out(on - 2, off + 4, frames)
+    mouth(m, e=Track([(0, 0), (on, 0), (on + 6, 0.35), (off, 0.35), (off + 6, 0), (frames, 0)]),
+          smirk=Track([(0, 0), (on, 0), (on + 6, 0.5), (off, 0.5), (off + 6, 0), (frames, 0)]))
+    made_teeth(m, frames)
+    m.bones["head"] = BoneMotion(rotate=Track([(0, 0), (on + 2, 0), (on + 10, -4), (off, -4), (off + 6, 0),
+                                               (frames, 0)]))
+    pitch(m, Track([(0, 0), (on + 2, 0), (on + 10, 0.4), (off, 0.4), (off + 6, 0), (frames, 0)]))
+    m.opacity["sorry_drop"] = show(12, 52, frames)
+    m.bones["sorry_drop"] = BoneMotion(
+        scale=Track([(0, [20, 20]), (12, [20, 20]), (20, [100, 100]), (48, [100, 100]), (52, [20, 20]),
+                     (frames, [20, 20])], [LINEAR, (0.2, 0.6, 0.4, 1.0), EASE, EASE, LINEAR]),
+        translate=Track([(0, [0, 0]), (18, [0, 0]), (48, [0, 8]), (53, [0, 8]), (54, [0, 0]), (frames, [0, 0])],
+                        [LINEAR, EASE, LINEAR, LINEAR, LINEAR]))
+    breathe(m)  # held still, the blink flickered to the 점검
+    m.check_frames = [0, 6, 14, 24, 36, 52]
+    m.face_span = (on, off)
+    return m
+
+
+def relief(fps=30, frames=90):
+    """3 s of "phew": a breath in, then the eyes close softly as it goes out through the lips in a puff (the
+    sulky's), the body sinks and the head drops a little, the brows ease (inner ends up a little); the eyes open
+    to a soft closed smile."""
+    m = Motion("relief", fps, frames)
+    on, off = 8, 80
+    inhale, exhale = 20, 30  # the breath is all in / goes out from
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (on, [100, 100]), (inhale, [100, 101.4]),
+                                              (exhale, [100, 101.4]), (exhale + 16, [100, 98.6]), (off, [100, 99.4]),
+                                              (frames, [100, 100])]))
+    pitch(m, Track([(0, 0), (inhale, -0.3), (exhale, -0.3), (exhale + 16, 0.5), (off - 10, 0.3), (frames, 0)]))
+    blink(m, exhale + 2, frames, shut=14)  # the eyes shut softly through the breath out
+    brows(m, {"sad": Track([(0, 0), (inhale, 0), (exhale + 6, 0.45), (off - 6, 0.3), (off + 4, 0), (frames, 0)])})
+    m.opacity["teeth"] = fade_out(exhale - 6, off + 4, frames)
+    mouth(m, o=Track([(0, 0), (exhale - 2, 0), (exhale + 2, 0.3), (exhale + 14, 0.2), (exhale + 20, 0),
+                      (frames, 0)]),
+          smile=Track([(0, 0), (exhale + 16, 0), (exhale + 26, 0.25), (off, 0.25), (off + 6, 0), (frames, 0)]))
+    made_teeth(m, frames)
+    puff = exhale + 2
+    m.opacity["sigh"] = Track([(0, 0), (puff, 0), (puff + 2, 100), (puff + 10, 90), (puff + 18, 0), (frames, 0)],
+                              [LINEAR] * 5)
+    m.bones["sigh"] = BoneMotion(
+        scale=Track([(0, [30, 30]), (puff, [30, 30]), (puff + 6, [100, 100]), (puff + 18, [125, 125]),
+                     (puff + 19, [30, 30]), (frames, [30, 30])], [LINEAR, (0.2, 0.6, 0.4, 1.0), EASE, LINEAR, LINEAR]),
+        translate=Track([(0, [0, 0]), (puff, [0, 0]), (puff + 18, [-6, 18]), (puff + 19, [0, 0]), (frames, [0, 0])],
+                        [LINEAR, (0.2, 0.6, 0.4, 1.0), LINEAR, LINEAR]))
+    ears(m, "droop", frames, at=(exhale, off), amount=7)  # let go with the breath
+    m.check_frames = [0, 20, 30, 36, 46, 60, 84]
+    m.face_span = (on, off)
+    return m
+
+
+REALIZE_AT = 8  # the frame it dawns: the head snaps up, the bulb lights
+
+
+def realize(fps=30, frames=60):
+    """2 s of "aha!": the head snaps up a little and the eyes open wide with the brows up, the mouth a small "o"
+    that turns into a smile, a light bulb lights over the head (its rays flashing twice), a small nod as it sinks in,
+    the ears perk."""
+    m = Motion("realize", fps, frames)
+    at = REALIZE_AT
+    on, off = at, 48
+    brows(m, {"raise": Track([(0, 0), (at - 2, 0), (at + 2, 0.8), (off, 0.6), (off + 6, 0), (frames, 0)])})
+    lids_open(m, hold(at + 2, off, frames, 0.8, 0))
+    m.bones["eyes"] = BoneMotion(scale=Track([(0, [100, 100]), (at - 2, [100, 100]), (at + 2, [108, 112]),
+                                              (at + 10, [104, 106]), (off, [104, 106]), (off + 6, [100, 100]),
+                                              (frames, [100, 100])]))
+    m.opacity["teeth"] = fade_out(at - 4, off + 4, frames)
+    mouth(m, o=Track([(0, 0), (at - 2, 0), (at + 2, 0.5), (at + 12, 0.4), (at + 18, 0), (frames, 0)]),
+          smile=Track([(0, 0), (at + 12, 0), (at + 20, 0.5), (off, 0.5), (off + 6, 0), (frames, 0)]))
+    made_teeth(m, frames)
+    # up as it dawns, then a small nod as it sinks in
+    pitch(m, Track([(0, 0), (at - 2, 0), (at + 3, -0.5), (at + 14, -0.3), (at + 20, 0.4), (at + 28, 0),
+                    (frames, 0)]))
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (at - 2, [100, 100]), (at + 3, [99.5, 101.5]),
+                                              (at + 10, [100, 100]), (frames, [100, 100])]))
+    # the bulb swells in (softly: a solid shape popping past full size flickers), its rays flash twice
+    m.opacity["bulb"] = show(at, off + 4, frames)
+    m.bones["bulb"] = BoneMotion(scale=Track([(0, [20, 20]), (at, [20, 20]), (at + 5, [100, 100]), (off, [100, 100]),
+                                              (off + 4, [20, 20]), (frames, [20, 20])],
+                                             [LINEAR, (0.2, 0.6, 0.4, 1.0), EASE, EASE, LINEAR]))
+    m.opacity["bulb_rays"] = show(at + 4, off, frames)
+    m.bones["bulb_rays"] = BoneMotion(scale=Track([(0, [60, 60]), (at + 4, [60, 60]), (at + 8, [115, 115]),
+                                                   (at + 12, [95, 95]), (at + 16, [115, 115]), (at + 20, [100, 100]),
+                                                   (off, [100, 100]), (frames, [60, 60])]))
+    blink(m, 38, frames)
+    breathe(m)  # held still, the blink flickered to the 점검
+    ears(m, "perk", frames, at=(at + 2,))
+    m.check_frames = [0, 6, 10, 14, 20, 30, 50]
+    m.face_span = (on, off)
+    return m
+
+
 NOD_PITCH = (1.5, 0.7)  # pitch at the bottom of the big nod and the small one (1, 0.5 was too faint)
 NOD_LOOK_UP = 2.0       # px the pupils go up at a full bow: the eyes stay on the one answered
 
@@ -1837,7 +1967,8 @@ def _held(make):
 
 
 ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
-                                wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, unamused, nod, shake,
+                                wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, unamused, curious, awkward, relief, realize, nod,
+                                shake,
                                 expect, look_around, sorry, listen, ponder, thanks)]  # every motion build.py exports
 for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
     globals()[_make.__name__] = _make

@@ -106,6 +106,10 @@
     {"speaker": "bot", "text": "[기대] 얼른 보고 싶어!"},
     {"speaker": "bot", "text": "[감사] 정말 고마워."},
     {"speaker": "bot", "text": "[미안] 미안해, 내가 잘못했어."},
+    {"speaker": "bot", "text": "[어이없음] 헐, 어이가 없네."},
+    {"speaker": "bot", "text": "[머쓱] 아하하… 그게 말이지."},
+    {"speaker": "bot", "text": "[안도] 휴, 다행이다."},
+    {"speaker": "bot", "text": "[깨달음] 아하, 그렇구나!"},
     {"speaker": "bot", "text": "응, 좋아."},
     {"speaker": "bot", "text": "아니, 그건 싫어."}
    ]},

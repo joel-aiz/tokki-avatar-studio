@@ -60,9 +60,9 @@ EXPRESSIONS = {
     "love": Expression("애정", "love", 30, drop=frozenset({"eye_pupil"}), extra={"teary": 0.5, "pupil_size": 0.4}),
     # the eyes up and aside, looking for the answer
     "think": Expression("생각", "think", 45, extra={"gaze_y": -0.35, "gaze_x": 0.3}),
-    # interest opens the pupils, and a small "o?" the mouth
-    "curious": Expression("궁금함", extra={"brow_raise": 0.5, "head_tilt": 0.45, "eyes_wide": 0.25,
-                                        "pupil_size": 0.25, "mouth_o": 0.55}),
+    # interest: the curious motion's raised brows, wider eyes, small "o" and tilted head; the pupils open (channels
+    # only before the motion was made)
+    "curious": Expression("궁금함", "curious", 24, extra={"pupil_size": 0.25}),
     # without the nervous motion's blush: with it worry read as shyness
     "worry": Expression("걱정", "nervous", 30, drop=frozenset({"flush"}), weight=0.7, extra={"pupil_size": -0.3}),
     "tease": Expression("장난", "tease", 30),
@@ -87,6 +87,17 @@ EXPRESSIONS = {
     "doubt": Expression("의심", "doubt", 30, drop=frozenset({"bone:head"}), extra={"head_turn": -0.3,
                                                                               "head_tilt": -0.33}),
     "expect": Expression("기대", "expect", 30),
+    # 😑: flat half-lidded eyes held on the one talking, a straight mouth; the head a little away (head_turn: the
+    # motion's turn rides bones the faces leave out), as doubt's
+    "unamused": Expression("어이없음", "unamused", 30, drop=frozenset({"bone:head"}), extra={"head_turn": -0.2,
+                                                                                      "head_tilt": -0.25}),
+    # 😅: the stiff little smile, the eyes aside, the inner brows up; the duck is the head's pitch
+    "awkward": Expression("머쓱", "awkward", 24, drop=frozenset({"bone:head"}), extra={"head_pitch": 0.4,
+                                                                                 "head_tilt": -0.3}),
+    # phew: the face once the breath is out and the eyes open again, eased brows over a soft smile
+    "relief": Expression("안도", "relief", 64),
+    # aha: wide eyes, the brows up, the smile it turns into
+    "realize": Expression("깨달음", "realize", 32),
     # thankful: the thanks motion's smile as the head comes up, the eyes open (the bow is the head's pitch and the
     # hand on the chest a gesture: not taken)
     "thanks": Expression("감사", "thanks", 44, drop=frozenset({"bone:head"}), extra={"eye_smile": 0.2}),
