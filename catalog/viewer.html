@@ -73,7 +73,7 @@
   pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: 11.5px; background: var(--chip); border-radius: 6px; padding: 8px; }
 
   .editor { min-width: 0; }
-  .modes { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .modes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: -6px; border-bottom: 1px solid var(--line); }
   .modes button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--muted); }
   .modes button[aria-pressed="true"] { color: var(--fg); border-bottom-color: var(--accent); background: none; }
   .panel[hidden] { display: none; }
@@ -297,6 +297,16 @@
 <body>
 <header><h1>Avatar Studio</h1><span id="meta"></span></header>
 <main class="layout">
+  <!-- the tabs over both columns: each tab's preview and panel under them -->
+  <nav class="modes" id="modes">
+    <button type="button" data-mode="edit" aria-pressed="true">편집</button>
+    <button type="button" data-mode="motion" aria-pressed="false">모션</button>
+    <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
+    <button type="button" data-mode="chat" aria-pressed="false">채팅방</button>
+    <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
+    <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
+    <button type="button" data-mode="check" aria-pressed="false">점검</button>
+  </nav>
   <aside class="preview-col">
     <div class="current" id="current"></div>
     <div class="frame" id="frame"></div>
@@ -321,15 +331,6 @@
   </aside>
 
   <section class="editor">
-    <nav class="modes" id="modes">
-      <button type="button" data-mode="edit" aria-pressed="true">편집</button>
-      <button type="button" data-mode="motion" aria-pressed="false">모션</button>
-      <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
-      <button type="button" data-mode="chat" aria-pressed="false">채팅방</button>
-      <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
-      <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
-      <button type="button" data-mode="check" aria-pressed="false">점검</button>
-    </nav>
 
     <div class="panel" id="panel-edit">
       <div class="warn need-note" id="edit-fail" hidden><span class="need-text"></span></div>
@@ -2654,7 +2655,8 @@
     $("player").hidden = mode !== "motion" && mode !== "acting";
     $("toolbar").hidden = mode === "motion" || mode === "acting" || mode === "chat";  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
-    document.querySelector("main.layout").classList.toggle("wide", mode === "chat");  // no preview column there
+    // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown)
+    document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     $("save-form").classList.remove("open");
     // thumbnails hold lottie players: free them when their panel is hidden
