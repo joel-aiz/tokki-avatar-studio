@@ -980,7 +980,7 @@ def teeth_part(mouth, shapes):
 
 
 # ---------------------------------------------------------------- new expressions
-STAR_YELLOW, HEART_PINK, SWIRL_GRAY = "#FFC928", "#FF6F91", "#D3D7DE"
+STAR_YELLOW, HEART_PINK, SWIRL_WHITE = "#FFC928", "#FF6F91", "#FFFFFF"  # the swirl white (light gray before)
 
 
 def _star_d(cx, cy, outer, inner_ratio=0.45, rot=-90.0):
@@ -1198,7 +1198,7 @@ def confetti_parts(canvas, z, r):
 
 
 def swirl_part(canvas, z, corner, r, size=1.35):
-    """A loose light-gray swirl beside the head (bored): a spiral with a tail
+    """A loose white swirl beside the head (bored): a spiral with a tail
     trailing down-left, `size` times the base swirl (0.9 eye radii). Pivot at
     the spiral's center."""
     k = size * r
@@ -1207,4 +1207,4 @@ def swirl_part(canvas, z, corner, r, size=1.35):
     tail = [(pts[-1][0] - 0.3 * k, pts[-1][1] + 0.5 * k), (pts[-1][0] - 0.9 * k, pts[-1][1] + 0.9 * k)]
     pts = pts + tail
     d = f"M{pts[0][0]:.2f} {pts[0][1]:.2f}" + _catmull(pts)
-    return _mark_part("swirl", canvas, z, _stroke(d, SWIRL_GRAY, 0.16 * k), c)
+    return _mark_part("swirl", canvas, z, _stroke(d, SWIRL_WHITE, 0.16 * k), c)
