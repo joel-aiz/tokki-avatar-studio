@@ -66,7 +66,7 @@ RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged"
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2
-FORMAT = 40  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart; 23: the copy's forearm drawn over its upper arm; 24: the copies under hats and glasses, forearms over all upper arms, covers kept at rest; long gloves, sleeve bands and underlays cut anew; 25: a held item's copy over the rest-only pieces; 26: what the hand holds goes while the hands gesture; 27: spitem003 cut into a body and paws and legs of its own (special_limbs); 28: its paws cut along the drawn side, turning round the middle of their root; 29-30: (a straight sleeve, dropped); 31: back to 28; 32: what is on the face rides a features bone, the nose, the ears and the back hair bones of their own (a turning head); 33: a back item bends as a tail only when it is one (tailsway), the rest one piece on root; 34: faces get the big sweat drop of sorry (sorry_drop); 35: the ear drawn into the face outline is a part of its own (earR), no ear morphs; 36: faces get the heart of thanks over the hand (thanks_heart); 37: faces get the wink's star (wink_star) and the heartbeat rings on the chest (beat_a, beat_b); 38: one soft heartbeat glow for the rings (heartbeat); 39: the glow a heart, bigger; 40: clearer
+FORMAT = 41  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart; 23: the copy's forearm drawn over its upper arm; 24: the copies under hats and glasses, forearms over all upper arms, covers kept at rest; long gloves, sleeve bands and underlays cut anew; 25: a held item's copy over the rest-only pieces; 26: what the hand holds goes while the hands gesture; 27: spitem003 cut into a body and paws and legs of its own (special_limbs); 28: its paws cut along the drawn side, turning round the middle of their root; 29-30: (a straight sleeve, dropped); 31: back to 28; 32: what is on the face rides a features bone, the nose, the ears and the back hair bones of their own (a turning head); 33: a back item bends as a tail only when it is one (tailsway), the rest one piece on root; 34: faces get the big sweat drop of sorry (sorry_drop); 35: the ear drawn into the face outline is a part of its own (earR), no ear morphs; 36: faces get the heart of thanks over the hand (thanks_heart); 37: faces get the wink's star (wink_star) and the heartbeat rings on the chest (beat_a, beat_b); 38: one soft heartbeat glow for the rings (heartbeat); 39: the glow a heart, bigger; 40: clearer; 41: what the hand holds over the arm's copies (no flicker as it fades)
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 # faces the effects are fitted to (인상 1-4): a face with lids and brows drawn in (002, 004) moves them too;
 # a face drawn with pupils only (003) gets its effects around eyes that are not drawn
@@ -103,6 +103,10 @@ EFFECT_BANDS = {
 ARM_FRONT_BANDS = (586, 606, 626, 629)  # upper arm, forearm, at rest, held
 ARM_FRONT_STEPS = (25, 25, 200, 1000)
 AT_REST = (ARM_FRONT_COVER, ARM_FRONT_EDGE)
+# what the hand holds (auto_rig.held_items) in front of the body (its front layer, front_bddeco 430 / front_bditem 405,
+# not its back one behind the body): over the arm's copies, at the held tier
+HELD_TRACKS = (motion_defs.HELD_R, motion_defs.HELD_LR)
+HELD_OVER_ARM_FROM = 400
 
 
 def arm_front_band(band, tier):
@@ -329,6 +333,11 @@ def item_rig(catalog, slot, item, head_box):
             owned[name] = (owned[name][0], arm_front_band(owned[name][1], 3 if name in held else
                                                           2 if name.endswith(AT_REST) else
                                                           1 if ARM_FRONT_FORE in name else 0))
+        elif rig.opacity_alias.get(name) in HELD_TRACKS and owned[name][1] >= HELD_OVER_ARM_FROM:
+            # what the hand holds, in front of the body: over the arm's copies too, as it is over the arm at rest. It
+            # goes over the first 4 frames of a hand gesture while the copies are already on: under them, the hand and
+            # the forearm came over a fading barbell or doll (1,000 to 9,000 px in one frame: a flicker)
+            owned[name] = (owned[name][0], arm_front_band(owned[name][1], 3))
     return scene, rig, canvas, owned
 
 

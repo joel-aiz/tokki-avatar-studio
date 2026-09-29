@@ -29,6 +29,7 @@ SLOTS = ["top", "setup", "bditem", "bddeco", "hair", "headwear", "beard", "facei
 # --quick: one item for each thing once fixed (docs/emotion-motion-guide.md 3.5.1)
 QUICK = ["setup/setup033", "top/top003", "top/top034", "top/top005", "top/top029", "top/top013", "top/top025",
          "setup/setup011", "setup/setup029", "setup/setup019", "bddeco/item019", "bddeco/item002", "bddeco/item013",
+         "bddeco/Item031", "bddeco/Item032",  # held: under the copies, the fading doll / honey pot flickered
          "headwear/headwear015", "headwear/headwear006", "faceitem/faceitem001", "spitem/spitem001"]
 SCALE = 2
 CROP = (170, 330, 390, 600)  # canvas px: the chin to the hips, the screen-right arm
