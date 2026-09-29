@@ -268,20 +268,37 @@
   .check-opts { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 10px; font-size: 13.5px; }
   .check-opts label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
   .check-opts .spacer { flex: 1; }
-  .check-sum { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  .check-log { margin: 8px 0 0; max-height: 132px; overflow-y: auto; font-size: 11.5px; line-height: 1.5; color: var(--muted);
+               background: var(--bg); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; }
+  .check-log:empty { display: none; }
+  .check-results { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; padding: 10px 12px; background: var(--panel);
+                   border: 1px solid var(--line); border-radius: 10px; }
+  .check-line { display: flex; gap: 10px; align-items: center; min-width: 0; }
+  .check-label { flex: none; width: 32px; font-size: 12.5px; color: var(--muted); }
+  .check-line select { flex: 1; min-width: 0; max-width: 480px; }
+  .check-line .chips { padding-bottom: 0; }
+  .check-sum { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .check-sum button { font-size: 13px; }
   .check-sum button .n { font-weight: 700; margin-left: 4px; }
   .check-sum button.bad .n { color: var(--danger); }
-  .check-issues { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+  /* a list: the part's thumbnail, what is wrong, the check's picture */
+  .check-issues { display: flex; flex-direction: column; gap: 8px; }
   .check-issue { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex;
-                 flex-direction: column; gap: 6px; font-size: 13px; }
+                 gap: 12px; align-items: flex-start; font-size: 13px; }
   .check-issue.ignored { opacity: .55; }
-  .check-issue img { width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
+  .check-issue .part { flex: none; width: 88px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .check-issue .part img { width: 88px; height: 88px; object-fit: contain; border-radius: 8px; background: var(--chip); }
+  .check-issue.combo .part img { width: 42px; height: 42px; border-radius: 6px; }  /* a combination's items, small */
+  .check-issue .part .none { width: 88px; font-size: 11px; }
+  .check-issue .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .check-issue .shot { flex: none; width: 260px; }
+  .check-issue .shot img { width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); background: #fff; display: block; }
+  @media (max-width: 700px) { .check-issue { flex-wrap: wrap; } .check-issue .shot { width: 100%; } }
   .check-issue .tags { display: flex; flex-wrap: wrap; gap: 4px; font-size: 11.5px; }
   .check-issue .tags span { padding: 1px 7px; border-radius: 99px; background: var(--chip); }
   .check-issue .tags .new { background: var(--danger); color: #fff; }
   .check-issue .where { color: var(--muted); font-size: 12px; }
-  .check-issue .acts { display: flex; gap: 6px; margin-top: auto; }
+  .check-issue .acts { display: flex; gap: 6px; margin-top: 4px; }
   .need-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .need-note[hidden] { display: none; }
   /* a long message wraps in its own column; the buttons stay at the right end, at the top */
@@ -498,19 +515,20 @@
         <label><input type="checkbox" class="check-group" value="parts" checked> 파츠 <span class="note" style="margin:0">(의상 영역 163개)</span></label>
         <label><input type="checkbox" class="check-group" value="arm" checked> 몸 앞 팔 <span class="note" style="margin:0">(아이템 249개)</span></label>
         <label><input type="checkbox" class="check-group" value="motions" checked> 모션 <span class="note" style="margin:0">(대표 조합 × 모든 모션)</span></label>
-        <label><input type="checkbox" class="check-group" value="acting" checked> 액팅 <span class="note" style="margin:0">(샘플 대본 × 인상 1~4)</span></label>
+        <label><input type="checkbox" class="check-group" value="acting" checked> 액팅 <span class="note" style="margin:0">(전체 감정 보기 × 인상 1~4)</span></label>
         <span class="spacer"></span>
-        <label title="전에 고친 아이템, 빠른 대표 조합 3개, 대본 3개만(약 4분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
+        <label title="전에 고친 아이템, 빠른 대표 조합 3개, 짧은 대본 3개 × 인상 1만(약 4분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
         <button type="button" class="primary" id="btn-check-all">점검 실행</button>
       </div>
-      <div class="note info" id="check-note">전체는 약 25분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
+      <div class="note info" id="check-note">전체는 약 32분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
         모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 모션 탭에서 생성).</div>
-      <div class="progress" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div></div>
-      <div class="row" style="margin-top:10px">
-        <select id="check-run" aria-label="점검 기록"></select>
-        <nav class="chips" id="check-filter"></nav>
+      <div class="progress" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div>
+        <pre class="check-log" id="check-log"></pre></div>
+      <!-- the latest run's results: what to show of it (보기) and which group (묶음) -->
+      <div class="check-results">
+        <div class="check-line"><span class="check-label">보기</span><nav class="chips" id="check-filter"></nav></div>
+        <div class="check-line"><span class="check-label">묶음</span><div class="check-sum" id="check-sum"></div></div>
       </div>
-      <div class="check-sum" id="check-sum"></div>
       <div class="check-issues" id="check-issues"></div>
     </div>
 
@@ -1926,24 +1944,13 @@
   async function renderCheckTab() {
     $("check-offline").hidden = SERVER;
     if (!SERVER) return;
-    try { checkRuns = await fetchJson("api/check-runs"); } catch (e) { $("check-note").textContent = "점검 기록을 받지 못했습니다: " + e.message; return; }
-    const sel = $("check-run");
-    const when = (t) => new Date(t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-    sel.innerHTML = checkRuns.length ? checkRuns.map((r) => {
-      const total = Object.values(r.groups || {}).reduce((a, g) => a + (g.issues || 0), 0);
-      const fresh = Object.values(r.groups || {}).reduce((a, g) => a + (g.new || 0), 0);
-      const state = r.finished ? "" : r.running ? " · 진행 중" : " · 끝나지 않음";
-      return `<option value="${esc(r.id)}">${esc(when(r.started))}${r.quick ? " · 빠른" : ""}${state} · ` +
-        `${Object.keys(r.groups || {}).map((g) => CHECK_GROUPS[g]).join("·")} · 문제 ${total}` + (fresh ? ` (새 ${fresh})` : "") + "</option>";
-    }).join("") : `<option value="">아직 점검 기록이 없습니다</option>`;
-    if (checkRun && checkRuns.some((r) => r.id === checkRun.id)) sel.value = checkRun.id;
-    await loadCheckRun(sel.value);
-  }
-  async function loadCheckRun(id) {
+    followGoingCheck();
+    try { checkRuns = await fetchJson("api/check-runs"); } catch (e) { noteBox("check-fail", "점검 기록을 받지 못했습니다: " + e.message); return; }
+    // the latest run only (the one going, while a check runs)
+    const id = checkRun && checkRuns.some((r) => r.id === checkRun.id) ? checkRun.id : checkRuns[0]?.id;
     checkRun = id ? await fetchJson(`api/check-runs/${encodeURIComponent(id)}`) : null;
     renderCheckIssues();
   }
-  $("check-run").onchange = () => loadCheckRun($("check-run").value);
   function renderCheckIssues() {
     const run = checkRun;
     const shows = [["open", "열린 문제"], ["new", "새로 생긴 것"], ["ignored", "숨긴 것"]];
@@ -1968,13 +1975,23 @@
       (checkFilter.show === "ignored" ? i.ignored : !i.ignored && (checkFilter.show !== "new" || i.new)));
     $("check-issues").innerHTML = shown.length ? shown.map((it) => {
       const where = it.mode === "acting" ? `${it.t.toFixed(1)}초` : it.motion ? `${motionLabel(it.motion)}${it.frame != null ? ` · ${it.frame}프레임` : ""}` : "";
-      return `<div class="check-issue${it.ignored ? " ignored" : ""}" data-id="${esc(it.id)}">` +
-        (it.image ? `<img src="check-runs/${esc(run.id)}/${esc(it.image)}" alt="" loading="lazy">` : "") +
-        `<div class="tags">${it.new ? `<span class="new">새로 생김</span>` : ""}<span>${esc(CHECK_GROUPS[it.group])}</span>` +
+      // the part at fault: parts and the arm check one item (the target); a motion or an acting, a combination: its items
+      const one = (it.group === "parts" || it.group === "arm") && it.target.includes("/");
+      const parts = one ? [it.target.split("/")] : selectedItems(it.selection || {}).filter(([s]) => s !== "base");
+      const thumbs = parts.map(([s, i]) => {
+        const src = THUMBS[`${s}/${i}`];
+        return src ? `<img src="${esc(src)}" alt="" title="${esc(itemName(s, i))}" loading="lazy">` : "";
+      }).join("");
+      const name = one ? itemName(...it.target.split("/")) : it.target;
+      return `<div class="check-issue${it.ignored ? " ignored" : ""}${one ? "" : " combo"}" data-id="${esc(it.id)}">` +
+        `<div class="part">${thumbs || `<div class="none">미리보기 없음</div>`}</div>` +
+        `<div class="what"><div class="tags">${it.new ? `<span class="new">새로 생김</span>` : ""}<span>${esc(CHECK_GROUPS[it.group])}</span>` +
         `<span>${esc(ALL_KINDS[it.kind] || it.kind)}</span></div>` +
-        `<div><b>${esc(it.target)}</b></div><div>${esc(it.message)}</div><div class="where">${esc(where)}</div>` +
+        `<div><b>${esc(name)}</b></div><div>${esc(it.message)}</div><div class="where">${esc(where)}</div>` +
         `<div class="acts">${it.selection ? `<button type="button" class="open">열기</button>` : ""}` +
-        `<button type="button" class="dismiss">${it.ignored ? "다시 보이기" : "문제 아님 (숨기기)"}</button></div></div>`;
+        `<button type="button" class="dismiss">${it.ignored ? "다시 보이기" : "문제 아님 (숨기기)"}</button></div></div>` +
+        (it.image ? `<a class="shot" href="check-runs/${esc(run.id)}/${esc(it.image)}" target="_blank" title="크게 보기">` +
+          `<img src="check-runs/${esc(run.id)}/${esc(it.image)}" alt="" loading="lazy"></a>` : "") + `</div>`;
     }).join("") : `<p class="note">${checkFilter.show === "ignored" ? "숨긴 문제가 없습니다" : "문제가 없습니다"}</p>`;
     $("check-issues").querySelectorAll(".check-issue").forEach((card) => {
       const it = run.issues.find((i) => i.id === card.dataset.id);
@@ -2004,34 +2021,53 @@
       return;
     }
     setMode("motion");
-    if (it.motion) await seekMotion(it.motion, it.frame || 0);
+    if (!it.motion) return;
+    // the check made its motions in a store of its own: the studio's may not have this combination's yet. Its one
+    // motion made here first (the others stay to 모두 생성), then played stopped at the frame found
+    for (let k = 0; k < 100 && rigCtx.sel !== selection; k++) await new Promise((r) => setTimeout(r, 100));  // (its state)
+    if (!rigCtx.ready?.(it.motion) && rigCtx.faceOk) {
+      toast("문제 모션을 생성합니다…");
+      await startJob({ motions: [it.motion] });
+      const going = () => rigJob && (rigJob.state === "queued" || rigJob.state === "running");
+      while (going()) await new Promise((r) => setTimeout(r, 500));
+      for (let k = 0; k < 40 && !rigCtx.ready?.(it.motion); k++) await new Promise((r) => setTimeout(r, 250));
+      if (mode !== "motion") return;  // (moved on meanwhile)
+    }
+    await seekMotion(it.motion, it.frame || 0);
   }
-  $("btn-check-all").onclick = async () => {
-    const groups = [...document.querySelectorAll(".check-group:checked")].map((b) => b.value);
-    if (!groups.length) { toast("점검할 것을 고르세요"); return; }
-    const btn = $("btn-check-all");
+  // a check-all job followed to its end: the bar item by item (the job's "fraction"), the last lines it logged, each
+  // group's issues shown as it is done. Started here, or found going when the tab is opened (a page opened again).
+  let checkFollowing = null;
+  async function followCheck(jobId) {
+    if (checkFollowing === jobId) return;
+    checkFollowing = jobId;
+    const btn = $("btn-check-all"), box = $("check-progress");
     btn.disabled = true;
-    const box = $("check-progress");
     box.hidden = false; box.classList.remove("failed");
     noteBox("check-fail", "");
     try {
-      const job = await fetchJson("api/check-runs", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                     body: JSON.stringify({ groups, quick: $("check-quick").checked }) });
-      let shownGroups = -1;
+      let shownGroups = -1, logged = null;
       for (;;) {
-        const now = await fetchJson(`api/jobs/${job.id}`);
+        const now = await fetchJson(`api/jobs/${jobId}`);
         if (now.run && now.done !== shownGroups && mode === "check") {  // a group done: its issues shown already
           shownGroups = now.done;
           checkRun = { id: now.run };
           renderCheckTab();
         }
-        const pct = now.total ? Math.round((now.done / now.total) * 100) : 0;
-        $("check-bar").style.width = pct + "%";
+        const share = now.fraction ?? (now.total ? now.done / now.total : 0);
+        $("check-bar").style.width = (now.state === "done" ? 100 : Math.round(share * 100)) + "%";
         $("check-msg").textContent = { queued: "대기 중(다른 작업 뒤)", running: "점검 중", done: "완료", failed: "실패" }[now.state] +
-          ` · ${now.message}`;
+          (now.state === "running" ? ` ${Math.round(share * 100)}%` : "") + ` · ${now.message}`;
+        const lines = now.log || [];
+        if (lines.at(-1) !== logged) {  // the newest at the bottom, scrolled to it (the server keeps the last 200)
+          logged = lines.at(-1);
+          const log = $("check-log");
+          log.textContent = lines.slice(-40).join("\n");
+          log.scrollTop = log.scrollHeight;
+        }
         if (now.state === "done") { checkRun = { id: now.result.run }; break; }
         if (now.state === "failed") { box.classList.add("failed"); throw new Error(now.message); }
-        await new Promise((r) => setTimeout(r, 2000));
+        await new Promise((r) => setTimeout(r, 1500));
       }
       checkFilter = { group: null, show: "open" };
       if (mode === "check") await renderCheckTab();
@@ -2039,7 +2075,23 @@
       window.studioCheckAllDone = (window.studioCheckAllDone || 0) + 1;  // tests/viewer_check_all.js
     } catch (e) {
       noteBox("check-fail", "점검하지 못했습니다: " + e.message);
-    } finally { btn.disabled = false; }
+    } finally { btn.disabled = false; checkFollowing = null; }
+  }
+  async function followGoingCheck() {  // a check-all this server is running: followed as if started here
+    if (checkFollowing) return;
+    let listed;
+    try { listed = await fetchJson("api/jobs"); } catch { return; }
+    const going = listed.find((j) => j.action === "checkall" && (j.state === "queued" || j.state === "running"));
+    if (going) followCheck(going.id);
+  }
+  $("btn-check-all").onclick = async () => {
+    const groups = [...document.querySelectorAll(".check-group:checked")].map((b) => b.value);
+    if (!groups.length) { toast("점검할 것을 고르세요"); return; }
+    try {
+      const job = await fetchJson("api/check-runs", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                     body: JSON.stringify({ groups, quick: $("check-quick").checked }) });
+      followCheck(job.id);
+    } catch (e) { noteBox("check-fail", "점검하지 못했습니다: " + e.message); }
   };
 
   // ---------------------------------------------------------------- 액팅: a script acted on the spot

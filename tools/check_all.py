@@ -37,7 +37,8 @@ SAMPLES = ROOT / "catalog" / "acting_samples.json"
 GROUPS = {"parts": "파츠", "arm": "몸 앞 팔", "motions": "모션", "acting": "액팅"}
 QUICK_PARTS = ["top/top005", "top/top011", "top/top013", "top/top021", "top/top025", "top/top029", "top/top034",
                "setup/setup011", "setup/setup018", "setup/setup019", "setup/setup033"]
-QUICK_SCRIPTS = 3
+CHECKED_SAMPLE = "all"  # the full check's acting: 전체 감정 보기, every emotion tag in one script
+QUICK_SCRIPTS = 3  # the quick check's: the first short samples (전체 감정 보기 alone takes a quarter of an hour)
 ACTING_FACES = ("basic", "coat", "varsity", "sailor")  # a combination of each face (인상 1-4)
 PART_LABELS = {"drag": "팔 모션에서 어긋난 픽셀", "poke": "다리 벌릴 때 옷 밖으로 나온 다리", "arm_sliver": "팔에 딸려 가는 가는 조각",
                "left_sliver": "몸통에 남는 가는 조각", "cut_line": "길이 방향으로 잘린 선", "arm_hem": "팔을 따라가는 하의·손 아래 조각",
@@ -240,16 +241,19 @@ def run_motions(run, quick, workers, progress):
     return len(todo)
 
 
-def checked_samples():
-    """The acting samples the check acts: those made to look at the acting rules; not a group's (드라마·연극 대본, to
-    watch in the 액팅 tab: every one of them x each face made the whole check an hour longer)."""
-    return [s for s in json.loads(SAMPLES.read_text())["samples"] if not s.get("group")]
+def checked_samples(quick=False):
+    """The acting samples the check acts: 전체 감정 보기 only, every emotion tag in one script (all 13 short samples x
+    each face took 30 of the check's 42 minutes); the quick check, the first short ones. The rest (and the 드라마·연극
+    대본) are to watch in the 액팅 tab."""
+    samples = json.loads(SAMPLES.read_text())["samples"]
+    if quick:
+        return [s for s in samples if not s.get("group") and s["id"] != CHECKED_SAMPLE][:QUICK_SCRIPTS]
+    return [s for s in samples if s["id"] == CHECKED_SAMPLE]
 
 
 def run_acting(run, quick, workers, progress):
     catalog_rig = _store()
-    samples = checked_samples()
-    samples = samples[:QUICK_SCRIPTS] if quick else samples
+    samples = checked_samples(quick)
     faces = [c for c in combos() if c["id"] in (ACTING_FACES[:1] if quick else ACTING_FACES)]
     _make(faces, list(catalog_rig.LIVE_REFERENCE) + ["idle"], progress, "액팅")
     todo = [(combo, sample) for combo in faces for sample in samples]
@@ -290,7 +294,7 @@ def main():
 
         def progress(done, total, message, n=n):
             line = {"done": n, "total": len(order), "message": f"[{GROUPS[order[n]]} {done}/{total}] {message}",
-                    "run": run.id}
+                    "run": run.id, "part": round(done / total, 4) if total else 0}  # (how far into this group)
             print(json.dumps(line, ensure_ascii=False) if args.progress_json else line["message"], flush=True)
         checked = {"parts": lambda: run_parts(run, args.quick, args.workers, progress),
                    "arm": lambda: run_arm(run, args.quick, args.workers, progress),

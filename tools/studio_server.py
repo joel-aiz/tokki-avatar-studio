@@ -18,6 +18,7 @@ API (JSON)
                               delete never races a generation on the manifest
   GET  /api/jobs              recent jobs
   GET  /api/jobs/<id>         {"state": queued|running|done|failed, "done", "total", "message", "log", "failures"}
+                              (+ "fraction" for a check-all job: the run's share done, into the group going)
   GET  /api/sets              {"sets": [...]}: the saved sets (sets/<id>.json), oldest first
   PUT  /api/sets/<id>         {"name", "createdAt", "catalogVersion", "selection"} -> written to sets/<id>.json
   DELETE /api/sets/<id>       -> {"deleted": bool}
@@ -523,6 +524,8 @@ def run_check_all(job, progress):
             result = msg["result"]
         else:
             job["run"] = msg.get("run")
+            # the whole run's share done: the groups done, and how far into the one going (the bar moves item by item)
+            job["fraction"] = (msg["done"] + msg.get("part", 0)) / msg["total"] if msg["total"] else 0
             progress(msg["done"], msg["total"], msg["message"])
     err = proc.stderr.read()
     if proc.wait() != 0 or result is None:

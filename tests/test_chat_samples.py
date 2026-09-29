@@ -34,7 +34,9 @@ def test_the_script_samples_are_acted_whole():
         assert len(perf.lines) == len(s["lines"]), s["id"]
     import check_all
     checked = {s["id"] for s in check_all.checked_samples()}
-    assert not checked & {s["id"] for s in scripts} and {"greeting", "all"} <= checked
+    assert not checked & {s["id"] for s in scripts} and checked == {"all"}  # 전체 감정 보기 only
+    quick = {s["id"] for s in check_all.checked_samples(quick=True)}
+    assert len(quick) == 3 and not quick & ({s["id"] for s in scripts} | {"all"})  # short ones: the quick check stays quick
 
 
 def test_the_comparison_messages_each_say_what_to_expect():
