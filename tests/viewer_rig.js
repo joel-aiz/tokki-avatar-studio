@@ -1,0 +1,61 @@
+// Open the studio's 리깅 tab and put a pose together by hand: drag the gaze joystick, pick shapes, turn on a mark
+// and a posture, then play it. Each step waits for the pose it asked for and times it.
+// usage: node tests/viewer_rig.js <viewer url> <selection json> [screenshot dir]
+const puppeteer = require('../tools/node_modules/puppeteer-core');
+
+(async () => {
+  const [url, selection, shots] = process.argv.slice(2);
+  const hash = Buffer.from(selection).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const browser = await puppeteer.launch({
+    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
+  const steps = [];
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
+    const ready = () => page.evaluate(() => window.studioRigReady || 0);
+    // a step: do it, then wait until a pose newer than the one before is shown
+    const step = async (name, act, { play = false } = {}) => {
+      const before = await ready(), t0 = Date.now();
+      await act();
+      await page.waitForFunction((n) => (window.studioRigReady || 0) > n, { timeout: 600000 }, before);
+      if (play) await new Promise((r) => setTimeout(r, 900));  // into the pose
+      const status = await page.$eval('#rig-status', (e) => e.textContent);
+      const summary = await page.$$eval('#rig-summary span', (s) => s.map((x) => x.textContent.replace('×', '').trim()));
+      steps.push({ name, ms: Date.now() - t0, status, summary });
+      if (shots) await page.screenshot({ path: `${shots}/rig_${steps.length}_${name}.png` });
+    };
+    await step('open', () => page.click('#modes button[data-mode="rig"]'));
+    // the gaze joystick dragged up and to the right, in small moves as a hand would
+    await step('gaze', async () => {
+      const pad = await page.$('#joy-look');
+      const b = await pad.boundingBox();
+      const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      for (let i = 1; i <= 10; i++) await page.mouse.move(cx + 6 * i, cy - 5 * i);
+      await page.mouse.up();
+    });
+    await step('eyes', async () => {
+      await page.click('#rig-nav button[data-tab="eyes"]');
+      await page.click('#rig-pane [data-tile="eyes:5"]');  // 일자
+    });
+    await step('mouth', async () => {
+      await page.click('#rig-nav button[data-tab="mouth"]');
+      await page.click('#rig-pane [data-tile="mouth:5"]');  // 일자
+    });
+    await step('bulb', async () => {
+      await page.click('#rig-nav button[data-tab="marks"]');
+      await page.click('#rig-pane [data-tile="bulb"]');
+    }, { play: true });
+    await step('arms', async () => {
+      await page.click('#rig-nav button[data-tab="arms"]');
+      await page.click('#rig-pane [data-tile="arm:3"]');  // 가슴에 손 (and the heart)
+    });
+    await step('play', () => page.click('#btn-rig-play'), { play: true });
+    await step('reset', () => page.click('#btn-rig-reset'));
+    process.stdout.write(JSON.stringify({ steps }));
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => { console.error(e); process.exit(1); });

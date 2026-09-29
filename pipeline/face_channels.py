@@ -53,6 +53,7 @@ CHANNELS = [
     Channel("lid_angry", "눈꺼풀 화남", "눈"),
     Channel("lid_sad", "눈꺼풀 슬픔", "눈"),
     Channel("lid_sulky", "눈꺼풀 시무룩", "눈"),
+    Channel("lid_flat", "눈꺼풀 일자", "눈"),  # half down with a straight edge (unamused: "flat")
     Channel("eyes_wide", "눈 크게", "눈"),
     Channel("pupil_size", "눈동자 크기", "눈", -1, 1),
     Channel("teary", "촉촉한 눈", "눈"),
@@ -71,6 +72,7 @@ CHANNELS = [
     Channel("mouth_i", "입 이", "입"),
     Channel("mouth_u", "입 우", "입"),
     Channel("press_lips", "입 꾹 다물기", "입"),
+    Channel("mouth_flat", "일자 입", "입"),  # a straight line (unamused: "flat")
     Channel("smile", "미소", "입"),
     Channel("smile_L", "미소 왼쪽", "입"),
     Channel("smile_R", "미소 오른쪽", "입"),
@@ -94,10 +96,10 @@ BY_NAME = {c.name: c for c in CHANNELS}
 MOUTH_TARGETS = {"mouth_open": "open", "mouth_oh": "oh", "mouth_e": "e", "mouth_o": "o", "smile": "smile",
                  "smile_L": "smile_L", "smile_R": "smile_R",
                  "frown": "frown", "mouth_sad": "sad", "smirk": "smirk", "grimace": "grimace", "pout": "bored",
-                 "mouth_i": "i", "mouth_u": "u", "press_lips": "press"}
+                 "mouth_i": "i", "mouth_u": "u", "press_lips": "press", "mouth_flat": "flat"}
 # mouth shapes (auto_rig.MOUTH_SHAPES) that stay shut: the drawn upper teeth hide (motions.fade_out); a
 # face's crying mouth is a frown over drawn teeth (and opens on faces without them, which have none to hide)
-SHUT_SHAPES = {"frown", "sad", "smirk", "bored", "o", "cry", "press"}
+SHUT_SHAPES = {"frown", "sad", "smirk", "bored", "o", "cry", "press", "flat"}
 SPOKEN = {"mouth_open", "mouth_oh", "mouth_e", "mouth_i", "mouth_u"}  # speech: first in the mouth (the small "o"
 # is a face's: curious, not a syllable)
 OPEN_SHAPES = {"open", "oh", "e", "o", "smile", "smile_L", "smile_R", "grimace", "yawn", "scream", "wobble", "i", "u"}
@@ -134,7 +136,7 @@ def region_of(name):
     if name in ("cheek_raise", "blush", "flush_red"):
         return "cheeks"
     return "eyes"
-LID_TARGETS = {"lid_heavy": "heavy", "lid_angry": "angry", "lid_sad": "sad", "lid_sulky": "sulky"}
+LID_TARGETS = {"lid_heavy": "heavy", "lid_angry": "angry", "lid_sad": "sad", "lid_sulky": "sulky", "lid_flat": "flat"}
 BROW_TARGETS = {"brow_raise": "raise", "brow_low": "low", "brow_angry": "angry", "brow_sad": "sad",
                 "brow_quirk": "quirk", "brow_raise_L": "raise_L", "brow_raise_R": "raise_R"}
 

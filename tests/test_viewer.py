@@ -110,6 +110,20 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
     assert shown["now"] >= 1 and "초" in shown["label"]
 
 
+def test_the_rig_tab_puts_a_pose_together(server, tmp_path):
+    """리깅: the gaze joystick dragged, shape tiles, a mark, a posture with the heart, then played; each shows (a held
+    pose while the controls move, a play for a mark and for ▶ 재생), and 초기화 takes it all back."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig.js"), server, json.dumps(SELECTIONS["face2"]),
+                          str(tmp_path)], check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    steps = {s["name"]: s for s in json.loads(out)["steps"]}
+    assert "멈춘 포즈" in steps["gaze"]["status"] and steps["gaze"]["summary"][0].startswith("시선")
+    assert {"눈꺼풀 일자 1", "일자 입 1"} <= set(steps["mouth"]["summary"])
+    assert "재생" in steps["bulb"]["status"] and "전구" in steps["bulb"]["summary"]
+    assert {"오른팔 0° / 140°", "손 위 하트"} <= set(steps["arms"]["summary"])
+    assert "재생" in steps["play"]["status"]
+    assert steps["reset"]["summary"] == ["쉬는 얼굴 (아무것도 켜지 않음)"]
+
+
 def test_the_acting_tab_tries_another_face(server, tmp_path):
     """얼굴: 인상 3 in place of the avatar's face (인상 2 here), the rest and the coloring as they are; a face not
     made yet is made for the acting first."""

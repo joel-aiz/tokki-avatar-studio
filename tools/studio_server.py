@@ -49,6 +49,10 @@ API (JSON)
                               while the other listens: {"me": {"lottie", "missing"}, "other": {...}, "duration",
                               "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}; messages classified
                               by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules
+  GET  /api/rig/options       what the 리깅 tab offers (rig_pose.options): channels, feelings, marks, effects, gestures
+  POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "heart", "gesture",
+                              "mode": "play" | "hold"} -> {"lottie", "missing", "frames", "made"}: a pose put
+                              together by hand, played from rest into it and back (or held), on the avatar (rig_pose)
   POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
                               (static look + talk) and rigged for the chat, back when ready (the 채팅방 tab on entering)
 """
@@ -237,6 +241,53 @@ def perform(body):
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
             "beats": [vars(b) for b in perf.beats], "lines": perf.lines,
             "emotions": acting.LABELS}
+
+
+def ensure_arm_fragments(catalog, selection):
+    """The live acting rigs an item only when a stored motion moved it (catalog_rig.LIVE_REFERENCE): a held item made
+    with the talk alone stays still, and would not go while the arms move. The think (the arm in front, the held items
+    going) made for the items that have not had it, as a job in the queue."""
+    manifest = catalog_rig.load_manifest()
+    if "previousFormat" in manifest:
+        return []
+    shared = catalog_rig.shared_rigs(catalog)
+    todo = []
+    for slot, item in catalog.selected_items(selection):
+        src = catalog_rig.rig_source(shared, slot, item)
+        if "think" not in manifest["items"].get("/".join(src), {}).get("motions", {}) and src not in todo:
+            todo.append(src)
+    if todo:
+        job = new_job(todo, ["think"], False, "리깅 탭 준비: 팔 조각")
+        deadline = time.time() + FACE_WAIT
+        while job["state"] in ("queued", "running") and time.time() < deadline:
+            time.sleep(0.2)
+    return todo
+
+
+def rig_pose_play(body):
+    """POST /api/rig: {"lottie", "missing", "frames", "made"} of a pose put together in the 리깅 tab (rig_pose), on the
+    selection's avatar (the items it needs made first: ensure_items, ensure_arm_fragments)."""
+    import rig_pose
+    selection = body.get("selection") if isinstance(body, dict) else None
+    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
+                                                  for k, v in selection.items()):
+        raise ValueError("selection must be {slot: item id or null}")
+    req = rig_pose.clean(body)
+    catalog = Catalog()
+    made = ensure_items(catalog, [selection], "리깅 탭 준비") + ensure_arm_fragments(catalog, selection)
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        rigs, geo = acting_state["rigs"], None
+        face = selection.get(catalog_rig.FACE_SLOT)
+        if face:  # the arms' geometry (the hand's heart follows the hand): any face's rig has the body's
+            src = catalog_rig.rig_source(catalog_rig.shared_rigs(catalog), catalog_rig.FACE_SLOT, face)
+            if src not in rigs:
+                rigs[src] = catalog_rig.item_rig(catalog, *src, acting_state["head_box"])
+            geo = rigs[src][1].geometry["arms"]["R"]
+        motion = rig_pose.pose_motion(req, geo)
+        lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"], rigs)
+    return {"lottie": lottie, "missing": missing, "frames": motion.frames, "made": ["/".join(s) for s in made]}
 
 
 def write_lines(body):
@@ -696,6 +747,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"sets": list_sets()})
         if path == "/api/motion-types":
             return self.send_json(motion_types_info())
+        if path == "/api/rig/options":
+            import rig_pose
+            return self.send_json(rig_pose.options())
         if path == "/api/check-runs":
             return self.send_json(check_runs())
         if path.startswith("/api/check-runs/"):
@@ -707,7 +761,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/api/jobs", "/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare",
-                             "/api/checks", "/api/check-runs"):
+                             "/api/checks", "/api/check-runs", "/api/rig"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
@@ -730,11 +784,11 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
             return self.send_json(summary(new_job([], None, False, label, "check", check)), HTTPStatus.ACCEPTED)
-        if self.path in ("/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare"):
+        if self.path in ("/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare", "/api/rig"):
             import dialogue_writer
             try:
                 act = {"/api/acting": perform, "/api/acting/write": write_lines, "/api/chat": chat,
-                       "/api/chat/prepare": prepare_chat}[self.path]
+                       "/api/chat/prepare": prepare_chat, "/api/rig": rig_pose_play}[self.path]
                 return self.send_json(act(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)

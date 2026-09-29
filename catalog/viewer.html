@@ -312,6 +312,48 @@
   .need-note .danger { border-color: var(--danger); }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; }
   .toast.show { opacity: 1; }
+
+  /* 리깅: a pose put together by hand */
+  .rig-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .rig-bar .spacer { flex: 1; }
+  .rig-summary { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; margin: 10px 0; }
+  .rig-summary span { background: var(--accent-soft); border-radius: 99px; padding: 2px 4px 2px 10px; font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
+  .rig-summary button { border: 0; background: none; padding: 0 6px; color: var(--muted); }
+  .rig-summary .empty { background: none; color: var(--muted); padding: 2px 0; }
+  .rig-main { display: grid; grid-template-columns: 108px 1fr; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; min-height: 420px; }
+  .rig-nav { display: flex; flex-direction: column; gap: 2px; }
+  .rig-nav button { text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 8px; color: var(--muted); font-weight: 600; }
+  .rig-nav button[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); }
+  .rig-nav button i { font-style: normal; color: var(--accent); margin-left: 4px; }
+  .rig-pane { min-width: 0; }
+  .rig-pane h3 { margin: 2px 0 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .rig-pane h3:not(:first-child) { margin-top: 18px; }
+  .rig-row { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+  .rig-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
+  .rig-tiles button { height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: var(--chip); border: 2px solid transparent; border-radius: 12px; font-size: 11.5px; color: var(--muted); padding: 4px; }
+  .rig-tiles button b { font-size: 19px; color: var(--fg); font-weight: 500; line-height: 1.1; white-space: nowrap; }
+  .rig-tiles button[aria-pressed="true"] { border-color: var(--accent); background: var(--panel); color: var(--fg); }
+  .rig-sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 20px; }
+  .rig-slider { display: grid; grid-template-columns: 1fr 34px; align-items: center; gap: 2px 8px; font-size: 12px; }
+  .rig-slider label { grid-column: 1 / -1; color: var(--muted); display: flex; justify-content: space-between; }
+  .rig-slider label b { color: var(--fg); font-weight: 600; }
+  .rig-slider input { width: 100%; accent-color: var(--accent); }
+  .rig-slider output { font-variant-numeric: tabular-nums; color: var(--muted); text-align: right; }
+  .rig-slider.on output { color: var(--accent); font-weight: 600; }
+  .rig-pane details { margin-top: 14px; }
+  .rig-pane details .rig-sliders { margin-top: 10px; }
+  /* a joystick: drag the knob; it stays where it is let go; a double click centers it */
+  .joy { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .joy-pad { position: relative; width: 168px; height: 168px; border-radius: 50%; background: var(--chip); border: 1px solid var(--line); touch-action: none; cursor: grab; }
+  .joy-pad::before, .joy-pad::after { content: ""; position: absolute; background: var(--line); }
+  .joy-pad::before { left: 50%; top: 10px; bottom: 10px; width: 1px; }
+  .joy-pad::after { top: 50%; left: 10px; right: 10px; height: 1px; }
+  .joy-knob { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.25); left: 50%; top: 50%; z-index: 1; }
+  .joy-pad.drag { cursor: grabbing; }
+  .joy-pad span { position: absolute; font-size: 10.5px; color: var(--muted); }
+  .rig-side { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .rig-side h4 { margin: 0 0 6px; font-size: 12.5px; }
+  @media (max-width: 760px) { .rig-main { grid-template-columns: 1fr; } .rig-nav { flex-direction: row; flex-wrap: wrap; } .rig-side { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -322,6 +364,7 @@
     <button type="button" data-mode="edit" aria-pressed="true">편집</button>
     <button type="button" data-mode="motion" aria-pressed="false">모션</button>
     <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
+    <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
     <button type="button" data-mode="chat" aria-pressed="false">채팅방</button>
     <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
     <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
@@ -451,6 +494,24 @@
       <div class="checks" id="acting-check" hidden></div>
       <div class="caption" id="acting-caption" hidden><span class="who"></span><span class="said"></span><span class="come"></span></div>
       <ol class="beats" id="acting-beats"></ol>
+    </div>
+
+    <div class="panel" id="panel-rig" hidden>
+      <div class="warn" id="rig-offline" hidden>리깅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <div class="row rig-bar">
+        <button type="button" class="primary" id="btn-rig-play" title="쉬는 얼굴에서 포즈로 들어갔다 돌아오는 2초를 재생합니다">▶ 재생</button>
+        <button type="button" id="btn-rig-hold" title="포즈에 멈춰 봅니다(조작하는 동안은 저절로)">멈춘 포즈</button>
+        <button type="button" id="btn-rig-reset">초기화</button>
+        <span class="spacer"></span>
+        <span class="note" id="rig-status" style="margin:0"></span>
+      </div>
+      <div class="rig-summary" id="rig-summary"></div>
+      <div class="rig-main">
+        <nav class="rig-nav" id="rig-nav"></nav>
+        <div class="rig-pane" id="rig-pane"></div>
+      </div>
+      <div class="note info">조작하면 바로 그 포즈에 멈춰 보여 줍니다. <b>▶ 재생</b>은 쉬는 얼굴 → 포즈 → 쉬는 얼굴로 움직이고, 기호·효과·몸짓은
+        켜는 순간 재생됩니다. 얼굴은 편집 탭의 지금 아바타입니다. 처음 한 번은 리깅과 팔 조각을 준비하느라 오래 걸립니다.</div>
     </div>
 
     <div class="panel" id="panel-chat" hidden>
@@ -965,6 +1026,7 @@
   function renderPreview() {
     if (mode === "motion") { renderMotion(); return; }
     if (mode === "acting") { renderActing(); return; }
+    if (mode === "rig") { renderRig(); return; }
     if (mode === "chat") { renderChat(); return; }
     const r = drawAvatar($("frame"), selection, { animate: motion, emoji: showEmoji });
     showPartMotions(r);  // the items that move on their own play (async, once their fragments load)
@@ -2333,6 +2395,312 @@
     $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
   }
 
+  // ---------------------------------------------------------------- 리깅: a pose put together by hand
+  // (POST api/rig: pipeline/rig_pose.py makes it one motion, the server stacks it on the avatar like the acting). Every
+  // change shows the pose held still at once (a held pose takes a few ms once rigged); ▶ 재생 plays rest → pose →
+  // rest; turning on a mark, an effect or a gesture plays it
+  const RIG_TABS = [["look", "시선·머리"], ["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["face", "얼굴·효과"],
+                    ["marks", "머리 위 기호"], ["arms", "팔·손"], ["body", "몸짓"], ["feel", "감정"]];
+  // shape tiles: [label, glyph, channels]; a tile sets its group's channels (the others of the group back to 0)
+  const RIG_GROUPS = {
+    eyes: { keys: ["eyes_wide", "eye_smile", "lid_heavy", "lid_flat", "lid_angry", "lid_sad", "lid_sulky", "wink", "blink",
+                   "blink_L", "blink_R", "squint_L", "squint_R"],
+            tiles: [["기본", "● ●", {}], ["크게", "◉ ◉", { eyes_wide: 1 }], ["눈웃음", "◡ ◡", { eye_smile: 0.4 }],
+                    ["웃는 눈", "^ ^", { eye_smile: 1 }], ["가늘게", "◒ ◒", { lid_heavy: 0.5 }], ["일자", "— —", { lid_flat: 1 }],
+                    ["화난 눈", "◣ ◢", { lid_angry: 1 }], ["슬픈 눈", "◢ ◣", { lid_sad: 1 }], ["시무룩", "◓ ◓", { lid_sulky: 1 }],
+                    ["윙크", "● ^", { wink: 1 }], ["감은 눈", "– –", { blink: 1 }]] },
+    brows: { keys: ["brow_raise", "brow_low", "brow_angry", "brow_sad", "brow_quirk", "brow_raise_L", "brow_raise_R"],
+             tiles: [["기본", "⁻ ⁻", {}], ["올림", "⌒ ⌒", { brow_raise: 1 }], ["내림", "_ _", { brow_low: 1 }],
+                     ["화남", "╲ ╱", { brow_angry: 1 }], ["걱정", "╱ ╲", { brow_sad: 1 }], ["한쪽", "_ ⌒", { brow_quirk: 1 }]] },
+    mouth: { keys: ["mouth_open", "mouth_oh", "mouth_e", "mouth_o", "mouth_i", "mouth_u", "press_lips", "mouth_flat", "smile",
+                    "smile_L", "smile_R", "frown", "mouth_sad", "smirk", "grimace", "pout", "tongue_out"],
+             tiles: [["기본", "‿", {}], ["미소", "◡", { smile: 0.5 }], ["활짝", "D", { smile: 1 }], ["아", "○", { mouth_open: 0.8 }],
+                     ["작은 o", "o", { mouth_o: 1 }], ["일자", "—", { mouth_flat: 1 }], ["꾹", "‒", { press_lips: 1 }],
+                     ["∩", "∩", { frown: 1 }], ["삐죽", "ε", { pout: 1 }], ["한쪽 입꼬리", "‿ˊ", { smirk: 1 }],
+                     ["이 드러냄", "▭", { grimace: 1 }], ["메롱", "ᵔpᵔ", { tongue_out: 1 }]] },
+  };
+  const RIG_ARMS = [["내림", "🙂", { L: [0, 0], R: [0, 0] }, false, null], ["손 흔들기", "👋", { L: [0, 0], R: [0, 0] }, false, "wave"],
+                    ["턱 괴기", "🤔", { L: [0, 0], R: [0, 160] }, false, null], ["가슴에 손", "🫶", { L: [0, 0], R: [0, 140] }, true, null],
+                    ["한 손 들기", "🙋", { L: [0, 0], R: [4, -110] }, false, null], ["만세", "🙌", { L: [4, 120], R: [4, -120] }, false, null]];
+  const RIG_GLYPH = { exclaim: "!", question: "?", anger: "✳", zzz: "zZ", swirl: "◎", thought: "☁", bulb: "💡",
+                      sorry_drop: "💧", sweat: "💦", sigh: "〰", heartbeat: "💗", stars: "✦", wink_star: "★",
+                      heart_eyes: "♥ ♥", spiral_eyes: "@ @", welling: "≋", tears: "💧", dark_circles: "◡◡", fear_shade: "▓",
+                      drool: "∫", hop: "⤒", celebrate: "🎉", nod: "↕", shake: "↔", look_around: "👀", wave: "👋" };
+  const RIG_EYE_EFFECTS = ["heart_eyes", "spiral_eyes", "welling", "tears"];
+  const RIG_FACE_EFFECTS = ["fear_shade", "dark_circles", "drool"];
+  const rigEmpty = () => ({ face: {}, feel: {}, look: { x: 0, y: 0, head: 0.4 }, marks: [], effects: [],
+                            arms: { L: [0, 0], R: [0, 0] }, heart: false, gesture: null });
+  let rigOpts = null, rigState = rigEmpty(), rigTab = "look", rigShown = null, rigBusy = false, rigQueued = null, rigTimer = 0;
+  const rigChannel = (n) => rigOpts?.channels.find((c) => c.name === n);
+  const round2 = (v) => Math.round(v * 100) / 100;
+
+  function rigBody(mode) {
+    const face = Object.fromEntries(Object.entries(rigState.face).filter(([, v]) => Math.abs(v) > 0.001));
+    const feel = Object.fromEntries(Object.entries(rigState.feel).filter(([, v]) => v > 0.001));
+    return { selection: effectiveSelection(selection), face, feel, look: rigState.look, marks: rigState.marks,
+             effects: rigState.effects, arms: rigState.arms, heart: rigState.heart, gesture: rigState.gesture, mode };
+  }
+  function rigStatus(text) { $("rig-status").textContent = text || ""; }
+  // one request at a time; while one is out the latest wish waits (a play wins over a held pose)
+  function rigSend(mode) {
+    if (!SERVER) return;
+    if (rigBusy) { rigQueued = rigQueued === "play" ? "play" : mode; return; }
+    rigBusy = true;
+    const started = performance.now();
+    if (mode === "play") rigStatus("재생을 만드는 중…");
+    fetchJson("api/rig", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rigBody(mode)) })
+      .then((res) => {
+        if (mode !== "play" && rigQueued) return;  // already moved on: skip drawing it
+        if (!res.lottie) throw new Error("조각이 없는 아이템이 있습니다");
+        rigShow(res, mode);
+        const ms = Math.round(performance.now() - started);
+        rigStatus(mode === "play" ? `${(res.frames / res.lottie.fr).toFixed(1)}초 재생 · ${ms}ms 만에 만듦`
+                                  : `멈춘 포즈 · ${ms}ms` + (res.missing.length ? ` · 빠진 아이템 ${res.missing.length}개` : ""));
+        window.studioRigReady = (window.studioRigReady || 0) + 1;  // tests/viewer_rig.js
+      })
+      .catch((e) => rigStatus("만들지 못했습니다: " + e.message))
+      .finally(() => {
+        rigBusy = false;
+        const next = rigQueued; rigQueued = null;
+        if (next) rigSend(next);
+      });
+  }
+  const rigHold = () => { clearTimeout(rigTimer); rigTimer = setTimeout(() => rigSend("hold"), 30); };
+  // the new pose drawn over the old one, the old taken away once the new is up (no blank frame between)
+  function rigShow(res, mode) {
+    rigShown = { res, mode, selection: JSON.stringify(effectiveSelection(selection)) };
+    const frame = $("frame");
+    frame._active = 0; frame._sequence = false;
+    frame.style.background = resolveAvatar(selection).background || "#fff";
+    const old = [...frame.querySelectorAll(".layer")], oldAnims = frame._anims || [];
+    const holder = document.createElement("div");
+    holder.className = "layer";
+    frame.appendChild(holder);
+    const play = mode === "play";
+    const anim = lottie.loadAnimation({ container: holder, renderer: "svg", loop: play && $("loop").checked, autoplay: false,
+                                        animationData: res.lottie });
+    anim.addEventListener("DOMLoaded", () => {
+      oldAnims.forEach((a) => a.destroy()); old.forEach((el) => el.remove());
+      if (play) { rigPaused = false; anim.goToAndPlay(0, true); } else { rigPaused = true; anim.goToAndStop(res.lottie.op > 1 ? 1 : 0, true); }
+      $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
+    });
+    anim.setSpeed(Number($("speed").value));
+    frame._anims = [anim];
+    $("scrub").max = String(res.lottie.op - 1);
+    const show = () => {
+      $("scrub").value = String(Math.floor(anim.currentFrame));
+      $("frame-label").textContent = play ? `${Math.floor(anim.currentFrame)} / ${res.lottie.op}` : "멈춘 포즈";
+    };
+    anim.addEventListener("enterFrame", show);
+    anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
+    show();
+  }
+
+  // ---- controls
+  function rigSlider(name, label, { lo, hi, step = 0.01, value, onInput, fmt } = {}) {
+    const ch = rigChannel(name);
+    lo = lo ?? ch?.lo ?? 0; hi = hi ?? ch?.hi ?? 1;
+    const v = value ?? rigState.face[name] ?? 0;
+    const text = fmt ? fmt(v) : round2(v);
+    return `<div class="rig-slider${Math.abs(v) > 0.001 ? " on" : ""}" data-slider="${esc(name)}" title="두 번 누르면 0으로">
+      <label><b>${esc(label ?? ch?.label ?? name)}</b></label>
+      <input type="range" min="${lo}" max="${hi}" step="${step}" value="${v}"><output>${text}</output></div>`;
+  }
+  function rigTiles(items, pressed) {  // items: [key, glyph, label]
+    return `<div class="rig-tiles">${items.map(([k, g, label]) =>
+      `<button type="button" data-tile="${esc(k)}" aria-pressed="${pressed(k)}"><b>${esc(g)}</b>${esc(label)}</button>`).join("")}</div>`;
+  }
+  function rigJoy(id, label, x, y, hints) {
+    return `<div class="joy"><div class="joy-pad" id="${id}" title="끌어서 움직이고(방향키로도), 두 번 누르면 가운데로">
+      <span style="top:4px;left:50%;transform:translateX(-50%)">${hints[0]}</span><span style="bottom:4px;left:50%;transform:translateX(-50%)">${hints[1]}</span>
+      <span style="left:6px;top:50%;transform:translateY(-50%)">${hints[2]}</span><span style="right:6px;top:50%;transform:translateY(-50%)">${hints[3]}</span>
+      <div class="joy-knob" style="left:${50 + 40 * x}%;top:${50 + 40 * y}%"></div></div>${esc(label)}</div>`;
+  }
+  // a joystick: the knob follows the pointer inside the circle (x, y in -1..1); onMove at every move
+  function wireJoy(pad, onMove) {
+    const knob = pad.querySelector(".joy-knob");
+    const put = (x, y) => { knob.style.left = `${50 + 40 * x}%`; knob.style.top = `${50 + 40 * y}%`; onMove(round2(x), round2(y)); };
+    const at = (e) => {
+      const r = pad.getBoundingClientRect();
+      let x = (e.clientX - r.left - r.width / 2) / (r.width * 0.4), y = (e.clientY - r.top - r.height / 2) / (r.height * 0.4);
+      const d = Math.hypot(x, y);
+      if (d > 1) { x /= d; y /= d; }
+      put(x, y);
+    };
+    pad.onpointerdown = (e) => { pad.setPointerCapture(e.pointerId); pad.classList.add("drag"); at(e); };
+    pad.onpointermove = (e) => { if (pad.hasPointerCapture(e.pointerId)) at(e); };
+    pad.onpointerup = (e) => { pad.releasePointerCapture(e.pointerId); pad.classList.remove("drag"); };
+    pad.ondblclick = () => put(0, 0);
+    // the arrow keys nudge it (focus it first: a click, or Tab)
+    pad.tabIndex = 0;
+    pad.onkeydown = (e) => {
+      const step = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const cur = [(parseFloat(knob.style.left) - 50) / 40, (parseFloat(knob.style.top) - 50) / 40];
+      let [x, y] = [cur[0] + step[0], cur[1] + step[1]];
+      const d = Math.hypot(x, y);
+      if (d > 1) { x /= d; y /= d; }
+      put(x, y);
+    };
+  }
+  const tileOn = (group, face) => Object.entries(face).every(([k, v]) => Math.abs((rigState.face[k] || 0) - v) < 0.001) &&
+    RIG_GROUPS[group].keys.every((k) => k in face || !rigState.face[k]);
+  function rigGroupPane(group, title, extra = "") {
+    const g = RIG_GROUPS[group];
+    return `<h3>${title}</h3>${rigTiles(g.tiles.map(([label, glyph], i) => [`${group}:${i}`, glyph, label]),
+                                        (k) => tileOn(group, g.tiles[Number(k.split(":")[1])][2]))}
+      ${extra}
+      <details${g.keys.some((k) => rigState.face[k]) ? " open" : ""}><summary>세부 조정</summary>
+        <div class="rig-sliders">${g.keys.map((k) => rigSlider(k)).join("")}</div></details>`;
+  }
+  const toggles = (keys, list, labels) => rigTiles(keys.map((k) => [k, RIG_GLYPH[k] || "•", labels[k]]), (k) => list.includes(k));
+
+  function rigPaneHtml() {
+    const o = rigOpts, f = rigState.face;
+    switch (rigTab) {
+      case "look": return `<div class="rig-row">
+          ${rigJoy("joy-look", "시선 (눈동자)", rigState.look.x, rigState.look.y, ["위", "아래", "왼쪽", "오른쪽"])}
+          ${rigJoy("joy-head", "고개 (돌림·숙임)", f.head_turn || 0, f.head_pitch || 0, ["턱 듦", "숙임", "왼쪽", "오른쪽"])}
+          <div style="flex:1;min-width:200px">
+            ${rigSlider("look_head", "시선 따라 머리도", { lo: 0, hi: 1, value: rigState.look.head })}
+            ${rigSlider("head_tilt", "고개 기울임")}
+            ${rigSlider("pupil_size", "눈동자 크기")}
+            <div class="rig-bar" style="margin-top:8px"><button type="button" id="btn-rig-front">정면으로</button></div>
+          </div></div>
+        <h3>머리 동작</h3>${toggles(["nod", "shake", "look_around"], rigState.gesture ? [rigState.gesture] : [], o.gestures)}`;
+      case "eyes": return rigGroupPane("eyes", "눈 모양") + `<h3>눈 효과</h3>${toggles(RIG_EYE_EFFECTS, rigState.effects, o.effects)}
+        <div class="rig-sliders" style="margin-top:12px">${rigSlider("teary", "촉촉한 눈")}</div>`;
+      case "brows": return rigGroupPane("brows", "눈썹") + `<div class="note">눈썹이 그려진 얼굴(인상 2)은 그 눈썹이, 나머지 얼굴은 필요할 때 생기는 눈썹이 움직입니다.</div>`;
+      case "mouth": return rigGroupPane("mouth", "입 모양", `<div class="rig-sliders" style="margin-top:12px">${rigSlider("asym", "좌우 비대칭")}</div>`);
+      case "face": return `<h3>얼굴 색</h3><div class="rig-sliders">${["flush_red", "blush", "cheek_raise"].map((k) => rigSlider(k)).join("")}</div>
+        <h3>효과</h3>${toggles(RIG_FACE_EFFECTS, rigState.effects, o.effects)}`;
+      case "marks": return `<h3>머리 위 기호 (여러 개 켤 수 있음)</h3>${toggles(Object.keys(o.marks), rigState.marks, o.marks)}`;
+      case "arms": {
+        const side = (s, name) => {
+          const [lo, hi] = o.arms.fore[s];
+          const foreLabel = s === "R" ? "아래팔 (− 들기 · + 몸 앞으로 접기)" : "아래팔 (들기)";
+          return `<div><h4>${name}</h4>
+            ${rigSlider(`arm_${s}_up`, "위팔 벌림", { lo: 0, hi: o.arms.upperOut, step: 0.5, value: rigState.arms[s][0], fmt: (v) => `${v}°` })}
+            ${rigSlider(`arm_${s}_fore`, foreLabel, { lo, hi, step: 1, value: rigState.arms[s][1], fmt: (v) => `${v}°` })}</div>`;
+        };
+        return `<h3>자세</h3>${rigTiles(RIG_ARMS.map(([label, glyph], i) => [`arm:${i}`, glyph, label]), (k) => {
+            const [, , arms, heart, gesture] = RIG_ARMS[Number(k.split(":")[1])];
+            return JSON.stringify(arms) === JSON.stringify(rigState.arms) && heart === rigState.heart && gesture === rigState.gesture;
+          })}
+          <h3>팔 각도</h3><div class="rig-side">${side("L", "왼팔 (화면 왼쪽)")}${side("R", "오른팔 (화면 오른쪽)")}</div>
+          <h3>손 위 하트</h3>${rigTiles([["heart", "💗", "하트 켜기"]], () => rigState.heart)}
+          <div class="note">몸 앞으로 접는 팔은 오른팔만 됩니다(왼팔은 몸 앞 사본이 없어 몸 뒤로 가려져요). 손에 든 아이템은 팔이 움직이는 동안 사라집니다.</div>`;
+      }
+      case "body": return `<h3>몸짓 (하나씩, 켜면 재생)</h3>${toggles(Object.keys(o.gestures), rigState.gesture ? [rigState.gesture] : [], o.gestures)}
+        <div class="note">몸짓은 몸만 움직이고, 얼굴은 다른 탭에서 정한 그대로 둡니다.</div>`;
+      case "feel": {
+        const on = Object.keys(rigState.feel);
+        return `<h3>감정 (여러 개 섞기)</h3>${rigTiles(Object.entries(o.feelings).map(([k, label]) => [k, "", label]), (k) => on.includes(k))}
+          ${on.length ? `<h3>세기</h3><div class="rig-sliders">${on.map((k) => rigSlider(`feel:${k}`, o.feelings[k], { lo: 0, hi: 1, value: rigState.feel[k] })).join("")}</div>` : ""}
+          <div class="note">감정 모션의 얼굴을 섞은 뒤, 다른 탭의 조작이 그 위에 더해집니다(액팅과 같은 방식).</div>`;
+      }
+    }
+    return "";
+  }
+  function rigSetGroup(group, face) {
+    for (const k of RIG_GROUPS[group].keys) delete rigState.face[k];
+    Object.assign(rigState.face, face);
+  }
+  const toggleIn = (list, k) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
+  function renderRigPane() {
+    const pane = $("rig-pane");
+    pane.innerHTML = rigPaneHtml();
+    pane.querySelectorAll("[data-slider]").forEach((el) => {
+      const input = el.querySelector("input"), out = el.querySelector("output"), name = el.dataset.slider;
+      input.oninput = () => {
+        const v = Number(input.value);
+        if (name === "look_head") rigState.look.head = v;
+        else if (name.startsWith("feel:")) rigState.feel[name.slice(5)] = v;
+        else if (name.startsWith("arm_")) { const [, s, part] = name.split("_"); rigState.arms[s][part === "up" ? 0 : 1] = v; }
+        else rigState.face[name] = v;
+        out.textContent = name.startsWith("arm_") ? `${v}°` : round2(v);
+        el.classList.toggle("on", Math.abs(v) > 0.001);
+        renderRigSummary();
+        rigHold();
+      };
+      input.onchange = () => { if (name.startsWith("arm_")) renderRigPane(); };  // the posture tiles as they are now
+      input.ondblclick = () => { input.value = "0"; input.oninput(); input.onchange(); };  // back to rest
+    });
+    pane.querySelectorAll("[data-tile]").forEach((b) => b.onclick = () => {
+      const k = b.dataset.tile;
+      let play = false;
+      if (k.includes(":") && RIG_GROUPS[k.split(":")[0]]) { const [g, i] = k.split(":"); rigSetGroup(g, RIG_GROUPS[g].tiles[Number(i)][2]); }
+      else if (k.startsWith("arm:")) {
+        const [, , arms, heart, gesture] = RIG_ARMS[Number(k.slice(4))];
+        rigState.arms = JSON.parse(JSON.stringify(arms)); rigState.heart = heart; rigState.gesture = gesture;
+        play = !!gesture;
+      }
+      else if (k === "heart") rigState.heart = !rigState.heart;
+      else if (k in rigOpts.marks) { rigState.marks = toggleIn(rigState.marks, k); play = rigState.marks.includes(k); }
+      else if (k in rigOpts.effects) { rigState.effects = toggleIn(rigState.effects, k); play = rigState.effects.includes(k); }
+      else if (k in rigOpts.gestures) { rigState.gesture = rigState.gesture === k ? null : k; play = !!rigState.gesture; }
+      else if (k in rigOpts.feelings) { if (k in rigState.feel) delete rigState.feel[k]; else rigState.feel[k] = 0.8; }
+      renderRigPane(); renderRigSummary();
+      if (play) rigSend("play"); else rigHold();
+    });
+    const look = $("joy-look"), head = $("joy-head");
+    if (look) wireJoy(look, (x, y) => { rigState.look.x = x; rigState.look.y = y; renderRigSummary(); rigHold(); });
+    if (head) wireJoy(head, (x, y) => { rigState.face.head_turn = x; rigState.face.head_pitch = y; renderRigSummary(); rigHold(); });
+    if ($("btn-rig-front")) $("btn-rig-front").onclick = () => {
+      rigState.look = { ...rigState.look, x: 0, y: 0 }; delete rigState.face.head_turn; delete rigState.face.head_pitch;
+      renderRigPane(); renderRigSummary(); rigHold();
+    };
+  }
+  // what is set, as chips: × takes it away
+  function renderRigSummary() {
+    const o = rigOpts, chips = [];
+    const add = (label, clear) => chips.push([label, clear]);
+    if (rigState.look.x || rigState.look.y) add(`시선 ${rigState.look.x}, ${rigState.look.y}`, () => { rigState.look.x = rigState.look.y = 0; });
+    for (const [k, v] of Object.entries(rigState.face)) if (Math.abs(v) > 0.001) add(`${rigChannel(k)?.label || k} ${round2(v)}`, () => { delete rigState.face[k]; });
+    for (const [k, v] of Object.entries(rigState.feel)) add(`${o.feelings[k]} ${round2(v)}`, () => { delete rigState.feel[k]; });
+    for (const k of rigState.marks) add(o.marks[k], () => { rigState.marks = rigState.marks.filter((x) => x !== k); });
+    for (const k of rigState.effects) add(o.effects[k], () => { rigState.effects = rigState.effects.filter((x) => x !== k); });
+    for (const s of ["L", "R"]) if (rigState.arms[s].some((v) => v)) add(`${s === "L" ? "왼팔" : "오른팔"} ${rigState.arms[s].join("° / ")}°`, () => { rigState.arms[s] = [0, 0]; });
+    if (rigState.heart) add("손 위 하트", () => { rigState.heart = false; });
+    if (rigState.gesture) add(o.gestures[rigState.gesture], () => { rigState.gesture = null; });
+    $("rig-summary").innerHTML = chips.length ? chips.map(([label], i) =>
+      `<span>${esc(label)}<button type="button" data-chip="${i}" aria-label="빼기">×</button></span>`).join("")
+      : `<span class="empty">쉬는 얼굴 (아무것도 켜지 않음)</span>`;
+    $("rig-summary").querySelectorAll("[data-chip]").forEach((b) => b.onclick = () => {
+      chips[Number(b.dataset.chip)][1](); renderRigPane(); renderRigSummary(); rigHold();
+    });
+    $("rig-nav").querySelectorAll("button").forEach((b) => {
+      const busy = { look: rigState.look.x || rigState.look.y || ["head_turn", "head_pitch", "head_tilt", "pupil_size"].some((k) => rigState.face[k]),
+                     eyes: RIG_GROUPS.eyes.keys.some((k) => rigState.face[k]) || RIG_EYE_EFFECTS.some((k) => rigState.effects.includes(k)),
+                     brows: RIG_GROUPS.brows.keys.some((k) => rigState.face[k]), mouth: RIG_GROUPS.mouth.keys.some((k) => rigState.face[k]),
+                     face: ["flush_red", "blush", "cheek_raise"].some((k) => rigState.face[k]) || RIG_FACE_EFFECTS.some((k) => rigState.effects.includes(k)),
+                     marks: rigState.marks.length, arms: rigState.arms.L.some((v) => v) || rigState.arms.R.some((v) => v) || rigState.heart,
+                     body: rigState.gesture, feel: Object.keys(rigState.feel).length }[b.dataset.tab];
+      b.innerHTML = esc(RIG_TABS.find(([t]) => t === b.dataset.tab)[1]) + (busy ? "<i>●</i>" : "");
+    });
+  }
+  async function renderRig() {
+    $("rig-offline").hidden = SERVER;
+    $("current").innerHTML = `리깅 · <b>${esc(avatarLabel())}</b>`;
+    if (!SERVER) return;
+    if (!rigOpts) {
+      try { rigOpts = await fetchJson("api/rig/options"); } catch (e) { rigStatus("리깅 옵션을 읽지 못했습니다: " + e.message); return; }
+    }
+    $("rig-nav").innerHTML = RIG_TABS.map(([t, label]) => `<button type="button" data-tab="${t}" aria-pressed="${t === rigTab}">${esc(label)}</button>`).join("");
+    $("rig-nav").querySelectorAll("button").forEach((b) => b.onclick = () => {
+      rigTab = b.dataset.tab;
+      $("rig-nav").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      renderRigPane();
+    });
+    renderRigPane(); renderRigSummary();
+    if (rigShown && rigShown.selection === JSON.stringify(effectiveSelection(selection))) rigShow(rigShown.res, rigShown.mode);
+    else { rigStatus("준비 중… (처음 한 번은 오래 걸립니다)"); rigSend("hold"); }
+  }
+  $("btn-rig-play").onclick = () => rigSend("play");
+  $("btn-rig-hold").onclick = () => rigSend("hold");
+  $("btn-rig-reset").onclick = () => { rigState = rigEmpty(); renderRigPane(); renderRigSummary(); rigSend("hold"); };
+
   // ---------------------------------------------------------------- 채팅방: two avatars, one saying a message while
   // the other listens (POST api/chat: each message classified, both acted on one timeline: acting.chat_motions)
   let chatMessages = [], chatLines = [], chatRes = null, chatPlay = null, chatToken = 0, chatOther = null, chatMe = "";
@@ -2716,10 +3084,11 @@
     $("panel-saved").hidden = mode !== "saved";
     $("panel-motion").hidden = mode !== "motion";
     $("panel-acting").hidden = mode !== "acting";
+    $("panel-rig").hidden = mode !== "rig";
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
-    $("player").hidden = mode !== "motion" && mode !== "acting";
-    $("toolbar").hidden = mode === "motion" || mode === "acting" || mode === "chat";  // these tabs play the avatar, not the editor
+    $("player").hidden = mode !== "motion" && mode !== "acting" && mode !== "rig";
+    $("toolbar").hidden = mode === "motion" || mode === "acting" || mode === "rig" || mode === "chat";  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown)
     document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check"].includes(mode));

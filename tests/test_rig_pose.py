@@ -1,0 +1,100 @@
+"""The 리깅 tab's pose (pipeline/rig_pose.py): one motion from the controls, rest at both ends."""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "pipeline"))
+
+import face_channels  # noqa: E402
+import motions  # noqa: E402
+import rig_pose  # noqa: E402
+
+ARM = {"shoulder": np.array([300.0, 400.0]), "elbow": np.array([310.0, 460.0]), "hand": np.array([315.0, 515.0])}
+
+
+def make(**body):
+    return rig_pose.pose_motion(rig_pose.clean(body), ARM)
+
+
+def test_a_request_is_cleaned():
+    got = rig_pose.clean({"face": {"smile": 3}, "arms": {"L": [20, -30], "R": [2, 999]}, "mode": "hold"})
+    assert got["face"] == {"smile": 1.0} and got["mode"] == "hold"
+    assert got["arms"] == {"L": [rig_pose.UPPER_OUT, 0.0], "R": [2.0, rig_pose.FORE["R"][1]]}  # within reach
+    for bad in ({"face": {"nope": 1}}, {"marks": ["nope"]}, {"effects": ["nope"]}, {"gesture": "nope"},
+                {"feel": {"nope": 1}}):
+        with pytest.raises(ValueError):
+            rig_pose.clean(bad)
+
+
+def test_played_it_rests_at_both_ends():
+    """Rest -> the pose -> rest, as every motion (docs/emotion-motion-guide.md 2): the first and last frames are the
+    avatar at rest, whatever is set."""
+    m = make(face={"smile": 1, "lid_flat": 1, "brow_angry": 1}, feel={"joy": 1}, look={"x": 1, "y": -1, "head": 1},
+             marks=["bulb", "thought"], effects=["heart_eyes", "welling"], arms={"L": [8, 120], "R": [4, 140]},
+             heart=True, gesture="hop")
+    assert m.frames >= rig_pose.IN + rig_pose.HOLD + rig_pose.OUT
+    for f in (0, m.frames):
+        for bone, bm in m.bones.items():
+            if bone in m.opacity and float(m.opacity[bone].value(f)) == 0:
+                continue  # a hidden part's bone (the heart waits by the resting hand, unseen)
+            if bm.rotate is not None:
+                assert abs(float(bm.rotate.value(f))) < 0.01, (bone, f)
+            if bm.translate is not None:
+                assert np.allclose(bm.translate.value(f), 0, atol=0.01), (bone, f)
+        for part, track in m.opacity.items():
+            rest = face_channels.rest_opacity(part) if not part.startswith("held") else 100
+            assert abs(float(track.value(f)) - rest) < 0.01, (part, f)
+    mid = rig_pose.IN + 4
+    assert float(m.bones["pupils"].translate.value(mid)[0]) > 0  # looking right meanwhile
+    assert float(m.opacity["bulb"].value(mid + 10)) > 0  # a mark pops as the pose is in
+    held = m.frames - rig_pose.OUT - 5  # an effect runs up to the pose starting back (no swap while it is held)
+    assert float(m.opacity["heart_eyes"].value(held)) > 0
+    assert float(m.opacity["eye_pupil"].value(held)) == 0  # the heart eyes take the pupils' place
+
+
+def test_the_right_arm_folds_in_front_the_left_does_not():
+    m = make(arms={"R": [0, 150]}, mode="hold")
+    assert float(m.opacity[motions.ARM_FRONT_TRACK].value(1)) == 100
+    assert float(m.opacity[motions.ARM_FRONT_LINE_TRACK].value(1)) == 100
+    assert float(m.bones["forearm_R"].rotate.value(1)) == 150
+    assert rig_pose.clean({"arms": {"L": [0, -90]}})["arms"]["L"] == [0.0, 0.0]  # no fold for the left arm
+    raised = make(arms={"L": [0, 90]}, mode="hold")
+    assert motions.ARM_FRONT_TRACK not in raised.opacity or float(raised.opacity[motions.ARM_FRONT_TRACK].value(1)) == 0
+
+
+def test_the_hands_items_go_while_the_arms_move():
+    m = make(arms={"R": [0, 140]})
+    assert float(m.opacity[motions.HELD_R].value(0)) == 100
+    assert float(m.opacity[motions.HELD_R].value(rig_pose.IN + 10)) == 0
+    assert float(m.opacity[motions.HELD_R].value(m.frames)) == 100
+
+
+def test_the_heart_follows_the_hand():
+    """Drawn over the hand as the thanks lays it (THANKS_ARM): moved by where the hand is now."""
+    at = lambda m: np.array(m.bones["thanks_heart"].translate.value(1))  # noqa: E731
+    laid = make(arms={"R": list(motions.THANKS_ARM)}, heart=True, mode="hold")
+    assert np.allclose(at(laid), 0, atol=0.01)
+    raised = make(arms={"R": [0, -110]}, heart=True, mode="hold")
+    hand, _ = rig_pose._hand(ARM, 0, -110)
+    thanks, _ = rig_pose._hand(ARM, *motions.THANKS_ARM)
+    assert np.allclose(at(raised), hand - thanks, atol=0.01)
+    assert float(raised.opacity["thanks_heart"].value(1)) == 100
+
+
+def test_a_gesture_moves_the_body_not_the_face():
+    m = make(gesture="hop", look={"x": 0.5, "y": 0})
+    hop = motions.hop()
+    assert m.frames >= hop.frames
+    assert "root" in m.bones and any(abs(float(m.bones["root"].translate.value(f)[1])) > 5 for f in range(m.frames))
+    # the eyes look where the joystick says, not where the hop's face looks
+    assert all(abs(float(m.bones["pupils"].translate.value(f)[1])) < 1e-6 for f in range(m.frames + 1))
+
+
+def test_the_options_name_what_it_offers():
+    o = rig_pose.options()
+    assert {"lid_flat", "mouth_flat", "gaze_x"} <= {c["name"] for c in o["channels"]}
+    assert {"thought", "bulb", "sorry_drop"} <= set(o["marks"]) and "heart_eyes" in o["effects"]
+    assert "unamused" in o["feelings"] and "neutral" not in o["feelings"]
