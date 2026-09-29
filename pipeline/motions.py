@@ -665,12 +665,7 @@ def nervous(fps=30, frames=60):
     m.bones["root"] = BoneMotion(translate=jitter(on, off, frames, 0.8))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 15, 0))
-    # flustered: tension strokes pulse beside the head, more sweat, the cheeks go pink
-    m.opacity["tension"] = show(on, off + 2, frames)
-    pulse = [(0, [20, 20]), (on, [20, 20]), (on + 3, [110, 110])]
-    pulse += [(t, [100, 100] if i % 2 == 0 else [118, 118]) for i, t in enumerate(range(on + 6, off, 4))]
-    pulse += [(off, [100, 100]), (off + 3, [20, 20]), (frames, [20, 20])]
-    m.bones["tension"] = BoneMotion(scale=Track(pulse))
+    # flustered: more sweat, the cheeks go pink (the tension strokes over the head were taken out: only the sweat)
     slide_drop("sweat_drops", m, 12, frames, dist=6)
     m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8, peak=70)
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [110, 110], [100, 100]))
