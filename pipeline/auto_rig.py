@@ -28,7 +28,7 @@ import motions as motion_defs
 from generated import (EXPR_BROWS, PUPIL_TEARS, confetti_layout, confetti_parts, expr_brows_part, brow_look, BROW_LIDS, BROW_BROWN, EXPR_RIDGE, SHINE_GROW, TEARY_GROW, eye_shine_part, pupil_glare_part, pupil_shine_part, pupil_tear_parts, DRAWN_LID_SHAPES, PUPIL_DARK_CIRCLE, PUPIL_LID_GROW, PUPIL_LID_SHAPES, anger_part, mouth_line_part, pupil_eye_part, art_lid_arch, art_lid_rest, brow_targets, flush_part, wink_lid_part, dark_circles_part, drool_part, drops_part, exclaim_part,
                        eye_arcs_part, eye_circles, fear_shade_part, first_fill, gloom_part, heart_eyes_part,
                        lids_part, lower_lids_part, orbit_star_part, sigh_part, question_part, sparkle_part, spiral_eye_part,
-                       sorry_drop_part, sweat_part, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part,
+                       sorry_drop_part, sweat_part, thought_parts, swirl_part, tear_drop_part, teeth_part, tension_part, tongue_part,
                        thanks_heart_part, heartbeat_center, heartbeat_part, welling_part,
                        wink_arc_part, wink_star_part, zigzag_part, zzz_part)
 from morph import MouthShape, points_d, split_ear, mouth_bend_target, mouth_shape_target, scale_each_target, \
@@ -55,7 +55,7 @@ FEATURE_LAYERS = {"faceitem", "beard"}  # layerKeys: glasses sit on the eyes, be
 MARK_EYE_SPOT = (3.0, -3.5)  # eye radii from the screen-right eye's center: where a comic mark's middle goes (up and
 # out on the eye's diagonal, by the head's top-right edge; the sorry drop's middle too); the scared zigzag stays by the
 # head's corner
-HEAD_EFFECTS = {"exclaim", "zzz", "zigzag", "tension", "anger", "question", "sparkle", "swirl", "star_a",
+HEAD_EFFECTS = {"thought", "thought_dot1", "thought_dot2", "thought_dot3", "exclaim", "zzz", "zigzag", "tension", "anger", "question", "sparkle", "swirl", "star_a",
                 "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade", "sorry_drop",
                 "wink_star"}
 BODY_EFFECTS = {"thanks_heart", "thanks_heart_chest", "heartbeat"}  # effects on the body (over the hand on the chest): on root, not moving with the head
@@ -81,6 +81,8 @@ MOUTH_SHAPES = {
     "i": MouthShape(1.2, 1.15, depth=5, corner=0.98, top_curve=-1.5, tongue=0.15),  # talking "i"
     "u": MouthShape(0.6, 0.55, depth=11, corner=1.0, top_arch=5, tongue=0.0),       # talking "u" (drawn teeth fit)
     "press": MouthShape(0.82, 0.82, depth=-2.0, corner=0.9),                          # pressed shut
+    "flat": MouthShape(0.9, 0.9, depth=-1.0, corner=0.9),  # unamused: a straight line (a drawn smile or curve
+    # straightened all the way: press, at part weight, left some of it)
 }
 EYE_PARTS = {"eye", "eye_pupil"}
 DRAWN_LID_PART = "eyelid"  # lids drawn in the face (faceexpression002): the generated lids replace them
@@ -1096,7 +1098,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                  zigzag_part(canvas, eye["z"], corner, r), tension_part(canvas, eye["z"], eye_corner, r),
                  wink_star_part(eye, canvas),
                  anger_part(canvas, eye["z"], eye_corner, r), question_part(canvas, eye["z"], eye_corner, r),
-                 sorry_drop_part(canvas, eye["z"], spot, r),
+                 sorry_drop_part(canvas, eye["z"], spot, r), *thought_parts(canvas, eye["z"], spot, r),
                  sparkle_part(canvas, eye["z"], eye_corner, r), swirl_part(canvas, eye["z"], eye_corner, r),
                  orbit_star_part("star_a", canvas, eye["z"], orbit, r),
                  orbit_star_part("star_b", canvas, eye["z"], orbit, r),

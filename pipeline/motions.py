@@ -9,7 +9,7 @@ from rig_model import EASE_IN_OUT as EASE, LINEAR, BoneMotion, Motion, Track
 TAIL_SAMPLE_STEP = 2
 ANGER_RED = "#FF3B2F"
 MOUTH_INNER = "#A31E2B"  # the inside of an open mouth (reference: darker than the lips)
-CLOSED_SHAPES = {"frown", "bored", "smirk"}  # mouth shapes that stay shut
+CLOSED_SHAPES = {"frown", "bored", "smirk", "flat"}  # mouth shapes that stay shut
 
 
 def mouth(m, **tracks):
@@ -1279,6 +1279,60 @@ def doubt(fps=30, frames=90):
     return m
 
 
+UNAMUSED_TURN = -0.2  # head_turn: a little away, held (no turning back and forth: that read as doubt)
+UNAMUSED_LOOK = 3     # px the pupils go against the turn: the eyes held steady on the one talking
+UNAMUSED_BUBBLE = (18, 72)  # the thought bubble swells in / is gone
+UNAMUSED_DOTS = (26, 32, 38)  # each dot of the "..." comes
+
+
+def unamused(fps=30, frames=90):
+    """3 s of "unbelievable" (😑): one after another, not all at once: the eyes settle on the screen, the lids come
+    down slowly half way with a straight edge (drawn arched lids, 인상 2 and 4, straighten: "flat"), the brows go
+    low and the lips into a straight line, and the head follows late, a little away and tilted, while the eyes stay
+    still on the one talking (a steady stare, not a side glance going back and forth: that is doubt's). One slow
+    blink, then a breath in and out: the body sinks and the head drops a little with it. Over the head a white
+    thought bubble swells in and "..." comes out dot by dot, gone with the breath out."""
+    m = Motion("unamused", fps, frames)
+    on, off = 6, 80  # the face starts / is back from
+    settle = 18      # the lids and the head are all the way there
+    wink = 44        # the slow blink, once the "..." is out, before the sigh
+    m.opacity["lids"] = show(2, frames - 3, frames)
+    # slowly down; let go for the blink, which comes down from rest (on top of them the lids went past the eyes)
+    m.morphs["lids"] = {"flat": Track([(0, 0), (on, 0), (settle, 1), (wink - 1, 1), (wink + 2, 0), (wink + 9, 0),
+                                       (wink + 14, 1), (off - 8, 1), (off + 4, 0), (frames, 0)])}
+    blink(m, wink, frames, shut=3)
+    brows(m, {"low": Track([(0, 0), (on + 2, 0), (settle - 2, 0.8), (off - 6, 0.8), (off + 2, 0), (frames, 0)])})
+    m.opacity["teeth"] = fade_out(on, off + 4, frames)
+    mouth(m, flat=Track([(0, 0), (on + 2, 0), (on + 10, 1), (off - 6, 1), (off + 2, 0), (frames, 0)]))
+    # the eyes first: they hold on the screen as the head turns away under them
+    look = Track([(0, [0, 0]), (on, [0, 0]), (settle + 4, [UNAMUSED_LOOK, 0]), (off - 4, [UNAMUSED_LOOK, 0]),
+                  (off + 6, [0, 0]), (frames, [0, 0])])
+    m.bones["pupils"] = BoneMotion(translate=look)
+    turn(m, Track([(0, 0), (on + 4, 0), (settle + 6, UNAMUSED_TURN), (off - 4, UNAMUSED_TURN), (off + 6, 0),
+                   (frames, 0)]))
+    m.bones["head"].rotate = Track([(0, 0), (on + 4, 0), (settle + 6, -2), (off - 4, -2), (off + 6, 0), (frames, 0)])
+    # a breath in, then out: the body sinks a little (as bored's sigh, smaller) and the head drops with it
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (48, [100, 100]), (56, [100, 101.2]),
+                                              (70, [100, 99.2]), (off, [100, 99.6]), (frames, [100, 100])]))
+    pitch(m, Track([(0, 0), (56, 0), (70, 0.35), (off, 0.2), (frames, 0)]))
+    # a thought bubble swells in over the head (softly: a solid shape popping past full size flickers), "..." comes
+    # dot by dot, and it all shrinks away as the breath goes out
+    bubble, gone = UNAMUSED_BUBBLE
+    swell = lambda at, grow: Track([(0, [20, 20]), (at, [20, 20]), (at + grow, [100, 100]), (gone - 4, [100, 100]),
+                                    (gone, [20, 20]), (frames, [20, 20])], [LINEAR, EASE, LINEAR, EASE, LINEAR])
+    m.opacity["thought"] = show(bubble, gone, frames)
+    m.bones["thought"] = BoneMotion(scale=swell(bubble, 6))
+    for i, at in enumerate(UNAMUSED_DOTS, 1):
+        m.opacity[f"thought_dot{i}"] = show(at, gone, frames)
+        m.bones[f"thought_dot{i}"] = BoneMotion(scale=swell(at, 3))
+    m.bones["tail0"] = BoneMotion(rotate=hold(settle, off, frames, 5, 0))
+    m.bones["tail1"] = BoneMotion(rotate=hold(settle, off, frames, 8, 0))
+    ears(m, "droop", frames, at=(on, off), amount=6)  # flat, unimpressed
+    m.check_frames = [0, 6, 12, 18, 22, 28, 34, 40, 46, 56, 70, 84]
+    m.face_span = (on, off)
+    return m
+
+
 NOD_PITCH = (1.5, 0.7)  # pitch at the bottom of the big nod and the small one (1, 0.5 was too faint)
 NOD_LOOK_UP = 2.0       # px the pupils go up at a full bow: the eyes stay on the one answered
 
@@ -1783,7 +1837,7 @@ def _held(make):
 
 
 ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
-                                wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, nod, shake,
+                                wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, unamused, nod, shake,
                                 expect, look_around, sorry, listen, ponder, thanks)]  # every motion build.py exports
 for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
     globals()[_make.__name__] = _make

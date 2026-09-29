@@ -37,13 +37,15 @@ LID_SHAPES = {
     "heavy": (1.2, 1.2),      # sunk almost shut (bored), not a blink
     "wink": ((-1.2, -1.2), (1.2, 1.2)),  # per eye (screen left, right): right eye shut
     "open": (-1.2, -1.2),     # lifted off the eye (a face with drawn lids opens its eyes wide)
+    "flat": (-0.1, -0.1),     # unamused: half down, a straight edge (no arch, on drawn arched lids too: FLAT_LIDS)
 }
+FLAT_LIDS = {"flat"}          # shapes whose edge stays straight on a face with arched lids (lids_part `arch`)
 LID_REST = -1.2               # above the eye: nothing covered
 # the brows' looks on the lids of a face that shows them there (BROW_LOOKS "lids"): brow look -> the lid shape
 BROW_LIDS = {"angry": "angry", "sad": "sad", "low": "heavy"}
 # a face whose lids are drawn half over the eyes (faceexpression002) already looks like "bored":
 # its heavy looks sit lower, so they still read as a change
-DRAWN_LID_SHAPES = {**LID_SHAPES, "bored": (0.3, 0.3), "sulky": (0.2, 0.45),
+DRAWN_LID_SHAPES = {**LID_SHAPES, "bored": (0.3, 0.3), "sulky": (0.2, 0.45), "flat": (0.1, 0.1),
                     "angry": (-0.3, 0.35)}  # a glare: lower at the inner corner than at rest, not lifted
 # a face drawn with pupils only (인상 3): lids in the skin color over the dots cut them for the heavy and
 # slanted looks (in pupil radii); a blink squashes the dots instead, so these lids do not shut
@@ -438,7 +440,8 @@ def lids_part(eye, shade, pupil=None, rest=(LID_REST, LID_REST), shapes=None, re
         return [[bezier_points(b) for b in parse_d(d)]]
 
     rest_pts = points(rest_d)
-    targets = {name: (rest_pts, points(_lid_ds(circles, _lid_heights(circles, shape), outlines, grow, arch)))
+    targets = {name: (rest_pts, points(_lid_ds(circles, _lid_heights(circles, shape), outlines, grow,
+                                               0.0 if name in FLAT_LIDS else arch)))
                for name, shape in (shapes or LID_SHAPES).items()}
     return part, targets
 
@@ -829,6 +832,28 @@ def sorry_drop_part(canvas, z, spot, r, w=0.85, h=1.6):
     tx, ty = spot[0], spot[1] + 0.25 * h * r  # the drop spans h above its center to h / 2 below
     markup = f'<path d="{_drop_d(tx, ty, w * r, h * r)}" fill="{SWEAT_FILL}"/>'
     return _mark_part("sorry_drop", canvas, z, markup, (tx, ty - h * r))
+
+
+# the thought bubble of unamused: puffs (dx, dy, radius) of its cloud, in eye radii from its middle (no trail of
+# small bubbles toward the head: tried, not needed); the "..." dots across it
+THOUGHT_PUFFS = [(0.0, -0.15, 1.0), (-1.05, 0.2, 0.75), (1.05, 0.2, 0.75), (-0.55, 0.5, 0.7), (0.55, 0.5, 0.7),
+                 (-0.5, -0.6, 0.65), (0.5, -0.6, 0.65)]
+THOUGHT_DOTS, THOUGHT_DOT_R = (-0.62, 0.0, 0.62), 0.17
+
+
+def thought_parts(canvas, z, spot, r, size=1.15):
+    """A white thought bubble (a cloud of puffs) with "..." inside,
+    its middle on `spot` (where the comic marks go): flat, one white fill, no outline (3.7). The cloud and each
+    dot are parts of their own, so the dots can come one by one. Pivots: the cloud's middle, each dot's."""
+    k = size * r
+    cx, cy = spot
+    d = "".join(_circle_d(cx + dx * k, cy + dy * k, rad * k) for dx, dy, rad in THOUGHT_PUFFS)
+    parts = [_mark_part("thought", canvas, z, f'<path d="{d}" fill="{SWIRL_WHITE}"/>', (cx, cy))]
+    for i, dx in enumerate(THOUGHT_DOTS, 1):
+        c = (cx + dx * k, cy + 0.1 * k)
+        parts.append(_mark_part(f"thought_dot{i}", canvas, z, f'<path d="{_circle_d(*c, THOUGHT_DOT_R * k)}" '
+                                                                   f'fill="#000000"/>', c))
+    return parts
 
 
 def question_part(canvas, z, corner, r, size=1.25, tilt=10.0):
