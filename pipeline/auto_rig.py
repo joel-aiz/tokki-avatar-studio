@@ -52,6 +52,8 @@ FEATURES_BONE = "features"
 TURN_BONES = {"nose": "nose", "earL": "ears", "earR": "ears", "back_hair": "back_hair"}  # part -> bone
 FEATURE_LAYERS = {"faceitem", "beard"}  # layerKeys: glasses sit on the eyes, beards around the mouth
 # effects around the head, not on the face: they stay with the head as the features turn
+MARK_EYE_SPOT = (3.0, -3.5)  # eye radii from the screen-right eye's center: where a comic mark's middle goes (up and
+# out on the eye's diagonal, by the head's top-right edge); the scared zigzag and the sorry drop stay by the head's corner
 HEAD_EFFECTS = {"exclaim", "zzz", "zigzag", "tension", "anger", "question", "sparkle", "swirl", "star_a",
                 "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade", "sorry_drop",
                 "wink_star"}
@@ -1083,12 +1085,18 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         corner = (float(head_box[2]), float(head_box[1]))
         geo["head_box"] = [float(v) for v in head_box]
         orbit = ((head_box[0] + head_box[2]) / 2, head_box[1] + 0.6 * r)  # dizzy stars circle the head top
-        marks = [exclaim_part(canvas, eye["z"], corner, r), zzz_part(canvas, eye["z"], corner, r),
-                 zigzag_part(canvas, eye["z"], corner, r), tension_part(canvas, eye["z"], corner, r),
+        # marks over the screen-right eye, up and out on its diagonal (not off the head's corner, far from the face
+        # under a tall hairdo or hat): the corner the marks are drawn from, moved so a mark's middle (about 1.3 and
+        # 0.3 eye radii past it) lands there
+        (ex, ey), _ = eye_circles(eye)[-1]
+        spot = np.array([ex + eye["x"], ey + eye["y"]]) + r * np.array(MARK_EYE_SPOT)
+        eye_corner = (float(spot[0] - 1.3 * r), float(spot[1] - 0.3 * r))
+        marks = [exclaim_part(canvas, eye["z"], eye_corner, r), zzz_part(canvas, eye["z"], eye_corner, r),
+                 zigzag_part(canvas, eye["z"], corner, r), tension_part(canvas, eye["z"], eye_corner, r),
                  wink_star_part(eye, canvas),
-                 anger_part(canvas, eye["z"], corner, r), question_part(canvas, eye["z"], corner, r),
+                 anger_part(canvas, eye["z"], eye_corner, r), question_part(canvas, eye["z"], eye_corner, r),
                  sorry_drop_part(canvas, eye["z"], corner, r),
-                 sparkle_part(canvas, eye["z"], corner, r), swirl_part(canvas, eye["z"], corner, r),
+                 sparkle_part(canvas, eye["z"], eye_corner, r), swirl_part(canvas, eye["z"], eye_corner, r),
                  orbit_star_part("star_a", canvas, eye["z"], orbit, r),
                  orbit_star_part("star_b", canvas, eye["z"], orbit, r),
                  drops_part("sweat_drops", eye, [(1, 2.05, -0.2, 0.55), (1, 2.6, 0.45, 0.4)]),
