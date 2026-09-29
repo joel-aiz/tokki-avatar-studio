@@ -169,14 +169,41 @@
   .caption .who { font-size: 11.5px; color: var(--muted); margin-right: 8px; }
   .caption .said { color: var(--fg); font-weight: 600; }
   .caption .come { color: var(--muted); }
-  .chat-stage { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 560px; margin: 0 auto 12px; }
-  .chat-stage figure { margin: 0; display: flex; flex-direction: column; gap: 4px; align-items: center; }
-  .chat-stage figcaption { font-size: 12px; color: var(--muted); }
-  .chat-now { max-width: 560px; margin: -4px auto 12px; }
-  .chat-now.me { text-align: right; }
-  .chat-now .acted { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
-  .chat-log { list-style: none; margin: 0 0 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
-              background: var(--panel); border: 1px solid var(--line); border-radius: 12px; max-height: 360px; overflow-y: auto; }
+  /* 채팅방: full width (its own two avatars stand in for the preview column) */
+  .layout.wide { grid-template-columns: 1fr; }
+  .layout.wide .preview-col { display: none; }
+  .chat-bar { flex-wrap: wrap; }
+  /* the chat window as tall as the stage beside it: its content is laid over it (absolute), so a long log never
+     makes the row taller; stacked (narrow), it has a height of its own */
+  .chat-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; margin-bottom: 12px; }
+  .chat-left { display: flex; flex-direction: column; gap: 10px; }
+  .chat-main .chat-left > * { margin: 0; }  /* spaced by the gap, the last one level with the window's bottom */
+  .chat-window { position: relative; min-height: 320px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+                 overflow: hidden; }
+  .chat-window-in { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  @media (max-width: 900px) { .chat-main { grid-template-columns: 1fr; } .chat-window { height: 480px; } }
+  .help summary { font-size: 12.5px; color: var(--muted); cursor: pointer; width: fit-content; }
+  .help[open] summary { margin-bottom: 4px; }
+  .chat-log li[data-t] .bubble { cursor: pointer; }  /* a said line: pressed, the chat plays from it */
+  .chat-source { font-size: 11.5px; color: var(--muted); padding: 8px 12px 0; }
+  .chat-source:empty { display: none; }
+  .chat-stage { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 12px; }
+  .chat-stage figure { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .chat-stage figure select { width: 100%; }
+  .chat-av { position: relative; }
+  /* who it is, small in a white box at the preview's top left */
+  .chat-stage figcaption { position: absolute; top: 8px; left: 8px; z-index: 1000; padding: 2px 8px; border-radius: 6px;
+                           background: #fff; color: #555; font-size: 11.5px; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+  /* the line being said, in a box under the speaker's feet (moved into the speaking avatar's .chat-av) */
+  .chat-now { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 1000; padding: 6px 10px; border-radius: 8px;
+              background: rgba(255, 255, 255, .92); color: #222; font-size: 13px; line-height: 1.45; text-align: center;
+              box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+  .chat-now[hidden] { display: none; }
+  .chat-now .said { font-weight: 600; }
+  .chat-now .come { color: #888; }
+  .chat-now .acted { font-size: 11px; color: #777; margin-top: 2px; }
+  .chat-log { list-style: none; margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+              flex: 1; min-height: 0; overflow-y: auto; }
   .chat-log:empty::before { content: "아래에서 메시지를 보내면 두 아바타가 말하고 듣습니다."; color: var(--muted); font-size: 13px; }
   .chat-log li { max-width: 78%; display: flex; flex-direction: column; gap: 2px; }
   .chat-log li.me { align-self: flex-end; align-items: flex-end; }
@@ -188,10 +215,9 @@
   .chat-log li.blocked .bubble { font-style: italic; }
   .chat-log li.now .bubble { box-shadow: 0 0 0 2px var(--accent); }
   .chat-log .label { font-size: 11px; color: var(--muted); }
-  .chat-send { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .chat-send form { display: flex; gap: 6px; }
-  .chat-send input { flex: 1; }
-  @media (max-width: 760px) { .chat-send { grid-template-columns: 1fr; } }
+  .chat-send { display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .chat-send input { flex: 1; min-width: 0; }
+  .chat-send .chat-who { flex: none; flex-wrap: nowrap; padding-bottom: 0; }
   .beats { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .beats li { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; border-radius: 8px; background: var(--panel);
               border: 1px solid var(--line); cursor: pointer; font-size: 13.5px; }
@@ -416,34 +442,52 @@
         </span>
       </div>
       <div class="status-chips" id="chat-items" hidden></div>
-      <div class="row acting-row">
+      <div class="row acting-row chat-bar">
         <select id="chat-sample" aria-label="샘플 대화"><option value="">샘플 대화…</option></select>
-        <span class="acting-label" id="chat-sample-note"></span>
-      </div>
-      <div class="row acting-row">
-        <span class="acting-label">상대</span>
-        <select id="chat-other" aria-label="상대 아바타"></select>
+        <button type="button" class="primary" id="btn-chat-play" title="이 대화를 연기해 처음부터 재생합니다">재생</button>
         <span class="acting-label">말 속도</span>
         <select id="chat-rate" aria-label="말 속도(초당 음절)">
           <option value="7">7음절/초</option><option value="10" selected>10음절/초</option><option value="14">14음절/초</option></select>
         <span class="spacer"></span>
-        <button type="button" id="btn-chat-replay" disabled>처음부터</button>
         <button type="button" id="btn-chat-clear">비우기</button>
       </div>
-      <div class="chat-stage">
-        <figure><div class="frame" id="chat-frame-other"></div><figcaption>상대</figcaption></figure>
-        <figure><div class="frame" id="chat-frame-me"></div><figcaption>나 (편집 탭의 아바타)</figcaption></figure>
+      <div class="note info" id="chat-sample-note"></div>
+      <!-- the stage on the left, the chat window (its log scrolling inside, the input under it) on the right -->
+      <div class="chat-main">
+        <div class="chat-left">
+          <div class="chat-stage">
+            <!-- each avatar: who in a box at its top left, the line it is saying under its feet, its set under it -->
+            <figure>
+              <div class="chat-av" id="chat-av-other"><div class="frame" id="chat-frame-other"></div><figcaption>상대</figcaption></div>
+              <select id="chat-other" aria-label="상대 아바타"></select>
+            </figure>
+            <figure>
+              <div class="chat-av" id="chat-av-me"><div class="frame" id="chat-frame-me"></div><figcaption>나</figcaption>
+                <div class="chat-now" id="chat-now" hidden><span class="said"></span><span class="come"></span><div class="acted"></div></div></div>
+              <select id="chat-me" aria-label="내 아바타"></select>
+            </figure>
+          </div>
+          <div class="progress" id="chat-progress" hidden><div class="msg" id="chat-msg"></div></div>
+        </div>
+        <div class="chat-window"><div class="chat-window-in">
+          <div class="chat-source" id="chat-source"></div>
+          <ol class="chat-log" id="chat-log"></ol>
+          <form class="chat-send" id="chat-form">
+            <span class="chips chat-who" id="chat-who" role="group" aria-label="보내는 쪽">
+              <button type="button" data-who="other" aria-pressed="true">상대</button>
+              <button type="button" data-who="me" aria-pressed="false">나</button>
+            </span>
+            <input type="text" id="chat-input" maxlength="400" placeholder="상대(사람 또는 봇)의 메시지" aria-label="메시지">
+            <button type="submit" class="primary">보내기</button>
+          </form>
+        </div></div>
       </div>
-      <div class="caption chat-now" id="chat-now" hidden><span class="who"></span><span class="said"></span><span class="come"></span><div class="acted"></div></div>
-      <div class="progress" id="chat-progress" hidden><div class="msg" id="chat-msg"></div></div>
-      <ol class="chat-log" id="chat-log"></ol>
-      <div class="chat-send">
-        <form id="chat-form-other"><input type="text" id="chat-input-other" maxlength="400" placeholder="상대(사람 또는 봇)의 메시지" aria-label="상대 메시지"><button type="submit">보내기</button></form>
-        <form id="chat-form-me"><input type="text" id="chat-input-me" maxlength="400" placeholder="내 메시지" aria-label="내 메시지"><button type="submit" class="primary">보내기</button></form>
-      </div>
-      <div class="note info" id="chat-source"></div>
-      <div class="note info">메시지를 보내면 분류 모델(<code>CHAT_LLM_URL</code>의 llama-server, 없으면 액팅의 단어 규칙)이 감정·모션을 정하고,
-        보낸 쪽 아바타가 말하는 동안 다른 쪽이 그쪽을 보며 듣습니다. 말풍선은 말한 글자까지 진해집니다.</div>
+      <details class="help">
+        <summary>도움말</summary>
+        <div class="note info">메시지를 보내면 분류 모델(<code>CHAT_LLM_URL</code>의 llama-server, 없으면 액팅의 단어 규칙)이 감정·모션을 정하고,
+          보낸 쪽 아바타가 말하는 동안 다른 쪽이 그쪽을 보며 듣습니다. 말풍선은 말한 글자까지 진해집니다.
+          말풍선을 누르면 그 대사부터 다시 재생합니다.</div>
+      </details>
     </div>
 
     <div class="panel" id="panel-check" hidden>
@@ -2224,27 +2268,38 @@
 
   // ---------------------------------------------------------------- 채팅방: two avatars, one saying a message while
   // the other listens (POST api/chat: each message classified, both acted on one timeline: acting.chat_motions)
-  let chatMessages = [], chatLines = [], chatRes = null, chatPlay = null, chatToken = 0, chatOther = null;
-  function chatOtherSelection() {
-    const set = sets.find((s) => s.id === chatOther);
+  let chatMessages = [], chatLines = [], chatRes = null, chatPlay = null, chatToken = 0, chatOther = null, chatMe = "";
+  // 나: the editor's avatar ("") or a saved set; 상대: the same as 나 ("") or a saved set (the first by default)
+  function chatMeSelection() {
+    const set = sets.find((s) => s.id === chatMe);
     return set ? set.selection : selection;
   }
-  function renderChatOthers() {
-    const choices = [["", "나와 같은 아바타"], ...sets.map((s) => [s.id, s.name || s.id])];
-    if (chatOther === null || !choices.some(([id]) => id === chatOther)) chatOther = sets[0]?.id || "";
-    $("chat-other").innerHTML = choices.map(([id, name]) =>
-      `<option value="${esc(id)}"${id === chatOther ? " selected" : ""}>${esc(name)}</option>`).join("");
+  function chatOtherSelection() {
+    const set = sets.find((s) => s.id === chatOther);
+    return set ? set.selection : chatMeSelection();
   }
-  $("chat-other").onchange = () => {  // the other avatar: the chat acted again with it
-    chatOther = $("chat-other").value;
-    stopChat();
-    renderChat();
-    if (chatMessages.length) actChat(0);
-  };
+  function renderChatOthers() {
+    const named = sets.map((s) => [s.id, s.name || s.id]);
+    const options = (choices, picked) => choices.map(([id, name]) =>
+      `<option value="${esc(id)}"${id === picked ? " selected" : ""}>${esc(name)}</option>`).join("");
+    const others = [["", "나와 같은 아바타"], ...named], mes = [["", "나와 같은 아바타"], ...named];
+    if (chatOther === null || !others.some(([id]) => id === chatOther)) chatOther = sets[0]?.id || "";
+    if (!mes.some(([id]) => id === chatMe)) chatMe = "";
+    $("chat-other").innerHTML = options(others, chatOther);
+    $("chat-me").innerHTML = options(mes, chatMe);
+  }
+  for (const who of ["other", "me"]) {
+    $(`chat-${who}`).onchange = () => {  // an avatar changed: the chat acted again with it
+      if (who === "other") chatOther = $("chat-other").value; else chatMe = $("chat-me").value;
+      stopChat();
+      renderChat();
+      if (chatMessages.length) actChat(0);
+    };
+  }
   $("chat-rate").onchange = () => { if (chatMessages.length) actChat(0); };
   function stopChat() { if (chatPlay) chatPlay.stop(); chatPlay = null; chatRes = null; $("chat-now").hidden = true; }
-  // 샘플 대화 (catalog/chat_samples.json): picking one plays the whole conversation from the start, each sample one
-  // thing to look at (its note)
+  // 샘플 대화 (catalog/chat_samples.json): picking one fills the chat, 재생 acts it and plays it from the start; each
+  // sample one thing to look at (its note)
   let chatSamples = [];
   async function loadChatSamples() {
     if (chatSamples.length) return;
@@ -2256,11 +2311,19 @@
     $("chat-sample-note").textContent = s ? s.note : "";
     if (!s || !SERVER) return;
     chatMessages = s.messages.map((m) => ({ who: m.who, text: m.text }));
+    setChatWho(chatMessages.at(-1)?.who === "other" ? "me" : "other");  // the turn after the sample's last message
     chatLines = [];
     chatToken++;
     stopChat();
+    chatStatus("");
+    chatNeed("");
+    $("btn-chat-play").disabled = false;  // (an acting under way was for the chat before)
     renderChat();
-    actChat(0);
+  };
+  $("btn-chat-play").onclick = () => {  // the chat played from the start, acted first when it is not yet
+    if (!SERVER) return;
+    if (!chatMessages.length) { chatNeed("재생할 대화가 없습니다: 샘플 대화를 고르거나 메시지를 보내세요"); return; }
+    if (chatRes) playChat(0); else actChat(0);
   };
   function renderChat() {
     $("chat-offline").hidden = SERVER;
@@ -2269,9 +2332,8 @@
     loadChatSamples();
     renderChatNeed();
     prepareChat();
-    $("btn-chat-replay").disabled = !chatRes;
     if (chatRes) return;  // (the frames hold the players)
-    drawAvatar($("chat-frame-me"), selection, { animate: false, emoji: false });
+    drawAvatar($("chat-frame-me"), chatMeSelection(), { animate: false, emoji: false });
     drawAvatar($("chat-frame-other"), chatOtherSelection(), { animate: false, emoji: false });
     renderChatLog();
   }
@@ -2307,16 +2369,16 @@
   }
   function renderChatLog() {
     const lines = chatMessages.map((m, i) => chatLines[i] || m);
-    $("chat-log").innerHTML = lines.map((l, i) => `<li class="${l.who}${l.blocked ? " blocked" : ""}${l.chars ? "" : " done"}" data-i="${i}">` +
+    $("chat-log").innerHTML = lines.map((l, i) => `<li class="${l.who}${l.blocked ? " blocked" : ""}${l.chars ? "" : " done"}" data-i="${i}"` +
+      `${l.t0 !== undefined && !l.blocked ? ` data-t="${l.t0}" title="이 대사부터 재생"` : ""}>` +
       `<div class="bubble">${l.blocked ? "가려진 메시지" : `<span class="said"></span><span class="rest">${esc(l.text)}</span>`}</div>` +
       chatLabel(l).map((row) => `<span class="label">${esc(row)}</span>`).join("") + `</li>`).join("");
     $("chat-log").scrollTop = $("chat-log").scrollHeight;
   }
   function showChatNow(l, n) {  // who says it, what of it is said, and how it is acted
-    const box = $("chat-now");
+    const box = $("chat-now"), av = $(`chat-av-${l.who}`);
+    if (box.parentElement !== av) av.appendChild(box);  // under the speaker's feet
     box.hidden = false;
-    box.className = `caption chat-now ${l.who}`;
-    box.querySelector(".who").textContent = l.who === "me" ? "나" : "상대";
     box.querySelector(".said").textContent = l.text.slice(0, n);
     box.querySelector(".come").textContent = l.text.slice(n);
     box.querySelector(".acted").textContent = chatLabel(l).find((row) => row.startsWith("연기")) || "";
@@ -2344,7 +2406,7 @@
   function playChat(from) {  // both avatars on one clock, from `from` s
     if (chatPlay) chatPlay.stop();
     const anims = [];
-    for (const [who, sel] of [["me", selection], ["other", chatOtherSelection()]]) {
+    for (const [who, sel] of [["me", chatMeSelection()], ["other", chatOtherSelection()]]) {
       const frame = $(`chat-frame-${who}`);
       destroyAvatar(frame);
       frame.style.background = resolveAvatar(sel).background || "#fff";
@@ -2385,7 +2447,7 @@
   }
   function chatItems() {  // both avatars' items, each once
     const out = new Map();
-    for (const sel of [selection, chatOtherSelection()]) for (const [s, i] of selectedItems(sel)) out.set(`${s}/${i}`, [s, i]);
+    for (const sel of [chatMeSelection(), chatOtherSelection()]) for (const [s, i] of selectedItems(sel)) out.set(`${s}/${i}`, [s, i]);
     return [...out.values()];
   }
   $("btn-chat-gen").onclick = () => startJob({ motions: ["talk"], items: chatItems() });
@@ -2397,11 +2459,11 @@
   // live acting (every item's look, the face's talk) and rigs them, so the first message plays at once
   let chatPrepared = "";
   async function prepareChat() {
-    const body = { me: effectiveSelection(selection), other: effectiveSelection(chatOtherSelection()) };
+    const body = { me: effectiveSelection(chatMeSelection()), other: effectiveSelection(chatOtherSelection()) };
     const key = JSON.stringify(body);
     if (!SERVER || key === chatPrepared) return;
     chatPrepared = key;
-    const faces = [selection, chatOtherSelection()].map((s) => selectedItemId("faceexpression", s) || "");
+    const faces = [chatMeSelection(), chatOtherSelection()].map((s) => selectedItemId("faceexpression", s) || "");
     if (!faces.every((f) => FACE_PREFIXES.some((p) => f.startsWith(p)))) return;  // (said when a message is sent)
     const started = performance.now();
     chatStatus("아바타 준비 중… (처음 쓰는 아이템은 모습과 말하기 모션을 생성합니다)");
@@ -2422,17 +2484,22 @@
   // the whole chat acted again (the same acting up to the new message: acting is seeded by the words); played on
   // from where it is, or from the new message's start
   async function actChat(fromLine) {
-    const other = chatOtherSelection();
-    for (const sel of [selection, other]) {
+    const me = chatMeSelection(), other = chatOtherSelection();
+    for (const [who, sel] of [["나", me], ["상대", other]]) {
       const face = selectedItemId("faceexpression", sel) || "";
-      if (!FACE_PREFIXES.some((p) => face.startsWith(p))) { toast("인상 1~4 얼굴만 연기할 수 있습니다: 편집 탭이나 상대 세트의 얼굴을 바꿔 보세요"); return; }
+      if (!FACE_PREFIXES.some((p) => face.startsWith(p))) {
+        chatNeed(`인상 1~4 얼굴만 연기할 수 있습니다: ${who}의 얼굴을 바꾸거나 다른 세트를 고르세요`);
+        return;
+      }
     }
     const token = ++chatToken;
-    chatStatus("연기를 만드는 중…");
+    chatNeed("");
+    chatStatus("연기를 만드는 중… (처음 쓰는 아이템은 모습과 말하기 모션을 만드느라 오래 걸립니다)");
+    $("btn-chat-play").disabled = true;
     const started = performance.now();
     try {
       const res = await fetchJson("api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ me: effectiveSelection(selection), other: effectiveSelection(other),
+        body: JSON.stringify({ me: effectiveSelection(me), other: effectiveSelection(other),
                                messages: chatMessages, rate: Number($("chat-rate").value) }) });
       if (token !== chatToken) return;
       chatLines = res.lines;
@@ -2446,7 +2513,6 @@
       const line = res.lines[fromLine];
       const at = line && line.t0 !== undefined ? Math.max(0, line.t0 - 0.2) : 0;
       playChat(was !== null && was < at ? was : at);
-      $("btn-chat-replay").disabled = false;
       const model = res.lines.find((l) => l.label.source === "model");
       const source = !model ? "분류: 단어 규칙 (CHAT_LLM_URL 없음)"
         : model.label.format === "v2" ? "분류: 온디바이스 모델 · 액팅 형식(v2)" : "분류: 온디바이스 모델 · 기존 형식(v1)";
@@ -2456,22 +2522,38 @@
       window.studioChatReady = (window.studioChatReady || 0) + 1;  // tests/viewer_chat.js
     } catch (e) {
       if (token === chatToken) { chatStatus(""); chatNeed("연기를 만들지 못했습니다: " + e.message); }
+    } finally {
+      if (token === chatToken) $("btn-chat-play").disabled = false;  // (a newer chat enables it when it is done)
     }
   }
-  for (const who of ["me", "other"]) {
-    $(`chat-form-${who}`).onsubmit = (e) => {
-      e.preventDefault();
-      const input = $(`chat-input-${who}`), text = input.value.trim();
-      if (!text || !SERVER) return;
-      if (chatMessages.length >= 40) { toast("메시지는 40개까지입니다: 비우기로 새로 시작하세요"); return; }
-      input.value = "";
-      chatMessages = [...chatMessages, { who, text }];
-      renderChatLog();
-      actChat(chatMessages.length - 1);
-    };
+  // one input: 상대 / 나 says who sends it, and the turn passes to the other side once it is sent
+  let chatWho = "other";
+  function setChatWho(who) {
+    chatWho = who;
+    $("chat-who").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.who === who)));
+    $("chat-input").placeholder = who === "me" ? "내 메시지" : "상대(사람 또는 봇)의 메시지";
   }
-  $("btn-chat-replay").onclick = () => { if (chatRes) playChat(0); };
-  $("btn-chat-clear").onclick = () => { chatMessages = []; chatLines = []; chatToken++; stopChat(); chatStatus(""); chatNeed(""); renderChat(); };
+  $("chat-who").querySelectorAll("button").forEach((b) => b.onclick = () => { setChatWho(b.dataset.who); $("chat-input").focus(); });
+  $("chat-form").onsubmit = (e) => {
+    e.preventDefault();
+    const input = $("chat-input"), text = input.value.trim();
+    if (!text || !SERVER) return;
+    if (chatMessages.length >= 40) { toast("메시지는 40개까지입니다: 비우기로 새로 시작하세요"); return; }
+    input.value = "";
+    chatMessages = [...chatMessages, { who: chatWho, text }];
+    setChatWho(chatWho === "me" ? "other" : "me");
+    renderChatLog();
+    actChat(chatMessages.length - 1);
+  };
+  $("chat-log").onclick = (e) => {  // a said line's bubble: the chat played from a moment before it
+    const li = e.target.closest(".bubble") && e.target.closest("li[data-t]");
+    if (li && chatRes) playChat(Math.max(0, Number(li.dataset.t) - 0.2));
+  };
+  $("btn-chat-clear").onclick = () => {
+    chatMessages = []; chatLines = []; chatToken++; stopChat(); chatStatus(""); chatNeed(""); setChatWho("other");
+    $("btn-chat-play").disabled = false;
+    renderChat();
+  };
 
   function renderProgress(job) {
     const box = $("gen-progress");
@@ -2572,6 +2654,7 @@
     $("player").hidden = mode !== "motion" && mode !== "acting";
     $("toolbar").hidden = mode === "motion" || mode === "acting" || mode === "chat";  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
+    document.querySelector("main.layout").classList.toggle("wide", mode === "chat");  // no preview column there
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     $("save-form").classList.remove("open");
     // thumbnails hold lottie players: free them when their panel is hidden

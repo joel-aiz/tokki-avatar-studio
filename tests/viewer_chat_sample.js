@@ -13,7 +13,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="chat"]');
     await page.waitForSelector(`#chat-sample option[value="${sample}"]`, { timeout: 10000 });
-    await page.select('#chat-sample', sample);  // picking it plays it
+    await page.select('#chat-sample', sample);  // picking it fills the chat,
+    await page.click('#btn-chat-play');  // 재생 acts it and plays it
     await page.waitForFunction(() => (window.studioChatReady || 0) > 0 || /못했/.test(document.getElementById('chat-need-text').textContent),
                                { timeout: 300000 });
     await new Promise((r) => setTimeout(r, 1500));
@@ -24,6 +25,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
         li.querySelector('.bubble').textContent, [...li.querySelectorAll('.label')].map((x) => x.textContent)]),
       chat: window.studioChat || null,
       now: document.getElementById('chat-now').hidden ? null : document.getElementById('chat-now').textContent,
+      nowIn: document.getElementById('chat-now').parentElement.id,  // the speaker's preview: under its feet
       marked: [...document.querySelectorAll('#chat-log li.now')].map((li) => li.dataset.i),
     }));
     if (shot) await page.screenshot({ path: shot });

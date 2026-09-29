@@ -14,8 +14,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#modes button[data-mode="chat"]');
     await page.waitForFunction(() => window.studioChatPrepared, { timeout: 300000 });  // made and rigged on entering
     const send = async (who, text, n) => {
-      await page.type(`#chat-input-${who}`, text);
-      await page.click(`#chat-form-${who} button[type="submit"]`);
+      await page.click(`#chat-who button[data-who="${who}"]`);  // one input: 상대 / 나 picks who sends it
+      await page.type('#chat-input', text);
+      await page.click('#chat-form button[type="submit"]');
       // a failure shows in the box over the tab (#chat-need)
       await page.waitForFunction((k) => (window.studioChatReady || 0) >= k || /못했/.test(document.getElementById('chat-need-text').textContent),
                                  { timeout: 300000 }, n);
