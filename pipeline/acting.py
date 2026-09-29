@@ -143,15 +143,15 @@ STREAM_LOOK = 0.6
 # the comic mark of a feeling (generated.py, as its emotion motion shows it): popped once, as the feeling
 # comes on strongly, held about as long as the sentence, then shrunk away (motions.pop)
 MARKS = {"angry": "anger", "surprise": "exclaim", "think": "question", "curious": "question", "worry": "sweat",
-         "fear": "zigzag", "shy": "tension", "tired": "zzz", "bored": "swirl", "sulky": "sigh",
+         "shy": "tension", "tired": "zzz", "bored": "swirl", "sulky": "sigh",
          "sorry": "sorry_drop"}  # no stars: they read as
-# a sticker, not a feeling (the hop lost its star too)
+# a sticker, not a feeling (the hop lost its star too); no lightning for fear (the scared motion lost it too)
 MARK_FROM = 0.65                # the intensity a feeling pops its mark from
 # each mark plays as its emotion motion plays it (the sigh's puff blows away, the zZ drift up, the sweat runs
 # down, the vein throbs): the motion's own tracks of these parts over the frames the mark shows there
 MARK_CLIPS = {"anger": ("angry", ("anger",)), "exclaim": ("surprised", ("exclaim",)),
               "question": ("think", ("question",)), "sweat": ("nervous", ("sweat", "sweat_drops")),
-              "zigzag": ("scared", ("zigzag",)), "tension": ("shy", ("tension",)), "zzz": ("tired", ("zzz",)),
+              "tension": ("shy", ("tension",)), "zzz": ("tired", ("zzz",)),
               "swirl": ("bored", ("swirl",)), "sigh": ("sulky", ("sigh",)), "sorry_drop": ("sorry", ("sorry_drop",))}
 MARK_AFTER = {"sigh"}           # breathed out once the words are said (sulky: a sigh after it)
 

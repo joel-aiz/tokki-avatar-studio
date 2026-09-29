@@ -697,9 +697,7 @@ def scared(fps=30, frames=60):
     m.bones["forearm_R"] = BoneMotion(rotate=hold(on, off, frames, -50, 0))
     m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 20, 0))
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 18, 0))
-    # a shivering lightning squiggle, gloom lines running down the face, cold sweat
-    m.opacity["zigzag"] = show(on, off + 3, frames)
-    m.bones["zigzag"] = BoneMotion(scale=pop(on, off, frames), rotate=wiggle(on + 6, off, frames, 7))
+    # gloom lines running down the face, cold sweat (the lightning squiggle outside the head was taken out)
     m.opacity["gloom"] = show(on, off + 6, frames)
     m.bones["gloom"] = BoneMotion(scale=Track([(0, [100, 1]), (on, [100, 1]), (on + 8, [100, 100]),
                                                (off, [100, 100]), (off + 6, [100, 1]), (frames, [100, 1])]))
