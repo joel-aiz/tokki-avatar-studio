@@ -963,11 +963,7 @@ def shy(fps=30, frames=60):
     m.bones["head"].rotate = hold(on, off, frames, tilt, 0)
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [120, 120], [100, 100]))
     m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8)  # the cheeks go pink
-    m.opacity["tension"] = show(on + 2, off + 2, frames)
-    flutter = [(0, [20, 20]), (on + 2, [20, 20]), (on + 5, [110, 110])]
-    flutter += [(t, [100, 100] if i % 2 == 0 else [115, 115]) for i, t in enumerate(range(on + 8, off, 5))]
-    flutter += [(off, [100, 100]), (off + 3, [20, 20]), (frames, [20, 20])]
-    m.bones["tension"] = BoneMotion(scale=Track(flutter))
+    # (the tension strokes over the head were taken out)
     mouth(m, e=hold(on, off, frames, 0.25, 0))
     made_teeth(m, frames)  # a small smile: no teeth
     m.bones["root"] = BoneMotion(rotate=Track([(0, 0), (on, 0), (20, 1.5), (32, -1.5), (44, 1.5), (off + 4, 0),
