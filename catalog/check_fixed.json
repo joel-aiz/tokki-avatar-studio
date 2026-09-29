@@ -1,0 +1,22 @@
+{
+ "about": "Cases the 점검 tab found and that were fixed (tools/check_all.py: a case coming back is marked in the results). A case: group|target|motion|kind, as check_all.case_of. docs/check-checklist.md is made from this and catalog/check_ignores.json.",
+ "fixed": [
+  {
+   "date": "2026-09-29",
+   "cases": ["arm|bddeco/item013|think|arm", "arm|bddeco/Item031|think|arm", "arm|bddeco/Item032|think|arm",
+             "motions|인상3 · 원피스 · 바벨|think|arm"],
+   "what": "생각 중처럼 손을 올리기 시작할 때 든 아이템(바벨·쥐 인형·꿀단지) 위로 손·아래팔이 한 프레임에 올라옴 (1,003·9,045·147px)",
+   "cause": "든 아이템이 사라지는 4프레임 동안 몸 앞 팔 사본이 이미 켜져 있는데, 사본이 아이템보다 위층이었다",
+   "fix": "든 아이템의 몸 앞 조각을 사본 위(629)에 그린다 (catalog_rig.HELD_OVER_ARM_FROM, FORMAT 41)",
+   "guard": "가이드 3.5.1 규칙 6, 몸 앞 팔 빠른 점검 목록(tools/arm_front_check.py QUICK)에 쥐 인형·꿀단지"
+  },
+  {
+   "date": "2026-09-29",
+   "cases": ["motions|인상3 · 원피스 · 바벨|thanks|jump"],
+   "what": "감사가 끝날 때 86프레임에서 원피스 단이 팔 위로 튐 (앞뒤 프레임 변화의 11배)",
+   "cause": "팔은 78프레임에 돌아오는데 윤곽선 끄기와 쉬는 자세용 가장자리 켜기가 모션 끝(86)에 맞춰져 있었다",
+   "fix": "감사의 윤곽선·가장자리를 팔이 돌아오는 프레임 5프레임 전에 바꾼다 (motions.thanks)",
+   "guard": "가이드 3.5.1 규칙 5"
+  }
+ ]
+}

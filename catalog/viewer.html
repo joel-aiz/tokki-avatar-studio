@@ -299,6 +299,7 @@
   .check-issue .tags { display: flex; flex-wrap: wrap; gap: 4px; font-size: 11.5px; }
   .check-issue .tags span { padding: 1px 7px; border-radius: 99px; background: var(--chip); }
   .check-issue .tags .new { background: var(--danger); color: #fff; }
+  .check-issue .tags .was { background: none; border: 1px solid var(--line); color: var(--muted); }  /* hidden before */
   .check-issue .where { color: var(--muted); font-size: 12px; }
   .check-issue .acts { display: flex; gap: 6px; margin-top: 4px; }
   .need-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -1973,8 +1974,12 @@
       }),
       ...(run.failed?.length ? [Object.assign(document.createElement("span"), { className: "note",
         textContent: `실패 ${run.failed.length}개: ${run.failed.slice(0, 3).map((f) => f.target).join(", ")}${run.failed.length > 3 ? " …" : ""}` })] : []));
+    // against the checklist (docs/check-checklist.md): a case once fixed back first, one hidden before last (faded)
+    const rank = (i) => (i.fixedBefore ? 0 : i.hiddenBefore ? 2 : 1);
     const shown = run.issues.filter((i) => (!checkFilter.group || i.group === checkFilter.group) &&
-      (checkFilter.show === "ignored" ? i.ignored : !i.ignored && (checkFilter.show !== "new" || i.new)));
+      (checkFilter.show === "ignored" ? i.ignored : !i.ignored && (checkFilter.show !== "new" || i.new)))
+      .sort((a, b) => rank(a) - rank(b));
+    const day = (t) => new Date(t * 1000).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" });
     $("check-issues").innerHTML = shown.length ? shown.map((it) => {
       const where = it.mode === "acting" ? `${it.t.toFixed(1)}초` : it.motion ? `${motionLabel(it.motion)}${it.frame != null ? ` · ${it.frame}프레임` : ""}` : "";
       // the part at fault: parts and the arm check one item (the target); a motion or an acting, a combination: its items
@@ -1985,9 +1990,12 @@
         return src ? `<img src="${esc(src)}" alt="" title="${esc(itemName(s, i))}" loading="lazy">` : "";
       }).join("");
       const name = one ? itemName(...it.target.split("/")) : it.target;
-      return `<div class="check-issue${it.ignored ? " ignored" : ""}${one ? "" : " combo"}" data-id="${esc(it.id)}">` +
+      return `<div class="check-issue${it.ignored || it.hiddenBefore ? " ignored" : ""}${one ? "" : " combo"}" data-id="${esc(it.id)}">` +
         `<div class="part">${thumbs || `<div class="none">미리보기 없음</div>`}</div>` +
-        `<div class="what"><div class="tags">${it.new ? `<span class="new">새로 생김</span>` : ""}<span>${esc(CHECK_GROUPS[it.group])}</span>` +
+        `<div class="what"><div class="tags">` +
+        (it.fixedBefore ? `<span class="new" title="${esc(`${it.fixedBefore.date} 고침: ${it.fixedBefore.fix}`)}">전에 고친 문제가 다시 생김</span>` : "") +
+        (it.hiddenBefore ? `<span class="was">이전에 숨김 · ${esc(day(it.hiddenBefore.at))}${it.hiddenBefore.note ? ` · ${esc(it.hiddenBefore.note)}` : ""}</span>` : "") +
+        `${it.new ? `<span class="new">새로 생김</span>` : ""}<span>${esc(CHECK_GROUPS[it.group])}</span>` +
         `<span>${esc(ALL_KINDS[it.kind] || it.kind)}</span></div>` +
         `<div><b>${esc(name)}</b></div><div>${esc(it.message)}</div><div class="where">${esc(where)}</div>` +
         `<div class="acts">${it.selection ? `<button type="button" class="open">열기</button>` : ""}` +
@@ -1999,10 +2007,14 @@
       const it = run.issues.find((i) => i.id === card.dataset.id);
       card.querySelector(".open")?.addEventListener("click", () => openIssue(it));
       card.querySelector(".dismiss").onclick = async () => {
+        // hidden with why (optional): kept in the checklist, shown when the same case comes back
+        const note = it.ignored ? "" : prompt("문제가 아닌 이유 (비워 둬도 됩니다)", it.hiddenBefore?.note || "");
+        if (note === null) return;  // (cancelled)
         try {
           await fetchJson("api/check-ignores", { method: "PUT", headers: { "Content-Type": "application/json" },
-                                                 body: JSON.stringify({ id: it.id, ignored: !it.ignored }) });
+                                                 body: JSON.stringify({ id: it.id, ignored: !it.ignored, note, run: run.id }) });
           it.ignored = !it.ignored;
+          if (it.ignored) it.hiddenBefore = null;
           renderCheckIssues();
         } catch (e) { toast("저장하지 못했습니다: " + e.message); }
       };

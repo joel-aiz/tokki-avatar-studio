@@ -33,7 +33,8 @@ API (JSON)
   GET  /api/check-runs        [{"id", "started", "finished", "quick", "groups"}], newest first
   GET  /api/check-runs/<id>   the run's summary.json, "ignored" as catalog/check_ignores.json says now; its pictures
                               are at /check-runs/<id>/images/<n>.png
-  PUT  /api/check-ignores     {"id": issue id, "ignored": bool, "note"?} -> catalog/check_ignores.json
+  PUT  /api/check-ignores     {"id": issue id, "ignored": bool, "note"?, "run"?} -> catalog/check_ignores.json (and
+                              docs/check-checklist.md written again)
   POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot"|"user", "text"}]},
                                "stream"?: {"cps": chars a second the answers come in}}; a bot line may carry
                               "voice": {"words": [{"start", "end"}], "levels": {"fps", "values"}} (a TTS: acting.voice_plan)
@@ -551,16 +552,15 @@ def check_runs():
 
 
 def check_run(run_id):
-    """A run's summary, each issue "ignored" as the ignores are now (None: no such run)."""
+    """A run's summary, each issue marked against the checklist as it is now (check_all.mark: ignored, hidden
+    before, fixed before; None: no such run)."""
     if not SET_ID.fullmatch(run_id or ""):
         return None
     path = check_all.RUNS / run_id / "summary.json"
     if not path.exists():
         return None
     data = json.loads(path.read_text())
-    ignores = check_all.load_ignores()
-    for issue in data["issues"]:
-        issue["ignored"] = issue["id"] in ignores
+    check_all.mark(data["issues"], run_id)
     return data
 
 
@@ -568,16 +568,25 @@ check_ignores_lock = threading.Lock()
 
 
 def set_ignored(body):
-    """PUT /api/check-ignores: an issue dismissed as no problem (or shown again) -> the ignores."""
+    """PUT /api/check-ignores {"id", "ignored", "note"?, "run"?}: an issue dismissed as no problem (or shown again)
+    -> the ignores, with what it was (its case and message, from its run) and the run it was hidden in; the
+    checklist (docs/check-checklist.md) written again."""
     if not isinstance(body, dict) or not isinstance(body.get("id"), str) or not 0 < len(body["id"]) <= 400:
         raise ValueError('{"id": issue id, "ignored": bool}')
+    run_id = body.get("run") if isinstance(body.get("run"), str) and SET_ID.fullmatch(body["run"]) else None
+    run = check_run(run_id) if run_id else None
+    issue = next((i for i in (run or {}).get("issues", []) if i["id"] == body["id"]), None)
     with check_ignores_lock:
         ignores = check_all.load_ignores()
         if body.get("ignored", True):
-            ignores[body["id"]] = {"note": str(body.get("note") or "")[:200], "at": int(time.time())}
+            entry = {"note": str(body.get("note") or "")[:200], "at": int(time.time())}
+            if issue:
+                entry.update(run=run_id, case=check_all.case_of(issue), message=str(issue.get("message", ""))[:300])
+            ignores[body["id"]] = entry
         else:
             ignores.pop(body["id"], None)
         check_all.save_ignores(ignores)
+        check_all.write_checklist()
     return {"ignored": sorted(ignores)}
 
 

@@ -10,6 +10,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   try {
     const page = await browser.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
+    page.on('dialog', (d) => d.accept('테스트용'));  // 숨기기 asks why
     await page.goto(url, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="check"]');
     await page.waitForFunction(() => document.querySelectorAll('.check-issue').length > 0, { timeout: 30000 });

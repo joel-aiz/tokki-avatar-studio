@@ -21,6 +21,9 @@
   - 스튜디오 **점검 탭**: 파츠(의상 영역)·몸 앞 팔·모션(대표 조합 `catalog/check_combos.json`)·액팅(전체 감정 보기 × 인상 1~4)을
     한 번에(`tools/check_all.py`, 전체 약 32분, 빠른 점검 약 4분). 기록마다 새로 생긴 문제를 표시하고, 문제 아님으로 숨긴 것은
     `catalog/check_ignores.json`에 남는다. 규칙·모션을 크게 바꾸면 빠른 점검, 끝낼 때 전체 점검.
+  - **점검 체크리스트** `docs/check-checklist.md`: 점검에서 나온 문제를 고치면 `catalog/check_fixed.json`에 경우(묶음·대상·모션·종류)·원인·
+    고친 곳·다시 안 생기게 한 장치를 적고 `tools/check_all.py --checklist`로 문서를 다시 만든다. 같은 경우가 다시 나오면 점검 결과에
+    「전에 고친 문제가 다시 생김」, 숨긴 것이 다시 나오면 「이전에 숨김」으로 나온다.
   - 테스트: `.venv/bin/python -m pytest tests/`
 - 커밋은 아이템 하나 또는 감정 하나(같은 원인이면 묶음)에 하나. 제목은 바뀐 움직임을 영어 문장으로
   쓴다(`Accessories: the octopus hat's nose sniffs`, `Sulky: stare at the middle of the screen, ...`).

@@ -2,7 +2,9 @@
 
 usage: .venv/bin/python tools/check_all.py [--groups parts arm motions acting] [--quick] [--workers 4] [--progress-json]
   -> build/check_runs/<run id>/summary.json (+ images/): the issues found, each marked new (not in the last run
-     that checked its group) or ignored (catalog/check_ignores.json: dismissed in the studio as no problem)
+     that checked its group) or ignored (catalog/check_ignores.json: dismissed in the studio as no problem), and
+     against the checklist (mark): the same case hidden in an earlier run, or once fixed (catalog/check_fixed.json)
+       .venv/bin/python tools/check_all.py --checklist   # docs/check-checklist.md from the two, nothing checked
 
 groups
   parts    every outfit's regions (tools/outfit_check.py: slivers riding an arm, cut lines, outfits dragged or left
@@ -33,8 +35,12 @@ RUNS =Path(os.environ.get("AVATAR_CHECK_RUNS") or ROOT / "build" / "check_runs")
 STORE = Path(os.environ.get("AVATAR_CHECK_STORE") or ROOT / "build" / "check_store")
 COMBOS = ROOT / "catalog" / "check_combos.json"
 IGNORES = Path(os.environ.get("AVATAR_CHECK_IGNORES") or ROOT / "catalog" / "check_ignores.json")
+FIXED = Path(os.environ.get("AVATAR_CHECK_FIXED") or ROOT / "catalog" / "check_fixed.json")  # written as they are fixed
+CHECKLIST = Path(os.environ.get("AVATAR_CHECKLIST") or ROOT / "docs" / "check-checklist.md")  # made from the two
 SAMPLES = ROOT / "catalog" / "acting_samples.json"
 GROUPS = {"parts": "파츠", "arm": "몸 앞 팔", "motions": "모션", "acting": "액팅"}
+ALL_KINDS = {"pop": "깜빡임", "jump": "급변", "rest": "시작·끝 자세", "arm": "몸 앞 팔", "mouth": "입 떨림",
+             "parts": "의상 영역"}  # (as the 점검 tab names them)
 QUICK_PARTS = ["top/top005", "top/top011", "top/top013", "top/top021", "top/top025", "top/top029", "top/top034",
                "setup/setup011", "setup/setup018", "setup/setup019", "setup/setup033"]
 CHECKED_SAMPLE = "all"  # the full check's acting: 전체 감정 보기, every emotion tag in one script
@@ -52,8 +58,74 @@ def fingerprint(issue):
                                      "" if frame is None else frame // 5))
 
 
+def case_of(issue):
+    """The case an issue is, whatever its frame: the same group, target, motion and kind (a hidden or fixed case
+    coming back is the same one even when a later change moved its frame)."""
+    return "|".join(str(x) for x in (issue["group"], issue["target"], issue.get("motion") or "", issue["kind"]))
+
+
 def load_ignores():
     return json.loads(IGNORES.read_text()) if IGNORES.exists() else {}
+
+
+def load_fixed():
+    return json.loads(FIXED.read_text())["fixed"] if FIXED.exists() else []
+
+
+def mark(issues, run_id, ignores=None, fixed=None):
+    """Each issue against the checklist: "ignored" when hidden in this run (an entry of before the runs were
+    recorded: in any), "hiddenBefore" {at, note} when the same case was hidden in an earlier run (shown again, with
+    it: the studio lists it among the open ones), "fixedBefore" {date, what, fix} when it is a case once fixed."""
+    ignores = load_ignores() if ignores is None else ignores
+    fixed = load_fixed() if fixed is None else fixed
+    hidden = {}
+    for fid, entry in ignores.items():
+        hidden.setdefault(entry.get("case") or fid.rsplit("|", 1)[0], entry)
+    fixed_cases = {case: f for f in fixed for case in f["cases"]}
+    for issue in issues:
+        entry = ignores.get(issue["id"])
+        issue["ignored"] = bool(entry) and entry.get("run") in (None, run_id)
+        before = None if issue["ignored"] else hidden.get(case_of(issue))
+        issue["hiddenBefore"] = {"at": before["at"], "note": before.get("note", "")} if before else None
+        was = fixed_cases.get(case_of(issue))
+        issue["fixedBefore"] = {k: was[k] for k in ("date", "what", "fix")} if was else None
+    return issues
+
+
+def write_checklist():
+    """docs/check-checklist.md: the cases once fixed (catalog/check_fixed.json) and the ones hidden as no problem
+    (catalog/check_ignores.json), what to keep from coming back."""
+    cell = lambda s: str(s or "").replace("|", "/").replace("\n", " ")  # noqa: E731
+    try:
+        from build import LABELS  # (kind, Korean label) per motion
+    except Exception:  # noqa: BLE001 - the names are cosmetic
+        LABELS = {}
+    motion = lambda m: LABELS.get(m, ("", m))[1] if m else ""  # noqa: E731
+
+    def case_text(case):  # "motions|인상3 · 원피스 · 바벨|thanks|jump" -> 모션 · 인상3 · 원피스 · 바벨 · 감사 · 급변
+        group, target, name, kind = case.split("|")[:4]
+        return " · ".join(x for x in (GROUPS.get(group, group), target, motion(name), ALL_KINDS.get(kind, kind)) if x)
+    lines = ["# 점검 체크리스트", "",
+             "점검 탭에서 나온 문제 중 고친 것과 문제 아님으로 숨긴 것. 다시 나오지 않게 주의할 항목이다.",
+             "이 문서는 `tools/check_all.py --checklist`가 만든다(숨기기를 누를 때와 점검이 끝날 때도). 직접 고치지 않는다:",
+             "고친 문제는 `catalog/check_fixed.json`에, 숨긴 것은 스튜디오 점검 탭의 **문제 아님 (숨기기)**로 남긴다.",
+             "", "## 고친 문제", "",
+             "같은 경우(묶음·대상·모션·문제 종류)가 다시 나오면 점검 결과 맨 위에 **전에 고친 문제가 다시 생김**으로 나온다.", "",
+             "| 고친 날 | 경우 | 무엇이 | 원인 | 고친 곳 | 다시 안 생기게 |", "|---|---|---|---|---|---|"]
+    for f in sorted(load_fixed(), key=lambda f: f["date"], reverse=True):
+        cases = "<br>".join(cell(case_text(c)) for c in f["cases"])
+        lines.append(f"| {f['date']} | {cases} | {cell(f['what'])} | {cell(f['cause'])} | {cell(f['fix'])} | {cell(f['guard'])} |")
+    lines += ["", "## 문제 아님으로 숨긴 것", "",
+              "같은 경우가 다시 나오면 점검 결과의 열린 문제 맨 아래에 **이전에 숨김**으로 나온다.", "",
+              "| 숨긴 날 | 묶음 | 대상 | 모션 | 문제 | 내용 | 이유 |", "|---|---|---|---|---|---|---|"]
+    rows = sorted(load_ignores().items(), key=lambda kv: kv[1].get("at", 0), reverse=True)
+    for fid, e in rows:
+        group, target, name, kind = (e.get("case") or fid.rsplit("|", 1)[0]).split("|")[:4]
+        day = time.strftime("%Y-%m-%d", time.localtime(e.get("at", 0)))
+        lines.append(f"| {day} | {cell(GROUPS.get(group, group))} | {cell(target)} | {cell(motion(name))} | "
+                     f"{cell(ALL_KINDS.get(kind, kind))} | {cell(e.get('message'))} | {cell(e.get('note'))} |")
+    CHECKLIST.parent.mkdir(parents=True, exist_ok=True)
+    CHECKLIST.write_text("\n".join(lines) + "\n")
 
 
 def save_ignores(ignores):
@@ -106,11 +178,10 @@ class Run:
                 continue  # (a run still going, or stopped)
             for g in old.get("groups", {}):
                 last.setdefault(g, {i["id"] for i in old["issues"] if i["group"] == g})
-        ignores = load_ignores()
         for issue in self.summary["issues"]:
             seen = last.get(issue["group"])
             issue["new"] = seen is not None and issue["id"] not in seen
-            issue["ignored"] = issue["id"] in ignores
+        mark(self.summary["issues"], self.id)  # (ignored, hidden before, fixed before)
         for g, info in self.summary["groups"].items():
             mine = [i for i in self.summary["issues"] if i["group"] == g and not i["ignored"]]
             info.update(issues=len(mine), new=sum(1 for i in mine if i["new"]))
@@ -121,7 +192,9 @@ class Run:
         return self.summary
 
     def finish(self):
-        return self.save(final=True)
+        summary = self.save(final=True)
+        write_checklist()  # (the checklist kept as it is after each run)
+        return summary
 
 
 def run_parts(run, quick, workers, progress):
@@ -283,7 +356,12 @@ def main():
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--workers", type=int, default=max(1, min(6, (os.cpu_count() or 2) - 2)))
     ap.add_argument("--progress-json", action="store_true")
+    ap.add_argument("--checklist", action="store_true", help="only write docs/check-checklist.md")
     args = ap.parse_args()
+    if args.checklist:
+        write_checklist()
+        print(CHECKLIST)
+        return 0
     os.environ["AVATAR_RIGGED_DIR"] = str(STORE)  # (before catalog_rig is imported: never the studio's store)
     run = Run(args.groups, args.quick)
     run.save()  # (listed as going from the start)

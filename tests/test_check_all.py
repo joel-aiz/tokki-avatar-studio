@@ -22,6 +22,8 @@ SEL = {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top0
 def runs(tmp_path, monkeypatch):
     monkeypatch.setattr(check_all, "RUNS", tmp_path / "runs")
     monkeypatch.setattr(check_all, "IGNORES", tmp_path / "ignores.json")
+    monkeypatch.setattr(check_all, "FIXED", tmp_path / "fixed.json")
+    monkeypatch.setattr(check_all, "CHECKLIST", tmp_path / "checklist.md")  # (never the repo's docs)
     return tmp_path
 
 
@@ -51,6 +53,24 @@ def test_an_issue_is_new_only_the_first_run_it_shows_and_dismissed_ones_stay_hid
     check_all.save_ignores({second["issues"][1]["id"]: {"note": "", "at": 0}})
     third = make_run("20260103-000000", [issue(21), issue(40, "jump")])
     assert [i["ignored"] for i in third["issues"]] == [False, True] and third["groups"]["motions"]["issues"] == 1
+
+
+def test_a_case_hidden_or_fixed_before_is_marked_when_it_comes_back_and_listed_in_the_checklist(runs):
+    """Hidden in a run: hidden there only; the same case (any frame) in a later run is open again, marked hidden
+    before with why. A case once fixed (check_fixed.json) coming back is marked too. Both in the checklist."""
+    first = make_run("20260101-000000", [issue(20), issue(40, "jump")])
+    pop = first["issues"][0]
+    check_all.save_ignores({pop["id"]: {"note": "그림이 원래 그렇다", "at": 1, "run": "20260101-000000",
+                                        "case": check_all.case_of(pop), "message": "..."}})
+    check_all.FIXED.write_text(json.dumps({"fixed": [{"date": "2026-01-01", "cases": [check_all.case_of(issue(0, "jump"))],
+                                                      "what": "급변", "cause": "원인", "fix": "고친 곳", "guard": "규칙"}]}))
+    assert check_all.mark([dict(pop)], "20260101-000000")[0]["ignored"]  # (in the run it was hidden in)
+    second = make_run("20260102-000000", [issue(33), issue(47, "jump")])  # (frames moved)
+    hidden, jump = second["issues"]
+    assert not hidden["ignored"] and hidden["hiddenBefore"] == {"at": 1, "note": "그림이 원래 그렇다"}
+    assert jump["fixedBefore"]["fix"] == "고친 곳" and second["groups"]["motions"]["issues"] == 2  # both open
+    text = check_all.CHECKLIST.read_text()
+    assert "그림이 원래 그렇다" in text and "고친 곳" in text and "인상1 · 반팔" in text
 
 
 def test_a_run_still_going_shows_its_groups_but_is_no_last_run(runs):
@@ -92,7 +112,8 @@ def test_the_check_tab_lists_dismisses_and_opens(runs, catalog, tmp_path):
         assert not failures
         make_run("20260101-000000", [issue(20)])
         make_run("20260102-000000", [issue(21), issue(40, "jump")])
-        env = {"AVATAR_CHECK_RUNS": str(check_all.RUNS), "AVATAR_CHECK_IGNORES": str(check_all.IGNORES)}
+        env = {"AVATAR_CHECK_RUNS": str(check_all.RUNS), "AVATAR_CHECK_IGNORES": str(check_all.IGNORES),
+               "AVATAR_CHECK_FIXED": str(check_all.FIXED), "AVATAR_CHECKLIST": str(check_all.CHECKLIST)}
         for url in run_server(tmp_path / "rigged", env):
             out = subprocess.run(["node", str(ROOT / "tests" / "viewer_check_tab.js"), url], check=True,
                                  capture_output=True, text=True, cwd=ROOT, timeout=300).stdout
