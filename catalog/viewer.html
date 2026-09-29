@@ -1946,12 +1946,14 @@
       ? { speaker: "user", text: l.replace(USER_PREFIX, "") }
       : { speaker: "bot", text: l.replace(BOT_PREFIX, "") }) };
   }
-  // a sample list's options: the ungrouped first, then each group (드라마·연극 대본) under its heading
+  // a sample list's options, each group under its heading: the ungrouped (short chats) first, then 드라마·연극 대본…
+  const UNGROUPED_SAMPLES = "감정별 대화";
   function sampleOptions(samples) {
     const option = (s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`;
-    const groups = [...new Set(samples.filter((s) => s.group).map((s) => s.group))];
-    return samples.filter((s) => !s.group).map(option).join("") + groups.map((g) =>
-      `<optgroup label="${esc(g)}">${samples.filter((s) => s.group === g).map(option).join("")}</optgroup>`).join("");
+    const groupOf = (s) => s.group || UNGROUPED_SAMPLES;
+    const groups = [...new Set(samples.map(groupOf))];
+    return groups.map((g) =>
+      `<optgroup label="${esc(g)}">${samples.filter((s) => groupOf(s) === g).map(option).join("")}</optgroup>`).join("");
   }
   const textOf = (script) => script.lines.map((l) => (l.speaker === "user" ? "사용자: " : "") + l.text).join("\n");
   async function loadActingSamples() {  // fresh each time the tab opens: samples are added as the acting grows
