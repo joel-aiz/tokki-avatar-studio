@@ -53,7 +53,8 @@ TURN_BONES = {"nose": "nose", "earL": "ears", "earR": "ears", "back_hair": "back
 FEATURE_LAYERS = {"faceitem", "beard"}  # layerKeys: glasses sit on the eyes, beards around the mouth
 # effects around the head, not on the face: they stay with the head as the features turn
 MARK_EYE_SPOT = (3.0, -3.5)  # eye radii from the screen-right eye's center: where a comic mark's middle goes (up and
-# out on the eye's diagonal, by the head's top-right edge); the scared zigzag and the sorry drop stay by the head's corner
+# out on the eye's diagonal, by the head's top-right edge; the sorry drop's middle too); the scared zigzag stays by the
+# head's corner
 HEAD_EFFECTS = {"exclaim", "zzz", "zigzag", "tension", "anger", "question", "sparkle", "swirl", "star_a",
                 "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade", "sorry_drop",
                 "wink_star"}
@@ -1095,7 +1096,7 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                  zigzag_part(canvas, eye["z"], corner, r), tension_part(canvas, eye["z"], eye_corner, r),
                  wink_star_part(eye, canvas),
                  anger_part(canvas, eye["z"], eye_corner, r), question_part(canvas, eye["z"], eye_corner, r),
-                 sorry_drop_part(canvas, eye["z"], corner, r),
+                 sorry_drop_part(canvas, eye["z"], spot, r),
                  sparkle_part(canvas, eye["z"], eye_corner, r), swirl_part(canvas, eye["z"], eye_corner, r),
                  orbit_star_part("star_a", canvas, eye["z"], orbit, r),
                  orbit_star_part("star_b", canvas, eye["z"], orbit, r),

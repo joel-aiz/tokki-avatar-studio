@@ -821,11 +821,12 @@ def anger_part(canvas, z, corner, r, size=1.1):
     return _mark_part("anger", canvas, z, _stroke(d, MARK_RED, 0.3 * r), c)
 
 
-def sorry_drop_part(canvas, z, corner, r, w=0.85, h=1.6):
-    """A big manga sweat drop on the side of the head, below its top-right corner (sorry, awkward): flat, one fill
-    and no outline or glint (as the art is drawn: an outline and a glint looked like a sticker), about twice the
-    temple's sweat drop. Pivot at its tip, so it swells from there and slides down with a move of its bone."""
-    tx, ty = corner[0] + 0.1 * r, corner[1] + 2.4 * r
+def sorry_drop_part(canvas, z, spot, r, w=0.85, h=1.6):
+    """A big manga sweat drop, its middle on `spot` (where the comic marks go, auto_rig.MARK_EYE_SPOT) (sorry,
+    awkward): flat, one fill and no outline or glint (as the art is drawn: an outline and a glint looked like a
+    sticker), about twice the temple's sweat drop. Pivot at its tip, so it swells from there and slides down with a
+    move of its bone."""
+    tx, ty = spot[0], spot[1] + 0.25 * h * r  # the drop spans h above its center to h / 2 below
     markup = f'<path d="{_drop_d(tx, ty, w * r, h * r)}" fill="{SWEAT_FILL}"/>'
     return _mark_part("sorry_drop", canvas, z, markup, (tx, ty - h * r))
 
