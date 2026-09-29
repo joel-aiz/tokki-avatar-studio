@@ -1416,15 +1416,18 @@ def thanks(fps=30, frames=90):
     m = Motion("thanks", fps, frames)
     on, off = 8, 76
     up, fold = THANKS_ARM
-    land, leave = 14, 60  # the hand on the chest, leaving it
-    m.bones["upperarm_R"] = BoneMotion(rotate=Track([(0, 0), (3, 0), (land, up), (leave, up), (frames - 12, 0),
+    land, leave, back = 14, 60, frames - 12  # the hand on the chest, leaving it, the arm at rest again
+    m.bones["upperarm_R"] = BoneMotion(rotate=Track([(0, 0), (3, 0), (land, up), (leave, up), (back, 0),
                                                      (frames, 0)]))
-    m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (land - 2, fold), (leave, fold), (frames - 14, 0),
+    m.bones["forearm_R"] = BoneMotion(rotate=Track([(0, 0), (land - 2, fold), (leave, fold), (back - 2, 0),
                                                     (frames, 0)]))
     m.opacity[ARM_FRONT_TRACK] = show(1, frames - 1, frames)
-    m.opacity[ARM_FRONT_LINE_TRACK] = show(THINK_LINE, frames - THINK_LINE, frames)
+    # the outline gone and the rest-only edge back as the arm comes back (at the think's end, THINK_LINE before
+    # it is still): on the motion's last frames instead, the still arm kept its outline 10 frames and then a
+    # tiered dress's hem popped over it (a jump at frame 86)
+    m.opacity[ARM_FRONT_LINE_TRACK] = show(THINK_LINE, back - THINK_LINE, frames)
     m.opacity[ARM_FRONT_EDGE_TRACK] = Track([(0, 0), (1, 100), (THINK_LINE - 1, 100), (THINK_LINE, 0),
-                                             (frames - THINK_LINE, 0), (frames - THINK_LINE + 1, 100),
+                                             (back - THINK_LINE, 0), (back - THINK_LINE + 1, 100),
                                              (frames - 1, 100), (frames, 0)], [LINEAR] * 7)
     shown, gone = THANKS_HEART
     m.opacity["thanks_heart"] = show(shown, gone, frames)
