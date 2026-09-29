@@ -43,7 +43,9 @@
   @media (max-width: 760px) { .layout { grid-template-columns: 1fr; padding: 16px; } }
   .preview-col { position: sticky; top: 16px; align-self: start; display: flex; flex-direction: column; gap: 12px; }
   @media (max-width: 760px) { .preview-col { position: static; } }
-  .current { font-size: 13px; color: var(--muted); min-height: 19px; }
+  /* the preview's label ("모션 · 현재 아바타"): not shown, the preview's top level with the panel's first line
+     (kept for what it says: tests read which face the acting used) */
+  .current { display: none; }
   .current b { color: var(--fg); }
 
   .frame { position: relative; width: 100%; aspect-ratio: 200 / 280; border-radius: 16px; overflow: hidden; background: #fff; border: 1px solid var(--line); }
