@@ -1197,6 +1197,28 @@ def sparkle_part(canvas, z, corner, r):
     return _mark_part("sparkle", canvas, z, markup, c)
 
 
+TWINKLES = (("twinkle_a", -0.55, -0.35, 1.0), ("twinkle_b", 0.75, 0.05, 0.55), ("twinkle_c", 0.1, 0.8, 0.7))
+# (part, x, y in eye radii from the marks' spot, size): a big one up left, a small one right, a middle one below
+
+
+def _twinkle_d(cx, cy, s):
+    """A four-pointed twinkle: points up, right, down and left (taller than wide), the sides curving in."""
+    top, bottom, side, pinch = (cx, cy - s), (cx, cy + s), 0.72 * s, 0.14 * s
+    p = lambda x, y: f"{x:.2f} {y:.2f}"  # noqa: E731
+    return (f"M{p(*top)}Q{p(cx + pinch, cy - pinch)} {p(cx + side, cy)}Q{p(cx + pinch, cy + pinch)} {p(*bottom)}"
+            f"Q{p(cx - pinch, cy + pinch)} {p(cx - side, cy)}Q{p(cx - pinch, cy - pinch)} {p(*top)}Z")
+
+
+def twinkle_parts(canvas, z, spot, r):
+    """Three yellow twinkles by the head, on the marks' spot (TWINKLES): flat, one fill and no outline (3.7), each a
+    part of its own so they pop and twinkle one after another (motions.twinkles). Pivots: their middles."""
+    parts = []
+    for pid, dx, dy, size in TWINKLES:
+        c = (spot[0] + dx * r, spot[1] + dy * r)
+        parts.append(_mark_part(pid, canvas, z, f'<path d="{_twinkle_d(*c, size * r)}" fill="{STAR_YELLOW}"/>', c))
+    return parts
+
+
 def wink_star_part(eye, canvas, index=-1):
     """A small yellow star by the outer corner of the winking eye (screen right by default); the wink pops it
     out there and flings it off outward. Pivot at its center."""

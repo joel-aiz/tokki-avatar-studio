@@ -26,10 +26,12 @@ GESTURES = {"hop": "깡충", "celebrate": "축하", "nod": "끄덕", "shake": "�
 MARK_CLIPS = {**acting.MARK_CLIPS,
               "heartbeat": ("expect", ("heartbeat",)),
               "stars": ("dizzy", ("star_a", "star_b")),
-              "wink_star": ("wink", ("wink_star",))}
+              "wink_star": ("wink", ("wink_star",)),
+              "twinkle": ("twinkles", ("twinkle_a", "twinkle_b", "twinkle_c"))}
 MARK_LABELS = {"exclaim": "!", "question": "?", "anger": "빠직", "zzz": "zZ", "swirl": "소용돌이", "thought": "말풍선 …",
                "bulb": "전구", "sorry_drop": "큰 땀방울", "sweat": "관자놀이 땀", "sigh": "입김", "heartbeat": "가슴 두근",
-               "stars": "도는 별", "wink_star": "윙크 별"}
+               "stars": "도는 별", "wink_star": "윙크 별",
+               "twinkle": "반짝반짝"}
 # eye and face effects: (motion, parts it shows, parts whose shapes it morphs, parts it hides meanwhile)
 EFFECTS = {"heart_eyes": ("love", ("heart_eyes", "heart_echo1", "heart_echo2"), ("heart_eyes",), ("eye_pupil",)),
            "spiral_eyes": ("dizzy", ("spiral_L", "spiral_R"), (), ("eye_pupil",)),

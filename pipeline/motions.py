@@ -1422,6 +1422,29 @@ def relief(fps=30, frames=90):
     return m
 
 
+def twinkles(fps=30, frames=60):
+    """Three twinkles by the head (auto_rig: twinkle_a-c), one after another: each swells in (softly: a solid shape
+    popping past full size flickers), twinkles twice (a quick shrink and back, a small turn), and goes. Only the marks
+    move: no emotion's motion, the 리깅 tab's 반짝반짝 plays it (rig_pose.MARK_CLIPS)."""
+    m = Motion("twinkles", fps, frames)
+    for i, pid in enumerate(("twinkle_a", "twinkle_b", "twinkle_c")):
+        on, off = 4 + 6 * i, 50 - 3 * i  # the first in, the last out (the 리깅 tab plays the first one's span)
+        m.opacity[pid] = show(on, off + 4, frames)
+        blinks = [(on + 12 + 14 * k + 5 * i, t) for k in range(2) for t in (0, 3, 7)]
+        scale = [(0, [20, 20]), (on, [20, 20]), (on + 6, [100, 100])]
+        rot = [(0, 0), (on + 6, 0)]
+        for t0, dt in blinks:
+            if t0 + dt < off:
+                scale.append((t0 + dt, [100, 100] if dt != 3 else [62, 62]))
+                rot.append((t0 + dt, 0 if dt != 3 else 12))
+        scale += [(off, [100, 100]), (off + 4, [20, 20]), (frames, [20, 20])]
+        rot += [(off, 0), (frames, 0)]
+        m.bones[pid] = BoneMotion(scale=Track(scale, [LINEAR, (0.2, 0.6, 0.4, 1.0)] + [EASE] * (len(scale) - 3)),
+                                  rotate=Track(rot))
+    m.face_span = (4, 56)
+    return m
+
+
 REALIZE_AT = 8  # the frame it dawns: the head snaps up, the bulb lights
 
 
