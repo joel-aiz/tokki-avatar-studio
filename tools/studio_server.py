@@ -59,6 +59,9 @@ API (JSON)
   GET  /api/rig/channels      the face's answer to each channel and feeling, sampled (rig_package.channel_tables)
   POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
                               (static look + talk) and rigged for the chat, back when ready (the 채팅 tab on entering)
+  GET  /lab/joints/           the 실험실 tab's joint split page (tools/joint_split/page.html), in a frame
+  POST /api/lab/joints/package {"selection"} -> its rig package (tools/joint_split/export.package: every item rigged
+                              on the spot, the limb joints)
 """
 import argparse
 import errno
@@ -321,6 +324,26 @@ def rig_package(body):
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         return package.build(catalog, selection, acting_state["head_box"], acting_state["rigs"])
+
+
+JOINT_LAB = ROOT / "tools" / "joint_split"  # the 실험실 tab's joint split experiment (its page, its package)
+
+
+def lab_joint_package(body):
+    """POST /api/lab/joints/package: the selection's rig package for the joint split experiment (tools/joint_split:
+    every item rigged on the spot, outfits skinned too, and the limb joints), from the rigs the 리깅 tab keeps."""
+    selection = body.get("selection") if isinstance(body, dict) else None
+    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
+                                                  for k, v in selection.items()):
+        raise ValueError("selection must be {slot: item id or null}")
+    if str(JOINT_LAB) not in sys.path:
+        sys.path.insert(0, str(JOINT_LAB))
+    import export as joint_export
+    catalog = Catalog()
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        return joint_export.package(catalog, selection, acting_state["rigs"], acting_state["head_box"])
 
 
 def write_lines(body):
@@ -791,13 +814,22 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/api/check-runs/"):
             data = check_run(unquote(path.rsplit("/", 1)[-1]))
             return self.send_json(data) if data else self.send_json({"error": "no such run"}, HTTPStatus.NOT_FOUND)
+        if path in ("/lab/joints", "/lab/joints/"):  # the 실험실 tab's joint split page (in a frame)
+            page = (JOINT_LAB / "page.html").read_text().replace("/*PKGS*/", "{}").encode()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return self.wfile.write(page)
         if path.startswith("/api/"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         return super().do_GET()
 
     def do_POST(self):
         if self.path not in ("/api/jobs", "/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare",
-                             "/api/checks", "/api/check-runs", "/api/rig", "/api/rig/package"):
+                             "/api/checks", "/api/check-runs", "/api/rig", "/api/rig/package",
+                             "/api/lab/joints/package"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
@@ -821,12 +853,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
             return self.send_json(summary(new_job([], None, False, label, "check", check)), HTTPStatus.ACCEPTED)
         if self.path in ("/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare", "/api/rig",
-                         "/api/rig/package"):
+                         "/api/rig/package", "/api/lab/joints/package"):
             import dialogue_writer
             try:
                 act = {"/api/acting": perform, "/api/acting/write": write_lines, "/api/chat": chat,
                        "/api/chat/prepare": prepare_chat, "/api/rig": rig_pose_play,
-                       "/api/rig/package": rig_package}[self.path]
+                       "/api/rig/package": rig_package, "/api/lab/joints/package": lab_joint_package}[self.path]
                 return self.send_json(act(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)

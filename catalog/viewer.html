@@ -385,6 +385,9 @@
   .rig-side > div { display: grid; gap: 14px; align-content: start; }  /* the sliders spaced as in 세부 조정 */
   .rig-side h4 { margin: 0; font-size: 12.5px; }
   @media (max-width: 760px) { .rig-main { grid-template-columns: 1fr; } .rig-nav { flex-direction: row; flex-wrap: wrap; } .rig-side { grid-template-columns: 1fr; } }
+  /* 실험실: each experiment its own page in a frame (the joint split: tools/joint_split/page.html) */
+  .lab-tabs { gap: 6px; }
+  .lab-frame { display: block; width: 100%; height: 1180px; border: 0; }
 </style>
 </head>
 <body>
@@ -396,6 +399,7 @@
     <button type="button" data-mode="motion" aria-pressed="false">모션</button>
     <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
     <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
+    <button type="button" data-mode="lab" aria-pressed="false">실험실</button>
     <button type="button" data-mode="chat" aria-pressed="false">채팅</button>
     <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
     <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
@@ -607,6 +611,15 @@
           보낸 쪽 아바타가 말하는 동안 다른 쪽이 그쪽을 보며 듣습니다. 말풍선은 말한 글자까지 진해집니다.
           말풍선을 누르면 그 대사부터 다시 재생합니다.</div>
       </details>
+    </div>
+
+    <div class="panel" id="panel-lab" hidden>
+      <div class="warn" id="lab-offline" hidden>실험실은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <nav class="row lab-tabs" aria-label="실험">
+        <button type="button" aria-pressed="true">관절 분리</button>
+      </nav>
+      <p class="note">편집에서 설정한 아바타의 팔·다리를 어깨·팔꿈치·엉덩이·무릎에서 둥근 끝 조각으로 잘라, 각도를 돌려 보며 지금 방식(가중치로 휨)과 견줍니다. 편집에서 아바타를 바꾸면 이 탭에 다시 들어올 때 새로 리깅합니다. 지적된 문제의 검사: <code>tools/joint_split/check.py</code></p>
+      <iframe class="lab-frame" id="lab-frame" title="관절 분리 실험"></iframe>
     </div>
 
     <div class="panel" id="panel-check" hidden>
@@ -3386,6 +3399,7 @@
     $("panel-motion").hidden = mode !== "motion";
     $("panel-acting").hidden = mode !== "acting";
     $("panel-rig").hidden = mode !== "rig";
+    $("panel-lab").hidden = mode !== "lab";
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("player").hidden = mode !== "motion" && mode !== "acting" && mode !== "rig";
@@ -3393,7 +3407,7 @@
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown)
-    document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check"].includes(mode));
+    document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check", "lab"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");
@@ -3405,9 +3419,33 @@
     if (mode === "random") { renderKeepChips(); randomBatch.length ? renderRandom() : reroll(); }
     if (mode === "saved") renderSaved();
     if (mode === "check") renderCheckTab();
+    if (mode === "lab") openLab();
     renderPreview();
   }
   document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+
+  // ---------------------------------------------------------------- 실험실
+  // The joint split experiment (tools/joint_split/page.html) in a frame, on the avatar set in 편집: the frame says
+  // it is ready, then it is sent the selection, and again each time the tab is opened (it rigs anew when it changed)
+  let labReady = false;
+  const labSend = () => {
+    const frame = $("lab-frame");
+    if (labReady && frame.contentWindow)
+      frame.contentWindow.postMessage({ type: "joint-lab:avatar", selection: effectiveSelection(selection) }, location.origin);
+  };
+  function openLab() {
+    $("lab-offline").hidden = SERVER;
+    const frame = $("lab-frame");
+    frame.hidden = !SERVER;
+    if (!SERVER) return;
+    if (!frame.getAttribute("src")) { labReady = false; frame.src = "lab/joints/?embed"; }  // made the first time only
+    else labSend();
+  }
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || e.source !== $("lab-frame").contentWindow || e.data?.type !== "joint-lab:ready") return;
+    labReady = true;
+    if (mode === "lab") labSend();
+  });
 
   $("btn-save").onclick = openSaveForm;
   $("btn-random").onclick = () => setSelection(randomSelection());
