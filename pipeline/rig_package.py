@@ -270,6 +270,10 @@ def build(catalog, selection, head_box, rigs, manifest=None):
                 roles = dict(rig.color_roles)
                 arm = rig.geometry["arms"]["R"]
                 arms = {k: [float(v) for v in np.asarray(arm[k])] for k in ("shoulder", "elbow", "hand")}
+                import rig_pose
+                arms["heartReach"] = rig_pose.heart_reach(arm)  # the heart this far past the hand's middle
+                arms["heartHeld"] = [float(v) for v in rig_pose.heart_held(arm)]  # and from a raised hand
+                arms["heartRaised"] = rig_pose.HEART_RAISED
         else:
             frag = json.loads(catalog_rig.static_path(*src).read_text())
             layers, bones = _static_layers(frag), frag["bones"]

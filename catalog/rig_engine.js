@@ -156,10 +156,18 @@
       c.opacity[this.pkg.held.R] = 100 * clamp(1 - gone(["R"]) / 10, 0, 1);
       c.opacity[this.pkg.held.LR] = 100 * clamp(1 - gone(["L", "R"]) / 10, 0, 1);
       void moving;
-      // the heart over the hand (drawn over the hand as the thanks lays it: moved by where the hand is now)
+      // the heart past the fingertips (drawn there as the thanks lays the hand: moved to where it is past them now,
+      // the way the forearm points: rig_pose.heart_at)
       if (pose.heart > 0.01 && this.pkg.arms) {
-        const a = this.pkg.arms, hand = (up, fore) => turned(turned(a.hand, a.elbow, fore), a.shoulder, up);
-        const now = hand(upR, foreR), laid = hand(...this.pkg.thanksArm), s = Math.min(1, 0.2 + pose.heart);
+        const a = this.pkg.arms, reach = a.heartReach || 0;
+        const heart = (up, fore) => {
+          const hand = turned(turned(a.hand, a.elbow, fore), a.shoulder, up), elbow = turned(a.elbow, a.shoulder, up);
+          const d = Math.hypot(hand[0] - elbow[0], hand[1] - elbow[1]) || 1;
+          const past = [hand[0] + (hand[0] - elbow[0]) / d * reach, hand[1] + (hand[1] - elbow[1]) / d * reach];
+          const t = clamp(-fore / (a.heartRaised || 90), 0, 1), held = a.heartHeld || [0, 0];  // raised: as 한 손 들기 holds it
+          return [past[0] + t * (hand[0] + held[0] - past[0]), past[1] + t * (hand[1] + held[1] - past[1])];
+        };
+        const now = heart(upR, foreR), laid = heart(...this.pkg.thanksArm), s = Math.min(1, 0.2 + pose.heart);
         c.opacity.thanks_heart = 100 * Math.min(1, 2 * pose.heart);
         c.bones.thanks_heart = [now[0] - laid[0], now[1] - laid[1], 0, s, s];
       }

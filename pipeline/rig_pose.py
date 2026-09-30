@@ -21,7 +21,11 @@ FACE_BONES = {"pupils", "eyes", "mouth", "cheeks", "eye_arcs", "expr_brows", "ex
 
 # gestures of the body (their motions, for the bones they move but the face's)
 GESTURES = {"hop": "깡충", "celebrate": "축하", "nod": "끄덕", "shake": "도리도리", "look_around": "두리번",
-            "wave": "손 흔들기"}
+            "wave": "손 흔들기", "wave_body": "살랑"}
+# a gesture made of another's motion without some of its bones: 살랑 is the wave's body (the head's tilt, the tail)
+# without the arm, for the 몸짓 tab (the arm waving is the 팔·손 tab's)
+GESTURE_OF = {"wave_body": ("wave", {"upperarm_L", "upperarm_R", "forearm_L", "forearm_R"})}
+GESTURE_SIZE = (0.5, 1.5)  # how much of its motion a gesture moves (1: as the motion)
 # comic marks: acting.MARK_CLIPS (the motion and the parts each plays as), and a few more the motions have
 MARK_CLIPS = {**acting.MARK_CLIPS,
               "heartbeat": ("expect", ("heartbeat",)),
@@ -39,6 +43,7 @@ EFFECTS = {"heart_eyes": ("love", ("heart_eyes", "heart_echo1", "heart_echo2"), 
            "tears": ("cry", ("tear_l1", "tear_l2", "tear_r1", "tear_r2"), ("tear_l1", "tear_l2", "tear_r1", "tear_r2"), ()),
            "dark_circles": ("tired", ("dark_circles",), (), ()),
            "fear_shade": ("scared", ("fear_shade",), (), ()),
+           "fear_lines": ("scared", ("gloom",), (), ()),
            "drool": ("tired", ("drool",), ("drool",), ())}
 # an effect is held through the pose, its motion's fullest stretch looping (the water up in the eyes, the shade down,
 # the hearts beating): the ones over the face fade in and out with the pose; the ones that take the pupils' place
@@ -49,7 +54,7 @@ SWAPS = {"heart_eyes", "spiral_eyes", "tears"}
 # the tears run below the eyes and go with either)
 EFFECT_EXCLUSIVE = (("heart_eyes", "spiral_eyes"),)
 EFFECT_LABELS = {"heart_eyes": "하트 눈", "spiral_eyes": "나선 눈", "welling": "눈물 고임", "tears": "눈물 흘림",
-                 "dark_circles": "다크서클", "fear_shade": "무서움 그림자", "drool": "침"}
+                 "dark_circles": "다크서클", "fear_shade": "무서움 그림자", "fear_lines": "무서움 선", "drool": "침"}
 
 # the arms: degrees (upper arm out, forearm), per side. The upper arm opens outward a little at most (past 8 degrees the
 # armpit opened: docs/emotion-motion-guide.md 3.5); the forearm raises outward (both arms) or, the screen-right one,
@@ -72,6 +77,7 @@ def clean(body):
         raise ValueError("face: {channel: value}")
     out = {"face": {}, "feel": {}, "marks": [], "effects": [], "arms": {"L": [0.0, 0.0], "R": [0.0, 0.0]},
            "heart": bool(body.get("heart")), "gesture": None, "mode": "hold" if body.get("mode") == "hold" else "play",
+           "gesture_size": _num(body.get("gesture_size", 1.0), *GESTURE_SIZE),
            "look": None}
     for k, v in face.items():
         ch = face_channels.BY_NAME.get(k)
@@ -128,6 +134,43 @@ def _hand(arm, up, fore):
     return _turned(_turned(arm["hand"], arm["elbow"], fore), arm["shoulder"], up), elbow
 
 
+def heart_reach(arm):
+    """How far past the hand's middle the heart's middle is, along the forearm (generated.thanks_heart_part)."""
+    from generated import THANKS_HEART_PAST, THANKS_HEART_SIZE
+    return float(arm["radius"]) * (1 + THANKS_HEART_PAST * THANKS_HEART_SIZE)
+
+
+HEART_RAISED = 90.0  # degrees the forearm raises (-fore) by which the heart is where a raised hand holds it
+HEART_HELD = -110.0  # the forearm of 한 손 들기: a raised hand holds the heart where this one does, from the hand (the
+# wave's upright forearm put it along the forearm and up again, far over the hand)
+
+
+def heart_at(arm, up, fore):
+    """Where the hand's heart is with the arm at these angles, the way the forearm points: just past the fingertips,
+    as the thanks draws it on the chest (a hand down holds it below); as the forearm raises, its middle comes onto the
+    fingertips and up by half its size (heart_lift), as 한 손 들기 holds it (HEART_HELD), where it stays from the hand
+    at any raised angle (the wave), all there by HEART_RAISED."""
+    hand, elbow = _hand(arm, up, fore)
+    toward = (hand - elbow) / np.linalg.norm(hand - elbow)
+    t = min(1.0, max(0.0, -fore / HEART_RAISED))
+    past = hand + toward * heart_reach(arm)
+    return past + t * (hand + heart_held(arm) - past)
+
+
+def heart_held(arm):
+    """Where a raised hand holds the heart, from the hand's middle: as 한 손 들기 (HEART_HELD) on the fingertips (one hand
+    radius along the forearm) and up by half its size."""
+    hand, elbow = _hand(arm, 0.0, HEART_HELD)
+    toward = (hand - elbow) / np.linalg.norm(hand - elbow)
+    return toward * float(arm["radius"]) - [0.0, heart_lift(arm)]
+
+
+def heart_lift(arm):
+    """How far up the heart goes on a raised hand: half its size (it is about 2 * THANKS_HEART_SIZE hand radii tall)."""
+    from generated import THANKS_HEART_SIZE
+    return THANKS_HEART_SIZE * float(arm["radius"])
+
+
 def pose_motion(req, arm_geometry=None):
     """The Motion of a cleaned request. arm_geometry: the rig's geometry["arms"]["R"] (the hand's heart follows the
     hand; without it the heart stays where the thanks lays the hand)."""
@@ -141,7 +184,11 @@ def pose_motion(req, arm_geometry=None):
         m = motion_defs.__dict__[motion_name]()
         a, b = _fullest(m, name, parts, morphed)
         clips[name] = [m, a, b, parts, morphed, hidden, "effect", name]
-    gesture = motion_defs.__dict__[req["gesture"]]() if req["gesture"] else None
+    gesture, skipped = None, set()
+    if req["gesture"]:
+        name, skipped = GESTURE_OF.get(req["gesture"], (req["gesture"], set()))
+        gesture = motion_defs.__dict__[name]()
+    size = req.get("gesture_size", 1.0)
     if req["mode"] == "hold":
         frames = 1
     else:
@@ -172,8 +219,9 @@ def pose_motion(req, arm_geometry=None):
     poses = [{**{k: v * wf for k, v in face.items()}, **{k: v * wf for k, v in feel.items()}} for wf in w]
 
     (up_l, fore_l), (up_r, fore_r) = req["arms"]["L"], req["arms"]["R"]
-    # the heart is drawn over the hand as the thanks lays it on the chest (auto_rig): moved by where the hand is now
-    laid = _hand(arm_geometry, *motion_defs.THANKS_ARM)[0] if req["heart"] and arm_geometry is not None else None
+    # the heart is drawn past the fingertips as the thanks lays the hand on the chest (auto_rig): moved to where it is
+    # past them now (heart_at)
+    laid = heart_at(arm_geometry, *motion_defs.THANKS_ARM) if req["heart"] and arm_geometry is not None else None
     bodies = []
     for f, wf in enumerate(w):
         body, shown, hidden = {}, {}, {}
@@ -185,14 +233,6 @@ def pose_motion(req, arm_geometry=None):
         if fold > 0.5:  # the screen-right arm in front of the body: its copies (motions.think)
             shown[motion_defs.ARM_FRONT_TRACK] = 100
             shown[motion_defs.ARM_FRONT_LINE_TRACK if fold > FRONT_LINE_FROM else motion_defs.ARM_FRONT_EDGE_TRACK] = 100
-        if req["heart"]:  # over the hand, with it as it moves; it swells in with the pose
-            shown["thanks_heart"] = 100 * min(1.0, 2 * wf)
-            t = (0.0, 0.0)
-            if laid is not None:
-                hand, _ = _hand(arm_geometry, up_r * wf, fore_r * wf)
-                t = tuple(float(v) for v in hand - laid)
-            s = 100 * min(1.0, 0.2 + wf)
-            body["thanks_heart"] = (t, 0.0, (s, s))
         # the clips: the tracks of their parts as their motions play them
         for c in clips.values():
             m, _, _, parts, _, hide = c[:6]
@@ -210,12 +250,20 @@ def pose_motion(req, arm_geometry=None):
                     hidden[part] = min(hidden.get(part, 100), float(m.opacity[part].value(g)))
         if gesture is not None:
             for bone, bm in gesture.bones.items():
-                if bone in FACE_BONES or bone in body:
+                if bone in FACE_BONES or bone in body or bone in skipped:
                     continue
-                body[bone] = _bone_at(bm, min(f, gesture.frames))
+                body[bone] = _sized(_bone_at(bm, min(f, gesture.frames)), size)
             for part, track in gesture.opacity.items():
                 if part.startswith("confetti"):
                     shown[part] = float(track.value(min(f, gesture.frames)))
+        if req["heart"]:  # past the hand, with it as it moves (a gesture's arm too); it swells in with the pose
+            shown["thanks_heart"] = 100 * min(1.0, 2 * wf)
+            t = (0.0, 0.0)
+            if laid is not None:  # the screen-right arm as it is turned now (upperarm_R turns the other way)
+                up, fore = -body.get("upperarm_R", (0, 0.0))[1], body.get("forearm_R", (0, 0.0))[1]
+                t = tuple(float(v) for v in heart_at(arm_geometry, up, fore) - laid)
+            s = 100 * min(1.0, 0.2 + wf)
+            body["thanks_heart"] = (t, 0.0, (s, s))
         body["_opacity"], body["_hidden"] = shown, hidden
         bodies.append(body)
     m = face_channels.pose_motion(poses, name="rig", bodies=bodies)
@@ -232,14 +280,24 @@ def pose_motion(req, arm_geometry=None):
 
 def _fullest(m, name, parts, morphed):
     """(first, last) frame of the stretch an effect is at its fullest in its motion: its first part fully shown and,
-    for water that wells up, the water up (its "empty" shape at 0); tears: their motion's face span."""
+    for water that wells up, the water up (its "empty" shape at 0), for lines that grow in (the fear's), grown whole;
+    tears: their motion's face span."""
     if name == "tears":
         return m.face_span
     top = max(float(m.opacity[parts[0]].value(f)) for f in range(m.frames + 1))
     empty = next((m.morphs[p]["empty"] for p in morphed if "empty" in m.morphs.get(p, {})), None)
+    grow = m.bones.get(parts[0])
+    grow = grow.scale if grow is not None else None
     full = [f for f in range(m.frames + 1) if float(m.opacity[parts[0]].value(f)) >= top - 0.01
-            and (empty is None or float(empty.value(f)) < 0.01)]
+            and (empty is None or float(empty.value(f)) < 0.01)
+            and (grow is None or min(np.ravel(grow.value(f))) >= 99)]
     return full[0], full[-1]
+
+
+def _sized(bone, k):
+    """A bone's (translate, rotate, scale) moved k times as far from rest."""
+    t, r, s = bone
+    return (tuple(v * k for v in t), r * k, tuple(100 + (v - 100) * k for v in s))
 
 
 def _bone_at(bm, f):

@@ -12,7 +12,8 @@ import face_channels  # noqa: E402
 import motions  # noqa: E402
 import rig_pose  # noqa: E402
 
-ARM = {"shoulder": np.array([300.0, 400.0]), "elbow": np.array([310.0, 460.0]), "hand": np.array([315.0, 515.0])}
+ARM = {"shoulder": np.array([300.0, 400.0]), "elbow": np.array([310.0, 460.0]), "hand": np.array([315.0, 515.0]),
+       "radius": 12.0}
 
 
 def make(**body):
@@ -81,15 +82,50 @@ def test_the_hands_items_go_while_the_arms_move():
 
 
 def test_the_heart_follows_the_hand():
-    """Drawn over the hand as the thanks lays it (THANKS_ARM): moved by where the hand is now."""
+    """Drawn past the fingertips as the thanks lays the hand on the chest (THANKS_ARM): moved to where it is past them
+    now, the way the forearm points (heart_at). The hand on the chest keeps it where it is drawn."""
     at = lambda m: np.array(m.bones["thanks_heart"].translate.value(1))  # noqa: E731
     laid = make(arms={"R": list(motions.THANKS_ARM)}, heart=True, mode="hold")
     assert np.allclose(at(laid), 0, atol=0.01)
     raised = make(arms={"R": [0, -110]}, heart=True, mode="hold")
-    hand, _ = rig_pose._hand(ARM, 0, -110)
-    thanks, _ = rig_pose._hand(ARM, *motions.THANKS_ARM)
-    assert np.allclose(at(raised), hand - thanks, atol=0.01)
+    thanks = rig_pose.heart_at(ARM, *motions.THANKS_ARM)
+    assert np.allclose(at(raised), rig_pose.heart_at(ARM, 0, -110) - thanks, atol=0.01)
     assert float(raised.opacity["thanks_heart"].value(1)) == 100
+    # a hand down: past the fingertips, as far from the elbow as the forearm is long plus the reach
+    hand, elbow = rig_pose._hand(ARM, 0, 0)
+    heart = rig_pose.heart_at(ARM, 0, 0)
+    assert np.isclose(np.linalg.norm(heart - elbow), np.linalg.norm(hand - elbow) + rig_pose.heart_reach(ARM))
+    # a hand raised (한 손 들기, 만세): its middle on the fingertips (one hand radius past the hand's middle), up by
+    # half its size
+    hand, elbow = rig_pose._hand(ARM, 0, -110)
+    heart = rig_pose.heart_at(ARM, 0, -110) + [0, rig_pose.heart_lift(ARM)]
+    assert np.isclose(np.linalg.norm(heart - elbow), np.linalg.norm(hand - elbow) + ARM["radius"])
+    # the wave's upright forearm: held where 한 손 들기 holds it, from the hand
+    for fore in (-120, -150):
+        hand, _ = rig_pose._hand(ARM, 0, fore)
+        assert np.allclose(rig_pose.heart_at(ARM, 0, fore) - hand, rig_pose.heart_at(ARM, 0, -110) - rig_pose._hand(ARM, 0, -110)[0])
+    # a gesture's arm (the wave) takes it along too
+    waved = make(gesture="wave", heart=True)
+    fore = lambda f: float(waved.bones["forearm_R"].rotate.value(f))  # noqa: E731
+    f = max(range(waved.frames + 1), key=lambda f: abs(fore(f)))
+    assert np.allclose(np.array(waved.bones["thanks_heart"].translate.value(f)),
+                       rig_pose.heart_at(ARM, 0, fore(f)) - thanks, atol=0.01)
+
+
+def test_the_fear_lines_are_held_grown():
+    """무서움 선: the scared motion's gloom lines, held where they are whole (grown down, not growing)."""
+    m = make(effects=["fear_lines"], mode="hold")
+    assert float(m.opacity["gloom"].value(1)) == 100
+    assert np.allclose(m.bones["gloom"].scale.value(1), [100, 100])
+
+
+def test_the_wave_body_leaves_the_arm_and_a_gesture_sizes():
+    """살랑: the wave's head and tail, no arm (the 팔·손 tab waves it). A gesture's size scales how far its bones go."""
+    m = make(gesture="wave_body")
+    assert not any(b in m.bones for b in ("forearm_R", "upperarm_R")) and "head" in m.bones
+    turn = lambda m: max(abs(float(m.bones["head"].rotate.value(f))) for f in range(m.frames + 1))  # noqa: E731
+    assert np.isclose(turn(make(gesture="wave_body", gesture_size=1.5)), 1.5 * turn(m))
+    assert rig_pose.clean({"gesture_size": 9})["gesture_size"] == rig_pose.GESTURE_SIZE[1]
 
 
 def test_a_gesture_moves_the_body_not_the_face():
