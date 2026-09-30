@@ -1,4 +1,4 @@
-// Open the studio's 채팅방 tab, send a message from each side and read what plays.
+// Open the studio's 채팅 tab, send a message from each side and read what plays.
 // usage: node tests/viewer_chat.js <viewer url> <selection json> [screenshot path]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 

@@ -105,7 +105,7 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
     shown = json.loads(out)
     assert "진짜" in shown["loaded"]  # picking the sample in the list loaded it, no button
     assert "초 연기" in shown["msg"], shown["msg"]
-    assert [b[0] for b in shown["beats"]][:2] == ["user", "bot"]
+    assert shown["beats"] and {b[0] for b in shown["beats"]} == {"bot"}  # the character alone: no other side
     assert any("진짜" in b[1] for b in shown["beats"])
     assert shown["now"] >= 1 and "초" in shown["label"]
 
@@ -191,7 +191,7 @@ def test_the_acting_tab_writes_new_lines_and_acts_them(llm_server, tmp_path):
                           json.dumps(SELECTIONS["face2"]), "news", str(tmp_path / "write.png"), "write"],
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
-    assert shown["script"].splitlines()[0] == "사용자: [웃음 1] 나 오늘 상 받았어!"
+    assert shown["script"].splitlines()[0] == "[웃음 1] 나 오늘 상 받았어!"
     assert "초 연기" in shown["msg"], shown["msg"]
     assert any("대단하다" in b[1] for b in shown["beats"])
 
@@ -206,7 +206,7 @@ def test_without_the_writer_the_acting_tab_says_so(server):
 
 
 def test_the_chat_room_acts_both_avatars(server, tmp_path):
-    """채팅방: a message from each side; both avatars play, and the message being said fills its bubble as it
+    """채팅: a message from each side; both avatars play, and the message being said fills its bubble as it
     is said, from the start of the new message (the earlier one already said)."""
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat.js"), server, json.dumps(SELECTIONS["face2"]),
                           str(tmp_path / "chat.png")], check=True, capture_output=True, text=True, cwd=ROOT).stdout
@@ -284,7 +284,7 @@ def test_the_chat_room_plays_a_sample_conversation(server, tmp_path):
 
 
 def test_the_chat_room_makes_both_avatars_on_entering(server):
-    """POST api/chat/prepare (the 채팅방 tab on entering): an item not made yet (a hair here) is made, its look and
+    """POST api/chat/prepare (the 채팅 tab on entering): an item not made yet (a hair here) is made, its look and
     the talk, so the chat draws the whole avatar, not the face alone."""
     base = server.rsplit("/", 1)[0]
     other = {**SELECTIONS["face2"], "hair": "hair011"}

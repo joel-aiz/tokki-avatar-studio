@@ -1,4 +1,4 @@
-"""Comparison sheet of the chat acting: for each message of catalog/chat_compare.json (and of the 채팅방 samples),
+"""Comparison sheet of the chat acting: for each message of catalog/chat_compare.json (and of the 채팅 samples),
 what the classifier said, what the actor made of it (after the budget) and what the word rules would have done,
 beside what a person expects. Nothing is played: a sheet to run through, then play the doubtful ones in the studio.
 
@@ -107,7 +107,7 @@ def page(rows, source):
 </style></head><body>
 <h1>채팅 연기 비교</h1>
 <p>{html.escape(source)} · 메시지 {len(rows)}개 · 노란 줄: 단어 규칙의 몸짓과 실제 연기가 다른 것 {differs}개.
-메시지 하나를 혼자 보냈을 때의 연기다. 의심스러운 줄은 스튜디오 채팅방에서 보낸다.</p>
+메시지 하나를 혼자 보냈을 때의 연기다. 의심스러운 줄은 스튜디오 채팅에서 보낸다.</p>
 <table><thead><tr><th>메시지</th><th>기대</th><th>모델</th><th>연기 (연출 예산 뒤)</th><th>단어 규칙이었다면</th><th>ms</th></tr></thead>
 <tbody>{"".join(body)}</tbody></table></body></html>"""
 
@@ -116,7 +116,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default=os.environ.get("CHAT_LLM_URL", ""))
     ap.add_argument("--format", default=os.environ.get("CHAT_LLM_FORMAT", "v1"), choices=["v1", "v2"])
-    ap.add_argument("--samples", action="store_true", help="the 채팅방 samples' messages too")
+    ap.add_argument("--samples", action="store_true", help="the 채팅 samples' messages too")
     args = ap.parse_args()
     messages = json.loads((ROOT / "catalog" / "chat_compare.json").read_text())["messages"]
     if args.samples:

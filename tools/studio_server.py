@@ -35,12 +35,12 @@ API (JSON)
                               are at /check-runs/<id>/images/<n>.png
   PUT  /api/check-ignores     {"id": issue id, "ignored": bool, "note"?, "run"?} -> catalog/check_ignores.json (and
                               docs/check-checklist.md written again)
-  POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot"|"user", "text"}]},
-                               "stream"?: {"cps": chars a second the answers come in}}; a bot line may carry
+  POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot", "text"}]},
+                               "stream"?: {"cps": chars a second the answers come in}}; a line may carry
                               "voice": {"words": [{"start", "end"}], "levels": {"fps", "values"}} (a TTS: acting.voice_plan)
                               -> {"lottie", "beats", "lines", "duration", "missing"}: the script acted by the avatar
                               (pipeline/acting.py), made on the spot; the items need their static fragments
-  POST /api/acting/write      {"sample": id} -> {"lines": [{"speaker", "text"}], "tagged"}: a new dialogue on the
+  POST /api/acting/write      {"sample": id} -> {"lines": [{"speaker", "text"}], "tagged"}: a new monologue on the
                               sample's theme, written by the on-device model at $CHAT_GEN_URL (llama-server, the base
                               Qwen3.5-2B) and tagged by the classifier at $CHAT_LLM_URL (dialogue_writer.py); 503
                               without the writer
@@ -57,7 +57,7 @@ API (JSON)
                               (catalog/rig_engine.js) draws and moves it in the browser
   GET  /api/rig/channels      the face's answer to each channel and feeling, sampled (rig_package.channel_tables)
   POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
-                              (static look + talk) and rigged for the chat, back when ready (the 채팅방 tab on entering)
+                              (static look + talk) and rigged for the chat, back when ready (the 채팅 tab on entering)
 """
 import argparse
 import errno
@@ -190,8 +190,10 @@ def clean_script(body):
     clean = []
     for line in lines:
         if not isinstance(line, dict) or not isinstance(line.get("text"), str):
-            raise ValueError('each line: {"speaker": "bot" | "user", "text": "..."}')
-        out = {"speaker": "user" if line.get("speaker") == "user" else "bot", "text": line["text"][:MAX_TEXT]}
+            raise ValueError('each line: {"speaker": "bot", "text": "..."}')
+        if line.get("speaker", "bot") != "bot":
+            raise ValueError("the acting is one avatar's: a talk between two is POST /api/chat")
+        out = {"speaker": "bot", "text": line["text"][:MAX_TEXT]}
         if isinstance(line.get("emotion"), str):
             out["emotion"] = line["emotion"]
         voice = clean_voice(line.get("voice"))
@@ -373,7 +375,7 @@ def prepare_chat(body):
         raise ValueError("a JSON object")
     avatars = {who: clean_selection(body.get(who), who) for who in ("me", "other")}
     catalog = Catalog()
-    made = ensure_items(catalog, list(avatars.values()), "채팅방 아바타 준비")
+    made = ensure_items(catalog, list(avatars.values()), "채팅 아바타 준비")
     missing = []
     with acting_lock:
         if acting_state["head_box"] is None:
@@ -425,7 +427,7 @@ def chat(body):
     acted = [n for n, line in enumerate(lines) if not line.get("blocked")]
     script = {"lines": [lines[n] for n in acted], "rate": rate}
     catalog = Catalog()
-    ensure_items(catalog, list(avatars.values()), "채팅방 아바타 준비")
+    ensure_items(catalog, list(avatars.values()), "채팅 아바타 준비")
     out, timed = {}, {}
     with acting_lock:
         if acting_state["head_box"] is None:

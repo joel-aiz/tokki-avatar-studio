@@ -2,80 +2,65 @@
  "samples": [
   {"id": "greeting", "title": "인사",
    "lines": [
-    {"speaker": "user", "text": "안녕! 오늘 처음 왔어."},
     {"speaker": "bot", "text": "와, 반가워! 나는 네 친구야. 오늘 기분은 어때?"},
-    {"speaker": "user", "text": "그냥 그래."},
     {"speaker": "bot", "text": "그렇구나. 그럼 오늘은 내가 재밌는 얘기 해줄게!"}
    ]},
   {"id": "comfort", "title": "위로",
    "lines": [
-    {"speaker": "user", "text": "오늘 시험을 망쳤어… 너무 속상해."},
     {"speaker": "bot", "text": "[걱정] 아이고, 많이 속상했겠다. 열심히 준비했잖아."},
     {"speaker": "bot", "text": "[잔잔함] 괜찮아. 한 번 실수했다고 네가 달라지는 건 아니야. 다음엔 분명 잘할 거야."}
    ]},
   {"id": "news", "title": "깜짝 소식",
    "lines": [
-    {"speaker": "user", "text": "나 드디어 합격했어!"},
     {"speaker": "bot", "text": "헉, 진짜?! 대박!"},
     {"speaker": "bot", "text": "[웃음] 역시 너는 해낼 줄 알았어. ㅎㅎ"},
     {"speaker": "bot", "text": "정말 축하해! 오늘은 맛있는 거 먹자!"}
    ]},
   {"id": "birthday", "title": "생일 축하",
    "lines": [
-    {"speaker": "user", "text": "오늘 내 생일이야!"},
     {"speaker": "bot", "text": "[기쁨] 우와, 생일 축하해! [축하]"},
     {"speaker": "bot", "text": "오늘은 네가 주인공이야. 하고 싶은 거 다 하자!"}
    ]},
   {"id": "thinking", "title": "고민 질문",
    "lines": [
-    {"speaker": "user", "text": "주말에 바다 갈까, 산에 갈까?"},
     {"speaker": "bot", "text": "음… 글쎄. 어디 보자. [갸웃] 요즘 날씨가 덥잖아?"},
     {"speaker": "bot", "text": "[기쁨] 그럼 바다가 좋겠다! 시원한 바람 맞으면서 산책하자."}
    ]},
   {"id": "tease", "title": "장난",
    "lines": [
-    {"speaker": "user", "text": "나 어제 넘어졌어."},
     {"speaker": "bot", "text": "[장난] 에이~ 또 뛰어다녔지? 메롱. [윙크]"},
     {"speaker": "bot", "text": "[걱정 0.6] 근데 다친 데는 없어? 괜찮아?"}
    ]},
   {"id": "apology", "title": "사과와 부끄러움",
    "lines": [
-    {"speaker": "user", "text": "어제 약속 잊어버렸지?"},
     {"speaker": "bot", "text": "[슬픔 0.5] 앗… 미안해. [시선:아래] 내가 깜빡했어."},
     {"speaker": "bot", "text": "[부끄러움] 사실 너한테 줄 선물 고르느라 정신이 없었거든."}
    ]},
   {"id": "angry", "title": "화남과 삐짐",
    "lines": [
-    {"speaker": "user", "text": "냉장고에 있던 네 케이크 내가 먹었어."},
     {"speaker": "bot", "text": "[놀람] 뭐?! [화남] 그거 내가 아껴 둔 거란 말이야! 진짜 화나!"},
-    {"speaker": "user", "text": "미안해, 새로 사 줄게."},
     {"speaker": "bot", "text": "[시무룩] 흥, 몰라. [시선:옆] 됐어."},
     {"speaker": "bot", "text": "[잔잔함 0.5] …딸기 케이크로 사 줘야 해."}
    ]},
   {"id": "scary", "title": "무서운 이야기",
    "lines": [
-    {"speaker": "user", "text": "어젯밤에 창문 밖에서 이상한 소리가 났어."},
     {"speaker": "bot", "text": "[두려움] 헉… 진짜? 무서워… [시선:옆] 누가 있었던 거야?"},
-    {"speaker": "user", "text": "알고 보니 고양이였어."},
     {"speaker": "bot", "text": "[웃음] 아, 다행이다! 하하 깜짝 놀랐잖아."}
    ]},
   {"id": "love", "title": "고마움과 애정",
    "lines": [
-    {"speaker": "user", "text": "너랑 얘기하면 기분이 좋아져."},
     {"speaker": "bot", "text": "[애정] 정말? 나도 너랑 있는 게 제일 좋아."},
     {"speaker": "bot", "text": "[부끄러움] [시선:아래] 이런 말 하니까 조금 쑥스럽다."},
     {"speaker": "bot", "text": "[기쁨] 앞으로도 자주 놀러 와!"}
    ]},
   {"id": "tired", "title": "피곤하고 심심한 날",
    "lines": [
-    {"speaker": "user", "text": "오늘 하루 어땠어?"},
     {"speaker": "bot", "text": "[피곤함] 하암… 오늘은 너무 피곤해. 잠을 못 잤거든."},
     {"speaker": "bot", "text": "[지루함] 그리고 하루 종일 할 게 없어서 심심했어."},
     {"speaker": "bot", "text": "[궁금함] 너는 오늘 뭐 했어? 재밌는 일 있었어?"}
    ]},
   {"id": "proud", "title": "자랑과 궁금함",
    "lines": [
-    {"speaker": "user", "text": "어제 낸 퀴즈 다 풀었어?"},
     {"speaker": "bot", "text": "[뿌듯함] 당연하지! 내가 하나도 안 틀리고 다 풀었어. [끄덕]"},
     {"speaker": "bot", "text": "[궁금함] 그런데 마지막 문제는 어떻게 만든 거야? [갸웃]"},
     {"speaker": "bot", "text": "[생각] 음… 혹시 거꾸로 읽으면 답이 나오는 거야?"}
