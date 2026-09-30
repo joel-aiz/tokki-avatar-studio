@@ -108,6 +108,10 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
     assert shown["beats"] and {b[0] for b in shown["beats"]} == {"bot"}  # the character alone: no other side
     assert any("진짜" in b[1] for b in shown["beats"])
     assert shown["now"] >= 1 and "초" in shown["label"]
+    box = shown["nowBox"]  # the line being acted is under the character's feet in the preview, with how it is acted
+    assert not box["hidden"] and box["inPreview"] and (box["said"] + box["come"]).strip()
+    assert box["acted"].startswith("연기 · ①"), box
+    assert not box["oldCaption"] and box["listFirst"] == "acting-check"  # the list alone: nothing above it but the check
 
 
 @pytest.mark.parametrize("face", ["face2", "face3"])

@@ -38,7 +38,8 @@ API (JSON)
   POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot", "text"}]},
                                "stream"?: {"cps": chars a second the answers come in}}; a line may carry
                               "voice": {"words": [{"start", "end"}], "levels": {"fps", "values"}} (a TTS: acting.voice_plan)
-                              -> {"lottie", "beats", "lines", "duration", "missing"}: the script acted by the avatar
+                              -> {"lottie", "beats", "lines", "duration", "missing", "emotions", "gestures"}: the script
+                              acted by the avatar
                               (pipeline/acting.py), made on the spot; the items need their static fragments
   POST /api/acting/write      {"sample": id} -> {"lines": [{"speaker", "text"}], "tagged"}: a new monologue on the
                               sample's theme, written by the on-device model at $CHAT_GEN_URL (llama-server, the base
@@ -245,7 +246,13 @@ def perform(body):
                                                    acting_state["rigs"])
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
             "beats": [vars(b) for b in perf.beats], "lines": perf.lines,
-            "emotions": acting.LABELS}
+            "emotions": acting.LABELS, "gestures": gesture_names()}
+
+
+def gesture_names():
+    """{gesture: its first tag} (the actor's name of it in Korean), for the acting and the chat to show a line as acted."""
+    import acting
+    return {g: tag for tag, g in reversed(acting.GESTURE_TAGS.items())}
 
 
 def ensure_arm_fragments(catalog, selection):
@@ -316,7 +323,7 @@ def rig_package(body):
 
 
 def write_lines(body):
-    """POST /api/acting/write: a new dialogue on an acting sample's theme by the on-device models
+    """POST /api/acting/write: a new monologue on an acting sample's theme by the on-device models
     (dialogue_writer: CHAT_GEN_URL writes, CHAT_LLM_URL tags) -> {"lines", "tagged"}; ValueError for an unknown
     sample, dialogue_writer.WriterUnavailable without the writer."""
     import dialogue_writer
@@ -449,7 +456,7 @@ def chat(body):
                      "label": label, "ruled": acting.rule_gestures(text),  # (what the word rules would gesture)
                      **{k: line[k] for k in ("t0", "t1", "chars", "acted") if k in line}})
     return {**out, "lines": said, "emotions": acting.LABELS, "cues": acting.CUE_TAGS,
-            "gestures": {g: tag for tag, g in reversed(acting.GESTURE_TAGS.items())}}  # (a gesture's first tag)
+            "gestures": gesture_names()}
 
 
 # ---------------------------------------------------------------- motion types (special items)

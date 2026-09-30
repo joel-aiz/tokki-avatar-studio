@@ -165,12 +165,7 @@
                    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; }
   .acting-go { display: flex; gap: 8px; align-items: center; margin-left: auto; }  /* wraps as one, at the right end */
   .stream-opt { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; white-space: nowrap; }
-  .caption { margin-top: 10px; padding: 10px 12px; min-height: 22px; border-radius: 10px; background: var(--panel);
-             border: 1px solid var(--line); font-size: 15px; line-height: 1.5; }
-  .caption[hidden] { display: none; }
-  .caption .who { font-size: 11.5px; color: var(--muted); margin-right: 8px; }
-  .caption .said { color: var(--fg); font-weight: 600; }
-  .caption .come { color: var(--muted); }
+  .frame-holder { position: relative; }  /* the preview and, over it, the line being acted (.chat-now, as in the 채팅) */
   /* 채팅: full width (its own two avatars stand in for the preview column) */
   .layout.wide { grid-template-columns: 1fr; }
   .layout.wide .preview-col { display: none; }
@@ -196,7 +191,8 @@
   /* who it is, small in a white box at the preview's top left */
   .chat-stage figcaption { position: absolute; top: 8px; left: 8px; z-index: 1000; padding: 2px 8px; border-radius: 6px;
                            background: #fff; color: #555; font-size: 11.5px; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
-  /* the line being said, in a box under the speaker's feet (moved into the speaking avatar's .chat-av) */
+  /* the line being said, in a box under the speaker's feet (the 채팅: moved into the speaking avatar's .chat-av;
+     the 액팅: over the preview, in .frame-holder) */
   .chat-now { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 1000; padding: 6px 10px; border-radius: 8px;
               background: rgba(255, 255, 255, .92); color: #222; font-size: 13px; line-height: 1.45; text-align: center;
               box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
@@ -373,7 +369,10 @@
   </nav>
   <aside class="preview-col">
     <div class="current" id="current"></div>
-    <div class="frame" id="frame"></div>
+    <div class="frame-holder">
+      <div class="frame" id="frame"></div>
+      <div class="chat-now" id="acting-now" hidden><span class="said"></span><span class="come"></span><div class="acted"></div></div>
+    </div>
     <div class="player" id="player" hidden>
       <button type="button" id="btn-play" aria-label="재생 / 일시정지">❚❚</button>
       <input type="range" id="scrub" min="0" max="0" value="0" aria-label="프레임">
@@ -493,7 +492,6 @@
         (나머지 아이템과 얼굴 색은 그대로, 아직 생성하지 않은 얼굴은 처음 한 번 만들어 씁니다).</div>
       <div class="progress" id="acting-progress" hidden><div class="msg" id="acting-msg"></div></div>
       <div class="checks" id="acting-check" hidden></div>
-      <div class="caption" id="acting-caption" hidden><span class="who"></span><span class="said"></span><span class="come"></span></div>
       <ol class="beats" id="acting-beats"></ol>
     </div>
 
@@ -886,6 +884,7 @@
     (frame._anims || []).forEach((a) => a.destroy());
     frame._anims = [];
     frame.innerHTML = "";
+    if (frame.id === "frame") $("acting-now").hidden = true;  // (the acting shows it again as it plays)
   }
   // draws a combination into a .frame; still = first frame only (thumbnails)
   function drawAvatar(frame, sel, { animate = false, emoji = true } = {}) {
@@ -2335,11 +2334,12 @@
       };
     });
   }
-  // the line being said at t: what has come in (a streamed answer arrives a few characters at a time) and,
-  // in bold, what has been said of it (the beats of that line up to t)
+  // the line being said at t, in the box under the character's feet: what has come in (a streamed answer arrives a
+  // few characters at a time) and, in bold, what has been said of it (the beats of that line up to t); under it,
+  // how the line is acted
   function showCaption(t) {
     const lines = acting.lines || [];
-    const box = $("acting-caption");
+    const box = $("acting-now");
     const line = [...lines].reverse().find((l) => l.t0 <= t);
     box.hidden = !line;
     if (!line) return;
@@ -2356,9 +2356,9 @@
       at = i + b.text.length;
     }
     said = Math.min(said, arrived);
-    box.querySelector(".who").textContent = "캐릭터";
     box.querySelector(".said").textContent = line.text.slice(0, said);
     box.querySelector(".come").textContent = line.text.slice(said, arrived);
+    box.querySelector(".acted").textContent = actedRow(line, { emotions: acting.emotions || {}, gestures: acting.gestures || {} });
     window.studioCaption = { t, said, arrived, length: line.text.length };  // tests/viewer_acting.js
   }
 
@@ -2843,6 +2843,15 @@
   let chatWords = { emotions: {}, cues: {}, gestures: {} };  // (api/chat: the actor's names in Korean)
   const circled = (n) => "①②③④⑤⑥⑦⑧"[n - 1] || `${n}.`;
   const feelName = (e) => chatWords.emotions[e] || e;
+  // how a line is acted, sentence by sentence (after the budget; words: {emotions, gestures}, the actor's names in Korean);
+  // the 채팅's label and the 액팅's box under the character's feet
+  function actedRow(l, words) {
+    if (!l.acted || !l.acted.length) return "";
+    const feel = (e) => words.emotions[e] || e;
+    return "연기 · " + l.acted.map((a, i) => `${circled(i + 1)}${feel(a.emotion)}` +
+      (a.glance ? `(${feel(a.glance)} 스침)` : "") +
+      (a.gesture ? ` +${words.gestures[a.gesture] || a.gesture}` : "")).join(" · ");
+  }
   function chatLabel(l) {
     const x = l.label;
     if (!x) return [];
@@ -2860,11 +2869,8 @@
                      x.category !== "none" && `필터 ${x.category} ${x.severity}`].filter(Boolean);
       rows.push("모델 · " + (parts.join(" · ") || "none"));
     }
-    if (l.acted && l.acted.length) {
-      rows.push("연기 · " + l.acted.map((a, i) => `${circled(i + 1)}${feelName(a.emotion)}` +
-        (a.glance ? `(${feelName(a.glance)} 스침)` : "") +
-        (a.gesture ? ` +${chatWords.gestures[a.gesture] || a.gesture}` : "")).join(" · "));
-    }
+    const acted = actedRow(l, chatWords);
+    if (acted) rows.push(acted);
     const ruled = (l.ruled || []).map((g, i) => g && `${circled(i + 1)}${chatWords.gestures[g] || g}`).filter(Boolean);
     if (ruled.length && x.source === "model") rows.push("단어 규칙이었다면 · " + ruled.join(" · "));
     return rows;
