@@ -327,6 +327,7 @@
   .need-note:has(.need-acts) > span:first-child { padding-top: 6px; }  /* its first line level with the buttons' text */
   .need-note .need-acts { display: flex; flex: none; gap: 6px; margin-left: auto; }
   .need-note .danger { border-color: var(--danger); }
+  #btn-acting-play.stop { background: var(--danger); border-color: var(--danger); color: #fff; }  /* 중지 */
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; }
   .toast.show { opacity: 1; }
 
@@ -509,7 +510,7 @@
             <input type="checkbox" id="acting-stream"> 스트리밍</label>
           <select id="acting-cps" aria-label="스트리밍 속도">
             <option value="6">느림</option><option value="12" selected>보통</option><option value="24">빠름</option></select>
-          <button type="button" class="primary" id="btn-acting-play">연기하기</button>
+          <button type="button" class="primary" id="btn-acting-play" disabled>시작</button>
         </span>
       </div>
       <textarea id="acting-script" rows="8" spellcheck="false" aria-label="대본"
@@ -522,7 +523,7 @@
         몸짓: <code>[손흔들기]</code> <code>[턱괴기]</code> <code>[깡충]</code> <code>[팔올림]</code> <code>[주먹]</code> <code>[움츠림]</code> <code>[축하]</code>
         (인사말, 강한 놀람·두려움·화남·생각에는 저절로 나옵니다).
         태그가 없으면 문장을 읽고 정합니다. 얼굴은 편집 탭의 지금 아바타이고, <b>얼굴</b>에서 인상 1~4로 바꿔 볼 수 있습니다
-        (나머지 아이템과 얼굴 색은 그대로, 아직 생성하지 않은 얼굴은 처음 한 번 만들어 씁니다).</div>
+        (나머지 아이템과 얼굴 색은 그대로). 대본을 고르고 위의 <b>모두 생성</b>으로 필요한 아이템과 연기를 만들면 <b>시작</b>으로 대사를 차례로 재생합니다(아래 대사를 누르면 그 줄만).</div>
       <div class="progress" id="acting-progress" hidden><div class="msg" id="acting-msg"></div></div>
       <div class="checks" id="acting-check" hidden></div>
       <div class="caption" id="acting-caption" hidden><span class="who"></span><span class="said"></span><span class="come"></span></div>
@@ -1892,6 +1893,7 @@
     if (rigPaused) a.pause();
     else { if (a.currentFrame >= a.totalFrames - 1) a.goToAndPlay(0, true); else a.play(); }
     $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
+    if (mode === "acting" && rigPaused && actingRunning) { actingStop(); renderActingNeed(); }  // paused here: 중지 too
   };
   $("scrub").oninput = () => {
     const a = currentPlayer();
@@ -2036,7 +2038,7 @@
       actingCheck = { script: $("acting-script").value, result };
       showChecks(box, result, (it) => `${it.t.toFixed(1)}초`, (it) => {
         const a = currentPlayer();
-        if (!acting || !a) { toast("연기하기로 먼저 재생하면 그 순간으로 갑니다"); return; }
+        if (!acting || !a) { toast("시작으로 먼저 재생하면 그 순간으로 갑니다"); return; }
         rigPaused = true; a.goToAndStop(Math.floor(it.t * acting.lottie.fr), true);
         $("btn-play").textContent = "▶";
       }, `${result.duration.toFixed(1)}초 연기 점검`);
@@ -2136,9 +2138,10 @@
       await loadActingSamples();
       const sample = actingSamples.find((x) => x.id === it.sample);
       if (sample) { $("acting-sample").value = sample.id; $("acting-script").value = textOf(sample); }
-      const before = window.studioActingReady || 0;
-      $("btn-acting-play").click();
-      for (let k = 0; k < 600 && (window.studioActingReady || 0) === before; k++) await new Promise((r) => setTimeout(r, 200));
+      if (!manifest) { try { await refreshManifest(); } catch { /* the box says so */ } }
+      const sel = actingSelection();
+      if (!actingFaceOk(sel) || actingUnmade(sel).length) { renderActingNeed(); return; }  // the box: what to make first
+      await makeActing();
       const a = currentPlayer();
       if (a && acting) { rigPaused = true; a.goToAndStop(Math.floor(it.t * acting.lottie.fr), true); $("btn-play").textContent = "▶"; }
       return;
@@ -2242,13 +2245,14 @@
     try { got = (await fetchJson("acting_samples.json", { cache: "no-store" })).samples || []; } catch { return; }
     const picked = $("acting-sample").value;
     actingSamples = got;
-    $("acting-sample").innerHTML = sampleOptions(actingSamples);
-    if (actingSamples.some((s) => s.id === picked)) $("acting-sample").value = picked;
-    if (!$("acting-script").value.trim() && actingSamples.length) $("acting-script").value = textOf(actingSamples[0]);
+    $("acting-sample").innerHTML = `<option value="">대본을 고르세요</option>` + sampleOptions(actingSamples);
+    $("acting-sample").value = actingSamples.some((s) => s.id === picked) ? picked : "";
+    renderActingNeed();  // (생성 is off with no sample picked)
   }
   $("acting-sample").onchange = () => {  // picking a sample loads it at once
     const s = actingSamples.find((x) => x.id === $("acting-sample").value);
     if (s) $("acting-script").value = textOf(s);
+    renderActingNeed();
   };
   // the face to act with: "" the avatar's own, or a face (인상 1-4) in place of it, in the same coloring
   let actingFace = "";
@@ -2265,17 +2269,18 @@
       `<button type="button" data-face="${esc(p)}" aria-pressed="${p === actingFace}">${esc(label)}</button>`).join("");
     $("acting-faces").querySelectorAll("button").forEach((b) => b.onclick = () => {
       if (b.dataset.face === actingFace) return;
-      const was = acting;
       actingFace = b.dataset.face;
-      acting = null;
+      actingStop();
+      acting = null;  // the new face's acting: made with the box's 생성
       actingNeed = "";  // it was about the other face
+      $("acting-beats").innerHTML = ""; $("acting-caption").hidden = true; actingStatus("");
       renderActing();
-      if (was && SERVER) $("btn-acting-play").click();  // acting already: the same script with the new face
     });
   }
   function renderActing() {
     $("acting-offline").hidden = SERVER;
-    $("btn-acting-play").disabled = !SERVER;
+    actingStop();  // (back on the tab: stopped, 시작 plays it)
+    $("btn-acting-play").disabled = true;  // until the acting is made (renderActingNeed)
     const face = actingFace ? ` · 인상 ${FACE_PREFIXES.indexOf(actingFace) + 1} 얼굴` : "";
     $("current").innerHTML = `액팅 · <b>${esc(avatarLabel())}</b>${esc(face)}`;
     renderActingFaces();
@@ -2283,44 +2288,98 @@
     loadActingSamples();
     if (acting) playActing(); else drawAvatar($("frame"), actingSelection(), { animate: false, emoji: false });
   }
-  // what the live acting cannot draw yet (studio_server.unmade_items): an item with no static fragment, or a face
-  // not rigged to talk; the box makes them (the talk: it brings the static look along) or clears the set's motions
-  let actingNeed = "";  // the last 연기하기's trouble (items left out, or no acting at all)
+  // what the acting needs made: every item's static fragment and the face rigged to talk (studio_server.unmade_items),
+  // then the acting itself (POST api/acting) of the script picked. The box's 모두 생성 makes both (the talk first, as a
+  // job, then the acting); off while no sample is picked. 시작 plays the acting made, its lines in turn, and turns
+  // into 중지 (red) till it ends; a line clicked plays that line alone
+  let actingNeed = "";  // the last acting's trouble (items left out, or no acting at all)
+  let actingBusy = false;  // an acting being made
+  let actingAfterJob = false;  // the acting to make once the job making the items is done
+  let actingKey = "";  // what the acting made was made of (the avatar, the script, the streaming)
+  let actingRunning = false;  // 시작 playing the lines in turn
+  let actingSolo = null;  // the frame a line clicked alone stops at
+  const actingKeyNow = () => JSON.stringify([effectiveSelection(actingSelection()), $("acting-script").value,
+                                             $("acting-stream").checked && $("acting-cps").value]);
+  const actingFresh = () => !!acting && actingKey === actingKeyNow();
   const LIVE_REFERENCE = ["talk", "smile", "angry", "cry", "shy", "surprised", "tease", "wave", "think", "hop", "scared", "celebrate"];
-  async function renderActingNeed() {
-    const box = $("acting-need");
-    if (!SERVER) { box.hidden = $("acting-items").hidden = true; return; }
-    if (!manifest) { try { await refreshManifest(); } catch { box.hidden = $("acting-items").hidden = true; return; } }
-    const items = selectedItems(actingSelection());
-    $("acting-items").hidden = false;
-    $("acting-items").innerHTML = statusChips(items);
-    const unmade = items.filter(([s, i]) => {
-      const e = manifest.items?.[rigKey(s, i)];
+  function actingUnmade(sel) {
+    return selectedItems(sel).filter(([s, i]) => {
+      const e = manifest?.items?.[rigKey(s, i)];
       if (!e || e.error || !e.static) return true;
       return s === "faceexpression" && !LIVE_REFERENCE.some((m) => e.motions?.[m]?.own);
     });
-    const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
-    box.hidden = !unmade.length && !busy && !actingNeed;
-    $("acting-need-text").textContent = busy ? "생성 중입니다. 끝나면 연기할 수 있습니다."
-      : actingNeed || (manifest.previousFormat
-        ? `저장소 형식이 바뀌어 아이템 ${unmade.length}개를 다시 생성해야 연기할 수 있습니다.`
-        : `연기에 필요한 조각이 없는 아이템이 ${unmade.length}개 있어 연기에서 빠집니다. 생성하면 모두 나옵니다.`);
-    $("btn-acting-gen").hidden = $("btn-acting-reset").hidden = !!busy;
-    $("btn-acting-reset").disabled = items.every(([s, i]) => !manifest.items?.[rigKey(s, i)]);  // nothing made yet
   }
-  $("btn-acting-gen").onclick = () => startJob({ motions: ["talk"], sel: actingSelection() });
+  const actingFaceOk = (sel) => FACE_PREFIXES.some((p) => (selectedItemId("faceexpression", sel) || "").startsWith(p));
+  async function renderActingNeed() {
+    const box = $("acting-need"), play = $("btn-acting-play");
+    play.disabled = true;
+    if (!SERVER) { box.hidden = $("acting-items").hidden = true; return; }
+    if (!manifest) { try { await refreshManifest(); } catch { box.hidden = $("acting-items").hidden = true; return; } }
+    const sel = actingSelection(), items = selectedItems(sel);
+    $("acting-items").hidden = false;
+    $("acting-items").innerHTML = statusChips(items);
+    const unmade = actingUnmade(sel), faceOk = actingFaceOk(sel), fresh = actingFresh();
+    const picked = !!$("acting-sample").value;
+    const errors = unmade.filter(([s, i]) => manifest.items?.[rigKey(s, i)]?.error).length;
+    const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
+    box.hidden = faceOk && !unmade.length && fresh && !busy && !actingBusy && !actingNeed;
+    $("acting-need-text").textContent = busy ? "생성 중입니다. 끝나면 연기까지 만듭니다."
+      : actingBusy ? "연기를 만드는 중입니다. 끝나면 시작할 수 있습니다."
+      : !faceOk ? "이 얼굴은 연기할 수 없습니다. 위의 얼굴에서 인상 1~4를 골라 보세요."
+      : !picked ? "대본을 고르면 생성할 수 있습니다."
+      : unmade.length ? (manifest.previousFormat
+        ? `저장소 형식이 바뀌어 아이템 ${unmade.length}개를 다시 생성해야 연기를 시작할 수 있습니다.`
+        : `생성이 필요한 아이템이 ${unmade.length}개${errors ? ` (오류 ${errors}개 포함)` : ""} 있어 연기를 시작할 수 없습니다. 생성하면 연기까지 만들어 시작할 수 있습니다.`)
+      : !fresh ? (acting ? "대본이나 얼굴이 바뀌었습니다. 연기를 다시 생성하면 시작할 수 있습니다."
+                         : "연기를 생성하면 시작할 수 있습니다.")
+      : actingNeed;
+    $("btn-acting-gen").hidden = !!busy || actingBusy || !faceOk || (!unmade.length && fresh);
+    $("btn-acting-gen").disabled = !picked;
+    $("btn-acting-reset").hidden = !!busy || actingBusy || !faceOk;
+    $("btn-acting-reset").disabled = items.every(([s, i]) => !manifest.items?.[rigKey(s, i)]);  // nothing made yet
+    play.disabled = !actingRunning && (!fresh || !!busy || actingBusy);
+  }
+  $("btn-acting-gen").onclick = () => {
+    const sel = actingSelection();
+    if (!$("acting-sample").value || !actingFaceOk(sel)) return;
+    if (actingUnmade(sel).length) {  // the items first (a job), then the acting (pollJob)
+      actingAfterJob = true;
+      startJob({ motions: ["talk"], sel });
+    } else makeActing();
+  };
   $("btn-acting-reset").onclick = () => deleteMotions(Object.keys(manifest.motions || {}), { sel: actingSelection() });
   function actingStatus(text) { $("acting-progress").hidden = !text; $("acting-msg").textContent = text || ""; }
-  $("btn-acting-play").onclick = async () => {
+  // 시작 <-> 중지: the lines in turn from the first, or stopped
+  function actingStop() {
+    actingRunning = false; actingSolo = null;
+    const btn = $("btn-acting-play");
+    btn.textContent = "시작"; btn.classList.remove("stop");
+    if (mode === "acting") { const a = currentPlayer(); if (a && acting) { a.pause(); rigPaused = true; $("btn-play").textContent = "▶"; } }
+  }
+  $("btn-acting-play").onclick = () => {
+    if (actingRunning) { actingStop(); renderActingNeed(); return; }
+    const a = currentPlayer();
+    if (!actingFresh() || !a) return;
+    actingRunning = true; actingSolo = null;
+    $("btn-acting-play").textContent = "중지"; $("btn-acting-play").classList.add("stop");
+    a.loop = $("loop").checked;
+    a.goToAndPlay(0, true);
+    rigPaused = false; $("btn-play").textContent = "❚❚";
+  };
+  // the acting of the script picked, made (the items are made already): shown stopped at its start, for 시작
+  async function makeActing() {
     const script = scriptOf($("acting-script").value);
     if (!script.lines.length) { toast("대사를 입력하세요"); return; }
     const sel = actingSelection();
     const face = selectedItemId("faceexpression", sel) || "";
-    if (!FACE_PREFIXES.some((p) => face.startsWith(p))) { toast("인상 1~4 얼굴만 연기할 수 있습니다: 위의 얼굴에서 골라 보세요"); return; }
-    const token = ++actingToken;
-    $("btn-acting-play").disabled = true;
+    if (!actingFaceOk(sel)) { toast("인상 1~4 얼굴만 연기할 수 있습니다: 위의 얼굴에서 골라 보세요"); return; }
+    if (actingUnmade(sel).length) { renderActingNeed(); return; }  // the box: what to make first
+    const token = ++actingToken, key = actingKeyNow();
+    actingStop();
+    actingBusy = true;
+    renderActingNeed();
     try {
-      actingStatus("연기를 만드는 중… (처음 한 번은 리깅 때문에, 처음 쓰는 얼굴은 얼굴을 만드느라 오래 걸립니다)");
+      actingStatus("연기를 만드는 중… (처음 한 번은 리깅 때문에 오래 걸립니다)");
       const started = performance.now();
       const res = await fetchJson("api/acting", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selection: effectiveSelection(sel), script,
@@ -2328,9 +2387,10 @@
       if (token !== actingToken) return;
       if (!res.lottie) throw new Error(`생성된 조각이 없는 아이템이 ${res.missing.length}개 있습니다`);
       acting = { ...res, background: resolveAvatar(sel).background };
+      actingKey = key;
       actingNeed = res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 연기에서 빠졌습니다` : "";
       actingStatus(`${res.duration.toFixed(1)}초 연기 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);
-      rigPaused = false;
+      rigPaused = true;  // 시작 plays it
       renderBeats();
       playActing();
       window.studioActingFace = face;  // tests/viewer_acting.js
@@ -2339,15 +2399,19 @@
       actingStatus("");
       actingNeed = "연기를 만들지 못했습니다: " + e.message;
     } finally {
-      $("btn-acting-play").disabled = false;
-      if (token === actingToken) {  // the acting may have made the face (ensure_face): the box as the store is now
+      actingBusy = false;
+      if (token === actingToken) {  // the box (and 시작) as the store is now
         try { await refreshManifest(); } catch { /* keep the old one */ }
-        renderActingNeed();
       }
+      renderActingNeed();
     }
-  };
+  }
+  // the acting made goes stale as the script, the sample or the streaming changes: the box says to make it again
+  $("acting-script").addEventListener("input", () => renderActingNeed());
+  $("acting-stream").addEventListener("change", () => renderActingNeed());
+  $("acting-cps").addEventListener("change", () => renderActingNeed());
   // 새 대사: the on-device model writes a new dialogue on the picked sample's theme (POST api/acting/write), the
-  // classifier's labels as tags in it; it goes in the script and is acted at once
+  // classifier's labels as tags in it; it goes in the script and its acting is made (시작 plays it)
   $("btn-acting-write").onclick = async () => {
     const sample = $("acting-sample").value;
     if (!sample || !SERVER) return;
@@ -2359,7 +2423,7 @@
       $("acting-script").value = textOf(res);
       window.studioActingWritten = res;  // tests/viewer_acting.js
       toast(res.tagged ? "새 대사를 썼습니다 (감정 태그: 분류 모델)" : "새 대사를 썼습니다 (분류 모델이 없어 태그 없이: 단어로 연기)");
-      $("btn-acting-play").click();
+      $("btn-acting-gen").onclick();  // its acting made (the items first, if any), for 시작
     } catch (e) {
       actingStatus("대사를 쓰지 못했습니다: " + e.message);
     } finally {
@@ -2378,8 +2442,10 @@
       li.onclick = () => {
         const a = currentPlayer();
         if (!a) return;
-        const at = acting.beats[Number(li.dataset.i)].start;
-        a.goToAndPlay(Math.floor(at * fps), true);
+        const b = acting.beats[Number(li.dataset.i)];  // that line alone: from its start, stopped at its end
+        actingStop();
+        actingSolo = Math.ceil((b.end + 0.3) * fps);
+        a.goToAndPlay(Math.floor(b.start * fps), true);
         rigPaused = false; $("btn-play").textContent = "❚❚";
       };
     });
@@ -2435,9 +2501,15 @@
       playerLength(op, fps);
       items.forEach((li, i) => { const b = acting.beats[i]; li.classList.toggle("now", t >= b.start && t < b.end + 0.3); });
       showCaption(t);
+      if (actingSolo !== null && f >= actingSolo) {  // a line clicked alone: done
+        actingSolo = null; anim.pause(); rigPaused = true; $("btn-play").textContent = "▶";
+      }
     };
     anim.addEventListener("enterFrame", show);
-    anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
+    anim.addEventListener("complete", () => {
+      rigPaused = true; $("btn-play").textContent = "▶";
+      if (actingRunning) { actingStop(); renderActingNeed(); }  // the lines played through: 시작 again
+    });
     show();
     $("btn-play").textContent = rigPaused ? "▶" : "❚❚";
   }
@@ -3213,7 +3285,12 @@
     toast(rigJob.state === "done" ? `'${rigJob.label}' ${rigJob.action === "delete" ? rigJob.message : `생성 ${rigJob.message}`}`
                                   : `${verb} 실패: ${rigJob.message}`);
     if (mode === "motion") renderMotion();
-    if (mode === "acting") { actingStatus(""); actingNeed = ""; renderActingNeed(); }
+    if (mode === "acting") {
+      actingStatus(""); actingNeed = "";
+      const then = actingAfterJob && rigJob.action !== "delete" && rigJob.state === "done";
+      actingAfterJob = false;
+      if (then) makeActing(); else renderActingNeed();  // the box's 모두 생성: the items made, now the acting
+    }
     if (mode === "chat") { chatStatus(""); chatNeedMsg = ""; renderChatNeed(); chatPrepared = ""; prepareChat(); }
   }
   $("btn-gen-inline").onclick = () => startJob();

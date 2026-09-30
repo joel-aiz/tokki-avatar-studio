@@ -110,6 +110,10 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
     assert [b[0] for b in shown["beats"]][:2] == ["user", "bot"]
     assert any("진짜" in b[1] for b in shown["beats"])
     assert shown["now"] >= 1 and re.fullmatch(r"\d+\.\d초", shown["label"])  # the whole play's length
+    # no sample picked: 생성 off; made with the box's 생성, then 시작 <-> 중지 (red) plays the lines in turn
+    assert shown["unpicked"] == {"picked": "", "gen": True, "start": True}
+    assert shown["need"]["start"] and not shown["ready"]["start"], (shown["need"], shown["ready"])
+    assert shown["running"] == {"text": "중지", "stop": True} and shown["stopped"] == {"text": "시작", "stop": False}
 
 
 @pytest.mark.parametrize("face", ["face2", "face3"])
@@ -172,8 +176,8 @@ def test_the_rig_engine_draws_what_the_pipeline_draws(server, tmp_path, face):
 
 
 def test_the_acting_tab_tries_another_face(server, tmp_path):
-    """얼굴: 인상 3 in place of the avatar's face (인상 2 here), the rest and the coloring as they are; a face not
-    made yet is made for the acting first."""
+    """얼굴: 인상 3 in place of the avatar's face (인상 2 here), the rest and the coloring as they are (a face not
+    made yet: 시작 stays off until the box's 모두 생성 makes it, tests/viewer_acting.js)."""
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_acting.js"), server,
                           json.dumps(SELECTIONS["face2"]), "news", str(tmp_path / "face3.png"), "-",
                           "faceexpression003-"], check=True, capture_output=True, text=True, cwd=ROOT).stdout
@@ -181,6 +185,18 @@ def test_the_acting_tab_tries_another_face(server, tmp_path):
     assert "초 연기" in shown["msg"], shown["msg"]
     assert shown["actedFace"] == "faceexpression003-" + SELECTIONS["face2"]["faceexpression"].rsplit("-", 1)[1]
     assert "인상 3" in shown["current"]
+
+
+def test_the_acting_tab_starts_once_all_is_made(server, tmp_path):
+    """An item not made yet (a hat none of the sets wears): the box says so and 시작 stays off; the box's 모두 생성
+    makes it, and 시작 then acts."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_acting.js"), server,
+                          json.dumps({**SELECTIONS["face2"], "headwear": "headwear001"}), "news",
+                          str(tmp_path / "made.png")], check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["made"] and shown["need"]["start"], shown["need"]  # 시작 off until made
+    assert "생성이 필요한 아이템이 1개" in shown["need"]["text"] and "시작할 수" in shown["need"]["text"]
+    assert "초 연기" in shown["msg"], shown["msg"]
 
 
 @pytest.fixture(scope="module")

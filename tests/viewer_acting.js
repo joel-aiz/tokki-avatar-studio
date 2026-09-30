@@ -14,6 +14,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="acting"]');
     await page.waitForSelector(`#acting-sample option[value="${sample}"]`, { timeout: 10000 });
+    await page.waitForFunction(() => /대본을 고르/.test(document.getElementById('acting-need-text').textContent), { timeout: 30000 });
+    const unpicked = await page.evaluate(() => ({ picked: document.getElementById('acting-sample').value,
+      gen: document.getElementById('btn-acting-gen').disabled, start: document.getElementById('btn-acting-play').disabled }));
     await page.select('#acting-sample', sample);  // picking it loads it
     const loaded = await page.$eval('#acting-script', (e) => e.value);
     if (stream === 'stream') {  // the answers stream in slowly: the caption shows them arriving
@@ -21,7 +24,16 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await page.select('#acting-cps', '6');
     }
     if (face) await page.click(`#acting-faces button[data-face="${face}"]`);  // 인상 1-4 in place of the avatar's face
-    await page.click(stream === 'write' ? '#btn-acting-write' : '#btn-acting-play');  // 새 대사: written, then acted
+    // the box's 모두 생성 makes what is missing and the acting (새 대사 does it once the lines are written); 시작 is off
+    // till then
+    const box = () => page.evaluate(() => ({ text: document.getElementById('acting-need-text').textContent,
+      start: document.getElementById('btn-acting-play').disabled,
+      gen: !document.getElementById('btn-acting-gen').hidden && !document.getElementById('btn-acting-gen').disabled }));
+    await page.waitForFunction(() => { const g = document.getElementById('btn-acting-gen'); return !g.hidden && !g.disabled; },
+                               { timeout: 30000 });
+    const need = await box();
+    const made = /생성이 필요한 아이템/.test(need.text);  // items made first (a job), then the acting
+    await page.click(stream === 'write' ? '#btn-acting-write' : '#btn-acting-gen');
     // a failure shows in the box over the tab (#acting-need), with its 모두 생성 / 초기화
     await page.waitForFunction(() => (window.studioActingReady || 0) > 0 || /못했/.test(document.getElementById('acting-need-text').textContent),
                                { timeout: 300000 });
@@ -29,6 +41,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const msg = await page.$eval(acted ? '#acting-msg' : '#acting-need-text', (e) => e.textContent);
     const beats = await page.$$eval('#acting-beats li', (lis) => lis.map((li) => [li.className.replace(' now', ''),
       li.querySelector('.text').textContent, li.querySelector('.emo').textContent]));
+    const ready = await box();  // made: stopped at its start, 시작 on
+    // 시작: the lines in turn, the button red 중지 meanwhile
+    if (acted) await page.click('#btn-acting-play');
+    const running = await page.$eval('#btn-acting-play', (b) => ({ text: b.textContent, stop: b.classList.contains('stop') }));
     await new Promise((r) => setTimeout(r, 2500));  // a few seconds into the performance
     const now = await page.$$eval('#acting-beats li.now', (lis) => lis.length);
     const label = await page.$eval('#frame-label', (e) => e.textContent);
@@ -37,7 +53,10 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const current = await page.$eval('#current', (e) => e.textContent);
     const script = await page.$eval('#acting-script', (e) => e.value);
     if (shot) await page.screenshot({ path: shot });
-    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded, caption, actedFace, current, script }));
+    if (acted) await page.click('#btn-acting-play');  // 중지: stopped, 시작 again
+    const stopped = await page.$eval('#btn-acting-play', (b) => ({ text: b.textContent, stop: b.classList.contains('stop') }));
+    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded, caption, actedFace, current, script, made, need,
+                                          ready, running, stopped, unpicked }));
   } finally {
     await browser.close();
   }
