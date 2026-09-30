@@ -386,8 +386,9 @@
   .rig-side h4 { margin: 0; font-size: 12.5px; }
   @media (max-width: 760px) { .rig-main { grid-template-columns: 1fr; } .rig-nav { flex-direction: row; flex-wrap: wrap; } .rig-side { grid-template-columns: 1fr; } }
   /* 실험실: each experiment its own page in a frame (the joint split: tools/joint_split/page.html) */
-  .lab-tabs { gap: 6px; }
-  .lab-frame { display: block; width: 100%; height: 1180px; border: 0; }
+  .lab-tabs { margin-bottom: 8px; }
+  .lab-frame { display: block; width: 100%; height: 1180px; border: 0; }  /* then as tall as its page says */
+  .lab-frame[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -615,10 +616,15 @@
 
     <div class="panel" id="panel-lab" hidden>
       <div class="warn" id="lab-offline" hidden>실험실은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
-      <nav class="row lab-tabs" aria-label="실험">
-        <button type="button" aria-pressed="true">관절 분리</button>
+      <div class="warn need-note" id="lab-fail" hidden>
+        <span id="lab-fail-text"></span>
+        <span class="need-acts"><button type="button" class="primary" id="btn-lab-retry">분리</button></span>
+      </div>
+      <nav class="subtabs lab-tabs" id="lab-tabs" aria-label="실험">
+        <button type="button" data-view="joints" aria-pressed="true">관절 분리</button>
+        <button type="button" data-view="sheet" aria-pressed="false">상의 모아 보기</button>
+        <button type="button" data-view="sheet-bottom" aria-pressed="false">하의 모아 보기</button>
       </nav>
-      <p class="note">편집에서 설정한 아바타의 팔·다리를 어깨·팔꿈치·엉덩이·무릎에서 둥근 끝 조각으로 잘라, 각도를 돌려 보며 지금 방식(가중치로 휨)과 견줍니다. 편집에서 아바타를 바꾸면 이 탭에 다시 들어올 때 새로 리깅합니다. 지적된 문제의 검사: <code>tools/joint_split/check.py</code></p>
       <iframe class="lab-frame" id="lab-frame" title="관절 분리 실험"></iframe>
     </div>
 
@@ -3426,13 +3432,23 @@
 
   // ---------------------------------------------------------------- 실험실
   // The joint split experiment (tools/joint_split/page.html) in a frame, on the avatar set in 편집: the frame says
-  // it is ready, then it is sent the selection, and again each time the tab is opened (it rigs anew when it changed)
-  let labReady = false;
+  // it is ready, then it is sent the selection, and again each time the tab is opened (it rigs anew when it changed).
+  // When the rigging fails the box over it says why, with 분리 to try again.
+  // 상의·하의 모아 보기: the same avatar in the representative outfits, in the poses picked (the same page)
+  let labReady = false, labView = "joints";
   const labSend = () => {
     const frame = $("lab-frame");
-    if (labReady && frame.contentWindow)
-      frame.contentWindow.postMessage({ type: "joint-lab:avatar", selection: effectiveSelection(selection) }, location.origin);
+    if (!labReady || !frame.contentWindow) return;
+    frame.contentWindow.postMessage({ type: "joint-lab:avatar", selection: effectiveSelection(selection) }, location.origin);
+    frame.contentWindow.postMessage({ type: "joint-lab:view", view: labView }, location.origin);
   };
+  document.querySelectorAll("#lab-tabs button").forEach((b) => {
+    b.onclick = () => {
+      labView = b.dataset.view;
+      document.querySelectorAll("#lab-tabs button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      labSend();
+    };
+  });
   function openLab() {
     $("lab-offline").hidden = SERVER;
     const frame = $("lab-frame");
@@ -3441,10 +3457,17 @@
     if (!frame.getAttribute("src")) { labReady = false; frame.src = "lab/joints/?embed"; }  // made the first time only
     else labSend();
   }
+  $("btn-lab-retry").onclick = () => { $("lab-fail").hidden = true; openLab(); };
   window.addEventListener("message", (e) => {
-    if (e.origin !== location.origin || e.source !== $("lab-frame").contentWindow || e.data?.type !== "joint-lab:ready") return;
-    labReady = true;
-    if (mode === "lab") labSend();
+    if (e.origin !== location.origin || e.source !== $("lab-frame").contentWindow) return;
+    const type = e.data?.type;
+    if (type === "joint-lab:ready") { labReady = true; if (mode === "lab") labSend(); }
+    else if (type === "joint-lab:height" && e.data.height > 0) $("lab-frame").style.height = `${Math.ceil(e.data.height)}px`;
+    else if (type === "joint-lab:done") $("lab-fail").hidden = true;
+    else if (type === "joint-lab:failed") {
+      $("lab-fail-text").textContent = `관절 분리를 못 했습니다: ${e.data.message || "알 수 없는 오류"}`;
+      $("lab-fail").hidden = false;
+    }
   });
 
   $("btn-save").onclick = openSaveForm;
