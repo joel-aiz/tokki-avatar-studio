@@ -38,6 +38,11 @@ EFFECTS = {"heart_eyes": ("love", ("heart_eyes", "heart_echo1", "heart_echo2"), 
            "dark_circles": ("tired", ("dark_circles",), (), ()),
            "fear_shade": ("scared", ("fear_shade",), (), ()),
            "drool": ("tired", ("drool",), ("drool",), ())}
+# an effect is held through the pose, its motion's fullest stretch looping (the water up in the eyes, the shade down,
+# the hearts beating): the ones over the face fade in and out with the pose; the ones that take the pupils' place
+# swap with them as the pose is half in and half out (a swap while it was held flickered to the 점검). Tears run
+# over the whole of their motion's face span (a drop is shown only a moment)
+SWAPS = {"heart_eyes", "spiral_eyes", "tears"}
 EFFECT_LABELS = {"heart_eyes": "하트 눈", "spiral_eyes": "나선 눈", "welling": "눈물 고임", "tears": "눈물 흘림",
                  "dark_circles": "다크서클", "fear_shade": "무서움 그림자", "drool": "침"}
 
@@ -125,21 +130,30 @@ def pose_motion(req, arm_geometry=None):
         clips[name] = [m, f0, f1, parts, (), (), "mark"]
     for name in req["effects"]:
         motion_name, parts, morphed, hidden = EFFECTS[name]
-        m, f0, f1 = _clip(motion_name, parts)
-        clips[name] = [m, f0, f1, parts, morphed, hidden, "effect"]
+        m = motion_defs.__dict__[motion_name]()
+        a, b = _fullest(m, name, parts, morphed)
+        clips[name] = [m, a, b, parts, morphed, hidden, "effect", name]
     gesture = motion_defs.__dict__[req["gesture"]]() if req["gesture"] else None
     if req["mode"] == "hold":
         frames = 1
     else:
-        longest = max([c[2] - c[1] for c in clips.values()] + [0])
+        longest = max([c[2] - c[1] for c in clips.values() if c[6] == "mark"] + [0])
         frames = max(IN + HOLD + OUT, IN + longest + OUT, gesture.frames if gesture else 0)
     w = _weight(frames, req["mode"])
-    # where each clip starts: a mark pops as the pose is in; an effect ends as the pose starts back (a heart eye or a
-    # spiral swapped back for the pupil while the pose was held flickered to the 점검), from the pose in at the earliest
-    for c in clips.values():
-        c.append(IN - 1 if c[6] == "mark" else max(IN - 1, frames - OUT - (c[2] - c[1])))
-    # the frame of a clip's motion at frame f; a held pose shows the clip's middle
-    at = lambda c, f: (c[1] + c[2]) // 2 if req["mode"] == "hold" else max(c[1], min(c[2], c[1] + f - c[7]))  # noqa: E731
+
+    # the frame of a clip's motion at frame f: a mark plays once from the pose in; an effect loops its fullest stretch;
+    # a held pose shows the middle of either
+    def at(c, f):
+        if req["mode"] == "hold":
+            return (c[1] + c[2]) // 2
+        if c[6] == "mark":
+            return max(c[1], min(c[2], c[1] + f - (IN - 1)))
+        return c[1] + (f % (c[2] - c[1] + 1))
+
+    def strength(c, wf):  # how much of an effect shows at a pose weight
+        if c[6] == "mark":
+            return 1.0
+        return (1.0 if wf >= 0.5 else 0.0) if c[7] in SWAPS else wf
 
     face = dict(req["face"])
     if req["look"]:
@@ -174,10 +188,12 @@ def pose_motion(req, arm_geometry=None):
         # the clips: the tracks of their parts as their motions play them
         for c in clips.values():
             m, _, _, parts, _, hide = c[:6]
-            g = at(c, f)
+            g, k = at(c, f), strength(c, wf)
+            if not k:
+                continue
             for part in parts:
                 if part in m.opacity:
-                    shown[part] = max(shown.get(part, 0), float(m.opacity[part].value(g)))
+                    shown[part] = max(shown.get(part, 0), k * float(m.opacity[part].value(g)))
                 bm = m.bones.get(part)
                 if bm is not None:
                     body[part] = _bone_at(bm, g)
@@ -204,6 +220,18 @@ def pose_motion(req, arm_geometry=None):
                     [(f, float(track.value(at(c, f)))) for f in range(max(frames, 1) + 1)])
     m.face_span = (0, frames)
     return motion_defs.with_held(m)  # what the hand holds goes while the arms move (motions.with_held)
+
+
+def _fullest(m, name, parts, morphed):
+    """(first, last) frame of the stretch an effect is at its fullest in its motion: its first part fully shown and,
+    for water that wells up, the water up (its "empty" shape at 0); tears: their motion's face span."""
+    if name == "tears":
+        return m.face_span
+    top = max(float(m.opacity[parts[0]].value(f)) for f in range(m.frames + 1))
+    empty = next((m.morphs[p]["empty"] for p in morphed if "empty" in m.morphs.get(p, {})), None)
+    full = [f for f in range(m.frames + 1) if float(m.opacity[parts[0]].value(f)) >= top - 0.01
+            and (empty is None or float(empty.value(f)) < 0.01)]
+    return full[0], full[-1]
 
 
 def _bone_at(bm, f):

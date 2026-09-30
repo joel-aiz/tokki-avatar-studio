@@ -278,16 +278,19 @@ def rig_pose_play(body):
     with acting_lock:
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
-        rigs, geo = acting_state["rigs"], None
+        rigs, geo, brows = acting_state["rigs"], None, False
         face = selection.get(catalog_rig.FACE_SLOT)
         if face:  # the arms' geometry (the hand's heart follows the hand): any face's rig has the body's
             src = catalog_rig.rig_source(catalog_rig.shared_rigs(catalog), catalog_rig.FACE_SLOT, face)
             if src not in rigs:
                 rigs[src] = catalog_rig.item_rig(catalog, *src, acting_state["head_box"])
             geo = rigs[src][1].geometry["arms"]["R"]
+            from auto_rig import BROWS_PART
+            brows = any(p["name"] == BROWS_PART for p in rigs[src][1].parts)  # drawn brows (인상 2)
         motion = rig_pose.pose_motion(req, geo)
         lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"], rigs)
-    return {"lottie": lottie, "missing": missing, "frames": motion.frames, "made": ["/".join(s) for s in made]}
+    return {"lottie": lottie, "missing": missing, "frames": motion.frames, "made": ["/".join(s) for s in made],
+            "face": {"brows": brows}}
 
 
 def write_lines(body):

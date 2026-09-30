@@ -2399,8 +2399,8 @@
   // (POST api/rig: pipeline/rig_pose.py makes it one motion, the server stacks it on the avatar like the acting). Every
   // change shows the pose held still at once (a held pose takes a few ms once rigged); ▶ 재생 plays rest → pose →
   // rest; turning on a mark, an effect or a gesture plays it
-  const RIG_TABS = [["look", "시선·머리"], ["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["face", "얼굴·효과"],
-                    ["marks", "머리 위 기호"], ["arms", "팔·손"], ["body", "몸짓"], ["feel", "감정"]];
+  const RIG_TABS = [["look", "시선·머리"], ["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["fx", "기호·효과"],
+                    ["arms", "팔·손"], ["body", "몸짓"], ["feel", "감정"]];
   // shape tiles: [label, glyph, channels]; a tile sets its group's channels (the others of the group back to 0)
   const RIG_GROUPS = {
     eyes: { keys: ["eyes_wide", "eye_smile", "lid_heavy", "lid_flat", "lid_angry", "lid_sad", "lid_sulky", "wink", "blink",
@@ -2431,6 +2431,7 @@
   const rigEmpty = () => ({ face: {}, feel: {}, look: { x: 0, y: 0, head: 0.4 }, marks: [], effects: [],
                             arms: { L: [0, 0], R: [0, 0] }, heart: false, gesture: null });
   let rigOpts = null, rigState = rigEmpty(), rigTab = "look", rigShown = null, rigBusy = false, rigQueued = null, rigTimer = 0;
+  let rigFace = { brows: true };  // what the avatar's face has (the server says, with each pose): brows drawn or not
   const rigChannel = (n) => rigOpts?.channels.find((c) => c.name === n);
   const round2 = (v) => Math.round(v * 100) / 100;
 
@@ -2450,9 +2451,10 @@
     if (mode === "play") rigStatus("재생을 만드는 중…");
     fetchJson("api/rig", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rigBody(mode)) })
       .then((res) => {
-        if (mode !== "play" && rigQueued) return;  // already moved on: skip drawing it
         if (!res.lottie) throw new Error("조각이 없는 아이템이 있습니다");
+        if (mode === "hold" && rigQueued === "play") return;  // a play is on its way: it draws
         rigShow(res, mode);
+        rigSetFace(res.face || { brows: true });
         const ms = Math.round(performance.now() - started);
         rigStatus(mode === "play" ? `${(res.frames / res.lottie.fr).toFixed(1)}초 재생 · ${ms}ms 만에 만듦`
                                   : `멈춘 포즈 · ${ms}ms` + (res.missing.length ? ` · 빠진 아이템 ${res.missing.length}개` : ""));
@@ -2573,9 +2575,9 @@
         <div class="rig-sliders" style="margin-top:12px">${rigSlider("teary", "촉촉한 눈")}</div>`;
       case "brows": return rigGroupPane("brows", "눈썹") + `<div class="note">눈썹이 그려진 얼굴(인상 2)은 그 눈썹이, 나머지 얼굴은 필요할 때 생기는 눈썹이 움직입니다.</div>`;
       case "mouth": return rigGroupPane("mouth", "입 모양", `<div class="rig-sliders" style="margin-top:12px">${rigSlider("asym", "좌우 비대칭")}</div>`);
-      case "face": return `<h3>얼굴 색</h3><div class="rig-sliders">${["flush_red", "blush", "cheek_raise"].map((k) => rigSlider(k)).join("")}</div>
-        <h3>효과</h3>${toggles(RIG_FACE_EFFECTS, rigState.effects, o.effects)}`;
-      case "marks": return `<h3>머리 위 기호 (여러 개 켤 수 있음)</h3>${toggles(Object.keys(o.marks), rigState.marks, o.marks)}`;
+      case "fx": return `<h3>머리 위 기호 (여러 개 켤 수 있음)</h3>${toggles(Object.keys(o.marks), rigState.marks, o.marks)}
+        <h3>얼굴 효과</h3>${toggles(RIG_FACE_EFFECTS, rigState.effects, o.effects)}
+        <h3>얼굴 색</h3><div class="rig-sliders">${["flush_red", "blush", "cheek_raise"].map((k) => rigSlider(k)).join("")}</div>`;
       case "arms": {
         const side = (s, name) => {
           const [lo, hi] = o.arms.fore[s];
@@ -2602,6 +2604,28 @@
       }
     }
     return "";
+  }
+  // a face without drawn brows (인상 1·3·4): no 눈썹 tab, and no brow values left set out of sight
+  function rigSetFace(face) {
+    if (face.brows === rigFace.brows) return;
+    rigFace = face;
+    if (!face.brows) {
+      const had = RIG_GROUPS.brows.keys.some((k) => rigState.face[k]);
+      RIG_GROUPS.brows.keys.forEach((k) => delete rigState.face[k]);
+      if (rigTab === "brows") { rigTab = "look"; renderRigPane(); }
+      if (had) rigHold();
+    }
+    renderRigNav();
+    renderRigSummary();
+  }
+  function renderRigNav() {
+    const tabs = RIG_TABS.filter(([t]) => t !== "brows" || rigFace.brows);
+    $("rig-nav").innerHTML = tabs.map(([t, label]) => `<button type="button" data-tab="${t}" aria-pressed="${t === rigTab}">${esc(label)}</button>`).join("");
+    $("rig-nav").querySelectorAll("button").forEach((b) => b.onclick = () => {
+      rigTab = b.dataset.tab;
+      $("rig-nav").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      renderRigPane();
+    });
   }
   function rigSetGroup(group, face) {
     for (const k of RIG_GROUPS[group].keys) delete rigState.face[k];
@@ -2674,8 +2698,8 @@
       const busy = { look: rigState.look.x || rigState.look.y || ["head_turn", "head_pitch", "head_tilt", "pupil_size"].some((k) => rigState.face[k]),
                      eyes: RIG_GROUPS.eyes.keys.some((k) => rigState.face[k]) || RIG_EYE_EFFECTS.some((k) => rigState.effects.includes(k)),
                      brows: RIG_GROUPS.brows.keys.some((k) => rigState.face[k]), mouth: RIG_GROUPS.mouth.keys.some((k) => rigState.face[k]),
-                     face: ["flush_red", "blush", "cheek_raise"].some((k) => rigState.face[k]) || RIG_FACE_EFFECTS.some((k) => rigState.effects.includes(k)),
-                     marks: rigState.marks.length, arms: rigState.arms.L.some((v) => v) || rigState.arms.R.some((v) => v) || rigState.heart,
+                     fx: ["flush_red", "blush", "cheek_raise"].some((k) => rigState.face[k]) || RIG_FACE_EFFECTS.some((k) => rigState.effects.includes(k)) ||
+                         rigState.marks.length, arms: rigState.arms.L.some((v) => v) || rigState.arms.R.some((v) => v) || rigState.heart,
                      body: rigState.gesture, feel: Object.keys(rigState.feel).length }[b.dataset.tab];
       b.innerHTML = esc(RIG_TABS.find(([t]) => t === b.dataset.tab)[1]) + (busy ? "<i>●</i>" : "");
     });
@@ -2687,12 +2711,7 @@
     if (!rigOpts) {
       try { rigOpts = await fetchJson("api/rig/options"); } catch (e) { rigStatus("리깅 옵션을 읽지 못했습니다: " + e.message); return; }
     }
-    $("rig-nav").innerHTML = RIG_TABS.map(([t, label]) => `<button type="button" data-tab="${t}" aria-pressed="${t === rigTab}">${esc(label)}</button>`).join("");
-    $("rig-nav").querySelectorAll("button").forEach((b) => b.onclick = () => {
-      rigTab = b.dataset.tab;
-      $("rig-nav").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-      renderRigPane();
-    });
+    renderRigNav();
     renderRigPane(); renderRigSummary();
     if (rigShown && rigShown.selection === JSON.stringify(effectiveSelection(selection))) rigShow(rigShown.res, rigShown.mode);
     else { rigStatus("준비 중… (처음 한 번은 오래 걸립니다)"); rigSend("hold"); }

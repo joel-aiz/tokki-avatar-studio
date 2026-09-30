@@ -110,12 +110,18 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
     assert shown["now"] >= 1 and "초" in shown["label"]
 
 
-def test_the_rig_tab_puts_a_pose_together(server, tmp_path):
+@pytest.mark.parametrize("face", ["face2", "face3"])
+def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     """리깅: the gaze joystick dragged, shape tiles, a mark, a posture with the heart, then played; each shows (a held
-    pose while the controls move, a play for a mark and for ▶ 재생), and 초기화 takes it all back."""
-    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig.js"), server, json.dumps(SELECTIONS["face2"]),
+    pose while the controls move, a play for a mark and for ▶ 재생), and 초기화 takes it all back. A joystick moved
+    slowly shows the pose as it moves (the answers were dropped while newer ones waited: nothing moved until let go);
+    the 눈썹 tab only for a face with drawn brows (인상 2)."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig.js"), server, json.dumps(SELECTIONS[face]),
                           str(tmp_path)], check=True, capture_output=True, text=True, cwd=ROOT).stdout
-    steps = {s["name"]: s for s in json.loads(out)["steps"]}
+    shown = json.loads(out)
+    assert shown["live"]["during"] >= 5, shown["live"]
+    assert ("brows" in shown["tabs"]) == (face == "face2") and "fx" in shown["tabs"]
+    steps = {s["name"]: s for s in shown["steps"]}
     assert "멈춘 포즈" in steps["gaze"]["status"] and steps["gaze"]["summary"][0].startswith("시선")
     assert {"눈꺼풀 일자 1", "일자 입 1"} <= set(steps["mouth"]["summary"])
     assert "재생" in steps["bulb"]["status"] and "전구" in steps["bulb"]["summary"]

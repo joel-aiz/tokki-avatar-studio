@@ -36,6 +36,25 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       for (let i = 1; i <= 10; i++) await page.mouse.move(cx + 6 * i, cy - 5 * i);
       await page.mouse.up();
     });
+    // live: a slow drag (20 moves, 60 ms apart, as a hand moves) shows the pose changing while it moves, not only
+    // once it is let go
+    const live = await (async () => {
+      const pad = await page.$('#joy-head');
+      const b = await pad.boundingBox();
+      const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+      const before = await ready();
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      for (let i = 1; i <= 20; i++) {
+        await page.mouse.move(cx - 3 * i, cy + 2 * i);
+        await new Promise((r) => setTimeout(r, 60));
+      }
+      const during = (await ready()) - before;
+      await page.mouse.up();
+      await new Promise((r) => setTimeout(r, 400));
+      return { during, after: (await ready()) - before };
+    })();
+    const tabs = await page.$$eval('#rig-nav button', (bs) => bs.map((b) => b.dataset.tab));
     await step('eyes', async () => {
       await page.click('#rig-nav button[data-tab="eyes"]');
       await page.click('#rig-pane [data-tile="eyes:5"]');  // 일자
@@ -45,7 +64,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await page.click('#rig-pane [data-tile="mouth:5"]');  // 일자
     });
     await step('bulb', async () => {
-      await page.click('#rig-nav button[data-tab="marks"]');
+      await page.click('#rig-nav button[data-tab="fx"]');
       await page.click('#rig-pane [data-tile="bulb"]');
     }, { play: true });
     await step('arms', async () => {
@@ -54,7 +73,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     });
     await step('play', () => page.click('#btn-rig-play'), { play: true });
     await step('reset', () => page.click('#btn-rig-reset'));
-    process.stdout.write(JSON.stringify({ steps }));
+    process.stdout.write(JSON.stringify({ steps, live, tabs }));
   } finally {
     await browser.close();
   }
