@@ -6,8 +6,8 @@ import chat_classify
 import dialogue_writer as dw
 import fake_llm
 
-SAMPLE = {"id": "news", "title": "깜짝 소식", "lines": [{"speaker": "user", "text": "나 드디어 합격했어!"},
-                                                    {"speaker": "bot", "text": "헉, 진짜?! [놀람] 대박!"}]}
+SAMPLE = {"id": "news", "title": "깜짝 소식", "lines": [{"speaker": "bot", "text": "헉, 진짜?! [놀람] 대박!"},
+                                                    {"speaker": "bot", "text": "정말 축하해!"}]}
 
 
 @pytest.fixture
@@ -18,16 +18,17 @@ def llm():
     stop()
 
 
-def test_the_writer_is_asked_for_a_new_chat_on_the_theme(llm):
+def test_the_writer_is_asked_for_a_new_monologue_on_the_theme(llm):
     url, seen = llm
     got = dw.write(SAMPLE, url=url, seed=7, classify=lambda text: chat_classify.classify_message(text, url=url))
     ask = seen[0]
-    assert ask["response_format"]["json_schema"]["name"] == "dialogue" and ask["seed"] == 7
+    assert ask["response_format"]["json_schema"]["name"] == "monologue" and ask["seed"] == 7
     prompt = ask["messages"][1]["content"]
-    assert "깜짝 소식" in prompt and "캐릭터: 헉, 진짜?! 대박!" in prompt  # the example, its tags out
+    assert "깜짝 소식" in prompt and "헉, 진짜?! 대박!" in prompt  # the example, its tags out
+    assert "사용자" not in prompt and "사용자" not in ask["messages"][0]["content"]  # nobody to talk with
     texts = [plain for plain in (dw.plain(l["text"]) for l in got["lines"])]
     assert texts == ["나 오늘 상 받았어!", "선생님이 칭찬해 주셨어", "우와, 축하해! 정말 대단하다."]
-    assert [l["speaker"] for l in got["lines"]] == ["user", "bot", "user"]  # taking turns, the user first
+    assert {l["speaker"] for l in got["lines"]} == {"bot"}  # the character alone
 
 
 def test_the_classifier_tags_each_line_for_the_actor(llm):

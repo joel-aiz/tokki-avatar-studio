@@ -4,7 +4,7 @@
 #   ./studio.sh                 serve on http://127.0.0.1:8765/viewer.html
 #   ./studio.sh --port 9000     ...on another port
 #   ./studio.sh --open          ...and open the viewer in the browser
-#   ./studio.sh --models        ...with the on-device models (llama-server) for the 채팅방 and 액팅 새 대사:
+#   ./studio.sh --models        ...with the on-device models (llama-server) for the 채팅 and 액팅 새 대사:
 #                               the classifier on 8090 (CHAT_LLM_URL), the writer on 8091 (CHAT_GEN_URL);
 #                               a model already answering on its port is used as it is, the ones started here
 #                               stop with the studio

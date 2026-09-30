@@ -247,7 +247,7 @@ TAGS_ONLY = "태그만"  # a line tag: its gestures are the tags' alone, no word
 
 def rule_gestures(text):
     """The gesture the word and feeling rules would give each sentence of a line (GESTURE_WORDS, GESTURE_FEELINGS on
-    the words' feeling), or None: to set beside a classifier's cues (the 채팅방 labels)."""
+    the words' feeling), or None: to set beside a classifier's cues (the 채팅 labels)."""
     out = []
     for s in parse_line(text):
         top = max(s.emotion, key=s.emotion.get)

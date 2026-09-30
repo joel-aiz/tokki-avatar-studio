@@ -137,6 +137,17 @@ def listening(port, timeout=30):
     return False
 
 
+def test_the_acting_script_is_one_avatars_and_refuses_the_other_side():
+    """액팅 is the character alone: a line said to it (the other side of a talk) is the 채팅's, not a script's."""
+    import pytest
+    selection = {"face": "face2"}
+    _, script = studio_server.clean_script({"selection": selection, "script": {"lines": [{"text": "안녕!"}]}})
+    assert script["lines"] == [{"speaker": "bot", "text": "안녕!"}]
+    with pytest.raises(ValueError, match="one avatar"):
+        studio_server.clean_script({"selection": selection, "script": {"lines": [
+            {"speaker": "user", "text": "나 합격했어!"}, {"speaker": "bot", "text": "헉!"}]}})
+
+
 def test_a_new_server_replaces_the_one_already_on_its_port():
     port = free_port()
     old = start_server(port)

@@ -1,4 +1,4 @@
-"""The 채팅방 samples (catalog/chat_samples.json) and the comparison sheet (tools/chat_compare.py)."""
+"""The 채팅 samples (catalog/chat_samples.json) and the comparison sheet (tools/chat_compare.py)."""
 import json
 import sys
 from pathlib import Path

@@ -49,14 +49,22 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const now = await page.$$eval('#acting-beats li.now', (lis) => lis.length);
     const label = await page.$eval('#frame-label', (e) => e.textContent);
     const caption = await page.evaluate(() => window.studioCaption || null);
+    // the line being acted, under the character's feet in the preview (and no caption above the list any more)
+    const nowBox = await page.evaluate(() => {
+      const box = document.getElementById('acting-now');
+      return { hidden: box.hidden, inPreview: !!box.closest('.frame-holder')?.querySelector('#frame'),
+               said: box.querySelector('.said').textContent, come: box.querySelector('.come').textContent,
+               acted: box.querySelector('.acted').textContent, oldCaption: !!document.getElementById('acting-caption'),
+               listFirst: document.getElementById('acting-beats').previousElementSibling?.id || '' };
+    });
     const actedFace = await page.evaluate(() => window.studioActingFace || null);
     const current = await page.$eval('#current', (e) => e.textContent);
     const script = await page.$eval('#acting-script', (e) => e.value);
     if (shot) await page.screenshot({ path: shot });
     if (acted) await page.click('#btn-acting-play');  // 중지: stopped, 시작 again
     const stopped = await page.$eval('#btn-acting-play', (b) => ({ text: b.textContent, stop: b.classList.contains('stop') }));
-    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded, caption, actedFace, current, script, made, need,
-                                          ready, running, stopped, unpicked }));
+    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded, caption, nowBox, actedFace, current, script, made,
+                                          need, ready, running, stopped, unpicked }));
   } finally {
     await browser.close();
   }

@@ -1,4 +1,4 @@
-// Open the studio's 채팅방 tab, pick a sample conversation and read what plays.
+// Open the studio's 채팅 tab, pick a sample conversation and read what plays.
 // usage: node tests/viewer_chat_sample.js <viewer url> <selection json> <sample id> [screenshot path]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 

@@ -182,13 +182,8 @@
                    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; }
   .acting-go { display: flex; gap: 8px; align-items: center; margin-left: auto; }  /* wraps as one, at the right end */
   .stream-opt { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; white-space: nowrap; }
-  .caption { margin-top: 10px; padding: 10px 12px; min-height: 22px; border-radius: 10px; background: var(--panel);
-             border: 1px solid var(--line); font-size: 15px; line-height: 1.5; }
-  .caption[hidden] { display: none; }
-  .caption .who { font-size: 11.5px; color: var(--muted); margin-right: 8px; }
-  .caption .said { color: var(--fg); font-weight: 600; }
-  .caption .come { color: var(--muted); }
-  /* 채팅방: full width (its own two avatars stand in for the preview column) */
+  .frame-holder { position: relative; }  /* the preview and, over it, the line being acted (.chat-now, as in the 채팅) */
+  /* 채팅: full width (its own two avatars stand in for the preview column) */
   .layout.wide { grid-template-columns: 1fr; }
   .layout.wide .preview-col { display: none; }
   .chat-bar { flex-wrap: wrap; }
@@ -213,7 +208,8 @@
   /* who it is, small in a white box at the preview's top left */
   .chat-stage figcaption { position: absolute; top: 8px; left: 8px; z-index: 1000; padding: 2px 8px; border-radius: 6px;
                            background: #fff; color: #555; font-size: 11.5px; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
-  /* the line being said, in a box under the speaker's feet (moved into the speaking avatar's .chat-av) */
+  /* the line being said, in a box under the speaker's feet (the 채팅: moved into the speaking avatar's .chat-av;
+     the 액팅: over the preview, in .frame-holder) */
   .chat-now { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 1000; padding: 6px 10px; border-radius: 8px;
               background: rgba(255, 255, 255, .92); color: #222; font-size: 13px; line-height: 1.45; text-align: center;
               box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
@@ -240,7 +236,6 @@
   .beats { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .beats li { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; border-radius: 8px; background: var(--panel);
               border: 1px solid var(--line); cursor: pointer; font-size: 13.5px; }
-  .beats li.user { background: var(--chip); color: var(--muted); }
   .beats li.now { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
   .beats .who { font-size: 11.5px; color: var(--muted); min-width: 36px; }
   .beats .text { flex: 1; }
@@ -386,14 +381,17 @@
     <button type="button" data-mode="motion" aria-pressed="false">모션</button>
     <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
     <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
-    <button type="button" data-mode="chat" aria-pressed="false">채팅방</button>
+    <button type="button" data-mode="chat" aria-pressed="false">채팅</button>
     <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
     <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
     <button type="button" data-mode="check" aria-pressed="false">점검</button>
   </nav>
   <aside class="preview-col">
     <div class="current" id="current"></div>
-    <div class="frame" id="frame"></div>
+    <div class="frame-holder">
+      <div class="frame" id="frame"></div>
+      <div class="chat-now" id="acting-now" hidden><span class="said"></span><span class="come"></span><div class="acted"></div></div>
+    </div>
     <div class="player-wrap" id="player" hidden>
       <div class="player">
         <button type="button" id="btn-play" aria-label="재생 / 일시정지">❚❚</button>
@@ -514,7 +512,7 @@
         </span>
       </div>
       <textarea id="acting-script" rows="8" spellcheck="false" aria-label="대본"
-        placeholder="한 줄에 대사 하나. '사용자:'로 시작하면 사용자, 나머지는 캐릭터가 말합니다.&#10;사용자: 나 합격했어!&#10;헉, 진짜?! [웃음] 축하해!"></textarea>
+        placeholder="한 줄에 대사 하나. 캐릭터 혼자 말합니다(두 사람의 대화는 채팅 탭).&#10;헉, 진짜?! [웃음] 축하해!&#10;오늘은 맛있는 거 먹자!"></textarea>
       <div class="note info">태그로 연기를 정할 수 있습니다(말하지 않음). 감정(세기 0~1을 붙일 수 있음, 예: <code>[슬픔 0.5]</code>):
         <code>[평온]</code> <code>[잔잔함]</code> <code>[기쁨]</code> <code>[웃음]</code> <code>[슬픔]</code> <code>[화남]</code>
         <code>[놀람]</code> <code>[두려움]</code> <code>[부끄러움]</code> <code>[애정]</code> <code>[생각]</code> <code>[궁금함]</code>
@@ -526,7 +524,6 @@
         (나머지 아이템과 얼굴 색은 그대로). 대본을 고르고 위의 <b>모두 생성</b>으로 필요한 아이템과 연기를 만들면 <b>시작</b>으로 대사를 차례로 재생합니다(아래 대사를 누르면 그 줄만).</div>
       <div class="progress" id="acting-progress" hidden><div class="msg" id="acting-msg"></div></div>
       <div class="checks" id="acting-check" hidden></div>
-      <div class="caption" id="acting-caption" hidden><span class="who"></span><span class="said"></span><span class="come"></span></div>
       <ol class="beats" id="acting-beats"></ol>
     </div>
 
@@ -547,7 +544,7 @@
     </div>
 
     <div class="panel" id="panel-chat" hidden>
-      <div class="warn" id="chat-offline" hidden>채팅방은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <div class="warn" id="chat-offline" hidden>채팅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <div class="warn need-note" id="chat-need" hidden>
         <span class="need-text" id="chat-need-text"></span>
         <span class="need-acts">
@@ -917,6 +914,7 @@
     (frame._anims || []).forEach((a) => a.destroy());
     frame._anims = [];
     frame.innerHTML = "";
+    if (frame.id === "frame") $("acting-now").hidden = true;  // (the acting shows it again as it plays)
   }
   // draws a combination into a .frame; still = first frame only (thumbnails)
   function drawAvatar(frame, sel, { animate = false, emoji = true } = {}) {
@@ -2223,12 +2221,8 @@
   // ---------------------------------------------------------------- 액팅: a script acted on the spot
   // (POST api/acting: pipeline/acting.py makes the performance, the server stacks it like a motion)
   let actingSamples = [], acting = null, actingToken = 0;
-  const USER_PREFIX = /^\s*(사용자|나|user|유저)\s*[:：]\s*/i;
-  const BOT_PREFIX = /^\s*(캐릭터|봇|bot|아바타)\s*[:：]\s*/i;
-  function scriptOf(text) {  // one line a line: "사용자: ..." is the user's, the rest the character's
-    return { lines: text.split("\n").filter((l) => l.trim()).map((l) => USER_PREFIX.test(l)
-      ? { speaker: "user", text: l.replace(USER_PREFIX, "") }
-      : { speaker: "bot", text: l.replace(BOT_PREFIX, "") }) };
+  function scriptOf(text) {  // one line a line, all the character's (a talk between two is the 채팅 tab's)
+    return { lines: text.split("\n").filter((l) => l.trim()).map((l) => ({ speaker: "bot", text: l })) };
   }
   // a sample list's options, each group under its heading: the ungrouped (short chats) first, then 드라마·연극 대본…
   const UNGROUPED_SAMPLES = "감정별 대화";
@@ -2239,7 +2233,7 @@
     return groups.map((g) =>
       `<optgroup label="${esc(g)}">${samples.filter((s) => groupOf(s) === g).map(option).join("")}</optgroup>`).join("");
   }
-  const textOf = (script) => script.lines.map((l) => (l.speaker === "user" ? "사용자: " : "") + l.text).join("\n");
+  const textOf = (script) => script.lines.map((l) => l.text).join("\n");
   async function loadActingSamples() {  // fresh each time the tab opens: samples are added as the acting grows
     let got;
     try { got = (await fetchJson("acting_samples.json", { cache: "no-store" })).samples || []; } catch { return; }
@@ -2273,7 +2267,7 @@
       actingStop();
       acting = null;  // the new face's acting: made with the box's 생성
       actingNeed = "";  // it was about the other face
-      $("acting-beats").innerHTML = ""; $("acting-caption").hidden = true; actingStatus("");
+      $("acting-beats").innerHTML = ""; $("acting-now").hidden = true; actingStatus("");
       renderActing();
     });
   }
@@ -2434,9 +2428,9 @@
     setTimeout(markBeatChecks);  // (after the list below is drawn)
     const fps = acting.lottie.fr;
     $("acting-beats").innerHTML = acting.beats.map((b, i) =>
-      `<li class="${b.speaker}" data-i="${i}"><span class="who">${b.speaker === "user" ? "사용자" : "캐릭터"}</span>` +
+      `<li class="${b.speaker}" data-i="${i}"><span class="who">캐릭터</span>` +
       `<span class="text">${esc(b.text)}</span>` +
-      `<span class="emo">${esc(acting.emotions[b.emotion] || b.emotion)}${b.speaker === "bot" ? " " + Math.round(b.intensity * 100) + "%" : ""}</span>` +
+      `<span class="emo">${esc(acting.emotions[b.emotion] || b.emotion)} ${Math.round(b.intensity * 100)}%</span>` +
       `<span class="at">${b.start.toFixed(1)}s</span></li>`).join("");
     $("acting-beats").querySelectorAll("li").forEach((li) => {
       li.onclick = () => {
@@ -2450,33 +2444,31 @@
       };
     });
   }
-  // the line being said at t: what has come in (a streamed answer arrives a few characters at a time) and,
-  // in bold, what has been said of it (the beats of that line up to t)
+  // the line being said at t, in the box under the character's feet: what has come in (a streamed answer arrives a
+  // few characters at a time) and, in bold, what has been said of it (the beats of that line up to t); under it,
+  // how the line is acted
   function showCaption(t) {
     const lines = acting.lines || [];
-    const box = $("acting-caption");
+    const box = $("acting-now");
     const line = [...lines].reverse().find((l) => l.t0 <= t);
     box.hidden = !line;
     if (!line) return;
     const next = lines[lines.indexOf(line) + 1];
     const arrived = line.cps ? Math.min(line.text.length, Math.floor((t - line.t0) * line.cps)) : line.text.length;
     let said = 0;
-    if (line.speaker === "user") said = arrived;
-    else {
-      const own = acting.beats.filter((b) => b.speaker === "bot" && b.start >= line.t0 - 1e-6 && (!next || b.start < next.t0));
-      let at = 0;
-      for (const b of own) {
-        const i = line.text.indexOf(b.text, at);
-        if (i < 0 || t < b.start) break;
-        const share = Math.min(1, (t - b.start) / Math.max(0.01, b.end - b.start));
-        said = i + Math.round(b.text.length * share);
-        at = i + b.text.length;
-      }
+    const own = acting.beats.filter((b) => b.start >= line.t0 - 1e-6 && (!next || b.start < next.t0));
+    let at = 0;
+    for (const b of own) {
+      const i = line.text.indexOf(b.text, at);
+      if (i < 0 || t < b.start) break;
+      const share = Math.min(1, (t - b.start) / Math.max(0.01, b.end - b.start));
+      said = i + Math.round(b.text.length * share);
+      at = i + b.text.length;
     }
     said = Math.min(said, arrived);
-    box.querySelector(".who").textContent = line.speaker === "user" ? "사용자" : "캐릭터";
     box.querySelector(".said").textContent = line.text.slice(0, said);
     box.querySelector(".come").textContent = line.text.slice(said, arrived);
+    box.querySelector(".acted").textContent = actedRow(line, { emotions: acting.emotions || {}, gestures: acting.gestures || {} });
     window.studioCaption = { t, said, arrived, length: line.text.length };  // tests/viewer_acting.js
   }
 
@@ -2917,7 +2909,7 @@
   $("btn-rig-play").onclick = () => rigSend("play");
   $("btn-rig-reset").onclick = () => { rigState = rigEmpty(); renderRigPane(); renderRigSummary(); rigHold(); };
 
-  // ---------------------------------------------------------------- 채팅방: two avatars, one saying a message while
+  // ---------------------------------------------------------------- 채팅: two avatars, one saying a message while
   // the other listens (POST api/chat: each message classified, both acted on one timeline: acting.chat_motions)
   let chatMessages = [], chatLines = [], chatRes = null, chatPlay = null, chatToken = 0, chatOther = null, chatMe = "";
   // 나: the editor's avatar ("") or a saved set; 상대: the same as 나 ("") or a saved set (the first by default)
@@ -2978,7 +2970,7 @@
   };
   function renderChat() {
     $("chat-offline").hidden = SERVER;
-    $("current").innerHTML = `채팅방 · <b>${esc(avatarLabel())}</b>`;
+    $("current").innerHTML = `채팅 · <b>${esc(avatarLabel())}</b>`;
     renderChatOthers();
     loadChatSamples();
     renderChatNeed();
@@ -2992,6 +2984,15 @@
   let chatWords = { emotions: {}, cues: {}, gestures: {} };  // (api/chat: the actor's names in Korean)
   const circled = (n) => "①②③④⑤⑥⑦⑧"[n - 1] || `${n}.`;
   const feelName = (e) => chatWords.emotions[e] || e;
+  // how a line is acted, sentence by sentence (after the budget; words: {emotions, gestures}, the actor's names in Korean);
+  // the 채팅's label and the 액팅's box under the character's feet
+  function actedRow(l, words) {
+    if (!l.acted || !l.acted.length) return "";
+    const feel = (e) => words.emotions[e] || e;
+    return "연기 · " + l.acted.map((a, i) => `${circled(i + 1)}${feel(a.emotion)}` +
+      (a.glance ? `(${feel(a.glance)} 스침)` : "") +
+      (a.gesture ? ` +${words.gestures[a.gesture] || a.gesture}` : "")).join(" · ");
+  }
   function chatLabel(l) {
     const x = l.label;
     if (!x) return [];
@@ -3009,11 +3010,8 @@
                      x.category !== "none" && `필터 ${x.category} ${x.severity}`].filter(Boolean);
       rows.push("모델 · " + (parts.join(" · ") || "none"));
     }
-    if (l.acted && l.acted.length) {
-      rows.push("연기 · " + l.acted.map((a, i) => `${circled(i + 1)}${feelName(a.emotion)}` +
-        (a.glance ? `(${feelName(a.glance)} 스침)` : "") +
-        (a.gesture ? ` +${chatWords.gestures[a.gesture] || a.gesture}` : "")).join(" · "));
-    }
+    const acted = actedRow(l, chatWords);
+    if (acted) rows.push(acted);
     const ruled = (l.ruled || []).map((g, i) => g && `${circled(i + 1)}${chatWords.gestures[g] || g}`).filter(Boolean);
     if (ruled.length && x.source === "model") rows.push("단어 규칙이었다면 · " + ruled.join(" · "));
     return rows;
@@ -3245,7 +3243,7 @@
     });
     updatePickButtons();
   };
-  // the motions deleted from a selection's items, or from a list of items (the 채팅방: both avatars'), once confirmed
+  // the motions deleted from a selection's items, or from a list of items (the 채팅: both avatars'), once confirmed
   function deleteMotions(names, { sel = selection, items = null, who = "이 아바타" } = {}) {
     if (!names.length) return;
     const what = names.length === 1 ? `'${motionLabel(names[0])}' 모션을` : `모션 ${names.length}개를`;
