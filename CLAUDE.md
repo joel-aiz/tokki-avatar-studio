@@ -70,6 +70,16 @@
 - 고친 뒤 `tools/arm_front_check.py`로 모든 상의·일체형·손 아이템·머리·모자를 본다. 숫자(쉬는 자세 변화 px)와 프레임을 둘 다 본다.
   의상 점검(`tools/outfit_check.py`)도 함께 돌린다.
 
+## 관절 분리 실험
+
+팔·다리를 어깨·팔꿈치·엉덩이·무릎에서 둥근 끝 조각으로 잘라 각도를 돌려 보는 실험(`tools/joint_split/`,
+`.venv/bin/python tools/joint_split/server.py` → http://127.0.0.1:8777/). 고치기 전후로 `tools/joint_split/check.py`를 돌린다.
+
+- 지적된 문제는 고칠 때 `tools/joint_split/cases.json`에 한 줄(지적·원인·고친 곳·검사, 예전 방식을 되살리는 `old`)로 더한다.
+  `check.py --selftest`로 그 검사가 예전 방식에서 실패하는지(문제를 잡는지) 본다.
+- 굽힘의 결함은 바깥쪽에만 보인다. 자세는 양방향(`poses`)으로 넣는다.
+- 관절 끝은 축 양쪽 반원, 반지름은 레이어마다 그쪽 옆 가장자리까지(위 레이어보다 크지 않게). 원 하나로 맞추면 혹이나 빈 곳이 생긴다.
+
 ## 감정·상태 모션
 
 감정·상태 모션(`pipeline/motions.py`, `pipeline/generated.py`)을 추가하거나 고치기 전에
