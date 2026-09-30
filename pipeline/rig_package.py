@@ -294,9 +294,10 @@ def build(catalog, selection, head_box, rigs, manifest=None):
                     p["fill"] = rgb
                 elif p.get("stroke") is not None:
                     p["stroke"] = rgb
-    from auto_rig import BROWS_PART
+    from auto_rig import BROWS_PART, CHEEK_PART
     return {"format": 1, "canvas": list(catalog_rig.CANVAS), "items": items, "layers": layers,
-            "face": {"brows": any(l["name"] == BROWS_PART for l in layers)},  # drawn brows (인상 2)
+            "face": {"brows": any(l["name"] == BROWS_PART for l in layers),  # drawn brows (인상 2)
+                     "cheeks": any(l["name"] == CHEEK_PART for l in layers)},  # a 볼 꾸미기, the cheeks bone's only part
             "roles": role_rgb, "arms": arms, "missing": missing,
             "held": {"R": motion_defs.HELD_R, "LR": motion_defs.HELD_LR}, "armFront": {
                 "copies": motion_defs.ARM_FRONT_TRACK, "line": motion_defs.ARM_FRONT_LINE_TRACK,

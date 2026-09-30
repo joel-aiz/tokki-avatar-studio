@@ -43,6 +43,9 @@ EFFECTS = {"heart_eyes": ("love", ("heart_eyes", "heart_echo1", "heart_echo2"), 
 # swap with them as the pose is half in and half out (a swap while it was held flickered to the 점검). Tears run
 # over the whole of their motion's face span (a drop is shown only a moment)
 SWAPS = {"heart_eyes", "spiral_eyes", "tears"}
+# effects that stand in one place: one of a set at a time (the hearts and the spirals both take the pupils' place;
+# the tears run below the eyes and go with either)
+EFFECT_EXCLUSIVE = (("heart_eyes", "spiral_eyes"),)
 EFFECT_LABELS = {"heart_eyes": "하트 눈", "spiral_eyes": "나선 눈", "welling": "눈물 고임", "tears": "눈물 흘림",
                  "dark_circles": "다크서클", "fear_shade": "무서움 그림자", "drool": "침"}
 
@@ -83,6 +86,9 @@ def clean(body):
         if not isinstance(got, list) or any(m not in known for m in got):
             raise ValueError(f"{key}: some of {', '.join(known)}")
         out[key] = list(dict.fromkeys(got))
+    for group in EFFECT_EXCLUSIVE:
+        if sum(e in out["effects"] for e in group) > 1:
+            raise ValueError(f"effects: only one of {', '.join(group)}")
     arms = body.get("arms") or {}
     for side in ("L", "R"):
         up, fore = (list(arms.get(side) or []) + [0, 0])[:2]
@@ -242,10 +248,12 @@ def _bone_at(bm, f):
 
 
 def options():
-    """What the tab offers: channels (name, label, group, range), feelings, marks, effects, gestures, arm ranges."""
+    """What the tab offers: channels (name, label, group, range), feelings, marks, effects (and which go together),
+    gestures, arm ranges."""
     import expressions
     return {"channels": [{"name": c.name, "label": c.label, "group": c.group, "lo": c.lo, "hi": c.hi}
                          for c in face_channels.CHANNELS if not c.name.startswith("mark_")],
             "feelings": {k: e.label for k, e in expressions.EXPRESSIONS.items() if k != "neutral"},
             "marks": MARK_LABELS, "effects": EFFECT_LABELS, "gestures": GESTURES,
+            "exclusive": {"effects": [list(g) for g in EFFECT_EXCLUSIVE]},
             "arms": {"upperOut": UPPER_OUT, "fore": FORE}, "frames": {"in": IN, "hold": HOLD, "out": OUT}}

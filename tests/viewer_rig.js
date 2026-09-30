@@ -55,10 +55,17 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       return { during, after: (await ready()) - before };
     })();
     const tabs = await page.$$eval('#rig-nav button', (bs) => bs.map((b) => b.dataset.tab));
+    const limits = await page.$$eval('#rig-limits li', (ls) => ls.map((l) => l.textContent));
     await step('eyes', async () => {
       await page.click('#rig-nav button[data-tab="eyes"]');
       await page.click('#rig-pane [data-tile="eyes:5"]');  // 일자
     });
+    // 하트 눈 on: 나선 눈 (the pupils' place too) cannot be turned on with it; off again, it can
+    await step('heart_eyes', () => page.click('#rig-pane [data-tile="heart_eyes"]'));
+    const spiral = () => page.$eval('#rig-pane [data-tile="spiral_eyes"]', (b) => ({ disabled: b.disabled, title: b.title }));
+    const exclusive = { on: await spiral() };
+    await step('heart_eyes_off', () => page.click('#rig-pane [data-tile="heart_eyes"]'));
+    exclusive.off = await spiral();
     await step('mouth', async () => {
       await page.click('#rig-nav button[data-tab="mouth"]');
       await page.click('#rig-pane [data-tile="mouth:5"]');  // 일자
@@ -67,17 +74,23 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await page.click('#rig-nav button[data-tab="fx"]');
       await page.click('#rig-pane [data-tile="bulb"]');
     }, { play: true });
+    // 볼 올림 moves only a 볼 꾸미기 (facedeco): without one its slider is off, and says why
+    const cheeks = await page.$eval('#rig-pane [data-slider="cheek_raise"]',
+      (el) => ({ disabled: el.querySelector('input').disabled, title: el.title }));
     await step('arms', async () => {
       await page.click('#rig-nav button[data-tab="arms"]');
       await page.click('#rig-pane [data-tile="arm:3"]');  // 가슴에 손 (and the heart)
     });
     await step('play', () => page.click('#btn-rig-play'), { play: true });
     await step('reset', () => page.click('#btn-rig-reset'));
+    await page.click('#btn-player-more');  // the player's settings opened under it
+    if (shots) await page.screenshot({ path: `${shots}/rig_settings.png` });
+    await page.click('#btn-player-more');
     const engine = await page.evaluate(() => {
       const e = window.studioRigEngine;
       return e ? { frames: e.frames || 0, drawMs: e.drawMs || 0 } : null;
     });
-    process.stdout.write(JSON.stringify({ steps, live, tabs, engine }));
+    process.stdout.write(JSON.stringify({ steps, live, tabs, engine, exclusive, cheeks, limits }));
   } finally {
     await browser.close();
   }

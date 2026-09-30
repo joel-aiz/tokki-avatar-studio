@@ -120,16 +120,33 @@
   .badge.FREE { color: var(--free); } .badge.EVENT { color: var(--event); } .badge.PURCHASE { color: var(--buy); }
   .empty { color: var(--muted); padding: 24px 0; }
   /* play, then the scrubber taking what the controls leave, so the row is exactly the preview's width */
-  .player { display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; width: 100%; min-width: 0; }
-  .player[hidden] { display: none; }
-  .player input[type="range"] { flex: 1 1 auto; min-width: 80px; margin: 0; accent-color: var(--accent); }
-  .player > select, .player > button, .player > .loop { flex: none; }
-  .player > select { padding: 5px 22px 5px 8px; background-position: right 7px center; }
-  .player > button { padding: 6px 9px; }
-  .player .loop { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; font-size: 13px; }
-  .player .loop input { margin: 0; }
-  .player .frame-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .player .frame-label:empty { display: none; }
+  /* the player: one capsule (transparent) holding play, speed, the bar with its frame count, and loop */
+  .player { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; width: 100%; min-width: 0; box-sizing: border-box;
+            background: transparent; border: 1px solid var(--line); border-radius: 16px; padding: 6px; }  /* the preview's (.frame) corners */
+  .player-wrap { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+  .player-wrap[hidden], .player[hidden] { display: none; }
+  .player input[type="range"] { flex: 1 1 auto; min-width: 0; width: 100%; margin: 0; accent-color: var(--accent); }
+  .player > button, .player > .loop { flex: none; }
+  #btn-play { width: 32px; height: 32px; padding: 0; border-radius: 10px;  /* the capsule's 16px, less its 6px padding */ border: 0; background: var(--accent); color: #fff; font-size: 12px; }
+  .player-gear { width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+                 color: var(--muted); display: inline-flex; align-items: center; justify-content: center;
+                 box-shadow: 0 1px 2px rgba(0, 0, 0, .06); transition: color .15s, border-color .15s; }
+  .player-gear svg { transition: transform .2s; }
+  .player-gear:hover { color: var(--fg); }
+  .player-gear[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+  .player-gear[aria-expanded="true"] svg { transform: rotate(45deg); }
+  .player-more { padding: 6px 14px 6px 12px; }
+  .player-more .spacer { flex: 1; }
+  .player-more-label { font-size: 12.5px; color: var(--muted); }
+  .speed-options { display: inline-flex; gap: 2px; background: var(--chip); border-radius: 10px; padding: 2px; }
+  .speed-options button { border: 0; background: transparent; border-radius: 8px; padding: 4px 10px; font-size: 12.5px;
+                          color: var(--muted); font-variant-numeric: tabular-nums; }
+  .speed-options button[aria-pressed="true"] { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+  .player .loop { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+  .player .loop input { margin: 0; accent-color: var(--accent); }
+  #rig-limits::before { display: none; }  /* a list: its own bullets */
+  .player .frame-label { flex: none; text-align: right; font-size: 12px; color: var(--muted);
+                         font-variant-numeric: tabular-nums; white-space: nowrap; }
   .progress { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
   .progress[hidden] { display: none; }
   .progress .bar { height: 8px; border-radius: 99px; background: var(--chip); overflow: hidden; margin-bottom: 6px; }
@@ -335,6 +352,7 @@
   .rig-tiles button { height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: var(--chip); border: 2px solid transparent; border-radius: 12px; font-size: 11.5px; color: var(--muted); padding: 4px; }
   .rig-tiles button b { font-size: 19px; color: var(--fg); font-weight: 500; line-height: 1.1; white-space: nowrap; }
   .rig-tiles button[aria-pressed="true"] { border-color: var(--accent); background: var(--panel); color: var(--fg); }
+  .rig-tiles button:disabled, .rig-slider.blocked { opacity: .35; cursor: not-allowed; }
   .rig-sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 20px; }
   .rig-slider { display: grid; grid-template-columns: 1fr 34px; align-items: center; gap: 2px 8px; font-size: 12px; }
   .rig-slider label { grid-column: 1 / -1; color: var(--muted); display: flex; justify-content: space-between; }
@@ -375,12 +393,25 @@
   <aside class="preview-col">
     <div class="current" id="current"></div>
     <div class="frame" id="frame"></div>
-    <div class="player" id="player" hidden>
-      <button type="button" id="btn-play" aria-label="재생 / 일시정지">❚❚</button>
-      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="프레임">
-      <span class="frame-label" id="frame-label"></span>
-      <select id="speed" aria-label="속도"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
-      <label class="loop"><input type="checkbox" id="loop" checked> 반복</label>
+    <div class="player-wrap" id="player" hidden>
+      <div class="player">
+        <button type="button" id="btn-play" aria-label="재생 / 일시정지">❚❚</button>
+        <input type="range" id="scrub" min="0" max="0" value="0" aria-label="프레임">
+        <span class="frame-label" id="frame-label">0.0초</span>
+        <button type="button" class="player-gear" id="btn-player-more" aria-label="재생 설정" aria-expanded="false" title="재생 설정">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+      <!-- the settings, opened under the player by its gear: the speed and the loop -->
+      <div class="player player-more" id="player-more" hidden>
+        <span class="player-more-label">속도</span>
+        <div class="speed-options" id="speed-options">
+          <button type="button" data-speed="0.5">0.5x</button><button type="button" data-speed="1" aria-pressed="true">1x</button><button type="button" data-speed="2">2x</button>
+        </div>
+        <select id="speed" aria-label="속도" hidden><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
+        <span class="spacer"></span>
+        <label class="loop"><input type="checkbox" id="loop" checked> 반복</label>
+      </div>
     </div>
     <div class="toolbar" id="toolbar">
       <button id="btn-random" type="button">랜덤</button>
@@ -389,8 +420,8 @@
       <button id="btn-motion" type="button" aria-pressed="true">표정 모션</button>
       <button id="btn-emoji" type="button" aria-pressed="true">이모지</button>
     </div>
-    <details><summary>레이어 구성</summary><table class="layers" id="layers"></table></details>
-    <details><summary>선택 (selection)</summary>
+    <details id="layers-box"><summary>레이어 구성</summary><table class="layers" id="layers"></table></details>
+    <details id="selection-box"><summary>선택 (selection)</summary>
       <button id="btn-copy" type="button" style="margin-top:6px">JSON 복사</button><pre id="selection"></pre>
     </details>
   </aside>
@@ -511,9 +542,7 @@
         <nav class="rig-nav" id="rig-nav"></nav>
         <div class="rig-pane" id="rig-pane"></div>
       </div>
-      <div class="note info">조작은 브라우저의 엔진 시제품(<code>rig_engine.js</code>)이 바로 그립니다(서버 없이, 매 프레임).
-        <b>▶ 재생</b>은 서버가 쉬는 얼굴 → 포즈 → 쉬는 얼굴로 만들어 기호·효과의 움직임까지 보여 주고, 몸짓은 켜는 순간 재생됩니다.
-        얼굴은 편집 탭의 지금 아바타입니다. 처음 한 번은 리깅과 팔 조각을 준비하느라 오래 걸립니다.</div>
+      <div class="note info" id="rig-limits"></div>
     </div>
 
     <div class="panel" id="panel-chat" hidden>
@@ -1787,7 +1816,7 @@
     const show = () => {
       const i = frame._active, a = anims[i], f = Math.floor(a.currentFrame);
       $("scrub").value = String(f);
-      $("frame-label").textContent = `${i + 1}/${anims.length} · ${f} / ${composed[i].data.op}`;
+      playerLength(composed[i].data.op, composed[i].data.fr);
     };
     const activate = (i, play) => {
       anims.forEach((a, k) => { a._holder.style.visibility = k === i ? "visible" : "hidden"; if (k !== i) a.goToAndStop(0, true); });
@@ -1822,7 +1851,7 @@
     if (sequence.length) return playSequence(sel, sequence, token);
     if (!playable) {  // not generated yet: the still combination
       drawAvatar(frame, sel, { animate: false, emoji: false });
-      $("scrub").max = 0; $("frame-label").textContent = "";
+      $("scrub").max = 0; playerLength(0);
       return;
     }
     const { data, missing, background } = await composeMotion(sel, rigMotion);
@@ -1843,7 +1872,7 @@
     const show = () => {
       const f = Math.floor(anim.currentFrame);
       $("scrub").value = String(f);
-      $("frame-label").textContent = `${f} / ${data.op}`;
+      playerLength(data.op, data.fr);
     };
     anim.addEventListener("enterFrame", show);
     anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
@@ -1870,7 +1899,22 @@
     rigPaused = true; a.goToAndStop(Number($("scrub").value), true);
     $("btn-play").textContent = "▶";
   };
-  $("speed").onchange = () => ($("frame")._anims || []).forEach((a) => a.setSpeed(Number($("speed").value)));
+  // the player's end: how long the whole play is (where in it, the bar shows)
+  function playerLength(op, fr) { $("frame-label").textContent = `${fr ? (op / fr).toFixed(1) : "0.0"}초`; }
+  $("speed").onchange = () => {
+    ($("frame")._anims || []).forEach((a) => a.setSpeed(Number($("speed").value)));
+    $("speed-options").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.speed === $("speed").value)));
+  };
+  // the gear opens the settings under the player (the speed, the loop), and closes them again
+  $("btn-player-more").onclick = (e) => {
+    const open = $("player-more").hidden;
+    $("player-more").hidden = !open;
+    e.currentTarget.setAttribute("aria-expanded", String(open));
+  };
+  $("speed-options").querySelectorAll("button").forEach((b) => b.onclick = () => {
+    $("speed").value = b.dataset.speed;
+    $("speed").onchange();
+  });
   $("loop").onchange = () => { const a = currentPlayer(); if (a && !$("frame")._sequence) a.loop = $("loop").checked; };
   $("btn-edit-motions").onclick = () => {
     rigEditing = !rigEditing;
@@ -2388,7 +2432,7 @@
     const show = () => {
       const f = Math.floor(anim.currentFrame), t = f / fps;
       $("scrub").value = String(f);
-      $("frame-label").textContent = `${t.toFixed(1)} / ${(op / fps).toFixed(1)}초`;
+      playerLength(op, fps);
       items.forEach((li, i) => { const b = acting.beats[i]; li.classList.toggle("now", t >= b.start && t < b.end + 0.3); });
       showCaption(t);
     };
@@ -2434,7 +2478,7 @@
   const rigEmpty = () => ({ face: {}, feel: {}, look: { x: 0, y: 0, head: 0.4 }, marks: [], effects: [],
                             arms: { L: [0, 0], R: [0, 0] }, heart: false, gesture: null });
   let rigOpts = null, rigState = rigEmpty(), rigTab = "look", rigShown = null, rigBusy = false, rigQueued = null, rigTimer = 0;
-  let rigFace = { brows: true };  // what the avatar's face has (the server says, with each pose): brows drawn or not
+  let rigFace = { brows: true, cheeks: true };  // what the avatar's face has (the server says): brows drawn, a 볼 꾸미기
   const rigChannel = (n) => rigOpts?.channels.find((c) => c.name === n);
   const round2 = (v) => Math.round(v * 100) / 100;
 
@@ -2509,7 +2553,7 @@
     const bg = rigEngine.pkg.background;
     frame.style.background = bg ? `rgb(${bg.map((v) => Math.round(v * 255)).join(",")})` : "#fff";
     if (!rigEngine._raf) rigEngine.start(rigCanvas);
-    $("scrub").max = "0"; $("frame-label").textContent = "실시간"; $("btn-play").textContent = "▶";
+    $("scrub").max = "0"; playerLength(0); $("btn-play").textContent = "▶";
     rigShown = null;
   }
   function rigStopEngine() { if (rigEngine) rigEngine.stop(); }
@@ -2547,7 +2591,7 @@
     $("scrub").max = String(res.lottie.op - 1);
     const show = () => {
       $("scrub").value = String(Math.floor(anim.currentFrame));
-      $("frame-label").textContent = play ? `${Math.floor(anim.currentFrame)} / ${res.lottie.op}` : "멈춘 포즈";
+      playerLength(res.lottie.op, res.lottie.fr);
     };
     anim.addEventListener("enterFrame", show);
     anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
@@ -2555,19 +2599,27 @@
   }
 
   // ---- controls
-  function rigSlider(name, label, { lo, hi, step = 0.01, value, onInput, fmt } = {}) {
+  function rigSlider(name, label, { lo, hi, step = 0.01, value, onInput, fmt, blocked } = {}) {  // blocked: why it does nothing here
     const ch = rigChannel(name);
     lo = lo ?? ch?.lo ?? 0; hi = hi ?? ch?.hi ?? 1;
     const v = value ?? rigState.face[name] ?? 0;
     const text = fmt ? fmt(v) : round2(v);
-    return `<div class="rig-slider${Math.abs(v) > 0.001 ? " on" : ""}" data-slider="${esc(name)}" title="두 번 누르면 0으로">
+    return `<div class="rig-slider${Math.abs(v) > 0.001 ? " on" : ""}${blocked ? " blocked" : ""}" data-slider="${esc(name)}" title="${esc(blocked || "두 번 누르면 0으로")}">
       <label><b>${esc(label ?? ch?.label ?? name)}</b></label>
-      <input type="range" min="${lo}" max="${hi}" step="${step}" value="${v}"><output>${text}</output></div>`;
+      <input type="range" min="${lo}" max="${hi}" step="${step}" value="${v}"${blocked ? " disabled" : ""}><output>${text}</output></div>`;
   }
-  function rigTiles(items, pressed) {  // items: [key, glyph, label]
-    return `<div class="rig-tiles">${items.map(([k, g, label]) =>
-      `<button type="button" data-tile="${esc(k)}" aria-pressed="${pressed(k)}"><b>${esc(g)}</b>${esc(label)}</button>`).join("")}</div>`;
+  function rigTiles(items, pressed, blocked = () => "") {  // items: [key, glyph, label]; blocked: why it cannot be turned on
+    return `<div class="rig-tiles">${items.map(([k, g, label]) => {
+      const why = pressed(k) ? "" : blocked(k);
+      return `<button type="button" data-tile="${esc(k)}" aria-pressed="${pressed(k)}"${why ? ` disabled title="${esc(why)}"` : ""}><b>${esc(g)}</b>${esc(label)}</button>`;
+    }).join("")}</div>`;
   }
+  // an effect standing where one that is on stands (하트 눈 · 나선 눈, both in the pupils' place: rig_pose.EFFECT_EXCLUSIVE)
+  const rigEffectBlocked = (k) => {
+    const other = (rigOpts.exclusive?.effects || []).filter((g) => g.includes(k))
+      .flatMap((g) => g.filter((x) => x !== k && rigState.effects.includes(x)))[0];
+    return other ? `${rigOpts.effects[other]}와 같은 자리라 함께 켤 수 없어요` : "";
+  };
   function rigJoy(id, label, x, y, hints) {
     return `<div class="joy"><div class="joy-pad" id="${id}" title="끌어서 움직이고(방향키로도), 두 번 누르면 가운데로">
       <span style="top:4px;left:50%;transform:translateX(-50%)">${hints[0]}</span><span style="bottom:4px;left:50%;transform:translateX(-50%)">${hints[1]}</span>
@@ -2612,7 +2664,7 @@
       <details${g.keys.some((k) => rigState.face[k]) ? " open" : ""}><summary>세부 조정</summary>
         <div class="rig-sliders">${g.keys.map((k) => rigSlider(k)).join("")}</div></details>`;
   }
-  const toggles = (keys, list, labels) => rigTiles(keys.map((k) => [k, RIG_GLYPH[k] || "•", labels[k]]), (k) => list.includes(k));
+  const toggles = (keys, list, labels, blocked) => rigTiles(keys.map((k) => [k, RIG_GLYPH[k] || "•", labels[k]]), (k) => list.includes(k), blocked);
 
   function rigPaneHtml() {
     const o = rigOpts, f = rigState.face;
@@ -2627,13 +2679,14 @@
             <div class="rig-bar" style="margin-top:8px"><button type="button" id="btn-rig-front">정면으로</button></div>
           </div></div>
         <h3>머리 동작</h3>${toggles(["nod", "shake", "look_around"], rigState.gesture ? [rigState.gesture] : [], o.gestures)}`;
-      case "eyes": return rigGroupPane("eyes", "눈 모양") + `<h3>눈 효과</h3>${toggles(RIG_EYE_EFFECTS, rigState.effects, o.effects)}
+      case "eyes": return rigGroupPane("eyes", "눈 모양") + `<h3>눈 효과</h3>${toggles(RIG_EYE_EFFECTS, rigState.effects, o.effects, rigEffectBlocked)}
         <div class="rig-sliders" style="margin-top:12px">${rigSlider("teary", "촉촉한 눈")}</div>`;
       case "brows": return rigGroupPane("brows", "눈썹") + `<div class="note">눈썹이 그려진 얼굴(인상 2)은 그 눈썹이, 나머지 얼굴은 필요할 때 생기는 눈썹이 움직입니다.</div>`;
       case "mouth": return rigGroupPane("mouth", "입 모양", `<div class="rig-sliders" style="margin-top:12px">${rigSlider("asym", "좌우 비대칭")}</div>`);
       case "fx": return `<h3>머리 위 기호 (여러 개 켤 수 있음)</h3>${toggles(Object.keys(o.marks), rigState.marks, o.marks)}
         <h3>얼굴 효과</h3>${toggles(RIG_FACE_EFFECTS, rigState.effects, o.effects)}
-        <h3>얼굴 색</h3><div class="rig-sliders">${["flush_red", "blush", "cheek_raise"].map((k) => rigSlider(k)).join("")}</div>`;
+        <h3>얼굴 색</h3><div class="rig-sliders">${["flush_red", "blush"].map((k) => rigSlider(k)).join("")}
+          ${rigSlider("cheek_raise", null, { blocked: rigFace.cheeks ? "" : "볼 꾸미기 아이템이 있을 때만 움직여요" })}</div>`;
       case "arms": {
         const side = (s, name) => {
           const [lo, hi] = o.arms.fore[s];
@@ -2661,20 +2714,36 @@
     }
     return "";
   }
-  // a face without drawn brows (인상 1·3·4): no 눈썹 tab, and no brow values left set out of sight
+  // a face without drawn brows (인상 1·3·4): no 눈썹 tab, and no brow values left set out of sight. An avatar without
+  // a 볼 꾸미기 (facedeco, the only part on the cheeks bone): 볼 올림 held at 0, its slider off
   function rigSetFace(face) {
-    if (face.brows === rigFace.brows) return;
+    face = { brows: true, cheeks: true, ...face };
+    if (face.brows === rigFace.brows && face.cheeks === rigFace.cheeks) return;
     rigFace = face;
+    let had = false;
     if (!face.brows) {
-      const had = RIG_GROUPS.brows.keys.some((k) => rigState.face[k]);
+      had = RIG_GROUPS.brows.keys.some((k) => rigState.face[k]);
       RIG_GROUPS.brows.keys.forEach((k) => delete rigState.face[k]);
-      if (rigTab === "brows") { rigTab = "look"; renderRigPane(); }
-      if (had) rigHold();
+      if (rigTab === "brows") rigTab = "look";
     }
+    if (!face.cheeks && rigState.face.cheek_raise) { had = true; delete rigState.face.cheek_raise; }
+    renderRigPane();
+    if (had) rigHold();
     renderRigNav();
     renderRigSummary();
   }
+  // what this avatar cannot do in the tab, and why (the rules the controls keep: rigSetFace, rig_pose.EFFECT_EXCLUSIVE)
+  function renderRigLimits() {
+    const limits = [];
+    if (!rigFace.brows) limits.push("눈썹이 그려지지 않은 얼굴이라 <b>눈썹</b> 탭이 없어요(눈썹은 인상 2에만 있음).");
+    if (!rigFace.cheeks) limits.push("볼 꾸미기 아이템이 없어 <b>볼 올림</b>이 막혀 있어요(볼 올림은 그 아이템만 움직임).");
+    for (const g of rigOpts?.exclusive?.effects || [])
+      limits.push(`<b>${g.map((k) => esc(rigOpts.effects[k])).join("·")}</b>은 같은 자리에 그려져 하나만 켤 수 있어요.`);
+    limits.push("몸 앞으로 접는 팔은 <b>오른팔</b>만 돼요(왼팔은 몸 뒤로 가려짐).");
+    $("rig-limits").innerHTML = `<ul style="margin:0;padding-left:18px">${limits.map((l) => `<li>${l}</li>`).join("")}</ul>`;
+  }
   function renderRigNav() {
+    renderRigLimits();
     const tabs = RIG_TABS.filter(([t]) => t !== "brows" || rigFace.brows);
     $("rig-nav").innerHTML = tabs.map(([t, label]) => `<button type="button" data-tab="${t}" aria-pressed="${t === rigTab}">${esc(label)}</button>`).join("");
     $("rig-nav").querySelectorAll("button").forEach((b) => b.onclick = () => {
@@ -3165,6 +3234,7 @@
     $("player").hidden = mode !== "motion" && mode !== "acting" && mode !== "rig";
     $("toolbar").hidden = mode === "motion" || mode === "acting" || mode === "rig" || mode === "chat";  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
+    $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown)
     document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }

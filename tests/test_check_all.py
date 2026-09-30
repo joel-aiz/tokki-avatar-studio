@@ -123,5 +123,5 @@ def test_the_check_tab_lists_dismisses_and_opens(runs, catalog, tmp_path):
         catalog_rig.RIGGED = old
     assert shown["errors"] == [] and shown["listed"] == 2 and shown["fresh"] == 1 and "모션" in shown["summary"]
     assert shown["afterDismiss"] == 1 and shown["hidden"] == 1 and shown["back"] == 2
-    assert shown["frame"].startswith("21 /")  # the first issue opened: wave stopped at its frame
+    assert shown["frame"] == "21"  # the first issue opened: wave stopped at its frame
     assert json.loads(check_all.IGNORES.read_text()) == {}  # dismissed, then shown again

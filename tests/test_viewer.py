@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -94,6 +95,7 @@ def test_picked_motions_play_one_after_another(server):
     assert shown["played"][-3:] == ["wave", "smile", "wave"], shown["played"]
     assert sorted(shown["badges"]) == [["smile", "2"], ["wave", "1"]]
     assert "(2개)" in shown["text"]
+    assert shown["speed"] == "2" and shown["settingsClosed"]  # 2x picked in the gear's settings, closed again
 
 
 def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
@@ -107,7 +109,7 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
     assert "초 연기" in shown["msg"], shown["msg"]
     assert [b[0] for b in shown["beats"]][:2] == ["user", "bot"]
     assert any("진짜" in b[1] for b in shown["beats"])
-    assert shown["now"] >= 1 and "초" in shown["label"]
+    assert shown["now"] >= 1 and re.fullmatch(r"\d+\.\d초", shown["label"])  # the whole play's length
 
 
 @pytest.mark.parametrize("face", ["face2", "face3"])
@@ -126,6 +128,12 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     assert {"눈꺼풀 일자 1", "일자 입 1"} <= set(steps["mouth"]["summary"])
     assert "전구" in steps["bulb"]["summary"]  # held by the engine (▶ 재생 plays it)
     assert {"오른팔 0° / 140°", "손 위 하트"} <= set(steps["arms"]["summary"])
+    assert shown["exclusive"]["on"]["disabled"] and "하트 눈" in shown["exclusive"]["on"]["title"]  # one in the pupils' place
+    assert not shown["exclusive"]["off"]["disabled"]
+    has_deco = "facedeco" in SELECTIONS[face]  # 볼 올림 moves the 볼 꾸미기 only
+    assert shown["cheeks"]["disabled"] != has_deco and ("볼 꾸미기" in shown["cheeks"]["title"]) != has_deco
+    limits = " ".join(shown["limits"])  # what this avatar cannot do, said under the tab
+    assert ("볼 올림" in limits) != has_deco and ("눈썹" in limits) != (face == "face2") and "나선 눈" in limits
     assert "재생" in steps["play"]["status"]
     assert steps["reset"]["summary"] == ["쉬는 얼굴 (아무것도 켜지 않음)"]
 

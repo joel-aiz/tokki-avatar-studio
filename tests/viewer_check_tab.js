@@ -35,7 +35,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => document.querySelector('#modes button[aria-pressed="true"]').dataset.mode === 'motion',
                                { timeout: 30000 });
     await new Promise((r) => setTimeout(r, 3000));
-    const frame = await page.$eval('#frame-label', (e) => e.textContent);
+    const frame = await page.$eval('#scrub', (e) => e.value);  // where the bar stopped
     process.stdout.write(JSON.stringify({ listed, summary, fresh, afterDismiss, hidden, back, frame, errors }));
   } finally {
     await browser.close();

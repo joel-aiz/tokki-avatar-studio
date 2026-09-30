@@ -29,6 +29,14 @@ def test_a_request_is_cleaned():
             rig_pose.clean(bad)
 
 
+def test_effects_in_one_place_are_one_at_a_time():
+    """하트 눈 and 나선 눈 both take the pupils' place: not both at once. The tears run below the eyes, with either."""
+    with pytest.raises(ValueError):
+        rig_pose.clean({"effects": ["heart_eyes", "spiral_eyes"]})
+    assert rig_pose.clean({"effects": ["heart_eyes", "tears"]})["effects"] == ["heart_eyes", "tears"]
+    assert ["heart_eyes", "spiral_eyes"] in rig_pose.options()["exclusive"]["effects"]
+
+
 def test_played_it_rests_at_both_ends():
     """Rest -> the pose -> rest, as every motion (docs/emotion-motion-guide.md 2): the first and last frames are the
     avatar at rest, whatever is set."""

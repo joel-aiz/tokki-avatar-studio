@@ -12,7 +12,12 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="motion"]');
     await page.waitForSelector('#motion-cards .card:not(.pending)', { timeout: 60000 });
-    await page.select('#speed', '2');
+    // 2x from the settings under the player (its gear opens them, and closes them again)
+    await page.click('#btn-player-more');
+    await page.click('#speed-options [data-speed="2"]');
+    const speed = await page.$eval('#speed', (e) => e.value);
+    await page.click('#btn-player-more');
+    const settingsClosed = await page.$eval('#player-more', (e) => e.hidden);
     await page.click('#btn-sequence');
     for (const m of motions) await page.click(`#motion-cards .card[data-motion="${m}"]`);
     // each pick restarts the preview: wait for the whole sequence and back to its first (반복 is on)
@@ -22,7 +27,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const badges = await page.$$eval('#motion-cards .card', (cards) => cards
       .filter((c) => c.querySelector('.seq-no')).map((c) => [c.dataset.motion, c.querySelector('.seq-no').textContent]));
     const text = await page.$eval('#sequence-text', (e) => e.textContent);
-    process.stdout.write(JSON.stringify({ played, badges, text }));
+    process.stdout.write(JSON.stringify({ played, badges, text, speed, settingsClosed }));
   } finally {
     await browser.close();
   }

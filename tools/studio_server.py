@@ -292,8 +292,9 @@ def rig_pose_play(body):
             brows = any(p["name"] == BROWS_PART for p in rigs[src][1].parts)  # drawn brows (인상 2)
         motion = rig_pose.pose_motion(req, geo)
         lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"], rigs)
+    from auto_rig import CHEEK_PART
     return {"lottie": lottie, "missing": missing, "frames": motion.frames, "made": ["/".join(s) for s in made],
-            "face": {"brows": brows}}
+            "face": {"brows": brows, "cheeks": bool(selection.get(CHEEK_PART))}}  # cheeks: a 볼 꾸미기 to raise
 
 
 def rig_package(body):
