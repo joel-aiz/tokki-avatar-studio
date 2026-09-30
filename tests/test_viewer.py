@@ -106,12 +106,19 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert "진짜" in shown["loaded"]  # picking the sample in the list loaded it, no button
-    assert "초 연기" in shown["msg"], shown["msg"]
+    assert shown["acted"] and not shown["msg"], shown["msg"]  # made, with no "n초 연기" note over the list
     assert shown["beats"] and {b[0] for b in shown["beats"]} == {"bot"}  # the character alone: no other side
     assert any("진짜" in b[1] for b in shown["beats"])
     assert shown["now"] >= 1 and re.fullmatch(r"\d+\.\d초", shown["label"])  # the whole play's length
     # no sample picked: 생성 off; made with the box's 생성, then 시작 <-> 중지 (red) plays the lines in turn
     assert shown["unpicked"] == {"picked": "", "gen": True, "start": True}
+    # picked: its lines in the list at once (no script box), nothing at their end; 모두 생성 pressed, 생성 중; made,
+    # the same lines with how each is acted
+    pending = shown["pending"]
+    assert pending["box"] and pending["lines"] and {e for _, e in pending["lines"]} == {""}
+    assert shown["generating"] and set(shown["generating"]) == {"생성 중"}, shown["generating"]
+    assert [t for t, _ in pending["lines"]] == [b[1] for b in shown["beats"]]  # split as the actor splits them
+    assert all("%" in b[2] for b in shown["beats"])
     assert shown["need"]["start"] and not shown["ready"]["start"], (shown["need"], shown["ready"])
     assert shown["running"] == {"text": "중지", "stop": True} and shown["stopped"] == {"text": "시작", "stop": False}
     box = shown["nowBox"]  # the line being acted is under the character's feet in the preview, with how it is acted
@@ -186,7 +193,7 @@ def test_the_acting_tab_tries_another_face(server, tmp_path):
                           json.dumps(SELECTIONS["face2"]), "news", str(tmp_path / "face3.png"), "-",
                           "faceexpression003-"], check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
-    assert "초 연기" in shown["msg"], shown["msg"]
+    assert shown["acted"] and not shown["msg"], shown["msg"]  # made, with no "n초 연기" note over the list
     assert shown["actedFace"] == "faceexpression003-" + SELECTIONS["face2"]["faceexpression"].rsplit("-", 1)[1]
     assert "인상 3" in shown["current"]
 
@@ -200,7 +207,7 @@ def test_the_acting_tab_starts_once_all_is_made(server, tmp_path):
     shown = json.loads(out)
     assert shown["made"] and shown["need"]["start"], shown["need"]  # 시작 off until made
     assert "생성이 필요한 아이템이 1개" in shown["need"]["text"] and "시작할 수" in shown["need"]["text"]
-    assert "초 연기" in shown["msg"], shown["msg"]
+    assert shown["acted"] and not shown["msg"], shown["msg"]  # made, with no "n초 연기" note over the list
 
 
 @pytest.fixture(scope="module")
@@ -220,7 +227,7 @@ def test_the_acting_tab_writes_new_lines_and_acts_them(llm_server, tmp_path):
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["script"].splitlines()[0] == "[웃음 1] 나 오늘 상 받았어!"
-    assert "초 연기" in shown["msg"], shown["msg"]
+    assert shown["acted"] and not shown["msg"], shown["msg"]  # made, with no "n초 연기" note over the list
     assert any("대단하다" in b[1] for b in shown["beats"])
 
 

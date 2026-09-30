@@ -33,12 +33,20 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
                                { timeout: 30000 });
     const need = await box();
     const made = /생성이 필요한 아이템/.test(need.text);  // items made first (a job), then the acting
+    // the lines picked, in the list at once (no script box), nothing at their end till 모두 생성
+    const pending = await page.evaluate(() => ({ box: !document.getElementById('acting-script').offsetParent,
+      lines: [...document.querySelectorAll('#acting-beats li')].map((li) => [li.querySelector('.text').textContent,
+                                                                           li.querySelector('.emo').textContent]) }));
     await page.click(stream === 'write' ? '#btn-acting-write' : '#btn-acting-gen');
+    const generating = stream === 'write' ? null  // 모두 생성 pressed: 생성 중 on every line
+      : await page.$$eval('#acting-beats li .emo', (es) => es.map((e) => e.textContent));
     // a failure shows in the box over the tab (#acting-need), with its 모두 생성 / 초기화
     await page.waitForFunction(() => (window.studioActingReady || 0) > 0 || /못했/.test(document.getElementById('acting-need-text').textContent),
                                { timeout: 300000 });
     const acted = await page.evaluate(() => (window.studioActingReady || 0) > 0);
     const msg = await page.$eval(acted ? '#acting-msg' : '#acting-need-text', (e) => e.textContent);
+    // made: the 생성 중 turns into how each line is acted, line by line
+    if (acted) await page.waitForFunction(() => !document.querySelector('#acting-beats li.pending'), { timeout: 10000 });
     const beats = await page.$$eval('#acting-beats li', (lis) => lis.map((li) => [li.className.replace(' now', ''),
       li.querySelector('.text').textContent, li.querySelector('.emo').textContent]));
     const ready = await box();  // made: stopped at its start, 시작 on
@@ -63,7 +71,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     if (shot) await page.screenshot({ path: shot });
     if (acted) await page.click('#btn-acting-play');  // 중지: stopped, 시작 again
     const stopped = await page.$eval('#btn-acting-play', (b) => ({ text: b.textContent, stop: b.classList.contains('stop') }));
-    process.stdout.write(JSON.stringify({ msg, beats, now, label, loaded, caption, nowBox, actedFace, current, script, made,
+    process.stdout.write(JSON.stringify({ acted, pending, generating, msg, beats, now, label, loaded, caption, nowBox, actedFace, current, script, made,
                                           need, ready, running, stopped, unpicked }));
   } finally {
     await browser.close();
