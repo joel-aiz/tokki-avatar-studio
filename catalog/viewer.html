@@ -315,6 +315,8 @@
 
   /* 리깅: a pose put together by hand */
   .rig-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .frame > canvas.rig-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .frame > canvas.rig-canvas[hidden] { display: none; }
   .rig-bar .spacer { flex: 1; }
   .rig-summary { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; margin: 10px 0; }
   .rig-summary span { background: var(--accent-soft); border-radius: 99px; padding: 2px 4px 2px 10px; font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
@@ -500,7 +502,6 @@
       <div class="warn" id="rig-offline" hidden>리깅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <div class="row rig-bar">
         <button type="button" class="primary" id="btn-rig-play" title="쉬는 얼굴에서 포즈로 들어갔다 돌아오는 2초를 재생합니다">▶ 재생</button>
-        <button type="button" id="btn-rig-hold" title="포즈에 멈춰 봅니다(조작하는 동안은 저절로)">멈춘 포즈</button>
         <button type="button" id="btn-rig-reset">초기화</button>
         <span class="spacer"></span>
         <span class="note" id="rig-status" style="margin:0"></span>
@@ -510,8 +511,9 @@
         <nav class="rig-nav" id="rig-nav"></nav>
         <div class="rig-pane" id="rig-pane"></div>
       </div>
-      <div class="note info">조작하면 바로 그 포즈에 멈춰 보여 줍니다. <b>▶ 재생</b>은 쉬는 얼굴 → 포즈 → 쉬는 얼굴로 움직이고, 기호·효과·몸짓은
-        켜는 순간 재생됩니다. 얼굴은 편집 탭의 지금 아바타입니다. 처음 한 번은 리깅과 팔 조각을 준비하느라 오래 걸립니다.</div>
+      <div class="note info">조작은 브라우저의 엔진 시제품(<code>rig_engine.js</code>)이 바로 그립니다(서버 없이, 매 프레임).
+        <b>▶ 재생</b>은 서버가 쉬는 얼굴 → 포즈 → 쉬는 얼굴로 만들어 기호·효과의 움직임까지 보여 주고, 몸짓은 켜는 순간 재생됩니다.
+        얼굴은 편집 탭의 지금 아바타입니다. 처음 한 번은 리깅과 팔 조각을 준비하느라 오래 걸립니다.</div>
     </div>
 
     <div class="panel" id="panel-chat" hidden>
@@ -618,6 +620,7 @@
 <script src="vendor/lottie.min.js"></script>
 <script>window.lottie || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"><\/script>');</script>
 <script src="viewer-data.js"></script>
+<script src="rig_engine.js"></script>
 <script>
 (() => {
   "use strict";
@@ -2453,6 +2456,7 @@
       .then((res) => {
         if (!res.lottie) throw new Error("조각이 없는 아이템이 있습니다");
         if (mode === "hold" && rigQueued === "play") return;  // a play is on its way: it draws
+        if (mode === "hold" && rigEngine) return;  // the engine draws held poses
         rigShow(res, mode);
         rigSetFace(res.face || { brows: true });
         const ms = Math.round(performance.now() - started);
@@ -2467,11 +2471,63 @@
         if (next) rigSend(next);
       });
   }
-  const rigHold = () => { clearTimeout(rigTimer); rigTimer = setTimeout(() => rigSend("hold"), 30); };
+  // the engine prototype (rig_engine.js): the avatar's rig package drawn in the browser, every frame, easing toward
+  // what the controls say: no server call while they move. The server makes the plays (▶ 재생, a gesture)
+  let rigEngine = null, rigEngineSel = "", rigTables = null, rigCanvas = null, rigEngineLoading = null;
+  const rigTarget = () => ({ face: rigState.face, feel: rigState.feel, look: rigState.look, arms: rigState.arms,
+                             heart: rigState.heart, marks: rigState.marks, effects: rigState.effects });
+  async function rigEnsureEngine() {
+    const key = JSON.stringify(effectiveSelection(selection));
+    if (rigEngine && rigEngineSel === key) return rigEngine;
+    if (rigEngineLoading?.key === key) return rigEngineLoading.promise;
+    const promise = (async () => {
+      const started = performance.now();
+      rigStatus("엔진 준비 중… (처음 한 번은 리깅과 팔 조각을 준비하느라 오래 걸립니다)");
+      rigTables = rigTables || await fetchJson("api/rig/channels");
+      const pkg = await fetchJson("api/rig/package", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                       body: JSON.stringify({ selection: effectiveSelection(selection) }) });
+      if (rigEngine) rigEngine.stop();
+      rigEngine = new RigEngine(pkg, rigTables);
+      rigEngineSel = key;
+      rigSetFace(pkg.face || { brows: true });
+      rigEngine.setTarget(rigTarget()); rigEngine.snap();
+      rigStatus(`엔진 준비됨 · ${Math.round(performance.now() - started)}ms` + (pkg.missing.length ? ` · 빠진 아이템 ${pkg.missing.length}개` : ""));
+      return rigEngine;
+    })();
+    rigEngineLoading = { key, promise };
+    try { return await promise; } finally { if (rigEngineLoading?.key === key) rigEngineLoading = null; }
+  }
+  // the engine's canvas in the preview, over nothing (a play's Lottie taken away)
+  function rigShowEngine() {
+    const frame = $("frame");
+    if (!rigEngine || mode !== "rig") return;
+    (frame._anims || []).forEach((a) => a.destroy()); frame._anims = [];
+    frame.querySelectorAll(".layer").forEach((el) => el.remove());
+    if (!rigCanvas) { rigCanvas = document.createElement("canvas"); rigCanvas.className = "rig-canvas"; }
+    if (rigCanvas.parentNode !== frame) frame.appendChild(rigCanvas);
+    rigCanvas.hidden = false;
+    const bg = rigEngine.pkg.background;
+    frame.style.background = bg ? `rgb(${bg.map((v) => Math.round(v * 255)).join(",")})` : "#fff";
+    if (!rigEngine._raf) rigEngine.start(rigCanvas);
+    $("scrub").max = "0"; $("frame-label").textContent = "실시간"; $("btn-play").textContent = "▶";
+    rigShown = null;
+  }
+  function rigStopEngine() { if (rigEngine) rigEngine.stop(); }
+  const rigHold = () => {
+    if (!rigEngine) { rigEnsureEngine().then(rigHold).catch((e) => rigStatus("엔진을 준비하지 못했습니다: " + e.message)); return; }
+    rigEngine.setTarget(rigTarget());
+    const was = !!rigEngine._raf;
+    rigShowEngine();
+    if (!was || !/실시간/.test($("rig-status").textContent)) rigStatus("실시간 (엔진)");
+    window.studioRigEngine = rigEngine;  // tests/viewer_rig.js
+    window.studioRigReady = (window.studioRigReady || 0) + 1;
+  };
   // the new pose drawn over the old one, the old taken away once the new is up (no blank frame between)
   function rigShow(res, mode) {
     rigShown = { res, mode, selection: JSON.stringify(effectiveSelection(selection)) };
     const frame = $("frame");
+    rigStopEngine();
+    if (rigCanvas) rigCanvas.hidden = true;
     frame._active = 0; frame._sequence = false;
     frame.style.background = resolveAvatar(selection).background || "#fff";
     const old = [...frame.querySelectorAll(".layer")], oldAnims = frame._anims || [];
@@ -2661,8 +2717,8 @@
         play = !!gesture;
       }
       else if (k === "heart") rigState.heart = !rigState.heart;
-      else if (k in rigOpts.marks) { rigState.marks = toggleIn(rigState.marks, k); play = rigState.marks.includes(k); }
-      else if (k in rigOpts.effects) { rigState.effects = toggleIn(rigState.effects, k); play = rigState.effects.includes(k); }
+      else if (k in rigOpts.marks) rigState.marks = toggleIn(rigState.marks, k);
+      else if (k in rigOpts.effects) rigState.effects = toggleIn(rigState.effects, k);
       else if (k in rigOpts.gestures) { rigState.gesture = rigState.gesture === k ? null : k; play = !!rigState.gesture; }
       else if (k in rigOpts.feelings) { if (k in rigState.feel) delete rigState.feel[k]; else rigState.feel[k] = 0.8; }
       renderRigPane(); renderRigSummary();
@@ -2713,12 +2769,12 @@
     }
     renderRigNav();
     renderRigPane(); renderRigSummary();
-    if (rigShown && rigShown.selection === JSON.stringify(effectiveSelection(selection))) rigShow(rigShown.res, rigShown.mode);
-    else { rigStatus("준비 중… (처음 한 번은 오래 걸립니다)"); rigSend("hold"); }
+    try { await rigEnsureEngine(); } catch (e) { rigStatus("엔진을 준비하지 못했습니다: " + e.message); return; }
+    if (mode !== "rig") return;
+    rigHold();
   }
   $("btn-rig-play").onclick = () => rigSend("play");
-  $("btn-rig-hold").onclick = () => rigSend("hold");
-  $("btn-rig-reset").onclick = () => { rigState = rigEmpty(); renderRigPane(); renderRigSummary(); rigSend("hold"); };
+  $("btn-rig-reset").onclick = () => { rigState = rigEmpty(); renderRigPane(); renderRigSummary(); rigHold(); };
 
   // ---------------------------------------------------------------- 채팅방: two avatars, one saying a message while
   // the other listens (POST api/chat: each message classified, both acted on one timeline: acting.chat_motions)
@@ -3112,6 +3168,7 @@
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown)
     document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
+    if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");
     // thumbnails hold lottie players: free them when their panel is hidden
     if (mode !== "random") $("random-cards").querySelectorAll(".frame").forEach(destroyAvatar);

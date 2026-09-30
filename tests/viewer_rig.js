@@ -73,7 +73,11 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     });
     await step('play', () => page.click('#btn-rig-play'), { play: true });
     await step('reset', () => page.click('#btn-rig-reset'));
-    process.stdout.write(JSON.stringify({ steps, live, tabs }));
+    const engine = await page.evaluate(() => {
+      const e = window.studioRigEngine;
+      return e ? { frames: e.frames || 0, drawMs: e.drawMs || 0 } : null;
+    });
+    process.stdout.write(JSON.stringify({ steps, live, tabs, engine }));
   } finally {
     await browser.close();
   }

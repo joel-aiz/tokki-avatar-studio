@@ -112,22 +112,55 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
 
 @pytest.mark.parametrize("face", ["face2", "face3"])
 def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
-    """리깅: the gaze joystick dragged, shape tiles, a mark, a posture with the heart, then played; each shows (a held
-    pose while the controls move, a play for a mark and for ▶ 재생), and 초기화 takes it all back. A joystick moved
-    slowly shows the pose as it moves (the answers were dropped while newer ones waited: nothing moved until let go);
-    the 눈썹 tab only for a face with drawn brows (인상 2)."""
+    """리깅: the gaze joystick dragged, shape tiles, a mark, a posture with the heart, then played; the engine
+    prototype (rig_engine.js) draws the held pose every frame as the controls move, the server makes ▶ 재생, and
+    초기화 takes it all back. The 눈썹 tab only for a face with drawn brows (인상 2)."""
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_rig.js"), server, json.dumps(SELECTIONS[face]),
                           str(tmp_path)], check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["live"]["during"] >= 5, shown["live"]
     assert ("brows" in shown["tabs"]) == (face == "face2") and "fx" in shown["tabs"]
     steps = {s["name"]: s for s in shown["steps"]}
-    assert "멈춘 포즈" in steps["gaze"]["status"] and steps["gaze"]["summary"][0].startswith("시선")
+    assert "실시간" in steps["gaze"]["status"] and steps["gaze"]["summary"][0].startswith("시선")
+    assert shown["engine"]["frames"] > 30 and shown["engine"]["drawMs"] < 30  # drawn every frame, quickly
     assert {"눈꺼풀 일자 1", "일자 입 1"} <= set(steps["mouth"]["summary"])
-    assert "재생" in steps["bulb"]["status"] and "전구" in steps["bulb"]["summary"]
+    assert "전구" in steps["bulb"]["summary"]  # held by the engine (▶ 재생 plays it)
     assert {"오른팔 0° / 140°", "손 위 하트"} <= set(steps["arms"]["summary"])
     assert "재생" in steps["play"]["status"]
     assert steps["reset"]["summary"] == ["쉬는 얼굴 (아무것도 켜지 않음)"]
+
+
+@pytest.mark.parametrize("face", ["face2", "face4"])
+def test_the_rig_engine_draws_what_the_pipeline_draws(server, tmp_path, face):
+    """The engine prototype (catalog/rig_engine.js), drawing the rig package in the browser, against the pipeline's
+    picture of the same held pose (rig_pose -> live_compose -> lottie-web): the rest, the gaze and the head, the
+    arms (skinned sleeves, the forearm's copies in front), shapes and a feeling (the channel tables)."""
+    import numpy as np
+    from PIL import Image
+    import catalog_rig
+    import checks
+    import rig_pose
+    from catalog_model import Catalog
+    poses = {"rest": {}, "look": {"look": {"x": 0.8, "y": -0.6, "head": 0.6}, "face": {"head_tilt": 0.6}},
+             "arms": {"arms": {"L": [4, 100], "R": [0, 150]}}, "face": {"face": {"smile": 1, "brow_sad": 0.8}},
+             "feel": {"feel": {"unamused": 1}}}
+    sel = SELECTIONS[face]
+    subprocess.run(["node", str(ROOT / "tests" / "engine_render.js"), server, json.dumps(sel), json.dumps(poses),
+                    str(tmp_path)], check=True, capture_output=True, text=True, cwd=ROOT)
+    cat = Catalog()
+    rigs, head_box = {}, catalog_rig.reference_head_box(cat)
+    src = catalog_rig.rig_source(catalog_rig.shared_rigs(cat), "faceexpression", sel["faceexpression"])
+    rigs[src] = catalog_rig.item_rig(cat, *src, head_box)
+    for name, pose in poses.items():
+        motion = rig_pose.pose_motion(rig_pose.clean({**pose, "mode": "hold"}), rigs[src][1].geometry["arms"]["R"])
+        lottie, _ = catalog_rig.live_compose(cat, sel, motion, head_box, rigs)
+        ref = checks.render(lottie, [0], scale=2)[0].astype(np.int16)
+        im = Image.open(tmp_path / f"engine_{name}.png").convert("RGBA")
+        bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+        bg.alpha_composite(im)
+        eng = np.asarray(bg, np.int16)
+        off = (np.abs(ref - eng).max(axis=2) > 40).mean()
+        assert off < 0.003, (name, off)  # all but a few edge pixels (the lids' limit is not in the engine yet)
 
 
 def test_the_acting_tab_tries_another_face(server, tmp_path):

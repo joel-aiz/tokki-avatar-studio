@@ -53,6 +53,9 @@ API (JSON)
   POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "heart", "gesture",
                               "mode": "play" | "hold"} -> {"lottie", "missing", "frames", "made"}: a pose put
                               together by hand, played from rest into it and back (or held), on the avatar (rig_pose)
+  POST /api/rig/package       {"selection"} -> the avatar's rig package (rig_package.build): the engine prototype
+                              (catalog/rig_engine.js) draws and moves it in the browser
+  GET  /api/rig/channels      the face's answer to each channel and feeling, sampled (rig_package.channel_tables)
   POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
                               (static look + talk) and rigged for the chat, back when ready (the 채팅방 tab on entering)
 """
@@ -291,6 +294,23 @@ def rig_pose_play(body):
         lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"], rigs)
     return {"lottie": lottie, "missing": missing, "frames": motion.frames, "made": ["/".join(s) for s in made],
             "face": {"brows": brows}}
+
+
+def rig_package(body):
+    """POST /api/rig/package: the rig package of the selection's avatar (rig_package.build), for the engine prototype
+    to draw and move in the browser (the items it needs made first, as for /api/rig)."""
+    import rig_package as package
+    selection = body.get("selection") if isinstance(body, dict) else None
+    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
+                                                  for k, v in selection.items()):
+        raise ValueError("selection must be {slot: item id or null}")
+    catalog = Catalog()
+    ensure_items(catalog, [selection], "리깅 탭 준비")
+    ensure_arm_fragments(catalog, selection)
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        return package.build(catalog, selection, acting_state["head_box"], acting_state["rigs"])
 
 
 def write_lines(body):
@@ -753,6 +773,9 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/rig/options":
             import rig_pose
             return self.send_json(rig_pose.options())
+        if path == "/api/rig/channels":
+            import rig_package
+            return self.send_json(rig_package.channel_tables())
         if path == "/api/check-runs":
             return self.send_json(check_runs())
         if path.startswith("/api/check-runs/"):
@@ -764,7 +787,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/api/jobs", "/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare",
-                             "/api/checks", "/api/check-runs", "/api/rig"):
+                             "/api/checks", "/api/check-runs", "/api/rig", "/api/rig/package"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
@@ -787,11 +810,13 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
             return self.send_json(summary(new_job([], None, False, label, "check", check)), HTTPStatus.ACCEPTED)
-        if self.path in ("/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare", "/api/rig"):
+        if self.path in ("/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare", "/api/rig",
+                         "/api/rig/package"):
             import dialogue_writer
             try:
                 act = {"/api/acting": perform, "/api/acting/write": write_lines, "/api/chat": chat,
-                       "/api/chat/prepare": prepare_chat, "/api/rig": rig_pose_play}[self.path]
+                       "/api/chat/prepare": prepare_chat, "/api/rig": rig_pose_play,
+                       "/api/rig/package": rig_package}[self.path]
                 return self.send_json(act(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
