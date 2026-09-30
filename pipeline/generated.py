@@ -841,7 +841,7 @@ THOUGHT_PUFFS = [(0.0, -0.15, 1.0), (-1.05, 0.2, 0.75), (1.05, 0.2, 0.75), (-0.5
 THOUGHT_DOTS, THOUGHT_DOT_R = (-0.62, 0.0, 0.62), 0.17
 
 
-def thought_parts(canvas, z, spot, r, size=1.15):
+def thought_parts(canvas, z, spot, r, size=1.0):  # 1.15 was big over the head (the 리깅 tab)
     """A white thought bubble (a cloud of puffs) with "..." inside,
     its middle on `spot` (where the comic marks go): flat, one white fill, no outline (3.7). The cloud and each
     dot are parts of their own, so the dots can come one by one. Pivots: the cloud's middle, each dot's."""
