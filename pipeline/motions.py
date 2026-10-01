@@ -766,6 +766,9 @@ ARM_FRONT_LINE_TRACK = "arm_front_line_R"  # auto_rig.ARM_FRONT_LINE_TRACK: thei
 # sleeve's color the arm showed no shape); shown once the hand has left its place, not at rest (a line popping up
 # around the still arm) and gone before it is back
 ARM_FRONT_EDGE_TRACK = "arm_front_edge_R"  # auto_rig.ARM_FRONT_EDGE_TRACK
+# per arm (copies, outline, edge): auto_rig.ARM_FRONT_TRACKS. The screen-left arm's copies lie under the right's
+ARM_FRONT_TRACKS = {"R": (ARM_FRONT_TRACK, ARM_FRONT_LINE_TRACK, ARM_FRONT_EDGE_TRACK),
+                    "L": ("arm_front_L", "arm_front_line_L", "arm_front_edge_L")}
 THINK_LINE = 5 # frames past the arm starting to move / before it is back the outline shows / goes
 THINK_TURN = (0.6, -0.2)  # head_turn (turn) toward the hand while pondering, and away as the eyes wander
 

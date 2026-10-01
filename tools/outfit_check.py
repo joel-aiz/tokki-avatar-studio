@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import catalog_rig  # noqa: E402
+import motion_types  # noqa: E402
 import regions  # noqa: E402
 import splitting  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
@@ -186,7 +187,8 @@ def check(slot, item):
     boxes = pieces_found(rig, slot, names, (motions[spread[0]], spread[1]), labels)
     numbers = {k: len(v) for k, v in boxes.items()}
     arm = None
-    if slot not in regions.NO_ARMS:
+    # (an animal suit, motion_types SUIT: not cut at the arms, and no motion of its turns them)
+    if slot not in regions.NO_ARMS and item not in motion_types.suits():
         arm = arm_strays(rig, canvas, names, labels, motions)
         numbers["drag"] = arm[4]
     poke = legs_poking(rig, canvas, names, motions, spread)

@@ -1458,8 +1458,12 @@
   const DEDICATED_VERSIONS = new Set(["wave", "surprised", "scared", "angry", "hop", "celebrate"]);
   function motionTypeOf(sel) {  // motion_types.type_of_selection: {type, item, assigned}
     const item = selectedItemId("spitem", sel);
-    if (!item || !findItem("spitem", item)) return { type: "human", item: null, assigned: false };
     const mt = manifest?.motionTypes || {};
+    if (!item || !findItem("spitem", item)) {  // an animal suit worn as the outfit ("suit": its arms stay put)
+      const suit = selectedItemId("setup", sel);
+      return suit && (mt.suits || []).includes(suit) ? { type: "suit", item: suit, assigned: true }
+        : { type: "human", item: null, assigned: false };
+    }
     const t = mt.assigned?.[item];
     return t && t !== "human" && mt.types?.[t] ? { type: t, item, assigned: true }
       : { type: mt.default || "tub", item, assigned: false };
@@ -1489,10 +1493,14 @@
       const key = rigKey(slot, item), e = manifest.items?.[key];
       if (!e || !(e.ready || []).includes(motionName)) return null;
       const done = e.motions[motionName];
+      // the item's own version for the motion type, when the store has one (the body under an animal suit, its arms
+      // still: catalog_rig.type_fragment)
+      const typed = done.types && mtype in done.types;
+      const own = typed ? done.types[mtype] : done.own, file = typed ? `${motionName}@${mtype}` : motionName;
       const [st, mo] = await Promise.all([
         loadJson(`${key}/static.json`, e.static),
-        done.own ? loadJson(`${key}/${motionName}.json`, done.at) : null]);
-      return st && (!done.own || mo) ? { st, mo, coversEyes: !!e.coversEyes } : null;
+        own ? loadJson(`${key}/${file}.json`, done.at) : null]);
+      return st && (!own || mo) ? { st, mo, coversEyes: !!e.coversEyes } : null;
     }));
     const face = selectedItemId("faceexpression", sel);
     const fade = eyeCoverOpacity(info.faceSpan, tracks.op, manifest.eyeCoverFade || { opacity: 20, frames: 6 });
@@ -1638,9 +1646,15 @@
     const label = document.createElement("span");
     label.className = "label";
     label.textContent = "모션 타입";
+    if (type === "suit") {  // an outfit's own type (catalog/fixes.json armsFixed): shown, not picked here
+      nav.title = `${item} · 팔이 몸판에 붙어 그려진 동물 옷이라 팔은 움직이지 않고, 팔 동작은 몸으로 대신합니다`;
+      const chip = button(types[type] || type, true, () => {});
+      chip.dataset.type = type; chip.disabled = true;
+      return nav.replaceChildren(label, chip);
+    }
     nav.title = `${item}` + (assigned ? "" : ` · 미지정: ${types[type] || type}(으)로 동작`) +
       " · 몸이 다른 스페셜 아이템은 이 타입의 모션으로 움직입니다";
-    nav.replaceChildren(label, ...Object.entries(types).filter(([t]) => t !== "human").map(([t, text]) => {
+    nav.replaceChildren(label, ...Object.entries(types).filter(([t]) => t !== "human" && t !== "suit").map(([t, text]) => {
       const b = button(text, t === type, () => pickMotionType(item, t));
       b.dataset.type = t;
       return b;
@@ -2562,7 +2576,7 @@
   // change shows the pose held still at once (a held pose takes a few ms once rigged); ▶ 재생 plays rest → pose →
   // rest; turning on a mark, an effect or a gesture plays it
   const RIG_TABS = [["look", "시선·머리"], ["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["fx", "기호·효과"],
-                    ["arms", "팔·손"], ["body", "몸짓"], ["feel", "Mix"]];
+                    ["arms", "팔·손"], ["legs", "다리"], ["body", "몸짓"], ["feel", "Mix"]];
   // shape tiles: [label, glyph, channels]; a tile sets its group's channels (the others of the group back to 0)
   const RIG_GROUPS = {
     eyes: { keys: ["eyes_wide", "eye_smile", "lid_heavy", "lid_flat", "lid_angry", "lid_sad", "lid_sulky", "wink", "blink",
@@ -2581,9 +2595,15 @@
                      ["∩", "∩", { frown: 1 }], ["삐죽", "ε", { pout: 1 }], ["한쪽 입꼬리", "‿ˊ", { smirk: 1 }],
                      ["이 드러냄", "▭", { grimace: 1 }], ["메롱", "ᵔpᵔ", { tongue_out: 1 }]] },
   };
+  // [label, glyph, arms {side: [0, forearm]}, heart, gesture]: the shoulders stay put (joint_rules), the elbows fold
   const RIG_ARMS = [["내림", "🙂", { L: [0, 0], R: [0, 0] }, false, null], ["손 흔들기", "👋", { L: [0, 0], R: [0, 0] }, false, "wave"],
                     ["턱 괴기", "🤔", { L: [0, 0], R: [0, 160] }, false, null], ["가슴에 손", "🫶", { L: [0, 0], R: [0, 140] }, true, null],
-                    ["한 손 들기", "🙋", { L: [0, 0], R: [4, -110] }, false, null], ["만세", "🙌", { L: [4, 120], R: [4, -120] }, false, null]];
+                    ["한 손 들기", "🙋", { L: [0, 0], R: [0, -110] }, false, null], ["만세", "🙌", { L: [0, 120], R: [0, -120] }, false, null],
+                    ["왼손 턱 괴기", "🤔", { L: [0, -160], R: [0, 0] }, false, null], ["두 손 모으기", "🙏", { L: [0, -115], R: [0, 115] }, false, null]];
+  // [label, glyph, legs {side: [thigh, shin]}]: thigh_L turns + to open outward, thigh_R - (joint_rules.hip)
+  const RIG_LEGS = [["서기", "🧍", { L: [0, 0], R: [0, 0] }], ["벌리기", "🧎", { L: [15, 0], R: [-15, 0] }],
+                    ["모으기", "🦵", { L: [-8, 0], R: [8, 0] }], ["무릎 굽히기", "⤵", { L: [10, -20], R: [-10, 20] }],
+                    ["한 발 내밀기", "👟", { L: [0, 0], R: [-15, 10] }]];
   const RIG_HEAD_GESTURES = ["nod", "shake", "look_around"], RIG_BODY_GESTURES = ["hop", "celebrate", "wave_body"];
   const RIG_GLYPH = { exclaim: "!", question: "?", anger: "✳", zzz: "zZ", swirl: "◎", thought: "☁", bulb: "💡",
                       sorry_drop: "💧", sweat: "💦", sigh: "〰", heartbeat: "💗", stars: "✦", wink_star: "★", twinkle: "✧",
@@ -2592,7 +2612,8 @@
   const RIG_EYE_EFFECTS = ["heart_eyes", "spiral_eyes", "welling", "tears"];
   const RIG_FACE_EFFECTS = ["fear_shade", "fear_lines", "dark_circles", "drool"];
   const rigEmpty = () => ({ face: {}, feel: {}, look: { x: 0, y: 0, head: 0.4 }, marks: [], effects: [],
-                            arms: { L: [0, 0], R: [0, 0] }, heart: false, gesture: null, gestureSize: 1 });
+                            arms: { L: [0, 0], R: [0, 0] }, legs: { L: [0, 0], R: [0, 0] }, heart: false, gesture: null,
+                            gestureSize: 1 });
   let rigOpts = null, rigState = rigEmpty(), rigTab = "look", rigShown = null, rigBusy = false, rigQueued = null, rigTimer = 0;
   let rigPlayId = 0;  // 중지 moves it on: a play made before it is not shown
   function rigPlaying(on) {
@@ -2607,7 +2628,8 @@
     const face = Object.fromEntries(Object.entries(rigState.face).filter(([, v]) => Math.abs(v) > 0.001));
     const feel = Object.fromEntries(Object.entries(rigState.feel).filter(([, v]) => v > 0.001));
     return { selection: effectiveSelection(selection), face, feel, look: rigState.look, marks: rigState.marks,
-             effects: rigState.effects, arms: rigState.arms, heart: rigState.heart, gesture: rigState.gesture,
+             effects: rigState.effects, arms: rigState.arms, legs: rigState.legs, leg_limits: rigEngine?.pkg.legLimits || null,
+             heart: rigState.heart, gesture: rigState.gesture,
              gesture_size: RIG_BODY_GESTURES.includes(rigState.gesture) ? rigState.gestureSize : 1, mode };
   }
   function rigStatus(text) { $("rig-status").textContent = text || ""; }
@@ -2642,7 +2664,27 @@
   // what the controls say: no server call while they move. The server makes the plays (▶ 재생, a gesture)
   let rigEngine = null, rigEngineSel = "", rigTables = null, rigCanvas = null, rigEngineLoading = null;
   const rigTarget = () => ({ face: rigState.face, feel: rigState.feel, look: rigState.look, arms: rigState.arms,
-                             heart: rigState.heart, marks: rigState.marks, effects: rigState.effects });
+                             legs: rigState.legs, heart: rigState.heart, marks: rigState.marks, effects: rigState.effects });
+  // a leg's (thigh, shin) ranges on this avatar: the rules' (joint_rules, in the options), within its own limits under
+  // a skirt (the package's legLimits)
+  function rigLegRange(s) {
+    const o = rigOpts.legs, lim = rigEngine?.pkg.legLimits || {};
+    let [lo, hi] = o.hip[s];
+    const out = lim.hipOut ?? Infinity, inn = lim.hipIn ?? Infinity, knee = Math.min(o.knee[s][1], lim.knee ?? Infinity);
+    if (s === "L") { lo = Math.max(lo, -inn); hi = Math.min(hi, out); } else { lo = Math.max(lo, -out); hi = Math.min(hi, inn); }
+    return { thigh: [lo, hi], shin: [-knee, knee], limited: Object.keys(lim).length ? lim : null };
+  }
+  // an avatar whose arms no motion turns (a special item, an animal suit: the package's motionType)
+  const rigArmsFixed = () => !!rigEngine && (rigEngine.pkg.motionType || "human") !== "human";
+  function rigClampLegs() {
+    if (!rigOpts) return;
+    if (rigArmsFixed()) rigState.arms = { L: [0, 0], R: [0, 0] };
+    for (const s of ["L", "R"]) {
+      const r = rigLegRange(s);
+      rigState.legs[s] = [Math.max(r.thigh[0], Math.min(r.thigh[1], rigState.legs[s][0])),
+                          Math.max(r.shin[0], Math.min(r.shin[1], rigState.legs[s][1]))];
+    }
+  }
   async function rigEnsureEngine() {
     const key = JSON.stringify(effectiveSelection(selection));
     if (rigEngine && rigEngineSel === key) return rigEngine;
@@ -2657,6 +2699,9 @@
       rigEngine = new RigEngine(pkg, rigTables);
       rigEngineSel = key;
       rigSetFace(pkg.face || { brows: true });
+      rigClampLegs();  // (another avatar's skirt: the legs within its limits)
+      if (rigTab === "legs" || rigTab === "arms") renderRigPane();
+      renderRigLimits(); renderRigSummary();
       rigEngine.setTarget(rigTarget()); rigEngine.snap();
       rigStatus(`엔진 준비됨 · ${Math.round(performance.now() - started)}ms` + (pkg.missing.length ? ` · 빠진 아이템 ${pkg.missing.length}개` : ""));
       return rigEngine;
@@ -2827,11 +2872,11 @@
           ${rigSlider("cheek_raise", null, { blocked: rigFace.cheeks ? "" : "볼 꾸미기 아이템이 있을 때만 움직여요" })}</div>`;
       case "arms": {
         const side = (s, name) => {
-          const [lo, hi] = o.arms.fore[s];
-          const foreLabel = s === "R" ? "아래팔 (− 들기 · + 몸 앞으로 접기)" : "아래팔 (들기)";
+          const [lo, hi] = rigArmsFixed() ? [0, 0] : o.arms.fore[s];
+          const foreLabel = s === "R" ? "팔꿈치 (− 들기 · + 몸 앞으로 접기)" : "팔꿈치 (− 몸 앞으로 접기 · + 들기)";
           return `<div><h4>${name}</h4>
-            ${rigSlider(`arm_${s}_up`, "위팔 벌림", { lo: 0, hi: o.arms.upperOut, step: 0.5, value: rigState.arms[s][0], fmt: (v) => `${v}°` })}
-            ${rigSlider(`arm_${s}_fore`, foreLabel, { lo, hi, step: 1, value: rigState.arms[s][1], fmt: (v) => `${v}°` })}</div>`;
+            ${rigSlider(`arm_${s}_fore`, foreLabel, { lo, hi, step: 1, value: rigState.arms[s][1], fmt: (v) => `${v}°`,
+                        blocked: rigArmsFixed() ? "이 옷은 팔이 몸판에 붙어 그려져 팔을 움직이지 않아요" : "" })}</div>`;
         };
         return `<h3>자세</h3>${rigTiles(RIG_ARMS.map(([label, glyph], i) => [`arm:${i}`, glyph, label]), (k) => {
             const [, , arms, , gesture] = RIG_ARMS[Number(k.split(":")[1])];  // the heart goes with any posture
@@ -2839,7 +2884,26 @@
           })}
           <h3>팔 각도</h3><div class="rig-side">${side("L", "왼팔 (화면 왼쪽)")}${side("R", "오른팔 (화면 오른쪽)")}</div>
           <h3>손 위</h3>${rigTiles([["heart", "💗", "하트 표시"]], () => rigState.heart)}
-          <div class="note">몸 앞으로 접는 팔은 오른팔만 됩니다(왼팔은 몸 앞 사본이 없어 몸 뒤로 가려져요). 손에 든 아이템은 팔이 움직이는 동안 사라집니다.</div>`;
+          <div class="note">어깨는 고정이고 팔꿈치만 굽힙니다(어깨를 돌리면 옷의 겨드랑이가 벌어져요). 몸 앞으로 접은 팔은 몸 위에 그려지고, 두 팔이 겹치면 오른팔이 위입니다. 손에 든 아이템은 팔이 움직이는 동안 사라집니다.</div>`;
+      }
+      case "legs": {
+        const side = (s, name) => {
+          const r = rigLegRange(s);
+          const hipLabel = s === "L" ? "엉덩이 (− 모으기 · + 벌리기)" : "엉덩이 (− 벌리기 · + 모으기)";
+          const none = (range) => (range[0] === 0 && range[1] === 0 ? "이 옷에서는 다리가 옷 밖으로 나와 막혀 있어요" : "");
+          return `<div><h4>${name}</h4>
+            ${rigSlider(`leg_${s}_thigh`, hipLabel, { lo: r.thigh[0], hi: r.thigh[1], step: 1, value: rigState.legs[s][0], fmt: (v) => `${v}°`, blocked: none(r.thigh) })}
+            ${rigSlider(`leg_${s}_shin`, "무릎", { lo: r.shin[0], hi: r.shin[1], step: 1, value: rigState.legs[s][1], fmt: (v) => `${v}°`, blocked: none(r.shin) })}</div>`;
+        };
+        const fits = (legs) => ["L", "R"].every((s) => { const r = rigLegRange(s);
+          return legs[s][0] >= r.thigh[0] && legs[s][0] <= r.thigh[1] && legs[s][1] >= r.shin[0] && legs[s][1] <= r.shin[1]; });
+        const lim = rigLegRange("L").limited;
+        return `<h3>자세</h3>${rigTiles(RIG_LEGS.map(([label, glyph], i) => [`leg:${i}`, glyph, label]),
+            (k) => JSON.stringify(RIG_LEGS[Number(k.split(":")[1])][2]) === JSON.stringify(rigState.legs),
+            (k) => (fits(RIG_LEGS[Number(k.split(":")[1])][2]) ? "" : "이 옷에서는 다리가 옷 밖으로 나오는 자세예요"))}
+          <h3>다리 각도</h3><div class="rig-side">${side("L", "왼다리 (화면 왼쪽)")}${side("R", "오른다리 (화면 오른쪽)")}</div>
+          <div class="note">정면을 보는 캐릭터라 다리는 옆으로 벌리기·모으기와 무릎 굽히기만 됩니다. 두 다리가 겹치면 오른다리가 위입니다.${
+            lim ? ` 이 아바타는 치마·코트 밖으로 다리가 나오지 않게 벌리기 ${lim.hipOut}°, 모으기 ${lim.hipIn}°, 무릎 ${lim.knee}°까지만 됩니다.` : ""}</div>`;
       }
       case "body": return `<h3>몸짓 (하나씩, 켜면 재생)</h3>${toggles(RIG_BODY_GESTURES, rigState.gesture ? [rigState.gesture] : [], o.gestures)}
         <details data-group="body"${rigFolded.has("body") ? "" : " open"}><summary>세부 조정</summary><div class="rig-sliders">
@@ -2880,7 +2944,10 @@
     if (!rigFace.cheeks) limits.push("볼 꾸미기 아이템이 없어 <b>볼 올림</b>이 막혀 있어요(볼 올림은 그 아이템만 움직임).");
     for (const g of rigOpts?.exclusive?.effects || [])
       limits.push(`<b>${g.map((k) => esc(rigOpts.effects[k])).join("·")}</b>은 같은 자리에 그려져 하나만 켤 수 있어요.`);
-    limits.push("몸 앞으로 접는 팔은 <b>오른팔</b>만 돼요(왼팔은 몸 뒤로 가려짐).");
+    limits.push("<b>어깨</b>는 고정이에요(팔꿈치·엉덩이·무릎만 굽힘).");
+    if (rigArmsFixed()) limits.push("팔이 몸판에 붙어 그려진 옷(동물 옷·스페셜 아이템)이라 <b>팔</b>은 움직이지 않아요.");
+    const leg = rigEngine?.pkg.legLimits;
+    if (leg) limits.push(`치마·코트 밖으로 다리가 나오지 않게 <b>다리</b>는 벌리기 ${leg.hipOut}°, 모으기 ${leg.hipIn}°, 무릎 ${leg.knee}°까지만 돼요.`);
     $("rig-limits").innerHTML = `<ul style="margin:0;padding-left:18px">${limits.map((l) => `<li>${l}</li>`).join("")}</ul>`;
   }
   function renderRigNav() {
@@ -2911,16 +2978,17 @@
         if (name === "look_head") rigState.look.head = v;
         else if (name === "gesture_size") rigState.gestureSize = v;
         else if (name.startsWith("feel:")) rigState.feel[name.slice(5)] = v;
-        else if (name.startsWith("arm_")) { const [, s, part] = name.split("_"); rigState.arms[s][part === "up" ? 0 : 1] = v; }
+        else if (name.startsWith("arm_")) { const [, s] = name.split("_"); rigState.arms[s] = [0, v]; }
+        else if (name.startsWith("leg_")) { const [, s, part] = name.split("_"); rigState.legs[s][part === "thigh" ? 0 : 1] = v; }
         else rigState.face[name] = v;
-        out.textContent = name.startsWith("arm_") ? `${v}°` : name === "gesture_size" ? `${round2(v)}배` : round2(v);
+        out.textContent = /^(arm|leg)_/.test(name) ? `${v}°` : name === "gesture_size" ? `${round2(v)}배` : round2(v);
         el.classList.toggle("on", Math.abs(v) > 0.001);
         renderRigSummary();
         rigHold();
       };
       // the posture tiles as they are now; the sliders a shape lets move (rigSliderBlocked)
       input.onchange = () => {
-        if (name.startsWith("arm_") || RIG_GATES.includes(name)) renderRigPane();
+        if (/^(arm|leg)_/.test(name) || RIG_GATES.includes(name)) renderRigPane();
         if (name === "gesture_size" && rigState.gesture) rigSend("play");  // a gesture is a play: again at its new size
       };
       input.ondblclick = () => { input.value = name === "gesture_size" ? "1" : "0"; input.oninput(); input.onchange(); };  // back to rest
@@ -2934,6 +3002,7 @@
         rigState.arms = JSON.parse(JSON.stringify(arms)); rigState.heart = heart || rigState.heart; rigState.gesture = gesture;
         play = !!gesture;
       }
+      else if (k.startsWith("leg:")) { rigState.legs = JSON.parse(JSON.stringify(RIG_LEGS[Number(k.slice(4))][2])); rigClampLegs(); }
       else if (k === "heart") rigState.heart = !rigState.heart;
       else if (k in rigOpts.marks) rigState.marks = toggleIn(rigState.marks, k);
       else if (k in rigOpts.effects) rigState.effects = toggleIn(rigState.effects, k);
@@ -2959,7 +3028,8 @@
     for (const [k, v] of Object.entries(rigState.feel)) add(`${o.feelings[k]} ${round2(v)}`, () => { delete rigState.feel[k]; });
     for (const k of rigState.marks) add(o.marks[k], () => { rigState.marks = rigState.marks.filter((x) => x !== k); });
     for (const k of rigState.effects) add(o.effects[k], () => { rigState.effects = rigState.effects.filter((x) => x !== k); });
-    for (const s of ["L", "R"]) if (rigState.arms[s].some((v) => v)) add(`${s === "L" ? "왼팔" : "오른팔"} ${rigState.arms[s].join("° / ")}°`, () => { rigState.arms[s] = [0, 0]; });
+    for (const s of ["L", "R"]) if (rigState.arms[s].some((v) => v)) add(`${s === "L" ? "왼팔" : "오른팔"} 팔꿈치 ${rigState.arms[s][1]}°`, () => { rigState.arms[s] = [0, 0]; });
+    for (const s of ["L", "R"]) if (rigState.legs[s].some((v) => v)) add(`${s === "L" ? "왼다리" : "오른다리"} ${rigState.legs[s].join("° / ")}°`, () => { rigState.legs[s] = [0, 0]; });
     if (rigState.heart) add("손 위 하트", () => { rigState.heart = false; });
     if (rigState.gesture) add(o.gestures[rigState.gesture] + (rigState.gestureSize !== 1 && RIG_BODY_GESTURES.includes(rigState.gesture)
       ? ` ${round2(rigState.gestureSize)}배` : ""), () => { rigState.gesture = null; });
@@ -2975,6 +3045,7 @@
                      brows: RIG_GROUPS.brows.keys.some((k) => rigState.face[k]), mouth: RIG_GROUPS.mouth.keys.some((k) => rigState.face[k]),
                      fx: ["flush_red", "blush", "cheek_raise"].some((k) => rigState.face[k]) || RIG_FACE_EFFECTS.some((k) => rigState.effects.includes(k)) ||
                          rigState.marks.length, arms: rigState.arms.L.some((v) => v) || rigState.arms.R.some((v) => v) || rigState.heart,
+                     legs: rigState.legs.L.some((v) => v) || rigState.legs.R.some((v) => v),
                      body: RIG_BODY_GESTURES.includes(rigState.gesture), feel: Object.keys(rigState.feel).length }[b.dataset.tab];
       b.innerHTML = esc(RIG_TABS.find(([t]) => t === b.dataset.tab)[1]) + (busy ? "<i>●</i>" : "");
     });

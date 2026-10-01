@@ -8,6 +8,10 @@
    "set": {"visibleWhen": {"anySelectedHasTag": ["covers:front_hair"]}},
    "why": "visibleWhen requires covers:front_hair both present and absent, so the core hair never shows"}
  ],
+ "armsFixed": {
+  "_comment": "Animal suits worn as the outfit: the sleeves are drawn into the body (a belly patch and stripes over the seam), and cut at the arm they came apart whatever the rule. Not cut at the arms (auto_rig.region_skins), and their motions are the \"suit\" versions: no arm turns (motion_types.suits).",
+  "items": ["setup036", "setup037", "setup038", "setup039", "setup040", "setup041"]
+ },
  "coversEyes": {
   "_comment": "Eye-covering face items the measure in catalog_rig.covers_eyes gets wrong: true = dim during expressions.",
   "faceitem015": true,

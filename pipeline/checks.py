@@ -41,7 +41,7 @@ SOLID = 0.3          # share of a change left after eroding it 2 px that makes i
 SHAKE = 3            # pops this many in a row, each within 3 frames of the last, are a shiver (nervous, scared)
 REST_PX = 60         # px the first / last frame may differ from the resting avatar
 ARM_PX = 20          # px the arm's front copies may change at rest (tools/arm_front_check.py REST_LIMIT)
-ARM_TRACKS = ("arm_front_R", "arm_front_edge_R")
+ARM_TRACKS = ("arm_front_R", "arm_front_edge_R", "arm_front_L", "arm_front_edge_L")
 MOUTH_OPENS = 5.0    # a line's mouth opening more often a second chatters (tests/test_acting.py)
 THUMB = 200         # px a side of an issue's picture
 

@@ -25,6 +25,10 @@ import regions
 SVG_NS = "http://www.w3.org/2000/svg"
 SEAM_OVERLAP = 1.0  # px the torso piece reaches under a limb piece
 LINE_WIDTH = 2.5    # px an outline is wide on average (area / its longer side) at most to be a drawn line
+# the line drawn between the legs goes whole with the screen-right leg: the leg drawn over the other where they
+# overlap (joint_rules.ORDER), so the line is its edge. Each vertex going with its own side's leg, the line opened into
+# a gray wedge filling the gap as the hips turned and the legs parted
+DIVIDER_LEG = regions.LEG_R
 SLIVER_WIDTH = 0.35  # arm radii: a limb piece of a path crossing the seam thinner than this on average is
                      # the body's edge poking past the seam (a sleeve is drawn over it), and stays with the torso
 ET.register_namespace("", SVG_NS)
@@ -544,8 +548,8 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gl
             shape = _to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
             exact, under, wide, plain = variants[legs]
             skirt = False
-            if legs and _is_leg_divider(shape, geo):  # the line between the legs, on its own: too thin to
-                el.set("data-region", "vertex")      # cut; each side's vertices go with their own leg
+            if legs and _is_leg_divider(shape, geo):  # the line between the legs, on its own: too thin to cut. It
+                el.set("data-region", str(DIVIDER_LEG))  # is the edge of the leg drawn over the other (DIVIDER_LEG)
                 continue
             try:
                 body, lines = _lines(shape)
@@ -577,8 +581,9 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gl
                     halves = _across_the_legs(line, exact, geo) if legs and not skirt else []
                     for label, half in halves or [(line_gloved.get(id(line)) or _line_region(line, wide), line)]:
                         grouped.setdefault(label, []).append(half)
-                for line in split_lines:
-                    pieces.append(("vertex", line))
+                for line in split_lines:  # the line between the legs: the edge of the leg drawn over the other
+                    pieces.append((DIVIDER_LEG, line))
+                    line_pieces.add(len(pieces) - 1)
                 for label, group in grouped.items():
                     merged = pathops.Path()
                     for line in group:

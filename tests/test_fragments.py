@@ -277,7 +277,8 @@ def test_a_held_item_is_one_piece(item_rigs):
     # the back half of a stick is drawn behind the body: it must ride the hand, not bend like a tail
     for item in ("item023", "item018"):
         _, rig, _, owned = item_rigs("bddeco", item)
-        own = [n for n in owned if rig.report[n]["role"] != "accessory"]
+        # (but its copies riding the screen-left forearm in front of the body: auto_rig.arm_front_copies)
+        own = [n for n in owned if rig.report[n]["role"] not in ("accessory", "arm_front")]
         assert {rig.report[n]["role"] for n in own} == {"prop"}, item
         bones = {rig.report[n]["bone"] for n in own}
         assert len(bones) == 1 and next(iter(bones)).startswith("prop_"), (item, bones)

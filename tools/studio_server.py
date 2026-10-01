@@ -51,7 +51,8 @@ API (JSON)
                               "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}; messages classified
                               by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules
   GET  /api/rig/options       what the 리깅 tab offers (rig_pose.options): channels, feelings, marks, effects, gestures
-  POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "heart", "gesture",
+  POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "legs", "leg_limits",
+                              "heart", "gesture",
                               "mode": "play" | "hold"} -> {"lottie", "missing", "frames", "made"}: a pose put
                               together by hand, played from rest into it and back (or held), on the avatar (rig_pose)
   POST /api/rig/package       {"selection"} -> the avatar's rig package (rig_package.build): the engine prototype
@@ -302,7 +303,8 @@ def rig_pose_play(body):
             geo = rigs[src][1].geometry["arms"]["R"]
             from auto_rig import BROWS_PART
             brows = any(p["name"] == BROWS_PART for p in rigs[src][1].parts)  # drawn brows (인상 2)
-        motion = rig_pose.pose_motion(req, geo)
+        # (a special item or an animal suit: the arms stay put, as in its motions)
+        motion = motion_types.stripped(rig_pose.pose_motion(req, geo), motion_types.type_of_selection(catalog, selection)[0])
         lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"], rigs)
     from auto_rig import CHEEK_PART
     return {"lottie": lottie, "missing": missing, "frames": motion.frames, "made": ["/".join(s) for s in made],
@@ -485,7 +487,8 @@ def chat(body):
 
 # ---------------------------------------------------------------- motion types (special items)
 def motion_types_info():
-    return {"types": motion_types.TYPES, "default": motion_types.DEFAULT, "assigned": motion_types.load()}
+    return {"types": motion_types.TYPES, "default": motion_types.DEFAULT, "assigned": motion_types.load(),
+            "suits": sorted(motion_types.suits())}  # (outfits whose arms stay put: catalog/fixes.json)
 
 
 def save_motion_type(item, body, catalog=None):

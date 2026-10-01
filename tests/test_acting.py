@@ -156,16 +156,22 @@ def test_a_hand_to_the_chin_is_drawn_in_front_of_the_body(item_rigs):
     import auto_rig
     _, rig, _, owned = item_rigs("top", "top002")
     bands = Catalog().bands
-    copies = [p for p in rig.parts if p["name"].endswith((auto_rig.ARM_FRONT, auto_rig.ARM_FRONT_FORE))]
-    assert copies and all(rig.opacity_alias[p["name"]] == auto_rig.ARM_FRONT_TRACK for p in copies)
+    copies = [p for p in rig.parts if any(p["name"].endswith((mark, mark + auto_rig.ARM_FRONT_FORE))
+                                          for mark in auto_rig.ARM_FRONTS.values())]
+    assert {auto_rig.arm_front_side(p["name"]) for p in copies} == {"R", "L"}  # the screen-left arm has its own
     for p in copies:
-        name = p["name"].split(auto_rig.ARM_FRONT)[0]
+        side = auto_rig.arm_front_side(p["name"])
+        assert rig.opacity_alias[p["name"]] == auto_rig.ARM_FRONT_TRACKS[side][0]
+        name = p["name"].split(auto_rig.ARM_FRONTS[side])[0]
         fore = p["name"].endswith(auto_rig.ARM_FRONT_FORE)
         assert rig.skins[p["name"]] is rig.skins[name] and p["hidden"]
         if p["name"] in owned:
-            assert owned[p["name"]][1] == catalog_rig.arm_front_band(owned[name][1], int(fore))
+            assert owned[p["name"]][1] == catalog_rig.arm_front_band(owned[name][1], int(fore), side)
             assert max(bands["face"], bands["front_hair"]) < owned[p["name"]][1] < min(
                 bands["hood"], bands["hat"], bands["faceexpression"], bands["faceitem"])
+            other = p["name"].replace(auto_rig.ARM_FRONT_L, auto_rig.ARM_FRONT)
+            if side == "L" and other in owned:  # under the right arm's of its tier (joint_rules.ORDER)
+                assert owned[p["name"]][1] < owned[other][1]
     ups = [owned[p["name"]][1] for p in copies if p["name"] in owned and not p["name"].endswith(auto_rig.ARM_FRONT_FORE)]
     fores = [owned[p["name"]][1] for p in copies if p["name"] in owned and p["name"].endswith(auto_rig.ARM_FRONT_FORE)]
     assert ups and fores and max(ups) < min(fores)
@@ -202,14 +208,15 @@ def test_the_arm_in_front_is_outlined_once_it_moves(item_rigs):
     assert auto_rig.BODY_PART + auto_rig.ARM_FRONT + auto_rig.ARM_FRONT_LINE in lines
     for n in lines:
         copy = n[: -len(auto_rig.ARM_FRONT_LINE)]
-        assert rig.opacity_alias[n] == auto_rig.ARM_FRONT_LINE_TRACK and rig.skins[n] is rig.skins[copy]
+        assert rig.opacity_alias[n] == auto_rig.ARM_FRONT_TRACKS[auto_rig.arm_front_side(n)][1] and \
+            rig.skins[n] is rig.skins[copy]
         assert names.index(n) == names.index(copy) + 1  # right behind its copy
         svg = (Path(ROOT) / next(p for p in rig.parts if p["name"] == n)["svg"]).read_text()
         assert 'fill="black"' in svg and f'fill-opacity="{auto_rig.ARM_FRONT_LINE_ALPHA}"' in svg
         if copy in owned:
             assert owned[n][1] == owned[copy][1]
     edges = [n for n in names if n.endswith(auto_rig.ARM_FRONT_EDGE)]
-    assert edges and all(rig.opacity_alias[n] == auto_rig.ARM_FRONT_EDGE_TRACK for n in edges)
+    assert edges and all(rig.opacity_alias[n] == auto_rig.ARM_FRONT_TRACKS[auto_rig.arm_front_side(n)][2] for n in edges)
     think = expressions.motion("think")
     line, edge, copy = (think.opacity[t] for t in (auto_rig.ARM_FRONT_LINE_TRACK, auto_rig.ARM_FRONT_EDGE_TRACK,
                                                    auto_rig.ARM_FRONT_TRACK))
@@ -243,8 +250,8 @@ def test_the_folded_forearm_covers_the_upper_arms_lines(item_rigs):
             assert (np.median((pts - e) @ along) > -(auto_rig.ELBOW_OVERLAP + 0.5) * past) == past, suffix
     names = [p["name"] for p in rig.parts]
     fore = [names.index(n) for n in names if n.endswith(auto_rig.ARM_FRONT_FORE)]
-    upper = [names.index(n) for n in names if n.endswith(auto_rig.ARM_FRONT)]
-    assert max(fore) < min(upper)  # front to back: every forearm's in front
+    upper = [names.index(n) for n in names if n.endswith(tuple(auto_rig.ARM_FRONTS.values()))]
+    assert max(fore) < min(upper)  # front to back: every forearm's in front (either arm's)
     assert owned["setup" + auto_rig.ARM_FRONT + auto_rig.ARM_FRONT_FORE][1] > \
         owned.get("body" + auto_rig.ARM_FRONT, ("", 0))[1]
 
@@ -259,7 +266,8 @@ def test_a_part_over_the_arm_at_rest_stays_over_it_at_rest(item_rigs):
     covers = [p for p in rig.parts if p["name"].endswith(auto_rig.ARM_FRONT_COVER)]
     assert covers
     for p in covers:
-        assert rig.opacity_alias[p["name"]] == auto_rig.ARM_FRONT_EDGE_TRACK and p["name"] not in rig.skins
+        assert rig.opacity_alias[p["name"]] == auto_rig.ARM_FRONT_TRACKS[auto_rig.arm_front_side(p["name"])][2] and \
+            p["name"] not in rig.skins
         if p["name"] in owned:
             assert owned[p["name"]][1] >= catalog_rig.ARM_FRONT_BANDS[2]
 
@@ -294,9 +302,12 @@ def test_a_glove_stays_over_the_rest_only_pieces(item_rigs):
     import auto_rig
     _, rig, _, owned = item_rigs("bddeco", "item019")
     held = [p["name"] for p in rig.parts if p.get("armHeld")]
-    assert held and all(owned[n][1] >= catalog_rig.ARM_FRONT_BANDS[3] for n in held if n in owned)
+    # (the screen-left hand's a little under the right's: catalog_rig.ARM_FRONT_LEFT_UNDER)
+    assert held and all(owned[n][1] >= catalog_rig.ARM_FRONT_BANDS[3] - catalog_rig.ARM_FRONT_LEFT_UNDER
+                        for n in held if n in owned)
     bands = Catalog().bands
     at_rest = max(catalog_rig.arm_front_band(bands[k], 2) for k in ("top", "setup", "front_bddeco", "front_bditem"))
+    assert at_rest < min(owned[n][1] for n in held if n in owned)
     assert at_rest < catalog_rig.ARM_FRONT_BANDS[3] < bands["hood"]
     assert all(n.endswith(auto_rig.ARM_FRONT_FORE) for n in held)
 

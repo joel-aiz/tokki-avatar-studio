@@ -1,5 +1,5 @@
 """The 리깅 tab: a pose put together by hand (the face's channels, feelings mixed in, where the eyes look, comic marks
-and eye effects, the arms, a gesture of the body) as one motion the studio plays on the avatar.
+and eye effects, the arms and the legs, a gesture of the body) as one motion the studio plays on the avatar.
 
 It is played from the resting face into the pose and back (the motions' rule: rest at both ends, docs/emotion-
 motion-guide.md 2), or held still while a control is being dragged. Everything it shows comes from the parts and the
@@ -12,6 +12,7 @@ import numpy as np
 
 import acting
 import face_channels
+import joint_rules
 import motions as motion_defs
 from rig_model import Track
 
@@ -56,12 +57,12 @@ EFFECT_EXCLUSIVE = (("heart_eyes", "spiral_eyes"),)
 EFFECT_LABELS = {"heart_eyes": "하트 눈", "spiral_eyes": "나선 눈", "welling": "눈물 고임", "tears": "눈물 흘림",
                  "dark_circles": "다크서클", "fear_shade": "무서움 그림자", "fear_lines": "무서움 선", "drool": "침"}
 
-# the arms: degrees (upper arm out, forearm), per side. The upper arm opens outward a little at most (past 8 degrees the
-# armpit opened: docs/emotion-motion-guide.md 3.5); the forearm raises outward (both arms) or, the screen-right one,
-# folds in front of the body (its copies drawn over it: auto_rig.arm_front_copies; the left arm has none)
-UPPER_OUT = 8.0
-FORE = {"L": (0.0, 150.0), "R": (-150.0, 160.0)}  # forearm_L: + raises it; forearm_R: - raises it, + folds it in
-FRONT_LINE_FROM = 40.0  # degrees folded past which the copies' outline shows (at rest a line popped up round the arm)
+# the arms and the legs: the joints and their ranges are joint_rules' (the shoulders stay put: a pose turns the elbows,
+# the hips and the knees). "arms": {side: [0, forearm]} (the upper arm's place kept, always 0: older requests sent
+# it), "legs": {side: [thigh, shin]}. An elbow folded in brings the arm in front of the body (its copies drawn over
+# it: auto_rig.arm_front_copies)
+FORE = joint_rules.ELBOW
+FRONT_LINE_FROM = joint_rules.FRONT_LINE_FROM
 
 
 def _num(v, lo, hi):
@@ -76,6 +77,7 @@ def clean(body):
     if not isinstance(face, dict):
         raise ValueError("face: {channel: value}")
     out = {"face": {}, "feel": {}, "marks": [], "effects": [], "arms": {"L": [0.0, 0.0], "R": [0.0, 0.0]},
+           "legs": {"L": [0.0, 0.0], "R": [0.0, 0.0]},
            "heart": bool(body.get("heart")), "gesture": None, "mode": "hold" if body.get("mode") == "hold" else "play",
            "gesture_size": _num(body.get("gesture_size", 1.0), *GESTURE_SIZE),
            "look": None}
@@ -99,8 +101,12 @@ def clean(body):
             raise ValueError(f"effects: only one of {', '.join(group)}")
     arms = body.get("arms") or {}
     for side in ("L", "R"):
-        up, fore = (list(arms.get(side) or []) + [0, 0])[:2]
-        out["arms"][side] = [_num(up, 0.0, UPPER_OUT), _num(fore, *FORE[side])]
+        _, fore = (list(arms.get(side) or []) + [0, 0])[:2]
+        out["arms"][side] = [0.0, joint_rules.clean_arm(side, fore)]  # (the shoulder stays put)
+    legs, limits = body.get("legs") or {}, body.get("leg_limits") if isinstance(body.get("leg_limits"), dict) else None
+    for side in ("L", "R"):
+        thigh, shin = (list(legs.get(side) or []) + [0, 0])[:2]
+        out["legs"][side] = list(joint_rules.clean_leg(side, thigh, shin, limits))
     if body.get("gesture") is not None:
         if body["gesture"] not in GESTURES:
             raise ValueError(f"gesture: one of {', '.join(GESTURES)}")
@@ -219,6 +225,7 @@ def pose_motion(req, arm_geometry=None):
     poses = [{**{k: v * wf for k, v in face.items()}, **{k: v * wf for k, v in feel.items()}} for wf in w]
 
     (up_l, fore_l), (up_r, fore_r) = req["arms"]["L"], req["arms"]["R"]
+    legs = req.get("legs") or {"L": [0.0, 0.0], "R": [0.0, 0.0]}
     # the heart is drawn past the fingertips as the thanks lays the hand on the chest (auto_rig): moved to where it is
     # past them now (heart_at)
     laid = heart_at(arm_geometry, *motion_defs.THANKS_ARM) if req["heart"] and arm_geometry is not None else None
@@ -229,10 +236,16 @@ def pose_motion(req, arm_geometry=None):
         for bone, deg in (("upperarm_L", up_l), ("upperarm_R", -up_r), ("forearm_L", fore_l), ("forearm_R", fore_r)):
             if deg:
                 body[bone] = ((0.0, 0.0), deg * wf, (100.0, 100.0))
-        fold = fore_r * wf
-        if fold > 0.5:  # the screen-right arm in front of the body: its copies (motions.think)
-            shown[motion_defs.ARM_FRONT_TRACK] = 100
-            shown[motion_defs.ARM_FRONT_LINE_TRACK if fold > FRONT_LINE_FROM else motion_defs.ARM_FRONT_EDGE_TRACK] = 100
+        for side in ("L", "R"):  # the legs (thigh_L turns clockwise to open outward: joint_rules.hip)
+            for bone, deg in ((f"thigh_{side}", legs[side][0]), (f"shin_{side}", legs[side][1])):
+                if deg:
+                    body[bone] = ((0.0, 0.0), deg * wf, (100.0, 100.0))
+        for side, fore in (("L", fore_l), ("R", fore_r)):  # an arm in front of the body: its copies (motions.think)
+            fold = joint_rules.fold(side, fore * wf)
+            if fold > joint_rules.FOLD_FROM:
+                copies, line, edge = motion_defs.ARM_FRONT_TRACKS[side]
+                shown[copies] = 100
+                shown[line if fold > FRONT_LINE_FROM else edge] = 100
         # the clips: the tracks of their parts as their motions play them
         for c in clips.values():
             m, _, _, parts, _, hide = c[:6]
@@ -316,4 +329,6 @@ def options():
             "feelings": {k: e.label for k, e in expressions.EXPRESSIONS.items() if k != "neutral"},
             "marks": MARK_LABELS, "effects": EFFECT_LABELS, "gestures": GESTURES,
             "exclusive": {"effects": [list(g) for g in EFFECT_EXCLUSIVE]},
-            "arms": {"upperOut": UPPER_OUT, "fore": FORE}, "frames": {"in": IN, "hold": HOLD, "out": OUT}}
+            "arms": {"fore": FORE}, "legs": {"hip": {s: joint_rules.hip(s) for s in "LR"},
+                                              "knee": {s: joint_rules.knee(s) for s in "LR"}},
+            "joints": joint_rules.options(), "frames": {"in": IN, "hold": HOLD, "out": OUT}}

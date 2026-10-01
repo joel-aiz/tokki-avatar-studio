@@ -35,7 +35,9 @@ SCALE = 2
 CROP = (170, 330, 390, 600)  # canvas px: the chin to the hips, the screen-right arm
 FRAMES = "0,5,20,45,80"
 REST_LIMIT = 20  # px changed at rest past which an item is listed first
-TOGGLED = ("arm_front_R", "arm_front_edge_R")  # shown at rest in think (not the outline)
+# shown at rest in think (not the outline); the screen-left arm's alike (auto_rig.ARM_FRONT_TRACKS). Each arm's
+# copies switched on by themselves: the px changed are the worse arm's
+TOGGLED = (("arm_front_R", "arm_front_edge_R"), ("arm_front_L", "arm_front_edge_L"))
 
 
 def selection(slot, item):
@@ -82,16 +84,20 @@ def check(spec, frames):
     sel = selection(slot, item)
     catalog_rig.generate([(s, i) for s, i in sel.items() if i] + [("base", "-")], ["think"], catalog=cat)
     # the same frame with the copies off and on (between two frames an accessory's own motion changes the picture)
-    shots = []
-    for shown in (0, 100):
-        rest = Motion("rest", 30, 2)
-        for track in TOGGLED:
-            rest.opacity[track] = Track([(0, shown), (2, shown)], [LINEAR])
-        rest.face_span = (0, 2)
-        lottie, _ = catalog_rig.live_compose(cat, sel, rest, catalog_rig.reference_head_box(cat), {})
-        shots += _render(lottie, [1])
-    off, on = shots
-    mask = np.abs(off - on).max(axis=2) > 40
+    rigs, head_box, worst = {}, catalog_rig.reference_head_box(cat), None
+    for tracks in TOGGLED:
+        shots = []
+        for shown in (0, 100):
+            rest = Motion("rest", 30, 2)
+            for track in tracks:
+                rest.opacity[track] = Track([(0, shown), (2, shown)], [LINEAR])
+            rest.face_span = (0, 2)
+            lottie, _ = catalog_rig.live_compose(cat, sel, rest, head_box, rigs)
+            shots += _render(lottie, [1])
+        side_mask = np.abs(shots[0] - shots[1]).max(axis=2) > 40
+        if worst is None or side_mask.sum() > worst[2].sum():
+            worst = (*shots, side_mask)
+    off, on, mask = worst
     changed = int(mask.sum())
     if frames is None:
         import checks

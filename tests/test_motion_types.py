@@ -50,7 +50,7 @@ def test_dedicated_versions_differ_from_the_plain_rule():
 def test_human_is_the_motion_itself():
     m = motion_defs.wave()
     assert mt.variant(m, "human") is m
-    assert set(mt.variants_of(m)) == {"tub", "animal", "cat"}
+    assert set(mt.variants_of(m)) == {"tub", "animal", "cat", "suit"}
 
 
 def test_assignments_and_selection_types(catalog, tmp_path):
@@ -69,6 +69,7 @@ def test_assignments_and_selection_types(catalog, tmp_path):
 def test_the_studio_file_assigns_the_known_special_items(catalog):
     real = mt.load(Path(__file__).resolve().parent.parent / "catalog" / "motion_types.json")
     assert real == {"spitem001": "tub", "spitem002": "tub", "spitem003": "cat"}
+    assert mt.suits() == {f"setup0{n}" for n in range(36, 42)}  # the animal suits (catalog/fixes.json armsFixed)
     assert mt.errors(real, catalog) == []
 
 
@@ -92,3 +93,28 @@ def test_the_cat_turns_its_paws_in_a_little_only_where_that_says_the_feeling():
             moved.setdefault(m.name, set()).add(b)
     assert {n for n, bs in moved.items() if bs & {"cat_arm_R", "cat_arm_L"}} == set(mt.CAT_TUCK) == {"scared"}
     assert {"cat_leg_L", "cat_leg_R"} <= moved["hop"]
+
+
+def test_an_animal_suit_keeps_its_arms_still_and_moves_its_legs(catalog):
+    """setup036~041, animal suits worn as the outfit (catalog/fixes.json armsFixed): their sleeves are drawn into the
+    body (a belly patch and stripes over the seam) and came apart cut at the arm, so their motions are the "suit"
+    versions: no arm tracks, nothing an arm's moving shows or hides (its copies in front, what it holds), what the
+    arms say said with the body (DEDICATED), the legs as a person's. The body under it takes its own fragment of
+    the motion, made with that version (catalog_rig.type_fragment): its arms are baked into its fragments."""
+    import catalog_rig
+    sel = {"faceexpression": "faceexpression001-01", "setup": "setup037"}
+    assert mt.type_of_selection(catalog, sel, {}) == ("suit", "setup037", True)
+    assert mt.type_of_selection(catalog, {**sel, "setup": "setup033"}, {}) == ("human", None, False)
+    assert len(mt.errors({"setup037": "suit", "spitem001": "suit"}, catalog)) == 2  # not a studio assignment
+    for m in all_motions():
+        v = mt.variant(m, "suit")
+        assert not [b for b in v.bones if b.startswith(("upperarm", "forearm", "prop"))], m.name
+        assert {b for b in m.bones if b.startswith(("thigh", "shin"))} <= set(v.bones), m.name  # the legs move
+        assert not [k for k in v.opacity if k.startswith(("arm_front", "held_"))], m.name
+    assert mt.variant(motion_defs.wave(), "suit").bones["root"].rotate is not None  # the wave: the body sways
+    entry = {"motions": {"wave": {"own": True, "types": {"suit": False}}, "talk": {"own": False}}}
+    assert catalog_rig.type_fragment(entry, ("base", "-"), "wave", "suit") == ("wave@suit", False)
+    assert catalog_rig.type_fragment(entry, ("base", "-"), "wave", "human") == ("wave", True)
+    assert catalog_rig.type_fragment(entry, ("base", "-"), "wave", "tub") == ("wave", True)  # (hidden behind the item)
+    assert catalog_rig.type_fragment(entry, ("base", "-"), "talk", "suit") == ("talk", False)  # an older store
+    assert catalog_rig.type_fragment(entry, ("top", "top001"), "wave", "suit") == ("wave", True)

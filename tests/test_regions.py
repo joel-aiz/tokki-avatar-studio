@@ -343,8 +343,9 @@ def test_trouser_legs_and_their_middle_line_follow_the_legs(item_rigs, slot, ite
     moved = [m for name in outfit_parts(rig, slot) for m in _moved(rig, name, swing)]
     assert any(rid(r) == regions.LEG_L and m > 5 for r, m in moved)
     assert any(rid(r) == regions.LEG_R and m > 5 for r, m in moved)
-    middle = [m for r, m in moved if r == "vertex"]  # the line between the legs parts with them
-    assert not middle or max(middle) > 5, item
+    # the line between the legs goes whole with the leg drawn over the other (splitting.DIVIDER_LEG): each vertex with
+    # its own leg, it opened into a wedge between the parted legs
+    assert not [m for r, m in moved if r == "vertex"], item
 
 
 def test_a_leg_motion_bakes_an_item_without_leg_pieces(item_rigs):

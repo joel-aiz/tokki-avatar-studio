@@ -25,6 +25,8 @@ import numpy as np
 import catalog_rig
 import expressions
 import face_channels
+import joint_rules
+import motion_types
 import motions as motion_defs
 from catalog_model import Catalog
 from rig_model import hex_rgb
@@ -245,6 +247,15 @@ def channel_tables():
     return _CHANNELS
 
 
+_LEG_LIMITS = {}  # {(slot, item): joint_rules.leg_limits of it}, kept while the server runs
+
+
+def leg_limits(src, rig, canvas, owned):
+    if src not in _LEG_LIMITS:
+        _LEG_LIMITS[src] = joint_rules.leg_limits(rig, canvas, {n for n in owned if "~" not in n})
+    return _LEG_LIMITS[src]
+
+
 def build(catalog, selection, head_box, rigs, manifest=None):
     """The rig package of a selection (items not made yet are left out and named in "missing")."""
     manifest = manifest or catalog_rig.load_manifest()
@@ -254,17 +265,22 @@ def build(catalog, selection, head_box, rigs, manifest=None):
     face = catalog.selected(catalog_rig.FACE_SLOT, selection)
     shared = catalog_rig.shared_rigs(catalog)
     stack, items, missing, roles, arms = [], [], [], {}, None
+    leg_limit = {}
     for slot, item in catalog.selected_items(selection):
         src = catalog_rig.rig_source(shared, slot, item)
         entry = manifest["items"].get("/".join(src))
         if not entry or not catalog_rig.static_path(*src).exists():
             missing.append(f"{slot}/{item}")
             continue
-        live = any(entry.get("motions", {}).get(m, {}).get("own") for m in catalog_rig.LIVE_REFERENCE)
+        live = catalog_rig.is_live(entry, src, legs=True)  # (the engine turns the legs: what goes with them too)
         if live:
             if src not in rigs:
                 rigs[src] = catalog_rig.item_rig(catalog, *src, head_box)
-            _, rig, _, owned = rigs[src]
+            _, rig, canvas, owned = rigs[src]
+            if src[0] in catalog_rig.LIMB_SLOTS:  # how far the legs turn under its skirt (joint_rules.leg_limits)
+                limits = leg_limits(src, rig, canvas, owned)
+                if limits:
+                    leg_limit = {k: min(leg_limit.get(k, v), v) for k, v in limits.items()}
             layers = _live_layers(rig, owned)
             bones = {n: {"pivot": [float(b.pivot[0]), float(b.pivot[1])], "parent": b.parent} for n, b in rig.bones.items()}
             if slot == catalog_rig.FACE_SLOT:
@@ -304,9 +320,12 @@ def build(catalog, selection, head_box, rigs, manifest=None):
             "face": {"brows": any(l["name"] == BROWS_PART for l in layers),  # drawn brows (인상 2)
                      "cheeks": any(l["name"] == CHEEK_PART for l in layers)},  # a 볼 꾸미기, the cheeks bone's only part
             "roles": role_rgb, "arms": arms, "missing": missing,
+            "joints": joint_rules.options(), "legLimits": leg_limit or None,  # (the avatar's own, under a skirt)
+            "motionType": motion_types.type_of_selection(catalog, selection)[0],  # not "human": the arms stay put
             "held": {"R": motion_defs.HELD_R, "LR": motion_defs.HELD_LR}, "armFront": {
                 "copies": motion_defs.ARM_FRONT_TRACK, "line": motion_defs.ARM_FRONT_LINE_TRACK,
-                "edge": motion_defs.ARM_FRONT_EDGE_TRACK},
+                "edge": motion_defs.ARM_FRONT_EDGE_TRACK,  # (the screen-right arm's, as before; per side:)
+                **{side: {"copies": t[0], "line": t[1], "edge": t[2]} for side, t in motion_defs.ARM_FRONT_TRACKS.items()}},
             "thanksArm": list(motion_defs.THANKS_ARM),
             "background": _rgb(catalog.background(selection)) if catalog.background(selection) else None}
 

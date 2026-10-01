@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 
 import face_channels  # noqa: E402
+import joint_rules  # noqa: E402
 import motions  # noqa: E402
 import rig_pose  # noqa: E402
 
@@ -21,9 +22,15 @@ def make(**body):
 
 
 def test_a_request_is_cleaned():
-    got = rig_pose.clean({"face": {"smile": 3}, "arms": {"L": [20, -30], "R": [2, 999]}, "mode": "hold"})
+    got = rig_pose.clean({"face": {"smile": 3}, "arms": {"L": [20, -30], "R": [2, 999]}, "mode": "hold",
+                          "legs": {"L": [99, -99], "R": [-5, 12]}})
     assert got["face"] == {"smile": 1.0} and got["mode"] == "hold"
-    assert got["arms"] == {"L": [rig_pose.UPPER_OUT, 0.0], "R": [2.0, rig_pose.FORE["R"][1]]}  # within reach
+    # the shoulders stay put (the upper arm's angle dropped), the elbows within reach (joint_rules)
+    assert got["arms"] == {"L": [0.0, -30.0], "R": [0.0, rig_pose.FORE["R"][1]]}
+    assert got["legs"] == {"L": [joint_rules.HIP_OUT, -joint_rules.KNEE], "R": [-5.0, 12.0]}
+    # under a skirt: the avatar's own limits (the package's legLimits)
+    skirt = rig_pose.clean({"legs": {"L": [15, 20], "R": [-15, -20]}, "leg_limits": {"hipOut": 5, "hipIn": 0, "knee": 10}})
+    assert skirt["legs"] == {"L": [5.0, 10.0], "R": [-5.0, -10.0]}
     for bad in ({"face": {"nope": 1}}, {"marks": ["nope"]}, {"effects": ["nope"]}, {"gesture": "nope"},
                 {"feel": {"nope": 1}}):
         with pytest.raises(ValueError):
@@ -64,14 +71,26 @@ def test_played_it_rests_at_both_ends():
     assert float(m.opacity["eye_pupil"].value(held)) == 0  # the heart eyes take the pupils' place
 
 
-def test_the_right_arm_folds_in_front_the_left_does_not():
+def test_an_arm_folded_in_is_drawn_in_front_either_arm():
     m = make(arms={"R": [0, 150]}, mode="hold")
     assert float(m.opacity[motions.ARM_FRONT_TRACK].value(1)) == 100
     assert float(m.opacity[motions.ARM_FRONT_LINE_TRACK].value(1)) == 100
     assert float(m.bones["forearm_R"].rotate.value(1)) == 150
-    assert rig_pose.clean({"arms": {"L": [0, -90]}})["arms"]["L"] == [0.0, 0.0]  # no fold for the left arm
-    raised = make(arms={"L": [0, 90]}, mode="hold")
-    assert motions.ARM_FRONT_TRACK not in raised.opacity or float(raised.opacity[motions.ARM_FRONT_TRACK].value(1)) == 0
+    left = make(arms={"L": [0, -90]}, mode="hold")  # the screen-left arm folds in the other way round, its own copies
+    copies, line, _ = motions.ARM_FRONT_TRACKS["L"]
+    assert float(left.bones["forearm_L"].rotate.value(1)) == -90
+    assert float(left.opacity[copies].value(1)) == 100 == float(left.opacity[line].value(1))
+    assert motions.ARM_FRONT_TRACK not in left.opacity
+    raised = make(arms={"L": [0, 90]}, mode="hold")  # raised outward: beside the body, no copies
+    assert all(t not in raised.opacity or float(raised.opacity[t].value(1)) == 0
+               for t in (copies, motions.ARM_FRONT_TRACK))
+    assert "upperarm_L" not in make(arms={"L": [8, 90], "R": [8, -90]}, mode="hold").bones  # the shoulders stay put
+
+
+def test_the_legs_turn_at_the_hips_and_the_knees():
+    m = make(legs={"L": [15, -20], "R": [-15, 20]}, mode="hold")
+    assert [float(m.bones[b].rotate.value(1)) for b in ("thigh_L", "shin_L", "thigh_R", "shin_R")] == [15, -20, -15, 20]
+    assert "thigh_L" not in make(mode="hold").bones
 
 
 def test_the_hands_items_go_while_the_arms_move():
