@@ -28,7 +28,7 @@ const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/M
           // poses: a bend shows its fault on one side only (the outside), so both ways are measured
           const poses = c.poses || [c.pose], out = [];
           for (const [i, pose] of poses.entries()) {
-            const args = { rootCover: [c.limb, pose], midShape: [c.limb, pose], underPeek: [c.limb, pose], torsoStill: [pose], rest: [],
+            const args = { rootCover: [c.limb, pose], staticJunk: [c.limb, pose], startGap: [c.limb, pose], skirtSpread: [pose], stayArea: [c.limb, pose], midShape: [c.limb, pose], underPeek: [c.limb, pose], torsoStill: [pose], rest: [],
                            order: [pose], ui: [] }[c.check];
             for (const g of await JC[c.check](...args))
               out.push({ layer: poses.length > 1 ? `${g.layer} @${JSON.stringify(pose)}` : g.layer,

@@ -10,7 +10,9 @@
     {"방법": "캡슐과 팔꿈치 큰 원: 팔 영역을 어깨 원과 팔꿈치 원을 잇는 접선(캡슐)으로, 팔꿈치는 먼 쪽 가장자리까지 원 하나. 소매와 같은 색 몸판만 팔과 함께",
      "뺀 이유": "배색 옷(과잠)은 몸판 색이 팔꿈치에 딸려 가고, 색으로 가려도 겨드랑이·어깨가 어색함. 위와 함께 되돌림"},
     {"방법": "팔 대칭 채우기: 위팔을 축으로 뒤집은 사본을 캡슐의 몸 쪽 절반에 깔아 팔 안쪽을 접선까지 채움",
-     "뺀 이유": "겨드랑이 쪽에 삼각형이 어색하게 채워짐 (사용자 지적)"}
+     "뺀 이유": "겨드랑이 쪽에 삼각형이 어색하게 채워짐 (사용자 지적)"},
+    {"방법": "섞은 방식: 어깨·엉덩이와 몸통은 지금 방식 가중치로, 팔꿈치·무릎만 둥근 조각 (윗조각은 아래 뼈 가중치를 위 뼈로 합쳐 가중치로 그리고 팔꿈치 원에서 자름)",
+     "뺀 이유": "결과가 지금 방식과 거의 같음 (사용자 지적). 어깨가 가중치로 늘어나는 조각이라 벌리기로 깔끔하게 떼어 낼 수도 없음"}
   ],
   "combos": {
     "hoodie": {"from": "mub0rseg7ij5f.json"},
@@ -18,7 +20,12 @@
     "robe016": {"from": "mub0rseg7ij5f.json", "top": null, "bottom": null, "setup": "setup016", "bddeco": null},
     "flare015": {"from": "mub0rseg7ij5f.json", "bottom": "bottom015", "bddeco": null},
     "flare006": {"from": "mub0rseg7ij5f.json", "bottom": "bottom006", "bddeco": null},
-    "shorts005": {"from": "mub0rseg7ij5f.json", "top": "top006", "bottom": "bottom005", "bddeco": null}
+    "shorts005": {"from": "mub0rseg7ij5f.json", "top": "top006", "bottom": "bottom005", "bddeco": null},
+    "top001": {"from": "mub0rseg7ij5f.json", "top": "top001", "bddeco": null},
+    "sweater034": {"from": "mub0rseg7ij5f.json", "top": "top034", "bddeco": null},
+    "varsity013": {"from": "mub0rseg7ij5f.json", "top": "top013", "bddeco": null},
+    "coat017": {"from": "mub0rseg7ij5f.json", "top": null, "bottom": null, "setup": "setup017", "bddeco": null},
+    "skirt011": {"from": "mub0rseg7ij5f.json", "top": "top_inner", "bottom": "bottom011", "bddeco": null}
   },
   "cases": [
     {"id": "shoulder-cut", "combo": "hoodie", "check": "rootCover", "limb": "armR", "pose": {"upperarm_R": -130},
@@ -82,7 +89,7 @@
      "고친 곳": "page.html draw covers: 그 팔을 그리는 레이어에만",
      "검사": "팔을 돌려도 각 레이어의 몸통 그림이 어깨 근처(겨드랑이까지) 밖에서 바뀐 px"},
     {"id": "skirt-drag", "combo": "robe016", "check": "torsoStill", "pose": {"upperarm_R": -35, "forearm_R": -120, "upperarm_L": 10},
-     "pass": {"max": 4}, "old": {"old": {"zoneUnbounded": true}},
+     "pass": {"max": 4}, "old": {"old": {"zoneUnbounded": true}, "puppet": false},
      "지적": "손과 닿은 치마·옷자락이 팔에 딸려 옴",
      "원인": "어깨 다시 나누기 영역에 아래 끝과 폭 제한이 없음",
      "고친 곳": "page.html limbGeo bounds: 겨드랑이까지, 팔 폭 안",
@@ -121,6 +128,37 @@
      "지적": "각도·순서 줄이 스타일 없이 보임",
      "원인": "HTML 줄을 SVG 요소(el)로 만들어 class가 먹지 않음",
      "고친 곳": "page.html: document.createElement",
-     "검사": "관절 줄 8개, 순서 줄 6개"}
+     "검사": "관절 줄 8개, 순서 줄 6개"},
+    {"id": "explode-clean", "combo": "hoodie", "check": "staticJunk", "limb": "armL", "set": {"explode": 40}, "pass": {"max": 12},
+     "old": {"puppet": false},
+     "지적": "벌리기를 최대로 하면 조각이 깔끔하게 떨어지지 않음: 몸통 어깨에 소매 조각·뾰족한 날개가 남고 옆선이 계단짐",
+     "원인": "어깨 원(cap)이 소매 그림을 몸통에 남기고, 원이 맨몸 기준이라 옷보다 작아 어깨가 날개로 남음. 영역 나누기가 몸통을 소매 밑으로 1px 크게 계단지게 잘라 둔 것이 드러남",
+     "고친 곳": "page.html 인형처럼(puppet): 옷마다 어깨 원을 옷 끝까지(layerRoot), 원 안 그림은 모두 팔과 함께, 몸통에는 몸통 색 소켓. 몸통은 쉬는 자세에서 팔이 덮던 곳을 가리고(torsoMasks) 6px 띠로 다시 그림(puppetParts band)",
+     "검사": "벌리기 최대에서 어깨~팔꿈치 둘레에 남는 몸통·소켓·원 중 3px보다 가는 부분(열기로 사라지는 넓이, px)"},
+    {"id": "explode-clean-needle", "combo": "top001", "check": "staticJunk", "limb": "armL", "set": {"explode": 40}, "pass": {"max": 12},
+     "old": {"puppet": false},
+     "지적": "explode-clean과 같음 (긴팔 단색, 겨드랑이 아래 바늘)", "원인": "explode-clean과 같음. 영역 나누기가 소매 옆 틈으로 몸통을 가는 꼬리로 남김",
+     "고친 곳": "explode-clean과 같음. 소매 옆 가는 부분은 소매 색이면 팔과 함께, 아니면 몸통에서 뺌(puppetParts thin)", "검사": "explode-clean과 같음"},
+    {"id": "start-gap-sweater", "combo": "sweater034", "check": "startGap", "limb": "armL", "pose": {"upperarm_L": 3}, "pass": {"max": 5},
+     "old": {"old": {"noBand": true}},
+     "지적": "팔이 막 움직이기 시작할 때(2~5°) 겨드랑이에 머리색 틈이 벌어짐 (검사 중 찾음)",
+     "원인": "몸통을 쉬는 자세의 소매 끝에서 잘라 내서, 소매가 조금만 벌어져도 그 사이가 빔 (전에는 소매 밑 계단이 메워 줌)",
+     "고친 곳": "page.html puppetParts band: 몸통을 소매가 덮던 곳으로 6px 더 그림 (가장 가까운 몸통 픽셀의 색, 가장자리 부드럽게)",
+     "검사": "팔을 3° 돌렸을 때 어깨~팔꿈치 둘레에서 쉬는 자세엔 그려져 있다가 비는 넓이(px)"},
+    {"id": "start-gap-varsity", "combo": "varsity013", "check": "startGap", "limb": "armL", "pose": {"upperarm_L": 3}, "pass": {"max": 5},
+     "old": {"old": {"noBand": true}},
+     "지적": "start-gap-sweater와 같음 (과잠)", "원인": "start-gap-sweater와 같음", "고친 곳": "start-gap-sweater와 같음", "검사": "start-gap-sweater와 같음"},
+    {"id": "explode-hips", "combo": "hoodie", "check": "stayArea", "limb": "legL", "set": {"explode": 40}, "pass": {"max": 4},
+     "old": {"puppet": false},
+     "지적": "벌리기에서 반바지 아래에 동그란 혹 두 개가 남음",
+     "원인": "허벅지의 엉덩이 원(cap)이 몸에 남아, 떼어 내면 골반 아래에 반원으로 보임",
+     "고친 곳": "page.html 인형처럼: 원은 다리와 함께. 다리의 소켓은 돌 때만 (떼어 낼 땐 가랑이 선에서 곧게 떨어짐)",
+     "검사": "벌리기 최대에서 왼다리 쪽에 제자리로 남는 원·소켓 넓이(px)"},
+    {"id": "skirt-spread", "combo": "skirt011", "check": "skirtSpread", "pose": {"thigh_L": 20, "thigh_R": -20}, "pass": {"max": 40},
+     "old": {"puppet": false},
+     "지적": "다리를 벌리면 치마가 제자리에 있고 다리가 치마 밖으로 나옴 (체크 치마, 검사 중 찾음)",
+     "원인": "둥근 조각은 치마(허벅지 가중치를 가진 몸통)를 몸에 고정",
+     "고친 곳": "page.html 인형처럼: 치마는 지금 방식처럼 가중치로 그려 A라인으로 퍼짐 (어깨 쪽은 팔과 함께 도는 것 그대로)",
+     "검사": "다리를 20° 벌린 자세에서 치마 레이어의 몸통 조각이 지금 방식 그림과 다른 px"}
   ]
 }
