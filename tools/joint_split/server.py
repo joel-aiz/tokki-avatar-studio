@@ -1,4 +1,4 @@
-"""Serves the joint split experiment (page.html) and makes the rig package of any selection on the spot.
+"""Serves the joint angle lab (page.html) and makes the rig package of any selection on the spot.
 
   .venv/bin/python tools/joint_split/server.py [--port 8777]   ->  http://127.0.0.1:8777/
 

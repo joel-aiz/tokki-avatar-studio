@@ -59,7 +59,7 @@ API (JSON)
   GET  /api/rig/channels      the face's answer to each channel and feeling, sampled (rig_package.channel_tables)
   POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
                               (static look + talk) and rigged for the chat, back when ready (the 채팅 tab on entering)
-  GET  /lab/joints/           the 실험실 tab's joint split page (tools/joint_split/page.html), in a frame
+  GET  /lab/joints/           the 실험실 tab's joint angle page (tools/joint_split/page.html), in a frame
   POST /api/lab/joints/package {"selection"} -> its rig package (tools/joint_split/export.package: every item rigged
                               on the spot, the limb joints)
 """
@@ -326,11 +326,11 @@ def rig_package(body):
         return package.build(catalog, selection, acting_state["head_box"], acting_state["rigs"])
 
 
-JOINT_LAB = ROOT / "tools" / "joint_split"  # the 실험실 tab's joint split experiment (its page, its package)
+JOINT_LAB = ROOT / "tools" / "joint_split"  # the 실험실 tab's joint angle lab (its page, its package)
 
 
 def lab_joint_package(body):
-    """POST /api/lab/joints/package: the selection's rig package for the joint split experiment (tools/joint_split:
+    """POST /api/lab/joints/package: the selection's rig package for the joint angle lab (tools/joint_split:
     every item rigged on the spot, outfits skinned too, and the limb joints), from the rigs the 리깅 tab keeps."""
     selection = body.get("selection") if isinstance(body, dict) else None
     if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
@@ -814,7 +814,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/api/check-runs/"):
             data = check_run(unquote(path.rsplit("/", 1)[-1]))
             return self.send_json(data) if data else self.send_json({"error": "no such run"}, HTTPStatus.NOT_FOUND)
-        if path in ("/lab/joints", "/lab/joints/"):  # the 실험실 tab's joint split page (in a frame)
+        if path in ("/lab/joints", "/lab/joints/"):  # the 실험실 tab's joint angle page (in a frame)
             page = (JOINT_LAB / "page.html").read_text().replace("/*PKGS*/", "{}").encode()
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
