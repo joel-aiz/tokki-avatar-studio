@@ -174,7 +174,7 @@ const state = { set: Object.keys(PKGS)[0], mode: "both", explode: 0, zoom: 1, ti
                 rscale: 1, r0scale: 1, rootZone: true, puppet: true, front: "moving", ang: {}, order: null, link: { arm: false, leg: false },
                 // what earlier versions did, for check.py --selftest to see each check catch it (never set otherwise)
                 old: { zoneUnbounded: false, legZone: false, zoneAllLayers: false, midDisc: null, bodyDisc: false, noBand: false, noThin: false,
-                       laterToEnd: false, underWider: false } };
+                       laterToEnd: false, underWider: false, bendWide: false, tipHalves: false } };
 const ORDER_DEFAULT = ["head", "armR", "armL", "legR", "legL", "body"];  // front to back
 const GROUP_NAMES = { head: "머리", body: "몸 (몸통·의상·뒷머리)", armL: "왼팔", armR: "오른팔", legL: "왼다리", legR: "오른다리" };
 const store = {  // per-viewer conveniences: the order and the saved poses (a private window may refuse them)
@@ -317,7 +317,23 @@ function limbGeo(pkg, limb, rootReach) {
     return poly(pts);
   };
   const ends = (sides) => (sides[0] || sides[1] ? [halfDisc(sides[0], -1), halfDisc(sides[1], 1)] : []);
-  return { P0, P1, u, n, r0, r1, sides, halfDisc, reach: (j.armpitY != null ? tA : 0) + w,  // how far from P0 the wedge goes
+  // what of a piece lies past the other piece's side at a bend (a clip that keeps the rest): {p : (p - P1)·v < -d,
+  // 0 <= (p - P1)·w <= len}, v the other piece's side out from its axis, w along it, len its length
+  const dotP1 = (v) => v[0] * P1[0] + v[1] * P1[1];
+  const keepOut = (v, d, w, len) => ({ d: `M${-B},${-B}H${B}V${B}H${-B}Z` +
+    poly([[dotP1(v) - d, -v[0], -v[1]], [-dotP1(w), w[0], w[1]], [len + dotP1(w), -w[0], -w[1]]].reduce(cut, big)), rule: "evenodd" });
+  // 벌리기: an end seen on its own, round across the drawing's width (a half disc on the middle of its two sides;
+  // dir +1 the upper piece's, past the cut, -1 the lower's). The joint's two half discs left a step at the tip where
+  // a sleeve is wider to one side
+  const capEnd = (sides, dir) => {
+    const r = (sides[0] + sides[1]) / 2, m = (sides[1] - sides[0]) / 2, pts = [];
+    for (let i = 0; i <= 24; i++) {
+      const a = Math.PI * (i / 24 - 0.5);
+      pts.push(q(m + r * Math.sin(a), dir * r * Math.cos(a)));
+    }
+    return poly(pts);
+  };
+  return { P0, P1, u, n, r0, r1, sides, halfDisc, keepOut, capEnd, reach: (j.armpitY != null ? tA : 0) + w,  // how far from P0 the wedge goes
            upperAt: (sides) => [poly([q(-B, 0), q(B, 0), q(B, -B), q(-B, -B)]), ...ends(sides)],
            lowerAt: (sides) => [poly([q(-B, 0), q(B, 0), q(B, B), q(-B, B)]), ...ends(sides)],
            cap: [circ(P0, r0)],
@@ -673,11 +689,32 @@ function draw(svg, rigid, opts = {}) {
       if (state.old.midDisc === "big") sides = [big, big];
       else if (state.old.midDisc === "mean") sides = [m, m];
       else if (state.old.midDisc === "small") sides = [m - 0.5, m - 0.5];
+      // bent toward its wider side (a puffy sleeve's outside), the ends there no wider than the other side: the two
+      // pieces' half discs turned apart, and the wide one stood out of the bend's outside, past the other piece's
+      // narrow side, as a crescent. The outside of the bend is then round at its own width. Folded further (cos of
+      // the angle < -narrow / wide), each piece's wide side comes out past the other's narrow side near the joint as
+      // a wedge, cut square (closed by a straight line from its corner to the round end, it stood out as a spike):
+      // what of each lies past the other's narrow side is left out, as if pressed in the fold. Until then it is
+      // inside the other piece. Pulled apart (벌리기) the pieces do not meet: each end is round on its own (capEnd)
+      let trims = [[], []];
+      const apart = state.explode > 0 && !state.old.tipHalves && !opts.sides && !opts.noDisc;
+      const bend = state.ang[LIMBS[k].lower] || 0, c = bend > 0 ? 1 : 0;  // the side bent toward
+      if (bend && !apart && !state.old.bendWide && sides[c] > sides[1 - c] && !opts.sides && !opts.noDisc) {
+        const a = sides[1 - c], s = c ? 1 : -1, sn = [s * G.n[0], s * G.n[1]], j = pkg.joints[k];
+        const turn = (deg, v) => { const r = R(deg); return [r[0] * v[0] + r[2] * v[1], r[1] * v[0] + r[3] * v[1]]; };
+        const lenU = Math.hypot(j.mid[0] - j.root[0], j.mid[1] - j.root[1]), lenL = Math.hypot(j.end[0] - j.mid[0], j.end[1] - j.mid[1]);
+        sides[c] = a;
+        // the upper piece past the lower's narrow side (the lower turned by the bend), and the other way round
+        trims = [[clipFor([G.keepOut(turn(bend, sn), a, turn(bend, G.u), lenL)])],
+                 [clipFor([G.keepOut(turn(-bend, sn), a, turn(-bend, G.u).map((v) => -v), lenU)])]];
+      }
       if (opts.sides) sides = opts.sides;
       if (opts.noDisc) sides = [0, 0];
-      // endsOnly (a check): the round ends past the cut alone, not the half planes
-      midCache[key] = opts.endsOnly ? [clipFor(G.upperAt(sides).slice(1)), clipFor(G.lowerAt(sides).slice(1))]
-                                    : [clipFor(G.upperAt(sides)), clipFor(G.lowerAt(sides))];
+      if (apart && !state.old.midDisc)
+        midCache[key] = [[clipFor([G.upperAt([0, 0])[0], G.capEnd(sides, 1)])], [clipFor([G.lowerAt([0, 0])[0], G.capEnd(sides, -1)])]];
+      else  // endsOnly (a check): the round ends past the cut alone, not the half planes
+        midCache[key] = opts.endsOnly ? [[clipFor(G.upperAt(sides).slice(1)), ...trims[0]], [clipFor(G.lowerAt(sides).slice(1)), ...trims[1]]]
+                                      : [[clipFor(G.upperAt(sides)), ...trims[0]], [clipFor(G.lowerAt(sides)), ...trims[1]]];
     }
     return midCache[key];
   };
@@ -789,6 +826,19 @@ function draw(svg, rigid, opts = {}) {
     }
     return (thinCache[key] = `url(#${id})`);
   };
+  // 색 보기: the band tinted as the socket (both drawn in here, not the outfit's own drawing); untinted it stood out
+  // along the torso's sides in the outfit's full color
+  let bandTint = null;
+  const tintBand = () => {
+    if (bandTint) return bandTint;
+    const id = `f${clipSeq++}`, f = el("filter", { id, x: 0, y: 0, width: 1, height: 1 }, defs);
+    el("feFlood", { "flood-color": TINTS.socket, "flood-opacity": 0.45, result: "t" }, f);
+    el("feComposite", { in: "t", in2: "SourceAlpha", operator: "in", result: "m" }, f);
+    const mg = el("feMerge", {}, f);
+    el("feMergeNode", { in: "SourceGraphic" }, mg);
+    el("feMergeNode", { in: "m" }, mg);
+    return (bandTint = `url(#${id})`);
+  };
   // the socket: where the disc at a limb's root joint went with the limb, the torso's color over the layer's own
   // drawing there (under all of the layer): the joint stays round and whole when the limb turns or is pulled away
   const sockets = (layer, g) => {
@@ -809,7 +859,7 @@ function draw(svg, rigid, opts = {}) {
       const t = parts[k];
       if (!t?.band || !active(k)) continue;
       el("image", { href: t.band, x: t.x, y: t.y, width: t.w, height: t.h, preserveAspectRatio: "none",
-                    transform: mstr(mul(shift(k, 0), bone("root"))) }, g);
+                    transform: mstr(mul(shift(k, 0), bone("root"))), ...(state.tint && !opts.flat ? { filter: tintBand() } : {}) }, g);
     }
   };
   for (const layer of layers) {
@@ -836,12 +886,12 @@ function draw(svg, rigid, opts = {}) {
         const outfitOk = state.outfit || layer.itemIndex === 0;
         if (rigid && limb && outfitOk) {
           const L = LIMBS[limb], G = geoOf(layer, limb), up = inFront(limb), d = restD(p), masks = underMasks(layer, limb);
-          const piece = (m, clip, kind, parent) => clipped(d, st, m, [clip], { kind, layer, limb }, parent, kind === "cap" ? [] : masks);
+          const piece = (m, clips, kind, parent) => clipped(d, st, m, clips, { kind, layer, limb }, parent, kind === "cap" ? [] : masks);
           // the cap stays with the body; 인형처럼 the disc goes with the limb and the torso has its socket
-          if (!state.puppet) piece(mul(shift(limb, 0), bone("root")), clipFor(G.cap), "cap", g);
-          const [upperClip, lowerClip] = midClips(layer, limb);
-          piece(mul(shift(limb, 1), bone(L.upper)), upperClip, "upper", up ? slots[limb].upper : g);
-          const lower = () => piece(mul(shift(limb, 2), bone(L.lower)), lowerClip, "lower", up ? slots[limb].lower : g);
+          if (!state.puppet) piece(mul(shift(limb, 0), bone("root")), [clipFor(G.cap)], "cap", g);
+          const [upperClips, lowerClips] = midClips(layer, limb);
+          piece(mul(shift(limb, 1), bone(L.upper)), upperClips, "upper", up ? slots[limb].upper : g);
+          const lower = () => piece(mul(shift(limb, 2), bone(L.lower)), lowerClips, "lower", up ? slots[limb].lower : g);
           up ? lower() : later.push(lower);
         } else if (rigid && !family && outfitOk && state.rootZone) {
           // the torso's drawing: what lies on a limb's side of its root joint turns with that limb (the disc at the
@@ -859,18 +909,18 @@ function draw(svg, rigid, opts = {}) {
           for (const k of ["armL", "armR"]) {
             const on = thinMask(layer, true, k);
             if (!on) continue;
-            const L = LIMBS[k], up = inFront(k), [upperClip, lowerClip] = midClips(layer, k), masks = [on, ...underMasks(layer, k)];
-            clipped(d, st, mul(shift(k, 1), bone(L.upper)), [upperClip], { kind: "thin", layer, limb: k }, up ? slots[k].upper : g, masks);
-            const lower = () => clipped(d, st, mul(shift(k, 2), bone(L.lower)), [lowerClip], { kind: "thin", layer, limb: k }, up ? slots[k].lower : g, masks);
+            const L = LIMBS[k], up = inFront(k), [upperClips, lowerClips] = midClips(layer, k), masks = [on, ...underMasks(layer, k)];
+            clipped(d, st, mul(shift(k, 1), bone(L.upper)), upperClips, { kind: "thin", layer, limb: k }, up ? slots[k].upper : g, masks);
+            const lower = () => clipped(d, st, mul(shift(k, 2), bone(L.lower)), lowerClips, { kind: "thin", layer, limb: k }, up ? slots[k].lower : g, masks);
             up ? lower() : later.push(lower);
           }
           for (const k in geos) {
             if (!covers.has(k)) continue;
             const G = geoOf(layer, k), masks = underMasks(layer, k);
-            const L = LIMBS[k], up = inFront(k), zone = clipFor(G.zone), [upperClip, lowerClip] = midClips(layer, k);
-            clipped(d, st, mul(shift(k, 1), bone(L.upper)), [zone, upperClip], { kind: "torsoUpper", layer, limb: k },
+            const L = LIMBS[k], up = inFront(k), zone = clipFor(G.zone), [upperClips, lowerClips] = midClips(layer, k);
+            clipped(d, st, mul(shift(k, 1), bone(L.upper)), [zone, ...upperClips], { kind: "torsoUpper", layer, limb: k },
                     up ? slots[k].upper : g, masks);
-            const lower = () => clipped(d, st, mul(shift(k, 2), bone(L.lower)), [zone, lowerClip],
+            const lower = () => clipped(d, st, mul(shift(k, 2), bone(L.lower)), [zone, ...lowerClips],
                                         { kind: "torsoLower", layer, limb: k }, up ? slots[k].lower : g, masks);
             up ? lower() : later.push(lower);
           }
@@ -1451,8 +1501,11 @@ const JC = (() => {
         const got = await flat(mine, vb, S);
         const ideal = await flat(mine, vb, S, { noDisc: true, after: discs(0.5) });
         // what must be filled: each piece's end within the drawing, as far as its edges less 0.35 px (a flared leg's
-        // outline slants at the knee: an uncut half disc there reaches where nothing is drawn)
-        const target = await flat(mine, vb, S, { sides: sides.map((v) => Math.max(0, v - 0.35)), endsOnly: true });
+        // outline slants at the knee: an uncut half disc there reaches where nothing is drawn). Bent toward its wider
+        // side, the ends there are the narrow side's (midClips)
+        const bend = pose[L.lower] || 0, to = bend > 0 ? 1 : 0;
+        const ends = bend && sides[to] > sides[1 - to] ? sides.map((v, i) => (i === to ? sides[1 - to] : v)) : sides;
+        const target = await flat(mine, vb, S, { sides: ends.map((v) => Math.max(0, v - 0.35)), endsOnly: true });
         let bump = 0, n = 0, hit = 0;
         const missed = [];  // where it falls short, relative to the joint (for looking into a failure)
         for (let i = 0; i < got.w * got.h; i++) {
@@ -1463,6 +1516,74 @@ const JC = (() => {
         return { bump: bump / (S * S), cover: n ? hit / n : 1, missed };
       });
       out.push({ layer: layer.name, sides, ...res });
+    }
+    return out;
+  }
+
+  // bent toward the wider side of a layer at the middle joint (a puffy sleeve's outside), nothing of it stands out
+  // of the bend: crescent, canvas px² of the pieces outside the two pieces cut straight and the round outside (the
+  // disc as wide as the side away from the bend + 0.5 px; a puffy sleeve's wide half disc stood out under the
+  // forearm); wedge, of each piece what lies past the other's side away from the bend, along the other piece and
+  // outside that disc (folded further, the wide side came out past the other piece's narrow side, cut square)
+  async function bendOut(k, pose) {
+    const pkg = PKGS[state.set], j = pkg.joints[k], L = LIMBS[k], G = limbGeo(pkg, k), measured = await measuredSides(k);
+    const bend = pose[L.lower] || 0, c = bend > 0 ? 1 : 0, s = c ? 1 : -1, out = [], over = [];
+    const lenU = Math.hypot(j.mid[0] - j.root[0], j.mid[1] - j.root[1]), lenL = Math.hypot(j.end[0] - j.mid[0], j.end[1] - j.mid[1]);
+    for (const layer of limbLayers(pkg, k)) {
+      if (!measured.has(layer)) continue;
+      const sides = over.reduce((v, o) => [Math.min(v[0], o[0]), Math.min(v[1], o[1])], measured.get(layer));
+      over.push(measured.get(layer));
+      const a = sides[1 - c] + 0.5, piece = (kind) => (i) => i.layer === layer && i.limb === k && i.kind === kind;
+      const res = await withPose(pose, async () => {
+        const bones = boneMatrices(pkg), c0 = ap(bones(L.upper), ...j.mid), vb = box(c0, 40);
+        const dir = (m, v) => [m[0] * v[0] + m[2] * v[1], m[1] * v[0] + m[3] * v[1]];
+        const [MU, ML] = [bones(L.upper), bones(L.lower)];
+        const nU = dir(MU, G.n).map((v) => s * v), uU = dir(MU, G.u), nL = dir(ML, G.n).map((v) => s * v), uL = dir(ML, G.u);
+        const got = await flat((i) => piece("upper")(i) || piece("lower")(i), vb, S);
+        const up = await flat(piece("upper"), vb, S), lo = await flat(piece("lower"), vb, S);
+        const ideal = await flat((i) => piece("upper")(i) || piece("lower")(i), vb, S,
+                                 { noDisc: true, after: (svg) => el("circle", { cx: c0[0], cy: c0[1], r: a, fill: "#000" }, svg) });
+        let crescent = 0, wedge = 0;
+        for (let i = 0; i < got.w * got.h; i++) {
+          if (!inked(got, i)) continue;
+          if (!inked(ideal, i)) crescent++;
+          const p = world(got, i), d = [p[0] - c0[0], p[1] - c0[1]], dot = (v) => d[0] * v[0] + d[1] * v[1];
+          if (!(sides[c] > sides[1 - c]) || Math.hypot(...d) <= a) continue;
+          if (inked(up, i) && !inked(lo, i) && dot(nL) < -a && dot(uL) >= 0 && dot(uL) <= lenL) wedge++;
+          else if (inked(lo, i) && !inked(up, i) && dot(nU) < -a && -dot(uU) >= 0 && -dot(uU) <= lenU) wedge++;
+        }
+        return { crescent: crescent / (S * S), wedge: wedge / (S * S) };
+      });
+      out.push({ layer: layer.name, sides, ...res });
+    }
+    return out;
+  }
+
+  // 벌리기, each piece's end at the middle joint seen on its own: round across the drawing's width, no step (canvas
+  // px² of the upper and the lower piece past their half plane and the half disc on the middle of the layer's two
+  // sides + 0.5 px). The joint's two half discs left a step at the tip where a sleeve is wider to one side
+  async function apartTip(k) {
+    const pkg = PKGS[state.set], j = pkg.joints[k], G = limbGeo(pkg, k), out = [], over = [];
+    // the reach from the drawing as it is (pulled apart, what an outfit over it hid is hidden: the bare arm by a
+    // sweater's side measured short)
+    const keep = state.explode;
+    state.explode = 0;
+    const measured = await measuredSides(k);
+    state.explode = keep;
+    for (const layer of limbLayers(pkg, k)) {
+      if (!measured.has(layer)) continue;
+      const sides = over.reduce((v, o) => [Math.min(v[0], o[0]), Math.min(v[1], o[1])], measured.get(layer));
+      over.push(measured.get(layer));
+      let value = 0;
+      for (const [kind, dir] of [["upper", 1], ["lower", -1]]) {
+        const vb = box(j.mid, 40), got = await flat((i) => i.layer === layer && i.limb === k && i.kind === kind, vb, S);
+        const ideal = await flat(() => false, vb, S, { after: (svg) => {
+          el("path", { d: (dir > 0 ? G.upperAt([0, 0]) : G.lowerAt([0, 0]))[0], fill: "#000" }, svg);
+          el("path", { d: G.capEnd(sides.map((v) => v + 0.5), dir), fill: "#000" }, svg);
+        } });
+        for (let i = 0; i < got.w * got.h; i++) if (inked(got, i) && !inked(ideal, i)) value++;
+      }
+      out.push({ layer: layer.name, sides, value: value / (S * S) });
     }
     return out;
   }
@@ -1629,8 +1750,8 @@ const JC = (() => {
     set(over) { for (const [k, v] of Object.entries(over || {})) (k === "old" ? Object.assign(state.old, v) : (state[k] = v)); },
     reset() { Object.assign(state, { rscale: 1, r0scale: 1, rootZone: true, puppet: true, front: "moving", outfit: true, ang: {}, order: [...ORDER_DEFAULT] });
               Object.assign(state.old, { zoneUnbounded: false, legZone: false, zoneAllLayers: false, midDisc: null, bodyDisc: false, noBand: false, noThin: false,
-                                         laterToEnd: false, underWider: false }); },
-    rootCover, midShape, underPeek, torsoStill, rest, order, ui, staticJunk, startGap, skirtSpread, stayArea,
+                                         laterToEnd: false, underWider: false, bendWide: false, tipHalves: false }); },
+    rootCover, midShape, bendOut, apartTip, underPeek, torsoStill, rest, order, ui, staticJunk, startGap, skirtSpread, stayArea,
   };
 })();
 window.JC = JC;
