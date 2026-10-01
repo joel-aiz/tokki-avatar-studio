@@ -622,9 +622,7 @@
       </div>
       <nav class="subtabs lab-tabs" id="lab-tabs" aria-label="실험">
         <button type="button" data-view="joints" aria-pressed="true">관절 분리</button>
-        <button type="button" data-view="sheet" aria-pressed="false">모아보기</button>
-        <button type="button" data-view="pieces" aria-pressed="false">조각보기</button>
-      </nav>
+        <button type="button" data-view="sheet" aria-pressed="false">모아보기</button>      </nav>
       <iframe class="lab-frame" id="lab-frame" title="관절 분리 실험"></iframe>
     </div>
 
@@ -3434,8 +3432,7 @@
   // The joint split experiment (tools/joint_split/page.html) in a frame, on the avatar set in 편집: the frame says
   // it is ready, then it is sent the selection, and again each time the tab is opened (it rigs anew when it changed).
   // When the rigging fails the box over it says why, with 분리 to try again.
-  // 모아보기 · 조각보기: the same avatar in the representative outfits, in the poses picked / each piece on its own
-  // (the same page)
+  // 모아보기: the same avatar in the representative outfits, in the poses picked (the same page)
   let labReady = false, labView = "joints";
   const labSend = () => {
     const frame = $("lab-frame");

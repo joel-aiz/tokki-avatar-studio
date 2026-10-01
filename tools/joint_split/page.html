@@ -54,8 +54,7 @@
   header .btn { border: 1px solid var(--line); background: #fafafa; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; }
   header .btn:disabled { opacity: .4; cursor: default; }
   #status.err { color: var(--accent); }
-  /* 모아보기: a row per outfit, the body from the shoulders to the feet in each pose, 둥근 조각 next to 스킨.
-     조각보기: a row per outfit, each piece in its own cell (a limb's left and right piece side by side) */
+  /* 모아보기: a row per outfit, the body from the shoulders to the feet in each pose (스킨) */
   .sheet { padding: 16px; }
   .sheet[hidden], main[hidden], header[hidden], .combo[hidden] { display: none; }
   .sheet .note { color: var(--dim); margin: 0 0 8px; min-height: 1.4em; }
@@ -64,9 +63,6 @@
   .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); margin-left: 8px; }  /* not a picked pose */
   .btn:disabled { opacity: .4; cursor: default; }
   .sheet-grid { --cell: 400px; display: grid; grid-template-columns: 120px repeat(var(--cols, 1), var(--cell)); gap: 6px; align-items: center; }
-  .sheet-grid.pieces { --cell: 240px; }  /* its five cells in a row within the studio's width */
-  .sheet-grid .pair { display: flex; gap: 2px; }
-  .sheet-grid .pair .slot { width: calc((var(--cell) - 2px) / 2); }
   /* a cell's pictures: one for all, or one for each way on trial on and off, the one in use shown (showTrial) */
   .sheet-grid .slot svg { display: block; width: 100%; height: 100%; }
   .sheet-grid .slot svg.off { display: none; }
@@ -1573,18 +1569,14 @@ function studioRandom(RAW) {
   };
 }
 
-// ---------------------------------------------------------------- 모아보기 · 조각보기
+// ---------------------------------------------------------------- 모아보기
 // The same avatar (the one shown: in the studio the one in 편집) in the tops and one-pieces that were fixed before
 // and one of each kind (stripes, checks, colored sleeves, puffy sleeves, cloaks...), a row each: whether a way of
-// cutting holds for the outfits at large, not the one on show. Hats, held and special items are left out (they
-// cover the shoulders or change the arms), and the head is not drawn. 생성 makes the list; the two lists use the
-// same packages (an outfit is rigged once).
-// 모아보기: from the shoulders to the feet (the top and the bottom both, the bottom the avatar's own) in the poses
-// picked: any of the registered ones (자세: the built-in and the saved), none picked when the page opens; one with
-// no angle is drawn once (the two ways are the same at rest).
-// 조각보기: the pieces each on its own, where they are at rest, cut as when pulled apart (each end round on its own,
-// the shoulder's disc with the arm and its socket in the torso): the arms' upper and lower pieces, the body, the
-// legs' upper and lower pieces.
+// bending holds for the outfits at large, not the one on show. Hats, held and special items are left out (they
+// cover the shoulders or change the arms), and the head is not drawn. 생성 makes the list.
+// From the shoulders to the feet (the top and the bottom both, the bottom the avatar's own) in the poses
+// picked: any of the registered ones (자세: the built-in and the saved), none picked when the page opens, drawn the
+// skinned way (지금 방식) only.
 const free = (base) => ({ ...base, spitem: null, bditem: null, bddeco: null, headwear: null, headitem: null, backitem: null, emoji: null });
 const SHEET_ITEMS = [
   ["setup017", "코트"], ["top001", "긴팔 단색"], ["top002", "후드"], ["top005", "가로 줄무늬", true],
@@ -1600,82 +1592,19 @@ const sheetSelection = (base, id) => {
 let sheetBase = null;  // the avatar the lists' packages were made for
 const allPoses = () => ({ ...PRESETS, ...savedPoses() });
 
-// ---- 조각보기: what each cell draws, and the box round it
-const PIECES = [  // name, from where to where, limb (the left and the right one in a cell; none: the body), piece
-  ["팔 위", "어깨 – 팔꿈치", "arm", 1], ["팔 아래", "팔꿈치 – 손끝", "arm", 2], ["몸", "", null, 0],
-  ["다리 위", "엉덩이 – 무릎", "leg", 1], ["다리 아래", "무릎 – 발끝", "leg", 2],
-];
-// A limb's piece: its own drawing and the torso's turning with it on that side of the middle joint, and what rides
-// that bone (a glove); a limb left uncut (의상도 자르기 off) is in both its pieces. The body: the rest of what the
-// split cuts (the torso of the body and of the outfits, the sockets), not the hair behind it
-const pieceLevel = (i) => i.level ?? ({ upper: 1, torsoUpper: 1, lower: 2, torsoLower: 2 }[i.kind] || 0);
-const ofLimb = (i) => !!i.limb && i.kind !== "socket" && i.kind !== "cap";
-const pieceOnly = (limb, level) => (i) =>
-  limb ? ofLimb(i) && i.limb === limb && (i.kind === "skin" || pieceLevel(i) === level) : !!i.layer.skinned && !ofLimb(i);
-// the points (the control points too: no smaller than the drawing) of the layers' paths picked, as [x0, y0, x1, y1]
-function pointsBox(pkg, pick) {
-  const b = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const layer of pkg.layers) {
-    if (!layer.opacity || layer.band >= HEAD_BAND) continue;
-    const ox = layer.skinned ? 0 : layer.x, oy = layer.skinned ? 0 : layer.y;
-    for (const p of layer.paths) {
-      const ok = pick(layer, p);
-      if (!ok) continue;
-      for (const s of p.subs) for (const q of s.pts) for (let i = 0; i < 6; i += 2) {
-        const x = q[i] + ox, y = q[i + 1] + oy;
-        if (ok !== true && !ok(x, y)) continue;
-        b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y);
-      }
-    }
-  }
-  return b;
-}
-// a limb's piece at rest, as [x0, y0, x1, y1]: its own points on its side of the middle joint and what rides its
-// bone, its end at the middle joint round (no rounder than the limb is wide); an arm's upper piece has the
-// shoulder's disc too (as far round the joint as the sleeve's outer edge)
-function pieceBox(pkg, k, level) {
-  const j = pkg.joints[k], [ux, uy] = [j.mid[0] - j.root[0], j.mid[1] - j.root[1]], len = Math.hypot(ux, uy);
-  const side = (x, y) => ((x - j.mid[0]) * ux + (y - j.mid[1]) * uy) / len * (level === 1 ? -1 : 1) > -j.radius;
-  let [x0, y0, x1, y1] = pointsBox(pkg, (layer, p) => {
-    if (layer.skinned) return limbOf(p) === k && side;
-    const [limb, lv] = boneLimb(pkg, layer.bone);
-    return limb === k && lv === level;
-  });
-  if (x0 > x1) [x0, y0, x1, y1] = [j.mid[0] - j.radius, j.mid[1] - j.radius, j.mid[0] + j.radius, j.mid[1] + j.radius];
-  if (level === 1 && k.startsWith("arm")) {
-    const r = Math.max(j.root[0] - x0, x1 - j.root[0], j.radius);
-    x0 = j.root[0] - r; x1 = j.root[0] + r; y0 = Math.min(y0, j.root[1] - r);
-  }
-  const half = (x1 - x0) / 2;
-  if (level === 1) y1 = j.mid[1] + half; else y0 = j.mid[1] - half;
-  return [x0, y0, x1, y1];
-}
-// the two sides' boxes at one scale: [x, y, w, h] each, twice as tall as wide, a little room round the piece
-function pairBoxes(pkg, limb, level) {
-  const boxes = ["L", "R"].map((s) => pieceBox(pkg, limb + s, level));
-  const w = Math.max(...boxes.map(([x0, y0, x1, y1]) => Math.max(x1 - x0, (y1 - y0) / 2))) + 12;
-  return boxes.map(([x0, y0, x1, y1]) => [(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w, w, 2 * w]);
-}
-// the body's square: the torso of the body and of the outfits (a coat down to its hem)
-function torsoBox(pkg) {
-  const [x0, y0, x1, y1] = pointsBox(pkg, (layer, p) => !!layer.skinned && !limbOf(p));
-  const w = Math.max(x1 - x0, y1 - y0) + 12;
-  return [(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w / 2, w, w];
-}
-
 const SHEETS = {
   sheet: {
     picks: true, hint: "자세를 고르고 생성을 누르세요.",
     heads(S) {
       const poses = allPoses();
-      S.poses = S.picked.map((n) => [n, unfixed(poses[n]), Object.values(unfixed(poses[n])).some((v) => v)]);
-      return S.poses.flatMap(([name, , both]) => (both ? [`${name}\n둥근 조각`, `${name}\n스킨`] : [name]));
+      S.poses = S.picked.map((n) => [n, unfixed(poses[n])]);
+      return S.poses.map(([name]) => name);
     },
     cells(S) {
-      return S.poses.flatMap(([, pose, both]) => (both ? [true, false] : [true]).map((rigid) => {
+      return S.poses.map(([, pose]) => {
         const slot = sheetSlot(S.grid);
-        return { node: slot, slots: [slot], pose, rigid, moves: both };
-      }));
+        return { node: slot, slots: [slot], pose };
+      });
     },
     // (svgIn(slot, varies): the picture to draw in, or none; varies: the ways on trial change this cell: drawSheetRow)
     draw(row, pkg, svgIn) {
@@ -1683,43 +1612,12 @@ const SHEETS = {
       const J = pkg.joints, top = Math.min(J.armL.root[1], J.armR.root[1]);
       const h = (Math.max(J.legL.end[1], J.legR.end[1]) - top) * 1.3;
       const box = [(J.armL.root[0] + J.armR.root[0]) / 2 - h / 2, top - h * 0.14, h, h];
-      for (const { slots, pose, rigid, moves } of row.cells) {
-        const svg = svgIn(slots[0], rigid && moves);  // (at rest, and skinned, they change nothing)
+      for (const { slots, pose } of row.cells) {
+        const svg = svgIn(slots[0], false);  // (skinned: the ways on trial change nothing)
         if (!svg) continue;
         state.ang = { ...pose };
-        draw(svg, rigid, { viewBox: box });
+        draw(svg, false, { viewBox: box });
         svg.querySelector('[data-group="head"]')?.remove();  // the face and the hair over it hid the shoulders
-      }
-    },
-  },
-  pieces: {
-    hint: "생성을 누르세요.",
-    heads: () => PIECES.map(([name, span]) => (span ? `${name}\n${span}` : name)),
-    cells(S) {
-      return PIECES.map(([, , limb, level]) => {
-        if (!limb) { const slot = sheetSlot(S.grid); return { node: slot, slots: [slot] }; }
-        const pair = S.grid.appendChild(document.createElement("div"));
-        pair.className = "pair";
-        return { node: pair, slots: [sheetSlot(pair), sheetSlot(pair)], limb, level };
-      });
-    },
-    draw(row, pkg, svgIn) {
-      // at rest, the pieces cut as when pulled apart (벌리기) and each left where it is
-      Object.assign(state, { ang: {}, explode: 1e-6 });
-      for (const { slots, limb, level } of row.cells) {
-        const varies = !limb || (limb === "arm" && level === 1);  // the arms' upper pieces, and the body they leave
-        if (!limb) {
-          const svg = svgIn(slots[0], varies);
-          if (!svg) continue;
-          draw(svg, true, { only: pieceOnly(null), viewBox: torsoBox(pkg) });
-          svg.querySelector('[data-group="head"]')?.remove();
-          continue;
-        }
-        const boxes = pairBoxes(pkg, limb, level);
-        slots.forEach((slot, i) => {
-          const svg = svgIn(slot, varies);
-          if (svg) draw(svg, true, { only: pieceOnly(limb + "LR"[i], level), viewBox: boxes[i] });
-        });
       }
     },
   },
@@ -1745,7 +1643,7 @@ for (const [view, S] of Object.entries(SHEETS)) {
   sec.className = "sheet"; sec.hidden = true;
   sec.innerHTML = `<div class="sheet-picks">` +
     (S.picks ? `<span class="lbl">자세</span><div class="presets" role="group" aria-label="모아 볼 자세"></div>` : "") +
-    `<button class="btn primary">생성</button><span class="lbl">시험 중</span>${trialChecks()}</div>` +
+    `<button class="btn primary">생성</button></div>` +  // (the ways on trial are the round pieces' only: not here)
     `<p class="note"></p><div class="sheet-grid ${view}"></div>`;
   document.getElementById("sheets").appendChild(sec);
   Object.assign(S, { view, el: sec, posesEl: sec.querySelector(".presets"), make: sec.querySelector(".btn.primary"),
