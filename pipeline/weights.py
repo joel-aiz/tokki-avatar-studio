@@ -51,7 +51,7 @@ def chain_weights(anchor_bone, bones, joints, anchor_span=0.25, blend=(0.15, 0.2
 
 
 TORSO, ARM_L, ARM_R, LEG_L, LEG_R, SKIRT = 1, 2, 3, 4, 5, 6  # regions.py
-def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, shoulder_blend=(0.1, 10.0),
+def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.08, shoulder_blend=(0.1, 10.0),
                    armpit_tube=(0.08, 4.0), legs=None, knee_blend=0.02, hip_blend=0.15, split_x=None,
                    skirt_waist=(-0.15, 0.08)):
     """Weights from a region label map (torso / arm_L / arm_R) instead of distance.
@@ -74,7 +74,7 @@ def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, sho
     """
     H, W = label_map.shape
 
-    def fn(pts, allow_arms=True, region=None):
+    def fn(pts, allow_arms=True, region=None, tube=True):
         n = len(pts)
         out = {root: np.ones(n)}
         if not allow_arms:
@@ -102,7 +102,7 @@ def region_weights(label_map, arms, armpit_y, root="root", elbow_blend=0.02, sho
             # only above the armpit: below it the row-run labels are reliable, and the
             # shirt's side seam (inside the tube's reach) must stay on the torso
             in_tube = ((t >= armpit_tube[0]) & (lateral <= arm["radius"] + armpit_tube[1])
-                       & (pts[:, 1] < armpit_y) & (region is None))
+                       & (pts[:, 1] < armpit_y) & (region is None) & tube)
             on_arm = (labels == label) | (in_tube & (labels == TORSO))
             w_fore = smoothstep(elbow_t - elbow_blend, elbow_t + elbow_blend, t)
             w_arm = smoothstep(-shoulder_blend[0], shoulder_blend[0], t)

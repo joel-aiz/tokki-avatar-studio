@@ -29,8 +29,9 @@ def pieces(rig, part_name):
 
 
 def rid(region):
-    """A piece's region as a number (0: none, or "vertex": a line whose vertices each go their own way)."""
-    return int(region) if region and region != "vertex" else 0
+    """A piece's region as a number (0: none, or "vertex": a line whose vertices each go their own way, or "web":
+    the web between a sleeve and the torso, likewise)."""
+    return int(region) if region and region.isdigit() else 0
 
 
 def weights_of(rig, part_name):

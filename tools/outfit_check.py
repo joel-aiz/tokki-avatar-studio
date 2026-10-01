@@ -100,7 +100,7 @@ def pieces_found(rig, slot, names, spread, labels):
             pts = np.concatenate([bezier_points(b)[:, 0] for b in path["subpaths"]]) + [part["x"], part["y"]]
             box = (*pts.min(axis=0), *pts.max(axis=0))
             region = attrs.get("data-region")
-            region = int(region) if region and region != "vertex" else 0
+            region = int(region) if region and region.isdigit() else 0  # ("vertex", "web": each point its own)
             if attrs.get("data-cut") == "piece" and path.get("fill") is not None:
                 widths = [o for o in _widths(path, (part["x"], part["y"]), near_arm) if o[0] > VISIBLE]
                 thin = [(a, near) for a, w, near in widths if w < splitting.SLIVER_WIDTH * radius]

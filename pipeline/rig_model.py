@@ -186,6 +186,8 @@ class Skin:
         region = (attrs or {}).get("data-region")
         if region == "vertex":  # a line running across regions: each vertex by its own region
             return {}
+        if region == "web":  # a web between a sleeve and the torso (splitting._webs): each vertex by the region it
+            return {"tube": False}  # lies in, as labeled: its torso side, by the arm, is not taken for the arm's
         if region:
             return {"region": int(region)}
         return self.path_context(path_pts) if self.path_context else {}

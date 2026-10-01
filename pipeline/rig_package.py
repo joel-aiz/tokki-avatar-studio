@@ -57,6 +57,7 @@ def _svg_paths(part):
                     "strokeOpacity": p["stroke_opacity"], "strokeWidth": p["stroke_width"],
                     "lineCap": p["attrs"].get("stroke-linecap", "butt"), "lineJoin": p["attrs"].get("stroke-linejoin", "miter"),
                     "opacity": p["opacity"], "evenodd": p["fill_rule"] == "evenodd", "colorId": p["attrs"].get("data-color"),
+                    "web": p["attrs"].get("data-cut") == "web",  # (the web between a sleeve and the torso: splitting._webs)
                     "subs": [{"closed": b["closed"], "pts": _pts(bezier_points(b))} for b in p["subpaths"]],
                     "_raw": p})
     return out

@@ -240,7 +240,7 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
         for n in names:
             out = Path(out_dir) / "regions" / f"{n}.svg"
             splitting.split_svg(parts[n], geo, arm_polys, legs, out, dividers,
-                                skirts=slot not in regions.ALWAYS_LEGS, gloves=gloves)
+                                skirts=slot not in regions.ALWAYS_LEGS, gloves=gloves, webs=slot != "base")
             parts[n]["svg"] = str(out.relative_to(ROOT)) if out.is_relative_to(ROOT) else str(out)
             skins[n] = skin
         if slot == "base":
@@ -315,6 +315,9 @@ def clipped_copy(tree, part, clip, arm_pieces, whole_arm, sleeve=None):
     for parent in list(root.iter()):
         for el in list(parent):
             if not el.tag.endswith("path"):
+                continue
+            if el.get("data-cut") == "web":  # the web under the sleeve and the torso (splitting._webs): not a piece
+                parent.remove(el)            # of the arm's, and in front of the body it would show
                 continue
             arm = el.get("data-region") == str(regions.ARM_R)
             if (arm and not arm_pieces) or (not arm and (not filled(el, root) or not whole_arm)):
