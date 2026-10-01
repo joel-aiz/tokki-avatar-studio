@@ -644,9 +644,9 @@ WORN_ON = 0.5     # share of a thing lying there that makes it worn, not held
 
 def left_held_items(parts, masks, skins, geo, bones, held):
     """The parts of the items held in the screen-left hand alone (a wand, a balloon's string: riding the left forearm,
-    covering little of the hand, HELD_COVER): they stay as the arms move (held_items leaves them), and have no copy
-    in front of the body: copied whole like a glove, a balloon came over the body and the face the moment the left
-    arm's copies showed."""
+    covering little of the hand, HELD_COVER): they go while the left arm gestures (motions.HELD_L, as the right
+    hand's do: held_items), and have no copy in front of the body: copied whole like a glove, a balloon came over
+    the body and the face the moment the left arm's copies showed."""
     parent = {b.name: b.parent for b in bones}
 
     def on_left(bone):
@@ -1086,6 +1086,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     for p in ordered:  # (drawn over the left arm's copies, as over the arm at rest: catalog_rig.item_rig)
         if p["name"] in left_held:
             p["heldLeft"] = True
+    from motions import HELD_L
+    held = {**held, **{n: HELD_L for n in left_held}}  # gone while the left arm gestures (motions.with_held)
     drawn_eyes = "eye" in parts  # eye whites drawn; else pupils only (인상 3)
     if drawn_eyes or "eye_pupil" in parts:
         pupil = parts.get("eye_pupil")

@@ -273,12 +273,13 @@ def test_a_part_over_the_arm_at_rest_stays_over_it_at_rest(item_rigs):
 
 
 @pytest.mark.parametrize("item, track", [("item013", "held_LR"), ("item021", "held_R"), ("Item031", "held_R"),
-                                         ("Item032", "held_LR"), ("item019", None), ("item002", None), ("item005", None)])
+                                         ("Item032", "held_LR"), ("item019", None), ("item002", None), ("item005", "held_L"),
+                                         ("item023", "held_L")])
 def test_what_the_hand_holds_goes_while_the_hands_gesture(item_rigs, item, track):
     """An item held in the screen-right hand (covering little of it: a barbell, a bat, a hugged doll, a honey
     dipper) goes, all of it, while the hands gesture and is back at rest (carried to the chin a bat crossed the
-    face, a doll tore apart); held in both hands it goes while either arm moves. A glove (covering the hand) and an
-    item in the other hand only stay."""
+    face, a doll tore apart); held in both hands it goes while either arm moves; held in the screen-left hand alone
+    (a wand) while the left arm moves, not while the right one does. A glove (covering the hand) stays."""
     import motions as motion_defs
     _, rig, _, owned = item_rigs("bddeco", item)
     mine = [p["name"] for p in rig.parts if p["name"] in owned and not p.get("armFront")]
@@ -286,6 +287,12 @@ def test_what_the_hand_holds_goes_while_the_hands_gesture(item_rigs, item, track
     if track:
         assert not [p for p in rig.parts if p.get("armFront") and p["name"].split("~")[0] in mine]  # no copies
         think, wave, idle = motion_defs.think(), motion_defs.wave(), motion_defs.idle()
+        if track == motion_defs.HELD_L:  # the left arm's motions; the right arm's leave it
+            assert track not in think.opacity and track not in wave.opacity
+            for m in (motion_defs.celebrate(), motion_defs.hop()):
+                seen = [float(m.opacity[track].value(f)) for f in range(m.frames + 1)]
+                assert seen[0] == seen[-1] == 100 and min(seen) == 0
+            return
         for m in (think, wave):
             seen = [float(m.opacity[track].value(f)) for f in range(m.frames + 1)]
             assert seen[0] == seen[-1] == 100 and min(seen) == 0

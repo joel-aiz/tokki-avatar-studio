@@ -1,4 +1,5 @@
 """Motion definitions in terms of bone names only (no output format here)."""
+import joint_rules
 import math
 
 import numpy as np
@@ -138,7 +139,9 @@ def pitch(m, track):
 # feet) to the head's (the chin), the same on every avatar (the base body and face: auto_rig)
 HEAD_BREATH = 0.2
 BODY_TO_HEAD = 256.0
-BREATH_ARMS = (2.5, 2.0)   # degrees the upper arms and the forearms swing out at a breath of BREATH_REF
+# degrees the upper arms and the forearms swing out at a breath of BREATH_REF (the upper arm's: all a shoulder
+# turns, joint_rules.SHOULDER_SWAY)
+BREATH_ARMS = (joint_rules.SHOULDER_SWAY, 2.0)
 BREATH_REF = 1.5           # % (motions.idle's breath)
 
 
@@ -1948,6 +1951,7 @@ def celebrate(fps=30, frames=90):
 
 
 HELD_R, HELD_LR = "held_R", "held_LR"  # auto_rig.held_items: what the hands hold, away while they move
+HELD_L = "held_L"  # auto_rig.left_held_items: what the screen-left hand alone holds, away while that arm moves
 HELD_FADE = 4        # frames the held item takes to go (as the arm starts) and come back (as it settles)
 HELD_GESTURE = 10.0  # degrees an arm bone must turn for the motion to be a gesture of the hands (the idle sway,
                      # 2.5, is not: the held items stayed)
@@ -1966,9 +1970,10 @@ def _moving(m, sides):
 def with_held(m):
     """The motion with the held items' tracks: an item held in the screen-right hand (a bat, a hugged doll: HELD_R)
     or in both (a barbell: HELD_LR) goes while those arms move and is back when they are at rest, fading over
-    HELD_FADE frames (it rode the hand across the face to the chin, or tore apart between the hands). Every motion
-    has them, so a new motion follows the rule by itself."""
-    for track, sides in ((HELD_R, "R"), (HELD_LR, "LR")):
+    HELD_FADE frames (it rode the hand across the face to the chin, or tore apart between the hands); one held in
+    the screen-left hand alone (a wand, a balloon: HELD_L) while the left arm moves. Every motion has them, so a
+    new motion follows the rule by itself."""
+    for track, sides in ((HELD_R, "R"), (HELD_LR, "LR"), (HELD_L, "L")):
         span = _moving(m, sides)
         if span is None:
             continue
@@ -1986,8 +1991,8 @@ def with_held(m):
 
 
 def _held(make):
-    def made(*args, **kwargs):
-        return with_held(make(*args, **kwargs))
+    def made(*args, **kwargs):  # (within the joints' rules first: joint_rules.conform)
+        return with_held(joint_rules.conform(make(*args, **kwargs)))
     made.__name__, made.__doc__ = make.__name__, make.__doc__
     return made
 

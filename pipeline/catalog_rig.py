@@ -66,7 +66,7 @@ RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged"
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2
-FORMAT = 48  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart; 23: the copy's forearm drawn over its upper arm; 24: the copies under hats and glasses, forearms over all upper arms, covers kept at rest; long gloves, sleeve bands and underlays cut anew; 25: a held item's copy over the rest-only pieces; 26: what the hand holds goes while the hands gesture; 27: spitem003 cut into a body and paws and legs of its own (special_limbs); 28: its paws cut along the drawn side, turning round the middle of their root; 29-30: (a straight sleeve, dropped); 31: back to 28; 32: what is on the face rides a features bone, the nose, the ears and the back hair bones of their own (a turning head); 33: a back item bends as a tail only when it is one (tailsway), the rest one piece on root; 34: faces get the big sweat drop of sorry (sorry_drop); 35: the ear drawn into the face outline is a part of its own (earR), no ear morphs; 36: faces get the heart of thanks over the hand (thanks_heart); 37: faces get the wink's star (wink_star) and the heartbeat rings on the chest (beat_a, beat_b); 38: one soft heartbeat glow for the rings (heartbeat); 39: the glow a heart, bigger; 40: clearer; 41: what the hand holds over the arm's copies (no flicker as it fades); 42: faces get the heart of thanks where the heart beats too (thanks_heart_chest: a special item's); 43: faces get a straight-lidded look (lids "flat", no arch) and a straight mouth (mouth "flat"), and a thought bubble with "..." (thought, thought_dot1-3), for unamused; 44: faces get the light bulb of realize (bulb, bulb_rays); 45: faces get three twinkles by the head (twinkle_a-c: the 리깅 tab's 반짝반짝); 46: outfits get a web between each sleeve and the torso and a lining down a sleeve narrower than the arm (splitting._webs), the seams eased (regions._eased); 47: a thread along an arm's seam goes to the side it belongs to (splitting._threads); 48: copies of the screen-left arm drawn in front too, under the right's (auto_rig.arm_front_copies side "L"); the line between the legs whole with the right leg (splitting.DIVIDER_LEG); an animal suit and the body under it made with the suit's version of each motion, its arms still (TYPE_FRAGMENTS)
+FORMAT = 49  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart; 23: the copy's forearm drawn over its upper arm; 24: the copies under hats and glasses, forearms over all upper arms, covers kept at rest; long gloves, sleeve bands and underlays cut anew; 25: a held item's copy over the rest-only pieces; 26: what the hand holds goes while the hands gesture; 27: spitem003 cut into a body and paws and legs of its own (special_limbs); 28: its paws cut along the drawn side, turning round the middle of their root; 29-30: (a straight sleeve, dropped); 31: back to 28; 32: what is on the face rides a features bone, the nose, the ears and the back hair bones of their own (a turning head); 33: a back item bends as a tail only when it is one (tailsway), the rest one piece on root; 34: faces get the big sweat drop of sorry (sorry_drop); 35: the ear drawn into the face outline is a part of its own (earR), no ear morphs; 36: faces get the heart of thanks over the hand (thanks_heart); 37: faces get the wink's star (wink_star) and the heartbeat rings on the chest (beat_a, beat_b); 38: one soft heartbeat glow for the rings (heartbeat); 39: the glow a heart, bigger; 40: clearer; 41: what the hand holds over the arm's copies (no flicker as it fades); 42: faces get the heart of thanks where the heart beats too (thanks_heart_chest: a special item's); 43: faces get a straight-lidded look (lids "flat", no arch) and a straight mouth (mouth "flat"), and a thought bubble with "..." (thought, thought_dot1-3), for unamused; 44: faces get the light bulb of realize (bulb, bulb_rays); 45: faces get three twinkles by the head (twinkle_a-c: the 리깅 tab's 반짝반짝); 46: outfits get a web between each sleeve and the torso and a lining down a sleeve narrower than the arm (splitting._webs), the seams eased (regions._eased); 47: a thread along an arm's seam goes to the side it belongs to (splitting._threads); 48: copies of the screen-left arm drawn in front too, under the right's (auto_rig.arm_front_copies side "L"); the line between the legs whole with the right leg (splitting.DIVIDER_LEG); an animal suit and the body under it made with the suit's version of each motion, its arms still (TYPE_FRAGMENTS); 49: what the screen-left hand alone holds goes while that arm moves (held_L), and an item's entry names the tracks of what a hand holds ("held": is_live)
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 # faces the effects are fitted to (인상 1-4): a face with lids and brows drawn in (002, 004) moves them too;
 # a face drawn with pupils only (003) gets its effects around eyes that are not drawn
@@ -105,7 +105,7 @@ ARM_FRONT_STEPS = (25, 25, 200, 1000)
 AT_REST = (ARM_FRONT_COVER, ARM_FRONT_EDGE)
 # what the hand holds (auto_rig.held_items) in front of the body (its front layer, front_bddeco 430 / front_bditem 405,
 # not its back one behind the body): over the arm's copies, at the held tier
-HELD_TRACKS = (motion_defs.HELD_R, motion_defs.HELD_LR)
+HELD_TRACKS = (motion_defs.HELD_R, motion_defs.HELD_LR, motion_defs.HELD_L)
 HELD_OVER_ARM_FROM = 400
 
 
@@ -355,9 +355,9 @@ def item_rig(catalog, slot, item, head_box):
             owned[name] = (owned[name][0], arm_front_band(owned[name][1], 3 if name in held else
                                                           2 if name.endswith(AT_REST) else
                                                           1 if ARM_FRONT_FORE in name else 0, arm_front_side(name)))
-        elif name in held_left and owned[name][1] >= HELD_OVER_ARM_FROM and os.environ.get("AVATAR_LEFT_HELD_FLAT") != "1":
-            # what the screen-left hand alone holds (it stays as the arms move: auto_rig.left_held_items): over the
-            # left arm's copies, as it is over the arm at rest (the copies showing, the hand came over a wand's handle)
+        elif name in held_left and owned[name][1] >= HELD_OVER_ARM_FROM:
+            # what the screen-left hand alone holds (auto_rig.left_held_items): over the left arm's copies, as it is
+            # over the arm at rest (the copies showing while it fades, the hand came over a wand's handle)
             owned[name] = (owned[name][0], arm_front_band(owned[name][1], 3, "L"))
         elif rig.opacity_alias.get(name) in HELD_TRACKS and owned[name][1] >= HELD_OVER_ARM_FROM:
             # what the hand holds, in front of the body: over the arm's copies too, as it is over the arm at rest. It
@@ -401,7 +401,8 @@ def rig_item(catalog, slot, item, need_static, motions, head_box):
         own[motion.name] = bake(motion_types.variant(motion, SUIT) if suit else motion, motion.name)
         for t in TYPE_FRAGMENTS.get((slot, item), ()):
             types.setdefault(motion.name, {})[t] = bake(motion_types.variant(motion, t), f"{motion.name}@{t}")
-    return notes, roles, covers, own, types
+    held = sorted({rig.opacity_alias.get(n) for n in owned} & set(HELD_TRACKS))  # (what a hand holds: is_live)
+    return notes, roles, covers, own, types, held
 
 
 def generate(items, motion_names=None, force=False, progress=None, catalog=None):
@@ -448,13 +449,15 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
         try:
             if slot == FACE_SLOT and not item.startswith(SUPPORTED_FACE_PREFIXES):
                 raise ValueError("only faceexpression001-* to 004-* faces are supported for now")
-            notes, roles, covers, own, types = rig_item(catalog, slot, item, need_static,
-                                                        [motions[m] for m in stale], head_box)
+            notes, roles, covers, own, types, held = rig_item(catalog, slot, item, need_static,
+                                                              [motions[m] for m in stale], head_box)
             done = {} if need_static else dict(prev.get("motions", {}))  # a new static fragment: old ones are void
             done.update({m: {"at": now, "own": own[m], "motionHash": wanted_hash(manifest, key, m),
                              **({"types": types[m]} if m in types else {})} for m in stale})
             entry = {"static": now if need_static else prev["static"], "motions": dict(sorted(done.items())),
                      "notes": notes, "roles": roles}
+            if held:
+                entry["held"] = held
             if slot == EYE_COVER_SLOT:
                 entry["coversEyes"] = covers if need_static else prev.get("coversEyes", False)
             manifest["items"][key] = entry
@@ -601,10 +604,13 @@ LIMB_SLOTS = ("top", "bottom", "setup", "shoes", "socks")
 LEG_BONES = ("thigh_L", "thigh_R", "shin_L", "shin_R")
 
 
-def is_live(entry, src, legs=False):
+def is_live(entry, src, legs=False, tracks=()):
     """Is the item rigged for a live motion? One a stored motion moved (LIVE_REFERENCE); with `legs` (the motion turns
-    a leg), any item of the limbs' slots too."""
-    return any(entry.get("motions", {}).get(m, {}).get("own") for m in LIVE_REFERENCE) or (legs and src[0] in LIMB_SLOTS)
+    a leg), any item of the limbs' slots too; and what a hand holds (the entry's "held": its tracks, HELD_TRACKS) when
+    the motion has one of them (`tracks`: its opacity tracks). A wand in the left hand, made with the talk and the
+    think alone (neither moves that arm), was not rigged live and stayed while the left arm moved in the 리깅 tab."""
+    return any(entry.get("motions", {}).get(m, {}).get("own") for m in LIVE_REFERENCE) or \
+        (legs and src[0] in LIMB_SLOTS) or any(t in tracks for t in entry.get("held") or ())
 
 
 def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade=True):
@@ -619,7 +625,7 @@ def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade
         if not static_path(*src).exists():
             return None
         static = json.loads(static_path(*src).read_text())
-        if not is_live(entry, src, legs):
+        if not is_live(entry, src, legs, motion.opacity):
             return static, None
         if src not in rigs:
             rigs[src] = item_rig(catalog, *src, head_box)

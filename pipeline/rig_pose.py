@@ -288,7 +288,9 @@ def pose_motion(req, arm_geometry=None):
                 m.morphs.setdefault(part, {})[target] = Track(
                     [(f, float(track.value(at(c, f)))) for f in range(max(frames, 1) + 1)])
     m.face_span = (0, frames)
-    return motion_defs.with_held(m)  # what the hand holds goes while the arms move (motions.with_held)
+    # within the joints' rules (a gesture's tracks added to the pose's), and what the hand holds goes while the arms
+    # move (motions.with_held)
+    return motion_defs.with_held(joint_rules.conform(m))
 
 
 def _fullest(m, name, parts, morphed):

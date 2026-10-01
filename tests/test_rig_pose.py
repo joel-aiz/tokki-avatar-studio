@@ -161,3 +161,39 @@ def test_the_options_name_what_it_offers():
     assert {"lid_flat", "mouth_flat", "gaze_x"} <= {c["name"] for c in o["channels"]}
     assert {"thought", "bulb", "sorry_drop"} <= set(o["marks"]) and "heart_eyes" in o["effects"]
     assert "unamused" in o["feelings"] and "neutral" not in o["feelings"]
+
+
+def test_every_motion_keeps_the_joints_rules():
+    """The shoulders stay put but for a breath's sway, the elbows, the hips and the knees turn within their ranges
+    (joint_rules): every motion goes through joint_rules.conform, so one that asks for more is brought within them
+    (the celebration's upper arms, 4 degrees out, to the sway)."""
+    for make in motions.ALL:
+        m = make()
+        for bone, bm in m.bones.items():
+            lim = joint_rules.limit(bone)
+            if lim is None or bm.rotate is None:
+                continue
+            turned = [float(bm.rotate.value(f)) for f in range(m.frames + 1)]
+            assert lim[0] - 0.01 <= min(turned) and max(turned) <= lim[1] + 0.01, (m.name, bone, min(turned), max(turned))
+    assert joint_rules.limit("root") is None and joint_rules.limit("upperarm_L") == (-2.5, 2.5)
+    still = motions.think()
+    assert joint_rules.conform(still) is still  # within the rules already: the motion itself
+    assert motions.BREATH_ARMS[0] == joint_rules.SHOULDER_SWAY
+    over = rig_pose.pose_motion(rig_pose.clean({"gesture": "celebrate", "mode": "play"}), ARM)
+    assert max(abs(float(over.bones["upperarm_L"].rotate.value(f))) for f in range(over.frames + 1)) <= 2.5 + 0.01
+
+
+def test_what_a_hand_holds_is_rigged_live_whatever_its_stored_motions():
+    """A wand in the screen-left hand made with the talk and the think alone (neither moves that arm, so it has no
+    layers of its own in them) was drawn from its stored still picture, and stayed while the left arm moved in the
+    리깅 tab. Its store entry names the tracks of what a hand holds ("held"): rigged live for a motion that has one."""
+    import catalog_rig
+    entry = {"motions": {"talk": {"own": False}, "think": {"own": False}}, "held": [motions.HELD_L]}
+    src = ("bddeco", "item005")
+    assert not catalog_rig.is_live(entry, src)
+    assert catalog_rig.is_live(entry, src, tracks=make(arms={"L": [0, -90]}).opacity)
+    assert not catalog_rig.is_live(entry, src, tracks=make(arms={"R": [0, 150]}).opacity)  # the right arm's leaves it
+    assert not catalog_rig.is_live({"motions": {}}, ("hair", "hair001"), legs=True, tracks=catalog_rig.HELD_TRACKS)
+    assert catalog_rig.is_live({"motions": {}}, ("shoes", "shoes001"), legs=True)  # what goes with a leg
+    left = make(arms={"L": [0, -90]})
+    assert float(left.opacity[motions.HELD_L].value(rig_pose.IN + 10)) == 0 and motions.HELD_R not in left.opacity

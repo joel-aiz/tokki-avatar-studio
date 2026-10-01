@@ -99,7 +99,8 @@
 트랙 `arm_front_L`·`arm_front_line_L`·`arm_front_edge_L`)도 똑같이 만든다. 앞뒤는 관절 규칙(`pipeline/joint_rules.py`의 `ORDER`:
 몸 < 다리 < 왼팔 < 오른팔)을 따른다: 같은 단(위팔·아래팔·쉬는 자세용·든 것)에서 왼팔 사본이 오른팔 사본 바로 아래
 (`catalog_rig.ARM_FRONT_LEFT_UNDER`), 아래팔은 어느 팔이든 모든 위팔 위다. 팔꿈치를 몸 앞으로 접는 방향은 오른팔이 +, 왼팔이 −다
-(`joint_rules.fold`). 왼손에만 든 아이템은 사라지지 않고 왼팔 사본에 실려 함께 온다.
+(`joint_rules.fold`). 왼손에만 든 아이템(요술봉·풍선)은 왼팔이 움직이는 동안 사라진다(`motions.HELD_L`, `auto_rig.left_held_items`:
+오른손 아이템과 같은 방식). 왼팔 사본에는 싣지 않고, 사라지는 4프레임 동안 사본 위에 그려진다.
 
 | 사본 | 트랙 | 무엇 | 층(스튜디오 띠) |
 |---|---|---|---|

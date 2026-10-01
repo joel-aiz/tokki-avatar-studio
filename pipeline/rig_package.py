@@ -272,7 +272,8 @@ def build(catalog, selection, head_box, rigs, manifest=None):
         if not entry or not catalog_rig.static_path(*src).exists():
             missing.append(f"{slot}/{item}")
             continue
-        live = catalog_rig.is_live(entry, src, legs=True)  # (the engine turns the legs: what goes with them too)
+        # (the engine turns the legs and the arms: what goes with a leg, and what a hand holds, too)
+        live = catalog_rig.is_live(entry, src, legs=True, tracks=catalog_rig.HELD_TRACKS)
         if live:
             if src not in rigs:
                 rigs[src] = catalog_rig.item_rig(catalog, *src, head_box)
@@ -322,7 +323,7 @@ def build(catalog, selection, head_box, rigs, manifest=None):
             "roles": role_rgb, "arms": arms, "missing": missing,
             "joints": joint_rules.options(), "legLimits": leg_limit or None,  # (the avatar's own, under a skirt)
             "motionType": motion_types.type_of_selection(catalog, selection)[0],  # not "human": the arms stay put
-            "held": {"R": motion_defs.HELD_R, "LR": motion_defs.HELD_LR}, "armFront": {
+            "held": {"R": motion_defs.HELD_R, "LR": motion_defs.HELD_LR, "L": motion_defs.HELD_L}, "armFront": {
                 "copies": motion_defs.ARM_FRONT_TRACK, "line": motion_defs.ARM_FRONT_LINE_TRACK,
                 "edge": motion_defs.ARM_FRONT_EDGE_TRACK,  # (the screen-right arm's, as before; per side:)
                 **{side: {"copies": t[0], "line": t[1], "edge": t[2]} for side, t in motion_defs.ARM_FRONT_TRACKS.items()}},

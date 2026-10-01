@@ -68,6 +68,34 @@ def clean_leg(side, thigh, shin, limits=None):
     return clamp(thigh, lo, hi), clamp(shin, -k, k)
 
 
+def limit(bone):
+    """(lo, hi) degrees a limb's bone may turn (None for any other bone): the shoulder its sway, the elbow, the hip
+    and the knee their ranges."""
+    kind, _, side = bone.rpartition("_")
+    if side not in ("L", "R"):
+        return None
+    return {"upperarm": (-SHOULDER_SWAY, SHOULDER_SWAY), "forearm": ELBOW[side], "thigh": hip(side),
+            "shin": knee(side)}.get(kind)
+
+
+def conform(motion):
+    """The motion with its limbs' turns within the rules (limit): a key past a joint's range is brought to its end.
+    Every motion goes through it (motions.ALL, the acting's, a pose of the 리깅 tab), so a new one keeps the rules by
+    itself; the motion itself when it is within them already."""
+    import dataclasses
+
+    from rig_model import Track
+    bones = {}
+    for name, bm in motion.bones.items():
+        lim = limit(name)
+        if lim is None or bm.rotate is None:
+            continue
+        keys = [(f, min(max(float(v), lim[0]), lim[1])) for f, v in bm.rotate.keys]
+        if any(abs(k[1] - float(v)) > 1e-9 for k, (_, v) in zip(keys, bm.rotate.keys)):
+            bones[name] = dataclasses.replace(bm, rotate=Track(keys, list(bm.rotate.eases)))
+    return dataclasses.replace(motion, bones={**motion.bones, **bones}) if bones else motion
+
+
 def options():
     """The rules as the pages take them (the 리깅 tab, the 실험실)."""
     return {"shoulderSway": SHOULDER_SWAY, "elbow": ELBOW, "hip": {s: hip(s) for s in "LR"},

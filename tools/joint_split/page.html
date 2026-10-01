@@ -99,6 +99,7 @@
     <div class="caps" style="margin-top:6px">
       <label><input type="checkbox" id="link-arm"> 양팔 대칭으로 함께</label>
       <label><input type="checkbox" id="link-leg"> 양다리 대칭으로 함께</label>
+      <label title="pipeline/joint_rules.py의 범위(팔꿈치·엉덩이·무릎, 치마 밑 다리 한계)까지만 돌립니다. 끄면 ±170°까지 자유롭게 돌려 봅니다"><input type="checkbox" id="rule-range" checked> 관절 규칙 범위로 제한</label>
       <button class="btn" id="ang-reset">모두 0°</button>
     </div>
   </div>
@@ -563,9 +564,27 @@ let activePose = "쉬는 자세";
 const showAngles = () => {
   for (const [b, { range, num }] of Object.entries(angInputs)) { range.value = state.ang[b] || 0; num.value = state.ang[b] || 0; }
 };
+// the joint's range by the rules (pipeline/joint_rules.py, in the package: the elbows, the hips, the knees; under a
+// skirt the avatar's own leg limits), or the page's free range with 관절 규칙 범위로 제한 off
+const ruled = () => document.getElementById("rule-range").checked;
+function ruleRange(b) {
+  const pkg = PKGS[state.set], j = pkg?.joints, [kind, side] = b.split("_");
+  if (!ruled() || !j) return [-ANG_MAX, ANG_MAX];
+  if (kind === "forearm") return j.elbow[side];
+  const lim = pkg.legLimits || {};
+  if (kind === "thigh") {
+    const [lo, hi] = j.hip[side], out = lim.hipOut ?? Infinity, inn = lim.hipIn ?? Infinity;
+    return side === "L" ? [Math.max(lo, -inn), Math.min(hi, out)] : [Math.max(lo, -out), Math.min(hi, inn)];
+  }
+  if (kind === "shin") { const k = Math.min(j.knee[side][1], lim.knee ?? Infinity); return [-k, k]; }
+  return [-ANG_MAX, ANG_MAX];
+}
+const withinRules = (ang) => Object.fromEntries(Object.entries(ang).map(([b, v]) => {
+  const [lo, hi] = ruleRange(b); return [b, Math.max(lo, Math.min(hi, v))]; }));
 const setAngle = (b, v) => {
   if (FIXED.has(b)) return;
-  v = Math.max(-ANG_MAX, Math.min(ANG_MAX, Math.round((+v || 0) * 2) / 2));
+  const [lo, hi] = ruleRange(b);
+  v = Math.max(lo, Math.min(hi, Math.round((+v || 0) * 2) / 2));
   state.ang[b] = v;
   if (state.link[isArm(b) ? "arm" : "leg"]) state.ang[MIRROR[b]] = -v;
   showAngles(); render();
@@ -598,6 +617,7 @@ for (const k of ["arm", "leg"]) {
   i.onchange = () => { state.link[k] = i.checked; };
 }
 document.getElementById("ang-reset").onclick = () => { state.ang = {}; showAngles(); render(); };
+document.getElementById("rule-range").onchange = () => { state.ang = withinRules(state.ang); showAngles(); render(); };
 
 // ---- poses: the built-in ones, and the ones saved here (over a built-in one of the same name)
 const pre = document.getElementById("presets"), poseSave = document.getElementById("pose-save");  // + after the poses
@@ -609,7 +629,7 @@ const drawPoses = () => {
     const b = document.createElement("button");
     b.className = "btn" + (name === activePose ? " on" : "");
     b.textContent = name;
-    b.onclick = () => { activePose = name; state.ang = unfixed(pose); showAngles(); drawPoses(); render(); };
+    b.onclick = () => { activePose = name; state.ang = withinRules(unfixed(pose)); showAngles(); drawPoses(); render(); };
     if (fixedOnly(pose)) { b.disabled = true; b.title = "어깨만 움직이는 자세입니다 (어깨 고정)"; }
     if (name in saved) {
       const x = document.createElement("span"); x.className = "x"; x.textContent = "×";

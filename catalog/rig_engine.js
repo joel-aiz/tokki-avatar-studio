@@ -178,6 +178,7 @@
       const gone = (side) => Math.max(...side.map((s) => Math.max(Math.abs(pose.arms[s][0]), Math.abs(pose.arms[s][1]))));
       c.opacity[this.pkg.held.R] = 100 * clamp(1 - gone(["R"]) / 10, 0, 1);
       c.opacity[this.pkg.held.LR] = 100 * clamp(1 - gone(["L", "R"]) / 10, 0, 1);
+      if (this.pkg.held.L) c.opacity[this.pkg.held.L] = 100 * clamp(1 - gone(["L"]) / 10, 0, 1);  // (the left hand's alone)
       void moving;
       // the heart past the fingertips (drawn there as the thanks lays the hand: moved to where it is past them now,
       // the way the forearm points: rig_pose.heart_at)
