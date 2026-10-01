@@ -265,11 +265,80 @@ def _cut_rest(shape, exact, under, radii=None, wide=None, plain=None):
                 rebuilt.addPath(list(torso.contours)[k])
             rebuilt.fillType = torso.fillType
             torso = rebuilt
+    if radii:
+        torso, limbs = _threads(torso, limbs, wide, radii)
     pieces = [(label, p) for label, p in [(regions.TORSO, torso)] + list(limbs.items()) if not _empty(p)]
     whole = [label for label, p in pieces if label != regions.TORSO and
              _empty(pathops.op(shape, p, pathops.PathOp.XOR))] or \
         [label for label, p in pieces if _empty(pathops.op(shape, p, pathops.PathOp.XOR))]
     return [(whole[0], shape)] if whole else pieces
+
+
+THREAD_WIDTH = 2.5   # px: a spit of a piece thinner than this along the seam is a thread (_threads)
+THREAD_LENGTH = 4.0  # px it is long at least, and
+THREAD_AREA = 1.5    # px2 its area (the crumbs rounding leaves at corners are not threads)
+THREAD_ALONG = 0.8   # share of a thread lying by the other side's piece that makes it that side's edge
+
+
+def _spits(piece, width):
+    """[the piece's spits, each a shape]: what an opening of it (by the width) takes off its ends, long enough to be a
+    thread."""
+    r = width / 2
+    rim = pathops.Path()
+    piece.draw(rim.getPen())
+    rim.stroke(2 * r, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+    rim.convertConicsToQuads()
+    core = pathops.op(piece, rim, pathops.PathOp.DIFFERENCE)
+    if _empty(core):
+        return []
+    out, parts = [], len(_outlines(piece))
+    for c in _outlines(pathops.op(piece, _grown(core, r), pathops.PathOp.DIFFERENCE)):
+        x0, y0, x1, y1 = c.bounds
+        # joined to the piece at one end: a waist between two wide parts of it is no thread (taking it cut a puff
+        # sleeve's piece in two: setup011)
+        if max(x1 - x0, y1 - y0) >= THREAD_LENGTH and abs(c.area) >= THREAD_AREA and \
+                len(_outlines(pathops.op(piece, c, pathops.PathOp.DIFFERENCE))) <= parts:
+            out.append(c)
+    return out
+
+
+def _threads(torso, limbs, wide, radii):
+    """(the torso piece, the limbs) with the threads along an arm's seam given to the side they belong to. A thread
+    is a thin spit of a piece (_spits) joined to it at one end, so not a sliver cut off on its own (_cut_rest).
+    - An arm piece's (thin as a sliver, SLIVER_WIDTH), lying along the torso piece (THREAD_ALONG): the body's edge
+      poking past the seam, back to the torso. A robe's side edge by the forearm, joined to its cape sleeve at the
+      elbow, rode the arm as a line under the sleeve (setup018).
+    - The torso piece's, within the arm's reach (wide): the sleeve's inner edge, to the arm. Below the armpit a sleeve
+      hangs beside the body a notch of 0 to 2 px apart, and the seam runs a hair inside the sleeve's edge there: that
+      edge and the overlap under the arm (SEAM_OVERLAP) stayed as a thread down the body's side once the arm lifted
+      (setup033's coat). Where sleeve and body touch, the overlap is no spit and stays."""
+    arms = [label for label in limbs if label in ARMS and label in (wide or {})]
+    if not arms:
+        return torso, limbs
+    try:
+        out, given = torso, dict(limbs)
+        for label in arms:
+            sliver = SLIVER_WIDTH * radii[label]
+            near = _grown(torso, sliver)
+            for c in _spits(limbs[label], sliver):
+                if abs(pathops.op(c, near, pathops.PathOp.INTERSECTION).area) >= THREAD_ALONG * abs(c.area):
+                    out = pathops.op(out, c, pathops.PathOp.UNION)
+                    given[label] = pathops.op(given[label], c, pathops.PathOp.DIFFERENCE)
+        # only to a sleeve the path itself draws there, the thread lying along it: a belly patch poking a hair past
+        # the seam has no sleeve, and its edge given to the arm cut it and took the web off that side (setup037)
+        sleeves = {label: _grown(limbs[label], SEAM_OVERLAP) for label in arms
+                   if any(not _thin(o, SLIVER_WIDTH * radii[label]) for o in _outlines(limbs[label]))}
+        for c in _spits(out, THREAD_WIDTH):
+            for label in sleeves:
+                mine = pathops.op(c, wide[label], pathops.PathOp.INTERSECTION)
+                x0, y0, x1, y1 = mine.bounds
+                if max(x1 - x0, y1 - y0) >= THREAD_LENGTH and abs(mine.area) >= THREAD_AREA and \
+                        abs(pathops.op(mine, sleeves[label], pathops.PathOp.INTERSECTION).area) >= THREAD_ALONG * abs(mine.area):
+                    out = pathops.op(out, mine, pathops.PathOp.DIFFERENCE)
+                    given[label] = pathops.op(given[label], mine, pathops.PathOp.UNION)
+        return out, {label: p for label, p in given.items() if not _empty(p)}
+    except pathops.PathOpsError:  # left as cut
+        return torso, limbs
 
 
 def _is_leg_divider(line, geo):

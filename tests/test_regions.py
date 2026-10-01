@@ -245,6 +245,34 @@ def test_no_sliver_rides_an_arm_and_none_is_left_by_one(item_rigs, slot, item):
                 assert not strays, (item, name, strays)
 
 
+def test_no_thread_is_left_along_a_seam(item_rigs):
+    """A thin spit of a piece along the seam goes to the side it belongs to (splitting._threads). setup033: below the
+    armpit the coat's sleeve hangs a hair from its body, and the sleeve's inner edge stayed on the torso piece as a
+    thread down the side once the arm lifted. setup018: the robe's side edge by the forearm, joined to its cape
+    sleeve, rode the arm as a line under the sleeve."""
+    import splitting
+    _, rig, _, _ = item_rigs("setup", "setup033")
+    geo = rig.geometry
+    for name in outfit_parts(rig, "setup"):
+        part = next(p for p in rig.parts if p["name"] == name)
+        for path in load_svg_paths(catalog_rig.ROOT / part["svg"]):
+            attrs = path["attrs"]
+            if attrs.get("data-cut") != "piece" or rid(attrs.get("data-region")) not in (regions.TORSO, regions.SKIRT):
+                continue
+            shape = splitting._to_pathops(path["d"], attrs.get("fill-rule"), (part["x"], part["y"]))
+            for c in splitting._spits(shape, splitting.THREAD_WIDTH):
+                x0, y0, x1, y1 = c.bounds
+                by_an_arm = any(abs((x0 + x1) / 2 - arm["elbow"][0]) < arm["radius"] for arm in geo["arms"].values())
+                assert not (by_an_arm and geo["armpit_y"] < y0 and y1 < geo["arms"]["R"]["hand"][1] + 5), (name, c.bounds)
+    _, rig, _, _ = item_rigs(*ROBE)
+    hand_y = rig.geometry["arms"]["R"]["hand"][1]
+    for name in outfit_parts(rig, "setup"):
+        for region, attrs, pts in pieces(rig, name):
+            if attrs.get("fill") == "#53B3EE" and attrs.get("data-cut") == "piece" and \
+                    rid(region) in (regions.ARM_L, regions.ARM_R):
+                assert pts[:, 1].max() < hand_y - 20, (name, "the robe's side edge rides the arm")
+
+
 def test_drawn_lines_go_whole(item_rigs):
     """A sleeve's outline drawn along the seam goes with the sleeve in one piece (top034, setup033)."""
     for slot, item in (("top", "top034"), ("setup", "setup033")):
