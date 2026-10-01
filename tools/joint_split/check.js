@@ -29,7 +29,7 @@ const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/M
           const poses = c.poses || [c.pose], out = [];
           for (const [i, pose] of poses.entries()) {
             const args = { rootCover: [c.limb, pose], staticJunk: [c.limb, pose], startGap: [c.limb, pose], skirtSpread: [pose], stayArea: [c.limb, pose], midShape: [c.limb, pose], bendOut: [c.limb, pose], apartTip: [c.limb], underPeek: [c.limb, pose], torsoStill: [pose], rest: [],
-                           order: [pose], ui: [] }[c.check];
+                           order: [pose], ui: [], cutEdge: [c.limb], tangentPast: [c.limb], bareBeside: [c.limb], shoulderStill: [c.limb, pose], handWhole: [c.limb], lowerNotch: [c.limb] }[c.check];
             for (const g of await JC[c.check](...args))
               out.push({ layer: poses.length > 1 ? `${g.layer} @${JSON.stringify(pose)}` : g.layer,
                          value: c.metric ? g[c.metric] : g.value, detail: g.detail });

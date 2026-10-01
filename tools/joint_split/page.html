@@ -42,6 +42,8 @@
   .caps input { margin: 0; }
   .arow button { border: 1px solid var(--line); background: #fafafa; border-radius: 4px; padding: 1px 0; cursor: pointer; font: inherit; }
   .arow input[type=number] { width: 100%; font: inherit; padding: 1px 4px; text-align: right; }
+  .arow.fixed { opacity: .45; }  /* 어깨 고정: its controls are off */
+  .arow button:disabled { cursor: default; }
   .orow { display: grid; grid-template-columns: 1fr 26px 26px; gap: 4px; align-items: center; padding: 3px 6px;
           border: 1px solid var(--line); border-radius: 6px; margin: 3px 0; background: #fafafa; }
   .orow button { border: 1px solid var(--line); background: #fff; border-radius: 4px; cursor: pointer; font: inherit; }
@@ -52,7 +54,8 @@
   header .btn { border: 1px solid var(--line); background: #fafafa; border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; }
   header .btn:disabled { opacity: .4; cursor: default; }
   #status.err { color: var(--accent); }
-  /* 상의·하의 모아 보기: a row per outfit, the part it covers in each pose, 둥근 조각 next to 스킨 */
+  /* 모아보기: a row per outfit, the body from the shoulders to the feet in each pose, 둥근 조각 next to 스킨.
+     조각보기: a row per outfit, each piece in its own cell (a limb's left and right piece side by side) */
   .sheet { padding: 16px; }
   .sheet[hidden], main[hidden], header[hidden], .combo[hidden] { display: none; }
   .sheet .note { color: var(--dim); margin: 0 0 8px; min-height: 1.4em; }
@@ -60,11 +63,17 @@
   .sheet-picks .lbl { color: var(--dim); font-size: 12px; }
   .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); margin-left: 8px; }  /* not a picked pose */
   .btn:disabled { opacity: .4; cursor: default; }
-  .sheet-grid { display: grid; grid-template-columns: 120px repeat(var(--cols, 1), 128px); gap: 6px; align-items: center; }
-  .sheet-grid .ch { font-size: 11px; color: var(--dim); text-align: center; line-height: 1.3; }
+  .sheet-grid { --cell: 400px; display: grid; grid-template-columns: 120px repeat(var(--cols, 1), var(--cell)); gap: 6px; align-items: center; }
+  .sheet-grid.pieces { --cell: 240px; }  /* its five cells in a row within the studio's width */
+  .sheet-grid .pair { display: flex; gap: 2px; }
+  .sheet-grid .pair .slot { width: calc((var(--cell) - 2px) / 2); }
+  /* a cell's pictures: one for all, or one for each way on trial on and off, the one in use shown (showTrial) */
+  .sheet-grid .slot svg { display: block; width: 100%; height: 100%; }
+  .sheet-grid .slot svg.off { display: none; }
+  .sheet-grid .ch { font-size: 11px; color: var(--dim); text-align: center; line-height: 1.3; white-space: pre-line; }
   .sheet-grid .rh { font-size: 12px; line-height: 1.3; }
   .sheet-grid .rh small { display: block; color: var(--dim); font-size: 11px; }
-  .sheet-grid svg, .sheet-grid .cell { display: block; width: 128px; height: 128px; border-radius: 6px; background: var(--line); }
+  .sheet-grid .slot, .sheet-grid .cell { display: block; width: var(--cell); height: var(--cell); border-radius: 6px; background: var(--line); overflow: hidden; }
   .sheet-grid .cell { font-size: 11px; color: var(--accent); padding: 6px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); }
   /* in the studio's 실험실 tab: the studio's own header is over it, and the avatar is the edited one */
   body.embed { background: transparent; }
@@ -98,7 +107,7 @@
       <button data-m="both" class="on">나란히</button><button data-m="rigid">둥근 조각</button><button data-m="skin">지금 방식</button>
     </div>
     <div class="row"><span>벌리기</span><input type="range" id="explode" min="0" max="40" value="0"><output id="explode-o">0</output></div>
-    <div class="row"><span>확대</span><input type="range" id="zoom" min="1" max="4" step="0.25" value="1"><output id="zoom-o">1</output></div>
+    <div class="row"><span>확대</span><input type="range" id="zoom" min="1" max="4" step="0.25" value="2"><output id="zoom-o">2</output></div>
    </section>
    <section>
     <h3>자세</h3>
@@ -112,6 +121,7 @@
     <label class="chk"><input type="checkbox" id="outfit" checked> 의상도 자르기</label>
     <label class="chk"><input type="checkbox" id="rootZone" checked> 어깨는 관절 기준으로 다시 나누기</label>
     <label class="chk" title="옷마다 어깨 원을 옷 끝까지, 원은 팔과 함께 가고 몸통에는 몸통 색 소켓, 옷 몸판이 가리던 속은 계속 가림"><input type="checkbox" id="puppet" checked> 인형처럼 나누기</label>
+    <div id="trials"></div>
     <div class="row"><span>팔꿈치·무릎 원</span><input type="range" id="rscale" min="0.6" max="1.6" step="0.05" value="1"><output id="rscale-o">1</output></div>
     <div class="row"><span>어깨·엉덩이 원</span><input type="range" id="r0scale" min="0.6" max="2" step="0.05" value="1"><output id="r0scale-o">1</output></div>
    </section>
@@ -168,13 +178,21 @@ const PRESETS = {
   "두 팔 모으기": { upperarm_L: -25, forearm_L: -115, upperarm_R: 25, forearm_R: 115 },
   "다리 꼬기": { thigh_L: -12, shin_L: -4, thigh_R: 12, shin_R: 4 },
 };
+// 어깨 고정: the shoulders are not turned here (the elbow alone bends). Their angle rows are off, a pose is applied
+// without them (unfixed), and a pose that turns nothing else (만세) cannot be picked (fixedOnly)
+const FIXED = new Set(["upperarm_L", "upperarm_R"]);
+const unfixed = (pose) => Object.fromEntries(Object.entries(pose).filter(([b]) => !FIXED.has(b)));
+const fixedOnly = (pose) => Object.values(pose).some((v) => v) && !Object.values(unfixed(pose)).some((v) => v);
 const TINTS = { root: "#8a8a8a", cap: "#f2c200", upper: "#1e88e5", lower: "#e53935", socket: "#2e7d32", thin: "#8e24aa" };
 
-const state = { set: Object.keys(PKGS)[0], mode: "both", explode: 0, zoom: 1, tint: false, rings: true, outfit: true,
+const state = { set: Object.keys(PKGS)[0], mode: "both", explode: 0, zoom: 2, tint: false, rings: true, outfit: true,
                 rscale: 1, r0scale: 1, rootZone: true, puppet: true, front: "moving", ang: {}, order: null, link: { arm: false, leg: false },
+                armSeam: false, underFill: false, armBehind: false,  // on trial (TRIALS)
                 // what earlier versions did, for check.py --selftest to see each check catch it (never set otherwise)
                 old: { zoneUnbounded: false, legZone: false, zoneAllLayers: false, midDisc: null, bodyDisc: false, noBand: false, noThin: false,
-                       laterToEnd: false, underWider: false, bendWide: false, tipHalves: false } };
+                       laterToEnd: false, underWider: false, bendWide: false, tipHalves: false, seamCut: false, stripeOut: false,
+                       noTangent: false, bareSocket: false, bandUnder: false, wholeLimb: false, noLowerTidy: false, lowerTidyAll: false,
+                       restCut: false, handMask: false, lowerNotch: false } };
 const ORDER_DEFAULT = ["head", "armR", "armL", "legR", "legL", "body"];  // front to back
 const GROUP_NAMES = { head: "머리", body: "몸 (몸통·의상·뒷머리)", armL: "왼팔", armR: "오른팔", legL: "왼다리", legR: "오른다리" };
 const store = {  // per-viewer conveniences: the order and the saved poses (a private window may refuse them)
@@ -275,7 +293,8 @@ function boneLimb(pkg, name) {
 
 // the joint discs and half planes of a limb (rest space)
 // rootReach (인형처럼): the disc at the root joint as far as the layer's outer edge there; else the body's nearest edge
-function limbGeo(pkg, limb, rootReach) {
+// seamAt (의상의 겨드랑이 선, armSeamAt): [t, s, m], the layer's own seam between its sleeve and its torso
+function limbGeo(pkg, limb, rootReach, seamAt) {
   const j = pkg.joints[limb];
   const P0 = j.root, P1 = j.mid;
   const ux = P1[0] - P0[0], uy = P1[1] - P0[1], L = Math.hypot(ux, uy);
@@ -304,7 +323,21 @@ function limbGeo(pkg, limb, rootReach) {
                  [[tA + (u[0] * P0[0] + u[1] * P0[1]), -u[0], -u[1]],   // f(p) >= 0: not past the armpit
                   [w + (n[0] * P0[0] + n[1] * P0[1]), -n[0], -n[1]],    // within the arm's width, one side
                   [w - (n[0] * P0[0] + n[1] * P0[1]), n[0], n[1]]];     // and the other
-  const wedge = [across, outside, ...bounds].reduce(cut, big);
+  // 의상의 겨드랑이 선: where a garment's torso lies over the arm (a robe, a varsity jacket), its sleeve starts under
+  // the armpit well inside the bare arm's inner side line: the arm's piece had a strip of the torso's drawing along
+  // it down to the armpit, then a step in to the sleeve's own edge. Its side ends on the garment's own seam (seamAt:
+  // a point of it, t px down the axis and s px across toward the body, and its slope), run on straight up from the
+  // armpit until it meets the root disc. (From the disc's edge, touching it, to that point, the cut bent at the
+  // armpit and kept a strip of the torso beside the seam)
+  const away = Math.sign(n[0] * o) || 1;  // the side of the axis away from the body
+  let seam = null;
+  if (seamAt) {
+    const [tq, sq, m] = seamAt, h = Math.hypot(1, m);
+    const N = [(-m * u[0] - away * n[0]) / h, (-m * u[1] - away * n[1]) / h];  // the line's normal, toward the body
+    seam = [(sq - m * tq) / h + N[0] * P0[0] + N[1] * P0[1], -N[0], -N[1]];    // f(p) >= 0: on the arm's side of it
+  }
+  const sideLines = seam ? [outside, seam] : [outside], limits = [across, ...sideLines, ...bounds];
+  const wedge = limits.reduce(cut, big);
   // the end at the middle joint: a half disc each side of the limb's axis, as far as that side's edge ([-n side,
   // +n side]). The joint is seldom in the middle of what is drawn (a flared trouser leg): one disc there was short
   // of the far edge (the bend's outside looked hollow) or, as big as it, stood out past the near one
@@ -333,15 +366,22 @@ function limbGeo(pkg, limb, rootReach) {
     }
     return poly(pts);
   };
-  return { P0, P1, u, n, r0, r1, sides, halfDisc, keepOut, capEnd, reach: (j.armpitY != null ? tA : 0) + w,  // how far from P0 the wedge goes
+  // how deep in the limb's side (the zone) a point is, px (0: not in it): from the inner side line within the wedge,
+  // from the disc's edge within the disc
+  const at = (f, p) => f[0] + f[1] * p[0] + f[2] * p[1];
+  const depth = (p) => Math.max(0, limits.every((f) => at(f, p) >= 0) ? Math.min(...sideLines.map((f) => at(f, p) / Math.hypot(f[1], f[2]))) : 0,
+                                r0 - Math.hypot(p[0] - P0[0], p[1] - P0[1]));
+  return { P0, P1, u, n, r0, r1, sides, halfDisc, keepOut, capEnd, depth, away, reach: (j.armpitY != null ? tA : 0) + w,  // how far from P0 the wedge goes
+           id: `${r0.toFixed(2)}|${seam ? seamAt.map((v) => v.toFixed(2)).join() : ""}`,  // what its zone is made from
+           outer: poly([q(0, -B), q(0, B), q(away * B, B), q(away * B, -B)]),  // that side of the axis, all of it
            upperAt: (sides) => [poly([q(-B, 0), q(B, 0), q(B, -B), q(-B, -B)]), ...ends(sides)],
            lowerAt: (sides) => [poly([q(-B, 0), q(B, 0), q(B, B), q(-B, B)]), ...ends(sides)],
            cap: [circ(P0, r0)],
            zone: [poly(wedge), circ(P0, r0)],                                              // the limb's side
-           rest: [...[across, outside, ...bounds].map((f) => poly(cut(big, neg(f)))), circ(P0, r0)],  // the torso's, and the disc
+           rest: [...limits.map((f) => poly(cut(big, neg(f)))), circ(P0, r0)],  // the torso's, and the disc
            // 인형처럼: all that is drawn in the disc goes with the limb (the socket takes its place): outside the zone
            // and the disc (nested: both)
-           restOut: [[...[across, outside, ...bounds].map((f) => poly(cut(big, neg(f))))],
+           restOut: [[...limits.map((f) => poly(cut(big, neg(f))))],
                      [{ d: `M${-B},${-B}H${B}V${B}H${-B}Z` + circ(P0, r0), rule: "evenodd" }]] };  // (a disc out of it all)
 }
 const poly = (pts) => "M" + pts.map((p) => p.map((v) => v.toFixed(2)).join(",")).join("L") + "Z";
@@ -423,6 +463,236 @@ function layerRoot(pkg, layer, limb, G) {
   es.forEach((e) => e.remove());
   return (layerHalf[key] = d);
 }
+// 인형처럼: the line down an arm's inner side (facing the torso) touching the shoulder's disc and the elbow's round end
+// (the two joined as a capsule), for an outfit whose sleeve covers both joints (not the bare arm; G: the layer's own
+// geometry): f, the half plane on the arm's side of it; at(t), how far it is from the axis t px down from the
+// shoulder; point(t, s), the point t down and s across toward the torso
+function armTangent(pkg, layer, limb, G) {
+  if (!limb.startsWith("arm") || !layer.skinned || layer.itemIndex === 0) return null;
+  const own = layerSides(pkg, layer, limb, G);
+  if (!own || layerRoot(pkg, layer, limb, G) == null) return null;
+  const L = Math.hypot(G.P1[0] - G.P0[0], G.P1[1] - G.P0[1]), rin = own[G.away > 0 ? 0 : 1] * state.rscale;
+  const a = (G.r0 - rin) / L;
+  if (Math.abs(a) >= 1) return null;
+  const b = Math.sqrt(1 - a * a), e = [-G.away * G.n[0], -G.away * G.n[1]], N = [a * G.u[0] + b * e[0], a * G.u[1] + b * e[1]];
+  return { L, rin, t0: a * G.r0, t1: L + a * rin, at: (t) => (G.r0 - a * t) / b,
+           point: (t, s) => [G.P0[0] + G.u[0] * t + e[0] * s, G.P0[1] + G.u[1] * t + e[1] * s],
+           f: [G.r0 + N[0] * G.P0[0] + N[1] * G.P0[1], -N[0], -N[1]] };
+}
+// how far (px, up to far) the layer's drawing of the arm lies past that line between the two joints: the arm's own
+// and the torso's on the arm's side. A straight sleeve's edge wavers a pixel past it; a puffy sleeve is well past
+const pastLine = new WeakMap();
+function pastTangent(pkg, layer, limb, G, T, far = 4) {
+  const key = `${limb}|${G.id}|${T.rin.toFixed(2)}`;
+  let memo = pastLine.get(layer);
+  if (!memo) pastLine.set(layer, (memo = {}));
+  if (key in memo) return memo[key];
+  const shape = (p) => el("path", { d: restD(p), "fill-rule": p.evenodd ? "evenodd" : "nonzero" }, probeOn());
+  const arm = layer.paths.filter((p) => p.fill && limbOf(p) === limb).map(shape);
+  const torso = layer.paths.filter((p) => p.fill && (p.fillOpacity ?? 1) >= 1 && (p.opacity ?? 1) >= 1 && !limbOf(p)).map(shape);
+  const hit = (es, x, y) => es.some((e) => e.isPointInFill(new DOMPoint(x, y)));
+  const inside = (x, y) => hit(arm, x, y) || (G.depth([x, y]) > 0 && hit(torso, x, y));
+  let most = 0;
+  for (let t = Math.max(0, T.t0); t <= T.L && most < far; t += 1.5)
+    for (let d = far; d > most; d -= 0.25)
+      if (inside(...T.point(t, T.at(t) + d))) { most = d; break; }
+  [...arm, ...torso].forEach((e) => e.remove());
+  return (memo[key] = most);
+}
+// A sleeve's own inner edge (facing the torso) t px down the arm's axis from the shoulder: px from the axis, or null
+// where the sleeve's solid drawing is not on the axis there
+function sleeveEdge(layer, limb, G, ts) {
+  const es = layer.paths.filter((p) => p.fill && (p.fillOpacity ?? 1) >= 1 && (p.opacity ?? 1) >= 1 && limbOf(p) === limb)
+    .map((p) => el("path", { d: restD(p), "fill-rule": p.evenodd ? "evenodd" : "nonzero" }, probeOn()));
+  const e = [-G.away * G.n[0], -G.away * G.n[1]];
+  const inside = (t, s) => { const x = G.P0[0] + G.u[0] * t + e[0] * s, y = G.P0[1] + G.u[1] * t + e[1] * s; return es.some((q) => q.isPointInFill(new DOMPoint(x, y))); };
+  const out = ts.map((t) => {
+    if (!inside(t, 0)) return null;
+    let s = 0;
+    while (s < 40 && inside(t, s + 0.25)) s += 0.25;
+    return s;
+  });
+  es.forEach((q) => q.remove());
+  return out;
+}
+// 의상의 겨드랑이 선 (on trial): the line of an outfit's own seam between its sleeve and its torso, as [t, s, m]: a
+// point of it just under the armpit (t px down the arm's axis from the shoulder, s px across toward the body) and
+// its slope (px across a px down), a line fitted to the sleeve's inner edge over the 12 px under the armpit; when
+// the sleeve starts there further in the arm than the bare arm's inner side line by a pixel or more (the garment's
+// torso lies over the arm: a robe, a varsity jacket), else null
+const seamAtOf = new WeakMap();
+function armSeamAt(pkg, layer, limb, G) {
+  const j = pkg.joints[limb];
+  if (!limb.startsWith("arm") || !layer.skinned || layer.itemIndex === 0 || j.armpitY == null) return null;
+  let memo = seamAtOf.get(layer);
+  if (!memo) seamAtOf.set(layer, (memo = {}));
+  if (limb in memo) return memo[limb];
+  const t0 = (j.armpitY - G.P0[1]) / G.u[1] + 3, ts = [0, 3, 6, 9, 12].map((d) => t0 + d);  // from just under the wedge's end
+  const pts = sleeveEdge(layer, limb, G, ts).map((s, i) => [ts[i], s]).filter(([, s]) => s != null);
+  if (pts.length < 3) return (memo[limb] = null);
+  const n = pts.length, st = pts.reduce((a, p) => a + p[0], 0), ss = pts.reduce((a, p) => a + p[1], 0);
+  const stt = pts.reduce((a, p) => a + p[0] * p[0], 0), sts = pts.reduce((a, p) => a + p[0] * p[1], 0);
+  const m = (n * sts - st * ss) / (n * stt - st * st), s0 = (ss - m * st) / n + m * t0;
+  // the bare arm's inner side line (x = a y + b) there, from the axis
+  const [a, b] = j.inner || [0, G.P0[0]], e = [-G.away * G.n[0], -G.away * G.n[1]];
+  const x = G.P0[0] + G.u[0] * t0, y = G.P0[1] + G.u[1] * t0, bare = (a * y + b - x) / (e[0] - a * e[1]);
+  return (memo[limb] = s0 <= bare - 1 && Math.abs(m) < 0.6 ? [t0, s0, m] : null);
+}
+// An outfit's lower sleeve, its inner edge (facing the body) made smooth: the edge is uneven where the garment's
+// torso lay over it (a varsity jacket's body down to its hem: under the hem the sleeve steps out to its full
+// width) or where the region split left steps. The line drawn tight over the edge from the elbow to the sleeve's
+// end (its hull: never in past the edge) is the smooth one; where the edge is short of it, the piece is filled in
+// with the sleeve's color. {c: px from the axis at the elbow, pts: the line's corners, [px down from the elbow, px
+// from the axis]}; or null: the edge is already on it (within HOLLOW_MIN px), or far from it (over HOLLOW_MAX: the
+// sleeve's own shape, a bell sleeve's curve), or what is by the edge there is not plain (a stripe, a band: a
+// filled-in patch of one color would break it)
+const HOLLOW_MIN = 1.5, HOLLOW_MAX = 5.5, stepsOf = new WeakMap();
+function lowerStep(pkg, layer, limb, G) {
+  if (!layer.skinned || layer.itemIndex === 0) return null;
+  let memo = stepsOf.get(layer);
+  if (!memo) stepsOf.set(layer, (memo = {}));
+  if (limb in memo) return memo[limb];
+  const L = Math.hypot(G.P1[0] - G.P0[0], G.P1[1] - G.P0[1]), ts = [];
+  for (let t = 2; t <= 70; t += 2) ts.push(t);
+  const ss = sleeveEdge(layer, limb, G, ts.map((t) => L + t));  // (down the upper arm's axis run on: the arm hangs straight)
+  const pts = [];
+  for (let i = 0; i < ts.length && ss[i] != null; i++) pts.push([ts[i], ss[i]]);
+  if (pts.length) pts.pop();  // (the last one is on the cuff's round corner)
+  let found = null;
+  if (pts.length >= 5) {
+    // at the elbow, as wide as the sleeve gets in its first 16 px: the round end follows on from the sleeve's full
+    // width, not from where the garment's torso lay over it
+    pts.unshift([0, Math.max(...pts.filter(([t]) => t <= 16).map(([, s]) => s))]);
+    const hull = [];  // the upper hull, left to right
+    for (const p of pts) {
+      while (hull.length >= 2) {
+        const [a, b] = hull.slice(-2);
+        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0) hull.pop(); else break;
+      }
+      hull.push(p);
+    }
+    const over = (t) => { const i = Math.max(1, hull.findIndex((h) => h[0] >= t)); const [a, b] = [hull[i - 1], hull[i]]; return a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]); };
+    const short = pts.map(([t, s]) => over(t) - s), most = Math.max(...short);
+    if (most >= HOLLOW_MIN && most <= HOLLOW_MAX) {
+      // only the stretch short of the line that starts by the elbow (down the sleeve the edge is its own: a cuff)
+      let last = 0;
+      while (last + 1 < pts.length && (short[last + 1] > 0.5 || pts[last + 1][0] <= 2)) last++;
+      const end = pts[Math.min(last + 1, pts.length - 1)][0];
+      // plain by the edge where it is filled in: one color showing there (the front solid path of the sleeve a pixel
+      // and 3 px in from the edge), which is the color it is filled with. The sleeve's biggest path may be another
+      // color under it (a varsity jacket's pink under the white: the patch came out pink)
+      const e = [-G.away * G.n[0], -G.away * G.n[1]];
+      const own = layer.paths.filter((p) => p.fill && (p.fillOpacity ?? 1) >= 1 && (p.opacity ?? 1) >= 1 && limbOf(p) === limb).reverse()
+        .map((p) => [rgb(p.fill), el("path", { d: restD(p), "fill-rule": p.evenodd ? "evenodd" : "nonzero" }, probeOn())]);
+      const seen = new Set();
+      pts.forEach(([t, s], i) => {
+        if (t < 2 || t > end || short[i] <= 0.5) return;
+        for (const d of [1, 3]) {
+          const pt = new DOMPoint(G.P1[0] + G.u[0] * t + e[0] * (s - d), G.P1[1] + G.u[1] * t + e[1] * (s - d));
+          const hit = own.find(([, q]) => q.isPointInFill(pt));
+          if (hit) seen.add(hit[0]);
+        }
+      });
+      own.forEach(([, q]) => q.remove());
+      const line = [...hull.filter(([t]) => t < end), [end, over(end)]];
+      if (seen.size === 1) found = { c: hull[0][1], pts: line, color: [...seen][0] };
+    }
+  }
+  return (memo[limb] = found);
+}
+// 소매 없는 옷 (on trial): whether an outfit that does not draw an arm lies over it (a sleeveless top over the
+// shoulder, its side over the arm's inner edge): its solid drawing on 3 or more of the points down the upper arm,
+// halfway across it toward the body and at its inner edge
+const coverOf = new WeakMap();
+function coversArm(pkg, over, limb, G) {
+  if (!limb.startsWith("arm") || !over.skinned || over.itemIndex === 0 || over.paths.some((p) => p.fill && limbOf(p) === limb)) return false;
+  let memo = coverOf.get(over);
+  if (!memo) coverOf.set(over, (memo = {}));
+  if (limb in memo) return memo[limb];
+  const es = over.paths.filter((p) => p.fill && (p.fillOpacity ?? 1) >= 1 && (p.opacity ?? 1) >= 1 && !limbOf(p))
+    .map((p) => el("path", { d: restD(p), "fill-rule": p.evenodd ? "evenodd" : "nonzero" }, probeOn()));
+  const e = [-G.away * G.n[0], -G.away * G.n[1]], L = Math.hypot(G.P1[0] - G.P0[0], G.P1[1] - G.P0[1]), w = pkg.joints[limb].radius;
+  let n = 0;
+  for (let t = 2; t <= L - 2; t += 3)
+    for (const s of [w / 2, w]) {
+      const pt = new DOMPoint(G.P0[0] + G.u[0] * t + e[0] * s, G.P0[1] + G.u[1] * t + e[1] * s);
+      if (es.some((q) => q.isPointInFill(pt))) n++;
+    }
+  es.forEach((q) => q.remove());
+  return (memo[limb] = n >= 3);
+}
+// 팔 밑면 채우기 (on trial): how much of an outfit's upper sleeve is missing under the armpit, short of the line
+// from the shoulder's disc to the elbow's round end (T: armTangent; the garment's torso lay over it, so it was
+// never drawn): {stretch: how many times as wide, across the arm, the sleeve reaches that line; color: the
+// sleeve's}, or null when it is short by less than 1.5 px
+const underArmOf = new WeakMap();
+function underArm(pkg, layer, limb, G, T) {
+  const j = pkg.joints[limb], key = `${limb}|${G.id}|${T.rin.toFixed(2)}`;
+  let memo = underArmOf.get(layer);
+  if (!memo) underArmOf.set(layer, (memo = {}));
+  if (key in memo) return memo[key];
+  const base = limbBase(layer, limb), ts = [];
+  for (let t = (j.armpitY != null ? (j.armpitY - G.P0[1]) / G.u[1] : 0) + 3; t <= T.L; t += 2) ts.push(t);
+  let short = 0, stretch = 1;
+  sleeveEdge(layer, limb, G, ts).forEach((s, i) => {
+    if (s == null || s < 2) return;
+    short = Math.max(short, T.at(ts[i]) - s);
+    stretch = Math.max(stretch, T.at(ts[i]) / s);
+  });
+  return (memo[key] = base.length && short >= 1.5 ? { stretch: Math.min(stretch, 3), color: rgb(base[0].fill) } : null);
+}
+// 인형처럼: a line of the torso drawn with a stroke that runs along a limb's cut (it goes no deeper than SEAM px into
+// the limb's side): the crease at the armpit, the armhole's seam. Sampled a pixel apart along it
+const SEAM = 3, seamOf = new WeakMap();
+function alongSeam(p, G, limb) {
+  const key = `${limb}|${G.id}`;
+  let memo = seamOf.get(p);
+  if (!memo) seamOf.set(p, (memo = {}));
+  if (key in memo) return memo[key];
+  const e = el("path", { d: restD(p) }, probeOn()), len = e.getTotalLength();
+  let deep = 0;
+  for (let t = 0; t <= len && deep <= SEAM; t++) {
+    const q = e.getPointAtLength(t);
+    deep = Math.max(deep, G.depth([q.x, q.y]));
+  }
+  e.remove();
+  return (memo[key] = deep <= SEAM);
+}
+// 인형처럼: the base of a limb in a layer (the sleeve itself, not the stripes and bands on it): its solid fills at
+// least half as big as the biggest (the box of their points)
+function limbBase(layer, limb) {
+  const size = (p) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const s of p.subs) for (const q of s.pts) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+    return (x1 - x0) * (y1 - y0);
+  };
+  const own = layer.paths.filter((p) => p.fill && (p.fillOpacity ?? 1) >= 1 && (p.opacity ?? 1) >= 1 && limbOf(p) === limb).map((p) => [p, size(p)]);
+  const big = Math.max(0, ...own.map(([, a]) => a));
+  return own.filter(([, a]) => a >= big / 2).map(([p]) => p);
+}
+// how far (px, up to far) a path drawn on a limb sticks out past the limb's base on the side facing the body: its
+// outline sampled a pixel apart, from each point outside the base straight toward the limb's axis until on the base.
+// A stripe's end a pixel past the sleeve's edge is short; a cuff wider than the sleeve, or below its end, is far
+const pastOf = new WeakMap();
+function pastBase(p, base, G, limb, far = 4) {
+  let memo = pastOf.get(p);
+  if (!memo) pastOf.set(p, (memo = {}));
+  if (limb in memo) return memo[limb];
+  const bs = base.map((b) => el("path", { d: restD(b), "fill-rule": b.evenodd ? "evenodd" : "nonzero" }, probeOn()));
+  const inside = (x, y) => bs.some((e) => e.isPointInFill(new DOMPoint(x, y)));
+  const e = el("path", { d: restD(p) }, probeOn()), len = e.getTotalLength();
+  const ix = -G.away * G.n[0], iy = -G.away * G.n[1];  // across the limb, toward the body
+  let most = 0;
+  for (let t = 0; t <= len && most < far; t++) {
+    const q = e.getPointAtLength(t);
+    if ((q.x - G.P1[0]) * ix + (q.y - G.P1[1]) * iy <= 0 || inside(q.x, q.y)) continue;  // the other side, or on the base
+    let d = 0.25;
+    while (d < far && !inside(q.x - ix * d, q.y - iy * d)) d += 0.25;
+    most = Math.max(most, d);
+  }
+  [e, ...bs].forEach((x) => x.remove());
+  return (memo[limb] = most);
+}
 // binary morphology on a w×h 0/1 image (a square window of radius r): a pixel is kept by erosion when the whole
 // window is set, set by dilation when any of it is (window sums from an integral image)
 function windowSums(b, w, h, r) {
@@ -460,14 +730,15 @@ function maskURL(b, w, h, v) {
 // - band: the torso drawn again 6 px out from what shows of it and stays, where the arm covered it at rest or goes
 //   off with it (the zone): each pixel the color of the nearest one that shows (a stripe runs on). Cut at the arm's
 //   edge, the torso left a gap of background as the arm started to turn; under the sleeve the region split's steps
-//   (of another color, on a raglan) filled it
+//   (of another color, on a raglan) filled it. Not from the torso the outfits over the layer hide at rest (overs):
+//   the body's skin under a sleeveless top ran on out past the top's edge, a thick strip of skin by the armpit
 // masks as pictures: hide (black on clear) and show (white on clear) for the thin part, band (colors on clear)
 const PUPPET_SCALE = 3, BAND = 6;
-function puppetParts(pkg, layer, zones = []) {
+function puppetParts(pkg, layer, zones = [], overs = []) {
   pkg._puppet ??= {};
   let hash = 0;
   for (const c of zones.join("|")) hash = (hash * 31 + c.charCodeAt(0)) | 0;
-  const key = layer.name + "|" + hash;
+  const key = layer.name + "|" + hash + "|" + overs.map((l) => l.name).join();
   if (pkg._puppet[key]) return pkg._puppet[key];
   const out = {};  // arm -> {x, y, w, h, hide, show, band}
   const S = PUPPET_SCALE;
@@ -488,6 +759,8 @@ function puppetParts(pkg, layer, zones = []) {
     const raster = (paths) => { const d = paint(paths, "#000"), b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = d[i * 4 + 3] > 127 ? 1 : 0; return b; };
     const armOwn = raster(arm), near = dilate(armOwn, w, h, 4 * S), r = Math.round(1.5 * S);
     const zone = zones.length ? raster(zones.map((d) => ({ d }))) : new Uint8Array(n);
+    // (and 2 px round what they hide: half a pixel of the skin showing along a top's edge grew a band all down it)
+    const hidden = dilate(raster(overs.flatMap((l) => l.paths.filter((p) => p.fill && (p.fillOpacity ?? 1) >= 1 && (p.opacity ?? 1) >= 1 && !limbOf(p)))), w, h, 2 * S);
     // thin: of the sleeve's colors it goes with the arm (Tm); of others it is only taken off (a belt's end by the
     // sleeve floated beside the arm as a brown speck), the band fills its place
     const cover = new Uint8Array(n), T = new Uint8Array(n), Tm = new Uint8Array(n);
@@ -544,7 +817,7 @@ function puppetParts(pkg, layer, zones = []) {
     const target = new Uint8Array(n), src = new Int32Array(n).fill(-1), img = new Uint8ClampedArray(n * 4);
     const queue = [];
     for (let q = 0; q < n; q++) {
-      const shows = col[q * 4 + 3] > 127 && !armOwn[q] && !zone[q] && !T[q];
+      const shows = col[q * 4 + 3] > 127 && !armOwn[q] && !zone[q] && !T[q] && !hidden[q];
       if (shows) { src[q] = q; queue.push(q); }
       else if (armOwn[q] || zone[q] || T[q]) target[q] = 1;
     }
@@ -584,8 +857,20 @@ function puppetParts(pkg, layer, zones = []) {
       ctx.putImageData(new ImageData(img, w, h), 0, 0);
       band = cv.toDataURL();
     }
-    if (anyThin || band)
-      out[k] = { x: x0, y: y0, w: W, h: H, hide: anyThin ? maskURL(T, w, h, 0) : null, show: anyMove ? maskURL(Tm, w, h, 255) : null, band };
+    // lowJunk: what the arm's lower piece leaves of the torso once it lifts, px²: the thin part below the elbow, and
+    // what of the torso under the lower piece (and a pixel round it) is thinner than 3 px (the region split's steps
+    // under a sleeve, a cape's edge beside the arm)
+    const ux = J.mid[0] - J.root[0], uy = J.mid[1] - J.root[1];
+    const below = (q) => (q % w / S + x0 - J.mid[0]) * ux + (Math.floor(q / w) / S + y0 - J.mid[1]) * uy > 0;
+    const lowArm = new Uint8Array(n), under = new Uint8Array(n);
+    for (let q = 0; q < n; q++) lowArm[q] = armOwn[q] && below(q) ? 1 : 0;
+    const by = dilate(lowArm, w, h, S);
+    for (let q = 0; q < n; q++) under[q] = by[q] && col[q * 4 + 3] > 127 && !hidden[q] ? 1 : 0;
+    const whole = dilate(erode(under, w, h, r), w, h, r);
+    let low = 0;
+    for (let q = 0; q < n; q++) if ((under[q] && !whole[q]) || (T[q] && below(q))) low++;
+    if (anyThin || band || low)
+      out[k] = { x: x0, y: y0, w: W, h: H, hide: anyThin ? maskURL(T, w, h, 0) : null, show: anyMove ? maskURL(Tm, w, h, 255) : null, band, lowJunk: low / (S * S) };
   }
   return (pkg._puppet[key] = out);
 }
@@ -617,11 +902,13 @@ function torsoColorAt(pkg, layer, limb, G) {
 }
 
 // ---------------------------------------------------------------- drawing
-// opts (the checks): only(info) picks what is drawn (info: {kind, layer, limb}; kinds: cap, upper, lower (a limb's
-// own drawing), torso, torsoUpper, torsoLower (the torso's, kept / turning with a limb), skin (bent by weights), bone
-// (a part on a bone)); flat draws it filled black; bare leaves out the background and the rings; viewBox; noDisc
+// opts (the checks): only(info) picks what is drawn (info: {kind, layer, limb, path}; kinds: cap, upper, lower (a limb's
+// own drawing), torso, torsoUpper, torsoLower (the torso's, kept / turning with a limb), thin (the torso's thin parts
+// going with an arm), socket, skin (bent by weights), bone (a part on a bone); thin and bone say their piece too,
+// level: 1 upper, 2 lower); flat draws it filled black; bare leaves out the background and the rings; viewBox; noDisc
 // cuts the middle joints straight (the ideal shape a check compares with)
 let clipSeq = 0;
+const HEAD_BAND = 450;  // the face's band: the head and its parts are drawn from here up
 function draw(svg, rigid, opts = {}) {
   const pkg = PKGS[state.set];
   svg.innerHTML = "";
@@ -659,8 +946,8 @@ function draw(svg, rigid, opts = {}) {
     if (!state.puppet || !layer.skinned) return geos[k];
     const key = layer.name + "|" + k;
     if (!geoCache[key]) {
-      const reach = layerRoot(pkg, layer, k, geos[k]);
-      geoCache[key] = reach ? limbGeo(pkg, k, reach) : geos[k];
+      const reach = layerRoot(pkg, layer, k, geos[k]), seamAt = state.armSeam ? armSeamAt(pkg, layer, k, geos[k]) : null;
+      geoCache[key] = reach || seamAt ? limbGeo(pkg, k, reach, seamAt) : geos[k];
     }
     return geoCache[key];
   };
@@ -697,6 +984,7 @@ function draw(svg, rigid, opts = {}) {
       // what of each lies past the other's narrow side is left out, as if pressed in the fold. Until then it is
       // inside the other piece. Pulled apart (벌리기) the pieces do not meet: each end is round on its own (capEnd)
       let trims = [[], []];
+      const full = [...sides];  // (before a bend narrows them)
       const apart = state.explode > 0 && !state.old.tipHalves && !opts.sides && !opts.noDisc;
       const bend = state.ang[LIMBS[k].lower] || 0, c = bend > 0 ? 1 : 0;  // the side bent toward
       if (bend && !apart && !state.old.bendWide && sides[c] > sides[1 - c] && !opts.sides && !opts.noDisc) {
@@ -710,13 +998,44 @@ function draw(svg, rigid, opts = {}) {
       }
       if (opts.sides) sides = opts.sides;
       if (opts.noDisc) sides = [0, 0];
+      // the lower piece's end as wide, toward the body, as the sleeve is once clear of the garment's torso (lowerStep:
+      // lowerFill fills it in). As wide as the sleeve is at the elbow, under the torso, its round end stepped in
+      // where the sleeve widens
+      // Its end is then round across that whole width, bent or not, as it is pulled apart (capEnd): the upper piece
+      // is under the garment's torso there, and the end made for a bend with it in sight (no wider than the upper
+      // piece's narrow side, trimmed past it) left the lower piece's end narrow with a step out to the sleeve
+      const step = !opts.sides && !opts.noDisc && !opts.endsOnly ? stepOf(layer, k) : null, low = [...full];
+      if (step) low[G.away > 0 ? 0 : 1] = Math.max(low[G.away > 0 ? 0 : 1], step.c * state.rscale);
+      const lowWhole = step ? [clipFor([G.lowerAt([0, 0])[0], G.capEnd(low, -1)])] : null;
       if (apart && !state.old.midDisc)
-        midCache[key] = [[clipFor([G.upperAt([0, 0])[0], G.capEnd(sides, 1)])], [clipFor([G.lowerAt([0, 0])[0], G.capEnd(sides, -1)])]];
+        midCache[key] = [[clipFor([G.upperAt([0, 0])[0], G.capEnd(sides, 1)])], lowWhole || [clipFor([G.lowerAt([0, 0])[0], G.capEnd(sides, -1)])]];
       else  // endsOnly (a check): the round ends past the cut alone, not the half planes
         midCache[key] = opts.endsOnly ? [[clipFor(G.upperAt(sides).slice(1)), ...trims[0]], [clipFor(G.lowerAt(sides).slice(1)), ...trims[1]]]
-                                      : [[clipFor(G.upperAt(sides)), ...trims[0]], [clipFor(G.lowerAt(sides)), ...trims[1]]];
+                                      : [[clipFor(G.upperAt(sides)), ...trims[0]], lowWhole || [clipFor(G.lowerAt(sides)), ...trims[1]]];
     }
     return midCache[key];
+  };
+  // an outfit's sleeve that steps out, toward the body, a little under the elbow (lowerStep), while the lower arm is
+  // off its place and the shoulder still (어깨 고정: the upper arm is then under the garment's torso as at rest. With
+  // the shoulder turned the whole arm is out, and the wide end stood past the narrow upper piece at the bend)
+  const stepOf = (layer, k) => (state.old.lowerNotch || !rigid || !state.puppet || !k.startsWith("arm") || state.ang[LIMBS[k].upper] ||
+    !(moving(k) || state.explode > 0) || !outfitShown(layer) ? null : lowerStep(pkg, layer, k, geos[k]));
+  // ...and the lower piece filled in, in the sleeve's color, from its round end down to that step, out to the line
+  // of the sleeve's edge under the step: its outline runs on smooth from the round end (under the layer's own
+  // lower piece, with it)
+  const lowerFill = (layer, g) => {
+    for (const k of ["armL", "armR"]) {
+      const info = { kind: "fill", layer, limb: k, level: 2 }, step = stepOf(layer, k);
+      if (!step || !wanted(info)) continue;
+      const G = geos[k], e = [-G.away * G.n[0], -G.away * G.n[1]];
+      const at = (t, s) => [G.P1[0] + G.u[0] * t + e[0] * s, G.P1[1] + G.u[1] * t + e[1] * s];
+      const end = step.pts[step.pts.length - 1];
+      const area = poly([at(-60, 0), at(-60, step.c), ...step.pts.map(([t, s]) => at(t, s)), at(end[0], 0)]);
+      let to = el("g", { transform: mstr(mul(shift(k, 2), bone(LIMBS[k].lower))) }, inFront(k) ? slots[k].lower : g);
+      for (const m of underMasks(layer, k, 2)) to = el("g", { mask: m }, to);
+      for (const c of midClips(layer, k)[1]) to = el("g", { "clip-path": c }, to);
+      el("path", { d: area, ...look({ fill: step.color, "fill-rule": "nonzero" }), stroke: "none" }, to);
+    }
   };
   const wanted = (info) => !opts.only || opts.only(info);
   const look = (st) => (opts.flat ? { fill: st.fill === "none" ? "none" : "#000", stroke: "none", "fill-rule": st["fill-rule"] } : st);
@@ -741,7 +1060,15 @@ function draw(svg, rigid, opts = {}) {
   // (state.front), else it stays in its place in the body; in a limb group every upper piece, then every lower
   // piece, then what rides the lower bone (a glove)
   const moving = (k) => !!(state.ang[LIMBS[k].upper] || state.ang[LIMBS[k].lower]);
-  const inFront = (k) => k && (state.front === "always" || (state.front === "moving" && moving(k)));
+  // (the round pieces only. 지금 방식 keeps every layer in its place, as the engine draws it: a moving arm's bare skin
+  // put in front of the outfit's torso showed at the armpit, where the torso lies over it, as a hole in the outfit)
+  const inFront = (k) => rigid && k && (state.front === "always" || (state.front === "moving" && moving(k)));
+  // 어깨 고정: a limb bent at its middle joint alone (the elbow, the knee: its root joint still) moves its lower
+  // piece only. The upper piece stays where it is at rest, in its place among the layers, and nothing at the root
+  // joint is cut or drawn anew: the shoulder and the armpit are the drawing as it is. (The whole limb went in front
+  // and was parted from the torso at the shoulder as soon as the elbow bent: every fault of that cut showed)
+  const turned = (k) => (state.old.wholeLimb ? moving(k) : !!state.ang[LIMBS[k].upper]);  // off at its root joint
+  const upperFront = (k) => rigid && k && (state.front === "always" || (state.front === "moving" && turned(k)));
   const groups = { head: el("g", { "data-group": "head" }), body: el("g", { "data-group": "body" }) };
   const slots = {};
   for (const k in LIMBS) {
@@ -749,20 +1076,71 @@ function draw(svg, rigid, opts = {}) {
     slots[k] = { upper: el("g", {}, groups[k]), lower: el("g", {}, groups[k]), held: el("g", {}, groups[k]) };
   }
   for (const name of [...state.order].reverse()) root.appendChild(groups[name]);  // the list's top is in front
-  const HEAD_BAND = 450;  // the face's band: the head and its parts are drawn from here up
-  const solid = (p) => p.fill && (p.fillOpacity ?? 1) >= 1 && (p.opacity ?? 1) >= 1;
+  const solid =(p) => p.fill && (p.fillOpacity ?? 1) >= 1 && (p.opacity ?? 1) >= 1;
   const outfitShown = (l) => state.outfit || l.itemIndex === 0;
   // 인형처럼 is at work while a limb is off its place: turned, or pulled away (벌리기). At rest nothing of it is drawn
-  // (a mask's group shades soft edges a little differently)
-  const active = (k) => rigid && state.puppet && (moving(k) || state.explode > 0);
+  // (a mask's group shades soft edges a little differently). active: off at its root joint (what is done there);
+  // loose: any of it off its place (bent at the middle joint alone too: what is done for the lower piece)
+  const active = (k) => rigid && state.puppet && (turned(k) || state.explode > 0);
+  const loose = (k) => rigid && state.puppet && (moving(k) || state.explode > 0);
+  // a layer's torso tidied where a limb left it (hidden where the limb covered it, its thin tails off, its band).
+  // For a limb bent at the middle joint alone: below that joint only (inLower: nothing by the shoulder is touched),
+  // and only a layer whose torso the lower piece would leave in thin bits (LOW_JUNK px² of them, puppetParts: a
+  // cape's edge beside the arm, a coat's steps under the sleeve, left as needles when the lower arm lifts).
+  // Elsewhere the torso is drawn as at rest: a mask round it draws its edges, and the lower arm's against it, a
+  // little differently as the elbow starts to bend
+  const LOW_JUNK = 20;
+  const tidy = (layer, k) => active(k) || (!state.old.noLowerTidy && loose(k) && !!layer.skinned &&
+    (state.old.lowerTidyAll || (puppetParts(pkg, layer, zonesOf(layer), oversOf(layer))[k]?.lowJunk || 0) >= LOW_JUNK));
+  const lowerHalfCache = {};
+  const lowerHalf = (k) => (lowerHalfCache[k] ||= clipFor([geos[k].lowerAt([0, 0])[0]]));
+  const inLower = (k, parent) => (active(k) ? parent : el("g", { "clip-path": lowerHalf(k) }, parent));
+  // what is drawn on a sleeve (a stripe, a band: a path of its own) ends where the sleeve itself does on the side
+  // facing the torso: it ended a pixel past the sleeve's edge (under the torso at rest), and the arm's inner edge
+  // showed those ends sticking out. Only what sticks out a little (TRIM px): a cuff wider than the sleeve is left
+  const TRIM = 2, trimCache = {};
+  const baseTrim = (layer, k, p, level) => {
+    if (!(level === 2 ? loose(k) : active(k)) || !k.startsWith("arm") || state.old.stripeOut) return [];
+    const key = layer.name + "|" + k;
+    if (!trimCache[key]) {
+      const base = limbBase(layer, k);
+      trimCache[key] = { base, clip: null };
+      if (base.length) trimCache[key].clip = clipFor([...base.map((b) => ({ d: restD(b), rule: b.evenodd ? "evenodd" : "nonzero" })), geos[k].outer]);
+    }
+    const { base, clip } = trimCache[key];
+    if (!clip || base.includes(p)) return [];
+    const past = pastBase(p, base, geos[k], k);
+    return past > 0 && past <= TRIM ? [clip] : [];
+  };
+  // an arm's upper piece ends, on the side facing the torso, on the line from the shoulder's disc to the elbow's
+  // round end (armTangent): the cut there was the region split's edge and each path's own end, a pixel in and out
+  // along it, with a step at the armpit and a corner by the disc. Only where a sleeve's edge is a little past the
+  // line (LINE px, a straight sleeve: a puffy one is left as drawn), and nothing is drawn in where it is short of
+  // it. What is under the sleeve (the bare arm in it) ends there too
+  const LINE = 2, lineCache = {};
+  const lineClips = (layer, k) => {
+    if (!active(k) || !k.startsWith("arm") || state.old.noTangent) return [];
+    const key = layer.name + "|" + k;
+    if (!lineCache[key]) {
+      lineCache[key] = [];
+      for (const l of pkg.layers.slice(0, pkg.layers.indexOf(layer) + 1)) {  // the layers over it, and itself
+        if (!l.opacity || !outfitShown(l) || l.band >= HEAD_BAND) continue;
+        const G = geoOf(l, k), T = armTangent(pkg, l, k, G), past = T ? pastTangent(pkg, l, k, G, T) : 0;
+        if (past > 0 && past <= LINE) lineCache[key].push(clipFor([poly(cut([[-4000, -4000], [4000, -4000], [4000, 4000], [-4000, 4000]], T.f))]));
+      }
+    }
+    return lineCache[key];
+  };
   // what the torso of an outfit over a layer hid at rest stays hidden on the layer's pieces turning with limb k (the
   // bare arm under a sweater's side showed along the sleeve). Only outfits that draw that limb: a tank top's strap
   // over the shoulder hides the skin there, which is the body's own. Their drawing on the limb's side of the joint
-  // (the zone) goes with the limb, so it hides nothing
+  // (the zone) goes with the limb, so it hides nothing. On the lower piece, only as far down as that outfit's sleeve
+  // goes: past its end the arm is bare (the hand), and what a coat's body hid of it at rest was left out of the hand
+  // as it lifted, a bite out of it
   const maskCache = {};
-  const underMasks = (layer, k) => {
-    if (!active(k) || !k.startsWith("arm")) return [];  // the legs: no layer under is wider at the knee (midClips)
-    const key = layer.name + "|" + k;
+  const underMasks = (layer, k, level) => {  // (level: of the upper piece 1, of the lower one 2)
+    if (!(level === 2 ? loose(k) : active(k)) || !k.startsWith("arm")) return [];  // the legs: no layer under is wider at the knee (midClips)
+    const key = layer.name + "|" + k + "|" + level;
     if (maskCache[key]) return maskCache[key];
     const out = [];
     for (const over of pkg.layers.slice(0, pkg.layers.indexOf(layer))) {
@@ -777,17 +1155,58 @@ function draw(svg, rigid, opts = {}) {
       // in, the band left turned out with the arm as a thin skin line along the sleeve)
       for (const p of occ) el("path", { d: restD(p), fill: "#000", stroke: "#000", "stroke-width": 2, "fill-rule": p.evenodd ? "evenodd" : "nonzero" }, mk);
       if (state.rootZone && k.startsWith("arm")) for (const d of geoOf(over, k).zone) el("path", { d, fill: "#fff" }, mk);
+      if (level === 2 && !state.old.handMask) {
+        const J = pkg.joints[k], len = Math.hypot(J.end[0] - J.mid[0], J.end[1] - J.mid[1]), v = [(J.end[0] - J.mid[0]) / len, (J.end[1] - J.mid[1]) / len];
+        let far = -Infinity;  // how far down the lower arm the sleeve goes, from the elbow
+        for (const p of over.paths) if (solid(p) && limbOf(p) === k) for (const s of p.subs) for (const q of s.pts) far = Math.max(far, (q[0] - J.mid[0]) * v[0] + (q[1] - J.mid[1]) * v[1]);
+        const past = cut([[-4000, -4000], [4000, -4000], [4000, 4000], [-4000, 4000]], [-(far + v[0] * J.mid[0] + v[1] * J.mid[1]), v[0], v[1]]);
+        el("path", { d: poly(past), fill: "#fff" }, mk);
+      }
       out.push(`url(#${id})`);
     }
     return (maskCache[key] = out);
   };
+  // 소매 없는 옷 (on trial). The outfits over a layer that lie over arm k without drawing it (coversArm)
+  const topsCache = {};
+  const topsOver = (layer, k) => {
+    const key = layer.name + "|" + k;
+    if (!topsCache[key])
+      topsCache[key] = !layer.skinned || !k.startsWith("arm") ? [] : pkg.layers.slice(0, pkg.layers.indexOf(layer))
+        .filter((over) => over.opacity && outfitShown(over) && over.band < HEAD_BAND && coversArm(pkg, over, k, geos[k]));
+    return topsCache[key];
+  };
+  // 의상의 겨드랑이 선으로 자르기: the bare arm's upper piece ends at such a top's own edge (its armhole, its side):
+  // what the top hid at rest stays hidden, but in the disc at the shoulder, which stays whole to turn. (The arm was
+  // cut on the bare arm's inner side line whatever lay over it: the skin under the top's edge went with the arm
+  // and, the arm drawn in front as it moves, showed over the top.) The upper piece only: a hand under the top's hem
+  // at rest would lose that part once it is off
+  const topMaskCache = {};
+  const topMasks = (layer, k) => {
+    if (!state.armSeam || !active(k)) return [];
+    const key = layer.name + "|" + k;
+    if (!topMaskCache[key]) {
+      topMaskCache[key] = topsOver(layer, k).map((over) => {
+        const id = `m${clipSeq++}`;
+        const mk = el("mask", { id, maskUnits: "userSpaceOnUse", x: -W, y: -H, width: 3 * W, height: 3 * H }, defs);
+        el("rect", { x: -W, y: -H, width: 3 * W, height: 3 * H, fill: "#fff" }, mk);
+        for (const p of over.paths) if (solid(p) && !limbOf(p)) el("path", { d: restD(p), fill: "#000", "fill-rule": p.evenodd ? "evenodd" : "nonzero" }, mk);
+        for (const d of geoOf(layer, k).cap) el("path", { d, fill: "#fff" }, mk);
+        return `url(#${id})`;
+      });
+    }
+    return topMaskCache[key];
+  };
+  // 소매 없는 옷: 위팔을 상의 뒤에: the upper arm stays in its layer's place, under such a top, while it moves (the
+  // lower arm goes in front as before): the top's strap stays over the shoulder, and the arm comes out from under
+  // the top's side as it lifts
+  const staysBehind = (layer, k) => state.armBehind && topsOver(layer, k).length > 0;
   // the torso of a layer where, at rest, the arms over it covered it (its own and the outfits' over it that draw the
   // arm): hidden while the arms are off their place. The region split leaves the torso a few pixels under the sleeve
   // in steps (a sweater's side), and the body's torso under a sleeve came out beside the sweater's: pulled away, the
   // steps and a skin strip showed along the torso's side. So the torso's side is the sleeve's edge (its seam line)
   const torsoMaskCache = {};
   const torsoMasks = (layer) => {
-    const arms = ["armL", "armR"].filter(active);
+    const arms = ["armL", "armR"].filter((k) => tidy(layer, k));
     if (!arms.length || !layer.skinned) return [];
     const key = layer.name + "|" + arms.join();
     if (torsoMaskCache[key]) return torsoMaskCache[key];
@@ -803,17 +1222,25 @@ function draw(svg, rigid, opts = {}) {
     // a little past the arm's edge (a black stroke): under it the region split leaves the torso's cut a pixel
     // bigger, often of another color (a raglan's dark body under the light front), and half a pixel of it stayed as
     // a dark hairline. The band (puppetParts) goes on under the torso's edge and fills what this takes
-    for (const p of cover) el("path", { d: restD(p), fill: "#000", stroke: "#000", "stroke-width": 1.2, "fill-rule": p.evenodd ? "evenodd" : "nonzero" }, mk);
+    // (an arm bent at the elbow alone: only where its lower piece was; the upper one is still there, over the torso)
+    const at = {};
+    for (const p of cover) {
+      const k = limbOf(p);
+      el("path", { d: restD(p), fill: "#000", stroke: "#000", "stroke-width": 1.2, "fill-rule": p.evenodd ? "evenodd" : "nonzero" }, (at[k] ||= inLower(k, mk)));
+    }
     return (torsoMaskCache[key] = [`url(#${id})`]);
   };
   // the thin parts of a torso path (thinParts) as masks: off the torso, and on the arm k's pieces
   const thinCache = {};
   const zonesOf = (layer) => state.rootZone ? ["armL", "armR"].filter((a) => layer.paths.some((q) => limbOf(q) === a)).flatMap((a) => geoOf(layer, a).zone) : [];
+  // the outfits over a layer: where their torsos hide the layer's own, its band is not drawn on from it (puppetParts)
+  const oversOf = (layer) => state.old.bandUnder ? [] : pkg.layers.slice(0, pkg.layers.indexOf(layer))
+    .filter((l) => l.skinned && l.opacity && outfitShown(l) && l.band < HEAD_BAND);
   const thinMask = (layer, show, k) => {
     if (!state.puppet || state.old.noThin) return null;
     const zones = zonesOf(layer);
-    const parts = puppetParts(pkg, layer, zones);
-    const arms = (show ? [k] : Object.keys(parts)).filter((a) => parts[a]?.[show ? "show" : "hide"] && active(a));
+    const parts = puppetParts(pkg, layer, zones, oversOf(layer));
+    const arms = (show ? [k] : Object.keys(parts)).filter((a) => parts[a]?.[show ? "show" : "hide"] && tidy(layer, a));
     if (!arms.length) return null;
     const key = `${layer.name}|${show ? k : "hide"}|${arms.join()}`;
     if (thinCache[key]) return thinCache[key];
@@ -822,7 +1249,7 @@ function draw(svg, rigid, opts = {}) {
     if (!show) el("rect", { x: -W, y: -H, width: 3 * W, height: 3 * H, fill: "#fff" }, mk);
     for (const a of arms) {
       const t = parts[a];
-      el("image", { href: show ? t.show : t.hide, x: t.x, y: t.y, width: t.w, height: t.h, preserveAspectRatio: "none" }, mk);
+      el("image", { href: show ? t.show : t.hide, x: t.x, y: t.y, width: t.w, height: t.h, preserveAspectRatio: "none" }, inLower(a, mk));
     }
     return (thinCache[key] = `url(#${id})`);
   };
@@ -846,7 +1273,10 @@ function draw(svg, rigid, opts = {}) {
       if (!active(k) || !outfitShown(layer) || !layer.skinned || !layer.paths.some((p) => limbOf(p) === k)) continue;
       // a leg's only while it turns: pulled apart (벌리기) the thigh's top and the hips part on the straight line at
       // the crotch, and the socket stood under the hips as a round lump
-      if (!k.startsWith("arm") && !moving(k)) continue;
+      if (!k.startsWith("arm") && !turned(k)) continue;
+      // the bare body's shoulder too: pulled apart, its socket stood beside a sleeveless top's strap as a round lump
+      // of skin, and the torso did not look cut along the top's line (under a sleeve the outfit's own socket is over it)
+      if (layer.itemIndex === 0 && !turned(k) && !state.old.bareSocket) continue;
       const G = geoOf(layer, k), color = torsoColorAt(pkg, layer, k, G);
       if (!color) continue;
       const own = layer.paths.filter(solid).map((p) => ({ d: restD(p), rule: p.evenodd ? "evenodd" : "nonzero" }));
@@ -854,18 +1284,47 @@ function draw(svg, rigid, opts = {}) {
     }
     // the torso's band by each arm (puppetParts), over the socket
     if (state.old.noBand || !layer.skinned || !outfitShown(layer) || !wanted({ kind: "socket", layer, limb: null })) return;
-    const parts = puppetParts(pkg, layer, zonesOf(layer));
+    const parts = puppetParts(pkg, layer, zonesOf(layer), oversOf(layer));
     for (const k of ["armL", "armR"]) {
       const t = parts[k];
-      if (!t?.band || !active(k)) continue;
+      if (!t?.band || !tidy(layer, k)) continue;
+      // the bare body's, its arm pulled away (no socket then): not in the disc at the shoulder either, where it ran
+      // on from the shoulder's top as an arc of skin under it
+      const at = layer.itemIndex === 0 && !turned(k) && !state.old.bareSocket ? el("g", { "clip-path": clipFor(geoOf(layer, k).restOut[1]) }, inLower(k, g)) : inLower(k, g);
       el("image", { href: t.band, x: t.x, y: t.y, width: t.w, height: t.h, preserveAspectRatio: "none",
-                    transform: mstr(mul(shift(k, 0), bone("root"))), ...(state.tint && !opts.flat ? { filter: tintBand() } : {}) }, g);
+                    transform: mstr(mul(shift(k, 0), bone("root"))), ...(state.tint && !opts.flat ? { filter: tintBand() } : {}) }, at);
+    }
+  };
+  // 팔 밑면 채우기 (on trial): the under side of an outfit's upper sleeve that was never drawn (underArm), filled in
+  // out to the line from the shoulder's disc to the elbow's round end: the sleeve's color, and over it the sleeve's
+  // own solid drawing stretched across the arm (a stripe runs on). Under all of the layer, so behind its torso: at
+  // rest the torso hides it, and it comes out from under the torso as the arm lifts. Filled in over the torso (in
+  // the arm's own place), a triangle stood on the armpit the moment the arm moved
+  const gussets = (layer, g) => {
+    if (!state.underFill || !outfitShown(layer)) return;
+    for (const k of ["armL", "armR"]) {
+      const info = { kind: "gusset", layer, limb: k, level: 1 };
+      // only where the garment's torso lies over the arm (armSeamAt): elsewhere nothing hides it at rest (a fairy
+      // dress's wide shoulder, an off-shoulder top: it showed beside the arm at rest)
+      if (!active(k) || !wanted(info) || !armSeamAt(pkg, layer, k, geos[k])) continue;
+      const G = geoOf(layer, k), T = armTangent(pkg, layer, k, G), fill = T && underArm(pkg, layer, k, G, T);
+      if (!fill) continue;
+      // between the axis and that line, from the shoulder to the elbow
+      const e = [-G.away * G.n[0], -G.away * G.n[1]], dot = (v, p) => v[0] * p[0] + v[1] * p[1];
+      const area = poly([T.f, [-dot(G.u, G.P0), G.u[0], G.u[1]], [T.L + dot(G.u, G.P0), -G.u[0], -G.u[1]], [-dot(e, G.P0), e[0], e[1]]]
+        .reduce(cut, [[-4000, -4000], [4000, -4000], [4000, 4000], [-4000, 4000]]));
+      const s = fill.stretch - 1, A = [1 + s * e[0] * e[0], s * e[0] * e[1], s * e[0] * e[1], 1 + s * e[1] * e[1]];  // across the axis
+      const wide = [A[0], A[1], A[2], A[3], G.P0[0] - (A[0] * G.P0[0] + A[2] * G.P0[1]), G.P0[1] - (A[1] * G.P0[0] + A[3] * G.P0[1])];
+      const at = el("g", { "clip-path": clipFor([area]) }, el("g", { transform: mstr(mul(shift(k, 1), bone(LIMBS[k].upper))) }, g));
+      el("path", { d: area, ...look({ fill: fill.color, "fill-rule": "nonzero" }), stroke: "none" }, at);
+      const st = el("g", { transform: mstr(wide) }, at);
+      for (const p of layer.paths) if (solid(p) && limbOf(p) === k) el("path", { d: restD(p), ...look(styleOf(p)), stroke: "none" }, st);
     }
   };
   for (const layer of layers) {
     if (!layer.opacity) continue;
     const g = el("g", {}, layer.band >= HEAD_BAND ? groups.head : groups.body);
-    if (rigid && state.puppet && layer.band < HEAD_BAND) sockets(layer, g);
+    if (rigid && state.puppet && layer.band < HEAD_BAND) { gussets(layer, g); sockets(layer, g); lowerFill(layer, g); }
     const later = [];  // the lower pieces: over every upper piece of the layer
     // the limbs this layer draws (the body's skin, a top's sleeves): only for those does its torso's drawing on the
     // limb's side of the root joint go with the limb. A sleeveless top's edge over the arm stayed on the arm as a
@@ -874,7 +1333,7 @@ function draw(svg, rigid, opts = {}) {
     const covers = new Set(state.old.zoneAllLayers && layer.skinned ? ["armL", "armR"] :
       layer.skinned ? layer.paths.map(limbOf).filter((k) => k && (state.old.legZone || k.startsWith("arm"))) : []);
     let run;  // the limb of the paths in a row so far
-    for (const p of layer.paths) {
+    for (const p of rigid ? layer.paths : [...(layer.webs || []), ...layer.paths]) {
       const st = styleOf(p);
       // the lower pieces wait for the upper pieces of the same limb's paths in a row (its seam lines), no further:
       // put off to the layer's end, a coat's own trouser legs below the knee came over its hem at rest
@@ -885,48 +1344,59 @@ function draw(svg, rigid, opts = {}) {
         const limb = rigid ? family : null;
         const outfitOk = state.outfit || layer.itemIndex === 0;
         if (rigid && limb && outfitOk) {
-          const L = LIMBS[limb], G = geoOf(layer, limb), up = inFront(limb), d = restD(p), masks = underMasks(layer, limb);
-          const piece = (m, clips, kind, parent) => clipped(d, st, m, clips, { kind, layer, limb }, parent, kind === "cap" ? [] : masks);
+          const L = LIMBS[limb], G = geoOf(layer, limb), up = inFront(limb), d = restD(p), masks = underMasks(layer, limb, 2);
+          const upMasks = [...underMasks(layer, limb, 1), ...topMasks(layer, limb)], upFront = upperFront(limb) && !staysBehind(layer, limb);
+          const piece = (m, clips, kind, parent) => clipped(d, st, m, clips, { kind, layer, limb, path: p }, parent,
+                                                           kind === "cap" ? [] : kind === "upper" ? upMasks : masks);
           // the cap stays with the body; 인형처럼 the disc goes with the limb and the torso has its socket
           if (!state.puppet) piece(mul(shift(limb, 0), bone("root")), [clipFor(G.cap)], "cap", g);
           const [upperClips, lowerClips] = midClips(layer, limb);
-          piece(mul(shift(limb, 1), bone(L.upper)), upperClips, "upper", up ? slots[limb].upper : g);
-          const lower = () => piece(mul(shift(limb, 2), bone(L.lower)), lowerClips, "lower", up ? slots[limb].lower : g);
+          piece(mul(shift(limb, 1), bone(L.upper)), [...upperClips, ...baseTrim(layer, limb, p, 1), ...lineClips(layer, limb)], "upper", upFront ? slots[limb].upper : g);
+          const lower = () => piece(mul(shift(limb, 2), bone(L.lower)), [...lowerClips, ...baseTrim(layer, limb, p, 2)], "lower", up ? slots[limb].lower : g);
           up ? lower() : later.push(lower);
         } else if (rigid && !family && outfitOk && state.rootZone) {
           // the torso's drawing: what lies on a limb's side of its root joint turns with that limb (the disc at the
           // joint stays here too, under it)
           const d = restD(p);
-          const restClips = [...covers].flatMap((k) => state.puppet ? geoOf(layer, k).restOut.map(clipFor) : [clipFor(geoOf(layer, k).rest)]);
+          // 인형처럼 a line drawn with a stroke along an arm's cut (the crease at the armpit: alongSeam) is not cut
+          // lengthwise: it is whole with the torso. The half of it on the arm's side went with the arm, a gray strip
+          // down its inner edge
+          const seam = (k) => state.puppet && !state.old.seamCut && !p.fill && alongSeam(p, geoOf(layer, k), k);
+          // and the torso is parted at a limb's root joint only while the limb is off there: at rest, or bent at its
+          // middle joint alone, it is drawn whole. Parted all the time, the two parts' edges met along the cut, and
+          // any mask round the torso (a lower arm's) drew that seam a little differently: it showed as the elbow bent
+          const cuts = new Set([...covers].filter((k) => (!state.puppet || active(k) || state.old.restCut) && !seam(k)));
+          const restClips = [...cuts].flatMap((k) => state.puppet ? geoOf(layer, k).restOut.map(clipFor) : [clipFor(geoOf(layer, k).rest)]);
           const thinOff = thinMask(layer, false);
           // 인형처럼 a skirt (a coat's body down to its hem, a dress) stays skinned as the base does it: it spreads with
           // the legs, A-line, and they stay under it (kept still, the legs came out beside it). Its shoulder turns with
           // the arm all the same (the zone): skinned whole, the coat's shoulder stayed and the skin under it showed
           const skirt = state.puppet && legWeighted(p);
-          clipped(skirt ? skinD(p) : d, st, skirt ? I : bone("root"), restClips, { kind: "torso", layer, limb: null, skirt }, g,
+          clipped(skirt ? skinD(p) : d, st, skirt ? I : bone("root"), restClips, { kind: "torso", layer, limb: null, skirt, path: p }, g,
                   [...torsoMasks(layer), ...(thinOff ? [thinOff] : [])]);
           // its thin parts by an arm go with that arm (upper and lower pieces as the arm's own drawing)
           for (const k of ["armL", "armR"]) {
-            const on = thinMask(layer, true, k);
+            const on = !(covers.has(k) && seam(k)) && thinMask(layer, true, k);
             if (!on) continue;
-            const L = LIMBS[k], up = inFront(k), [upperClips, lowerClips] = midClips(layer, k), masks = [on, ...underMasks(layer, k)];
-            clipped(d, st, mul(shift(k, 1), bone(L.upper)), upperClips, { kind: "thin", layer, limb: k }, up ? slots[k].upper : g, masks);
-            const lower = () => clipped(d, st, mul(shift(k, 2), bone(L.lower)), lowerClips, { kind: "thin", layer, limb: k }, up ? slots[k].lower : g, masks);
+            const L = LIMBS[k], up = inFront(k), [upperClips, lowerClips] = midClips(layer, k), masks = [on, ...underMasks(layer, k, 2)];
+            clipped(d, st, mul(shift(k, 1), bone(L.upper)), [...upperClips, ...lineClips(layer, k)], { kind: "thin", layer, limb: k, level: 1, path: p },
+                    upperFront(k) && !staysBehind(layer, k) ? slots[k].upper : g, [on, ...underMasks(layer, k, 1), ...topMasks(layer, k)]);
+            const lower = () => clipped(d, st, mul(shift(k, 2), bone(L.lower)), lowerClips, { kind: "thin", layer, limb: k, level: 2, path: p }, up ? slots[k].lower : g, masks);
             up ? lower() : later.push(lower);
           }
           for (const k in geos) {
-            if (!covers.has(k)) continue;
-            const G = geoOf(layer, k), masks = underMasks(layer, k);
+            if (!cuts.has(k)) continue;
+            const G = geoOf(layer, k), masks = underMasks(layer, k, 2);
             const L = LIMBS[k], up = inFront(k), zone = clipFor(G.zone), [upperClips, lowerClips] = midClips(layer, k);
-            clipped(d, st, mul(shift(k, 1), bone(L.upper)), [zone, ...upperClips], { kind: "torsoUpper", layer, limb: k },
-                    up ? slots[k].upper : g, masks);
+            clipped(d, st, mul(shift(k, 1), bone(L.upper)), [zone, ...upperClips, ...lineClips(layer, k)], { kind: "torsoUpper", layer, limb: k, path: p },
+                    upperFront(k) && !staysBehind(layer, k) ? slots[k].upper : g, [...underMasks(layer, k, 1), ...topMasks(layer, k)]);
             const lower = () => clipped(d, st, mul(shift(k, 2), bone(L.lower)), [zone, ...lowerClips],
-                                        { kind: "torsoLower", layer, limb: k }, up ? slots[k].lower : g, masks);
+                                        { kind: "torsoLower", layer, limb: k, path: p }, up ? slots[k].lower : g, masks);
             up ? lower() : later.push(lower);
           }
         } else {
           const skirt = legWeighted(p);  // (spreads with the legs by design: the checks of a still torso leave it out)
-          if (!wanted({ kind: "skin", layer, limb: family, skirt })) continue;
+          if (!wanted({ kind: "skin", layer, limb: family, skirt, path: p })) continue;
           const d = skinD(p);
           const at = inFront(family) ? slots[family].upper : g;  // a bending limb goes up whole
           el("path", { d, ...look(st) }, at);
@@ -934,9 +1404,9 @@ function draw(svg, rigid, opts = {}) {
         }
       } else {
         const [limb, level] = boneLimb(pkg, layer.bone);
-        if (!wanted({ kind: "bone", layer, limb })) continue;
+        if (!wanted({ kind: "bone", layer, limb, level })) continue;
         const m = mul(rigid ? shift(limb, level) : I, mul(bone(layer.bone), T(layer.x, layer.y)));
-        el("path", { d: restD(p), ...look(st), transform: mstr(m) }, inFront(limb) ? slots[limb][level === 2 ? "held" : "upper"] : g);
+        el("path", { d: restD(p), ...look(st), transform: mstr(m) }, level === 2 ? (inFront(limb) ? slots[limb].held : g) : upperFront(limb) ? slots[limb].upper : g);
       }
     }
     later.forEach((f) => f());
@@ -983,6 +1453,12 @@ async function fetchPackage(selection) {
                                          body: JSON.stringify({ selection }) });
   const pkg = await res.json();
   if (pkg.error) throw new Error(pkg.error);
+  // the engine's webs and linings (splitting._webs: what it puts between a sleeve and the torso for its own way of
+  // bending) are kept apart: 지금 방식 draws them, under the layer; the round pieces are cut from the drawing alone
+  for (const layer of pkg.layers) {
+    layer.webs = layer.paths.filter((p) => p.web);
+    layer.paths = layer.paths.filter((p) => !p.web);
+  }
   return pkg;
 }
 // in the studio: how it went (a failure is shown there with a button to try again) and how tall the page is
@@ -1097,122 +1573,256 @@ function studioRandom(RAW) {
   };
 }
 
-// ---------------------------------------------------------------- 상의·하의 모아 보기
-// The same avatar (the one shown: in the studio the one in 편집) in the outfits that were fixed before and one of each
-// kind (stripes, checks, colored sleeves, skirts, flares...), the part they cover in the poses picked: whether a way
-// of cutting holds for the outfits at large, not the one on show. The poses are any of the registered ones (자세:
-// the built-in and the saved), picked (kept in this browser) and made into the list by 생성; one with no angle is
-// drawn once (the two ways are the same at rest). Hats, held and special items are left out (they cover the
-// shoulders or change the arms), and the head is not drawn.
+// ---------------------------------------------------------------- 모아보기 · 조각보기
+// The same avatar (the one shown: in the studio the one in 편집) in the tops and one-pieces that were fixed before
+// and one of each kind (stripes, checks, colored sleeves, puffy sleeves, cloaks...), a row each: whether a way of
+// cutting holds for the outfits at large, not the one on show. Hats, held and special items are left out (they
+// cover the shoulders or change the arms), and the head is not drawn. 생성 makes the list; the two lists use the
+// same packages (an outfit is rigged once).
+// 모아보기: from the shoulders to the feet (the top and the bottom both, the bottom the avatar's own) in the poses
+// picked: any of the registered ones (자세: the built-in and the saved), none picked when the page opens; one with
+// no angle is drawn once (the two ways are the same at rest).
+// 조각보기: the pieces each on its own, where they are at rest, cut as when pulled apart (each end round on its own,
+// the shoulder's disc with the arm and its socket in the torso): the arms' upper and lower pieces, the body, the
+// legs' upper and lower pieces.
 const free = (base) => ({ ...base, spitem: null, bditem: null, bddeco: null, headwear: null, headitem: null, backitem: null, emoji: null });
+const SHEET_ITEMS = [
+  ["setup017", "코트"], ["top001", "긴팔 단색"], ["top002", "후드"], ["top005", "가로 줄무늬", true],
+  ["top020", "굵은 줄무늬"], ["top032", "체크"], ["top004", "소매 배색"], ["top013", "과잠 (배색)", true],
+  ["top021", "위아래 배색", true], ["top011", "열린 재킷", true], ["top017", "오프숄더"], ["top034", "퍼프 소매", true],
+  ["top025", "반팔", true], ["top029", "민소매", true], ["top_inner", "맨팔"], ["setup011", "요정 옷", true],
+  ["setup018", "후드 망토", true], ["setup019", "점프슈트", true], ["setup033", "우비", true], ["setup016", "로브"],
+].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));  // listed by item name, a to z
+const sheetSelection = (base, id) => {
+  if (id.startsWith("setup")) return { ...free(base), setup: id, top: null, bottom: null };
+  return { ...free(base), setup: null, top: id, bottom: base.setup ? "bottom_inner" : (base.bottom || "bottom_inner") };
+};
+let sheetBase = null;  // the avatar the lists' packages were made for
+const allPoses = () => ({ ...PRESETS, ...savedPoses() });
+
+// ---- 조각보기: what each cell draws, and the box round it
+const PIECES = [  // name, from where to where, limb (the left and the right one in a cell; none: the body), piece
+  ["팔 위", "어깨 – 팔꿈치", "arm", 1], ["팔 아래", "팔꿈치 – 손끝", "arm", 2], ["몸", "", null, 0],
+  ["다리 위", "엉덩이 – 무릎", "leg", 1], ["다리 아래", "무릎 – 발끝", "leg", 2],
+];
+// A limb's piece: its own drawing and the torso's turning with it on that side of the middle joint, and what rides
+// that bone (a glove); a limb left uncut (의상도 자르기 off) is in both its pieces. The body: the rest of what the
+// split cuts (the torso of the body and of the outfits, the sockets), not the hair behind it
+const pieceLevel = (i) => i.level ?? ({ upper: 1, torsoUpper: 1, lower: 2, torsoLower: 2 }[i.kind] || 0);
+const ofLimb = (i) => !!i.limb && i.kind !== "socket" && i.kind !== "cap";
+const pieceOnly = (limb, level) => (i) =>
+  limb ? ofLimb(i) && i.limb === limb && (i.kind === "skin" || pieceLevel(i) === level) : !!i.layer.skinned && !ofLimb(i);
+// the points (the control points too: no smaller than the drawing) of the layers' paths picked, as [x0, y0, x1, y1]
+function pointsBox(pkg, pick) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const layer of pkg.layers) {
+    if (!layer.opacity || layer.band >= HEAD_BAND) continue;
+    const ox = layer.skinned ? 0 : layer.x, oy = layer.skinned ? 0 : layer.y;
+    for (const p of layer.paths) {
+      const ok = pick(layer, p);
+      if (!ok) continue;
+      for (const s of p.subs) for (const q of s.pts) for (let i = 0; i < 6; i += 2) {
+        const x = q[i] + ox, y = q[i + 1] + oy;
+        if (ok !== true && !ok(x, y)) continue;
+        b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y);
+      }
+    }
+  }
+  return b;
+}
+// a limb's piece at rest, as [x0, y0, x1, y1]: its own points on its side of the middle joint and what rides its
+// bone, its end at the middle joint round (no rounder than the limb is wide); an arm's upper piece has the
+// shoulder's disc too (as far round the joint as the sleeve's outer edge)
+function pieceBox(pkg, k, level) {
+  const j = pkg.joints[k], [ux, uy] = [j.mid[0] - j.root[0], j.mid[1] - j.root[1]], len = Math.hypot(ux, uy);
+  const side = (x, y) => ((x - j.mid[0]) * ux + (y - j.mid[1]) * uy) / len * (level === 1 ? -1 : 1) > -j.radius;
+  let [x0, y0, x1, y1] = pointsBox(pkg, (layer, p) => {
+    if (layer.skinned) return limbOf(p) === k && side;
+    const [limb, lv] = boneLimb(pkg, layer.bone);
+    return limb === k && lv === level;
+  });
+  if (x0 > x1) [x0, y0, x1, y1] = [j.mid[0] - j.radius, j.mid[1] - j.radius, j.mid[0] + j.radius, j.mid[1] + j.radius];
+  if (level === 1 && k.startsWith("arm")) {
+    const r = Math.max(j.root[0] - x0, x1 - j.root[0], j.radius);
+    x0 = j.root[0] - r; x1 = j.root[0] + r; y0 = Math.min(y0, j.root[1] - r);
+  }
+  const half = (x1 - x0) / 2;
+  if (level === 1) y1 = j.mid[1] + half; else y0 = j.mid[1] - half;
+  return [x0, y0, x1, y1];
+}
+// the two sides' boxes at one scale: [x, y, w, h] each, twice as tall as wide, a little room round the piece
+function pairBoxes(pkg, limb, level) {
+  const boxes = ["L", "R"].map((s) => pieceBox(pkg, limb + s, level));
+  const w = Math.max(...boxes.map(([x0, y0, x1, y1]) => Math.max(x1 - x0, (y1 - y0) / 2))) + 12;
+  return boxes.map(([x0, y0, x1, y1]) => [(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w, w, 2 * w]);
+}
+// the body's square: the torso of the body and of the outfits (a coat down to its hem)
+function torsoBox(pkg) {
+  const [x0, y0, x1, y1] = pointsBox(pkg, (layer, p) => !!layer.skinned && !limbOf(p));
+  const w = Math.max(x1 - x0, y1 - y0) + 12;
+  return [(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w / 2, w, w];
+}
+
 const SHEETS = {
   sheet: {
-    items: [
-      ["setup017", "코트"], ["top001", "긴팔 단색"], ["top002", "후드"], ["top005", "가로 줄무늬", true],
-      ["top020", "굵은 줄무늬"], ["top032", "체크"], ["top004", "소매 배색"], ["top013", "과잠 (배색)", true],
-      ["top021", "위아래 배색", true], ["top011", "열린 재킷", true], ["top017", "오프숄더"], ["top034", "퍼프 소매", true],
-      ["top025", "반팔", true], ["top029", "민소매", true], ["top_inner", "맨팔"], ["setup011", "요정 옷", true],
-      ["setup018", "후드 망토", true], ["setup019", "점프슈트", true], ["setup033", "우비", true], ["setup016", "로브"],
-    ],
-    picks: ["쉬는 자세", "만세", "두 팔 모으기"],
-    selection(base, id) {
-      if (id.startsWith("setup")) return { ...free(base), setup: id, top: null, bottom: null };
-      return { ...free(base), setup: null, top: id, bottom: base.setup ? "bottom_inner" : (base.bottom || "bottom_inner") };
+    picks: true, hint: "자세를 고르고 생성을 누르세요.",
+    heads(S) {
+      const poses = allPoses();
+      S.poses = S.picked.map((n) => [n, unfixed(poses[n]), Object.values(unfixed(poses[n])).some((v) => v)]);
+      return S.poses.flatMap(([name, , both]) => (both ? [`${name}\n둥근 조각`, `${name}\n스킨`] : [name]));
     },
-    box(pkg, ex) {  // square round the shoulders: a little over them to the waist; pulled apart, to the hands
-      const a = pkg.joints.armL.root, b = pkg.joints.armR.root, cx = (a[0] + b[0]) / 2, top = (a[1] + b[1]) / 2;
-      if (ex) {
-        const h = Math.max(pkg.joints.armL.end[1], pkg.joints.armR.end[1]) + 2 * ex + 12 - (top - 20);
-        return [cx - h / 2, top - 20, h, h];
+    cells(S) {
+      return S.poses.flatMap(([, pose, both]) => (both ? [true, false] : [true]).map((rigid) => {
+        const slot = sheetSlot(S.grid);
+        return { node: slot, slots: [slot], pose, rigid, moves: both };
+      }));
+    },
+    // (svgIn(slot, varies): the picture to draw in, or none; varies: the ways on trial change this cell: drawSheetRow)
+    draw(row, pkg, svgIn) {
+      // square from a little over the shoulders to under the feet
+      const J = pkg.joints, top = Math.min(J.armL.root[1], J.armR.root[1]);
+      const h = (Math.max(J.legL.end[1], J.legR.end[1]) - top) * 1.3;
+      const box = [(J.armL.root[0] + J.armR.root[0]) / 2 - h / 2, top - h * 0.14, h, h];
+      for (const { slots, pose, rigid, moves } of row.cells) {
+        const svg = svgIn(slots[0], rigid && moves);  // (at rest, and skinned, they change nothing)
+        if (!svg) continue;
+        state.ang = { ...pose };
+        draw(svg, rigid, { viewBox: box });
+        svg.querySelector('[data-group="head"]')?.remove();  // the face and the hair over it hid the shoulders
       }
-      const w = Math.abs(a[0] - b[0]) * 2.4;
-      return [cx - w / 2, top - w * 0.25, w, w];
     },
   },
-  "sheet-bottom": {
-    items: [
-      ["bottom_inner", "맨다리"], ["bottom001", "반바지"], ["bottom013", "짧은 속바지"], ["bottom018", "줄무늬 반바지"],
-      ["bottom005", "A라인 치마", true], ["bottom002", "긴바지"], ["bottom009", "청바지"], ["bottom019", "넓은 바지"],
-      ["bottom024", "세로 줄무늬"], ["bottom025", "체크 바지"], ["bottom015", "넓은 반바지", true], ["bottom004", "짧은 치마"],
-      ["bottom011", "체크 치마"], ["bottom010", "긴 치마"], ["bottom006", "퍼진 긴 치마", true], ["bottom033", "주름 긴 치마"],
-      ["setup019", "점프슈트", true], ["setup016", "로브"],
-    ],
-    picks: ["쉬는 자세", "걷기", "무릎 꿇기"],
-    selection(base, id) {  // the top a tank top: a long one hid the hips
-      if (id.startsWith("setup")) return { ...free(base), setup: id, top: null, bottom: null };
-      return { ...free(base), setup: null, top: "top_inner", bottom: id };
+  pieces: {
+    hint: "생성을 누르세요.",
+    heads: () => PIECES.map(([name, span]) => (span ? `${name}\n${span}` : name)),
+    cells(S) {
+      return PIECES.map(([, , limb, level]) => {
+        if (!limb) { const slot = sheetSlot(S.grid); return { node: slot, slots: [slot] }; }
+        const pair = S.grid.appendChild(document.createElement("div"));
+        pair.className = "pair";
+        return { node: pair, slots: [sheetSlot(pair), sheetSlot(pair)], limb, level };
+      });
     },
-    box(pkg, ex) {  // square from a little over the hips to under the feet (pulled apart, the feet lower)
-      const a = pkg.joints.legL, b = pkg.joints.legR, top = Math.min(a.root[1], b.root[1]);
-      const foot = Math.max(a.end[1], b.end[1]) + (ex ? 2 * ex : 0), h = (foot - top) * 1.3;
-      return [(a.root[0] + b.root[0]) / 2 - h / 2, top - h * 0.12, h, h];
+    draw(row, pkg, svgIn) {
+      // at rest, the pieces cut as when pulled apart (벌리기) and each left where it is
+      Object.assign(state, { ang: {}, explode: 1e-6 });
+      for (const { slots, limb, level } of row.cells) {
+        const varies = !limb || (limb === "arm" && level === 1);  // the arms' upper pieces, and the body they leave
+        if (!limb) {
+          const svg = svgIn(slots[0], varies);
+          if (!svg) continue;
+          draw(svg, true, { only: pieceOnly(null), viewBox: torsoBox(pkg) });
+          svg.querySelector('[data-group="head"]')?.remove();
+          continue;
+        }
+        const boxes = pairBoxes(pkg, limb, level);
+        slots.forEach((slot, i) => {
+          const svg = svgIn(slot, varies);
+          if (svg) draw(svg, true, { only: pieceOnly(limb + "LR"[i], level), viewBox: boxes[i] });
+        });
+      }
     },
   },
 };
-const allPoses = () => ({ ...PRESETS, ...savedPoses() });
+// a cell's place for its pictures: one, or one for each way on trial on and off (drawSheetRow), the one in use shown
+function sheetSlot(parent) {
+  const slot = parent.appendChild(document.createElement("div"));
+  slot.className = "slot";
+  return slot;
+}
 const sheetSay = (S, t) => { S.statusEl.textContent = t; };
+// the ways on trial for a garment whose armpit line lies well inside the arm (a robe, a varsity jacket), to compare
+// on and off: state key, name, what it does
+const TRIALS = [
+  ["armSeam", "의상의 겨드랑이 선으로 자르기", "소매가 겨드랑이 밑에서 맨몸 팔 선보다 안쪽에서 시작하는 옷: 소매와 몸판의 절개선을 겨드랑이에서 어깨 원과 만나는 곳까지 곧게 이어서 자름 (몸판 띠와 턱이 없어짐)"],
+  ["underFill", "팔 밑면 채우기 (몸판 뒤)", "몸판에 덮여 그려지지 않은 소매 밑면을 어깨 원~팔꿈치 접선까지 소매 색으로 채움. 몸판 뒤에 있어 쉬는 자세에서는 안 보이고 팔을 들면 드러남"],
+  ["armBehind", "소매 없는 옷: 위팔을 상의 뒤에", "소매 없는 상의가 팔을 덮는 옷(민소매): 팔이 움직여도 위팔은 상의 뒤에 그대로 둠 (아래팔은 지금처럼 앞으로). 어깨 끈이 살에 덮이지 않고, 팔을 들면 상의 옆선 밑에서 나옴"],
+];
+const trialChecks = () => TRIALS.map(([key, name, what]) =>
+  `<label class="chk" title="${what}"><input type="checkbox" data-trial="${key}"> ${name}</label>`).join("");
 for (const [view, S] of Object.entries(SHEETS)) {
   const sec = document.createElement("section");
   sec.className = "sheet"; sec.hidden = true;
-  sec.innerHTML = `<div class="sheet-picks"><span class="lbl">자세</span>` +
-    `<div class="presets" role="group" aria-label="모아 볼 자세"></div>` +
-    `<label class="chk" title="조각을 팔·다리를 따라 최대로 벌려서 (보기의 벌리기 최대)"><input type="checkbox" class="sheet-explode"> 벌리기</label>` +
-    `<button class="btn primary">생성</button></div>` +
-    `<p class="note"></p><div class="sheet-grid"></div>`;
+  sec.innerHTML = `<div class="sheet-picks">` +
+    (S.picks ? `<span class="lbl">자세</span><div class="presets" role="group" aria-label="모아 볼 자세"></div>` : "") +
+    `<button class="btn primary">생성</button><span class="lbl">시험 중</span>${trialChecks()}</div>` +
+    `<p class="note"></p><div class="sheet-grid ${view}"></div>`;
   document.getElementById("sheets").appendChild(sec);
   Object.assign(S, { view, el: sec, posesEl: sec.querySelector(".presets"), make: sec.querySelector(".btn.primary"),
                      statusEl: sec.querySelector(".note"), grid: sec.querySelector(".sheet-grid"),
-                     base: null, poses: [], token: 0, rows: {} });
-  S.picked = store.get(view + ":poses", S.picks);
-  // 벌리기: the pieces pulled apart as far as 보기 goes (drawn again at once, nothing to make)
-  S.explodeEl = sec.querySelector(".sheet-explode");
-  S.explodeEl.checked = !!store.get(view + ":explode", false);
-  S.explodeEl.onchange = () => { store.set(view + ":explode", S.explodeEl.checked); for (const id in S.rows) drawSheetRow(S, id); };
-  if (!Array.isArray(S.picked)) S.picked = [...S.picks];
+                     poses: [], token: 0, rows: {}, picked: [] });  // no pose picked at first
   S.make.onclick = () => {
     const base = SELECTIONS[state.set];
     if (!base) return sheetSay(S, "아바타가 아직 없습니다.");
-    if (S.picked.length) buildSheet(S, base);
+    if (!S.picks || S.picked.length) buildSheet(S, base);
   };
 }
 function drawSheetPicks(S) {
   const poses = allPoses();
-  S.picked = S.picked.filter((n) => n in poses);
+  S.picked = S.picked.filter((n) => n in poses && !fixedOnly(poses[n]));
   S.posesEl.replaceChildren();
   for (const name of Object.keys(poses)) {
     const b = document.createElement("button");
     b.className = "btn" + (S.picked.includes(name) ? " on" : "");
     b.textContent = name;
     b.setAttribute("aria-pressed", String(S.picked.includes(name)));
+    if (fixedOnly(poses[name])) { b.disabled = true; b.title = "어깨만 움직이는 자세입니다 (어깨 고정)"; }
     b.onclick = () => {  // in the order the poses are listed
       const on = !S.picked.includes(name);
       S.picked = Object.keys(poses).filter((n) => (n === name ? on : S.picked.includes(n)));
-      store.set(S.view + ":poses", S.picked);
       drawSheetPicks(S);
     };
     S.posesEl.appendChild(b);
   }
   S.make.disabled = !S.picked.length;
 }
+// which of the ways on trial change anything on an avatar: an outfit's sleeve starting inside the arm (armSeamAt:
+// its cut, the fill under it), an outfit over an arm it does not draw (coversArm: its cut, the upper arm under it)
+function trialKeys(pkg) {
+  const outfits = pkg.layers.filter((l) => l.opacity && l.skinned && l.itemIndex !== 0 && l.band < HEAD_BAND);
+  let sleeve = false, top = false;
+  for (const k of ["armL", "armR"]) {
+    const G = limbGeo(pkg, k);
+    for (const l of outfits) { sleeve ||= !!armSeamAt(pkg, l, k, G); top ||= coversArm(pkg, l, k, G); }
+  }
+  const holds = { armSeam: sleeve || top, underFill: sleeve, armBehind: top };
+  return TRIALS.map(([key]) => key).filter((key) => holds[key]);
+}
+// of each cell's pictures, the one for the ways in use shown (the row's: row.keys; data-combo "10": its first on,
+// its second off). Switching a way shows another at once, nothing is drawn again
+function showTrial() {
+  for (const S of Object.values(SHEETS))
+    for (const row of Object.values(S.rows)) {
+      const now = (row.keys || []).map((key) => +state[key]).join("");
+      for (const cell of row.cells) for (const slot of cell.slots)
+        for (const svg of slot.children) if (svg.dataset.combo != null) svg.classList.toggle("off", svg.dataset.combo !== now);
+    }
+}
+// A row drawn: where the ways on trial change a cell (the ways that take hold of the row, a cell that varies), it is
+// drawn with each of them on and off, and the one in use is shown (showTrial); elsewhere one picture for all
 function drawSheetRow(S, id) {
-  const row = S.rows[id];
-  if (!row || !PKGS[row.name]) return;
+  const row = S.rows[id], pkg = row && PKGS[row.name];
+  if (!pkg) return;
+  if (row.fail) { row.fail.replaceWith(row.cells[0].node); row.fail = null; }  // made after all (by the other list)
   const keep = { set: state.set, ang: state.ang, rings: state.rings, tint: state.tint, explode: state.explode };
+  for (const [key] of TRIALS) keep[key] = state[key];
   try {
-    Object.assign(state, { set: row.name, rings: false, tint: false, explode: S.explodeEl.checked ? 40 : 0 });
-    const box = S.box(PKGS[row.name], state.explode);
-    for (const { svg, pose, rigid } of row.cells) {
-      state.ang = { ...pose };
-      draw(svg, rigid, { viewBox: box });
-      svg.querySelector('[data-group="head"]')?.remove();  // the face and the hair over it hid the shoulders
+    const keys = (row.keys = trialKeys(pkg));
+    for (const cell of row.cells) for (const slot of cell.slots) slot.replaceChildren();
+    for (let c = 0; c < 2 ** keys.length; c++) {
+      const combo = keys.map((_, i) => (c >> i) & 1).join("");
+      Object.assign(state, { set: row.name, ang: {}, rings: false, tint: false, explode: 0 });
+      for (const [key] of TRIALS) state[key] = false;
+      keys.forEach((key, i) => { state[key] = combo[i] === "1"; });
+      S.draw(row, pkg, (slot, varies) => (keys.length && varies ? el("svg", { "data-combo": combo }, slot) : c ? null : el("svg", {}, slot)));
     }
   } finally { Object.assign(state, keep); }
+  showTrial();
 }
 async function buildSheet(S, base) {
-  const token = ++S.token, poses = allPoses(), items = S.items;
-  S.base = base;
-  S.poses = S.picked.map((n) => [n, { ...poses[n] }, Object.values(poses[n]).some((v) => v)]);
-  S.grid.style.setProperty("--cols", S.poses.reduce((a, [, , both]) => a + (both ? 2 : 1), 0));
+  const token = ++S.token, items = SHEET_ITEMS, heads = S.heads(S);
+  sheetBase = base;
+  S.grid.style.setProperty("--cols", heads.length);
   S.grid.replaceChildren();
   S.rows = {};
   const add = (tag, cls, text, parent = S.grid) => {
@@ -1220,22 +1830,16 @@ async function buildSheet(S, base) {
     parent.appendChild(e); return e;
   };
   add("div", "ch", "");
-  for (const [name, , both] of S.poses) {
-    add("div", "ch", both ? `${name}\n둥근 조각` : name).style.whiteSpace = "pre-line";
-    if (both) add("div", "ch", `${name}\n스킨`).style.whiteSpace = "pre-line";
-  }
+  for (const h of heads) add("div", "ch", h);
   for (const [id, label, fixed] of items) {
     const rh = add("div", "rh", id);
     if (label || fixed) add("small", "", [label, fixed ? "전에 고침" : ""].filter(Boolean).join(" · "), rh);
-    const cells = [];
-    for (const [, pose, both] of S.poses)
-      for (const rigid of both ? [true, false] : [true]) cells.push({ svg: el("svg", {}, S.grid), pose, rigid });
-    const name = `모아 보기 ${id}`, selection = S.selection(base, id);
+    const name = `모아보기 ${id}`, selection = sheetSelection(base, id);
     if (JSON.stringify(SELECTIONS[name]) !== JSON.stringify(selection)) delete PKGS[name];
     SELECTIONS[name] = selection;
-    S.rows[id] = { name, cells };
+    S.rows[id] = { name, cells: S.cells(S), fail: null };
   }
-  // made two at a time; each row drawn as it comes
+  // made two at a time; each row drawn as it comes (in the other list too, when it has the row: the same package)
   let next = 0, done = 0, failed = 0;
   const one = async () => {
     while (next < items.length) {
@@ -1244,11 +1848,12 @@ async function buildSheet(S, base) {
         if (!PKGS[row.name]) PKGS[row.name] = await fetchPackage(SELECTIONS[row.name]);
         if (token !== S.token) return;
         drawSheetRow(S, id);
+        for (const X of Object.values(SHEETS)) if (X !== S) try { drawSheetRow(X, id); } catch { /* said by its own 생성 */ }
       } catch (e) {
         if (token !== S.token) return;
         failed++;
-        const cell = document.createElement("div"); cell.className = "cell"; cell.textContent = `리깅 실패: ${e.message}`;
-        row.cells[0].svg.replaceWith(cell);
+        row.fail = document.createElement("div"); row.fail.className = "cell"; row.fail.textContent = `리깅 실패: ${e.message}`;
+        row.cells[0].node.replaceWith(row.fail);
       }
       done++;
       sheetSay(S, done < items.length ? `리깅 중… ${done}/${items.length}` : failed ? `${failed}개 실패` : "");
@@ -1256,21 +1861,23 @@ async function buildSheet(S, base) {
   };
   sheetSay(S, `리깅 중… 0/${items.length}`);
   S.make.disabled = true;
-  try { await Promise.all([one(), one()]); } finally { if (token === S.token) S.make.disabled = !S.picked.length; }
+  try { await Promise.all([one(), one()]); } finally { if (token === S.token) S.make.disabled = !!S.picks && !S.picked.length; }
 }
-// the joint split or a sheet. The list made before is drawn anew (the 표시 settings may have changed); made for
+// the joint split or a list. The list made before is drawn anew (the 표시 settings may have changed); made for
 // another avatar, it says so (생성 makes it again)
+const SHEET_STALE = "아바타가 바뀌었습니다. 생성을 누르면 지금 아바타로 다시 만듭니다.";
 function setView(view) {
   const S = SHEETS[view];
   for (const e of [document.querySelector("header"), document.querySelector("main"), document.getElementById("combo")]) e.hidden = !!S;
   for (const x of Object.values(SHEETS)) x.el.hidden = x !== S;
   if (!S) return;
-  drawSheetPicks(S);
+  if (S.picks) drawSheetPicks(S);
   const base = SELECTIONS[state.set];
   if (!base) return sheetSay(S, "아바타가 아직 없습니다.");
-  if (!S.base) return sheetSay(S, "자세를 고르고 생성을 누르세요.");
+  if (!Object.keys(S.rows).length) return sheetSay(S, S.hint);
   for (const id in S.rows) drawSheetRow(S, id);
-  if (JSON.stringify(base) !== JSON.stringify(S.base)) sheetSay(S, "아바타가 바뀌었습니다. 생성을 누르면 지금 아바타로 다시 만듭니다.");
+  if (JSON.stringify(base) !== JSON.stringify(sheetBase)) sheetSay(S, SHEET_STALE);
+  else if (S.statusEl.textContent === SHEET_STALE) sheetSay(S, "");
 }
 
 if (EMBED) {
@@ -1333,6 +1940,18 @@ for (const id of ["tint", "rings", "outfit", "rootZone", "puppet"]) {
   const i = document.getElementById(id);
   i.onchange = () => { state[id] = i.checked; render(); };
 }
+// the ways on trial: the same switches in 표시 and over each list, off at first; the lists have each way's picture
+// ready and show the one in use (drawSheetRow)
+document.getElementById("trials").innerHTML = trialChecks();
+for (const i of document.querySelectorAll("input[data-trial]")) {
+  i.onchange = () => {
+    state[i.dataset.trial] = i.checked;
+    for (const x of document.querySelectorAll(`input[data-trial="${i.dataset.trial}"]`)) x.checked = i.checked;
+    showTrial();
+    render();
+  };
+}
+showTrial();
 // ---- angles: a slider, -/+ 1°, a number (0.5° steps); 대칭: the other side's joint turned the other way
 const ANG_MAX = 170;
 const MIRROR = { upperarm_L: "upperarm_R", upperarm_R: "upperarm_L", forearm_L: "forearm_R", forearm_R: "forearm_L",
@@ -1344,6 +1963,7 @@ const showAngles = () => {
   for (const [b, { range, num }] of Object.entries(angInputs)) { range.value = state.ang[b] || 0; num.value = state.ang[b] || 0; }
 };
 const setAngle = (b, v) => {
+  if (FIXED.has(b)) return;
   v = Math.max(-ANG_MAX, Math.min(ANG_MAX, Math.round((+v || 0) * 2) / 2));
   state.ang[b] = v;
   if (state.link[isArm(b) ? "arm" : "leg"]) state.ang[MIRROR[b]] = -v;
@@ -1364,6 +1984,11 @@ for (const [b, label] of JOINTS) {
   minus.onclick = () => setAngle(b, (state.ang[b] || 0) - 1);
   plus.onclick = () => setAngle(b, (state.ang[b] || 0) + 1);
   reset.onclick = () => setAngle(b, 0);
+  if (FIXED.has(b)) {  // 어깨 고정
+    row.classList.add("fixed");
+    row.title = "어깨는 고정입니다 (팔꿈치만 조절)";
+    for (const c of [minus, plus, reset, range, num]) c.disabled = true;
+  }
   angInputs[b] = { range, num };
   angBox.appendChild(row);
 }
@@ -1383,7 +2008,8 @@ const drawPoses = () => {
     const b = document.createElement("button");
     b.className = "btn" + (name === activePose ? " on" : "");
     b.textContent = name;
-    b.onclick = () => { activePose = name; state.ang = { ...pose }; showAngles(); drawPoses(); render(); };
+    b.onclick = () => { activePose = name; state.ang = unfixed(pose); showAngles(); drawPoses(); render(); };
+    if (fixedOnly(pose)) { b.disabled = true; b.title = "어깨만 움직이는 자세입니다 (어깨 고정)"; }
     if (name in saved) {
       const x = document.createElement("span"); x.className = "x"; x.textContent = "×";
       x.title = name in PRESETS ? "저장한 값 지우기 (원래 값으로)" : "지우기";
@@ -1722,6 +2348,123 @@ const JC = (() => {
     return [{ layer: "all", value: n }];
   }
 
+  // 인형처럼, an arm off its place: what dirties its inner edge (the cut facing the torso), canvas px². line: the
+  // torso's drawn lines (strokes, shades) gone with the arm (the crease at the armpit cut lengthwise, a gray strip
+  // down the edge). stripe, per layer: what is drawn on the sleeve (stripes, bands) outside the sleeve itself on
+  // that side (their ends sticking out)
+  async function cutEdge(k) {
+    const pkg = PKGS[state.set], j = pkg.joints[k], G = limbGeo(pkg, k);
+    const xs = [j.root[0], j.mid[0], j.end[0]], ys = [j.root[1], j.mid[1], j.end[1]];
+    const vb = [Math.min(...xs) - 40, Math.min(...ys) - 40, Math.max(...xs) - Math.min(...xs) + 80, Math.max(...ys) - Math.min(...ys) + 80];
+    const solid = (p) => p.fill && (p.fillOpacity ?? 1) >= 1 && (p.opacity ?? 1) >= 1;
+    const svg = svgNew();  // in its own colors: a line is a stroke, and faint
+    draw(svg, true, { only: (i) => i.limb === k && /^(torsoUpper|torsoLower|thin)$/.test(i.kind) && !solid(i.path), bare: true, viewBox: vb });
+    const line = await raster(svg, vb, S);
+    let n = 0;
+    for (let i = 0; i < line.w * line.h; i++) if (line.data[i * 4 + 3] > 8) n++;
+    const out = [{ layer: "line", value: n / (S * S) }];
+    for (const layer of limbLayers(pkg, k)) {
+      const base = limbBase(layer, k), own = (i) => i.layer === layer && i.limb === k && (i.kind === "upper" || i.kind === "lower");
+      const on = await flat((i) => own(i) && base.includes(i.path), vb, S), drawn = await flat((i) => own(i) && !base.includes(i.path), vb, S);
+      let m = 0;
+      for (let i = 0; i < on.w * on.h; i++) {
+        if (!inked(drawn, i) || inked(on, i)) continue;
+        const p = world(on, i);
+        if (((p[0] - G.P1[0]) * G.n[0] + (p[1] - G.P1[1]) * G.n[1]) * G.away < 0) m++;  // the side facing the body
+      }
+      out.push({ layer: `${layer.name} stripe`, value: m / (S * S) });
+    }
+    return out;
+  }
+
+  // 인형처럼, an arm pulled away: what of the bare body stays in its place (its torso, its socket and band) where the
+  // arm was (the arm's side of the shoulder, the arm's own place at rest) and shows, no outfit over it (canvas px²):
+  // beside a sleeveless top, a round lump of skin at the shoulder and a thick strip down to the armpit
+  async function bareBeside(k) {
+    const pkg = PKGS[state.set], j = pkg.joints[k], G = limbGeo(pkg, k);
+    const vb = [Math.min(j.root[0], j.mid[0]) - 32, j.root[1] - 32, Math.abs(j.mid[0] - j.root[0]) + 64, j.mid[1] - j.root[1] + 48];
+    const body = pkg.layers.find((l) => l.skinned && l.itemIndex === 0);
+    const still = (i) => ["torso", "cap", "socket"].includes(i.kind) || (i.kind === "skin" && !i.limb);
+    const stays = await flat((i) => i.layer === body && still(i), vb, S), over = await flat((i) => i.layer !== body && i.layer.skinned && still(i), vb, S);
+    const arm = await flat((i) => i.layer === body && i.limb === k && !still(i), vb, S);
+    let n = 0;
+    for (let i = 0; i < stays.w * stays.h; i++)
+      if (inked(stays, i) && !inked(over, i) && (inked(arm, i) || G.depth(world(stays, i)) > 0)) n++;
+    return [{ layer: body.name, value: n / (S * S) }];
+  }
+
+  // an arm's lower piece pulled away: the biggest step of its inner edge (facing the body), px: how much its distance
+  // from the arm's axis changes in 1.5 px, from 8 px over the elbow to 34 px under it (a sleeve stepping out where
+  // the garment's torso ends over it)
+  async function lowerNotch(k) {
+    const pkg = PKGS[state.set], j = pkg.joints[k], G = limbGeo(pkg, k), e = [-G.away * G.n[0], -G.away * G.n[1]];
+    const vb = [j.mid[0] - 45, j.mid[1] - 30, 90, 90];
+    const got = await flat((i) => i.limb === k && (i.kind === "lower" || i.kind === "torsoLower" || i.kind === "fill" || ((i.kind === "thin" || i.kind === "bone") && i.level === 2)), vb, S);
+    const edge = (t) => { let s = 30; while (s > 0 && !at(got, j.mid[0] + G.u[0] * t + e[0] * s, j.mid[1] + G.u[1] * t + e[1] * s)) s -= 0.25; return s; };
+    let most = 0;
+    for (let t = -8; t <= 34; t++) most = Math.max(most, Math.abs(edge(t + 1.5) - edge(t)));
+    return [{ layer: "all", value: most }];
+  }
+
+  // 어깨 고정: the elbow bent alone, what changes of the picture at rest round the shoulder and down the upper arm to
+  // 22 px over the elbow (canvas px², colors differing by more than 24): nothing there moves, so nothing should
+  async function shoulderStill(k, pose) {
+    const pkg = PKGS[state.set], j = pkg.joints[k], G = limbGeo(pkg, k), L = Math.hypot(j.mid[0] - j.root[0], j.mid[1] - j.root[1]);
+    const vb = [j.root[0] - 60, j.root[1] - 60, 120, L + 80];
+    const shot = async () => {
+      const svg = svgNew();
+      draw(svg, true, { bare: true, viewBox: vb });
+      svg.querySelector('[data-group="head"]')?.remove();
+      return raster(svg, vb, S);
+    };
+    const rest = await withPose({}, shot), bent = await withPose(pose, shot);
+    let n = 0;
+    for (let i = 0; i < rest.w * rest.h; i++) {
+      const q = i * 4;
+      if (![0, 1, 2, 3].some((c) => Math.abs(rest.data[q + c] - bent.data[q + c]) > 24)) continue;
+      const p = world(rest, i), t = (p[0] - j.root[0]) * G.u[0] + (p[1] - j.root[1]) * G.u[1], s = (p[0] - j.root[0]) * G.n[0] + (p[1] - j.root[1]) * G.n[1];
+      if (t >= -30 && t <= L - 22 && Math.abs(s) <= 30) n++;
+    }
+    return [{ layer: "all", value: n / (S * S) }];
+  }
+
+  // an arm's lower piece as its elbow starts to bend: what of it round the hand is left out (canvas px²: what the
+  // torso of an outfit over it hid at rest, a coat's body over the hand)
+  async function handWhole(k) {
+    const pkg = PKGS[state.set], j = pkg.joints[k], lower = LIMBS[k].lower;
+    const vb = [j.end[0] - 30, j.end[1] - 30, 60, 60];
+    const mine = (i) => i.limb === k && (i.kind === "lower" || i.kind === "torsoLower" || ((i.kind === "thin" || i.kind === "bone") && i.level === 2));
+    const got = await withPose({ [lower]: 0.01 }, () => flat(mine, vb, S));
+    const keep = state.puppet;
+    state.puppet = false;  // (cut the same at the elbow, nothing hidden)
+    let all;
+    try { all = await withPose({ [lower]: 0.01 }, () => flat(mine, vb, S)); } finally { state.puppet = keep; }
+    let n = 0;
+    for (let i = 0; i < got.w * got.h; i++) {
+      const p = world(got, i);
+      if (inked(all, i) && !inked(got, i) && Math.hypot(p[0] - j.end[0], p[1] - j.end[1]) <= 18) n++;
+    }
+    return [{ layer: "all", value: n / (S * S) }];
+  }
+
+  // 인형처럼, an arm off its place: how far (px) its upper piece (all its layers) lies past the line from the shoulder's
+  // disc to the elbow's round end (armTangent) of each outfit whose sleeve covers both joints
+  async function tangentPast(k) {
+    const pkg = PKGS[state.set], j = pkg.joints[k], G0 = limbGeo(pkg, k), out = [];
+    const vb = [Math.min(j.root[0], j.mid[0]) - 45, j.root[1] - 45, Math.abs(j.mid[0] - j.root[0]) + 90, j.mid[1] - j.root[1] + 90];
+    const got = await flat((i) => i.limb === k && (i.kind === "upper" || i.kind === "torsoUpper" || (i.kind === "thin" && i.level === 1)), vb, S);
+    for (const layer of limbLayers(pkg, k)) {
+      const reach = layerRoot(pkg, layer, k, G0), G = reach ? limbGeo(pkg, k, reach) : G0, T = armTangent(pkg, layer, k, G);
+      if (!T) continue;
+      let most = 0;
+      for (let t = Math.max(0, T.t0); t <= T.L; t += 0.5)
+        for (let d = 6; d > most; d -= 0.125)
+          if (at(got, ...T.point(t, T.at(t) + d))) { most = d; break; }
+      out.push({ layer: layer.name, value: most });
+    }
+    return out;
+  }
+
   // a skirt (torso weighted to the thighs) drawn as the skinned way draws it: canvas px of the layer's still pieces
   // differing from its skinned drawing with the legs turned (kept still, the legs came out beside it)
   async function skirtSpread(pose) {
@@ -1748,10 +2491,14 @@ const JC = (() => {
   return {
     async load(name, selection) { if (!PKGS[name]) PKGS[name] = await fetchPackage(selection); state.set = name; },
     set(over) { for (const [k, v] of Object.entries(over || {})) (k === "old" ? Object.assign(state.old, v) : (state[k] = v)); },
-    reset() { Object.assign(state, { rscale: 1, r0scale: 1, rootZone: true, puppet: true, front: "moving", outfit: true, ang: {}, order: [...ORDER_DEFAULT] });
+    reset() { Object.assign(state, { rscale: 1, r0scale: 1, rootZone: true, puppet: true, front: "moving", outfit: true, ang: {}, order: [...ORDER_DEFAULT], explode: 0,
+                                     armSeam: false, underFill: false, armBehind: false });
               Object.assign(state.old, { zoneUnbounded: false, legZone: false, zoneAllLayers: false, midDisc: null, bodyDisc: false, noBand: false, noThin: false,
-                                         laterToEnd: false, underWider: false, bendWide: false, tipHalves: false }); },
-    rootCover, midShape, bendOut, apartTip, underPeek, torsoStill, rest, order, ui, staticJunk, startGap, skirtSpread, stayArea,
+                                         laterToEnd: false, underWider: false, bendWide: false, tipHalves: false, seamCut: false, stripeOut: false,
+                                         noTangent: false, bareSocket: false, bandUnder: false, wholeLimb: false, noLowerTidy: false, lowerTidyAll: false,
+                                         restCut: false, handMask: false, lowerNotch: false }); },
+    rootCover, midShape, bendOut, apartTip, underPeek, torsoStill, rest, order, ui, staticJunk, startGap, skirtSpread, stayArea, cutEdge,
+    tangentPast, bareBeside, shoulderStill, handWhole, lowerNotch,
   };
 })();
 window.JC = JC;
