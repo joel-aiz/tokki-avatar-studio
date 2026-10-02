@@ -237,7 +237,7 @@ def talk(fps=30, frames=90):
     m.bones["tail0"] = BoneMotion(rotate=Track([(0, 0), (30, 4), (60, -4), (90, 0)]))
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (40, 7), (70, -7), (90, 0)]))
     m.check_frames = [0, 11, 29, 48, 56, 78]
-    m.face_span = (0, frames)
+    m.face_span = (4, 83)  # the first and the last syllable (the whole motion: glasses were dim from frame 0, a jump)
     return m
 
 

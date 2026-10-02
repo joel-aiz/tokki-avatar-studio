@@ -36,6 +36,14 @@
    "cause": "동물 옷의 모션은 몸 앞 팔 사본을 켜지 않는데(motion_types.stripped), 점검이 사본을 억지로 켜서 쟀다",
    "fix": "몸 앞 팔 점검이 동물 옷(fixes.json armsFixed)은 사본을 켜지 않고 0px로 둔다 (tools/arm_front_check.py)",
    "guard": "동물 옷 목록은 motion_types.suits() 한 곳에서 읽는다"
+  },
+  {
+   "date": "2026-10-02",
+   "cases": ["motions|인상1 · 스웨터 · 장갑 · 안경|talk|rest"],
+   "what": "말하기의 첫 프레임과 마지막 프레임에서 안경이 쉬는 자세와 다름 (2,015px)",
+   "cause": "말하기만 face_span이 모션 전체(0, 90)라 안경이 처음부터 끝까지 30%로 흐렸다. 안경을 흐리는 규칙이 생기면서 드러났다",
+   "fix": "말하기의 face_span을 첫 음절과 마지막 음절 사이(4, 83)로 줄였다: 쉬는 얼굴에서 6프레임에 걸쳐 흐려졌다 돌아온다 (motions.talk)",
+   "guard": "tests/test_fragments.py의 모션별 face_span 표, 가이드 2절 face_span 규칙"
   }
  ]
 }
