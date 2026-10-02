@@ -116,12 +116,19 @@ def reduce_keys(times, values, tol=KEY_TOLERANCE):
             worst = max(worst, float(np.linalg.norm(values[j] - lerp, axis=1).max()))
         return worst
 
+    # the error of taking each kept key away, the first and the last aside (errors[i]: of keep[i + 1]). Taking one
+    # away changes its two neighbours' alone, so only those are measured again (all of them each time was most of a
+    # long motion's bake)
+    errors = [removal_error(pos) for pos in range(1, len(keep) - 1)]
     while len(keep) > 2:
-        errors = [(removal_error(pos), pos) for pos in range(1, len(keep) - 1)]
-        err, pos = min(errors)
+        err, pos = min((e, i + 1) for i, e in enumerate(errors))  # the least error, the earliest of equals
         if err > tol:
             break
         keep.pop(pos)
+        errors.pop(pos - 1)
+        for p in (pos - 1, pos):
+            if 1 <= p < len(keep) - 1:
+                errors[p - 1] = removal_error(p)
     return keep
 
 

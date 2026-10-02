@@ -87,7 +87,12 @@ def animated_bones(motion):
     """Bones whose transform differs from rest at any key (translate [0, 0], rotate 0,
     scale [100, 100]) - a constant non-rest pose counts too, not only a changing one."""
     def differs(track, rest):
-        return track is not None and any(not np.allclose(v, rest) for _, v in track.keys)
+        if track is None:
+            return False
+        try:  # every key at once (an acted script has thousands of keys)
+            return not np.allclose(np.array([v for _, v in track.keys], float), rest)
+        except ValueError:  # keys of unlike shapes: one by one
+            return any(not np.allclose(v, rest) for _, v in track.keys)
     return {name for name, bm in motion.bones.items()
             if differs(bm.translate, [0, 0]) or differs(bm.rotate, 0) or differs(bm.scale, [100, 100])}
 
@@ -119,16 +124,17 @@ def _static_fills(items, out):
     return out
 
 
-def needs_motion(rig, part, motion, static_layer):
+def needs_motion(rig, part, motion, static_layer, animated=None):
     """Does the motion change this part beyond moving it with its bone?
-    static_layer: the part's layer in the static fragment (None: hidden at rest)."""
+    static_layer: the part's layer in the static fragment (None: hidden at rest).
+    animated: animated_bones(motion) when the caller has it (asked for many parts of one motion)."""
     name = part["name"]
     if rig.opacity(motion, name) is not None:
         return True
     if name in rig.morph_targets and (motion.morphs.get(name) or motion.morphs.get(rig.morph_follow.get(name))):
         return True
     skin = rig.skins.get(name)
-    if skin and _skin_moves(rig, part, skin, animated_bones(motion)):
+    if skin and _skin_moves(rig, part, skin, animated_bones(motion) if animated is None else animated):
         return True
     if static_layer is not None:  # export_lottie.apply_tints recolors fills of the role's color
         fills = _static_fills(static_layer.get("shapes", []), [])
@@ -146,7 +152,8 @@ def motion_layers(rig, motion, owned, static_frag):
     """Names of the owned layers the motion changes."""
     static_by_name = {l["nm"]: l for l in static_frag["layers"]}
     parts = {p["name"]: p for p in rig.parts}
-    return {n for n in owned if needs_motion(rig, parts[n], motion, static_by_name.get(n))}
+    animated = animated_bones(motion)  # once for all the parts
+    return {n for n in owned if needs_motion(rig, parts[n], motion, static_by_name.get(n), animated)}
 
 
 # ---------------------------------------------------------------- item fragments

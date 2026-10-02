@@ -64,7 +64,10 @@ class Track:
 
     def is_constant(self):
         first = np.asarray(self.keys[0][1], float)
-        return all(np.allclose(np.asarray(v, float), first) for _, v in self.keys)
+        try:  # every key at once (an acted script has thousands of keys)
+            return bool(np.allclose(np.array([v for _, v in self.keys], float), first))
+        except ValueError:  # keys of unlike shapes: one by one
+            return all(np.allclose(np.asarray(v, float), first) for _, v in self.keys)
 
 
 @dataclass
@@ -192,14 +195,42 @@ class Skin:
             return {"region": int(region)}
         return self.path_context(path_pts) if self.path_context else {}
 
+    def weights(self, motion, pts, context):
+        """weight_fn(pts, **context), remembered while the same motion is baked: the weights are the points' own,
+        the same at every frame, and baking deforms the same points at every frame and probe (computing them again
+        each time was over half of a bake). Kept per motion, as the rig's matrices are, so they do not pile up."""
+        cache = getattr(self, "_weight_cache", None)
+        if cache is None or cache[0] is not motion:
+            cache = self._weight_cache = (motion, {})
+        arr = np.asarray(pts)
+        try:
+            key = (arr.shape, arr.dtype.str, arr.tobytes(), tuple(sorted(context.items())))
+            hash(key)
+        except TypeError:  # a context that cannot be a key: computed as before
+            return self.weight_fn(pts, **context)
+        if key not in cache[1]:
+            cache[1][key] = self.weight_fn(pts, **context)
+        return cache[1][key]
+
+    def relative(self, rig, motion, frame, bone_name):
+        """The bone's matrix at the frame in the base bone's space, transposed (as deform multiplies by it):
+        remembered per motion, as baking asks for the same bones at the same frames for every path."""
+        cache = getattr(self, "_relative_cache", None)
+        if cache is None or cache[0] is not motion or cache[1] is not rig:
+            cache = self._relative_cache = (motion, rig, {}, {})
+        _, _, base_inv, rel = cache
+        if (frame, bone_name) not in rel:
+            if frame not in base_inv:
+                base_inv[frame] = np.linalg.inv(rig.world_matrix(self.base, motion, frame))
+            rel[(frame, bone_name)] = (base_inv[frame] @ rig.world_matrix(bone_name, motion, frame)).T
+        return rel[(frame, bone_name)]
+
     def deform(self, rig, motion, frame, pts, **context):
-        weights = self.weight_fn(pts, **context)
-        base_inv = np.linalg.inv(rig.world_matrix(self.base, motion, frame))
+        weights = self.weights(motion, pts, context)
         homo = np.c_[pts, np.ones(len(pts))]
         out = np.zeros_like(pts)
         for bone_name, w in weights.items():
-            m = base_inv @ rig.world_matrix(bone_name, motion, frame)
-            out += w[:, None] * (homo @ m.T)[:, :2]
+            out += w[:, None] * (homo @ self.relative(rig, motion, frame, bone_name))[:, :2]
         return out
 
 
