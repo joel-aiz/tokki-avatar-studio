@@ -753,6 +753,9 @@ def check_runs():
             data = json.loads(paths[run_id].read_text())
         except (OSError, ValueError):
             continue
+        if isinstance(data.get("issues"), list):  # (counted as the run is shown: the same problems once)
+            data["issues"] = check_all.mark(check_all.fold(data["issues"]), run_id)
+            check_all.tally(data)
         row = {k: data.get(k) for k in ("id", "started", "finished", "quick", "groups")}
         row["running"] = not data.get("finished") and data.get("id") in going
         row["kept"] = check_all.kept_info(run_id)
@@ -762,15 +765,17 @@ def check_runs():
 
 
 def check_run(run_id):
-    """A run's summary (a kept one's too), each issue marked against the checklist as it is now (check_all.mark:
-    ignored, hidden before, fixed before; None: no such run), with "kept"."""
+    """A run's summary (a kept one's too), the same problems folded into one (check_all.fold: a run of before they
+    were), each issue marked against the checklist as it is now (check_all.mark: ignored, hidden before, fixed
+    before; None: no such run), with "kept"."""
     if not SET_ID.fullmatch(run_id or ""):
         return None
     folder = check_all.run_dir(run_id)
     if not folder:
         return None
     data = json.loads((folder / "summary.json").read_text())
-    check_all.mark(data["issues"], run_id)
+    data["issues"] = check_all.mark(check_all.fold(data["issues"]), run_id)
+    check_all.tally(data)
     data["kept"] = check_all.kept_info(run_id)
     return data
 
@@ -807,6 +812,8 @@ def set_ignored(body):
             entry = {"note": str(body.get("note") or "")[:200], "at": int(time.time())}
             if issue:
                 entry.update(run=run_id, case=check_all.case_of(issue), message=str(issue.get("message", ""))[:300])
+                if issue.get("also"):  # (one folded: hidden on every target it was found on)
+                    entry["cases"] = [check_all.case_of(m) for m in check_all.members(issue)]
             ignores[body["id"]] = entry
         else:
             ignores.pop(body["id"], None)

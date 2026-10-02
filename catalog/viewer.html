@@ -2229,15 +2229,19 @@
         const src = THUMBS[`${s}/${i}`];
         return src ? `<img src="${esc(src)}" alt="" title="${esc(itemName(s, i))}" loading="lazy">` : "";
       }).join("");
-      const name = one ? itemName(...it.target.split("/")) : it.target;
+      const named = (i) => (one ? itemName(...i.target.split("/")) : i.target);
+      const name = named(it);
+      // the same problem on other targets (check_all.fold): listed under the one shown
+      const also = it.also?.length ? `<div class="where">같은 문제: ${it.also.map((a) =>
+        `<span title="${esc(a.message)}">${esc(named(a))}</span>`).join(", ")}</div>` : "";
       return `<div class="check-issue${it.ignored || it.hiddenBefore ? " ignored" : ""}${one ? "" : " combo"}" data-id="${esc(it.id)}">` +
         `<div class="part">${thumbs || `<div class="none">미리보기 없음</div>`}</div>` +
         `<div class="what"><div class="tags">` +
         (it.fixedBefore ? `<span class="new" title="${esc(`${it.fixedBefore.date} 고침: ${it.fixedBefore.fix}`)}">전에 고친 문제가 다시 생김</span>` : "") +
         (it.hiddenBefore ? `<span class="was">이전에 숨김 · ${esc(day(it.hiddenBefore.at))}${it.hiddenBefore.note ? ` · ${esc(it.hiddenBefore.note)}` : ""}</span>` : "") +
         `${it.new ? `<span class="new">새로 생김</span>` : ""}<span>${esc(CHECK_GROUPS[it.group])}</span>` +
-        `<span>${esc(ALL_KINDS[it.kind] || it.kind)}</span></div>` +
-        `<div><b>${esc(name)}</b></div><div>${esc(it.message)}</div><div class="where">${esc(where)}</div>` +
+        `<span>${esc(ALL_KINDS[it.kind] || it.kind)}</span>${it.also?.length ? `<span>같은 문제 ${it.also.length + 1}곳</span>` : ""}</div>` +
+        `<div><b>${esc(name)}</b></div><div>${esc(it.message)}</div><div class="where">${esc(where)}</div>${also}` +
         `<div class="acts">${it.selection ? `<button type="button" class="open">열기</button>` : ""}` +
         `<button type="button" class="dismiss">${it.ignored ? "다시 보이기" : "문제 아님 (숨기기)"}</button></div></div>` +
         (it.image ? `<a class="shot" href="check-runs/${esc(run.id)}/${esc(it.image)}" target="_blank" title="크게 보기">` +

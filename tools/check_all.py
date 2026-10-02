@@ -4,6 +4,7 @@ usage: .venv/bin/python tools/check_all.py [--groups parts arm motions acting] [
   -> build/check_runs/<run id>/summary.json (+ images/): the issues found, each marked new (not in the last run
      that checked its group) or ignored (catalog/check_ignores.json: dismissed in the studio as no problem), and
      against the checklist (mark): the same case hidden in an earlier run, or once fixed (catalog/check_fixed.json)
+     The same problem found again on other targets is listed once (fold): the others under it ("also").
      A run picked in the 점검 tab (보관) is copied to check_kept/<run id>/ (keep), to load after build/ is cleared.
        .venv/bin/python tools/check_all.py --checklist   # docs/check-checklist.md from the two, nothing checked
 
@@ -52,6 +53,7 @@ ACTING_FACES = ("basic", "coat", "varsity", "sailor")  # a combination of each f
 PART_LABELS = {"drag": "팔 모션에서 어긋난 픽셀", "poke": "다리 벌릴 때 옷 밖으로 나온 다리", "arm_sliver": "팔에 딸려 가는 가는 조각",
                "left_sliver": "몸통에 남는 가는 조각", "cut_line": "길이 방향으로 잘린 선", "arm_hem": "팔을 따라가는 하의·손 아래 조각",
                "skirt_move": "움직이는 치마 허리·가운데"}
+SAME_PLACE = 0.6  # the arm in front: two items' changes are one problem when this share of the smaller is in the other
 
 
 def fingerprint(issue):
@@ -65,6 +67,58 @@ def case_of(issue):
     """The case an issue is, whatever its frame: the same group, target, motion and kind (a hidden or fixed case
     coming back is the same one even when a later change moved its frame)."""
     return "|".join(str(x) for x in (issue["group"], issue["target"], issue.get("motion") or "", issue["kind"]))
+
+
+def _same(a, b):
+    """Is b the problem a is, found on another target? A motion or an acting: the same motion (or script), frame and
+    words (the face is the same under any outfit: a mouth trembling on a line shows on every combination acting it).
+    The arm in front: the rest pose changing at the same place (items alike but for their colors: "where", the
+    canvas cells changed by that arm's copies)."""
+    if (a["group"], a["kind"]) != (b["group"], b["kind"]):
+        return False
+    if a["group"] in ("motions", "acting"):
+        return all(a.get(k) == b.get(k) for k in ("motion", "sample", "frame", "message"))
+    wa, wb = a.get("where"), b.get("where")
+    if not wa or not wb or wa["side"] != wb["side"] or not wa["cells"] or not wb["cells"]:
+        return False
+    ca, cb = ({tuple(c) for c in w["cells"]} for w in (wa, wb))
+    return len(ca & cb) >= SAME_PLACE * min(len(ca), len(cb))
+
+
+def members(issue):
+    """An issue and the ones folded under it."""
+    return [issue, *issue.get("also", [])]
+
+
+def fold(issues):
+    """The issues with each problem once: the same one on other targets (_same) goes under the first by target
+    ("also": the others as they were), where the first of them stood. Folded already: the same list."""
+    groups = []
+    for issue in (m for i in issues for m in members(i)):
+        issue = {k: v for k, v in issue.items() if k != "also"}
+        for group in groups:
+            if _same(group[0], issue):
+                group.append(issue)
+                break
+        else:
+            groups.append([issue])
+    out = []
+    for group in groups:
+        first, *rest = sorted(group, key=lambda i: (i["target"], i.get("frame") or 0))  # (the same one each run)
+        if rest:
+            first["also"] = rest
+            if all("new" in m for m in group):
+                first["new"] = all(m["new"] for m in group)
+        out.append(first)
+    return out
+
+
+def tally(summary):
+    """Each group's open issues and new ones counted, as its issues are now (folded, marked)."""
+    for g, info in summary.get("groups", {}).items():
+        mine = [i for i in summary["issues"] if i["group"] == g and not i.get("ignored")]
+        info.update(issues=len(mine), new=sum(1 for i in mine if i.get("new")))
+    return summary
 
 
 def load_ignores():
@@ -83,14 +137,16 @@ def mark(issues, run_id, ignores=None, fixed=None):
     fixed = load_fixed() if fixed is None else fixed
     hidden = {}
     for fid, entry in ignores.items():
-        hidden.setdefault(entry.get("case") or fid.rsplit("|", 1)[0], entry)
+        for case in entry.get("cases") or [entry.get("case") or fid.rsplit("|", 1)[0]]:
+            hidden.setdefault(case, entry)
     fixed_cases = {case: f for f in fixed for case in f["cases"]}
     for issue in issues:
         entry = ignores.get(issue["id"])
         issue["ignored"] = bool(entry) and entry.get("run") in (None, run_id)
-        before = None if issue["ignored"] else hidden.get(case_of(issue))
+        cases = [case_of(m) for m in members(issue)]  # (one folded: any of its targets' cases)
+        before = None if issue["ignored"] else next((hidden[c] for c in cases if c in hidden), None)
         issue["hiddenBefore"] = {"at": before["at"], "note": before.get("note", "")} if before else None
-        was = fixed_cases.get(case_of(issue))
+        was = next((fixed_cases[c] for c in cases if c in fixed_cases), None)
         issue["fixedBefore"] = {k: was[k] for k in ("date", "what", "fix")} if was else None
     return issues
 
@@ -213,15 +269,15 @@ class Run:
     def add(self, issue, image=None):
         """image: a PNG data URL or base64."""
         if image:
-            name = f"images/{len(self.summary['issues'])}.png"
+            name = f"images/{sum(len(members(i)) for i in self.summary['issues'])}.png"
             (self.dir / name).write_bytes(base64.b64decode(image.split(",", 1)[-1]))
             issue["image"] = name
         issue["id"] = fingerprint(issue)
         self.summary["issues"].append(issue)
 
     def save(self, final=False):
-        """Mark each issue new / ignored against the last finished run checking its group, and write the summary:
-        after each group (the 점검 tab shows a run's groups as they finish), then once more when all are done."""
+        """Fold the same problems into one, mark each issue new / ignored against the last finished run checking its
+        group, and write the summary: after each group (the 점검 tab shows a run's groups as they finish), then once more when all are done."""
         last = {}
         for path in sorted(RUNS.glob("*/summary.json"), reverse=True):
             if path.parent.name == self.id:
@@ -230,14 +286,13 @@ class Run:
             if not old.get("finished"):
                 continue  # (a run still going, or stopped)
             for g in old.get("groups", {}):
-                last.setdefault(g, {i["id"] for i in old["issues"] if i["group"] == g})
+                last.setdefault(g, {m["id"] for i in old["issues"] if i["group"] == g for m in members(i)})
+        self.summary["issues"] = fold(self.summary["issues"])
         for issue in self.summary["issues"]:
-            seen = last.get(issue["group"])
-            issue["new"] = seen is not None and issue["id"] not in seen
+            seen = last.get(issue["group"])  # (one folded is new when none of its targets had it)
+            issue["new"] = seen is not None and not any(m["id"] in seen for m in members(issue))
         mark(self.summary["issues"], self.id)  # (ignored, hidden before, fixed before)
-        for g, info in self.summary["groups"].items():
-            mine = [i for i in self.summary["issues"] if i["group"] == g and not i["ignored"]]
-            info.update(issues=len(mine), new=sum(1 for i in mine if i["new"]))
+        tally(self.summary)
         self.summary["finished"] = time.time() if final else None
         tmp = self.dir / "summary.json.tmp"
         tmp.write_text(json.dumps(self.summary, ensure_ascii=False, indent=1))
@@ -295,14 +350,14 @@ def run_arm(run, quick, workers, progress):
             done += 1
             progress(done, len(specs), f"몸 앞 팔 {spec}")
             try:
-                _, changed, picture = job.result()
+                _, changed, picture, where = job.result()
             except Exception as e:  # noqa: BLE001
                 run.summary["failed"].append({"group": "arm", "target": spec, "error": str(e)[:300]})
                 continue
             if changed > afc.REST_LIMIT:
                 slot, item = spec.split("/")
                 run.add({"group": "arm", "target": spec, "kind": "arm", "mode": "motion", "motion": "think",
-                         "frame": 1, "selection": afc.selection(slot, item),
+                         "frame": 1, "selection": afc.selection(slot, item), "where": where,
                          "message": f"몸 앞 팔을 켜면 쉬는 자세가 {changed}px 바뀝니다(생각 중에 손이 올라가기 시작할 때 깜빡임)"},
                         picture)
     return len(specs)

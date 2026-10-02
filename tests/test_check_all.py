@@ -75,6 +75,38 @@ def test_a_case_hidden_or_fixed_before_is_marked_when_it_comes_back_and_listed_i
     assert "그림이 원래 그렇다" in text and "고친 곳" in text and "인상1 · 반팔" in text
 
 
+def test_the_same_problem_on_other_targets_is_listed_once(runs):
+    """A mouth trembling on a line shows on every face acting it, an arm copy covering a pocket on every color of the
+    outfit: one issue, the other targets under it. Hidden once, the case of each target is hidden; new only when
+    none of its targets had it."""
+    def acting(face, frame=1594, message="입을 1초에 5.3번 여닫습니다"):
+        return {"group": "acting", "target": f"{face} · 전체 감정 보기", "kind": "mouth", "mode": "acting",
+                "selection": SEL, "sample": "all", "t": frame / 30, "frame": frame, "message": message}
+
+    def arm(item, px, cells, side="R"):
+        return {"group": "arm", "target": f"setup/{item}", "kind": "arm", "mode": "motion", "motion": "think", "frame": 1,
+                "selection": SEL, "message": f"{px}px", "where": {"side": side, "cells": cells}}
+    pocket = [[74, 105], [74, 106], [74, 107]]
+    found = [acting("인상2"), acting("인상1"), acting("인상1", 1599, "입이 떨립니다"), acting("인상2", 1599, "입이 떨립니다"),
+             arm("setup022", 69, pocket + [[80, 120], [80, 121]]), arm("setup021", 34, pocket),
+             arm("setup030", 50, [[60, 90], [60, 91]]), arm("setup031", 40, pocket, side="L")]
+    first = make_run("20260101-000000", found, groups=("arm", "acting"))
+    assert [(i["target"], [a["target"] for a in i.get("also", [])]) for i in first["issues"]] == [
+        ("인상1 · 전체 감정 보기", ["인상2 · 전체 감정 보기"]), ("인상1 · 전체 감정 보기", ["인상2 · 전체 감정 보기"]),
+        ("setup/setup021", ["setup/setup022"]), ("setup/setup030", []), ("setup/setup031", [])]
+    assert first["groups"]["acting"]["issues"] == 2 and first["groups"]["arm"]["issues"] == 3
+    assert check_all.fold(first["issues"]) == first["issues"]  # (folded already: as it is)
+    # the first target fixed: the others still have it, so it is not new; one more target is not a new problem either
+    second = make_run("20260102-000000", [acting("인상2"), acting("인상3"), arm("setup022", 69, pocket)], groups=("arm", "acting"))
+    assert [(i["target"], i["new"]) for i in second["issues"]] == [("인상2 · 전체 감정 보기", False), ("setup/setup022", False)]
+    # hidden with the cases of all its targets: back on another of them, it is marked hidden before
+    one = first["issues"][2]
+    check_all.save_ignores({one["id"]: {"note": "주머니", "at": 1, "run": "20260101-000000", "case": check_all.case_of(one),
+                                        "cases": [check_all.case_of(m) for m in check_all.members(one)]}})
+    third = make_run("20260103-000000", [arm("setup022", 69, pocket)], groups=("arm",))
+    assert third["issues"][0]["hiddenBefore"] == {"at": 1, "note": "주머니"}
+
+
 def test_a_run_still_going_shows_its_groups_but_is_no_last_run(runs):
     """A run is saved after each group (the tab shows them as they finish); one not finished (still going, or
     stopped) is not what the next run compares with."""

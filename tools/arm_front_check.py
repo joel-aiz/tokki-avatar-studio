@@ -34,6 +34,7 @@ SCALE = 2
 CROP = (170, 330, 390, 600)  # canvas px: the chin to the hips, the screen-right arm
 FRAMES = "0,5,20,45,80"
 REST_LIMIT = 20  # px changed at rest past which an item is listed first
+CELL = 4  # canvas px: the change's place is told in cells of this size (rest_check)
 # shown at rest in think (not the outline); the screen-left arm's alike (auto_rig.ARM_FRONT_TRACKS). Each arm's
 # copies switched on by themselves: the px changed are the worse arm's
 TOGGLED = (("arm_front_R", "arm_front_edge_R"), ("arm_front_L", "arm_front_edge_L"))
@@ -66,14 +67,15 @@ _RIGS = {}  # the items rigged for the pictures, kept for the process (the base,
 
 
 def rest_check(spec):
-    """(spec, px changed at rest, a picture of it (checks.picture, a PNG data URL) or None): check() without the
-    frames (tools/check_all.py)."""
+    """(spec, px changed at rest, a picture of it (checks.picture, a PNG data URL) or None, where it changed: {"side":
+    the arm, "cells": the canvas cells of CELL px changed}): check() without the frames (tools/check_all.py: two
+    items changing at the same place are one problem)."""
     return check(spec, None)
 
 
 def check(spec, frames):
     """(spec, px changed at rest, tiles as a uint8 array) for one slot/item; frames None: (spec, px changed at rest,
-    a picture of the change or None)."""
+    a picture of the change or None, where it changed)."""
     import numpy as np
     import catalog_rig
     from catalog_model import Catalog
@@ -98,12 +100,16 @@ def check(spec, frames):
             shots += _render(lottie, [1])
         side_mask = np.abs(shots[0] - shots[1]).max(axis=2) > 40
         if worst is None or side_mask.sum() > worst[2].sum():
-            worst = (*shots, side_mask)
-    off, on, mask = worst or (None, None, None)
+            worst = (*shots, side_mask, tracks[0][-1])
+    off, on, mask, side = worst or (None, None, None, None)
     changed = int(mask.sum()) if worst else 0
     if frames is None:
         import checks
-        return spec, changed, checks.picture([off, on], mask) if changed > REST_LIMIT else None
+        if changed <= REST_LIMIT:
+            return spec, changed, None, None
+        ys, xs = np.nonzero(mask)
+        cells = sorted({(int(x) // (CELL * SCALE), int(y) // (CELL * SCALE)) for x, y in zip(xs, ys)})
+        return spec, changed, checks.picture([off, on], mask), {"side": side, "cells": [list(c) for c in cells]}
     lottie, _ = catalog_rig.compose(cat, sel, "think")
     x0, y0, x1, y1 = (v * SCALE for v in CROP)
     tiles = []
