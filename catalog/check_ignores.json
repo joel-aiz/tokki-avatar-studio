@@ -1,6 +1,53 @@
 {
+ "acting|인상1 · 반팔 · 전체 감정 보기||mouth|318": {
+  "at": 1790947271,
+  "case": "acting|인상1 · 반팔 · 전체 감정 보기||mouth",
+  "cases": [
+   "acting|인상1 · 반팔 · 전체 감정 보기||mouth",
+   "acting|인상2 · 긴 코트 · 전체 감정 보기||mouth",
+   "acting|인상3 · 바시티 재킷 · 치마 · 전체 감정 보기||mouth",
+   "acting|인상4 · 세일러(긴 장갑) · 전체 감정 보기||mouth"
+  ],
+  "message": "\"아하하…\": 입을 1초에 5.3번 여닫습니다(덜덜 떨려 보임)",
+  "note": "",
+  "run": "20261002-215519"
+ },
+ "acting|인상1 · 반팔 · 전체 감정 보기||mouth|319": {
+  "at": 1790947269,
+  "case": "acting|인상1 · 반팔 · 전체 감정 보기||mouth",
+  "cases": [
+   "acting|인상1 · 반팔 · 전체 감정 보기||mouth",
+   "acting|인상2 · 긴 코트 · 전체 감정 보기||mouth",
+   "acting|인상3 · 바시티 재킷 · 치마 · 전체 감정 보기||mouth",
+   "acting|인상4 · 세일러(긴 장갑) · 전체 감정 보기||mouth"
+  ],
+  "message": "\"아하하…\": 입이 작은 폭으로 빠르게 1번 떨립니다(3프레임 안에 되돌아감)",
+  "note": "",
+  "run": "20261002-215519"
+ },
  "arm|bddeco/item013|think|arm|0": {
   "at": 1790674553,
   "note": ""
+ },
+ "arm|setup/setup021|think|arm|0": {
+  "at": 1790946467,
+  "case": "arm|setup/setup021|think|arm",
+  "message": "몸 앞 팔을 켜면 쉬는 자세가 34px 바뀝니다(생각 중에 손이 올라가기 시작할 때 깜빡임)",
+  "note": "",
+  "run": "20261002-215519"
+ },
+ "arm|setup/setup022|think|arm|0": {
+  "at": 1790947261,
+  "case": "arm|setup/setup022|think|arm",
+  "message": "몸 앞 팔을 켜면 쉬는 자세가 69px 바뀝니다(생각 중에 손이 올라가기 시작할 때 깜빡임)",
+  "note": "",
+  "run": "20261002-215519"
+ },
+ "parts|top/top034|wave|parts|": {
+  "at": 1790946228,
+  "case": "parts|top/top034|wave|parts",
+  "message": "팔 모션에서 어긋난 픽셀 63 (왼쪽: 손 흔들기 0프레임의 조각, 가운데: 가장 어긋난 팔 프레임, 오른쪽: 다리 벌림)",
+  "note": "팔을 자르는데 한계가 있음",
+  "run": "20261002-215519"
  }
 }
