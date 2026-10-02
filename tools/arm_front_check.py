@@ -78,13 +78,16 @@ def check(spec, frames):
     import catalog_rig
     from catalog_model import Catalog
     from rig_model import LINEAR, Motion, Track
+    import motion_types
     slot, item = spec.split("/")
     cat = Catalog()
     sel = selection(slot, item)
     catalog_rig.generate([(s, i) for s, i in sel.items() if i] + [("base", "-")], ["think"], catalog=cat)
     # the same frame with the copies off and on (between two frames an accessory's own motion changes the picture)
     rigs, head_box, worst = _RIGS, catalog_rig.reference_head_box(cat), None
-    for tracks in TOGGLED:
+    # (an animal suit's arms stay put and its motions never show the copies, motion_types.stripped: nothing to switch)
+    suit = slot == motion_types.SUIT_SLOT and item in motion_types.suits()
+    for tracks in () if suit else TOGGLED:
         shots = []
         for shown in (0, 100):
             rest = Motion("rest", 30, 2)
@@ -96,8 +99,8 @@ def check(spec, frames):
         side_mask = np.abs(shots[0] - shots[1]).max(axis=2) > 40
         if worst is None or side_mask.sum() > worst[2].sum():
             worst = (*shots, side_mask)
-    off, on, mask = worst
-    changed = int(mask.sum())
+    off, on, mask = worst or (None, None, None)
+    changed = int(mask.sum()) if worst else 0
     if frames is None:
         import checks
         return spec, changed, checks.picture([off, on], mask) if changed > REST_LIMIT else None

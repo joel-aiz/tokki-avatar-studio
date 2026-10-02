@@ -27,6 +27,15 @@
    "cause": "관자놀이 땀방울과 작은 땀방울 둘이 같은 프레임(55→56)에 한 프레임 만에 꺼졌다",
    "fix": "긴장의 땀방울이 52~56프레임에 걸쳐 흐려지며 사라진다 (motions.nervous)",
    "guard": "모션 점검의 급변(checks.JUMP_*)"
+  },
+  {
+   "date": "2026-10-02",
+   "cases": ["arm|setup/setup036|think|arm", "arm|setup/setup037|think|arm", "arm|setup/setup038|think|arm",
+             "arm|setup/setup039|think|arm", "arm|setup/setup040|think|arm", "arm|setup/setup041|think|arm"],
+   "what": "동물 옷(팔 고정)에서 몸 앞 팔을 켜면 쉬는 자세가 약 13,400px 바뀐다고 나옴",
+   "cause": "동물 옷의 모션은 몸 앞 팔 사본을 켜지 않는데(motion_types.stripped), 점검이 사본을 억지로 켜서 쟀다",
+   "fix": "몸 앞 팔 점검이 동물 옷(fixes.json armsFixed)은 사본을 켜지 않고 0px로 둔다 (tools/arm_front_check.py)",
+   "guard": "동물 옷 목록은 motion_types.suits() 한 곳에서 읽는다"
   }
  ]
 }
