@@ -16,15 +16,18 @@ Randomness (blinks, saccades) is seeded by the script's text: the same script ac
 """
 import bisect
 import hashlib
+import json
 import math
 import random
 import re
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import face_channels as fc
 import motions as motion_defs
 from expressions import EXPRESSIONS
 from expressions import motion as EXPRESSIONS_MOTION
+from rig_model import Track
 
 FPS = 30
 SYLLABLE = 1 / 7.0       # s per spoken syllable (Korean speech: ~7 syllables a second)
@@ -59,20 +62,57 @@ LABELS = {name: e.label for name, e in EXPRESSIONS.items()}
 TAG_EMOTIONS = {v: k for k, v in LABELS.items()} | {"미소": "joy", "행복": "joy", "궁금": "curious",
                                                     "짜증": "sulky", "당황": "surprise", "민망": "shy"}
 
+# the recipes (catalog/recipes.json): what the actor does besides the face, by the face worn and what the words do.
+# The acting model says a sentence in these two words and a level ("joy,thank,2": chat_classify, format v4); the 28
+# emotions are each a face and an act (SPLIT: proud a glad face bragging, sorry a worried one apologizing). A
+# sentence's recipe is its face's parts with its act's laid over them (recipe): a pair with no name of its own does
+# both (a sad face thanking: the bowed head and the welling eyes of sadness, the bow and the hand on the chest of
+# thanks). Three layers, the first always, the next only when they make the feeling plainer:
+#   1. the face and the eyes (the expression, the gaze: BEHAVIORS, a face's "gaze")
+#   2. marks, gestures, effects, what the head holds: as the feeling comes on strongly (ACCENT_FROM, MARK_FROM, each
+#      gesture's and effect's level) or on the word that says it (MARK_POINT_FROM)
+#   3. the emotion motion whole (its body: a recipe's "motion"), for a short line that says just this (WHOLE_*)
+RECIPES = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "recipes.json").read_text())
+# (the acting model's words: a face or an act with "model": false is the tags' and the rules' alone for now)
+FACES = [f for f, parts in RECIPES["faces"].items() if parts.get("model", True)]
+ACTS = ["none", *[a for a, parts in RECIPES["acts"].items() if parts.get("model", True)]]
+SPLIT = {feel: tuple(pair) for feel, pair in RECIPES["split"].items()}  # each emotion -> (face, act)
+JOIN = {pair: feel for feel, pair in SPLIT.items() if feel != "neutral"}
+ACT_FEEL = {act: feel for feel, (_, act) in SPLIT.items() if act != "none"}  # the emotion that acts an act
+ACT_MUTES = ("mark", "gesture", "bob", "motion")  # the face's parts an act takes the place of, unless it says which
+
+
+def recipe(face, act="none"):
+    """The parts of a face with an act laid over it (catalog/recipes.json)."""
+    over = RECIPES["acts"].get(act, {})
+    mutes = over.get("mutes", ACT_MUTES) if act != "none" else ()
+    return {**{k: v for k, v in RECIPES["faces"][face].items() if k not in mutes},
+            **{k: v for k, v in over.items() if k != "mutes"},
+            **RECIPES.get("pairs", {}).get(f"{face},{act}", {})}  # (what the two together do beyond that: "pairs")
+
+
+def by_emotion(kind):
+    """{emotion: its recipe's part of a kind}, for the emotions that have one."""
+    return {feel: recipe(*pair)[kind] for feel, pair in SPLIT.items() if feel != "neutral" and kind in recipe(*pair)}
+
 # rules: words that suggest an emotion (a sentence takes the strongest; weights add)
 KEYWORDS = {
     "laugh": ["ㅋㅋ", "ㅎㅎ", "하하", "히히", "푸하", "웃겨"],  # laughing, not "재밌는" (fun to come: joy)
     "joy": ["재밌", "재미있", "좋아", "좋다", "좋은", "기뻐", "기쁘", "행복", "신나", "최고", "축하", "반가",
             "멋지", "멋진", "대박", "야호", "와아", "좋겠", "합격", "성공", "드디어"],
-    "sad": ["슬퍼", "슬프", "속상", "우울", "힘들", "외로", "눈물", "ㅠ", "ㅜ", "아쉽", "그리워", "보고 싶"],
-    "angry": ["화나", "화가", "짜증나", "열받", "싫어", "용서", "나빠"],
+    "sad": ["슬퍼", "슬프", "속상", "우울", "힘들", "외로", "외롭", "눈물", "ㅠ", "ㅜ", "아쉽", "그리워", "보고 싶",
+            "엉망", "서운", "울었", "울고", "망쳤", "망했", "헤어지", "자존심 상"],
+    "angry": ["화나", "화가", "짜증나", "열받", "싫어", "용서", "나빠", "죽여", "꺼져", "닥쳐"],
     "surprise": ["헉", "헐", "깜짝", "진짜?", "정말?", "놀라", "세상에", "어머", "와!", "대박!"],
-    "fear": ["무서", "두려", "겁나", "불안", "떨려"],
-    "shy": ["부끄", "쑥스", "민망", "창피", "수줍"],
+    # (stems as they are conjugated: "무섭고" has 섭, not 서; "떨리는데" 리, not 려)
+    "fear": ["무서", "무섭", "두려", "두렵", "겁나", "겁이 나", "겁먹", "불안", "떨려", "떨리", "떨린"],
+    "shy": ["부끄", "쑥스", "민망", "창피", "수줍", "고백"],
     "love": ["사랑", "좋아해", "보고싶", "설레", "두근"],
-    "think": ["음…", "음...", "글쎄", "생각해", "고민", "어디 보자", "그러니까", "흠"],
+    "think": ["음…", "음...", "글쎄", "생각해", "고민", "어디 보자", "흠"],  # (not "그러니까": a joining word, it
+    # thought over "그러니까 제발 말 걸지 마")
     "curious": ["궁금", "왜?", "뭐야", "어떻게", "무슨", "어때"],
-    "worry": ["걱정", "괜찮아?", "괜찮을", "혹시", "조심", "아프"],
+    "worry": ["걱정", "괜찮아?", "괜찮을", "괜찮겠", "혹시", "조심", "아프", "모르겠", "어떡해", "어떡하", "어쩌지",
+              "후회", "될까?", "있을까?"],
     "tease": ["메롱", "에이~", "놀리", "장난", "흥흥"],
     "sulky": ["흥", "치,", "몰라", "됐어", "삐졌"],
     "tired": ["피곤", "졸려", "졸리", "지쳐", "하암", "힘이 없"],
@@ -83,7 +123,7 @@ KEYWORDS = {
     "expect": ["기대", "얼른", "빨리 보고"],
     "thanks": ["고마", "고맙", "감사"],
     "sorry": ["미안", "죄송", "잘못했"],
-    "unamused": ["어이없", "어이가 없", "황당", "기가 막", "ㅡㅡ", "-_-", "할 말을 잃"],
+    "unamused": ["어이없", "어이가 없", "얼척", "황당", "기가 막", "ㅡㅡ", "-_-", "할 말을 잃"],
     "awkward": ["머쓱", ";;", "아하하", "멋쩍", "그게 말이지"],
     "relief": ["다행", "휴…", "휴...", "휴,", "살았다", "안심", "한숨 돌"],
     "realize": ["아하", "아 맞다", "아, 맞다", "알았다!", "그거였구나", "깨달"],
@@ -146,13 +186,15 @@ STREAM_LOOK = 0.6
 
 # the comic mark of a feeling (generated.py, as its emotion motion shows it): popped once, as the feeling
 # comes on strongly, held about as long as the sentence, then shrunk away (motions.pop)
-MARKS = {"angry": "anger", "surprise": "exclaim", "think": "question", "curious": "question", "worry": "sweat",
-         "tired": "zzz", "bored": "swirl", "sulky": "sigh",
-         "sorry": "sorry_drop", "unamused": "thought", "awkward": "sorry_drop", "relief": "sigh",
-         "realize": "bulb"}  # no stars: they read as
+MARKS = by_emotion("mark")  # (expect: the chest's glow of looking forward; fear: the lines of dread down the
+# brow, the scared motion's) no stars: they read as
 # a sticker, not a feeling (the hop lost its star too); no lightning for fear nor strokes for shyness (their
 # motions lost them too)
 MARK_FROM = 0.65                # the intensity a feeling pops its mark from
+# a sentence's point: the word that says its feeling ("걱정돼", "짜증나": KEYWORDS of the feeling it wears). The mark
+# pops on that word, not as the sentence starts, and from a milder feeling (the words say it outright), also while
+# the feeling is held (not only as it comes on): the mark makes the point, the face had made it alone
+MARK_POINT_FROM = 0.4
 # each mark plays as its emotion motion plays it (the sigh's puff blows away, the zZ drift up, the sweat runs
 # down, the vein throbs): the motion's own tracks of these parts over the frames the mark shows there
 MARK_CLIPS = {"anger": ("angry", ("anger",)), "exclaim": ("surprised", ("exclaim",)),
@@ -160,7 +202,8 @@ MARK_CLIPS = {"anger": ("angry", ("anger",)), "exclaim": ("surprised", ("exclaim
               "zzz": ("tired", ("zzz",)),
               "swirl": ("bored", ("swirl",)), "sigh": ("sulky", ("sigh",)), "sorry_drop": ("sorry", ("sorry_drop",)),
               "thought": ("unamused", ("thought", "thought_dot1", "thought_dot2", "thought_dot3")),
-              "bulb": ("realize", ("bulb", "bulb_rays"))}
+              "bulb": ("realize", ("bulb", "bulb_rays")), "heartbeat": ("expect", ("heartbeat",)),
+              "gloom": ("scared", ("gloom",))}
 MARK_AFTER = {"sigh"}           # breathed out once the words are said (sulky: a sigh after it)
 
 
@@ -171,6 +214,28 @@ def mark_clip(name):
     m = EXPRESSIONS_MOTION(motion_name)
     shown = [f for f in range(m.frames + 1) if float(m.opacity[parts[0]].value(f)) > 0]
     return m, parts, max(0, shown[0] - 1), min(m.frames, shown[-1] + 1)
+
+
+# eye and face effects of a strong feeling, played as the 리깅 tab plays them (rig_pose.EFFECTS: the fullest stretch of
+# their motion looping, the parts' shapes morphing, the pupils hidden under the hearts): on while the feeling is said
+# this strongly, and through the next sentence if it still is. The water in a touched one's eyes, a tired one's dark
+# circles and a scared one's shade come with their faces already (expressions); these did not come at all:
+# hearts for eyes in love at its strongest, a sad one's eyes welling up and at its strongest tears running, a tired
+# one drooling at its sleepiest
+EFFECT_FEELINGS = {feel: tuple(tuple(e) for e in parts) for feel, parts in by_emotion("effects").items()}
+EFFECT_EASE = 0.3    # s an effect fades in and out over; one that takes the pupils' place swaps half way, under a blink
+EFFECT_AFTER = 0.5   # s it stays once the sentence is said
+EFFECT_JOIN = 1.2    # s apart at most, the same effect is one
+EFFECT_SWAPS = {"heart_eyes", "tears"}
+
+
+def effect_clip(name):
+    """(motion, parts shown, parts morphed, parts hidden, first frame, last frame) of an effect (rig_pose.EFFECTS)."""
+    import rig_pose
+    motion_name, parts, morphed, hidden = rig_pose.EFFECTS[name]
+    m = motion_defs.__dict__[motion_name]()
+    a, b = rig_pose._fullest(m, name, parts, morphed)
+    return m, parts, morphed, hidden, a, b
 
 
 def jamo(ch):
@@ -195,6 +260,12 @@ class Sentence:
     stop: float = 0.0     # s, the last syllable's end
     syllables: list = field(default_factory=list)  # [(t0, t1, mouth pose)]
     tagged: bool = False  # its feeling set by an emotion tag in the text (over a classifier's)
+    plain: bool = False   # no feeling of its own (a mild calm, a question's curious fallback): the mood may stand in
+    face: str = None      # the acting model's face and act (format v4), when it said them: else the emotion's (SPLIT)
+    act: str = None
+    sure: float = None    # how sure the model was of them (0..1), when it said
+    hold: bool = False    # the feeling is held in (the model's "hold"): worn low, nothing but the face, the eyes away
+    cap: float = None     # s it is said for at most (a message shown all at once, acted in short: at_once)
 
 
 @dataclass
@@ -208,12 +279,64 @@ class Beat:
     intensity: float
 
 
+# keywords that match only as words of their own, not inside others: "회사랑" is no love, "몰라도" no sulking,
+# "흥미" no huff, "반응" no "응"
+KEYWORD_GUARDS = {"사랑": re.compile(r"(?<![가-힣])사랑"), "몰라": re.compile(r"(?<![가-힣])몰라(?![도서요])"),
+                  "흥": re.compile(r"(?<![가-힣])흥(?![가-힣])"), "응": re.compile(r"(?<![가-힣])응(?![가-힣])")}
+
+
+def says(word, text):
+    """Is a keyword in a text (KEYWORD_GUARDS: some only as a word of their own)?"""
+    guard = KEYWORD_GUARDS.get(word)
+    return bool(guard.search(text)) if guard else word in text
+
+
+# words that make a feeling said stronger ("되게 무섭고": fear, more of it)
+INTENSIFIERS = ("되게", "너무", "진짜", "정말", "완전", "엄청", "많이", "너무너무")
+
+
+def at_once(sentences, unders, syllable):
+    """(sentences, unders) of a message shown all at once, in short if it would take longer than AT_ONCE_SPAN: the
+    strongest, the last, the first if it feels another way, each capped ("cap") to its share of the span."""
+    # how long it would take as it is said: each sentence at its feeling's pace, the pauses its feeling's (a tired
+    # line of three short sentences took 4.6 s where the plain count said 3.2: not cut short, 7.7 s with its ends)
+    moods = [behavior(s.emotion, s.intensity) for s in sentences]
+    said = lambda s, m: len([c for c in s.text if jamo(c) or c.isalpha()]) * syllable / m.speed  # noqa: E731
+    rests = sum((PAUSE.get(s.end[:1], 0.3) if s.end else 0.35) * m.pause for s, m in zip(sentences[:-1], moods))
+    if sum(said(s, m) for s, m in zip(sentences, moods)) + rests <= AT_ONCE_SPAN:
+        return sentences, unders
+    top = lambda s: max(s.emotion, key=s.emotion.get)  # noqa: E731
+    said_out = lambda s: point_of(s.text, top(s)) is not None or ("?" not in s.end and LOVE_END.search(s.text))  # noqa: E731
+    strongest = max(range(len(sentences)), key=lambda k: (  # (one that says its feeling outright: a little stronger)
+        sentences[k].intensity + (AT_ONCE_SAID if said_out(sentences[k]) else 0.0), sentences[k].sure or 0.0, k))
+    keep = {strongest, len(sentences) - 1}
+    if top(sentences[0]) != top(sentences[strongest]):
+        keep.add(0)
+    keep = sorted(keep)
+    for k in keep:
+        sentences[k].cap = (AT_ONCE_SPAN - AT_ONCE_PAUSE * (len(keep) - 1)) / len(keep)
+    return [sentences[k] for k in keep], [unders[k] for k in keep]
+
+
+def point_of(text, feel):
+    """Where a sentence says its feeling: the index of the first of the feeling's KEYWORDS in it, or None."""
+    at = [text.find(w) for w in KEYWORDS.get(feel, ()) if says(w, text)]
+    return min(at) if at else None
+
+
+def plain(text):
+    """Is a sentence without a feeling of its own by the rules (no KEYWORDS, no "?!", no thinking start)? Its face is
+    the rules' fallback (calm, curious on a question): a conversation's mood may stand in (with_moods)."""
+    return not any(says(w, text) for words in KEYWORDS.values() for w in words) and "?!" not in text and \
+        "!?" not in text and not text.strip().startswith(("음", "글쎄", "어…", "어..."))
+
+
 def classify(text):
     """({emotion: weight}, intensity 0..1) of a sentence by the rules (KEYWORDS, punctuation)."""
     scores = {}
     for emotion, words in KEYWORDS.items():
         for w in words:
-            if w in text:
+            if says(w, text):
                 scores[emotion] = scores.get(emotion, 0) + (1.5 if len(w) > 2 else 1.0)
     bangs = text.count("!")
     if "?!" in text or "!?" in text:
@@ -227,7 +350,8 @@ def classify(text):
     top = sorted(scores.items(), key=lambda kv: -kv[1])[:2]
     total = sum(s for _, s in top)
     mix = {e: s / total for e, s in top if s / total >= 0.3}
-    intensity = min(1.0, 0.45 + 0.15 * top[0][1] + 0.12 * bangs)
+    stress = 0.1 if any(w in text for w in INTENSIFIERS) else 0.0
+    intensity = min(1.0, 0.45 + 0.15 * top[0][1] + 0.12 * bangs + stress)
     return mix, intensity
 
 
@@ -241,7 +365,9 @@ def as_mix(emotion):
 # a classifier's cue (chat_classify, format v2) -> the direction or gesture tag it stands for
 CUE_TAGS = {"wave": "손흔들기", "wink": "윙크", "nod": "끄덕", "tilt": "갸웃", "look_down": "시선:아래",
             "look_away": "시선:옆", "chin": "턱괴기", "hop": "깡충", "fist": "주먹", "cower": "움츠림",
-            "arms_up": "팔올림", "cheer": "축하", "stagger": "비틀"}
+            "arms_up": "팔올림", "cheer": "축하", "stagger": "비틀", "chest": "가슴에손"}
+PLAIN_FACES, PLAIN_MAX = ("calm", "neutral", "curious"), 0.45  # a face given for want of a feeling (a classifier's
+# mild calm, a question's curious): a sentence wearing one at this intensity or less is plain
 TAGS_ONLY = "태그만"  # a line tag: its gestures are the tags' alone, no word or feeling rules (a classifier's line)
 
 
@@ -255,6 +381,52 @@ def rule_gestures(text):
         felt = [GESTURE_FEELINGS[top][0]] if top in GESTURE_FEELINGS and s.intensity >= GESTURE_FEELINGS[top][1] else []
         out.append((worded + felt or [None])[0])
     return out
+
+
+# sentence ends in other scripts are the same ends (Japanese "。", "！", "？": a whole message was one sentence); a "."
+# that ends nothing stays in its sentence: between digits ("3.5"), after a title or an abbreviation ("Dr. Kim")
+WIDE_ENDS = str.maketrans({"。": ".", "．": ".", "！": "!", "？": "?"})
+NOT_AN_END = re.compile(r"(?<=\d)\.(?=\d)|(?<=\b(?:Mr|Ms|Dr|St|vs))\.(?= )|(?<=\bMrs)\.(?= )")
+KEPT_DOT = "\u2024"
+# a link or an e-mail address is one piece: its dots and "?" end nothing ("https://a.b.com/x.y 이거 봐" was four
+# sentences, a face each), and it is not said: no mouth, no time (LINK: without the punctuation after it)
+LINK = re.compile(r"(?:https?://|www\.)\S+?(?=[.,!?…~)\]]*(?:\s|$))|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
+                  r"|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|kr|jp|co|me|app|dev)\b(?:/\S*?(?=[.,!?…~)\]]*(?:\s|$)))?")
+SHIELD = {".": "\ue000", "?": "\ue001", "!": "\ue002", "~": "\ue003", "…": "\ue004"}
+UNSHIELD = str.maketrans({v: k for k, v in SHIELD.items()} | {KEPT_DOT: "."})
+
+
+def shield(text):
+    """The text with the sentence ends that end nothing put aside (a link's, a decimal's, a title's): unshield()."""
+    text = LINK.sub(lambda m: m.group().translate(str.maketrans(SHIELD)), text)
+    return NOT_AN_END.sub(KEPT_DOT, text)
+
+
+def unshield(text):
+    return text.translate(UNSHIELD)
+
+
+def link_chars(text):
+    """Indices of the characters of links: shown, not said."""
+    return {i for m in LINK.finditer(text) for i in range(m.start(), m.end())}
+
+
+# emoji (catalog/recipes.json "emoji"): a message of emoji alone says a feeling plainer than words, and was not acted
+# at all (no words: no sentence). Its face is worn a moment, the mouth still; three or more of one: at its strongest.
+# In a sentence, an emoji gives the face where the rules found no feeling or the model was unsure
+EMOJI = {k: tuple(v) for k, v in RECIPES.get("emoji", {}).items()}
+EMOJI_HOLD = 1.6      # s the face of a message of emoji alone is held
+EMOJI_LEVELS = {1: 0.4, 2: 0.7, 3: 1.0}
+
+
+def emoji_feeling(text):
+    """(face, act, intensity) of the emoji of a text (the one written most, the first of those), or None."""
+    found = [ch for ch in text if ch in EMOJI]
+    if not found:
+        return None
+    best = max(dict.fromkeys(found), key=found.count)
+    face, act, lv = EMOJI[best]
+    return face, act, EMOJI_LEVELS[3 if found.count(best) >= 3 else lv]
 
 
 def sentences_of(text):
@@ -277,8 +449,8 @@ def parse_line(text, emotion=None, intensity=None, beats=None, hidden=None):
         if k % 2:
             pending.append(chunk)
             continue
-        for piece in re.findall(r"[^.?!…~\n]+[.?!…~\n]*|[.?!…~\n]+", chunk):
-            pieces.append((pending, piece))
+        for piece in re.findall(r"[^.?!…~\n。．！？]+[.?!…~\n。．！？]*|[.?!…~\n。．！？]+", shield(chunk)):
+            pieces.append((pending, unshield(piece)))
             pending = []
     for tags, piece in pieces:
         spoken = piece.strip()
@@ -291,12 +463,16 @@ def parse_line(text, emotion=None, intensity=None, beats=None, hidden=None):
                 current_tags.append(tag)
         if not spoken:
             continue
-        m = re.match(r"(.*?)([.?!…~\n]*)$", spoken, re.S)
-        body, end = m.group(1).strip(), m.group(2)
+        m = re.match(r"(.*?)([.?!…~\n。．！？]*)$", shield(spoken), re.S)
+        body, end = unshield(m.group(1).strip()), m.group(2).translate(WIDE_ENDS)
         if not re.search(r"[\w가-힣]", body):
             continue
         mix, level = forced if forced else classify(spoken)
-        out.append(Sentence(body, end, mix, level, current_tags, tagged=tagged))
+        bland = (not tagged and level <= PLAIN_MAX and max(mix, key=mix.get) in PLAIN_FACES) if forced else plain(spoken)
+        felt = emoji_feeling(spoken) if bland and not forced else None  # (the rules found no feeling: its emoji's)
+        if felt and felt[1] != "nod":
+            mix, level, bland = {JOIN.get(felt[:2]) or JOIN[felt[0], "none"]: 1.0}, felt[2], False
+        out.append(Sentence(body, end, mix, level, current_tags, tagged=tagged, plain=bland))
         current_tags = []
     if out:  # tags after the last words ("비밀이야. [윙크]") go with the last sentence
         out[-1].tags += current_tags + [t for t in pending if t.replace(":", " ").split()[0] not in TAG_EMOTIONS]
@@ -308,6 +484,11 @@ def parse_line(text, emotion=None, intensity=None, beats=None, hidden=None):
             continue
         if not s.tagged and beat.get("emotion"):
             s.emotion, s.intensity = as_mix(beat["emotion"]), beat.get("intensity", 0.7)
+            s.plain = max(s.emotion, key=s.emotion.get) in PLAIN_FACES and s.intensity <= PLAIN_MAX
+            if beat.get("face") in RECIPES["faces"]:
+                s.face, s.act, s.sure = beat["face"], beat.get("act") or "none", beat.get("sure")
+            if own and own.get("hold"):  # held in: the face low (HOLD_FACE), its marks and gestures left out
+                s.hold, s.intensity = True, max(PLAIN_MAX, s.intensity * HOLD_FACE)
         cue = CUE_TAGS.get((own or {}).get("cue"))  # (a cue is its sentence's own: not carried on)
         if cue and cue not in s.tags:
             s.tags.append(cue)
@@ -320,8 +501,9 @@ def parse_line(text, emotion=None, intensity=None, beats=None, hidden=None):
 
 def syllable_chars(text):
     """Indices of the characters syllable_mouths gives a syllable, in its order."""
-    laughed = laugh_chars(text)
-    return [i for i, ch in enumerate(text) if ch not in "," and (i in laughed or jamo(ch) or ch.lower() in LATIN_MOUTH)]
+    laughed, links = laugh_chars(text), link_chars(text)
+    return [i for i, ch in enumerate(text) if ch not in "," and i not in links
+            and (i in laughed or jamo(ch) or ch.lower() in LATIN_MOUTH)]
 
 
 def laugh_chars(text):
@@ -334,8 +516,10 @@ def syllable_mouths(text, t0, rate=SYLLABLE):
     (laugh_chars) are bursts of their own, LAUGH_BEAT long at least, wide open, marked LAUGH in their pose;
     a typed ㅋ or ㅎ too (a giggle)."""
     out, t = [], t0
-    laughed = laugh_chars(text)
+    laughed, links = laugh_chars(text), link_chars(text)
     for i, ch in enumerate(text):
+        if i in links:  # (a link is shown, not said)
+            continue
         if ch in ",":
             t += PAUSE[","]
             continue
@@ -643,10 +827,12 @@ class Performance:
     # [{"speaker", "text" (tags out), "t0": s it starts, "cps": chars a second it streams in, or None: at once,
     #   "line": its number in the script, "t1": s the next line may start, "ends": [s each sentence is said by],
     #   "chars": [[n, s]]: the first n characters of the text said from s on (a speech bubble colors them),
-    #   "acted": [{"emotion", "intensity", "glance", "gesture", "tags"}]: each sentence as acted, after the budget}]
+    #   "acted": [{"emotion", "intensity", "glance", "gesture", "mark", "effects", "tags"}]: each sentence as acted, after the budget}]
     lines: list = field(default_factory=list)
     marks: list = field(default_factory=list)  # [(start s, mark name)]: comic marks (MARK_CLIPS)
     alive: list = field(default_factory=list)  # [(channel, amplitude, periods, phases, lifted)]: ALIVE drifts
+    gesture_sizes: dict = field(default_factory=dict)  # {index in gestures: x how far it moves} (a small one: < 1)
+    effects: list = field(default_factory=list)  # [(start s, end s, effect name)]: eye and face effects (EFFECT_FEELINGS)
 
     def bodies(self, fps=FPS, motion_type="human"):
         """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body"),
@@ -694,18 +880,45 @@ class Performance:
                     if part in m.opacity:
                         shown = out[k].setdefault(OPACITY, {})
                         shown[part] = max(shown.get(part, 0.0), float(m.opacity[part].value(f)))
-        for start, name in self.gestures:
-            m = motion_types.variant(EXPRESSIONS_MOTION(name), motion_type)
+        for start, end, name in self.effects:  # the effects: their fullest stretch looping while they are on
+            m, parts, _, hide, a, b = effect_clip(name)
             k0 = int(round(start * fps))
+            for k in range(max(0, k0), min(frames, int(round(end * fps)) + 1)):
+                w = min(1.0, (k / fps - start) / EFFECT_EASE, (end - k / fps) / EFFECT_EASE)
+                w = (1.0 if w >= 0.5 else 0.0) if name in EFFECT_SWAPS else max(0.0, w)
+                if not w:
+                    continue
+                f = a + (k - k0) % (b - a + 1)
+                shown = out[k].setdefault(OPACITY, {})
+                for part in parts:
+                    if part in m.opacity:
+                        shown[part] = max(shown.get(part, 0.0), w * float(m.opacity[part].value(f)))
+                    bm = m.bones.get(part)
+                    if bm:
+                        add(k, part, t=list(bm.translate.value(f)) if bm.translate else (0.0, 0.0),
+                            r=float(bm.rotate.value(f)) if bm.rotate else 0.0,
+                            s=list(bm.scale.value(f)) if bm.scale else (100.0, 100.0))
+                for part in hide:
+                    if part in m.opacity:
+                        hidden = out[k].setdefault(HIDDEN, {})
+                        hidden[part] = min(hidden.get(part, 100.0), float(m.opacity[part].value(f)))
+        for i, (start, name) in enumerate(self.gestures):
+            m = motion_types.variant(gesture_motion(name), motion_type)
+            k0 = int(round(start * fps))
+            size, skip = self.gesture_sizes.get(i, 1.0), GESTURE_SKIP.get(name, set())
             for bone, bm in m.bones.items():
-                if not (GESTURE_BONE.match(bone) or GESTURE_EFFECT.match(bone)):
+                if not (GESTURE_BONE.match(bone) or GESTURE_EFFECT.match(bone)) or bone in skip:
                     continue
                 for f in range(m.frames + 1):
                     if 0 <= k0 + f < frames:
-                        add(k0 + f, bone, t=list(bm.translate.value(f)) if bm.translate else (0.0, 0.0),
-                            r=float(bm.rotate.value(f)) if bm.rotate else 0.0,
-                            s=list(bm.scale.value(f)) if bm.scale else (100.0, 100.0))
+                        t = list(bm.translate.value(f)) if bm.translate else (0.0, 0.0)
+                        s = list(bm.scale.value(f)) if bm.scale else (100.0, 100.0)
+                        add(k0 + f, bone, t=[v * size for v in t],
+                            r=(float(bm.rotate.value(f)) if bm.rotate else 0.0) * size,
+                            s=[100 + (v - 100) * size for v in s])
             for part, track in m.opacity.items():  # the effects' parts (the confetti) show as in the motion
+                if part in skip:
+                    continue
                 if GESTURE_EFFECT.match(part):
                     for f in range(m.frames + 1):
                         if 0 <= k0 + f < frames:
@@ -855,6 +1068,123 @@ def shake_head(head, at):
     """A head shake from `at` (SHAKE): the head turns from side to side, tipping a little with each swing."""
     head.pulse("head_turn", at, SHAKE)
     head.pulse("head_tilt", at, [(t, SHAKE_TIP * v) for t, v in SHAKE])
+
+
+# a question is asked with the face, as the "?" is read, and held until an answer may come: how it is asked by its
+# words, else by its feeling (QUESTION_WORDS, QUESTION_FEELS). The face rises over the last words to the "?" and
+# stays through the pause (QUESTION_HOLD, the line's last question: the other's answer starts in it; a question with
+# more words after it, until they start). Before, a tilt and raised brows came and went in 0.8 s whatever was asked
+QUESTION_WORDS = {"surprise": ("진짜?", "정말?", "헐", "대박"),
+                  "challenge": ("말이 돼", "뭐라고", "장난해", "제정신", "그걸 왜", "왜 그랬", "어떻게 그럴"),
+                  "plead": ("괜찮아?", "괜찮겠", "될까", "줄래", "줄 수 있", "해도 돼", "안 될까", "싫어?", "미워?",
+                            "좋아해?")}
+QUESTION_FEELS = {"worry": "plead", "fear": "plead", "sad": "plead", "shy": "plead", "sorry": "plead", "love": "plead",
+                  "touched": "plead", "angry": "challenge", "unamused": "challenge", "doubt": "challenge",
+                  "sulky": "challenge", "surprise": "surprise"}
+# (the face's channels, the head's: tilt, pitch (+: bowed), nod (-: up), the eyes' y (-: up), the body's lean)
+QUESTION_FACES = {"curious": ({"brow_raise": 0.5, "eyes_wide": 0.2}, 0.6, 0.0, 0.0, 0.0, 0.5),
+                  # asking from under: worried brows, the head down a little and the eyes up, lips pressed after
+                  "plead": ({"brow_sad": 0.55}, 0.35, 0.25, 0.0, -0.15, 0.3),
+                  "challenge": ({"brow_low": 0.35, "lid_heavy": 0.3}, 0.0, -0.35, 0.0, 0.0, -0.4),
+                  "surprise": ({"brow_raise": 0.8, "eyes_wide": 0.45}, 0.0, 0.0, -0.25, 0.0, -0.4)}
+QUESTION_RISE = 0.45  # s the face takes to rise to the "?"
+QUESTION_HOLD = 1.2   # s it is held after the line's last question
+QUESTION_FALL = 0.45  # s it takes to let go
+
+
+def question_kind(s):
+    """How a question is asked: "curious", "plead", "challenge" or "surprise" (QUESTION_WORDS, QUESTION_FEELS)."""
+    if "!" in s.end:
+        return "surprise"
+    said = s.text + s.end
+    for kind, words in QUESTION_WORDS.items():
+        if any(w in said for w in words):
+            return kind
+    return QUESTION_FEELS.get(max(s.emotion, key=s.emotion.get), "curious")
+
+
+def ask(s, kind, until, rng, h, accent, head, look, body):
+    """Act a question from its last words to `until` (then let go): the face, the head, the eyes and the body."""
+    face, tilt, pitch, nod, eyes_y, lean = QUESTION_FACES[kind]
+    t0 = s.stop - QUESTION_RISE  # (from before a short question's words: risen over its few frames, it jumped)
+    held = [(0.0, 0.0), (s.stop - t0 + 0.05, 1.0), (until - t0, 1.0), (until - t0 + QUESTION_FALL, 0.0)]
+    for ch, v in face.items():
+        accent.pulse(ch, t0, [(dt, v * k) for dt, k in held])
+    if kind == "plead":  # the words said, the lips press (not while saying them)
+        accent.pulse("press_lips", s.stop, [(0.0, 0.0), (0.2, 0.2), (until - s.stop, 0.2), (until - s.stop + QUESTION_FALL, 0.0)])
+    side = rng.choice((-1, 1))
+    for ch, v in (("head_tilt", tilt * side * h), ("head_pitch", pitch * h), ("head_nod", nod * h)):
+        if v:
+            head.pulse(ch, t0, [(dt, v * k) for dt, k in held])
+    if eyes_y:
+        look.pulse("gaze_y", t0, [(dt, eyes_y * k) for dt, k in held])
+    if lean:
+        body.pulse("lean", t0, [(dt, lean * k) for dt, k in held])
+
+
+# the eyes while speaking: a feeling that looks away (shy, sorry, sad, scared, sulky: Behavior.look_to) says its words
+# looking down or aside and comes back to the listener for the last of them (a confession to the floor, then the eyes
+# up on "괜찮아?"). Before, the eyes left only between sentences: the words themselves were all said eye to eye
+SPEAK_AWAY_FROM = 0.5   # the least look_away that does
+SPEAK_AWAY_SIZE = 0.7   # x its look_to
+SPEAK_AWAY_MIN = 0.9    # s a sentence takes at least
+SPEAK_BACK = 0.35       # s before its end the eyes are back
+
+
+# what a feeling does besides its face, as it comes on at ACCENT_FROM or more (once: a feeling held does not repeat
+# it): half the sentences of everyday talk wore a feeling with no mark and four in five one with no gesture of its
+# own, so the commonest feelings (glad, looking forward, teasing, sad, shy) moved only the face. From what there is:
+# joy bobs the body twice (at its strongest a small hop: GESTURE_FEELINGS), expect glows on the chest (MARKS:
+# heartbeat), tease winks as its words end, sadness bows the head while it speaks, shyness turns the head a little
+# away and flushes
+# ...and the rest alike: love tilts the head and flushes a little (a touched one's eyes well up with its face), pride lifts the chin,
+# an awkward one tilts the head and glances aside, a worried one glances aside, a sulky one turns away, a tired head
+# droops, an unamused one tilts
+ACCENT_FROM = 0.65
+JOY_BOB = 0.8     # x the laugh's bounce (LAUGH_BOUNCE)
+# held while the sentence is said: feel -> [(layer, channel, value, to a side at random)]
+ACCENT_HELD = {feel: [tuple(h) for h in parts] for feel, parts in by_emotion("held").items()}
+SAD_BOW = ACCENT_HELD["sad"][0][2]                                  # head_pitch
+SHY_TURN, SHY_BLUSH = (h[2] for h in ACCENT_HELD["shy"])           # head_turn, to a side at random; blush
+ACCENT_GLANCE = by_emotion("glance")  # a glance aside as it starts (unless it speaks looking away: SPEAK_AWAY)
+# the same gesture, the same mark: not again for a while (a rule's; a tag's is asked for). "고백" four lines running put
+# the hand on the chest four times, every angry line popped a vein
+GESTURE_REST = 15.0
+MARK_REST = 10.0
+# the emotion motion whole (a recipe's "motion": its body as a gesture, its mark with it): a line of one short
+# sentence that says just this ("고마워!", "졸려…", "헐"), strongly, the model sure of it (format v4: WHOLE_MIN_P);
+# without its sureness (the rules, the older formats), one with the feeling's word in it. The motion outlasts the words and plays to its end; the same one rests like any gesture
+# a message shown all at once (a script's "at_once": its text is on the screen whole, not said as it comes): three
+# drama lines sent as one took 17 s to act sentence by sentence, the confession's heart 11 s in, the text long read.
+# One that would take longer than AT_ONCE_SPAN is acted in short, within it: its strongest sentence (the marks and
+# gestures are its), its last (the face the talk is left on: a question asks), and its first if that feels another
+# way (the turn of the feeling shows); each said for its share of the time at most (the mouth says its start), the
+# rest skipped. With the rest face after it: about 5 s. A shorter message is acted as it is said
+AT_ONCE_SPAN = 3.9    # s from the line's start to its last word (with the face back at rest after: 5 to 6 s)
+AT_ONCE_PAUSE = 0.3   # s between its sentences
+AT_ONCE_SAID = 0.15   # a sentence that says its feeling in a word ("좋아해요", "걱정돼") counts this much stronger
+# a quiet peak (a recipe's "quiet": sad, love, touched, shy, worried, resigned): the strongest line of a scene is as
+# often its quietest ("내 생일은 어제야.", "많이 좋아해요.": of 34 monologues' peaks a third burst out, the rest are
+# confessions, things held in, breaking down). The line's strongest sentence, at its fullest (QUIET_FROM) or turned to
+# ("근데", "사실", after a "…"): no mark and no gesture of the feeling; a pause before it, the eyes down and then on
+# the listener and kept there, said slowly, the face held a little after. The effects stay (the welling eyes)
+# a feeling held in (the acting model's "hold": said flatly over it, "됐어, 괜찮아."): its face at HOLD_FACE of its
+# level (so under the marks', gestures' and effects' levels), no mark on its word, no motion whole, and the eyes down
+# and aside while it is said, back for the last words
+HOLD_FACE = 0.6
+HOLD_LOOK = (0.35, 0.3)
+QUIET_FROM = 0.95
+QUIET_PAUSE = 0.5     # s before it
+QUIET_SLOW = 1.15     # x as long a syllable
+QUIET_HOLD = 0.3      # s more after it
+TURN_WORDS = ("근데", "그런데", "사실", "솔직히", "그래도", "실은")
+# a bitter smile: a laugh over a face that is not glad ("망했다 ㅋㅋ", a sad face with the act of laughing: a recipe's
+# "bitter_faces"). The face stays, the mouth smiles to one side, the body bobs once and small; the laugh's own
+# "^ ^" eyes, tossed head and bounces are left out
+BITTER_SMILE = (("smile_L", 0.45), ("smirk", 0.3))
+BITTER_BOB = 0.4
+WHOLE_MAX = 8        # syllables at most
+WHOLE_MIN_P = 0.8    # the model's sureness of the face and act
 
 
 # a micro-expression: the feeling a face holds back shows for a moment in the middle of a sentence (a glad
@@ -1007,6 +1337,11 @@ BEHAVIORS = {
     "tease": Behavior(head=1.3, look_away=0.3, dart_size=0.8, lean=0.3),
     "sulky": Behavior(blink_every=(3.0, 5.0), blink_len=1.3, look_away=0.8, look_to=(0.6, 0.1), speed=0.9, mouth=0.8,
                       head=0.6, breath=3.2, breath_depth=1.5, lean=-0.4),
+    "firm": Behavior(blink_every=(5.0, 8.0), dart_every=(1.2, 2.4), dart_size=0.4, look_away=0.05, speed=0.95,
+                     pause=1.1, head=0.8, lean=0.2),
+    "resigned": Behavior(blink_every=(3.0, 5.0), blink_len=1.5, dart_every=(1.2, 2.4), dart_size=0.5, look_away=0.6,
+                         look_to=(0.4, 0.35), speed=0.85, mouth=0.75, pause=1.3, head=0.6, breath=4.0,
+                         breath_depth=1.8, lean=-0.3),
     "tired": Behavior(blink_every=(2.0, 3.5), blink_len=2.2, dart_every=(1.4, 2.6), dart_size=0.5, look_away=0.4,
                       look_to=(0.2, 0.35), speed=0.75, mouth=0.7, pause=1.6, head=0.5, breath=4.2, breath_depth=2.0,
                       lean=-0.4),
@@ -1038,6 +1373,14 @@ BEHAVIORS = {
     # aha: lively, the eyes on the one talking, the head up and nodding, leaning in
     "realize": Behavior(blink_every=(3.5, 6.0), look_away=0.1, speed=1.1, mouth=1.1, head=1.2, lean=0.3),
 }
+# where each face's eyes go comes from its recipe (a face's "gaze": every face has one, on the listener or away)
+for _face, _parts in RECIPES["faces"].items():
+    _gaze = _parts["gaze"]
+    if JOIN[_face, "none"] not in BEHAVIORS:  # (dizzy: the neutral's rhythm, its eyes are the spirals)
+        continue
+    BEHAVIORS[JOIN[_face, "none"]] = replace(BEHAVIORS[JOIN[_face, "none"]],
+                                             look_to=tuple(_gaze["to"]) if _gaze["to"] else None,
+                                             look_away=_gaze["away"])
 
 # how the listener takes what the speaker feels: (its own feeling, x the weight). A feeling it shares a little (glad,
 # shy, in love, teasing along); sadness and fear it worries over; a state it does not catch: sleepy, bored or dizzy
@@ -1047,17 +1390,118 @@ LISTEN_AS = {"sad": ("worry", 1.0), "fear": ("worry", 1.0), "laugh": ("joy", 1.0
              "tired": ("worry", 0.6), "bored": ("worry", 0.6), "dizzy": ("worry", 0.6), "angry": ("worry", 0.8),
              "sulky": ("worry", 0.6)}
 
+# the mood of a conversation: what each one has felt lately, lingering from sentence to sentence (MOOD_KEEP), worn by
+# a sentence with no feeling of its own (Sentence.plain) instead of a calm face, and under every feeling in the eyes',
+# the head's and the breath's rhythm (behavior's `under`). What it hears counts too, as the listener takes it
+# (LISTEN_AS). A confession said mostly in plain words was acted calm from end to end (a line had its own face or none)
+MOOD_SHARE = 0.6        # of a sentence's feeling that stays as mood
+MOOD_HEARD = 0.5        # x for the feelings heard
+MOOD_KEEP = 0.7         # of the mood kept from one sentence (or line heard) to the next
+MOOD_MIN = 0.2          # the least mood a plain sentence wears
+MOOD_FACE = (0.3, 0.55)  # the intensity a mood is worn at (a plain sentence stays mild: no mark, no gesture)
+MOOD_UNDER = 0.5        # x the mood's weights under a feeling's behavior
+
+
+def mood_step(mood, mix=None, intensity=0.0, k=1.0):
+    """The mood after a sentence felt (mix at intensity, x k; None: a plain one, the mood only fading)."""
+    out = {e: v * MOOD_KEEP for e, v in mood.items() if v * MOOD_KEEP >= 0.02}
+    for e, w in (mix or {}).items():
+        if e not in ("calm", "neutral"):
+            out[e] = round(max(out.get(e, 0.0), MOOD_SHARE * k * w * intensity), 4)
+    return out
+
+
+def mood_worn(mood):
+    """(mix, intensity) of a mood as a plain sentence wears it (its two strongest feelings), or None if too faint."""
+    if sum(mood.values()) < MOOD_MIN:
+        return None
+    top = sorted(mood.items(), key=lambda kv: (-kv[1], kv[0]))[:2]
+    total = sum(v for _, v in top)
+    mix = as_mix({e: v / total for e, v in top if v / total >= 0.3})
+    return mix, min(MOOD_FACE[1], max(MOOD_FACE[0], total))
+
+
+def heard_as(mix):
+    """{feeling: weight} a listener takes a mix as (LISTEN_AS)."""
+    out = {}
+    for e, w in mix.items():
+        as_, k = LISTEN_AS.get(e, (e, 1.0))
+        out[as_] = out.get(as_, 0.0) + w * k
+    return out
+
+
+MOOD_RULED = 0.5  # x the word rules' feeling of a sentence a classifier found plain: a little of it lingers as mood
+# (the face stays the classifier's: the rules found feelings it had not, "좋아하는 음식이 뭐야?" glad)
+
+
+def felt_step(mood, s):
+    """The mood after a sentence said: its feeling; a plain one's words by the rules, a little (MOOD_RULED)."""
+    if not s.plain:
+        return mood_step(mood, s.emotion, s.intensity)
+    said = s.text + s.end
+    return mood_step(mood) if plain(said) else mood_step(mood, *classify(said), MOOD_RULED)
+
+
+def heard_of(sentences):
+    """(mix, intensity) a listener takes from a line: its last feeling (by the rules, a little: MOOD_RULED), or None."""
+    for s in reversed(sentences):
+        if not s.plain:
+            return heard_as(s.emotion), s.intensity
+    for s in reversed(sentences):
+        said = s.text + s.end
+        if not plain(said):
+            mix, level = classify(said)
+            return heard_as(mix), level * MOOD_RULED
+    return None
+
+
+def with_moods(lines, who_of):
+    """The lines, each with "mood" (its speaker's mood before it), "moods" ({who: mood before it}) and "asked" (the
+    line before, another's, ended on a question: this one answers it): what came before, so a line acted on its own
+    (a chat's other avatar timing it: speak_span) acts as in the whole."""
+    moods, out, asked_by = {}, [], None
+    everyone = {who_of(line) for line in lines}
+    for line in lines:
+        who = who_of(line)
+        out.append({**line, "mood": dict(moods.get(who, {})), "moods": {w: dict(m) for w, m in moods.items()},
+                    "asked": asked_by is not None and asked_by != who})
+        sentences = parse_line(line.get("text", ""), line.get("emotion"), line.get("intensity"), line.get("beats"))
+        asked_by = who if sentences and "?" in sentences[-1].end else None
+        own = moods.get(who, {})
+        for s in sentences:
+            own = felt_step(own, s)
+        moods[who] = own
+        heard = heard_of(sentences)
+        for other in everyone - {who}:
+            m = moods.get(other, {})
+            moods[other] = mood_step(m, *heard, MOOD_HEARD) if heard else mood_step(m)
+    return out
+
 
 # body gestures: the emotion motions' arms and body (their own tracks, rest to rest, so they join the acting
 # anywhere), played at a moment of the script; the face and the head stay the actor's. Once a line.
 GESTURE_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$|root$|tail\d$|headitem$|thanks_heart(_chest)?$")
 GESTURE_TAGS = {"손흔들기": "wave", "턱괴기": "think", "고민": "think", "깡충": "hop", "팔올림": "surprised", "주먹": "angry",
-                "움츠림": "scared", "축하": "celebrate", "만세": "celebrate", "감사": "thanks", "가슴에손": "thanks",
+                "움츠림": "scared", "축하": "celebrate", "만세": "celebrate", "감사": "thanks", "가슴에손": "chest",
                 "비틀": "dizzy"}
 GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", "또 봐", "또봐", "바이바이"),
                  "hop": ("야호", "신난다", "신나!"),
                  "celebrate": ("축하", "만세", "생일", "우승"),
-                 "thanks": ("고마", "고맙", "감사")}  # the hand on the chest and its heart (the bow: the head's, BOW_WORDS)
+                 "chest": ("고마", "고맙", "감사", "진심", "좋아해", "사랑해", "믿어 줘", "믿어줘", "약속할게")}  # (no
+# heart: sincere, thankful; the bow is the head's, BOW_WORDS. Not "고백": talking of one is not making it)
+# the hand on the chest sending its heart ("thanks", the motion whole): only a sentence that ends in liking or loving,
+# said and not asked ("좋아해.", not "좋아해?", "안 좋아해", "좋아해서 그랬어"); thanks and sincere words keep the hand, no heart
+LOVE_END = re.compile(r"(?<!안 )(?<!못 )(?<!안)(좋아해|좋아한다|좋아합니다|좋아하고 있어|사랑해|사랑한다|사랑합니다)요?[\s~ㅎㅋ♡❤]*$")
+# the feelings a word's gesture goes with, on a classifier's line: the word and the model's feeling must agree
+GESTURE_AGREE = {"wave": {"joy", "calm", "neutral", "love", "laugh", "expect", "thanks", "shy", "relief", "touched"},
+                 "hop": {"joy", "laugh", "expect", "proud"},
+                 "celebrate": {"joy", "laugh", "proud", "expect", "touched", "love"},
+                 "thanks": {"love", "shy", "touched", "joy", "thanks"},
+                 "chest": {"love", "touched", "shy", "sorry", "thanks", "worry", "sad", "fear"}}
+# a gesture made of a motion without some of its parts: the hand on the chest of the thanks, without its heart (said
+# from the heart, a confession or a promise: a heart popping read as thanks)
+GESTURE_MOTIONS = {"chest": "thanks"}
+GESTURE_SKIP = {"chest": {"thanks_heart", "thanks_heart_chest"}}
 # a gesture's effects (not bones of the body): replayed with it, the parts shown as the motion shows them
 GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$|held_(R|LR)$|thanks_heart(_chest)?$|spiral_[LR]$|star_[ab]$")  # (the arm drawn in front: think, thanks; what the hand holds, gone while it gestures: motions.with_held; dizzy's spirals and stars)
 # face parts a gesture hides as its motion does, frame for frame with its effects (the dizzy spirals take the pupils'
@@ -1067,21 +1511,38 @@ HIDDEN = "_hidden"  # a bodies() frame's key for the parts it hides
 # a gesture whose body is a feeling: this much of the feeling's face is added while its motion's face is on
 # (arms up under the confetti with a calm face read as two things)
 GESTURE_FACES = {"celebrate": ("joy", 0.3)}
-GESTURE_FEELINGS = {"think": ("think", 0.7), "surprise": ("surprised", 0.75), "fear": ("scared", 0.75),
-                    "angry": ("angry", 0.75),  # a feeling this strong shows in the body too
-                    "dizzy": ("dizzy", 0.4)}   # (dizziness is the body's: the spinning eyes come with it)
+GESTURE_FEELINGS = {feel: tuple(g) for feel, g in by_emotion("gesture").items()}  # a feeling this strong shows in
+# the body too (dizziness is the body's: the spinning eyes come with it; love and a touched one: the hand to the
+# heart; overjoyed: a hop, a small one, JOY_HOP)
+# ...and a little weaker, a small one: the arms half way (a flinch, a small fist), for the gestures that read at half
+# (the chin's hand stopped half way to the chin, the chest's in the air)
+GESTURE_SMALL = {"surprised", "scared", "angry"}
+GESTURE_SMALL_FROM, GESTURE_SMALL_SIZE = 0.55, 0.55
+JOY_HOP = 0.6  # the size of the hop of joy at its strongest
+
+
+def gesture_motion(name):
+    """The motion a gesture plays (GESTURE_MOTIONS: the chest's is the thanks')."""
+    return EXPRESSIONS_MOTION(GESTURE_MOTIONS.get(name, name))
 GESTURE_LEAD = 0.2  # s the body moves before the words
 OPACITY = "_opacity"  # a bodies() frame's key for the parts it shows
 LEAN = 1.5          # % the body grows toward the listener at full lean (away: smaller)
 BREATH_EASE = 0.6   # s the breath takes to start and to settle at the ends
 
 
-def behavior(mix, intensity):
+def behavior(mix, intensity, under=None):
     """The Behavior of a mix of emotions at an intensity: each field moved from the neutral's toward the
     emotions' by their weights, the milder ones standing in as for the face (ladder; look_to: the strongest
-    emotion's that has one)."""
+    emotion's that has one). under: (mix, intensity) of a mood beneath (mood_worn), MOOD_UNDER of its weights."""
     base = BEHAVIORS["neutral"]
     weights = {e: w for e, w in ladder(mix, intensity).items() if e in BEHAVIORS}
+    if under:
+        for e, w in ladder(*under).items():
+            if e in BEHAVIORS:
+                weights[e] = weights.get(e, 0.0) + MOOD_UNDER * w
+        total = sum(weights.values())
+        if total > 1:
+            weights = {e: w / total for e, w in weights.items()}
     out = {}
     for name in base.__dataclass_fields__:
         b = getattr(base, name)
@@ -1112,12 +1573,19 @@ def perform(script):
     for ch, v in (("breath", rest.breath), ("breath_depth", rest.breath_depth), ("lean", 0.0)):
         body.add(ch, 0.0, v)
     gestures = []  # [(start s, motion name)]
+    gesture_sizes = {}  # Performance.gesture_sizes
     lines = []     # Performance.lines
     marks = []     # [(start s, mark name)]: Performance.marks
     cps = (script.get("stream") or {}).get("cps")  # the answer streams in, this many chars a second
     rate = script.get("rate")  # syllables a second the character speaks at (a chat's pace); else SYLLABLE's
     syllable = 1 / rate if rate else SYLLABLE
     me = script.get("me")  # a chat (CHAT_*): whose avatar acts; it listens to the others as they say their lines
+    who_of = (lambda line: line.get("who")) if me is not None else (lambda line: line.get("speaker", "bot"))
+    script_lines = script.get("lines", [])
+    if script.get("at_once"):  # (on each line: a chat's other avatar times a line by the line alone, speak_span)
+        script_lines = [{**line, "at_once": True} for line in script_lines]
+    if not all("mood" in line for line in script_lines):  # (a chat's line timed alone carries its own: speak_span)
+        script_lines = with_moods(script_lines, who_of)
     beats = []
     opens_speaking = me is not None or (script.get("lines") or [{}])[0].get("speaker", "bot") == "bot"
     # (room for the take too, the surprise just before a strong joy: TAKE)
@@ -1128,39 +1596,42 @@ def perform(script):
     gaze_shifts = []  # times the gaze moves a lot (a blink goes with them)
     onsets = []  # times a new feeling comes on (a blink goes with them first of all)
     sentence_ends = []
-    feeling = [None]  # the strongest emotion of the last sentence: a change of it is an onset
+    feeling = [None, 0.0]  # the strongest emotion of the last sentence and its level: a change of it is an onset
     marked = [None]   # the line a comic mark popped on (one a line at most)
     gestured = [None]  # the line a gesture played on (one a line at most)
     covered = []  # [(from, to) s]: a gesture's effects in place of face parts (GESTURE_HIDES)
+    effects = []  # [[start s, end s, name]]: Performance.effects
     heard = [None]     # the feeling of the user's last line (MASKED)
     line_no = 0
 
     def emotion_to(pose, at):
         targets.append((max(at, 0.0), pose))
 
-    def mood_from(mix, intensity, at):
+    def mood_from(mix, intensity, at, under=None):
         was = moods[-1][1]
-        moods.append((max(at, 0.0), behavior(mix, intensity)))
+        moods.append((max(at, 0.0), behavior(mix, intensity, under)))
         now = moods[-1][1]
         for ch in ("breath", "breath_depth", "lean"):  # the body eases into the feeling as the face does
             body.add(ch, max(at, 0.0), getattr(was, ch))
             body.add(ch, max(at, 0.0) + EASE_IN + 0.3, getattr(now, ch))
         return now
 
-    def gesture(name, at):
+    def gesture(name, at, size=1.0):
         """The body gesture of a motion from `at`, once a line and never over another (they start and end at
-        rest, so one after another join up)."""
-        if gestured[0] == line_no or (gestures and at < gestures[-1][0] + EXPRESSIONS_MOTION(gestures[-1][1]).frames
+        rest, so one after another join up); size < 1: a small one (GESTURE_SMALL)."""
+        if gestured[0] == line_no or (gestures and at < gestures[-1][0] + gesture_motion(gestures[-1][1]).frames
                                        / FPS + 0.2):
             return
         gestured[0] = line_no
         gestures.append((max(at, 0.0), name))
+        if size != 1.0:
+            gesture_sizes[len(gestures) - 1] = size
         if name in GESTURE_FACES:  # the face stays with the body while it celebrates, whatever the next line says
             feel, w = GESTURE_FACES[name]
-            on, off = (f / FPS for f in EXPRESSIONS_MOTION(name).face_span)
+            on, off = (f / FPS for f in gesture_motion(name).face_span)
             accent.pulse(fc.EXPR + feel, max(at, 0.0), [(0.0, 0.0), (on, w), (off, w), (off + 0.4, 0.0)])
         if name in GESTURE_HIDES:  # its effects in place of face parts (dizzy spirals): no blink over them, and the
-            on, off = (f / FPS for f in EXPRESSIONS_MOTION(name).face_span)  # face that goes with them (round eyes)
+            on, off = (f / FPS for f in gesture_motion(name).face_span)  # face that goes with them (round eyes)
             covered.append((max(at, 0.0) + on - 0.1, max(at, 0.0) + off + 0.1))  # held till they are gone
 
     def onset(mix, intensity, at):
@@ -1169,20 +1640,24 @@ def perform(script):
         top = max(mix, key=mix.get)
         # (to a near face, a calm smile into joy: the face only eases over, no blink and nod: CLOSE)
         new = top != feeling[0] and top != "neutral" and intensity >= 0.4 and not close(top, feeling[0])
+        # ...and the same feeling rising from mild to strong ("아. 오늘 진짜 너무 힘드네.": the sigh wore it mildly, the
+        # words say it): it comes on again, with its mark and what it does besides the face
+        new = new or (top == feeling[0] and top != "neutral" and feeling[1] < ACCENT_FROM <= intensity)
+        feeling[1] = intensity
         if new:
             onsets.append(at - EASE_IN * 0.5)
             head.pulse("head_nod", at - EASE_IN, [(0.0, 0.0), (EASE_IN * 0.6, 0.12), (EASE_IN + 0.3, 0.0)])
         feeling[0] = top
         return new
 
-    def mark(mix, intensity, at, after):
-        """The feeling's comic mark shows as it comes on strongly, once a line, as its motion shows it
-        (MARK_CLIPS; a sigh once the words are said)."""
-        top = max(mix, key=mix.get)
-        if top not in MARKS or intensity < MARK_FROM or marked[0] == line_no:
+    def mark(name, intensity, at, after, need=MARK_FROM):
+        """A recipe's comic mark shows as the feeling comes on strongly (or on the word that says it:
+        MARK_POINT_FROM), once a line, as its motion shows it (MARK_CLIPS; a sigh once the words are said)."""
+        if not name or intensity < need or marked[0] == line_no or \
+                any(n == name and at - was < MARK_REST for was, n in marks):
             return
         marked[0] = line_no
-        marks.append((after if MARKS[top] in MARK_AFTER else at, MARKS[top]))
+        marks.append((after if name in MARK_AFTER else at, name))
 
     def glance(at, hold, mood, size):
         """A look away and back: toward where the feeling looks (down when sad, up when thinking), else aside."""
@@ -1192,7 +1667,7 @@ def perform(script):
             gaze.pulse(ch, at, [(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)])
         gaze_shifts.extend([at + 0.1, at + hold + 0.15])
 
-    for line_no, line in enumerate(script.get("lines", []), first_no):
+    for line_no, line in enumerate(script_lines, first_no):
         speaker = line.get("speaker", "bot") if me is None else "bot" if line.get("who") == me else "user"
         text = line.get("text", "")
         rng = random.Random(seed_of(f"{line_no}:{speaker}:{text}"))
@@ -1214,7 +1689,7 @@ def perform(script):
                     listen[as_] = listen.get(as_, 0.0) + w * k  # (laugh and joy both glad: added, not one lost)
                 emotion_to(blend(listen, 0.45 * level + 0.1), t + 0.3)
                 onset(listen, 0.45 * level + 0.1, t + 0.3)
-            mood = mood_from(listen, 0.3, t)
+            mood = mood_from(listen, 0.3, t, mood_worn(line.get("moods", {}).get(me if me is not None else "bot", {})))
             if span:  # a nod as each sentence is said
                 for end in span["ends"]:
                     head.pulse("head_nod", end + 0.25, [(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)])
@@ -1233,6 +1708,9 @@ def perform(script):
                 look.pulse("gaze_x", start, [(0.0, 0.0), (0.3, toward), (heard_until - start, toward),
                                              (heard_until - start + 0.3, 0.0)])
                 gaze_shifts.extend([start + 0.1, heard_until + 0.15])
+            if sentences and "?" in sentences[-1].end:  # asked: the brows go up as the question ends, a blink with it
+                accent.pulse("brow_raise", heard_until, [(-0.3, 0.0), (0.1, 0.3), (0.5, 0.3), (0.9, 0.0)])
+                gaze_shifts.append(heard_until + 0.05)
             reaction = line.get("reaction")  # a chat: how the listener takes what it heard, as it ends (CHAT_REACTIONS)
             if reaction and sentences:
                 felt = reaction["emotion"] if isinstance(reaction["emotion"], dict) else {reaction["emotion"]: 1.0}
@@ -1248,10 +1726,61 @@ def perform(script):
 
         sentences = parse_line(text, line.get("emotion"), line.get("intensity"), line.get("beats"), line.get("hidden"))
         if not sentences:
+            felt = emoji_feeling(text)
+            if not felt:
+                continue
+            # a message of emoji alone: its face worn a moment, the mouth still (EMOJI_*); a laugh bounces, 👍 nods
+            face, act, level = felt
+            nod, act = act == "nod", "none" if act == "nod" else act
+            top = JOIN.get((face, act)) or JOIN[face, "none"]
+            parts, shown = recipe(face, act), TAG.sub("", text).strip()
+            at = t + EASE_IN
+            stop = at + EMOJI_HOLD
+            emotion_to(blend({top: 1.0}, level), at)
+            came_on = onset({top: 1.0}, level, at)
+            mood_from({top: 1.0}, level, t)
+            had = len(marks)
+            if came_on or level >= ACCENT_FROM:
+                mark(parts.get("mark"), level, at + 0.05, stop)
+            if act == "laugh":
+                for n in range(3):
+                    body.pulse("bounce", at + 0.35 * n, [(0.0, 0.0), (0.15, 1.0), (0.32, 0.0)])
+                accent.pulse("eye_smile", at, [(-0.1, 0.0), (0.15, 0.75), (1.0, 0.75), (1.3, 0.0)])
+            elif parts.get("bob"):
+                body.pulse("bounce", at, [(0.0, 0.0), (0.18, JOY_BOB), (0.4, 0.0), (0.6, 0.7 * JOY_BOB), (0.85, 0.0)])
+            if nod:
+                head.pulse("head_nod", at, NOD)
+            if parts.get("head") == "bow":
+                bow_head(head, at, gaze_shifts)
+            felt_effects = [name for name, need in parts.get("effects", ()) if level >= need]
+            effects.extend([max(0.3, at - LEAD), stop + EFFECT_AFTER, name] for name in felt_effects)
+            lines.append({"speaker": "bot", "text": shown, "t0": t, "cps": cps, "line": line_no, "t1": stop,
+                          "ends": [stop], "chars": [[len(shown), round(at, 3)]],
+                          "acted": [{"emotion": top, "intensity": round(level, 2), "glance": None, "gesture": None,
+                                     "mark": marks[-1][1] if len(marks) > had else None, "effects": felt_effects,
+                                     "tags": [], "emoji": True}]})
+            beats.append(Beat("bot", shown, at, stop, top, round(level, 2)))
+            sentence_ends.append(stop)
+            t = stop + 0.4
             continue
+        # the mood (with_moods): a plain sentence wears it, the others feel over it; felt sentences feed it
+        felt_mood, unders = dict(line.get("mood") or {}), []
+        for s in sentences:
+            worn = mood_worn(felt_mood)
+            if s.plain and worn:
+                s.emotion, s.intensity = worn
+            unders.append(None if s.plain else worn)
+            felt_mood = felt_step(felt_mood, s)
+        if line.get("at_once") and not line.get("voice"):  # shown whole: acted in short (AT_ONCE_*)
+            sentences, unders = at_once(sentences, unders, syllable)
         # a classifier's line (beats) or one tagged so: the gestures are its cues' and tags' alone, the word and
         # feeling rules off (they matched "생일" in "생일 까먹었어")
         ruled = not line.get("beats") and not any(TAGS_ONLY in s.tags for s in sentences)
+        # a classifier's line (not one of tags only): its feelings are the model's, so a strong one gestures as the
+        # rules' would, and a word's gesture comes when the model's feeling agrees with it (GESTURE_AGREE: no cheer
+        # for a sorry "생일 까먹었어", no wave for an unamused "안 반갑거든"). The model cues seldom (a tenth of the
+        # gestures its data has): with the rules all off its lines hardly moved the body
+        modeled = bool(line.get("beats")) and not any(TAGS_ONLY in s.tags for s in sentences)
         passing = budget(sentences, syllable)  # feelings too brief or too many for a face of their own: glances
         clean = TAG.sub("", text)
         line_t0 = t  # a streamed answer starts arriving now (STREAM)
@@ -1260,7 +1789,10 @@ def perform(script):
         acted = []
         lead = len(clean) - len(clean.lstrip())
         syll_total = sum(len([c for c in s.text if jamo(c) or c.isalpha()]) for s in sentences)
-        thoughtful = any("think" in s.emotion for s in sentences[:1]) or syll_total > 30
+        # (an answer to a question that is not a plain yes or no: a moment to think first, the eyes up)
+        answering = line.get("asked") and first_word(sentences[0].text) not in YES_WORDS | NO_WORDS and syll_total > 8
+        thoughtful = (any("think" in s.emotion for s in sentences[:1]) or syll_total > 30 or answering) and \
+            not any(s.cap for s in sentences)
         first = behavior(sentences[0].emotion, sentences[0].intensity)
         # before answering: a glance away to find the words (up when thinking), then back to the listener
         if thoughtful or (line_no > 0 and rng.random() < max(0.5, first.look_away)):
@@ -1286,6 +1818,21 @@ def perform(script):
                 if ready - t > STREAM_LOOK:  # a long wait: the eyes look for the words, and come back
                     glance(t, min(ready - t - 0.25, 1.2), moods[-1][1], 0.35)
                 t = max(t, ready)
+            top = max(s.emotion, key=s.emotion.get)
+            face, act = (s.face, s.act) if s.face else SPLIT[top]
+            parts = recipe(face, act)  # what this face does, with what its words do laid over (catalog/recipes.json)
+            peak = max(x.intensity for x in sentences)
+            quiet = bool(parts.get("quiet")) and s.intensity >= ACCENT_FROM and s.intensity == peak and \
+                not any(x.intensity == peak for x in sentences[:k]) and \
+                (s.intensity >= QUIET_FROM or (k > 0 and (sentences[k - 1].end.startswith("…")
+                                                          or first_word(s.text) in TURN_WORDS)))
+            if quiet and not said and not s.cap:  # a quiet peak: a pause, the eyes down, then up to the listener
+                for ch, v in (("gaze_y", 0.35),):
+                    gaze.pulse(ch, t, [(0.0, 0.0), (0.15, v), (QUIET_PAUSE - 0.15, v), (QUIET_PAUSE + 0.05, 0.0)])
+                gaze_shifts.extend([t + 0.1, t + QUIET_PAUSE])
+                t += QUIET_PAUSE
+            bitter = face in RECIPES.get("bitter_faces", ()) and \
+                (act in ("laugh", "laugh_off") or bool(LAUGH_RUN.search(s.text)))
             s.start = t
             # a face never quite the same on both sides: each sentence's leans a little, to a side at random
             emotion_to({**blend(s.emotion, s.intensity), "asym": rng.choice((-1, 1)) * rng.uniform(*ASYM)}, t - LEAD)
@@ -1293,21 +1840,66 @@ def perform(script):
                 for ch, w in blend(*passing[k]).items():
                     accent.pulse(ch, t - LEAD, [(a, v * w) for a, v in GLANCE])
             came_on = onset(s.emotion, s.intensity, t - LEAD)
-            mood = mood_from(s.emotion, s.intensity, t - LEAD)
+            mood = mood_from(s.emotion, s.intensity, t - LEAD, unders[k])
             if said:
                 sylls = [(voice_t0 + a, voice_t0 + b, pose, ss, se) for a, b, pose, ss, se in said[2]]
                 s.stop = voice_t0 + said[1]
             else:
-                sylls, s.stop = syllable_mouths(s.text, t, syllable / mood.speed)
+                sylls, s.stop = syllable_mouths(s.text, t, syllable / mood.speed * (QUIET_SLOW if quiet else 1.0))
+                if s.cap and s.stop - t > s.cap:  # (acted in short: its start said, for its share of the time)
+                    kept = [x for x in sylls if x[1] <= t + s.cap]
+                    sylls = kept if len(kept) >= 2 else sylls[:2]
+                    s.stop = sylls[-1][1]
             s.syllables = sylls
             at = clean.find(s.text, found)
             if at >= 0:  # each character said as its syllable starts; the end mark with the last
                 found = at + len(s.text)
                 chars += [[at - lead + i + 1, round(syl[0], 3)] for i, syl in zip(syllable_chars(s.text), sylls)]
                 chars.append([found + len(s.end) - lead, round(s.stop, 3)])
-            if came_on:  # with the face at its fullest
-                mark(s.emotion, s.intensity, t + 0.05, s.stop + 0.1)
-            top = max(s.emotion, key=s.emotion.get)
+            marks_before = len(marks)
+            point = point_of(s.text, top)
+            # the emotion motion whole: a short line that says just this, strongly, the model sure of it (or the
+            # rules by its word): WHOLE_*
+            whole = bool(parts.get("motion")) and (ruled or modeled) and len(sentences) == 1 and \
+                len(sylls) <= WHOLE_MAX and s.intensity >= ACCENT_FROM and \
+                (s.sure >= WHOLE_MIN_P if s.sure is not None else point is not None) and not quiet and not bitter and \
+                not s.hold
+            if quiet or bitter or s.hold:  # (a quiet peak, a bitter smile, a feeling held in: no mark)
+                pass
+            elif parts.get("mark") and (point is not None or whole):  # on the word that says the feeling
+                n = sum(1 for ch in s.text[:point or 0] if jamo(ch) or ch.lower() in LATIN_MOUTH)
+                mark(parts["mark"], s.intensity, sylls[min(n, len(sylls) - 1)][0] if sylls else t + 0.05,
+                     s.stop + 0.1, MARK_POINT_FROM)
+            elif came_on:  # with the face at its fullest
+                mark(parts.get("mark"), s.intensity, t + 0.05, s.stop + 0.1)
+            if came_on and s.intensity >= ACCENT_FROM:  # what the feeling does besides its face (the recipe's parts)
+                span = s.stop - s.start
+                held = lambda v: [(-0.2, 0.0), (0.35, v), (max(0.6, span), v), (max(0.6, span) + 0.5, 0.0)]  # noqa: E731
+                if parts.get("bob") and not whole and not bitter:  # the body bobs twice (the laugh's bounce, smaller)
+                    body.pulse("bounce", s.start, [(0.0, 0.0), (0.18, JOY_BOB), (0.4, 0.0), (0.6, 0.7 * JOY_BOB), (0.85, 0.0)])
+                if parts.get("wink") and not bitter and "윙크" not in s.tags and \
+                        not any(w in x.text for x in sentences for w in RASPBERRY):  # (a 메롱 in the line winks itself)
+                    s.tags.append("윙크")  # a wink as the words end (direct)
+                if parts.get("head") == "bow" and "꾸벅" not in s.tags and \
+                        not first_word(sentences[0].text).startswith(BOW_WORDS):  # (thanks, sorry said first bow: direct)
+                    s.tags.append("꾸벅")
+                side = rng.choice((-1, 1))
+                for layer, ch, v, sided in parts.get("held", ()):
+                    (head if layer == "head" else accent).pulse(ch, s.start, held(v * side if sided else v))
+                if parts.get("glance") and mood.look_away < SPEAK_AWAY_FROM:
+                    glance(s.start + 0.15, 0.45, replace(mood, look_to=None), parts["glance"])
+            if bitter and s.intensity >= MARK_POINT_FROM:  # the mouth smiles to one side over the face, one small bob
+                span = max(0.6, s.stop - s.start)
+                for ch, v in BITTER_SMILE:
+                    accent.pulse(ch, s.start, [(-0.2, 0.0), (0.3, v), (span, v), (span + 0.5, 0.0)])
+                body.pulse("bounce", s.stop - 0.3, [(0.0, 0.0), (0.18, BITTER_BOB), (0.45, 0.0)])
+            for name, need in parts.get("effects", ()):  # the feeling this strong: its effect
+                if s.intensity >= need:
+                    on = next((e for e in effects if e[2] == name and s.start - LEAD - e[1] <= EFFECT_JOIN), None)
+                    if on:
+                        on[1] = s.stop + EFFECT_AFTER
+                    else:
+                        effects.append([max(0.3, s.start - LEAD), s.stop + EFFECT_AFTER, name])
             if came_on and top in TAKE_BEFORE and s.intensity >= TAKE_FROM and \
                     t - LEAD - EASE_IN - TAKE[-1][0] >= 0:  # the take, just before the face turns (after the start)
                 accent.pulse(fc.EXPR + "surprise", t - LEAD - EASE_IN - TAKE[-1][0], TAKE)
@@ -1323,17 +1915,36 @@ def perform(script):
                     head.pulse("head_nod", at, [(-0.12, 0.0), (0.08, -0.2 * mood.head), (0.45, 0.0)])
             # a body gesture: asked for by a tag, by a word (a greeting waves), or by a strong new feeling
             asked = [GESTURE_TAGS[tag] for tag in s.tags if tag in GESTURE_TAGS]
-            worded = [g for g, words in GESTURE_WORDS.items() if any(w in s.text for w in words)] if ruled else []
             top = max(s.emotion, key=s.emotion.get)
-            felt = [GESTURE_FEELINGS[top][0]] if ruled and came_on and top in GESTURE_FEELINGS and \
-                s.intensity >= GESTURE_FEELINGS[top][1] else []
+            worded = [g for g, words in GESTURE_WORDS.items() if any(w in s.text for w in words)
+                      and (ruled or (modeled and top in GESTURE_AGREE.get(g, ())))] if ruled or modeled else []
+            if (ruled or modeled) and "?" not in s.end and LOVE_END.search(s.text) and \
+                    (ruled or top in GESTURE_AGREE["thanks"]):
+                worded.insert(0, "thanks")  # the heart sent
+            if whole:  # (after a word's own gesture: a greeting waves, a congratulation celebrates)
+                worded.append(parts["motion"])
+            felt, size = [], 1.0
+            if (ruled or modeled) and came_on and parts.get("gesture") and not quiet and not bitter and not s.hold:
+                g, need = parts["gesture"]
+                if s.intensity >= need:
+                    felt = [g]
+                elif g in GESTURE_SMALL and s.intensity >= GESTURE_SMALL_FROM:  # a little weaker: a small one
+                    felt, size = [g], GESTURE_SMALL_SIZE
+            if felt == ["hop"] and top == "joy":
+                size = JOY_HOP
             had = len(gestures)
-            for g in (asked + worded + felt)[:1] if not merong else ():
-                gesture(g, t - GESTURE_LEAD)
+            rested = [g for g in worded + felt  # (a rule's gesture: not the same again for a while)
+                      if not any(n == g and t - at < GESTURE_REST for at, n in gestures)]
+            for g in (asked + rested)[:1] if not merong else ():
+                gesture(g, t - GESTURE_LEAD, size if g in felt and not (asked + worded) else 1.0)
             glanced = passing.get(k)
             acted.append({"emotion": top, "intensity": round(s.intensity, 2),  # (Performance.lines "acted")
                           "glance": max(glanced[0], key=glanced[0].get) if glanced else None,
                           "gesture": gestures[-1][1] if len(gestures) > had else None,
+                          "mark": marks[-1][1] if len(marks) > marks_before else None,
+                          "effects": [n for n, need in parts.get("effects", ()) if s.intensity >= need],
+                          "quiet": quiet, "bitter": bitter, "hold": s.hold,
+                          "whole": whole and len(gestures) > had and gestures[-1][1] == parts["motion"],
                           "tags": [tag for tag in s.tags if tag != TAGS_ONLY]})
             if merong:  # one gesture, held still: nothing else of the face moves meanwhile (RASPBERRY_TIMES)
                 sylls = []
@@ -1418,9 +2029,11 @@ def perform(script):
             # (a laugh tosses the head with its bursts: no nod of the sentence's end over them; added, the head
             # jumped on "하하하하하!")
             laughing = any(LAUGH in x[3] for x in beats_of)
-            if "?" in s.end:
-                head.pulse("head_tilt", s.stop, [(-0.6, 0.0), (0.0, 0.5 * h * rng.choice((-1, 1))), (0.8, 0.0)])
-                accent.pulse("brow_raise", s.stop, [(-0.5, 0.0), (0.0, 0.45), (0.6, 0.0)])
+            pause = (PAUSE.get(s.end[:1], 0.3) if s.end else 0.35) * mood.pause + (QUIET_HOLD if quiet else 0.0)
+            if "?" in s.end:  # asked with the face as the "?" is read, held until an answer may come (QUESTION_*)
+                last = k == len(sentences) - 1
+                ask(s, question_kind(s), s.stop + (QUESTION_HOLD if last else max(0.3, pause)), rng, h, accent, head,
+                    look, body)
             elif "!" in s.end:
                 if not laughing:
                     head.pulse("head_nod", s.stop, [(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)])
@@ -1428,10 +2041,9 @@ def perform(script):
             elif not laughing:
                 head.pulse("head_nod", s.stop, [(-0.25, 0.0), (0.0, 0.3 * h), (0.4, 0.0)])
             # between sentences of a long line: now and then a look away, back before speaking on
-            pause = (PAUSE.get(s.end[:1], 0.3) if s.end else 0.35) * mood.pause
             if k < len(sentences) - 1 and rng.random() < mood.look_away:
                 glance(s.stop, max(pause, 0.3), mood, 0.3)
-            bursts = [x for x in beats_of if LAUGH in x[3]]
+            bursts = [x for x in beats_of if LAUGH in x[3]] if not bitter else []
             if bursts:  # a laugh: each burst tosses the head back and bounces the body, the "^ ^" eyes and raised
                 # cheeks come a moment before the first and stay to the end of the last (one look, not by bursts)
                 for a, b, *_ in bursts:
@@ -1441,8 +2053,21 @@ def perform(script):
                 a0, b1 = bursts[0][0], bursts[-1][1]
                 for ch, v in (("eye_smile", 0.75), ("cheek_raise", 0.6)):
                     accent.pulse(ch, a0, [(-0.3, 0.0), (0.0, v), (b1 - a0, v), (b1 - a0 + 0.4, 0.0)])
-            elif any(w in s.text for w in LAUGHTER):  # a laugh said by a voice (its own timing): "^ ^" a moment
+            elif any(w in s.text for w in LAUGHTER) and not bitter:  # a laugh said by a voice (its own timing): "^ ^" a moment
                 accent.pulse("eye_smile", s.start, [(-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)])
+            if s.hold and not quiet and s.stop - s.start >= 0.6:  # held in: said looking down and aside
+                side, a, b = rng.choice((-1, 1)), s.start + 0.05, max(s.start + 0.4, s.stop - SPEAK_BACK)
+                for ch, v in (("gaze_x", HOLD_LOOK[0] * side), ("gaze_y", HOLD_LOOK[1])):
+                    look.pulse(ch, a, [(0.0, 0.0), (0.25, v), (b - a, v), (b - a + 0.25, 0.0)])
+                gaze_shifts.extend([a + 0.1, b + 0.1])
+            elif (mood.look_to and mood.look_away >= SPEAK_AWAY_FROM and s.stop - s.start >= SPEAK_AWAY_MIN
+                    and not quiet and not parts.get("eye_contact")  # (a quiet peak, a plea: the eyes on the listener)
+                    and not any(tag.startswith("시선") for tag in s.tags) and rng.random() < mood.look_away):
+                x, y = mood.look_to  # said looking away, back for the last words (SPEAK_AWAY_*)
+                side, a, b = rng.choice((-1, 1)), s.start + 0.1, s.stop - SPEAK_BACK
+                for ch, v in (("gaze_x", x * side * SPEAK_AWAY_SIZE), ("gaze_y", y * SPEAK_AWAY_SIZE)):
+                    look.pulse(ch, a, [(0.0, 0.0), (0.25, v), (b - a, v), (b - a + 0.25, 0.0)])
+                gaze_shifts.extend([a + 0.1, b + 0.1])
             # the line's first word answers yes or no with the head, unless a tag in the line moves it already
             answer = k == 0 and not any(t.split(":")[0].strip() in HEAD_TAGS for x in sentences for t in x.tags)
             direct(s, rng, accent, head, look, gaze_shifts, answer)
@@ -1453,7 +2078,7 @@ def perform(script):
                 micro(s, MASKED[heard[0]], accent, look)  # "괜찮아" after sad news: the worry shows through
                 heard[0] = None
             sentence_ends.append(s.stop + 0.05)
-            t = s.stop + pause
+            t = s.stop + (min(pause, AT_ONCE_PAUSE) if s.cap else pause)
             emotion_key = max(s.emotion, key=s.emotion.get)
             beats.append(Beat("bot", s.text + s.end, s.start, s.stop, emotion_key, round(s.intensity, 2)))
         if marks and marked[0] == line_no and marks[-1][1] in MARK_AFTER:  # breathed out once the line is said,
@@ -1468,17 +2093,24 @@ def perform(script):
     if script.get("_timing"):
         return lines
     # back to the rest face (once a gesture's effects on the face are gone: the lids came down over dizzy spirals)
-    rest_at = max([t + 0.3] + [b + EASE_IN for _, b in covered])
+    swaps = []  # the pupils and what takes their place swap under a blink (hearts for eyes): the lids shut then
+    for e in effects:
+        if effect_clip(e[2])[3]:
+            on, off = e[0] + EFFECT_EASE / 2, e[1] - EFFECT_EASE / 2
+            swaps += [on - 0.1, off - 0.1]
+            covered.append((on + 0.5, off - 0.3))  # and no blink over them meanwhile
+    rest_at = max([t + 0.3] + [b + EASE_IN for _, b in covered] + [e[1] for e in effects])
     emotion_to({}, rest_at)
     mood_from({}, 0.0, rest_at)
     duration = max(t + END_REST + 0.3, rest_at + END_REST, script.get("until", 0.0))  # (a chat: as long as the
     # other avatar's)
     if gestures:  # a gesture plays to its end, back at rest
         last_start, last = gestures[-1]
-        duration = max(duration, last_start + EXPRESSIONS_MOTION(last).frames / FPS + 0.3)
+        duration = max(duration, last_start + gesture_motion(last).frames / FPS + 0.3)
     for start, name in marks:  # and a mark to its end
         m, _, f0, f1 = mark_clip(name)
         duration = max(duration, start + (f1 - f0) / m.fps + 0.2)
+    duration = max([duration] + [e[1] + 0.3 for e in effects])
 
     # the emotion curves: ease from one pose into the next; a pose held long settles a little
     targets.sort(key=lambda tp: tp[0])
@@ -1512,6 +2144,7 @@ def perform(script):
         lo, hi = mood_at(k).blink_every
         k += lo + (hi - lo) * rng.random()
     placed = []  # the onsets' blinks first, then the others where there is room (0.8 s apart)
+    placed = [at for at in swaps if 0.1 < at < duration - 0.3]
     for at in sorted(onsets) + sorted(wanted):
         if any(abs(at - p) < 0.8 for p in placed) or not 0.2 < at < duration - 0.3:
             continue
@@ -1542,7 +2175,8 @@ def perform(script):
     rng = random.Random(seed_of(first_text) + 3)  # the drifts: two slow waves each, at periods of their own
     alive = [(ch, amp, tuple(rng.uniform(*ALIVE_PERIOD) for _ in range(2)),
               tuple(rng.uniform(0, 2 * math.pi) for _ in range(2)), lifted) for ch, amp, lifted in ALIVE]
-    return Performance(duration, layers, beats, gestures, lines, marks, alive)
+    return Performance(duration, layers, beats, gestures, lines, marks, alive, gesture_sizes,
+                       [tuple(e) for e in effects])
 
 
 def performance_motion(script, name="acting", fps=FPS, motion_type="human"):
@@ -1555,6 +2189,17 @@ def performance_motion(script, name="acting", fps=FPS, motion_type="human"):
 def _motion(perf, name, fps, motion_type):
     import motion_types
     m = fc.pose_motion(perf.poses(fps), name=name, fps=fps, bodies=perf.bodies(fps, motion_type))
+    frames = int(round(perf.duration * fps))
+    for start, end, effect in perf.effects:  # the effects' shapes (a heart eye beating, the water welling), which no
+        clip, _, morphed, _, a, b = effect_clip(effect)  # channel sets: as their motion morphs them, looping
+        k0 = int(round(start * fps))
+        for part in morphed:
+            for target, track in clip.morphs.get(part, {}).items():
+                was = m.morphs.get(part, {}).get(target)
+                on = lambda k: start <= k / fps <= end  # noqa: E731
+                m.morphs.setdefault(part, {})[target] = Track(
+                    [(k, float(track.value(a + (k - k0) % (b - a + 1))) if on(k) else
+                      float(was.value(k)) if was is not None else float(track.value(a))) for k in range(frames + 1)])
     return m if motion_type == "human" else motion_types.strip_arms(m)
 
 
@@ -1575,7 +2220,8 @@ def speak_span(line, t, line_no, rate=None):
 
 def chat_script(chat, me):
     """The script of one avatar of a chat: its own lines said, the other's heard."""
-    return {"lines": chat.get("lines", []), "me": me, "rate": chat.get("rate"), "toward": CHAT_SIDES[me] * CHAT_LOOK}
+    return {"lines": chat.get("lines", []), "me": me, "rate": chat.get("rate"), "toward": CHAT_SIDES[me] * CHAT_LOOK,
+            "at_once": chat.get("at_once")}
 
 
 def chat_motions(chat, fps=FPS, motion_types=None):

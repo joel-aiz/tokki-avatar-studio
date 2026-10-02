@@ -27,7 +27,7 @@ GESTURES = {"hop": "깡충", "celebrate": "축하", "nod": "끄덕", "shake": "�
 GESTURE_OF = {"wave_body": ("wave", {"upperarm_L", "upperarm_R", "forearm_L", "forearm_R"})}
 GESTURE_SIZE = (0.5, 1.5)  # how much of its motion a gesture moves (1: as the motion)
 # comic marks: acting.MARK_CLIPS (the motion and the parts each plays as), and a few more the motions have
-MARK_CLIPS = {**acting.MARK_CLIPS,
+MARK_CLIPS = {**{k: v for k, v in acting.MARK_CLIPS.items() if k != "gloom"},  # (the fear lines: an effect here)
               "heartbeat": ("expect", ("heartbeat",)),
               "stars": ("dizzy", ("star_a", "star_b")),
               "wink_star": ("wink", ("wink_star",)),

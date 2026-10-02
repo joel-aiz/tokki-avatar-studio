@@ -173,3 +173,26 @@ def test_a_port_held_by_another_program_is_left_alone():
                               capture_output=True, text=True, timeout=30, cwd=ROOT)
     assert proc.returncode != 0
     assert f"port {port}" in proc.stderr and "Traceback" not in proc.stderr
+
+
+def test_the_acting_reads_its_lines_with_the_acting_model(monkeypatch):
+    """With the acting model on (CHAT_LLM_URL, a sentence-by-sentence format) the 액팅 tab's lines get its labels, each
+    asked with the lines before it as what the same one said; a line with its emotion given keeps it; without the model
+    the lines are as they were (the word rules)."""
+    import chat_classify
+    import fake_llm
+    lines = [{"speaker": "bot", "text": "안녕! 나 생일 까먹었어…"}, {"speaker": "bot", "text": "괜찮아.", "emotion": "calm"},
+             {"speaker": "bot", "text": "[윙크] 진짜야."}]
+    monkeypatch.delenv("CHAT_LLM_URL", raising=False)
+    assert studio_server.model_lines(lines) == (lines, False)
+    url, seen, stop = fake_llm.start()
+    try:
+        chat_classify._cache.clear()
+        monkeypatch.setenv("CHAT_LLM_URL", url)
+        monkeypatch.setenv("CHAT_LLM_FORMAT", "v3")
+        got, used = studio_server.model_lines(lines)
+    finally:
+        stop()
+    assert used and [b["emotion"] for b in got[0]["beats"]] == ["joy", "sad"] and "beats" not in got[1]
+    assert got[2]["text"] == "[윙크] 진짜야." and got[2]["beats"][0]["emotion"] == "joy"  # (asked without its tags)
+    assert seen[1]["messages"][1]["content"].startswith("앞 대화:\n나: 안녕! 나 생일 까먹었어…\n나: 괜찮아.\n이번 메시지:\n1: 진짜야.")
