@@ -2,7 +2,7 @@
 server that answers v2 by asking today's classifier (v1: one label a message) about each sentence alone.
 
 usage: .venv/bin/python tools/acting_model_standin.py [--port 8092] [--upstream http://127.0.0.1:8090]
-(./studio.sh --models --v2 starts it)
+(./started by hand, in front of the classifier of ./studio.sh --models)
 
 Its answers are v2 in form, not in quality: a short sentence alone loses what came around it ("반가워." after
 "와!" is none), the cues are what the v1 motions can say (MOTION_CUES; no nod, tilt or look), and a hidden feeling is

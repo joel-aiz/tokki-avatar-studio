@@ -278,7 +278,7 @@ def ensure_face(catalog, selection):
 
 def model_lines(lines):
     """(the script's lines with the acting model's labels, whether any has them). With the acting model on (CHAT_LLM_URL
-    and a sentence-by-sentence format: ./studio.sh --v2) each line is read as the chat reads a message, the lines
+    and a sentence-by-sentence format: ./studio.sh --model=NAME) each line is read as the chat reads a message, the lines
     before it as what the same one said: its sentences' feelings ("beats") and what it hides. A line with its emotion
     given keeps it, and tags written in the text win in their sentences (acting.parse_line). Without the model, or a
     line it does not answer: the actor's word rules, as before."""

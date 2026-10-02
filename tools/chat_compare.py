@@ -4,7 +4,7 @@ beside what a person expects. Nothing is played: a sheet to run through, then pl
 
 usage: .venv/bin/python tools/chat_compare.py [--url http://127.0.0.1:8092] [--format v2] [--samples]
   -> build/chat_compare/index.html
-The classifier as the studio has it (CHAT_LLM_URL, CHAT_LLM_FORMAT; ./studio.sh --v2 starts one on 8092), or none:
+The classifier as the studio has it (CHAT_LLM_URL, CHAT_LLM_FORMAT; ./studio.sh --model=NAME starts one on 8092), or none:
 the word rules alone. A row whose acted gesture differs from the rules' is marked, and one with none of both.
 """
 import argparse
