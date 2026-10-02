@@ -109,3 +109,29 @@ def test_the_studio_checks_the_motions_and_the_acting(check_store):
         assert {m for m, _ in motions["badges"]} >= {"wave", "think"} and all(b == "✓" for _, b in motions["badges"])
         assert shown["acting"]["duration"] > 0 and "문제" in shown["acting"]["head"]
         break
+
+
+def test_what_was_found_is_kept_for_the_same_animation(tmp_path, monkeypatch):
+    """The same animation by the same check is not looked at again; another animation, or another check, is. The
+    key takes an animation's numbers to 6 places (an acted script's differ in their last bits from run to run)."""
+    monkeypatch.setattr(checks, "CACHE", str(tmp_path / "cache"))
+    looks = []
+
+    def find():
+        looks.append(1)
+        return [{"kind": "pop", "frame": 3, "px": 70, "box": [1, 2, 3, 4], "message": "깜빡임", "image": "data:"}]
+    a = {"op": 60, "layers": [{"ks": {"r": {"k": 1.0000000000000002}}}]}
+    same = {"op": 60, "layers": [{"ks": {"r": {"k": 1.0}}}]}
+    other = {"op": 60, "layers": [{"ks": {"r": {"k": 1.5}}}]}
+    assert checks.animation_key(a) == checks.animation_key(same) != checks.animation_key(other)
+    first = checks.cached(["motion", checks.animation_key(a), "rest"], find)
+    assert checks.cached(["motion", checks.animation_key(same), "rest"], find) == first and len(looks) == 1
+    checks.cached(["motion", checks.animation_key(other), "rest"], find)   # another animation
+    checks.cached(["motion", checks.animation_key(a), "other rest"], find)  # compared with another rest picture
+    assert len(looks) == 3
+    monkeypatch.setattr(checks, "_stamp", "another check")  # the check itself changed: everything again
+    checks.cached(["motion", checks.animation_key(a), "rest"], find)
+    assert len(looks) == 4
+    monkeypatch.setattr(checks, "CACHE", "off")
+    checks.cached(["motion", checks.animation_key(a), "rest"], find)
+    assert len(looks) == 5

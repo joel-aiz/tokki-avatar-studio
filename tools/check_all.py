@@ -280,19 +280,22 @@ def _acting_job(selection, script):
     return checks.check_acting(selection, script)
 
 
-def _make(combos_, motions, progress, what):
-    """Make the combinations' motions in the check store, one after another (the store takes one writer)."""
+def _make(combos_, motions, progress, what, workers=1):
+    """Make the combinations' motions in the check store: every item of theirs once, in processes side by side (the
+    manifest is written by this one alone: catalog_rig.generate)."""
     catalog_rig = _store()
     from catalog_model import Catalog
     catalog = Catalog()
-    for k, combo in enumerate(combos_):
-        progress(k, len(combos_), f"{what} {combo['name']}: 만들기(바뀐 것만)")
-        catalog_rig.generate(catalog.selected_items(combo["selection"]), motions, catalog=catalog)
+    items = list(dict.fromkeys(i for combo in combos_ for i in catalog.selected_items(combo["selection"])))
+    progress(0, len(items), f"{what} 조합 {len(combos_)}개: 만들기(바뀐 것만)")
+    catalog_rig.generate(items, motions, catalog=catalog, workers=workers,
+                         # (the group's share done is its checks': the making says where it is, not how far)
+                         progress=lambda done, total, msg: progress(0, 1, f"{what} 만들기 {done}/{total}: {msg}"))
 
 
 def run_motions(run, quick, workers, progress):
     todo = combos(quick)
-    _make(todo, None, progress, "모션")
+    _make(todo, None, progress, "모션", workers)
     done = 0
     with ProcessPoolExecutor(workers, initializer=_check_worker) as pool:
         jobs = {pool.submit(_motions_job, c["selection"]): c for c in todo}
@@ -328,7 +331,7 @@ def run_acting(run, quick, workers, progress):
     catalog_rig = _store()
     samples = checked_samples(quick)
     faces = [c for c in combos() if c["id"] in (ACTING_FACES[:1] if quick else ACTING_FACES)]
-    _make(faces, list(catalog_rig.LIVE_REFERENCE) + ["idle"], progress, "액팅")
+    _make(faces, list(catalog_rig.LIVE_REFERENCE) + ["idle"], progress, "액팅", workers)
     todo = [(combo, sample) for combo in faces for sample in samples]
     done = 0
     with ProcessPoolExecutor(workers, initializer=_check_worker) as pool:

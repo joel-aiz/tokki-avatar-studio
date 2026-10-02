@@ -29,23 +29,34 @@ const GRID = 12, COLS = 4;
       const rows = Math.ceil(GRID / COLS);
       await page.setViewport({ width: w * COLS, height: h * rows, deviceScaleFactor: req.scale || 1 });
       fs.mkdirSync(req.outdir, { recursive: true });
+      // The players are made once for the request (GRID of them), each then moved to its frame of every chunk. A
+      // player made anew for every frame read the whole animation each time: an acted script of 5 MB took 37 ms a
+      // frame, 10 ms this way. A player moved on from an earlier frame draws a few pixels of an edge otherwise than
+      // a new one does (1 to 19 px on a frame or two of a motion: the same motion drawn twice the old way differed
+      // by as much).
+      await page.evaluate((json, n, w, h, cols) => {
+        (window.anims || []).forEach((a) => a.destroy());
+        const g = document.getElementById('g');
+        g.innerHTML = '';
+        g.style.cssText = `display:grid;grid-template-columns:repeat(${cols},${w}px);grid-auto-rows:${h}px`;
+        window.cells = []; window.anims = [];
+        for (let i = 0; i < n; i++) {
+          const c = document.createElement('div');
+          c.style.cssText = `width:${w}px;height:${h}px;overflow:hidden`;
+          g.appendChild(c);
+          window.cells.push(c);
+          window.anims.push(lottie.loadAnimation({ container: c, renderer: 'svg', loop: false, autoplay: false,
+                                                   animationData: JSON.parse(json) }));
+        }
+      }, text, Math.min(GRID, req.frames.length), w, h, COLS);
       for (let k = 0; k * GRID < req.frames.length; k++) {
         const chunk = req.frames.slice(k * GRID, (k + 1) * GRID);
-        await page.evaluate((json, frames, w, h, cols) => {
-          (window.anims || []).forEach((a) => a.destroy());
-          const g = document.getElementById('g');
-          g.innerHTML = '';
-          g.style.cssText = `display:grid;grid-template-columns:repeat(${cols},${w}px);grid-auto-rows:${h}px`;
-          window.anims = frames.map((f) => {
-            const c = document.createElement('div');
-            c.style.cssText = `width:${w}px;height:${h}px;overflow:hidden`;
-            g.appendChild(c);
-            const a = lottie.loadAnimation({ container: c, renderer: 'svg', loop: false, autoplay: false,
-                                             animationData: JSON.parse(json) });
-            a.goToAndStop(f, true);
-            return a;
+        await page.evaluate((frames) => {
+          window.anims.forEach((a, i) => {
+            window.cells[i].style.visibility = i < frames.length ? 'visible' : 'hidden';
+            if (i < frames.length) a.goToAndStop(frames[i], true);
           });
-        }, text, chunk, w, h, COLS);
+        }, chunk);
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         await page.screenshot({ path: path.join(req.outdir, `grid_${k}.png`), omitBackground: true, optimizeForSpeed: true,
                                 clip: { x: 0, y: 0, width: w * COLS, height: h * Math.ceil(chunk.length / COLS) } });

@@ -16,7 +16,6 @@ Rendered by lottie-web (as the studio shows it) from a scratch store: the studio
 import argparse
 import json
 import os
-import subprocess
 import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
@@ -56,14 +55,14 @@ def _worker_init():
 
 
 def _render(lottie, frames):
+    """The frames as drawn (over nothing), SCALE times: by the renderer the checks keep open (pipeline/checks.py: a
+    Chrome started for each picture, four an item, was most of this check's time)."""
     import numpy as np
-    from PIL import Image
-    d = tempfile.mkdtemp()
-    (Path(d) / "a.json").write_text(json.dumps(lottie))
-    subprocess.run(["node", str(ROOT / "tools" / "render_frames.js"), "lottie", f"{d}/a.json", d,
-                    ",".join(map(str, frames)), "30"], check=True, capture_output=True,
-                   env={**os.environ, "RENDER_SCALE": str(SCALE)})
-    return [np.asarray(Image.open(f"{d}/lottie_{f:03d}.png").convert("RGBA"), np.int16) for f in frames]
+    import checks
+    return [im.astype(np.int16) for im in checks.render(lottie, frames, scale=SCALE, on_white=False)]
+
+
+_RIGS = {}  # the items rigged for the pictures, kept for the process (the base, the face and the hair are every item's)
 
 
 def rest_check(spec):
@@ -84,7 +83,7 @@ def check(spec, frames):
     sel = selection(slot, item)
     catalog_rig.generate([(s, i) for s, i in sel.items() if i] + [("base", "-")], ["think"], catalog=cat)
     # the same frame with the copies off and on (between two frames an accessory's own motion changes the picture)
-    rigs, head_box, worst = {}, catalog_rig.reference_head_box(cat), None
+    rigs, head_box, worst = _RIGS, catalog_rig.reference_head_box(cat), None
     for tracks in TOGGLED:
         shots = []
         for shown in (0, 100):
