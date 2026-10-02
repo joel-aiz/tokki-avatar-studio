@@ -38,17 +38,15 @@ def pieces_for(skin, context, rig, motion):
        several probe frames, and split evenly until the error is below
        SHAPE_TOLERANCE.
     """
-    probes = list(range(0, motion.frames + 1, PROBE_EVERY))
+    probes = tuple(range(0, motion.frames + 1, PROBE_EVERY))
 
-    def error(curve):
+    def error(curve):  # (every probe frame at once: frames x points)
         ctrl = np.array(curve)
         samples = cubic_at(curve, SAMPLE_T)
-        worst = 0.0
-        for f in probes:
-            truth = skin.deform(rig, motion, f, samples, **context)
-            approx = cubic_at(tuple(skin.deform(rig, motion, f, ctrl, **context)), SAMPLE_T)
-            worst = max(worst, float(np.linalg.norm(truth - approx, axis=1).max()))
-        return worst
+        truth = skin.deform_frames(rig, motion, probes, samples, **context)
+        moved = skin.deform_frames(rig, motion, probes, ctrl, **context)
+        approx = cubic_at(tuple(moved[:, k:k + 1] for k in range(4)), SAMPLE_T)
+        return max(0.0, float(np.linalg.norm(truth - approx, axis=2).max()))
 
     def hinges(curve):
         """Parameters where some bone's weight leaves 0 or reaches 1 (levels
@@ -149,7 +147,7 @@ def bake_part(rig, motion, part, paths, step):
         split = pieces_for(skin, context, rig, motion)
         rest = [subdivide(s, b["closed"], split) for s, b in zip(original, p["subpaths"])]
         flat = np.concatenate([s.reshape(-1, 2) for s in rest])
-        per_frame = [skin.deform(rig, motion, f, flat, **context) for f in frames]
+        per_frame = list(skin.deform_frames(rig, motion, tuple(frames), flat, **context))
 
         if max(np.abs(pf - flat).max() for pf in per_frame) < STATIC_TOLERANCE:
             baked.append({"static": True, "frames": [0], "subs": [[s] for s in original]})

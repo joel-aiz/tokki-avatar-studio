@@ -225,6 +225,22 @@ class Skin:
             rel[(frame, bone_name)] = (base_inv[frame] @ rig.world_matrix(bone_name, motion, frame)).T
         return rel[(frame, bone_name)]
 
+    def deform_frames(self, rig, motion, frames, pts, **context):
+        """deform at each of the frames at once: (len(frames), N, 2). The same sums in the same order as deform, a
+        frame at a time (baking asks for the same points at many frames: a call for each was most of its time).
+        frames: a tuple (the bones' matrices at them are kept by it)."""
+        weights = self.weights(motion, pts, context)
+        homo = np.c_[pts, np.ones(len(pts))]
+        out = np.zeros((len(frames),) + np.shape(pts), np.asarray(pts).dtype)
+        self.relative(rig, motion, frames[0], self.base)  # (the cache is this motion's)
+        stacks = self._relative_cache[3]
+        for bone_name, w in weights.items():
+            key = (frames, bone_name)
+            if key not in stacks:
+                stacks[key] = np.array([self.relative(rig, motion, f, bone_name) for f in frames])
+            out += w[:, None] * np.matmul(homo, stacks[key])[:, :, :2]
+        return out
+
     def deform(self, rig, motion, frame, pts, **context):
         weights = self.weights(motion, pts, context)
         homo = np.c_[pts, np.ones(len(pts))]

@@ -147,11 +147,13 @@ def subdivide(pts, closed, pieces_for):
 
 def points_to_lottie(pts, closed):
     v = pts[:, 0]
+    # (+ 0.0: a zero is written 0.0, never -0.0. A value a hair under zero rounds to -0.0, and which side of zero it
+    # falls on is the last bit of a sum: the same shape was written two ways)
     return {
         "c": closed,
-        "v": np.round(v, 2).tolist(),
-        "i": np.round(pts[:, 1] - v, 2).tolist(),
-        "o": np.round(pts[:, 2] - v, 2).tolist(),
+        "v": (np.round(v, 2) + 0.0).tolist(),
+        "i": (np.round(pts[:, 1] - v, 2) + 0.0).tolist(),
+        "o": (np.round(pts[:, 2] - v, 2) + 0.0).tolist(),
     }
 
 
