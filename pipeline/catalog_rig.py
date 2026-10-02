@@ -405,11 +405,36 @@ def rig_item(catalog, slot, item, need_static, motions, head_box):
     return notes, roles, covers, own, types, held
 
 
-def generate(items, motion_names=None, force=False, progress=None, catalog=None):
+MAX_WORKERS = 8  # processes a generate rigs its items in at the most (each loads the pipeline: about 0.2 GB)
+
+
+def _rig_task(task, catalog=None, motions=None):
+    """One item of a generate: (rig_item's result, None, seconds), or (None, the error, seconds). In a process of
+    its own (generate's workers) the catalog and the motions are read there; the store and the work folder are the
+    parent's (they may be other than this module's: a test's, AVATAR_RIGGED_DIR)."""
+    global RIGGED, WORK
+    slot, item, need_static, stale, head_box, rigged, work = task
+    RIGGED, WORK = rigged, work
+    started = time.time()
+    try:
+        if slot == FACE_SLOT and not item.startswith(SUPPORTED_FACE_PREFIXES):
+            raise ValueError("only faceexpression001-* to 004-* faces are supported for now")
+        if motions is None:  # a worker: the motions made once for the items it rigs
+            motions = _rig_task.motions = getattr(_rig_task, "motions", None) or all_motions()
+        got = rig_item(catalog or Catalog(), slot, item, need_static, [motions[m] for m in stale], head_box)
+        return got, None, time.time() - started
+    except Exception as e:  # noqa: BLE001 - one bad item must not stop the rest
+        return None, str(e), time.time() - started
+
+
+def generate(items, motion_names=None, force=False, progress=None, catalog=None, workers=1):
     """Rig items [(slot, item)] for the motions; updates the shared manifest.
     Makes an item's static fragment when it has none (or force), and the motion
     fragments that are missing or stale (or all requested, with force).
-    progress(done, total, message) is called as work advances."""
+    progress(done, total, message) is called as work advances.
+    workers: how many processes rig the items (each item writes its own files alone; the manifest is written here,
+    item by item in their order). More than one reads the catalog and the motions from disk in each process: what
+    the studio's jobs run (the CLI); a caller that changed them in memory (a test) keeps 1."""
     catalog = catalog or Catalog()
     motions = all_motions()
     names = motion_names or list(motions)
@@ -442,15 +467,23 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
         return manifest, []
     head_box = reference_head_box(catalog)
     failures = []
-    for n, (slot, item, need_static, stale) in enumerate(todo, 1):
-        started, key = time.time(), f"{slot}/{item}"
+    tasks = [(*t, head_box, RIGGED, WORK) for t in todo]
+    workers = max(1, min(int(workers), len(todo), MAX_WORKERS))
+    pool = None
+    if workers > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        pool = ProcessPoolExecutor(workers)
+        results = pool.map(_rig_task, tasks)  # (in the items' order, each as it and those before it are done)
+    else:
+        results = (_rig_task(t, catalog, motions) for t in tasks)
+    for n, ((slot, item, need_static, stale), (got, error, took)) in enumerate(zip(todo, results), 1):
+        key = f"{slot}/{item}"
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         prev = manifest["items"].get(key, {})
         try:
-            if slot == FACE_SLOT and not item.startswith(SUPPORTED_FACE_PREFIXES):
-                raise ValueError("only faceexpression001-* to 004-* faces are supported for now")
-            notes, roles, covers, own, types, held = rig_item(catalog, slot, item, need_static,
-                                                              [motions[m] for m in stale], head_box)
+            if error is not None:
+                raise ValueError(error)
+            notes, roles, covers, own, types, held = got
             done = {} if need_static else dict(prev.get("motions", {}))  # a new static fragment: old ones are void
             done.update({m: {"at": now, "own": own[m], "motionHash": wanted_hash(manifest, key, m),
                              **({"types": types[m]} if m in types else {})} for m in stale})
@@ -462,12 +495,14 @@ def generate(items, motion_names=None, force=False, progress=None, catalog=None)
                 entry["coversEyes"] = covers if need_static else prev.get("coversEyes", False)
             manifest["items"][key] = entry
             save_manifest(manifest)
-            report(n, len(todo), f"{key} · 모션 {len(stale)}개 ({time.time() - started:.1f}s)")
+            report(n, len(todo), f"{key} · 모션 {len(stale)}개 ({took:.1f}s)")
         except Exception as e:  # noqa: BLE001 - one bad item must not stop the rest
             failures.append((slot, item, str(e)))
             manifest["items"][key] = {**prev, "motions": prev.get("motions", {}), "error": str(e)}
             save_manifest(manifest)
             report(n, len(todo), f"{key} failed: {e}")
+    if pool is not None:
+        pool.shutdown()
     return manifest, failures
 
 
@@ -664,6 +699,8 @@ def main():
     ap.add_argument("--motions", nargs="+", help="default: all")
     ap.add_argument("--force", action="store_true", help="regenerate items that are up to date")
     ap.add_argument("--progress-json", action="store_true", help="progress as JSON lines (for the studio server)")
+    ap.add_argument("--workers", type=int, default=os.cpu_count() or 1,
+                    help=f"processes the items are rigged in (default: the cores, at most {MAX_WORKERS}; 1: in turn)")
     ap.add_argument("--store-info", action="store_true",
                     help="print store_info() as JSON and exit (no source needed)")
     args = ap.parse_args()
@@ -692,7 +729,7 @@ def main():
         else:
             print(f"[{done}/{total}] {msg}", flush=True)
 
-    _, failures = generate(items, args.motions, args.force, progress, catalog)
+    _, failures = generate(items, args.motions, args.force, progress, catalog, workers=args.workers)
     return 1 if failures else 0
 
 
