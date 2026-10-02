@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import catalog_rig  # noqa: E402
+import motion_types  # noqa: E402
 import regions  # noqa: E402
 import splitting  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
@@ -100,7 +101,7 @@ def pieces_found(rig, slot, names, spread, labels):
             pts = np.concatenate([bezier_points(b)[:, 0] for b in path["subpaths"]]) + [part["x"], part["y"]]
             box = (*pts.min(axis=0), *pts.max(axis=0))
             region = attrs.get("data-region")
-            region = int(region) if region and region != "vertex" else 0
+            region = int(region) if region and region.isdigit() else 0  # ("vertex", "web": each point its own)
             if attrs.get("data-cut") == "piece" and path.get("fill") is not None:
                 widths = [o for o in _widths(path, (part["x"], part["y"]), near_arm) if o[0] > VISIBLE]
                 thin = [(a, near) for a, w, near in widths if w < splitting.SLIVER_WIDTH * radius]
@@ -186,7 +187,8 @@ def check(slot, item):
     boxes = pieces_found(rig, slot, names, (motions[spread[0]], spread[1]), labels)
     numbers = {k: len(v) for k, v in boxes.items()}
     arm = None
-    if slot not in regions.NO_ARMS:
+    # (an animal suit, motion_types SUIT: not cut at the arms, and no motion of its turns them)
+    if slot not in regions.NO_ARMS and item not in motion_types.suits():
         arm = arm_strays(rig, canvas, names, labels, motions)
         numbers["drag"] = arm[4]
     poke = legs_poking(rig, canvas, names, motions, spread)

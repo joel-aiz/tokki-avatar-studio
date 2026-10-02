@@ -142,7 +142,8 @@ def test_the_rig_tab_puts_a_pose_together(server, tmp_path, face):
     assert shown["engine"]["frames"] > 30 and shown["engine"]["drawMs"] < 30  # drawn every frame, quickly
     assert {"눈꺼풀 일자 1", "일자 입 1"} <= set(steps["mouth"]["summary"])
     assert "전구" in steps["bulb"]["summary"]  # held by the engine (▶ 재생 plays it)
-    assert {"오른팔 0° / 140°", "손 위 하트"} <= set(steps["arms"]["summary"])
+    assert {"오른팔 팔꿈치 140°", "손 위 하트"} <= set(steps["arms"]["summary"])
+    assert "legs" in shown["tabs"] and "어깨" in " ".join(shown["limits"])  # the joints' rules (joint_rules)
     assert shown["exclusive"]["on"]["disabled"] and "하트 눈" in shown["exclusive"]["on"]["title"]  # one in the pupils' place
     assert not shown["exclusive"]["off"]["disabled"]
     has_deco = "facedeco" in SELECTIONS[face]  # 볼 올림 moves the 볼 꾸미기 only
@@ -166,6 +167,9 @@ def test_the_rig_engine_draws_what_the_pipeline_draws(server, tmp_path, face):
     from catalog_model import Catalog
     poses = {"rest": {}, "look": {"look": {"x": 0.8, "y": -0.6, "head": 0.6}, "face": {"head_tilt": 0.6}},
              "arms": {"arms": {"L": [4, 100], "R": [0, 150]}}, "face": {"face": {"smile": 1, "brow_sad": 0.8}},
+             "fold_left": {"arms": {"L": [0, -140], "R": [0, 0]}},  # the screen-left arm in front (its own copies)
+             "both": {"arms": {"L": [0, -115], "R": [0, 115]}},  # the right arm's copies over the left's
+             "legs": {"legs": {"L": [15, -20], "R": [-10, 15]}},  # the hips and the knees, the trousers with them
              "feel": {"feel": {"unamused": 1}}}
     sel = SELECTIONS[face]
     subprocess.run(["node", str(ROOT / "tests" / "engine_render.js"), server, json.dumps(sel), json.dumps(poses),

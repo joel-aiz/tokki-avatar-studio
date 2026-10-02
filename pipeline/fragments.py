@@ -19,7 +19,8 @@ from rig_model import BoneMotion, Motion, Track, hex_rgb
 from svg_to_lottie import bezier_points, load_svg_paths, static
 
 REST = Motion("rest", 30, 1)  # no tracks: every layer at rest (the static fragment)
-EYE_COVER_FADE = {"opacity": 20, "frames": 6}
+EYE_COVER_FADE = {"opacity": 10, "frames": 6}  # (20, then 15 before: the eyes under a mask were still hard to read)
+FACE_ITEM_FADE = {"opacity": 30, "frames": 6}  # the other face items (glasses, a patch): dimmed less, the face reads
 
 
 # ---------------------------------------------------------------- motions
@@ -87,7 +88,12 @@ def animated_bones(motion):
     """Bones whose transform differs from rest at any key (translate [0, 0], rotate 0,
     scale [100, 100]) - a constant non-rest pose counts too, not only a changing one."""
     def differs(track, rest):
-        return track is not None and any(not np.allclose(v, rest) for _, v in track.keys)
+        if track is None:
+            return False
+        try:  # every key at once (an acted script has thousands of keys)
+            return not np.allclose(np.array([v for _, v in track.keys], float), rest)
+        except ValueError:  # keys of unlike shapes: one by one
+            return any(not np.allclose(v, rest) for _, v in track.keys)
     return {name for name, bm in motion.bones.items()
             if differs(bm.translate, [0, 0]) or differs(bm.rotate, 0) or differs(bm.scale, [100, 100])}
 
@@ -119,16 +125,17 @@ def _static_fills(items, out):
     return out
 
 
-def needs_motion(rig, part, motion, static_layer):
+def needs_motion(rig, part, motion, static_layer, animated=None):
     """Does the motion change this part beyond moving it with its bone?
-    static_layer: the part's layer in the static fragment (None: hidden at rest)."""
+    static_layer: the part's layer in the static fragment (None: hidden at rest).
+    animated: animated_bones(motion) when the caller has it (asked for many parts of one motion)."""
     name = part["name"]
     if rig.opacity(motion, name) is not None:
         return True
     if name in rig.morph_targets and (motion.morphs.get(name) or motion.morphs.get(rig.morph_follow.get(name))):
         return True
     skin = rig.skins.get(name)
-    if skin and _skin_moves(rig, part, skin, animated_bones(motion)):
+    if skin and _skin_moves(rig, part, skin, animated_bones(motion) if animated is None else animated):
         return True
     if static_layer is not None:  # export_lottie.apply_tints recolors fills of the role's color
         fills = _static_fills(static_layer.get("shapes", []), [])
@@ -146,7 +153,8 @@ def motion_layers(rig, motion, owned, static_frag):
     """Names of the owned layers the motion changes."""
     static_by_name = {l["nm"]: l for l in static_frag["layers"]}
     parts = {p["name"]: p for p in rig.parts}
-    return {n for n in owned if needs_motion(rig, parts[n], motion, static_by_name.get(n))}
+    animated = animated_bones(motion)  # once for all the parts
+    return {n for n in owned if needs_motion(rig, parts[n], motion, static_by_name.get(n), animated)}
 
 
 # ---------------------------------------------------------------- item fragments
@@ -200,11 +208,12 @@ def eye_cover_opacity(face_span, frames, fade=EYE_COVER_FADE):
 
 
 # ---------------------------------------------------------------- stacking
-def compose_layers(tracks, items, fade=None):
+def compose_layers(tracks, items, fade=None, face_item_fade=None):
     """Stack items into Lottie layers: shape layers front to back, then bone layers.
     items: [{"slot", "item", "static": fragment, "motion": fragment or None,
              "visible": layerKeys the catalog shows, "effects": show effect layers,
-             "coversEyes": dim with `fade`}]. A motion fragment's layers replace the
+             "coversEyes": dim with `fade`, "faceItem": a face item that does not: dim with
+             `face_item_fade`}]. A motion fragment's layers replace the
     static ones of the same name; each item gets its own bone layers."""
     next_ind, stack, bones_out = 1, [], []
     for it in items:
@@ -238,6 +247,8 @@ def compose_layers(tracks, items, fade=None):
             layer["ip"], layer["op"] = 0, tracks["op"]
             if fade is not None and it.get("coversEyes"):
                 layer["ks"]["o"] = json.loads(json.dumps(fade))
+            elif face_item_fade is not None and it.get("faceItem"):
+                layer["ks"]["o"] = json.loads(json.dumps(face_item_fade))
             stack.append((m["band"], len(stack), layer))
     parts = [s[2] for s in sorted(stack, key=lambda s: (-s[0], s[1]))]
     return parts, bones_out

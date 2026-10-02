@@ -6,6 +6,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
+# the checks look at every animation in the tests (pipeline/checks.py keeps what it found otherwise: a test that
+# changes a limit or draws on a store of its own must not meet what another run kept)
+os.environ.setdefault("AVATAR_CHECK_CACHE", "off")
 
 
 @pytest.fixture(scope="session")

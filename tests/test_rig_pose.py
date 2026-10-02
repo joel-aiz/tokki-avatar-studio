@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 
 import face_channels  # noqa: E402
+import joint_rules  # noqa: E402
+import motion_types  # noqa: E402
 import motions  # noqa: E402
 import rig_pose  # noqa: E402
 
@@ -21,9 +23,15 @@ def make(**body):
 
 
 def test_a_request_is_cleaned():
-    got = rig_pose.clean({"face": {"smile": 3}, "arms": {"L": [20, -30], "R": [2, 999]}, "mode": "hold"})
+    got = rig_pose.clean({"face": {"smile": 3}, "arms": {"L": [20, -30], "R": [2, 999]}, "mode": "hold",
+                          "legs": {"L": [99, -99], "R": [-5, 12]}})
     assert got["face"] == {"smile": 1.0} and got["mode"] == "hold"
-    assert got["arms"] == {"L": [rig_pose.UPPER_OUT, 0.0], "R": [2.0, rig_pose.FORE["R"][1]]}  # within reach
+    # the shoulders stay put (the upper arm's angle dropped), the elbows within reach (joint_rules)
+    assert got["arms"] == {"L": [0.0, -30.0], "R": [0.0, rig_pose.FORE["R"][1]]}
+    assert got["legs"] == {"L": [joint_rules.HIP_OUT, -joint_rules.KNEE], "R": [-5.0, 12.0]}
+    # under a skirt: the avatar's own limits (the package's legLimits)
+    skirt = rig_pose.clean({"legs": {"L": [15, 20], "R": [-15, -20]}, "leg_limits": {"hipOut": 5, "hipIn": 0, "knee": 10}})
+    assert skirt["legs"] == {"L": [5.0, 10.0], "R": [-5.0, -10.0]}
     for bad in ({"face": {"nope": 1}}, {"marks": ["nope"]}, {"effects": ["nope"]}, {"gesture": "nope"},
                 {"feel": {"nope": 1}}):
         with pytest.raises(ValueError):
@@ -64,14 +72,26 @@ def test_played_it_rests_at_both_ends():
     assert float(m.opacity["eye_pupil"].value(held)) == 0  # the heart eyes take the pupils' place
 
 
-def test_the_right_arm_folds_in_front_the_left_does_not():
+def test_an_arm_folded_in_is_drawn_in_front_either_arm():
     m = make(arms={"R": [0, 150]}, mode="hold")
     assert float(m.opacity[motions.ARM_FRONT_TRACK].value(1)) == 100
     assert float(m.opacity[motions.ARM_FRONT_LINE_TRACK].value(1)) == 100
     assert float(m.bones["forearm_R"].rotate.value(1)) == 150
-    assert rig_pose.clean({"arms": {"L": [0, -90]}})["arms"]["L"] == [0.0, 0.0]  # no fold for the left arm
-    raised = make(arms={"L": [0, 90]}, mode="hold")
-    assert motions.ARM_FRONT_TRACK not in raised.opacity or float(raised.opacity[motions.ARM_FRONT_TRACK].value(1)) == 0
+    left = make(arms={"L": [0, -90]}, mode="hold")  # the screen-left arm folds in the other way round, its own copies
+    copies, line, _ = motions.ARM_FRONT_TRACKS["L"]
+    assert float(left.bones["forearm_L"].rotate.value(1)) == -90
+    assert float(left.opacity[copies].value(1)) == 100 == float(left.opacity[line].value(1))
+    assert motions.ARM_FRONT_TRACK not in left.opacity
+    raised = make(arms={"L": [0, 90]}, mode="hold")  # raised outward: beside the body, no copies
+    assert all(t not in raised.opacity or float(raised.opacity[t].value(1)) == 0
+               for t in (copies, motions.ARM_FRONT_TRACK))
+    assert "upperarm_L" not in make(arms={"L": [8, 90], "R": [8, -90]}, mode="hold").bones  # the shoulders stay put
+
+
+def test_the_legs_turn_at_the_hips_and_the_knees():
+    m = make(legs={"L": [15, -20], "R": [-15, 20]}, mode="hold")
+    assert [float(m.bones[b].rotate.value(1)) for b in ("thigh_L", "shin_L", "thigh_R", "shin_R")] == [15, -20, -15, 20]
+    assert "thigh_L" not in make(mode="hold").bones
 
 
 def test_the_hands_items_go_while_the_arms_move():
@@ -119,13 +139,32 @@ def test_the_fear_lines_are_held_grown():
     assert np.allclose(m.bones["gloom"].scale.value(1), [100, 100])
 
 
-def test_the_wave_body_leaves_the_arm_and_a_gesture_sizes():
-    """살랑: the wave's head and tail, no arm (the 팔·손 tab waves it). A gesture's size scales how far its bones go."""
-    m = make(gesture="wave_body")
-    assert not any(b in m.bones for b in ("forearm_R", "upperarm_R")) and "head" in m.bones
-    turn = lambda m: max(abs(float(m.bones["head"].rotate.value(f))) for f in range(m.frames + 1))  # noqa: E731
-    assert np.isclose(turn(make(gesture="wave_body", gesture_size=1.5)), 1.5 * turn(m))
+def test_the_sway_moves_the_body_not_the_arm_and_a_gesture_sizes():
+    """살랑살랑: the body sways from side to side (the root), the head and the tail as in the wave, no arm (the
+    팔·손 tab waves it). A gesture's size scales how far its bones go."""
+    m = make(gesture="sway")
+    turned = lambda m, bone: max(abs(float(m.bones[bone].rotate.value(f))) for f in range(m.frames + 1))  # noqa: E731
+    moved = lambda m, bone: bone in m.bones and m.bones[bone].rotate is not None and turned(m, bone) > 1  # noqa: E731
+    assert not moved(m, "forearm_R") and not moved(m, "upperarm_R") and moved(m, "head") and moved(m, "root")
+    assert np.isclose(turned(make(gesture="sway", gesture_size=1.5), "head"), 1.5 * turned(m, "head"))
     assert rig_pose.clean({"gesture_size": 9})["gesture_size"] == rig_pose.GESTURE_SIZE[1]
+    with pytest.raises(ValueError):
+        rig_pose.clean({"gesture": "wave_body"})  # (what 살랑 was: the wave without its arm, the body still)
+
+
+def test_an_avatar_whose_arms_stay_put_waves_with_its_body():
+    """손 흔들기 on a special item or an animal suit is the sway (the arm's wave is taken out of its motions:
+    motion_types.stripped); a person's wave turns the forearm and leaves the body on its feet."""
+    req = rig_pose.clean({"gesture": "wave", "mode": "play"})
+    swings = lambda m: max(abs(float(m.bones["root"].rotate.value(f))) for f in range(m.frames + 1)) \
+        if "root" in m.bones and m.bones["root"].rotate is not None else 0.0  # noqa: E731
+    person = rig_pose.pose_motion(req, ARM)
+    assert "forearm_R" in person.bones and swings(person) < 1
+    for kind in ("cat", "tub", "animal", "suit"):
+        m = motion_types.stripped(rig_pose.pose_motion(req, ARM, kind), kind)
+        assert swings(m) > 5 and "forearm_R" not in m.bones, kind
+        same = motion_types.stripped(rig_pose.pose_motion(rig_pose.clean({"gesture": "sway", "mode": "play"}), ARM, kind), kind)
+        assert np.isclose(swings(same), swings(m)), kind
 
 
 def test_a_gesture_moves_the_body_not_the_face():
@@ -142,3 +181,39 @@ def test_the_options_name_what_it_offers():
     assert {"lid_flat", "mouth_flat", "gaze_x"} <= {c["name"] for c in o["channels"]}
     assert {"thought", "bulb", "sorry_drop"} <= set(o["marks"]) and "heart_eyes" in o["effects"]
     assert "unamused" in o["feelings"] and "neutral" not in o["feelings"]
+
+
+def test_every_motion_keeps_the_joints_rules():
+    """The shoulders stay put but for a breath's sway, the elbows, the hips and the knees turn within their ranges
+    (joint_rules): every motion goes through joint_rules.conform, so one that asks for more is brought within them
+    (the celebration's upper arms, 4 degrees out, to the sway)."""
+    for make in motions.ALL:
+        m = make()
+        for bone, bm in m.bones.items():
+            lim = joint_rules.limit(bone)
+            if lim is None or bm.rotate is None:
+                continue
+            turned = [float(bm.rotate.value(f)) for f in range(m.frames + 1)]
+            assert lim[0] - 0.01 <= min(turned) and max(turned) <= lim[1] + 0.01, (m.name, bone, min(turned), max(turned))
+    assert joint_rules.limit("root") is None and joint_rules.limit("upperarm_L") == (-2.5, 2.5)
+    still = motions.think()
+    assert joint_rules.conform(still) is still  # within the rules already: the motion itself
+    assert motions.BREATH_ARMS[0] == joint_rules.SHOULDER_SWAY
+    over = rig_pose.pose_motion(rig_pose.clean({"gesture": "celebrate", "mode": "play"}), ARM)
+    assert max(abs(float(over.bones["upperarm_L"].rotate.value(f))) for f in range(over.frames + 1)) <= 2.5 + 0.01
+
+
+def test_what_a_hand_holds_is_rigged_live_whatever_its_stored_motions():
+    """A wand in the screen-left hand made with the talk and the think alone (neither moves that arm, so it has no
+    layers of its own in them) was drawn from its stored still picture, and stayed while the left arm moved in the
+    리깅 tab. Its store entry names the tracks of what a hand holds ("held"): rigged live for a motion that has one."""
+    import catalog_rig
+    entry = {"motions": {"talk": {"own": False}, "think": {"own": False}}, "held": [motions.HELD_L]}
+    src = ("bddeco", "item005")
+    assert not catalog_rig.is_live(entry, src)
+    assert catalog_rig.is_live(entry, src, tracks=make(arms={"L": [0, -90]}).opacity)
+    assert not catalog_rig.is_live(entry, src, tracks=make(arms={"R": [0, 150]}).opacity)  # the right arm's leaves it
+    assert not catalog_rig.is_live({"motions": {}}, ("hair", "hair001"), legs=True, tracks=catalog_rig.HELD_TRACKS)
+    assert catalog_rig.is_live({"motions": {}}, ("shoes", "shoes001"), legs=True)  # what goes with a leg
+    left = make(arms={"L": [0, -90]})
+    assert float(left.opacity[motions.HELD_L].value(rig_pose.IN + 10)) == 0 and motions.HELD_R not in left.opacity

@@ -10,7 +10,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
   try {
     const page = await browser.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('dialog', (d) => d.accept('테스트용'));  // 숨기기 asks why
+    const offered = [];  // what each box offers (보관: a name with the run's date and time)
+    page.on('dialog', (d) => { offered.push(d.defaultValue()); d.accept('테스트용'); });  // 숨기기 asks why
     await page.goto(url, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="check"]');
     await page.waitForFunction(() => document.querySelectorAll('.check-issue').length > 0, { timeout: 30000 });
@@ -20,6 +21,22 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const listed = await count();
     const summary = await page.$eval('#check-sum', (e) => e.textContent);
     const fresh = await page.$$eval('.check-issue .new', (e) => e.length);
+    // 기록: the older run picked (its one issue), kept under a name, then the latest again
+    const runs = await page.$$eval('#check-run option', (e) => e.length);
+    const latest = await page.$eval('#check-run', (e) => e.value);
+    await page.select('#check-run', '20260101-000000');
+    await page.waitForFunction(() => document.querySelectorAll('.check-issue').length === 1, { timeout: 30000 });
+    const older = await count();
+    await page.click('#btn-check-keep');
+    await page.waitForFunction(() => document.querySelector('#btn-check-keep').textContent === '보관 해제', { timeout: 30000 });
+    const keptButton = await page.$eval('#btn-check-keep', (e) => e.textContent);
+    const keptOption = await page.$eval('#check-run', (e) => e.selectedOptions[0].textContent);
+    await page.click('#btn-check-unkeep-all');  // 전체삭제: every kept one removed, the run itself still listed
+    await page.waitForFunction(() => document.querySelector('#btn-check-keep').textContent === '보관', { timeout: 30000 });
+    const cleared = await page.$eval('#check-run', (e) => e.selectedOptions[0].textContent);
+    const clearOff = await page.$eval('#btn-check-unkeep-all', (e) => e.disabled);
+    await page.select('#check-run', latest);
+    await page.waitForFunction(() => document.querySelectorAll('.check-issue').length === 2, { timeout: 30000 });
     await page.click('.check-issue .dismiss');
     await new Promise((r) => setTimeout(r, 500));
     const afterDismiss = await count();
@@ -36,7 +53,8 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
                                { timeout: 30000 });
     await new Promise((r) => setTimeout(r, 3000));
     const frame = await page.$eval('#scrub', (e) => e.value);  // where the bar stopped
-    process.stdout.write(JSON.stringify({ listed, summary, fresh, afterDismiss, hidden, back, frame, errors }));
+    process.stdout.write(JSON.stringify({ listed, summary, fresh, afterDismiss, hidden, back, frame, runs, older, keptButton, keptOption,
+                                          cleared, clearOff, offered, errors }));
   } finally {
     await browser.close();
   }

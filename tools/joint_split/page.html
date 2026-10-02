@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>모아보기</title>
+<style>
+  :root { --bg: #f4f4f2; --panel: #fff; --ink: #222; --dim: #777; --line: #ddd; --accent: #e5533d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 -apple-system, "Apple SD Gothic Neo", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; }
+  header .note { color: var(--dim); }
+  .btn { border: 1px solid var(--line); background: #fafafa; border-radius: 6px; padding: 4px 8px; cursor: pointer; font: inherit; }
+  label.chk { display: flex; gap: 6px; align-items: center; margin: 3px 0; }
+  .combo { padding: 6px 16px 0; color: var(--dim); font-size: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .combo span { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; }
+  header .btn { padding: 4px 10px; }
+  #status.err { color: var(--accent); }
+  /* a row per outfit, the body from the shoulders to the feet in each pose */
+  .sheet { padding: 16px; }
+  .sheet .note { color: var(--dim); }
+  .sheet-make { display: flex; gap: 8px; align-items: center; }  /* 생성, and beside it what the list says */
+  /* the poses to pick: the arms' in a line, the legs' in a line under it */
+  .sheet-picks { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin: 0 0 8px; }  /* 생성 under the 다리 label */
+  .pose-cols { display: flex; flex-direction: column; gap: 4px; }
+  .pose-col { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  .pose-col h3 { font-size: 12px; margin: 0; width: 32px; color: var(--dim); }
+  .pose-col .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }  /* not a picked pose */
+  .btn:disabled { opacity: .4; cursor: default; }
+  /* the outfits in two columns, each a line of its own (.orow): its name, then a picture per pose; the pictures as
+     large as fit the page's width */
+  .sheet-grid { --cell: clamp(200px, calc((100vw - 320px) / (2 * var(--cols, 1))), 400px);
+                display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 24px; }
+  .sheet-grid .orow { display: grid; grid-template-columns: 100px repeat(var(--cols, 1), var(--cell)); gap: 6px; align-items: center; }
+  .sheet-grid .slot svg { display: block; width: 100%; height: 100%; }
+  .sheet-grid .ch { font-size: 11px; color: var(--dim); text-align: center; line-height: 1.3; }
+  .sheet-grid .rh { font-size: 12px; line-height: 1.3; }
+  .sheet-grid .rh small { display: block; color: var(--dim); font-size: 11px; }
+  .sheet-grid .slot, .sheet-grid .cell { display: block; width: var(--cell); height: var(--cell); border-radius: 6px; background: var(--line); overflow: hidden; }
+  .sheet-grid .slot { position: relative; }
+  .sheet-grid .slot .lim { position: absolute; left: 6px; bottom: 6px; font-size: 11px; color: var(--dim); background: rgba(255, 255, 255, .85); border-radius: 8px; padding: 1px 6px; }
+  .sheet-grid .cell { font-size: 11px; color: var(--accent); padding: 6px; background: var(--panel); border: 1px solid var(--line); }
+  /* in the studio's 모아보기 tab: the studio's own header is over it, and the avatar is the edited one */
+  body.embed { background: transparent; }
+  body.embed header, body.embed .combo { display: none; }  /* the avatar and its parts are the ones in 편집 */
+  body.embed .sheet { padding: 0 0 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>모아보기</h1>
+  <label>아바타 <select id="set"></select></label>
+  <button class="btn" id="random" disabled title="스튜디오의 랜덤과 같은 규칙으로 고름">랜덤</button>
+  <label class="chk"><input type="checkbox" id="no-sp" checked> 스페셜 아이템 빼기</label>
+  <span class="note" id="status">대표 상의·일체형을 고른 자세로 한 번에 보는 페이지</span>
+</header>
+<div id="combo" class="combo"></div>
+<section class="sheet" id="sheet">
+  <div class="sheet-picks">
+    <div class="pose-cols" id="pose-cols" role="group" aria-label="모아 볼 자세"></div>
+    <div class="sheet-make">
+      <button class="btn primary" id="sheet-make">생성</button>
+      <span class="note" id="sheet-note"></span>
+    </div>
+  </div>
+  <div class="sheet-grid" id="sheet-grid"></div>
+</section>
+<script>
+// 모아보기 (tools/joint_split): an avatar in the representative outfits, in the poses the 리깅 tab offers, drawn the
+// way the engine bends it (each point moved by its bones' weights). server.py serves it; the studio shows it in its
+// 모아보기 tab. (Turning the joints by hand was here and was taken out. Cutting the limbs at the joints into rigid
+// pieces with round ends was tried next to it and taken out: the reasons are in docs/outfit-regions.md.)
+const PKGS = {};  // avatar name -> its rig package, made the first time it is drawn
+
+const DEG = Math.PI / 180, SVGNS = "http://www.w3.org/2000/svg";
+// The poses of the 리깅 tab (catalog/viewer.html, the same two lists word for word: tests/test_lab.py)
+// [label, glyph, arms {side: [0, forearm]}, heart, gesture]: the shoulders stay put (joint_rules), the elbows fold
+const RIG_ARMS = [["내림", "🙂", { L: [0, 0], R: [0, 0] }, false, null], ["손 흔들기", "👋", { L: [0, 0], R: [0, 0] }, false, "wave"],
+                  ["턱 괴기", "🤔", { L: [0, 0], R: [0, 160] }, false, null], ["가슴에 손", "🫶", { L: [0, 0], R: [0, 140] }, true, null],
+                  ["한 손 들기", "🙋", { L: [0, 0], R: [0, -110] }, false, null], ["만세", "🙌", { L: [0, 120], R: [0, -120] }, false, null],
+                  ["왼손 턱 괴기", "🤔", { L: [0, -160], R: [0, 0] }, false, null], ["두 손 모으기", "🙏", { L: [0, -115], R: [0, 115] }, false, null]];
+// [label, glyph, legs {side: [thigh, shin]}]: thigh_L turns + to open outward, thigh_R - (joint_rules.hip)
+const RIG_LEGS = [["서기", "🧍", { L: [0, 0], R: [0, 0] }], ["벌리기", "🧎", { L: [15, 0], R: [-15, 0] }],
+                  ["모으기", "🦵", { L: [-8, 0], R: [8, 0] }], ["무릎 굽히기", "⤵", { L: [10, -20], R: [-10, 20] }],
+                  ["한 발 내밀기", "👟", { L: [0, 0], R: [-15, 10] }]];
+// the columns to pick from: a posture alone (손 흔들기 is a motion, its still posture the arms down)
+const POSE_COLS = [["arm", "팔", RIG_ARMS.filter((p) => !p[4])], ["leg", "다리", RIG_LEGS]];
+
+const state = { set: undefined, ang: {} };  // the avatar shown, the angles a picture is drawn at
+
+// ---------------------------------------------------------------- matrices [a b c d e f]
+const I = [1, 0, 0, 1, 0, 0];
+const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3],
+                       m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+const T = (x, y) => [1, 0, 0, 1, x, y];
+const R = (d) => { const c = Math.cos(d * DEG), s = Math.sin(d * DEG); return [c, s, -s, c, 0, 0]; };
+const about = (p, d) => mul(T(p[0], p[1]), mul(R(d), T(-p[0], -p[1])));
+const ap = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+const mstr = (m) => `matrix(${m.map((v) => +v.toFixed(5)).join(" ")})`;
+
+function boneMatrices(pkg) {
+  const bones = Object.assign({}, ...pkg.items.map((it) => it.bones));
+  const memo = {};
+  const get = (name) => {
+    if (memo[name]) return memo[name];
+    const b = bones[name];
+    if (!b) return (memo[name] = I);
+    const own = state.ang[name] ? about(b.pivot, state.ang[name]) : I;
+    return (memo[name] = b.parent ? mul(get(b.parent), own) : own);
+  };
+  return get;
+}
+
+// ---------------------------------------------------------------- paths
+function dOf(sub, f) {
+  const P = sub.pts, n = P.length;
+  if (!n) return "";
+  const pt = (k, j) => f(P[k][j], P[k][j + 1], k, j);
+  let [x, y] = pt(0, 0), d = `M${x.toFixed(2)},${y.toFixed(2)}`;
+  const seg = (a, b) => {
+    const o = pt(a, 4), i = pt(b, 2), v = pt(b, 0);
+    d += `C${o[0].toFixed(2)},${o[1].toFixed(2)} ${i[0].toFixed(2)},${i[1].toFixed(2)} ${v[0].toFixed(2)},${v[1].toFixed(2)}`;
+  };
+  for (let k = 0; k + 1 < n; k++) seg(k, k + 1);
+  if (sub.closed) { seg(n - 1, 0); d += "Z"; }
+  return d;
+}
+const restD = (p) => p.subs.map((s) => dOf(s, (x, y) => [x, y])).join("");
+const rgb = (c) => c ? `rgb(${c.map((v) => Math.round(v * 255)).join(",")})` : "none";
+
+function styleOf(p) {
+  return { fill: rgb(p.fill), "fill-opacity": p.fillOpacity ?? 1, stroke: rgb(p.stroke), "stroke-opacity": p.strokeOpacity ?? 1,
+           "stroke-width": p.stroke ? p.strokeWidth : 0, "stroke-linecap": p.lineCap, "stroke-linejoin": p.lineJoin,
+           "fill-rule": p.evenodd ? "evenodd" : "nonzero", opacity: p.opacity ?? 1 };
+}
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) if (attrs[k] !== undefined) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ---------------------------------------------------------------- drawing
+// Every layer in its place, back to front, as the engine draws it: each a group marked the body's or the head's
+// (data-group; the list takes the head's away). opts: viewBox
+const HEAD_BAND = 450;  // the face's band: the head and its parts are drawn from here up
+// {track: opacity} of the layers the pose shows or hides, as the 리깅 tab's engine does (catalog/rig_engine.js
+// controls): an arm folded in front of the body shows its copies over it (the left arm's under the right's) with
+// their outline or edge, and what the hands hold goes while an arm (a box in both arms: or a leg) is turned
+function shownOpacity(pkg) {
+  const a = (b) => state.ang[b] || 0, out = {}, j = pkg.joints || {};
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+  for (const [s, fold] of [["L", -a("forearm_L")], ["R", a("forearm_R")]]) {
+    const af = pkg.armFront?.[s];
+    if (!af || fold <= (j.foldFrom ?? 0.5)) continue;
+    out[af.copies] = 100;
+    out[fold > (j.frontLineFrom ?? 40) ? af.line : af.edge] = 100;
+  }
+  const held = pkg.held || {};
+  const gone = (sides) => Math.max(...sides.map((s) => Math.abs(a("forearm_" + s))));
+  if (held.R) out[held.R] = 100 * clamp01(1 - gone(["R"]) / 10);
+  if (held.LR) out[held.LR] = 100 * clamp01(1 - gone(["L", "R"]) / 10);
+  if (held.L) out[held.L] = 100 * clamp01(1 - gone(["L"]) / 10);
+  if (held.all) {
+    const legs = Math.max(...["thigh_L", "shin_L", "thigh_R", "shin_R"].map((b) => Math.abs(a(b))));
+    out[held.all] = 100 * clamp01(1 - Math.max(gone(["L", "R"]), legs) / 10);
+  }
+  return out;
+}
+function draw(svg, opts = {}) {
+  const pkg = PKGS[state.set];
+  svg.innerHTML = "";
+  const [W, H] = pkg.canvas;
+  svg.setAttribute("viewBox", opts.viewBox.join(" "));
+  el("rect", { x: -W, y: -H, width: 3 * W, height: 3 * H, fill: rgb(pkg.background) || "#4aa3ea" }, svg);
+  const bone = boneMatrices(pkg);
+  // linear blend skinning from the weights (as the engine does)
+  const skinD = (p) => p.subs.map((s, si) => {
+    const w = p.weights[si], bs = Object.keys(w), ms = bs.map((b) => bone(b));
+    return dOf(s, (x, y, k, j) => {
+      const idx = k * 3 + j / 2;
+      let X = 0, Y = 0, S = 0;
+      for (let b = 0; b < bs.length; b++) {
+        const wv = w[bs[b]][idx];
+        if (!wv) continue;
+        const q = ap(ms[b], x, y); X += wv * q[0]; Y += wv * q[1]; S += wv;
+      }
+      return S ? [X / S, Y / S] : [x, y];
+    });
+  }).join("");
+  const shown = shownOpacity(pkg);
+  // the arms' copies in front of the body lie among the head's layers (over the face, under a hat): not the head's
+  const armFront = new Set(["L", "R"].flatMap((s) => Object.values(pkg.armFront?.[s] || {})));
+  for (const layer of [...pkg.layers].reverse()) {  // back to front
+    const op = layer.fixed ? layer.opacity
+      : layer.alias != null && layer.alias in shown ? shown[layer.alias] : layer.name in shown ? shown[layer.name] : layer.opacity;
+    if (op <= 0.5) continue;
+    const head = layer.band >= HEAD_BAND && !armFront.has(layer.alias) && !armFront.has(layer.name);
+    const g = el("g", { "data-group": head ? "head" : "body", opacity: op < 100 ? op / 100 : undefined }, svg);
+    // (the engine's webs and linings, splitting._webs: what it puts between a sleeve and the torso, under the layer)
+    for (const p of [...(layer.webs || []), ...layer.paths]) {
+      if (layer.skinned) el("path", { d: skinD(p), ...styleOf(p) }, g);
+      else el("path", { d: restD(p), ...styleOf(p), transform: mstr(mul(bone(layer.bone), T(layer.x, layer.y))) }, g);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- controls
+// ---- avatars: (served by server.py) the saved sets and random ones
+const sel = document.getElementById("set"), statusEl = document.getElementById("status");
+// in the studio's 모아보기 tab (a frame, ?embed): the avatar is the one set in 편집, sent by the studio; no avatar
+// list, no random pick, the package from the studio server
+const EMBED = /[?&]embed\b/.test(location.search);
+const PACKAGE_URL = EMBED ? "/api/lab/joints/package" : "/package";
+const SELECTIONS = {};  // avatar name -> selection
+const say = (text, err) => { statusEl.textContent = text; statusEl.classList.toggle("err", !!err); };
+async function fetchPackage(selection) {
+  const res = await fetch(PACKAGE_URL, { method: "POST", headers: { "Content-Type": "application/json" },
+                                         body: JSON.stringify({ selection }) });
+  const pkg = await res.json();
+  if (pkg.error) throw new Error(pkg.error);
+  // the engine's webs and linings (splitting._webs) are drawn first, under the rest of the layer
+  for (const layer of pkg.layers) {
+    layer.webs = layer.paths.filter((p) => p.web);
+    layer.paths = layer.paths.filter((p) => !p.web);
+  }
+  return pkg;
+}
+// in the studio: how tall the page is
+const tellStudio = (msg) => { if (EMBED && window.parent !== window) window.parent.postMessage(msg, location.origin); };
+if (EMBED) new ResizeObserver(() => tellStudio({ type: "joint-lab:height", height: document.body.getBoundingClientRect().height }))
+  .observe(document.body);
+// the avatar the list is made of from now on. A list made for another avatar says so (생성 makes it again)
+function show(name) {
+  state.set = name; sel.value = name;
+  showCombo(SELECTIONS[name]);
+  say(EMBED ? "" : name);  // in the studio the avatar is the one in 편집: no name
+  sheetNote();
+}
+sel.onchange = () => show(sel.value);
+function showCombo(selection) {
+  const box = document.getElementById("combo");
+  box.replaceChildren();
+  if (!selection) return;
+  for (const [slot, id] of Object.entries(selection)) {
+    if (id == null || slot.endsWith("_palette")) continue;
+    const s = document.createElement("span"); s.textContent = `${slot}: ${id}`; box.appendChild(s);
+  }
+}
+function addAvatar(name, selection) {
+  SELECTIONS[name] = selection;
+  if (![...sel.options].some((o) => o.value === name)) sel.add(new Option(name, name));
+}
+
+// the studio's random pick (catalog/viewer.html randomSelection): its slots, defaults, tag rules and odds
+function studioRandom(RAW) {
+  const parseTabs = (list) => (list || []).map((t) => ({ slotKey: t.slot, order: t.order || 0, children: parseTabs(t.children) }))
+    .sort((a, b) => a.order - b.order);
+  const tabs = parseTabs(RAW.tabs), slots = {};
+  for (const [key, s] of Object.entries(RAW.slots || {}))
+    slots[key] = { key, kind: String(s.kind || "").toLowerCase(), required: !!s.required, defaultItemId: s.defaultItemId,
+                   items: (s.items || []).map((it) => ({ id: it.id, tags: it.tags || [] })) };
+  const rules = (RAW.rules || []).map((r) => {
+    const disable = (r.then && r.then.disable) || [];
+    return { type: r.type || "", enabled: r.enabled !== false, priority: r.priority || 0,
+             triggerTags: (r.when && r.when.anySelectedHasTag) || [],
+             unsetSlots: ((r.then && r.then.unset) || []).map((u) => u.slot).filter(Boolean),
+             disableSlots: disable.filter((d) => d.slot && !(d.items && d.items.length)).map((d) => d.slot),
+             disableItems: disable.filter((d) => d.slot && d.items && d.items.length), scopeSlot: r.then && r.then.scope };
+  });
+  const findItem = (k, id) => slots[k]?.items.find((i) => i.id === id);
+  const selectedItemId = (k, s) => Object.prototype.hasOwnProperty.call(s, k) ? (s[k] ?? undefined) : slots[k]?.defaultItemId;
+  const activeTagSet = (s) => {
+    const tags = new Set();
+    for (const k of Object.keys(slots)) findItem(k, selectedItemId(k, s))?.tags.forEach((t) => tags.add(t));
+    return tags;
+  };
+  const intersects = (tags, active) => tags.some((t) => active.has(t));
+  const applySelection = (s, key, id) => {
+    let next = { ...s, [key]: id };
+    if (id != null) {
+      const tags = new Set(findItem(key, id)?.tags || []);
+      rules.filter((r) => r.enabled && r.type === "MUTEX_TAG" && r.triggerTags.some((t) => tags.has(t)))
+        .sort((a, b) => b.priority - a.priority).forEach((r) => r.unsetSlots.forEach((k) => { next[k] = null; }));
+    }
+    for (const [k, slot] of Object.entries(slots)) if (slot.required && slot.defaultItemId && next[k] == null) next[k] = slot.defaultItemId;
+    return next;
+  };
+  const disableState = (s) => {
+    const active = activeTagSet(s), lockedSlots = new Set(), lockedItems = new Map();
+    const lock = (k, ids) => { const x = lockedItems.get(k) || new Set(); ids.forEach((i) => x.add(i)); lockedItems.set(k, x); };
+    for (const r of rules) {
+      if (!r.enabled) continue;
+      if (r.type === "MUTEX_TAG") {
+        if (!intersects(r.triggerTags, active)) continue;
+        r.disableSlots.forEach((k) => lockedSlots.add(k)); r.disableItems.forEach((t) => lock(t.slot, t.items));
+      } else if (r.type === "MUTEX_GROUP") {
+        const slot = r.scopeSlot && slots[r.scopeSlot];
+        if (!slot || !r.triggerTags.length) continue;
+        const pickedId = selectedItemId(r.scopeSlot, s), picked = findItem(r.scopeSlot, pickedId);
+        if (!picked || !r.triggerTags.some((t) => picked.tags.includes(t))) continue;
+        lock(r.scopeSlot, slot.items.filter((i) => i.id !== pickedId && r.triggerTags.some((t) => i.tags.includes(t))).map((i) => i.id));
+      }
+    }
+    return { lockedSlots, lockedItems };
+  };
+  const isDisabled = (st, k, id) => st.lockedSlots.has(k) || !!st.lockedItems.get(k)?.has(id);
+  const reachable = new Set(), order = [];
+  const walk = (ts) => ts.forEach((t) => { if (t.slotKey) { order.push(t.slotKey); if (slots[t.slotKey]?.kind === "palette") reachable.add(t.slotKey); } walk(t.children); });
+  walk(tabs);
+  const idx = (k) => (order.includes(k) ? order.indexOf(k) : order.length);
+  const RARE = new Set(["setup", "spitem", "bditem", "bddeco", "beard"]);
+  const randomSlots = Object.keys(slots).filter((k) => k !== "emoji" && slots[k].items.length &&
+    (slots[k].kind === "asset" || reachable.has(k))).sort((a, b) => idx(a) - idx(b));
+  return (skip = new Set()) => {
+    let s = {};
+    for (const [k, slot] of Object.entries(slots)) if (slot.defaultItemId) s[k] = slot.defaultItemId;
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    for (const k of randomSlots) {
+      const slot = slots[k];
+      if (skip.has(k) || (!slot.required && Math.random() < (RARE.has(k) ? 0.75 : 0.4))) { s = applySelection(s, k, null); continue; }
+      const locks = disableState(s), choices = slot.items.filter((i) => !isDisabled(locks, k, i.id));
+      if (choices.length) s = applySelection(s, k, pick(choices).id);
+    }
+    const out = {};  // every slot's effective item, as a saved set has it
+    for (const k of Object.keys(slots)) out[k] = selectedItemId(k, s) ?? null;
+    return out;
+  };
+}
+
+// ---------------------------------------------------------------- 모아보기
+// The same avatar (the one shown: in the studio the one in 편집) in the tops and one-pieces that were fixed before
+// and one of each kind (stripes, checks, colored sleeves, puffy sleeves, cloaks...), a row each: whether a way of
+// bending holds for the outfits at large, not the one on show. Hats, held and special items are left out (they
+// cover the shoulders or change the arms), and the head is not drawn. From the shoulders to the feet (the top and
+// the bottom both, the bottom the avatar's own) in the poses picked: the 리깅 tab's postures, the arms' in one line
+// and the legs' in the next (POSE_COLS), none picked when the page opens. Picked in one column alone, each is drawn
+// with the other limbs at rest; picked in both, each arm posture is drawn with each leg posture (the whole body's
+// pose). 생성 makes the list.
+const free = (base) => ({ ...base, spitem: null, bditem: null, bddeco: null, headwear: null, headitem: null, backitem: null, emoji: null });
+const SHEET_ITEMS = [
+  ["setup017", "코트"], ["top001", "긴팔 단색"], ["top002", "후드"], ["top005", "가로 줄무늬", true],
+  ["top020", "굵은 줄무늬"], ["top032", "체크"], ["top004", "소매 배색"], ["top013", "과잠 (배색)", true],
+  ["top021", "위아래 배색", true], ["top011", "열린 재킷", true], ["top017", "오프숄더"], ["top034", "퍼프 소매", true],
+  ["top025", "반팔", true], ["top029", "민소매", true], ["top_inner", "맨팔"], ["setup011", "요정 옷", true],
+  ["setup018", "후드 망토", true], ["setup019", "점프슈트", true], ["setup033", "우비", true], ["setup016", "로브"],
+].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));  // listed by item name, a to z
+const sheetSelection = (base, id) => {
+  if (id.startsWith("setup")) return { ...free(base), setup: id, top: null, bottom: null };
+  return { ...free(base), setup: null, top: id, bottom: base.setup ? "bottom_inner" : (base.bottom || "bottom_inner") };
+};
+const SHEET_HINT = "자세를 고르고 생성을 누르세요. 팔과 다리를 함께 고르면 둘을 합친 자세로 그립니다.";
+const SHEET_STALE = "아바타가 바뀌었습니다. 생성을 누르면 지금 아바타로 다시 만듭니다.";
+const sheet = { picked: { arm: [], leg: [] }, poses: [], rows: {}, token: 0, base: null,  // no pose picked at first
+                colsEl: document.getElementById("pose-cols"), make: document.getElementById("sheet-make"),
+                statusEl: document.getElementById("sheet-note"), grid: document.getElementById("sheet-grid") };
+const sheetSay = (t) => { sheet.statusEl.textContent = t; };
+const anyPicked = () => sheet.picked.arm.length + sheet.picked.leg.length > 0;
+sheet.make.onclick = () => {
+  const base = SELECTIONS[state.set];
+  if (!base) return sheetSay("아바타가 아직 없습니다.");
+  if (anyPicked()) buildSheet(base);
+};
+function sheetNote() {
+  const base = SELECTIONS[state.set];
+  if (!base) return sheetSay("아바타가 아직 없습니다.");
+  if (!Object.keys(sheet.rows).length) return sheetSay(SHEET_HINT);
+  if (JSON.stringify(base) !== JSON.stringify(sheet.base)) sheetSay(SHEET_STALE);
+  else if (sheet.statusEl.textContent === SHEET_STALE) sheetSay("");
+}
+function drawSheetPicks() {
+  sheet.colsEl.replaceChildren();
+  for (const [key, title, poses] of POSE_COLS) {
+    const col = document.createElement("div"); col.className = "pose-col";
+    const h = document.createElement("h3"); h.textContent = title; col.appendChild(h);
+    for (const [name] of poses) {
+      const on = sheet.picked[key].includes(name);
+      const b = document.createElement("button");
+      b.className = "btn" + (on ? " on" : "");
+      b.textContent = name;
+      b.setAttribute("aria-pressed", String(on));
+      b.onclick = () => {
+        sheet.picked[key] = on ? sheet.picked[key].filter((n) => n !== name) : [...sheet.picked[key], name];
+        drawSheetPicks();
+      };
+      col.appendChild(b);
+    }
+    sheet.colsEl.appendChild(col);
+  }
+  sheet.make.disabled = !anyPicked();
+}
+// [name, arms, legs] of the pictures to draw, in the order the postures are listed
+function pickedPoses() {
+  const REST = { L: [0, 0], R: [0, 0] };
+  const [arms, legs] = POSE_COLS.map(([key, , poses]) => poses.filter((p) => sheet.picked[key].includes(p[0])));
+  if (arms.length && legs.length) return arms.flatMap((a) => legs.map((l) => [`${a[0]} + ${l[0]}`, a[2], l[2]]));
+  return [...arms.map((a) => [a[0], a[2], REST]), ...legs.map((l) => [l[0], REST, l[2]])];
+}
+// The bones' angles of a pose on an outfit: under a skirt, a coat or a dress the legs turn only as far as they stay
+// inside it (the package's legLimits, as joint_rules.clean_leg). limited: the legs were held back
+function poseAngles(arms, legs, lim) {
+  const c = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const out = lim?.hipOut ?? Infinity, inn = lim?.hipIn ?? Infinity, k = lim?.knee ?? Infinity;
+  const ang = { forearm_L: arms.L[1], forearm_R: arms.R[1],
+                thigh_L: c(legs.L[0], -inn, out), shin_L: c(legs.L[1], -k, k),
+                thigh_R: c(legs.R[0], -out, inn), shin_R: c(legs.R[1], -k, k) };
+  const limited = ang.thigh_L !== legs.L[0] || ang.shin_L !== legs.L[1] || ang.thigh_R !== legs.R[0] || ang.shin_R !== legs.R[1];
+  return { ang, limited };
+}
+function drawSheetRow(id) {
+  const row = sheet.rows[id], pkg = row && PKGS[row.name];
+  if (!pkg) return;
+  if (row.fail) { row.fail.replaceWith(row.slots[0]); row.fail = null; }
+  const keep = { set: state.set, ang: state.ang };
+  try {
+    state.set = row.name;
+    // square from a little over the shoulders to under the feet
+    const J = pkg.joints, top = Math.min(J.armL.root[1], J.armR.root[1]);
+    const h = (Math.max(J.legL.end[1], J.legR.end[1]) - top) * 1.3;
+    const box = [(J.armL.root[0] + J.armR.root[0]) / 2 - h / 2, top - h * 0.14, h, h];
+    row.slots.forEach((slot, i) => {
+      slot.replaceChildren();
+      const [, arms, legs] = sheet.poses[i], { ang, limited } = poseAngles(arms, legs, pkg.legLimits);
+      state.ang = ang;
+      const svg = el("svg", {}, slot);
+      draw(svg, { viewBox: box });
+      svg.querySelectorAll('[data-group="head"]').forEach((g) => g.remove());  // the face and the hair over it hid the shoulders
+      if (limited) {
+        const note = document.createElement("span"); note.className = "lim";
+        note.textContent = "다리는 옷 밖으로 나오지 않는 각도까지";
+        slot.appendChild(note);
+      }
+    });
+  } finally { Object.assign(state, keep); }
+}
+async function buildSheet(base) {
+  const token = ++sheet.token, items = SHEET_ITEMS;
+  sheet.base = base;
+  sheet.poses = pickedPoses();
+  sheet.grid.style.setProperty("--cols", sheet.poses.length);
+  sheet.grid.replaceChildren();
+  sheet.rows = {};
+  const add = (tag, cls, text, parent = sheet.grid) => {
+    const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text;
+    parent.appendChild(e); return e;
+  };
+  for (let col = 0; col < 2; col++) {  // the poses' names over each of the two columns
+    const head = add("div", "orow");
+    add("div", "ch", "", head);
+    for (const [name] of sheet.poses) add("div", "ch", name, head);
+  }
+  for (const [id, label, fixed] of items) {
+    const line = add("div", "orow"), rh = add("div", "rh", id, line);
+    if (label || fixed) add("small", "", [label, fixed ? "전에 고침" : ""].filter(Boolean).join(" · "), rh);
+    const name = `모아보기 ${id}`, selection = sheetSelection(base, id);
+    if (JSON.stringify(SELECTIONS[name]) !== JSON.stringify(selection)) delete PKGS[name];
+    SELECTIONS[name] = selection;
+    sheet.rows[id] = { name, slots: sheet.poses.map(() => add("div", "slot", null, line)), fail: null };
+  }
+  // made two at a time; each row drawn as it comes
+  let next = 0, done = 0, failed = 0;
+  const one = async () => {
+    while (next < items.length) {
+      const [id] = items[next++], row = sheet.rows[id];
+      try {
+        if (!PKGS[row.name]) PKGS[row.name] = await fetchPackage(SELECTIONS[row.name]);
+        if (token !== sheet.token) return;
+        drawSheetRow(id);
+      } catch (e) {
+        if (token !== sheet.token) return;
+        failed++;
+        row.fail = document.createElement("div"); row.fail.className = "cell"; row.fail.textContent = `리깅 실패: ${e.message}`;
+        row.slots[0].replaceWith(row.fail);
+      }
+      done++;
+      sheetSay(done < items.length ? `리깅 중… ${done}/${items.length}` : failed ? `${failed}개 실패` : "");
+    }
+  };
+  sheetSay(`리깅 중… 0/${items.length}`);
+  sheet.make.disabled = true;
+  try { await Promise.all([one(), one()]); } finally { if (token === sheet.token) sheet.make.disabled = !anyPicked(); }
+}
+drawSheetPicks();
+sheetNote();
+
+if (EMBED) {
+  document.body.classList.add("embed");
+  const EDITED = "편집 아바타";
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.data.type !== "joint-lab:avatar") return;
+    const selection = e.data.selection;
+    if (!selection || typeof selection !== "object") return;
+    addAvatar(EDITED, selection);
+    show(EDITED);
+  });
+  if (window.parent !== window) window.parent.postMessage({ type: "joint-lab:ready" }, location.origin);
+} else {
+  (async () => {
+    try {
+      for (const set of await (await fetch("/sets")).json()) addAvatar(`${set.name} (${set.id.slice(0, 6)})`, set.selection);
+      if (sel.options.length) show(sel.options[0].value);
+    } catch (e) { say("세트를 못 읽음: " + e.message, true); }
+    say("카탈로그 읽는 중…");
+    const script = document.createElement("script");
+    script.src = "/viewer-data.js";
+    script.onload = () => {
+      const random = studioRandom(window.AVATAR_CATALOG);
+      let n = 0;
+      const btn = document.getElementById("random");
+      btn.disabled = false;
+      btn.onclick = () => {
+        const skip = document.getElementById("no-sp").checked ? new Set(["spitem"]) : new Set();
+        const name = `랜덤 ${++n}`;
+        addAvatar(name, random(skip));
+        show(name);
+      };
+      say(state.set || "랜덤을 눌러 보세요");
+    };
+    script.onerror = () => say("카탈로그(viewer-data.js)를 못 읽음", true);
+    document.head.appendChild(script);
+  })();
+}
+</script>
+</body>
+</html>

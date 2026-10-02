@@ -38,17 +38,15 @@ def pieces_for(skin, context, rig, motion):
        several probe frames, and split evenly until the error is below
        SHAPE_TOLERANCE.
     """
-    probes = list(range(0, motion.frames + 1, PROBE_EVERY))
+    probes = tuple(range(0, motion.frames + 1, PROBE_EVERY))
 
-    def error(curve):
+    def error(curve):  # (every probe frame at once: frames x points)
         ctrl = np.array(curve)
         samples = cubic_at(curve, SAMPLE_T)
-        worst = 0.0
-        for f in probes:
-            truth = skin.deform(rig, motion, f, samples, **context)
-            approx = cubic_at(tuple(skin.deform(rig, motion, f, ctrl, **context)), SAMPLE_T)
-            worst = max(worst, float(np.linalg.norm(truth - approx, axis=1).max()))
-        return worst
+        truth = skin.deform_frames(rig, motion, probes, samples, **context)
+        moved = skin.deform_frames(rig, motion, probes, ctrl, **context)
+        approx = cubic_at(tuple(moved[:, k:k + 1] for k in range(4)), SAMPLE_T)
+        return max(0.0, float(np.linalg.norm(truth - approx, axis=2).max()))
 
     def hinges(curve):
         """Parameters where some bone's weight leaves 0 or reaches 1 (levels
@@ -116,12 +114,19 @@ def reduce_keys(times, values, tol=KEY_TOLERANCE):
             worst = max(worst, float(np.linalg.norm(values[j] - lerp, axis=1).max()))
         return worst
 
+    # the error of taking each kept key away, the first and the last aside (errors[i]: of keep[i + 1]). Taking one
+    # away changes its two neighbours' alone, so only those are measured again (all of them each time was most of a
+    # long motion's bake)
+    errors = [removal_error(pos) for pos in range(1, len(keep) - 1)]
     while len(keep) > 2:
-        errors = [(removal_error(pos), pos) for pos in range(1, len(keep) - 1)]
-        err, pos = min(errors)
+        err, pos = min((e, i + 1) for i, e in enumerate(errors))  # the least error, the earliest of equals
         if err > tol:
             break
         keep.pop(pos)
+        errors.pop(pos - 1)
+        for p in (pos - 1, pos):
+            if 1 <= p < len(keep) - 1:
+                errors[p - 1] = removal_error(p)
     return keep
 
 
@@ -142,7 +147,7 @@ def bake_part(rig, motion, part, paths, step):
         split = pieces_for(skin, context, rig, motion)
         rest = [subdivide(s, b["closed"], split) for s, b in zip(original, p["subpaths"])]
         flat = np.concatenate([s.reshape(-1, 2) for s in rest])
-        per_frame = [skin.deform(rig, motion, f, flat, **context) for f in frames]
+        per_frame = list(skin.deform_frames(rig, motion, tuple(frames), flat, **context))
 
         if max(np.abs(pf - flat).max() for pf in per_frame) < STATIC_TOLERANCE:
             baked.append({"static": True, "frames": [0], "subs": [[s] for s in original]})

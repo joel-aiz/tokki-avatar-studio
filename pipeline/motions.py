@@ -1,4 +1,5 @@
 """Motion definitions in terms of bone names only (no output format here)."""
+import joint_rules
 import math
 
 import numpy as np
@@ -138,7 +139,9 @@ def pitch(m, track):
 # feet) to the head's (the chin), the same on every avatar (the base body and face: auto_rig)
 HEAD_BREATH = 0.2
 BODY_TO_HEAD = 256.0
-BREATH_ARMS = (2.5, 2.0)   # degrees the upper arms and the forearms swing out at a breath of BREATH_REF
+# degrees the upper arms and the forearms swing out at a breath of BREATH_REF (the upper arm's: all a shoulder
+# turns, joint_rules.SHOULDER_SWAY)
+BREATH_ARMS = (joint_rules.SHOULDER_SWAY, 2.0)
 BREATH_REF = 1.5           # % (motions.idle's breath)
 
 
@@ -309,6 +312,34 @@ def wave(fps=30, frames=60):
     m.bones["tail1"] = BoneMotion(rotate=Track([(0, 0), (20, 14), (35, -10), (50, 12), (60, 0)]))
     m.check_frames = [0, 6, 12, 18, 24, 30, 48, 54]
     m.face_span = (up, hold_end)
+    return m
+
+
+def sway_steps(frames, step=12, end=48):
+    """살랑살랑, the body's part: the root leaning from side to side on its feet, stepping lightly. Each lean takes
+    `step` frames, a small lift on the way over and a soft landing. (Leans every 6 frames, 14 degrees each, were
+    tried: after the light first step the body shook.)"""
+    lean, lifts = 6, (-8, -5, -5, -3)  # degrees to a side; px the body lifts on each step (the last one back to rest)
+    turns = [(0, 0)] + [(t, lean if i % 2 == 0 else -lean) for i, t in enumerate(range(step, end, step))]
+    lift, squash = [(0, [0, 0])], [(0, [100, 100])]
+    for i, t in enumerate(range(0, end, step)):
+        lift += [(t + step // 2, [0, lifts[i]]), (t + step, [0, 0])]
+        land = 2 if i == 0 else 1  # % the body gives on landing
+        squash += [(t + step, [100 + land, 100 - land]), (t + step + 4, [100, 100])]
+    return BoneMotion(rotate=Track(turns + [(end, 0), (frames, 0)]), translate=Track(lift + [(frames, [0, 0])]),
+                      scale=Track(squash + [(frames, [100, 100])]))
+
+
+def sway(fps=30, frames=60):
+    """살랑살랑, 2 s: the wave without the arm. The body sways from side to side stepping lightly (sway_steps), the
+    head tilted and the tail swinging as in the wave, with its light smile. Any avatar can do it: a motion of its
+    own, the 리깅 tab's 몸짓, and what a wave is on an avatar whose arms do not move (motion_types.wave: a special
+    item, an animal suit)."""
+    m = wave(fps, frames)
+    m.name = "sway"
+    del m.bones["forearm_R"]
+    m.bones["root"] = sway_steps(frames)
+    m.check_frames = [0, 6, 12, 18, 24, 30, 36, 42, 48]  # each lift and each landing
     return m
 
 
@@ -766,6 +797,9 @@ ARM_FRONT_LINE_TRACK = "arm_front_line_R"  # auto_rig.ARM_FRONT_LINE_TRACK: thei
 # sleeve's color the arm showed no shape); shown once the hand has left its place, not at rest (a line popping up
 # around the still arm) and gone before it is back
 ARM_FRONT_EDGE_TRACK = "arm_front_edge_R"  # auto_rig.ARM_FRONT_EDGE_TRACK
+# per arm (copies, outline, edge): auto_rig.ARM_FRONT_TRACKS. The screen-left arm's copies lie under the right's
+ARM_FRONT_TRACKS = {"R": (ARM_FRONT_TRACK, ARM_FRONT_LINE_TRACK, ARM_FRONT_EDGE_TRACK),
+                    "L": ("arm_front_L", "arm_front_line_L", "arm_front_edge_L")}
 THINK_LINE = 5 # frames past the arm starting to move / before it is back the outline shows / goes
 THINK_TURN = (0.6, -0.2)  # head_turn (turn) toward the hand while pondering, and away as the eyes wander
 
@@ -1945,15 +1979,18 @@ def celebrate(fps=30, frames=90):
 
 
 HELD_R, HELD_LR = "held_R", "held_LR"  # auto_rig.held_items: what the hands hold, away while they move
+HELD_L = "held_L"  # auto_rig.left_held_items: what the screen-left hand alone holds, away while that arm moves
+HELD_ALL = "held_all"  # auto_rig.held_whole: a box carried in both arms, away while an arm or a leg moves
 HELD_FADE = 4        # frames the held item takes to go (as the arm starts) and come back (as it settles)
 HELD_GESTURE = 10.0  # degrees an arm bone must turn for the motion to be a gesture of the hands (the idle sway,
                      # 2.5, is not: the held items stayed)
 HELD_STILL = 0.5     # degrees from rest a gesturing arm bone has left it (the item starts to go)
 
 
-def _moving(m, sides):
-    """(first frame a gesturing arm bone of `sides` has left rest, the frame it is back after the last) or None."""
-    tracks = [m.bones[f"{bone}_{side}"].rotate for side in sides for bone in ("upperarm", "forearm")
+def _moving(m, sides, limbs=("upperarm", "forearm")):
+    """(first frame a gesturing arm bone of `sides` has left rest, the frame it is back after the last) or None.
+    limbs: the bones looked at (the legs' too for HELD_ALL)."""
+    tracks = [m.bones[f"{bone}_{side}"].rotate for side in sides for bone in limbs
               if m.bones.get(f"{bone}_{side}") and m.bones[f"{bone}_{side}"].rotate is not None]
     gesturing = [t for t in tracks if max(abs(float(t.value(f))) for f in range(m.frames + 1)) > HELD_GESTURE]
     frames = [f for f in range(m.frames + 1) if any(abs(float(t.value(f))) > HELD_STILL for t in gesturing)]
@@ -1963,10 +2000,11 @@ def _moving(m, sides):
 def with_held(m):
     """The motion with the held items' tracks: an item held in the screen-right hand (a bat, a hugged doll: HELD_R)
     or in both (a barbell: HELD_LR) goes while those arms move and is back when they are at rest, fading over
-    HELD_FADE frames (it rode the hand across the face to the chin, or tore apart between the hands). Every motion
-    has them, so a new motion follows the rule by itself."""
-    for track, sides in ((HELD_R, "R"), (HELD_LR, "LR")):
-        span = _moving(m, sides)
+    HELD_FADE frames (it rode the hand across the face to the chin, or tore apart between the hands); one held in
+    the screen-left hand alone (a wand, a balloon: HELD_L) while the left arm moves. Every motion has them, so a
+    new motion follows the rule by itself."""
+    for track, sides in ((HELD_R, "R"), (HELD_LR, "LR"), (HELD_L, "L"), (HELD_ALL, "LR")):
+        span = _moving(m, sides, ("upperarm", "forearm", "thigh", "shin") if track == HELD_ALL else ("upperarm", "forearm"))
         if span is None:
             continue
         a, b = span
@@ -1983,8 +2021,8 @@ def with_held(m):
 
 
 def _held(make):
-    def made(*args, **kwargs):
-        return with_held(make(*args, **kwargs))
+    def made(*args, **kwargs):  # (within the joints' rules first: joint_rules.conform)
+        return with_held(joint_rules.conform(make(*args, **kwargs)))
     made.__name__, made.__doc__ = make.__name__, make.__doc__
     return made
 
@@ -1992,6 +2030,6 @@ def _held(make):
 ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
                                 wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, unamused, curious, awkward, relief, realize, nod,
                                 shake,
-                                expect, look_around, sorry, listen, ponder, thanks)]  # every motion build.py exports
+                                expect, look_around, sorry, listen, ponder, thanks, sway)]  # every motion build.py exports
 for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
     globals()[_make.__name__] = _make

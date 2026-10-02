@@ -240,7 +240,7 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
         for n in names:
             out = Path(out_dir) / "regions" / f"{n}.svg"
             splitting.split_svg(parts[n], geo, arm_polys, legs, out, dividers,
-                                skirts=slot not in regions.ALWAYS_LEGS, gloves=gloves)
+                                skirts=slot not in regions.ALWAYS_LEGS, gloves=gloves, webs=slot != "base")
             parts[n]["svg"] = str(out.relative_to(ROOT)) if out.is_relative_to(ROOT) else str(out)
             skins[n] = skin
         if slot == "base":
@@ -266,6 +266,17 @@ ARM_FRONT_SLEEVE_SIDE = 8.0 # px beside an outfit's sleeve its other pieces over
 
 
 ARM_FRONT_SKIN_FROM = 0.3  # share of the upper arm down from the shoulder the body's copy starts at
+# the screen-left arm's copies, as the right's: drawn under them (joint_rules.ORDER: the left arm, then the right)
+ARM_FRONT_L = "~armL"
+ARM_FRONTS = {"R": ARM_FRONT, "L": ARM_FRONT_L}
+ARM_FRONT_TRACKS = {"R": (ARM_FRONT_TRACK, ARM_FRONT_LINE_TRACK, ARM_FRONT_EDGE_TRACK),  # (copies, outline, edge)
+                    "L": ("arm_front_L", "arm_front_line_L", "arm_front_edge_L")}
+ARM_REGION = {"R": regions.ARM_R, "L": regions.ARM_L}
+
+
+def arm_front_side(name):
+    """The side ("R" / "L") of the arm a part is a front copy of, by its name; None for any other part."""
+    return next((side for side, mark in ARM_FRONTS.items() if mark in name), None)
 
 
 def below_shoulder(arm, share=ARM_FRONT_SKIN_FROM):
@@ -296,17 +307,17 @@ def region_shape(root, part, region, shape=None):
     return shape
 
 
-def arm_skin_shape(body, below):
-    """The body's screen-right skin arm the copies show (its ARM_R pieces past `below`), a pathops path."""
+def arm_skin_shape(body, below, region=regions.ARM_R):
+    """The body's skin arm the copies show (its pieces of the arm's region past `below`), a pathops path."""
     if body["svg"].find("/regions/") < 0:
         return None
-    shape = region_shape(ET.parse(ROOT / body["svg"]).getroot(), body, str(regions.ARM_R))
+    shape = region_shape(ET.parse(ROOT / body["svg"]).getroot(), body, str(region))
     return pathops.op(shape, below, pathops.PathOp.INTERSECTION)
 
 
-def clipped_copy(tree, part, clip, arm_pieces, whole_arm, sleeve=None):
-    """Keep in the part's SVG (tree) its filled pieces within `clip` and, with `arm_pieces`, its screen-right arm
-    pieces (whole with `whole_arm`, else within `clip` too), all riding the arm (data-region ARM_R). Returns how
+def clipped_copy(tree, part, clip, arm_pieces, whole_arm, sleeve=None, region=regions.ARM_R):
+    """Keep in the part's SVG (tree) its filled pieces within `clip` and, with `arm_pieces`, its pieces of the arm
+    (`region`; whole with `whole_arm`, else within `clip` too), all riding the arm (data-region). Returns how
     many are kept. sleeve: (the sleeve's shape, its base paint {attr: value}): another piece's part beside the
     sleeve is painted as the sleeve (a varsity jacket's pink body over the arm's inner edge rode on the cream sleeve
     as a pink scrap); over the sleeve (stripes) it keeps its own paint."""
@@ -316,7 +327,10 @@ def clipped_copy(tree, part, clip, arm_pieces, whole_arm, sleeve=None):
         for el in list(parent):
             if not el.tag.endswith("path"):
                 continue
-            arm = el.get("data-region") == str(regions.ARM_R)
+            if el.get("data-cut") == "web":  # the web under the sleeve and the torso (splitting._webs): not a piece
+                parent.remove(el)            # of the arm's, and in front of the body it would show
+                continue
+            arm = el.get("data-region") == str(region)
             if (arm and not arm_pieces) or (not arm and (not filled(el, root) or not whole_arm)):
                 parent.remove(el)
                 continue
@@ -336,23 +350,23 @@ def clipped_copy(tree, part, clip, arm_pieces, whole_arm, sleeve=None):
                         painted.set("d", splitting._d(beside, (part["x"], part["y"])))
                         if beside.fillType == pathops.FillType.EVEN_ODD:
                             painted.set("fill-rule", "evenodd")
-                        painted.set("data-region", str(regions.ARM_R))
+                        painted.set("data-region", str(region))
                         parent.insert(list(parent).index(el) + 1, painted)
                         kept += 1
                         if splitting._empty(cut):
                             parent.remove(el)
                             continue
                 el.set("d", splitting._d(cut, (part["x"], part["y"])))
-                el.set("data-region", str(regions.ARM_R))
+                el.set("data-region", str(region))
             kept += 1
     return kept
 
 
-def sleeve_paint(root, part):
-    """The paint of the part's biggest screen-right arm piece (its sleeve's base color), {attr: value}, or None."""
+def sleeve_paint(root, part, region=regions.ARM_R):
+    """The paint of the part's biggest piece of the arm (its sleeve's base color), {attr: value}, or None."""
     best, paint = 0.0, None
     for el in root.iter():
-        if el.tag.endswith("path") and el.get("d") and el.get("data-region") == str(regions.ARM_R) and filled(el, root):
+        if el.tag.endswith("path") and el.get("d") and el.get("data-region") == str(region) and filled(el, root):
             area = abs(splitting._to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"])).area)
             if area > best:
                 best = area
@@ -419,22 +433,25 @@ def _grown(shape, r):
     return pathops.op(shape, _band(shape, r), pathops.PathOp.UNION)
 
 
-def arm_front_lines(part, root, arm, outs):
+def arm_front_lines(part, root, arm, outs, region=regions.ARM_R):
     """The outline of an arm copy's pieces (root: its SVG, whole), drawn as the outfits draw their own lines (black,
     see-through) and riding the arm like the copy (data-region ARM_R); past the upper arm's middle: above it the
     arm hardly leaves its place, and the copy's cut there is no edge. Cut at the elbow like the copy and written to
     outs = (upper arm's, forearm's), each drawn behind its half of the copy, half of it showing outside: over it,
     the upper arm's outline showed through the forearm folded over it. Of the whole copy's outline, not its
     halves': no line across the elbow. Returns which were written."""
-    shape = region_shape(root, part, str(regions.ARM_R))
+    shape = region_shape(root, part, str(region))
     if splitting._empty(shape):
         return (False, False)
     # of the shape with its notches and steps closed: the cuts along a sweater's sleeve and its cuff's notch drew
     # a wobbly line around the folded forearm, like a bottle
-    shape = pathops.op(_grown(shape, ARM_FRONT_LINE_SMOOTH), _band(_grown(shape, ARM_FRONT_LINE_SMOOTH),
-                                                                   ARM_FRONT_LINE_SMOOTH), pathops.PathOp.DIFFERENCE)
-    ring = _band(shape, ARM_FRONT_LINE_WIDTH)
-    ring = pathops.op(ring, below_shoulder(arm, ARM_FRONT_LINE_FROM), pathops.PathOp.INTERSECTION)
+    try:
+        shape = pathops.op(_grown(shape, ARM_FRONT_LINE_SMOOTH), _band(_grown(shape, ARM_FRONT_LINE_SMOOTH),
+                                                                       ARM_FRONT_LINE_SMOOTH), pathops.PathOp.DIFFERENCE)
+        ring = _band(shape, ARM_FRONT_LINE_WIDTH)
+        ring = pathops.op(ring, below_shoulder(arm, ARM_FRONT_LINE_FROM), pathops.PathOp.INTERSECTION)
+    except pathops.PathOpsError:  # a shape the outline cannot be made of (setup036's left sleeve): the copy without one
+        return (False, False)
     past = below_shoulder(arm, 1.0)
     size = " ".join(f'{k}="{root.get(k)}"' for k in ("width", "height", "viewBox") if root.get(k))
     written = []
@@ -444,7 +461,7 @@ def arm_front_lines(part, root, arm, outs):
         if written[-1]:
             out.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" {size} fill="none">'
                            f'<path d="{splitting._d(piece, (part["x"], part["y"]))}" fill="black" '
-                           f'fill-opacity="{ARM_FRONT_LINE_ALPHA}" data-region="{regions.ARM_R}"/></svg>')
+                           f'fill-opacity="{ARM_FRONT_LINE_ALPHA}" data-region="{region}"/></svg>')
     return tuple(written)
 
 
@@ -581,6 +598,13 @@ def _behind_limbs(part, drawn, masks, canvas):
     masks[part["name"]] = part_mask(part, canvas)
 
 
+def held_whole():
+    """The items carried in both arms that lie over the body like an outfit (catalog/fixes.json "heldWhole": a box):
+    one piece, not cut at the arms, gone while an arm or a leg moves (motions.HELD_ALL)."""
+    fixes = ROOT / "catalog" / "fixes.json"
+    return set(json.loads(fixes.read_text()).get("heldWhole", {}).get("items", [])) if fixes.exists() else set()
+
+
 HELD_COVER = 0.5 # share of the screen-right hand (a disk of the arm's radius) a part riding it covers below which
                   # the item is held in the hand, not worn (a glove covers all of it; a barbell, a bat, a hugged doll,
                   # a honey dipper 0-7%)
@@ -621,7 +645,43 @@ def held_items(parts, masks, skins, geo, bones):
     return out
 
 
-def arm_front_copies(parts, skins, ordered, report, geo, bones, held=()):
+WORN_REACH = 2.0  # arm radii from the forearm within which a thing is on it (left_held_items)
+WORN_ON = 0.5     # share of a thing lying there that makes it worn, not held
+
+
+def left_held_items(parts, masks, skins, geo, bones, held):
+    """The parts of the items held in the screen-left hand alone (a wand, a balloon's string: riding the left forearm,
+    covering little of the hand, HELD_COVER): they go while the left arm gestures (motions.HELD_L, as the right
+    hand's do: held_items), and have no copy in front of the body: copied whole like a glove, a balloon came over
+    the body and the face the moment the left arm's copies showed."""
+    parent = {b.name: b.parent for b in bones}
+
+    def on_left(bone):
+        while bone:
+            if bone == "forearm_L":
+                return True
+            bone = parent.get(bone)
+        return False
+    arm = geo["arms"]["L"]
+    H, W = next(iter(masks.values())).shape
+    yy, xx = np.mgrid[:H, :W]
+    hand = np.hypot(xx - arm["hand"][0], yy - arm["hand"][1]) < arm["radius"]
+    # on the forearm: within WORN_REACH arm radii of it. A thing worn lies there (a glove); a big thing held over the
+    # hand (a slime, a bouquet) covers the hand too but reaches far past it
+    e, h = np.asarray(arm["elbow"], float), np.asarray(arm["hand"], float)
+    t = np.clip(((xx - e[0]) * (h - e)[0] + (yy - e[1]) * (h - e)[1]) / ((h - e) @ (h - e)), 0, 1)
+    forearm = np.hypot(xx - (e[0] + t * (h - e)[0]), yy - (e[1] + t * (h - e)[1])) < WORN_REACH * arm["radius"]
+    items = set()
+    for name, part in parts.items():
+        if name in skins or name in held or not part.get("item") or part.get("slot") in (None, "base"):
+            continue
+        if on_left(part.get("bone")) and ((masks[name] & hand).sum() < HELD_COVER * hand.sum() or
+                                          (masks[name] & forearm).sum() < WORN_ON * masks[name].sum()):
+            items.add((part.get("slot"), part["item"]))
+    return {n for n, p in parts.items() if (p.get("slot"), p.get("item")) in items}
+
+
+def arm_front_copies(parts, skins, ordered, report, geo, bones, held=(), side="R"):
     """The arms are drawn behind the body: a hand brought in front of it (to the chin, motions.think) went behind
     it. Each part cut into regions (the body, the outfits) gets a copy of its screen-right arm pieces
     (splitting: data-region ARM_R), skinned as it is; each part riding the screen-right forearm whole (a glove,
@@ -631,23 +691,27 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones, held=()):
     parts' order among them. Where the arm is not over the body the copy lies exactly on the arm. Each copy has an
     outline behind it (ARM_FRONT_LINE, its own track: over a top of its color the arm showed no shape), an outfit's
     edge over the skin arm away from its sleeve a copy of its own (ARM_FRONT_EDGE, its own track).
-    Returns the copies' names."""
+    side: the arm ("R" the screen-right one, "L" the left: the same copies of its own pieces, ARM_FRONTS, shown by
+    its own tracks, ARM_FRONT_TRACKS). Returns (the pieces kept at rest, the forearms' copies, the upper arms'), not
+    yet in `ordered` (arms_front_copies)."""
     parent = {b.name: b.parent for b in bones}
+    ARM_FRONT, region = ARM_FRONTS[side], ARM_REGION[side]  # noqa: N806 (this arm's mark, as the module's for "R")
+    sources = [p["name"] for p in ordered if p["name"] in parts and not parts[p["name"]].get("armFront")]
 
     def on_forearm(bone):
         while bone:
-            if bone == "forearm_R":
+            if bone == f"forearm_{side}":
                 return True
             bone = parent.get(bone)
         return False
 
-    arm = geo["arms"]["R"]
+    arm = geo["arms"][side]
     below = below_shoulder(arm)
-    skin_arm = arm_skin_shape(parts[BODY_PART], below) if BODY_PART in parts else None
+    skin_arm = arm_skin_shape(parts[BODY_PART], below, region) if BODY_PART in parts else None
     uppers, fores, covers = [], [], []  # the forearms' copies over all the upper arms', the covers over them all
     body_band = parts[BODY_PART].get("band") if BODY_PART in parts else None
     cover_arm = _grown(skin_arm, ARM_FRONT_SLEEVE_SIDE) if skin_arm is not None else None
-    for name in [p["name"] for p in ordered if p["name"] in parts]:
+    for name in sources:
         part = parts[name]
         if name in held:  # (gone while the hand gestures: held_items)
             continue
@@ -664,7 +728,7 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones, held=()):
             # a part over the arm at rest, not riding it (a bag's strap across the body): the copies went over it the
             # moment they showed. Its piece over the arm stays in place over them while the arm is at rest
             tree = ET.parse(ROOT / part["svg"])
-            if clipped_copy(tree, part, cover_arm, arm_pieces=False, whole_arm=True):
+            if clipped_copy(tree, part, cover_arm, arm_pieces=False, whole_arm=True, region=region):
                 suffix = ARM_FRONT + ARM_FRONT_COVER
                 generated_shapes.GEN_DIR.mkdir(parents=True, exist_ok=True)  # (never next to the item's own art)
                 out = Path(generated_shapes.GEN_DIR) / (name.replace("/", "_") + suffix + ".svg")
@@ -700,9 +764,9 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones, held=()):
             cuts = [(ARM_FRONT, below, True, None)]
         else:
             source = ET.parse(path).getroot()
-            sleeve = region_shape(source, part, str(regions.ARM_R))
+            sleeve = region_shape(source, part, str(region))
             near = sleeve_side(sleeve, skin_arm)
-            paint = sleeve_paint(source, part)
+            paint = sleeve_paint(source, part, region)
             # at rest the pieces beside the sleeve as drawn, over the copies; moving, painted as the sleeve
             cuts = [(ARM_FRONT + ARM_FRONT_EDGE, pathops.op(skin_arm, sleeve, pathops.PathOp.DIFFERENCE), False,
                      None)] if skin_arm is not None else []
@@ -710,7 +774,7 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones, held=()):
         for suffix, clip, arm_pieces, *painted in cuts:
             tree = ET.parse(path)
             if not clipped_copy(tree, part, clip, arm_pieces, whole_arm=name != BODY_PART,
-                                sleeve=painted[0] if painted else None):
+                                sleeve=painted[0] if painted else None, region=region):
                 continue
             if suffix != ARM_FRONT:
                 out = path.with_name(path.stem + suffix + ".svg")
@@ -720,7 +784,7 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones, held=()):
             halves = split_at_elbow(tree, part, arm)
             halves_suffix = (ARM_FRONT, ARM_FRONT + ARM_FRONT_FORE)
             line_outs = [path.with_name(path.stem + s + ARM_FRONT_LINE + ".svg") for s in halves_suffix]
-            lines = arm_front_lines(part, tree.getroot(), arm, line_outs)
+            lines = arm_front_lines(part, tree.getroot(), arm, line_outs, region)
             for half, s, line, line_out in zip(halves, halves_suffix, lines, line_outs):
                 if half is not None:
                     out = path.with_name(path.stem + s + ".svg")
@@ -728,11 +792,22 @@ def arm_front_copies(parts, skins, ordered, report, geo, bones, held=()):
                     add(s, out)
                 if line:  # behind its copy
                     add(s + ARM_FRONT_LINE, line_out)
+    return covers, fores, uppers
+
+
+def arms_front_copies(parts, skins, ordered, report, geo, bones, held=(), left_held=()):
+    """Both arms' copies (arm_front_copies), put into `ordered` in front of the head's parts: in their parts' order
+    (front to back), the pieces kept at rest in front, then the forearms', then the upper arms' (a forearm over every
+    upper arm, the other arm's too), in each the screen-right arm's in front of the left's (joint_rules.ORDER).
+    Returns the copies' names."""
+    made = {side: arm_front_copies(parts, skins, ordered, report, geo, bones,
+                                   set(held) | set(left_held) if side == "L" else held, side) for side in ("R", "L")}
     heads = [i for i, p in enumerate(ordered) if p.get("role") in ("head", "eyes", "mouth")]
     at = heads[0] if heads else 0
-    for k, copy in enumerate(covers + fores + uppers):  # in their parts' order (front to back), the forearms in front
+    copies = [c for tier in range(3) for side in ("R", "L") for c in made[side][tier]]
+    for k, copy in enumerate(copies):
         ordered.insert(at + k, copy)
-    return [c["name"] for c in covers + fores + uppers]
+    return [c["name"] for c in copies]
 
 
 EAR_R = "earR"  # the screen-right ear, taken out of the face outline it is drawn into (split_face_ear)
@@ -857,8 +932,9 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             role, bone = "cheeks", "cheeks"
         else:
             # catalog scenes name the role by layerKey (catalog_scene.LAYER_ROLES); else guess from geometry
-            role = ov.get("role") or part.get("role") or classify(part, masks, face_bottom, body_mask,
-                                                                parts[BODY_PART]["z"])
+            # (a box carried in both arms lies over the body like an outfit: one piece on root, held_whole)
+            role = ov.get("role") or part.get("role") or ("appendage" if part.get("item") in held_whole() else None) \
+                or classify(part, masks, face_bottom, body_mask, parts[BODY_PART]["z"])
             bone = part.get("bone") or {"head": "head", "head_accessory": "head", "outfit": "root",
                                         "appendage": "root", "prop": None}[role]
             if bone == "head" and part.get("layerKey") in FEATURE_LAYERS:
@@ -1013,7 +1089,15 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         ordered.insert(at + 1, dict(limb))
     morph_targets, fixed_opacity = {}, set()
     held = held_items(parts, masks, skins, geo, bones)
-    arm_front = arm_front_copies(parts, skins, ordered, report, geo, bones, held)
+    from motions import HELD_ALL
+    held.update({n: HELD_ALL for n, p in parts.items() if p.get("item") in held_whole()})  # gone as any limb moves
+    left_held = left_held_items(parts, masks, skins, geo, bones, held)
+    arm_front = arms_front_copies(parts, skins, ordered, report, geo, bones, held, left_held)
+    for p in ordered:  # (drawn over the left arm's copies, as over the arm at rest: catalog_rig.item_rig)
+        if p["name"] in left_held:
+            p["heldLeft"] = True
+    from motions import HELD_L
+    held = {**held, **{n: HELD_L for n in left_held}}  # gone while the left arm gestures (motions.with_held)
     drawn_eyes = "eye" in parts  # eye whites drawn; else pupils only (인상 3)
     if drawn_eyes or "eye_pupil" in parts:
         pupil = parts.get("eye_pupil")
@@ -1240,9 +1324,10 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
     rig.fixed_opacity = fixed_opacity
     for name, track in held.items():  # what the hand holds, gone while the hands gesture (motions.with_held)
         rig.opacity_alias.setdefault(name, track)
-    for name in arm_front:  # the copies of the arm drawn in front: shown by one track for all of them
-        rig.opacity_alias[name] = ARM_FRONT_LINE_TRACK if name.endswith(ARM_FRONT_LINE) else \
-            ARM_FRONT_EDGE_TRACK if name.endswith((ARM_FRONT_EDGE, ARM_FRONT_COVER)) else ARM_FRONT_TRACK
+    for name in arm_front:  # the copies of an arm drawn in front: shown by one track for all of them
+        copies, line, edge = ARM_FRONT_TRACKS[arm_front_side(name)]
+        rig.opacity_alias[name] = line if name.endswith(ARM_FRONT_LINE) else \
+            edge if name.endswith((ARM_FRONT_EDGE, ARM_FRONT_COVER)) else copies
     rig.morph_follow["tongue"] = MOUTH_PART
     if "teeth" in morph_targets:  # generated teeth (a face drawn without them) open with the mouth
         rig.morph_follow["teeth"] = MOUTH_PART

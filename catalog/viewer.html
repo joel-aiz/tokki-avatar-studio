@@ -327,6 +327,10 @@
   .need-note:has(.need-acts) > span:first-child { padding-top: 6px; }  /* its first line level with the buttons' text */
   .need-note .need-acts { display: flex; flex: none; gap: 6px; margin-left: auto; }
   .need-note .danger { border-color: var(--danger); }
+  /* while a job runs the bar says how far it is, and fills from the left as it goes (--pct) */
+  .need-note.busy { background: linear-gradient(to right, color-mix(in srgb, var(--accent) 22%, var(--accent-soft)) var(--pct, 0%),
+                                                var(--accent-soft) var(--pct, 0%)); }
+  .progress.warn .msg { font-size: 13px; color: inherit; }  /* a progress box as the bar (점검) */
   #btn-acting-play.stop, #btn-rig-play.stop { background: var(--danger); border-color: var(--danger); color: #fff; }  /* 중지 */
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; }
   .toast.show { opacity: 1; }
@@ -385,6 +389,9 @@
   .rig-side > div { display: grid; gap: 14px; align-content: start; }  /* the sliders spaced as in 세부 조정 */
   .rig-side h4 { margin: 0; font-size: 12.5px; }
   @media (max-width: 760px) { .rig-main { grid-template-columns: 1fr; } .rig-nav { flex-direction: row; flex-wrap: wrap; } .rig-side { grid-template-columns: 1fr; } }
+  /* 모아보기: its own page in a frame (tools/joint_split/page.html) */
+  .lab-frame { display: block; width: 100%; height: 1180px; border: 0; }  /* then as tall as its page says */
+  .lab-frame[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -396,6 +403,7 @@
     <button type="button" data-mode="motion" aria-pressed="false">모션</button>
     <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
     <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
+    <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
     <button type="button" data-mode="chat" aria-pressed="false">채팅</button>
     <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
     <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
@@ -466,7 +474,6 @@
         <code>http://127.0.0.1:8765/viewer.html</code> 로 여세요.
       </div>
       <div id="motion-main">
-        <div class="progress" id="gen-progress" hidden><div class="bar"><i id="gen-bar"></i></div><div class="msg" id="gen-msg"></div></div>
         <div class="warn" id="motion-warn" hidden></div>
         <div class="warn need-note" id="motion-need" hidden>
           <span id="motion-need-text"></span>
@@ -536,7 +543,13 @@
 
     <div class="panel" id="panel-rig" hidden>
       <div class="warn" id="rig-offline" hidden>리깅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
-      <div class="warn" id="rig-need" hidden></div>
+      <div class="warn need-note" id="rig-need" hidden>
+        <span id="rig-need-text"></span>
+        <span class="need-acts">
+          <button type="button" class="primary" id="btn-rig-gen">모두 생성</button>
+          <button type="button" class="primary" id="btn-rig-retry">다시 시도</button>
+        </span>
+      </div>
       <div class="row rig-bar">
         <button type="button" class="primary" id="btn-rig-play" title="쉬는 얼굴에서 포즈로 들어갔다 돌아오는 2초를 재생합니다">재생</button>
         <button type="button" id="btn-rig-reset">초기화</button>
@@ -611,6 +624,11 @@
       </details>
     </div>
 
+    <div class="panel" id="panel-lab" hidden>
+      <div class="warn" id="lab-offline" hidden>모아보기는 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <iframe class="lab-frame" id="lab-frame" title="모아보기"></iframe>
+    </div>
+
     <div class="panel" id="panel-check" hidden>
       <div class="warn" id="check-offline" hidden>점검은 스튜디오 서버로 열어야 합니다(<code>./studio.sh --open</code>).</div>
       <div class="warn need-note" id="check-fail" hidden><span class="need-text"></span></div>
@@ -620,15 +638,19 @@
         <label><input type="checkbox" class="check-group" value="motions" checked> 모션 <span class="note" style="margin:0">(대표 조합 × 모든 모션)</span></label>
         <label><input type="checkbox" class="check-group" value="acting" checked> 액팅 <span class="note" style="margin:0">(전체 감정 보기 × 인상 1~4)</span></label>
         <span class="spacer"></span>
-        <label title="전에 고친 아이템, 빠른 대표 조합 3개, 짧은 대본 3개 × 인상 1만(약 4분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
+        <label title="전에 고친 아이템, 빠른 대표 조합 3개, 짧은 대본 3개 × 인상 1만(약 1분)"><input type="checkbox" id="check-quick"> 빠른 점검</label>
         <button type="button" class="primary" id="btn-check-all">점검 실행</button>
       </div>
-      <div class="note info" id="check-note">전체는 약 32분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
+      <div class="note info" id="check-note">전체는 약 5분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 지난번과 같은 모션은 다시 그리지 않아 다음부터는 더 짧습니다. 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
         모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 모션 탭에서 생성).</div>
-      <div class="progress" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div>
+      <div class="progress warn" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div>
         <pre class="check-log" id="check-log"></pre></div>
-      <!-- the latest run's results: what to show of it (보기) and which group (묶음) -->
+      <!-- a run's results (기록: the latest, or one picked: the runs and the ones kept), what to show of it (보기)
+           and which group (묶음) -->
       <div class="check-results">
+        <div class="check-line"><span class="check-label">기록</span><select id="check-run" title="불러올 점검 기록"></select>
+          <button type="button" id="btn-check-keep" title="이 기록을 이름을 붙여 check_kept 폴더에 따로 보관합니다(build를 지워도 남습니다)">보관</button>
+          <button type="button" id="btn-check-unkeep-all" title="보관한 기록을 check_kept 폴더에서 모두 지웁니다(자동으로 남은 기록은 그대로)">전체삭제</button></div>
         <div class="check-line"><span class="check-label">보기</span><nav class="chips" id="check-filter"></nav></div>
         <div class="check-line"><span class="check-label">묶음</span><div class="check-sum" id="check-sum"></div></div>
       </div>
@@ -1333,11 +1355,41 @@
   let rigSeqMode = false, rigSequence = [];  // 이어 보기: motions picked in order, played one after another
   const jsonCache = new Map();
 
+  // How long things take, told to the server (POST api/timing -> build/studio_timing.jsonl, next to the server's own
+  // times: tools/timing_report.py): each API request till its answer is read, a motion stacked from its fragments,
+  // an animation put up (lottie), a job from its start to the manifest read again.
+  function reportTiming(what, ms, info = {}) {
+    if (!SERVER) return;
+    fetch("api/timing", { method: "POST", headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ what, ms: Math.round(ms), ...info }) })
+      .then((res) => res.text()).catch(() => {});  // (its answer read: a request left open keeps the page loading)
+  }
   async function fetchJson(url, opts) {
+    const started = performance.now();
     const res = await fetch(url, opts);
+    const answered = performance.now();
     const data = await res.json().catch(() => ({}));
+    if (!url.startsWith("api/jobs/"))  // (a job's progress, asked over and over)
+      reportTiming(`fetch ${url}`, performance.now() - started, { wait: Math.round(answered - started),
+                                                                  read: Math.round(performance.now() - answered) });
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;
+  }
+  if (window.lottie) {
+    const load = lottie.loadAnimation.bind(lottie);
+    lottie.loadAnimation = (opts) => {
+      const started = performance.now(), anim = load(opts), data = opts.animationData;
+      anim.addEventListener("DOMLoaded", () => reportTiming("lottie", performance.now() - started,
+        { layers: data?.layers?.length || 0, frames: data ? data.op - data.ip : 0, tab: mode }));
+      return anim;
+    };
+  }
+  {
+    const compose = composeMotion;
+    composeMotion = async (sel, name) => {
+      const started = performance.now();
+      try { return await compose(sel, name); } finally { reportTiming(`compose ${name}`, performance.now() - started); }
+    };
   }
   async function refreshManifest() {
     manifest = await fetchJson("api/manifest");
@@ -1443,8 +1495,12 @@
   const DEDICATED_VERSIONS = new Set(["wave", "surprised", "scared", "angry", "hop", "celebrate"]);
   function motionTypeOf(sel) {  // motion_types.type_of_selection: {type, item, assigned}
     const item = selectedItemId("spitem", sel);
-    if (!item || !findItem("spitem", item)) return { type: "human", item: null, assigned: false };
     const mt = manifest?.motionTypes || {};
+    if (!item || !findItem("spitem", item)) {  // an animal suit worn as the outfit ("suit": its arms stay put)
+      const suit = selectedItemId("setup", sel);
+      return suit && (mt.suits || []).includes(suit) ? { type: "suit", item: suit, assigned: true }
+        : { type: "human", item: null, assigned: false };
+    }
     const t = mt.assigned?.[item];
     return t && t !== "human" && mt.types?.[t] ? { type: t, item, assigned: true }
       : { type: mt.default || "tub", item, assigned: false };
@@ -1474,13 +1530,19 @@
       const key = rigKey(slot, item), e = manifest.items?.[key];
       if (!e || !(e.ready || []).includes(motionName)) return null;
       const done = e.motions[motionName];
+      // the item's own version for the motion type, when the store has one (the body under an animal suit, its arms
+      // still: catalog_rig.type_fragment)
+      const typed = done.types && mtype in done.types;
+      const own = typed ? done.types[mtype] : done.own, file = typed ? `${motionName}@${mtype}` : motionName;
       const [st, mo] = await Promise.all([
         loadJson(`${key}/static.json`, e.static),
-        done.own ? loadJson(`${key}/${motionName}.json`, done.at) : null]);
-      return st && (!done.own || mo) ? { st, mo, coversEyes: !!e.coversEyes } : null;
+        own ? loadJson(`${key}/${file}.json`, done.at) : null]);
+      return st && (!own || mo) ? { st, mo, coversEyes: !!e.coversEyes } : null;
     }));
     const face = selectedItemId("faceexpression", sel);
-    const fade = eyeCoverOpacity(info.faceSpan, tracks.op, manifest.eyeCoverFade || { opacity: 20, frames: 6 });
+    // while the face says something the face items give way: one over the eyes nearly gone, the others dimmed
+    const fade = eyeCoverOpacity(info.faceSpan, tracks.op, manifest.eyeCoverFade || { opacity: 10, frames: 6 });
+    const itemFade = eyeCoverOpacity(info.faceSpan, tracks.op, manifest.faceItemFade || { opacity: 30, frames: 6 });
     let nextInd = 1;
     const parts = [], bones = [], missing = [];
     items.forEach(([slot, item], n) => {
@@ -1494,6 +1556,7 @@
       bones.push(...out.bones);
       for (const p of out.parts) {
         if (fade && it.coversEyes) p.layer.ks.o = structuredClone(fade);
+        else if (itemFade && slot === "faceitem") p.layer.ks.o = structuredClone(itemFade);
         parts.push({ band: p.band, order: parts.length, layer: p.layer });
       }
     });
@@ -1623,9 +1686,15 @@
     const label = document.createElement("span");
     label.className = "label";
     label.textContent = "모션 타입";
+    if (type === "suit") {  // an outfit's own type (catalog/fixes.json armsFixed): shown, not picked here
+      nav.title = `${item} · 팔이 몸판에 붙어 그려진 동물 옷이라 팔은 움직이지 않고, 팔 동작은 몸으로 대신합니다`;
+      const chip = button(types[type] || type, true, () => {});
+      chip.dataset.type = type; chip.disabled = true;
+      return nav.replaceChildren(label, chip);
+    }
     nav.title = `${item}` + (assigned ? "" : ` · 미지정: ${types[type] || type}(으)로 동작`) +
       " · 몸이 다른 스페셜 아이템은 이 타입의 모션으로 움직입니다";
-    nav.replaceChildren(label, ...Object.entries(types).filter(([t]) => t !== "human").map(([t, text]) => {
+    nav.replaceChildren(label, ...Object.entries(types).filter(([t]) => t !== "human" && t !== "suit").map(([t, text]) => {
       const b = button(text, t === type, () => pickMotionType(item, t));
       b.dataset.type = t;
       return b;
@@ -1676,12 +1745,12 @@
     const todo = items.filter((x) => x.status !== "ok").length;
     // the box says what is missing and why; the count line under it only when there is no box
     $("motion-need").hidden = !faceOk || !notReady;
-    $("motion-summary").hidden = !$("motion-need").hidden;
     const errors = count("error") ? ` (오류 ${count("error")}개 포함)` : "";
-    $("motion-need-text").textContent = busy ? "생성 중입니다. 끝나면 모션이 나타납니다."
-      : manifest.previousFormat
+    $("motion-need-text").textContent = manifest.previousFormat
         ? `저장소 형식이 바뀌어 아이템 ${todo}개를 다시 생성해야 합니다${errors}. 그 전에는 모션 ${notReady}개를 재생할 수 없습니다.`
         : `생성이 필요한 아이템이 ${todo}개${errors} 있어 모션 ${notReady}개를 재생할 수 없습니다. 생성하면 모두 재생됩니다.`;
+    needBusy("motion-need", "끝나면 모션이 나타납니다.");  // a job going: its progress there (shown for it, if it was not)
+    $("motion-summary").hidden = !$("motion-need").hidden;
     $("btn-gen-inline").hidden = !!busy;
     $("btn-reset-inline").hidden = !!busy;
     $("btn-reset-inline").disabled = items.every((x) => x.status === "missing");  // nothing made yet
@@ -2068,11 +2137,62 @@
     if (!SERVER) return;
     followGoingCheck();
     try { checkRuns = await fetchJson("api/check-runs"); } catch (e) { noteBox("check-fail", "점검 기록을 받지 못했습니다: " + e.message); return; }
-    // the latest run only (the one going, while a check runs)
+    // the latest run (the one going, while a check runs), or the one picked in 기록
     const id = checkRun && checkRuns.some((r) => r.id === checkRun.id) ? checkRun.id : checkRuns[0]?.id;
     checkRun = id ? await fetchJson(`api/check-runs/${encodeURIComponent(id)}`) : null;
+    renderCheckRuns();
     renderCheckIssues();
   }
+  // 기록: every run and every kept one, newest first (a kept one by its name), and the one shown: kept or not
+  function renderCheckRuns() {
+    const when = (t) => new Date(t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+    const pick = $("check-run");
+    pick.replaceChildren(...checkRuns.map((r) => {
+      const groups = Object.values(r.groups || {});
+      const n = groups.reduce((a, g) => a + (g.issues || 0), 0), fresh = groups.reduce((a, g) => a + (g.new || 0), 0);
+      const text = [r.kept ? `★ ${r.kept.name || "보관"}` : "", when(r.started), r.quick ? "빠른 점검" : "전체 점검",
+        Object.keys(r.groups || {}).map((g) => CHECK_GROUPS[g]).join("·"), `문제 ${n}${fresh ? ` (새 ${fresh})` : ""}`,
+        r.running ? "점검 중" : r.finished ? "" : "중단됨"].filter(Boolean).join(" · ");
+      return new Option(text, r.id, false, r.id === checkRun?.id);
+    }));
+    pick.disabled = !checkRuns.length;
+    const btn = $("btn-check-keep");
+    btn.disabled = !checkRun || checkRuns.find((r) => r.id === checkRun.id)?.running;
+    btn.textContent = checkRun?.kept ? "보관 해제" : "보관";
+    $("btn-check-unkeep-all").disabled = !checkRuns.some((r) => r.kept);
+  }
+  $("btn-check-unkeep-all").onclick = async () => {
+    const n = checkRuns.filter((r) => r.kept).length;
+    if (!n || !confirm(`보관한 기록 ${n}개를 모두 지웁니다. 되돌릴 수 없습니다.`)) return;
+    try {
+      await fetchJson("api/check-kept", { method: "DELETE" });
+      toast("보관한 기록을 모두 지웠습니다");
+      await renderCheckTab();
+    } catch (e) { toast("지우지 못했습니다: " + e.message); }
+  };
+  $("check-run").onchange = () => { checkRun = { id: $("check-run").value }; renderCheckTab(); };
+  $("btn-check-keep").onclick = async () => {
+    const run = checkRun;
+    if (!run) return;
+    let name = "";
+    if (run.kept) {
+      if (!confirm(`보관한 기록${run.kept.name ? ` 「${run.kept.name}」` : ""}을 check_kept 폴더에서 지웁니다.`)) return;
+    } else {
+      // offered: when the run was made, to the second, what it checked and how many problems it found
+      const d = new Date(run.started * 1000), two = (n) => String(n).padStart(2, "0");
+      const open = (run.issues || []).filter((i) => !i.ignored).length;
+      const offered = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}` +
+        `_${run.quick ? "빠른점검" : "전체점검"}_문제${open}`;
+      name = prompt("보관할 이름", offered);
+      if (name === null) return;  // (cancelled)
+    }
+    try {
+      await fetchJson(`api/check-runs/${encodeURIComponent(run.id)}/keep`, run.kept ? { method: "DELETE" } :
+        { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+      toast(run.kept ? "보관을 해제했습니다" : "보관했습니다");
+      await renderCheckTab();
+    } catch (e) { toast((run.kept ? "해제하지 못했습니다: " : "보관하지 못했습니다: ") + e.message); }
+  };
   function renderCheckIssues() {
     const run = checkRun;
     const shows = [["open", "열린 문제"], ["new", "새로 생긴 것"], ["ignored", "숨긴 것"]];
@@ -2298,6 +2418,7 @@
   // into 중지 (red) till it ends; a line clicked plays that line alone
   let actingNeed = "";  // the last acting's trouble (items left out, or no acting at all)
   let actingBusy = false;  // an acting being made
+  let actingWriting = false;  // 새 대사: the lines being written by the model
   let actingAfterJob = false;  // the acting to make once the job making the items is done
   let actingKey = "";  // what the acting made was made of (the avatar, the script, the streaming)
   let actingFailedKey = "";  // what the last 모두 생성 that failed was for (its lines say 생성 실패 while it stays so)
@@ -2327,8 +2448,8 @@
     const picked = !!$("acting-sample").value;
     const errors = unmade.filter(([s, i]) => manifest.items?.[rigKey(s, i)]?.error).length;
     const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
-    box.hidden = faceOk && !unmade.length && fresh && !busy && !actingBusy && !actingNeed;
-    $("acting-need-text").textContent = busy ? "생성 중입니다. 끝나면 연기까지 만듭니다."
+    box.hidden = faceOk && !unmade.length && fresh && !busy && !actingBusy && !actingNeed && !actingWriting;
+    $("acting-need-text").textContent = actingWriting ? "온디바이스 모델이 대사를 쓰는 중입니다. 끝나면 연기까지 만듭니다."
       : actingBusy ? "연기를 만드는 중입니다. 끝나면 시작할 수 있습니다."
       : !faceOk ? "이 얼굴은 연기할 수 없습니다. 위의 얼굴에서 인상 1~4를 골라 보세요."
       : !picked ? "대본을 고르면 생성할 수 있습니다."
@@ -2338,9 +2459,10 @@
       : !fresh ? (acting ? "대본이나 얼굴이 바뀌었습니다. 연기를 다시 생성하면 시작할 수 있습니다."
                          : "연기를 생성하면 시작할 수 있습니다.")
       : actingNeed;
-    $("btn-acting-gen").hidden = !!busy || actingBusy || !faceOk || (!unmade.length && fresh);
+    needBusy("acting-need", actingAfterJob ? "끝나면 연기까지 만듭니다." : "끝나면 다시 생성할 수 있습니다.");
+    $("btn-acting-gen").hidden = !!busy || actingBusy || actingWriting || !faceOk || (!unmade.length && fresh);
     $("btn-acting-gen").disabled = !picked;
-    $("btn-acting-reset").hidden = !!busy || actingBusy || !faceOk;
+    $("btn-acting-reset").hidden = !!busy || actingBusy || actingWriting || !faceOk;
     $("btn-acting-reset").disabled = items.every(([s, i]) => !manifest.items?.[rigKey(s, i)]);  // nothing made yet
     play.disabled = !actingRunning && (!fresh || !!busy || actingBusy);
     if (!fresh) renderPendingLines(actingBusy || (busy && actingAfterJob) ? "생성 중"  // the lines picked, and where
@@ -2425,18 +2547,23 @@
     const sample = $("acting-sample").value;
     if (!sample || !SERVER) return;
     $("btn-acting-write").disabled = true;
-    actingStatus("온디바이스 모델이 대사를 쓰는 중…");
+    actingWriting = true; actingNeed = "";
+    renderActingNeed();  // (the bar says the lines are being written)
     try {
       const res = await fetchJson("api/acting/write", { method: "POST", headers: { "Content-Type": "application/json" },
                                                         body: JSON.stringify({ sample }) });
       $("acting-script").value = textOf(res);
       window.studioActingWritten = res;  // tests/viewer_acting.js
       toast(res.tagged ? "새 대사를 썼습니다 (감정 태그: 분류 모델)" : "새 대사를 썼습니다 (분류 모델이 없어 태그 없이: 단어로 연기)");
+      actingWriting = false;
       $("btn-acting-gen").onclick();  // its acting made (the items first, if any), for 시작
     } catch (e) {
-      actingStatus("대사를 쓰지 못했습니다: " + e.message);
+      actingNeed = "대사를 쓰지 못했습니다: " + e.message;
+      toast(actingNeed);  // (the bar may have more to say first: what to make)
     } finally {
+      actingWriting = false;
       $("btn-acting-write").disabled = false;
+      renderActingNeed();
     }
   };
   // the script's lines before its acting is made: its sentences as the actor splits them (acting.parse_line: tags out,
@@ -2548,7 +2675,7 @@
   // change shows the pose held still at once (a held pose takes a few ms once rigged); ▶ 재생 plays rest → pose →
   // rest; turning on a mark, an effect or a gesture plays it
   const RIG_TABS = [["look", "시선·머리"], ["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["fx", "기호·효과"],
-                    ["arms", "팔·손"], ["body", "몸짓"], ["feel", "Mix"]];
+                    ["arms", "팔·손"], ["legs", "다리"], ["body", "몸짓"], ["feel", "Mix"]];
   // shape tiles: [label, glyph, channels]; a tile sets its group's channels (the others of the group back to 0)
   const RIG_GROUPS = {
     eyes: { keys: ["eyes_wide", "eye_smile", "lid_heavy", "lid_flat", "lid_angry", "lid_sad", "lid_sulky", "wink", "blink",
@@ -2567,18 +2694,27 @@
                      ["∩", "∩", { frown: 1 }], ["삐죽", "ε", { pout: 1 }], ["한쪽 입꼬리", "‿ˊ", { smirk: 1 }],
                      ["이 드러냄", "▭", { grimace: 1 }], ["메롱", "ᵔpᵔ", { tongue_out: 1 }]] },
   };
+  // (the 모아보기 tab's page lists the same postures: tools/joint_split/page.html keeps these two lists word for word,
+  // tests/test_lab.py)
+  // [label, glyph, arms {side: [0, forearm]}, heart, gesture]: the shoulders stay put (joint_rules), the elbows fold
   const RIG_ARMS = [["내림", "🙂", { L: [0, 0], R: [0, 0] }, false, null], ["손 흔들기", "👋", { L: [0, 0], R: [0, 0] }, false, "wave"],
                     ["턱 괴기", "🤔", { L: [0, 0], R: [0, 160] }, false, null], ["가슴에 손", "🫶", { L: [0, 0], R: [0, 140] }, true, null],
-                    ["한 손 들기", "🙋", { L: [0, 0], R: [4, -110] }, false, null], ["만세", "🙌", { L: [4, 120], R: [4, -120] }, false, null]];
-  const RIG_HEAD_GESTURES = ["nod", "shake", "look_around"], RIG_BODY_GESTURES = ["hop", "celebrate", "wave_body"];
+                    ["한 손 들기", "🙋", { L: [0, 0], R: [0, -110] }, false, null], ["만세", "🙌", { L: [0, 120], R: [0, -120] }, false, null],
+                    ["왼손 턱 괴기", "🤔", { L: [0, -160], R: [0, 0] }, false, null], ["두 손 모으기", "🙏", { L: [0, -115], R: [0, 115] }, false, null]];
+  // [label, glyph, legs {side: [thigh, shin]}]: thigh_L turns + to open outward, thigh_R - (joint_rules.hip)
+  const RIG_LEGS = [["서기", "🧍", { L: [0, 0], R: [0, 0] }], ["벌리기", "🧎", { L: [15, 0], R: [-15, 0] }],
+                    ["모으기", "🦵", { L: [-8, 0], R: [8, 0] }], ["무릎 굽히기", "⤵", { L: [10, -20], R: [-10, 20] }],
+                    ["한 발 내밀기", "👟", { L: [0, 0], R: [-15, 10] }]];
+  const RIG_HEAD_GESTURES = ["nod", "shake", "look_around"], RIG_BODY_GESTURES = ["hop", "celebrate", "sway"];
   const RIG_GLYPH = { exclaim: "!", question: "?", anger: "✳", zzz: "zZ", swirl: "◎", thought: "☁", bulb: "💡",
                       sorry_drop: "💧", sweat: "💦", sigh: "〰", heartbeat: "💗", stars: "✦", wink_star: "★", twinkle: "✧",
                       heart_eyes: "♥ ♥", spiral_eyes: "@ @", welling: "≋", tears: "💧", dark_circles: "◡◡", fear_shade: "▓", fear_lines: "|||",
-                      drool: "∫", hop: "⤒", celebrate: "🎉", nod: "↕", shake: "↔", look_around: "👀", wave: "👋", wave_body: "〜" };
+                      drool: "∫", hop: "⤒", celebrate: "🎉", nod: "↕", shake: "↔", look_around: "👀", wave: "👋", sway: "〜" };
   const RIG_EYE_EFFECTS = ["heart_eyes", "spiral_eyes", "welling", "tears"];
   const RIG_FACE_EFFECTS = ["fear_shade", "fear_lines", "dark_circles", "drool"];
   const rigEmpty = () => ({ face: {}, feel: {}, look: { x: 0, y: 0, head: 0.4 }, marks: [], effects: [],
-                            arms: { L: [0, 0], R: [0, 0] }, heart: false, gesture: null, gestureSize: 1 });
+                            arms: { L: [0, 0], R: [0, 0] }, legs: { L: [0, 0], R: [0, 0] }, heart: false, gesture: null,
+                            gestureSize: 1 });
   let rigOpts = null, rigState = rigEmpty(), rigTab = "look", rigShown = null, rigBusy = false, rigQueued = null, rigTimer = 0;
   let rigPlayId = 0;  // 중지 moves it on: a play made before it is not shown
   function rigPlaying(on) {
@@ -2593,7 +2729,8 @@
     const face = Object.fromEntries(Object.entries(rigState.face).filter(([, v]) => Math.abs(v) > 0.001));
     const feel = Object.fromEntries(Object.entries(rigState.feel).filter(([, v]) => v > 0.001));
     return { selection: effectiveSelection(selection), face, feel, look: rigState.look, marks: rigState.marks,
-             effects: rigState.effects, arms: rigState.arms, heart: rigState.heart, gesture: rigState.gesture,
+             effects: rigState.effects, arms: rigState.arms, legs: rigState.legs, leg_limits: rigEngine?.pkg.legLimits || null,
+             heart: rigState.heart, gesture: rigState.gesture,
              gesture_size: RIG_BODY_GESTURES.includes(rigState.gesture) ? rigState.gestureSize : 1, mode };
   }
   function rigStatus(text) { $("rig-status").textContent = text || ""; }
@@ -2628,23 +2765,54 @@
   // what the controls say: no server call while they move. The server makes the plays (▶ 재생, a gesture)
   let rigEngine = null, rigEngineSel = "", rigTables = null, rigCanvas = null, rigEngineLoading = null;
   const rigTarget = () => ({ face: rigState.face, feel: rigState.feel, look: rigState.look, arms: rigState.arms,
-                             heart: rigState.heart, marks: rigState.marks, effects: rigState.effects });
+                             legs: rigState.legs, heart: rigState.heart, marks: rigState.marks, effects: rigState.effects });
+  // a leg's (thigh, shin) ranges on this avatar: the rules' (joint_rules, in the options), within its own limits under
+  // a skirt (the package's legLimits)
+  function rigLegRange(s) {
+    const o = rigOpts.legs, lim = rigEngine?.pkg.legLimits || {};
+    let [lo, hi] = o.hip[s];
+    const out = lim.hipOut ?? Infinity, inn = lim.hipIn ?? Infinity, knee = Math.min(o.knee[s][1], lim.knee ?? Infinity);
+    if (s === "L") { lo = Math.max(lo, -inn); hi = Math.min(hi, out); } else { lo = Math.max(lo, -out); hi = Math.min(hi, inn); }
+    return { thigh: [lo, hi], shin: [-knee, knee], limited: Object.keys(lim).length ? lim : null };
+  }
+  // an avatar whose arms no motion turns (a special item, an animal suit: the package's motionType)
+  const rigArmsFixed = () => !!rigEngine && (rigEngine.pkg.motionType || "human") !== "human";
+  function rigClampLegs() {
+    if (!rigOpts) return;
+    if (rigArmsFixed()) rigState.arms = { L: [0, 0], R: [0, 0] };
+    for (const s of ["L", "R"]) {
+      const r = rigLegRange(s);
+      rigState.legs[s] = [Math.max(r.thigh[0], Math.min(r.thigh[1], rigState.legs[s][0])),
+                          Math.max(r.shin[0], Math.min(r.shin[1], rigState.legs[s][1]))];
+    }
+  }
   async function rigEnsureEngine() {
     const key = JSON.stringify(effectiveSelection(selection));
     if (rigEngine && rigEngineSel === key) return rigEngine;
     if (rigEngineLoading?.key === key) return rigEngineLoading.promise;
     const promise = (async () => {
       const started = performance.now();
-      rigStatus("엔진 준비 중… (처음 한 번은 리깅과 팔 조각을 준비하느라 오래 걸립니다)");
-      rigTables = rigTables || await fetchJson("api/rig/channels");
-      const pkg = await fetchJson("api/rig/package", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                       body: JSON.stringify({ selection: effectiveSelection(selection) }) });
+      rigStatus("");
+      rigNeed = { kind: "preparing", msg: "" }; renderRigNeed();  // the bar over the tab says so till it is ready
+      let pkg;
+      try {
+        rigTables = rigTables || await fetchJson("api/rig/channels");
+        pkg = await fetchJson("api/rig/package", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                   body: JSON.stringify({ selection: effectiveSelection(selection) }) });
+      } catch (e) {
+        if (rigEngineLoading?.key === key) { rigNeed = { kind: "failed", msg: e.message }; renderRigNeed(); }
+        throw e;
+      }
       if (rigEngine) rigEngine.stop();
       rigEngine = new RigEngine(pkg, rigTables);
       rigEngineSel = key;
       rigSetFace(pkg.face || { brows: true });
+      rigClampLegs();  // (another avatar's skirt: the legs within its limits)
+      if (rigTab === "legs" || rigTab === "arms") renderRigPane();
+      renderRigLimits(); renderRigSummary();
       rigEngine.setTarget(rigTarget()); rigEngine.snap();
-      rigStatus(`엔진 준비됨 · ${Math.round(performance.now() - started)}ms` + (pkg.missing.length ? ` · 빠진 아이템 ${pkg.missing.length}개` : ""));
+      rigStatus(`엔진 준비됨 · ${Math.round(performance.now() - started)}ms`);
+      rigNeed = { kind: "", msg: "" }; renderRigNeed();  // (the items left out, if any, are said there)
       return rigEngine;
     })();
     rigEngineLoading = { key, promise };
@@ -2667,7 +2835,7 @@
   }
   function rigStopEngine() { if (rigEngine) rigEngine.stop(); }
   const rigHold = () => {
-    if (!rigEngine) { rigEnsureEngine().then(rigHold).catch((e) => rigStatus("엔진을 준비하지 못했습니다: " + e.message)); return; }
+    if (!rigEngine) { rigEnsureEngine().then(rigHold).catch(() => {}); return; }  // (a failure is said in the bar)
     rigEngine.setTarget(rigTarget());
     const was = !!rigEngine._raf;
     rigShowEngine();
@@ -2813,11 +2981,11 @@
           ${rigSlider("cheek_raise", null, { blocked: rigFace.cheeks ? "" : "볼 꾸미기 아이템이 있을 때만 움직여요" })}</div>`;
       case "arms": {
         const side = (s, name) => {
-          const [lo, hi] = o.arms.fore[s];
-          const foreLabel = s === "R" ? "아래팔 (− 들기 · + 몸 앞으로 접기)" : "아래팔 (들기)";
+          const [lo, hi] = rigArmsFixed() ? [0, 0] : o.arms.fore[s];
+          const foreLabel = s === "R" ? "팔꿈치 (− 들기 · + 몸 앞으로 접기)" : "팔꿈치 (− 몸 앞으로 접기 · + 들기)";
           return `<div><h4>${name}</h4>
-            ${rigSlider(`arm_${s}_up`, "위팔 벌림", { lo: 0, hi: o.arms.upperOut, step: 0.5, value: rigState.arms[s][0], fmt: (v) => `${v}°` })}
-            ${rigSlider(`arm_${s}_fore`, foreLabel, { lo, hi, step: 1, value: rigState.arms[s][1], fmt: (v) => `${v}°` })}</div>`;
+            ${rigSlider(`arm_${s}_fore`, foreLabel, { lo, hi, step: 1, value: rigState.arms[s][1], fmt: (v) => `${v}°`,
+                        blocked: rigArmsFixed() ? "이 옷은 팔이 몸판에 붙어 그려져 팔을 움직이지 않아요" : "" })}</div>`;
         };
         return `<h3>자세</h3>${rigTiles(RIG_ARMS.map(([label, glyph], i) => [`arm:${i}`, glyph, label]), (k) => {
             const [, , arms, , gesture] = RIG_ARMS[Number(k.split(":")[1])];  // the heart goes with any posture
@@ -2825,7 +2993,26 @@
           })}
           <h3>팔 각도</h3><div class="rig-side">${side("L", "왼팔 (화면 왼쪽)")}${side("R", "오른팔 (화면 오른쪽)")}</div>
           <h3>손 위</h3>${rigTiles([["heart", "💗", "하트 표시"]], () => rigState.heart)}
-          <div class="note">몸 앞으로 접는 팔은 오른팔만 됩니다(왼팔은 몸 앞 사본이 없어 몸 뒤로 가려져요). 손에 든 아이템은 팔이 움직이는 동안 사라집니다.</div>`;
+          <div class="note">어깨는 고정이고 팔꿈치만 굽힙니다(어깨를 돌리면 옷의 겨드랑이가 벌어져요). 몸 앞으로 접은 팔은 몸 위에 그려지고, 두 팔이 겹치면 오른팔이 위입니다. 손에 든 아이템은 팔이 움직이는 동안 사라집니다.</div>`;
+      }
+      case "legs": {
+        const side = (s, name) => {
+          const r = rigLegRange(s);
+          const hipLabel = s === "L" ? "엉덩이 (− 모으기 · + 벌리기)" : "엉덩이 (− 벌리기 · + 모으기)";
+          const none = (range) => (range[0] === 0 && range[1] === 0 ? "이 옷에서는 다리가 옷 밖으로 나와 막혀 있어요" : "");
+          return `<div><h4>${name}</h4>
+            ${rigSlider(`leg_${s}_thigh`, hipLabel, { lo: r.thigh[0], hi: r.thigh[1], step: 1, value: rigState.legs[s][0], fmt: (v) => `${v}°`, blocked: none(r.thigh) })}
+            ${rigSlider(`leg_${s}_shin`, "무릎", { lo: r.shin[0], hi: r.shin[1], step: 1, value: rigState.legs[s][1], fmt: (v) => `${v}°`, blocked: none(r.shin) })}</div>`;
+        };
+        const fits = (legs) => ["L", "R"].every((s) => { const r = rigLegRange(s);
+          return legs[s][0] >= r.thigh[0] && legs[s][0] <= r.thigh[1] && legs[s][1] >= r.shin[0] && legs[s][1] <= r.shin[1]; });
+        const lim = rigLegRange("L").limited;
+        return `<h3>자세</h3>${rigTiles(RIG_LEGS.map(([label, glyph], i) => [`leg:${i}`, glyph, label]),
+            (k) => JSON.stringify(RIG_LEGS[Number(k.split(":")[1])][2]) === JSON.stringify(rigState.legs),
+            (k) => (fits(RIG_LEGS[Number(k.split(":")[1])][2]) ? "" : "이 옷에서는 다리가 옷 밖으로 나오는 자세예요"))}
+          <h3>다리 각도</h3><div class="rig-side">${side("L", "왼다리 (화면 왼쪽)")}${side("R", "오른다리 (화면 오른쪽)")}</div>
+          <div class="note">정면을 보는 캐릭터라 다리는 옆으로 벌리기·모으기와 무릎 굽히기만 됩니다. 두 다리가 겹치면 오른다리가 위입니다.${
+            lim ? ` 이 아바타는 치마·코트 밖으로 다리가 나오지 않게 벌리기 ${lim.hipOut}°, 모으기 ${lim.hipIn}°, 무릎 ${lim.knee}°까지만 됩니다.` : ""}</div>`;
       }
       case "body": return `<h3>몸짓 (하나씩, 켜면 재생)</h3>${toggles(RIG_BODY_GESTURES, rigState.gesture ? [rigState.gesture] : [], o.gestures)}
         <details data-group="body"${rigFolded.has("body") ? "" : " open"}><summary>세부 조정</summary><div class="rig-sliders">
@@ -2866,7 +3053,10 @@
     if (!rigFace.cheeks) limits.push("볼 꾸미기 아이템이 없어 <b>볼 올림</b>이 막혀 있어요(볼 올림은 그 아이템만 움직임).");
     for (const g of rigOpts?.exclusive?.effects || [])
       limits.push(`<b>${g.map((k) => esc(rigOpts.effects[k])).join("·")}</b>은 같은 자리에 그려져 하나만 켤 수 있어요.`);
-    limits.push("몸 앞으로 접는 팔은 <b>오른팔</b>만 돼요(왼팔은 몸 뒤로 가려짐).");
+    limits.push("<b>어깨</b>는 고정이에요(팔꿈치·엉덩이·무릎만 굽힘).");
+    if (rigArmsFixed()) limits.push("팔이 몸판에 붙어 그려진 옷(동물 옷·스페셜 아이템)이라 <b>팔</b>은 움직이지 않아요.");
+    const leg = rigEngine?.pkg.legLimits;
+    if (leg) limits.push(`치마·코트 밖으로 다리가 나오지 않게 <b>다리</b>는 벌리기 ${leg.hipOut}°, 모으기 ${leg.hipIn}°, 무릎 ${leg.knee}°까지만 돼요.`);
     $("rig-limits").innerHTML = `<ul style="margin:0;padding-left:18px">${limits.map((l) => `<li>${l}</li>`).join("")}</ul>`;
   }
   function renderRigNav() {
@@ -2897,16 +3087,17 @@
         if (name === "look_head") rigState.look.head = v;
         else if (name === "gesture_size") rigState.gestureSize = v;
         else if (name.startsWith("feel:")) rigState.feel[name.slice(5)] = v;
-        else if (name.startsWith("arm_")) { const [, s, part] = name.split("_"); rigState.arms[s][part === "up" ? 0 : 1] = v; }
+        else if (name.startsWith("arm_")) { const [, s] = name.split("_"); rigState.arms[s] = [0, v]; }
+        else if (name.startsWith("leg_")) { const [, s, part] = name.split("_"); rigState.legs[s][part === "thigh" ? 0 : 1] = v; }
         else rigState.face[name] = v;
-        out.textContent = name.startsWith("arm_") ? `${v}°` : name === "gesture_size" ? `${round2(v)}배` : round2(v);
+        out.textContent = /^(arm|leg)_/.test(name) ? `${v}°` : name === "gesture_size" ? `${round2(v)}배` : round2(v);
         el.classList.toggle("on", Math.abs(v) > 0.001);
         renderRigSummary();
         rigHold();
       };
       // the posture tiles as they are now; the sliders a shape lets move (rigSliderBlocked)
       input.onchange = () => {
-        if (name.startsWith("arm_") || RIG_GATES.includes(name)) renderRigPane();
+        if (/^(arm|leg)_/.test(name) || RIG_GATES.includes(name)) renderRigPane();
         if (name === "gesture_size" && rigState.gesture) rigSend("play");  // a gesture is a play: again at its new size
       };
       input.ondblclick = () => { input.value = name === "gesture_size" ? "1" : "0"; input.oninput(); input.onchange(); };  // back to rest
@@ -2920,6 +3111,7 @@
         rigState.arms = JSON.parse(JSON.stringify(arms)); rigState.heart = heart || rigState.heart; rigState.gesture = gesture;
         play = !!gesture;
       }
+      else if (k.startsWith("leg:")) { rigState.legs = JSON.parse(JSON.stringify(RIG_LEGS[Number(k.slice(4))][2])); rigClampLegs(); }
       else if (k === "heart") rigState.heart = !rigState.heart;
       else if (k in rigOpts.marks) rigState.marks = toggleIn(rigState.marks, k);
       else if (k in rigOpts.effects) rigState.effects = toggleIn(rigState.effects, k);
@@ -2945,7 +3137,8 @@
     for (const [k, v] of Object.entries(rigState.feel)) add(`${o.feelings[k]} ${round2(v)}`, () => { delete rigState.feel[k]; });
     for (const k of rigState.marks) add(o.marks[k], () => { rigState.marks = rigState.marks.filter((x) => x !== k); });
     for (const k of rigState.effects) add(o.effects[k], () => { rigState.effects = rigState.effects.filter((x) => x !== k); });
-    for (const s of ["L", "R"]) if (rigState.arms[s].some((v) => v)) add(`${s === "L" ? "왼팔" : "오른팔"} ${rigState.arms[s].join("° / ")}°`, () => { rigState.arms[s] = [0, 0]; });
+    for (const s of ["L", "R"]) if (rigState.arms[s].some((v) => v)) add(`${s === "L" ? "왼팔" : "오른팔"} 팔꿈치 ${rigState.arms[s][1]}°`, () => { rigState.arms[s] = [0, 0]; });
+    for (const s of ["L", "R"]) if (rigState.legs[s].some((v) => v)) add(`${s === "L" ? "왼다리" : "오른다리"} ${rigState.legs[s].join("° / ")}°`, () => { rigState.legs[s] = [0, 0]; });
     if (rigState.heart) add("손 위 하트", () => { rigState.heart = false; });
     if (rigState.gesture) add(o.gestures[rigState.gesture] + (rigState.gestureSize !== 1 && RIG_BODY_GESTURES.includes(rigState.gesture)
       ? ` ${round2(rigState.gestureSize)}배` : ""), () => { rigState.gesture = null; });
@@ -2961,6 +3154,7 @@
                      brows: RIG_GROUPS.brows.keys.some((k) => rigState.face[k]), mouth: RIG_GROUPS.mouth.keys.some((k) => rigState.face[k]),
                      fx: ["flush_red", "blush", "cheek_raise"].some((k) => rigState.face[k]) || RIG_FACE_EFFECTS.some((k) => rigState.effects.includes(k)) ||
                          rigState.marks.length, arms: rigState.arms.L.some((v) => v) || rigState.arms.R.some((v) => v) || rigState.heart,
+                     legs: rigState.legs.L.some((v) => v) || rigState.legs.R.some((v) => v),
                      body: RIG_BODY_GESTURES.includes(rigState.gesture), feel: Object.keys(rigState.feel).length }[b.dataset.tab];
       b.innerHTML = esc(RIG_TABS.find(([t]) => t === b.dataset.tab)[1]) + (busy ? "<i>●</i>" : "");
     });
@@ -2974,16 +3168,31 @@
     }
     renderRigNav();
     renderRigPane(); renderRigSummary();
-    try { await rigEnsureEngine(); } catch (e) { rigStatus("엔진을 준비하지 못했습니다: " + e.message); return; }
-    // the items not made (a store of an older format reads as empty): the avatar shows without them, or not at all
-    const missing = rigEngine?.pkg.missing || [];
-    $("rig-need").hidden = !missing.length;
-    $("rig-need").textContent = manifest?.previousFormat
-      ? `저장소 형식이 바뀌어 아이템 ${missing.length}개를 다시 생성해야 아바타가 나옵니다. 모션 탭에서 생성하세요.`
-      : `생성되지 않은 아이템 ${missing.length}개가 빠져 보입니다. 모션 탭에서 생성하세요.`;
+    try { await rigEnsureEngine(); } catch { return; }  // (said in the bar, with 다시 시도)
     if (mode !== "rig") return;
     rigHold();
   }
+  // The bar over the tab: the rig being prepared (the server makes what the avatar needs: every item's look, the
+  // talk, the arm pieces), a job's progress, a failure (다시 시도), or the items left out of the avatar (모두 생성: a
+  // store of an older format reads as empty, an item may have failed).
+  let rigNeed = { kind: "", msg: "" };  // "preparing" | "failed" | ""
+  function renderRigNeed() {
+    const missing = (rigNeed.kind ? [] : rigEngine?.pkg.missing) || [], busy = jobBusy();
+    const text = rigNeed.kind === "preparing"
+      ? "리깅 데이터를 준비하는 중입니다. 처음 쓰는 아이템은 모습과 팔 조각을 생성하느라 오래 걸립니다."
+      : rigNeed.kind === "failed" ? `리깅 데이터를 준비하지 못했습니다: ${rigNeed.msg}`
+      : !missing.length ? ""
+      : manifest?.previousFormat
+        ? `저장소 형식이 바뀌어 아이템 ${missing.length}개를 다시 생성해야 합니다. 그 전에는 아바타에서 빠져 보입니다.`
+        : `생성이 필요한 아이템이 ${missing.length}개 있어 아바타에서 빠져 보입니다. 생성하면 모두 나옵니다.`;
+    $("rig-need").hidden = !text;
+    $("rig-need-text").textContent = text;
+    needBusy("rig-need", "끝나면 리깅 데이터를 다시 준비합니다.");
+    $("btn-rig-gen").hidden = busy || !missing.length;
+    $("btn-rig-retry").hidden = busy || rigNeed.kind !== "failed";
+  }
+  $("btn-rig-gen").onclick = () => startJob({ motions: ["talk", "think"] });  // what the rig needs (the server's own list)
+  $("btn-rig-retry").onclick = () => renderRig();
   // 재생 ↔ 중지: 중지 drops the play (made or on its way) and goes back to the held pose
   $("btn-rig-play").onclick = () => {
     if (!$("btn-rig-play").classList.contains("stop")) { rigSend("play"); return; }
@@ -3172,11 +3381,14 @@
   // under it, both avatars' items as the 모션 tab shows them
   let chatNeedMsg = "";
   function chatNeed(text) { chatNeedMsg = text || ""; renderChatNeed(); }
+  let chatWorkMsg = "";  // what is being made now (the avatars prepared, the chat acted): said in the bar, no buttons
+  function chatWorking(text) { chatWorkMsg = text || ""; renderChatNeed(); }
   function renderChatNeed() {
-    const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
-    $("chat-need").hidden = !chatNeedMsg;
-    $("chat-need-text").textContent = busy ? "생성 중입니다. 끝나면 다시 준비합니다." : chatNeedMsg;
-    $("btn-chat-gen").hidden = $("btn-chat-reset").hidden = !!busy;
+    const busy = jobBusy();
+    $("chat-need").hidden = !chatNeedMsg && !chatWorkMsg;
+    $("chat-need-text").textContent = chatWorkMsg || chatNeedMsg;
+    needBusy("chat-need", "끝나면 다시 준비합니다.");
+    $("btn-chat-gen").hidden = $("btn-chat-reset").hidden = busy || !!chatWorkMsg;
     $("chat-items").hidden = !SERVER;
     $("chat-items").innerHTML = SERVER ? statusChips(chatItems()) : "";
     if (SERVER && !manifest) refreshManifest().then(renderChatNeed, () => {});  // the dots once the store is known
@@ -3202,19 +3414,21 @@
     const faces = [chatMeSelection(), chatOtherSelection()].map((s) => selectedItemId("faceexpression", s) || "");
     if (!faces.every((f) => FACE_PREFIXES.some((p) => f.startsWith(p)))) return;  // (said when a message is sent)
     const started = performance.now();
-    chatStatus("아바타 준비 중… (처음 쓰는 아이템은 모습과 말하기 모션을 생성합니다)");
+    chatStatus("");
+    chatWorking("두 아바타를 준비하는 중입니다. 처음 쓰는 아이템은 모습과 말하기 모션을 생성하느라 오래 걸립니다.");
     try {
       const res = await fetchJson("api/chat/prepare", { method: "POST", headers: { "Content-Type": "application/json" },
                                                         body: JSON.stringify(body) });
       if (key !== chatPrepared) return;
       try { await refreshManifest(); } catch { /* keep the old one: only the item dots are late */ }
       const made = res.made.length ? `아이템 ${res.made.length}개 생성 · ` : "";
-      chatNeed(res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 빠집니다` : "");
+      chatWorkMsg = "";
+      chatNeed(res.missing.length ? `생성이 필요한 아이템이 ${res.missing.length}개 있어 아바타에서 빠져 보입니다. 생성하면 모두 나옵니다.` : "");
       chatStatus(res.missing.length || !res.made.length ? ""
         : `준비 완료 · ${made}${((performance.now() - started) / 1000).toFixed(1)}초`);
       window.studioChatPrepared = res;  // tests/viewer_chat.js
     } catch (e) {
-      if (key === chatPrepared) { chatPrepared = ""; chatStatus(""); chatNeed("아바타를 준비하지 못했습니다: " + e.message); }
+      if (key === chatPrepared) { chatPrepared = ""; chatWorkMsg = ""; chatStatus(""); chatNeed("아바타를 준비하지 못했습니다: " + e.message); }
     }
   }
   // the whole chat acted again (the same acting up to the new message: acting is seeded by the words); played on
@@ -3229,8 +3443,8 @@
       }
     }
     const token = ++chatToken;
-    chatNeed("");
-    chatStatus("연기를 만드는 중… (처음 쓰는 아이템은 모습과 말하기 모션을 만드느라 오래 걸립니다)");
+    chatNeedMsg = ""; chatStatus("");
+    chatWorking("연기를 만드는 중입니다. 처음 쓰는 아이템은 모습과 말하기 모션을 만드느라 오래 걸립니다.");
     $("btn-chat-play").disabled = true;
     const started = performance.now();
     try {
@@ -3242,7 +3456,7 @@
       chatLines = res.lines;
       chatWords = { emotions: res.emotions || {}, cues: res.cues || {}, gestures: res.gestures || {}, marks: res.marks || {} };
       renderChatLog();
-      if (!res.me) { chatStatus("가려진 메시지만 있어 연기하지 않았습니다"); return; }
+      if (!res.me) { chatWorking(""); chatStatus("가려진 메시지만 있어 연기하지 않았습니다"); return; }
       const missing = [...new Set([...res.me.missing, ...res.other.missing])];
       if (!res.me.lottie || !res.other.lottie) throw new Error(`생성된 조각이 없는 아이템이 ${missing.length}개 있습니다`);
       const was = chatPlay ? chatPlay.now() : null;
@@ -3254,11 +3468,12 @@
       const source = !model ? "분류: 단어 규칙 (CHAT_LLM_URL 없음)"
         : model.label.format === "v2" ? "분류: 온디바이스 모델 · 액팅 형식(v2)" : "분류: 온디바이스 모델 · 기존 형식(v1)";
       $("chat-source").textContent = source;
-      chatNeed(missing.length ? `조각이 없는 아이템 ${missing.length}개는 연기에서 빠졌습니다` : "");
+      chatWorkMsg = "";
+      chatNeed(missing.length ? `생성이 필요한 아이템이 ${missing.length}개 있어 연기에서 빠졌습니다. 생성하면 모두 나옵니다.` : "");
       chatStatus(`${res.duration.toFixed(1)}초 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);
       window.studioChatReady = (window.studioChatReady || 0) + 1;  // tests/viewer_chat.js
     } catch (e) {
-      if (token === chatToken) { chatStatus(""); chatNeed("연기를 만들지 못했습니다: " + e.message); }
+      if (token === chatToken) { chatWorkMsg = ""; chatStatus(""); chatNeed("연기를 만들지 못했습니다: " + e.message); }
     } finally {
       if (token === chatToken) $("btn-chat-play").disabled = false;  // (a newer chat enables it when it is done)
     }
@@ -3287,23 +3502,38 @@
     if (li && chatRes) playChat(Math.max(0, Number(li.dataset.t) - 0.2));
   };
   $("btn-chat-clear").onclick = () => {
-    chatMessages = []; chatLines = []; chatToken++; stopChat(); chatStatus(""); chatNeed(""); setChatWho("other");
+    chatMessages = []; chatLines = []; chatToken++; stopChat(); chatStatus(""); chatWorkMsg = ""; chatNeed(""); setChatWho("other");
     $("btn-chat-play").disabled = false;
     renderChat();
   };
 
-  function renderProgress(job) {
-    const box = $("gen-progress");
-    box.hidden = false;
-    box.classList.toggle("failed", job.state === "failed" || !!(job.failures || []).length);
-    const pct = job.total ? Math.round((job.done / job.total) * 100) : (job.state === "done" ? 100 : 0);
-    $("gen-bar").style.width = pct + "%";
+  // A job's progress, in the bar over the tab that is open (each tab's own: 모션, 액팅, 리깅, 채팅): what it is doing
+  // and how far, the bar filling as it goes; the bar's buttons are away till it is done.
+  const jobBusy = () => !!rigJob && (rigJob.state === "queued" || rigJob.state === "running");
+  function jobLine(job = rigJob) {
+    if (!job) return "";
     const head = { queued: "대기 중", running: job.action === "delete" ? "삭제 중" : "생성 중", done: "완료",
                    failed: "실패" }[job.state] || job.state;
-    $("gen-msg").textContent = `${head} · ${job.done}/${job.total || "?"} · ${job.message}` +
+    return `${head} · ${job.done}/${job.total || "?"} · ${job.message}` +
       ((job.failures || []).length ? ` · 실패: ${job.failures.map((f) => f.item).join(", ")}` : "");
-    if (mode === "acting") actingStatus($("gen-msg").textContent);  // the 모션 tab's bar is out of sight
-    if (mode === "chat") chatStatus($("gen-msg").textContent);
+  }
+  // the bar `id` as a job's (its text the job's line and what comes after it), or its own again
+  function needBusy(id, after) {
+    const box = $(id), busy = jobBusy();
+    box.classList.toggle("busy", busy);
+    if (!busy) return false;
+    const job = rigJob;
+    box.style.setProperty("--pct", (job.total ? Math.round((job.done / job.total) * 100) : 0) + "%");
+    box.hidden = false;
+    $(`${id}-text`).textContent = `${jobLine(job)}. ${after}`;
+    return true;
+  }
+  function renderProgress(job) {
+    if (job.state !== "queued" && job.state !== "running") return;  // (done: the tab is drawn again by pollJob)
+    if (mode === "motion") needBusy("motion-need", "끝나면 모션이 나타납니다.");
+    else if (mode === "acting") renderActingNeed();
+    else if (mode === "rig") renderRigNeed();
+    else if (mode === "chat") renderChatNeed();
   }
   let rigCtx = { sel: {}, items: [], faceOk: false, busy: false };
   const rigChecked = new Set();  // motions picked with the card checkboxes
@@ -3352,11 +3582,13 @@
       });
       rigJob = job;
       renderProgress(job);
-      if (mode === "acting") renderActingNeed(); else if (mode === "chat") renderChatNeed(); else renderMotion();
+      if (mode === "acting") renderActingNeed(); else if (mode === "chat") renderChatNeed();
+      else if (mode === "rig") renderRigNeed(); else renderMotion();
       pollJob(job.id);
     } catch (e) { toast("생성을 시작하지 못했습니다: " + e.message); }
   }
   async function pollJob(id) {
+    const started = performance.now();
     for (;;) {
       let job;
       try { job = await fetchJson(`api/jobs/${id}`); }
@@ -3367,6 +3599,7 @@
       await new Promise((r) => setTimeout(r, 700));
     }
     try { await refreshManifest(); } catch { /* keep the old one */ }
+    reportTiming(`job ${rigJob.action}`, performance.now() - started, { label: rigJob.label, state: rigJob.state });
     const verb = rigJob.action === "delete" ? "삭제" : "생성";
     toast(rigJob.state === "done" ? `'${rigJob.label}' ${rigJob.action === "delete" ? rigJob.message : `생성 ${rigJob.message}`}`
                                   : `${verb} 실패: ${rigJob.message}`);
@@ -3379,6 +3612,7 @@
       if (then) makeActing(); else renderActingNeed();  // the box's 모두 생성: the items made, now the acting
     }
     if (mode === "chat") { chatStatus(""); chatNeedMsg = ""; renderChatNeed(); chatPrepared = ""; prepareChat(); }
+    if (mode === "rig") { rigEngineSel = ""; renderRig(); }  // the rig made again of what the job made
   }
   $("btn-gen-inline").onclick = () => startJob();
   $("btn-reset-inline").onclick = () => deleteMotions(Object.keys(manifest.motions || {}));  // every motion of the set
@@ -3393,6 +3627,7 @@
     $("panel-motion").hidden = mode !== "motion";
     $("panel-acting").hidden = mode !== "acting";
     $("panel-rig").hidden = mode !== "rig";
+    $("panel-lab").hidden = mode !== "lab";
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("player").hidden = mode !== "motion" && mode !== "acting" && mode !== "rig";
@@ -3400,7 +3635,7 @@
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown)
-    document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check"].includes(mode));
+    document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check", "lab"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");
@@ -3412,9 +3647,35 @@
     if (mode === "random") { renderKeepChips(); randomBatch.length ? renderRandom() : reroll(); }
     if (mode === "saved") renderSaved();
     if (mode === "check") renderCheckTab();
+    if (mode === "lab") openLab();
     renderPreview();
   }
   document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+
+  // ---------------------------------------------------------------- 모아보기
+  // The avatar set in 편집 in the representative outfits, in the poses picked (tools/joint_split/page.html, in a
+  // frame; its poses are this page's RIG_ARMS and RIG_LEGS): the frame says it is ready, then it is sent the
+  // selection, and again each time the tab is opened. An outfit that cannot be rigged says so in its own row.
+  let labReady = false;
+  const labSend = () => {
+    const frame = $("lab-frame");
+    if (!labReady || !frame.contentWindow) return;
+    frame.contentWindow.postMessage({ type: "joint-lab:avatar", selection: effectiveSelection(selection) }, location.origin);
+  };
+  function openLab() {
+    $("lab-offline").hidden = SERVER;
+    const frame = $("lab-frame");
+    frame.hidden = !SERVER;
+    if (!SERVER) return;
+    if (!frame.getAttribute("src")) { labReady = false; frame.src = "lab/joints/?embed"; }  // made the first time only
+    else labSend();
+  }
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || e.source !== $("lab-frame").contentWindow) return;
+    const type = e.data?.type;
+    if (type === "joint-lab:ready") { labReady = true; if (mode === "lab") labSend(); }
+    else if (type === "joint-lab:height" && e.data.height > 0) $("lab-frame").style.height = `${Math.ceil(e.data.height)}px`;
+  });
 
   $("btn-save").onclick = openSaveForm;
   $("btn-random").onclick = () => setSelection(randomSelection());

@@ -1,6 +1,7 @@
 """tools/check_all.py and the studio's 점검 tab: runs kept, issues new or not against the last run, dismissible."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ SEL = {"faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top0
 @pytest.fixture
 def runs(tmp_path, monkeypatch):
     monkeypatch.setattr(check_all, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(check_all, "KEPT", tmp_path / "kept")
     monkeypatch.setattr(check_all, "IGNORES", tmp_path / "ignores.json")
     monkeypatch.setattr(check_all, "FIXED", tmp_path / "fixed.json")
     monkeypatch.setattr(check_all, "CHECKLIST", tmp_path / "checklist.md")  # (never the repo's docs)
@@ -90,6 +92,32 @@ def test_a_run_still_going_shows_its_groups_but_is_no_last_run(runs):
     assert [i["new"] for i in third["issues"]] == [False, True]  # against the first (finished) run
 
 
+def test_a_kept_run_is_a_copy_that_stays_when_the_runs_are_cleared(runs):
+    """보관: the run's summary and pictures copied under a name; read from there once build/check_runs is gone;
+    kept again: only named again; 보관 해제: the copy removed."""
+    made = make_run("20260101-000000", [issue(20)])
+    (check_all.RUNS / "20260101-000000" / "images" / "0.png").write_bytes(b"png")
+    assert check_all.kept_info("20260101-000000") is None
+    assert check_all.keep("20260101-000000", "  손 흔들기 고치기 전  ")["name"] == "손 흔들기 고치기 전"
+    assert check_all.run_dir("20260101-000000") == check_all.RUNS / "20260101-000000"  # (the run itself, while there)
+    shutil.rmtree(check_all.RUNS)
+    folder = check_all.run_dir("20260101-000000")
+    assert folder == check_all.KEPT / "20260101-000000" and (folder / "images" / "0.png").read_bytes() == b"png"
+    assert json.loads((folder / "summary.json").read_text()) == made
+    assert check_all.keep("20260101-000000", "다른 이름")["name"] == "다른 이름"  # (no run to copy: named again)
+    assert check_all.kept_info("20260101-000000")["name"] == "다른 이름"
+    with pytest.raises(ValueError):
+        check_all.keep("20260102-000000")
+    check_all.unkeep("20260101-000000")
+    assert check_all.run_dir("20260101-000000") is None and check_all.kept_info("20260101-000000") is None
+    with pytest.raises(ValueError):
+        check_all.unkeep("20260101-000000")
+    make_run("20260103-000000", [issue(20)]), make_run("20260104-000000", [])
+    check_all.keep("20260103-000000", "하나"), check_all.keep("20260104-000000", "둘")
+    assert check_all.unkeep_all() == 2 and not list(check_all.KEPT.glob("*/summary.json"))
+    assert check_all.run_dir("20260103-000000") == check_all.RUNS / "20260103-000000"  # (the runs themselves stay)
+
+
 def test_the_combinations_are_real_and_each_face_acts(catalog):
     combos = check_all.combos()
     assert len({c["id"] for c in combos}) == len(combos) >= 8
@@ -112,7 +140,8 @@ def test_the_check_tab_lists_dismisses_and_opens(runs, catalog, tmp_path):
         assert not failures
         make_run("20260101-000000", [issue(20)])
         make_run("20260102-000000", [issue(21), issue(40, "jump")])
-        env = {"AVATAR_CHECK_RUNS": str(check_all.RUNS), "AVATAR_CHECK_IGNORES": str(check_all.IGNORES),
+        env = {"AVATAR_CHECK_RUNS": str(check_all.RUNS), "AVATAR_CHECK_KEPT": str(check_all.KEPT),
+               "AVATAR_CHECK_IGNORES": str(check_all.IGNORES),
                "AVATAR_CHECK_FIXED": str(check_all.FIXED), "AVATAR_CHECKLIST": str(check_all.CHECKLIST)}
         for url in run_server(tmp_path / "rigged", env):
             out = subprocess.run(["node", str(ROOT / "tests" / "viewer_check_tab.js"), url], check=True,
@@ -125,3 +154,10 @@ def test_the_check_tab_lists_dismisses_and_opens(runs, catalog, tmp_path):
     assert shown["afterDismiss"] == 1 and shown["hidden"] == 1 and shown["back"] == 2
     assert shown["frame"] == "21"  # the first issue opened: wave stopped at its frame
     assert json.loads(check_all.IGNORES.read_text()) == {}  # dismissed, then shown again
+    # 기록: the latest shown first of the two; the older one picked shows its own issue, and is kept under a name
+    assert shown["runs"] == 2 and shown["older"] == 1 and shown["keptButton"] == "보관 해제"
+    assert any(re.fullmatch(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_전체점검_문제1", name) for name in shown["offered"])
+    assert shown["keptOption"].startswith("★ 테스트용")
+    # 전체삭제: the kept copy gone, the run itself still listed (no longer starred)
+    assert "★" not in shown["cleared"] and shown["clearOff"] and not list(check_all.KEPT.glob("*/summary.json"))
+    assert (check_all.RUNS / "20260101-000000" / "summary.json").exists()

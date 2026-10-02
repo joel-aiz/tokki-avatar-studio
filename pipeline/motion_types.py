@@ -8,6 +8,13 @@ person's joints: its motions are the person's motions in a version for its motio
   animal  a body moving as one piece with a tail of its own
   cat     spitem003 only: its paws and legs cut from the drawing (catalog/special_limbs.json) move as the
           person's arms and legs do (cat())
+  suit    an animal suit worn as an outfit (setup036~041): a person's body and legs, but its arms stay put. Its
+          sleeves are drawn into the body with a belly patch and stripes over the seam, and cut at the arm they came
+          apart whatever the rule, so no motion turns its arms: what the arms say is said with the body, as the
+          special items do (DEDICATED); the legs move. A special item hides the person's arms behind it; a suit does
+          not, so its version has no arm tracks to bake at all: the suit's own fragments, and the body's under it
+          (catalog_rig: <motion>@suit.json), are made with this version, and the arm's copies in front and the
+          held items' fading are left out of it (ARM_SHOWN)
 
 A type version changes only bone tracks: the face (morphs), opacity and tints stay the
 person's, so every item's stored fragments serve every type and only the bone tracks differ
@@ -16,7 +23,8 @@ and hand-prop tracks; the motions whose point is the arms have a version of thei
 says it with the whole body (root) and the head. tub and animal share them for now.
 
 catalog/motion_types.json assigns a type to each special item ({"spitem001": "tub", ...});
-a special item without one moves as DEFAULT.
+a special item without one moves as DEFAULT. The suits are listed in catalog/fixes.json ("armsFixed": a fact of
+the drawings, not a choice made in the studio).
 """
 import dataclasses
 import json
@@ -24,21 +32,48 @@ import os
 import re
 from pathlib import Path
 
-from motions import EASE, hold, jitter
+from motions import EASE, hold, jitter, sway_steps
 from rig_model import LINEAR, BoneMotion, Track
 
 ROOT = Path(__file__).resolve().parent.parent
 MOTION_TYPES = Path(os.environ.get("AVATAR_MOTION_TYPES") or ROOT / "catalog" / "motion_types.json")
 SPITEM_SLOT = "spitem"
-TYPES = {"human": "사람", "tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)"}
+TYPES = {"human": "사람", "tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)", "suit": "동물 옷(팔 고정)"}
+SUIT, SUIT_SLOT = "suit", "setup"  # an outfit's own type: the setup items of suits(), and only they
+FIXES = ROOT / "catalog" / "fixes.json"
+
+
+def suits():
+    """The animal suits: setup items whose arms stay put (catalog/fixes.json "armsFixed")."""
+    return set(json.loads(FIXES.read_text()).get("armsFixed", {}).get("items", [])) if FIXES.exists() else set()
 DEFAULT = "tub"
 ONLY = {"cat": "spitem003"}  # a type moving bones only that item has (auto_rig.special_limbs)
 ARM_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$")
+ARM_ONLY = re.compile(r"(upperarm|forearm)_[LR]$|prop\d*_[LR]$")  # (a suit's legs move)
 
 
 def strip_arms(motion):
     """The motion without its arm, hand-prop and leg tracks (a special item has neither)."""
     return dataclasses.replace(motion, bones={n: b for n, b in motion.bones.items() if not ARM_BONE.match(n)})
+
+
+def strip_arms_only(motion):
+    """The motion without its arm and hand-prop tracks, the legs as they are (a suit: SUIT)."""
+    return dataclasses.replace(motion, bones={n: b for n, b in motion.bones.items() if not ARM_ONLY.match(n)})
+
+
+ARM_SHOWN = re.compile(r"arm_front(_line|_edge)?_[RL]$|held_(R|L|LR|all)$")  # opacity tracks the arms' moving turns on
+
+
+def stripped(motion, motion_type):
+    """The motion without the limbs' tracks the type has none of (a motion made on the spot: the acting, a pose).
+    A suit's: no arm tracks, and none of what an arm's moving shows or hides (its copies in front, what it holds)."""
+    if motion_type == "human":
+        return motion
+    if motion_type != SUIT:
+        return strip_arms(motion)
+    still = strip_arms_only(motion)
+    return dataclasses.replace(still, opacity={k: v for k, v in still.opacity.items() if not ARM_SHOWN.match(k)})
 
 
 def _with(motion, **bones):
@@ -47,13 +82,9 @@ def _with(motion, **bones):
 
 
 def wave(m):
-    """An arm up and waving -> the body sways from side to side on its feet, a small hop in."""
-    f, up, end = m.frames, 12, 48
-    sway = [(0, 0), (up, 7)] + [(t, -7 if i % 2 == 0 else 7) for i, t in enumerate(range(up + 6, end, 6))]
-    return _with(m, root=BoneMotion(
-        rotate=Track(sway + [(end, 0), (f, 0)]),
-        translate=Track([(0, [0, 0]), (6, [0, -8]), (up, [0, 0]), (f, [0, 0])]),
-        scale=Track([(0, [100, 100]), (up, [102, 98]), (up + 4, [100, 100]), (f, [100, 100])])))
+    """An arm up and waving -> 살랑살랑: the body sways from side to side on its feet, stepping lightly
+    (motions.sway_steps, the sway any avatar can do: motions.sway)."""
+    return _with(m, root=sway_steps(m.frames))
 
 
 def surprised(m):
@@ -176,7 +207,7 @@ def variant(motion, motion_type):
         return motion
     if motion_type == "cat":
         return heart_on_chest(cat(motion))
-    base = strip_arms(motion)
+    base = stripped(motion, motion_type)
     make = DEDICATED.get(motion.name)
     return heart_on_chest(make(base) if make else base)
 
@@ -208,6 +239,8 @@ def errors(config, catalog):
     for item, t in config.items():
         if not catalog.item(SPITEM_SLOT, item):
             msgs.append(f"{item!r} is not a special item")
+        elif t == SUIT:
+            msgs.append(f"{item}: {SUIT!r} is an outfit's motion type (catalog/fixes.json armsFixed)")
         elif t not in TYPES or t == "human":
             msgs.append(f"{item}: {t!r} is not a special item's motion type ({choices})")
         elif ONLY.get(t, item) != item:
@@ -218,8 +251,9 @@ def errors(config, catalog):
 def type_of_selection(catalog, selection, config=None):
     """(motion type, special item or None, assigned in the file?) of a combination."""
     item = catalog.selected(SPITEM_SLOT, selection)
-    if not item or not catalog.item(SPITEM_SLOT, item):
-        return "human", None, False
     config = load() if config is None else config
+    if not item or not catalog.item(SPITEM_SLOT, item):
+        suit = catalog.selected(SUIT_SLOT, selection)  # an animal suit worn as the outfit: its arms stay put
+        return (SUIT, suit, True) if suit and suit in suits() else ("human", None, False)
     t = config.get(item)
     return (t, item, True) if t in TYPES and t != "human" else (DEFAULT, item, False)

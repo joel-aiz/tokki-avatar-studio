@@ -41,7 +41,7 @@ SOLID = 0.3          # share of a change left after eroding it 2 px that makes i
 SHAKE = 3            # pops this many in a row, each within 3 frames of the last, are a shiver (nervous, scared)
 REST_PX = 60         # px the first / last frame may differ from the resting avatar
 ARM_PX = 20          # px the arm's front copies may change at rest (tools/arm_front_check.py REST_LIMIT)
-ARM_TRACKS = ("arm_front_R", "arm_front_edge_R")
+ARM_TRACKS = ("arm_front_R", "arm_front_edge_R", "arm_front_L", "arm_front_edge_L")
 MOUTH_OPENS = 5.0    # a line's mouth opening more often a second chatters (tests/test_acting.py)
 THUMB = 200         # px a side of an issue's picture
 
@@ -58,8 +58,8 @@ def _render_server():
     return _renderer
 
 
-def render(lottie, frames, scale=1):
-    """[RGBA array] of the frames (lottie-web, as the studio shows it), on white."""
+def render(lottie, frames, scale=1, on_white=True):
+    """[RGBA array] of the frames (lottie-web, as the studio shows it), on white (or as drawn, over nothing)."""
     import shutil
     d = tempfile.mkdtemp()
     try:
@@ -79,6 +79,9 @@ def render(lottie, frames, scale=1):
                 grids[k] = Image.open(f"{d}/grid_{k}.png").convert("RGBA")
             col, row = cell % answer["cols"], cell // answer["cols"]
             im = grids[k].crop((col * cw, row * ch, (col + 1) * cw, (row + 1) * ch))
+            if not on_white:
+                out.append(np.asarray(im))
+                continue
             # on white, as seen: a faint part over nothing kept its full color in the PNG (a fading "zZ" counted
             # as shown at once)
             bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
@@ -92,10 +95,12 @@ def render(lottie, frames, scale=1):
 def changed(a, b):
     """Mask of the pixels that differ between two frames (on white: the alpha is whole, the colors are compared)."""
     import cv2
-    a, b = a[..., :3], b[..., :3]
     if a.dtype != np.uint8:
         a, b = a.astype(np.uint8), b.astype(np.uint8)
-    return cv2.absdiff(np.ascontiguousarray(a), np.ascontiguousarray(b)).max(axis=2) > DIFF
+    # the frames as they are (no copy of their colors: slicing the alpha off copied every frame, each time), the
+    # largest of the three colors' differences plane by plane (over the last axis it was half of a check's time)
+    d = cv2.absdiff(np.ascontiguousarray(a), np.ascontiguousarray(b))
+    return cv2.max(cv2.max(d[..., 0], d[..., 1]), d[..., 2]) > DIFF
 
 
 def _box(mask):
@@ -211,6 +216,59 @@ def _through_end(lottie):
     return out
 
 
+# What was found in an animation is kept (build/check_cache/<key>.json): the same animation looked at again, by the
+# same check, is not drawn again. A check after one motion was changed draws that motion alone. The key: the
+# animation as it is played (its numbers to 6 places: an acted script's bone angles differ in their last bits from
+# one run to the next), what it is compared with (the rest picture's animation), and the check itself (this file
+# and the renderer: a new limit or rule looks at everything again). AVATAR_CHECK_CACHE=off looks at everything.
+CACHE = os.environ.get("AVATAR_CHECK_CACHE") or str(ROOT / "build" / "check_cache")
+_stamp = None
+
+
+def _check_stamp():
+    global _stamp
+    if _stamp is None:
+        import hashlib
+        h = hashlib.sha1()
+        for path in (Path(__file__), ROOT / "tools" / "render_server.js",
+                     ROOT / "tools" / "node_modules" / "lottie-web" / "package.json"):
+            h.update(path.read_bytes() if path.exists() else b"-")
+        _stamp = h.hexdigest()
+    return _stamp
+
+
+def animation_key(lottie):
+    """What an animation is, for the cache: a hash of it with its numbers to 6 places."""
+    import hashlib
+    if lottie is None:
+        return "-"
+    rounded = json.loads(json.dumps(lottie), parse_float=lambda s: round(float(s), 6))
+    return hashlib.sha1(json.dumps(rounded, sort_keys=True).encode()).hexdigest()
+
+
+def cached(parts, find):
+    """find()'s issues, or the ones kept for the same parts (animation keys and the like) by the same check."""
+    import hashlib
+    if CACHE == "off":
+        return find()
+    key = hashlib.sha1("|".join([_check_stamp(), *parts]).encode()).hexdigest()
+    path = Path(CACHE) / f"{key}.json"
+    if path.exists():
+        try:
+            return json.loads(path.read_text())
+        except ValueError:
+            pass  # (a file cut short: found again)
+    found = find()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(found, ensure_ascii=False))
+        tmp.replace(path)
+    except OSError:
+        pass  # (the cache is a help, not the check)
+    return found
+
+
 _RIGS = {}  # live_compose's rigs, kept for the process (rigging a combination took longer than its acting)
 
 
@@ -247,8 +305,17 @@ def check_motions(selection, motions=None, progress=None):
     manifest = catalog_rig.load_manifest()
     names = motions or list(manifest.get("motions", {}))
     rest_lottie, _ = catalog_rig.compose(catalog, selection, "idle", manifest)
-    rest = render(rest_lottie, [0])[0] if rest_lottie else None
+    rest_key, rest = animation_key(rest_lottie), []  # (the rest picture drawn only when a motion is looked at)
     checked, missing, issues = [], [], []
+
+    def look(lottie):
+        if rest_lottie and not rest:
+            rest.append(render(rest_lottie, [0])[0])
+        images = render(lottie, list(range(lottie["op"])))
+        found = frame_issues(images, lottie["fr"])
+        if rest:
+            found += rest_issues(images[0], render(_through_end(lottie), [lottie["op"]])[0], rest[0], lottie["op"])
+        return found
     for k, name in enumerate(names):
         if progress:
             progress(k, len(names) + 1, f"{name} 점검")
@@ -256,10 +323,7 @@ def check_motions(selection, motions=None, progress=None):
         if lottie is None:
             missing.append(name)
             continue
-        images = render(lottie, list(range(lottie["op"])))
-        found = frame_issues(images, lottie["fr"])
-        if rest is not None:
-            found += rest_issues(images[0], render(_through_end(lottie), [lottie["op"]])[0], rest, lottie["op"])
+        found = cached(["motion", animation_key(lottie), rest_key], lambda: look(lottie))
         issues += [{"motion": name, **i} for i in found]
         checked.append(name)
     if progress:
@@ -282,11 +346,12 @@ def check_acting(selection, script, progress=None):
     lottie = _live(catalog, selection, motion)
     if progress:
         progress(1, 3, f"{lottie['op']}프레임 그리기")
-    images = render(lottie, list(range(lottie["op"])))
+    fps = lottie["fr"]
+    found = cached(["acting", animation_key(lottie)],
+                   lambda: frame_issues(render(lottie, list(range(lottie["op"]))), fps))
     if progress:
         progress(2, 3, "살펴보기")
-    fps = lottie["fr"]
-    issues = [{"t": i["frame"] / fps, **i} for i in frame_issues(images, fps)] + mouth_issues(perf, fps)
+    issues = [{"t": i["frame"] / fps, **i} for i in found] + mouth_issues(perf, fps)
     return {"kind": "acting", "duration": perf.duration, "fps": fps,
             "issues": sorted(issues, key=lambda i: i["t"])}
 

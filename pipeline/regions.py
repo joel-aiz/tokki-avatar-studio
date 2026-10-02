@@ -185,6 +185,22 @@ def glove_zones(geo, mask, steps=60):
     return out
 
 
+SEAM_EASE = 6     # rows each way a seam's x is averaged over (_eased)
+SEAM_STEP = 1.5   # px: rows further off than this are another stretch of the seam, not averaged in
+
+
+def _eased(xs):
+    """The seam's x per row, a pixel's steps eased out: each row the mean of the rows near it (SEAM_EASE each way)
+    that lie within SEAM_STEP px of it. A slanting seam (a coat's side under the sleeve) is whole pixels row by row,
+    a stair of 1 px steps; the torso piece cut along it showed them once the arm lifted. A real jump stays."""
+    xs = np.asarray(xs, float)
+    out = xs.copy()
+    for i in range(len(xs)):
+        near = xs[max(0, i - SEAM_EASE):i + SEAM_EASE + 1]
+        out[i] = near[np.abs(near - xs[i]) <= SEAM_STEP].mean()
+    return out
+
+
 def arm_polygons(geo, gaps, mask=None):
     """{ARM_L: (side polygon, reach polygon), ARM_R: ...}: the arm is inside both. mask: the
     outfit's own (its arm ends at its cuff, sleeve_end); None: the body's whole arm."""
@@ -196,6 +212,7 @@ def arm_polygons(geo, gaps, mask=None):
             continue  # sleeveless
         sx, sy = arm["shoulder"]
         ys, xs = gaps[side]
+        xs = _eased(xs)
         ax, ay = xs[0], ys[0]  # inner armpit: the seam starts up at the shoulder pivot
         seam = [(sx, sy)] + [(x, y) for x, y in zip(xs, ys)]
         bottom = ys[-1] + arm["radius"]

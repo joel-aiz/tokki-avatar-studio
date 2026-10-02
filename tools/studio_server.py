@@ -30,9 +30,12 @@ API (JSON)
                               "result" is pipeline/checks.py's: {"kind", "checked", "missing", "issues": [...]}
   POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting"], "quick": bool} -> a job running
                               tools/check_all.py (the 점검 tab); its "result": {"run": id, ...}
-  GET  /api/check-runs        [{"id", "started", "finished", "quick", "groups"}], newest first
+  GET  /api/check-runs        [{"id", "started", "finished", "quick", "groups", "kept"}], newest first: the runs
+                              (build/check_runs) and the ones kept (check_kept)
   GET  /api/check-runs/<id>   the run's summary.json, "ignored" as catalog/check_ignores.json says now; its pictures
                               are at /check-runs/<id>/images/<n>.png
+  PUT  /api/check-runs/<id>/keep {"name"?} -> the run copied to check_kept/<id>/ under that name; DELETE: removed
+  DELETE /api/check-kept      every kept run's copy removed -> {"removed": how many}
   PUT  /api/check-ignores     {"id": issue id, "ignored": bool, "note"?, "run"?} -> catalog/check_ignores.json (and
                               docs/check-checklist.md written again)
   POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot", "text"}]},
@@ -51,7 +54,8 @@ API (JSON)
                               "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}; messages classified
                               by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules
   GET  /api/rig/options       what the 리깅 tab offers (rig_pose.options): channels, feelings, marks, effects, gestures
-  POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "heart", "gesture",
+  POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "legs", "leg_limits",
+                              "heart", "gesture",
                               "mode": "play" | "hold"} -> {"lottie", "missing", "frames", "made"}: a pose put
                               together by hand, played from rest into it and back (or held), on the avatar (rig_pose)
   POST /api/rig/package       {"selection"} -> the avatar's rig package (rig_package.build): the engine prototype
@@ -59,6 +63,11 @@ API (JSON)
   GET  /api/rig/channels      the face's answer to each channel and feeling, sampled (rig_package.channel_tables)
   POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
                               (static look + talk) and rigged for the chat, back when ready (the 채팅 tab on entering)
+  POST /api/timing            {"what", "ms", ...}: a step the page timed, into build/studio_timing.jsonl with the
+                              server's own (every API request and its steps, every job): tools/timing_report.py
+  GET  /lab/joints/           the 모아보기 tab's page (tools/joint_split/page.html), in a frame
+  POST /api/lab/joints/package {"selection"} -> its rig package (tools/joint_split/export.package: every item rigged
+                              on the spot, the limb joints)
 """
 import argparse
 import errno
@@ -92,6 +101,41 @@ SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MAX_BODY = 1 << 20
 LOG_LINES = 200
+
+# ---------------------------------------------------------------- timing: how long each thing took
+# One JSON line per request, job and step of the page ({"at", "what", "ms", ...}) in build/studio_timing.jsonl, and
+# on the console: where the time goes when a motion, an acting or a pose is made (tools/timing_report.py reads it).
+TIMING_LOG = Path(os.environ.get("AVATAR_TIMING_LOG") or ROOT / "build" / "studio_timing.jsonl")
+timing_lock = threading.Lock()
+_stages = threading.local()  # the steps of the request this thread is answering: {name: ms}
+
+
+def timing(what, ms, **info):
+    line = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "what": what, "ms": round(ms, 1), **info}
+    try:
+        with timing_lock:
+            TIMING_LOG.parent.mkdir(parents=True, exist_ok=True)
+            with TIMING_LOG.open("a") as f:
+                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except OSError:
+        pass  # (the log is a help, not the work)
+    print(f"[timing] {what} {ms / 1000:.2f}s " + " ".join(f"{k}={v}" for k, v in info.items()), flush=True)
+
+
+class stage:
+    """with stage("compose"): ... adds the block's time to the request's steps (logged with the request)."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        self.t = time.time()
+
+    def __exit__(self, *exc):
+        steps = getattr(_stages, "steps", None)
+        if steps is not None:
+            steps[self.name] = round(steps.get(self.name, 0) + (time.time() - self.t) * 1000, 1)
+
 
 jobs = {}                 # id -> job dict
 job_order = []            # ids, oldest first
@@ -263,14 +307,21 @@ def perform(body):
     selection, script = clean_script(body)
     script["lines"], modeled = model_lines(script["lines"])
     catalog = Catalog()
-    ensure_face(catalog, selection)
-    with acting_lock:
+    with stage("ensure"):
+        ensure_face(catalog, selection)
+    with stage("wait"):
+        acting_lock.acquire()
+    try:
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         mtype, _, _ = motion_types.type_of_selection(catalog, selection)  # a special item gestures its own way
-        motion, perf = acting.performance_motion(script, motion_type=mtype)
-        lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"],
-                                                   acting_state["rigs"])
+        with stage("motion"):
+            motion, perf = acting.performance_motion(script, motion_type=mtype)
+        with stage("compose"):
+            lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"],
+                                                       acting_state["rigs"])
+    finally:
+        acting_lock.release()
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
             "beats": [vars(b) for b in perf.beats], "lines": perf.lines, "model": modeled,
             "emotions": acting.LABELS, "gestures": gesture_names(), "marks": mark_names()}
@@ -321,8 +372,9 @@ def rig_pose_play(body):
         raise ValueError("selection must be {slot: item id or null}")
     req = rig_pose.clean(body)
     catalog = Catalog()
-    made = ensure_items(catalog, [selection], "리깅 탭 준비") + ensure_arm_fragments(catalog, selection)
-    with acting_lock:
+    with stage("ensure"):
+        made = ensure_items(catalog, [selection], "리깅 탭 준비") + ensure_arm_fragments(catalog, selection)
+    with acting_lock, stage("compose"):
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         rigs, geo, brows = acting_state["rigs"], None, False
@@ -334,7 +386,9 @@ def rig_pose_play(body):
             geo = rigs[src][1].geometry["arms"]["R"]
             from auto_rig import BROWS_PART
             brows = any(p["name"] == BROWS_PART for p in rigs[src][1].parts)  # drawn brows (인상 2)
-        motion = rig_pose.pose_motion(req, geo)
+        # (a special item or an animal suit: the arms stay put, as in its motions)
+        mtype = motion_types.type_of_selection(catalog, selection)[0]
+        motion = motion_types.stripped(rig_pose.pose_motion(req, geo, mtype), mtype)
         lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"], rigs)
     from auto_rig import CHEEK_PART
     return {"lottie": lottie, "missing": missing, "frames": motion.frames, "made": ["/".join(s) for s in made],
@@ -350,12 +404,33 @@ def rig_package(body):
                                                   for k, v in selection.items()):
         raise ValueError("selection must be {slot: item id or null}")
     catalog = Catalog()
-    ensure_items(catalog, [selection], "리깅 탭 준비")
-    ensure_arm_fragments(catalog, selection)
-    with acting_lock:
+    with stage("ensure"):
+        ensure_items(catalog, [selection], "리깅 탭 준비")
+        ensure_arm_fragments(catalog, selection)
+    with acting_lock, stage("build"):
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         return package.build(catalog, selection, acting_state["head_box"], acting_state["rigs"])
+
+
+JOINT_LAB = ROOT / "tools" / "joint_split"  # the 모아보기 tab (its page, its package)
+
+
+def lab_joint_package(body):
+    """POST /api/lab/joints/package: the selection's rig package for 모아보기 (tools/joint_split:
+    every item rigged on the spot, outfits skinned too, and the limb joints), from the rigs the 리깅 tab keeps."""
+    selection = body.get("selection") if isinstance(body, dict) else None
+    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
+                                                  for k, v in selection.items()):
+        raise ValueError("selection must be {slot: item id or null}")
+    if str(JOINT_LAB) not in sys.path:
+        sys.path.insert(0, str(JOINT_LAB))
+    import export as joint_export
+    catalog = Catalog()
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        return joint_export.package(catalog, selection, acting_state["rigs"], acting_state["head_box"])
 
 
 def write_lines(body):
@@ -500,7 +575,8 @@ def chat(body):
 
 # ---------------------------------------------------------------- motion types (special items)
 def motion_types_info():
-    return {"types": motion_types.TYPES, "default": motion_types.DEFAULT, "assigned": motion_types.load()}
+    return {"types": motion_types.TYPES, "default": motion_types.DEFAULT, "assigned": motion_types.load(),
+            "suits": sorted(motion_types.suits())}  # (outfits whose arms stay put: catalog/fixes.json)
 
 
 def save_motion_type(item, body, catalog=None):
@@ -602,6 +678,11 @@ def worker():
             job["log"].append(traceback.format_exc(limit=5))
             print(f"[job {job_id}] 실패: {e}", flush=True)
             traceback.print_exc()
+        finally:  # how long it waited behind other jobs, how long it ran, and (a generation) its steps
+            ran = job.get("finished", time.time()) - job["started"]
+            timing(f"job:{job['action']}", ran * 1000, label=job["label"], state=job["state"],
+                   waited=round(job["started"] - job["created"], 2), items=len(job["items"]),
+                   motions=len(job["motions"]) if job["motions"] else "all", **job.get("timing", {}))
 
 
 def run_check(job, progress):
@@ -657,33 +738,53 @@ def run_check_all(job, progress):
 
 
 def check_runs():
-    """[{"id", "started", "finished", "quick", "groups", "running"}] of the runs, newest first: one still going
-    has the groups done so far ("running": a check-all job of this server is making it; else it was stopped)."""
+    """[{"id", "started", "finished", "quick", "groups", "running", "kept"}] of the runs and the kept ones
+    (check_all.KEPT; "kept": {"name", "at"}, else None), newest first: one still going has the groups done so far
+    ("running": a check-all job of this server is making it; else it was stopped)."""
     going = {j.get("run") for j in jobs.values() if j.get("action") == "checkall" and j["state"] in ("queued", "running")}
+    paths = {}
+    for folder in (check_all.KEPT, check_all.RUNS):  # (a run in both: read where it is being made)
+        paths.update({p.parent.name: p for p in folder.glob("*/summary.json")})
     out = []
-    for path in sorted(check_all.RUNS.glob("*/summary.json"), reverse=True):
+    for run_id in sorted(paths, reverse=True):
         try:
-            data = json.loads(path.read_text())
+            data = json.loads(paths[run_id].read_text())
         except (OSError, ValueError):
             continue
         row = {k: data.get(k) for k in ("id", "started", "finished", "quick", "groups")}
         row["running"] = not data.get("finished") and data.get("id") in going
+        row["kept"] = check_all.kept_info(run_id)
         if data.get("finished") or row["running"] or data.get("groups"):
             out.append(row)
     return out
 
 
 def check_run(run_id):
-    """A run's summary, each issue marked against the checklist as it is now (check_all.mark: ignored, hidden
-    before, fixed before; None: no such run)."""
+    """A run's summary (a kept one's too), each issue marked against the checklist as it is now (check_all.mark:
+    ignored, hidden before, fixed before; None: no such run), with "kept"."""
     if not SET_ID.fullmatch(run_id or ""):
         return None
-    path = check_all.RUNS / run_id / "summary.json"
-    if not path.exists():
+    folder = check_all.run_dir(run_id)
+    if not folder:
         return None
-    data = json.loads(path.read_text())
+    data = json.loads((folder / "summary.json").read_text())
     check_all.mark(data["issues"], run_id)
+    data["kept"] = check_all.kept_info(run_id)
     return data
+
+
+def keep_run(run_id, body, keep=True):
+    """PUT /api/check-runs/<id>/keep {"name"?}: the run copied to check_all.KEPT under that name (kept already:
+    named again); DELETE: its copy removed. -> {"kept": {"name", "at"} | None}"""
+    if not SET_ID.fullmatch(run_id or ""):
+        raise ValueError("no such run")
+    if not keep:
+        check_all.unkeep(run_id)
+        return {"kept": None}
+    if any(r["id"] == run_id and r["running"] for r in check_runs()):
+        raise ValueError("점검이 끝난 뒤에 보관할 수 있습니다")
+    name = body.get("name") if isinstance(body, dict) else ""
+    return {"kept": check_all.keep(run_id, name if isinstance(name, str) else "")}
 
 
 check_ignores_lock = threading.Lock()
@@ -742,12 +843,23 @@ def run_generate(job, progress):
     if job["force"]:
         cmd.append("--force")
     failures = []
+    started, last = time.time(), None
+    # startup: till the process says what it will rig (Python, the pipeline, the manifest); rigged: the items
+    # themselves (their own times are in the job's log); the rest of the run is after the last item
+    steps = job["timing"] = {"startup": None, "rigged": 0.0, "rig_items": 0}
     proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     for line in proc.stdout:
         try:
             msg = json.loads(line)
         except json.JSONDecodeError:
             continue
+        now = time.time()
+        if last is None:
+            steps["startup"] = round(now - started, 2)
+        else:
+            steps["rigged"] = round(steps["rigged"] + now - last, 2)
+            steps["rig_items"] += 1
+        last = now
         progress(msg["done"], msg["total"], msg["message"])
         item, sep, error = msg["message"].partition(" failed: ")
         if sep:
@@ -772,6 +884,8 @@ class Handler(SimpleHTTPRequestHandler):
             rel = Path(clean[len("/check-runs/"):])
             if ".." in rel.parts:
                 return str(check_all.RUNS / "__invalid__")
+            if not (check_all.RUNS / rel).exists():  # (a kept run's, once build/ was cleared)
+                return str(check_all.KEPT / rel)
             return str(check_all.RUNS / rel)
         if clean.startswith("/rigged/"):
             rel = Path(clean[len("/rigged/"):])
@@ -789,14 +903,52 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def send_json(self, data, status=HTTPStatus.OK):
-        body = json.dumps(data, ensure_ascii=False).encode()
+        with stage("json"):
+            body = json.dumps(data, ensure_ascii=False).encode()
+        self._sent = len(body)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        with stage("send"):
+            self.wfile.write(body)
+
+    def timed(self, serve):
+        """An API request answered, and how long it took with its steps (timing). Not a job's progress asked over and
+        over, nor the page's own reports."""
+        path = self.path.split("?", 1)[0]
+        if not path.startswith("/api/") or path.startswith("/api/jobs/") or path == "/api/timing":
+            return serve()
+        _stages.steps, self._sent, started = {}, 0, time.time()
+        try:
+            return serve()
+        finally:
+            steps, _stages.steps = _stages.steps, None
+            timing(f"{self.command} {path}", (time.time() - started) * 1000, kb=self._sent // 1024, **steps)
 
     def do_GET(self):
+        return self.timed(self.get)
+
+    def do_POST(self):
+        return self.timed(self.post)
+
+    def page_timing(self):
+        """POST /api/timing {"what", "ms", ...}: a step the page timed (a request with its answer read, an animation
+        put up), into the same log."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length)) if 0 < length <= MAX_BODY else None
+            ms = body.pop("ms")
+            if not isinstance(ms, (int, float)) or isinstance(ms, bool):
+                raise ValueError("ms: a number")
+            info = {str(k)[:24]: (v if isinstance(v, (int, float)) else str(v)[:120]) for k, v in list(body.items())[:12]
+                    if k != "what"}
+            timing("page:" + str(body.get("what") or "")[:80], float(ms), **info)
+        except (ValueError, TypeError, AttributeError, KeyError) as e:
+            return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+        return self.send_json({})
+
+    def get(self):
         path = self.path.split("?", 1)[0]
         if path == "/api/manifest":
             manifest = catalog_rig.load_manifest()
@@ -829,13 +981,24 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/api/check-runs/"):
             data = check_run(unquote(path.rsplit("/", 1)[-1]))
             return self.send_json(data) if data else self.send_json({"error": "no such run"}, HTTPStatus.NOT_FOUND)
+        if path in ("/lab/joints", "/lab/joints/"):  # the 모아보기 tab's page (in a frame)
+            page = (JOINT_LAB / "page.html").read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return self.wfile.write(page)
         if path.startswith("/api/"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         return super().do_GET()
 
-    def do_POST(self):
+    def post(self):
+        if self.path == "/api/timing":
+            return self.page_timing()
         if self.path not in ("/api/jobs", "/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare",
-                             "/api/checks", "/api/check-runs", "/api/rig", "/api/rig/package"):
+                             "/api/checks", "/api/check-runs", "/api/rig", "/api/rig/package",
+                             "/api/lab/joints/package"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
@@ -859,12 +1022,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
             return self.send_json(summary(new_job([], None, False, label, "check", check)), HTTPStatus.ACCEPTED)
         if self.path in ("/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare", "/api/rig",
-                         "/api/rig/package"):
+                         "/api/rig/package", "/api/lab/joints/package"):
             import dialogue_writer
             try:
                 act = {"/api/acting": perform, "/api/acting/write": write_lines, "/api/chat": chat,
                        "/api/chat/prepare": prepare_chat, "/api/rig": rig_pose_play,
-                       "/api/rig/package": rig_package}[self.path]
+                       "/api/rig/package": rig_package, "/api/lab/joints/package": lab_joint_package}[self.path]
                 return self.send_json(act(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
@@ -896,6 +1059,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(set_ignored(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+        if path.startswith("/api/check-runs/") and path.endswith("/keep"):
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(length)) if 0 < length <= MAX_BODY else {}
+                return self.send_json(keep_run(unquote(path.split("/")[-2]), body))
+            except (ValueError, TypeError) as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
         if not path.startswith(("/api/sets/", "/api/motion-types/")):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
@@ -915,6 +1085,13 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         path = self.path.split("?", 1)[0]
+        if path == "/api/check-kept":
+            return self.send_json({"removed": check_all.unkeep_all()})
+        if path.startswith("/api/check-runs/") and path.endswith("/keep"):
+            try:
+                return self.send_json(keep_run(unquote(path.split("/")[-2]), None, keep=False))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
         if not path.startswith("/api/sets/"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         try:

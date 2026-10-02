@@ -9,7 +9,7 @@ from motions import MOUTH_INNER
 from rig_model import BoneMotion, Motion, Track
 
 FACE_SPANS = {
-    "idle": None, "talk": (0, 90), "wave": (12, 48), "smile": (10, 50), "hop": (8, 46), "angry": (8, 50),
+    "idle": None, "talk": (0, 90), "wave": (12, 48), "sway": (12, 48), "smile": (10, 50), "hop": (8, 46), "angry": (8, 50),
     "cry": (8, 110), "tired": (10, 80), "nervous": (8, 50), "scared": (6, 50), "surprised": (4, 46),
     "think": (10, 78), "wink": (6, 46), "shy": (8, 50), "love": (6, 50), "bored": (10, 80),
     "dizzy": (6, 84), "sulky": (10, 78), "tease": (8, 50), "celebrate": (8, 76),
@@ -151,15 +151,15 @@ def opacity_keys(prop):
 
 def test_eye_cover_fade():
     assert fragments.eye_cover_opacity(None, 90) is None
-    assert fragments.eye_cover_opacity((0, 90), 90) == {"a": 0, "k": 20}
+    assert fragments.eye_cover_opacity((0, 90), 90) == {"a": 0, "k": 10}
     assert opacity_keys(fragments.eye_cover_opacity((8, 50), 60)) == [
-        (0, 100), (2, 100), (8, 20), (50, 20), (56, 100), (60, 100)]
+        (0, 100), (2, 100), (8, 10), (50, 10), (56, 100), (60, 100)]
     # a span starting within the fade: it fades from frame 0
     assert opacity_keys(fragments.eye_cover_opacity((4, 46), 60)) == [
-        (0, 100), (4, 20), (46, 20), (52, 100), (60, 100)]
+        (0, 100), (4, 10), (46, 10), (52, 100), (60, 100)]
     # a span ending within the fade at the end: back to 100 by the last frame
     assert opacity_keys(fragments.eye_cover_opacity((6, 84), 90)) == [
-        (0, 100), (6, 20), (84, 20), (90, 100)]
+        (0, 100), (6, 10), (84, 10), (90, 100)]
 
 
 def test_compose_dims_only_eye_covering_items():
@@ -174,6 +174,26 @@ def test_compose_dims_only_eye_covering_items():
     plain, _ = fragments.compose_layers(tracks, [{**item, "coversEyes": False}], fade)
     assert dimmed[0]["ks"]["o"] == fade
     assert plain[0]["ks"]["o"] == {"a": 0, "k": 100}
+
+
+def test_compose_dims_a_face_item_that_leaves_the_eyes_less():
+    """The rule: a face item that covers much of the face goes to 10% while the face says something, the others
+    (glasses) to 30%; an item of another slot stays as it is."""
+    assert (fragments.EYE_COVER_FADE["opacity"], fragments.FACE_ITEM_FADE["opacity"]) == (10, 30)
+    tracks = {"fr": 30, "op": 60, "bones": {}}
+    frag = {"meta": {"layers": [{"nm": "a", "layerKey": "faceitem", "band": 810, "order": 0}]},
+            "bones": {"head": {"pivot": [0, 0], "parent": None}},
+            "layers": [{"ty": 4, "nm": "a", "parentBone": "head", "ks": {"o": {"a": 0, "k": 100}}, "shapes": []}]}
+    over = fragments.eye_cover_opacity((8, 50), 60)
+    less = fragments.eye_cover_opacity((8, 50), 60, fragments.FACE_ITEM_FADE)
+    assert opacity_keys(less) == [(0, 100), (2, 100), (8, 30), (50, 30), (56, 100), (60, 100)]
+    item = {"slot": "faceitem", "item": "x", "static": frag, "motion": None, "visible": {"faceitem"}, "effects": True}
+    shown = lambda **flags: fragments.compose_layers(tracks, [{**item, **flags}], over, less)[0][0]["ks"]["o"]  # noqa: E731
+    assert shown(coversEyes=True, faceItem=True) == over
+    assert shown(coversEyes=False, faceItem=True) == less
+    assert shown(coversEyes=False, faceItem=False) == {"a": 0, "k": 100}
+    # a motion with no expression (idle): neither is dimmed
+    assert fragments.compose_layers(tracks, [{**item, "faceItem": True}], None, None)[0][0]["ks"]["o"] == {"a": 0, "k": 100}
 
 
 
@@ -277,7 +297,8 @@ def test_a_held_item_is_one_piece(item_rigs):
     # the back half of a stick is drawn behind the body: it must ride the hand, not bend like a tail
     for item in ("item023", "item018"):
         _, rig, _, owned = item_rigs("bddeco", item)
-        own = [n for n in owned if rig.report[n]["role"] != "accessory"]
+        # (but its copies riding the screen-left forearm in front of the body: auto_rig.arm_front_copies)
+        own = [n for n in owned if rig.report[n]["role"] not in ("accessory", "arm_front")]
         assert {rig.report[n]["role"] for n in own} == {"prop"}, item
         bones = {rig.report[n]["bone"] for n in own}
         assert len(bones) == 1 and next(iter(bones)).startswith("prop_"), (item, bones)

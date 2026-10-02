@@ -25,6 +25,10 @@ import regions
 SVG_NS = "http://www.w3.org/2000/svg"
 SEAM_OVERLAP = 1.0  # px the torso piece reaches under a limb piece
 LINE_WIDTH = 2.5    # px an outline is wide on average (area / its longer side) at most to be a drawn line
+# the line drawn between the legs goes whole with the screen-right leg: the leg drawn over the other where they
+# overlap (joint_rules.ORDER), so the line is its edge. Each vertex going with its own side's leg, the line opened into
+# a gray wedge filling the gap as the hips turned and the legs parted
+DIVIDER_LEG = regions.LEG_R
 SLIVER_WIDTH = 0.35  # arm radii: a limb piece of a path crossing the seam thinner than this on average is
                      # the body's edge poking past the seam (a sleeve is drawn over it), and stays with the torso
 ET.register_namespace("", SVG_NS)
@@ -265,11 +269,80 @@ def _cut_rest(shape, exact, under, radii=None, wide=None, plain=None):
                 rebuilt.addPath(list(torso.contours)[k])
             rebuilt.fillType = torso.fillType
             torso = rebuilt
+    if radii:
+        torso, limbs = _threads(torso, limbs, wide, radii)
     pieces = [(label, p) for label, p in [(regions.TORSO, torso)] + list(limbs.items()) if not _empty(p)]
     whole = [label for label, p in pieces if label != regions.TORSO and
              _empty(pathops.op(shape, p, pathops.PathOp.XOR))] or \
         [label for label, p in pieces if _empty(pathops.op(shape, p, pathops.PathOp.XOR))]
     return [(whole[0], shape)] if whole else pieces
+
+
+THREAD_WIDTH = 2.5   # px: a spit of a piece thinner than this along the seam is a thread (_threads)
+THREAD_LENGTH = 4.0  # px it is long at least, and
+THREAD_AREA = 1.5    # px2 its area (the crumbs rounding leaves at corners are not threads)
+THREAD_ALONG = 0.8   # share of a thread lying by the other side's piece that makes it that side's edge
+
+
+def _spits(piece, width):
+    """[the piece's spits, each a shape]: what an opening of it (by the width) takes off its ends, long enough to be a
+    thread."""
+    r = width / 2
+    rim = pathops.Path()
+    piece.draw(rim.getPen())
+    rim.stroke(2 * r, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+    rim.convertConicsToQuads()
+    core = pathops.op(piece, rim, pathops.PathOp.DIFFERENCE)
+    if _empty(core):
+        return []
+    out, parts = [], len(_outlines(piece))
+    for c in _outlines(pathops.op(piece, _grown(core, r), pathops.PathOp.DIFFERENCE)):
+        x0, y0, x1, y1 = c.bounds
+        # joined to the piece at one end: a waist between two wide parts of it is no thread (taking it cut a puff
+        # sleeve's piece in two: setup011)
+        if max(x1 - x0, y1 - y0) >= THREAD_LENGTH and abs(c.area) >= THREAD_AREA and \
+                len(_outlines(pathops.op(piece, c, pathops.PathOp.DIFFERENCE))) <= parts:
+            out.append(c)
+    return out
+
+
+def _threads(torso, limbs, wide, radii):
+    """(the torso piece, the limbs) with the threads along an arm's seam given to the side they belong to. A thread
+    is a thin spit of a piece (_spits) joined to it at one end, so not a sliver cut off on its own (_cut_rest).
+    - An arm piece's (thin as a sliver, SLIVER_WIDTH), lying along the torso piece (THREAD_ALONG): the body's edge
+      poking past the seam, back to the torso. A robe's side edge by the forearm, joined to its cape sleeve at the
+      elbow, rode the arm as a line under the sleeve (setup018).
+    - The torso piece's, within the arm's reach (wide): the sleeve's inner edge, to the arm. Below the armpit a sleeve
+      hangs beside the body a notch of 0 to 2 px apart, and the seam runs a hair inside the sleeve's edge there: that
+      edge and the overlap under the arm (SEAM_OVERLAP) stayed as a thread down the body's side once the arm lifted
+      (setup033's coat). Where sleeve and body touch, the overlap is no spit and stays."""
+    arms = [label for label in limbs if label in ARMS and label in (wide or {})]
+    if not arms:
+        return torso, limbs
+    try:
+        out, given = torso, dict(limbs)
+        for label in arms:
+            sliver = SLIVER_WIDTH * radii[label]
+            near = _grown(torso, sliver)
+            for c in _spits(limbs[label], sliver):
+                if abs(pathops.op(c, near, pathops.PathOp.INTERSECTION).area) >= THREAD_ALONG * abs(c.area):
+                    out = pathops.op(out, c, pathops.PathOp.UNION)
+                    given[label] = pathops.op(given[label], c, pathops.PathOp.DIFFERENCE)
+        # only to a sleeve the path itself draws there, the thread lying along it: a belly patch poking a hair past
+        # the seam has no sleeve, and its edge given to the arm cut it and took the web off that side (setup037)
+        sleeves = {label: _grown(limbs[label], SEAM_OVERLAP) for label in arms
+                   if any(not _thin(o, SLIVER_WIDTH * radii[label]) for o in _outlines(limbs[label]))}
+        for c in _spits(out, THREAD_WIDTH):
+            for label in sleeves:
+                mine = pathops.op(c, wide[label], pathops.PathOp.INTERSECTION)
+                x0, y0, x1, y1 = mine.bounds
+                if max(x1 - x0, y1 - y0) >= THREAD_LENGTH and abs(mine.area) >= THREAD_AREA and \
+                        abs(pathops.op(mine, sleeves[label], pathops.PathOp.INTERSECTION).area) >= THREAD_ALONG * abs(mine.area):
+                    out = pathops.op(out, mine, pathops.PathOp.DIFFERENCE)
+                    given[label] = pathops.op(given[label], mine, pathops.PathOp.UNION)
+        return out, {label: p for label, p in given.items() if not _empty(p)}
+    except pathops.PathOpsError:  # left as cut
+        return torso, limbs
 
 
 def _is_leg_divider(line, geo):
@@ -441,8 +514,9 @@ def _without(regions_by_label, gloves):
             for label, r in regions_by_label.items()}
 
 
-def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gloves=None):
+def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gloves=None, webs=False):
     """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut.
+    webs: add a web between each sleeve and the torso (_webs: an outfit's, not the body's).
     dividers: leg_dividers of the item's parts: a path running across the legs with none drawn over
     it (a skirt, a coat) is not cut at the legs (across_legs). skirts=False: the item has none (shoes,
     socks: one per leg, though a pair may touch at the leg split). gloves: regions.glove_zones (_gloved)."""
@@ -460,6 +534,7 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gl
     cut = 0
     strokes, cut_limbs = [], {}  # strokes are placed once every fill's limb pieces are known
     over = {}  # {limb: opaque limb pieces of the paths drawn after the one being cut} (_underlay)
+    web_arms, web_torso = {}, []  # the opaque arm pieces {label: [(piece, fill)]} and torso pieces (_webs)
     order = {id(el): (part["z"], k) for k, el in enumerate(root.iter(f"{{{SVG_NS}}}path"))}
     for parent in list(root.iter()):
         for i, el in reversed(list(enumerate(list(parent)))):
@@ -473,8 +548,8 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gl
             shape = _to_pathops(el.get("d"), el.get("fill-rule"), (part["x"], part["y"]))
             exact, under, wide, plain = variants[legs]
             skirt = False
-            if legs and _is_leg_divider(shape, geo):  # the line between the legs, on its own: too thin to
-                el.set("data-region", "vertex")      # cut; each side's vertices go with their own leg
+            if legs and _is_leg_divider(shape, geo):  # the line between the legs, on its own: too thin to cut. It
+                el.set("data-region", str(DIVIDER_LEG))  # is the edge of the leg drawn over the other (DIVIDER_LEG)
                 continue
             try:
                 body, lines = _lines(shape)
@@ -506,8 +581,9 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gl
                     halves = _across_the_legs(line, exact, geo) if legs and not skirt else []
                     for label, half in halves or [(line_gloved.get(id(line)) or _line_region(line, wide), line)]:
                         grouped.setdefault(label, []).append(half)
-                for line in split_lines:
-                    pieces.append(("vertex", line))
+                for line in split_lines:  # the line between the legs: the edge of the leg drawn over the other
+                    pieces.append((DIVIDER_LEG, line))
+                    line_pieces.add(len(pieces) - 1)
                 for label, group in grouped.items():
                     merged = pathops.Path()
                     for line in group:
@@ -524,6 +600,11 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gl
             pieces = _underlay(pieces, line_pieces, over)
             opaque = float(el.get("fill-opacity", 1)) == 1 and float(el.get("opacity", 1)) == 1
             for k, (label, piece) in enumerate(pieces):
+                if opaque and k not in line_pieces:  # (for the webs: _webs)
+                    if label in ARMS:
+                        web_arms.setdefault(label, []).append((piece, fill))
+                    elif label in (regions.TORSO, regions.SKIRT):
+                        web_torso.append(piece)
                 if label not in (regions.TORSO, regions.SKIRT, "vertex"):
                     cut_limbs.setdefault(label, []).append(piece)
                     if opaque and k not in line_pieces and label in ARMS:  # (from the last drawn path back)
@@ -547,9 +628,105 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gl
         whole = [label for label, flags in on.items() if all(flags)]
         crossing = any(any(flags) for flags in on.values())
         el.set("data-region", str(whole[0]) if whole else "vertex" if crossing else str(regions.TORSO))
+    if webs and arm_polys:  # under all of the part: hidden at rest under its sleeve and its torso
+        for d, fill, region in _webs(geo, web_arms, web_torso, variants[legs][0]):
+            shifted = _d(_to_pathops(d, None, (0, 0)), (part["x"], part["y"]))
+            root.insert(0, ET.Element(f"{{{SVG_NS}}}path", {"d": shifted, "fill": fill, "data-region": region, "data-cut": "web"}))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tree.write(out_path, xml_declaration=False)
     return cut
+
+
+WEB_IN = 2.0    # px a web's arm side lies inside the sleeve's inner edge (it turns with the sleeve)
+WEB_OUT = 3.0   # px its torso side lies past that edge, under the torso piece (it stays)
+WEB_STEP = 4.0  # px between its points down the upper arm
+WEB_BELOW = 10.0  # px under the armpit it goes down to (to the elbow it spread as a wing between the arm and the body)
+LINING_PAST = 1.5  # px past the bare arm's inner edge a sleeve's lining reaches
+
+
+def _webs(geo, arm_pieces, torso_pieces, region):
+    """[(d, fill, data-region)]: for each arm an outfit draws, its lining (a strip riding the arm: below) and its
+    web: a strip along the seam between its sleeve and its torso, from the shoulder down to a little under the
+    armpit, as far as the two touch. Marked data-region "web", each of its points follows
+    the region it lies in (the arm side the arm, the torso side the root), so it is hidden under the two at rest and
+    spans the gap between them, in the sleeve's color, once the arm lifts: the sleeve turned away from the torso
+    piece and the bare arm showed in the wedge (a robe's body lies over the arm: its sleeve is narrower than the arm).
+    arm_pieces: {label: [(piece, fill)]} opaque, last drawn first; torso_pieces: [piece] opaque; region: {label: the
+    arm's region}."""
+    out = []
+    torso = None
+    for p in torso_pieces:
+        torso = p if torso is None else pathops.op(torso, p, pathops.PathOp.UNION)
+    if torso is None:
+        return out
+    for side, label in (("L", regions.ARM_L), ("R", regions.ARM_R)):
+        pieces = arm_pieces.get(label)
+        if not pieces or label not in region:
+            continue
+        arm = geo["arms"][side]
+        sh, elbow = np.asarray(arm["shoulder"], float), np.asarray(arm["elbow"], float)
+        other = np.asarray(geo["arms"]["R" if side == "L" else "L"]["shoulder"], float)
+        u = (elbow - sh) / np.linalg.norm(elbow - sh)
+        e = np.array([-u[1], u[0]])
+        if (other - sh) @ e < 0:  # across the arm, toward the body
+            e = -e
+        sleeve = None
+        for p, _ in pieces:
+            sleeve = p if sleeve is None else pathops.op(sleeve, p, pathops.PathOp.UNION)
+        inner, outer, fills = [], [], {}
+        lin_in, lin_out, web_done = [], [], False
+        length = np.linalg.norm(np.asarray(arm["hand"], float) - sh)
+        d = 0.1 * length  # (above it the arm's points go back to the root)
+        while d <= length - 6:
+            at = lambda s: tuple(sh + u * d + e * s)
+            def edge(shape):  # how far across, toward the body, the shape reaches (from the far side in: a line drawn
+                s = 3 * arm["radius"]  # down the sleeve, a piece of its own, leaves a slit in it)
+                while s > 0 and not shape.contains(at(s)):
+                    s -= 0.5
+                return s
+            hidden = lambda a, b: all(sleeve.contains(at(s)) or torso.contains(at(s)) for s in np.arange(a, b + 0.01, 0.5))
+            sl, rg = edge(sleeve), edge(region[label])
+            fill = next((f for p, f in pieces if p.contains(at(sl - WEB_IN))), None)
+            # the web, down to a little under the armpit: the sleeve's edge and the arm region's (a drawn line along
+            # the seam goes whole to one side of it): its arm side inside both, its torso side past both (each point
+            # follows the region it lies in). The two touch here: the torso piece just past the sleeve, and nothing
+            # bare between them (a gap there would show the web at rest)
+            a, b = min(sl, rg) - WEB_IN, max(sl, rg) + WEB_OUT
+            if not web_done and at(0)[1] <= geo["armpit_y"] + WEB_BELOW and a >= 1 and hidden(a, b) and \
+                    torso.contains(at(b)) and not region[label].contains(at(b)):
+                inner.append(at(a))
+                outer.append(at(b))
+                fills[fill] = fills.get(fill, 0) + 1
+            elif inner:
+                web_done = True
+            # the lining, down the sleeve: where the sleeve is narrower than the bare arm in it (the garment's torso
+            # lies over the rest of the arm), the sleeve's color on out to the arm's inner edge, riding the arm. The
+            # arm lifted, the bare arm showed past the sleeve as a strip of skin all down it
+            # (from by the shoulder on down only: a stretch of it on its own further down, where a skirt lies over
+            # a glove, came out beside the glove as a block once the arm moved)
+            # Where the sleeve widens to the arm's width (a jacket's sleeve steps out by the elbow) it runs one point
+            # on into the wide part: ending a point short of the step left a notch there, the bare arm in it, once
+            # the elbow bent outward
+            reach = arm["radius"] + LINING_PAST
+            if sl >= 1 and reach > sl + 1 and hidden(sl - WEB_IN, reach) and (lin_in or d <= 0.1 * length + 3 * WEB_STEP):
+                lin_in.append(at(sl - WEB_IN))
+                lin_out.append(at(reach))
+                fills[fill] = fills.get(fill, 0) + 1
+            elif len(lin_in) >= 3:
+                if 1 <= sl < reach + 1 and hidden(sl - WEB_IN, sl - 0.5):
+                    lin_in.append(at(sl - WEB_IN))
+                    lin_out.append(at(sl - 0.5))
+                break
+            else:
+                lin_in, lin_out = [], []
+            d += WEB_STEP
+        fill = max(fills, key=fills.get) if fills else None
+        d_of = lambda pts: "M" + "L".join(f"{x:.2f},{y:.2f}" for x, y in pts) + "Z"
+        if len(lin_in) >= 3 and fill is not None:
+            out.append((d_of(lin_in + lin_out[::-1]), fill, str(label)))
+        if len(inner) >= 3 and fill is not None:
+            out.append((d_of(inner + outer[::-1]), fill, "web"))
+    return out
 
 
 def regions_root():

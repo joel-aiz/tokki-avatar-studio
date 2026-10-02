@@ -1503,7 +1503,7 @@ GESTURE_AGREE = {"wave": {"joy", "calm", "neutral", "love", "laugh", "expect", "
 GESTURE_MOTIONS = {"chest": "thanks"}
 GESTURE_SKIP = {"chest": {"thanks_heart", "thanks_heart_chest"}}
 # a gesture's effects (not bones of the body): replayed with it, the parts shown as the motion shows them
-GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_R$|held_(R|LR)$|thanks_heart(_chest)?$|spiral_[LR]$|star_[ab]$")  # (the arm drawn in front: think, thanks; what the hand holds, gone while it gestures: motions.with_held; dizzy's spirals and stars)
+GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_[RL]$|held_(R|L|LR|all)$|thanks_heart(_chest)?$|spiral_[LR]$|star_[ab]$")  # (the arm drawn in front: think, thanks; what the hand holds, gone while it gestures: motions.with_held; dizzy's spirals and stars)
 # face parts a gesture hides as its motion does, frame for frame with its effects (the dizzy spirals take the pupils'
 # place: hidden by the face instead, the pupils could be gone with no spiral yet)
 GESTURE_HIDES = {"dizzy": {"eye_pupil"}}
@@ -2200,7 +2200,8 @@ def _motion(perf, name, fps, motion_type):
                 m.morphs.setdefault(part, {})[target] = Track(
                     [(k, float(track.value(a + (k - k0) % (b - a + 1))) if on(k) else
                       float(was.value(k)) if was is not None else float(track.value(a))) for k in range(frames + 1)])
-    return m if motion_type == "human" else motion_types.strip_arms(m)
+    import joint_rules
+    return joint_rules.conform(motion_types.stripped(m, motion_type))  # (within the joints' rules)
 
 
 # a chat: two avatars side by side, each saying its own lines ({"who": "me" | "other", "text", "emotion"?,

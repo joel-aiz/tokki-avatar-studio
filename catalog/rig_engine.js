@@ -4,7 +4,10 @@
 // (docs/face-acting.md 단계 6).
 //
 //   const engine = new RigEngine(pkg, tables);
-//   engine.setTarget({ face: {gaze_x: .5}, feel: {joy: .8}, look: {x, y, head}, arms: {L: [up, fore], R: [...]}, heart });
+//   engine.setTarget({ face: {gaze_x: .5}, feel: {joy: .8}, look: {x, y, head}, arms: {L: [0, fore], R: [...]},
+//                      legs: {L: [thigh, shin], R: [...]}, heart });
+// The joints and how far they turn are the pipeline's (joint_rules.py, in pkg.joints): the shoulders stay put, the
+// elbows, the hips and the knees turn; under a skirt the legs turn as far as they stay inside it (pkg.legLimits).
 //   engine.start(canvas)  // draws every frame, the pose easing toward the target (engine.follow: seconds)
 (function (global) {
   "use strict";
@@ -55,11 +58,23 @@
         }
       }
     }
-    static emptyPose() { return { face: {}, feel: {}, look: { x: 0, y: 0, head: 0 }, arms: { L: [0, 0], R: [0, 0] }, heart: 0,
-                                  marks: [], effects: [] }; }
+    static emptyPose() { return { face: {}, feel: {}, look: { x: 0, y: 0, head: 0 }, arms: { L: [0, 0], R: [0, 0] },
+                                  legs: { L: [0, 0], R: [0, 0] }, heart: 0, marks: [], effects: [] }; }
+    // a leg's (thigh, shin) within the rules and the avatar's own limits (joint_rules.clean_leg)
+    cleanLeg(side, leg) {
+      const j = this.pkg.joints, lim = this.pkg.legLimits || {};
+      if (!j) return [0, 0];
+      let [lo, hi] = j.hip[side];
+      const out = lim.hipOut ?? Infinity, inn = lim.hipIn ?? Infinity, knee = Math.min(j.knee[side][1], lim.knee ?? Infinity);
+      if (side === "L") { lo = Math.max(lo, -inn); hi = Math.min(hi, out); } else { lo = Math.max(lo, -out); hi = Math.min(hi, inn); }
+      return [clamp(leg?.[0] || 0, lo, hi), clamp(leg?.[1] || 0, -knee, knee)];
+    }
     setTarget(t) {
+      const fixed = (this.pkg.motionType || "human") !== "human";  // (a special item, an animal suit: the arms stay put)
+      const fore = (s) => { const r = this.pkg.joints?.elbow?.[s]; const v = fixed ? 0 : t.arms?.[s]?.[1] || 0; return r ? clamp(v, r[0], r[1]) : v; };
       this.target = { face: { ...(t.face || {}) }, feel: { ...(t.feel || {}) }, look: { x: 0, y: 0, head: 0, ...(t.look || {}) },
-                      arms: { L: [...(t.arms?.L || [0, 0])], R: [...(t.arms?.R || [0, 0])] }, heart: t.heart ? 1 : 0,
+                      arms: { L: [0, fore("L")], R: [0, fore("R")] },  // (the shoulders stay put)
+                      legs: { L: this.cleanLeg("L", t.legs?.L), R: this.cleanLeg("R", t.legs?.R) }, heart: t.heart ? 1 : 0,
                       marks: [...(t.marks || [])], effects: [...(t.effects || [])] };
     }
     snap() { this.pose = JSON.parse(JSON.stringify(this.target)); }
@@ -77,7 +92,10 @@
       const p = this.pose, t = this.target;
       p.face = step(p.face, t.face); p.feel = step(p.feel, t.feel);
       for (const key of ["x", "y", "head"]) p.look[key] = lerp(p.look[key], t.look[key], k);
-      for (const s of ["L", "R"]) for (const i of [0, 1]) p.arms[s][i] = lerp(p.arms[s][i], t.arms[s][i], k);
+      for (const s of ["L", "R"]) for (const i of [0, 1]) {
+        p.arms[s][i] = lerp(p.arms[s][i], t.arms[s][i], k);
+        p.legs[s][i] = lerp(p.legs[s][i], t.legs[s][i], k);
+      }
       p.heart = lerp(p.heart, t.heart, k);
       p.marks = t.marks; p.effects = t.effects;  // shown as they are held (their motions play them: ▶ 재생)
     }
@@ -145,16 +163,26 @@
       const [upL, foreL] = pose.arms.L, [upR, foreR] = pose.arms.R;
       const addRot = (b, deg) => { if (!deg) return; const got = c.bones[b] || [0, 0, 0, 1, 1]; got[2] += deg; c.bones[b] = got; };
       addRot("upperarm_L", upL); addRot("upperarm_R", -upR); addRot("forearm_L", foreL); addRot("forearm_R", foreR);
-      const af = this.pkg.armFront;
-      if (foreR > 0.5) {  // the screen-right arm in front of the body: its copies (motions.think)
+      for (const s of ["L", "R"]) { addRot("thigh_" + s, pose.legs[s][0]); addRot("shin_" + s, pose.legs[s][1]); }
+      // an arm folded in front of the body: its copies (motions.think; the left arm's under the right's). forearm_R
+      // turns + to fold in, forearm_L - (joint_rules.fold)
+      const j = this.pkg.joints || { foldFrom: 0.5, frontLineFrom: 40 };
+      for (const [s, fold] of [["L", -foreL], ["R", foreR]]) {
+        const af = this.pkg.armFront[s] || (s === "R" ? this.pkg.armFront : null);
+        if (!af || fold <= j.foldFrom) continue;
         c.opacity[af.copies] = 100;
-        c.opacity[foreR > 40 ? af.line : af.edge] = 100;
+        c.opacity[fold > j.frontLineFrom ? af.line : af.edge] = 100;
       }
       // what the hands hold goes while they move (motions.with_held: an arm bone turned past 10 degrees)
       const moving = (side) => side.some((s) => Math.abs(pose.arms[s][0]) > 0.5 || Math.abs(pose.arms[s][1]) > 0.5);
       const gone = (side) => Math.max(...side.map((s) => Math.max(Math.abs(pose.arms[s][0]), Math.abs(pose.arms[s][1]))));
       c.opacity[this.pkg.held.R] = 100 * clamp(1 - gone(["R"]) / 10, 0, 1);
       c.opacity[this.pkg.held.LR] = 100 * clamp(1 - gone(["L", "R"]) / 10, 0, 1);
+      if (this.pkg.held.L) c.opacity[this.pkg.held.L] = 100 * clamp(1 - gone(["L"]) / 10, 0, 1);  // (the left hand's alone)
+      if (this.pkg.held.all) {  // a box carried in both arms: gone while an arm or a leg moves (motions.HELD_ALL)
+        const legs = Math.max(...["L", "R"].map((s) => Math.max(Math.abs(pose.legs[s][0]), Math.abs(pose.legs[s][1]))));
+        c.opacity[this.pkg.held.all] = 100 * clamp(1 - Math.max(gone(["L", "R"]), legs) / 10, 0, 1);
+      }
       void moving;
       // the heart past the fingertips (drawn there as the thanks lays the hand: moved to where it is past them now,
       // the way the forearm points: rig_pose.heart_at)
