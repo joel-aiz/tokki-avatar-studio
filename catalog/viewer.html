@@ -327,6 +327,10 @@
   .need-note:has(.need-acts) > span:first-child { padding-top: 6px; }  /* its first line level with the buttons' text */
   .need-note .need-acts { display: flex; flex: none; gap: 6px; margin-left: auto; }
   .need-note .danger { border-color: var(--danger); }
+  /* while a job runs the bar says how far it is, and fills from the left as it goes (--pct) */
+  .need-note.busy { background: linear-gradient(to right, color-mix(in srgb, var(--accent) 22%, var(--accent-soft)) var(--pct, 0%),
+                                                var(--accent-soft) var(--pct, 0%)); }
+  .progress.warn .msg { font-size: 13px; color: inherit; }  /* a progress box as the bar (점검) */
   #btn-acting-play.stop, #btn-rig-play.stop { background: var(--danger); border-color: var(--danger); color: #fff; }  /* 중지 */
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; }
   .toast.show { opacity: 1; }
@@ -470,7 +474,6 @@
         <code>http://127.0.0.1:8765/viewer.html</code> 로 여세요.
       </div>
       <div id="motion-main">
-        <div class="progress" id="gen-progress" hidden><div class="bar"><i id="gen-bar"></i></div><div class="msg" id="gen-msg"></div></div>
         <div class="warn" id="motion-warn" hidden></div>
         <div class="warn need-note" id="motion-need" hidden>
           <span id="motion-need-text"></span>
@@ -540,7 +543,13 @@
 
     <div class="panel" id="panel-rig" hidden>
       <div class="warn" id="rig-offline" hidden>리깅은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
-      <div class="warn" id="rig-need" hidden></div>
+      <div class="warn need-note" id="rig-need" hidden>
+        <span id="rig-need-text"></span>
+        <span class="need-acts">
+          <button type="button" class="primary" id="btn-rig-gen">모두 생성</button>
+          <button type="button" class="primary" id="btn-rig-retry">다시 시도</button>
+        </span>
+      </div>
       <div class="row rig-bar">
         <button type="button" class="primary" id="btn-rig-play" title="쉬는 얼굴에서 포즈로 들어갔다 돌아오는 2초를 재생합니다">재생</button>
         <button type="button" id="btn-rig-reset">초기화</button>
@@ -632,7 +641,7 @@
       </div>
       <div class="note info" id="check-note">전체는 약 32분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
         모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 모션 탭에서 생성).</div>
-      <div class="progress" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div>
+      <div class="progress warn" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div>
         <pre class="check-log" id="check-log"></pre></div>
       <!-- the latest run's results: what to show of it (보기) and which group (묶음) -->
       <div class="check-results">
@@ -1541,6 +1550,7 @@
       bones.push(...out.bones);
       for (const p of out.parts) {
         if (fade && it.coversEyes) p.layer.ks.o = structuredClone(fade);
+        else if (itemFade && slot === "faceitem") p.layer.ks.o = structuredClone(itemFade);
         parts.push({ band: p.band, order: parts.length, layer: p.layer });
       }
     });
@@ -1550,7 +1560,6 @@
   // layers keep(meta) takes, in drawing order, numbered from ind
   function itemLayers(frags, tracks, colorMap, ind, keep) {
     const layers = new Map(), meta = new Map(), defs = {};
-        else if (itemFade && slot === "faceitem") p.layer.ks.o = structuredClone(itemFade);
     for (const frag of frags) {
       if (!frag) continue;
       Object.assign(defs, frag.bones);
@@ -1730,12 +1739,12 @@
     const todo = items.filter((x) => x.status !== "ok").length;
     // the box says what is missing and why; the count line under it only when there is no box
     $("motion-need").hidden = !faceOk || !notReady;
-    $("motion-summary").hidden = !$("motion-need").hidden;
     const errors = count("error") ? ` (오류 ${count("error")}개 포함)` : "";
-    $("motion-need-text").textContent = busy ? "생성 중입니다. 끝나면 모션이 나타납니다."
-      : manifest.previousFormat
+    $("motion-need-text").textContent = manifest.previousFormat
         ? `저장소 형식이 바뀌어 아이템 ${todo}개를 다시 생성해야 합니다${errors}. 그 전에는 모션 ${notReady}개를 재생할 수 없습니다.`
         : `생성이 필요한 아이템이 ${todo}개${errors} 있어 모션 ${notReady}개를 재생할 수 없습니다. 생성하면 모두 재생됩니다.`;
+    needBusy("motion-need", "끝나면 모션이 나타납니다.");  // a job going: its progress there (shown for it, if it was not)
+    $("motion-summary").hidden = !$("motion-need").hidden;
     $("btn-gen-inline").hidden = !!busy;
     $("btn-reset-inline").hidden = !!busy;
     $("btn-reset-inline").disabled = items.every((x) => x.status === "missing");  // nothing made yet
@@ -2352,6 +2361,7 @@
   // into 중지 (red) till it ends; a line clicked plays that line alone
   let actingNeed = "";  // the last acting's trouble (items left out, or no acting at all)
   let actingBusy = false;  // an acting being made
+  let actingWriting = false;  // 새 대사: the lines being written by the model
   let actingAfterJob = false;  // the acting to make once the job making the items is done
   let actingKey = "";  // what the acting made was made of (the avatar, the script, the streaming)
   let actingFailedKey = "";  // what the last 모두 생성 that failed was for (its lines say 생성 실패 while it stays so)
@@ -2381,8 +2391,8 @@
     const picked = !!$("acting-sample").value;
     const errors = unmade.filter(([s, i]) => manifest.items?.[rigKey(s, i)]?.error).length;
     const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
-    box.hidden = faceOk && !unmade.length && fresh && !busy && !actingBusy && !actingNeed;
-    $("acting-need-text").textContent = busy ? "생성 중입니다. 끝나면 연기까지 만듭니다."
+    box.hidden = faceOk && !unmade.length && fresh && !busy && !actingBusy && !actingNeed && !actingWriting;
+    $("acting-need-text").textContent = actingWriting ? "온디바이스 모델이 대사를 쓰는 중입니다. 끝나면 연기까지 만듭니다."
       : actingBusy ? "연기를 만드는 중입니다. 끝나면 시작할 수 있습니다."
       : !faceOk ? "이 얼굴은 연기할 수 없습니다. 위의 얼굴에서 인상 1~4를 골라 보세요."
       : !picked ? "대본을 고르면 생성할 수 있습니다."
@@ -2392,9 +2402,10 @@
       : !fresh ? (acting ? "대본이나 얼굴이 바뀌었습니다. 연기를 다시 생성하면 시작할 수 있습니다."
                          : "연기를 생성하면 시작할 수 있습니다.")
       : actingNeed;
-    $("btn-acting-gen").hidden = !!busy || actingBusy || !faceOk || (!unmade.length && fresh);
+    needBusy("acting-need", actingAfterJob ? "끝나면 연기까지 만듭니다." : "끝나면 다시 생성할 수 있습니다.");
+    $("btn-acting-gen").hidden = !!busy || actingBusy || actingWriting || !faceOk || (!unmade.length && fresh);
     $("btn-acting-gen").disabled = !picked;
-    $("btn-acting-reset").hidden = !!busy || actingBusy || !faceOk;
+    $("btn-acting-reset").hidden = !!busy || actingBusy || actingWriting || !faceOk;
     $("btn-acting-reset").disabled = items.every(([s, i]) => !manifest.items?.[rigKey(s, i)]);  // nothing made yet
     play.disabled = !actingRunning && (!fresh || !!busy || actingBusy);
     if (!fresh) renderPendingLines(actingBusy || (busy && actingAfterJob) ? "생성 중"  // the lines picked, and where
@@ -2478,18 +2489,23 @@
     const sample = $("acting-sample").value;
     if (!sample || !SERVER) return;
     $("btn-acting-write").disabled = true;
-    actingStatus("온디바이스 모델이 대사를 쓰는 중…");
+    actingWriting = true; actingNeed = "";
+    renderActingNeed();  // (the bar says the lines are being written)
     try {
       const res = await fetchJson("api/acting/write", { method: "POST", headers: { "Content-Type": "application/json" },
                                                         body: JSON.stringify({ sample }) });
       $("acting-script").value = textOf(res);
       window.studioActingWritten = res;  // tests/viewer_acting.js
       toast(res.tagged ? "새 대사를 썼습니다 (감정 태그: 분류 모델)" : "새 대사를 썼습니다 (분류 모델이 없어 태그 없이: 단어로 연기)");
+      actingWriting = false;
       $("btn-acting-gen").onclick();  // its acting made (the items first, if any), for 시작
     } catch (e) {
-      actingStatus("대사를 쓰지 못했습니다: " + e.message);
+      actingNeed = "대사를 쓰지 못했습니다: " + e.message;
+      toast(actingNeed);  // (the bar may have more to say first: what to make)
     } finally {
+      actingWriting = false;
       $("btn-acting-write").disabled = false;
+      renderActingNeed();
     }
   };
   // the script's lines before its acting is made: its sentences as the actor splits them (acting.parse_line: tags out,
@@ -2718,10 +2734,17 @@
     if (rigEngineLoading?.key === key) return rigEngineLoading.promise;
     const promise = (async () => {
       const started = performance.now();
-      rigStatus("엔진 준비 중… (처음 한 번은 리깅과 팔 조각을 준비하느라 오래 걸립니다)");
-      rigTables = rigTables || await fetchJson("api/rig/channels");
-      const pkg = await fetchJson("api/rig/package", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                       body: JSON.stringify({ selection: effectiveSelection(selection) }) });
+      rigStatus("");
+      rigNeed = { kind: "preparing", msg: "" }; renderRigNeed();  // the bar over the tab says so till it is ready
+      let pkg;
+      try {
+        rigTables = rigTables || await fetchJson("api/rig/channels");
+        pkg = await fetchJson("api/rig/package", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                   body: JSON.stringify({ selection: effectiveSelection(selection) }) });
+      } catch (e) {
+        if (rigEngineLoading?.key === key) { rigNeed = { kind: "failed", msg: e.message }; renderRigNeed(); }
+        throw e;
+      }
       if (rigEngine) rigEngine.stop();
       rigEngine = new RigEngine(pkg, rigTables);
       rigEngineSel = key;
@@ -2730,7 +2753,8 @@
       if (rigTab === "legs" || rigTab === "arms") renderRigPane();
       renderRigLimits(); renderRigSummary();
       rigEngine.setTarget(rigTarget()); rigEngine.snap();
-      rigStatus(`엔진 준비됨 · ${Math.round(performance.now() - started)}ms` + (pkg.missing.length ? ` · 빠진 아이템 ${pkg.missing.length}개` : ""));
+      rigStatus(`엔진 준비됨 · ${Math.round(performance.now() - started)}ms`);
+      rigNeed = { kind: "", msg: "" }; renderRigNeed();  // (the items left out, if any, are said there)
       return rigEngine;
     })();
     rigEngineLoading = { key, promise };
@@ -2753,7 +2777,7 @@
   }
   function rigStopEngine() { if (rigEngine) rigEngine.stop(); }
   const rigHold = () => {
-    if (!rigEngine) { rigEnsureEngine().then(rigHold).catch((e) => rigStatus("엔진을 준비하지 못했습니다: " + e.message)); return; }
+    if (!rigEngine) { rigEnsureEngine().then(rigHold).catch(() => {}); return; }  // (a failure is said in the bar)
     rigEngine.setTarget(rigTarget());
     const was = !!rigEngine._raf;
     rigShowEngine();
@@ -3086,16 +3110,31 @@
     }
     renderRigNav();
     renderRigPane(); renderRigSummary();
-    try { await rigEnsureEngine(); } catch (e) { rigStatus("엔진을 준비하지 못했습니다: " + e.message); return; }
-    // the items not made (a store of an older format reads as empty): the avatar shows without them, or not at all
-    const missing = rigEngine?.pkg.missing || [];
-    $("rig-need").hidden = !missing.length;
-    $("rig-need").textContent = manifest?.previousFormat
-      ? `저장소 형식이 바뀌어 아이템 ${missing.length}개를 다시 생성해야 아바타가 나옵니다. 모션 탭에서 생성하세요.`
-      : `생성되지 않은 아이템 ${missing.length}개가 빠져 보입니다. 모션 탭에서 생성하세요.`;
+    try { await rigEnsureEngine(); } catch { return; }  // (said in the bar, with 다시 시도)
     if (mode !== "rig") return;
     rigHold();
   }
+  // The bar over the tab: the rig being prepared (the server makes what the avatar needs: every item's look, the
+  // talk, the arm pieces), a job's progress, a failure (다시 시도), or the items left out of the avatar (모두 생성: a
+  // store of an older format reads as empty, an item may have failed).
+  let rigNeed = { kind: "", msg: "" };  // "preparing" | "failed" | ""
+  function renderRigNeed() {
+    const missing = (rigNeed.kind ? [] : rigEngine?.pkg.missing) || [], busy = jobBusy();
+    const text = rigNeed.kind === "preparing"
+      ? "리깅 데이터를 준비하는 중입니다. 처음 쓰는 아이템은 모습과 팔 조각을 생성하느라 오래 걸립니다."
+      : rigNeed.kind === "failed" ? `리깅 데이터를 준비하지 못했습니다: ${rigNeed.msg}`
+      : !missing.length ? ""
+      : manifest?.previousFormat
+        ? `저장소 형식이 바뀌어 아이템 ${missing.length}개를 다시 생성해야 합니다. 그 전에는 아바타에서 빠져 보입니다.`
+        : `생성이 필요한 아이템이 ${missing.length}개 있어 아바타에서 빠져 보입니다. 생성하면 모두 나옵니다.`;
+    $("rig-need").hidden = !text;
+    $("rig-need-text").textContent = text;
+    needBusy("rig-need", "끝나면 리깅 데이터를 다시 준비합니다.");
+    $("btn-rig-gen").hidden = busy || !missing.length;
+    $("btn-rig-retry").hidden = busy || rigNeed.kind !== "failed";
+  }
+  $("btn-rig-gen").onclick = () => startJob({ motions: ["talk", "think"] });  // what the rig needs (the server's own list)
+  $("btn-rig-retry").onclick = () => renderRig();
   // 재생 ↔ 중지: 중지 drops the play (made or on its way) and goes back to the held pose
   $("btn-rig-play").onclick = () => {
     if (!$("btn-rig-play").classList.contains("stop")) { rigSend("play"); return; }
@@ -3281,11 +3320,14 @@
   // under it, both avatars' items as the 모션 tab shows them
   let chatNeedMsg = "";
   function chatNeed(text) { chatNeedMsg = text || ""; renderChatNeed(); }
+  let chatWorkMsg = "";  // what is being made now (the avatars prepared, the chat acted): said in the bar, no buttons
+  function chatWorking(text) { chatWorkMsg = text || ""; renderChatNeed(); }
   function renderChatNeed() {
-    const busy = rigJob && (rigJob.state === "queued" || rigJob.state === "running");
-    $("chat-need").hidden = !chatNeedMsg;
-    $("chat-need-text").textContent = busy ? "생성 중입니다. 끝나면 다시 준비합니다." : chatNeedMsg;
-    $("btn-chat-gen").hidden = $("btn-chat-reset").hidden = !!busy;
+    const busy = jobBusy();
+    $("chat-need").hidden = !chatNeedMsg && !chatWorkMsg;
+    $("chat-need-text").textContent = chatWorkMsg || chatNeedMsg;
+    needBusy("chat-need", "끝나면 다시 준비합니다.");
+    $("btn-chat-gen").hidden = $("btn-chat-reset").hidden = busy || !!chatWorkMsg;
     $("chat-items").hidden = !SERVER;
     $("chat-items").innerHTML = SERVER ? statusChips(chatItems()) : "";
     if (SERVER && !manifest) refreshManifest().then(renderChatNeed, () => {});  // the dots once the store is known
@@ -3311,19 +3353,21 @@
     const faces = [chatMeSelection(), chatOtherSelection()].map((s) => selectedItemId("faceexpression", s) || "");
     if (!faces.every((f) => FACE_PREFIXES.some((p) => f.startsWith(p)))) return;  // (said when a message is sent)
     const started = performance.now();
-    chatStatus("아바타 준비 중… (처음 쓰는 아이템은 모습과 말하기 모션을 생성합니다)");
+    chatStatus("");
+    chatWorking("두 아바타를 준비하는 중입니다. 처음 쓰는 아이템은 모습과 말하기 모션을 생성하느라 오래 걸립니다.");
     try {
       const res = await fetchJson("api/chat/prepare", { method: "POST", headers: { "Content-Type": "application/json" },
                                                         body: JSON.stringify(body) });
       if (key !== chatPrepared) return;
       try { await refreshManifest(); } catch { /* keep the old one: only the item dots are late */ }
       const made = res.made.length ? `아이템 ${res.made.length}개 생성 · ` : "";
-      chatNeed(res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 빠집니다` : "");
+      chatWorkMsg = "";
+      chatNeed(res.missing.length ? `생성이 필요한 아이템이 ${res.missing.length}개 있어 아바타에서 빠져 보입니다. 생성하면 모두 나옵니다.` : "");
       chatStatus(res.missing.length || !res.made.length ? ""
         : `준비 완료 · ${made}${((performance.now() - started) / 1000).toFixed(1)}초`);
       window.studioChatPrepared = res;  // tests/viewer_chat.js
     } catch (e) {
-      if (key === chatPrepared) { chatPrepared = ""; chatStatus(""); chatNeed("아바타를 준비하지 못했습니다: " + e.message); }
+      if (key === chatPrepared) { chatPrepared = ""; chatWorkMsg = ""; chatStatus(""); chatNeed("아바타를 준비하지 못했습니다: " + e.message); }
     }
   }
   // the whole chat acted again (the same acting up to the new message: acting is seeded by the words); played on
@@ -3338,8 +3382,8 @@
       }
     }
     const token = ++chatToken;
-    chatNeed("");
-    chatStatus("연기를 만드는 중… (처음 쓰는 아이템은 모습과 말하기 모션을 만드느라 오래 걸립니다)");
+    chatNeedMsg = ""; chatStatus("");
+    chatWorking("연기를 만드는 중입니다. 처음 쓰는 아이템은 모습과 말하기 모션을 만드느라 오래 걸립니다.");
     $("btn-chat-play").disabled = true;
     const started = performance.now();
     try {
@@ -3350,7 +3394,7 @@
       chatLines = res.lines;
       chatWords = { emotions: res.emotions || {}, cues: res.cues || {}, gestures: res.gestures || {} };
       renderChatLog();
-      if (!res.me) { chatStatus("가려진 메시지만 있어 연기하지 않았습니다"); return; }
+      if (!res.me) { chatWorking(""); chatStatus("가려진 메시지만 있어 연기하지 않았습니다"); return; }
       const missing = [...new Set([...res.me.missing, ...res.other.missing])];
       if (!res.me.lottie || !res.other.lottie) throw new Error(`생성된 조각이 없는 아이템이 ${missing.length}개 있습니다`);
       const was = chatPlay ? chatPlay.now() : null;
@@ -3362,11 +3406,12 @@
       const source = !model ? "분류: 단어 규칙 (CHAT_LLM_URL 없음)"
         : model.label.format === "v2" ? "분류: 온디바이스 모델 · 액팅 형식(v2)" : "분류: 온디바이스 모델 · 기존 형식(v1)";
       $("chat-source").textContent = source;
-      chatNeed(missing.length ? `조각이 없는 아이템 ${missing.length}개는 연기에서 빠졌습니다` : "");
+      chatWorkMsg = "";
+      chatNeed(missing.length ? `생성이 필요한 아이템이 ${missing.length}개 있어 연기에서 빠졌습니다. 생성하면 모두 나옵니다.` : "");
       chatStatus(`${res.duration.toFixed(1)}초 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);
       window.studioChatReady = (window.studioChatReady || 0) + 1;  // tests/viewer_chat.js
     } catch (e) {
-      if (token === chatToken) { chatStatus(""); chatNeed("연기를 만들지 못했습니다: " + e.message); }
+      if (token === chatToken) { chatWorkMsg = ""; chatStatus(""); chatNeed("연기를 만들지 못했습니다: " + e.message); }
     } finally {
       if (token === chatToken) $("btn-chat-play").disabled = false;  // (a newer chat enables it when it is done)
     }
@@ -3395,23 +3440,38 @@
     if (li && chatRes) playChat(Math.max(0, Number(li.dataset.t) - 0.2));
   };
   $("btn-chat-clear").onclick = () => {
-    chatMessages = []; chatLines = []; chatToken++; stopChat(); chatStatus(""); chatNeed(""); setChatWho("other");
+    chatMessages = []; chatLines = []; chatToken++; stopChat(); chatStatus(""); chatWorkMsg = ""; chatNeed(""); setChatWho("other");
     $("btn-chat-play").disabled = false;
     renderChat();
   };
 
-  function renderProgress(job) {
-    const box = $("gen-progress");
-    box.hidden = false;
-    box.classList.toggle("failed", job.state === "failed" || !!(job.failures || []).length);
-    const pct = job.total ? Math.round((job.done / job.total) * 100) : (job.state === "done" ? 100 : 0);
-    $("gen-bar").style.width = pct + "%";
+  // A job's progress, in the bar over the tab that is open (each tab's own: 모션, 액팅, 리깅, 채팅): what it is doing
+  // and how far, the bar filling as it goes; the bar's buttons are away till it is done.
+  const jobBusy = () => !!rigJob && (rigJob.state === "queued" || rigJob.state === "running");
+  function jobLine(job = rigJob) {
+    if (!job) return "";
     const head = { queued: "대기 중", running: job.action === "delete" ? "삭제 중" : "생성 중", done: "완료",
                    failed: "실패" }[job.state] || job.state;
-    $("gen-msg").textContent = `${head} · ${job.done}/${job.total || "?"} · ${job.message}` +
+    return `${head} · ${job.done}/${job.total || "?"} · ${job.message}` +
       ((job.failures || []).length ? ` · 실패: ${job.failures.map((f) => f.item).join(", ")}` : "");
-    if (mode === "acting") actingStatus($("gen-msg").textContent);  // the 모션 tab's bar is out of sight
-    if (mode === "chat") chatStatus($("gen-msg").textContent);
+  }
+  // the bar `id` as a job's (its text the job's line and what comes after it), or its own again
+  function needBusy(id, after) {
+    const box = $(id), busy = jobBusy();
+    box.classList.toggle("busy", busy);
+    if (!busy) return false;
+    const job = rigJob;
+    box.style.setProperty("--pct", (job.total ? Math.round((job.done / job.total) * 100) : 0) + "%");
+    box.hidden = false;
+    $(`${id}-text`).textContent = `${jobLine(job)}. ${after}`;
+    return true;
+  }
+  function renderProgress(job) {
+    if (job.state !== "queued" && job.state !== "running") return;  // (done: the tab is drawn again by pollJob)
+    if (mode === "motion") needBusy("motion-need", "끝나면 모션이 나타납니다.");
+    else if (mode === "acting") renderActingNeed();
+    else if (mode === "rig") renderRigNeed();
+    else if (mode === "chat") renderChatNeed();
   }
   let rigCtx = { sel: {}, items: [], faceOk: false, busy: false };
   const rigChecked = new Set();  // motions picked with the card checkboxes
@@ -3460,7 +3520,8 @@
       });
       rigJob = job;
       renderProgress(job);
-      if (mode === "acting") renderActingNeed(); else if (mode === "chat") renderChatNeed(); else renderMotion();
+      if (mode === "acting") renderActingNeed(); else if (mode === "chat") renderChatNeed();
+      else if (mode === "rig") renderRigNeed(); else renderMotion();
       pollJob(job.id);
     } catch (e) { toast("생성을 시작하지 못했습니다: " + e.message); }
   }
@@ -3489,6 +3550,7 @@
       if (then) makeActing(); else renderActingNeed();  // the box's 모두 생성: the items made, now the acting
     }
     if (mode === "chat") { chatStatus(""); chatNeedMsg = ""; renderChatNeed(); chatPrepared = ""; prepareChat(); }
+    if (mode === "rig") { rigEngineSel = ""; renderRig(); }  // the rig made again of what the job made
   }
   $("btn-gen-inline").onclick = () => startJob();
   $("btn-reset-inline").onclick = () => deleteMotions(Object.keys(manifest.motions || {}));  // every motion of the set
