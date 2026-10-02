@@ -78,7 +78,7 @@
 
     확신(`fp`) 구간별로 얼굴이 맞아 보인 비율: 0.4 미만 27%, 0.4~0.5 30%, 0.5~0.6 49%, 0.6~0.8 56%, 0.8 이상 80%(문장의 절반).
     0.5 미만(문장의 17%)을 약하게 입히는 기준(`FACE_MIN_P`)과 0.8 이상에만 모션 그대로를 쓰는 기준(`WHOLE_MIN_P`)이 이 표에서 나왔다.
-  - **v5**(`models/qwen-acting-v5-Q4_K_M.gguf`, 저장소에 Git LFS로 들어 있다: 받은 뒤 `git lfs pull`. 스튜디오 `--v2`의 기본.
+  - **v5**(`models/qwen-acting-v5-Q4_K_M.gguf`, 저장소에 Git LFS로 들어 있다: 받은 뒤 `git lfs pull`. 스튜디오에서 `--model=qwen-acting-v5-Q4_K_M`로 켠다.
     새로 만든 모델은 `build/models/`에 나오고, 올릴 것만 `models/`로 옮긴다.
     받은 파일이 몇 줄짜리 글(포인터)이면 아직 모델이 아니다: `git lfs install` 뒤 `git lfs pull`.
     `git lfs pull`이 다른 서버로 가거나 인증 오류가 나면 `git lfs env`의 `Endpoint`를 본다. 전역 git 설정에 다른 LFS 서버
@@ -334,7 +334,7 @@ ADAPTER=build/training/v2b_v1/adapter training/build_gguf.sh           # -> buil
 $ONDEVICE_DIR/llama.cpp/build/bin/llama-server -m build/models/qwen-acting-v2-2b-Q4_K_M.gguf --reasoning off \
   -c 4096 -np 1 -ngl 99 --port 8093 &
 .venv/bin/python training/eval.py --url http://127.0.0.1:8093 --preds build/training/preds_v2b_v1.json --samples
-./studio.sh --open --v2                                                 # 채팅 탭에서 확인
+./studio.sh --open --model=qwen-acting-v2-2b-Q4_K_M  # 채팅 탭에서 확인
 ```
 
 - **예제:** v1 학습셋은 문장 3,521개 중 1,992개가 잔잔함이라 그대로 넣으면 모델이 다시 잔잔함으로 기운다. 유해 표현 줄과 감정이 있는 줄은
@@ -385,7 +385,7 @@ $ONDEVICE_DIR/llama.cpp/build/bin/llama-server -m build/models/qwen-acting-v2-2b
   기대→기쁨 14, 웃음→장난 12, 어이없음→시무룩 10로 바뀌었다(대비 데이터가 기쁨을 뿌듯함으로 보던 치우침을 반대쪽으로 돌렸다).
 - 얼굴 기준 점수가 정확 점수보다 2%p만 높다. 모델이 헷갈리는 쌍도 대부분 얼굴이 눈에 띄게 다르다(기쁨↔뿌듯함 0.86%, 기쁨↔애정 3.2%,
   시무룩↔슬픔 1% 넘음). 틀린 감정이 화면에서도 틀리게 보인다.
-- 모델 파일: `build/models/qwen-acting-v2-2b-Q4_K_M.gguf`(v2b + v1, 스튜디오 `--v2`의 기본), `qwen-acting-v2a-Q4_K_M.gguf`(09-30의 v2),
+- 모델 파일: `build/models/qwen-acting-v2-2b-Q4_K_M.gguf`(v2b + v1, 스튜디오에서 `--model=qwen-acting-v2-2b-Q4_K_M`), `qwen-acting-v2a-Q4_K_M.gguf`(09-30의 v2),
   `qwen-acting-v2b_dlg-Q4_K_M.gguf`(대화만). 모델 답은 `build/training/preds_<이름>.json`에 남아 `eval.py --preds`로 다시 잴 수 있다.
 
 이전 평가(떼어 둔 대화 325문장만):

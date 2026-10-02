@@ -1524,6 +1524,10 @@ def test_a_sentence_does_what_its_face_and_its_act_do():
     acted, = perf.lines[0]["acted"]
     assert acted["emotion"] == "sad" and acted["gesture"] == "chest" and acted["effects"] == ["welling"]
     assert "꾸벅" in acted["tags"] and max(p.get("head_pitch", 0) for p in perf.poses()) > 0.9  # the bow over the bowed head
+    # the studio's labels: the sentence says the recipe it was matched to (all it has, done or not)
+    assert (acted["face"], acted["act"]) == ("sad", "thank") and acted["recipe"]["head"] == "bow", acted
+    assert acted["recipe"]["gesture"][0] == "chest" and "label" not in acting.recipe("sad", "thank")
+    assert set(acting.ACT_LABELS) == set(acting.RECIPES["acts"])
 
 
 def test_a_short_line_that_says_just_one_thing_plays_its_motion_whole():

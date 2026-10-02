@@ -62,7 +62,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       const box = document.getElementById('acting-now');
       return { hidden: box.hidden, inPreview: !!box.closest('.frame-holder')?.querySelector('#frame'),
                said: box.querySelector('.said').textContent, come: box.querySelector('.come').textContent,
-               acted: box.querySelector('.acted').textContent, oldCaption: !!document.getElementById('acting-caption'),
+               acted: !!box.querySelector('.acted'), text: box.textContent, oldCaption: !!document.getElementById('acting-caption'),
                listFirst: document.getElementById('acting-beats').previousElementSibling?.id || '' };
     });
     const actedFace = await page.evaluate(() => window.studioActingFace || null);
