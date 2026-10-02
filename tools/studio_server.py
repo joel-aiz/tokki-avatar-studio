@@ -246,6 +246,8 @@ def clean_script(body):
             out["voice"] = voice
         clean.append(out)
     script = {"lines": clean}
+    if body.get("atOnce") is True:  # the lines' text shown whole: a long one is acted in short (acting.AT_ONCE_*)
+        script["at_once"] = True
     stream = body.get("stream")
     if isinstance(stream, dict) and isinstance(stream.get("cps"), (int, float)) and not isinstance(stream["cps"], bool):
         script["stream"] = {"cps": max(2.0, min(60.0, float(stream["cps"])))}  # the answer streams in (acting.STREAM_*)
@@ -274,11 +276,36 @@ def ensure_face(catalog, selection):
         time.sleep(0.2)
 
 
+def model_lines(lines):
+    """(the script's lines with the acting model's labels, whether any has them). With the acting model on (CHAT_LLM_URL
+    and a sentence-by-sentence format: ./studio.sh --v2) each line is read as the chat reads a message, the lines
+    before it as what the same one said: its sentences' feelings ("beats") and what it hides. A line with its emotion
+    given keeps it, and tags written in the text win in their sentences (acting.parse_line). Without the model, or a
+    line it does not answer: the actor's word rules, as before."""
+    import acting
+    import chat_classify
+    if not os.environ.get("CHAT_LLM_URL") or chat_classify.fmt_of() not in chat_classify.V2_FORMATS:
+        return lines, False
+    out, said, used = [], [], False
+    for line in lines:
+        text = acting.TAG.sub("", line["text"]).strip()
+        if text and "emotion" not in line:
+            label = chat_classify.classify_message(text, context=[(True, t) for t in said])
+            if label.get("source") == "model":
+                got = chat_classify.to_line_v2({"who": "bot", "text": text}, label)
+                line = {**line, **{k: got[k] for k in ("beats", "hidden") if k in got}}
+                used = True
+        out.append(line)
+        said.append(text)
+    return out, used
+
+
 def perform(body):
-    """{"lottie", "beats", "duration", "missing"} of a script acted by the selection's avatar (its face made
-    first if it was not: ensure_face)."""
+    """{"lottie", "beats", "duration", "missing", "model"} of a script acted by the selection's avatar (its face made
+    first if it was not: ensure_face); "model": the acting model read its lines (model_lines)."""
     import acting
     selection, script = clean_script(body)
+    script["lines"], modeled = model_lines(script["lines"])
     catalog = Catalog()
     with stage("ensure"):
         ensure_face(catalog, selection)
@@ -296,14 +323,22 @@ def perform(body):
     finally:
         acting_lock.release()
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
-            "beats": [vars(b) for b in perf.beats], "lines": perf.lines,
-            "emotions": acting.LABELS, "gestures": gesture_names()}
+            "beats": [vars(b) for b in perf.beats], "lines": perf.lines, "model": modeled,
+            "emotions": acting.LABELS, "gestures": gesture_names(), "marks": mark_names()}
+
+
+def mark_names():
+    """{mark or effect: its name in Korean}, for the acting and the chat to show a line as acted."""
+    import rig_pose
+    return {**rig_pose.MARK_LABELS, **rig_pose.EFFECT_LABELS, "gloom": "무서움 선"}
 
 
 def gesture_names():
     """{gesture: its first tag} (the actor's name of it in Korean), for the acting and the chat to show a line as acted."""
     import acting
-    return {g: tag for tag, g in reversed(acting.GESTURE_TAGS.items())}
+    whole = {parts["motion"]: f"{acting.LABELS[acting.JOIN.get((face, 'none')) or acting.ACT_FEEL[face]]} 모션"
+             for kind in ("faces", "acts") for face, parts in acting.RECIPES[kind].items() if "motion" in parts}
+    return {**whole, **{g: tag for tag, g in reversed(acting.GESTURE_TAGS.items())}}  # (a recipe's motion played whole)
 
 
 def ensure_arm_fragments(catalog, selection):
@@ -505,10 +540,13 @@ def chat(body):
     import acting
     import chat_classify
     avatars, messages, rate = clean_chat(body)
-    labels = [chat_classify.classify_message(text) for _, text in messages]
+    # (each with the messages before it: the v2 model reads a plain "응." after a confession as it is meant)
+    labels = [chat_classify.classify_message(text, context=[(w == who, t) for w, t in messages[:n]])
+              for n, (who, text) in enumerate(messages)]
     lines = [chat_classify.to_line(who, text, label) for (who, text), label in zip(messages, labels)]
     acted = [n for n, line in enumerate(lines) if not line.get("blocked")]
-    script = {"lines": [lines[n] for n in acted], "rate": rate}
+    script = {"lines": [lines[n] for n in acted], "rate": rate,
+              "at_once": body.get("atOnce") is True}  # (each message's text shown whole: a long one acted in short)
     catalog = Catalog()
     ensure_items(catalog, list(avatars.values()), "채팅 아바타 준비")
     out, timed = {}, {}
@@ -532,7 +570,7 @@ def chat(body):
                      "label": label, "ruled": acting.rule_gestures(text),  # (what the word rules would gesture)
                      **{k: line[k] for k in ("t0", "t1", "chars", "acted") if k in line}})
     return {**out, "lines": said, "emotions": acting.LABELS, "cues": acting.CUE_TAGS,
-            "gestures": gesture_names()}
+            "gestures": gesture_names(), "marks": mark_names()}
 
 
 # ---------------------------------------------------------------- motion types (special items)

@@ -580,6 +580,8 @@
         <span class="acting-label">말 속도</span>
         <select id="chat-rate" aria-label="말 속도(초당 음절)">
           <option value="7">7음절/초</option><option value="10" selected>10음절/초</option><option value="14">14음절/초</option></select>
+        <label class="acting-label" title="메시지 글자가 한꺼번에 뜨는 화면처럼: 긴 메시지는 가장 강한 문장과 마지막 문장을 골라 5초 안에 연기합니다">
+          <input type="checkbox" id="chat-at-once"> 한꺼번에 표시</label>
         <span class="spacer"></span>
         <button type="button" id="btn-chat-clear">비우기</button>
       </div>
@@ -2518,6 +2520,7 @@
       actingKey = key;
       actingNeed = res.missing.length ? `조각이 없는 아이템 ${res.missing.length}개는 연기에서 빠졌습니다` : "";
       rigPaused = true;  // 시작 plays it
+      if (res.model) actingStatus("연기 분류 모델의 판정으로 연기했습니다");  // (the word rules: no note, as before)
       renderBeats(true);
       playActing();
       window.studioActingFace = face;  // tests/viewer_acting.js
@@ -2629,7 +2632,7 @@
     said = Math.min(said, arrived);
     box.querySelector(".said").textContent = line.text.slice(0, said);
     box.querySelector(".come").textContent = line.text.slice(said, arrived);
-    box.querySelector(".acted").textContent = actedRow(line, { emotions: acting.emotions || {}, gestures: acting.gestures || {} });
+    box.querySelector(".acted").textContent = actedRow(line, { emotions: acting.emotions || {}, gestures: acting.gestures || {}, marks: acting.marks || {} });
     window.studioCaption = { t, said, arrived, length: line.text.length };  // tests/viewer_acting.js
   }
 
@@ -3230,6 +3233,7 @@
     };
   }
   $("chat-rate").onchange = () => { if (chatMessages.length) actChat(0); };
+  $("chat-at-once").onchange = () => { if (chatMessages.length) actChat(0); };
   function stopChat() { if (chatPlay) chatPlay.stop(); chatPlay = null; chatRes = null; $("chat-now").hidden = true; }
   // 샘플 대화 (catalog/chat_samples.json): picking one fills the chat, 재생 acts it and plays it from the start; each
   // sample one thing to look at (its note)
@@ -3281,14 +3285,15 @@
     const feel = (e) => words.emotions[e] || e;
     return "연기 · " + l.acted.map((a, i) => `${circled(i + 1)}${feel(a.emotion)}` +
       (a.glance ? `(${feel(a.glance)} 스침)` : "") +
-      (a.gesture ? ` +${words.gestures[a.gesture] || a.gesture}` : "")).join(" · ");
+      (a.gesture ? ` +${words.gestures[a.gesture] || a.gesture}` : "") +
+      [a.mark, ...(a.effects || [])].filter(Boolean).map((m) => ` +${(words.marks || {})[m] || m}`).join("")).join(" · ");
   }
   function chatLabel(l) {
     const x = l.label;
     if (!x) return [];
     const rows = [];
     if (x.source !== "model") rows.push("단어 규칙");
-    else if (x.format === "v2") {
+    else if (x.format === "v2" || x.format === "v3" || x.format === "v4") {
       const cue = (b) => b.cue === "none" ? "" : b.p !== undefined && b.p < 0.5
         ? ` (${chatWords.cues[b.cue] || b.cue}? ${b.p.toFixed(2)}: 안 함)` : ` ${chatWords.cues[b.cue] || b.cue}`;
       rows.push("모델 · " + x.beats.map((b) => `${circled(b.n)}${feelName(b.feel)} ${b.lv}${cue(b)}`).join(" · ") +
@@ -3333,6 +3338,7 @@
       if (!l || l.blocked || !l.chars) return;
       let n = 0;
       for (const [k, at] of l.chars) { if (at <= t) n = k; else break; }
+      if ($("chat-at-once").checked && l.t0 <= t) n = l.text.length;  // (the whole message at once, as it starts)
       n = Math.min(n, l.text.length);
       li.querySelector(".said").textContent = l.text.slice(0, n);
       li.querySelector(".rest").textContent = l.text.slice(n);
@@ -3444,10 +3450,11 @@
     try {
       const res = await fetchJson("api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ me: effectiveSelection(me), other: effectiveSelection(other),
-                               messages: chatMessages, rate: Number($("chat-rate").value) }) });
+                               messages: chatMessages, rate: Number($("chat-rate").value),
+                               atOnce: $("chat-at-once").checked }) });
       if (token !== chatToken) return;
       chatLines = res.lines;
-      chatWords = { emotions: res.emotions || {}, cues: res.cues || {}, gestures: res.gestures || {} };
+      chatWords = { emotions: res.emotions || {}, cues: res.cues || {}, gestures: res.gestures || {}, marks: res.marks || {} };
       renderChatLog();
       if (!res.me) { chatWorking(""); chatStatus("가려진 메시지만 있어 연기하지 않았습니다"); return; }
       const missing = [...new Set([...res.me.missing, ...res.other.missing])];

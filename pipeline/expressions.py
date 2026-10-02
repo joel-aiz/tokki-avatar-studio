@@ -103,6 +103,15 @@ EXPRESSIONS = {
     "thanks": Expression("감사", "thanks", 44, drop=frozenset({"bone:head"}), extra={"eye_smile": 0.2}),
     # sorry: worried brows, the lids drooping a little, looking up from under them (눈치); the bow is the head's pitch
     "sorry": Expression("미안", "sorry", 26, drop=frozenset({"bone:head"}), extra={"head_pitch": 0.5}),
+    # no motions of their own yet: channels only (docs/face-acting.md "단호·체념"). Set: the brows low and level, the
+    # lips pressed, the eyes steady on the listener ("그만하자.", "꼭 할 거야."): read calm or angry before
+    "firm": Expression("단호", extra={"brow_low": 0.7, "brow_angry": 0.25, "press_lips": 0.8, "mouth_flat": 0.3,
+                                    "eyes_wide": 0.12, "pupil_size": -0.15, "head_nod": 0.12}),
+    # given up: the lids half down, the eyes down and aside, a flat mouth ("어쩔 수 없지.", "그래, 됐어."): read sulky,
+    # tired or sad before
+    "resigned": Expression("체념", extra={"lid_heavy": 0.55, "brow_sad": 0.45, "brow_raise": 0.2, "mouth_flat": 0.6,
+                                        "mouth_sad": 0.25, "gaze_y": 0.4, "gaze_x": 0.3, "head_nod": 0.25,
+                                        "head_tilt": 0.25}),
 }
 
 _MOTIONS = {}
