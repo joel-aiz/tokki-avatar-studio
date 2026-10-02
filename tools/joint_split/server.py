@@ -1,4 +1,4 @@
-"""Serves the joint angle lab (page.html) and makes the rig package of any selection on the spot.
+"""Serves 모아보기 (page.html) and makes the rig package of any selection on the spot.
 
   .venv/bin/python tools/joint_split/server.py [--port 8777]   ->  http://127.0.0.1:8777/
 
@@ -49,8 +49,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
-            html = (HERE / "page.html").read_text().replace("/*PKGS*/", "{}")
-            return self.send(200, html.encode(), "text/html; charset=utf-8")
+            return self.send(200, (HERE / "page.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/viewer-data.js":
             return self.send(200, (ROOT / "catalog" / "viewer-data.js").read_bytes(), "text/javascript; charset=utf-8")
         if path == "/sets":
@@ -86,5 +85,5 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=PORT)
     args = ap.parse_args()
-    print(f"joint split: http://127.0.0.1:{args.port}/", flush=True)
+    print(f"모아보기: http://127.0.0.1:{args.port}/", flush=True)
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()

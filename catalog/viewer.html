@@ -385,8 +385,7 @@
   .rig-side > div { display: grid; gap: 14px; align-content: start; }  /* the sliders spaced as in 세부 조정 */
   .rig-side h4 { margin: 0; font-size: 12.5px; }
   @media (max-width: 760px) { .rig-main { grid-template-columns: 1fr; } .rig-nav { flex-direction: row; flex-wrap: wrap; } .rig-side { grid-template-columns: 1fr; } }
-  /* 실험실: each experiment its own page in a frame (the joint angles: tools/joint_split/page.html) */
-  .lab-tabs { margin-bottom: 8px; }
+  /* 모아보기: its own page in a frame (tools/joint_split/page.html) */
   .lab-frame { display: block; width: 100%; height: 1180px; border: 0; }  /* then as tall as its page says */
   .lab-frame[hidden] { display: none; }
 </style>
@@ -400,7 +399,7 @@
     <button type="button" data-mode="motion" aria-pressed="false">모션</button>
     <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
     <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
-    <button type="button" data-mode="lab" aria-pressed="false">실험실</button>
+    <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
     <button type="button" data-mode="chat" aria-pressed="false">채팅</button>
     <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
     <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
@@ -615,15 +614,8 @@
     </div>
 
     <div class="panel" id="panel-lab" hidden>
-      <div class="warn" id="lab-offline" hidden>실험실은 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
-      <div class="warn need-note" id="lab-fail" hidden>
-        <span id="lab-fail-text"></span>
-        <span class="need-acts"><button type="button" class="primary" id="btn-lab-retry">다시 시도</button></span>
-      </div>
-      <nav class="subtabs lab-tabs" id="lab-tabs" aria-label="실험">
-        <button type="button" data-view="joints" aria-pressed="true">관절 각도</button>
-        <button type="button" data-view="sheet" aria-pressed="false">모아보기</button>      </nav>
-      <iframe class="lab-frame" id="lab-frame" title="관절 각도 실험"></iframe>
+      <div class="warn" id="lab-offline" hidden>모아보기는 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <iframe class="lab-frame" id="lab-frame" title="모아보기"></iframe>
     </div>
 
     <div class="panel" id="panel-check" hidden>
@@ -2595,6 +2587,8 @@
                      ["∩", "∩", { frown: 1 }], ["삐죽", "ε", { pout: 1 }], ["한쪽 입꼬리", "‿ˊ", { smirk: 1 }],
                      ["이 드러냄", "▭", { grimace: 1 }], ["메롱", "ᵔpᵔ", { tongue_out: 1 }]] },
   };
+  // (the 모아보기 tab's page lists the same postures: tools/joint_split/page.html keeps these two lists word for word,
+  // tests/test_lab.py)
   // [label, glyph, arms {side: [0, forearm]}, heart, gesture]: the shoulders stay put (joint_rules), the elbows fold
   const RIG_ARMS = [["내림", "🙂", { L: [0, 0], R: [0, 0] }, false, null], ["손 흔들기", "👋", { L: [0, 0], R: [0, 0] }, false, "wave"],
                     ["턱 괴기", "🤔", { L: [0, 0], R: [0, 160] }, false, null], ["가슴에 손", "🫶", { L: [0, 0], R: [0, 140] }, true, null],
@@ -3499,25 +3493,16 @@
   }
   document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
 
-  // ---------------------------------------------------------------- 실험실
-  // The joint angle lab (tools/joint_split/page.html) in a frame, on the avatar set in 편집: the frame says
-  // it is ready, then it is sent the selection, and again each time the tab is opened (it rigs anew when it changed).
-  // When the rigging fails the box over it says why, with 다시 시도 to try again.
-  // 모아보기: the same avatar in the representative outfits, in the poses picked (the same page)
-  let labReady = false, labView = "joints";
+  // ---------------------------------------------------------------- 모아보기
+  // The avatar set in 편집 in the representative outfits, in the poses picked (tools/joint_split/page.html, in a
+  // frame; its poses are this page's RIG_ARMS and RIG_LEGS): the frame says it is ready, then it is sent the
+  // selection, and again each time the tab is opened. An outfit that cannot be rigged says so in its own row.
+  let labReady = false;
   const labSend = () => {
     const frame = $("lab-frame");
     if (!labReady || !frame.contentWindow) return;
     frame.contentWindow.postMessage({ type: "joint-lab:avatar", selection: effectiveSelection(selection) }, location.origin);
-    frame.contentWindow.postMessage({ type: "joint-lab:view", view: labView }, location.origin);
   };
-  document.querySelectorAll("#lab-tabs button").forEach((b) => {
-    b.onclick = () => {
-      labView = b.dataset.view;
-      document.querySelectorAll("#lab-tabs button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-      labSend();
-    };
-  });
   function openLab() {
     $("lab-offline").hidden = SERVER;
     const frame = $("lab-frame");
@@ -3526,17 +3511,11 @@
     if (!frame.getAttribute("src")) { labReady = false; frame.src = "lab/joints/?embed"; }  // made the first time only
     else labSend();
   }
-  $("btn-lab-retry").onclick = () => { $("lab-fail").hidden = true; openLab(); };
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || e.source !== $("lab-frame").contentWindow) return;
     const type = e.data?.type;
     if (type === "joint-lab:ready") { labReady = true; if (mode === "lab") labSend(); }
     else if (type === "joint-lab:height" && e.data.height > 0) $("lab-frame").style.height = `${Math.ceil(e.data.height)}px`;
-    else if (type === "joint-lab:done") $("lab-fail").hidden = true;
-    else if (type === "joint-lab:failed") {
-      $("lab-fail-text").textContent = `리깅을 못 했습니다: ${e.data.message || "알 수 없는 오류"}`;
-      $("lab-fail").hidden = false;
-    }
   });
 
   $("btn-save").onclick = openSaveForm;

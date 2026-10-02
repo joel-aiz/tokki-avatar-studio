@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>관절 각도 실험</title>
+<title>모아보기</title>
 <style>
   :root { --bg: #f4f4f2; --panel: #fff; --ink: #222; --dim: #777; --line: #ddd; --accent: #e5533d; }
   * { box-sizing: border-box; }
@@ -11,134 +11,84 @@
   header { padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   header h1 { font-size: 15px; margin: 0; }
   header .note { color: var(--dim); }
-  /* as wide as the avatar and the panel beside it: the settings under them end where that panel ends */
-  main { display: flex; flex-direction: column; gap: 16px; padding: 16px; align-items: stretch; width: fit-content; max-width: 100%; }
-  main > .panel { contain: inline-size; }  /* its width from main, not its own */
-  .view { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
-  .view svg { display: block; width: 380px; height: auto; border-radius: 4px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
-  .panel h3 { font-size: 12px; margin: 0 0 6px; color: var(--dim); }
-  /* 보기 and 자세 beside the avatar, the angles under it */
-  .top { display: flex; gap: 16px; align-items: stretch; flex-wrap: wrap; }  /* the panel as tall as the avatar */
-  .view-panel { display: flex; flex-direction: column; gap: 16px; width: 280px; }
-  .row { display: grid; grid-template-columns: 78px 1fr 44px; gap: 6px; align-items: center; margin: 3px 0; }
-  .row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
-  input[type=range] { width: 100%; }
   .btn { border: 1px solid var(--line); background: #fafafa; border-radius: 6px; padding: 4px 8px; cursor: pointer; font: inherit; }
   label.chk { display: flex; gap: 6px; align-items: center; margin: 3px 0; }
-  .presets { display: flex; gap: 4px; flex-wrap: wrap; }
-  .presets .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
-  .presets .btn .x { margin-left: 4px; color: var(--dim); }
-  .angles { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0 20px; }
-  .arow { display: grid; grid-template-columns: 70px 24px 1fr 24px 54px 24px; gap: 4px; align-items: center; margin: 3px 0; }
-  .caps { display: flex; gap: 4px; flex-wrap: wrap; align-items: stretch; }  /* the 대칭 checks, boxed like the buttons */
-  .caps label { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 6px;
-                padding: 3px 8px 3px 6px; background: #fafafa; cursor: pointer; white-space: nowrap; }
-  .caps input { margin: 0; }
-  .arow button { border: 1px solid var(--line); background: #fafafa; border-radius: 4px; padding: 1px 0; cursor: pointer; font: inherit; }
-  .arow input[type=number] { width: 100%; font: inherit; padding: 1px 4px; text-align: right; }
-  .arow.fixed { opacity: .45; }  /* 어깨 고정: its controls are off */
-  .arow button:disabled { cursor: default; }
-  .hint { color: var(--dim); font-size: 11px; margin: 6px 0 0; }
   .combo { padding: 6px 16px 0; color: var(--dim); font-size: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
   .combo span { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; }
   header .btn { padding: 4px 10px; }
   #status.err { color: var(--accent); }
-  /* 모아보기: a row per outfit, the body from the shoulders to the feet in each pose */
+  /* a row per outfit, the body from the shoulders to the feet in each pose */
   .sheet { padding: 16px; }
-  .sheet[hidden], main[hidden], header[hidden], .combo[hidden] { display: none; }
-  .sheet .note { color: var(--dim); margin: 0 0 8px; min-height: 1.4em; }
-  .sheet-picks { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; }
-  .sheet-picks .lbl { color: var(--dim); font-size: 12px; }
-  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); margin-left: 8px; }  /* not a picked pose */
+  .sheet .note { color: var(--dim); }
+  .sheet-make { display: flex; gap: 8px; align-items: center; }  /* 생성, and beside it what the list says */
+  /* the poses to pick: the arms' in a line, the legs' in a line under it */
+  .sheet-picks { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin: 0 0 8px; }  /* 생성 under the 다리 label */
+  .pose-cols { display: flex; flex-direction: column; gap: 4px; }
+  .pose-col { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  .pose-col h3 { font-size: 12px; margin: 0; width: 32px; color: var(--dim); }
+  .pose-col .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }  /* not a picked pose */
   .btn:disabled { opacity: .4; cursor: default; }
-  .sheet-grid { --cell: 400px; display: grid; grid-template-columns: 120px repeat(var(--cols, 1), var(--cell)); gap: 6px; align-items: center; }
+  /* the outfits in two columns, each a line of its own (.orow): its name, then a picture per pose; the pictures as
+     large as fit the page's width */
+  .sheet-grid { --cell: clamp(200px, calc((100vw - 320px) / (2 * var(--cols, 1))), 400px);
+                display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 24px; }
+  .sheet-grid .orow { display: grid; grid-template-columns: 100px repeat(var(--cols, 1), var(--cell)); gap: 6px; align-items: center; }
   .sheet-grid .slot svg { display: block; width: 100%; height: 100%; }
   .sheet-grid .ch { font-size: 11px; color: var(--dim); text-align: center; line-height: 1.3; }
   .sheet-grid .rh { font-size: 12px; line-height: 1.3; }
   .sheet-grid .rh small { display: block; color: var(--dim); font-size: 11px; }
   .sheet-grid .slot, .sheet-grid .cell { display: block; width: var(--cell); height: var(--cell); border-radius: 6px; background: var(--line); overflow: hidden; }
+  .sheet-grid .slot { position: relative; }
+  .sheet-grid .slot .lim { position: absolute; left: 6px; bottom: 6px; font-size: 11px; color: var(--dim); background: rgba(255, 255, 255, .85); border-radius: 8px; padding: 1px 6px; }
   .sheet-grid .cell { font-size: 11px; color: var(--accent); padding: 6px; background: var(--panel); border: 1px solid var(--line); }
-  /* in the studio's 실험실 tab: the studio's own header is over it, and the avatar is the edited one */
+  /* in the studio's 모아보기 tab: the studio's own header is over it, and the avatar is the edited one */
   body.embed { background: transparent; }
-  body.embed header { padding: 0 0 8px; background: transparent; border: 0; }
-  body.embed header:has(#status:empty) { display: none; }  /* only its status is shown there: no line when it says nothing */
-  body.embed header h1, body.embed header label, body.embed #random { display: none; }
-  body.embed .combo { display: none; }  /* the parts are the ones in 편집 */
-  body.embed main { padding: 0 0 8px; }
+  body.embed header, body.embed .combo { display: none; }  /* the avatar and its parts are the ones in 편집 */
   body.embed .sheet { padding: 0 0 8px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>관절 각도 실험</h1>
+  <h1>모아보기</h1>
   <label>아바타 <select id="set"></select></label>
   <button class="btn" id="random" disabled title="스튜디오의 랜덤과 같은 규칙으로 고름">랜덤</button>
   <label class="chk"><input type="checkbox" id="no-sp" checked> 스페셜 아이템 빼기</label>
-  <span class="note" id="status">팔꿈치·엉덩이·무릎의 각도를 직접 돌려 보는 페이지</span>
+  <span class="note" id="status">대표 상의·일체형을 고른 자세로 한 번에 보는 페이지</span>
 </header>
 <div id="combo" class="combo"></div>
-<main>
- <div class="top">
-  <div class="view"><svg id="skin"></svg></div>
-  <div class="panel view-panel">
-   <section>
-    <h3>보기</h3>
-    <div class="row"><span>확대</span><input type="range" id="zoom" min="1" max="4" step="0.25" value="2"><output id="zoom-o">2</output></div>
-   </section>
-   <section>
-    <h3>자세</h3>
-    <div class="presets" id="presets"><button class="btn" id="pose-save" title="지금 각도를 자세로 저장">+</button></div>
-    <p class="hint">자세를 불러온 뒤 각도를 고치고 같은 이름으로 저장하면 덮어씁니다. 저장한 자세는 이 브라우저에만 남습니다.</p>
-   </section>
-  </div>
- </div>
-  <div class="panel">
-    <h3>각도 (°) · 모든 자세 공통</h3>
-    <div id="angles" class="angles"></div>
-    <div class="caps" style="margin-top:6px">
-      <label><input type="checkbox" id="link-arm"> 양팔 대칭으로 함께</label>
-      <label><input type="checkbox" id="link-leg"> 양다리 대칭으로 함께</label>
-      <label title="pipeline/joint_rules.py의 범위(팔꿈치·엉덩이·무릎, 치마 밑 다리 한계)까지만 돌립니다. 끄면 ±170°까지 자유롭게 돌려 봅니다"><input type="checkbox" id="rule-range" checked> 관절 규칙 범위로 제한</label>
-      <button class="btn" id="ang-reset">모두 0°</button>
+<section class="sheet" id="sheet">
+  <div class="sheet-picks">
+    <div class="pose-cols" id="pose-cols" role="group" aria-label="모아 볼 자세"></div>
+    <div class="sheet-make">
+      <button class="btn primary" id="sheet-make">생성</button>
+      <span class="note" id="sheet-note"></span>
     </div>
   </div>
-</main>
-<div id="sheets"></div>
+  <div class="sheet-grid" id="sheet-grid"></div>
+</section>
 <script>
-// The joint angle lab (tools/joint_split): an avatar's elbows, hips and knees turned by hand, drawn the way the engine
-// bends it (each point moved by its bones' weights). server.py serves it; the studio shows it in its 실험실 tab.
-// (Cutting the limbs at the joints into rigid pieces with round ends was tried here next to this and taken out: the
-// reasons are in docs/outfit-regions.md.)
-const PKGS = /*PKGS*/;
+// 모아보기 (tools/joint_split): an avatar in the representative outfits, in the poses the 리깅 tab offers, drawn the
+// way the engine bends it (each point moved by its bones' weights). server.py serves it; the studio shows it in its
+// 모아보기 tab. (Turning the joints by hand was here and was taken out. Cutting the limbs at the joints into rigid
+// pieces with round ends was tried next to it and taken out: the reasons are in docs/outfit-regions.md.)
+const PKGS = {};  // avatar name -> its rig package, made the first time it is drawn
 
 const DEG = Math.PI / 180, SVGNS = "http://www.w3.org/2000/svg";
-const JOINTS = [
-  ["upperarm_L", "왼 어깨"], ["forearm_L", "왼 팔꿈치"], ["upperarm_R", "오른 어깨"], ["forearm_R", "오른 팔꿈치"],
-  ["thigh_L", "왼 엉덩이"], ["shin_L", "왼 무릎"], ["thigh_R", "오른 엉덩이"], ["shin_R", "오른 무릎"],
-];
-const PRESETS = {
-  "쉬는 자세": {},
-  "손 흔들기": { upperarm_R: -35, forearm_R: -120 },
-  "턱 괴기": { upperarm_R: 20, forearm_R: 140 },
-  "만세": { upperarm_L: 150, upperarm_R: -150 },
-  "팔꿈치 90°": { forearm_L: 90, forearm_R: -90 },
-  "걷기": { upperarm_L: -20, upperarm_R: -20, thigh_L: 20, shin_L: -25, thigh_R: -20, shin_R: 10 },
-  "무릎 꿇기": { thigh_L: 60, shin_L: -110, thigh_R: -60, shin_R: 110 },
-  "두 팔 모으기": { upperarm_L: -25, forearm_L: -115, upperarm_R: 25, forearm_R: 115 },
-  "다리 꼬기": { thigh_L: -12, shin_L: -4, thigh_R: 12, shin_R: 4 },
-};
-// 어깨 고정: the shoulders are not turned here (the elbow alone bends). Their angle rows are off, a pose is applied
-// without them (unfixed), and a pose that turns nothing else (만세) cannot be picked (fixedOnly)
-const FIXED = new Set(["upperarm_L", "upperarm_R"]);
-const unfixed = (pose) => Object.fromEntries(Object.entries(pose).filter(([b]) => !FIXED.has(b)));
-const fixedOnly = (pose) => Object.values(pose).some((v) => v) && !Object.values(unfixed(pose)).some((v) => v);
+// The poses of the 리깅 tab (catalog/viewer.html, the same two lists word for word: tests/test_lab.py)
+// [label, glyph, arms {side: [0, forearm]}, heart, gesture]: the shoulders stay put (joint_rules), the elbows fold
+const RIG_ARMS = [["내림", "🙂", { L: [0, 0], R: [0, 0] }, false, null], ["손 흔들기", "👋", { L: [0, 0], R: [0, 0] }, false, "wave"],
+                  ["턱 괴기", "🤔", { L: [0, 0], R: [0, 160] }, false, null], ["가슴에 손", "🫶", { L: [0, 0], R: [0, 140] }, true, null],
+                  ["한 손 들기", "🙋", { L: [0, 0], R: [0, -110] }, false, null], ["만세", "🙌", { L: [0, 120], R: [0, -120] }, false, null],
+                  ["왼손 턱 괴기", "🤔", { L: [0, -160], R: [0, 0] }, false, null], ["두 손 모으기", "🙏", { L: [0, -115], R: [0, 115] }, false, null]];
+// [label, glyph, legs {side: [thigh, shin]}]: thigh_L turns + to open outward, thigh_R - (joint_rules.hip)
+const RIG_LEGS = [["서기", "🧍", { L: [0, 0], R: [0, 0] }], ["벌리기", "🧎", { L: [15, 0], R: [-15, 0] }],
+                  ["모으기", "🦵", { L: [-8, 0], R: [8, 0] }], ["무릎 굽히기", "⤵", { L: [10, -20], R: [-10, 20] }],
+                  ["한 발 내밀기", "👟", { L: [0, 0], R: [-15, 10] }]];
+// the columns to pick from: a posture alone (손 흔들기 is a motion, its still posture the arms down)
+const POSE_COLS = [["arm", "팔", RIG_ARMS.filter((p) => !p[4])], ["leg", "다리", RIG_LEGS]];
 
-const state = { set: Object.keys(PKGS)[0], zoom: 2, ang: {}, link: { arm: false, leg: false } };
-const store = {  // per-viewer conveniences: the saved poses (a private window may refuse them)
-  get(k, d) { try { const v = localStorage.getItem("joint-split:" + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("joint-split:" + k, JSON.stringify(v)); } catch { /* not kept */ } },
-};
+const state = { set: undefined, ang: {} };  // the avatar shown, the angles a picture is drawn at
 
 // ---------------------------------------------------------------- matrices [a b c d e f]
 const I = [1, 0, 0, 1, 0, 0];
@@ -193,21 +143,37 @@ function el(tag, attrs, parent) {
 }
 
 // ---------------------------------------------------------------- drawing
-// Every layer in its place, as the engine draws it: the body's layers (data-group "body"), then the head's over them
-// (data-group "head"). opts: viewBox
+// Every layer in its place, back to front, as the engine draws it: each a group marked the body's or the head's
+// (data-group; the list takes the head's away). opts: viewBox
 const HEAD_BAND = 450;  // the face's band: the head and its parts are drawn from here up
+// {track: opacity} of the layers the pose shows or hides, as the 리깅 tab's engine does (catalog/rig_engine.js
+// controls): an arm folded in front of the body shows its copies over it (the left arm's under the right's) with
+// their outline or edge, and what the hands hold goes while an arm (a box in both arms: or a leg) is turned
+function shownOpacity(pkg) {
+  const a = (b) => state.ang[b] || 0, out = {}, j = pkg.joints || {};
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+  for (const [s, fold] of [["L", -a("forearm_L")], ["R", a("forearm_R")]]) {
+    const af = pkg.armFront?.[s];
+    if (!af || fold <= (j.foldFrom ?? 0.5)) continue;
+    out[af.copies] = 100;
+    out[fold > (j.frontLineFrom ?? 40) ? af.line : af.edge] = 100;
+  }
+  const held = pkg.held || {};
+  const gone = (sides) => Math.max(...sides.map((s) => Math.abs(a("forearm_" + s))));
+  if (held.R) out[held.R] = 100 * clamp01(1 - gone(["R"]) / 10);
+  if (held.LR) out[held.LR] = 100 * clamp01(1 - gone(["L", "R"]) / 10);
+  if (held.L) out[held.L] = 100 * clamp01(1 - gone(["L"]) / 10);
+  if (held.all) {
+    const legs = Math.max(...["thigh_L", "shin_L", "thigh_R", "shin_R"].map((b) => Math.abs(a(b))));
+    out[held.all] = 100 * clamp01(1 - Math.max(gone(["L", "R"]), legs) / 10);
+  }
+  return out;
+}
 function draw(svg, opts = {}) {
   const pkg = PKGS[state.set];
   svg.innerHTML = "";
   const [W, H] = pkg.canvas;
-  if (opts.viewBox) svg.setAttribute("viewBox", opts.viewBox.join(" "));
-  else {  // zoomed in: centered on the limbs (between the shoulders and the knees)
-    const js = Object.values(pkg.joints), vw = W / state.zoom, vh = H / state.zoom;
-    const bx = js.reduce((a, j) => a + j.root[0] + j.mid[0], 0) / (2 * js.length);
-    const by = js.reduce((a, j) => a + j.root[1] + j.mid[1], 0) / (2 * js.length);
-    const t = (state.zoom - 1) / 3, cx = W / 2 + (bx - W / 2) * Math.min(1, 3 * t), cy = H / 2 + (by - H / 2) * Math.min(1, 3 * t);
-    svg.setAttribute("viewBox", `${cx - vw / 2} ${cy - vh / 2} ${vw} ${vh}`);
-  }
+  svg.setAttribute("viewBox", opts.viewBox.join(" "));
   el("rect", { x: -W, y: -H, width: 3 * W, height: 3 * H, fill: rgb(pkg.background) || "#4aa3ea" }, svg);
   const bone = boneMatrices(pkg);
   // linear blend skinning from the weights (as the engine does)
@@ -224,10 +190,15 @@ function draw(svg, opts = {}) {
       return S ? [X / S, Y / S] : [x, y];
     });
   }).join("");
-  const groups = { body: el("g", { "data-group": "body" }, svg), head: el("g", { "data-group": "head" }, svg) };
+  const shown = shownOpacity(pkg);
+  // the arms' copies in front of the body lie among the head's layers (over the face, under a hat): not the head's
+  const armFront = new Set(["L", "R"].flatMap((s) => Object.values(pkg.armFront?.[s] || {})));
   for (const layer of [...pkg.layers].reverse()) {  // back to front
-    if (!layer.opacity) continue;
-    const g = el("g", {}, layer.band >= HEAD_BAND ? groups.head : groups.body);
+    const op = layer.fixed ? layer.opacity
+      : layer.alias != null && layer.alias in shown ? shown[layer.alias] : layer.name in shown ? shown[layer.name] : layer.opacity;
+    if (op <= 0.5) continue;
+    const head = layer.band >= HEAD_BAND && !armFront.has(layer.alias) && !armFront.has(layer.name);
+    const g = el("g", { "data-group": head ? "head" : "body", opacity: op < 100 ? op / 100 : undefined }, svg);
     // (the engine's webs and linings, splitting._webs: what it puts between a sleeve and the torso, under the layer)
     for (const p of [...(layer.webs || []), ...layer.paths]) {
       if (layer.skinned) el("path", { d: skinD(p), ...styleOf(p) }, g);
@@ -236,23 +207,15 @@ function draw(svg, opts = {}) {
   }
 }
 
-function render() {
-  if (PKGS[state.set]) draw(document.getElementById("skin"));
-}
-
 // ---------------------------------------------------------------- controls
-// ---- avatars: the packages in the page, or (served by server.py) the saved sets and random ones, each made on the
-// spot the first time it is picked
+// ---- avatars: (served by server.py) the saved sets and random ones
 const sel = document.getElementById("set"), statusEl = document.getElementById("status");
-const SERVED = location.protocol.startsWith("http");
-// in the studio's 실험실 tab (a frame, ?embed): the avatar is the one set in 편집, sent by the studio; no avatar
+// in the studio's 모아보기 tab (a frame, ?embed): the avatar is the one set in 편집, sent by the studio; no avatar
 // list, no random pick, the package from the studio server
 const EMBED = /[?&]embed\b/.test(location.search);
 const PACKAGE_URL = EMBED ? "/api/lab/joints/package" : "/package";
-const SELECTIONS = {};  // avatar name -> selection (served)
-for (const k in PKGS) sel.add(new Option(k, k));
+const SELECTIONS = {};  // avatar name -> selection
 const say = (text, err) => { statusEl.textContent = text; statusEl.classList.toggle("err", !!err); };
-let asked = 0;
 async function fetchPackage(selection) {
   const res = await fetch(PACKAGE_URL, { method: "POST", headers: { "Content-Type": "application/json" },
                                          body: JSON.stringify({ selection }) });
@@ -265,28 +228,18 @@ async function fetchPackage(selection) {
   }
   return pkg;
 }
-// in the studio: how it went (a failure is shown there with a button to try again) and how tall the page is
+// in the studio: how tall the page is
 const tellStudio = (msg) => { if (EMBED && window.parent !== window) window.parent.postMessage(msg, location.origin); };
 if (EMBED) new ResizeObserver(() => tellStudio({ type: "joint-lab:height", height: document.body.getBoundingClientRect().height }))
   .observe(document.body);
-async function show(name) {
+// the avatar the list is made of from now on. A list made for another avatar says so (생성 makes it again)
+function show(name) {
   state.set = name; sel.value = name;
   showCombo(SELECTIONS[name]);
-  const label = EMBED ? "" : name;  // in the studio the avatar is the one in 편집: no name
-  const head = label ? `${label}: ` : "";
-  if (PKGS[name]) { say(label); tellStudio({ type: "joint-lab:done" }); return render(); }
-  const mine = ++asked;
-  say(`${head}리깅 중…`);
-  try {
-    PKGS[name] = await fetchPackage(SELECTIONS[name]);
-    if (mine === asked) { say(label); render(); tellStudio({ type: "joint-lab:done" }); }
-  } catch (e) {
-    if (mine !== asked) return;
-    if (EMBED) { say(""); tellStudio({ type: "joint-lab:failed", message: e.message }); }  // the studio says it, with 다시 시도
-    else say(`${head}리깅 실패 (${e.message})`, true);
-  }
+  say(EMBED ? "" : name);  // in the studio the avatar is the one in 편집: no name
+  sheetNote();
 }
-sel.onchange = () => (SERVED ? show(sel.value) : (state.set = sel.value, render()));
+sel.onchange = () => show(sel.value);
 function showCombo(selection) {
   const box = document.getElementById("combo");
   box.replaceChildren();
@@ -382,8 +335,10 @@ function studioRandom(RAW) {
 // and one of each kind (stripes, checks, colored sleeves, puffy sleeves, cloaks...), a row each: whether a way of
 // bending holds for the outfits at large, not the one on show. Hats, held and special items are left out (they
 // cover the shoulders or change the arms), and the head is not drawn. From the shoulders to the feet (the top and
-// the bottom both, the bottom the avatar's own) in the poses picked: any of the registered ones (자세: the built-in
-// and the saved), none picked when the page opens. 생성 makes the list.
+// the bottom both, the bottom the avatar's own) in the poses picked: the 리깅 tab's postures, the arms' in one line
+// and the legs' in the next (POSE_COLS), none picked when the page opens. Picked in one column alone, each is drawn
+// with the other limbs at rest; picked in both, each arm posture is drawn with each leg posture (the whole body's
+// pose). 생성 makes the list.
 const free = (base) => ({ ...base, spitem: null, bditem: null, bddeco: null, headwear: null, headitem: null, backitem: null, emoji: null });
 const SHEET_ITEMS = [
   ["setup017", "코트"], ["top001", "긴팔 단색"], ["top002", "후드"], ["top005", "가로 줄무늬", true],
@@ -396,41 +351,63 @@ const sheetSelection = (base, id) => {
   if (id.startsWith("setup")) return { ...free(base), setup: id, top: null, bottom: null };
   return { ...free(base), setup: null, top: id, bottom: base.setup ? "bottom_inner" : (base.bottom || "bottom_inner") };
 };
-const allPoses = () => ({ ...PRESETS, ...savedPoses() });
-const SHEET_HINT = "자세를 고르고 생성을 누르세요.";
+const SHEET_HINT = "자세를 고르고 생성을 누르세요. 팔과 다리를 함께 고르면 둘을 합친 자세로 그립니다.";
 const SHEET_STALE = "아바타가 바뀌었습니다. 생성을 누르면 지금 아바타로 다시 만듭니다.";
-const sheet = { el: document.createElement("section"), picked: [], poses: [], rows: {}, token: 0, base: null };  // no pose picked at first
-sheet.el.className = "sheet"; sheet.el.hidden = true;
-sheet.el.innerHTML = `<div class="sheet-picks"><span class="lbl">자세</span>` +
-  `<div class="presets" role="group" aria-label="모아 볼 자세"></div><button class="btn primary">생성</button></div>` +
-  `<p class="note"></p><div class="sheet-grid"></div>`;
-document.getElementById("sheets").appendChild(sheet.el);
-Object.assign(sheet, { posesEl: sheet.el.querySelector(".presets"), make: sheet.el.querySelector(".btn.primary"),
-                       statusEl: sheet.el.querySelector(".note"), grid: sheet.el.querySelector(".sheet-grid") });
+const sheet = { picked: { arm: [], leg: [] }, poses: [], rows: {}, token: 0, base: null,  // no pose picked at first
+                colsEl: document.getElementById("pose-cols"), make: document.getElementById("sheet-make"),
+                statusEl: document.getElementById("sheet-note"), grid: document.getElementById("sheet-grid") };
 const sheetSay = (t) => { sheet.statusEl.textContent = t; };
+const anyPicked = () => sheet.picked.arm.length + sheet.picked.leg.length > 0;
 sheet.make.onclick = () => {
   const base = SELECTIONS[state.set];
   if (!base) return sheetSay("아바타가 아직 없습니다.");
-  if (sheet.picked.length) buildSheet(base);
+  if (anyPicked()) buildSheet(base);
 };
+function sheetNote() {
+  const base = SELECTIONS[state.set];
+  if (!base) return sheetSay("아바타가 아직 없습니다.");
+  if (!Object.keys(sheet.rows).length) return sheetSay(SHEET_HINT);
+  if (JSON.stringify(base) !== JSON.stringify(sheet.base)) sheetSay(SHEET_STALE);
+  else if (sheet.statusEl.textContent === SHEET_STALE) sheetSay("");
+}
 function drawSheetPicks() {
-  const poses = allPoses();
-  sheet.picked = sheet.picked.filter((n) => n in poses && !fixedOnly(poses[n]));
-  sheet.posesEl.replaceChildren();
-  for (const name of Object.keys(poses)) {
-    const b = document.createElement("button");
-    b.className = "btn" + (sheet.picked.includes(name) ? " on" : "");
-    b.textContent = name;
-    b.setAttribute("aria-pressed", String(sheet.picked.includes(name)));
-    if (fixedOnly(poses[name])) { b.disabled = true; b.title = "어깨만 움직이는 자세입니다 (어깨 고정)"; }
-    b.onclick = () => {  // in the order the poses are listed
-      const on = !sheet.picked.includes(name);
-      sheet.picked = Object.keys(poses).filter((n) => (n === name ? on : sheet.picked.includes(n)));
-      drawSheetPicks();
-    };
-    sheet.posesEl.appendChild(b);
+  sheet.colsEl.replaceChildren();
+  for (const [key, title, poses] of POSE_COLS) {
+    const col = document.createElement("div"); col.className = "pose-col";
+    const h = document.createElement("h3"); h.textContent = title; col.appendChild(h);
+    for (const [name] of poses) {
+      const on = sheet.picked[key].includes(name);
+      const b = document.createElement("button");
+      b.className = "btn" + (on ? " on" : "");
+      b.textContent = name;
+      b.setAttribute("aria-pressed", String(on));
+      b.onclick = () => {
+        sheet.picked[key] = on ? sheet.picked[key].filter((n) => n !== name) : [...sheet.picked[key], name];
+        drawSheetPicks();
+      };
+      col.appendChild(b);
+    }
+    sheet.colsEl.appendChild(col);
   }
-  sheet.make.disabled = !sheet.picked.length;
+  sheet.make.disabled = !anyPicked();
+}
+// [name, arms, legs] of the pictures to draw, in the order the postures are listed
+function pickedPoses() {
+  const REST = { L: [0, 0], R: [0, 0] };
+  const [arms, legs] = POSE_COLS.map(([key, , poses]) => poses.filter((p) => sheet.picked[key].includes(p[0])));
+  if (arms.length && legs.length) return arms.flatMap((a) => legs.map((l) => [`${a[0]} + ${l[0]}`, a[2], l[2]]));
+  return [...arms.map((a) => [a[0], a[2], REST]), ...legs.map((l) => [l[0], REST, l[2]])];
+}
+// The bones' angles of a pose on an outfit: under a skirt, a coat or a dress the legs turn only as far as they stay
+// inside it (the package's legLimits, as joint_rules.clean_leg). limited: the legs were held back
+function poseAngles(arms, legs, lim) {
+  const c = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const out = lim?.hipOut ?? Infinity, inn = lim?.hipIn ?? Infinity, k = lim?.knee ?? Infinity;
+  const ang = { forearm_L: arms.L[1], forearm_R: arms.R[1],
+                thigh_L: c(legs.L[0], -inn, out), shin_L: c(legs.L[1], -k, k),
+                thigh_R: c(legs.R[0], -out, inn), shin_R: c(legs.R[1], -k, k) };
+  const limited = ang.thigh_L !== legs.L[0] || ang.shin_L !== legs.L[1] || ang.thigh_R !== legs.R[0] || ang.shin_R !== legs.R[1];
+  return { ang, limited };
 }
 function drawSheetRow(id) {
   const row = sheet.rows[id], pkg = row && PKGS[row.name];
@@ -445,17 +422,23 @@ function drawSheetRow(id) {
     const box = [(J.armL.root[0] + J.armR.root[0]) / 2 - h / 2, top - h * 0.14, h, h];
     row.slots.forEach((slot, i) => {
       slot.replaceChildren();
-      state.ang = { ...sheet.poses[i][1] };
+      const [, arms, legs] = sheet.poses[i], { ang, limited } = poseAngles(arms, legs, pkg.legLimits);
+      state.ang = ang;
       const svg = el("svg", {}, slot);
       draw(svg, { viewBox: box });
-      svg.querySelector('[data-group="head"]')?.remove();  // the face and the hair over it hid the shoulders
+      svg.querySelectorAll('[data-group="head"]').forEach((g) => g.remove());  // the face and the hair over it hid the shoulders
+      if (limited) {
+        const note = document.createElement("span"); note.className = "lim";
+        note.textContent = "다리는 옷 밖으로 나오지 않는 각도까지";
+        slot.appendChild(note);
+      }
     });
   } finally { Object.assign(state, keep); }
 }
 async function buildSheet(base) {
-  const token = ++sheet.token, items = SHEET_ITEMS, poses = allPoses();
+  const token = ++sheet.token, items = SHEET_ITEMS;
   sheet.base = base;
-  sheet.poses = sheet.picked.map((n) => [n, unfixed(poses[n])]);
+  sheet.poses = pickedPoses();
   sheet.grid.style.setProperty("--cols", sheet.poses.length);
   sheet.grid.replaceChildren();
   sheet.rows = {};
@@ -463,15 +446,18 @@ async function buildSheet(base) {
     const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text;
     parent.appendChild(e); return e;
   };
-  add("div", "ch", "");
-  for (const [name] of sheet.poses) add("div", "ch", name);
+  for (let col = 0; col < 2; col++) {  // the poses' names over each of the two columns
+    const head = add("div", "orow");
+    add("div", "ch", "", head);
+    for (const [name] of sheet.poses) add("div", "ch", name, head);
+  }
   for (const [id, label, fixed] of items) {
-    const rh = add("div", "rh", id);
+    const line = add("div", "orow"), rh = add("div", "rh", id, line);
     if (label || fixed) add("small", "", [label, fixed ? "전에 고침" : ""].filter(Boolean).join(" · "), rh);
     const name = `모아보기 ${id}`, selection = sheetSelection(base, id);
     if (JSON.stringify(SELECTIONS[name]) !== JSON.stringify(selection)) delete PKGS[name];
     SELECTIONS[name] = selection;
-    sheet.rows[id] = { name, slots: sheet.poses.map(() => add("div", "slot")), fail: null };
+    sheet.rows[id] = { name, slots: sheet.poses.map(() => add("div", "slot", null, line)), fail: null };
   }
   // made two at a time; each row drawn as it comes
   let next = 0, done = 0, failed = 0;
@@ -494,37 +480,24 @@ async function buildSheet(base) {
   };
   sheetSay(`리깅 중… 0/${items.length}`);
   sheet.make.disabled = true;
-  try { await Promise.all([one(), one()]); } finally { if (token === sheet.token) sheet.make.disabled = !sheet.picked.length; }
+  try { await Promise.all([one(), one()]); } finally { if (token === sheet.token) sheet.make.disabled = !anyPicked(); }
 }
-// the angles ("joints") or the list ("sheet"). A list made for another avatar says so (생성 makes it again)
-function setView(view) {
-  const on = view === "sheet";
-  for (const e of [document.querySelector("header"), document.querySelector("main"), document.getElementById("combo")]) e.hidden = on;
-  sheet.el.hidden = !on;
-  if (!on) return;
-  drawSheetPicks();
-  const base = SELECTIONS[state.set];
-  if (!base) return sheetSay("아바타가 아직 없습니다.");
-  if (!Object.keys(sheet.rows).length) return sheetSay(SHEET_HINT);
-  if (JSON.stringify(base) !== JSON.stringify(sheet.base)) sheetSay(SHEET_STALE);
-  else if (sheet.statusEl.textContent === SHEET_STALE) sheetSay("");
-}
+drawSheetPicks();
+sheetNote();
 
 if (EMBED) {
   document.body.classList.add("embed");
   const EDITED = "편집 아바타";
   window.addEventListener("message", (e) => {
     if (e.origin !== location.origin || !e.data) return;
-    if (e.data.type === "joint-lab:view") return setView(e.data.view);
     if (e.data.type !== "joint-lab:avatar") return;
     const selection = e.data.selection;
     if (!selection || typeof selection !== "object") return;
-    if (JSON.stringify(selection) !== JSON.stringify(SELECTIONS[EDITED])) delete PKGS[EDITED];  // a new avatar: made again
     addAvatar(EDITED, selection);
     show(EDITED);
   });
   if (window.parent !== window) window.parent.postMessage({ type: "joint-lab:ready" }, location.origin);
-} else if (SERVED) {
+} else {
   (async () => {
     try {
       for (const set of await (await fetch("/sets")).json()) addAvatar(`${set.name} (${set.id.slice(0, 6)})`, set.selection);
@@ -550,107 +523,6 @@ if (EMBED) {
     document.head.appendChild(script);
   })();
 }
-{
-  const i = document.getElementById("zoom"), o = document.getElementById("zoom-o");
-  i.oninput = () => { state.zoom = +i.value; o.textContent = i.value; render(); };
-}
-// ---- angles: a slider, -/+ 1°, a number (0.5° steps); 대칭: the other side's joint turned the other way
-const ANG_MAX = 170;
-const MIRROR = { upperarm_L: "upperarm_R", upperarm_R: "upperarm_L", forearm_L: "forearm_R", forearm_R: "forearm_L",
-                 thigh_L: "thigh_R", thigh_R: "thigh_L", shin_L: "shin_R", shin_R: "shin_L" };
-const isArm = (b) => b.startsWith("upperarm") || b.startsWith("forearm");
-const angBox = document.getElementById("angles"), angInputs = {};
-let activePose = "쉬는 자세";
-const showAngles = () => {
-  for (const [b, { range, num }] of Object.entries(angInputs)) { range.value = state.ang[b] || 0; num.value = state.ang[b] || 0; }
-};
-// the joint's range by the rules (pipeline/joint_rules.py, in the package: the elbows, the hips, the knees; under a
-// skirt the avatar's own leg limits), or the page's free range with 관절 규칙 범위로 제한 off
-const ruled = () => document.getElementById("rule-range").checked;
-function ruleRange(b) {
-  const pkg = PKGS[state.set], j = pkg?.joints, [kind, side] = b.split("_");
-  if (!ruled() || !j) return [-ANG_MAX, ANG_MAX];
-  if (kind === "forearm") return j.elbow[side];
-  const lim = pkg.legLimits || {};
-  if (kind === "thigh") {
-    const [lo, hi] = j.hip[side], out = lim.hipOut ?? Infinity, inn = lim.hipIn ?? Infinity;
-    return side === "L" ? [Math.max(lo, -inn), Math.min(hi, out)] : [Math.max(lo, -out), Math.min(hi, inn)];
-  }
-  if (kind === "shin") { const k = Math.min(j.knee[side][1], lim.knee ?? Infinity); return [-k, k]; }
-  return [-ANG_MAX, ANG_MAX];
-}
-const withinRules = (ang) => Object.fromEntries(Object.entries(ang).map(([b, v]) => {
-  const [lo, hi] = ruleRange(b); return [b, Math.max(lo, Math.min(hi, v))]; }));
-const setAngle = (b, v) => {
-  if (FIXED.has(b)) return;
-  const [lo, hi] = ruleRange(b);
-  v = Math.max(lo, Math.min(hi, Math.round((+v || 0) * 2) / 2));
-  state.ang[b] = v;
-  if (state.link[isArm(b) ? "arm" : "leg"]) state.ang[MIRROR[b]] = -v;
-  showAngles(); render();
-};
-// the rows are HTML: made as SVG elements (el), their classes never applied and the rows showed unstyled
-for (const [b, label] of JOINTS) {
-  const row = document.createElement("div"); row.className = "arow";
-  row.innerHTML = `<span>${label}</span><button title="-1°">−</button>` +
-    `<input type="range" min="${-ANG_MAX}" max="${ANG_MAX}" step="0.5" value="0" title="더블클릭: 0°">` +
-    `<button title="+1°">+</button><input type="number" min="${-ANG_MAX}" max="${ANG_MAX}" step="0.5" value="0">` +
-    `<button title="초기화 (0°)">↺</button>`;
-  const [minus, plus, reset] = row.querySelectorAll("button");
-  const range = row.querySelector("input[type=range]"), num = row.querySelector("input[type=number]");
-  range.oninput = () => setAngle(b, range.value);
-  range.ondblclick = () => setAngle(b, 0);
-  num.onchange = () => setAngle(b, num.value);
-  minus.onclick = () => setAngle(b, (state.ang[b] || 0) - 1);
-  plus.onclick = () => setAngle(b, (state.ang[b] || 0) + 1);
-  reset.onclick = () => setAngle(b, 0);
-  if (FIXED.has(b)) {  // 어깨 고정
-    row.classList.add("fixed");
-    row.title = "어깨는 고정입니다 (팔꿈치만 조절)";
-    for (const c of [minus, plus, reset, range, num]) c.disabled = true;
-  }
-  angInputs[b] = { range, num };
-  angBox.appendChild(row);
-}
-for (const k of ["arm", "leg"]) {
-  const i = document.getElementById("link-" + k);
-  i.onchange = () => { state.link[k] = i.checked; };
-}
-document.getElementById("ang-reset").onclick = () => { state.ang = {}; showAngles(); render(); };
-document.getElementById("rule-range").onchange = () => { state.ang = withinRules(state.ang); showAngles(); render(); };
-
-// ---- poses: the built-in ones, and the ones saved here (over a built-in one of the same name)
-const pre = document.getElementById("presets"), poseSave = document.getElementById("pose-save");  // + after the poses
-function savedPoses() { const s = store.get("poses", {}); return s && typeof s === "object" ? s : {}; }
-const drawPoses = () => {
-  pre.replaceChildren();
-  const saved = savedPoses();
-  for (const [name, pose] of Object.entries({ ...PRESETS, ...saved })) {
-    const b = document.createElement("button");
-    b.className = "btn" + (name === activePose ? " on" : "");
-    b.textContent = name;
-    b.onclick = () => { activePose = name; state.ang = withinRules(unfixed(pose)); showAngles(); drawPoses(); render(); };
-    if (fixedOnly(pose)) { b.disabled = true; b.title = "어깨만 움직이는 자세입니다 (어깨 고정)"; }
-    if (name in saved) {
-      const x = document.createElement("span"); x.className = "x"; x.textContent = "×";
-      x.title = name in PRESETS ? "저장한 값 지우기 (원래 값으로)" : "지우기";
-      x.onclick = (e) => { e.stopPropagation(); const s = savedPoses(); delete s[name]; store.set("poses", s); drawPoses(); };
-      b.appendChild(x);
-    }
-    pre.appendChild(b);
-  }
-  pre.appendChild(poseSave);
-};
-poseSave.onclick = () => {
-  const name = (prompt("자세 이름", activePose) || "").trim().slice(0, 30);
-  if (!name) return;
-  const pose = {};
-  for (const [b, v] of Object.entries(state.ang)) if (v) pose[b] = v;
-  const s = savedPoses(); s[name] = pose; store.set("poses", s);
-  activePose = name; drawPoses();
-};
-drawPoses();
-render();
 </script>
 </body>
 </html>

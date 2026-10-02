@@ -1,6 +1,6 @@
-"""The joints an avatar moves at, and how far: the one place the 리깅 tab, the 실험실, the motions and the acting read.
+"""The joints an avatar moves at, and how far: the one place the 리깅 tab, 모아보기, the motions and the acting read.
 
-The way settled in the 실험실 (tools/joint_split): the limbs bend where the engine bends them, each point moved by its
+The way settled by turning the joints by hand (in what is 모아보기 now, tools/joint_split): the limbs bend where the engine bends them, each point moved by its
 bones' weights (weights.region_weights) over the pieces the outfits are cut into (regions.py, splitting.py).
 
 - The shoulders stay put. An upper arm turned out opens the armpit and the sleeve's seam on every outfit
@@ -97,7 +97,7 @@ def conform(motion):
 
 
 def options():
-    """The rules as the pages take them (the 리깅 tab, the 실험실)."""
+    """The rules as the 리깅 tab takes them."""
     return {"shoulderSway": SHOULDER_SWAY, "elbow": ELBOW, "hip": {s: hip(s) for s in "LR"},
             "knee": {s: knee(s) for s in "LR"}, "foldFrom": FOLD_FROM, "frontLineFrom": FRONT_LINE_FROM,
             "order": list(ORDER)}
