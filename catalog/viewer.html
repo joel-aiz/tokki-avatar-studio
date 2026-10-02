@@ -1340,11 +1340,41 @@
   let rigSeqMode = false, rigSequence = [];  // 이어 보기: motions picked in order, played one after another
   const jsonCache = new Map();
 
+  // How long things take, told to the server (POST api/timing -> build/studio_timing.jsonl, next to the server's own
+  // times: tools/timing_report.py): each API request till its answer is read, a motion stacked from its fragments,
+  // an animation put up (lottie), a job from its start to the manifest read again.
+  function reportTiming(what, ms, info = {}) {
+    if (!SERVER) return;
+    fetch("api/timing", { method: "POST", headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ what, ms: Math.round(ms), ...info }) })
+      .then((res) => res.text()).catch(() => {});  // (its answer read: a request left open keeps the page loading)
+  }
   async function fetchJson(url, opts) {
+    const started = performance.now();
     const res = await fetch(url, opts);
+    const answered = performance.now();
     const data = await res.json().catch(() => ({}));
+    if (!url.startsWith("api/jobs/"))  // (a job's progress, asked over and over)
+      reportTiming(`fetch ${url}`, performance.now() - started, { wait: Math.round(answered - started),
+                                                                  read: Math.round(performance.now() - answered) });
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;
+  }
+  if (window.lottie) {
+    const load = lottie.loadAnimation.bind(lottie);
+    lottie.loadAnimation = (opts) => {
+      const started = performance.now(), anim = load(opts), data = opts.animationData;
+      anim.addEventListener("DOMLoaded", () => reportTiming("lottie", performance.now() - started,
+        { layers: data?.layers?.length || 0, frames: data ? data.op - data.ip : 0, tab: mode }));
+      return anim;
+    };
+  }
+  {
+    const compose = composeMotion;
+    composeMotion = async (sel, name) => {
+      const started = performance.now();
+      try { return await compose(sel, name); } finally { reportTiming(`compose ${name}`, performance.now() - started); }
+    };
   }
   async function refreshManifest() {
     manifest = await fetchJson("api/manifest");
@@ -3432,6 +3462,7 @@
     } catch (e) { toast("생성을 시작하지 못했습니다: " + e.message); }
   }
   async function pollJob(id) {
+    const started = performance.now();
     for (;;) {
       let job;
       try { job = await fetchJson(`api/jobs/${id}`); }
@@ -3442,6 +3473,7 @@
       await new Promise((r) => setTimeout(r, 700));
     }
     try { await refreshManifest(); } catch { /* keep the old one */ }
+    reportTiming(`job ${rigJob.action}`, performance.now() - started, { label: rigJob.label, state: rigJob.state });
     const verb = rigJob.action === "delete" ? "삭제" : "생성";
     toast(rigJob.state === "done" ? `'${rigJob.label}' ${rigJob.action === "delete" ? rigJob.message : `생성 ${rigJob.message}`}`
                                   : `${verb} 실패: ${rigJob.message}`);

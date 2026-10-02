@@ -60,6 +60,8 @@ API (JSON)
   GET  /api/rig/channels      the face's answer to each channel and feeling, sampled (rig_package.channel_tables)
   POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
                               (static look + talk) and rigged for the chat, back when ready (the 채팅 tab on entering)
+  POST /api/timing            {"what", "ms", ...}: a step the page timed, into build/studio_timing.jsonl with the
+                              server's own (every API request and its steps, every job): tools/timing_report.py
   GET  /lab/joints/           the 모아보기 tab's page (tools/joint_split/page.html), in a frame
   POST /api/lab/joints/package {"selection"} -> its rig package (tools/joint_split/export.package: every item rigged
                               on the spot, the limb joints)
@@ -96,6 +98,41 @@ SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MAX_BODY = 1 << 20
 LOG_LINES = 200
+
+# ---------------------------------------------------------------- timing: how long each thing took
+# One JSON line per request, job and step of the page ({"at", "what", "ms", ...}) in build/studio_timing.jsonl, and
+# on the console: where the time goes when a motion, an acting or a pose is made (tools/timing_report.py reads it).
+TIMING_LOG = Path(os.environ.get("AVATAR_TIMING_LOG") or ROOT / "build" / "studio_timing.jsonl")
+timing_lock = threading.Lock()
+_stages = threading.local()  # the steps of the request this thread is answering: {name: ms}
+
+
+def timing(what, ms, **info):
+    line = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "what": what, "ms": round(ms, 1), **info}
+    try:
+        with timing_lock:
+            TIMING_LOG.parent.mkdir(parents=True, exist_ok=True)
+            with TIMING_LOG.open("a") as f:
+                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except OSError:
+        pass  # (the log is a help, not the work)
+    print(f"[timing] {what} {ms / 1000:.2f}s " + " ".join(f"{k}={v}" for k, v in info.items()), flush=True)
+
+
+class stage:
+    """with stage("compose"): ... adds the block's time to the request's steps (logged with the request)."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        self.t = time.time()
+
+    def __exit__(self, *exc):
+        steps = getattr(_stages, "steps", None)
+        if steps is not None:
+            steps[self.name] = round(steps.get(self.name, 0) + (time.time() - self.t) * 1000, 1)
+
 
 jobs = {}                 # id -> job dict
 job_order = []            # ids, oldest first
@@ -240,14 +277,21 @@ def perform(body):
     import acting
     selection, script = clean_script(body)
     catalog = Catalog()
-    ensure_face(catalog, selection)
-    with acting_lock:
+    with stage("ensure"):
+        ensure_face(catalog, selection)
+    with stage("wait"):
+        acting_lock.acquire()
+    try:
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         mtype, _, _ = motion_types.type_of_selection(catalog, selection)  # a special item gestures its own way
-        motion, perf = acting.performance_motion(script, motion_type=mtype)
-        lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"],
-                                                   acting_state["rigs"])
+        with stage("motion"):
+            motion, perf = acting.performance_motion(script, motion_type=mtype)
+        with stage("compose"):
+            lottie, missing = catalog_rig.live_compose(catalog, selection, motion, acting_state["head_box"],
+                                                       acting_state["rigs"])
+    finally:
+        acting_lock.release()
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
             "beats": [vars(b) for b in perf.beats], "lines": perf.lines,
             "emotions": acting.LABELS, "gestures": gesture_names()}
@@ -290,8 +334,9 @@ def rig_pose_play(body):
         raise ValueError("selection must be {slot: item id or null}")
     req = rig_pose.clean(body)
     catalog = Catalog()
-    made = ensure_items(catalog, [selection], "리깅 탭 준비") + ensure_arm_fragments(catalog, selection)
-    with acting_lock:
+    with stage("ensure"):
+        made = ensure_items(catalog, [selection], "리깅 탭 준비") + ensure_arm_fragments(catalog, selection)
+    with acting_lock, stage("compose"):
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         rigs, geo, brows = acting_state["rigs"], None, False
@@ -320,9 +365,10 @@ def rig_package(body):
                                                   for k, v in selection.items()):
         raise ValueError("selection must be {slot: item id or null}")
     catalog = Catalog()
-    ensure_items(catalog, [selection], "리깅 탭 준비")
-    ensure_arm_fragments(catalog, selection)
-    with acting_lock:
+    with stage("ensure"):
+        ensure_items(catalog, [selection], "리깅 탭 준비")
+        ensure_arm_fragments(catalog, selection)
+    with acting_lock, stage("build"):
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         return package.build(catalog, selection, acting_state["head_box"], acting_state["rigs"])
@@ -590,6 +636,11 @@ def worker():
             job["log"].append(traceback.format_exc(limit=5))
             print(f"[job {job_id}] 실패: {e}", flush=True)
             traceback.print_exc()
+        finally:  # how long it waited behind other jobs, how long it ran, and (a generation) its steps
+            ran = job.get("finished", time.time()) - job["started"]
+            timing(f"job:{job['action']}", ran * 1000, label=job["label"], state=job["state"],
+                   waited=round(job["started"] - job["created"], 2), items=len(job["items"]),
+                   motions=len(job["motions"]) if job["motions"] else "all", **job.get("timing", {}))
 
 
 def run_check(job, progress):
@@ -730,12 +781,23 @@ def run_generate(job, progress):
     if job["force"]:
         cmd.append("--force")
     failures = []
+    started, last = time.time(), None
+    # startup: till the process says what it will rig (Python, the pipeline, the manifest); rigged: the items
+    # themselves (their own times are in the job's log); the rest of the run is after the last item
+    steps = job["timing"] = {"startup": None, "rigged": 0.0, "rig_items": 0}
     proc = subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     for line in proc.stdout:
         try:
             msg = json.loads(line)
         except json.JSONDecodeError:
             continue
+        now = time.time()
+        if last is None:
+            steps["startup"] = round(now - started, 2)
+        else:
+            steps["rigged"] = round(steps["rigged"] + now - last, 2)
+            steps["rig_items"] += 1
+        last = now
         progress(msg["done"], msg["total"], msg["message"])
         item, sep, error = msg["message"].partition(" failed: ")
         if sep:
@@ -777,14 +839,52 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def send_json(self, data, status=HTTPStatus.OK):
-        body = json.dumps(data, ensure_ascii=False).encode()
+        with stage("json"):
+            body = json.dumps(data, ensure_ascii=False).encode()
+        self._sent = len(body)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        with stage("send"):
+            self.wfile.write(body)
+
+    def timed(self, serve):
+        """An API request answered, and how long it took with its steps (timing). Not a job's progress asked over and
+        over, nor the page's own reports."""
+        path = self.path.split("?", 1)[0]
+        if not path.startswith("/api/") or path.startswith("/api/jobs/") or path == "/api/timing":
+            return serve()
+        _stages.steps, self._sent, started = {}, 0, time.time()
+        try:
+            return serve()
+        finally:
+            steps, _stages.steps = _stages.steps, None
+            timing(f"{self.command} {path}", (time.time() - started) * 1000, kb=self._sent // 1024, **steps)
 
     def do_GET(self):
+        return self.timed(self.get)
+
+    def do_POST(self):
+        return self.timed(self.post)
+
+    def page_timing(self):
+        """POST /api/timing {"what", "ms", ...}: a step the page timed (a request with its answer read, an animation
+        put up), into the same log."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length)) if 0 < length <= MAX_BODY else None
+            ms = body.pop("ms")
+            if not isinstance(ms, (int, float)) or isinstance(ms, bool):
+                raise ValueError("ms: a number")
+            info = {str(k)[:24]: (v if isinstance(v, (int, float)) else str(v)[:120]) for k, v in list(body.items())[:12]
+                    if k != "what"}
+            timing("page:" + str(body.get("what") or "")[:80], float(ms), **info)
+        except (ValueError, TypeError, AttributeError, KeyError) as e:
+            return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+        return self.send_json({})
+
+    def get(self):
         path = self.path.split("?", 1)[0]
         if path == "/api/manifest":
             manifest = catalog_rig.load_manifest()
@@ -829,7 +929,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         return super().do_GET()
 
-    def do_POST(self):
+    def post(self):
+        if self.path == "/api/timing":
+            return self.page_timing()
         if self.path not in ("/api/jobs", "/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare",
                              "/api/checks", "/api/check-runs", "/api/rig", "/api/rig/package",
                              "/api/lab/joints/package"):
