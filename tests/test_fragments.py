@@ -151,15 +151,15 @@ def opacity_keys(prop):
 
 def test_eye_cover_fade():
     assert fragments.eye_cover_opacity(None, 90) is None
-    assert fragments.eye_cover_opacity((0, 90), 90) == {"a": 0, "k": 20}
+    assert fragments.eye_cover_opacity((0, 90), 90) == {"a": 0, "k": 10}
     assert opacity_keys(fragments.eye_cover_opacity((8, 50), 60)) == [
-        (0, 100), (2, 100), (8, 20), (50, 20), (56, 100), (60, 100)]
+        (0, 100), (2, 100), (8, 10), (50, 10), (56, 100), (60, 100)]
     # a span starting within the fade: it fades from frame 0
     assert opacity_keys(fragments.eye_cover_opacity((4, 46), 60)) == [
-        (0, 100), (4, 20), (46, 20), (52, 100), (60, 100)]
+        (0, 100), (4, 10), (46, 10), (52, 100), (60, 100)]
     # a span ending within the fade at the end: back to 100 by the last frame
     assert opacity_keys(fragments.eye_cover_opacity((6, 84), 90)) == [
-        (0, 100), (6, 20), (84, 20), (90, 100)]
+        (0, 100), (6, 10), (84, 10), (90, 100)]
 
 
 def test_compose_dims_only_eye_covering_items():
@@ -174,6 +174,26 @@ def test_compose_dims_only_eye_covering_items():
     plain, _ = fragments.compose_layers(tracks, [{**item, "coversEyes": False}], fade)
     assert dimmed[0]["ks"]["o"] == fade
     assert plain[0]["ks"]["o"] == {"a": 0, "k": 100}
+
+
+def test_compose_dims_a_face_item_that_leaves_the_eyes_less():
+    """The rule: a face item that covers much of the face goes to 10% while the face says something, the others
+    (glasses) to 30%; an item of another slot stays as it is."""
+    assert (fragments.EYE_COVER_FADE["opacity"], fragments.FACE_ITEM_FADE["opacity"]) == (10, 30)
+    tracks = {"fr": 30, "op": 60, "bones": {}}
+    frag = {"meta": {"layers": [{"nm": "a", "layerKey": "faceitem", "band": 810, "order": 0}]},
+            "bones": {"head": {"pivot": [0, 0], "parent": None}},
+            "layers": [{"ty": 4, "nm": "a", "parentBone": "head", "ks": {"o": {"a": 0, "k": 100}}, "shapes": []}]}
+    over = fragments.eye_cover_opacity((8, 50), 60)
+    less = fragments.eye_cover_opacity((8, 50), 60, fragments.FACE_ITEM_FADE)
+    assert opacity_keys(less) == [(0, 100), (2, 100), (8, 30), (50, 30), (56, 100), (60, 100)]
+    item = {"slot": "faceitem", "item": "x", "static": frag, "motion": None, "visible": {"faceitem"}, "effects": True}
+    shown = lambda **flags: fragments.compose_layers(tracks, [{**item, **flags}], over, less)[0][0]["ks"]["o"]  # noqa: E731
+    assert shown(coversEyes=True, faceItem=True) == over
+    assert shown(coversEyes=False, faceItem=True) == less
+    assert shown(coversEyes=False, faceItem=False) == {"a": 0, "k": 100}
+    # a motion with no expression (idle): neither is dimmed
+    assert fragments.compose_layers(tracks, [{**item, "faceItem": True}], None, None)[0][0]["ks"]["o"] == {"a": 0, "k": 100}
 
 
 

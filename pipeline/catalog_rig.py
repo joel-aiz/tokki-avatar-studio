@@ -56,7 +56,7 @@ from catalog_model import FIXES, Catalog
 from catalog_scene import REFERENCE_SELECTION, write_scene
 from export_lottie import export_lottie, track_prop
 from generated import CONFETTI_COUNT, confetti_layout
-from fragments import EYE_COVER_FADE, REST, compose_layers, eye_cover_opacity, item_fragment, \
+from fragments import EYE_COVER_FADE, FACE_ITEM_FADE, REST, compose_layers, eye_cover_opacity, item_fragment, \
     motion_hash, motion_layers, motion_tracks
 from raster import part_mask
 import motions as motion_defs
@@ -144,7 +144,8 @@ def store_info(motions=None):
             # the tail sway baked into some back items' motion fragments (accessories.with_tail_sway)
             "tailSwayHash": motion_hash(accessories.tail_sway_motion(max(m.frames for m in motions.values()))),
             "accessories": {item: list(parts) for item, parts in accessories.load().items()},  # item -> its kinds
-            "effectBands": EFFECT_BANDS, "supportedFaces": list(SUPPORTED_FACE_PREFIXES), "eyeCoverFade": EYE_COVER_FADE}
+            "effectBands": EFFECT_BANDS, "supportedFaces": list(SUPPORTED_FACE_PREFIXES), "eyeCoverFade": EYE_COVER_FADE,
+            "faceItemFade": FACE_ITEM_FADE}
 
 
 # ---------------------------------------------------------------- store
@@ -595,12 +596,15 @@ def _stack(catalog, selection, tracks, fragments, face_span, manifest, fade, nam
         items.append({"slot": slot, "item": item, "static": got[0], "motion": got[1],
                       "visible": visible.get((slot, item), set()),
                       "effects": slot != FACE_SLOT or item == face,
-                      "coversEyes": bool(entry.get("coversEyes"))})
+                      "coversEyes": bool(entry.get("coversEyes")), "faceItem": slot == EYE_COVER_SLOT})
     if not items:
         return None, missing
+    # while the face says something the face items give way: one over the eyes nearly gone, the others dimmed
     fade_prop = eye_cover_opacity(face_span, tracks["op"], manifest.get("eyeCoverFade", EYE_COVER_FADE)) \
         if fade else None
-    parts, bones = compose_layers(tracks, items, fade_prop)
+    item_fade = eye_cover_opacity(face_span, tracks["op"], manifest.get("faceItemFade", FACE_ITEM_FADE)) \
+        if fade else None
+    parts, bones = compose_layers(tracks, items, fade_prop, item_fade)
     colors = catalog.colors(selection)
     for layer in parts:
         recolor_shapes(layer.get("shapes", []), colors)

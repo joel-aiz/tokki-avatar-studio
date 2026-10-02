@@ -19,7 +19,8 @@ from rig_model import BoneMotion, Motion, Track, hex_rgb
 from svg_to_lottie import bezier_points, load_svg_paths, static
 
 REST = Motion("rest", 30, 1)  # no tracks: every layer at rest (the static fragment)
-EYE_COVER_FADE = {"opacity": 20, "frames": 6}
+EYE_COVER_FADE = {"opacity": 10, "frames": 6}  # (20, then 15 before: the eyes under a mask were still hard to read)
+FACE_ITEM_FADE = {"opacity": 30, "frames": 6}  # the other face items (glasses, a patch): dimmed less, the face reads
 
 
 # ---------------------------------------------------------------- motions
@@ -207,11 +208,12 @@ def eye_cover_opacity(face_span, frames, fade=EYE_COVER_FADE):
 
 
 # ---------------------------------------------------------------- stacking
-def compose_layers(tracks, items, fade=None):
+def compose_layers(tracks, items, fade=None, face_item_fade=None):
     """Stack items into Lottie layers: shape layers front to back, then bone layers.
     items: [{"slot", "item", "static": fragment, "motion": fragment or None,
              "visible": layerKeys the catalog shows, "effects": show effect layers,
-             "coversEyes": dim with `fade`}]. A motion fragment's layers replace the
+             "coversEyes": dim with `fade`, "faceItem": a face item that does not: dim with
+             `face_item_fade`}]. A motion fragment's layers replace the
     static ones of the same name; each item gets its own bone layers."""
     next_ind, stack, bones_out = 1, [], []
     for it in items:
@@ -245,6 +247,8 @@ def compose_layers(tracks, items, fade=None):
             layer["ip"], layer["op"] = 0, tracks["op"]
             if fade is not None and it.get("coversEyes"):
                 layer["ks"]["o"] = json.loads(json.dumps(fade))
+            elif face_item_fade is not None and it.get("faceItem"):
+                layer["ks"]["o"] = json.loads(json.dumps(face_item_fade))
             stack.append((m["band"], len(stack), layer))
     parts = [s[2] for s in sorted(stack, key=lambda s: (-s[0], s[1]))]
     return parts, bones_out

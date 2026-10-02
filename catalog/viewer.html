@@ -1525,7 +1525,9 @@
       return st && (!own || mo) ? { st, mo, coversEyes: !!e.coversEyes } : null;
     }));
     const face = selectedItemId("faceexpression", sel);
-    const fade = eyeCoverOpacity(info.faceSpan, tracks.op, manifest.eyeCoverFade || { opacity: 20, frames: 6 });
+    // while the face says something the face items give way: one over the eyes nearly gone, the others dimmed
+    const fade = eyeCoverOpacity(info.faceSpan, tracks.op, manifest.eyeCoverFade || { opacity: 10, frames: 6 });
+    const itemFade = eyeCoverOpacity(info.faceSpan, tracks.op, manifest.faceItemFade || { opacity: 30, frames: 6 });
     let nextInd = 1;
     const parts = [], bones = [], missing = [];
     items.forEach(([slot, item], n) => {
@@ -1548,6 +1550,7 @@
   // layers keep(meta) takes, in drawing order, numbered from ind
   function itemLayers(frags, tracks, colorMap, ind, keep) {
     const layers = new Map(), meta = new Map(), defs = {};
+        else if (itemFade && slot === "faceitem") p.layer.ks.o = structuredClone(itemFade);
     for (const frag of frags) {
       if (!frag) continue;
       Object.assign(defs, frag.bones);
