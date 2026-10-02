@@ -8,9 +8,11 @@
 #                               the classifier on 8090 (CHAT_LLM_URL), the writer on 8091 (CHAT_GEN_URL);
 #                               a model already answering on its port is used as it is, the ones started here
 #                               stop with the studio
-#   ./studio.sh --v2            ...--models, and the acting classifier's format (chat_classify v2) from its stand-in
-#                               on 8092 (tools/acting_model_standin.py: asks the classifier on 8090 sentence by
-#                               sentence) until its LoRA is trained
+#   ./studio.sh --v2            ...--models, and the acting classifier's format (chat_classify v2) on 8092: the model
+#                               trained here (training/, docs/acting-model-training.md: CHAT_ACTING_GGUF, default
+#                               models/qwen-acting-v5-Q4_K_M.gguf (in the repository, Git LFS) answering in format v4, else
+#                               build/models/qwen-acting-v2-2b-Q4_K_M.gguf in v2), or without it its stand-in
+#                               (tools/acting_model_standin.py: asks the classifier on 8090 sentence by sentence)
 #
 # The models come from the ondevice-model-test project (ONDEVICE_DIR, default ~/Worksapce/Python/ondevice-model-test):
 #   LLAMA_SERVER          $ONDEVICE_DIR/llama.cpp/build/bin/llama-server
@@ -90,7 +92,23 @@ if [[ $MODELS == 1 ]]; then
     for _ in $(seq 120); do answers "$port" && break; sleep 0.5; done
     answers "$port" || echo "[models] port $port is not answering yet: see build/llama-$port.log" >&2
   done
-  if [[ $V2 == 1 ]]; then  # the acting classifier's format, from its stand-in in front of the classifier
+  ACTING_GGUF="${CHAT_ACTING_GGUF:-models/qwen-acting-v5-Q4_K_M.gguf}"  # (v5: the face, the act, hold; Git LFS)
+  if [[ -f "$ACTING_GGUF" && $(wc -c < "$ACTING_GGUF") -lt 1000000 ]]; then  # (an LFS pointer, not the model)
+    echo "[models] $ACTING_GGUF is a Git LFS pointer: run 'git lfs pull'" >&2
+    ACTING_GGUF=build/models/none
+  fi
+  ACTING_FORMAT="${CHAT_ACTING_FORMAT:-v4}"
+  if [[ -z "${CHAT_ACTING_GGUF:-}" && ! -f "$ACTING_GGUF" ]]; then  # (the v5 model not built here: the v2 one)
+    ACTING_GGUF=build/models/qwen-acting-v2-2b-Q4_K_M.gguf
+    ACTING_FORMAT="${CHAT_ACTING_FORMAT:-v2}"
+  fi
+  if [[ $V2 == 1 && -f "$ACTING_GGUF" ]]; then  # the acting model trained here (training/build_gguf.sh)
+    CHAT_LLM_URL=  # (start_model sets its URL: 8092's)
+    start_model 8092 "$ACTING_GGUF" CHAT_LLM_URL "acting classifier"
+    for _ in $(seq 120); do answers 8092 && break; sleep 0.5; done
+    # its answer format: v4 face and act lines, v3 lines or v2 JSON (CHAT_ACTING_FORMAT; docs/acting-model-training.md)
+    export CHAT_LLM_URL=http://127.0.0.1:8092 CHAT_LLM_FORMAT="$ACTING_FORMAT"
+  elif [[ $V2 == 1 ]]; then  # the acting classifier's format, from its stand-in in front of the classifier
     if answers 8092; then
       echo "[models] acting classifier stand-in: already on 8092"
     else
