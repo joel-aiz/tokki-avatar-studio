@@ -80,6 +80,8 @@ SPLIT = {feel: tuple(pair) for feel, pair in RECIPES["split"].items()}  # each e
 JOIN = {pair: feel for feel, pair in SPLIT.items() if feel != "neutral"}
 ACT_FEEL = {act: feel for feel, (_, act) in SPLIT.items() if act != "none"}  # the emotion that acts an act
 ACT_MUTES = ("mark", "gesture", "bob", "motion")  # the face's parts an act takes the place of, unless it says which
+ACT_LABELS = {act: parts["label"] for act, parts in RECIPES["acts"].items()}  # (the studio's labels)
+RECIPE_SHOWN = ("mark", "gesture", "effects", "held", "head", "glance", "bob", "wink", "quiet", "motion")
 
 
 def recipe(face, act="none"):
@@ -87,8 +89,16 @@ def recipe(face, act="none"):
     over = RECIPES["acts"].get(act, {})
     mutes = over.get("mutes", ACT_MUTES) if act != "none" else ()
     return {**{k: v for k, v in RECIPES["faces"][face].items() if k not in mutes},
-            **{k: v for k, v in over.items() if k != "mutes"},
+            **{k: v for k, v in over.items() if k not in ("mutes", "label")},
             **RECIPES.get("pairs", {}).get(f"{face},{act}", {})}  # (what the two together do beyond that: "pairs")
+
+
+def matched(face, act):
+    """The recipe a sentence was matched to, for the studio's labels: its face, its act and what the recipe has
+    (RECIPE_SHOWN: all of it, done or not; what was done is the line's "acted")."""
+    parts = recipe(face, act)
+    return {"face": face, "act": act, "recipe": {k: parts[k] for k in RECIPE_SHOWN if parts.get(k)},
+            "pair": f"{face},{act}" in RECIPES.get("pairs", {})}
 
 
 def by_emotion(kind):
@@ -827,7 +837,7 @@ class Performance:
     # [{"speaker", "text" (tags out), "t0": s it starts, "cps": chars a second it streams in, or None: at once,
     #   "line": its number in the script, "t1": s the next line may start, "ends": [s each sentence is said by],
     #   "chars": [[n, s]]: the first n characters of the text said from s on (a speech bubble colors them),
-    #   "acted": [{"emotion", "intensity", "glance", "gesture", "mark", "effects", "tags"}]: each sentence as acted, after the budget}]
+    #   "acted": [{"emotion", "intensity", "glance", "gesture", "mark", "effects", "tags", "face", "act", "recipe": the recipe matched (matched)}]: each sentence as acted, after the budget}]
     lines: list = field(default_factory=list)
     marks: list = field(default_factory=list)  # [(start s, mark name)]: comic marks (MARK_CLIPS)
     alive: list = field(default_factory=list)  # [(channel, amplitude, periods, phases, lifted)]: ALIVE drifts
@@ -1758,7 +1768,7 @@ def perform(script):
                           "ends": [stop], "chars": [[len(shown), round(at, 3)]],
                           "acted": [{"emotion": top, "intensity": round(level, 2), "glance": None, "gesture": None,
                                      "mark": marks[-1][1] if len(marks) > had else None, "effects": felt_effects,
-                                     "tags": [], "emoji": True}]})
+                                     "tags": [], "emoji": True, **matched(face, act)}]})
             beats.append(Beat("bot", shown, at, stop, top, round(level, 2)))
             sentence_ends.append(stop)
             t = stop + 0.4
@@ -1945,7 +1955,7 @@ def perform(script):
                           "effects": [n for n, need in parts.get("effects", ()) if s.intensity >= need],
                           "quiet": quiet, "bitter": bitter, "hold": s.hold,
                           "whole": whole and len(gestures) > had and gestures[-1][1] == parts["motion"],
-                          "tags": [tag for tag in s.tags if tag != TAGS_ONLY]})
+                          "tags": [tag for tag in s.tags if tag != TAGS_ONLY], **matched(face, act)})
             if merong:  # one gesture, held still: nothing else of the face moves meanwhile (RASPBERRY_TIMES)
                 sylls = []
                 end = raspberry(s, accent, head)

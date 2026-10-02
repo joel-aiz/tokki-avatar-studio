@@ -293,7 +293,7 @@ def model_lines(lines):
             label = chat_classify.classify_message(text, context=[(True, t) for t in said])
             if label.get("source") == "model":
                 got = chat_classify.to_line_v2({"who": "bot", "text": text}, label)
-                line = {**line, **{k: got[k] for k in ("beats", "hidden") if k in got}}
+                line = {**line, **{k: got[k] for k in ("beats", "hidden") if k in got}, "label": label}
                 used = True
         out.append(line)
         said.append(text)
@@ -322,9 +322,11 @@ def perform(body):
                                                        acting_state["rigs"])
     finally:
         acting_lock.release()
+    said = [{**line, **({"label": script["lines"][line["line"]]["label"]}  # (what the model said of it: model_lines)
+                        if "label" in script["lines"][line["line"]] else {})} for line in perf.lines]
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
-            "beats": [vars(b) for b in perf.beats], "lines": perf.lines, "model": modeled,
-            "emotions": acting.LABELS, "gestures": gesture_names(), "marks": mark_names()}
+            "beats": [vars(b) for b in perf.beats], "lines": said, "model": modeled,
+            "emotions": acting.LABELS, "gestures": gesture_names(), "marks": mark_names(), "acts": acting.ACT_LABELS}
 
 
 def mark_names():
@@ -570,7 +572,7 @@ def chat(body):
                      "label": label, "ruled": acting.rule_gestures(text),  # (what the word rules would gesture)
                      **{k: line[k] for k in ("t0", "t1", "chars", "acted") if k in line}})
     return {**out, "lines": said, "emotions": acting.LABELS, "cues": acting.CUE_TAGS,
-            "gestures": gesture_names(), "marks": mark_names()}
+            "gestures": gesture_names(), "marks": mark_names(), "acts": acting.ACT_LABELS}
 
 
 # ---------------------------------------------------------------- motion types (special items)

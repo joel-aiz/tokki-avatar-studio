@@ -10,6 +10,7 @@
     "quiet: a face whose strongest moment is quiet: at its peak in a line no mark and no gesture; a pause before it, the eyes on the listener, said slowly, held after (acting.QUIET_*).",
     "model: false = not one the acting model says yet (tags and the rules only): a face or an act added here first, seen in the studio, then labeled and trained (none now: firm, resigned and plead are the model's).",
     "bitter_faces: a laugh over one of these is a bitter smile (the face stays, the mouth smiles to one side, one small bob): acting.BITTER_*.",
+    "label: an act's name in Korean, for the studio's labels (a face's is its expression's: acting.LABELS).",
     "pairs: what a face and an act together do beyond the two laid over ('face,act': parts).",
     "emoji: an emoji's face, act and level (1-3): a message of emoji alone is acted as that face, held a moment with no words; in a sentence, the face of one the rules or an unsure model had no feeling for. act 'nod': a nod."
   ],
@@ -65,19 +66,19 @@
     "resigned": {"quiet": true, "gaze": {"to": [0.4, 0.35], "away": 0.6}, "mark": "sigh", "held": [["head", "head_tilt", 0.15, true]]}
   },
   "acts": {
-    "ask": {"mark": "question", "motion": "curious"},
-    "ponder": {"mark": "question", "gesture": ["think", 0.7], "motion": "think"},
-    "thank": {"head": "bow", "gesture": ["chest", 0.65], "motion": "chest"},
-    "apologize": {"head": "bow", "mark": "sorry_drop", "motion": "sorry"},
-    "tease": {"wink": true, "motion": "tease"},
-    "brag": {"held": [["head", "head_pitch", -0.25, false]]},
-    "anticipate": {"mark": "heartbeat", "motion": "expect"},
-    "laugh": {"motion": "smile"},
-    "realize": {"mark": "bulb", "motion": "realize"},
-    "relieved": {"mark": "sigh", "motion": "relief"},
-    "laugh_off": {"mark": "sorry_drop", "held": [["head", "head_tilt", 0.2, true]], "glance": 0.45, "mutes": ["mark", "gesture", "bob", "motion", "held"], "motion": "awkward"},
-    "probe": {"motion": "doubt"},
-    "plead": {"held": [["accent", "brow_sad", 0.5, false], ["accent", "brow_raise", 0.25, false], ["head", "head_tilt", 0.15, true]], "eye_contact": true}
+    "ask": {"label": "질문", "mark": "question", "motion": "curious"},
+    "ponder": {"label": "고민", "mark": "question", "gesture": ["think", 0.7], "motion": "think"},
+    "thank": {"label": "감사", "head": "bow", "gesture": ["chest", 0.65], "motion": "chest"},
+    "apologize": {"label": "사과", "head": "bow", "mark": "sorry_drop", "motion": "sorry"},
+    "tease": {"label": "놀리기", "wink": true, "motion": "tease"},
+    "brag": {"label": "자랑", "held": [["head", "head_pitch", -0.25, false]]},
+    "anticipate": {"label": "기대", "mark": "heartbeat", "motion": "expect"},
+    "laugh": {"label": "웃음", "motion": "smile"},
+    "realize": {"label": "깨달음", "mark": "bulb", "motion": "realize"},
+    "relieved": {"label": "안도", "mark": "sigh", "motion": "relief"},
+    "laugh_off": {"label": "얼버무림", "mark": "sorry_drop", "held": [["head", "head_tilt", 0.2, true]], "glance": 0.45, "mutes": ["mark", "gesture", "bob", "motion", "held"], "motion": "awkward"},
+    "probe": {"label": "캐묻기", "motion": "doubt"},
+    "plead": {"label": "부탁", "held": [["accent", "brow_sad", 0.5, false], ["accent", "brow_raise", 0.25, false], ["head", "head_tilt", 0.15, true]], "eye_contact": true}
   },
   "bitter_faces": ["sad", "tired", "unamused", "sulky", "worry", "resigned"],
   "pairs": {
