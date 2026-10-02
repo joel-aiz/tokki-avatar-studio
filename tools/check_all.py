@@ -4,6 +4,7 @@ usage: .venv/bin/python tools/check_all.py [--groups parts arm motions acting] [
   -> build/check_runs/<run id>/summary.json (+ images/): the issues found, each marked new (not in the last run
      that checked its group) or ignored (catalog/check_ignores.json: dismissed in the studio as no problem), and
      against the checklist (mark): the same case hidden in an earlier run, or once fixed (catalog/check_fixed.json)
+     A run picked in the 점검 tab (보관) is copied to check_kept/<run id>/ (keep), to load after build/ is cleared.
        .venv/bin/python tools/check_all.py --checklist   # docs/check-checklist.md from the two, nothing checked
 
 groups
@@ -22,6 +23,7 @@ import argparse
 import base64
 import json
 import os
+import shutil
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -32,6 +34,7 @@ for _p in (ROOT / "pipeline", ROOT / "tools"):  # (the workers import this file 
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 RUNS =Path(os.environ.get("AVATAR_CHECK_RUNS") or ROOT / "build" / "check_runs")
+KEPT = Path(os.environ.get("AVATAR_CHECK_KEPT") or ROOT / "check_kept")  # the runs picked to keep (the 점검 tab's 보관)
 STORE = Path(os.environ.get("AVATAR_CHECK_STORE") or ROOT / "build" / "check_store")
 COMBOS = ROOT / "catalog" / "check_combos.json"
 IGNORES = Path(os.environ.get("AVATAR_CHECK_IGNORES") or ROOT / "catalog" / "check_ignores.json")
@@ -133,6 +136,56 @@ def save_ignores(ignores):
     tmp = IGNORES.with_suffix(".tmp")
     tmp.write_text(json.dumps(ignores, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     tmp.replace(IGNORES)
+
+
+def run_dir(run_id):
+    """A run's folder: among the runs, else among the kept ones (None: in neither)."""
+    for folder in (RUNS / run_id, KEPT / run_id):
+        if (folder / "summary.json").exists():
+            return folder
+    return None
+
+
+def kept_info(run_id):
+    """{"name", "at"} of a run kept (None: not kept)."""
+    path = KEPT / run_id / "kept.json"
+    try:
+        return json.loads(path.read_text()) if (KEPT / run_id / "summary.json").exists() else None
+    except (OSError, ValueError):
+        return {"name": "", "at": 0}
+
+
+def keep(run_id, name=""):
+    """A run copied to the kept ones (its summary and pictures as they are, with the name it is given in kept.json):
+    there after build/ is cleared. One kept already: named again."""
+    target = KEPT / run_id
+    if not (target / "summary.json").exists():
+        source = RUNS / run_id
+        if not (source / "summary.json").exists():
+            raise ValueError(f"no such run: {run_id}")
+        tmp = KEPT / f".{run_id}.tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(source, tmp)
+        shutil.rmtree(target, ignore_errors=True)
+        tmp.replace(target)
+    info = {"name": str(name or "").strip()[:60], "at": int(time.time())}
+    (target / "kept.json").write_text(json.dumps(info, ensure_ascii=False) + "\n")
+    return info
+
+
+def unkeep(run_id):
+    """A kept run's copy removed (the run itself stays while build/check_runs has it)."""
+    if not (KEPT / run_id / "summary.json").exists():
+        raise ValueError(f"not kept: {run_id}")
+    shutil.rmtree(KEPT / run_id)
+
+
+def unkeep_all():
+    """Every kept run's copy removed (the 점검 tab's 전체삭제): how many."""
+    kept = [p.parent for p in KEPT.glob("*/summary.json")]
+    for folder in kept:
+        shutil.rmtree(folder)
+    return len(kept)
 
 
 def combos(quick=False):

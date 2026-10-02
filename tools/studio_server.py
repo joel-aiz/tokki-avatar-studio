@@ -30,9 +30,12 @@ API (JSON)
                               "result" is pipeline/checks.py's: {"kind", "checked", "missing", "issues": [...]}
   POST /api/check-runs        {"groups": ["parts", "arm", "motions", "acting"], "quick": bool} -> a job running
                               tools/check_all.py (the 점검 tab); its "result": {"run": id, ...}
-  GET  /api/check-runs        [{"id", "started", "finished", "quick", "groups"}], newest first
+  GET  /api/check-runs        [{"id", "started", "finished", "quick", "groups", "kept"}], newest first: the runs
+                              (build/check_runs) and the ones kept (check_kept)
   GET  /api/check-runs/<id>   the run's summary.json, "ignored" as catalog/check_ignores.json says now; its pictures
                               are at /check-runs/<id>/images/<n>.png
+  PUT  /api/check-runs/<id>/keep {"name"?} -> the run copied to check_kept/<id>/ under that name; DELETE: removed
+  DELETE /api/check-kept      every kept run's copy removed -> {"removed": how many}
   PUT  /api/check-ignores     {"id": issue id, "ignored": bool, "note"?, "run"?} -> catalog/check_ignores.json (and
                               docs/check-checklist.md written again)
   POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot", "text"}]},
@@ -697,33 +700,53 @@ def run_check_all(job, progress):
 
 
 def check_runs():
-    """[{"id", "started", "finished", "quick", "groups", "running"}] of the runs, newest first: one still going
-    has the groups done so far ("running": a check-all job of this server is making it; else it was stopped)."""
+    """[{"id", "started", "finished", "quick", "groups", "running", "kept"}] of the runs and the kept ones
+    (check_all.KEPT; "kept": {"name", "at"}, else None), newest first: one still going has the groups done so far
+    ("running": a check-all job of this server is making it; else it was stopped)."""
     going = {j.get("run") for j in jobs.values() if j.get("action") == "checkall" and j["state"] in ("queued", "running")}
+    paths = {}
+    for folder in (check_all.KEPT, check_all.RUNS):  # (a run in both: read where it is being made)
+        paths.update({p.parent.name: p for p in folder.glob("*/summary.json")})
     out = []
-    for path in sorted(check_all.RUNS.glob("*/summary.json"), reverse=True):
+    for run_id in sorted(paths, reverse=True):
         try:
-            data = json.loads(path.read_text())
+            data = json.loads(paths[run_id].read_text())
         except (OSError, ValueError):
             continue
         row = {k: data.get(k) for k in ("id", "started", "finished", "quick", "groups")}
         row["running"] = not data.get("finished") and data.get("id") in going
+        row["kept"] = check_all.kept_info(run_id)
         if data.get("finished") or row["running"] or data.get("groups"):
             out.append(row)
     return out
 
 
 def check_run(run_id):
-    """A run's summary, each issue marked against the checklist as it is now (check_all.mark: ignored, hidden
-    before, fixed before; None: no such run)."""
+    """A run's summary (a kept one's too), each issue marked against the checklist as it is now (check_all.mark:
+    ignored, hidden before, fixed before; None: no such run), with "kept"."""
     if not SET_ID.fullmatch(run_id or ""):
         return None
-    path = check_all.RUNS / run_id / "summary.json"
-    if not path.exists():
+    folder = check_all.run_dir(run_id)
+    if not folder:
         return None
-    data = json.loads(path.read_text())
+    data = json.loads((folder / "summary.json").read_text())
     check_all.mark(data["issues"], run_id)
+    data["kept"] = check_all.kept_info(run_id)
     return data
+
+
+def keep_run(run_id, body, keep=True):
+    """PUT /api/check-runs/<id>/keep {"name"?}: the run copied to check_all.KEPT under that name (kept already:
+    named again); DELETE: its copy removed. -> {"kept": {"name", "at"} | None}"""
+    if not SET_ID.fullmatch(run_id or ""):
+        raise ValueError("no such run")
+    if not keep:
+        check_all.unkeep(run_id)
+        return {"kept": None}
+    if any(r["id"] == run_id and r["running"] for r in check_runs()):
+        raise ValueError("점검이 끝난 뒤에 보관할 수 있습니다")
+    name = body.get("name") if isinstance(body, dict) else ""
+    return {"kept": check_all.keep(run_id, name if isinstance(name, str) else "")}
 
 
 check_ignores_lock = threading.Lock()
@@ -823,6 +846,8 @@ class Handler(SimpleHTTPRequestHandler):
             rel = Path(clean[len("/check-runs/"):])
             if ".." in rel.parts:
                 return str(check_all.RUNS / "__invalid__")
+            if not (check_all.RUNS / rel).exists():  # (a kept run's, once build/ was cleared)
+                return str(check_all.KEPT / rel)
             return str(check_all.RUNS / rel)
         if clean.startswith("/rigged/"):
             rel = Path(clean[len("/rigged/"):])
@@ -996,6 +1021,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(set_ignored(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:
                 return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+        if path.startswith("/api/check-runs/") and path.endswith("/keep"):
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(length)) if 0 < length <= MAX_BODY else {}
+                return self.send_json(keep_run(unquote(path.split("/")[-2]), body))
+            except (ValueError, TypeError) as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
         if not path.startswith(("/api/sets/", "/api/motion-types/")):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
@@ -1015,6 +1047,13 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         path = self.path.split("?", 1)[0]
+        if path == "/api/check-kept":
+            return self.send_json({"removed": check_all.unkeep_all()})
+        if path.startswith("/api/check-runs/") and path.endswith("/keep"):
+            try:
+                return self.send_json(keep_run(unquote(path.split("/")[-2]), None, keep=False))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
         if not path.startswith("/api/sets/"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         try:
