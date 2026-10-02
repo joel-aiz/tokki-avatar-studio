@@ -79,7 +79,12 @@
     확신(`fp`) 구간별로 얼굴이 맞아 보인 비율: 0.4 미만 27%, 0.4~0.5 30%, 0.5~0.6 49%, 0.6~0.8 56%, 0.8 이상 80%(문장의 절반).
     0.5 미만(문장의 17%)을 약하게 입히는 기준(`FACE_MIN_P`)과 0.8 이상에만 모션 그대로를 쓰는 기준(`WHOLE_MIN_P`)이 이 표에서 나왔다.
   - **v5**(`models/qwen-acting-v5-Q4_K_M.gguf`, 저장소에 Git LFS로 들어 있다: 받은 뒤 `git lfs pull`. 스튜디오 `--v2`의 기본.
-    새로 만든 모델은 `build/models/`에 나오고, 올릴 것만 `models/`로 옮긴다): 같은 v4 형식에 표정 단호·체념, 의도 부탁, 누름(`,hold`)을
+    새로 만든 모델은 `build/models/`에 나오고, 올릴 것만 `models/`로 옮긴다.
+    받은 파일이 몇 줄짜리 글(포인터)이면 아직 모델이 아니다: `git lfs install` 뒤 `git lfs pull`.
+    `git lfs pull`이 다른 서버로 가거나 인증 오류가 나면 `git lfs env`의 `Endpoint`를 본다. 전역 git 설정에 다른 LFS 서버
+    (`lfs.url`)가 잡혀 있으면 모든 저장소의 LFS가 그 서버로 간다(저장소의 `.lfsconfig`보다 전역 설정이 우선이라 저장소에서 막을 수 없다).
+    전역 값을 지우거나(`git config --global --unset lfs.url`), 이 저장소에서만 원격을 쓰게 한다
+    (`git config --local lfs.url "git@github.com:november-code/avatar_rigging.git"`)): 같은 v4 형식에 표정 단호·체념, 의도 부탁, 누름(`,hold`)을
     더하고, 라벨을 표정·의도 형식으로 다시 붙여 학습했다(`training/data/dialogues_relabel` 10,734문장 + 영어·일본어 대화
     `training/data/dialogues_lang` 각 180개, 2 epoch 3시간 40분). 평가도 새 기준으로 다시 붙인 세트로 한다
     (`eval.py --evals training/data/eval_v4 --relabels training/data/eval_v4_relabel`: 한국어 5개 세트와 `en`, `ja`).
