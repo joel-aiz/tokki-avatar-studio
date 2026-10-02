@@ -35,7 +35,7 @@ def run_server(store, extra_env=None):
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/api/manifest", timeout=1)
             break
-        except (urllib.error.URLError, ConnectionError):
+        except (urllib.error.URLError, ConnectionError, TimeoutError):  # (a busy machine: the first manifest takes over 1 s)
             if time.time() > deadline or proc.poll() is not None:
                 proc.terminate()
                 raise RuntimeError("studio_server.py did not come up in time")
@@ -121,9 +121,10 @@ def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
     assert all("%" in b[2] for b in shown["beats"])
     assert shown["need"]["start"] and not shown["ready"]["start"], (shown["need"], shown["ready"])
     assert shown["running"] == {"text": "중지", "stop": True} and shown["stopped"] == {"text": "시작", "stop": False}
-    box = shown["nowBox"]  # the line being acted is under the character's feet in the preview, with how it is acted
+    # the sentence being acted is under the character's feet in the preview: one of the list's, and nothing else
+    box = shown["nowBox"]
     assert not box["hidden"] and box["inPreview"] and (box["said"] + box["come"]).strip()
-    assert box["acted"].startswith("연기 · ①") and "\n레시피 · ①" in box["acted"], box
+    assert not box["acted"] and box["text"].strip() in [b[1].strip() for b in shown["beats"]], box
     assert not box["oldCaption"] and box["listFirst"] == "acting-check"  # the list alone: nothing above it but the check
 
 

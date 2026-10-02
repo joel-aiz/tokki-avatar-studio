@@ -216,12 +216,11 @@
   /* the line being said, in a box under the speaker's feet (the 채팅: moved into the speaking avatar's .chat-av;
      the 액팅: over the preview, in .frame-holder) */
   .chat-now { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 1000; padding: 6px 10px; border-radius: 8px;
-              background: rgba(255, 255, 255, .92); color: #222; font-size: 13px; line-height: 1.45; text-align: center;
+              background: rgba(255, 255, 255, .92); color: #222; font-size: 17px; line-height: 1.45; text-align: center;
               box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
   .chat-now[hidden] { display: none; }
   .chat-now .said { font-weight: 600; }
   .chat-now .come { color: #888; }
-  .chat-now .acted { font-size: 11px; color: #777; margin-top: 2px; white-space: pre-line; }
   .chat-log { list-style: none; margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 8px;
               flex: 1; min-height: 0; overflow-y: auto; }
   .chat-log:empty::before { content: "아래에서 메시지를 보내면 두 아바타가 말하고 듣습니다."; color: var(--muted); font-size: 13px; }
@@ -415,7 +414,7 @@
     <div class="current" id="current"></div>
     <div class="frame-holder">
       <div class="frame" id="frame"></div>
-      <div class="chat-now" id="acting-now" hidden><span class="said"></span><span class="come"></span><div class="acted"></div></div>
+      <div class="chat-now" id="acting-now" hidden><span class="said"></span><span class="come"></span></div>
     </div>
     <div class="player-wrap" id="player" hidden>
       <div class="player">
@@ -599,7 +598,7 @@
             </figure>
             <figure>
               <div class="chat-av" id="chat-av-me"><div class="frame" id="chat-frame-me"></div><figcaption>나</figcaption>
-                <div class="chat-now" id="chat-now" hidden><span class="said"></span><span class="come"></span><div class="acted"></div></div></div>
+                <div class="chat-now" id="chat-now" hidden><span class="said"></span><span class="come"></span></div></div>
               <select id="chat-me" aria-label="내 아바타"></select>
             </figure>
           </div>
@@ -2593,8 +2592,8 @@
       if (own.length !== acted.length) return;  // (a line acted in short: its sentences are not the list's)
       own.forEach((b, k) => {
         const said = line.label?.beats?.find((x) => x.n === k + 1);
-        detail.set(b, [said && `모델 · ${modelBeat(said, words)}`, acted[k].face && `레시피 · ${recipeText(acted[k], words)}`]
-          .filter(Boolean).join(" → "));
+        detail.set(b, [said && `모델 · ${modelBeat(said, words)}`, acted[k].face && `레시피 · ${recipeText(acted[k], words)}`,
+                       actedRow({ acted: [acted[k]] }, words).replace("①", "")].filter(Boolean).join(" → "));
       });
     });
     $("acting-beats").dataset.kind = "beats";
@@ -2625,8 +2624,9 @@
     });
   }
   // the line being said at t, in the box under the character's feet: what has come in (a streamed answer arrives a
-  // few characters at a time) and, in bold, what has been said of it (the beats of that line up to t); under it,
-  // how the line is acted
+  // few characters at a time) and, in bold, what has been said of it. One sentence at a time, the list's one being
+  // acted (the line's beat last begun by t): a line of several sentences ran on in the box, and how it is acted is
+  // the list's to say, not the box's
   const actingWords = () => ({ emotions: acting.emotions || {}, gestures: acting.gestures || {}, marks: acting.marks || {},
                                acts: acting.acts || {}, cues: {} });
   function showCaption(t) {
@@ -2637,21 +2637,22 @@
     if (!line) return;
     const next = lines[lines.indexOf(line) + 1];
     const arrived = line.cps ? Math.min(line.text.length, Math.floor((t - line.t0) * line.cps)) : line.text.length;
-    let said = 0;
+    let said = 0, from = 0, to = line.text.length;  // (the sentence shown: line.text[from:to])
     const own = acting.beats.filter((b) => b.start >= line.t0 - 1e-6 && (!next || b.start < next.t0));
     let at = 0;
-    for (const b of own) {
+    for (const [k, b] of own.entries()) {
       const i = line.text.indexOf(b.text, at);
-      if (i < 0 || t < b.start) break;
+      if (i < 0 || (t < b.start && k > 0)) break;
+      [from, to] = [i, i + b.text.length];
+      if (t < b.start) { said = i; break; }  // (before the first is said: it is the one to come)
       const share = Math.min(1, (t - b.start) / Math.max(0.01, b.end - b.start));
       said = i + Math.round(b.text.length * share);
-      at = i + b.text.length;
+      at = to;
     }
-    said = Math.min(said, arrived);
-    box.querySelector(".said").textContent = line.text.slice(0, said);
-    box.querySelector(".come").textContent = line.text.slice(said, arrived);
-    box.querySelector(".acted").textContent = [actedRow(line, actingWords()), recipeRow(line, actingWords())].filter(Boolean).join("\n");
-    window.studioCaption = { t, said, arrived, length: line.text.length };  // tests/viewer_acting.js
+    said = Math.max(from, Math.min(said, arrived));
+    box.querySelector(".said").textContent = line.text.slice(from, said).trimStart();
+    box.querySelector(".come").textContent = line.text.slice(said, Math.max(said, Math.min(arrived, to)));
+    window.studioCaption = { t, said: Math.min(said, arrived), arrived, length: line.text.length };  // tests/viewer_acting.js
   }
 
   function playActing() {
@@ -3297,8 +3298,8 @@
   let chatWords = { emotions: {}, cues: {}, gestures: {} };  // (api/chat: the actor's names in Korean)
   const circled = (n) => "①②③④⑤⑥⑦⑧"[n - 1] || `${n}.`;
   const feelName = (e) => chatWords.emotions[e] || e;
-  // how a line is acted, sentence by sentence (after the budget; words: {emotions, gestures}, the actor's names in Korean);
-  // the 채팅's label and the 액팅's box under the character's feet
+  // how a line is acted, sentence by sentence (after the budget; words: {emotions, gestures}, the actor's names in Korean):
+  // the 채팅's label
   function actedRow(l, words) {
     if (!l.acted || !l.acted.length) return "";
     const feel = (e) => words.emotions[e] || e;
@@ -3365,13 +3366,12 @@
       chatLabel(l).map((row) => `<span class="label">${esc(row)}</span>`).join("") + `</li>`).join("");
     $("chat-log").scrollTop = $("chat-log").scrollHeight;
   }
-  function showChatNow(l, n) {  // who says it, what of it is said, and how it is acted
+  function showChatNow(l, n) {  // who says it and what of it is said (how it is acted: under its bubble)
     const box = $("chat-now"), av = $(`chat-av-${l.who}`);
     if (box.parentElement !== av) av.appendChild(box);  // under the speaker's feet
     box.hidden = false;
     box.querySelector(".said").textContent = l.text.slice(0, n);
     box.querySelector(".come").textContent = l.text.slice(n);
-    box.querySelector(".acted").textContent = chatLabel(l).find((row) => row.startsWith("연기")) || "";
   }
   // the bubbles at t: each line's characters said by then in full color (line.chars: [[n, s]])
   function showChatAt(t) {
