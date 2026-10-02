@@ -158,6 +158,10 @@
   .status-chips span { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--chip); }
   .status-chips span::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
                                background: currentColor; vertical-align: middle; margin: -2px 6px 0 0; }  /* .st-*: its color */
+  /* the motion shown, as a player takes it (motionPerf): its layers, size and frames, each in a bordered chip */
+  .status-chips.perf { margin: 8px 0 0; }
+  .status-chips.perf:empty { display: none; }
+  .status-chips.perf span { background: none; border: 1px solid var(--line); }
   .st-ok::before { color: var(--free); } .st-partial::before { color: var(--event); }
   .st-missing::before { color: var(--muted); } .st-error::before { color: var(--danger); }
   .warn { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
@@ -436,6 +440,7 @@
         <label class="loop"><input type="checkbox" id="loop" checked> 반복</label>
       </div>
     </div>
+    <div class="status-chips perf" id="motion-perf" hidden></div>
     <div class="toolbar" id="toolbar">
       <button id="btn-random" type="button">랜덤</button>
       <button id="btn-default" type="button">기본값</button>
@@ -1499,8 +1504,10 @@
     const mt = manifest?.motionTypes || {};
     if (!item || !findItem("spitem", item)) {  // an animal suit worn as the outfit ("suit": its arms stay put)
       const suit = selectedItemId("setup", sel);
-      return suit && (mt.suits || []).includes(suit) ? { type: "suit", item: suit, assigned: true }
-        : { type: "human", item: null, assigned: false };
+      if (suit && (mt.suits || []).includes(suit)) return { type: "suit", item: suit, assigned: true };
+      // an outfit drawn with too many points to move with the legs ("legfix": the legs stay still)
+      const heavy = (mt.legFixed || []).map((k) => k.split("/")).find(([s, i]) => selectedItemId(s, sel) === i);
+      return heavy ? { type: "legfix", item: heavy[1], assigned: true } : { type: "human", item: null, assigned: false };
     }
     const t = mt.assigned?.[item];
     return t && t !== "human" && mt.types?.[t] ? { type: t, item, assigned: true }
@@ -1693,9 +1700,15 @@
       chip.dataset.type = type; chip.disabled = true;
       return nav.replaceChildren(label, chip);
     }
+    if (type === "legfix") {  // found by the item's points (regions.HEAVY_POINTS): shown, not picked here
+      nav.title = `${item} · 꼭짓점이 너무 많은 옷이라 다리는 움직이지 않습니다(모션 용량이 수십 배로 커집니다)`;
+      const chip = button(types[type] || type, true, () => {});
+      chip.dataset.type = type; chip.disabled = true;
+      return nav.replaceChildren(label, chip);
+    }
     nav.title = `${item}` + (assigned ? "" : ` · 미지정: ${types[type] || type}(으)로 동작`) +
       " · 몸이 다른 스페셜 아이템은 이 타입의 모션으로 움직입니다";
-    nav.replaceChildren(label, ...Object.entries(types).filter(([t]) => t !== "human" && t !== "suit").map(([t, text]) => {
+    nav.replaceChildren(label, ...Object.entries(types).filter(([t]) => !["human", "suit", "legfix"].includes(t)).map(([t, text]) => {
       const b = button(text, t === type, () => pickMotionType(item, t));
       b.dataset.type = t;
       return b;
@@ -1801,7 +1814,9 @@
       card.appendChild(wrap);
       markSequence(card);
       const mt = motionTypeOf(sel).type;
-      const version = mt !== "human" && DEDICATED_VERSIONS.has(name)
+      // (legfix: only the motions that turn a leg differ from the person's)
+      const differs = mt === "legfix" ? info.variants?.[mt] !== info.motionHash : DEDICATED_VERSIONS.has(name);
+      const version = mt !== "human" && differs
         ? ` · ${esc(manifest.motionTypes?.types?.[mt] || mt)} 버전` : "";
       card.insertAdjacentHTML("beforeend", `<div class="name">${esc(motionLabel(name))}</div>` +
         `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초${version}</div>`);
@@ -1921,7 +1936,41 @@
   }
 
   let playerToken = 0;
+  // what the motion costs a player (a phone): the Lottie's layers, its size, its frames, the points drawn and the paths
+  // whose shape is keyed. A dot turns orange, then red, past PERF_LIMITS (to tune: the middle motion is 0.2 MB, 33
+  // layers; a knit skirt of 15,000 points flaring with the legs was 18 MB)
+  const PERF_LIMITS = { bytes: [1e6, 3e6], layers: [80, 150], points: [3000, 10000], keys: [1500, 5000] };
+  function motionPerf(data) {
+    let points = 0, moving = 0, keys = 0;
+    const walk = (o) => {
+      if (Array.isArray(o)) return o.forEach(walk);
+      if (!o || typeof o !== "object") return;
+      if (o.ty === "sh" && o.ks) {
+        if (o.ks.a === 1) { moving++; keys += o.ks.k.length; points += o.ks.k[0]?.s?.[0]?.v?.length || 0; }
+        else points += o.ks.k?.v?.length || 0;
+      }
+      Object.values(o).forEach(walk);
+    };
+    walk(data.layers);
+    return { bytes: new Blob([JSON.stringify(data)]).size, layers: data.layers.length,
+             bones: data.layers.filter((l) => l.ty === 3).length, frames: data.op, fps: data.fr, points, moving, keys };
+  }
+  function renderMotionPerf(data) {
+    if (!data) return $("motion-perf").replaceChildren();
+    const p = motionPerf(data), level = (k) => (p[k] >= PERF_LIMITS[k][1] ? "st-error" : p[k] >= PERF_LIMITS[k][0] ? "st-partial" : "st-ok");
+    const size = p.bytes >= 1e6 ? `${(p.bytes / 1e6).toFixed(1)}MB` : `${Math.round(p.bytes / 1e3)}KB`;
+    const mt = motionTypeOf(rigCtx.sel || selection).type;
+    const chips = [
+      [level("bytes"), `용량 ${size}`, "합쳐진 Lottie JSON의 크기(압축 전)"],
+      [level("layers"), `레이어 ${p.layers}`, `그림 ${p.layers - p.bones}개 + 뼈 ${p.bones}개`],
+      ["st-ok", `프레임 ${p.frames} · ${(p.frames / p.fps).toFixed(1)}초`, `${p.fps}fps`],
+      [level("points"), `꼭짓점 ${p.points.toLocaleString()}`, "매 프레임 그리는 패스의 꼭짓점 수"],
+      [level("keys"), `움직이는 패스 ${p.moving} · 키 ${p.keys.toLocaleString()}`, "모양이 프레임마다 바뀌는 패스와 그 키프레임 수(용량의 대부분)"],
+      ...(mt !== "human" ? [["st-missing", manifest.motionTypes?.types?.[mt] || mt, "이 조합의 모션 타입"]] : [])];
+    $("motion-perf").innerHTML = chips.map(([cls, text, title]) => `<span class="${cls}" title="${esc(title)}">${esc(text)}</span>`).join("");
+  }
   async function playRig(sel, playable) {
+    renderMotionPerf(null);
     const token = ++playerToken;
     const frame = $("frame");
     frame._active = 0;
@@ -1939,6 +1988,7 @@
     frame.style.background = background || "#fff";
     if (!data) { frame.innerHTML = `<p class="empty" style="padding:16px">생성된 모션이 없습니다</p>`; return; }
     if (missing.length) toast(`조각이 없는 아이템 ${missing.length}개는 빠졌습니다`);
+    renderMotionPerf(data);
     const holder = document.createElement("div");
     holder.className = "layer";
     frame.appendChild(holder);
@@ -2793,16 +2843,20 @@
   // a skirt (the package's legLimits)
   function rigLegRange(s) {
     const o = rigOpts.legs, lim = rigEngine?.pkg.legLimits || {};
+    if (rigLegsFixed()) return { thigh: [0, 0], shin: [0, 0], limited: null };
     let [lo, hi] = o.hip[s];
     const out = lim.hipOut ?? Infinity, inn = lim.hipIn ?? Infinity, knee = Math.min(o.knee[s][1], lim.knee ?? Infinity);
     if (s === "L") { lo = Math.max(lo, -inn); hi = Math.min(hi, out); } else { lo = Math.max(lo, -out); hi = Math.min(hi, inn); }
     return { thigh: [lo, hi], shin: [-knee, knee], limited: Object.keys(lim).length ? lim : null };
   }
   // an avatar whose arms no motion turns (a special item, an animal suit: the package's motionType)
-  const rigArmsFixed = () => !!rigEngine && (rigEngine.pkg.motionType || "human") !== "human";
+  const rigArmsFixed = () => !!rigEngine && !["human", "legfix"].includes(rigEngine.pkg.motionType || "human");
+  // one whose legs no motion turns (an outfit of too many points: "legfix")
+  const rigLegsFixed = () => !!rigEngine && rigEngine.pkg.motionType === "legfix";
   function rigClampLegs() {
     if (!rigOpts) return;
     if (rigArmsFixed()) rigState.arms = { L: [0, 0], R: [0, 0] };
+    if (rigLegsFixed()) rigState.legs = { L: [0, 0], R: [0, 0] };
     for (const s of ["L", "R"]) {
       const r = rigLegRange(s);
       rigState.legs[s] = [Math.max(r.thigh[0], Math.min(r.thigh[1], rigState.legs[s][0])),
@@ -3022,7 +3076,8 @@
         const side = (s, name) => {
           const r = rigLegRange(s);
           const hipLabel = s === "L" ? "엉덩이 (− 모으기 · + 벌리기)" : "엉덩이 (− 벌리기 · + 모으기)";
-          const none = (range) => (range[0] === 0 && range[1] === 0 ? "이 옷에서는 다리가 옷 밖으로 나와 막혀 있어요" : "");
+          const none = (range) => (range[0] !== 0 || range[1] !== 0 ? "" : rigLegsFixed()
+            ? "꼭짓점이 너무 많은 옷이라 다리를 움직이지 않아요" : "이 옷에서는 다리가 옷 밖으로 나와 막혀 있어요");
           return `<div><h4>${name}</h4>
             ${rigSlider(`leg_${s}_thigh`, hipLabel, { lo: r.thigh[0], hi: r.thigh[1], step: 1, value: rigState.legs[s][0], fmt: (v) => `${v}°`, blocked: none(r.thigh) })}
             ${rigSlider(`leg_${s}_shin`, "무릎", { lo: r.shin[0], hi: r.shin[1], step: 1, value: rigState.legs[s][1], fmt: (v) => `${v}°`, blocked: none(r.shin) })}</div>`;
@@ -3077,6 +3132,7 @@
     for (const g of rigOpts?.exclusive?.effects || [])
       limits.push(`<b>${g.map((k) => esc(rigOpts.effects[k])).join("·")}</b>은 같은 자리에 그려져 하나만 켤 수 있어요.`);
     limits.push("<b>어깨</b>는 고정이에요(팔꿈치·엉덩이·무릎만 굽힘).");
+    if (rigLegsFixed()) limits.push("꼭짓점이 너무 많은 옷이라 <b>다리</b>는 움직이지 않아요.");
     if (rigArmsFixed()) limits.push("팔이 몸판에 붙어 그려진 옷(동물 옷·스페셜 아이템)이라 <b>팔</b>은 움직이지 않아요.");
     const leg = rigEngine?.pkg.legLimits;
     if (leg) limits.push(`치마·코트 밖으로 다리가 나오지 않게 <b>다리</b>는 벌리기 ${leg.hipOut}°, 모으기 ${leg.hipIn}°, 무릎 ${leg.knee}°까지만 돼요.`);
@@ -3682,6 +3738,7 @@
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("player").hidden = mode !== "motion" && mode !== "acting" && mode !== "rig";
+    $("motion-perf").hidden = mode !== "motion";
     $("toolbar").hidden = mode === "motion" || mode === "acting" || mode === "rig" || mode === "chat";  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it

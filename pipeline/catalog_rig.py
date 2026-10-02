@@ -66,7 +66,7 @@ RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged"
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)
 BAKE_STEP = 2
-FORMAT = 50  # 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart; 23: the copy's forearm drawn over its upper arm; 24: the copies under hats and glasses, forearms over all upper arms, covers kept at rest; long gloves, sleeve bands and underlays cut anew; 25: a held item's copy over the rest-only pieces; 26: what the hand holds goes while the hands gesture; 27: spitem003 cut into a body and paws and legs of its own (special_limbs); 28: its paws cut along the drawn side, turning round the middle of their root; 29-30: (a straight sleeve, dropped); 31: back to 28; 32: what is on the face rides a features bone, the nose, the ears and the back hair bones of their own (a turning head); 33: a back item bends as a tail only when it is one (tailsway), the rest one piece on root; 34: faces get the big sweat drop of sorry (sorry_drop); 35: the ear drawn into the face outline is a part of its own (earR), no ear morphs; 36: faces get the heart of thanks over the hand (thanks_heart); 37: faces get the wink's star (wink_star) and the heartbeat rings on the chest (beat_a, beat_b); 38: one soft heartbeat glow for the rings (heartbeat); 39: the glow a heart, bigger; 40: clearer; 41: what the hand holds over the arm's copies (no flicker as it fades); 42: faces get the heart of thanks where the heart beats too (thanks_heart_chest: a special item's); 43: faces get a straight-lidded look (lids "flat", no arch) and a straight mouth (mouth "flat"), and a thought bubble with "..." (thought, thought_dot1-3), for unamused; 44: faces get the light bulb of realize (bulb, bulb_rays); 45: faces get three twinkles by the head (twinkle_a-c: the 리깅 tab's 반짝반짝); 46: outfits get a web between each sleeve and the torso and a lining down a sleeve narrower than the arm (splitting._webs), the seams eased (regions._eased); 47: a thread along an arm's seam goes to the side it belongs to (splitting._threads); 48: copies of the screen-left arm drawn in front too, under the right's (auto_rig.arm_front_copies side "L"); the line between the legs whole with the right leg (splitting.DIVIDER_LEG); an animal suit and the body under it made with the suit's version of each motion, its arms still (TYPE_FRAGMENTS); 49: what the screen-left hand alone holds goes while that arm moves (held_L), and an item's entry names the tracks of what a hand holds ("held": is_live); 50: a box carried in both arms is one piece on root, gone while an arm or a leg moves (auto_rig.held_whole, held_all)
+FORMAT = 51  # 51: an outfit of too many points stays as drawn and keeps the legs still (legfix), the body and the limbs' items keep legfix fragments; 5: outfits cut at their arm / leg / torso borders, leg bones; 6: skirts flare with the legs; 7: a line across both legs is cut between them, not a skirt; 8: faces get lower lids (a smiling eye); 9: faces get confetti (celebrate); 10: drawn teeth ride the mouth bone; 11: (muscle lines, dropped); 12: faces without brows get cartoon brows; 13: 인상 1's are the muscle over the eye; 14: soft, skin-colored; 15: 인상 1 shows them on its lids; 16: soft dark circles, no one-eyed brow look; 17: 인상 4 shows them on its lids; 18: 인상 3 too, worried dots slant; 19: copies of the right arm drawn in front (think); 20: the torso keeps the right shoulder under the arm; 21: the arm copies carry the hand's items and the outfit over the skin arm; 22: the arm in front is outlined, a sleeveless edge copied apart; 23: the copy's forearm drawn over its upper arm; 24: the copies under hats and glasses, forearms over all upper arms, covers kept at rest; long gloves, sleeve bands and underlays cut anew; 25: a held item's copy over the rest-only pieces; 26: what the hand holds goes while the hands gesture; 27: spitem003 cut into a body and paws and legs of its own (special_limbs); 28: its paws cut along the drawn side, turning round the middle of their root; 29-30: (a straight sleeve, dropped); 31: back to 28; 32: what is on the face rides a features bone, the nose, the ears and the back hair bones of their own (a turning head); 33: a back item bends as a tail only when it is one (tailsway), the rest one piece on root; 34: faces get the big sweat drop of sorry (sorry_drop); 35: the ear drawn into the face outline is a part of its own (earR), no ear morphs; 36: faces get the heart of thanks over the hand (thanks_heart); 37: faces get the wink's star (wink_star) and the heartbeat rings on the chest (beat_a, beat_b); 38: one soft heartbeat glow for the rings (heartbeat); 39: the glow a heart, bigger; 40: clearer; 41: what the hand holds over the arm's copies (no flicker as it fades); 42: faces get the heart of thanks where the heart beats too (thanks_heart_chest: a special item's); 43: faces get a straight-lidded look (lids "flat", no arch) and a straight mouth (mouth "flat"), and a thought bubble with "..." (thought, thought_dot1-3), for unamused; 44: faces get the light bulb of realize (bulb, bulb_rays); 45: faces get three twinkles by the head (twinkle_a-c: the 리깅 tab's 반짝반짝); 46: outfits get a web between each sleeve and the torso and a lining down a sleeve narrower than the arm (splitting._webs), the seams eased (regions._eased); 47: a thread along an arm's seam goes to the side it belongs to (splitting._threads); 48: copies of the screen-left arm drawn in front too, under the right's (auto_rig.arm_front_copies side "L"); the line between the legs whole with the right leg (splitting.DIVIDER_LEG); an animal suit and the body under it made with the suit's version of each motion, its arms still (TYPE_FRAGMENTS); 49: what the screen-left hand alone holds goes while that arm moves (held_L), and an item's entry names the tracks of what a hand holds ("held": is_live); 50: a box carried in both arms is one piece on root, gone while an arm or a leg moves (auto_rig.held_whole, held_all)
 FACE_SLOT, SAMPLE_FACE = "faceexpression", "faceexpression001-01"
 # faces the effects are fitted to (인상 1-4): a face with lids and brows drawn in (002, 004) moves them too;
 # a face drawn with pupils only (003) gets its effects around eyes that are not drawn
@@ -161,8 +161,14 @@ def fragment_path(slot, item, motion):
 # The body keeps a second fragment of each motion, made with the suit's version (<motion>@suit.json), which a
 # combination wearing a suit takes (compose, the viewer's composeMotion); the manifest says whether it has layers of
 # its own there (motions[name]["types"]["suit"])
-SUIT = motion_types.SUIT
-TYPE_FRAGMENTS = {("base", "-"): (SUIT,)}
+# Under an outfit whose legs stay still (motion_types.LEGFIX) the legs are baked in the same way: the body and every
+# item of the limbs' slots keep a second fragment (<motion>@legfix.json) of the motions that turn a leg.
+SUIT, LEGFIX = motion_types.SUIT, motion_types.LEGFIX
+
+
+def type_fragments(slot, item=None):
+    """The motion types the item keeps fragments of its own for."""
+    return (SUIT, LEGFIX) if slot == "base" else (LEGFIX,) if slot in LIMB_SLOTS else ()
 
 
 def type_fragment(entry, src, motion_name, motion_type):
@@ -170,9 +176,18 @@ def type_fragment(entry, src, motion_name, motion_type):
     own version when the store has one (TYPE_FRAGMENTS), else the motion's."""
     done = entry["motions"][motion_name]
     types = done.get("types") or {}
-    if motion_type in TYPE_FRAGMENTS.get(tuple(src), ()) and motion_type in types:
+    if motion_type in type_fragments(*src) and motion_type in types:
         return f"{motion_name}@{motion_type}", types[motion_type]
     return motion_name, done["own"]
+
+
+def _same_fragment(slot, item, name, other):
+    """Are two of the item's fragments the same but for their names (both missing: the same)?"""
+    a, b = fragment_path(slot, item, name), fragment_path(slot, item, other)
+    if not a.exists() or not b.exists():
+        return a.exists() == b.exists()
+    layers = lambda path: {k: v for k, v in json.loads(path.read_text()).items() if k != "meta"}  # noqa: E731
+    return layers(a) == layers(b)
 
 
 def write_json(path, data):
@@ -400,8 +415,15 @@ def rig_item(catalog, slot, item, need_static, motions, head_box):
         return bool(names)
     for motion in motions:
         own[motion.name] = bake(motion_types.variant(motion, SUIT) if suit else motion, motion.name)
-        for t in TYPE_FRAGMENTS.get((slot, item), ()):
-            types.setdefault(motion.name, {})[t] = bake(motion_types.variant(motion, t), f"{motion.name}@{t}")
+        for t in type_fragments(slot, item):
+            if t == LEGFIX and not motion_types.turns_legs(motion):
+                continue  # (no leg turned: the motion's own fragment is its legfix one)
+            has = bake(motion_types.variant(motion, t), f"{motion.name}@{t}")
+            if t == LEGFIX and has == own[motion.name] and _same_fragment(slot, item, motion.name, f"{motion.name}@{t}"):
+                # (an item no leg moves, a top: its own fragment serves, not kept twice)
+                fragment_path(slot, item, f"{motion.name}@{t}").unlink(missing_ok=True)
+                continue
+            types.setdefault(motion.name, {})[t] = has
     held = sorted({rig.opacity_alias.get(n) for n in owned} & set(HELD_TRACKS))  # (what a hand holds: is_live)
     return notes, roles, covers, own, types, held
 
@@ -523,7 +545,7 @@ def delete(items, motion_names, progress=None, catalog=None):
             if path.exists():
                 path.unlink()
                 removed += 1
-            for t in TYPE_FRAGMENTS.get((slot, item), ()):  # (its versions for the motion types, with it)
+            for t in type_fragments(slot, item):  # (its versions for the motion types, with it)
                 if fragment_path(slot, item, f"{name}@{t}").exists():
                     fragment_path(slot, item, f"{name}@{t}").unlink()
         key = f"{slot}/{item}"

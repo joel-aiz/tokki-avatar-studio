@@ -191,8 +191,10 @@ def check(slot, item):
     if slot not in regions.NO_ARMS and item not in motion_types.suits():
         arm = arm_strays(rig, canvas, names, labels, motions)
         numbers["drag"] = arm[4]
+    # (an outfit of too many points, motion_types LEGFIX: the legs under it stay still)
+    heavy = motion_types.leg_fixed(CATALOG, slot, item)
     poke = legs_poking(rig, canvas, names, motions, spread)
-    numbers["poke"] = int(poke.sum())
+    numbers["poke"] = 0 if heavy else int(poke.sum())
     over = {k: v for k, v in numbers.items() if v >= LIMITS[k]}
     row = {"slot": slot, "item": item, "legs": legs, "numbers": numbers,
            "over": over, "score": sum(v / LIMITS[k] for k, v in over.items())}

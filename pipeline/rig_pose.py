@@ -193,7 +193,8 @@ def pose_motion(req, arm_geometry=None, motion_type="human"):
         clips[name] = [m, a, b, parts, morphed, hidden, "effect", name]
     gesture = None
     if req["gesture"]:
-        name = req["gesture"] if motion_type == "human" else ARMLESS_GESTURE.get(req["gesture"], req["gesture"])
+        armed = motion_type in ("human", "legfix")  # (legfix: the legs stay still, the arms move)
+        name = req["gesture"] if armed else ARMLESS_GESTURE.get(req["gesture"], req["gesture"])
         gesture = motion_defs.__dict__[name]()
     size = req.get("gesture_size", 1.0)
     if req["mode"] == "hold":

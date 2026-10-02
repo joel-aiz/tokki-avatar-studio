@@ -230,7 +230,9 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
             regions.own_gaps(body_gaps, mask & ~splitting.line_mask([parts[n] for n in names], mask.shape), geo)
         arm_polys = None if slot in regions.NO_ARMS else \
             regions.arm_polygons(geo, gaps, None if slot == "base" else mask)
-        legs = slot == "base" or regions.has_legs(slot, subs, mask, geo)
+        # drawn with too many points to move with the legs (regions.HEAVY_POINTS): all of it on the torso, as drawn
+        fixed = slot in regions.HEAVY_SLOTS and sum(len(s) for s in subs) > regions.HEAVY_POINTS
+        legs = slot == "base" or (not fixed and regions.has_legs(slot, subs, mask, geo))
         dividers = splitting.leg_dividers([parts[n] for n in names], geo) if legs else []
         gloves = regions.glove_zones(geo, mask) if arm_polys and slot != "base" else None
         labels = regions.region_map(mask.shape, geo, arm_polys, legs)
@@ -240,7 +242,8 @@ def region_skins(parts, masks, body_mask, geo, out_dir):
         for n in names:
             out = Path(out_dir) / "regions" / f"{n}.svg"
             splitting.split_svg(parts[n], geo, arm_polys, legs, out, dividers,
-                                skirts=slot not in regions.ALWAYS_LEGS, gloves=gloves, webs=slot != "base")
+                                skirts=slot not in regions.ALWAYS_LEGS, gloves=gloves, webs=slot != "base",
+                                flare=not fixed)
             parts[n]["svg"] = str(out.relative_to(ROOT)) if out.is_relative_to(ROOT) else str(out)
             skins[n] = skin
         if slot == "base":

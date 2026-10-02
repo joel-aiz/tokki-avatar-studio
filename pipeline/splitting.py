@@ -514,12 +514,13 @@ def _without(regions_by_label, gloves):
             for label, r in regions_by_label.items()}
 
 
-def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gloves=None, webs=False):
+def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gloves=None, webs=False, flare=True):
     """Write the part's SVG cut into region pieces to out_path; returns the number of paths cut.
     webs: add a web between each sleeve and the torso (_webs: an outfit's, not the body's).
     dividers: leg_dividers of the item's parts: a path running across the legs with none drawn over
     it (a skirt, a coat) is not cut at the legs (across_legs). skirts=False: the item has none (shoes,
-    socks: one per leg, though a pair may touch at the leg split). gloves: regions.glove_zones (_gloved)."""
+    socks: one per leg, though a pair may touch at the leg split). gloves: regions.glove_zones (_gloved).
+    flare=False: a skirt stays on the torso, not flaring with the legs (regions.HEAVY_POINTS)."""
     gloves = {label: _polygon(poly) for label, poly in (gloves or {}).items()}
     variants = {}
     for with_legs in ({legs, False}):
@@ -595,7 +596,7 @@ def split_svg(part, geo, arm_polys, legs, out_path, dividers=(), skirts=True, gl
                        for p in (seg.start, seg.end)]
                 el.set("data-region", str(_majority(pts, exact)))
                 continue
-            if skirt:
+            if skirt and flare:
                 pieces = [(regions.SKIRT if label == regions.TORSO else label, p) for label, p in pieces]
             pieces = _underlay(pieces, line_pieces, over)
             opaque = float(el.get("fill-opacity", 1)) == 1 and float(el.get("opacity", 1)) == 1

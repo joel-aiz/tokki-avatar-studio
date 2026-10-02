@@ -104,9 +104,11 @@ def test_motion_type_api_validates_and_writes(tmp_path, monkeypatch):
     monkeypatch.setattr(motion_types, "MOTION_TYPES", path)
     info = studio_server.motion_types_info()
     assert info["types"] == {"human": "사람", "tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)",
-                             "suit": "동물 옷(팔 고정)"}
+                             "suit": "동물 옷(팔 고정)", "legfix": "꼭짓점 많은 옷(다리 고정)"}
+    assert info["legFixed"] == ["bottom/bottom012"]  # (found by its points: regions.HEAVY_POINTS)
     assert info["default"] == "tub" and "setup037" in info["suits"]  # (the animal suits: catalog/fixes.json)
     assert studio_server.save_motion_type("spitem001", {"type": "suit"})[0] == 400  # an outfit's type, not picked here
+    assert studio_server.save_motion_type("spitem001", {"type": "legfix"})[0] == 400
     assert studio_server.save_motion_type("spitem001", {"type": "cat"})[0] == 400  # the cat's own
     assert studio_server.save_motion_type("spitem003", {"type": "cat"})[0] == 200
     assert studio_server.save_motion_type("spitem003", {"type": "animal"})[0] == 200

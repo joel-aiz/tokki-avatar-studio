@@ -578,7 +578,8 @@ def chat(body):
 # ---------------------------------------------------------------- motion types (special items)
 def motion_types_info():
     return {"types": motion_types.TYPES, "default": motion_types.DEFAULT, "assigned": motion_types.load(),
-            "suits": sorted(motion_types.suits())}  # (outfits whose arms stay put: catalog/fixes.json)
+            "suits": sorted(motion_types.suits()),  # (outfits whose arms stay put: catalog/fixes.json)
+            "legFixed": motion_types.leg_fixed_items(Catalog())}  # (of too many points: the legs stay still)
 
 
 def save_motion_type(item, body, catalog=None):

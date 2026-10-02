@@ -15,6 +15,10 @@ person's joints: its motions are the person's motions in a version for its motio
           not, so its version has no arm tracks to bake at all: the suit's own fragments, and the body's under it
           (catalog_rig: <motion>@suit.json), are made with this version, and the arm's copies in front and the
           held items' fading are left out of it (ARM_SHOWN)
+  legfix  a person wearing an outfit drawn with too many points to move with the legs (regions.HEAVY_POINTS: a knit
+          skirt of 15,000, bottom012): the legs stay still, the rest as a person's. Found by counting the points
+          (leg_fixed), not assigned. The body and the items going with the legs keep a second fragment of the
+          motions that turn a leg, made with this version (catalog_rig: <motion>@legfix.json)
 
 A type version changes only bone tracks: the face (morphs), opacity and tints stay the
 person's, so every item's stored fragments serve every type and only the bone tracks differ
@@ -32,14 +36,18 @@ import os
 import re
 from pathlib import Path
 
+import regions
 from motions import EASE, hold, jitter, sway_steps
 from rig_model import LINEAR, BoneMotion, Track
 
 ROOT = Path(__file__).resolve().parent.parent
 MOTION_TYPES = Path(os.environ.get("AVATAR_MOTION_TYPES") or ROOT / "catalog" / "motion_types.json")
 SPITEM_SLOT = "spitem"
-TYPES = {"human": "사람", "tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)", "suit": "동물 옷(팔 고정)"}
+TYPES = {"human": "사람", "tub": "통형", "animal": "동물형", "cat": "고양이(spitem003 전용)", "suit": "동물 옷(팔 고정)",
+         "legfix": "꼭짓점 많은 옷(다리 고정)"}
 SUIT, SUIT_SLOT = "suit", "setup"  # an outfit's own type: the setup items of suits(), and only they
+LEGFIX = "legfix"  # an outfit's own type too: the items of leg_fixed(), found by their points
+OUTFIT_TYPES = (SUIT, LEGFIX)  # not a special item's: never assigned in the studio
 FIXES = ROOT / "catalog" / "fixes.json"
 
 
@@ -50,6 +58,41 @@ DEFAULT = "tub"
 ONLY = {"cat": "spitem003"}  # a type moving bones only that item has (auto_rig.special_limbs)
 ARM_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$")
 ARM_ONLY = re.compile(r"(upperarm|forearm)_[LR]$|prop\d*_[LR]$")  # (a suit's legs move)
+LEG_ONLY = re.compile(r"(thigh|shin)_[LR]$")  # (legfix: the arms move)
+_points = {}  # svg path -> (mtime, its points)
+
+
+def points(catalog, slot, item):
+    """How many points the item's drawings have (every path's vertices: what a piece that bends writes each key)."""
+    from svg_to_lottie import load_svg_paths
+    total = 0
+    for layer in catalog.item_layers(slot, item):
+        stamp = layer.svg.stat().st_mtime
+        if _points.get(layer.svg, (None,))[0] != stamp:
+            _points[layer.svg] = (stamp, sum(len(sub["points"]) for p in load_svg_paths(layer.svg) for sub in p["subpaths"]))
+        total += _points[layer.svg][1]
+    return total
+
+
+def leg_fixed(catalog, slot, item):
+    """Is the item drawn with too many points to move with the legs (regions.HEAVY_POINTS, HEAVY_SLOTS)?"""
+    return slot in regions.HEAVY_SLOTS and bool(catalog.item(slot, item)) and points(catalog, slot, item) > regions.HEAVY_POINTS
+
+
+def leg_fixed_items(catalog):
+    """["slot/item"] of every such item (the studio's list)."""
+    return sorted(f"{slot}/{i['id']}" for slot in regions.HEAVY_SLOTS if slot in catalog.slots
+                  for i in catalog.slots[slot]["items"] if leg_fixed(catalog, slot, i["id"]))
+
+
+def strip_legs(motion):
+    """The motion without its leg tracks, the arms as they are (LEGFIX)."""
+    return dataclasses.replace(motion, bones={n: b for n, b in motion.bones.items() if not LEG_ONLY.match(n)})
+
+
+def turns_legs(motion):
+    """Does the motion turn a leg (its legfix version differs)?"""
+    return any(LEG_ONLY.match(n) for n in motion.bones)
 
 
 def strip_arms(motion):
@@ -70,6 +113,8 @@ def stripped(motion, motion_type):
     A suit's: no arm tracks, and none of what an arm's moving shows or hides (its copies in front, what it holds)."""
     if motion_type == "human":
         return motion
+    if motion_type == LEGFIX:
+        return strip_legs(motion)
     if motion_type != SUIT:
         return strip_arms(motion)
     still = strip_arms_only(motion)
@@ -207,6 +252,8 @@ def variant(motion, motion_type):
         return motion
     if motion_type == "cat":
         return heart_on_chest(cat(motion))
+    if motion_type == LEGFIX:  # (the arms say what they say: no version of its own)
+        return strip_legs(motion)
     base = stripped(motion, motion_type)
     make = DEDICATED.get(motion.name)
     return heart_on_chest(make(base) if make else base)
@@ -239,8 +286,8 @@ def errors(config, catalog):
     for item, t in config.items():
         if not catalog.item(SPITEM_SLOT, item):
             msgs.append(f"{item!r} is not a special item")
-        elif t == SUIT:
-            msgs.append(f"{item}: {SUIT!r} is an outfit's motion type (catalog/fixes.json armsFixed)")
+        elif t in OUTFIT_TYPES:
+            msgs.append(f"{item}: {t!r} is an outfit's motion type (catalog/fixes.json armsFixed, regions.HEAVY_POINTS)")
         elif t not in TYPES or t == "human":
             msgs.append(f"{item}: {t!r} is not a special item's motion type ({choices})")
         elif ONLY.get(t, item) != item:
@@ -254,6 +301,12 @@ def type_of_selection(catalog, selection, config=None):
     config = load() if config is None else config
     if not item or not catalog.item(SPITEM_SLOT, item):
         suit = catalog.selected(SUIT_SLOT, selection)  # an animal suit worn as the outfit: its arms stay put
-        return (SUIT, suit, True) if suit and suit in suits() else ("human", None, False)
+        if suit and suit in suits():
+            return SUIT, suit, True
+        for slot in regions.HEAVY_SLOTS:  # an outfit of too many points: the legs stay still
+            heavy = catalog.selected(slot, selection)
+            if heavy and leg_fixed(catalog, slot, heavy):
+                return LEGFIX, heavy, True
+        return "human", None, False
     t = config.get(item)
     return (t, item, True) if t in TYPES and t != "human" else (DEFAULT, item, False)

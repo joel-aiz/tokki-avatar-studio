@@ -50,7 +50,7 @@ def test_dedicated_versions_differ_from_the_plain_rule():
 def test_human_is_the_motion_itself():
     m = motion_defs.wave()
     assert mt.variant(m, "human") is m
-    assert set(mt.variants_of(m)) == {"tub", "animal", "cat", "suit"}
+    assert set(mt.variants_of(m)) == {"tub", "animal", "cat", "suit", "legfix"}
 
 
 def test_assignments_and_selection_types(catalog, tmp_path):
@@ -118,3 +118,44 @@ def test_an_animal_suit_keeps_its_arms_still_and_moves_its_legs(catalog):
     assert catalog_rig.type_fragment(entry, ("base", "-"), "wave", "tub") == ("wave", True)  # (hidden behind the item)
     assert catalog_rig.type_fragment(entry, ("base", "-"), "talk", "suit") == ("talk", False)  # an older store
     assert catalog_rig.type_fragment(entry, ("top", "top001"), "wave", "suit") == ("wave", True)
+
+
+def test_an_outfit_of_too_many_points_keeps_the_legs_still(catalog):
+    """bottom012, a knit skirt drawn with 15,000 points: flaring with the legs, every point written again each other
+    frame, made the celebration 17 MB. An outfit over regions.HEAVY_POINTS stays as drawn (auto_rig.region_skins: not
+    cut at the legs, not flared) and the avatar wearing it moves by the "legfix" versions: no leg tracks, the arms
+    and all the rest as a person's. Found by counting, not assigned. The body and the limbs' items take their own
+    fragment of a motion that turns a leg (catalog_rig.type_fragment)."""
+    import catalog_rig
+    import regions
+    assert mt.points(catalog, "bottom", "bottom012") > regions.HEAVY_POINTS
+    assert mt.leg_fixed_items(catalog) == ["bottom/bottom012"]
+    sel = {"faceexpression": "faceexpression001-01", "top": "top013", "bottom": "bottom012"}
+    assert mt.type_of_selection(catalog, sel, {}) == ("legfix", "bottom012", True)
+    assert mt.type_of_selection(catalog, {**sel, "bottom": "bottom001"}, {}) == ("human", None, False)
+    assert mt.type_of_selection(catalog, {**sel, "spitem": "spitem001"}, {})[0] == "tub"  # (a special item: its type)
+    assert len(mt.errors({"spitem001": "legfix"}, catalog)) == 1  # not a studio assignment
+    turning = []
+    for m in all_motions():
+        v = mt.variant(m, "legfix")
+        assert not [b for b in v.bones if b.startswith(("thigh", "shin"))], m.name
+        assert {b: t for b, t in m.bones.items() if not b.startswith(("thigh", "shin"))} == v.bones, m.name
+        assert v.opacity == m.opacity and mt.stripped(m, "legfix").bones == v.bones, m.name  # (the arm's copies too)
+        if mt.turns_legs(m):
+            turning.append(m.name)
+    assert {"hop", "celebrate"} <= set(turning)
+    entry = {"motions": {"hop": {"own": True, "types": {"legfix": False}}, "wave": {"own": True}}}
+    assert catalog_rig.type_fragment(entry, ("shoes", "shoes005"), "hop", "legfix") == ("hop@legfix", False)
+    assert catalog_rig.type_fragment(entry, ("shoes", "shoes005"), "wave", "legfix") == ("wave", True)  # no leg turned
+    assert catalog_rig.type_fragment(entry, ("shoes", "shoes005"), "hop", "human") == ("hop", True)
+    assert catalog_rig.type_fragment(entry, ("hair", "hair001"), "hop", "legfix") == ("hop", True)
+
+
+def test_no_other_outfit_is_too_heavy_to_move(catalog):
+    """The points are measured in the slots going with the legs alone (regions.HEAVY_SLOTS). A top or a one-piece that
+    heavy would need its arms kept still too: none is, and one added shows here (the other outfits: 350 at the most)."""
+    import catalog_rig
+    import regions
+    heavy = {f"{slot}/{i['id']}": mt.points(catalog, slot, i["id"]) for slot in catalog_rig.LIMB_SLOTS
+             if slot not in regions.HEAVY_SLOTS for i in catalog.slots[slot]["items"]}
+    assert not {k: n for k, n in heavy.items() if n > regions.HEAVY_POINTS}
