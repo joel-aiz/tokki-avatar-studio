@@ -62,7 +62,7 @@ def strip_arms_only(motion):
     return dataclasses.replace(motion, bones={n: b for n, b in motion.bones.items() if not ARM_ONLY.match(n)})
 
 
-ARM_SHOWN = re.compile(r"arm_front(_line|_edge)?_[RL]$|held_(R|L|LR)$")  # opacity tracks the arms' moving turns on
+ARM_SHOWN = re.compile(r"arm_front(_line|_edge)?_[RL]$|held_(R|L|LR|all)$")  # opacity tracks the arms' moving turns on
 
 
 def stripped(motion, motion_type):

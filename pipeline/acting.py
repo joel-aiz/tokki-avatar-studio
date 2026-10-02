@@ -1059,7 +1059,7 @@ GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", 
                  "celebrate": ("축하", "만세", "생일", "우승"),
                  "thanks": ("고마", "고맙", "감사")}  # the hand on the chest and its heart (the bow: the head's, BOW_WORDS)
 # a gesture's effects (not bones of the body): replayed with it, the parts shown as the motion shows them
-GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_[RL]$|held_(R|L|LR)$|thanks_heart(_chest)?$|spiral_[LR]$|star_[ab]$")  # (the arm drawn in front: think, thanks; what the hand holds, gone while it gestures: motions.with_held; dizzy's spirals and stars)
+GESTURE_EFFECT = re.compile(r"confetti\d+$|arm_front(_line|_edge)?_[RL]$|held_(R|L|LR|all)$|thanks_heart(_chest)?$|spiral_[LR]$|star_[ab]$")  # (the arm drawn in front: think, thanks; what the hand holds, gone while it gestures: motions.with_held; dizzy's spirals and stars)
 # face parts a gesture hides as its motion does, frame for frame with its effects (the dizzy spirals take the pupils'
 # place: hidden by the face instead, the pupils could be gone with no spiral yet)
 GESTURE_HIDES = {"dizzy": {"eye_pupil"}}

@@ -598,6 +598,13 @@ def _behind_limbs(part, drawn, masks, canvas):
     masks[part["name"]] = part_mask(part, canvas)
 
 
+def held_whole():
+    """The items carried in both arms that lie over the body like an outfit (catalog/fixes.json "heldWhole": a box):
+    one piece, not cut at the arms, gone while an arm or a leg moves (motions.HELD_ALL)."""
+    fixes = ROOT / "catalog" / "fixes.json"
+    return set(json.loads(fixes.read_text()).get("heldWhole", {}).get("items", [])) if fixes.exists() else set()
+
+
 HELD_COVER = 0.5 # share of the screen-right hand (a disk of the arm's radius) a part riding it covers below which
                   # the item is held in the hand, not worn (a glove covers all of it; a barbell, a bat, a hugged doll,
                   # a honey dipper 0-7%)
@@ -925,8 +932,9 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
             role, bone = "cheeks", "cheeks"
         else:
             # catalog scenes name the role by layerKey (catalog_scene.LAYER_ROLES); else guess from geometry
-            role = ov.get("role") or part.get("role") or classify(part, masks, face_bottom, body_mask,
-                                                                parts[BODY_PART]["z"])
+            # (a box carried in both arms lies over the body like an outfit: one piece on root, held_whole)
+            role = ov.get("role") or part.get("role") or ("appendage" if part.get("item") in held_whole() else None) \
+                or classify(part, masks, face_bottom, body_mask, parts[BODY_PART]["z"])
             bone = part.get("bone") or {"head": "head", "head_accessory": "head", "outfit": "root",
                                         "appendage": "root", "prop": None}[role]
             if bone == "head" and part.get("layerKey") in FEATURE_LAYERS:
@@ -1081,6 +1089,8 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         ordered.insert(at + 1, dict(limb))
     morph_targets, fixed_opacity = {}, set()
     held = held_items(parts, masks, skins, geo, bones)
+    from motions import HELD_ALL
+    held.update({n: HELD_ALL for n, p in parts.items() if p.get("item") in held_whole()})  # gone as any limb moves
     left_held = left_held_items(parts, masks, skins, geo, bones, held)
     arm_front = arms_front_copies(parts, skins, ordered, report, geo, bones, held, left_held)
     for p in ordered:  # (drawn over the left arm's copies, as over the arm at rest: catalog_rig.item_rig)

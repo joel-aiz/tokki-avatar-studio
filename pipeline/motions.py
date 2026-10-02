@@ -1952,15 +1952,17 @@ def celebrate(fps=30, frames=90):
 
 HELD_R, HELD_LR = "held_R", "held_LR"  # auto_rig.held_items: what the hands hold, away while they move
 HELD_L = "held_L"  # auto_rig.left_held_items: what the screen-left hand alone holds, away while that arm moves
+HELD_ALL = "held_all"  # auto_rig.held_whole: a box carried in both arms, away while an arm or a leg moves
 HELD_FADE = 4        # frames the held item takes to go (as the arm starts) and come back (as it settles)
 HELD_GESTURE = 10.0  # degrees an arm bone must turn for the motion to be a gesture of the hands (the idle sway,
                      # 2.5, is not: the held items stayed)
 HELD_STILL = 0.5     # degrees from rest a gesturing arm bone has left it (the item starts to go)
 
 
-def _moving(m, sides):
-    """(first frame a gesturing arm bone of `sides` has left rest, the frame it is back after the last) or None."""
-    tracks = [m.bones[f"{bone}_{side}"].rotate for side in sides for bone in ("upperarm", "forearm")
+def _moving(m, sides, limbs=("upperarm", "forearm")):
+    """(first frame a gesturing arm bone of `sides` has left rest, the frame it is back after the last) or None.
+    limbs: the bones looked at (the legs' too for HELD_ALL)."""
+    tracks = [m.bones[f"{bone}_{side}"].rotate for side in sides for bone in limbs
               if m.bones.get(f"{bone}_{side}") and m.bones[f"{bone}_{side}"].rotate is not None]
     gesturing = [t for t in tracks if max(abs(float(t.value(f))) for f in range(m.frames + 1)) > HELD_GESTURE]
     frames = [f for f in range(m.frames + 1) if any(abs(float(t.value(f))) > HELD_STILL for t in gesturing)]
@@ -1973,8 +1975,8 @@ def with_held(m):
     HELD_FADE frames (it rode the hand across the face to the chin, or tore apart between the hands); one held in
     the screen-left hand alone (a wand, a balloon: HELD_L) while the left arm moves. Every motion has them, so a
     new motion follows the rule by itself."""
-    for track, sides in ((HELD_R, "R"), (HELD_LR, "LR"), (HELD_L, "L")):
-        span = _moving(m, sides)
+    for track, sides in ((HELD_R, "R"), (HELD_LR, "LR"), (HELD_L, "L"), (HELD_ALL, "LR")):
+        span = _moving(m, sides, ("upperarm", "forearm", "thigh", "shin") if track == HELD_ALL else ("upperarm", "forearm"))
         if span is None:
             continue
         a, b = span

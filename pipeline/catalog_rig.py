@@ -105,7 +105,7 @@ ARM_FRONT_STEPS = (25, 25, 200, 1000)
 AT_REST = (ARM_FRONT_COVER, ARM_FRONT_EDGE)
 # what the hand holds (auto_rig.held_items) in front of the body (its front layer, front_bddeco 430 / front_bditem 405,
 # not its back one behind the body): over the arm's copies, at the held tier
-HELD_TRACKS = (motion_defs.HELD_R, motion_defs.HELD_LR, motion_defs.HELD_L)
+HELD_TRACKS = (motion_defs.HELD_R, motion_defs.HELD_LR, motion_defs.HELD_L, motion_defs.HELD_ALL)
 HELD_OVER_ARM_FROM = 400
 
 

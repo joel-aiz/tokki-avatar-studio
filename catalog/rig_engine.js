@@ -179,6 +179,10 @@
       c.opacity[this.pkg.held.R] = 100 * clamp(1 - gone(["R"]) / 10, 0, 1);
       c.opacity[this.pkg.held.LR] = 100 * clamp(1 - gone(["L", "R"]) / 10, 0, 1);
       if (this.pkg.held.L) c.opacity[this.pkg.held.L] = 100 * clamp(1 - gone(["L"]) / 10, 0, 1);  // (the left hand's alone)
+      if (this.pkg.held.all) {  // a box carried in both arms: gone while an arm or a leg moves (motions.HELD_ALL)
+        const legs = Math.max(...["L", "R"].map((s) => Math.max(Math.abs(pose.legs[s][0]), Math.abs(pose.legs[s][1]))));
+        c.opacity[this.pkg.held.all] = 100 * clamp(1 - Math.max(gone(["L", "R"]), legs) / 10, 0, 1);
+      }
       void moving;
       // the heart past the fingertips (drawn there as the thanks lays the hand: moved to where it is past them now,
       // the way the forearm points: rig_pose.heart_at)

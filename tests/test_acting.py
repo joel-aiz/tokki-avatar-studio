@@ -274,12 +274,14 @@ def test_a_part_over_the_arm_at_rest_stays_over_it_at_rest(item_rigs):
 
 @pytest.mark.parametrize("item, track", [("item013", "held_LR"), ("item021", "held_R"), ("Item031", "held_R"),
                                          ("Item032", "held_LR"), ("item019", None), ("item002", None), ("item005", "held_L"),
-                                         ("item023", "held_L")])
+                                         ("item023", "held_L"), ("item016", "held_all")])
 def test_what_the_hand_holds_goes_while_the_hands_gesture(item_rigs, item, track):
     """An item held in the screen-right hand (covering little of it: a barbell, a bat, a hugged doll, a honey
     dipper) goes, all of it, while the hands gesture and is back at rest (carried to the chin a bat crossed the
     face, a doll tore apart); held in both hands it goes while either arm moves; held in the screen-left hand alone
-    (a wand) while the left arm moves, not while the right one does. A glove (covering the hand) stays."""
+    (a wand) while the left arm moves, not while the right one does; a box carried in both arms over the body
+    (catalog/fixes.json heldWhole: one piece, not cut at the arms like an outfit) while an arm or a leg moves. A glove
+    (covering the hand) stays."""
     import motions as motion_defs
     _, rig, _, owned = item_rigs("bddeco", item)
     mine = [p["name"] for p in rig.parts if p["name"] in owned and not p.get("armFront")]
