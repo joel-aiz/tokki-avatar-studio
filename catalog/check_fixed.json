@@ -17,6 +17,16 @@
    "cause": "팔은 78프레임에 돌아오는데 윤곽선 끄기와 쉬는 자세용 가장자리 켜기가 모션 끝(86)에 맞춰져 있었다",
    "fix": "감사의 윤곽선·가장자리를 팔이 돌아오는 프레임 5프레임 전에 바꾼다 (motions.thanks)",
    "guard": "가이드 3.5.1 규칙 5"
+  },
+  {
+   "date": "2026-10-02",
+   "cases": ["motions|인상1 · 반팔|nervous|jump", "motions|인상4 · 세일러(긴 장갑)|nervous|jump",
+             "motions|인상1 · 스웨터 · 장갑 · 안경|nervous|jump", "motions|인상3 · 바시티 재킷 · 치마|nervous|jump",
+             "motions|인상3 · 원피스 · 바벨|nervous|jump"],
+   "what": "긴장이 끝날 때 56프레임에서 땀방울 3개가 한 번에 사라짐 (앞뒤 프레임 변화의 7~8배)",
+   "cause": "관자놀이 땀방울과 작은 땀방울 둘이 같은 프레임(55→56)에 한 프레임 만에 꺼졌다",
+   "fix": "긴장의 땀방울이 52~56프레임에 걸쳐 흐려지며 사라진다 (motions.nervous)",
+   "guard": "모션 점검의 급변(checks.JUMP_*)"
   }
  ]
 }

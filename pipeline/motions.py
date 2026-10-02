@@ -682,7 +682,6 @@ def nervous(fps=30, frames=60):
     m.morphs["lids"] = {"sad": hold(on, off, frames, 0.4, 0)}
     lids_open(m, hold(on, off, frames, 0.6, 0))  # worried, wide eyes on a face with drawn lids
     brows(m, {"sad": hold(on, off, frames, 0.9, 0)})
-    m.opacity["sweat"] = show(6, 55, frames)
     m.bones["sweat"] = BoneMotion(translate=Track([(0, [0, 0]), (6, [0, 0]), (50, [0, 8]), (56, [0, 8]),
                                                    (57, [0, 0]), (frames, [0, 0])], [LINEAR] * 5))
     m.bones["pupils"] = BoneMotion(translate=Track([(0, [0, 0]), (on, [0, 0]), (11, [-5, 0]), (19, [-5, 0]),
@@ -698,6 +697,9 @@ def nervous(fps=30, frames=60):
     m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 15, 0))
     # flustered: more sweat, the cheeks go pink (the tension strokes over the head were taken out: only the sweat)
     slide_drop("sweat_drops", m, 12, frames, dist=6)
+    for part, at in (("sweat", 6), ("sweat_drops", 12)):  # the drops fade away over 4 frames (all three gone at
+        m.opacity[part] = Track([(0, 0), (at - 1, 0), (at, 100), (52, 100), (56, 0), (frames, 0)],  # once at 56:
+                                [LINEAR] * 5)                                                       # a jump)
     m.opacity["flush"] = fade(on - 2, off, frames, fade_len=8, peak=70)
     m.bones["cheeks"] = BoneMotion(scale=hold(on, off, frames, [110, 110], [100, 100]))
     ears(m, "flat", frames, at=(on, off), amount=7)  # uneasy: a little laid back, trembling
