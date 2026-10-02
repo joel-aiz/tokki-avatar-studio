@@ -32,7 +32,7 @@ import os
 import re
 from pathlib import Path
 
-from motions import EASE, hold, jitter
+from motions import EASE, hold, jitter, sway_steps
 from rig_model import LINEAR, BoneMotion, Track
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -82,13 +82,9 @@ def _with(motion, **bones):
 
 
 def wave(m):
-    """An arm up and waving -> the body sways from side to side on its feet, a small hop in."""
-    f, up, end = m.frames, 12, 48
-    sway = [(0, 0), (up, 7)] + [(t, -7 if i % 2 == 0 else 7) for i, t in enumerate(range(up + 6, end, 6))]
-    return _with(m, root=BoneMotion(
-        rotate=Track(sway + [(end, 0), (f, 0)]),
-        translate=Track([(0, [0, 0]), (6, [0, -8]), (up, [0, 0]), (f, [0, 0])]),
-        scale=Track([(0, [100, 100]), (up, [102, 98]), (up + 4, [100, 100]), (f, [100, 100])])))
+    """An arm up and waving -> 살랑살랑: the body sways from side to side on its feet, stepping lightly
+    (motions.sway_steps, the sway any avatar can do: motions.sway)."""
+    return _with(m, root=sway_steps(m.frames))
 
 
 def surprised(m):

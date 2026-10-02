@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 
 import face_channels  # noqa: E402
 import joint_rules  # noqa: E402
+import motion_types  # noqa: E402
 import motions  # noqa: E402
 import rig_pose  # noqa: E402
 
@@ -138,13 +139,32 @@ def test_the_fear_lines_are_held_grown():
     assert np.allclose(m.bones["gloom"].scale.value(1), [100, 100])
 
 
-def test_the_wave_body_leaves_the_arm_and_a_gesture_sizes():
-    """살랑: the wave's head and tail, no arm (the 팔·손 tab waves it). A gesture's size scales how far its bones go."""
-    m = make(gesture="wave_body")
-    assert not any(b in m.bones for b in ("forearm_R", "upperarm_R")) and "head" in m.bones
-    turn = lambda m: max(abs(float(m.bones["head"].rotate.value(f))) for f in range(m.frames + 1))  # noqa: E731
-    assert np.isclose(turn(make(gesture="wave_body", gesture_size=1.5)), 1.5 * turn(m))
+def test_the_sway_moves_the_body_not_the_arm_and_a_gesture_sizes():
+    """살랑살랑: the body sways from side to side (the root), the head and the tail as in the wave, no arm (the
+    팔·손 tab waves it). A gesture's size scales how far its bones go."""
+    m = make(gesture="sway")
+    turned = lambda m, bone: max(abs(float(m.bones[bone].rotate.value(f))) for f in range(m.frames + 1))  # noqa: E731
+    moved = lambda m, bone: bone in m.bones and m.bones[bone].rotate is not None and turned(m, bone) > 1  # noqa: E731
+    assert not moved(m, "forearm_R") and not moved(m, "upperarm_R") and moved(m, "head") and moved(m, "root")
+    assert np.isclose(turned(make(gesture="sway", gesture_size=1.5), "head"), 1.5 * turned(m, "head"))
     assert rig_pose.clean({"gesture_size": 9})["gesture_size"] == rig_pose.GESTURE_SIZE[1]
+    with pytest.raises(ValueError):
+        rig_pose.clean({"gesture": "wave_body"})  # (what 살랑 was: the wave without its arm, the body still)
+
+
+def test_an_avatar_whose_arms_stay_put_waves_with_its_body():
+    """손 흔들기 on a special item or an animal suit is the sway (the arm's wave is taken out of its motions:
+    motion_types.stripped); a person's wave turns the forearm and leaves the body on its feet."""
+    req = rig_pose.clean({"gesture": "wave", "mode": "play"})
+    swings = lambda m: max(abs(float(m.bones["root"].rotate.value(f))) for f in range(m.frames + 1)) \
+        if "root" in m.bones and m.bones["root"].rotate is not None else 0.0  # noqa: E731
+    person = rig_pose.pose_motion(req, ARM)
+    assert "forearm_R" in person.bones and swings(person) < 1
+    for kind in ("cat", "tub", "animal", "suit"):
+        m = motion_types.stripped(rig_pose.pose_motion(req, ARM, kind), kind)
+        assert swings(m) > 5 and "forearm_R" not in m.bones, kind
+        same = motion_types.stripped(rig_pose.pose_motion(rig_pose.clean({"gesture": "sway", "mode": "play"}), ARM, kind), kind)
+        assert np.isclose(swings(same), swings(m)), kind
 
 
 def test_a_gesture_moves_the_body_not_the_face():

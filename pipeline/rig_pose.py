@@ -22,10 +22,10 @@ FACE_BONES = {"pupils", "eyes", "mouth", "cheeks", "eye_arcs", "expr_brows", "ex
 
 # gestures of the body (their motions, for the bones they move but the face's)
 GESTURES = {"hop": "깡충", "celebrate": "축하", "nod": "끄덕", "shake": "도리도리", "look_around": "두리번",
-            "wave": "손 흔들기", "wave_body": "살랑"}
-# a gesture made of another's motion without some of its bones: 살랑 is the wave's body (the head's tilt, the tail)
-# without the arm, for the 몸짓 tab (the arm waving is the 팔·손 tab's)
-GESTURE_OF = {"wave_body": ("wave", {"upperarm_L", "upperarm_R", "forearm_L", "forearm_R"})}
+            "wave": "손 흔들기", "sway": "살랑살랑"}
+# 살랑살랑 (motions.sway): the body swaying from side to side, stepping lightly, for any avatar (the 몸짓 tab). An
+# avatar whose arms do not move (a special item, an animal suit) waves that way too: its 손 흔들기 is the sway
+ARMLESS_GESTURE = {"wave": "sway"}
 GESTURE_SIZE = (0.5, 1.5)  # how much of its motion a gesture moves (1: as the motion)
 # comic marks: acting.MARK_CLIPS (the motion and the parts each plays as), and a few more the motions have
 MARK_CLIPS = {**acting.MARK_CLIPS,
@@ -177,9 +177,10 @@ def heart_lift(arm):
     return THANKS_HEART_SIZE * float(arm["radius"])
 
 
-def pose_motion(req, arm_geometry=None):
+def pose_motion(req, arm_geometry=None, motion_type="human"):
     """The Motion of a cleaned request. arm_geometry: the rig's geometry["arms"]["R"] (the hand's heart follows the
-    hand; without it the heart stays where the thanks lays the hand)."""
+    hand; without it the heart stays where the thanks lays the hand). motion_type: the avatar's (motion_types): one
+    whose arms do not move waves with its body (ARMLESS_GESTURE)."""
     clips = {}  # name -> (motion, f0, f1, parts, morph parts, hidden parts, bones too)
     for name in req["marks"]:
         motion_name, parts = MARK_CLIPS[name]
@@ -190,9 +191,9 @@ def pose_motion(req, arm_geometry=None):
         m = motion_defs.__dict__[motion_name]()
         a, b = _fullest(m, name, parts, morphed)
         clips[name] = [m, a, b, parts, morphed, hidden, "effect", name]
-    gesture, skipped = None, set()
+    gesture = None
     if req["gesture"]:
-        name, skipped = GESTURE_OF.get(req["gesture"], (req["gesture"], set()))
+        name = req["gesture"] if motion_type == "human" else ARMLESS_GESTURE.get(req["gesture"], req["gesture"])
         gesture = motion_defs.__dict__[name]()
     size = req.get("gesture_size", 1.0)
     if req["mode"] == "hold":
@@ -263,7 +264,7 @@ def pose_motion(req, arm_geometry=None):
                     hidden[part] = min(hidden.get(part, 100), float(m.opacity[part].value(g)))
         if gesture is not None:
             for bone, bm in gesture.bones.items():
-                if bone in FACE_BONES or bone in body or bone in skipped:
+                if bone in FACE_BONES or bone in body:
                     continue
                 body[bone] = _sized(_bone_at(bm, min(f, gesture.frames)), size)
             for part, track in gesture.opacity.items():

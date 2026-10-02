@@ -315,6 +315,34 @@ def wave(fps=30, frames=60):
     return m
 
 
+def sway_steps(frames, step=12, end=48):
+    """살랑살랑, the body's part: the root leaning from side to side on its feet, stepping lightly. Each lean takes
+    `step` frames, a small lift on the way over and a soft landing. (Leans every 6 frames, 14 degrees each, were
+    tried: after the light first step the body shook.)"""
+    lean, lifts = 6, (-8, -5, -5, -3)  # degrees to a side; px the body lifts on each step (the last one back to rest)
+    turns = [(0, 0)] + [(t, lean if i % 2 == 0 else -lean) for i, t in enumerate(range(step, end, step))]
+    lift, squash = [(0, [0, 0])], [(0, [100, 100])]
+    for i, t in enumerate(range(0, end, step)):
+        lift += [(t + step // 2, [0, lifts[i]]), (t + step, [0, 0])]
+        land = 2 if i == 0 else 1  # % the body gives on landing
+        squash += [(t + step, [100 + land, 100 - land]), (t + step + 4, [100, 100])]
+    return BoneMotion(rotate=Track(turns + [(end, 0), (frames, 0)]), translate=Track(lift + [(frames, [0, 0])]),
+                      scale=Track(squash + [(frames, [100, 100])]))
+
+
+def sway(fps=30, frames=60):
+    """살랑살랑, 2 s: the wave without the arm. The body sways from side to side stepping lightly (sway_steps), the
+    head tilted and the tail swinging as in the wave, with its light smile. Any avatar can do it: a motion of its
+    own, the 리깅 tab's 몸짓, and what a wave is on an avatar whose arms do not move (motion_types.wave: a special
+    item, an animal suit)."""
+    m = wave(fps, frames)
+    m.name = "sway"
+    del m.bones["forearm_R"]
+    m.bones["root"] = sway_steps(frames)
+    m.check_frames = [0, 6, 12, 18, 24, 30, 36, 42, 48]  # each lift and each landing
+    return m
+
+
 # ---------------------------------------------------------------- expressions
 # Each expression is a loop that starts and ends on the rest face (frame 0 == avatar.png):
 # ease in by `on`, hold, ease out after `off`.
@@ -2002,6 +2030,6 @@ def _held(make):
 ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
                                 wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, unamused, curious, awkward, relief, realize, nod,
                                 shake,
-                                expect, look_around, sorry, listen, ponder, thanks)]  # every motion build.py exports
+                                expect, look_around, sorry, listen, ponder, thanks, sway)]  # every motion build.py exports
 for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
     globals()[_make.__name__] = _make
