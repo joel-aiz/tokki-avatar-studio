@@ -1,7 +1,10 @@
 //! The avatar engine: an avatar assembled from its items' rigs (a data bundle written by
 //! pipeline/engine_bundle.py), moved by face channels, feelings, the gaze and the limbs, drawn into a pixel buffer.
+mod assemble;
 mod bundle;
+mod catalog;
 
+pub use assemble::{assemble, Scene, SceneItem, SceneLayer};
 pub use bundle::*;
 
 #[derive(Debug, thiserror::Error)]
