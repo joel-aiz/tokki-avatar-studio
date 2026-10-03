@@ -69,11 +69,15 @@ impl AvatarEngine {
     /// The rig controls of the shown pose.
     pub fn controls(&self) -> Controls { controls(&self.shared, &self.pose) }
 
+    /// The last frame drawn (empty before any, and after a render that drew nothing).
+    pub fn frame(&self) -> &[u8] { self.pixmap.as_ref().map_or(&[], |p| p.data()) }
+
     /// The shown pose drawn into a width x height RGBA buffer (kept and reused; opaque, so premultiplied or not is
     /// the same). Empty for a size of 0.
     pub fn render(&mut self, width: u32, height: u32) -> &[u8] {
         // Over MAX_PIXELS (256 MB of RGBA) nothing is drawn: an oversized canvas must not exhaust memory.
         if width == 0 || height == 0 || (width as u64) * (height as u64) > MAX_PIXELS {
+            self.pixmap = None;
             return &[];
         }
         if self.pixmap.as_ref().map_or(true, |p| p.width() != width || p.height() != height) {

@@ -1,0 +1,13 @@
+[package]
+name = "avatar-web"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "avatar_web"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+avatar-engine = { path = "../../core" }
+serde_json = { workspace = true }
+wasm-bindgen = "0.2"

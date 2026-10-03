@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "ffi/mobile"]
+members = ["core", "ffi/mobile", "ffi/web"]
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
