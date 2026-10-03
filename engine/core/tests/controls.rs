@@ -30,6 +30,30 @@ fn every_pose_gives_the_prototypes_controls() {
                 let g = got.opacity.get(part).copied().unwrap_or(f32::NAN);
                 assert!((g - w.as_f64().unwrap() as f32).abs() < 1e-2, "{id} {name} opacity {part}: {g} {w}");
             }
+            for (bone, g) in &got.bones {
+                if want["bones"].get(bone).is_none() {
+                    let rest = [0.0, 0.0, 0.0, 1.0, 1.0];
+                    assert!((0..5).all(|j| (g[j] - rest[j]).abs() < 1e-3), "{id} {name} extra bone {bone}: {g:?}");
+                }
+            }
+            for (part, ts) in &got.morphs {
+                for (t, g) in ts {
+                    if want["morphs"].get(part).and_then(|m| m.get(t)).is_none() {
+                        assert!(g.abs() < 1e-3, "{id} {name} extra morph {part}.{t}: {g}");
+                    }
+                }
+            }
+            for (part, g) in &got.opacity {
+                assert!(want["opacity"].get(part).is_some(), "{id} {name} extra opacity {part}: {g}");
+            }
+            for (role, w) in want["tints"].as_object().unwrap() {
+                let (hex, amt) = got.tints.get(role).unwrap_or_else(|| panic!("{id} {name} tint {role} missing"));
+                assert_eq!(hex, w[0].as_str().unwrap(), "{id} {name} tint {role}");
+                assert!((amt - w[1].as_f64().unwrap() as f32).abs() < 1e-3, "{id} {name} tint {role} amount");
+            }
+            for role in got.tints.keys() {
+                assert!(want["tints"].get(role).is_some(), "{id} {name} extra tint {role}");
+            }
         }
     }
 }
