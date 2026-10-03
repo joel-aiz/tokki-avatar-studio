@@ -4,6 +4,7 @@ mod assemble;
 mod bundle;
 mod catalog;
 mod controls;
+mod draw;
 mod engine;
 mod geom;
 mod pose;

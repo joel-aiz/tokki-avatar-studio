@@ -15,7 +15,6 @@ pub struct AvatarEngine {
     pub(crate) pose: Pose,
     /// seconds the shown pose takes to catch up with the target (the prototype's follow)
     pub follow: f32,
-    #[allow(dead_code)] // Task 7's render draws into it
     pub(crate) pixmap: Option<tiny_skia::Pixmap>,
 }
 
@@ -67,4 +66,19 @@ impl AvatarEngine {
 
     /// The rig controls of the shown pose.
     pub fn controls(&self) -> Controls { controls(&self.shared, &self.pose) }
+
+    /// The shown pose drawn into a width x height RGBA buffer (kept and reused; opaque, so premultiplied or not is
+    /// the same). Empty for a size of 0.
+    pub fn render(&mut self, width: u32, height: u32) -> &[u8] {
+        if width == 0 || height == 0 {
+            return &[];
+        }
+        if self.pixmap.as_ref().map_or(true, |p| p.width() != width || p.height() != height) {
+            self.pixmap = tiny_skia::Pixmap::new(width, height);
+        }
+        let c = self.controls();
+        let pixmap = self.pixmap.as_mut().expect("pixmap");
+        crate::draw::render(&self.scene, &c, pixmap);
+        pixmap.data()
+    }
 }

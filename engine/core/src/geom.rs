@@ -1,5 +1,4 @@
 //! 2D affine [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f (as the canvas and tiny-skia take it).
-#![allow(dead_code)] // Task 7's render uses these
 pub type Mat = [f32; 6];
 pub const IDENTITY: Mat = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
@@ -22,6 +21,7 @@ pub fn scale(sx: f32, sy: f32) -> Mat { [sx, 0.0, 0.0, sy, 0.0, 0.0] }
 pub fn apply(m: &Mat, x: f32, y: f32) -> [f32; 2] { [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]] }
 
 /// A point turned about a center by degrees (clockwise on the page, as the bones turn).
+#[allow(dead_code)] // no caller in the crate yet; kept for the planned port of the prototype's turned()
 pub fn turned(p: [f32; 2], c: [f32; 2], deg: f32) -> [f32; 2] {
     let [x, y] = apply(&rotate(deg), p[0] - c[0], p[1] - c[1]);
     [x + c[0], y + c[1]]
