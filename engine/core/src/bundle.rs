@@ -1,0 +1,249 @@
+use crate::EngineError;
+use serde::Deserialize;
+use std::collections::{BTreeMap, HashMap};
+
+pub const FORMAT_VERSION: u32 = 1;
+
+fn one() -> f32 { 1.0 }
+fn butt() -> String { "butt".into() }
+fn miter() -> String { "miter".into() }
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Manifest {
+    #[serde(rename = "formatVersion")]
+    pub format_version: u32,
+    pub items: BTreeMap<String, ManifestItem>,
+    #[serde(default)]
+    pub aliases: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ManifestItem {
+    pub file: String,
+    #[serde(rename = "motionType", default)]
+    pub motion_type: Option<String>,
+}
+
+/// A channel's (or a feeling's) answer: the rig controls it changes, as change from the rest face.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Answer {
+    #[serde(default)]
+    pub bones: HashMap<String, [f32; 5]>, // translate x, y, rotate, scale x, y (scale as a factor)
+    #[serde(default)]
+    pub morphs: HashMap<String, HashMap<String, f32>>,
+    #[serde(default)]
+    pub opacity: HashMap<String, f32>,
+    #[serde(default)]
+    pub tints: HashMap<String, (String, f32)>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct KeyTable {
+    pub values: Vec<f32>,
+    pub at: Vec<Answer>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LookTable {
+    pub head: [f32; 2],
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Tables {
+    pub keys: HashMap<String, KeyTable>,
+    #[serde(rename = "visibleAtRest")]
+    pub visible_at_rest: Vec<String>,
+    pub look: LookTable,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Joints {
+    pub elbow: HashMap<String, [f32; 2]>,
+    pub hip: HashMap<String, [f32; 2]>,
+    pub knee: HashMap<String, [f32; 2]>,
+    #[serde(rename = "foldFrom")]
+    pub fold_from: f32,
+    #[serde(rename = "frontLineFrom")]
+    pub front_line_from: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Held {
+    #[serde(rename = "R")]
+    pub r: String,
+    #[serde(rename = "LR")]
+    pub lr: String,
+    #[serde(rename = "L", default)]
+    pub l: Option<String>,
+    #[serde(default)]
+    pub all: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ArmFront {
+    pub copies: String,
+    pub line: String,
+    pub edge: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ArmFronts {
+    #[serde(rename = "L", default)]
+    pub l: Option<ArmFront>,
+    #[serde(rename = "R", default)]
+    pub r: Option<ArmFront>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Shared {
+    pub canvas: [f32; 2],
+    pub tables: Tables,
+    pub joints: Joints,
+    pub held: Held,
+    #[serde(rename = "armFront")]
+    pub arm_front: ArmFronts,
+    #[serde(rename = "faceSlot")]
+    pub face_slot: String,
+    #[serde(rename = "spitemSlot")]
+    pub spitem_slot: String,
+    #[serde(rename = "suitSlot")]
+    pub suit_slot: String,
+    #[serde(rename = "heavySlots")]
+    pub heavy_slots: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Bone {
+    pub pivot: [f32; 2],
+    pub parent: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Sub {
+    pub closed: bool,
+    pub pts: Vec<[f32; 6]>, // vertex x, y, in-handle x, y, out-handle x, y (absolute)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathSpec {
+    pub fill: Option<[f32; 3]>,
+    #[serde(default = "one")]
+    pub fill_opacity: f32,
+    pub stroke: Option<[f32; 3]>,
+    #[serde(default = "one")]
+    pub stroke_opacity: f32,
+    #[serde(default = "one")]
+    pub stroke_width: f32,
+    #[serde(default = "butt")]
+    pub line_cap: String,
+    #[serde(default = "miter")]
+    pub line_join: String,
+    #[serde(default = "one")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub evenodd: bool,
+    #[serde(default)]
+    pub color_id: Option<String>,
+    pub subs: Vec<Sub>,
+    /// a skinned path's weights, per sub: bone -> a weight per flat point (3 a control point: vertex, in, out)
+    #[serde(default)]
+    pub weights: Option<Vec<HashMap<String, Vec<f32>>>>,
+    /// the skin's color role (set at assembly)
+    #[serde(skip)]
+    pub role: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerSpec {
+    pub name: String,
+    pub bone: String,
+    pub x: f32,
+    pub y: f32,
+    /// a layer in front of the arms' copies may get a band computed as a float: catalog_rig.arm_front_band
+    pub band: f64,
+    pub order: f64,
+    pub layer_key: String,
+    pub opacity: f32,
+    #[serde(default)]
+    pub fixed: bool,
+    #[serde(default)]
+    pub alias: Option<String>,
+    /// target -> per path -> per sub -> points
+    #[serde(default)]
+    pub morph: Option<HashMap<String, Vec<Vec<Vec<[f32; 6]>>>>>,
+    #[serde(default)]
+    pub follow: Option<String>,
+    #[serde(default)]
+    pub skinned: bool,
+    #[serde(default)]
+    pub skin_bones: Vec<String>,
+    pub paths: Vec<PathSpec>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Arms {
+    pub shoulder: [f32; 2],
+    pub elbow: [f32; 2],
+    pub hand: [f32; 2],
+    pub heart_reach: f32,
+    pub heart_held: [f32; 2],
+    pub heart_raised: f32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemPack {
+    pub slot: String,
+    pub item: String,
+    pub bones: HashMap<String, Bone>,
+    pub layers: Vec<LayerSpec>,
+    #[serde(default)]
+    pub leg_limits: Option<HashMap<String, f32>>,
+    #[serde(default)]
+    pub roles: Option<HashMap<String, [f32; 3]>>,
+    #[serde(default)]
+    pub arms: Option<Arms>,
+}
+
+pub struct Bundle {
+    pub manifest: Manifest,
+    pub catalog: serde_json::Value,
+    pub shared: Shared,
+    pub packs: HashMap<String, ItemPack>,
+}
+
+fn parse<T: serde::de::DeserializeOwned>(files: &HashMap<String, Vec<u8>>, name: &str) -> Result<T, EngineError> {
+    let bytes = files.get(name).ok_or_else(|| EngineError::MissingFile(name.into()))?;
+    serde_json::from_slice(bytes).map_err(|e| EngineError::Format(format!("{name}: {e}")))
+}
+
+impl Bundle {
+    /// The bundle of its files (path in the bundle -> bytes). The manifest's version first: another is refused.
+    pub fn from_files(files: &HashMap<String, Vec<u8>>) -> Result<Bundle, EngineError> {
+        let head: serde_json::Value = parse(files, "manifest.json")?;
+        let version = head.get("formatVersion").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        if version != FORMAT_VERSION {
+            return Err(EngineError::UnsupportedVersion(version));
+        }
+        let manifest: Manifest = parse(files, "manifest.json")?;
+        let mut packs = HashMap::new();
+        for (key, entry) in &manifest.items {
+            packs.insert(key.clone(), parse::<ItemPack>(files, &entry.file)?);
+        }
+        Ok(Bundle { catalog: parse(files, "catalog.json")?, shared: parse(files, "shared.json")?, manifest, packs })
+    }
+
+    /// The pack of an item ("slot/item"), through the aliases (a face coloring drawn as its source).
+    pub fn pack(&self, key: &str) -> Option<&ItemPack> {
+        self.packs.get(self.manifest.aliases.get(key).map(String::as_str).unwrap_or(key))
+    }
+
+    /// The motion type an item gives a combination (engine_bundle.item_motion_type), through the aliases.
+    pub fn item_motion_type(&self, key: &str) -> Option<&str> {
+        let source = self.manifest.aliases.get(key).map(String::as_str).unwrap_or(key);
+        self.manifest.items.get(source).and_then(|e| e.motion_type.as_deref())
+    }
+}

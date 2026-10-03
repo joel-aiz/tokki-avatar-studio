@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["core"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "1"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
+
+[profile.release]
+opt-level = 3
+lto = true

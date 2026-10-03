@@ -1,0 +1,13 @@
+[package]
+name = "avatar-engine"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "avatar_engine"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tiny-skia = { workspace = true }
