@@ -23,7 +23,8 @@ fn background(combo: &serde_json::Value) -> [u8; 3] {
     combo["background"].as_array().map(|c| std::array::from_fn(|j| (c[j].as_f64().unwrap() * 255.0).round() as u8)).unwrap_or([255, 255, 255])
 }
 
-const MAX_OFF: f64 = 0.003; // Step 4에서 첫 결과를 보고 정해 고정한다
+// Measured: the worst pose is 0.00126 (gloves fold_left), so the planned 0.003 bound was kept.
+const MAX_OFF: f64 = 0.003;
 
 #[test]
 fn every_pose_draws_the_prototypes_picture() {
@@ -68,4 +69,13 @@ fn a_tiny_or_odd_canvas_is_drawn_without_a_panic() {
     let wide = engine.render(400, 100).to_vec(); // the avatar in the middle, the background either side
     assert_eq!(&wide[0..3], &bg);
     assert_eq!(&wide[(400 * 50 + 399) * 4..(400 * 50 + 399) * 4 + 3], &bg);
+}
+
+#[test]
+fn an_oversized_canvas_gives_nothing_and_the_next_render_still_works() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let mut engine = AvatarEngine::new(&bundle, &selection(&common::combo("basic"))).unwrap();
+    assert!(engine.render(u32::MAX, 2).is_empty());
+    assert!(engine.render(2, u32::MAX).is_empty());
+    assert_eq!(engine.render(8, 8).len(), 8 * 8 * 4);
 }

@@ -18,6 +18,8 @@ pub struct AvatarEngine {
     pub(crate) pixmap: Option<tiny_skia::Pixmap>,
 }
 
+const MAX_PIXELS: u64 = 1 << 26;
+
 impl AvatarEngine {
     pub fn new(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Result<AvatarEngine, EngineError> {
         Ok(AvatarEngine { shared: bundle.shared.clone(), scene: assemble(bundle, selection), target: Pose::default(),
@@ -70,14 +72,16 @@ impl AvatarEngine {
     /// The shown pose drawn into a width x height RGBA buffer (kept and reused; opaque, so premultiplied or not is
     /// the same). Empty for a size of 0.
     pub fn render(&mut self, width: u32, height: u32) -> &[u8] {
-        if width == 0 || height == 0 {
+        // Over MAX_PIXELS (256 MB of RGBA) nothing is drawn: an oversized canvas must not exhaust memory.
+        if width == 0 || height == 0 || (width as u64) * (height as u64) > MAX_PIXELS {
             return &[];
         }
         if self.pixmap.as_ref().map_or(true, |p| p.width() != width || p.height() != height) {
             self.pixmap = tiny_skia::Pixmap::new(width, height);
         }
         let c = self.controls();
-        let pixmap = self.pixmap.as_mut().expect("pixmap");
+        // None when the size cannot be allocated (too large): nothing is drawn.
+        let Some(pixmap) = self.pixmap.as_mut() else { return &[] };
         crate::draw::render(&self.scene, &c, pixmap);
         pixmap.data()
     }

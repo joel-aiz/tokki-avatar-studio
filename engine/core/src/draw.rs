@@ -23,8 +23,21 @@ fn worlds(scene: &Scene, c: &Controls) -> Vec<HashMap<String, Mat>> {
 fn cap(s: &str) -> LineCap { match s { "round" => LineCap::Round, "square" => LineCap::Square, _ => LineCap::Butt } }
 fn join(s: &str) -> LineJoin { match s { "round" => LineJoin::Round, "bevel" => LineJoin::Bevel, _ => LineJoin::Miter } }
 
+fn unit(v: f32) -> f32 { if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 } }
+
 fn color(rgb: [f32; 3], alpha: f32) -> Color {
-    Color::from_rgba(rgb[0].clamp(0.0, 1.0), rgb[1].clamp(0.0, 1.0), rgb[2].clamp(0.0, 1.0), alpha.clamp(0.0, 1.0)).unwrap()
+    Color::from_rgba(unit(rgb[0]), unit(rgb[1]), unit(rgb[2]), unit(alpha)).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_non_finite_channel_is_drawn_as_zero_without_a_panic() {
+        let c = color([f32::NAN, f32::INFINITY, -f32::INFINITY], f32::NAN);
+        assert_eq!((c.red(), c.green(), c.blue(), c.alpha()), (0.0, 0.0, 0.0, 0.0));
+    }
 }
 
 /// The scene in the pose of the controls, onto the pixmap: its background, then the layers back to front.
@@ -41,7 +54,7 @@ pub fn render(scene: &Scene, c: &Controls, pixmap: &mut Pixmap) {
         let op = if s.fixed { s.opacity } else {
             s.alias.as_ref().and_then(|a| c.opacity.get(a)).or_else(|| c.opacity.get(&s.name)).copied().unwrap_or(s.opacity)
         };
-        if op <= 0.5 {
+        if !(op > 0.5) {
             continue;
         }
         let bone = w[l.item_index].get(&s.bone).copied().unwrap_or(IDENTITY);
