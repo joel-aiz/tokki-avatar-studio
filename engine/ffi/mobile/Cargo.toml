@@ -1,0 +1,17 @@
+[package]
+name = "avatar-ffi"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "avatar_ffi"
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+avatar-engine = { path = "../../core" }
+thiserror = { workspace = true }
+uniffi = { version = "0.28", features = ["cli"] }
