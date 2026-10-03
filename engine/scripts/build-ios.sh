@@ -2,9 +2,9 @@
 # engine/scripts/build-ios.sh: the engine for iOS -> engine/apple/AvatarEngine (AvatarFFI.xcframework + Swift)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo build -p avatar-ffi --release --target aarch64-apple-ios
-cargo build -p avatar-ffi --release --target aarch64-apple-ios-sim
-cargo build -p avatar-ffi --release   # (the host library the bindings are read from)
+cargo build -p avatar-ffi --lib --release --target aarch64-apple-ios
+cargo build -p avatar-ffi --lib --release --target aarch64-apple-ios-sim
+cargo build -p avatar-ffi --lib --release   # (the host library the bindings are read from)
 OUT=apple/AvatarEngine
 GEN=target/uniffi-swift
 rm -rf "$GEN" "$OUT/AvatarFFI.xcframework" && mkdir -p "$GEN/include" "$OUT/Sources/AvatarEngine"

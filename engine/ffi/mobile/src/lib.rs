@@ -1,6 +1,6 @@
 //! The engine for Swift and Kotlin (UniFFI): the core's API behind objects the apps hold.
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 uniffi::setup_scaffolding!();
 
@@ -41,6 +41,13 @@ pub struct AvatarEngine {
     inner: Mutex<avatar_engine::AvatarEngine>,
 }
 
+impl AvatarEngine {
+    /// The engine, even after a panic poisoned the lock (a panic across the FFI would take the app down).
+    fn engine(&self) -> MutexGuard<'_, avatar_engine::AvatarEngine> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 #[uniffi::export]
 impl AvatarEngine {
     #[uniffi::constructor]
@@ -49,18 +56,18 @@ impl AvatarEngine {
         Ok(Arc::new(AvatarEngine { inner: Mutex::new(avatar_engine::AvatarEngine::new(&bundle.inner, &selection)?) }))
     }
     pub fn set_channel(&self, name: String, value: f32) -> Result<(), MobileError> {
-        Ok(self.inner.lock().unwrap().set_channel(&name, value)?)
+        Ok(self.engine().set_channel(&name, value)?)
     }
     pub fn set_feeling(&self, name: String, value: f32) -> Result<(), MobileError> {
-        Ok(self.inner.lock().unwrap().set_feeling(&name, value)?)
+        Ok(self.engine().set_feeling(&name, value)?)
     }
-    pub fn set_look(&self, x: f32, y: f32, head: f32) { self.inner.lock().unwrap().set_look(x, y, head) }
-    pub fn set_arm(&self, side: Side, fore: f32) { self.inner.lock().unwrap().set_arm(side.into(), fore) }
-    pub fn set_leg(&self, side: Side, thigh: f32, shin: f32) { self.inner.lock().unwrap().set_leg(side.into(), thigh, shin) }
-    pub fn snap(&self) { self.inner.lock().unwrap().snap() }
-    pub fn tick(&self, dt: f32) { self.inner.lock().unwrap().tick(dt) }
+    pub fn set_look(&self, x: f32, y: f32, head: f32) { self.engine().set_look(x, y, head) }
+    pub fn set_arm(&self, side: Side, fore: f32) { self.engine().set_arm(side.into(), fore) }
+    pub fn set_leg(&self, side: Side, thigh: f32, shin: f32) { self.engine().set_leg(side.into(), thigh, shin) }
+    pub fn snap(&self) { self.engine().snap() }
+    pub fn tick(&self, dt: f32) { self.engine().tick(dt) }
     /// The shown pose drawn: width x height RGBA (opaque). Copied out of the engine's buffer (UniFFI hands bytes over
     /// by copy).
-    pub fn render(&self, width: u32, height: u32) -> Vec<u8> { self.inner.lock().unwrap().render(width, height).to_vec() }
-    pub fn missing(&self) -> Vec<String> { self.inner.lock().unwrap().missing().to_vec() }
+    pub fn render(&self, width: u32, height: u32) -> Vec<u8> { self.engine().render(width, height).to_vec() }
+    pub fn missing(&self) -> Vec<String> { self.engine().missing().to_vec() }
 }
