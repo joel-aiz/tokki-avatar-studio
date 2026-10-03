@@ -41,3 +41,36 @@ def test_an_item_keeps_its_color_ids_and_the_face_its_roles_and_arm(bundle):
     paths = [p for l in top["layers"] for p in l["paths"]]
     assert any(p.get("colorId") for p in paths)  # (painted at assembly, not baked)
     assert any(l.get("skinned") for l in top["layers"])  # (the sleeves bend with the arms)
+
+
+def test_the_python_assembly_stacks_what_the_catalog_shows(bundle):
+    cat, out, _ = bundle
+    manifest, shared, packs = engine_bundle.load_bundle(out)
+    pkg = engine_bundle.assemble(cat, manifest, shared, packs, BASIC)
+    shown = {(l.slot, l.item, l.layer_key) for l in cat.layers(BASIC)}
+    for l in pkg["layers"]:
+        it = pkg["items"][l["itemIndex"]]
+        assert l["layerKey"] == "effect" or (it["slot"], it["item"], l["layerKey"]) in shown
+    bands = [l["band"] for l in pkg["layers"]]
+    assert bands == sorted(bands, reverse=True)  # front to back
+    assert pkg["missing"] == [] and pkg["motionType"] == "human" and pkg["format"] == 1
+    colors = cat.colors(BASIC)
+    painted = [p for l in pkg["layers"] for p in l["paths"] if p.get("colorId") in colors and p.get("fill") is not None]
+    assert painted and all(p["fill"] == [round(int(colors[p["colorId"]][i:i + 2], 16) / 255, 4) for i in (1, 3, 5)]
+                           for p in painted)
+
+
+def test_an_item_not_in_the_bundle_is_missing_and_the_rest_drawn(bundle):
+    cat, out, _ = bundle
+    manifest, shared, packs = engine_bundle.load_bundle(out)
+    pkg = engine_bundle.assemble(cat, manifest, shared, packs, {**BASIC, "headwear": "headwear015"})
+    assert pkg["missing"] == ["headwear/headwear015"] and pkg["layers"]
+
+
+def test_the_test_combinations_include_a_face_coloring_sharing_its_rig():
+    cat = Catalog()
+    combos = engine_bundle.fixture_combos(cat)
+    assert set(combos) == {"basic", "coat", "gloves", "sleeveless", "coloring"}
+    face = combos["coloring"]["faceexpression"]
+    assert face != combos["basic"]["faceexpression"]
+    assert catalog_rig.shared_rigs(cat)[f"faceexpression/{face}"] == f"faceexpression/{combos['basic']['faceexpression']}"
