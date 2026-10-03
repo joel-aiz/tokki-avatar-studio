@@ -106,7 +106,7 @@ pub fn assemble(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Scene 
     }
     let face = cat.selected(face_slot, selection);
     let (mut items, mut missing, mut stack) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut roles, mut arms, mut leg_limits) = (HashMap::new(), None, HashMap::new());
+    let (mut roles, mut role_order, mut arms, mut leg_limits) = (HashMap::new(), Vec::<String>::new(), None, HashMap::new());
     for (slot, item) in cat.selected_items(selection) {
         let key = format!("{slot}/{item}");
         let Some(pack) = bundle.pack(&key) else {
@@ -118,7 +118,15 @@ pub fn assemble(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Scene 
             *got = got.min(*v);
         }
         if slot == face_slot {
-            roles = pack.roles.clone().unwrap_or_default();
+            roles.clear();
+            role_order.clear();
+            for (name, v) in pack.roles.iter().flatten() {
+                let c: Vec<f32> = v.as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect()).unwrap_or_default();
+                if c.len() == 3 {
+                    roles.insert(name.clone(), [c[0], c[1], c[2]]);
+                    role_order.push(name.clone());
+                }
+            }
             arms = pack.arms.clone();
         }
         let effects = slot != face_slot || face.as_deref() == Some(item.as_str());
@@ -138,9 +146,9 @@ pub fn assemble(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Scene 
     let layers = stack.into_iter().map(|(_, _, item_index, mut spec)| {
         for p in &mut spec.paths {
             if let Some(fill) = p.fill {
-                p.role = roles.iter()
-                    .filter(|(_, c)| c.iter().zip(fill.iter()).all(|(a, b)| (a - b).abs() < 2e-3))
-                    .map(|(r, _)| r.clone()).min(); // (the first in name order if two match)
+                p.role = role_order.iter()
+                    .find(|r| roles[*r].iter().zip(fill.iter()).all(|(a, b)| (a - b).abs() < 2e-3))
+                    .cloned(); // (the first in the face pack's file order, as Python)
             }
             if let Some(hex) = p.color_id.as_ref().and_then(|id| colors.get(id)) {
                 let rgb = hex_rgb(hex);

@@ -203,7 +203,7 @@ pub struct ItemPack {
     #[serde(default)]
     pub leg_limits: Option<HashMap<String, f32>>,
     #[serde(default)]
-    pub roles: Option<HashMap<String, [f32; 3]>>,
+    pub roles: Option<serde_json::Map<String, serde_json::Value>>, // file order kept (the first match wins)
     #[serde(default)]
     pub arms: Option<Arms>,
 }

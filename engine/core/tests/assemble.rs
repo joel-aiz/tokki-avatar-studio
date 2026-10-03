@@ -19,17 +19,22 @@ fn every_test_combination_stacks_as_the_python_assembly() {
 #[test]
 fn the_palette_paints_the_paths_as_the_python_assembly() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
-    let combo = common::combo("basic");
-    let scene = assemble(&bundle, &selection(&combo));
-    let want = combo["package"]["layers"].as_array().unwrap();
-    for (layer, w) in scene.layers.iter().zip(want) {
-        for (p, wp) in layer.spec.paths.iter().zip(w["paths"].as_array().unwrap()) {
-            if let (Some(fill), Some(wf)) = (p.fill, wp["fill"].as_array()) {
-                for (a, b) in fill.iter().zip(wf) {
-                    assert!((a - b.as_f64().unwrap() as f32).abs() < 1e-3, "{}: {fill:?} {wf:?}", layer.spec.name);
+    for id in ["basic", "coat", "gloves", "sleeveless", "coloring"] {
+        let combo = common::combo(id);
+        let scene = assemble(&bundle, &selection(&combo));
+        let want = combo["package"]["layers"].as_array().unwrap();
+        assert_eq!(scene.layers.len(), want.len(), "{id}");
+        for (layer, w) in scene.layers.iter().zip(want) {
+            let wps = w["paths"].as_array().unwrap();
+            assert_eq!(layer.spec.paths.len(), wps.len(), "{id} {}", layer.spec.name);
+            for (p, wp) in layer.spec.paths.iter().zip(wps) {
+                if let (Some(fill), Some(wf)) = (p.fill, wp["fill"].as_array()) {
+                    for (a, b) in fill.iter().zip(wf) {
+                        assert!((a - b.as_f64().unwrap() as f32).abs() < 1e-3, "{id} {}: {fill:?} {wf:?}", layer.spec.name);
+                    }
                 }
+                assert_eq!(p.role.as_deref(), wp["role"].as_str(), "{id} {}", layer.spec.name);
             }
-            assert_eq!(p.role.as_deref(), wp["role"].as_str(), "{}", layer.spec.name);
         }
     }
 }
