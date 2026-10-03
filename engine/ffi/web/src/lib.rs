@@ -47,8 +47,11 @@ impl AvatarEngine {
     pub fn tick(&mut self, dt: f32) { self.inner.tick(dt) }
     /// Draws the frame; an empty one (size 0 or too large) leaves frameLen 0.
     pub fn render(&mut self, width: u32, height: u32) { self.inner.render(width, height); }
+    /// Where the last frame is in the wasm memory. JS must re-read framePtr, frameLen and memory.buffer after every
+    /// render, never caching a view: memory growth detaches views, and a size change moves the frame.
     #[wasm_bindgen(js_name = framePtr)]
     pub fn frame_ptr(&self) -> usize { self.inner.frame().as_ptr() as usize }
+    /// Byte length of the last frame (0 when nothing was drawn); read it again after every render, as framePtr.
     #[wasm_bindgen(js_name = frameLen)]
     pub fn frame_len(&self) -> usize { self.inner.frame().len() }
     #[wasm_bindgen(js_name = frameCopy)]

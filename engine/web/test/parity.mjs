@@ -14,6 +14,8 @@ for (const f of walk(path.join(out, 'bundle'))) builder.addFile(path.relative(pa
 const bundle = builder.build();
 const poses = JSON.parse(fs.readFileSync(path.join(out, 'poses.json'), 'utf8'));
 let worst = 0;
+let checked = 0;
+if (Object.keys(poses).length === 0) { console.error('poses.json has no poses'); process.exit(1); }
 for (const id of ['basic', 'coat']) {
   const combo = JSON.parse(fs.readFileSync(path.join(out, 'combos', `${id}.json`), 'utf8'));
   for (const [name, pose] of Object.entries(poses)) {
@@ -27,13 +29,15 @@ for (const id of ['basic', 'coat']) {
     engine.render(545, 763);
     const got = engine.frameCopy();
     const want = fs.readFileSync(path.join(out, 'native', `${id}__${name}.rgba`));
+    if (got.length !== want.length) { console.error(`${id}__${name}: the web frame is ${got.length} bytes, the Mac's is ${want.length}`); process.exit(1); }
     let differ = 0;
     for (let k = 0; k < want.length; k += 4) {
       const d = Math.max(Math.abs(got[k] - want[k]), Math.abs(got[k + 1] - want[k + 1]), Math.abs(got[k + 2] - want[k + 2]));
       if (d > 2) differ++;
     }
     worst = Math.max(worst, differ / (want.length / 4));
+    checked++;
   }
 }
-console.log('worst', worst);
-if (worst > 0.0005) { console.error('the web build draws otherwise'); process.exit(1); }
+console.log('worst', worst, 'poses checked', checked);
+if (!Number.isFinite(worst) || worst > 0.0005) { console.error('the web build draws otherwise'); process.exit(1); }
