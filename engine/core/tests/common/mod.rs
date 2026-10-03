@@ -38,3 +38,28 @@ pub fn poses() -> serde_json::Value {
 pub fn selection(combo: &serde_json::Value) -> std::collections::BTreeMap<String, String> {
     combo["selection"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect()
 }
+
+use avatar_engine::{AvatarEngine, Side};
+
+/// A reference pose (engine/fixtures/out/poses.json) set on the engine and snapped to.
+pub fn apply_pose(engine: &mut AvatarEngine, pose: &serde_json::Value) {
+    for (k, v) in pose.get("face").and_then(|f| f.as_object()).into_iter().flatten() {
+        engine.set_channel(k, v.as_f64().unwrap() as f32).unwrap();
+    }
+    for (k, v) in pose.get("feel").and_then(|f| f.as_object()).into_iter().flatten() {
+        engine.set_feeling(k, v.as_f64().unwrap() as f32).unwrap();
+    }
+    if let Some(l) = pose.get("look") {
+        let g = |k: &str| l.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        engine.set_look(g("x"), g("y"), g("head"));
+    }
+    for (side, key) in [(Side::Left, "L"), (Side::Right, "R")] {
+        if let Some(a) = pose.get("arms").and_then(|a| a.get(key)) {
+            engine.set_arm(side, a[1].as_f64().unwrap() as f32);
+        }
+        if let Some(l) = pose.get("legs").and_then(|a| a.get(key)) {
+            engine.set_leg(side, l[0].as_f64().unwrap() as f32, l[1].as_f64().unwrap() as f32);
+        }
+    }
+    engine.snap();
+}

@@ -3,9 +3,16 @@
 mod assemble;
 mod bundle;
 mod catalog;
+mod controls;
+mod engine;
+mod geom;
+mod pose;
 
 pub use assemble::{assemble, Scene, SceneItem, SceneLayer};
 pub use bundle::*;
+pub use controls::Controls;
+pub use engine::{AvatarEngine, Side};
+pub use pose::Pose;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {

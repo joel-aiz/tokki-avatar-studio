@@ -1,0 +1,70 @@
+use crate::assemble::{assemble, Scene};
+use crate::bundle::{Bundle, Shared};
+use crate::controls::{controls, Controls};
+use crate::pose::{clean_fore, clean_leg, ease, Pose};
+use crate::EngineError;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side { Left, Right }
+
+pub struct AvatarEngine {
+    pub(crate) shared: Shared,
+    pub(crate) scene: Scene,
+    target: Pose,
+    pub(crate) pose: Pose,
+    /// seconds the shown pose takes to catch up with the target (the prototype's follow)
+    pub follow: f32,
+    #[allow(dead_code)] // Task 7's render draws into it
+    pub(crate) pixmap: Option<tiny_skia::Pixmap>,
+}
+
+impl AvatarEngine {
+    pub fn new(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Result<AvatarEngine, EngineError> {
+        Ok(AvatarEngine { shared: bundle.shared.clone(), scene: assemble(bundle, selection), target: Pose::default(),
+                          pose: Pose::default(), follow: 0.06, pixmap: None })
+    }
+
+    /// The items of the selection the bundle lacks (drawn without them).
+    pub fn missing(&self) -> &[String] { &self.scene.missing }
+
+    pub fn set_channel(&mut self, name: &str, value: f32) -> Result<(), EngineError> {
+        if name.starts_with("expr:") || !self.shared.tables.keys.contains_key(name) {
+            return Err(EngineError::UnknownChannel(name.into()));
+        }
+        self.target.face.insert(name.into(), if value.is_finite() { value } else { 0.0 });
+        Ok(())
+    }
+
+    pub fn set_feeling(&mut self, name: &str, value: f32) -> Result<(), EngineError> {
+        if !self.shared.tables.keys.contains_key(&format!("expr:{name}")) {
+            return Err(EngineError::UnknownFeeling(name.into()));
+        }
+        self.target.feel.insert(name.into(), if value.is_finite() { value } else { 0.0 });
+        Ok(())
+    }
+
+    pub fn set_look(&mut self, x: f32, y: f32, head: f32) {
+        let f = |v: f32| if v.is_finite() { v } else { 0.0 };
+        self.target.look = [f(x), f(y), f(head)];
+    }
+
+    /// The elbow (degrees); the shoulders stay put (joint_rules).
+    pub fn set_arm(&mut self, side: Side, fore: f32) {
+        let s = side as usize;
+        self.target.arms[s] = [0.0, clean_fore(&self.shared, &self.scene, s, fore)];
+    }
+
+    pub fn set_leg(&mut self, side: Side, thigh: f32, shin: f32) {
+        let s = side as usize;
+        self.target.legs[s] = clean_leg(&self.shared, &self.scene, s, [thigh, shin]);
+    }
+
+    /// The shown pose at the target at once.
+    pub fn snap(&mut self) { self.pose = self.target.clone(); }
+
+    pub fn tick(&mut self, dt: f32) { ease(&mut self.pose, &self.target, dt, self.follow); }
+
+    /// The rig controls of the shown pose.
+    pub fn controls(&self) -> Controls { controls(&self.shared, &self.pose) }
+}
