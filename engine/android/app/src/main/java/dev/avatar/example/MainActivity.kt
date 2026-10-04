@@ -26,7 +26,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         assets.list(dir)!!.flatMap { name ->
             val path = "$dir/$name"
             val inner = assets.list(path)!!
-            if (inner.isEmpty()) listOf((if (base.isEmpty()) name else "$base/$name") to assets.open(path).readBytes())
+            if (inner.isEmpty()) listOf((if (base.isEmpty()) name else "$base/$name") to assets.open(path).use { it.readBytes() })
             else bundleFiles(path, if (base.isEmpty()) name else "$base/$name").toList()
         }.toMap()
 
@@ -37,8 +37,9 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             "hair" to "hair001", "top" to "top003", "bottom" to "bottom001"))
         view = ImageView(this)
         ms = TextView(this)
-        fun slider(max: Int, set: (Int) -> Unit) = SeekBar(this).apply {
+        fun slider(max: Int, start: Int = 0, set: (Int) -> Unit) = SeekBar(this).apply {
             this.max = max
+            progress = start
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) = set(p)
                 override fun onStartTrackingTouch(s: SeekBar) {}
@@ -49,7 +50,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             orientation = LinearLayout.VERTICAL
             addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(slider(100) { joy = it / 100f })
-            addView(slider(200) { gaze = it / 100f - 1f })
+            addView(slider(200, 100) { gaze = it / 100f - 1f })
             addView(slider(150) { arm = it.toFloat() })
             addView(ms)
         })

@@ -6,7 +6,7 @@ The palette's colors are not baked: a path keeps its color id, painted as the en
 Also the references the engine is tested against (engine/fixtures): the Python assembly of the test combinations
 (assemble: what rig_package.build does, from these files) and the poses the reference renderer draws.
 
-usage: .venv/bin/python pipeline/engine_bundle.py --out engine/fixtures/out [--combos basic coat gloves sleeveless]
+usage: .venv/bin/python pipeline/engine_bundle.py --out engine/fixtures/out
 """
 import argparse
 import copy

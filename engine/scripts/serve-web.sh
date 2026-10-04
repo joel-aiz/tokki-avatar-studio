@@ -2,5 +2,9 @@
 # engine/scripts/serve-web.sh: the web example on http://127.0.0.1:8790 (the bundle from engine/fixtures/out)
 set -euo pipefail
 cd "$(dirname "$0")/../web"
+if [ ! -d ../fixtures/out/bundle ]; then
+  echo "engine/fixtures/out/bundle 이 없다. 먼저 engine/scripts/fixtures.sh 를 돌린다." >&2
+  exit 1
+fi
 ln -sfn ../fixtures/out/bundle bundle
-python3 -m http.server 8790
+python3 -m http.server 8790 --bind 127.0.0.1
