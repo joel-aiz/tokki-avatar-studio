@@ -139,7 +139,7 @@ pub fn render(scene: &Scene, c: &Controls, pixmap: &mut Pixmap) {
                 let mut paint = Paint::default();
                 paint.set_color(color(rgb, alpha * p.stroke_opacity));
                 paint.anti_alias = true;
-                let stroke = Stroke { width: p.stroke_width, line_cap: cap(&p.line_cap), line_join: join(&p.line_join), ..Stroke::default() };
+                let stroke = Stroke { width: p.stroke_width, line_cap: cap(&p.line_cap), line_join: join(&p.line_join), miter_limit: 10.0, ..Stroke::default() };
                 pixmap.stroke_path(&path, &paint, &stroke, transform, None);
             }
         }
