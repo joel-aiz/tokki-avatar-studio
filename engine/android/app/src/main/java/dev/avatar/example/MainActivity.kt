@@ -67,8 +67,8 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     }
 
     override fun onDestroy() {
-        engine.close()
-        bundle.close()
+        if (::engine.isInitialized) engine.close()
+        if (::bundle.isInitialized) bundle.close()
         super.onDestroy()
     }
 
