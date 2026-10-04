@@ -1,0 +1,70 @@
+package dev.avatar.example
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.view.Choreographer
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import java.nio.ByteBuffer
+import uniffi.avatar_ffi.AvatarBundle
+import uniffi.avatar_ffi.AvatarEngine
+import uniffi.avatar_ffi.Side
+
+class MainActivity : Activity(), Choreographer.FrameCallback {
+    private lateinit var engine: AvatarEngine
+    private lateinit var view: ImageView
+    private lateinit var ms: TextView
+    private val bitmap = Bitmap.createBitmap(545, 763, Bitmap.Config.ARGB_8888)
+    private var joy = 0f; private var gaze = 0f; private var arm = 0f
+    private var last = 0L
+
+    private fun bundleFiles(dir: String = "bundle", base: String = ""): Map<String, ByteArray> =
+        assets.list(dir)!!.flatMap { name ->
+            val path = "$dir/$name"
+            val inner = assets.list(path)!!
+            if (inner.isEmpty()) listOf((if (base.isEmpty()) name else "$base/$name") to assets.open(path).readBytes())
+            else bundleFiles(path, if (base.isEmpty()) name else "$base/$name").toList()
+        }.toMap()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        engine = AvatarEngine(AvatarBundle(bundleFiles()), mapOf("faceexpression" to "faceexpression001-01",
+            "hair" to "hair001", "top" to "top003", "bottom" to "bottom001"))
+        view = ImageView(this)
+        ms = TextView(this)
+        fun slider(max: Int, set: (Int) -> Unit) = SeekBar(this).apply {
+            this.max = max
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) = set(p)
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(slider(100) { joy = it / 100f })
+            addView(slider(200) { gaze = it / 100f - 1f })
+            addView(slider(150) { arm = it.toFloat() })
+            addView(ms)
+        })
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        engine.setFeeling("joy", joy)
+        engine.setLook(gaze, 0f, 1f)
+        engine.setArm(Side.RIGHT, arm)
+        engine.tick(if (last == 0L) 0f else (frameTimeNanos - last) / 1e9f)
+        last = frameTimeNanos
+        val t = System.nanoTime()
+        val pixels = engine.render(545u, 763u)
+        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))  // RGBA, opaque: as ARGB_8888 keeps it in memory
+        ms.text = "계산·그리기 %.1f ms".format((System.nanoTime() - t) / 1e6)
+        view.setImageBitmap(bitmap)
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+}
