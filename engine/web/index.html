@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Avatar engine</title>
+<style>body { font: 14px sans-serif; margin: 16px } canvas { width: 272px; height: 381px; border: 1px solid #ddd }
+label { display: block; margin: 6px 0 }</style>
+<canvas id="view" width="545" height="763"></canvas>
+<label>기쁨 <input id="joy" type="range" min="0" max="1" step="0.01" value="0"></label>
+<label>시선 좌우 <input id="gaze" type="range" min="-1" max="1" step="0.01" value="0"></label>
+<label>오른팔 접기 <input id="arm" type="range" min="0" max="150" step="1" value="0"></label>
+<div id="ms"></div>
+<script type="module" src="./main.js"></script>
