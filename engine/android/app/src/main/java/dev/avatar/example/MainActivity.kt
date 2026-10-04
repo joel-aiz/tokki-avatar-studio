@@ -14,6 +14,7 @@ import uniffi.avatar_ffi.AvatarEngine
 import uniffi.avatar_ffi.Side
 
 class MainActivity : Activity(), Choreographer.FrameCallback {
+    private lateinit var bundle: AvatarBundle
     private lateinit var engine: AvatarEngine
     private lateinit var view: ImageView
     private lateinit var ms: TextView
@@ -31,7 +32,8 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        engine = AvatarEngine(AvatarBundle(bundleFiles()), mapOf("faceexpression" to "faceexpression001-01",
+        bundle = AvatarBundle(bundleFiles())
+        engine = AvatarEngine(bundle, mapOf("faceexpression" to "faceexpression001-01",
             "hair" to "hair001", "top" to "top003", "bottom" to "bottom001"))
         view = ImageView(this)
         ms = TextView(this)
@@ -51,7 +53,23 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             addView(slider(150) { arm = it.toFloat() })
             addView(ms)
         })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        last = 0L
         Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    override fun onPause() {
+        Choreographer.getInstance().removeFrameCallback(this)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        engine.close()
+        bundle.close()
+        super.onDestroy()
     }
 
     override fun doFrame(frameTimeNanos: Long) {
