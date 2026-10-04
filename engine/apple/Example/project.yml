@@ -1,0 +1,19 @@
+name: AvatarExample
+options:
+  bundleIdPrefix: dev.avatar
+  deploymentTarget: { iOS: "15.0" }
+packages:
+  AvatarEngine: { path: ../AvatarEngine }
+targets:
+  AvatarExample:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    resources:
+      - path: ../../fixtures/out/bundle
+        type: folder
+    dependencies:
+      - package: AvatarEngine
+    info:
+      path: Sources/Info.plist
+      properties: { UILaunchScreen: {} }
