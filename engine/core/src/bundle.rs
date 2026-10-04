@@ -220,6 +220,42 @@ fn parse<T: serde::de::DeserializeOwned>(files: &HashMap<String, Vec<u8>>, name:
     serde_json::from_slice(bytes).map_err(|e| EngineError::Format(format!("{name}: {e}")))
 }
 
+fn format(msg: String) -> EngineError { EngineError::Format(msg) }
+
+/// A bone's parents must lead to a root, not round in a circle.
+fn check_bones(file: &str, bones: &HashMap<String, Bone>) -> Result<(), EngineError> {
+    for start in bones.keys() {
+        let mut at = start;
+        for _ in 0..=bones.len() {
+            match bones.get(at).and_then(|b| b.parent.as_ref()) {
+                Some(p) if bones.contains_key(p) => at = p,
+                _ => break,
+            }
+            if at == start {
+                return Err(format(format!("{file}: bone {start} is its own ancestor")));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_shared(shared: &Shared) -> Result<(), EngineError> {
+    for (name, t) in &shared.tables.keys {
+        if t.values.len() < 2 || t.values.len() != t.at.len() || t.values.iter().any(|v| !v.is_finite()) {
+            return Err(format(format!("shared.json: table {name} needs 2 or more finite values and one answer each")));
+        }
+    }
+    let j = &shared.joints;
+    for (joint, map) in [("elbow", &j.elbow), ("hip", &j.hip), ("knee", &j.knee)] {
+        for side in ["L", "R"] {
+            if !map.contains_key(side) {
+                return Err(format(format!("shared.json: joints.{joint} lacks {side}")));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Bundle {
     /// The bundle of its files (path in the bundle -> bytes). The manifest's version first: another is refused.
     pub fn from_files(files: &HashMap<String, Vec<u8>>) -> Result<Bundle, EngineError> {
@@ -231,9 +267,22 @@ impl Bundle {
         let manifest: Manifest = parse(files, "manifest.json")?;
         let mut packs = HashMap::new();
         for (key, entry) in &manifest.items {
-            packs.insert(key.clone(), parse::<ItemPack>(files, &entry.file)?);
+            // An item whose file the bundle lacks is not loaded (apps download items one by one): the engine
+            // draws the rest and lists it in missing(). A file that is there but unreadable is an error.
+            if !files.contains_key(&entry.file) {
+                continue;
+            }
+            let pack = parse::<ItemPack>(files, &entry.file)?;
+            check_bones(&entry.file, &pack.bones)?;
+            packs.insert(key.clone(), pack);
         }
-        Ok(Bundle { catalog: parse(files, "catalog.json")?, shared: parse(files, "shared.json")?, manifest, packs })
+        let catalog: serde_json::Value = parse(files, "catalog.json")?;
+        if !catalog.get("slots").map_or(false, serde_json::Value::is_object) {
+            return Err(EngineError::Format("catalog.json: no slots object".into()));
+        }
+        let shared: Shared = parse(files, "shared.json")?;
+        check_shared(&shared)?;
+        Ok(Bundle { catalog, shared, manifest, packs })
     }
 
     /// The pack of an item ("slot/item"), through the aliases (a face coloring drawn as its source).

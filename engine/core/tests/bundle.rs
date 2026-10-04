@@ -1,5 +1,5 @@
 mod common;
-use avatar_engine::{Bundle, EngineError, FORMAT_VERSION};
+use avatar_engine::{AvatarEngine, Bundle, EngineError, FORMAT_VERSION};
 
 #[test]
 fn a_bundle_reads_its_items_and_follows_aliases() {
@@ -22,9 +22,85 @@ fn another_format_version_is_refused() {
     assert!(matches!(Bundle::from_files(&files), Err(EngineError::UnsupportedVersion(2))));
 }
 
+fn edit(files: &mut std::collections::HashMap<String, Vec<u8>>, name: &str, f: impl FnOnce(&mut serde_json::Value)) {
+    let mut v: serde_json::Value = serde_json::from_slice(&files[name]).unwrap();
+    f(&mut v);
+    files.insert(name.into(), serde_json::to_vec(&v).unwrap());
+}
+
+fn is_format(r: Result<Bundle, EngineError>) -> bool { matches!(r, Err(EngineError::Format(_))) }
+
 #[test]
-fn a_file_the_manifest_names_must_be_there() {
+fn an_item_without_its_file_is_listed_missing_and_the_rest_is_drawn() {
     let mut files = common::bundle_files();
     files.remove("items/top/top003.json");
-    assert!(matches!(Bundle::from_files(&files), Err(EngineError::MissingFile(f)) if f == "items/top/top003.json"));
+    let bundle = Bundle::from_files(&files).expect("the bundle loads");
+    let mut selection = common::selection(&common::combo("basic"));
+    selection.insert("top".into(), "top003".into());
+    let mut engine = AvatarEngine::new(&bundle, &selection).unwrap();
+    assert_eq!(engine.missing(), ["top/top003"]);
+    assert_eq!(engine.render(64, 64).len(), 64 * 64 * 4);
+}
+
+#[test]
+fn a_malformed_bundle_is_a_format_error() {
+    let mut files = common::bundle_files();
+    files.insert("shared.json".into(), b"{not json".to_vec());
+    assert!(is_format(Bundle::from_files(&files)));
+
+    let mut files = common::bundle_files();
+    edit(&mut files, "catalog.json", |c| { c.as_object_mut().unwrap().remove("slots"); });
+    assert!(is_format(Bundle::from_files(&files)));
+
+    let mut files = common::bundle_files();
+    edit(&mut files, "shared.json", |s| {
+        let key = s["tables"]["keys"].as_object().unwrap().keys().next().unwrap().clone();
+        s["tables"]["keys"][&key]["at"].as_array_mut().unwrap().pop();
+    });
+    assert!(is_format(Bundle::from_files(&files)));
+
+    let mut files = common::bundle_files();
+    edit(&mut files, "shared.json", |s| { s["joints"]["knee"].as_object_mut().unwrap().remove("R"); });
+    assert!(is_format(Bundle::from_files(&files)));
+
+    let mut files = common::bundle_files();
+    edit(&mut files, "items/top/top003.json", |p| {
+        let bones = p["bones"].as_object_mut().unwrap();
+        let names: Vec<String> = bones.keys().take(2).cloned().collect();
+        bones.get_mut(&names[0]).unwrap()["parent"] = names[1].clone().into();
+        bones.get_mut(&names[1]).unwrap()["parent"] = names[0].clone().into();
+    });
+    assert!(is_format(Bundle::from_files(&files)));
+}
+
+#[test]
+fn a_short_hex_color_is_drawn_without_a_panic() {
+    let mut files = common::bundle_files();
+    edit(&mut files, "catalog.json", |c| {
+        for slot in c["slots"].as_object_mut().unwrap().values_mut() {
+            for item in slot["items"].as_array_mut().into_iter().flatten() {
+                if let Some(p) = item.get_mut("palette").and_then(|p| p.as_object_mut()) {
+                    for v in p.values_mut() {
+                        *v = "#fff".into();
+                    }
+                }
+            }
+        }
+    });
+    let bundle = Bundle::from_files(&files).unwrap();
+    let mut engine = AvatarEngine::new(&bundle, &common::selection(&common::combo("coloring"))).unwrap();
+    assert_eq!(engine.render(64, 64).len(), 64 * 64 * 4);
+}
+
+#[test]
+fn an_alias_to_a_source_not_in_the_manifest_is_missing() {
+    let mut files = common::bundle_files();
+    let combo = common::combo("coloring");
+    let face = combo["selection"]["faceexpression"].as_str().unwrap().to_string();
+    edit(&mut files, "manifest.json", |m| { m["aliases"][format!("faceexpression/{face}")] = "nowhere/none".into(); });
+    let bundle = Bundle::from_files(&files).unwrap();
+    assert!(bundle.pack(&format!("faceexpression/{face}")).is_none());
+    let mut engine = AvatarEngine::new(&bundle, &common::selection(&combo)).unwrap();
+    assert!(engine.missing().iter().any(|m| m == &format!("faceexpression/{face}")));
+    assert_eq!(engine.render(64, 64).len(), 64 * 64 * 4);
 }

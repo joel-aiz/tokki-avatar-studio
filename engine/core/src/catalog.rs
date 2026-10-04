@@ -34,7 +34,8 @@ impl<'a> Catalog<'a> {
     }
 
     fn slots(&self) -> &Map<String, Value> {
-        self.raw["slots"].as_object().expect("catalog slots")
+        static NONE: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
+        self.raw.get("slots").and_then(Value::as_object).unwrap_or_else(|| NONE.get_or_init(Map::new))
     }
 
     pub fn kind(&self, slot: &str) -> String {
@@ -175,6 +176,6 @@ impl<'a> Catalog<'a> {
 
 pub fn hex_rgb(hex: &str) -> [f32; 3] {
     let h = hex.trim_start_matches('#');
-    let c = |i: usize| (u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) as f32 / 255.0 * 10000.0).round() / 10000.0;
+    let c = |i: usize| (h.get(i..i + 2).and_then(|d| u8::from_str_radix(d, 16).ok()).unwrap_or(0) as f32 / 255.0 * 10000.0).round() / 10000.0;
     [c(0), c(2), c(4)]
 }

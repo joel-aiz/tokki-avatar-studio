@@ -46,10 +46,10 @@ fn bone_order(bones: &HashMap<String, Bone>) -> Vec<String> {
         if seen.contains(n) || !bones.contains_key(n) {
             return;
         }
+        seen.insert(n.to_string()); // (before the parent, so a cycle ends)
         if let Some(p) = &bones[n].parent {
             visit(p, bones, seen, order);
         }
-        seen.insert(n.to_string());
         order.push(n.to_string());
     }
     for n in names {

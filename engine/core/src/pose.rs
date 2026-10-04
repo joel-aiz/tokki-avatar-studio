@@ -31,9 +31,9 @@ pub fn clean_leg(shared: &Shared, scene: &Scene, side: usize, leg: [f32; 2]) -> 
     }
     let j = &shared.joints;
     let lim = |k: &str| scene.leg_limits.get(k).copied().unwrap_or(f32::INFINITY);
-    let [mut lo, mut hi] = j.hip[SIDES[side]];
+    let [mut lo, mut hi] = j.hip.get(SIDES[side]).copied().unwrap_or([0.0, 0.0]);
     let (out, inn) = (lim("hipOut"), lim("hipIn"));
-    let knee = j.knee[SIDES[side]][1].min(lim("knee"));
+    let knee = j.knee.get(SIDES[side]).map_or(0.0, |k| k[1]).min(lim("knee"));
     if side == 0 {
         lo = lo.max(-inn);
         hi = hi.min(out);
