@@ -36,7 +36,11 @@ for (const s of index.samples) {
     totalMs += performance.now() - t0;
     frames++;
     const i = plans.me.saidLine(t);
-    if (i >= 0) { said++; longest = Math.max(longest, plans.me.saidChars(t)); if (!lines[i]) fail(`${s.id}: saidLine ${i} has no line`); }
+    if (i >= 0) { said++; longest = Math.max(longest, plans.me.saidChars(t)); if (!lines[i]) fail(`${s.id}: saidLine ${i} has no line`);
+      const n = plans.me.saidChars(t), whole = [...lines[i].text];
+      const shown = whole.slice(0, n).join('');
+      if ([...shown].length !== Math.min(n, whole.length)) fail(`${s.id} t=${t}: shown text has ${[...shown].length} code points, saidChars ${n}`);
+    }
   }
   if (said === 0) fail(`${s.id}: no line is said at any moment`);
   console.log(`${s.id}: ${dur.toFixed(1)} s, ${lines.length} lines, said at ${said} frames, most chars ${longest}`);

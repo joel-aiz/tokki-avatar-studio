@@ -34,23 +34,45 @@ for (const v of views) v.ctx = v.canvas.getContext('2d');
 const fmt = (s) => s.toFixed(1);
 const setPlaying = (on) => { playing = on; $('toggle').textContent = on ? '멈춤' : '재생'; lastNow = performance.now(); };
 
+let loadId = 0;
+let shownId = null;
 const loadSample = async (id) => {
+  const mine = ++loadId;
   setPlaying(false);
+  const next = [];
   try {
-    // the plans are read first, so a missing file leaves the old sample as it was
     const bytes = await Promise.all(views.map((v) => getBytes(`performances/${id}__${v.key}.json`)));
-    const next = bytes.map((b) => new Plan(b));
-    views.forEach((v, i) => engines[v.key].play(next[i]));
+    if (mine !== loadId) return; // a later choice took over
+    for (const b of bytes) next.push(new Plan(b));
+    const old = plans;
+    const played = [];
+    try {
+      views.forEach((v, i) => { engines[v.key].play(next[i]); played.push(v); });
+    } catch (e) {
+      // the engines stay on the same sample: the ones already moved go back to their old plans
+      if (old) for (const v of played) engines[v.key].play(old[v.key]);
+      throw e;
+    }
     plans = Object.fromEntries(views.map((v, i) => [v.key, next[i]]));
+    if (old) for (const v of views) old[v.key].free();
+    next.length = 0;
     lines = JSON.parse(plans.me.linesJson());
     duration = plans.me.duration;
     $('time').max = String(duration);
     t = 0;
     dirty = true;
     recent.length = 0;
+    shownId = id;
+    $('error').hidden = true;
+    $('error').textContent = '';
     setPlaying(true);
   } catch (e) {
-    showError(e);
+    if (mine === loadId) {
+      if (shownId !== null) $('sample').value = shownId;
+      showError(e);
+    }
+  } finally {
+    for (const p of next) p.free();
   }
 };
 
@@ -75,7 +97,7 @@ const frame = () => {
   if (i >= 0 && lines[i]) {
     // in the me plan the avatar itself is "bot" and the partner "user" (the other plan has them the other way round)
     b.firstChild.textContent = lines[i].speaker === 'bot' ? '나' : '상대';
-    b.lastChild.textContent = lines[i].text.slice(0, plans.me.saidChars(t));
+    b.lastChild.textContent = [...lines[i].text].slice(0, plans.me.saidChars(t)).join('');
   } else {
     b.firstChild.textContent = '';
     b.lastChild.textContent = '';
@@ -87,7 +109,7 @@ const frame = () => {
 const loop = (now) => {
   try {
     if (playing) {
-      t += (now - lastNow) / 1000;
+      t += Math.min(Math.max((now - lastNow) / 1000, 0), 0.1);
       lastNow = now;
       if (t >= duration) { t = duration; setPlaying(false); }
       dirty = true;

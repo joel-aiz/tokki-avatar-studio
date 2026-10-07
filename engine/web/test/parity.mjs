@@ -56,7 +56,9 @@ if (picks.length === 0) { console.error('picks.json has no picks'); process.exit
 let actingChecked = 0;
 for (const pick of picks) {
   const name = `acting__${pick.sample}__${pick.who}__${pick.frame}`;
-  const engine = new AvatarEngine(bundle, JSON.stringify(index.combos[pick.who]));
+  const selection = JSON.parse(fs.readFileSync(path.join(out, 'combos', `${pick.combo}.json`), 'utf8')).selection;
+  if (JSON.stringify(selection) !== JSON.stringify(index.combos[pick.who])) console.warn(`${name}: the pick's combo ${pick.combo} differs from index.combos.${pick.who}`);
+  const engine = new AvatarEngine(bundle, JSON.stringify(selection));
   engine.play(new Performance(fs.readFileSync(path.join(out, 'performances', `${pick.sample}__${pick.who}.json`))));
   engine.seek(pick.frame / 30);
   engine.render(545, 763);
