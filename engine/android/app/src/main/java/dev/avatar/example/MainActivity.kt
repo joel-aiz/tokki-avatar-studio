@@ -21,6 +21,7 @@ import org.json.JSONObject
 import uniffi.avatar_ffi.AvatarBundle
 import uniffi.avatar_ffi.AvatarEngine
 import uniffi.avatar_ffi.Performance
+import uniffi.avatar_ffi.SpokenLine
 
 private const val W = 545
 private const val H = 763
@@ -32,6 +33,7 @@ private class Actor(val engine: AvatarEngine, val view: ImageView) {
     val pixels: ByteBuffer = ByteBuffer.allocateDirect(W * H * 4)
     val address = Pointer.nativeValue(Native.getDirectBufferPointer(pixels)).toULong()
     var performance: Performance? = null
+    var lines: List<SpokenLine> = emptyList()  // read once per plan, not per frame
 
     fun show(seconds: Double) {
         engine.seek(seconds)
@@ -45,6 +47,7 @@ private class Actor(val engine: AvatarEngine, val view: ImageView) {
     fun replace(next: Performance?) {
         performance?.close()
         performance = next
+        lines = next?.lines() ?: emptyList()
     }
 
     fun close() {
@@ -87,12 +90,16 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         return o.keys().asSequence().associateWith { o.getString(it) }
     }
 
+    private var error: String? = null  // while set, the line view shows it and frames do not overwrite it
+    private var faulted = false        // a frame failed: no drawing until the next successful load
+
     private fun fail(what: String, e: Throwable) {
         Log.e("avatar", what, e)
-        lineView.text = "$what: ${e.message ?: e.javaClass.simpleName}"
-        playing = false
-        if (::playButton.isInitialized) playButton.text = "재생"
+        error = "$what: ${e.message ?: e.javaClass.simpleName}"
+        lineView.text = error
     }
+
+    private fun setText(v: TextView, s: String) { if (v.text.toString() != s) v.text = s }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -171,7 +178,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 playButton.text = "재생"
                 time = p / 100.0
             }
-            override fun onStartTrackingTouch(s: SeekBar) {}
+            override fun onStartTrackingTouch(s: SeekBar) { playing = false; playButton.text = "재생" }
             override fun onStopTrackingTouch(s: SeekBar) {}
         })
     }
@@ -184,15 +191,25 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             val b = me!!
             val otherPlan = Performance(asset("performances/${id}__other.json"))
             val mePlan = try { Performance(asset("performances/${id}__me.json")) } catch (e: Throwable) { otherPlan.close(); throw e }
-            a.engine.play(otherPlan)
-            b.engine.play(mePlan)
+            try {
+                a.engine.play(otherPlan)
+                b.engine.play(mePlan)
+            } catch (e: Throwable) {
+                // keep the previous sample on both engines
+                a.performance?.let { try { a.engine.play(it) } catch (_: Throwable) {} }
+                otherPlan.close(); mePlan.close()
+                throw e
+            }
             a.replace(otherPlan)
             b.replace(mePlan)
+            error = null
+            faulted = false
             duration = maxOf(otherPlan.duration(), mePlan.duration())
             seekBar.max = (duration * 100).toInt()
             time = 0.0
             playing = true
             playButton.text = "멈춤"
+            spent = 0.0; frames = 0
             Log.i("avatar", "sample $id: ${duration}s")
         } catch (e: Throwable) {
             fail("계획을 불러오지 못함($id)", e)
@@ -222,7 +239,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         for ((who, actor) in listOf("상대" to other, "나" to me)) {
             val p = actor?.performance ?: continue
             val s = p.said(time) ?: continue
-            val line = p.lines().getOrNull(s.line.toInt()) ?: continue
+            val line = actor.lines.getOrNull(s.line.toInt()) ?: continue
             val n = minOf(s.chars.toInt(), line.text.codePointCount(0, line.text.length))
             parts += "$who: " + line.text.substring(0, line.text.offsetByCodePoints(0, n))
         }
@@ -235,7 +252,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             last = frameTimeNanos
             val a = other
             val b = me
-            if (a?.performance != null && b?.performance != null) {
+            if (!faulted && a?.performance != null && b?.performance != null) {
                 if (playing) {
                     time += dt
                     if (time >= duration) { time = duration; playing = false; playButton.text = "재생" }
@@ -245,9 +262,9 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 a.show(time)
                 b.show(time)
                 val took = (System.nanoTime() - t) / 1e6
-                lineView.text = said()
-                timeView.text = "%.1f / %.1f초".format(time, duration)
-                msView.text = "계산·그리기 %.1f ms (두 명)".format(took)
+                if (error == null) setText(lineView, said())
+                setText(timeView, "%.1f / %.1f초".format(time, duration))
+                setText(msView, "계산·그리기 %.1f ms (두 명)".format(took))
                 if (playing) {
                     spent += took
                     if (++frames == 60) {  // (the mean of a second's frames, for `adb logcat -s avatar`)
@@ -257,6 +274,9 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 }
             }
         } catch (e: Throwable) {
+            faulted = true  // logged once; drawing resumes only after a successful load
+            playing = false
+            playButton.text = "재생"
             fail("그리기 실패", e)
         }
         Choreographer.getInstance().postFrameCallback(this)
