@@ -11,6 +11,8 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 웹
 |---|---|
 | 묶음과 기준 | `engine/scripts/fixtures.sh` |
 | 시험(맥) | `cd engine && cargo test` (속도는 `cargo test --release`) |
+| 카탈로그 전체 묶음 | `.venv/bin/python pipeline/engine_bundle.py --all` → `build/engine_bundle` (약 1분 반). 고른 아이템만: `--items top/top003 hair/hair001 --out 폴더` |
+| 전체 묶음 확인 | `cd engine && cargo test -p avatar-engine --release --test whole -- --ignored --nocapture` (모든 아이템을 읽고, 기본 아바타에 입혀 팔·다리를 움직여 그린다. 전체 묶음을 먼저 만든다) |
 | 웹 | `engine/scripts/build-web.sh`, `engine/scripts/serve-web.sh` → http://127.0.0.1:8790 |
 | 웹 맥과 같은 그림 확인 | `node engine/web/test/parity.mjs` (`build-web.sh`가 만든 `pkg-node`와, `cd engine && cargo test`가 쓰는 `engine/fixtures/out/native/*.rgba` 필요. 시험을 먼저 돌린다) |
 | iOS | `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate` 후 Xcode로 실행 |
@@ -26,13 +28,18 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 웹
 | 항목 | 값 |
 |---|---|
 | 묶음 크기(시험 조합 다섯의 아이템, JSON) | 1.7 MB |
+| 카탈로그 전체 묶음 | 아이템 376개(다른 아이템의 그림을 쓰는 것 20개 더), 15.8 MB, gzip 3.4 MB. 내보내기 92초. 아이템 하나 평균 40 KB, 가장 큰 것은 `bottom012` 879 KB |
+| 아바타 하나에 필요한 것 | 공통 파일 셋(`catalog`·`shared`·`manifest`) 561 KB(gzip 68 KB) + 기본 조합의 아이템 410 KB(gzip 65 KB) |
+| 전체 묶음 읽기(맥 release) | 파일 읽기 30 ms, 해석 51 ms. 조립은 아바타 하나 약 0.6 ms |
+| 모든 아이템 그리기 | 396개(그림을 나눠 쓰는 것 포함)를 기본 아바타에 입혀 팔·다리를 끝까지 움직여도 빠진 것·멈춤 없음. 한 장 평균 1.1 ms(맥 release) |
 | 기준 그림과의 차이(가장 큰 것) | 0.126% 픽셀 (gloves, fold_left). 기준은 0.3% |
 | 웹(wasm)과 맥의 그림 차이 | 0 (같음) |
 | 맥 release 프레임당 | 약 1.0 ms |
 | iOS 시뮬레이터 프레임당 | `renderInto` 약 0.7 ms, 복사해서 받는 `render` 약 3.7 ms (iPhone 15 Pro, iOS 17.5 시뮬레이터, 60장 평균) |
 | wasm 크기 | 764 KB (`engine/web/pkg/avatar_web_bg.wasm`) |
 | Android `libavatar_ffi.so` | arm64 1.7 MB (APK 안 압축 1.16 MB), armv7 1.4 MB, x86_64 2.0 MB. 디버그 APK 5.9 MB |
-| 아이폰 / Android 기기 / 브라우저 | 예제 앱에서 사용자가 잰다 |
+| 아이폰 프레임당 | 약 2.2 ms (iPhone 14 Pro, 예제 앱의 「계산·그리기」, `renderInto`). 60 fps 한 프레임 16.7 ms의 약 13% |
+| Android 기기 / 브라우저 | 예제 앱에서 사용자가 잰다 |
 
 ## 아직 안 하는 것
 연기 엔진, 모델, 몸짓·기호·효과·하트, 두 아바타(나·상대) 표시, 내려받기·캐시, 배포. 지금은 한 아바타를 묶음에서 조립해 그리는 데까지다.

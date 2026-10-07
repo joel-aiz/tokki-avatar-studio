@@ -6,7 +6,9 @@ The palette's colors are not baked: a path keeps its color id, painted as the en
 Also the references the engine is tested against (engine/fixtures): the Python assembly of the test combinations
 (assemble: what rig_package.build does, from these files) and the poses the reference renderer draws.
 
-usage: .venv/bin/python pipeline/engine_bundle.py --out engine/fixtures/out
+usage: .venv/bin/python pipeline/engine_bundle.py                    (the test bundle and references: engine/fixtures/out)
+       .venv/bin/python pipeline/engine_bundle.py --all              (every item: build/engine_bundle)
+       .venv/bin/python pipeline/engine_bundle.py --items top/top003 hair/hair001 [--out DIR]
 """
 import argparse
 import copy
@@ -81,23 +83,47 @@ def _write(path, data):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def write_bundle(catalog, keys, out, head_box=None):
+def all_keys(catalog):
+    """ "slot/item" of everything the catalog draws: the base, then every item of every asset slot (not the emoji)."""
+    return ["base/-"] + [f"{slot}/{item['id']}" for slot, spec in catalog.slots.items()
+                         if catalog.kind(slot) == "asset" and slot != "emoji" for item in spec.get("items", [])]
+
+
+def write_bundle(catalog, keys, out, head_box=None, failed=None, each=None):
     """Write the bundle of these items ("slot/item") into out; returns the manifest. An item drawn as an earlier one
-    of its group (a face's colorings: catalog_rig.shared_rigs) is written once and aliased."""
+    of its group (a face's colorings: catalog_rig.shared_rigs) is written once and aliased.
+
+    An item that cannot be rigged stops the export, unless a list is given as failed: then (key, error) is added to
+    it, the item left out (the engine draws the rest and names it missing) and the others written. each(key) is
+    called as an item is written."""
     out = Path(out)
     head_box = head_box or catalog_rig.reference_head_box(catalog)
     shared_rigs = catalog_rig.shared_rigs(catalog)
     manifest = {"formatVersion": FORMAT_VERSION, "items": {}, "aliases": {}}
+    unriggable = set()
     for key in keys:
         source = shared_rigs.get(key, key)
+        if source in unriggable:
+            continue
         if source != key:
             manifest["aliases"][key] = source
         if source in manifest["items"]:
             continue
         slot, item = source.split("/", 1)
         file = f"items/{slot}/{item.replace('/', '_')}.json"
-        digest = _write(out / file, item_pack(catalog, slot, item, head_box))
+        try:
+            pack = item_pack(catalog, slot, item, head_box)
+        except Exception as e:  # (whatever the rigging of one drawing raises: reported, not hidden)
+            if failed is None:
+                raise
+            failed.append((source, f"{type(e).__name__}: {e}"))
+            unriggable.add(source)
+            manifest["aliases"].pop(key, None)
+            continue
+        digest = _write(out / file, pack)
         manifest["items"][source] = {"file": file, "sha256": digest, "motionType": item_motion_type(catalog, slot, item)}
+        if each:
+            each(source)
     _write(out / "catalog.json", catalog.raw)  # (with catalog/fixes.json applied, as the pipeline reads it)
     _write(out / "shared.json", shared_data())
     _write(out / "manifest.json", manifest)
@@ -202,12 +228,48 @@ def write_fixtures(catalog, out):
     _write(out / "poses.json", POSES)
 
 
+def bundle_size(out):
+    """(files, bytes, bytes gzipped file by file) of a bundle: what an app holds and what it downloads."""
+    import gzip
+    files = [p for p in Path(out).rglob("*.json")]
+    return len(files), sum(p.stat().st_size for p in files), sum(len(gzip.compress(p.read_bytes())) for p in files)
+
+
+def export(catalog, keys, out):
+    """Write the bundle of these items alone (no test references), saying how it went; returns the items that could
+    not be rigged."""
+    import time
+    failed, start = [], time.time()
+    def each(key):
+        print(f"  {len(seen) + 1}/{len(keys)} {key}  {time.time() - start:.0f}s", flush=True)
+        seen.append(key)
+    seen = []
+    manifest = write_bundle(catalog, keys, out, failed=failed, each=each)
+    files, size, packed = bundle_size(out)
+    print(f"bundle -> {out}: {len(manifest['items'])} items, {len(manifest['aliases'])} drawn as another, "
+          f"{files} files, {size / 1e6:.1f} MB ({packed / 1e6:.1f} MB gzipped), {time.time() - start:.0f}s")
+    for key, error in failed:
+        print(f"  not rigged: {key}: {error}")
+    return failed
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--out", default=str(ROOT / "engine" / "fixtures" / "out"))
+    ap.add_argument("--out", help="where to write (default: engine/fixtures/out, or build/engine_bundle with --all/--items)")
+    ap.add_argument("--all", action="store_true", help="the bundle of every item of the catalog, without test references")
+    ap.add_argument("--items", nargs="+", metavar="SLOT/ITEM", help="the bundle of these items (and the base) alone")
     args = ap.parse_args()
-    write_fixtures(Catalog(), args.out)
-    print(f"bundle and fixtures -> {args.out}")
+    catalog = Catalog()
+    if args.all or args.items:
+        known = all_keys(catalog)
+        unknown = [k for k in args.items or [] if k not in known]
+        if unknown:
+            ap.error(f"not in the catalog: {' '.join(unknown)}")
+        keys = known if args.all else ["base/-"] + [k for k in args.items if k != "base/-"]
+        raise SystemExit(1 if export(catalog, keys, args.out or ROOT / "build" / "engine_bundle") else 0)
+    out = args.out or ROOT / "engine" / "fixtures" / "out"
+    write_fixtures(catalog, out)
+    print(f"bundle and fixtures -> {out}")
 
 
 if __name__ == "__main__":

@@ -67,6 +67,32 @@ def test_an_item_not_in_the_bundle_is_missing_and_the_rest_drawn(bundle):
     assert pkg["missing"] == ["headwear/headwear015"] and pkg["layers"]
 
 
+def test_every_item_of_the_catalog_is_named_for_the_whole_export():
+    cat = Catalog()
+    keys = engine_bundle.all_keys(cat)
+    assert keys[0] == "base/-" and len(keys) == len(set(keys))
+    assert {"top/top003", "faceexpression/faceexpression001-01", "spitem/spitem003"} <= set(keys)
+    assert not any(k.startswith(("emoji/", "background_palette/")) for k in keys)  # (not drawn items)
+    assert len(keys) == 1 + sum(len(spec["items"]) for slot, spec in cat.slots.items()
+                                if cat.kind(slot) == "asset" and slot != "emoji")
+
+
+def test_an_item_that_cannot_be_rigged_is_reported_and_the_rest_written(tmp_path, monkeypatch):
+    cat = Catalog()
+    rigged = engine_bundle.item_pack
+    def pack(catalog, slot, item, head_box):
+        if item == "hair001":
+            raise ValueError("no such drawing")
+        return rigged(catalog, slot, item, head_box)
+    monkeypatch.setattr(engine_bundle, "item_pack", pack)
+    failed = []
+    manifest = engine_bundle.write_bundle(cat, ["base/-", "hair/hair001", "bottom/bottom001"], tmp_path, failed=failed)
+    assert [k for k, _ in failed] == ["hair/hair001"] and "no such drawing" in failed[0][1]
+    assert set(manifest["items"]) == {"base/-", "bottom/bottom001"}
+    with pytest.raises(ValueError):  # (without a list to report to, the export stops)
+        engine_bundle.write_bundle(cat, ["hair/hair001"], tmp_path / "strict")
+
+
 def test_the_test_combinations_include_a_face_coloring_sharing_its_rig():
     cat = Catalog()
     combos = engine_bundle.fixture_combos(cat)

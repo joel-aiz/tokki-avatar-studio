@@ -10,7 +10,11 @@ pub fn out_dir() -> PathBuf {
 
 /// Every file of the bundle, by its path in the bundle ("manifest.json", "items/top/top003.json", ...).
 pub fn bundle_files() -> HashMap<String, Vec<u8>> {
-    let root = out_dir().join("bundle");
+    files_of(out_dir().join("bundle"))
+}
+
+/// Every file under a bundle's folder, by its path in the bundle.
+pub fn files_of(root: PathBuf) -> HashMap<String, Vec<u8>> {
     let mut files = HashMap::new();
     let mut stack = vec![root.clone()];
     while let Some(dir) = stack.pop() {
