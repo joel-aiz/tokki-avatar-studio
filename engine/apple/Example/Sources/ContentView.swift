@@ -1,85 +1,221 @@
 import AvatarEngine
 import SwiftUI
 
-final class Avatar: ObservableObject {
-    private(set) var engine: AvatarEngine?
-    @Published var loadError: String?
-    @Published var image: CGImage?
-    @Published var ms: Double = 0
-    var joy: Float = 0, gaze: Float = 0, arm: Float = 0
-    private var last = Date()
+struct Sample: Decodable, Hashable {
+    let id: String
+    let title: String
+}
+
+private struct Index: Decodable {
+    let samples: [Sample]
+    let combos: [String: [String: String]]
+}
+
+/// One avatar's frame memory (allocated once, the engine draws straight into it) and its engine.
+final class Face {
+    let engine: AvatarEngine
     let width: UInt32 = 545, height: UInt32 = 763
-    /// the frame's memory, allocated once: the engine draws straight into it (no copy, nothing allocated per frame)
     private let pixels: UnsafeMutableRawPointer
     private let canvas: CGContext?
     private var byteCount: Int { Int(width) * Int(height) * 4 }
 
-    deinit { pixels.deallocate() }
-
-    init() {
+    init(engine: AvatarEngine) {
+        self.engine = engine
         let (w, h) = (Int(width), Int(height))
         let memory = UnsafeMutableRawPointer.allocate(byteCount: w * h * 4, alignment: 16)
         pixels = memory
         canvas = CGContext(data: memory, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    }
+
+    deinit { pixels.deallocate() }
+
+    /// seeks and draws; returns false when the engine did not draw
+    func draw(at seconds: Double) -> Bool {
+        engine.seek(seconds: seconds)
+        return engine.renderInto(address: UInt64(UInt(bitPattern: pixels)), length: UInt64(byteCount), width: width, height: height)
+    }
+
+    func picture() -> CGImage? { canvas?.makeImage() }
+}
+
+/// Two avatars (other, me), their buffers and the clock.
+final class Stage: ObservableObject {
+    @Published var loadError: String?
+    @Published var playError: String?
+    @Published var samples: [Sample] = []
+    @Published var sample: Sample?
+    @Published var otherImage: CGImage?
+    @Published var meImage: CGImage?
+    @Published var time = 0.0
+    @Published var duration = 0.0
+    @Published var isPlaying = false
+    @Published var speaker = ""
+    @Published var said = ""
+    @Published var ms = 0.0
+
+    private var me: Face?
+    private var other: Face?
+    private var mePlan: Performance?
+    private var performancesRoot: URL?
+    private var last = Date()
+    private var costs: [Double] = []
+    private var costsSince = Date()
+
+    init() {
         do {
-            guard let root = Bundle.main.url(forResource: "bundle", withExtension: nil)
-            else { throw NSError(domain: "AvatarExample", code: 1, userInfo: [NSLocalizedDescriptionKey: "bundle 폴더가 앱 리소스에 없다"]) }
+            let bundleRoot = try folder("bundle")
+            var files: [String: Data] = [:]
             // paths relative to the folder, as the bundle names its files (no prefix to cut: on a device the same
             // folder is spelled both /var/… and /private/var/…)
-            var files: [String: Data] = [:]
-            for name in try FileManager.default.subpathsOfDirectory(atPath: root.path) where name.hasSuffix(".json") {
-                files[name] = try Data(contentsOf: root.appendingPathComponent(name))
+            for name in try FileManager.default.subpathsOfDirectory(atPath: bundleRoot.path) where name.hasSuffix(".json") {
+                files[name] = try Data(contentsOf: bundleRoot.appendingPathComponent(name))
             }
-            engine = try AvatarEngine(bundle: try AvatarBundle(files: files),
-                                      selection: ["faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top003", "bottom": "bottom001"])
-            print("avatar loaded, missing:", engine?.missing() ?? [])
+            let bundle = try AvatarBundle(files: files)
+            let root = try folder("performances")
+            performancesRoot = root
+            let index = try JSONDecoder().decode(Index.self, from: Data(contentsOf: root.appendingPathComponent("index.json")))
+            guard let meCombo = index.combos["me"], let otherCombo = index.combos["other"], let first = index.samples.first
+            else { throw NSError(domain: "AvatarExample", code: 2, userInfo: [NSLocalizedDescriptionKey: "index.json에 combos 또는 samples가 없다"]) }
+            let meEngine = try AvatarEngine(bundle: bundle, selection: meCombo)
+            let otherEngine = try AvatarEngine(bundle: bundle, selection: otherCombo)
+            me = Face(engine: meEngine)
+            other = Face(engine: otherEngine)
+            samples = index.samples
+            print("avatars loaded, missing: me", meEngine.missing(), "other", otherEngine.missing())
+            choose(first)
         } catch {
             loadError = "\(error)"
-            print("avatar not loaded:", error)
+            print("avatars not loaded:", error)
         }
     }
 
+    private func folder(_ name: String) throws -> URL {
+        guard let url = Bundle.main.url(forResource: name, withExtension: nil)
+        else { throw NSError(domain: "AvatarExample", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(name) 폴더가 앱 리소스에 없다"]) }
+        return url
+    }
+
+    /// loads the sample's two plans, plays both from 0
+    func choose(_ next: Sample) {
+        guard let me, let other, let root = performancesRoot else { return }
+        sample = next
+        playError = nil
+        do {
+            let mePlan = try Performance(json: Data(contentsOf: root.appendingPathComponent("\(next.id)__me.json")))
+            let otherPlan = try Performance(json: Data(contentsOf: root.appendingPathComponent("\(next.id)__other.json")))
+            try me.engine.play(performance: mePlan)
+            try other.engine.play(performance: otherPlan)
+            self.mePlan = mePlan
+            duration = max(mePlan.duration(), otherPlan.duration())
+            time = 0
+            last = Date()
+            isPlaying = true
+        } catch {
+            playError = "\(error)"
+            isPlaying = false
+            print("play failed:", error)
+        }
+    }
+
+    func restart() { if let sample { choose(sample) } }
+
+    func toggle() {
+        if isPlaying { isPlaying = false; return }
+        if time >= duration { time = 0 }
+        last = Date()
+        isPlaying = true
+    }
+
+    /// dragging the slider: pause and show that moment
+    func scrub(_ seconds: Double) {
+        isPlaying = false
+        time = min(max(seconds, 0), duration)
+    }
+
     func frame() {
-        guard let engine else { return }
-        try? engine.setFeeling(name: "joy", value: joy)
-        engine.setLook(x: gaze, y: 0, head: 1)
-        engine.setArm(side: .right, fore: arm)
+        guard let me, let other else { return }
         let now = Date()
-        let t = Date()
-        engine.tick(dt: Float(now.timeIntervalSince(last)))
+        if isPlaying {
+            time += now.timeIntervalSince(last)
+            if time >= duration { time = duration; isPlaying = false }
+        }
         last = now
-        guard engine.renderInto(address: UInt64(UInt(bitPattern: pixels)), length: UInt64(byteCount), width: width, height: height)
-        else { return }
-        ms = Date().timeIntervalSince(t) * 1000
-        image = canvas?.makeImage()  // (the picture SwiftUI keeps: the one copy left, made by the system)
+        let started = Date()
+        let drewOther = other.draw(at: time)
+        let drewMe = me.draw(at: time)
+        let cost = Date().timeIntervalSince(started) * 1000
+        if drewOther { otherImage = other.picture() }
+        if drewMe { meImage = me.picture() }
+        if let plan = mePlan, let said = plan.said(seconds: time) {
+            let lines = plan.lines()
+            if Int(said.line) < lines.count {
+                let line = lines[Int(said.line)]
+                speaker = line.speaker == "me" ? "나" : "상대"
+                self.said = String(line.text.prefix(Int(said.chars)))
+            }
+        } else {
+            speaker = ""
+            said = ""
+        }
+        if isPlaying {
+            costs.append(cost)
+            if now.timeIntervalSince(costsSince) >= 1 {
+                ms = costs.reduce(0, +) / Double(costs.count)
+                print(String(format: "frame ms %.1f (two avatars)", ms))
+                costs.removeAll()
+                costsSince = now
+            }
+        } else {
+            costs.removeAll()
+            costsSince = now
+        }
     }
 }
 
 struct ContentView: View {
-    @StateObject var avatar = Avatar()
-    @State var joy = 0.0
-    @State var gaze = 0.0
-    @State var arm = 0.0
+    @StateObject var stage = Stage()
 
     var body: some View {
-        if let error = avatar.loadError {
+        if let error = stage.loadError {
             Text("아바타를 불러오지 못했다: \(error)").padding()
         } else {
-            VStack {
+            VStack(spacing: 8) {
                 TimelineView(.animation) { context in
-                    Group {
-                        if let image = avatar.image { Image(decorative: image, scale: 2) } else { Color.white }
+                    HStack(spacing: 0) {
+                        avatarView(stage.otherImage)
+                        avatarView(stage.meImage)
                     }
-                    .onChange(of: context.date) { _ in avatar.frame() }
+                    .onChange(of: context.date) { _ in stage.frame() }
                 }
-                .frame(width: 272, height: 381)
-                Slider(value: $joy, in: 0...1) { Text("기쁨") }.onChange(of: joy) { avatar.joy = Float($0) }
-                Slider(value: $gaze, in: -1...1) { Text("시선") }.onChange(of: gaze) { avatar.gaze = Float($0) }
-                Slider(value: $arm, in: 0...150) { Text("오른팔") }.onChange(of: arm) { avatar.arm = Float($0) }
-                Text(String(format: "계산·그리기 %.1f ms", avatar.ms))
+                .aspectRatio(CGFloat(545 * 2) / 763, contentMode: .fit)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(stage.speaker).font(.caption).foregroundColor(.secondary)
+                    Text(stage.said).font(.body).frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+                }
+                Picker("샘플", selection: Binding(get: { stage.sample ?? Sample(id: "", title: "") },
+                                                  set: { stage.choose($0) })) {
+                    ForEach(stage.samples, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu)
+                HStack {
+                    Button(stage.isPlaying ? "멈춤" : "재생") { stage.toggle() }
+                    Button("다시") { stage.restart() }
+                }
+                Slider(value: Binding(get: { stage.time }, set: { stage.scrub($0) }), in: 0...max(stage.duration, 0.01))
+                Text(String(format: "%.1f / %.1f초", stage.time, stage.duration)).font(.caption)
+                if let error = stage.playError { Text("재생 실패: \(error)").foregroundColor(.red).font(.caption) }
+                Text(String(format: "계산·그리기 %.1f ms (두 명)", stage.ms)).font(.caption)
             }
             .padding()
+            .onAppear { stage.frame() }
         }
+    }
+
+    @ViewBuilder func avatarView(_ image: CGImage?) -> some View {
+        Group {
+            if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() } else { Color.white }
+        }
+        .frame(maxWidth: .infinity)
     }
 }

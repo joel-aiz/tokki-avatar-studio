@@ -14,6 +14,10 @@ targets:
       - path: ../../fixtures/out/bundle
         type: folder
         buildPhase: resources
+      # the sample chats' plans (index.json, <id>__me.json, <id>__other.json), the folder "performances"
+      - path: ../../fixtures/out/performances
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: AvatarEngine
     info:
