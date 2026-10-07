@@ -156,6 +156,21 @@ impl Performance {
         self.duration
     }
 
+    /// The body layer's curves (the breath, lean and bounce), if the plan has one.
+    pub fn body(&self) -> Option<&Curves> {
+        self.layers.get("body")
+    }
+
+    /// Every face channel the plan sets, with the ones the pose derives (the head and lids following the gaze):
+    /// names, as "expr:<name>[@region]" for a feeling.
+    pub fn channel_names(&self) -> std::collections::BTreeSet<String> {
+        let mut names: std::collections::BTreeSet<String> = self.layers.iter()
+            .filter(|(n, _)| n.as_str() != "body").flat_map(|(_, c)| c.channels().cloned()).collect();
+        names.extend(self.alive.iter().map(|a| a.channel.clone()));
+        names.extend(["head_turn", "head_nod", "lid_heavy", "eyes_wide"].map(String::from));
+        names
+    }
+
     pub fn lines(&self) -> &[Line] {
         &self.lines
     }

@@ -156,3 +156,189 @@ fn acting_data_a_bundle_lacks_or_breaks_is_a_format_error() {
     assert!(matches!(shared_with(five), Err(EngineError::Format(_))));
     assert!(shared_with(|_| {}).is_ok());
 }
+
+// ---------------------------------------------------------------- the performance played (body.rs, engine.rs)
+use avatar_engine::body::{controls_at, Breath};
+use avatar_engine::AvatarEngine;
+use std::sync::Arc;
+
+fn breath(perf: &Performance, fps: f64) -> Breath {
+    Breath::new(perf.body(), perf.duration(), fps)
+}
+
+#[test]
+fn every_frame_is_the_baked_motions() {
+    let shared = Bundle::from_files(&common::bundle_files()).unwrap().shared;
+    let fps = shared.acting.fps;
+    let started = std::time::Instant::now();
+    let mut per_type: BTreeMap<String, usize> = BTreeMap::new();
+    let mut files = 0;
+    for entry in std::fs::read_dir(common::out_dir().join("acting")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let Some(stem) = name.strip_suffix(".frames.json") else { continue };
+        let parts: Vec<&str> = stem.split("__").collect();
+        let (sample, who, motion_type) = (parts[0], parts[1], parts[2]);
+        let perf = plan(sample, who);
+        let want: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let b = breath(&perf, fps);
+        // parts an effect shapes: their shapes are compared only while the reference shows them
+        let morphed: Vec<&String> = perf.effects().iter().flat_map(|e| shared.acting.effects[&e.name].morphs.keys()).collect();
+        for (k, frame) in want["frames"].as_array().unwrap().iter().enumerate() {
+            let got = controls_at(&shared, &perf, &b, k as f64 / fps, motion_type, &BTreeMap::new())
+                .unwrap_or_else(|e| panic!("{sample}/{who}/{motion_type} frame {k}: {e}"));
+            let mut want = frame.clone();
+            if let Some(morphs) = want.get_mut("morphs").and_then(|m| m.as_object_mut()) {
+                for part in &morphed {
+                    let shown = frame["opacity"].get(part.as_str()).and_then(|o| o.as_f64()).unwrap_or(0.0);
+                    if shown == 0.0 {
+                        morphs.remove(part.as_str());
+                    }
+                }
+            }
+            let mut got = got;
+            for part in &morphed {
+                if frame["opacity"].get(part.as_str()).and_then(|o| o.as_f64()).unwrap_or(0.0) == 0.0 {
+                    got.morphs.remove(part.as_str());
+                }
+            }
+            common::assert_controls(&got, &want, &shared.face.visible_at_rest, &format!("{sample}/{who}/{motion_type} frame {k}"));
+            *per_type.entry(motion_type.to_string()).or_default() += 1;
+        }
+        files += 1;
+    }
+    assert!(files >= 12 * 2 && per_type.len() == 6, "{files} files, types {:?}", per_type.keys());
+    println!("frames compared {}: {per_type:?} in {} files, {:.1} s", per_type.values().sum::<usize>(), files, started.elapsed().as_secs_f64());
+}
+
+fn bones_of(c: &avatar_engine::Controls) -> BTreeMap<String, [f32; 5]> {
+    c.bones.iter().map(|(k, v)| (k.clone(), *v)).collect()
+}
+
+#[test]
+fn between_frames_nothing_jumps() {
+    let shared = Bundle::from_files(&common::bundle_files()).unwrap().shared;
+    let fps = shared.acting.fps;
+    let perf = plan("greeting", "me");
+    let b = breath(&perf, fps);
+    let frames = (perf.duration() * fps).round() as usize + 1;
+    // the body's own part at t: the plan's bones less (turns, moves) or over (sizes) the face's at that time, which flows
+    // through its own keys (a blink between two frames is the face's, not a jump of the body)
+    let body_at = |t: f64| -> BTreeMap<String, [f32; 5]> {
+        let got = controls_at(&shared, &perf, &b, t, "human", &BTreeMap::new()).unwrap();
+        let face = avatar_engine::face::controls(&shared.face, &perf.pose(&shared.acting, t)).unwrap();
+        let mut out = BTreeMap::new();
+        for (bone, g) in &got.bones {
+            let f = face.bones.get(bone).copied().unwrap_or([0.0, 0.0, 0.0, 1.0, 1.0]);
+            let ratio = |g: f32, f: f32| if f.abs() > 0.2 { g / f } else { 1.0 };
+            out.insert(bone.clone(), [g[0] - f[0], g[1] - f[1], g[2] - f[2], ratio(g[3], f[3]), ratio(g[4], f[4])]);
+        }
+        out
+    };
+    let samples: Vec<BTreeMap<String, [f32; 5]>> = (0..frames).map(|k| body_at(k as f64 / fps)).collect();
+    let rest = [0.0, 0.0, 0.0, 1.0, 1.0];
+    let mut checked = 0;
+    for k in 0..frames - 1 {
+        let mid = body_at((k as f64 + 0.5) / fps);
+        for (bone, m) in &mid {
+            let value = |f: usize, j: usize| samples[f].get(bone).unwrap_or(&rest)[j];
+            for j in 0..5 {
+                let (x, y) = (value(k, j), value(k + 1, j));
+                let (lo, hi) = (x.min(y), x.max(y));
+                let slack = (y - x).abs() * 0.5 + 1e-3;
+                assert!(m[j] >= lo - slack && m[j] <= hi + slack, "frame {k} bone {bone}[{j}]: {} outside {lo}..{hi}", m[j]);
+                checked += 1;
+            }
+        }
+    }
+    println!("between-frame values checked {checked}");
+    assert!(checked > 1000);
+}
+
+fn engine_for(id: &str) -> AvatarEngine {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    AvatarEngine::new(&bundle, &common::selection(&common::combo(id))).unwrap()
+}
+
+fn all_finite(c: &avatar_engine::Controls) -> bool {
+    c.bones.values().all(|b| b.iter().all(|v| v.is_finite()))
+        && c.morphs.values().all(|m| m.values().all(|v| v.is_finite()))
+        && c.opacity.values().all(|v| v.is_finite())
+        && c.tints.values().all(|(_, v)| v.is_finite())
+}
+
+#[test]
+fn any_time_is_drawn() {
+    let mut engine = engine_for("basic");
+    engine.play(Arc::new(plan("effects", "me"))).unwrap();
+    for t in [-5.0, 1e9, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, 1.234] {
+        engine.seek(t);
+        assert!(all_finite(&engine.controls()), "controls at {t}");
+        assert_eq!(engine.render(545, 763).len(), 545 * 763 * 4, "render at {t}");
+    }
+}
+
+#[test]
+fn a_plan_naming_what_the_bundle_lacks_is_refused() {
+    let mut engine = engine_for("basic");
+    let good = Arc::new(plan("greeting", "me"));
+    engine.play(good.clone()).unwrap();
+    engine.seek(1.0);
+    let before = bones_of(&engine.controls());
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(common::out_dir().join("performances/greeting__me.json")).unwrap()).unwrap();
+    json["gestures"] = serde_json::json!([{"start": 0.5, "name": "nope", "size": 1.0}]);
+    let bad = Performance::from_json(&serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(matches!(engine.play(Arc::new(bad)), Err(EngineError::UnknownClip(n)) if n == "nope"));
+    assert!(engine.playing());
+    assert_eq!(bones_of(&engine.controls()), before, "the plan that was playing is kept, at its time");
+    for (key, value, want) in [("marks", serde_json::json!([{"start": 0.5, "name": "nope"}]), "mark"),
+                               ("effects", serde_json::json!([{"start": 0.5, "end": 1.5, "name": "nope"}]), "effect")] {
+        let mut json = json.clone();
+        json["gestures"] = serde_json::json!([]);
+        json[key] = value;
+        let bad = Performance::from_json(&serde_json::to_vec(&json).unwrap()).unwrap();
+        assert!(matches!(engine.play(Arc::new(bad)), Err(EngineError::UnknownClip(_))), "{want}");
+    }
+    let mut json2 = json.clone();
+    json2["gestures"] = serde_json::json!([]);
+    json2["layers"]["gaze"]["keys"]["no_such_channel"] = serde_json::json!([[0.0, 1.0]]);
+    let bad = Performance::from_json(&serde_json::to_vec(&json2).unwrap()).unwrap();
+    assert!(matches!(engine.play(Arc::new(bad)), Err(EngineError::UnknownChannel(_))));
+    assert!(engine.playing());
+}
+
+#[test]
+fn stopping_rests_and_the_dials_work_again() {
+    let mut engine = engine_for("basic");
+    let fresh = engine_for("basic");
+    engine.play(Arc::new(plan("greeting", "me"))).unwrap();
+    assert!(engine.playing());
+    engine.seek(1.5);
+    assert_ne!(bones_of(&engine.controls()), bones_of(&fresh.controls()));
+    engine.stop();
+    assert!(!engine.playing());
+    assert_eq!(bones_of(&engine.controls()), bones_of(&fresh.controls()));
+    let mut other = engine_for("basic");
+    for e in [&mut engine, &mut other] {
+        e.set_channel("smile", 1.0).unwrap();
+        e.snap();
+    }
+    let (a, b) = (engine.controls(), other.controls());
+    assert_eq!(bones_of(&a), bones_of(&b));
+    assert_eq!(format!("{:?}", a.morphs.iter().collect::<BTreeMap<_, _>>()), format!("{:?}", b.morphs.iter().collect::<BTreeMap<_, _>>()));
+}
+
+#[test]
+fn a_dial_turned_while_playing_adds_to_the_plan() {
+    let mut engine = engine_for("basic");
+    engine.play(Arc::new(plan("greeting", "me"))).unwrap();
+    engine.seek(0.0);
+    let rest = engine.controls().bones.get("pupils").copied().unwrap_or([0.0, 0.0, 0.0, 1.0, 1.0]);
+    engine.set_look(0.5, 0.0, 0.0);
+    engine.snap();
+    let moved = engine.controls().bones.get("pupils").copied().unwrap();
+    let gaze = Bundle::from_files(&common::bundle_files()).unwrap().shared.face.gaze[0] as f32;
+    assert!(gaze.abs() > 0.0);
+    assert!((moved[0] - rest[0] - gaze * 0.5).abs() < 1e-3, "pupils x {} -> {} (gaze {gaze})", rest[0], moved[0]);
+}

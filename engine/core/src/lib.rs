@@ -1,6 +1,7 @@
 //! The avatar engine: an avatar assembled from its items' rigs (a data bundle written by
 //! pipeline/engine_bundle.py), moved by face channels, feelings, the gaze and the limbs, drawn into a pixel buffer.
 mod assemble;
+pub mod body;
 mod bundle;
 mod catalog;
 mod controls;
@@ -30,6 +31,8 @@ pub enum EngineError {
     UnknownChannel(String),
     #[error("unknown feeling: {0}")]
     UnknownFeeling(String),
+    #[error("unknown clip: {0}")]
+    UnknownClip(String),
     #[error("acting plan: {0}")]
     Performance(String),
     #[error("acting plan format version {0} (this engine reads {})", performance::PERFORMANCE_FORMAT)]

@@ -17,15 +17,7 @@ const NO_MOVE: [f32; 5] = [0.0, 0.0, 0.0, 1.0, 1.0];
 /// and the rules around them.
 pub fn controls(shared: &Shared, pose: &Pose) -> Controls {
     let face = &shared.face;
-    let mut channels: BTreeMap<String, f64> = pose.face.iter().map(|(k, v)| (k.clone(), f64::from(*v))).collect();
-    for (k, v) in &pose.feel {
-        channels.insert(format!("expr:{k}"), f64::from(*v));
-    }
-    let [lx, ly, lh] = pose.look.map(f64::from);
-    *channels.entry("gaze_x".into()).or_insert(0.0) += lx;
-    *channels.entry("gaze_y".into()).or_insert(0.0) += ly;
-    *channels.entry("head_turn".into()).or_insert(0.0) += face.look_head[0] * lx * lh;
-    *channels.entry("head_pitch".into()).or_insert(0.0) += face.look_head[1] * ly * lh;
+    let channels = channels_of(shared, pose);
     // (the setters take only the names the data holds and FaceData::check keeps the rules from failing on those)
     let mut c = face_controls(face, &channels).unwrap_or_default();
     // the arms (upper arm L turns clockwise to go out, R the other way) and the legs
@@ -66,4 +58,20 @@ pub fn controls(shared: &Shared, pose: &Pose) -> Controls {
         c.opacity.insert(all.clone(), fade(gone(&[0, 1]).max(legs)));
     }
     c
+}
+
+/// The face channels the dials of a pose give: its channels, its feelings as "expr:<name>" and its look (the gaze and
+/// the head turning with it).
+pub(crate) fn channels_of(shared: &Shared, pose: &Pose) -> BTreeMap<String, f64> {
+    let face = &shared.face;
+    let mut channels: BTreeMap<String, f64> = pose.face.iter().map(|(k, v)| (k.clone(), f64::from(*v))).collect();
+    for (k, v) in &pose.feel {
+        channels.insert(format!("expr:{k}"), f64::from(*v));
+    }
+    let [lx, ly, lh] = pose.look.map(f64::from);
+    *channels.entry("gaze_x".into()).or_insert(0.0) += lx;
+    *channels.entry("gaze_y".into()).or_insert(0.0) += ly;
+    *channels.entry("head_turn".into()).or_insert(0.0) += face.look_head[0] * lx * lh;
+    *channels.entry("head_pitch".into()).or_insert(0.0) += face.look_head[1] * ly * lh;
+    channels
 }

@@ -1,9 +1,12 @@
 use crate::assemble::{assemble, Scene};
 use crate::bundle::{Bundle, Shared};
-use crate::controls::{controls, Controls};
+use crate::body::{self, Breath};
+use crate::controls::{channels_of, controls, Controls};
+use crate::performance::{clamp_time, Performance};
 use crate::pose::{clean_fore, clean_leg, ease, Pose};
 use crate::EngineError;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side { Left, Right }
@@ -16,6 +19,14 @@ pub struct AvatarEngine {
     /// seconds the shown pose takes to catch up with the target (the prototype's follow)
     pub follow: f32,
     pub(crate) pixmap: Option<tiny_skia::Pixmap>,
+    playing: Option<Playing>,
+}
+
+/// A performance being played: the plan, its prepared breath and the time shown.
+struct Playing {
+    plan: Arc<Performance>,
+    breath: Breath,
+    t: f64,
 }
 
 const MAX_PIXELS: u64 = 4096 * 4096;
@@ -23,7 +34,7 @@ const MAX_PIXELS: u64 = 4096 * 4096;
 impl AvatarEngine {
     pub fn new(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Result<AvatarEngine, EngineError> {
         Ok(AvatarEngine { shared: bundle.shared.clone(), scene: assemble(bundle, selection), target: Pose::default(),
-                          pose: Pose::default(), follow: 0.06, pixmap: None })
+                          pose: Pose::default(), follow: 0.06, pixmap: None, playing: None })
     }
 
     /// The items of the selection the bundle lacks (drawn without them).
@@ -66,8 +77,35 @@ impl AvatarEngine {
 
     pub fn tick(&mut self, dt: f32) { ease(&mut self.pose, &self.target, dt, self.follow); }
 
-    /// The rig controls of the shown pose.
-    pub fn controls(&self) -> Controls { controls(&self.shared, &self.pose) }
+    /// Plays a performance from its start. Every clip, feeling and channel it names must be in the bundle; if one is
+    /// not, the error is given and what was playing (or not) stays as it was.
+    pub fn play(&mut self, performance: Arc<Performance>) -> Result<(), EngineError> {
+        body::check(&self.shared, &performance)?;
+        let breath = Breath::new(performance.body(), performance.duration(), self.shared.acting.fps);
+        self.playing = Some(Playing { plan: performance, breath, t: 0.0 });
+        Ok(())
+    }
+
+    /// The moment of the performance shown (kept inside it; nothing happens when none plays).
+    pub fn seek(&mut self, seconds: f64) {
+        if let Some(p) = &mut self.playing {
+            p.t = clamp_time(seconds, p.plan.duration());
+        }
+    }
+
+    /// Stops the performance: the avatar is drawn from the dials again.
+    pub fn stop(&mut self) { self.playing = None; }
+
+    pub fn playing(&self) -> bool { self.playing.is_some() }
+
+    /// The rig controls of the shown pose, or of the performance's moment when one plays (the face, feeling and look
+    /// dials add to the plan's; the arms and legs of the dials are not added).
+    pub fn controls(&self) -> Controls {
+        let Some(p) = &self.playing else { return controls(&self.shared, &self.pose) };
+        let added = channels_of(&self.shared, &self.pose);
+        body::controls_at(&self.shared, &p.plan, &p.breath, p.t, &self.scene.motion_type, &added)
+            .unwrap_or_else(|_| controls(&self.shared, &Pose::default())) // (the plan was checked: not reached)
+    }
 
     /// The last frame drawn (empty before any, and after a render that drew nothing).
     pub fn frame(&self) -> &[u8] { self.pixmap.as_ref().map_or(&[], |p| p.data()) }
