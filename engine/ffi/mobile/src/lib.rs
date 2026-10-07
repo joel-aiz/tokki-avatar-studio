@@ -22,6 +22,45 @@ impl From<Side> for avatar_engine::Side {
     fn from(s: Side) -> Self { match s { Side::Left => avatar_engine::Side::Left, Side::Right => avatar_engine::Side::Right } }
 }
 
+/// A line of a performance: who says it, what, and from when to when (seconds).
+#[derive(uniffi::Record)]
+pub struct SpokenLine {
+    pub speaker: String,
+    pub text: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// What is being said at a moment: the index into `lines()` and how many characters of it are said.
+#[derive(uniffi::Record)]
+pub struct Said {
+    pub line: u32,
+    pub chars: u32,
+}
+
+/// A performance plan, loaded once and playable by several engines.
+#[derive(uniffi::Object)]
+pub struct Performance {
+    inner: Arc<avatar_engine::performance::Performance>,
+}
+
+#[uniffi::export]
+impl Performance {
+    #[uniffi::constructor]
+    pub fn new(json: Vec<u8>) -> Result<Arc<Self>, MobileError> {
+        Ok(Arc::new(Performance { inner: Arc::new(avatar_engine::performance::Performance::from_json(&json)?) }))
+    }
+    pub fn duration(&self) -> f64 { self.inner.duration() }
+    pub fn lines(&self) -> Vec<SpokenLine> {
+        self.inner.lines().iter()
+            .map(|l| SpokenLine { speaker: l.speaker.clone(), text: l.text.clone(), start: l.t0, end: l.t1 })
+            .collect()
+    }
+    pub fn said(&self, seconds: f64) -> Option<Said> {
+        self.inner.said(seconds).map(|(line, chars)| Said { line: line as u32, chars })
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct AvatarBundle {
     inner: avatar_engine::Bundle,
@@ -84,5 +123,13 @@ impl AvatarEngine {
         let buf = unsafe { std::slice::from_raw_parts_mut(address as usize as *mut u8, length) };
         self.engine().render_into(buf, width, height)
     }
+    /// Plays a performance from its start; an error (nothing changes) when the avatar lacks something it names.
+    pub fn play(&self, performance: Arc<Performance>) -> Result<(), MobileError> {
+        Ok(self.engine().play(performance.inner.clone())?)
+    }
+    /// Shows the moment `seconds` of the playing performance (kept inside it; nothing when none plays).
+    pub fn seek(&self, seconds: f64) { self.engine().seek(seconds) }
+    pub fn stop(&self) { self.engine().stop() }
+    pub fn playing(&self) -> bool { self.engine().playing() }
     pub fn missing(&self) -> Vec<String> { self.engine().missing().to_vec() }
 }

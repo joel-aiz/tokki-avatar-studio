@@ -1,4 +1,4 @@
-use avatar_ffi::{AvatarBundle, AvatarEngine, Side};
+use avatar_ffi::{AvatarBundle, AvatarEngine, Performance, Side};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -37,4 +37,43 @@ fn the_mobile_api_draws_a_pose() {
     assert!(!engine.render_into(0, buf.len() as u64, 100, 140)); // no buffer
     assert!(!engine.render_into(buf.as_mut_ptr() as u64, buf.len() as u64 - 4, 100, 140)); // too short for the size
     assert_eq!(buf, copied);
+}
+
+fn plan(name: &str) -> Vec<u8> {
+    std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/out/performances").join(name)).expect("run engine/scripts/fixtures.sh")
+}
+
+#[test]
+fn the_mobile_api_plays_a_performance() {
+    let bundle = AvatarBundle::new(files()).unwrap();
+    let index: serde_json::Value = serde_json::from_slice(&plan("index.json")).unwrap();
+    let sel: HashMap<String, String> = serde_json::from_value(index["combos"]["me"].clone()).unwrap();
+    let engine = AvatarEngine::new(bundle, sel).unwrap();
+    let performance = Performance::new(plan("greeting__me.json")).unwrap();
+    assert!(performance.duration() > 1.0);
+    assert!(!engine.playing());
+    engine.play(performance.clone()).unwrap();
+    assert!(engine.playing());
+    engine.seek(1.0);
+    let (w, h) = (100u32, 140u32);
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    assert!(engine.render_into(buf.as_mut_ptr() as u64, buf.len() as u64, w, h));
+    let corner = buf[0..4].to_vec();
+    assert!(buf.chunks(4).any(|p| p != corner.as_slice()), "the frame is only the background");
+
+    let lines = performance.lines();
+    assert!(!lines.is_empty());
+    let said = performance.said(lines[0].start).expect("a line is said at its start");
+    assert_eq!(said.line, 0);
+    assert!(performance.said(-5.0).is_none());
+
+    // one performance, several engines
+    let second_sel: HashMap<String, String> = serde_json::from_value(index["combos"]["other"].clone()).unwrap();
+    let second = AvatarEngine::new(AvatarBundle::new(files()).unwrap(), second_sel).unwrap();
+    second.play(performance.clone()).unwrap();
+    assert!(second.playing());
+
+    engine.stop();
+    assert!(!engine.playing());
+    assert!(Performance::new(b"{ broken".to_vec()).is_err());
 }

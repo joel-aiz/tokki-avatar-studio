@@ -138,6 +138,7 @@ name = "avatar-ffi"
 version = "0.1.0"
 dependencies = [
  "avatar-engine",
+ "serde_json",
  "thiserror",
  "uniffi",
 ]

@@ -57,4 +57,49 @@ final class RenderTests: XCTestCase {
             _ = engine.renderInto(address: address, length: UInt64(count), width: width, height: height)
         })
     }
+
+    /// A performance read from the Mac's plan files, played, sought and drawn through the Swift API.
+    func testAPerformanceIsPlayedAndSought() throws {
+        let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../fixtures/out/performances").standardized
+        let index = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtures.appendingPathComponent("index.json"))) as! [String: Any]
+        let selection = (index["combos"] as! [String: Any])["me"] as! [String: String]
+        let bundle = try AvatarBundle(files: bundleFiles())
+        let engine = try AvatarEngine(bundle: bundle, selection: selection)
+        let performance = try Performance(json: Data(contentsOf: fixtures.appendingPathComponent("greeting__me.json")))
+        XCTAssertGreaterThan(performance.duration(), 1)
+        XCTAssertFalse(engine.playing())
+        try engine.play(performance: performance)
+        XCTAssertTrue(engine.playing())
+
+        let (width, height) = (UInt32(545), UInt32(763))
+        let count = Int(width) * Int(height) * 4
+        let pixels = UnsafeMutableRawPointer.allocate(byteCount: count, alignment: 16)
+        defer { pixels.deallocate() }
+        let address = UInt64(UInt(bitPattern: pixels))
+        engine.seek(seconds: 1.0)
+        XCTAssertTrue(engine.renderInto(address: address, length: UInt64(count), width: width, height: height))
+        let frame = Data(bytes: pixels, count: count)
+        XCTAssertTrue(frame.count == count && Set(stride(from: 0, to: count, by: 4 * 97).map { frame[$0..<$0 + 4] }).count > 1,
+                      "the frame is only the background")
+
+        let lines = performance.lines()
+        XCTAssertFalse(lines.isEmpty)
+        let said = try XCTUnwrap(performance.said(seconds: lines[0].start))
+        XCTAssertEqual(said.line, 0)
+
+        func mean(_ draw: (Double) -> Void) -> Double {
+            let start = Date()
+            for i in 0..<60 { draw(Double(i) / 30) }
+            return Date().timeIntervalSince(start) * 1000 / 60
+        }
+        print("seek + render ms (into the app's memory):", mean { t in
+            engine.seek(seconds: t)
+            _ = engine.renderInto(address: address, length: UInt64(count), width: width, height: height)
+        })
+
+        engine.stop()
+        XCTAssertFalse(engine.playing())
+        XCTAssertThrowsError(try Performance(json: Data("{ broken".utf8)))
+    }
 }
