@@ -176,7 +176,8 @@ def shared_data():
 
 
 # ---------------------------------------------------------------- the acting (pipeline/acting.py)
-SAMPLES = ("greeting", "celebrate", "worry", "tease", "short", "effects")
+SAMPLES = ("greeting", "celebrate", "worry", "tease", "short", "effects", "boundary")
+FIXTURE_ONLY = ("boundary",)  # (the samples that are in the fixtures but not in performances/index.json: the example apps do not show them)
 TYPED_SAMPLES = ("greeting", "celebrate")  # (the samples whose frames are baked for every motion type too)
 TYPES_OF = {"effects": ("human", "tub", "suit")}
 # a chat of ours (not in catalog/chat_samples.json): lines with their feelings given, strong enough to turn the eye and
@@ -187,6 +188,12 @@ EFFECTS_CHAT = {"id": "effects", "title": "효과 (하트 눈·눈물·침)", "m
     {"who": "me", "text": "헉 정말? 너무 슬퍼서 눈물 나.", "emotion": "sad", "intensity": 1.0},
     {"who": "other", "text": "졸려서 침 흘릴 것 같아.", "emotion": "tired", "intensity": 1.0},
     {"who": "me", "text": "사랑해 진짜 고마워.", "emotion": "love", "intensity": 1.0}]}
+# a chat for the tests only: the other avatar's first line is a strong surprise, whose exclaim mark starts at
+# 1.1500000000000001 s = 34.50000000000001 frames, on the middle of two frames, where a number read one unit in the
+# last place off (1.15 s = 34.5 frames, rounded to the even 34) puts the clip a frame early
+BOUNDARY_CHAT = {"id": "boundary", "title": "프레임 경계", "messages": [
+    {"who": "other", "text": "어 정말?", "emotion": "surprise", "intensity": 1.0},
+    {"who": "me", "text": "응 진짜야.", "emotion": "joy", "intensity": 0.5}]}
 CHAT_SAMPLES = ROOT / "catalog" / "chat_samples.json"
 
 
@@ -313,7 +320,7 @@ def sample_performances(sample):
     """{"me": Performance, "other": Performance} of a sample chat (catalog/chat_samples.json) as the studio acts a
     chat without the model (the actor's word rules): both as long as each other (acting.chat_motions)."""
     import acting
-    found = next(s for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT] if s["id"] == sample)
+    found = next(s for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT, BOUNDARY_CHAT] if s["id"] == sample)
     chat = {"lines": [{k: v for k, v in m.items() if k in ("who", "text", "emotion", "intensity")} for m in found["messages"]]}
     perfs = {who: acting.perform(acting.chat_script(chat, who)) for who in acting.CHAT_SIDES}
     until = max(p.duration for p in perfs.values())
@@ -413,9 +420,10 @@ def acting_fixtures(out, catalog=None):
     catalog = catalog or Catalog()
     combos = fixture_combos(catalog)
     index = {"samples": [], "combos": {"me": combos["basic"], "other": combos["coat"]}}
-    titles = {s["id"]: s["title"] for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT]}
+    titles = {s["id"]: s["title"] for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT, BOUNDARY_CHAT]}
     for sample in SAMPLES:
-        index["samples"].append({"id": sample, "title": titles[sample]})
+        if sample not in FIXTURE_ONLY:
+            index["samples"].append({"id": sample, "title": titles[sample]})
         for who, perf in sample_performances(sample).items():
             _write(out / "performances" / f"{sample}__{who}.json", performance_json(perf))
             _write(out / "acting" / f"{sample}__{who}.poses.json",

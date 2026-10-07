@@ -225,6 +225,22 @@ def test_the_effects_chat_plays_swap_and_plain_effects_and_every_plan_has_its_cl
             assert {n for _, _, n in perf.effects} <= set(data["effects"]) <= set(rig_pose.EFFECTS)
 
 
+def test_the_boundary_chat_has_a_clip_on_the_middle_of_two_frames_and_is_not_in_the_index(tmp_path):
+    import acting
+    plans = engine_bundle.sample_performances("boundary")
+    starts = [s for p in plans.values() for s, _ in list(p.gestures) + list(p.marks)]
+    starts += [s for p in plans.values() for s, _, _ in p.effects]
+    assert any(abs(s * acting.FPS % 1 - 0.5) < 1e-9 for s in starts)
+    assert "boundary" in engine_bundle.SAMPLES and "boundary" in engine_bundle.FIXTURE_ONLY
+    engine_bundle.acting_fixtures(tmp_path)
+    index = json.loads((tmp_path / "performances" / "index.json").read_text())
+    assert "boundary" not in [s["id"] for s in index["samples"]]
+    assert {s["id"] for s in index["samples"]} == set(engine_bundle.SAMPLES) - set(engine_bundle.FIXTURE_ONLY)
+    for who in ("me", "other"):
+        assert (tmp_path / "performances" / f"boundary__{who}.json").exists()
+        assert (tmp_path / "acting" / f"boundary__{who}__human.frames.json").exists()
+
+
 def test_the_picked_frames_of_every_sample_are_within_its_length_and_cover_its_moments(tmp_path):
     import acting
     picks = engine_bundle.acting_picks(tmp_path)

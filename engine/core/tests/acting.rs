@@ -4,7 +4,7 @@ use avatar_engine::performance::{clamp_time, Performance};
 use avatar_engine::{Bundle, EngineError};
 use std::collections::BTreeMap;
 
-const SAMPLES: [&str; 6] = ["greeting", "celebrate", "worry", "tease", "short", "effects"];
+const SAMPLES: [&str; 7] = ["greeting", "celebrate", "worry", "tease", "short", "effects", "boundary"];
 
 fn plan(sample: &str, who: &str) -> Performance {
     let path = common::out_dir().join(format!("performances/{sample}__{who}.json"));
@@ -186,7 +186,7 @@ fn every_frame_is_the_baked_motions() {
             }
         }
     }
-    assert_eq!(expected.len(), 36);
+    assert_eq!(expected.len(), 38);
     for (sample, who, motion_type) in expected {
         let path = common::out_dir().join(format!("acting/{sample}__{who}__{motion_type}.frames.json"));
         assert!(path.exists(), "missing reference {}", path.display());
@@ -220,7 +220,7 @@ fn every_frame_is_the_baked_motions() {
         }
         files += 1;
     }
-    assert!(files == 36 && per_type.len() == 6, "{files} files, types {:?}", per_type.keys());
+    assert!(files == 38 && per_type.len() == 6, "{files} files, types {:?}", per_type.keys());
     println!("frames compared {}: {per_type:?} in {} files, {:.1} s", per_type.values().sum::<usize>(), files, started.elapsed().as_secs_f64());
 }
 
