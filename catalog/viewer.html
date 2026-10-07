@@ -93,6 +93,7 @@
   .note.info::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%;
                        background: currentColor; vertical-align: middle; margin: -2px 7px 0 0; }
   .note.info:empty { display: none; }
+  .model-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* one line: the models that act the tab */
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
@@ -542,6 +543,7 @@
       <!-- the script picked (or written by 새 대사), kept here out of sight: its lines show in the list below -->
       <textarea id="acting-script" rows="8" spellcheck="false" aria-label="대본" hidden
         placeholder="한 줄에 대사 하나. 캐릭터 혼자 말합니다(두 사람의 대화는 채팅 탭).&#10;헉, 진짜?! [웃음] 축하해!&#10;오늘은 맛있는 거 먹자!"></textarea>
+      <div class="note info model-note" id="acting-model"></div>
       <div class="progress" id="acting-progress" hidden><div class="msg" id="acting-msg"></div></div>
       <div class="checks" id="acting-check" hidden></div>
       <ol class="beats" id="acting-beats"></ol>
@@ -591,6 +593,7 @@
         <span class="spacer"></span>
         <button type="button" id="btn-chat-clear">비우기</button>
       </div>
+      <div class="note info model-note" id="chat-model"></div>
       <div class="note info" id="chat-sample-note"></div>
       <!-- the stage on the left, the chat window (its log scrolling inside, the input under it) on the right -->
       <div class="chat-main">
@@ -2456,8 +2459,37 @@
       renderActing();
     });
   }
+  // the models that act the 액팅 and 채팅 tabs (GET /api/models): which file reads the lines' feelings, in what format,
+  // where it is; the writer of 새 대사 in the 액팅 tab. Asked each time a tab opens (a model may come up or go down)
+  const MODEL_WHERE = { repo: "저장소", build: "build 폴더(저장소 밖)", outside: "저장소 밖" };
+  // [the line shown: the role, the file's name, the format; the rest for the hover: its path and where that is, its
+  // size, when it was made, the server's address]
+  function modelLine(role, m, without) {
+    if (!m || m.state === "none") return [`${role}: 없음 — ${without}`, ""];
+    const at = m.url.replace(/^https?:\/\//, "");
+    if (m.state === "down") return [`${role}: 응답 없음 — ${without}`, `주소 ${at}`];
+    const line = [`${role}: ${m.name || "이름을 알 수 없는 모델"}`, m.format ? `${m.format} 형식` : ""].filter(Boolean).join(" · ");
+    const more = [m.path && `경로 ${m.path}`, MODEL_WHERE[m.where] && `위치 ${MODEL_WHERE[m.where]}`,
+                  m.size && `크기 ${(m.size / 1e9).toFixed(1)}GB`, m.modified && `만든 때 ${m.modified}`, `주소 ${at}`];
+    return [line, more.filter(Boolean).join("\n")];
+  }
+  async function renderModels() {
+    if (!SERVER) return;
+    let models;
+    try { models = await fetchJson("api/models"); } catch { return; }
+    const acting = modelLine("연기 분류", models.acting, "단어 규칙으로 연기(./studio.sh --model=qwen-acting-v5-Q4_K_M)");
+    const writer = modelLine("대사 작성", models.writer, "새 대사 불가(./studio.sh --models)");
+    const show = (id, rows) => {
+      $(id).textContent = rows.map((r) => r[0]).join("  |  ");  // (one line: the rest on the hover)
+      $(id).title = rows.map((r) => [r[0], r[1]].filter(Boolean).join("\n")).join("\n\n");
+    };
+    show("acting-model", [acting, writer]);
+    show("chat-model", [acting]);
+    window.studioModels = models;  // tests/viewer_acting.js
+  }
   function renderActing() {
     $("acting-offline").hidden = SERVER;
+    renderModels();
     actingStop();  // (back on the tab: stopped, 시작 plays it)
     $("btn-acting-play").disabled = true;  // until the acting is made (renderActingNeed)
     const face = actingFace ? ` · 인상 ${FACE_PREFIXES.indexOf(actingFace) + 1} 얼굴` : "";
@@ -3343,6 +3375,7 @@
   };
   function renderChat() {
     $("chat-offline").hidden = SERVER;
+    renderModels();
     $("current").innerHTML = `채팅 · <b>${esc(avatarLabel())}</b>`;
     renderChatOthers();
     loadChatSamples();
