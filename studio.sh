@@ -105,11 +105,17 @@ if [[ $MODELS == 1 || -n "$MODEL" ]]; then
 fi
 
 if [[ $MODELS == 1 ]]; then
-  start_model 8090 "${CHAT_CLASSIFIER_GGUF:-$ONDEVICE_DIR/lora/models/qwen-unified-motion-2b-Q4_K_M.gguf}" \
-    CHAT_LLM_URL "classifier"
+  # the v1 classifier on 8090: not with an acting model (it reads the lines in the classifier's place; the classifier
+  # was loaded all the same, 1.5 GB of memory nothing asked)
+  PORTS=(8091)
+  if [[ -z "$MODEL" ]]; then
+    start_model 8090 "${CHAT_CLASSIFIER_GGUF:-$ONDEVICE_DIR/lora/models/qwen-unified-motion-2b-Q4_K_M.gguf}" \
+      CHAT_LLM_URL "classifier"
+    PORTS=(8090 8091)
+  fi
   start_model 8091 "${CHAT_WRITER_GGUF:-$ONDEVICE_DIR/lora/models/qwen35-2b-base-Q4_K_M.gguf}" \
     CHAT_GEN_URL "writer"
-  for port in 8090 8091; do  # loaded before the studio asks them (a model loads in a few seconds)
+  for port in "${PORTS[@]}"; do  # loaded before the studio asks them (a model loads in a few seconds)
     for _ in $(seq 120); do answers "$port" && break; sleep 0.5; done
     answers "$port" || echo "[models] port $port is not answering yet: see build/llama-$port.log" >&2
   done
