@@ -65,9 +65,103 @@ def item_motion_type(catalog, slot, item):
     return None
 
 
+def _num(v):
+    return float(v)
+
+
+def face_data():
+    """What a port of face_channels.controls / limit_lids reads: the channels, the constants, the expressions' faces
+    (expressions.face at full weight) and the region of every name the rules ask region_of about."""
+    import expressions
+    import face_channels as fc
+    import generated
+    faces = {n: expressions.face(n) for n in expressions.EXPRESSIONS if n != "neutral"}
+    names = set(fc.BY_NAME) | set(fc.REGION_OF) | {"mouth", "tongue", "drawn_teeth", "head", "cheeks", "flush", "skin", "skin_shade"}
+    for f in faces.values():
+        names |= set(f["morphs"]) | set(f["opacity"]) | set(f["bones"]) | set(f["tints"])
+    regions_ = {n: fc.region_of(n) for n in sorted(names) if fc.region_of(n) != "eyes"}
+    out_exprs = {}
+    for n, f in faces.items():
+        e = expressions.EXPRESSIONS[n]
+        out_exprs[n] = {
+            "weight": _num(e.weight), "extra": {k: _num(v) for k, v in e.extra.items()},
+            "face": {"morphs": {p: {t: _num(w) for t, w in ts.items()} for p, ts in f["morphs"].items()},
+                     "opacity": {p: _num(o) for p, o in f["opacity"].items()},
+                     "bones": {b: [_num(t[0]), _num(t[1]), _num(r), _num(s[0]), _num(s[1])] for b, (t, r, s) in f["bones"].items()},
+                     "tints": {r: [color, _num(a)] for r, (color, a) in f["tints"].items()},
+                     "teethHidden": _num(f.get("teeth_hidden", 0.0))}}
+    return {
+        "channels": [{"name": c.name, "lo": _num(c.lo), "hi": _num(c.hi)} for c in fc.CHANNELS],
+        "regions": regions_, "visibleAtRest": sorted(fc.VISIBLE_AT_REST),
+        "gaze": [_num(v) for v in fc.GAZE], "headTilt": _num(fc.HEAD_TILT), "headNod": _num(fc.HEAD_NOD),
+        "headTurn": {b: _num(v) for b, v in fc.HEAD_TURN.items()}, "headPitch": {b: _num(v) for b, v in fc.HEAD_PITCH.items()},
+        "ears": {"rise": _num(motion_defs.EARS_RISE), "height": _num(motion_defs.EAR_HEIGHT),
+                 "pitchMax": _num(motion_defs.EARS_PITCH_MAX)},
+        "eyesWide": [_num(v) for v in fc.EYES_WIDE], "cheekRaise": [_num(v) for v in fc.CHEEK_RAISE],
+        "mouthMax": _num(fc.MOUTH_MAX), "teethHide": [_num(v) for v in fc.TEETH_HIDE], "mouthOpening": _num(fc.MOUTH_OPENING),
+        "mouthInner": fc.MOUTH_INNER, "angerRed": fc.ANGER_RED,
+        "mouthTargets": dict(fc.MOUTH_TARGETS), "spoken": sorted(fc.SPOKEN), "shutShapes": sorted(fc.SHUT_SHAPES),
+        "openShapes": sorted(fc.OPEN_SHAPES),
+        "lidTargets": dict(fc.LID_TARGETS), "browTargets": dict(fc.BROW_TARGETS),
+        "browOnLids": {k: _num(v) for k, v in fc.BROW_ON_LIDS.items()}, "browLids": dict(generated.BROW_LIDS),
+        "lidShapes": {k: [_num(x) for x in v] for k, v in generated.LID_SHAPES.items()
+                      if not isinstance(v[0], tuple)},
+        "lidRest": _num(generated.LID_REST), "lidFloor": _num(fc.LID_FLOOR),
+        "exprBrowShow": [_num(v) for v in fc.EXPR_BROW_SHOW], "exprBrows": fc.EXPR_BROWS, "exprRidge": fc.EXPR_RIDGE,
+        "asym": {k: list(v) for k, v in fc.ASYM.items()},
+        "lidded": sorted(expressions.LIDDED), "swapped": sorted(expressions.SWAPPED),
+        "expressions": out_exprs}
+
+
+def _engine_controls(c):
+    """A face_channels.Controls as the engine's control format: bones [tx, ty, rotate, sx/100, sy/100], 5 decimals."""
+    r = lambda v: round(float(v), 5)
+    return {"bones": {b: [r(v["translate"][0]), r(v["translate"][1]), r(v["rotate"]), r(v["scale"][0] / 100), r(v["scale"][1] / 100)]
+                      for b, v in c.bones.items()},
+            "morphs": {p: {t: r(w) for t, w in ts.items()} for p, ts in c.morphs.items()},
+            "opacity": {p: r(o) for p, o in c.opacity.items()},
+            "tints": {role: [color, r(a)] for role, (color, a) in c.tints.items()}}
+
+
+def face_cases(seed=7):
+    """[{pose, controls}]: face_channels.controls' answers to poses the engine's port is tested against."""
+    import random
+    import expressions
+    import face_channels as fc
+    poses = []
+    for ch in fc.CHANNELS:
+        for v in (ch.lo, ch.hi, (ch.lo + ch.hi) / 2):
+            if v:
+                poses.append({ch.name: v})
+    for name in expressions.EXPRESSIONS:
+        if name != "neutral":
+            poses += [{f"expr:{name}": 0.5}, {f"expr:{name}": 1.0}]
+    poses += [
+        {"mouth_open": 0.7, "smile": 0.8}, {"mouth_open": 0.8, "mouth_e": 0.6, "expr:joy": 1},
+        {"blink": 0.6, "lid_heavy": 0.8}, {"blink": 1, "expr:tired": 1}, {"eye_smile": 0.4}, {"eye_smile": 0.6},
+        {"wink": 0.5}, {"wink": 1}, {"tongue_out": 1, "smile": 0.6},
+        {"smile": 0.8, "brow_raise": 0.5, "asym": 0.3}, {"smile": 0.8, "brow_raise": 0.5, "asym": -0.3},
+        {"brow_raise": 0.2}, {"brow_raise": 0.28}, {"brow_raise": 0.4},
+        {"brow_angry": 0.8}, {"brow_sad": 0.8}, {"brow_low": 0.8},
+        {"expr:joy": 0.6, "expr:shy": 0.3},
+        {"expr:joy@eyes": 1, "expr:joy@brows": 0.8, "expr:joy@mouth": 0.4, "expr:joy@cheeks": 0.2, "expr:joy@head": 0},
+        {"expr:sad": 0.5, "expr:sad@mouth": 1}, {"mark_exclaim": 1.2}, {"smile": 2, "gaze_x": -3}]
+    rng = random.Random(seed)
+    chans, emos = list(fc.CHANNELS), [n for n in expressions.EXPRESSIONS if n != "neutral"]
+    for i in range(200):
+        pose = {c.name: round(rng.uniform(c.lo, c.hi), 3) for c in rng.sample(chans, rng.randint(1, 8))}
+        for n in rng.sample(emos, rng.randint(0, 2)):
+            pose[f"expr:{n}"] = round(rng.random(), 3)
+        named = [k for k in pose if k.startswith(fc.EXPR) and "@" not in k]
+        if i % 2 and named:
+            pose[f"{rng.choice(named)}@{rng.choice(fc.REGIONS)}"] = round(rng.random(), 3)
+        poses.append(pose)
+    return [{"pose": p, "controls": _engine_controls(fc.controls(p))} for p in poses]
+
+
 def shared_data():
     """What every avatar shares: the channel tables, the joint rules, the names of the tracks the engine sets."""
-    return {"canvas": list(catalog_rig.CANVAS), "tables": rig_package.channel_tables(), "joints": joint_rules.options(),
+    return {"face": face_data(),"canvas": list(catalog_rig.CANVAS), "tables": rig_package.channel_tables(), "joints": joint_rules.options(),
             "held": {"R": motion_defs.HELD_R, "LR": motion_defs.HELD_LR, "L": motion_defs.HELD_L, "all": motion_defs.HELD_ALL},
             "armFront": {"copies": motion_defs.ARM_FRONT_TRACK, "line": motion_defs.ARM_FRONT_LINE_TRACK,
                          "edge": motion_defs.ARM_FRONT_EDGE_TRACK,
@@ -226,6 +320,7 @@ def write_fixtures(catalog, out):
             "selection": sel, "package": pkg, "missing": pkg["missing"], "motionType": pkg["motionType"],
             "background": pkg["background"], "order": [f"{l['itemIndex']}:{l['name']}" for l in pkg["layers"]]})
     _write(out / "poses.json", POSES)
+    _write(out / "face_cases.json", face_cases())
 
 
 def bundle_size(out):

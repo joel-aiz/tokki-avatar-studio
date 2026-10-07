@@ -100,3 +100,25 @@ def test_the_test_combinations_include_a_face_coloring_sharing_its_rig():
     face = combos["coloring"]["faceexpression"]
     assert face != combos["basic"]["faceexpression"]
     assert catalog_rig.shared_rigs(cat)[f"faceexpression/{face}"] == f"faceexpression/{combos['basic']['faceexpression']}"
+
+
+def test_the_face_data_names_every_channel_and_expression():
+    import expressions
+    import face_channels
+    data = engine_bundle.face_data()
+    json.dumps(data)  # (no numpy value left)
+    assert {c["name"] for c in data["channels"]} == set(face_channels.BY_NAME)
+    assert set(data["expressions"]) == set(expressions.EXPRESSIONS) - {"neutral"}
+    assert data["expressions"]["joy"]["weight"] == 0.8
+    assert data["regions"]["brow_raise"] == "brows" and "eyes" not in data["regions"].values()
+    assert data["regions"]["flush"] == "cheeks" and data["regions"]["head"] == "head"
+
+
+def test_the_face_cases_are_the_rules_answers():
+    import face_channels
+    cases = engine_bundle.face_cases()
+    assert len(cases) >= 300
+    for case in cases:
+        assert case["controls"] == engine_bundle._engine_controls(face_channels.controls(case["pose"]))
+    assert any("@" in k for c in cases for k in c["pose"]) and any("asym" in c["pose"] for c in cases)
+    assert cases == engine_bundle.face_cases()
