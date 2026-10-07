@@ -8,10 +8,12 @@ targets:
   AvatarExample:
     type: application
     platform: iOS
-    sources: [Sources]
-    resources:
+    sources:
+      - Sources
+      # the data bundle (engine/scripts/fixtures.sh), copied into the app as the folder "bundle"
       - path: ../../fixtures/out/bundle
         type: folder
+        buildPhase: resources
     dependencies:
       - package: AvatarEngine
     info:

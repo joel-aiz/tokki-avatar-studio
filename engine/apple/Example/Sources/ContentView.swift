@@ -23,17 +23,20 @@ final class Avatar: ObservableObject {
         canvas = CGContext(data: memory, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         do {
-            guard let root = Bundle.main.url(forResource: "bundle", withExtension: nil),
-                  let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+            guard let root = Bundle.main.url(forResource: "bundle", withExtension: nil)
             else { throw NSError(domain: "AvatarExample", code: 1, userInfo: [NSLocalizedDescriptionKey: "bundle 폴더가 앱 리소스에 없다"]) }
+            // paths relative to the folder, as the bundle names its files (no prefix to cut: on a device the same
+            // folder is spelled both /var/… and /private/var/…)
             var files: [String: Data] = [:]
-            for case let url as URL in walker where !url.hasDirectoryPath {
-                files[String(url.standardized.path.dropFirst(root.standardized.path.count + 1))] = try Data(contentsOf: url)
+            for name in try FileManager.default.subpathsOfDirectory(atPath: root.path) where name.hasSuffix(".json") {
+                files[name] = try Data(contentsOf: root.appendingPathComponent(name))
             }
             engine = try AvatarEngine(bundle: try AvatarBundle(files: files),
                                       selection: ["faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top003", "bottom": "bottom001"])
+            print("avatar loaded, missing:", engine?.missing() ?? [])
         } catch {
             loadError = "\(error)"
+            print("avatar not loaded:", error)
         }
     }
 
