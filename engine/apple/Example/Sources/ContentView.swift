@@ -99,13 +99,13 @@ final class Stage: ObservableObject {
     /// loads the sample's two plans, plays both from 0
     func choose(_ next: Sample) {
         guard let me, let other, let root = performancesRoot else { return }
-        sample = next
         playError = nil
         do {
             let mePlan = try Performance(json: Data(contentsOf: root.appendingPathComponent("\(next.id)__me.json")))
             let otherPlan = try Performance(json: Data(contentsOf: root.appendingPathComponent("\(next.id)__other.json")))
             try me.engine.play(performance: mePlan)
             try other.engine.play(performance: otherPlan)
+            sample = next
             self.mePlan = mePlan
             duration = max(mePlan.duration(), otherPlan.duration())
             time = 0
@@ -117,6 +117,9 @@ final class Stage: ObservableObject {
             print("play failed:", error)
         }
     }
+
+    /// the scene is active again: the time away is not counted
+    func resume() { last = Date() }
 
     func restart() { if let sample { choose(sample) } }
 
@@ -137,7 +140,8 @@ final class Stage: ObservableObject {
         guard let me, let other else { return }
         let now = Date()
         if isPlaying {
-            time += now.timeIntervalSince(last)
+            // a step is at most 0.1 s: after a pause in the background the chat goes on where it was
+            time += min(now.timeIntervalSince(last), 0.1)
             if time >= duration { time = duration; isPlaying = false }
         }
         last = now
@@ -152,7 +156,8 @@ final class Stage: ObservableObject {
             if Int(said.line) < lines.count {
                 let line = lines[Int(said.line)]
                 speaker = line.speaker == "me" ? "나" : "상대"
-                self.said = String(line.text.prefix(Int(said.chars)))
+                // the engine counts characters as Unicode scalars (as Python does)
+                self.said = String(String.UnicodeScalarView(line.text.unicodeScalars.prefix(Int(said.chars))))
             }
         } else {
             speaker = ""
@@ -175,6 +180,7 @@ final class Stage: ObservableObject {
 
 struct ContentView: View {
     @StateObject var stage = Stage()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         if let error = stage.loadError {
@@ -209,6 +215,7 @@ struct ContentView: View {
             }
             .padding()
             .onAppear { stage.frame() }
+            .onChange(of: scenePhase) { if $0 == .active { stage.resume() } }
         }
     }
 
