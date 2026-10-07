@@ -9,4 +9,5 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$APP/jniLibs" build -p avata
 cargo build -p avatar-ffi --release
 cargo run -p avatar-ffi --bin uniffi-bindgen -- generate --library target/release/libavatar_ffi.dylib --language kotlin --out-dir "$APP/java"
 rm -rf "$APP/assets/bundle" && mkdir -p "$APP/assets" && cp -R fixtures/out/bundle "$APP/assets/bundle"
+rm -rf "$APP/assets/performances" && cp -R fixtures/out/performances "$APP/assets/performances"
 echo "android: $APP"

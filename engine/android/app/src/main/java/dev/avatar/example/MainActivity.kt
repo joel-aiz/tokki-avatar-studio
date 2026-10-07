@@ -5,29 +5,72 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.util.Log
 import android.view.Choreographer
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.TextView
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import java.nio.ByteBuffer
+import org.json.JSONObject
 import uniffi.avatar_ffi.AvatarBundle
 import uniffi.avatar_ffi.AvatarEngine
-import uniffi.avatar_ffi.Side
+import uniffi.avatar_ffi.Performance
+
+private const val W = 545
+private const val H = 763
+
+/** One avatar on the screen: its engine, its own bitmap and its own direct buffer the engine draws into. */
+private class Actor(val engine: AvatarEngine, val view: ImageView) {
+    val bitmap: Bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+    // the frame's memory, allocated once outside the Java heap: the engine draws straight into it (nothing for the GC)
+    val pixels: ByteBuffer = ByteBuffer.allocateDirect(W * H * 4)
+    val address = Pointer.nativeValue(Native.getDirectBufferPointer(pixels)).toULong()
+    var performance: Performance? = null
+
+    fun show(seconds: Double) {
+        engine.seek(seconds)
+        if (engine.renderInto(address, pixels.capacity().toULong(), W.toUInt(), H.toUInt())) {
+            pixels.rewind()
+            bitmap.copyPixelsFromBuffer(pixels)  // RGBA, opaque: as ARGB_8888 keeps it in memory (the one copy left)
+            view.setImageBitmap(bitmap)
+        }
+    }
+
+    fun replace(next: Performance?) {
+        performance?.close()
+        performance = next
+    }
+
+    fun close() {
+        replace(null)
+        engine.close()
+    }
+}
 
 class MainActivity : Activity(), Choreographer.FrameCallback {
-    private lateinit var bundle: AvatarBundle
-    private lateinit var engine: AvatarEngine
-    private lateinit var view: ImageView
-    private lateinit var ms: TextView
-    private val bitmap = Bitmap.createBitmap(545, 763, Bitmap.Config.ARGB_8888)
-    // the frame's memory, allocated once outside the Java heap: the engine draws straight into it (nothing for the GC)
-    private val pixels: ByteBuffer = ByteBuffer.allocateDirect(545 * 763 * 4)
-    private val address = Pointer.nativeValue(Native.getDirectBufferPointer(pixels)).toULong()
-    private var joy = 0f; private var gaze = 0f; private var arm = 0f
+    private var bundle: AvatarBundle? = null
+    private var me: Actor? = null
+    private var other: Actor? = null
+    private lateinit var lineView: TextView
+    private lateinit var timeView: TextView
+    private lateinit var msView: TextView
+    private lateinit var seekBar: SeekBar
+    private lateinit var playButton: Button
+    private val ids = mutableListOf<String>()
+    private var combos: JSONObject? = null
+
+    private var playing = false
+    private var time = 0.0
+    private var duration = 0.0
     private var last = 0L
-    private var spent = 0.0; private var frames = 0
+    private var spent = 0.0
+    private var frames = 0
 
     private fun bundleFiles(dir: String = "bundle", base: String = ""): Map<String, ByteArray> =
         assets.list(dir)!!.flatMap { name ->
@@ -37,30 +80,123 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             else bundleFiles(path, if (base.isEmpty()) name else "$base/$name").toList()
         }.toMap()
 
+    private fun asset(path: String): ByteArray = assets.open(path).use { it.readBytes() }
+
+    private fun selection(who: String): Map<String, String> {
+        val o = combos!!.getJSONObject(who)
+        return o.keys().asSequence().associateWith { o.getString(it) }
+    }
+
+    private fun fail(what: String, e: Throwable) {
+        Log.e("avatar", what, e)
+        lineView.text = "$what: ${e.message ?: e.javaClass.simpleName}"
+        playing = false
+        if (::playButton.isInitialized) playButton.text = "재생"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        bundle = AvatarBundle(bundleFiles())
-        engine = AvatarEngine(bundle, mapOf("faceexpression" to "faceexpression001-01",
-            "hair" to "hair001", "top" to "top003", "bottom" to "bottom001"))
-        view = ImageView(this)
-        ms = TextView(this)
-        fun slider(max: Int, start: Int = 0, set: (Int) -> Unit) = SeekBar(this).apply {
-            this.max = max
-            progress = start
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) = set(p)
-                override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) {}
-            })
-        }
+        lineView = TextView(this).apply { textSize = 18f; minLines = 2; setPadding(16, 8, 16, 8) }
+        timeView = TextView(this).apply { text = "0.0 / 0.0초" }
+        msView = TextView(this)
+        seekBar = SeekBar(this)
+        playButton = Button(this).apply { text = "멈춤" }
+        val otherView = ImageView(this)
+        val meView = ImageView(this)
+        val spinner = Spinner(this)
+        val again = Button(this).apply { text = "다시" }
+
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(slider(100) { joy = it / 100f })
-            addView(slider(200, 100) { gaze = it / 100f - 1f })
-            addView(slider(150) { arm = it.toFloat() })
-            addView(ms)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(otherView, LinearLayout.LayoutParams(0, -1, 1f))
+                addView(meView, LinearLayout.LayoutParams(0, -1, 1f))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(lineView)
+            addView(spinner)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(playButton, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(again, LinearLayout.LayoutParams(0, -2, 1f))
+            })
+            addView(seekBar)
+            addView(timeView)
+            addView(msView)
         })
+
+        try {
+            val loaded = AvatarBundle(bundleFiles())
+            bundle = loaded
+            val index = JSONObject(String(asset("performances/index.json"), Charsets.UTF_8))
+            combos = index.getJSONObject("combos")
+            val titles = mutableListOf<String>()
+            val samples = index.getJSONArray("samples")
+            for (i in 0 until samples.length()) {
+                ids += samples.getJSONObject(i).getString("id")
+                titles += samples.getJSONObject(i).getString("title")
+            }
+            other = Actor(AvatarEngine(loaded, selection("other")), otherView)
+            me = Actor(AvatarEngine(loaded, selection("me")), meView)
+            val missing = (other!!.engine.missing() + me!!.engine.missing()).distinct()
+            Log.i("avatar", "loaded, missing: $missing")
+            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, titles)
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = load(position)
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }  // (the spinner reports its first item at start: that is the auto-play of the first sample)
+        } catch (e: Throwable) {
+            fail("불러오기 실패", e)
+        }
+
+        playButton.setOnClickListener {
+            if (me?.performance == null) return@setOnClickListener
+            if (playing) playing = false
+            else {
+                if (time >= duration) time = 0.0
+                playing = true
+            }
+            playButton.text = if (playing) "멈춤" else "재생"
+        }
+        again.setOnClickListener {
+            if (me?.performance == null) return@setOnClickListener
+            time = 0.0
+            playing = true
+            playButton.text = "멈춤"
+        }
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                playing = false
+                playButton.text = "재생"
+                time = p / 100.0
+            }
+            override fun onStartTrackingTouch(s: SeekBar) {}
+            override fun onStopTrackingTouch(s: SeekBar) {}
+        })
+    }
+
+    /** Loads the two plans of a sample, plays both from 0. A bad plan is shown, not thrown. */
+    private fun load(position: Int) {
+        val id = ids[position]
+        try {
+            val a = other!!
+            val b = me!!
+            val otherPlan = Performance(asset("performances/${id}__other.json"))
+            val mePlan = try { Performance(asset("performances/${id}__me.json")) } catch (e: Throwable) { otherPlan.close(); throw e }
+            a.engine.play(otherPlan)
+            b.engine.play(mePlan)
+            a.replace(otherPlan)
+            b.replace(mePlan)
+            duration = maxOf(otherPlan.duration(), mePlan.duration())
+            seekBar.max = (duration * 100).toInt()
+            time = 0.0
+            playing = true
+            playButton.text = "멈춤"
+            Log.i("avatar", "sample $id: ${duration}s")
+        } catch (e: Throwable) {
+            fail("계획을 불러오지 못함($id)", e)
+        }
     }
 
     override fun onResume() {
@@ -75,29 +211,53 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     }
 
     override fun onDestroy() {
-        if (::engine.isInitialized) engine.close()
-        if (::bundle.isInitialized) bundle.close()
+        other?.close(); other = null
+        me?.close(); me = null
+        bundle?.close(); bundle = null
         super.onDestroy()
     }
 
+    private fun said(): String {
+        val parts = ArrayList<String>()
+        for ((who, actor) in listOf("상대" to other, "나" to me)) {
+            val p = actor?.performance ?: continue
+            val s = p.said(time) ?: continue
+            val line = p.lines().getOrNull(s.line.toInt()) ?: continue
+            val n = minOf(s.chars.toInt(), line.text.codePointCount(0, line.text.length))
+            parts += "$who: " + line.text.substring(0, line.text.offsetByCodePoints(0, n))
+        }
+        return parts.joinToString("\n")
+    }
+
     override fun doFrame(frameTimeNanos: Long) {
-        engine.setFeeling("joy", joy)
-        engine.setLook(gaze, 0f, 1f)
-        engine.setArm(Side.RIGHT, arm)
-        val t = System.nanoTime()
-        engine.tick(if (last == 0L) 0f else (frameTimeNanos - last) / 1e9f)
-        last = frameTimeNanos
-        if (engine.renderInto(address, pixels.capacity().toULong(), 545u, 763u)) {
-            pixels.rewind()
-            bitmap.copyPixelsFromBuffer(pixels)  // RGBA, opaque: as ARGB_8888 keeps it in memory (the one copy left)
-            val took = (System.nanoTime() - t) / 1e6
-            ms.text = "계산·그리기 %.1f ms".format(took)
-            spent += took
-            if (++frames == 60) {  // (the mean of a second's frames, for `adb logcat -s avatar`)
-                Log.i("avatar", "frame ms %.2f".format(spent / frames))
-                spent = 0.0; frames = 0
+        try {
+            val dt = if (last == 0L) 0.0 else (frameTimeNanos - last) / 1e9
+            last = frameTimeNanos
+            val a = other
+            val b = me
+            if (a?.performance != null && b?.performance != null) {
+                if (playing) {
+                    time += dt
+                    if (time >= duration) { time = duration; playing = false; playButton.text = "재생" }
+                    seekBar.progress = (time * 100).toInt()
+                }
+                val t = System.nanoTime()
+                a.show(time)
+                b.show(time)
+                val took = (System.nanoTime() - t) / 1e6
+                lineView.text = said()
+                timeView.text = "%.1f / %.1f초".format(time, duration)
+                msView.text = "계산·그리기 %.1f ms (두 명)".format(took)
+                if (playing) {
+                    spent += took
+                    if (++frames == 60) {  // (the mean of a second's frames, for `adb logcat -s avatar`)
+                        Log.i("avatar", "frame ms %.2f (two avatars)".format(spent / frames))
+                        spent = 0.0; frames = 0
+                    }
+                }
             }
-            view.setImageBitmap(bitmap)
+        } catch (e: Throwable) {
+            fail("그리기 실패", e)
         }
         Choreographer.getInstance().postFrameCallback(this)
     }
