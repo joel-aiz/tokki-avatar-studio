@@ -39,6 +39,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 웹
 | wasm 크기 | 764 KB (`engine/web/pkg/avatar_web_bg.wasm`) |
 | Android `libavatar_ffi.so` | arm64 1.7 MB (APK 안 압축 1.16 MB), armv7 1.4 MB, x86_64 2.0 MB. 디버그 APK 5.9 MB |
 | 아이폰 프레임당 | 약 2.2 ms (iPhone 14 Pro, 예제 앱의 「계산·그리기」, `renderInto`). 60 fps 한 프레임 16.7 ms의 약 13% |
+| Android 에뮬레이터 프레임당 | 약 1.0 ms (Pixel 8 API 34 에뮬레이터, arm64, 이 맥의 CPU로 돈다. 계산 + `renderInto` + Bitmap 복사). `adb logcat -s avatar`에 1초 평균이 찍힌다 |
 | Android 기기 / 브라우저 | 예제 앱에서 사용자가 잰다 |
 
 ## 아직 안 하는 것

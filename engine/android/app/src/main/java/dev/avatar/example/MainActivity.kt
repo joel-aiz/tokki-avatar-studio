@@ -3,6 +3,7 @@ package dev.avatar.example
 import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.util.Log
 import android.view.Choreographer
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -26,6 +27,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private val address = Pointer.nativeValue(Native.getDirectBufferPointer(pixels)).toULong()
     private var joy = 0f; private var gaze = 0f; private var arm = 0f
     private var last = 0L
+    private var spent = 0.0; private var frames = 0
 
     private fun bundleFiles(dir: String = "bundle", base: String = ""): Map<String, ByteArray> =
         assets.list(dir)!!.flatMap { name ->
@@ -88,7 +90,13 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         if (engine.renderInto(address, pixels.capacity().toULong(), 545u, 763u)) {
             pixels.rewind()
             bitmap.copyPixelsFromBuffer(pixels)  // RGBA, opaque: as ARGB_8888 keeps it in memory (the one copy left)
-            ms.text = "계산·그리기 %.1f ms".format((System.nanoTime() - t) / 1e6)
+            val took = (System.nanoTime() - t) / 1e6
+            ms.text = "계산·그리기 %.1f ms".format(took)
+            spent += took
+            if (++frames == 60) {  // (the mean of a second's frames, for `adb logcat -s avatar`)
+                Log.i("avatar", "frame ms %.2f".format(spent / frames))
+                spent = 0.0; frames = 0
+            }
             view.setImageBitmap(bitmap)
         }
         Choreographer.getInstance().postFrameCallback(this)
