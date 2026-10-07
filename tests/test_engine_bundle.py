@@ -163,9 +163,9 @@ def test_the_acting_data_has_every_clip_for_every_type():
         | set(acting.GESTURE_MOTIONS)
     assert names <= set(data["gestures"]) and {"smile", "cry"} <= set(data["gestures"])  # (a recipe's whole emotion motion too)
     assert set(data["marks"]) == set(acting.MARK_CLIPS) and set(data["effects"]) == set(rig_pose.EFFECTS)
-    for name, by_type in data["gestures"].items():
-        assert set(by_type) == set(motion_types.TYPES)
-        for clip in by_type.values():
+    for name, g in data["gestures"].items():
+        assert set(g["types"]) == set(motion_types.TYPES) and set(g["types"].values()) == set(range(len(g["clips"])))
+        for clip in g["clips"]:
             assert clip["frames"] > 0 and all(len(v) == clip["frames"] for v in clip["bones"].values())
             assert all(len(k) == 5 for v in clip["bones"].values() for k in v)
             assert all(len(v) == clip["frames"] for v in clip["opacity"].values())
@@ -208,3 +208,18 @@ def test_the_reference_frames_are_the_baked_motion():
     for part, targets in m.morphs.items():
         for target, track in targets.items():
             assert f["morphs"].get(part, {}).get(target, 0.0) == pytest.approx(float(track.value(40)), abs=2e-5)
+
+
+def test_the_effects_chat_plays_swap_and_plain_effects_and_every_plan_has_its_clips(tmp_path):
+    import acting
+    import rig_pose
+    data = engine_bundle.acting_data()
+    plans = engine_bundle.sample_performances("effects")
+    effects = {n for p in plans.values() for _, _, n in p.effects}
+    assert effects & acting.EFFECT_SWAPS and effects - acting.EFFECT_SWAPS
+    assert any(p.gestures or p.marks for p in plans.values())
+    for sample in engine_bundle.SAMPLES:
+        for perf in engine_bundle.sample_performances(sample).values():
+            assert {n for _, n in perf.gestures} <= set(data["gestures"])
+            assert {n for _, n in perf.marks} <= set(data["marks"])
+            assert {n for _, _, n in perf.effects} <= set(data["effects"]) <= set(rig_pose.EFFECTS)

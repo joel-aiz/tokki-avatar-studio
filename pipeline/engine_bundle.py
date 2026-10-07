@@ -176,8 +176,17 @@ def shared_data():
 
 
 # ---------------------------------------------------------------- the acting (pipeline/acting.py)
-SAMPLES = ("greeting", "celebrate", "worry", "tease", "short")
+SAMPLES = ("greeting", "celebrate", "worry", "tease", "short", "effects")
 TYPED_SAMPLES = ("greeting", "celebrate")  # (the samples whose frames are baked for every motion type too)
+TYPES_OF = {"effects": ("human", "tub", "suit")}
+# a chat of ours (not in catalog/chat_samples.json): lines with their feelings given, strong enough to turn the eye and
+# face effects on (acting.EFFECT_FEELINGS: love 0.85 hearts, sad 0.65 water / 0.95 tears, tired 0.95 drool), a gesture
+# (chest, wave) and a mark (zzz) playing over some of them
+EFFECTS_CHAT = {"id": "effects", "title": "효과 (하트 눈·눈물·침)", "messages": [
+    {"who": "other", "text": "나 오늘 고백받았어. 안녕!", "emotion": "love", "intensity": 1.0},
+    {"who": "me", "text": "헉 정말? 너무 슬퍼서 눈물 나.", "emotion": "sad", "intensity": 1.0},
+    {"who": "other", "text": "졸려서 침 흘릴 것 같아.", "emotion": "tired", "intensity": 1.0},
+    {"who": "me", "text": "사랑해 진짜 고마워.", "emotion": "love", "intensity": 1.0}]}
 CHAT_SAMPLES = ROOT / "catalog" / "chat_samples.json"
 
 
@@ -272,11 +281,19 @@ def acting_data():
     constants, what each motion type strips and the joints' limits."""
     import acting
     import rig_pose
-    gestures = {n: {t: _gesture_clip(n, t) for t in motion_types.TYPES} for n in _gesture_names()}
+    gestures = {}
+    for n in _gesture_names():  # (each distinct clip once: a type shares the clip of another when they are equal)
+        clips, types = [], {}
+        for t in motion_types.TYPES:
+            clip = _gesture_clip(n, t)
+            if clip not in clips:
+                clips.append(clip)
+            types[t] = clips.index(clip)
+        gestures[n] = {"types": types, "clips": clips}
     marks = {n: _mark_clip(n) for n in sorted(acting.MARK_CLIPS)}
     effects = {n: _effect_clip(n) for n in sorted(rig_pose.EFFECTS)}
     bones, opacity = {"root", "head", *motion_defs.breath_arms(1.0)}, set()
-    clips = [c for by_type in gestures.values() for c in by_type.values()] + list(marks.values()) + list(effects.values())
+    clips = [c for g in gestures.values() for c in g["clips"]] + list(marks.values()) + list(effects.values())
     for c in clips:
         bones |= set(c["bones"])
         opacity |= set(c["opacity"]) | set(c.get("hidden", ()))
@@ -296,8 +313,8 @@ def sample_performances(sample):
     """{"me": Performance, "other": Performance} of a sample chat (catalog/chat_samples.json) as the studio acts a
     chat without the model (the actor's word rules): both as long as each other (acting.chat_motions)."""
     import acting
-    found = next(s for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] if s["id"] == sample)
-    chat = {"lines": [{"who": m["who"], "text": m["text"]} for m in found["messages"]]}
+    found = next(s for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT] if s["id"] == sample)
+    chat = {"lines": [{k: v for k, v in m.items() if k in ("who", "text", "emotion", "intensity")} for m in found["messages"]]}
     perfs = {who: acting.perform(acting.chat_script(chat, who)) for who in acting.CHAT_SIDES}
     until = max(p.duration for p in perfs.values())
     return {who: p if p.duration == until else acting.perform({**acting.chat_script(chat, who), "until": until})
@@ -396,14 +413,14 @@ def acting_fixtures(out, catalog=None):
     catalog = catalog or Catalog()
     combos = fixture_combos(catalog)
     index = {"samples": [], "combos": {"me": combos["basic"], "other": combos["coat"]}}
-    titles = {s["id"]: s["title"] for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"]}
+    titles = {s["id"]: s["title"] for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT]}
     for sample in SAMPLES:
         index["samples"].append({"id": sample, "title": titles[sample]})
         for who, perf in sample_performances(sample).items():
             _write(out / "performances" / f"{sample}__{who}.json", performance_json(perf))
             _write(out / "acting" / f"{sample}__{who}.poses.json",
                    {"fps": 30, "poses": [{k: round(float(v), 6) for k, v in p.items()} for p in perf.poses(30)]})
-            types = list(motion_types.TYPES) if sample in TYPED_SAMPLES else ["human"]
+            types = list(motion_types.TYPES) if sample in TYPED_SAMPLES else list(TYPES_OF.get(sample, ("human",)))
             for t in types:
                 _write(out / "acting" / f"{sample}__{who}__{t}.frames.json", {"fps": 30, "frames": reference_frames(perf, t)})
     _write(out / "performances" / "index.json", index)
