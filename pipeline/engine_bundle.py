@@ -299,7 +299,7 @@ def acting_data():
         opacity |= set(c["opacity"]) | set(c.get("hidden", ()))
     limits = {b: [_num(v) for v in joint_rules.limit(b)] for b in sorted(bones) if joint_rules.limit(b)}
     return {
-        "fps": acting.FPS, "regionLag": {k: round(v, 4) for k, v in acting.REGION_LAG.items()},
+        "fps": acting.FPS, "regionLag": {k: float(v) for k, v in acting.REGION_LAG.items()},
         "gazeFollowLag": acting.GAZE_FOLLOW_LAG, "headFollow": list(acting.HEAD_FOLLOW), "lidFollow": list(acting.LID_FOLLOW),
         "aliveEase": acting.ALIVE_EASE,
         "body": {"breathEase": acting.BREATH_EASE, "lean": acting.LEAN, "laughBounce": list(acting.LAUGH_BOUNCE),

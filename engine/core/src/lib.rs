@@ -10,6 +10,7 @@ mod engine;
 pub mod face;
 mod geom;
 mod pose;
+pub mod performance;
 
 pub use assemble::{assemble, Scene, SceneItem, SceneLayer};
 pub use bundle::*;
@@ -29,4 +30,8 @@ pub enum EngineError {
     UnknownChannel(String),
     #[error("unknown feeling: {0}")]
     UnknownFeeling(String),
+    #[error("acting plan: {0}")]
+    Performance(String),
+    #[error("acting plan format version {0} (this engine reads {})", performance::PERFORMANCE_FORMAT)]
+    UnsupportedPerformance(u32),
 }

@@ -275,6 +275,7 @@ pub struct Shared {
     pub suit_slot: String,
     #[serde(rename = "heavySlots")]
     pub heavy_slots: Vec<String>,
+    pub acting: ActingData,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -373,6 +374,145 @@ pub struct ItemPack {
     pub arms: Option<Arms>,
 }
 
+/// What the acting player shares between avatars (engine_bundle.acting_data): the lags, the body's constants and the
+/// clips the performance plays.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ActingData {
+    pub fps: f64,
+    #[serde(rename = "regionLag")]
+    pub region_lag: BTreeMap<String, f64>,
+    #[serde(rename = "gazeFollowLag")]
+    pub gaze_follow_lag: f64,
+    #[serde(rename = "headFollow")]
+    pub head_follow: [f64; 2],
+    #[serde(rename = "lidFollow")]
+    pub lid_follow: [f64; 2],
+    #[serde(rename = "aliveEase")]
+    pub alive_ease: f64,
+    pub body: ActingBody,
+    #[serde(rename = "effectEase")]
+    pub effect_ease: f64,
+    pub gestures: BTreeMap<String, GestureClips>,
+    pub marks: BTreeMap<String, ClipData>,
+    pub effects: BTreeMap<String, EffectClipData>,
+    pub strip: BTreeMap<String, Strip>,
+    pub limits: BTreeMap<String, [f64; 2]>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ActingBody {
+    #[serde(rename = "breathEase")]
+    pub breath_ease: f64,
+    pub lean: f64,
+    #[serde(rename = "laughBounce")]
+    pub laugh_bounce: [f64; 2],
+    #[serde(rename = "headBreath")]
+    pub head_breath: f64,
+    #[serde(rename = "bodyToHead")]
+    pub body_to_head: f64,
+    #[serde(rename = "breathArms")]
+    pub breath_arms: [f64; 2],
+    #[serde(rename = "breathRef")]
+    pub breath_ref: f64,
+}
+
+/// A gesture: its clips and, for every motion type, which clip it plays.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GestureClips {
+    pub types: BTreeMap<String, usize>,
+    pub clips: Vec<ClipData>,
+}
+
+/// A clip sampled a frame: bone values [tx, ty, rotate, sx, sy], opacities, hidden parts.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ClipData {
+    pub frames: usize,
+    pub bones: BTreeMap<String, Vec<[f64; 5]>>,
+    #[serde(default)]
+    pub opacity: BTreeMap<String, Vec<f64>>,
+    #[serde(default)]
+    pub hidden: BTreeMap<String, Vec<f64>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EffectClipData {
+    pub frames: usize,
+    #[serde(default)]
+    pub swap: bool,
+    pub bones: BTreeMap<String, Vec<[f64; 5]>>,
+    #[serde(default)]
+    pub opacity: BTreeMap<String, Vec<f64>>,
+    #[serde(default)]
+    pub hidden: BTreeMap<String, Vec<f64>>,
+    #[serde(default)]
+    pub morphs: BTreeMap<String, BTreeMap<String, Vec<f64>>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Strip {
+    pub bones: Vec<String>,
+    pub opacity: Vec<String>,
+}
+
+fn check_clip(
+    what: &str,
+    frames: usize,
+    bones: &BTreeMap<String, Vec<[f64; 5]>>,
+    tracks: &[&BTreeMap<String, Vec<f64>>],
+    morphs: Option<&BTreeMap<String, BTreeMap<String, Vec<f64>>>>,
+) -> Result<(), String> {
+    for (bone, rows) in bones {
+        if rows.len() != frames {
+            return Err(format!("{what}: bone {bone} has {} frames, not {frames}", rows.len()));
+        }
+        if rows.iter().any(|r| r.iter().any(|v| !v.is_finite())) {
+            return Err(format!("{what}: bone {bone} holds a number that is not finite"));
+        }
+    }
+    let morph_tracks = morphs.into_iter().flat_map(|m| m.values()).flat_map(|m| m.values());
+    let plain = tracks.iter().flat_map(|m| m.values());
+    for track in plain.chain(morph_tracks) {
+        if track.len() != frames || track.iter().any(|v| !v.is_finite()) {
+            return Err(format!("{what}: a track is not {frames} finite frames long"));
+        }
+    }
+    Ok(())
+}
+
+impl ActingData {
+    fn check(&self) -> Result<(), String> {
+        let scalars = [self.fps, self.gaze_follow_lag, self.alive_ease, self.effect_ease, self.body.breath_ease, self.body.lean,
+                       self.body.head_breath, self.body.body_to_head, self.body.breath_ref];
+        let arrays = [&self.head_follow[..], &self.lid_follow[..], &self.body.laugh_bounce[..], &self.body.breath_arms[..]];
+        if scalars.iter().chain(arrays.iter().flat_map(|a| a.iter())).chain(self.region_lag.values()).any(|v| !v.is_finite()) {
+            return Err("acting holds a constant that is not finite".into());
+        }
+        if self.fps <= 0.0 {
+            return Err("acting.fps must be above 0".into());
+        }
+        if self.limits.values().any(|l| !l[0].is_finite() || !l[1].is_finite()) {
+            return Err("acting.limits hold a number that is not finite".into());
+        }
+        for (name, g) in &self.gestures {
+            for (motion_type, &i) in &g.types {
+                if i >= g.clips.len() {
+                    return Err(format!("acting gesture {name}: type {motion_type} names clip {i} of {}", g.clips.len()));
+                }
+            }
+            for (i, c) in g.clips.iter().enumerate() {
+                check_clip(&format!("acting gesture {name} clip {i}"), c.frames, &c.bones, &[&c.opacity, &c.hidden], None)?;
+            }
+        }
+        for (name, c) in &self.marks {
+            check_clip(&format!("acting mark {name}"), c.frames, &c.bones, &[&c.opacity, &c.hidden], None)?;
+        }
+        for (name, c) in &self.effects {
+            check_clip(&format!("acting effect {name}"), c.frames, &c.bones, &[&c.opacity, &c.hidden], Some(&c.morphs))?;
+        }
+        Ok(())
+    }
+}
+
 pub struct Bundle {
     pub manifest: Manifest,
     pub catalog: serde_json::Value,
@@ -406,6 +546,7 @@ fn check_bones(file: &str, bones: &HashMap<String, Bone>) -> Result<(), EngineEr
 
 fn check_shared(shared: &Shared) -> Result<(), EngineError> {
     shared.face.check().map_err(|m| format(format!("shared.json: {m}")))?;
+    shared.acting.check().map_err(|m| format(format!("shared.json: {m}")))?;
     let j = &shared.joints;
     for (joint, map) in [("elbow", &j.elbow), ("hip", &j.hip), ("knee", &j.knee)] {
         for side in ["L", "R"] {
