@@ -122,3 +122,23 @@ def test_the_face_cases_are_the_rules_answers():
         assert case["controls"] == engine_bundle._engine_controls(face_channels.controls(case["pose"]))
     assert any("@" in k for c in cases for k in c["pose"]) and any("asym" in c["pose"] for c in cases)
     assert cases == engine_bundle.face_cases()
+
+
+def test_every_constant_the_face_rules_read_is_in_the_face_data():
+    import inspect
+    import re
+    import face_channels
+    covered = {"ANGER_RED": "angerRed", "ASYM": "asym", "BLINK_SHAPES": "blinkShapes", "BROW_LIDS": "browLids",
+               "BROW_ON_LIDS": "browOnLids", "BROW_TARGETS": "browTargets", "BY_NAME": "channels",
+               "CHANNELS": "channels", "CHEEK_RAISE": "cheekRaise", "EXPR": "expressions", "EXPR_BROWS": "exprBrows",
+               "EXPR_BROW_SHOW": "exprBrowShow", "EXPR_RIDGE": "exprRidge", "EYES_WIDE": "eyesWide", "GAZE": "gaze",
+               "HEAD_NOD": "headNod", "HEAD_PITCH": "headPitch", "HEAD_TILT": "headTilt", "HEAD_TURN": "headTurn",
+               "LID_FLOOR": "lidFloor", "LID_REST": "lidRest", "LID_SHAPES": "lidShapes", "LID_TARGETS": "lidTargets",
+               "MOUTH_INNER": "mouthInner", "MOUTH_MAX": "mouthMax", "MOUTH_OPENING": "mouthOpening",
+               "MOUTH_TARGETS": "mouthTargets", "OPEN_SHAPES": "openShapes", "REGIONS": "regions",
+               "SHUT_SHAPES": "shutShapes", "SPOKEN": "spoken", "TEETH_HIDE": "teethHide"}
+    source = inspect.getsource(face_channels.controls) + inspect.getsource(face_channels.limit_lids)
+    read = {n for n in re.findall(r"\b[A-Z][A-Z_0-9]+\b", source) if hasattr(face_channels, n)}
+    assert read <= set(covered), f"not exported yet: {sorted(read - set(covered))}"
+    data = engine_bundle.face_data()
+    assert all(key in data for key in covered.values())

@@ -104,6 +104,8 @@ def face_data():
         "openShapes": sorted(fc.OPEN_SHAPES),
         "lidTargets": dict(fc.LID_TARGETS), "browTargets": dict(fc.BROW_TARGETS),
         "browOnLids": {k: _num(v) for k, v in fc.BROW_ON_LIDS.items()}, "browLids": dict(generated.BROW_LIDS),
+        "blinkShapes": list(fc.BLINK_SHAPES),
+        # (the nested "wink" entry, a pair per eye, is the one limit_lids skips)
         "lidShapes": {k: [_num(x) for x in v] for k, v in generated.LID_SHAPES.items()
                       if not isinstance(v[0], tuple)},
         "lidRest": _num(generated.LID_REST), "lidFloor": _num(fc.LID_FLOOR),
