@@ -234,16 +234,15 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         super.onDestroy()
     }
 
+    // Both plans of a sample carry the same lines. In ME's plan the speaker is "bot" for ME and "user" for the partner,
+    // so ME's plan alone gives the one line being said and who says it.
     private fun said(): String {
-        val parts = ArrayList<String>()
-        for ((who, actor) in listOf("상대" to other, "나" to me)) {
-            val p = actor?.performance ?: continue
-            val s = p.said(time) ?: continue
-            val line = actor.lines.getOrNull(s.line.toInt()) ?: continue
-            val n = minOf(s.chars.toInt(), line.text.codePointCount(0, line.text.length))
-            parts += "$who: " + line.text.substring(0, line.text.offsetByCodePoints(0, n))
-        }
-        return parts.joinToString("\n")
+        val actor = me ?: return ""
+        val s = actor.performance?.said(time) ?: return ""
+        val line = actor.lines.getOrNull(s.line.toInt()) ?: return ""
+        val n = minOf(s.chars.toInt(), line.text.codePointCount(0, line.text.length))
+        val who = if (line.speaker == "bot") "나" else "상대"
+        return "$who: " + line.text.substring(0, line.text.offsetByCodePoints(0, n))
     }
 
     override fun doFrame(frameTimeNanos: Long) {
