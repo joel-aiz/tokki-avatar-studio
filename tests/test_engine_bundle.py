@@ -150,3 +150,61 @@ def test_every_constant_the_face_rules_read_is_in_the_face_data():
     assert read <= set(covered), f"not exported yet: {sorted(read - set(covered))}"
     data = engine_bundle.face_data()
     assert all(key in data for key in covered.values())
+
+
+def test_the_acting_data_has_every_clip_for_every_type():
+    import acting
+    import joint_rules
+    import motion_types
+    import rig_pose
+    data = engine_bundle.acting_data()
+    json.dumps(data)
+    names = set(acting.GESTURE_TAGS.values()) | set(acting.GESTURE_WORDS) | {g for g, _ in acting.GESTURE_FEELINGS.values()} \
+        | set(acting.GESTURE_MOTIONS)
+    assert names <= set(data["gestures"]) and {"smile", "cry"} <= set(data["gestures"])  # (a recipe's whole emotion motion too)
+    assert set(data["marks"]) == set(acting.MARK_CLIPS) and set(data["effects"]) == set(rig_pose.EFFECTS)
+    for name, by_type in data["gestures"].items():
+        assert set(by_type) == set(motion_types.TYPES)
+        for clip in by_type.values():
+            assert clip["frames"] > 0 and all(len(v) == clip["frames"] for v in clip["bones"].values())
+            assert all(len(k) == 5 for v in clip["bones"].values() for k in v)
+            assert all(len(v) == clip["frames"] for v in clip["opacity"].values())
+    for clip in data["marks"].values():
+        assert all(len(v) == clip["frames"] and all(len(k) == 5 for k in v) for v in clip["bones"].values())
+    assert "human" not in data["strip"] and set(data["strip"]) == set(motion_types.TYPES) - {"human"}
+    assert "arm_front_R" in data["strip"]["suit"]["opacity"]
+    assert data["limits"]["forearm_R"] == list(joint_rules.limit("forearm_R"))
+    assert data["body"]["breathArms"] == [2.5, 2.0] and data["regionLag"]["mouth"] == pytest.approx(2 / 30, abs=1e-4)
+
+
+def test_a_performance_is_written_as_the_actor_made_it():
+    perf = engine_bundle.sample_performances("greeting")["me"]
+    out = engine_bundle.performance_json(perf)
+    json.dumps(out)
+    assert out["formatVersion"] == 1 and out["duration"] == perf.duration
+    assert set(out["layers"]) == set(perf.layers)
+    for name, curves in perf.layers.items():
+        assert sum(len(v) for v in out["layers"][name]["keys"].values()) == sum(len(v) for v in curves.keys.values())
+        assert sum(len(v) for v in out["layers"][name]["pulses"].values()) == sum(len(v) for v in curves.pulses.values())
+    assert [g["name"] for g in out["gestures"]] == [n for _, n in perf.gestures]
+    assert out["lines"][0]["chars"] and {"speaker", "text", "line", "t0", "t1", "chars"} <= set(out["lines"][0])
+
+
+def test_the_reference_frames_are_the_baked_motion():
+    import acting
+    perf = engine_bundle.sample_performances("greeting")["me"]
+    frames = engine_bundle.reference_frames(perf, "human")
+    m = acting._motion(perf, "x", 30, "human")
+    assert len(frames) == m.frames + 1
+    f = frames[40]
+    for bone, bm in m.bones.items():
+        t = list(bm.translate.value(40)) if bm.translate else [0, 0]
+        s = list(bm.scale.value(40)) if bm.scale else [100, 100]
+        r = float(bm.rotate.value(40)) if bm.rotate else 0.0
+        want = [t[0], t[1], r, s[0] / 100, s[1] / 100]
+        assert f["bones"].get(bone, [0, 0, 0, 1, 1]) == pytest.approx(want, abs=2e-5)
+    for part, o in m.opacity.items():
+        assert f["opacity"][part] == pytest.approx(float(o.value(40)), abs=2e-5)
+    for part, targets in m.morphs.items():
+        for target, track in targets.items():
+            assert f["morphs"].get(part, {}).get(target, 0.0) == pytest.approx(float(track.value(40)), abs=2e-5)

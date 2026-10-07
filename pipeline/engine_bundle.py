@@ -171,7 +171,243 @@ def shared_data():
                          "edge": motion_defs.ARM_FRONT_EDGE_TRACK,
                          **{side: {"copies": t[0], "line": t[1], "edge": t[2]} for side, t in motion_defs.ARM_FRONT_TRACKS.items()}},
             "thanksArm": [float(v) for v in motion_defs.THANKS_ARM], "faceSlot": catalog_rig.FACE_SLOT,
-            "spitemSlot": motion_types.SPITEM_SLOT, "suitSlot": motion_types.SUIT_SLOT, "heavySlots": list(regions.HEAVY_SLOTS)}
+            "spitemSlot": motion_types.SPITEM_SLOT, "suitSlot": motion_types.SUIT_SLOT, "heavySlots": list(regions.HEAVY_SLOTS),
+            "acting": acting_data()}
+
+
+# ---------------------------------------------------------------- the acting (pipeline/acting.py)
+SAMPLES = ("greeting", "celebrate", "worry", "tease", "short")
+TYPED_SAMPLES = ("greeting", "celebrate")  # (the samples whose frames are baked for every motion type too)
+CHAT_SAMPLES = ROOT / "catalog" / "chat_samples.json"
+
+
+def _r5(v):
+    return round(float(v), 5)
+
+
+def _bone_value(bm, f):
+    """A bone's [tx, ty, rotate, sx, sy] (the size a multiple) at frame f of a BoneMotion, as acting.bodies reads it."""
+    t = [float(v) for v in bm.translate.value(f)] if bm.translate else [0.0, 0.0]
+    s = [float(v) for v in bm.scale.value(f)] if bm.scale else [100.0, 100.0]
+    return [_r5(t[0]), _r5(t[1]), _r5(float(bm.rotate.value(f)) if bm.rotate else 0.0), _r5(s[0] / 100), _r5(s[1] / 100)]
+
+
+def _gesture_names():
+    import acting
+    names = set(acting.GESTURE_TAGS.values()) | set(acting.GESTURE_WORDS) | {g for g, _ in acting.GESTURE_FEELINGS.values()} \
+        | set(acting.GESTURE_MOTIONS)
+    # (a sentence that is one recipe's whole is acted as that recipe's emotion motion, "smile", "cry"...; a feeling's own
+    # gesture comes with the recipe too: every face and act of catalog/recipes.json, and its pairs)
+    pairs = {(f, a) for f in acting.RECIPES["faces"] for a in ("none", *acting.RECIPES["acts"])}
+    pairs |= {tuple(k.split(",")) for k in acting.RECIPES.get("pairs", {})}
+    for face, act in pairs:
+        parts = acting.recipe(face, act)
+        names |= {parts["motion"]} if parts.get("motion") else set()
+        names |= {parts["gesture"][0]} if parts.get("gesture") else set()
+    return sorted(names)
+
+
+def _gesture_clip(name, motion_type):
+    """A gesture's version for a motion type as Performance.bodies takes it: the bones it moves, the effects' parts
+    it shows (opacity 0..100) and the face parts it hides, every frame 0..frames."""
+    import acting
+    m = motion_types.variant(acting.gesture_motion(name), motion_type)
+    skip = acting.GESTURE_SKIP.get(name, set())
+    frames = range(m.frames + 1)
+    clip = {"frames": m.frames + 1,
+            "bones": {b: [_bone_value(bm, f) for f in frames] for b, bm in sorted(m.bones.items())
+                      if (acting.GESTURE_BONE.match(b) or acting.GESTURE_EFFECT.match(b)) and b not in skip},
+            "opacity": {}, "hidden": {}}
+    for part, track in sorted(m.opacity.items()):
+        if part in skip:
+            continue
+        if acting.GESTURE_EFFECT.match(part):
+            clip["opacity"][part] = [_r5(track.value(f)) for f in frames]
+        elif part in acting.GESTURE_HIDES.get(name, ()):
+            clip["hidden"][part] = [_r5(track.value(f)) for f in frames]
+    return clip
+
+
+def _mark_clip(name):
+    import acting
+    m, parts, f0, f1 = acting.mark_clip(name)
+    frames = range(f0, f1 + 1)
+    return {"frames": f1 - f0 + 1,
+            "bones": {p: [_bone_value(m.bones[p], f) for f in frames] for p in parts if m.bones.get(p)},
+            "opacity": {p: [_r5(m.opacity[p].value(f)) for f in frames] for p in parts if p in m.opacity}}
+
+
+def _effect_clip(name):
+    import acting
+    m, parts, morphed, hide, a, b = acting.effect_clip(name)
+    frames = range(a, b + 1)
+    return {"frames": b - a + 1, "swap": name in acting.EFFECT_SWAPS,
+            "bones": {p: [_bone_value(m.bones[p], f) for f in frames] for p in parts if m.bones.get(p)},
+            "opacity": {p: [_r5(m.opacity[p].value(f)) for f in frames] for p in parts if p in m.opacity},
+            "hidden": {p: [_r5(m.opacity[p].value(f)) for f in frames] for p in hide if p in m.opacity},
+            "morphs": {p: {t: [_r5(track.value(f)) for f in frames] for t, track in sorted(m.morphs.get(p, {}).items())}
+                       for p in morphed}}
+
+
+def _stripped_names(bones, opacity):
+    """{type: {"bones": [...], "opacity": [...]}} of what motion_types.stripped takes out of a motion that has a
+    constant track of each of these names, for every motion type but human."""
+    from rig_model import BoneMotion, Motion, Track
+    two = lambda v: Track([(0, v), (1, v)])  # noqa: E731
+    probe = Motion("probe", 30, 1,
+                   bones={b: BoneMotion(translate=two([0.0, 0.0]), rotate=two(0.0), scale=two([100.0, 100.0])) for b in bones},
+                   opacity={p: two(100.0) for p in opacity})
+    out = {}
+    for t in motion_types.TYPES:
+        if t == "human":
+            continue
+        left = motion_types.stripped(probe, t)
+        out[t] = {"bones": sorted(set(bones) - set(left.bones)), "opacity": sorted(set(opacity) - set(left.opacity))}
+    return out
+
+
+def acting_data():
+    """What the acting player of every avatar shares: the clips the performance plays (the gestures' for every motion
+    type, filtered as Performance.bodies filters them; the comic marks'; the effects'), sampled at 30 fps, the body's
+    constants, what each motion type strips and the joints' limits."""
+    import acting
+    import rig_pose
+    gestures = {n: {t: _gesture_clip(n, t) for t in motion_types.TYPES} for n in _gesture_names()}
+    marks = {n: _mark_clip(n) for n in sorted(acting.MARK_CLIPS)}
+    effects = {n: _effect_clip(n) for n in sorted(rig_pose.EFFECTS)}
+    bones, opacity = {"root", "head", *motion_defs.breath_arms(1.0)}, set()
+    clips = [c for by_type in gestures.values() for c in by_type.values()] + list(marks.values()) + list(effects.values())
+    for c in clips:
+        bones |= set(c["bones"])
+        opacity |= set(c["opacity"]) | set(c.get("hidden", ()))
+    limits = {b: [_num(v) for v in joint_rules.limit(b)] for b in sorted(bones) if joint_rules.limit(b)}
+    return {
+        "fps": acting.FPS, "regionLag": {k: round(v, 4) for k, v in acting.REGION_LAG.items()},
+        "gazeFollowLag": acting.GAZE_FOLLOW_LAG, "headFollow": list(acting.HEAD_FOLLOW), "lidFollow": list(acting.LID_FOLLOW),
+        "aliveEase": acting.ALIVE_EASE,
+        "body": {"breathEase": acting.BREATH_EASE, "lean": acting.LEAN, "laughBounce": list(acting.LAUGH_BOUNCE),
+                 "headBreath": motion_defs.HEAD_BREATH, "bodyToHead": motion_defs.BODY_TO_HEAD,
+                 "breathArms": [_num(v) for v in motion_defs.BREATH_ARMS], "breathRef": motion_defs.BREATH_REF},
+        "effectEase": acting.EFFECT_EASE, "gestures": gestures, "marks": marks, "effects": effects,
+        "strip": _stripped_names(sorted(bones), sorted(opacity)), "limits": limits}
+
+
+def sample_performances(sample):
+    """{"me": Performance, "other": Performance} of a sample chat (catalog/chat_samples.json) as the studio acts a
+    chat without the model (the actor's word rules): both as long as each other (acting.chat_motions)."""
+    import acting
+    found = next(s for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] if s["id"] == sample)
+    chat = {"lines": [{"who": m["who"], "text": m["text"]} for m in found["messages"]]}
+    perfs = {who: acting.perform(acting.chat_script(chat, who)) for who in acting.CHAT_SIDES}
+    until = max(p.duration for p in perfs.values())
+    return {who: p if p.duration == until else acting.perform({**acting.chat_script(chat, who), "until": until})
+            for who, p in perfs.items()}
+
+
+def _pairs(keys):
+    return [[float(t), float(v)] for t, v in keys]
+
+
+def performance_json(perf):
+    """A Performance as the engine reads it: the layers' curves as the actor made them (keys and pulses), the alive
+    drifts, the gestures, marks and effects at their times, and the lines."""
+    return {"formatVersion": 1, "duration": float(perf.duration),
+            "layers": {name: {"keys": {ch: _pairs(k) for ch, k in sorted(c.keys.items())},
+                              "pulses": {ch: [_pairs(p) for p in ps] for ch, ps in sorted(c.pulses.items())}}
+                       for name, c in perf.layers.items()},
+            "alive": [{"channel": ch, "amplitude": float(amp), "periods": [float(p) for p in periods],
+                       "phases": [float(f) for f in phases], "lifted": bool(lifted)}
+                      for ch, amp, periods, phases, lifted in perf.alive],
+            "gestures": [{"start": float(s), "name": n, "size": float(perf.gesture_sizes.get(i, 1.0))}
+                         for i, (s, n) in enumerate(perf.gestures)],
+            "marks": [{"start": float(s), "name": n} for s, n in perf.marks],
+            "effects": [{"start": float(s), "end": float(e), "name": n} for s, e, n in perf.effects],
+            "lines": [{"speaker": l["speaker"], "text": l["text"], "line": l["line"], "t0": float(l["t0"]),
+                       "t1": float(l["t1"]), "chars": [[int(n), float(t)] for n, t in l["chars"]]} for l in perf.lines]}
+
+
+def _sampled(track, frames):
+    """A track's value at frames 0..frames: straight from its keys when they are one a frame (linear: the acting's),
+    else Track.value."""
+    ks = track.keys
+    if len(ks) == frames + 1 and all(k == i for i, (k, _) in enumerate(ks)):
+        return [v for _, v in ks]
+    return [track.value(f) for f in range(frames + 1)]
+
+
+def reference_frames(perf, motion_type, fps=30):
+    """[{bones, morphs, opacity, tints}] of every frame 0..frames of the acting motion (acting._motion), in the
+    engine's control format. Left out (they are rest): a bone [0, 0, 0, 1, 1], a morph of 0, a tint of 0; opacity is
+    always written (its rest is the part's own)."""
+    import acting
+    m = acting._motion(perf, "reference", fps, motion_type)
+    n = m.frames
+    bones = {}
+    for b, bm in m.bones.items():
+        t = _sampled(bm.translate, n) if bm.translate else [[0.0, 0.0]] * (n + 1)
+        r = _sampled(bm.rotate, n) if bm.rotate else [0.0] * (n + 1)
+        s = _sampled(bm.scale, n) if bm.scale else [[100.0, 100.0]] * (n + 1)
+        bones[b] = [[_r5(t[k][0]), _r5(t[k][1]), _r5(r[k]), _r5(s[k][0] / 100), _r5(s[k][1] / 100)] for k in range(n + 1)]
+    morphs = {p: {t: [_r5(v) for v in _sampled(track, n)] for t, track in ts.items()} for p, ts in m.morphs.items()}
+    opacity = {p: [_r5(v) for v in _sampled(track, n)] for p, track in m.opacity.items()}
+    tints = {role: (color, [_r5(v) for v in _sampled(track, n)]) for role, (color, track) in m.tints.items()}
+    rest = [0.0, 0.0, 0.0, 1.0, 1.0]
+    frames = []
+    for k in range(n + 1):
+        frames.append({
+            "bones": {b: v[k] for b, v in bones.items() if v[k] != rest},
+            "morphs": {p: {t: v[k] for t, v in ts.items() if v[k]} for p, ts in morphs.items() if any(v[k] for v in ts.values())},
+            "opacity": {p: v[k] for p, v in opacity.items()},
+            "tints": {role: [color, v[k]] for role, (color, v) in tints.items() if v[k]}})
+    return frames
+
+
+def curve_cases(seed=11):
+    """[{"keys": [[t, v]], "at": [[t, v]]}]: Curves._at (a monotone cubic through the keys) on lines of keys, from half
+    a second before the first key to half a second after the last, every 0.01 s."""
+    import random
+    import acting
+    lines = [[(1.0, 0.5)], [(0.5, 0.0), (1.5, 1.0)], [(0.5, 0.2), (0.5, 0.9), (1.5, 0.4)],
+             [(0.0, 0.0), (0.5, 1.0), (1.0, 0.2), (1.5, 0.8), (2.0, 0.0)],
+             [(0.0, 0.3), (0.5, 0.3), (1.0, 0.3), (1.5, 1.0), (2.0, 1.0)],
+             [(1.5, 0.4), (0.0, 0.0), (1.0, 0.9), (0.5, -0.3), (2.0, 0.0)]]
+    rng = random.Random(seed)
+    for _ in range(20):
+        ts = sorted(round(rng.uniform(0.0, 4.0), 3) for _ in range(rng.randint(2, 9)))
+        lines.append([(t, round(rng.uniform(-1.0, 1.0), 3)) for t in ts])
+    cases = []
+    for keys in lines:
+        c = acting.Curves()
+        for t, v in keys:
+            c.add("x", t, v)
+        track = c.keys["x"]
+        lo, hi = min(t for t, _ in keys) - 0.5, max(t for t, _ in keys) + 0.5
+        at = [[round(lo + 0.01 * i, 2), round(float(c._at(track, round(lo + 0.01 * i, 2))), 9)]
+              for i in range(int(round((hi - lo) / 0.01)) + 1)]
+        cases.append({"keys": [[t, v] for t, v in keys], "at": at})
+    return cases
+
+
+def acting_fixtures(out, catalog=None):
+    """The samples' acting for the engine to be tested against: both avatars' performances (out/performances), the
+    poses of the face channels a frame (out/acting/*.poses.json) and the baked motion's controls (…frames.json), and the
+    curve cases."""
+    out = Path(out)
+    catalog = catalog or Catalog()
+    combos = fixture_combos(catalog)
+    index = {"samples": [], "combos": {"me": combos["basic"], "other": combos["coat"]}}
+    titles = {s["id"]: s["title"] for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"]}
+    for sample in SAMPLES:
+        index["samples"].append({"id": sample, "title": titles[sample]})
+        for who, perf in sample_performances(sample).items():
+            _write(out / "performances" / f"{sample}__{who}.json", performance_json(perf))
+            _write(out / "acting" / f"{sample}__{who}.poses.json",
+                   {"fps": 30, "poses": [{k: round(float(v), 6) for k, v in p.items()} for p in perf.poses(30)]})
+            types = list(motion_types.TYPES) if sample in TYPED_SAMPLES else ["human"]
+            for t in types:
+                _write(out / "acting" / f"{sample}__{who}__{t}.frames.json", {"fps": 30, "frames": reference_frames(perf, t)})
+    _write(out / "performances" / "index.json", index)
+    _write(out / "curve_cases.json", curve_cases())
 
 
 def _write(path, data):
@@ -326,6 +562,7 @@ def write_fixtures(catalog, out):
     _write(out / "poses.json", POSES)
     _write(out / "tables.json", rig_package.channel_tables())  # (the prototype, catalog/rig_engine.js, draws with these)
     _write(out / "face_cases.json", face_cases())
+    acting_fixtures(out, catalog)
 
 
 def bundle_size(out):
