@@ -223,6 +223,63 @@ pub struct FaceData {
     pub expressions: HashMap<String, ExprData>,
 }
 
+/// The channels the face rules read by name (face::controls).
+pub const RULE_CHANNELS: [&str; 24] = [
+    "gaze_x", "gaze_y", "head_tilt", "head_nod", "head_turn", "head_pitch", "blink", "blink_L", "blink_R", "wink",
+    "squint_L", "squint_R", "eyes_wide", "pupil_size", "teary", "eye_smile", "cheek_raise", "blush", "flush_red",
+    "tongue_out", "asym", "mouth_open", "smile", "frown",
+];
+
+impl FaceData {
+    /// The data must hold what the rules read, so that no pose can make them fail.
+    pub fn check(&self) -> Result<(), String> {
+        let has = |n: &str| self.channels.iter().any(|c| c.name == n);
+        for c in &self.channels {
+            if !(c.lo.is_finite() && c.hi.is_finite() && c.lo <= c.hi) {
+                return Err(format!("face channel {} needs finite lo <= hi", c.name));
+            }
+        }
+        let named = RULE_CHANNELS.iter().copied()
+            .chain(self.mouth_targets.iter().map(|(k, _)| k.as_str()))
+            .chain(self.lid_targets.iter().map(|(k, _)| k.as_str()))
+            .chain(self.brow_targets.iter().map(|(k, _)| k.as_str()))
+            .chain(self.spoken.iter().map(String::as_str))
+            .chain(self.expressions.values().flat_map(|e| e.extra.iter().map(|(k, _)| k.as_str())));
+        for n in named {
+            if !has(n) {
+                return Err(format!("face channel {n} is missing"));
+            }
+        }
+        if let Some((k, r)) = self.regions.iter().find(|(_, r)| !["eyes", "brows", "mouth", "cheeks", "head"].contains(&r.as_str())) {
+            return Err(format!("face region of {k} is {r}"));
+        }
+        let finite = |vs: &[f64]| vs.iter().all(|v| v.is_finite());
+        let consts = [&self.gaze[..], &self.eyes_wide, &self.cheek_raise, &self.teeth_hide, &self.expr_brow_show,
+            &[self.head_tilt, self.head_nod, self.ears.rise, self.ears.height, self.ears.pitch_max, self.mouth_max,
+              self.mouth_opening, self.lid_rest, self.lid_floor]];
+        if consts.iter().any(|c| !finite(c)) || self.teeth_hide[0] == self.teeth_hide[1]
+            || self.expr_brow_show[0] == self.expr_brow_show[1] || self.ears.height == 0.0 {
+            return Err("face constants must be finite (and their ranges not empty)".into());
+        }
+        if self.head_turn.iter().chain(self.head_pitch.iter()).chain(self.brow_on_lids.iter()).any(|(_, v)| !v.is_finite())
+            || self.lid_shapes.values().any(|e| !finite(e)) {
+            return Err("face tables must hold finite numbers".into());
+        }
+        for (name, e) in &self.expressions {
+            let f = &e.face;
+            if !e.weight.is_finite() || !finite(&[f.teeth_hidden])
+                || f.bones.iter().any(|(_, b)| !finite(b))
+                || f.opacity.iter().any(|(_, o)| !o.is_finite())
+                || f.tints.iter().any(|(_, t)| !t.1.is_finite())
+                || f.morphs.iter().any(|(_, ts)| ts.iter().any(|(_, w)| !w.is_finite()))
+                || e.extra.iter().any(|(_, x)| !x.is_finite()) {
+                return Err(format!("face expression {name} must hold finite numbers"));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Shared {
     #[serde(default)]
@@ -371,6 +428,9 @@ fn check_bones(file: &str, bones: &HashMap<String, Bone>) -> Result<(), EngineEr
 }
 
 fn check_shared(shared: &Shared) -> Result<(), EngineError> {
+    if let Some(f) = &shared.face {
+        f.check().map_err(|m| format(format!("shared.json: {m}")))?;
+    }
     for (name, t) in &shared.tables.keys {
         if t.values.len() < 2 || t.values.len() != t.at.len() || t.values.iter().any(|v| !v.is_finite()) {
             return Err(format(format!("shared.json: table {name} needs 2 or more finite values and one answer each")));

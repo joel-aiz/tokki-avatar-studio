@@ -104,3 +104,25 @@ fn an_alias_to_a_source_not_in_the_manifest_is_missing() {
     assert!(engine.missing().iter().any(|m| m == &format!("faceexpression/{face}")));
     assert_eq!(engine.render(64, 64).len(), 64 * 64 * 4);
 }
+
+#[test]
+fn face_data_the_rules_cannot_read_is_a_format_error() {
+    let mut files = common::bundle_files();
+    edit(&mut files, "shared.json", |s| {
+        s["face"]["channels"].as_array_mut().unwrap().retain(|c| c["name"] != "teary");
+    });
+    assert!(is_format(Bundle::from_files(&files)));
+
+    let mut files = common::bundle_files();
+    edit(&mut files, "shared.json", |s| { s["face"]["channels"][0]["lo"] = 2.0.into(); });
+    assert!(is_format(Bundle::from_files(&files)));
+
+    let mut files = common::bundle_files();
+    edit(&mut files, "shared.json", |s| {
+        let bones = s["face"]["expressions"].as_object_mut().unwrap().values_mut()
+            .find_map(|e| e["face"]["bones"].as_object_mut().filter(|b| !b.is_empty())).unwrap();
+        let first = bones.values_mut().next().unwrap();
+        first.as_array_mut().unwrap().pop();
+    });
+    assert!(is_format(Bundle::from_files(&files)));
+}

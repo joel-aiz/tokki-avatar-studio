@@ -19,6 +19,11 @@ const FLUSH_SKIN: f64 = 0.35; // :343
 const FLUSH_SHADE: f64 = 0.3; // :344
 const LIDDED_ON: f64 = 0.01; // :363
 const SWAPPED_ON: f64 = 0.5; // :365
+const BLINK_HALF: f64 = 0.5; // :241, a blink is half-way (rest -> half) up to here, then half -> closed
+const EYE_SMILE_HALF: f64 = 0.5; // :263, the eye smile is crescents below this, "^ ^" arcs from here
+const ASYM_CAP: f64 = 0.5; // :377, the share a side version takes at most (2k <= 1)
+const BROW_SHOW_MIN: f64 = 0.01; // :392 and :406, the brows show from this share of their pull
+const EYES_ARCS_FLAT: f64 = 0.1; // :268, the eyes' height factor under the arcs (Python 10 %)
 const HELD_LIDS_MAX: f64 = 1.0; // :423 and :438, the lids' weights add up to this at most
 
 /// Python's rest_opacity.
@@ -120,9 +125,9 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
         return Err(EngineError::UnknownChannel(k.clone())); // an expression's extra the data lacks
     }
     let v: BTreeMap<&str, f64> = face.channels.iter()
-        .map(|c| (c.name.as_str(), chans.get(&c.name).copied().unwrap_or(0.0).clamp(c.lo, c.hi)))
+        .map(|c| (c.name.as_str(), chans.get(&c.name).copied().unwrap_or(0.0).min(c.hi).max(c.lo)))
         .collect();
-    let g = |name: &str| v[name];
+    let g = |name: &str| v.get(name).copied().unwrap_or(0.0);
     let mut c = Work::default();
 
     // gaze and head
@@ -146,7 +151,7 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
     // eyes: a blink goes rest -> half -> closed on the drawn lids and on the dots
     for (ch, suffix) in [("blink", ""), ("blink_L", "_L"), ("blink_R", "_R")] {
         let b = g(ch);
-        let (half, closed) = if b <= 0.5 { (2.0 * b, 0.0) } else { (2.0 - 2.0 * b, 2.0 * b - 1.0) };
+        let (half, closed) = if b <= BLINK_HALF { (2.0 * b, 0.0) } else { (2.0 - 2.0 * b, 2.0 * b - 1.0) };
         for part in ["lids", "eye_pupil"] {
             c.morph(part, &format!("half{suffix}"), half);
             c.morph(part, &format!("closed{suffix}"), closed);
@@ -175,17 +180,17 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
     // eye smile: up to half the lower lids push up; past half "^ ^" arcs grow in
     let s = g("eye_smile");
     if s != 0.0 {
-        if s < 0.5 {
+        if s < EYE_SMILE_HALF {
             c.opacity.insert("lower_lids".into(), 100.0);
             c.morph("lower_lids", "smile", 2.0 * s);
         } else {
             c.morph("lids", "open", 1.0);
-            c.bone("eyes", [0.0, 0.0], 0.0, [1.0, 0.1]);
+            c.bone("eyes", [0.0, 0.0], 0.0, [1.0, EYES_ARCS_FLAT]);
             for part in ["eye", "eye_pupil"] {
                 c.opacity.insert(part.into(), 0.0);
             }
             c.opacity.insert("eye_arcs".into(), 100.0);
-            c.bone("eye_arcs", [0.0, 0.0], 0.0, [1.0, (ARCS_MIN + ARCS_GROW * (s - 0.5)) / 100.0]);
+            c.bone("eye_arcs", [0.0, 0.0], 0.0, [1.0, (ARCS_MIN + ARCS_GROW * (s - EYE_SMILE_HALF)) / 100.0]);
         }
     }
 
@@ -319,7 +324,7 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
     let a = g("asym");
     if a != 0.0 {
         let side = if a > 0.0 { "L" } else { "R" };
-        let k = a.abs().min(0.5);
+        let k = a.abs().min(ASYM_CAP);
         for (part, targets) in face.asym.iter() {
             let Some(m) = c.morphs.get_mut(part) else { continue };
             for t in targets {
@@ -337,7 +342,7 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
         let [show0, show1] = face.expr_brow_show;
         let pull: f64 = brows.values().map(|w| w.abs()).sum();
         let s = ((pull - show0) / (show1 - show0)).clamp(0.0, 1.0);
-        if s > 0.01 {
+        if s > BROW_SHOW_MIN {
             c.morphs.insert(face.expr_brows.clone(), brows.clone());
             c.opacity.insert(face.expr_brows.clone(), 100.0);
             c.bone(&face.expr_brows, [0.0, 0.0], 0.0, [1.0, smoothstep(s)]);
@@ -353,7 +358,7 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
         c.morphs.entry("lids".into()).or_default();
         let rise: BTreeMap<String, f64> = brows.iter().filter(|(t, _)| t.starts_with("raise")).map(|(t, w)| (t.clone(), *w)).collect();
         let s = ((rise.values().sum::<f64>() - show0) / (show1 - show0)).clamp(0.0, 1.0);
-        if s > 0.01 {
+        if s > BROW_SHOW_MIN {
             c.morphs.insert(face.expr_ridge.clone(), rise);
             c.opacity.insert(face.expr_ridge.clone(), 100.0);
             c.bone(&face.expr_ridge, [0.0, 0.0], 0.0, [1.0, smoothstep(s)]);
