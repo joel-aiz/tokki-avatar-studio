@@ -94,8 +94,139 @@ pub struct ArmFronts {
     pub r: Option<ArmFront>,
 }
 
+/// A JSON object read as its pairs in file order (the Python dict's order, which its sums follow).
+#[derive(Debug, Clone, Default)]
+pub struct Ordered<T>(pub Vec<(String, T)>);
+
+impl<T> Ordered<T> {
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &T)> { self.0.iter().map(|(k, v)| (k, v)) }
+    pub fn get(&self, key: &str) -> Option<&T> { self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v) }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Ordered<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for V<T> {
+            type Value = Ordered<T>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("an object") }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Ordered<T>, A::Error> {
+                let mut out = Vec::new();
+                while let Some(kv) = m.next_entry::<String, T>()? {
+                    out.push(kv);
+                }
+                Ok(Ordered(out))
+            }
+        }
+        d.deserialize_map(V(std::marker::PhantomData))
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChannelSpec {
+    pub name: String,
+    pub lo: f64,
+    pub hi: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EarsData {
+    pub rise: f64,
+    pub height: f64,
+    #[serde(rename = "pitchMax")]
+    pub pitch_max: f64,
+}
+
+/// An expression's face (expressions.face at full weight).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExprFace {
+    pub morphs: Ordered<Ordered<f64>>,
+    pub opacity: Ordered<f64>,
+    pub bones: Ordered<[f64; 5]>, // translate x, y, rotate, scale x %, y %
+    pub tints: Ordered<(String, f64)>,
+    #[serde(rename = "teethHidden")]
+    pub teeth_hidden: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ExprData {
+    pub weight: f64,
+    pub extra: Ordered<f64>,
+    pub face: ExprFace,
+}
+
+/// What the face rules (face_channels.controls / limit_lids) read: the channels, the rules' constants and
+/// the expressions' faces (engine_bundle.face_data).
+#[derive(Debug, Clone, Deserialize)]
+pub struct FaceData {
+    pub channels: Vec<ChannelSpec>,
+    /// a part, bone, color role or channel -> its region; absent: "eyes"
+    pub regions: HashMap<String, String>,
+    #[serde(rename = "visibleAtRest")]
+    pub visible_at_rest: Vec<String>,
+    pub gaze: [f64; 2],
+    #[serde(rename = "headTilt")]
+    pub head_tilt: f64,
+    #[serde(rename = "headNod")]
+    pub head_nod: f64,
+    #[serde(rename = "headTurn")]
+    pub head_turn: Ordered<f64>,
+    #[serde(rename = "headPitch")]
+    pub head_pitch: Ordered<f64>,
+    pub ears: EarsData,
+    #[serde(rename = "eyesWide")]
+    pub eyes_wide: [f64; 2],
+    #[serde(rename = "cheekRaise")]
+    pub cheek_raise: [f64; 2],
+    #[serde(rename = "mouthMax")]
+    pub mouth_max: f64,
+    #[serde(rename = "teethHide")]
+    pub teeth_hide: [f64; 2],
+    #[serde(rename = "mouthOpening")]
+    pub mouth_opening: f64,
+    #[serde(rename = "mouthInner")]
+    pub mouth_inner: String,
+    #[serde(rename = "angerRed")]
+    pub anger_red: String,
+    #[serde(rename = "mouthTargets")]
+    pub mouth_targets: Ordered<String>,
+    pub spoken: Vec<String>,
+    #[serde(rename = "shutShapes")]
+    pub shut_shapes: Vec<String>,
+    #[serde(rename = "openShapes")]
+    pub open_shapes: Vec<String>,
+    #[serde(rename = "lidTargets")]
+    pub lid_targets: Ordered<String>,
+    #[serde(rename = "browTargets")]
+    pub brow_targets: Ordered<String>,
+    #[serde(rename = "browOnLids")]
+    pub brow_on_lids: Ordered<f64>,
+    #[serde(rename = "browLids")]
+    pub brow_lids: HashMap<String, String>,
+    #[serde(rename = "lidShapes")]
+    pub lid_shapes: HashMap<String, [f64; 2]>,
+    #[serde(rename = "lidRest")]
+    pub lid_rest: f64,
+    #[serde(rename = "lidFloor")]
+    pub lid_floor: f64,
+    #[serde(rename = "blinkShapes")]
+    pub blink_shapes: Vec<String>,
+    #[serde(rename = "exprBrowShow")]
+    pub expr_brow_show: [f64; 2],
+    #[serde(rename = "exprBrows")]
+    pub expr_brows: String,
+    #[serde(rename = "exprRidge")]
+    pub expr_ridge: String,
+    pub asym: Ordered<Vec<String>>,
+    pub lidded: Vec<String>,
+    pub swapped: Vec<String>,
+    pub expressions: HashMap<String, ExprData>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Shared {
+    #[serde(default)]
+    pub face: Option<FaceData>,
     pub canvas: [f32; 2],
     pub tables: Tables,
     pub joints: Joints,

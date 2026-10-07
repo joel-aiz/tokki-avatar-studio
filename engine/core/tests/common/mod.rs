@@ -67,3 +67,61 @@ pub fn apply_pose(engine: &mut AvatarEngine, pose: &serde_json::Value) {
     }
     engine.snap();
 }
+
+use avatar_engine::Controls;
+
+/// `got` against a reference's controls (bones, morphs, opacity, tints as the pipeline writes them), both ways:
+/// a key only one side has is compared with its rest value (a bone not moved, a morph at 0, a tint at 0, an
+/// opacity of 100 for a part in `visible_at_rest`, else 0). Bones, morphs and tints within 1e-3, opacity within 0.05.
+pub fn assert_controls(got: &Controls, want: &serde_json::Value, visible_at_rest: &[String], label: &str) {
+    let num = |v: &serde_json::Value| v.as_f64().unwrap() as f32;
+    let rest_opacity = |part: &str| if visible_at_rest.iter().any(|p| p == part) { 100.0 } else { 0.0 };
+    let no_move = [0.0, 0.0, 0.0, 1.0, 1.0];
+    let empty = serde_json::Map::new();
+    let obj = |k: &str| want.get(k).and_then(|v| v.as_object()).unwrap_or(&empty);
+    for (bone, w) in obj("bones") {
+        let g = got.bones.get(bone).copied().unwrap_or(no_move);
+        for j in 0..5 {
+            assert!((g[j] - num(&w[j])).abs() < 1e-3, "{label} bone {bone}: {g:?} want {w}");
+        }
+    }
+    for (bone, g) in &got.bones {
+        if !obj("bones").contains_key(bone) {
+            assert!((0..5).all(|j| (g[j] - no_move[j]).abs() < 1e-3), "{label} extra bone {bone}: {g:?}");
+        }
+    }
+    for (part, ts) in obj("morphs") {
+        for (t, w) in ts.as_object().unwrap() {
+            let g = got.morphs.get(part).and_then(|m| m.get(t)).copied().unwrap_or(0.0);
+            assert!((g - num(w)).abs() < 1e-3, "{label} morph {part}.{t}: {g} want {w}");
+        }
+    }
+    for (part, ts) in &got.morphs {
+        for (t, g) in ts {
+            if obj("morphs").get(part).and_then(|m| m.get(t)).is_none() {
+                assert!(g.abs() < 1e-3, "{label} extra morph {part}.{t}: {g}");
+            }
+        }
+    }
+    for (part, w) in obj("opacity") {
+        let g = got.opacity.get(part).copied().unwrap_or_else(|| rest_opacity(part));
+        assert!((g - num(w)).abs() < 0.05, "{label} opacity {part}: {g} want {w}");
+    }
+    for (part, g) in &got.opacity {
+        if !obj("opacity").contains_key(part) {
+            assert!((g - rest_opacity(part)).abs() < 0.05, "{label} extra opacity {part}: {g}");
+        }
+    }
+    for (role, w) in obj("tints") {
+        let (hex, amt) = got.tints.get(role).map(|(h, a)| (h.as_str(), *a)).unwrap_or(("", 0.0));
+        if !hex.is_empty() {
+            assert_eq!(hex, w[0].as_str().unwrap(), "{label} tint {role}");
+        }
+        assert!((amt - num(&w[1])).abs() < 1e-3, "{label} tint {role} amount: {amt} want {}", w[1]);
+    }
+    for (role, (_, amt)) in &got.tints {
+        if !obj("tints").contains_key(role) {
+            assert!(amt.abs() < 1e-3, "{label} extra tint {role}: {amt}");
+        }
+    }
+}

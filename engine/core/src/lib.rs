@@ -6,6 +6,7 @@ mod catalog;
 mod controls;
 mod draw;
 mod engine;
+pub mod face;
 mod geom;
 mod pose;
 
