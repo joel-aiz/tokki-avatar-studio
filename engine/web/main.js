@@ -77,6 +77,7 @@ const loadSample = async (id) => {
 };
 
 const frame = () => {
+  if (!plans) return; // nothing loaded (the first load failed): the real error stays on the screen
   let ms = 0;
   for (const v of views) {
     const t0 = performance.now();

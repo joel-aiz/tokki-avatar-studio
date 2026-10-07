@@ -247,7 +247,8 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
 
     override fun doFrame(frameTimeNanos: Long) {
         try {
-            val dt = if (last == 0L) 0.0 else (frameTimeNanos - last) / 1e9
+            // a step is at most 0.1 s: after a pause in the background the chat goes on where it was
+            val dt = if (last == 0L) 0.0 else minOf((frameTimeNanos - last) / 1e9, 0.1)
             last = frameTimeNanos
             val a = other
             val b = me

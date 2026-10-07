@@ -57,6 +57,7 @@ final class Stage: ObservableObject {
     private var me: Face?
     private var other: Face?
     private var mePlan: Performance?
+    private var meLines: [SpokenLine] = []  // read once when a sample is chosen, not every frame
     private var performancesRoot: URL?
     private var last = Date()
     private var costs: [Double] = []
@@ -104,9 +105,16 @@ final class Stage: ObservableObject {
             let mePlan = try Performance(json: Data(contentsOf: root.appendingPathComponent("\(next.id)__me.json")))
             let otherPlan = try Performance(json: Data(contentsOf: root.appendingPathComponent("\(next.id)__other.json")))
             try me.engine.play(performance: mePlan)
-            try other.engine.play(performance: otherPlan)
+            do {
+                try other.engine.play(performance: otherPlan)
+            } catch {
+                // the engines stay on the same sample: the one already moved goes back to its old plan
+                if let old = self.mePlan { try? me.engine.play(performance: old) }
+                throw error
+            }
             sample = next
             self.mePlan = mePlan
+            meLines = mePlan.lines()
             duration = max(mePlan.duration(), otherPlan.duration())
             time = 0
             last = Date()
@@ -152,9 +160,8 @@ final class Stage: ObservableObject {
         if drewOther { otherImage = other.picture() }
         if drewMe { meImage = me.picture() }
         if let plan = mePlan, let said = plan.said(seconds: time) {
-            let lines = plan.lines()
-            if Int(said.line) < lines.count {
-                let line = lines[Int(said.line)]
+            if Int(said.line) < meLines.count {
+                let line = meLines[Int(said.line)]
                 // in a plan "bot" is the avatar the plan belongs to (here: me), "user" is its partner
                 speaker = line.speaker == "bot" ? "나" : "상대"
                 // the engine counts characters as Unicode scalars (as Python does)
