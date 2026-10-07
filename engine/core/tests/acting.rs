@@ -616,6 +616,40 @@ fn a_plan_of_unreasonable_numbers_is_refused() {
 }
 
 #[test]
+fn a_plan_with_huge_values_or_too_many_keys_is_refused() {
+    let mut j = json_of("greeting", "me");
+    j["layers"]["gaze"]["keys"]["gaze_x"] = serde_json::json!([[0.0, 1e308]]);
+    assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))));
+    let mut j = json_of("greeting", "me");
+    j["layers"]["gaze"]["pulses"]["gaze_x"] = serde_json::json!([[[0.0, 0.0], [0.5, -2e6]]]);
+    assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))));
+    let mut j = json_of("greeting", "me");
+    j["alive"][0]["amplitude"] = serde_json::json!(1e308);
+    assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))));
+    for size in [5.0, -1.0] {
+        let mut j = json_of("greeting", "me");
+        j["gestures"][0]["size"] = serde_json::json!(size);
+        assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))), "size {size}");
+    }
+    let mut j = json_of("greeting", "me");
+    let keys: Vec<[f64; 2]> = (0..200_001).map(|i| [i as f64 * 0.001, 0.0]).collect();
+    j["layers"]["gaze"]["keys"]["gaze_x"] = serde_json::json!(keys);
+    assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))));
+    let mut j = json_of("effects", "me");
+    let clips: Vec<serde_json::Value> = (0..10_001).map(|_| serde_json::json!({"start": 0.5, "name": "wave"})).collect();
+    j["gestures"] = serde_json::json!(clips);
+    assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))));
+    let mut j = json_of("greeting", "me");
+    j["lines"] = serde_json::json!(vec![j["lines"][0].clone(); 10_001]);
+    assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))));
+    for sample in ["greeting", "celebrate", "worry", "tease", "short", "effects", "boundary"] {
+        for who in ["me", "other"] {
+            assert!(performance_of(&json_of(sample, who)).is_ok(), "{sample}/{who}");
+        }
+    }
+}
+
+#[test]
 fn a_bad_region_lag_or_breath_reference_is_a_format_error() {
     let r = shared_with(|s| { s["acting"]["regionLag"]["nose"] = 0.1.into(); });
     assert!(matches!(r, Err(EngineError::Format(_))));

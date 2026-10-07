@@ -16,7 +16,9 @@ fn every_picked_frame_draws_the_reference() {
     let native = common::out_dir().join("native");
     std::fs::create_dir_all(&native).unwrap();
     let (mut worst, mut worst_at, mut sum, mut n) = (0.0f64, String::new(), 0.0f64, 0usize);
+    let mut seen: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
     for pick in picks.as_array().unwrap() {
+        seen.insert((pick["sample"].as_str().unwrap().to_string(), pick["who"].as_str().unwrap().to_string()));
         let (sample, who, combo_id, frame) = (pick["sample"].as_str().unwrap(), pick["who"].as_str().unwrap(), pick["combo"].as_str().unwrap(), pick["frame"].as_u64().unwrap());
         let combo = common::combo(combo_id);
         let plan = Performance::from_json(&std::fs::read(common::out_dir().join(format!("performances/{sample}__{who}.json"))).unwrap()).unwrap();
@@ -37,5 +39,13 @@ fn every_picked_frame_draws_the_reference() {
         }
     }
     println!("{n} pictures: mean {:.5}, worst {worst:.5} at {worst_at}", sum / n as f64);
-    assert!(n > 0 && worst < MAX_OFF, "worst {worst:.5} at {worst_at}");
+    // every pick was compared, there are at least 40, and each sample is there for both avatars
+    assert_eq!(n, picks.as_array().unwrap().len(), "pictures compared");
+    assert!(n >= 40, "only {n} pictures");
+    for sample in ["greeting", "celebrate", "worry", "tease", "short", "effects", "boundary"] {
+        for who in ["me", "other"] {
+            assert!(seen.contains(&(sample.to_string(), who.to_string())), "no picture of {sample}/{who}");
+        }
+    }
+    assert!(worst < MAX_OFF, "worst {worst:.5} at {worst_at}");
 }

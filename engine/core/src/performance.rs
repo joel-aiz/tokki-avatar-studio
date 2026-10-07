@@ -106,8 +106,17 @@ pub fn clamp_time(t: f64, duration: f64) -> f64 {
     t.max(0.0).min(duration.max(0.0))
 }
 
+/// The largest value of a key, a pulse or an alive amplitude, and of a gesture's size (0..=MAX_SIZE): a value beyond
+/// these would reach the drawing as a control that is not finite.
+pub const MAX_VALUE: f64 = 1e6;
+pub const MAX_SIZE: f64 = 4.0;
+/// The most keys (with the pulses') a plan holds, and the most clips (gestures, marks and effects) and lines.
+pub const MAX_KEYS: usize = 200_000;
+pub const MAX_CLIPS: usize = 10_000;
+pub const MAX_LINES: usize = 10_000;
+
 fn finite_pairs<'a>(pairs: impl Iterator<Item = &'a (f64, f64)>) -> bool {
-    pairs.into_iter().all(|(t, v)| t.is_finite() && v.is_finite())
+    pairs.into_iter().all(|(t, v)| t.is_finite() && v.is_finite() && v.abs() <= MAX_VALUE)
 }
 
 impl Performance {
@@ -124,6 +133,15 @@ impl Performance {
         if plan.duration > MAX_DURATION {
             return Err(bad(format!("duration is above {MAX_DURATION} s")));
         }
+        let key_count: usize = plan.layers.values().map(|l| l.keys.values().map(Vec::len).sum::<usize>()
+            + l.pulses.values().flatten().map(Vec::len).sum::<usize>()).sum();
+        if key_count > MAX_KEYS {
+            return Err(bad(format!("a plan holds at most {MAX_KEYS} keys, this one {key_count}")));
+        }
+        let clips = plan.gestures.len() + plan.marks.len() + plan.effects.len();
+        if clips > MAX_CLIPS || plan.lines.len() > MAX_LINES {
+            return Err(bad(format!("a plan holds at most {MAX_CLIPS} clips and {MAX_LINES} lines, this one {clips} and {}", plan.lines.len())));
+        }
         let in_range = |t: f64| (-MAX_DURATION..=2.0 * MAX_DURATION).contains(&t);
         let times_in_range = plan.layers.values().all(|l| l.keys.values().flatten().chain(l.pulses.values().flatten().flatten()).all(|(t, _)| in_range(*t)))
             && plan.gestures.iter().all(|g| in_range(g.start))
@@ -137,22 +155,22 @@ impl Performance {
             let keys = layer.keys.values().flatten();
             let pulses = layer.pulses.values().flatten().flatten();
             if !finite_pairs(keys.chain(pulses)) {
-                return Err(bad(format!("layer {name} holds a number that is not finite")));
+                return Err(bad(format!("layer {name} holds a number that is not finite or above {MAX_VALUE}")));
             }
         }
         for a in &plan.alive {
-            let ok = a.amplitude.is_finite() && !a.periods.is_empty() && a.periods.len() == a.phases.len()
+            let ok = a.amplitude.is_finite() && a.amplitude.abs() <= MAX_VALUE && !a.periods.is_empty() && a.periods.len() == a.phases.len()
                 && a.periods.iter().all(|p| p.is_finite() && *p > 0.0) && a.phases.iter().all(|f| f.is_finite());
             if !ok {
                 return Err(bad(format!("alive {} needs as many phases as periods (above 0)", a.channel)));
             }
         }
-        let times_ok = plan.gestures.iter().all(|g| g.start.is_finite() && g.size.is_finite())
+        let times_ok = plan.gestures.iter().all(|g| g.start.is_finite() && (0.0..=MAX_SIZE).contains(&g.size))
             && plan.marks.iter().all(|m| m.start.is_finite())
             && plan.effects.iter().all(|e| e.start.is_finite() && e.end.is_finite())
             && plan.lines.iter().all(|l| l.t0.is_finite() && l.t1.is_finite() && l.chars.iter().all(|(_, s)| s.is_finite()));
         if !times_ok {
-            return Err(bad("a time or size is not finite"));
+            return Err(bad(format!("a time is not finite or a gesture's size is not in 0 to {MAX_SIZE}")));
         }
         let layers = plan.layers.iter().map(|(n, l)| (n.clone(), Curves::new(&l.keys, &l.pulses))).collect();
         let marks = plan.marks.into_iter().map(|m| Clip { start: m.start, name: m.name, size: 1.0 }).collect();
