@@ -10,16 +10,16 @@ fn a_bundle_reads_its_items_and_follows_aliases() {
     let coloring = common::combo("coloring");
     let face = coloring["selection"]["faceexpression"].as_str().unwrap();
     assert!(bundle.pack(&format!("faceexpression/{face}")).is_some()); // (an alias of the basic face)
-    assert!(bundle.shared.tables.keys.contains_key("expr:joy"));
+    assert!(bundle.shared.face.expressions.contains_key("joy"));
 }
 
 #[test]
 fn another_format_version_is_refused() {
     let mut files = common::bundle_files();
     let mut manifest: serde_json::Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
-    manifest["formatVersion"] = 2.into();
+    manifest["formatVersion"] = 3.into();
     files.insert("manifest.json".into(), serde_json::to_vec(&manifest).unwrap());
-    assert!(matches!(Bundle::from_files(&files), Err(EngineError::UnsupportedVersion(2))));
+    assert!(matches!(Bundle::from_files(&files), Err(EngineError::UnsupportedVersion(3))));
 }
 
 fn edit(files: &mut std::collections::HashMap<String, Vec<u8>>, name: &str, f: impl FnOnce(&mut serde_json::Value)) {
@@ -53,10 +53,11 @@ fn a_malformed_bundle_is_a_format_error() {
     assert!(is_format(Bundle::from_files(&files)));
 
     let mut files = common::bundle_files();
-    edit(&mut files, "shared.json", |s| {
-        let key = s["tables"]["keys"].as_object().unwrap().keys().next().unwrap().clone();
-        s["tables"]["keys"][&key]["at"].as_array_mut().unwrap().pop();
-    });
+    edit(&mut files, "shared.json", |s| { s.as_object_mut().unwrap().remove("face"); });
+    assert!(is_format(Bundle::from_files(&files)));
+
+    let mut files = common::bundle_files();
+    edit(&mut files, "shared.json", |s| { s["face"].as_object_mut().unwrap().remove("lookHead"); });
     assert!(is_format(Bundle::from_files(&files)));
 
     let mut files = common::bundle_files();
@@ -123,6 +124,14 @@ fn face_data_the_rules_cannot_read_is_a_format_error() {
             .find_map(|e| e["face"]["bones"].as_object_mut().filter(|b| !b.is_empty())).unwrap();
         let first = bones.values_mut().next().unwrap();
         first.as_array_mut().unwrap().pop();
+    });
+    assert!(is_format(Bundle::from_files(&files)));
+
+    let mut files = common::bundle_files();
+    edit(&mut files, "shared.json", |s| {
+        let e = s["face"]["expressions"].as_object_mut().unwrap();
+        let joy = e["joy"].clone();
+        e.insert("joy@eyes".into(), joy);
     });
     assert!(is_format(Bundle::from_files(&files)));
 }

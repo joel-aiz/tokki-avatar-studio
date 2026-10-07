@@ -9,7 +9,7 @@ const puppeteer = require('../../tools/node_modules/puppeteer-core');
 (async () => {
   const out = process.argv[2];
   const engineSrc = fs.readFileSync(path.join(__dirname, '../../catalog/rig_engine.js'), 'utf8');
-  const tables = JSON.parse(fs.readFileSync(path.join(out, 'bundle/shared.json'), 'utf8')).tables;
+  const tables = JSON.parse(fs.readFileSync(path.join(out, 'tables.json'), 'utf8'));
   const poses = JSON.parse(fs.readFileSync(path.join(out, 'poses.json'), 'utf8'));
   fs.mkdirSync(path.join(out, 'refs'), { recursive: true });
   const browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });

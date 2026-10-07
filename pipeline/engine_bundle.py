@@ -1,5 +1,5 @@
 """The real-time engine's data bundle (docs/superpowers/specs/2026-10-03-engine-package-slice-design.md): each
-item's rig as the engine (engine/) reads it, the tables every avatar shares, and the catalog's rules, as JSON files.
+item's rig as the engine (engine/) reads it, the data every avatar shares, and the catalog's rules, as JSON files.
 Every item is taken from its rig (catalog_rig.item_rig), the static ones too: one form, no stored fragments needed.
 The palette's colors are not baked: a path keeps its color id, painted as the engine assembles a combination.
 
@@ -25,7 +25,7 @@ import rig_package
 from catalog_model import Catalog
 
 ROOT = Path(__file__).resolve().parent.parent
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 COMBOS = ROOT / "catalog" / "check_combos.json"
 COMBO_IDS = ("basic", "coat", "gloves", "sleeveless")
 # the poses the reference renderer draws (the ones tests/test_viewer.py checks the prototype against the pipeline with)
@@ -95,6 +95,7 @@ def face_data():
         "regions": regions_, "visibleAtRest": sorted(fc.VISIBLE_AT_REST),
         "gaze": [_num(v) for v in fc.GAZE], "headTilt": _num(fc.HEAD_TILT), "headNod": _num(fc.HEAD_NOD),
         "headTurn": {b: _num(v) for b, v in fc.HEAD_TURN.items()}, "headPitch": {b: _num(v) for b, v in fc.HEAD_PITCH.items()},
+        "lookHead": [_num(v) for v in motion_defs.LOOK_HEAD],  # (the share of the look's x and y the head follows)
         "ears": {"rise": _num(motion_defs.EARS_RISE), "height": _num(motion_defs.EAR_HEIGHT),
                  "pitchMax": _num(motion_defs.EARS_PITCH_MAX)},
         "eyesWide": [_num(v) for v in fc.EYES_WIDE], "cheekRaise": [_num(v) for v in fc.CHEEK_RAISE],
@@ -163,8 +164,8 @@ def face_cases(seed=7):
 
 
 def shared_data():
-    """What every avatar shares: the channel tables, the joint rules, the names of the tracks the engine sets."""
-    return {"face": face_data(),"canvas": list(catalog_rig.CANVAS), "tables": rig_package.channel_tables(), "joints": joint_rules.options(),
+    """What every avatar shares: the face rules' data, the joint rules, the names of the tracks the engine sets."""
+    return {"face": face_data(), "canvas": list(catalog_rig.CANVAS), "joints": joint_rules.options(),
             "held": {"R": motion_defs.HELD_R, "LR": motion_defs.HELD_LR, "L": motion_defs.HELD_L, "all": motion_defs.HELD_ALL},
             "armFront": {"copies": motion_defs.ARM_FRONT_TRACK, "line": motion_defs.ARM_FRONT_LINE_TRACK,
                          "edge": motion_defs.ARM_FRONT_EDGE_TRACK,
@@ -323,6 +324,7 @@ def write_fixtures(catalog, out):
             "selection": sel, "package": pkg, "missing": pkg["missing"], "motionType": pkg["motionType"],
             "background": pkg["background"], "order": [f"{l['itemIndex']}:{l['name']}" for l in pkg["layers"]]})
     _write(out / "poses.json", POSES)
+    _write(out / "tables.json", rig_package.channel_tables())  # (the prototype, catalog/rig_engine.js, draws with these)
     _write(out / "face_cases.json", face_cases())
 
 

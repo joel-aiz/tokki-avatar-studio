@@ -30,7 +30,7 @@ impl AvatarEngine {
     pub fn missing(&self) -> &[String] { &self.scene.missing }
 
     pub fn set_channel(&mut self, name: &str, value: f32) -> Result<(), EngineError> {
-        if name.starts_with("expr:") || !self.shared.tables.keys.contains_key(name) {
+        if name.starts_with("expr:") || !self.shared.face.channels.iter().any(|c| c.name == name) {
             return Err(EngineError::UnknownChannel(name.into()));
         }
         self.target.face.insert(name.into(), if value.is_finite() { value } else { 0.0 });
@@ -38,7 +38,7 @@ impl AvatarEngine {
     }
 
     pub fn set_feeling(&mut self, name: &str, value: f32) -> Result<(), EngineError> {
-        if !self.shared.tables.keys.contains_key(&format!("expr:{name}")) {
+        if !self.shared.face.expressions.contains_key(name) {
             return Err(EngineError::UnknownFeeling(name.into()));
         }
         self.target.feel.insert(name.into(), if value.is_finite() { value } else { 0.0 });

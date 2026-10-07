@@ -9,7 +9,7 @@ fn pose_of(v: &serde_json::Value) -> BTreeMap<String, f64> {
 #[test]
 fn every_reference_pose_gives_the_face_rules_controls() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
-    let data = bundle.shared.face.as_ref().expect("shared.json has no face data");
+    let data = &bundle.shared.face;
     let cases: Vec<serde_json::Value> =
         serde_json::from_slice(&std::fs::read(common::out_dir().join("face_cases.json")).unwrap()).unwrap();
     assert!(cases.len() > 300, "only {} cases", cases.len());
@@ -24,7 +24,7 @@ fn every_reference_pose_gives_the_face_rules_controls() {
 #[test]
 fn a_wrong_channel_feeling_or_region_is_refused() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
-    let data = bundle.shared.face.as_ref().unwrap();
+    let data = &bundle.shared.face;
     let one = |k: &str| BTreeMap::from([(k.to_string(), 1.0)]);
     assert!(matches!(face::controls(data, &one("no_such_channel")), Err(EngineError::UnknownChannel(_))));
     assert!(matches!(face::controls(data, &one("expr:no_such_feeling")), Err(EngineError::UnknownFeeling(_))));

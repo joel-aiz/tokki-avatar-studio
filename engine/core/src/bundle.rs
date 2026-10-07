@@ -2,7 +2,7 @@ use crate::EngineError;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 fn one() -> f32 { 1.0 }
 fn butt() -> String { "butt".into() }
@@ -22,38 +22,6 @@ pub struct ManifestItem {
     pub file: String,
     #[serde(rename = "motionType", default)]
     pub motion_type: Option<String>,
-}
-
-/// A channel's (or a feeling's) answer: the rig controls it changes, as change from the rest face.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct Answer {
-    #[serde(default)]
-    pub bones: HashMap<String, [f32; 5]>, // translate x, y, rotate, scale x, y (scale as a factor)
-    #[serde(default)]
-    pub morphs: HashMap<String, HashMap<String, f32>>,
-    #[serde(default)]
-    pub opacity: HashMap<String, f32>,
-    #[serde(default)]
-    pub tints: HashMap<String, (String, f32)>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct KeyTable {
-    pub values: Vec<f32>,
-    pub at: Vec<Answer>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct LookTable {
-    pub head: [f32; 2],
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Tables {
-    pub keys: HashMap<String, KeyTable>,
-    #[serde(rename = "visibleAtRest")]
-    pub visible_at_rest: Vec<String>,
-    pub look: LookTable,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -174,6 +142,9 @@ pub struct FaceData {
     #[serde(rename = "headPitch")]
     pub head_pitch: Ordered<f64>,
     pub ears: EarsData,
+    /// the share of the look's x and y the head follows
+    #[serde(rename = "lookHead")]
+    pub look_head: [f64; 2],
     #[serde(rename = "eyesWide")]
     pub eyes_wide: [f64; 2],
     #[serde(rename = "cheekRaise")]
@@ -223,6 +194,8 @@ pub struct FaceData {
     pub expressions: HashMap<String, ExprData>,
 }
 
+const EXPR_PREFIX: &str = "expr:";
+
 /// The channels the face rules read by name (face::controls).
 pub const RULE_CHANNELS: [&str; 24] = [
     "gaze_x", "gaze_y", "head_tilt", "head_nod", "head_turn", "head_pitch", "blink", "blink_L", "blink_R", "wink",
@@ -265,7 +238,13 @@ impl FaceData {
             || self.lid_shapes.values().any(|e| !finite(e)) {
             return Err("face tables must hold finite numbers".into());
         }
+        if !self.look_head.iter().all(|v| v.is_finite()) {
+            return Err("face lookHead must be finite".into());
+        }
         for (name, e) in &self.expressions {
+            if name.contains('@') || name.starts_with(EXPR_PREFIX) {
+                return Err(format!("face expression {name} has a name the rules cannot read"));
+            }
             let f = &e.face;
             if !e.weight.is_finite() || !finite(&[f.teeth_hidden])
                 || f.bones.iter().any(|(_, b)| !finite(b))
@@ -282,10 +261,8 @@ impl FaceData {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Shared {
-    #[serde(default)]
-    pub face: Option<FaceData>,
+    pub face: FaceData,
     pub canvas: [f32; 2],
-    pub tables: Tables,
     pub joints: Joints,
     pub held: Held,
     #[serde(rename = "armFront")]
@@ -428,14 +405,7 @@ fn check_bones(file: &str, bones: &HashMap<String, Bone>) -> Result<(), EngineEr
 }
 
 fn check_shared(shared: &Shared) -> Result<(), EngineError> {
-    if let Some(f) = &shared.face {
-        f.check().map_err(|m| format(format!("shared.json: {m}")))?;
-    }
-    for (name, t) in &shared.tables.keys {
-        if t.values.len() < 2 || t.values.len() != t.at.len() || t.values.iter().any(|v| !v.is_finite()) {
-            return Err(format(format!("shared.json: table {name} needs 2 or more finite values and one answer each")));
-        }
-    }
+    shared.face.check().map_err(|m| format(format!("shared.json: {m}")))?;
     let j = &shared.joints;
     for (joint, map) in [("elbow", &j.elbow), ("hip", &j.hip), ("knee", &j.knee)] {
         for side in ["L", "R"] {

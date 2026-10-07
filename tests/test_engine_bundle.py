@@ -18,16 +18,17 @@ def bundle(tmp_path_factory):
     return cat, out, manifest
 
 
-def test_the_bundle_has_a_file_per_item_and_the_shared_tables(bundle):
+def test_the_bundle_has_a_file_per_item_and_the_shared_data(bundle):
     cat, out, manifest = bundle
-    assert manifest["formatVersion"] == engine_bundle.FORMAT_VERSION == 1
+    assert manifest["formatVersion"] == engine_bundle.FORMAT_VERSION == 2
     for key in ("base/-", "faceexpression/faceexpression001-01", "hair/hair001", "top/top003", "bottom/bottom001"):
         source = manifest["aliases"].get(key, key)
         entry = manifest["items"][source]
         pack = json.loads((out / entry["file"]).read_text())
         assert f"{pack['slot']}/{pack['item']}" == source and pack["layers"] and pack["bones"]
     shared = json.loads((out / "shared.json").read_text())
-    assert shared["canvas"] == list(catalog_rig.CANVAS) and "expr:joy" in shared["tables"]["keys"]
+    assert shared["canvas"] == list(catalog_rig.CANVAS) and "tables" not in shared
+    assert shared["face"]["lookHead"] == [0.6, 0.8] and "joy" in shared["face"]["expressions"]
     assert shared["faceSlot"] == "faceexpression" and shared["heavySlots"] == ["bottom", "socks", "shoes"]
     assert json.loads((out / "catalog.json").read_text())["slots"].keys() == cat.raw["slots"].keys()
 
@@ -100,6 +101,13 @@ def test_the_test_combinations_include_a_face_coloring_sharing_its_rig():
     face = combos["coloring"]["faceexpression"]
     assert face != combos["basic"]["faceexpression"]
     assert catalog_rig.shared_rigs(cat)[f"faceexpression/{face}"] == f"faceexpression/{combos['basic']['faceexpression']}"
+
+
+def test_the_fixtures_keep_the_prototypes_tables_beside_the_bundle(tmp_path):
+    cat = Catalog()
+    engine_bundle.write_fixtures(cat, tmp_path)
+    tables = json.loads((tmp_path / "tables.json").read_text())
+    assert "expr:joy" in tables["keys"] and "tables" not in json.loads((tmp_path / "bundle/shared.json").read_text())
 
 
 def test_the_face_data_names_every_channel_and_expression():

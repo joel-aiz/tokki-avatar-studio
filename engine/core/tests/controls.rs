@@ -14,7 +14,7 @@ fn every_pose_gives_the_prototypes_controls() {
             let got = engine.controls();
             let want: serde_json::Value = serde_json::from_slice(&std::fs::read(
                 common::out_dir().join(format!("refs/{id}__{name}.controls.json"))).unwrap()).unwrap();
-            common::assert_controls(&got, &want, &bundle.shared.tables.visible_at_rest, &format!("{id} {name}"));
+            common::assert_controls(&got, &want, &bundle.shared.face.visible_at_rest, &format!("{id} {name}"));
         }
     }
 }
