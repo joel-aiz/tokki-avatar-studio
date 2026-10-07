@@ -189,6 +189,7 @@ impl Performance {
 
     /// The line being said at t and how many of its characters are said: the last line with t0 <= t < t1.
     pub fn said(&self, t: f64) -> Option<(usize, u32)> {
+        let t = clamp_time(t, self.duration);
         let i = self.lines.iter().rposition(|l| l.t0 <= t && t < l.t1)?;
         let n = self.lines[i].chars.iter().filter(|(_, s)| *s <= t).map(|(n, _)| *n).max().unwrap_or(0);
         Some((i, n))
@@ -200,6 +201,8 @@ impl Performance {
 
     /// {channel: value} at t: Performance.pose (the body layer left out).
     pub fn pose(&self, acting: &ActingData, t: f64) -> BTreeMap<String, f64> {
+        // (up to one frame past the end: the actor's last frame, k / fps with k = round(duration * fps), can lie there)
+        let t = clamp_time(t, self.duration + 1.0 / acting.fps);
         let mut pose: BTreeMap<String, f64> = BTreeMap::new();
         let add =|pose: &mut BTreeMap<String, f64>, key: &str, v: f64| {
             *pose.entry(key.to_string()).or_insert(0.0) += v;

@@ -487,8 +487,14 @@ impl ActingData {
         if scalars.iter().chain(arrays.iter().flat_map(|a| a.iter())).chain(self.region_lag.values()).any(|v| !v.is_finite()) {
             return Err("acting holds a constant that is not finite".into());
         }
-        if self.fps <= 0.0 {
-            return Err("acting.fps must be above 0".into());
+        for (name, v) in [("fps", self.fps), ("aliveEase", self.alive_ease), ("effectEase", self.effect_ease),
+                          ("body.breathEase", self.body.breath_ease)] {
+            if v <= 0.0 {
+                return Err(format!("acting.{name} must be above 0"));
+            }
+        }
+        if let Some((bone, _)) = self.limits.iter().find(|(_, l)| l[0] > l[1]) {
+            return Err(format!("acting.limits.{bone} has its low above its high"));
         }
         if self.limits.values().any(|l| !l[0].is_finite() || !l[1].is_finite()) {
             return Err("acting.limits hold a number that is not finite".into());

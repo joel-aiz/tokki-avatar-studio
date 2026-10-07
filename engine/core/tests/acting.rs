@@ -342,3 +342,34 @@ fn a_dial_turned_while_playing_adds_to_the_plan() {
     assert!(gaze.abs() > 0.0);
     assert!((moved[0] - rest[0] - gaze * 0.5).abs() < 1e-3, "pupils x {} -> {} (gaze {gaze})", rest[0], moved[0]);
 }
+
+#[test]
+fn a_time_outside_the_plan_gives_the_nearest_moment_and_finite_values() {
+    let acting = acting();
+    let perf = plan("greeting", "me");
+    let d = perf.duration();
+    // (the pose may be asked up to one frame past the end: the actor's last frame can lie there)
+    let end = d + 1.0 / acting.fps;
+    for (t, same) in [(f64::NAN, 0.0), (-1.0, 0.0), (1e9, end), (f64::INFINITY, end), (f64::NEG_INFINITY, 0.0)] {
+        let got = perf.pose(&acting, t);
+        assert!(got.values().all(|v| v.is_finite()), "t {t}");
+        assert_eq!(got, perf.pose(&acting, same), "t {t}");
+        let _ = perf.said(t);
+    }
+    assert_eq!(perf.said(f64::NAN), perf.said(0.0));
+    assert_eq!(perf.said(1e9), perf.said(d));
+}
+
+#[test]
+fn an_ease_or_a_limit_that_cannot_be_divided_by_or_ordered_is_a_format_error() {
+    for key in ["aliveEase", "effectEase", "fps"] {
+        let r = shared_with(|s| s["acting"][key] = 0.into());
+        assert!(matches!(r, Err(EngineError::Format(_))), "{key}");
+    }
+    assert!(matches!(shared_with(|s| s["acting"]["body"]["breathEase"] = 0.into()), Err(EngineError::Format(_))));
+    let flipped = |s: &mut serde_json::Value| {
+        let l = s["acting"]["limits"].as_object_mut().unwrap().values_mut().next().unwrap();
+        *l = serde_json::json!([5.0, -5.0]);
+    };
+    assert!(matches!(shared_with(flipped), Err(EngineError::Format(_))));
+}
