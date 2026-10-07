@@ -329,6 +329,48 @@ def perform(body):
             "emotions": acting.LABELS, "gestures": gesture_names(), "marks": mark_names(), "acts": acting.ACT_LABELS}
 
 
+def model_info(url, fmt=None):
+    """What a model server is: {"state": "none" (no URL) | "down" | "on", "url", "format", "name", "path", "where",
+    "size" (bytes), "modified" (ISO date)}. The model's file is the llama-server's own (GET /props: "model_path"); a
+    server without it (the stand-in, tools/acting_model_standin.py) is named so. "where": in this repository
+    ("repo"), build/ ("build") or elsewhere ("outside"); "path" relative to the repository when it is in it."""
+    import urllib.request
+    if not url:
+        return {"state": "none"}
+    info = {"state": "down", "url": url, **({"format": fmt} if fmt else {})}
+    try:
+        with urllib.request.urlopen(f"{url.rstrip('/')}/health", timeout=1.5):
+            info["state"] = "on"
+        with urllib.request.urlopen(f"{url.rstrip('/')}/props", timeout=1.5) as r:
+            path = json.loads(r.read()).get("model_path")
+    except (OSError, ValueError):
+        if info["state"] == "on":
+            info["name"] = "흉내 서버"
+        return info
+    if not path:
+        return info
+    file = Path(path) if Path(path).is_absolute() else ROOT / path
+    info.update(name=file.name, path=str(file), where="outside")
+    try:
+        info["path"] = str(file.resolve().relative_to(ROOT))
+        info["where"] = "build" if info["path"].startswith("build/") else "repo"
+    except ValueError:
+        pass
+    if file.exists():
+        stat = file.stat()
+        info.update(size=stat.st_size, modified=time.strftime("%Y-%m-%d %H:%M", time.localtime(stat.st_mtime)))
+    return info
+
+
+def models_info():
+    """{"acting": the classifier that reads the lines' feelings (CHAT_LLM_URL, CHAT_LLM_FORMAT), "writer": the one
+    that writes 새 대사 (CHAT_GEN_URL)}: model_info of each, for the 액팅 and 채팅 tabs to say what acts them."""
+    import chat_classify
+    url = os.environ.get("CHAT_LLM_URL", "")
+    return {"acting": model_info(url, chat_classify.fmt_of() if url else None),
+            "writer": model_info(os.environ.get("CHAT_GEN_URL", ""))}
+
+
 def mark_names():
     """{mark or effect: its name in Korean}, for the acting and the chat to show a line as acted."""
     import rig_pose
@@ -986,6 +1028,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/rig/channels":
             import rig_package
             return self.send_json(rig_package.channel_tables())
+        if path == "/api/models":
+            return self.send_json(models_info())
         if path == "/api/check-runs":
             return self.send_json(check_runs())
         if path.startswith("/api/check-runs/"):

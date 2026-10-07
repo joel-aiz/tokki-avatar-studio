@@ -200,3 +200,47 @@ def test_the_acting_reads_its_lines_with_the_acting_model(monkeypatch):
     assert used and [b["emotion"] for b in got[0]["beats"]] == ["joy", "sad"] and "beats" not in got[1]
     assert got[2]["text"] == "[윙크] 진짜야." and got[2]["beats"][0]["emotion"] == "joy"  # (asked without its tags)
     assert seen[1]["messages"][1]["content"].startswith("앞 대화:\n나: 안녕! 나 생일 까먹었어…\n나: 괜찮아.\n이번 메시지:\n1: 진짜야.")
+
+
+def test_the_studio_says_which_models_act(tmp_path, monkeypatch):
+    """GET /api/models: the acting classifier (CHAT_LLM_URL, its format) and the writer (CHAT_GEN_URL): none without a
+    URL, down when it does not answer, else its file as the llama-server says (/props "model_path"): its name, its
+    path in the repository or outside, its size; a server without /props is the stand-in."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    model = tmp_path / "acting.gguf"
+    model.write_bytes(b"x" * 1234)
+
+    def serve(props):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                found = self.path == "/health" or (self.path == "/props" and props is not None)
+                body = json.dumps(props if self.path == "/props" else {"status": "ok"}).encode()
+                self.send_response(200 if found else 404)
+                self.end_headers()
+                self.wfile.write(body if found else b"")
+
+            def log_message(self, *args):
+                pass
+        httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        return f"http://127.0.0.1:{httpd.server_port}", httpd.shutdown
+
+    monkeypatch.delenv("CHAT_LLM_URL", raising=False)
+    monkeypatch.delenv("CHAT_GEN_URL", raising=False)
+    assert studio_server.models_info() == {"acting": {"state": "none"}, "writer": {"state": "none"}}
+    url, stop = serve({"model_path": str(model)})
+    standin, stop_standin = serve(None)
+    try:
+        monkeypatch.setenv("CHAT_LLM_URL", url)
+        monkeypatch.setenv("CHAT_LLM_FORMAT", "v4")
+        monkeypatch.setenv("CHAT_GEN_URL", "http://127.0.0.1:9")
+        got = studio_server.models_info()
+        assert got["writer"] == {"state": "down", "url": "http://127.0.0.1:9"}
+        acting = got["acting"]
+        assert (acting["state"], acting["format"], acting["name"], acting["where"], acting["size"]) == \
+            ("on", "v4", "acting.gguf", "outside", 1234) and acting["path"] == str(model)
+        assert studio_server.model_info(standin, "v2") == {"state": "on", "url": standin, "format": "v2", "name": "흉내 서버"}
+    finally:
+        stop()
+        stop_standin()
