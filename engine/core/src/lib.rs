@@ -4,6 +4,7 @@ mod assemble;
 mod bundle;
 mod catalog;
 mod controls;
+pub mod curves;
 mod draw;
 mod engine;
 pub mod face;
