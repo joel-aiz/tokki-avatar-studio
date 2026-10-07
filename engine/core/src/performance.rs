@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 
 pub const PERFORMANCE_FORMAT: u32 = 1;
 
+/// The longest plan (s); a time of a plan lies in -MAX_DURATION..2 x MAX_DURATION.
+pub const MAX_DURATION: f64 = 3600.0;
+
 const EXPR: &str = "expr:";
 
 #[derive(Debug, Clone, Deserialize)]
@@ -117,6 +120,18 @@ impl Performance {
         let plan: PlanJson = serde_json::from_value(value).map_err(|e| bad(e.to_string()))?;
         if !plan.duration.is_finite() || plan.duration < 0.0 {
             return Err(bad("duration must be a number of seconds, 0 or more"));
+        }
+        if plan.duration > MAX_DURATION {
+            return Err(bad(format!("duration is above {MAX_DURATION} s")));
+        }
+        let in_range = |t: f64| (-MAX_DURATION..=2.0 * MAX_DURATION).contains(&t);
+        let times_in_range = plan.layers.values().all(|l| l.keys.values().flatten().chain(l.pulses.values().flatten().flatten()).all(|(t, _)| in_range(*t)))
+            && plan.gestures.iter().all(|g| in_range(g.start))
+            && plan.marks.iter().all(|m| in_range(m.start))
+            && plan.effects.iter().all(|e| in_range(e.start) && in_range(e.end))
+            && plan.lines.iter().all(|l| in_range(l.t0) && in_range(l.t1) && l.chars.iter().all(|(_, s)| in_range(*s)));
+        if !times_in_range {
+            return Err(bad(format!("a time is outside {} to {} s", -MAX_DURATION, 2.0 * MAX_DURATION)));
         }
         for (name, layer) in &plan.layers {
             let keys = layer.keys.values().flatten();

@@ -488,10 +488,13 @@ impl ActingData {
             return Err("acting holds a constant that is not finite".into());
         }
         for (name, v) in [("fps", self.fps), ("aliveEase", self.alive_ease), ("effectEase", self.effect_ease),
-                          ("body.breathEase", self.body.breath_ease)] {
+                          ("body.breathEase", self.body.breath_ease), ("body.breathRef", self.body.breath_ref)] {
             if v <= 0.0 {
                 return Err(format!("acting.{name} must be above 0"));
             }
+        }
+        if let Some(r) = self.region_lag.keys().find(|r| !["eyes", "brows", "mouth", "cheeks", "head"].contains(&r.as_str())) {
+            return Err(format!("acting.regionLag names {r}, which is not a face region"));
         }
         if let Some((bone, _)) = self.limits.iter().find(|(_, l)| l[0] > l[1]) {
             return Err(format!("acting.limits.{bone} has its low above its high"));

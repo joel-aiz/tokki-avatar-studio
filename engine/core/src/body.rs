@@ -12,6 +12,7 @@ use crate::performance::{clamp_time, Performance};
 use crate::EngineError;
 use std::collections::BTreeMap;
 
+const REGIONS: [&str; 5] = ["eyes", "brows", "mouth", "cheeks", "head"];
 const NO_MOVE: [f64; 5] = [0.0, 0.0, 0.0, 1.0, 1.0];
 
 /// The breath's phase at every frame of a plan: it adds up frame by frame (the pace follows the feeling), so it is
@@ -40,12 +41,20 @@ impl Breath {
     fn frames(&self) -> usize {
         self.phases.len()
     }
+
+    /// The time of the last baked frame (the plan at rest again): the latest moment shown.
+    pub fn last_time(&self) -> f64 {
+        (self.phases.len() - 1) as f64 / self.fps
+    }
 }
+
+/// More frames than any plan holds (a plan is refused above an hour: 3600 s at 1000 fps).
+const MAX_FRAMES: f64 = 3.6e6;
 
 /// Python's int(round(duration * fps)) + 1 (rounding half to even).
 fn frame_count(duration: f64, fps: f64) -> usize {
     let n = (duration * fps).round_ties_even();
-    if n.is_finite() && n >= 0.0 { n as usize + 1 } else { 1 }
+    if n.is_finite() && n >= 0.0 { n.min(MAX_FRAMES) as usize + 1 } else { 1 }
 }
 
 /// A frame's body moves: bones as [tx, ty, rotate, sx, sy] (translations and turns add up, sizes multiply), the
@@ -78,14 +87,15 @@ impl Moves {
     }
 
     /// `self` at 1 - u and `other` at u.
-    fn blend(&self, other: &Moves, u: f64) -> Moves {
+    fn blend(&self, other: &Moves, u: f64, rest: &dyn Fn(&str) -> f64) -> Moves {
         let mut out = Moves::default();
         for bone in self.bones.keys().chain(other.bones.keys()) {
             let (a, b) = (self.bones.get(bone).unwrap_or(&NO_MOVE), other.bones.get(bone).unwrap_or(&NO_MOVE));
             out.bones.insert(bone.clone(), std::array::from_fn(|j| a[j] + (b[j] - a[j]) * u));
         }
         for part in self.shown.keys().chain(other.shown.keys()) {
-            let (a, b) = (self.shown.get(part).unwrap_or(&0.0), other.shown.get(part).unwrap_or(&0.0));
+            // (a part a frame does not show is drawn at its own opacity then: 100 for what the hands hold)
+            let (a, b) = (self.shown.get(part).copied().unwrap_or_else(|| rest(part)), other.shown.get(part).copied().unwrap_or_else(|| rest(part)));
             out.shown.insert(part.clone(), a + (b - a) * u);
         }
         for part in self.hidden.keys().chain(other.hidden.keys()) {
@@ -144,7 +154,7 @@ fn moves_at(shared: &Shared, perf: &Performance, breath: &Breath, k: usize, moti
     let ki = k as i64;
     for mark in perf.marks() {
         let clip = acting.marks.get(&mark.name).ok_or_else(|| EngineError::UnknownClip(mark.name.clone()))?;
-        let f = ki - round(mark.start * fps);
+        let f = ki.saturating_sub(round(mark.start * fps));
         if (0..clip.frames as i64).contains(&f) {
             lay(&mut m, clip, f as usize, 1.0);
         }
@@ -152,7 +162,7 @@ fn moves_at(shared: &Shared, perf: &Performance, breath: &Breath, k: usize, moti
     for e in perf.effects() {
         let clip = acting.effects.get(&e.name).ok_or_else(|| EngineError::UnknownClip(e.name.clone()))?;
         let k0 = round(e.start * fps);
-        if !(k0.max(0)..(frames as i64).min(round(e.end * fps) + 1)).contains(&ki) {
+        if !(k0.max(0)..(frames as i64).min(round(e.end * fps).saturating_add(1))).contains(&ki) {
             continue;
         }
         let w = ((t - e.start) / acting.effect_ease).min((e.end - t) / acting.effect_ease).min(1.0);
@@ -161,7 +171,7 @@ fn moves_at(shared: &Shared, perf: &Performance, breath: &Breath, k: usize, moti
             continue;
         }
         let n = clip.frames as i64;
-        let mut f = (ki - k0).rem_euclid(n);
+        let mut f = ki.saturating_sub(k0).rem_euclid(n);
         if after_frame && f == 0 && n > 1 && ki - 1 >= k0.max(0) {
             f = n - 1;
         }
@@ -180,7 +190,7 @@ fn moves_at(shared: &Shared, perf: &Performance, breath: &Breath, k: usize, moti
         let clips = acting.gestures.get(&g.name).ok_or_else(|| EngineError::UnknownClip(g.name.clone()))?;
         let clip = clips.types.get(motion_type).and_then(|&i| clips.clips.get(i))
             .ok_or_else(|| EngineError::UnknownClip(format!("{} for {motion_type}", g.name)))?;
-        let f = ki - round(g.start * fps);
+        let f = ki.saturating_sub(round(g.start * fps));
         if (0..clip.frames as i64).contains(&f) {
             lay(&mut m, clip, f as usize, g.size);
         }
@@ -200,7 +210,12 @@ fn moves_between(shared: &Shared, perf: &Performance, breath: &Breath, t: f64, m
         return Ok(first);
     }
     let next = moves_at(shared, perf, breath, k + 1, motion_type, true)?;
-    Ok(first.blend(&next, u))
+    let held = &shared.held;
+    let rest = |part: &str| {
+        let is = |h: &Option<String>| h.as_deref() == Some(part);
+        if part == held.r || part == held.lr || is(&held.l) || is(&held.all) { 100.0 } else { 0.0 }
+    };
+    Ok(first.blend(&next, u, &rest))
 }
 
 /// A shape an effect gives at the clip's frame `x` (a number: the frames join, the loop's end and start do not).
@@ -220,10 +235,19 @@ pub fn controls_at(shared: &Shared, perf: &Performance, breath: &Breath, t: f64,
                    added: &BTreeMap<String, f64>) -> Result<Controls, EngineError> {
     let acting = &shared.acting;
     let fps = breath.fps;
-    let t = clamp_time(t, (breath.frames() - 1) as f64 / fps);
+    let t = clamp_time(t, breath.last_time());
     let mut channels = perf.pose(acting, t);
     for (ch, v) in added {
         *channels.entry(ch.clone()).or_insert(0.0) += v;
+        // a feeling dial adds to what the plan says in every region too (the face rules take a region's own weight
+        // when the plan has one)
+        if ch.starts_with("expr:") && !ch.contains('@') {
+            for region in REGIONS {
+                if let Some(w) = channels.get_mut(&format!("{ch}@{region}")) {
+                    *w += v;
+                }
+            }
+        }
     }
     let mut c = crate::face::controls(&shared.face, &channels)?;
     let moves = moves_between(shared, perf, breath, t, motion_type)?;
@@ -273,12 +297,13 @@ pub fn controls_at(shared: &Shared, perf: &Performance, breath: &Breath, t: f64,
     Ok(c)
 }
 
-/// Every clip, feeling and channel the plan names is in the bundle (else UnknownClip / UnknownFeeling / UnknownChannel).
-pub fn check(shared: &Shared, perf: &Performance) -> Result<(), EngineError> {
+/// Every clip (a gesture's for this motion type too), feeling, region and channel the plan names is in the bundle (else UnknownClip / UnknownFeeling / UnknownChannel).
+pub fn check(shared: &Shared, perf: &Performance, motion_type: &str) -> Result<(), EngineError> {
     let acting = &shared.acting;
     let clip = |found: bool, name: &str| if found { Ok(()) } else { Err(EngineError::UnknownClip(name.into())) };
     for g in perf.gestures() {
-        clip(acting.gestures.contains_key(&g.name), &g.name)?;
+        let clips = acting.gestures.get(&g.name).ok_or_else(|| EngineError::UnknownClip(g.name.clone()))?;
+        clip(clips.types.contains_key(motion_type), &format!("{} for {motion_type}", g.name))?;
     }
     for m in perf.marks() {
         clip(acting.marks.contains_key(&m.name), &m.name)?;
@@ -289,7 +314,10 @@ pub fn check(shared: &Shared, perf: &Performance) -> Result<(), EngineError> {
     for name in perf.channel_names() {
         match name.strip_prefix("expr:") {
             Some(rest) => {
-                let feeling = rest.split_once('@').map_or(rest, |(n, _)| n);
+                let (feeling, region) = rest.split_once('@').map_or((rest, None), |(n, r)| (n, Some(r)));
+                if region.is_some_and(|r| !REGIONS.contains(&r)) {
+                    return Err(EngineError::UnknownChannel(name.clone()));
+                }
                 if feeling != "neutral" && !shared.face.expressions.contains_key(feeling) {
                     return Err(EngineError::UnknownFeeling(feeling.into()));
                 }

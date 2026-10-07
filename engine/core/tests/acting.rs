@@ -173,15 +173,28 @@ fn every_frame_is_the_baked_motions() {
     let started = std::time::Instant::now();
     let mut per_type: BTreeMap<String, usize> = BTreeMap::new();
     let mut files = 0;
-    for entry in std::fs::read_dir(common::out_dir().join("acting")).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().to_string();
-        let Some(stem) = name.strip_suffix(".frames.json") else { continue };
-        let parts: Vec<&str> = stem.split("__").collect();
-        let (sample, who, motion_type) = (parts[0], parts[1], parts[2]);
+    let mut expected: Vec<(&str, &str, &str)> = Vec::new();
+    for sample in SAMPLES {
+        let types: &[&str] = match sample {
+            "greeting" | "celebrate" => &["human", "tub", "suit", "legfix", "cat", "animal"],
+            "effects" => &["human", "tub", "suit"],
+            _ => &["human"],
+        };
+        for who in ["me", "other"] {
+            for t in types {
+                expected.push((sample, who, t));
+            }
+        }
+    }
+    assert_eq!(expected.len(), 36);
+    for (sample, who, motion_type) in expected {
+        let path = common::out_dir().join(format!("acting/{sample}__{who}__{motion_type}.frames.json"));
+        assert!(path.exists(), "missing reference {}", path.display());
         let perf = plan(sample, who);
         let want: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         let b = breath(&perf, fps);
+        let n = (perf.duration() * fps).round_ties_even() as usize + 1;
+        assert_eq!(want["frames"].as_array().unwrap().len(), n, "{sample}/{who}/{motion_type} frame count");
         // parts an effect shapes: their shapes are compared only while the reference shows them
         let morphed: Vec<&String> = perf.effects().iter().flat_map(|e| shared.acting.effects[&e.name].morphs.keys()).collect();
         for (k, frame) in want["frames"].as_array().unwrap().iter().enumerate() {
@@ -207,7 +220,7 @@ fn every_frame_is_the_baked_motions() {
         }
         files += 1;
     }
-    assert!(files >= 12 * 2 && per_type.len() == 6, "{files} files, types {:?}", per_type.keys());
+    assert!(files == 36 && per_type.len() == 6, "{files} files, types {:?}", per_type.keys());
     println!("frames compared {}: {per_type:?} in {} files, {:.1} s", per_type.values().sum::<usize>(), files, started.elapsed().as_secs_f64());
 }
 
@@ -271,7 +284,7 @@ fn all_finite(c: &avatar_engine::Controls) -> bool {
 fn any_time_is_drawn() {
     let mut engine = engine_for("basic");
     engine.play(Arc::new(plan("effects", "me"))).unwrap();
-    for t in [-5.0, 1e9, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, 1.234] {
+    for t in [-5.0, 1e9, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, 1.234, 7.5, 13.5, 14.2, 15.0] {
         engine.seek(t);
         assert!(all_finite(&engine.controls()), "controls at {t}");
         assert_eq!(engine.render(545, 763).len(), 545 * 763 * 4, "render at {t}");
@@ -319,6 +332,9 @@ fn stopping_rests_and_the_dials_work_again() {
     engine.stop();
     assert!(!engine.playing());
     assert_eq!(bones_of(&engine.controls()), bones_of(&fresh.controls()));
+    assert_eq!(sorted(&engine.controls().opacity), sorted(&fresh.controls().opacity));
+    assert_eq!(format!("{:?}", engine.controls().tints.iter().collect::<BTreeMap<_, _>>()),
+               format!("{:?}", fresh.controls().tints.iter().collect::<BTreeMap<_, _>>()));
     let mut other = engine_for("basic");
     for e in [&mut engine, &mut other] {
         e.set_channel("smile", 1.0).unwrap();
@@ -326,6 +342,8 @@ fn stopping_rests_and_the_dials_work_again() {
     }
     let (a, b) = (engine.controls(), other.controls());
     assert_eq!(bones_of(&a), bones_of(&b));
+    assert_eq!(sorted(&a.opacity), sorted(&b.opacity));
+    assert_eq!(format!("{:?}", a.tints.iter().collect::<BTreeMap<_, _>>()), format!("{:?}", b.tints.iter().collect::<BTreeMap<_, _>>()));
     assert_eq!(format!("{:?}", a.morphs.iter().collect::<BTreeMap<_, _>>()), format!("{:?}", b.morphs.iter().collect::<BTreeMap<_, _>>()));
 }
 
@@ -372,4 +390,235 @@ fn an_ease_or_a_limit_that_cannot_be_divided_by_or_ordered_is_a_format_error() {
         *l = serde_json::json!([5.0, -5.0]);
     };
     assert!(matches!(shared_with(flipped), Err(EngineError::Format(_))));
+}
+
+fn sorted(m: &std::collections::HashMap<String, f32>) -> BTreeMap<String, f32> {
+    m.iter().map(|(k, v)| (k.clone(), *v)).collect()
+}
+
+/// The bones of the body alone at t (the controls less the face rules at t; sizes as ratios): the face flows through
+/// its own keys, so what it does between two frames (a blink) is not the body's jump.
+fn body_part(shared: &avatar_engine::Shared, perf: &Performance, b: &Breath, t: f64) -> BTreeMap<String, [f32; 5]> {
+    let got = controls_at(shared, perf, b, t, "human", &BTreeMap::new()).unwrap();
+    let face = avatar_engine::face::controls(&shared.face, &perf.pose(&shared.acting, t)).unwrap();
+    let mut out = BTreeMap::new();
+    for (bone, g) in &got.bones {
+        let f = face.bones.get(bone).copied().unwrap_or([0.0, 0.0, 0.0, 1.0, 1.0]);
+        let ratio = |g: f32, f: f32| if f.abs() > 0.2 { g / f } else { 1.0 };
+        out.insert(bone.clone(), [g[0] - f[0], g[1] - f[1], g[2] - f[2], ratio(g[3], f[3]), ratio(g[4], f[4])]);
+    }
+    out
+}
+
+/// The opacities the body gives at t: the controls' ones the face rules do not set at t0, t1 or t (the face's own go
+/// their own way); a part not there is at the rest it is drawn at (what the hands hold 100, a part shown at rest 100).
+fn body_opacity(shared: &avatar_engine::Shared, perf: &Performance, b: &Breath, t: f64, parts: &[String]) -> BTreeMap<String, f32> {
+    let got = controls_at(shared, perf, b, t, "human", &BTreeMap::new()).unwrap();
+    let held = [&shared.held.r, &shared.held.lr];
+    let rest = |p: &String| {
+        if held.contains(&p) || shared.held.l.as_ref() == Some(p) || shared.held.all.as_ref() == Some(p) || shared.face.visible_at_rest.contains(p) { 100.0 } else { 0.0 }
+    };
+    parts.iter().map(|p| (p.clone(), got.opacity.get(p).copied().unwrap_or_else(|| rest(p)))).collect()
+}
+
+fn opacity_parts(shared: &avatar_engine::Shared, perf: &Performance, b: &Breath, ts: &[f64]) -> Vec<String> {
+    let mut parts: std::collections::BTreeSet<String> = Default::default();
+    let mut face_set: std::collections::BTreeSet<String> = Default::default();
+    for &t in ts {
+        parts.extend(controls_at(shared, perf, b, t, "human", &BTreeMap::new()).unwrap().opacity.into_keys());
+        face_set.extend(avatar_engine::face::controls(&shared.face, &perf.pose(&shared.acting, t)).unwrap().opacity.into_keys());
+    }
+    parts.difference(&face_set).cloned().collect()
+}
+
+/// Every body bone and opacity at the middle of two frames lies within what the two frames have (+ half their
+/// difference, 1e-3). Returns the number of values checked.
+fn assert_between(shared: &avatar_engine::Shared, perf: &Performance) -> usize {
+    let fps = shared.acting.fps;
+    let b = breath(perf, fps);
+    let frames = (perf.duration() * fps).round() as usize + 1;
+    let samples: Vec<_> = (0..frames).map(|k| body_part(shared, perf, &b, k as f64 / fps)).collect();
+    let rest = [0.0, 0.0, 0.0, 1.0, 1.0];
+    let mut checked = 0;
+    for k in 0..frames - 1 {
+        let (t0, tm, t1) = (k as f64 / fps, (k as f64 + 0.5) / fps, (k + 1) as f64 / fps);
+        for (bone, m) in &body_part(shared, perf, &b, tm) {
+            let value = |f: usize, j: usize| samples[f].get(bone).unwrap_or(&rest)[j];
+            for j in 0..5 {
+                let (x, y) = (value(k, j), value(k + 1, j));
+                let slack = (y - x).abs() * 0.5 + 1e-3;
+                assert!(m[j] >= x.min(y) - slack && m[j] <= x.max(y) + slack, "frame {k} bone {bone}[{j}]: {}", m[j]);
+                checked += 1;
+            }
+        }
+        let parts = opacity_parts(shared, perf, &b, &[t0, tm, t1]);
+        let (a, m, z) = (body_opacity(shared, perf, &b, t0, &parts), body_opacity(shared, perf, &b, tm, &parts), body_opacity(shared, perf, &b, t1, &parts));
+        for p in &parts {
+            let (x, y) = (a[p], z[p]);
+            assert!(m[p] >= x.min(y) - 1e-3 && m[p] <= x.max(y) + 1e-3, "frame {k} opacity {p}: {} outside {x}..{y}", m[p]);
+            checked += 1;
+        }
+    }
+    checked
+}
+
+#[test]
+fn between_frames_opacities_stay_between_the_frames_and_nothing_held_flickers() {
+    let shared = Bundle::from_files(&common::bundle_files()).unwrap().shared;
+    let perf = plan("greeting", "me");
+    let n = assert_between(&shared, &perf);
+    println!("greeting opacity/bone values checked {n}");
+    // the held items the wave takes away dip with it, not under it, at its first and last frame
+    let b = breath(&perf, 30.0);
+    let start = (perf.gestures()[0].start * 30.0).round_ties_even();
+    let at = |k: f64| controls_at(&shared, &perf, &b, k / 30.0, "human", &BTreeMap::new()).unwrap().opacity.get("held_R").copied().unwrap_or(100.0);
+    assert!(at(start - 1.0) > 99.0);
+    let mid = at(start - 0.5);
+    assert!(mid >= at(start).min(at(start - 1.0)) - 1e-3, "held_R {mid} between the frames");
+}
+
+#[test]
+fn effects_between_frames_stay_between_the_frames_and_loops_do_not_blend_across_their_wrap() {
+    let shared = Bundle::from_files(&common::bundle_files()).unwrap().shared;
+    let perf = plan("effects", "me");
+    let n = assert_between(&shared, &perf);
+    println!("effects values checked {n}");
+    let fps = shared.acting.fps;
+    let b = breath(&perf, fps);
+    let ease = shared.acting.effect_ease;
+    let mut wraps = 0;
+    for e in perf.effects() {
+        let clip = &shared.acting.effects[&e.name];
+        let k0 = (e.start * fps).round_ties_even() as i64;
+        let len = clip.frames as i64;
+        for k in k0.max(0)..(e.end * fps).round_ties_even() as i64 {
+            let (t0, t1) = (k as f64 / fps, (k + 1) as f64 / fps);
+            if (k - k0).rem_euclid(len) != len - 1 || t0 - e.start < ease || e.end - t1 < ease {
+                continue; // (not at a wrap, or w not full there)
+            }
+            let tm = (k as f64 + 0.5) / fps;
+            let parts: Vec<String> = clip.opacity.keys().cloned().collect();
+            let parts = opacity_parts(&shared, &perf, &b, &[t0, tm, t1]).into_iter().filter(|p| parts.contains(p)).collect::<Vec<_>>();
+            let (a, m) = (body_opacity(&shared, &perf, &b, t0, &parts), body_opacity(&shared, &perf, &b, tm, &parts));
+            for p in &parts {
+                assert!((a[p] - m[p]).abs() < 1e-3, "{} at the wrap, frame {k} {p}: {} is not the earlier frame's {}", e.name, m[p], a[p]);
+                wraps += 1;
+            }
+        }
+    }
+    assert!(wraps > 0, "no loop wraps were met");
+}
+
+fn json_of(sample: &str, who: &str) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(common::out_dir().join(format!("performances/{sample}__{who}.json"))).unwrap()).unwrap()
+}
+
+fn performance_of(json: &serde_json::Value) -> Result<Performance, EngineError> {
+    Performance::from_json(&serde_json::to_vec(json).unwrap())
+}
+
+#[test]
+fn a_feeling_dial_adds_to_the_plans_feeling_in_every_region() {
+    let shared = Bundle::from_files(&common::bundle_files()).unwrap().shared;
+    let perf = plan("greeting", "me");
+    let t = (0..120).map(|i| i as f64 * 0.1).find(|t| perf.pose(&shared.acting, *t).contains_key("expr:joy@eyes")).expect("a moment with joy");
+    let mut engine = engine_for("basic");
+    engine.play(Arc::new(perf.clone())).unwrap();
+    engine.seek(t);
+    let plain = engine.controls();
+    engine.set_feeling("joy", 1.0).unwrap();
+    engine.snap();
+    let got = engine.controls();
+    assert_ne!(format!("{:?}", bones_of(&got)), format!("{:?}", bones_of(&plain)), "the dial changed nothing");
+    let mut pose = perf.pose(&shared.acting, t);
+    for key in pose.keys().filter(|k| k.starts_with("expr:joy")).cloned().collect::<Vec<_>>() {
+        *pose.get_mut(&key).unwrap() += 1.0;
+    }
+    let b = breath(&perf, 30.0);
+    let want_face = avatar_engine::face::controls(&shared.face, &pose).unwrap();
+    // the face rules alone on the raised pose, against the engine's controls less the body (the same moment, no dial)
+    let face_only = avatar_engine::face::controls(&shared.face, &perf.pose(&shared.acting, t)).unwrap();
+    let body = body_part(&shared, &perf, &b, t);
+    for (bone, w) in &want_face.bones {
+        let g = got.bones.get(bone).copied().unwrap_or([0.0, 0.0, 0.0, 1.0, 1.0]);
+        let moved = body.get(bone).copied().unwrap_or([0.0, 0.0, 0.0, 1.0, 1.0]);
+        for j in 0..3 {
+            assert!((g[j] - (w[j] + moved[j])).abs() < 2e-3, "bone {bone}[{j}]: {} want {}", g[j], w[j] + moved[j]);
+        }
+    }
+    let _ = face_only;
+    // a channel dial adds too
+    let mut engine = engine_for("basic");
+    engine.play(Arc::new(perf.clone())).unwrap();
+    engine.seek(t);
+    let before = engine.controls();
+    engine.set_channel("smile", 0.5).unwrap();
+    engine.snap();
+    let after = engine.controls();
+    assert_ne!(format!("{:?}", before.morphs.iter().collect::<BTreeMap<_, _>>()), format!("{:?}", after.morphs.iter().collect::<BTreeMap<_, _>>()));
+}
+
+#[test]
+fn the_arms_and_legs_of_the_dials_are_ignored_while_playing() {
+    let mut engine = engine_for("basic");
+    engine.play(Arc::new(plan("greeting", "me"))).unwrap();
+    engine.seek(2.0);
+    let before = engine.controls();
+    engine.set_arm(avatar_engine::Side::Right, 60.0);
+    engine.set_arm(avatar_engine::Side::Left, -60.0);
+    engine.set_leg(avatar_engine::Side::Left, 10.0, 20.0);
+    engine.set_leg(avatar_engine::Side::Right, -10.0, 20.0);
+    engine.snap();
+    let after = engine.controls();
+    assert_eq!(bones_of(&before), bones_of(&after));
+    assert_eq!(sorted(&before.opacity), sorted(&after.opacity));
+}
+
+#[test]
+fn a_plan_that_would_fail_when_drawn_is_refused_and_the_playing_one_kept() {
+    let mut engine = engine_for("basic");
+    engine.play(Arc::new(plan("greeting", "me"))).unwrap();
+    engine.seek(1.0);
+    let before = bones_of(&engine.controls());
+    let mut region = json_of("greeting", "me");
+    region["layers"]["gaze"]["keys"]["expr:joy@nose"] = serde_json::json!([[0.0, 1.0]]);
+    assert!(engine.play(Arc::new(performance_of(&region).unwrap())).is_err(), "an unknown region");
+    assert!(engine.playing());
+    assert_eq!(bones_of(&engine.controls()), before);
+    // a gesture this avatar's motion type has no clip of (the bundle without that type in the gesture)
+    let mut files = common::bundle_files();
+    let mut shared: serde_json::Value = serde_json::from_slice(&files["shared.json"]).unwrap();
+    let gestures = shared["acting"]["gestures"].as_object_mut().unwrap();
+    let wave = gestures.get_mut("wave").unwrap();
+    wave["types"].as_object_mut().unwrap().remove("human");
+    files.insert("shared.json".into(), serde_json::to_vec(&shared).unwrap());
+    let bundle = Bundle::from_files(&files).unwrap();
+    let mut other = AvatarEngine::new(&bundle, &common::selection(&common::combo("basic"))).unwrap();
+    assert!(matches!(other.play(Arc::new(plan("greeting", "me"))), Err(EngineError::UnknownClip(_))));
+    assert!(!other.playing());
+}
+
+#[test]
+fn a_plan_of_unreasonable_numbers_is_refused() {
+    let mut j = json_of("greeting", "me");
+    j["duration"] = serde_json::json!(1e12);
+    assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))));
+    let mut j = json_of("greeting", "me");
+    j["gestures"][0]["start"] = serde_json::json!(1e300);
+    assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))));
+    let mut j = json_of("effects", "me");
+    j["effects"][0]["end"] = serde_json::json!(-1e9);
+    assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))));
+    let mut j = json_of("greeting", "me");
+    j["layers"]["gaze"]["keys"]["gaze_x"] = serde_json::json!([[1e15, 1.0]]);
+    assert!(matches!(performance_of(&j), Err(EngineError::Performance(_))));
+    assert!(performance_of(&json_of("effects", "me")).is_ok());
+}
+
+#[test]
+fn a_bad_region_lag_or_breath_reference_is_a_format_error() {
+    let r = shared_with(|s| { s["acting"]["regionLag"]["nose"] = 0.1.into(); });
+    assert!(matches!(r, Err(EngineError::Format(_))));
+    let r = shared_with(|s| s["acting"]["body"]["breathRef"] = 0.into());
+    assert!(matches!(r, Err(EngineError::Format(_))));
 }

@@ -80,8 +80,11 @@ impl AvatarEngine {
     /// Plays a performance from its start. Every clip, feeling and channel it names must be in the bundle; if one is
     /// not, the error is given and what was playing (or not) stays as it was.
     pub fn play(&mut self, performance: Arc<Performance>) -> Result<(), EngineError> {
-        body::check(&self.shared, &performance)?;
+        let motion_type = &self.scene.motion_type;
+        body::check(&self.shared, &performance, motion_type)?;
         let breath = Breath::new(performance.body(), performance.duration(), self.shared.acting.fps);
+        // the names of a plan do not depend on the time: what fails at any moment fails at the start
+        body::controls_at(&self.shared, &performance, &breath, 0.0, motion_type, &BTreeMap::new())?;
         self.playing = Some(Playing { plan: performance, breath, t: 0.0 });
         Ok(())
     }
@@ -89,7 +92,7 @@ impl AvatarEngine {
     /// The moment of the performance shown (kept inside it; nothing happens when none plays).
     pub fn seek(&mut self, seconds: f64) {
         if let Some(p) = &mut self.playing {
-            p.t = clamp_time(seconds, p.plan.duration());
+            p.t = clamp_time(seconds, p.breath.last_time());
         }
     }
 
@@ -104,7 +107,7 @@ impl AvatarEngine {
         let Some(p) = &self.playing else { return controls(&self.shared, &self.pose) };
         let added = channels_of(&self.shared, &self.pose);
         body::controls_at(&self.shared, &p.plan, &p.breath, p.t, &self.scene.motion_type, &added)
-            .unwrap_or_else(|_| controls(&self.shared, &Pose::default())) // (the plan was checked: not reached)
+            .unwrap_or_else(|_| controls(&self.shared, &Pose::default())) // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
     }
 
     /// The last frame drawn (empty before any, and after a render that drew nothing).
