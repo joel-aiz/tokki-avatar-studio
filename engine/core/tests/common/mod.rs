@@ -125,3 +125,24 @@ pub fn assert_controls(got: &Controls, want: &serde_json::Value, visible_at_rest
         }
     }
 }
+
+/// Share of pixels differing by more than 40 in a channel, the reference composited onto the engine's background.
+pub fn off(engine_rgba: &[u8], reference: &tiny_skia::Pixmap, bg: [u8; 3]) -> f64 {
+    let mut differ = 0usize;
+    for (k, px) in reference.pixels().iter().enumerate() {
+        let c = px.demultiply();
+        let a = c.alpha() as f32 / 255.0;
+        let r = [c.red(), c.green(), c.blue()];
+        let mut worst = 0i32;
+        for j in 0..3 {
+            let want = (r[j] as f32 * a + bg[j] as f32 * (1.0 - a)).round() as i32;
+            worst = worst.max((want - engine_rgba[k * 4 + j] as i32).abs());
+        }
+        differ += (worst > 40) as usize;
+    }
+    differ as f64 / reference.pixels().len() as f64
+}
+
+pub fn background(combo: &serde_json::Value) -> [u8; 3] {
+    combo["background"].as_array().map(|c| std::array::from_fn(|j| (c[j].as_f64().unwrap() * 255.0).round() as u8)).unwrap_or([255, 255, 255])
+}

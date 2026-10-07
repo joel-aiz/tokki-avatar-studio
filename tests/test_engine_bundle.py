@@ -223,3 +223,23 @@ def test_the_effects_chat_plays_swap_and_plain_effects_and_every_plan_has_its_cl
             assert {n for _, n in perf.gestures} <= set(data["gestures"])
             assert {n for _, n in perf.marks} <= set(data["marks"])
             assert {n for _, _, n in perf.effects} <= set(data["effects"]) <= set(rig_pose.EFFECTS)
+
+
+def test_the_picked_frames_of_every_sample_are_within_its_length_and_cover_its_moments(tmp_path):
+    import acting
+    picks = engine_bundle.acting_picks(tmp_path)
+    assert json.loads((tmp_path / "acting" / "picks.json").read_text()) == picks
+    assert {(p["sample"], p["who"]) for p in picks} == {(s, w) for s in engine_bundle.SAMPLES for w in ("me", "other")}
+    assert len({(p["sample"], p["who"], p["frame"]) for p in picks}) == len(picks)  # (each frame once)
+    assert {p["combo"] for p in picks if p["who"] == "me"} == {"basic"} and {p["combo"] for p in picks if p["who"] == "other"} == {"coat"}
+    for sample in engine_bundle.SAMPLES:
+        for who, perf in engine_bundle.sample_performances(sample).items():
+            last = int(round(perf.duration * acting.FPS))
+            mine = sorted(p["frame"] for p in picks if p["sample"] == sample and p["who"] == who)
+            assert mine and mine[0] >= 0 and mine[-1] <= last
+            assert last // 3 in mine and 2 * last // 3 in mine
+            for start, _ in perf.marks:
+                assert min(last, int(round(start * acting.FPS)) + 10) in mine
+            for start, end, _ in perf.effects:
+                assert (int(round(start * acting.FPS)) + int(round(end * acting.FPS))) // 2 in mine
+    assert any(p["frame"] for p in picks if p["sample"] == "effects") and len(picks) > 40

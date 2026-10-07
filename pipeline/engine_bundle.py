@@ -424,7 +424,42 @@ def acting_fixtures(out, catalog=None):
             for t in types:
                 _write(out / "acting" / f"{sample}__{who}__{t}.frames.json", {"fps": 30, "frames": reference_frames(perf, t)})
     _write(out / "performances" / "index.json", index)
+    acting_picks(out)
     _write(out / "curve_cases.json", curve_cases())
+
+
+PICK_COMBOS = {"me": "basic", "other": "coat"}  # (both wear human-type outfits: their frames are the "human" ones)
+MARK_PICK_AFTER = 10  # frames after a mark shows that it is picked
+
+
+def acting_picks(out):
+    """[{"sample", "who", "combo", "frame"}] of the moments of the samples' acting the engine's pictures are compared at
+    (written to out/acting/picks.json): the middle of each gesture, MARK_PICK_AFTER frames after each mark's start,
+    the middle of each effect's on-span, the frame the emotion layer's weights add up to most, and 1/3 and 2/3 of the
+    length; each once, all within 0..last frame."""
+    import acting
+    out = Path(out)
+    fps, picks = acting.FPS, []
+    for sample in SAMPLES:
+        for who, perf in sample_performances(sample).items():
+            last = int(round(perf.duration * fps))
+            frames = {last // 3, 2 * last // 3}
+            for start, name in perf.gestures:
+                frames.add(int(round(start * fps)) + motion_types.variant(acting.gesture_motion(name), "human").frames // 2)
+            for start, _ in perf.marks:
+                frames.add(int(round(start * fps)) + MARK_PICK_AFTER)
+            for start, end, _ in perf.effects:
+                frames.add((int(round(start * fps)) + int(round(end * fps))) // 2)
+            emotion = perf.layers["emotion"]
+            weights = [sum(emotion.value(ch, k / fps) for ch in emotion.channels() if ch.startswith("expr:") and "@" not in ch)
+                       for k in range(last + 1)]
+            if max(weights) > 0:
+                frames.add(weights.index(max(weights)))
+            for frame in sorted(f for f in frames if f >= 0):
+                picks.append({"sample": sample, "who": who, "combo": PICK_COMBOS[who], "frame": min(frame, last)})
+    picks = [dict(t) for t in sorted({tuple(p.items()) for p in picks}, key=lambda t: (SAMPLES.index(t[0][1]), t[1][1], t[3][1]))]
+    _write(out / "acting" / "picks.json", picks)
+    return picks
 
 
 def _write(path, data):
