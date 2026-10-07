@@ -9,8 +9,19 @@ final class Avatar: ObservableObject {
     var joy: Float = 0, gaze: Float = 0, arm: Float = 0
     private var last = Date()
     let width: UInt32 = 545, height: UInt32 = 763
+    /// the frame's memory, allocated once: the engine draws straight into it (no copy, nothing allocated per frame)
+    private let pixels: UnsafeMutableRawPointer
+    private let canvas: CGContext?
+    private var byteCount: Int { Int(width) * Int(height) * 4 }
+
+    deinit { pixels.deallocate() }
 
     init() {
+        let (w, h) = (Int(width), Int(height))
+        let memory = UnsafeMutableRawPointer.allocate(byteCount: w * h * 4, alignment: 16)
+        pixels = memory
+        canvas = CGContext(data: memory, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                           space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         do {
             guard let root = Bundle.main.url(forResource: "bundle", withExtension: nil),
                   let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
@@ -32,15 +43,13 @@ final class Avatar: ObservableObject {
         engine.setLook(x: gaze, y: 0, head: 1)
         engine.setArm(side: .right, fore: arm)
         let now = Date()
+        let t = Date()
         engine.tick(dt: Float(now.timeIntervalSince(last)))
         last = now
-        let t = Date()
-        let data = engine.render(width: width, height: height)
+        guard engine.renderInto(address: UInt64(UInt(bitPattern: pixels)), length: UInt64(byteCount), width: width, height: height)
+        else { return }
         ms = Date().timeIntervalSince(t) * 1000
-        let provider = CGDataProvider(data: data as CFData)!
-        image = CGImage(width: Int(width), height: Int(height), bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: Int(width) * 4,
-                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        image = canvas?.makeImage()  // (the picture SwiftUI keeps: the one copy left, made by the system)
     }
 }
 

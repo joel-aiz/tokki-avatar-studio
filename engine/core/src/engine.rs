@@ -86,7 +86,20 @@ impl AvatarEngine {
         let c = self.controls();
         // None only for a size tiny-skia refuses (an allocation failure aborts, which MAX_PIXELS keeps far away).
         let Some(pixmap) = self.pixmap.as_mut() else { return &[] };
-        crate::draw::render(&self.scene, &c, pixmap);
+        crate::draw::render(&self.scene, &c, &mut pixmap.as_mut());
         pixmap.data()
+    }
+
+    /// The shown pose drawn straight into the caller's buffer: width x height RGBA, opaque, as `render` gives. No copy,
+    /// and the engine keeps no frame of its own. False, the buffer untouched, when its length is not width x height
+    /// x 4 or the size is 0 or over the limit.
+    pub fn render_into(&self, buf: &mut [u8], width: u32, height: u32) -> bool {
+        let pixels = (width as u64) * (height as u64);
+        if pixels == 0 || pixels > MAX_PIXELS || buf.len() as u64 != pixels * 4 {
+            return false;
+        }
+        let Some(mut pixmap) = tiny_skia::PixmapMut::from_bytes(buf, width, height) else { return false };
+        crate::draw::render(&self.scene, &self.controls(), &mut pixmap);
+        true
     }
 }

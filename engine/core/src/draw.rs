@@ -3,7 +3,7 @@ use crate::catalog::hex_rgb;
 use crate::controls::Controls;
 use crate::geom::{apply, inv, mul, rotate, scale, translate, Mat, IDENTITY};
 use std::collections::HashMap;
-use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
 fn worlds(scene: &Scene, c: &Controls) -> Vec<HashMap<String, Mat>> {
     scene.items.iter().map(|it| {
@@ -41,7 +41,7 @@ mod tests {
 }
 
 /// The scene in the pose of the controls, onto the pixmap: its background, then the layers back to front.
-pub fn render(scene: &Scene, c: &Controls, pixmap: &mut Pixmap) {
+pub fn render(scene: &Scene, c: &Controls, pixmap: &mut PixmapMut) {
     let bg = scene.background.unwrap_or([1.0, 1.0, 1.0]);
     pixmap.fill(color(bg, 1.0));
     let (width, height) = (pixmap.width() as f32, pixmap.height() as f32);

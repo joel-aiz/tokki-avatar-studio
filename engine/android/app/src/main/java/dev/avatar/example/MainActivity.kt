@@ -8,6 +8,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import com.sun.jna.Native
+import com.sun.jna.Pointer
 import java.nio.ByteBuffer
 import uniffi.avatar_ffi.AvatarBundle
 import uniffi.avatar_ffi.AvatarEngine
@@ -19,6 +21,9 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private lateinit var view: ImageView
     private lateinit var ms: TextView
     private val bitmap = Bitmap.createBitmap(545, 763, Bitmap.Config.ARGB_8888)
+    // the frame's memory, allocated once outside the Java heap: the engine draws straight into it (nothing for the GC)
+    private val pixels: ByteBuffer = ByteBuffer.allocateDirect(545 * 763 * 4)
+    private val address = Pointer.nativeValue(Native.getDirectBufferPointer(pixels)).toULong()
     private var joy = 0f; private var gaze = 0f; private var arm = 0f
     private var last = 0L
 
@@ -77,13 +82,15 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         engine.setFeeling("joy", joy)
         engine.setLook(gaze, 0f, 1f)
         engine.setArm(Side.RIGHT, arm)
+        val t = System.nanoTime()
         engine.tick(if (last == 0L) 0f else (frameTimeNanos - last) / 1e9f)
         last = frameTimeNanos
-        val t = System.nanoTime()
-        val pixels = engine.render(545u, 763u)
-        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))  // RGBA, opaque: as ARGB_8888 keeps it in memory
-        ms.text = "계산·그리기 %.1f ms".format((System.nanoTime() - t) / 1e6)
-        view.setImageBitmap(bitmap)
+        if (engine.renderInto(address, pixels.capacity().toULong(), 545u, 763u)) {
+            pixels.rewind()
+            bitmap.copyPixelsFromBuffer(pixels)  // RGBA, opaque: as ARGB_8888 keeps it in memory (the one copy left)
+            ms.text = "계산·그리기 %.1f ms".format((System.nanoTime() - t) / 1e6)
+            view.setImageBitmap(bitmap)
+        }
         Choreographer.getInstance().postFrameCallback(this)
     }
 }

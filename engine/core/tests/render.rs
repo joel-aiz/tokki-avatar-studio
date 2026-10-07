@@ -79,3 +79,26 @@ fn an_oversized_canvas_gives_nothing_and_the_next_render_still_works() {
     assert!(engine.render(2, u32::MAX).is_empty());
     assert_eq!(engine.render(8, 8).len(), 8 * 8 * 4);
 }
+
+#[test]
+fn a_frame_drawn_into_the_callers_buffer_is_the_engines_own() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let mut engine = AvatarEngine::new(&bundle, &selection(&common::combo("basic"))).unwrap();
+    engine.set_feeling("joy", 0.8).unwrap();
+    engine.snap();
+    let own = engine.render(200, 280).to_vec();
+    let mut buf = vec![0u8; 200 * 280 * 4];
+    assert!(engine.render_into(&mut buf, 200, 280));
+    assert_eq!(buf, own);
+}
+
+#[test]
+fn a_buffer_of_the_wrong_size_is_left_as_it_was() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let engine = AvatarEngine::new(&bundle, &selection(&common::combo("basic"))).unwrap();
+    for (len, w, h) in [(8 * 8 * 4 - 1, 8, 8), (8 * 8 * 4 + 4, 8, 8), (0, 0, 0), (16, 0, 4), (16, u32::MAX, u32::MAX)] {
+        let mut buf = vec![7u8; len];
+        assert!(!engine.render_into(&mut buf, w, h), "{len} {w}x{h}");
+        assert!(buf.iter().all(|&b| b == 7), "{len} {w}x{h}");
+    }
+}

@@ -69,5 +69,20 @@ impl AvatarEngine {
     /// The shown pose drawn: width x height RGBA (opaque). Copied out of the engine's buffer (UniFFI hands bytes over
     /// by copy).
     pub fn render(&self, width: u32, height: u32) -> Vec<u8> { self.engine().render(width, height).to_vec() }
+    /// The shown pose drawn straight into the app's own memory (no copy, nothing allocated): `length` bytes at
+    /// `address`, which must be width x height x 4, RGBA, opaque. False, the memory untouched, when the address is
+    /// null, the length does not fit the size, or the size is 0 or over the limit.
+    ///
+    /// The app answers for the memory: `length` writable bytes at `address`, alive and used by nothing else until
+    /// this returns. The engine cannot check that; a wrong address corrupts the app's memory.
+    pub fn render_into(&self, address: u64, length: u64, width: u32, height: u32) -> bool {
+        let Ok(length) = usize::try_from(length) else { return false };
+        if address == 0 || (width as u64) * (height as u64) * 4 != length as u64 {
+            return false;
+        }
+        // SAFETY: the caller's contract above; the length was checked against the size just now.
+        let buf = unsafe { std::slice::from_raw_parts_mut(address as usize as *mut u8, length) };
+        self.engine().render_into(buf, width, height)
+    }
     pub fn missing(&self) -> Vec<String> { self.engine().missing().to_vec() }
 }

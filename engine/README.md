@@ -29,7 +29,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 웹
 | 기준 그림과의 차이(가장 큰 것) | 0.126% 픽셀 (gloves, fold_left). 기준은 0.3% |
 | 웹(wasm)과 맥의 그림 차이 | 0 (같음) |
 | 맥 release 프레임당 | 약 1.0 ms |
-| iOS 시뮬레이터 프레임당 | 약 4 ms (iPhone 15 Pro, iOS 17.5 시뮬레이터) |
+| iOS 시뮬레이터 프레임당 | `renderInto` 약 0.7 ms, 복사해서 받는 `render` 약 3.7 ms (iPhone 15 Pro, iOS 17.5 시뮬레이터, 60장 평균) |
 | wasm 크기 | 764 KB (`engine/web/pkg/avatar_web_bg.wasm`) |
 | Android `libavatar_ffi.so` | arm64 1.7 MB (APK 안 압축 1.16 MB), armv7 1.4 MB, x86_64 2.0 MB. 디버그 APK 5.9 MB |
 | 아이폰 / Android 기기 / 브라우저 | 예제 앱에서 사용자가 잰다 |
@@ -48,6 +48,16 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 웹
 
 묶음에 파일이 없는 아이템은 묶음을 실패시키지 않는다. 엔진이 나머지를 그리고 그 아이템을 `missing()`에 올린다. 앱이 아이템을 하나씩 내려받는 쓰임을 위한 것이다. 형식이 깨진 묶음(JSON 오류, 표 길이 불일치, 관절·`slots` 누락, 뼈 부모 순환)은 패닉이 아니라 `EngineError::Format`으로 돌려준다.
 
+## 모바일에서 프레임 받기
+매 프레임 그릴 때는 `renderInto(address, length, width, height)`를 쓴다. 앱이 한 번 잡아 둔 메모리에 엔진이 바로 그린다. 복사가 없고 프레임마다 새로 잡는 메모리도 없다.
+
+- `address`는 버퍼의 주소, `length`는 바이트 수로 `width × height × 4`와 같아야 한다. RGBA, 불투명.
+- 주소가 0이거나, 길이가 크기와 맞지 않거나, 크기가 0 또는 한계를 넘으면 `false`를 돌려주고 메모리를 건드리지 않는다.
+- **메모리는 앱이 책임진다.** `length` 바이트를 쓸 수 있어야 하고, 호출이 끝날 때까지 살아 있어야 하며, 그동안 다른 곳에서 쓰면 안 된다. 엔진은 이를 확인할 수 없다. 주소가 틀리면 앱의 메모리가 깨진다.
+- iOS 예제: `UnsafeMutableRawPointer`로 한 번 잡고, 그 메모리 위의 `CGContext`에서 `makeImage()`로 화면에 올린다.
+- Android 예제: `ByteBuffer.allocateDirect`로 한 번 잡고 주소는 JNA의 `Native.getDirectBufferPointer`로 얻는다. 그린 뒤 `Bitmap.copyPixelsFromBuffer`로 한 번 복사한다. Bitmap 메모리에 바로 그리려면 NDK의 JNI 코드가 따로 필요해서 이 복사는 남겼다.
+
+`render(width, height)`는 그대로 있다. 프레임을 `Data` / `ByteArray`로 복사해서 돌려주므로(엔진 버퍼 → `Vec` → UniFFI `RustBuffer` → `Data` / `ByteArray`, 프레임당 약 1.6 MB) 한 장만 뽑을 때 쓴다. 매 프레임 부르면 Android 60 fps에서 초당 약 100 MB가 쓰레기로 쌓인다.
+
 ## 알려진 한계
-- 모바일 `render`는 프레임을 세 번 복사한다(엔진 버퍼 → `Vec` → UniFFI `RustBuffer` → Swift `Data` / Kotlin `ByteArray`). 545×763에서 프레임당 약 1.6 MB, Android 60 fps면 초당 약 100 MB가 쓰레기로 쌓인다. 지금은 API를 바꾸지 않는다. 다음 단계는 호출하는 쪽이 가진 버퍼에 그리는 `render_into`다.
-- 캔버스는 4096×4096 픽셀(RGBA 약 64 MB)까지만 그린다. 넘으면 빈 결과를 돌려준다. 모바일은 복사가 겹쳐 메모리를 몇 배로 쓴다.
+- 캔버스는 4096×4096 픽셀(RGBA 약 64 MB)까지만 그린다. 넘으면 그리지 않는다(`render`는 빈 결과, `renderInto`는 `false`).

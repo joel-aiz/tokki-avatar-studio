@@ -26,7 +26,15 @@ fn the_mobile_api_draws_a_pose() {
     engine.set_feeling("joy".into(), 0.8).unwrap();
     engine.set_arm(Side::Right, 40.0);
     engine.tick(0.5);
-    assert_eq!(engine.render(100, 140).len(), 100 * 140 * 4);
+    let copied = engine.render(100, 140);
+    assert_eq!(copied.len(), 100 * 140 * 4);
     assert!(engine.missing().is_empty());
     assert!(engine.set_channel("nope".into(), 1.0).is_err());
+    // drawn into the app's own memory, by its address: the same frame, no copy
+    let mut buf = vec![0u8; 100 * 140 * 4];
+    assert!(engine.render_into(buf.as_mut_ptr() as u64, buf.len() as u64, 100, 140));
+    assert_eq!(buf, copied);
+    assert!(!engine.render_into(0, buf.len() as u64, 100, 140)); // no buffer
+    assert!(!engine.render_into(buf.as_mut_ptr() as u64, buf.len() as u64 - 4, 100, 140)); // too short for the size
+    assert_eq!(buf, copied);
 }
