@@ -2,6 +2,7 @@ use crate::assemble::{assemble, Scene};
 use crate::bundle::{Bundle, Shared};
 use crate::body::{self, Breath};
 use crate::controls::{channels_of, controls, mix, Controls};
+use crate::face::rest_opacity;
 use crate::performance::Performance;
 use crate::pose::{clean_fore, clean_leg, ease, Pose};
 use crate::EngineError;
@@ -51,8 +52,16 @@ impl Playing {
             return own;
         }
         let k = if k > 0.0 { k } else { 0.0 }; // (a moment before the swap shows the old plan; NaN too)
-        let rest = |part: &str| if shared.face.visible_at_rest.iter().any(|p| p == part) { 100.0 } else { 0.0 };
+        let rest = |part: &str| rest_opacity(&shared.face, part) as f32;
         mix(&swap.old.controls_at(shared, motion_type, added, now), &own, k, &rest)
+    }
+
+    /// Drops the oldest plans blended from beyond `left` swaps deep (an app swapping again and again without a `seek`
+    /// must not build a chain of any length: it is shown, dropped and freed by recursion).
+    fn cap(&mut self, left: usize) {
+        if let Some(swap) = &mut self.swap {
+            if left == 0 { self.swap = None } else { swap.old.cap(left - 1) }
+        }
     }
 
     /// Lets go of the plans whose blend is over at `now` (nothing of them is kept).
@@ -64,6 +73,9 @@ impl Playing {
         }
     }
 }
+
+/// How many plans before the one playing are kept while swaps follow one another inside a blend.
+const MAX_DEPTH: usize = 4;
 
 const MAX_PIXELS: u64 = 4096 * 4096;
 
@@ -139,9 +151,12 @@ impl AvatarEngine {
             return self.play(performance);
         }
         let breath = self.prepared(&performance)?;
-        if let Some(old) = self.playing.take() {
+        if let Some(mut old) = self.playing.take() {
             let now = old.now;
-            self.playing = Some(Playing { plan: performance, breath, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend }) });
+            old.settle(now); // (blends over by the last moment sought are let go of first)
+            let mut new = Playing { plan: performance, breath, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend }) };
+            new.cap(MAX_DEPTH);
+            self.playing = Some(new);
         }
         Ok(())
     }

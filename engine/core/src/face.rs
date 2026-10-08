@@ -27,7 +27,7 @@ const EYES_ARCS_FLAT: f64 = 0.1; // :268, the eyes' height factor under the arcs
 const HELD_LIDS_MAX: f64 = 1.0; // :423 and :438, the lids' weights add up to this at most
 
 /// Python's rest_opacity.
-fn rest_opacity(face: &FaceData, part: &str) -> f64 {
+pub(crate) fn rest_opacity(face: &FaceData, part: &str) -> f64 {
     if face.visible_at_rest.iter().any(|p| p == part) { 100.0 } else { 0.0 }
 }
 

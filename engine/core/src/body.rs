@@ -251,7 +251,7 @@ pub fn controls_at(shared: &Shared, perf: &Performance, breath: &Breath, t: f64,
     }
     let mut c = crate::face::controls(&shared.face, &channels)?;
     let moves = moves_between(shared, perf, breath, t, motion_type)?;
-    let rest_opacity = |part: &str| if shared.face.visible_at_rest.iter().any(|p| p == part) { 100.0 } else { 0.0 };
+    let rest_opacity = |part: &str| crate::face::rest_opacity(&shared.face, part);
     for (bone, v) in &moves.bones {
         let b = c.bones.entry(bone.clone()).or_insert([0.0, 0.0, 0.0, 1.0, 1.0]);
         let now = b.map(f64::from);

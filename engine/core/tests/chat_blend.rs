@@ -1,7 +1,8 @@
 mod common;
 
 use avatar_engine::body::{controls_at, Breath};
-use avatar_engine::chat::{Chat, Who};
+use avatar_engine::chat::{Chat, Labels, Who};
+use avatar_engine::feeling::EmotionIn;
 use avatar_engine::performance::Performance;
 use avatar_engine::{AvatarEngine, Bundle, Controls};
 use std::collections::{BTreeMap, BTreeSet};
@@ -355,6 +356,237 @@ fn bad_blends_are_refused() {
     assert!(same(&engine.controls(), &plain.controls()));
     idle.play_blended(Arc::clone(&new), 0.5).unwrap();
     assert!(idle.playing() && same(&idle.controls(), &plain.controls()));
-    let names: BTreeSet<_> = new.channel_names();
-    assert!(!names.is_empty());
+}
+
+/// A plan the bundle refuses: the plan with a gesture it has no clip of.
+fn refused(plan: &Performance) -> Arc<Performance> {
+    let mut json = plan.to_json();
+    json["gestures"].as_array_mut().unwrap().push(serde_json::json!({"start": 1.0, "name": "no-such-gesture", "size": 1.0}));
+    Arc::new(Performance::from_json(&serde_json::to_vec(&json).unwrap()).unwrap())
+}
+
+/// A plan refused in the middle of a blend leaves the blend as it was; the old plan is let go of when the blend is
+/// over; an old plan with an origin is read through its own origin while it is blended from.
+#[test]
+fn a_blend_survives_a_refused_plan_and_lets_go_of_the_old_plan() {
+    let bundle = bundle();
+    let shared = &bundle.shared;
+    let (old, new) = old_and_new(&bundle, 16.0);
+    let m = first_difference(&bundle, &old, &new, 16.0) - 0.05;
+    let run = |refuse: bool| {
+        let mut engine = new_engine(&bundle);
+        engine.play(Arc::clone(&old)).unwrap();
+        engine.seek(m);
+        engine.play_blended(Arc::clone(&new), BLEND).unwrap();
+        let mut frames = Vec::new();
+        for f in 0..20 {
+            engine.seek(m + f as f64 * DT);
+            if refuse && f == 5 {
+                assert!(engine.play_blended(refused(&new), BLEND).is_err());
+                assert!(engine.play(refused(&new)).is_err());
+            }
+            frames.push(engine.controls());
+        }
+        (engine, frames)
+    };
+    let (_, plain) = run(false);
+    let (engine, with_refusal) = run(true);
+    assert!(plain.iter().zip(&with_refusal).all(|(a, b)| same(a, b)), "the blend went on as if nothing was asked");
+    assert!(engine.playing());
+    // the old plan is held while the blend runs and not after it
+    let mut engine = new_engine(&bundle);
+    let old = Arc::new((*old).clone());
+    engine.play(Arc::clone(&old)).unwrap();
+    engine.seek(m);
+    engine.play_blended(Arc::clone(&new), BLEND).unwrap();
+    assert_eq!(Arc::strong_count(&old), 2);
+    engine.seek(m + 0.1);
+    assert_eq!(Arc::strong_count(&old), 2);
+    engine.seek(m + BLEND + 0.01);
+    assert_eq!(Arc::strong_count(&old), 1, "the old plan is let go of");
+
+    // an old plan with an origin: its own origin is what it is read through while it is blended from
+    let texts = ["와 진짜 오랜만이야! 잘 지냈어?", "응 잘 지냈지. 너는?", "나 오늘 너무 슬펐어.", "괜찮아? 무슨 일이야."];
+    let mut chat = Chat::new(&bundle);
+    let (mut folded, mut last) = (None, chat.plans(0.0).unwrap().0);
+    for k in 0..31usize {
+        let at = 30.0 * k as f64 + 1.0;
+        chat.say(if k % 2 == 0 { Who::Other } else { Who::Me }, texts[k % texts.len()], Some(at), None).unwrap();
+        let plan = chat.plans(at).unwrap().0;
+        if plan.origin() != last.origin() {
+            folded = Some((at, plan));
+            break;
+        }
+        last = plan;
+    }
+    let (at, folded) = folded.expect("a chat of 15 minutes is folded");
+    let (_, other) = old_and_new(&bundle, 16.0);
+    let breath = Breath::new(folded.body(), folded.duration(), shared.acting.fps);
+    let mut engine = new_engine(&bundle);
+    engine.play(Arc::clone(&folded)).unwrap();
+    engine.seek(at + 0.5);
+    engine.play_blended(other, BLEND).unwrap();
+    let want = controls_at(shared, &folded, &breath, at + 0.5 - folded.origin(), "human", &BTreeMap::new()).unwrap();
+    // (the swap frame has the keys only the new plan has too, at their rest values: the same numbers, not the same keys)
+    assert_eq!(change(shared, &engine.controls(), &want), [0.0; 5], "the swap frame is the old plan read through its origin");
+    engine.seek(at + 0.5 + 0.1);
+    let read_at_the_clock = controls_at(shared, &folded, &breath, at + 0.6, "human", &BTreeMap::new()).unwrap();
+    assert!(!same(&engine.controls(), &read_at_the_clock));
+}
+
+/// Swaps that follow one another with no `seek` between do not build a chain of any length: the oldest plans are let go
+/// of (and nothing overflows the stack when the engine drops).
+#[test]
+fn swaps_without_a_seek_between_do_not_pile_up() {
+    let bundle = bundle();
+    let (first, next) = old_and_new(&bundle, 16.0);
+    let first = Arc::new((*first).clone());
+    let mut engine = new_engine(&bundle);
+    engine.play(Arc::clone(&first)).unwrap();
+    engine.seek(16.0);
+    for _ in 0..10_000 {
+        engine.play_blended(Arc::clone(&next), BLEND).unwrap();
+    }
+    assert_eq!(Arc::strong_count(&first), 1, "the first plan is no longer held");
+    assert!(Arc::strong_count(&next) <= 8, "{} holds of one plan", Arc::strong_count(&next));
+    engine.seek(16.05);
+    let _ = engine.controls();
+    drop(engine);
+}
+
+// ---------------------------------------------------------------- a blend goes between the plans, in small steps
+/// A saying of the avatar `Me`'s at a moment, with a feeling.
+fn said_with(chat: &Chat, at: f64, text: &str, emotion: &str) -> Chat {
+    let mut chat = chat.clone();
+    let labels = Labels { emotion: Some(EmotionIn::Name(emotion.into())), intensity: Some(1.0), ..Default::default() };
+    chat.say(Who::Me, text, Some(at), Some(labels)).unwrap();
+    chat
+}
+
+/// Every number of a frame's controls by name.
+fn flat(c: &Controls) -> BTreeMap<String, f32> {
+    let mut out = BTreeMap::new();
+    for (bone, v) in &c.bones {
+        for (j, x) in v.iter().enumerate() {
+            out.insert(format!("bone {bone} {j}"), *x);
+        }
+    }
+    for (part, targets) in &c.morphs {
+        for (target, x) in targets {
+            out.insert(format!("morph {part} {target}"), *x);
+        }
+    }
+    for (part, x) in &c.opacity {
+        out.insert(format!("opacity {part}"), *x);
+    }
+    out
+}
+
+/// A control a frame lacks: its rest value.
+fn rest_of(shared: &avatar_engine::Shared, key: &str) -> f32 {
+    match key.split(' ').next() {
+        Some("bone") => NO_MOVE[key.rsplit(' ').next().unwrap().parse::<usize>().unwrap()],
+        Some("opacity") if shared.face.visible_at_rest.iter().any(|p| p == &key["opacity ".len()..]) => 100.0,
+        _ => 0.0,
+    }
+}
+
+/// The frames `from - 1/60` to `from + 12/60` read, with nothing done to the engine.
+fn read(engine: &mut AvatarEngine, from: f64) -> Vec<Controls> {
+    (-1..=12).map(|i| { engine.seek(from + i as f64 * DT); engine.controls() }).collect()
+}
+
+/// The frames of `read`, with `new` taken up blended at the frame `from` (the frame before is the old plan's).
+fn swap_to(engine: &mut AvatarEngine, new: &Arc<Performance>, from: f64) -> Vec<Controls> {
+    engine.seek(from - DT);
+    let mut frames = vec![engine.controls()];
+    engine.seek(from);
+    engine.play_blended(Arc::clone(new), BLEND).unwrap();
+    for i in 0..=12 {
+        engine.seek(from + i as f64 * DT);
+        frames.push(engine.controls());
+    }
+    frames
+}
+
+/// Over the frames of a swap (`old` and `new`: the two plans read alone, `got`: the swap), every control of every frame
+/// lies between the old plan's and the new plan's value at that frame; and no control steps from a frame to the next
+/// by more than what either plan steps by itself, plus the twelfth of how far apart the two plans are (the blend
+/// is a straight line over 12 frames). -> the greatest distance between the two plans at a frame of the swap.
+fn check_blend(shared: &avatar_engine::Shared, old: &[Controls], new: &[Controls], got: &[Controls], label: &str) -> f32 {
+    const EPS: f32 = 1e-3;
+    let (old, new, got): (Vec<_>, Vec<_>, Vec<_>) = (old.iter().map(flat).collect(), new.iter().map(flat).collect(), got.iter().map(flat).collect());
+    let keys: BTreeSet<&String> = old.iter().chain(&new).chain(&got).flat_map(|m| m.keys()).collect();
+    let mut apart = 0.0f32;
+    for key in keys {
+        let at = |frames: &Vec<BTreeMap<String, f32>>, i: usize| frames[i].get(key).copied().unwrap_or_else(|| rest_of(shared, key));
+        for i in 0..got.len() {
+            let (o, n, g) = (at(&old, i), at(&new, i), at(&got, i));
+            if i > 0 {
+                apart = apart.max((n - o).abs());
+            }
+            assert!(g >= o.min(n) - EPS && g <= o.max(n) + EPS, "{label}: {key} at frame {i} is {g}, outside {o}..{n}");
+            if i > 0 {
+                let (po, pn, pg) = (at(&old, i - 1), at(&new, i - 1), at(&got, i - 1));
+                let allowed = (o - po).abs().max((n - pn).abs()) + (n - o).abs().max((pn - po).abs()) / (BLEND / DT) as f32 + EPS;
+                assert!((g - pg).abs() <= allowed, "{label}: {key} steps {} at frame {i}; the plans step {} / {} and are {} apart", (g - pg).abs(), (o - po).abs(), (n - pn).abs(), (n - o).abs());
+            }
+        }
+    }
+    apart
+}
+
+/// Three plans of one chat that part (the avatars' feeling differs): what the chat was, and then a sad, a joyful
+/// and an angry saying of `Me`'s arriving at the same moment. -> the three plans of avatar `who`, the moment they part.
+fn parting_plans(bundle: &Bundle, who: usize) -> ([Arc<Performance>; 3], f64) {
+    let (_, chat, last_at) = chats(bundle).remove(0);
+    let rest = chat.lines().last().unwrap().end + 2.0;
+    assert!(rest > last_at);
+    let make = |text: &str, emotion: &str| {
+        let mut c = said_with(&chat, rest, text, emotion);
+        let plans = c.plans(rest).unwrap();
+        if who == 0 { plans.0 } else { plans.1 }
+    };
+    let plans = [make("너무 슬퍼서 눈물이 나.", "sad"), make("와 정말 신난다! 최고야!", "joy"), make("진짜 화가 나서 못 참겠어!", "angry")];
+    let parts = first_difference(bundle, &plans[0], &plans[1], rest);
+    (plans, parts)
+}
+
+/// A swap goes between the two plans in small steps: from a sad plan to a joyful one, at moments after they part
+/// (the two avatars differ visibly at the swap frame), in both avatars; and a second swap in the middle of the blend,
+/// to an angry plan. Every control of every frame is between the plans' and steps no more than they do, plus a twelfth
+/// of their distance.
+#[test]
+fn a_blend_goes_between_the_plans_in_small_steps() {
+    let bundle = bundle();
+    let shared = &bundle.shared;
+    let (mut far, mut far_again, mut cases) = (0.0f32, 0.0f32, 0);
+    for who in 0..2 {
+        let ([sad, joy, angry], parts) = parting_plans(&bundle, who);
+        for after in [0.3, 0.8, 1.5] {
+            let m = parts + after;
+            let alone = |plan: &Arc<Performance>, from: f64| { let mut e = new_engine(&bundle); e.play(Arc::clone(plan)).unwrap(); read(&mut e, from) };
+            let got = swap_to(&mut { let mut e = new_engine(&bundle); e.play(Arc::clone(&sad)).unwrap(); e }, &joy, m);
+            let apart = check_blend(shared, &alone(&sad, m), &alone(&joy, m), &got, &format!("avatar {who}, {after} s after they part"));
+            assert!(apart > 0.05, "the plans are {apart} apart at most over the swap: no swap is seen");
+            far = far.max(apart);
+            // a second swap, to the angry plan, six frames into the blend: from what is on screen
+            let m2 = m + 6.0 * DT;
+            let mut screen = new_engine(&bundle);
+            screen.play(Arc::clone(&sad)).unwrap();
+            screen.seek(m);
+            screen.play_blended(Arc::clone(&joy), BLEND).unwrap();
+            let mut twice = new_engine(&bundle);
+            twice.play(Arc::clone(&sad)).unwrap();
+            twice.seek(m);
+            twice.play_blended(Arc::clone(&joy), BLEND).unwrap();
+            let on_screen = read(&mut screen, m2);
+            let got = swap_to(&mut twice, &angry, m2);
+            let apart = check_blend(shared, &on_screen, &alone(&angry, m2), &got, &format!("avatar {who}, a second swap {after} s after they part"));
+            assert!(apart > 0.05, "the second plan is {apart} apart from the screen at most: no swap is seen");
+            far_again = far_again.max(apart);
+            cases += 1;
+        }
+    }
+    println!("{cases} swaps; the plans were up to {far:.3} apart over the first swap and {far_again:.3} over the second");
 }

@@ -15,7 +15,8 @@ const NO_MOVE: [f32; 5] = [0.0, 0.0, 0.0, 1.0, 1.0];
 
 /// Two frames mixed: `a` at 1 - k and `b` at k (k in 0..=1). A bone, shape, opacity or tint amount that only one of
 /// them has is mixed with its rest value (a bone with no move, a shape at 0, an opacity as `rest_opacity` says, a tint
-/// of amount 0). A tint's color name is `b`'s when it has the tint, else `a`'s; nothing that is not a number is mixed.
+/// of amount 0). A tint's color name is `b`'s when it has the tint, else `a`'s. Layers switched on or off between the
+/// two plans (their opacity) are faded across the blend, not switched at its first frame: a switch would pop.
 pub fn mix(a: &Controls, b: &Controls, k: f64, rest_opacity: &dyn Fn(&str) -> f32) -> Controls {
     let k = k as f32;
     let lerp = |x: f32, y: f32| x + (y - x) * k;
