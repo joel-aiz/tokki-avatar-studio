@@ -408,7 +408,7 @@ pub fn recipe(rules: &Rules, face: &str, act: &str) -> Result<RecipeParts, Engin
     Ok(parts)
 }
 
-/// acting.py: matched (96). The recipe a sentence was matched to, for an app's labels.
+/// What acting.matched returns: the recipe a sentence was matched to, for an app's labels.
 #[derive(Debug, Clone)]
 pub struct Matched {
     pub face: String,
@@ -419,6 +419,7 @@ pub struct Matched {
     pub pair: bool,
 }
 
+/// acting.py: matched (96). The recipe of a face and an act with what it has of RECIPE_SHOWN.
 pub fn matched(rules: &Rules, face: &str, act: &str) -> Result<Matched, EngineError> {
     let parts = recipe(rules, face, act)?;
     let mut shown = RecipeParts::default();

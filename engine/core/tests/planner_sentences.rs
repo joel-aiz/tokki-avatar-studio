@@ -121,7 +121,7 @@ fn the_moods_the_short_acting_and_the_budget_are_the_actors() {
     let cases = common::planner("lines.json");
     let cases = cases.as_array().unwrap();
     let mut worst = Worst(0.0);
-    let (mut lines_seen, mut sentences_seen, mut cut, mut glances, mut both) = (0, 0, 0, 0, 0);
+    let (mut lines_seen, mut sentences_seen, mut cut, mut glances, mut both, mut alone) = (0, 0, 0, 0, 0, 0);
     let sides = ["me".to_string(), "other".to_string()];
     for (c, case) in cases.iter().enumerate() {
         let lines: Vec<LineIn> = serde_json::from_value(case["lines"].clone()).unwrap_or_else(|e| panic!("chat {c}: {e}"));
@@ -132,7 +132,15 @@ fn the_moods_the_short_acting_and_the_budget_are_the_actors() {
         // a chat both sides speak in: naming the two gives the same as finding them in the lines
         if sides.iter().all(|side| lines.iter().any(|line| &line.who == side)) && lines.iter().all(|line| sides.contains(&line.who)) {
             assert_eq!(with_moods(rules, &lines, Some(&sides)).unwrap(), moods, "chat {c}: the moods with the sides named");
+            let twice = ["me".to_string(), "me".to_string(), "other".to_string(), "me".to_string()];
+            assert_eq!(with_moods(rules, &lines, Some(&twice)).unwrap(), moods, "chat {c}: a side named twice hears once");
             both += 1;
+        } else if lines.len() > 1 && lines.iter().all(|line| sides.contains(&line.who)) {
+            // one side says it all: the other, named, hears it (a mood of its own), and the speaker's is the same
+            let named = with_moods(rules, &lines, Some(&sides)).unwrap();
+            assert!(named.iter().zip(&moods).all(|(a, b)| a.mood == b.mood && a.asked == b.asked), "chat {c}: the speaker's mood with the sides named");
+            assert_eq!((moods.last().map(|m| m.moods.len()), named.last().map(|m| m.moods.len())), (Some(1), Some(2)), "chat {c}: who has a mood");
+            alone += 1;
         }
         for (n, (line, before)) in lines.iter().zip(&moods).enumerate() {
             let label = format!("chat {c} line {n} {:?}", line.text);
@@ -185,7 +193,7 @@ fn the_moods_the_short_acting_and_the_budget_are_the_actors() {
             sentences_seen += fed.len();
         }
     }
-    assert!(cases.len() > 400 && cut > 50 && glances > 100 && both > 300);
+    assert!(cases.len() > 400 && cut > 50 && glances > 100 && both > 300 && alone > 20);
     println!(
         "lines.json: {} chats ({both} with the two sides named too), {lines_seen} lines, {sentences_seen} sentences, {cut} lines acted in short, {glances} passing feelings, the greatest difference {:e}",
         cases.len(), worst.0
