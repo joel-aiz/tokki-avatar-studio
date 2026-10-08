@@ -156,9 +156,15 @@ Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 그리고 대사에�
 - `pipeline/face_channels.py`, `acting.py`, `chat_classify.py`, `expressions.py`, 몸짓·기호·효과 모션(`motions.py`),
   `motion_types.py`, `joint_rules.py`, `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
   `engine/scripts/fixtures.sh` → `cd engine && cargo test`를 돌린다. `pytest`만으로는 엔진과 어긋난 것이 드러나지 않는다.
+  기준 파일을 다시 만들지 않고 `cargo test`만 돌리면 「기준이 소스보다 낡았다」는 시험이 바뀐 파일을 알려 주며 실패한다.
 - 값만 바꾼 것(표정 세기, 클립, 상수, 단어 목록, 레시피)은 다시 내보내면 끝난다. 로직을 바꾼 것은 시험이 알려 주는
   곳(샘플·프레임·부품·함수)을 Rust에서 같이 고친다. 허용 오차를 넓히거나 경우를 빼서 통과시키지 않는다.
+- 연기자가 읽는 상수를 `acting.py`에 새로 만들면 `tests/test_engine_bundle.py`가 내보내기에서 빠진 것을 알려 준다.
+  Rust의 `engine/core/src/rules.rs`에도 같은 이름으로 더한다. `catalog/recipes.json`에 새 키를 더하면 Rust 타입을 고치기
+  전에는 엔진이 묶음을 읽지 못한다.
 - `acting.py`의 정규식은 Rust에 같은 판정을 하는 함수로 옮겨져 있다. 정규식을 고치면 `cargo test`가 그 함수를 알려 주므로
   함수도 같이 고친다.
+- 메시지를 이어 붙이는 규칙(`engine/core/src/chat.rs`, `actor/live.rs`)은 파이썬에 없고 엔진에만 있다. 고치면
+  `engine/README.md`의 규칙 표도 고친다.
 - 엔진에서 보기에 괜찮은 작은 차이는 파이썬을 고치지 않고 `engine/README.md`의 「알려진 한계」에 적는다(든 아이템: 엔진은
   평소에 보이고 손 몸짓 동안만 숨긴다).
