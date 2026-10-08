@@ -25,7 +25,7 @@ import rig_package
 from catalog_model import Catalog
 
 ROOT = Path(__file__).resolve().parent.parent
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 COMBOS = ROOT / "catalog" / "check_combos.json"
 COMBO_IDS = ("basic", "coat", "gloves", "sleeveless")
 # the poses the reference renderer draws (the ones tests/test_viewer.py checks the prototype against the pipeline with)

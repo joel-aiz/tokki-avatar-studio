@@ -12,7 +12,7 @@ fn plan(sample: &str, who: &str) -> Performance {
 }
 
 fn acting() -> avatar_engine::ActingData {
-    Bundle::from_files(&common::bundle_files()).unwrap().shared.acting
+    Bundle::from_files(&common::bundle_files()).unwrap().shared.acting.clone()
 }
 
 #[test]

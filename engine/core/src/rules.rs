@@ -1,0 +1,732 @@
+//! The acting rules' data (shared.json "rules", written by engine_bundle.rules_data from pipeline/acting.py): every
+//! constant the actor's functions read, under its Python name (`#[serde(rename = "UPPER_NAME")]`) and the same name
+//! lowercased as the field. A dict whose order can decide a result (the first match wins, a tie goes to the first,
+//! the output is written in order) is an `Ordered`: the file's order is Python's. What is not data (the regexes
+//! KEYWORD_GUARDS, LAUGH_RUN, LINK, LOVE_END, NOT_AN_END, TAG and the function GESTURE_BONE...) is under "_notData" in the
+//! file and is written again in Rust by the function that uses it.
+use crate::bundle::{ActingData, FaceData, Ordered};
+use serde::de::Error as _;
+use serde::Deserialize;
+use std::collections::HashSet;
+
+/// A JSON object whose keys are one character each (PAUSE, SHIELD, the vowels' mouths), in file order.
+#[derive(Debug, Clone, Default)]
+pub struct CharMap<T>(pub Vec<(char, T)>);
+
+impl<T> CharMap<T> {
+    pub fn iter(&self) -> impl Iterator<Item = (char, &T)> { self.0.iter().map(|(k, v)| (*k, v)) }
+    pub fn get(&self, key: char) -> Option<&T> { self.0.iter().find(|(k, _)| *k == key).map(|(_, v)| v) }
+    pub fn len(&self) -> usize { self.0.len() }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for CharMap<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let mut out = Vec::new();
+        for (key, value) in Ordered::<T>::deserialize(d)?.0 {
+            let mut chars = key.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => out.push((c, value)),
+                _ => return Err(D::Error::custom(format!("the key {key:?} is not one character"))),
+            }
+        }
+        Ok(CharMap(out))
+    }
+}
+
+/// A JSON object whose keys are whole numbers (Python's int keys, which JSON writes as text: a code point for
+/// WIDE_ENDS and UNSHIELD, a level for EMOJI_LEVELS), in file order.
+#[derive(Debug, Clone, Default)]
+pub struct NumMap<T>(pub Vec<(u32, T)>);
+
+impl<T> NumMap<T> {
+    pub fn iter(&self) -> impl Iterator<Item = (u32, &T)> { self.0.iter().map(|(k, v)| (*k, v)) }
+    pub fn get(&self, key: u32) -> Option<&T> { self.0.iter().find(|(k, _)| *k == key).map(|(_, v)| v) }
+    /// The value of a character's code point.
+    pub fn get_char(&self, key: char) -> Option<&T> { self.get(key as u32) }
+    pub fn len(&self) -> usize { self.0.len() }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for NumMap<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let mut out = Vec::new();
+        for (key, value) in Ordered::<T>::deserialize(d)?.0 {
+            let n = key.parse::<u32>().map_err(|_| D::Error::custom(format!("the key {key:?} is not a whole number")))?;
+            out.push((n, value));
+        }
+        Ok(NumMap(out))
+    }
+}
+
+/// How a feeling moves the eyes and the head (acting.Behavior, a frozen dataclass; BEHAVIORS["neutral"] is the base).
+#[derive(Debug, Clone, Deserialize)]
+pub struct Behavior {
+    /// s between blinks (lo, hi)
+    pub blink_every: [f64; 2],
+    pub blink_len: f64,
+    /// s between the eyes' darts (lo, hi)
+    pub dart_every: [f64; 2],
+    pub dart_size: f64,
+    pub look_away: f64,
+    /// where the eyes keep to (x, y); None: the listener
+    pub look_to: Option<[f64; 2]>,
+    pub speed: f64,
+    pub mouth: f64,
+    pub pause: f64,
+    pub head: f64,
+    pub tremble: f64,
+    pub bob: f64,
+    pub breath: f64,
+    pub breath_depth: f64,
+    pub lean: f64,
+}
+
+/// ALIVE: a channel a held face drifts by.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(from = "(String, f64, bool)")]
+pub struct Alive {
+    pub channel: String,
+    pub amplitude: f64,
+    /// the drift only goes up from rest
+    pub only_up: bool,
+}
+
+impl From<(String, f64, bool)> for Alive {
+    fn from((channel, amplitude, only_up): (String, f64, bool)) -> Alive { Alive { channel, amplitude, only_up } }
+}
+
+/// A (face, act) pair: SPLIT's value, an emotion as the recipe book writes it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(from = "(String, String)")]
+pub struct FaceAct {
+    pub face: String,
+    pub act: String,
+}
+
+impl From<(String, String)> for FaceAct {
+    fn from((face, act): (String, String)) -> FaceAct { FaceAct { face, act } }
+}
+
+/// JOIN: the emotion a (face, act) pair is, the other way round of SPLIT.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(from = "((String, String), String)")]
+pub struct Join {
+    pub face: String,
+    pub act: String,
+    pub feeling: String,
+}
+
+impl From<((String, String), String)> for Join {
+    fn from(((face, act), feeling): ((String, String), String)) -> Join { Join { face, act, feeling } }
+}
+
+/// EMOJI: an emoji's face, act and level (1-3).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(from = "(String, String, u32)")]
+pub struct EmojiFeeling {
+    pub face: String,
+    pub act: String,
+    pub level: u32,
+}
+
+impl From<(String, String, u32)> for EmojiFeeling {
+    fn from((face, act, level): (String, String, u32)) -> EmojiFeeling { EmojiFeeling { face, act, level } }
+}
+
+/// A feeling mapped to a name and a share: LISTEN_AS (the feeling a listener takes it as, how much), GESTURE_FEELINGS
+/// (the gesture, the level it is made from), GESTURE_FACES (the feeling added to the body, how much), SETTLE_MOUTH
+/// (the mouth channel, how far).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(from = "(String, f64)")]
+pub struct Named {
+    pub name: String,
+    pub value: f64,
+}
+
+impl From<(String, f64)> for Named {
+    fn from((name, value): (String, f64)) -> Named { Named { name, value } }
+}
+
+/// MARK_CLIPS: the emotion motion a mark is cut from and the parts it shows.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(from = "(String, Vec<String>)")]
+pub struct MarkClip {
+    pub motion: String,
+    pub parts: Vec<String>,
+}
+
+impl From<(String, Vec<String>)> for MarkClip {
+    fn from((motion, parts): (String, Vec<String>)) -> MarkClip { MarkClip { motion, parts } }
+}
+
+/// QUESTION_FACES: how a kind of question is asked.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(from = "(Ordered<f64>, f64, f64, f64, f64, f64)")]
+pub struct QuestionFace {
+    /// the channels of the face and how far (in file order)
+    pub face: Ordered<f64>,
+    pub tilt: f64,
+    pub pitch: f64,
+    pub nod: f64,
+    pub eyes_y: f64,
+    pub lean: f64,
+}
+
+impl From<(Ordered<f64>, f64, f64, f64, f64, f64)> for QuestionFace {
+    fn from((face, tilt, pitch, nod, eyes_y, lean): (Ordered<f64>, f64, f64, f64, f64, f64)) -> QuestionFace {
+        QuestionFace { face, tilt, pitch, nod, eyes_y, lean }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RaspberryTimes {
+    pub out: f64,
+    pub wink: f64,
+    pub hold: f64,
+    pub open_before_in: f64,
+    #[serde(rename = "in")]
+    pub in_: f64,
+}
+
+/// What a recipe's `held` does while the sentence is said: [layer, channel, value, to a side at random].
+#[derive(Debug, Clone, Deserialize)]
+#[serde(from = "(String, String, f64, bool)")]
+pub struct HeldPart {
+    /// "head" or "accent"
+    pub layer: String,
+    pub channel: String,
+    pub value: f64,
+    /// to a side at random
+    pub sided: bool,
+}
+
+impl From<(String, String, f64, bool)> for HeldPart {
+    fn from((layer, channel, value, sided): (String, String, f64, bool)) -> HeldPart { HeldPart { layer, channel, value, sided } }
+}
+
+/// A recipe face's gaze: where the eyes go while it is felt (None: on the listener) and how much of the time they are
+/// away (None: the behavior's own look_away).
+#[derive(Debug, Clone, Deserialize)]
+pub struct RecipeGaze {
+    pub to: Option<[f64; 2]>,
+    pub away: Option<f64>,
+}
+
+/// The parts of a recipe's face, act or pair (catalog/recipes.json). A part that is absent is None: acting.recipe lays
+/// an act's present parts over the face's by key. Keys the engine does not know are an error.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecipeParts {
+    pub gaze: Option<RecipeGaze>,
+    pub bob: Option<bool>,
+    /// [[effect, the level it comes from]]
+    pub effects: Option<Vec<(String, f64)>>,
+    /// [gesture, the level it is made from]
+    pub gesture: Option<(String, f64)>,
+    pub glance: Option<f64>,
+    pub held: Option<Vec<HeldPart>>,
+    pub mark: Option<String>,
+    pub motion: Option<String>,
+    pub quiet: Option<bool>,
+    pub eye_contact: Option<bool>,
+    /// "bow"
+    pub head: Option<String>,
+    pub wink: Option<bool>,
+    /// the face's parts an act takes the place of (None: ACT_MUTES)
+    pub mutes: Option<Vec<String>>,
+    /// an act's name in Korean, for the studio
+    pub label: Option<String>,
+    /// false: not one the acting model says yet
+    pub model: Option<bool>,
+}
+
+/// RECIPES (catalog/recipes.json): what acting.recipe reads. "split" and "emoji" of the file are SPLIT and EMOJI.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Recipes {
+    pub faces: Ordered<RecipeParts>,
+    pub acts: Ordered<RecipeParts>,
+    #[serde(default)]
+    pub pairs: Ordered<RecipeParts>,
+    pub bitter_faces: Vec<String>,
+}
+
+/// A gesture's length in frames and the frames its motion's face is on (a gesture without a face has None).
+#[derive(Debug, Clone, Deserialize)]
+pub struct GestureInfo {
+    pub frames: u32,
+    #[serde(rename = "faceSpan")]
+    pub face_span: Option<[f64; 2]>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MarkInfo {
+    pub frames: u32,
+    pub fps: f64,
+}
+
+/// The rules the engine's planner runs on. The Python function that reads a constant is the reference for what it means.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Rules {
+    // ---- numbers
+    #[serde(rename = "FPS")] pub fps: u32,
+    #[serde(rename = "SYLLABLE")] pub syllable: f64,
+    #[serde(rename = "READ_SYLLABLE")] pub read_syllable: f64,
+    #[serde(rename = "LEAD")] pub lead: f64,
+    #[serde(rename = "EASE_IN")] pub ease_in: f64,
+    #[serde(rename = "START_REST")] pub start_rest: f64,
+    #[serde(rename = "END_REST")] pub end_rest: f64,
+    #[serde(rename = "SETTLE_AFTER")] pub settle_after: f64,
+    #[serde(rename = "SETTLE_OVER")] pub settle_over: f64,
+    #[serde(rename = "SETTLE_TO")] pub settle_to: f64,
+    #[serde(rename = "ACCENT_FROM")] pub accent_from: f64,
+    #[serde(rename = "AT_ONCE_PAUSE")] pub at_once_pause: f64,
+    #[serde(rename = "AT_ONCE_SAID")] pub at_once_said: f64,
+    #[serde(rename = "AT_ONCE_SPAN")] pub at_once_span: f64,
+    #[serde(rename = "BITTER_BOB")] pub bitter_bob: f64,
+    #[serde(rename = "COARTICULATE")] pub coarticulate: f64,
+    #[serde(rename = "EFFECT_AFTER")] pub effect_after: f64,
+    #[serde(rename = "EFFECT_EASE")] pub effect_ease: f64,
+    #[serde(rename = "EFFECT_JOIN")] pub effect_join: f64,
+    #[serde(rename = "EMOJI_HOLD")] pub emoji_hold: f64,
+    #[serde(rename = "GESTURE_LEAD")] pub gesture_lead: f64,
+    #[serde(rename = "GESTURE_REST")] pub gesture_rest: f64,
+    #[serde(rename = "GESTURE_SMALL_FROM")] pub gesture_small_from: f64,
+    #[serde(rename = "GESTURE_SMALL_SIZE")] pub gesture_small_size: f64,
+    #[serde(rename = "GIGGLE_OPEN")] pub giggle_open: f64,
+    #[serde(rename = "HOLD_FACE")] pub hold_face: f64,
+    #[serde(rename = "HOLD_MIN")] pub hold_min: f64,
+    #[serde(rename = "JOY_BOB")] pub joy_bob: f64,
+    #[serde(rename = "JOY_HOP")] pub joy_hop: f64,
+    #[serde(rename = "LAUGH_ATTACK")] pub laugh_attack: f64,
+    #[serde(rename = "LAUGH_BEAT")] pub laugh_beat: f64,
+    #[serde(rename = "LAUGH_BOUNCE_AT")] pub laugh_bounce_at: f64,
+    #[serde(rename = "LAUGH_OPEN")] pub laugh_open: f64,
+    #[serde(rename = "LAUGH_TOSS")] pub laugh_toss: f64,
+    #[serde(rename = "LAUGH_TOSS_AT")] pub laugh_toss_at: f64,
+    #[serde(rename = "LEVEL_FULL")] pub level_full: f64,
+    #[serde(rename = "LIPS_HOLD")] pub lips_hold: f64,
+    #[serde(rename = "MARK_FROM")] pub mark_from: f64,
+    #[serde(rename = "MARK_POINT_FROM")] pub mark_point_from: f64,
+    #[serde(rename = "MARK_REST")] pub mark_rest: f64,
+    #[serde(rename = "MAX_CHANGES")] pub max_changes: usize,
+    #[serde(rename = "MICRO_AT")] pub micro_at: f64,
+    #[serde(rename = "MOOD_HEARD")] pub mood_heard: f64,
+    #[serde(rename = "MOOD_KEEP")] pub mood_keep: f64,
+    #[serde(rename = "MOOD_MIN")] pub mood_min: f64,
+    #[serde(rename = "MOOD_RULED")] pub mood_ruled: f64,
+    #[serde(rename = "MOOD_SHARE")] pub mood_share: f64,
+    #[serde(rename = "MOOD_UNDER")] pub mood_under: f64,
+    #[serde(rename = "MOUTH_BEAT")] pub mouth_beat: f64,
+    #[serde(rename = "MOUTH_BEAT_MAX")] pub mouth_beat_max: f64,
+    #[serde(rename = "MOUTH_DIP")] pub mouth_dip: f64,
+    #[serde(rename = "MOUTH_PAUSE")] pub mouth_pause: f64,
+    #[serde(rename = "MOUTH_PEAK_MIN")] pub mouth_peak_min: f64,
+    #[serde(rename = "MOUTH_RISE")] pub mouth_rise: f64,
+    #[serde(rename = "MOUTH_SWING")] pub mouth_swing: f64,
+    #[serde(rename = "PLAIN_MAX")] pub plain_max: f64,
+    #[serde(rename = "QUESTION_FALL")] pub question_fall: f64,
+    #[serde(rename = "QUESTION_HOLD")] pub question_hold: f64,
+    #[serde(rename = "QUESTION_RISE")] pub question_rise: f64,
+    #[serde(rename = "QUIET_FROM")] pub quiet_from: f64,
+    #[serde(rename = "QUIET_HOLD")] pub quiet_hold: f64,
+    #[serde(rename = "QUIET_PAUSE")] pub quiet_pause: f64,
+    #[serde(rename = "QUIET_SLOW")] pub quiet_slow: f64,
+    #[serde(rename = "SHAKE_TIP")] pub shake_tip: f64,
+    #[serde(rename = "SPEAK_AWAY_FROM")] pub speak_away_from: f64,
+    #[serde(rename = "SPEAK_AWAY_MIN")] pub speak_away_min: f64,
+    #[serde(rename = "SPEAK_AWAY_SIZE")] pub speak_away_size: f64,
+    #[serde(rename = "SPEAK_BACK")] pub speak_back: f64,
+    #[serde(rename = "STREAM_LATENCY")] pub stream_latency: f64,
+    #[serde(rename = "STREAM_LOOK")] pub stream_look: f64,
+    #[serde(rename = "TAKE_FROM")] pub take_from: f64,
+    #[serde(rename = "VOICED")] pub voiced: f64,
+    #[serde(rename = "WHOLE_MAX")] pub whole_max: usize,
+    #[serde(rename = "WHOLE_MIN_P")] pub whole_min_p: f64,
+    #[serde(rename = "WINK_OPEN")] pub wink_open: f64,
+    #[serde(rename = "WINK_SHUT")] pub wink_shut: f64,
+    #[serde(rename = "WORD_STRESS")] pub word_stress: f64,
+    // ---- pairs and curves ((time, value) keys, times rising)
+    #[serde(rename = "ALIVE_PERIOD")] pub alive_period: [f64; 2],
+    #[serde(rename = "ASYM")] pub asym: [f64; 2],
+    #[serde(rename = "HOLD_LOOK")] pub hold_look: [f64; 2],
+    #[serde(rename = "INTONATION")] pub intonation: [f64; 2],
+    #[serde(rename = "LADDER_SPAN")] pub ladder_span: [f64; 2],
+    #[serde(rename = "MOOD_FACE")] pub mood_face: [f64; 2],
+    #[serde(rename = "BOW")] pub bow: Vec<[f64; 2]>,
+    #[serde(rename = "EMPHASIS_PEAK")] pub emphasis_peak: Vec<[f64; 2]>,
+    #[serde(rename = "GLANCE")] pub glance: Vec<[f64; 2]>,
+    #[serde(rename = "MICRO")] pub micro: Vec<[f64; 2]>,
+    #[serde(rename = "NOD")] pub nod: Vec<[f64; 2]>,
+    #[serde(rename = "SHAKE")] pub shake: Vec<[f64; 2]>,
+    #[serde(rename = "TAKE")] pub take: Vec<[f64; 2]>,
+    #[serde(rename = "RASPBERRY_TIMES")] pub raspberry_times: RaspberryTimes,
+    // ---- characters and texts
+    #[serde(rename = "KEPT_DOT")] pub kept_dot: char,
+    #[serde(rename = "LAUGH")] pub laugh: String,
+    #[serde(rename = "TAGS_ONLY")] pub tags_only: String,
+    /// the consonants said with the lips shut
+    #[serde(rename = "LIPS_SHUT")] pub lips_shut: Vec<char>,
+    #[serde(rename = "PAUSE")] pub pause: CharMap<f64>,
+    #[serde(rename = "SHIELD")] pub shield: CharMap<char>,
+    #[serde(rename = "UNSHIELD")] pub unshield: NumMap<char>,
+    #[serde(rename = "WIDE_ENDS")] pub wide_ends: NumMap<char>,
+    #[serde(rename = "VOWEL_MOUTH")] pub vowel_mouth: CharMap<Ordered<f64>>,
+    #[serde(rename = "LATIN_MOUTH")] pub latin_mouth: CharMap<Ordered<f64>>,
+    // ---- word lists
+    #[serde(rename = "ACT_MUTES")] pub act_mutes: Vec<String>,
+    #[serde(rename = "BOW_WORDS")] pub bow_words: Vec<String>,
+    #[serde(rename = "EMPHASIS")] pub emphasis: Vec<String>,
+    #[serde(rename = "EMPHASIS_ON")] pub emphasis_on: Vec<String>,
+    #[serde(rename = "GESTURE_SMALL")] pub gesture_small: Vec<String>,
+    #[serde(rename = "HEAD_TAGS")] pub head_tags: Vec<String>,
+    #[serde(rename = "INTENSIFIERS")] pub intensifiers: Vec<String>,
+    #[serde(rename = "LAUGHTER")] pub laughter: Vec<String>,
+    #[serde(rename = "MARK_AFTER")] pub mark_after: Vec<String>,
+    #[serde(rename = "MASKS")] pub masks: Vec<String>,
+    #[serde(rename = "MOUTH_CHANNELS")] pub mouth_channels: Vec<String>,
+    #[serde(rename = "NO_WORDS")] pub no_words: Vec<String>,
+    #[serde(rename = "PLAIN_FACES")] pub plain_faces: Vec<String>,
+    #[serde(rename = "RASPBERRY")] pub raspberry: Vec<String>,
+    #[serde(rename = "RECIPE_SHOWN")] pub recipe_shown: Vec<String>,
+    #[serde(rename = "TAKE_BEFORE")] pub take_before: Vec<String>,
+    #[serde(rename = "TURN_WORDS")] pub turn_words: Vec<String>,
+    #[serde(rename = "YES_WORDS")] pub yes_words: Vec<String>,
+    // ---- tables (in the file's order)
+    #[serde(rename = "ALIVE")] pub alive: Vec<Alive>,
+    #[serde(rename = "BEHAVIORS")] pub behaviors: Ordered<Behavior>,
+    /// [(smile channel, how far)]: a bitter smile's mouth
+    #[serde(rename = "BITTER_SMILE")] pub bitter_smile: Vec<(String, f64)>,
+    /// the pairs of feelings that are close (each pair in sorted order)
+    #[serde(rename = "CLOSE")] pub close: Vec<[String; 2]>,
+    #[serde(rename = "CUE_TAGS")] pub cue_tags: Ordered<String>,
+    #[serde(rename = "EMOJI")] pub emoji: Ordered<EmojiFeeling>,
+    #[serde(rename = "EMOJI_LEVELS")] pub emoji_levels: NumMap<f64>,
+    #[serde(rename = "GESTURE_AGREE")] pub gesture_agree: Ordered<Vec<String>>,
+    #[serde(rename = "GESTURE_FACES")] pub gesture_faces: Ordered<Named>,
+    #[serde(rename = "GESTURE_FEELINGS")] pub gesture_feelings: Ordered<Named>,
+    #[serde(rename = "GESTURE_HIDES")] pub gesture_hides: Ordered<Vec<String>>,
+    #[serde(rename = "GESTURE_TAGS")] pub gesture_tags: Ordered<String>,
+    #[serde(rename = "GESTURE_WORDS")] pub gesture_words: Ordered<Vec<String>>,
+    #[serde(rename = "JOIN")] pub join: Vec<Join>,
+    #[serde(rename = "KEYWORDS")] pub keywords: Ordered<Vec<String>>,
+    #[serde(rename = "LABELS")] pub labels: Ordered<String>,
+    #[serde(rename = "LADDER")] pub ladder: Ordered<String>,
+    #[serde(rename = "LISTEN_AS")] pub listen_as: Ordered<Named>,
+    #[serde(rename = "LOOKS")] pub looks: Ordered<[f64; 2]>,
+    #[serde(rename = "MARK_CLIPS")] pub mark_clips: Ordered<MarkClip>,
+    #[serde(rename = "MASKED")] pub masked: Ordered<String>,
+    #[serde(rename = "QUESTION_FACES")] pub question_faces: Ordered<QuestionFace>,
+    #[serde(rename = "QUESTION_FEELS")] pub question_feels: Ordered<String>,
+    #[serde(rename = "QUESTION_WORDS")] pub question_words: Ordered<Vec<String>>,
+    #[serde(rename = "REGION_LAG")] pub region_lag: Ordered<f64>,
+    #[serde(rename = "RECIPES")] pub recipes: Recipes,
+    #[serde(rename = "SETTLE_MOUTH")] pub settle_mouth: Ordered<Named>,
+    #[serde(rename = "SPLIT")] pub split: Ordered<FaceAct>,
+    #[serde(rename = "TAG_EMOTIONS")] pub tag_emotions: Ordered<String>,
+    // ---- what the exporter measured (engine_bundle.rules_data)
+    #[serde(rename = "gestureInfo")] pub gesture_info: Ordered<GestureInfo>,
+    #[serde(rename = "markInfo")] pub mark_info: Ordered<MarkInfo>,
+    /// the effects that hide parts of the face
+    #[serde(rename = "effectHides")] pub effect_hides: Vec<String>,
+    /// acting.LABELS' keys: the expressions a sentence can have
+    pub expressions: Vec<String>,
+}
+
+fn at_least(name: &str, v: f64, lo: f64) -> Result<(), String> {
+    if v >= lo { Ok(()) } else { Err(format!("rules.{name} is {v}, below {lo}")) }
+}
+
+fn above_zero(name: &str, v: f64) -> Result<(), String> {
+    if v > 0.0 { Ok(()) } else { Err(format!("rules.{name} must be above 0")) }
+}
+
+fn low_high(name: &str, r: &[f64; 2]) -> Result<(), String> {
+    if r[0] <= r[1] { Ok(()) } else { Err(format!("rules.{name} has its low {} above its high {}", r[0], r[1])) }
+}
+
+fn curve(name: &str, keys: &[[f64; 2]]) -> Result<(), String> {
+    if keys.is_empty() {
+        return Err(format!("rules.{name} has no keys"));
+    }
+    if keys.windows(2).any(|w| w[0][0] > w[1][0]) {
+        return Err(format!("rules.{name} has its times out of order"));
+    }
+    Ok(())
+}
+
+impl Rules {
+    /// The data must hold what the planner reads, so that no sentence can make it fail: numbers it divides by above 0,
+    /// intervals low <= high, curves in time order, and every feeling, gesture, mark, effect and channel it names
+    /// in the face and acting data. The messages name the key.
+    pub fn check(&self, face: &FaceData, acting: &ActingData) -> Result<(), String> {
+        let feelings: HashSet<&str> = face.expressions.keys().map(String::as_str).chain(["neutral"]).collect();
+        let feeling = |key: &str, name: &str| -> Result<(), String> {
+            if feelings.contains(name) { Ok(()) } else { Err(format!("rules.{key} names the feeling {name}, which the face data lacks")) }
+        };
+        let gesture = |key: &str, name: &str| -> Result<(), String> {
+            if acting.gestures.contains_key(name) { Ok(()) } else { Err(format!("rules.{key} names the gesture {name}, which the acting data lacks")) }
+        };
+        let mark = |key: &str, name: &str| -> Result<(), String> {
+            if acting.marks.contains_key(name) { Ok(()) } else { Err(format!("rules.{key} names the mark {name}, which the acting data lacks")) }
+        };
+        let channel = |key: &str, name: &str| -> Result<(), String> {
+            if face.channels.iter().any(|c| c.name == name) { Ok(()) } else { Err(format!("rules.{key} names the channel {name}, which the face data lacks")) }
+        };
+
+        // numbers: a time or a share is not negative, what is divided by is above 0
+        above_zero("FPS", self.fps as f64)?;
+        for (name, v) in [("SYLLABLE", self.syllable), ("READ_SYLLABLE", self.read_syllable), ("LEVEL_FULL", self.level_full),
+                          ("EFFECT_EASE", self.effect_ease)] {
+            above_zero(name, v)?;
+        }
+        for (name, v) in [("LEAD", self.lead), ("EASE_IN", self.ease_in), ("START_REST", self.start_rest), ("END_REST", self.end_rest),
+            ("SETTLE_AFTER", self.settle_after), ("SETTLE_OVER", self.settle_over), ("SETTLE_TO", self.settle_to),
+            ("ACCENT_FROM", self.accent_from), ("AT_ONCE_PAUSE", self.at_once_pause), ("AT_ONCE_SAID", self.at_once_said),
+            ("AT_ONCE_SPAN", self.at_once_span), ("BITTER_BOB", self.bitter_bob), ("COARTICULATE", self.coarticulate),
+            ("EFFECT_AFTER", self.effect_after), ("EFFECT_JOIN", self.effect_join), ("EMOJI_HOLD", self.emoji_hold),
+            ("GESTURE_LEAD", self.gesture_lead), ("GESTURE_REST", self.gesture_rest), ("GESTURE_SMALL_FROM", self.gesture_small_from),
+            ("GESTURE_SMALL_SIZE", self.gesture_small_size), ("GIGGLE_OPEN", self.giggle_open), ("HOLD_FACE", self.hold_face),
+            ("HOLD_MIN", self.hold_min), ("JOY_BOB", self.joy_bob), ("JOY_HOP", self.joy_hop), ("LAUGH_ATTACK", self.laugh_attack),
+            ("LAUGH_BEAT", self.laugh_beat), ("LAUGH_BOUNCE_AT", self.laugh_bounce_at), ("LAUGH_OPEN", self.laugh_open),
+            ("LAUGH_TOSS", self.laugh_toss), ("LAUGH_TOSS_AT", self.laugh_toss_at), ("LIPS_HOLD", self.lips_hold),
+            ("MARK_FROM", self.mark_from), ("MARK_POINT_FROM", self.mark_point_from), ("MARK_REST", self.mark_rest),
+            ("MICRO_AT", self.micro_at), ("MOOD_HEARD", self.mood_heard), ("MOOD_KEEP", self.mood_keep), ("MOOD_MIN", self.mood_min),
+            ("MOOD_RULED", self.mood_ruled), ("MOOD_SHARE", self.mood_share), ("MOOD_UNDER", self.mood_under),
+            ("MOUTH_BEAT", self.mouth_beat), ("MOUTH_BEAT_MAX", self.mouth_beat_max), ("MOUTH_DIP", self.mouth_dip),
+            ("MOUTH_PAUSE", self.mouth_pause), ("MOUTH_PEAK_MIN", self.mouth_peak_min), ("MOUTH_RISE", self.mouth_rise),
+            ("MOUTH_SWING", self.mouth_swing), ("PLAIN_MAX", self.plain_max), ("QUESTION_FALL", self.question_fall),
+            ("QUESTION_HOLD", self.question_hold), ("QUESTION_RISE", self.question_rise), ("QUIET_FROM", self.quiet_from),
+            ("QUIET_HOLD", self.quiet_hold), ("QUIET_PAUSE", self.quiet_pause), ("QUIET_SLOW", self.quiet_slow),
+            ("SHAKE_TIP", self.shake_tip), ("SPEAK_AWAY_FROM", self.speak_away_from), ("SPEAK_AWAY_MIN", self.speak_away_min),
+            ("SPEAK_AWAY_SIZE", self.speak_away_size), ("SPEAK_BACK", self.speak_back), ("STREAM_LATENCY", self.stream_latency),
+            ("STREAM_LOOK", self.stream_look), ("TAKE_FROM", self.take_from), ("VOICED", self.voiced),
+            ("WHOLE_MIN_P", self.whole_min_p), ("WINK_OPEN", self.wink_open), ("WINK_SHUT", self.wink_shut),
+            ("WORD_STRESS", self.word_stress), ("RASPBERRY_TIMES.out", self.raspberry_times.out),
+            ("RASPBERRY_TIMES.wink", self.raspberry_times.wink), ("RASPBERRY_TIMES.hold", self.raspberry_times.hold),
+            ("RASPBERRY_TIMES.open_before_in", self.raspberry_times.open_before_in), ("RASPBERRY_TIMES.in", self.raspberry_times.in_)] {
+            at_least(name, v, 0.0)?;
+        }
+        above_zero("ALIVE_PERIOD", self.alive_period[0])?;
+        for (name, r) in [("ALIVE_PERIOD", &self.alive_period), ("ASYM", &self.asym), ("LADDER_SPAN", &self.ladder_span),
+                          ("MOOD_FACE", &self.mood_face)] {
+            low_high(name, r)?;
+        }
+        for (name, keys) in [("BOW", &self.bow), ("EMPHASIS_PEAK", &self.emphasis_peak), ("GLANCE", &self.glance),
+                             ("MICRO", &self.micro), ("NOD", &self.nod), ("SHAKE", &self.shake), ("TAKE", &self.take)] {
+            curve(name, keys)?;
+        }
+
+        // the behaviors: a base to blend from, and no zero to divide by
+        if self.behaviors.get("neutral").is_none() {
+            return Err("rules.BEHAVIORS has no neutral".into());
+        }
+        for (name, b) in self.behaviors.iter() {
+            feeling("BEHAVIORS", name)?;
+            above_zero(&format!("BEHAVIORS.{name}.blink_every"), b.blink_every[0])?;
+            above_zero(&format!("BEHAVIORS.{name}.speed"), b.speed)?;
+            above_zero(&format!("BEHAVIORS.{name}.breath"), b.breath)?;
+            low_high(&format!("BEHAVIORS.{name}.blink_every"), &b.blink_every)?;
+            low_high(&format!("BEHAVIORS.{name}.dart_every"), &b.dart_every)?;
+            at_least(&format!("BEHAVIORS.{name}.dart_every"), b.dart_every[0], 0.0)?;
+        }
+
+        // the feelings, gestures, marks and effects the tables name
+        if self.split.get("neutral").is_none() {
+            return Err("rules.SPLIT has no neutral".into());
+        }
+        for (name, fa) in self.split.iter() {
+            feeling("SPLIT", name)?;
+            if self.recipes.faces.get(&fa.face).is_none() {
+                return Err(format!("rules.SPLIT gives {name} the face {}, which RECIPES lacks", fa.face));
+            }
+            if fa.act != "none" && self.recipes.acts.get(&fa.act).is_none() {
+                return Err(format!("rules.SPLIT gives {name} the act {}, which RECIPES lacks", fa.act));
+            }
+        }
+        for (name, e) in self.emoji.iter() {
+            if self.recipes.faces.get(&e.face).is_none() {
+                return Err(format!("rules.EMOJI gives {name} the face {}, which RECIPES lacks", e.face));
+            }
+            if !["none", "nod"].contains(&e.act.as_str()) && self.recipes.acts.get(&e.act).is_none() {
+                return Err(format!("rules.EMOJI gives {name} the act {}, which RECIPES lacks", e.act));
+            }
+            if self.emoji_levels.get(e.level).is_none() {
+                return Err(format!("rules.EMOJI gives {name} the level {}, which EMOJI_LEVELS lacks", e.level));
+            }
+        }
+        for j in &self.join {
+            feeling("JOIN", &j.feeling)?;
+        }
+        for (k, v) in self.ladder.iter() {
+            feeling("LADDER", k)?;
+            feeling("LADDER", v)?;
+        }
+        for pair in &self.close {
+            pair.iter().try_for_each(|f| feeling("CLOSE", f))?;
+        }
+        for (k, v) in self.listen_as.iter() {
+            feeling("LISTEN_AS", k)?;
+            feeling("LISTEN_AS", &v.name)?;
+        }
+        for (k, v) in self.masked.iter() {
+            feeling("MASKED", k)?;
+            feeling("MASKED", v)?;
+        }
+        for (k, v) in self.settle_mouth.iter() {
+            feeling("SETTLE_MOUTH", k)?;
+            channel("SETTLE_MOUTH", &v.name)?;
+        }
+        for (k, _) in self.keywords.iter() {
+            feeling("KEYWORDS", k)?;
+        }
+        for (_, v) in self.tag_emotions.iter() {
+            feeling("TAG_EMOTIONS", v)?;
+        }
+        for name in self.take_before.iter().chain(&self.plain_faces) {
+            feeling("TAKE_BEFORE/PLAIN_FACES", name)?;
+        }
+        for name in self.labels.iter().map(|(k, _)| k).chain(&self.expressions) {
+            feeling("LABELS", name)?;
+        }
+        for (g, fs) in self.gesture_agree.iter() {
+            gesture("GESTURE_AGREE", g)?;
+            fs.iter().try_for_each(|f| feeling("GESTURE_AGREE", f))?;
+        }
+        for (f, g) in self.gesture_feelings.iter() {
+            feeling("GESTURE_FEELINGS", f)?;
+            gesture("GESTURE_FEELINGS", &g.name)?;
+        }
+        for (g, f) in self.gesture_faces.iter() {
+            gesture("GESTURE_FACES", g)?;
+            feeling("GESTURE_FACES", &f.name)?;
+        }
+        for (g, _) in self.gesture_hides.iter().chain(self.gesture_words.iter()) {
+            gesture("GESTURE_HIDES/GESTURE_WORDS", g)?;
+        }
+        for (_, g) in self.gesture_tags.iter() {
+            gesture("GESTURE_TAGS", g)?;
+        }
+        for g in &self.gesture_small {
+            gesture("GESTURE_SMALL", g)?;
+        }
+        for (m, clip) in self.mark_clips.iter() {
+            mark("MARK_CLIPS", m)?;
+            gesture("MARK_CLIPS", &clip.motion)?;
+        }
+        for m in &self.mark_after {
+            mark("MARK_AFTER", m)?;
+        }
+        for e in &self.effect_hides {
+            if !acting.effects.contains_key(e) {
+                return Err(format!("rules.effectHides names the effect {e}, which the acting data lacks"));
+            }
+        }
+
+        // the questions: the four kinds the planner returns
+        for kind in ["curious", "plead", "challenge", "surprise"] {
+            if self.question_faces.get(kind).is_none() {
+                return Err(format!("rules.QUESTION_FACES has no {kind}"));
+            }
+        }
+        for (kind, q) in self.question_faces.iter() {
+            q.face.iter().try_for_each(|(ch, _)| channel(&format!("QUESTION_FACES.{kind}"), ch))?;
+        }
+        for kind in self.question_feels.iter().map(|(_, v)| v).chain(self.question_words.iter().map(|(k, _)| k)) {
+            if self.question_faces.get(kind).is_none() {
+                return Err(format!("rules.QUESTION_FEELS/QUESTION_WORDS names the kind {kind}, which QUESTION_FACES lacks"));
+            }
+        }
+        for (f, _) in self.question_feels.iter() {
+            feeling("QUESTION_FEELS", f)?;
+        }
+
+        // the mouth and the drifts name channels of the face
+        self.mouth_channels.iter().try_for_each(|c| channel("MOUTH_CHANNELS", c))?;
+        self.alive.iter().try_for_each(|a| channel("ALIVE", &a.channel))?;
+        self.bitter_smile.iter().try_for_each(|(c, _)| channel("BITTER_SMILE", c))?;
+        for (_, shape) in self.vowel_mouth.iter().chain(self.latin_mouth.iter()) {
+            shape.iter().try_for_each(|(c, _)| channel("VOWEL_MOUTH/LATIN_MOUTH", c))?;
+        }
+
+        // the recipes
+        self.recipes.bitter_faces.iter().try_for_each(|f| feeling("RECIPES.bitter_faces", f))?;
+        for (name, parts) in self.recipes.faces.iter() {
+            feeling("RECIPES.faces", name)?;
+            self.check_parts(&format!("RECIPES.faces.{name}"), parts, acting, &gesture, &mark, &channel)?;
+        }
+        for (name, parts) in self.recipes.acts.iter() {
+            self.check_parts(&format!("RECIPES.acts.{name}"), parts, acting, &gesture, &mark, &channel)?;
+        }
+        for (name, parts) in self.recipes.pairs.iter() {
+            match name.split_once(',') {
+                Some((f, a)) if self.recipes.faces.get(f).is_some() && self.recipes.acts.get(a).is_some() => {}
+                _ => return Err(format!("rules.RECIPES.pairs key {name} is not a face and an act of the recipes")),
+            }
+            self.check_parts(&format!("RECIPES.pairs.{name}"), parts, acting, &gesture, &mark, &channel)?;
+        }
+
+        // what the exporter measured is what the acting data holds
+        let same = |what: &str, mine: Vec<&String>, theirs: Vec<&String>| -> Result<(), String> {
+            let a: HashSet<&String> = mine.into_iter().collect();
+            let b: HashSet<&String> = theirs.into_iter().collect();
+            if a == b { Ok(()) } else { Err(format!("rules.{what} and the acting data do not have the same names")) }
+        };
+        same("gestureInfo", self.gesture_info.iter().map(|(k, _)| k).collect(), acting.gestures.keys().collect())?;
+        same("markInfo", self.mark_info.iter().map(|(k, _)| k).collect(), acting.marks.keys().collect())?;
+        for (name, g) in self.gesture_info.iter() {
+            above_zero(&format!("gestureInfo.{name}.frames"), g.frames as f64)?;
+            if let Some(span) = g.face_span {
+                if !(0.0 <= span[0] && span[0] <= span[1] && span[1] <= g.frames as f64) {
+                    return Err(format!("rules.gestureInfo.{name}.faceSpan is not inside its {} frames", g.frames));
+                }
+            }
+        }
+        for (name, m) in self.mark_info.iter() {
+            above_zero(&format!("markInfo.{name}.frames"), m.frames as f64)?;
+            above_zero(&format!("markInfo.{name}.fps"), m.fps)?;
+        }
+        Ok(())
+    }
+
+    fn check_parts(
+        &self,
+        what: &str,
+        parts: &RecipeParts,
+        acting: &ActingData,
+        gesture: &dyn Fn(&str, &str) -> Result<(), String>,
+        mark: &dyn Fn(&str, &str) -> Result<(), String>,
+        channel: &dyn Fn(&str, &str) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let key = what;
+        if let Some(g) = &parts.gesture {
+            gesture(&key, &g.0)?;
+        }
+        if let Some(m) = &parts.motion {
+            gesture(&key, m)?;
+        }
+        if let Some(m) = &parts.mark {
+            mark(&key, m)?;
+        }
+        for (e, _) in parts.effects.iter().flatten() {
+            if !acting.effects.contains_key(e) {
+                return Err(format!("rules.{key} names the effect {e}, which the acting data lacks"));
+            }
+        }
+        for h in parts.held.iter().flatten() {
+            channel(&key, &h.channel)?;
+            if !["head", "accent"].contains(&h.layer.as_str()) {
+                return Err(format!("rules.{key} holds the layer {}, which is not head or accent", h.layer));
+            }
+        }
+        for m in parts.mutes.iter().flatten() {
+            if !self.recipe_shown.contains(m) {
+                return Err(format!("rules.{key} mutes {m}, which is not a part of a recipe"));
+            }
+        }
+        if let Some(away) = parts.gaze.as_ref().and_then(|g| g.away) {
+            at_least(&format!("{key}.gaze.away"), away, 0.0)?;
+        }
+        Ok(())
+    }
+}

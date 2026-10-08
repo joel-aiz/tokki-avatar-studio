@@ -1,8 +1,10 @@
 use crate::EngineError;
+use crate::rules::Rules;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 fn one() -> f32 { 1.0 }
 fn butt() -> String { "butt".into() }
@@ -276,6 +278,8 @@ pub struct Shared {
     #[serde(rename = "heavySlots")]
     pub heavy_slots: Vec<String>,
     pub acting: ActingData,
+    /// the acting rules' data the planner runs on
+    pub rules: Rules,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -525,7 +529,8 @@ impl ActingData {
 pub struct Bundle {
     pub manifest: Manifest,
     pub catalog: serde_json::Value,
-    pub shared: Shared,
+    /// shared by the engines drawn from the bundle (they clone the Arc, not the data)
+    pub shared: Arc<Shared>,
     pub packs: HashMap<String, ItemPack>,
 }
 
@@ -556,6 +561,7 @@ fn check_bones(file: &str, bones: &HashMap<String, Bone>) -> Result<(), EngineEr
 fn check_shared(shared: &Shared) -> Result<(), EngineError> {
     shared.face.check().map_err(|m| format(format!("shared.json: {m}")))?;
     shared.acting.check().map_err(|m| format(format!("shared.json: {m}")))?;
+    shared.rules.check(&shared.face, &shared.acting).map_err(|m| format(format!("shared.json: {m}")))?;
     let j = &shared.joints;
     for (joint, map) in [("elbow", &j.elbow), ("hip", &j.hip), ("knee", &j.knee)] {
         for side in ["L", "R"] {
@@ -593,7 +599,7 @@ impl Bundle {
         }
         let shared: Shared = parse(files, "shared.json")?;
         check_shared(&shared)?;
-        Ok(Bundle { catalog, shared, manifest, packs })
+        Ok(Bundle { catalog, shared: Arc::new(shared), manifest, packs })
     }
 
     /// The pack of an item ("slot/item"), through the aliases (a face coloring drawn as its source).

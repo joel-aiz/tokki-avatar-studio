@@ -20,7 +20,7 @@ def bundle(tmp_path_factory):
 
 def test_the_bundle_has_a_file_per_item_and_the_shared_data(bundle):
     cat, out, manifest = bundle
-    assert manifest["formatVersion"] == engine_bundle.FORMAT_VERSION == 2
+    assert manifest["formatVersion"] == engine_bundle.FORMAT_VERSION == 3
     for key in ("base/-", "faceexpression/faceexpression001-01", "hair/hair001", "top/top003", "bottom/bottom001"):
         source = manifest["aliases"].get(key, key)
         entry = manifest["items"][source]

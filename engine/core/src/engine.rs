@@ -12,7 +12,7 @@ use std::sync::Arc;
 pub enum Side { Left, Right }
 
 pub struct AvatarEngine {
-    pub(crate) shared: Shared,
+    pub(crate) shared: Arc<Shared>,
     pub(crate) scene: Scene,
     target: Pose,
     pub(crate) pose: Pose,
@@ -33,9 +33,12 @@ const MAX_PIXELS: u64 = 4096 * 4096;
 
 impl AvatarEngine {
     pub fn new(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Result<AvatarEngine, EngineError> {
-        Ok(AvatarEngine { shared: bundle.shared.clone(), scene: assemble(bundle, selection), target: Pose::default(),
+        Ok(AvatarEngine { shared: Arc::clone(&bundle.shared), scene: assemble(bundle, selection), target: Pose::default(),
                           pose: Pose::default(), follow: 0.06, pixmap: None, playing: None })
     }
+
+    /// The bundle's shared data this engine reads (the Arc of the bundle it was made from).
+    pub fn shared(&self) -> &Arc<Shared> { &self.shared }
 
     /// The items of the selection the bundle lacks (drawn without them).
     pub fn missing(&self) -> &[String] { &self.scene.missing }
