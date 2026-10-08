@@ -14,9 +14,8 @@ targets:
       - path: ../../fixtures/out/bundle
         type: folder
         buildPhase: resources
-      # the sample chats' plans (index.json, <id>__me.json, <id>__other.json), the folder "performances"
-      - path: ../../fixtures/out/performances
-        type: folder
+      # the sample chats' texts (engine/scripts/fixtures.sh), the file "chat_samples.json"; the plans are made on the device
+      - path: ../../fixtures/out/planner/chat_samples.json
         buildPhase: resources
     dependencies:
       - package: AvatarEngine
