@@ -84,10 +84,14 @@ pub fn render(scene: &Scene, c: &Controls, pixmap: &mut PixmapMut) {
         } else {
             let weights = c.morphs.get(&s.name).or_else(|| s.follow.as_ref().and_then(|f| c.morphs.get(f)));
             if let (Some(delta), Some(weights)) = (&l.morph_delta, weights) {
+                // (the shapes in their names' order: a hash map gives them in another order every time it is made, and a
+                // point's sum would end on another last bit, a pixel at an edge on another level)
+                let mut weights: Vec<(&String, &f32)> = weights.iter().collect();
+                weights.sort_by(|a, b| a.0.cmp(b.0));
                 pts = Some(s.paths.iter().enumerate().map(|(pi, p)| p.subs.iter().enumerate().map(|(si, sub)| {
                     sub.pts.iter().enumerate().map(|(qi, q)| {
                         let mut out = *q;
-                        for (t, wv) in weights {
+                        for &(t, wv) in &weights {
                             if let Some(Some(d)) = delta.get(t).and_then(|dt| dt.get(pi)).and_then(|ds| ds.get(si)).map(|o| o.as_ref().and_then(|v| v.get(qi))) {
                                 for j in 0..6 {
                                     out[j] += wv * d[j];

@@ -334,7 +334,8 @@ pub struct PathSpec {
     pub subs: Vec<Sub>,
     /// a skinned path's weights, per sub: bone -> a weight per flat point (3 a control point: vertex, in, out)
     #[serde(default)]
-    pub weights: Option<Vec<HashMap<String, Vec<f32>>>>,
+    /// (by the bone's name, in the names' order: a point's sum over its bones is then the same every time)
+    pub weights: Option<Vec<BTreeMap<String, Vec<f32>>>>,
     /// the skin's color role (set at assembly)
     #[serde(skip)]
     pub role: Option<String>,

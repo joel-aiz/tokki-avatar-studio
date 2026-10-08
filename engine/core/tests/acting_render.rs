@@ -56,6 +56,36 @@ fn draw_the_picks(bundle: &Bundle, plan_of: &mut dyn FnMut(&str, &str) -> Arc<Pe
     assert!(worst < MAX_OFF, "worst {worst:.5} at {worst_at}");
 }
 
+/// A frame is the same bytes whatever was done in the process before it: a bundle loaded again and an engine made
+/// again draw a sample's picked moments exactly as the first did. (Sums that went over a hash map in its own order,
+/// the weights of a point's bones and of a layer's shapes, gave another last bit with every map made: now and then a
+/// pixel at an edge came out a few levels off.)
+#[test]
+fn a_frame_does_not_depend_on_what_was_done_before() {
+    let files = common::bundle_files();
+    let picks: serde_json::Value = serde_json::from_slice(&std::fs::read(common::out_dir().join("acting/picks.json")).unwrap()).unwrap();
+    let picks: Vec<&serde_json::Value> = picks.as_array().unwrap().iter().step_by(3).take(24).collect();
+    let draw = || {
+        let bundle = Bundle::from_files(&files).unwrap();
+        picks.iter().map(|pick| {
+            let (sample, who, combo, frame) = (pick["sample"].as_str().unwrap(), pick["who"].as_str().unwrap(), pick["combo"].as_str().unwrap(), pick["frame"].as_u64().unwrap());
+            let mut engine = AvatarEngine::new(&bundle, &selection(&common::combo(combo))).unwrap();
+            engine.play(Arc::new(Performance::from_json(&std::fs::read(common::out_dir().join(format!("performances/{sample}__{who}.json"))).unwrap()).unwrap())).unwrap();
+            engine.seek(frame as f64 / 30.0);
+            engine.render(545, 763).to_vec()
+        }).collect::<Vec<_>>()
+    };
+    let first = draw();
+    for round in 0..3 {
+        // (other maps made in between, as an app that has played something else has)
+        let _others: Vec<std::collections::HashMap<u32, u32>> = (0..17 * (round + 1)).map(|k| std::iter::once((k, k)).collect()).collect();
+        for (k, (a, b)) in first.iter().zip(draw()).enumerate() {
+            let differing = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+            assert!(differing == 0, "{}: {differing} bytes differ from the first drawing (round {round})", picks[k]);
+        }
+    }
+}
+
 #[test]
 fn every_picked_frame_draws_the_reference() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
