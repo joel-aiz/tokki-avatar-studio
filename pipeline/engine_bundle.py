@@ -681,7 +681,10 @@ def fixture_combos(catalog):
 # list of pairs [[key, value], ...]; numbers are Python's own, unrounded.
 PLANNER_SEED = 20261008  # (the corpus is picked with it)
 DIALOGUES = ROOT / "training" / "data" / "dialogues"
+DIALOGUES_RELABEL = ROOT / "training" / "data" / "dialogues_relabel"  # (the newer labels: a face and an act per sentence)
+DIALOGUES_LANG = ROOT / "training" / "data" / "dialogues_lang"
 SAMPLES_SET, CORPUS_SET = 32, 300
+V4_SET = (200, 100)  # (dialogues of dialogues_relabel, of dialogues_lang)
 RANDOM_SEEDS = (0, 1, 2, 3, 7, 42, 100, 255, 65535, 1000003, 2 ** 31 - 1, 2 ** 31, 2 ** 32 - 2, 2 ** 32 - 1, 2 ** 32,
                 2 ** 32 + 1, 2 ** 40 + 5, 2 ** 53 + 1, 2 ** 63, 2 ** 64 - 1)
 RANDOM_TEXTS = ("안녕", "0:me:안녕하세요", "1:other:응 잘 지냈지. 너는?", "와 진짜 오랜만이야! 잘 지냈어?", "hello", "ㅋㅋㅋㅋ", "",
@@ -784,7 +787,7 @@ def _dialogue_label(message):
             "reaction": message.get("reaction"), "rlv": message.get("rlv", 0)}
 
 
-def _convertible(dialogue):
+def _convertible(dialogue, rng=None):
     """The lines (who, text, beats, hidden, reaction) of a stored dialogue, or why it is skipped: an unknown feeling,
     cue, level, reaction, more beats than sentences, beats of a number that is not a sentence's."""
     import acting
@@ -809,32 +812,84 @@ def _convertible(dialogue):
     return lines, None
 
 
+def _v4_convertible(dialogue, rng=None):
+    """_convertible for the newer labels (a face and an act per sentence, "hold"): each message's beats are written in
+    v4 words and read back as the studio reads the model's answer (chat_classify.v4_text, v4_parse), then made the line's
+    fields by to_line_v2. `rng`: every beat is given an `fp` (how sure of its face) drawn from it over [0.2, 1.0]."""
+    import acting
+    import chat_classify as cc
+    first, lines = dialogue["messages"][0]["who"], []
+    for m in dialogue["messages"]:
+        count = max(1, len(acting.sentences_of(m["text"])))
+        if not m["beats"] or len(m["beats"]) > count:
+            return None, "more beats than sentences" if m["beats"] else "no beats"
+        hidden = m.get("hidden") or {}
+        label = cc.v4_parse(cc.v4_text({"beats": m["beats"], "hidden": hidden}), count)
+        if label is None or len(label["beats"]) != len(m["beats"]):
+            return None, "beats the studio does not read"
+        if (hidden.get("feel", "none") != "none") != (label["hidden"]["feel"] != "none"):
+            return None, "hidden feeling the studio does not read"
+        if label["hidden"]["feel"] not in ("none", *cc.FEELS) or label["hidden"]["n"] > len(m["beats"]):
+            return None, "unknown hidden feeling"
+        if rng is not None:
+            for b in label["beats"]:
+                b["fp"] = rng.uniform(0.2, 1.0)
+        lines.append(cc.to_line_v2({"who": "other" if m["who"] == first else "me", "text": m["text"]}, label))
+    return lines, None
+
+
+def _stored_chats(sources, prefix, convert=_convertible, unsure_every=0):
+    """([{"id", "chat"}], {why: how many skipped}) of the stored dialogues of `sources` ([(folder, count)]): `count` of
+    each folder's files picked with PLANNER_SEED, spread over the files (one of each file in turn). The messages'
+    labels are the lines' fields (`convert`), the first speaker "other", the id the dialogue's after `prefix`.
+    unsure_every: every that-many-th of the picked (the first among them) is converted again with a seeded `fp` on
+    each beat (`convert(dialogue, rng)`), and says so in its chat's "note": "fp"."""
+    import random
+    rng = random.Random(PLANNER_SEED)
+    skipped, picked = {}, []
+    for folder, count in sources:
+        per_file = []
+        for path in sorted(folder.glob("*.jsonl")):
+            ok = []
+            for text in path.read_text(encoding="utf-8").splitlines():
+                if not text.strip():
+                    continue
+                d = json.loads(text)
+                lines, why = convert(d)
+                if lines is None:
+                    skipped[why] = skipped.get(why, 0) + 1
+                else:
+                    ok.append((d, lines))
+            rng.shuffle(ok)
+            per_file.append(ok)
+        taken = 0
+        while taken < count and any(per_file):
+            for ok in per_file:
+                if ok and taken < count:
+                    picked.append(ok.pop())
+                    taken += 1
+    fp_rng = random.Random(PLANNER_SEED + 4)
+    out = []
+    for k, (d, lines) in enumerate(picked):
+        chat = {"lines": lines, "at_once": False}
+        if unsure_every and k % unsure_every == 0:
+            chat = {"lines": convert(d, fp_rng)[0], "at_once": False, "note": "fp"}
+        out.append({"id": f"{prefix}{d['id']}", "chat": chat})
+    return out, skipped
+
+
 def corpus_chats(count=CORPUS_SET):
     """([{"id", "chat"}] of `count` dialogues of training/data/dialogues picked with PLANNER_SEED, spread over the files
     (one of each file in turn), {why: how many skipped}): the messages' labels as the lines' fields, the first speaker
     "other"."""
-    import random
-    rng = random.Random(PLANNER_SEED)
-    skipped, per_file = {}, []
-    for path in sorted(DIALOGUES.glob("*.jsonl")):
-        ok = []
-        for text in path.read_text(encoding="utf-8").splitlines():
-            if not text.strip():
-                continue
-            d = json.loads(text)
-            lines, why = _convertible(d)
-            if lines is None:
-                skipped[why] = skipped.get(why, 0) + 1
-            else:
-                ok.append({"id": d["id"], "chat": {"lines": lines, "at_once": False}})
-        rng.shuffle(ok)
-        per_file.append(ok)
-    picked = []
-    while len(picked) < count and any(per_file):
-        for ok in per_file:
-            if ok and len(picked) < count:
-                picked.append(ok.pop())
-    return picked, skipped
+    return _stored_chats([(DIALOGUES, count)], "")
+
+
+def v4_chats(sizes=V4_SET):
+    """([{"id": "v4-<id>", "chat"}], {why: how many skipped}) of the dialogues labelled with a face and an act per
+    sentence: sizes[0] of training/data/dialogues_relabel, then sizes[1] of dialogues_lang, picked as corpus_chats
+    picks. Of all the picked every third (the first, fourth...) has an `fp` on each beat and "note": "fp"."""
+    return _stored_chats(list(zip((DIALOGUES_RELABEL, DIALOGUES_LANG), sizes)), "v4-", _v4_convertible, unsure_every=3)
 
 
 def _rules_chats():
@@ -911,11 +966,12 @@ def judged_chats():
     return [{"lines": lines(*beats), "at_once": once} for beats in (sure, even) for once in (True, False)]
 
 
-def planner_chat_sets(corpus=CORPUS_SET):
+def planner_chat_sets(corpus=CORPUS_SET, v4=V4_SET):
     """{set: [{"id", "chat"}]} of the chats the planner is compared on (no plans made): samples (the 16 sample chats x
-    shown at once or as said, 32), rules, corpus (`corpus` stored dialogues), edges and solo (the samples with every line
-    said by "me", 32). A chat is {"lines": [{who, text, emotion?, intensity?, beats?, hidden?, reaction?}],
-    "at_once": bool, "rate"?}."""
+    shown at once or as said, 32), rules, corpus (`corpus` stored dialogues), v4 (`v4` = (relabel, lang) stored
+    dialogues of the newer labels; every third has "note": "fp"), edges and solo (the samples with every line said by
+    "me", 32). A chat is {"lines": [{who, text, emotion?, intensity?, beats?, hidden?, reaction?}],
+    "at_once": bool, "rate"?, "note"?}."""
     samples, solo = [], []
     for sample in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"]:
         lines = [{k: v for k, v in m.items() if k in ("who", "text", "emotion", "intensity")} for m in sample["messages"]]
@@ -924,7 +980,8 @@ def planner_chat_sets(corpus=CORPUS_SET):
             samples.append({"id": f"sample-{sample['id']}-{tag}", "chat": {"lines": lines, "at_once": once}})
             solo.append({"id": f"solo-{sample['id']}-{tag}",
                          "chat": {"lines": [{**l, "who": "me"} for l in lines], "at_once": once}})
-    sets = {"samples": samples, "rules": _rules_chats(), "corpus": corpus_chats(corpus)[0], "edges": _edge_chats(), "solo": solo}
+    sets = {"samples": samples, "rules": _rules_chats(), "corpus": corpus_chats(corpus)[0], "v4": v4_chats(v4)[0],
+            "edges": _edge_chats(), "solo": solo}
     ids = [c["id"] for chats in sets.values() for c in chats]
     assert len(ids) == len(set(ids)), "chat ids repeat"
     return sets
@@ -1176,18 +1233,21 @@ def line_cases(chat):
     return entry
 
 
-def planner_fixtures(out, corpus=CORPUS_SET):
+def planner_fixtures(out, corpus=CORPUS_SET, v4=V4_SET):
     """The references of the Rust planner, written to out/planner: random.json, charclasses.json, numbers.json,
     texts.json, recipes.json, feelings.json, sentences.json, mouths.json, lines.json (the shapes are in random_cases,
     charclass_cases, number_cases, text_cases, recipe_cases, feeling_cases, sentence_cases, mouth_cases, line_cases),
     chat_samples.json (the sample
     chats' lines for the example apps) and chats/<id>.json ({"chat", "plans": {"me", "other"}}, a solo chat's only
-    "me") with chats/index.json ({set: [id]}). Returns {why: how many} of the dialogues left out of the corpus."""
+    "me") with chats/index.json ({set: [id]}). Returns {why: how many} of the dialogues left out of the corpus and the
+    v4 set (a reason of both: the sum)."""
     import time
     out = Path(out) / "planner"
     start = time.time()
-    sets = planner_chat_sets(corpus)
-    skipped = corpus_chats(corpus)[1]
+    sets = planner_chat_sets(corpus, v4)
+    skipped = dict(corpus_chats(corpus)[1])
+    for why, n in v4_chats(v4)[1].items():
+        skipped[why] = skipped.get(why, 0) + n
     chats = [c["chat"] for group in sets.values() for c in group]
     _write(out / "random.json", random_cases())
     _write(out / "charclasses.json", charclass_cases())

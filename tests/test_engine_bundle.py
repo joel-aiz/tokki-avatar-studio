@@ -341,17 +341,46 @@ def test_the_planner_chat_sets_have_the_sizes_the_rust_port_is_compared_on():
     assert {c["chat"]["lines"][0]["who"] for c in sets["corpus"]} == {"other"}
 
 
+def test_the_v4_set_holds_dialogues_labelled_with_a_face_and_an_act():
+    sets = engine_bundle.planner_chat_sets()
+    v4 = sets["v4"]
+    assert len(v4) == 300 and all(c["id"].startswith("v4-") for c in v4)
+    assert not {c["id"] for c in v4} & {c["id"] for c in sets["corpus"]}
+    assert {c["chat"]["lines"][0]["who"] for c in v4} == {"other"}
+    beats = [b for c in v4 for l in c["chat"]["lines"] for b in l["beats"] if b]
+    assert beats and all("face" in b and "act" in b for b in beats)
+    assert any(b.get("hold") is True for b in beats)  # (a feeling held in)
+    assert any(b.get("sure") is not None for b in beats)  # (a face the model was this sure of)
+    # every third carries an fp on its beats and says so; the others have none
+    noted = [c["id"] for c in v4 if c["chat"].get("note") == "fp"]
+    assert noted == [c["id"] for c in v4[::3]]
+    unsure = [b["sure"] for c in v4[::3] for l in c["chat"]["lines"] for b in l["beats"] if b and b.get("sure") is not None]
+    assert unsure and min(unsure) >= 0.2 and max(unsure) <= 1.0 and min(unsure) < 0.5 < max(unsure)
+    assert not any(b.get("sure") is not None for c in v4 if c["chat"].get("note") != "fp"
+                   for l in c["chat"]["lines"] for b in l["beats"] if b)
+
+
 @pytest.fixture(scope="module")
 def planner(tmp_path_factory):
     out = tmp_path_factory.mktemp("planner")
-    engine_bundle.planner_fixtures(out, corpus=5)
+    engine_bundle.planner_fixtures(out, corpus=5, v4=(4, 2))
     return out / "planner"
+
+
+def test_the_planner_writes_v4_chats_whose_lines_carry_a_face_and_an_act(planner):
+    index = json.loads((planner / "chats" / "index.json").read_text())
+    assert len(index["v4"]) == 6 and all(i.startswith("v4-") for i in index["v4"])
+    chats = [json.loads((planner / "chats" / f"{i}.json").read_text()) for i in index["v4"]]
+    beats = [b for c in chats for l in c["chat"]["lines"] for b in l["beats"] if b]
+    assert any("face" in b and "act" in b for b in beats)
+    assert any(b.get("sure") is not None for b in beats)
+    assert chats[0]["chat"]["note"] == "fp" and set(chats[0]["plans"]) == {"me", "other"}
 
 
 def test_the_planner_fixtures_are_written_with_their_shapes(planner):
     import acting
     index = json.loads((planner / "chats" / "index.json").read_text())
-    assert set(index) == {"samples", "rules", "corpus", "edges", "solo"} and len(index["corpus"]) == 5
+    assert set(index) == {"samples", "rules", "corpus", "v4", "edges", "solo"} and len(index["corpus"]) == 5
     assert len(index["samples"]) == 32 and len(index["solo"]) == 32
     for ids in index.values():
         assert all((planner / "chats" / f"{i}.json").exists() for i in ids)
@@ -397,7 +426,7 @@ def test_the_planner_fixtures_are_written_with_their_shapes(planner):
                           for a, b, p, pose, ss, se in acting.mouth_beats(syl)]
     lines = json.loads((planner / "lines.json").read_text())
     judged_chats = engine_bundle.judged_chats()  # (after the sets' chats: judged as the corpus is not, no plans made)
-    assert len(lines) == 5 + 32 + 32 + len(index["rules"]) + len(index["edges"]) + len(judged_chats) and all(
+    assert len(lines) == 5 + len(index["v4"]) + 32 + 32 + len(index["rules"]) + len(index["edges"]) + len(judged_chats) and all(
         len(e["moods"]) == len(e["budget"]) == len(e["at_once"]) == len(e["lines"]) for e in lines)
     assert [e["lines"] for e in lines[-len(judged_chats):]] == json.loads(json.dumps([c["lines"] for c in judged_chats]))
     cut = [a for e in lines[-len(judged_chats):] for a in e["at_once"] if len(a["out"]) < len(a["in"])]
@@ -463,7 +492,7 @@ def test_the_number_cases_are_pythons_own(planner):
 def test_a_chat_file_holds_the_chat_and_the_plans_the_actor_makes_again(planner):
     import acting
     index = json.loads((planner / "chats" / "index.json").read_text())
-    for set_name, solo in (("samples", False), ("solo", True), ("corpus", False), ("edges", False)):
+    for set_name, solo in (("samples", False), ("solo", True), ("corpus", False), ("v4", False), ("edges", False)):
         file = json.loads((planner / "chats" / f"{index[set_name][0]}.json").read_text())
         chat = file["chat"]
         if solo:
