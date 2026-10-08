@@ -384,12 +384,18 @@ def acting_data():
         "strip": _stripped_names(sorted(bones), sorted(opacity)), "limits": limits}
 
 
+def sample_chat(sample):
+    """The chat of a sample (catalog/chat_samples.json, or one of ours) as it is acted: {"lines": [{who, text, emotion?,
+    intensity?}]}, said as it comes (not shown at once), at the actor's own pace."""
+    found = next(s for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT, BOUNDARY_CHAT] if s["id"] == sample)
+    return {"lines": [{k: v for k, v in m.items() if k in ("who", "text", "emotion", "intensity")} for m in found["messages"]]}
+
+
 def sample_performances(sample):
     """{"me": Performance, "other": Performance} of a sample chat (catalog/chat_samples.json) as the studio acts a
     chat without the model (the actor's word rules): both as long as each other (acting.chat_motions)."""
     import acting
-    found = next(s for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT, BOUNDARY_CHAT] if s["id"] == sample)
-    chat = {"lines": [{k: v for k, v in m.items() if k in ("who", "text", "emotion", "intensity")} for m in found["messages"]]}
+    chat = sample_chat(sample)
     perfs = {who: acting.perform(acting.chat_script(chat, who)) for who in acting.CHAT_SIDES}
     until = max(p.duration for p in perfs.values())
     return {who: p if p.duration == until else acting.perform({**acting.chat_script(chat, who), "until": until})
@@ -500,6 +506,8 @@ def acting_fixtures(out, catalog=None):
             for t in types:
                 _write(out / "acting" / f"{sample}__{who}__{t}.frames.json", {"fps": 30, "frames": reference_frames(perf, t)})
     _write(out / "performances" / "index.json", index)
+    # (the chats the performances were made of, for the engine to plan them itself and draw the same moments)
+    _write(out / "acting" / "chats.json", {sample: sample_chat(sample) for sample in SAMPLES})
     acting_picks(out)
     _write(out / "curve_cases.json", curve_cases())
 
@@ -1002,6 +1010,7 @@ def judged_chats():
 
 
 SOLO_OF = 150  # (of the corpus and of the v4 set each: every second chat in the set's order, this many at most)
+SPAN_SETS = ("samples", "rules", "edges")  # (the sets whose lines' times as heard are written alone: spans.json)
 
 
 def _solo(entry):
@@ -1049,6 +1058,30 @@ def plan_chat(chat, solo=False):
     until = max(p.duration for p in perfs.values())
     return {who: performance_json(p if p.duration == until else acting.perform({**acting.chat_script(chat, who), "until": until}))
             for who, p in perfs.items()}
+
+
+def span_cases(chats):
+    """spans.json: every time the actor times a line as its speaker says it (acting.speak_span), while both avatars'
+    plans of the chats ([{"id", "chat"}]) are made: [{"chat": id, "me": the avatar listening, "line": the line's number
+    (its index in the chat's lines), "t": s it is timed from, "rate", "span": {"t0", "t1", "ends", "chars"} or None (a
+    line that says nothing)}], in the order the actor asks."""
+    import acting
+    out, real, now = [], acting.speak_span, {}
+
+    def recorded(line, t, line_no, rate=None):
+        span = real(line, t, line_no, rate)
+        out.append({"chat": now["id"], "me": now["me"], "line": line_no, "t": t, "rate": rate,
+                    "span": None if span is None else {k: span[k] for k in ("t0", "t1", "ends", "chars")}})
+        return span
+    acting.speak_span = recorded  # (perform looks it up in its module each time)
+    try:
+        for c in chats:
+            for who in acting.CHAT_SIDES:
+                now.update(id=c["id"], me=who)
+                acting.perform(acting.chat_script(c["chat"], who))
+    finally:
+        acting.speak_span = real
+    return out
 
 
 def random_cases():
@@ -1201,11 +1234,16 @@ def charclass_cases():
             "re_digit": runs(re.findall(r"\d", chars)), "lower": [[ord(c), c.lower()] for c in chars if c.lower() != c]}
 
 
+ROUND6_VALUES = (5e-7, 1.5e-6, 2.5e-6, 0.1234565, 1.0000005, 2.0000015, 3.4999995, 7.0000025, 12.3456785, 0.25, 1.0000004, 1.0000006,
+                 0.0, -0.0, -5e-7, -1.5e-6, -1e-9, 1e-9, 3599.9999995, 3999.9999995, 4000.0000005, 7200.0000005, 8589934592.5, 1e10, 1e15,
+                 1e16, 1e22, 1e100, 1e300, -1e300, 123456789.1234565, 0.9999995, 0.4999995, 0.0000015)
+
+
 def number_cases():
     """numbers.json: {"round": [[x, digits, round(x, digits)]], "sum": [[[x, ...], sum of them]], "float": [[text,
     float(text) or null where it raises]], "floatRefused": [texts Python reads that the engine refuses on purpose: not
-    finite, or digits that are not ASCII], "fixed": [[x, digits, f"{x:.{digits}f}"]]}: Python's own answers (a sum of
-    floats is compensated since 3.12)."""
+    finite, or digits that are not ASCII], "fixed": [[x, digits, f"{x:.{digits}f}"]], "round6": [[x, round(x, 6)]]}:
+    Python's own answers (a sum of floats is compensated since 3.12)."""
     import random
     rng = random.Random(PLANNER_SEED)
     values = list(ROUND_VALUES) + [rng.uniform(-2.0, 2.0) for _ in range(150)]
@@ -1223,9 +1261,14 @@ def number_cases():
     # (drawn after everything above, so the cases above stay as they were: times of sentence ends, some on a half)
     fixed = list(FIXED_VALUES) + [rng.uniform(0.0, 120.0) for _ in range(200)]
     fixed += [rng.randrange(0, 80000) / 8 / 100 for _ in range(100)]
+    # a curve's key times, rounded to a millionth (acting._monotone): the halves of a millionth, which go by the exact
+    # binary value, times around them, times of any size
+    sixths = list(ROUND6_VALUES) + [rng.randrange(0, 4000 * 2_000_000) / 2_000_000 for _ in range(300)]
+    sixths += [rng.uniform(-10.0, 4000.0) for _ in range(200)] + [rng.uniform(-1.0, 1.0) * 10 ** rng.randrange(-9, 16) for _ in range(100)]
     return {"round": [[x, n, round(x, n)] for x in values for n in ROUND_DIGITS], "sum": [[xs, sum(xs)] for xs in lists],
             "float": [[text, read(text)] for text in FLOAT_TEXTS], "floatRefused": list(FLOAT_REFUSED),
-            "fixed": [[x, n, f"{x:.{n}f}"] for x in fixed for n in (2, 0, 3)]}
+            "fixed": [[x, n, f"{x:.{n}f}"] for x in fixed for n in (2, 0, 3)],
+            "round6": [[x, round(x, 6)] for x in sixths]}
 
 
 def mouth_cases(sentence_entries):
@@ -1295,8 +1338,8 @@ def planner_fixtures(out, corpus=CORPUS_SET, v4=V4_SET):
     texts.json, recipes.json, feelings.json, sentences.json, mouths.json, lines.json (the shapes are in random_cases,
     charclass_cases, number_cases, text_cases, recipe_cases, feeling_cases, sentence_cases, mouth_cases, line_cases),
     chat_samples.json (the sample
-    chats' lines for the example apps) and chats/<id>.json ({"chat", "plans": {"me", "other"}}, a solo chat's only
-    "me") with chats/index.json ({set: [id]}). Returns {why: how many} of the dialogues left out of the corpus and the
+    chats' lines for the example apps), chats/<id>.json ({"chat", "plans": {"me", "other"}}, a solo chat's only
+    "me") with chats/index.json ({set: [id]}) and spans.json (span_cases of the SPAN_SETS' chats). Returns {why: how many} of the dialogues left out of the corpus and the
     v4 set (a reason of both: the sum)."""
     import time
     out = Path(out) / "planner"
@@ -1323,6 +1366,7 @@ def planner_fixtures(out, corpus=CORPUS_SET, v4=V4_SET):
         for c in group:
             _write(out / "chats" / f"{c['id']}.json", {"chat": c["chat"], "plans": plan_chat(c["chat"], solo=name == "solo")})
     _write(out / "chats" / "index.json", {name: [c["id"] for c in group] for name, group in sets.items()})
+    _write(out / "spans.json", span_cases([c for name in SPAN_SETS for c in sets[name]]))
     print(f"planner: {sum(len(g) for g in sets.values())} chats, {len(sentences)} sentence cases, "
           f"{sum(skipped.values())} dialogues skipped {skipped}, {time.time() - start:.0f}s")
     return skipped

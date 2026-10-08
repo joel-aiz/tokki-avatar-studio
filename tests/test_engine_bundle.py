@@ -239,6 +239,16 @@ def test_the_boundary_chat_has_a_clip_on_the_middle_of_two_frames_and_is_not_in_
     for who in ("me", "other"):
         assert (tmp_path / "performances" / f"boundary__{who}.json").exists()
         assert (tmp_path / "acting" / f"boundary__{who}__human.frames.json").exists()
+    # the chats the performances were made of are written too: the engine plans them itself
+    chats = json.loads((tmp_path / "acting" / "chats.json").read_text())
+    assert set(chats) == set(engine_bundle.SAMPLES) and chats["boundary"] == engine_bundle.sample_chat("boundary")
+    assert chats["effects"]["lines"][0] == {"who": "other", "text": "나 오늘 고백받았어. 안녕!", "emotion": "love", "intensity": 1.0}
+    for sample in ("greeting", "boundary"):  # (as acting.chat_motions makes both: the shorter planned again to the longer's length)
+        perfs = {w: acting.perform(acting.chat_script(chats[sample], w)) for w in acting.CHAT_SIDES}
+        until = max(p.duration for p in perfs.values())
+        for who, p in perfs.items():
+            p = p if p.duration == until else acting.perform({**acting.chat_script(chats[sample], who), "until": until})
+            assert json.loads(json.dumps(engine_bundle.performance_json(p))) == json.loads((tmp_path / "performances" / f"{sample}__{who}.json").read_text())
 
 
 def test_the_picked_frames_of_every_sample_are_within_its_length_and_cover_its_moments(tmp_path):
@@ -504,6 +514,30 @@ def test_the_number_cases_are_pythons_own(planner):
     assert len(numbers["fixed"]) > 300 and all(f"{x:.{n}f}" == text for x, n, text in numbers["fixed"])
     assert [0.125, 2, "0.12"] in numbers["fixed"] and [0.375, 2, "0.38"] in numbers["fixed"]
     assert [2.675, 2, "2.67"] in numbers["fixed"] and [1.005, 2, "1.00"] in numbers["fixed"]
+    # a curve's key time rounded to a millionth: a half goes by the exact binary value (5e-7 lies under it)
+    assert len(numbers["round6"]) > 500 and all(round(x, 6) == r for x, r in numbers["round6"])
+    assert [5e-7, 0.0] in numbers["round6"] and [1.5e-6, 2e-6] in numbers["round6"] and [1e300, 1e300] in numbers["round6"]
+
+
+def test_the_times_a_line_is_heard_over_are_written_as_the_actor_asks_for_them(planner):
+    import acting
+    spans = json.loads((planner / "spans.json").read_text())
+    index = json.loads((planner / "chats" / "index.json").read_text())
+    ids = [i for name in engine_bundle.SPAN_SETS for i in index[name]]
+    assert {s["chat"] for s in spans} <= set(ids) and {s["me"] for s in spans} == {"me", "other"}
+    assert any(s["span"] is None for s in spans) and any(s["rate"] for s in spans)
+    # one case made again: the line with what came before it (with_moods), as the listener's plan gives it
+    case = next(s for s in spans if s["chat"] == "sample-greeting-said" and s["me"] == "me")
+    chat = json.loads((planner / "chats" / "sample-greeting-said.json").read_text())["chat"]
+    line = acting.with_moods(chat["lines"], lambda l: l.get("who"))[case["line"]]
+    assert line["who"] == "other"
+    assert json.loads(json.dumps(acting.speak_span(line, case["t"], case["line"], case["rate"]))) | case["span"] == \
+        json.loads(json.dumps(acting.speak_span(line, case["t"], case["line"], case["rate"])))
+    assert set(case["span"]) == {"t0", "t1", "ends", "chars"} and case["span"]["t0"] == case["t"]
+    # every line heard in a chat has its case: the lines of the other, in order, for each avatar
+    heard = [k for k, l in enumerate(chat["lines"]) if l["who"] != "me"]
+    assert [s["line"] for s in spans if s["chat"] == "sample-greeting-said" and s["me"] == "me"] == heard
+    assert acting.speak_span is not None and acting.speak_span.__name__ == "speak_span"  # (put back after the recording)
 
 
 def test_a_chat_file_holds_the_chat_and_the_plans_the_actor_makes_again(planner):
