@@ -142,9 +142,9 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(lines.map { $0.mine }, [true, false])
         XCTAssertEqual(plans.me.lines().map { $0.mine }, [true, false])
         XCTAssertEqual(plans.other.lines().map { $0.mine }, [false, true])
-        XCTAssertNil(chat.said(seconds: lines[0].start - 0.5))
-        XCTAssertEqual(chat.said(seconds: lines[1].start + 0.01)?.line, 1)
-        XCTAssertGreaterThan(try XCTUnwrap(chat.said(seconds: lines[1].end - 0.01)).chars, 0)
+        XCTAssertNil(chat.said(now: lines[0].start - 0.5))
+        XCTAssertEqual(chat.said(now: lines[1].start + 0.01)?.line, 1)
+        XCTAssertGreaterThan(try XCTUnwrap(chat.said(now: lines[1].end - 0.01)).chars, 0)
 
         // a third message comes while the second is said: the new plan is blended in from what is on screen
         let before = frameOf(me)
@@ -179,6 +179,21 @@ final class RenderTests: XCTestCase {
         }
         XCTAssertEqual(chat.lines().count, 3)
         _ = try Chat(bundle: bundle, rate: 5, atOnce: false, seed: UInt64.max)
+
+        // ...and of which kind it is: what the app gave and the engine did not take is `Refused` (nothing changed, the
+        // app may show the message and go on), everything else `Engine`
+        func kind(_ body: () throws -> Void) -> String {
+            do { try body() } catch MobileError.Refused { return "refused" } catch MobileError.Engine { return "engine" } catch { return "another" }
+            return "none"
+        }
+        XCTAssertEqual(kind { _ = try chat.say(who: .me, text: String(repeating: "가", count: 2001), at: 7.0, labelsJson: nil) }, "refused")
+        XCTAssertEqual(kind { _ = try chat.say(who: .me, text: "안녕", at: Double.nan, labelsJson: nil) }, "refused")
+        XCTAssertEqual(kind { _ = try chat.say(who: .me, text: "안녕", at: 7.0, labelsJson: "{ broken") }, "refused")
+        XCTAssertEqual(kind { _ = try Chat(bundle: bundle, rate: 0) }, "refused")
+        XCTAssertEqual(kind { try me.playBlended(performance: next.me, blend: 10.5) }, "refused")
+        XCTAssertEqual(kind { _ = try Performance(json: Data("{ not a plan".utf8)) }, "engine")
+        XCTAssertEqual(kind { try me.setChannel(name: "no_such_channel", value: 1) }, "engine")
+        XCTAssertEqual(chat.lines().count, 3)
     }
 
     /// What a message costs on the phone: `say` and `plans` after each message of a sample chat, sent one by one.

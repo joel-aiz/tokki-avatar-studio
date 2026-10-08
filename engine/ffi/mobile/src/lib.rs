@@ -4,15 +4,26 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 uniffi::setup_scaffolding!();
 
+/// What a call throws: one of two kinds, each with the engine's message (which never repeats a user's words).
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
 pub enum MobileError {
+    /// What the app gave was not taken (a message too long, a time that is no time, labels that do not parse or name
+    /// what the bundle lacks, a blend out of range) and nothing changed: the app may show the message and go on.
+    #[error("{0}")]
+    Refused(String),
+    /// Everything else: a bundle or a plan that is broken or of another version, a name the avatar lacks.
     #[error("{0}")]
     Engine(String),
 }
 
 impl From<avatar_engine::EngineError> for MobileError {
-    fn from(e: avatar_engine::EngineError) -> Self { MobileError::Engine(e.to_string()) }
+    fn from(e: avatar_engine::EngineError) -> Self {
+        match e {
+            avatar_engine::EngineError::Input(_) => MobileError::Refused(e.to_string()),
+            _ => MobileError::Engine(e.to_string()),
+        }
+    }
 }
 
 #[derive(uniffi::Enum, Clone, Copy)]
@@ -103,14 +114,14 @@ impl Chat {
     #[uniffi::constructor(default(rate = None, at_once = true, seed = 0))]
     pub fn new(bundle: Arc<AvatarBundle>, rate: Option<f64>, at_once: bool, seed: u64) -> Result<Arc<Self>, MobileError> {
         if rate == Some(0.0) {
-            return Err(MobileError::Engine("a rate of 0 is no rate: leave it out for the actor's pace".into()));
+            return Err(MobileError::Refused("a rate of 0 is no rate: leave it out for the actor's pace".into()));
         }
         Ok(Arc::new(Chat { inner: Mutex::new(avatar_engine::chat::Chat::with(&bundle.inner, rate, at_once, seed)?) }))
     }
     /// A message is said. `at`: the app's clock when it came (nil: it follows the message before). `labelsJson`:
     /// `{"emotion"?, "intensity"?, "beats"?, "hidden"?, "reaction"?}` as a model judged it (nil: the word rules judge).
-    /// Returns the message's number. Throws (the chat as it was) for a text too long, an `at` that is no time or is
-    /// before the message before, labels that do not parse or name what the bundle lacks.
+    /// Returns the message's number. Throws `Refused` (the chat as it was) for a text too long, an `at` that is no time
+    /// or is before the message before, labels that do not parse or name what the bundle lacks.
     pub fn say(&self, who: Who, text: String, at: Option<f64>, labels_json: Option<String>) -> Result<u64, MobileError> {
         let labels = labels_json.as_deref().map(avatar_engine::line::labels_from_json).transpose()?;
         Ok(self.chat().say(who.into(), &text, at, labels)?)
@@ -126,9 +137,10 @@ impl Chat {
             .map(|l| SpokenLine { number: l.number, mine: l.who == avatar_engine::chat::Who::Me, text: l.text, start: l.start, end: l.end })
             .collect()
     }
-    /// The message said at `seconds` on the app's clock and how many of its characters are said; nil between messages.
-    pub fn said(&self, seconds: f64) -> Option<Said> {
-        self.chat().said(seconds).map(|(line, chars)| Said { line, chars })
+    /// The message said at `now` on the app's clock (as `plans(now:)` takes it) and how many of its characters are
+    /// said; nil between messages.
+    pub fn said(&self, now: f64) -> Option<Said> {
+        self.chat().said(now).map(|(line, chars)| Said { line, chars })
     }
 }
 
@@ -199,8 +211,8 @@ impl AvatarEngine {
         Ok(self.engine().play(performance.inner.clone())?)
     }
     /// Takes up a new plan at the moment last shown (`seek`), blended in from what is on screen over `blend` seconds.
-    /// An error (nothing changes) for a `blend` that is no number or is below 0 or when the avatar lacks something the
-    /// plan names; a `blend` of 0 or nothing playing: as `play`.
+    /// `Refused` (nothing changes) for a `blend` that is no number, below 0 or above 10 s; `Engine` (nothing changes)
+    /// when the avatar lacks something the plan names. A `blend` of 0 or nothing playing: as `play`.
     pub fn play_blended(&self, performance: Arc<Performance>, blend: f64) -> Result<(), MobileError> {
         Ok(self.engine().play_blended(performance.inner.clone(), blend)?)
     }

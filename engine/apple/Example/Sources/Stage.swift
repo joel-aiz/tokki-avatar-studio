@@ -258,7 +258,7 @@ final class Stage: ObservableObject {
 
     private func updateBubble() {
         var speaker = "", said = ""
-        if let chat, let now = chat.said(seconds: time), let message = texts[now.line] {
+        if let chat, let now = chat.said(now: time), let message = texts[now.line] {
             speaker = message.mine ? "나" : "상대"
             // the engine counts characters as Unicode scalars (as Python does); with "all at once" the whole text shows
             said = atOnce ? message.text : String(String.UnicodeScalarView(message.text.unicodeScalars.prefix(Int(now.chars))))

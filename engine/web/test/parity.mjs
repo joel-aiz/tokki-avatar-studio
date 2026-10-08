@@ -130,8 +130,14 @@ for (const entry of planned.chats) {
 console.log(`plans checked ${plansChecked} (${planned.chats.length} chats); numbers compared ${count.numbers}; differing at all ${count.differing}; largest difference ${count.largest}${count.largest ? ' at ' + count.largestAt : ''}`);
 // the chat's own API: numbers, lines, said, refusals that do not echo the text, a blended swap
 {
-  const refuse = (what, run, secret) => {
-    try { run(); } catch (e) { if (secret && String(e.message ?? e).includes(secret)) { console.error(`${what}: the error repeats what was written`); process.exit(1); } return; }
+  // (what is thrown is an Error named by its kind: "Refused" for what the page gave and the engine did not take,
+  // "EngineError" for everything else)
+  const refuse = (what, run, secret, name = 'Refused') => {
+    try { run(); } catch (e) {
+      if (secret && String(e.message ?? e).includes(secret)) { console.error(`${what}: the error repeats what was written`); process.exit(1); }
+      if (!(e instanceof Error) || e.name !== name || !e.message) { console.error(`${what}: thrown ${e && e.name} (${e && e.message}), not an Error named ${name}`); process.exit(1); }
+      return;
+    }
     console.error(`${what} was not refused`); process.exit(1);
   };
   const secret = '비밀스러운말';
@@ -150,7 +156,17 @@ console.log(`plans checked ${plansChecked} (${planned.chats.length} chats); numb
   refuse('a rate of 0', () => Chat.with(bundle, 0, true, 1));
   for (const seed of [1.5, -1, 2 ** 53 + 2, NaN, Infinity]) refuse(`seed ${seed}`, () => Chat.with(bundle, undefined, true, seed));
   Chat.with(bundle, 5, false, 2 ** 53);
-  refuse('a plan taken twice', () => { const p = chat.plans(4.5); p.takeMe(); p.takeMe(); });
+  refuse('plans at a time that is none', () => chat.plans(NaN));
+  refuse('a plan taken twice', () => { const p = chat.plans(4.5); p.takeMe(); p.takeMe(); }, undefined, 'EngineError');
+  refuse('a plan that is no plan', () => new Performance(new TextEncoder().encode('{ not a plan')), undefined, 'EngineError');
+  {
+    const index = JSON.parse(fs.readFileSync(path.join(out, 'performances', 'index.json'), 'utf8'));
+    const avatar = new AvatarEngine(bundle, JSON.stringify(index.combos.me));
+    refuse('a channel the face has not', () => avatar.setChannel('no_such_channel', 1), undefined, 'EngineError');
+    avatar.play(chat.plans(4.5).takeMe());
+    for (const blend of [NaN, -1, 10.5]) refuse(`a blend of ${blend}`, () => avatar.playBlended(chat.plans(4.5).takeMe(), blend));
+    refuse('a selection that is not JSON', () => new AvatarEngine(bundle, '{ broken'), undefined, 'EngineError');
+  }
   if (JSON.parse(chat.linesJson()).length !== 2) { console.error('a refused message changed the chat'); process.exit(1); }
   const combos = JSON.parse(fs.readFileSync(path.join(out, 'performances', 'index.json'), 'utf8')).combos;
   const engine = new AvatarEngine(bundle, JSON.stringify(combos.me));

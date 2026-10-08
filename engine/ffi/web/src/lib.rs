@@ -3,7 +3,33 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 
-fn err(e: impl std::fmt::Display) -> JsError { JsError::new(&e.to_string()) }
+#[wasm_bindgen]
+extern "C" {
+    /// JS's own Error, made here so that it can be given a name (a wasm-bindgen JsError carries a message only).
+    #[wasm_bindgen(js_name = Error)]
+    type Thrown;
+    #[wasm_bindgen(constructor, js_class = "Error")]
+    fn new(message: &str) -> Thrown;
+    #[wasm_bindgen(method, setter, js_class = "Error")]
+    fn set_name(this: &Thrown, name: &str);
+}
+
+/// What a call throws is an Error whose `name` is one of two, with the engine's message (which never repeats a user's
+/// words). "Refused": what the page gave was not taken (a message too long, a time that is no time, labels that do not
+/// parse or name what the bundle lacks, a blend out of range) and nothing changed: it may show the message and go on.
+/// "EngineError": everything else (a bundle or a plan that is broken or of another version, a name the avatar lacks).
+const REFUSED: &str = "Refused";
+const ENGINE: &str = "EngineError";
+
+fn thrown(name: &str, message: &str) -> JsValue {
+    let error = Thrown::new(message);
+    error.set_name(name);
+    error.into()
+}
+
+fn err(e: avatar_engine::EngineError) -> JsValue {
+    thrown(if matches!(e, avatar_engine::EngineError::Input(_)) { REFUSED } else { ENGINE }, &e.to_string())
+}
 
 #[wasm_bindgen]
 pub struct BundleBuilder { files: HashMap<String, Vec<u8>> }
@@ -17,7 +43,7 @@ impl BundleBuilder {
     pub fn new() -> BundleBuilder { BundleBuilder { files: HashMap::new() } }
     #[wasm_bindgen(js_name = addFile)]
     pub fn add_file(&mut self, name: String, bytes: Vec<u8>) { self.files.insert(name, bytes); }
-    pub fn build(&self) -> Result<Bundle, JsError> {
+    pub fn build(&self) -> Result<Bundle, JsValue> {
         Ok(Bundle { inner: avatar_engine::Bundle::from_files(&self.files).map_err(err)? })
     }
 }
@@ -30,7 +56,7 @@ pub struct Performance { inner: Arc<avatar_engine::performance::Performance> }
 impl Performance {
     /// Throws when the plan is broken.
     #[wasm_bindgen(constructor)]
-    pub fn new(bytes: &[u8]) -> Result<Performance, JsError> {
+    pub fn new(bytes: &[u8]) -> Result<Performance, JsValue> {
         Ok(Performance { inner: Arc::new(avatar_engine::performance::Performance::from_json(bytes).map_err(err)?) })
     }
     #[wasm_bindgen(getter)]
@@ -63,10 +89,10 @@ pub struct ChatPlans { me: Option<Performance>, other: Option<Performance> }
 impl ChatPlans {
     /// My plan (once: a second call throws).
     #[wasm_bindgen(js_name = takeMe)]
-    pub fn take_me(&mut self) -> Result<Performance, JsError> { self.me.take().ok_or_else(|| err("my plan was taken")) }
+    pub fn take_me(&mut self) -> Result<Performance, JsValue> { self.me.take().ok_or_else(|| thrown(ENGINE, "my plan was taken")) }
     /// The other avatar's plan (once: a second call throws).
     #[wasm_bindgen(js_name = takeOther)]
-    pub fn take_other(&mut self) -> Result<Performance, JsError> { self.other.take().ok_or_else(|| err("the other plan was taken")) }
+    pub fn take_other(&mut self) -> Result<Performance, JsValue> { self.other.take().ok_or_else(|| thrown(ENGINE, "the other plan was taken")) }
 }
 
 /// A live chat: messages come one by one (`say`), and after each both avatars' acting plans are made again (`plans`).
@@ -76,8 +102,8 @@ impl ChatPlans {
 pub struct Chat { inner: avatar_engine::chat::Chat }
 
 /// A seed given as a JS number: a whole number from 0 to 2^53.
-fn seed_of(seed: f64) -> Result<u64, JsError> {
-    if seed.is_finite() && seed.fract() == 0.0 && (0.0..=9_007_199_254_740_992.0).contains(&seed) { Ok(seed as u64) } else { Err(err("the seed is not a whole number from 0 to 2^53")) }
+fn seed_of(seed: f64) -> Result<u64, JsValue> {
+    if seed.is_finite() && seed.fract() == 0.0 && (0.0..=9_007_199_254_740_992.0).contains(&seed) { Ok(seed as u64) } else { Err(thrown(REFUSED, "the seed is not a whole number from 0 to 2^53")) }
 }
 
 #[wasm_bindgen]
@@ -88,23 +114,23 @@ impl Chat {
     /// A chat said at `rate` syllables a second (undefined: the actor's pace; 0 throws), its messages shown whole
     /// (`atOnce`) or as they are said, its eyes' rhythm drawn from `seed` (give each chat its own).
     #[wasm_bindgen(js_name = with)]
-    pub fn with_settings(bundle: &Bundle, rate: Option<f64>, at_once: bool, seed: f64) -> Result<Chat, JsError> {
+    pub fn with_settings(bundle: &Bundle, rate: Option<f64>, at_once: bool, seed: f64) -> Result<Chat, JsValue> {
         if rate == Some(0.0) {
-            return Err(err("a rate of 0 is no rate: leave it out for the actor's pace"));
+            return Err(thrown(REFUSED, "a rate of 0 is no rate: leave it out for the actor's pace"));
         }
         Ok(Chat { inner: avatar_engine::chat::Chat::with(&bundle.inner, rate, at_once, seed_of(seed)?).map_err(err)? })
     }
     /// A message is said. `at`: the app's clock when it came (undefined: it follows the message before). `labelsJson`:
     /// `{"emotion"?, "intensity"?, "beats"?, "hidden"?, "reaction"?}` as a model judged it (undefined: the word rules
-    /// judge). Returns the message's number. Throws (the chat as it was) for a text too long, an `at` that is no time or
-    /// is before the message before, labels that do not parse or name what the bundle lacks.
-    pub fn say(&mut self, mine: bool, text: &str, at: Option<f64>, labels_json: Option<String>) -> Result<f64, JsError> {
+    /// judge). Returns the message's number. Throws an Error named "Refused" (the chat as it was) for a text too long,
+    /// an `at` that is no time or is before the message before, labels that do not parse or name what the bundle lacks.
+    pub fn say(&mut self, mine: bool, text: &str, at: Option<f64>, labels_json: Option<String>) -> Result<f64, JsValue> {
         let labels = labels_json.as_deref().map(avatar_engine::line::labels_from_json).transpose().map_err(err)?;
         let who = if mine { avatar_engine::chat::Who::Me } else { avatar_engine::chat::Who::Other };
         self.inner.say(who, text, at, labels).map(|number| number as f64).map_err(err)
     }
     /// Both avatars' plans at `now` on the app's clock, lasting a minute past it.
-    pub fn plans(&mut self, now: f64) -> Result<ChatPlans, JsError> {
+    pub fn plans(&mut self, now: f64) -> Result<ChatPlans, JsValue> {
         let (me, other) = self.inner.plans(now).map_err(err)?;
         Ok(ChatPlans { me: Some(Performance { inner: me }), other: Some(Performance { inner: other }) })
     }
@@ -133,14 +159,14 @@ fn side(left: bool) -> avatar_engine::Side { if left { avatar_engine::Side::Left
 #[wasm_bindgen]
 impl AvatarEngine {
     #[wasm_bindgen(constructor)]
-    pub fn new(bundle: &Bundle, selection_json: &str) -> Result<AvatarEngine, JsError> {
-        let selection: BTreeMap<String, String> = serde_json::from_str(selection_json).map_err(err)?;
+    pub fn new(bundle: &Bundle, selection_json: &str) -> Result<AvatarEngine, JsValue> {
+        let selection: BTreeMap<String, String> = serde_json::from_str(selection_json).map_err(|e| thrown(ENGINE, &format!("the selection is not JSON of slot: item ({e})")))?;
         Ok(AvatarEngine { inner: avatar_engine::AvatarEngine::new(&bundle.inner, &selection).map_err(err)? })
     }
     #[wasm_bindgen(js_name = setChannel)]
-    pub fn set_channel(&mut self, name: &str, value: f32) -> Result<(), JsError> { self.inner.set_channel(name, value).map_err(err) }
+    pub fn set_channel(&mut self, name: &str, value: f32) -> Result<(), JsValue> { self.inner.set_channel(name, value).map_err(err) }
     #[wasm_bindgen(js_name = setFeeling)]
-    pub fn set_feeling(&mut self, name: &str, value: f32) -> Result<(), JsError> { self.inner.set_feeling(name, value).map_err(err) }
+    pub fn set_feeling(&mut self, name: &str, value: f32) -> Result<(), JsValue> { self.inner.set_feeling(name, value).map_err(err) }
     #[wasm_bindgen(js_name = setLook)]
     pub fn set_look(&mut self, x: f32, y: f32, head: f32) { self.inner.set_look(x, y, head) }
     #[wasm_bindgen(js_name = setArm)]
@@ -148,14 +174,14 @@ impl AvatarEngine {
     #[wasm_bindgen(js_name = setLeg)]
     pub fn set_leg(&mut self, left: bool, thigh: f32, shin: f32) { self.inner.set_leg(side(left), thigh, shin) }
     /// Plays a performance from its start; throws (nothing changes) when the avatar lacks something it names.
-    pub fn play(&mut self, performance: &Performance) -> Result<(), JsError> {
+    pub fn play(&mut self, performance: &Performance) -> Result<(), JsValue> {
         self.inner.play(performance.inner.clone()).map_err(err)
     }
     /// Takes up a new plan at the moment last shown (`seek`), blended in from what is on screen over `blend` seconds.
-    /// Throws (nothing changes) for a `blend` that is no number or is below 0, or when the avatar lacks something the
-    /// plan names; a `blend` of 0 or nothing playing: as `play`.
+    /// Throws "Refused" (nothing changes) for a `blend` that is no number, below 0 or above 10 s, and "EngineError"
+    /// (nothing changes) when the avatar lacks something the plan names; a `blend` of 0 or nothing playing: as `play`.
     #[wasm_bindgen(js_name = playBlended)]
-    pub fn play_blended(&mut self, performance: &Performance, blend: f64) -> Result<(), JsError> {
+    pub fn play_blended(&mut self, performance: &Performance, blend: f64) -> Result<(), JsValue> {
         self.inner.play_blended(performance.inner.clone(), blend).map_err(err)
     }
     /// Shows the moment `seconds` of the app's clock (the plan is read at `seconds` minus its origin).

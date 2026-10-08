@@ -185,8 +185,37 @@ fn a_chat_refuses_bad_input_without_echoing_it() {
     me.play_blended(plans.me.clone(), 0.0).unwrap();
     me.seek(2.0);
     let shown = frame(&me);
-    for blend in [f64::NAN, f64::INFINITY, -0.5] {
+    for blend in [f64::NAN, f64::INFINITY, -0.5, 10.5] {
         assert!(me.play_blended(plans.me.clone(), blend).is_err());
     }
     assert_eq!(frame(&me), shown);
+}
+
+/// An app tells two kinds of error apart. `Refused`: what it gave was not taken (a message too long, a time that is
+/// none, labels that do not parse, a blend out of range) and nothing changed; it may show the message and go on.
+/// `Engine`: everything else (a plan or a bundle that is broken, a name the avatar lacks).
+#[test]
+fn an_error_says_whether_the_input_was_refused_or_the_engine_failed() {
+    let (me, _, bundle) = engines();
+    let chat = Chat::new(bundle.clone(), None, true, 7).unwrap();
+    let refused = |e: MobileError| matches!(e, MobileError::Refused(_));
+    // refused: the chat's and the engine's own checks of what the app gives
+    assert!(refused(chat.say(Who::Me, "가".repeat(2001), Some(1.0), None).unwrap_err()), "a message too long");
+    assert!(refused(chat.say(Who::Me, "안녕".into(), Some(f64::NAN), None).unwrap_err()), "a time that is none");
+    assert!(refused(chat.say(Who::Me, "안녕".into(), Some(1.0), Some("{ broken".into())).unwrap_err()), "labels that are not JSON");
+    assert!(refused(chat.say(Who::Me, "안녕".into(), Some(1.0), Some(r#"{"emotion": "nothing"}"#.into())).unwrap_err()), "a feeling the rules lack");
+    assert!(refused(chat.plans(f64::NAN).err().unwrap()));
+    assert!(refused(Chat::new(bundle.clone(), Some(0.0), true, 0).err().unwrap()), "a rate of 0");
+    assert!(refused(Chat::new(bundle.clone(), Some(500.0), true, 0).err().unwrap()), "a rate no one speaks at");
+    chat.say(Who::Me, "안녕!".into(), Some(1.0), None).unwrap();
+    let plans = chat.plans(1.0).unwrap();
+    me.play(plans.me.clone()).unwrap();
+    assert!(refused(me.play_blended(plans.me.clone(), f64::NAN).unwrap_err()), "a blend that is no number");
+    assert_eq!(chat.lines().len(), 1, "nothing of the refused was taken");
+    // the engine's: a plan that is no plan, a bundle without its files, a name the face has not
+    let engine = |e: MobileError| matches!(e, MobileError::Engine(_));
+    assert!(engine(Performance::new(b"{ not a plan".to_vec()).err().unwrap()));
+    assert!(engine(AvatarBundle::new(Default::default()).err().unwrap()));
+    assert!(engine(me.set_channel("no_such_channel".into(), 1.0).unwrap_err()));
+    assert!(engine(me.set_feeling("no_such_feeling".into(), 1.0).unwrap_err()));
 }
