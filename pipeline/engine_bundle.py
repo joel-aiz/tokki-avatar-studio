@@ -930,6 +930,34 @@ def _rules_chats():
     add("reaction", say("other", "나 시험 떨어졌어.", reaction={"emotion": "worry", "intensity": 0.7}),
         say("me", "ㅋㅋ 헐 웃겨", reaction={"emotion": "laugh", "intensity": 1.0}))
     add("rate", say("other", "천천히 말하는 중이야. 정말로."), say("me", "빠르게 대답할게!"), rate=3.0)
+    # ...and the turns of the speaker's rules that no other chat takes (found by breaking each condition of the engine's
+    # port in turn and seeing no plan change): a face and an act given as the acting model gives them
+    model = lambda feel, level, face, act, **more: _beat(feel, level, face=face, act=act, sure=0.9, hold=False, **more)  # noqa: E731
+    # a quiet face turned to ("사실"), strong, but not the line's strongest: no quiet peak
+    add("quiet-not-the-peak", say("other", "오늘 회사에서 일이 좀 있었어. 사실 나 조금 속상하고 슬펐어. 그 사람 진짜 너무 화나서 참을 수가 없어!",
+                                  beats=[_beat("calm", 0.45), _beat("sad", 0.7), _beat("angry", 1.0)]), say("me", "그랬구나."))
+    # a quiet peak in a message shown at once and cut short: no pause before it
+    add("quiet-shown-at-once", say("other", "오늘 하루 종일 아무 일도 손에 잡히지 않았어. 계속 네 생각만 났거든. 근데 나 사실 너를 정말 많이 좋아해.",
+                                   beats=[_beat("calm", 0.4), _beat("calm", 0.45), _beat("love", 1.0)]), say("me", "나도."), at_once=True)
+    # a sentence cut short before its second syllable (the digits take the time): its first two are said
+    add("cut-before-two-syllables", say("me", "2025123123595900000000000000000000000000 진짜 너무 좋아! 그리고 오늘 저녁에는 꼭 같이 밥 먹으면서 "
+                                              "천천히 이야기하자. 알았지?"), say("other", "응."), at_once=True)
+    # a laugh cut off a message shown at once: the "^ ^" eyes of a laugh said, no bursts
+    add("laugh-cut-short", say("other", "어제 친구들이랑 놀이공원에 가서 하루 종일 정말 신나게 놀았는데 너무너무 재미있었어 하하하. 다음에 또 가자. "
+                                        "너도 같이 갈래?"), say("me", "좋아!"), at_once=True)
+    add("bow-tagged", say("me", "[꾸벅] 정말 감사합니다."), say("other", "아니에요."))  # (the tag bows: no second bow of the thanks)
+    add("bitter-faint", say("other", "망했다 ㅋㅋ", emotion="sad", intensity=0.3), say("me", "괜찮아?"))  # (too faint for the bitter smile)
+    add("bitter-thanks", say("me", "어쨌든 덕분이야 ㅋㅋ", beats=[model("sad", 0.9, "sad", "thank")]), say("other", "응."))  # (no gesture of the thanks)
+    add("bitter-tease", say("other", "놀리는 거 아니야 ㅋㅋ", beats=[model("sad", 0.9, "sad", "tease")]), say("me", "알아."))  # (no wink)
+    add("emphasis-neutral", say("me", "진짜 그래.", emotion="neutral", intensity=0.8), say("other", "응."))  # (no face to peak)
+    add("emphasis-tongue", say("other", "진짜 메롱!"), say("me", "뭐야."))  # (the tongue is out: nothing else moves)
+    # one gesture a line: the greeting waves, the congratulation some seconds later does not celebrate
+    add("one-gesture-a-line", say("me", "안녕! 요즘 어떻게 지냈는지 정말 궁금했는데 이렇게 다시 만나게 돼서 반갑다. 아 맞다, 생일 축하해!"), say("other", "고마워!"))
+    add("emoji-faces", say("other", "😄"), say("me", "🙏"), say("other", "😊"), say("me", "😊"))  # (a bob, a bow, a face held on)
+    add("ends-covered", say("other", "응."), say("me", "[비틀] 어지러워."))  # (the plan lasts till the spirals are off the eyes)
+    add("tags-only", say("me", "[태그만] 고마워!"), say("other", "[태그만] 진짜 너무 화나!"))  # (no motion whole, no gesture of the feeling)
+    # (a one dot leader typed, U+2024: the sentence is said with a "." there, which its line's text does not have)
+    add("typed-one-dot-leader", say("other", "3\U000020245 정도야. 그렇지?"), say("me", "응."))
     return chats
 
 
