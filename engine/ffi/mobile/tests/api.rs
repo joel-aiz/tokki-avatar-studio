@@ -284,18 +284,31 @@ fn the_labels_json_of_every_reference_answer_reads_back_as_the_labels_the_core_r
     let core = avatar_engine::Bundle::from_files(&files()).unwrap();
     let rules = &core.shared.rules;
     let (mut with, mut without, mut errors) = (0, 0, 0);
-    for case in answers() {
+    // answers whose outcome the binding changes: `read` did not hold the message back, but a category line is in it
+    let mut changed: Vec<(usize, String, bool)> = Vec::new();
+    for (k, case) in answers().into_iter().enumerate() {
         let (text, answer) = (case["text"].as_str().unwrap(), case["answer"].as_str().unwrap());
         let tokens = tokens_of(&case);
         let core_tokens: Option<Vec<avatar_engine::judge::Token>> =
             tokens.as_ref().map(|t| t.iter().map(|t| avatar_engine::judge::Token { piece: t.piece.clone(), logprob: t.logprob }).collect());
         let want = avatar_engine::judge::read(rules, text, answer, core_tokens.as_deref());
         let got = judge_read(bundle.clone(), text.into(), answer.into(), tokens);
-        let (Ok(want), Ok(got)) = (want, got) else {
-            // (the core errs, the binding must not: checked below by id)
+        let held = avatar_engine::judge::held_back(rules, answer);
+        let got = got.ok().unwrap_or_else(|| panic!("answer {k} was thrown"));
+        let Ok(want) = want else {
+            // (the core errs, the binding must not: no labels, held back only by a category line; ids checked below)
+            assert!(got.labels_json.is_none() && got.blocked == held.is_some() && got.severity == 0, "answer {k}");
+            if let Some(category) = held {
+                changed.push((k, format!("core error -> blocked {category}"), true));
+            }
             errors += 1;
             continue;
         };
+        if let (false, Some(category)) = (want.blocked, held) {
+            assert!(got.blocked && got.category == category && got.severity == 0 && got.labels_json.is_none(), "answer {k}");
+            changed.push((k, format!("{} -> blocked {category}", if want.labels.is_some() { "labels" } else { "no labels" }), want.labels.is_some()));
+            continue;
+        }
         assert_eq!((got.blocked, &got.category, got.severity), (want.blocked, &want.category, want.severity));
         match (&got.labels_json, &want.labels) {
             (Some(json), Some(labels)) => {
@@ -307,6 +320,8 @@ fn the_labels_json_of_every_reference_answer_reads_back_as_the_labels_the_core_r
         }
     }
     assert!(with > 500 && without > 40 && errors == 3, "{with} read, {without} without labels, {errors} errors");
+    println!("outcomes changed by a category line (id, before -> after, had labels): {changed:?}");
+    assert_eq!(changed.iter().map(|c| c.0).collect::<Vec<_>>(), [625, 628, 650]);
     // the binding turns the core's three errors (digits Python cannot read) into no labels
     let ids: Vec<usize> = answers().iter().enumerate().filter(|(_, c)| c["line"] == "error").map(|(k, _)| k).collect();
     assert_eq!(ids, [609, 624, 625]);
@@ -389,6 +404,28 @@ fn an_answer_with_a_digit_that_is_no_number_is_left_to_the_word_rules() {
     for answer in ["c,hate,3\njoy,²", "c,hate,²"] {
         let judged = judge_read(bundle.clone(), "안녕".into(), answer.into(), None).ok().expect("no throw");
         assert!(judged.blocked && judged.category == "hate" && judged.labels_json.is_none(), "{answer:?}");
+    }
+}
+
+/// Whatever the answer comes to, a category line in it holds the message back unless `read` already did.
+#[test]
+fn a_category_line_holds_the_message_back_whatever_else_the_answer_comes_to() {
+    let (_, _, bundle) = engines();
+    let judge = |answer: &str| judge_read(bundle.clone(), "안녕".into(), answer.into(), None).ok().expect("no throw");
+    // no beat (unreadable), a readable beat with a malformed category line, an error: all held back as hate
+    for answer in ["c,hate,2", "joy,2\nc,hate,x", "joy,2\nc,hate", "c,hate,²\njoy,2"] {
+        let judged = judge(answer);
+        assert!(judged.blocked && judged.category == "hate" && judged.labels_json.is_none() && judged.severity == 0, "{answer:?}");
+    }
+    // `read`'s own verdict stands (severity read)
+    let judged = judge("joy,2\nc,hate,3");
+    assert!(judged.blocked && judged.category == "hate" && judged.severity == 3 && judged.labels_json.is_none());
+    // no category line: unreadable is left to the word rules, readable keeps its labels
+    let judged = judge("zzz,2");
+    assert!(!judged.blocked && judged.category == "none" && judged.labels_json.is_none());
+    for answer in ["joy,2", "joy,2\nc,none,0", "joy,2\nc,unknown,1"] {
+        let judged = judge(answer);
+        assert!(!judged.blocked && judged.category == "none" && judged.labels_json.is_some(), "{answer:?}");
     }
 }
 

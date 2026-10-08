@@ -303,8 +303,8 @@ fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, Engi
 
 /// The category of the filter that an answer holds a message back by, read leniently: the first line `c,<category>[,...]`
 /// whose category is one of the rules' but "none", whatever follows it (no severity, a digit `int()` cannot read, more
-/// parts). Lines are split as `v4_parse` splits them. For a caller whose `read` returned an `Err`: the answer cannot be
-/// used, but a category line in it still holds the message back.
+/// parts). Lines are split as `v4_parse` splits them. For a caller whose `read` returned an `Err` or an `Ok` that is not
+/// `blocked`: a category line in the answer still holds the message back.
 pub fn held_back(rules: &Rules, answer: &str) -> Option<String> {
     let answer = chars(answer);
     for line in text::splitlines(text::strip(&answer)) {
@@ -337,8 +337,8 @@ pub fn held_back(rules: &Rules, answer: &str) -> Option<String> {
 /// tokens whose texts are longer than twice ANSWER_MAX in all, a text longer than `chat::TEXT_MAX` or one the actor
 /// cannot read into sentences.
 ///
-/// After an `Err` caused by the answer (not the caller's bounds) a caller must ask `held_back`: an answer that cannot be
-/// used may still hold the message back.
+/// After an `Err` caused by the answer (not the caller's bounds), or an `Ok` that is not `blocked`, a caller asks
+/// `held_back`: an answer that cannot be used (or whose category line `read` ignored) may still hold the message back.
 pub fn read(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -> Result<Judged, EngineError> {
     check_text("the message", text)?;
     if answer.chars().count() > ANSWER_MAX {

@@ -205,9 +205,10 @@ pub fn judge_request(bundle: Arc<AvatarBundle>, text: String, context: Vec<SaidB
 /// refuse it too), an answer over 4,096 characters, over 2,048 tokens, or tokens whose pieces are over 8,192 characters
 /// in all. After those checks it never throws: whatever the answer says or the rules make of it (a digit that is no
 /// number, a level or face the rules lack, a log probability of +inf or NaN) that cannot be used gives `labelsJson` nil
-/// (the word rules act the message), `blocked` false, category "none" - unless the answer has a category line
-/// (`c,<category>,...`), which still holds the message back: `blocked` true, that category, severity 0 when it cannot
-/// be read. Labels that come back are always ones `Chat.say` takes.
+/// (the word rules act the message), `blocked` false, category "none". Whatever the answer comes to, a category line in
+/// it (`c,<category>,...`, a category but "none") holds the message back: `blocked` true, that category, no labels,
+/// severity as read (0 when the model's reading of it was unusable, or the line was ignored for its form). Labels that
+/// come back are always ones `Chat.say` takes.
 #[uniffi::export]
 pub fn judge_read(bundle: Arc<AvatarBundle>, text: String, answer: String, tokens: Option<Vec<JudgeToken>>) -> Result<Judged, MobileError> {
     use avatar_engine::judge::{ANSWER_MAX, TOKENS_CHARS_MAX, TOKENS_MAX};
@@ -226,12 +227,16 @@ pub fn judge_read(bundle: Arc<AvatarBundle>, text: String, answer: String, token
     }
     let tokens: Vec<avatar_engine::judge::Token> = tokens.into_iter().map(|t| avatar_engine::judge::Token { piece: t.piece, logprob: t.logprob }).collect();
     // from here on an error is the answer's: it cannot be used
-    // (a category line in it still holds the message back, its severity unread: 0)
-    let Ok(judged) = avatar_engine::judge::read(rules, &text, &answer, Some(&tokens)) else {
-        return Ok(match avatar_engine::judge::held_back(rules, &answer) {
-            Some(category) => Judged { labels_json: None, blocked: true, category, severity: 0 },
-            None => Judged { labels_json: None, blocked: false, category: "none".into(), severity: 0 },
-        });
+    let judged = avatar_engine::judge::read(rules, &text, &answer, Some(&tokens));
+    // a category line anywhere in the answer holds the message back, unless `read` already said so (it read the
+    // severity then); one `read` could not use or ignored (an unreadable severity, no beat) holds it back with severity 0
+    if !judged.as_ref().is_ok_and(|j| j.blocked) {
+        if let Some(category) = avatar_engine::judge::held_back(rules, &answer) {
+            return Ok(Judged { labels_json: None, blocked: true, category, severity: 0 });
+        }
+    }
+    let Ok(judged) = judged else {
+        return Ok(Judged { labels_json: None, blocked: false, category: "none".into(), severity: 0 });
     };
     // (the core lets no non-finite number through, so writing the labels cannot fail; if it did, the word rules act)
     let labels_json = judged.labels.as_ref().and_then(|labels| {
