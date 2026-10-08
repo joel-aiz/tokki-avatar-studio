@@ -9,5 +9,10 @@ cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o "$APP/jniLibs" build -p avata
 cargo build -p avatar-ffi --release
 cargo run -p avatar-ffi --bin uniffi-bindgen -- generate --library target/release/libavatar_ffi.dylib --language kotlin --out-dir "$APP/java"
 rm -rf "$APP/assets/bundle" && mkdir -p "$APP/assets" && cp -R fixtures/out/bundle "$APP/assets/bundle"
-rm -rf "$APP/assets/performances" && cp -R fixtures/out/performances "$APP/assets/performances"
+rm -rf "$APP/assets/performances"  # the example no longer plays Python's plans: it plans on the device
+if [ ! -f fixtures/out/planner/chat_samples.json ]; then
+  echo "engine/fixtures/out/planner/chat_samples.json is missing. Run engine/scripts/fixtures.sh first." >&2
+  exit 1
+fi
+cp fixtures/out/planner/chat_samples.json "$APP/assets/chat_samples.json"
 echo "android: $APP"

@@ -3,28 +3,36 @@ package dev.avatar.example
 import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Choreographer
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import java.nio.ByteBuffer
-import org.json.JSONObject
+import org.json.JSONArray
 import uniffi.avatar_ffi.AvatarBundle
 import uniffi.avatar_ffi.AvatarEngine
 import uniffi.avatar_ffi.Performance
-import uniffi.avatar_ffi.SpokenLine
 
 private const val W = 545
 private const val H = 763
+private const val BLEND = 0.2  // seconds a new plan is blended in over the one being played
+
+// The two avatars' looks (the item ids the example's bundle has).
+private val ME_LOOK = mapOf("faceexpression" to "faceexpression001-01", "hair" to "hair001", "top" to "top003", "bottom" to "bottom001")
+private val OTHER_LOOK = mapOf("faceexpression" to "faceexpression002-01", "hair" to "hair028", "setup" to "setup033")
 
 /** One avatar on the screen: its engine, its own bitmap and its own direct buffer the engine draws into. */
 private class Actor(val engine: AvatarEngine, val view: ImageView) {
@@ -33,7 +41,6 @@ private class Actor(val engine: AvatarEngine, val view: ImageView) {
     val pixels: ByteBuffer = ByteBuffer.allocateDirect(W * H * 4)
     val address = Pointer.nativeValue(Native.getDirectBufferPointer(pixels)).toULong()
     var performance: Performance? = null
-    var lines: List<SpokenLine> = emptyList()  // read once per plan, not per frame
 
     fun show(seconds: Double) {
         engine.seek(seconds)
@@ -44,14 +51,16 @@ private class Actor(val engine: AvatarEngine, val view: ImageView) {
         }
     }
 
-    fun replace(next: Performance?) {
+    /** Takes up `next`: from the start (a new chat) or blended into what is being played. The old plan is closed after. */
+    fun take(next: Performance, blended: Boolean) {
+        if (blended) engine.playBlended(next, BLEND) else engine.play(next)
         performance?.close()
         performance = next
-        lines = next?.lines() ?: emptyList()
     }
 
     fun close() {
-        replace(null)
+        performance?.close()
+        performance = null
         engine.close()
     }
 }
@@ -60,20 +69,27 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private var bundle: AvatarBundle? = null
     private var me: Actor? = null
     private var other: Actor? = null
-    private lateinit var lineView: TextView
-    private lateinit var timeView: TextView
-    private lateinit var msView: TextView
-    private lateinit var seekBar: SeekBar
-    private lateinit var playButton: Button
-    private val ids = mutableListOf<String>()
-    private var combos: JSONObject? = null
+    private var session: ChatSession? = null
+    private var chatCount = 0
+    private val samples = mutableListOf<Pair<String, List<Pair<Boolean, String>>>>()  // title, lines (mine?, text)
 
-    private var playing = false
-    private var time = 0.0
-    private var duration = 0.0
+    private lateinit var bubbleView: TextView
+    private lateinit var recentView: TextView
+    private lateinit var errorView: TextView
+    private lateinit var statusView: TextView
+    private lateinit var input: EditText
+    private lateinit var allAtOnce: CheckBox
+
     private var last = 0L
     private var spent = 0.0
     private var frames = 0
+    private var lastLog = 0L
+    private var planMs = 0.0
+    private var frameMs = 0.0
+    private var faulted = false  // a frame failed: no drawing until the next successful new chat
+    private var starting = true  // the spinner reports its first item at start (see onCreate)
+    private var autodemo = false
+    private val handler = Handler(Looper.getMainLooper())
 
     private fun bundleFiles(dir: String = "bundle", base: String = ""): Map<String, ByteArray> =
         assets.list(dir)!!.flatMap { name ->
@@ -85,33 +101,31 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
 
     private fun asset(path: String): ByteArray = assets.open(path).use { it.readBytes() }
 
-    private fun selection(who: String): Map<String, String> {
-        val o = combos!!.getJSONObject(who)
-        return o.keys().asSequence().associateWith { o.getString(it) }
-    }
-
-    private var error: String? = null  // while set, the line view shows it and frames do not overwrite it
-    private var faulted = false        // a frame failed: no drawing until the next successful load
-
     private fun fail(what: String, e: Throwable) {
         Log.e("avatar", what, e)
-        error = "$what: ${e.message ?: e.javaClass.simpleName}"
-        lineView.text = error
+        errorView.text = "$what: ${e.message ?: e.javaClass.simpleName}"
     }
 
     private fun setText(v: TextView, s: String) { if (v.text.toString() != s) v.text = s }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        lineView = TextView(this).apply { textSize = 18f; minLines = 2; setPadding(16, 8, 16, 8) }
-        timeView = TextView(this).apply { text = "0.0 / 0.0초" }
-        msView = TextView(this)
-        seekBar = SeekBar(this)
-        playButton = Button(this).apply { text = "멈춤" }
+        autodemo = intent.getBooleanExtra("autodemo", false)
+        bubbleView = TextView(this).apply { textSize = 18f; minLines = 2; setPadding(16, 8, 16, 8) }
+        recentView = TextView(this).apply { minLines = 4; setPadding(16, 0, 16, 0) }
+        errorView = TextView(this).apply { setTextColor(0xFFB00020.toInt()); setPadding(16, 0, 16, 0) }
+        statusView = TextView(this).apply { setPadding(16, 0, 16, 8) }
+        input = EditText(this).apply {
+            hint = "메시지"
+            setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_SEND
+        }
         val otherView = ImageView(this)
         val meView = ImageView(this)
         val spinner = Spinner(this)
-        val again = Button(this).apply { text = "다시" }
+        val sendOther = Button(this).apply { text = "상대로 보내기" }
+        val sendMe = Button(this).apply { text = "나로 보내기" }
+        allAtOnce = CheckBox(this).apply { text = "한꺼번에"; isChecked = true }
 
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -120,100 +134,129 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 addView(otherView, LinearLayout.LayoutParams(0, -1, 1f))
                 addView(meView, LinearLayout.LayoutParams(0, -1, 1f))
             }, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(lineView)
-            addView(spinner)
+            addView(bubbleView)
+            addView(recentView)
+            addView(input, LinearLayout.LayoutParams(-1, -2))
+            addView(errorView)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                addView(playButton, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(again, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(sendOther, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(sendMe, LinearLayout.LayoutParams(0, -2, 1f))
             })
-            addView(seekBar)
-            addView(timeView)
-            addView(msView)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(spinner, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(allAtOnce, LinearLayout.LayoutParams(-2, -2))
+            })
+            addView(statusView)
         })
 
         try {
             val loaded = AvatarBundle(bundleFiles())
             bundle = loaded
-            val index = JSONObject(String(asset("performances/index.json"), Charsets.UTF_8))
-            combos = index.getJSONObject("combos")
-            val titles = mutableListOf<String>()
-            val samples = index.getJSONArray("samples")
-            for (i in 0 until samples.length()) {
-                ids += samples.getJSONObject(i).getString("id")
-                titles += samples.getJSONObject(i).getString("title")
+            val parsed = JSONArray(String(asset("chat_samples.json"), Charsets.UTF_8))
+            for (i in 0 until parsed.length()) {
+                val sample = parsed.getJSONObject(i)
+                val lines = sample.getJSONArray("lines")
+                samples += sample.getString("title") to (0 until lines.length()).map {
+                    lines.getJSONObject(it).let { l -> (l.getString("who") == "me") to l.getString("text") }
+                }
             }
-            other = Actor(AvatarEngine(loaded, selection("other")), otherView)
-            me = Actor(AvatarEngine(loaded, selection("me")), meView)
+            other = Actor(AvatarEngine(loaded, OTHER_LOOK), otherView)
+            me = Actor(AvatarEngine(loaded, ME_LOOK), meView)
             val missing = (other!!.engine.missing() + me!!.engine.missing()).distinct()
             Log.i("avatar", "loaded, missing: $missing")
-            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, titles)
+            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, samples.map { it.first })
             spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = load(position)
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) {
+                    // the spinner reports its first item at start: that is the first sample, or in autodemo an empty chat
+                    val first = starting
+                    starting = false
+                    newChat(if (first && autodemo) null else samples[position].second)
+                    if (first && autodemo) runAutodemo()
+                }
                 override fun onNothingSelected(p: AdapterView<*>?) {}
-            }  // (the spinner reports its first item at start: that is the auto-play of the first sample)
+            }
+            allAtOnce.setOnCheckedChangeListener { _, _ -> newChat(null) }
         } catch (e: Throwable) {
             fail("불러오기 실패", e)
         }
 
-        playButton.setOnClickListener {
-            if (me?.performance == null) return@setOnClickListener
-            if (playing) playing = false
-            else {
-                if (time >= duration) time = 0.0
-                playing = true
-            }
-            playButton.text = if (playing) "멈춤" else "재생"
+        sendOther.setOnClickListener { send(false) }
+        sendMe.setOnClickListener { send(true) }
+        input.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_SEND) { send(true); true } else false
         }
-        again.setOnClickListener {
-            if (me?.performance == null) return@setOnClickListener
-            time = 0.0
-            playing = true
-            playButton.text = "멈춤"
-        }
-        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                playing = false
-                playButton.text = "재생"
-                time = p / 100.0
-            }
-            override fun onStartTrackingTouch(s: SeekBar) { playing = false; playButton.text = "재생" }
-            override fun onStopTrackingTouch(s: SeekBar) {}
-        })
     }
 
-    /** Loads the two plans of a sample, plays both from 0. A bad plan is shown, not thrown. */
-    private fun load(position: Int) {
-        val id = ids[position]
+    /** Starts a new chat (clock back to 0, same avatars), empty or with a sample said as a script. */
+    private fun newChat(sample: List<Pair<Boolean, String>>?) {
+        val loaded = bundle ?: return
+        val a = other ?: return
+        val b = me ?: return
+        var next: ChatSession? = null
+        var plans: Planned? = null
         try {
-            val a = other!!
-            val b = me!!
-            val otherPlan = Performance(asset("performances/${id}__other.json"))
-            val mePlan = try { Performance(asset("performances/${id}__me.json")) } catch (e: Throwable) { otherPlan.close(); throw e }
-            try {
-                a.engine.play(otherPlan)
-                b.engine.play(mePlan)
-            } catch (e: Throwable) {
-                // keep the previous sample on both engines
-                a.performance?.let { try { a.engine.play(it) } catch (_: Throwable) {} }
-                otherPlan.close(); mePlan.close()
-                throw e
-            }
-            a.replace(otherPlan)
-            b.replace(mePlan)
-            error = null
+            chatCount += 1
+            next = ChatSession(loaded, allAtOnce.isChecked, "chat-$chatCount".hashCode().toLong().toULong())
+            plans = if (sample == null) next.replan() else next.script(sample)
+            take(a, b, plans, blended = false)
+            session?.close()
+            session = next
             faulted = false
-            duration = maxOf(otherPlan.duration(), mePlan.duration())
-            seekBar.max = (duration * 100).toInt()
-            time = 0.0
-            playing = true
-            playButton.text = "멈춤"
-            spent = 0.0; frames = 0
-            Log.i("avatar", "sample $id: ${duration}s")
+            errorView.text = ""
+            planMs = plans.ms
+            Log.i("avatar", "new chat ${if (sample == null) "empty" else "sample of ${sample.size} lines"}: plan %.1f ms".format(plans.ms))
         } catch (e: Throwable) {
-            fail("계획을 불러오지 못함($id)", e)
+            next?.close()
+            fail("대화를 시작하지 못함", e)
         }
+    }
+
+    /** Hands both new plans to the actors; the plans' handles are theirs from here (closed when replaced). */
+    private fun take(a: Actor, b: Actor, planned: Planned, blended: Boolean) {
+        try {
+            a.take(planned.plans.other, blended)
+        } catch (e: Throwable) {
+            planned.plans.destroy()
+            throw e
+        }
+        try {
+            b.take(planned.plans.me, blended)
+        } catch (e: Throwable) {
+            planned.plans.me.close()
+            throw e
+        }
+    }
+
+    /** Sends the typed text as one of the two. Empty text does nothing; the text is only trimmed. */
+    private fun send(mine: Boolean) = sendText(mine, input.text.toString().trim(), fromField = true)
+
+    private fun sendText(mine: Boolean, text: String, fromField: Boolean) {
+        val s = session ?: return
+        val a = other ?: return
+        val b = me ?: return
+        if (text.isEmpty()) return
+        try {
+            val planned = s.send(mine, text)
+            take(a, b, planned, blended = true)
+            planMs = planned.ms
+            errorView.text = ""
+            if (fromField) input.setText("")
+            Log.i("avatar", "plan %.1f ms (%s, %d characters, message %d)".format(planned.ms, if (mine) "me" else "other", text.length, s.messages.size))
+        } catch (e: Throwable) {
+            fail("보내지 못함", e)  // the engine's own message, never the typed text; nothing else changes
+        }
+    }
+
+    /** Autodemo (`--ez autodemo true`): the first sample's lines as typed messages 2 s apart, 35 s wait, `autodemo done`. */
+    private fun runAutodemo() {
+        val lines = samples.firstOrNull()?.second ?: return
+        Log.i("avatar", "autodemo: ${lines.size} messages")
+        lines.forEachIndexed { i, (mine, text) ->
+            handler.postDelayed({ sendText(mine, text, fromField = false) }, 2000L * (i + 1))
+        }
+        handler.postDelayed({ Log.i("avatar", "autodemo done") }, 2000L * lines.size + 35000L)
     }
 
     override fun onResume() {
@@ -228,55 +271,48 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        session?.close(); session = null
         other?.close(); other = null
         me?.close(); me = null
         bundle?.close(); bundle = null
         super.onDestroy()
     }
 
-    // Both plans of a sample carry the same lines. In ME's plan `mine` is true for ME's lines and false for the partner's,
-    // so ME's plan alone gives the one line being said and who says it.
-    private fun said(): String {
-        val actor = me ?: return ""
-        val s = actor.performance?.said(time) ?: return ""
-        val line = actor.lines.getOrNull(s.line.toInt()) ?: return ""
-        val n = minOf(s.chars.toInt(), line.text.codePointCount(0, line.text.length))
-        val who = if (line.mine) "나" else "상대"
-        return "$who: " + line.text.substring(0, line.text.offsetByCodePoints(0, n))
-    }
-
     override fun doFrame(frameTimeNanos: Long) {
         try {
-            // a step is at most 0.1 s: after a pause in the background the chat goes on where it was
+            // a step is at most 0.1 s: after a pause in the background the chat goes on where it was (its clock only goes forward)
             val dt = if (last == 0L) 0.0 else minOf((frameTimeNanos - last) / 1e9, 0.1)
             last = frameTimeNanos
+            val s = session
             val a = other
             val b = me
-            if (!faulted && a?.performance != null && b?.performance != null) {
-                if (playing) {
-                    time += dt
-                    if (time >= duration) { time = duration; playing = false; playButton.text = "재생" }
-                    seekBar.progress = (time * 100).toInt()
+            if (!faulted && s != null && a != null && b != null) {
+                s.advance(dt)
+                if (s.due()) {  // every 30 s: the avatars keep breathing and blinking while they wait
+                    val planned = s.replan()
+                    take(a, b, planned, blended = true)
+                    planMs = planned.ms
+                    Log.i("avatar", "replan at %.1f s: plan %.1f ms".format(s.now, planned.ms))
                 }
                 val t = System.nanoTime()
-                a.show(time)
-                b.show(time)
+                a.show(s.now)
+                b.show(s.now)
                 val took = (System.nanoTime() - t) / 1e6
-                if (error == null) setText(lineView, said())
-                setText(timeView, "%.1f / %.1f초".format(time, duration))
-                setText(msView, "계산·그리기 %.1f ms (두 명)".format(took))
-                if (playing) {
-                    spent += took
-                    if (++frames == 60) {  // (the mean of a second's frames, for `adb logcat -s avatar`)
-                        Log.i("avatar", "frame ms %.2f (two avatars)".format(spent / frames))
-                        spent = 0.0; frames = 0
-                    }
+                frameMs = took
+                setText(bubbleView, s.bubble())
+                setText(recentView, s.recent(4))
+                setText(statusView, "계획 %.1f ms · 프레임 %.1f ms (두 명)".format(planMs, took))
+                spent += took
+                frames += 1
+                if (lastLog == 0L) lastLog = frameTimeNanos
+                if (frameTimeNanos - lastLog >= 1_000_000_000L) {  // one line a second: the mean of its frames, for `adb logcat -s avatar`
+                    Log.i("avatar", "frame ms %.2f (two avatars, %d frames) at %.1f s".format(spent / frames, frames, s.now))
+                    spent = 0.0; frames = 0; lastLog = frameTimeNanos
                 }
             }
         } catch (e: Throwable) {
-            faulted = true  // logged once; drawing resumes only after a successful load
-            playing = false
-            playButton.text = "재생"
+            faulted = true  // logged once; drawing resumes only after a successful new chat
             fail("그리기 실패", e)
         }
         Choreographer.getInstance().postFrameCallback(this)
