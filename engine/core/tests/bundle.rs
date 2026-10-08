@@ -95,6 +95,9 @@ fn rules_that_are_missing_or_broken_are_a_format_error() {
     assert!(is_format(rules_edit(&|r| { r["REGION_LAG"].as_object_mut().unwrap().remove("cheeks"); })));
     assert!(is_format(rules_edit(&|r| { r["MICRO_AT"] = 1.0.into(); })));
     assert!(is_format(rules_edit(&|r| { r["PAUSE"].as_object_mut().unwrap().remove(","); })));
+    // a chat's two avatars and the side each looks to
+    assert!(is_format(rules_edit(&|r| { r["CHAT_SIDES"].as_object_mut().unwrap().remove("other"); })));
+    assert!(is_format(rules_edit(&|r| { r.as_object_mut().unwrap().remove("CHAT_LOOK"); })));
     let message = match rules_edit(&|r| { r["LEVEL_FULL"] = 0.0.into(); }) {
         Err(EngineError::Format(m)) => m,
         _ => panic!("not a format error"),
