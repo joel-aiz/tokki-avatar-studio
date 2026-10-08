@@ -156,6 +156,11 @@ pub fn strip(text: &[char]) -> &[char] {
     text.get(count_while(text, 0, py_isspace)..).unwrap_or(&[])
 }
 
+/// `text.lstrip()`.
+pub fn lstrip(text: &[char]) -> &[char] {
+    text.get(count_while(text, 0, py_isspace)..).unwrap_or(&[])
+}
+
 /// `text.rstrip()`.
 pub fn rstrip(text: &[char]) -> &[char] {
     let spaces = text.iter().rev().take_while(|c| py_isspace(**c)).count();
@@ -182,6 +187,16 @@ pub fn ends_with(text: &[char], word: &str) -> bool {
 /// `text.find(word)`: the index of the first place the word is at, or None (Python's -1).
 pub fn find(text: &[char], word: &str) -> Option<usize> {
     (0..=text.len()).find(|&i| starts_with(text.get(i..).unwrap_or(&[]), word))
+}
+
+/// `text.find(word, start)`, the word given as its characters: the first place at or after `start` it is at.
+pub fn find_from(text: &[char], word: &[char], start: usize) -> Option<usize> {
+    (start..=text.len()).find(|&i| text.get(i..).is_some_and(|rest| rest.starts_with(word)))
+}
+
+/// `TAG.sub("", text)`: the text without its tags.
+pub fn without_tags(text: &[char]) -> Vec<char> {
+    tag_split(text).into_iter().step_by(2).flatten().copied().collect()
 }
 
 /// `word in text`.

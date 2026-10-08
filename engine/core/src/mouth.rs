@@ -50,7 +50,7 @@ fn lips_shut(rules: &Rules, letter: &str) -> bool {
 }
 
 /// The LATIN_MOUTH letter a character is said as: `ch.lower() in LATIN_MOUTH`.
-fn latin(rules: &Rules, ch: char) -> Option<char> {
+pub(crate) fn latin(rules: &Rules, ch: char) -> Option<char> {
     py_lower(ch).one().filter(|l| rules.latin_mouth.get(*l).is_some())
 }
 

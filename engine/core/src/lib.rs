@@ -1,5 +1,6 @@
 //! The avatar engine: an avatar assembled from its items' rigs (a data bundle written by
 //! pipeline/engine_bundle.py), moved by face channels, feelings, the gaze and the limbs, drawn into a pixel buffer.
+pub mod actor;
 mod assemble;
 pub mod body;
 mod bundle;

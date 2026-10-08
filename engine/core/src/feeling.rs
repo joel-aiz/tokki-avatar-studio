@@ -323,7 +323,7 @@ pub fn emoji_feeling(rules: &Rules, text: &[char]) -> Result<Option<(String, Str
 }
 
 /// JOIN[face, act]: the emotion a face and an act are together.
-fn join<'a>(rules: &'a Rules, face: &str, act: &str) -> Option<&'a str> {
+pub(crate) fn join<'a>(rules: &'a Rules, face: &str, act: &str) -> Option<&'a str> {
     rules.join.iter().find(|j| j.face == face && j.act == act).map(|j| j.feeling.as_str()).filter(|feeling| !feeling.is_empty())
 }
 
@@ -570,7 +570,7 @@ pub fn behavior(rules: &Rules, mix: &Mix, intensity: f64, under: Option<(&Mix, f
 }
 
 /// `PAUSE.get(end[:1], otherwise)`: the pause of the punctuation a sentence ends with.
-fn pause_after(rules: &Rules, end: &[char], otherwise: f64) -> f64 {
+pub(crate) fn pause_after(rules: &Rules, end: &[char], otherwise: f64) -> f64 {
     end.first().and_then(|c| rules.pause.get(*c)).copied().unwrap_or(otherwise)
 }
 
