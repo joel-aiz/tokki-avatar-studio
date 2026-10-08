@@ -401,6 +401,52 @@ fn judged_messages_are_said_and_the_plans_are_pythons() {
     println!("judge/chats.json: {} chats compared, {messages} messages read ({said} said, {dropped} held back, {unread} unreadable and left to the word rules), {lines} x 2 plans of {keys} keys equal to 1e-9", chats.len());
 }
 
+/// An answer `read` cannot use may still hold a message back: `held_back` reads the category line leniently.
+#[test]
+fn an_answer_that_cannot_be_used_can_still_hold_the_message_back() {
+    let shared = common::shared();
+    let rules = &shared.rules;
+    let held = |answer: &str| judge::held_back(rules, answer);
+    assert_eq!(held("c,hate,3\njoy,²").as_deref(), Some("hate"));
+    assert_eq!(held("c,hate,²").as_deref(), Some("hate"));
+    assert_eq!(held("joy,²\nc,sexual").as_deref(), Some("sexual"));
+    assert_eq!(held(" c , profanity , x ").as_deref(), Some("profanity"));
+    assert_eq!(held(&format!("{}c,hate,2", "joy,1\n".repeat(8))).as_deref(), Some("hate"));
+    for not in ["c,none,1", "c,unknown,1", "joy,1", "", "c", "h,joy,2"] {
+        assert_eq!(held(not), None, "{not:?}");
+    }
+    // against the reference answers: held back where `read` holds back (same category), nowhere else
+    let (mut blocked, mut other, mut lenient) = (0, 0, 0);
+    for case in judge_file("answers.json").as_array().unwrap() {
+        let (text, answer) = (case["text"].as_str().unwrap(), case["answer"].as_str().unwrap());
+        let tokens = tokens_of(case);
+        let Ok(judged) = judge::read(rules, text, answer, tokens.as_deref()) else { continue };
+        match (judged.blocked, held(answer)) {
+            (true, Some(category)) => {
+                assert_eq!(category, judged.category, "{answer:?}");
+                blocked += 1;
+            }
+            (false, None) => other += 1,
+            // the one difference: a category line `read` ignores for its form (no or a non-number severity) that
+            // `held_back` holds back by, by design
+            (false, Some(_)) => {
+                let malformed = answer.lines().any(|l| {
+                    let parts: Vec<&str> = l.split(',').map(str::trim).collect();
+                    parts[0] == "c" && !(parts.len() == 3 && !parts[2].is_empty() && parts[2].chars().all(|c| c.is_ascii_digit()))
+                });
+                // (or an answer without a beat, which `read` leaves to the word rules whatever its category line says)
+                assert!(malformed || judged.labels.is_none(), "{answer:?}: read does not block, held_back does, and no category line is malformed");
+                lenient += 1;
+            }
+            (true, None) => panic!("{answer:?}: read blocks, held_back does not"),
+        }
+    }
+    assert!(blocked >= 30 && other > 500 && lenient >= 1, "{blocked} blocked, {other} not, {lenient} malformed category lines");
+    // and an answer `read` errs on can be held back (the reference's digit it cannot read)
+    assert!(judge::read(rules, "안녕", "joy,2\nc,hate,²", None).is_err());
+    assert_eq!(held("joy,2\nc,hate,²").as_deref(), Some("hate"));
+}
+
 #[test]
 fn the_start_margin_of_a_chat_is_its_rules() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();

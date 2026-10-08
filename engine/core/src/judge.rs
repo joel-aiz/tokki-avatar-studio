@@ -18,6 +18,8 @@ use crate::EngineError;
 pub const ANSWER_MAX: usize = 4_096;
 /// The most tokens of an answer read.
 pub const TOKENS_MAX: usize = 2_048;
+/// The most characters the pieces of an answer's tokens have in all (a token may be longer than the text it stands for).
+pub const TOKENS_CHARS_MAX: usize = 2 * ANSWER_MAX;
 
 fn input(message: impl Into<String>) -> EngineError {
     EngineError::Input(message.into())
@@ -299,6 +301,24 @@ fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, Engi
     Ok(Labels { beats: Some(beats), hidden, ..Labels::default() })
 }
 
+/// The category of the filter that an answer holds a message back by, read leniently: the first line `c,<category>[,...]`
+/// whose category is one of the rules' but "none", whatever follows it (no severity, a digit `int()` cannot read, more
+/// parts). Lines are split as `v4_parse` splits them. For a caller whose `read` returned an `Err`: the answer cannot be
+/// used, but a category line in it still holds the message back.
+pub fn held_back(rules: &Rules, answer: &str) -> Option<String> {
+    let answer = chars(answer);
+    for line in text::splitlines(text::strip(&answer)) {
+        let parts: Vec<&[char]> = text::split_at_char(line, ',').into_iter().map(text::strip).collect();
+        if parts.len() >= 2 && parts[0].iter().copied().eq("c".chars()) && is_one_of(&rules.categories, parts[1]) {
+            let category: String = parts[1].iter().collect();
+            if category != "none" {
+                return Some(category);
+            }
+        }
+    }
+    None
+}
+
 /// The model's answer to a request as the line's labels (chat_classify.py: ask_v4 336-341 and to_line 412 / to_line_v2).
 /// `tokens`: the answer's tokens with the log probabilities they were chosen with, when the model gave them (without,
 /// the labels carry no sureness).
@@ -316,6 +336,9 @@ fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, Engi
 /// given wrongly and Python does not check: an answer longer than ANSWER_MAX characters, more than TOKENS_MAX tokens,
 /// tokens whose texts are longer than twice ANSWER_MAX in all, a text longer than `chat::TEXT_MAX` or one the actor
 /// cannot read into sentences.
+///
+/// After an `Err` caused by the answer (not the caller's bounds) a caller must ask `held_back`: an answer that cannot be
+/// used may still hold the message back.
 pub fn read(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -> Result<Judged, EngineError> {
     check_text("the message", text)?;
     if answer.chars().count() > ANSWER_MAX {
@@ -325,8 +348,8 @@ pub fn read(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -
     if tokens.len() > TOKENS_MAX {
         return Err(input(format!("the answer has more than {TOKENS_MAX} tokens")));
     }
-    if tokens.iter().map(|t| t.piece.chars().count()).sum::<usize>() > 2 * ANSWER_MAX {
-        return Err(input(format!("the answer's tokens are longer than {} characters in all", 2 * ANSWER_MAX)));
+    if tokens.iter().map(|t| t.piece.chars().count()).sum::<usize>() > TOKENS_CHARS_MAX {
+        return Err(input(format!("the answer's tokens are longer than {TOKENS_CHARS_MAX} characters in all")));
     }
     let unreadable = || Judged { labels: None, blocked: false, category: "none".to_string(), severity: 0 };
     let count = sentences_of(rules, text)?.len().min(rules.max_beats);

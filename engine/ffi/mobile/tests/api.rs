@@ -376,6 +376,27 @@ fn an_answer_with_a_digit_that_is_no_number_is_left_to_the_word_rules() {
         let case = &cases[k];
         let judged = judge_read(bundle.clone(), case["text"].as_str().unwrap().into(), case["answer"].as_str().unwrap().into(), tokens_of(case))
             .ok().unwrap_or_else(|| panic!("answer {k} was thrown"));
-        assert!(judged.labels_json.is_none() && !judged.blocked && judged.category == "none" && judged.severity == 0, "answer {k}");
+        assert!(judged.labels_json.is_none(), "answer {k}");
+        // 609 `joy,²` and 624 `...h,joy,²` hold nothing back: the word rules act the message. 625 `joy,2\nc,hate,²` has a
+        // category line, so the message is held back (blocked) although its severity cannot be read (0).
+        if k == 625 {
+            assert!(judged.blocked && judged.category == "hate" && judged.severity == 0, "answer {k}");
+        } else {
+            assert!(!judged.blocked && judged.category == "none" && judged.severity == 0, "answer {k}");
+        }
     }
+    // a category line holds the message back whatever else in the answer cannot be read
+    for answer in ["c,hate,3\njoy,²", "c,hate,²"] {
+        let judged = judge_read(bundle.clone(), "안녕".into(), answer.into(), None).ok().expect("no throw");
+        assert!(judged.blocked && judged.category == "hate" && judged.labels_json.is_none(), "{answer:?}");
+    }
+}
+
+#[test]
+fn tokens_with_pieces_longer_than_the_bound_in_all_are_refused() {
+    let (_, _, bundle) = engines();
+    let piece = |n: usize| vec![JudgeToken { piece: "a".repeat(n), logprob: -0.1 }];
+    assert!(judge_read(bundle.clone(), "안녕".into(), "joy,2".into(), Some(piece(avatar_engine::judge::TOKENS_CHARS_MAX))).is_ok());
+    let e = judge_read(bundle, "안녕".into(), "joy,2".into(), Some(piece(avatar_engine::judge::TOKENS_CHARS_MAX + 1))).err().expect("pieces too long in all");
+    assert!(matches!(e, MobileError::Refused(_)));
 }

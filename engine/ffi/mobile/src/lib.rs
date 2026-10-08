@@ -205,11 +205,12 @@ pub fn judge_request(bundle: Arc<AvatarBundle>, text: String, context: Vec<SaidB
 /// refuse it too), an answer over 4,096 characters, over 2,048 tokens, or tokens whose pieces are over 8,192 characters
 /// in all. After those checks it never throws: whatever the answer says or the rules make of it (a digit that is no
 /// number, a level or face the rules lack, a log probability of +inf or NaN) that cannot be used gives `labelsJson` nil
-/// (the word rules act the message), `blocked` false, category "none". Labels that come back are always ones
-/// `Chat.say` takes.
+/// (the word rules act the message), `blocked` false, category "none" - unless the answer has a category line
+/// (`c,<category>,...`), which still holds the message back: `blocked` true, that category, severity 0 when it cannot
+/// be read. Labels that come back are always ones `Chat.say` takes.
 #[uniffi::export]
 pub fn judge_read(bundle: Arc<AvatarBundle>, text: String, answer: String, tokens: Option<Vec<JudgeToken>>) -> Result<Judged, MobileError> {
-    use avatar_engine::judge::{ANSWER_MAX, TOKENS_MAX};
+    use avatar_engine::judge::{ANSWER_MAX, TOKENS_CHARS_MAX, TOKENS_MAX};
     let rules = &bundle.inner.shared.rules;
     // the app's fault first: the message (the check `judgeRequest` makes of it) and the sizes
     avatar_engine::judge::request(rules, &text, &[])?;
@@ -220,13 +221,17 @@ pub fn judge_read(bundle: Arc<AvatarBundle>, text: String, answer: String, token
     if tokens.len() > TOKENS_MAX {
         return Err(MobileError::Refused(format!("the answer has more than {TOKENS_MAX} tokens")));
     }
-    if tokens.iter().map(|t| t.piece.chars().count()).sum::<usize>() > 2 * ANSWER_MAX {
-        return Err(MobileError::Refused(format!("the answer's tokens are longer than {} characters in all", 2 * ANSWER_MAX)));
+    if tokens.iter().map(|t| t.piece.chars().count()).sum::<usize>() > TOKENS_CHARS_MAX {
+        return Err(MobileError::Refused(format!("the answer's tokens are longer than {TOKENS_CHARS_MAX} characters in all")));
     }
     let tokens: Vec<avatar_engine::judge::Token> = tokens.into_iter().map(|t| avatar_engine::judge::Token { piece: t.piece, logprob: t.logprob }).collect();
     // from here on an error is the answer's: it cannot be used
+    // (a category line in it still holds the message back, its severity unread: 0)
     let Ok(judged) = avatar_engine::judge::read(rules, &text, &answer, Some(&tokens)) else {
-        return Ok(Judged { labels_json: None, blocked: false, category: "none".into(), severity: 0 });
+        return Ok(match avatar_engine::judge::held_back(rules, &answer) {
+            Some(category) => Judged { labels_json: None, blocked: true, category, severity: 0 },
+            None => Judged { labels_json: None, blocked: false, category: "none".into(), severity: 0 },
+        });
     };
     // (the core lets no non-finite number through, so writing the labels cannot fail; if it did, the word rules act)
     let labels_json = judged.labels.as_ref().and_then(|labels| {
