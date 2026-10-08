@@ -86,6 +86,15 @@ fn rules_that_are_missing_or_broken_are_a_format_error() {
     assert!(is_format(rules_edit(&|r| { r["JONGSEONG"].as_array_mut().unwrap().pop(); })));
     assert!(is_format(rules_edit(&|r| { r["EMOJI_LEVELS"].as_object_mut().unwrap().remove("3"); })));
     assert!(is_format(rules_edit(&|r| { r["JOIN"].as_array_mut().unwrap().retain(|j| j[0] != serde_json::json!(["love", "none"])); })));
+    // what a line's plan is made with: a feeling's face and act, the frames a gesture's face is on, the heart's gesture,
+    // the regions a stressed word lags by, the place of a hidden feeling's flicker, a comma's pause
+    assert!(is_format(rules_edit(&|r| { r["SPLIT"].as_object_mut().unwrap().remove("joy"); })));
+    assert!(is_format(rules_edit(&|r| { r["gestureInfo"]["celebrate"]["faceSpan"] = serde_json::Value::Null; })));
+    assert!(is_format(rules_edit(&|r| { r["gestureInfo"]["dizzy"]["faceSpan"] = serde_json::Value::Null; })));
+    assert!(is_format(rules_edit(&|r| { r["GESTURE_AGREE"].as_object_mut().unwrap().remove("thanks"); })));
+    assert!(is_format(rules_edit(&|r| { r["REGION_LAG"].as_object_mut().unwrap().remove("cheeks"); })));
+    assert!(is_format(rules_edit(&|r| { r["MICRO_AT"] = 1.0.into(); })));
+    assert!(is_format(rules_edit(&|r| { r["PAUSE"].as_object_mut().unwrap().remove(","); })));
     let message = match rules_edit(&|r| { r["LEVEL_FULL"] = 0.0.into(); }) {
         Err(EngineError::Format(m)) => m,
         _ => panic!("not a format error"),

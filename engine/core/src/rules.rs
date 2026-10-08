@@ -544,6 +544,12 @@ impl Rules {
         if self.split.get("neutral").is_none() {
             return Err("rules.SPLIT has no neutral".into());
         }
+        // (a sentence's feeling is acted by its face and act: every one a sentence can have, and the rest face)
+        for name in self.expressions.iter().map(String::as_str).chain(["neutral"]) {
+            if self.split.get(name).is_none() {
+                return Err(format!("rules.SPLIT has no face and act for {name}"));
+            }
+        }
         for (name, fa) in self.split.iter() {
             feeling("SPLIT", name)?;
             if self.recipes.faces.get(&fa.face).is_none() {
@@ -708,6 +714,27 @@ impl Rules {
         for (name, m) in self.mark_info.iter() {
             above_zero(&format!("markInfo.{name}.frames"), m.frames as f64)?;
             above_zero(&format!("markInfo.{name}.fps"), m.fps)?;
+        }
+
+        // what the actor reads while it lays a line (actor::perform): none of it may be missing when a sentence asks
+        for name in self.gesture_faces.iter().map(|(name, _)| name).chain(self.gesture_hides.iter().map(|(name, _)| name)) {
+            if self.gesture_info.get(name).is_none_or(|g| g.face_span.is_none()) {
+                return Err(format!("rules.gestureInfo.{name} has no faceSpan (GESTURE_FACES and GESTURE_HIDES go by it)"));
+            }
+        }
+        if self.gesture_agree.get("thanks").is_none() {
+            return Err("rules.GESTURE_AGREE has no thanks (the heart sent on a confession)".into());
+        }
+        for region in &self.emphasis_on {
+            if self.region_lag.get(region).is_none() {
+                return Err(format!("rules.EMPHASIS_ON names the region {region}, which REGION_LAG lacks"));
+            }
+        }
+        if self.micro_at >= 1.0 {
+            return Err("rules.MICRO_AT must be below 1 (a share of the way through a sentence)".into());
+        }
+        if self.pause.get(',').is_none() {
+            return Err("rules.PAUSE has no comma".into());
         }
         Ok(())
     }
