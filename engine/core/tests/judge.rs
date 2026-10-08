@@ -185,6 +185,42 @@ fn an_answer_is_read_as_the_studio_reads_the_models() {
     println!("judge/answers.json: {} answers compared ({read} read, {rule} unreadable, {blocked} held back, {raised} errors; {hidden} with a hidden feeling, {emoji} emoji beats; sureness {below} below and {above} at or above 0.5, {near_half} within 0.0001 of it)", cases.len());
 }
 
+/// The model's real answers (engine/fixtures/judge_recorded.json, recorded by tools/record_judge.py): the request the engine
+/// makes is the one Python makes and the one that was sent to the server; the answer is read as Python reads it.
+#[test]
+fn the_recorded_answers_of_the_model_are_read_as_python_reads_them() {
+    let shared = common::shared();
+    let cases = judge_file("recorded_lines.json");
+    let cases = cases.as_array().unwrap();
+    let (mut beats, mut unsure, mut hidden, mut blocked) = (0, 0, 0, 0);
+    for case in cases {
+        let (id, text, answer) = (case["id"].as_str().unwrap(), case["text"].as_str().unwrap(), case["answer"].as_str().unwrap());
+        // the request: the engine's, Python's and the recorded one agree in every field
+        let got = judge::request(&shared.rules, text, &context_of(case)).unwrap_or_else(|e| panic!("{id}: {e}")).unwrap_or_else(|| panic!("{id}: no request"));
+        for (whose, want) in [("Python", &case["request"]), ("the record", &case["recorded"])] {
+            assert_eq!(got.system, want["system"].as_str().unwrap(), "{id}: system ({whose})");
+            assert_eq!(got.user, want["user"].as_str().unwrap(), "{id}: user ({whose})");
+            assert_eq!(got.grammar, want["grammar"].as_str().unwrap(), "{id}: grammar ({whose})");
+            assert_eq!(u64::from(got.max_tokens), want["max_tokens"].as_u64().unwrap(), "{id}: max_tokens ({whose})");
+            assert_eq!(u64::from(got.count), want["count"].as_u64().unwrap(), "{id}: count ({whose})");
+        }
+        // the answer
+        let tokens = tokens_of(case);
+        let judged = judge::read(&shared.rules, text, answer, tokens.as_deref()).unwrap_or_else(|e| panic!("{id}: {e}"));
+        same_judged(&judged, case, id);
+        blocked += judged.blocked as usize;
+        if let Some(labels) = &judged.labels {
+            hidden += labels.hidden.is_some() as usize;
+            for beat in labels.beats.iter().flatten().flatten() {
+                beats += 1;
+                unsure += beat.sure.is_some_and(|p| p < 0.5) as usize;
+            }
+        }
+    }
+    assert!(cases.len() == 60 && blocked == 3 && unsure > 0 && hidden > 0, "{} cases, {blocked} held back, {unsure} unsure beats, {hidden} hidden", cases.len());
+    println!("judge/recorded_lines.json: {} recorded answers compared ({beats} beats, {unsure} with sureness below 0.5, {hidden} with a hidden feeling, {blocked} held back)", cases.len());
+}
+
 #[test]
 fn a_broken_answer_ends_without_a_panic() {
     let shared = common::shared();

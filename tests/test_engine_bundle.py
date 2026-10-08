@@ -646,6 +646,23 @@ def test_an_answer_is_read_as_the_studio_reads_the_models(judge):
         assert json.loads(json.dumps(line)) == a["line"] and json.loads(json.dumps(label)) == a["label"]
 
 
+def test_the_recorded_answers_of_the_model_are_read_as_the_studio_reads_them(judge):
+    import chat_classify as cc
+    record = json.loads((engine_bundle.ROOT / "engine/fixtures/judge_recorded.json").read_text())
+    assert len(record["cases"]) == 60
+    for c in record["cases"]:
+        assert "".join(p for p, _ in c["tokens"]) == c["answer"], c["id"]
+    lines = json.loads((judge / "recorded_lines.json").read_text())
+    assert [l["id"] for l in lines] == [c["id"] for c in record["cases"]]
+    stale = [l["id"] for l in lines if l["request"] != l["recorded"]]
+    assert not stale, f"the record's request is not what Python asks now ({stale[:3]}...): run tools/record_judge.py again"
+    assert all(l["label"] != "error" and l["label"]["source"] == "model" for l in lines)
+    assert sum(1 for l in lines if l["line"].get("blocked")) == 3
+    assert sorted(l["label"]["category"] for l in lines if l["line"].get("blocked")) == ["hate", "profanity", "sexual"]
+    fps = [b["fp"] for l in lines for b in l["label"]["beats"] if "fp" in b]
+    assert min(fps) < cc.FACE_MIN_P
+
+
 def test_the_chats_are_made_of_the_judged_lines_without_the_blocked(judge):
     import acting
     chats = json.loads((judge / "chats.json").read_text())

@@ -1489,6 +1489,37 @@ def _read_answer(who, text, count, answer, tokens, kind):
     return case
 
 
+def _judge_request(text, context):
+    """What classify_message sends the server in format v4 for this text after these messages ([[said by the sender of
+    the text?, text]]): {"system", "content", "grammar", "maxTokens", "count"}, or None when the text has no sentence."""
+    import acting
+    import chat_classify as cc
+    sentences = acting.sentences_of(text)
+    if not sentences:
+        return None
+    n = min(len(sentences), cc.MAX_BEATS)
+    ctx = tuple((m, t) for m, t in context)[-cc.CONTEXT_MAX:]
+    return {"system": cc.PROMPT_V4, "content": cc.v2_content(sentences[:cc.MAX_BEATS], ctx),
+            "grammar": cc.v4_grammar(n), "maxTokens": 12 + 8 * n, "count": n}
+
+
+def recorded_cases(path=None):
+    """recorded_lines.json: for each case of the record of the model's real answers (tools/record_judge.py,
+    engine/fixtures/judge_recorded.json): {"id", "text", "context", "request" (Python's own request for that text and
+    context, as the record names its fields: system, user, grammar, max_tokens, count), "recorded" (the request the record
+    says was sent), and the answer as _read_answer reads it (kind "recorded")}."""
+    record = json.loads((Path(path) if path else ROOT / "engine/fixtures/judge_recorded.json").read_text())
+    out = []
+    for c in record["cases"]:
+        asked = _judge_request(c["text"], c["context"])
+        request = None if asked is None else {"system": asked["system"], "user": asked["content"], "grammar": asked["grammar"],
+                                              "max_tokens": asked["maxTokens"], "count": asked["count"]}
+        pieces = [[p, lp] for p, lp in c["tokens"]]
+        out.append({"id": c["id"], "context": c["context"], "request": request, "recorded": c["request"],
+                    **_read_answer("me", c["text"], request["count"] if request else 0, c["answer"], pieces, "recorded")})
+    return out
+
+
 def request_cases(rng, count=JUDGE_REQUESTS):
     """requests.json: [{"kind": "v4" | "corpus" | "edge", "text", "context": [[said by the sender of the text?, text]]
     (the messages before it as given, 0 to 5 of its chat's, the last CONTEXT_MAX are read), "request": None | {"system",
@@ -1514,13 +1545,7 @@ def request_cases(rng, count=JUDGE_REQUESTS):
     for k, text in enumerate(edges):
         picked += [("edge", text, contexts[(k + j) % len(contexts)]) for j in (0, 1)]
     for kind, text, context in picked:
-        sentences = acting.sentences_of(text)
-        request = None
-        if sentences:
-            n = min(len(sentences), cc.MAX_BEATS)
-            ctx = tuple((m, t) for m, t in context)[-cc.CONTEXT_MAX:]
-            request = {"system": cc.PROMPT_V4, "content": cc.v2_content(sentences[:cc.MAX_BEATS], ctx),
-                       "grammar": cc.v4_grammar(n), "maxTokens": 12 + 8 * n, "count": n}
+        request = _judge_request(text, context)
         out.append({"kind": kind, "text": text, "context": context, "request": request})
     return out
 
@@ -1660,7 +1685,9 @@ def judge_fixtures(out, requests=JUDGE_REQUESTS, answers=JUDGE_ANSWERS, malforme
             judged_chat_cases(random.Random(JUDGE_SEED + 2), chats))
     for name, data in zip(("requests", "answers", "chats"), made):
         _write(out / f"{name}.json", data)
-    print(f"judge: {len(made[0])} requests, {len(made[1])} answers, {len(made[2])} chats, {time.time() - start:.0f}s")
+    recorded = recorded_cases()
+    _write(out / "recorded_lines.json", recorded)
+    print(f"judge: {len(made[0])} requests, {len(made[1])} answers, {len(made[2])} chats, {len(recorded)} recorded, {time.time() - start:.0f}s")
     return made
 
 
@@ -1686,7 +1713,8 @@ def write_fixtures(catalog, out):
 
 # what else the references are made by, besides the modules imported and the files read while they are written: the
 # reference pictures' renderer and the prototype engine it draws with (engine/scripts/fixtures.sh runs it afterwards)
-SOURCES_BESIDE = ("engine/fixtures/render_reference.js", "catalog/rig_engine.js", "engine/scripts/fixtures.sh")
+SOURCES_BESIDE = ("engine/fixtures/render_reference.js", "catalog/rig_engine.js", "engine/scripts/fixtures.sh",
+                  "engine/fixtures/judge_recorded.json", "tools/record_judge.py")
 # (what is read but is no source: made by the pipeline itself, or not of the checkout)
 SOURCES_NOT = ("build", ".venv", "node_modules", "__pycache__", ".git")
 _reads = None  # the files opened for reading since note_reads(), or None when none are noted
