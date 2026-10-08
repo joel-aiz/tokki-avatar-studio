@@ -19,7 +19,7 @@ mod speaking;
 use crate::curves::Curves;
 use crate::feeling::{behavior, blend, close, emoji_feeling, join, parse_line, recipe, LineIn, Mix};
 use crate::mood::{with_moods, Moods};
-use crate::performance::{Clip, Effect, Line, Performance};
+use crate::performance::{check_duration, Clip, Effect, Line, Performance};
 use crate::pynum::{py_max, py_round};
 use crate::pyrandom::{seed_of, PyRandom};
 use crate::rules::{Behavior, Rules};
@@ -356,6 +356,8 @@ fn act<'a>(rules: &'a Rules, script: &Script, before: &[Moods], from: Option<(f6
     let mut stage = Stage::new(rules, script, from)?;
     let first_no = stage.line_no;
     for (k, (line, before)) in script.lines.iter().zip(before).enumerate() {
+        // (a time no plan can have: refused before more is laid from it)
+        check_duration(stage.t)?;
         line.check(rules)?;
         let line_no = u32::try_from(k).ok().and_then(|k| first_no.checked_add(k)).ok_or_else(|| input("too many lines to number"))?;
         stage.line_no = line_no;

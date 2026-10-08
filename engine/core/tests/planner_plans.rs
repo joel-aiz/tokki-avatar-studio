@@ -81,7 +81,8 @@ fn a_script_the_actor_cannot_act_is_an_error_and_never_a_panic() {
     let say = |text: &str| LineIn { who: "me".into(), text: text.into(), ..Default::default() };
     let script = |lines: Vec<LineIn>| Script { lines, me: "me".into(), ..Default::default() };
     // numbers that are not numbers, a pace below zero, a plan longer than a plan may be
-    for (rate, until) in [(Some(f64::NAN), None), (Some(f64::INFINITY), None), (Some(-3.0), None), (None, Some(f64::NAN)), (None, Some(f64::INFINITY)), (None, Some(1e9))] {
+    for (rate, until) in [(Some(f64::NAN), None), (Some(f64::INFINITY), None), (Some(-3.0), None), (None, Some(f64::NAN)), (None, Some(f64::INFINITY)), (None, Some(1e9)),
+                          (Some(1e-300), None), (Some(1e-4), None), (Some(5e-324), None)] {
         let bad = Script { rate, until, ..script(vec![say("안녕!")]) };
         assert!(perform(&shared, &bad).is_err(), "rate {rate:?}, until {until:?}");
     }
@@ -138,7 +139,10 @@ fn the_lines_alone_are_timed_as_the_plan_times_them() {
     let script = script_of(&chat_file("solo-greeting-said")["chat"]);
     assert!(timing(&shared, &script, &[], (1.1, 0)).is_err(), "lines without what came before them");
     let before = with_moods(&shared.rules, &script.lines, None).unwrap();
-    assert!(timing(&shared, &script, &before, (f64::NAN, 0)).is_err());
+    for start in [f64::NAN, f64::INFINITY, -1.0, 1e9] {
+        assert!(timing(&shared, &script, &before, (start, 0)).is_err(), "from {start}");
+    }
+    assert!(perform(&shared, &Script { rate: Some(1e300), ..script.clone() }).is_ok(), "words said in no time at all");
     assert!(timing(&shared, &script, &before, (1.1, u32::MAX)).is_err(), "more lines than numbers");
 }
 

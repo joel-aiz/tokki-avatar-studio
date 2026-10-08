@@ -7,7 +7,7 @@ use super::{input, rules_error, Said, Stage, EXPR};
 use crate::feeling::{at_once, behavior, blend, budget, pause_after, point_of, recipe, LineIn, Sentence, Under};
 use crate::mood::{felt_step, mood_worn, Moods};
 use crate::mouth::{intonation, latin, mouth_beats, opening, syllable_mouths, MouthBeat, Pose as MouthPose, Syllable};
-use crate::performance::{Effect, Line};
+use crate::performance::{check_duration, Effect, Line};
 use crate::pynum::{py_max, py_min, py_round, py_sum};
 use crate::rules::{Behavior, Rules};
 use crate::text;
@@ -218,6 +218,8 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         let under = unders.get(k).ok_or_else(|| input("a sentence with no mood under it"))?.as_ref().map(|(mix, level)| (mix, *level));
         let mood = stage.mood_from(&sentences[k].emotion, sentences[k].intensity, t - rules.lead, under)?;
         let (mut sylls, stop) = syllable_mouths(rules, &sentences[k].text, t, stage.syllable / mood.speed * if quiet { rules.quiet_slow } else { 1.0 })?;
+        // (a plan cannot last this long: refused here, before what is laid over the sentence's length)
+        check_duration(stop)?;
         sentences[k].stop = stop;
         if let Some(cap) = capped.filter(|cap| stop - t > *cap) {
             // (acted in short: its start said, for its share of the time)
