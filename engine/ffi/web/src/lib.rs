@@ -35,20 +35,94 @@ impl Performance {
     }
     #[wasm_bindgen(getter)]
     pub fn duration(&self) -> f64 { self.inner.duration() }
-    /// The lines as JSON: [{speaker, text, start, end}].
+    /// The lines as JSON: [{number, mine, text, start, end}]. `number` is the line's index in the plan, `mine` is "said
+    /// by the avatar the plan belongs to".
     #[wasm_bindgen(js_name = linesJson)]
     pub fn lines_json(&self) -> String {
-        let lines: Vec<serde_json::Value> = self.inner.lines().iter()
-            .map(|l| serde_json::json!({"speaker": l.speaker, "text": l.text, "start": l.t0, "end": l.t1}))
+        let lines: Vec<serde_json::Value> = self.inner.lines().iter().enumerate()
+            .map(|(k, l)| serde_json::json!({"number": k, "mine": l.speaker == "bot", "text": l.text, "start": l.t0, "end": l.t1}))
             .collect();
         serde_json::Value::Array(lines).to_string()
     }
+    /// The plan as JSON, in the format `new Performance` reads (the parity test compares it with the Mac's).
+    #[wasm_bindgen(js_name = toJson)]
+    pub fn to_json(&self) -> String { self.inner.to_json().to_string() }
     /// The index of the line said at the moment (into linesJson), -1 when none.
     #[wasm_bindgen(js_name = saidLine)]
     pub fn said_line(&self, seconds: f64) -> i32 { self.inner.said(seconds).map_or(-1, |(i, _)| i as i32) }
     /// How many characters of that line are said (0 when none).
     #[wasm_bindgen(js_name = saidChars)]
     pub fn said_chars(&self, seconds: f64) -> u32 { self.inner.said(seconds).map_or(0, |(_, n)| n) }
+}
+
+/// Both avatars' plans of a chat at a moment: take each once.
+#[wasm_bindgen]
+pub struct ChatPlans { me: Option<Performance>, other: Option<Performance> }
+
+#[wasm_bindgen]
+impl ChatPlans {
+    /// My plan (once: a second call throws).
+    #[wasm_bindgen(js_name = takeMe)]
+    pub fn take_me(&mut self) -> Result<Performance, JsError> { self.me.take().ok_or_else(|| err("my plan was taken")) }
+    /// The other avatar's plan (once: a second call throws).
+    #[wasm_bindgen(js_name = takeOther)]
+    pub fn take_other(&mut self) -> Result<Performance, JsError> { self.other.take().ok_or_else(|| err("the other plan was taken")) }
+}
+
+/// A live chat: messages come one by one (`say`), and after each both avatars' acting plans are made again (`plans`).
+/// Play a plan at `now - plan origin` on the app's clock (the engine does: `seek(now)`), and swap to a new plan with
+/// `playBlended`.
+#[wasm_bindgen]
+pub struct Chat { inner: avatar_engine::chat::Chat }
+
+/// A seed given as a JS number: a whole number from 0 to 2^53.
+fn seed_of(seed: f64) -> Result<u64, JsError> {
+    if seed.is_finite() && seed.fract() == 0.0 && (0.0..=9_007_199_254_740_992.0).contains(&seed) { Ok(seed as u64) } else { Err(err("the seed is not a whole number from 0 to 2^53")) }
+}
+
+#[wasm_bindgen]
+impl Chat {
+    /// A chat of the bundle's rules: messages shown whole, said at the actor's pace, seed 0.
+    #[wasm_bindgen(constructor)]
+    pub fn new(bundle: &Bundle) -> Chat { Chat { inner: avatar_engine::chat::Chat::new(&bundle.inner) } }
+    /// A chat said at `rate` syllables a second (undefined: the actor's pace; 0 throws), its messages shown whole
+    /// (`atOnce`) or as they are said, its eyes' rhythm drawn from `seed` (give each chat its own).
+    #[wasm_bindgen(js_name = with)]
+    pub fn with_settings(bundle: &Bundle, rate: Option<f64>, at_once: bool, seed: f64) -> Result<Chat, JsError> {
+        if rate == Some(0.0) {
+            return Err(err("a rate of 0 is no rate: leave it out for the actor's pace"));
+        }
+        Ok(Chat { inner: avatar_engine::chat::Chat::with(&bundle.inner, rate, at_once, seed_of(seed)?).map_err(err)? })
+    }
+    /// A message is said. `at`: the app's clock when it came (undefined: it follows the message before). `labelsJson`:
+    /// `{"emotion"?, "intensity"?, "beats"?, "hidden"?, "reaction"?}` as a model judged it (undefined: the word rules
+    /// judge). Returns the message's number. Throws (the chat as it was) for a text too long, an `at` that is no time or
+    /// is before the message before, labels that do not parse or name what the bundle lacks.
+    pub fn say(&mut self, mine: bool, text: &str, at: Option<f64>, labels_json: Option<String>) -> Result<f64, JsError> {
+        let labels = labels_json.as_deref().map(avatar_engine::line::labels_from_json).transpose().map_err(err)?;
+        let who = if mine { avatar_engine::chat::Who::Me } else { avatar_engine::chat::Who::Other };
+        self.inner.say(who, text, at, labels).map(|number| number as f64).map_err(err)
+    }
+    /// Both avatars' plans at `now` on the app's clock, lasting a minute past it.
+    pub fn plans(&mut self, now: f64) -> Result<ChatPlans, JsError> {
+        let (me, other) = self.inner.plans(now).map_err(err)?;
+        Ok(ChatPlans { me: Some(Performance { inner: me }), other: Some(Performance { inner: other }) })
+    }
+    /// The messages of the chat's window as JSON: [{number, mine, text, start, end}] (`mine`: said by me; times on the
+    /// app's clock).
+    #[wasm_bindgen(js_name = linesJson)]
+    pub fn lines_json(&self) -> String {
+        let lines: Vec<serde_json::Value> = self.inner.lines().iter()
+            .map(|l| serde_json::json!({"number": l.number, "mine": l.who == avatar_engine::chat::Who::Me, "text": l.text, "start": l.start, "end": l.end}))
+            .collect();
+        serde_json::Value::Array(lines).to_string()
+    }
+    /// The number of the message said at `now` (the app's clock), -1 between messages.
+    #[wasm_bindgen(js_name = saidLine)]
+    pub fn said_line(&self, now: f64) -> f64 { self.inner.said(now).map_or(-1.0, |(number, _)| number as f64) }
+    /// How many characters of that message are said (0 when none).
+    #[wasm_bindgen(js_name = saidChars)]
+    pub fn said_chars(&self, now: f64) -> u32 { self.inner.said(now).map_or(0, |(_, n)| n) }
 }
 
 #[wasm_bindgen]
@@ -77,6 +151,14 @@ impl AvatarEngine {
     pub fn play(&mut self, performance: &Performance) -> Result<(), JsError> {
         self.inner.play(performance.inner.clone()).map_err(err)
     }
+    /// Takes up a new plan at the moment last shown (`seek`), blended in from what is on screen over `blend` seconds.
+    /// Throws (nothing changes) for a `blend` that is no number or is below 0, or when the avatar lacks something the
+    /// plan names; a `blend` of 0 or nothing playing: as `play`.
+    #[wasm_bindgen(js_name = playBlended)]
+    pub fn play_blended(&mut self, performance: &Performance, blend: f64) -> Result<(), JsError> {
+        self.inner.play_blended(performance.inner.clone(), blend).map_err(err)
+    }
+    /// Shows the moment `seconds` of the app's clock (the plan is read at `seconds` minus its origin).
     pub fn seek(&mut self, seconds: f64) { self.inner.seek(seconds) }
     pub fn stop(&mut self) { self.inner.stop() }
     pub fn playing(&self) -> bool { self.inner.playing() }

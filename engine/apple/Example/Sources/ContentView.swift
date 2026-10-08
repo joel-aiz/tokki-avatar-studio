@@ -162,8 +162,8 @@ final class Stage: ObservableObject {
         if let plan = mePlan, let said = plan.said(seconds: time) {
             if Int(said.line) < meLines.count {
                 let line = meLines[Int(said.line)]
-                // in a plan "bot" is the avatar the plan belongs to (here: me), "user" is its partner
-                speaker = line.speaker == "bot" ? "나" : "상대"
+                // in a plan `mine` is the avatar the plan belongs to (here: me)
+                speaker = line.mine ? "나" : "상대"
                 // the engine counts characters as Unicode scalars (as Python does)
                 self.said = String(String.UnicodeScalarView(line.text.unicodeScalars.prefix(Int(said.chars))))
             }

@@ -111,6 +111,39 @@ pub fn beats_in<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<Opt
     Ok(Some(out))
 }
 
+/// The most bytes of the JSON an app gives a message as its labels.
+pub const LABELS_JSON_MAX: usize = 100_000;
+
+/// The labels of a message as an app writes them: the members of a chat file's line but who, text and at.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LabelsJson {
+    emotion: Option<EmotionIn>,
+    intensity: Option<f64>,
+    #[serde(default, deserialize_with = "beats_in")]
+    beats: Option<Vec<Option<BeatIn>>>,
+    hidden: Option<HiddenIn>,
+    reaction: Option<ReactionIn>,
+}
+
+/// A message's labels from JSON: `{"emotion"?, "intensity"?, "beats"?, "hidden"?, "reaction"?}`. An error when the JSON
+/// does not parse or has a member a line does not. The message says where it stopped, never what was written (it may
+/// hold a user's words); names the rules do not know are found when the message is said (`LineIn::check`).
+pub fn labels_from_json(json: &str) -> Result<crate::chat::Labels, EngineError> {
+    if json.len() > LABELS_JSON_MAX {
+        return Err(input(format!("the labels are longer than {LABELS_JSON_MAX} bytes")));
+    }
+    let labels: LabelsJson = serde_json::from_str(json).map_err(|e| {
+        let kind = match e.classify() {
+            serde_json::error::Category::Syntax | serde_json::error::Category::Eof => "is not JSON",
+            serde_json::error::Category::Io => "cannot be read",
+            serde_json::error::Category::Data => "is not what a line's labels are",
+        };
+        input(format!("the labels {kind} (line {}, column {})", e.line(), e.column()))
+    })?;
+    Ok(crate::chat::Labels { emotion: labels.emotion, intensity: labels.intensity, beats: labels.beats, hidden: labels.hidden, reaction: labels.reaction })
+}
+
 /// An emotion as Python takes it: none when it is None, "" or {} (`if emotion`).
 pub(crate) fn given(emotion: Option<&EmotionIn>) -> Option<&EmotionIn> {
     emotion.filter(|e| match e {

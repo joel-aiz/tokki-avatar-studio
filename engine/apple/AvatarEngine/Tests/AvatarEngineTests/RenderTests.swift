@@ -102,4 +102,106 @@ final class RenderTests: XCTestCase {
         XCTAssertFalse(engine.playing())
         XCTAssertThrowsError(try Performance(json: Data("{ broken".utf8)))
     }
+
+    func fixtureDir(_ path: String) -> URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../fixtures/out/" + path).standardized
+    }
+
+    func frameOf(_ engine: AvatarEngine) -> Data {
+        let (width, height) = (UInt32(100), UInt32(140))
+        let count = Int(width) * Int(height) * 4
+        let pixels = UnsafeMutableRawPointer.allocate(byteCount: count, alignment: 16)
+        defer { pixels.deallocate() }
+        XCTAssertTrue(engine.renderInto(address: UInt64(UInt(bitPattern: pixels)), length: UInt64(count), width: width, height: height))
+        return Data(bytes: pixels, count: count)
+    }
+
+    func isNotOnlyBackground(_ frame: Data) -> Bool {
+        Set(stride(from: 0, to: frame.count, by: 4).map { frame[$0..<$0 + 4] }).count > 1
+    }
+
+    /// Two sides say lines, the plans are made and played blended, bad input is thrown.
+    func testAChatGivesBothAvatarsPlansPlayedBlended() throws {
+        let index = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureDir("performances/index.json"))) as! [String: Any]
+        let combos = index["combos"] as! [String: [String: String]]
+        let bundle = try AvatarBundle(files: bundleFiles())
+        let me = try AvatarEngine(bundle: bundle, selection: combos["me"]!)
+        let other = try AvatarEngine(bundle: bundle, selection: combos["other"]!)
+        let chat = try Chat(bundle: bundle)
+        XCTAssertEqual(try chat.say(who: .me, text: "안녕! 오늘 정말 기분 좋아.", at: 1.0, labelsJson: nil), 0)
+        XCTAssertEqual(try chat.say(who: .other, text: "나도 좋아! 같이 놀자.", at: 4.0, labelsJson: #"{"emotion":"joy","intensity":0.8}"#), 1)
+        let plans = try chat.plans(now: 4.5)
+        try me.playBlended(performance: plans.me, blend: 0)
+        try other.playBlended(performance: plans.other, blend: 0)
+        me.seek(seconds: 6.0)
+        other.seek(seconds: 6.0)
+        XCTAssertTrue(isNotOnlyBackground(frameOf(me)) && isNotOnlyBackground(frameOf(other)))
+
+        let lines = chat.lines()
+        XCTAssertEqual(lines.map { $0.number }, [0, 1])
+        XCTAssertEqual(lines.map { $0.mine }, [true, false])
+        XCTAssertEqual(plans.me.lines().map { $0.mine }, [true, false])
+        XCTAssertEqual(plans.other.lines().map { $0.mine }, [false, true])
+        XCTAssertNil(chat.said(seconds: lines[0].start - 0.5))
+        XCTAssertEqual(chat.said(seconds: lines[1].start + 0.01)?.line, 1)
+        XCTAssertGreaterThan(try XCTUnwrap(chat.said(seconds: lines[1].end - 0.01)).chars, 0)
+
+        // a third message comes while the second is said: the new plan is blended in from what is on screen
+        let before = frameOf(me)
+        XCTAssertEqual(try chat.say(who: .me, text: "그럼 지금 갈게!", at: 6.0, labelsJson: nil), 2)
+        let next = try chat.plans(now: 6.0)
+        try me.playBlended(performance: next.me, blend: 0.4)
+        me.seek(seconds: 6.0)
+        XCTAssertEqual(frameOf(me), before)
+        me.seek(seconds: 6.2)
+        XCTAssertTrue(isNotOnlyBackground(frameOf(me)))
+
+        // what is thrown, and that it does not repeat what was written
+        let secret = "비밀스러운말"
+        func thrown(_ body: () throws -> Void) -> String? {
+            do { try body() } catch { return "\(error)" }
+            return nil
+        }
+        let refused: [String?] = [
+            thrown { _ = try chat.say(who: .me, text: String(repeating: "가", count: 2001), at: 7.0, labelsJson: nil) },
+            thrown { _ = try chat.say(who: .me, text: secret, at: 7.0, labelsJson: "{ broken \(secret)") },
+            thrown { _ = try chat.say(who: .me, text: secret, at: 7.0, labelsJson: #"{"\#(secret)": 1}"#) },
+            thrown { _ = try chat.say(who: .me, text: secret, at: 7.0, labelsJson: #"{"emotion": "\#(secret)"}"#) },
+            thrown { _ = try chat.say(who: .me, text: secret, at: Double.nan, labelsJson: nil) },
+            thrown { _ = try chat.say(who: .me, text: secret, at: 1.0, labelsJson: nil) },
+            thrown { _ = try chat.plans(now: Double.nan) },
+            thrown { _ = try Chat(bundle: bundle, rate: 0) },
+            thrown { try me.playBlended(performance: next.me, blend: Double.nan) },
+        ]
+        for (k, message) in refused.enumerated() {
+            let text = try XCTUnwrap(message, "case \(k) was not refused")
+            XCTAssertFalse(text.contains(secret), "case \(k): the error repeats what was written")
+        }
+        XCTAssertEqual(chat.lines().count, 3)
+        _ = try Chat(bundle: bundle, rate: 5, atOnce: false, seed: UInt64.max)
+    }
+
+    /// What a message costs on the phone: `say` and `plans` after each message of a sample chat, sent one by one.
+    func testWhatAMessageCosts() throws {
+        let file = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureDir("planner/chats/sample-heaven-said.json"))) as! [String: Any]
+        let messages = (file["chat"] as! [String: Any])["lines"] as! [[String: Any]]
+        let bundle = try AvatarBundle(files: bundleFiles())
+        var total = 0.0
+        var worst = 0.0
+        let rounds = 3
+        for round in 0..<rounds {
+            let chat = try Chat(bundle: bundle, rate: nil, atOnce: true, seed: UInt64(round))
+            for (k, message) in messages.enumerated() {
+                let now = 2.0 + 4.0 * Double(k)
+                let started = Date()
+                _ = try chat.say(who: (message["who"] as! String) == "me" ? .me : .other, text: message["text"] as! String, at: now, labelsJson: nil)
+                let plans = try chat.plans(now: now)
+                let ms = Date().timeIntervalSince(started) * 1000
+                XCTAssertGreaterThan(plans.me.duration(), 1)
+                total += ms
+                worst = max(worst, ms)
+            }
+        }
+        print("say + plans ms per message (\(messages.count) messages of a sample chat, \(rounds) rounds): mean \(total / Double(rounds * messages.count)), worst \(worst)")
+    }
 }

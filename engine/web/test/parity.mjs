@@ -75,3 +75,95 @@ for (const pick of picks) {
 }
 console.log('worst', worst, 'poses checked', checked, 'acting checked', actingChecked);
 if (!Number.isFinite(worst) || worst > 0.0005) { console.error('the web build draws otherwise'); process.exit(1); }
+
+// planning: the chats the Mac's build planned (core test native_plans, out/native/plan__<id>__<who>.json) planned again
+// through the web build's Chat. Structure equal exactly, every number within 1e-9; how many differ at all is printed.
+const { Chat } = wasm.default ?? wasm;
+const TOLERANCE = 1e-9;
+const planned = JSON.parse(fs.readFileSync(path.join(out, 'native', 'plan_chats.json'), 'utf8'));
+if (planned.chats.length < 33) { console.error(`plan_chats.json has ${planned.chats.length} chats`); process.exit(1); }
+const count = { numbers: 0, differing: 0, largest: 0, largestAt: '' };
+/** The first place two plan JSONs differ in structure (a key, a length, a type, a string), else null; numbers are counted. */
+function compare(a, b, where) {
+  if (typeof a === 'number' && typeof b === 'number') {
+    count.numbers++;
+    const d = Math.abs(a - b);
+    if (d > 0) count.differing++;
+    if (d > count.largest) { count.largest = d; count.largestAt = where; }
+    return d > TOLERANCE ? `${where}: ${a} / ${b} (differ by ${d})` : null;
+  }
+  if (Array.isArray(a) !== Array.isArray(b) || typeof a !== typeof b || (a === null) !== (b === null)) return `${where}: not the same kind of value`;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return `${where}: ${a.length} / ${b.length} items`;
+    for (let k = 0; k < a.length; k++) { const d = compare(a[k], b[k], `${where}[${k}]`); if (d) return d; }
+    return null;
+  }
+  if (a !== null && typeof a === 'object') {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.join('\u0000') !== kb.join('\u0000')) {
+      const only = ka.filter((k) => !kb.includes(k)).map((k) => `${k} (web only)`).concat(kb.filter((k) => !ka.includes(k)).map((k) => `${k} (Mac only)`));
+      return `${where}: keys differ${only.length ? ': ' + only.join(', ') : ' in order'}`;
+    }
+    for (const k of ka) { const d = compare(a[k], b[k], `${where}.${k}`); if (d) return d; }
+    return null;
+  }
+  return a === b ? null : `${where}: ${JSON.stringify(a)} / ${JSON.stringify(b)}`;
+}
+const structural = [];
+let plansChecked = 0;
+for (const entry of planned.chats) {
+  const file = JSON.parse(fs.readFileSync(path.join(out, 'planner', 'chats', `${entry.id}.json`), 'utf8'));
+  const chat = Chat.with(bundle, entry.rate ?? undefined, entry.atOnce, planned.seed);
+  for (const line of file.chat.lines) {
+    const labels = {};
+    for (const key of ['emotion', 'intensity', 'beats', 'hidden', 'reaction']) if (key in line) labels[key] = line[key];
+    chat.say(line.who === 'me', line.text, undefined, Object.keys(labels).length ? JSON.stringify(labels) : undefined);
+  }
+  const both = chat.plans(planned.now);
+  for (const [who, plan] of [['me', both.takeMe()], ['other', both.takeOther()]]) {
+    const mac = JSON.parse(fs.readFileSync(path.join(out, 'native', `plan__${entry.id}__${who}.json`), 'utf8'));
+    const difference = compare(JSON.parse(plan.toJson()), mac, '$');
+    if (difference) structural.push(`${entry.id} (${who}): ${difference}`);
+    plansChecked++;
+  }
+}
+console.log(`plans checked ${plansChecked} (${planned.chats.length} chats); numbers compared ${count.numbers}; differing at all ${count.differing}; largest difference ${count.largest}${count.largest ? ' at ' + count.largestAt : ''}`);
+// the chat's own API: numbers, lines, said, refusals that do not echo the text, a blended swap
+{
+  const refuse = (what, run, secret) => {
+    try { run(); } catch (e) { if (secret && String(e.message ?? e).includes(secret)) { console.error(`${what}: the error repeats what was written`); process.exit(1); } return; }
+    console.error(`${what} was not refused`); process.exit(1);
+  };
+  const secret = '비밀스러운말';
+  const chat = new Chat(bundle);
+  const first = chat.say(true, '안녕! 오늘 정말 기분 좋아.', 1.0, undefined);
+  const second = chat.say(false, '나도 좋아! 같이 놀자.', 4.0, JSON.stringify({ emotion: 'joy', intensity: 0.8 }));
+  const lines = JSON.parse(chat.linesJson());
+  if (first !== 0 || second !== 1 || lines.length !== 2 || lines[0].mine !== true || lines[1].mine !== false || lines[0].number !== 0) { console.error('the chat tells wrong lines'); process.exit(1); }
+  if (chat.saidLine(lines[0].start - 0.5) !== -1 || chat.saidLine(lines[1].start + 0.01) !== 1 || !(chat.saidChars(lines[1].end - 0.01) > 0)) { console.error('the chat says wrong lines'); process.exit(1); }
+  refuse('a text too long', () => chat.say(true, '가'.repeat(2001), 5.0, undefined));
+  refuse('bad labels', () => chat.say(true, secret, 5.0, `{ broken ${secret}`), secret);
+  refuse('unknown labels', () => chat.say(true, secret, 5.0, `{"${secret}": 1}`), secret);
+  refuse('an unknown emotion', () => chat.say(true, secret, 5.0, `{"emotion": "${secret}"}`), secret);
+  refuse('a NaN time', () => chat.say(true, secret, NaN, undefined), secret);
+  refuse('a time before the one before', () => chat.say(true, secret, 1.0, undefined), secret);
+  refuse('a rate of 0', () => Chat.with(bundle, 0, true, 1));
+  for (const seed of [1.5, -1, 2 ** 53 + 2, NaN, Infinity]) refuse(`seed ${seed}`, () => Chat.with(bundle, undefined, true, seed));
+  Chat.with(bundle, 5, false, 2 ** 53);
+  refuse('a plan taken twice', () => { const p = chat.plans(4.5); p.takeMe(); p.takeMe(); });
+  if (JSON.parse(chat.linesJson()).length !== 2) { console.error('a refused message changed the chat'); process.exit(1); }
+  const combos = JSON.parse(fs.readFileSync(path.join(out, 'performances', 'index.json'), 'utf8')).combos;
+  const engine = new AvatarEngine(bundle, JSON.stringify(combos.me));
+  const both = chat.plans(4.5);
+  engine.playBlended(both.takeMe(), 0);
+  engine.seek(6.0);
+  chat.say(true, '그럼 지금 갈게!', 6.0, undefined);
+  engine.playBlended(chat.plans(6.0).takeMe(), 0.4);
+  engine.seek(6.2);
+  engine.render(100, 140);
+  const px = engine.frameCopy();
+  if (!px.some((v, k) => k > 3 && v !== px[k % 4])) { console.error('the blended frame is only the background'); process.exit(1); }
+  refuse('a blend of NaN', () => engine.playBlended(chat.plans(6.0).takeMe(), NaN));
+  console.log('chat api ok');
+}
+if (structural.length) { for (const s of structural) console.error(`the plans differ: ${s}`); process.exit(1); }

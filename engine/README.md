@@ -31,7 +31,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 파
 |---|---|---|
 | 계획 읽기 | `Performance(json:)` (깨졌거나 형식 버전이 다르면 오류) | `new Performance(bytes)` |
 | 전체 길이(초) | `duration()` | `.duration` |
-| 대사 목록 | `lines()` → `SpokenLine`(`speaker`, `text`, `start`, `end`) | `linesJson()` (JSON 문자열) |
+| 대사 목록 | `lines()` → `SpokenLine`(`number`, `mine`, `text`, `start`, `end`) | `linesJson()` (JSON 문자열) |
 | 그 시각에 말하는 대사 | `said(seconds:)` → `Said`(`line`: `lines()`의 번호, `chars`: 말한 글자 수), 없으면 nil | `saidLine(seconds)` (없으면 -1), `saidChars(seconds)` |
 | 재생 시작 | `engine.play(performance:)` (던진다) | `engine.play(performance)` |
 | 지금 몇 초인지 | `engine.seek(seconds:)` | `engine.seek(seconds)` |
@@ -49,7 +49,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 파
 - 재생하지 않을 때는 이전과 같다. 넣은 값을 따라가며 그린다(`tick`).
 
 ### 대사의 말하는 사람
-계획의 `lines`에서 `speaker`는 그 계획이 속한 아바타면 `"bot"`, 그 대화 상대면 `"user"`다. 한 대화의 두 계획(나·상대)에는 같은 대사가 들어 있다. 예제는 나의 계획의 대사를 보여 주고 `"bot"`을 「나」로 적는다. 말한 글자 수는 코드 포인트로 센다(파이썬이 글자를 세는 방식과 같다).
+계획의 `lines`에서 `mine`은 그 계획이 속한 아바타가 한 대사면 참, 그 대화 상대가 한 대사면 거짓이다(`number`는 계획 안의 순서). 한 대화의 두 계획(나·상대)에는 같은 대사가 들어 있다. 예제는 나의 계획의 대사를 보여 주고 `mine`이 참이면 「나」로 적는다. 라이브 대화(`Chat`)의 `lines()`에서는 `mine`이 「내가 한 말」이고 `number`는 대화 전체에서 이어지는 번호다. 말한 글자 수는 코드 포인트로 센다(파이썬이 글자를 세는 방식과 같다).
 
 ## 규칙이 앱에 들어가는 방법
 - **로직은 Rust 코드**로 엔진에 컴파일된다: 얼굴 규칙(`face.rs`), 곡선(`curves.rs`), 계획 읽기(`performance.rs`), 몸·클립(`body.rs`).

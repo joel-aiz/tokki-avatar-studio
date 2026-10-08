@@ -96,8 +96,8 @@ const frame = () => {
   const i = plans.me.saidLine(t);
   const b = $('bubble');
   if (i >= 0 && lines[i]) {
-    // in the me plan the avatar itself is "bot" and the partner "user" (the other plan has them the other way round)
-    b.firstChild.textContent = lines[i].speaker === 'bot' ? '나' : '상대';
+    // in the me plan `mine` is the avatar itself (the other plan has it the other way round)
+    b.firstChild.textContent = lines[i].mine ? '나' : '상대';
     b.lastChild.textContent = [...lines[i].text].slice(0, plans.me.saidChars(t)).join('');
   } else {
     b.firstChild.textContent = '';

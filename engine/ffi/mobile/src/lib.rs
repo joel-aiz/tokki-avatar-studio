@@ -22,19 +22,31 @@ impl From<Side> for avatar_engine::Side {
     fn from(s: Side) -> Self { match s { Side::Left => avatar_engine::Side::Left, Side::Right => avatar_engine::Side::Right } }
 }
 
-/// A line of a performance: who says it, what, and from when to when (seconds).
+/// Who says a message of a chat.
+#[derive(uniffi::Enum, Clone, Copy)]
+pub enum Who { Me, Other }
+
+impl From<Who> for avatar_engine::chat::Who {
+    fn from(w: Who) -> Self { match w { Who::Me => avatar_engine::chat::Who::Me, Who::Other => avatar_engine::chat::Who::Other } }
+}
+
+/// A line of a performance or of a chat: its number, whether it is said by "me", what, and from when to when
+/// (seconds). Of a `Performance`: `number` is the line's index in the plan and `mine` is "said by the avatar the plan
+/// belongs to". Of a `Chat`: the message's number (it runs on for the chat's whole life) and "said by me", on the app's
+/// clock.
 #[derive(uniffi::Record)]
 pub struct SpokenLine {
-    pub speaker: String,
+    pub number: u64,
+    pub mine: bool,
     pub text: String,
     pub start: f64,
     pub end: f64,
 }
 
-/// What is being said at a moment: the index into `lines()` and how many characters of it are said.
+/// What is being said at a moment: the line's number (see `SpokenLine`) and how many characters of it are said.
 #[derive(uniffi::Record)]
 pub struct Said {
-    pub line: u32,
+    pub line: u64,
     pub chars: u32,
 }
 
@@ -52,12 +64,71 @@ impl Performance {
     }
     pub fn duration(&self) -> f64 { self.inner.duration() }
     pub fn lines(&self) -> Vec<SpokenLine> {
-        self.inner.lines().iter()
-            .map(|l| SpokenLine { speaker: l.speaker.clone(), text: l.text.clone(), start: l.t0, end: l.t1 })
+        self.inner.lines().iter().enumerate()
+            .map(|(k, l)| SpokenLine { number: k as u64, mine: l.speaker == "bot", text: l.text.clone(), start: l.t0, end: l.t1 })
             .collect()
     }
     pub fn said(&self, seconds: f64) -> Option<Said> {
-        self.inner.said(seconds).map(|(line, chars)| Said { line: line as u32, chars })
+        self.inner.said(seconds).map(|(line, chars)| Said { line: line as u64, chars })
+    }
+}
+
+/// Both avatars' plans of a chat at a moment.
+#[derive(uniffi::Record)]
+pub struct ChatPlans {
+    pub me: Arc<Performance>,
+    pub other: Arc<Performance>,
+}
+
+/// A live chat: messages come one by one (`say`), and after each both avatars' acting plans are made again (`plans`).
+/// Play a plan at `now - plan origin` on the app's clock (the engine does: `seek(now)`), and swap to a new plan with
+/// `playBlended(performance:blend:)`.
+#[derive(uniffi::Object)]
+pub struct Chat {
+    inner: Mutex<avatar_engine::chat::Chat>,
+}
+
+impl Chat {
+    /// The chat, even after a panic poisoned the lock (a panic across the FFI would take the app down; a `say` that
+    /// fails leaves the chat as it was).
+    fn chat(&self) -> MutexGuard<'_, avatar_engine::chat::Chat> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[uniffi::export]
+impl Chat {
+    /// A chat of the bundle's rules. `rate`: syllables a second (nil: the actor's pace; 0 is refused); `atOnce`: a
+    /// message is shown whole (else as it is said); `seed`: what the eyes' rhythm is drawn from (give each chat its own).
+    #[uniffi::constructor(default(rate = None, at_once = true, seed = 0))]
+    pub fn new(bundle: Arc<AvatarBundle>, rate: Option<f64>, at_once: bool, seed: u64) -> Result<Arc<Self>, MobileError> {
+        if rate == Some(0.0) {
+            return Err(MobileError::Engine("a rate of 0 is no rate: leave it out for the actor's pace".into()));
+        }
+        Ok(Arc::new(Chat { inner: Mutex::new(avatar_engine::chat::Chat::with(&bundle.inner, rate, at_once, seed)?) }))
+    }
+    /// A message is said. `at`: the app's clock when it came (nil: it follows the message before). `labelsJson`:
+    /// `{"emotion"?, "intensity"?, "beats"?, "hidden"?, "reaction"?}` as a model judged it (nil: the word rules judge).
+    /// Returns the message's number. Throws (the chat as it was) for a text too long, an `at` that is no time or is
+    /// before the message before, labels that do not parse or name what the bundle lacks.
+    pub fn say(&self, who: Who, text: String, at: Option<f64>, labels_json: Option<String>) -> Result<u64, MobileError> {
+        let labels = labels_json.as_deref().map(avatar_engine::line::labels_from_json).transpose()?;
+        Ok(self.chat().say(who.into(), &text, at, labels)?)
+    }
+    /// Both avatars' plans at `now` on the app's clock, lasting a minute past it. Throws for a `now` that is no time.
+    pub fn plans(&self, now: f64) -> Result<ChatPlans, MobileError> {
+        let (me, other) = self.chat().plans(now)?;
+        Ok(ChatPlans { me: Arc::new(Performance { inner: me }), other: Arc::new(Performance { inner: other }) })
+    }
+    /// The messages of the chat's window (those since its last fold), with when each is said on the app's clock.
+    pub fn lines(&self) -> Vec<SpokenLine> {
+        self.chat().lines().into_iter()
+            .map(|l| SpokenLine { number: l.number, mine: l.who == avatar_engine::chat::Who::Me, text: l.text, start: l.start, end: l.end })
+            .collect()
+    }
+    /// The message said at `seconds` on the app's clock and how many of its characters are said; nil between messages.
+    pub fn said(&self, seconds: f64) -> Option<Said> {
+        self.chat().said(seconds).map(|(line, chars)| Said { line, chars })
     }
 }
 
@@ -127,7 +198,13 @@ impl AvatarEngine {
     pub fn play(&self, performance: Arc<Performance>) -> Result<(), MobileError> {
         Ok(self.engine().play(performance.inner.clone())?)
     }
-    /// Shows the moment `seconds` of the playing performance (kept inside it; nothing when none plays).
+    /// Takes up a new plan at the moment last shown (`seek`), blended in from what is on screen over `blend` seconds.
+    /// An error (nothing changes) for a `blend` that is no number or is below 0 or when the avatar lacks something the
+    /// plan names; a `blend` of 0 or nothing playing: as `play`.
+    pub fn play_blended(&self, performance: Arc<Performance>, blend: f64) -> Result<(), MobileError> {
+        Ok(self.engine().play_blended(performance.inner.clone(), blend)?)
+    }
+    /// Shows the moment `seconds` (the app's clock; the plan is read at `seconds` minus its origin) of the playing performance (kept inside it; nothing when none plays).
     pub fn seek(&self, seconds: f64) { self.engine().seek(seconds) }
     pub fn stop(&self) { self.engine().stop() }
     pub fn playing(&self) -> bool { self.engine().playing() }
