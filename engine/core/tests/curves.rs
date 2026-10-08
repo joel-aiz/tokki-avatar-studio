@@ -55,15 +55,26 @@ fn gestures_add_up_and_unknown_channels_are_zero() {
 
 #[test]
 fn a_keys_time_is_rounded_to_a_millionth_as_python_rounds_it() {
-    // (t, round(t, 6) in Python: a half goes by the exact binary value, which lies under or over it)
-    let cases = [(5e-7, 0.0), (1.5e-6, 2e-6), (2.5e-6, 3e-6), (0.1234565, 0.123456), (1.0000005, 1.000001), (2.0000015, 2.000002),
-                 (3.4999995, 3.499999), (7.0000025, 7.000002), (12.3456785, 12.345678), (0.25, 0.25), (1.0000004, 1.0), (1.0000006, 1.000001)];
-    for (t, rounded) in cases {
-        // a key at t and one a millionth after the rounded time: the value turns from 1 to 2 between the two
-        let track = Track::new(&[(t, 1.0), (rounded + 1e-6, 2.0)]);
-        assert_eq!(track.at(rounded), 1.0, "a key at {t} is at {rounded}");
-        assert!(track.at(rounded + 2e-7) > 1.0, "a key at {t} is not after {rounded}");
+    // numbers.json "round6": [[t, round(t, 6)]] of Python: a half of a millionth goes by the exact binary value, which
+    // lies under or over it (5e-7 -> 0.0, 1.5e-6 -> 2e-6); times of any size among them
+    let numbers = common::planner("numbers.json");
+    let cases = numbers["round6"].as_array().unwrap();
+    let (mut halves, mut far) = (0, 0);
+    for case in cases {
+        let (t, rounded) = (case[0].as_f64().unwrap(), case[1].as_f64().unwrap());
+        assert_eq!(avatar_engine::curves::round6(t).to_bits(), rounded.to_bits(), "round({t:e}, 6): {:e}, Python {rounded:e}", avatar_engine::curves::round6(t));
+        halves += (((t * 2e6).round() - t * 2e6).abs() < 1e-3 && (t * 2e6).round() % 2.0 != 0.0) as usize;
+        far += (t.abs() >= 4000.0) as usize;
+        // ...and that is where a track has the key: with one a millionth after it, the value turns between the two
+        if (0.0..4000.0).contains(&t) {
+            let track = Track::new(&[(t, 1.0), (rounded + 1e-6, 2.0)]);
+            assert_eq!(track.at(rounded), 1.0, "a key at {t} is at {rounded}");
+            assert!(track.at(rounded + 2e-7) > 1.0, "a key at {t} is not after {rounded}");
+        }
     }
+    assert!(cases.len() > 500 && halves > 100 && far > 20, "{} times, {halves} on a half, {far} far", cases.len());
+    assert!(cases.iter().any(|c| c[0].as_f64() == Some(5e-7) && c[1].as_f64() == Some(0.0)));
+    println!("numbers.json: {} key times rounded to a millionth ({halves} on a half of one, {far} of 4,000 s and more)", cases.len());
 }
 
 #[test]
