@@ -17,7 +17,7 @@ pub struct Track {
 /// `round(t, 6)` of a key's time, as acting._monotone rounds it (Python's: the nearest decimal to the exact value).
 /// A time times a million that is not within a millionth of a half rounds the same whichever way it is done, so
 /// only the others are rounded through the decimal digits (pynum::py_round, far slower).
-fn round6(t: f64) -> f64 {
+pub fn round6(t: f64) -> f64 {
     let p = t * 1e6;
     let off_half = (p - p.floor() - 0.5).abs();
     if p.abs() < 4e9 && off_half > 1e-6 {
@@ -124,6 +124,8 @@ pub struct Curves {
     pulses: Pulses,
     /// the channels' names in order
     channels: Vec<String>,
+    /// how many keys there are, the gestures' among them
+    count: usize,
     /// None once a key is added, until `prepare`: `value` then makes the channel's tracks at every call
     ready: Option<Ready>,
 }
@@ -141,7 +143,13 @@ impl Curves {
         let mut channels: Vec<String> = keys.keys().chain(pulses.keys()).cloned().collect();
         channels.sort();
         channels.dedup();
-        Curves { keys, pulses, channels, ready: None }
+        let count = keys.values().map(Vec::len).sum::<usize>() + pulses.values().flatten().map(Vec::len).sum::<usize>();
+        Curves { keys, pulses, channels, count, ready: None }
+    }
+
+    /// How many keys the layer holds, its gestures' among them.
+    pub fn key_count(&self) -> usize {
+        self.count
     }
 
     /// Are the tracks made (`value` reads them), or would `value` make the channel's own at every call?
@@ -149,8 +157,8 @@ impl Curves {
         self.ready.is_some()
     }
 
-    fn changed(&mut self, channel: &str) {
-        self.ready = None;
+    /// A channel's first key or gesture: its name among the channels'.
+    fn named(&mut self, channel: &str) {
         if let Err(at) = self.channels.binary_search_by(|c| c.as_str().cmp(channel)) {
             self.channels.insert(at, channel.to_string());
         }
@@ -162,22 +170,26 @@ impl Curves {
             Some(keys) => keys.push((t, value)),
             None => {
                 self.keys.insert(channel.to_string(), vec![(t, value)]);
+                self.named(channel);
             }
         }
-        self.changed(channel);
+        self.count += 1;
+        self.ready = None;
     }
 
     /// acting.py: Curves.pulse (773). A gesture: keys (s from t0, value), 0 before and after unless its ends say
     /// otherwise.
     pub fn pulse(&mut self, channel: &str, t0: f64, keys: &[(f64, f64)]) {
         let track: Vec<(f64, f64)> = keys.iter().map(|&(dt, v)| (t0 + dt, v)).collect();
+        self.count += track.len();
         match self.pulses.get_mut(channel) {
             Some(tracks) => tracks.push(track),
             None => {
                 self.pulses.insert(channel.to_string(), vec![track]);
+                self.named(channel);
             }
         }
-        self.changed(channel);
+        self.ready = None;
     }
 
     /// The tracks made of the keys, once: `value` reads them until a key is added.

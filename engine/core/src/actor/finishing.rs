@@ -2,7 +2,7 @@
 //! length, the feelings' poses become curves, and the eyes get their rhythm over the whole of it: blinks, small darts,
 //! and the drifts of a face held still. Their random numbers are seeded by the first line's text (+1, +2, +3), drawn
 //! in time order.
-use super::{input, rules_error, Script, Stage};
+use super::{check_time, input, rules_error, Stage};
 use crate::curves::Curves;
 use crate::feeling::Mix;
 use crate::performance::{check_duration, out_of_range, times_in_range, Alive, Clip, Parts, Performance, MAX_KEYS};
@@ -15,10 +15,25 @@ use std::collections::BTreeMap;
 /// A blink's lid over time: (s x how slow the feeling blinks, how far shut): shut a frame or more.
 const BLINK: [(f64, f64); 6] = [(0.0, 0.0), (0.05, 0.5), (0.08, 1.0), (0.12, 1.0), (0.16, 0.5), (0.22, 0.0)];
 
+/// The order of two times, neither a NaN (`in_time` has seen to it): Python's `<`, under which -0.0 and 0.0 are one
+/// time and stay in the order they came.
+fn by_time(a: &f64, b: &f64) -> std::cmp::Ordering {
+    a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+}
+
+/// Times that are to be sorted are numbers: a NaN among them has no place in an order (and the sort may panic on one).
+fn in_time(what: &str, mut times: impl Iterator<Item = f64>) -> Result<(), EngineError> {
+    if times.all(f64::is_finite) {
+        return Ok(());
+    }
+    Err(input(format!("{what} at a time that is not a number")))
+}
+
 /// Python's `sorted(times)` of floats.
-fn sorted(mut times: Vec<f64>) -> Vec<f64> {
-    times.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    times
+fn sorted(what: &str, mut times: Vec<f64>) -> Result<Vec<f64>, EngineError> {
+    in_time(what, times.iter().copied())?;
+    times.sort_by(by_time);
+    Ok(times)
 }
 
 /// `mood_at`: the Behavior from the last of the moods (sorted by time) that began at or before `at`.
@@ -27,17 +42,19 @@ fn mood_at(moods: &[(f64, Behavior)], at: f64) -> Result<&Behavior, EngineError>
     moods.get(k).map(|(_, mood)| mood).ok_or_else(|| input("no mood to act in"))
 }
 
-/// acting.py: perform (2105-2189). The stage's layers finished and made the plan.
-pub(super) fn finish(mut stage: Stage, script: &Script) -> Result<Performance, EngineError> {
+/// acting.py: perform (2105-2123). The lines are laid: the face goes back to rest (once a gesture's or an effect's
+/// parts are off it), and the plan's own length is known: to the end of its last words, gesture, mark and effect.
+/// A script's "until" (as long as the other avatar's plan) can only make it longer: `finish` is given the greater.
+pub(super) fn rest(stage: &mut Stage) -> Result<f64, EngineError> {
     let rules = stage.rules;
-    let first_text = script.lines.first().map_or("", |line| line.text.as_str());
     let t = stage.t;
+    check_time("the last line ends", t)?;
     // back to the rest face (once a gesture's effects on the face are gone: the lids came down over dizzy spirals)
-    let mut swaps = Vec::new(); // the pupils and what takes their place swap under a blink: the lids shut then
+    // the pupils and what takes their place swap under a blink (hearts for eyes): the lids shut then
     for e in &stage.effects {
         if rules.effect_hides.contains(&e.name) {
             let (on, off) = (e.start + rules.effect_ease / 2.0, e.end - rules.effect_ease / 2.0);
-            swaps.extend([on - 0.1, off - 0.1]);
+            stage.swaps.extend([on - 0.1, off - 0.1]);
             stage.covered.push((on + 0.5, off - 0.3)); // and no blink over them meanwhile
         }
     }
@@ -47,8 +64,7 @@ pub(super) fn finish(mut stage: Stage, script: &Script) -> Result<Performance, E
         .reduce(py_max).unwrap_or(t + 0.3);
     stage.emotion_to(Vec::new(), rest_at);
     stage.mood_from(&Mix::default(), 0.0, rest_at, None)?;
-    // (a chat: as long as the other avatar's)
-    let mut duration = py_max(py_max(t + rules.end_rest + 0.3, rest_at + rules.end_rest), script.until.unwrap_or(0.0));
+    let mut duration = py_max(t + rules.end_rest + 0.3, rest_at + rules.end_rest);
     if let Some(last) = stage.gestures.last() {
         // a gesture plays to its end, back at rest
         duration = py_max(duration, last.start + stage.gesture_length(&last.name)? + 0.3);
@@ -58,13 +74,21 @@ pub(super) fn finish(mut stage: Stage, script: &Script) -> Result<Performance, E
         let clip = rules.mark_info.get(name).ok_or_else(|| rules_error(format!("shared.json: rules.markInfo has no {name}")))?;
         duration = py_max(duration, start + clip.frames as f64 / clip.fps + 0.2);
     }
-    duration = stage.effects.iter().map(|e| e.end + 0.3).fold(duration, py_max);
+    Ok(stage.effects.iter().map(|e| e.end + 0.3).fold(duration, py_max))
+}
+
+/// acting.py: perform (2125-2189). The stage's layers finished over `duration` s (its own length from `rest`, or a
+/// longer one) and made the plan: the feelings' curves, the blinks, the eyes' darts, the drifts.
+pub(super) fn finish(mut stage: Stage, duration: f64) -> Result<Performance, EngineError> {
+    let rules = stage.rules;
     // (the passes below go over the whole length: one a plan may not have is refused before them)
     check_duration(duration)?;
+    let swaps = std::mem::take(&mut stage.swaps);
 
     // the emotion curves: ease from one pose into the next; a pose held long settles a little
     let mut targets = std::mem::take(&mut stage.targets);
-    targets.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    in_time("a face is worn", targets.iter().map(|(at, _)| *at))?;
+    targets.sort_by(|a, b| by_time(&a.0, &b.0));
     let mut prev: Vec<(String, f64)> = Vec::new();
     let of = |pose: &[(String, f64)], ch: &str| pose.iter().find(|(c, _)| c == ch).map_or(0.0, |(_, v)| *v);
     for (i, (at, pose)) in targets.iter().enumerate() {
@@ -91,7 +115,8 @@ pub(super) fn finish(mut stage: Stage, script: &Script) -> Result<Performance, E
     }
 
     let mut moods = std::mem::take(&mut stage.moods);
-    moods.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    in_time("a feeling moves the eyes", moods.iter().map(|(from, _)| *from))?;
+    moods.sort_by(|a, b| by_time(&a.0, &b.0));
     // blinks: as often and as slow as the feeling blinks, and with the big gaze shifts and the sentence ends (not
     // twice in 0.8 s, not over a wink's lid)
     // (a sentence end blinks as often as the feeling blinks: half the time at the neutral's pace, never in a glare)
@@ -108,9 +133,9 @@ pub(super) fn finish(mut stage: Stage, script: &Script) -> Result<Performance, E
             ends_blink.push(e);
         }
     }
-    let mut wanted = sorted(stage.gaze_shifts.iter().copied().chain(ends_blink).collect());
+    let mut wanted = sorted("the eyes move", stage.gaze_shifts.iter().copied().chain(ends_blink).collect())?;
     wanted.dedup(); // (`sorted(set(...))`)
-    let seed = seed_of(first_text);
+    let seed = stage.seed;
     let mut rng = PyRandom::new(seed + 1); // in time order: what comes later changes nothing before it
     let mut k = 1.2 + rng.random();
     while k < duration - 0.5 {
@@ -131,7 +156,7 @@ pub(super) fn finish(mut stage: Stage, script: &Script) -> Result<Performance, E
         return Err(out_of_range());
     }
     stage.accent.prepare();
-    for at in sorted(stage.onsets.clone()).into_iter().chain(sorted(wanted)) {
+    for at in sorted("a feeling comes on", stage.onsets.clone())?.into_iter().chain(sorted("the eyes blink", wanted)?) {
         if placed.iter().any(|p| (at - p).abs() < 0.8) || !(0.2 < at && at < duration - 0.3) {
             continue;
         }

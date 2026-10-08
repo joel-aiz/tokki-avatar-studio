@@ -11,7 +11,8 @@ pub const PERFORMANCE_FORMAT: u32 = 1;
 /// The longest plan (s); a time of a plan lies in -MAX_DURATION..2 x MAX_DURATION.
 pub const MAX_DURATION: f64 = 3600.0;
 
-const EXPR: &str = "expr:";
+/// The start of a face channel that is a feeling's expression (face_channels.EXPR): "expr:<name>[@region]".
+pub(crate) const EXPR: &str = "expr:";
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Line {
@@ -184,8 +185,7 @@ impl Performance {
         let Parts { duration, mut layers, alive, gestures, mut marks, effects, lines } = parts;
         marks.iter_mut().for_each(|m| m.size = 1.0);
         check_duration(duration)?;
-        let key_count: usize = layers.values().map(|l| l.keys().values().map(Vec::len).sum::<usize>()
-            + l.pulses().values().flatten().map(Vec::len).sum::<usize>()).sum();
+        let key_count: usize = layers.values().map(Curves::key_count).sum();
         if key_count > MAX_KEYS {
             return Err(bad(format!("a plan holds at most {MAX_KEYS} keys, this one {key_count}")));
         }

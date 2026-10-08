@@ -284,6 +284,8 @@ pub struct Rules {
     #[serde(rename = "AT_ONCE_SAID")] pub at_once_said: f64,
     #[serde(rename = "AT_ONCE_SPAN")] pub at_once_span: f64,
     #[serde(rename = "BITTER_BOB")] pub bitter_bob: f64,
+    /// how far a listener's eyes go to the other avatar (gaze x)
+    #[serde(rename = "CHAT_LOOK")] pub chat_look: f64,
     #[serde(rename = "COARTICULATE")] pub coarticulate: f64,
     #[serde(rename = "EFFECT_AFTER")] pub effect_after: f64,
     #[serde(rename = "EFFECT_EASE")] pub effect_ease: f64,
@@ -403,6 +405,8 @@ pub struct Rules {
     #[serde(rename = "BITTER_SMILE")] pub bitter_smile: Vec<(String, f64)>,
     /// the pairs of feelings that are close (each pair in sorted order)
     #[serde(rename = "CLOSE")] pub close: Vec<[String; 2]>,
+    /// the side each avatar of a chat looks to (gaze x: -1 or 1): "me", "other"
+    #[serde(rename = "CHAT_SIDES")] pub chat_sides: Ordered<f64>,
     #[serde(rename = "CUE_TAGS")] pub cue_tags: Ordered<String>,
     #[serde(rename = "EMOJI")] pub emoji: Ordered<EmojiFeeling>,
     #[serde(rename = "EMOJI_LEVELS")] pub emoji_levels: NumMap<f64>,
@@ -735,6 +739,15 @@ impl Rules {
         }
         if self.pause.get(',').is_none() {
             return Err("rules.PAUSE has no comma".into());
+        }
+        // a chat's two avatars (actor::perform_chat), each looking to a side
+        for who in ["me", "other"] {
+            if !self.chat_sides.get(who).is_some_and(|side| side.is_finite()) {
+                return Err(format!("rules.CHAT_SIDES has no side for {who}"));
+            }
+        }
+        if !self.chat_look.is_finite() {
+            return Err("rules.CHAT_LOOK is not a number".into());
         }
         Ok(())
     }

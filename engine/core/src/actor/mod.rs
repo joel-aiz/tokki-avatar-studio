@@ -1,25 +1,27 @@
 //! The actor (pipeline/acting.py `perform`): a script's lines made one avatar's acting plan: the face, the eyes, the
-//! head, the mouth and the body over time, for the lines the avatar says. Each function names the Python one it is a
-//! port of, statement by statement, in Python's order of arithmetic and of random draws: the plan is Python's key for
-//! key (tests/planner_plans.rs).
+//! head, the mouth and the body over time, for the lines the avatar says and the ones it hears; and a chat made both
+//! avatars' plans (`perform_chat`: acting.chat_motions). Each function names the Python one it is a port of, statement
+//! by statement, in Python's order of arithmetic and of random draws: the plans are Python's key for key
+//! (tests/planner_plans.rs).
 //!
-//! - this file: the script, the stage (perform's own variables and inner functions: emotion_to, mood_from, gesture,
-//!   onset, mark, glance), the loop over the lines, a line of emoji alone
+//! - this file: the script, the chat, the stage (perform's own variables and inner functions: emotion_to, mood_from,
+//!   gesture, onset, mark, glance), the loop over the lines, a line of emoji alone
 //! - speaking.rs: a line the avatar says, sentence by sentence
+//! - listening.rs: a line it hears, over the times its speaker says it (speak_span)
 //! - moves.rs: what the head and the face do on a tag, a question, a "메롱" (wink, raspberry, direct, ask, micro...)
 //! - finishing.rs: once the lines are laid: back to rest, the length, the feelings' curves, the blinks, the eyes' darts
 //!
-//! Not ported, and an error when asked for: a line the avatar hears (the listening branch, acting.py 1684-1735: the
-//! next step; `listening` below is its place), a voice (647-752 and its branches), a streamed answer ("stream": cps),
-//! a script without "me".
+//! Not ported, and an error when asked for: a voice (647-752 and its branches), a streamed answer ("stream": cps), a
+//! script without "me".
 mod finishing;
+mod listening;
 mod moves;
 mod speaking;
 
 use crate::curves::Curves;
 use crate::feeling::{behavior, blend, close, emoji_feeling, join, parse_line, recipe, LineIn, Mix};
 use crate::mood::{with_moods, Moods};
-use crate::performance::{check_duration, Clip, Effect, Line, Performance};
+use crate::performance::{Clip, Effect, Line, Performance, EXPR, MAX_DURATION, MAX_KEYS};
 use crate::pynum::{py_max, py_round};
 use crate::pyrandom::{seed_of, PyRandom};
 use crate::rules::{Behavior, Rules};
@@ -27,11 +29,22 @@ use crate::text;
 use crate::{EngineError, Shared};
 use serde::Deserialize;
 
-/// The start of a face channel that is a feeling's expression (face_channels.EXPR).
-pub(crate) const EXPR: &str = "expr:";
+/// The paces a script may be said at (syllables a second): the studio's own are 5 to 20, and a reference chat is
+/// said at 3. Outside these a plan is refused: far slower it could not end within a plan's length, far faster its
+/// keys pile up on one moment.
+pub const RATES: [f64; 2] = [1.0, 40.0];
 
 fn input(message: impl Into<String>) -> EngineError {
     EngineError::Input(message.into())
+}
+
+/// A time lines are laid from or to must be one a plan can have (0 to performance::MAX_DURATION s): `what` it is the
+/// time of is said in the error.
+fn check_time(what: &str, t: f64) -> Result<(), EngineError> {
+    if t.is_finite() && (0.0..=MAX_DURATION).contains(&t) {
+        return Ok(());
+    }
+    Err(input(format!("{what} at a time no plan has (0 to {MAX_DURATION} s)")))
 }
 
 /// The bundle's rules lack something the actor reads (Python: a KeyError).
@@ -48,7 +61,7 @@ pub struct Script {
     pub lines: Vec<LineIn>,
     /// whose avatar acts: the `who` of the lines it says
     pub me: String,
-    /// syllables a second the avatars speak at; None (or 0): the rules' pace
+    /// syllables a second the avatars speak at (within RATES); None (or 0): the rules' pace
     #[serde(default)]
     pub rate: Option<f64>,
     /// the side the other avatar is on (gaze x): where the eyes go while it speaks
@@ -60,6 +73,21 @@ pub struct Script {
     /// s the plan lasts at least (as long as the other avatar's)
     #[serde(default)]
     pub until: Option<f64>,
+}
+
+/// A chat of two avatars, "me" and "other" (the rules' CHAT_SIDES), each saying its own lines and hearing the other's
+/// on one timeline: what acting.chat_script makes each one's script of.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatIn {
+    #[serde(default)]
+    pub lines: Vec<LineIn>,
+    /// syllables a second the avatars speak at (within RATES); None (or 0): the rules' pace
+    #[serde(default)]
+    pub rate: Option<f64>,
+    /// the messages are shown whole: a long one is acted in short
+    #[serde(default)]
+    pub at_once: bool,
 }
 
 /// A line as it was said (an entry of acting.Performance.lines): its text and times, and when each sentence ends.
@@ -120,33 +148,58 @@ pub(crate) struct Stage<'a> {
     pub said_until: Option<f64>,
     /// s a syllable
     pub syllable: f64,
+    /// whose avatar acts: it says the lines of this `who` and hears the others
+    pub me: &'a str,
+    /// the side the other avatar is on (gaze x): where the eyes go while it speaks
+    pub toward: Option<f64>,
+    /// the messages are shown whole: a long one is acted in short
+    pub at_once: bool,
+    /// the seed of the first line's text: the eyes' rhythm over the whole plan is drawn from it (+1, +2, +3)
+    pub seed: u64,
+    /// times the pupils and what takes their place swap (an effect's hearts for eyes): a blink goes over each. Known
+    /// once the lines are laid (finishing::rest).
+    pub swaps: Vec<f64>,
+}
+
+/// acting.py: perform (1590-1591). s a syllable at a script's rate: syllables a second (a chat's pace); none given, or
+/// 0 as Python takes it: SYLLABLE's. A rate that is not a number or outside RATES is an error.
+fn syllable_of(rules: &Rules, rate: Option<f64>) -> Result<f64, EngineError> {
+    match rate {
+        None => Ok(rules.syllable),
+        Some(rate) if rate == 0.0 => Ok(rules.syllable),
+        Some(rate) if rate.is_finite() && (RATES[0]..=RATES[1]).contains(&rate) => Ok(1.0 / rate),
+        Some(_) => Err(input(format!("the script's rate is not {} to {} syllables a second", RATES[0], RATES[1]))),
+    }
 }
 
 impl<'a> Stage<'a> {
     /// acting.py: perform (1575-1615): the layers at rest and nothing laid yet. `from`: (the time the first line
     /// starts at, its number), the script's "_from".
-    fn new(rules: &'a Rules, script: &Script, from: Option<(f64, u32)>) -> Result<Stage<'a>, EngineError> {
-        for (what, value) in [("rate", script.rate), ("toward", script.toward), ("until", script.until), ("start", from.map(|(t, _)| t))] {
+    fn new(rules: &'a Rules, script: &'a Script, from: Option<(f64, u32)>) -> Result<Stage<'a>, EngineError> {
+        for (what, value) in [("toward", script.toward), ("until", script.until)] {
             if value.is_some_and(|v| !v.is_finite()) {
                 return Err(input(format!("the script's {what} is not a finite number")));
             }
         }
-        if script.rate.is_some_and(|rate| rate < 0.0) {
-            return Err(input("the script's rate is below 0"));
-        }
+        let syllable = syllable_of(rules, script.rate)?;
+        // (a chat opens by speaking: room for the face to come in from rest, and for the take too)
+        let (t, first_no) = from.unwrap_or((rules.start_rest + (rules.lead + rules.ease_in + 0.1), 0));
+        let first_text = script.lines.first().map_or("", |line| line.text.as_str());
+        let mut stage = Stage::bare(rules, &script.me, syllable, script.at_once, t, first_no, first_text)?;
+        stage.toward = script.toward;
+        Ok(stage)
+    }
+
+    /// A stage with nothing laid: for a script (`new`), and for one line timed alone as its speaker says it
+    /// (listening::speak_span), whose pace is the script's, already read.
+    fn bare(rules: &'a Rules, me: &'a str, syllable: f64, at_once: bool, t: f64, first_no: u32, first_text: &str) -> Result<Stage<'a>, EngineError> {
+        check_time("the first line starts", t)?;
         let rest = rules.behaviors.get("neutral").ok_or_else(|| rules_error("shared.json: rules.BEHAVIORS has no neutral"))?;
         let mut body = Curves::default();
         for (ch, v) in [("breath", rest.breath), ("breath_depth", rest.breath_depth), ("lean", 0.0)] {
             body.add(ch, 0.0, v);
         }
-        // syllables a second the character speaks at (a chat's pace); else SYLLABLE's
-        let syllable = match script.rate {
-            Some(rate) if rate != 0.0 => 1.0 / rate,
-            _ => rules.syllable,
-        };
-        // (a chat opens by speaking: room for the face to come in from rest, and for the take too)
-        let (t, first_no) = from.unwrap_or((rules.start_rest + (rules.lead + rules.ease_in + 0.1), 0));
-        let first_text = script.lines.first().map_or("", |line| line.text.as_str());
+        let seed = seed_of(first_text);
         Ok(Stage {
             rules,
             emo: Curves::default(),
@@ -174,10 +227,49 @@ impl<'a> Stage<'a> {
             effects: Vec::new(),
             heard: None,
             line_no: first_no,
-            rng: PyRandom::new(seed_of(first_text)),
+            rng: PyRandom::new(seed),
             said_until: None,
             syllable,
+            me,
+            toward: None,
+            at_once,
+            seed,
+            swaps: Vec::new(),
         })
+    }
+
+    /// The keys laid so far are no more than a plan may hold (performance::MAX_KEYS): asked as the lines are laid, so
+    /// a script too long for a plan is refused before its keys are all made.
+    pub fn check_keys(&self) -> Result<(), EngineError> {
+        let layers = [&self.emo, &self.accent, &self.gaze, &self.look, &self.blinks, &self.mouth, &self.head, &self.sacc, &self.body];
+        if layers.iter().map(|layer| layer.key_count()).sum::<usize>() > MAX_KEYS {
+            return Err(input(format!("the lines make a plan of more keys than a plan holds ({MAX_KEYS})")));
+        }
+        Ok(())
+    }
+
+    /// acting.py: perform (1680-1683, 1737-1741), one line laid from where the one before ended: said if it is the
+    /// avatar's own, else heard. `before`: what came before it (mood::with_moods).
+    fn lay(&mut self, line_no: u32, line: &LineIn, before: &Moods) -> Result<(), EngineError> {
+        let rules = self.rules;
+        // (a time or a count no plan can have: refused before more is laid from it)
+        check_time("a line starts", self.t)?;
+        self.check_keys()?;
+        self.line_no = line_no;
+        let speaker = if line.who == self.me { "bot" } else { "user" };
+        self.rng = PyRandom::new(seed_of(&format!("{line_no}:{speaker}:{}", line.text)));
+        if speaker != "bot" {
+            return listening::listen(self, line, before);
+        }
+        let sentences = parse_line(rules, &line.text, line.emotion.as_ref(), line.intensity, line.beats.as_deref(), line.hidden.as_ref())?;
+        if sentences.is_empty() {
+            let text = text::chars(&line.text);
+            if let Some(felt) = emoji_feeling(rules, &text)? {
+                self.emoji_line(&text, felt)?;
+            }
+            return Ok(());
+        }
+        speaking::speak(self, line, before, sentences)
     }
 
     /// acting.py: emotion_to (1617).
@@ -349,51 +441,55 @@ impl<'a> Stage<'a> {
 
 /// acting.py: perform (1680-2102), the loop over the lines: each laid on the stage from where the one before ended.
 /// `before`: what came before each line (mood::with_moods). `from`: the script's "_from".
-fn act<'a>(rules: &'a Rules, script: &Script, before: &[Moods], from: Option<(f64, u32)>) -> Result<Stage<'a>, EngineError> {
+fn act<'a>(rules: &'a Rules, script: &'a Script, before: &[Moods], from: Option<(f64, u32)>) -> Result<Stage<'a>, EngineError> {
     if before.len() != script.lines.len() {
         return Err(input(format!("{} lines with what came before {} of them", script.lines.len(), before.len())));
     }
     let mut stage = Stage::new(rules, script, from)?;
     let first_no = stage.line_no;
     for (k, (line, before)) in script.lines.iter().zip(before).enumerate() {
-        // (a time no plan can have: refused before more is laid from it)
-        check_duration(stage.t)?;
         line.check(rules)?;
         let line_no = u32::try_from(k).ok().and_then(|k| first_no.checked_add(k)).ok_or_else(|| input("too many lines to number"))?;
-        stage.line_no = line_no;
-        let speaker = if line.who == script.me { "bot" } else { "user" };
-        stage.rng = PyRandom::new(seed_of(&format!("{line_no}:{speaker}:{}", line.text)));
-        if speaker != "bot" {
-            listening(&mut stage, line, before)?;
-            continue;
-        }
-        let sentences = parse_line(rules, &line.text, line.emotion.as_ref(), line.intensity, line.beats.as_deref(), line.hidden.as_ref())?;
-        if sentences.is_empty() {
-            let text = text::chars(&line.text);
-            if let Some(felt) = emoji_feeling(rules, &text)? {
-                stage.emoji_line(&text, felt)?;
-            }
-            continue;
-        }
-        speaking::speak(&mut stage, line, before, sentences, script.at_once)?;
+        stage.lay(line_no, line, before)?;
     }
+    stage.check_keys()?;
     Ok(stage)
 }
 
-/// The place of acting.py: perform (1684-1735), a line the avatar hears: eyes on the speaker, a soft attentive look,
-/// nods at the phrase ends, over the times the other avatar says the line. Not ported yet: such a line is an error.
-fn listening(_stage: &mut Stage, _line: &LineIn, _before: &Moods) -> Result<(), EngineError> {
-    Err(input("a line the avatar does not say: listening is not planned yet"))
-}
-
-/// acting.py: perform (1570). The acting plan of one avatar of a chat: every line of the script is one it says.
-/// Errors: a line it does not say (not ported yet), a line the actor cannot read (LineIn::check, parse_line), a rate,
-/// a side or a length that is not a finite number, a plan longer than a plan may be (performance::MAX_DURATION).
+/// acting.py: perform (1570). The acting plan of one avatar of a chat: the lines of `script.me` said, the others
+/// heard over the times their speaker says them.
+/// Errors: a line the actor cannot read (LineIn::check, parse_line), a rate outside RATES, a side or a length that is
+/// not a finite number, a plan longer or of more keys than a plan may be (performance::MAX_DURATION, MAX_KEYS).
 pub fn perform(shared: &Shared, script: &Script) -> Result<Performance, EngineError> {
     let rules = &shared.rules;
     let before = with_moods(rules, &script.lines, None)?;
-    let stage = act(rules, script, &before, None)?;
-    finishing::finish(stage, script)
+    let mut stage = act(rules, script, &before, None)?;
+    // (a chat: as long as the other avatar's)
+    let duration = py_max(finishing::rest(&mut stage)?, script.until.unwrap_or(0.0));
+    finishing::finish(stage, duration)
+}
+
+/// acting.py: chat_script (2232). The script of one avatar of a chat: its own lines said, the other's heard, its eyes
+/// toward the other's side while it speaks (CHAT_SIDES, CHAT_LOOK).
+pub fn chat_script(shared: &Shared, chat: &ChatIn, me: &str) -> Result<Script, EngineError> {
+    let rules = &shared.rules;
+    let side = rules.chat_sides.get(me).ok_or_else(|| input("a chat's avatar is \"me\" or \"other\""))?;
+    Ok(Script { lines: chat.lines.clone(), me: me.to_string(), rate: chat.rate, toward: Some(side * rules.chat_look), at_once: chat.at_once, until: None })
+}
+
+/// acting.py: chat_motions (2241-2244), without the motions. Both avatars' plans of a chat (me, other), as long as
+/// each other.
+///
+/// Python plans each, then plans the shorter one again with the longer's length as its "until". A plan's length is the
+/// greatest of its own ends and "until", and nothing before the passes over the whole length reads it, so here each
+/// avatar's lines are laid once and both are finished at the greater of the two lengths: the same plans.
+pub fn perform_chat(shared: &Shared, chat: &ChatIn) -> Result<(Performance, Performance), EngineError> {
+    let rules = &shared.rules;
+    let before = with_moods(rules, &chat.lines, None)?;
+    let (mine, others) = (chat_script(shared, chat, "me")?, chat_script(shared, chat, "other")?);
+    let (mut me, mut other) = (act(rules, &mine, &before, None)?, act(rules, &others, &before, None)?);
+    let until = py_max(finishing::rest(&mut me)?, finishing::rest(&mut other)?);
+    Ok((finishing::finish(me, until)?, finishing::finish(other, until)?))
 }
 
 /// acting.py: perform with "_from" and "_timing" (what speak_span asks it for): the script's lines as they are said

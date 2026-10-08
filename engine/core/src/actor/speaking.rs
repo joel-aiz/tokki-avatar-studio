@@ -3,11 +3,11 @@
 //! The random numbers are the line's own (Stage::rng), drawn in Python's order: a draw Python makes is made here at
 //! the same place, one it does not make is not.
 use super::moves::{ask, bob, curve, direct, micro, question_kind, raspberry};
-use super::{input, rules_error, Said, Stage, EXPR};
+use super::{check_time, input, rules_error, Said, Stage, EXPR};
 use crate::feeling::{at_once, behavior, blend, budget, pause_after, point_of, recipe, LineIn, Sentence, Under};
 use crate::mood::{felt_step, mood_worn, Moods};
 use crate::mouth::{intonation, latin, mouth_beats, opening, syllable_mouths, MouthBeat, Pose as MouthPose, Syllable};
-use crate::performance::{check_duration, Effect, Line};
+use crate::performance::{Effect, Line};
 use crate::pynum::{py_max, py_min, py_round, py_sum};
 use crate::rules::{Behavior, Rules};
 use crate::text;
@@ -104,7 +104,7 @@ fn mouth_of(stage: &mut Stage, s: &Sentence, sylls: &[Syllable], mood: &Behavior
 
 /// acting.py: perform (1776-2102). A line the avatar says, from the stage's time on: `sentences` are parse_line's,
 /// `before` what came before the line (its speaker's mood, whether it answers a question).
-pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut sentences: Vec<Sentence>, shown_at_once: bool) -> Result<(), EngineError> {
+pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut sentences: Vec<Sentence>) -> Result<(), EngineError> {
     let rules = stage.rules;
     let line_no = stage.line_no;
     // the mood (with_moods): a plain sentence wears it, the others feel over it; felt sentences feed it
@@ -119,7 +119,7 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         unders.push(if s.plain { None } else { worn });
         felt_mood = felt_step(rules, &felt_mood, s);
     }
-    if shown_at_once {
+    if stage.at_once {
         // shown whole: acted in short (AT_ONCE_*)
         (sentences, unders) = at_once(rules, sentences, unders, stage.syllable)?;
     }
@@ -218,8 +218,9 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         let under = unders.get(k).ok_or_else(|| input("a sentence with no mood under it"))?.as_ref().map(|(mix, level)| (mix, *level));
         let mood = stage.mood_from(&sentences[k].emotion, sentences[k].intensity, t - rules.lead, under)?;
         let (mut sylls, stop) = syllable_mouths(rules, &sentences[k].text, t, stage.syllable / mood.speed * if quiet { rules.quiet_slow } else { 1.0 })?;
-        // (a plan cannot last this long: refused here, before what is laid over the sentence's length)
-        check_duration(stop)?;
+        // (a plan cannot last this long, or hold this many keys: refused here, before what is laid over the sentence)
+        check_time("a sentence ends", stop)?;
+        stage.check_keys()?;
         sentences[k].stop = stop;
         if let Some(cap) = capped.filter(|cap| stop - t > *cap) {
             // (acted in short: its start said, for its share of the time)
