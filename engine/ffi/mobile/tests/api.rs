@@ -238,7 +238,7 @@ fn held_back() -> serde_json::Value {
     answers().into_iter().find(|c| c["kind"] == "harm").unwrap()
 }
 fn unreadable() -> serde_json::Value {
-    answers().into_iter().find(|c| c["kind"] == "malformed" && c["line"].get("beats").is_none() && c["line"].get("blocked").is_none() && c["line"].get("text").is_some()).unwrap()
+    answers().into_iter().find(|c| c["kind"] == "malformed" && c["line"].is_object() && c["line"].get("beats").is_none() && c["line"].get("blocked").is_none()).unwrap()
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn a_judged_message_is_said_and_played() {
     let case = normal();
     let text = case["text"].as_str().unwrap().to_string();
     let request = judge_request(bundle.clone(), text.clone(), vec![SaidBefore { mine: false, text: "안녕, 뭐해?".into() }]).unwrap().expect("a sentence to judge");
-    assert!(!request.system.is_empty() && request.user.contains("안녕, 뭐해?") && request.user.contains("1: ") &&!request.grammar.is_empty());
+    assert!(!request.system.is_empty() && request.user.contains("안녕, 뭐해?") && request.user.contains("1: ") && !request.grammar.is_empty());
     assert!(request.max_tokens > 0 && request.count >= 1);
 
     let judged = judge_read(bundle.clone(), text.clone(), case["answer"].as_str().unwrap().into(), tokens_of(&case)).unwrap();
@@ -292,6 +292,7 @@ fn the_labels_json_of_every_reference_answer_reads_back_as_the_labels_the_core_r
         let want = avatar_engine::judge::read(rules, text, answer, core_tokens.as_deref());
         let got = judge_read(bundle.clone(), text.into(), answer.into(), tokens);
         let (Ok(want), Ok(got)) = (want, got) else {
+            // (the core errs, the binding must not: checked below by id)
             errors += 1;
             continue;
         };
@@ -306,6 +307,9 @@ fn the_labels_json_of_every_reference_answer_reads_back_as_the_labels_the_core_r
         }
     }
     assert!(with > 500 && without > 40 && errors == 3, "{with} read, {without} without labels, {errors} errors");
+    // the binding turns the core's three errors (digits Python cannot read) into no labels
+    let ids: Vec<usize> = answers().iter().enumerate().filter(|(_, c)| c["line"] == "error").map(|(k, _)| k).collect();
+    assert_eq!(ids, [609, 624, 625]);
     println!("judge/answers.json through the binding: {with} with labels (round trip equal), {without} without, {errors} errors");
 }
 
@@ -352,9 +356,26 @@ fn a_judging_error_repeats_neither_the_message_nor_the_answer() {
     assert!(!tail(e).contains(secret));
     let e = judge_read(bundle.clone(), secret.repeat(400), "joy,2".into(), None).err().unwrap();
     assert!(!tail(e).contains(secret));
-    // a digit written in a way the answer's number cannot be read from
-    let e = judge_read(bundle, "안녕".into(), format!("joy,²{secret}"), None);
-    if let Err(e) = e {
-        assert!(!tail(e).contains(secret));
+    // a tag the actor cannot read is the message's fault: refused, as `say` would
+    let e = judge_read(bundle.clone(), format!("[ ] {secret}"), "joy,2".into(), None).err().expect("a tag without a name");
+    assert!(matches!(e, MobileError::Refused(_)) && !tail(e).contains(secret));
+    // a digit Python's int() cannot read is the model's fault: the word rules act the message, no throw, no leak
+    let judged = judge_read(bundle, "안녕".into(), format!("joy,²{secret}"), None).ok().expect("an answer's content is never a throw");
+    assert!(judged.labels_json.is_none() && !judged.blocked && judged.category == "none" && judged.severity == 0);
+}
+
+/// The three reference answers whose digits Python cannot read (its ValueError, which the studio answers with the word
+/// rules) come back as no labels, not as a throw.
+#[test]
+fn an_answer_with_a_digit_that_is_no_number_is_left_to_the_word_rules() {
+    let (_, _, bundle) = engines();
+    let cases = answers();
+    let ids: Vec<usize> = cases.iter().enumerate().filter(|(_, c)| c["line"] == "error").map(|(k, _)| k).collect();
+    assert_eq!(ids, [609, 624, 625]);
+    for k in ids {
+        let case = &cases[k];
+        let judged = judge_read(bundle.clone(), case["text"].as_str().unwrap().into(), case["answer"].as_str().unwrap().into(), tokens_of(case))
+            .ok().unwrap_or_else(|| panic!("answer {k} was thrown"));
+        assert!(judged.labels_json.is_none() && !judged.blocked && judged.category == "none" && judged.severity == 0, "answer {k}");
     }
 }
