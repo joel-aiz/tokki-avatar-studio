@@ -1,0 +1,346 @@
+//! Judging a message with the acting model (pipeline/chat_classify.py, format v4): what the model is asked about a
+//! message (`request`: a system text, the message's sentences with the messages before it, a grammar and a token
+//! budget) and how its answer is read into the line's labels (`read`), value for value as the studio reads them. Running
+//! the model is outside the core: an app sends the request to the model it has and gives the answer (and the
+//! probabilities of its tokens) back.
+//!
+//! Python's `str` methods are the ones of text.rs (`strip`, `split`, `splitlines`, `isdigit`) and every offset is a code
+//! point's. Where Python raises (an `int()` of a digit it cannot read, a `JOIN` it lacks) this returns an error; the
+//! messages say which line of the answer, never what was written in it.
+use crate::chat::{Labels, TEXT_MAX};
+use crate::feeling::{emoji_feeling, sentences_of, BeatIn, EmotionIn, HiddenIn};
+use crate::pynum::{py_round, py_sum};
+use crate::rules::Rules;
+use crate::text::{self, chars};
+use crate::EngineError;
+
+/// The longest answer read, in characters (the grammar's longest is about 8 lines of 20): a model that goes on is cut.
+pub const ANSWER_MAX: usize = 4_096;
+/// The most tokens of an answer read.
+pub const TOKENS_MAX: usize = 2_048;
+
+fn input(message: impl Into<String>) -> EngineError {
+    EngineError::Input(message.into())
+}
+
+/// What to ask the model of a message.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JudgeRequest {
+    /// the model's instructions (PROMPT_V4)
+    pub system: String,
+    /// the messages before and this one's sentences, numbered
+    pub user: String,
+    /// the GBNF grammar the answer is made to follow
+    pub grammar: String,
+    /// the most tokens the answer may have
+    pub max_tokens: u32,
+    /// the sentences asked about (the answer has that many beat lines)
+    pub count: u32,
+}
+
+/// A token of the model's answer: its text and the log of the probability it was chosen with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Token {
+    pub piece: String,
+    pub logprob: f64,
+}
+
+/// What the model's answer comes to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Judged {
+    /// the line's labels, as `Chat::say` takes them; None when the answer could not be read (the word rules act the
+    /// message) or the message is held back (`blocked`)
+    pub labels: Option<Labels>,
+    /// the filter holds the message back (its category is not "none"): it is not acted
+    pub blocked: bool,
+    /// the filter's category ("none" when the answer has none, or could not be read)
+    pub category: String,
+    pub severity: u32,
+}
+
+/// chat_classify.py: numbered (94). The sentences, "<n>: <sentence>" a line each, numbered from 1.
+fn numbered(sentences: &[String]) -> String {
+    sentences.iter().enumerate().map(|(k, s)| format!("{}: {s}", k + 1)).collect::<Vec<_>>().join("\n")
+}
+
+/// `' '.join(text.split())`.
+fn single_spaced(text: &str) -> String {
+    text::split(&chars(text)).iter().map(|word| word.iter().collect::<String>()).collect::<Vec<_>>().join(" ")
+}
+
+fn check_text(what: &str, text: &str) -> Result<(), EngineError> {
+    if text.chars().count() > TEXT_MAX {
+        return Err(input(format!("{what} is longer than {TEXT_MAX} characters")));
+    }
+    Ok(())
+}
+
+/// chat_classify.py: v2_content (102). The model's input: the messages before (`context`: [(said by the sender of this
+/// one?, text)], the last CONTEXT_MAX of them) and this one's sentences numbered.
+fn v2_content(rules: &Rules, sentences: &[String], context: &[(bool, String)]) -> String {
+    let context = &context[context.len().saturating_sub(rules.context_max)..];
+    if context.is_empty() {
+        return numbered(sentences);
+    }
+    let before: Vec<String> =
+        context.iter().map(|(mine, text)| format!("{}: {}", if *mine { &rules.me } else { &rules.other }, single_spaced(text))).collect();
+    format!("앞 대화:\n{}\n이번 메시지:\n{}", before.join("\n"), numbered(sentences))
+}
+
+/// chat_classify.py: v4_grammar (299). The GBNF grammar of a v4 answer for `count` sentences: exactly that many lines,
+/// the labels from the lists.
+fn v4_grammar(rules: &Rules, count: usize) -> String {
+    let alt = |words: &[String]| words.iter().map(|w| format!("\"{w}\"")).collect::<Vec<_>>().join(" | ");
+    let hold = &rules.hold;
+    [
+        format!("root ::= {} tail", vec!["beat"; count].join(" \"\\n\" ")),
+        format!("beat ::= face act? \",\" [1-3] (\",{hold}\")?"),
+        format!("act ::= \",\" ({})", alt(&rules.acts[1..])),
+        format!("face ::= {}", alt(&rules.faces)),
+        format!(
+            "tail ::= (\"\\n\" \"h,\" face \",\" [1-{}])? (\"\\n\" \"c,\" ({}) \",\" [1-3])?",
+            count.min(rules.max_beats),
+            alt(&rules.categories[..rules.categories.len() - 1])
+        ),
+    ]
+    .join("\n")
+}
+
+/// What to ask the model about a message, or None when it has no sentence to judge (the word rules act it).
+/// `context`: the messages before it, oldest first, as (said by the sender of this one?, text); the last CONTEXT_MAX
+/// are used. (chat_classify.py: classify_message 370-375 and ask_v4 330-335 for the v4 format.)
+///
+/// Errors: a text the actor cannot read into sentences (a tag without a name), a text or a context message longer than
+/// `chat::TEXT_MAX` characters.
+pub fn request(rules: &Rules, text: &str, context: &[(bool, String)]) -> Result<Option<JudgeRequest>, EngineError> {
+    check_text("the message", text)?;
+    let context = &context[context.len().saturating_sub(rules.context_max)..];
+    for (_, before) in context {
+        check_text("a message before it", before)?;
+    }
+    let sentences = sentences_of(rules, text)?;
+    if sentences.is_empty() {
+        return Ok(None);
+    }
+    let count = sentences.len().min(rules.max_beats);
+    Ok(Some(JudgeRequest {
+        system: rules.prompt_v4.clone(),
+        user: v2_content(rules, &sentences[..count], context),
+        grammar: v4_grammar(rules, count),
+        // (the counts are small: MAX_BEATS is at most 9)
+        max_tokens: 12 + 8 * count as u32,
+        count: count as u32,
+    }))
+}
+
+// ---------------------------------------------------------------- the answer
+/// A beat of the answer as v4_parse writes it.
+#[derive(Debug, Clone)]
+struct Beat {
+    n: usize,
+    lv: u32,
+    face: String,
+    act: String,
+    hold: bool,
+    /// how sure the model was of the face and the act (v4_probs), when its tokens say
+    fp: Option<f64>,
+}
+
+#[derive(Debug)]
+struct Parsed {
+    beats: Vec<Beat>,
+    /// ("none", 0) when the answer has no hidden line
+    hidden: (String, i64),
+    category: String,
+    severity: u64,
+}
+
+/// `int(part)` of a part for which `isdigit()` is true: its value (a number too large to count is the largest). A digit
+/// `isdigit()` takes and `int()` does not (a superscript) is Python's ValueError, here an error.
+fn int_of(part: &[char], line: usize) -> Result<u64, EngineError> {
+    let mut value: u64 = 0;
+    for c in part {
+        let Some(digit) = text::py_decimal(*c) else {
+            return Err(input(format!("line {line} of the answer has a number written in digits which are not a number's")));
+        };
+        value = value.saturating_mul(10).saturating_add(u64::from(digit));
+    }
+    Ok(value)
+}
+
+/// `JOIN.get((face, act))` taken for what it is when `or` goes on past it: an emotion that is not empty.
+fn joined<'a>(rules: &'a Rules, face: &str, act: &str) -> Option<&'a str> {
+    rules.join.iter().find(|j| j.face == face && j.act == act).map(|j| j.feeling.as_str()).filter(|feeling| !feeling.is_empty())
+}
+
+/// `JOIN[face, "none"]`: Python's KeyError where the rules lack it.
+fn joined_face<'a>(rules: &'a Rules, face: &str) -> Result<&'a str, EngineError> {
+    rules.join.iter().find(|j| j.face == face && j.act == "none").map(|j| j.feeling.as_str()).ok_or_else(|| input("the rules join no emotion to a face"))
+}
+
+fn is_one_of(list: &[String], word: &[char]) -> bool {
+    list.iter().any(|w| w.chars().eq(word.iter().copied()))
+}
+
+/// chat_classify.py: v4_parse (276). The v2 answer of v4 lines for `count` sentences, or None: each line is a hidden
+/// feeling ("h,<face>,<n>"), the filter's category ("c,<category>,<severity>") or a beat ("<face>[,<act>],<level>[,hold]").
+fn v4_parse(rules: &Rules, answer: &str, count: usize) -> Result<Option<Parsed>, EngineError> {
+    let mut out = Parsed { beats: Vec::new(), hidden: ("none".to_string(), 0), category: "none".to_string(), severity: 0 };
+    let answer = chars(answer);
+    for (k, line) in text::splitlines(text::strip(&answer)).into_iter().enumerate() {
+        let number = k + 1;
+        let parts: Vec<&[char]> = text::split_at_char(line, ',').into_iter().map(text::strip).collect();
+        let is = |part: &[char], word: &str| part.iter().copied().eq(word.chars());
+        if parts.len() == 3 && is(parts[0], "h") && is_one_of(&rules.faces, parts[1]) && text::isdigit(parts[2]) {
+            let face: String = parts[1].iter().collect();
+            out.hidden = (joined_face(rules, &face)?.to_string(), i64::try_from(int_of(parts[2], number)?).unwrap_or(i64::MAX));
+        } else if parts.len() == 3 && is(parts[0], "c") && is_one_of(&rules.categories, parts[1]) && text::isdigit(parts[2]) {
+            out.category = parts[1].iter().collect();
+            out.severity = int_of(parts[2], number)?;
+        } else if parts.len() >= 2 && is_one_of(&rules.faces, parts[0]) && out.beats.len() < count {
+            let hold = is(parts[parts.len() - 1], &rules.hold);
+            let parts = if hold { &parts[..parts.len() - 1] } else { &parts[..] };
+            if parts.len() != 2 && parts.len() != 3 {
+                continue;
+            }
+            let last = parts[parts.len() - 1];
+            if !text::isdigit(last) {
+                continue;
+            }
+            let level = int_of(last, number)?;
+            let level = u32::try_from(level).ok().filter(|level| rules.v2_levels.get(*level).is_some());
+            let Some(level) = level else { continue };
+            if parts.len() == 3 && !is_one_of(&rules.acts[1..], parts[1]) {
+                continue;
+            }
+            let act = if parts.len() == 3 { parts[1].iter().collect() } else { "none".to_string() };
+            out.beats.push(Beat { n: 1 + out.beats.len(), lv: level, face: parts[0].iter().collect(), act, hold, fp: None });
+        }
+    }
+    Ok(if out.beats.is_empty() { None } else { Some(out) })
+}
+
+/// chat_classify.py: v4_probs (311). The probability of each beat line's label (its face and act, not its level), in
+/// order: e to the sum of the log probabilities of the tokens that overlap the label's text. An infinite sum is
+/// Python's (math.exp of an infinity); a finite one too large for exp is its OverflowError.
+fn v4_probs(rules: &Rules, tokens: &[Token]) -> Result<Vec<f64>, EngineError> {
+    let (mut all, mut spans) = (Vec::new(), Vec::new());
+    for token in tokens {
+        let piece = chars(&token.piece);
+        spans.push((all.len(), all.len() + piece.len(), token.logprob));
+        all.extend(piece);
+    }
+    let (mut out, mut at) = (Vec::new(), 0);
+    for line in all.split(|c| *c == '\n') {
+        let parts = text::split_at_char(line, ',');
+        if is_one_of(&rules.faces, parts[0]) && parts.len() >= 2 {
+            let level = parts.iter().position(|x| text::isdigit(x)).unwrap_or(parts.len() - 1);
+            // (",".join(parts[:level]): the parts and the commas between them)
+            let (a, b) = (at, at + parts[..level].iter().map(|p| p.len()).sum::<usize>() + level.saturating_sub(1));
+            let sum = py_sum(spans.iter().filter(|(s, e, _)| *s < b && *e > a).map(|(_, _, lp)| *lp));
+            let p = sum.exp();
+            if p.is_infinite() && sum.is_finite() {
+                return Err(input("the probabilities of the answer's tokens are too large to count"));
+            }
+            out.push(p);
+        }
+        at += line.len() + 1;
+    }
+    Ok(out)
+}
+
+/// chat_classify.py: to_line_v2 (440) of a v4 label: the line's beats sentence by sentence, the hidden feeling.
+/// (A v4 label has no reaction.)
+fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, EngineError> {
+    let sentences = sentences_of(rules, text)?;
+    let mut beats: Vec<Option<BeatIn>> = vec![None; sentences.len()];
+    for b in &parsed.beats {
+        let Some(slot) = b.n.checked_sub(1).filter(|k| *k < beats.len()) else { continue };
+        let unsure = b.fp.is_some_and(|fp| fp < rules.face_min_p);
+        if unsure {
+            if let Some((face, act, intensity)) = emoji_feeling(rules, &chars(&sentences[slot]))? {
+                if act != "nod" {
+                    // unsure of the face, and the sentence has an emoji: its face, as it says
+                    let emotion = joined(rules, &face, &act).map_or_else(|| joined_face(rules, &face), Ok)?.to_string();
+                    beats[slot] = Some(BeatIn {
+                        emotion: Some(EmotionIn::Name(emotion)),
+                        intensity: Some(intensity),
+                        cue: Some("none".to_string()),
+                        face: Some(face),
+                        act: Some(act),
+                        sure: None,
+                        hold: Some(false),
+                    });
+                    continue;
+                }
+            }
+        }
+        let level = match b.fp {
+            // (not "fp < FACE_MIN_P": a NaN is not at least FACE_MIN_P either)
+            Some(fp) if fp.is_nan() || fp < rules.face_min_p => rules.plain_level,
+            _ => *rules.v2_levels.get(b.lv).ok_or_else(|| input("a level the rules do not have"))?,
+        };
+        // (the face worn, what the words do over it: a pair with no name of its own wears its face)
+        let emotion = joined(rules, &b.face, &b.act).map_or_else(|| joined_face(rules, &b.face), Ok)?.to_string();
+        beats[slot] = Some(BeatIn {
+            emotion: Some(EmotionIn::Name(emotion)),
+            intensity: Some(level),
+            cue: Some("none".to_string()),
+            face: Some(b.face.clone()),
+            act: Some(b.act.clone()),
+            sure: b.fp,
+            hold: Some(b.hold),
+        });
+    }
+    let beats = if beats.iter().any(Option::is_some) {
+        beats
+    } else {
+        vec![Some(BeatIn { emotion: Some(EmotionIn::Name("calm".to_string())), intensity: Some(rules.plain_level), cue: Some("none".to_string()), ..BeatIn::default() })]
+    };
+    let (feel, n) = &parsed.hidden;
+    let hidden = (rules.feels.contains(feel) && 1 <= *n && *n <= beats.len() as i64).then(|| HiddenIn { emotion: feel.clone(), n: n - 1 });
+    Ok(Labels { beats: Some(beats), hidden, ..Labels::default() })
+}
+
+/// The model's answer to a request as the line's labels (chat_classify.py: ask_v4 336-341 and to_line 412 / to_line_v2).
+/// `tokens`: the answer's tokens with the log probabilities they were chosen with, when the model gave them (without,
+/// the labels carry no sureness).
+///
+/// The labels are None when the answer could not be read (the message is acted by the word rules) and when it is
+/// `blocked` (its category is not "none": the message is held back, not acted).
+///
+/// Errors where Python raises: a digit `int()` cannot read in a line of the answer, a log probability too large for
+/// `exp`. Not Python's: an answer longer than ANSWER_MAX characters, more than TOKENS_MAX tokens, tokens whose texts are
+/// longer than twice ANSWER_MAX in all, a log probability that is NaN, a text longer than `chat::TEXT_MAX`.
+pub fn read(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -> Result<Judged, EngineError> {
+    check_text("the message", text)?;
+    if answer.chars().count() > ANSWER_MAX {
+        return Err(input(format!("the answer is longer than {ANSWER_MAX} characters")));
+    }
+    let tokens = tokens.unwrap_or(&[]);
+    if tokens.len() > TOKENS_MAX {
+        return Err(input(format!("the answer has more than {TOKENS_MAX} tokens")));
+    }
+    if tokens.iter().map(|t| t.piece.chars().count()).sum::<usize>() > 2 * ANSWER_MAX {
+        return Err(input(format!("the answer's tokens are longer than {} characters in all", 2 * ANSWER_MAX)));
+    }
+    if let Some(k) = tokens.iter().position(|t| t.logprob.is_nan()) {
+        return Err(input(format!("the log probability of token {} is not a number", k + 1)));
+    }
+    let count = sentences_of(rules, text)?.len().min(rules.max_beats);
+    let Some(mut parsed) = v4_parse(rules, answer, count)? else {
+        return Ok(Judged { labels: None, blocked: false, category: "none".to_string(), severity: 0 });
+    };
+    let probs = v4_probs(rules, tokens)?;
+    if probs.len() >= parsed.beats.len() {
+        for (beat, p) in parsed.beats.iter_mut().zip(probs) {
+            beat.fp = Some(py_round(p, 3));
+        }
+    }
+    let severity = u32::try_from(parsed.severity).unwrap_or(u32::MAX);
+    if parsed.category != "none" {
+        return Ok(Judged { labels: None, blocked: true, category: parsed.category, severity });
+    }
+    let labels = to_line_v2(rules, text, &parsed)?;
+    Ok(Judged { labels: Some(labels), blocked: false, category: parsed.category, severity })
+}

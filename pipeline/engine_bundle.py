@@ -1229,7 +1229,9 @@ def charclass_cases():
     """charclasses.json: how Python's str and re class every code point (but the surrogates: no Rust char is one), for
     the port of the text rules to be compared on. {"unicode": the Unicode version of this Python, "isspace" (what
     str.strip and str.split cut at), "isalpha", "re_space" (a regex's \\s), "re_word" (\\w), "re_digit" (\\d): [[first,
-    last], ...] of the code points that are, "lower": [[code point, its str.lower()], ...] where that is not itself}."""
+    last], ...] of the code points that are, "isdigit" (str.isdigit(): also the superscripts and circled digits),
+    "lower": [[code point, its str.lower()], ...] where that is not itself, "decimal": [[code point, int(it)], ...] of
+    every character int() reads (the decimal digits of all scripts)}."""
     import re
     import unicodedata
     chars = "".join(chr(c) for c in range(0x110000) if not 0xD800 <= c <= 0xDFFF)
@@ -1245,7 +1247,8 @@ def charclass_cases():
     return {"unicode": unicodedata.unidata_version,
             "isspace": runs(c for c in chars if c.isspace()), "isalpha": runs(c for c in chars if c.isalpha()),
             "re_space": runs(re.findall(r"\s", chars)), "re_word": runs(re.findall(r"\w", chars)),
-            "re_digit": runs(re.findall(r"\d", chars)), "lower": [[ord(c), c.lower()] for c in chars if c.lower() != c]}
+            "re_digit": runs(re.findall(r"\d", chars)), "lower": [[ord(c), c.lower()] for c in chars if c.lower() != c],
+            "isdigit": runs(c for c in chars if c.isdigit()), "decimal": [[ord(c), int(c)] for c in chars if c.isdecimal()]}
 
 
 ROUND6_VALUES = (5e-7, 1.5e-6, 2.5e-6, 0.1234565, 1.0000005, 2.0000015, 3.4999995, 7.0000025, 12.3456785, 0.25, 1.0000004, 1.0000006,

@@ -432,6 +432,33 @@ pub struct Rules {
     #[serde(rename = "SETTLE_MOUTH")] pub settle_mouth: Ordered<Named>,
     #[serde(rename = "SPLIT")] pub split: Ordered<FaceAct>,
     #[serde(rename = "TAG_EMOTIONS")] pub tag_emotions: Ordered<String>,
+    // ---- the acting model (pipeline/chat_classify.py): what it is asked and how its answers are read
+    #[serde(rename = "PROMPT_V4")] pub prompt_v4: String,
+    /// the faces a beat's label can name, in the grammar's order
+    #[serde(rename = "FACES")] pub faces: Vec<String>,
+    /// the acts, the first "none" (no act written)
+    #[serde(rename = "ACTS")] pub acts: Vec<String>,
+    /// the categories of a filtered message, the last "none"
+    #[serde(rename = "CATEGORIES")] pub categories: Vec<String>,
+    /// the word that ends a label of a feeling held in
+    #[serde(rename = "HOLD")] pub hold: String,
+    /// the most sentences of a message the model is asked about
+    #[serde(rename = "MAX_BEATS")] pub max_beats: usize,
+    /// the most messages before this one the model sees
+    #[serde(rename = "CONTEXT_MAX")] pub context_max: usize,
+    /// who said a message before: the one sending this one, the other
+    #[serde(rename = "ME")] pub me: String,
+    #[serde(rename = "OTHER")] pub other: String,
+    /// the emotion an act is when no (face, act) pair of JOIN is
+    #[serde(rename = "ACT_FEEL")] pub act_feel: Ordered<String>,
+    /// how strong a beat the model is unsure of is worn
+    #[serde(rename = "PLAIN_LEVEL")] pub plain_level: f64,
+    /// how strong a level 1 to 3 of the model is
+    #[serde(rename = "V2_LEVELS")] pub v2_levels: NumMap<f64>,
+    /// a face the model is less sure of than this: worn mildly (or the emoji's)
+    #[serde(rename = "FACE_MIN_P")] pub face_min_p: f64,
+    /// the emotions the model's hidden feeling can be
+    #[serde(rename = "FEELS")] pub feels: Vec<String>,
     // ---- what the exporter measured (engine_bundle.rules_data)
     #[serde(rename = "gestureInfo")] pub gesture_info: Ordered<GestureInfo>,
     #[serde(rename = "markInfo")] pub mark_info: Ordered<MarkInfo>,
@@ -748,6 +775,89 @@ impl Rules {
         }
         if !self.chat_look.is_finite() {
             return Err("rules.CHAT_LOOK is not a number".into());
+        }
+        self.check_judge(&feeling)
+    }
+
+    /// What judge::request and judge::read lean on: the words of the model's answer are ones its grammar and its lines
+    /// can carry, every face and act it can name is one the recipes have and JOIN joins, and its numbers are numbers.
+    fn check_judge(&self, feeling: &dyn Fn(&str, &str) -> Result<(), String>) -> Result<(), String> {
+        // (a word is written into the grammar between quotes and into a line of comma-separated parts)
+        let word = |key: &str, w: &str| -> Result<(), String> {
+            if !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                Ok(())
+            } else {
+                Err(format!("rules.{key} has a word which is not letters, digits and underscores"))
+            }
+        };
+        if self.prompt_v4.trim().is_empty() {
+            return Err("rules.PROMPT_V4 is empty".into());
+        }
+        if self.me.trim().is_empty() || self.other.trim().is_empty() || self.me == self.other {
+            return Err("rules.ME and rules.OTHER must be two different names".into());
+        }
+        if self.max_beats < 1 || self.context_max < 1 {
+            return Err("rules.MAX_BEATS and rules.CONTEXT_MAX must be at least 1".into());
+        }
+        // (the grammar's levels are [1-3] and its hidden n is a single digit)
+        if self.max_beats > 9 {
+            return Err("rules.MAX_BEATS is above 9 (the grammar writes the hidden sentence as a digit)".into());
+        }
+        for (key, words) in [("FACES", &self.faces), ("ACTS", &self.acts), ("CATEGORIES", &self.categories)] {
+            if words.is_empty() {
+                return Err(format!("rules.{key} is empty"));
+            }
+            words.iter().try_for_each(|w| word(key, w))?;
+            if words.iter().enumerate().any(|(k, w)| words[..k].contains(w)) {
+                return Err(format!("rules.{key} names a word twice"));
+            }
+        }
+        word("HOLD", &self.hold)?;
+        if self.acts[0] != "none" || self.categories.last().map(String::as_str) != Some("none") {
+            return Err("rules.ACTS must begin with none and rules.CATEGORIES end with it".into());
+        }
+        if self.faces.contains(&self.hold) || self.acts.contains(&self.hold) || self.categories.contains(&self.hold) || self.faces.iter().any(|f| f == "h" || f == "c") {
+            return Err("rules.HOLD, h and c must be words no face, act or category is".into());
+        }
+        for face in &self.faces {
+            if self.recipes.faces.get(face).is_none() {
+                return Err(format!("rules.FACES names the face {face}, which RECIPES lacks"));
+            }
+            let Some(joined) = self.join.iter().find(|j| j.face == *face && j.act == "none") else {
+                return Err(format!("rules.JOIN has no emotion for the face {face}"));
+            };
+            feeling("FACES", &joined.feeling)?;
+            if self.labels.get(&joined.feeling).is_none() {
+                return Err(format!("rules.LABELS lacks the emotion of the face {face}"));
+            }
+        }
+        for act in &self.acts[1..] {
+            if self.recipes.acts.get(act).is_none() {
+                return Err(format!("rules.ACTS names the act {act}, which RECIPES lacks"));
+            }
+        }
+        for (act, feel) in self.act_feel.iter() {
+            if !self.acts.contains(act) {
+                return Err(format!("rules.ACT_FEEL names the act {act}, which ACTS lacks"));
+            }
+            feeling("ACT_FEEL", feel)?;
+            if self.labels.get(feel).is_none() {
+                return Err(format!("rules.LABELS lacks the emotion {feel} of an act"));
+            }
+        }
+        for feel in &self.feels {
+            feeling("FEELS", feel)?;
+            if self.labels.get(feel).is_none() {
+                return Err(format!("rules.LABELS lacks the emotion {feel} of FEELS"));
+            }
+        }
+        for level in 1..=3 {
+            if !self.v2_levels.get(level).is_some_and(|v| v.is_finite()) {
+                return Err(format!("rules.V2_LEVELS has no level {level}"));
+            }
+        }
+        if !self.plain_level.is_finite() || !self.face_min_p.is_finite() {
+            return Err("rules.PLAIN_LEVEL and rules.FACE_MIN_P must be numbers".into());
         }
         Ok(())
     }

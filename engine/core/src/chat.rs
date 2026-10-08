@@ -215,6 +215,12 @@ impl Chat {
         origin + actor::opening_time(rules) + rules.end_rest + actor::REST_AFTER
     }
 
+    /// s after its arrival a message starts at the earliest (`chat::start_margin` of this chat's rules): an app that
+    /// judges a message with a model before saying it counts the wait against it.
+    pub fn start_margin(&self) -> f64 {
+        start_margin(&self.shared.rules)
+    }
+
     /// The time on the app's clock the plans' 0 is at: 0 until a long chat is folded.
     pub fn origin(&self) -> f64 {
         self.origin

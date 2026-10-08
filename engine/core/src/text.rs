@@ -44,6 +44,14 @@ const DIGITS: [(u32, u32); 64] = [
     (0x1FBF0, 0x1FBF9),
 ];
 
+/// What `str.isdigit()` takes besides the decimal digits (DIGITS): the superscripts, subscripts and circled or
+/// otherwise written digits, which `int()` does not read.
+const OTHER_DIGITS: [(u32, u32); 20] = [
+    (0x00B2, 0x00B3), (0x00B9, 0x00B9), (0x1369, 0x1371), (0x19DA, 0x19DA), (0x2070, 0x2070), (0x2074, 0x2079), (0x2080, 0x2089),
+    (0x2460, 0x2468), (0x2474, 0x247C), (0x2488, 0x2490), (0x24EA, 0x24EA), (0x24F5, 0x24FD), (0x24FF, 0x24FF), (0x2776, 0x277E),
+    (0x2780, 0x2788), (0x278A, 0x2792), (0x10A40, 0x10A43), (0x10E60, 0x10E68), (0x11052, 0x1105A), (0x1F100, 0x1F10A),
+];
+
 /// What `char::is_alphanumeric` takes and a regex's `\w` does not: the marks and symbols Unicode calls alphabetic
 /// though they are no letters (vowel signs, circled letters) and the letters and numbers Unicode has added since
 /// Python's 15.0. A range may run over code points std refuses anyway.
@@ -110,6 +118,18 @@ pub fn re_digit(c: char) -> bool {
     within(&DIGITS, c)
 }
 
+/// `ch.isdigit()`: a decimal digit of any script or a digit written otherwise (²).
+pub fn py_isdigit(c: char) -> bool {
+    within(&DIGITS, c) || within(&OTHER_DIGITS, c)
+}
+
+/// What `int(ch)` reads a character as: the value of a decimal digit of any script (each run of DIGITS is whole sets
+/// of ten, from a zero), None for anything else (a superscript is a digit to `isdigit()` and no number to `int()`).
+pub fn py_decimal(c: char) -> Option<u32> {
+    let c = c as u32;
+    DIGITS.iter().find(|&&(lo, hi)| (lo..=hi).contains(&c)).map(|&(lo, _)| (c - lo) % 10)
+}
+
 /// What `ch.lower()` gives for one character: itself, its lowercase letter, or two characters ("İ": an i and a dot
 /// above).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -165,6 +185,37 @@ pub fn lstrip(text: &[char]) -> &[char] {
 pub fn rstrip(text: &[char]) -> &[char] {
     let spaces = text.iter().rev().take_while(|c| py_isspace(**c)).count();
     text.get(..text.len() - spaces).unwrap_or(&[])
+}
+
+/// `text.splitlines()`: the lines, cut at `\n`, `\r`, `\r\n`, `\v`, `\f`, U+001C to U+001E, U+0085, U+2028 and U+2029
+/// (the breaks are not in the lines; a break at the very end does not make one more).
+pub fn splitlines(text: &[char]) -> Vec<&[char]> {
+    let mut lines = Vec::new();
+    let (mut start, mut i) = (0, 0);
+    while i < text.len() {
+        if matches!(text[i], '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}') {
+            lines.push(&text[start..i]);
+            if text[i] == '\r' && text.get(i + 1) == Some(&'\n') {
+                i += 1;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if start < text.len() {
+        lines.push(&text[start..]);
+    }
+    lines
+}
+
+/// `text.split(sep)` at one character: every piece, the empty ones too (`"a,,b"` has three).
+pub fn split_at_char(text: &[char], sep: char) -> Vec<&[char]> {
+    text.split(|c| *c == sep).collect()
+}
+
+/// `text.isdigit()`: some characters, all of them digits.
+pub fn isdigit(text: &[char]) -> bool {
+    !text.is_empty() && text.iter().all(|c| py_isdigit(*c))
 }
 
 /// `text.split()`: the words between runs of spaces.

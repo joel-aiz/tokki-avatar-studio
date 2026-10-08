@@ -101,7 +101,29 @@ fn every_code_point_is_classed_as_python_classes_it() {
     letters_and_digits['_' as usize] = false;
     sweep("\\w", text::re_word, &word, &table("NOT_WORD", char::is_alphanumeric, &letters_and_digits));
     sweep("isalpha", text::py_isalpha, &alpha, &table("LETTER_NUMBERS", |c| c.is_alphabetic() && word[c as usize], &alpha));
-    println!("charclasses.json: {} code points, 4 classes each (Python's Unicode {})", every_char().count(), classes["unicode"].as_str().unwrap());
+    // str.isdigit(): the decimal digits and the digits written otherwise (OTHER_DIGITS holds the latter)
+    let isdigit = python("isdigit");
+    let others: Vec<bool> = isdigit.iter().zip(&digit).map(|(d, n)| *d && !n).collect();
+    sweep("isdigit", text::py_isdigit, &isdigit, &direct("OTHER_DIGITS", &others.iter().map(|m| !m).collect::<Vec<_>>()));
+    println!("charclasses.json: {} code points, 5 classes each (Python's Unicode {})", every_char().count(), classes["unicode"].as_str().unwrap());
+}
+
+/// `int(ch)` of every character Python reads: the decimal digits of all scripts, each its value.
+#[test]
+fn a_decimal_digit_is_read_as_python_reads_it() {
+    let classes = common::planner("charclasses.json");
+    let decimal = classes["decimal"].as_array().unwrap();
+    let mut python = vec![None; 0x110000];
+    for entry in decimal {
+        python[entry[0].as_u64().unwrap() as usize] = Some(entry[1].as_u64().unwrap() as u32);
+    }
+    for c in every_char() {
+        assert_eq!(text::py_decimal(c), python[c as usize], "int(U+{:04X})", c as u32);
+        // (what int() reads, isdigit() takes, and not the other way round)
+        assert!(text::py_decimal(c).is_none() || text::py_isdigit(c));
+    }
+    assert!(decimal.len() > 600 && text::py_decimal('٣') == Some(3) && text::py_decimal('２') == Some(2) && text::py_decimal('²').is_none());
+    println!("charclasses.json: int() of {} characters", decimal.len());
 }
 
 #[test]

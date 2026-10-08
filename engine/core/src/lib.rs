@@ -13,6 +13,7 @@ mod engine;
 pub mod face;
 pub mod feeling;
 mod geom;
+pub mod judge;
 pub mod line;
 pub mod mood;
 pub mod mouth;
