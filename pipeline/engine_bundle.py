@@ -964,6 +964,14 @@ def _rules_chats():
     add("emoji-faces", say("other", "😄"), say("me", "🙏"), say("other", "😊"), say("me", "😊"))  # (a bob, a bow, a face held on)
     add("ends-covered", say("other", "응."), say("me", "[비틀] 어지러워."))  # (the plan lasts till the spirals are off the eyes)
     add("tags-only", say("me", "[태그만] 고마워!"), say("other", "[태그만] 진짜 너무 화나!"))  # (no motion whole, no gesture of the feeling)
+    # ...and of the listener's: sad news heard, then a calm "괜찮아": the sadness shows through once (not on the second)
+    add("masked-fine", say("other", "나 오늘 너무 슬퍼."), say("me", "괜찮아. 정말 괜찮아."), say("other", "무서워서 잠이 안 와."),
+        say("me", "괜찮아, 내가 있잖아."))
+    # how a line is taken: a mix as it is given (its weights not made to add up to 1), a level left out, and a line of
+    # emoji alone, which is heard but not taken any way
+    add("reaction-mix", say("other", "나 다음 달에 이사 가.", reaction={"emotion": {"worry": 2, "sad": 1}, "intensity": 0.7}),
+        say("me", "정말? 어디로 가는데.", reaction={"emotion": "joy"}), say("other", "😂", reaction={"emotion": "laugh", "intensity": 1.0}),
+        say("me", "뭐야."))
     # (a one dot leader typed, U+2024: the sentence is said with a "." there, which its line's text does not have)
     add("typed-one-dot-leader", say("other", "3\U000020245 정도야. 그렇지?"), say("me", "응."))
     return chats
