@@ -200,10 +200,22 @@ def _plain(v):
     raise _NotData(type(v).__name__)
 
 
+def _pattern(v):
+    """The text of a compiled regex as it is written (of a dict of them: {key: text}), or None for anything else."""
+    import re
+    if isinstance(v, re.Pattern):
+        return v.pattern
+    if isinstance(v, dict) and v and all(isinstance(e, re.Pattern) for e in v.values()):
+        return {k: e.pattern for k, e in v.items()}
+    return None
+
+
 def rules_data():
     """The values of the acting rules the engine's planner reads: every uppercase constant of acting.py under its
     Python name, the classifier's tables, the gestures' and marks' lengths and the effects that hide parts. What is
-    not data (regexes, functions) is named under "_notData"."""
+    not data (regexes, functions) is named under "_notData"; the regexes among them are under "_patterns" as they are
+    written ({name: text}; KEYWORD_GUARDS: {word: text}): the engine writes each again as a function beside the text
+    it was written from, and its tests fail when a text changes here."""
     import re
     import acting
     import chat_classify
@@ -216,6 +228,7 @@ def rules_data():
             except _NotData:
                 not_data.append(name)
     rules["_notData"] = sorted(not_data)
+    rules["_patterns"] = {n: p for n in sorted(not_data) for p in [_pattern(getattr(acting, n, None))] if p is not None}
     rules["gestureInfo"] = {}
     for n in _gesture_names():
         m = acting.gesture_motion(n)
@@ -686,6 +699,67 @@ BOUNDARY_TEXTS = ("", "   ", "[웃음]", "[기쁨][슬픔]", "😀", "😂😂�
                   "I am fine. How are you? Wow!", "Hello, world 123 and 4.5.", "こんにちは。元気ですか？はい！", "1 2 3 4 5", "메롱~ 놀리지마",
                   "\n\n줄바꿈\n있는 글\n")
 RULE_SAMPLE_TAGS = ("끄덕", "도리도리", "갸웃", "시선:아래", "시선:위", "시선:옆", "시선:왼쪽", "시선:오른쪽", "윙크")
+# lines judged in ways the corpus' labels are not (text, what parse_line is given): the acting model's face and act
+# with its sureness, a feeling held in, a sentence without a beat or with an empty one, a beat under an emotion tag,
+# a mix of feelings (whole numbers among its weights), an emoji standing in where the rules find no feeling, a
+# hidden feeling in and out of the line's sentences
+_beat = lambda emotion, intensity, cue="none", **more: {"emotion": emotion, "intensity": intensity, "cue": cue, **more}  # noqa: E731
+JUDGED_TEXTS = (
+    ("좋아. 근데 좀 그래. 아무튼 고마워!", {"beats": [_beat("joy", 0.7, face="joy", act="none", sure=0.9, hold=False), None,
+                                           _beat("thanks", 1.0, "chest", face="joy", act="thank", sure=0.55, hold=False)]}),
+    ("됐어, 괜찮아. 진짜야.", {"beats": [_beat("sulky", 0.7, "look_away", face="sulky", act="none", sure=0.8, hold=True)]}),
+    ("됐어. 진짜야.", {"beats": [_beat("sulky", 0.4, face="sulky", act="none", sure=0.8, hold=True),
+                              _beat("calm", 0.45, face="calm", act=None, sure=None, hold=False)]}),
+    ("응 그래.", {"beats": [_beat("calm", 0.4, "nod")]}),
+    ("[기쁨] 좋아! 정말.", {"beats": [_beat("sad", 1.0, "wink")]}),
+    ("하나. 둘. 셋.", {"beats": [None, _beat("joy", 0.7, "hop")]}),
+    ("하나. 둘. 셋.", {"beats": [{"emotion": "joy"}, {}, {"cue": "wink"}]}),
+    ("하나. 둘.", {"beats": [_beat({"joy": 0.6, "calm": 0.4}, 0.45), _beat({"calm": 3, "joy": 1}, 0.45)]}),
+    ("좋기도 하고 슬프기도 해.", {"emotion": {"joy": 2, "sad": 1.0}, "intensity": 0.8}),
+    ("그냥 그래. 정말.", {"emotion": {"calm": 0.7, "neutral": 0.3}, "intensity": 0.4}),
+    ("그냥 그래.", {"emotion": "calm"}),
+    ("밥 먹었다 😂", {"emotion": "calm", "intensity": 0.3}),
+    ("밥 먹었다 😂", {}), ("밥 먹었다 😂😂😂", {}), ("밥 먹었다 👍", {}), ("밥 먹었다 🥺 😭😭", {}), ("밥 먹었다 😊 좋아", {}),
+    ("비밀. 진짜.", {"beats": [_beat("joy", 0.7, "wink")], "hidden": {"emotion": "worry", "n": 1}}),
+    ("비밀. 진짜.", {"hidden": {"emotion": "worry", "n": 2}}), ("비밀. 진짜.", {"hidden": {"emotion": "worry", "n": -1}}),
+    ("[속마음:슬픔]괜찮아.", {"hidden": {"emotion": "worry", "n": 0}}),
+)
+# texts that go through every branch of the actor's regexes and of the str methods it calls (the engine writes each by
+# hand): links, addresses and bare domains with what may follow them, dots that end nothing, tags, laughs, the ends of
+# a confession, the words that count only alone, spaces that are not " ", the characters put aside while splitting
+PATTERN_TEXTS = (
+    "https://example.com/a?b=1&c=2", "http://a.b/c.d, 그리고 다음.", "https://x.y/z!!! 봐", "(https://x.y/z).", "https://", "https:// x",
+    "www.", "www.a", "www.naver.com.", "www. 그리고", "http://a\n다음 줄", "https://가나다.kr/길?", "httpx://a.b", "보세요https://a.b/c… 끝",
+    "kim@example.com", "a.b+c-d@x-y.co.kr.", "x@y", "x@y.", "@a.b", "a@@b.c", "kim@example.com로 보내", "a@b.c@d.e", "메일은 a_b@c.d.e. 끝.",
+    "naver.com", "naver.com에서 봐", "이거naver.com 봐", "a-b.com-c 그리고", "x.co.kr/path/to.html?x=1. 끝", "sub.domain.io/", "foo.dev/a)… 응",
+    "-a.com", "a.com.", "a.b.c", "a.communication", "a.co", "a.com/x y", "google.com/검색?q=1! 와", "me.app.dev.org", "a..com", "a.com/",
+    "v1.2.3 나왔어", "file.me", "3.5.kr", "a.com,b.net;c.org", "x.jp/~user/ 봐", "a.io?b", "a.kr/]", "가.com/나.다 라",
+    "3.14", "1.2.3", "٣.٥ 아랍 숫자", "１.５ 전각", "Mr. Kim", "Mrs. Park. Ms. Lee! Dr. No? St. Paul vs. them", "aMr. x", "Mr.Kim", "vs.", "Mrs.",
+    "DrMr. x", "한Mr. x", "_Dr. x", "(Dr. x) 안녕.", "3. 4", ".5", "5.", "Mrs. ", "Mr.  Kim", "Ms.\n", "vs. vs. vs.", "2.5. 3.5",
+    "[a][b]", "[]", "[]a]", "[a[b]c]", "[a\nb]", "]a[", "[[a]]", "[기쁨:abc]", "[윙크][끄덕] 응. [기쁨 0.9][도리도리]", "말 [기쁨] 중간 [슬픔:0.3] 바꿈.",
+    "[ ]", "안녕 [ ]", "[ ] 안녕", "[:]", "[기쁨:abc]좋아", "[기쁨:]좋아", "[ 기쁨 0.3 ] 좋아", "[기쁨\t1_0e-1] 좋아", "[기쁨 0.5 0.9] 좋아", "[손흔들기] ... [윙크] 안녕",
+    "하하", "푸하", "푸하하", "푸푸하하", "푸하 하하", "하", "ㅋ", "ㅋㅋㅋㅎㅎ", "하허헤히호후흐", "푸ㅋㅋ", "하하ㅋㅋ", "ㅋㅎ", "푸하핫", "아하하하하 웃겨 ㅎㅎㅎ",
+    "좋아해", "좋아해요", "좋아해요~ ㅎㅎ♡", "안 좋아해", "못 좋아해", "안좋아해", "좋아해서 그랬어", "널 좋아하고 있어", "사랑합니다요", "사랑해 ❤",
+    "좋아해요요", "너안 좋아해", "좋아한다 좋아해", "진짜 사랑한다\U00003000", "좋아합니다~~", "나 너 좋아해?", "좋아해. 사랑해! 정말?",
+    "회사랑 놀자", "사랑", "내 사랑", "몰라", "몰라도 돼", "난몰라", "몰라요", "흥", "흥미로워", "부흥", "흥!", "응", "반응", "응응", "응 그래", "회사랑 사랑해",
+    "몰라서 몰라", "a흥b", "흥흥", "응?", "?!", "!?", "진짜?!", "음… 글쎄", " 음", "어...", "어… 뭐지?", "왜?", "뭐 해?  ", "대박!!! 너무 좋아!", "ㅠㅠ 슬퍼",
+    "좋아 좋다 좋은", "걱정돼. 무서워! 화나?", "되게 무섭고 떨려", "a\x1cb\x1dc", "\U00003000전각 공백\U00003000", "x\xa0y.\xa0z", "\x1f끝\x1f", "한\U00002028줄\U00002029끝",
+    "x\x85y", "a\U0000e000b\U0000e004c", "끝\U00002024 다음", "\U0000e001 물음", "안 돼!", "안 돼요", "안, 돼", "안녕 돼지", "Hello world", "123 가", "...", "아니, 그게",
+    "안", "ABC abc İ K Å é", "a,b", "１２３", "ǅ ǈ Ω", "😂😂 ❤❤", "❤️", "👍 좋아", "가\U00000301나", "ⅧⒶ²", "end.\n\n\nnext?\n", "~~~그래~~~", "말…… 줄임… 표",
+    "http://... 음", "http://.", "www..", "a.com/... 음", "a.com/.", "a.com/!? x", "www.a.b)) 끝", "https://x.y/z)", "https://a.b/c.](d) 봐",
+    "https://a.b\x1c끝", "a.com/x\xa0y", "a.com\U00003000b.net", "x@y.z\n", "[a]]", "[[]]", "[]]", "[a][]", "x[y", "[\n]", "[기쁨\n0.5] 좋아", "[기쁨:0.5:0.9]좋아",
+    "밥 먹었다 😭 😂", "밥 먹었다 😂 😭 😂", "밥 먹었다 👍👍 😂", "좋아해\n", "좋아해 \t~", "사랑해요ㅎㅋ♡❤~ ", "사랑해요.", "널 좋아해 안 좋아해",
+)
+# numbers the port's own round(), sum() and float() are compared on (the halves and the texts that go wrong first)
+ROUND_VALUES = (0.125, 2.675, 0.5, 1.5, 2.5, -0.5, -1.5, 0.375, 0.03125, 0.09375, 0.15625, 0.00005, 0.00015, 1e-5, -1e-5,
+                0.0, -0.0, 1.00005, 0.30000000000000004, 0.21, 0.126, 0.0252, 1e22, 123456.78905, 5e-324, 1.7976931348623157e308)
+ROUND_DIGITS = (0, 1, 2, 4)
+SUM_LISTS = ([], [0.1] * 10, [0.1, 0.2, 0.3], [1e100, 1.0, -1e100], [-0.0], [-0.0, -0.0], [1.0, 1e-16, 1e-16], [0.5],
+             [1e308, -1e308, 1e-300], [3.0, 1e-17, -3.0], [0.7, 0.1, 0.1, 0.1], [1.5, 1.0, 0.6, 1.2])
+FLOAT_TEXTS = ("0.5", "1", "1.", ".5", "+.5", "-0.25", "-0", "1e3", "1E-3", "1.5e+2", "1_000.5", "1_0e1_0", "0_0.7", " 0.8 ",
+               "\t7\n", "0.1e-400", "007", "0x10", "abc", "", " ", "1__0", "_1", "1_", "1._5", "1_.5", "1e", "1e+", "e5", ".", "+",
+               "--1", "+-1", "1 2", "0.8.1", "1,5", "½", "1d5", "1e5.5", "1e_5", "0.5f", "٫5", "1\xa0", "\x1c2\x1f")
+FLOAT_REFUSED = ("inf", "-inf", "+Infinity", "nan", "NaN", "-nan", "1e999", "-1e400", "１.５", "٣", "1e١")
 
 
 def _mix(d):
@@ -813,6 +887,30 @@ def _edge_chats():
         ("mixed-languages", [say("other", "Hello! How are you?"), say("me", "こんにちは。元気です。"), say("other", "I'm 괜찮아 3.5 😀")]))]
 
 
+def judged_chats():
+    """Chats judged as the corpus' labels are not, for lines.json alone (no plans are made of them: the sets the plans
+    are compared on stay as they are): the acting model's face, act and sureness on every sentence (the strongest of a
+    message shown at once is the one it is surest of), a feeling held in, a sentence without a beat, mixes of feelings."""
+    import acting
+
+    def said(feel, level, sure, cue="none", hold=False):  # (a beat as chat_classify.to_line_v2 writes the model's v4 words)
+        face, act = acting.SPLIT[feel]
+        return _beat(feel, level, cue, face=face, act=act, sure=sure, hold=hold)
+    long_line = "오늘 진짜 힘들었어. 근데 네 생각 하니까 다행이다 싶었어. 고마워, 정말로. 나 사실 너 많이 좋아해."
+    answer = "어… 진짜? 나도 사실 그래. 근데 조금 놀랐어. 우리 천천히 얘기해 보자."
+    lines = lambda *beats: [  # noqa: E731
+        {"who": "other", "text": long_line, "beats": list(beats[:4])},
+        {"who": "me", "text": answer, "emotion": {"shy": 2, "joy": 1}, "intensity": 0.8},
+        {"who": "other", "text": "응. 됐어, 괜찮아. 그냥 해 본 말이야. 신경 쓰지 마. 정말이야.", "beats": list(beats[4:])},
+        {"who": "me", "text": "알았어. 그래도 고마워. 내일 또 얘기하자. 잘 자."}]
+    sure = (said("sad", 0.7, 0.6), said("relief", 0.7, 0.9), said("thanks", 0.7, 0.95, "chest"), said("love", 0.7, 0.5, hold=True),
+            said("calm", 0.4, 0.9, "nod"), said("sulky", 0.7, 0.8, "look_away", hold=True), None, said("sulky", 1.0, None), said("firm", 1.0, 0.7))
+    # (two as strong as each other, both saying their feeling in a word: the earlier one, surer, is the strongest)
+    even = (said("sad", 0.7, 0.7), said("relief", 1.0, 0.9), said("thanks", 1.0, 0.5), said("love", 0.7, None),
+            said("calm", 0.45, None), None, said("resigned", 0.7, 0.3, hold=True), {}, said("sorry", 0.4, 0.99))
+    return [{"lines": lines(*beats), "at_once": once} for beats in (sure, even) for once in (True, False)]
+
+
 def planner_chat_sets(corpus=CORPUS_SET):
     """{set: [{"id", "chat"}]} of the chats the planner is compared on (no plans made): samples (the 16 sample chats x
     shown at once or as said, 32), rules, corpus (`corpus` stored dialogues), edges and solo (the samples with every line
@@ -889,12 +987,131 @@ def sentence_cases(chats):
             out.append({"text": text, **given, "sentences": [_sentence_json(s) for s in acting.parse_line(text, **given)]})
     for text in BOUNDARY_TEXTS:
         add(text, {})
+    for text, given in JUDGED_TEXTS:
+        add(text, given)
+    for text in PATTERN_TEXTS:
+        if _parse_error(text) is None:  # (a text parse_line raises on is in texts.json, with its error's name)
+            add(text, {})
     for chat in chats:
         for line in chat["lines"]:
             add(line["text"], {})
             if _parse_input(line):
                 add(line["text"], _parse_input(line))
     return out
+
+
+def _parse_error(text):
+    """The name of the error acting.parse_line raises on a text ("ValueError": a tag without a name or with a level
+    that is no number; "IndexError": such a tag after the last words), or None."""
+    import acting
+    try:
+        acting.parse_line(text)
+    except (ValueError, IndexError) as e:
+        return type(e).__name__
+    return None
+
+
+def text_cases(chats):
+    """texts.json: what each of the actor's text rules answers, one by one, for the boundary texts, PATTERN_TEXTS and
+    every line of the chats: [{"text", "split": TAG.split, "shield": shield, "unshield": unshield of that, "links" and
+    "laughs": [[start, end]] of LINK and LAUGH_RUN, "love": LOVE_END found, "says": the KEYWORD_GUARDS words it says,
+    "first": first_word, "syllables": syllable_chars, "plain", "classify": [mix pairs, intensity], "points": [[feeling,
+    point_of]] where there is one, "emoji": emoji_feeling or null, "gestures": rule_gestures, "raises": the error
+    parse_line raises on it or null}]."""
+    import acting
+    texts = list(dict.fromkeys([*BOUNDARY_TEXTS, *PATTERN_TEXTS, *(t for t, _ in JUDGED_TEXTS),
+                                *(line["text"] for chat in chats for line in chat["lines"])]))
+    out = []
+    for text in texts:
+        raises = _parse_error(text)
+        points = [[feel, acting.point_of(text, feel)] for feel in acting.KEYWORDS]
+        out.append({"text": text, "split": acting.TAG.split(text), "shield": acting.shield(text),
+                    "unshield": acting.unshield(acting.shield(text)),
+                    "links": [list(m.span()) for m in acting.LINK.finditer(text)],
+                    "laughs": [list(m.span()) for m in acting.LAUGH_RUN.finditer(text)],
+                    "love": bool(acting.LOVE_END.search(text)), "says": [w for w in acting.KEYWORD_GUARDS if acting.says(w, text)],
+                    "first": acting.first_word(text), "syllables": acting.syllable_chars(text), "plain": acting.plain(text),
+                    "classify": [_mix(acting.classify(text)[0]), acting.classify(text)[1]],
+                    "points": [p for p in points if p[1] is not None],
+                    "emoji": list(acting.emoji_feeling(text)) if acting.emoji_feeling(text) else None,
+                    "gestures": None if raises else acting.rule_gestures(text), "raises": raises})
+    return out
+
+
+def recipe_cases():
+    """recipes.json: [{"face", "act", "recipe": acting.recipe, "matched": acting.matched}] of every face with every act
+    ("none" and an act the recipes do not have among them)."""
+    import acting
+    acts = ["none", *acting.RECIPES["acts"], "no_such_act"]
+    return [{"face": face, "act": act, "recipe": acting.recipe(face, act), "matched": acting.matched(face, act)}
+            for face in acting.RECIPES["faces"] for act in acts]
+
+
+def feeling_cases():
+    """feelings.json: [{"mix": [[emotion, weight]], "intensity", "under": [mix pairs, intensity] or null, "ladder" and
+    "blend": pairs, "behavior": the Behavior's fields}] of acting.ladder, blend and behavior: every emotion alone from
+    faint to full, and mixes of two or three (some over a mood) picked with PLANNER_SEED."""
+    import dataclasses
+    import random
+    import acting
+    rng = random.Random(PLANNER_SEED)
+    names = list(acting.LABELS)
+    cases = [({name: 1.0}, level, None) for name in names for level in (0.0, 0.2, 0.35, 0.5, 0.65, 0.8, 1.0)]
+
+    def mix():
+        picked = rng.sample(names, rng.choice((1, 2, 2, 3)))
+        return acting.as_mix({name: rng.choice((0.3, 0.5, 1.0, rng.random() + 0.05)) for name in picked})
+    for _ in range(300):
+        under = (mix(), rng.choice((0.3, 0.45, 0.55))) if rng.random() < 0.6 else None
+        cases.append((mix(), rng.choice((0.2, 0.4, 0.45, 0.7, 1.0, rng.random())), under))
+    return [{"mix": _mix(m), "intensity": level, "under": [_mix(under[0]), under[1]] if under else None,
+             "ladder": _mix(acting.ladder(m, level)), "blend": _mix(acting.blend(m, level)),
+             "behavior": dataclasses.asdict(acting.behavior(m, level, under))} for m, level, under in cases]
+
+
+def charclass_cases():
+    """charclasses.json: how Python's str and re class every code point (but the surrogates: no Rust char is one), for
+    the port of the text rules to be compared on. {"unicode": the Unicode version of this Python, "isspace" (what
+    str.strip and str.split cut at), "isalpha", "re_space" (a regex's \\s), "re_word" (\\w), "re_digit" (\\d): [[first,
+    last], ...] of the code points that are, "lower": [[code point, its str.lower()], ...] where that is not itself}."""
+    import re
+    import unicodedata
+    chars = "".join(chr(c) for c in range(0x110000) if not 0xD800 <= c <= 0xDFFF)
+
+    def runs(found):
+        out = []
+        for c in map(ord, found):
+            if out and out[-1][1] + 1 == c:
+                out[-1][1] = c
+            else:
+                out.append([c, c])
+        return out
+    return {"unicode": unicodedata.unidata_version,
+            "isspace": runs(c for c in chars if c.isspace()), "isalpha": runs(c for c in chars if c.isalpha()),
+            "re_space": runs(re.findall(r"\s", chars)), "re_word": runs(re.findall(r"\w", chars)),
+            "re_digit": runs(re.findall(r"\d", chars)), "lower": [[ord(c), c.lower()] for c in chars if c.lower() != c]}
+
+
+def number_cases():
+    """numbers.json: {"round": [[x, digits, round(x, digits)]], "sum": [[[x, ...], sum of them]], "float": [[text,
+    float(text) or null where it raises]], "floatRefused": [texts Python reads that the engine refuses on purpose: not
+    finite, or digits that are not ASCII]}: Python's own answers (a sum of floats is compensated since 3.12)."""
+    import random
+    rng = random.Random(PLANNER_SEED)
+    values = list(ROUND_VALUES) + [rng.uniform(-2.0, 2.0) for _ in range(150)]
+    values += [0.6 * rng.choice((0.5, 1.0)) * rng.random() * rng.choice((0.4, 0.7, 1.0)) for _ in range(150)]  # (moods)
+    values += [rng.randrange(-40000, 40000) / 32 / 1000 for _ in range(100)]  # (some of them halves at four digits)
+    lists = [list(xs) for xs in SUM_LISTS]
+    for _ in range(200):
+        lists.append([rng.uniform(-1.0, 1.0) * 10 ** rng.randrange(-3, 4) for _ in range(rng.randrange(1, 9))])
+
+    def read(text):
+        try:
+            return float(text)
+        except ValueError:
+            return None
+    return {"round": [[x, n, round(x, n)] for x in values for n in ROUND_DIGITS], "sum": [[xs, sum(xs)] for xs in lists],
+            "float": [[text, read(text)] for text in FLOAT_TEXTS], "floatRefused": list(FLOAT_REFUSED)}
 
 
 def mouth_cases(sentence_entries):
@@ -960,8 +1177,10 @@ def line_cases(chat):
 
 
 def planner_fixtures(out, corpus=CORPUS_SET):
-    """The references of the Rust planner, written to out/planner: random.json, sentences.json, mouths.json,
-    lines.json (the shapes are in random_cases, sentence_cases, mouth_cases, line_cases), chat_samples.json (the sample
+    """The references of the Rust planner, written to out/planner: random.json, charclasses.json, numbers.json,
+    texts.json, recipes.json, feelings.json, sentences.json, mouths.json, lines.json (the shapes are in random_cases,
+    charclass_cases, number_cases, text_cases, recipe_cases, feeling_cases, sentence_cases, mouth_cases, line_cases),
+    chat_samples.json (the sample
     chats' lines for the example apps) and chats/<id>.json ({"chat", "plans": {"me", "other"}}, a solo chat's only
     "me") with chats/index.json ({set: [id]}). Returns {why: how many} of the dialogues left out of the corpus."""
     import time
@@ -971,10 +1190,15 @@ def planner_fixtures(out, corpus=CORPUS_SET):
     skipped = corpus_chats(corpus)[1]
     chats = [c["chat"] for group in sets.values() for c in group]
     _write(out / "random.json", random_cases())
+    _write(out / "charclasses.json", charclass_cases())
+    _write(out / "numbers.json", number_cases())
+    _write(out / "texts.json", text_cases(chats))
+    _write(out / "recipes.json", recipe_cases())
+    _write(out / "feelings.json", feeling_cases())
     sentences = sentence_cases(chats)
     _write(out / "sentences.json", sentences)
     _write(out / "mouths.json", mouth_cases(sentences))
-    _write(out / "lines.json", [line_cases(c) for c in chats])
+    _write(out / "lines.json", [line_cases(c) for c in [*chats, *judged_chats()]])
     samples = json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"]
     _write(out / "chat_samples.json", [{"id": s["id"], "title": s.get("title") or s["id"],
                                         "lines": [{"who": m["who"], "text": m["text"]} for m in s["messages"]]} for s in samples])

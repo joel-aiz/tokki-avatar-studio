@@ -307,6 +307,27 @@ def test_the_rules_keep_the_order_and_the_shapes():
     assert engine_bundle.shared_data()["rules"] == rules
 
 
+def test_the_rules_carry_every_regex_of_the_actor_as_it_is_written():
+    import re
+    import acting
+    patterns = engine_bundle.rules_data()["_patterns"]
+    compiled = {}  # {name: [regex]} of the actor's constants that are regexes, or dicts of them
+    for name, v in vars(acting).items():
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
+            continue
+        if isinstance(v, re.Pattern):
+            compiled[name] = [v]
+        elif isinstance(v, dict) and v and all(isinstance(e, re.Pattern) for e in v.values()):
+            compiled[name] = list(v.values())
+    assert set(patterns) == set(compiled) >= {"TAG", "LINK", "NOT_AN_END", "LAUGH_RUN", "LOVE_END", "KEYWORD_GUARDS"}
+    assert patterns["TAG"] == acting.TAG.pattern and patterns["LINK"] == acting.LINK.pattern
+    assert patterns["KEYWORD_GUARDS"] == {word: p.pattern for word, p in acting.KEYWORD_GUARDS.items()}
+    assert set(patterns) <= set(engine_bundle.rules_data()["_notData"])
+    # the engine writes each one again by hand from its text alone: a flag (re.I, re.M...) would change what it
+    # matches without changing the text the engine's tests compare
+    assert all(p.flags == re.UNICODE for ps in compiled.values() for p in ps)
+
+
 def test_the_planner_chat_sets_have_the_sizes_the_rust_port_is_compared_on():
     sets = engine_bundle.planner_chat_sets()
     assert len(sets["samples"]) == 32 and len(sets["solo"]) == 32 and len(sets["corpus"]) == 300
@@ -350,6 +371,22 @@ def test_the_planner_fixtures_are_written_with_their_shapes(planner):
     s = one["sentences"][0]
     assert set(s) == {"text", "end", "emotion", "intensity", "tags", "tagged", "plain", "face", "act", "sure", "hold", "cap"}
     assert s["emotion"] == [["joy", 1.0]] and s["tagged"] is True
+    # ...and lines judged in the ways the corpus' labels are not: the acting model's face and act, a feeling held in,
+    # a mix of feelings, a sentence without a beat
+    judged = [s for e in sentences for s in e["sentences"]]
+    assert any(s["face"] and s["act"] != "none" and s["sure"] for s in judged) and any(s["hold"] for s in judged)
+    assert any(len(s["emotion"]) > 1 for e in sentences if isinstance(e.get("emotion"), dict) for s in e["sentences"])
+    assert any(None in e["beats"] for e in sentences if "beats" in e)
+    # each text rule's own answer, for the texts made to go through the regexes and for every line of the chats
+    texts = {e["text"]: e for e in json.loads((planner / "texts.json").read_text())}
+    assert set(texts) >= inputs and set(texts) >= set(engine_bundle.PATTERN_TEXTS)
+    assert texts["kim@example.com"]["links"] == [[0, 15]] and texts["푸하하"]["laughs"] == [[0, 3]]
+    assert texts["[a][b]"]["split"] == ["", "a", "", "b", ""] and texts["3.14"]["shield"] == "3\U0000202414"
+    assert texts["회사랑 사랑해"]["says"] == ["사랑"] and texts["좋아해요~ ㅎㅎ♡"]["love"] is True and texts["안 돼!"]["first"] == "안돼"
+    assert texts["Hello world"]["syllables"] == [1, 4, 7] and texts["😂😂 ❤❤"]["emoji"] == ["joy", "laugh", 0.7]
+    assert texts["[기쁨:abc]좋아"]["raises"] == "ValueError" and texts["안녕 [ ]"]["raises"] == "IndexError"
+    assert texts["[기쁨:abc]"]["raises"] is None  # (a tag with no words after it is never read)
+    assert not any(texts[t]["raises"] for t in inputs)  # (what parse_line raises on has no sentences to compare)
     mouths = json.loads((planner / "mouths.json").read_text())
     assert len(mouths) >= 300 and {e["rate"] for e in mouths} >= {acting.SYLLABLE}
     assert len({e["rate"] for e in mouths}) == 3
@@ -359,10 +396,68 @@ def test_the_planner_fixtures_are_written_with_their_shapes(planner):
     assert m["beats"] == [[a, b, p, list(map(list, pose.items())), ss, se]
                           for a, b, p, pose, ss, se in acting.mouth_beats(syl)]
     lines = json.loads((planner / "lines.json").read_text())
-    assert len(lines) == 5 + 32 + 32 + len(index["rules"]) + len(index["edges"]) and all(
+    judged_chats = engine_bundle.judged_chats()  # (after the sets' chats: judged as the corpus is not, no plans made)
+    assert len(lines) == 5 + 32 + 32 + len(index["rules"]) + len(index["edges"]) + len(judged_chats) and all(
         len(e["moods"]) == len(e["budget"]) == len(e["at_once"]) == len(e["lines"]) for e in lines)
+    assert [e["lines"] for e in lines[-len(judged_chats):]] == json.loads(json.dumps([c["lines"] for c in judged_chats]))
+    cut = [a for e in lines[-len(judged_chats):] for a in e["at_once"] if len(a["out"]) < len(a["in"])]
+    assert cut and any(s["sure"] for a in cut for s in a["out"]) and any(s["hold"] for a in cut for s in a["in"])
     samples = json.loads((planner / "chat_samples.json").read_text())
     assert len(samples) == 16 and samples[0].keys() == {"id", "title", "lines"} and samples[0]["lines"][0].keys() == {"who", "text"}
+
+
+def test_the_recipes_and_the_feelings_are_written_as_the_actor_answers(planner):
+    import dataclasses
+    import acting
+    recipes = json.loads((planner / "recipes.json").read_text())
+    assert len(recipes) == len(acting.RECIPES["faces"]) * (len(acting.RECIPES["acts"]) + 2)
+    one = next(r for r in recipes if (r["face"], r["act"]) == ("joy", "thank"))
+    assert one["recipe"] == json.loads(json.dumps(acting.recipe("joy", "thank"))) and one["matched"]["pair"] is False
+    assert "mark" not in next(r for r in recipes if (r["face"], r["act"]) == ("angry", "no_such_act"))["recipe"]
+    assert any(r["matched"]["pair"] for r in recipes)
+    feelings = json.loads((planner / "feelings.json").read_text())
+    assert len(feelings) >= 500 and any(f["under"] for f in feelings) and any(len(f["mix"]) == 3 for f in feelings)
+    f = feelings[-1]
+    mix, under = dict(f["mix"]), (dict(f["under"][0]), f["under"][1]) if f["under"] else None
+    assert f["ladder"] == [list(p) for p in acting.ladder(mix, f["intensity"]).items()]
+    assert f["behavior"] == json.loads(json.dumps(dataclasses.asdict(acting.behavior(mix, f["intensity"], under))))
+    assert any(f["behavior"]["look_to"] for f in feelings) and any(f["behavior"]["look_to"] is None for f in feelings)
+
+
+def test_the_character_classes_are_pythons_for_every_code_point(planner):
+    import re
+    import unicodedata
+    classes = json.loads((planner / "charclasses.json").read_text())
+    assert classes["unicode"] == unicodedata.unidata_version
+    inside = lambda name, ch: any(a <= ord(ch) <= b for a, b in classes[name])  # noqa: E731
+    for name in ("isspace", "isalpha", "re_space", "re_word", "re_digit"):
+        runs = classes[name]
+        assert all(a <= b for a, b in runs) and all(p[1] + 1 < q[0] for p, q in zip(runs, runs[1:])), name
+        assert not any(a <= 0xDFFF and b >= 0xD800 for a, b in runs), name  # (no surrogates: not a Rust char)
+    for ch in " \t\x1c\x1f\U00003000\xa0aZ가ㅋ１1٣²Ⅷ_-.\U00000301Ⓐ😀\U0002ebf0":
+        assert inside("isspace", ch) == ch.isspace() and inside("isalpha", ch) == ch.isalpha(), repr(ch)
+        assert inside("re_space", ch) == bool(re.match(r"\s", ch)) and inside("re_word", ch) == bool(re.match(r"\w", ch))
+        assert inside("re_digit", ch) == bool(re.match(r"\d", ch)), repr(ch)
+    lower = dict(classes["lower"])
+    assert lower[ord("A")] == "a" and lower[0x130] == "i\U00000307" and ord("a") not in lower and ord("가") not in lower
+    assert all(chr(c).lower() == to != chr(c) for c, to in classes["lower"])
+
+
+def test_the_number_cases_are_pythons_own(planner):
+    numbers = json.loads((planner / "numbers.json").read_text())
+    assert len(numbers["round"]) > 300 and all(round(x, n) == r for x, n, r in numbers["round"])
+    assert [0.125, 2, 0.12] in numbers["round"] and [2.675, 2, 2.67] in numbers["round"] and [0.5, 0, 0.0] in numbers["round"]
+    assert len(numbers["sum"]) > 100 and all(sum(xs) == r for xs, r in numbers["sum"])
+    assert [[0.1] * 10, 1.0] in numbers["sum"]  # (compensated since Python 3.12: one by one it is 0.9999999999999999)
+    for text, want in numbers["float"]:
+        try:
+            assert float(text) == want, text
+        except ValueError:
+            assert want is None, text
+    assert ["0.5", 0.5] in numbers["float"] and ["abc", None] in numbers["float"] and ["1_000.5", 1000.5] in numbers["float"]
+    for text in numbers["floatRefused"]:  # (Python reads these; the engine refuses them on purpose)
+        float(text)
+    assert "nan" in numbers["floatRefused"] and "inf" in numbers["floatRefused"]
 
 
 def test_a_chat_file_holds_the_chat_and_the_plans_the_actor_makes_again(planner):
