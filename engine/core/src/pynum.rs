@@ -12,6 +12,19 @@ pub fn py_round(x: f64, ndigits: u32) -> f64 {
     format!("{x:.prec$}", prec = ndigits as usize).parse().unwrap_or(x)
 }
 
+/// `f"{x:.{digits}f}"`: the number written with that many digits after the point, the nearest such decimal to the
+/// exact binary value, a half going to the even digit (Rust's `{:.n}` writes the same; "inf" and "nan" as Python
+/// spells them).
+pub fn py_fixed(x: f64, digits: usize) -> String {
+    if x.is_nan() {
+        return "nan".to_string();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "inf" } else { "-inf" }.to_string();
+    }
+    format!("{x:.digits$}")
+}
+
 /// `sum(values)` of floats as Python 3.12 adds them: Neumaier's compensated sum, not one by one ([0.1] * 10 sums to
 /// 1.0). The first value is added to the int 0 plainly; nothing sums to 0.
 pub fn py_sum(values: impl IntoIterator<Item = f64>) -> f64 {

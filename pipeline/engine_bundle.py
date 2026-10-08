@@ -763,6 +763,11 @@ FLOAT_TEXTS = ("0.5", "1", "1.", ".5", "+.5", "-0.25", "-0", "1e3", "1E-3", "1.5
                "\t7\n", "0.1e-400", "007", "0x10", "abc", "", " ", "1__0", "_1", "1_", "1._5", "1_.5", "1e", "1e+", "e5", ".", "+",
                "--1", "+-1", "1 2", "0.8.1", "1,5", "½", "1d5", "1e5.5", "1e_5", "0.5f", "٫5", "1\xa0", "\x1c2\x1f")
 FLOAT_REFUSED = ("inf", "-inf", "+Infinity", "nan", "NaN", "-nan", "1e999", "-1e400", "１.５", "٣", "1e١")
+# numbers written with a fixed count of digits, f"{x:.2f}" (the actor seeds a sentence end's blink by such a text): the
+# halves that go either way (0.125 is exactly half way, 2.675 and 1.005 lie just under it), the carries, the zeros
+FIXED_VALUES = (0.125, 0.375, 2.675, 1.005, 0.005, 0.015, 0.025, 0.035, 0.045, 0.625, 0.875, 1.125, 3.375, 0.995, 9.995, 99.995,
+                0.0, -0.0, 0.004, -0.004, -0.005, -0.125, 1.0, 12.3, 12.345, 12.355, 59.995, 100.0, 123456.785, 1e-7, 1e15,
+                1e16, 1e22, 3.7449999999999997, 3.745, 3.7450000000000006)
 
 
 def _mix(d):
@@ -1169,7 +1174,8 @@ def charclass_cases():
 def number_cases():
     """numbers.json: {"round": [[x, digits, round(x, digits)]], "sum": [[[x, ...], sum of them]], "float": [[text,
     float(text) or null where it raises]], "floatRefused": [texts Python reads that the engine refuses on purpose: not
-    finite, or digits that are not ASCII]}: Python's own answers (a sum of floats is compensated since 3.12)."""
+    finite, or digits that are not ASCII], "fixed": [[x, digits, f"{x:.{digits}f}"]]}: Python's own answers (a sum of
+    floats is compensated since 3.12)."""
     import random
     rng = random.Random(PLANNER_SEED)
     values = list(ROUND_VALUES) + [rng.uniform(-2.0, 2.0) for _ in range(150)]
@@ -1184,8 +1190,12 @@ def number_cases():
             return float(text)
         except ValueError:
             return None
+    # (drawn after everything above, so the cases above stay as they were: times of sentence ends, some on a half)
+    fixed = list(FIXED_VALUES) + [rng.uniform(0.0, 120.0) for _ in range(200)]
+    fixed += [rng.randrange(0, 80000) / 8 / 100 for _ in range(100)]
     return {"round": [[x, n, round(x, n)] for x in values for n in ROUND_DIGITS], "sum": [[xs, sum(xs)] for xs in lists],
-            "float": [[text, read(text)] for text in FLOAT_TEXTS], "floatRefused": list(FLOAT_REFUSED)}
+            "float": [[text, read(text)] for text in FLOAT_TEXTS], "floatRefused": list(FLOAT_REFUSED),
+            "fixed": [[x, n, f"{x:.{n}f}"] for x in fixed for n in (2, 0, 3)]}
 
 
 def mouth_cases(sentence_entries):

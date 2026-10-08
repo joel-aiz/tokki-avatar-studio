@@ -500,6 +500,10 @@ def test_the_number_cases_are_pythons_own(planner):
     for text in numbers["floatRefused"]:  # (Python reads these; the engine refuses them on purpose)
         float(text)
     assert "nan" in numbers["floatRefused"] and "inf" in numbers["floatRefused"]
+    # a number written with two digits, as the actor writes a sentence end's time into the seed of its blink
+    assert len(numbers["fixed"]) > 300 and all(f"{x:.{n}f}" == text for x, n, text in numbers["fixed"])
+    assert [0.125, 2, "0.12"] in numbers["fixed"] and [0.375, 2, "0.38"] in numbers["fixed"]
+    assert [2.675, 2, "2.67"] in numbers["fixed"] and [1.005, 2, "1.00"] in numbers["fixed"]
 
 
 def test_a_chat_file_holds_the_chat_and_the_plans_the_actor_makes_again(planner):

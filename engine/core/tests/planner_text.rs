@@ -3,7 +3,7 @@
 mod common;
 
 use avatar_engine::feeling::{behavior, blend, classify, emoji_feeling, ladder, matched, parse_line, plain, point_of, recipe, rule_gestures, Mix};
-use avatar_engine::pynum::{py_float, py_round, py_sum};
+use avatar_engine::pynum::{py_fixed, py_float, py_round, py_sum};
 use avatar_engine::rules::RecipeParts;
 use avatar_engine::text;
 use serde_json::Value;
@@ -154,7 +154,15 @@ fn round_sum_and_float_are_pythons() {
         assert!(py_float(text.as_str().unwrap()).is_err(), "float({text}) should be refused");
     }
     assert!(py_round(f64::NAN, 4).is_nan() && py_round(f64::INFINITY, 4) == f64::INFINITY);
-    println!("numbers.json: {} rounds, {} sums, {} texts read and {} refused", rounds.len(), sums.len(), floats.len(), refused.len());
+    // f"{x:.2f}": the text a sentence end's blink is seeded by
+    let fixed = numbers["fixed"].as_array().unwrap();
+    for case in fixed {
+        let (x, n, want) = (case[0].as_f64().unwrap(), case[1].as_u64().unwrap() as usize, case[2].as_str().unwrap());
+        assert_eq!(py_fixed(x, n), want, "f\"{{{x}:.{n}f}}\"");
+    }
+    assert!(fixed.len() > 300 && fixed.iter().any(|c| c[0].as_f64() == Some(0.125) && c[2] == "0.12"));
+    assert_eq!((py_fixed(f64::NAN, 2), py_fixed(f64::INFINITY, 2), py_fixed(f64::NEG_INFINITY, 2)), ("nan".into(), "inf".into(), "-inf".into()));
+    println!("numbers.json: {} rounds, {} sums, {} texts read and {} refused, {} written with fixed digits", rounds.len(), sums.len(), floats.len(), refused.len(), fixed.len());
 }
 
 // ---------------------------------------------------------------- the text rules, one by one
