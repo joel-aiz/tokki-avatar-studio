@@ -1,8 +1,8 @@
 use crate::assemble::{assemble, Scene};
 use crate::bundle::{Bundle, Shared};
 use crate::body::{self, Breath};
-use crate::controls::{channels_of, controls, Controls};
-use crate::performance::{clamp_time, Performance};
+use crate::controls::{channels_of, controls, mix, Controls};
+use crate::performance::Performance;
 use crate::pose::{clean_fore, clean_leg, ease, Pose};
 use crate::EngineError;
 use std::collections::BTreeMap;
@@ -22,11 +22,47 @@ pub struct AvatarEngine {
     playing: Option<Playing>,
 }
 
-/// A performance being played: the plan, its prepared breath and the time shown.
+/// A performance being played: the plan, its prepared breath and the moment shown (on the app's clock: the plan's own
+/// time is that minus its origin).
 struct Playing {
     plan: Arc<Performance>,
     breath: Breath,
-    t: f64,
+    now: f64,
+    /// the plan this one took over from, still shown in part while the blend lasts
+    swap: Option<Swap>,
+}
+
+/// A plan taken over from `old` at the moment `at` of the app's clock, blended in over `len` seconds. `old` may be
+/// blending itself (a second swap while the first one runs): what is on the screen goes on from where it is.
+struct Swap {
+    old: Box<Playing>,
+    at: f64,
+    len: f64,
+}
+
+impl Playing {
+    /// The controls of this plan, and of those it is blending from, at a moment of the app's clock.
+    fn controls_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, now: f64) -> Controls {
+        let own = body::controls_at(shared, &self.plan, &self.breath, now - self.plan.origin(), motion_type, added)
+            .unwrap_or_else(|_| controls(shared, &Pose::default())); // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
+        let Some(swap) = &self.swap else { return own };
+        let k = (now - swap.at) / swap.len;
+        if k >= 1.0 {
+            return own;
+        }
+        let k = if k > 0.0 { k } else { 0.0 }; // (a moment before the swap shows the old plan; NaN too)
+        let rest = |part: &str| if shared.face.visible_at_rest.iter().any(|p| p == part) { 100.0 } else { 0.0 };
+        mix(&swap.old.controls_at(shared, motion_type, added, now), &own, k, &rest)
+    }
+
+    /// Lets go of the plans whose blend is over at `now` (nothing of them is kept).
+    fn settle(&mut self, now: f64) {
+        match &mut self.swap {
+            Some(swap) if now - swap.at >= swap.len => self.swap = None,
+            Some(swap) => swap.old.settle(now),
+            None => {}
+        }
+    }
 }
 
 const MAX_PIXELS: u64 = 4096 * 4096;
@@ -83,19 +119,49 @@ impl AvatarEngine {
     /// Plays a performance from its start. Every clip, feeling and channel it names must be in the bundle; if one is
     /// not, the error is given and what was playing (or not) stays as it was.
     pub fn play(&mut self, performance: Arc<Performance>) -> Result<(), EngineError> {
-        let motion_type = &self.scene.motion_type;
-        body::check(&self.shared, &performance, motion_type)?;
-        let breath = Breath::new(performance.body(), performance.duration(), self.shared.acting.fps);
-        // the names of a plan do not depend on the time: what fails at any moment fails at the start
-        body::controls_at(&self.shared, &performance, &breath, 0.0, motion_type, &BTreeMap::new())?;
-        self.playing = Some(Playing { plan: performance, breath, t: 0.0 });
+        let breath = self.prepared(&performance)?;
+        let now = performance.origin();
+        self.playing = Some(Playing { plan: performance, breath, now, swap: None });
         Ok(())
     }
 
-    /// The moment of the performance shown (kept inside it; nothing happens when none plays).
+    /// Takes up a new plan at the moment being played (the plan's own time at that moment of the app's clock, through
+    /// its origin), and shows the avatar going from the old plan's controls to the new one's over `blend` seconds of the
+    /// app's clock, mixed in a straight line (an old plan is read through its own origin). The new plan is checked as
+    /// `play` checks it; if it is refused the engine goes on with what it played. A `blend` of 0, or nothing playing, is
+    /// `play`. A swap while a blend runs goes on from what is shown at that moment. A `blend` that is negative or not a
+    /// number is an error.
+    pub fn play_blended(&mut self, performance: Arc<Performance>, blend: f64) -> Result<(), EngineError> {
+        if !blend.is_finite() || blend < 0.0 {
+            return Err(EngineError::Input(format!("a blend of {blend} seconds")));
+        }
+        if blend == 0.0 || self.playing.is_none() {
+            return self.play(performance);
+        }
+        let breath = self.prepared(&performance)?;
+        if let Some(old) = self.playing.take() {
+            let now = old.now;
+            self.playing = Some(Playing { plan: performance, breath, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend }) });
+        }
+        Ok(())
+    }
+
+    /// The breath of a plan the motion type of this avatar can play (else why not).
+    fn prepared(&self, performance: &Performance) -> Result<Breath, EngineError> {
+        let motion_type = &self.scene.motion_type;
+        body::check(&self.shared, performance, motion_type)?;
+        let breath = Breath::new(performance.body(), performance.duration(), self.shared.acting.fps);
+        // the names of a plan do not depend on the time: what fails at any moment fails at the start
+        body::controls_at(&self.shared, performance, &breath, 0.0, motion_type, &BTreeMap::new())?;
+        Ok(breath)
+    }
+
+    /// The moment of the app's clock shown: the performance is read at that minus its origin (kept inside it; nothing
+    /// happens when none plays). A plan blended from is let go of once the blend is over.
     pub fn seek(&mut self, seconds: f64) {
         if let Some(p) = &mut self.playing {
-            p.t = clamp_time(seconds, p.breath.last_time());
+            p.now = if seconds.is_nan() { p.plan.origin() } else { seconds };
+            p.settle(p.now);
         }
     }
 
@@ -109,8 +175,7 @@ impl AvatarEngine {
     pub fn controls(&self) -> Controls {
         let Some(p) = &self.playing else { return controls(&self.shared, &self.pose) };
         let added = channels_of(&self.shared, &self.pose);
-        body::controls_at(&self.shared, &p.plan, &p.breath, p.t, &self.scene.motion_type, &added)
-            .unwrap_or_else(|_| controls(&self.shared, &Pose::default())) // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
+        p.controls_at(&self.shared, &self.scene.motion_type, &added, p.now)
     }
 
     /// The last frame drawn (empty before any, and after a render that drew nothing).

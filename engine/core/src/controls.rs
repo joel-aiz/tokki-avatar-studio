@@ -13,6 +13,37 @@ pub struct Controls {
 
 const NO_MOVE: [f32; 5] = [0.0, 0.0, 0.0, 1.0, 1.0];
 
+/// Two frames mixed: `a` at 1 - k and `b` at k (k in 0..=1). A bone, shape, opacity or tint amount that only one of
+/// them has is mixed with its rest value (a bone with no move, a shape at 0, an opacity as `rest_opacity` says, a tint
+/// of amount 0). A tint's color name is `b`'s when it has the tint, else `a`'s; nothing that is not a number is mixed.
+pub fn mix(a: &Controls, b: &Controls, k: f64, rest_opacity: &dyn Fn(&str) -> f32) -> Controls {
+    let k = k as f32;
+    let lerp = |x: f32, y: f32| x + (y - x) * k;
+    let mut out = Controls::default();
+    for name in a.bones.keys().chain(b.bones.keys()) {
+        let (x, y) = (a.bones.get(name).unwrap_or(&NO_MOVE), b.bones.get(name).unwrap_or(&NO_MOVE));
+        out.bones.insert(name.clone(), std::array::from_fn(|j| lerp(x[j], y[j])));
+    }
+    for part in a.morphs.keys().chain(b.morphs.keys()) {
+        let (xs, ys) = (a.morphs.get(part), b.morphs.get(part));
+        let targets = out.morphs.entry(part.clone()).or_default();
+        for target in xs.into_iter().chain(ys).flat_map(|m| m.keys()) {
+            let get = |m: Option<&HashMap<String, f32>>| m.and_then(|m| m.get(target)).copied().unwrap_or(0.0);
+            targets.insert(target.clone(), lerp(get(xs), get(ys)));
+        }
+    }
+    for part in a.opacity.keys().chain(b.opacity.keys()) {
+        let get = |c: &Controls| c.opacity.get(part).copied().unwrap_or_else(|| rest_opacity(part));
+        out.opacity.insert(part.clone(), lerp(get(a), get(b)));
+    }
+    for role in a.tints.keys().chain(b.tints.keys()) {
+        let (x, y) = (a.tints.get(role), b.tints.get(role));
+        let name = y.or(x).map(|t| t.0.clone()).unwrap_or_default();
+        out.tints.insert(role.clone(), (name, lerp(x.map_or(0.0, |t| t.1), y.map_or(0.0, |t| t.1))));
+    }
+    out
+}
+
 /// The rig controls of a pose: the face rules (face::controls) on its channels, feelings and look, then the limbs
 /// and the rules around them.
 pub fn controls(shared: &Shared, pose: &Pose) -> Controls {
