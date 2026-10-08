@@ -28,8 +28,10 @@ use crate::{Bundle, EngineError, Shared};
 use std::sync::Arc;
 
 // ---------------------------------------------------------------- the live rules' own values (the rest are the actor's)
-/// The longest message, in characters (code points). A longer one is refused: at the actor's pace 2,000 syllables
-/// are said for nearly five minutes.
+/// The longest message, in characters (code points); a longer one is refused. Shown all at once a message is acted
+/// in short whatever its length. Said through (`at_once` false) one of this length holds the chat for minutes:
+/// measured, "가." a thousand times is said for 597 s and "메롱. " five hundred times for 1,076 s, and the messages
+/// that come behind it, from either side, are refused (BACKLOG) for about 5 and 13 minutes. Nothing skips a line.
 pub const TEXT_MAX: usize = 2_000;
 /// s added to the earliest thing a line lays before its start (the face's lead and ease, the take before a strong
 /// feeling) to make the start margin: a line starts this long after its arrival + that. More: a slower answer;
