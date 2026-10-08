@@ -126,17 +126,18 @@ fn check_number(what: &str, value: Option<f64>) -> Result<(), EngineError> {
     }
 }
 
-fn check_feeling(rules: &Rules, name: &str) -> Result<(), EngineError> {
-    if rules.labels.get(name).is_some() { Ok(()) } else { Err(EngineError::UnknownFeeling(name.to_string())) }
+/// (the name is what a model or a file wrote: the error says whose it is, not the name)
+fn check_feeling(rules: &Rules, what: &str, name: &str) -> Result<(), EngineError> {
+    if rules.labels.get(name).is_some() { Ok(()) } else { Err(input(format!("{what} names an emotion which the rules do not know"))) }
 }
 
 fn check_emotion(rules: &Rules, what: &str, emotion: Option<&EmotionIn>) -> Result<(), EngineError> {
     match given(emotion) {
         None => Ok(()),
-        Some(EmotionIn::Name(name)) => check_feeling(rules, name),
+        Some(EmotionIn::Name(name)) => check_feeling(rules, what, name),
         Some(EmotionIn::Mix(mix)) => {
             for (k, (name, weight)) in mix.0.iter().enumerate() {
-                check_feeling(rules, name)?;
+                check_feeling(rules, &format!("{what}'s weight {}", k + 1), name)?;
                 check_number(&format!("{what}'s weight {}", k + 1), Some(*weight))?;
                 if mix.0.iter().take(k).any(|(n, _)| n == name) {
                     return Err(input(format!("{what} names an emotion twice (weight {})", k + 1)));
@@ -162,7 +163,7 @@ pub(crate) fn check_judgement(
     for (k, beat) in beats.unwrap_or(&[]).iter().enumerate() {
         let Some(beat) = beat else { continue };
         let what = format!("beat {k}");
-        check_emotion(rules, &what, beat.emotion.as_ref())?;
+        check_emotion(rules, &format!("{what}'s emotion"), beat.emotion.as_ref())?;
         check_number(&format!("{what}'s intensity"), beat.intensity)?;
         check_number(&format!("{what}'s sureness"), beat.sure)?;
         // (a name that is "" is none given, as an emotion's)
@@ -180,7 +181,7 @@ pub(crate) fn check_judgement(
         }
     }
     match hidden {
-        Some(hidden) => check_feeling(rules, &hidden.emotion),
+        Some(hidden) => check_feeling(rules, "the hidden feeling", &hidden.emotion),
         None => Ok(()),
     }
 }
@@ -193,7 +194,7 @@ impl LineIn {
             if given(Some(&reaction.emotion)).is_none() {
                 return Err(input("the reaction has no emotion".into()));
             }
-            check_emotion(rules, "the reaction", Some(&reaction.emotion))?;
+            check_emotion(rules, "the reaction's emotion", Some(&reaction.emotion))?;
             check_number("the reaction's intensity", reaction.intensity)?;
         }
         check_number("the line's time", self.at)

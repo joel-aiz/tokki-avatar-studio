@@ -242,12 +242,20 @@ fn a_judgement_the_rules_cannot_read_is_an_error() {
         line.check(rules).and_then(|_| parse(rules, &line, true))
     };
     assert_eq!(acted(r#"{"who": "me", "text": "좋아.", "emotion": "joy", "intensity": 1}"#).unwrap()[0].emotion, Mix::one("joy"));
-    // names the rules do not know (Python: an unknown emotion fails later, the others are left out)
-    assert!(matches!(acted(r#"{"who": "me", "text": "좋아.", "emotion": "glad"}"#), Err(EngineError::UnknownFeeling(name)) if name == "glad"));
-    assert!(matches!(acted(r#"{"who": "me", "text": "좋아.", "emotion": {"joy": 1, "glad": 1}}"#), Err(EngineError::UnknownFeeling(_))));
-    assert!(matches!(acted(r#"{"who": "me", "text": "좋아.", "beats": [{"emotion": "glad"}]}"#), Err(EngineError::UnknownFeeling(_))));
-    assert!(matches!(acted(r#"{"who": "me", "text": "좋아.", "hidden": {"emotion": "glad", "n": 0}}"#), Err(EngineError::UnknownFeeling(_))));
-    assert!(matches!(acted(r#"{"who": "me", "text": "좋아.", "reaction": {"emotion": "glad"}}"#), Err(EngineError::UnknownFeeling(_))));
+    // names the rules do not know (Python: an unknown emotion fails later, the others are left out). The error says
+    // whose name it is and where, not the name: a model or a file wrote it
+    for (line, whose) in [
+        (r#"{"who": "me", "text": "좋아.", "emotion": "glad"}"#, "the line's emotion names"),
+        (r#"{"who": "me", "text": "좋아.", "emotion": {"joy": 1, "glad": 1}}"#, "the line's emotion's weight 2 names"),
+        (r#"{"who": "me", "text": "좋아.", "beats": [null, {"emotion": "glad"}]}"#, "beat 1's emotion names"),
+        (r#"{"who": "me", "text": "좋아.", "hidden": {"emotion": "glad", "n": 0}}"#, "the hidden feeling names"),
+        (r#"{"who": "me", "text": "좋아.", "reaction": {"emotion": "glad"}}"#, "the reaction's emotion names"),
+    ] {
+        match acted(line) {
+            Err(EngineError::Input(message)) => assert!(message.starts_with(whose) && !message.contains("glad"), "{line}: {message}"),
+            other => panic!("{line}: {other:?}"),
+        }
+    }
     assert!(matches!(acted(r#"{"who": "me", "text": "좋아.", "reaction": {"emotion": ""}}"#), Err(EngineError::Input(_))));
     for beat in [r#"{"emotion": "joy", "cue": "dance"}"#, r#"{"emotion": "joy", "face": "glad"}"#, r#"{"emotion": "joy", "face": "joy", "act": "sing"}"#] {
         assert!(matches!(acted(&format!(r#"{{"who": "me", "text": "좋아.", "beats": [{beat}]}}"#)), Err(EngineError::Input(_))), "{beat}");

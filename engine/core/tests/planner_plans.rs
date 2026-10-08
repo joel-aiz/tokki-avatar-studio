@@ -294,7 +294,7 @@ fn a_script_the_actor_cannot_act_is_an_error_and_never_a_panic() {
     // a tag Python raises on, a feeling the rules do not know, one so strong that the eyes' rhythm runs backwards
     assert!(matches!(perform(&shared, &script(vec![say("[ ] 안녕")])), Err(EngineError::Input(_))));
     let felt = |emotion: &str, intensity: f64| LineIn { emotion: Some(avatar_engine::feeling::EmotionIn::Name(emotion.into())), intensity: Some(intensity), ..say("그런 일이 있었어. 정말이야.") };
-    assert!(matches!(perform(&shared, &script(vec![felt("nothing", 0.5)])), Err(EngineError::UnknownFeeling(_))));
+    assert!(matches!(perform(&shared, &script(vec![felt("nothing", 0.5)])), Err(EngineError::Input(m)) if !m.contains("nothing")));
     for intensity in [3.0, 50.0, 1e6, 1e300, -4.0, -1e300] {
         for emotion in ["fear", "angry", "sad", "joy"] {
             // (an error or a plan: no panic, no plan that never ends)
