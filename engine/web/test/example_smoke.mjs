@@ -209,4 +209,120 @@ const draw = (engines, t) => {
   console.log(`session ok: ${spy.made.plans} plan pairs, ${spy.made.chat} chats, all freed; ${session.status()}`);
   console.log(logs.filter((l) => !l.startsWith('frame ')).slice(-4).join('\n'));
 }
+
+// 3. failures inside a re-plan: the page goes on, the avatars stay on one plan together, every handle is freed once
+{
+  const st = { made: { perf: 0, plans: 0, chat: 0 }, freed: { perf: 0, plans: 0, chat: 0 }, plansFaults: 0, takeMeFaults: 0, takeOtherFaults: 0, blend: { other: [], me: [] }, calls: { other: [], me: [] }, stops: { other: 0, me: 0 } };
+  const freedOnce = new Set();
+  const once = (o, what) => { if (freedOnce.has(o)) fail(`${what} freed twice`); freedOnce.add(o); };
+  const wrapPerf = (p) => { st.made.perf++; const proxy = new Proxy(p, { get: (o, n) => n === 'free' ? () => { once(proxy, 'a performance'); st.freed.perf++; o.free(); } : (typeof o[n] === 'function' ? o[n].bind(o) : o[n]) }); return proxy; };
+  const makeChat = (atOnce, seed) => {
+    const c = Chat.with(bundle, undefined, atOnce, seed);
+    st.made.chat++;
+    return {
+      say: (...a) => c.say(...a), saidLine: (n) => c.saidLine(n), saidChars: (n) => c.saidChars(n), linesJson: () => c.linesJson(),
+      free: () => { st.freed.chat++; c.free(); },
+      plans: (now) => {
+        if (st.plansFaults > 0) { st.plansFaults--; throw new Error('plans fault'); }
+        const p = c.plans(now);
+        st.made.plans++;
+        const handles = { free: () => { once(handles, 'chat plans'); st.freed.plans++; p.free(); },
+          takeMe: () => { if (st.takeMeFaults > 0) { st.takeMeFaults--; throw new Error('takeMe fault'); } return wrapPerf(p.takeMe()); },
+          takeOther: () => { if (st.takeOtherFaults > 0) { st.takeOtherFaults--; throw new Error('takeOther fault'); } return wrapPerf(p.takeOther()); } };
+        return handles;
+      },
+    };
+  };
+  const real = newEngines();
+  const engines = Object.fromEntries(keys.map((k) => [k, new Proxy(real[k], { get: (o, n) => {
+    if (n === 'playBlended') return (p, b) => { st.calls[k].push(p); if (st.blend[k].shift()) throw new Error(`${k} blend fault`); return o.playBlended(p, b); };
+    if (n === 'stop') return () => { st.stops[k]++; return o.stop(); };
+    return typeof o[n] === 'function' ? o[n].bind(o) : o[n];
+  } })]));
+  const logs = [], errors = [];
+  const session = new ChatSession({ makeChat, engines, log: (l) => logs.push(l), onError: (e) => errors.push(String(e.message ?? e)) });
+  const tick = (dt) => { session.advance(dt); draw(engines, session.now); session.frameDone(2, dt); };
+  const balanced = (what) => {
+    check(st.made.plans === st.freed.plans, `${what}: chat plans made ${st.made.plans}, freed ${st.freed.plans}`);
+    check(st.made.perf - st.freed.perf === (session.current ? 2 : 0), `${what}: performances made ${st.made.perf}, freed ${st.freed.perf}, kept ${session.current ? 2 : 0}`);
+  };
+  const refusedWith = (what, run, part) => {
+    try { run(); } catch (e) { check(String(e.message).includes(part), `${what}: wrong error ${e.message}`); return e; }
+    fail(`${what} did not throw`);
+  };
+
+  // no plans yet (the first plans of a new chat) and the second engine refuses: the first is stopped, the chat stands
+  st.blend.me = [true];
+  const first = refusedWith('first plans', () => session.newChat(true), 'me blend fault');
+  check(first.stood && session.chat && session.current === null, 'the new chat does not stand after failed first plans');
+  check(st.stops.other === 1, 'the first engine was not stopped when there was no plan to go back to');
+  balanced('first plans');
+  session.newChat(true); // now it works
+  check(session.current !== null, 'no plans after a retry');
+  balanced('retry');
+  for (let i = 0; i < 5; i++) tick(0.1);
+
+  // the 30 s re-plan fails once: the frames go on, one error is told, no retry before 30 s more, then it plans again
+  st.plansFaults = 1;
+  logs.length = 0;
+  const nowStart = session.now;
+  for (let i = 0; i < 305; i++) tick(0.1);
+  check(errors.length === 1 && errors[0] === 'plans fault', `the re-plan error was told ${errors.length} times`);
+  check(session.now - nowStart > 30, 'the frames stopped after the failed re-plan');
+  check(logs.some((l) => l.startsWith('re-plan failed')), 'the failed re-plan is not logged');
+  for (let i = 0; i < 280; i++) tick(0.1);
+  check(errors.length === 1 && !logs.some((l) => l.includes('(re-plan,')), 'a re-plan was tried before 30 s more');
+  for (let i = 0; i < 40; i++) tick(0.1);
+  check(errors.length === 1 && logs.some((l) => l.includes('(re-plan,')), 'the next re-plan did not come');
+  balanced('re-plan');
+
+  // a message whose plans fail: it is in the chat (PlanError, stood), the next message works
+  st.takeOtherFaults = 1;
+  const lines0 = JSON.parse(session.chat.linesJson()).length;
+  const e1 = refusedWith('takeOther', () => session.say(true, '안녕! 오늘 기분 좋아.'), 'takeOther fault');
+  check(e1.stood && session.messages.length === 1 && JSON.parse(session.chat.linesJson()).length === lines0 + 1, 'the message is not kept after failed plans');
+  balanced('takeOther');
+  st.takeMeFaults = 1;
+  refusedWith('takeMe', () => session.say(false, '나도 좋아!'), 'takeMe fault');
+  balanced('takeMe');
+  st.plansFaults = 1;
+  refusedWith('plans', () => session.say(false, '같이 놀자.'), 'plans fault');
+  balanced('plans');
+
+  // the first swap fails: nothing moved, the plans in the session are the old ones
+  let cur = session.current;
+  const callsMe = st.calls.me.length;
+  st.blend.other = [true];
+  refusedWith('first swap', () => session.say(true, '그럼 지금 갈게!'), 'other blend fault');
+  check(session.current === cur && st.calls.me.length === callsMe, 'the first swap failed but the session moved on');
+  balanced('first swap');
+
+  // the second swap fails: the first engine goes back to the plan it had
+  st.blend.me = [true];
+  refusedWith('second swap', () => session.say(true, '어디서 만날까?'), 'me blend fault');
+  check(session.current === cur && st.calls.other[st.calls.other.length - 1] === cur.other, 'the first engine was not put back on its previous plan');
+  balanced('second swap');
+
+  // the way back fails too: the first error is the one told, the failure of the way back is logged
+  st.blend.me = [true];
+  st.blend.other = [false, true];
+  logs.length = 0;
+  refusedWith('rollback', () => session.say(false, '역 앞에서 보자.'), 'me blend fault');
+  check(logs.some((l) => l.startsWith('rollback failed')), 'a failed way back is not logged');
+  check(session.current === cur, 'the session moved on after a failed way back');
+  balanced('rollback');
+
+  // a sample whose plans fail: the new chat stands with the sample's lines
+  st.plansFaults = 1;
+  const sampleError = refusedWith('sample plans', () => session.playSample(samples[0]), 'plans fault');
+  check(sampleError.stood && session.messages.length === samples[0].lines.length && session.now === 0, 'the sample chat does not stand');
+  balanced('sample plans');
+  check(session.say(true, '다시 보내 볼게.') > 0, 'the chat does not go on after failed plans');
+  cur = session.current;
+  balanced('after');
+
+  session.dispose();
+  check(st.freed.perf === st.made.perf && st.freed.plans === st.made.plans && st.freed.chat === st.made.chat, `at the end: made ${JSON.stringify(st.made)}, freed ${JSON.stringify(st.freed)}`);
+  console.log(`failure paths ok: made ${JSON.stringify(st.made)}, all freed once`);
+}
 console.log('ok');

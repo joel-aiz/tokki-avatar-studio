@@ -15,12 +15,24 @@ export const COMBOS = {
   other: { faceexpression: 'faceexpression002-01', hair: 'hair028', setup: 'setup033' },
 };
 
+// The chat took a message or began, but the plans for it failed. `stood`: the message or the new chat is in place.
+export class PlanError extends Error {
+  constructor(cause) {
+    super(cause && cause.message ? cause.message : String(cause));
+    this.cause = cause;
+    this.stood = true;
+  }
+}
+
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
 export class ChatSession {
   // makeChat(atOnce, seed) -> a Chat; engines: {me, other} AvatarEngines; now: () => ms for timing; log(line)
-  constructor({ makeChat, engines, log = () => {}, perfNow = () => performance.now() }) {
+  // onError(e): a failure nobody asked for (the 30 s re-plan) is told to the page
+  constructor({ makeChat, engines, log = () => {}, onError = () => {}, perfNow = () => performance.now() }) {
     this.makeChat = makeChat;
+    this.onError = onError;
+    this.current = null; // {me, other}: the Performance handles of the plans now playing
     this.engines = engines;
     this.log = log;
     this.perfNow = perfNow;
@@ -63,30 +75,49 @@ export class ChatSession {
     this.now = 0;
     this.error = null;
     if (old) old.free();
-    return this.#replan(t0, lines.length ? `sample of ${lines.length} lines` : 'new chat');
+    // the new chat stands from here on; when its first plans fail the avatars stay on the plans they had (read from the
+    // start of those) and the error says PlanError with `stood`
+    try {
+      return this.#replan(t0, lines.length ? `sample of ${lines.length} lines` : 'new chat');
+    } catch (e) {
+      throw new PlanError(e);
+    }
   }
 
   // a typed message; empty text does nothing (null). Throws the engine's error and changes nothing when the chat refuses.
+  // When the message was taken but its plans failed, throws a PlanError (the message is in the chat and the list).
   say(mine, text) {
     const trimmed = text.trim();
     if (!trimmed || !this.chat) return null;
     const t0 = this.perfNow();
     const number = this.chat.say(mine, trimmed, this.now, undefined);
     this.messages.push({ number, mine, text: trimmed });
-    return this.#replan(t0, `message ${number}`);
+    try {
+      return this.#replan(t0, `message ${number}`);
+    } catch (e) {
+      throw new PlanError(e);
+    }
   }
 
-  // the clock moves by `dt` seconds (clamped); the plans are made again every REPLAN_EVERY seconds
+  // the clock moves by `dt` seconds (clamped); the plans are made again every REPLAN_EVERY seconds. A failing re-plan is
+  // told to onError and logged; the avatars go on with their plans and the next try is REPLAN_EVERY seconds later.
   advance(dt) {
     if (!(dt > 0)) return;
     this.now += Math.min(dt, MAX_STEP);
     if (this.chat && this.now - this.lastPlanAt >= REPLAN_EVERY) {
-      this.lastPlanAt = this.now; // a failing re-plan is not tried again on every frame
-      this.#replan(this.perfNow(), 're-plan');
+      this.lastPlanAt = this.now;
+      try {
+        this.#replan(this.perfNow(), 're-plan');
+      } catch (e) {
+        this.log(`re-plan failed: ${e && e.message ? e.message : e}`);
+        this.onError(e);
+      }
     }
   }
 
-  // both plans of the chat at `now` swapped into the engines; the handles are freed (the engine keeps its own copy)
+  // both plans of the chat at `now` swapped into the engines. The engine keeps its own copy of a plan, but the session keeps
+  // the handles of the plans now playing (`current`) so that a failed second swap can put the first engine back; every
+  // handle is freed once: the new ones when they are not kept, the old ones when the new ones took over.
   #replan(t0, why) {
     this.lastPlanAt = this.now;
     const handles = this.chat.plans(this.now);
@@ -96,7 +127,22 @@ export class ChatSession {
       other = handles.takeOther();
       for (const k of ['other', 'me']) this.engines[k].seek(this.now);
       this.engines.other.playBlended(other, BLEND);
-      this.engines.me.playBlended(me, BLEND);
+      try {
+        this.engines.me.playBlended(me, BLEND);
+      } catch (e) {
+        // the other avatar goes back to the plan it had (none yet, as in a new chat: it is stopped, at rest)
+        try {
+          if (this.current) this.engines.other.playBlended(this.current.other, BLEND);
+          else this.engines.other.stop();
+        } catch (rollback) {
+          this.log(`rollback failed: ${rollback && rollback.message ? rollback.message : rollback}`);
+        }
+        throw e;
+      }
+      const old = this.current;
+      this.current = { me, other };
+      me = other = null;
+      if (old) { old.me.free(); old.other.free(); }
     } finally {
       if (me) me.free();
       if (other) other.free();
@@ -143,6 +189,8 @@ export class ChatSession {
   dispose() {
     if (this.chat) this.chat.free();
     this.chat = null;
+    if (this.current) { this.current.me.free(); this.current.other.free(); }
+    this.current = null;
   }
 }
 

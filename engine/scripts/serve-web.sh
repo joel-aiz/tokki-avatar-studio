@@ -12,5 +12,10 @@ if [ ! -f ../fixtures/out/planner/chat_samples.json ]; then
 fi
 ln -sfn ../fixtures/out/bundle bundle
 ln -sfn ../fixtures/out/planner/chat_samples.json chat_samples.json
-rm -f performances # the old link: the example reads chat_samples.json now
+# the old link to the sample plans: the example reads chat_samples.json now (a real folder is not ours to delete)
+if [ -L performances ]; then
+  rm performances
+elif [ -e performances ]; then
+  echo "engine/web/performances 는 링크가 아니라 실제 폴더라서 지우지 않는다. 예제는 쓰지 않으니 직접 지워도 된다." >&2
+fi
 python3 -m http.server 8790 --bind 127.0.0.1

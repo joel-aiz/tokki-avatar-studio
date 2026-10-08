@@ -85,6 +85,7 @@ const showFrame = (ms, dt) => {
 };
 
 let lastNow = null;
+let loopError = null;
 const loop = (now) => {
   try {
     const dt = lastNow === null ? 0 : (now - lastNow) / 1000;
@@ -92,9 +93,11 @@ const loop = (now) => {
     session.advance(dt);
     if (demo) demo.tick();
     showFrame(drawFrame(), dt);
+    loopError = null;
   } catch (e) {
-    showError(e);
-    return; // the loop stops: the error stays on the screen
+    // the page goes on with the frames it can draw; the same error is shown once, not on every frame
+    const text = String(e && e.message ? e.message : e);
+    if (text !== loopError) { loopError = text; showError(e); }
   }
   requestAnimationFrame(loop);
 };
@@ -106,17 +109,20 @@ const send = (mine) => {
     clearError();
     log(`message sent (${mine ? 'me' : 'other'}), plan ${session.planMs.toFixed(1)} ms`);
   } catch (e) {
+    if (e.stood) $('text').value = ''; // the chat took the message: sending it again would double it
     showMessage(e);
   }
 };
 
 // starts a new chat; when that fails the open chat goes on and the controls show it again
-const startChat = (start) => {
+const startChat = (start, sample) => {
   try {
     start();
+    shownSample = sample;
     clearError();
     return true;
   } catch (e) {
+    if (e.stood) shownSample = sample; // the new chat is open although its first plans failed
     showMessage(e);
     return false;
   } finally {
@@ -137,7 +143,7 @@ try {
   const bundle = builder.build();
   const engines = {};
   for (const v of views) engines[v.key] = new AvatarEngine(bundle, JSON.stringify(COMBOS[v.key]));
-  session = new ChatSession({ makeChat: (atOnce, seed) => Chat.with(bundle, undefined, atOnce, seed), engines, log });
+  session = new ChatSession({ makeChat: (atOnce, seed) => Chat.with(bundle, undefined, atOnce, seed), engines, log, onError: showMessage });
 
   samples.forEach((s, i) => {
     const o = document.createElement('option');
@@ -147,10 +153,10 @@ try {
   });
   $('sample').addEventListener('change', () => {
     const v = $('sample').value;
-    startChat(() => { if (v === '') session.newChat(); else session.playSample(samples[+v]); shownSample = v; });
+    startChat(() => { if (v === '') session.newChat(); else session.playSample(samples[+v]); }, v);
   });
   $('atOnce').addEventListener('change', () => {
-    startChat(() => { session.newChat($('atOnce').checked); shownSample = ''; });
+    startChat(() => session.newChat($('atOnce').checked), '');
   });
   $('sendOther').addEventListener('click', () => send(false));
   $('sendMe').addEventListener('click', () => send(true));
