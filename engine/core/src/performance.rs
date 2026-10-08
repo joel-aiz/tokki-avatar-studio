@@ -1,8 +1,9 @@
-//! An acting plan (performance_json of pipeline/engine_bundle.py) read, and the face channels it gives at any moment:
-//! acting.Performance.pose.
+//! An acting plan (performance_json of pipeline/engine_bundle.py) read or made by the planner (actor::perform), written
+//! again as it is read, and the face channels it gives at any moment: acting.Performance.pose.
 use crate::curves::Curves;
 use crate::{ActingData, EngineError};
 use serde::Deserialize;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub const PERFORMANCE_FORMAT: u32 = 1;
@@ -43,13 +44,15 @@ fn one() -> f64 {
     1.0
 }
 
+/// A channel a held face drifts by (acting.ALIVE): slow waves of these periods (s) and phases, added up.
 #[derive(Debug, Clone, Deserialize)]
-struct Alive {
-    channel: String,
-    amplitude: f64,
-    periods: Vec<f64>,
-    phases: Vec<f64>,
-    lifted: bool,
+pub struct Alive {
+    pub channel: String,
+    pub amplitude: f64,
+    pub periods: Vec<f64>,
+    pub phases: Vec<f64>,
+    /// only up from rest
+    pub lifted: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -94,6 +97,20 @@ pub struct Performance {
     lines: Vec<Line>,
 }
 
+/// What a plan is made of, for one made in code (`Performance::new`): acting.Performance's fields.
+#[derive(Debug, Clone, Default)]
+pub struct Parts {
+    pub duration: f64,
+    /// layer name -> its curves ("body": the breath, the lean and the bounce)
+    pub layers: BTreeMap<String, Curves>,
+    pub alive: Vec<Alive>,
+    pub gestures: Vec<Clip>,
+    /// (their size is 1)
+    pub marks: Vec<Clip>,
+    pub effects: Vec<Effect>,
+    pub lines: Vec<Line>,
+}
+
 fn bad(msg: impl Into<String>) -> EngineError {
     EngineError::Performance(msg.into())
 }
@@ -119,6 +136,17 @@ fn finite_pairs<'a>(pairs: impl Iterator<Item = &'a (f64, f64)>) -> bool {
     pairs.into_iter().all(|(t, v)| t.is_finite() && v.is_finite() && v.abs() <= MAX_VALUE)
 }
 
+/// A plan's length: a number of seconds from 0 to MAX_DURATION.
+pub(crate) fn check_duration(duration: f64) -> Result<(), EngineError> {
+    if !duration.is_finite() || duration < 0.0 {
+        return Err(bad("duration must be a number of seconds, 0 or more"));
+    }
+    if duration > MAX_DURATION {
+        return Err(bad(format!("duration is above {MAX_DURATION} s")));
+    }
+    Ok(())
+}
+
 impl Performance {
     pub fn from_json(bytes: &[u8]) -> Result<Performance, EngineError> {
         let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| bad(e.to_string()))?;
@@ -127,61 +155,88 @@ impl Performance {
             return Err(EngineError::UnsupportedPerformance(version.min(u32::MAX as u64) as u32));
         }
         let plan: PlanJson = serde_json::from_value(value).map_err(|e| bad(e.to_string()))?;
-        if !plan.duration.is_finite() || plan.duration < 0.0 {
-            return Err(bad("duration must be a number of seconds, 0 or more"));
-        }
-        if plan.duration > MAX_DURATION {
-            return Err(bad(format!("duration is above {MAX_DURATION} s")));
-        }
+        check_duration(plan.duration)?;
         let key_count: usize = plan.layers.values().map(|l| l.keys.values().map(Vec::len).sum::<usize>()
             + l.pulses.values().flatten().map(Vec::len).sum::<usize>()).sum();
         if key_count > MAX_KEYS {
+            // (before the tracks are made of them)
             return Err(bad(format!("a plan holds at most {MAX_KEYS} keys, this one {key_count}")));
         }
-        let clips = plan.gestures.len() + plan.marks.len() + plan.effects.len();
-        if clips > MAX_CLIPS || plan.lines.len() > MAX_LINES {
-            return Err(bad(format!("a plan holds at most {MAX_CLIPS} clips and {MAX_LINES} lines, this one {clips} and {}", plan.lines.len())));
+        let layers = plan.layers.iter().map(|(n, l)| (n.clone(), Curves::new(&l.keys, &l.pulses))).collect();
+        let marks = plan.marks.into_iter().map(|m| Clip { start: m.start, name: m.name, size: 1.0 }).collect();
+        Performance::new(Parts { duration: plan.duration, layers, alive: plan.alive, gestures: plan.gestures, marks, effects: plan.effects, lines: plan.lines })
+    }
+
+    /// A plan made in code (the planner's), checked as one read from a file is: a length within MAX_DURATION, no more
+    /// keys, clips and lines than a plan holds, every time and value finite and in range.
+    pub fn new(parts: Parts) -> Result<Performance, EngineError> {
+        let Parts { duration, mut layers, alive, gestures, mut marks, effects, lines } = parts;
+        marks.iter_mut().for_each(|m| m.size = 1.0);
+        check_duration(duration)?;
+        let key_count: usize = layers.values().map(|l| l.keys().values().map(Vec::len).sum::<usize>()
+            + l.pulses().values().flatten().map(Vec::len).sum::<usize>()).sum();
+        if key_count > MAX_KEYS {
+            return Err(bad(format!("a plan holds at most {MAX_KEYS} keys, this one {key_count}")));
+        }
+        let clips = gestures.len() + marks.len() + effects.len();
+        if clips > MAX_CLIPS || lines.len() > MAX_LINES {
+            return Err(bad(format!("a plan holds at most {MAX_CLIPS} clips and {MAX_LINES} lines, this one {clips} and {}", lines.len())));
         }
         let in_range = |t: f64| (-MAX_DURATION..=2.0 * MAX_DURATION).contains(&t);
-        let times_in_range = plan.layers.values().all(|l| l.keys.values().flatten().chain(l.pulses.values().flatten().flatten()).all(|(t, _)| in_range(*t)))
-            && plan.gestures.iter().all(|g| in_range(g.start))
-            && plan.marks.iter().all(|m| in_range(m.start))
-            && plan.effects.iter().all(|e| in_range(e.start) && in_range(e.end))
-            && plan.lines.iter().all(|l| in_range(l.t0) && in_range(l.t1) && l.chars.iter().all(|(_, s)| in_range(*s)));
+        let times_in_range = layers.values().all(|l| l.keys().values().flatten().chain(l.pulses().values().flatten().flatten()).all(|(t, _)| in_range(*t)))
+            && gestures.iter().all(|g| in_range(g.start))
+            && marks.iter().all(|m| in_range(m.start))
+            && effects.iter().all(|e| in_range(e.start) && in_range(e.end))
+            && lines.iter().all(|l| in_range(l.t0) && in_range(l.t1) && l.chars.iter().all(|(_, s)| in_range(*s)));
         if !times_in_range {
             return Err(bad(format!("a time is outside {} to {} s", -MAX_DURATION, 2.0 * MAX_DURATION)));
         }
-        for (name, layer) in &plan.layers {
-            let keys = layer.keys.values().flatten();
-            let pulses = layer.pulses.values().flatten().flatten();
+        for (name, layer) in &layers {
+            let keys = layer.keys().values().flatten();
+            let pulses = layer.pulses().values().flatten().flatten();
             if !finite_pairs(keys.chain(pulses)) {
                 return Err(bad(format!("layer {name} holds a number that is not finite or above {MAX_VALUE}")));
             }
         }
-        for a in &plan.alive {
+        for a in &alive {
             let ok = a.amplitude.is_finite() && a.amplitude.abs() <= MAX_VALUE && !a.periods.is_empty() && a.periods.len() == a.phases.len()
                 && a.periods.iter().all(|p| p.is_finite() && *p > 0.0) && a.phases.iter().all(|f| f.is_finite());
             if !ok {
                 return Err(bad(format!("alive {} needs as many phases as periods (above 0)", a.channel)));
             }
         }
-        let times_ok = plan.gestures.iter().all(|g| g.start.is_finite() && (0.0..=MAX_SIZE).contains(&g.size))
-            && plan.marks.iter().all(|m| m.start.is_finite())
-            && plan.effects.iter().all(|e| e.start.is_finite() && e.end.is_finite())
-            && plan.lines.iter().all(|l| l.t0.is_finite() && l.t1.is_finite() && l.chars.iter().all(|(_, s)| s.is_finite()));
+        let times_ok = gestures.iter().all(|g| g.start.is_finite() && (0.0..=MAX_SIZE).contains(&g.size))
+            && marks.iter().all(|m| m.start.is_finite())
+            && effects.iter().all(|e| e.start.is_finite() && e.end.is_finite())
+            && lines.iter().all(|l| l.t0.is_finite() && l.t1.is_finite() && l.chars.iter().all(|(_, s)| s.is_finite()));
         if !times_ok {
             return Err(bad(format!("a time is not finite or a gesture's size is not in 0 to {MAX_SIZE}")));
         }
-        let layers = plan.layers.iter().map(|(n, l)| (n.clone(), Curves::new(&l.keys, &l.pulses))).collect();
-        let marks = plan.marks.into_iter().map(|m| Clip { start: m.start, name: m.name, size: 1.0 }).collect();
-        Ok(Performance {
-            duration: plan.duration,
-            layers,
-            alive: plan.alive,
-            gestures: plan.gestures,
-            marks,
-            effects: plan.effects,
-            lines: plan.lines,
+        layers.values_mut().for_each(Curves::prepare);
+        Ok(Performance { duration, layers, alive, gestures, marks, effects, lines })
+    }
+
+    /// The plan as `from_json` reads it (engine_bundle.performance_json): the layers' keys and gestures as they were
+    /// laid, the drifts, the gestures, marks and effects at their times, the lines.
+    pub fn to_json(&self) -> Value {
+        let pairs = |keys: &[(f64, f64)]| Value::Array(keys.iter().map(|(t, v)| json!([t, v])).collect());
+        let layers: serde_json::Map<String, Value> = self.layers.iter().map(|(name, curves)| {
+            let keys: serde_json::Map<String, Value> = curves.keys().iter().map(|(ch, keys)| (ch.clone(), pairs(keys))).collect();
+            let pulses: serde_json::Map<String, Value> = curves.pulses().iter()
+                .map(|(ch, tracks)| (ch.clone(), Value::Array(tracks.iter().map(|keys| pairs(keys)).collect()))).collect();
+            (name.clone(), json!({"keys": keys, "pulses": pulses}))
+        }).collect();
+        json!({
+            "formatVersion": PERFORMANCE_FORMAT,
+            "duration": self.duration,
+            "layers": layers,
+            "alive": self.alive.iter().map(|a| json!({"channel": a.channel, "amplitude": a.amplitude, "periods": a.periods,
+                                                      "phases": a.phases, "lifted": a.lifted})).collect::<Vec<_>>(),
+            "gestures": self.gestures.iter().map(|g| json!({"start": g.start, "name": g.name, "size": g.size})).collect::<Vec<_>>(),
+            "marks": self.marks.iter().map(|m| json!({"start": m.start, "name": m.name})).collect::<Vec<_>>(),
+            "effects": self.effects.iter().map(|e| json!({"start": e.start, "end": e.end, "name": e.name})).collect::<Vec<_>>(),
+            "lines": self.lines.iter().map(|l| json!({"speaker": l.speaker, "text": l.text, "line": l.line, "t0": l.t0, "t1": l.t1,
+                                                      "chars": l.chars.iter().map(|(n, s)| json!([n, s])).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         })
     }
 

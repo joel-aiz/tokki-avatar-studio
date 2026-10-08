@@ -1,6 +1,7 @@
 //! An acting layer's curves (pipeline/acting.py `Curves`): per channel a base track laid out in order plus any
 //! number of gesture tracks, which add up. Keys join with a monotone cubic (Fritsch-Carlson): the value flows
 //! through a key at the speed of the moves around it and never overshoots it.
+use crate::pynum::py_round;
 use std::collections::BTreeMap;
 
 /// One track of keys, prepared once for monotone cubic Hermite interpolation.
@@ -13,6 +14,18 @@ pub struct Track {
     first: Option<(f64, f64)>,
 }
 
+/// `round(t, 6)` of a key's time, as acting._monotone rounds it (Python's: the nearest decimal to the exact value).
+/// A time times a million that is not within a millionth of a half rounds the same whichever way it is done, so
+/// only the others are rounded through the decimal digits (pynum::py_round, far slower).
+fn round6(t: f64) -> f64 {
+    let p = t * 1e6;
+    let off_half = (p - p.floor() - 0.5).abs();
+    if p.abs() < 4e9 && off_half > 1e-6 {
+        return p.round() / 1e6;
+    }
+    py_round(t, 6)
+}
+
 impl Track {
     /// Keys sorted by time; keys at one time (rounded to 1e-6) leave the last one. Keys with a non-finite
     /// time or value are dropped.
@@ -20,15 +33,15 @@ impl Track {
         let mut kept: Vec<(f64, f64)> = keys.iter().copied().filter(|(t, v)| t.is_finite() && v.is_finite()).collect();
         let first = kept.iter().copied().reduce(|a, b| if b.0 < a.0 { b } else { a });
         kept.sort_by(|a, b| a.0.total_cmp(&b.0)); // stable: of equal times the later listed stays later
-        let mut by_t: Vec<(i64, f64)> = Vec::new();
+        let mut by_t: Vec<(f64, f64)> = Vec::new();
         for (t, v) in kept {
-            let k = (t * 1e6).round() as i64;
+            let t = round6(t);
             match by_t.last_mut() {
-                Some(last) if last.0 == k => last.1 = v,
-                _ => by_t.push((k, v)),
+                Some(last) if last.0 == t => last.1 = v,
+                _ => by_t.push((t, v)),
             }
         }
-        let times: Vec<f64> = by_t.iter().map(|&(k, _)| k as f64 / 1e6).collect();
+        let times: Vec<f64> = by_t.iter().map(|&(t, _)| t).collect();
         let values: Vec<f64> = by_t.iter().map(|&(_, v)| v).collect();
         let n = times.len();
         let mut slopes = vec![0.0; n];
@@ -72,23 +85,107 @@ impl Track {
     }
 }
 
-/// A layer's curves: channel -> base track, channel -> gesture tracks.
+/// The keys of every channel as they were laid, and the same of the gestures (each a track of its own).
+pub type Keys = BTreeMap<String, Vec<(f64, f64)>>;
+pub type Pulses = BTreeMap<String, Vec<Vec<(f64, f64)>>>;
+
+/// The tracks of a layer, prepared from its keys.
 #[derive(Debug, Clone, Default)]
-pub struct Curves {
+struct Ready {
     base: BTreeMap<String, Track>,
     pulses: BTreeMap<String, Vec<Track>>,
+}
+
+/// The base track (if it has keys) plus every gesture. Before the base's first key the layer rests (0), the base
+/// easing in over the last 0.1 s.
+fn value_of<'a>(base: Option<&Track>, pulses: impl Iterator<Item = &'a Track>, t: f64) -> f64 {
+    let mut out = 0.0;
+    if let Some(track) = base {
+        if let Some((first_t, first_v)) = track.first() {
+            if t <= first_t {
+                let u = (1.0 - (first_t - t) / 0.1).max(0.0);
+                out += first_v * u * u * (3.0 - 2.0 * u);
+            } else {
+                out += track.at(t);
+            }
+        }
+    }
+    for track in pulses {
+        out += track.at(t);
+    }
+    out
+}
+
+/// A layer's curves: channel -> base track, channel -> gesture tracks. The keys are kept as they were laid (a plan
+/// is written from them: Performance::to_json); the tracks read by `value` are prepared from them.
+#[derive(Debug, Clone, Default)]
+pub struct Curves {
+    keys: Keys,
+    pulses: Pulses,
+    /// the channels' names in order
     channels: Vec<String>,
+    /// None once a key is added, until `prepare`: `value` then makes the channel's tracks at every call
+    ready: Option<Ready>,
 }
 
 impl Curves {
-    pub fn new(keys: &BTreeMap<String, Vec<(f64, f64)>>, pulses: &BTreeMap<String, Vec<Vec<(f64, f64)>>>) -> Curves {
-        let base: BTreeMap<String, Track> = keys.iter().map(|(c, k)| (c.clone(), Track::new(k))).collect();
-        let pulses: BTreeMap<String, Vec<Track>> =
-            pulses.iter().map(|(c, ts)| (c.clone(), ts.iter().map(|k| Track::new(k)).collect())).collect();
-        let mut channels: Vec<String> = base.keys().chain(pulses.keys()).cloned().collect();
+    pub fn new(keys: &Keys, pulses: &Pulses) -> Curves {
+        let mut channels: Vec<String> = keys.keys().chain(pulses.keys()).cloned().collect();
         channels.sort();
         channels.dedup();
-        Curves { base, pulses, channels }
+        let mut curves = Curves { keys: keys.clone(), pulses: pulses.clone(), channels, ready: None };
+        curves.prepare();
+        curves
+    }
+
+    fn changed(&mut self, channel: &str) {
+        self.ready = None;
+        if let Err(at) = self.channels.binary_search_by(|c| c.as_str().cmp(channel)) {
+            self.channels.insert(at, channel.to_string());
+        }
+    }
+
+    /// acting.py: Curves.add (770). A key of the channel's base track, after the ones laid before.
+    pub fn add(&mut self, channel: &str, t: f64, value: f64) {
+        match self.keys.get_mut(channel) {
+            Some(keys) => keys.push((t, value)),
+            None => {
+                self.keys.insert(channel.to_string(), vec![(t, value)]);
+            }
+        }
+        self.changed(channel);
+    }
+
+    /// acting.py: Curves.pulse (773). A gesture: keys (s from t0, value), 0 before and after unless its ends say
+    /// otherwise.
+    pub fn pulse(&mut self, channel: &str, t0: f64, keys: &[(f64, f64)]) {
+        let track: Vec<(f64, f64)> = keys.iter().map(|&(dt, v)| (t0 + dt, v)).collect();
+        match self.pulses.get_mut(channel) {
+            Some(tracks) => tracks.push(track),
+            None => {
+                self.pulses.insert(channel.to_string(), vec![track]);
+            }
+        }
+        self.changed(channel);
+    }
+
+    /// The tracks made of the keys, once: `value` reads them until a key is added.
+    pub fn prepare(&mut self) {
+        if self.ready.is_none() {
+            let base = self.keys.iter().map(|(c, k)| (c.clone(), Track::new(k))).collect();
+            let pulses = self.pulses.iter().map(|(c, ts)| (c.clone(), ts.iter().map(|k| Track::new(k)).collect())).collect();
+            self.ready = Some(Ready { base, pulses });
+        }
+    }
+
+    /// The base keys of every channel, as laid.
+    pub fn keys(&self) -> &Keys {
+        &self.keys
+    }
+
+    /// The gestures of every channel, as laid.
+    pub fn pulses(&self) -> &Pulses {
+        &self.pulses
     }
 
     pub fn channels(&self) -> impl Iterator<Item = &String> {
@@ -98,20 +195,13 @@ impl Curves {
     /// The base track (if it has keys) plus every gesture of the channel. Before the base's first key the
     /// layer rests (0), the base easing in over the last 0.1 s.
     pub fn value(&self, channel: &str, t: f64) -> f64 {
-        let mut out = 0.0;
-        if let Some(track) = self.base.get(channel) {
-            if let Some((first_t, first_v)) = track.first() {
-                if t <= first_t {
-                    let u = (1.0 - (first_t - t) / 0.1).max(0.0);
-                    out += first_v * u * u * (3.0 - 2.0 * u);
-                } else {
-                    out += track.at(t);
-                }
+        match &self.ready {
+            Some(ready) => value_of(ready.base.get(channel), ready.pulses.get(channel).into_iter().flatten(), t),
+            None => {
+                let base = self.keys.get(channel).map(|keys| Track::new(keys));
+                let pulses: Vec<Track> = self.pulses.get(channel).into_iter().flatten().map(|keys| Track::new(keys)).collect();
+                value_of(base.as_ref(), pulses.iter(), t)
             }
         }
-        for track in self.pulses.get(channel).into_iter().flatten() {
-            out += track.at(t);
-        }
-        out
     }
 }

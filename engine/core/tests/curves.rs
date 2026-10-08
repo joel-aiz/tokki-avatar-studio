@@ -54,6 +54,44 @@ fn gestures_add_up_and_unknown_channels_are_zero() {
 }
 
 #[test]
+fn a_keys_time_is_rounded_to_a_millionth_as_python_rounds_it() {
+    // (t, round(t, 6) in Python: a half goes by the exact binary value, which lies under or over it)
+    let cases = [(5e-7, 0.0), (1.5e-6, 2e-6), (2.5e-6, 3e-6), (0.1234565, 0.123456), (1.0000005, 1.000001), (2.0000015, 2.000002),
+                 (3.4999995, 3.499999), (7.0000025, 7.000002), (12.3456785, 12.345678), (0.25, 0.25), (1.0000004, 1.0), (1.0000006, 1.000001)];
+    for (t, rounded) in cases {
+        // a key at t and one a millionth after the rounded time: the value turns from 1 to 2 between the two
+        let track = Track::new(&[(t, 1.0), (rounded + 1e-6, 2.0)]);
+        assert_eq!(track.at(rounded), 1.0, "a key at {t} is at {rounded}");
+        assert!(track.at(rounded + 2e-7) > 1.0, "a key at {t} is not after {rounded}");
+    }
+}
+
+#[test]
+fn keys_are_added_to_a_layer_as_the_actor_lays_them() {
+    let mut c = Curves::default();
+    assert_eq!((c.value("a", 1.0), c.channels().count()), (0.0, 0));
+    c.add("b", 1.0, 0.8);
+    c.add("a", 2.0, 0.2);
+    c.add("a", 1.0, 0.8);
+    c.pulse("a", 10.0, &[(0.0, 0.0), (1.0, 0.5), (2.0, 0.0)]);
+    c.pulse("c", 10.0, &[(-0.5, 0.25)]);
+    assert_eq!(c.channels().collect::<Vec<_>>(), vec!["a", "b", "c"]);
+    assert_eq!(c.keys()["a"], vec![(2.0, 0.2), (1.0, 0.8)]);
+    assert_eq!((&c.pulses()["a"], &c.pulses()["c"]), (&vec![vec![(10.0, 0.0), (11.0, 0.5), (12.0, 0.0)]], &vec![vec![(9.5, 0.25)]]));
+    // the values are the same before and after the tracks are prepared, and those of a layer read whole
+    let at = [0.5, 0.95, 1.0, 1.5, 2.0, 10.5, 11.0, 30.0];
+    let before: Vec<f64> = at.iter().map(|t| c.value("a", *t)).collect();
+    assert!((before[1] - 0.4).abs() < 1e-9 && (before[6] - 0.7).abs() < 1e-9 && c.value("c", 0.0) == 0.25);
+    let read = Curves::new(c.keys(), c.pulses());
+    c.prepare();
+    for (t, v) in at.iter().zip(&before) {
+        assert_eq!((c.value("a", *t), read.value("a", *t)), (*v, *v), "at {t}");
+    }
+    c.add("a", 3.0, 1.0);
+    assert_eq!(c.value("a", 3.0), 1.0);
+}
+
+#[test]
 fn equal_times_the_last_wins_and_bad_keys_are_dropped() {
     let t = Track::new(&[(1.0, 1.0), (1.0000001, 3.0), (f64::NAN, 9.0), (2.0, f64::INFINITY)]);
     assert_eq!(t.at(5.0), 3.0);
