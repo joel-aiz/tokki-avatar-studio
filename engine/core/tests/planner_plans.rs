@@ -364,4 +364,40 @@ fn how_long_a_plan_takes() {
             .map(|l| l["keys"].as_object().unwrap().values().chain(l["pulses"].as_object().unwrap().values().flat_map(|p| p.as_array().unwrap())).map(|k| k.as_array().unwrap().len()).sum::<usize>()).sum();
         println!("{id}: {} lines, {:.1} s, {keys} keys: {:.2} ms a plan", script.lines.len(), plan.duration(), start.elapsed().as_secs_f64() * 1000.0 / runs as f64);
     }
+    // a chat's two plans, and what the time goes to: what came before each line (with_moods, once for both), each
+    // avatar's own plan (its lines said, the other's timed as their speaker says them and heard), and those timings
+    // alone (speak_span: every line laid a second time, by its listener)
+    let ms = |runs: usize, f: &mut dyn FnMut()| {
+        let start = std::time::Instant::now();
+        for _ in 0..runs {
+            f();
+        }
+        start.elapsed().as_secs_f64() * 1000.0 / runs as f64
+    };
+    let greeting = chat_of(&chat_file("sample-greeting-said")["chat"]);
+    let sixty = ChatIn { lines: greeting.lines.iter().cycle().take(60).cloned().collect(), ..greeting.clone() };
+    let chats = [("sample-greeting-said", greeting), ("sample-heaven-said", chat_of(&chat_file("sample-heaven-said")["chat"])),
+                 ("sample-prison-said", chat_of(&chat_file("sample-prison-said")["chat"])), ("edge-long-message", chat_of(&chat_file("edge-long-message")["chat"])),
+                 ("the greeting 15 times over", sixty)];
+    for (id, chat) in &chats {
+        let (me, _) = perform_chat(&shared, chat).unwrap();
+        let runs = 30;
+        let both = ms(runs, &mut || drop(std::hint::black_box(perform_chat(&shared, std::hint::black_box(chat)).unwrap())));
+        let before = with_moods(&shared.rules, &chat.lines, None).unwrap();
+        let moods = ms(runs, &mut || drop(std::hint::black_box(with_moods(&shared.rules, &chat.lines, None).unwrap())));
+        let (mine, others) = (chat_script(&shared, chat, "me").unwrap(), chat_script(&shared, chat, "other").unwrap());
+        let one = ms(runs, &mut || drop(std::hint::black_box(perform(&shared, &mine).unwrap())));
+        let other = ms(runs, &mut || drop(std::hint::black_box(perform(&shared, &others).unwrap())));
+        let alone: Vec<(Script, usize, f64)> = me.lines().iter().map(|line| {
+            let k = line.line as usize;
+            (Script { lines: vec![chat.lines[k].clone()], me: chat.lines[k].who.clone(), rate: chat.rate, at_once: chat.at_once, ..Default::default() }, k, line.t0)
+        }).collect();
+        let spans = ms(runs, &mut || {
+            for (script, k, t0) in &alone {
+                std::hint::black_box(timing(&shared, script, std::slice::from_ref(&before[*k]), (*t0, *k as u32)).unwrap());
+            }
+        });
+        println!("{id}: {} lines, {:.1} s: both plans {both:.2} ms (what came before {moods:.2} ms; \"me\" alone, with its own {moods:.2} ms of that, {one:.2} ms, \"other\" {other:.2} ms; every line timed alone {spans:.2} ms)",
+                 chat.lines.len(), me.duration());
+    }
 }
