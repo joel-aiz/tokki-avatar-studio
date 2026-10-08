@@ -76,6 +76,10 @@ impl Playing {
 /// How many plans before the one playing are kept while swaps follow one another inside a blend.
 const MAX_DEPTH: usize = 4;
 
+/// The longest blend from one plan to the next (s): a plan is taken up within moments, and a blend without end would
+/// keep every plan before it alive.
+pub const MAX_BLEND: f64 = 10.0;
+
 const MAX_PIXELS: u64 = 4096 * 4096;
 
 impl AvatarEngine {
@@ -140,11 +144,11 @@ impl AvatarEngine {
     /// its origin), and shows the avatar going from the old plan's controls to the new one's over `blend` seconds of the
     /// app's clock, mixed in a straight line (an old plan is read through its own origin). The new plan is checked as
     /// `play` checks it; if it is refused the engine goes on with what it played. A `blend` of 0, or nothing playing, is
-    /// `play`. A swap while a blend runs goes on from what is shown at that moment. A `blend` that is negative or not a
-    /// number is an error.
+    /// `play`. A swap while a blend runs goes on from what is shown at that moment. A `blend` that is negative, longer
+    /// than MAX_BLEND or not a number is an error.
     pub fn play_blended(&mut self, performance: Arc<Performance>, blend: f64) -> Result<(), EngineError> {
-        if !blend.is_finite() || blend < 0.0 {
-            return Err(EngineError::Input(format!("a blend of {blend} seconds")));
+        if !(0.0..=MAX_BLEND).contains(&blend) {
+            return Err(EngineError::Input(format!("a blend is 0 to {MAX_BLEND} seconds")));
         }
         if blend == 0.0 || self.playing.is_none() {
             return self.play(performance);
@@ -171,10 +175,11 @@ impl AvatarEngine {
     }
 
     /// The moment of the app's clock shown: the performance is read at that minus its origin (kept inside it; nothing
-    /// happens when none plays). A plan blended from is let go of once the blend is over.
+    /// happens when none plays). A moment that is no time (not a number, or without end) is the plan's start: a swap
+    /// made there still has a moment to blend from. A plan blended from is let go of once the blend is over.
     pub fn seek(&mut self, seconds: f64) {
         if let Some(p) = &mut self.playing {
-            p.now = if seconds.is_nan() { p.plan.origin() } else { seconds };
+            p.now = if seconds.is_finite() { seconds } else { p.plan.origin() };
             p.settle(p.now);
         }
     }

@@ -26,7 +26,7 @@ pub mod text;
 pub use assemble::{assemble, Scene, SceneItem, SceneLayer};
 pub use bundle::*;
 pub use controls::Controls;
-pub use engine::{AvatarEngine, Side};
+pub use engine::{AvatarEngine, Side, MAX_BLEND};
 pub use pose::Pose;
 
 #[derive(Debug, thiserror::Error)]

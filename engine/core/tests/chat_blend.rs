@@ -342,10 +342,15 @@ fn bad_blends_are_refused() {
     engine.play(Arc::clone(&old)).unwrap();
     engine.seek(16.0);
     let before = engine.controls();
-    for blend in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1, -1e-9] {
-        assert!(engine.play_blended(Arc::clone(&new), blend).is_err(), "{blend}");
+    for blend in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1, -1e-9, 1e300, avatar_engine::MAX_BLEND + 0.01] {
+        assert!(matches!(engine.play_blended(Arc::clone(&new), blend), Err(avatar_engine::EngineError::Input(_))), "{blend}");
         assert!(engine.playing() && same(&engine.controls(), &before), "{blend}");
     }
+    // (the longest blend is taken)
+    let mut long = new_engine(&bundle);
+    long.play(Arc::clone(&old)).unwrap();
+    long.seek(16.0);
+    long.play_blended(Arc::clone(&new), avatar_engine::MAX_BLEND).unwrap();
     // with nothing playing it is an error too, and no engine plays
     let mut idle = new_engine(&bundle);
     assert!(idle.play_blended(Arc::clone(&new), f64::NAN).is_err() && !idle.playing());
@@ -356,6 +361,36 @@ fn bad_blends_are_refused() {
     assert!(same(&engine.controls(), &plain.controls()));
     idle.play_blended(Arc::clone(&new), 0.5).unwrap();
     assert!(idle.playing() && same(&idle.controls(), &plain.controls()));
+}
+
+/// A moment that is no time (not a number, or without end) is the plan's start, and a swap made there blends as any
+/// other: the avatar goes over to the new plan, it does not stay on the old one until the next swap.
+#[test]
+fn a_swap_after_a_moment_that_is_no_time_still_blends() {
+    let bundle = bundle();
+    let (old, new) = old_and_new(&bundle, 16.0);
+    let mut at_start = new_engine(&bundle);
+    at_start.play(Arc::clone(&old)).unwrap();
+    let start = at_start.controls();
+    let mut alone = new_engine(&bundle);
+    alone.play(Arc::clone(&new)).unwrap();
+    for moment in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut engine = new_engine(&bundle);
+        engine.play(Arc::clone(&old)).unwrap();
+        engine.seek(16.0);
+        engine.seek(moment);
+        assert!(same(&engine.controls(), &start), "seek({moment}) shows the plan's start");
+        engine.play_blended(Arc::clone(&new), BLEND).unwrap();
+        // later the blend is over: the new plan alone, as an engine that only plays it (where the two plans differ:
+        // a second into the line the new one has and the old one has not)
+        let later = new.lines().last().unwrap().t0 + 1.0;
+        engine.seek(later);
+        alone.seek(later);
+        at_start.seek(later);
+        assert!(!same(&at_start.controls(), &alone.controls()), "the plans differ at {later} s");
+        assert!(same(&engine.controls(), &alone.controls()), "after seek({moment}) and a swap the new plan is shown");
+        at_start.seek(0.0);
+    }
 }
 
 /// A plan the bundle refuses: the plan with a gesture it has no clip of.
