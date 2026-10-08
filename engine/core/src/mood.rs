@@ -99,9 +99,24 @@ pub struct Moods {
 /// one's mood is stepped from its own alone. It only decides the order `moods` first gets its names when three or
 /// more take part (with two, the speaker and then the other, as here).
 pub fn with_moods(rules: &Rules, lines: &[LineIn], everyone: Option<&[String]>) -> Result<Vec<Moods>, EngineError> {
-    let mut moods: Vec<(String, Mix)> = Vec::new();
+    Ok(with_moods_after(rules, lines, everyone, &Mooded::default())?.0)
+}
+
+/// Where with_moods stands after some lines: everyone's mood, and who asked if the last line ended on a question. A
+/// chat that goes on from there (lines folded away) starts from it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Mooded {
+    /// {who: mood}, in the order each first had one
+    pub moods: Vec<(String, Mix)>,
+    pub asked_by: Option<String>,
+}
+
+/// with_moods going on from `start` (what earlier lines left): for each line what came before it, and where it stands
+/// after the last.
+pub fn with_moods_after(rules: &Rules, lines: &[LineIn], everyone: Option<&[String]>, start: &Mooded) -> Result<(Vec<Moods>, Mooded), EngineError> {
+    let mut moods: Vec<(String, Mix)> = start.moods.clone();
     let mut out = Vec::with_capacity(lines.len());
-    let mut asked_by: Option<&str> = None;
+    let mut asked_by: Option<&str> = start.asked_by.as_deref();
     let mut everyone_once: Vec<&str> = Vec::new();
     let named = everyone.map(|names| names.iter().map(String::as_str).collect::<Vec<_>>());
     for who in named.unwrap_or_else(|| lines.iter().map(|line| line.who.as_str()).collect()) {
@@ -134,5 +149,6 @@ pub fn with_moods(rules: &Rules, lines: &[LineIn], everyone: Option<&[String]>) 
             set(&mut moods, other, after);
         }
     }
-    Ok(out)
+    let asked_by = asked_by.map(str::to_string);
+    Ok((out, Mooded { moods, asked_by }))
 }

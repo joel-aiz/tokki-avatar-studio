@@ -13,10 +13,14 @@
 //!
 //! Not ported, and an error when asked for: a voice (647-752 and its branches), a streamed answer ("stream": cps), a
 //! script without "me".
-mod finishing;
+pub(crate) mod finishing;
 mod listening;
+mod live;
 mod moves;
 mod speaking;
+
+pub use live::{Lead, Live};
+pub(crate) use live::{opening_time, Group, Opening};
 
 use crate::curves::Curves;
 use crate::feeling::{behavior, blend, close, emoji_feeling, join, parse_line, recipe, LineIn, Mix};
@@ -121,10 +125,10 @@ pub(crate) struct Stage<'a> {
     pub marks: Vec<(f64, String)>,
     /// s: where the next line starts
     pub t: f64,
-    /// (time, emotion pose): laid out as curves once all times are known
-    pub targets: Vec<(f64, Pose)>,
-    /// (from time, Behavior): how the eyes and the head move then
-    pub moods: Vec<(f64, Behavior)>,
+    /// the emotion poses and their times: laid out as curves once all times are known
+    pub targets: Vec<Target>,
+    /// how the eyes and the head move from each time on
+    pub moods: Vec<MoodFrom>,
     /// times the gaze moves a lot (a blink goes with them)
     pub gaze_shifts: Vec<f64>,
     /// times a new feeling comes on (a blink goes with them first of all)
@@ -156,9 +160,44 @@ pub(crate) struct Stage<'a> {
     pub at_once: bool,
     /// the seed of the first line's text: the eyes' rhythm over the whole plan is drawn from it (+1, +2, +3)
     pub seed: u64,
-    /// times the pupils and what takes their place swap (an effect's hearts for eyes): a blink goes over each. Known
-    /// once the lines are laid (finishing::rest).
-    pub swaps: Vec<f64>,
+    /// the live rules, for a script whose lines come with the times they arrived at (live.rs); None: Python's flow
+    pub live: Option<Live>,
+    /// the time the line being laid arrived at, if it came with one (and the script is live)
+    pub arrived: Option<f64>,
+    /// the time the latest line with an arrival time arrived at (none yet: before all time)
+    pub known: f64,
+    /// what was laid by the lines of each arrival, by where their part of the lists begins (the first: before any)
+    pub groups: Vec<Group>,
+    /// the rest time the plan had before a line was joined to it without that rest: the next face laid takes it
+    pub rest_before: Option<f64>,
+    /// the rests such plans would have ended on, each known until the line that took its place arrived
+    pub rests_unlaid: Vec<MoodFrom>,
+    /// gestures and marks (start s, name) from before this plan's 0 (a chat folded): they rest as the plan's own do
+    pub past_gestures: Vec<(f64, String)>,
+    pub past_marks: Vec<(f64, String)>,
+    /// for each line laid: where it starts and the earliest time anything of it is laid at
+    pub leads: Vec<Lead>,
+}
+
+/// An emotion pose the face goes to by `at`.
+#[derive(Debug, Clone)]
+pub(crate) struct Target {
+    pub at: f64,
+    pub pose: Pose,
+    /// live: the plan before this target's line arrived had its rest at this time (the line was joined without it):
+    /// the face before decides its settling as that plan did
+    pub rest_before: Option<f64>,
+}
+
+/// How the eyes and the head move from a time on, and since when (and until when) a plan knows it: the arrival of
+/// the line that laid it (before all time for a line without one).
+#[derive(Debug, Clone)]
+pub(crate) struct MoodFrom {
+    pub from: f64,
+    pub mood: Behavior,
+    pub known: f64,
+    /// (a rest that a later line took the place of: known until that line arrived; else for ever)
+    pub until: f64,
 }
 
 /// acting.py: perform (1590-1591). s a syllable at a script's rate: syllables a second (a chat's pace); none given, or
@@ -175,7 +214,7 @@ fn syllable_of(rules: &Rules, rate: Option<f64>) -> Result<f64, EngineError> {
 impl<'a> Stage<'a> {
     /// acting.py: perform (1575-1615): the layers at rest and nothing laid yet. `from`: (the time the first line
     /// starts at, its number), the script's "_from".
-    fn new(rules: &'a Rules, script: &'a Script, from: Option<(f64, u32)>) -> Result<Stage<'a>, EngineError> {
+    fn new(rules: &'a Rules, script: &'a Script, opening: Opening) -> Result<Stage<'a>, EngineError> {
         for (what, value) in [("toward", script.toward), ("until", script.until)] {
             if value.is_some_and(|v| !v.is_finite()) {
                 return Err(input(format!("the script's {what} is not a finite number")));
@@ -183,23 +222,27 @@ impl<'a> Stage<'a> {
         }
         let syllable = syllable_of(rules, script.rate)?;
         // (a chat opens by speaking: room for the face to come in from rest, and for the take too)
-        let (t, first_no) = from.unwrap_or((rules.start_rest + (rules.lead + rules.ease_in + 0.1), 0));
+        let (t, first_no) = opening.from.unwrap_or((opening_time(rules), 0));
         let first_text = script.lines.first().map_or("", |line| line.text.as_str());
-        let mut stage = Stage::bare(rules, &script.me, syllable, script.at_once, t, first_no, first_text)?;
+        let mut stage = Stage::bare(rules, &script.me, syllable, script.at_once, t, first_no, opening.seed.unwrap_or_else(|| seed_of(first_text)))?;
         stage.toward = script.toward;
+        stage.live = opening.live;
+        stage.feeling = opening.feeling;
+        stage.heard = opening.heard;
+        stage.past_gestures = opening.past_gestures;
+        stage.past_marks = opening.past_marks;
         Ok(stage)
     }
 
     /// A stage with nothing laid: for a script (`new`), and for one line timed alone as its speaker says it
     /// (listening::speak_span), whose pace is the script's, already read.
-    fn bare(rules: &'a Rules, me: &'a str, syllable: f64, at_once: bool, t: f64, first_no: u32, first_text: &str) -> Result<Stage<'a>, EngineError> {
+    fn bare(rules: &'a Rules, me: &'a str, syllable: f64, at_once: bool, t: f64, first_no: u32, seed: u64) -> Result<Stage<'a>, EngineError> {
         check_time("the first line starts", t)?;
         let rest = rules.behaviors.get("neutral").ok_or_else(|| rules_error("shared.json: rules.BEHAVIORS has no neutral"))?;
         let mut body = Curves::default();
         for (ch, v) in [("breath", rest.breath), ("breath_depth", rest.breath_depth), ("lean", 0.0)] {
             body.add(ch, 0.0, v);
         }
-        let seed = seed_of(first_text);
         Ok(Stage {
             rules,
             emo: Curves::default(),
@@ -216,7 +259,7 @@ impl<'a> Stage<'a> {
             marks: Vec::new(),
             t,
             targets: Vec::new(),
-            moods: vec![(0.0, rest.clone())],
+            moods: vec![MoodFrom { from: 0.0, mood: rest.clone(), known: f64::NEG_INFINITY, until: f64::INFINITY }],
             gaze_shifts: Vec::new(),
             onsets: Vec::new(),
             sentence_ends: Vec::new(),
@@ -234,7 +277,15 @@ impl<'a> Stage<'a> {
             toward: None,
             at_once,
             seed,
-            swaps: Vec::new(),
+            live: None,
+            arrived: None,
+            known: f64::NEG_INFINITY,
+            groups: vec![Group { known: f64::NEG_INFINITY, onsets: 0, shifts: 0, ends: 0, effects: 0 }],
+            rest_before: None,
+            rests_unlaid: Vec::new(),
+            past_gestures: Vec::new(),
+            past_marks: Vec::new(),
+            leads: Vec::new(),
         })
     }
 
@@ -256,6 +307,8 @@ impl<'a> Stage<'a> {
         check_time("a line starts", self.t)?;
         self.check_keys()?;
         self.line_no = line_no;
+        // (the time a line arrived at is a live script's: any other follows the line before, as in Python)
+        self.arrived = self.live.and(line.at);
         let speaker = if line.who == self.me { "bot" } else { "user" };
         self.rng = PyRandom::new(seed_of(&format!("{line_no}:{speaker}:{}", line.text)));
         if speaker != "bot" {
@@ -265,24 +318,30 @@ impl<'a> Stage<'a> {
         if sentences.is_empty() {
             let text = text::chars(&line.text);
             if let Some(felt) = emoji_feeling(rules, &text)? {
+                let mark = self.begin_line()?;
                 self.emoji_line(&text, felt)?;
+                self.laid(mark);
             }
             return Ok(());
         }
-        speaking::speak(self, line, before, sentences)
+        let mark = self.begin_line()?;
+        speaking::speak(self, line, before, sentences)?;
+        self.laid(mark);
+        Ok(())
     }
 
     /// acting.py: emotion_to (1617).
     pub fn emotion_to(&mut self, pose: Pose, at: f64) {
-        self.targets.push((py_max(at, 0.0), pose));
+        let rest_before = self.rest_before.take();
+        self.targets.push(Target { at: py_max(at, 0.0), pose, rest_before });
     }
 
     /// acting.py: mood_from (1620). How the eyes and the head move from `at` on; the body eases into the feeling as
     /// the face does.
     pub fn mood_from(&mut self, mix: &Mix, intensity: f64, at: f64, under: Option<(&Mix, f64)>) -> Result<Behavior, EngineError> {
-        let was = self.moods.last().map(|(_, mood)| mood.clone()).ok_or_else(|| input("no mood to come from"))?;
+        let was = self.moods.last().map(|from| from.mood.clone()).ok_or_else(|| input("no mood to come from"))?;
         let now = behavior(self.rules, mix, intensity, under)?;
-        self.moods.push((py_max(at, 0.0), now.clone()));
+        self.moods.push(MoodFrom { from: py_max(at, 0.0), mood: now.clone(), known: self.known, until: f64::INFINITY });
         for (ch, before, after) in [("breath", was.breath, now.breath), ("breath_depth", was.breath_depth, now.breath_depth), ("lean", was.lean, now.lean)] {
             self.body.add(ch, py_max(at, 0.0), before);
             self.body.add(ch, py_max(at, 0.0) + self.rules.ease_in + 0.3, after);
@@ -359,7 +418,7 @@ impl<'a> Stage<'a> {
     /// said: `after`).
     pub fn mark(&mut self, name: Option<&str>, intensity: f64, at: f64, after: f64, need: f64) {
         let Some(name) = name.filter(|name| !name.is_empty()) else { return };
-        if intensity < need || self.marked == Some(self.line_no) || self.marks.iter().any(|(was, n)| n == name && at - was < self.rules.mark_rest) {
+        if intensity < need || self.marked == Some(self.line_no) || self.marks.iter().chain(&self.past_marks).any(|(was, n)| n == name && at - was < self.rules.mark_rest) {
             return;
         }
         self.marked = Some(self.line_no);
@@ -441,11 +500,11 @@ impl<'a> Stage<'a> {
 
 /// acting.py: perform (1680-2102), the loop over the lines: each laid on the stage from where the one before ended.
 /// `before`: what came before each line (mood::with_moods). `from`: the script's "_from".
-fn act<'a>(rules: &'a Rules, script: &'a Script, before: &[Moods], from: Option<(f64, u32)>) -> Result<Stage<'a>, EngineError> {
+pub(crate) fn act<'a>(rules: &'a Rules, script: &'a Script, before: &[Moods], opening: Opening) -> Result<Stage<'a>, EngineError> {
     if before.len() != script.lines.len() {
         return Err(input(format!("{} lines with what came before {} of them", script.lines.len(), before.len())));
     }
-    let mut stage = Stage::new(rules, script, from)?;
+    let mut stage = Stage::new(rules, script, opening)?;
     let first_no = stage.line_no;
     for (k, (line, before)) in script.lines.iter().zip(before).enumerate() {
         line.check(rules)?;
@@ -463,10 +522,19 @@ fn act<'a>(rules: &'a Rules, script: &'a Script, before: &[Moods], from: Option<
 pub fn perform(shared: &Shared, script: &Script) -> Result<Performance, EngineError> {
     let rules = &shared.rules;
     let before = with_moods(rules, &script.lines, None)?;
-    let mut stage = act(rules, script, &before, None)?;
+    let mut stage = act(rules, script, &before, Opening::default())?;
     // (a chat: as long as the other avatar's)
     let duration = py_max(finishing::rest(&mut stage)?, script.until.unwrap_or(0.0));
-    finishing::finish(stage, duration)
+    finishing::finish(stage, duration, 0.0)
+}
+
+/// For each line of a script that says something: where it starts and the earliest time anything of it is laid at (a
+/// key of any layer, a blink, a clip, the body's breath). A live chat's line starts that long after it arrived at the
+/// least (chat::start_margin), so that nothing is laid before a line is there.
+pub fn leads(shared: &Shared, script: &Script) -> Result<Vec<Lead>, EngineError> {
+    let rules = &shared.rules;
+    let before = with_moods(rules, &script.lines, None)?;
+    Ok(act(rules, script, &before, Opening::default())?.leads)
 }
 
 /// acting.py: chat_script (2232). The script of one avatar of a chat: its own lines said, the other's heard, its eyes
@@ -487,14 +555,14 @@ pub fn perform_chat(shared: &Shared, chat: &ChatIn) -> Result<(Performance, Perf
     let rules = &shared.rules;
     let before = with_moods(rules, &chat.lines, None)?;
     let (mine, others) = (chat_script(shared, chat, "me")?, chat_script(shared, chat, "other")?);
-    let (mut me, mut other) = (act(rules, &mine, &before, None)?, act(rules, &others, &before, None)?);
+    let (mut me, mut other) = (act(rules, &mine, &before, Opening::default())?, act(rules, &others, &before, Opening::default())?);
     let until = py_max(finishing::rest(&mut me)?, finishing::rest(&mut other)?);
-    Ok((finishing::finish(me, until)?, finishing::finish(other, until)?))
+    Ok((finishing::finish(me, until, 0.0)?, finishing::finish(other, until, 0.0)?))
 }
 
 /// acting.py: perform with "_from" and "_timing" (what speak_span asks it for): the script's lines as they are said
 /// from `from` = (the time the first one starts at, its number), without the passes after the lines. `before`: what
 /// came before each line (mood::with_moods of the chat the lines are of: a line timed alone carries its own).
 pub fn timing(shared: &Shared, script: &Script, before: &[Moods], from: (f64, u32)) -> Result<Vec<Said>, EngineError> {
-    Ok(act(&shared.rules, script, before, Some(from))?.lines)
+    Ok(act(&shared.rules, script, before, Opening { from: Some(from), ..Opening::default() })?.lines)
 }

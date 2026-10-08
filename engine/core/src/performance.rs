@@ -85,10 +85,14 @@ struct PlanJson {
     effects: Vec<Effect>,
     #[serde(default)]
     lines: Vec<Line>,
+    #[serde(default)]
+    origin: f64,
 }
 
 #[derive(Debug, Clone)]
 pub struct Performance {
+    /// the time on the app's clock the plan's 0 is at (a live chat's plans: Chat::plans; else 0)
+    origin: f64,
     duration: f64,
     layers: BTreeMap<String, Curves>,
     alive: Vec<Alive>,
@@ -110,6 +114,8 @@ pub struct Parts {
     pub marks: Vec<Clip>,
     pub effects: Vec<Effect>,
     pub lines: Vec<Line>,
+    /// the time on the app's clock the plan's 0 is at (0 but for a live chat's plans)
+    pub origin: f64,
 }
 
 fn bad(msg: impl Into<String>) -> EngineError {
@@ -174,7 +180,7 @@ impl Performance {
         // (the keys as they are written, no track made of them: `new` makes the tracks once it has checked them)
         let layers = plan.layers.into_iter().map(|(n, l)| (n, Curves::laid(l.keys, l.pulses))).collect();
         let marks = plan.marks.into_iter().map(|m| Clip { start: m.start, name: m.name, size: 1.0 }).collect();
-        Performance::new(Parts { duration: plan.duration, layers, alive: plan.alive, gestures: plan.gestures, marks, effects: plan.effects, lines: plan.lines })
+        Performance::new(Parts { duration: plan.duration, layers, alive: plan.alive, gestures: plan.gestures, marks, effects: plan.effects, lines: plan.lines, origin: plan.origin })
     }
 
     /// A plan made in code (the planner's), checked as one read from a file is: a length within MAX_DURATION, no more
@@ -182,9 +188,12 @@ impl Performance {
     /// only once every check has passed (making one rounds each key's time: slow for times no plan has), so the
     /// layers are best given as laid, not prepared.
     pub fn new(parts: Parts) -> Result<Performance, EngineError> {
-        let Parts { duration, mut layers, alive, gestures, mut marks, effects, lines } = parts;
+        let Parts { duration, mut layers, alive, gestures, mut marks, effects, lines, origin } = parts;
         marks.iter_mut().for_each(|m| m.size = 1.0);
         check_duration(duration)?;
+        if !origin.is_finite() {
+            return Err(bad("the plan's origin is not a time"));
+        }
         let key_count: usize = layers.values().map(Curves::key_count).sum();
         if key_count > MAX_KEYS {
             return Err(bad(format!("a plan holds at most {MAX_KEYS} keys, this one {key_count}")));
@@ -223,7 +232,19 @@ impl Performance {
             return Err(bad(format!("a time is not finite or a gesture's size is not in 0 to {MAX_SIZE}")));
         }
         layers.values_mut().for_each(Curves::prepare);
-        Ok(Performance { duration, layers, alive, gestures, marks, effects, lines })
+        Ok(Performance { origin, duration, layers, alive, gestures, marks, effects, lines })
+    }
+
+    /// The time on the app's clock the plan's 0 is at: a moment `now` of that clock is the plan's `now - origin`.
+    /// 0 for a plan read from a file; a live chat's plans say where theirs is (Chat::plans), and it moves on when a
+    /// long chat is folded.
+    pub fn origin(&self) -> f64 {
+        self.origin
+    }
+
+    /// A layer's value of a channel at a time of the plan (0 for a layer or a channel it has not).
+    pub fn value(&self, layer: &str, channel: &str, t: f64) -> f64 {
+        self.layer_value(layer, channel, t)
     }
 
     /// The plan as `from_json` reads it (engine_bundle.performance_json): the layers' keys and gestures as they were
@@ -236,7 +257,7 @@ impl Performance {
                 .map(|(ch, tracks)| (ch.clone(), Value::Array(tracks.iter().map(|keys| pairs(keys)).collect()))).collect();
             (name.clone(), json!({"keys": keys, "pulses": pulses}))
         }).collect();
-        json!({
+        let mut plan = json!({
             "formatVersion": PERFORMANCE_FORMAT,
             "duration": self.duration,
             "layers": layers,
@@ -247,7 +268,12 @@ impl Performance {
             "effects": self.effects.iter().map(|e| json!({"start": e.start, "end": e.end, "name": e.name})).collect::<Vec<_>>(),
             "lines": self.lines.iter().map(|l| json!({"speaker": l.speaker, "text": l.text, "line": l.line, "t0": l.t0, "t1": l.t1,
                                                       "chars": l.chars.iter().map(|(n, s)| json!([n, s])).collect::<Vec<_>>()})).collect::<Vec<_>>(),
-        })
+        });
+        // (a plan whose 0 is the clock's 0, as every plan the pipeline writes, has no "origin")
+        if self.origin != 0.0 {
+            plan["origin"] = json!(self.origin);
+        }
+        plan
     }
 
     pub fn duration(&self) -> f64 {

@@ -293,7 +293,9 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         for (name, need) in parts.effects.iter().flatten() {
             // the feeling this strong: its effect
             if s.intensity >= *need {
-                match stage.effects.iter_mut().find(|e| e.name == *name && s.start - rules.lead - e.end <= rules.effect_join) {
+                // (a line that arrived as the effect was ending does not take it up again: live.rs)
+                let on = stage.effects.iter().position(|e| e.name == *name && s.start - rules.lead - e.end <= rules.effect_join && stage.joins(e));
+                match on.and_then(|on| stage.effects.get_mut(on)) {
                     Some(on) => on.end = s.stop + rules.effect_after,
                     None => stage.effects.push(Effect { start: py_max(0.3, s.start - rules.lead), end: s.stop + rules.effect_after, name: name.clone() }),
                 }
@@ -355,7 +357,8 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         }
         if !merong {
             // (a rule's gesture: not the same again for a while)
-            let rested = worded.iter().copied().chain(felt).find(|g| !stage.gestures.iter().any(|done| done.name == *g && t - done.start < rules.gesture_rest));
+            let made = stage.gestures.iter().map(|done| (done.start, done.name.as_str())).chain(stage.past_gestures.iter().map(|(at, name)| (*at, name.as_str())));
+            let rested = worded.iter().copied().chain(felt).find(|g| !made.clone().any(|(at, name)| name == *g && t - at < rules.gesture_rest));
             if let Some(g) = asked.first().copied().or(rested) {
                 let small = felt == Some(g) && asked.is_empty() && worded.is_empty();
                 stage.gesture(g, t - rules.gesture_lead, if small { size } else { 1.0 })?;

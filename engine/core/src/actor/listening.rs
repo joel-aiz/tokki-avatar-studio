@@ -5,6 +5,7 @@ use super::{input, Said, Stage};
 use crate::feeling::{blend, parse_line, EmotionIn, LineIn, Mix};
 use crate::mood::{heard_as, mood_worn, Moods};
 use crate::performance::Line;
+use crate::pyrandom::seed_of;
 use crate::rules::Rules;
 use crate::text;
 use crate::EngineError;
@@ -15,18 +16,19 @@ use crate::EngineError;
 /// `syllable`: s a syllable at the chat's rate; `at_once`: the chat's messages are shown whole.
 pub(super) fn speak_span(rules: &Rules, line: &LineIn, before: &Moods, t: f64, line_no: u32, syllable: f64, at_once: bool) -> Result<Option<Said>, EngineError> {
     // (Python: perform of the one line, its speaker the script's "me", from (t, line_no), the lines alone returned)
-    let mut alone = Stage::bare(rules, &line.who, syllable, at_once, t, line_no, &line.text)?;
+    let mut alone = Stage::bare(rules, &line.who, syllable, at_once, t, line_no, seed_of(&line.text))?;
     alone.lay(line_no, line, before)?;
     Ok(alone.lines.into_iter().next())
 }
 
-/// acting.py: perform (1684-1735). A line heard, from the stage's time on. A line that says nothing is not heard:
-/// nothing is laid and the time stays.
+/// acting.py: perform (1684-1735). A line heard, from the stage's time on (a line that arrived at a time: from where it
+/// starts, live.rs). A line that says nothing is not heard: nothing is laid and the time stays.
 pub(super) fn listen(stage: &mut Stage, line: &LineIn, before: &Moods) -> Result<(), EngineError> {
     let rules = stage.rules;
-    let mut t = stage.t;
     // in a chat, over the times the other avatar says the line (its own acting times them the same)
-    let Some(span) = speak_span(rules, line, before, t, stage.line_no, stage.syllable, stage.at_once)? else { return Ok(()) };
+    let Some(span) = speak_span(rules, line, before, stage.start_of(), stage.line_no, stage.syllable, stage.at_once)? else { return Ok(()) };
+    let mark = stage.begin_line()?;
+    let mut t = stage.t;
     let sentences = parse_line(rules, &line.text, line.emotion.as_ref(), line.intensity, line.beats.as_deref(), None)?;
     let start = span.line.t0;
     let mut listen = Mix::one("calm");
@@ -78,5 +80,6 @@ pub(super) fn listen(stage: &mut Stage, line: &LineIn, before: &Moods) -> Result
         ends: span.ends,
     });
     stage.t = t;
+    stage.laid(mark);
     Ok(())
 }

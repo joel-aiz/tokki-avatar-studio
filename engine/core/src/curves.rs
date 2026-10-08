@@ -118,7 +118,7 @@ fn value_of<'a>(base: Option<&Track>, pulses: impl Iterator<Item = &'a Track>, t
 
 /// A layer's curves: channel -> base track, channel -> gesture tracks. The keys are kept as they were laid (a plan
 /// is written from them: Performance::to_json); the tracks read by `value` are prepared from them.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Curves {
     keys: Keys,
     pulses: Pulses,
@@ -126,8 +126,17 @@ pub struct Curves {
     channels: Vec<String>,
     /// how many keys there are, the gestures' among them
     count: usize,
+    /// the earliest time of a key added since `mark_low` (none: +inf)
+    low: f64,
     /// None once a key is added, until `prepare`: `value` then makes the channel's tracks at every call
     ready: Option<Ready>,
+}
+
+impl Default for Curves {
+    /// A layer with no keys.
+    fn default() -> Curves {
+        Curves::laid(Keys::new(), Pulses::new())
+    }
 }
 
 impl Curves {
@@ -144,7 +153,17 @@ impl Curves {
         channels.sort();
         channels.dedup();
         let count = keys.values().map(Vec::len).sum::<usize>() + pulses.values().flatten().map(Vec::len).sum::<usize>();
-        Curves { keys, pulses, channels, count, ready: None }
+        Curves { keys, pulses, channels, count, low: f64::INFINITY, ready: None }
+    }
+
+    /// From here on the earliest time a key is added at is kept (`low`).
+    pub fn mark_low(&mut self) {
+        self.low = f64::INFINITY;
+    }
+
+    /// The earliest time of a key added since `mark_low` (+inf if none was).
+    pub fn low(&self) -> f64 {
+        self.low
     }
 
     /// How many keys the layer holds, its gestures' among them.
@@ -174,6 +193,7 @@ impl Curves {
             }
         }
         self.count += 1;
+        self.low = self.low.min(t);
         self.ready = None;
     }
 
@@ -182,6 +202,7 @@ impl Curves {
     pub fn pulse(&mut self, channel: &str, t0: f64, keys: &[(f64, f64)]) {
         let track: Vec<(f64, f64)> = keys.iter().map(|&(dt, v)| (t0 + dt, v)).collect();
         self.count += track.len();
+        self.low = track.iter().fold(self.low, |low, (t, _)| low.min(*t));
         match self.pulses.get_mut(channel) {
             Some(tracks) => tracks.push(track),
             None => {

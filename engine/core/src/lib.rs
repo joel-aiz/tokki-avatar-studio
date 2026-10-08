@@ -5,6 +5,7 @@ mod assemble;
 pub mod body;
 mod bundle;
 mod catalog;
+pub mod chat;
 mod controls;
 pub mod curves;
 mod draw;
