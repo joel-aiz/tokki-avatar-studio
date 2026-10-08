@@ -136,6 +136,21 @@ fn finite_pairs<'a>(pairs: impl Iterator<Item = &'a (f64, f64)>) -> bool {
     pairs.into_iter().all(|(t, v)| t.is_finite() && v.is_finite() && v.abs() <= MAX_VALUE)
 }
 
+/// A time of a plan lies in -MAX_DURATION..=2 x MAX_DURATION (a NaN does not).
+fn in_range(t: f64) -> bool {
+    (-MAX_DURATION..=2.0 * MAX_DURATION).contains(&t)
+}
+
+/// Every key of a layer is at a time a plan may have: to be checked before tracks are made of the keys.
+pub(crate) fn times_in_range(layer: &Curves) -> bool {
+    layer.keys().values().flatten().chain(layer.pulses().values().flatten().flatten()).all(|(t, _)| in_range(*t))
+}
+
+/// The error of a time no plan may have.
+pub(crate) fn out_of_range() -> EngineError {
+    bad(format!("a time is outside {} to {} s", -MAX_DURATION, 2.0 * MAX_DURATION))
+}
+
 /// A plan's length: a number of seconds from 0 to MAX_DURATION.
 pub(crate) fn check_duration(duration: f64) -> Result<(), EngineError> {
     if !duration.is_finite() || duration < 0.0 {
@@ -155,20 +170,16 @@ impl Performance {
             return Err(EngineError::UnsupportedPerformance(version.min(u32::MAX as u64) as u32));
         }
         let plan: PlanJson = serde_json::from_value(value).map_err(|e| bad(e.to_string()))?;
-        check_duration(plan.duration)?;
-        let key_count: usize = plan.layers.values().map(|l| l.keys.values().map(Vec::len).sum::<usize>()
-            + l.pulses.values().flatten().map(Vec::len).sum::<usize>()).sum();
-        if key_count > MAX_KEYS {
-            // (before the tracks are made of them)
-            return Err(bad(format!("a plan holds at most {MAX_KEYS} keys, this one {key_count}")));
-        }
-        let layers = plan.layers.iter().map(|(n, l)| (n.clone(), Curves::new(&l.keys, &l.pulses))).collect();
+        // (the keys as they are written, no track made of them: `new` makes the tracks once it has checked them)
+        let layers = plan.layers.into_iter().map(|(n, l)| (n, Curves::laid(l.keys, l.pulses))).collect();
         let marks = plan.marks.into_iter().map(|m| Clip { start: m.start, name: m.name, size: 1.0 }).collect();
         Performance::new(Parts { duration: plan.duration, layers, alive: plan.alive, gestures: plan.gestures, marks, effects: plan.effects, lines: plan.lines })
     }
 
     /// A plan made in code (the planner's), checked as one read from a file is: a length within MAX_DURATION, no more
-    /// keys, clips and lines than a plan holds, every time and value finite and in range.
+    /// keys, clips and lines than a plan holds, every time and value finite and in range. The layers' tracks are made
+    /// only once every check has passed (making one rounds each key's time: slow for times no plan has), so the
+    /// layers are best given as laid, not prepared.
     pub fn new(parts: Parts) -> Result<Performance, EngineError> {
         let Parts { duration, mut layers, alive, gestures, mut marks, effects, lines } = parts;
         marks.iter_mut().for_each(|m| m.size = 1.0);
@@ -182,14 +193,13 @@ impl Performance {
         if clips > MAX_CLIPS || lines.len() > MAX_LINES {
             return Err(bad(format!("a plan holds at most {MAX_CLIPS} clips and {MAX_LINES} lines, this one {clips} and {}", lines.len())));
         }
-        let in_range = |t: f64| (-MAX_DURATION..=2.0 * MAX_DURATION).contains(&t);
-        let times_in_range = layers.values().all(|l| l.keys().values().flatten().chain(l.pulses().values().flatten().flatten()).all(|(t, _)| in_range(*t)))
+        let times_in_range = layers.values().all(times_in_range)
             && gestures.iter().all(|g| in_range(g.start))
             && marks.iter().all(|m| in_range(m.start))
             && effects.iter().all(|e| in_range(e.start) && in_range(e.end))
             && lines.iter().all(|l| in_range(l.t0) && in_range(l.t1) && l.chars.iter().all(|(_, s)| in_range(*s)));
         if !times_in_range {
-            return Err(bad(format!("a time is outside {} to {} s", -MAX_DURATION, 2.0 * MAX_DURATION)));
+            return Err(out_of_range());
         }
         for (name, layer) in &layers {
             let keys = layer.keys().values().flatten();

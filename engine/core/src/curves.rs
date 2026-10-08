@@ -130,12 +130,23 @@ pub struct Curves {
 
 impl Curves {
     pub fn new(keys: &Keys, pulses: &Pulses) -> Curves {
+        let mut curves = Curves::laid(keys.clone(), pulses.clone());
+        curves.prepare();
+        curves
+    }
+
+    /// A layer of these keys with no track made of them yet (`prepare` makes them): for keys that are still to be
+    /// checked, since making a track rounds every key's time.
+    pub fn laid(keys: Keys, pulses: Pulses) -> Curves {
         let mut channels: Vec<String> = keys.keys().chain(pulses.keys()).cloned().collect();
         channels.sort();
         channels.dedup();
-        let mut curves = Curves { keys: keys.clone(), pulses: pulses.clone(), channels, ready: None };
-        curves.prepare();
-        curves
+        Curves { keys, pulses, channels, ready: None }
+    }
+
+    /// Are the tracks made (`value` reads them), or would `value` make the channel's own at every call?
+    pub fn is_prepared(&self) -> bool {
+        self.ready.is_some()
     }
 
     fn changed(&mut self, channel: &str) {

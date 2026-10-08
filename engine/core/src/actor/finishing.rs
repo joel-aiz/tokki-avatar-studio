@@ -5,7 +5,7 @@
 use super::{input, rules_error, Script, Stage};
 use crate::curves::Curves;
 use crate::feeling::Mix;
-use crate::performance::{check_duration, Alive, Clip, Parts, Performance, MAX_KEYS};
+use crate::performance::{check_duration, out_of_range, times_in_range, Alive, Clip, Parts, Performance, MAX_KEYS};
 use crate::pynum::{py_div, py_fixed, py_max, py_min, py_sum};
 use crate::pyrandom::{seed_of, PyRandom};
 use crate::rules::Behavior;
@@ -125,6 +125,11 @@ pub(super) fn finish(mut stage: Stage, script: &Script) -> Result<Performance, E
     }
     // the onsets' blinks first, then the others where there is room (0.8 s apart)
     let mut placed: Vec<f64> = swaps.into_iter().filter(|at| 0.1 < *at && *at < duration - 0.3).collect();
+    // (the winks are read from the accents here, before the plan is checked whole: the accents' times are checked
+    // first, as Performance::new checks every layer's before it makes a track of them)
+    if !times_in_range(&stage.accent) {
+        return Err(out_of_range());
+    }
     stage.accent.prepare();
     for at in sorted(stage.onsets.clone()).into_iter().chain(sorted(wanted)) {
         if placed.iter().any(|p| (at - p).abs() < 0.8) || !(0.2 < at && at < duration - 0.3) {

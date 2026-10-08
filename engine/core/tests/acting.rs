@@ -615,6 +615,39 @@ fn a_plan_of_unreasonable_numbers_is_refused() {
     assert!(performance_of(&json_of("effects", "me")).is_ok());
 }
 
+/// As many keys as a plan may hold, at a time no plan has: refused by the check of the times, before a track is made of
+/// them (made first, each key's time was rounded through hundreds of decimal digits: seconds for one bad plan).
+#[test]
+fn a_plan_of_times_out_of_range_is_refused_before_any_track_is_made() {
+    use avatar_engine::curves::Curves;
+    let mut j = json_of("greeting", "me");
+    for t in [1e300, 1e100, -1e300] {
+        let keys: Vec<[f64; 2]> = (0..avatar_engine::performance::MAX_KEYS / 2).map(|i| [t, i as f64 * 1e-6]).collect();
+        j["layers"] = serde_json::json!({"gaze": {"keys": {"gaze_x": keys.clone()}, "pulses": {"gaze_y": [keys]}}});
+        let bytes = serde_json::to_vec(&j).unwrap();
+        // (the time reading the text alone takes is the measure: a debug build and a slow machine read slowly too)
+        let start = std::time::Instant::now();
+        let read: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let reading = start.elapsed();
+        drop(read);
+        let start = std::time::Instant::now();
+        let refused = Performance::from_json(&bytes);
+        let refusing = start.elapsed();
+        assert!(matches!(&refused, Err(EngineError::Performance(m)) if m.contains("a time is outside")), "times of {t:e}");
+        assert!(refusing < reading * 6 + std::time::Duration::from_millis(100), "times of {t:e}: refused in {refusing:?}, the text alone read in {reading:?}");
+    }
+    // the keys of a layer are laid without a track made of them; its values are the same once they are
+    let keys: std::collections::BTreeMap<String, Vec<(f64, f64)>> = [("a".to_string(), vec![(0.0, 0.0), (1.0, 1.0), (2.0, 0.5)])].into();
+    let pulses: std::collections::BTreeMap<String, Vec<Vec<(f64, f64)>>> = [("a".to_string(), vec![vec![(0.5, 0.0), (1.5, 0.25)]])].into();
+    let mut laid = Curves::laid(keys.clone(), pulses.clone());
+    assert!(!laid.is_prepared() && Curves::new(&keys, &pulses).is_prepared() && !Curves::default().is_prepared());
+    let before: Vec<f64> = [0.25, 1.0, 1.25, 3.0].iter().map(|t| laid.value("a", *t)).collect();
+    laid.prepare();
+    assert!(laid.is_prepared() && before == [0.25, 1.0, 1.25, 3.0].iter().map(|t| laid.value("a", *t)).collect::<Vec<f64>>());
+    laid.add("a", 3.0, 0.0);
+    assert!(!laid.is_prepared());
+}
+
 #[test]
 fn a_plan_with_huge_values_or_too_many_keys_is_refused() {
     let mut j = json_of("greeting", "me");
