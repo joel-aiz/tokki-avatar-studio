@@ -142,6 +142,76 @@ impl Chat {
     pub fn said(&self, now: f64) -> Option<Said> {
         self.chat().said(now).map(|(line, chars)| Said { line, chars })
     }
+    /// Seconds after its arrival a message starts at the earliest. An app that judges a message with a model before
+    /// saying it counts the time the judging took against it: say the message `at` its arrival, not after the wait,
+    /// and the wait should stay under this.
+    pub fn start_margin(&self) -> f64 { self.chat().start_margin() }
+}
+
+/// The most messages before a judged message that `judgeRequest` takes (the earlier ones are cut; the engine uses the
+/// last few).
+const CONTEXT_CUT: usize = 64;
+
+/// A message said before the one that is judged. `mine`: said by the sender of the judged message.
+#[derive(uniffi::Record)]
+pub struct SaidBefore {
+    pub mine: bool,
+    pub text: String,
+}
+
+/// What to ask the acting model of a message: send `system` and `user` to the model with `grammar` (GBNF) and at most
+/// `maxTokens` tokens; the answer has `count` lines of beats.
+#[derive(uniffi::Record)]
+pub struct JudgeRequest {
+    pub system: String,
+    pub user: String,
+    pub grammar: String,
+    pub max_tokens: u32,
+    pub count: u32,
+}
+
+/// A token of the model's answer and the log of the probability it was chosen with.
+#[derive(uniffi::Record)]
+pub struct JudgeToken {
+    pub piece: String,
+    pub logprob: f64,
+}
+
+/// What a model's answer comes to. `labelsJson`: for `Chat.say(labelsJson:)`; nil when the word rules should act the
+/// message (the answer could not be read, or is held back: `blocked`). `blocked`: the filter holds the message back
+/// (`category`, `severity`); it should not be acted.
+#[derive(uniffi::Record)]
+pub struct Judged {
+    pub labels_json: Option<String>,
+    pub blocked: bool,
+    pub category: String,
+    pub severity: u32,
+}
+
+/// What to ask the acting model of the message `text` said after `context` (oldest first; only the last 64 are looked
+/// at). Nil when the message has no sentence to judge. Throws `Refused` for a text, or a message before it, longer than
+/// a chat's text limit, or text with a tag that cannot be read. The error never repeats the text.
+#[uniffi::export]
+pub fn judge_request(bundle: Arc<AvatarBundle>, text: String, context: Vec<SaidBefore>) -> Result<Option<JudgeRequest>, MobileError> {
+    let cut = context.len().saturating_sub(CONTEXT_CUT);
+    let context: Vec<(bool, String)> = context.into_iter().skip(cut).map(|m| (m.mine, m.text)).collect();
+    let request = avatar_engine::judge::request(&bundle.inner.shared.rules, &text, &context)?;
+    Ok(request.map(|r| JudgeRequest { system: r.system, user: r.user, grammar: r.grammar, max_tokens: r.max_tokens, count: r.count }))
+}
+
+/// The labels of the model's `answer` to the question `judgeRequest` made of `text`, with the tokens' log
+/// probabilities if the model gave them (nil: the beats are taken as sure). Throws `Refused` only for what is out of
+/// bounds: a text over the text limit, an answer over 4,096 characters, over 2,048 tokens (or their pieces over 8,192
+/// characters in all). Whatever the answer says is never a throw: an answer that cannot be read gives `labelsJson` nil
+/// (the word rules act the message), and so do labels that carry a number which is not finite (a log probability of
+/// +inf or NaN; `Chat.say` would refuse them), so a message is always sayable with what this returns.
+#[uniffi::export]
+pub fn judge_read(bundle: Arc<AvatarBundle>, text: String, answer: String, tokens: Option<Vec<JudgeToken>>) -> Result<Judged, MobileError> {
+    let tokens: Option<Vec<avatar_engine::judge::Token>> =
+        tokens.map(|t| t.into_iter().map(|t| avatar_engine::judge::Token { piece: t.piece, logprob: t.logprob }).collect());
+    let judged = avatar_engine::judge::read(&bundle.inner.shared.rules, &text, &answer, tokens.as_deref())?;
+    let labels_json = judged.labels.as_ref().and_then(|labels| avatar_engine::line::labels_to_json(labels).ok());
+    Ok(Judged { labels_json, blocked: judged.blocked, category: judged.category, severity: judged.severity })
 }
 
 #[derive(uniffi::Object)]

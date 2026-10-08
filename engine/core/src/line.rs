@@ -155,6 +155,88 @@ pub fn labels_from_json(json: &str) -> Result<crate::chat::Labels, EngineError> 
     Ok(crate::chat::Labels { emotion: labels.emotion, intensity: labels.intensity, beats: labels.beats, hidden: labels.hidden, reaction: labels.reaction })
 }
 
+fn json_number(what: &str, value: f64) -> Result<serde_json::Value, EngineError> {
+    serde_json::Number::from_f64(value).map(serde_json::Value::Number).ok_or_else(|| input(format!("{what} is not a finite number")))
+}
+
+fn json_emotion(what: &str, emotion: &EmotionIn) -> Result<serde_json::Value, EngineError> {
+    Ok(match emotion {
+        EmotionIn::Name(name) => serde_json::Value::String(name.clone()),
+        EmotionIn::Mix(mix) => {
+            let mut weights = serde_json::Map::new();
+            for (name, weight) in &mix.0 {
+                weights.insert(name.clone(), json_number(what, *weight)?);
+            }
+            serde_json::Value::Object(weights)
+        }
+    })
+}
+
+/// The inverse of `labels_from_json`: the JSON an app gives `Chat::say` that reads back as these labels (members that
+/// are None are left out; a beat that holds nothing is written with a null cue, which keeps it a beat). An error when a
+/// number in the labels is not finite (JSON has no such number, and `say` would refuse it).
+pub fn labels_to_json(labels: &crate::chat::Labels) -> Result<String, EngineError> {
+    use serde_json::{Map, Value};
+    let mut out = Map::new();
+    if let Some(emotion) = &labels.emotion {
+        out.insert("emotion".into(), json_emotion("the line's emotion", emotion)?);
+    }
+    if let Some(intensity) = labels.intensity {
+        out.insert("intensity".into(), json_number("the line's intensity", intensity)?);
+    }
+    if let Some(beats) = &labels.beats {
+        let mut items = Vec::with_capacity(beats.len());
+        for beat in beats {
+            let Some(beat) = beat else {
+                items.push(Value::Null);
+                continue;
+            };
+            let mut item = Map::new();
+            if let Some(emotion) = &beat.emotion {
+                item.insert("emotion".into(), json_emotion("a beat's emotion", emotion)?);
+            }
+            if let Some(intensity) = beat.intensity {
+                item.insert("intensity".into(), json_number("a beat's intensity", intensity)?);
+            }
+            if let Some(cue) = &beat.cue {
+                item.insert("cue".into(), Value::String(cue.clone()));
+            }
+            if let Some(face) = &beat.face {
+                item.insert("face".into(), Value::String(face.clone()));
+            }
+            if let Some(act) = &beat.act {
+                item.insert("act".into(), Value::String(act.clone()));
+            }
+            if let Some(sure) = beat.sure {
+                item.insert("sure".into(), json_number("a beat's sureness", sure)?);
+            }
+            if let Some(hold) = beat.hold {
+                item.insert("hold".into(), Value::Bool(hold));
+            }
+            if item.is_empty() {
+                item.insert("cue".into(), Value::Null);
+            }
+            items.push(Value::Object(item));
+        }
+        out.insert("beats".into(), Value::Array(items));
+    }
+    if let Some(hidden) = &labels.hidden {
+        let mut item = Map::new();
+        item.insert("emotion".into(), Value::String(hidden.emotion.clone()));
+        item.insert("n".into(), Value::from(hidden.n));
+        out.insert("hidden".into(), Value::Object(item));
+    }
+    if let Some(reaction) = &labels.reaction {
+        let mut item = Map::new();
+        item.insert("emotion".into(), json_emotion("the reaction's emotion", &reaction.emotion)?);
+        if let Some(intensity) = reaction.intensity {
+            item.insert("intensity".into(), json_number("the reaction's intensity", intensity)?);
+        }
+        out.insert("reaction".into(), Value::Object(item));
+    }
+    Ok(Value::Object(out).to_string())
+}
+
 /// An emotion as Python takes it: none when it is None, "" or {} (`if emotion`).
 pub(crate) fn given(emotion: Option<&EmotionIn>) -> Option<&EmotionIn> {
     emotion.filter(|e| match e {
@@ -242,5 +324,39 @@ impl LineIn {
             check_number("the reaction's intensity", reaction.intensity)?;
         }
         check_number("the line's time", self.at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::Labels;
+
+    #[test]
+    fn labels_written_as_json_read_back_the_same() {
+        let labels = Labels {
+            emotion: Some(EmotionIn::Mix(Mix(vec![("joy".into(), 0.5), ("calm".into(), 0.25)]))),
+            intensity: Some(0.1 + 0.2),
+            beats: Some(vec![
+                None,
+                Some(BeatIn::default()),
+                Some(BeatIn { emotion: Some(EmotionIn::Name("joy".into())), intensity: Some(0.7), cue: Some("none".into()), face: Some("calm".into()),
+                              act: Some("none".into()), sure: Some(0.998), hold: Some(true) }),
+            ]),
+            hidden: Some(HiddenIn { emotion: "calm".into(), n: 1 }),
+            reaction: Some(ReactionIn { emotion: EmotionIn::Name("joy".into()), intensity: None }),
+        };
+        let json = labels_to_json(&labels).unwrap();
+        assert_eq!(labels_from_json(&json).unwrap(), labels, "{json}");
+        assert_eq!(labels_from_json(&labels_to_json(&Labels::default()).unwrap()).unwrap(), Labels::default());
+    }
+
+    #[test]
+    fn labels_with_a_number_that_is_not_finite_are_not_written() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let beat = BeatIn { sure: Some(bad), ..BeatIn::default() };
+            assert!(labels_to_json(&Labels { beats: Some(vec![Some(beat)]), ..Labels::default() }).is_err());
+            assert!(labels_to_json(&Labels { intensity: Some(bad), ..Labels::default() }).is_err());
+        }
     }
 }

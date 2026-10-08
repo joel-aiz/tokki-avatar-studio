@@ -196,6 +196,78 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(chat.lines().count, 3)
     }
 
+    /// A message is judged: the question for the acting model, a canned answer read into labels, said, planned, played.
+    func testAJudgedMessageIsSaidAndPlayed() throws {
+        let answers = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureDir("judge/answers.json"))) as! [[String: Any]]
+        func tokens(_ c: [String: Any]) -> [JudgeToken]? {
+            (c["tokens"] as? [[Any]])?.map { JudgeToken(piece: $0[0] as! String, logprob: ($0[1] as! NSNumber).doubleValue) }
+        }
+        let normal = try XCTUnwrap(answers.first { ($0["kind"] as! String) == "ok" && $0["tokens"] is [Any] && ($0["line"] as! [String: Any])["beats"] is [Any] })
+        let held = try XCTUnwrap(answers.first { ($0["kind"] as! String) == "harm" })
+        let unreadable = try XCTUnwrap(answers.first {
+            let line = $0["line"] as? [String: Any]
+            return ($0["kind"] as! String) == "malformed" && line != nil && line!["beats"] == nil && line!["blocked"] == nil
+        })
+
+        let index = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureDir("performances/index.json"))) as! [String: Any]
+        let combos = index["combos"] as! [String: [String: String]]
+        let bundle = try AvatarBundle(files: bundleFiles())
+        let me = try AvatarEngine(bundle: bundle, selection: combos["me"]!)
+        let other = try AvatarEngine(bundle: bundle, selection: combos["other"]!)
+
+        let text = normal["text"] as! String
+        let request = try XCTUnwrap(judgeRequest(bundle: bundle, text: text, context: [SaidBefore(mine: false, text: "안녕, 뭐해?")]))
+        XCTAssertFalse(request.system.isEmpty)
+        XCTAssertFalse(request.grammar.isEmpty)
+        XCTAssertTrue(request.user.contains("안녕, 뭐해?"))
+        XCTAssertGreaterThan(request.maxTokens, 0)
+        XCTAssertGreaterThanOrEqual(request.count, 1)
+
+        let judged = try judgeRead(bundle: bundle, text: text, answer: normal["answer"] as! String, tokens: tokens(normal))
+        XCTAssertFalse(judged.blocked)
+        XCTAssertEqual(judged.category, "none")
+        let labels = try XCTUnwrap(judged.labelsJson)
+        let chat = try Chat(bundle: bundle)
+        XCTAssertGreaterThan(chat.startMargin(), 1)
+        XCTAssertEqual(try chat.say(who: .me, text: text, at: 1.0, labelsJson: labels), 0)
+        let plans = try chat.plans(now: 1.5)
+        try me.playBlended(performance: plans.me, blend: 0)
+        try other.playBlended(performance: plans.other, blend: 0)
+        let start = chat.lines()[0].start
+        me.seek(seconds: start + 0.5)
+        other.seek(seconds: start + 0.5)
+        XCTAssertTrue(isNotOnlyBackground(frameOf(me)) && isNotOnlyBackground(frameOf(other)))
+
+        // held back: blocked, nothing to say with; unreadable: left to the word rules
+        let blocked = try judgeRead(bundle: bundle, text: held["text"] as! String, answer: held["answer"] as! String, tokens: tokens(held))
+        XCTAssertTrue(blocked.blocked)
+        XCTAssertNotEqual(blocked.category, "none")
+        XCTAssertGreaterThan(blocked.severity, 0)
+        XCTAssertNil(blocked.labelsJson)
+        let rule = try judgeRead(bundle: bundle, text: unreadable["text"] as! String, answer: unreadable["answer"] as! String, tokens: nil)
+        XCTAssertFalse(rule.blocked)
+        XCTAssertNil(rule.labelsJson)
+
+        // a probability of +inf is no sureness `say` would take: the word rules act the message
+        var odd = try XCTUnwrap(tokens(normal))
+        odd[0] = JudgeToken(piece: odd[0].piece, logprob: Double.infinity)
+        XCTAssertNil(try judgeRead(bundle: bundle, text: text, answer: normal["answer"] as! String, tokens: odd).labelsJson)
+
+        // out of bounds is refused, and the error does not repeat what was given
+        let secret = "비밀스러운말"
+        do {
+            _ = try judgeRead(bundle: bundle, text: secret, answer: String(repeating: secret, count: 1000), tokens: nil)
+            XCTFail("an answer too long was read")
+        } catch MobileError.Refused(let message) {
+            XCTAssertFalse(message.contains(secret))
+        }
+        do {
+            _ = try judgeRequest(bundle: bundle, text: String(repeating: "가", count: 2001), context: [])
+            XCTFail("a text too long was asked")
+        } catch MobileError.Refused {
+        }
+    }
+
     /// What a message costs on the phone: `say` and `plans` after each message of a sample chat, sent one by one.
     func testWhatAMessageCosts() throws {
         let file = try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureDir("planner/chats/sample-heaven-said.json"))) as! [String: Any]
