@@ -115,7 +115,8 @@ pub fn seed_of(text: &str) -> u64 {
     u32::from_be_bytes([d[0], d[1], d[2], d[3]]) as u64
 }
 
-fn sha1(data: &[u8]) -> [u8; 20] {
+/// SHA-1 of the bytes (hashlib.sha1(data).digest()).
+pub fn sha1(data: &[u8]) -> [u8; 20] {
     let mut h: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
     let mut msg = data.to_vec();
     msg.push(0x80);

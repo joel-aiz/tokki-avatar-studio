@@ -4,7 +4,8 @@ Every item is taken from its rig (catalog_rig.item_rig), the static ones too: on
 The palette's colors are not baked: a path keeps its color id, painted as the engine assembles a combination.
 
 Also the references the engine is tested against (engine/fixtures): the Python assembly of the test combinations
-(assemble: what rig_package.build does, from these files) and the poses the reference renderer draws.
+(assemble: what rig_package.build does, from these files) and the poses the reference renderer draws; and, last,
+sources.json: what all of it was made from, so that references older than a rule are found (source_hashes).
 
 usage: .venv/bin/python pipeline/engine_bundle.py                    (the test bundle and references: engine/fixtures/out)
        .venv/bin/python pipeline/engine_bundle.py --all              (every item: build/engine_bundle)
@@ -1401,6 +1402,51 @@ def write_fixtures(catalog, out):
     planner_fixtures(out)
 
 
+# what else the references are made by, besides the modules imported and the files read while they are written: the
+# reference pictures' renderer and the prototype engine it draws with (engine/scripts/fixtures.sh runs it afterwards)
+SOURCES_BESIDE = ("engine/fixtures/render_reference.js", "catalog/rig_engine.js", "engine/scripts/fixtures.sh")
+# (what is read but is no source: made by the pipeline itself, or not of the checkout)
+SOURCES_NOT = ("build", ".venv", "node_modules", "__pycache__", ".git")
+_reads = None  # the files opened for reading since note_reads(), or None when none are noted
+
+
+def note_reads():
+    """From here on every file opened for reading is noted (an audit hook: it stays for the life of the process, and
+    notes nothing until this is called)."""
+    import os
+    import sys
+    global _reads
+    if _reads is None:
+        def hook(event, args):
+            if event == "open" and _reads is not None and isinstance(args[0], (str, bytes, os.PathLike)):
+                if not any(c in str(args[1] or "r") for c in "wax+"):
+                    _reads.add(os.fsdecode(args[0]))
+        sys.addaudithook(hook)
+    _reads = set()
+
+
+def source_hashes(out, root=ROOT):
+    """{path in the checkout: sha1} of what the references in `out` were made from: every module imported from the
+    checkout, every file of it read since note_reads() (the catalog, the recipes, the sample chats, the stored
+    dialogues), and SOURCES_BESIDE. engine/core/tests/sources.rs hashes the same files again: references older than
+    one of them fail there, naming it."""
+    import sys
+    root, out = Path(root).resolve(), Path(out).resolve()
+    paths = {Path(m.__file__) for m in list(sys.modules.values()) if getattr(m, "__file__", None)}
+    paths |= {Path(p) for p in _reads or ()} | {root / p for p in SOURCES_BESIDE}
+    hashes = {}
+    for path in paths:
+        path = path if path.is_absolute() else Path.cwd() / path
+        try:
+            rel = path.resolve().relative_to(root)
+        except ValueError:
+            continue
+        if out in path.resolve().parents or any(part in SOURCES_NOT for part in rel.parts) or not path.is_file():
+            continue
+        hashes[rel.as_posix()] = hashlib.sha1(path.read_bytes()).hexdigest()
+    return dict(sorted(hashes.items()))
+
+
 def bundle_size(out):
     """(files, bytes, bytes gzipped file by file) of a bundle: what an app holds and what it downloads."""
     import gzip
@@ -1432,6 +1478,7 @@ def main():
     ap.add_argument("--all", action="store_true", help="the bundle of every item of the catalog, without test references")
     ap.add_argument("--items", nargs="+", metavar="SLOT/ITEM", help="the bundle of these items (and the base) alone")
     args = ap.parse_args()
+    note_reads()
     catalog = Catalog()
     if args.all or args.items:
         known = all_keys(catalog)
@@ -1442,7 +1489,10 @@ def main():
         raise SystemExit(1 if export(catalog, keys, args.out or ROOT / "build" / "engine_bundle") else 0)
     out = args.out or ROOT / "engine" / "fixtures" / "out"
     write_fixtures(catalog, out)
-    print(f"bundle and fixtures -> {out}")
+    # (last: what the references above were made from, for the engine's test that they are not older than it)
+    sources = source_hashes(out)
+    _write(Path(out) / "sources.json", {"command": "engine/scripts/fixtures.sh", "files": sources})
+    print(f"bundle and fixtures -> {out} (from {len(sources)} sources)")
 
 
 if __name__ == "__main__":

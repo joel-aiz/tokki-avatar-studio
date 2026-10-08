@@ -557,3 +557,24 @@ def test_a_chat_file_holds_the_chat_and_the_plans_the_actor_makes_again(planner)
                                                    acting.perform({**acting.chat_script(chat, "other"), "until": until}))
             assert file["plans"]["me"]["duration"] == file["plans"]["other"]["duration"] == until
         assert json.loads(json.dumps(again)) == file["plans"]["other" if not solo else "me"]
+
+
+def test_the_references_name_what_they_were_made_from(tmp_path):
+    import hashlib
+    import acting  # noqa: F401 (a module imported from the checkout is a source)
+    root = engine_bundle.ROOT
+    engine_bundle.note_reads()
+    (root / "catalog" / "chat_samples.json").read_text(encoding="utf-8")
+    (tmp_path / "written.json").write_text("{}")  # (written, not read; and read again from where the references go)
+    (tmp_path / "written.json").read_text()
+    made = root / "build" / "sources_test.txt"   # (read, but made by the pipeline: no source)
+    made.parent.mkdir(exist_ok=True)
+    made.write_text("x")
+    try:
+        made.read_text()
+        hashes = engine_bundle.source_hashes(tmp_path)
+    finally:
+        made.unlink()
+    for name in ("pipeline/acting.py", "pipeline/engine_bundle.py", "catalog/chat_samples.json", *engine_bundle.SOURCES_BESIDE):
+        assert hashes[name] == hashlib.sha1((root / name).read_bytes()).hexdigest(), name
+    assert list(hashes) == sorted(hashes) and not any(name.startswith(("build/", ".venv/")) or "written" in name for name in hashes)
