@@ -41,14 +41,14 @@ class ChatSession(bundle: AvatarBundle, val atOnce: Boolean, seed: ULong) : Auto
     fun send(mine: Boolean, text: String): Planned {
         val t = System.nanoTime()
         val number = chat.say(if (mine) Who.ME else Who.OTHER, text, now, null)
-        messages += Message(number, mine, text)
+        add(number, mine, text)  // from here the message is in the chat, even if planning fails
         return replan(t)
     }
 
     /** Adds a whole sample as a script (no times: each line follows the one before) and plans from 0. */
     fun script(sample: List<Pair<Boolean, String>>): Planned {
         val t = System.nanoTime()
-        for ((mine, text) in sample) messages += Message(chat.say(if (mine) Who.ME else Who.OTHER, text, null, null), mine, text)
+        for ((mine, text) in sample) add(chat.say(if (mine) Who.ME else Who.OTHER, text, null, null), mine, text)
         return replan(t)
     }
 
@@ -62,6 +62,7 @@ class ChatSession(bundle: AvatarBundle, val atOnce: Boolean, seed: ULong) : Auto
             throw e
         }
         lines = window
+        shownLine = null  // the window changed: look the line up again
         lastPlansAt = now
         return Planned(plans, (System.nanoTime() - from) / 1e6)
     }
@@ -71,21 +72,37 @@ class ChatSession(bundle: AvatarBundle, val atOnce: Boolean, seed: ULong) : Auto
         lastPlansAt = now
     }
 
-    /** The line being said now and the part of it said so far (the whole text when the chat acts a message at once). */
+    /**
+     * The line being said now and the part of it said so far (the whole text when the chat acts a message at once), from the
+     * engine's own line (its text has tags in square brackets removed, and the characters said count that text). The lookup
+     * and the string are made again only when the line or the characters said change.
+     */
     fun bubble(): String {
-        val said = chat.said(now) ?: return ""
-        if (said.chars.toInt() < 0) return ""
-        val message = messages.firstOrNull { it.number == said.line } ?: return ""
-        val text = message.text
-        val shown = if (atOnce) text else text.substring(0, text.offsetByCodePoints(0, minOf(said.chars.toInt(), text.codePointCount(0, text.length))))
-        return (if (message.mine) "나: " else "상대: ") + shown
+        val said = chat.said(now)
+        if (said == null || said.chars.toInt() < 0) { shownLine = null; return "" }
+        if (said.line == shownLine && said.chars == shownChars) return shownBubble
+        val line = lines.firstOrNull { it.number == said.line }
+        shownLine = said.line
+        shownChars = said.chars
+        shownBubble = if (line == null) "" else {
+            val text = line.text
+            val shown = if (atOnce) text else text.substring(0, text.offsetByCodePoints(0, minOf(said.chars.toInt(), text.codePointCount(0, text.length))))
+            (if (line.mine) "나: " else "상대: ") + shown
+        }
+        return shownBubble
     }
 
-    /** The last few messages that have started by now. */
-    fun recent(count: Int): String {
-        val started = lines.filter { it.start <= now }.map { it.number }.toSet()
-        return messages.filter { it.number in started }.takeLast(count)
-            .joinToString("\n") { (if (it.mine) "나: " else "상대: ") + it.text }
+    private var shownLine: ULong? = null
+    private var shownChars = 0u
+    private var shownBubble = ""
+
+    /** The app's own last few messages, as they were sent (made again only when a message is added). */
+    var recent = ""
+        private set
+
+    private fun add(number: ULong, mine: Boolean, text: String) {
+        messages += Message(number, mine, text)
+        recent = messages.takeLast(4).joinToString("\n") { (if (it.mine) "나: " else "상대: ") + it.text }
     }
 
     override fun close() = chat.close()

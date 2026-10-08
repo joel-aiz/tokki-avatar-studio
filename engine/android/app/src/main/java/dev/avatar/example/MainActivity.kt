@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -24,6 +25,7 @@ import java.nio.ByteBuffer
 import org.json.JSONArray
 import uniffi.avatar_ffi.AvatarBundle
 import uniffi.avatar_ffi.AvatarEngine
+import uniffi.avatar_ffi.MobileException
 import uniffi.avatar_ffi.Performance
 
 private const val W = 545
@@ -97,7 +99,8 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private var planMs = 0.0
     private var frameMs = 0.0
     private var faulted = false  // a frame failed: no drawing until the next successful new chat
-    private var starting = true  // the spinner reports its first item at start (see onCreate)
+    private var chosen = -1  // the sample chosen in the spinner (index in `samples`), -1 for none
+    private var meanMs = 0.0  // the mean drawing time of the last second, for the status line
     private var autodemo = false
     private val handler = Handler(Looper.getMainLooper())
 
@@ -135,7 +138,8 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         val spinner = Spinner(this)
         val sendOther = Button(this).apply { text = "상대로 보내기" }
         val sendMe = Button(this).apply { text = "나로 보내기" }
-        allAtOnce = CheckBox(this).apply { text = "한꺼번에"; isChecked = true }
+        val again = Button(this).apply { text = "다시" }
+        allAtOnce = CheckBox(this).apply { text = "한꺼번에 표시"; isChecked = true }
 
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -156,6 +160,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(spinner, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(again, LinearLayout.LayoutParams(-2, -2))
                 addView(allAtOnce, LinearLayout.LayoutParams(-2, -2))
             })
             addView(statusView)
@@ -176,27 +181,38 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             me = Actor(AvatarEngine(loaded, ME_LOOK), meView)
             val missing = (other!!.engine.missing() + me!!.engine.missing()).distinct()
             Log.i("avatar", "loaded, missing: $missing")
-            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, samples.map { it.first })
+            // the first entry is empty ("샘플"): the app starts on an empty chat, not on a sample
+            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("샘플") + samples.map { it.first })
             spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) {
-                    // the spinner reports its first item at start: that is the first sample, or in autodemo an empty chat
-                    val first = starting
-                    starting = false
-                    newChat(if (first && autodemo) null else samples[position].second)
-                    if (first && autodemo) runAutodemo()
+                    if (position == 0) return  // (also what the spinner reports at start)
+                    chosen = position - 1
+                    newChat(samples[chosen].second)
                 }
                 override fun onNothingSelected(p: AdapterView<*>?) {}
             }
-            allAtOnce.setOnCheckedChangeListener { _, _ -> newChat(null) }
+            allAtOnce.setOnCheckedChangeListener { _, _ ->
+                chosen = -1
+                spinner.setSelection(0)  // an empty chat: the spinner says no sample
+                newChat(null)
+            }
+            again.setOnClickListener { if (chosen >= 0) newChat(samples[chosen].second) }
+            newChat(null)  // (in autodemo this is the chat the messages are sent to)
+            if (autodemo) runAutodemo()
         } catch (e: Throwable) {
             fail("불러오기 실패", e)
         }
 
         sendOther.setOnClickListener { send(false) }
         sendMe.setOnClickListener { send(true) }
+        // the keyboard's send key only closes the keyboard (it does not say who sends), as on iOS
         input.setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_SEND) { send(true); true } else false
+            if (action == EditorInfo.IME_ACTION_SEND) { hideKeyboard(); true } else false
         }
+    }
+
+    private fun hideKeyboard() {
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
     }
 
     /** Starts a new chat (clock back to 0, same avatars), empty or with a sample said as a script. */
@@ -248,33 +264,44 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     }
 
     /** Sends the typed text as one of the two. Empty text does nothing; the text is only trimmed. */
-    private fun send(mine: Boolean) = sendText(mine, input.text.toString().trim(), fromField = true)
+    private fun send(mine: Boolean) {
+        sendText(mine, input.text.toString().trim(), fromField = true)
+        hideKeyboard()  // (with adjustResize the avatars stay shrunk while it is up)
+    }
 
     private fun sendText(mine: Boolean, text: String, fromField: Boolean) {
         val s = session ?: return
         val a = other ?: return
         val b = me ?: return
         if (text.isEmpty()) return
+        val before = s.messages.size
         try {
             val planned = s.send(mine, text)
             take(a, b, planned, blended = true)
             planMs = planned.ms
             errorView.text = ""
             if (fromField) input.setText("")
-            Log.i("avatar", "plan %.1f ms (%s, %d characters, message %d)".format(planned.ms, if (mine) "me" else "other", text.length, s.messages.size))
+            Log.i("avatar", "plan %.1f ms (%s, %d characters, line %d)".format(planned.ms, if (mine) "me" else "other", text.length, s.messages.last().number.toLong()))
         } catch (e: Throwable) {
-            fail("보내지 못함", e)  // the engine's own message, never the typed text; nothing else changes
+            // the engine's own message, never the typed text. `Refused`: nothing was taken, the text stays in the field to be
+            // changed. Any other error after the message is in the chat: the text is in the chat too, so the field is cleared
+            // (a second send would say it twice).
+            fail(if (e is MobileException.Refused) "보내지 못함" else "보냈지만 계획하지 못함", e)
+            if (fromField && e !is MobileException.Refused && s.messages.size > before) input.setText("")
         }
     }
 
-    /** Autodemo (`--ez autodemo true`): the first sample's lines as typed messages 2 s apart, 35 s wait, `autodemo done`. */
+    /**
+     * Autodemo (`--ez autodemo true`): the first sample's lines as typed messages, the first at 0 s and the rest 2 s apart;
+     * `autodemo done` 35 s after the last message.
+     */
     private fun runAutodemo() {
         val lines = samples.firstOrNull()?.second ?: return
         Log.i("avatar", "autodemo: ${lines.size} messages")
         lines.forEachIndexed { i, (mine, text) ->
-            handler.postDelayed({ sendText(mine, text, fromField = false) }, 2000L * (i + 1))
+            handler.postDelayed({ sendText(mine, text, fromField = false) }, 2000L * i)
         }
-        handler.postDelayed({ Log.i("avatar", "autodemo done") }, 2000L * lines.size + 35000L)
+        handler.postDelayed({ Log.i("avatar", "autodemo done") }, 2000L * (lines.size - 1) + 35000L)
     }
 
     override fun onResume() {
@@ -324,13 +351,15 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 val took = (System.nanoTime() - t) / 1e6
                 frameMs = took
                 setText(bubbleView, s.bubble())
-                setText(recentView, s.recent(4))
-                setText(statusView, "계획 %.1f ms · 프레임 %.1f ms (두 명)".format(planMs, took))
+                setText(recentView, s.recent)
+                if (meanMs == 0.0) meanMs = took
+                setText(statusView, "계획 %.1f ms · 그리기 %.1f ms (두 명)".format(planMs, meanMs))
                 spent += took
                 frames += 1
                 if (lastLog == 0L) lastLog = frameTimeNanos
                 if (frameTimeNanos - lastLog >= 1_000_000_000L) {  // one line a second: the mean of its frames, for `adb logcat -s avatar`
                     Log.i("avatar", "frame ms %.2f (two avatars, %d frames) at %.1f s".format(spent / frames, frames, s.now))
+                    meanMs = spent / frames
                     spent = 0.0; frames = 0; lastLog = frameTimeNanos
                 }
             }
