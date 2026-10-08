@@ -45,10 +45,33 @@ pub fn py_min(a: f64, b: f64) -> f64 {
     if b < a { b } else { a }
 }
 
+/// `sorted(items, key=...)`, which keeps the order of equals: `before(a, b)` is Python's `key(a) < key(b)`.
+pub fn py_sorted<T>(mut items: Vec<T>, before: impl Fn(&T, &T) -> bool) -> Vec<T> {
+    for i in 1..items.len() {
+        let mut j = i;
+        while j > 0 && before(&items[j], &items[j - 1]) {
+            items.swap(j, j - 1);
+            j -= 1;
+        }
+    }
+    items
+}
+
+/// `min(items, key=...)` over (item, key) pairs: the first of the least.
+pub fn first_least(items: impl Iterator<Item = (usize, f64)>) -> Option<usize> {
+    let mut best: Option<(usize, f64)> = None;
+    for (item, key) in items {
+        if best.is_none_or(|(_, least)| key < least) {
+            best = Some((item, key));
+        }
+    }
+    best.map(|(item, _)| item)
+}
+
 /// `a / b`; Python raises ZeroDivisionError on a zero divisor, here an error.
 pub fn py_div(a: f64, b: f64) -> Result<f64, EngineError> {
     if b == 0.0 {
-        return Err(EngineError::Input(format!("{a} divided by zero")));
+        return Err(EngineError::Input("a number is divided by zero".to_string()));
     }
     Ok(a / b)
 }
@@ -58,7 +81,7 @@ pub fn py_div(a: f64, b: f64) -> Result<f64, EngineError> {
 /// ValueError. On purpose not Python's: "inf", "nan" and a number too large to be finite are refused (Python reads
 /// them and carries on with them), and so are digits of other scripts ("１.５", which Python reads as 1.5).
 pub fn py_float(text: &str) -> Result<f64, EngineError> {
-    let refuse = || EngineError::Input(format!("not a number: {text:?}"));
+    let refuse = || EngineError::Input("a number cannot be read".to_string());
     // (float() cuts the spaces str.strip cuts, but for the separators U+001C to U+001F)
     let number = text.trim_matches(|c: char| crate::text::py_isspace(c) && !('\u{1c}'..='\u{1f}').contains(&c));
     let mut plain = String::with_capacity(number.len());

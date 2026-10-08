@@ -9,11 +9,12 @@
 //! zero) the function returns an error. What a line is judged by is checked first (`LineIn::check`): names the rules
 //! do not know and numbers that are not finite are errors here, where Python would carry on with them.
 use crate::bundle::Ordered;
-use crate::pynum::{py_div, py_float, py_max, py_min, py_sum};
+pub use crate::line::{beats_in, BeatIn, EmotionIn, HiddenIn, LineIn, ReactionIn};
+use crate::line::{check_judgement, given};
+use crate::pynum::{first_least, py_div, py_float, py_max, py_min, py_sorted, py_sum};
 use crate::rules::{Behavior, RecipeGaze, RecipeParts, Rules};
 use crate::text;
 use crate::EngineError;
-use serde::de::Error as _;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -77,219 +78,6 @@ impl<'de> Deserialize<'de> for Mix {
             mix.set(&name, weight);
         }
         Ok(mix)
-    }
-}
-
-/// `sorted(items, key=...)`, which keeps the order of equals: `before(a, b)` is Python's `key(a) < key(b)`.
-pub(crate) fn py_sorted<T>(mut items: Vec<T>, before: impl Fn(&T, &T) -> bool) -> Vec<T> {
-    for i in 1..items.len() {
-        let mut j = i;
-        while j > 0 && before(&items[j], &items[j - 1]) {
-            items.swap(j, j - 1);
-            j -= 1;
-        }
-    }
-    items
-}
-
-/// `min(items, key=...)` over (item, key) pairs: the first of the least.
-fn first_least(items: impl Iterator<Item = (usize, f64)>) -> Option<usize> {
-    let mut best: Option<(usize, f64)> = None;
-    for (item, key) in items {
-        if best.is_none_or(|(_, least)| key < least) {
-            best = Some((item, key));
-        }
-    }
-    best.map(|(item, _)| item)
-}
-
-// ---------------------------------------------------------------- what a line comes with
-/// A line's or a beat's "emotion": an emotion's name or a mix of them (acting.as_mix).
-#[derive(Debug, Clone, PartialEq)]
-pub enum EmotionIn {
-    Name(String),
-    Mix(Mix),
-}
-
-impl<'de> Deserialize<'de> for EmotionIn {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> serde::de::Visitor<'de> for V {
-            type Value = EmotionIn;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("an emotion's name or {emotion: weight}")
-            }
-            fn visit_str<E: serde::de::Error>(self, name: &str) -> Result<EmotionIn, E> {
-                Ok(EmotionIn::Name(name.to_string()))
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<EmotionIn, A::Error> {
-                Mix::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(EmotionIn::Mix)
-            }
-        }
-        d.deserialize_any(V)
-    }
-}
-
-/// A number that, when the key is there, must be one: Python reads a null as given and fails on it later.
-fn number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
-    f64::deserialize(d).map(Some)
-}
-
-/// A classifier's judgement of one sentence (chat_classify.to_line_v2 writes them): the emotion and how strong, a
-/// cue (a CUE_TAGS key or "none"), and from the acting model the face and the act (catalog/recipes.json), how sure it
-/// was of them, and whether the feeling is held in.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BeatIn {
-    pub emotion: Option<EmotionIn>,
-    /// (absent: 0.7)
-    #[serde(default, deserialize_with = "number")]
-    pub intensity: Option<f64>,
-    pub cue: Option<String>,
-    pub face: Option<String>,
-    pub act: Option<String>,
-    pub sure: Option<f64>,
-    pub hold: Option<bool>,
-}
-
-/// A feeling the n-th (0-based) sentence holds back ([속마음:...]).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HiddenIn {
-    pub emotion: String,
-    pub n: i64,
-}
-
-/// How the listener takes a line as it ends.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReactionIn {
-    pub emotion: EmotionIn,
-    /// (absent: 0.7)
-    #[serde(default, deserialize_with = "number")]
-    pub intensity: Option<f64>,
-}
-
-/// A chat's line as the actor reads it: who says it, its text (tags in it), and what it is judged by. A key the
-/// actor's port does not read (a voice, a speaker of a script without "me") is an error.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LineIn {
-    pub who: String,
-    #[serde(default)]
-    pub text: String,
-    pub emotion: Option<EmotionIn>,
-    pub intensity: Option<f64>,
-    /// sentence by sentence; None: a sentence without a judgement keeps the one before
-    #[serde(default, deserialize_with = "beats_in")]
-    pub beats: Option<Vec<Option<BeatIn>>>,
-    pub hidden: Option<HiddenIn>,
-    pub reaction: Option<ReactionIn>,
-    /// s the line arrived at, in a live chat
-    pub at: Option<f64>,
-}
-
-/// A line's beats as they are written (for `#[serde(deserialize_with)]`): Python takes an empty one ({}) for none
-/// (`if beats[k]`), and one with any key for a beat, even if it says nothing. So here: None is no beat, Some is one
-/// that stands in the place of the beat before.
-pub fn beats_in<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<Option<BeatIn>>>, D::Error> {
-    let Some(items) = Option::<Vec<Option<serde_json::Map<String, serde_json::Value>>>>::deserialize(d)? else { return Ok(None) };
-    let mut out = Vec::with_capacity(items.len());
-    for item in items {
-        out.push(match item {
-            Some(beat) if !beat.is_empty() => Some(BeatIn::deserialize(serde_json::Value::Object(beat)).map_err(D::Error::custom)?),
-            _ => None,
-        });
-    }
-    Ok(Some(out))
-}
-
-/// An emotion as Python takes it: none when it is None, "" or {} (`if emotion`).
-fn given(emotion: Option<&EmotionIn>) -> Option<&EmotionIn> {
-    emotion.filter(|e| match e {
-        EmotionIn::Name(name) => !name.is_empty(),
-        EmotionIn::Mix(mix) => !mix.is_empty(),
-    })
-}
-
-fn check_number(what: &str, value: Option<f64>) -> Result<(), EngineError> {
-    match value {
-        Some(v) if !v.is_finite() => Err(input(format!("{what} is not a finite number"))),
-        _ => Ok(()),
-    }
-}
-
-fn check_feeling(rules: &Rules, name: &str) -> Result<(), EngineError> {
-    if rules.labels.get(name).is_some() { Ok(()) } else { Err(EngineError::UnknownFeeling(name.to_string())) }
-}
-
-fn check_emotion(rules: &Rules, what: &str, emotion: Option<&EmotionIn>) -> Result<(), EngineError> {
-    match given(emotion) {
-        None => Ok(()),
-        Some(EmotionIn::Name(name)) => check_feeling(rules, name),
-        Some(EmotionIn::Mix(mix)) => {
-            for (k, (name, weight)) in mix.0.iter().enumerate() {
-                check_feeling(rules, name)?;
-                check_number(&format!("{what}'s weight of {name}"), Some(*weight))?;
-                if mix.0.iter().take(k).any(|(n, _)| n == name) {
-                    return Err(input(format!("{what} names {name} twice")));
-                }
-            }
-            Ok(())
-        }
-    }
-}
-
-/// What parse_line is given must be read without a guess: emotions, faces, acts and cues the rules know, numbers
-/// that are finite. (Python carries on with a name it does not know: an unknown face, cue or hidden emotion is
-/// left out there, an unknown emotion fails later, where its expression is looked up.)
-fn check_judgement(
-    rules: &Rules,
-    emotion: Option<&EmotionIn>,
-    intensity: Option<f64>,
-    beats: Option<&[Option<BeatIn>]>,
-    hidden: Option<&HiddenIn>,
-) -> Result<(), EngineError> {
-    check_emotion(rules, "the line's emotion", emotion)?;
-    check_number("the line's intensity", intensity)?;
-    for (k, beat) in beats.unwrap_or(&[]).iter().enumerate() {
-        let Some(beat) = beat else { continue };
-        let what = format!("beat {k}");
-        check_emotion(rules, &what, beat.emotion.as_ref())?;
-        check_number(&format!("{what}'s intensity"), beat.intensity)?;
-        check_number(&format!("{what}'s sureness"), beat.sure)?;
-        // (a name that is "" is none given, as an emotion's)
-        fn named(name: &Option<String>) -> Option<&str> {
-            name.as_deref().filter(|name| !name.is_empty())
-        }
-        if let Some(cue) = named(&beat.cue).filter(|cue| *cue != "none" && rules.cue_tags.get(cue).is_none()) {
-            return Err(input(format!("{what} has the cue {cue}, which the rules do not know")));
-        }
-        if let Some(face) = named(&beat.face).filter(|face| rules.recipes.faces.get(face).is_none()) {
-            return Err(input(format!("{what} has the face {face}, which the recipes do not have")));
-        }
-        if let Some(act) = named(&beat.act).filter(|act| *act != "none" && rules.recipes.acts.get(act).is_none()) {
-            return Err(input(format!("{what} has the act {act}, which the recipes do not have")));
-        }
-    }
-    match hidden {
-        Some(hidden) => check_feeling(rules, &hidden.emotion),
-        None => Ok(()),
-    }
-}
-
-impl LineIn {
-    /// The line can be acted: every name in it is one the rules know and every number is finite.
-    pub fn check(&self, rules: &Rules) -> Result<(), EngineError> {
-        check_judgement(rules, self.emotion.as_ref(), self.intensity, self.beats.as_deref(), self.hidden.as_ref())?;
-        if let Some(reaction) = &self.reaction {
-            if given(Some(&reaction.emotion)).is_none() {
-                return Err(input("the reaction has no emotion".into()));
-            }
-            check_emotion(rules, "the reaction", Some(&reaction.emotion))?;
-            check_number("the reaction's intensity", reaction.intensity)?;
-        }
-        check_number("the line's time", self.at)
     }
 }
 
@@ -593,16 +381,17 @@ pub fn parse_line(
             pieces.push((std::mem::take(&mut pending), text::unshield(rules, piece)));
         }
     }
-    for (tags, piece) in &pieces {
+    for (k, (tags, piece)) in pieces.iter().enumerate() {
         let spoken = text::strip(piece);
         for tag in tags {
             let words = tag_words(tag);
             let shown: String = tag.iter().collect();
-            let name = words.first().ok_or_else(|| input(format!("the tag [{shown}] has no name")))?;
+            let name = words.first().ok_or_else(|| input(format!("a tag has no name (before piece {} of the line)", k + 1)))?;
             match rules.tag_emotions.get(name) {
                 Some(feeling) => {
                     let level = match words.get(1) {
-                        Some(level) => py_float(level).map_err(|_| input(format!("the tag [{shown}] has a level that is not a number")))?,
+                        Some(level) => py_float(level)
+                            .map_err(|_| input(format!("a tag's number cannot be read (before piece {} of the line)", k + 1)))?,
                         None => 0.75,
                     };
                     forced = Some((Mix::one(feeling), level));
@@ -648,7 +437,7 @@ pub fn parse_line(
         for tag in &pending {
             let shown: String = tag.iter().collect();
             let words = tag_words(tag);
-            let name = words.first().ok_or_else(|| input(format!("the tag [{shown}] has no name")))?;
+            let name = words.first().ok_or_else(|| input("a tag after the last words has no name".to_string()))?;
             if rules.tag_emotions.get(name).is_none() {
                 after.push(shown);
             }

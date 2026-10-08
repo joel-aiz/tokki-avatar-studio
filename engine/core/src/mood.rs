@@ -2,7 +2,8 @@
 //! from sentence to sentence (MOOD_KEEP), worn by a sentence with no feeling of its own instead of a calm face, and
 //! under every feeling in the rhythm of the eyes, the head and the breath. What one hears counts too, as a listener
 //! takes it (LISTEN_AS). Ports of the Python functions named, statement by statement (tests/planner_sentences.rs).
-use crate::feeling::{as_mix, classify, parse_line, plain, py_sorted, EmotionIn, LineIn, Mix, Sentence};
+use crate::feeling::{as_mix, classify, parse_line, plain, EmotionIn, LineIn, Mix, Sentence};
+use crate::pynum::py_sorted;
 use crate::pynum::{py_div, py_max, py_min, py_round, py_sum};
 use crate::rules::Rules;
 use crate::EngineError;

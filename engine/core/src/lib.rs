@@ -11,6 +11,7 @@ mod engine;
 pub mod face;
 pub mod feeling;
 mod geom;
+pub mod line;
 pub mod mood;
 mod pose;
 pub mod performance;
