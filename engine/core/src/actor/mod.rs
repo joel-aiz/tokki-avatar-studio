@@ -233,7 +233,6 @@ impl<'a> Stage<'a> {
         let mut stage = Stage::bare(rules, &script.me, syllable, script.at_once, t, first_no, opening.seed.unwrap_or_else(|| seed_of(first_text)))?;
         stage.toward = script.toward;
         stage.live = opening.live;
-        stage.feeling = opening.feeling;
         stage.heard = opening.heard;
         stage.past_gestures = opening.past_gestures;
         stage.past_marks = opening.past_marks;

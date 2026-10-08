@@ -1101,6 +1101,80 @@ fn a_chat_that_never_rests_is_folded_with_what_waits() {
     assert_eq!(joined.say(Who::Me, "그래.", None, None).unwrap(), number + 1);
 }
 
+/// A chat that never rests, said a syllable a second by `Me`, gladly, up to `until` s of the app's clock: lines of
+/// about a minute, then short ones, each coming while those before it wait their turn. -> the chat.
+fn never_resting(bundle: &Bundle, until: f64) -> Chat {
+    let glad = || Some(Labels { emotion: Some(avatar_engine::feeling::EmotionIn::Name("joy".into())), intensity: Some(0.9), ..Default::default() });
+    let mut chat = Chat::with(bundle, Some(1.0), false, 0).unwrap();
+    let (mut at, mut end) = (1.0, 0.0);
+    while end < until {
+        let text = if end < until - 70.0 { "가나다라마바사 ".repeat(8) } else { "가나다라마 바사".to_string() };
+        chat.say(Who::Me, &text, Some(at), glad()).unwrap();
+        end = chat.lines().last().unwrap().end;
+        at = (at + 1.0).max(end - 280.0);
+    }
+    assert_eq!(chat.origin(), 0.0);
+    chat
+}
+
+/// A message that comes as a chat is folded while it acts is measured against what is left after the fold: the line
+/// being said is cut off there, so the messages that wait are fewer seconds than before, and the message is taken
+/// where the unfolded chat's backlog would have refused it.
+#[test]
+fn a_message_at_a_forced_fold_waits_for_what_the_fold_leaves() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let mut chat = never_resting(&bundle, chat::FOLD_FORCED_AFTER - 4.0);
+    let starts = chat.lines().last().unwrap().end;
+    assert!(starts < chat::FOLD_FORCED_AFTER + 10.0);
+    // a line of four minutes and one of a minute behind it, both come before the fold's time
+    chat.say(Who::Me, &"가나다라마바사 ".repeat(34), Some(starts - 200.0), None).unwrap();
+    let long = chat.lines().last().unwrap().clone();
+    let behind = chat.say(Who::Other, &"가나다라마바사 ".repeat(8), Some(long.end - 295.0), None).unwrap();
+    let ends = chat.lines().last().unwrap().end;
+    let at = (starts + 5.0).max(chat::FOLD_FORCED_AFTER + 1.0);
+    assert!((long.start - starts).abs() < 1e-9 && long.end > at + 200.0 && long.end - 295.0 <= chat::FOLD_FORCED_AFTER && chat.origin() == 0.0);
+    assert!(ends - at > chat::BACKLOG, "before the fold {} s of lines wait: more than a message may", ends - at);
+    // the message that comes then: the long line is cut off, what waits is the one line behind it
+    let number = chat.say(Who::Me, "그래서 말이야.", Some(at), None).unwrap();
+    assert_eq!((chat.origin(), number), (at, behind + 1));
+    let lines = chat.lines();
+    assert_eq!(lines.iter().map(|line| line.number).collect::<Vec<_>>(), [behind, number]);
+    assert!(lines[0].start < at + 2.0 && lines[1].start >= lines[0].end - 1e-9 && lines[1].start - at < chat::BACKLOG);
+    // ...and one that would still wait too long after the fold is refused as before, the chat left as it was
+    // (a short line is being said at the fold; behind it wait one of four minutes and one of a minute and a half)
+    let mut chat = never_resting(&bundle, chat::FOLD_FORCED_AFTER + 6.0);
+    chat.say(Who::Me, &"가나다라마바사 ".repeat(34), Some(chat::FOLD_FORCED_AFTER - 50.0), None).unwrap();
+    chat.say(Who::Other, &"가나다라마바사 ".repeat(13), Some(chat::FOLD_FORCED_AFTER - 1.0), None).unwrap();
+    let (lines, at) = (chat.lines(), chat::FOLD_FORCED_AFTER + 1.0);
+    assert!(lines.iter().any(|line| line.start <= at && at < line.end && line.end - at < 20.0), "a short line is being said at the fold");
+    let waiting: f64 = lines.iter().filter(|line| line.start > at).map(|line| line.end - line.start).sum();
+    assert!(waiting > chat::BACKLOG + 5.0, "{waiting} s of lines have not begun at the fold");
+    let error = chat.say(Who::Me, "그래서 말이야.", Some(at), None).unwrap_err();
+    assert!(matches!(&error, EngineError::Input(m) if m.contains("still being acted")), "{error}");
+    assert!(chat.origin() == 0.0 && chat.lines() == lines);
+}
+
+/// A fold opens the new window on the rest face, whether the chat was at rest or cut off in the middle of a line:
+/// the next face enters from rest. A line of the feeling that was worn when the chat was folded comes on anew, with
+/// its nod (and its blink), where a line joined to an unfolded chat would only go on.
+#[test]
+fn after_a_forced_fold_a_feeling_comes_on_anew() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let glad = || Some(Labels { emotion: Some(avatar_engine::feeling::EmotionIn::Name("joy".into())), intensity: Some(0.9), ..Default::default() });
+    let mut chat = never_resting(&bundle, chat::FOLD_FORCED_AFTER + 20.0);
+    let at = chat::FOLD_FORCED_AFTER + 5.0;
+    let said = chat.lines().iter().find(|line| line.start <= at && at < line.end).expect("a line is being said").number;
+    // (without a fold the line goes on in the same feeling: no nod of a feeling coming on after the first)
+    let (unfolded, _) = chat.plans_to(None).unwrap();
+    assert!(onset_nods(&unfolded).iter().all(|nod| *nod < 60.0), "{:?}", onset_nods(&unfolded));
+    let number = chat.say(Who::Me, "정말 기뻐.", Some(at), glad()).unwrap();
+    assert!(chat.origin() == at && number > said);
+    let (me, _) = chat.plans(at).unwrap();
+    let first = chat.lines().first().unwrap().clone();
+    let nods = onset_nods(&me);
+    assert!(nods.first().is_some_and(|nod| *nod > at && *nod < first.start), "the first line after the fold ({:.2}) comes on with a nod: {nods:?}", first.start);
+}
+
 // ---------------------------------------------------------------- what a joined line keeps and what it brings
 /// A listener takes a line as it ends (a reaction): its body begins to ease into that mood at the last word. After a
 /// line that ends on a comma, said fast, the plan's rest comes before that ease is done, and the rest's first key
@@ -1449,4 +1523,14 @@ fn how_long_a_message_takes() {
     }
     println!("a chat of 600 lines over {:.0} minutes: its window holds {window} lines at the most, a message takes {:.2} ms at the most", at / 60.0, worst * 1000.0);
     assert!(window < 200 && chat.origin() > 0.0);
+    // the longest message said through (not shown at once): how long it is said for, and for how long after it came
+    // the messages behind it are refused (chat::TEXT_MAX's comment has these figures)
+    for text in ["가.".repeat(1000), "메롱. ".repeat(500)] {
+        assert_eq!(text.chars().count(), chat::TEXT_MAX);
+        let mut chat = Chat::with(&bundle, None, false, 0).unwrap();
+        chat.say(Who::Me, &text, Some(1.0), None).unwrap();
+        let line = chat.lines()[0].clone();
+        let refused = (0..2000).map(|k| 1.0 + k as f64).find(|at| chat.clone().say(Who::Other, "응.", Some(*at), None).is_ok()).unwrap() - 1.0;
+        println!("{:?}... ({} characters) is said for {:.0} s; a message behind it is refused for {refused:.0} s", text.chars().take(8).collect::<String>(), chat::TEXT_MAX, line.end - line.start);
+    }
 }

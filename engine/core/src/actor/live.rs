@@ -62,8 +62,7 @@ pub(crate) struct Opening {
     /// the seed of the eyes' rhythm (else: of the first line's text)
     pub seed: Option<u64>,
     pub live: Option<Live>,
-    /// the last feeling worn and its level, and the feeling last heard, before the stage's first line
-    pub feeling: (Option<String>, f64),
+    /// the feeling last heard before the stage's first line
     pub heard: Option<String>,
     /// gestures and marks (start s, name) of before the stage's 0
     pub past_gestures: Vec<(f64, String)>,

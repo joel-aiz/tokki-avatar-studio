@@ -137,11 +137,10 @@ pub struct ChatLine {
     pub chars: Vec<(u32, f64)>,
 }
 
-/// What one avatar carries over a fold: the feeling it last wore and how strongly (a feeling comes on against it),
+/// What one avatar carries over a fold (not the feeling it last wore: the window after a fold opens on the rest face):
 /// what it last heard (a calm "괜찮아" after sad news), and the gestures and marks of the last while (they rest).
 #[derive(Debug, Clone, Default)]
 struct Side {
-    feeling: (Option<String>, f64),
     heard: Option<String>,
     /// (start s on the app's clock, name)
     gestures: Vec<(f64, String)>,
@@ -239,7 +238,6 @@ impl Chat {
             from: Some((actor::opening_time(rules), first)),
             seed: Some(self.scripted.unwrap_or(own)),
             live: Some(live(rules)),
-            feeling: side.feeling.clone(),
             heard: side.heard.clone(),
             past_gestures: past(&side.gestures),
             past_marks: past(&side.marks),
@@ -318,22 +316,21 @@ impl Chat {
 
     /// The origin moves to `origin` (the app's clock) and the lines that have begun by then are put away, one that
     /// is being said among them (it is cut off there); those still to come are the new window's first. What the
-    /// rules look back at is carried over: the moods, each side's last feeling and what it heard, recent gestures
-    /// and marks.
+    /// rules look back at is carried over: the moods, what each side last heard, recent gestures and marks; not the
+    /// feeling last worn (the window opens on the rest face).
     fn fold(&mut self, origin: f64) -> Result<(), EngineError> {
         let rules = &self.shared.rules;
         let keep = rules.gesture_rest.max(rules.mark_rest);
         let was = self.origin;
         let begun = self.said.iter().rposition(|line| line.start <= origin).map_or(0, |last| last + 1);
-        // (at rest, the face that comes next enters from rest, as after a rest laid between two lines: live.rs)
-        let at_rest = origin >= self.quiet;
+        // (no feeling is carried: the new window opens on the rest face, so the face that comes next enters from rest,
+        // as after a rest laid between two lines (live.rs); also when a line was cut off in the middle)
         let (mooded, sides) = self.laid(self.lines.get(..begun).unwrap_or(&self.lines), |laid| {
             let side = |stage: &Stage, old: &Side| {
                 let recent = |clips: Vec<(f64, String)>| clips.into_iter().filter(|(at, _)| *at <= origin && origin - at <= keep).collect::<Vec<_>>();
                 let gestures = old.gestures.iter().cloned().chain(stage.gestures.iter().map(|g| (g.start + was, g.name.clone()))).collect();
                 let marks = old.marks.iter().cloned().chain(stage.marks.iter().map(|(at, name)| (at + was, name.clone()))).collect();
-                let feeling = if at_rest { (None, 0.0) } else { stage.feeling.clone() };
-                Side { feeling, heard: stage.heard.clone(), gestures: recent(gestures), marks: recent(marks) }
+                Side { heard: stage.heard.clone(), gestures: recent(gestures), marks: recent(marks) }
             };
             Ok((laid.mooded, [side(&laid.me, &self.sides[0]), side(&laid.other, &self.sides[1])]))
         })?;
@@ -374,10 +371,6 @@ impl Chat {
         if at.zip(self.last_at).is_some_and(|(at, last)| at < last) {
             return Err(input("a message arrived before the one before it"));
         }
-        // (messages are acted one after another: one that would wait too long is refused)
-        if at.or(self.last_at).is_some_and(|then| self.ended - then > BACKLOG) {
-            return Err(input(format!("the messages before this one are still being acted {BACKLOG} s after it arrived")));
-        }
         let labels = labels.unwrap_or_default();
         let line = LineIn {
             who: who.name().to_string(), text: text.to_string(), emotion: labels.emotion, intensity: labels.intensity, beats: labels.beats,
@@ -394,6 +387,11 @@ impl Chat {
                 let rules = &self.shared.rules;
                 next.fold(at - (actor::opening_time(rules) - start_margin(rules)).max(0.0))?;
             }
+        }
+        // messages are acted one after another: one that would wait too long is refused (measured after the fold, if
+        // the chat is folded here: a line cut off there is not waited for)
+        if at.or(next.last_at).is_some_and(|then| next.ended - then > BACKLOG) {
+            return Err(input(format!("the messages before this one are still being acted {BACKLOG} s after it arrived")));
         }
         if next.lines.len() >= LINES_MAX {
             return Err(input(format!("a chat holds at most {LINES_MAX} lines between two folds")));
