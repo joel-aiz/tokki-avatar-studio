@@ -8,7 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, '../../fixtures/out');
 const wasm = await import(path.join(here, '../pkg-node/avatar_web.js'));
 const { BundleBuilder, AvatarEngine, Chat } = wasm.default ?? wasm;
-const { ChatSession, Autodemo, COMBOS, REPLAN_EVERY, DEMO_GAP, DEMO_WAIT } = await import(path.join(here, '../session.js'));
+const { ChatSession, Autodemo, PlanError, COMBOS, DEMO_GAP, DEMO_WAIT, isRefused, inputOutcome } = await import(path.join(here, '../session.js'));
 const fail = (m) => { console.error('FAIL: ' + m); process.exit(1); };
 const check = (ok, m) => { if (!ok) fail(m); };
 
@@ -23,12 +23,16 @@ const newEngines = () => Object.fromEntries(keys.map((k) => [k, new AvatarEngine
 const W = 545, H = 763;
 // a frame is not only background when a pixel differs from the corner's
 const notBackground = (e) => { const px = e.frameCopy(); return px.some((v, k) => k > 3 && v !== px[k % 4]); };
+let drawMs = 0, drawn = 0; // the time of seek + render of both avatars, only printed
 const draw = (engines, t) => {
+  const t0 = performance.now();
   for (const k of keys) {
     engines[k].seek(t);
     engines[k].render(W, H);
     check(engines[k].frameLen() === W * H * 4, `${k} t=${t}: frame length ${engines[k].frameLen()}`);
   }
+  drawMs += performance.now() - t0;
+  drawn++;
 };
 
 // 1. the bare API, as the page calls it: three messages with rising times, plans swapped blended into two engines
@@ -135,9 +139,16 @@ const draw = (engines, t) => {
 
   // a text over 2,000 characters: an error, nothing changes, the chat goes on
   const n = session.messages.length, plansBefore = planLogs();
-  let message = null;
-  try { session.say(true, '가'.repeat(2001)); } catch (e) { message = String(e.message ?? e); }
+  let message = null, refused = null;
+  try { session.say(true, '가'.repeat(2001)); } catch (e) { message = String(e.message ?? e); refused = e; }
   check(message !== null, 'a text of 2,001 characters did not throw');
+  // the kind decides what the page does with the text: refused keeps it and shows why; an engine failure keeps it and says so;
+  // a message taken whose plans failed does not keep it
+  check(refused.name === 'Refused' && isRefused(refused), `the refused text threw an error named ${refused.name}`);
+  check(inputOutcome(refused).keepText && inputOutcome(refused).text === message, 'a refused text is not kept as it is');
+  const failure = Object.assign(new Error('the plan is broken'), { name: 'EngineError' });
+  check(!isRefused(failure) && inputOutcome(failure).keepText && inputOutcome(failure).text.startsWith('엔진 오류'), 'an engine error is not told as one');
+  check(!inputOutcome(new PlanError(refused)).keepText, 'a message taken but not planned keeps its text');
   check(!message.includes('가'.repeat(20)), 'the error repeats the typed text');
   check(session.messages.length === n && planLogs() === plansBefore, 'a refused message changed the session');
   check(session.say(false, '응 잘 지냈지. 너는?') > 0 && session.messages.length === n + 1, 'the chat does not go on after an error');
@@ -152,6 +163,36 @@ const draw = (engines, t) => {
     const b = session.bubble();
     if (b) check(!/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(b.text), 'the bubble text is cut inside a code point');
   }
+
+  // a text with a tag: the bubble shows the engine's line (cut by the engine's count), the list shows the text as typed
+  const typed = '[공지] 내일 모임 있어';
+  session.newChat(false);
+  session.say(false, typed);
+  const engineText = JSON.parse(session.chat.linesJson())[0].text;
+  check(engineText !== typed && engineText.includes('내일 모임 있어') && !engineText.includes('[공지]'), `the engine's line is "${engineText}"`);
+  check(session.recent()[0].text === typed, 'the message list does not show the text as typed');
+  let longest = '', cuts = 0;
+  for (let i = 0; i < 100; i++) {
+    tick(0.1);
+    const b = session.bubble();
+    if (b) {
+      check(engineText.startsWith(b.text) && !b.text.includes('['), `the bubble shows "${b.text}", not a cut of "${engineText}"`);
+      cuts += b.text.length < [...engineText].length ? 1 : 0;
+      if (b.text.length > longest.length) longest = b.text;
+    }
+  }
+  check(longest === engineText && cuts > 0, `the bubble reached "${longest}" with ${cuts} cut frames`);
+  session.newChat(true);
+  session.say(false, typed);
+  for (let i = 0; i < 100 && !session.bubble(); i++) tick(0.1);
+  check(session.bubble().text === engineText, 'with the text all at once the bubble is not the engine\'s whole line');
+  // the line is looked up once while it is said, not on every frame
+  let lookups = 0;
+  const linesJson = session.chat.linesJson;
+  session.chat.linesJson = () => { lookups++; return linesJson.call(session.chat); };
+  for (let i = 0; i < 5; i++) session.bubble();
+  session.chat.linesJson = linesJson;
+  check(lookups === 0, `${lookups} lookups of the lines for a line already being said`);
   session.newChat(true);
 
   // a sample starts a new chat (clock back to 0), the old chat and the handles are freed
@@ -162,10 +203,18 @@ const draw = (engines, t) => {
   check(spy.freed.chat === chatsFreed + 1, 'the old chat was not freed');
   for (let i = 0; i < 60; i++) tick(0.1);
   for (const k of keys) check(notBackground(engines[k]), `sample ${k}: the frame is only the background`);
+  // the same sample again (the replay button): a new chat from 0, the old one freed, the plans taken again
+  const plansMade = spy.made.plans;
+  for (let i = 0; i < 20; i++) tick(0.1);
+  session.playSample(samples[0]);
+  check(session.now === 0 && session.messages.length === samples[0].lines.length && spy.freed.chat === chatsFreed + 2, 'the replay did not start a new chat');
+  check(spy.made.plans === plansMade + 1, 'the replay did not plan once');
+  for (let i = 0; i < 30; i++) tick(0.1);
+  for (const k of keys) check(notBackground(engines[k]), `replay ${k}: the frame is only the background`);
   let sampleThrew = false;
   try { session.playSample({ lines: [{ who: 'me', text: '가'.repeat(2001) }] }); } catch { sampleThrew = true; }
   check(sampleThrew && session.messages.length === samples[0].lines.length, 'a refused sample changed the open chat');
-  check(spy.freed.chat === chatsFreed + 2, 'a refused sample did not free the chat it began, or freed the open one');
+  check(spy.freed.chat === chatsFreed + 3, 'a refused sample did not free the chat it began, or freed the open one');
 
   // the 30 s re-plan: none before 30 s, one at 30 s, again 30 s after
   session.newChat(true);
@@ -325,4 +374,5 @@ const draw = (engines, t) => {
   check(st.freed.perf === st.made.perf && st.freed.plans === st.made.plans && st.freed.chat === st.made.chat, `at the end: made ${JSON.stringify(st.made)}, freed ${JSON.stringify(st.freed)}`);
   console.log(`failure paths ok: made ${JSON.stringify(st.made)}, all freed once`);
 }
+console.log(`frame time: ${(drawMs / drawn).toFixed(1)} ms mean for seek + render of both avatars (${drawn} frames, ${W}x${H}; printed, never checked)`);
 console.log('ok');

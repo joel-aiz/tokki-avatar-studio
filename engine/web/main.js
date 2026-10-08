@@ -1,7 +1,7 @@
 // engine/web/main.js: two avatars act a chat. A typed message is planned in the browser (wasm) and acted by both; a sample
 // starts a new chat with its lines. The chat's clock is the page's (frame steps, clamped); the logic is in session.js.
 import init, { BundleBuilder, AvatarEngine, Chat } from './pkg/avatar_web.js';
-import { ChatSession, Autodemo, COMBOS } from './session.js';
+import { ChatSession, Autodemo, COMBOS, inputOutcome } from './session.js';
 
 const $ = (id) => document.getElementById(id);
 const log = (line) => console.log('[avatar] ' + line);
@@ -107,10 +107,11 @@ const send = (mine) => {
     if (session.say(mine, $('text').value) === null) return; // empty text: nothing happens
     $('text').value = '';
     clearError();
-    log(`message sent (${mine ? 'me' : 'other'}), plan ${session.planMs.toFixed(1)} ms`);
+    // the session logged the plan line of this message (with the number the chat gave it)
   } catch (e) {
-    if (e.stood) $('text').value = ''; // the chat took the message: sending it again would double it
-    showMessage(e);
+    const outcome = inputOutcome(e);
+    if (!outcome.keepText) $('text').value = ''; // the chat took the message: sending it again would double it
+    showMessage(outcome.text);
   }
 };
 
@@ -123,13 +124,15 @@ const startChat = (start, sample) => {
     return true;
   } catch (e) {
     if (e.stood) shownSample = sample; // the new chat is open although its first plans failed
-    showMessage(e);
+    showMessage(inputOutcome(e).text);
     return false;
   } finally {
     $('sample').value = shownSample;
     $('atOnce').checked = session.atOnce;
+    $('again').disabled = shownSample === ''; // nothing to play again when no sample is chosen
   }
 };
+const openSample = (v) => startChat(() => { if (v === '') session.newChat(); else session.playSample(samples[+v]); }, v);
 let shownSample = ''; // the sample of the open chat ('' none)
 
 try {
@@ -151,10 +154,8 @@ try {
     o.textContent = s.title;
     $('sample').appendChild(o);
   });
-  $('sample').addEventListener('change', () => {
-    const v = $('sample').value;
-    startChat(() => { if (v === '') session.newChat(); else session.playSample(samples[+v]); }, v);
-  });
+  $('sample').addEventListener('change', () => openSample($('sample').value));
+  $('again').addEventListener('click', () => openSample(shownSample)); // the chosen sample again, as a new chat
   $('atOnce').addEventListener('change', () => {
     startChat(() => session.newChat($('atOnce').checked), '');
   });
@@ -163,7 +164,7 @@ try {
 
   session.newChat(true); // an empty chat: the avatars breathe and blink while they wait
   if (new URLSearchParams(location.search).get('autodemo') === '1') demo = new Autodemo(session, samples[0].lines, log);
-  for (const id of ['text', 'sendOther', 'sendMe', 'sample', 'atOnce']) $(id).disabled = false;
+  for (const id of ['text', 'sendOther', 'sendMe', 'sample', 'atOnce']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
   log('ready');
   requestAnimationFrame(loop);
 } catch (e) {

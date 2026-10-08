@@ -24,6 +24,16 @@ export class PlanError extends Error {
   }
 }
 
+// What an error of a typed message means for the page. The engine tells the kind in the error's name: "Refused" (what was
+// typed was not taken: show why, keep the text), "EngineError" (the engine failed: say so, keep the text). A PlanError
+// (the message was taken, its plans failed) clears the text: sending it again would double the message.
+export const isRefused = (e) => !!e && e.name === 'Refused' || (e instanceof PlanError && isRefused(e.cause));
+export const inputOutcome = (e) => {
+  const message = String(e && e.message ? e.message : e);
+  if (e instanceof PlanError) return { keepText: false, text: message };
+  return { keepText: true, text: isRefused(e) ? message : `엔진 오류: ${message}` };
+};
+
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
 export class ChatSession {
@@ -32,6 +42,7 @@ export class ChatSession {
   constructor({ makeChat, engines, log = () => {}, onError = () => {}, perfNow = () => performance.now() }) {
     this.makeChat = makeChat;
     this.onError = onError;
+    this.said = null; // the line being said, kept while it is
     this.current = null; // {me, other}: the Performance handles of the plans now playing
     this.engines = engines;
     this.log = log;
@@ -153,13 +164,21 @@ export class ChatSession {
     return this.planMs;
   }
 
-  // the line being said now: {mine, text} (the text cut at the characters said, by code points), or null
+  // the line being said now: {mine, text} or null. The text is the engine's line (tags and the like removed), cut at the
+  // characters said by code points. The engine's lines are read when the line being said changes, not on every frame.
   bubble() {
     if (!this.chat) return null;
     const number = this.chat.saidLine(this.now);
-    const m = number >= 0 ? this.messages.find((x) => x.number === number) : null;
-    if (!m) return null;
-    return { mine: m.mine, text: this.atOnce ? m.text : [...m.text].slice(0, this.chat.saidChars(this.now)).join('') };
+    if (number < 0) return null;
+    if (this.said === null || this.said.number !== number || this.said.chat !== this.chat) {
+      let line = null;
+      try { line = JSON.parse(this.chat.linesJson()).find((l) => l.number === number) ?? null; } catch { /* the text as typed below */ }
+      const m = line ? null : this.messages.find((x) => x.number === number);
+      if (!line && !m) return null;
+      this.said = { chat: this.chat, number, mine: line ? line.mine : m.mine, chars: [...(line ? line.text : m.text)] };
+    }
+    const s = this.said;
+    return { mine: s.mine, text: this.atOnce ? s.chars.join('') : s.chars.slice(0, this.chat.saidChars(this.now)).join('') };
   }
 
   recent() {
