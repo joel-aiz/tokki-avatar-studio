@@ -449,8 +449,9 @@ fn curve(name: &str, keys: &[[f64; 2]]) -> Result<(), String> {
     if keys.is_empty() {
         return Err(format!("rules.{name} has no keys"));
     }
-    if keys.windows(2).any(|w| w[0][0] > w[1][0]) {
-        return Err(format!("rules.{name} has its times out of order"));
+    // (strictly rising: the curves are interpolated by dividing by the time between two keys)
+    if keys.windows(2).any(|w| w[0][0] >= w[1][0]) {
+        return Err(format!("rules.{name} has its times out of order or twice the same"));
     }
     Ok(())
 }
@@ -508,6 +509,10 @@ impl Rules {
             at_least(name, v, 0.0)?;
         }
         above_zero("ALIVE_PERIOD", self.alive_period[0])?;
+        // (ladder divides by the width of the span)
+        if self.ladder_span[0] >= self.ladder_span[1] {
+            return Err("rules.LADDER_SPAN must have its low below its high".into());
+        }
         for (name, r) in [("ALIVE_PERIOD", &self.alive_period), ("ASYM", &self.asym), ("LADDER_SPAN", &self.ladder_span),
                           ("MOOD_FACE", &self.mood_face)] {
             low_high(name, r)?;
