@@ -362,6 +362,10 @@ pub struct Rules {
     #[serde(rename = "TAKE")] pub take: Vec<[f64; 2]>,
     #[serde(rename = "RASPBERRY_TIMES")] pub raspberry_times: RaspberryTimes,
     // ---- characters and texts
+    /// the 19 initials, the 21 vowels and the 28 finals (none first) of a Hangul syllable, in Unicode's order
+    #[serde(rename = "CHOSEONG")] pub choseong: String,
+    #[serde(rename = "VOWELS")] pub vowels: String,
+    #[serde(rename = "JONGSEONG")] pub jongseong: Vec<String>,
     #[serde(rename = "KEPT_DOT")] pub kept_dot: char,
     #[serde(rename = "LAUGH")] pub laugh: String,
     #[serde(rename = "TAGS_ONLY")] pub tags_only: String,
@@ -558,6 +562,20 @@ impl Rules {
             }
             if self.emoji_levels.get(e.level).is_none() {
                 return Err(format!("rules.EMOJI gives {name} the level {}, which EMOJI_LEVELS lacks", e.level));
+            }
+            // (an emoji's face and act that are no emotion of their own are the face's: acting.parse_line)
+            if !self.join.iter().any(|j| j.face == e.face && j.act == "none") {
+                return Err(format!("rules.EMOJI gives {name} the face {}, which JOIN has no emotion for", e.face));
+            }
+        }
+        if self.emoji_levels.get(3).is_none() {
+            return Err("rules.EMOJI_LEVELS has no level 3 (an emoji written three times)".into());
+        }
+        // a Hangul syllable is split by counting: 19 initials x 21 vowels x 28 finals (acting.jamo)
+        for (name, n, want) in [("CHOSEONG", self.choseong.chars().count(), 19), ("VOWELS", self.vowels.chars().count(), 21),
+                                ("JONGSEONG", self.jongseong.len(), 28)] {
+            if n != want {
+                return Err(format!("rules.{name} has {n} letters, not {want}"));
             }
         }
         for j in &self.join {

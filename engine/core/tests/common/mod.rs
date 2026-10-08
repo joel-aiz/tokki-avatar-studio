@@ -35,6 +35,17 @@ pub fn combo(id: &str) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(out_dir().join(format!("combos/{id}.json"))).unwrap()).unwrap()
 }
 
+/// A reference file of the planner (engine/fixtures/out/planner/<name>): Python's answers.
+pub fn planner(name: &str) -> serde_json::Value {
+    let path = out_dir().join("planner").join(name);
+    serde_json::from_slice(&std::fs::read(&path).unwrap_or_else(|_| panic!("no planner/{name}: run engine/scripts/fixtures.sh"))).unwrap()
+}
+
+/// The data every avatar shares, of the fixture bundle (its rules are the planner's).
+pub fn shared() -> std::sync::Arc<avatar_engine::Shared> {
+    avatar_engine::Bundle::from_files(&bundle_files()).unwrap().shared
+}
+
 pub fn poses() -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(out_dir().join("poses.json")).unwrap()).unwrap()
 }

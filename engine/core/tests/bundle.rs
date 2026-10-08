@@ -51,6 +51,7 @@ fn the_rules_are_read_with_their_order_and_shapes() {
     assert_eq!(rules.recipes.faces.get("joy").unwrap().gesture.as_ref().map(|g| g.0.as_str()), Some("hop"));
     assert_eq!(rules.gesture_info.get("wave").map(|g| g.frames), Some(60));
     assert_eq!(rules.raspberry_times.in_, 0.25);
+    assert_eq!((rules.choseong.chars().next(), rules.vowels.chars().last(), rules.jongseong[1].as_str()), (Some('ㄱ'), Some('ㅣ'), "ㄱ"));
 }
 
 #[test]
@@ -80,6 +81,11 @@ fn rules_that_are_missing_or_broken_are_a_format_error() {
     assert!(is_format(rules_edit(&|r| { r["RECIPES"]["faces"]["joy"]["gesture"] = serde_json::json!(["nowhere", 0.9]); })));
     assert!(is_format(rules_edit(&|r| { r["gestureInfo"].as_object_mut().unwrap().remove("wave"); })));
     assert!(is_format(rules_edit(&|r| { r["PAUSE"]["too long"] = 0.1.into(); })));
+    // what a line's text is read with: the letters a Hangul syllable is counted into, an emoji's level and emotion
+    assert!(is_format(rules_edit(&|r| { r["CHOSEONG"] = "ㄱㄴㄷ".into(); })));
+    assert!(is_format(rules_edit(&|r| { r["JONGSEONG"].as_array_mut().unwrap().pop(); })));
+    assert!(is_format(rules_edit(&|r| { r["EMOJI_LEVELS"].as_object_mut().unwrap().remove("3"); })));
+    assert!(is_format(rules_edit(&|r| { r["JOIN"].as_array_mut().unwrap().retain(|j| j[0] != serde_json::json!(["love", "none"])); })));
     let message = match rules_edit(&|r| { r["LEVEL_FULL"] = 0.0.into(); }) {
         Err(EngineError::Format(m)) => m,
         _ => panic!("not a format error"),

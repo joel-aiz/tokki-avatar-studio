@@ -9,11 +9,15 @@ pub mod curves;
 mod draw;
 mod engine;
 pub mod face;
+pub mod feeling;
 mod geom;
+pub mod mood;
 mod pose;
 pub mod performance;
+pub mod pynum;
 pub mod pyrandom;
 pub mod rules;
+pub mod text;
 
 pub use assemble::{assemble, Scene, SceneItem, SceneLayer};
 pub use bundle::*;
@@ -39,4 +43,7 @@ pub enum EngineError {
     Performance(String),
     #[error("acting plan format version {0} (this engine reads {})", performance::PERFORMANCE_FORMAT)]
     UnsupportedPerformance(u32),
+    /// A line the actor cannot read: a tag without a name, a level that is no number, a name the rules do not know.
+    #[error("acting input: {0}")]
+    Input(String),
 }
