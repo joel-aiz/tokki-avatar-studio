@@ -662,6 +662,331 @@ def fixture_combos(catalog):
     return combos
 
 
+# ---------------------------------------------------------------- the planner (acting.perform and what it is made of)
+# What the Rust planner is compared with: the actor's steps (the random numbers, parse_line, the mouths, the moods and
+# the budgets of a line) and, for some hundreds of chats, the plans of both avatars. Every dict whose order matters is a
+# list of pairs [[key, value], ...]; numbers are Python's own, unrounded.
+PLANNER_SEED = 20261008  # (the corpus is picked with it)
+DIALOGUES = ROOT / "training" / "data" / "dialogues"
+SAMPLES_SET, CORPUS_SET = 32, 300
+RANDOM_SEEDS = (0, 1, 2, 3, 7, 42, 100, 255, 65535, 1000003, 2 ** 31 - 1, 2 ** 31, 2 ** 32 - 2, 2 ** 32 - 1, 2 ** 32,
+                2 ** 32 + 1, 2 ** 40 + 5, 2 ** 53 + 1, 2 ** 63, 2 ** 64 - 1)
+RANDOM_TEXTS = ("안녕", "0:me:안녕하세요", "1:other:응 잘 지냈지. 너는?", "와 진짜 오랜만이야! 잘 지냈어?", "hello", "ㅋㅋㅋㅋ", "",
+                "😀", "나도 잘 지냈어. 반가워!", "아… 나 네 생일 까먹었어. 미안해.", "[윙크]", "헐 대박. 나 합격했어!", "こんにちは",
+                "2:me:고마워", "3:other:미안해", "오늘 뭐 해?", "메롱~", "괜찮아.", "밥 먹었어?", "a" * 100)
+RANDOM_RANGES = ((0.0, 1.0), (-1.0, 1.0), (0.5, 2.5), (-0.3, 0.3), (10.0, 20.0), (0.0, 0.0), (3.0, -2.0), (0.1, 0.35))
+MOUTH_RATES = (None, 0.11, 0.2)  # (None: acting.SYLLABLE)
+MOUTH_STARTS = (0.0, 0.7, 2.35)
+MOUTH_TEXTS = 300
+# texts the planner must read right (the sentence splitter and the tags); the longest is 2,000 characters
+BOUNDARY_TEXTS = ("", "   ", "[웃음]", "[기쁨][슬픔]", "😀", "😂😂😂", "https://example.com/a?b=1&c=2 여기 봐", "kim@example.com 로 보내줘",
+                  "3.14 보다 크고 2.5배야", "Mr. Kim is here.", "Mr. Kim is here. He said hi.", "음...", "음… 글쎄", "아~ 좋다~ 진짜~", "안녕！뭐해？",
+                  "안녕。잘 가．", "가나다라마바사아자차" * 200, "[기쁨", "[기쁨 좋아","[기쁨:0.8]좋아", "[슬픔 0.5]싫어", "[슬픔 0.5]싫어. 정말.", "[윙크]", "비밀이야. [윙크]",
+                  "[속마음:걱정]괜찮아", "괜찮아. [속마음:걱정]", "[도리도리] 아니야", "[시선:아래] 음…", "ㅋㅋㅋ 웃겨 하하하 ㅎㅎ", "ㅁㅂㅍ 밥 봄 팜",
+                  "I am fine. How are you? Wow!", "Hello, world 123 and 4.5.", "こんにちは。元気ですか？はい！", "1 2 3 4 5", "메롱~ 놀리지마",
+                  "\n\n줄바꿈\n있는 글\n")
+RULE_SAMPLE_TAGS = ("끄덕", "도리도리", "갸웃", "시선:아래", "시선:위", "시선:옆", "시선:왼쪽", "시선:오른쪽", "윙크")
+
+
+def _mix(d):
+    """A dict that keeps its order as [[key, value], ...]."""
+    return [[k, v] for k, v in d.items()]
+
+
+def _sentence_json(s):
+    return {"text": s.text, "end": s.end, "emotion": _mix(s.emotion), "intensity": s.intensity, "tags": list(s.tags),
+            "tagged": bool(s.tagged), "plain": bool(s.plain), "face": s.face, "act": s.act, "sure": s.sure,
+            "hold": bool(s.hold), "cap": s.cap}
+
+
+def _parse_input(line):
+    """What parse_line is given, from a chat line (its keys), as the file says it."""
+    return {k: line[k] for k in ("emotion", "intensity", "beats", "hidden") if line.get(k) is not None}
+
+
+def _dialogue_label(message):
+    """The model's label of a stored message, as chat_classify.to_line_v2 reads it: its beats numbered from 1."""
+    return {"beats": [{"n": n, **b} for n, b in enumerate(message["beats"], 1)], "hidden": message.get("hidden"),
+            "reaction": message.get("reaction"), "rlv": message.get("rlv", 0)}
+
+
+def _convertible(dialogue):
+    """The lines (who, text, beats, hidden, reaction) of a stored dialogue, or why it is skipped: an unknown feeling,
+    cue, level, reaction, more beats than sentences, beats of a number that is not a sentence's."""
+    import acting
+    import chat_classify as cc
+    first, lines = dialogue["messages"][0]["who"], []
+    for m in dialogue["messages"]:
+        sentences = acting.sentences_of(m["text"])
+        if not m["beats"] or len(m["beats"]) > max(1, len(sentences)):
+            return None, "more beats than sentences" if m["beats"] else "no beats"
+        for b in m["beats"]:
+            if b.get("feel") not in cc.FEELS:
+                return None, "unknown feeling"
+            if b.get("lv") not in cc.V2_LEVELS:
+                return None, "unknown level"
+            if b.get("cue", "none") != "none" and b["cue"] not in acting.CUE_TAGS:
+                return None, "unknown cue"
+        hidden = m.get("hidden") or {}
+        if hidden.get("feel", "none") != "none" and (hidden["feel"] not in cc.FEELS or not 1 <= hidden.get("n", 0) <= len(m["beats"])):
+            return None, "unknown hidden feeling"
+        line = cc.to_line_v2({"who": "other" if m["who"] == first else "me", "text": m["text"]}, _dialogue_label(m))
+        lines.append(line)
+    return lines, None
+
+
+def corpus_chats(count=CORPUS_SET):
+    """([{"id", "chat"}] of `count` dialogues of training/data/dialogues picked with PLANNER_SEED, spread over the files
+    (one of each file in turn), {why: how many skipped}): the messages' labels as the lines' fields, the first speaker
+    "other"."""
+    import random
+    rng = random.Random(PLANNER_SEED)
+    skipped, per_file = {}, []
+    for path in sorted(DIALOGUES.glob("*.jsonl")):
+        ok = []
+        for text in path.read_text(encoding="utf-8").splitlines():
+            if not text.strip():
+                continue
+            d = json.loads(text)
+            lines, why = _convertible(d)
+            if lines is None:
+                skipped[why] = skipped.get(why, 0) + 1
+            else:
+                ok.append({"id": d["id"], "chat": {"lines": lines, "at_once": False}})
+        rng.shuffle(ok)
+        per_file.append(ok)
+    picked = []
+    while len(picked) < count and any(per_file):
+        for ok in per_file:
+            if ok and len(picked) < count:
+                picked.append(ok.pop())
+    return picked, skipped
+
+
+def _rules_chats():
+    """The chats that go through one rule of the actor each (the rules are listed here, not found in the data)."""
+    import acting
+    chats = []
+
+    def add(name, *lines, **chat):
+        chats.append({"id": f"rule-{name}", "chat": {"lines": list(lines), "at_once": False, **chat}})
+
+    say = lambda who, text, **kw: {"who": who, "text": text, **kw}  # noqa: E731
+    for tag, gesture in sorted(acting.GESTURE_TAGS.items()):
+        add(f"gesture-{gesture}-{tag}", say("other", f"[{tag}] 안녕! 오랜만이야."), say("me", "응 그래. 반가워."))
+    for tag in RULE_SAMPLE_TAGS:
+        add(f"tag-{tag.replace(':', '-')}", say("me", f"음 [{tag}] 그렇구나."), say("other", "응, 그렇지."))
+    for mark in sorted(acting.MARK_CLIPS):
+        feel = next(f for f, m in acting.MARKS.items() if m == mark)
+        add(f"mark-{mark}", say("other", "그런 일이 있었어.", emotion=feel, intensity=1.0), say("me", "그렇구나.", emotion=feel, intensity=0.8))
+    for feel in acting.LABELS:
+        add(f"emotion-{feel}", say("other", "오늘 있었던 일이야.", emotion=feel, intensity=1.0),
+            say("me", "그래서 어떻게 됐어?", emotion=feel, intensity=0.5), say("other", "그냥 그랬어.", emotion=feel, intensity=0.2))
+    chats.append({"id": "rule-effects", "chat": {"lines": [{k: v for k, v in m.items() if k in ("who", "text", "emotion", "intensity")}
+                                                         for m in EFFECTS_CHAT["messages"]], "at_once": False}})
+    add("question-yes", say("other", "밥 먹었어?"), say("me", "응 먹었어."), say("other", "뭐 먹었어?"), say("me", "김치찌개."))
+    add("question-no", say("me", "숙제 다 했어?"), say("other", "아니 아직."), say("me", "빨리 해!"))
+    add("laugh", say("other", "ㅋㅋㅋㅋ 진짜 웃겨"), say("me", "하하하 맞아 ㅎㅎ"), say("other", "푸하하하"))
+    add("tongue", say("other", "메롱~ 약 오르지?"), say("me", "치, 메에롱!"))
+    add("wink", say("other", "비밀이야. [윙크]"), say("me", "알겠어 [윙크] 말 안 할게."))
+    add("emphasis", say("other", "너무 좋아. 진짜 되게 좋아!"), say("me", "완전 엄청 기뻐!"))
+    add("hidden-after-fine", say("other", "괜찮아. [속마음:걱정]"), say("me", "정말 괜찮아?"), say("other", "[속마음:슬픔]괜찮다니까."))
+    add("emoji-only", say("other", "😂"), say("me", "❤️❤️"), say("other", "😭😭😭"), say("me", "👍"))
+    add("thanks-sorry", say("other", "고마워! 진짜 고맙다."), say("me", "아니야, 미안해 내가 늦었어."), say("other", "죄송합니다 사과할게요."))
+    add("reaction", say("other", "나 시험 떨어졌어.", reaction={"emotion": "worry", "intensity": 0.7}),
+        say("me", "ㅋㅋ 헐 웃겨", reaction={"emotion": "laugh", "intensity": 1.0}))
+    add("rate", say("other", "천천히 말하는 중이야. 정말로."), say("me", "빠르게 대답할게!"), rate=3.0)
+    return chats
+
+
+def _edge_chats():
+    say = lambda who, text: {"who": who, "text": text}  # noqa: E731
+    return [{"id": f"edge-{name}", "chat": {"lines": lines, "at_once": False}} for name, lines in (
+        ("one-line", [say("me", "안녕!")]),
+        ("one-line-other", [say("other", "안녕!")]),
+        ("same-speaker", [say("me", "안녕!"), say("me", "있잖아."), say("me", "나 할 말 있어."), say("other", "응?")]),
+        ("long-message", [say("other", "그래서 말이야. " * 60), say("me", "응응."), say("me", "헐 길다 " * 80 + "!")]),
+        ("empty-message", [say("me", "안녕!"), say("other", ""), say("me", "   "), say("other", "[웃음]"), say("me", "응?")]),
+        ("emoji-only", [say("me", "😀"), say("other", "😂😂"), say("me", "🥺")]),
+        ("tags-only", [say("other", "[윙크]"), say("me", "[기쁨:0.8]"), say("other", "[손흔들기]")]),
+        ("symbols", [say("other", "..."), say("me", "???"), say("other", "!!!"), say("me", "~~~")]),
+        ("mixed-languages", [say("other", "Hello! How are you?"), say("me", "こんにちは。元気です。"), say("other", "I'm 괜찮아 3.5 😀")]))]
+
+
+def planner_chat_sets(corpus=CORPUS_SET):
+    """{set: [{"id", "chat"}]} of the chats the planner is compared on (no plans made): samples (the 16 sample chats x
+    shown at once or as said, 32), rules, corpus (`corpus` stored dialogues), edges and solo (the samples with every line
+    said by "me", 32). A chat is {"lines": [{who, text, emotion?, intensity?, beats?, hidden?, reaction?}],
+    "at_once": bool, "rate"?}."""
+    samples, solo = [], []
+    for sample in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"]:
+        lines = [{k: v for k, v in m.items() if k in ("who", "text", "emotion", "intensity")} for m in sample["messages"]]
+        for once in (False, True):
+            tag = "once" if once else "said"
+            samples.append({"id": f"sample-{sample['id']}-{tag}", "chat": {"lines": lines, "at_once": once}})
+            solo.append({"id": f"solo-{sample['id']}-{tag}",
+                         "chat": {"lines": [{**l, "who": "me"} for l in lines], "at_once": once}})
+    sets = {"samples": samples, "rules": _rules_chats(), "corpus": corpus_chats(corpus)[0], "edges": _edge_chats(), "solo": solo}
+    ids = [c["id"] for chats in sets.values() for c in chats]
+    assert len(ids) == len(set(ids)), "chat ids repeat"
+    return sets
+
+
+def plan_chat(chat, solo=False):
+    """{"me": plan, "other": plan} of a chat as acting.chat_motions plans it (both avatars, the shorter planned again to
+    the longer's length with "until"), without building motions; a solo chat: {"me": plan} of perform(chat_script)."""
+    import acting
+    if solo:
+        return {"me": performance_json(acting.perform(acting.chat_script(chat, "me")))}
+    perfs = {who: acting.perform(acting.chat_script(chat, who)) for who in acting.CHAT_SIDES}
+    until = max(p.duration for p in perfs.values())
+    return {who: performance_json(p if p.duration == until else acting.perform({**acting.chat_script(chat, who), "until": until}))
+            for who, p in perfs.items()}
+
+
+def random_cases():
+    """random.json: [{"seed" | "text" + "seed" (sha1 of the text), "random": [200 random()], "choice": [200
+    choice((-1, 1))], "uniform": [[a, b, uniform(a, b)] x 200], "mixed": [300 draws one after another: ["random", v],
+    ["choice", v] or ["uniform", a, b, v]]}], each list from a new random.Random(seed)."""
+    import random
+
+    def case(seed):
+        r = random.Random(seed)
+        out = {"random": [r.random() for _ in range(200)]}
+        r = random.Random(seed)
+        out["choice"] = [r.choice((-1, 1)) for _ in range(200)]
+        r = random.Random(seed)
+        out["uniform"] = [[a, b, r.uniform(a, b)] for a, b in (RANDOM_RANGES[i % len(RANDOM_RANGES)] for i in range(200))]
+        r, mixed = random.Random(seed), []
+        for i in range(300):
+            kind = i % 3
+            if kind == 0:
+                mixed.append(["random", r.random()])
+            elif kind == 1:
+                mixed.append(["choice", r.choice((-1, 1))])
+            else:
+                a, b = RANDOM_RANGES[(i // 3) % len(RANDOM_RANGES)]
+                mixed.append(["uniform", a, b, r.uniform(a, b)])
+        return {**out, "mixed": mixed}
+    cases = [{"seed": s, **case(s)} for s in RANDOM_SEEDS]
+    for text in RANDOM_TEXTS:
+        seed = int(hashlib.sha1(text.encode()).hexdigest()[:8], 16)
+        cases.append({"text": text, "seed": seed, **case(seed)})
+    return cases
+
+
+def sentence_cases(chats):
+    """sentences.json: [{"text", "emotion"?, "intensity"?, "beats"?, "hidden"?, "sentences": [{text, end, emotion: [[name,
+    weight]], intensity, tags, tagged, plain, face, act, sure, hold, cap}]}]: acting.parse_line of every line of the
+    chats (with the judgement it carries, and bare) and of the boundary texts. The inputs are as given to parse_line."""
+    import acting
+    seen, out = set(), []
+
+    def add(text, given):
+        key = json.dumps([text, given], sort_keys=True, ensure_ascii=False)
+        if key not in seen:
+            seen.add(key)
+            out.append({"text": text, **given, "sentences": [_sentence_json(s) for s in acting.parse_line(text, **given)]})
+    for text in BOUNDARY_TEXTS:
+        add(text, {})
+    for chat in chats:
+        for line in chat["lines"]:
+            add(line["text"], {})
+            if _parse_input(line):
+                add(line["text"], _parse_input(line))
+    return out
+
+
+def mouth_cases(sentence_entries):
+    """mouths.json: [{"text", "t0", "rate", "syllables": [[t0, t1, mouth pose, lips shut at start, lips shut at end]],
+    "stop", "beats": [[start, end, peak time, mouth pose, lips shut at start, at end]]}]: acting.syllable_mouths(text, t0,
+    rate) and acting.mouth_beats of it; a mouth pose is [[channel, value], ...]. The texts are spoken sentences of the
+    chats (laughs, English, numbers among them), each at SYLLABLE and two other rates."""
+    import acting
+    import random
+    pool = sorted({s["text"] for e in sentence_entries for s in e["sentences"] if s["text"]})
+    must = [t for t in pool if any(w in t for w in ("ㅋㅋ", "하하", "ㅎㅎ", "푸하")) or t.isascii() or any(c.isdigit() for c in t)]
+    rest = [t for t in pool if t not in set(must)]
+    random.Random(PLANNER_SEED).shuffle(rest)
+    texts = (must[:MOUTH_TEXTS // 3] + rest)[:MOUTH_TEXTS]
+    out = []
+    for k, text in enumerate(texts):
+        for j, rate in enumerate(MOUTH_RATES):
+            rate = acting.SYLLABLE if rate is None else rate
+            t0 = MOUTH_STARTS[(k + j) % len(MOUTH_STARTS)]
+            sylls, stop = acting.syllable_mouths(text, t0, rate)
+            out.append({"text": text, "t0": t0, "rate": rate,
+                        "syllables": [[a, b, _mix(pose), ss, se] for a, b, pose, ss, se in sylls], "stop": stop,
+                        "beats": [[a, b, peak, _mix(pose), ss, se] for a, b, peak, pose, ss, se in acting.mouth_beats(sylls)]})
+    return out
+
+
+def line_cases(chat):
+    """One lines.json entry: {"lines": the chat's lines, "atOnce": the chat's flag, "syllable": the pace (seconds a
+    syllable), "moods": per line [{"mood": [[feeling, level]], "moods": [[who, [[feeling, level]]]], "asked"}] of
+    acting.with_moods(lines, who_of), "budget": per line {"in": the sentences after the mood is worn (and, if the chat is
+    shown at once, after at_once), "passing": [[sentence index, [mix pairs, intensity]]] of acting.budget, "out": the
+    sentences it changed}, "at_once": per line {"in": the sentences after the mood, "unders": [[mix pairs, intensity] |
+    null], "out": the sentences kept, "outUnders"} of acting.at_once (made whatever the flag)}. The sentences are
+    as in sentences.json (with "cap")."""
+    import acting
+    syllable = 1 / chat["rate"] if chat.get("rate") else acting.SYLLABLE
+    lines = chat["lines"]
+    with_mood = acting.with_moods(lines, lambda l: l.get("who"))
+    entry = {"lines": lines, "atOnce": bool(chat.get("at_once")), "syllable": syllable, "moods": [], "budget": [], "at_once": []}
+    unders_json = lambda us: [None if u is None else [_mix(u[0]), u[1]] for u in us]  # noqa: E731
+    for line in with_mood:
+        entry["moods"].append({"mood": _mix(line["mood"]), "moods": [[w, _mix(m)] for w, m in line["moods"].items()],
+                               "asked": line["asked"]})
+        sentences = acting.parse_line(line.get("text", ""), line.get("emotion"), line.get("intensity"), line.get("beats"))
+        felt, unders = dict(line.get("mood") or {}), []
+        for s in sentences:  # (as perform wears the mood)
+            worn = acting.mood_worn(felt)
+            if s.plain and worn:
+                s.emotion, s.intensity = worn
+            unders.append(None if s.plain else worn)
+            felt = acting.felt_step(felt, s)
+        before = [_sentence_json(s) for s in sentences]
+        kept, kept_unders = acting.at_once(copy.deepcopy(sentences), list(unders), syllable)
+        entry["at_once"].append({"in": before, "unders": unders_json(unders), "out": [_sentence_json(s) for s in kept],
+                                 "outUnders": unders_json(kept_unders)})
+        fed = kept if entry["atOnce"] else sentences
+        fed = copy.deepcopy(fed)
+        budget_in = [_sentence_json(s) for s in fed]
+        passing = acting.budget(fed, syllable)
+        entry["budget"].append({"in": budget_in, "passing": [[k, [_mix(mix), level]] for k, (mix, level) in passing.items()],
+                                "out": [_sentence_json(s) for s in fed]})
+    return entry
+
+
+def planner_fixtures(out, corpus=CORPUS_SET):
+    """The references of the Rust planner, written to out/planner: random.json, sentences.json, mouths.json,
+    lines.json (the shapes are in random_cases, sentence_cases, mouth_cases, line_cases), chat_samples.json (the sample
+    chats' lines for the example apps) and chats/<id>.json ({"chat", "plans": {"me", "other"}}, a solo chat's only
+    "me") with chats/index.json ({set: [id]}). Returns {why: how many} of the dialogues left out of the corpus."""
+    import time
+    out = Path(out) / "planner"
+    start = time.time()
+    sets = planner_chat_sets(corpus)
+    skipped = corpus_chats(corpus)[1]
+    chats = [c["chat"] for group in sets.values() for c in group]
+    _write(out / "random.json", random_cases())
+    sentences = sentence_cases(chats)
+    _write(out / "sentences.json", sentences)
+    _write(out / "mouths.json", mouth_cases(sentences))
+    _write(out / "lines.json", [line_cases(c) for c in chats])
+    samples = json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"]
+    _write(out / "chat_samples.json", [{"id": s["id"], "title": s.get("title") or s["id"],
+                                        "lines": [{"who": m["who"], "text": m["text"]} for m in s["messages"]]} for s in samples])
+    for name, group in sets.items():
+        for c in group:
+            _write(out / "chats" / f"{c['id']}.json", {"chat": c["chat"], "plans": plan_chat(c["chat"], solo=name == "solo")})
+    _write(out / "chats" / "index.json", {name: [c["id"] for c in group] for name, group in sets.items()})
+    print(f"planner: {sum(len(g) for g in sets.values())} chats, {len(sentences)} sentence cases, "
+          f"{sum(skipped.values())} dialogues skipped {skipped}, {time.time() - start:.0f}s")
+    return skipped
+
+
 def write_fixtures(catalog, out):
     """The bundle of the test combinations' items and, per combination, the Python assembly (out/combos)."""
     out = Path(out)
@@ -678,6 +1003,7 @@ def write_fixtures(catalog, out):
     _write(out / "tables.json", rig_package.channel_tables())  # (the prototype, catalog/rig_engine.js, draws with these)
     _write(out / "face_cases.json", face_cases())
     acting_fixtures(out, catalog)
+    planner_fixtures(out)
 
 
 def bundle_size(out):

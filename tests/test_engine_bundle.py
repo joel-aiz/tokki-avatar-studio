@@ -305,3 +305,80 @@ def test_the_rules_keep_the_order_and_the_shapes():
     assert "GESTURE_BONE" in rules["_notData"] and "GESTURE_BONE" not in rules
     assert json.loads(json.dumps(rules)) == rules
     assert engine_bundle.shared_data()["rules"] == rules
+
+
+def test_the_planner_chat_sets_have_the_sizes_the_rust_port_is_compared_on():
+    sets = engine_bundle.planner_chat_sets()
+    assert len(sets["samples"]) == 32 and len(sets["solo"]) == 32 and len(sets["corpus"]) == 300
+    assert len(sets["rules"]) >= 5 and len(sets["edges"]) >= 5
+    ids = [c["id"] for chats in sets.values() for c in chats]
+    assert len(ids) == len(set(ids))
+    assert all(l["who"] == "me" for c in sets["solo"] for l in c["chat"]["lines"])
+    assert {c["chat"]["at_once"] for c in sets["samples"]} == {True, False}
+    # the corpus' labels were turned into the fields the actor reads, by chat_classify.to_line_v2
+    assert all("beats" in l for c in sets["corpus"] for l in c["chat"]["lines"])
+    assert {c["chat"]["lines"][0]["who"] for c in sets["corpus"]} == {"other"}
+
+
+@pytest.fixture(scope="module")
+def planner(tmp_path_factory):
+    out = tmp_path_factory.mktemp("planner")
+    engine_bundle.planner_fixtures(out, corpus=5)
+    return out / "planner"
+
+
+def test_the_planner_fixtures_are_written_with_their_shapes(planner):
+    import acting
+    index = json.loads((planner / "chats" / "index.json").read_text())
+    assert set(index) == {"samples", "rules", "corpus", "edges", "solo"} and len(index["corpus"]) == 5
+    assert len(index["samples"]) == 32 and len(index["solo"]) == 32
+    for ids in index.values():
+        assert all((planner / "chats" / f"{i}.json").exists() for i in ids)
+    rnd = json.loads((planner / "random.json").read_text())
+    assert len(rnd) == 40 and all(len(e["random"]) == 200 and len(e["choice"]) == 200 and len(e["uniform"]) == 200
+                                  and len(e["mixed"]) == 300 for e in rnd)
+    first = rnd[0]
+    assert first["random"][0] == __import__("random").Random(first["seed"]).random()
+    texts = [e for e in rnd if "text" in e]
+    assert len(texts) == 20 and texts[0]["seed"] == int(__import__("hashlib").sha1(texts[0]["text"].encode()).hexdigest()[:8], 16)
+    sentences = json.loads((planner / "sentences.json").read_text())
+    inputs = {e["text"] for e in sentences}
+    for edge in ("", "   ", "[기쁨:0.8]좋아", "[슬픔 0.5]싫어", "[윙크]", "[속마음:걱정]괜찮아", "[기쁨", "Mr. Kim is here.", "😀"):
+        assert edge in inputs, edge
+    assert any(len(e["text"]) >= 2000 for e in sentences) and any("beats" in e for e in sentences)
+    one = next(e for e in sentences if e["text"] == "[기쁨:0.8]좋아")
+    s = one["sentences"][0]
+    assert set(s) == {"text", "end", "emotion", "intensity", "tags", "tagged", "plain", "face", "act", "sure", "hold", "cap"}
+    assert s["emotion"] == [["joy", 1.0]] and s["tagged"] is True
+    mouths = json.loads((planner / "mouths.json").read_text())
+    assert len(mouths) >= 300 and {e["rate"] for e in mouths} >= {acting.SYLLABLE}
+    assert len({e["rate"] for e in mouths}) == 3
+    m = mouths[0]
+    syl, stop = acting.syllable_mouths(m["text"], m["t0"], m["rate"])
+    assert m["stop"] == stop and len(m["syllables"]) == len(syl)
+    assert m["beats"] == [[a, b, p, list(map(list, pose.items())), ss, se]
+                          for a, b, p, pose, ss, se in acting.mouth_beats(syl)]
+    lines = json.loads((planner / "lines.json").read_text())
+    assert len(lines) == 5 + 32 + 32 + len(index["rules"]) + len(index["edges"]) and all(
+        len(e["moods"]) == len(e["budget"]) == len(e["at_once"]) == len(e["lines"]) for e in lines)
+    samples = json.loads((planner / "chat_samples.json").read_text())
+    assert len(samples) == 16 and samples[0].keys() == {"id", "title", "lines"} and samples[0]["lines"][0].keys() == {"who", "text"}
+
+
+def test_a_chat_file_holds_the_chat_and_the_plans_the_actor_makes_again(planner):
+    import acting
+    index = json.loads((planner / "chats" / "index.json").read_text())
+    for set_name, solo in (("samples", False), ("solo", True), ("corpus", False), ("edges", False)):
+        file = json.loads((planner / "chats" / f"{index[set_name][0]}.json").read_text())
+        chat = file["chat"]
+        if solo:
+            assert set(file["plans"]) == {"me"}
+            again = engine_bundle.performance_json(acting.perform(acting.chat_script(chat, "me")))
+        else:
+            assert set(file["plans"]) == {"me", "other"}
+            perfs = {w: acting.perform(acting.chat_script(chat, w)) for w in acting.CHAT_SIDES}
+            until = max(p.duration for p in perfs.values())
+            again = engine_bundle.performance_json(perfs["other"] if perfs["other"].duration == until else
+                                                   acting.perform({**acting.chat_script(chat, "other"), "until": until}))
+            assert file["plans"]["me"]["duration"] == file["plans"]["other"]["duration"] == until
+        assert json.loads(json.dumps(again)) == file["plans"]["other" if not solo else "me"]
