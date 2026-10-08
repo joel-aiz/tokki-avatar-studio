@@ -2,7 +2,6 @@ use crate::assemble::{assemble, Scene};
 use crate::bundle::{Bundle, Shared};
 use crate::body::{self, Breath};
 use crate::controls::{channels_of, controls, mix, Controls};
-use crate::face::rest_opacity;
 use crate::performance::Performance;
 use crate::pose::{clean_fore, clean_leg, ease, Pose};
 use crate::EngineError;
@@ -52,7 +51,7 @@ impl Playing {
             return own;
         }
         let k = if k > 0.0 { k } else { 0.0 }; // (a moment before the swap shows the old plan; NaN too)
-        let rest = |part: &str| rest_opacity(&shared.face, part) as f32;
+        let rest = |part: &str| shared.rest_opacity(part);
         mix(&swap.old.controls_at(shared, motion_type, added, now), &own, k, &rest)
     }
 

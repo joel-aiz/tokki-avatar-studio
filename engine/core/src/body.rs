@@ -210,11 +210,8 @@ fn moves_between(shared: &Shared, perf: &Performance, breath: &Breath, t: f64, m
         return Ok(first);
     }
     let next = moves_at(shared, perf, breath, k + 1, motion_type, true)?;
-    let held = &shared.held;
-    let rest = |part: &str| {
-        let is = |h: &Option<String>| h.as_deref() == Some(part);
-        if part == held.r || part == held.lr || is(&held.l) || is(&held.all) { 100.0 } else { 0.0 }
-    };
+    // (of the parts the clips show, only what the hands hold is drawn when no clip speaks of it)
+    let rest = |part: &str| if shared.held.holds(part) { 100.0 } else { 0.0 };
     Ok(first.blend(&next, u, &rest))
 }
 

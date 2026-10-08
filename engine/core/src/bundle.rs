@@ -49,6 +49,13 @@ pub struct Held {
     pub all: Option<String>,
 }
 
+impl Held {
+    /// Is this the layer of something the hands hold?
+    pub fn holds(&self, part: &str) -> bool {
+        part == self.r || part == self.lr || self.l.as_deref() == Some(part) || self.all.as_deref() == Some(part)
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ArmFront {
     pub copies: String,
@@ -280,6 +287,15 @@ pub struct Shared {
     pub acting: ActingData,
     /// the acting rules' data the planner runs on
     pub rules: Rules,
+}
+
+impl Shared {
+    /// The opacity a part is drawn at when no control says otherwise: what the hands hold and the parts of the face
+    /// shown at rest whole (100), every other part hidden (0). What a frame that does not speak of a part stands for
+    /// when it is mixed with one that does.
+    pub fn rest_opacity(&self, part: &str) -> f32 {
+        if self.held.holds(part) { 100.0 } else { crate::face::rest_opacity(&self.face, part) as f32 }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

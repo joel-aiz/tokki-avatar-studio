@@ -482,11 +482,11 @@ fn flat(c: &Controls) -> BTreeMap<String, f32> {
     out
 }
 
-/// A control a frame lacks: its rest value.
+/// A control a frame lacks: its rest value (a part of the face shown at rest and what the hands hold are drawn whole).
 fn rest_of(shared: &avatar_engine::Shared, key: &str) -> f32 {
     match key.split(' ').next() {
         Some("bone") => NO_MOVE[key.rsplit(' ').next().unwrap().parse::<usize>().unwrap()],
-        Some("opacity") if shared.face.visible_at_rest.iter().any(|p| p == &key["opacity ".len()..]) => 100.0,
+        Some("opacity") if shared.face.visible_at_rest.iter().any(|p| p == &key["opacity ".len()..]) || shared.held.holds(&key["opacity ".len()..]) => 100.0,
         _ => 0.0,
     }
 }
@@ -589,4 +589,47 @@ fn a_blend_goes_between_the_plans_in_small_steps() {
         }
     }
     println!("{cases} swaps; the plans were up to {far:.3} apart over the first swap and {far_again:.3} over the second");
+}
+
+/// What the hands hold goes while a gesture moves them and is drawn whole when nothing says otherwise. A swap between
+/// a plan in the middle of a wave (the held thing gone) and one without the wave fades it in or out over the blend:
+/// it does not stay gone for the whole blend and then appear in one frame, nor vanish in one frame at the swap. (The
+/// fixture bundle has no held item to draw; the control of its layer is there whatever the avatar wears, and is read.)
+#[test]
+fn what_the_hands_hold_fades_across_a_blend() {
+    let bundle = bundle();
+    let shared = &bundle.shared;
+    let mut chat = Chat::new(&bundle);
+    chat.say(Who::Other, "안녕!", Some(1.0), None).unwrap();
+    let at = chat.lines()[0].end + 2.0;
+    let make = |text: &str| {
+        let mut c = chat.clone();
+        c.say(Who::Me, text, Some(at), None).unwrap();
+        c.plans(at).unwrap().0
+    };
+    let (waving, still) = (make("안녕! 정말 오랜만이야."), make("그래."));
+    let wave = waving.gestures().iter().find(|g| g.name == "wave").expect("the greeting waves");
+    assert!(still.gestures().is_empty());
+    let held = |c: &Controls, part: &str| c.opacity.get(part).copied().unwrap_or(100.0);
+    let alone = |plan: &Arc<Performance>, from: f64| { let mut e = new_engine(&bundle); e.play(Arc::clone(plan)).unwrap(); read(&mut e, from) };
+    // the moment of the wave at which the held thing is gone, and which held thing it is
+    let (m, part) = (0..90).map(|f| wave.start + f as f64 / 30.0)
+        .find_map(|t| { let c = &alone(&waving, t)[1]; [&shared.held.r, &shared.held.lr].into_iter().find(|part| held(c, part) < 1.0).map(|part| (t + 0.1, part.clone())) })
+        .expect("the wave takes what the hand holds away");
+    let (wave_frames, still_frames) = (alone(&waving, m), alone(&still, m));
+    assert!(wave_frames.iter().all(|c| held(c, &part) < 1.0) && still_frames.iter().all(|c| !c.opacity.contains_key(&part)), "one plan has it gone, the other does not speak of it");
+    // from the wave to the plan without: it comes back over the blend
+    let mut engine = new_engine(&bundle);
+    engine.play(Arc::clone(&waving)).unwrap();
+    let got = swap_to(&mut engine, &still, m);
+    let back: Vec<f32> = got.iter().map(|c| held(c, &part)).collect();
+    assert!(back[1] < 1.0 && back[7] > 30.0 && back[7] < 70.0 && back[13] > 99.0 && back.windows(2).all(|w| w[1] - w[0] < 100.0 / 12.0 + 1.0), "coming back: {back:?}");
+    check_blend(shared, &wave_frames, &still_frames, &got, "from the wave");
+    // from the plan without to the wave: it goes over the blend
+    let mut engine = new_engine(&bundle);
+    engine.play(Arc::clone(&still)).unwrap();
+    let got = swap_to(&mut engine, &waving, m);
+    let gone: Vec<f32> = got.iter().map(|c| held(c, &part)).collect();
+    assert!(gone[1] > 99.0 && gone[7] > 30.0 && gone[7] < 70.0 && gone[13] < 1.0 && gone.windows(2).all(|w| w[0] - w[1] < 100.0 / 12.0 + 1.0), "going: {gone:?}");
+    check_blend(shared, &still_frames, &wave_frames, &got, "to the wave");
 }
