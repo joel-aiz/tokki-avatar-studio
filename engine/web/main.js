@@ -1,12 +1,26 @@
-// engine/web/main.js: two avatars act a sample chat. The clock is the page's (performance.now() deltas).
-import init, { BundleBuilder, AvatarEngine, Performance as Plan } from './pkg/avatar_web.js';
+// engine/web/main.js: two avatars act a chat. A typed message is planned in the browser (wasm) and acted by both; a sample
+// starts a new chat with its lines. The chat's clock is the page's (frame steps, clamped); the logic is in session.js.
+import init, { BundleBuilder, AvatarEngine, Chat } from './pkg/avatar_web.js';
+import { ChatSession, Autodemo, COMBOS } from './session.js';
 
 const $ = (id) => document.getElementById(id);
+const log = (line) => console.log('[avatar] ' + line);
 const showError = (e) => {
   const box = $('error');
   box.hidden = false;
   box.textContent = String(e && e.stack ? e.stack : e);
   console.error(e);
+};
+// an error of the input: the engine's own message, never the typed text again
+const showMessage = (e) => {
+  const box = $('error');
+  box.hidden = false;
+  box.textContent = String(e && e.message ? e.message : e);
+  console.warn('[avatar] ' + box.textContent);
+};
+const clearError = () => {
+  $('error').hidden = true;
+  $('error').textContent = '';
 };
 window.addEventListener('error', (ev) => showError(ev.error || ev.message));
 window.addEventListener('unhandledrejection', (ev) => showError(ev.reason));
@@ -22,139 +36,129 @@ const getBytes = async (url) => {
   return new Uint8Array(await r.arrayBuffer());
 };
 
-// state
-let wasm, index, engines, plans, lines, duration = 0, t = 0, playing = false, lastNow = 0, dirty = true;
-const recent = [];
 const views = [
   { key: 'other', canvas: $('other') },
   { key: 'me', canvas: $('me') },
 ];
 for (const v of views) v.ctx = v.canvas.getContext('2d');
 
-const fmt = (s) => s.toFixed(1);
-const setPlaying = (on) => { playing = on; $('toggle').textContent = on ? '멈춤' : '재생'; lastNow = performance.now(); };
+let wasm, session, demo = null, samples = [];
 
-let loadId = 0;
-let shownId = null;
-const loadSample = async (id) => {
-  const mine = ++loadId;
-  setPlaying(false);
-  const next = [];
-  try {
-    const bytes = await Promise.all(views.map((v) => getBytes(`performances/${id}__${v.key}.json`)));
-    if (mine !== loadId) return; // a later choice took over
-    for (const b of bytes) next.push(new Plan(b));
-    const old = plans;
-    const played = [];
-    try {
-      views.forEach((v, i) => { engines[v.key].play(next[i]); played.push(v); });
-    } catch (e) {
-      // the engines stay on the same sample: the ones already moved go back to their old plans
-      if (old) for (const v of played) engines[v.key].play(old[v.key]);
-      throw e;
-    }
-    plans = Object.fromEntries(views.map((v, i) => [v.key, next[i]]));
-    if (old) for (const v of views) old[v.key].free();
-    next.length = 0;
-    lines = JSON.parse(plans.me.linesJson());
-    duration = plans.me.duration;
-    $('time').max = String(duration);
-    t = 0;
-    dirty = true;
-    recent.length = 0;
-    shownId = id;
-    $('error').hidden = true;
-    $('error').textContent = '';
-    setPlaying(true);
-  } catch (e) {
-    if (mine === loadId) {
-      if (shownId !== null) $('sample').value = shownId;
-      showError(e);
-    }
-  } finally {
-    for (const p of next) p.free();
-  }
-};
-
-const frame = () => {
-  if (!plans) return; // nothing loaded (the first load failed): the real error stays on the screen
-  let ms = 0;
+// one frame of both avatars at the chat's clock; returns the ms it took
+const drawFrame = () => {
+  const t0 = performance.now();
   for (const v of views) {
-    const t0 = performance.now();
-    const e = engines[v.key];
-    e.seek(t);
+    const e = session.engines[v.key];
+    e.seek(session.now);
     e.render(v.canvas.width, v.canvas.height);
     // the wasm memory can grow during render: the view is made after it, never kept
     const pixels = new Uint8ClampedArray(wasm.memory.buffer, e.framePtr(), e.frameLen());
     v.ctx.putImageData(new ImageData(pixels, v.canvas.width, v.canvas.height), 0, 0);
-    ms += performance.now() - t0;
   }
-  recent.push(ms);
-  if (recent.length > 30) recent.shift();
-  $('ms').textContent = `계산·그리기 ${(recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1)} ms (두 명)`;
-
-  const i = plans.me.saidLine(t);
-  const b = $('bubble');
-  if (i >= 0 && lines[i]) {
-    // in the me plan `mine` is the avatar itself (the other plan has it the other way round)
-    b.firstChild.textContent = lines[i].mine ? '나' : '상대';
-    b.lastChild.textContent = [...lines[i].text].slice(0, plans.me.saidChars(t)).join('');
-  } else {
-    b.firstChild.textContent = '';
-    b.lastChild.textContent = '';
-  }
-  $('time').value = String(t);
-  $('clock').textContent = `${fmt(t)} / ${fmt(duration)}초`;
+  return performance.now() - t0;
 };
 
+let shownKey = null;
+const showMessages = () => {
+  const recent = session.recent();
+  const key = `${session.chatCount}:${recent.length}:${recent.length ? recent[recent.length - 1].number : ''}`;
+  if (key === shownKey) return;
+  shownKey = key;
+  const list = $('recent');
+  list.replaceChildren(...recent.map((m) => {
+    const li = document.createElement('li');
+    const who = document.createElement('b');
+    who.textContent = m.mine ? '나' : '상대';
+    li.append(who, document.createTextNode(m.text)); // text nodes: what was typed is never read as markup
+    return li;
+  }));
+};
+
+const showFrame = (ms, dt) => {
+  session.frameDone(ms, dt);
+  const b = $('bubble');
+  const said = session.bubble();
+  b.firstChild.textContent = said ? (said.mine ? '나' : '상대') : '';
+  b.lastChild.textContent = said ? said.text : '';
+  showMessages();
+  $('ms').textContent = session.status();
+};
+
+let lastNow = null;
 const loop = (now) => {
   try {
-    if (playing) {
-      t += Math.min(Math.max((now - lastNow) / 1000, 0), 0.1);
-      lastNow = now;
-      if (t >= duration) { t = duration; setPlaying(false); }
-      dirty = true;
-    }
-    if (dirty) { dirty = false; frame(); }
+    const dt = lastNow === null ? 0 : (now - lastNow) / 1000;
+    lastNow = now;
+    session.advance(dt);
+    if (demo) demo.tick();
+    showFrame(drawFrame(), dt);
   } catch (e) {
-    setPlaying(false);
     showError(e);
+    return; // the loop stops: the error stays on the screen
   }
   requestAnimationFrame(loop);
 };
 
+const send = (mine) => {
+  try {
+    if (session.say(mine, $('text').value) === null) return; // empty text: nothing happens
+    $('text').value = '';
+    clearError();
+    log(`message sent (${mine ? 'me' : 'other'}), plan ${session.planMs.toFixed(1)} ms`);
+  } catch (e) {
+    showMessage(e);
+  }
+};
+
+// starts a new chat; when that fails the open chat goes on and the controls show it again
+const startChat = (start) => {
+  try {
+    start();
+    clearError();
+    return true;
+  } catch (e) {
+    showMessage(e);
+    return false;
+  } finally {
+    $('sample').value = shownSample;
+    $('atOnce').checked = session.atOnce;
+  }
+};
+let shownSample = ''; // the sample of the open chat ('' none)
+
 try {
   wasm = await init();
-  index = await getJson('performances/index.json');
+  samples = await getJson('chat_samples.json');
   const manifest = await getJson('bundle/manifest.json');
   const files = ['manifest.json', 'catalog.json', 'shared.json', ...Object.values(manifest.items).map((i) => i.file)];
   const builder = new BundleBuilder();
   const blobs = await Promise.all(files.map((f) => getBytes('bundle/' + f)));
   files.forEach((f, i) => builder.addFile(f, blobs[i]));
   const bundle = builder.build();
-  engines = {};
-  for (const v of views) engines[v.key] = new AvatarEngine(bundle, JSON.stringify(index.combos[v.key]));
+  const engines = {};
+  for (const v of views) engines[v.key] = new AvatarEngine(bundle, JSON.stringify(COMBOS[v.key]));
+  session = new ChatSession({ makeChat: (atOnce, seed) => Chat.with(bundle, undefined, atOnce, seed), engines, log });
 
-  for (const s of index.samples) {
+  samples.forEach((s, i) => {
     const o = document.createElement('option');
-    o.value = s.id;
+    o.value = String(i);
     o.textContent = s.title;
     $('sample').appendChild(o);
-  }
-  $('sample').addEventListener('change', () => loadSample($('sample').value));
-  $('toggle').addEventListener('click', () => {
-    if (!plans) return;
-    if (!playing && t >= duration) t = 0;
-    setPlaying(!playing);
   });
-  $('again').addEventListener('click', () => { if (!plans) return; t = 0; dirty = true; setPlaying(true); });
-  $('time').addEventListener('input', () => {
-    if (!plans) return;
-    setPlaying(false);
-    t = +$('time').value;
-    dirty = true;
+  $('sample').addEventListener('change', () => {
+    const v = $('sample').value;
+    startChat(() => { if (v === '') session.newChat(); else session.playSample(samples[+v]); shownSample = v; });
   });
-  await loadSample(index.samples[0].id);
+  $('atOnce').addEventListener('change', () => {
+    startChat(() => { session.newChat($('atOnce').checked); shownSample = ''; });
+  });
+  $('sendOther').addEventListener('click', () => send(false));
+  $('sendMe').addEventListener('click', () => send(true));
+
+  session.newChat(true); // an empty chat: the avatars breathe and blink while they wait
+  if (new URLSearchParams(location.search).get('autodemo') === '1') demo = new Autodemo(session, samples[0].lines, log);
+  for (const id of ['text', 'sendOther', 'sendMe', 'sample', 'atOnce']) $(id).disabled = false;
+  log('ready');
   requestAnimationFrame(loop);
 } catch (e) {
   showError(e);

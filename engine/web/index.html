@@ -9,24 +9,30 @@
   canvas { width: 272px; height: 381px; border: 1px solid #ddd; display: block }
   #bubble { margin: 12px 0; padding: 10px 14px; min-height: 22px; max-width: 560px; border-radius: 12px; background: #f1f1f4 }
   #bubble b { margin-right: 8px }
+  #recent { margin: 8px 0; padding: 0; list-style: none; max-width: 560px; color: #444 }
+  #recent li { padding: 2px 0 }
+  #recent b { margin-right: 8px; color: #888 }
   .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap }
-  #time { width: 360px }
-  #error { color: #b00020; white-space: pre-wrap }
+  #text { width: 360px }
+  #error { color: #b00020; white-space: pre-wrap; margin: 4px 0 }
 </style>
 <div class="stage">
   <div class="who">상대<canvas id="other" width="545" height="763"></canvas></div>
   <div class="who">나<canvas id="me" width="545" height="763"></canvas></div>
 </div>
 <div id="bubble"><b></b><span></span></div>
+<ul id="recent"></ul>
 <div class="row">
-  <select id="sample"></select>
-  <button id="toggle">재생</button>
-  <button id="again">다시</button>
+  <input id="text" type="text" autocomplete="off" placeholder="메시지" disabled>
 </div>
-<div class="row">
-  <input id="time" type="range" min="0" max="1" step="0.01" value="0">
-  <span id="clock">0.0 / 0.0초</span>
-</div>
-<div id="ms"></div>
 <pre id="error" hidden></pre>
+<div class="row">
+  <button id="sendOther" disabled>상대로 보내기</button>
+  <button id="sendMe" disabled>나로 보내기</button>
+</div>
+<div class="row">
+  <select id="sample" disabled><option value="">샘플</option></select>
+  <label><input id="atOnce" type="checkbox" checked disabled> 한꺼번에 보이기</label>
+</div>
+<div id="ms">불러오는 중…</div>
 <script type="module" src="./main.js"></script>

@@ -6,10 +6,11 @@ if [ ! -d ../fixtures/out/bundle ]; then
   echo "engine/fixtures/out/bundle 이 없다. 먼저 engine/scripts/fixtures.sh 를 돌린다." >&2
   exit 1
 fi
-if [ ! -d ../fixtures/out/performances ]; then
-  echo "engine/fixtures/out/performances 가 없다. 먼저 engine/scripts/fixtures.sh 를 돌린다." >&2
+if [ ! -f ../fixtures/out/planner/chat_samples.json ]; then
+  echo "engine/fixtures/out/planner/chat_samples.json 이 없다. 먼저 engine/scripts/fixtures.sh 를 돌린다." >&2
   exit 1
 fi
 ln -sfn ../fixtures/out/bundle bundle
-ln -sfn ../fixtures/out/performances performances
+ln -sfn ../fixtures/out/planner/chat_samples.json chat_samples.json
+rm -f performances # the old link: the example reads chat_samples.json now
 python3 -m http.server 8790 --bind 127.0.0.1

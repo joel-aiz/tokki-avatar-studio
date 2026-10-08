@@ -1,0 +1,184 @@
+// engine/web/session.js: what the web example does with a chat, without a page: the app's clock, the message list, the
+// plans swapped into both engines, the 30 s re-plan, the frame statistics and the autodemo. main.js draws it; the smoke test
+// (test/example_smoke.mjs) drives the same code with a fake clock.
+
+export const BLEND = 0.2; // seconds a new plan is blended in over
+export const REPLAN_EVERY = 30; // seconds since the last plans before the plans are made again
+export const MAX_STEP = 0.1; // the longest frame step the clock takes (a tab that was in the background does not jump)
+export const KEEP_RECENT = 6; // messages shown under the bubble
+export const DEMO_GAP = 2; // autodemo: seconds between two messages
+export const DEMO_WAIT = 35; // autodemo: seconds after the last message (one re-plan happens in it)
+
+// the two avatars of the example: the other on the left, me on the right
+export const COMBOS = {
+  me: { faceexpression: 'faceexpression001-01', hair: 'hair001', top: 'top003', bottom: 'bottom001' },
+  other: { faceexpression: 'faceexpression002-01', hair: 'hair028', setup: 'setup033' },
+};
+
+const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+
+export class ChatSession {
+  // makeChat(atOnce, seed) -> a Chat; engines: {me, other} AvatarEngines; now: () => ms for timing; log(line)
+  constructor({ makeChat, engines, log = () => {}, perfNow = () => performance.now() }) {
+    this.makeChat = makeChat;
+    this.engines = engines;
+    this.log = log;
+    this.perfNow = perfNow;
+    this.chat = null;
+    this.chatCount = 0;
+    this.atOnce = true;
+    this.now = 0; // the chat's clock: seconds since it was opened, never reset while it lives
+    this.lastPlanAt = 0;
+    this.messages = []; // {number, mine, text}: the app's own list (the engine keeps a window only)
+    this.planMs = null;
+    this.frames = [];
+    this.frameClock = 0;
+    this.error = null;
+  }
+
+  // a new, empty chat (the old one is freed); the avatars act its first plans from the start
+  newChat(atOnce = this.atOnce) {
+    return this.#start(atOnce, []);
+  }
+
+  // a new chat in which every line of the sample is said (no arrival times: one after the other), acted from the start
+  playSample(sample) {
+    return this.#start(this.atOnce, sample.lines);
+  }
+
+  #start(atOnce, lines) {
+    const chat = this.makeChat(atOnce, ++this.chatCount);
+    const messages = [];
+    const t0 = this.perfNow();
+    try {
+      for (const l of lines) messages.push({ number: chat.say(l.who === 'me', l.text, undefined, undefined), mine: l.who === 'me', text: l.text });
+    } catch (e) {
+      chat.free();
+      throw e; // the old chat goes on
+    }
+    const old = this.chat;
+    this.chat = chat;
+    this.atOnce = atOnce;
+    this.messages = messages;
+    this.now = 0;
+    this.error = null;
+    if (old) old.free();
+    return this.#replan(t0, lines.length ? `sample of ${lines.length} lines` : 'new chat');
+  }
+
+  // a typed message; empty text does nothing (null). Throws the engine's error and changes nothing when the chat refuses.
+  say(mine, text) {
+    const trimmed = text.trim();
+    if (!trimmed || !this.chat) return null;
+    const t0 = this.perfNow();
+    const number = this.chat.say(mine, trimmed, this.now, undefined);
+    this.messages.push({ number, mine, text: trimmed });
+    return this.#replan(t0, `message ${number}`);
+  }
+
+  // the clock moves by `dt` seconds (clamped); the plans are made again every REPLAN_EVERY seconds
+  advance(dt) {
+    if (!(dt > 0)) return;
+    this.now += Math.min(dt, MAX_STEP);
+    if (this.chat && this.now - this.lastPlanAt >= REPLAN_EVERY) {
+      this.lastPlanAt = this.now; // a failing re-plan is not tried again on every frame
+      this.#replan(this.perfNow(), 're-plan');
+    }
+  }
+
+  // both plans of the chat at `now` swapped into the engines; the handles are freed (the engine keeps its own copy)
+  #replan(t0, why) {
+    this.lastPlanAt = this.now;
+    const handles = this.chat.plans(this.now);
+    let me = null, other = null;
+    try {
+      me = handles.takeMe();
+      other = handles.takeOther();
+      for (const k of ['other', 'me']) this.engines[k].seek(this.now);
+      this.engines.other.playBlended(other, BLEND);
+      this.engines.me.playBlended(me, BLEND);
+    } finally {
+      if (me) me.free();
+      if (other) other.free();
+      handles.free();
+    }
+    this.planMs = this.perfNow() - t0;
+    this.log(`plan ${this.planMs.toFixed(1)} ms (${why}, at ${this.now.toFixed(1)} s)`);
+    return this.planMs;
+  }
+
+  // the line being said now: {mine, text} (the text cut at the characters said, by code points), or null
+  bubble() {
+    if (!this.chat) return null;
+    const number = this.chat.saidLine(this.now);
+    const m = number >= 0 ? this.messages.find((x) => x.number === number) : null;
+    if (!m) return null;
+    return { mine: m.mine, text: this.atOnce ? m.text : [...m.text].slice(0, this.chat.saidChars(this.now)).join('') };
+  }
+
+  recent() {
+    return this.messages.slice(-KEEP_RECENT);
+  }
+
+  // the time one frame of both avatars took (seek + render); one log line per second of the clock
+  frameDone(ms, dt) {
+    this.frames.push(ms);
+    if (this.frames.length > 30) this.frames.shift();
+    this.frameClock += Math.min(Math.max(dt, 0), MAX_STEP);
+    if (this.frameClock >= 1) {
+      this.frameClock -= 1;
+      this.log(`frame ${this.frameMs().toFixed(1)} ms (two avatars, mean of ${this.frames.length})`);
+    }
+  }
+
+  frameMs() {
+    return mean(this.frames);
+  }
+
+  status() {
+    const plan = this.planMs === null ? '-' : this.planMs.toFixed(1);
+    return `계획 ${plan} ms · 그리기 ${this.frameMs().toFixed(1)} ms (두 명)`;
+  }
+
+  dispose() {
+    if (this.chat) this.chat.free();
+    this.chat = null;
+  }
+}
+
+// ?autodemo=1: the lines of a sample sent one by one as typed messages DEMO_GAP seconds apart, then DEMO_WAIT seconds of
+// waiting (one re-plan), then "autodemo done". tick() after every advance of the session's clock.
+export class Autodemo {
+  constructor(session, lines, log = () => {}) {
+    this.session = session;
+    this.lines = lines;
+    this.log = log;
+    this.start = session.now;
+    this.sent = 0;
+    this.lastSentAt = null;
+    this.finished = false;
+    this.log(`autodemo start: ${lines.length} lines`);
+  }
+
+  tick() {
+    if (this.finished) return;
+    const s = this.session;
+    const elapsed = s.now - this.start;
+    while (this.sent < this.lines.length && elapsed >= this.sent * DEMO_GAP) {
+      const l = this.lines[this.sent];
+      try {
+        s.say(l.who === 'me', l.text);
+      } catch (e) {
+        this.finished = true;
+        this.log(`autodemo failed at line ${this.sent}: ${e && e.message ? e.message : e}`);
+        return;
+      }
+      this.sent++;
+      this.lastSentAt = s.now;
+    }
+    if (this.sent === this.lines.length && s.now - this.lastSentAt >= DEMO_WAIT) {
+      this.finished = true;
+      this.log('autodemo done');
+    }
+  }
+}
