@@ -31,8 +31,16 @@ final class FrameState: ObservableObject {
 
 /// An error's own message. Only the engine's errors are shown; the typed text is never repeated.
 func errorMessage(_ error: Error) -> String {
-    if let engine = error as? MobileError, case .Engine(let message) = engine { return message }
-    return "오류 (\(type(of: error)))"
+    switch error as? MobileError {
+    case .Refused(let message), .Engine(let message): return message
+    case nil: return "오류 (\(type(of: error)))"
+    }
+}
+
+/// true when the engine refused what the app gave (nothing was taken, nothing changed)
+func isRefused(_ error: Error) -> Bool {
+    if case .Refused = error as? MobileError { return true }
+    return false
 }
 
 /// Two avatars (other, me), their buffers, the chat and its clock.
@@ -65,7 +73,9 @@ final class Stage: ObservableObject {
     // the plans being played, kept to put the first avatar back when the second refuses its new plan
     private var mePlan: Performance?
     private var otherPlan: Performance?
-    private var texts: [UInt64: ChatMessage] = [:]
+    // the line being said, taken from the chat's own lines (the engine's text has tags like "[공지]" removed and counts
+    // its characters by that text); looked up only when the line being said changes
+    private var spoken: SpokenLine?
     private var serial: UInt64 = 0  // the seed: every chat gets its own idle blinks
     private var time = 0.0  // the chat's clock: seconds since it was opened, never set back
     private var last = Date()
@@ -124,7 +134,7 @@ final class Stage: ObservableObject {
         try swapPlans(plans, blended: false)
         chat = next
         messages = added
-        texts = Dictionary(added.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        spoken = nil
         time = 0
         lastPlanAt = 0
         last = Date()
@@ -135,15 +145,20 @@ final class Stage: ObservableObject {
 
     /// a sample picked: a new chat of its lines
     func choose(_ id: String) {
-        guard let sample = samples.first(where: { $0.id == id }) else { return }
+        // the empty entry opens an empty chat
+        let sample = samples.first(where: { $0.id == id })
+        if !id.isEmpty && sample == nil { return }
         do {
-            try openChat(lines: sample.lines, atOnce: atOnce)
+            try openChat(lines: sample?.lines ?? [], atOnce: atOnce)
             sampleId = id
         } catch {
             sendError = errorMessage(error)
             print("sample failed:", errorMessage(error))
         }
     }
+
+    /// the 「다시」 button: the chosen sample again, a new chat through the same path as choosing it
+    func replay() { if !sampleId.isEmpty { choose(sampleId) } }
 
     /// "all at once" changed: a new empty chat
     func setAtOnce(_ value: Bool) {
@@ -178,32 +193,32 @@ final class Stage: ObservableObject {
     /// A typed message: the text trimmed of surrounding whitespace (nothing else is touched), said at the clock's
     /// time, both plans made and taken up at the moment being played. Returns true when the message is in the chat
     /// (the field may be cleared), also when planning failed after that: the error is shown and the next re-plan
-    /// or message plays it. Returns false when `say` refused it (nothing changed, the text stays in the field).
+    /// or message plays it. Returns false when `say` did not take it (the text stays in the field): a refusal changes
+    /// nothing, and so does any other failure of `say` as far as this app can tell. The shown time is `say` + `plans`.
     @discardableResult
     func send(mine: Bool, text typed: String) -> Bool {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let chat else { return false }
+        let started = CFAbsoluteTimeGetCurrent()
         let number: UInt64
         do {
             number = try chat.say(who: mine ? .me : .other, text: text, at: time, labelsJson: nil)
         } catch {
             sendError = errorMessage(error)
-            print("send failed:", errorMessage(error))
+            print(isRefused(error) ? "send refused:" : "send failed:", errorMessage(error))
             return false
         }
         let message = ChatMessage(id: number, mine: mine, text: text)
-        texts[number] = message
         messages.append(message)
         do {
-            let started = CFAbsoluteTimeGetCurrent()
             let plans = try chat.plans(now: time)
             let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
             lastPlanAt = time
             try swapPlans(plans, blended: true)
             planMs = ms
             sendError = nil
-            print(String(format: "plan %.1f ms (message %llu, %@, %d chars, clock %.1f s)", ms, number, mine ? "me" : "other",
-                         text.unicodeScalars.count, time))
+            print(String(format: "plan %.1f ms (say + plans, message %llu, %@, %d chars, clock %.1f s)", ms, number,
+                         mine ? "me" : "other", text.unicodeScalars.count, time))
             return true
         } catch {
             sendError = errorMessage(error)
@@ -224,6 +239,7 @@ final class Stage: ObservableObject {
             planMs = ms
             print(String(format: "replan %.1f ms (clock %.1f s)", ms, time))
         } catch {
+            sendError = errorMessage(error)
             print("replan failed:", errorMessage(error))
         }
     }
@@ -258,10 +274,13 @@ final class Stage: ObservableObject {
 
     private func updateBubble() {
         var speaker = "", said = ""
-        if let chat, let now = chat.said(now: time), let message = texts[now.line] {
-            speaker = message.mine ? "나" : "상대"
-            // the engine counts characters as Unicode scalars (as Python does); with "all at once" the whole text shows
-            said = atOnce ? message.text : String(String.UnicodeScalarView(message.text.unicodeScalars.prefix(Int(now.chars))))
+        if let chat, let now = chat.said(now: time) {
+            if spoken?.number != now.line { spoken = chat.lines().first { $0.number == now.line } }
+            if let line = spoken {
+                speaker = line.mine ? "나" : "상대"
+                // the engine counts characters as Unicode scalars (as Python does); with "all at once" the whole text shows
+                said = atOnce ? line.text : String(String.UnicodeScalarView(line.text.unicodeScalars.prefix(Int(now.chars))))
+            }
         }
         if screen.speaker != speaker { screen.speaker = speaker }
         if screen.said != said { screen.said = said }
@@ -269,16 +288,16 @@ final class Stage: ObservableObject {
 
     // MARK: autodemo
 
-    /// `-autodemo`: the first sample's lines are sent as typed messages 2 s apart, then 35 s of waiting (one re-plan
-    /// happens), then `autodemo done`. For checking from the console, without looking at the screen.
+    /// `-autodemo`: the first sample's lines are sent as typed messages, the first at once, the others 2 s apart; 35 s after
+    /// the last one (one re-plan happens) `autodemo done`. For checking from the console, without looking at the screen.
     func startAutodemoIfAsked() {
         guard ProcessInfo.processInfo.arguments.contains("-autodemo"), !demoStarted, let sample = samples.first else { return }
         demoStarted = true
         Task { @MainActor in
             print("autodemo start (\(sample.id), \(sample.lines.count) messages)")
-            for line in sample.lines {
+            for (index, line) in sample.lines.enumerated() {
+                if index > 0 { try? await Task.sleep(nanoseconds: 2_000_000_000) }
                 if !send(mine: line.who == "me", text: line.text) { print("autodemo: a message was refused") }
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
             try? await Task.sleep(nanoseconds: 35_000_000_000)
             print("autodemo done")

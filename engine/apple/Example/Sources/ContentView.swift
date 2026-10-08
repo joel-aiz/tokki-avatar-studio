@@ -7,12 +7,14 @@ struct ContentView: View {
     @State private var draft = ""
     @FocusState private var typing: Bool
 
-    /// Send buttons: the text is read on the tap and the field cleared when the message got into the chat; the keyboard
-    /// closes either way. Return only closes the keyboard (it does not say who sends).
+    /// Send buttons: the keyboard closes first (a Korean syllable still being composed is committed then), and the text
+    /// is read and sent on the next run loop turn; the field is cleared when the message got into the chat (it stays
+    /// when `say` did not take it). Return only closes the keyboard (it does not say who sends).
     private func send(mine: Bool) {
-        let text = draft
-        if stage.send(mine: mine, text: text) { draft = "" }
         typing = false
+        DispatchQueue.main.async {
+            if stage.send(mine: mine, text: draft) { draft = "" }
+        }
     }
 
     // While typing, the avatars keep the height: only the avatars, the line being said, the field, the buttons and the
@@ -46,8 +48,11 @@ struct ContentView: View {
                             ForEach(stage.samples, id: \.id) { Text($0.title).tag($0.id) }
                         }
                         .pickerStyle(.menu)
+                        Button("다시") { stage.replay() }
+                            .buttonStyle(.bordered)
+                            .disabled(stage.sampleId.isEmpty)
                         Spacer()
-                        Toggle("한꺼번에", isOn: Binding(get: { stage.atOnce }, set: { stage.setAtOnce($0) }))
+                        Toggle("한꺼번에 표시", isOn: Binding(get: { stage.atOnce }, set: { stage.setAtOnce($0) }))
                             .fixedSize()
                     }
                 }
