@@ -259,3 +259,49 @@ def test_the_picked_frames_of_every_sample_are_within_its_length_and_cover_its_m
             for start, end, _ in perf.effects:
                 assert (int(round(start * acting.FPS)) + int(round(end * acting.FPS))) // 2 in mine
     assert any(p["frame"] for p in picks if p["sample"] == "effects") and len(picks) > 40
+
+
+FUNCTIONS_THE_ACTOR_RUNS = (
+    "perform", "speak_span", "parse_line", "classify", "syllable_mouths", "mouth_beats", "char_mouth", "intonation",
+    "budget", "ladder", "blend", "behavior", "with_moods", "mood_step", "mood_worn", "felt_step", "heard_of", "at_once",
+    "direct", "ask", "question_kind", "raspberry", "wink", "micro", "bow_head", "shake_head", "emoji_feeling", "recipe",
+    "matched", "point_of", "plain", "says", "first_word", "shield", "unshield", "link_chars", "syllable_chars",
+    "laugh_chars", "opening", "close", "as_mix", "rule_gestures")
+
+
+def test_every_constant_the_actor_reads_is_in_the_rules():
+    import inspect
+    import re
+    import acting
+    rules = engine_bundle.rules_data()
+    read = set()
+    for name in FUNCTIONS_THE_ACTOR_RUNS:
+        if hasattr(acting, name):
+            read |= {n for n in re.findall(r"\b[A-Z][A-Z0-9_]*\b", inspect.getsource(getattr(acting, name)))
+                     if hasattr(acting, n)}
+    assert read, "no function of the actor was inspected"
+    missing = {n for n in read if n not in rules and n not in rules["_notData"]}
+    assert not missing, f"not exported yet: {sorted(missing)}"
+    json.dumps(rules)
+
+
+def test_the_rules_keep_the_order_and_the_shapes():
+    import acting
+    import chat_classify
+    rules = engine_bundle.rules_data()
+    assert list(rules["KEYWORDS"]) == list(acting.KEYWORDS)
+    assert {"blink_every", "speed"} <= set(rules["BEHAVIORS"]["neutral"])
+    assert all(isinstance(p, list) and len(p) == 2 and isinstance(p[0], list) for p in rules["JOIN"])
+    assert len(rules["JOIN"]) == len(acting.JOIN)
+    assert all(isinstance(p, list) and len(p) == 2 for p in rules["CLOSE"]) and len(rules["CLOSE"]) == len(acting.CLOSE)
+    assert rules["LIPS_SHUT"] == sorted(acting.LIPS_SHUT)
+    for name in ("PLAIN_LEVEL", "V2_LEVELS", "LEVELS", "REACTIONS", "FACE_MIN_P", "CUE_MIN_P", "FEELS", "CUES"):
+        assert name in rules, name
+    assert rules["FEELS"] == chat_classify.FEELS
+    assert rules["expressions"] == list(acting.LABELS)
+    assert rules["gestureInfo"]["wave"]["frames"] == acting.gesture_motion("wave").frames
+    assert set(rules["gestureInfo"]) == set(engine_bundle.acting_data()["gestures"])
+    assert set(rules["markInfo"]) == set(acting.MARK_CLIPS)
+    assert "GESTURE_BONE" in rules["_notData"] and "GESTURE_BONE" not in rules
+    assert json.loads(json.dumps(rules)) == rules
+    assert engine_bundle.shared_data()["rules"] == rules

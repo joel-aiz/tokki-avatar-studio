@@ -172,7 +172,62 @@ def shared_data():
                          **{side: {"copies": t[0], "line": t[1], "edge": t[2]} for side, t in motion_defs.ARM_FRONT_TRACKS.items()}},
             "thanksArm": [float(v) for v in motion_defs.THANKS_ARM], "faceSlot": catalog_rig.FACE_SLOT,
             "spitemSlot": motion_types.SPITEM_SLOT, "suitSlot": motion_types.SUIT_SLOT, "heavySlots": list(regions.HEAVY_SLOTS),
-            "acting": acting_data()}
+            "acting": acting_data(), "rules": rules_data()}
+
+
+# ---------------------------------------------------------------- the acting rules' values (pipeline/acting.py)
+class _NotData(Exception):
+    """A value JSON cannot carry (a compiled regex, a function...)."""
+
+
+def _plain(v):
+    """A constant as JSON: a set as a sorted list, a dataclass as its fields' dict, a dict with keys that are not
+    strings or numbers (tuples, sets) as a list of [key, value] pairs. Dicts keep their order; a regex or a function
+    inside raises _NotData."""
+    import dataclasses
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return v
+    if dataclasses.is_dataclass(v) and not isinstance(v, type):
+        return {f.name: _plain(getattr(v, f.name)) for f in dataclasses.fields(v)}
+    if isinstance(v, (set, frozenset)):
+        return sorted((_plain(e) for e in v), key=lambda e: json.dumps(e, ensure_ascii=False))
+    if isinstance(v, (list, tuple)):
+        return [_plain(e) for e in v]
+    if isinstance(v, dict):
+        if all(isinstance(k, (str, int, float)) for k in v):
+            return {str(k): _plain(e) for k, e in v.items()}  # (as JSON writes an int key: "1")
+        return [[_plain(k), _plain(e)] for k, e in v.items()]
+    raise _NotData(type(v).__name__)
+
+
+def rules_data():
+    """The values of the acting rules the engine's planner reads: every uppercase constant of acting.py under its
+    Python name, the classifier's tables, the gestures' and marks' lengths and the effects that hide parts. What is
+    not data (regexes, functions) is named under "_notData"."""
+    import re
+    import acting
+    import chat_classify
+    rules, not_data = {}, []
+    for module, only in ((acting, None), (chat_classify, ("PLAIN_LEVEL", "V2_LEVELS", "LEVELS", "REACTIONS", "FACE_MIN_P",
+                                                         "CUE_MIN_P", "FEELS", "CUES"))):
+        for name in only or sorted(n for n in vars(module) if re.fullmatch(r"[A-Z][A-Z0-9_]*", n)):
+            try:
+                rules[name] = _plain(getattr(module, name))
+            except _NotData:
+                not_data.append(name)
+    rules["_notData"] = sorted(not_data)
+    rules["gestureInfo"] = {}
+    for n in _gesture_names():
+        m = acting.gesture_motion(n)
+        rules["gestureInfo"][n] = {"frames": m.frames, "faceSpan": list(m.face_span) if m.face_span else None}
+    rules["markInfo"] = {}
+    for n in sorted(acting.MARK_CLIPS):
+        m, _, f0, f1 = acting.mark_clip(n)
+        rules["markInfo"][n] = {"frames": f1 - f0, "fps": m.fps}
+    import rig_pose
+    rules["effectHides"] = [n for n in sorted(rig_pose.EFFECTS) if acting.effect_clip(n)[3]]
+    rules["expressions"] = list(acting.LABELS)
+    return rules
 
 
 # ---------------------------------------------------------------- the acting (pipeline/acting.py)
