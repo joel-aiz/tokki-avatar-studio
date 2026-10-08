@@ -12,6 +12,7 @@ pub mod face;
 mod geom;
 mod pose;
 pub mod performance;
+pub mod pyrandom;
 
 pub use assemble::{assemble, Scene, SceneItem, SceneLayer};
 pub use bundle::*;
