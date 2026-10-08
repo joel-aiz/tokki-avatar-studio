@@ -578,3 +578,82 @@ def test_the_references_name_what_they_were_made_from(tmp_path):
     for name in ("pipeline/acting.py", "pipeline/engine_bundle.py", "catalog/chat_samples.json", *engine_bundle.SOURCES_BESIDE):
         assert hashes[name] == hashlib.sha1((root / name).read_bytes()).hexdigest(), name
     assert list(hashes) == sorted(hashes) and not any(name.startswith(("build/", ".venv/")) or "written" in name for name in hashes)
+
+
+def test_the_rules_carry_what_the_acting_model_is_asked_and_answers_by():
+    import chat_classify
+    rules = engine_bundle.rules_data()
+    for name in ("PROMPT_V4", "FACES", "ACTS", "CATEGORIES", "HOLD", "MAX_BEATS", "CONTEXT_MAX", "ME", "OTHER", "ACT_FEEL"):
+        assert rules[name] == engine_bundle._plain(getattr(chat_classify, name)), name
+    assert rules["FACES"] == list(chat_classify.FACES) and rules["ACTS"] == list(chat_classify.ACTS)
+    assert list(rules["ACT_FEEL"]) == list(chat_classify.ACT_FEEL)
+    assert (rules["MAX_BEATS"], rules["CONTEXT_MAX"], rules["HOLD"]) == (8, 3, "hold")
+
+
+@pytest.fixture(scope="module")
+def judge(tmp_path_factory):
+    out = tmp_path_factory.mktemp("judge")
+    engine_bundle.judge_fixtures(out, requests=40, answers=120, malformed=60, chats=3)
+    return out / "judge"
+
+
+def test_a_request_is_what_the_classifier_sends_the_server(judge):
+    import acting
+    import chat_classify as cc
+    requests = json.loads((judge / "requests.json").read_text())
+    assert len(requests) >= 40 and any(r["request"] is None for r in requests)
+    assert {len(r["context"]) for r in requests} >= {0, 1, 2, 3, 4, 5}
+    for r in requests:
+        sentences = acting.sentences_of(r["text"])
+        if not sentences:
+            assert r["request"] is None
+            continue
+        count = min(len(sentences), cc.MAX_BEATS)
+        context = tuple((bool(m), t) for m, t in r["context"])[-cc.CONTEXT_MAX:]
+        assert r["request"] == {"system": cc.PROMPT_V4, "content": cc.v2_content(sentences[:cc.MAX_BEATS], context),
+                                "grammar": cc.v4_grammar(count), "maxTokens": 12 + 8 * count, "count": count}
+    assert any(r["request"] and r["request"]["count"] == 8 and len(acting.sentences_of(r["text"])) > 8 for r in requests)
+
+
+def test_an_answer_is_read_as_the_studio_reads_the_models(judge):
+    import chat_classify as cc
+    answers = json.loads((judge / "answers.json").read_text())
+    kinds = {a["kind"] for a in answers}
+    assert {"ok", "harm", "hidden", "emoji", "edge", "malformed"} <= kinds
+    assert any(a["line"] != "error" and a["label"]["source"] == "rule" for a in answers)
+    assert any(a["line"] != "error" and a["line"].get("blocked") for a in answers)
+    assert any(a["tokens"] is None for a in answers) and any(a["tokens"] for a in answers)
+    assert any(a["line"] == "error" and a["error"] == "ValueError" for a in answers)
+    fps = [b["fp"] for a in answers if a["label"] != "error" for b in a["label"].get("beats", []) if "fp" in b]
+    assert min(fps) < cc.FACE_MIN_P <= max(fps) and any(0.4999 <= f <= 0.5001 for f in fps)
+    assert any(f == 0.5 for f in fps) and any(f < 0.5 for f in fps if f > 0.49)
+    # an unsure face on a sentence with an emoji is worn as the emoji says
+    assert any(b.get("sure") is not None and b["sure"] < cc.FACE_MIN_P for a in answers if a["kind"] == "emoji"
+               for b in a["line"].get("beats", []) if b)
+    for a in answers[::7]:  # (read again)
+        tokens = None if a["tokens"] is None else [{"token": p, "logprob": lp} for p, lp in a["tokens"]]
+        try:
+            got = cc.v4_parse(a["answer"], a["count"])
+            if got:
+                probs = cc.v4_probs(tokens)
+                if len(probs) >= len(got["beats"]):
+                    got["beats"] = [{**b, "fp": round(p, 3)} for b, p in zip(got["beats"], probs)]
+            label = {**got, "source": "model", "format": "v4"} if got else {"source": "rule"}
+            line = cc.to_line("me", a["text"], label)
+        except Exception as e:  # noqa: BLE001
+            assert a["line"] == "error" and a["error"] == type(e).__name__
+            continue
+        assert json.loads(json.dumps(line)) == a["line"] and json.loads(json.dumps(label)) == a["label"]
+
+
+def test_the_chats_are_made_of_the_judged_lines_without_the_blocked(judge):
+    import acting
+    chats = json.loads((judge / "chats.json").read_text())
+    assert len(chats) == 3
+    assert any(c["blocked"] for c in chats) and any(not c["blocked"] for c in chats)
+    for c in chats:
+        assert len(c["lines"]) == len(c["messages"])
+        assert c["blocked"] == [n for n, l in enumerate(c["lines"]) if l.get("blocked")]
+        assert c["chat"]["lines"] == [l for l in c["lines"] if not l.get("blocked")]
+        assert set(c["plans"]) == {"me", "other"}
+        assert c["plans"]["me"] == json.loads(json.dumps(engine_bundle.plan_chat(c["chat"])["me"]))

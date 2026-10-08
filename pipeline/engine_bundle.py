@@ -221,8 +221,11 @@ def rules_data():
     import acting
     import chat_classify
     rules, not_data = {}, []
+    # (chat_classify: the tables to_line_v2 reads, then what the engine asks the acting model with and reads its answer by)
     for module, only in ((acting, None), (chat_classify, ("PLAIN_LEVEL", "V2_LEVELS", "LEVELS", "REACTIONS", "FACE_MIN_P",
-                                                         "CUE_MIN_P", "FEELS", "CUES"))):
+                                                         "CUE_MIN_P", "FEELS", "CUES", "PROMPT_V4", "FACES", "ACTS",
+                                                         "CATEGORIES", "HOLD", "MAX_BEATS", "CONTEXT_MAX", "ME", "OTHER",
+                                                         "ACT_FEEL"))):
         for name in only or sorted(n for n in vars(module) if re.fullmatch(r"[A-Z][A-Z0-9_]*", n)):
             try:
                 rules[name] = _plain(getattr(module, name))
@@ -1383,6 +1386,281 @@ def planner_fixtures(out, corpus=CORPUS_SET, v4=V4_SET):
     return skipped
 
 
+# ---------------------------------------------------------------- the judge (pipeline/chat_classify.py, format v4)
+# What the engine asks the acting model (the request of a message) and how it reads the answer (the label and the line
+# made of it), and, end to end, chats judged answer by answer and planned. Written to out/judge: requests.json,
+# answers.json, chats.json (the shapes are in request_cases, answer_cases, judged_chat_cases).
+JUDGE_SEED = PLANNER_SEED + 5
+JUDGE_REQUESTS, JUDGE_ANSWERS, JUDGE_MALFORMED, JUDGE_CHATS = 400, 600, 60, 20
+# the sureness a face is given in the answers that put it close to FACE_MIN_P (p before it is rounded to 3 places: 0.4985
+# and 0.4995 are read as 0.498/0.499 and 0.5, 0.5005 and 0.5015 as 0.5 and 0.501/0.502)
+EDGE_SURENESS = (0.5, 0.4995, 0.5005, 0.4985, 0.5015, 0.4994, 0.5004, 0.49951, 0.50049, 0.4999, 0.5001, 0.4986, 0.5014, 0.5)
+EMOJI_MESSAGES = (  # (a face the model is unsure of is the emoji's: acting.emoji_feeling; text, beats)
+    ("고마워 😭", [("sad", "thank", 2)]), ("ㅋㅋㅋ 웃겨 😂", [("joy", "laugh", 2)]), ("진짜? 😡 너무하네", [("angry", "none", 2), ("angry", "none", 2)]),
+    ("좋아 👍", [("calm", "none", 1)]), ("오늘 합격했어! 🥳🥳🥳", [("joy", "none", 3)]),
+    ("배고파. 😋 뭐 먹지?", [("calm", "none", 1), ("calm", "ask", 1)]), ("미안해 😢. 내가 잘못했어.", [("sad", "apologize", 2), ("sad", "none", 1)]),
+    ("우와 😍😍", [("love", "none", 2)]), ("그래 🙂", [("calm", "none", 1)]), ("헉 😱 이게 뭐야", [("fear", "none", 2)]),
+    ("😂😂 진짜 웃기다", [("joy", "laugh", 2)]), ("잘 자 😊. 내일 봐 😊.", [("joy", "none", 1), ("joy", "none", 1)]))
+
+
+def _judge_messages(rng):
+    """[{"text", "beats", "hidden"}] of the stored messages of dialogues_relabel and dialogues_lang the studio would read
+    back as they are labelled (as _v4_convertible has it), with the dialogue's id and number: files in order."""
+    import acting
+    import chat_classify as cc
+    out = []
+    for folder in (DIALOGUES_RELABEL, DIALOGUES_LANG):
+        for path in sorted(folder.glob("*.jsonl")):
+            for text in path.read_text(encoding="utf-8").splitlines():
+                if not text.strip():
+                    continue
+                d = json.loads(text)
+                for n, m in enumerate(d["messages"]):
+                    count = min(len(acting.sentences_of(m["text"])), cc.MAX_BEATS)
+                    hidden = m.get("hidden") or {}
+                    got = cc.v4_parse(cc.v4_text({"beats": m["beats"], "hidden": hidden}), count) if m["beats"] and count else None
+                    if got and len(got["beats"]) == len(m["beats"]):
+                        out.append({"text": m["text"], "beats": m["beats"], "hidden": hidden, "count": count})
+    return out
+
+
+def _answer_spans(answer):
+    """[(a, b)] of the characters of each beat line's face and act (what v4_probs multiplies), in the answer's order."""
+    import chat_classify as cc
+    spans, at = [], 0
+    for line in answer.split("\n"):
+        parts = line.split(",")
+        if parts[0] in cc.FACES and len(parts) >= 2:
+            level = next((i for i, x in enumerate(parts) if x.isdigit()), len(parts) - 1)
+            spans.append((at, at + len(",".join(parts[:level]))))
+        at += len(line) + 1
+    return spans
+
+
+def _unsure(rng):
+    """A probability between 0.3 and 0.7 (evenly in its logarithm: a token's logprob between log(0.3) and log(0.7))."""
+    import math
+    return math.exp(rng.uniform(math.log(0.3), math.log(0.7)))
+
+
+def _answer_tokens(answer, rng, targets=None):
+    """[[piece, logprob]] of an answer as a server would write it: pieces of 1 to 4 characters (a line break alone or
+    joined to what is around it), nearly all with a logprob near -0.01. targets: {beat line: (p, exact)}: the line's
+    face and act get the probability p: one piece of it log(p) (the others the usual, or 0.0 when `exact`)."""
+    import math
+    pieces, at = [], 0
+    while at < len(answer):
+        size = 1 if answer[at] == "\n" and rng.random() < 0.5 else rng.randint(1, 4)
+        pieces.append((at, min(len(answer), at + size)))
+        at += size
+    logprobs = [-rng.uniform(0.002, 0.02) for _ in pieces]
+    for k, (a, b) in enumerate(_answer_spans(answer)):
+        if k not in (targets or {}):
+            continue
+        p, exact = targets[k]
+        inside = [i for i, (s, e) in enumerate(pieces) if s < b and e > a]
+        if exact:
+            for i in inside:
+                logprobs[i] = 0.0
+        logprobs[rng.choice(inside)] = math.log(p)
+    return [[answer[s:e], lp] for (s, e), lp in zip(pieces, logprobs)]
+
+
+def _read_answer(who, text, count, answer, tokens, kind):
+    """One case of answers.json: what ask_v4 does with the server's answer (v4_parse; v4_probs of the tokens: [[piece,
+    logprob]] or None; each beat's fp = round(p, 3) when the probabilities are not fewer than the beats), the label that
+    makes ({**got, "source": "model", "format": "v4"}, or {"source": "rule"} when nothing is read) and the line to_line
+    makes of it. What raises (v4_parse reads int("²")) is written "error" with the exception's class."""
+    import chat_classify as cc
+    case = {"kind": kind, "text": text, "count": count, "answer": answer, "tokens": tokens, "probs": None}
+    try:
+        got = cc.v4_parse(answer, count)
+        if got:
+            case["probs"] = cc.v4_probs(None if tokens is None else [{"token": p, "logprob": lp} for p, lp in tokens])
+            if len(case["probs"]) >= len(got["beats"]):
+                got["beats"] = [{**b, "fp": round(p, 3)} for b, p in zip(got["beats"], case["probs"])]
+        case["label"] = {**got, "source": "model", "format": "v4"} if got else {"source": "rule"}
+        case["line"] = cc.to_line(who, text, case["label"])
+    except Exception as e:  # noqa: BLE001 (what the Rust port returns an error for)
+        case.update(label="error", line="error", error=type(e).__name__)
+    return case
+
+
+def request_cases(rng, count=JUDGE_REQUESTS):
+    """requests.json: [{"kind": "v4" | "corpus" | "edge", "text", "context": [[said by the sender of the text?, text]]
+    (the messages before it as given, 0 to 5 of its chat's, the last CONTEXT_MAX are read), "request": None | {"system",
+    "content", "grammar", "maxTokens", "count"}}]: what classify_message sends the server in format v4 (None: no sentence,
+    nothing is asked). `count` messages of the v4 and the corpus chats (half each, seeded), then the edges."""
+    import acting
+    import chat_classify as cc
+    out, pool = [], []
+    for kind, chats in (("v4", v4_chats((60, 40))[0]), ("corpus", corpus_chats(100)[0])):
+        lines = [(kind, c["chat"]["lines"], n) for c in chats for n in range(len(c["chat"]["lines"]))]
+        pool += rng.sample(lines, min(count // 2, len(lines)))
+    picked = []
+    for kind, lines, n in pool:
+        before = rng.randint(0, 5)
+        context = [[l["who"] == lines[n]["who"], l["text"]] for l in lines[max(0, n - before):n]]
+        picked.append((kind, lines[n]["text"], context))
+    edges = ["", "   ", "😀", "😂😂😂", "\n\n", "[기쁨]좋아. [슬픔]싫어", "[윙크]", "[속마음:걱정]괜찮아", "첫째. 둘째. 셋째. 넷째. 다섯째. 여섯째. 일곱째. 여덟째. 아홉째. 열째.",
+             "하나。둘。셋。넷。다섯。여섯。일곱。여덟。아홉。열。열하나。", "안녕\n뭐해\n\n잘 가", "줄바꿈\n있는 글\n", "I am fine. How are you? Wow!",
+             "こんにちは。元気ですか？はい！", "Mr. Kim is here. He said hi.", "음... 글쎄", "https://example.com/a?b=1&c=2 여기 봐", "가나다라마바사아자차" * 50,
+             "a", "  앞뒤 공백  "]
+    contexts = [[], [[True, "안녕"]], [[False, "  띄어쓰기   많은 \n 글  "], [True, "응"]],
+                [[True, "하나"], [False, "둘"], [True, "셋"]], [[True, "a"], [False, "b"], [True, "c"], [False, "d"], [True, "e"]], [[False, ""]]]
+    for k, text in enumerate(edges):
+        picked += [("edge", text, contexts[(k + j) % len(contexts)]) for j in (0, 1)]
+    for kind, text, context in picked:
+        sentences = acting.sentences_of(text)
+        request = None
+        if sentences:
+            n = min(len(sentences), cc.MAX_BEATS)
+            ctx = tuple((m, t) for m, t in context)[-cc.CONTEXT_MAX:]
+            request = {"system": cc.PROMPT_V4, "content": cc.v2_content(sentences[:cc.MAX_BEATS], ctx),
+                       "grammar": cc.v4_grammar(n), "maxTokens": 12 + 8 * n, "count": n}
+        out.append({"kind": kind, "text": text, "context": context, "request": request})
+    return out
+
+
+def _malformed_answers(answer, count, rng):
+    """[(answer text, name, tokens mode)] a server (or a broken one) could answer in place of `answer`. Modes: "ok" the
+    tokens spell the answer, "none" no tokens, "short" the tokens of its first lines, "wrong" pieces that do not add up
+    to it, "empty" an empty list."""
+    lines = answer.split("\n")
+    first = lines[0]
+    cases = [
+        ("\n".join(lines[:-1]) if len(lines) > 1 else "", "fewer lines", "ok"), (answer + "\n" + "\n".join(["joy,2"] * (count + 2)), "more lines", "ok"),
+        ("zzz,2" + first[first.index(","):] if "," in first else "zzz,2", "unknown face", "ok"), ("joy,zzz,2", "unknown act", "ok"),
+        ("joy,none,2", "act none written", "ok"), ("joy,0", "level 0", "ok"), ("joy,4", "level 4", "ok"), ("joy,x", "level letter", "ok"),
+        ("joy,-1", "level negative", "ok"), ("joy,²", "level superscript", "ok"), ("joy,٣", "level arabic-indic", "ok"),
+        ("joy,２", "level full-width", "ok"), ("", "empty", "none"), ("  \n  ", "blank", "ok"), ("hold", "hold only", "ok"),
+        (",", "comma only", "ok"), (",,,", "commas only", "ok"), ("joy,hold", "face and hold", "ok"), ("joy,2,hold,hold", "hold twice", "ok"),
+        ("joy, 2", "spaces", "ok"), ("JOY,2", "upper case", "ok"), ("joy,2\r\njoy,1", "CRLF", "ok"), ("h,joy,1\njoy,2", "hidden first", "ok"),
+        ("joy,2\nh,zzz,1", "hidden unknown face", "ok"), ("joy,2\nh,joy,²", "hidden n superscript", "ok"),
+        ("joy,2\nc,hate,²", "severity superscript", "error"), ("joy,2\nc,none,0", "category none", "ok"), ("joy,2\nc,profanity,0", "severity 0", "ok"),
+        ("joy,2\nc,hate,x", "severity letter", "ok"), ("joy,2\nh,sad,1\nh,joy,2", "hidden twice", "ok"), ("joy,2\nh,joy,0", "hidden n 0", "ok"),
+        ("joy,2\nh,joy,9", "hidden n too big", "ok"), ("joy,ask,thank,2", "four parts", "ok"), ("joy,2\n\n\njoy,1", "blank lines", "ok"),
+        ("답: joy,2", "prefix", "ok"), (answer + "\n", "trailing line break", "ok"), ("joy,2 😀", "emoji after level", "ok"),
+        ("joy,,2", "empty act", "ok"), ("\tjoy,2", "tab", "ok"), ("joy,2 joy,1", "line separator", "ok"), ("joy,2\x85joy,1", "next line", "ok"),
+        ("joy,2\x0cjoy,1", "form feed", "ok"), (answer, "tokens none", "none"), (answer, "tokens cut", "short"), (answer, "tokens wrong", "wrong"),
+        (answer, "tokens empty", "empty"), (answer + "\njoy,2", "tokens a line short", "short"), ("joy,2\ncalm,1\nsad,3", "plain three", "ok"),
+        ("joy,ask,2,hold", "ask hold", "ok"), ("calm,thank,1\nsad,apologize,3,hold", "two lines", "ok"), ("c,hate,2", "category only", "ok"),
+        ("h,joy,1", "hidden only", "ok")]
+    for k in range(40):  # (more of them: a character taken out, put in or changed in a line of the answer)
+        at = rng.randrange(max(1, len(answer)))
+        change = rng.choice(("drop", "comma", "digit", "dup"))
+        mutated = (answer[:at] + answer[at + 1:] if change == "drop" else answer[:at] + "," + answer[at + 1:] if change == "comma"
+                   else answer[:at] + rng.choice("0489,") + answer[at:] if change == "digit" else answer[:at] + answer[at:at + 3] + answer[at:])
+        cases.append((mutated, f"mutation {change}", "ok"))
+    return cases
+
+
+def answer_cases(rng, answers=JUDGE_ANSWERS, malformed=JUDGE_MALFORMED):
+    """answers.json: [{"kind", "text", "count", "answer", "tokens": [[piece, logprob]] | None, "probs": [p] | None,
+    "label", "line", "error"?}]: a message of the stored dialogues, its labels written as the model answers
+    (chat_classify.v4_text), cut into tokens, and what is read of it (_read_answer). `answers` of them well formed
+    (kind "ok", "hidden" a feeling held in, "harm" with a `c,...` line, "emoji" with an emoji, "edge" with a face
+    this sure of itself (EDGE_SURENESS)), then `malformed` broken ones ("malformed")."""
+    import acting
+    import chat_classify as cc
+    pool = _judge_messages(rng)
+    emoji = [m for m in pool if any(ch in acting.EMOJI for ch in m["text"])]
+    emoji += [{"text": t, "beats": [{"face": f, "act": a, "lv": lv, "hold": False} for f, a, lv in beats], "hidden": {},
+               "count": len(beats)} for t, beats in EMOJI_MESSAGES if len(acting.sentences_of(t)) == len(beats)]
+    hidden = [m for m in pool if m["hidden"].get("feel", "none") != "none"]
+    scale = lambda full: max(1, full * answers // JUDGE_ANSWERS)  # noqa: E731
+    wanted = ([("edge", rng.choice(pool)) for _ in range(min(len(EDGE_SURENESS), answers // 4))] +
+              [("emoji", m) for m in rng.sample(emoji, min(len(emoji), scale(35)))] +
+              [("hidden", m) for m in rng.sample(hidden, scale(40))] + [("harm", rng.choice(pool)) for _ in range(scale(30))])
+    wanted += [("ok", m) for m in rng.sample(pool, max(0, answers - len(wanted)))]
+    out = []
+    for k, (kind, m) in enumerate(wanted):
+        answer = {"beats": m["beats"], "hidden": m["hidden"]}
+        if kind == "harm":
+            answer.update(category=rng.choice(cc.CATEGORIES[:-1]), severity=rng.randint(1, 3))
+        text = cc.v4_text(answer)
+        no_tokens = kind not in ("edge", "emoji") and k % 3 == 0
+        targets = {}
+        if kind == "edge":
+            targets = {0: (EDGE_SURENESS[k % len(EDGE_SURENESS)], True)}
+        else:
+            for b in range(len(m["beats"])):  # (some faces the model is unsure of: p over the threshold's two sides)
+                if rng.random() < (0.7 if kind == "emoji" else 0.3):
+                    targets[b] = (_unsure(rng), False)
+        tokens = None if no_tokens else _answer_tokens(text, rng, targets)
+        out.append(_read_answer("me", m["text"], m["count"], text, tokens, kind))
+    bases = rng.sample([m for m in pool if m["count"] >= 2], malformed)
+    for k, m in enumerate(bases):  # (case k of the list, of a message of two sentences at least)
+        text = cc.v4_text({"beats": m["beats"], "hidden": m["hidden"]})
+        replaced, name, mode = _malformed_answers(text, m["count"], rng)[k]
+        tokens = _answer_tokens(replaced, rng, {0: (_unsure(rng), False)})
+        tokens = {"none": None, "empty": [], "short": tokens[:max(1, len(tokens) // 2)],
+                  "wrong": tokens[:-1] + [["x" + tokens[-1][0], tokens[-1][1]]] if tokens else tokens}.get(mode, tokens)
+        case = _read_answer("me", m["text"], m["count"], replaced, tokens, "malformed")
+        case["name"] = name
+        out.append(case)
+    return out
+
+
+def judged_chat_cases(rng, count=JUDGE_CHATS):
+    """chats.json: [{"id", "messages": [{"who", "text", "answer", "tokens"}], "cases": [answer case of each message
+    (_read_answer, the line made as the studio makes it: to_line(who, text, label))], "lines": [the lines], "blocked":
+    [the numbers of the lines the filter holds back], "chat": {"lines": the others, "at_once": False}, "plans": {"me",
+    "other"} as plan_chat makes them, or None when every line is blocked}], `count` dialogues of dialogues_relabel and
+    dialogues_lang (the first speaker "other"; 3 to 10 messages). Every message is answered as the model would, with
+    tokens for two thirds; the 2nd message of every 4th dialogue has a harm line, the 1st of every 5th an answer nobody
+    can read (the rule's line)."""
+    import acting
+    import chat_classify as cc
+    eligible = []
+    for folder in (DIALOGUES_RELABEL, DIALOGUES_LANG):
+        for path in sorted(folder.glob("*.jsonl")):
+            for text in path.read_text(encoding="utf-8").splitlines():
+                if text.strip():
+                    d = json.loads(text)
+                    lines, why = _v4_convertible(d)
+                    if lines is not None and 3 <= len(d["messages"]) <= 10:
+                        eligible.append(d)
+    out = []
+    for k, d in enumerate(rng.sample(eligible, min(count, len(eligible)))):
+        first, messages, cases = d["messages"][0]["who"], [], []
+        for n, m in enumerate(d["messages"]):
+            who = "other" if m["who"] == first else "me"
+            answer = {"beats": m["beats"], "hidden": m.get("hidden") or {}}
+            if k % 4 == 1 and n == 1:
+                answer.update(category="profanity", severity=1)
+            text = cc.v4_text(answer)
+            if k % 5 == 2 and n == 0:
+                text = "zzz,2"
+            targets = {b: (_unsure(rng), False) for b in range(len(m["beats"])) if rng.random() < 0.3}
+            tokens = None if rng.random() < 1 / 3 else _answer_tokens(text, rng, targets)
+            said = min(len(acting.sentences_of(m["text"])), cc.MAX_BEATS)
+            cases.append(_read_answer(who, m["text"], said, text, tokens, "chat"))
+            messages.append({"who": who, "text": m["text"], "answer": text, "tokens": tokens})
+        lines = [c["line"] for c in cases]
+        acted = [n for n, line in enumerate(lines) if not line.get("blocked")]  # (as the studio's chat does)
+        chat = {"lines": [lines[n] for n in acted], "at_once": False}
+        out.append({"id": f"judge-{d['id']}", "messages": messages, "cases": cases, "lines": lines,
+                    "blocked": [n for n in range(len(lines)) if n not in acted], "chat": chat,
+                    "plans": plan_chat(chat) if acted else None})
+    return out
+
+
+def judge_fixtures(out, requests=JUDGE_REQUESTS, answers=JUDGE_ANSWERS, malformed=JUDGE_MALFORMED, chats=JUDGE_CHATS):
+    """The references of the Rust judge, written to out/judge: requests.json (request_cases), answers.json (answer_cases)
+    and chats.json (judged_chat_cases), the sizes as given (seeded: JUDGE_SEED). Returns the three lists."""
+    import random
+    import time
+    start = time.time()
+    out = Path(out) / "judge"
+    made = (request_cases(random.Random(JUDGE_SEED), requests), answer_cases(random.Random(JUDGE_SEED + 1), answers, malformed),
+            judged_chat_cases(random.Random(JUDGE_SEED + 2), chats))
+    for name, data in zip(("requests", "answers", "chats"), made):
+        _write(out / f"{name}.json", data)
+    print(f"judge: {len(made[0])} requests, {len(made[1])} answers, {len(made[2])} chats, {time.time() - start:.0f}s")
+    return made
+
+
 def write_fixtures(catalog, out):
     """The bundle of the test combinations' items and, per combination, the Python assembly (out/combos)."""
     out = Path(out)
@@ -1400,6 +1678,7 @@ def write_fixtures(catalog, out):
     _write(out / "face_cases.json", face_cases())
     acting_fixtures(out, catalog)
     planner_fixtures(out)
+    judge_fixtures(out)
 
 
 # what else the references are made by, besides the modules imported and the files read while they are written: the
