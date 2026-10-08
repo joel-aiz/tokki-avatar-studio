@@ -150,13 +150,15 @@
 
 ## 실시간 엔진 (`engine/`)
 
-Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생을 옮긴 것이다. 파이썬을 고치면 엔진과 어긋날 수 있다. 엔진을 고치기 전에
-`engine/README.md`를 읽는다. 자주 틀릴 규칙:
+Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 그리고 대사에서 연기 계획을 만드는 규칙(`acting.perform`의 채팅 경로)을 옮긴
+것이다. 파이썬을 고치면 엔진과 어긋날 수 있다. 엔진을 고치기 전에 `engine/README.md`를 읽는다. 자주 틀릴 규칙:
 
-- `pipeline/face_channels.py`, `acting.py`, `expressions.py`, 몸짓·기호·효과 모션(`motions.py`), `motion_types.py`,
-  `joint_rules.py`를 고치면 `engine/scripts/fixtures.sh` → `cd engine && cargo test`를 돌린다. `pytest`만으로는 엔진과
-  어긋난 것이 드러나지 않는다.
-- 값만 바꾼 것(표정 세기, 클립, 상수)은 다시 내보내면 끝난다. 로직을 바꾼 것은 시험이 알려 주는 곳(샘플·프레임·부품)을
-  Rust에서 같이 고친다. 허용 오차를 넓히거나 경우를 빼서 통과시키지 않는다.
+- `pipeline/face_channels.py`, `acting.py`, `chat_classify.py`, `expressions.py`, 몸짓·기호·효과 모션(`motions.py`),
+  `motion_types.py`, `joint_rules.py`, `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
+  `engine/scripts/fixtures.sh` → `cd engine && cargo test`를 돌린다. `pytest`만으로는 엔진과 어긋난 것이 드러나지 않는다.
+- 값만 바꾼 것(표정 세기, 클립, 상수, 단어 목록, 레시피)은 다시 내보내면 끝난다. 로직을 바꾼 것은 시험이 알려 주는
+  곳(샘플·프레임·부품·함수)을 Rust에서 같이 고친다. 허용 오차를 넓히거나 경우를 빼서 통과시키지 않는다.
+- `acting.py`의 정규식은 Rust에 같은 판정을 하는 함수로 옮겨져 있다. 정규식을 고치면 `cargo test`가 그 함수를 알려 주므로
+  함수도 같이 고친다.
 - 엔진에서 보기에 괜찮은 작은 차이는 파이썬을 고치지 않고 `engine/README.md`의 「알려진 한계」에 적는다(든 아이템: 엔진은
   평소에 보이고 손 몸짓 동안만 숨긴다).
