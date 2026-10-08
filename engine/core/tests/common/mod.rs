@@ -161,7 +161,8 @@ pub fn plan_differences(got: &serde_json::Value, want: &serde_json::Value, count
     }
     let (dg, dw) = (got["duration"].as_f64().unwrap_or(f64::NAN), want["duration"].as_f64().unwrap_or(f64::NAN));
     if !near(dg, dw) {
-        out.push(PlanDifference { t: dg.min(dw), part: "duration".into(), what: format!("duration {dg}, the reference {dw}") });
+        // (at the end of the longer one: a length is what the rest adds up to, so what differs before it is named first)
+        out.push(PlanDifference { t: dg.max(dw), part: "duration".into(), what: format!("duration {dg}, the reference {dw}") });
     }
     let (lg, lw) = (object(&got["layers"]), object(&want["layers"]));
     for layer in lg.keys().chain(lw.keys()).collect::<std::collections::BTreeSet<_>>() {

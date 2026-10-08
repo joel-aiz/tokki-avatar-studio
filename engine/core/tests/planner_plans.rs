@@ -42,6 +42,65 @@ fn a_speakers_plan_is_the_actors() {
              solo.len(), count.keys, count.pulses, count.pulse_keys, count.worst);
 }
 
+/// The comparison itself: a plan changed in one place is seen to differ there, and the first difference in time is
+/// the one reported.
+#[test]
+fn the_comparison_sees_a_plan_that_differs() {
+    let want = chat_file("solo-greeting-said")["plans"]["me"].clone();
+    let differences = |change: &dyn Fn(&mut Value)| {
+        let mut got = want.clone();
+        change(&mut got);
+        common::plan_differences(&got, &want, &mut PlanCount::default())
+    };
+    assert!(differences(&|_| {}).is_empty());
+    let one = |change: &dyn Fn(&mut Value), part: &str, said: &str| {
+        let found = differences(change);
+        assert_eq!(found.len(), 1, "{part}: {said}");
+        assert!(found[0].part == part && found[0].what.contains(said), "{part}: {}", found[0].what);
+    };
+    // a value or a time a little off, a key more or less, a channel or a gesture only one has
+    one(&|p| p["layers"]["mouth"]["keys"]["mouth_open"][7][1] = json!(p["layers"]["mouth"]["keys"]["mouth_open"][7][1].as_f64().unwrap() + 1e-8), "mouth", "channel mouth_open, key 7");
+    one(&|p| p["layers"]["blink"]["keys"]["blink"][3][0] = json!(p["layers"]["blink"]["keys"]["blink"][3][0].as_f64().unwrap() - 1e-8), "blink", "channel blink, key 3");
+    one(&|p| { p["layers"]["saccade"]["keys"]["gaze_x"].as_array_mut().unwrap().pop(); }, "saccade", "none of");
+    one(&|p| p["layers"]["saccade"]["keys"]["gaze_x"].as_array_mut().unwrap().push(json!([99.0, 0.0])), "saccade", "the reference has");
+    one(&|p| { p["layers"]["head"]["pulses"]["head_nod"].as_array_mut().unwrap().pop(); }, "head", "only the reference has it");
+    // (a gesture taken out of the middle moves every one after it: each is a difference, the first the one taken out)
+    let moved = differences(&|p| { p["layers"]["head"]["pulses"]["head_nod"].as_array_mut().unwrap().remove(0); });
+    assert!(moved.len() > 1 && moved.iter().min_by(|a, b| a.t.total_cmp(&b.t)).unwrap().what.contains("channel head_nod, pulse 0, key 0"));
+    one(&|p| p["layers"]["head"]["pulses"]["head_nod"][2][1][1] = json!(0.5), "head", "channel head_nod, pulse 2, key 1");
+    one(&|p| { p["layers"]["accent"]["pulses"].as_object_mut().unwrap().remove("brow_raise"); }, "accent", "only the reference has pulses of it");
+    one(&|p| p["layers"]["body"]["keys"]["sway"] = json!([[1.0, 0.5]]), "body", "only the plan made has keys of it");
+    one(&|p| { p["layers"].as_object_mut().unwrap().remove("look"); }, "look", "only one plan has the layer");
+    one(&|p| p["duration"] = json!(p["duration"].as_f64().unwrap() + 1e-6), "duration", "duration");
+    one(&|p| p["gestures"][0]["size"] = json!(0.55), "gestures", "size");
+    one(&|p| p["gestures"].as_array_mut().unwrap().clear(), "gestures", "none of 0");
+    one(&|p| p["marks"].as_array_mut().unwrap().push(json!({"start": 1.0, "name": "sigh"})), "marks", "the reference has 0");
+    one(&|p| p["lines"][1]["chars"][2][1] = json!(0.001), "lines", "chars");
+    one(&|p| p["lines"][0]["text"] = json!("하이!"), "lines", "text");
+    one(&|p| p["alive"][2]["phases"][1] = json!(0.25), "alive", "phases");
+    one(&|p| { p.as_object_mut().unwrap().remove("effects"); }, "plan", "effects");
+    // (within the tolerance: no difference)
+    assert!(differences(&|p| p["duration"] = json!(p["duration"].as_f64().unwrap() + 1e-10)).is_empty());
+    // of several, the first in time is the one a failure names
+    let several = differences(&|p| {
+        p["duration"] = json!(1.0);
+        p["layers"]["mouth"]["keys"]["mouth_open"][7][1] = json!(0.123);
+        p["layers"]["saccade"]["keys"]["gaze_y"][0][1] = json!(0.9);
+    });
+    let first = several.iter().min_by(|a, b| a.t.total_cmp(&b.t)).unwrap();
+    assert!(several.len() == 3 && first.part == "saccade" && first.t == 0.6, "{}", first.what);
+}
+
+#[test]
+#[should_panic(expected = "the chat's id: layer mouth, channel mouth_open, key 7: ")]
+fn a_plan_that_differs_fails_with_its_chat_and_the_first_difference() {
+    let want = chat_file("solo-greeting-said")["plans"]["me"].clone();
+    let mut got = want.clone();
+    got["layers"]["mouth"]["keys"]["mouth_open"][7][1] = json!(0.123);
+    got["duration"] = json!(1.0);
+    assert_plan(&got, &want, "the chat's id");
+}
+
 #[test]
 fn a_plan_made_is_read_back_and_played() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
