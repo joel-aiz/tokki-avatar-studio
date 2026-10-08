@@ -944,7 +944,9 @@ def _edge_chats():
         ("emoji-only", [say("me", "😀"), say("other", "😂😂"), say("me", "🥺")]),
         ("tags-only", [say("other", "[윙크]"), say("me", "[기쁨:0.8]"), say("other", "[손흔들기]")]),
         ("symbols", [say("other", "..."), say("me", "???"), say("other", "!!!"), say("me", "~~~")]),
-        ("mixed-languages", [say("other", "Hello! How are you?"), say("me", "こんにちは。元気です。"), say("other", "I'm 괜찮아 3.5 😀")]))]
+        ("mixed-languages", [say("other", "Hello! How are you?"), say("me", "こんにちは。元気です。"), say("other", "I'm 괜찮아 3.5 😀")]),
+        ("no-lines", []),
+        ("empty-line", [say("me", "")]))]
 
 
 def judged_chats():
