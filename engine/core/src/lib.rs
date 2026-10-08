@@ -13,6 +13,7 @@ pub mod feeling;
 mod geom;
 pub mod line;
 pub mod mood;
+pub mod mouth;
 mod pose;
 pub mod performance;
 pub mod pynum;

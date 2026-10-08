@@ -11,6 +11,7 @@
 use crate::bundle::Ordered;
 pub use crate::line::{beats_in, BeatIn, EmotionIn, HiddenIn, LineIn, ReactionIn};
 use crate::line::{check_judgement, given};
+use crate::mouth::Syllable;
 use crate::pynum::{first_least, py_div, py_float, py_max, py_min, py_sorted, py_sum};
 use crate::rules::{Behavior, RecipeGaze, RecipeParts, Rules};
 use crate::text;
@@ -109,6 +110,8 @@ pub struct Sentence {
     pub start: f64,
     /// s, the last syllable's end
     pub stop: f64,
+    /// the mouth of each syllable said (mouth::syllable_mouths), once the sentence is timed; none before
+    pub syllables: Vec<Syllable>,
 }
 
 /// The mood under a sentence that has a feeling of its own, as mood_worn gives it: (mix, intensity), or None for a
@@ -428,7 +431,7 @@ pub fn parse_line(
         }
         out.push(Sentence {
             text: body, end, emotion: mix, intensity: level, tags: std::mem::take(&mut current_tags), tagged, plain: bland,
-            face: None, act: None, sure: None, hold: false, cap: None, start: 0.0, stop: 0.0,
+            face: None, act: None, sure: None, hold: false, cap: None, start: 0.0, stop: 0.0, syllables: Vec::new(),
         });
     }
     if let Some(last) = out.last_mut() {
