@@ -1,23 +1,33 @@
 # 아바타 엔진 (시험판)
 
-설계: `docs/superpowers/specs/2026-10-03-engine-package-slice-design.md` · 계획: `docs/superpowers/plans/2026-10-03-engine-package-slice.md` · 연기 재생 설계: `docs/superpowers/specs/2026-10-07-engine-acting-player-design.md`
+설계: `docs/superpowers/specs/2026-10-03-engine-package-slice-design.md` · 계획: `docs/superpowers/plans/2026-10-03-engine-package-slice.md` · 연기 재생 설계: `docs/superpowers/specs/2026-10-07-engine-acting-player-design.md` · 연기 계획 만들기와 실시간 대화 설계: `docs/superpowers/specs/2026-10-08-engine-acting-planner-design.md`
 
-Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 파이썬이 만든 연기 계획을 시각에 맞춰 재생한다. 웹(wasm)·iOS·Android 예제 앱이 같은 코어를 쓴다.
+Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글(채팅 메시지)에서 두 아바타의 연기 계획을 기기에서 만들고, 메시지가 오는 대로 이어 붙여 시각에 맞춰 재생한다. 파이썬이 만든 연기 계획도 그대로 재생한다. 웹(wasm)·iOS·Android 예제 앱이 같은 코어를 쓴다.
+
+## 새로 된 것
+- **기기에서 연기 계획 만들기.** 스튜디오 채팅 탭이 쓰는 파이썬의 연기자(`pipeline/acting.py`의 `perform`과 도우미)를 Rust로 옮겼다. 같은 대화를 주면 파이썬과 같은 계획이 나온다(기준 대화 1,170개의 계획이 키 하나까지 같다).
+  - 옮긴 것: 문장 나누기(링크·이모지·줄임표), 대괄호 태그, 단어 규칙으로 감정 고르기, 레시피(표정 + 의도), 한 메시지의 표정 변화 수(감정 예산), 분위기 이어가기, 「한꺼번에 표시」로 줄이기, 말하는 쪽(표정이 말보다 먼저, 음절별 입 모양, 웃음, 강조, 질문, 고개, 윙크·메롱, 시선 피하기, 몸짓·기호·효과, 속마음), 듣는 쪽(끄덕임, 들은 내용을 따라 하는 표정, 반응), 전체 마무리(깜빡임, 눈 떨림, 쉴 때의 숨과 미세한 흔들림).
+  - 옮기지 않은 것: 목소리(TTS)에 입 맞추기, 글자가 하나씩 흘러 들어오는 답(글자 단위 도착), 채팅이 아닌 대본(`me`가 없는 대본). 이런 입력은 오류로 돌려준다.
+- **실시간 대화(`Chat`).** 메시지를 하나씩 받아 두 아바타의 계획을 만든다. 재생 중이던 시각 그대로 새 계획으로 갈아타고, 갈아타는 0.2초는 이전 값에서 새 값으로 섞는다. 파이썬에 없던 규칙(빈 시간, 시작 여유, 끝 미루기, 긴 대화 접기, 나와 상대 둘로 고정한 참가자)이 들어갔다.
+- **모델 판정의 입력 자리.** `say`가 `labelsJson`으로 문장별 표정·의도·세기·확신을 받는다. 모델은 아직 엔진 안에서 돌지 않는다. 판정이 없으면 단어 규칙이 고른다.
 
 ## 만들기
 묶음과 기준 그림은 커밋하지 않고 생성한다. 무엇을 하든 `engine/scripts/fixtures.sh`를 먼저 돌린다.
 
 | 할 일 | 명령 |
 |---|---|
-| 묶음과 기준 | `engine/scripts/fixtures.sh` |
+| 묶음과 기준 | `engine/scripts/fixtures.sh` (약 26초) |
 | 시험(맥) | `cd engine && cargo test` (속도는 `cargo test --release`) |
+| 오래 걸리는 시험(`#[ignore]`) | `cd engine && cargo test --release -p avatar-engine --test chat -- --ignored --skip how_long` (약 3분 13초) |
+| 계획·메시지 시간 재기 | `cd engine && cargo test --release -p avatar-engine --test planner_plans -- --ignored --nocapture`, `cargo test --release -p avatar-engine --test chat -- --ignored how_long --nocapture` |
 | 카탈로그 전체 묶음 | `.venv/bin/python pipeline/engine_bundle.py --all` → `build/engine_bundle` (약 1분 30초). 고른 아이템만: `--items top/top003 hair/hair001 --out 폴더` |
 | 전체 묶음 확인 | `cd engine && cargo test -p avatar-engine --release --test whole -- --ignored --nocapture` (모든 아이템을 읽고, 기본 아바타에 입혀 팔·다리를 움직여 그린다. 전체 묶음을 먼저 만든다) |
-| 웹 | `engine/scripts/build-web.sh`, `engine/scripts/serve-web.sh` → http://127.0.0.1:8790 (묶음 `bundle`과 샘플 대화 `performances`를 함께 내준다) |
-| 웹 맥과 같은 그림 확인 | `node engine/web/test/parity.mjs` (`build-web.sh`가 만든 `pkg-node`와, `cd engine && cargo test`가 쓰는 `engine/fixtures/out/native/*.rgba` 필요. 시험을 먼저 돌린다) |
-| iOS | `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate` 후 Xcode로 실행 (`project.yml`이 바뀌었으니 `xcodegen generate`를 다시 돌린다) |
+| 웹 | `engine/scripts/build-web.sh`, `engine/scripts/serve-web.sh` → http://127.0.0.1:8790 (묶음 `bundle`과 샘플 대화 `chat_samples.json`을 함께 내준다) |
+| 웹 맥과 같은 계획·그림 확인 | `node engine/web/test/parity.mjs` (`build-web.sh`가 만든 `pkg-node`와, `cd engine && cargo test`가 쓰는 `engine/fixtures/out/native/*`가 필요하다. 맥의 기준 파일은 커밋하지 않고 `cargo test`가 쓰므로 `cargo test`를 먼저 돌린다) |
+| 웹 예제 시험 | `node engine/web/test/example_smoke.mjs` (가짜 시계로 메시지·샘플·30초 재계획·autodemo를 돌린다) |
+| iOS | `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate` 후 Xcode로 실행 |
 | iOS 시뮬레이터 빌드 | `xcodebuild -project AvatarExample.xcodeproj -scheme AvatarExample -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=17.5' build` (`engine/apple/Example`에서) |
-| Android | `engine/scripts/build-android.sh`, `cd engine/android && ./gradlew assembleDebug` (.aar는 아직 없고, .so와 바인딩이 예제 앱에 바로 들어간다. `build-android.sh`가 묶음과 `performances`를 앱 assets로 복사한다) |
+| Android | `engine/scripts/build-android.sh`, `cd engine/android && ./gradlew assembleDebug` (.aar는 아직 없고, .so와 바인딩이 예제 앱에 바로 들어간다. `build-android.sh`가 묶음과 `chat_samples.json`을 앱 assets로 복사한다) |
 
 주의
 - 처음 `build-web.sh`는 wasm-pack을 설치하느라 10분 넘게 걸린다.
@@ -25,41 +35,129 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 파
 - Android는 `JAVA_HOME`이 필요하다. Android Studio에 든 JDK를 쓴다: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`. compileSdk는 34다.
 
 ## 연기 재생
-연기 계획은 파이썬 파이프라인이 만들고(대본 하나, 아바타 하나에 JSON 하나), 엔진은 앱이 주는 시각의 순간을 그린다. 엔진에는 타이머가 없다. 시계는 앱이 가진다. 같은 시각을 두 엔진에 주면 두 아바타가 맞물리고, 일시정지·되감기는 앱이 넣는 시각만 바꾸면 된다.
+연기 계획은 두 곳에서 온다. 파이썬 파이프라인이 만든 JSON(대본 하나, 아바타 하나에 JSON 하나)을 읽거나, 엔진이 글에서 직접 만든다(`Chat`). 어느 쪽이든 엔진은 앱이 주는 시각의 순간을 그린다. 엔진에는 타이머가 없다. 시계는 앱이 가진다. 같은 시각을 두 엔진에 주면 두 아바타가 맞물리고, 일시정지·되감기는 앱이 넣는 시각만 바꾸면 된다.
 
 | | Swift / Kotlin | 웹(wasm) |
 |---|---|---|
 | 계획 읽기 | `Performance(json:)` (깨졌거나 형식 버전이 다르면 오류) | `new Performance(bytes)` |
 | 전체 길이(초) | `duration()` | `.duration` |
 | 대사 목록 | `lines()` → `SpokenLine`(`number`, `mine`, `text`, `start`, `end`) | `linesJson()` (JSON 문자열) |
-| 그 시각에 말하는 대사 | `said(seconds:)` → `Said`(`line`: `lines()`의 번호, `chars`: 말한 글자 수), 없으면 nil | `saidLine(seconds)` (없으면 -1), `saidChars(seconds)` |
+| 그 시각에 말하는 대사 | `said(seconds:)` → `Said`(`line`: 대사의 번호, `chars`: 말한 글자 수), 없으면 nil | `saidLine(seconds)` (없으면 -1), `saidChars(seconds)` |
 | 재생 시작 | `engine.play(performance:)` (던진다) | `engine.play(performance)` |
+| 재생 중인 시각에서 새 계획으로 갈아타기(섞기) | `engine.playBlended(performance:blend:)` | `engine.playBlended(performance, blend)` |
 | 지금 몇 초인지 | `engine.seek(seconds:)` | `engine.seek(seconds)` |
 | 재생 끝 | `engine.stop()` | `engine.stop()` |
 | 재생 중인지 | `engine.playing()` | `engine.playing()` |
 
-`play`는 처음 시각에서 시작하고, `seek` 뒤 `renderInto`(웹은 `render`)로 그 순간을 그린다.
+`play`는 계획의 처음에서 시작하고, `seek` 뒤 `renderInto`(웹은 `render`)로 그 순간을 그린다. `playBlended`는 지금 `seek`로 가 있는 시각에서 새 계획을 이어받고, 0.2초 동안 이전 계획의 값에서 새 계획의 값으로 섞는다. UniFFI는 같은 이름의 메서드 둘을 내보내지 못해서 Swift·Kotlin에서도 `play`와 이름이 다르다.
 
 웹에서 이 클래스는 `Performance`라는 이름으로 내보내진다. 브라우저의 전역 `performance` 객체(시간 재는 `performance.now()`)와 이름이 겹치니 가져올 때 다른 이름으로 바꾼다. 예제는 `Plan`을 쓴다: `import init, { Performance as Plan } from './pkg/avatar_web.js'`.
 
-- 0보다 작은 시각은 0, 끝을 넘으면 마지막 프레임으로 본다. 숫자가 아닌 값은 0이다.
+- 0보다 작은 시각은 계획의 처음, 끝을 넘으면 마지막 프레임으로 본다. 숫자가 아닌 값은 계획의 처음이다. 계획에는 원점(`origin`, 앱 시계로 계획의 0초)이 있고 `seek(now)`는 계획 안의 `now - origin`을 본다. 파이썬이 만든 계획의 원점은 0이다.
 - 재생 중 `setLook`·`setChannel`·`setFeeling`의 값은 계획의 값에 더해진다. 감정 다이얼은 얼굴의 모든 부위에 더해진다. 다이얼 값은 앱이 `tick(dt)`나 `snap()`을 부를 때만 따라온다(값을 넣는 것만으로는 그림이 바뀌지 않는다). `setArm`·`setLeg`는 무시한다(몸짓 클립과 겹치면 팔이 튄다).
-- `play`는 계획이 쓰는 몸짓·기호·효과·채널·감정이 묶음에 없으면 오류를 낸다. 이때 엔진은 재생하던 것을 그대로 둔다.
+- `play`·`playBlended`는 계획이 쓰는 몸짓·기호·효과·채널·감정이 묶음에 없으면 오류를 낸다. 이때 엔진은 재생하던 것을 그대로 둔다.
 - 길이가 1시간(3,600초)을 넘거나 시각이 -3,600~7,200초 밖에 있는 계획은 읽을 때 거절한다.
 - 재생하지 않을 때는 이전과 같다. 넣은 값을 따라가며 그린다(`tick`).
 
 ### 대사의 말하는 사람
-계획의 `lines`에서 `mine`은 그 계획이 속한 아바타가 한 대사면 참, 그 대화 상대가 한 대사면 거짓이다(`number`는 계획 안의 순서). 한 대화의 두 계획(나·상대)에는 같은 대사가 들어 있다. 예제는 나의 계획의 대사를 보여 주고 `mine`이 참이면 「나」로 적는다. 라이브 대화(`Chat`)의 `lines()`에서는 `mine`이 「내가 한 말」이고 `number`는 대화 전체에서 이어지는 번호다. 말한 글자 수는 코드 포인트로 센다(파이썬이 글자를 세는 방식과 같다).
+계획의 `lines`에서 `mine`은 그 계획이 속한 아바타가 한 대사면 참, 그 대화 상대가 한 대사면 거짓이다(`number`는 계획 안의 순서). 한 대화의 두 계획(나·상대)에는 같은 대사가 들어 있다. 라이브 대화(`Chat`)의 `lines()`에서는 `mine`이 「내가 한 말」이고 `number`는 대화 전체에서 이어지는 번호다. 말한 글자 수는 코드 포인트로 센다(파이썬이 글자를 세는 방식과 같다).
+
+## 실시간 대화 쓰는 법
+`Chat`은 메시지를 받아 둘의 계획(`ChatPlans`: 나와 상대)을 준다. 앱이 하는 일은 같다. 세 플랫폼의 차이는 이름뿐이다.
+
+1. 대화를 열 때 `Chat`을 하나 만든다. 시계는 앱이 가진다. 대화를 연 뒤 계속 흐르는 시각 하나(초)를 `say`·`plans`·`seek`에 같이 준다. 되돌리거나 새로 시작하지 않는다(새 대화는 새 `Chat`).
+2. 메시지가 오면 `say`에 누가 말했는지, 글, 도착 시각을 준다. `say`가 돌려주는 숫자는 그 대사의 번호다(대화 안에서 이어지고 다시 쓰지 않는다).
+3. `say`를 부른 뒤마다, 그리고 메시지가 없어도 30초마다 `plans(now)`를 부른다. 계획은 지금부터 60초 뒤까지(대사가 더 길면 그 끝까지) 만들어져 기다리는 동안에도 숨쉬고 깜빡인다. 40초 안에 다시 계획하면 지금보다 앞은 바뀌지 않는다.
+4. 새 계획을 두 엔진에 `playBlended(…, 0.2)`로 준다. 지금 그리던 시각에서 0.2초 동안 이전 값에서 새 값으로 섞여 튀지 않는다. 그 전에 두 엔진에 `seek(now)`를 해 둔다.
+5. 매 프레임 `seek(now)` 뒤 그린다.
+6. 말풍선은 `lines()`와 `said(now)`로 만든다. `lines()`는 지금 계획에 든 대사(창)만 돌려준다. 긴 대화가 접히면(쉬는 중에 600초가 넘은 대화는 뒤의 줄만으로 다시 계획한다) 앞쪽 대사는 사라지므로, 지난 메시지 목록은 앱이 `say`가 돌려준 번호로 직접 가진다. `said(now)`는 지금 말하는 대사의 번호와 말한 글자 수다. 강제로 접힌 뒤에는 이어받은 첫 줄이 시작할 때까지 `said(now)`가 비어 있으므로, 창의 첫 번호(`lines()[0].number`)보다 작은 번호의 메시지는 다 말한 것으로 보여 준다.
+7. 오류가 나면(`say`, `plans`) 대화는 부르기 전 그대로다. 오류 메시지에는 쓴 글이 들어가지 않는다.
+
+Swift:
+```swift
+let chat = try Chat(bundle: bundle, rate: nil, atOnce: true, seed: 0)   // rate: nil이면 연기자의 말 빠르기
+let number = try chat.say(who: .me, text: "와 진짜 오랜만이야!", at: now, labelsJson: nil)   // UInt64
+let plans = try chat.plans(now: now)                       // ChatPlans { me, other }
+try meEngine.playBlended(performance: plans.me, blend: 0.2)
+try otherEngine.playBlended(performance: plans.other, blend: 0.2)
+// 매 프레임: engine.seek(seconds: now) → renderInto(...)
+let lines = chat.lines()                                   // [SpokenLine] 지금 창만
+if let said = chat.said(seconds: now) { /* said.line: 번호, said.chars: 말한 글자 수 */ }
+```
+
+Kotlin:
+```kotlin
+val chat = Chat(bundle, null, true, 0uL)                   // rate, atOnce, seed
+val number = chat.say(Who.ME, "와 진짜 오랜만이야!", now, null)   // ULong, MobileException을 던진다
+val plans = chat.plans(now)                                // ChatPlans(me, other): Disposable
+meEngine.playBlended(plans.me, 0.2)
+otherEngine.playBlended(plans.other, 0.2)
+// 매 프레임: engine.seek(seconds) → renderInto(...)
+val lines = chat.lines()                                   // List<SpokenLine>
+val said = chat.said(now)                                  // Said(line, chars)?
+```
+
+JS(wasm):
+```js
+const chat = Chat.with(bundle, null, true, 0);             // new Chat(bundle)도 된다(기본값)
+const number = chat.say(true /* 내가 한 말 */, '와 진짜 오랜만이야!', now, undefined);  // number
+const plans = chat.plans(now);                             // ChatPlans
+const me = plans.takeMe(), other = plans.takeOther();      // 한 번씩만(두 번째는 던진다)
+meEngine.playBlended(me, 0.2);
+otherEngine.playBlended(other, 0.2);
+me.free(); other.free(); plans.free();                     // 엔진이 계획을 복사해 갖는다
+const lines = JSON.parse(chat.linesJson());                // [{number, mine, text, start, end}]
+const line = chat.saidLine(now), chars = chat.saidChars(now);   // line은 없으면 -1
+```
+
+- `atOnce`(기본 참): 메시지 글이 한꺼번에 뜨는 채팅 방식이다. 긴 메시지는 5~6초 안에 줄여 연기한다. 거짓이면 말하는 대로 연기하고 글은 `said`의 글자 수만큼 보여 준다.
+- `seed`(선택): 눈 깜빡임·눈 떨림의 리듬을 정한다. 대화마다 다른 수(대화 번호 등)를 주면 새 대화가 앞 대화와 같은 타이밍으로 깜빡이지 않는다. 안 주면 0이다. 접힐 때마다 시드가 바뀐다.
+- `at`(선택, 초): 메시지가 도착한 앱 시계다. 없으면 앞 줄이 끝난 바로 뒤에 시작한다. 대화 전체를 한 번에 주는 샘플 재생이 그렇게 한다(스튜디오 채팅 탭과 같은 연기가 나온다). `at`은 앞 메시지의 `at`보다 앞설 수 없다.
+- `labelsJson`: 모델 판정을 넣는 자리다. 멤버는 `emotion`, `intensity`, `beats`, `hidden`, `reaction`이고 모르는 멤버는 거절한다. 감정·표정·의도 이름이 묶음에 없어도 `say`가 오류를 낸다. 100,000바이트까지. 없으면(null) 단어 규칙이 고른다.
+- 거절하는 입력: 글 2,000 코드 포인트 초과, `at`이 숫자가 아니거나 음수이거나 10억 초 초과, 앞 메시지의 도착 시각보다 앞선 `at`, 말 빠르기 0이나 1~40 음절/초 밖, 이미 계획한 줄이 `at`보다 300초 넘게 뒤에 끝나는 경우(너무 밀린 메시지), 한 계획에 담을 수 없는 줄 수.
+- 웹에서 wasm이 내준 핸들(`Chat`, `ChatPlans`, `Performance`)은 쓰고 나면 `free()`한다. 메시지마다 계획 한 쌍을 만들므로 안 하면 샌다.
+- 계획 만들기는 몇 ms가 걸리지만 대화 창이 길수록 늘어난다(맥 release에서 5줄 창은 메시지당 1.9 ms, 60줄 창은 25 ms). 실제 앱에서는 UI 스레드가 아닌 곳에서 부른다. 예제 앱은 단순하게 UI 스레드에서 부른다.
+
+## 실시간 대화의 규칙
+파이썬에 없는 규칙이다. 모두 「이미 재생한 부분은 새 메시지가 바꾸지 않는다」를 지키려는 것이다. 새로 도착한 줄이 양보한다.
+
+| 규칙 | 값 | 이유 |
+|---|---|---|
+| 시작 여유: 도착한 줄은 `max(앞 줄이 끝난 시각, 도착 시각 + 여유)`에 말하기 시작한다 | 1.1초(`start_margin`: 줄이 자기 시작보다 앞에 놓는 가장 이른 키 1.05초 + `MARGIN_SLACK` 0.05초) | 표정의 앞당김·놀람·몸짓의 앞당김이 도착 전의 프레임을 건드리면 이미 재생한 것이 바뀐다 |
+| 빈 시간의 쉬는 얼굴: 앞 줄이 끝나고 다음 줄까지 `EASE_IN` + 0.3초(`GAP_REST`)보다 비면 쉬는 얼굴로 돌아가고, 다음 표정은 쉬는 얼굴에서 다시 들어온다(깜빡임·끄덕임 포함) | 0.3초 | 파이썬이 대본 끝에서 하는 것과 같다. 짧게 비면 쉬는 얼굴로 갔다 되돌아오는 눈에 띄는 흔들림이 생긴다 |
+| 끝 미루기: 계획은 `max(대사가 끝나는 시각, 지금 + 60초)`까지 | `HORIZON` 60초 | 기다리는 동안에도 숨·깜빡임·눈 떨림이 이어져야 한다 |
+| 다시 계획해도 바뀌지 않는 범위: 계획의 끝 5초는 확정이 아니다. 40초 안에 다시 계획하면 두 계획 중 늦은 지금보다 앞은 같다 | `UNSETTLED` 5초, `ASK_WITHIN` 40초 (실제로 달라지기 시작한 곳은 이른 계획의 끝에서 0.90초 앞) | 계획의 끝은 눈의 흐름이 쉬는 자리다. 뒤의 계획이 거기서 이어받는다. 앱은 30초마다 다시 계획한다 |
+| 접기(쉴 때): 원점부터 600초가 지나고, 두 계획이 각자의 끝을 2초 지났고, 그 앞뒤 0.1초에 눈을 감고 있지 않으면 지금을 새 원점으로 삼고 뒤의 줄로만 다시 계획한다. 줄 번호·분위기·마지막 표정·들은 말은 이어받는다 | `FOLD_AFTER` 600초, `FOLD_IDLE` 2초, `FOLD_CLEAR` 0.1초 | 대화가 길어도 계획 길이와 계획 만드는 시간이 한없이 커지지 않게 한다 |
+| 강제 접기: 쉬지 않는 대화는 1,200초에 접는다. 말하던 줄은 잘리고 아직 시작하지 않은 줄은 새 창으로 이어받는다 | `FOLD_FORCED_AFTER` 1,200초 | 계획에는 키 20만 개(`MAX_KEYS`) 상한이 있고 말하는 동안 1초에 키 약 100개가 쌓인다 |
+| 밀림 한도: 이미 계획한 줄이 새 메시지의 `at`보다 300초 넘게 뒤에 끝나면 `say`가 거절한다 | `BACKLOG` 300초 | 메시지를 한 줄씩 차례로 연기하므로 밀림을 제한하지 않으면 계획이 상한(3,600초)에 닿는다. 건너뛰기는 만들지 않았다 |
+| 참가자 고정: 처음부터 나와 상대 둘 | `CHAT_SIDES` | 파이썬은 말한 사람만 센다. 한 사람이 아직 말하지 않았을 때 분위기 계산이 나중에 달라지지 않게 한다 |
+| 아바타마다 자기 눈 시드: 나 = 대화의 시드, 상대 = 시드 + 4. 접을 때마다 8을 더한다 (첫 메시지가 `at` 없이 오면 파이썬처럼 첫 글의 시드 하나로 둘 다) | `OTHER_SEED` 4, `FOLD_SEED` 8 | 한 시드를 나눠 쓰면 기다리는 두 아바타가 같은 순간에 깜빡이고 눈을 움직인다. 접힌 창마다 같은 리듬이 되풀이되는 것도 막는다 |
+| 깜빡임은 도착 순서대로 놓는다. 이미 놓인 깜빡임은 남고 새 줄의 것이 양보하며, 이미 시작한 깜빡임은 건드리지 않는다. 눈을 바꾸는 효과·덮개·윙크는 뒤로 놓인 깜빡임을 지운다 | `BLINK_APART` 0.8초 | 파이썬은 모든 줄의 첫 깜빡임을 먼저 놓아서 뒤의 줄이 앞의 깜빡임을 옮긴다 |
+| 이미 놓은 것을 잇는다: 마지막 표정이 가라앉는 방식, 눈 떨림의 크기(그때 알던 분위기), 끝나가는 효과(끝나기 시작하기 전에 도착한 줄만 같은 효과를 이어받는다) | `SETTLED_HOLD` 0.01초, 효과 `max(EFFECT_EASE, EFFECT_EASE/2 + 0.3)` | 파이썬은 나중 줄을 보고 앞을 정하는데, 그 앞은 이미 재생됐다 |
+| 첫 표정은 `EASE_IN`(0.45초)을 온전히 들인다. 자리가 모자라면 표정을 줄이지 않고 늦게 들어온다 | `EASE_IN` | 한 프레임 안에 표정이 튀지 않게 한다 |
+| 갈아탈 때 섞기: 뼈·모양·투명도·색을 선형으로 섞는다. 두 계획이 같으면 변화가 없다 | 0.2초 | 두 계획이 정말 달라지는 순간이 보이지 않게 한다 |
+| 입력 한도 | 글 2,000(`TEXT_MAX`), 창의 줄 2,000(`LINES_MAX`), 시계 0~10억 초(`CLOCK_MAX`) | 메시지 하나의 계산 시간에 위가 있게 한다 |
+
+시각이 원점보다 앞서면(앱 시계가 뒤처졌거나 메시지가 늦게 도착) 원점으로 본다. `plans(now)`는 접을 때만 대화의 상태를 바꾼다.
 
 ## 규칙이 앱에 들어가는 방법
-- **로직은 Rust 코드**로 엔진에 컴파일된다: 얼굴 규칙(`face.rs`), 곡선(`curves.rs`), 계획 읽기(`performance.rs`), 몸·클립(`body.rs`).
-- **값은 묶음의 `shared.json`** 에 들어 있다. `face`에는 감정 표정과 상수, `acting`에는 몸짓·기호·효과 클립(30 fps), 몸의 상수, 모션 타입별로 빼는 뼈, 관절 범위가 있다.
+- **로직은 Rust 코드**로 엔진에 컴파일된다: 얼굴 규칙(`face.rs`), 곡선(`curves.rs`), 계획 읽기(`performance.rs`), 몸·클립(`body.rs`), 글 읽기(`text.rs`, `feeling.rs`, `mood.rs`), 입 모양(`mouth.rs`), 연기자(`actor/`), 대화(`chat.rs`).
+- **값은 묶음의 `shared.json`** 에 들어 있다. `face`에는 감정 표정과 상수, `acting`에는 몸짓·기호·효과 클립(30 fps), 몸의 상수, 모션 타입별로 빼는 뼈, 관절 범위가 있다. `rules`(형식 버전 3)에는 연기자의 상수 전부, 단어 목록, 레시피·말투·입 모양 표가 있다.
 - 파이썬에서 값만 고치면 다시 내보내기만 하면 된다. 로직을 고치면 Rust도 같이 고쳐야 한다.
 
-파이썬의 연기 규칙을 고친 뒤 절차:
+### 파이썬의 연기 규칙을 고친 뒤
 1. `engine/scripts/fixtures.sh`로 묶음과 기준을 다시 만든다.
 2. `cd engine && cargo test`를 돌린다.
-3. 값 비교 시험이 어긋난 샘플·프레임·부분을 알려 준다. 그 자리를 Rust에서 고친다. 허용 오차를 늘려서 통과시키지 않는다.
+3. 값 비교 시험이 어긋난 대화·계층·채널·키(또는 샘플·프레임·부분)를 알려 준다. 그 자리를 Rust에서 고친다. 허용 오차를 늘려서 통과시키지 않는다.
+
+무엇을 고쳤는지에 따라:
+- **값(상수·단어 목록·표)**: 값은 묶음 `shared.json`의 `rules`로 나가므로 1번으로 다시 내보내면 끝이다. `tests/test_engine_bundle.py`가 「연기자가 읽는 `acting.py`의 대문자 상수가 모두 `rules`에 있다」를 확인한다(`test_every_constant_the_actor_reads_is_in_the_rules`).
+- **로직**: Rust에서 고친다. 어긋난 대화의 아이디, 계층, 채널, 몇 번째 키인지가 시험 메시지에 나오고(예: `layer mouth, channel mouth_open, key 7`), 문장·입 모양·분위기 같은 중간 단계는 단계별 시험(`planner_sentences`, `planner_mouths`)이 어느 글에서 갈라졌는지 알려 준다.
+- **정규식 판정**: 정규식 엔진은 넣지 않고 같은 판정을 Rust 함수로 손으로 썼다(`TAG`, `KEYWORD_GUARDS`, `LAUGH_RUN`, `LINK`, `NOT_AN_END`, `LOVE_END`). 패턴 글은 `rules._patterns`로 나간다. 파이썬에서 패턴을 고치면 Rust 시험 `each_regex_is_written_from_the_text_the_actor_has`가 어느 함수가 낡았는지 알려 준다. 정규식을 새로 더하거나 빼도 같은 시험이 실패한다. 함수 안쪽의 짧은 패턴(`text::pieces`, `body_and_end`, `has_word`, `first_word`)은 `_patterns`에 없고 시험 글 모음(`texts.json`)으로만 지킨다.
+- **글자 종류 표**: 파이썬의 `\w`·`\d`·`\s`·`isalpha`·`lower()`는 파이썬의 유니코드(3.12는 15.0)를 따르고 Rust 표준 라이브러리는 툴체인의 유니코드(지금 17.0)를 따른다. 그래서 `text.rs`에 차이를 메우는 표(`SPACES`, `DIGITS`, `NOT_WORD`, `LETTER_NUMBERS`, `LOWER_LATER`)가 있다. Rust 툴체인이나 파이썬을 올린 뒤 `every_code_point_is_classed_as_python_classes_it` 또는 `a_character_is_lowered_as_python_lowers_it`가 실패하면, 실패 메시지에 붙여 넣을 표가 나온다. 그 표로 `text.rs`의 해당 상수를 바꾼다.
+- **레시피 파일(`catalog/recipes.json`)에 새 키**: Rust의 레시피 타입(`rules.rs`의 `RecipeParts`)이 모르는 키를 거절한다(`deny_unknown_fields`). 키를 더하면 묶음이 읽히지 않으므로 Rust 타입을 같이 고친다.
+- **수 계산**: 파이썬 3.12의 `sum()`은 보정 합이라서 `pynum.rs`의 `py_sum`이 같은 방식으로 합한다. 다른 버전의 파이썬으로 바꾸면 `round_sum_and_float_are_pythons`가 알려 준다.
+- 어떤 경우에도 허용 오차(시각·값 1e-9)를 늘리거나 사례를 빼서 통과시키지 않는다.
 
 ### 묶음 형식 버전 2
 채널 반응표(`tables.keys`)가 `shared.json`에서 빠졌다. 엔진은 형식 버전 1 묶음을 받으면 오류를 낸다. 연기 계획 자체의 형식 버전은 1이다(묶음과 따로다).
@@ -68,51 +166,134 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 파
 `shared.json`에 연기 규칙의 데이터(`rules`)가 들어간다. 엔진은 `rules`가 없거나 깨졌거나 이름이 얼굴·연기 데이터에 없으면 형식 오류를 내고, 형식 버전 2 묶음은 받지 않는다. 한 묶음에서 만든 엔진들은 묶음의 공통 데이터(`Arc<Shared>`)를 복사하지 않고 나눠 쓴다.
 
 ## 시험
-파이썬과 값을 비교하는 것이 중심이다. 값이 같으면 그림은 기존 그리기 코드가 맡는다.
+파이썬과 값을 비교하는 것이 중심이다. 값이 같으면 그림은 기존 그리기 코드가 맡는다. 비교 기준 파일은 `engine/scripts/fixtures.sh`가 `engine/fixtures/out/`에 만든다(커밋하지 않는다). 파이썬이 만든 계획(`engine/fixtures/out/performances/`)은 연기 재생 시험(`acting.rs`, `acting_render.rs`)이 읽고, 기기에서 만든 계획과 같은지 비교하는 쪽에도 쓴다.
 
+### 기준 대화
+| 묶음 | 대화 수 | 내용 |
+|---|---|---|
+| 샘플 | 32 | `catalog/chat_samples.json` 16개 × 「한꺼번에 표시」 켬·끔 |
+| 규칙 | 92 | 몸짓 태그, 방향 태그, 기호 12종, 감정 전부 × 세기, 효과, 질문, 웃음, 메롱·윙크, 강조, 「괜찮아」 뒤 속마음, 이모지만, 감사·사과, 반응, 말 빠르기 |
+| 말뭉치 | 300 | `training/data` 대화 |
+| 모델 판정(`v4`) | 300 | 판정(표정·의도·세기·확신)이 붙은 대화. 세 번째마다 `fp`가 있다 |
+| 경계 | 11 | 한 줄, 같은 사람, 긴 메시지, 빈 글, 이모지만, 태그만, 기호만, 다국어, 줄이 없는 대화 |
+| 혼자 말하기(`solo`) | 435 | 샘플·규칙·경계·말뭉치·판정 대화에서 뽑은, 말하는 쪽 아바타 한 명만의 계획 |
+
+대화 파일 1,170개(사이에 색인 1개), `planner/` 폴더는 약 78.9 MB다(`chats/` 약 58.6 MB). `fixtures.sh`는 이 기준을 더하기 전 약 10.7초, 지금 약 26초다.
+
+### 파이썬과 값 비교
 | 무엇 | 비교한 양 | 가장 큰 차이 |
 |---|---|---|
 | 얼굴 규칙 | 채널 조합 400개 | 소수 셋째 자리까지 같음 |
 | 곡선 | 26개 트랙, 8,126개 점 | 5e-10 |
 | 계획 → 채널 값 | 5,060프레임, 429,094개 값 | 5e-7 (기준 값의 반올림) |
 | 계획 → 리그 제어값 | 14,076프레임, 파일 38개, 모션 타입 여섯 모두(human 5,060, suit 2,414, tub 2,414, animal 1,396, cat 1,396, legfix 1,396) | 소수 셋째 자리까지 같음 |
-| 그림 | 고른 순간 63개 | 가장 나쁜 것이 0.127% 픽셀 (기준 0.3%) |
-| 웹(wasm)과 맥 | 자세 14개 + 연기 순간 63개 | 0 (같음) |
+| 난수 | 씨앗 40개, 36,000번 뽑기 | 비트까지 같음 |
+| 글자 종류 | 코드 포인트 1,112,064개 전부 × 4가지 분류, 소문자 변환 | 같음 |
+| 수 처리 | 반올림 1,704, 합 212, 자릿수 고정 서식 1,008, 키 시각 634 | 같음 |
+| 글 규칙(링크·웃음 등) | 글 3,523개 | 같음 |
+| 문장 나누기·감정 고르기 | 글 8,152개(판정이 붙은 것 4,644), 문장 12,633개 | 0 |
+| 한 줄의 분위기·줄이기·예산 | 대화 1,174개, 줄 7,663개, 문장 11,999개 | 0 |
+| 입 모양 | 글 900개, 음절 5,832개, 박자 3,015개 | 1e-12 안에서 같음 |
+| 줄 하나의 말하는 시간 | 438줄(대화 134개), 문장 끝 693, 글자 시각 5,627 | 같음 |
+| 말하는 쪽의 계획 | 대화 435개, 줄 2,691, 키 416,831, 펄스 26,616 | 0 |
+| 두 아바타의 계획 | 대화 735개(계획 1,470개), 키 989,152, 펄스 69,549 | 0 |
+| 그림(기기에서 만든 계획) | 고른 순간 63개 | 가장 나쁜 것이 0.127% 픽셀 (기준 0.3%) |
+| 그림(파이썬이 만든 계획) | 같은 고른 순간 63개 | 가장 나쁜 것이 0.127% 픽셀 (기준 0.3%) |
+| 웹(wasm)과 맥의 그림 | 자세 14개 + 연기 순간 63개 | 0 (같음) |
+| 웹(wasm)과 맥의 계획 | 대화 33개(샘플 3, 규칙·말뭉치·판정 각 10), 계획 66개, 숫자 137,630개 | 비트까지 같음(다른 것 0개), 구조도 같음 |
+
+비교는 시각·값 1e-9, 구조(층·채널·키 수와 순서·몸짓·기호·효과·줄)는 정확히 같아야 한다는 기준이다. 한쪽에만 있는 것은 실패다. 비교 함수 자체도 계획을 17곳에서 하나씩 바꿔 보고 그 자리를 알아내는지 시험한다. 계획 비교의 가장 큰 차이는 0이다(허용 오차를 쓰지 않았다).
 
 시험 샘플은 예제의 여섯에 「프레임 경계」(`boundary`)가 하나 더 있다. 시험에만 쓰고 예제 앱의 목록에는 없다. 몸짓 마크 하나가 1.1500000000000001초(34.5프레임)에서 시작해서, 계획의 숫자를 한 자리라도 틀리게 읽으면 클립이 한 프레임 일찍 시작한다. 그래서 엔진은 숫자를 정확히 읽는다(`serde_json`의 `float_roundtrip`).
 
+### 이어 붙이기의 성질 (파이썬에 기준이 없다)
+- **도착 시각이 없으면 파이썬과 같다.** 두 사람이 모두 말한 대화 331개(전체 335개 중)에서 `Chat`의 두 계획이 `perform_chat`의 계획과 JSON까지 같다. 한 사람만 말한 3개에서는 말한 쪽의 계획이 같고 듣는 쪽도 달라진 것이 없었다. 줄이 없는 대화 1개는 상대의 계획이 다르다(상대 아바타가 자기 눈 시드를 쓰기 때문이다).
+- **붙인 메시지가 앞을 바꾸지 않는다(이어 붙이기).** 메시지를 하나 붙여 다시 계획해도 그 메시지의 도착 시각 이전 프레임은 모두 같은 제어값이다(1e-6). 기본 시험(`cargo test`)은 샘플 16개의 모든 프레임에서 90번, 다른 대화 24개에서 189번 붙인다. 오래 걸리는 시험(`cargo test --release -p avatar-engine --test chat -- --ignored --skip how_long`, 약 193초)은 대화 160개에서 이어 붙이기 1,116번, 도착 시각 이전 프레임 4,734,648개를 모션 타입 human·tub·suit으로 모두 비교하고, 한 줄 둘레의 모든 순간에 붙인 2,820번(0.04초 간격, 프레임 754,256개)도 비교한다.
+- **40초 안에 다시 계획해도 바뀌지 않는다.** 3·20·40초 뒤에 다시 계획한 72쌍이 뒤의 지금 이전 58,338프레임에서 같다.
+- **갈아탈 때 튀지 않는다.** 말하는 중·쉬는 중·깜빡이는 중·두 계획이 갈라지기 직전에 갈아탄 32번(두 번째 갈아타기 포함)에서 프레임 사이의 변화가 두 계획이 스스로 바뀌는 크기를 넘지 않고, 섞는 동안 모든 제어값이 두 계획 사이에 있다. 섞지 않고 그냥 `play`하면 이 시험이 실패한다.
+- **긴 대화 접기.** 15분 동안 30초마다 메시지를 보낸 대화가 20번째 메시지(도착 601.0초)에서 한 번 접히고, 접히는 프레임의 차이는 1.38 px, 0.80°, 크기 0.0048, 모양 0.044(허용 3 px, 1°, 0.02, 0.15)다. 접은 뒤 보낸 메시지는 접지 않았을 때와 같은 키를 낸다.
+- **밀림 거절·한도·잘못된 입력.** 거절한 뒤 대화가 그대로이고 오류 메시지에 쓴 글이 들어가지 않는다.
+
+### 시험 돌리기
+- `cd engine && cargo test`: 기본 시험 전부(약 1분 40초). 오래 걸리는 것은 `#[ignore]`로 빠져 있다: `cargo test --release -p avatar-engine --test chat -- --ignored --skip how_long`(이어 붙이기를 모든 프레임에서 확인, 약 193초), `--test planner_plans -- --ignored --nocapture`와 `--test chat -- --ignored how_long --nocapture`(시간 재기), `--test whole -- --ignored --nocapture`(전체 묶음).
+- `.venv/bin/python -m pytest tests/test_engine_bundle.py`: 묶음 내보내기와 기준 파일(파이썬 쪽).
+- `engine/scripts/build-web.sh` 뒤 `node engine/web/test/parity.mjs`: 웹이 맥과 같은 자세·연기 순간·계획을 내는지. 맥의 기준(`engine/fixtures/out/native/`)은 `cargo test`가 쓰니 `cargo test`를 먼저 돌린다.
+- `node engine/web/test/example_smoke.mjs`: 웹 예제의 대화 로직(`engine/web/session.js`).
+- Swift: `cd engine/apple/AvatarEngine && xcodebuild test -scheme AvatarEngine -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=17.5'`.
+
 ## 예제
-세 앱 모두 두 아바타(왼쪽 상대, 오른쪽 나)가 샘플 대화 여섯 개를 연기한다: 인사, 축하와 신남, 걱정과 위로, 장난, 짧은 반응이 연달아, 효과(하트 눈·눈물·침). 샘플 선택, 재생/일시정지, 다시, 시간 슬라이더, 지금 말하는 대사가 있다. 효과 샘플은 `catalog/chat_samples.json`에 효과를 켜는 대화가 없어서 `pipeline/engine_bundle.py`에서 따로 만든다.
+세 앱 모두 두 아바타(왼쪽 상대, 오른쪽 나)가 있고, 글을 쓰고 「상대로 보내기」「나로 보내기」를 누르면 두 아바타가 연기한다. 계획은 기기에서 만든다.
+- 말풍선: 지금 말하는 대사(「한꺼번에 보이기」가 꺼져 있으면 말한 글자 수까지), 지난 메시지 몇 개, 입력창, 오류(오류 메시지만 보이고 쓴 글은 보이지 않는다), 샘플 선택, 「한꺼번에 보이기」, 상태줄(계획 N ms · 그리기 N ms, 두 명).
+- 샘플을 고르면 새 대화가 열려 그 대화의 글을 도착 시각 없이 계획하고 처음부터 재생한다(스튜디오 채팅 탭의 같은 대화와 나란히 볼 수 있다). 샘플 글은 `chat_samples.json`에서 온다. 「한꺼번에 보이기」를 바꾸면 새 빈 대화가 열린다.
+- 메시지를 보낼 때마다 계획하고 0.2초 섞어 갈아타며, 30초마다 다시 계획한다(눈에 보이는 변화는 없다).
+- 효과 샘플(하트 눈·눈물·침)은 `catalog/chat_samples.json`에 효과를 켜는 대화가 없어서 `pipeline/engine_bundle.py`가 시험용으로만 따로 만든다.
 
-- 웹: `engine/scripts/serve-web.sh`가 `bundle`과 `performances`를 내준다.
-- iOS: `project.yml`이 바뀌었으니 `xcodegen generate`를 다시 돌린다. 프레임 시간은 Xcode 콘솔에 `frame ms … (two avatars)`로 찍힌다.
-- Android: `build-android.sh`가 `performances`를 assets로 복사한다. 프레임 시간은 `adb logcat -s avatar`.
+| | 만들고 실행 | 직접 입력 없이 확인하는 스위치(autodemo) |
+|---|---|---|
+| 웹 | `engine/scripts/build-web.sh`, `engine/scripts/serve-web.sh`가 `bundle`과 `chat_samples.json`을 링크로 내준다(커밋하지 않는다) | 주소에 `?autodemo=1`: 첫 샘플의 글을 2초 간격으로 보내고 35초 뒤 `autodemo done`. 콘솔 접두사 `[avatar]` |
+| iOS | `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate`. `project.yml`이 `chat_samples.json`을 앱 자원으로 넣는다 | 실행 인자 `-autodemo` (예: `xcrun simctl launch --console-pty booted dev.avatar.AvatarExample -autodemo`). Xcode 콘솔에 `plan … ms`, `frame ms … (two avatars)` |
+| Android | `engine/scripts/build-android.sh`가 묶음과 `chat_samples.json`을 앱 assets로 복사한다. `cd engine/android && ./gradlew assembleDebug` | 인텐트 `--ez autodemo true` (예: `adb shell am start -n dev.avatar.example/.MainActivity --ez autodemo true`). `adb logcat -s avatar` |
 
-## 잰 숫자 (545×763, 기본 조합)
+- 메시지마다 `plan … ms`, 1초마다 프레임 시간, 30초 재계획 줄이 로그에 찍힌다.
+- 웹 예제의 대화 로직(시계, 재계획, 핸들 해제)은 화면과 분리한 `engine/web/session.js`에 있고 `example_smoke.mjs`가 같은 코드를 가짜 시계로 돌린다.
+- 예제의 두 아바타 조합은 앱 코드의 상수다. 예전에는 샘플 계획 목록(`performances/index.json`)에서 읽었다.
+
+## 잰 숫자
+측정은 모두 이 개발 맥(애플 실리콘)에서 했다. 맥 release 빌드, iOS 시뮬레이터, Android 에뮬레이터이고 **실기기(폰) 측정은 하나도 없다.** 시뮬레이터와 에뮬레이터는 맥의 CPU로 돌아서 폰과 다르다. 실기기, Android 기기, 브라우저는 예제 앱에서 직접 잰다.
+
+### 대화를 계획하는 시간
+| 무엇 | 환경 | 값 | 근거 |
+|---|---|---|---|
+| 대화 하나를 한 번에 계획(`perform_chat`, 두 아바타): 인사 대화(줄 4, 13.0초) | 맥 release | 0.65 ms | `planner_plans` 시간 재기 |
+| 같은 것: 가장 긴 기준 대화(줄 3, 124.2초, 긴 메시지) | 맥 release | 4.41 ms | 〃 |
+| 같은 것: 60줄(168.2초) | 맥 release | 8.68 ms | 〃 |
+| 메시지 하나(`say` + `plans`): 대화 5줄 | 맥 release | 1.92 ms (`say` 0.97 + `plans` 0.95) | `chat` 시간 재기 |
+| 〃 20줄 | 맥 release | 7.74 ms | 〃 |
+| 〃 60줄(계획 361초) | 맥 release | 24.95 ms (12.50 + 12.45) | 〃 |
+| 〃 쉬지 않고 오가는 600줄, 76분(창 최대 160줄) | 맥 release | 가장 긴 것이 66.95 ms | 〃 |
+| 메시지 하나(`say` + `plans`): 샘플 `heaven` 11개 메시지 × 3회 | iOS 시뮬레이터(release Rust, debug Swift, iPhone 15 Pro, iOS 17.5) | 평균 2.74 ms, 최대 6.07 ms | Swift 시험 |
+| 예제 앱의 메시지당 계획(autodemo, 줄 4개) | iOS 시뮬레이터 | 0.2~1.5 ms (두 번 돌린 범위), 30초 재계획 0.8 ms | 콘솔 로그 |
+| 〃 | Android 에뮬레이터(Pixel 8 API 34, arm64, 이 맥) | 1.7~4.2 ms (두 번 돌린 범위), 30초 재계획 1.1~4.9 ms | `adb logcat` |
+| 메시지당 계획(대화 3개 메시지, 가짜 시계 없이 API를 직접 부름) | 웹 Node(wasm) | 처음 13.3 ms(예열 포함), 이어서 2.0·2.1 ms | `example_smoke.mjs` |
+
+한 메시지는 대화 전체를 두 번 계획한다(`say`가 검증용으로, `plans`가 쓸 계획으로). 비용은 창의 줄 수에 거의 비례한다.
+
+### 프레임 시간
+| 환경 | 무엇 | 값 |
+|---|---|---|
+| 맥 release | 연기 프레임당(`seek` + `render` 545×763, 인사 대화 나의 계획, 기본 조합, 600장 평균) | 약 0.65 ms |
+| 맥 release | 연기 이전, 연기 없이 그리기만 | 약 1.0 ms |
+| iOS 시뮬레이터 | 예제 앱 두 아바타 프레임(`frame ms … (two avatars)`, autodemo 중 69번 평균) | 약 1.9 ms |
+| iOS 시뮬레이터 | 연기 프레임당 아바타 하나(`seek` + 그리기, Swift 시험) | 2.1 ms |
+| iOS 시뮬레이터 | `renderInto` / 복사해서 받는 `render`(60장 평균) | 약 0.7 ms / 약 3.7 ms |
+| Android 에뮬레이터 | 예제 앱 두 아바타 프레임(Bitmap 복사 두 번 포함, 로그 1초 평균) | 3.3~4.4 ms |
+| 웹 Node | 두 아바타(캔버스 올리기 제외, 2,389프레임) | 3.4 ms |
+| 아이폰 14 Pro(실기기, 연기 이전 예제) | 한 아바타 계산·그리기 `renderInto` | 약 2.2 ms (60 fps 한 프레임 16.7 ms의 약 13%). 연기 이전의 측정이며 이번 대화 예제로는 재지 않았다 |
+
+### 크기와 준비 시간
+| 무엇 | 전 | 후 |
+|---|---|---|
+| `shared.json` | 연기 규칙 데이터(`rules`) 이전 968,664바이트(gzip 135,096) | 1,007,019바이트(gzip 146,505), `rules`로 38,355바이트 늘었다. 지금 파일은 1,007,994바이트 |
+| wasm(`engine/web/pkg/avatar_web_bg.wasm`, release, wasm-opt) | 1,238,965바이트(gzip 447 KB, 연기 재생을 넣은 직후에 적어 둔 값) | 1,777,209바이트(gzip 651,103바이트), 약 43% 커졌다. 중간 기록: 연기 규칙 데이터 후 1,426,798바이트, 대화 API 직전 1,446,527바이트(gzip 515,361바이트) |
+| 기준 파일(`fixtures.sh`) | 약 10.7초 | 약 26초. `planner/` 약 78.9 MB, 그 가운데 `chats/` 약 58.6 MB. 이 파일들은 커밋하지 않는다 |
+
+### 연기 재생까지 (연기 계획 만들기 이전에 잰 값)
 | 항목 | 값 |
 |---|---|
-| 묶음 크기(시험 조합 다섯의 아이템과 공통 파일, JSON) | 2.3 MB (아이템 1.2 MB, `shared.json` 969 KB, `catalog.json` 170 KB) |
+| 묶음 크기(시험 조합 다섯의 아이템과 공통 파일, JSON) | 2.3 MB (아이템 1.2 MB, `shared.json` 969 KB, `catalog.json` 170 KB). 지금 `shared.json`은 1.0 MB |
 | 카탈로그 전체 묶음 | 아이템 376개(다른 아이템의 그림을 쓰는 것 20개 더), 16.4 MB, gzip 3.5 MB. 내보내기 90초. 아이템 하나 평균 40 KB, 가장 큰 것은 `bottom012` 879 KB |
 | `shared.json` | 반응표가 있던 형식 1: 346 KB(gzip 39 KB) → 반응표를 뺀 뒤 14 KB(gzip 3 KB) → 연기 클립을 더한 뒤 969 KB(gzip 139 KB). 몸짓 클립은 모션 타입 여섯에서 내용이 같으면 한 번만 담는다(몸짓 28종) |
-| 아바타 하나에 필요한 것(연기 이전) | 공통 파일 셋(`catalog`·`shared`·`manifest`) 561 KB(gzip 68 KB) + 기본 조합의 아이템 410 KB(gzip 65 KB). 연기를 더한 뒤 `shared.json`이 커진 만큼 공통 파일이 늘었다 |
-| 연기 계획 | 인사 대화(13초) 아바타 한 명분 약 16.5 KB. 샘플 여섯의 계획 열두 개를 모두 합쳐 187 KB |
+| 아바타 하나에 필요한 것(연기 이전) | 공통 파일 셋(`catalog`·`shared`·`manifest`) 561 KB(gzip 68 KB) + 기본 조합의 아이템 410 KB(gzip 65 KB) |
+| 연기 계획(파이썬이 만든 JSON) | 인사 대화(13초) 아바타 한 명분 약 16.5 KB. 샘플 여섯의 계획 열두 개를 모두 합쳐 187 KB |
 | 전체 묶음 읽기(맥 release) | 파일 읽기 30 ms, 해석 51 ms. 조립은 아바타 하나 약 0.6 ms |
 | 모든 아이템 그리기 | 396개(그림을 나눠 쓰는 것 포함)를 기본 아바타에 입혀 팔·다리를 끝까지 움직여도 빠진 것·멈춤 없음. 한 장 평균 1.1 ms(맥 release) |
 | 기준 그림과의 차이(가장 큰 것) | 0.126% 픽셀 (gloves, fold_left). 기준은 0.3% |
-| 웹(wasm)과 맥의 그림 차이 | 0 (같음) |
-| 맥 release 프레임당 | 약 1.0 ms (연기 이전, 연기 없이 그리기만) |
-| 맥 release 연기 프레임당 | 약 0.65 ms (`seek` + `render` 545×763, 인사 대화 나의 계획, 기본 조합, 600장 평균) |
-| iOS 시뮬레이터 프레임당 | `renderInto` 약 0.7 ms, 복사해서 받는 `render` 약 3.7 ms (iPhone 15 Pro, iOS 17.5 시뮬레이터, 60장 평균) |
-| wasm 크기 | 1.2 MB(1,238,965바이트), gzip 447 KB (`engine/web/pkg/avatar_web_bg.wasm`). 연기 이전은 764 KB |
-| Android `libavatar_ffi.so` | arm64 1.7 MB (APK 안 압축 1.16 MB), armv7 1.4 MB, x86_64 2.0 MB. 디버그 APK 5.9 MB |
-| 아이폰 프레임당(연기 이전) | 약 2.2 ms (iPhone 14 Pro, 연기 재생 전의 한 아바타 예제 앱 「계산·그리기」, `renderInto`). 60 fps 한 프레임 16.7 ms의 약 13% |
-| 연기 프레임당(`seek` + 그리기, 545×763) | iOS 시뮬레이터 아바타 하나 2.1 ms(Swift 시험). 예제 앱 두 아바타 약 2.0~2.4 ms(iPhone 15 Pro 시뮬레이터, iOS 17.5). Android 에뮬레이터 두 아바타 약 3 ms, Bitmap 복사 두 번 포함(Pixel 8 API 34, 이 맥). 웹 Node 두 아바타 4.0 ms(캔버스 올리기 제외) |
-| Android 에뮬레이터 프레임당(연기 이전) | 약 1.0 ms (Pixel 8 API 34 에뮬레이터, arm64, 이 맥의 CPU로 돈다. 계산 + `renderInto` + Bitmap 복사). `adb logcat -s avatar`에 1초 평균이 찍힌다 |
-| 실기기(연기 재생), Android 기기, 브라우저 | 예제 앱에서 사용자가 잰다 |
+| Android `libavatar_ffi.so` | arm64 1.7 MB (APK 안 압축 1.16 MB), armv7 1.4 MB, x86_64 2.0 MB. 디버그 APK 5.9 MB. 연기 계획 만들기를 더하기 전 값이다 |
+| Android 에뮬레이터 프레임당(연기 이전) | 약 1.0 ms (계산 + `renderInto` + Bitmap 복사) |
 
 ## 아직 안 하는 것
-- 대사에서 연기 계획 만들기. 다음 단계다. `pipeline/acting.py`의 `perform`(함수 하나가 약 620줄)을 Rust로 옮긴다. 지금 엔진은 파이썬이 만든 계획을 재생만 한다.
-- 모델 실행, 글자가 들어오는 대로 연기하기(스트리밍), 목소리에 입 맞추기.
+- 모델 실행(판정은 `labelsJson`으로 받는 입력 자리만 있다), 글자가 들어오는 대로 연기하기(스트리밍), 목소리에 입 맞추기.
+- 밀린 메시지 건너뛰기. 지금은 300초 넘게 밀리면 `say`가 거절한다.
 - 액세서리의 보조 모션(꼬리, 모자 장식).
 - 내려받기·캐시, 배포.
 
@@ -124,6 +305,8 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 파
 - 조합(selection)을 맵이 아니라 JSON 문자열로 받는다.
 - 팔은 `setArm(left: boolean, fore)`로 쪽을 불리언으로 고른다(모바일은 `setArm(side, fore)`).
 - `missing()`은 속성이 아니라 메서드다(모바일·웹 모두 `missing()` 호출).
+- `Chat`은 `Chat.with(bundle, rate, atOnce, seed)`로 인자를 준다(`new Chat(bundle)`은 기본값). `say`는 `Who` 대신 `mine`(불리언)을 받고 번호를 숫자로 돌려준다. `lines()`는 `linesJson()`, `said`는 `saidLine`·`saidChars`로 나뉘고, `ChatPlans`는 `takeMe()`·`takeOther()`로 계획을 한 번씩 꺼낸다.
+- `playBlended`는 모바일·웹 모두 `play`와 이름이 다르다.
 
 묶음에 파일이 없는 아이템은 묶음을 실패시키지 않는다. 엔진이 나머지를 그리고 그 아이템을 `missing()`에 올린다. 앱이 아이템을 하나씩 내려받는 쓰임을 위한 것이다. 형식이 깨진 묶음(JSON 오류, 표 길이 불일치, 관절·`slots` 누락, 뼈 부모 순환)은 패닉이 아니라 `EngineError::Format`으로 돌려준다.
 
@@ -139,8 +322,18 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 파
 `render(width, height)`는 그대로 있다. 프레임을 `Data` / `ByteArray`로 복사해서 돌려주므로(엔진 버퍼 → `Vec` → UniFFI `RustBuffer` → `Data` / `ByteArray`, 프레임당 약 1.6 MB) 한 장만 뽑을 때 쓴다. 매 프레임 부르면 Android 60 fps에서 초당 약 100 MB가 쓰레기로 쌓인다.
 
 ## 알려진 한계
+스튜디오(파이썬)와 다르거나 아직 부족한 점이다.
+
 - 든 아이템: 엔진은 쉬는 자세에서는 든 아이템을 보이고, 손 몸짓 동안에는 숨긴다(프로젝트의 규칙). 스튜디오가 구운 연기 모션은 계획에 손 몸짓이 하나라도 있으면 대화 내내 그 아이템을 숨긴다(값이 없는 프레임을 0으로 채우기 때문이다). 엔진은 이를 따르지 않는다.
 - 효과의 모양은 정확한 시각에 바뀌고, 투명도만 30 fps 프레임 사이를 잇는다.
-- `shared.json`이 클립 때문에 커졌다: 14 KB에서 969 KB(gzip 139 KB)가 됐다. 앱은 처음 한 번 받는다.
+- `shared.json`이 클립과 규칙 때문에 커졌다: 14 KB에서 약 1.0 MB(gzip 약 150 KB)가 됐다. 앱은 처음 한 번 받는다.
 - 계획의 값에는 한계가 있다. 키·펄스 값과 숨쉬기 진폭은 절댓값 1e6 이하, 몸짓 `size`는 0~4, 키는 20만 개, 클립(몸짓·마크·효과)과 대사는 각 1만 개까지다. 넘으면 읽을 때 거절한다.
 - 캔버스는 4096×4096 픽셀(RGBA 약 64 MB)까지만 그린다. 넘으면 그리지 않는다(`render`는 빈 결과, `renderInto`는 `false`).
+- 이모지만 있는 메시지 뒤에서는 두 아바타의 시간표가 0.4초 벌어진다. 파이썬 연기자가 그렇게 만들고(말하는 쪽은 줄이 끝난 0.4초 뒤부터, 듣는 쪽은 줄이 끝난 시각부터 이어간다), 엔진은 같게 재현한다. 스튜디오도 같다. 기준 대화 `rule-emoji-only`에서 첫 줄은 나의 계획에서 3.15초, 상대의 계획에서 3.55초에 시작한다. 듣는 쪽의 끄덕임이 0.4초 늦다. `lines()`와 `said`의 시각은 말하는 쪽 계획의 시각이다.
+- 도착 시각(`at`)을 주고 받는 대화는 같은 글을 스튜디오가 처음부터 계획한 것과 완전히 같지 않다. 새로 온 줄이 이미 놓인 것에 양보하므로(깜빡임이 놓이는 순서, 시작 여유 등) 깜빡임 타이밍이 조금 다르고, 상대 아바타는 나와 다른 눈 시드를 써서(스튜디오는 둘이 같은 시드) 깜빡임과 눈 떨림이 같은 순간에 일어나지 않는다. 한 사람만 말한 대화나 아직 메시지가 없는 빈 대화도 참가자를 나와 상대 둘로 고정하고 이 시드를 쓰므로, 빈 대화의 계획은 `perform_chat`의 빈 계획(쉴 때의 숨과 눈)과 다르다. 두 사람이 모두 말하고 `at` 없이 준 대화는 스튜디오와 같다.
+- 두 계획이 정말 다를 때 갈아타는 0.2초 동안, 두 계획 중 한쪽에서만 켜진 층(예: 팔의 앞 사본)은 반투명으로 섞인다. 켜짐과 꺼짐이 한 프레임에 튀는 것보다 낫다고 보고 그렇게 했다.
+- 쉬지 않고 오가는 대화(다음 메시지가 줄이 끝나고 약 3.1초 안에 온다)는 쉬는 중에 접히지 않아서 창이 강제 접기(1,200초)까지 자란다. 이때 창은 최대 160줄이고 메시지 하나가 맥에서 최대 67 ms 걸린다(폰은 몇 배 느릴 수 있다). 강제 접기는 20분에 한 번 말하던 줄을 자르고, 그 순간 입 모양이 열려 있었다면 한 프레임에 2.0 px, 0.93°, 크기 0.0022, 모양 0.75만큼 바뀐다(앱이 0.2초 섞어서 가린다). 접은 직후에는 `said(now)`가 자른 줄을 알려 주지 않는다.
+- 메시지가 연기하는 속도보다 빨리 오면 이미 계획한 줄이 새 메시지보다 300초 넘게 뒤에 끝나는 순간부터 `say`가 거절한다. 건너뛰기는 만들지 않았다. 강제 접기 직전에 온 메시지는 접으면 줄어들 밀림 때문에도 거절될 수 있다.
+- 깜빡임을 정하는 문턱 일부는 `powf`로 계산한다(문장 끝의 깜빡임 확률 등). 다른 플랫폼의 수학 라이브러리에서는 이론상 깜빡임 하나가 달라질 수 있다. 맥과 웹은 비교한 대화 33개의 계획 숫자 137,630개가 비트까지 같았고, 달라진 것은 보지 못했다. iOS·Android의 계획은 맥과 비교하지 않았다.
+- 모델 판정은 입력 자리(`labelsJson`)만 있다. 엔진 안에서 도는 모델은 없다.
+- 예제 앱의 키보드와 한글 입력(조합 중인 글자를 쓰자마자 보낼 때)은 화면에서 확인하지 않았다. 로그(autodemo)로만 확인했다. 입력창에서 쓰는 보내기·오류 표시도 같다.
