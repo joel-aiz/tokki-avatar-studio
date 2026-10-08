@@ -51,9 +51,19 @@ private class Actor(val engine: AvatarEngine, val view: ImageView) {
         }
     }
 
-    /** Takes up `next`: from the start (a new chat) or blended into what is being played. The old plan is closed after. */
-    fun take(next: Performance, blended: Boolean) {
+    /** Plays `next` (from the start for a new chat, or blended into what is being played); the actor still owns the old plan. */
+    fun start(next: Performance, blended: Boolean) {
         if (blended) engine.playBlended(next, BLEND) else engine.play(next)
+    }
+
+    /** Puts the old plan back on the engine after a swap that failed on the other actor (best effort). */
+    fun restore() {
+        val old = performance ?: return
+        try { engine.play(old) } catch (_: Throwable) {}
+    }
+
+    /** `next` is being played: the actor owns it from here and closes the plan it replaces. */
+    fun own(next: Performance) {
         performance?.close()
         performance = next
     }
@@ -213,20 +223,28 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         }
     }
 
-    /** Hands both new plans to the actors; the plans' handles are theirs from here (closed when replaced). */
+    /**
+     * Hands both new plans to the actors, all or nothing: if the second fails, the first goes back to its old plan and both
+     * new plans are closed (once). On success the actors own the plans and close them when replaced; the `ChatPlans` wrapper
+     * is not destroyed here because both of its `Performance`s are now owned by the actors (destroying it would close them twice).
+     */
     private fun take(a: Actor, b: Actor, planned: Planned, blended: Boolean) {
+        val forOther = planned.plans.other
+        val forMe = planned.plans.me
         try {
-            a.take(planned.plans.other, blended)
+            a.start(forOther, blended)
+            try {
+                b.start(forMe, blended)
+            } catch (e: Throwable) {
+                a.restore()
+                throw e
+            }
         } catch (e: Throwable) {
             planned.plans.destroy()
             throw e
         }
-        try {
-            b.take(planned.plans.me, blended)
-        } catch (e: Throwable) {
-            planned.plans.me.close()
-            throw e
-        }
+        a.own(forOther)
+        b.own(forMe)
     }
 
     /** Sends the typed text as one of the two. Empty text does nothing; the text is only trimmed. */
@@ -290,10 +308,15 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             if (!faulted && s != null && a != null && b != null) {
                 s.advance(dt)
                 if (s.due()) {  // every 30 s: the avatars keep breathing and blinking while they wait
-                    val planned = s.replan()
-                    take(a, b, planned, blended = true)
-                    planMs = planned.ms
-                    Log.i("avatar", "replan at %.1f s: plan %.1f ms".format(s.now, planned.ms))
+                    try {
+                        val planned = s.replan()
+                        take(a, b, planned, blended = true)
+                        planMs = planned.ms
+                        Log.i("avatar", "replan at %.1f s: plan %.1f ms".format(s.now, planned.ms))
+                    } catch (e: Throwable) {
+                        s.postponeReplan()  // the avatars go on with the previous plans; the next try is 30 s later
+                        fail("다시 계획하지 못함", e)
+                    }
                 }
                 val t = System.nanoTime()
                 a.show(s.now)

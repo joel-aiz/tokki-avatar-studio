@@ -55,9 +55,20 @@ class ChatSession(bundle: AvatarBundle, val atOnce: Boolean, seed: ULong) : Auto
     /** Plans again from the clock (also called every 30 s while the chat is open). The caller owns the plans' two handles. */
     fun replan(from: Long = System.nanoTime()): Planned {
         val plans = chat.plans(now)
+        val window = try {
+            chat.lines()
+        } catch (e: Throwable) {
+            plans.destroy()  // the caller never gets these handles
+            throw e
+        }
+        lines = window
         lastPlansAt = now
-        lines = chat.lines()
         return Planned(plans, (System.nanoTime() - from) / 1e6)
+    }
+
+    /** After a failed re-plan: the next try is one step (30 s) later, not on the next frame. */
+    fun postponeReplan() {
+        lastPlansAt = now
     }
 
     /** The line being said now and the part of it said so far (the whole text when the chat acts a message at once). */
