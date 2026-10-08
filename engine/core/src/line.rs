@@ -91,9 +91,19 @@ pub struct LineIn {
     #[serde(default, deserialize_with = "beats_in")]
     pub beats: Option<Vec<Option<BeatIn>>>,
     pub hidden: Option<HiddenIn>,
+    #[serde(default, deserialize_with = "reaction_in")]
     pub reaction: Option<ReactionIn>,
     /// s the line arrived at, in a live chat
     pub at: Option<f64>,
+}
+
+/// A line's reaction as it is written (for `#[serde(deserialize_with)]`): Python takes an empty one ({}) for none
+/// (`if reaction`), as it takes an empty beat.
+pub fn reaction_in<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<ReactionIn>, D::Error> {
+    match Option::<serde_json::Map<String, serde_json::Value>>::deserialize(d)? {
+        Some(reaction) if !reaction.is_empty() => ReactionIn::deserialize(serde_json::Value::Object(reaction)).map(Some).map_err(D::Error::custom),
+        _ => Ok(None),
+    }
 }
 
 /// A line's beats as they are written (for `#[serde(deserialize_with)]`): Python takes an empty one ({}) for none
@@ -123,6 +133,7 @@ struct LabelsJson {
     #[serde(default, deserialize_with = "beats_in")]
     beats: Option<Vec<Option<BeatIn>>>,
     hidden: Option<HiddenIn>,
+    #[serde(default, deserialize_with = "reaction_in")]
     reaction: Option<ReactionIn>,
 }
 

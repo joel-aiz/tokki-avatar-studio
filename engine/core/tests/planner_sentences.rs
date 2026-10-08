@@ -257,6 +257,11 @@ fn a_judgement_the_rules_cannot_read_is_an_error() {
         }
     }
     assert!(matches!(acted(r#"{"who": "me", "text": "좋아.", "reaction": {"emotion": ""}}"#), Err(EngineError::Input(_))));
+    // (a reaction with nothing in it is none, as Python takes it: `if reaction`. The plans of a chat with one are
+    // Python's: the reference chat rule-reaction-empty)
+    assert_eq!(line(r#"{"who": "me", "text": "좋아.", "reaction": {}}"#).unwrap().reaction, None);
+    assert_eq!(avatar_engine::line::labels_from_json(r#"{"reaction": {}}"#).unwrap().reaction, None);
+    assert!(line(r#"{"who": "me", "text": "좋아.", "reaction": {"intensity": 0.5}}"#).is_err(), "a reaction with a level and no emotion");
     for beat in [r#"{"emotion": "joy", "cue": "dance"}"#, r#"{"emotion": "joy", "face": "glad"}"#, r#"{"emotion": "joy", "face": "joy", "act": "sing"}"#] {
         assert!(matches!(acted(&format!(r#"{{"who": "me", "text": "좋아.", "beats": [{beat}]}}"#)), Err(EngineError::Input(_))), "{beat}");
     }

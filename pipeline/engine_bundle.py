@@ -972,6 +972,8 @@ def _rules_chats():
     add("reaction-mix", say("other", "나 다음 달에 이사 가.", reaction={"emotion": {"worry": 2, "sad": 1}, "intensity": 0.7}),
         say("me", "정말? 어디로 가는데.", reaction={"emotion": "joy"}), say("other", "😂", reaction={"emotion": "laugh", "intensity": 1.0}),
         say("me", "뭐야."))
+    # (a reaction with nothing in it is none: `if reaction`)
+    add("reaction-empty", say("other", "나 내일 시험 봐.", reaction={}), say("me", "잘 볼 거야!", reaction={}), say("other", "고마워!"))
     # (a one dot leader typed, U+2024: the sentence is said with a "." there, which its line's text does not have)
     add("typed-one-dot-leader", say("other", "3\U000020245 정도야. 그렇지?"), say("me", "응."))
     return chats
