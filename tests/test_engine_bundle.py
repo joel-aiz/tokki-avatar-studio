@@ -330,11 +330,24 @@ def test_the_rules_carry_every_regex_of_the_actor_as_it_is_written():
 
 def test_the_planner_chat_sets_have_the_sizes_the_rust_port_is_compared_on():
     sets = engine_bundle.planner_chat_sets()
-    assert len(sets["samples"]) == 32 and len(sets["solo"]) == 32 and len(sets["corpus"]) == 300
+    assert len(sets["samples"]) == 32 and len(sets["corpus"]) == 300
     assert len(sets["rules"]) >= 5 and len(sets["edges"]) >= 5
     ids = [c["id"] for chats in sets.values() for c in chats]
     assert len(ids) == len(set(ids))
-    assert all(l["who"] == "me" for c in sets["solo"] for l in c["chat"]["lines"])
+    # the speaker's side alone: the samples, every chat of the rules and the edges, every second of the corpus and of v4
+    solo = sets["solo"]
+    assert len(solo) == 32 + len(sets["rules"]) + len(sets["edges"]) + 150 + 150
+    assert all(l["who"] == "me" for c in solo for l in c["chat"]["lines"])
+    assert [c["id"] for c in solo[32:]] == [f"solo-{c['id']}" for c in (
+        *sets["rules"], *sets["edges"], *sets["corpus"][::2], *sets["v4"][::2])]
+    by_id = {c["id"]: c["chat"] for chats in sets.values() for c in chats}
+    for c in solo[32:]:
+        whole = by_id[c["id"][len("solo-"):]]
+        assert [{k: v for k, v in l.items() if k not in ("who", "reaction")} for l in whole["lines"]] == \
+            [{k: v for k, v in l.items() if k != "who"} for l in c["chat"]["lines"]]
+        assert c["chat"]["at_once"] == whole["at_once"] and c["chat"].get("rate") == whole.get("rate")
+    assert any("rate" in c["chat"] for c in solo) and any(l.get("hidden") for c in solo for l in c["chat"]["lines"])
+    assert any(b and b.get("face") for c in solo for l in c["chat"]["lines"] for b in l.get("beats") or [])
     assert {c["chat"]["at_once"] for c in sets["samples"]} == {True, False}
     # the corpus' labels were turned into the fields the actor reads, by chat_classify.to_line_v2
     assert all("beats" in l for c in sets["corpus"] for l in c["chat"]["lines"])
@@ -381,7 +394,7 @@ def test_the_planner_fixtures_are_written_with_their_shapes(planner):
     import acting
     index = json.loads((planner / "chats" / "index.json").read_text())
     assert set(index) == {"samples", "rules", "corpus", "v4", "edges", "solo"} and len(index["corpus"]) == 5
-    assert len(index["samples"]) == 32 and len(index["solo"]) == 32
+    assert len(index["samples"]) == 32 and len(index["solo"]) == 32 + len(index["rules"]) + len(index["edges"]) + 3 + 3
     for ids in index.values():
         assert all((planner / "chats" / f"{i}.json").exists() for i in ids)
     rnd = json.loads((planner / "random.json").read_text())
@@ -426,7 +439,7 @@ def test_the_planner_fixtures_are_written_with_their_shapes(planner):
                           for a, b, p, pose, ss, se in acting.mouth_beats(syl)]
     lines = json.loads((planner / "lines.json").read_text())
     judged_chats = engine_bundle.judged_chats()  # (after the sets' chats: judged as the corpus is not, no plans made)
-    assert len(lines) == 5 + len(index["v4"]) + 32 + 32 + len(index["rules"]) + len(index["edges"]) + len(judged_chats) and all(
+    assert len(lines) == sum(len(ids) for ids in index.values()) + len(judged_chats) and all(
         len(e["moods"]) == len(e["budget"]) == len(e["at_once"]) == len(e["lines"]) for e in lines)
     assert [e["lines"] for e in lines[-len(judged_chats):]] == json.loads(json.dumps([c["lines"] for c in judged_chats]))
     cut = [a for e in lines[-len(judged_chats):] for a in e["at_once"] if len(a["out"]) < len(a["in"])]

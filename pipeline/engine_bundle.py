@@ -966,12 +966,24 @@ def judged_chats():
     return [{"lines": lines(*beats), "at_once": once} for beats in (sure, even) for once in (True, False)]
 
 
+SOLO_OF = 150  # (of the corpus and of the v4 set each: every second chat in the set's order, this many at most)
+
+
+def _solo(entry):
+    """A chat with every line said by "me" (id "solo-<its id>"): the lines' text and what they are judged by (emotion,
+    intensity, beats, hidden; not the reaction, which is the listener's), the chat's at_once and rate."""
+    chat = entry["chat"]
+    lines = [{**{k: v for k, v in l.items() if k in ("text", "emotion", "intensity", "beats", "hidden")}, "who": "me"}
+             for l in chat["lines"]]
+    return {"id": f"solo-{entry['id']}", "chat": {"lines": lines, **{k: chat[k] for k in ("at_once", "rate") if k in chat}}}
+
+
 def planner_chat_sets(corpus=CORPUS_SET, v4=V4_SET):
     """{set: [{"id", "chat"}]} of the chats the planner is compared on (no plans made): samples (the 16 sample chats x
     shown at once or as said, 32), rules, corpus (`corpus` stored dialogues), v4 (`v4` = (relabel, lang) stored
-    dialogues of the newer labels; every third has "note": "fp"), edges and solo (the samples with every line said by
-    "me", 32). A chat is {"lines": [{who, text, emotion?, intensity?, beats?, hidden?, reaction?}],
-    "at_once": bool, "rate"?, "note"?}."""
+    dialogues of the newer labels; every third has "note": "fp"), edges and solo (every line said by "me": the samples,
+    32, then every chat of rules and edges, then every second chat of corpus and of v4, SOLO_OF of each at most). A chat
+    is {"lines": [{who, text, emotion?, intensity?, beats?, hidden?, reaction?}], "at_once": bool, "rate"?, "note"?}."""
     samples, solo = [], []
     for sample in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"]:
         lines = [{k: v for k, v in m.items() if k in ("who", "text", "emotion", "intensity")} for m in sample["messages"]]
@@ -981,7 +993,12 @@ def planner_chat_sets(corpus=CORPUS_SET, v4=V4_SET):
             solo.append({"id": f"solo-{sample['id']}-{tag}",
                          "chat": {"lines": [{**l, "who": "me"} for l in lines], "at_once": once}})
     sets = {"samples": samples, "rules": _rules_chats(), "corpus": corpus_chats(corpus)[0], "v4": v4_chats(v4)[0],
-            "edges": _edge_chats(), "solo": solo}
+            "edges": _edge_chats()}
+    for name in ("rules", "edges"):
+        solo += [_solo(c) for c in sets[name]]
+    for name in ("corpus", "v4"):
+        solo += [_solo(c) for c in sets[name][::2][:SOLO_OF]]
+    sets["solo"] = solo
     ids = [c["id"] for chats in sets.values() for c in chats]
     assert len(ids) == len(set(ids)), "chat ids repeat"
     return sets
