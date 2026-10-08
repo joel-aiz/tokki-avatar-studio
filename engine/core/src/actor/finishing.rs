@@ -7,10 +7,11 @@
 //! are placed arrival by arrival, a dart is sized by the mood known when the one before it was made, and a face's
 //! settling is decided as the plan before the next line decided it. With no arrival times every one of these is
 //! Python's own pass.
-use super::{check_time, input, rules_error, MoodFrom, Stage};
+use super::live::{swap_cover, swap_times};
+use super::{check_time, input, rules_error, MoodFrom, Stage, BLINK_APART, COVER_AHEAD, SWAP_BLINK, WINK_AHEAD};
 use crate::curves::Curves;
 use crate::feeling::Mix;
-use crate::performance::{check_duration, out_of_range, times_in_range, Alive, Clip, Parts, Performance, MAX_KEYS};
+use crate::performance::{check_duration, out_of_range, times_in_range, Alive, Clip, Effect, Parts, Performance, MAX_KEYS};
 use crate::pynum::{py_div, py_fixed, py_max, py_min, py_sum};
 use crate::pyrandom::{seed_of, PyRandom};
 use crate::rules::Behavior;
@@ -18,7 +19,11 @@ use crate::EngineError;
 use std::collections::BTreeMap;
 
 /// A blink's lid over time: (s x how slow the feeling blinks, how far shut): shut a frame or more.
-const BLINK: [(f64, f64); 6] = [(0.0, 0.0), (0.05, 0.5), (0.08, 1.0), (0.12, 1.0), (0.16, 0.5), (0.22, 0.0)];
+pub const BLINK: [(f64, f64); 6] = [(0.0, 0.0), (0.05, 0.5), (0.08, 1.0), (0.12, 1.0), (0.16, 0.5), (0.22, 0.0)];
+
+/// s a face that has settled is held before the first face of a line joined after it begins to come in (live): the
+/// settling's curve ends flat, as the plan before the line had it. Any time above a key's grain (1e-6 s) would do.
+const SETTLED_HOLD: f64 = 0.01;
 
 /// The order of two times, neither a NaN (`in_time` has seen to it): Python's `<`, under which -0.0 and 0.0 are one
 /// time and stay in the order they came.
@@ -63,14 +68,8 @@ pub(crate) fn rest(stage: &mut Stage) -> Result<f64, EngineError> {
     check_time("the last line ends", t)?;
     // back to the rest face (once a gesture's effects on the face are gone: the lids came down over dizzy spirals)
     let rest_at = stage.rest_time();
-    // the pupils and what takes their place swap under a blink (hearts for eyes): no blink over them meanwhile
-    // (the blinks of the swaps themselves: `finish`)
-    for e in &stage.effects {
-        if rules.effect_hides.contains(&e.name) {
-            let (on, off) = (e.start + rules.effect_ease / 2.0, e.end - rules.effect_ease / 2.0);
-            stage.covered.push((on + 0.5, off - 0.3));
-        }
-    }
+    // (the pupils and what takes their place swap under a blink, hearts for eyes, and no blink falls over them
+    // meanwhile: `finish` lays both, each with the arrival its effect is of)
     stage.emotion_to(Vec::new(), rest_at);
     stage.mood_from(&Mix::default(), 0.0, rest_at, None)?;
     let mut duration = py_max(t + rules.end_rest + 0.3, rest_at + rules.end_rest);
@@ -101,6 +100,8 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
     let mut prev: Vec<(String, f64)> = Vec::new();
     // (where the face before is: its time, and the end of its settling if it settled)
     let mut before: Option<(f64, Option<f64>)> = None;
+    // (live: the face before is there later than its time, so this one may be too)
+    let mut late = false;
     let of = |pose: &[(String, f64)], ch: &str| pose.iter().find(|(c, _)| c == ch).map_or(0.0, |(_, v)| *v);
     for (i, target) in targets.iter().enumerate() {
         let pose = &target.pose;
@@ -115,8 +116,15 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
             // (...and this face comes in after that settling, the face held a moment in between as before the rest:
             // a settling that ran straight on into the next face would have another shape. Python's own next face
             // never reaches into a settling: it settles only where there is room)
-            start = py_max(start, settled + 0.01);
-            at = py_max(at, start + 0.01);
+            start = py_max(start, settled + SETTLED_HOLD);
+        }
+        // live: the first face of a line that arrived at a time (and one joined in the place of a rest) takes its
+        // whole ease-in. Where the face before leaves it less room it is there later, and so are the faces after
+        // it for as long as they would crowd it. (A script's faces that follow closely ease in over what is left.)
+        let crowded = std::mem::take(&mut late);
+        if (target.enters || target.rest_before.is_some() || crowded) && at < start + rules.ease_in {
+            at = start + rules.ease_in;
+            late = true;
         }
         // (`set(pose) | set(prev)`: each channel once, in any order; a channel's keys are its own)
         let both = pose.iter().chain(prev.iter().filter(|(ch, _)| !pose.iter().any(|(c, _)| c == ch)));
@@ -133,7 +141,8 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
                 stage.emo.add(ch, at + rules.settle_after + rules.settle_over, v * rules.settle_to);
             }
             prev = pose.iter().map(|(ch, v)| (ch.clone(), v * rules.settle_to)).collect();
-            before = Some((at, Some(at + rules.settle_after + rules.settle_over)));
+            // (the rest face has nothing to settle)
+            before = Some((at, (!pose.is_empty()).then_some(at + rules.settle_after + rules.settle_over)));
         }
     }
 
@@ -156,8 +165,9 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
         let end_chance = py_min(0.9, 0.5 * pace.powf(1.5));
         ends_blink.push(PyRandom::new(seed_of(&format!("end {}", py_fixed(e, 2)))).random() < end_chance);
     }
+    // (a live chat's seed is any number: the three streams' seeds wrap around)
     let seed = stage.seed;
-    let mut rng = PyRandom::new(seed + 1); // in time order: what comes later changes nothing before it
+    let mut rng = PyRandom::new(seed.wrapping_add(1)); // in time order: what comes later changes nothing before it
     let mut idle = Vec::new();
     let mut k = 1.2 + rng.random();
     while k < duration - 0.5 {
@@ -176,21 +186,33 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
         return Err(out_of_range());
     }
     stage.accent.prepare();
-    // the onsets' blinks first, then the others where there is room (0.8 s apart). Python places them over the whole
-    // script at once; here arrival by arrival (one arrival, before all time, when no line came with a time): what
-    // the lines of an earlier arrival placed stays, and a later one's blinks find their room around it
-    let mut placed: Vec<f64> = Vec::new();
+    // the blinks of the eye swaps, the onsets' blinks, then the others where there is room (BLINK_APART). Python
+    // places them over the whole script at once; here arrival by arrival (one arrival, before all time, when no line
+    // came with a time): what the lines of an earlier arrival placed stays, and a later one's blinks find their room
+    // around it. Only what the arriving lines need of the eyes (an eye swap's blink, a cover, a wink) takes the place
+    // of a blink the plan before had laid for later: never of one that had begun when the lines arrived.
+    // placed: (s, it hides an eye swap); covers: (from, to) s no blink falls in, of the arrivals so far
+    let mut placed: Vec<(f64, bool)> = Vec::new();
+    let mut covers: Vec<(f64, f64)> = Vec::new();
+    let winked = |at: f64| [0.0, 0.1, WINK_AHEAD].iter().any(|dt| stage.accent.value("wink", at + dt) > 0.01);
+    let under = |covers: &[(f64, f64)], at: f64| covers.iter().any(|(a, b)| a - COVER_AHEAD < at && at < *b);
     for (g, group) in stage.groups.iter().enumerate() {
         let next = stage.groups.get(g + 1);
         let until = next.map_or(f64::INFINITY, |next| next.known);
         let part = |list: &[f64], from: usize, to: Option<usize>| list.get(from..to.unwrap_or(list.len())).unwrap_or(&[]).to_vec();
-        // the pupils and what takes their place swap under a blink (hearts for eyes): the lids shut then
-        for e in stage.effects.get(group.effects..next.map_or(stage.effects.len(), |next| next.effects)).unwrap_or(&[]) {
-            if rules.effect_hides.contains(&e.name) {
-                let (on, off) = (e.start + rules.effect_ease / 2.0, e.end - rules.effect_ease / 2.0);
-                placed.extend([on - 0.1, off - 0.1].into_iter().filter(|at| 0.1 < *at && *at < duration - 0.3));
-            }
+        // the pupils and what takes their place swap under a blink (hearts for eyes): the lids shut then, and no
+        // blink falls over them meanwhile; nor over a gesture's parts in place of the eyes
+        let hides: Vec<&Effect> = stage.effects.get(group.effects..next.map_or(stage.effects.len(), |next| next.effects)).unwrap_or(&[])
+            .iter().filter(|e| rules.effect_hides.contains(&e.name)).collect();
+        let swaps: Vec<f64> = hides.iter().flat_map(|e| { let (on, off) = swap_times(rules, e); [on - SWAP_BLINK, off - SWAP_BLINK] })
+            .filter(|at| 0.1 < *at && *at < duration - 0.3).collect();
+        let own: Vec<(f64, f64)> = stage.covered.get(group.covers..next.map_or(stage.covered.len(), |next| next.covers)).unwrap_or(&[])
+            .iter().copied().chain(hides.iter().map(|e| swap_cover(rules, e))).collect();
+        if g > 0 {
+            placed.retain(|&(at, swap)| swap || at <= group.known || !(under(&own, at) || swaps.iter().any(|s| (at - s).abs() < BLINK_APART) || winked(at)));
         }
+        covers.extend(own);
+        placed.extend(swaps.into_iter().map(|at| (at, true)));
         let onsets = sorted("a feeling comes on", part(&stage.onsets, group.onsets, next.map(|next| next.onsets)))?;
         let ends = stage.sentence_ends.iter().zip(&ends_blink).enumerate()
             .filter(|(i, (_, blinks))| *i >= group.ends && next.is_none_or(|next| *i < next.ends) && **blinks).map(|(_, (e, _))| *e);
@@ -198,16 +220,16 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
         wanted.dedup(); // (`sorted(set(...))`)
         wanted.extend(idle.iter().copied().filter(|k| group.known <= *k && *k < until));
         for at in onsets.into_iter().chain(sorted("the eyes blink", wanted)?) {
-            if placed.iter().any(|p| (at - p).abs() < 0.8) || !(0.2 < at && at < duration - 0.3) {
+            if placed.iter().any(|(p, _)| (at - p).abs() < BLINK_APART) || !(0.2 < at && at < duration - 0.3) {
                 continue;
             }
-            if [0.0, 0.1, 0.2].iter().any(|dt| stage.accent.value("wink", at + dt) > 0.01) || stage.covered.iter().any(|(a, b)| a - 0.3 < at && at < *b) {
+            if winked(at) || under(&covers, at) {
                 continue;
             }
-            placed.push(at);
+            placed.push((at, false));
         }
     }
-    for at in placed {
+    for (at, _) in placed {
         let slow = mood_at(&moods, at, None)?.blink_len;
         for (dt, v) in BLINK {
             stage.blinks.add("blink", at + dt * slow, v);
@@ -216,7 +238,7 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
     // saccades: small darts of the eyes, held a while (the gaze is never quite still); frequent and wide when scared,
     // slow and small when staring or tired. (The eyes ease toward a dart from the one before it: its size is by the
     // mood as it was known when the one before was made, so a line that arrives in between leaves it as it was.)
-    let mut rng = PyRandom::new(seed + 2);
+    let mut rng = PyRandom::new(seed.wrapping_add(2));
     let mut k = 0.6;
     let mut made = f64::NEG_INFINITY;
     let mut darts = 0;
@@ -239,7 +261,7 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
         stage.sacc.add(ch, duration, 0.0);
     }
     // the drifts: two slow waves each, at periods of their own
-    let mut rng = PyRandom::new(seed + 3);
+    let mut rng = PyRandom::new(seed.wrapping_add(3));
     let mut alive = Vec::with_capacity(rules.alive.len());
     for drift in &rules.alive {
         let periods = vec![rng.uniform(rules.alive_period[0], rules.alive_period[1]), rng.uniform(rules.alive_period[0], rules.alive_period[1])];

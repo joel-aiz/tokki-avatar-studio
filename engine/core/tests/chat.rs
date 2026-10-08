@@ -119,7 +119,7 @@ fn first_difference(shared: &Shared, a: &Playing, b: &Playing, from: f64, until:
 #[test]
 fn no_arrival_times_is_the_actors_chat() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
-    let (mut chats, mut both, mut lone, mut lone_differs) = (0, 0, 0, 0);
+    let (mut chats, mut both, mut lone, mut lone_differs, mut lone_whole) = (0, 0, 0, 0, 0);
     for set in ["samples", "rules", "edges", "corpus", "v4"] {
         for (k, id) in ids(set).iter().enumerate() {
             // (every chat of the small sets, a third of the large ones)
@@ -127,7 +127,7 @@ fn no_arrival_times_is_the_actors_chat() {
                 continue;
             }
             let given = chat_of(id);
-            let mut chat = Chat::with(&bundle, given.rate, given.at_once).unwrap();
+            let mut chat = Chat::with(&bundle, given.rate, given.at_once, 0).unwrap();
             for line in &given.lines {
                 chat.say(who_of(line), &line.text, None, labels_of(line)).unwrap_or_else(|e| panic!("{id}: {e}"));
             }
@@ -151,29 +151,34 @@ fn no_arrival_times_is_the_actors_chat() {
                     }
                 }
             } else if let Some(speaker) = speakers.first() {
-                // (the plans are as long as each other: the listener's own length may differ, so the speaker's is
-                // compared without its length and the passes over it)
                 let (mine, want) = if *speaker == "me" { (&me, &want_me) } else { (&other, &want_other) };
-                let (mine, want) = (mine.to_json(), want.to_json());
-                for layer in ["emotion", "accent", "gaze", "look", "mouth", "head", "body"] {
-                    assert_eq!(mine["layers"][layer], want["layers"][layer], "{id}: the speaker's {layer}");
-                }
-                assert_eq!((&mine["gestures"], &mine["marks"], &mine["effects"], &mine["lines"]), (&want["gestures"], &want["marks"], &want["effects"], &want["lines"]), "{id}");
-                let (hears, want) = if *speaker == "me" { (&other, &want_other) } else { (&me, &want_me) };
+                let (hears, want_heard) = if *speaker == "me" { (&other, &want_other) } else { (&me, &want_me) };
                 lone += 1;
-                lone_differs += (hears.to_json() != want.to_json()) as usize;
+                lone_differs += (hears.to_json() != want_heard.to_json()) as usize;
+                if mine.duration() == want.duration() {
+                    // (the plans are as long as the actor's: the speaker's is the same whole)
+                    assert_eq!(mine.to_json(), want.to_json(), "{id}: the speaker");
+                    lone_whole += 1;
+                } else {
+                    // (the listener's own length differs, and with it the plans': the speaker's is compared without
+                    // its length and the passes over it)
+                    let (mine, want) = (mine.to_json(), want.to_json());
+                    for layer in ["emotion", "accent", "gaze", "look", "mouth", "head", "body"] {
+                        assert_eq!(mine["layers"][layer], want["layers"][layer], "{id}: the speaker's {layer}");
+                    }
+                    assert_eq!((&mine["gestures"], &mine["marks"], &mine["effects"], &mine["lines"]), (&want["gestures"], &want["marks"], &want["effects"], &want["lines"]), "{id}");
+                }
             } else if !given.lines.is_empty() {
                 assert_eq!((me.to_json(), other.to_json()), (want_me.to_json(), want_other.to_json()), "{id}: nobody speaks");
             } else {
-                // (no message at all: a chat that waits. Its avatars each have their own rhythm of the eyes, where a
-                // script's two have one; "me" has the script's)
-                assert_eq!(me.to_json(), want_me.to_json(), "{id}: no lines");
-                assert!(other.duration() == want_other.duration() && other.to_json() != want_other.to_json(), "{id}: no lines");
+                // (no message at all: a chat that waits. Its eyes' rhythm is the chat's own, each avatar's another,
+                // where a script's two have the one of its first text)
+                assert!(me.duration() == want_me.duration() && other.duration() == want_other.duration() && me.to_json() != other.to_json(), "{id}: no lines");
             }
         }
     }
     assert!(chats > 300 && both > 250 && lone >= 2);
-    println!("{chats} chats said without arrival times: {both} with both sides speaking have the actor's plans; of {lone} with one side speaking the listener's plan differs in {lone_differs}");
+    println!("{chats} chats said without arrival times: {both} with both sides speaking have the actor's plans; of {lone} with one side speaking the speaker's plan is the actor's whole in {lone_whole}, the listener's differs in {lone_differs}");
 }
 
 // ---------------------------------------------------------------- the start margin
@@ -206,19 +211,128 @@ fn a_line_lays_nothing_earlier_than_the_margin_before_its_start() {
     println!("{lines} lines laid: the earliest thing of a line is {longest:.4} s before its start ({at}); the margin is {margin:.4} s");
 }
 
+/// The live rules keep "what a plan laid before a line arrived stays" only while the rules' times stand to each other
+/// as they do today. Each relation the property leans on, from the bundle's rules and the chat's own values: a rule
+/// changed so that one of them fails is found here, with what it would break.
+#[test]
+fn the_live_rules_lean_on_these() {
+    use avatar_engine::actor::{BLINK_APART, COVER_AHEAD, COVER_ON, COVER_PAD, MOOD_EASE, REST_AFTER, SWAP_BLINK, WINK_AHEAD};
+    let shared = common::shared();
+    let rules = &shared.rules;
+    let live = chat::live(rules);
+    let (margin, gap, ease, lead) = (live.margin, live.gap, rules.ease_in, rules.lead);
+    let take = rules.take.last().unwrap()[0];
+    let behaviors: Vec<_> = rules.behaviors.iter().map(|(_, b)| b).collect();
+    let most = |of: &dyn Fn(&avatar_engine::rules::Behavior) -> f64| behaviors.iter().map(|b| of(b)).fold(f64::NEG_INFINITY, f64::max);
+    assert!(behaviors.len() > 10);
+
+    // nothing of a line is laid before it arrived: the face leads the words and eases in, a take comes before that
+    // (`a_line_lays_nothing_earlier_than_the_margin_before_its_start` measures what lines lay), a gesture starts
+    // GESTURE_LEAD before its sentence
+    assert!(chat::MARGIN_SLACK >= 0.0 && margin >= lead + ease + take && margin >= rules.gesture_lead, "the margin {margin}");
+    // a line is joined (no rest in between) when it starts within `gap` of the end of the line before, so it arrived
+    // `margin - gap` before that end or earlier. The plan it arrived into had its rest REST_AFTER after the end and
+    // began to ease the face to it EASE_IN before: the line arrived before that began (today: margin >= 2 EASE_IN),
+    // and before the rest's mood began to move the eyes and the body
+    assert!(chat::GAP_REST >= 0.0 && margin >= gap + ease - REST_AFTER, "a joined line would arrive after the face began to go to rest");
+    // a line's first mood begins LEAD before its start: by then the body has eased (EASE_IN + MOOD_EASE) into any mood
+    // it wore when the line arrived. A mood's keys laid into the ease of one before it would reshape that ease
+    assert!(margin - lead >= ease + MOOD_EASE, "a line's mood would begin while the body eases into one from before it arrived");
+    // the blink that hides an arriving line's eye swap begins after the line arrived by more than two blinks are
+    // apart: no blink that had begun is within its reach, and it is clear of a blink's whole length
+    let swap = margin - lead + rules.effect_ease / 2.0 - SWAP_BLINK;
+    let blink = avatar_engine::actor::BLINK.last().unwrap().0 * most(&|b| b.blink_len);
+    assert!(swap >= BLINK_APART && blink < BLINK_APART, "an eye swap's blink {swap} s after its line arrived; a blink lasts {blink} s");
+    // a wink of an arriving line begins at its start or later; a blink looks WINK_AHEAD ahead for one, and stands
+    // BLINK_APART from other blinks: so a wink changes no blink from before the line arrived
+    assert!(margin >= BLINK_APART + WINK_AHEAD && rules.raspberry_times.wink >= 0.0 && rules.wink_shut >= 0.0);
+    // what an arriving line puts in place of the eyes (a gesture's parts, an effect's) begins to keep blinks off after
+    // the line arrived: no blink that had begun falls under it
+    for (name, _) in rules.gesture_hides.iter() {
+        let on = rules.gesture_info.get(name).unwrap().face_span.unwrap()[0] / rules.fps as f64;
+        assert!(margin - rules.gesture_lead + on - COVER_PAD - COVER_AHEAD > 0.0, "{name}");
+    }
+    assert!(margin - lead + rules.effect_ease / 2.0 + COVER_ON - COVER_AHEAD > 0.0 && rules.effect_ease > 0.0);
+    // the plans: asked again within ASK_WITHIN they are played only where they are final. A plan's end reaches back
+    // to its last dart of the eyes (the eyes come to rest from it) and to the last half second of blinks
+    let dart = most(&|b| b.dart_every[1]) + 0.03;
+    assert!(chat::HORIZON - chat::UNSETTLED >= chat::ASK_WITHIN && chat::UNSETTLED >= dart && chat::UNSETTLED >= 0.5, "the eyes dart every {dart} s at the most");
+    // a fold at rest: the body has eased back to rest by the plans' own end and FOLD_IDLE more
+    assert!(rules.end_rest + chat::FOLD_IDLE >= ease + MOOD_EASE && chat::FOLD_IDLE > 0.0);
+    // a chat is folded before a plan to its horizon would be too long, and a fold comes before the forced one
+    assert!(chat::FOLD_AFTER < chat::FOLD_FORCED_AFTER && chat::FOLD_FORCED_AFTER + chat::HORIZON + chat::UNSETTLED < avatar_engine::performance::MAX_DURATION);
+    assert!(chat::LINES_MAX <= avatar_engine::performance::MAX_LINES);
+    // the app's clock keeps a time far finer than the plans' microsecond
+    assert!(chat::CLOCK_MAX * f64::EPSILON < 1e-6);
+}
+
 // ---------------------------------------------------------------- a message joined
 /// The messages of a chat arriving one by one as in a real chat: some while the line before is still said, some as
-/// its face goes back to rest, some long after. `gaps`: s after the end of the line before (below 0: before it).
+/// its face goes back to rest, some long after, some at the very moment of the one before or right behind it (a
+/// burst: they wait their turn). -> the next arrival.
 fn arrivals(rng: &mut PyRandom, chat: &Chat, last_at: f64) -> f64 {
     let lines = chat.lines();
     let Some(last) = lines.iter().rev().find(|line| !line.chars.is_empty()) else { return last_at + rng.uniform(0.0, 3.0) };
-    let at = match rng.below(4) {
+    let at = match rng.below(7) {
         0 => rng.uniform(last.start, last.end),          // while it is said
         1 => last.end + rng.uniform(-0.6, 1.2),          // as its face goes back to rest
         2 => last.end + rng.uniform(1.2, 4.0),           // a little after
-        _ => last.end + rng.uniform(4.0, 9.0),           // long after
+        3 | 4 => last.end + rng.uniform(4.0, 9.0),       // long after
+        5 => last_at,                                    // with the one before
+        _ => last_at + rng.uniform(0.0, 0.4),            // right behind it
     };
     at.max(last_at)
+}
+
+/// The feelings' layer of a plan as it was laid: per channel the keys in time order (s on the app's clock, value).
+fn face_keys(plan: &Performance) -> BTreeMap<String, Vec<(f64, f64)>> {
+    plan.layer("emotion").unwrap().keys().iter().map(|(ch, keys)| {
+        let mut keys: Vec<(f64, f64)> = keys.iter().map(|(t, v)| (t + plan.origin(), *v)).collect();
+        keys.sort_by(|a, b| a.0.total_cmp(&b.0));
+        (ch.clone(), keys)
+    }).collect()
+}
+
+/// When each blink of a plan begins (the app's clock): a blink is six keys, laid one blink after another.
+fn blinks_of(plan: &Performance) -> Vec<f64> {
+    plan.layer("blink").and_then(|blinks| blinks.keys().get("blink")).map_or(Vec::new(), |keys| keys.iter().step_by(6).map(|(t, _)| t + plan.origin()).collect())
+}
+
+/// A face that a joined message lays comes in over the whole ease-in after anything the plan before had laid (a face,
+/// a settling, the rest): never over the few frames left. Within the message its own faces follow each other as in
+/// a script (one 0.01 s after the one before it was there). -> the first face that comes in faster, if any.
+fn crowded_face(ease_in: f64, was: &BTreeMap<String, Vec<(f64, f64)>>, now: &BTreeMap<String, Vec<(f64, f64)>>, eases: &mut usize) -> Option<String> {
+    let same = |a: &(f64, f64), b: &(f64, f64)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-9;
+    let laid_before = |ch: &str, key: &(f64, f64)| was.get(ch).is_some_and(|keys| keys.iter().any(|k| same(k, key)));
+    let new_times: Vec<f64> = now.iter().flat_map(|(ch, keys)| keys.iter().filter(|key| !laid_before(ch, key)).map(|key| key.0).collect::<Vec<_>>()).collect();
+    for (ch, keys) in now {
+        for pair in keys.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if (a.1 - b.1).abs() < 1e-9 || (laid_before(ch, &a) && laid_before(ch, &b)) {
+                continue;
+            }
+            *eases += 1;
+            let after_its_own = new_times.iter().any(|t| (a.0 - 0.01 - t).abs() < 1e-6);
+            if b.0 - a.0 < ease_in - 1e-6 && !after_its_own {
+                return Some(format!("{ch} goes from {} to {} over {:.3} s (from {:.3})", a.1, b.1, b.0 - a.0, a.0));
+            }
+        }
+    }
+    None
+}
+
+/// Two blinks of a plan are BLINK_APART s apart at the least, unless both hide an eye swap (the pupils and an
+/// effect that takes their place: each swap needs its blink, in a script too). -> the first pair that is nearer.
+fn crowded_blinks(shared: &Shared, plan: &Performance) -> Option<String> {
+    let rules = &shared.rules;
+    let mut blinks = blinks_of(plan);
+    blinks.sort_by(f64::total_cmp);
+    let swaps: Vec<f64> = plan.effects().iter().filter(|e| rules.effect_hides.contains(&e.name))
+        .flat_map(|e| [e.start + rules.effect_ease / 2.0 - avatar_engine::actor::SWAP_BLINK, e.end - rules.effect_ease / 2.0 - avatar_engine::actor::SWAP_BLINK])
+        .map(|at| at + plan.origin()).collect();
+    let swap = |at: f64| swaps.iter().any(|s| (s - at).abs() < 1e-6);
+    blinks.windows(2).find(|pair| pair[1] - pair[0] < avatar_engine::actor::BLINK_APART - 1e-9 && !(swap(pair[0]) && swap(pair[1])))
+        .map(|pair| format!("blinks at {:.3} and {:.3} s", pair[0], pair[1]))
 }
 
 /// The chats joined message by message: the 16 samples (shown at once, as a chat is), some chats judged by the model's
@@ -254,62 +368,100 @@ fn joined_chats() -> Vec<(String, ChatIn)> {
     chats
 }
 
-/// After every message the plans are made again; each new plan is the plan before it on the frames before the
-/// message arrived: every control of both avatars. Every frame of the 3 s before the arrival and one in ten of the
-/// earlier ones for the human type, the last 1.5 s for two more (`a_message_joined_changes_no_frame_before_it` draws
-/// every frame of all three, in several rounds of arrival times: run it with --release --ignored).
-#[test]
-fn a_message_joined_changes_nothing_before_it() {
-    joined(1, false);
+/// Which chats are joined message by message and which of their frames are drawn.
+#[derive(Clone, Copy, PartialEq)]
+enum Joined {
+    /// the 16 sample chats: every frame before each arrival, the human type
+    Samples,
+    /// the other chats: every frame of the last 3 s before each arrival and one in ten of the earlier ones for the
+    /// human type, the last 1.5 s for two more types
+    Others,
+    /// every chat, every frame, three motion types
+    Every,
 }
 
+/// After every message the plans are made again; each new plan is the plan before it on the frames before the
+/// message arrived: every control of both avatars, on every frame, in the 16 sample chats. And what the message lays
+/// is laid well: its faces come in whole, no two blinks crowd each other.
+#[test]
+fn a_message_joined_changes_nothing_before_it() {
+    joined(1, Joined::Samples);
+}
+
+/// (the same in the chats judged by a model's labels, the rule chats and the chats made for the live rules; of their
+/// frames the last seconds before each arrival and one in ten of the earlier ones, for three motion types)
+#[test]
+fn a_message_joined_changes_nothing_before_it_in_other_chats() {
+    joined(1, Joined::Others);
+}
+
+/// (every frame of every chat for three motion types, four rounds of arrival times: about four minutes. Run with
+/// `cargo test --release -p avatar-engine --test chat -- --ignored`)
 #[test]
 #[ignore]
 fn a_message_joined_changes_no_frame_before_it() {
-    joined(4, true);
+    joined(4, Joined::Every);
 }
 
-fn joined(rounds: u64, every_frame: bool) {
+fn joined(rounds: u64, which: Joined) {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
     let shared = &bundle.shared;
-    let chats = joined_chats();
-    let (mut joins, mut frames, mut during, mut resting) = (0, 0usize, 0, 0);
-    for (n, (id, given)) in chats.iter().enumerate() {
+    let chats: Vec<(usize, (String, ChatIn))> = joined_chats().into_iter().enumerate()
+        .filter(|(_, (id, _))| which == Joined::Every || id.starts_with("sample-") == (which == Joined::Samples)).collect();
+    let (mut joins, mut frames, mut during, mut resting, mut bursts, mut eases) = (0, 0usize, 0, 0, 0, 0usize);
+    for (n, (id, given)) in &chats {
         for round in 0..rounds {
-            let mut rng = PyRandom::new(2026 + 7 * n as u64 + round);
+            let mut rng = PyRandom::new(2026 + 7 * *n as u64 + round);
             // (a chat's messages are shown whole; the made chats say theirs through)
-            let mut chat = Chat::with(&bundle, None, !id.starts_with("made-")).unwrap();
+            let mut chat = Chat::with(&bundle, None, !id.starts_with("made-"), 2026 + round).unwrap();
             let mut at = 0.0;
             let plans = chat.plans(at).unwrap();
             let mut before = [Playing::new(shared, plans.0), Playing::new(shared, plans.1)];
+            let mut faces = [face_keys(&before[0].plan), face_keys(&before[1].plan)];
             for (k, line) in given.lines.iter().enumerate() {
+                let last_at = at;
                 at = arrivals(&mut rng, &chat, at);
                 let ended = chat.lines().iter().rev().find(|line| !line.chars.is_empty()).map_or(0.0, |line| line.end);
-                chat.say(who_of(line), &line.text, Some(at), labels_of(line)).unwrap_or_else(|e| panic!("{id} line {k}: {e}"));
+                let number = chat.say(who_of(line), &line.text, Some(at), labels_of(line)).unwrap_or_else(|e| panic!("{id} line {k}: {e}"));
+                assert_eq!(number, k as u64);
                 let plans = chat.plans(at).unwrap_or_else(|e| panic!("{id} line {k}: {e}"));
                 let after = [Playing::new(shared, plans.0), Playing::new(shared, plans.1)];
-                for (who, (was, now)) in ["me", "other"].iter().zip(before.iter().zip(&after)) {
-                    let found = if every_frame {
-                        first_difference(shared, was, now, 0.0, at, 1, &["human", "tub", "suit"], &mut frames)
-                    } else {
-                        first_difference(shared, was, now, at - 3.0, at, 1, &["human"], &mut frames)
+                let told = format!("{id} (round {round}): the plan with line {k} (arrived at {at:.3}, the line before ended at {ended:.3})");
+                for (a, (who, (was, now))) in ["me", "other"].iter().zip(before.iter().zip(&after)).enumerate() {
+                    let found = match which {
+                        Joined::Every => first_difference(shared, was, now, 0.0, at, 1, &["human", "tub", "suit"], &mut frames),
+                        Joined::Samples => first_difference(shared, was, now, 0.0, at, 1, &["human"], &mut frames),
+                        Joined::Others => first_difference(shared, was, now, at - 3.0, at, 1, &["human"], &mut frames)
                             .or_else(|| first_difference(shared, was, now, 0.0, at - 3.0, 10, &["human"], &mut frames))
-                            .or_else(|| first_difference(shared, was, now, at - 1.5, at, 1, &["tub", "suit"], &mut frames))
+                            .or_else(|| first_difference(shared, was, now, at - 1.5, at, 1, &["tub", "suit"], &mut frames)),
                     };
                     if let Some((when, what)) = found {
-                        panic!("{id} (round {round}), {who}: the plan with line {k} (arrived at {at:.3}, the line before ended at {ended:.3}) differs at {when:.3} s: {what}");
+                        panic!("{told}, {who}, differs at {when:.3} s: {what}");
+                    }
+                    // what the message lays: its faces come in whole, and no blink crowds another
+                    let keys = face_keys(&now.plan);
+                    if let Some(what) = crowded_face(shared.rules.ease_in, &faces[a], &keys, &mut eases) {
+                        panic!("{told}, {who}: a face comes in too fast: {what}");
+                    }
+                    faces[a] = keys;
+                    if let Some(what) = crowded_blinks(shared, &now.plan) {
+                        panic!("{told}, {who}: {what}");
                     }
                 }
                 joins += 1;
                 during += (at < ended) as usize;
                 resting += (at > ended + 1.2) as usize;
+                bursts += (k > 0 && at - last_at < 0.4) as usize;
                 before = after;
             }
         }
     }
-    assert!(joins as u64 > 150 * rounds && during as u64 > 30 * rounds && resting as u64 > 50 * rounds && frames > 40_000,
-            "{joins} joins, {during} while a line is said, {resting} at rest, {frames} frames");
-    println!("{joins} messages joined in {} chats ({during} while the line before was said, {resting} after it had come to rest): {frames} frames of both avatars the same before each",
+    let most = if which == Joined::Every { 2 * rounds } else { 1 };
+    assert!(joins as u64 > 80 * most && during as u64 > 25 * most && resting as u64 > 30 * most && bursts as u64 > 15 * most && frames as u64 > 40_000 * most,
+            "{joins} joins, {during} while a line is said, {resting} at rest, {bursts} in a burst, {frames} frames");
+    assert!(which != Joined::Samples || chats.len() == 16);
+    println!("{joins} messages joined in {} chats ({during} while the line before was said, {resting} after it had come to rest, {bursts} within 0.4 s of the one before): \
+              {frames} frames of both avatars the same before each; {eases} eases of the faces they laid, none crowded",
              chats.len() as u64 * rounds);
 }
 
@@ -323,12 +475,12 @@ fn a_face_that_has_settled_stays_settled_when_a_line_is_joined() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
     let shared = &bundle.shared;
     let calm = || Some(Labels { emotion: Some(avatar_engine::feeling::EmotionIn::Name("calm".into())), intensity: Some(0.6), ..Default::default() });
-    let (mut joins, mut frames, mut settled) = (0, 0usize, 0);
+    let (mut joins, mut frames, mut settled, mut eases, mut late) = (0, 0usize, 0, 0usize, 0.0f64);
     for n in 28..=36 {
         let long = format!("{}.", "나".repeat(n));
         for next in [Who::Me, Who::Other] {
             for step in 0..7 {
-                let mut chat = Chat::with(&bundle, None, false).unwrap();
+                let mut chat = Chat::with(&bundle, None, false, 0).unwrap();
                 chat.say(Who::Me, &long, Some(0.0), calm()).unwrap();
                 let line = chat.lines()[0].clone();
                 // (from 3 s into the line, when a settling begins, to the last moment the next is joined right after)
@@ -349,13 +501,26 @@ fn a_face_that_has_settled_stays_settled_when_a_line_is_joined() {
                     if let Some((when, what)) = first_difference(shared, was, now, 0.0, at, 1, &["human"], &mut frames) {
                         panic!("a line of {n} syllables, the next by {next:?} arriving at {at:.2} ({who}): differs at {when:.3} s: {what}");
                     }
+                    // ...and the new face takes its whole ease-in after the settling, there a little late if it must
+                    // be (not squeezed into the frames that are left)
+                    if let Some(what) = crowded_face(shared.rules.ease_in, &face_keys(&was.plan), &face_keys(&now.plan), &mut eases) {
+                        panic!("a line of {n} syllables, the next by {next:?} arriving at {at:.2} ({who}): {what}");
+                    }
+                    // (the one who says it: its face is due LEAD before its first word)
+                    if (*who == "me") == (next == Who::Me) {
+                        let surprised = face_keys(&now.plan)["expr:surprise"].clone();
+                        let came = surprised.windows(2).find(|pair| pair[0].1 == 0.0 && pair[1].1 > 0.0).expect("the new face comes in");
+                        assert!((came[1].0 - came[0].0 - shared.rules.ease_in).abs() < 1e-6, "the new face comes in over {} s", came[1].0 - came[0].0);
+                        late = late.max(came[1].0 - (chat.lines()[1].chars[0].1 - shared.rules.lead));
+                    }
                 }
                 joins += 1;
             }
         }
     }
     assert!(joins > 80 && settled > 20 && settled < joins, "{joins} joins, {settled} after a face that settles");
-    println!("{joins} lines joined after a line of about 5 s ({settled} of them after a face that had settled): {frames} frames the same before each");
+    assert!(late > 0.05 && late < shared.rules.ease_in + 0.02, "the latest face: {late} s");
+    println!("{joins} lines joined after a line of about 5 s ({settled} of them after a face that had settled): {frames} frames the same before each; {eases} eases, each whole, the latest face {late:.3} s after its time");
 }
 
 /// A second message arriving at every moment around a first one, from before it starts to seconds after it ends: lines
@@ -369,10 +534,10 @@ fn joined_at_every_moment(step: f64, every: usize) {
         ("응 그래. 반가워.", None), ("너무 슬퍼서 눈물이 나.", felt("sad", 1.0)), ("너무 졸려서 눈이 감겨.", felt("tired", 1.0)), ("[비틀] 어지러워.", None),
         ("정말 괜찮아?", None), ("됐어. 몰라.", felt("sulky", 0.9)), ("ㅋㅋㅋㅋ 진짜 웃겨", None), ("메롱~", None), ("사랑해.", felt("love", 1.0)), ("😭😭😭", None),
     ];
-    let (mut joins, mut frames) = (0, 0usize);
+    let (mut joins, mut frames, mut eases) = (0, 0usize, 0usize);
     for (text, labels) in &firsts {
         for next in [Who::Me, Who::Other] {
-            let mut first = Chat::with(&bundle, None, false).unwrap();
+            let mut first = Chat::with(&bundle, None, false, 0).unwrap();
             first.say(Who::Me, text, Some(1.0), labels.clone()).unwrap();
             let line = first.lines()[0].clone();
             let mut at = line.start - 0.5;
@@ -384,8 +549,12 @@ fn joined_at_every_moment(step: f64, every: usize) {
                 let plans = chat.plans(at).unwrap();
                 let after = [Playing::new(shared, plans.0), Playing::new(shared, plans.1)];
                 for (who, (was, now)) in ["me", "other"].iter().zip(before.iter().zip(&after)) {
+                    let told = format!("{text:?} said again by {next:?}, arriving at {at:.3} (the first is said {:.3} to {:.3}), {who}", line.start, line.end);
                     if let Some((when, what)) = first_difference(shared, was, now, 0.0, at, every, &["human"], &mut frames) {
-                        panic!("{text:?} said again by {next:?}, arriving at {at:.3} (the first is said {:.3} to {:.3}), {who}: differs at {when:.3} s: {what}", line.start, line.end);
+                        panic!("{told}: differs at {when:.3} s: {what}");
+                    }
+                    if let Some(what) = crowded_face(shared.rules.ease_in, &face_keys(&was.plan), &face_keys(&now.plan), &mut eases).or_else(|| crowded_blinks(shared, &now.plan)) {
+                        panic!("{told}: {what}");
                     }
                 }
                 joins += 1;
@@ -393,7 +562,7 @@ fn joined_at_every_moment(step: f64, every: usize) {
             }
         }
     }
-    println!("{joins} second messages joined at moments {step} s apart around {} first ones: {frames} frames the same before each", firsts.len());
+    println!("{joins} second messages joined at moments {step} s apart around {} first ones: {frames} frames the same before each; {eases} eases of the faces they laid whole, no blinks crowded", firsts.len());
 }
 
 #[test]
@@ -542,25 +711,26 @@ fn a_refused_message_leaves_the_chat_as_it_was() {
     ];
     for (what, text, at, labels) in refused {
         let error = chat.say(Who::Me, text, at, labels).expect_err(what);
-        assert!(matches!(error, EngineError::Input(_) | EngineError::UnknownFeeling(_)), "{what}: {error}");
-        // (an error says what is wrong, never what was written)
-        assert!(!error.to_string().contains("1234") && !error.to_string().contains("비밀") && !error.to_string().contains("가가"), "{what}: {error}");
+        assert!(matches!(error, EngineError::Input(_)), "{what}: {error}");
+        // (an error says what is wrong, never what was written: not the text, not a name a model gave)
+        let told = error.to_string();
+        assert!(!told.contains("1234") && !told.contains("비밀") && !told.contains("가가") && !told.contains("nothing"), "{what}: {error}");
         assert_eq!(chat.lines(), lines, "{what}: the lines");
         assert_eq!(plans_json(&mut chat, now), plans, "{what}: the plans");
     }
     // a message without labels, a sentence without a judgement (None, not an empty one), the longest message: taken
-    chat.say(Who::Other, &"가".repeat(chat::TEXT_MAX), Some(7.0), None).unwrap();
+    assert_eq!(chat.say(Who::Other, &"가".repeat(chat::TEXT_MAX), Some(7.0), None).unwrap(), 2, "a refused message takes no number");
     chat.say(Who::Me, "응. 그랬구나.", Some(8.0), Some(Labels { beats: Some(vec![None, Some(BeatIn { emotion: named("calm"), ..Default::default() })]), ..Default::default() })).unwrap();
-    assert_eq!(chat.lines().len(), 4);
+    assert_eq!(chat.lines().iter().map(|line| line.number).collect::<Vec<_>>(), [0, 1, 2, 3]);
 
     // messages faster than they are acted: one that would wait longer than BACKLOG is refused, and the chat goes on
     // once the clock has caught up
-    let mut chat = Chat::with(&bundle, None, false).unwrap();
+    let mut chat = Chat::with(&bundle, None, false, 0).unwrap();
     let story = "그래서 말이야 어제는 정말 긴 하루였어 ".repeat(12);
     let mut taken = 0;
     let waiting = loop {
         match chat.say(Who::Other, &story, Some(1.0), None) {
-            Ok(()) => taken += 1,
+            Ok(_) => taken += 1,
             Err(error) => break error,
         }
         assert!(taken < 100, "the backlog is not bounded");
@@ -575,8 +745,8 @@ fn a_refused_message_leaves_the_chat_as_it_was() {
     chat.say(Who::Me, "응.", Some(end - chat::BACKLOG + 1.0), None).unwrap();
 
     // a chat's own settings
-    assert!(Chat::with(&bundle, Some(0.5), true).is_err() && Chat::with(&bundle, Some(f64::NAN), true).is_err());
-    assert!(Chat::with(&bundle, Some(7.0), false).is_ok() && Chat::with(&bundle, None, true).is_ok());
+    assert!(Chat::with(&bundle, Some(0.5), true, 0).is_err() && Chat::with(&bundle, Some(f64::NAN), true, 0).is_err());
+    assert!(Chat::with(&bundle, Some(7.0), false, 0).is_ok() && Chat::with(&bundle, None, true, u64::MAX).is_ok());
 }
 
 /// Times a clock does not have, asked with: an error (never a panic), or the plans; the chat stays as it was.
@@ -612,19 +782,22 @@ fn odd_times() {
     assert_eq!(lines.iter().map(|line| (line.who, line.text.as_str())).collect::<Vec<_>>(), [(Who::Me, "안녕!"), (Who::Other, ""), (Who::Other, "응, 안녕!")]);
     assert!((lines[0].start - (3.0 + margin)).abs() < 1e-9 && lines[0].end > lines[0].start && lines[2].start >= lines[0].end - 1e-9 && lines[2].start >= 3.5 + margin - 1e-9);
     assert!(lines[1].chars.is_empty() && lines[1].start == lines[1].end, "a message that says nothing: {:?}", lines[1]);
+    assert_eq!(lines.iter().map(|line| line.number).collect::<Vec<_>>(), [0, 1, 2]);
     assert_eq!(chat.said(lines[0].start - 0.01), None);
     assert_eq!(chat.said(lines[0].start + 0.01), Some((0, 1)));
-    assert_eq!(chat.said(lines[2].end - 0.01).map(|(line, _)| line), Some(2));
+    assert_eq!(chat.said(lines[2].end - 0.01).map(|(number, _)| number), Some(2));
     assert_eq!(chat.said(lines[2].end + 5.0), None);
     // a time of arrival may be left out after ones given: the message follows the one before
-    chat.say(Who::Me, "그래.", None, None).unwrap();
+    assert_eq!(chat.say(Who::Me, "그래.", None, None).unwrap(), 3);
     assert!((chat.lines()[3].start - chat.lines()[2].end).abs() < 1e-9);
     // a clock far along (a chat opened long after the app's clock began)
     let mut late = Chat::new(&bundle);
     late.say(Who::Me, "안녕!", Some(5e8), None).unwrap();
     let (me, _) = late.plans(5e8).unwrap();
     assert!(me.origin() > 4.9e8 && (late.lines()[0].start - (5e8 + margin)).abs() < 1e-6 && me.duration() < 200.0);
-    assert!(matches!(late.plans(100.0), Err(EngineError::Input(_))), "a moment before the origin");
+    // a moment before the origin (a clock that lags behind a message's time): the plans as at the origin
+    let (lagging, _) = late.plans(100.0).unwrap();
+    assert_eq!(lagging.to_json(), late.plans(me.origin()).unwrap().0.to_json());
 }
 
 // ---------------------------------------------------------------- a long chat
@@ -682,13 +855,16 @@ fn a_long_chat_folds() {
             let line = after.0.lines().first().expect("the message is in the plans after the fold");
             assert_eq!(line.line as usize, k, "the lines are numbered on");
             assert!((line.t0 + after.0.origin() - (at + chat::start_margin(&shared.rules))).abs() < 1e-9, "it starts {} s after it arrived", line.t0 + after.0.origin() - at);
-            assert!(matches!(chat.plans(at - 5.0), Err(EngineError::Input(_))), "a moment before the origin");
+            // (the lines before the fold are put away: the chat holds its window)
+            assert_eq!(chat.lines().len(), 1);
         }
-        // the app's clock goes on: every message is told with its times, the newest a margin after it arrived
+        // the app's clock goes on: the messages of the window are told with their times, the newest a margin after
+        // it arrived, under the number it has in the whole chat
         let lines = chat.lines();
-        assert_eq!(lines.len(), k + 1);
-        assert!((lines[k].start - (at + chat::start_margin(&shared.rules))).abs() < 1e-9 && lines.windows(2).all(|w| w[0].end <= w[1].start + 1e-9));
-        assert_eq!(chat.said(lines[k].start + 0.05).map(|(line, _)| line), Some(k));
+        let newest = lines.last().unwrap();
+        assert!(newest.number == k as u64 && lines.len() <= 20 && lines.iter().zip(&lines[1..]).all(|(a, b)| a.number + 1 == b.number && a.end <= b.start + 1e-9));
+        assert!((newest.start - (at + chat::start_margin(&shared.rules))).abs() < 1e-9);
+        assert_eq!(chat.said(newest.start + 0.05).map(|(number, _)| number), Some(k as u64));
         before = after;
     }
     assert!(folds.len() == 1 && folds[0].2 > chat::FOLD_AFTER && chat.origin() == folds[0].2, "folded at {folds:?}");
@@ -696,22 +872,40 @@ fn a_long_chat_folds() {
     println!("a chat of 15 minutes: folded at {:?} (message, its arrival, the new origin); the longest plan {longest:.0} s; at the fold the avatars are apart by {:.3} px, {:.3} degrees, {:.4} of a size, {:.4} of a shape",
              folds, worst.0, worst.1, worst.2, worst.3);
 
-    // a chat left alone, asked again every 30 s for two hours: it is folded as it waits, its plans stay short
+    // a chat left alone, asked again every 30 s for two hours: it is folded as it waits (by `plans`, no message
+    // there), its plans stay short, and at each fold the avatars of the plan before and of the plan after are as near
     let mut chat = Chat::new(&bundle);
     chat.say(Who::Me, "안녕!", Some(2.0), None).unwrap();
-    let (mut origins, mut longest) = (std::collections::BTreeSet::new(), 0.0f64);
+    let (mut origins, mut longest, mut worst) = (std::collections::BTreeSet::new(), 0.0f64, (0.0f32, 0.0f32, 0.0f32, 0.0f32));
+    let mut before = chat.plans(3.0).unwrap();
     for k in 0..240 {
         let now = 30.0 * k as f64 + 3.0;
-        let (me, other) = chat.plans(now).unwrap();
+        let after = chat.plans(now).unwrap();
+        let (me, other) = (&after.0, &after.1);
         origins.insert(me.origin().to_bits());
         longest = longest.max(me.duration());
         assert!(me.origin() <= now && me.duration() == other.duration() && me.duration() + me.origin() >= now + chat::HORIZON);
+        if me.origin() != before.0.origin() {
+            assert_eq!(me.origin(), now, "folded where it was asked");
+            for (was, new) in [(&before.0, &after.0), (&before.1, &after.1)] {
+                let (was, new) = (Playing::new(shared, Arc::clone(was)), Playing::new(shared, Arc::clone(new)));
+                for f in 0..3 {
+                    let moment = now + f as f64 / FPS;
+                    let d = apart(&was.at(shared, moment, "human"), &new.at(shared, moment, "human"));
+                    worst = (worst.0.max(d.0), worst.1.max(d.1), worst.2.max(d.2), worst.3.max(d.3));
+                    assert!(d.0 <= 3.0 && d.1 <= 1.0 && d.2 <= 0.02 && d.3 <= 0.15, "the fold at {now} s (frame {f}): moved {} px, turned {}, sized {}, shaped {}", d.0, d.1, d.2, d.3);
+                }
+            }
+        }
+        before = after;
     }
     assert!(origins.len() >= 10 && longest < chat::FOLD_AFTER + 2.0 * chat::HORIZON + 60.0, "{} origins, the longest plan {longest} s", origins.len());
-    assert_eq!(chat.lines().len(), 1);
-    // ...and a message long after is taken, and said its margin after it arrived
-    chat.say(Who::Other, "오랜만이야!", Some(9_000.0), None).unwrap();
-    assert!((chat.lines()[1].start - (9_000.0 + chat::start_margin(&shared.rules))).abs() < 1e-9);
+    println!("a chat left alone for two hours: folded {} times as it was asked for its plans; at those folds the avatars are apart by {:.3} px, {:.3} degrees, {:.4} of a size, {:.4} of a shape",
+             origins.len() - 1, worst.0, worst.1, worst.2, worst.3);
+    assert!(chat.lines().is_empty(), "its one message is put away");
+    // ...and a message long after is taken, under the next number, and said its margin after it arrived
+    assert_eq!(chat.say(Who::Other, "오랜만이야!", Some(9_000.0), None).unwrap(), 1);
+    assert!((chat.lines()[0].start - (9_000.0 + chat::start_margin(&shared.rules))).abs() < 1e-9 && chat.lines()[0].number == 1);
     // a chat nobody asked about for hours: the next message folds it
     let mut chat = Chat::new(&bundle);
     chat.say(Who::Me, "안녕!", Some(2.0), None).unwrap();
@@ -792,25 +986,379 @@ fn a_fold_is_not_seen_in_the_acting() {
                 assert_eq!(laid("accent expr:sad (a gesture)"), last.starts_with("괜찮아"), "{last}: the feeling heard before the fold");
             }
         }
-        // (the message's lines tell the same of both)
+        // (the message is told the same by both: its number in the whole chat, its times; the folded chat holds it alone)
         let (a, b) = (folded.lines(), whole.lines());
-        assert!(a.len() == 3 && a.iter().zip(&b).all(|(x, y)| x.text == y.text && (x.start - y.start - 300.0).abs() < 1e-6 && (x.end - y.end - 300.0).abs() < 1e-6));
+        assert!(a.len() == 1 && b.len() == 3 && a[0].number == 2 && b[2].number == 2 && a[0].text == b[2].text);
+        assert!((a[0].start - b[2].start - 300.0).abs() < 1e-6 && (a[0].end - b[2].end - 300.0).abs() < 1e-6);
     }
     println!("a message after a fold is acted as without the fold: {compared} keys and clips of both avatars the same");
+}
 
-    // a chat that never rests is folded all the same once it has gone on FOLD_FORCED_AFTER s (what is being said is
-    // cut off: a plan cannot go on for ever)
-    let mut chat = Chat::with(&bundle, Some(1.0), false).unwrap();
-    chat.say(Who::Me, &"가나다라마바사 ".repeat(200), Some(1.0), None).unwrap();
-    let line = chat.lines()[0].clone();
-    assert!(line.end > chat::FOLD_FORCED_AFTER + 100.0, "a line said until {}", line.end);
+/// A chat that never rests is folded all the same once it has gone on FOLD_FORCED_AFTER s (a plan cannot go on for
+/// ever). Only the line being said is cut off: the messages that were waiting their turn are said in the new window,
+/// in their order, under their numbers, and `lines()` and `said()` tell them as they are now planned. The avatars
+/// jump at such a fold (a line stops in the middle): how far is printed (the engine's blend takes it up).
+#[test]
+fn a_chat_that_never_rests_is_folded_with_what_waits() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let shared = &bundle.shared;
+    let margin = chat::start_margin(&shared.rules);
+    // messages of about a minute each (a syllable a second), each coming while those before it wait their turn (never
+    // more than BACKLOG s of them)
+    let story = "가나다라마바사 ".repeat(8);
+    let mut chat = Chat::with(&bundle, Some(1.0), false, 0).unwrap();
+    let (mut at, mut k) = (1.0, 0usize);
+    while chat.lines().last().is_none_or(|last| last.end < chat::FOLD_FORCED_AFTER + 200.0) {
+        chat.say(if k % 3 == 0 { Who::Other } else { Who::Me }, &story, Some(at), None).unwrap();
+        at = (at + 5.0).max(chat.lines().last().unwrap().end - 280.0);
+        k += 1;
+        assert!(k < 60);
+    }
+    let before = chat.lines();
+    let now = chat::FOLD_FORCED_AFTER + 10.0;
+    let cut = before.iter().rposition(|line| line.start <= now).unwrap();
+    let waiting = &before[cut + 1..];
+    assert!(before[cut].end > now + 1.0 && waiting.len() >= 2 && before.last().unwrap().end - now < chat::BACKLOG, "{} lines, {} waiting at {now}", before.len(), waiting.len());
     assert_eq!(chat.plans(chat::FOLD_FORCED_AFTER - 10.0).unwrap().0.origin(), 0.0);
-    let now = chat::FOLD_FORCED_AFTER + 50.0;
-    let (me, other) = chat.plans(now).unwrap();
-    assert!(me.origin() == now && other.origin() == now && me.lines().is_empty() && me.duration() < 2.0 * chat::HORIZON);
-    assert_eq!(chat.lines(), vec![line], "the message is still told, with the times it had");
-    chat.say(Who::Other, "응.", Some(now + 1.0), None).unwrap();
-    assert!((chat.lines()[1].start - (now + 1.0 + chat::start_margin(&bundle.shared.rules))).abs() < 1e-9);
+
+    // folded as its plans are asked for
+    let mut asked = chat.clone();
+    let old = asked.plans(chat::FOLD_FORCED_AFTER - 10.0).unwrap();
+    let new = asked.plans(now).unwrap();
+    assert!(new.0.origin() == now && new.1.origin() == now && asked.origin() == now);
+    let told = asked.lines();
+    assert_eq!(told.iter().map(|line| (line.number, line.who, line.text.as_str())).collect::<Vec<_>>(),
+               waiting.iter().map(|line| (line.number, line.who, line.text.as_str())).collect::<Vec<_>>(), "the messages that waited, in their order");
+    assert!((told[0].start - (now + margin)).abs() < 1e-9 && told.iter().zip(&told[1..]).all(|(a, b)| a.end <= b.start + 1e-9), "said from the fold on, one after another");
+    assert!(told[0].start < waiting[0].start, "sooner than they would have been (the line before them was cut off)");
+    // ...and the plans act them: each said by its avatar's plan at the times told
+    for line in &told {
+        let plan = if line.who == Who::Me { &new.0 } else { &new.1 };
+        let said = plan.lines().iter().find(|said| u64::from(said.line) == line.number).expect("the plan says the line");
+        assert!(said.speaker == "bot" && (said.t0 + now - line.start).abs() < 1e-9 && (said.t1 + now - line.end).abs() < 1e-9);
+    }
+    assert_eq!(asked.said(now + 0.5), None, "the line cut off is over");
+    assert_eq!(asked.said(told[0].start + 3.0).map(|(number, _)| number), Some(told[0].number));
+    assert_eq!(asked.said(told[1].start + 3.0).map(|(number, _)| number), Some(told[1].number));
+    // the jump at the fold
+    let mut worst = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for (was, new) in [(&old.0, &new.0), (&old.1, &new.1)] {
+        let (was, new) = (Playing::new(shared, Arc::clone(was)), Playing::new(shared, Arc::clone(new)));
+        let d = apart(&was.at(shared, now, "human"), &new.at(shared, now, "human"));
+        worst = (worst.0.max(d.0), worst.1.max(d.1), worst.2.max(d.2), worst.3.max(d.3));
+    }
+    assert!(worst.0.is_finite() && worst.1.is_finite() && worst.2.is_finite() && worst.3.is_finite());
+    println!("a chat of {} lines folded at {now} s while one was said and {} waited: the avatars jump by {:.3} px, {:.3} degrees, {:.4} of a size, {:.4} of a shape",
+             before.len(), waiting.len(), worst.0, worst.1, worst.2, worst.3);
+
+    // folded as a message comes: the same, and the message is said after those that waited
+    let mut joined = chat.clone();
+    let number = joined.say(Who::Other, "응.", Some(now), None).unwrap();
+    let told = joined.lines();
+    assert!(joined.origin() == now && number == before.last().unwrap().number + 1 && told.len() == waiting.len() + 1 && told.last().unwrap().number == number);
+    assert!(told[0].number == waiting[0].number && (told[0].start - (now + margin)).abs() < 1e-9 && told.last().unwrap().start >= told[told.len() - 2].end - 1e-9);
+    // (and a message without a time of its own follows them)
+    assert_eq!(joined.say(Who::Me, "그래.", None, None).unwrap(), number + 1);
+}
+
+// ---------------------------------------------------------------- what a joined line keeps and what it brings
+/// A listener takes a line as it ends (a reaction): its body begins to ease into that mood at the last word. After a
+/// line that ends on a comma, said fast, the plan's rest comes before that ease is done, and the rest's first key
+/// shaped it. A message that arrives in that moment and is joined keeps the shape (the avatar's breath does not jump
+/// back): every frame before each arrival, at arrivals a hundredth of a second apart around the line's end.
+#[test]
+fn a_body_easing_into_a_reaction_keeps_its_way_when_a_line_is_joined() {
+    use avatar_engine::feeling::{EmotionIn, ReactionIn};
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let shared = &bundle.shared;
+    let named = |emotion: &str| Some(EmotionIn::Name(emotion.into()));
+    let (mut joins, mut frames, mut soon) = (0, 0usize, 0);
+    for (text, emotion) in [("정말 화가 나~", "angry"), ("화나~", "angry"), ("그래서 화가 났어. 정말이야~", "angry"), ("화나,", "angry"), ("화나;", "angry")] {
+        let heard = Labels { emotion: named(emotion), intensity: Some(1.0), reaction: Some(ReactionIn { emotion: EmotionIn::Name("sad".into()), intensity: Some(0.9) }), ..Default::default() };
+        for next in [Who::Me, Who::Other] {
+            let mut first = Chat::with(&bundle, None, false, 0).unwrap();
+            first.say(Who::Other, text, Some(1.0), Some(heard.clone())).unwrap();
+            let line = first.lines()[0].clone();
+            let last_word = line.chars.last().unwrap().1;
+            // (the rest comes sooner after the reaction than the body eases into a mood: what this is about)
+            soon += (line.end + avatar_engine::actor::REST_AFTER - last_word < shared.rules.ease_in + avatar_engine::actor::MOOD_EASE - 0.002) as usize;
+            for step in 0..40 {
+                let at = last_word - 0.15 + 0.01 * step as f64;
+                let plans = first.plans(at).unwrap();
+                let before = [Playing::new(shared, plans.0), Playing::new(shared, plans.1)];
+                let mut chat = first.clone();
+                chat.say(next, "응 그래.", Some(at), None).unwrap();
+                let plans = chat.plans(at).unwrap();
+                let after = [Playing::new(shared, plans.0), Playing::new(shared, plans.1)];
+                for (who, (was, now)) in ["me", "other"].iter().zip(before.iter().zip(&after)) {
+                    if let Some((when, what)) = first_difference(shared, was, now, 0.0, at, 1, &["human"], &mut frames) {
+                        panic!("{text:?} heard, the next by {next:?} arriving at {at:.3} ({:.3} s after its last word), {who}: differs at {when:.3} s: {what}", at - last_word);
+                    }
+                }
+                joins += 1;
+            }
+        }
+    }
+    assert!(soon >= 6, "{soon} lines whose rest comes before the body has eased");
+    println!("{joins} lines joined around the end of a line taken with a reaction: {frames} frames the same before each");
+}
+
+/// A line whose feeling puts hearts in place of the pupils swaps them under a blink of its own. Where the plan
+/// before had a blink laid for later within reach of it (the look back to the speaker as a line heard ends), the
+/// swap's blink takes its place: no two blinks crowd each other, and nothing before the line arrived is changed.
+#[test]
+fn an_eye_swap_takes_the_place_of_a_blink_laid_for_later() {
+    use avatar_engine::actor::{BLINK_APART, SWAP_BLINK};
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let shared = &bundle.shared;
+    let rules = &shared.rules;
+    // (strong enough for the hearts, not so strong that it is said after a pause: the swap comes as the line begins)
+    let loving = || Some(Labels { emotion: Some(avatar_engine::feeling::EmotionIn::Name("love".into())), intensity: Some(0.9), ..Default::default() });
+    let (mut joins, mut took, mut frames) = (0, 0, 0usize);
+    for heard in ["오늘은 뭐 하고 지냈어.", "나 오늘 시험 봤는데 잘 본 것 같아. 정말이야."] {
+        for first in [Who::Other, Who::Me] {
+            let mut said = Chat::with(&bundle, None, false, 3).unwrap();
+            said.say(first, heard, Some(1.0), None).unwrap();
+            let line = said.lines()[0].clone();
+            for step in 0..60 {
+                let at = line.start - 0.5 + 0.05 * step as f64;
+                let plans = said.plans(at).unwrap();
+                let before = [Playing::new(shared, plans.0), Playing::new(shared, plans.1)];
+                let mut chat = said.clone();
+                chat.say(Who::Me, "사랑해.", Some(at), loving()).unwrap();
+                let plans = chat.plans(at).unwrap();
+                let after = [Playing::new(shared, plans.0), Playing::new(shared, plans.1)];
+                let told = format!("{heard:?} said by {first:?}, the next arriving at {at:.2}");
+                for (who, (was, now)) in ["me", "other"].iter().zip(before.iter().zip(&after)) {
+                    if let Some((when, what)) = first_difference(shared, was, now, 0.0, at, 1, &["human"], &mut frames) {
+                        panic!("{told}, {who}: differs at {when:.3} s: {what}");
+                    }
+                    if let Some(what) = crowded_blinks(shared, &now.plan) {
+                        panic!("{told}, {who}: {what}");
+                    }
+                }
+                // the one who says it: hearts for eyes, each swap under its blink; and a blink the plan before had
+                // within reach of one is gone
+                let me = &after[0].plan;
+                let swaps: Vec<f64> = me.effects().iter().filter(|e| rules.effect_hides.contains(&e.name))
+                    .flat_map(|e| [e.start + rules.effect_ease / 2.0 - SWAP_BLINK, e.end - rules.effect_ease / 2.0 - SWAP_BLINK]).collect();
+                let blinks = blinks_of(me);
+                assert!(swaps.len() == 2 && swaps.iter().all(|swap| blinks.iter().any(|blink| (blink - swap).abs() < 1e-6)), "{told}: the swaps at {swaps:?}, the blinks at {blinks:?}");
+                // (a blink of the line before, not one of the idle eyes: those are laid arrival by arrival anyway)
+                took += blinks_of(&before[0].plan).iter().any(|was| *was > at && *was < line.end && swaps.iter().any(|swap| (was - swap).abs() < BLINK_APART)) as usize;
+                joins += 1;
+            }
+        }
+    }
+    assert!(took >= 10, "{took} of {joins} joins had a blink laid within reach of the swap");
+    println!("{joins} lines with hearts for eyes joined: in {took} the swap's blink took the place of one laid for later; {frames} frames the same before each");
+}
+
+/// The nods a plan's faces come on with (the small nod of a feeling's onset: 0.12 at its peak), by when they begin.
+fn onset_nods(plan: &Performance) -> Vec<f64> {
+    let json = plan.to_json();
+    let Some(nods) = json["layers"]["head"]["pulses"]["head_nod"].as_array() else { return Vec::new() };
+    nods.iter().filter(|nod| nod.as_array().is_some_and(|keys| keys.len() == 3 && keys[1][1].as_f64() == Some(0.12))).map(|nod| nod[0][0].as_f64().unwrap() + plan.origin()).collect()
+}
+
+/// Once the face has come to rest between two lines, the next one's face enters from rest: the same feeling as
+/// before the rest comes on anew, with its nod and its blink. Joined without a rest it only goes on.
+#[test]
+fn after_a_rest_a_feeling_comes_on_anew() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let glad = || Some(Labels { emotion: Some(avatar_engine::feeling::EmotionIn::Name("joy".into())), intensity: Some(0.9), ..Default::default() });
+    let said = |after: f64| {
+        let mut chat = Chat::with(&bundle, None, false, 0).unwrap();
+        chat.say(Who::Me, "정말 기뻐.", Some(1.0), glad()).unwrap();
+        let end = chat.lines()[0].end;
+        chat.say(Who::Me, "정말 기뻐.", Some(end + after), glad()).unwrap();
+        let second = chat.lines()[1].start;
+        let (me, _) = chat.plans(end + after).unwrap();
+        (onset_nods(&me), end, second)
+    };
+    // (it arrived while the first was said: joined)
+    let (nods, end, second) = said(-1.5);
+    assert!((second - end).abs() < 1e-9 && nods.len() == 1 && nods[0] < end, "joined: {nods:?}");
+    // (it arrived 3 s after the first: the face had come to rest)
+    let (nods, end, second) = said(3.0);
+    assert!(second > end + 3.0 && nods.len() == 2 && nods[1] > end + 3.0 && nods[1] < second, "after a rest: {nods:?} (the second line starts at {second})");
+}
+
+/// The rest face has nothing to settle: a line joined some five seconds after the face came to rest (an emoji was
+/// heard in between, which the listener wears no face for) has its face there on time, LEAD before its first word.
+#[test]
+fn a_face_joined_long_after_the_rest_is_on_time() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let rules = &bundle.shared.rules;
+    let mut tried = 0;
+    for step in 0..24 {
+        let mut chat = Chat::with(&bundle, None, false, 0).unwrap();
+        chat.say(Who::Me, "안녕.", Some(1.0), None).unwrap();
+        let end = chat.lines()[0].end;
+        // (an emoji heard from about 3 s after the rest; then, while it is shown, the answer: joined as it ends)
+        chat.say(Who::Other, "😭😭😭", Some(end + 1.6 + 0.05 * step as f64), None).unwrap();
+        let emoji = chat.lines()[1].clone();
+        assert!(emoji.end > emoji.start + 2.0, "the emoji is shown: {emoji:?}");
+        let at = emoji.start + 0.5;
+        let before = face_keys(&chat.plans(at).unwrap().0);
+        chat.say(Who::Me, "응 그래.", Some(at), None).unwrap();
+        let line = chat.lines()[2].clone();
+        assert!((line.start - emoji.end).abs() < 1e-9, "joined as the emoji ends");
+        let due = line.chars[0].1 - rules.lead;
+        let keys = face_keys(&chat.plans(at).unwrap().0);
+        let mut eases = 0;
+        assert_eq!(crowded_face(rules.ease_in, &before, &keys, &mut eases), None);
+        // (its face: the first that changes after the emoji)
+        let came = keys.values().flat_map(|keys| keys.windows(2)).filter(|pair| pair[1].1 != pair[0].1 && pair[1].0 > emoji.end - 1.0).map(|pair| (pair[0].0, pair[1].0))
+            .min_by(|a, b| a.1.total_cmp(&b.1)).expect("the answer has a face");
+        assert!((came.1 - due).abs() < 2e-3 && (came.1 - came.0 - rules.ease_in).abs() < 1e-6, "step {step}: the face is there at {:.3}, due at {due:.3} (it comes in over {:.3} s)", came.1, came.1 - came.0);
+        tried += 1;
+    }
+    assert_eq!(tried, 24);
+}
+
+// ---------------------------------------------------------------- the eyes' rhythm
+fn eyes(plan: &Performance) -> (Value, Value, Value) {
+    let json = plan.to_json();
+    (json["layers"]["blink"].clone(), json["layers"]["saccade"].clone(), json["alive"].clone())
+}
+
+/// A live chat's eyes (when its avatars blink and look about while they wait) are drawn from the chat's seed: the
+/// same seed gives the same plans, another seed other eyes; each avatar has its own; and after a fold the next
+/// window's eyes are not the last one's again. A chat that begins as a script does keeps Python's seed (its first
+/// text's, for both avatars).
+#[test]
+fn the_eyes_rhythm_is_the_chats_own() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let waiting = |seed: u64| {
+        let mut chat = Chat::with(&bundle, None, true, seed).unwrap();
+        chat.say(Who::Me, "안녕!", Some(1.0), None).unwrap();
+        chat
+    };
+    let (a, b, c) = (waiting(7).plans(5.0).unwrap(), waiting(7).plans(5.0).unwrap(), waiting(8).plans(5.0).unwrap());
+    assert_eq!((a.0.to_json(), a.1.to_json()), (b.0.to_json(), b.1.to_json()), "the same seed, the same plans");
+    for (one, other, what) in [(&a.0, &c.0, "another seed (me)"), (&a.1, &c.1, "another seed (other)"), (&a.0, &a.1, "the two avatars")] {
+        let (x, y) = (eyes(one), eyes(other));
+        assert!(x.0 != y.0 && x.1 != y.1 && x.2 != y.2, "{what}: the blinks, the darts and the drifts differ");
+    }
+    // (any number is a seed: the three streams' seeds wrap around)
+    waiting(u64::MAX).plans(5.0).unwrap();
+    // after a fold: the window's eyes, from its origin on, are not the first window's
+    let mut chat = waiting(7);
+    let first = chat.plans(0.0).unwrap();
+    let folded = (0..40).map(|k| chat.plans(700.0 + 0.5 * k as f64).unwrap()).find(|plans| plans.0.origin() > 0.0).expect("the chat is folded while it waits");
+    for (was, now) in [(&first.0, &folded.0), (&first.1, &folded.1)] {
+        let (x, y) = (eyes(was), eyes(now));
+        assert!(x.2 != y.2 && x.1.to_string()[..200] != y.1.to_string()[..200], "the next window's eyes are its own");
+    }
+    // a chat that begins as a script does: Python's seed, whatever the chat's
+    let scripted = |seed: u64| {
+        let mut chat = Chat::with(&bundle, None, true, seed).unwrap();
+        chat.say(Who::Me, "안녕!", None, None).unwrap();
+        chat.say(Who::Other, "응, 안녕!", None, None).unwrap();
+        chat.plans_to(None).unwrap()
+    };
+    let (x, y) = (scripted(7), scripted(8));
+    assert_eq!((x.0.to_json(), x.1.to_json()), (y.0.to_json(), y.1.to_json()));
+    assert_eq!(eyes(&x.0).2, eyes(&x.1).2, "a script's two avatars have one seed");
+}
+
+// ---------------------------------------------------------------- around a fold
+/// A chat with one message, folded as it waits (asked for its plans from 700 s on, until no eye is shut). -> the chat.
+fn folded_while_waiting(bundle: &Bundle) -> Chat {
+    let mut chat = Chat::new(bundle);
+    chat.say(Who::Me, "안녕!", Some(2.0), None).unwrap();
+    (0..40).find(|k| chat.plans(700.0 + 0.5 * *k as f64).unwrap().0.origin() > 0.0).expect("the chat is folded while it waits");
+    chat
+}
+
+/// After a fold, messages and clocks that lag are taken: a message with no time of its own follows from the fold; a
+/// message that came late, with a time before the fold, is said as arriving at it; plans asked for a moment before
+/// the origin (a message's time ahead of the clock) are the plans at the origin.
+#[test]
+fn after_a_fold_what_lags_is_taken() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let margin = chat::start_margin(&bundle.shared.rules);
+    // a message with no time of its own
+    let mut chat = folded_while_waiting(&bundle);
+    let origin = chat.origin();
+    assert_eq!(chat.say(Who::Other, "응, 안녕!", None, None).unwrap(), 1);
+    let line = chat.lines()[0].clone();
+    assert!(line.start >= origin && line.start < origin + 2.0 && line.end > line.start, "said from the fold on: {line:?}");
+    // a message that came late: as arriving at the origin; and the order of arrivals is kept from there
+    let mut chat = folded_while_waiting(&bundle);
+    let origin = chat.origin();
+    chat.say(Who::Other, "늦었네.", Some(5.0), None).unwrap();
+    assert!((chat.lines()[0].start - (origin + margin)).abs() < 1e-9, "{:?}", chat.lines()[0]);
+    chat.say(Who::Me, "괜찮아.", Some(6.0), None).unwrap();
+    chat.say(Who::Other, "그래.", Some(origin + 5.0), None).unwrap();
+    assert!(matches!(chat.say(Who::Me, "응.", Some(origin + 3.0), None), Err(EngineError::Input(_))), "before the one before it");
+    assert_eq!(chat.lines().len(), 3);
+    // a message whose time is ahead of the clock, folding the chat: the plans asked for with the clock are those at
+    // the origin (played before their 0: the avatars at rest)
+    let mut chat = Chat::new(&bundle);
+    chat.say(Who::Me, "안녕!", Some(2.0), None).unwrap();
+    chat.say(Who::Other, "오랜만이야!", Some(800.0), None).unwrap();
+    assert_eq!(chat.origin(), 800.0);
+    let lagging = chat.plans(799.2).unwrap();
+    let at_origin = chat.plans(800.0).unwrap();
+    assert!(lagging.0.origin() == 800.0 && lagging.0.to_json() == at_origin.0.to_json() && lagging.1.to_json() == at_origin.1.to_json());
+}
+
+/// A fold waits for its time and for its rest: exactly FOLD_AFTER s from the origin a chat is not folded, a moment
+/// later it is; exactly FOLD_IDLE s after both plans' own ends it is, a moment before not. (And never while an eye is
+/// shut: over a dozen seeds some fold at that very moment and some a little later.)
+#[test]
+fn a_fold_waits_for_its_time_and_its_rest() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let open = |chat: &Chat, at: f64| {
+        let (me, other) = chat.plans_to(Some(at + chat::UNSETTLED)).unwrap();
+        [me, other].iter().all(|plan| (0..=4).all(|k| plan.value("blink", "blink", at + chat::FOLD_CLEAR * f64::from(k) / 4.0) < chat::FOLD_EYES))
+    };
+    let (mut folded, mut waited) = (0, 0);
+    for seed in 0..12 {
+        // long at rest: the time decides
+        let mut chat = Chat::with(&bundle, None, true, seed).unwrap();
+        chat.say(Who::Me, "안녕!", Some(2.0), None).unwrap();
+        assert_eq!(chat.plans(chat::FOLD_AFTER).unwrap().0.origin(), 0.0, "exactly FOLD_AFTER: not yet");
+        let later = chat::FOLD_AFTER + 1e-3;
+        let eyes_open = open(&chat, later);
+        assert_eq!(chat.plans(later).unwrap().0.origin(), if eyes_open { later } else { 0.0 });
+        // long since the origin: the rest decides
+        let mut chat = Chat::with(&bundle, None, true, seed).unwrap();
+        chat.say(Who::Me, "안녕!", Some(chat::FOLD_AFTER - 1.0), None).unwrap();
+        let quiet = chat.plans_to(None).unwrap().0.duration();
+        assert!(quiet > chat::FOLD_AFTER);
+        assert_eq!(chat.plans(quiet + chat::FOLD_IDLE - 1e-6).unwrap().0.origin(), 0.0, "a moment before FOLD_IDLE: not yet");
+        let at = quiet + chat::FOLD_IDLE;
+        let eyes_open = open(&chat, at);
+        assert_eq!(chat.plans(at).unwrap().0.origin(), if eyes_open { at } else { 0.0 }, "exactly FOLD_IDLE after the plans' own end");
+        folded += eyes_open as usize;
+        waited += !eyes_open as usize;
+    }
+    assert!(folded >= 6, "{folded} folded at the very moment, {waited} waited for an eye to open");
+}
+
+/// A window holds LINES_MAX lines: one more is refused and the chat is as it was (only a flood of messages that say
+/// nothing gets there: lines that say something take their time, and the chat is folded on the way). (Two thousand
+/// messages, each planned with all before it: half a minute in a release build. Run with
+/// `cargo test --release -p avatar-engine --test chat -- --ignored`)
+#[test]
+#[ignore]
+fn a_flood_of_messages_is_refused() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let mut chat = Chat::new(&bundle);
+    for k in 0..chat::LINES_MAX {
+        assert_eq!(chat.say(if k % 2 == 0 { Who::Me } else { Who::Other }, "", Some(1.0), None).unwrap(), k as u64);
+    }
+    let lines = chat.lines();
+    let error = chat.say(Who::Me, "안녕!", Some(1.0), None).unwrap_err();
+    assert!(matches!(&error, EngineError::Input(m) if m.contains("at most")), "{error}");
+    assert!(chat.lines() == lines && lines.len() == chat::LINES_MAX);
+    // (once the chat is folded there is room again)
+    let folded = (0..40).find_map(|k| { let now = 700.0 + 0.5 * k as f64; (chat.plans(now).unwrap().0.origin() > 0.0).then_some(now) }).expect("folded while it waits");
+    assert_eq!(chat.say(Who::Me, "안녕!", Some(folded + 1.0), None).unwrap(), chat::LINES_MAX as u64);
+    assert_eq!(chat.lines().len(), 1);
 }
 
 /// How long a message takes: said and the plans made (run with `cargo test --release -p avatar-engine --test chat --
@@ -847,4 +1395,18 @@ fn how_long_a_message_takes() {
         let ms = |total: f64| total * 1000.0 / runs as f64;
         println!("a chat of {count} lines (plans of {length:.0} s): say {:.2} ms, plans {:.2} ms (a message: {:.2} ms); asked again while idle {:.2} ms", ms(said), ms(planned), ms(said + planned), ms(idle));
     }
+    // a chat that goes on for an hour: what a message costs is its window's, not the chat's
+    let mut chat = Chat::new(&bundle);
+    let (mut at, mut worst, mut window) = (0.0, 0.0f64, 0);
+    for k in 0..600 {
+        let line = &texts[k % texts.len()];
+        let start = std::time::Instant::now();
+        assert_eq!(chat.say(who_of(line), &line.text, Some(at), labels_of(line)).unwrap(), k as u64);
+        std::hint::black_box(chat.plans(at).unwrap());
+        worst = worst.max(start.elapsed().as_secs_f64());
+        window = window.max(chat.lines().len());
+        at = chat.lines().last().unwrap().end + 3.0;
+    }
+    println!("a chat of 600 lines over {:.0} minutes: its window holds {window} lines at the most, a message takes {:.2} ms at the most", at / 60.0, worst * 1000.0);
+    assert!(window < 200 && chat.origin() > 0.0);
 }

@@ -285,6 +285,12 @@ impl Performance {
         self.layers.get("body")
     }
 
+    /// A layer's curves by its name ("emotion", "blink", ...: the keys and gestures as they were laid), if the plan
+    /// has it.
+    pub fn layer(&self, name: &str) -> Option<&Curves> {
+        self.layers.get(name)
+    }
+
     /// Every face channel the plan sets, with the ones the pose derives (the head and lids following the gaze):
     /// names, as "expr:<name>[@region]" for a feeling.
     pub fn channel_names(&self) -> std::collections::BTreeSet<String> {

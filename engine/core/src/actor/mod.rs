@@ -19,7 +19,8 @@ mod live;
 mod moves;
 mod speaking;
 
-pub use live::{Lead, Live};
+pub use finishing::BLINK;
+pub use live::{Lead, Live, BLINK_APART, COVER_AHEAD, COVER_OFF, COVER_ON, COVER_PAD, MOOD_EASE, REST_AFTER, SWAP_BLINK, WINK_AHEAD};
 pub(crate) use live::{opening_time, Group, Opening};
 
 use crate::curves::Curves;
@@ -170,6 +171,8 @@ pub(crate) struct Stage<'a> {
     pub groups: Vec<Group>,
     /// the rest time the plan had before a line was joined to it without that rest: the next face laid takes it
     pub rest_before: Option<f64>,
+    /// a line that arrived at a time is being laid and has worn no face yet: the next face laid is its first
+    pub entering: bool,
     /// the rests such plans would have ended on, each known until the line that took its place arrived
     pub rests_unlaid: Vec<MoodFrom>,
     /// gestures and marks (start s, name) from before this plan's 0 (a chat folded): they rest as the plan's own do
@@ -187,6 +190,9 @@ pub(crate) struct Target {
     /// live: the plan before this target's line arrived had its rest at this time (the line was joined without it):
     /// the face before decides its settling as that plan did
     pub rest_before: Option<f64>,
+    /// live: the first face of a line that arrived at a time. It takes its whole ease-in: if the face before
+    /// leaves it less room, it is there later
+    pub enters: bool,
 }
 
 /// How the eyes and the head move from a time on, and since when (and until when) a plan knows it: the arrival of
@@ -202,12 +208,12 @@ pub(crate) struct MoodFrom {
 
 /// acting.py: perform (1590-1591). s a syllable at a script's rate: syllables a second (a chat's pace); none given, or
 /// 0 as Python takes it: SYLLABLE's. A rate that is not a number or outside RATES is an error.
-fn syllable_of(rules: &Rules, rate: Option<f64>) -> Result<f64, EngineError> {
+pub(crate) fn syllable_of(rules: &Rules, rate: Option<f64>) -> Result<f64, EngineError> {
     match rate {
         None => Ok(rules.syllable),
         Some(rate) if rate == 0.0 => Ok(rules.syllable),
         Some(rate) if rate.is_finite() && (RATES[0]..=RATES[1]).contains(&rate) => Ok(1.0 / rate),
-        Some(_) => Err(input(format!("the script's rate is not {} to {} syllables a second", RATES[0], RATES[1]))),
+        Some(_) => Err(input(format!("the rate is not {} to {} syllables a second", RATES[0], RATES[1]))),
     }
 }
 
@@ -280,8 +286,9 @@ impl<'a> Stage<'a> {
             live: None,
             arrived: None,
             known: f64::NEG_INFINITY,
-            groups: vec![Group { known: f64::NEG_INFINITY, onsets: 0, shifts: 0, ends: 0, effects: 0 }],
+            groups: vec![Group { known: f64::NEG_INFINITY, onsets: 0, shifts: 0, ends: 0, effects: 0, covers: 0 }],
             rest_before: None,
+            entering: false,
             rests_unlaid: Vec::new(),
             past_gestures: Vec::new(),
             past_marks: Vec::new(),
@@ -332,8 +339,8 @@ impl<'a> Stage<'a> {
 
     /// acting.py: emotion_to (1617).
     pub fn emotion_to(&mut self, pose: Pose, at: f64) {
-        let rest_before = self.rest_before.take();
-        self.targets.push(Target { at: py_max(at, 0.0), pose, rest_before });
+        let (rest_before, enters) = (self.rest_before.take(), std::mem::take(&mut self.entering));
+        self.targets.push(Target { at: py_max(at, 0.0), pose, rest_before, enters });
     }
 
     /// acting.py: mood_from (1620). How the eyes and the head move from `at` on; the body eases into the feeling as
@@ -344,7 +351,7 @@ impl<'a> Stage<'a> {
         self.moods.push(MoodFrom { from: py_max(at, 0.0), mood: now.clone(), known: self.known, until: f64::INFINITY });
         for (ch, before, after) in [("breath", was.breath, now.breath), ("breath_depth", was.breath_depth, now.breath_depth), ("lean", was.lean, now.lean)] {
             self.body.add(ch, py_max(at, 0.0), before);
-            self.body.add(ch, py_max(at, 0.0) + self.rules.ease_in + 0.3, after);
+            self.body.add(ch, py_max(at, 0.0) + self.rules.ease_in + MOOD_EASE, after);
         }
         Ok(now)
     }
@@ -388,7 +395,7 @@ impl<'a> Stage<'a> {
         if rules.gesture_hides.get(name).is_some() {
             // its effects in place of face parts (dizzy spirals): no blink over them, held till they are gone
             let (on, off) = face_span(self.gesture_info(name)?)?;
-            self.covered.push((py_max(at, 0.0) + on - 0.1, py_max(at, 0.0) + off + 0.1));
+            self.covered.push((py_max(at, 0.0) + on - COVER_PAD, py_max(at, 0.0) + off + COVER_PAD));
         }
         Ok(())
     }

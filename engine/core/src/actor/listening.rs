@@ -16,6 +16,10 @@ use crate::EngineError;
 /// `syllable`: s a syllable at the chat's rate; `at_once`: the chat's messages are shown whole.
 pub(super) fn speak_span(rules: &Rules, line: &LineIn, before: &Moods, t: f64, line_no: u32, syllable: f64, at_once: bool) -> Result<Option<Said>, EngineError> {
     // (Python: perform of the one line, its speaker the script's "me", from (t, line_no), the lines alone returned)
+    if text::strip(&text::chars(&line.text)).is_empty() {
+        // (no text: nothing is said, as that perform finds; found here without setting its stage)
+        return Ok(None);
+    }
     let mut alone = Stage::bare(rules, &line.who, syllable, at_once, t, line_no, seed_of(&line.text))?;
     alone.lay(line_no, line, before)?;
     Ok(alone.lines.into_iter().next())
