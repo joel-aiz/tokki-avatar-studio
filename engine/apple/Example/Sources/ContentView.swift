@@ -5,33 +5,51 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     // The text is read only when a send button is pressed, never on each change (a Korean IME is still composing).
     @State private var draft = ""
+    @FocusState private var typing: Bool
 
+    /// Send buttons: the text is read on the tap and the field cleared when the message got into the chat; the keyboard
+    /// closes either way. Return only closes the keyboard (it does not say who sends).
+    private func send(mine: Bool) {
+        let text = draft
+        if stage.send(mine: mine, text: text) { draft = "" }
+        typing = false
+    }
+
+    // While typing, the avatars keep the height: only the avatars, the line being said, the field, the buttons and the
+    // status line stay (about 216 pt of fixed height incl. spacing and padding; an iPhone 6.1" portrait with the keyboard
+    // up has about 427 pt left, so the avatars get about 210 pt, near 50%).
     var body: some View {
         if let error = stage.loadError {
             Text("아바타를 불러오지 못했다: \(error)").padding()
         } else {
             VStack(spacing: 8) {
                 AvatarsView(screen: stage.screen) { stage.frame() }
+                    .contentShape(Rectangle())
+                    .onTapGesture { typing = false }
                 BubbleView(screen: stage.screen)
-                MessagesView(messages: stage.messages)
+                if !typing { MessagesView(messages: stage.messages) }
                 TextField("메시지", text: $draft)
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.done)
+                    .focused($typing)
+                    .onSubmit { typing = false }
                 HStack {
-                    Button("상대로 보내기") { if stage.send(mine: false, text: draft) { draft = "" } }
+                    Button("상대로 보내기") { send(mine: false) }
                     Spacer()
-                    Button("나로 보내기") { if stage.send(mine: true, text: draft) { draft = "" } }
+                    Button("나로 보내기") { send(mine: true) }
                 }
                 .buttonStyle(.bordered)
-                HStack {
-                    Picker("샘플", selection: Binding(get: { stage.sampleId }, set: { stage.choose($0) })) {
-                        Text("샘플 고르기").tag("")
-                        ForEach(stage.samples, id: \.id) { Text($0.title).tag($0.id) }
+                if !typing {
+                    HStack {
+                        Picker("샘플", selection: Binding(get: { stage.sampleId }, set: { stage.choose($0) })) {
+                            Text("샘플 고르기").tag("")
+                            ForEach(stage.samples, id: \.id) { Text($0.title).tag($0.id) }
+                        }
+                        .pickerStyle(.menu)
+                        Spacer()
+                        Toggle("한꺼번에", isOn: Binding(get: { stage.atOnce }, set: { stage.setAtOnce($0) }))
+                            .fixedSize()
                     }
-                    .pickerStyle(.menu)
-                    Spacer()
-                    Toggle("한꺼번에", isOn: Binding(get: { stage.atOnce }, set: { stage.setAtOnce($0) }))
-                        .fixedSize()
                 }
                 if let error = stage.sendError {
                     Text(error).foregroundColor(.red).font(.caption).frame(maxWidth: .infinity, alignment: .leading)

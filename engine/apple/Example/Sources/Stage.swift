@@ -62,6 +62,9 @@ final class Stage: ObservableObject {
     private var me: Face?
     private var other: Face?
     private var chat: Chat?
+    // the plans being played, kept to put the first avatar back when the second refuses its new plan
+    private var mePlan: Performance?
+    private var otherPlan: Performance?
     private var texts: [UInt64: ChatMessage] = [:]
     private var serial: UInt64 = 0  // the seed: every chat gets its own idle blinks
     private var time = 0.0  // the chat's clock: seconds since it was opened, never set back
@@ -104,9 +107,9 @@ final class Stage: ObservableObject {
     // MARK: the chat
 
     /// A new chat (clock back to 0, same avatars) with the lines said without a time ("a chat given at once"),
-    /// planned from 0 and played from the start. Nothing changes when it fails.
+    /// planned from 0 and played from the start. When it fails the old chat, its messages and both old plans stay.
     private func openChat(lines: [SampleLine], atOnce: Bool) throws {
-        guard let bundle, let me, let other else { return }
+        guard let bundle else { return }
         let started = CFAbsoluteTimeGetCurrent()
         serial += 1
         let next = try Chat(bundle: bundle, rate: nil, atOnce: atOnce, seed: serial)
@@ -118,8 +121,7 @@ final class Stage: ObservableObject {
         }
         let plans = try next.plans(now: 0)
         let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
-        try me.engine.play(performance: plans.me)
-        try other.engine.play(performance: plans.other)
+        try swapPlans(plans, blended: false)
         chat = next
         messages = added
         texts = Dictionary(added.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
@@ -155,23 +157,49 @@ final class Stage: ObservableObject {
         }
     }
 
+    /// Both avatars take up the new plans, or neither: when the second engine refuses, the first goes back to its
+    /// previous plan (if it had one) and the error is thrown.
+    private func swapPlans(_ plans: ChatPlans, blended: Bool) throws {
+        guard let me, let other else { return }
+        func take(_ face: Face, _ plan: Performance) throws {
+            if blended { try face.engine.playBlended(performance: plan, blend: Self.blend) } else { try face.engine.play(performance: plan) }
+        }
+        try take(me, plans.me)
+        do {
+            try take(other, plans.other)
+        } catch {
+            if let old = mePlan { try? take(me, old) }
+            throw error
+        }
+        mePlan = plans.me
+        otherPlan = plans.other
+    }
+
     /// A typed message: the text trimmed of surrounding whitespace (nothing else is touched), said at the clock's
-    /// time, both plans made and taken up at the moment being played. Returns true when the field may be cleared.
+    /// time, both plans made and taken up at the moment being played. Returns true when the message is in the chat
+    /// (the field may be cleared), also when planning failed after that: the error is shown and the next re-plan
+    /// or message plays it. Returns false when `say` refused it (nothing changed, the text stays in the field).
     @discardableResult
     func send(mine: Bool, text typed: String) -> Bool {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let chat, let me, let other else { return false }
+        guard !text.isEmpty, let chat else { return false }
+        let number: UInt64
+        do {
+            number = try chat.say(who: mine ? .me : .other, text: text, at: time, labelsJson: nil)
+        } catch {
+            sendError = errorMessage(error)
+            print("send failed:", errorMessage(error))
+            return false
+        }
+        let message = ChatMessage(id: number, mine: mine, text: text)
+        texts[number] = message
+        messages.append(message)
         do {
             let started = CFAbsoluteTimeGetCurrent()
-            let number = try chat.say(who: mine ? .me : .other, text: text, at: time, labelsJson: nil)
-            let message = ChatMessage(id: number, mine: mine, text: text)
-            texts[number] = message
-            messages.append(message)
             let plans = try chat.plans(now: time)
             let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
             lastPlanAt = time
-            try me.engine.playBlended(performance: plans.me, blend: Self.blend)
-            try other.engine.playBlended(performance: plans.other, blend: Self.blend)
+            try swapPlans(plans, blended: true)
             planMs = ms
             sendError = nil
             print(String(format: "plan %.1f ms (message %llu, %@, %d chars, clock %.1f s)", ms, number, mine ? "me" : "other",
@@ -179,21 +207,20 @@ final class Stage: ObservableObject {
             return true
         } catch {
             sendError = errorMessage(error)
-            print("send failed:", errorMessage(error))
-            return false
+            print("planning failed after the message was said:", errorMessage(error))
+            return true
         }
     }
 
     /// plans again from the clock's time and swaps them in (nothing visible changes)
     private func replan() {
-        guard let chat, let me, let other else { return }
+        guard let chat else { return }
         lastPlanAt = time  // also after an error: no retry on every frame
         do {
             let started = CFAbsoluteTimeGetCurrent()
             let plans = try chat.plans(now: time)
             let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
-            try me.engine.playBlended(performance: plans.me, blend: Self.blend)
-            try other.engine.playBlended(performance: plans.other, blend: Self.blend)
+            try swapPlans(plans, blended: true)
             planMs = ms
             print(String(format: "replan %.1f ms (clock %.1f s)", ms, time))
         } catch {
