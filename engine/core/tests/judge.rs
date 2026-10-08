@@ -223,10 +223,11 @@ fn the_recorded_answers_of_the_model_are_read_as_python_reads_them() {
 
 #[test]
 fn a_broken_answer_ends_without_a_panic() {
-    let shared = common::shared();
-    let rules = &shared.rules;
-    let texts = ["안녕", "안녕. 잘 지냈어? 😊", "", "[ ] x"];
-    let pieces = ["joy", ",", "2", "\n", "h", "c", "hold", "²", "٣", " ", "\r\n", "\u{85}", "none", "sexual", "ask", "99999999999999999999999"];
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let rules = &bundle.shared.rules;
+    let eight = "하나. 둘. 셋. 넷. 다섯. 여섯. 일곱. 여덟.";
+    let texts = ["안녕", "안녕. 잘 지냈어? 😊", "", "[ ] x", eight, "가나. 다라 😡"];
+    let pieces = ["joy", ",", "2", "\n", "h", "c", "hold", "²", "٣", " ", "\r\n", "\u{85}", "sexual", "ask"];
     // every combination of up to three pieces, as an answer with the same pieces as tokens, and without tokens
     let mut answers = vec![String::new()];
     for _ in 0..3 {
@@ -235,13 +236,34 @@ fn a_broken_answer_ends_without_a_panic() {
         answers.sort();
         answers.dedup();
     }
-    let mut compared = 0;
-    for text in texts {
-        for answer in &answers {
-            let tokens = vec![Token { piece: answer.clone(), logprob: -0.5 }];
-            for with in [None, Some(tokens.as_slice()), Some([].as_slice())] {
-                if let Ok(judged) = judge::read(rules, text, answer, with) {
+    let logprobs = [0.0, -1e9, -1e-300, -0.5, -20.0, f64::NEG_INFINITY, f64::INFINITY, f64::NAN, 800.0];
+    let (mut compared, mut said) = (0, 0);
+    for (t, text) in texts.iter().enumerate() {
+        for (a, answer) in answers.iter().enumerate() {
+            let chars: Vec<char> = answer.chars().collect();
+            let lp = |k: usize| logprobs[(k + a + t) % logprobs.len()];
+            let variants: Vec<Option<Vec<Token>>> = vec![
+                None,
+                Some(vec![]),
+                // the whole answer in one piece
+                Some(vec![Token { piece: answer.clone(), logprob: -0.5 }]),
+                // one token per character, and many tiny pieces (two characters, shifted by one) across the line breaks
+                Some(chars.iter().enumerate().map(|(k, c)| Token { piece: c.to_string(), logprob: lp(k) }).collect()),
+                Some(chars.windows(2).enumerate().map(|(k, w)| Token { piece: w.iter().collect(), logprob: lp(k) }).collect()),
+                // pieces that are not the answer's, and empty ones
+                Some(vec![Token { piece: "joy,\n,,1\n\n".into(), logprob: lp(0) }, Token { piece: String::new(), logprob: lp(1) }, Token { piece: answer.chars().rev().collect(), logprob: lp(2) }]),
+            ];
+            // (the token variants on every third answer: the run stays short in a debug build)
+            for with in variants.iter().enumerate().filter(|(v, _)| *v < 3 || (a + v) % 3 == 0).map(|(_, with)| with) {
+                if let Ok(judged) = judge::read(rules, text, answer, with.as_deref()) {
                     assert!(!(judged.labels.is_some() && judged.blocked));
+                    // (whatever the numbers: the labels read can be said)
+                    if let Some(labels) = judged.labels {
+                        said += 1;
+                        if said % 40 == 0 {
+                            assert!(Chat::new(&bundle).say(Who::Me, text, None, Some(labels)).is_ok());
+                        }
+                    }
                 }
                 compared += 1;
             }
@@ -275,22 +297,61 @@ fn what_python_raises_and_what_the_engine_refuses() {
     assert!(read("joy,1", Some(&many[1..])).is_ok());
     let wide = vec![Token { piece: "가".repeat(ANSWER_MAX + 1), logprob: -1.0 }; 2];
     assert!(matches!(read("joy,1", Some(&wide)), Err(EngineError::Input(_))));
-    // log probabilities: NaN is refused; -inf is a probability of 0; +inf an infinite one (Python's math.exp(inf));
-    // a finite sum too large for exp is Python's OverflowError
-    let sure = |lp: f64| -> Result<Option<f64>, EngineError> {
-        let labels = read("joy,1", Some(&[token(lp), Token { piece: ",1".into(), logprob: 0.0 }]))?.labels.unwrap();
-        Ok(labels.beats.unwrap()[0].as_ref().unwrap().sure)
+    // log probabilities: -inf is a probability of 0, a positive one a probability above 1 (as Python gives); a sureness
+    // that is NaN or infinite (+inf, or a finite sum too large for exp) makes the answer unreadable, not an error: the
+    // labels `read` returns are always ones `say` takes
+    let sure = |lp: f64| -> Option<f64> {
+        let judged = read("joy,1", Some(&[token(lp), Token { piece: ",1".into(), logprob: 0.0 }])).unwrap();
+        assert!(!judged.blocked);
+        judged.labels.map(|labels| labels.beats.unwrap()[0].as_ref().unwrap().sure.unwrap())
     };
-    assert!(matches!(sure(f64::NAN), Err(EngineError::Input(_))));
-    assert_eq!(sure(f64::NEG_INFINITY).unwrap(), Some(0.0));
-    assert_eq!(sure(f64::INFINITY).unwrap(), Some(f64::INFINITY));
-    assert!(matches!(sure(800.0), Err(EngineError::Input(_))));
-    assert_eq!(sure(0.5).unwrap(), Some(1.649)); // (positive: a probability above 1, as Python gives)
-    // +inf and -inf together are Python's NaN, which it carries on with
+    assert_eq!(sure(f64::NEG_INFINITY), Some(0.0));
+    assert_eq!(sure(0.5), Some(1.649));
+    for lp in [f64::NAN, f64::INFINITY, 800.0] {
+        assert_eq!(sure(lp), None, "{lp}");
+    }
+    // +inf and -inf together are Python's NaN
     let both = read("joy,1", Some(&[Token { piece: "jo".into(), logprob: f64::INFINITY }, Token { piece: "y,1".into(), logprob: f64::NEG_INFINITY }])).unwrap();
-    assert!(both.labels.unwrap().beats.unwrap()[0].as_ref().unwrap().sure.unwrap().is_nan());
+    assert_eq!((both.labels, both.blocked), (None, false));
+    // a NaN no label's text overlaps changes nothing; a held back answer stays held back whatever its numbers
+    let apart = read("joy,1", Some(&[token(-0.5), Token { piece: ",1".into(), logprob: f64::NAN }])).unwrap();
+    assert!(apart.labels.is_some());
+    let held = read("joy,1\nc,hate,2", Some(&[token(f64::NAN)])).unwrap();
+    assert_eq!((held.blocked, held.labels, held.category.as_str(), held.severity), (true, None, "hate", 2));
+    // the labels of a sureness that is read can be said
+    let mut chat = Chat::new(&Bundle::from_files(&common::bundle_files()).unwrap());
+    chat.say(Who::Me, "안녕", None, read("joy,1", Some(&[token(-0.5), Token { piece: ",1".into(), logprob: 0.0 }])).unwrap().labels).unwrap();
     // a message too long
     assert!(matches!(judge::read(rules, &"가".repeat(avatar_engine::chat::TEXT_MAX + 1), "joy,1", None), Err(EngineError::Input(_))));
+}
+
+/// Every error `read` can return, with a marker in the message, the answer and a token's piece: none of the three is in
+/// the error's text.
+#[test]
+fn the_errors_of_read_never_carry_what_they_were_given() {
+    let shared = common::shared();
+    let rules = &shared.rules;
+    let marker = "비밀표식";
+    let piece = |p: &str| Token { piece: p.to_string(), logprob: -1.0 };
+    let long = |p: &str, n: usize| format!("{p}{}", "a".repeat(n));
+    let cases: Vec<(String, String, Vec<Token>)> = vec![
+        // a digit int() cannot read: in a level, a hidden n and a severity (the marker is in the same line)
+        (format!("안녕 {marker}"), format!("{marker}\njoy,²"), vec![piece(marker)]),
+        (format!("안녕 {marker}"), format!("{marker}\njoy,1\nh,joy,²"), vec![piece(marker)]),
+        (format!("안녕 {marker}"), format!("{marker}\njoy,1\nc,hate,²"), vec![piece(marker)]),
+        // sizes
+        (format!("안녕 {marker}"), long(marker, ANSWER_MAX), vec![piece(marker)]),
+        (format!("안녕 {marker}"), format!("joy,1 {marker}"), vec![piece(marker); TOKENS_MAX + 1]),
+        (format!("안녕 {marker}"), format!("joy,1 {marker}"), vec![piece(&long(marker, ANSWER_MAX)); 2]),
+        (long(marker, avatar_engine::chat::TEXT_MAX), format!("joy,1 {marker}"), vec![piece(marker)]),
+        // a text the actor cannot read
+        (format!("[ ] {marker}"), format!("joy,1 {marker}"), vec![piece(marker)]),
+    ];
+    for (k, (text, answer, tokens)) in cases.iter().enumerate() {
+        let Err(error) = judge::read(rules, text, answer, Some(tokens)) else { panic!("case {k} is not an error") };
+        assert!(matches!(error, EngineError::Input(_)), "case {k}");
+        assert!(!error.to_string().contains(marker), "case {k}: {error}");
+    }
 }
 
 // ---------------------------------------------------------------- the chats

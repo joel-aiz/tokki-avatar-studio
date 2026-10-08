@@ -222,8 +222,9 @@ fn v4_parse(rules: &Rules, answer: &str, count: usize) -> Result<Option<Parsed>,
 
 /// chat_classify.py: v4_probs (311). The probability of each beat line's label (its face and act, not its level), in
 /// order: e to the sum of the log probabilities of the tokens that overlap the label's text. An infinite sum is
-/// Python's (math.exp of an infinity); a finite one too large for exp is its OverflowError.
-fn v4_probs(rules: &Rules, tokens: &[Token]) -> Result<Vec<f64>, EngineError> {
+/// Python's (math.exp of an infinity); a finite one too large for exp is Python's OverflowError, here an infinite
+/// probability too. (`read` takes a probability that is not finite for an answer it cannot read.)
+fn v4_probs(rules: &Rules, tokens: &[Token]) -> Vec<f64> {
     let (mut all, mut spans) = (Vec::new(), Vec::new());
     for token in tokens {
         let piece = chars(&token.piece);
@@ -238,15 +239,11 @@ fn v4_probs(rules: &Rules, tokens: &[Token]) -> Result<Vec<f64>, EngineError> {
             // (",".join(parts[:level]): the parts and the commas between them)
             let (a, b) = (at, at + parts[..level].iter().map(|p| p.len()).sum::<usize>() + level.saturating_sub(1));
             let sum = py_sum(spans.iter().filter(|(s, e, _)| *s < b && *e > a).map(|(_, _, lp)| *lp));
-            let p = sum.exp();
-            if p.is_infinite() && sum.is_finite() {
-                return Err(input("the probabilities of the answer's tokens are too large to count"));
-            }
-            out.push(p);
+            out.push(sum.exp());
         }
         at += line.len() + 1;
     }
-    Ok(out)
+    out
 }
 
 /// chat_classify.py: to_line_v2 (440) of a v4 label: the line's beats sentence by sentence, the hidden feeling.
@@ -276,8 +273,8 @@ fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, Engi
             }
         }
         let level = match b.fp {
-            // (not "fp < FACE_MIN_P": a NaN is not at least FACE_MIN_P either)
-            Some(fp) if fp.is_nan() || fp < rules.face_min_p => rules.plain_level,
+            // (`read` has made sure every sureness is finite)
+            Some(fp) if fp < rules.face_min_p => rules.plain_level,
             _ => *rules.v2_levels.get(b.lv).ok_or_else(|| input("a level the rules do not have"))?,
         };
         // (the face worn, what the words do over it: a pair with no name of its own wears its face)
@@ -309,9 +306,16 @@ fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, Engi
 /// The labels are None when the answer could not be read (the message is acted by the word rules) and when it is
 /// `blocked` (its category is not "none": the message is held back, not acted).
 ///
-/// Errors where Python raises: a digit `int()` cannot read in a line of the answer, a log probability too large for
-/// `exp`. Not Python's: an answer longer than ANSWER_MAX characters, more than TOKENS_MAX tokens, tokens whose texts are
-/// longer than twice ANSWER_MAX in all, a log probability that is NaN, a text longer than `chat::TEXT_MAX`.
+/// Contract: `Ok` with `labels: None` (unreadable) and any `Err` both mean "act the message by the word rules"; the
+/// labels of an `Ok` are always ones `Chat::say` takes. A sureness (from the log probabilities) that is NaN, infinite or
+/// too large for `exp` makes the answer unreadable (Python carries on with NaN and infinity, and raises OverflowError
+/// for a too large finite sum; the numbers are the model runner's, not the caller's mistake). A NaN log probability
+/// that no label's text overlaps changes nothing, as in Python.
+///
+/// Errors: what Python raises on a digit `int()` cannot read in a line of the answer (the model's text), and what was
+/// given wrongly and Python does not check: an answer longer than ANSWER_MAX characters, more than TOKENS_MAX tokens,
+/// tokens whose texts are longer than twice ANSWER_MAX in all, a text longer than `chat::TEXT_MAX` or one the actor
+/// cannot read into sentences.
 pub fn read(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -> Result<Judged, EngineError> {
     check_text("the message", text)?;
     if answer.chars().count() > ANSWER_MAX {
@@ -324,14 +328,10 @@ pub fn read(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -
     if tokens.iter().map(|t| t.piece.chars().count()).sum::<usize>() > 2 * ANSWER_MAX {
         return Err(input(format!("the answer's tokens are longer than {} characters in all", 2 * ANSWER_MAX)));
     }
-    if let Some(k) = tokens.iter().position(|t| t.logprob.is_nan()) {
-        return Err(input(format!("the log probability of token {} is not a number", k + 1)));
-    }
+    let unreadable = || Judged { labels: None, blocked: false, category: "none".to_string(), severity: 0 };
     let count = sentences_of(rules, text)?.len().min(rules.max_beats);
-    let Some(mut parsed) = v4_parse(rules, answer, count)? else {
-        return Ok(Judged { labels: None, blocked: false, category: "none".to_string(), severity: 0 });
-    };
-    let probs = v4_probs(rules, tokens)?;
+    let Some(mut parsed) = v4_parse(rules, answer, count)? else { return Ok(unreadable()) };
+    let probs = v4_probs(rules, tokens);
     if probs.len() >= parsed.beats.len() {
         for (beat, p) in parsed.beats.iter_mut().zip(probs) {
             beat.fp = Some(py_round(p, 3));
@@ -340,6 +340,11 @@ pub fn read(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -
     let severity = u32::try_from(parsed.severity).unwrap_or(u32::MAX);
     if parsed.category != "none" {
         return Ok(Judged { labels: None, blocked: true, category: parsed.category, severity });
+    }
+    // (a sureness that is not a number or not finite is the model runner's: `Chat::say` would refuse the labels, so
+    // the answer counts as unreadable and the word rules act the message)
+    if parsed.beats.iter().any(|b| b.fp.is_some_and(|fp| !fp.is_finite())) {
+        return Ok(unreadable());
     }
     let labels = to_line_v2(rules, text, &parsed)?;
     Ok(Judged { labels: Some(labels), blocked: false, category: parsed.category, severity })
