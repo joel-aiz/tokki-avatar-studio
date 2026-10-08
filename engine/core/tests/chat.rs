@@ -749,6 +749,46 @@ fn a_refused_message_leaves_the_chat_as_it_was() {
     assert!(Chat::with(&bundle, Some(7.0), false, 0).is_ok() && Chat::with(&bundle, None, true, u64::MAX).is_ok());
 }
 
+/// A message shown all at once is acted in short: a sentence of it gets its share of the time. One with nothing to
+/// say in it (a row of ㅠ, an account number, a language the mouth rules have no syllables for) takes that share
+/// in silence, and the message is taken. (Python raises on these texts: acting.py 1862, `s.stop = sylls[-1][1]`,
+/// IndexError; so there is no reference plan, and the engine goes its own way here.)
+#[test]
+fn a_sentence_acted_in_short_with_nothing_to_say_is_taken() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let shared = &bundle.shared;
+    let texts = [
+        format!("오늘 진짜 너무 힘들었어 하루 종일 일만 하고 밥도 못 먹었어 정말이야. {}", "ㅠ".repeat(30)),
+        "오늘은 내가 너무 늦게 보내서 정말 미안해. 110-123-456789 01234567890123456789 0123456789".to_string(),
+        "今日は朝から晩までずっと仕事ばかりしていて、ご飯も食べられなかったし、本当に疲れてしまったので、もう早く家に帰ってゆっくり休みたいと思っているところです".to_string(),
+    ];
+    for text in &texts {
+        assert!(text.chars().count() >= 60);
+        let mut chat = Chat::new(&bundle); // (messages shown all at once)
+        chat.say(Who::Other, "오늘 어땠어?", Some(1.0), None).unwrap();
+        let number = chat.say(Who::Me, text, Some(2.0), None).unwrap_or_else(|e| panic!("{text}: {e}"));
+        chat.say(Who::Other, "그랬구나.", Some(3.0), None).unwrap();
+        let lines = chat.lines();
+        let line = &lines[number as usize];
+        // (said in short: far less than a syllable's time for each character)
+        assert!(line.end > line.start + 0.5 && line.end - line.start < 12.0 && lines[2].start >= line.end - 1e-9, "{text}: said {:.2} to {:.2}", line.start, line.end);
+        assert!(!line.chars.is_empty() && line.chars.last().unwrap().0 as usize == text.chars().count(), "{text}: {:?}", line.chars);
+        assert_eq!(chat.said(line.end - 0.01).map(|(number, _)| number), Some(1));
+        // the plans are made and play through the line: every frame has its controls, in both avatars
+        let (me, other) = chat.plans(3.0).unwrap();
+        for plan in [me, other] {
+            assert!(plan.lines().iter().any(|said| said.line == 1 && said.t1 > said.t0));
+            let playing = Playing::new(shared, plan);
+            let mut f = (line.start * FPS) as usize;
+            while (f as f64) / FPS < line.end + 1.0 {
+                let c = playing.at(shared, f as f64 / FPS, "human");
+                assert!(c.bones.values().all(|b| b.iter().all(|v| v.is_finite())) && c.opacity.values().all(|v| v.is_finite()));
+                f += 1;
+            }
+        }
+    }
+}
+
 /// Times a clock does not have, asked with: an error (never a panic), or the plans; the chat stays as it was.
 #[test]
 fn odd_times() {

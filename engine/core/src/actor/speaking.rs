@@ -226,7 +226,9 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             // (acted in short: its start said, for its share of the time)
             let kept = sylls.iter().filter(|x| x.t1 <= t + cap).count();
             sylls.truncate(if kept >= 2 { kept } else { 2 });
-            sentences[k].stop = sylls.last().ok_or_else(|| input("a sentence acted in short has nothing to say"))?.t1;
+            // (a sentence with nothing to say, a row of ㅠ or of digits: its share of the time passes in silence.
+            // Python raises there, `sylls[-1]` of none: the engine takes the message)
+            sentences[k].stop = sylls.last().map_or(t + cap, |last| last.t1);
         }
         sentences[k].syllables = sylls.clone();
         let s = &sentences[k];
