@@ -225,6 +225,31 @@ fn each_text_rule_answers_as_the_actors() {
 }
 
 // ---------------------------------------------------------------- the recipes, the ladder and the behaviors
+/// One long word (a message of "ㅋ" two thousand times over) is read in a time that grows with its length, not with
+/// its square: an address was looked for from each of its characters to its end.
+#[test]
+fn a_long_word_is_read_in_a_time_that_grows_with_its_length() {
+    let shared = common::shared();
+    let rules = &shared.rules;
+    let read = |unit: &str, n: usize| {
+        let t: Vec<char> = unit.repeat(n).chars().collect();
+        let start = std::time::Instant::now();
+        assert!(text::links(&t).is_empty() && text::shield(rules, &t).len() == t.len());
+        let said = text::syllable_chars(rules, &t).len() + text::laugh_runs(&t).len();
+        (start.elapsed(), said)
+    };
+    for unit in ["맘", "a", "ㅋ", "하", "1", "가나다라마바사", "x+y-z"] {
+        let (short, _) = read(unit, 5_000);
+        let (long, said) = read(unit, 40_000);
+        // (eight times the length: by the square it would take 64 times as long)
+        assert!(long < short * 24 + std::time::Duration::from_millis(60), "{unit:?} x 40,000: {long:?}, x 5,000: {short:?}");
+        assert!(said > 0 || unit == "1");
+    }
+    // ...and an address is still found from where its name starts, once a name
+    let t: Vec<char> = format!("{}@example.com 그리고 a@b.c", "kim".repeat(2_000)).chars().collect();
+    assert_eq!(text::links(&t), vec![(0, 6_012), (6_017, 6_022)]);
+}
+
 #[test]
 fn a_face_with_an_act_does_what_the_recipes_say() {
     let shared = common::shared();

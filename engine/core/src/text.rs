@@ -407,16 +407,28 @@ fn web_link_at(text: &[char], at: usize) -> Option<usize> {
     run_end(text, at + head.len(), 1)
 }
 
+/// For each index, where the run of an address's name characters (`[\w.+-]`) it starts there ends (the index itself
+/// where it is none; one more entry for the text's end): made in one pass, so a long word is not gone over again
+/// from each of its characters.
+fn name_ends(text: &[char], word: &[bool]) -> Vec<usize> {
+    let mut ends = vec![text.len(); text.len() + 1];
+    for i in (0..text.len()).rev() {
+        let named = word.get(i).copied().unwrap_or(false) || matches!(text.get(i), Some('.' | '+' | '-'));
+        ends[i] = if named { ends[i + 1] } else { i };
+    }
+    ends
+}
+
 /// LINK's second alternative, `[\w.+-]+@[\w-]+(?:\.[\w-]+)+`: each run as long as it goes (a shorter one would put
-/// a character of the run where the "@" or the "." must be).
-fn address_at(text: &[char], word: &[bool], at: usize) -> Option<usize> {
+/// a character of the run where the "@" or the "." must be). `name_end`: where the name's run from `at` ends
+/// (name_ends).
+fn address_at(text: &[char], word: &[bool], name_end: usize, at: usize) -> Option<usize> {
     let is_word = |i: usize| word.get(i).copied().unwrap_or(false);
     let label = |from: usize| (from..text.len()).take_while(|&i| is_word(i) || text.get(i) == Some(&'-')).count();
-    let name = (at..text.len()).take_while(|&i| is_word(i) || matches!(text.get(i), Some('.' | '+' | '-'))).count();
-    if name == 0 || text.get(at + name) != Some(&'@') {
+    if name_end <= at || text.get(name_end) != Some(&'@') {
         return None;
     }
-    let mut end = at + name + 1;
+    let mut end = name_end + 1;
     end += Some(label(end)).filter(|n| *n > 0)?;
     let mut dots = 0;
     while text.get(end) == Some(&'.') {
@@ -462,7 +474,21 @@ fn domain_at(text: &[char], word: &[bool], at: usize) -> Option<usize> {
 /// `LINK.finditer(text)`: the (start, end) of each link, left to right.
 pub fn links(text: &[char]) -> Vec<(usize, usize)> {
     let word: Vec<bool> = text.iter().map(|c| re_word(*c)).collect();
-    matches(text, |text, at| web_link_at(text, at).or_else(|| address_at(text, &word, at)).or_else(|| domain_at(text, &word, at)))
+    let name_end = name_ends(text, &word);
+    // (an address from anywhere in one name's run ends at the same place, or is none: found once a run)
+    let found: std::cell::Cell<Option<(usize, Option<usize>)>> = std::cell::Cell::new(None);
+    let address = |text: &[char], at: usize| {
+        let run = name_end.get(at).copied().unwrap_or(at);
+        match found.get() {
+            Some((of, end)) if of == run => end.filter(|_| run > at),
+            _ => {
+                let end = address_at(text, &word, run, at);
+                found.set(Some((run, end)));
+                end
+            }
+        }
+    };
+    matches(text, |text, at| web_link_at(text, at).or_else(|| address(text, at)).or_else(|| domain_at(text, &word, at)))
 }
 
 /// acting.py: link_chars (419). The characters of links, shown and not said: true at their indices (Python: the set
