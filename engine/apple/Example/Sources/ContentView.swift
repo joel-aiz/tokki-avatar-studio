@@ -55,6 +55,8 @@ struct ContentView: View {
                         Toggle("한꺼번에 표시", isOn: Binding(get: { stage.atOnce }, set: { stage.setAtOnce($0) }))
                             .fixedSize()
                     }
+                    Toggle("모델로", isOn: $stage.useModel)
+                        .disabled(!stage.modelReady)
                 }
                 if let error = stage.sendError {
                     Text(error).foregroundColor(.red).font(.caption).frame(maxWidth: .infinity, alignment: .leading)
@@ -114,13 +116,23 @@ struct MessagesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(messages.suffix(4)) { message in
-                Text("\(message.mine ? "나" : "상대"): \(message.text)")
+                Text("\(message.mine ? "나" : "상대"): \(label(message))")
                     .font(.caption)
                     .lineLimit(2)
+                    .opacity(message.status == .waiting ? 0.4 : 1)
                     .frame(maxWidth: .infinity, alignment: message.mine ? .trailing : .leading)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
+    }
+
+    /// a held-back message is not shown; one whose answer could not be examined has an error mark
+    private func label(_ message: ChatMessage) -> String {
+        switch message.status {
+        case .blocked: return "가려진 메시지"
+        case .failed: return "⚠︎ \(message.text)"
+        case .waiting, .said: return message.text
+        }
     }
 }
 
@@ -129,6 +141,27 @@ struct StatusView: View {
     @ObservedObject var screen: FrameState
 
     var body: some View {
-        Text(String(format: "계획 %.1f ms · 그리기 %.1f ms (두 명)", stage.planMs ?? 0, screen.frameMs)).font(.caption)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(line).font(.caption)
+            if let note { Text(note).font(.caption2).foregroundColor(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var line: String {
+        let plan = String(format: "계획 %.1f ms · 그리기 %.1f ms (두 명)", stage.planMs ?? 0, screen.frameMs)
+        if case .loading = stage.modelState { return "모델 읽는 중 · " + plan }
+        if stage.modelReady && stage.useModel {
+            return String(format: "모델 · 판정 %.0f ms · ", stage.judgeMs ?? 0) + plan
+        }
+        return "규칙 · " + plan
+    }
+
+    private var note: String? {
+        switch stage.modelState {
+        case .none: return "모델 없음"
+        case .failed(let kind): return "모델을 읽지 못함 (\(kind))"
+        default: return nil
+        }
     }
 }
