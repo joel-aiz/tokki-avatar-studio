@@ -37,7 +37,8 @@ public enum ActingModelError: Error, Equatable, Sendable {
     case requestInvalid
     /// The model's chat template is missing or is not one llama.cpp can fill in.
     case templateFailed
-    /// The request and `maxTokens` do not fit in the model's working memory (`ActingModel.contextTokens`).
+    /// The request and `maxTokens` do not fit in the model's working memory (`ActingModel.contextTokens` tokens), or one
+    /// of its texts is longer than 64 KB of UTF-8.
     case requestTooLong
     /// The grammar does not parse.
     case grammarInvalid
@@ -68,10 +69,18 @@ public actor ActingModel {
     static let topListed = 20
     /// `-ngl 99`: every layer on the GPU.
     static let gpuLayers: Int32 = 99
-    /// The working memory in tokens. The server's `-c 4096` only bounds the length (it changes no answer); a request is a
-    /// few hundred tokens, and half of it keeps a phone's memory lower (what the phone experiment measured with).
-    public static let contextTokens = 2048
+    /// `-c 4096`: the working memory in tokens. The server's size, so that a request the studio answers is not refused
+    /// here. (The size changes no answer; a request and its answer are a few hundred tokens.)
+    public static let contextTokens = 4096
+    /// The server's (and llama.cpp's) default `n_batch`: no batch of the prompt is longer.
+    static let batchTokens = 2048
+    /// The longest text taken, in bytes of UTF-8, for each of `system`, `user` and `grammar`: 64 KB. Far more than the
+    /// working memory holds (4096 tokens are some 16 KB of text; the acting grammar is half a KB), and refused before
+    /// anything is done with the text.
+    static let textBytes = 65_536
 
+    /// Whether this model computes on the GPU (asked for, and there is one: not on the iOS simulator).
+    nonisolated let usesGPU: Bool
     private let model: OpaquePointer
     private let context: OpaquePointer
     private let vocab: OpaquePointer
@@ -104,7 +113,7 @@ public actor ActingModel {
         let threads = Int32(max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 2)))
         var contextParams = llama_context_default_params()
         contextParams.n_ctx = UInt32(Self.contextTokens)
-        contextParams.n_batch = UInt32(Self.contextTokens)
+        contextParams.n_batch = UInt32(Self.batchTokens)
         contextParams.n_threads = threads
         contextParams.n_threads_batch = threads
         contextParams.no_perf = true
@@ -123,6 +132,7 @@ public actor ActingModel {
         var suppressedCount: Int32 = 0
         let suppressed = llama_vocab_get_suppress_tokens(vocab, &suppressedCount)
         self.suppressed = Set(UnsafeBufferPointer(start: suppressed, count: suppressed == nil ? 0 : Int(suppressedCount)))
+        self.usesGPU = useGPU
         self.model = model
         self.context = context
         self.vocab = vocab
@@ -159,6 +169,9 @@ public actor ActingModel {
     /// - Parameter grammar: GBNF with the rule `root`. An empty text constrains nothing.
     public func generate(system: String, user: String, grammar: String, maxTokens: Int) throws -> Generated {
         let start = DispatchTime.now().uptimeNanoseconds
+        guard ![system, user, grammar].contains(where: { $0.utf8.count > Self.textBytes }) else {
+            throw ActingModelError.requestTooLong
+        }
         guard maxTokens >= 1, ![system, user, grammar].contains(where: { $0.utf8.contains(0) }) else {
             throw ActingModelError.requestInvalid
         }
@@ -213,10 +226,11 @@ public actor ActingModel {
         func filled(_ count: Int, openAnswer: Bool) throws -> String {
             // (llama_chat_apply_template returns the length it needs; the second round has it)
             var buffer = [CChar](repeating: 0, count: 2 * (system.utf8.count + user.utf8.count) + 256)
-            var length = llama_chat_apply_template(template, messages, count, openAnswer, &buffer, Int32(buffer.count))
-            if length > buffer.count {
+            guard let size = Int32(exactly: buffer.count) else { throw ActingModelError.requestTooLong }
+            var length = llama_chat_apply_template(template, messages, count, openAnswer, &buffer, size)
+            if length > size {
                 buffer = [CChar](repeating: 0, count: Int(length))
-                length = llama_chat_apply_template(template, messages, count, openAnswer, &buffer, Int32(buffer.count))
+                length = llama_chat_apply_template(template, messages, count, openAnswer, &buffer, length)
             }
             guard length > 0, length <= buffer.count else { throw ActingModelError.templateFailed }
             return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
@@ -229,10 +243,15 @@ public actor ActingModel {
     /// Where each batch of a prompt of `count` tokens ends (server-context.cpp update_slots, for a model whose memory
     /// cannot be taken back token by token; `userStart` is the index of the user's message's first token, when known).
     static func batchEnds(count: Int, userStart: Int?) -> [Int] {
-        (1...max(1, count)).filter { end in
+        var ends: [Int] = []
+        for end in 1...max(1, count) {
             let left = count - end
-            return end == count || end == userStart || left == promptTail + microBatch || left == promptTail
+            if end == count || end == userStart || left == promptTail + microBatch || left == promptTail
+                || end - (ends.last ?? 0) == batchTokens {
+                ends.append(end)
+            }
         }
+        return ends
     }
 
     /// A message as the model's template passes it on: without the blanks at its ends (`templateTrimmed`).
@@ -246,9 +265,11 @@ public actor ActingModel {
 
     /// The prompt's tokens. Special tokens written in the text are read as such, as the server reads its prompt.
     private func tokens(ofPrompt prompt: String) throws -> [llama_token] {
-        let bytes = Int32(prompt.utf8.count)
-        var tokens = [llama_token](repeating: 0, count: Int(bytes) + 8)
-        let count = llama_tokenize(vocab, prompt, bytes, &tokens, Int32(tokens.count), true, true)
+        guard let bytes = Int32(exactly: prompt.utf8.count), let room = Int32(exactly: prompt.utf8.count + 8) else {
+            throw ActingModelError.requestTooLong
+        }
+        var tokens = [llama_token](repeating: 0, count: Int(room))
+        let count = llama_tokenize(vocab, prompt, bytes, &tokens, room, true, true)
         guard count > 0 else { throw ActingModelError.generationFailed }
         return Array(tokens.prefix(Int(count)))
     }
@@ -331,6 +352,11 @@ public actor ActingModel {
     /// a quarter of a million small terms added one by one to a sum near 1 are rounded differently in another order, which
     /// moves the logarithm in its fifth decimal.) The first `topListed` places hold the highest values, highest first;
     /// each later value that was higher than the lowest of those places changed places with it on the way.
+    ///
+    /// That order is what libc++'s `partial_sort` does (a heap of the first places, each later element swapped with the
+    /// heap's top when it beats it; libstdc++ does the same), not something the C++ standard promises: the standard leaves
+    /// the order of the elements after the sorted ones unspecified. A server built with a library that orders them
+    /// otherwise would give log-probabilities up to about 7e-5 from these (what summing in token order gave), no more.
     static func share(of token: Int, in logits: UnsafeBufferPointer<Float>) -> Float {
         guard let base = logits.baseAddress, logits.count > 0 else { return 0 }
         let count = logits.count

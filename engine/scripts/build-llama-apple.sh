@@ -27,10 +27,13 @@ fi
 for tool in git cmake xcodebuild; do
   command -v "$tool" >/dev/null || { echo "llama: '$tool' is needed to build llama.cpp (Xcode and 'brew install cmake')" >&2; exit 1; }
 done
-if ! git -C "$SRC" cat-file -e "$STUDIO_LLAMA_COMMIT^{commit}" 2>/dev/null; then
+# (git on the clone and nothing else: a plain `git -C` would work on this repository when the clone's .git is missing or broken)
+llama_git() { git --git-dir="$SRC/.git" --work-tree="$SRC" "$@"; }
+if ! llama_git cat-file -e "$STUDIO_LLAMA_COMMIT^{commit}" 2>/dev/null; then
   mkdir -p "$SRC"
-  [ -d "$SRC/.git" ] || { git init -q "$SRC" && git -C "$SRC" remote add origin "$REPO"; }
-  git -C "$SRC" fetch -q --depth 1 origin "$STUDIO_LLAMA_COMMIT" || {
+  [ -d "$SRC/.git" ] || { git init -q "$SRC" && llama_git remote add origin "$REPO"; }
+  echo "llama: downloading llama.cpp $STUDIO_LLAMA_COMMIT from $REPO into engine/$SRC ..."
+  llama_git fetch -q --depth 1 origin "$STUDIO_LLAMA_COMMIT" || {
     echo "llama: could not download llama.cpp ${STUDIO_LLAMA_COMMIT:0:7} from $REPO." >&2
     echo "       The network is needed once, to put the sources in engine/$SRC; after that the build works offline." >&2
     echo "       Without the network: put a llama.xcframework built from that commit at engine/$OUT and write the" >&2
@@ -38,7 +41,7 @@ if ! git -C "$SRC" cat-file -e "$STUDIO_LLAMA_COMMIT^{commit}" 2>/dev/null; then
     exit 1
   }
 fi
-git -C "$SRC" checkout -q --detach "$STUDIO_LLAMA_COMMIT"
+llama_git checkout -q --detach "$STUDIO_LLAMA_COMMIT"
 (cd "$SRC" && ./build-xcframework.sh ios-sim ios-device macos)
 
 # a copy, never a link (engine/build may be deleted)

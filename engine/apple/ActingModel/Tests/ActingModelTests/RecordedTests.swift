@@ -1,10 +1,15 @@
 import XCTest
 @testable import ActingModel
 
-// The model on this Mac against the answers the studio's llama-server gave (engine/fixtures/judge_recorded.json, written by
-// tools/record_judge.py): the same text, the same token list and the same probabilities, so a message is acted the same
-// whether the studio or the device judged it. Needs the model file ($ACTING_MODEL, or models/qwen-acting-v5-Q4_K_M.gguf
-// in a folder above the package); without it these tests are skipped and say so.
+// The model on this machine against the answers the studio's llama-server gave (engine/fixtures/judge_recorded.json,
+// written by tools/record_judge.py): the same text, the same token list and the same probabilities, so a message is acted
+// the same whether the studio or the device judged it. Needs the model file ($ACTING_MODEL, or
+// models/qwen-acting-v5-Q4_K_M.gguf in a folder above the package); without it these tests are skipped and say so.
+//
+// The record is the GPU's (the server ran with -ngl 99). What is held against it depends on where the model computes:
+// - on the GPU (a Mac, a device): every answer is the record's, to the record's bars;
+// - on the CPU (`gpu: false`, and always on the iOS simulator) the arithmetic is another one: an answer has the right
+//   shape, is the same when asked twice, and leaves the record only where the record itself was unsure.
 
 private struct Recorded: Decodable {
     struct Server: Decodable {
@@ -20,6 +25,7 @@ private struct Recorded: Decodable {
         let user: String
         let grammar: String
         let max_tokens: Int
+        let count: Int   // the message's sentences: the answer has a beat line for each
     }
     struct Token: Decodable {
         let piece: String
@@ -39,7 +45,14 @@ private struct Recorded: Decodable {
     }
     let server: Server
     let cases: [Case]
+
+    /// Whether the framework in the package is built from the llama.cpp commit of the server that recorded the answers
+    /// (engine/scripts/build-llama-apple.sh pins it and writes it beside the framework). Then each token's log-probability
+    /// is the server's (measured: to the last bit on the Mac that recorded); from another commit it is off in the third decimal.
+    var isTheFrameworksLlama: Bool { server.commit.count >= 7 && frameworkCommit().hasPrefix(server.commit) }
 }
+
+private typealias Tokens = [(piece: String, logprob: Double)]
 
 private let packageDir = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -81,7 +94,7 @@ private func faces(ofGrammar grammar: String) -> Set<String> {
 }
 
 /// The probability of each beat line's label (its face and act, not its level), in order: `chat_classify.v4_probs`.
-private func confidences(_ tokens: [(piece: String, logprob: Double)], faces: Set<String>) -> [Double] {
+private func confidences(_ tokens: Tokens, faces: Set<String>) -> [Double] {
     var text = ""
     var at = 0
     var spans: [(start: Int, end: Int, logprob: Double)] = []
@@ -113,6 +126,16 @@ private func seconds(_ work: () throws -> Void) rethrows -> Double {
     return Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e9
 }
 
+/// The memory the process holds, in MB (its `phys_footprint`).
+private func footprintMB() -> Double {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+}
+
 /// Runs `work` with the process's stderr shut: llama.cpp writes a grammar it cannot parse there itself.
 private func withoutStderr<T>(_ work: () async throws -> T) async rethrows -> T {
     fflush(stderr)
@@ -128,28 +151,87 @@ private func withoutStderr<T>(_ work: () async throws -> T) async rethrows -> T 
     return try await work()
 }
 
+private func ask(_ model: ActingModel, _ request: Recorded.Request, maxTokens: Int? = nil) async throws -> Generated {
+    try await model.generate(system: request.system, user: request.user, grammar: request.grammar,
+                             maxTokens: maxTokens ?? request.max_tokens)
+}
+
+/// What every answer is, wherever it was computed: its pieces make its text, every log-probability is one (finite, at
+/// most 0), and — unless it was `cut` at `maxTokens` — the last entry is the end token's empty piece and no other is
+/// empty, there is a beat line for each sentence, each starting with one of the grammar's faces, and after them at most
+/// the hidden-feeling (`h,`) and category (`c,`) lines the grammar allows.
+private func assertTheShape(_ got: Generated, of request: Recorded.Request, _ id: String, cut: Bool = false,
+                            file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertEqual(got.tokens.map(\.piece).joined(), got.text, "\(id): the pieces make the text", file: file, line: line)
+    XCTAssertFalse(got.tokens.isEmpty, "\(id): there are tokens", file: file, line: line)
+    for (i, token) in got.tokens.enumerated() {
+        XCTAssertTrue(token.logprob.isFinite && token.logprob <= 0, "\(id): token \(i) has a log-probability", file: file, line: line)
+    }
+    let pieces = got.tokens.map(\.piece)
+    guard !cut else {
+        XCTAssertFalse(pieces.contains(""), "\(id): a cut answer has no end piece", file: file, line: line)
+        return
+    }
+    XCTAssertEqual(pieces.last, "", "\(id): the last entry is the end token's empty piece", file: file, line: line)
+    XCTAssertFalse(pieces.dropLast().contains(""), "\(id): only the last piece is empty", file: file, line: line)
+    let names = faces(ofGrammar: request.grammar)
+    let lines = got.text.components(separatedBy: "\n")
+    XCTAssertGreaterThanOrEqual(lines.count, request.count, "\(id): a line for each sentence", file: file, line: line)
+    XCTAssertLessThanOrEqual(lines.count, request.count + 2, "\(id): at most two lines after the beats", file: file, line: line)
+    for (i, text) in lines.enumerated() {
+        let first = text.components(separatedBy: ",")[0]
+        if i < request.count {
+            XCTAssertTrue(names.contains(first), "\(id): line \(i) starts with a face", file: file, line: line)
+        } else {
+            XCTAssertTrue(first == "h" || first == "c", "\(id): line \(i) is a hidden-feeling or category line", file: file, line: line)
+        }
+    }
+}
+
+/// On the GPU an answer is the record's: its text, its pieces entry for entry and — with the record's llama.cpp — each
+/// token's log-probability within 1e-3. `entries` compares only the first so many (an answer cut at `maxTokens`).
+/// Returns the largest log-probability difference.
+@discardableResult
+private func assertIsTheRecord(_ got: Generated, _ c: Recorded.Case, sameLlama: Bool, entries: Int? = nil,
+                               file: StaticString = #filePath, line: UInt = #line) -> (value: Double, at: String) {
+    let theirs = Array(c.tokens.prefix(entries ?? c.tokens.count))
+    XCTAssertEqual(got.text, entries == nil ? c.answer : theirs.map(\.piece).joined(), "\(c.id): the answer", file: file, line: line)
+    XCTAssertEqual(got.tokens.map(\.piece), theirs.map(\.piece), "\(c.id): the pieces", file: file, line: line)
+    var worst = (value: 0.0, at: "-")
+    guard got.tokens.count == theirs.count else { return worst }
+    for (i, (mine, theirs)) in zip(got.tokens, theirs).enumerated() {
+        let d = abs(mine.logprob - theirs.logprob)
+        if sameLlama { XCTAssertLessThanOrEqual(d, 1e-3, "\(c.id): the log-probability of token \(i)", file: file, line: line) }
+        if d > worst.value { worst = (d, "\(c.id) token \(i)") }
+    }
+    return worst
+}
+
 final class RecordedTests: XCTestCase {
-    /// All sixty: the text, the token list entry for entry (the end token's empty piece included) and each sentence's
-    /// confidence within 0.02 of the server's and on the same side of 0.5 (below it a sentence is acted mildly).
-    /// The framework is built from the llama.cpp commit of the server that recorded them (engine/scripts/
-    /// build-llama-apple.sh pins it; the record's `server.version` and the file beside the framework say which), and then
-    /// each token's log-probability is the server's too (measured: to the last bit on the Mac that recorded; held to 1e-3
-    /// here). When the two commits are not the same the arithmetic inside llama.cpp differs in the third decimal: the test
-    /// says so and holds only the sentences' bar.
+    /// On the GPU, all sixty: the text, the token list entry for entry (the end token's empty piece included), each token's
+    /// log-probability within 1e-3 and each sentence's confidence within 0.02 of the server's and on the same side of 0.5
+    /// (below it a sentence is acted mildly). The framework is built from the llama.cpp commit of the server that recorded
+    /// them; when it is not, the test says so and holds only the sentences' bar. Where there is no GPU (the iOS simulator)
+    /// the record is not this arithmetic's and the test is skipped, saying so: `testTheAnswersWithoutTheGPU` is the one there.
     func testTheAnswersAreTheServers() async throws {
         let file = try modelFile()
         let reference = try recorded()
         let cases = reference.cases
         XCTAssertEqual(cases.count, 60)
-        let serverCommit = reference.server.commit
-        let sameLlama = serverCommit.count >= 7 && frameworkCommit().hasPrefix(serverCommit)
-        if !sameLlama {
-            print("ActingModel: NOT THE STUDIO'S llama.cpp: the framework is built from '\(frameworkCommit().prefix(9))', the answers "
-                  + "were recorded by '\(serverCommit)'. The tokens' log-probabilities are NOT checked (only each sentence's "
-                  + "confidence, within 0.02). Make them the same: engine/scripts/build-llama-apple.sh, tools/record_judge.py.")
-        }
+        let before = footprintMB()
         var model: ActingModel!
         let load = try seconds { model = try ActingModel(path: file) }
+        let after = footprintMB()
+        guard model.usesGPU else {
+            print("ActingModel: skipped, no GPU here: the recorded answers are the GPU's and are not held against the CPU's arithmetic")
+            throw XCTSkip("no GPU here: the recorded answers are the GPU's")
+        }
+        let sameLlama = reference.isTheFrameworksLlama
+        if !sameLlama {
+            print("ActingModel: NOT THE STUDIO'S llama.cpp: the framework is built from '\(frameworkCommit().prefix(9))', the answers "
+                  + "were recorded by '\(reference.server.commit)'. The tokens' log-probabilities are NOT checked (only each sentence's "
+                  + "confidence, within 0.02). Make them the same: engine/scripts/build-llama-apple.sh, tools/record_judge.py.")
+        }
 
         var times: [Double] = []
         var first: Generated?
@@ -157,20 +239,13 @@ final class RecordedTests: XCTestCase {
         var confidenceDiff = (value: 0.0, at: "-")
         var nearHalf: [String] = []
         for c in cases {
-            let q = c.request
-            let got = try await model.generate(system: q.system, user: q.user, grammar: q.grammar, maxTokens: q.max_tokens)
+            let got = try await ask(model, c.request)
             times.append(got.seconds)
             first = first ?? got
-            XCTAssertEqual(got.text, c.answer, "\(c.id): the answer")
-            XCTAssertEqual(got.tokens.map(\.piece).joined(), got.text, "\(c.id): the pieces make the text")
-            XCTAssertEqual(got.tokens.map(\.piece), c.tokens.map(\.piece), "\(c.id): the pieces")
-            guard got.tokens.count == c.tokens.count else { continue }
-            for (i, (mine, theirs)) in zip(got.tokens, c.tokens).enumerated() {
-                let d = abs(mine.logprob - theirs.logprob)
-                if sameLlama { XCTAssertLessThanOrEqual(d, 1e-3, "\(c.id): the log-probability of token \(i)") }
-                if d > tokenDiff.value { tokenDiff = (d, "\(c.id) token \(i)") }
-            }
-            let names = faces(ofGrammar: q.grammar)
+            assertTheShape(got, of: c.request, c.id)
+            let worst = assertIsTheRecord(got, c, sameLlama: sameLlama)
+            if worst.value > tokenDiff.value { tokenDiff = worst }
+            let names = faces(ofGrammar: c.request.grammar)
             let mine = confidences(got.tokens, faces: names)
             let theirs = confidences(c.tokens.map { ($0.piece, $0.logprob) }, faces: names)
             XCTAssertEqual(mine.count, theirs.count, "\(c.id): the beat lines")
@@ -185,64 +260,112 @@ final class RecordedTests: XCTestCase {
         // (the model's memory is cleared for every request: what was asked before changes nothing; and the model's
         //  template trims its messages: the server reads " text\n" as "text")
         if let q = cases.first?.request, let first {
-            let again = try await model.generate(system: q.system, user: q.user, grammar: q.grammar, maxTokens: q.max_tokens)
+            let again = try await ask(model, q)
+            XCTAssertEqual(again.tokens.map(\.piece), first.tokens.map(\.piece), "the first request, asked again after the others")
             XCTAssertEqual(again.tokens.map(\.logprob), first.tokens.map(\.logprob), "the first request, asked again after the others")
             let padded = try await model.generate(system: " \n" + q.system + "\t", user: "\r\n" + q.user + " \n",
                                                   grammar: q.grammar, maxTokens: q.max_tokens)
             XCTAssertEqual(padded.tokens.map(\.logprob), first.tokens.map(\.logprob), "the first request with blanks around its texts")
         }
-        print(String(format: "ActingModel: 60 answers, load %.2f s, per message mean %.3f s, max %.3f s",
-                     load, times.reduce(0, +) / Double(max(1, times.count)), times.max() ?? 0))
+        print(String(format: "ActingModel: 60 answers, load %.2f s (memory %.0f -> %.0f MB), per message mean %.3f s, max %.3f s",
+                     load, before, after, times.reduce(0, +) / Double(max(1, times.count)), times.max() ?? 0))
         print(String(format: "ActingModel: largest log-probability difference %.2e (%@), largest confidence difference %.2e (%@)",
                      tokenDiff.value, tokenDiff.at, confidenceDiff.value, confidenceDiff.at)
-              + (sameLlama ? "; llama.cpp \(serverCommit) here and at the server" : "; NOT the server's llama.cpp"))
+              + (sameLlama ? "; llama.cpp \(reference.server.commit) here and at the server" : "; NOT the server's llama.cpp"))
         print("ActingModel: confidences within 0.05 of 0.5 (server/here): " + nearHalf.joined(separator: ", "))
     }
 
-    /// Without the GPU (as on the iOS simulator), the phone experiment's 21 messages: the same text. The probabilities are
-    /// another backend's arithmetic, so their differences are printed, not held to the GPU's bar.
+    /// Without the GPU (`gpu: false`; the iOS simulator always), the phone experiment's 21 messages. The CPU's arithmetic is
+    /// not the record's, so an answer is not held to the record's letter: it has the shape of an answer, is the same when
+    /// asked twice, and where it leaves the record, the record itself was unsure of the token it leaves at. How many texts
+    /// are equal, which sentences cross 0.5 and the largest differences are printed, not held.
     func testTheAnswersWithoutTheGPU() async throws {
+        // An answer may leave the record only at a token the server gave less than this probability. The largest
+        // log-probability difference seen on CPU runs that did not leave the record was 0.134; turning a token the server
+        // was this sure of (0.75 against at most 0.25 for another) takes about 1.1 (ln 3). A wrong template, grammar or
+        // formula leaves the record at tokens the server was sure of, and is caught.
+        let unsureBelow = 0.75
+
         let file = try modelFile()
         let cases = try recorded().cases.filter { $0.source.contains("spike") }
         XCTAssertEqual(cases.count, 21)
+        let before = footprintMB()
         var model: ActingModel!
         let load = try seconds { model = try ActingModel(path: file, gpu: false) }
+        let after = footprintMB()
+        XCTAssertFalse(model.usesGPU)
 
         var times: [Double] = []
+        var first: Generated?
+        var equalTexts = 0
+        var left: [String] = []
         var tokenDiff = (value: 0.0, at: "-")
         var confidenceDiff = (value: 0.0, at: "-")
         var otherSide: [String] = []
         for c in cases {
-            let q = c.request
-            let got = try await model.generate(system: q.system, user: q.user, grammar: q.grammar, maxTokens: q.max_tokens)
+            let got = try await ask(model, c.request)
             times.append(got.seconds)
-            XCTAssertEqual(got.text, c.answer, "\(c.id): the answer")
-            XCTAssertEqual(got.tokens.map(\.piece), c.tokens.map(\.piece), "\(c.id): the pieces")
-            guard got.tokens.count == c.tokens.count else { continue }
-            for (i, (mine, theirs)) in zip(got.tokens, c.tokens).enumerated() where abs(mine.logprob - theirs.logprob) > tokenDiff.value {
-                tokenDiff = (abs(mine.logprob - theirs.logprob), "\(c.id) token \(i)")
+            first = first ?? got
+            assertTheShape(got, of: c.request, c.id)
+            if got.text == c.answer { equalTexts += 1 }
+
+            let mine = got.tokens.map(\.piece), theirs = c.tokens.map(\.piece)
+            if let at = zip(mine, theirs).enumerated().first(where: { $0.element.0 != $0.element.1 })?.offset
+                ?? (mine.count == theirs.count ? nil : min(mine.count, theirs.count)) {
+                guard at < c.tokens.count else {
+                    XCTFail("\(c.id): the answer goes on after the record's end")
+                    continue
+                }
+                let sure = exp(c.tokens[at].logprob)
+                XCTAssertLessThan(sure, unsureBelow, "\(c.id): the answer leaves the record at token \(at), which the server was sure of")
+                left.append(String(format: "%@ at token %d (the server's %.3f)", c.id, at, sure))
+                continue
             }
-            let names = faces(ofGrammar: q.grammar)
-            let mine = confidences(got.tokens, faces: names)
-            let theirs = confidences(c.tokens.map { ($0.piece, $0.logprob) }, faces: names)
-            for (i, (a, b)) in zip(mine, theirs).enumerated() {
+            for (i, (a, b)) in zip(got.tokens, c.tokens).enumerated() where abs(a.logprob - b.logprob) > tokenDiff.value {
+                tokenDiff = (abs(a.logprob - b.logprob), "\(c.id) token \(i)")
+            }
+            let names = faces(ofGrammar: c.request.grammar)
+            let here = confidences(got.tokens, faces: names)
+            let there = confidences(c.tokens.map { ($0.piece, $0.logprob) }, faces: names)
+            for (i, (a, b)) in zip(here, there).enumerated() {
                 if abs(a - b) > confidenceDiff.value { confidenceDiff = (abs(a - b), "\(c.id) sentence \(i)") }
                 if (a < 0.5) != (b < 0.5) { otherSide.append(String(format: "%@ %.4f/%.4f", c.id, b, a)) }
             }
         }
-        print(String(format: "ActingModel without the GPU: 21 answers, load %.2f s, per message mean %.3f s, max %.3f s",
-                     load, times.reduce(0, +) / Double(max(1, times.count)), times.max() ?? 0))
-        print(String(format: "ActingModel without the GPU: largest log-probability difference %.2e (%@), largest confidence difference %.2e (%@)",
+        if let q = cases.first?.request, let first {
+            let again = try await ask(model, q)
+            XCTAssertEqual(again.tokens.map(\.piece), first.tokens.map(\.piece), "the first request, asked again after the others")
+            XCTAssertEqual(again.tokens.map(\.logprob), first.tokens.map(\.logprob), "the first request, asked again after the others")
+        }
+        print(String(format: "ActingModel without the GPU: 21 answers, load %.2f s (memory %.0f -> %.0f MB), per message mean %.3f s, max %.3f s",
+                     load, before, after, times.reduce(0, +) / Double(max(1, times.count)), times.max() ?? 0))
+        print("ActingModel without the GPU: \(equalTexts) of 21 texts are the record's; leaving it: "
+              + (left.isEmpty ? "none" : left.joined(separator: ", ")))
+        print(String(format: "ActingModel without the GPU: among the others, largest log-probability difference %.2e (%@), largest confidence difference %.2e (%@)",
                      tokenDiff.value, tokenDiff.at, confidenceDiff.value, confidenceDiff.at))
         print("ActingModel without the GPU: on the other side of 0.5 (server/here): "
               + (otherSide.isEmpty ? "none" : otherSide.joined(separator: ", ")))
     }
 
-    /// A generation that would run for many seconds (a grammar that never ends, 1500 tokens) stops between two tokens.
+    /// An answer cut at `maxTokens`: that many entries and no end piece; on the GPU the record's first entries.
+    func testAnAnswerCutAtMaxTokens() async throws {
+        let model = try ActingModel(path: try modelFile())
+        let reference = try recorded()
+        let c = try XCTUnwrap(reference.cases.first)
+        let got = try await ask(model, c.request, maxTokens: 3)
+        XCTAssertEqual(got.tokens.count, 3)
+        assertTheShape(got, of: c.request, c.id, cut: true)
+        if model.usesGPU { assertIsTheRecord(got, c, sameLlama: reference.isTheFrameworksLlama, entries: 3) }
+    }
+
+    /// A generation that would run for many seconds (a grammar that never ends, 1500 tokens) stops between two tokens,
+    /// and the next request is answered as if nothing had been asked before.
     func testACancelledGenerationStops() async throws {
         let model = try ActingModel(path: try modelFile())
+        let reference = try recorded()
+        let c = try XCTUnwrap(reference.cases.first)
         // (a first answer, so that the long one is among its tokens when it is cancelled, not still starting the GPU)
-        _ = try await model.generate(system: "letters", user: "go", grammar: "root ::= \"a\"", maxTokens: 4)
+        let first = try await ask(model, c.request)
         let work = Task {
             try await model.generate(system: "letters", user: "go", grammar: "root ::= \"a\" root", maxTokens: 1500)
         }
@@ -255,6 +378,11 @@ final class RecordedTests: XCTestCase {
         } catch is CancellationError {
             XCTAssertLessThan(Double(DispatchTime.now().uptimeNanoseconds - cancelled) / 1e9, 1.0)
         }
+        let next = try await ask(model, c.request)
+        assertTheShape(next, of: c.request, c.id)
+        XCTAssertEqual(next.tokens.map(\.piece), first.tokens.map(\.piece), "the request after the cancelled one")
+        XCTAssertEqual(next.tokens.map(\.logprob), first.tokens.map(\.logprob), "the request after the cancelled one")
+        if model.usesGPU { assertIsTheRecord(next, c, sameLlama: reference.isTheFrameworksLlama) }
     }
 
     /// What failed is in the error's kind: no file, a file that is not a model.
@@ -270,7 +398,8 @@ final class RecordedTests: XCTestCase {
     /// answers the next request as before.
     func testARequestThatCannotBeAnswered() async throws {
         let model = try ActingModel(path: try modelFile())
-        let c = try XCTUnwrap(try recorded().cases.first)
+        let reference = try recorded()
+        let c = try XCTUnwrap(reference.cases.first)
         let q = c.request
         func kind(_ system: String, _ user: String, _ grammar: String, _ maxTokens: Int) async -> ActingModelError? {
             do {
@@ -286,18 +415,27 @@ final class RecordedTests: XCTestCase {
         XCTAssertEqual(none, .requestInvalid)
         let zero = await kind(q.system, "a\u{0}b", q.grammar, q.max_tokens)
         XCTAssertEqual(zero, .requestInvalid)
+        // (more tokens than the working memory holds: refused after counting them; more bytes than a text may have:
+        //  refused at once, whichever of the three texts it is)
         let long = await kind(q.system, String(repeating: "가나다 ", count: 3000), q.grammar, q.max_tokens)
         XCTAssertEqual(long, .requestTooLong)
-        let got = try await model.generate(system: q.system, user: q.user, grammar: q.grammar, maxTokens: q.max_tokens)
-        XCTAssertEqual(got.text, c.answer)
+        let huge = String(repeating: "a", count: ActingModel.textBytes + 1)
+        for (system, user, grammar) in [(huge, q.user, q.grammar), (q.system, huge, q.grammar), (q.system, q.user, huge)] {
+            let refused = await kind(system, user, grammar, q.max_tokens)
+            XCTAssertEqual(refused, .requestTooLong)
+        }
+        let got = try await ask(model, q)
+        assertTheShape(got, of: q, c.id)
+        if model.usesGPU { assertIsTheRecord(got, c, sameLlama: reference.isTheFrameworksLlama) }
     }
 
     /// The steps taken from the server that need no model: where its prompt batches end (the first recorded request is
-    /// 60 tokens, its user message starts at 37: the server's log shows batches ending at 37, 56 and 60), what its
-    /// template trims, and when it holds a token's bytes back.
+    /// 60 tokens, its user message starts at 37: the server's log shows batches ending at 37, 56 and 60; no batch is
+    /// longer than 2048), what its template trims, and when it holds a token's bytes back.
     func testTheServersSteps() {
         XCTAssertEqual(ActingModel.batchEnds(count: 60, userStart: 37), [37, 56, 60])
         XCTAssertEqual(ActingModel.batchEnds(count: 600, userStart: 37), [37, 84, 596, 600])
+        XCTAssertEqual(ActingModel.batchEnds(count: 3000, userStart: 37), [37, 2085, 2484, 2996, 3000])
         XCTAssertEqual(ActingModel.batchEnds(count: 60, userStart: nil), [56, 60])
         XCTAssertEqual(ActingModel.batchEnds(count: 4, userStart: 2), [2, 4])
         XCTAssertEqual(ActingModel.batchEnds(count: 1, userStart: nil), [1])
