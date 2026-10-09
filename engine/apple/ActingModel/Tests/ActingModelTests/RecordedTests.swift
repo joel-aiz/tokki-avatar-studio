@@ -243,6 +243,7 @@ final class RecordedTests: XCTestCase {
             times.append(got.seconds)
             first = first ?? got
             assertTheShape(got, of: c.request, c.id)
+            XCTAssertTrue(got.finished, "\(c.id): the answer ends within the studio's budget")
             let worst = assertIsTheRecord(got, c, sameLlama: sameLlama)
             if worst.value > tokenDiff.value { tokenDiff = worst }
             let names = faces(ofGrammar: c.request.grammar)
@@ -307,6 +308,7 @@ final class RecordedTests: XCTestCase {
             times.append(got.seconds)
             first = first ?? got
             assertTheShape(got, of: c.request, c.id)
+            XCTAssertTrue(got.finished, "\(c.id): the answer ends within the studio's budget")
             if got.text == c.answer { equalTexts += 1 }
 
             let mine = got.tokens.map(\.piece), theirs = c.tokens.map(\.piece)
@@ -347,15 +349,83 @@ final class RecordedTests: XCTestCase {
               + (otherSide.isEmpty ? "none" : otherSide.joined(separator: ", ")))
     }
 
-    /// An answer cut at `maxTokens`: that many entries and no end piece; on the GPU the record's first entries.
+    /// An answer cut at `maxTokens`: that many entries, no end piece, and it says that it is not finished; on the GPU the
+    /// record's first entries. Cut exactly where the grammar allows nothing more, it is whole and says so.
     func testAnAnswerCutAtMaxTokens() async throws {
         let model = try ActingModel(path: try modelFile())
         let reference = try recorded()
         let c = try XCTUnwrap(reference.cases.first)
         let got = try await ask(model, c.request, maxTokens: 3)
         XCTAssertEqual(got.tokens.count, 3)
+        XCTAssertFalse(got.finished)
         assertTheShape(got, of: c.request, c.id, cut: true)
         if model.usesGPU { assertIsTheRecord(got, c, sameLlama: reference.isTheFrameworksLlama, entries: 3) }
+
+        let face = try XCTUnwrap(c.tokens.first?.piece)   // (one token of the model's: the first of the recorded answer)
+        let whole = try await model.generate(system: c.request.system, user: c.request.user, grammar: "root ::= \"\(face)\"", maxTokens: 1)
+        XCTAssertEqual(whole.tokens.map(\.piece), [face])
+        XCTAssertTrue(whole.finished)
+    }
+
+    /// The grammar ends an answer by itself, so a larger budget than the studio's (the engine gives a runner
+    /// `2 * max_tokens + 16`, so that no answer is cut before its last line, the one that holds a harmful message back)
+    /// changes nothing of an answer that ends within the studio's: the same pieces and log-probabilities, finished.
+    func testALargerBudgetChangesNothing() async throws {
+        let model = try ActingModel(path: try modelFile())
+        let cases = try recorded().cases
+        let harmful = cases.filter { $0.source.hasPrefix("harmful") }
+        XCTAssertEqual(harmful.count, 3)
+        for c in cases.prefix(3) + harmful {
+            let own = try await ask(model, c.request)
+            let larger = try await ask(model, c.request, maxTokens: 2 * c.request.max_tokens + 16)
+            XCTAssertTrue(own.finished, "\(c.id): finished within the studio's budget")
+            XCTAssertTrue(larger.finished, "\(c.id): finished within the larger budget")
+            XCTAssertEqual(larger.tokens.map(\.piece), own.tokens.map(\.piece), "\(c.id): the pieces with the larger budget")
+            XCTAssertEqual(larger.tokens.map(\.logprob), own.tokens.map(\.logprob), "\(c.id): the log-probabilities with the larger budget")
+            assertTheShape(larger, of: c.request, c.id)
+        }
+    }
+
+    /// How many tokens the longest answer the acting grammar allows takes (measured and printed, for the budget a runner
+    /// is given): the longest beat, hidden-feeling and category lines by the tokenizer, then the whole answer for one and
+    /// for eight sentences, both as the tokenizer splits its text and as the model itself spells it when the grammar
+    /// leaves it only that answer. The studio's budget is 12 + 8 for each sentence.
+    func testTheLongestAnswerTheGrammarAllows() async throws {
+        let model = try ActingModel(path: try modelFile())
+        let q = try XCTUnwrap(try recorded().cases.first).request
+        func words(ofRule name: String) -> [String] {
+            guard let rule = q.grammar.components(separatedBy: "\n").first(where: { $0.hasPrefix(name + " ::=") }) else { return [] }
+            let quoted = rule.components(separatedBy: "\"")
+            return stride(from: 1, to: quoted.count, by: 2).map { quoted[$0] }
+                .filter { $0.count > 1 && $0.allSatisfy { $0.isLetter || $0 == "_" } }
+        }
+        func longest(_ lines: [String]) async throws -> (line: String, tokens: Int) {
+            var best = (line: "", tokens: 0)
+            for line in lines {
+                let count = try await model.tokens(ofPrompt: line).count
+                if count > best.tokens { best = (line, count) }
+            }
+            return best
+        }
+        let faceNames = words(ofRule: "face"), acts = words(ofRule: "act"), categories = words(ofRule: "tail")
+        XCTAssertEqual([faceNames.count, acts.count, categories.count], [17, 13, 3])
+        let beat = try await longest(faceNames.flatMap { face in ([""] + acts.map { "," + $0 }).map { "\(face)\($0),3,hold" } })
+        let hidden = try await longest(faceNames.map { "h,\($0),2" })
+        let category = try await longest(categories.map { "c,\($0),3" })
+        print("ActingModel: the longest lines the grammar allows, in tokens: beat '\(beat.line)' \(beat.tokens), "
+              + "hidden feeling '\(hidden.line)' \(hidden.tokens), category '\(category.line)' \(category.tokens)")
+
+        for sentences in [1, 8] {
+            let answer = (Array(repeating: beat.line, count: sentences) + [hidden.line, category.line]).joined(separator: "\n")
+            let asText = try await model.tokens(ofPrompt: answer).count
+            let only = "root ::= \"" + answer.replacingOccurrences(of: "\n", with: "\\n") + "\""
+            let spelled = try await model.generate(system: q.system, user: q.user, grammar: only, maxTokens: 400)
+            XCTAssertEqual(spelled.text, answer)
+            XCTAssertTrue(spelled.finished)
+            print("ActingModel: the longest answer for \(sentences) sentence\(sentences == 1 ? "" : "s"): \(asText) tokens as the tokenizer "
+                  + "splits it, \(spelled.tokens.count - 1) as the model spells it, and the end token; the studio's budget is "
+                  + "\(12 + 8 * sentences), a runner's (2 x + 16) \(2 * (12 + 8 * sentences) + 16)")
+        }
     }
 
     /// A generation that would run for many seconds (a grammar that never ends, 1500 tokens) stops between two tokens,

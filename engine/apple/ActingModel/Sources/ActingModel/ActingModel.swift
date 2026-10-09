@@ -23,6 +23,11 @@ public struct Generated: Sendable {
     public let tokens: [(piece: String, logprob: Double)]
     /// How long the call took, from the request's text to the last token.
     public let seconds: Double
+    /// Whether the answer is whole: the model ended it (the last entry of `tokens` is the end token), or it stopped at
+    /// `maxTokens` exactly where the grammar allows nothing more. `false` when `maxTokens` cut it short: lines may be
+    /// missing — with the acting grammar the last line is the one that holds a harmful message back — so an app should
+    /// not act on the verdict of an unfinished answer (ask again with a larger `maxTokens`, or treat it as a failure).
+    public let finished: Bool
 }
 
 /// What failed. The cases carry no text of the request or of the answer.
@@ -167,6 +172,8 @@ public actor ActingModel {
     /// (a grammar that is complete leaves it nothing else) or `maxTokens` tokens were made (the end token counts as one).
     /// Blocking; when the calling task is cancelled it stops between two tokens and throws `CancellationError`.
     /// - Parameter grammar: GBNF with the rule `root`. An empty text constrains nothing.
+    /// - Parameter maxTokens: the most tokens made. The grammar ends an answer by itself, so a larger number changes
+    ///   nothing of an answer that ends within a smaller one; an answer it cuts short says so (`Generated.finished`).
     public func generate(system: String, user: String, grammar: String, maxTokens: Int) throws -> Generated {
         let start = DispatchTime.now().uptimeNanoseconds
         guard ![system, user, grammar].contains(where: { $0.utf8.count > Self.textBytes }) else {
@@ -195,6 +202,7 @@ public actor ActingModel {
         var candidates: [llama_token_data] = []
         var unfinished: [UInt8] = []   // the bytes of a character whose last bytes are in a token still to come
         var made = 0
+        var finished = false
         while true {
             try Task.checkCancellation()
             let (token, logprob) = try nextToken(grammarSampler, &candidates)
@@ -207,12 +215,41 @@ public actor ActingModel {
                 tokens.append((String(decoding: unfinished, as: UTF8.self), logprob))
                 unfinished.removeAll(keepingCapacity: true)
             }
-            if llama_vocab_is_eog(vocab, token) || made >= maxTokens { break }
+            if llama_vocab_is_eog(vocab, token) {
+                finished = true
+                break
+            }
+            if made >= maxTokens {
+                finished = nothingMayFollow(grammarSampler, &candidates)
+                break
+            }
             var one = [token]
             try decode(&one, 0..<1, output: true)
         }
         return Generated(text: tokens.map(\.piece).joined(), tokens: tokens,
-                         seconds: Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9)
+                         seconds: Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9, finished: finished)
+    }
+
+    /// Whether the grammar, where it stands, allows the answer's end and no token of text: the answer is whole although
+    /// the end token was not made. (Asked once, when `maxTokens` stopped an answer; a grammar that constrains nothing
+    /// allows everything, so an answer cut under it is never whole.)
+    private func nothingMayFollow(_ grammar: UnsafeMutablePointer<llama_sampler>, _ candidates: inout [llama_token_data]) -> Bool {
+        if candidates.count != vocabSize { candidates = [llama_token_data](repeating: llama_token_data(), count: vocabSize) }
+        return candidates.withUnsafeMutableBufferPointer { all in
+            guard var entry = all.baseAddress else { return false }
+            for id in 0..<llama_token(vocabSize) {
+                entry.pointee = llama_token_data(id: id, logit: 0, p: 0)
+                entry += 1
+            }
+            var array = llama_token_data_array(data: all.baseAddress, size: all.count, selected: -1, sorted: false)
+            llama_sampler_apply(grammar, &array)
+            var endAllowed = false
+            for candidate in all where candidate.logit != -Float.infinity {
+                guard llama_vocab_is_eog(vocab, candidate.id) else { return false }
+                endAllowed = true
+            }
+            return endAllowed
+        }
     }
 
     /// The text the model reads: the model's template filled in with the two messages and the answer opened, as the
@@ -264,7 +301,7 @@ public actor ActingModel {
     }
 
     /// The prompt's tokens. Special tokens written in the text are read as such, as the server reads its prompt.
-    private func tokens(ofPrompt prompt: String) throws -> [llama_token] {
+    func tokens(ofPrompt prompt: String) throws -> [llama_token] {
         guard let bytes = Int32(exactly: prompt.utf8.count), let room = Int32(exactly: prompt.utf8.count + 8) else {
             throw ActingModelError.requestTooLong
         }
