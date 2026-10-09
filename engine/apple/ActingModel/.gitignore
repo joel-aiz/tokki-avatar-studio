@@ -1,0 +1,4 @@
+llama.xcframework/
+llama.xcframework.commit
+.build/
+.swiftpm/
