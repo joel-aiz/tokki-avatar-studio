@@ -34,15 +34,28 @@ targets:
         script: |
           MODEL="${ACTING_MODEL_PATH:-${SRCROOT}/../../../models/qwen-acting-v5-Q4_K_M.gguf}"
           DEST="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/qwen-acting-v5-Q4_K_M.gguf"
-          rm -f "${DEST}"
           if [ ! -f "${MODEL}" ]; then
+            rm -f "${DEST}"
             echo "no acting model at the path: the app judges by the word rules"
             exit 0
           fi
-          # a clone copy (instant on APFS), else a plain copy; a copy that fails leaves no partial file and fails the build
-          if cp -c "${MODEL}" "${DEST}" 2>/dev/null; then
+          # the file is tracked with Git LFS: before `git lfs pull` it is a pointer of about 130 bytes, not a model
+          if [ "$(stat -f %z "${MODEL}")" -lt 1048576 ]; then
+            rm -f "${DEST}"
+            echo "warning: ${MODEL} is under 1 MB, a Git LFS pointer: run 'git lfs pull'. Not bundled; the app judges by the word rules"
+            exit 0
+          fi
+          # already there with the same size and time: nothing to copy (and Xcode sends nothing again to a device)
+          if [ -f "${DEST}" ] && [ "$(stat -f '%z %m' "${MODEL}")" = "$(stat -f '%z %m' "${DEST}")" ]; then
+            echo "acting model already bundled"
+            exit 0
+          fi
+          rm -f "${DEST}"
+          # a clone copy (instant on APFS), else a plain copy, both keeping the modification time; a copy that fails leaves
+          # no partial file and fails the build
+          if cp -cp "${MODEL}" "${DEST}" 2>/dev/null; then
             echo "acting model bundled (clone copy)"
-          elif cp "${MODEL}" "${DEST}"; then
+          elif cp -p "${MODEL}" "${DEST}"; then
             echo "acting model bundled (plain copy)"
           else
             rm -f "${DEST}"

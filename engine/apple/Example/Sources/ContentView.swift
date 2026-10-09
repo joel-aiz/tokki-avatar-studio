@@ -108,6 +108,7 @@ struct BubbleView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(screen.speaker).font(.caption).foregroundColor(.secondary)
             Text(screen.said).font(.body).frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+            Text(screen.labels).font(.caption2).foregroundColor(.secondary).lineLimit(2)
         }
     }
 }

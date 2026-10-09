@@ -40,6 +40,77 @@ struct Judgement {
     var blocked = false
     var tokens = 0
     var outcome = "rule"
+    var modelFailed = false  // the generation failed for a reason of the model (the caller decides: a pause, or the rules)
+    var labels = "rule"  // the labels' summary, see `labelsSummary`
+}
+
+/// Why a message is NOT acted (its answer could not be examined, or the text itself cannot be asked). The kind is logged.
+enum JudgeFailure: Error {
+    case unfinished  // the answer was cut at the token budget before its end: its last line (a category) may be missing
+    case tooLong  // the request does not fit in the model's working memory (the text, with the context, is too long)
+    case invalid  // the request cannot be asked (a NUL character in the text or the context)
+}
+
+/// Test hooks, `-inject-unfinished` / `-inject-too-long`: the SECOND judgement that has a request returns as if the runner
+/// had answered unfinished / had thrown `requestTooLong`. The simulator cannot reach these paths with real messages.
+enum TestHook {
+    private static var asked = 0
+    static func next() -> JudgeFailure? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("-inject-unfinished") || arguments.contains("-inject-too-long") else { return nil }
+        asked += 1
+        guard asked == 2 else { return nil }
+        return arguments.contains("-inject-unfinished") ? .unfinished : .tooLong
+    }
+}
+
+/// The context a message is judged with: the last 3 messages of the chat (the engine uses 3), each `mine` meaning "said by
+/// the SENDER OF THE MESSAGE BEING JUDGED" (not "said by me"): for a message sent as the other, my own messages are
+/// `mine == false`.
+func judgeContext(_ messages: [ChatMessage], sender mine: Bool) -> [SaidBefore] {
+    messages.suffix(3).map { SaidBefore(mine: $0.mine == mine, text: $0.text) }
+}
+
+/// A check of `judgeContext` for both senders, run at launch under `-autodemo` (the example has no test target).
+func judgeContextSelfCheck() -> Bool {
+    let list = [ChatMessage(id: 1, mine: false, text: "a", status: .said), ChatMessage(id: 2, mine: true, text: "b", status: .said),
+                ChatMessage(id: 3, mine: true, text: "c", status: .said), ChatMessage(id: 4, mine: false, text: "d", status: .said)]
+    let asMe = judgeContext(list, sender: true)
+    let asOther = judgeContext(list, sender: false)
+    return asMe.map(\.text) == ["b", "c", "d"] && asMe.map(\.mine) == [true, true, false]
+        && asOther.map(\.text) == ["b", "c", "d"] && asOther.map(\.mine) == [false, false, true]
+}
+
+/// A summary of a judgement's LABELS for the log and the screen, never the text and never the model's raw answer (label
+/// names are allowed here): per sentence `face[/act]/level`, the confidence to two places when present, `hold`; then
+/// `hidden <feeling>@<n>`. The level is what the labels carry (`intensity`): the model's 1-3 is not in `labelsJson`. The
+/// studio's chat tab shows the same labels after its own conversion, so the two can be compared by eye.
+func labelsSummary(_ labelsJson: String?) -> String {
+    guard let labelsJson, let data = labelsJson.data(using: .utf8),
+          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "rule" }
+    func emotion(_ value: Any?) -> String {
+        if let name = value as? String { return name }
+        return value == nil ? "-" : "mix"
+    }
+    func level(_ value: Any?) -> String { (value as? NSNumber).map { String(format: "%g", $0.doubleValue) } ?? "-" }
+    var parts: [String] = []
+    if let beats = object["beats"] as? [Any] {
+        for beat in beats {
+            guard let beat = beat as? [String: Any] else { parts.append("-"); continue }
+            var part = (beat["face"] as? String) ?? emotion(beat["emotion"])
+            if let act = beat["act"] as? String, act != "none" { part += "/" + act }
+            part += "/" + level(beat["intensity"])
+            if let sure = beat["sure"] as? NSNumber { part += String(format: " %.2f", sure.doubleValue) }
+            if (beat["hold"] as? Bool) == true { part += " hold" }
+            parts.append(part)
+        }
+    } else {
+        parts.append(emotion(object["emotion"]) + "/" + level(object["intensity"]))
+    }
+    if let hidden = object["hidden"] as? [String: Any] {
+        parts.append("hidden \(emotion(hidden["emotion"]))@\(level(hidden["n"]))")
+    }
+    return parts.joined(separator: ", ")
 }
 
 /// The model file's name in the app's resources (project.yml bundles it when it exists).
@@ -62,30 +133,52 @@ func errorKind(_ error: Error) -> String {
     switch error as? MobileError {
     case .Refused: return "Refused"
     case .Engine: return "Engine"
-    case nil: return String(describing: error).prefix(40).description
+    case nil:
+        switch error as? JudgeFailure {
+        case .unfinished: return "unfinished"
+        case .tooLong: return "too long"
+        case .invalid: return "invalid"
+        case nil: return String(describing: error).prefix(40).description
+        }
     }
 }
 
 /// The model's judgement of a message: its request is answered, the answer is read.
 /// - No model or no request: the word rules (`outcome` "rule").
-/// - The generation failed: the word rules too ("rule (model failed)"). A cancelled one throws `CancellationError`.
+/// - The runner is given `request.runTokens` (not the studio's `maxTokens`, which can cut an answer before its category line).
+/// - An answer that is not `finished` was not examined in full: thrown as `JudgeFailure.unfinished`, the message is not acted.
+/// - A request that cannot be asked (`requestTooLong`, `requestInvalid`) is the sender's doing, not the model's: thrown, the
+///   message is not acted.
+/// - Another generation failure: the word rules ("rule (model failed)", `modelFailed`), as the studio without a model. While
+///   the app leaves the foreground a failure is a cancellation (Metal work is refused there): `CancellationError`.
 /// - `judgeRead` throws only for the app's own faults: the answer could not be examined, so the caller must not act the message.
 func judge(model: ActingModel?, bundle: AvatarBundle, text: String, request: JudgeRequest?) async throws -> Judgement {
     guard let model, let request else { return Judgement() }
+    if let injected = TestHook.next() { throw injected }
     let generated: Generated
     do {
         generated = try await model.generate(system: request.system, user: request.user, grammar: request.grammar,
-                                             maxTokens: Int(request.maxTokens))
+                                             maxTokens: Int(request.runTokens))
     } catch is CancellationError {
         throw CancellationError()
     } catch {
-        return Judgement(outcome: "rule (model failed)")
+        if Task.isCancelled { throw CancellationError() }
+        switch error as? ActingModelError {
+        case .requestTooLong: throw JudgeFailure.tooLong
+        case .requestInvalid: throw JudgeFailure.invalid
+        default: return Judgement(outcome: "rule (model failed)", modelFailed: true)
+        }
     }
     try Task.checkCancellation()
+    if !generated.finished { throw JudgeFailure.unfinished }
     let tokens = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
     let judged = try judgeRead(bundle: bundle, text: text, answer: generated.text, tokens: tokens)
-    if judged.blocked { return Judgement(blocked: true, tokens: tokens.count, outcome: "blocked \(judged.category)") }
-    return Judgement(labelsJson: judged.labelsJson, tokens: tokens.count, outcome: judged.labelsJson == nil ? "rule" : "model")
+    if judged.blocked {
+        return Judgement(blocked: true, tokens: tokens.count, outcome: "blocked \(judged.category)",
+                         labels: "blocked \(judged.category)")
+    }
+    return Judgement(labelsJson: judged.labelsJson, tokens: tokens.count, outcome: judged.labelsJson == nil ? "rule" : "model",
+                     labels: labelsSummary(judged.labelsJson))
 }
 
 /// For `-autodemo`: a message the model is known to hold back (the recorded case `harmful-sexual` of

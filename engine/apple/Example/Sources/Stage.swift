@@ -21,6 +21,7 @@ final class FrameState: ObservableObject {
     @Published var meImage: CGImage?
     @Published var speaker = ""
     @Published var said = ""
+    @Published var labels = ""  // the judgement's labels summary of the line being said (label names, never a text)
     @Published var frameMs = 0.0
 }
 
@@ -28,7 +29,13 @@ final class FrameState: ObservableObject {
 func errorMessage(_ error: Error) -> String {
     switch error as? MobileError {
     case .Refused(let message), .Engine(let message): return message
-    case nil: return "오류 (\(type(of: error)))"
+    case nil:
+        switch error as? JudgeFailure {
+        case .unfinished: return "판정이 끝나지 않아 연기하지 않음"
+        case .tooLong: return "글이 너무 길어 판정할 수 없음"
+        case .invalid: return "판정할 수 없는 글"
+        case nil: return "오류 (\(type(of: error)))"
+        }
     }
 }
 
@@ -79,6 +86,10 @@ final class Stage: ObservableObject {
     // the line being said, taken from the chat's own lines (the engine's text has tags like "[공지]" removed and counts
     // its characters by that text); looked up only when the line being said changes
     private var spoken: SpokenLine?
+    // each said message's labels summary (by the number `say` returned) and the last judged one: shown small under the bubble
+    private var labelsByNumber: [UInt64: String] = [:]
+    private var lastLabels = ""
+    private var loadRetried = false
     private var serial: UInt64 = 0  // the seed: every chat gets its own idle blinks
     private var time = 0.0  // the chat's clock: seconds since it was opened, never set back
     private var last = Date()
@@ -184,6 +195,8 @@ final class Stage: ObservableObject {
         chat = next
         messages = added
         spoken = nil
+        labelsByNumber = [:]
+        lastLabels = ""
         // the judgements still running belong to the old chat: cancelled, and their results are dropped by the serial
         queueTask?.cancel()
         sampleTask?.cancel()
@@ -266,7 +279,7 @@ final class Stage: ObservableObject {
         let request: JudgeRequest?
         do {
             // the earlier messages of this chat (the held-back ones too) are the request's context
-            let context = messages.map { SaidBefore(mine: $0.mine, text: $0.text) }
+            let context = judgeContext(messages, sender: mine)
             request = try judgeRequest(bundle: bundle, text: text, context: context)
         } catch {
             sendError = errorMessage(error)
@@ -306,15 +319,25 @@ final class Stage: ObservableObject {
             started = CFAbsoluteTimeGetCurrent()
             let attempt = Task { try await judge(model: model, bundle: bundle, text: job.text, request: job.request) }
             generation = attempt
+            // only this attempt's own handle is cleared: a stale job must not clear a newer generation's
+            func clearGeneration() { if generation == attempt { generation = nil } }
             do {
                 judged = try await withTaskCancellationHandler { try await attempt.value } onCancel: { attempt.cancel() }
+                clearGeneration()
+                if judged?.modelFailed == true && paused {
+                    // the model failed while the app was leaving the foreground (Metal refused): a pause, judged again on return
+                    judged = nil
+                    wasPaused = true
+                    print("judge paused (background)")
+                }
             } catch is CancellationError {
+                clearGeneration()
                 // a new chat was opened (nothing is said), or the app left the foreground (the same message again later)
                 if Task.isCancelled || job.chatSerial != serial { return }
                 wasPaused = true
                 print("judge paused (background)")
             } catch {
-                generation = nil
+                clearGeneration()
                 guard job.chatSerial == serial else { return }
                 pending -= 1
                 mark(job.messageId, .failed)
@@ -323,7 +346,6 @@ final class Stage: ObservableObject {
                 return
             }
         }
-        generation = nil
         guard let judged else { return }
         guard job.chatSerial == serial else { return }
         defer { pending -= 1 }
@@ -332,6 +354,8 @@ final class Stage: ObservableObject {
         if judged.blocked {
             mark(job.messageId, .blocked)
             print(String(format: "judge %.0f ms (tokens %d, %@) not said", judgeMs, judged.tokens, judged.outcome))
+            print("labels:", judged.labels)  // label names only: never a text, never the model's raw answer
+            lastLabels = judged.labels
             return
         }
         // the start time: the model's wait counts against the engine's margin (`startMargin`)
@@ -350,6 +374,9 @@ final class Stage: ObservableObject {
             sendError = nil
             print(String(format: "judge %.0f ms (tokens %d, %@) plan %.1f ms (message %llu, at %.1f s)", judgeMs, judged.tokens,
                          judged.outcome, ms, number, at))
+            print("labels:", judged.labels)  // label names only: never a text, never the model's raw answer
+            labelsByNumber[number] = judged.labels
+            lastLabels = judged.labels
         } catch {
             sendError = errorMessage(error)
             print("say or planning failed:", errorKind(error), errorMessage(error))
@@ -391,6 +418,11 @@ final class Stage: ObservableObject {
     /// the scene is active again: the time away is not counted
     func resume() {
         last = Date()
+        // a model that failed to load (e.g. the app left right after launch) is tried once more on return
+        if case .failed = modelState, !loadRetried {
+            loadRetried = true
+            loadModel()
+        }
         paused = false  // the paused message (if any) is judged again, the queue goes on
     }
 
@@ -425,14 +457,17 @@ final class Stage: ObservableObject {
 
     private func updateBubble() {
         var speaker = "", said = ""
+        var labels = lastLabels  // while nothing is said: the last judged message's
         if let chat, let now = chat.said(now: time) {
             if spoken?.number != now.line { spoken = chat.lines().first { $0.number == now.line } }
             if let line = spoken {
                 speaker = line.mine ? "나" : "상대"
                 // the engine counts characters as Unicode scalars (as Python does); with "all at once" the whole text shows
                 said = atOnce ? line.text : String(String.UnicodeScalarView(line.text.unicodeScalars.prefix(Int(now.chars))))
+                if let own = labelsByNumber[line.number] { labels = own }
             }
         }
+        if screen.labels != labels { screen.labels = labels }
         if screen.speaker != speaker { screen.speaker = speaker }
         if screen.said != said { screen.said = said }
     }
@@ -449,6 +484,7 @@ final class Stage: ObservableObject {
         let rules = arguments.contains("-autodemo-rules")
         guard rules || arguments.contains("-autodemo"), !demoStarted, let sample = samples.first else { return }
         demoStarted = true
+        print(judgeContextSelfCheck() ? "context ok" : "context FAILED")
         Task { @MainActor in
             while case .loading = modelState { try? await Task.sleep(nanoseconds: 500_000_000) }
             if rules { useModel = false }
