@@ -35,11 +35,19 @@ targets:
           MODEL="${ACTING_MODEL_PATH:-${SRCROOT}/../../../models/qwen-acting-v5-Q4_K_M.gguf}"
           DEST="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/qwen-acting-v5-Q4_K_M.gguf"
           rm -f "${DEST}"
-          if [ -f "${MODEL}" ]; then
-            cp -c "${MODEL}" "${DEST}" 2>/dev/null || cp "${MODEL}" "${DEST}"
-            echo "acting model bundled"
-          else
+          if [ ! -f "${MODEL}" ]; then
             echo "no acting model at the path: the app judges by the word rules"
+            exit 0
+          fi
+          # a clone copy (instant on APFS), else a plain copy; a copy that fails leaves no partial file and fails the build
+          if cp -c "${MODEL}" "${DEST}" 2>/dev/null; then
+            echo "acting model bundled (clone copy)"
+          elif cp "${MODEL}" "${DEST}"; then
+            echo "acting model bundled (plain copy)"
+          else
+            rm -f "${DEST}"
+            echo "error: the acting model could not be copied into the app"
+            exit 1
           fi
     info:
       path: Sources/Info.plist

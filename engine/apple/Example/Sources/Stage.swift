@@ -52,7 +52,12 @@ final class Stage: ObservableObject {
     @Published var planMs: Double?
     @Published var judgeMs: Double?
     @Published var modelState = ModelState.none
-    @Published var useModel = false  // 「모델로」: on by default once a model is ready
+    /// 「모델로」: on by default once a model is ready. The model is what holds harmful messages back. Without it (the switch
+    /// off, the model still loading, failed or absent) nothing is held back: the word rules act every message, as the
+    /// studio does without a model. The choice is made when a message is SENT and travels with it (`JudgeJob.request`): a
+    /// message sent with the switch on is judged by the model even if the switch is turned off while it waits, and a
+    /// message sent with it off is never judged later.
+    @Published var useModel = false
 
     let screen = FrameState()
 
@@ -88,7 +93,9 @@ final class Stage: ObservableObject {
     private var queue: AsyncStream<JudgeJob>.Continuation?
     private var queueTask: Task<Void, Never>?
     private var sampleTask: Task<Void, Never>?
-    private(set) var pending = 0  // messages sent and not yet said, blocked or failed
+    private var paused = false  // the app is not in the foreground: the queue takes no work
+    private var generation: Task<Judgement, Error>?  // the judgement in flight, cancelled when the app leaves the foreground
+    private(set) var pending = 0 // messages sent and not yet said, blocked or failed
     private var nextMessageId: UInt64 = 0
     private var lastAt = 0.0  // the `at` of the last message the queue said (they must not decrease)
 
@@ -124,22 +131,25 @@ final class Stage: ObservableObject {
             return
         }
         modelState = .loading
-        Task.detached {
+        Task.detached { [weak self] in
             let started = CFAbsoluteTimeGetCurrent()
+            let loaded: (model: ActingModel, onGPU: Bool)
             do {
-                let loaded = try loadActingModel(url)
-                let seconds = CFAbsoluteTimeGetCurrent() - started
-                await MainActor.run {
-                    self.model = loaded.model
-                    self.modelState = .ready
-                    self.useModel = true
-                    print(String(format: "model loaded in %.1f s (%@)", seconds, loaded.onGPU ? "gpu" : "cpu"))
-                }
+                loaded = try loadActingModel(url)
             } catch {
-                await MainActor.run {
-                    self.modelState = .failed(errorKind(error))
-                    print("model failed:", errorKind(error))
+                let kind = errorKind(error)
+                await MainActor.run { [weak self] in
+                    self?.modelState = .failed(kind)
+                    print("model failed:", kind)
                 }
+                return
+            }
+            let seconds = CFAbsoluteTimeGetCurrent() - started
+            await MainActor.run { [weak self] in
+                self?.model = loaded.model
+                self?.modelState = .ready
+                self?.useModel = true
+                print(String(format: "model loaded in %.1f s (%@)", seconds, loaded.onGPU ? "gpu" : "cpu"))
             }
         }
     }
@@ -157,8 +167,9 @@ final class Stage: ObservableObject {
     private func openChat(lines: [SampleLine], atOnce: Bool) throws {
         guard let bundle else { return }
         let started = CFAbsoluteTimeGetCurrent()
-        serial += 1
-        let next = try Chat(bundle: bundle, rate: nil, atOnce: atOnce, seed: serial)
+        // the serial changes only once the new chat is made: when this throws, the old chat and its queue go on untouched
+        let nextSerial = serial + 1
+        let next = try Chat(bundle: bundle, rate: nil, atOnce: atOnce, seed: nextSerial)
         var added: [ChatMessage] = []
         for line in lines {
             let mine = line.who == "me"
@@ -169,6 +180,7 @@ final class Stage: ObservableObject {
         let plans = try next.plans(now: 0)
         let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
         try swapPlans(plans, blended: false)
+        serial = nextSerial
         chat = next
         messages = added
         spoken = nil
@@ -265,7 +277,7 @@ final class Stage: ObservableObject {
         messages.append(ChatMessage(id: nextMessageId, mine: mine, text: text, status: .waiting))
         pending += 1
         queue.yield(JudgeJob(chatSerial: serial, messageId: nextMessageId, mine: mine, text: text, arrived: time,
-                             request: useModel ? request : nil))
+                             request: useModel ? request : nil))  // the choice travels with the message (see `useModel`)
         return true
     }
 
@@ -275,22 +287,44 @@ final class Stage: ObservableObject {
 
     /// One message of the judge queue: judged, then said, planned and taken up. A result of a chat that is no longer
     /// open is dropped.
+    ///
+    /// While the app is not in the foreground the queue is paused (`pause()`): the generation in flight is cancelled (Metal
+    /// work is not allowed in the background) but the message stays at the head of the queue, still waiting (dimmed); back
+    /// in the foreground it is judged again from the start, before any later message (the loop is serial). Whether the
+    /// model is used was decided when the message was sent: `job.request` is nil when the switch was off.
     @MainActor private func run(_ job: JudgeJob) async {
         guard job.chatSerial == serial, let chat, let bundle else { return }
-        let started = CFAbsoluteTimeGetCurrent()
-        let judged: Judgement
-        do {
-            judged = try await judge(model: useModel ? model : nil, bundle: bundle, text: job.text, request: job.request)
-        } catch is CancellationError {
-            return  // a new chat was opened: nothing is said
-        } catch {
-            guard job.chatSerial == serial else { return }
-            pending -= 1
-            mark(job.messageId, .failed)
-            sendError = errorMessage(error)
-            print(String(format: "judge %.0f ms (error %@)", (CFAbsoluteTimeGetCurrent() - started) * 1000, errorKind(error)))
-            return
+        var started = CFAbsoluteTimeGetCurrent()
+        var judged: Judgement?
+        var wasPaused = false
+        while judged == nil {
+            while paused {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if Task.isCancelled || job.chatSerial != serial { return }
+            }
+            if wasPaused { print("judge resumed"); wasPaused = false }
+            started = CFAbsoluteTimeGetCurrent()
+            let attempt = Task { try await judge(model: model, bundle: bundle, text: job.text, request: job.request) }
+            generation = attempt
+            do {
+                judged = try await withTaskCancellationHandler { try await attempt.value } onCancel: { attempt.cancel() }
+            } catch is CancellationError {
+                // a new chat was opened (nothing is said), or the app left the foreground (the same message again later)
+                if Task.isCancelled || job.chatSerial != serial { return }
+                wasPaused = true
+                print("judge paused (background)")
+            } catch {
+                generation = nil
+                guard job.chatSerial == serial else { return }
+                pending -= 1
+                mark(job.messageId, .failed)
+                sendError = errorMessage(error)
+                print(String(format: "judge %.0f ms (error %@)", (CFAbsoluteTimeGetCurrent() - started) * 1000, errorKind(error)))
+                return
+            }
         }
+        generation = nil
+        guard let judged else { return }
         guard job.chatSerial == serial else { return }
         defer { pending -= 1 }
         let judgeMs = (CFAbsoluteTimeGetCurrent() - started) * 1000
@@ -355,7 +389,16 @@ final class Stage: ObservableObject {
     // MARK: the clock and the frames
 
     /// the scene is active again: the time away is not counted
-    func resume() { last = Date() }
+    func resume() {
+        last = Date()
+        paused = false  // the paused message (if any) is judged again, the queue goes on
+    }
+
+    /// the scene is inactive or in the background: the generation in flight is cancelled and the queue stops taking work
+    func pause() {
+        paused = true
+        generation?.cancel()
+    }
 
     func frame() {
         guard let me, let other else { return }

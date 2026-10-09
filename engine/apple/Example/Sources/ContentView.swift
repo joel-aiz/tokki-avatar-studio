@@ -55,8 +55,11 @@ struct ContentView: View {
                         Toggle("한꺼번에 표시", isOn: Binding(get: { stage.atOnce }, set: { stage.setAtOnce($0) }))
                             .fixedSize()
                     }
-                    Toggle("모델로", isOn: $stage.useModel)
+                    Toggle("모델로 판정", isOn: $stage.useModel)
                         .disabled(!stage.modelReady)
+                    // without the model nothing is held back (the word rules act every message)
+                    Text("끄면 유해 표현을 거르지 않음").font(.caption2).foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let error = stage.sendError {
                     Text(error).foregroundColor(.red).font(.caption).frame(maxWidth: .infinity, alignment: .leading)
@@ -68,7 +71,7 @@ struct ContentView: View {
                 stage.frame()
                 stage.startAutodemoIfAsked()
             }
-            .onChange(of: scenePhase) { if $0 == .active { stage.resume() } }
+            .onChange(of: scenePhase) { if $0 == .active { stage.resume() } else { stage.pause() } }
         }
     }
 }
@@ -159,8 +162,8 @@ struct StatusView: View {
 
     private var note: String? {
         switch stage.modelState {
-        case .none: return "모델 없음"
-        case .failed(let kind): return "모델을 읽지 못함 (\(kind))"
+        case .none: return "모델 없음 (유해 표현을 거르지 않음)"
+        case .failed(let kind): return "모델을 읽지 못함 (\(kind)): 유해 표현을 거르지 않음"
         default: return nil
         }
     }
