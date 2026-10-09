@@ -10,7 +10,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글
   - 옮기지 않은 것: 목소리(TTS)에 입 맞추기, 글자가 하나씩 흘러 들어오는 답(글자 단위 도착), 채팅이 아닌 대본(`me`가 없는 대본). 이런 입력은 오류로 돌려준다.
 - **실시간 대화(`Chat`).** 메시지를 하나씩 받아 두 아바타의 계획을 만든다. 재생 중이던 시각 그대로 새 계획으로 갈아타고, 갈아타는 0.2초는 이전 값에서 새 값으로 섞는다. 파이썬에 없던 규칙(빈 시간, 시작 여유, 끝 미루기, 긴 대화 접기, 나와 상대 둘로 고정한 참가자)이 들어갔다.
 - **모델 판정의 입력 자리.** `say`가 `labelsJson`으로 문장별 표정·의도·세기·확신을 받는다. 판정이 없으면 단어 규칙이 고른다.
-- **아이폰에서 연기 모델로 판정하기.** 스튜디오가 메시지마다 쓰는 연기 모델(v5, 1.3 GB)을 아이폰에서 돌려, 메시지를 연기하기 전에 문장별 표정·의도·세기를 판정한다. 일은 셋으로 나뉜다. 엔진이 모델에게 물을 요청(`judgeRequest`)을 만들고 모델의 답을 판정으로 읽는다(`judgeRead`). Swift 패키지 `ActingModel`(`engine/apple/ActingModel`)이 llama.cpp로 모델을 돌린다. iOS 예제가 판정 줄 세우기와 정책(걸러진 메시지, 모델이 없을 때)을 맡는다. Android와 웹에서는 모델을 아직 돌리지 않는다(Kotlin 바인딩에는 엔진의 두 함수 `judgeRequest`·`judgeRead`가 있다).
+- **아이폰에서 연기 모델로 판정하기.** 스튜디오가 메시지마다 쓰는 연기 모델(v5, 1.3 GB)을 아이폰에서 돌려, 메시지를 연기하기 전에 문장별 표정·의도·세기를 판정한다. 일은 셋으로 나뉜다. 엔진이 모델에게 물을 요청(`judgeRequest`)을 만들고 모델의 답을 판정으로 읽는다(`judgeRead`). Swift 패키지 `ActingModel`(`engine/apple/ActingModel`)이 llama.cpp로 모델을 돌린다. iOS 예제가 판정 줄 세우기와 정책(걸러진 메시지, 모델이 없을 때)을 맡는다. Android와 웹에서는 모델을 돌리지 않는다. 만들지 않았고 만들지도 정하지 않았다(Kotlin 바인딩에는 엔진의 두 함수 `judgeRequest`·`judgeRead`가 있다).
 
 ## 만들기
 묶음과 기준 그림은 커밋하지 않고 생성한다. 무엇을 하든 `engine/scripts/fixtures.sh`를 먼저 돌린다.
@@ -26,7 +26,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글
 | 웹 | `engine/scripts/build-web.sh`, `engine/scripts/serve-web.sh` → http://127.0.0.1:8790 (묶음 `bundle`과 샘플 대화 `chat_samples.json`을 함께 내준다) |
 | 웹 맥과 같은 계획·그림 확인 | `node engine/web/test/parity.mjs` (`build-web.sh`가 만든 `pkg-node`와, `cd engine && cargo test`가 쓰는 `engine/fixtures/out/native/*`가 필요하다. 맥의 기준 파일은 커밋하지 않고 `cargo test`가 쓰므로 `cargo test`를 먼저 돌린다) |
 | 웹 예제 시험 | `node engine/web/test/example_smoke.mjs` (가짜 시계로 메시지·샘플·30초 재계획·autodemo를 돌린다) |
-| iOS | `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate` 후 Xcode로 실행 |
+| iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(`ActingModel` 패키지가 쓰는 `llama.xcframework`를 만든다. 없으면 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 `git lfs pull`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 골라 실행 |
 | iOS 시뮬레이터 빌드 | `xcodebuild -project AvatarExample.xcodeproj -scheme AvatarExample -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=17.5' build` (`engine/apple/Example`에서) |
 | Android | `engine/scripts/build-android.sh`, `cd engine/android && ./gradlew assembleDebug` (.aar는 아직 없고, .so와 바인딩이 예제 앱에 바로 들어간다. `build-android.sh`가 묶음과 `chat_samples.json`을 앱 assets로 복사한다) |
 
@@ -184,6 +184,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
         } catch is CancellationError {
             throw CancellationError()                   // 앱이 화면을 떠났다: 나중에 다시 판정한다
         } catch let error as ActingModelError {
+            if Task.isCancelled { throw CancellationError() }   // 화면을 떠나는 중의 실패는 취소로 본다(돌아오면 다시 판정)
             _ = error                                   // 그 밖의 생성 실패: 단어 규칙으로 연기한다
         }                                               // judgeRead가 던지면 이 함수 밖으로 나간다(연기하지 않는다)
     }
@@ -195,7 +196,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 }
 ```
 - `judgeRequest`가 `nil`이면(이모지만 있는 글처럼 문장이 없다) 모델에게 묻지 않고 단어 규칙으로 간다. 스튜디오와 같다.
-- `judgeRead`의 결과별로 앱이 할 일:
+- 판정 흐름의 단계별 결과와 앱이 할 일(`judgeRequest`, 생성, `judgeRead` 순서):
 
 | 결과 | 뜻 | 앱이 할 일 |
 |---|---|---|
@@ -346,7 +347,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | 앞 요청을 나중에 다시, 글 앞뒤에 공백을 붙여서 | 비트까지 같은 로그 확률 |
 | 취소 뒤, 오류 뒤, 최대 토큰에서 잘린 답 | 이어서 낸 답이 기록과 같음, 잘린 답은 정확히 그 수의 토큰이고 `finished`가 `false` |
 | 기록한 답마다 자기 예산으로 | 모두 `finished` |
-| 예산을 `2 × 최대 + 16`으로 키워서 | 같은 요청의 답과 로그 확률이 같고, 유해 표현 줄도 남음 |
+| 예산을 `2 × 최대 + 16`으로 키워서(요청 6개: 처음 3개와 유해 표현 3개) | 같은 요청의 답과 로그 확률이 같고, 유해 표현 줄도 남음 |
 | 문법이 허용하는 가장 긴 답 | 표정 줄 11토큰, 숨긴 감정 줄 7, 분류 줄 6, 한 문장 26, 여덟 문장 110(모델이 쓰는 조각으로 116, 끝 토큰까지 117). 시험이 이 숫자를 찍는다(맥 GPU와 시뮬레이터 CPU가 같다) |
 
 프레임워크의 llama.cpp 커밋이 기록한 서버와 같은 `5266f24`일 때의 결과다. 다른 커밋(이전 실험의 `36a7391`)은 같은 모델에서 토큰 확률이 최대 8.26e-3 달랐고(문장 확신은 5.69e-3), 어느 문장도 0.5의 반대쪽으로 가지 않았다.
@@ -375,7 +376,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | | 만들고 실행 | 직접 입력 없이 확인하는 스위치(autodemo) |
 |---|---|---|
 | 웹 | `engine/scripts/build-web.sh`, `engine/scripts/serve-web.sh`가 `bundle`과 `chat_samples.json`을 링크로 내준다(커밋하지 않는다) | 주소에 `?autodemo=1`: 첫 샘플의 글을 첫 메시지는 0초에, 이어서 2초 간격으로 보내고 마지막 메시지 35초 뒤 `autodemo done`. 콘솔 접두사 `[avatar]` |
-| iOS | `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate`. `project.yml`이 `chat_samples.json`을 앱 자원으로 넣는다 | 실행 인자 `-autodemo` (예: `xcrun simctl launch --console-pty booted dev.avatar.AvatarExample -autodemo`). Xcode 콘솔에 `plan … ms`, `frame ms … (two avatars)` |
+| iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(없으면 `ActingModel` 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 `git lfs pull`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 서명 팀을 골라 실행. `project.yml`이 `chat_samples.json`을 앱 자원으로 넣는다 | 실행 인자 `-autodemo` (예: `xcrun simctl launch --console-pty booted dev.avatar.AvatarExample -autodemo`). Xcode 콘솔에 `plan … ms`, `frame ms … (two avatars)` |
 | Android | `engine/scripts/build-android.sh`가 묶음과 `chat_samples.json`을 앱 assets로 복사한다. `cd engine/android && ./gradlew assembleDebug` | 인텐트 `--ez autodemo true` (예: `adb shell am start -n dev.avatar.example/.MainActivity --ez autodemo true`). `adb logcat -s avatar` |
 
 - 메시지마다 `plan … ms`, 1초마다 프레임 시간, 30초 재계획 줄이 로그에 찍힌다.
@@ -385,7 +386,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 ### iOS 예제의 모델 판정
 - 시작할 때 모델 파일이 앱 안에 있으면 백그라운드에서 읽는다(상태줄 「모델 읽는 중」). 읽는 동안과 모델이 없을 때는 단어 규칙으로 연기한다. 모델이 준비되면 「모델로 판정」 스위치를 켤 수 있다. 스위치 아래에는 「끄면 유해 표현을 거르지 않음」이라고 적혀 있다.
 - 메시지는 보내자마자 판정 줄에 서고(목록에 흐리게 보인다), 판정이 끝나면 연기한다. 걸러진 메시지는 「가려진 메시지」로 보이고, 답을 살펴볼 수 없었던 메시지(`judgeRead`가 던짐, 답이 끝나지 않음, 요청이 너무 길거나 NUL 문자가 있음)는 오류 표시와 함께 연기하지 않는다. 앞 대화는 메시지를 보낸 쪽 기준으로 만든다(상대로 보낸 메시지에서는 내 메시지가 「상대 쪽」이다). 스위치를 끄고 보낸 메시지는 같은 줄을 지나지만 모델 없이 규칙으로 간다. 스위치를 끈 뒤에도 켜고 보낸 메시지는 모델이 판정한다. 판정 요청이 거절되면(글이 길다 등) 입력창에 글을 남기고 엔진의 메시지를 보여 준다.
-- 상태줄은 `모델 · 판정 N ms · 계획 N ms · 그리기 N ms (두 명)` 또는 `규칙 · …`이다. 판정 시간 옆의 계획 시간에는 `say`가 들어 있다. 메시지마다 로그 한 줄이 찍힌다: `judge N ms (tokens N, model|rule) plan N ms (message N, at N s)`. 가려진 메시지는 `judge N ms (tokens N, blocked <분류>) not said`로 계획 부분 없이 찍히고, 모델 서버가 아닌 실행이 실패해 규칙으로 간 메시지는 `rule (model failed)`, 연기하지 않은 메시지는 `judge N ms (error unfinished|too long|invalid|Refused|Engine)`로 찍힌다. 바로 아래 줄에 `labels: …`가 찍히고 같은 내용이 말풍선 아래에 작게 보인다. 문장마다 `표정[/의도]/세기`, 확신이 있으면 소수 둘째 자리까지, `hold`, 숨긴 감정 `hidden <감정>@<문장 번호>`, 가려졌으면 `blocked <분류>`, 규칙이면 `rule`이다(예: `joy/0.7 1.00, joy/ask/0.4 0.93`). 글과 모델의 답 글은 싣지 않고 라벨 이름만 싣는다. 폰의 판정을 스튜디오와 견주는 방법이 이 줄이다. 같은 글을 같은 앞 대화로 스튜디오 채팅 탭에 넣고 라벨을 비교한다. 세기는 모델의 1~3 단계가 엔진을 거쳐 바뀐 값이다.
+- 상태줄은 `모델 · 판정 N ms · 계획 N ms · 그리기 N ms (두 명)` 또는 `규칙 · …`이다. 판정 시간 옆의 계획 시간에는 `say`가 들어 있다. 메시지마다 로그 한 줄이 찍힌다: `judge N ms (tokens N, model|rule) plan N ms (message N, at N s)`. 가려진 메시지는 `judge N ms (tokens N, blocked <분류>) not said`로 계획 부분 없이 찍히고, 기기에서 모델의 생성이 요청이 너무 길거나 잘못된 것이 아닌 다른 이유로 실패해 규칙으로 간 메시지는 `rule (model failed)`, 연기하지 않은 메시지는 `judge N ms (error unfinished|too long|invalid|Refused|Engine)`로 찍힌다. `labels: …` 줄은 연기한 메시지(단어 규칙으로 연기했으면 `rule`)와 가려진 메시지(`blocked <분류>`)의 판정 줄 바로 아래에 찍히고, 연기하지 않은 메시지(오류 줄)에는 없다. 같은 내용이 말풍선 아래에도 작게 보인다. 문장마다 `표정[/의도]/세기`, 확신이 있으면 소수 둘째 자리까지, `hold`, 숨긴 감정 `hidden <감정>@<문장 번호>`, 가려졌으면 `blocked <분류>`, 규칙이면 `rule`이다(예: `joy/0.7 1.00, joy/ask/0.4 0.93`). 글과 모델의 답 글은 싣지 않고 라벨 이름만 싣는다. 폰의 판정을 스튜디오와 견주는 방법이 이 줄이다. 같은 글을 같은 앞 대화로 스튜디오 채팅 탭에 넣고 라벨을 비교한다. 세기는 모델의 1~3 단계가 엔진을 거쳐 바뀐 값이다.
 - 샘플을 고르면 「모델로 판정」이 꺼져 있을 때는 지금처럼 한꺼번에 계획하고, 켜져 있으면 빈 대화를 열고 샘플의 메시지를 2초 간격으로 보내 모델로 판정한다.
 - 실행 인자: `-autodemo`는 첫 샘플의 메시지를 모델로 판정해 2초 간격으로 보내고, 이어서 모델이 가리는 것이 확실한 샘플 하나를 보내 가려지고 연기되지 않는지 로그(`autodemo: the harmful sample was blocked and not said`)로 보여 준 뒤 35초 기다려 `autodemo done`을 찍는다. `-autodemo-rules`는 스위치를 끈 같은 시연(유해 표현 샘플 없음)이다. 두 시연은 시작할 때 앞 대화를 만드는 함수를 자체 점검해 `context ok`를 찍는다. 시험용 인자 `-inject-unfinished`와 `-inject-too-long`은 시연에서 두 번째로 모델에게 묻는 메시지가 끝나지 않은 답, 너무 긴 요청으로 실패한 것처럼 만든다(시뮬레이터에서는 실제 메시지로 이 길에 닿을 수 없다). 시뮬레이터 실행 예: `xcrun simctl launch --console-pty booted dev.avatar.AvatarExample -autodemo`.
 - 모델을 읽다 실패했을 때(예: 실행 직후 앱을 떠남) 앱으로 돌아오면 한 번 다시 읽는다. 이 재시도는 실패를 만들 방법이 없어서 돌려 보지 못했다.
@@ -462,7 +463,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | 프레임워크를 빌드하는 시간 | 맥 | 세 조각에 약 2분 40초 | `build-llama-apple.sh` |
 | 판정의 기준 파일 | | `engine/fixtures/out/judge/` 약 2.5 MB, 기록 `engine/fixtures/judge_recorded.json` 112 KB | `fixtures.sh` 결과 |
 
-맥 CPU와 시뮬레이터가 느린 것은 llama.cpp의 xcframework 빌드가 CPU 계산을 일반 커널로 만들기 때문이고(같은 설정의 서버도 같은 속도다). 기기는 GPU를 쓰므로 이렇게 느리지 않을 것으로 기대하지만 폰에서 재 보지 않았다. 판정 시간이 시작 여유 1초를 넘으면 그만큼 말이 늦어진다. 시뮬레이터에서는 항상 그렇다.
+맥 CPU와 시뮬레이터가 느린 것은 llama.cpp의 xcframework 빌드가 CPU 계산을 일반 커널로 만들기 때문이다. 같은 설정으로 만든 서버도 같은 속도다. 기기는 GPU를 쓰므로 이렇게 느리지 않을 것으로 기대하지만 폰에서 재 보지 않았다. 판정 시간이 시작 여유 1초를 넘으면 그만큼 말이 늦어진다. 시뮬레이터에서는 항상 그렇다.
 
 이전 실험(폰에서 따로 한 측정): iPhone 14 Pro의 GPU에서 다른 llama.cpp 버전(`36a7391`)으로 같은 모델을 돌렸을 때 메시지당 약 0.8초였고, 그 21개 메시지의 답 글이 맥과 같았다. 확률은 비교하지 않았고, 이 저장소의 코드는 폰의 GPU 답을 스튜디오와 비교한 적이 없다.
 
@@ -540,10 +541,12 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
   - v4 형식에는 듣는 쪽 반응이 없어서 모델로 판정한 대화의 듣는 쪽은 단어 규칙의 반응만 쓴다.
   - 모델이 없거나 읽는 중이거나 실패했거나 스위치를 끄면 유해 표현을 거르지 않는다(스튜디오가 모델 없이 도는 것과 같다). 소유자가 정한 정책이고, 반대로 모델이 없을 때 모든 메시지를 가리게 바꿀 수 있다.
   - 답에 유해 표현 줄이 있으면 형식이 깨졌어도 가린다. 스튜디오의 파이썬보다 엄격하다. 모델이 그 줄을 이상하게 쓰면 무해한 메시지가 가려질 수 있다.
-  - 엔진은 모델에게 스튜디오보다 큰 토큰 예산을 주고, 끝나지 않은 답이 오면 그 메시지를 연기하지 않는다. 스튜디오의 파이썬은 `12 + 8 × 문장 수`토큰에서 답을 자르고, 잘린 답의 분류 줄이 중간에서 끊기면 유해한 메시지를 연기할 수 있다(토큰을 세서 찾은 구멍이고 실제 메시지로 재현하지는 못했다). 이 예산(`pipeline/chat_classify.py`), 처리하지 않은 `exp` 오버플로, 숫자로 읽을 수 없는 문자의 `int()` 오류는 스튜디오에서 모두 단어 규칙으로 끝난다. 파이썬을 고칠지는 소유자가 정한다.
+  - 엔진은 모델 실행기에 줄 큰 토큰 예산 `runTokens`를 요청에 담아 주고, 모델 패키지는 답이 예산에서 잘렸는지를 `Generated.finished`로 알려 준다. 끝나지 않은 답의 메시지를 연기하지 않는 것은 앱이 할 일이다. 예제는 그렇게 한다. `runTokens` 대신 `maxTokens`를 쓰거나 `finished`를 보지 않는 앱에는 스튜디오와 같은 구멍이 있다. 스튜디오의 파이썬은 `12 + 8 × 문장 수`토큰에서 답을 자르고, 잘린 답의 분류 줄이 중간에서 끊기면 유해한 메시지를 연기할 수 있다(토큰을 세서 찾은 구멍이고 실제 메시지로 재현하지는 못했다). 이 예산(`pipeline/chat_classify.py`), 처리하지 않은 `exp` 오버플로, 숫자로 읽을 수 없는 문자의 `int()` 오류는 스튜디오에서 모두 단어 규칙으로 끝난다. 파이썬을 고칠지는 소유자가 정한다.
   - 한 메시지는 문장 8개까지만 판정하고 그 뒤의 문장은 모델에게 묻지 않는다(파이썬과 같다).
   - 이모지 2,000개처럼 아주 긴 메시지는 모델의 컨텍스트에 들어가지 않아 연기되지 않는다. 그 메시지가 앞 대화의 마지막 3개에 있는 동안 다음 메시지들도 같은 이유로 연기되지 않는다.
   - 연기 모델이 폰에서 스튜디오와 같은 판정을 하는지는 이 저장소에서 확인하지 못했다. 맥 GPU의 비교만 있다.
+  - 예제의 빌드 후 스크립트는 모델 파일이 진짜인지를 파일 크기로 정하는데 심볼릭 링크를 따라가지 않는다. 모델 경로가 심볼릭 링크이면 Git LFS 포인터로 보고 모델 없이 앱을 만든다. 진짜 파일이나 하드 링크 복사본을 쓴다.
+  - 예제에서 말풍선 아래의 라벨은 지금 말하는 줄에 자기 라벨이 없으면(예: 스위치를 끈 채 재생하는 샘플 중에 직접 친 메시지가 판정되는 경우) 마지막으로 판정한 메시지의 것이어서 다른 메시지의 라벨일 수 있다.
   - 앱이 화면을 떠날 때 판정을 멈추고 돌아와 다시 판정하는 동작은 시뮬레이터에서 흐름만 보았다. GPU 일을 백그라운드에서 하면 오류가 나거나 앱이 종료될 수 있어서 멈추게 했지만 기기에서 확인하지 못했다. 코드 서명이 걸린 기기 빌드에 모델을 넣는 것도 확인하지 못했다(소유자가 아이폰에서 해 볼 일이다).
   - 판정이 느린 기기에서는 판정 시간 가운데 1초를 넘는 만큼 말이 늦어진다.
   - 기록한 답과 스크립트(`tools/record_judge.py`, `engine/fixtures/judge_recorded.json`)에는 유해 표현을 걸러 내는지 보는 시험용 글 세 개가 들어 있다. 이 저장소의 대화 데이터에 유해 표현 분류가 없어서 다른 저장소의 학습 데이터에서 옮겼다.
