@@ -7,11 +7,11 @@ import llama
 //
 // The studio starts the server with `llama-server -m <gguf> --reasoning off -c 4096 -np 1 -ngl 99` (studio.sh) and asks
 // `/v1/chat/completions` with `temperature: 0`, a `grammar`, `max_tokens` and `logprobs: true` (chat_classify.ask_v4).
-// What the server does with that was read in llama.cpp's sources (tools/server, common/sampling.cpp; the same at the
-// server's commit 5266f24 and at the framework's 36a7391) and is done here step by step: on the Mac, a server built from
-// the framework's commit and this package give the same log-probabilities to the last bit. (Two llama.cpp commits do
-// not: their arithmetic differs in a log-probability's third decimal.) The parts that belong to this model family
-// (Qwen, thinking switched off) are the named constants below.
+// What the server does with that was read in llama.cpp's sources (tools/server, common/sampling.cpp) and is done here
+// step by step. The framework is built from the commit of the studio's server (engine/scripts/build-llama-apple.sh pins
+// it: 5266f24), and on the Mac the server and this package then give the same log-probabilities to the last bit. (Two
+// llama.cpp commits do not: 36a7391, a month later, moves a log-probability in its third decimal, with the same steps.)
+// The parts that belong to this model family (Qwen, thinking switched off) are the named constants below.
 
 /// An answer of the model.
 public struct Generated: Sendable {
@@ -84,7 +84,8 @@ public actor ActingModel {
     /// Reads the model file. Blocking (a second or so; longer the first time after a restart): call it off the main thread.
     /// - Parameter gpu: `false` computes on the CPU only, as the iOS simulator always does. With the framework llama.cpp's
     ///   own script builds, that is some twenty times slower (seconds for a message on a Mac), and its arithmetic is
-    ///   another: the answers' text was the same in the tests, a probability differed by up to 0.06.
+    ///   another: of 21 answers a sentence's confidence differed by up to 0.07 (the texts were the same on the Mac; on
+    ///   the simulator one answer had other levels). It shows that an app works, not how a device will act a message.
     public init(path: URL, gpu: Bool = true) throws {
         guard FileManager.default.fileExists(atPath: path.path) else { throw ActingModelError.modelNotFound }
         _ = Self.backend

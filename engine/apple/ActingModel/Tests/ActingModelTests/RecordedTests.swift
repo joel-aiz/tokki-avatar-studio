@@ -8,7 +8,12 @@ import XCTest
 
 private struct Recorded: Decodable {
     struct Server: Decodable {
-        let build_info: String   // "b10809-5266f24da": llama.cpp's build number and commit
+        let version: String   // "version: 0.4.0 (build 10809, commit 5266f24da) | built with …"
+        /// The llama.cpp commit of the server that recorded the answers (the start of its hash), or "" when not stated.
+        var commit: String {
+            guard let mark = version.range(of: "commit ") else { return "" }
+            return String(version[mark.upperBound...].prefix { $0.isHexDigit })
+        }
     }
     struct Request: Decodable {
         let system: String
@@ -126,16 +131,23 @@ private func withoutStderr<T>(_ work: () async throws -> T) async rethrows -> T 
 final class RecordedTests: XCTestCase {
     /// All sixty: the text, the token list entry for entry (the end token's empty piece included) and each sentence's
     /// confidence within 0.02 of the server's and on the same side of 0.5 (below it a sentence is acted mildly).
-    /// When the framework is built from the llama.cpp commit of the server that recorded them, each token's
-    /// log-probability is the server's too (measured: to the last bit on the Mac that recorded; held to 1e-3 here). From
-    /// another commit the arithmetic inside llama.cpp differs, and the differences are printed.
+    /// The framework is built from the llama.cpp commit of the server that recorded them (engine/scripts/
+    /// build-llama-apple.sh pins it; the record's `server.version` and the file beside the framework say which), and then
+    /// each token's log-probability is the server's too (measured: to the last bit on the Mac that recorded; held to 1e-3
+    /// here). When the two commits are not the same the arithmetic inside llama.cpp differs in the third decimal: the test
+    /// says so and holds only the sentences' bar.
     func testTheAnswersAreTheServers() async throws {
         let file = try modelFile()
         let reference = try recorded()
         let cases = reference.cases
         XCTAssertEqual(cases.count, 60)
-        let serverCommit = String(reference.server.build_info.split(separator: "-").last ?? "")
-        let sameLlama = !serverCommit.isEmpty && frameworkCommit().hasPrefix(serverCommit)
+        let serverCommit = reference.server.commit
+        let sameLlama = serverCommit.count >= 7 && frameworkCommit().hasPrefix(serverCommit)
+        if !sameLlama {
+            print("ActingModel: NOT THE STUDIO'S llama.cpp: the framework is built from '\(frameworkCommit().prefix(9))', the answers "
+                  + "were recorded by '\(serverCommit)'. The tokens' log-probabilities are NOT checked (only each sentence's "
+                  + "confidence, within 0.02). Make them the same: engine/scripts/build-llama-apple.sh, tools/record_judge.py.")
+        }
         var model: ActingModel!
         let load = try seconds { model = try ActingModel(path: file) }
 
@@ -183,7 +195,7 @@ final class RecordedTests: XCTestCase {
                      load, times.reduce(0, +) / Double(max(1, times.count)), times.max() ?? 0))
         print(String(format: "ActingModel: largest log-probability difference %.2e (%@), largest confidence difference %.2e (%@)",
                      tokenDiff.value, tokenDiff.at, confidenceDiff.value, confidenceDiff.at)
-              + (sameLlama ? "" : "; llama.cpp \(frameworkCommit().prefix(7)) here, \(serverCommit) at the server"))
+              + (sameLlama ? "; llama.cpp \(serverCommit) here and at the server" : "; NOT the server's llama.cpp"))
         print("ActingModel: confidences within 0.05 of 0.5 (server/here): " + nearHalf.joined(separator: ", "))
     }
 
