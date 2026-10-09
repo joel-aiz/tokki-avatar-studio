@@ -249,6 +249,11 @@ fn a_judged_message_is_said_and_played() {
     let request = judge_request(bundle.clone(), text.clone(), vec![SaidBefore { mine: false, text: "안녕, 뭐해?".into() }]).unwrap().expect("a sentence to judge");
     assert!(!request.system.is_empty() && request.user.contains("안녕, 뭐해?") && request.user.contains("1: ") && !request.grammar.is_empty());
     assert!(request.max_tokens > 0 && request.count >= 1);
+    // the budget for the runner is the core's: twice the studio's and a little more
+    let core = avatar_engine::Bundle::from_files(&files()).unwrap();
+    let core_request = avatar_engine::judge::request(&core.shared.rules, &text, &[(false, "안녕, 뭐해?".to_string())]).unwrap().unwrap();
+    assert_eq!((request.max_tokens, request.run_tokens), (core_request.max_tokens, core_request.run_tokens));
+    assert_eq!(request.run_tokens, 2 * request.max_tokens + 16);
 
     let judged = judge_read(bundle.clone(), text.clone(), case["answer"].as_str().unwrap().into(), tokens_of(&case)).unwrap();
     assert!(!judged.blocked && judged.category == "none" && judged.severity == 0);

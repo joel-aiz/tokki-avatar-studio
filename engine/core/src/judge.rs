@@ -34,8 +34,13 @@ pub struct JudgeRequest {
     pub user: String,
     /// the GBNF grammar the answer is made to follow
     pub grammar: String,
-    /// the most tokens the answer may have
+    /// the most tokens the answer may have, as the studio sends it (Python's `12 + 8 * count`); it can cut an answer
+    /// before its last line (the category line), so a model runner is given `run_tokens` instead
     pub max_tokens: u32,
+    /// the budget a model runner is given: `2 * max_tokens + 16`. The grammar ends an answer by itself, so the larger
+    /// budget changes nothing for an answer that ends within the studio's budget, and lets the longest answer the
+    /// grammar allows (a beat line takes up to 11 tokens, so about 12 a sentence, plus the end token) end whole.
+    pub run_tokens: u32,
     /// the sentences asked about (the answer has that many beat lines)
     pub count: u32,
 }
@@ -125,12 +130,14 @@ pub fn request(rules: &Rules, text: &str, context: &[(bool, String)]) -> Result<
         return Ok(None);
     }
     let count = sentences.len().min(rules.max_beats);
+    // (the counts are small: MAX_BEATS is at most 9)
+    let max_tokens = 12 + 8 * count as u32;
     Ok(Some(JudgeRequest {
         system: rules.prompt_v4.clone(),
         user: v2_content(rules, &sentences[..count], context),
         grammar: v4_grammar(rules, count),
-        // (the counts are small: MAX_BEATS is at most 9)
-        max_tokens: 12 + 8 * count as u32,
+        max_tokens,
+        run_tokens: 2 * max_tokens + 16,
         count: count as u32,
     }))
 }

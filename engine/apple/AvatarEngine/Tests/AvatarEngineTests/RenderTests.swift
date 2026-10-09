@@ -221,6 +221,8 @@ final class RenderTests: XCTestCase {
         XCTAssertFalse(request.grammar.isEmpty)
         XCTAssertTrue(request.user.contains("안녕, 뭐해?"))
         XCTAssertGreaterThan(request.maxTokens, 0)
+        XCTAssertEqual(request.runTokens, 2 * request.maxTokens + 16)
+        XCTAssertGreaterThanOrEqual(request.runTokens, 12 * request.count + 16)
         XCTAssertGreaterThanOrEqual(request.count, 1)
 
         let judged = try judgeRead(bundle: bundle, text: text, answer: normal["answer"] as! String, tokens: tokens(normal))

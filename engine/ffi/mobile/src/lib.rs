@@ -160,13 +160,16 @@ pub struct SaidBefore {
 }
 
 /// What to ask the acting model of a message: send `system` and `user` to the model with `grammar` (GBNF) and at most
-/// `maxTokens` tokens; the answer has `count` lines of beats.
+/// `runTokens` tokens; the answer has `count` lines of beats. `maxTokens` is the studio's own budget, kept as it sends
+/// it: it can cut an answer before its last (category) line. The grammar ends an answer by itself, so a runner is given
+/// the larger `runTokens`, and an answer that ends within `maxTokens` is the same either way.
 #[derive(uniffi::Record)]
 pub struct JudgeRequest {
     pub system: String,
     pub user: String,
     pub grammar: String,
     pub max_tokens: u32,
+    pub run_tokens: u32,
     pub count: u32,
 }
 
@@ -196,7 +199,7 @@ pub fn judge_request(bundle: Arc<AvatarBundle>, text: String, context: Vec<SaidB
     let cut = context.len().saturating_sub(CONTEXT_CUT);
     let context: Vec<(bool, String)> = context.into_iter().skip(cut).map(|m| (m.mine, m.text)).collect();
     let request = avatar_engine::judge::request(&bundle.inner.shared.rules, &text, &context)?;
-    Ok(request.map(|r| JudgeRequest { system: r.system, user: r.user, grammar: r.grammar, max_tokens: r.max_tokens, count: r.count }))
+    Ok(request.map(|r| JudgeRequest { system: r.system, user: r.user, grammar: r.grammar, max_tokens: r.max_tokens, run_tokens: r.run_tokens, count: r.count }))
 }
 
 /// The labels of the model's `answer` to the question `judgeRequest` made of `text`, with the tokens' log

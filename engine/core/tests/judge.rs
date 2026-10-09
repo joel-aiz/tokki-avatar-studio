@@ -52,6 +52,21 @@ fn a_request_is_what_the_classifier_sends_the_server() {
     println!("judge/requests.json: {} requests compared ({asked} asked, {none} without a sentence, {with_context} with context, {capped} cut at {} sentences)", cases.len(), shared.rules.max_beats);
 }
 
+/// The budget a runner is given holds the longest answer the grammar allows (the reviewer's count with this model's
+/// vocabulary: a beat line up to 11 tokens, so 12 per sentence, plus the hidden and category lines and the end token).
+#[test]
+fn the_budget_for_a_runner_holds_the_longest_answer_of_every_sentence_count() {
+    let shared = common::shared();
+    for count in 1..=shared.rules.max_beats {
+        let text = (1..=count).map(|k| format!("문장 {k}번이야.")).collect::<Vec<_>>().join(" ");
+        let request = judge::request(&shared.rules, &text, &[]).unwrap().unwrap();
+        assert_eq!(request.count as usize, count, "{text}");
+        assert_eq!(request.max_tokens, 12 + 8 * count as u32, "Python's budget stays as it is");
+        assert_eq!(request.run_tokens, 2 * request.max_tokens + 16);
+        assert!(request.run_tokens as usize >= 12 * count + 16 && request.run_tokens > request.max_tokens, "{count} sentences: {}", request.run_tokens);
+    }
+}
+
 #[test]
 fn a_request_that_cannot_be_made_is_an_error_without_the_text() {
     let shared = common::shared();
