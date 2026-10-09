@@ -23,7 +23,7 @@
    "<free port>"
   ]
  },
- "note": "cases with source 'spike' or 'sample+spike' are the 21 of the phone experiment; the phone's answers to them equal this server's",
+ "note": "cases with source 'spike' or 'sample+spike' are the 21 messages of an earlier phone experiment; that experiment found the phone's answer texts equal to the Mac's for them, this script does not check it, and the probabilities were not compared then. Every token list ends with an empty piece, the end token, with its log-probability.",
  "cases": [
   {
    "id": "greeting-0",

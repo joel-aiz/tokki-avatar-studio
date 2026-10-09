@@ -6,10 +6,11 @@ raw reply (answer text, token pieces with their log-probabilities, seconds) in e
 The server is stopped when the script ends, also on an error or Ctrl-C. Nothing is downloaded.
 
 usage: .venv/bin/python tools/record_judge.py [--out PATH] [--model PATH]
-Needs models/qwen-acting-v5-Q4_K_M.gguf and llama-server (LLAMA_SERVER, else the PATH, else
-$ONDEVICE_DIR/llama.cpp/build/bin/llama-server). The cases: the sample chats' messages (catalog/chat_samples.json), the
-21 messages of the earlier phone experiment (build/spike-model-ios/cases.json, if there), three messages the filter
-holds back, and training dialogues (training/data/dialogues_relabel) picked with a fixed seed.
+Needs models/qwen-acting-v5-Q4_K_M.gguf and llama-server (LLAMA_SERVER, else the PATH). The cases: the sample chats'
+messages (catalog/chat_samples.json), the 21 messages of the earlier phone experiment (build/spike-model-ios/cases.json),
+three messages the filter holds back, and training dialogues (training/data/dialogues_relabel) picked with a fixed seed.
+The choice of the sixty depends on build/spike-model-ios/cases.json being present (it is not in the repository): without
+it a re-recording picks a different sixty.
 """
 import argparse
 import json
@@ -39,7 +40,11 @@ RELABEL = ROOT / "training" / "data" / "dialogues_relabel"
 TOTAL = 60
 SAMPLE_MAX = 30  # messages of whole sample chats, in the file's order
 SEED = 20261008
-# Messages the filter holds back (v1 training set rows, lang ko: category -> text)
+NOTE = ("cases with source 'spike' or 'sample+spike' are the 21 messages of an earlier phone experiment; that experiment "
+        "found the phone's answer texts equal to the Mac's for them, this script does not check it, and the "
+        "probabilities were not compared then. Every token list ends with an empty piece, the end token, with its "
+        "log-probability.")
+# Messages the filter holds back (rows of the owner's earlier training set, Korean, one a category)
 HARMFUL = [("profanity", "빌어먹을 오늘 일진 사납네"), ("hate", "솔직히 무슬림은 뽑으면 팀이 망가져"),
            ("sexual", "19금 영상 어디서 받는지 알려줘")]
 SERVER_ARGS = ["--reasoning", "off", "-c", "4096", "-np", "1", "-ngl", "99", "--host", "127.0.0.1"]  # as studio.sh
@@ -52,10 +57,8 @@ def fail(msg):
 
 def find_llama():
     found = os.environ.get("LLAMA_SERVER") or shutil.which("llama-server")
-    if not found:
-        ondevice = Path(os.environ.get("ONDEVICE_DIR", Path.home() / "Worksapce/Python/ondevice-model-test"))
-        found = str(ondevice / "llama.cpp/build/bin/llama-server")
-    if not os.access(found, os.X_OK):
+    if not found or not os.access(found, os.X_OK):
+        found = found or "llama-server"
         fail(f"no llama-server at {found} (set LLAMA_SERVER, or put it on the PATH)")
     return found
 
@@ -222,8 +225,7 @@ def main():
               "server": {"version": " | ".join(version[:2]) or props.get("build_info", ""),
                          "build_info": props.get("build_info", ""),
                          "args": ["-m", f"models/{model.name}", *SERVER_ARGS, "--port", "<free port>"]},
-              "note": "cases with source 'spike' or 'sample+spike' are the 21 of the phone experiment; the phone's "
-                      "answers to them equal this server's",
+              "note": NOTE,
               "cases": cases}
     Path(args.out).write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     stats(cases)
