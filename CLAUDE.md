@@ -150,8 +150,9 @@
 
 ## 실시간 엔진 (`engine/`)
 
-Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 그리고 대사에서 연기 계획을 만드는 규칙(`acting.perform`의 채팅 경로)을 옮긴
-것이다. 파이썬을 고치면 엔진과 어긋날 수 있다. 엔진을 고치기 전에 `engine/README.md`를 읽는다. 자주 틀릴 규칙:
+Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 대사에서 연기 계획을 만드는 규칙(`acting.perform`의 채팅 경로), 연기 모델에 보낼
+요청과 답 읽기(`chat_classify.py`의 v4 경로)를 옮긴 것이다. 파이썬을 고치면 엔진과 어긋날 수 있다. 엔진을 고치기 전에
+`engine/README.md`를 읽는다. 자주 틀릴 규칙:
 
 - `pipeline/face_channels.py`, `acting.py`, `chat_classify.py`, `expressions.py`, 몸짓·기호·효과 모션(`motions.py`),
   `motion_types.py`, `joint_rules.py`, `catalog/recipes.json`, `catalog/chat_samples.json`을 고치면
@@ -166,5 +167,10 @@ Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 그리고 대사에�
   함수도 같이 고친다.
 - 메시지를 이어 붙이는 규칙(`engine/core/src/chat.rs`, `actor/live.rs`)은 파이썬에 없고 엔진에만 있다. 고치면
   `engine/README.md`의 규칙 표도 고친다.
+- 아이폰의 모델 실행(`engine/apple/ActingModel`)은 스튜디오의 llama-server와 같은 답을 내도록 그 서버와 같은 llama.cpp
+  커밋에 고정돼 있다. 연기 모델 파일이나 스튜디오의 llama-server 버전이 바뀌면 `tools/record_judge.py`로 답을 다시 기록하고
+  `engine/scripts/build-llama-apple.sh`의 커밋을 서버 버전에 맞춘 뒤 `cd engine/apple/ActingModel && swift test`를 돌린다.
+- 유해 표현으로 걸러진 메시지는 엔진이 스튜디오보다 엄격하게 가린다(답이 깨졌어도 분류 줄이 있으면 가림, 답이 토큰 한도에
+  잘리면 연기하지 않음). 이 차이는 일부러 둔 것이다. 판정 쪽을 고칠 때 느슨한 쪽으로 맞추지 않는다.
 - 엔진에서 보기에 괜찮은 작은 차이는 파이썬을 고치지 않고 `engine/README.md`의 「알려진 한계」에 적는다(든 아이템: 엔진은
   평소에 보이고 손 몸짓 동안만 숨긴다).
