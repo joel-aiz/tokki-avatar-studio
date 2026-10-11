@@ -294,11 +294,11 @@ impl AvatarEngine {
     pub fn set_leg(&self, side: Side, thigh: f32, shin: f32) { self.engine().set_leg(side.into(), thigh, shin) }
     pub fn snap(&self) { self.engine().snap() }
     pub fn tick(&self, dt: f32) { self.engine().tick(dt) }
-    /// The shown pose drawn: width x height RGBA (opaque). Copied out of the engine's buffer (UniFFI hands bytes over
+    /// The shown pose drawn: width x height RGBA (opaque unless set_transparent). Copied out of the engine's buffer (UniFFI hands bytes over
     /// by copy).
     pub fn render(&self, width: u32, height: u32) -> Vec<u8> { self.engine().render(width, height).to_vec() }
     /// The shown pose drawn straight into the app's own memory (no copy, nothing allocated): `length` bytes at
-    /// `address`, which must be width x height x 4, RGBA, opaque. False, the memory untouched, when the address is
+    /// `address`, which must be width x height x 4, RGBA, opaque unless set_transparent. False, the memory untouched, when the address is
     /// null, the length does not fit the size, or the size is 0 or over the limit.
     ///
     /// The app answers for the memory: `length` writable bytes at `address`, alive and used by nothing else until
@@ -327,4 +327,7 @@ impl AvatarEngine {
     pub fn stop(&self) { self.engine().stop() }
     pub fn playing(&self) -> bool { self.engine().playing() }
     pub fn missing(&self) -> Vec<String> { self.engine().missing().to_vec() }
+
+    /// Leaves the background clear instead of filling it (the frame is then premultiplied RGBA).
+    pub fn set_transparent(&self, on: bool) { self.engine().set_transparent(on) }
 }

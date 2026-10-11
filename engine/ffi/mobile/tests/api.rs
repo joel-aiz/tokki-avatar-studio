@@ -40,6 +40,18 @@ fn the_mobile_api_draws_a_pose() {
     assert_eq!(buf, copied);
 }
 
+#[test]
+fn the_mobile_api_draws_over_a_clear_background() {
+    let bundle = AvatarBundle::new(files()).unwrap();
+    let sel: HashMap<String, String> = [("faceexpression", "faceexpression001-01"), ("hair", "hair001"), ("top", "top003"), ("bottom", "bottom001")]
+        .into_iter().map(|(a, b)| (a.into(), b.into())).collect();
+    let engine = AvatarEngine::new(bundle, sel).unwrap();
+    engine.set_transparent(true);
+    let frame = engine.render(100, 140);
+    assert_eq!(&frame[0..4], &[0, 0, 0, 0]);
+    assert!(frame.chunks_exact(4).any(|p| p[3] == 255));
+}
+
 fn plan(name: &str) -> Vec<u8> {
     std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/out/performances").join(name)).expect("run engine/scripts/fixtures.sh")
 }

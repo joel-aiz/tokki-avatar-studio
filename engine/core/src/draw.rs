@@ -40,10 +40,15 @@ mod tests {
     }
 }
 
-/// The scene in the pose of the controls, onto the pixmap: its background, then the layers back to front.
-pub fn render(scene: &Scene, c: &Controls, pixmap: &mut PixmapMut) {
-    let bg = scene.background.unwrap_or([1.0, 1.0, 1.0]);
-    pixmap.fill(color(bg, 1.0));
+/// The scene in the pose of the controls, onto the pixmap: its background (or nothing, when `transparent`), then the
+/// layers back to front. A transparent frame is premultiplied RGBA.
+pub fn render(scene: &Scene, c: &Controls, pixmap: &mut PixmapMut, transparent: bool) {
+    if transparent {
+        pixmap.fill(Color::TRANSPARENT);
+    } else {
+        let bg = scene.background.unwrap_or([1.0, 1.0, 1.0]);
+        pixmap.fill(color(bg, 1.0));
+    }
     let (width, height) = (pixmap.width() as f32, pixmap.height() as f32);
     let [cw, ch] = scene.canvas;
     let k = (width / cw).min(height / ch);

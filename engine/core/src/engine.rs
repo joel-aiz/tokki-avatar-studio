@@ -19,6 +19,8 @@ pub struct AvatarEngine {
     /// seconds the shown pose takes to catch up with the target (the prototype's follow)
     pub follow: f32,
     pub(crate) pixmap: Option<tiny_skia::Pixmap>,
+    /// the background is left clear (an app draws the avatar over its own screen)
+    transparent: bool,
     playing: Option<Playing>,
 }
 
@@ -85,7 +87,7 @@ const MAX_PIXELS: u64 = 4096 * 4096;
 impl AvatarEngine {
     pub fn new(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Result<AvatarEngine, EngineError> {
         Ok(AvatarEngine { shared: Arc::clone(&bundle.shared), scene: assemble(bundle, selection), target: Pose::default(),
-                          pose: Pose::default(), follow: 0.06, pixmap: None, playing: None })
+                          pose: Pose::default(), follow: 0.06, pixmap: None, transparent: false, playing: None })
     }
 
     /// The bundle's shared data this engine reads (the Arc of the bundle it was made from).
@@ -93,6 +95,11 @@ impl AvatarEngine {
 
     /// The items of the selection the bundle lacks (drawn without them).
     pub fn missing(&self) -> &[String] { &self.scene.missing }
+
+    /// Leaves the background clear (alpha 0) instead of filling it with the background color: for an app that draws
+    /// the avatar over its own screen. The frame is then premultiplied RGBA (a half-covered pixel holds its color
+    /// times its alpha).
+    pub fn set_transparent(&mut self, on: bool) { self.transparent = on }
 
     pub fn set_channel(&mut self, name: &str, value: f32) -> Result<(), EngineError> {
         if name.starts_with("expr:") || !self.shared.face.channels.iter().any(|c| c.name == name) {
@@ -200,8 +207,8 @@ impl AvatarEngine {
     /// The last frame drawn (empty before any, and after a render that drew nothing).
     pub fn frame(&self) -> &[u8] { self.pixmap.as_ref().map_or(&[], |p| p.data()) }
 
-    /// The shown pose drawn into a width x height RGBA buffer (kept and reused; opaque, so premultiplied or not is
-    /// the same). Empty for a size of 0.
+    /// The shown pose drawn into a width x height RGBA buffer (kept and reused; opaque unless `set_transparent`, so
+    /// premultiplied or not is the same when opaque). Empty for a size of 0.
     pub fn render(&mut self, width: u32, height: u32) -> &[u8] {
         // Over MAX_PIXELS (64 MB of RGBA; the mobile copies multiply it) nothing is drawn: an oversized canvas must not exhaust memory.
         if width == 0 || height == 0 || (width as u64) * (height as u64) > MAX_PIXELS {
@@ -214,11 +221,11 @@ impl AvatarEngine {
         let c = self.controls();
         // None only for a size tiny-skia refuses (an allocation failure aborts, which MAX_PIXELS keeps far away).
         let Some(pixmap) = self.pixmap.as_mut() else { return &[] };
-        crate::draw::render(&self.scene, &c, &mut pixmap.as_mut());
+        crate::draw::render(&self.scene, &c, &mut pixmap.as_mut(), self.transparent);
         pixmap.data()
     }
 
-    /// The shown pose drawn straight into the caller's buffer: width x height RGBA, opaque, as `render` gives. No copy,
+    /// The shown pose drawn straight into the caller's buffer: width x height RGBA, opaque unless `set_transparent`, as `render` gives. No copy,
     /// and the engine keeps no frame of its own. False, the buffer untouched, when its length is not width x height
     /// x 4 or the size is 0 or over the limit.
     pub fn render_into(&self, buf: &mut [u8], width: u32, height: u32) -> bool {
@@ -227,7 +234,7 @@ impl AvatarEngine {
             return false;
         }
         let Some(mut pixmap) = tiny_skia::PixmapMut::from_bytes(buf, width, height) else { return false };
-        crate::draw::render(&self.scene, &self.controls(), &mut pixmap);
+        crate::draw::render(&self.scene, &self.controls(), &mut pixmap, self.transparent);
         true
     }
 }

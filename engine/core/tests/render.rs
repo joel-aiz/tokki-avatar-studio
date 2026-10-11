@@ -81,3 +81,29 @@ fn a_buffer_of_the_wrong_size_is_left_as_it_was() {
         assert!(buf.iter().all(|&b| b == 7), "{len} {w}x{h}");
     }
 }
+
+#[test]
+fn a_transparent_frame_is_clear_around_the_avatar_and_the_same_inside() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let mut engine = AvatarEngine::new(&bundle, &selection(&common::combo("basic"))).unwrap();
+    let opaque = engine.render(200, 280).to_vec();
+    engine.set_transparent(true);
+    let clear = engine.render(200, 280).to_vec();
+    assert_eq!(&clear[0..4], &[0, 0, 0, 0]); // a corner: nothing is drawn there
+    let (mut inside, mut outside) = (0, 0);
+    for (o, c) in opaque.chunks_exact(4).zip(clear.chunks_exact(4)) {
+        match c[3] {
+            // premultiplied: a clear pixel is all zero
+            0 => { outside += 1; assert_eq!(&c[0..3], &[0, 0, 0]) }
+            // fully covered: the opaque frame's pixel (a rounding step apart at most)
+            255 => { inside += 1; assert!(o.iter().zip(c).all(|(a, b)| a.abs_diff(*b) <= 1), "{o:?} {c:?}") }
+            _ => {} // an edge: the color times its coverage
+        }
+    }
+    assert!(inside > 2000 && outside > 2000, "inside {inside}, outside {outside}");
+    let mut buf = vec![9u8; 200 * 280 * 4];
+    assert!(engine.render_into(&mut buf, 200, 280));
+    assert_eq!(buf, clear);
+    engine.set_transparent(false);
+    assert_eq!(engine.render(200, 280), &opaque[..]);
+}

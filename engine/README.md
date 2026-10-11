@@ -506,6 +506,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 매 프레임 그릴 때는 `renderInto(address, length, width, height)`를 쓴다. 앱이 한 번 잡아 둔 메모리에 엔진이 바로 그린다. 복사가 없고 프레임마다 새로 잡는 메모리도 없다.
 
 - `address`는 버퍼의 주소, `length`는 바이트 수로 `width × height × 4`와 같아야 한다. RGBA, 불투명.
+- `setTransparent(on: true)`(Kotlin `setTransparent(true)`)를 부르면 배경을 채우지 않는다. 앱이 자기 화면 위에 아바타를 올릴 때 쓴다. 이때 버퍼는 premultiplied RGBA 다(반쯤 덮인 픽셀은 색 × 알파). iOS 는 `CGImageAlphaInfo.premultipliedLast` 로 읽는다. 웹(wasm)에는 내보내지 않았다.
 - 주소가 0이거나, 길이가 크기와 맞지 않거나, 크기가 0 또는 한계를 넘으면 `false`를 돌려주고 메모리를 건드리지 않는다.
 - **메모리는 앱이 책임진다.** `length` 바이트를 쓸 수 있어야 하고, 호출이 끝날 때까지 살아 있어야 하며, 그동안 다른 곳에서 쓰면 안 된다. 엔진은 이를 확인할 수 없다. 주소가 틀리면 앱의 메모리가 깨진다.
 - iOS 예제: `UnsafeMutableRawPointer`로 한 번 잡고, 그 메모리 위의 `CGContext`에서 `makeImage()`로 화면에 올린다.
