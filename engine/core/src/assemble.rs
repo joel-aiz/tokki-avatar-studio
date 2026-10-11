@@ -141,6 +141,8 @@ pub fn assemble(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Scene 
             stack.push((l.band, n, index, l.clone()));
         }
     }
+    // what the selection names and the catalog does not know (a newer catalog on the app's side): the app is told
+    missing.extend(cat.unknown(selection));
     stack.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
     let colors = cat.colors(selection);
     let layers = stack.into_iter().map(|(_, _, item_index, mut spec)| {

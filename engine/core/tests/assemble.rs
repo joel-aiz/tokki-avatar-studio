@@ -43,11 +43,46 @@ fn the_palette_paints_the_paths_as_the_python_assembly() {
 fn an_item_not_in_the_bundle_is_missing_and_the_rest_assembled() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
     let mut sel = selection(&common::combo("basic"));
+    // an id the catalog does not have is not worn, and the app is told
     sel.insert("headwear".into(), "headwear999".into());
     let scene = assemble(&bundle, &sel);
     assert!(!scene.layers.is_empty());
-    // an id the catalog does not have is not worn at all (Catalog.selected_items); one it has but the bundle not:
+    assert_eq!(scene.missing, vec!["headwear/headwear999".to_string()]);
+    // one the catalog has but the bundle not:
     sel.insert("headwear".into(), "headwear001".into());
     let scene = assemble(&bundle, &sel);
     assert_eq!(scene.missing, vec!["headwear/headwear001".to_string()]);
+}
+
+#[test]
+fn an_empty_id_leaves_the_slot_bare_and_a_slot_left_out_wears_its_default() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let base = selection(&common::combo("basic"));
+    let worn = assemble(&bundle, &base);
+    // left out: the catalog's default (hair001, the same as the combination's)
+    let mut left_out = base.clone();
+    left_out.remove("hair");
+    assert_eq!(assemble(&bundle, &left_out).order_names(), worn.order_names());
+    // an empty id: no hair at all, and nothing is missing
+    let mut bare = base.clone();
+    bare.insert("hair".into(), String::new());
+    let scene = assemble(&bundle, &bare);
+    assert!(scene.missing.is_empty(), "{:?}", scene.missing);
+    assert!(scene.layers.len() < worn.layers.len(), "the hair is still worn");
+}
+
+#[test]
+fn an_id_or_a_slot_the_catalog_does_not_know_is_missing() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let base = selection(&common::combo("basic"));
+    let mut sel = base.clone();
+    sel.insert("headwear".into(), "headwear999".into());
+    assert_eq!(assemble(&bundle, &sel).missing, vec!["headwear/headwear999".to_string()]);
+    let mut sel = base.clone();
+    sel.insert("nosuchslot".into(), "thing".into());
+    assert_eq!(assemble(&bundle, &sel).missing, vec!["nosuchslot/thing".to_string()]);
+    // a palette's color too
+    let mut sel = base.clone();
+    sel.insert("hair_palette".into(), "hair_color_999".into());
+    assert_eq!(assemble(&bundle, &sel).missing, vec!["hair_palette/hair_color_999".to_string()]);
 }

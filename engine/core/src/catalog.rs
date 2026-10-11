@@ -143,6 +143,16 @@ impl<'a> Catalog<'a> {
         out
     }
 
+    /// The selected ids the catalog does not know, as "slot/id": an item it has no such id of, or a slot it does not
+    /// have. An empty id is a slot left bare on purpose (no default either), not an unknown item. (The emoji slot is
+    /// not the avatar's: `selected_items` leaves it out too.)
+    pub fn unknown(&self, selection: &BTreeMap<String, String>) -> Vec<String> {
+        selection.iter()
+            .filter(|(slot, id)| !id.is_empty() && slot.as_str() != "emoji" && self.item(slot, id).is_none())
+            .map(|(slot, id)| format!("{slot}/{id}"))
+            .collect()
+    }
+
     /// The layers a selection shows (visibility and the MUTEX_TAG rules; order does not matter here).
     pub fn layers(&self, selection: &BTreeMap<String, String>) -> Vec<ShownLayer> {
         let tags = self.active_tags(selection);
