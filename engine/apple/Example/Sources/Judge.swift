@@ -117,11 +117,11 @@ func labelsSummary(_ labelsJson: String?) -> String {
 let modelResourceName = "qwen-acting-v5-Q4_K_M"
 
 /// Loads the model; blocking, so call it off the main thread. The simulator has no GPU for the model: there it computes on
-/// the CPU, which takes 5 to 8 s a message and gives numbers that differ slightly from the studio's. The simulator only
+/// the CPU, which takes about half a second a message and gives numbers that differ slightly from the studio's. The simulator only
 /// proves the flow; how strongly a sentence is acted is for a device to show.
 func loadActingModel(_ url: URL) throws -> (model: ActingModel, onGPU: Bool) {
     #if targetEnvironment(simulator)
-    print("model on cpu (simulator): slow, not the studio's numbers")
+    print("model on cpu (simulator): not the studio's numbers")
     return (try ActingModel(path: url, gpu: false), false)
     #else
     return (try ActingModel(path: url, gpu: true), true)

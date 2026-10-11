@@ -19,7 +19,8 @@ SRC=build/llama.cpp
 
 [ $# -eq 0 ] || { echo "usage: $0" >&2; exit 2; }
 
-if [ -f "$OUT/Info.plist" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$STUDIO_LLAMA_COMMIT" ]; then
+# (a framework whose simulator slice is still arm64 + x86_64, as this script made it before, is made again: see below)
+if [ -f "$OUT/Info.plist" ] && [ -d "$OUT/ios-arm64-simulator" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$STUDIO_LLAMA_COMMIT" ]; then
   echo "llama: $OUT is already there (llama.cpp ${STUDIO_LLAMA_COMMIT:0:7}); delete it to make it again"
   exit 0
 fi
@@ -42,7 +43,25 @@ if ! llama_git cat-file -e "$STUDIO_LLAMA_COMMIT^{commit}" 2>/dev/null; then
   }
 fi
 llama_git checkout -q --detach "$STUDIO_LLAMA_COMMIT"
+
+# The simulator's slice is built for arm64 alone. llama.cpp's script builds it for arm64 and x86_64 at once, and its CPU
+# code then cannot tell which processor it is for and is compiled without NEON ("Unknown CPU architecture. Falling back to
+# generic implementations"): a message took 5 to 8 s on the simulator, which has no GPU for the model, instead of half a
+# second. So the script's two lines for the simulator are rewritten (the device's slice is arm64 alone already; the Mac's
+# stays as it is, it computes on the GPU). The simulator of a Mac with an Intel processor cannot link this framework.
+llama_git checkout -q -- build-xcframework.sh
+sed -i '' \
+  -e '/^build_ios_sim() {/,/^}/ s/-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"/-DCMAKE_OSX_ARCHITECTURES="arm64"/' \
+  -e '/sdk="iphonesimulator"/{n;s/archs="arm64 x86_64"/archs="arm64"/;}' \
+  "$SRC/build-xcframework.sh"
+[ "$(llama_git diff --numstat -- build-xcframework.sh | cut -f1,2 | tr '\t' ' ')" = "2 2" ] || {
+  echo "llama: llama.cpp's build-xcframework.sh is not as expected: its simulator lines were not rewritten" >&2; exit 1
+}
+rm -rf "$SRC/build-ios-sim"   # (a build folder configured for both processors keeps the generic code)
 (cd "$SRC" && ./build-xcframework.sh ios-sim ios-device macos)
+[ -d "$SRC/build-apple/llama.xcframework/ios-arm64-simulator" ] || {
+  echo "llama: the framework has no arm64 simulator slice" >&2; exit 1
+}
 
 # a copy, never a link (engine/build may be deleted)
 rm -rf "$OUT" "$STAMP"

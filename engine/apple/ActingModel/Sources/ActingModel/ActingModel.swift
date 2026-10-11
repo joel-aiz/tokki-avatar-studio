@@ -96,9 +96,9 @@ public actor ActingModel {
     private let noDevices: UnsafeMutablePointer<ggml_backend_dev_t?>
 
     /// Reads the model file. Blocking (a second or so; longer the first time after a restart): call it off the main thread.
-    /// - Parameter gpu: `false` computes on the CPU only, as the iOS simulator always does. With the framework llama.cpp's
-    ///   own script builds, that is some twenty times slower (seconds for a message on a Mac), and its arithmetic is
-    ///   another: of 21 answers a sentence's confidence differed by up to 0.07 (the texts were the same on the Mac; on
+    /// - Parameter gpu: `false` computes on the CPU only, as the iOS simulator always does. That is slower than the GPU
+    ///   (about half a second for a message on the simulator; seconds on a Mac, whose slice of the framework is built
+    ///   without NEON: engine/scripts/build-llama-apple.sh), and its arithmetic is another: of 21 answers a sentence's confidence differed by up to 0.07 (the texts were the same on the Mac; on
     ///   the simulator one answer had other levels). It shows that an app works, not how a device will act a message.
     public init(path: URL, gpu: Bool = true) throws {
         guard FileManager.default.fileExists(atPath: path.path) else { throw ActingModelError.modelNotFound }

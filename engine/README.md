@@ -241,7 +241,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 - 최소 시스템은 iOS 16.4, macOS 13.3(llama.cpp의 xcframework가 그렇다). 예제 앱의 배포 대상도 iOS 16.4다.
 
 만들기와 모델 파일:
-- `engine/scripts/build-llama-apple.sh`: 고정한 커밋 하나를 GitHub에서 내려받아(처음 한 번, 네트워크 필요) `engine/build/llama.cpp`에 두고 llama.cpp의 `build-xcframework.sh`로 iOS 기기·iOS 시뮬레이터·macOS용 `engine/apple/ActingModel/llama.xcframework`를 만든다(git, cmake, Xcode 필요, 세 조각에 약 2분 40초). 이미 있으면 아무것도 하지 않는다. 프레임워크는 커밋하지 않는다.
+- `engine/scripts/build-llama-apple.sh`: 고정한 커밋 하나를 GitHub에서 내려받아(처음 한 번, 네트워크 필요) `engine/build/llama.cpp`에 두고 llama.cpp의 `build-xcframework.sh`로 iOS 기기·iOS 시뮬레이터·macOS용 `engine/apple/ActingModel/llama.xcframework`를 만든다(git, cmake, Xcode 필요, 세 조각에 약 2분 40초). 이미 있으면 아무것도 하지 않는다. 프레임워크는 커밋하지 않는다. 시뮬레이터 조각은 arm64만으로 만든다(llama.cpp 스크립트의 시뮬레이터 두 줄을 고쳐서 빌드한다. 이유는 「모델로 판정하는 시간과 크기」). 그래서 인텔 맥의 시뮬레이터에서는 이 프레임워크를 링크할 수 없다. 예전 스크립트가 만든 프레임워크(시뮬레이터 조각이 arm64 + x86_64)가 있으면 다시 만든다.
 - 모델 파일 `models/qwen-acting-v5-Q4_K_M.gguf`(1.3 GB)는 저장소에 Git LFS로 들어 있다(`.gitattributes`). `git lfs pull`을 하지 않으면 135바이트짜리 포인터 파일일 뿐이다. 패키지는 파일 주소를 받을 뿐 내려받지 않는다.
 - 예제는 빌드할 때 그 파일이 있으면 앱에 넣고(빌드 후 스크립트가 복사한다), 없으면 모델 없이 빌드해 단어 규칙으로 돈다. 파일이 1 MB보다 작으면(LFS 포인터) 넣지 않고 `git lfs pull`을 하라는 메시지를 낸다. 복사할 때 수정 시각을 보존하고, 같은 크기·시각의 파일이 이미 앱에 있으면 `acting model already bundled`라고 하고 다시 복사하지 않아서 기기에 1.3 GB를 매번 다시 보내지 않는다. 다른 경로의 모델은 환경 변수 `ACTING_MODEL_PATH`로 준다(`ACTING_MODEL_PATH=/nonexistent xcodebuild …`는 모델 없는 앱을 만든다).
 - 아이폰용으로 빌드할 때 순서: `git lfs pull`, `engine/scripts/build-llama-apple.sh`, `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 고른 뒤 실행.
@@ -352,7 +352,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 
 프레임워크의 llama.cpp 커밋이 기록한 서버와 같은 `5266f24`일 때의 결과다. 다른 커밋(이전 실험의 `36a7391`)은 같은 모델에서 토큰 확률이 최대 8.26e-3 달랐고(문장 확신은 5.69e-3), 어느 문장도 0.5의 반대쪽으로 가지 않았다.
 
-**GPU가 없을 때(CPU)는 같다고 보장하지 않는다.** llama.cpp의 xcframework 빌드가 CPU에서 쓰는 계산이 서버와 달라서다. 시험은 CPU의 답을 모양(문장 수만큼의 줄, 표정 이름, 유한한 확률), 같은 요청에 같은 답, 기록과 갈라지는 자리가 기록에서도 확신이 낮은(0.75 아래) 토큰인지로만 본다. 맥 CPU에서 21개 중 21개의 답 글이 기록과 같았고 확률은 최대 0.134, 확신은 최대 0.066 달랐으며 한 문장이 0.5의 반대쪽으로 갔다(0.4753 → 0.5145). iPhone 16 시뮬레이터(iOS 18.0)에서는 21개 중 20개가 같았고(한 답은 기록에서 확신이 낮았던 자리에서 다른 단계 숫자를 골랐다) 두 문장이 반대쪽으로 갔다(0.5327 → 0.4816, 0.4753 → 0.5089). 시뮬레이터에서는 기록과의 비교를 건너뛰고 그렇게 알린다.
+**GPU가 없을 때(CPU)는 같다고 보장하지 않는다.** llama.cpp의 xcframework 빌드가 CPU에서 쓰는 계산이 서버와 달라서다. 시험은 CPU의 답을 모양(문장 수만큼의 줄, 표정 이름, 유한한 확률), 같은 요청에 같은 답, 기록과 갈라지는 자리가 기록에서도 확신이 낮은(0.75 아래) 토큰인지로만 본다. 맥 CPU에서 21개 중 21개의 답 글이 기록과 같았고 확률은 최대 0.134, 확신은 최대 0.066 달랐으며 한 문장이 0.5의 반대쪽으로 갔다(0.4753 → 0.5145). iPhone 16 시뮬레이터(iOS 18.0)에서는 21개 중 20개가 같았고(한 답은 기록에서 확신이 낮았던 자리에서 다른 단계 숫자를 골랐다) 두 문장이 반대쪽으로 갔다(0.5327 → 0.4816, 0.4753 → 0.5089). 시뮬레이터 조각을 arm64만으로 만든 뒤(NEON 계산, iPhone 18 Pro 시뮬레이터, iOS 27.0)에도 21개 중 20개가 같았고(다른 한 답이 기록의 확신 0.515인 자리에서 갈라졌다) 확률은 최대 0.076, 확신은 최대 0.063 달랐으며 한 문장이 반대쪽으로 갔다(0.4753 → 0.5026). 시뮬레이터에서는 기록과의 비교를 건너뛰고 그렇게 알린다.
 
 **iOS 예제 시뮬레이터 실행** (iPhone 15 Pro, iOS 17.5, CPU): `-autodemo`로 샘플 메시지 4개를 모델이 판정해 모두 연기하고, 유해 표현 샘플은 `blocked sexual`로 가려져 연기되지 않았다. 시작할 때 `context ok`가 찍힌다(앞 대화의 `mine`을 보낸 쪽 기준으로 만드는 함수를 나와 상대 두 쪽으로 자체 점검한 것). 시험용 인자 `-inject-unfinished`, `-inject-too-long`을 주면 두 번째로 묻는 판정이 끝나지 않은 답, 너무 긴 요청으로 실패한 것처럼 처리되어 `judge 0 ms (error unfinished)`, `judge 0 ms (error too long)`이 찍히고 그 메시지는 연기되지 않으며 뒤의 메시지는 정상으로 연기된다. 화면을 떠났다 돌아오는 실행에서는 `judge paused (background)`, `judge resumed`가 찍히고 멈춘 메시지가 뒤의 메시지보다 먼저 연기됐다. 모델이 없는 빌드와 `-autodemo-rules`는 단어 규칙으로 돈다. 정상 실행에 오류 줄은 없었다. 시뮬레이터는 흐름만 증명한다.
 
@@ -447,15 +447,16 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | 기준 파일(`fixtures.sh`) | 약 10.7초 | 약 28초. `planner/` 약 79 MB. 이 파일들은 커밋하지 않는다 |
 
 ### 모델로 판정하는 시간과 크기
-폰에서 잰 값은 없다. 맥(M3 Max)과 iOS 시뮬레이터(맥의 CPU)에서 잰 값이다. 모델 파일은 파일 캐시에 올라 있었다.
+폰에서 잰 값은 없다. 맥(M3 Max)과 iOS 시뮬레이터(맥의 CPU)에서 잰 값이다(M3 Pro라고 적은 줄만 그 맥). 모델 파일은 파일 캐시에 올라 있었다.
 | 무엇 | 환경 | 값 | 근거 |
 |---|---|---|---|
 | 메시지 하나의 판정(생성) | 맥 GPU, release | 평균 0.169초, 최대 0.270초 (60개) | `swift test`가 찍는 값 |
 | 〃 | 맥 GPU, debug | 평균 0.193초, 최대 0.323초 (60개) | 〃 |
 | 〃 | 스튜디오의 llama-server(참고) | 평균 0.148초, 최대 0.253초 (60개, 서버의 프롬프트 캐시 사용) | `tools/record_judge.py` 기록 |
-| 〃 | 맥 CPU(GPU 없이) | 평균 5.47초, 최대 7.86초 (21개) | `swift test` |
-| 〃 | iPhone 16 시뮬레이터(iOS 18.0, CPU) | 평균 5.48초, 최대 7.87초 (21개) | `xcodebuild test` |
-| 예제 앱의 판정(토큰 8~11개) | iPhone 15 Pro 시뮬레이터(iOS 17.5, CPU) | 4.0~7.2초(실행 두 번의 범위). 이어지는 `say` + `plans`는 0.7~1.3 ms | `-autodemo` 로그 |
+| 〃 | 맥 CPU(GPU 없이, macOS 조각은 arm64 + x86_64 그대로) | 평균 5.47초, 최대 7.86초 (21개). M3 Pro에서는 평균 7.81초, 최대 11.15초 | `swift test` |
+| 〃 | iPhone 18 Pro 시뮬레이터(iOS 27.0, CPU, M3 Pro, 시뮬레이터 조각 arm64만) | 평균 0.453초, 최대 0.759초 (21개) | `xcodebuild test` |
+| 〃 | 시뮬레이터 조각이 arm64 + x86_64였을 때: iPhone 16 시뮬레이터(iOS 18.0, CPU) | 평균 5.48초, 최대 7.87초 (21개) | `xcodebuild test` |
+| 예제 앱의 판정(토큰 8~11개) | 시뮬레이터 조각이 arm64 + x86_64였을 때: iPhone 15 Pro 시뮬레이터(iOS 17.5, CPU) | 4.0~7.2초(실행 두 번의 범위). 이어지는 `say` + `plans`는 0.7~1.3 ms. arm64만으로 만든 뒤에는 예제 앱으로 재지 않았다 | `-autodemo` 로그 |
 | 모델 읽기 | 맥 GPU / 맥 CPU / 시뮬레이터 | 0.26~0.35초 / 1.26초 / 1.3~1.8초 (앱을 설치한 직후 첫 실행은 21초) | `swift test`, `-autodemo` 로그 |
 | 읽은 뒤 메모리(`phys_footprint`, 컨텍스트 4096토큰) | 맥 GPU / 맥 CPU | 328 MB / 1,405 MB | `swift test`(시험을 하나씩 돌려 잼) |
 | llama.cpp 프레임워크(`llama.xcframework`) 바이너리 | iOS 기기용 / 시뮬레이터용 / macOS용 | 8.1 MB / 17 MB / 17 MB (폴더 전체는 디버그 심볼 포함 434 MB) | 빌드 결과 |
@@ -463,7 +464,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | 프레임워크를 빌드하는 시간 | 맥 | 세 조각에 약 2분 40초 | `build-llama-apple.sh` |
 | 판정의 기준 파일 | | `engine/fixtures/out/judge/` 약 2.5 MB, 기록 `engine/fixtures/judge_recorded.json` 112 KB | `fixtures.sh` 결과 |
 
-맥 CPU와 시뮬레이터가 느린 것은 llama.cpp의 xcframework 빌드가 CPU 계산을 일반 커널로 만들기 때문이다. 같은 설정으로 만든 서버도 같은 속도다. 기기는 GPU를 쓰므로 이렇게 느리지 않을 것으로 기대하지만 폰에서 재 보지 않았다. 판정 시간이 시작 여유 1초를 넘으면 그만큼 말이 늦어진다. 시뮬레이터에서는 항상 그렇다.
+맥 CPU가 느린 것은(시뮬레이터도 그랬다) llama.cpp의 `build-xcframework.sh`가 그 조각을 arm64와 x86_64를 한 번에 빌드하기 때문이다. 그러면 llama.cpp의 CPU 코드가 어느 프로세서용인지 알아보지 못해 NEON 없는 일반 계산으로 만들어진다(cmake가 `Unknown CPU architecture. Falling back to generic implementations`라고 알린다). 같은 소스를 CPU 전용으로 빌드해 `llama-bench`로 재면(M3 Pro, 스레드 8, 프롬프트 512 / 생성 16토큰) 둘을 한 번에 빌드한 것은 초당 13.9 / 9.1토큰, arm64만 빌드한 것은 297 / 61토큰이다. 스레드 수는 원인이 아니다(M3 Pro의 맥 CPU에서 8개 7.81초, 6개 7.99초, 4개 10.98초). 그래서 `build-llama-apple.sh`는 시뮬레이터 조각을 arm64만으로 만든다. 기기 조각은 원래 arm64만이고, macOS 조각은 GPU로 계산하므로 그대로 두었다(GPU 없이 돌리는 맥의 시험만 느리다). 기기는 GPU를 쓰지만 폰에서 재 보지 않았다. 판정 시간이 시작 여유 1초를 넘으면 그만큼 말이 늦어진다.
 
 이전 실험(폰에서 따로 한 측정): iPhone 14 Pro의 GPU에서 다른 llama.cpp 버전(`36a7391`)으로 같은 모델을 돌렸을 때 메시지당 약 0.8초였고, 그 21개 메시지의 답 글이 맥과 같았다. 확률은 비교하지 않았고, 이 저장소의 코드는 폰의 GPU 답을 스튜디오와 비교한 적이 없다.
 
@@ -533,7 +534,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 - 깜빡임을 정하는 문턱 일부는 `powf`로 계산한다(문장 끝의 깜빡임 확률 등). 다른 플랫폼의 수학 라이브러리에서는 이론상 깜빡임 하나가 달라질 수 있다. 맥과 웹은 도착 시각 없이 `now = 0`에서 계획한 대화 33개의 계획 숫자 137,492개가 비트까지 같았고, 달라진 것은 보지 못했다. iOS·Android의 계획은 맥과 비교하지 않았다.
 - 모델 판정은 iOS 예제에서만 돈다. 엔진 코어는 모델을 돌리지 않고, Android와 웹에는 모델 실행기가 없다. 판정은 앱이 `labelsJson`으로 넘긴다.
 - 모델로 판정하는 일에서 소유자가 알아야 하거나 정할 것:
-  - 시뮬레이터의 판정은 느리고(메시지당 4~7초) 스튜디오와 다를 수 있다. CPU 계산이 달라서 확신이 최대 0.07쯤 다르고, 0.5 근처의 문장은 다른 쪽으로 가며, 드물게 답의 단계 숫자까지 다르다. 시뮬레이터는 흐름이 도는지만 증명하고 문장을 얼마나 세게 연기하는지는 기기가 보여 준다.
+  - 시뮬레이터의 판정은 GPU보다 느리고(메시지당 0.5초쯤, 맥 GPU는 0.17초) 스튜디오와 다를 수 있다. CPU 계산이 달라서 확신이 최대 0.07쯤 다르고, 0.5 근처의 문장은 다른 쪽으로 가며, 드물게 답의 단계 숫자까지 다르다. 시뮬레이터는 흐름이 도는지만 증명하고 문장을 얼마나 세게 연기하는지는 기기가 보여 준다.
   - 확신이 문턱(`FACE_MIN_P`, 0.5) 근처인 문장은 기기의 GPU에 따라 문턱의 다른 쪽으로 갈 수 있다. 맥 GPU는 기록한 답 60개와 비트까지 같았지만 아이폰의 GPU 답은 스튜디오와 비교하지 않았다. 폰의 `labels:` 줄을 같은 글의 스튜디오 라벨과 견주는 것이 그 방법이다.
   - 스튜디오의 서버(Homebrew의 llama.cpp)를 올리면 고정한 커밋과 기록한 답이 낡는다. 기록(`tools/record_judge.py`)과 고정(`build-llama-apple.sh`)을 같이 바꿔야 하고, 패키지 시험이 둘이 다르면 알려 준다.
   - 메시지가 판정보다 빨리 오면 차례로 기다린다. 건너뛰기는 만들지 않았고, 밀림은 대화의 300초 한도가 받는다.
