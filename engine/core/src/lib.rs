@@ -1,0 +1,54 @@
+//! The avatar engine: an avatar assembled from its items' rigs (a data bundle written by
+//! pipeline/engine_bundle.py), moved by face channels, feelings, the gaze and the limbs, drawn into a pixel buffer.
+pub mod actor;
+mod assemble;
+pub mod body;
+mod bundle;
+mod catalog;
+pub mod chat;
+mod controls;
+pub mod curves;
+mod draw;
+mod engine;
+pub mod face;
+pub mod feeling;
+mod geom;
+pub mod judge;
+pub mod line;
+pub mod mood;
+pub mod mouth;
+mod pose;
+pub mod performance;
+pub mod pynum;
+pub mod pyrandom;
+pub mod rules;
+pub mod text;
+
+pub use assemble::{assemble, Scene, SceneItem, SceneLayer};
+pub use bundle::*;
+pub use controls::Controls;
+pub use engine::{AvatarEngine, Side, MAX_BLEND};
+pub use pose::Pose;
+
+#[derive(Debug, thiserror::Error)]
+pub enum EngineError {
+    #[error("bundle format: {0}")]
+    Format(String),
+    #[error("bundle format version {0} (this engine reads {FORMAT_VERSION})")]
+    UnsupportedVersion(u32),
+    #[error("bundle file missing: {0}")]
+    MissingFile(String),
+    #[error("unknown channel: {0}")]
+    UnknownChannel(String),
+    #[error("unknown feeling: {0}")]
+    UnknownFeeling(String),
+    #[error("unknown clip: {0}")]
+    UnknownClip(String),
+    #[error("acting plan: {0}")]
+    Performance(String),
+    #[error("acting plan format version {0} (this engine reads {})", performance::PERFORMANCE_FORMAT)]
+    UnsupportedPerformance(u32),
+    /// A line the actor cannot read: a tag without a name, a level that is no number, a name the rules do not know.
+    #[error("acting input: {0}")]
+    Input(String),
+}

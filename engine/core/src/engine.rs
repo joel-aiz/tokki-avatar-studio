@@ -1,0 +1,240 @@
+use crate::assemble::{assemble, Scene};
+use crate::bundle::{Bundle, Shared};
+use crate::body::{self, Breath};
+use crate::controls::{channels_of, controls, mix, Controls};
+use crate::performance::Performance;
+use crate::pose::{clean_fore, clean_leg, ease, Pose};
+use crate::EngineError;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side { Left, Right }
+
+pub struct AvatarEngine {
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) scene: Scene,
+    target: Pose,
+    pub(crate) pose: Pose,
+    /// seconds the shown pose takes to catch up with the target (the prototype's follow)
+    pub follow: f32,
+    pub(crate) pixmap: Option<tiny_skia::Pixmap>,
+    /// the background is left clear (an app draws the avatar over its own screen)
+    transparent: bool,
+    playing: Option<Playing>,
+}
+
+/// A performance being played: the plan, its prepared breath and the moment shown (on the app's clock: the plan's own
+/// time is that minus its origin).
+struct Playing {
+    plan: Arc<Performance>,
+    breath: Breath,
+    now: f64,
+    /// the plan this one took over from, still shown in part while the blend lasts
+    swap: Option<Swap>,
+}
+
+/// A plan taken over from `old` at the moment `at` of the app's clock, blended in over `len` seconds. `old` may be
+/// blending itself (a second swap while the first one runs): what is on the screen goes on from where it is.
+struct Swap {
+    old: Box<Playing>,
+    at: f64,
+    len: f64,
+}
+
+impl Playing {
+    /// The controls of this plan, and of those it is blending from, at a moment of the app's clock.
+    fn controls_at(&self, shared: &Shared, motion_type: &str, added: &BTreeMap<String, f64>, now: f64) -> Controls {
+        let own = body::controls_at(shared, &self.plan, &self.breath, now - self.plan.origin(), motion_type, added)
+            .unwrap_or_else(|_| controls(shared, &Pose::default())); // (play refused a plan whose names fail: the rules fail only on names, which do not change with the time)
+        let Some(swap) = &self.swap else { return own };
+        let k = (now - swap.at) / swap.len;
+        if k >= 1.0 {
+            return own;
+        }
+        let k = if k > 0.0 { k } else { 0.0 }; // (a moment before the swap shows the old plan; NaN too)
+        let rest = |part: &str| shared.rest_opacity(part);
+        mix(&swap.old.controls_at(shared, motion_type, added, now), &own, k, &rest)
+    }
+
+    /// Drops the oldest plans blended from beyond `left` swaps deep (an app swapping again and again without a `seek`
+    /// must not build a chain of any length: it is shown, dropped and freed by recursion).
+    fn cap(&mut self, left: usize) {
+        if let Some(swap) = &mut self.swap {
+            if left == 0 { self.swap = None } else { swap.old.cap(left - 1) }
+        }
+    }
+
+    /// Lets go of the plans whose blend is over at `now` (nothing of them is kept).
+    fn settle(&mut self, now: f64) {
+        match &mut self.swap {
+            Some(swap) if now - swap.at >= swap.len => self.swap = None,
+            Some(swap) => swap.old.settle(now),
+            None => {}
+        }
+    }
+}
+
+/// How many plans before the one playing are kept while swaps follow one another inside a blend.
+const MAX_DEPTH: usize = 4;
+
+/// The longest blend from one plan to the next (s): a plan is taken up within moments, and a blend without end would
+/// keep every plan before it alive.
+pub const MAX_BLEND: f64 = 10.0;
+
+const MAX_PIXELS: u64 = 4096 * 4096;
+
+impl AvatarEngine {
+    pub fn new(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Result<AvatarEngine, EngineError> {
+        Ok(AvatarEngine { shared: Arc::clone(&bundle.shared), scene: assemble(bundle, selection), target: Pose::default(),
+                          pose: Pose::default(), follow: 0.06, pixmap: None, transparent: false, playing: None })
+    }
+
+    /// The bundle's shared data this engine reads (the Arc of the bundle it was made from).
+    pub fn shared(&self) -> &Arc<Shared> { &self.shared }
+
+    /// The items of the selection the bundle lacks (drawn without them).
+    pub fn missing(&self) -> &[String] { &self.scene.missing }
+
+    /// Leaves the background clear (alpha 0) instead of filling it with the background color: for an app that draws
+    /// the avatar over its own screen. The frame is then premultiplied RGBA (a half-covered pixel holds its color
+    /// times its alpha).
+    pub fn set_transparent(&mut self, on: bool) { self.transparent = on }
+
+    pub fn set_channel(&mut self, name: &str, value: f32) -> Result<(), EngineError> {
+        if name.starts_with("expr:") || !self.shared.face.channels.iter().any(|c| c.name == name) {
+            return Err(EngineError::UnknownChannel(name.into()));
+        }
+        self.target.face.insert(name.into(), if value.is_finite() { value } else { 0.0 });
+        Ok(())
+    }
+
+    pub fn set_feeling(&mut self, name: &str, value: f32) -> Result<(), EngineError> {
+        if !self.shared.face.expressions.contains_key(name) {
+            return Err(EngineError::UnknownFeeling(name.into()));
+        }
+        self.target.feel.insert(name.into(), if value.is_finite() { value } else { 0.0 });
+        Ok(())
+    }
+
+    pub fn set_look(&mut self, x: f32, y: f32, head: f32) {
+        let f = |v: f32| if v.is_finite() { v } else { 0.0 };
+        self.target.look = [f(x), f(y), f(head)];
+    }
+
+    /// The elbow (degrees); the shoulders stay put (joint_rules).
+    pub fn set_arm(&mut self, side: Side, fore: f32) {
+        let s = side as usize;
+        self.target.arms[s] = [0.0, clean_fore(&self.shared, &self.scene, s, fore)];
+    }
+
+    pub fn set_leg(&mut self, side: Side, thigh: f32, shin: f32) {
+        let s = side as usize;
+        self.target.legs[s] = clean_leg(&self.shared, &self.scene, s, [thigh, shin]);
+    }
+
+    /// The shown pose at the target at once.
+    pub fn snap(&mut self) { self.pose = self.target.clone(); }
+
+    pub fn tick(&mut self, dt: f32) { ease(&mut self.pose, &self.target, dt, self.follow); }
+
+    /// Plays a performance from its start. Every clip, feeling and channel it names must be in the bundle; if one is
+    /// not, the error is given and what was playing (or not) stays as it was.
+    pub fn play(&mut self, performance: Arc<Performance>) -> Result<(), EngineError> {
+        let breath = self.prepared(&performance)?;
+        let now = performance.origin();
+        self.playing = Some(Playing { plan: performance, breath, now, swap: None });
+        Ok(())
+    }
+
+    /// Takes up a new plan at the moment being played (the plan's own time at that moment of the app's clock, through
+    /// its origin), and shows the avatar going from the old plan's controls to the new one's over `blend` seconds of the
+    /// app's clock, mixed in a straight line (an old plan is read through its own origin). The new plan is checked as
+    /// `play` checks it; if it is refused the engine goes on with what it played. A `blend` of 0, or nothing playing, is
+    /// `play`. A swap while a blend runs goes on from what is shown at that moment. A `blend` that is negative, longer
+    /// than MAX_BLEND or not a number is an error.
+    pub fn play_blended(&mut self, performance: Arc<Performance>, blend: f64) -> Result<(), EngineError> {
+        if !(0.0..=MAX_BLEND).contains(&blend) {
+            return Err(EngineError::Input(format!("a blend is 0 to {MAX_BLEND} seconds")));
+        }
+        if blend == 0.0 || self.playing.is_none() {
+            return self.play(performance);
+        }
+        let breath = self.prepared(&performance)?;
+        if let Some(mut old) = self.playing.take() {
+            let now = old.now;
+            old.settle(now); // (blends over by the last moment sought are let go of first)
+            let mut new = Playing { plan: performance, breath, now, swap: Some(Swap { old: Box::new(old), at: now, len: blend }) };
+            new.cap(MAX_DEPTH);
+            self.playing = Some(new);
+        }
+        Ok(())
+    }
+
+    /// The breath of a plan the motion type of this avatar can play (else why not).
+    fn prepared(&self, performance: &Performance) -> Result<Breath, EngineError> {
+        let motion_type = &self.scene.motion_type;
+        body::check(&self.shared, performance, motion_type)?;
+        let breath = Breath::new(performance.body(), performance.duration(), self.shared.acting.fps);
+        // the names of a plan do not depend on the time: what fails at any moment fails at the start
+        body::controls_at(&self.shared, performance, &breath, 0.0, motion_type, &BTreeMap::new())?;
+        Ok(breath)
+    }
+
+    /// The moment of the app's clock shown: the performance is read at that minus its origin (kept inside it; nothing
+    /// happens when none plays). A moment that is no time (not a number, or without end) is the plan's start: a swap
+    /// made there still has a moment to blend from. A plan blended from is let go of once the blend is over.
+    pub fn seek(&mut self, seconds: f64) {
+        if let Some(p) = &mut self.playing {
+            p.now = if seconds.is_finite() { seconds } else { p.plan.origin() };
+            p.settle(p.now);
+        }
+    }
+
+    /// Stops the performance: the avatar is drawn from the dials again.
+    pub fn stop(&mut self) { self.playing = None; }
+
+    pub fn playing(&self) -> bool { self.playing.is_some() }
+
+    /// The rig controls of the shown pose, or of the performance's moment when one plays (the face, feeling and look
+    /// dials add to the plan's; the arms and legs of the dials are not added).
+    pub fn controls(&self) -> Controls {
+        let Some(p) = &self.playing else { return controls(&self.shared, &self.pose) };
+        let added = channels_of(&self.shared, &self.pose);
+        p.controls_at(&self.shared, &self.scene.motion_type, &added, p.now)
+    }
+
+    /// The last frame drawn (empty before any, and after a render that drew nothing).
+    pub fn frame(&self) -> &[u8] { self.pixmap.as_ref().map_or(&[], |p| p.data()) }
+
+    /// The shown pose drawn into a width x height RGBA buffer (kept and reused; opaque unless `set_transparent`, so
+    /// premultiplied or not is the same when opaque). Empty for a size of 0.
+    pub fn render(&mut self, width: u32, height: u32) -> &[u8] {
+        // Over MAX_PIXELS (64 MB of RGBA; the mobile copies multiply it) nothing is drawn: an oversized canvas must not exhaust memory.
+        if width == 0 || height == 0 || (width as u64) * (height as u64) > MAX_PIXELS {
+            self.pixmap = None;
+            return &[];
+        }
+        if self.pixmap.as_ref().map_or(true, |p| p.width() != width || p.height() != height) {
+            self.pixmap = tiny_skia::Pixmap::new(width, height);
+        }
+        let c = self.controls();
+        // None only for a size tiny-skia refuses (an allocation failure aborts, which MAX_PIXELS keeps far away).
+        let Some(pixmap) = self.pixmap.as_mut() else { return &[] };
+        crate::draw::render(&self.scene, &c, &mut pixmap.as_mut(), self.transparent);
+        pixmap.data()
+    }
+
+    /// The shown pose drawn straight into the caller's buffer: width x height RGBA, opaque unless `set_transparent`, as `render` gives. No copy,
+    /// and the engine keeps no frame of its own. False, the buffer untouched, when its length is not width x height
+    /// x 4 or the size is 0 or over the limit.
+    pub fn render_into(&self, buf: &mut [u8], width: u32, height: u32) -> bool {
+        let pixels = (width as u64) * (height as u64);
+        if pixels == 0 || pixels > MAX_PIXELS || buf.len() as u64 != pixels * 4 {
+            return false;
+        }
+        let Some(mut pixmap) = tiny_skia::PixmapMut::from_bytes(buf, width, height) else { return false };
+        crate::draw::render(&self.scene, &self.controls(), &mut pixmap, self.transparent);
+        true
+    }
+}

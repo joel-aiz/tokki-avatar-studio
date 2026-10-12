@@ -1,0 +1,333 @@
+//! The engine for Swift and Kotlin (UniFFI): the core's API behind objects the apps hold.
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+uniffi::setup_scaffolding!();
+
+/// What a call throws: one of two kinds, each with the engine's message (which never repeats a user's words).
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+#[uniffi(flat_error)]
+pub enum MobileError {
+    /// What the app gave was not taken (a message too long, a time that is no time, labels that do not parse or name
+    /// what the bundle lacks, a blend out of range) and nothing changed: the app may show the message and go on.
+    #[error("{0}")]
+    Refused(String),
+    /// Everything else: a bundle or a plan that is broken or of another version, a name the avatar lacks.
+    #[error("{0}")]
+    Engine(String),
+}
+
+impl From<avatar_engine::EngineError> for MobileError {
+    fn from(e: avatar_engine::EngineError) -> Self {
+        match e {
+            avatar_engine::EngineError::Input(_) => MobileError::Refused(e.to_string()),
+            _ => MobileError::Engine(e.to_string()),
+        }
+    }
+}
+
+#[derive(uniffi::Enum, Clone, Copy)]
+pub enum Side { Left, Right }
+
+impl From<Side> for avatar_engine::Side {
+    fn from(s: Side) -> Self { match s { Side::Left => avatar_engine::Side::Left, Side::Right => avatar_engine::Side::Right } }
+}
+
+/// Who says a message of a chat.
+#[derive(uniffi::Enum, Clone, Copy)]
+pub enum Who { Me, Other }
+
+impl From<Who> for avatar_engine::chat::Who {
+    fn from(w: Who) -> Self { match w { Who::Me => avatar_engine::chat::Who::Me, Who::Other => avatar_engine::chat::Who::Other } }
+}
+
+/// A line of a performance or of a chat: its number, whether it is said by "me", what, and from when to when
+/// (seconds). Of a `Performance`: `number` is the line's index in the plan and `mine` is "said by the avatar the plan
+/// belongs to". Of a `Chat`: the message's number (it runs on for the chat's whole life) and "said by me", on the app's
+/// clock.
+#[derive(uniffi::Record)]
+pub struct SpokenLine {
+    pub number: u64,
+    pub mine: bool,
+    pub text: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// What is being said at a moment: the line's number (see `SpokenLine`) and how many characters of it are said.
+#[derive(uniffi::Record)]
+pub struct Said {
+    pub line: u64,
+    pub chars: u32,
+}
+
+/// A performance plan, loaded once and playable by several engines.
+#[derive(uniffi::Object)]
+pub struct Performance {
+    inner: Arc<avatar_engine::performance::Performance>,
+}
+
+#[uniffi::export]
+impl Performance {
+    #[uniffi::constructor]
+    pub fn new(json: Vec<u8>) -> Result<Arc<Self>, MobileError> {
+        Ok(Arc::new(Performance { inner: Arc::new(avatar_engine::performance::Performance::from_json(&json)?) }))
+    }
+    pub fn duration(&self) -> f64 { self.inner.duration() }
+    pub fn lines(&self) -> Vec<SpokenLine> {
+        self.inner.lines().iter().enumerate()
+            .map(|(k, l)| SpokenLine { number: k as u64, mine: l.speaker == "bot", text: l.text.clone(), start: l.t0, end: l.t1 })
+            .collect()
+    }
+    pub fn said(&self, seconds: f64) -> Option<Said> {
+        self.inner.said(seconds).map(|(line, chars)| Said { line: line as u64, chars })
+    }
+}
+
+/// Both avatars' plans of a chat at a moment.
+#[derive(uniffi::Record)]
+pub struct ChatPlans {
+    pub me: Arc<Performance>,
+    pub other: Arc<Performance>,
+}
+
+/// A live chat: messages come one by one (`say`), and after each both avatars' acting plans are made again (`plans`).
+/// Play a plan at `now - plan origin` on the app's clock (the engine does: `seek(now)`), and swap to a new plan with
+/// `playBlended(performance:blend:)`.
+#[derive(uniffi::Object)]
+pub struct Chat {
+    inner: Mutex<avatar_engine::chat::Chat>,
+}
+
+impl Chat {
+    /// The chat, even after a panic poisoned the lock (a panic across the FFI would take the app down; a `say` that
+    /// fails leaves the chat as it was).
+    fn chat(&self) -> MutexGuard<'_, avatar_engine::chat::Chat> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[uniffi::export]
+impl Chat {
+    /// A chat of the bundle's rules. `rate`: syllables a second (nil: the actor's pace; 0 is refused); `atOnce`: a
+    /// message is shown whole (else as it is said); `seed`: what the eyes' rhythm is drawn from (give each chat its own).
+    #[uniffi::constructor(default(rate = None, at_once = true, seed = 0))]
+    pub fn new(bundle: Arc<AvatarBundle>, rate: Option<f64>, at_once: bool, seed: u64) -> Result<Arc<Self>, MobileError> {
+        if rate == Some(0.0) {
+            return Err(MobileError::Refused("a rate of 0 is no rate: leave it out for the actor's pace".into()));
+        }
+        Ok(Arc::new(Chat { inner: Mutex::new(avatar_engine::chat::Chat::with(&bundle.inner, rate, at_once, seed)?) }))
+    }
+    /// A message is said. `at`: the app's clock when it came (nil: it follows the message before). `labelsJson`:
+    /// `{"emotion"?, "intensity"?, "beats"?, "hidden"?, "reaction"?}` as a model judged it (nil: the word rules judge).
+    /// Returns the message's number. Throws `Refused` (the chat as it was) for a text too long, an `at` that is no time
+    /// or is before the message before, labels that do not parse or name what the bundle lacks.
+    pub fn say(&self, who: Who, text: String, at: Option<f64>, labels_json: Option<String>) -> Result<u64, MobileError> {
+        let labels = labels_json.as_deref().map(avatar_engine::line::labels_from_json).transpose()?;
+        Ok(self.chat().say(who.into(), &text, at, labels)?)
+    }
+    /// Both avatars' plans at `now` on the app's clock, lasting a minute past it. Throws for a `now` that is no time.
+    pub fn plans(&self, now: f64) -> Result<ChatPlans, MobileError> {
+        let (me, other) = self.chat().plans(now)?;
+        Ok(ChatPlans { me: Arc::new(Performance { inner: me }), other: Arc::new(Performance { inner: other }) })
+    }
+    /// The messages of the chat's window (those since its last fold), with when each is said on the app's clock.
+    pub fn lines(&self) -> Vec<SpokenLine> {
+        self.chat().lines().into_iter()
+            .map(|l| SpokenLine { number: l.number, mine: l.who == avatar_engine::chat::Who::Me, text: l.text, start: l.start, end: l.end })
+            .collect()
+    }
+    /// The message said at `now` on the app's clock (as `plans(now:)` takes it) and how many of its characters are
+    /// said; nil between messages.
+    pub fn said(&self, now: f64) -> Option<Said> {
+        self.chat().said(now).map(|(line, chars)| Said { line, chars })
+    }
+    /// Seconds after its arrival a message starts at the earliest. An app that judges a message with a model before
+    /// saying it counts the time the judging took against it: say the message `at` its arrival, not after the wait,
+    /// and the wait should stay under this.
+    pub fn start_margin(&self) -> f64 { self.chat().start_margin() }
+}
+
+/// The most messages before a judged message that `judgeRequest` takes (the earlier ones are cut; the engine uses the
+/// last few).
+const CONTEXT_CUT: usize = 64;
+
+/// A message said before the one that is judged. `mine`: said by the sender of the judged message.
+#[derive(uniffi::Record)]
+pub struct SaidBefore {
+    pub mine: bool,
+    pub text: String,
+}
+
+/// What to ask the acting model of a message: send `system` and `user` to the model with `grammar` (GBNF) and at most
+/// `runTokens` tokens; the answer has `count` lines of beats. `maxTokens` is the studio's own budget, kept as it sends
+/// it: it can cut an answer before its last (category) line. The grammar ends an answer by itself, so a runner is given
+/// the larger `runTokens`, and an answer that ends within `maxTokens` is the same either way.
+#[derive(uniffi::Record)]
+pub struct JudgeRequest {
+    pub system: String,
+    pub user: String,
+    pub grammar: String,
+    pub max_tokens: u32,
+    pub run_tokens: u32,
+    pub count: u32,
+}
+
+/// A token of the model's answer and the log of the probability it was chosen with.
+#[derive(uniffi::Record)]
+pub struct JudgeToken {
+    pub piece: String,
+    pub logprob: f64,
+}
+
+/// What a model's answer comes to. `labelsJson`: for `Chat.say(labelsJson:)`; nil when the word rules should act the
+/// message (the answer could not be read, or is held back: `blocked`). `blocked`: the filter holds the message back
+/// (`category`, `severity`); it should not be acted.
+#[derive(uniffi::Record)]
+pub struct Judged {
+    pub labels_json: Option<String>,
+    pub blocked: bool,
+    pub category: String,
+    pub severity: u32,
+}
+
+/// What to ask the acting model of the message `text` said after `context` (oldest first; only the last 64 are looked
+/// at). Nil when the message has no sentence to judge. Throws `Refused` for a text, or a message before it, longer than
+/// a chat's text limit, or text with a tag that cannot be read. The error never repeats the text.
+#[uniffi::export]
+pub fn judge_request(bundle: Arc<AvatarBundle>, text: String, context: Vec<SaidBefore>) -> Result<Option<JudgeRequest>, MobileError> {
+    let cut = context.len().saturating_sub(CONTEXT_CUT);
+    let context: Vec<(bool, String)> = context.into_iter().skip(cut).map(|m| (m.mine, m.text)).collect();
+    let request = avatar_engine::judge::request(&bundle.inner.shared.rules, &text, &context)?;
+    Ok(request.map(|r| JudgeRequest { system: r.system, user: r.user, grammar: r.grammar, max_tokens: r.max_tokens, run_tokens: r.run_tokens, count: r.count }))
+}
+
+/// The labels of the model's `answer` to the question `judgeRequest` made of `text`, with the tokens' log
+/// probabilities if the model gave them (nil: the beats are taken as sure). Throws `Refused` only for what the app got
+/// wrong: a `text` that `judgeRequest` would refuse (over the text limit, or with a tag that cannot be read: `say` would
+/// refuse it too), an answer over 4,096 characters, over 2,048 tokens, or tokens whose pieces are over 8,192 characters
+/// in all. After those checks it never throws: whatever the answer says or the rules make of it (a digit that is no
+/// number, a level or face the rules lack, a log probability of +inf or NaN) that cannot be used gives `labelsJson` nil
+/// (the word rules act the message), `blocked` false, category "none". Whatever the answer comes to, a category line in
+/// it (`c,<category>,...`, a category but "none") holds the message back: `blocked` true, that category, no labels,
+/// severity as read (0 when the model's reading of it was unusable, or the line was ignored for its form). Labels that
+/// come back are always ones `Chat.say` takes.
+#[uniffi::export]
+pub fn judge_read(bundle: Arc<AvatarBundle>, text: String, answer: String, tokens: Option<Vec<JudgeToken>>) -> Result<Judged, MobileError> {
+    use avatar_engine::judge::{ANSWER_MAX, TOKENS_CHARS_MAX, TOKENS_MAX};
+    let rules = &bundle.inner.shared.rules;
+    // the app's fault first: the message (the check `judgeRequest` makes of it) and the sizes
+    avatar_engine::judge::request(rules, &text, &[])?;
+    if answer.chars().count() > ANSWER_MAX {
+        return Err(MobileError::Refused(format!("the answer is longer than {ANSWER_MAX} characters")));
+    }
+    let tokens = tokens.unwrap_or_default();
+    if tokens.len() > TOKENS_MAX {
+        return Err(MobileError::Refused(format!("the answer has more than {TOKENS_MAX} tokens")));
+    }
+    if tokens.iter().map(|t| t.piece.chars().count()).sum::<usize>() > TOKENS_CHARS_MAX {
+        return Err(MobileError::Refused(format!("the answer's tokens are longer than {TOKENS_CHARS_MAX} characters in all")));
+    }
+    let tokens: Vec<avatar_engine::judge::Token> = tokens.into_iter().map(|t| avatar_engine::judge::Token { piece: t.piece, logprob: t.logprob }).collect();
+    // from here on an error is the answer's: it cannot be used
+    let judged = avatar_engine::judge::read(rules, &text, &answer, Some(&tokens));
+    // a category line anywhere in the answer holds the message back, unless `read` already said so (it read the
+    // severity then); one `read` could not use or ignored (an unreadable severity, no beat) holds it back with severity 0
+    if !judged.as_ref().is_ok_and(|j| j.blocked) {
+        if let Some(category) = avatar_engine::judge::held_back(rules, &answer) {
+            return Ok(Judged { labels_json: None, blocked: true, category, severity: 0 });
+        }
+    }
+    let Ok(judged) = judged else {
+        return Ok(Judged { labels_json: None, blocked: false, category: "none".into(), severity: 0 });
+    };
+    // (the core lets no non-finite number through, so writing the labels cannot fail; if it did, the word rules act)
+    let labels_json = judged.labels.as_ref().and_then(|labels| {
+        let json = avatar_engine::line::labels_to_json(labels);
+        debug_assert!(json.is_ok(), "labels with a number that is not finite came out of the core");
+        json.ok()
+    });
+    Ok(Judged { labels_json, blocked: judged.blocked, category: judged.category, severity: judged.severity })
+}
+
+#[derive(uniffi::Object)]
+pub struct AvatarBundle {
+    inner: avatar_engine::Bundle,
+}
+
+#[uniffi::export]
+impl AvatarBundle {
+    /// The bundle of its files: path in the bundle -> bytes.
+    #[uniffi::constructor]
+    pub fn new(files: HashMap<String, Vec<u8>>) -> Result<Arc<Self>, MobileError> {
+        Ok(Arc::new(AvatarBundle { inner: avatar_engine::Bundle::from_files(&files)? }))
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct AvatarEngine {
+    inner: Mutex<avatar_engine::AvatarEngine>,
+}
+
+impl AvatarEngine {
+    /// The engine, even after a panic poisoned the lock (a panic across the FFI would take the app down).
+    fn engine(&self) -> MutexGuard<'_, avatar_engine::AvatarEngine> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[uniffi::export]
+impl AvatarEngine {
+    #[uniffi::constructor]
+    pub fn new(bundle: Arc<AvatarBundle>, selection: HashMap<String, String>) -> Result<Arc<Self>, MobileError> {
+        let selection: BTreeMap<String, String> = selection.into_iter().collect();
+        Ok(Arc::new(AvatarEngine { inner: Mutex::new(avatar_engine::AvatarEngine::new(&bundle.inner, &selection)?) }))
+    }
+    pub fn set_channel(&self, name: String, value: f32) -> Result<(), MobileError> {
+        Ok(self.engine().set_channel(&name, value)?)
+    }
+    pub fn set_feeling(&self, name: String, value: f32) -> Result<(), MobileError> {
+        Ok(self.engine().set_feeling(&name, value)?)
+    }
+    pub fn set_look(&self, x: f32, y: f32, head: f32) { self.engine().set_look(x, y, head) }
+    pub fn set_arm(&self, side: Side, fore: f32) { self.engine().set_arm(side.into(), fore) }
+    pub fn set_leg(&self, side: Side, thigh: f32, shin: f32) { self.engine().set_leg(side.into(), thigh, shin) }
+    pub fn snap(&self) { self.engine().snap() }
+    pub fn tick(&self, dt: f32) { self.engine().tick(dt) }
+    /// The shown pose drawn: width x height RGBA (opaque unless set_transparent). Copied out of the engine's buffer (UniFFI hands bytes over
+    /// by copy).
+    pub fn render(&self, width: u32, height: u32) -> Vec<u8> { self.engine().render(width, height).to_vec() }
+    /// The shown pose drawn straight into the app's own memory (no copy, nothing allocated): `length` bytes at
+    /// `address`, which must be width x height x 4, RGBA, opaque unless set_transparent. False, the memory untouched, when the address is
+    /// null, the length does not fit the size, or the size is 0 or over the limit.
+    ///
+    /// The app answers for the memory: `length` writable bytes at `address`, alive and used by nothing else until
+    /// this returns. The engine cannot check that; a wrong address corrupts the app's memory.
+    pub fn render_into(&self, address: u64, length: u64, width: u32, height: u32) -> bool {
+        let Ok(length) = usize::try_from(length) else { return false };
+        if address == 0 || (width as u64) * (height as u64) * 4 != length as u64 {
+            return false;
+        }
+        // SAFETY: the caller's contract above; the length was checked against the size just now.
+        let buf = unsafe { std::slice::from_raw_parts_mut(address as usize as *mut u8, length) };
+        self.engine().render_into(buf, width, height)
+    }
+    /// Plays a performance from its start; an error (nothing changes) when the avatar lacks something it names.
+    pub fn play(&self, performance: Arc<Performance>) -> Result<(), MobileError> {
+        Ok(self.engine().play(performance.inner.clone())?)
+    }
+    /// Takes up a new plan at the moment last shown (`seek`), blended in from what is on screen over `blend` seconds.
+    /// `Refused` (nothing changes) for a `blend` that is no number, below 0 or above 10 s; `Engine` (nothing changes)
+    /// when the avatar lacks something the plan names. A `blend` of 0 or nothing playing: as `play`.
+    pub fn play_blended(&self, performance: Arc<Performance>, blend: f64) -> Result<(), MobileError> {
+        Ok(self.engine().play_blended(performance.inner.clone(), blend)?)
+    }
+    /// Shows the moment `seconds` (the app's clock; the plan is read at `seconds` minus its origin) of the playing performance (kept inside it; nothing when none plays).
+    pub fn seek(&self, seconds: f64) { self.engine().seek(seconds) }
+    pub fn stop(&self) { self.engine().stop() }
+    pub fn playing(&self) -> bool { self.engine().playing() }
+    pub fn missing(&self) -> Vec<String> { self.engine().missing().to_vec() }
+
+    /// Leaves the background clear instead of filling it (the frame is then premultiplied RGBA).
+    pub fn set_transparent(&self, on: bool) { self.engine().set_transparent(on) }
+}

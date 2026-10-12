@@ -1,0 +1,512 @@
+import ActingModel
+import AvatarEngine
+import SwiftUI
+
+struct SampleLine: Decodable {
+    let who: String
+    let text: String
+}
+
+/// A sample chat (chat_samples.json): its lines are said one after the other in a new chat.
+struct ChatSample: Decodable {
+    let id: String
+    let title: String
+    let lines: [SampleLine]
+}
+
+/// What changes every frame (the pictures, the line being said, the frame time). Kept apart from `Stage` so that
+/// the text field is not rebuilt 60 times a second.
+final class FrameState: ObservableObject {
+    @Published var otherImage: CGImage?
+    @Published var meImage: CGImage?
+    @Published var speaker = ""
+    @Published var said = ""
+    @Published var labels = ""  // the judgement's labels summary of the line being said (label names, never a text)
+    @Published var frameMs = 0.0
+}
+
+/// An error's own message. Only the engine's errors are shown; the typed text is never repeated.
+func errorMessage(_ error: Error) -> String {
+    switch error as? MobileError {
+    case .Refused(let message), .Engine(let message): return message
+    case nil:
+        switch error as? JudgeFailure {
+        case .unfinished: return "판정이 끝나지 않아 연기하지 않음"
+        case .tooLong: return "글이 너무 길어 판정할 수 없음"
+        case .invalid: return "판정할 수 없는 글"
+        case nil: return "오류 (\(type(of: error)))"
+        }
+    }
+}
+
+/// true when the engine refused what the app gave (nothing was taken, nothing changed)
+func isRefused(_ error: Error) -> Bool {
+    if case .Refused = error as? MobileError { return true }
+    return false
+}
+
+/// Two avatars (other, me), their buffers, the chat and its clock.
+///
+/// `say` and `plans` run on the main actor here, which is fine for a few ms. An app with long chats (or a slow
+/// device) should plan off the main thread and swap the plans in when they are ready.
+final class Stage: ObservableObject {
+    @Published var loadError: String?
+    @Published var sendError: String?
+    @Published var samples: [ChatSample] = []
+    @Published var sampleId = ""  // "" = no sample chosen (a chat of typed messages)
+    @Published var atOnce = true
+    @Published var messages: [ChatMessage] = []
+    @Published var planMs: Double?
+    @Published var judgeMs: Double?
+    @Published var modelState = ModelState.none
+    /// 「모델로」: on by default once a model is ready. The model is what holds harmful messages back. Without it (the switch
+    /// off, the model still loading, failed or absent) nothing is held back: the word rules act every message, as the
+    /// studio does without a model. The choice is made when a message is SENT and travels with it (`JudgeJob.request`): a
+    /// message sent with the switch on is judged by the model even if the switch is turned off while it waits, and a
+    /// message sent with it off is never judged later.
+    @Published var useModel = false
+
+    let screen = FrameState()
+
+    // The avatars' looks. The samples file has no looks (it is the chats only), so they are written here as the
+    // bundle's items: the other on the left, me on the right.
+    private static let meCombo = ["faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top003", "bottom": "bottom001"]
+    private static let otherCombo = ["faceexpression": "faceexpression002-01", "hair": "hair028", "setup": "setup033"]
+
+    private static let blend = 0.2  // seconds a new plan is blended in
+    private static let replanEvery = 30.0  // seconds; keeps the avatars breathing and blinking, folds a long chat
+
+    private var bundle: AvatarBundle?
+    private var me: Face?
+    private var other: Face?
+    private var chat: Chat?
+    // the plans being played, kept to put the first avatar back when the second refuses its new plan
+    private var mePlan: Performance?
+    private var otherPlan: Performance?
+    // the line being said, taken from the chat's own lines (the engine's text has tags like "[공지]" removed and counts
+    // its characters by that text); looked up only when the line being said changes
+    private var spoken: SpokenLine?
+    // each said message's labels summary (by the number `say` returned) and the last judged one: shown small under the bubble
+    private var labelsByNumber: [UInt64: String] = [:]
+    private var lastLabels = ""
+    private var loadRetried = false
+    private var serial: UInt64 = 0  // the seed: every chat gets its own idle blinks
+    private var time = 0.0  // the chat's clock: seconds since it was opened, never set back
+    private var last = Date()
+    private var lastPlanAt = 0.0
+    private var costs: [Double] = []
+    private var costsSince = Date()
+    private var demoStarted = false
+
+    // The judge queue: one serial loop per chat (cancelled and replaced when a new chat opens), fed by `send`.
+    var modelReady: Bool { if case .ready = modelState { return true } else { return false } }
+    private var model: ActingModel?
+    private var queue: AsyncStream<JudgeJob>.Continuation?
+    private var queueTask: Task<Void, Never>?
+    private var sampleTask: Task<Void, Never>?
+    private var paused = false  // the app is not in the foreground: the queue takes no work
+    private var generation: Task<Judgement, Error>?  // the judgement in flight, cancelled when the app leaves the foreground
+    private(set) var pending = 0 // messages sent and not yet said, blocked or failed
+    private var nextMessageId: UInt64 = 0
+    private var lastAt = 0.0  // the `at` of the last message the queue said (they must not decrease)
+
+    init() {
+        do {
+            let bundleRoot = try Self.resource("bundle")
+            var files: [String: Data] = [:]
+            // paths relative to the folder, as the bundle names its files (no prefix to cut: on a device the same
+            // folder is spelled both /var/… and /private/var/…)
+            for name in try FileManager.default.subpathsOfDirectory(atPath: bundleRoot.path) where name.hasSuffix(".json") {
+                files[name] = try Data(contentsOf: bundleRoot.appendingPathComponent(name))
+            }
+            let bundle = try AvatarBundle(files: files)
+            self.bundle = bundle
+            samples = try JSONDecoder().decode([ChatSample].self, from: Data(contentsOf: Self.resource("chat_samples.json")))
+            let meEngine = try AvatarEngine(bundle: bundle, selection: Self.meCombo)
+            let otherEngine = try AvatarEngine(bundle: bundle, selection: Self.otherCombo)
+            me = Face(engine: meEngine)
+            other = Face(engine: otherEngine)
+            print("avatars loaded, missing: me", meEngine.missing(), "other", otherEngine.missing())
+            try openChat(lines: [], atOnce: true)
+            loadModel()
+        } catch {
+            loadError = "\(error)"
+            print("avatars not loaded:", error)
+        }
+    }
+
+    /// reads the model file (when the app has one) in a detached task; the status line says so meanwhile
+    private func loadModel() {
+        guard let url = Bundle.main.url(forResource: modelResourceName, withExtension: "gguf") else {
+            print("model: none")
+            return
+        }
+        modelState = .loading
+        Task.detached { [weak self] in
+            let started = CFAbsoluteTimeGetCurrent()
+            let loaded: (model: ActingModel, onGPU: Bool)
+            do {
+                loaded = try loadActingModel(url)
+            } catch {
+                let kind = errorKind(error)
+                await MainActor.run { [weak self] in
+                    self?.modelState = .failed(kind)
+                    print("model failed:", kind)
+                }
+                return
+            }
+            let seconds = CFAbsoluteTimeGetCurrent() - started
+            await MainActor.run { [weak self] in
+                self?.model = loaded.model
+                self?.modelState = .ready
+                self?.useModel = true
+                print(String(format: "model loaded in %.1f s (%@)", seconds, loaded.onGPU ? "gpu" : "cpu"))
+            }
+        }
+    }
+
+    private static func resource(_ name: String) throws -> URL {
+        guard let url = Bundle.main.url(forResource: name, withExtension: nil)
+        else { throw NSError(domain: "AvatarExample", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(name)이 앱 리소스에 없다"]) }
+        return url
+    }
+
+    // MARK: the chat
+
+    /// A new chat (clock back to 0, same avatars) with the lines said without a time ("a chat given at once"),
+    /// planned from 0 and played from the start. When it fails the old chat, its messages and both old plans stay.
+    private func openChat(lines: [SampleLine], atOnce: Bool) throws {
+        guard let bundle else { return }
+        let started = CFAbsoluteTimeGetCurrent()
+        // the serial changes only once the new chat is made: when this throws, the old chat and its queue go on untouched
+        let nextSerial = serial + 1
+        let next = try Chat(bundle: bundle, rate: nil, atOnce: atOnce, seed: nextSerial)
+        var added: [ChatMessage] = []
+        for line in lines {
+            let mine = line.who == "me"
+            _ = try next.say(who: mine ? .me : .other, text: line.text, at: nil, labelsJson: nil)
+            nextMessageId += 1
+            added.append(ChatMessage(id: nextMessageId, mine: mine, text: line.text, status: .said))
+        }
+        let plans = try next.plans(now: 0)
+        let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
+        try swapPlans(plans, blended: false)
+        serial = nextSerial
+        chat = next
+        messages = added
+        spoken = nil
+        labelsByNumber = [:]
+        lastLabels = ""
+        // the judgements still running belong to the old chat: cancelled, and their results are dropped by the serial
+        queueTask?.cancel()
+        sampleTask?.cancel()
+        pending = 0
+        lastAt = 0
+        var continuation: AsyncStream<JudgeJob>.Continuation?
+        let stream = AsyncStream<JudgeJob> { continuation = $0 }
+        queue = continuation
+        queueTask = Task { @MainActor [weak self] in
+            for await job in stream { await self?.run(job) }
+        }
+        judgeMs = nil
+        time = 0
+        lastPlanAt = 0
+        last = Date()
+        planMs = ms
+        sendError = nil
+        print(String(format: "plan %.1f ms (new chat, %d messages, atOnce %@)", ms, lines.count, atOnce ? "yes" : "no"))
+    }
+
+    /// a sample picked: a new chat of its lines
+    func choose(_ id: String) {
+        // the empty entry opens an empty chat
+        let sample = samples.first(where: { $0.id == id })
+        if !id.isEmpty && sample == nil { return }
+        do {
+            // with the model on, a sample is sent line by line, 2 s apart, through the judge queue (as the autodemo does)
+            let judged = useModel && sample != nil
+            try openChat(lines: judged ? [] : (sample?.lines ?? []), atOnce: atOnce)
+            sampleId = id
+            if judged, let sample { sendSample(sample.lines) }
+        } catch {
+            sendError = errorMessage(error)
+            print("sample failed:", errorMessage(error))
+        }
+    }
+
+    /// the 「다시」 button: the chosen sample again, a new chat through the same path as choosing it
+    func replay() { if !sampleId.isEmpty { choose(sampleId) } }
+
+    /// "all at once" changed: a new empty chat
+    func setAtOnce(_ value: Bool) {
+        do {
+            try openChat(lines: [], atOnce: value)
+            atOnce = value
+            sampleId = ""
+        } catch {
+            sendError = errorMessage(error)
+            print("new chat failed:", errorMessage(error))
+        }
+    }
+
+    /// Both avatars take up the new plans, or neither: when the second engine refuses, the first goes back to its
+    /// previous plan (if it had one) and the error is thrown.
+    private func swapPlans(_ plans: ChatPlans, blended: Bool) throws {
+        guard let me, let other else { return }
+        func take(_ face: Face, _ plan: Performance) throws {
+            if blended { try face.engine.playBlended(performance: plan, blend: Self.blend) } else { try face.engine.play(performance: plan) }
+        }
+        try take(me, plans.me)
+        do {
+            try take(other, plans.other)
+        } catch {
+            if let old = mePlan { try? take(me, old) }
+            throw error
+        }
+        mePlan = plans.me
+        otherPlan = plans.other
+    }
+
+    /// A typed message: the text trimmed of surrounding whitespace (nothing else is touched). It goes into the list at
+    /// once (dimmed) and into the judge queue; there it is judged (by the model when the switch is on, else by the word
+    /// rules at once), said at its start time, planned and taken up at the moment being played.
+    /// Returns true when the message is taken (the field may be cleared). Returns false when the engine refuses the text
+    /// (`judgeRequest` checks what `say` would: the text stays in the field and the engine's message is shown).
+    @discardableResult
+    func send(mine: Bool, text typed: String) -> Bool {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let bundle, let queue else { return false }
+        let request: JudgeRequest?
+        do {
+            // the earlier messages of this chat (the held-back ones too) are the request's context
+            let context = judgeContext(messages, sender: mine)
+            request = try judgeRequest(bundle: bundle, text: text, context: context)
+        } catch {
+            sendError = errorMessage(error)
+            print(isRefused(error) ? "send refused:" : "send failed:", errorMessage(error))
+            return false
+        }
+        nextMessageId += 1
+        messages.append(ChatMessage(id: nextMessageId, mine: mine, text: text, status: .waiting))
+        pending += 1
+        queue.yield(JudgeJob(chatSerial: serial, messageId: nextMessageId, mine: mine, text: text, arrived: time,
+                             request: useModel ? request : nil))  // the choice travels with the message (see `useModel`)
+        return true
+    }
+
+    private func mark(_ id: UInt64, _ status: MessageStatus) {
+        if let index = messages.lastIndex(where: { $0.id == id }) { messages[index].status = status }
+    }
+
+    /// One message of the judge queue: judged, then said, planned and taken up. A result of a chat that is no longer
+    /// open is dropped.
+    ///
+    /// While the app is not in the foreground the queue is paused (`pause()`): the generation in flight is cancelled (Metal
+    /// work is not allowed in the background) but the message stays at the head of the queue, still waiting (dimmed); back
+    /// in the foreground it is judged again from the start, before any later message (the loop is serial). Whether the
+    /// model is used was decided when the message was sent: `job.request` is nil when the switch was off.
+    @MainActor private func run(_ job: JudgeJob) async {
+        guard job.chatSerial == serial, let chat, let bundle else { return }
+        var started = CFAbsoluteTimeGetCurrent()
+        var judged: Judgement?
+        var wasPaused = false
+        while judged == nil {
+            while paused {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if Task.isCancelled || job.chatSerial != serial { return }
+            }
+            if wasPaused { print("judge resumed"); wasPaused = false }
+            started = CFAbsoluteTimeGetCurrent()
+            let attempt = Task { try await judge(model: model, bundle: bundle, text: job.text, request: job.request) }
+            generation = attempt
+            // only this attempt's own handle is cleared: a stale job must not clear a newer generation's
+            func clearGeneration() { if generation == attempt { generation = nil } }
+            do {
+                judged = try await withTaskCancellationHandler { try await attempt.value } onCancel: { attempt.cancel() }
+                clearGeneration()
+                if judged?.modelFailed == true && paused {
+                    // the model failed while the app was leaving the foreground (Metal refused): a pause, judged again on return
+                    judged = nil
+                    wasPaused = true
+                    print("judge paused (background)")
+                }
+            } catch is CancellationError {
+                clearGeneration()
+                // a new chat was opened (nothing is said), or the app left the foreground (the same message again later)
+                if Task.isCancelled || job.chatSerial != serial { return }
+                wasPaused = true
+                print("judge paused (background)")
+            } catch {
+                clearGeneration()
+                guard job.chatSerial == serial else { return }
+                pending -= 1
+                mark(job.messageId, .failed)
+                sendError = errorMessage(error)
+                print(String(format: "judge %.0f ms (error %@)", (CFAbsoluteTimeGetCurrent() - started) * 1000, errorKind(error)))
+                return
+            }
+        }
+        guard let judged else { return }
+        guard job.chatSerial == serial else { return }
+        defer { pending -= 1 }
+        let judgeMs = (CFAbsoluteTimeGetCurrent() - started) * 1000
+        self.judgeMs = judgeMs
+        if judged.blocked {
+            mark(job.messageId, .blocked)
+            print(String(format: "judge %.0f ms (tokens %d, %@) not said", judgeMs, judged.tokens, judged.outcome))
+            print("labels:", judged.labels)  // label names only: never a text, never the model's raw answer
+            lastLabels = judged.labels
+            return
+        }
+        // the start time: the model's wait counts against the engine's margin (`startMargin`)
+        let at = max(job.arrived, time - (chat.startMargin() - 0.1))
+        assert(at >= lastAt, "the judge queue says its messages in order")
+        lastAt = max(at, lastAt)
+        let said = CFAbsoluteTimeGetCurrent()
+        do {
+            let number = try chat.say(who: job.mine ? .me : .other, text: job.text, at: at, labelsJson: judged.labelsJson)
+            mark(job.messageId, .said)
+            let plans = try chat.plans(now: time)
+            let ms = (CFAbsoluteTimeGetCurrent() - said) * 1000
+            lastPlanAt = time
+            try swapPlans(plans, blended: true)
+            planMs = ms
+            sendError = nil
+            print(String(format: "judge %.0f ms (tokens %d, %@) plan %.1f ms (message %llu, at %.1f s)", judgeMs, judged.tokens,
+                         judged.outcome, ms, number, at))
+            print("labels:", judged.labels)  // label names only: never a text, never the model's raw answer
+            labelsByNumber[number] = judged.labels
+            lastLabels = judged.labels
+        } catch {
+            sendError = errorMessage(error)
+            print("say or planning failed:", errorKind(error), errorMessage(error))
+            if case .waiting = messages.last(where: { $0.id == job.messageId })?.status { mark(job.messageId, .failed) }
+        }
+    }
+
+    /// a sample's lines through the judge queue, 2 s apart (the first at once)
+    private func sendSample(_ lines: [SampleLine]) {
+        let mySerial = serial
+        sampleTask = Task { @MainActor [weak self] in
+            for (index, line) in lines.enumerated() {
+                if index > 0 { try? await Task.sleep(nanoseconds: 2_000_000_000) }
+                guard let self, !Task.isCancelled, self.serial == mySerial else { return }
+                self.send(mine: line.who == "me", text: line.text)
+            }
+        }
+    }
+
+    /// plans again from the clock's time and swaps them in (nothing visible changes)
+    private func replan() {
+        guard let chat else { return }
+        lastPlanAt = time  // also after an error: no retry on every frame
+        do {
+            let started = CFAbsoluteTimeGetCurrent()
+            let plans = try chat.plans(now: time)
+            let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
+            try swapPlans(plans, blended: true)
+            planMs = ms
+            print(String(format: "replan %.1f ms (clock %.1f s)", ms, time))
+        } catch {
+            sendError = errorMessage(error)
+            print("replan failed:", errorMessage(error))
+        }
+    }
+
+    // MARK: the clock and the frames
+
+    /// the scene is active again: the time away is not counted
+    func resume() {
+        last = Date()
+        // a model that failed to load (e.g. the app left right after launch) is tried once more on return
+        if case .failed = modelState, !loadRetried {
+            loadRetried = true
+            loadModel()
+        }
+        paused = false  // the paused message (if any) is judged again, the queue goes on
+    }
+
+    /// the scene is inactive or in the background: the generation in flight is cancelled and the queue stops taking work
+    func pause() {
+        paused = true
+        generation?.cancel()
+    }
+
+    func frame() {
+        guard let me, let other else { return }
+        let now = Date()
+        // a step is at most 0.1 s: after a pause in the background the chat goes on where it was (the clock only grows)
+        time += min(max(now.timeIntervalSince(last), 0), 0.1)
+        last = now
+        if time - lastPlanAt >= Self.replanEvery { replan() }
+        let started = CFAbsoluteTimeGetCurrent()
+        let drewOther = other.draw(at: time)
+        let drewMe = me.draw(at: time)
+        let cost = (CFAbsoluteTimeGetCurrent() - started) * 1000
+        if drewOther { screen.otherImage = other.picture() }
+        if drewMe { screen.meImage = me.picture() }
+        updateBubble()
+        costs.append(cost)
+        if now.timeIntervalSince(costsSince) >= 1 {
+            screen.frameMs = costs.reduce(0, +) / Double(costs.count)
+            print(String(format: "frame ms %.1f (two avatars)", screen.frameMs))
+            costs.removeAll()
+            costsSince = now
+        }
+    }
+
+    private func updateBubble() {
+        var speaker = "", said = ""
+        var labels = lastLabels  // while nothing is said: the last judged message's
+        if let chat, let now = chat.said(now: time) {
+            if spoken?.number != now.line { spoken = chat.lines().first { $0.number == now.line } }
+            if let line = spoken {
+                speaker = line.mine ? "나" : "상대"
+                // the engine counts characters as Unicode scalars (as Python does); with "all at once" the whole text shows
+                said = atOnce ? line.text : String(String.UnicodeScalarView(line.text.unicodeScalars.prefix(Int(now.chars))))
+                if let own = labelsByNumber[line.number] { labels = own }
+            }
+        }
+        if screen.labels != labels { screen.labels = labels }
+        if screen.speaker != speaker { screen.speaker = speaker }
+        if screen.said != said { screen.said = said }
+    }
+
+    // MARK: autodemo
+
+    /// `-autodemo`: waits until the model is loaded (or failed), sends the first sample's lines as typed messages (the first
+    /// at once, the others 2 s apart), then one message the model holds back (it must not be said); when the queue is empty,
+    /// 35 s later (one re-plan happens) `autodemo done`. `-autodemo-rules`: the same flow with the switch off and without the
+    /// held-back message (the word rules still work with a model in the app). For checking from the console, without
+    /// looking at the screen.
+    func startAutodemoIfAsked() {
+        let arguments = ProcessInfo.processInfo.arguments
+        let rules = arguments.contains("-autodemo-rules")
+        guard rules || arguments.contains("-autodemo"), !demoStarted, let sample = samples.first else { return }
+        demoStarted = true
+        print(judgeContextSelfCheck() ? "context ok" : "context FAILED")
+        Task { @MainActor in
+            while case .loading = modelState { try? await Task.sleep(nanoseconds: 500_000_000) }
+            if rules { useModel = false }
+            print("autodemo start (\(sample.id), \(sample.lines.count) messages, \(useModel ? "model" : "rules"))")
+            for (index, line) in sample.lines.enumerated() {
+                if index > 0 { try? await Task.sleep(nanoseconds: 2_000_000_000) }
+                if !send(mine: line.who == "me", text: line.text) { print("autodemo: a message was refused") }
+            }
+            var harmfulId: UInt64?
+            if useModel {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if send(mine: false, text: autodemoHarmfulText) { harmfulId = nextMessageId }
+            }
+            while pending > 0 { try? await Task.sleep(nanoseconds: 500_000_000) }
+            if let id = harmfulId, let status = messages.last(where: { $0.id == id })?.status {
+                switch status {
+                case .blocked: print("autodemo: the harmful sample was blocked and not said")
+                default: print("autodemo: the harmful sample was not blocked on this device")
+                }
+            }
+            try? await Task.sleep(nanoseconds: 35_000_000_000)
+            print("autodemo done")
+        }
+    }
+}

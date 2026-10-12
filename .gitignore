@@ -13,3 +13,8 @@ catalog/rigged/
 
 __pycache__/
 .DS_Store
+
+# agent work notes of a plan being carried out (not the project's)
+.superpowers/
+engine/fixtures/out/
+engine/target/

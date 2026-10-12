@@ -1,0 +1,9 @@
+app/src/main/jniLibs/
+app/src/main/java/uniffi/
+app/src/main/assets/bundle/
+app/src/main/assets/performances/
+.gradle/
+build/
+app/build/
+local.properties
+.kotlin/

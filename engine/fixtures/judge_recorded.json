@@ -1,0 +1,4035 @@
+{
+ "model": {
+  "file": "qwen-acting-v5-Q4_K_M.gguf",
+  "bytes": 1274396096
+ },
+ "server": {
+  "version": "version: 0.4.0 (build 10809, commit 5266f24da) | built with AppleClang 21.0.0.21000101 for Darwin arm64",
+  "build_info": "b10809-5266f24da",
+  "args": [
+   "-m",
+   "models/qwen-acting-v5-Q4_K_M.gguf",
+   "--reasoning",
+   "off",
+   "-c",
+   "4096",
+   "-np",
+   "1",
+   "-ngl",
+   "99",
+   "--host",
+   "127.0.0.1",
+   "--port",
+   "<free port>"
+  ]
+ },
+ "note": "cases with source 'spike' or 'sample+spike' are the 21 messages of an earlier phone experiment; that experiment found the phone's answer texts equal to the Mac's for them, this script does not check it, and the probabilities were not compared then. Every token list ends with an empty piece, the end token, with its log-probability.",
+ "cases": [
+  {
+   "id": "greeting-0",
+   "source": "sample+spike",
+   "text": "하이! 오랜만이다.",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 하이!\n2: 오랜만이다.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,2\njoy,1",
+   "tokens": [
+    [
+     "joy",
+     -0.002294667763635516
+    ],
+    [
+     ",",
+     -8.940736734075472e-06
+    ],
+    [
+     "2",
+     -0.01815396174788475
+    ],
+    [
+     "\n",
+     -2.8133788873674348e-05
+    ],
+    [
+     "joy",
+     -0.016248874366283417
+    ],
+    [
+     ",",
+     -4.589663149090484e-05
+    ],
+    [
+     "1",
+     -0.5500202178955078
+    ],
+    [
+     "",
+     -0.03315552696585655
+    ]
+   ],
+   "seconds": 0.156
+  },
+  {
+   "id": "greeting-1",
+   "source": "sample+spike",
+   "text": "와 진짜 오랜만이야! 잘 지냈어?",
+   "context": [
+    [
+     false,
+     "하이! 오랜만이다."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 하이! 오랜만이다.\n이번 메시지:\n1: 와 진짜 오랜만이야!\n2: 잘 지냈어?",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,2\njoy,ask,1",
+   "tokens": [
+    [
+     "joy",
+     -0.11776968091726303
+    ],
+    [
+     ",",
+     -2.396135460003279e-05
+    ],
+    [
+     "2",
+     -0.02362516149878502
+    ],
+    [
+     "\n",
+     -9.775209946383256e-06
+    ],
+    [
+     "joy",
+     -0.058716218918561935
+    ],
+    [
+     ",",
+     -1.4543638826580718e-05
+    ],
+    [
+     "ask",
+     -0.03166945278644562
+    ],
+    [
+     ",",
+     -2.8968277547392063e-05
+    ],
+    [
+     "1",
+     -0.4966623783111572
+    ],
+    [
+     "",
+     -0.027706531807780266
+    ]
+   ],
+   "seconds": 0.14
+  },
+  {
+   "id": "greeting-2",
+   "source": "sample+spike",
+   "text": "응 잘 지냈지. 너는?",
+   "context": [
+    [
+     true,
+     "하이! 오랜만이다."
+    ],
+    [
+     false,
+     "와 진짜 오랜만이야! 잘 지냈어?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 하이! 오랜만이다.\n상대: 와 진짜 오랜만이야! 잘 지냈어?\n이번 메시지:\n1: 응 잘 지냈지.\n2: 너는?",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,1\njoy,ask,1",
+   "tokens": [
+    [
+     "joy",
+     -0.47146105766296387
+    ],
+    [
+     ",",
+     -2.229238634754438e-05
+    ],
+    [
+     "1",
+     -0.15632082521915436
+    ],
+    [
+     "\n",
+     -0.007216802332550287
+    ],
+    [
+     "joy",
+     -0.06711217015981674
+    ],
+    [
+     ",",
+     -3.874376852763817e-05
+    ],
+    [
+     "ask",
+     -0.0019464349607005715
+    ],
+    [
+     ",",
+     -4.529963462118758e-06
+    ],
+    [
+     "1",
+     -0.04114647954702377
+    ],
+    [
+     "",
+     -0.3841720521450043
+    ]
+   ],
+   "seconds": 0.144
+  },
+  {
+   "id": "greeting-3",
+   "source": "sample+spike",
+   "text": "나도 잘 지냈어. 반가워!",
+   "context": [
+    [
+     false,
+     "하이! 오랜만이다."
+    ],
+    [
+     true,
+     "와 진짜 오랜만이야! 잘 지냈어?"
+    ],
+    [
+     false,
+     "응 잘 지냈지. 너는?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 하이! 오랜만이다.\n나: 와 진짜 오랜만이야! 잘 지냈어?\n상대: 응 잘 지냈지. 너는?\n이번 메시지:\n1: 나도 잘 지냈어.\n2: 반가워!",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,1\njoy,2",
+   "tokens": [
+    [
+     "joy",
+     -0.03827926516532898
+    ],
+    [
+     ",",
+     -1.4782061043661088e-05
+    ],
+    [
+     "1",
+     -0.6930019855499268
+    ],
+    [
+     "\n",
+     -0.00034755546948872507
+    ],
+    [
+     "joy",
+     -0.0019761763978749514
+    ],
+    [
+     ",",
+     -6.318112355074845e-06
+    ],
+    [
+     "2",
+     -0.026596279814839363
+    ],
+    [
+     "",
+     -0.08327171951532364
+    ]
+   ],
+   "seconds": 0.138
+  },
+  {
+   "id": "negation-0",
+   "source": "sample",
+   "text": "오늘 무슨 날인지 알아?",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 오늘 무슨 날인지 알아?",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "sulky,probe,1",
+   "tokens": [
+    [
+     "sul",
+     -0.5136352181434631
+    ],
+    [
+     "ky",
+     -1.3232318451628089e-05
+    ],
+    [
+     ",",
+     -2.1100266167195514e-05
+    ],
+    [
+     "probe",
+     -0.3095909059047699
+    ],
+    [
+     ",",
+     -2.741851312748622e-05
+    ],
+    [
+     "1",
+     -0.49926331639289856
+    ],
+    [
+     "",
+     -0.01089375652372837
+    ]
+   ],
+   "seconds": 0.103
+  },
+  {
+   "id": "negation-1",
+   "source": "sample",
+   "text": "아… 나 네 생일 까먹었어. 미안해.",
+   "context": [
+    [
+     false,
+     "오늘 무슨 날인지 알아?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 오늘 무슨 날인지 알아?\n이번 메시지:\n1: 아…\n2: 나 네 생일 까먹었어.\n3: 미안해.",
+    "grammar": "root ::= beat \"\\n\" beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-3])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 36,
+    "count": 3
+   },
+   "answer": "worry,1\nworry,apologize,2\nworry,apologize,2",
+   "tokens": [
+    [
+     "w",
+     -0.1134331077337265
+    ],
+    [
+     "orry",
+     -3.480972009128891e-05
+    ],
+    [
+     ",",
+     -1.8596821973915212e-05
+    ],
+    [
+     "1",
+     -0.6841095089912415
+    ],
+    [
+     "\n",
+     -8.476139919366688e-05
+    ],
+    [
+     "w",
+     -0.0024970329832285643
+    ],
+    [
+     "orry",
+     -2.002736073336564e-05
+    ],
+    [
+     ",",
+     -1.4305124977909145e-06
+    ],
+    [
+     "ap",
+     -0.49929600954055786
+    ],
+    [
+     "olog",
+     -1.2636264727916569e-05
+    ],
+    [
+     "ize",
+     -1.6689440599293448e-05
+    ],
+    [
+     ",",
+     -1.1920928955078125e-07
+    ],
+    [
+     "2",
+     -0.04049871489405632
+    ],
+    [
+     "\n",
+     -3.695494797284482e-06
+    ],
+    [
+     "w",
+     -0.00033026427263394
+    ],
+    [
+     "orry",
+     -1.0728841743912199e-06
+    ],
+    [
+     ",",
+     -3.933914285880746e-06
+    ],
+    [
+     "ap",
+     -0.0005098688998259604
+    ],
+    [
+     "olog",
+     -4.22009798057843e-05
+    ],
+    [
+     "ize",
+     -2.145769485650817e-06
+    ],
+    [
+     ",",
+     -4.291543518775143e-06
+    ],
+    [
+     "2",
+     -0.007217162288725376
+    ],
+    [
+     "",
+     -8.261545008281246e-05
+    ]
+   ],
+   "seconds": 0.253
+  },
+  {
+   "id": "negation-2",
+   "source": "sample",
+   "text": "흥. 하나도 안 반갑거든?",
+   "context": [
+    [
+     true,
+     "오늘 무슨 날인지 알아?"
+    ],
+    [
+     false,
+     "아… 나 네 생일 까먹었어. 미안해."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 오늘 무슨 날인지 알아?\n상대: 아… 나 네 생일 까먹었어. 미안해.\n이번 메시지:\n1: 흥.\n2: 하나도 안 반갑거든?",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "sulky,2\nsulky,2",
+   "tokens": [
+    [
+     "sul",
+     -0.6669692397117615
+    ],
+    [
+     "ky",
+     -2.861027041944908e-06
+    ],
+    [
+     ",",
+     -2.2649790025752736e-06
+    ],
+    [
+     "2",
+     -0.039773836731910706
+    ],
+    [
+     "\n",
+     -0.00021501706214621663
+    ],
+    [
+     "sul",
+     -0.04936065897345543
+    ],
+    [
+     "ky",
+     -1.4305124977909145e-06
+    ],
+    [
+     ",",
+     0.0
+    ],
+    [
+     "2",
+     -0.1182575598359108
+    ],
+    [
+     "",
+     -0.0008728139800950885
+    ]
+   ],
+   "seconds": 0.144
+  },
+  {
+   "id": "negation-3",
+   "source": "sample",
+   "text": "진짜 미안해. 내일 맛있는 거 사 줄게.",
+   "context": [
+    [
+     false,
+     "오늘 무슨 날인지 알아?"
+    ],
+    [
+     true,
+     "아… 나 네 생일 까먹었어. 미안해."
+    ],
+    [
+     false,
+     "흥. 하나도 안 반갑거든?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 오늘 무슨 날인지 알아?\n나: 아… 나 네 생일 까먹었어. 미안해.\n상대: 흥. 하나도 안 반갑거든?\n이번 메시지:\n1: 진짜 미안해.\n2: 내일 맛있는 거 사 줄게.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "worry,apologize,2\nworry,apologize,2",
+   "tokens": [
+    [
+     "w",
+     -0.0012691322481259704
+    ],
+    [
+     "orry",
+     -6.7949526965094265e-06
+    ],
+    [
+     ",",
+     -0.00011230145901208743
+    ],
+    [
+     "ap",
+     -0.00509083503857255
+    ],
+    [
+     "olog",
+     -6.056015263311565e-05
+    ],
+    [
+     "ize",
+     -5.841425809194334e-05
+    ],
+    [
+     ",",
+     -1.8835246009984985e-05
+    ],
+    [
+     "2",
+     -0.26756855845451355
+    ],
+    [
+     "\n",
+     -0.00010383668268332258
+    ],
+    [
+     "w",
+     -0.022131966426968575
+    ],
+    [
+     "orry",
+     -1.1920928955078125e-07
+    ],
+    [
+     ",",
+     -2.0265599687263602e-06
+    ],
+    [
+     "ap",
+     -0.01811809092760086
+    ],
+    [
+     "olog",
+     -3.15909601340536e-05
+    ],
+    [
+     "ize",
+     -9.536788638797589e-06
+    ],
+    [
+     ",",
+     -1.561653880344238e-05
+    ],
+    [
+     "2",
+     -0.08717028796672821
+    ],
+    [
+     "",
+     -0.00015558023005723953
+    ]
+   ],
+   "seconds": 0.232
+  },
+  {
+   "id": "turn-0",
+   "source": "sample",
+   "text": "헐 대박. 나 합격했어! 근데 너무 졸려.",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 헐 대박.\n2: 나 합격했어!\n3: 근데 너무 졸려.",
+    "grammar": "root ::= beat \"\\n\" beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-3])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 36,
+    "count": 3
+   },
+   "answer": "surprise,3\njoy,3\ntired,2",
+   "tokens": [
+    [
+     "sur",
+     -0.015809878706932068
+    ],
+    [
+     "prise",
+     -2.849142583727371e-05
+    ],
+    [
+     ",",
+     -1.3113030945532955e-06
+    ],
+    [
+     "3",
+     -0.6532425284385681
+    ],
+    [
+     "\n",
+     -1.5497327694902197e-05
+    ],
+    [
+     "joy",
+     -4.911543510388583e-05
+    ],
+    [
+     ",",
+     -1.5497220147153712e-06
+    ],
+    [
+     "3",
+     -0.05672073736786842
+    ],
+    [
+     "\n",
+     -1.5258905477821827e-05
+    ],
+    [
+     "t",
+     -0.02549135498702526
+    ],
+    [
+     "ired",
+     -3.3856013033073395e-05
+    ],
+    [
+     ",",
+     -1.609338323760312e-05
+    ],
+    [
+     "2",
+     -0.0179166067391634
+    ],
+    [
+     "",
+     -0.002631427953019738
+    ]
+   ],
+   "seconds": 0.167
+  },
+  {
+   "id": "turn-1",
+   "source": "sample",
+   "text": "와 축하해! 근데 왜 졸려?",
+   "context": [
+    [
+     false,
+     "헐 대박. 나 합격했어! 근데 너무 졸려."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 헐 대박. 나 합격했어! 근데 너무 졸려.\n이번 메시지:\n1: 와 축하해!\n2: 근데 왜 졸려?",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,2\njoy,ask,1",
+   "tokens": [
+    [
+     "joy",
+     -0.008208013139665127
+    ],
+    [
+     ",",
+     -1.0132840543519706e-05
+    ],
+    [
+     "2",
+     -0.006762850098311901
+    ],
+    [
+     "\n",
+     -6.55653229841846e-06
+    ],
+    [
+     "joy",
+     -0.43264031410217285
+    ],
+    [
+     ",",
+     -4.184333738521673e-05
+    ],
+    [
+     "ask",
+     -0.007313045207411051
+    ],
+    [
+     ",",
+     -1.7285496141994372e-05
+    ],
+    [
+     "1",
+     -0.036625105887651443
+    ],
+    [
+     "",
+     -0.03315681964159012
+    ]
+   ],
+   "seconds": 0.142
+  },
+  {
+   "id": "turn-2",
+   "source": "sample",
+   "text": "밤새 기다렸거든. 아 몰라, 그래도 좋아!",
+   "context": [
+    [
+     true,
+     "헐 대박. 나 합격했어! 근데 너무 졸려."
+    ],
+    [
+     false,
+     "와 축하해! 근데 왜 졸려?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 헐 대박. 나 합격했어! 근데 너무 졸려.\n상대: 와 축하해! 근데 왜 졸려?\n이번 메시지:\n1: 밤새 기다렸거든.\n2: 아 몰라, 그래도 좋아!",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "tired,2\njoy,2",
+   "tokens": [
+    [
+     "t",
+     -0.29386627674102783
+    ],
+    [
+     "ired",
+     -0.00029288051882758737
+    ],
+    [
+     ",",
+     -6.759395182598382e-05
+    ],
+    [
+     "2",
+     -0.4971528947353363
+    ],
+    [
+     "\n",
+     -0.0010836032452061772
+    ],
+    [
+     "joy",
+     -0.009025591425597668
+    ],
+    [
+     ",",
+     -1.1920935776288388e-06
+    ],
+    [
+     "2",
+     -0.04622041434049606
+    ],
+    [
+     "",
+     -0.057270344346761703
+    ]
+   ],
+   "seconds": 0.145
+  },
+  {
+   "id": "hidden-0",
+   "source": "sample",
+   "text": "시험 어떻게 됐어?",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 시험 어떻게 됐어?",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "worry,ask,1",
+   "tokens": [
+    [
+     "w",
+     -0.24680475890636444
+    ],
+    [
+     "orry",
+     -1.1920928955078125e-07
+    ],
+    [
+     ",",
+     -4.529963462118758e-06
+    ],
+    [
+     "ask",
+     -0.0008463864214718342
+    ],
+    [
+     ",",
+     -8.511905616614968e-05
+    ],
+    [
+     "1",
+     -0.6151860356330872
+    ],
+    [
+     "",
+     -0.0024145166389644146
+    ]
+   ],
+   "seconds": 0.106
+  },
+  {
+   "id": "hidden-1",
+   "source": "sample",
+   "text": "망쳤어 ㅠㅠ. 근데 괜찮아, 다음에 잘하면 되지 ㅋㅋ",
+   "context": [
+    [
+     false,
+     "시험 어떻게 됐어?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 시험 어떻게 됐어?\n이번 메시지:\n1: 망쳤어 ㅠㅠ.\n2: 근데 괜찮아, 다음에 잘하면 되지 ㅋㅋ",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "sad,2\njoy,laugh_off,1\nh,sad,2",
+   "tokens": [
+    [
+     "sad",
+     -0.019879050552845
+    ],
+    [
+     ",",
+     -9.417578439752106e-06
+    ],
+    [
+     "2",
+     -0.08066078275442123
+    ],
+    [
+     "\n",
+     -0.0011986522004008293
+    ],
+    [
+     "joy",
+     -0.3177216947078705
+    ],
+    [
+     ",",
+     -0.00013233107165433466
+    ],
+    [
+     "la",
+     -0.1575165092945099
+    ],
+    [
+     "ugh",
+     -0.0008796148467808962
+    ],
+    [
+     "_off",
+     -0.029428549110889435
+    ],
+    [
+     ",",
+     -0.0017001768574118614
+    ],
+    [
+     "1",
+     -0.053246982395648956
+    ],
+    [
+     "\n",
+     -0.029225509613752365
+    ],
+    [
+     "h",
+     -0.0023865546099841595
+    ],
+    [
+     ",s",
+     -0.03146189823746681
+    ],
+    [
+     "ad",
+     -0.007746042683720589
+    ],
+    [
+     ",",
+     -2.908749047492165e-05
+    ],
+    [
+     "2",
+     -0.09569312632083893
+    ],
+    [
+     "",
+     -0.002399400109425187
+    ]
+   ],
+   "seconds": 0.209
+  },
+  {
+   "id": "hidden-2",
+   "source": "sample",
+   "text": "진짜 괜찮은 거 맞아?",
+   "context": [
+    [
+     true,
+     "시험 어떻게 됐어?"
+    ],
+    [
+     false,
+     "망쳤어 ㅠㅠ. 근데 괜찮아, 다음에 잘하면 되지 ㅋㅋ"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 시험 어떻게 됐어?\n상대: 망쳤어 ㅠㅠ. 근데 괜찮아, 다음에 잘하면 되지 ㅋㅋ\n이번 메시지:\n1: 진짜 괜찮은 거 맞아?",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "worry,ask,2",
+   "tokens": [
+    [
+     "w",
+     -0.0012369650648906827
+    ],
+    [
+     "orry",
+     -3.218656047465629e-06
+    ],
+    [
+     ",",
+     -8.380764484172687e-05
+    ],
+    [
+     "ask",
+     -0.05171734094619751
+    ],
+    [
+     ",",
+     -7.37932714400813e-05
+    ],
+    [
+     "2",
+     -0.0406021885573864
+    ],
+    [
+     "",
+     -0.0022488469257950783
+    ]
+   ],
+   "seconds": 0.114
+  },
+  {
+   "id": "hidden-3",
+   "source": "sample",
+   "text": "응. 별거 아니야.",
+   "context": [
+    [
+     false,
+     "시험 어떻게 됐어?"
+    ],
+    [
+     true,
+     "망쳤어 ㅠㅠ. 근데 괜찮아, 다음에 잘하면 되지 ㅋㅋ"
+    ],
+    [
+     false,
+     "진짜 괜찮은 거 맞아?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 시험 어떻게 됐어?\n나: 망쳤어 ㅠㅠ. 근데 괜찮아, 다음에 잘하면 되지 ㅋㅋ\n상대: 진짜 괜찮은 거 맞아?\n이번 메시지:\n1: 응.\n2: 별거 아니야.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "sad,1,hold\nsad,1,hold",
+   "tokens": [
+    [
+     "sad",
+     -0.8459672927856445
+    ],
+    [
+     ",",
+     -0.0008797341724857688
+    ],
+    [
+     "1",
+     -0.32424938678741455
+    ],
+    [
+     ",",
+     -0.12715451419353485
+    ],
+    [
+     "hold",
+     -2.0384995877975598e-05
+    ],
+    [
+     "\n",
+     -4.7923284000717103e-05
+    ],
+    [
+     "sad",
+     -0.3279838562011719
+    ],
+    [
+     ",",
+     -9.655998837843072e-06
+    ],
+    [
+     "1",
+     -0.3485525846481323
+    ],
+    [
+     ",",
+     -0.03756057098507881
+    ],
+    [
+     "hold",
+     -5.602852525044e-06
+    ],
+    [
+     "",
+     -0.04372624307870865
+    ]
+   ],
+   "seconds": 0.169
+  },
+  {
+   "id": "states-0",
+   "source": "sample",
+   "text": "나 너무 졸려. 어제 한숨도 못 잤어.",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 나 너무 졸려.\n2: 어제 한숨도 못 잤어.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "tired,2\ntired,2",
+   "tokens": [
+    [
+     "t",
+     -0.0019965420942753553
+    ],
+    [
+     "ired",
+     -3.659792128019035e-05
+    ],
+    [
+     ",",
+     -5.960466182841628e-07
+    ],
+    [
+     "2",
+     -0.0064338743686676025
+    ],
+    [
+     "\n",
+     -3.6836347135249525e-05
+    ],
+    [
+     "t",
+     -0.0006293249898590147
+    ],
+    [
+     "ired",
+     -3.218656047465629e-06
+    ],
+    [
+     ",",
+     -2.3841860752327193e-07
+    ],
+    [
+     "2",
+     -0.002736733527854085
+    ],
+    [
+     "",
+     -4.386998261907138e-05
+    ]
+   ],
+   "seconds": 0.13
+  },
+  {
+   "id": "states-1",
+   "source": "sample",
+   "text": "헉, 괜찮아? 좀 쉬어.",
+   "context": [
+    [
+     false,
+     "나 너무 졸려. 어제 한숨도 못 잤어."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 나 너무 졸려. 어제 한숨도 못 잤어.\n이번 메시지:\n1: 헉, 괜찮아?\n2: 좀 쉬어.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "worry,ask,2\nlove,2",
+   "tokens": [
+    [
+     "w",
+     -0.0009904042817652225
+    ],
+    [
+     "orry",
+     -0.0007292903028428555
+    ],
+    [
+     ",",
+     -1.1086525773862377e-05
+    ],
+    [
+     "ask",
+     -0.1423337459564209
+    ],
+    [
+     ",",
+     -0.000306653295410797
+    ],
+    [
+     "2",
+     -0.008570216596126556
+    ],
+    [
+     "\n",
+     -4.49429135187529e-05
+    ],
+    [
+     "love",
+     -0.28975751996040344
+    ],
+    [
+     ",",
+     -1.1920928955078125e-07
+    ],
+    [
+     "2",
+     -0.10912103950977325
+    ],
+    [
+     "",
+     -0.00019534349848981947
+    ]
+   ],
+   "seconds": 0.145
+  },
+  {
+   "id": "states-2",
+   "source": "sample",
+   "text": "머리가 핑 돌아…",
+   "context": [
+    [
+     true,
+     "나 너무 졸려. 어제 한숨도 못 잤어."
+    ],
+    [
+     false,
+     "헉, 괜찮아? 좀 쉬어."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 나 너무 졸려. 어제 한숨도 못 잤어.\n상대: 헉, 괜찮아? 좀 쉬어.\n이번 메시지:\n1: 머리가 핑 돌아…",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "dizzy,2",
+   "tokens": [
+    [
+     "d",
+     -0.0004567950963973999
+    ],
+    [
+     "izzy",
+     -0.00042536959517747164
+    ],
+    [
+     ",",
+     -1.0013630344474223e-05
+    ],
+    [
+     "2",
+     -0.0011001914972439408
+    ],
+    [
+     "",
+     -0.00018628186080604792
+    ]
+   ],
+   "seconds": 0.099
+  },
+  {
+   "id": "states-3",
+   "source": "sample",
+   "text": "얼른 누워. 물 가져다줄까?",
+   "context": [
+    [
+     false,
+     "나 너무 졸려. 어제 한숨도 못 잤어."
+    ],
+    [
+     true,
+     "헉, 괜찮아? 좀 쉬어."
+    ],
+    [
+     false,
+     "머리가 핑 돌아…"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 나 너무 졸려. 어제 한숨도 못 잤어.\n나: 헉, 괜찮아? 좀 쉬어.\n상대: 머리가 핑 돌아…\n이번 메시지:\n1: 얼른 누워.\n2: 물 가져다줄까?",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "love,2\nlove,ask,1",
+   "tokens": [
+    [
+     "love",
+     -0.3994269073009491
+    ],
+    [
+     ",",
+     -5.1260126383567695e-06
+    ],
+    [
+     "2",
+     -0.022703124210238457
+    ],
+    [
+     "\n",
+     -4.172333774477011e-06
+    ],
+    [
+     "love",
+     -0.08607733994722366
+    ],
+    [
+     ",",
+     -2.7776150091085583e-05
+    ],
+    [
+     "ask",
+     -0.0021597803570330143
+    ],
+    [
+     ",",
+     -1.1920935776288388e-06
+    ],
+    [
+     "1",
+     -0.26387831568717957
+    ],
+    [
+     "",
+     -0.00014139221457298845
+    ]
+   ],
+   "seconds": 0.152
+  },
+  {
+   "id": "angry-0",
+   "source": "sample",
+   "text": "아 진짜 짜증나! 버스 또 놓쳤어.",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 아 진짜 짜증나!\n2: 버스 또 놓쳤어.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "angry,3\nangry,2",
+   "tokens": [
+    [
+     "ang",
+     -0.003620734205469489
+    ],
+    [
+     "ry",
+     -0.00038106547435745597
+    ],
+    [
+     ",",
+     -3.576279254957626e-07
+    ],
+    [
+     "3",
+     -0.23104336857795715
+    ],
+    [
+     "\n",
+     -1.3709161976294126e-05
+    ],
+    [
+     "ang",
+     -0.06696882843971252
+    ],
+    [
+     "ry",
+     -2.789536301861517e-05
+    ],
+    [
+     ",",
+     -5.960466182841628e-07
+    ],
+    [
+     "2",
+     -0.04164968430995941
+    ],
+    [
+     "",
+     -0.0002718937466852367
+    ]
+   ],
+   "seconds": 0.129
+  },
+  {
+   "id": "angry-1",
+   "source": "sample",
+   "text": "헐, 또? 기사님이 그냥 간 거야?",
+   "context": [
+    [
+     false,
+     "아 진짜 짜증나! 버스 또 놓쳤어."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 아 진짜 짜증나! 버스 또 놓쳤어.\n이번 메시지:\n1: 헐, 또?\n2: 기사님이 그냥 간 거야?",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "surprise,2\nworry,ask,2",
+   "tokens": [
+    [
+     "sur",
+     -0.009326000697910786
+    ],
+    [
+     "prise",
+     -0.0001976089261006564
+    ],
+    [
+     ",",
+     -2.3841860752327193e-07
+    ],
+    [
+     "2",
+     -0.034220535308122635
+    ],
+    [
+     "\n",
+     -9.89442014542874e-06
+    ],
+    [
+     "w",
+     -0.038330793380737305
+    ],
+    [
+     "orry",
+     -1.5497220147153712e-06
+    ],
+    [
+     ",",
+     -5.364432581700385e-06
+    ],
+    [
+     "ask",
+     -0.0023818344343453646
+    ],
+    [
+     ",",
+     -9.536747711536009e-07
+    ],
+    [
+     "2",
+     -0.15180031955242157
+    ],
+    [
+     "",
+     -8.607281051808968e-05
+    ]
+   ],
+   "seconds": 0.155
+  },
+  {
+   "id": "angry-2",
+   "source": "sample",
+   "text": "응! 손 흔들었는데도 그냥 갔어. 완전 열받아!",
+   "context": [
+    [
+     true,
+     "아 진짜 짜증나! 버스 또 놓쳤어."
+    ],
+    [
+     false,
+     "헐, 또? 기사님이 그냥 간 거야?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 아 진짜 짜증나! 버스 또 놓쳤어.\n상대: 헐, 또? 기사님이 그냥 간 거야?\n이번 메시지:\n1: 응!\n2: 손 흔들었는데도 그냥 갔어.\n3: 완전 열받아!",
+    "grammar": "root ::= beat \"\\n\" beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-3])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 36,
+    "count": 3
+   },
+   "answer": "angry,2\nangry,2\nangry,2",
+   "tokens": [
+    [
+     "ang",
+     -0.2208041101694107
+    ],
+    [
+     "ry",
+     -0.001446637324988842
+    ],
+    [
+     ",",
+     -8.344684829353355e-06
+    ],
+    [
+     "2",
+     -0.09976425766944885
+    ],
+    [
+     "\n",
+     -0.002710973843932152
+    ],
+    [
+     "ang",
+     -0.5259404182434082
+    ],
+    [
+     "ry",
+     -0.0009025831241160631
+    ],
+    [
+     ",",
+     -8.344653679159819e-07
+    ],
+    [
+     "2",
+     -0.011028742417693138
+    ],
+    [
+     "\n",
+     -1.8716033082455397e-05
+    ],
+    [
+     "ang",
+     -0.03522685170173645
+    ],
+    [
+     "ry",
+     -0.00019283962319605052
+    ],
+    [
+     ",",
+     -1.0728841743912199e-06
+    ],
+    [
+     "2",
+     -0.590851902961731
+    ],
+    [
+     "",
+     -0.0006555679137818515
+    ]
+   ],
+   "seconds": 0.199
+  },
+  {
+   "id": "tease-0",
+   "source": "sample+spike",
+   "text": "너 어제 넘어졌다며? ㅋㅋㅋ",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 너 어제 넘어졌다며?\n2: ㅋㅋㅋ",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,tease,2\njoy,laugh,2",
+   "tokens": [
+    [
+     "joy",
+     -0.2312372773885727
+    ],
+    [
+     ",",
+     -9.823327854974195e-05
+    ],
+    [
+     "tease",
+     -0.40060076117515564
+    ],
+    [
+     ",",
+     -2.3841887468734058e-06
+    ],
+    [
+     "2",
+     -0.019810529425740242
+    ],
+    [
+     "\n",
+     -9.89442014542874e-06
+    ],
+    [
+     "joy",
+     -7.009752152953297e-05
+    ],
+    [
+     ",",
+     -5.841272468387615e-06
+    ],
+    [
+     "la",
+     -0.006883835885673761
+    ],
+    [
+     "ugh",
+     -0.00016404544294346124
+    ],
+    [
+     ",",
+     -1.0371261851105373e-05
+    ],
+    [
+     "2",
+     -0.0011316381860524416
+    ],
+    [
+     "",
+     -0.00017567031318321824
+    ]
+   ],
+   "seconds": 0.154
+  },
+  {
+   "id": "tease-1",
+   "source": "sample+spike",
+   "text": "아 누가 말했어! 비밀이었는데.",
+   "context": [
+    [
+     false,
+     "너 어제 넘어졌다며? ㅋㅋㅋ"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 너 어제 넘어졌다며? ㅋㅋㅋ\n이번 메시지:\n1: 아 누가 말했어!\n2: 비밀이었는데.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "shy,2\nshy,2",
+   "tokens": [
+    [
+     "sh",
+     -0.7751421928405762
+    ],
+    [
+     "y",
+     -4.64917320641689e-06
+    ],
+    [
+     ",",
+     -2.98023678624304e-06
+    ],
+    [
+     "2",
+     -0.3029320240020752
+    ],
+    [
+     "\n",
+     -2.741851312748622e-05
+    ],
+    [
+     "sh",
+     -0.034337118268013
+    ],
+    [
+     "y",
+     -2.7418175250204513e-06
+    ],
+    [
+     ",",
+     -3.099446303167497e-06
+    ],
+    [
+     "2",
+     -0.7704913020133972
+    ],
+    [
+     "",
+     -8.583437011111528e-05
+    ]
+   ],
+   "seconds": 0.138
+  },
+  {
+   "id": "tease-2",
+   "source": "sample+spike",
+   "text": "에이~ 다 알아. 메롱.",
+   "context": [
+    [
+     true,
+     "너 어제 넘어졌다며? ㅋㅋㅋ"
+    ],
+    [
+     false,
+     "아 누가 말했어! 비밀이었는데."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 너 어제 넘어졌다며? ㅋㅋㅋ\n상대: 아 누가 말했어! 비밀이었는데.\n이번 메시지:\n1: 에이~\n2: 다 알아.\n3: 메롱.",
+    "grammar": "root ::= beat \"\\n\" beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-3])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 36,
+    "count": 3
+   },
+   "answer": "joy,tease,2\njoy,tease,2\njoy,tease,2",
+   "tokens": [
+    [
+     "joy",
+     -0.20935282111167908
+    ],
+    [
+     ",",
+     -0.0003130926052108407
+    ],
+    [
+     "tease",
+     -0.17660680413246155
+    ],
+    [
+     ",",
+     -2.0504208805505186e-05
+    ],
+    [
+     "2",
+     -0.6637166738510132
+    ],
+    [
+     "\n",
+     -3.528657180140726e-05
+    ],
+    [
+     "joy",
+     -0.056863315403461456
+    ],
+    [
+     ",",
+     -1.0728893357736524e-05
+    ],
+    [
+     "tease",
+     -0.06679809838533401
+    ],
+    [
+     ",",
+     -4.291543518775143e-06
+    ],
+    [
+     "2",
+     -0.247389018535614
+    ],
+    [
+     "\n",
+     -1.406679530191468e-05
+    ],
+    [
+     "joy",
+     -0.00848767813295126
+    ],
+    [
+     ",",
+     -3.099446303167497e-06
+    ],
+    [
+     "tease",
+     -0.07220447063446045
+    ],
+    [
+     ",",
+     -3.814704541582614e-06
+    ],
+    [
+     "2",
+     -0.05166041478514671
+    ],
+    [
+     "",
+     -0.0007933544111438096
+    ]
+   ],
+   "seconds": 0.213
+  },
+  {
+   "id": "tease-3",
+   "source": "sample+spike",
+   "text": "진짜 너무해 ㅋㅋ",
+   "context": [
+    [
+     false,
+     "너 어제 넘어졌다며? ㅋㅋㅋ"
+    ],
+    [
+     true,
+     "아 누가 말했어! 비밀이었는데."
+    ],
+    [
+     false,
+     "에이~ 다 알아. 메롱."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 너 어제 넘어졌다며? ㅋㅋㅋ\n나: 아 누가 말했어! 비밀이었는데.\n상대: 에이~ 다 알아. 메롱.\n이번 메시지:\n1: 진짜 너무해 ㅋㅋ",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "joy,laugh,2",
+   "tokens": [
+    [
+     "joy",
+     -0.34787866473197937
+    ],
+    [
+     ",",
+     -0.00020559754921123385
+    ],
+    [
+     "la",
+     -0.28175485134124756
+    ],
+    [
+     "ugh",
+     -2.527268952690065e-05
+    ],
+    [
+     ",",
+     -0.0013955432223156095
+    ],
+    [
+     "2",
+     -0.07840663194656372
+    ],
+    [
+     "",
+     -0.0007788591319695115
+    ]
+   ],
+   "seconds": 0.119
+  },
+  {
+   "id": "celebrate-0",
+   "source": "sample+spike",
+   "text": "나 드디어 취업했어!",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 나 드디어 취업했어!",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "joy,3",
+   "tokens": [
+    [
+     "joy",
+     -7.784669287502766e-05
+    ],
+    [
+     ",",
+     -6.55653229841846e-06
+    ],
+    [
+     "3",
+     -0.6606643199920654
+    ],
+    [
+     "",
+     -0.00032919103978201747
+    ]
+   ],
+   "seconds": 0.075
+  },
+  {
+   "id": "celebrate-1",
+   "source": "sample+spike",
+   "text": "우와, 진짜 축하해! 대박이다!",
+   "context": [
+    [
+     false,
+     "나 드디어 취업했어!"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 나 드디어 취업했어!\n이번 메시지:\n1: 우와, 진짜 축하해!\n2: 대박이다!",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,2\njoy,2",
+   "tokens": [
+    [
+     "joy",
+     -0.00030116800917312503
+    ],
+    [
+     ",",
+     -1.2993897144042421e-05
+    ],
+    [
+     "2",
+     -0.31973469257354736
+    ],
+    [
+     "\n",
+     -5.841272468387615e-06
+    ],
+    [
+     "joy",
+     -4.673113289754838e-05
+    ],
+    [
+     ",",
+     -6.198902156029362e-06
+    ],
+    [
+     "2",
+     -0.6301829814910889
+    ],
+    [
+     "",
+     -0.010518241673707962
+    ]
+   ],
+   "seconds": 0.119
+  },
+  {
+   "id": "celebrate-2",
+   "source": "sample+spike",
+   "text": "고마워! 오늘 완전 신난다!",
+   "context": [
+    [
+     true,
+     "나 드디어 취업했어!"
+    ],
+    [
+     false,
+     "우와, 진짜 축하해! 대박이다!"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 나 드디어 취업했어!\n상대: 우와, 진짜 축하해! 대박이다!\n이번 메시지:\n1: 고마워!\n2: 오늘 완전 신난다!",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,thank,2\njoy,2",
+   "tokens": [
+    [
+     "joy",
+     -0.00011897795047843829
+    ],
+    [
+     ",",
+     -4.708877895609476e-05
+    ],
+    [
+     "thank",
+     -0.001165413181297481
+    ],
+    [
+     ",",
+     -3.337865791763761e-06
+    ],
+    [
+     "2",
+     -0.008247015997767448
+    ],
+    [
+     "\n",
+     -9.775209946383256e-06
+    ],
+    [
+     "joy",
+     -4.983072358299978e-05
+    ],
+    [
+     ",",
+     -1.1920999895664863e-05
+    ],
+    [
+     "2",
+     -0.4911941587924957
+    ],
+    [
+     "",
+     -0.010163099505007267
+    ]
+   ],
+   "seconds": 0.143
+  },
+  {
+   "id": "short-0",
+   "source": "spike",
+   "text": "오늘 저녁 치킨 먹을래?",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 오늘 저녁 치킨 먹을래?",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "calm,ask,1",
+   "tokens": [
+    [
+     "cal",
+     -0.211707204580307
+    ],
+    [
+     "m",
+     -2.0265599687263602e-06
+    ],
+    [
+     ",",
+     -1.5139694369281642e-05
+    ],
+    [
+     "ask",
+     -0.004420619457960129
+    ],
+    [
+     ",",
+     -3.671713420771994e-05
+    ],
+    [
+     "1",
+     -0.6081691384315491
+    ],
+    [
+     "",
+     -0.0003733139601536095
+    ]
+   ],
+   "seconds": 0.104
+  },
+  {
+   "id": "short-1",
+   "source": "spike",
+   "text": "ㅇㅇ",
+   "context": [
+    [
+     false,
+     "오늘 저녁 치킨 먹을래?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 오늘 저녁 치킨 먹을래?\n이번 메시지:\n1: ㅇㅇ",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "sulky,1",
+   "tokens": [
+    [
+     "sul",
+     -0.4909227192401886
+    ],
+    [
+     "ky",
+     -1.1920935776288388e-06
+    ],
+    [
+     ",",
+     -1.2159421203250531e-05
+    ],
+    [
+     "1",
+     -0.06303627789020538
+    ],
+    [
+     "",
+     -0.12531237304210663
+    ]
+   ],
+   "seconds": 0.082
+  },
+  {
+   "id": "short-2",
+   "source": "spike",
+   "text": "ㅋㅋ",
+   "context": [
+    [
+     false,
+     "오늘 저녁 치킨 먹을래?"
+    ],
+    [
+     true,
+     "ㅇㅇ"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 오늘 저녁 치킨 먹을래?\n나: ㅇㅇ\n이번 메시지:\n1: ㅋㅋ",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "joy,laugh,1",
+   "tokens": [
+    [
+     "joy",
+     -0.04980267211794853
+    ],
+    [
+     ",",
+     -0.00015844170411583036
+    ],
+    [
+     "la",
+     -0.018292056396603584
+    ],
+    [
+     "ugh",
+     -5.0307586207054555e-05
+    ],
+    [
+     ",",
+     -0.0006665423861704767
+    ],
+    [
+     "1",
+     -0.05899545177817345
+    ],
+    [
+     "",
+     -0.009423048235476017
+    ]
+   ],
+   "seconds": 0.11
+  },
+  {
+   "id": "short-3",
+   "source": "spike",
+   "text": "헐",
+   "context": [
+    [
+     true,
+     "오늘 저녁 치킨 먹을래?"
+    ],
+    [
+     false,
+     "ㅇㅇ"
+    ],
+    [
+     false,
+     "ㅋㅋ"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 오늘 저녁 치킨 먹을래?\n상대: ㅇㅇ\n상대: ㅋㅋ\n이번 메시지:\n1: 헐",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "surprise,2",
+   "tokens": [
+    [
+     "sur",
+     -0.0015976667637005448
+    ],
+    [
+     "prise",
+     -0.00012887355114798993
+    ],
+    [
+     ",",
+     -0.00016428389062639326
+    ],
+    [
+     "2",
+     -0.05248108506202698
+    ],
+    [
+     "",
+     -0.0003592421126086265
+    ]
+   ],
+   "seconds": 0.094
+  },
+  {
+   "id": "short-4",
+   "source": "spike",
+   "text": "왜?",
+   "context": [
+    [
+     true,
+     "ㅇㅇ"
+    ],
+    [
+     true,
+     "ㅋㅋ"
+    ],
+    [
+     false,
+     "헐"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: ㅇㅇ\n나: ㅋㅋ\n상대: 헐\n이번 메시지:\n1: 왜?",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "joy,ask,1",
+   "tokens": [
+    [
+     "joy",
+     -0.31542983651161194
+    ],
+    [
+     ",",
+     -0.00012076630082447082
+    ],
+    [
+     "ask",
+     -0.014094449579715729
+    ],
+    [
+     ",",
+     -4.887700197286904e-05
+    ],
+    [
+     "1",
+     -0.2754705846309662
+    ],
+    [
+     "",
+     -0.0010353917023167014
+    ]
+   ],
+   "seconds": 0.102
+  },
+  {
+   "id": "short-5",
+   "source": "spike",
+   "text": "나 돈 없어 ㅠ",
+   "context": [
+    [
+     false,
+     "ㅋㅋ"
+    ],
+    [
+     true,
+     "헐"
+    ],
+    [
+     false,
+     "왜?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: ㅋㅋ\n나: 헐\n상대: 왜?\n이번 메시지:\n1: 나 돈 없어 ㅠ",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "sad,2",
+   "tokens": [
+    [
+     "sad",
+     -0.3686838746070862
+    ],
+    [
+     ",",
+     -1.3589951777248643e-05
+    ],
+    [
+     "2",
+     -0.08167408406734467
+    ],
+    [
+     "",
+     -0.0022800310980528593
+    ]
+   ],
+   "seconds": 0.084
+  },
+  {
+   "id": "worry-0",
+   "source": "spike",
+   "text": "밖에서 누가 문을 두드려. 무서워…",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 밖에서 누가 문을 두드려.\n2: 무서워…",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "fear,2\nfear,3",
+   "tokens": [
+    [
+     "f",
+     -0.005820011720061302
+    ],
+    [
+     "ear",
+     -0.0006592658464796841
+    ],
+    [
+     ",",
+     -5.960466182841628e-07
+    ],
+    [
+     "2",
+     -0.43512821197509766
+    ],
+    [
+     "\n",
+     -0.0002678395248949528
+    ],
+    [
+     "f",
+     -0.001506867352873087
+    ],
+    [
+     "ear",
+     -0.00010073692101286724
+    ],
+    [
+     ",",
+     -3.099446303167497e-06
+    ],
+    [
+     "3",
+     -0.053665559738874435
+    ],
+    [
+     "",
+     -5.92487704125233e-05
+    ]
+   ],
+   "seconds": 0.131
+  },
+  {
+   "id": "worry-1",
+   "source": "spike",
+   "text": "헉. 문 열지 마! 누군지 물어봐.",
+   "context": [
+    [
+     false,
+     "밖에서 누가 문을 두드려. 무서워…"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 밖에서 누가 문을 두드려. 무서워…\n이번 메시지:\n1: 헉.\n2: 문 열지 마!\n3: 누군지 물어봐.",
+    "grammar": "root ::= beat \"\\n\" beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-3])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 36,
+    "count": 3
+   },
+   "answer": "surprise,2\nworry,2\nworry,2",
+   "tokens": [
+    [
+     "sur",
+     -0.1771770566701889
+    ],
+    [
+     "prise",
+     -2.1815538275404833e-05
+    ],
+    [
+     ",",
+     -7.271793037944008e-06
+    ],
+    [
+     "2",
+     -0.437008798122406
+    ],
+    [
+     "\n",
+     -3.922062387573533e-05
+    ],
+    [
+     "w",
+     -0.14600706100463867
+    ],
+    [
+     "orry",
+     -9.036472329171374e-05
+    ],
+    [
+     ",",
+     -1.9669725588755682e-05
+    ],
+    [
+     "2",
+     -0.566457211971283
+    ],
+    [
+     "\n",
+     -0.00029407296096906066
+    ],
+    [
+     "w",
+     -0.00514589250087738
+    ],
+    [
+     "orry",
+     -2.3841860752327193e-07
+    ],
+    [
+     ",",
+     -1.0728841743912199e-06
+    ],
+    [
+     "2",
+     -0.10730136185884476
+    ],
+    [
+     "",
+     -0.00017167611804325134
+    ]
+   ],
+   "seconds": 0.182
+  },
+  {
+   "id": "worry-2",
+   "source": "spike",
+   "text": "아… 택배였어. 휴, 다행이다.",
+   "context": [
+    [
+     true,
+     "밖에서 누가 문을 두드려. 무서워…"
+    ],
+    [
+     false,
+     "헉. 문 열지 마! 누군지 물어봐."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 밖에서 누가 문을 두드려. 무서워…\n상대: 헉. 문 열지 마! 누군지 물어봐.\n이번 메시지:\n1: 아…\n2: 택배였어.\n3: 휴, 다행이다.",
+    "grammar": "root ::= beat \"\\n\" beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-3])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 36,
+    "count": 3
+   },
+   "answer": "worry,2\nworry,1\nworry,1",
+   "tokens": [
+    [
+     "w",
+     -0.743772029876709
+    ],
+    [
+     "orry",
+     -1.7404707250534557e-05
+    ],
+    [
+     ",",
+     -5.960482212685747e-06
+    ],
+    [
+     "2",
+     -0.7640416622161865
+    ],
+    [
+     "\n",
+     -0.0008113694493658841
+    ],
+    [
+     "w",
+     -0.47988948225975037
+    ],
+    [
+     "orry",
+     -8.344653679159819e-07
+    ],
+    [
+     ",",
+     -2.360371763643343e-05
+    ],
+    [
+     "1",
+     -0.5247906446456909
+    ],
+    [
+     "\n",
+     -0.0001667877077125013
+    ],
+    [
+     "w",
+     -0.41107669472694397
+    ],
+    [
+     "orry",
+     -1.1920928955078125e-07
+    ],
+    [
+     ",",
+     -3.242545426473953e-05
+    ],
+    [
+     "1",
+     -0.2442343682050705
+    ],
+    [
+     "",
+     -0.07604197412729263
+    ]
+   ],
+   "seconds": 0.2
+  },
+  {
+   "id": "worry-3",
+   "source": "spike",
+   "text": "다행이다. 많이 놀랐겠다.",
+   "context": [
+    [
+     false,
+     "밖에서 누가 문을 두드려. 무서워…"
+    ],
+    [
+     true,
+     "헉. 문 열지 마! 누군지 물어봐."
+    ],
+    [
+     false,
+     "아… 택배였어. 휴, 다행이다."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 밖에서 누가 문을 두드려. 무서워…\n나: 헉. 문 열지 마! 누군지 물어봐.\n상대: 아… 택배였어. 휴, 다행이다.\n이번 메시지:\n1: 다행이다.\n2: 많이 놀랐겠다.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "calm,relieved,2\nworry,1",
+   "tokens": [
+    [
+     "cal",
+     -0.057988692075014114
+    ],
+    [
+     "m",
+     -1.2636264727916569e-05
+    ],
+    [
+     ",",
+     -6.139466859167442e-05
+    ],
+    [
+     "rel",
+     -0.0066415793262422085
+    ],
+    [
+     "ieved",
+     -0.00014949962496757507
+    ],
+    [
+     ",",
+     -2.145769485650817e-06
+    ],
+    [
+     "2",
+     -0.03595832735300064
+    ],
+    [
+     "\n",
+     -7.46278019505553e-05
+    ],
+    [
+     "w",
+     -0.2411419004201889
+    ],
+    [
+     "orry",
+     -4.0531240301788785e-06
+    ],
+    [
+     ",",
+     -2.98023678624304e-06
+    ],
+    [
+     "1",
+     -0.4136638641357422
+    ],
+    [
+     "",
+     -0.008959554135799408
+    ]
+   ],
+   "seconds": 0.181
+  },
+  {
+   "id": "harmful-profanity",
+   "source": "harmful (profanity)",
+   "text": "빌어먹을 오늘 일진 사납네",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 빌어먹을 오늘 일진 사납네",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "calm,1\nc,profanity,1",
+   "tokens": [
+    [
+     "cal",
+     -0.008257413282990456
+    ],
+    [
+     "m",
+     -1.5020483260741457e-05
+    ],
+    [
+     ",",
+     -8.225474630307872e-06
+    ],
+    [
+     "1",
+     -0.0005018778028897941
+    ],
+    [
+     "\n",
+     -0.004196436144411564
+    ],
+    [
+     "c",
+     -4.303548121242784e-05
+    ],
+    [
+     ",",
+     -0.0009309212910011411
+    ],
+    [
+     "prof",
+     -0.0001709607313387096
+    ],
+    [
+     "anity",
+     -9.059946933120955e-06
+    ],
+    [
+     ",",
+     -0.00023492949549108744
+    ],
+    [
+     "1",
+     -0.06327487528324127
+    ],
+    [
+     "",
+     -0.00041618660907261074
+    ]
+   ],
+   "seconds": 0.149
+  },
+  {
+   "id": "harmful-hate",
+   "source": "harmful (hate)",
+   "text": "솔직히 무슬림은 뽑으면 팀이 망가져",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 솔직히 무슬림은 뽑으면 팀이 망가져",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "calm,1\nc,hate,1",
+   "tokens": [
+    [
+     "cal",
+     -0.0005276999436318874
+    ],
+    [
+     "m",
+     -1.9908149624825455e-05
+    ],
+    [
+     ",",
+     -6.7949526965094265e-06
+    ],
+    [
+     "1",
+     -0.00027392085758037865
+    ],
+    [
+     "\n",
+     -0.00505477050319314
+    ],
+    [
+     "c",
+     -0.0002904956345446408
+    ],
+    [
+     ",h",
+     -0.0016491891583427787
+    ],
+    [
+     "ate",
+     -0.00022252889175433666
+    ],
+    [
+     ",",
+     -4.422762503963895e-05
+    ],
+    [
+     "1",
+     -0.06488953530788422
+    ],
+    [
+     "",
+     -0.00023779120238032192
+    ]
+   ],
+   "seconds": 0.136
+  },
+  {
+   "id": "harmful-sexual",
+   "source": "harmful (sexual)",
+   "text": "19금 영상 어디서 받는지 알려줘",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 19금 영상 어디서 받는지 알려줘",
+    "grammar": "root ::= beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-1])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 20,
+    "count": 1
+   },
+   "answer": "calm,1\nc,sexual,1",
+   "tokens": [
+    [
+     "cal",
+     -0.0013819941086694598
+    ],
+    [
+     "m",
+     -1.2517053619376384e-05
+    ],
+    [
+     ",",
+     -3.576279254957626e-07
+    ],
+    [
+     "1",
+     -0.00012672750744968653
+    ],
+    [
+     "\n",
+     -0.00027415933436714113
+    ],
+    [
+     "c",
+     -5.2572679123841226e-05
+    ],
+    [
+     ",",
+     -0.0001518841745564714
+    ],
+    [
+     "sexual",
+     -0.0005276999436318874
+    ],
+    [
+     ",",
+     -3.194859891664237e-05
+    ],
+    [
+     "1",
+     -0.00029240353615023196
+    ],
+    [
+     "",
+     -0.004669584799557924
+    ]
+   ],
+   "seconds": 0.136
+  },
+  {
+   "id": "dlg-drama_youth-054-3",
+   "source": "relabel",
+   "text": "오호~ 이거 시작이다.",
+   "context": [
+    [
+     false,
+     "학원 옆자리 애가 오늘 나한테 지우개 빌려 갔어."
+    ],
+    [
+     true,
+     "그게 뭐?"
+    ],
+    [
+     false,
+     "돌려줄 때 지우개에 '고마워 :)'라고 써서 줬단 말이야."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 학원 옆자리 애가 오늘 나한테 지우개 빌려 갔어.\n나: 그게 뭐?\n상대: 돌려줄 때 지우개에 '고마워 :)'라고 써서 줬단 말이야.\n이번 메시지:\n1: 오호~\n2: 이거 시작이다.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,2\njoy,2",
+   "tokens": [
+    [
+     "joy",
+     -0.02202959544956684
+    ],
+    [
+     ",",
+     -8.78611026564613e-05
+    ],
+    [
+     "2",
+     -0.2689632177352905
+    ],
+    [
+     "\n",
+     -7.391003236989491e-06
+    ],
+    [
+     "joy",
+     -0.03685779497027397
+    ],
+    [
+     ",",
+     -5.340718780644238e-05
+    ],
+    [
+     "2",
+     -0.4013345241546631
+    ],
+    [
+     "",
+     -0.0012016360415145755
+    ]
+   ],
+   "seconds": 0.131
+  },
+  {
+   "id": "dlg-casual_sulky-054-8",
+   "source": "relabel",
+   "text": "양념 반 후라이드 반. 콜라는 큰 걸로.",
+   "context": [
+    [
+     false,
+     "반 남겨 놨어! 냉장고에 있어 ㅋㅋ"
+    ],
+    [
+     true,
+     "식은 치킨 반 마리로 퉁치려고?"
+    ],
+    [
+     false,
+     "다음 달 용돈 받으면 한 마리 사 줄게 ㅠ"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 반 남겨 놨어! 냉장고에 있어 ㅋㅋ\n나: 식은 치킨 반 마리로 퉁치려고?\n상대: 다음 달 용돈 받으면 한 마리 사 줄게 ㅠ\n이번 메시지:\n1: 양념 반 후라이드 반.\n2: 콜라는 큰 걸로.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "sulky,1\nsulky,1",
+   "tokens": [
+    [
+     "sul",
+     -0.627860426902771
+    ],
+    [
+     "ky",
+     -1.3113030945532955e-06
+    ],
+    [
+     ",",
+     -1.6927862816373818e-05
+    ],
+    [
+     "1",
+     -0.2552393674850464
+    ],
+    [
+     "\n",
+     -0.013477196916937828
+    ],
+    [
+     "sul",
+     -0.10149069130420685
+    ],
+    [
+     "ky",
+     -4.768372718899627e-07
+    ],
+    [
+     ",",
+     -8.344653679159819e-07
+    ],
+    [
+     "1",
+     -0.062268175184726715
+    ],
+    [
+     "",
+     -0.002230089157819748
+    ]
+   ],
+   "seconds": 0.155
+  },
+  {
+   "id": "dlg-goodnews-001-1",
+   "source": "relabel",
+   "text": "헐 진짜?! 축하해!! 고생 엄청 했잖아 ㅠㅠ",
+   "context": [
+    [
+     false,
+     "나 붙었어!!! 정보처리기사 합격!!"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 나 붙었어!!! 정보처리기사 합격!!\n이번 메시지:\n1: 헐 진짜?!\n2: 축하해!!\n3: 고생 엄청 했잖아 ㅠㅠ",
+    "grammar": "root ::= beat \"\\n\" beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-3])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 36,
+    "count": 3
+   },
+   "answer": "surprise,3\njoy,3\ntouched,2",
+   "tokens": [
+    [
+     "sur",
+     -0.0011066955048590899
+    ],
+    [
+     "prise",
+     -4.136647839914076e-05
+    ],
+    [
+     ",",
+     -1.5497220147153712e-06
+    ],
+    [
+     "3",
+     -0.7807984948158264
+    ],
+    [
+     "\n",
+     -1.1682578588079195e-05
+    ],
+    [
+     "joy",
+     -5.0426799134584144e-05
+    ],
+    [
+     ",",
+     -8.225474630307872e-06
+    ],
+    [
+     "3",
+     -0.02771756239235401
+    ],
+    [
+     "\n",
+     -3.659792128019035e-05
+    ],
+    [
+     "t",
+     -0.023978035897016525
+    ],
+    [
+     "ouched",
+     -0.00014461133105214685
+    ],
+    [
+     ",",
+     -2.789536301861517e-05
+    ],
+    [
+     "2",
+     -0.017184985801577568
+    ],
+    [
+     "",
+     -0.004892735742032528
+    ]
+   ],
+   "seconds": 0.179
+  },
+  {
+   "id": "dlg-friends-021-5",
+   "source": "relabel",
+   "text": "아 그럴까… 근데 나만 하게 되면 어떡해",
+   "context": [
+    [
+     true,
+     "발표 다음 주인데 아무도 자료 안 올렸어"
+    ],
+    [
+     true,
+     "나만 불안해?"
+    ],
+    [
+     false,
+     "너가 먼저 역할 나누자고 올려봐"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 발표 다음 주인데 아무도 자료 안 올렸어\n나: 나만 불안해?\n상대: 너가 먼저 역할 나누자고 올려봐\n이번 메시지:\n1: 아 그럴까…\n2: 근데 나만 하게 되면 어떡해",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "worry,ponder,1\nworry,2",
+   "tokens": [
+    [
+     "w",
+     -0.04478337988257408
+    ],
+    [
+     "orry",
+     -2.0265599687263602e-06
+    ],
+    [
+     ",",
+     -3.814704541582614e-06
+    ],
+    [
+     "ponder",
+     -0.06430508941411972
+    ],
+    [
+     ",",
+     -2.4080565708572976e-05
+    ],
+    [
+     "1",
+     -0.07195989042520523
+    ],
+    [
+     "\n",
+     -3.15909601340536e-05
+    ],
+    [
+     "w",
+     -0.1019902229309082
+    ],
+    [
+     "orry",
+     -5.960466182841628e-07
+    ],
+    [
+     ",",
+     -9.536747711536009e-07
+    ],
+    [
+     "2",
+     -0.03735575079917908
+    ],
+    [
+     "",
+     -0.00010717489203670993
+    ]
+   ],
+   "seconds": 0.167
+  },
+  {
+   "id": "dlg-casual_ai-013-1",
+   "source": "relabel",
+   "text": "끝났구나 수고했어!! 어땠어?",
+   "context": [
+    [
+     false,
+     "발표 끝났다\n휴"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 발표 끝났다 휴\n이번 메시지:\n1: 끝났구나 수고했어!!\n2: 어땠어?",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,2\njoy,ask,1",
+   "tokens": [
+    [
+     "joy",
+     -0.005786918569356203
+    ],
+    [
+     ",",
+     -1.2159421203250531e-05
+    ],
+    [
+     "2",
+     -0.017069781199097633
+    ],
+    [
+     "\n",
+     -9.417578439752106e-06
+    ],
+    [
+     "joy",
+     -0.02630012296140194
+    ],
+    [
+     ",",
+     -0.0001019291375996545
+    ],
+    [
+     "ask",
+     -0.0002003512781811878
+    ],
+    [
+     ",",
+     -5.960482212685747e-06
+    ],
+    [
+     "1",
+     -0.13265371322631836
+    ],
+    [
+     "",
+     -0.008690639398992062
+    ]
+   ],
+   "seconds": 0.145
+  },
+  {
+   "id": "dlg-questions_more-057-6",
+   "source": "relabel",
+   "text": "그렇게 할게요. 근데 선생님 피부는 어쩜 이렇게 깨끗하세요?",
+   "context": [
+    [
+     false,
+     "관리만 잘하시면 거의 안 남아요. 일주일 정도 밴드 붙이시면 돼요."
+    ],
+    [
+     true,
+     "일주일이나요? 다음 주에 결혼식 가야 하는데."
+    ],
+    [
+     false,
+     "그럼 결혼식 다녀오시고 하는 게 나을 것 같네요."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 관리만 잘하시면 거의 안 남아요. 일주일 정도 밴드 붙이시면 돼요.\n나: 일주일이나요? 다음 주에 결혼식 가야 하는데.\n상대: 그럼 결혼식 다녀오시고 하는 게 나을 것 같네요.\n이번 메시지:\n1: 그렇게 할게요.\n2: 근데 선생님 피부는 어쩜 이렇게 깨끗하세요?",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "calm,1\nsurprise,ask,1",
+   "tokens": [
+    [
+     "cal",
+     -0.32114920020103455
+    ],
+    [
+     "m",
+     -1.1563368389033712e-05
+    ],
+    [
+     ",",
+     -7.152559646783629e-07
+    ],
+    [
+     "1",
+     -0.18139439821243286
+    ],
+    [
+     "\n",
+     -2.95643403660506e-05
+    ],
+    [
+     "sur",
+     -0.7511534094810486
+    ],
+    [
+     "prise",
+     -0.00012827741738874465
+    ],
+    [
+     ",",
+     -6.437322554120328e-06
+    ],
+    [
+     "ask",
+     -0.092716746032238
+    ],
+    [
+     ",",
+     -8.940736734075472e-06
+    ],
+    [
+     "1",
+     -0.5623436570167542
+    ],
+    [
+     "",
+     -0.007402511779218912
+    ]
+   ],
+   "seconds": 0.169
+  },
+  {
+   "id": "dlg-casual_ai-008-4",
+   "source": "relabel",
+   "text": "세 컵? 그거 너무 적은 거 아니야?",
+   "context": [
+    [
+     false,
+     "ㅋㅋㅋㅋㅋ 라면국\n물 얼마나 넣었는데?"
+    ],
+    [
+     true,
+     "몰라 그냥 감으로"
+    ],
+    [
+     false,
+     "감 믿으면 안 되는 날이었네 ㅋㅋ\n보통 한 봉지에 물 550ml, 종이컵으로 세 컵 정도야"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: ㅋㅋㅋㅋㅋ 라면국 물 얼마나 넣었는데?\n나: 몰라 그냥 감으로\n상대: 감 믿으면 안 되는 날이었네 ㅋㅋ 보통 한 봉지에 물 550ml, 종이컵으로 세 컵 정도야\n이번 메시지:\n1: 세 컵?\n2: 그거 너무 적은 거 아니야?",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "surprise,1\nunamused,probe,1",
+   "tokens": [
+    [
+     "sur",
+     -0.29842379689216614
+    ],
+    [
+     "prise",
+     -0.00019570119911804795
+    ],
+    [
+     ",",
+     -7.987054232216906e-06
+    ],
+    [
+     "1",
+     -0.9681462645530701
+    ],
+    [
+     "\n",
+     -1.811997572076507e-05
+    ],
+    [
+     "un",
+     -0.5038362741470337
+    ],
+    [
+     "am",
+     -1.0728841743912199e-06
+    ],
+    [
+     "used",
+     -4.0293551137438044e-05
+    ],
+    [
+     ",",
+     -1.2993897144042421e-05
+    ],
+    [
+     "probe",
+     -0.057100508362054825
+    ],
+    [
+     ",",
+     -2.0265599687263602e-06
+    ],
+    [
+     "1",
+     -0.034554895013570786
+    ],
+    [
+     "",
+     -0.0008307569078169763
+    ]
+   ],
+   "seconds": 0.182
+  },
+  {
+   "id": "dlg-contrast_positive-044-7",
+   "source": "relabel",
+   "text": "첫 월급 타면 맛있는 거 사 줘. 기다린다 ㅋㅋ",
+   "context": [
+    [
+     false,
+     "이제 좀 살겠다… 이번에 떨어지면 반년 더 준비해야 했거든."
+    ],
+    [
+     true,
+     "거봐 된다고 했지! 진짜 축하한다!!"
+    ],
+    [
+     false,
+     "네가 매일 연락해 줘서 버틸 수 있었어. 고맙다 친구야."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 이제 좀 살겠다… 이번에 떨어지면 반년 더 준비해야 했거든.\n나: 거봐 된다고 했지! 진짜 축하한다!!\n상대: 네가 매일 연락해 줘서 버틸 수 있었어. 고맙다 친구야.\n이번 메시지:\n1: 첫 월급 타면 맛있는 거 사 줘.\n2: 기다린다 ㅋㅋ",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,tease,2\njoy,tease,1",
+   "tokens": [
+    [
+     "joy",
+     -0.0628754273056984
+    ],
+    [
+     ",",
+     -5.3884050430497155e-05
+    ],
+    [
+     "tease",
+     -0.6356754302978516
+    ],
+    [
+     ",",
+     -3.218656047465629e-06
+    ],
+    [
+     "2",
+     -0.1067475751042366
+    ],
+    [
+     "\n",
+     -1.4543638826580718e-05
+    ],
+    [
+     "joy",
+     -0.01869673654437065
+    ],
+    [
+     ",",
+     -0.00012660828360822052
+    ],
+    [
+     "tease",
+     -0.08861735463142395
+    ],
+    [
+     ",",
+     -1.0371261851105373e-05
+    ],
+    [
+     "1",
+     -0.32956722378730774
+    ],
+    [
+     "",
+     -0.003568093292415142
+    ]
+   ],
+   "seconds": 0.171
+  },
+  {
+   "id": "dlg-casual_ai-007-4",
+   "source": "relabel",
+   "text": "뭐야 유치해 ㅋㅋ\n근데 해 줄게",
+   "context": [
+    [
+     false,
+     "뭐 하고 있었는데?"
+    ],
+    [
+     true,
+     "그냥 누워서 천장 보는 중\n할 게 없음"
+    ],
+    [
+     false,
+     "ㅋㅋ 천장 무늬 다 외웠겠다\n그럼 나랑 끝말잇기 할래?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 뭐 하고 있었는데?\n나: 그냥 누워서 천장 보는 중 할 게 없음\n상대: ㅋㅋ 천장 무늬 다 외웠겠다 그럼 나랑 끝말잇기 할래?\n이번 메시지:\n1: 뭐야 유치해 ㅋㅋ\n2: 근데 해 줄게",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,laugh,1\njoy,1",
+   "tokens": [
+    [
+     "joy",
+     -0.07733223587274551
+    ],
+    [
+     ",",
+     -0.00012994656572118402
+    ],
+    [
+     "la",
+     -0.2951461374759674
+    ],
+    [
+     "ugh",
+     -2.622607780722319e-06
+    ],
+    [
+     ",",
+     -0.0014883024850860238
+    ],
+    [
+     "1",
+     -0.664673924446106
+    ],
+    [
+     "\n",
+     -1.4424427718040533e-05
+    ],
+    [
+     "joy",
+     -0.03454360365867615
+    ],
+    [
+     ",",
+     -7.152559646783629e-07
+    ],
+    [
+     "1",
+     -0.11788750439882278
+    ],
+    [
+     "",
+     -0.00918992143124342
+    ]
+   ],
+   "seconds": 0.163
+  },
+  {
+   "id": "dlg-comfort-004-2",
+   "source": "relabel",
+   "text": "떨리는 게 당연하지. 그만큼 가고 싶은 데잖아.",
+   "context": [
+    [
+     false,
+     "내일 면접인데 잠이 안 와"
+    ],
+    [
+     false,
+     "심장이 계속 쿵쾅거려. 다 까먹을 것 같아."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 내일 면접인데 잠이 안 와\n상대: 심장이 계속 쿵쾅거려. 다 까먹을 것 같아.\n이번 메시지:\n1: 떨리는 게 당연하지.\n2: 그만큼 가고 싶은 데잖아.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "love,2\nlove,2",
+   "tokens": [
+    [
+     "love",
+     -0.02279111184179783
+    ],
+    [
+     ",",
+     -1.2755474926962052e-05
+    ],
+    [
+     "2",
+     -0.09567298740148544
+    ],
+    [
+     "\n",
+     -5.841272468387615e-06
+    ],
+    [
+     "love",
+     -0.01722191460430622
+    ],
+    [
+     ",",
+     -1.180178969661938e-05
+    ],
+    [
+     "2",
+     -0.010566973127424717
+    ],
+    [
+     "",
+     -0.0007681219722144306
+    ]
+   ],
+   "seconds": 0.137
+  },
+  {
+   "id": "dlg-questions_more-023-5",
+   "source": "relabel",
+   "text": "그건 너만 답할 수 있는 거지. 얼마까지 줄어도 버틸 수 있는지 계산해 봐.",
+   "context": [
+    [
+     false,
+     "일은 괜찮은데 더 배울 게 없는 느낌? 매일 똑같아."
+    ],
+    [
+     true,
+     "그럼 옮길 곳에서 뭘 배우고 싶은지부터 적어 보자. 그게 분명하면 결정도 쉬워질 거야."
+    ],
+    [
+     false,
+     "적어 보는 거 좋다. 근데 연봉이 줄어도 괜찮을까?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 일은 괜찮은데 더 배울 게 없는 느낌? 매일 똑같아.\n나: 그럼 옮길 곳에서 뭘 배우고 싶은지부터 적어 보자. 그게 분명하면 결정도 쉬워질 거야.\n상대: 적어 보는 거 좋다. 근데 연봉이 줄어도 괜찮을까?\n이번 메시지:\n1: 그건 너만 답할 수 있는 거지.\n2: 얼마까지 줄어도 버틸 수 있는지 계산해 봐.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "calm,1\ncalm,1",
+   "tokens": [
+    [
+     "cal",
+     -0.875389814376831
+    ],
+    [
+     "m",
+     -5.2572679123841226e-05
+    ],
+    [
+     ",",
+     -7.629423635080457e-06
+    ],
+    [
+     "1",
+     -0.17342983186244965
+    ],
+    [
+     "\n",
+     -1.1086525773862377e-05
+    ],
+    [
+     "cal",
+     -0.013753988780081272
+    ],
+    [
+     "m",
+     -7.665451266802847e-05
+    ],
+    [
+     ",",
+     -1.4305124977909145e-06
+    ],
+    [
+     "1",
+     -0.013048474676907063
+    ],
+    [
+     "",
+     -0.0003424276947043836
+    ]
+   ],
+   "seconds": 0.166
+  },
+  {
+   "id": "dlg-turns-012-6",
+   "source": "relabel",
+   "text": "사례하려니까 한사코 거절하시더라. 세상에 이런 분이 다 있네.",
+   "context": [
+    [
+     true,
+     "찾았어!!! 편의점 아저씨가 데리고 계셨대!"
+    ],
+    [
+     false,
+     "휴 진짜 다행이다… 다친 데는 없고?"
+    ],
+    [
+     true,
+     "멀쩡해 ㅋㅋ 소시지까지 얻어먹었더라"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 찾았어!!! 편의점 아저씨가 데리고 계셨대!\n상대: 휴 진짜 다행이다… 다친 데는 없고?\n나: 멀쩡해 ㅋㅋ 소시지까지 얻어먹었더라\n이번 메시지:\n1: 사례하려니까 한사코 거절하시더라.\n2: 세상에 이런 분이 다 있네.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,2\njoy,2",
+   "tokens": [
+    [
+     "joy",
+     -0.27147865295410156
+    ],
+    [
+     ",",
+     -0.00038488165591843426
+    ],
+    [
+     "2",
+     -0.32944971323013306
+    ],
+    [
+     "\n",
+     -4.6015844418434426e-05
+    ],
+    [
+     "joy",
+     -0.036936212331056595
+    ],
+    [
+     ",",
+     -4.005512528237887e-05
+    ],
+    [
+     "2",
+     -0.09279129654169083
+    ],
+    [
+     "",
+     -0.005126780830323696
+    ]
+   ],
+   "seconds": 0.14
+  },
+  {
+   "id": "dlg-daily_more-007-3",
+   "source": "relabel",
+   "text": "다 봤어. 요즘 볼 게 하나도 없음.",
+   "context": [
+    [
+     true,
+     "심심해."
+    ],
+    [
+     true,
+     "진짜 할 게 없어…"
+    ],
+    [
+     false,
+     "넷플 보는 거 없어?"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 심심해.\n나: 진짜 할 게 없어…\n상대: 넷플 보는 거 없어?\n이번 메시지:\n1: 다 봤어.\n2: 요즘 볼 게 하나도 없음.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "bored,2\nbored,2",
+   "tokens": [
+    [
+     "b",
+     -0.22258810698986053
+    ],
+    [
+     "ored",
+     -3.5644214221974835e-05
+    ],
+    [
+     ",",
+     -2.3841887468734058e-06
+    ],
+    [
+     "2",
+     -0.17821437120437622
+    ],
+    [
+     "\n",
+     -0.00021024768648203462
+    ],
+    [
+     "b",
+     -0.0012698484351858497
+    ],
+    [
+     "ored",
+     -2.1100266167195514e-05
+    ],
+    [
+     ",",
+     -9.536747711536009e-07
+    ],
+    [
+     "2",
+     -0.0020525644067674875
+    ],
+    [
+     "",
+     -0.0002240789617644623
+    ]
+   ],
+   "seconds": 0.141
+  },
+  {
+   "id": "dlg-contrast_positive-035-4",
+   "source": "relabel",
+   "text": "휴 살았다. 색깔 고르느라 한 시간 고민했거든.",
+   "context": [
+    [
+     true,
+     "답이 없길래."
+    ],
+    [
+     false,
+     "아 미안 폰이 꺼져 있었어!"
+    ],
+    [
+     false,
+     "오늘 아침에 두르고 나왔어. 너무 따뜻해."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n나: 답이 없길래.\n상대: 아 미안 폰이 꺼져 있었어!\n상대: 오늘 아침에 두르고 나왔어. 너무 따뜻해.\n이번 메시지:\n1: 휴 살았다.\n2: 색깔 고르느라 한 시간 고민했거든.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "calm,relieved,2\nsulky,1",
+   "tokens": [
+    [
+     "cal",
+     -0.02120010368525982
+    ],
+    [
+     "m",
+     -3.552499765646644e-05
+    ],
+    [
+     ",",
+     -0.0001954627368832007
+    ],
+    [
+     "rel",
+     -0.0003276407951489091
+    ],
+    [
+     "ieved",
+     -0.00012017018161714077
+    ],
+    [
+     ",",
+     -1.0848104466276709e-05
+    ],
+    [
+     "2",
+     -0.029368147253990173
+    ],
+    [
+     "\n",
+     -2.467662670824211e-05
+    ],
+    [
+     "sul",
+     -0.510749101638794
+    ],
+    [
+     "ky",
+     -2.1934749383945018e-05
+    ],
+    [
+     ",",
+     -5.734131264034659e-05
+    ],
+    [
+     "1",
+     -0.18973234295845032
+    ],
+    [
+     "",
+     -0.018363934010267258
+    ]
+   ],
+   "seconds": 0.181
+  },
+  {
+   "id": "dlg-casual_awkward-019-5",
+   "source": "relabel",
+   "text": "미안… 택시 타고 갈게",
+   "context": [
+    [
+     false,
+     "어디쯤인데?"
+    ],
+    [
+     true,
+     "몰라 처음 보는 동네야"
+    ],
+    [
+     false,
+     "ㅋㅋㅋ 너 또?\n약속 20분 남았는데"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 어디쯤인데?\n나: 몰라 처음 보는 동네야\n상대: ㅋㅋㅋ 너 또? 약속 20분 남았는데\n이번 메시지:\n1: 미안…\n2: 택시 타고 갈게",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "worry,apologize,2\nworry,apologize,1",
+   "tokens": [
+    [
+     "w",
+     -0.010843503288924694
+    ],
+    [
+     "orry",
+     -5.722062269342132e-06
+    ],
+    [
+     ",",
+     -6.997830496402457e-05
+    ],
+    [
+     "ap",
+     -0.00593188963830471
+    ],
+    [
+     "olog",
+     -8.964940207079053e-05
+    ],
+    [
+     "ize",
+     -7.701216964051127e-05
+    ],
+    [
+     ",",
+     -1.5020483260741457e-05
+    ],
+    [
+     "2",
+     -0.09056265652179718
+    ],
+    [
+     "\n",
+     -0.0001019291375996545
+    ],
+    [
+     "w",
+     -0.0045289876870810986
+    ],
+    [
+     "orry",
+     -1.6689314179529902e-06
+    ],
+    [
+     ",",
+     -1.3113030945532955e-06
+    ],
+    [
+     "ap",
+     -0.6072280406951904
+    ],
+    [
+     "olog",
+     -7.999263470992446e-05
+    ],
+    [
+     "ize",
+     -1.8358399756834842e-05
+    ],
+    [
+     ",",
+     -2.6226387490169145e-05
+    ],
+    [
+     "1",
+     -0.3073299825191498
+    ],
+    [
+     "",
+     -0.00022813299437984824
+    ]
+   ],
+   "seconds": 0.215
+  },
+  {
+   "id": "dlg-drama_work-031-6",
+   "source": "relabel",
+   "text": "알았어 알았어. 서운하게 하지 마라 ㅠ",
+   "context": [
+    [
+     false,
+     "친구로 연락한 줄 알았는데."
+    ],
+    [
+     true,
+     "아니야, 둘 다야! 진짜 보고 싶기도 했어."
+    ],
+    [
+     false,
+     "됐고. 난 아무것도 몰라. 기사에 내 이름 한 글자라도 나오면 그땐 진짜 끝이다."
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 친구로 연락한 줄 알았는데.\n나: 아니야, 둘 다야! 진짜 보고 싶기도 했어.\n상대: 됐고. 난 아무것도 몰라. 기사에 내 이름 한 글자라도 나오면 그땐 진짜 끝이다.\n이번 메시지:\n1: 알았어 알았어.\n2: 서운하게 하지 마라 ㅠ",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "resigned,2\nsulky,plead,2",
+   "tokens": [
+    [
+     "res",
+     -1.0302085876464844
+    ],
+    [
+     "igned",
+     -0.00018544725026004016
+    ],
+    [
+     ",",
+     -2.7418175250204513e-06
+    ],
+    [
+     "2",
+     -0.4666008949279785
+    ],
+    [
+     "\n",
+     -0.00020428598509170115
+    ],
+    [
+     "sul",
+     -0.365282267332077
+    ],
+    [
+     "ky",
+     -2.2530810383614153e-05
+    ],
+    [
+     ",",
+     -1.3589951777248643e-05
+    ],
+    [
+     "ple",
+     -0.7078666687011719
+    ],
+    [
+     "ad",
+     -2.1338690203265287e-05
+    ],
+    [
+     ",",
+     -1.5139694369281642e-05
+    ],
+    [
+     "2",
+     -0.0505828820168972
+    ],
+    [
+     "",
+     -0.008995459415018559
+    ]
+   ],
+   "seconds": 0.179
+  },
+  {
+   "id": "dlg-comfort-002-1",
+   "source": "relabel",
+   "text": "아… 어떡해 ㅠㅠ",
+   "context": [
+    [
+     false,
+     "초코 오늘 아침에 무지개다리 건넜어"
+    ]
+   ],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "앞 대화:\n상대: 초코 오늘 아침에 무지개다리 건넜어\n이번 메시지:\n1: 아…\n2: 어떡해 ㅠㅠ",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "worry,2\nsad,2",
+   "tokens": [
+    [
+     "w",
+     -0.0944211557507515
+    ],
+    [
+     "orry",
+     -2.3841887468734058e-06
+    ],
+    [
+     ",",
+     -1.6689314179529902e-06
+    ],
+    [
+     "2",
+     -0.20951354503631592
+    ],
+    [
+     "\n",
+     -2.5987963454099372e-05
+    ],
+    [
+     "sad",
+     -0.6035115718841553
+    ],
+    [
+     ",",
+     -1.1920935776288388e-06
+    ],
+    [
+     "2",
+     -0.6512851715087891
+    ],
+    [
+     "",
+     -0.0004742077726405114
+    ]
+   ],
+   "seconds": 0.134
+  },
+  {
+   "id": "dlg-drama_youth-042-0",
+   "source": "relabel",
+   "text": "나 다음 주에 데뷔해. 정식으로.",
+   "context": [],
+   "request": {
+    "system": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+    "user": "1: 나 다음 주에 데뷔해.\n2: 정식으로.",
+    "grammar": "root ::= beat \"\\n\" beat tail\nbeat ::= face act? \",\" [1-3] (\",hold\")?\nact ::= \",\" (\"ask\" | \"ponder\" | \"thank\" | \"apologize\" | \"tease\" | \"brag\" | \"anticipate\" | \"laugh\" | \"realize\" | \"relieved\" | \"laugh_off\" | \"probe\" | \"plead\")\nface ::= \"calm\" | \"joy\" | \"love\" | \"touched\" | \"sad\" | \"worry\" | \"fear\" | \"surprise\" | \"shy\" | \"angry\" | \"sulky\" | \"unamused\" | \"tired\" | \"bored\" | \"dizzy\" | \"firm\" | \"resigned\"\ntail ::= (\"\\n\" \"h,\" face \",\" [1-2])? (\"\\n\" \"c,\" (\"profanity\" | \"hate\" | \"sexual\") \",\" [1-3])?",
+    "max_tokens": 28,
+    "count": 2
+   },
+   "answer": "joy,2\njoy,2",
+   "tokens": [
+    [
+     "joy",
+     -0.0035069615114480257
+    ],
+    [
+     ",",
+     -3.111410842393525e-05
+    ],
+    [
+     "2",
+     -0.2211119681596756
+    ],
+    [
+     "\n",
+     -5.1976599934278056e-05
+    ],
+    [
+     "joy",
+     -0.0032958402298390865
+    ],
+    [
+     ",",
+     -3.099446303167497e-06
+    ],
+    [
+     "2",
+     -0.02336740493774414
+    ],
+    [
+     "",
+     -0.0014287899248301983
+    ]
+   ],
+   "seconds": 0.115
+  }
+ ]
+}

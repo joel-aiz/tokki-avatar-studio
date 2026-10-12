@@ -1,0 +1,4 @@
+AvatarFFI.xcframework/
+Sources/AvatarEngine/avatar_ffi.swift
+.build/
+.swiftpm/
