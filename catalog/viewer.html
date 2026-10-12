@@ -296,6 +296,14 @@
   .check-log { margin: 8px 0 0; max-height: 132px; overflow-y: auto; font-size: 11.5px; line-height: 1.5; color: var(--muted);
                background: var(--bg); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; }
   .check-log:empty { display: none; }
+  /* 패키지 tab (tools/engine_package.py): what was made, a platform a box */
+  .package-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+  .package-platform { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .package-platform h3 { margin: 0 0 4px; font-size: 14px; }
+  .package-platform table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
+  .package-platform td { padding: 3px 0; border-top: 1px solid var(--line); word-break: break-all; }
+  .package-platform td:last-child { text-align: right; color: var(--muted); white-space: nowrap; padding-left: 12px; }
+  #package-path { font-size: 12.5px; word-break: break-all; }
   .check-results { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; padding: 10px 12px; background: var(--panel);
                    border: 1px solid var(--line); border-radius: 10px; }
   .check-line { display: flex; gap: 10px; align-items: center; min-width: 0; }
@@ -414,6 +422,7 @@
     <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
     <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
     <button type="button" data-mode="check" aria-pressed="false">점검</button>
+    <button type="button" data-mode="package" aria-pressed="false">패키지</button>
   </nav>
   <aside class="preview-col">
     <div class="current" id="current"></div>
@@ -664,6 +673,26 @@
         <div class="check-line"><span class="check-label">묶음</span><div class="check-sum" id="check-sum"></div></div>
       </div>
       <div class="check-issues" id="check-issues"></div>
+    </div>
+
+    <div class="panel" id="panel-package" hidden>
+      <div class="warn" id="package-offline" hidden>패키지는 스튜디오 서버로 열어야 만들 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <div class="warn need-note" id="package-fail" hidden><span class="need-text"></span></div>
+      <div class="check-opts">
+        <label><input type="checkbox" id="package-ios" checked> iOS <span class="note" style="margin:0">(Swift 패키지 AvatarEngine)</span></label>
+        <label title="아이폰에서 연기 모델(AI)이 메시지의 표정·의도·세기를 고르고 유해 표현을 가립니다(스튜디오 채팅 탭과 같은 판정). 모델을 돌리는 Swift 패키지 ActingModel을 함께 만듭니다(처음 한 번은 몇 분 더). 끄면 단어 규칙으로 연기합니다"><input type="checkbox" id="package-model"> iOS에서 연기 모델 사용 <span class="note" style="margin:0">(끄면 단어 규칙으로 연기)</span></label>
+        <label title="연기 모델의 파일(models/qwen-acting-v5-Q4_K_M.gguf)도 패키지에 넣습니다. 모델은 실행 패키지와 이 파일이 둘 다 있어야 돕니다. 앱이 모델 파일을 따로 내려받게 할 때만 끕니다"><input type="checkbox" id="package-model-file" disabled> 모델 파일 포함 <span class="note" style="margin:0">(1.3 GB)</span></label>
+        <label><input type="checkbox" id="package-android" checked> Android <span class="note" style="margin:0">(.so 3종과 Kotlin 바인딩)</span></label>
+        <span class="spacer"></span>
+        <button type="button" class="primary" id="btn-package">패키지 만들기</button>
+      </div>
+      <div class="note info" id="package-note">카탈로그 전체의 데이터 묶음을 만들고(약 1분 30초) 고른 플랫폼의 엔진을 빌드해 아래 폴더에 모읍니다. 처음 빌드는 몇 분 걸립니다.
+        서버 작업으로 돌아서, 그동안 아이템 생성과 점검은 뒤에서 기다립니다. 빌드가 실패하면 이전에 만든 패키지는 그대로 남고, 고르지 않은 플랫폼도 그대로 둡니다.</div>
+      <div class="progress warn" id="package-progress" hidden><div class="bar"><i id="package-bar"></i></div><div class="msg" id="package-msg"></div>
+        <pre class="check-log" id="package-log"></pre></div>
+      <!-- the package as it was last made (build/engine_package/package.json): a platform a box, its files and sizes -->
+      <div class="check-results"><div class="check-line"><span class="check-label">폴더</span><code id="package-path"></code></div></div>
+      <div class="package-result" id="package-result"></div>
     </div>
 
     <div class="panel" id="panel-saved" hidden>
@@ -3757,6 +3786,95 @@
   $("btn-gen-inline").onclick = () => startJob();
   $("btn-reset-inline").onclick = () => deleteMotions(Object.keys(manifest.motions || {}));  // every motion of the set
 
+  // ---------------------------------------------------------------- 패키지 tab
+  // (tools/engine_package.py as a job, POST api/engine-package): the engine built for iOS and Android and collected
+  // into one folder; the bar a step at a time (item by item within the bundle), the builds' last lines under it
+  const PACKAGE_PLATFORMS = { ios: "iOS", android: "Android" };
+  const megabytes = (bytes) => bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1e3)) + " KB";
+  async function renderPackageTab() {
+    $("package-offline").hidden = SERVER;
+    if (!SERVER) return;
+    followGoingPackage();
+    let made;
+    try { made = await fetchJson("api/engine-package"); } catch (e) { noteBox("package-fail", "패키지를 읽지 못했습니다: " + e.message); return; }
+    $("package-path").textContent = made.path;
+    const when = (t) => new Date(t * 1000).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+    const took = (s) => s >= 60 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${s}초`;
+    $("package-result").innerHTML = Object.keys(PACKAGE_PLATFORMS).filter((p) => made.platforms[p]).map((p) => {
+      const m = made.platforms[p];
+      const about = [when(m.at), m.commit && `커밋 ${m.commit}`, `아이템 ${m.items}개`, took(m.seconds),
+                     m.model && (m.modelFile ? "연기 모델 사용(파일 포함)" : "연기 모델 사용(모델 파일은 앱에서 따로)")].filter(Boolean);
+      return `<section class="package-platform"><h3>${PACKAGE_PLATFORMS[p]}</h3><div class="note" style="margin:0">${esc(about.join(" · "))}</div>
+        <table>${m.files.map((f) => `<tr><td>${esc(p + "/" + f.path)}</td><td>${megabytes(f.bytes)}</td></tr>`).join("")}</table></section>`;
+    }).join("") || `<div class="note">아직 만든 패키지가 없습니다.</div>`;
+  }
+  // a package job followed to its end. Started here, or found going when the tab is opened (a page opened again).
+  let packageFollowing = null;
+  async function followPackage(jobId) {
+    if (packageFollowing === jobId) return;
+    packageFollowing = jobId;
+    const btn = $("btn-package"), box = $("package-progress");
+    btn.disabled = true;
+    box.hidden = false; box.classList.remove("failed");
+    noteBox("package-fail", "");
+    try {
+      let logged = null;
+      for (;;) {
+        const now = await fetchJson(`api/jobs/${jobId}`);
+        const pct = now.state === "done" ? 100 : Math.round((now.fraction ?? 0) * 100);
+        $("package-bar").style.width = pct + "%";
+        const step = now.state === "running" && now.step ? ` · ${Math.min(now.done + 1, now.total)}/${now.total} ${now.step}` : "";
+        $("package-msg").textContent = { queued: "대기 중(다른 작업 뒤)", running: `빌드 중 ${pct}%`, done: "완료", failed: "실패" }[now.state] +
+          step + (now.message !== now.step ? ` · ${now.message}` : "");
+        const lines = now.log || [];
+        if (lines.at(-1) !== logged) {  // the newest at the bottom, scrolled to it (the server keeps the last 200)
+          logged = lines.at(-1);
+          const log = $("package-log");
+          log.textContent = lines.slice(-40).join("\n");
+          log.scrollTop = log.scrollHeight;
+        }
+        if (now.state === "done") break;
+        if (now.state === "failed") { box.classList.add("failed"); throw new Error(now.message); }
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      toast("패키지를 만들었습니다");
+    } catch (e) {
+      noteBox("package-fail", "패키지를 만들지 못했습니다: " + e.message);
+    } finally {
+      btn.disabled = false; packageFollowing = null;
+      if (mode === "package") renderPackageTab();
+    }
+  }
+  async function followGoingPackage() {  // a package this server is building: followed as if started here
+    if (packageFollowing) return;
+    let listed;
+    try { listed = await fetchJson("api/jobs"); } catch { return; }
+    const going = listed.find((j) => j.action === "package" && (j.state === "queued" || j.state === "running"));
+    if (going) followPackage(going.id);
+  }
+  // the acting model is iOS's, and its file goes with the model (ticked with it: the model runs only with both; unticked
+  // for an app that brings the file itself): a box is off and unticked without the one over it
+  function packageModelBoxes(modelChanged) {
+    const model = $("package-model"), file = $("package-model-file");
+    model.disabled = !$("package-ios").checked;
+    if (model.disabled) model.checked = false;
+    file.disabled = !model.checked;
+    if (file.disabled) file.checked = false;
+    else if (modelChanged) file.checked = true;
+  }
+  $("package-ios").onchange = () => packageModelBoxes(false);
+  $("package-model").onchange = () => packageModelBoxes(true);
+  $("btn-package").onclick = async () => {
+    const platforms = Object.keys(PACKAGE_PLATFORMS).filter((p) => $(`package-${p}`).checked);
+    if (!platforms.length) { toast("만들 플랫폼을 고르세요"); return; }
+    try {
+      const job = await fetchJson("api/engine-package", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                         body: JSON.stringify({ platforms, model: $("package-model").checked,
+                                                                                modelFile: $("package-model-file").checked }) });
+      followPackage(job.id);
+    } catch (e) { noteBox("package-fail", "패키지를 시작하지 못했습니다: " + e.message); }
+  };
+
   // ---------------------------------------------------------------- modes + toolbar
   function setMode(next) {
     mode = next;
@@ -3770,13 +3888,14 @@
     $("panel-lab").hidden = mode !== "lab";
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
+    $("panel-package").hidden = mode !== "package";
     $("player").hidden = mode !== "motion" && mode !== "acting" && mode !== "rig";
     $("motion-perf").hidden = mode !== "motion";
     $("toolbar").hidden = mode === "motion" || mode === "acting" || mode === "rig" || mode === "chat";  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown)
-    document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check", "lab"].includes(mode));
+    document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check", "lab", "package"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");
@@ -3788,6 +3907,7 @@
     if (mode === "random") { renderKeepChips(); randomBatch.length ? renderRandom() : reroll(); }
     if (mode === "saved") renderSaved();
     if (mode === "check") renderCheckTab();
+    if (mode === "package") renderPackageTab();
     if (mode === "lab") openLab();
     renderPreview();
   }
