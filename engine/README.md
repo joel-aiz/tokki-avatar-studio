@@ -29,6 +29,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글
 | iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(`ActingModel` 패키지가 쓰는 `llama.xcframework`를 만든다. 없으면 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 `git lfs pull`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 골라 실행 |
 | iOS 시뮬레이터 빌드 | `xcodebuild -project AvatarExample.xcodeproj -scheme AvatarExample -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=17.5' build` (`engine/apple/Example`에서) |
 | Android | `engine/scripts/build-android.sh`, `cd engine/android && ./gradlew assembleDebug` (.aar는 아직 없고, .so와 바인딩이 예제 앱에 바로 들어간다. `build-android.sh`가 묶음과 `chat_samples.json`을 앱 assets로 복사한다) |
+| 앱에 넘길 패키지 | 스튜디오의 「패키지」 탭에서 플랫폼을 고르고 「패키지 만들기」, 또는 `.venv/bin/python tools/engine_package.py [--platforms ios android] [--model [--no-model-file]]` → `build/engine_package/`. iOS는 Swift 패키지 `AvatarEngine`이고, 「iOS에서 연기 모델 사용」(`--model`)을 켜면 모델을 돌리는 Swift 패키지 `ActingModel`과 모델 파일(`ios/models/`, 1.3 GB, 먼저 `git lfs pull`)이 함께 들어간다. 모델은 둘 다 있어야 돈다. 앱이 모델 파일을 따로 내려받게 할 때만 「모델 파일 포함」을 끈다(`--no-model-file`). Android는 `.so` 3종과 Kotlin 바인딩이고, 둘 다 카탈로그 전체 묶음 `bundle/`이 들어간다. `package.json`에 만든 시각·커밋·아이템 수·파일 크기가 남는다. 카탈로그 전체 묶음을 스스로 만들므로 `fixtures.sh`는 필요 없다. Android는 `build-android.sh --libs 폴더`로 라이브러리와 바인딩만 만들어 예제 앱은 건드리지 않는다. 빌드가 실패하면 이전 패키지가 그대로 남는다 |
 
 주의
 - 처음 `build-web.sh`는 wasm-pack을 설치하느라 10분 넘게 걸린다.

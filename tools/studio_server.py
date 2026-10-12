@@ -38,6 +38,13 @@ API (JSON)
   DELETE /api/check-kept      every kept run's copy removed -> {"removed": how many}
   PUT  /api/check-ignores     {"id": issue id, "ignored": bool, "note"?, "run"?} -> catalog/check_ignores.json (and
                               docs/check-checklist.md written again)
+  POST /api/engine-package    {"platforms": ["ios", "android"], "model": bool, "modelFile"?: bool} -> a job running
+                              tools/engine_package.py (the 패키지 tab): the engine built for the apps and collected
+                              into build/engine_package ("model": the acting model on iOS, the package that runs it
+                              and, unless "modelFile" is false, its file); the job has "step" (its name) and
+                              "fraction" as it goes, and the one already going is given back instead of a second
+  GET  /api/engine-package    {"path", "platforms": {platform: {"at", "commit", "items", "seconds", "files"}}}: the
+                              package as it was last made
   POST /api/acting            {"selection": {...}, "script": {"lines": [{"speaker": "bot", "text"}]},
                                "stream"?: {"cps": chars a second the answers come in}}; a line may carry
                               "voice": {"words": [{"start", "end"}], "levels": {"fps", "values"}} (a TTS: acting.voice_plan)
@@ -91,6 +98,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 import catalog_rig  # noqa: E402
 import check_all  # noqa: E402
+import engine_package  # noqa: E402
 import motion_types  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
 
@@ -700,6 +708,11 @@ def worker():
                 job.update(state="done", finished=time.time(), message="전체 점검 완료")
                 print(f"[job {job_id}] 전체 점검 완료 ({time.time() - job['started']:.1f}s)", flush=True)
                 continue
+            if job["action"] == "package":
+                job["result"] = run_package(job, progress)
+                job.update(state="done", finished=time.time(), fraction=1, message="패키지 완료")
+                print(f"[job {job_id}] 패키지 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
             if job["action"] == "check":
                 job["result"] = run_check(job, progress)
                 n = len(job["result"].get("issues", []))
@@ -774,6 +787,44 @@ def run_check_all(job, progress):
         else:
             job["run"] = msg.get("run")
             # the whole run's share done: the groups done, and how far into the one going (the bar moves item by item)
+            job["fraction"] = (msg["done"] + msg.get("part", 0)) / msg["total"] if msg["total"] else 0
+            progress(msg["done"], msg["total"], msg["message"])
+    err = proc.stderr.read()
+    if proc.wait() != 0 or result is None:
+        raise RuntimeError(err.strip().splitlines()[-1] if err.strip() else f"exit {proc.returncode}")
+    return result
+
+
+def clean_package(body):
+    """(package request, label) of a POST /api/engine-package body; ValueError when it is not one."""
+    body = body if isinstance(body, dict) else {}
+    platforms, model = body.get("platforms"), bool(body.get("model"))
+    model_file = bool(body.get("modelFile", model))  # (the model: with its file, unless the request says not)
+    engine_package.steps(platforms, model, model_file)  # (raises: no platform, one unknown, the model without iOS)
+    platforms = [p for p in engine_package.PLATFORMS if p in platforms]
+    names = [engine_package.PLATFORMS[p] for p in platforms] + \
+        (["연기 모델(파일 포함)" if model_file else "연기 모델"] if model else [])
+    return {"platforms": platforms, "model": model, "modelFile": model_file}, "엔진 패키지: " + ", ".join(names)
+
+
+def run_package(job, progress, popen=subprocess.Popen):
+    """tools/engine_package.py in a fresh process: what it made (engine_package.info). Each line a build prints is
+    a line of the job's log, with the step going ("step") and the whole package's share done ("fraction")."""
+    request = job["check"]
+    cmd = [sys.executable, str(ROOT / "tools" / "engine_package.py"), "--progress-json", "--platforms", *request["platforms"]]
+    if request.get("model"):
+        cmd += ["--model"] if request.get("modelFile") else ["--model", "--no-model-file"]
+    proc = popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    result = None
+    for line in proc.stdout:
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if "result" in msg:
+            result = msg["result"]
+        else:
+            job["step"] = msg.get("step") or ""
             job["fraction"] = (msg["done"] + msg.get("part", 0)) / msg["total"] if msg["total"] else 0
             progress(msg["done"], msg["total"], msg["message"])
     err = proc.stderr.read()
@@ -1032,6 +1083,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(models_info())
         if path == "/api/check-runs":
             return self.send_json(check_runs())
+        if path == "/api/engine-package":
+            return self.send_json(engine_package.info())
         if path.startswith("/api/check-runs/"):
             data = check_run(unquote(path.rsplit("/", 1)[-1]))
             return self.send_json(data) if data else self.send_json({"error": "no such run"}, HTTPStatus.NOT_FOUND)
@@ -1052,7 +1105,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.page_timing()
         if self.path not in ("/api/jobs", "/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare",
                              "/api/checks", "/api/check-runs", "/api/rig", "/api/rig/package",
-                             "/api/lab/joints/package"):
+                             "/api/lab/joints/package", "/api/engine-package"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
@@ -1068,6 +1121,15 @@ class Handler(SimpleHTTPRequestHandler):
             quick = bool(body.get("quick"))
             label = ("빠른 " if quick else "") + "전체 점검: " + ", ".join(check_all.GROUPS[g] for g in groups)
             job = new_job([], None, False, label, "checkall", {"groups": groups, "quick": quick})
+            return self.send_json(summary(job), HTTPStatus.ACCEPTED)
+        if self.path == "/api/engine-package":
+            try:
+                request, label = clean_package(json.loads(self.rfile.read(length)))
+            except (ValueError, TypeError) as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            with lock:  # (one at a time: a second would build over the first's folders)
+                going = next((j for j in jobs.values() if j["action"] == "package" and j["state"] in ("queued", "running")), None)
+            job = going or new_job([], None, False, label, "package", request)
             return self.send_json(summary(job), HTTPStatus.ACCEPTED)
         if self.path == "/api/checks":
             try:

@@ -1,0 +1,279 @@
+"""tools/engine_package.py and the studio's 패키지 tab: the engine built for iOS and Android, collected into one
+folder for an app's developers. Nothing is compiled here: the builds are stood in for by ones that write the files
+the real ones write."""
+import io
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import engine_package  # noqa: E402
+import studio_server  # noqa: E402
+
+CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+BUILDS = ("engine_bundle.py", "build-ios.sh", "build-llama-apple.sh", "build-android.sh")
+
+
+def write(path, text="x"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+@pytest.fixture
+def built(tmp_path, monkeypatch):
+    """The engine, the bundle and the package in a folder of the test's, and builds that write what the real ones do.
+    -> {"ran": the builds run in order, "fails": the builds to fail, "out": the package's folder}"""
+    engine, bundle, out = tmp_path / "engine", tmp_path / "bundle", tmp_path / "package"
+    monkeypatch.setattr(engine_package, "ENGINE", engine)
+    monkeypatch.setattr(engine_package, "BUNDLE", bundle)
+    monkeypatch.setattr(engine_package, "OUT", out)
+    monkeypatch.setattr(engine_package, "MODEL", tmp_path / "models" / "acting.gguf")
+    write(engine_package.MODEL, "GGUF the model's weights")
+    state = {"ran": [], "fails": set(), "out": out, "lib": "so"}
+
+    def command(cmd, on_line, **_):
+        what = next(n for n in BUILDS if any(str(c).endswith(n) for c in cmd))
+        state["ran"].append(what)
+        if what in state["fails"]:
+            on_line("error: could not compile `avatar-ffi`")
+            raise RuntimeError("error: could not compile `avatar-ffi`")
+        if what == "engine_bundle.py":
+            on_line("  1/2 top/top003  0s")
+            on_line("  2/2 hair/hair001  0s")
+            write(bundle / "manifest.json", json.dumps({"items": {"top/top003": {}, "hair/hair001": {}}}))
+            write(bundle / "items" / "top" / "top003.json", "{}")
+        if what == "build-ios.sh":
+            pkg = engine / "apple" / "AvatarEngine"
+            write(pkg / "Package.swift")
+            write(pkg / "AvatarFFI.xcframework" / "ios-arm64" / "libavatar_ffi.a", "a" * 100)
+            write(pkg / "Sources" / "AvatarEngine" / "avatar_ffi.swift")
+            write(pkg / "Tests" / "AvatarEngineTests" / "EngineTests.swift")
+            write(pkg / ".build" / "debug" / "junk")  # (what Xcode and swift leave beside the package)
+            write(pkg / ".swiftpm" / "xcode" / "junk")
+            write(pkg / ".gitignore", "AvatarFFI.xcframework/\n")  # (this repository's: the built files are not committed)
+        if what == "build-llama-apple.sh":
+            pkg = engine / "apple" / "ActingModel"
+            write(pkg / "Package.swift")
+            write(pkg / "llama.xcframework" / "Info.plist")
+            write(pkg / ".build" / "junk")
+        if what == "build-android.sh":
+            libs = Path(cmd[cmd.index("--libs") + 1])
+            write(libs / "jniLibs" / "arm64-v8a" / "libavatar_ffi.so", state["lib"])
+            write(libs / "java" / "uniffi" / "avatar_ffi" / "avatar_ffi.kt")
+        on_line(f"{what} done")
+
+    monkeypatch.setattr(engine_package, "command", command)
+    return state
+
+
+def test_the_steps_are_the_bundle_what_was_picked_and_the_collecting():
+    keys = lambda *a: [key for key, _ in engine_package.steps(*a)]  # noqa: E731
+    assert keys(["ios"], False) == ["bundle", "ios", "collect"]
+    assert keys(["android"], False) == ["bundle", "android", "collect"]
+    assert keys(["android", "ios"], True) == ["bundle", "ios", "llama", "android", "collect"]
+
+
+@pytest.mark.parametrize("platforms, model", [([], False), (["windows"], False), ("ios", False), (["android"], True)])
+def test_nothing_to_build_an_unknown_platform_or_a_model_without_ios_is_refused(platforms, model):
+    with pytest.raises(ValueError):
+        engine_package.steps(platforms, model)
+
+
+def test_the_models_file_without_the_model_is_refused():
+    with pytest.raises(ValueError):
+        engine_package.steps(["ios"], False, True)
+    assert engine_package.steps(["ios"], True, True) == engine_package.steps(["ios"], True, False)  # (a copy: no step)
+
+
+def test_each_platform_is_collected_with_the_whole_bundle_and_listed(built):
+    result = engine_package.run(["ios", "android"])
+    out = built["out"]
+    assert built["ran"] == ["engine_bundle.py", "build-ios.sh", "build-android.sh"]
+    ios = out / "ios" / "AvatarEngine"
+    assert (ios / "Package.swift").exists() and (ios / "Sources" / "AvatarEngine" / "avatar_ffi.swift").exists()
+    assert (ios / "AvatarFFI.xcframework" / "ios-arm64" / "libavatar_ffi.a").exists()
+    assert (ios / "Tests" / "AvatarEngineTests" / "EngineTests.swift").exists()  # (Package.swift names the test target)
+    assert not (ios / ".build").exists() and not (ios / ".swiftpm").exists()
+    assert not (ios / ".gitignore").exists()  # (it would keep the framework out of the app's repository)
+    assert not (out / "ios" / "ActingModel").exists() and not (out / "ios" / "models").exists()  # the model: only when asked
+    assert (out / "android" / "jniLibs" / "arm64-v8a" / "libavatar_ffi.so").exists()
+    assert (out / "android" / "java" / "uniffi" / "avatar_ffi" / "avatar_ffi.kt").exists()
+    for platform in ("ios", "android"):
+        assert json.loads((out / platform / "bundle" / "manifest.json").read_text())["items"].keys() == {"top/top003", "hair/hair001"}
+    # what was made: written beside the package, and what the studio shows
+    assert json.loads((out / "package.json").read_text()) == result
+    assert engine_package.info() == {"path": str(out), **result}
+    made = result["platforms"]
+    assert set(made) == {"ios", "android"} and made["ios"]["items"] == made["android"]["items"] == 2
+    assert made["ios"]["model"] is False and made["ios"]["modelFile"] is False and made["ios"]["at"] > 0
+    sizes = {f["path"]: f["bytes"] for f in made["ios"]["files"]}
+    assert set(sizes) == {"AvatarEngine", "bundle"} and sizes["AvatarEngine"] >= 100  # a folder: all that is in it
+    assert [f["path"] for f in made["android"]["files"]] == [
+        "jniLibs/arm64-v8a/libavatar_ffi.so", "java/uniffi/avatar_ffi/avatar_ffi.kt", "bundle"]
+    assert not [p for p in out.iterdir() if p.name not in ("ios", "android", "package.json")]  # nothing half made left
+
+
+def test_the_acting_model_comes_with_its_runner_and_its_file(built):
+    """The model on an iPhone takes both: the Swift package that runs it and the model's own file."""
+    result = engine_package.run(["ios"], model=True)
+    assert built["ran"] == ["engine_bundle.py", "build-ios.sh", "build-llama-apple.sh"]
+    runner = built["out"] / "ios" / "ActingModel"
+    assert (runner / "llama.xcframework" / "Info.plist").exists() and not (runner / ".build").exists()
+    assert (built["out"] / "ios" / "models" / "acting.gguf").read_text() == "GGUF the model's weights"
+    made = result["platforms"]["ios"]
+    assert made["model"] is True and made["modelFile"] is True
+    assert [f["path"] for f in made["files"]] == ["AvatarEngine", "ActingModel", "models/acting.gguf", "bundle"]
+
+
+def test_the_models_file_is_left_out_when_the_app_brings_its_own(built):
+    result = engine_package.run(["ios"], model=True, model_file=False)
+    assert (built["out"] / "ios" / "ActingModel" / "Package.swift").exists()
+    assert not (built["out"] / "ios" / "models").exists()
+    made = result["platforms"]["ios"]
+    assert made["model"] is True and made["modelFile"] is False
+
+
+@pytest.mark.parametrize("content", [None, "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1300000000\n"])
+def test_a_models_file_that_is_missing_or_a_git_lfs_pointer_stops_the_package_before_any_build(built, content):
+    engine_package.MODEL.unlink()
+    if content:
+        write(engine_package.MODEL, content)
+    with pytest.raises(RuntimeError, match="git lfs pull"):
+        engine_package.run(["ios"], model=True)
+    assert built["ran"] == [] and not (built["out"] / "ios").exists()
+    engine_package.run(["ios"], model=True, model_file=False)  # (without the file: nothing to miss)
+
+
+def test_a_failed_build_leaves_the_package_of_before_and_says_which_step(built):
+    before = engine_package.run(["ios", "android"])
+    built["fails"].add("build-android.sh")
+    with pytest.raises(RuntimeError, match="Android") as e:
+        engine_package.run(["ios", "android"])
+    assert "could not compile" in str(e.value)
+    out = built["out"]
+    assert json.loads((out / "package.json").read_text()) == before  # (the iOS build went through: still not taken)
+    assert (out / "android" / "jniLibs" / "arm64-v8a" / "libavatar_ffi.so").exists()
+    assert not [p for p in out.iterdir() if p.name not in ("ios", "android", "package.json")]
+
+
+def test_one_platform_made_again_leaves_the_other_as_it_was(built):
+    before = engine_package.run(["ios", "android"])
+    built["lib"] = "a newer build"
+    after = engine_package.run(["android"])
+    assert built["ran"][-2:] == ["engine_bundle.py", "build-android.sh"]
+    assert after["platforms"]["ios"] == before["platforms"]["ios"]
+    assert (built["out"] / "ios" / "AvatarEngine" / "Package.swift").exists()
+    assert (built["out"] / "android" / "jniLibs" / "arm64-v8a" / "libavatar_ffi.so").read_text() == "a newer build"
+
+
+def test_progress_names_the_step_and_moves_item_by_item_within_the_bundle(built):
+    said = []
+    engine_package.run(["ios"], progress=lambda done, total, message, part=0.0, step="": said.append(
+        (done, total, round(part, 2), step, message)))
+    assert {s[1] for s in said} == {3}  # the bundle, the iOS build, the collecting
+    assert [s[0] for s in said] == sorted(s[0] for s in said) and said[-1][0] == 3  # never back, the last: all done
+    labels = [label for _, label in engine_package.steps(["ios"], False)]
+    assert [s[3] for s in said if s[0] < 3] == sorted((s[3] for s in said if s[0] < 3), key=labels.index)
+    assert (0, 3, 0.5, labels[0], "  1/2 top/top003  0s") in said  # half the items: half the step
+    assert (1, 3, 0.0, labels[1], "build-ios.sh done") in said  # a build's lines are passed on as they come
+
+
+def test_the_command_line_prints_progress_and_the_result_as_json_lines(built, capsys):
+    assert engine_package.main(["--platforms", "android", "--progress-json"]) == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert lines[-1] == {"result": json.loads((built["out"] / "package.json").read_text())}
+    assert all(set(line) == {"done", "total", "part", "step", "message"} for line in lines[:-1])
+    built["fails"].add("engine_bundle.py")
+    assert engine_package.main(["--platforms", "android", "--progress-json"]) == 1
+    assert "could not compile" in capsys.readouterr().err
+
+
+def test_the_command_lines_model_brings_its_file_unless_told_not_to(built, capsys):
+    assert engine_package.main(["--platforms", "ios", "--model"]) == 0
+    assert (built["out"] / "ios" / "models" / "acting.gguf").exists()
+    assert engine_package.main(["--platforms", "ios", "--model", "--no-model-file"]) == 0
+    assert (built["out"] / "ios" / "ActingModel").exists() and not (built["out"] / "ios" / "models").exists()
+    capsys.readouterr()
+
+
+# ---------------------------------------------------------------------------------------------- the studio's server
+
+def test_a_package_request_names_known_platforms_and_the_model_only_with_ios():
+    # the model: with its file, unless the request says not
+    assert studio_server.clean_package({"platforms": ["android", "ios"], "model": True}) == (
+        {"platforms": ["ios", "android"], "model": True, "modelFile": True}, "엔진 패키지: iOS, Android, 연기 모델(파일 포함)")
+    assert studio_server.clean_package({"platforms": ["ios"], "model": True, "modelFile": False}) == (
+        {"platforms": ["ios"], "model": True, "modelFile": False}, "엔진 패키지: iOS, 연기 모델")
+    assert studio_server.clean_package({"platforms": ["android"]}) == (
+        {"platforms": ["android"], "model": False, "modelFile": False}, "엔진 패키지: Android")
+    for body in (None, {}, {"platforms": []}, {"platforms": ["ios; rm -rf /"]}, {"platforms": "ios"},
+                 {"platforms": ["android"], "model": True}, {"platforms": ["ios"], "modelFile": True}):
+        with pytest.raises(ValueError):
+            studio_server.clean_package(body)
+
+
+class FakeProcess:
+    def __init__(self, lines, code=0, err=""):
+        self.stdout, self.stderr, self.returncode = iter(lines), io.StringIO(err), code
+
+    def wait(self):
+        return self.returncode
+
+
+def test_the_server_follows_a_package_build_line_by_line():
+    """The build's lines as the job's step, share done and log; its last line as the job's result."""
+    job = {"check": {"platforms": ["ios"], "model": True, "modelFile": False}}
+    seen, ran = [], []
+    lines = [json.dumps({"done": 1, "total": 4, "part": 0.5, "step": "iOS 엔진 빌드", "message": "Compiling tiny-skia"}) + "\n",
+             "not json\n", json.dumps({"result": {"platforms": {"ios": {}}}}) + "\n"]
+
+    def popen(cmd, **_):
+        ran.append(cmd)
+        return FakeProcess(lines)
+
+    result = studio_server.run_package(job, lambda done, total, message: seen.append((done, total, message)), popen=popen)
+    assert result == {"platforms": {"ios": {}}}
+    assert job["step"] == "iOS 엔진 빌드" and job["fraction"] == pytest.approx(1.5 / 4)
+    assert seen == [(1, 4, "Compiling tiny-skia")]
+    assert ran[0][1].endswith("engine_package.py")
+    assert ran[0][2:] == ["--progress-json", "--platforms", "ios", "--model", "--no-model-file"]
+    job["check"]["modelFile"] = True
+    studio_server.run_package(job, lambda *a: None, popen=popen)
+    assert ran[1][2:] == ["--progress-json", "--platforms", "ios", "--model"]
+
+
+def test_a_package_build_that_fails_fails_the_job_with_its_last_words():
+    job = {"check": {"platforms": ["android"], "model": False, "modelFile": False}}
+    with pytest.raises(RuntimeError, match="Android 엔진 빌드: error: could not compile"):
+        studio_server.run_package(job, lambda *a: None, popen=lambda cmd, **_: FakeProcess(
+            [], code=1, err="Traceback ...\nAndroid 엔진 빌드: error: could not compile\n"))
+
+
+@pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
+def test_the_package_tab_shows_the_build_going_and_what_was_made(built, tmp_path):
+    """A package made beforehand is listed when the tab is opened; a build started there is followed step by step
+    (the job's answers are the test's, nothing is built) and the package shown again when it ends."""
+    from test_viewer import run_server
+    engine_package.run(["ios", "android"])
+    for url in run_server(tmp_path / "rigged", {"AVATAR_ENGINE_PACKAGE": str(built["out"])}):
+        out = subprocess.run(["node", str(ROOT / "tests" / "viewer_package_tab.js"), url], check=True,
+                             capture_output=True, text=True, cwd=ROOT, timeout=120).stdout
+        shown = json.loads(out)
+        break
+    assert shown["errors"] == []
+    assert shown["listed"] == ["iOS", "Android"] and str(built["out"]) in shown["path"]
+    assert "jniLibs/arm64-v8a/libavatar_ffi.so" in shown["files"] and "AvatarEngine" in shown["files"]
+    # Android unticked, the model ticked: its file's box ticked with it
+    assert shown["asked"] == {"platforms": ["ios"], "model": True, "modelFile": True}
+    assert shown["modelOffWithoutIos"] is True  # the model's box: only with iOS
+    assert shown["fileOffWithoutModel"] is True  # its file's box: only with the model
+    assert shown["askedWithoutFile"] == {"platforms": ["ios"], "model": True, "modelFile": False}
+    assert shown["going"]["disabled"] is True and shown["going"]["bar"] == "38%"  # 1.5 of 4 steps
+    assert "iOS 엔진 빌드" in shown["going"]["message"] and "Compiling tiny-skia" in shown["going"]["log"]
+    assert shown["done"]["disabled"] is False and shown["done"]["bar"] == "100%"
+    assert "could not compile" in shown["failed"]["note"] and shown["failed"]["disabled"] is False
