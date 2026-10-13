@@ -5,7 +5,9 @@ usage: .venv/bin/python pipeline/catalog_scene.py [selection.json] [--out build/
 Every visible layer of the selection is flattened (svg_flatten) onto the
 pipeline canvas: the catalog frame is 200x280, the pipeline works at 545x763
 (the frame of avatar.png, 2.725x), so the bones and the motion amplitudes
-tuned on avatar.png apply unchanged.
+tuned on avatar.png apply unchanged. A drawing of another size (headwear001 is
+208 wide, backitem001 207) is first fitted into the frame and centered, as the
+app and the studio's 편집 preview show it.
 
 Parts are named so auto_rig finds them the way it finds the avatar.png parts:
   base face   -> face, earL          (split by element id)
@@ -31,7 +33,8 @@ from svg_flatten import flatten, to_svg
 
 ROOT = Path(__file__).resolve().parent.parent
 CANVAS = (545, 763)
-SCALE = CANVAS[0] / 200
+FRAME = (200, 280)  # the catalog frame: a drawing of another size is fitted into it (svg_flatten.flatten)
+SCALE = CANVAS[0] / FRAME[0]
 
 # part name -> element ids it takes from a file split by id
 SPLITS = {
@@ -144,7 +147,7 @@ def write_scene(layers, out_dir, colors=None, extra=None):
     acc_rules = accessories.load()
     for layer in layers:
         rules = None
-        paths, _, _, layer_notes = flatten(layer.svg.read_text(), SCALE)
+        paths, _, _, layer_notes = flatten(layer.svg.read_text(), SCALE, frame=FRAME)
         if layer_notes:
             notes[f"{layer.slot}/{layer.item}/{layer.layer_key}"] = layer_notes
         for p in paths:
