@@ -161,10 +161,18 @@ try {
   });
   $('sendOther').addEventListener('click', () => send(false));
   $('sendMe').addEventListener('click', () => send(true));
+  $('interrupt').addEventListener('click', () => {
+    try {
+      session.interrupt(); // (false: the avatars were waiting already)
+      clearError();
+    } catch (e) {
+      showMessage(inputOutcome(e).text);
+    }
+  });
 
   session.newChat(true); // an empty chat: the avatars breathe and blink while they wait
   if (new URLSearchParams(location.search).get('autodemo') === '1') demo = new Autodemo(session, samples[0].lines, log);
-  for (const id of ['text', 'sendOther', 'sendMe', 'sample', 'atOnce']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
+  for (const id of ['text', 'sendOther', 'sendMe', 'interrupt', 'sample', 'atOnce']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
   log('ready');
   requestAnimationFrame(loop);
 } catch (e) {

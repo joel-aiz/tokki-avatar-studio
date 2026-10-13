@@ -56,6 +56,10 @@ START_REST = 0.4        # s of rest face before the first line
 # ...and before the words of a performance that opens by speaking (or a chat: its first line is someone's words),
 # room for the face to come in from rest: it did before the start, the first frame already half a feeling
 END_REST = 0.8           # s after the last line
+# s both avatars take to go over to waiting when a chat's acting is interrupted (the engine: Chat::interrupt, then
+# play_blended over this; the studio's 채팅 「중단」: chat_interrupt.py). Longer: the arms come down slower and the
+# mouth lingers; shorter: a raised arm drops
+INTERRUPT_BLEND = 0.4
 
 # emotions are the expressions of expressions.py: the faces of the emotion motions, extended where they lack
 LABELS = {name: e.label for name, e in EXPRESSIONS.items()}
@@ -427,6 +431,263 @@ def link_chars(text):
 EMOJI = {k: tuple(v) for k, v in RECIPES.get("emoji", {}).items()}
 EMOJI_HOLD = 1.6      # s the face of a message of emoji alone is held
 EMOJI_LEVELS = {1: 0.4, 2: 0.7, 3: 1.0}
+
+# a direction (a line with "direct" and no text): what an app has an avatar act at an event of its screen, without a
+# message: a feeling and where to look, put together (docs/face-acting.md 「연기 지시」). As a message of emoji alone
+# is acted: the face comes on, is held and goes back to rest, the mouth still
+DIRECT_LOOKS = {"front": (0.0, 0.0), "up": (0.0, -0.7), "down": (0.0, 0.7), "left": (-0.7, 0.0), "right": (0.7, 0.0),
+                "up_left": (-0.5, -0.5), "up_right": (0.5, -0.5), "down_left": (-0.5, 0.5),
+                "down_right": (0.5, 0.5)}  # a place to look by its name (gaze x, y: as far as LOOKS, the cue tags')
+DIRECT_OTHER = "other"          # a place to look: the other avatar (a chat's "toward")
+DIRECT_OPEN = "until released"  # a hold with no end of its own (an engine's app ends it; a script: as none given)
+DIRECT_LEVEL = 0.6              # a feeling's level when none is given
+DIRECT_EACH = 1.0               # s the eyes stay on a place when none is given
+DIRECT_SHIFT = 0.25             # s the eyes take from one place to the next
+DIRECT_VARY = (0.7, 1.3)        # natural: each stay this share of "each", drawn anew for every place
+DIRECT_BLINK_FROM = 0.5         # natural: a move of the gaze this far or farther blinks
+DIRECT_EACH_RANGE = (0.3, 60.0)
+DIRECT_HOLD_RANGE = (0.3, 600.0)
+DIRECT_PLACES = 12              # the most places a direction looks at
+# what a direction has the head do, one after another from its start: the actor's own nod, shake and bow (NOD,
+# SHAKE, BOW: as the cue tags' and the first words'), and a tilt held a moment (to a side at random, or the one named)
+DIRECT_HEADS = ("nod", "shake", "bow", "tilt", "tilt_left", "tilt_right")
+DIRECT_TILT, DIRECT_TILT_HOLD = 0.8, 1.0  # head_tilt of a tilt (the cue tag's), s it is held
+DIRECT_HEAD_LENGTHS = {"nod": 0.9, "shake": 1.45, "bow": 1.2, "tilt": 0.35 + DIRECT_TILT_HOLD + 0.45}  # s each takes
+DIRECT_HEAD_GAP = 0.2           # s between two moves of the head
+DIRECT_HEAD_MOVES = 6           # the most a direction has
+# the presets (catalog/direction_presets.json): [{"id", "group": "idle" | "event", "label", "direct"}]. idle: what an
+# avatar does while it waits; event: what an app directs at an event of its screen that is no feeling. Eyes and
+# head, no feelings: a feeling is acted from a message, as it is judged
+DIRECT_PRESETS = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "direction_presets.json")
+                            .read_text())["presets"]
+
+
+def clean_direction(d):
+    """A direction as the actor reads it, what it leaves out filled in: {"feel": (name, level) or None, "parts":
+    {"gesture", "mark", "effects": what takes the place of the feeling's own, each only if given}, "gaze": {"to":
+    [a name of DIRECT_LOOKS, DIRECT_OTHER or (x, y)], "each", "order", "natural", "repeat"} or None, "hold": s or
+    None (its own length), "open": held till it is released}. ValueError when it is not one; the message names the
+    member, never what was written in it."""
+    import rig_pose
+    # (a whole number is finite, however large: math.isfinite cannot take one no float holds)
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and \
+        (isinstance(v, int) or math.isfinite(v))  # noqa: E731
+
+    def within(what, v, lo, hi):
+        if not (number(v) and lo <= v <= hi):
+            raise ValueError(f"direct.{what}: {lo:g} to {hi:g}")
+        return float(v)
+
+    def members(what, got, known):
+        if not isinstance(got, dict) or set(got) - set(known):
+            raise ValueError(f"direct{what}: an object of {', '.join(known)}")
+
+    members("", d, ("feel", "parts", "gaze", "head", "hold"))
+    feel, parts, gaze, head, hold = (d.get(k) for k in ("feel", "parts", "gaze", "head", "hold"))
+    if feel is None and gaze is None and head is None:
+        raise ValueError("direct: a feel, a gaze or a head")
+    out = {"feel": None, "parts": {}, "gaze": None, "head": None, "hold": None, "open": hold == DIRECT_OPEN}
+    if head is not None:
+        if not isinstance(head, list) or not 0 < len(head) <= DIRECT_HEAD_MOVES or \
+                any(not isinstance(m, str) or m not in DIRECT_HEADS for m in head):
+            raise ValueError(f"direct.head: 1 to {DIRECT_HEAD_MOVES} of {', '.join(DIRECT_HEADS)}")
+        out["head"] = list(head)
+    if feel is not None:
+        members(".feel", feel, ("name", "level"))
+        name = feel.get("name")
+        if not isinstance(name, str) or name not in SPLIT or name == "neutral":
+            raise ValueError("direct.feel.name: a feeling the actor has")
+        out["feel"] = (name, within("feel.level", feel.get("level", DIRECT_LEVEL), 0.0, 1.0))
+    if parts is not None:
+        members(".parts", parts, ("gesture", "mark", "effects"))
+        if feel is None:
+            raise ValueError("direct.parts: the parts of a feel")
+        for key, known in (("gesture", set(GESTURE_TAGS.values())), ("mark", set(MARK_CLIPS))):
+            if key in parts:
+                if not isinstance(parts[key], str) or (parts[key] != "none" and parts[key] not in known):
+                    raise ValueError(f'direct.parts.{key}: one the actor has, or "none"')
+                out["parts"][key] = parts[key]
+        if "effects" in parts:
+            names = parts["effects"]
+            if not isinstance(names, list) or any(not isinstance(n, str) or n not in rig_pose.EFFECTS for n in names) \
+                    or any(sum(e in names for e in group) > 1 for group in rig_pose.EFFECT_EXCLUSIVE):
+                raise ValueError("direct.parts.effects: a list of effects the actor has, one of a kind")
+            out["parts"]["effects"] = list(dict.fromkeys(names))
+    if gaze is not None:
+        members(".gaze", gaze, ("to", "each", "order", "natural", "repeat"))
+        to = gaze.get("to")
+        if not isinstance(to, list) or not 0 < len(to) <= DIRECT_PLACES:
+            raise ValueError(f"direct.gaze.to: 1 to {DIRECT_PLACES} places")
+        places = []
+        for p in to:
+            if isinstance(p, str) and (p in DIRECT_LOOKS or p == DIRECT_OTHER):
+                places.append(p)
+            elif isinstance(p, (list, tuple)) and len(p) == 2 and all(number(v) and -1 <= v <= 1 for v in p):
+                places.append((float(p[0]), float(p[1])))
+            else:
+                raise ValueError(f'direct.gaze.to: a direction\'s name, "{DIRECT_OTHER}" or [x, y] within -1 to 1')
+        if gaze.get("order", "listed") not in ("listed", "random"):
+            raise ValueError('direct.gaze.order: "listed" or "random"')
+        for flag in ("natural", "repeat"):
+            if not isinstance(gaze.get(flag, False), bool):
+                raise ValueError(f"direct.gaze.{flag}: true or false")
+        out["gaze"] = {"to": places, "each": within("gaze.each", gaze.get("each", DIRECT_EACH), *DIRECT_EACH_RANGE),
+                       "order": gaze.get("order", "listed"), "natural": gaze.get("natural", True),
+                       "repeat": gaze.get("repeat", False)}
+    if hold is not None and not out["open"]:
+        out["hold"] = within("hold", hold, *DIRECT_HOLD_RANGE)
+    return out
+
+
+# waiting (a line {"wait": s} of a script: no message for that long). An avatar that waits does, by itself and now and
+# then, one of the idle presets (DIRECT_PRESETS of the group "idle": the eyes and the head), and blinks more often
+# and quicker than while it acts: it stood too still, a blink every 2.5 to 5 s and nothing else
+WAIT_RANGE = (0.5, 120.0)      # s a wait may last
+IDLE_FIRST = (1.0, 3.0)        # s it waits before the first thing it does
+IDLE_GAP = (2.0, 5.0)          # s between the end of one and the start of the next
+IDLE_RECENT = 5                # not one of its last so many again
+IDLE_END = 0.6                 # s before the waiting is over by which what it does is over
+IDLE_BLINK_EVERY = (1.8, 3.6)  # s between blinks while it waits (the neutral's: 2.5 to 5)
+# x a blink's length while it waits. 1: as long as any blink. Shorter (0.85) was tried, for a quicker blink: at 30
+# frames a second the lids were then shut for less than a frame and went from half to shut in one, and the drawn
+# checks found a pop or a jump at one blink in three (the blink's keys are "shut a frame or more" as they are)
+IDLE_BLINK_LEN = 1.0
+
+
+def clean_wait(seconds):
+    """s a line {"wait"} lasts; ValueError when it is no such time."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or \
+            not (isinstance(seconds, int) or math.isfinite(seconds)) or not WAIT_RANGE[0] <= seconds <= WAIT_RANGE[1]:
+        raise ValueError(f"wait: {WAIT_RANGE[0]:g} to {WAIT_RANGE[1]:g} s")
+    return float(seconds)
+
+
+def idle_picks(who, line_no, t0, t1, toward=None):
+    """What an avatar does by itself while it waits from t0 to t1: [(s it starts, the idle preset, its
+    direction_span)], in time order. A moment of waiting first (IDLE_FIRST), a rest after each (IDLE_GAP), not one of
+    its last IDLE_RECENT again, all over IDLE_END s before the waiting is. Drawn from the avatar and the line's
+    number: the same when the plan is made again, another for the other avatar (they are not seen to move as one)."""
+    rng = random.Random(int(hashlib.sha1(f"{line_no}:wait:{who}".encode()).hexdigest()[:8], 16))
+    idle = [p for p in DIRECT_PRESETS if p["group"] == "idle"]
+    out, at = [], t0 + rng.uniform(*IDLE_FIRST)
+    while idle:
+        recent = [p["id"] for _, p, _ in out[-min(IDLE_RECENT, len(idle) - 1):]] if len(idle) > 1 else []
+        preset = rng.choice([p for p in idle if p["id"] not in recent])
+        span = direction_span(clean_direction(preset["direct"]), at, f"{line_no}.{who}.{len(out)}", toward)
+        if span["end"] > t1 - IDLE_END:
+            break
+        out.append((at, preset, span))
+        at = span["end"] + rng.uniform(*IDLE_GAP)
+    return out
+
+
+GAINS = {"gaze": (1.0, 3.0), "head": (1.0, 3.0)}  # how much larger the studio may try the looks and the head's moves
+
+
+def clean_gains(g):
+    """A script's "gains", for the studio to compare how far the eyes and the head go: {"gaze": x the looks the actor
+    lays (within GAINS), "head": x the head's own moves, "follow": (the head's turn per gaze x, its bow per gaze y:
+    HEAD_FOLLOW's place, each 0 to 1)}, each only if given. None when there is none or all are as they are: the
+    acting is then as it was, to the last digit. ValueError when it is not one."""
+    if g is None:
+        return None
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and \
+        (isinstance(v, int) or math.isfinite(v))  # noqa: E731
+    if not isinstance(g, dict) or set(g) - {"gaze", "head", "follow"}:
+        raise ValueError("gains: an object of gaze, head, follow")
+    out = {}
+    for key, (lo, hi) in GAINS.items():
+        if key in g:
+            if not (number(g[key]) and lo <= g[key] <= hi):
+                raise ValueError(f"gains.{key}: {lo:g} to {hi:g}")
+            if g[key] != 1:
+                out[key] = float(g[key])
+    if "follow" in g:
+        follow = g["follow"]
+        if not (isinstance(follow, (list, tuple)) and len(follow) == 2 and all(number(v) and 0 <= v <= 1 for v in follow)):
+            raise ValueError("gains.follow: [the head's turn per gaze x, its bow per gaze y], each 0 to 1")
+        if tuple(float(v) for v in follow) != tuple(HEAD_FOLLOW):
+            out["follow"] = (float(follow[0]), float(follow[1]))
+    return out or None
+
+
+def direction_gesture(direct):
+    """(gesture, size) a direction's feeling makes, or None: the one named in its place (made as asked, whatever the
+    level), else the feeling's own as a sentence of that feeling and level makes it (the hop of joy the smaller one,
+    JOY_HOP; a start, a flinch or a fist a small one when the feeling is a little weaker: GESTURE_SMALL)."""
+    if not direct["feel"]:
+        return None
+    top, level = direct["feel"]
+    named = direct["parts"].get("gesture")
+    if named is not None:
+        return None if named == "none" else (named, 1.0)
+    own = recipe(*SPLIT[top]).get("gesture")
+    if own and level >= own[1]:
+        return own[0], JOY_HOP if own[0] == "hop" and top == "joy" else 1.0
+    if own and own[0] in GESTURE_SMALL and level >= GESTURE_SMALL_FROM:
+        return own[0], GESTURE_SMALL_SIZE
+    return None
+
+
+def direction_span(direct, t, line_no, toward=None):
+    """When a direction (clean_direction) laid from t is acted: {"on": s its feeling is on (None: it has none),
+    "stops": [(x, y, s the eyes come to it, s they leave it)], "stop": s it is held to, "end": s the avatar is at rest
+    again, looking ahead, "next": s the next line may start}. From the direction, where it starts and its line's
+    number alone (its random order and its stays' lengths are drawn from those), so both avatars of a chat time it
+    the same and a plan made again is the same; `toward`: the gaze x of the other avatar (DIRECT_OTHER), which
+    changes no time.
+
+    The eyes go first, from t; a feeling is on EASE_IN later and held from then. With no hold given: as long as a
+    message of emoji alone holds its face, or as one round of the places takes, whichever is longer. A gesture whose
+    effects take the place of face parts (dizzy spirals: GESTURE_HIDES) keeps the face till they are gone, whatever
+    the hold: the rest face's lids came down over them. The next line starts with room for its face to come in from
+    rest (its lead and its ease), as a script's first line does."""
+    what = json.dumps({k: v for k, v in direct.items() if k != "open"}, sort_keys=True, ensure_ascii=False)
+    rng = random.Random(int(hashlib.sha1(f"{line_no}:direct:{what}".encode()).hexdigest()[:8], 16))
+    feel, gaze = direct["feel"], direct["gaze"]
+    on = t + EASE_IN if feel else None
+    held_from = on if feel else t
+
+    def round_of(last):  # the places of one round, with how long each is stayed on
+        places = list(gaze["to"])
+        if gaze["order"] == "random":
+            rng.shuffle(places)
+            if last is not None and len(places) > 1 and places[0] == last:
+                places.append(places.pop(0))  # (never the place just left)
+        return [(p, gaze["each"] * (rng.uniform(*DIRECT_VARY) if gaze["natural"] else 1.0)) for p in places]
+
+    head, at = [], t  # [(nod | shake | bow | tilt, the side a tilt goes to, s it starts)]: one after another
+    for name in direct["head"] or ():
+        kind = name.split("_")[0]
+        side = {"tilt_left": -1, "tilt_right": 1}.get(name) or (rng.choice((-1, 1)) if kind == "tilt" else 0)
+        head.append((kind, side, at))
+        at += DIRECT_HEAD_LENGTHS[kind] + DIRECT_HEAD_GAP
+    moved = at - DIRECT_HEAD_GAP - t if head else 0.0
+    first = round_of(None) if gaze else []
+    once, was = 0.0, None
+    for p, stay in first:  # (how long one round takes: a place listed twice in a row is not moved to again)
+        once += (DIRECT_SHIFT if was is None or was != p else 0.0) + stay
+        was = p
+    hold = direct["hold"] if direct["hold"] is not None else \
+        max(EMOJI_HOLD if feel else 0.0, t + once - held_from, t + moved - held_from)
+    stop = held_from + hold
+    move = direction_gesture(direct)
+    if move and move[0] in GESTURE_HIDES:  # (made from on - GESTURE_LEAD: its cover ends 0.1 s after its face span)
+        stop = max(stop, on - GESTURE_LEAD + gesture_motion(move[0]).face_span[1] / FPS + 0.1)
+    stops, at, was, todo = [], t, None, first
+    while todo:
+        for p, stay in todo:
+            arrive = at + (DIRECT_SHIFT if was is None or was != p else 0.0)
+            if arrive >= stop - 1e-9:
+                todo = None
+                break
+            x, y = (toward or 0.0, 0.0) if p == DIRECT_OTHER else DIRECT_LOOKS[p] if isinstance(p, str) else p
+            stops.append((x, y, arrive, min(arrive + stay, stop)))
+            at, was = stops[-1][3], p
+        else:
+            todo = round_of(was) if gaze["repeat"] else None
+    end = stop + (EASE_IN if feel else DIRECT_SHIFT)
+    return {"on": on, "stops": stops, "head": head, "stop": stop, "end": end, "next": end + LEAD + EASE_IN + 0.1}
 
 
 def emoji_feeling(text):
@@ -843,6 +1104,7 @@ class Performance:
     alive: list = field(default_factory=list)  # [(channel, amplitude, periods, phases, lifted)]: ALIVE drifts
     gesture_sizes: dict = field(default_factory=dict)  # {index in gestures: x how far it moves} (a small one: < 1)
     effects: list = field(default_factory=list)  # [(start s, end s, effect name)]: eye and face effects (EFFECT_FEELINGS)
+    gains: dict = None  # clean_gains: larger looks and moves of the head, for the studio to compare (None: as acted)
 
     def bodies(self, fps=FPS, motion_type="human"):
         """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body"),
@@ -963,11 +1225,23 @@ class Performance:
             v = amp * ends * ((1 + wave) / 2 if lifted else wave)
             if v:
                 pose[ch] = pose.get(ch, 0.0) + v
+        # the studio's comparison (clean_gains; none by default): the looks the actor lays (a glance, the eyes on the
+        # other avatar, a direction's places: not the small darts) larger, the head's own moves larger, the head
+        # following the eyes farther
+        gains = self.gains or {}
+        wide, big, follow = gains.get("gaze", 1.0), gains.get("head", 1.0), gains.get("follow", HEAD_FOLLOW)
+        if wide != 1.0:
+            for ch in ("gaze_x", "gaze_y"):
+                pose[ch] = pose.get(ch, 0.0) + (wide - 1.0) * sum(self.layers[n].value(ch, t) for n in ("gaze", "look"))
+        if big != 1.0:
+            for ch in ("head_turn", "head_tilt", "head_nod", "head_pitch"):
+                pose[ch] = pose.get(ch, 0.0) + (big - 1.0) * self.layers["head"].value(ch, t)
         # the face follows the eyes a moment later: the head turns and bows a little after them, the
         # upper lids come down with a look down and open with a look up
-        gx, gy = (sum(self.layers[n].value(ch, t - GAZE_FOLLOW_LAG) for n in ("gaze", "look", "saccade"))
+        gx, gy = (sum(self.layers[n].value(ch, t - GAZE_FOLLOW_LAG) * (1.0 if n == "saccade" else wide)
+                      for n in ("gaze", "look", "saccade"))
                   for ch in ("gaze_x", "gaze_y"))
-        for ch, v in (("head_turn", HEAD_FOLLOW[0] * gx), ("head_nod", HEAD_FOLLOW[1] * gy),
+        for ch, v in (("head_turn", follow[0] * gx), ("head_nod", follow[1] * gy),
                       ("lid_heavy", LID_FOLLOW[0] * max(gy, 0.0)), ("eyes_wide", LID_FOLLOW[1] * max(-gy, 0.0))):
             if v:
                 pose[ch] = pose.get(ch, 0.0) + v
@@ -1470,9 +1744,15 @@ def with_moods(lines, who_of):
     line before, another's, ended on a question: this one answers it): what came before, so a line acted on its own
     (a chat's other avatar timing it: speak_span) acts as in the whole."""
     moods, out, asked_by = {}, [], None
-    everyone = {who_of(line) for line in lines}
+    # (who says a line: one that is only directed says nothing, and is not counted: how it listened would change)
+    silent = lambda line: line.get("direct") is not None or line.get("wait") is not None  # noqa: E731
+    everyone = {who_of(line) for line in lines if not silent(line)}
     for line in lines:
         who = who_of(line)
+        if silent(line):  # a direction, a wait: nothing is said, the moods and who asked stay as they are
+            out.append({**line, "mood": dict(moods.get(who, {})), "moods": {w: dict(m) for w, m in moods.items()},
+                        "asked": False})
+            continue
         out.append({**line, "mood": dict(moods.get(who, {})), "moods": {w: dict(m) for w, m in moods.items()},
                     "asked": asked_by is not None and asked_by != who})
         sentences = parse_line(line.get("text", ""), line.get("emotion"), line.get("intensity"), line.get("beats"))
@@ -1604,6 +1884,7 @@ def perform(script):
     targets = []  # [(time, emotion pose)]: laid out as curves once all times are known
     moods = [(0.0, BEHAVIORS["neutral"])]  # [(from time, Behavior)]: how the eyes and the head move then
     gaze_shifts = []  # times the gaze moves a lot (a blink goes with them)
+    waits = []  # [(from, to) s]: the avatar waits (a line {"wait"}): it blinks more often then
     onsets = []  # times a new feeling comes on (a blink goes with them first of all)
     sentence_ends = []
     feeling = [None, 0.0]  # the strongest emotion of the last sentence and its level: a change of it is an onset
@@ -1677,10 +1958,88 @@ def perform(script):
             gaze.pulse(ch, at, [(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)])
         gaze_shifts.extend([at + 0.1, at + hold + 0.15])
 
+    def look_and_move(given, span, start):
+        """A direction's head and eyes (clean_direction, direction_span), from `start`: the actor's own nod, shake
+        and bow or a tilt held; the eyes from place to place, never in a frame (DIRECT_SHIFT), then ahead again."""
+        for kind, side, at in span["head"]:
+            if kind == "nod":
+                head.pulse("head_nod", at, NOD)
+            elif kind == "shake":
+                shake_head(head, at)
+            elif kind == "bow":
+                bow_head(head, at, gaze_shifts)
+            else:
+                head.pulse("head_tilt", at, [(0.0, 0.0), (0.35, DIRECT_TILT * side),
+                                             (0.35 + DIRECT_TILT_HOLD, DIRECT_TILT * side),
+                                             (DIRECT_HEAD_LENGTHS["tilt"], 0.0)])
+        if span["stops"]:
+            last = span["stops"][-1][3]
+            for i, ch in enumerate(("gaze_x", "gaze_y")):
+                keys = [(start, 0.0)]
+                for stay in span["stops"]:
+                    keys += [(stay[2], stay[i]), (stay[3], stay[i])]
+                look.pulse(ch, 0.0, keys + [(last + DIRECT_SHIFT, 0.0)])
+            if given["gaze"]["natural"]:  # a blink goes with a far move, the last one back ahead too
+                path = [(0.0, 0.0, start, start)] + span["stops"] + [(0.0, 0.0, last + DIRECT_SHIFT, 0.0)]
+                for a, b in zip(path, path[1:]):
+                    if math.hypot(b[0] - a[0], b[1] - a[1]) >= DIRECT_BLINK_FROM:
+                        gaze_shifts.append(a[3] + 0.1)
+
     for line_no, line in enumerate(script_lines, first_no):
         speaker = line.get("speaker", "bot") if me is None else "bot" if line.get("who") == me else "user"
         text = line.get("text", "")
         rng = random.Random(seed_of(f"{line_no}:{speaker}:{text}"))
+        if line.get("wait") is not None:
+            # no message for a while (clean_wait): every avatar waits, at rest, and does by itself now and then one of
+            # the idle presets (idle_picks: its own, so two avatars are not seen to move as one); it blinks more
+            # often meanwhile (IDLE_BLINK_*, below). The line after starts when the waiting is over
+            until = t + clean_wait(line["wait"])
+            emotion_to({}, t + EASE_IN)
+            feeling[0], feeling[1] = None, 0.0
+            picks = idle_picks(me if me is not None else "bot", line_no, t, until, script.get("toward"))
+            for start, preset, span in picks:
+                look_and_move(clean_direction(preset["direct"]), span, start)
+            waits.append((t, until))
+            lines.append({"speaker": "bot", "text": "", "t0": t, "t1": until, "cps": None, "line": line_no, "ends": [],
+                          "chars": [], "wait": True, "idle": [[round(start, 3), preset["id"]] for start, preset, _ in picks]})
+            t = until
+            continue
+        if line.get("direct") is not None:
+            # a direction (clean_direction): no words. Its avatar wears the feeling a while, with what the feeling does
+            # besides its face (or the parts named instead), and looks where it is told; the others wait. The times
+            # are direction_span's, so every avatar of a chat goes on from the same moment
+            # (`given`: perform calls the function `direct`, the cue tags', further down)
+            given = clean_direction(line["direct"])
+            span = direction_span(given, t, line_no, script.get("toward"))
+            if speaker == "bot":
+                if given["feel"]:
+                    top, level = given["feel"]
+                    parts, over = recipe(*SPLIT[top]), given["parts"]
+                    at, stop = span["on"], span["stop"]
+                    emotion_to(blend({top: 1.0}, level), at)
+                    onset({top: 1.0}, level, at)
+                    name = over.get("mark", parts.get("mark"))
+                    if name and name != "none":  # (one named is shown whatever the level)
+                        mark(name, level, at + 0.05, stop, 0.0 if "mark" in over else MARK_FROM)
+                    move = direction_gesture(given)
+                    # (its own gesture: not the same again for a while, as a sentence's; one named: as asked)
+                    if move and ("gesture" in over or not any(n == move[0] and at - was < GESTURE_REST
+                                                              for was, n in gestures)):
+                        gesture(move[0], at - GESTURE_LEAD, move[1])
+                    shown = over["effects"] if "effects" in over else \
+                        [n for n, need in parts.get("effects", ()) if level >= need]
+                    effects.extend([max(0.3, at - LEAD), stop + EFFECT_AFTER, n] for n in shown)
+                    emotion_to({}, span["end"])  # ...and back to the rest face: what comes next comes on anew
+                    feeling[0], feeling[1] = None, 0.0
+                    beats.append(Beat("bot", "", at, stop, top, round(level, 2)))
+                else:  # a look alone: from the rest face (an engine's avatars are directed while they wait: at rest),
+                    emotion_to({}, t + EASE_IN)  # the face of the line before going as the eyes go
+                    feeling[0], feeling[1] = None, 0.0
+                look_and_move(given, span, t)
+            lines.append({"speaker": speaker, "text": "", "t0": t, "t1": span["end"], "cps": None, "line": line_no,
+                          "ends": [], "chars": [], "direct": True, "direction": line["direct"]})
+            t = span["next"]  # (after the rest it went back to: a face laid sooner lay before that rest and was wiped)
+            continue
         if speaker != "bot":  # listening: eyes on the speaker, a soft attentive look, nods at the phrase ends
             # in a chat, over the times the other avatar says the line (its own acting times them the same)
             span = speak_span(line, t, line_no, rate) if me is not None else None
@@ -2149,9 +2508,10 @@ def perform(script):
     wanted = sorted(set(gaze_shifts + ends_blink))
     rng = random.Random(seed_of(first_text) + 1)  # in time order: what comes later changes nothing before it
     k = 1.2 + rng.random()
+    waiting = lambda at: any(a <= at < b for a, b in waits)  # noqa: E731
     while k < duration - 0.5:
         wanted.append(k)
-        lo, hi = mood_at(k).blink_every
+        lo, hi = IDLE_BLINK_EVERY if waiting(k) else mood_at(k).blink_every  # (waiting: more often, it stood too still)
         k += lo + (hi - lo) * rng.random()
     placed = []  # the onsets' blinks first, then the others where there is room (0.8 s apart)
     placed = [at for at in swaps if 0.1 < at < duration - 0.3]
@@ -2163,7 +2523,7 @@ def perform(script):
             continue
         placed.append(at)
     for at in placed:
-        slow = mood_at(at).blink_len
+        slow = mood_at(at).blink_len * (IDLE_BLINK_LEN if waiting(at) else 1.0)
         for dt, v in ((0, 0.0), (0.05, 0.5), (0.08, 1.0), (0.12, 1.0), (0.16, 0.5), (0.22, 0.0)):  # shut a frame or more
             blinks.add("blink", at + dt * slow, v)
     # saccades: small darts of the eyes, held a while (the gaze is never quite still); frequent and wide
@@ -2186,7 +2546,7 @@ def perform(script):
     alive = [(ch, amp, tuple(rng.uniform(*ALIVE_PERIOD) for _ in range(2)),
               tuple(rng.uniform(0, 2 * math.pi) for _ in range(2)), lifted) for ch, amp, lifted in ALIVE]
     return Performance(duration, layers, beats, gestures, lines, marks, alive, gesture_sizes,
-                       [tuple(e) for e in effects])
+                       [tuple(e) for e in effects], clean_gains(script.get("gains")))
 
 
 def performance_motion(script, name="acting", fps=FPS, motion_type="human"):
@@ -2232,7 +2592,7 @@ def speak_span(line, t, line_no, rate=None):
 def chat_script(chat, me):
     """The script of one avatar of a chat: its own lines said, the other's heard."""
     return {"lines": chat.get("lines", []), "me": me, "rate": chat.get("rate"), "toward": CHAT_SIDES[me] * CHAT_LOOK,
-            "at_once": chat.get("at_once")}
+            "at_once": chat.get("at_once"), **({"gains": chat["gains"]} if chat.get("gains") else {})}
 
 
 def chat_motions(chat, fps=FPS, motion_types=None):

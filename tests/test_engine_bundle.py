@@ -295,6 +295,14 @@ def test_every_constant_the_actor_reads_is_in_the_rules():
     json.dumps(rules)
 
 
+def test_the_interrupt_blend_is_in_the_rules():
+    """The time both avatars take to go over to waiting when a chat is interrupted: the studio (chat_interrupt.py)
+    and the engine (Chat::interrupt_blend) read one value."""
+    import acting
+    assert engine_bundle.rules_data()["INTERRUPT_BLEND"] == acting.INTERRUPT_BLEND
+    assert 0 < acting.INTERRUPT_BLEND <= 10  # (the engine blends over 0 to MAX_BLEND = 10 s)
+
+
 def test_the_rules_keep_the_order_and_the_shapes():
     import acting
     import chat_classify

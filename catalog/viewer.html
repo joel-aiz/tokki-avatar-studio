@@ -242,6 +242,12 @@
   .chat-send { display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); }
   .chat-send input { flex: 1; min-width: 0; }
   .chat-send .chat-who { flex: none; flex-wrap: nowrap; padding-bottom: 0; }
+  .chat-direct { flex-wrap: wrap; row-gap: 6px; }
+  .chat-direct input[type="text"] { flex: 1 1 220px; }
+  .chat-direct input[type="number"] { flex: none; width: 92px; }
+  .chat-direct input[type="checkbox"] { flex: none; }
+  .chat-log li.direct .bubble { background: none; border: 1px dashed var(--line); color: var(--muted); font-size: 12px; }
+  .chat-log li.wait { align-self: center; align-items: center; }
   .beats { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .beats li { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; padding: 6px 10px; border-radius: 8px; background: var(--panel);
               border: 1px solid var(--line); cursor: pointer; font-size: 13.5px; }
@@ -594,11 +600,20 @@
       <div class="row acting-row chat-bar">
         <select id="chat-sample" aria-label="샘플 대화"><option value="">샘플 대화…</option></select>
         <button type="button" class="primary" id="btn-chat-play" title="이 대화를 연기해 처음부터 재생합니다">재생</button>
+        <button type="button" id="btn-chat-interrupt" disabled title="재생 중인 연기를 여기서 중단합니다. 만드는 동안(약 1초) 화면이 멈췄다가, 중단 1초 앞부터 대기 상태로 넘어가는 장면을 되풀이해 보여 줍니다">중단</button>
+        <select id="chat-interrupt-blend" aria-label="중단할 때 섞는 시간" title="중단할 때 대기 상태로 섞여 넘어가는 시간. 중단한 장면을 보는 동안 바꾸면 같은 순간을 그 시간으로 다시 만듭니다">
+          <option value="">섞는 시간: 기본</option><option value="0.2">0.2초</option><option value="0.4">0.4초</option><option value="0.6">0.6초</option><option value="0.8">0.8초</option></select>
         <span class="acting-label">말 속도</span>
         <select id="chat-rate" aria-label="말 속도(초당 음절)">
           <option value="7">7음절/초</option><option value="10" selected>10음절/초</option><option value="14">14음절/초</option></select>
         <label class="acting-label" title="메시지 글자가 한꺼번에 뜨는 화면처럼: 긴 메시지는 가장 강한 문장과 마지막 문장을 골라 5초 안에 연기합니다">
           <input type="checkbox" id="chat-at-once"> 한꺼번에 표시</label>
+        <select id="chat-gain-gaze" aria-label="시선 크기" title="비교용: 연기자가 놓는 시선(상대 보기, 눈 돌림, 연기 지시의 시선)을 더 멀리 보냅니다. 고르면 같은 대화를 그 값으로 다시 만듭니다. 정한 값은 연기자에 적어야 기본이 됩니다">
+          <option value="1">시선 크기: 지금</option><option value="1.5">시선 1.5배</option><option value="2">시선 2배</option></select>
+        <select id="chat-gain-head" aria-label="고개 움직임 크기" title="비교용: 머리 자신의 동작(끄덕임, 기울임, 숙임, 도리도리)을 더 크게 합니다">
+          <option value="1">고개 움직임: 지금</option><option value="1.5">고개 1.5배</option><option value="2">고개 2배</option></select>
+        <select id="chat-gain-follow" aria-label="고개가 시선을 따라가는 정도" title="비교용: 시선을 옮길 때 머리가 얼마나 따라 도는지. 지금은 시선의 35%(좌우)·25%(상하), 리깅 탭은 60%·80%입니다">
+          <option value="">고개가 시선 따라가기: 지금</option><option value="0.5,0.5">따라가기 중간</option><option value="0.6,0.8">따라가기 리깅 탭만큼</option></select>
         <span class="spacer"></span>
         <button type="button" id="btn-chat-clear">비우기</button>
       </div>
@@ -631,6 +646,25 @@
             </span>
             <input type="text" id="chat-input" maxlength="400" placeholder="상대(사람 또는 봇)의 메시지" aria-label="메시지">
             <button type="submit" class="primary">보내기</button>
+          </form>
+          <form class="chat-send chat-direct" id="chat-direct-form" title="글 없이 시키는 연기: 기다리는 동안의 동작이나, 감정이 아닌 화면의 일(상대가 입력 중, 알림)에 맞춘 동작입니다. 위에서 고른 쪽(상대 / 나)의 아바타가 적은 곳을 차례로 보고 머리를 움직입니다. 감정은 메시지에서 판정해 연기합니다">
+            <span class="acting-label">연기 지시</span>
+            <select id="chat-direct-preset" aria-label="프리셋" title="고르면 아래 칸이 채워집니다. 그대로 넣거나 고쳐서 넣습니다"><option value="">프리셋…</option></select>
+            <input type="text" id="chat-direct-gaze" placeholder="시선: 위, 왼쪽위, 상대 (쉼표로. 좌표는 0.4 -0.2)" aria-label="시선 목록">
+            <input type="text" id="chat-direct-head" placeholder="머리: 갸웃, 끄덕임 (쉼표로)" aria-label="머리 동작">
+            <select id="chat-direct-order" aria-label="순서"><option value="listed">적은 순서</option><option value="random">무작위</option></select>
+            <label class="acting-label"><input type="checkbox" id="chat-direct-natural" checked> 자연스럽게</label>
+            <label class="acting-label"><input type="checkbox" id="chat-direct-repeat"> 되풀이</label>
+            <input type="number" id="chat-direct-each" min="0.3" max="60" step="0.1" placeholder="한 곳(초)" aria-label="한 곳에 머무는 시간(초)">
+            <input type="number" id="chat-direct-hold" min="0.3" max="600" step="0.1" placeholder="유지(초)" aria-label="유지하는 시간(초)">
+            <select id="chat-direct-feel" aria-label="표정" title="이벤트에 약한 표정이 필요할 때만 씁니다. 감정 표현은 메시지가 합니다"><option value="">표정 없음</option></select>
+            <select id="chat-direct-level" aria-label="세기">
+              <option value="0.4">약하게</option><option value="0.6" selected>보통</option><option value="0.8">강하게</option><option value="1">아주 강하게</option></select>
+            <select id="chat-direct-gesture" aria-label="몸짓"><option value="">몸짓: 표정대로</option><option value="none">몸짓 없음</option></select>
+            <select id="chat-direct-mark" aria-label="기호"><option value="">기호: 표정대로</option><option value="none">기호 없음</option></select>
+            <button type="submit">지시 넣기</button>
+            <input type="number" id="chat-wait-len" value="10" min="0.5" max="120" step="0.5" aria-label="대기하는 시간(초)">
+            <button type="button" id="btn-chat-wait" title="메시지가 없는 시간을 넣습니다. 그 동안 두 아바타가 각자 대기 프리셋을 골라 가끔 실행하고, 깜빡임이 조금 잦아집니다">대기 넣기</button>
           </form>
         </div></div>
       </div>
@@ -3345,6 +3379,15 @@
   // ---------------------------------------------------------------- 채팅: two avatars, one saying a message while
   // the other listens (POST api/chat: each message classified, both acted on one timeline: acting.chat_motions)
   let chatMessages = [], chatLines = [], chatRes = null, chatPlay = null, chatToken = 0, chatOther = null, chatMe = "";
+  // 「중단」: chatRes is then the moments around the cut (chatRes.interrupted: {at, blend, from}: its animations begin
+  // at `from` on the chat's clock) and chatWhole the chat as it was acted whole, which 재생 plays again
+  let chatWhole = null;
+  const CHAT_CUT_REST = 0.6;  // s the moments around a cut rest on their last frame before they are shown again
+  function wholeChat() {  // back from the moments around a cut to the chat acted whole
+    if (!chatWhole) return;
+    chatRes = chatWhole; chatWhole = null;
+    chatStatus(`${chatRes.duration.toFixed(1)}초`);
+  }
   // 나: the editor's avatar ("") or a saved set; 상대: the same as 나 ("") or a saved set (the first by default)
   function chatMeSelection() {
     const set = sets.find((s) => s.id === chatMe);
@@ -3374,7 +3417,11 @@
   }
   $("chat-rate").onchange = () => { if (chatMessages.length) actChat(0); };
   $("chat-at-once").onchange = () => { if (chatMessages.length) actChat(0); };
-  function stopChat() { if (chatPlay) chatPlay.stop(); chatPlay = null; chatRes = null; $("chat-now").hidden = true; }
+  function stopChat() {
+    if (chatPlay) chatPlay.stop();
+    chatPlay = null; chatRes = null; chatWhole = null; $("chat-now").hidden = true;
+    $("btn-chat-interrupt").disabled = true;
+  }
   // 샘플 대화 (catalog/chat_samples.json): picking one fills the chat, 재생 acts it and plays it from the start; each
   // sample one thing to look at (its note)
   let chatSamples = [];
@@ -3400,10 +3447,12 @@
   $("btn-chat-play").onclick = () => {  // the chat played from the start, acted first when it is not yet
     if (!SERVER) return;
     if (!chatMessages.length) { chatNeed("재생할 대화가 없습니다: 샘플 대화를 고르거나 메시지를 보내세요"); return; }
+    wholeChat();  // (after 중단: the whole chat again)
     if (chatRes) playChat(0); else actChat(0);
   };
   function renderChat() {
     $("chat-offline").hidden = SERVER;
+    loadChatOptions();
     renderModels();
     $("current").innerHTML = `채팅 · <b>${esc(avatarLabel())}</b>`;
     renderChatOthers();
@@ -3482,10 +3531,23 @@
   }
   function renderChatLog() {
     const lines = chatMessages.map((m, i) => chatLines[i] || m);
-    $("chat-log").innerHTML = lines.map((l, i) => `<li class="${l.who}${l.blocked ? " blocked" : ""}${l.chars ? "" : " done"}" data-i="${i}"` +
-      `${l.t0 !== undefined && !l.blocked ? ` data-t="${l.t0}" title="이 대사부터 재생"` : ""}>` +
-      `<div class="bubble">${l.blocked ? "가려진 메시지" : `<span class="said"></span><span class="rest">${esc(l.text)}</span>`}</div>` +
-      chatLabel(l).map((row) => `<span class="label">${esc(row)}</span>`).join("") + `</li>`).join("");
+    const presetLabel = (id) => ((chatOptions && chatOptions.presets || []).find((p) => p.id === id) || {}).label || id;
+    $("chat-log").innerHTML = lines.map((l, i) => {
+      if (l.wait !== undefined && !l.direct) {  // a wait: no message for a while, each avatar doing what it picks itself
+        const did = Object.entries(l.idle || {}).map(([who, picks]) => `<span class="label">${who === "me" ? "나" : "상대"} · ` +
+          `${esc(picks.map(([at, id]) => `${(at - l.t0).toFixed(1)}초 ${presetLabel(id)}`).join(" · ") || "한 것 없음")}</span>`).join("");
+        return `<li class="wait direct" data-i="${i}"${l.t0 !== undefined ? ` data-t="${l.t0}" title="이 대기부터 재생"` : ""}>` +
+          `<div class="bubble">대기 ${l.wait}초 · 두 아바타가 각자 대기 동작을 고릅니다</div>${did}</li>`;
+      }
+      if (l.direct) {  // a direction: a row, not a bubble of words
+        return `<li class="${l.who} direct" data-i="${i}"${l.t0 !== undefined ? ` data-t="${l.t0}" title="이 지시부터 재생"` : ""}>` +
+          `<div class="bubble">${esc(chatDirectLabel(l.direct))}</div></li>`;
+      }
+      return `<li class="${l.who}${l.blocked ? " blocked" : ""}${l.chars ? "" : " done"}" data-i="${i}"` +
+        `${l.t0 !== undefined && !l.blocked ? ` data-t="${l.t0}" title="이 대사부터 재생"` : ""}>` +
+        `<div class="bubble">${l.blocked ? "가려진 메시지" : `<span class="said"></span><span class="rest">${esc(l.text)}</span>`}</div>` +
+        chatLabel(l).map((row) => `<span class="label">${esc(row)}</span>`).join("") + `</li>`;
+    }).join("");
     $("chat-log").scrollTop = $("chat-log").scrollHeight;
   }
   function showChatNow(l, n) {  // who says it and what of it is said (how it is acted: under its bubble)
@@ -3498,23 +3560,29 @@
   // the bubbles at t: each line's characters said by then in full color (line.chars: [[n, s]])
   function showChatAt(t) {
     const said = [];
+    // (an interrupted chat: from the cut on nothing is acted, and every message is shown whole)
+    const over = !!(chatRes && chatRes.interrupted) && t >= chatRes.interrupted.at;
     // the message being acted (the last to start by t): under the avatars, and marked in the log
-    const now = chatLines.reduce((k, l, i) => (!l.blocked && l.t0 !== undefined && l.t0 <= t ? i : k), -1);
+    const now = over ? -1 : chatLines.reduce((k, l, i) => (!l.blocked && l.t0 !== undefined && l.t0 <= t ? i : k), -1);
     $("chat-log").querySelectorAll("li").forEach((li) => {
       const i = Number(li.dataset.i), l = chatLines[i];
       li.classList.toggle("now", i === now);
+      if (l && (l.direct || l.wait !== undefined)) { said.push(0); return; }  // (a direction, a wait: no words to color)
       if (!l || l.blocked || !l.chars) return;
       let n = 0;
       for (const [k, at] of l.chars) { if (at <= t) n = k; else break; }
       if ($("chat-at-once").checked && l.t0 <= t) n = l.text.length;  // (the whole message at once, as it starts)
+      if (over) n = l.text.length;
       n = Math.min(n, l.text.length);
       li.querySelector(".said").textContent = l.text.slice(0, n);
       li.querySelector(".rest").textContent = l.text.slice(n);
       said.push(n);
       if (i === now) showChatNow(l, n);
     });
-    if (now < 0) $("chat-now").hidden = true;
-    window.studioChat = { t, said, lengths: chatLines.map((l) => l.text.length) };  // tests/viewer_chat.js
+    const silent = (l) => !!l && (!!l.direct || l.wait !== undefined);
+    if (now < 0 || silent(chatLines[now])) $("chat-now").hidden = true;  // (nothing is being said)
+    window.studioChat = { t, said, lengths: chatLines.map((l) => (silent(l) ? 0 : l.text.length)) };  // tests/viewer_chat.js
+    window.studioChatCut = !!(chatRes && chatRes.interrupted);  // tests/viewer_chat_interrupt.js
   }
   function playChat(from) {  // both avatars on one clock, from `from` s
     if (chatPlay) chatPlay.stop();
@@ -3531,16 +3599,80 @@
       frame._anims = [a];
       anims.push(a);
     }
-    const fps = chatRes.me.lottie.fr, end = chatRes.duration, start = performance.now() - from * 1000;
-    let raf = 0;
-    const now = () => Math.min(end, (performance.now() - start) / 1000);
+    // (after 중단 the animations are the moments around the cut alone, from `first` on the chat's clock: shown again
+    // and again, to look at the going over as often as it takes, with what is on now said under the avatars)
+    const cut = chatRes.interrupted || null, first = cut ? cut.from : 0;
+    const fps = chatRes.me.lottie.fr, end = chatRes.duration;
+    let start = performance.now() - Math.max(first, from) * 1000, raf = 0, phase = "";
+    const now = () => {
+      let t = (performance.now() - start) / 1000;
+      if (cut && t >= end + CHAT_CUT_REST) { start = performance.now() - first * 1000; t = first; }
+      return Math.min(end, t);
+    };
     const tick = () => {
       const t = now();
-      anims.forEach((a) => a.goToAndStop(Math.min(a.totalFrames - 1, t * fps), true));
+      anims.forEach((a) => a.goToAndStop(Math.min(a.totalFrames - 1, Math.max(0, (t - first) * fps)), true));
       showChatAt(t);
-      if (t < end) raf = requestAnimationFrame(tick);
+      $("btn-chat-interrupt").disabled = !!cut || t >= end;  // (while a whole chat plays)
+      if (cut) {
+        const was = phase;
+        phase = t < cut.at ? "연기 중" : t < cut.at + cut.blend ? "넘어가는 중" : "대기";
+        if (phase !== was) chatStatus(`${cut.at.toFixed(1)}초에서 중단 · 섞는 시간 ${cut.blend}초 · 지금: ${phase}`);
+      }
+      if (cut || t < end) raf = requestAnimationFrame(tick);
+      else waitAfterChat();  // (played through: the avatars wait, they do not stop on the last frame)
     };
+    window.studioChatIdle = null;  // tests/viewer_chat_idle.js
     chatPlay = { now, stop: () => cancelAnimationFrame(raf) };
+    tick();
+  }
+  // Once a chat has played through, both avatars wait: an animation of them waiting (a chat of a wait alone: each does
+  // idle presets by itself, breathes and blinks), played again and again till something else is played. The chat's
+  // last frame, the waiting's first and its last are all the rest pose: nothing is seen where they join. (Stopped
+  // on the last frame an avatar seemed to breathe once and freeze; an app's engine plans on while it waits.)
+  const CHAT_IDLE = 30;  // s of waiting made
+  let chatIdle = null;   // {key, res}: the waiting of these two avatars, kept
+  async function waitAfterChat() {
+    const play = chatPlay, body = chatBody();
+    const key = JSON.stringify([body.me, body.other, body.gains || null]);
+    try {
+      if (!chatIdle || chatIdle.key !== key) {
+        const res = await fetchJson("api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...body, messages: [{ wait: CHAT_IDLE }] }) });
+        if (!res.me || !res.me.lottie || !res.other.lottie) return;
+        chatIdle = { key, res };
+      }
+    } catch { return; }  // (the chat stays on its last frame)
+    if (chatPlay !== play || mode !== "chat") return;  // (something else was played meanwhile)
+    const res = chatIdle.res, anims = [];
+    for (const who of ["me", "other"]) {
+      const frame = $(`chat-frame-${who}`);
+      const bg = frame.style.background;
+      destroyAvatar(frame);
+      frame.style.background = bg;
+      const holder = document.createElement("div");
+      holder.className = "layer";
+      frame.appendChild(holder);
+      const a = lottie.loadAnimation({ container: holder, renderer: "svg", loop: false, autoplay: false,
+                                       animationData: res[who].lottie });
+      frame._anims = [a];
+      anims.push(a);
+    }
+    const fps = res.me.lottie.fr, length = res.duration, chatEnd = chatRes ? chatRes.duration : 0;
+    let start = performance.now(), raf = 0;
+    const tick = () => {
+      let t = (performance.now() - start) / 1000;
+      if (t >= length) { start = performance.now(); t = 0; }  // again
+      anims.forEach((a) => a.goToAndStop(Math.min(a.totalFrames - 1, t * fps), true));
+      window.studioChatIdle = { t, duration: length };
+      raf = requestAnimationFrame(tick);
+    };
+    window.studioChatIdleSeek = (t) => { start = performance.now() - t * 1000; };  // tests/viewer_chat_idle.js
+    // (the chat's clock stays at its end: a message sent now is played from itself)
+    chatPlay = { now: () => chatEnd, stop: () => { cancelAnimationFrame(raf); window.studioChatIdle = null; } };
+    chatStatus(`${chatEnd.toFixed(1)}초 · 끝까지 재생함 · 지금: 대기 (두 아바타가 기다리는 ${CHAT_IDLE}초를 되풀이해 보여 줍니다)`);
+    $("chat-now").hidden = true;  // (nothing is being said)
+    $("chat-log").querySelectorAll("li.now").forEach((li) => li.classList.remove("now"));
     tick();
   }
   function chatStatus(text) { $("chat-progress").hidden = !text; $("chat-msg").textContent = text || ""; }
@@ -3601,6 +3733,20 @@
   }
   // the whole chat acted again (the same acting up to the new message: acting is seeded by the words); played on
   // from where it is, or from the new message's start
+  // what POST api/chat is asked with for the chat as it stands
+  function chatBody() {
+    // (to compare how far the eyes and the head go: none by default, the acting as it is)
+    const gains = {}, follow = $("chat-gain-follow").value;
+    if ($("chat-gain-gaze").value !== "1") gains.gaze = Number($("chat-gain-gaze").value);
+    if ($("chat-gain-head").value !== "1") gains.head = Number($("chat-gain-head").value);
+    if (follow) gains.follow = follow.split(",").map(Number);
+    return { me: effectiveSelection(chatMeSelection()), other: effectiveSelection(chatOtherSelection()),
+             messages: chatMessages, rate: Number($("chat-rate").value), atOnce: $("chat-at-once").checked,
+             ...(Object.keys(gains).length ? { gains } : {}) };
+  }
+  for (const id of ["chat-gain-gaze", "chat-gain-head", "chat-gain-follow"]) {
+    $(id).onchange = () => { if (chatMessages.length) actChat(0); };  // (the same chat made again, to compare)
+  }
   async function actChat(fromLine) {
     const me = chatMeSelection(), other = chatOtherSelection();
     for (const [who, sel] of [["나", me], ["상대", other]]) {
@@ -3617,9 +3763,7 @@
     const started = performance.now();
     try {
       const res = await fetchJson("api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ me: effectiveSelection(me), other: effectiveSelection(other),
-                               messages: chatMessages, rate: Number($("chat-rate").value),
-                               atOnce: $("chat-at-once").checked }) });
+        body: JSON.stringify(chatBody()) });
       if (token !== chatToken) return;
       chatLines = res.lines;
       chatWords = { emotions: res.emotions || {}, cues: res.cues || {}, gestures: res.gestures || {}, marks: res.marks || {},
@@ -3628,18 +3772,21 @@
       if (!res.me) { chatWorking(""); chatStatus("가려진 메시지만 있어 연기하지 않았습니다"); return; }
       const missing = [...new Set([...res.me.missing, ...res.other.missing])];
       if (!res.me.lottie || !res.other.lottie) throw new Error(`생성된 조각이 없는 아이템이 ${missing.length}개 있습니다`);
-      const was = chatPlay ? chatPlay.now() : null;
-      chatRes = res;
+      // (where the chat stood, to go on from there; not after 중단: that clip's clock is in the middle of a line of
+      // the chat acted whole again)
+      const was = chatPlay && !(chatRes && chatRes.interrupted) ? chatPlay.now() : null;
+      chatRes = res; chatWhole = null;
       const line = res.lines[fromLine];
       const at = line && line.t0 !== undefined ? Math.max(0, line.t0 - 0.2) : 0;
       playChat(was !== null && was < at ? was : at);
-      const model = res.lines.find((l) => l.label.source === "model");
+      const model = res.lines.find((l) => l.label && l.label.source === "model");
       const source = !model ? "분류: 단어 규칙 (CHAT_LLM_URL 없음)"
         : model.label.format === "v2" ? "분류: 온디바이스 모델 · 액팅 형식(v2)" : "분류: 온디바이스 모델 · 기존 형식(v1)";
       $("chat-source").textContent = source;
       chatWorkMsg = "";
       chatNeed(missing.length ? `생성이 필요한 아이템이 ${missing.length}개 있어 연기에서 빠졌습니다. 생성하면 모두 나옵니다.` : "");
       chatStatus(`${res.duration.toFixed(1)}초 · ${((performance.now() - started) / 1000).toFixed(1)}초 만에 만듦`);
+      window.studioChatGains = res.gains || null;  // tests/viewer_chat_direct.js
       window.studioChatReady = (window.studioChatReady || 0) + 1;  // tests/viewer_chat.js
     } catch (e) {
       if (token === chatToken) { chatWorkMsg = ""; chatStatus(""); chatNeed("연기를 만들지 못했습니다: " + e.message); }
@@ -3647,6 +3794,39 @@
       if (token === chatToken) $("btn-chat-play").disabled = false;  // (a newer chat enables it when it is done)
     }
   }
+  // 중단: the acting stops where it is (the frame is held while the server makes the moments around the cut: about a
+  // second, whatever the chat's length; an app's engine does not wait, it blends from the frame it is on). Then those
+  // moments are shown again and again: a second of the acting, both avatars going over to waiting
+  // (pipeline/chat_interrupt.py, as the engine's Chat::interrupt and playBlended do), the waiting. From before the cut:
+  // the going over alone, after a held frame, says little of how it joins the acting
+  async function interruptChat(at) {  // at: s on the chat's clock
+    const whole = chatWhole || chatRes, token = ++chatToken;
+    if (chatPlay) chatPlay.stop();
+    $("btn-chat-interrupt").disabled = $("btn-chat-play").disabled = true;
+    chatWorking("중단하는 장면을 만드는 중입니다(화면은 그동안 멈춰 있습니다).");
+    const blend = $("chat-interrupt-blend").value;
+    try {
+      const res = await fetchJson("api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...chatBody(), interruptAt: at, ...(blend ? { interruptBlend: Number(blend) } : {}) }) });
+      if (token !== chatToken) return;
+      if (!res.me || !res.me.lottie || !res.other.lottie || !res.interrupted) throw new Error("중단한 연기를 받지 못했습니다");
+      chatRes = res; chatWhole = whole;
+      chatWorkMsg = ""; chatNeed("");
+      playChat(res.interrupted.from);
+      window.studioChatInterrupted = { ...res.interrupted, duration: res.duration };  // tests/viewer_chat_interrupt.js
+    } catch (e) {
+      if (token !== chatToken) return;
+      chatRes = whole; chatWhole = null;  // (재생 plays the chat as it was)
+      chatWorkMsg = ""; chatStatus(""); chatNeed("중단하는 장면을 만들지 못했습니다: " + e.message);
+    } finally {
+      if (token === chatToken) $("btn-chat-play").disabled = false;
+    }
+  }
+  $("btn-chat-interrupt").onclick = () => {
+    if (chatPlay && chatRes && !chatRes.interrupted) interruptChat(Math.round(chatPlay.now() * 100) / 100);
+  };
+  // another length of the blend while a cut is shown: the same moment made again, to compare
+  $("chat-interrupt-blend").onchange = () => { if (chatRes && chatRes.interrupted) interruptChat(chatRes.interrupted.at); };
   // one input: 상대 / 나 says who sends it, and the turn passes to the other side once it is sent
   let chatWho = "other";
   function setChatWho(who) {
@@ -3666,9 +3846,138 @@
     renderChatLog();
     actChat(chatMessages.length - 1);
   };
+  // 연기 지시: a direction put together here goes in as a row of the chat, acted without words (pipeline/acting.py:
+  // clean_direction says what it may be; the server refuses what is not one)
+  let chatOptions = null;  // api/chat/options: {feelings, looks, gestures, marks}, each {name: Korean}
+  async function loadChatOptions() {
+    if (chatOptions || !SERVER) return;
+    let got;
+    try { got = await fetchJson("api/chat/options"); } catch { return; }
+    if (chatOptions) return;  // (asked twice while the first was under way)
+    chatOptions = got;
+    const fill = (id, names) => Object.entries(names).forEach(([name, label]) => {
+      const o = document.createElement("option");
+      o.value = name; o.textContent = label;
+      $(id).appendChild(o);
+    });
+    fill("chat-direct-feel", chatOptions.feelings);
+    fill("chat-direct-gesture", chatOptions.gestures);
+    fill("chat-direct-mark", chatOptions.marks);
+    for (const [group, label] of Object.entries(chatOptions.groups || {})) {  // the presets, by their groups
+      const g = document.createElement("optgroup");
+      g.label = label;
+      for (const p of (chatOptions.presets || []).filter((x) => x.group === group)) {
+        const o = document.createElement("option");
+        o.value = p.id; o.textContent = p.label;
+        g.appendChild(o);
+      }
+      $("chat-direct-preset").appendChild(g);
+    }
+  }
+  // "위, 0.4 -0.2, 상대" -> ["up", [0.4, -0.2], "other"] by the names of `known` ({name: Korean}; a name itself will
+  // do); `places`: two numbers within -1 to 1 are a place too. One it does not know: {unknown: that piece}
+  function chatDirectNames(text, known, places = false) {
+    const byLabel = new Map(Object.entries(known).map(([name, label]) => [label, name]));
+    const out = [];
+    for (const piece of text.split(",").map((s) => s.trim()).filter(Boolean)) {
+      const xy = piece.split(/\s+/).map(Number);
+      if (byLabel.has(piece)) out.push(byLabel.get(piece));
+      else if (Object.hasOwn(known, piece)) out.push(piece);
+      else if (places && xy.length === 2 && xy.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)) out.push(xy);
+      else return { unknown: piece };
+    }
+    return out;
+  }
+  // a direction (a preset's) into the fields, to put in as it is or changed first
+  function chatDirectFill(d) {
+    const o = chatOptions, gaze = d.gaze || {}, feel = d.feel || {}, parts = d.parts || {};
+    $("chat-direct-gaze").value = (gaze.to || []).map((p) => (Array.isArray(p) ? `${p[0]} ${p[1]}` : o.looks[p] || p)).join(", ");
+    $("chat-direct-head").value = (d.head || []).map((h) => o.heads[h] || h).join(", ");
+    $("chat-direct-order").value = gaze.order || "listed";
+    $("chat-direct-natural").checked = gaze.natural !== false;
+    $("chat-direct-repeat").checked = gaze.repeat === true;
+    $("chat-direct-each").value = gaze.each ?? "";
+    $("chat-direct-hold").value = typeof d.hold === "number" ? d.hold : "";  // (held till released: an engine's; here as none given)
+    $("chat-direct-feel").value = feel.name || "";
+    $("chat-direct-level").value = String(feel.level ?? 0.6);
+    $("chat-direct-gesture").value = parts.gesture || "";
+    $("chat-direct-mark").value = parts.mark || "";
+  }
+  // 대기 넣기: no message for a while; each avatar does idle presets by itself (pipeline/acting.py: idle_picks)
+  $("btn-chat-wait").onclick = () => {
+    if (!SERVER) return;
+    const seconds = Number($("chat-wait-len").value);
+    if (!(seconds >= 0.5 && seconds <= 120)) { toast("대기는 0.5초에서 120초까지입니다"); return; }
+    if (chatMessages.length >= 40) { toast("메시지는 40개까지입니다: 비우기로 새로 시작하세요"); return; }
+    chatMessages = [...chatMessages, { wait: seconds }];
+    renderChatLog();
+    actChat(chatMessages.length - 1);
+  };
+  $("chat-direct-preset").onchange = () => {
+    const preset = chatOptions && (chatOptions.presets || []).find((p) => p.id === $("chat-direct-preset").value);
+    if (preset) chatDirectFill(preset.direct);
+    $("chat-direct-preset").value = "";  // (what is in the fields is what goes in)
+  };
+  function chatDirectLabel(d) {  // a direction in a row of the log
+    const o = chatOptions || { feelings: {}, looks: {}, heads: {}, gestures: {}, marks: {} }, rows = [];
+    if (d.head) rows.push(`머리 ${d.head.map((h) => o.heads[h] || h).join(" → ")}`);
+    if (d.feel) {
+      rows.push(`${o.feelings[d.feel.name] || d.feel.name} ${d.feel.level}`);
+      const p = d.parts || {};
+      if (p.gesture) rows.push(p.gesture === "none" ? "몸짓 없음" : `몸짓 ${o.gestures[p.gesture] || p.gesture}`);
+      if (p.mark) rows.push(p.mark === "none" ? "기호 없음" : `기호 ${o.marks[p.mark] || p.mark}`);
+    }
+    if (d.gaze) {
+      const places = d.gaze.to.map((p) => (Array.isArray(p) ? `(${p[0]}, ${p[1]})` : o.looks[p] || p));
+      rows.push(`시선 ${places.join(" → ")}` + (d.gaze.order === "random" ? " · 무작위" : "") +
+                (d.gaze.natural ? " · 자연스럽게" : " · 그대로") + (d.gaze.repeat ? " · 되풀이" : "") +
+                (d.gaze.each ? ` · 한 곳 ${d.gaze.each}초` : ""));
+    }
+    if (d.hold) rows.push(`유지 ${d.hold}초`);
+    return "연기 지시 · " + rows.join(" · ");
+  }
+  $("chat-direct-form").onsubmit = (e) => {
+    e.preventDefault();
+    if (!SERVER) return;
+    if (!chatOptions) { toast("연기 지시의 선택지를 받지 못했습니다: 스튜디오를 다시 실행해 보세요"); return; }
+    const direct = {}, feel = $("chat-direct-feel").value, gaze = $("chat-direct-gaze").value.trim();
+    if (feel) {
+      direct.feel = { name: feel, level: Number($("chat-direct-level").value) };
+      const parts = {};
+      if ($("chat-direct-gesture").value) parts.gesture = $("chat-direct-gesture").value;
+      if ($("chat-direct-mark").value) parts.mark = $("chat-direct-mark").value;
+      if (Object.keys(parts).length) direct.parts = parts;
+    }
+    if (gaze) {
+      const to = chatDirectNames(gaze, chatOptions.looks, true);
+      if (to.unknown) { toast(`모르는 곳입니다: ${to.unknown} (정면, 위, 아래, 왼쪽, 오른쪽, 왼쪽위…, 상대, 또는 좌표 0.4 -0.2)`); return; }
+      if (to.length > 12) { toast("시선은 12곳까지입니다"); return; }
+      direct.gaze = { to, order: $("chat-direct-order").value, natural: $("chat-direct-natural").checked,
+                      repeat: $("chat-direct-repeat").checked };
+      if ($("chat-direct-each").value) direct.gaze.each = Number($("chat-direct-each").value);
+    }
+    const moves = $("chat-direct-head").value.trim();
+    if (moves) {
+      const head = chatDirectNames(moves, chatOptions.heads);
+      if (head.unknown) { toast(`모르는 머리 동작입니다: ${head.unknown} (${Object.values(chatOptions.heads).join(", ")})`); return; }
+      if (head.length > 6) { toast("머리 동작은 6개까지입니다"); return; }
+      direct.head = head;
+    }
+    if (!direct.feel && !direct.gaze && !direct.head) { toast("시선이나 머리 동작을 적으세요"); return; }
+    if ($("chat-direct-hold").value) direct.hold = Number($("chat-direct-hold").value);
+    if (chatMessages.length >= 40) { toast("메시지는 40개까지입니다: 비우기로 새로 시작하세요"); return; }
+    $("chat-direct-gaze").value = $("chat-direct-head").value = "";
+    const message = { who: chatWho, direct };
+    window.studioChatSent = message;  // tests/viewer_chat_direct.js
+    chatMessages = [...chatMessages, message];
+    renderChatLog();
+    actChat(chatMessages.length - 1);
+  };
   $("chat-log").onclick = (e) => {  // a said line's bubble: the chat played from a moment before it
     const li = e.target.closest(".bubble") && e.target.closest("li[data-t]");
-    if (li && chatRes) playChat(Math.max(0, Number(li.dataset.t) - 0.2));
+    if (!li || !chatRes) return;
+    wholeChat();  // (after 중단: a line of the whole chat)
+    playChat(Math.max(0, Number(li.dataset.t) - 0.2));
   };
   $("btn-chat-clear").onclick = () => {
     chatMessages = []; chatLines = []; chatToken++; stopChat(); chatStatus(""); chatWorkMsg = ""; chatNeed(""); setChatWho("other");

@@ -167,6 +167,9 @@ Rust 엔진은 파이썬의 얼굴 규칙과 연기 재생, 대사에서 연기 
   함수도 같이 고친다.
 - 메시지를 이어 붙이는 규칙(`engine/core/src/chat.rs`, `actor/live.rs`)은 파이썬에 없고 엔진에만 있다. 고치면
   `engine/README.md`의 규칙 표도 고친다.
+- 연기 중단(`chat.interrupt`, 채팅 탭 「중단」)의 섞기는 엔진(`engine/core/src/controls.rs`의 `mix`)과 스튜디오
+  (`pipeline/chat_interrupt.py`의 `mix`)에 따로 있다. 한쪽의 섞는 규칙을 고치면 다른 쪽도 고친다. 섞는 시간은
+  `acting.INTERRUPT_BLEND` 한 곳이다.
 - 아이폰의 모델 실행(`engine/apple/ActingModel`)은 스튜디오의 llama-server와 같은 답을 내도록 그 서버와 같은 llama.cpp
   커밋에 고정돼 있다. 연기 모델 파일이나 스튜디오의 llama-server 버전이 바뀌면 `tools/record_judge.py`로 답을 다시 기록하고
   `engine/scripts/build-llama-apple.sh`의 커밋을 서버 버전에 맞춘 뒤 `cd engine/apple/ActingModel && swift test`를 돌린다.

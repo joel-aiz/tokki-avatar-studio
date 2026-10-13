@@ -1534,3 +1534,164 @@ fn how_long_a_message_takes() {
         println!("{:?}... ({} characters) is said for {:.0} s; a message behind it is refused for {refused:.0} s", text.chars().take(8).collect::<String>(), chat::TEXT_MAX, line.end - line.start);
     }
 }
+
+// ---------------------------------------------------------------- interrupting
+/// A chat of two messages said one after the other, the second long: -> (the chat, a moment the second is being said).
+fn being_said(bundle: &Bundle) -> (Chat, f64) {
+    let mut chat = Chat::with(bundle, None, false, 3).unwrap();
+    chat.say(Who::Other, "나 오늘 시험 봤어.", Some(1.0), None).unwrap();
+    chat.say(Who::Me, "정말? 어땠어? 잘 봤어? 나는 네가 잘 볼 줄 알았어. 축하해!", Some(2.0), None).unwrap();
+    let second = chat.lines()[1].clone();
+    assert!(second.end - second.start > 3.0, "the second message is said for {:.1} s", second.end - second.start);
+    (chat, second.start + 1.5)
+}
+
+/// An interrupt cuts the line being said off: the window is empty, nothing is said, and the plans from then on open at
+/// `now` on the rest face with no words.
+#[test]
+fn an_interrupt_cuts_the_line_off_and_the_plans_wait() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let (mut chat, now) = being_said(&bundle);
+    assert_eq!(chat.said(now).map(|(number, _)| number), Some(1));
+    assert!(chat.interrupt(now).unwrap());
+    assert!(chat.lines().is_empty() && chat.said(now).is_none() && chat.said(now + 1.0).is_none());
+    assert_eq!(chat.origin(), now);
+    let (me, other) = chat.plans(now).unwrap();
+    for plan in [&me, &other] {
+        assert_eq!(plan.origin(), now);
+        assert!(plan.lines().is_empty(), "a plan after the interrupt says a line");
+        assert!(plan.duration() >= chat::HORIZON - 1e-9);
+        // (the mouth is shut and no feeling is worn, from the first moment to the last)
+        let json = plan.to_json();
+        for layer in ["mouth", "emotion", "accent"] {
+            for (channel, keys) in json["layers"][layer]["keys"].as_object().into_iter().flatten() {
+                let most = keys.as_array().unwrap().iter().map(|k| k[1].as_f64().unwrap().abs()).fold(0.0, f64::max);
+                assert!(most < 1e-9, "{layer}.{channel} reaches {most} after the interrupt");
+            }
+            let pulses = json["layers"][layer]["pulses"].as_object().map_or(0, |p| p.values().map(|tracks| tracks.as_array().map_or(0, Vec::len)).sum());
+            assert_eq!(pulses, 0, "{layer} has pulses after the interrupt");
+        }
+    }
+    assert!((chat.interrupt_blend() - bundle.shared.rules.interrupt_blend).abs() < 1e-12 && chat.interrupt_blend() > 0.0);
+}
+
+/// The messages still waiting their turn are not acted, and their numbers are not used again.
+#[test]
+fn the_messages_that_waited_are_not_acted() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let (mut chat, now) = being_said(&bundle);
+    assert_eq!(chat.say(Who::Other, "고마워!", Some(now), None).unwrap(), 2);
+    assert_eq!(chat.say(Who::Me, "오늘 뭐 할 거야?", Some(now), None).unwrap(), 3);
+    assert!(chat.lines().iter().filter(|line| line.start > now).count() == 2);
+    assert!(chat.interrupt(now).unwrap());
+    assert!(chat.lines().is_empty());
+    let (me, other) = chat.plans(now).unwrap();
+    assert!(me.lines().is_empty() && other.lines().is_empty());
+    assert_eq!(chat.say(Who::Other, "응.", Some(now + 5.0), None).unwrap(), 4, "the next number after those put away");
+}
+
+/// With both avatars waiting and nothing in the queue an interrupt changes nothing.
+#[test]
+fn an_interrupt_while_waiting_changes_nothing() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let mut fresh = Chat::new(&bundle);
+    assert!(!fresh.interrupt(0.5).unwrap(), "a chat with no message was interrupted");
+    let (mut chat, _) = being_said(&bundle);
+    let late = chat.lines().last().unwrap().end + 30.0;
+    let (lines, origin, plans) = (chat.lines(), chat.origin(), plans_json(&mut chat, late));
+    assert!(!chat.interrupt(late).unwrap());
+    assert!(chat.lines() == lines && chat.origin() == origin && plans_json(&mut chat, late) == plans);
+}
+
+/// The button pressed twice: the second interrupt finds nothing to cut and leaves the chat (its origin, its eyes'
+/// seed: the plans) as the first left it.
+#[test]
+fn interrupting_twice_changes_nothing_the_second_time() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let (mut chat, now) = being_said(&bundle);
+    assert!(chat.interrupt(now).unwrap());
+    let plans = plans_json(&mut chat, now);
+    assert!(!chat.interrupt(now).unwrap() && !chat.interrupt(now + 0.1).unwrap());
+    assert!(chat.origin() == now && plans_json(&mut chat, now) == plans);
+}
+
+/// A message that comes right after an interrupt (the blend not over) is said as any other, its margin after it came,
+/// and its feeling comes on from the rest face.
+#[test]
+fn a_message_right_after_an_interrupt_is_said_as_any_other() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let (mut chat, now) = being_said(&bundle);
+    assert!(chat.interrupt(now).unwrap());
+    let at = now + 0.1;
+    assert_eq!(chat.say(Who::Me, "정말 기뻐!", Some(at), None).unwrap(), 2);
+    let line = chat.lines()[0].clone();
+    assert!(line.number == 2 && (line.start - (at + chat.start_margin())).abs() < 1e-9, "said from {:.3}, it came at {at:.3}", line.start);
+    let (me, _) = chat.plans(at).unwrap();
+    assert_eq!(me.origin(), now);
+    // (the face before the line is the rest face: nothing of the line cut off is left on it)
+    let json = me.to_json();
+    for (channel, keys) in json["layers"]["emotion"]["keys"].as_object().into_iter().flatten() {
+        for key in keys.as_array().unwrap() {
+            let (t, v) = (key[0].as_f64().unwrap() + now, key[1].as_f64().unwrap());
+            assert!(t >= at - 1e-9 || v.abs() < 1e-9, "emotion.{channel} is {v} at {t:.3}, before the message came");
+        }
+    }
+}
+
+/// Messages that say nothing (a tag alone) wait in the window too, and are put away.
+#[test]
+fn lines_that_say_nothing_are_put_away_too() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let mut chat = Chat::new(&bundle);
+    chat.say(Who::Other, "안녕.", Some(1.0), None).unwrap();
+    let late = chat.lines()[0].end + 30.0;
+    chat.say(Who::Me, "[웃음]", Some(late + 10.0), None).unwrap();
+    assert!(chat.interrupt(late).unwrap(), "a message that waited was left in the window");
+    assert!(chat.lines().is_empty());
+    assert_eq!(chat.say(Who::Other, "응.", Some(late + 20.0), None).unwrap(), 2);
+    // (and one that waits behind a line being said: its time is that line's end)
+    let (mut chat, now) = being_said(&bundle);
+    assert_eq!(chat.say(Who::Other, "[웃음]", Some(now), None).unwrap(), 2);
+    let silent = chat.lines()[2].clone();
+    assert!(silent.chars.is_empty() && silent.start > now, "{silent:?}");
+    assert!(chat.interrupt(now).unwrap());
+    assert!(chat.lines().is_empty());
+    assert_eq!(chat.say(Who::Me, "응.", Some(now + 5.0), None).unwrap(), 3);
+}
+
+/// A time that is no time of the app's clock is refused, and the chat is as it was.
+#[test]
+fn an_interrupt_at_no_time_is_refused() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let (mut chat, now) = being_said(&bundle);
+    let (lines, plans) = (chat.lines(), plans_json(&mut chat, now));
+    for bad in [f64::NAN, f64::INFINITY, -1.0, 1e12] {
+        assert!(matches!(chat.interrupt(bad), Err(EngineError::Input(_))), "an interrupt at {bad} was taken");
+    }
+    assert!(chat.lines() == lines && plans_json(&mut chat, now) == plans);
+}
+
+/// An engine that takes the plans of an interrupted chat blended shows, at the moment of the swap, what it showed, and
+/// after the blend the waiting plan as it is.
+#[test]
+fn an_interrupted_chat_is_blended_from_what_was_on_screen() {
+    let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
+    let selection = common::selection(&common::combo("basic"));
+    let (mut chat, now) = being_said(&bundle);
+    let (acting, _) = chat.plans(now).unwrap();
+    let mut engine = avatar_engine::AvatarEngine::new(&bundle, &selection).unwrap();
+    engine.play(acting).unwrap();
+    engine.seek(now);
+    let before = engine.controls();
+    assert!(chat.interrupt(now).unwrap());
+    let (waiting, _) = chat.plans(now).unwrap();
+    let blend = chat.interrupt_blend();
+    engine.play_blended(Arc::clone(&waiting), blend).unwrap();
+    engine.seek(now);
+    assert_eq!(frame_differs(&before, &engine.controls()), None, "the swap frame is what was on screen");
+    engine.seek(now + blend + 0.5);
+    let mut alone = avatar_engine::AvatarEngine::new(&bundle, &selection).unwrap();
+    alone.play(waiting).unwrap();
+    alone.seek(now + blend + 0.5);
+    assert_eq!(frame_differs(&alone.controls(), &engine.controls()), None, "after the blend the waiting plan is shown as it is");
+}

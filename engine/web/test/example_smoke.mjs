@@ -102,6 +102,8 @@ const draw = (engines, t) => {
       saidLine: (n) => c.saidLine(n),
       saidChars: (n) => c.saidChars(n),
       linesJson: () => c.linesJson(),
+      interrupt: (now) => c.interrupt(now),
+      interruptBlend: () => c.interruptBlend(),
       free: () => { spy.freed.chat++; c.free(); },
       plans: (now) => {
         const p = c.plans(now);
@@ -215,6 +217,28 @@ const draw = (engines, t) => {
   try { session.playSample({ lines: [{ who: 'me', text: '가'.repeat(2001) }] }); } catch { sampleThrew = true; }
   check(sampleThrew && session.messages.length === samples[0].lines.length, 'a refused sample changed the open chat');
   check(spy.freed.chat === chatsFreed + 3, 'a refused sample did not free the chat it began, or freed the open one');
+
+  // 「중단」: the message being said is cut off and those waiting are not acted; both avatars go over to waiting
+  session.newChat(false);
+  for (let i = 0; i < 10; i++) tick(0.1);
+  session.say(true, '안녕! 오늘 정말 기분 좋아. 날씨도 좋고 시험도 끝났어. 같이 놀러 가자!');
+  session.say(false, '좋아!');
+  let spoke = false;
+  for (let i = 0; i < 25 && !spoke; i++) { tick(0.1); spoke = session.bubble() !== null; }
+  check(spoke, 'the message was not said before the interrupt');
+  const plansBeforeCut = spy.made.plans, listed = session.messages.length;
+  check(session.interrupt() === true, 'a chat being acted was not interrupted');
+  check(spy.made.plans === plansBeforeCut + 1, 'the interrupt did not plan once');
+  check(session.bubble() === null, 'a line is still said after the interrupt');
+  check(session.messages.length === listed, 'the interrupt changed the message list');
+  check(logs.some((l) => l.includes('(interrupt,')), 'the interrupt logged no plan line');
+  for (let i = 0; i < 20; i++) { tick(0.1); check(session.bubble() === null, 'a line is said while the avatars wait'); }
+  for (const k of keys) check(notBackground(engines[k]), `after the interrupt ${k}: the frame is only the background`);
+  check(session.interrupt() === false && spy.made.plans === plansBeforeCut + 1, 'an interrupt while waiting planned again');
+  check(session.say(false, '다시 안녕!') > 0, 'the chat does not go on after an interrupt');
+  let again = false;
+  for (let i = 0; i < 40 && !again; i++) { tick(0.1); again = session.bubble()?.text === '다시 안녕!'; }
+  check(again, 'the message after the interrupt was never said');
 
   // the 30 s re-plan: none before 30 s, one at 30 s, again 30 s after
   session.newChat(true);

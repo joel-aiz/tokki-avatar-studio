@@ -279,6 +279,394 @@ def test_the_chat_api_classifies_and_times_both_avatars(server):
     assert e.value.code == 400
 
 
+def test_the_chat_api_acts_a_direction_between_the_messages(server):
+    """POST api/chat: a message that is a direction ({"who", "direct"}) is acted without words between the others,
+    told with its times and never classified; one that is no direction is refused."""
+    base = server.rsplit("/", 1)[0]
+    direct = {"feel": {"name": "curious", "level": 0.8}, "gaze": {"to": ["up", "other"], "natural": False}}
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face3"], "rate": 10,
+            "messages": [{"who": "other", "text": "안녕! 오늘 뭐 했어?"}, {"who": "me", "direct": direct},
+                         {"who": "me", "text": "시험 봤어."}]}
+
+    def post(messages):
+        req = urllib.request.Request(f"{base}/api/chat", data=json.dumps({**body, "messages": messages}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as res:
+            return json.loads(res.read())
+
+    got = post(body["messages"])
+    said, told, after = got["lines"]
+    assert told["who"] == "me" and told["direct"] == direct and told["text"] == "" and told["label"] is None
+    assert "chars" not in told and not told["blocked"]
+    assert said["t1"] <= told["t0"] < told["t1"] <= after["t0"]
+    assert got["me"]["lottie"]["op"] == got["other"]["lottie"]["op"]
+    plain = post([body["messages"][0], body["messages"][2]])
+    assert got["duration"] > plain["duration"] and [l["label"]["source"] for l in plain["lines"]] == ["rule", "rule"]
+    # a chat of a direction alone
+    alone = post([{"who": "other", "direct": {"gaze": {"to": ["left", "right"]}}}])
+    assert alone["me"]["lottie"] and alone["lines"][0]["t0"] > 0
+    for bad in ({"who": "me", "direct": {"feel": {"name": "nowhere"}}}, {"who": "me", "direct": "wave"},
+                {"who": "me", "direct": {"gaze": {"to": ["up"]}}, "text": "안녕"}, {"who": "them", "direct": direct}):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post([body["messages"][0], bad])
+        assert e.value.code == 400, bad
+    with urllib.request.urlopen(f"{base}/api/chat/options") as res:
+        options = json.loads(res.read())
+    assert options["feelings"]["curious"] == "궁금함" and "neutral" not in options["feelings"]
+    assert options["looks"]["up_left"] == "왼쪽위" and options["looks"]["other"] == "상대" and len(options["looks"]) == 10
+    assert options["gestures"]["wave"] == "손흔들기" and set(options["gestures"]) == set(acting_gestures())
+    assert options["marks"]["question"] and set(options["marks"]) == set(acting_marks())
+    import acting
+    assert options["heads"]["tilt"] == "갸웃" and set(options["heads"]) == set(acting.DIRECT_HEADS)
+    assert options["presets"] == acting.DIRECT_PRESETS and options["groups"] == {"idle": "대기", "event": "이벤트"}
+    # (a direction of the head alone is acted too)
+    nod = post([body["messages"][0], {"who": "me", "direct": {"head": ["tilt", "nod"]}}])
+    assert nod["lines"][1]["direct"] == {"head": ["tilt", "nod"]} and nod["lines"][1]["t1"] > nod["lines"][1]["t0"]
+
+
+def test_the_chat_room_waits_once_the_chat_has_played(server):
+    """채팅: a chat that has played through does not stop on its last frame (no breath, no blink: an avatar seemed to
+    breathe once and freeze): both avatars wait, an animation of them waiting played again and again, till the next
+    message, which is acted from itself."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_idle.js"), server, json.dumps(SELECTIONS["face2"])],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["errors"] == [] and shown["playing"] is None
+    idle = shown["idle"]
+    assert 25 <= idle["duration"] <= 40 and "대기" in idle["msg"]
+    assert all(b > a for a, b in zip(idle["seen"], idle["seen"][1:])) and idle["seen"][-1] - idle["seen"][0] > 1.5
+    assert all(n > 0 for n in idle["players"]) and idle["interruptDisabled"] and idle["nowHidden"]
+    assert idle["chat"]["said"] == idle["chat"]["lengths"]  # (the chat's messages stay said)
+    assert shown["again"] < 2.0, "the waiting stopped at its end"
+    after = shown["after"]
+    assert after["idle"] is None and after["t0"] - 0.25 <= after["t"]
+
+
+def test_the_chat_api_has_both_avatars_wait(server):
+    """POST api/chat: a message that is a wait ({"wait": s}) is no message for that long: both avatars do idle
+    presets by themselves, told with the wait's times; what is no wait is refused."""
+    import acting
+    base = server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face3"], "rate": 10,
+            "messages": [{"who": "other", "text": "안녕!"}, {"wait": 12}, {"who": "me", "text": "응, 안녕."}]}
+
+    def post(messages):
+        req = urllib.request.Request(f"{base}/api/chat", data=json.dumps({**body, "messages": messages}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as res:
+            return json.loads(res.read())
+
+    got = post(body["messages"])
+    said, wait, after = got["lines"]
+    assert wait["wait"] == 12.0 and wait["who"] is None and wait["label"] is None and "chars" not in wait
+    assert wait["t1"] - wait["t0"] == pytest.approx(12.0) and said["t1"] <= wait["t0"] and wait["t1"] <= after["t0"]
+    idle = {p["id"] for p in acting.DIRECT_PRESETS if p["group"] == "idle"}
+    assert set(wait["idle"]) == {"me", "other"} and wait["idle"]["me"] != wait["idle"]["other"]
+    assert all(wait["t0"] < at < wait["t1"] and name in idle for picks in wait["idle"].values() for at, name in picks)
+    assert got["me"]["lottie"]["op"] == got["other"]["lottie"]["op"]
+    alone = post([{"wait": 6}])  # (a chat that only waits)
+    assert alone["me"]["lottie"] and alone["lines"][0]["t1"] - alone["lines"][0]["t0"] == pytest.approx(6.0)
+    for bad in ({"wait": 0}, {"wait": "long"}, {"wait": 500}, {"wait": 5, "who": "me"}, {"wait": 5, "text": "안녕"}):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post([body["messages"][0], bad])
+        assert e.value.code == 400, bad
+
+
+def test_the_chat_api_tries_larger_looks_and_head_moves(server):
+    """POST api/chat with "gains": the same chat acted with the eyes and the head going farther, to compare; told back
+    as it was read, none by default, what is no gain refused."""
+    base = server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face3"], "rate": 10,
+            "messages": [{"who": "other", "text": "안녕! 오늘 뭐 했어?"}, {"who": "me", "text": "시험 봤어."}]}
+
+    def post(extra):
+        req = urllib.request.Request(f"{base}/api/chat", data=json.dumps({**body, **extra}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as res:
+            return json.loads(res.read())
+
+    plain = post({})
+    assert "gains" not in plain and "gains" not in post({"gains": {"gaze": 1, "head": 1}})
+    big = post({"gains": {"gaze": 2, "head": 1.5, "follow": [0.6, 0.8]}})
+    assert big["gains"] == {"gaze": 2.0, "head": 1.5, "follow": [0.6, 0.8]}
+    assert big["duration"] == plain["duration"] and [l["t0"] for l in big["lines"]] == [l["t0"] for l in plain["lines"]]
+    assert big["me"]["lottie"] != plain["me"]["lottie"], "the chat is drawn the same with larger looks"
+    assert post({})["me"]["lottie"] == plain["me"]["lottie"], "the gains of one chat stay on the next"
+    for bad in ({"gains": {"gaze": 9}}, {"gains": "big"}, {"gains": {"follow": [2, 0]}}):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post(bad)
+        assert e.value.code == 400, bad
+
+
+def test_the_chat_room_puts_a_direction_in(server):
+    """채팅 「연기 지시」: a feeling and where to look put together on the page go in as a row of the chat (not a
+    bubble), are acted without words, and a message after it is said once it is over."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_direct.js"), server, json.dumps(SELECTIONS["face2"])],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["errors"] == []
+    assert shown["empty"] == 0, "a direction of nothing was put in"
+    alone = shown["alone"]
+    assert not alone["need"], alone["need"]
+    assert alone["sent"] == {"who": "me", "direct": {"feel": {"name": "curious", "level": 0.8},
+                                                      "gaze": {"to": ["up", [0.4, -0.2], "other"], "order": "listed",
+                                                               "natural": True, "repeat": False}}}
+    (cls, text, has_time), = alone["rows"]
+    assert "direct" in cls.split() and "me" in cls.split() and has_time
+    assert "연기 지시" in text and "궁금함" in text and "위" in text and "상대" in text
+    assert alone["gaze"] == "", "the places stay typed in after the direction went in"
+    assert alone["chat"]["said"] == [0] and alone["chat"]["lengths"] == [0]  # (a chat of no message plays)
+    assert shown["unknown"]["rows"] == 1 and "뒤" in shown["unknown"]["toast"]
+    # a preset fills the fields (the picker itself goes back: what is in the fields is what goes in), and what was
+    # changed in them is what is put in
+    import acting
+    idle = sum(p["group"] == "idle" for p in acting.DIRECT_PRESETS)
+    assert shown["groups"] == [["대기", idle], ["이벤트", len(acting.DIRECT_PRESETS) - idle]]
+    assert shown["filled"] == {"gaze": "상대", "head": "갸웃", "each": "1.8", "order": "listed", "natural": True,
+                               "repeat": False, "hold": "", "feel": "", "picked": ""}
+    preset = shown["preset"]
+    assert not preset["need"], preset["need"]
+    assert preset["sent"] == {"who": "me", "direct": {"gaze": {"to": ["other"], "order": "listed", "natural": True,
+                                                                "repeat": False, "each": 1.8},
+                                                       "head": ["tilt", "nod"]}}
+    assert "머리 갸웃 → 끄덕임" in preset["row"] and "시선 상대" in preset["row"]
+    played = shown["played"]
+    direction, _, message = played["starts"]
+    assert direction < message and direction - 0.25 <= played["t"] < message
+    assert len(played["now"]) == 1 and "direct" in played["now"][0].split() and played["nowHidden"]
+    assert all(n > 0 for n in played["players"])
+    # the head's moves larger, then the head following the eyes farther: the same chat made again each time
+    assert shown["before"] is None
+    assert shown["gains"] == {"now": {"head": 1.5, "follow": [0.6, 0.8]}, "rows": 3}
+    # 대기 넣기: a row of the wait, with what each avatar did by itself, played from it
+    waited = shown["waited"]
+    assert not waited["need"], waited["need"]
+    assert "wait" in waited["cls"].split() and waited["text"].startswith("대기 12초")
+    assert len(waited["did"]) == 2 and waited["did"][0].startswith(("나 · ", "상대 · ")) and "초 " in waited["did"][0]
+    assert waited["did"][0].split(" · ", 1)[1] != waited["did"][1].split(" · ", 1)[1]  # (each its own)
+    assert waited["t0"] - 0.25 <= waited["t"] < waited["t0"] + 12 and waited["nowHidden"]
+    assert waited["said"] == waited["lengths"] == 4
+
+
+def acting_gestures():
+    import acting
+    return set(acting.GESTURE_TAGS.values())
+
+
+def acting_marks():
+    import acting
+    return set(acting.MARK_CLIPS)
+
+
+def test_the_chat_api_interrupts_the_acting(server):
+    """POST api/chat with interruptAt: the chat up to there, the blend into waiting, then waiting; the lines keep
+    their times. A time that is no time of the chat is refused."""
+    import acting
+    import chat_interrupt
+    base = server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face3"], "rate": 10,
+            "messages": [{"who": "me", "text": "안녕! 오늘 정말 기분 좋아. 시험도 끝났어."},
+                         {"who": "other", "text": "반가워 ㅋㅋ"}]}
+
+    def post(extra):
+        req = urllib.request.Request(f"{base}/api/chat", data=json.dumps({**body, **extra}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as res:
+            return json.loads(res.read())
+
+    whole = post({})
+    assert "interrupted" not in whole
+    at = round(whole["lines"][0]["t0"] + 1.0, 2)
+    fps = whole["me"]["lottie"]["fr"]
+    blend = acting.INTERRUPT_BLEND
+    started = time.time()
+    got = post({"interruptAt": at})
+    print(f"the interrupted clip took {time.time() - started:.2f} s to make")
+    # only the moments around the cut are baked: a second of the acting, the blend, the waiting (the wait for it does
+    # not grow with the chat); "from" is where the clip begins on the chat's clock, "duration" where it ends
+    start = chat_interrupt.clip_start(at, chat_interrupt.LEAD, fps)
+    assert start > 0
+    assert got["interrupted"] == {"at": at, "blend": blend, "from": start / fps}
+    assert got["duration"] == pytest.approx(at + blend + chat_interrupt.IDLE, abs=1 / fps)
+    clip = got["me"]["lottie"]["op"]
+    assert clip == got["other"]["lottie"]["op"]
+    assert clip / fps == pytest.approx(chat_interrupt.LEAD + blend + chat_interrupt.IDLE, abs=2 / fps)
+    assert [(l["t0"], l["t1"], l["chars"]) for l in got["lines"]] == [(l["t0"], l["t1"], l["chars"]) for l in whole["lines"]]
+    # drawn: no pop and no jump from before the cut to after the blend (pipeline/checks.py, as the studio's 점검)
+    import checks
+    cut = round(at * fps) - start
+    around = list(range(max(0, cut - 8), cut + round(blend * fps) + 20))
+    for who in ("me", "other"):
+        found = checks.frame_issues(checks.render(got[who]["lottie"], around), fps)
+        assert not found, f"{who}: {[{k: v for k, v in i.items() if k != 'picture'} for i in found]}"
+    # another length of the blend, to compare
+    longer = post({"interruptAt": at, "interruptBlend": 0.6})
+    assert longer["interrupted"] == {"at": at, "blend": 0.6, "from": start / fps}
+    assert longer["me"]["lottie"]["op"] - clip == pytest.approx((0.6 - blend) * fps, abs=1)
+    for bad in ({"interruptAt": "soon"}, {"interruptAt": True}, {"interruptAt": -1}, {"interruptAt": 1e6},
+                {"interruptAt": at, "interruptBlend": 0}, {"interruptAt": at, "interruptBlend": "long"},
+                {"interruptAt": at, "interruptBlend": 11}):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post(bad)
+        assert e.value.code == 400, bad
+
+
+DIRECTED = [
+    ("a feeling with its gesture", {"feel": {"name": "think", "level": 0.9}, "hold": 2.0}),
+    ("a look around, natural", {"gaze": {"to": ["up", "left", "other", "down_right"], "each": 0.8}}),
+    ("a look around, as given", {"gaze": {"to": ["left", "right", "up"], "each": 0.6, "natural": False}}),
+    ("a feeling and a look", {"feel": {"name": "love", "level": 1.0}, "gaze": {"to": ["other", "up_left"]}, "hold": 3.0}),
+    ("spirals for eyes", {"feel": {"name": "dizzy", "level": 0.9}}),
+    ("then its avatar speaks", {"feel": {"name": "joy", "level": 0.9}}),
+    ("the head's moves", {"head": ["tilt_left", "nod", "shake", "bow"]}),
+    # (presets of catalog/direction_presets.json: a look far to a side, a look with a tilt, a look and two moves)
+    ("idle_look_far", {"gaze": {"to": [[0.9, -0.1], [-0.9, -0.1]], "each": 2.2, "order": "random"}, "hold": 2.5}),
+    ("idle_tilt_at_other", {"gaze": {"to": ["other"], "each": 1.8}, "head": ["tilt"]}),
+    ("idle_look_then_nod", {"gaze": {"to": ["left", "right"], "each": 0.8}, "head": ["tilt", "nod"]}),
+]
+
+
+def test_the_presets_drawn_are_the_presets():
+    import acting
+    by_id = {p["id"]: p["direct"] for p in acting.DIRECT_PRESETS}
+    assert all(by_id[what] == direct for what, direct in DIRECTED if what in by_id)
+    assert sum(what in by_id for what, _ in DIRECTED) == 3
+
+
+@pytest.mark.parametrize("what, direct", DIRECTED, ids=[w for w, _ in DIRECTED])
+def test_a_direction_is_drawn_without_a_pop_or_a_jump(store, catalog, head_box, what, direct):  # noqa: F811
+    """A direction as drawn (pipeline/checks.py, as the studio's 점검): from a message, through the direction, into
+    the next message (the other avatar's, or its own: said sadly after a glad direction)."""
+    import acting
+    import checks
+    after = {"who": "me", "text": "시험 망했어. 진짜 속상해.", "emotion": "sad", "intensity": 0.8} \
+        if what == "then its avatar speaks" else {"who": "other", "text": "그래."}
+    chat = {"lines": [{"who": "other", "text": "안녕!"}, {"who": "me", "direct": direct}, after],
+            "rate": None, "at_once": False}
+    motion, perf = acting.chat_motions(chat)["me"]
+    told = next(l for l in perf.lines if l.get("direct"))
+    lottie, missing = catalog_rig.live_compose(catalog, SELECTIONS["face2"], motion, head_box, {})
+    assert not missing
+    fps = lottie["fr"]
+    until = perf.lines[-1]["t1"] if after["who"] == "me" else told["t1"] + 0.5
+    frames = list(range(max(0, round(told["t0"] * fps) - 10), min(lottie["op"], round(until * fps))))
+    found = checks.frame_issues(checks.render(lottie, frames), fps)
+    assert not found, [{k: v for k, v in i.items() if k != "picture"} | {"frame": frames[i["frame"]]} for i in found]
+
+
+@pytest.mark.parametrize("who", ["me", "other"])
+def test_a_wait_is_drawn_without_a_pop_or_a_jump(store, catalog, head_box, who):  # noqa: F811
+    """Both avatars waiting, each doing idle presets by itself and blinking more often, as drawn (pipeline/checks.py):
+    from a message, through 14 s of waiting, into the next message."""
+    import acting
+    import checks
+    chat = {"lines": [{"who": "other", "text": "안녕!"}, {"wait": 14}, {"who": "me", "text": "응, 안녕."}],
+            "rate": None, "at_once": False}
+    motion, perf = acting.chat_motions(chat)[who]
+    wait = next(l for l in perf.lines if l.get("wait"))
+    assert len(wait["idle"]) >= 2
+    lottie, missing = catalog_rig.live_compose(catalog, SELECTIONS["face2"], motion, head_box, {})
+    assert not missing
+    fps = lottie["fr"]
+    frames = list(range(max(0, round(wait["t0"] * fps) - 10), min(lottie["op"], round(wait["t1"] * fps) + 20)))
+    found = [{k: v for k, v in i.items() if k != "picture"} | {"frame": frames[i["frame"]],
+                                                                "moved": what_moved(motion, frames[i["frame"]])}
+             for i in checks.frame_issues(checks.render(lottie, frames), fps)]
+    # An avatar that waits is so still that the lids shutting are a "jump" to the checks (the frames around a jump
+    # must change six times less: while it acts they do not). A blink is no jump: as long as any, the lids going half
+    # way and then shut. What is left must be none
+    blink = lambda i: i["kind"] == "jump" and all(n.startswith(("shape lids.", "shape eye_pupil.")) for n in list(i["moved"])[:2])  # noqa: E731
+    assert [i for i in found if blink(i)], "no blink was seen while it waited (is the avatar that still?)"
+    assert not [i for i in found if not blink(i)], [i for i in found if not blink(i)]
+    # ...and where the studio joins them, nothing is seen: the chat's last frame and the first and the last frame of
+    # a wait alone (played again and again once a chat has played through) are drawn as the same picture
+    alone, _ = acting.chat_motions({"lines": [{"wait": 30}], "rate": None, "at_once": False})[who]
+    waiting, _ = catalog_rig.live_compose(catalog, SELECTIONS["face2"], alone, head_box, {})
+    # (a player shows frames 0 to op - 1, and a motion is back at rest on frame op: the frame that the next
+    # animation's first stands for)
+    end, = checks.render(checks._through_end(lottie), [lottie["op"]])
+    first, = checks.render(waiting, [0])
+    last, = checks.render(checks._through_end(waiting), [waiting["op"]])
+    # (all three the rest pose. Drawn, they are 100 to 300 px apart along an outfit's seams: as much as two frames of
+    # an avatar breathing differ, and under the least the checks call a jump)
+    for what, a, b, limit in (("the waiting's end and its start", last, first, checks.JUMP_PX),
+                              ("the chat's end and the waiting's start", end, first, checks.JUMP_PX)):
+        apart = checks.changed(a, b)
+        assert int(apart.sum()) <= limit, \
+            f"{what}: {int(apart.sum())} px apart, within {checks._box(apart)}; the chat's last frames move {what_moved(motion, motion.frames)}"
+
+
+def what_moved(motion, f, most=6):
+    """The values of a motion that change most from frame f - 1 to f: {name: (before, after)} (what a pop or a jump
+    the checks found at f is made of)."""
+    from chat_interrupt import frames_of
+    from test_chat_interrupt import flat
+    a, b = (flat(x) for x in frames_of(motion, [f - 1, f]))
+    names = sorted(a.keys() | b.keys(), key=lambda n: -abs(a.get(n, 0.0) - b.get(n, 0.0)))[:most]
+    return {n: (round(a.get(n, 0.0), 3), round(b.get(n, 0.0), 3)) for n in names if abs(a.get(n, 0.0) - b.get(n, 0.0)) > 1e-6}
+
+
+@pytest.mark.parametrize("at, who", [(1.6, "other"), (4.5, "me"), (7.5, "other")])
+def test_an_interrupted_chat_is_drawn_without_a_pop_or_a_jump(store, catalog, head_box, at, who):  # noqa: F811
+    """The going over to waiting as drawn (pipeline/checks.py, as the studio's 점검), interrupted while an arm is
+    raised in a gesture, while a line is said, and while an eye effect is on."""
+    import acting
+    import chat_interrupt
+    import checks
+    from test_chat_interrupt import CHAT
+    motion, _ = chat_interrupt.interrupted(CHAT, at)[who]
+    lottie, missing = catalog_rig.live_compose(catalog, SELECTIONS["face2"], motion, head_box, {})
+    assert not missing
+    fps = lottie["fr"]
+    cut = round(at * fps)
+    around = list(range(max(0, cut - 8), cut + round(acting.INTERRUPT_BLEND * fps) + 20))
+    found = checks.frame_issues(checks.render(lottie, around), fps)
+    assert not found, [{k: v for k, v in i.items() if k != "picture"} | {"frame": around[i["frame"]]} for i in found]
+
+
+def test_the_chat_room_interrupts_the_acting(server):
+    """채팅 「중단」: the acting stops where it is; the moments around the cut (a second of the acting, the going over
+    to waiting, the waiting) are then shown again and again, the page saying which of them is on. Another length of
+    the blend makes the same moment again; 재생 plays the whole chat."""
+    import acting
+    import chat_interrupt
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_interrupt.js"), server, json.dumps(SELECTIONS["face2"])],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["disabledBefore"], "중단 can be pressed with nothing playing"
+    cut = shown["interrupted"]
+    assert cut, shown["need"]
+    at, blend, first, end = cut["at"], cut["blend"], cut["from"], cut["duration"]
+    assert 1.8 < at < 3.2 and blend == acting.INTERRUPT_BLEND
+    assert first == pytest.approx(at - chat_interrupt.LEAD, abs=1 / 30)  # from a second before the cut
+    assert end == pytest.approx(at + blend + chat_interrupt.IDLE, abs=1 / 30)
+    seen = shown["seen"]
+    assert all(first - 0.01 <= s["t"] <= end + 0.01 for s in seen), "played outside the moments around the cut"
+    # which moment is on, as the page says it
+    for s in seen:
+        want = "연기 중" if s["t"] < at else "넘어가는 중" if s["t"] < at + blend else "대기"
+        assert s["phase"] == want, s
+    assert {s["phase"] for s in seen} == {"연기 중", "넘어가는 중", "대기"}
+    # again and again: after the waiting the clip is back before the cut
+    back = [i for i, (a, b) in enumerate(zip(seen, seen[1:])) if b["t"] < a["t"] - 1.0]
+    assert back and seen[back[0]]["t"] > at + blend and seen[back[0] + 1]["t"] < at, "the clip did not begin again"
+    # from the cut on every message is shown whole and none is being said; before it the first is still being said
+    assert not [s for s in seen if s["t"] >= at and not (s["whole"] and s["nowHidden"])]
+    before = [s for s in seen if shown["saidFrom"] + 0.05 < s["t"] < at - 0.05]
+    assert before and not [s for s in before if s["whole"] or s["nowHidden"]]
+    assert not [s for s in seen if not s["interruptDisabled"]]  # (재생 first, to interrupt at another moment)
+    # another length of the blend: the same moment, made again
+    longer = shown["longer"]
+    assert longer and longer["at"] == at and longer["blend"] == 0.6 and longer["from"] == first
+    assert longer["duration"] == pytest.approx(at + 0.6 + chat_interrupt.IDLE, abs=1 / 30)
+    # 재생: from the start, the whole chat, the note of the interrupt gone
+    assert shown["whole"]["t"] < 1.0 and not shown["whole"]["cut"] and "중단" not in shown["whole"]["msg"]
+    # a message sent after an interrupt: played from that message (not from where the interrupted clip stood, which
+    # is the middle of a line in the chat acted whole again)
+    resumed = shown["resumed"]
+    assert not resumed["cut"] and resumed["t"] >= resumed["t0"] - 0.25, resumed
+
+
 @pytest.fixture(scope="module")
 def v2_server(store):  # noqa: F811
     """The studio with the acting classifier (format v2; a stand-in: tests/fake_llm.py)."""

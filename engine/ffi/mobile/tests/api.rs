@@ -160,6 +160,39 @@ fn two_sides_chat_and_the_plans_are_played_blended() {
 }
 
 #[test]
+fn a_chat_is_interrupted_and_both_avatars_go_over_to_waiting() {
+    let (me, other, bundle) = engines();
+    let chat = Chat::new(bundle, None, false, 0).unwrap();
+    chat.say(Who::Me, "안녕! 오늘 정말 기분 좋아. 날씨도 좋고 시험도 끝났어. 같이 놀러 가자!".into(), Some(1.0), None).unwrap();
+    chat.say(Who::Other, "좋아!".into(), Some(1.5), None).unwrap();
+    let plans = chat.plans(1.5).unwrap();
+    me.play_blended(plans.me.clone(), 0.0).unwrap();
+    other.play_blended(plans.other.clone(), 0.0).unwrap();
+    let now = chat.lines()[0].start + 1.0;
+    me.seek(now);
+    other.seek(now);
+    assert!(chat.said(now).is_some());
+    let before = frame(&me);
+
+    assert!(chat.interrupt(now).unwrap());
+    assert!(chat.lines().is_empty() && chat.said(now).is_none());
+    let blend = chat.interrupt_blend();
+    assert!(blend > 0.0 && blend <= 10.0);
+    let waiting = chat.plans(now).unwrap();
+    assert!(waiting.me.lines().is_empty() && waiting.other.lines().is_empty());
+    me.play_blended(waiting.me.clone(), blend).unwrap();
+    other.play_blended(waiting.other.clone(), blend).unwrap();
+    me.seek(now);
+    assert_eq!(frame(&me), before, "the swap frame is what was on screen");
+    me.seek(now + blend + 1.0);
+    assert!(is_not_only_background(&frame(&me)));
+
+    assert!(!chat.interrupt(now + 1.0).unwrap(), "interrupted again while waiting");
+    assert!(chat.interrupt(f64::NAN).is_err());
+    assert_eq!(chat.say(Who::Me, "다시 안녕!".into(), Some(now + 2.0), None).unwrap(), 2);
+}
+
+#[test]
 fn a_chat_refuses_bad_input_without_echoing_it() {
     let (_, _, bundle) = engines();
     let chat = Chat::new(bundle.clone(), None, true, 7).unwrap();

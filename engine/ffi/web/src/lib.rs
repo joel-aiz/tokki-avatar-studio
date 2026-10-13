@@ -149,6 +149,15 @@ impl Chat {
     /// How many characters of that message are said (0 when none).
     #[wasm_bindgen(js_name = saidChars)]
     pub fn said_chars(&self, now: f64) -> u32 { self.inner.said(now).map_or(0, |(_, n)| n) }
+    /// Interrupts the chat's acting at `now` (the app's clock): the message being said is cut off and those still
+    /// waiting are not acted. True when the chat changed: take the `plans(now)` and give them to both engines with
+    /// `playBlended` over `interruptBlend()` seconds. False when both avatars were waiting already.
+    pub fn interrupt(&mut self, now: f64) -> Result<bool, JsValue> {
+        self.inner.interrupt(now).map_err(err)
+    }
+    /// Seconds the plans of an interrupted chat are blended in over.
+    #[wasm_bindgen(js_name = interruptBlend)]
+    pub fn interrupt_blend(&self) -> f64 { self.inner.interrupt_blend() }
 }
 
 #[wasm_bindgen]

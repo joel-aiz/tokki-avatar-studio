@@ -298,6 +298,8 @@ pub struct Rules {
     #[serde(rename = "GIGGLE_OPEN")] pub giggle_open: f64,
     #[serde(rename = "HOLD_FACE")] pub hold_face: f64,
     #[serde(rename = "HOLD_MIN")] pub hold_min: f64,
+    /// s both avatars take to go over to waiting when a chat's acting is interrupted (chat.rs: Chat::interrupt_blend)
+    #[serde(rename = "INTERRUPT_BLEND")] pub interrupt_blend: f64,
     #[serde(rename = "JOY_BOB")] pub joy_bob: f64,
     #[serde(rename = "JOY_HOP")] pub joy_hop: f64,
     #[serde(rename = "LAUGH_ATTACK")] pub laugh_attack: f64,
@@ -513,8 +515,12 @@ impl Rules {
         // numbers: a time or a share is not negative, what is divided by is above 0
         above_zero("FPS", self.fps as f64)?;
         for (name, v) in [("SYLLABLE", self.syllable), ("READ_SYLLABLE", self.read_syllable), ("LEVEL_FULL", self.level_full),
-                          ("EFFECT_EASE", self.effect_ease)] {
+                          ("EFFECT_EASE", self.effect_ease), ("INTERRUPT_BLEND", self.interrupt_blend)] {
             above_zero(name, v)?;
+        }
+        // (an app gives it to play_blended, which takes 0 to MAX_BLEND s)
+        if self.interrupt_blend > crate::MAX_BLEND {
+            return Err(format!("rules.INTERRUPT_BLEND is above the longest blend ({} s)", crate::MAX_BLEND));
         }
         for (name, v) in [("LEAD", self.lead), ("EASE_IN", self.ease_in), ("START_REST", self.start_rest), ("END_REST", self.end_rest),
             ("SETTLE_AFTER", self.settle_after), ("SETTLE_OVER", self.settle_over), ("SETTLE_TO", self.settle_to),

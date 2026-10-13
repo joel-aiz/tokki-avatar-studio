@@ -110,6 +110,22 @@ export class ChatSession {
     }
   }
 
+  // 「중단」: the message being said is cut off, those still waiting are not acted, and both avatars go over to waiting
+  // over the chat's own blend. False (nothing done) when they were waiting already. When the chat was interrupted but
+  // its plans failed, throws a PlanError (the chat stands interrupted).
+  interrupt() {
+    if (!this.chat) return false;
+    const t0 = this.perfNow();
+    if (!this.chat.interrupt(this.now)) return false;
+    this.said = null;
+    try {
+      this.#replan(t0, 'interrupt', this.chat.interruptBlend());
+    } catch (e) {
+      throw new PlanError(e);
+    }
+    return true;
+  }
+
   // the clock moves by `dt` seconds (clamped); the plans are made again every REPLAN_EVERY seconds. A failing re-plan is
   // told to onError and logged; the avatars go on with their plans and the next try is REPLAN_EVERY seconds later.
   advance(dt) {
@@ -129,7 +145,7 @@ export class ChatSession {
   // both plans of the chat at `now` swapped into the engines. The engine keeps its own copy of a plan, but the session keeps
   // the handles of the plans now playing (`current`) so that a failed second swap can put the first engine back; every
   // handle is freed once: the new ones when they are not kept, the old ones when the new ones took over.
-  #replan(t0, why) {
+  #replan(t0, why, blend = BLEND) {
     this.lastPlanAt = this.now;
     const handles = this.chat.plans(this.now);
     let me = null, other = null;
@@ -137,9 +153,9 @@ export class ChatSession {
       me = handles.takeMe();
       other = handles.takeOther();
       for (const k of ['other', 'me']) this.engines[k].seek(this.now);
-      this.engines.other.playBlended(other, BLEND);
+      this.engines.other.playBlended(other, blend);
       try {
-        this.engines.me.playBlended(me, BLEND);
+        this.engines.me.playBlended(me, blend);
       } catch (e) {
         // the other avatar goes back to the plan it had (none yet, as in a new chat: it is stopped, at rest)
         try {

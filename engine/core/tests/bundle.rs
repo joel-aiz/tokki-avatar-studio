@@ -68,6 +68,9 @@ fn rules_that_are_missing_or_broken_are_a_format_error() {
     assert!(is_format(rules_edit(&|r| { r["FPS"] = "thirty".into(); })));
     assert!(is_format(rules_edit(&|r| { r["FPS"] = 0.into(); })));
     assert!(is_format(rules_edit(&|r| { r["LEVEL_FULL"] = 0.0.into(); })));
+    assert!(is_format(rules_edit(&|r| { r.as_object_mut().unwrap().remove("INTERRUPT_BLEND"); })));
+    assert!(is_format(rules_edit(&|r| { r["INTERRUPT_BLEND"] = 0.0.into(); })));
+    assert!(is_format(rules_edit(&|r| { r["INTERRUPT_BLEND"] = 10.5.into(); })));
     assert!(is_format(rules_edit(&|r| { r["BEHAVIORS"]["calm"]["blink_every"] = serde_json::json!([5.0, 3.0]); })));
     assert!(is_format(rules_edit(&|r| { r["ALIVE_PERIOD"] = serde_json::json!([5.5, 2.6]); })));
     assert!(is_format(rules_edit(&|r| { r["BOW"] = serde_json::json!([[0.5, 0.0], [0.1, 1.0]]); })));
