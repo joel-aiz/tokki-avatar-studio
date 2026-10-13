@@ -11,7 +11,7 @@ def test_a_direction_is_read_with_what_it_leaves_out_filled_in():
     assert got == {"feel": ("curious", acting.DIRECT_LEVEL), "parts": {},
                    "gaze": {"to": ["up", (0.4, -0.2), "other"], "each": acting.DIRECT_EACH, "order": "listed",
                             "natural": True, "repeat": False},
-                   "hold": None, "open": False}
+                   "head": None, "hold": None, "open": False}
     whole = clean_direction({"feel": {"name": "joy", "level": 0.9},
                              "parts": {"gesture": "none", "mark": "question", "effects": ["heart_eyes"]},
                              "gaze": {"to": ["left"], "each": 2, "order": "random", "natural": False, "repeat": True},
@@ -462,3 +462,82 @@ def test_a_direction_to_an_avatar_that_says_nothing_changes_nothing_before_it():
 def test_a_number_no_float_holds_is_refused_as_any_other(bad):
     with pytest.raises(ValueError):
         clean_direction(bad)
+
+
+# ---------------------------------------------------------------- the head
+def test_a_direction_may_move_the_head_alone():
+    got = clean_direction({"head": ["tilt", "nod"]})
+    assert got["head"] == ["tilt", "nod"] and got["feel"] is None and got["gaze"] is None
+    assert set(acting.DIRECT_HEADS) == {"nod", "shake", "bow", "tilt", "tilt_left", "tilt_right"}
+    for bad in ({"head": []}, {"head": "nod"}, {"head": ["spin"]}, {"head": [1]}, {"head": ["nod"] * 7}):
+        with pytest.raises(ValueError):
+            clean_direction(bad)
+
+
+def test_the_heads_moves_are_made_one_after_another_and_the_direction_lasts_for_them():
+    got = span({"head": ["nod", "shake", "tilt_left", "bow"]})
+    kinds = [(kind, side) for kind, side, _ in got["head"]]
+    assert kinds == [("nod", 0), ("shake", 0), ("tilt", -1), ("bow", 0)]
+    starts = [at for _, _, at in got["head"]]
+    lengths = [acting.DIRECT_HEAD_LENGTHS[k] for k, _ in kinds]
+    assert starts[0] == 2.0
+    assert [b - a for a, b in zip(starts, starts[1:])] == pytest.approx([l + acting.DIRECT_HEAD_GAP for l in lengths[:-1]])
+    assert got["stop"] == pytest.approx(starts[-1] + lengths[-1]) and got["on"] is None and got["stops"] == []
+    # with a gaze or a feeling: held for the longest of them
+    assert span({"head": ["nod"], "gaze": {"to": ["up", "left", "right"], "natural": False}})["stop"] == pytest.approx(2.0 + 3 * 1.25)
+    assert span({"head": ["shake", "shake"], "feel": {"name": "joy"}})["stop"] == pytest.approx(2.0 + 2 * 1.45 + acting.DIRECT_HEAD_GAP)
+    # a tilt with no side given: to a side drawn from the direction and its line (the same for both avatars)
+    sides = {span({"head": ["tilt"]}, line_no=n)["head"][0][1] for n in range(12)}
+    assert sides == {-1, 1} and span({"head": ["tilt"]}, toward=0.35) == span({"head": ["tilt"]}, toward=-0.35)
+    assert span({"head": ["tilt_right"]})["head"][0][:2] == ("tilt", 1)
+    assert span({"gaze": {"to": ["up"]}})["head"] == []
+
+
+def test_the_presets_are_directions_of_the_eyes_and_the_head():
+    """catalog/direction_presets.json: what an avatar does while it waits (idle) and at an event that is no feeling
+    (event). Each is a direction the actor takes; none wears a feeling (a feeling is acted from a message)."""
+    presets = acting.DIRECT_PRESETS
+    ids = [p["id"] for p in presets]
+    assert len(ids) == len(set(ids)) and all(p["label"] for p in presets)
+    assert {p["group"] for p in presets} == {"idle", "event"}
+    assert sum(p["group"] == "idle" for p in presets) >= 12, "few things to do while waiting"
+    for p in presets:
+        clean = clean_direction(p["direct"])
+        assert clean["feel"] is None and not clean["parts"], f"{p['id']} wears a feeling"
+        assert p["id"].startswith(p["group"] + "_")
+        acted([HELLO, {"who": "me", "direct": p["direct"]}, BYE])  # (and is acted)
+    # while it waits an avatar is not held without end: only an event may be held till it is released
+    assert not [p["id"] for p in presets if p["group"] == "idle" and clean_direction(p["direct"])["open"]]
+    # an idle one is short: a few seconds, so that a message that comes is not kept waiting behind a long look
+    for p in presets:
+        if p["group"] == "idle":
+            length = span(p["direct"])["end"] - 2.0
+            assert 0.8 <= length <= 5.0, f"{p['id']} lasts {length:.1f} s"
+
+
+def test_the_head_moves_as_the_actors_own_nod_shake_bow_and_tilt():
+    perf = acted([HELLO, {"who": "me", "direct": {"head": ["nod", "shake", "tilt_right", "bow"]}}, BYE])
+    line = told(perf)
+    moves = direction_span(clean_direction(line["direction"]), line["t0"], line["line"])["head"]
+    head = perf.layers["head"]
+    (_, _, nod), (_, _, shake), (_, _, tilt), (_, _, bow) = moves
+    peak = lambda track: max(track, key=lambda kv: abs(kv[1]))  # noqa: E731
+    dt, v = peak(acting.NOD)
+    assert head.value("head_nod", nod + dt) >= v - 1e-6  # (the listening before may add to it; never less)
+    dt, v = peak(acting.SHAKE)
+    assert head.value("head_turn", shake + dt) == pytest.approx(v, abs=1e-6)
+    assert head.value("head_tilt", tilt + 0.35 + acting.DIRECT_TILT_HOLD / 2) == pytest.approx(acting.DIRECT_TILT, abs=1e-6)
+    dt, v = peak(acting.BOW)
+    assert head.value("head_pitch", bow + dt) == pytest.approx(v, abs=1e-6)
+    # ...at rest again when it is over, the mouth still, the other avatar's head as it was
+    for ch in ("head_nod", "head_turn", "head_tilt", "head_pitch"):
+        assert abs(head.value(ch, line["t1"])) < 1e-6, ch
+    assert max(mouth(perf, line["t0"] + k / FPS) for k in range(int((line["t1"] - line["t0"]) * FPS))) < 1e-6
+    others = acted([HELLO, {"who": "me", "direct": {"head": ["nod", "shake", "tilt_right", "bow"]}}, BYE], "other")
+    mid = (line["t0"] + line["t1"]) / 2
+    assert all(abs(others.layers["head"].value(ch, mid)) < 1e-6 for ch in ("head_turn", "head_pitch"))
+    assert told(others)["t1"] == line["t1"]
+    # never in a frame
+    frames = [perf.pose(line["t0"] + k / FPS) for k in range(int((line["t1"] - line["t0"]) * FPS) + 1)]
+    step = max(abs(a.get(ch, 0.0) - b.get(ch, 0.0)) for a, b in zip(frames, frames[1:]) for ch in ("head_nod", "head_turn", "head_tilt", "head_pitch"))
+    assert step < 0.25, f"the head moves {step:.2f} in a frame"

@@ -448,6 +448,18 @@ DIRECT_BLINK_FROM = 0.5         # natural: a move of the gaze this far or farthe
 DIRECT_EACH_RANGE = (0.3, 60.0)
 DIRECT_HOLD_RANGE = (0.3, 600.0)
 DIRECT_PLACES = 12              # the most places a direction looks at
+# what a direction has the head do, one after another from its start: the actor's own nod, shake and bow (NOD,
+# SHAKE, BOW: as the cue tags' and the first words'), and a tilt held a moment (to a side at random, or the one named)
+DIRECT_HEADS = ("nod", "shake", "bow", "tilt", "tilt_left", "tilt_right")
+DIRECT_TILT, DIRECT_TILT_HOLD = 0.8, 1.0  # head_tilt of a tilt (the cue tag's), s it is held
+DIRECT_HEAD_LENGTHS = {"nod": 0.9, "shake": 1.45, "bow": 1.2, "tilt": 0.35 + DIRECT_TILT_HOLD + 0.45}  # s each takes
+DIRECT_HEAD_GAP = 0.2           # s between two moves of the head
+DIRECT_HEAD_MOVES = 6           # the most a direction has
+# the presets (catalog/direction_presets.json): [{"id", "group": "idle" | "event", "label", "direct"}]. idle: what an
+# avatar does while it waits; event: what an app directs at an event of its screen that is no feeling. Eyes and
+# head, no feelings: a feeling is acted from a message, as it is judged
+DIRECT_PRESETS = json.loads((Path(__file__).resolve().parent.parent / "catalog" / "direction_presets.json")
+                            .read_text())["presets"]
 
 
 def clean_direction(d):
@@ -470,11 +482,16 @@ def clean_direction(d):
         if not isinstance(got, dict) or set(got) - set(known):
             raise ValueError(f"direct{what}: an object of {', '.join(known)}")
 
-    members("", d, ("feel", "parts", "gaze", "hold"))
-    feel, parts, gaze, hold = (d.get(k) for k in ("feel", "parts", "gaze", "hold"))
-    if feel is None and gaze is None:
-        raise ValueError("direct: a feel or a gaze")
-    out = {"feel": None, "parts": {}, "gaze": None, "hold": None, "open": hold == DIRECT_OPEN}
+    members("", d, ("feel", "parts", "gaze", "head", "hold"))
+    feel, parts, gaze, head, hold = (d.get(k) for k in ("feel", "parts", "gaze", "head", "hold"))
+    if feel is None and gaze is None and head is None:
+        raise ValueError("direct: a feel, a gaze or a head")
+    out = {"feel": None, "parts": {}, "gaze": None, "head": None, "hold": None, "open": hold == DIRECT_OPEN}
+    if head is not None:
+        if not isinstance(head, list) or not 0 < len(head) <= DIRECT_HEAD_MOVES or \
+                any(not isinstance(m, str) or m not in DIRECT_HEADS for m in head):
+            raise ValueError(f"direct.head: 1 to {DIRECT_HEAD_MOVES} of {', '.join(DIRECT_HEADS)}")
+        out["head"] = list(head)
     if feel is not None:
         members(".feel", feel, ("name", "level"))
         name = feel.get("name")
@@ -567,12 +584,20 @@ def direction_span(direct, t, line_no, toward=None):
                 places.append(places.pop(0))  # (never the place just left)
         return [(p, gaze["each"] * (rng.uniform(*DIRECT_VARY) if gaze["natural"] else 1.0)) for p in places]
 
+    head, at = [], t  # [(nod | shake | bow | tilt, the side a tilt goes to, s it starts)]: one after another
+    for name in direct["head"] or ():
+        kind = name.split("_")[0]
+        side = {"tilt_left": -1, "tilt_right": 1}.get(name) or (rng.choice((-1, 1)) if kind == "tilt" else 0)
+        head.append((kind, side, at))
+        at += DIRECT_HEAD_LENGTHS[kind] + DIRECT_HEAD_GAP
+    moved = at - DIRECT_HEAD_GAP - t if head else 0.0
     first = round_of(None) if gaze else []
     once, was = 0.0, None
     for p, stay in first:  # (how long one round takes: a place listed twice in a row is not moved to again)
         once += (DIRECT_SHIFT if was is None or was != p else 0.0) + stay
         was = p
-    hold = direct["hold"] if direct["hold"] is not None else max(EMOJI_HOLD if feel else 0.0, t + once - held_from)
+    hold = direct["hold"] if direct["hold"] is not None else \
+        max(EMOJI_HOLD if feel else 0.0, t + once - held_from, t + moved - held_from)
     stop = held_from + hold
     move = direction_gesture(direct)
     if move and move[0] in GESTURE_HIDES:  # (made from on - GESTURE_LEAD: its cover ends 0.1 s after its face span)
@@ -590,7 +615,7 @@ def direction_span(direct, t, line_no, toward=None):
         else:
             todo = round_of(was) if gaze["repeat"] else None
     end = stop + (EASE_IN if feel else DIRECT_SHIFT)
-    return {"on": on, "stops": stops, "stop": stop, "end": end, "next": end + LEAD + EASE_IN + 0.1}
+    return {"on": on, "stops": stops, "head": head, "stop": stop, "end": end, "next": end + LEAD + EASE_IN + 0.1}
 
 
 def emoji_feeling(text):
@@ -1881,6 +1906,17 @@ def perform(script):
                 else:  # a look alone: from the rest face (an engine's avatars are directed while they wait: at rest),
                     emotion_to({}, t + EASE_IN)  # the face of the line before going as the eyes go
                     feeling[0], feeling[1] = None, 0.0
+                for kind, side, start in span["head"]:  # the head: the actor's own nod, shake and bow, or a tilt held
+                    if kind == "nod":
+                        head.pulse("head_nod", start, NOD)
+                    elif kind == "shake":
+                        shake_head(head, start)
+                    elif kind == "bow":
+                        bow_head(head, start, gaze_shifts)
+                    else:
+                        head.pulse("head_tilt", start, [(0.0, 0.0), (0.35, DIRECT_TILT * side),
+                                                        (0.35 + DIRECT_TILT_HOLD, DIRECT_TILT * side),
+                                                        (DIRECT_HEAD_LENGTHS["tilt"], 0.0)])
                 if span["stops"]:  # the eyes from place to place, never in a frame (DIRECT_SHIFT), then ahead again
                     last = span["stops"][-1][3]
                     for i, ch in enumerate(("gaze_x", "gaze_y")):
