@@ -407,6 +407,32 @@ def test_the_chat_api_interrupts_the_acting(server):
         assert e.value.code == 400, bad
 
 
+DIRECTED = [
+    ("a feeling with its gesture", {"feel": {"name": "think", "level": 0.9}, "hold": 2.0}),
+    ("a look around, natural", {"gaze": {"to": ["up", "left", "other", "down_right"], "each": 0.8}}),
+    ("a look around, as given", {"gaze": {"to": ["left", "right", "up"], "each": 0.6, "natural": False}}),
+    ("a feeling and a look", {"feel": {"name": "love", "level": 1.0}, "gaze": {"to": ["other", "up_left"]}, "hold": 3.0}),
+]
+
+
+@pytest.mark.parametrize("what, direct", DIRECTED, ids=[w for w, _ in DIRECTED])
+def test_a_direction_is_drawn_without_a_pop_or_a_jump(store, catalog, head_box, what, direct):  # noqa: F811
+    """A direction as drawn (pipeline/checks.py, as the studio's 점검): from a message, through the direction, into
+    the next message."""
+    import acting
+    import checks
+    chat = {"lines": [{"who": "other", "text": "안녕!"}, {"who": "me", "direct": direct}, {"who": "other", "text": "그래."}],
+            "rate": None, "at_once": False}
+    motion, perf = acting.chat_motions(chat)["me"]
+    told = next(l for l in perf.lines if l.get("direct"))
+    lottie, missing = catalog_rig.live_compose(catalog, SELECTIONS["face2"], motion, head_box, {})
+    assert not missing
+    fps = lottie["fr"]
+    frames = list(range(max(0, round(told["t0"] * fps) - 10), min(lottie["op"], round(told["t1"] * fps) + 15)))
+    found = checks.frame_issues(checks.render(lottie, frames), fps)
+    assert not found, [{k: v for k, v in i.items() if k != "picture"} | {"frame": frames[i["frame"]]} for i in found]
+
+
 @pytest.mark.parametrize("at, who", [(1.6, "other"), (4.5, "me"), (7.5, "other")])
 def test_an_interrupted_chat_is_drawn_without_a_pop_or_a_jump(store, catalog, head_box, at, who):  # noqa: F811
     """The going over to waiting as drawn (pipeline/checks.py, as the studio's 점검), interrupted while an arm is
