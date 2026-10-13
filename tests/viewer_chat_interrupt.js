@@ -39,7 +39,16 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.click('#btn-chat-play');  // 재생: the whole chat again
     await new Promise((r) => setTimeout(r, 300));
     const whole = await page.evaluate(() => ({ t: window.studioChat.t, cut: !!window.studioChatCut }));
-    process.stdout.write(JSON.stringify({ disabledBefore, interrupted, need, after, nowHidden, msg, disabledAtEnd, whole }));
+    // interrupted again, then a new message: the chat is acted whole again and played from the new message
+    await page.waitForFunction(() => window.studioChat.t > 1.8 && window.studioChat.t < 3, { timeout: 20000 });
+    await page.evaluate(() => { window.studioChatInterrupted = null; });
+    await page.click('#btn-chat-interrupt');
+    await page.waitForFunction(() => window.studioChatInterrupted || /못했/.test(document.getElementById('chat-need-text').textContent),
+                               { timeout: 300000 });
+    await send('other', '그래? 축하해!', 3);
+    const resumed = await page.evaluate(() => ({ t: window.studioChat.t, cut: !!window.studioChatCut,
+                                                 t0: Number(document.querySelector('#chat-log li:last-child').dataset.t) }));
+    process.stdout.write(JSON.stringify({ disabledBefore, interrupted, need, after, nowHidden, msg, disabledAtEnd, whole, resumed }));
   } finally {
     await browser.close();
   }

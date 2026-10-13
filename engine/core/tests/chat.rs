@@ -1649,6 +1649,14 @@ fn lines_that_say_nothing_are_put_away_too() {
     assert!(chat.interrupt(late).unwrap(), "a message that waited was left in the window");
     assert!(chat.lines().is_empty());
     assert_eq!(chat.say(Who::Other, "응.", Some(late + 20.0), None).unwrap(), 2);
+    // (and one that waits behind a line being said: its time is that line's end)
+    let (mut chat, now) = being_said(&bundle);
+    assert_eq!(chat.say(Who::Other, "[웃음]", Some(now), None).unwrap(), 2);
+    let silent = chat.lines()[2].clone();
+    assert!(silent.chars.is_empty() && silent.start > now, "{silent:?}");
+    assert!(chat.interrupt(now).unwrap());
+    assert!(chat.lines().is_empty());
+    assert_eq!(chat.say(Who::Me, "응.", Some(now + 5.0), None).unwrap(), 3);
 }
 
 /// A time that is no time of the app's clock is refused, and the chat is as it was.

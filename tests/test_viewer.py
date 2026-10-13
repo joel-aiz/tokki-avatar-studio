@@ -318,6 +318,24 @@ def test_the_chat_api_interrupts_the_acting(server):
         assert e.value.code == 400, bad
 
 
+@pytest.mark.parametrize("at, who", [(1.6, "other"), (4.5, "me"), (7.5, "other")])
+def test_an_interrupted_chat_is_drawn_without_a_pop_or_a_jump(store, catalog, head_box, at, who):  # noqa: F811
+    """The going over to waiting as drawn (pipeline/checks.py, as the studio's 점검), interrupted while an arm is
+    raised in a gesture, while a line is said, and while an eye effect is on."""
+    import acting
+    import chat_interrupt
+    import checks
+    from test_chat_interrupt import CHAT
+    motion, _ = chat_interrupt.interrupted(CHAT, at)[who]
+    lottie, missing = catalog_rig.live_compose(catalog, SELECTIONS["face2"], motion, head_box, {})
+    assert not missing
+    fps = lottie["fr"]
+    cut = round(at * fps)
+    around = list(range(max(0, cut - 8), cut + round(acting.INTERRUPT_BLEND * fps) + 20))
+    found = checks.frame_issues(checks.render(lottie, around), fps)
+    assert not found, [{k: v for k, v in i.items() if k != "picture"} | {"frame": around[i["frame"]]} for i in found]
+
+
 def test_the_chat_room_interrupts_the_acting(server):
     """채팅 「중단」: the acting stops where it is, and is shown from a second before going over to waiting; every
     message is then shown whole, and 재생 plays the whole chat again."""
@@ -337,6 +355,10 @@ def test_the_chat_room_interrupts_the_acting(server):
     assert shown["nowHidden"] and "중단" in shown["msg"]
     assert shown["disabledAtEnd"]
     assert shown["whole"]["t"] < 1.0 and not shown["whole"]["cut"]  # 재생: from the start, the whole chat
+    # a message sent after an interrupt: played from that message (not from where the interrupted clip stood, which
+    # is the middle of a line in the chat acted whole again)
+    resumed = shown["resumed"]
+    assert not resumed["cut"] and resumed["t"] >= resumed["t0"] - 0.25, resumed
 
 
 @pytest.fixture(scope="module")

@@ -40,7 +40,29 @@ def apart(a, b):
     return max((abs(x.get(n, rest(n)) - y.get(n, rest(n))) for n in x.keys() | y.keys()), default=0.0)
 
 
+KINDS = ("bone", "shape", "opacity", "tint")
+
+
+def apart_by(a, b):
+    """{kind: the largest difference between two frames' values of that kind} (bones in px, degrees and %; shapes and
+    tints 0..1; opacity 0..100: one number for all of them hides a mouth shutting in a frame under an arm's move)."""
+    x, y = flat(a), flat(b)
+    rest = lambda name: (100.0 if ".scale" in name else rest_opacity(name[8:]) if name.startswith("opacity ") else 0.0)
+    return {kind: max((abs(x.get(n, rest(n)) - y.get(n, rest(n))) for n in x.keys() | y.keys() if n.startswith(kind)),
+                      default=0.0) for kind in KINDS}
+
+
+def waiting_of(who):
+    """The motion of a chat with no lines, as long as the blend and the waiting shown after it."""
+    quiet = acting.perform({**acting.chat_script({**CHAT, "lines": []}, who),
+                            "until": acting.INTERRUPT_BLEND + chat_interrupt.IDLE})
+    return acting._motion(quiet, "waiting", FPS, "human")
+
+
 def test_the_chat_has_what_the_moments_below_need(whole):
+    arms = max(abs(float(move["rotate"])) for bone, move in frames_of(whole["other"][0], [round(1.6 * FPS)])[0]["bones"].items()
+               if "arm" in bone)
+    assert arms > 10, f"at 1.6 s no arm of the other avatar is raised ({arms:.1f} degrees)"
     assert [g for _, g in whole["me"][1].gestures] == ["wave"]
     assert any(name == "heart_eyes" and start < 7.5 < end for start, end, name in whole["other"][1].effects)
     assert whole["me"][1].lines[1]["t0"] < 4.5 < whole["me"][1].lines[1]["t1"]
@@ -82,27 +104,45 @@ def test_an_interrupted_chat_is_the_chat_then_a_blend_then_waiting(whole, at):
         acted = frames_of(whole[who][0], range(cut + 1))
         for f, (want, have) in enumerate(zip(acted, frames_of(motion, range(cut + 1)))):
             assert apart(want, have) < 1e-9, f"{who} frame {f} is not the chat's"
-        # the blend: no step larger than the steps of what is blended and the blend's own share of their distance
+        # the blend: of each kind of value, no step larger than the steps of the two motions blended and the blend's
+        # own share of how far apart they are
         frames = frames_of(motion, range(cut, cut + N + 1))
         old = frames_of(whole[who][0], range(cut, cut + N + 1))
-        rest = frames_of(motion, range(cut + N, cut + 2 * N + 1))
-        far = max(apart(o, frames[-1]) for o in old)
-        step = max([apart(x, y) for x, y in zip(old, old[1:])] + [apart(x, y) for x, y in zip(rest, rest[1:])])
-        for j, (x, y) in enumerate(zip(frames, frames[1:])):
-            assert apart(x, y) <= step + 2 * far / N + 1e-6, f"{who} jumps by {apart(x, y):.2f} at frame {cut + j + 1}"
+        rest = frames_of(waiting_of(who), range(N + 1))
+        for kind in KINDS:
+            far = max(apart_by(o, r)[kind] for o, r in zip(old, rest))
+            step = max(apart_by(x, y)[kind] for seq in (old, rest) for x, y in zip(seq, seq[1:]))
+            for j, (x, y) in enumerate(zip(frames, frames[1:])):
+                jump = apart_by(x, y)[kind]
+                assert jump <= step + far / N + 1e-6, f"{who}: a {kind} jumps by {jump:.3f} at frame {cut + j + 1}"
         # after it: waiting (the mouth shut, no effect shown)
         last = flat(frames_of(motion, [motion.frames])[0])
         assert all(abs(v) < 1e-6 for n, v in last.items() if n.startswith("shape mouth")), "the mouth is not at rest"
         assert last.get("opacity heart_eyes", 0.0) == pytest.approx(0.0)
 
 
+@pytest.mark.parametrize("at", [1.6, 4.5, 7.5])
+def test_through_the_blend_the_acting_goes_on_and_fades(whole, at):
+    """Every frame of the blend is the chat's own frame of that moment (the acting goes on: it is not held where it
+    was cut) mixed with the waiting's, the waiting's share growing in a straight line."""
+    cut = round(at * FPS)
+    got = interrupted(CHAT, at)
+    for who in acting.CHAT_SIDES:
+        going_on = frames_of(whole[who][0], range(cut, cut + N + 1))
+        waiting = frames_of(waiting_of(who), range(N + 1))
+        blended = frames_of(got[who][0], range(cut, cut + N + 1))
+        for j in range(1, N):
+            assert apart(blended[j], mix(going_on[j], waiting[j], j / N)) < 1e-9, f"{who}: frame {j} of the blend"
+    # (and the acting does move through the blend: held at the cut it would be another motion)
+    said = frames_of(whole["me"][0], range(round(4.5 * FPS), round(4.5 * FPS) + N + 1))
+    assert max(apart_by(said[0], f)["shape"] for f in said) > 0.1, "the mouth does not move over the blend at 4.5 s"
+
+
 def test_the_blend_starts_from_the_frame_on_screen_and_ends_on_the_waiting_motion(whole):
     at, who = 4.5, "me"
     cut = round(at * FPS)
     motion, _ = interrupted(CHAT, at)[who]
-    waiting = acting._motion(acting.perform({**acting.chat_script({**CHAT, "lines": []}, who),
-                                             "until": acting.INTERRUPT_BLEND + chat_interrupt.IDLE}),
-                             "waiting", FPS, "human")
+    waiting = waiting_of(who)
     assert apart(frames_of(motion, [cut])[0], frames_of(whole[who][0], [cut])[0]) < 1e-9
     for j in (N, N + 10, round(chat_interrupt.IDLE * FPS)):
         assert apart(frames_of(motion, [cut + j])[0], frames_of(waiting, [j])[0]) < 1e-9, f"frame {j} after the cut"

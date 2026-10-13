@@ -3645,7 +3645,9 @@
       if (!res.me) { chatWorking(""); chatStatus("가려진 메시지만 있어 연기하지 않았습니다"); return; }
       const missing = [...new Set([...res.me.missing, ...res.other.missing])];
       if (!res.me.lottie || !res.other.lottie) throw new Error(`생성된 조각이 없는 아이템이 ${missing.length}개 있습니다`);
-      const was = chatPlay ? chatPlay.now() : null;
+      // (where the chat stood, to go on from there; not after 중단: that clip's clock is in the middle of a line of
+      // the chat acted whole again)
+      const was = chatPlay && !(chatRes && chatRes.interrupted) ? chatPlay.now() : null;
       chatRes = res; chatWhole = null;
       const line = res.lines[fromLine];
       const at = line && line.t0 !== undefined ? Math.max(0, line.t0 - 0.2) : 0;
