@@ -146,6 +146,15 @@ impl Chat {
     /// saying it counts the time the judging took against it: say the message `at` its arrival, not after the wait,
     /// and the wait should stay under this.
     pub fn start_margin(&self) -> f64 { self.chat().start_margin() }
+    /// Interrupts the chat's acting at `now` on the app's clock: the message being said is cut off and those still
+    /// waiting are not acted. True when the chat changed: ask for the `plans(now:)` and give them to both engines
+    /// with `playBlended` over `interruptBlend()` seconds. False when both avatars were waiting already. Throws for a
+    /// `now` that is no time.
+    pub fn interrupt(&self, now: f64) -> Result<bool, MobileError> {
+        Ok(self.chat().interrupt(now)?)
+    }
+    /// Seconds the plans of an interrupted chat are blended in over.
+    pub fn interrupt_blend(&self) -> f64 { self.chat().interrupt_blend() }
 }
 
 /// The most messages before a judged message that `judgeRequest` takes (the earlier ones are cut; the engine uses the
