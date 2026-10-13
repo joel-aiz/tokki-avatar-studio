@@ -594,7 +594,9 @@
       <div class="row acting-row chat-bar">
         <select id="chat-sample" aria-label="샘플 대화"><option value="">샘플 대화…</option></select>
         <button type="button" class="primary" id="btn-chat-play" title="이 대화를 연기해 처음부터 재생합니다">재생</button>
-        <button type="button" id="btn-chat-interrupt" disabled title="재생 중인 연기를 여기서 중단하고, 두 아바타가 대기 상태로 넘어가는 모습을 봅니다">중단</button>
+        <button type="button" id="btn-chat-interrupt" disabled title="재생 중인 연기를 여기서 중단합니다. 만드는 동안(약 1초) 화면이 멈췄다가, 중단 1초 앞부터 대기 상태로 넘어가는 장면을 되풀이해 보여 줍니다">중단</button>
+        <select id="chat-interrupt-blend" aria-label="중단할 때 섞는 시간" title="중단할 때 대기 상태로 섞여 넘어가는 시간. 중단한 장면을 보는 동안 바꾸면 같은 순간을 그 시간으로 다시 만듭니다">
+          <option value="">섞는 시간: 기본</option><option value="0.2">0.2초</option><option value="0.4">0.4초</option><option value="0.6">0.6초</option><option value="0.8">0.8초</option></select>
         <span class="acting-label">말 속도</span>
         <select id="chat-rate" aria-label="말 속도(초당 음절)">
           <option value="7">7음절/초</option><option value="10" selected>10음절/초</option><option value="14">14음절/초</option></select>
@@ -3346,9 +3348,15 @@
   // ---------------------------------------------------------------- 채팅: two avatars, one saying a message while
   // the other listens (POST api/chat: each message classified, both acted on one timeline: acting.chat_motions)
   let chatMessages = [], chatLines = [], chatRes = null, chatPlay = null, chatToken = 0, chatOther = null, chatMe = "";
-  // 「중단」: chatRes is then the interrupted chat (chatRes.interrupted: {at, blend}) and chatWhole the chat as it was
-  // acted whole, which 재생 plays again
+  // 「중단」: chatRes is then the moments around the cut (chatRes.interrupted: {at, blend, from}: its animations begin
+  // at `from` on the chat's clock) and chatWhole the chat as it was acted whole, which 재생 plays again
   let chatWhole = null;
+  const CHAT_CUT_REST = 0.6;  // s the moments around a cut rest on their last frame before they are shown again
+  function wholeChat() {  // back from the moments around a cut to the chat acted whole
+    if (!chatWhole) return;
+    chatRes = chatWhole; chatWhole = null;
+    chatStatus(`${chatRes.duration.toFixed(1)}초`);
+  }
   // 나: the editor's avatar ("") or a saved set; 상대: the same as 나 ("") or a saved set (the first by default)
   function chatMeSelection() {
     const set = sets.find((s) => s.id === chatMe);
@@ -3408,7 +3416,7 @@
   $("btn-chat-play").onclick = () => {  // the chat played from the start, acted first when it is not yet
     if (!SERVER) return;
     if (!chatMessages.length) { chatNeed("재생할 대화가 없습니다: 샘플 대화를 고르거나 메시지를 보내세요"); return; }
-    if (chatWhole) { chatRes = chatWhole; chatWhole = null; }  // (after 중단: the whole chat again)
+    wholeChat();  // (after 중단: the whole chat again)
     if (chatRes) playChat(0); else actChat(0);
   };
   function renderChat() {
@@ -3544,15 +3552,27 @@
       frame._anims = [a];
       anims.push(a);
     }
-    const fps = chatRes.me.lottie.fr, end = chatRes.duration, start = performance.now() - from * 1000;
-    let raf = 0;
-    const now = () => Math.min(end, (performance.now() - start) / 1000);
+    // (after 중단 the animations are the moments around the cut alone, from `first` on the chat's clock: shown again
+    // and again, to look at the going over as often as it takes, with what is on now said under the avatars)
+    const cut = chatRes.interrupted || null, first = cut ? cut.from : 0;
+    const fps = chatRes.me.lottie.fr, end = chatRes.duration;
+    let start = performance.now() - Math.max(first, from) * 1000, raf = 0, phase = "";
+    const now = () => {
+      let t = (performance.now() - start) / 1000;
+      if (cut && t >= end + CHAT_CUT_REST) { start = performance.now() - first * 1000; t = first; }
+      return Math.min(end, t);
+    };
     const tick = () => {
       const t = now();
-      anims.forEach((a) => a.goToAndStop(Math.min(a.totalFrames - 1, t * fps), true));
+      anims.forEach((a) => a.goToAndStop(Math.min(a.totalFrames - 1, Math.max(0, (t - first) * fps)), true));
       showChatAt(t);
-      $("btn-chat-interrupt").disabled = !!chatRes.interrupted || t >= end;  // (while a whole chat plays)
-      if (t < end) raf = requestAnimationFrame(tick);
+      $("btn-chat-interrupt").disabled = !!cut || t >= end;  // (while a whole chat plays)
+      if (cut) {
+        const was = phase;
+        phase = t < cut.at ? "연기 중" : t < cut.at + cut.blend ? "넘어가는 중" : "대기";
+        if (phase !== was) chatStatus(`${cut.at.toFixed(1)}초에서 중단 · 섞는 시간 ${cut.blend}초 · 지금: ${phase}`);
+      }
+      if (cut || t < end) raf = requestAnimationFrame(tick);
     };
     chatPlay = { now, stop: () => cancelAnimationFrame(raf) };
     tick();
@@ -3666,35 +3686,39 @@
       if (token === chatToken) $("btn-chat-play").disabled = false;  // (a newer chat enables it when it is done)
     }
   }
-  // 중단: the acting stops where it is (the frame held while the server makes what follows: a second or two), then is
-  // shown from a second before: both avatars go over to waiting (pipeline/chat_interrupt.py, as the engine's
-  // Chat::interrupt and playBlended do). Shown from before the cut: the going over alone, after a held frame, says
-  // little of how it joins the acting
-  $("btn-chat-interrupt").onclick = async () => {
-    if (!chatPlay || !chatRes || chatRes.interrupted) return;
-    const at = Math.round(chatPlay.now() * 100) / 100, whole = chatRes, token = ++chatToken;
-    chatPlay.stop();
+  // 중단: the acting stops where it is (the frame is held while the server makes the moments around the cut: about a
+  // second, whatever the chat's length; an app's engine does not wait, it blends from the frame it is on). Then those
+  // moments are shown again and again: a second of the acting, both avatars going over to waiting
+  // (pipeline/chat_interrupt.py, as the engine's Chat::interrupt and playBlended do), the waiting. From before the cut:
+  // the going over alone, after a held frame, says little of how it joins the acting
+  async function interruptChat(at) {  // at: s on the chat's clock
+    const whole = chatWhole || chatRes, token = ++chatToken;
+    if (chatPlay) chatPlay.stop();
     $("btn-chat-interrupt").disabled = $("btn-chat-play").disabled = true;
-    chatWorking("중단한 뒤의 연기를 만드는 중입니다.");
+    chatWorking("중단하는 장면을 만드는 중입니다(화면은 그동안 멈춰 있습니다).");
+    const blend = $("chat-interrupt-blend").value;
     try {
       const res = await fetchJson("api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...chatBody(), interruptAt: at }) });
+        body: JSON.stringify({ ...chatBody(), interruptAt: at, ...(blend ? { interruptBlend: Number(blend) } : {}) }) });
       if (token !== chatToken) return;
       if (!res.me || !res.me.lottie || !res.other.lottie || !res.interrupted) throw new Error("중단한 연기를 받지 못했습니다");
       chatRes = res; chatWhole = whole;
       chatWorkMsg = ""; chatNeed("");
-      chatStatus(`${at.toFixed(1)}초에서 중단 · ${res.interrupted.blend}초 동안 대기 상태로`);
-      const from = Math.max(0, at - 1);
-      playChat(from);
-      window.studioChatInterrupted = { at: res.interrupted.at, blend: res.interrupted.blend, duration: res.duration, from };  // tests/viewer_chat_interrupt.js
+      playChat(res.interrupted.from);
+      window.studioChatInterrupted = { ...res.interrupted, duration: res.duration };  // tests/viewer_chat_interrupt.js
     } catch (e) {
       if (token !== chatToken) return;
-      chatRes = whole;  // (재생 plays the chat as it was)
-      chatWorkMsg = ""; chatNeed("중단한 연기를 만들지 못했습니다: " + e.message);
+      chatRes = whole; chatWhole = null;  // (재생 plays the chat as it was)
+      chatWorkMsg = ""; chatStatus(""); chatNeed("중단하는 장면을 만들지 못했습니다: " + e.message);
     } finally {
       if (token === chatToken) $("btn-chat-play").disabled = false;
     }
+  }
+  $("btn-chat-interrupt").onclick = () => {
+    if (chatPlay && chatRes && !chatRes.interrupted) interruptChat(Math.round(chatPlay.now() * 100) / 100);
   };
+  // another length of the blend while a cut is shown: the same moment made again, to compare
+  $("chat-interrupt-blend").onchange = () => { if (chatRes && chatRes.interrupted) interruptChat(chatRes.interrupted.at); };
   // one input: 상대 / 나 says who sends it, and the turn passes to the other side once it is sent
   let chatWho = "other";
   function setChatWho(who) {
@@ -3716,7 +3740,9 @@
   };
   $("chat-log").onclick = (e) => {  // a said line's bubble: the chat played from a moment before it
     const li = e.target.closest(".bubble") && e.target.closest("li[data-t]");
-    if (li && chatRes) playChat(Math.max(0, Number(li.dataset.t) - 0.2));
+    if (!li || !chatRes) return;
+    wholeChat();  // (after 중단: a line of the whole chat)
+    playChat(Math.max(0, Number(li.dataset.t) - 0.2));
   };
   $("btn-chat-clear").onclick = () => {
     chatMessages = []; chatLines = []; chatToken++; stopChat(); chatStatus(""); chatWorkMsg = ""; chatNeed(""); setChatWho("other");

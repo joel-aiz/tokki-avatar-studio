@@ -17,6 +17,8 @@ import face_channels
 from rig_model import LINEAR, BoneMotion, Motion, Track
 
 IDLE = 3.0  # s of waiting shown after the blend
+LEAD = 1.0  # s of the acting the studio shows before the cut (it bakes only the moments around it)
+MAX_BLEND = 10.0  # s: the longest blend the engine takes (engine/core/src/engine.rs)
 NO_MOVE = {"translate": (0.0, 0.0), "rotate": 0.0, "scale": (100.0, 100.0)}
 
 
@@ -104,25 +106,39 @@ def motion_of(frames, name, fps):
     return m
 
 
-def interrupted(chat, at, idle=IDLE, fps=acting.FPS, motion_types=None):
+def clip_start(at, lead, fps=acting.FPS):
+    """The first frame of the motion of a chat interrupted `at` s in that begins `lead` s before the cut (None: the
+    chat's own first)."""
+    return 0 if lead is None else max(0, round(at * fps) - round(lead * fps))
+
+
+def interrupted(chat, at, idle=IDLE, fps=acting.FPS, motion_types=None, blend=None, lead=None, acted=None):
     """{who: (Motion, Performance)} of both avatars of a chat (acting.chat_motions) interrupted `at` s in: the chat's
-    motion up to there, that motion (it goes on) mixed into waiting over acting.INTERRUPT_BLEND s, then `idle` s of
-    waiting. The waiting is a chat with no lines, its 0 at `at` (the engine's plans after Chat::interrupt open
-    there). The Performance is the whole chat's: its lines keep their times. ValueError: `at` outside the chat."""
-    acted = acting.chat_motions(chat, fps, motion_types)
+    motion up to there, that motion (it goes on) mixed into waiting over `blend` s (None: acting.INTERRUPT_BLEND; the
+    studio tries others), then `idle` s of waiting. The waiting is a chat with no lines, its 0 at `at` (the engine's
+    plans after Chat::interrupt open there). The Performance is the whole chat's: its lines keep their times.
+
+    lead: the motion begins this long before the cut (its frame 0 is the chat's frame clip_start), not at the chat's
+    start. acted: the chat's motions when they are made already (acting.chat_motions of the same chat).
+    ValueError: `at` outside the chat, a blend that is not above 0 and up to MAX_BLEND s."""
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    blend = acting.INTERRUPT_BLEND if blend is None else blend
+    if not (number(blend) and 0 < blend <= MAX_BLEND):
+        raise ValueError(f"interruptBlend: above 0, up to {MAX_BLEND:g} s")
+    acted = acted or acting.chat_motions(chat, fps, motion_types)
     duration = max(perf.duration for _, perf in acted.values())
-    if not (isinstance(at, (int, float)) and not isinstance(at, bool) and math.isfinite(at) and 0 <= at <= duration):
+    if not (number(at) and 0 <= at <= duration):
         raise ValueError(f"interruptAt: a time of the chat (0 to {duration:.2f} s)")
-    blend = acting.INTERRUPT_BLEND
     cut, n, tail = round(at * fps), max(1, round(blend * fps)), round((blend + idle) * fps)
+    start = clip_start(at, lead, fps)
     out = {}
     for who, (motion, perf) in acted.items():
         mtype = (motion_types or {}).get(who, "human")
         quiet = acting.perform({**acting.chat_script({**chat, "lines": []}, who), "until": blend + idle})
         waiting = frames_of(acting._motion(quiet, f"chat_{who}_waiting", fps, mtype), range(tail + 1))
-        going_on = frames_of(motion, range(cut + tail + 1))
-        frames = going_on[:cut + 1]
-        frames += [mix(going_on[cut + j], waiting[j], j / n) for j in range(1, n)]
+        going_on = frames_of(motion, range(start, cut + tail + 1))  # (its frame k is the chat's start + k)
+        frames = going_on[:cut - start + 1]
+        frames += [mix(going_on[cut - start + j], waiting[j], j / n) for j in range(1, n)]
         frames += waiting[n:]
         out[who] = (motion_of(frames, motion.name, fps), perf)
     return out

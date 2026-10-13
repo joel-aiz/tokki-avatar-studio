@@ -298,23 +298,37 @@ def test_the_chat_api_interrupts_the_acting(server):
     whole = post({})
     assert "interrupted" not in whole
     at = round(whole["lines"][0]["t0"] + 1.0, 2)
+    fps = whole["me"]["lottie"]["fr"]
+    blend = acting.INTERRUPT_BLEND
+    started = time.time()
     got = post({"interruptAt": at})
-    assert got["interrupted"] == {"at": at, "blend": acting.INTERRUPT_BLEND}
-    assert got["duration"] == pytest.approx(at + acting.INTERRUPT_BLEND + chat_interrupt.IDLE, abs=1 / 30)
-    assert got["duration"] < whole["duration"]
-    assert got["me"]["lottie"]["op"] == got["other"]["lottie"]["op"] < whole["me"]["lottie"]["op"]
+    print(f"the interrupted clip took {time.time() - started:.2f} s to make")
+    # only the moments around the cut are baked: a second of the acting, the blend, the waiting (the wait for it does
+    # not grow with the chat); "from" is where the clip begins on the chat's clock, "duration" where it ends
+    start = chat_interrupt.clip_start(at, chat_interrupt.LEAD, fps)
+    assert start > 0
+    assert got["interrupted"] == {"at": at, "blend": blend, "from": start / fps}
+    assert got["duration"] == pytest.approx(at + blend + chat_interrupt.IDLE, abs=1 / fps)
+    clip = got["me"]["lottie"]["op"]
+    assert clip == got["other"]["lottie"]["op"]
+    assert clip / fps == pytest.approx(chat_interrupt.LEAD + blend + chat_interrupt.IDLE, abs=2 / fps)
     assert [(l["t0"], l["t1"], l["chars"]) for l in got["lines"]] == [(l["t0"], l["t1"], l["chars"]) for l in whole["lines"]]
     # drawn: no pop and no jump from before the cut to after the blend (pipeline/checks.py, as the studio's 점검)
     import checks
-    fps = got["me"]["lottie"]["fr"]
-    cut = round(at * fps)
-    around = list(range(max(0, cut - 8), cut + round(acting.INTERRUPT_BLEND * fps) + 20))
+    cut = round(at * fps) - start
+    around = list(range(max(0, cut - 8), cut + round(blend * fps) + 20))
     for who in ("me", "other"):
         found = checks.frame_issues(checks.render(got[who]["lottie"], around), fps)
         assert not found, f"{who}: {[{k: v for k, v in i.items() if k != 'picture'} for i in found]}"
-    for bad in ("soon", True, -1, 1e6):
+    # another length of the blend, to compare
+    longer = post({"interruptAt": at, "interruptBlend": 0.6})
+    assert longer["interrupted"] == {"at": at, "blend": 0.6, "from": start / fps}
+    assert longer["me"]["lottie"]["op"] - clip == pytest.approx((0.6 - blend) * fps, abs=1)
+    for bad in ({"interruptAt": "soon"}, {"interruptAt": True}, {"interruptAt": -1}, {"interruptAt": 1e6},
+                {"interruptAt": at, "interruptBlend": 0}, {"interruptAt": at, "interruptBlend": "long"},
+                {"interruptAt": at, "interruptBlend": 11}):
         with pytest.raises(urllib.error.HTTPError) as e:
-            post({"interruptAt": bad})
+            post(bad)
         assert e.value.code == 400, bad
 
 
@@ -337,8 +351,9 @@ def test_an_interrupted_chat_is_drawn_without_a_pop_or_a_jump(store, catalog, he
 
 
 def test_the_chat_room_interrupts_the_acting(server):
-    """채팅 「중단」: the acting stops where it is, and is shown from a second before going over to waiting; every
-    message is then shown whole, and 재생 plays the whole chat again."""
+    """채팅 「중단」: the acting stops where it is; the moments around the cut (a second of the acting, the going over
+    to waiting, the waiting) are then shown again and again, the page saying which of them is on. Another length of
+    the blend makes the same moment again; 재생 plays the whole chat."""
     import acting
     import chat_interrupt
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_interrupt.js"), server, json.dumps(SELECTIONS["face2"])],
@@ -347,14 +362,31 @@ def test_the_chat_room_interrupts_the_acting(server):
     assert shown["disabledBefore"], "중단 can be pressed with nothing playing"
     cut = shown["interrupted"]
     assert cut, shown["need"]
-    assert 1.8 < cut["at"] < 3.2 and cut["blend"] == acting.INTERRUPT_BLEND
-    assert cut["duration"] == pytest.approx(cut["at"] + cut["blend"] + chat_interrupt.IDLE, abs=1 / 30)
-    assert cut["from"] == pytest.approx(cut["at"] - 1.0)  # shown from a second before the cut
-    assert shown["after"]["t"] > cut["at"] + cut["blend"]
-    assert shown["after"]["said"] == shown["after"]["lengths"]  # every message whole, the one cut off too
-    assert shown["nowHidden"] and "중단" in shown["msg"]
-    assert shown["disabledAtEnd"]
-    assert shown["whole"]["t"] < 1.0 and not shown["whole"]["cut"]  # 재생: from the start, the whole chat
+    at, blend, first, end = cut["at"], cut["blend"], cut["from"], cut["duration"]
+    assert 1.8 < at < 3.2 and blend == acting.INTERRUPT_BLEND
+    assert first == pytest.approx(at - chat_interrupt.LEAD, abs=1 / 30)  # from a second before the cut
+    assert end == pytest.approx(at + blend + chat_interrupt.IDLE, abs=1 / 30)
+    seen = shown["seen"]
+    assert all(first - 0.01 <= s["t"] <= end + 0.01 for s in seen), "played outside the moments around the cut"
+    # which moment is on, as the page says it
+    for s in seen:
+        want = "연기 중" if s["t"] < at else "넘어가는 중" if s["t"] < at + blend else "대기"
+        assert s["phase"] == want, s
+    assert {s["phase"] for s in seen} == {"연기 중", "넘어가는 중", "대기"}
+    # again and again: after the waiting the clip is back before the cut
+    back = [i for i, (a, b) in enumerate(zip(seen, seen[1:])) if b["t"] < a["t"] - 1.0]
+    assert back and seen[back[0]]["t"] > at + blend and seen[back[0] + 1]["t"] < at, "the clip did not begin again"
+    # from the cut on every message is shown whole and none is being said; before it the first is still being said
+    assert not [s for s in seen if s["t"] >= at and not (s["whole"] and s["nowHidden"])]
+    before = [s for s in seen if shown["saidFrom"] + 0.05 < s["t"] < at - 0.05]
+    assert before and not [s for s in before if s["whole"] or s["nowHidden"]]
+    assert not [s for s in seen if not s["interruptDisabled"]]  # (재생 first, to interrupt at another moment)
+    # another length of the blend: the same moment, made again
+    longer = shown["longer"]
+    assert longer and longer["at"] == at and longer["blend"] == 0.6 and longer["from"] == first
+    assert longer["duration"] == pytest.approx(at + 0.6 + chat_interrupt.IDLE, abs=1 / 30)
+    # 재생: from the start, the whole chat, the note of the interrupt gone
+    assert shown["whole"]["t"] < 1.0 and not shown["whole"]["cut"] and "중단" not in shown["whole"]["msg"]
     # a message sent after an interrupt: played from that message (not from where the interrupted clip stood, which
     # is the middle of a line in the chat acted whole again)
     resumed = shown["resumed"]

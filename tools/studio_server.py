@@ -60,8 +60,9 @@ API (JSON)
                               while the other listens: {"me": {"lottie", "missing"}, "other": {...}, "duration",
                               "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}; messages classified
                               by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules.
-                              "interruptAt"?: s the acting is interrupted at (both avatars go over to waiting:
-                              "interrupted": {"at", "blend"} too)
+                              "interruptAt"?: s the acting is interrupted at (both avatars go over to waiting over
+                              "interruptBlend"? s; the animations are the moments around the cut alone:
+                              "interrupted": {"at", "blend", "from"} too)
   GET  /api/rig/options      what the 리깅 tab offers (rig_pose.options): channels, feelings, marks, effects, gestures
   POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "legs", "leg_limits",
                               "heart", "gesture",
@@ -597,20 +598,38 @@ def interrupt_at(body):
     return float(at)
 
 
+def interrupt_blend(body):
+    """The time (s) a POST /api/chat body blends an interrupted chat into waiting over, or None (the rules' own);
+    ValueError if it is no time (chat_interrupt.interrupted says what it may be)."""
+    blend = body.get("interruptBlend") if isinstance(body, dict) else None
+    if blend is not None and (isinstance(blend, bool) or not isinstance(blend, (int, float))):
+        raise ValueError("interruptBlend: seconds")
+    return blend
+
+
 def chat(body):
     """Both avatars of a chat acting it (acting.chat_motions): {"me": {"lottie", "missing"}, "other": {...},
     "duration", "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}. Each message is classified
     first (chat_classify: the on-device model at CHAT_LLM_URL, else the actor's rules); a message the filter holds
-    back is shown, not acted. With "interruptAt" (s): the acting interrupted there, both avatars going over to waiting
-    (chat_interrupt.interrupted): {"interrupted": {"at", "blend"}} too, the duration to the end of the waiting."""
+    back is shown, not acted.
+
+    With "interruptAt" (s): the acting interrupted there, both avatars going over to waiting over "interruptBlend" s
+    (else the rules' INTERRUPT_BLEND). Only the moments around the cut are made (chat_interrupt.interrupted with
+    LEAD: a second of the acting, the blend, the waiting), and the chat is not classified or acted again when it is
+    the one acted last: the studio shows a held frame while it waits. {"interrupted": {"at", "blend", "from": s on
+    the chat's clock the animations begin at}} too, and the duration is where they end on that clock."""
     import acting
     import chat_classify
     import chat_interrupt
     avatars, messages, rate = clean_chat(body)
-    at = interrupt_at(body)
+    at, blend = interrupt_at(body), interrupt_blend(body)
+    key = json.dumps([messages, rate, body.get("atOnce") is True], ensure_ascii=False)
+    known = acting_state.get("chat")  # (the chat acted last: its labels and both avatars' motions)
+    known = known if known and known["key"] == key else None
     # (each with the messages before it: the v2 model reads a plain "응." after a confession as it is meant)
-    labels = [chat_classify.classify_message(text, context=[(w == who, t) for w, t in messages[:n]])
-              for n, (who, text) in enumerate(messages)]
+    labels = known["labels"] if known else [
+        chat_classify.classify_message(text, context=[(w == who, t) for w, t in messages[:n]])
+        for n, (who, text) in enumerate(messages)]
     lines = [chat_classify.to_line(who, text, label) for (who, text), label in zip(messages, labels)]
     acted = [n for n, line in enumerate(lines) if not line.get("blocked")]
     script = {"lines": [lines[n] for n in acted], "rate": rate,
@@ -622,17 +641,23 @@ def chat(body):
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         mtypes = {who: motion_types.type_of_selection(catalog, sel)[0] for who, sel in avatars.items()}
+        start = 0  # the chat's frame the animations begin at
         if not acted:
             motions = {}
-        elif at is None:
-            motions = acting.chat_motions(script, motion_types=mtypes)
-        else:  # (ValueError: a time outside the chat)
-            motions = chat_interrupt.interrupted(script, at, motion_types=mtypes)
+        else:
+            whole = known["motions"] if known and known["mtypes"] == mtypes else \
+                acting.chat_motions(script, motion_types=mtypes)
+            acting_state["chat"] = {"key": key, "labels": labels, "mtypes": mtypes, "motions": whole}
+            motions = whole
+            if at is not None:  # (ValueError: a time outside the chat, a blend that is no length)
+                motions = chat_interrupt.interrupted(script, at, motion_types=mtypes, blend=blend,
+                                                     lead=chat_interrupt.LEAD, acted=whole)
+                start = chat_interrupt.clip_start(at, chat_interrupt.LEAD)
         for who, (motion, perf) in motions.items():
             lottie, missing = catalog_rig.live_compose(catalog, avatars[who], motion, acting_state["head_box"],
                                                        acting_state["rigs"])
             out[who] = {"lottie": lottie, "missing": missing}
-            out["duration"] = perf.duration if at is None else motion.frames / motion.fps
+            out["duration"] = perf.duration if at is None else (start + motion.frames) / motion.fps
             for line in perf.lines:  # each line as its speaker acted it (the times are the same on both sides)
                 if line["speaker"] == "bot":
                     timed[acted[line["line"]]] = line
@@ -642,7 +667,8 @@ def chat(body):
         said.append({"who": who, "text": line.get("text", text.strip()), "blocked": bool(lines[n].get("blocked")),
                      "label": label, "ruled": acting.rule_gestures(text),  # (what the word rules would gesture)
                      **{k: line[k] for k in ("t0", "t1", "chars", "acted") if k in line}})
-    cut = {"interrupted": {"at": at, "blend": acting.INTERRUPT_BLEND}} if at is not None and acted else {}
+    cut = {"interrupted": {"at": at, "blend": acting.INTERRUPT_BLEND if blend is None else blend,
+                           "from": start / acting.FPS}} if at is not None and acted else {}
     return {**out, **cut, "lines": said, "emotions": acting.LABELS, "cues": acting.CUE_TAGS,
             "gestures": gesture_names(), "marks": mark_names(), "acts": acting.ACT_LABELS}
 

@@ -1,4 +1,5 @@
-// Open the studio's 채팅 tab, send a message from each side, press 중단 while the first is acted and read what plays.
+// Open the studio's 채팅 tab, send a message from each side, press 중단 while the first is acted and read what plays:
+// the moments around the cut again and again, another length of the blend, the whole chat again, a new message.
 // usage: node tests/viewer_chat_interrupt.js <viewer url> <selection json>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
@@ -21,34 +22,48 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await page.waitForFunction((k) => (window.studioChatReady || 0) >= k || /못했/.test(document.getElementById('chat-need-text').textContent),
                                  { timeout: 300000 }, n);
     };
+    const interrupt = async () => {  // pressed while the first message is acted; -> what the page tells of the cut
+      await page.waitForFunction(() => window.studioChat && window.studioChat.t > 1.8 && window.studioChat.t < 3, { timeout: 20000 });
+      await page.evaluate(() => { window.studioChatInterrupted = null; });
+      await page.click('#btn-chat-interrupt');
+      await page.waitForFunction(() => window.studioChatInterrupted || /못했/.test(document.getElementById('chat-need-text').textContent),
+                                 { timeout: 300000 });
+      return page.evaluate(() => window.studioChatInterrupted || null);
+    };
     await send('other', '안녕! 오늘 뭐 했어? 나는 하루 종일 시험 공부를 했어.', 1);
     await send('me', '시험 끝났어 ㅋㅋ. 생일이라 너무 신나!', 2);
     await page.click('#btn-chat-play');  // from the start
-    await page.waitForFunction(() => window.studioChat && window.studioChat.t > 1.8 && window.studioChat.t < 3, { timeout: 20000 });
-    await page.click('#btn-chat-interrupt');
+    const interrupted = await interrupt();
+    const need = await page.$eval('#chat-need-text', (x) => x.textContent);
+    const saidFrom = await page.$eval('#chat-log li', (li) => Number(li.dataset.t));  // s the first message is said from
+    // what is shown for 7 s: the clip is 4.4 s and rests 0.6 s on its last frame, so it is seen to begin again
+    const seen = await page.evaluate(async () => {
+      const out = [], began = performance.now();
+      while (performance.now() - began < 7000) {
+        const c = window.studioChat, phase = /지금: (.+)$/.exec(document.getElementById('chat-msg').textContent);
+        out.push({ t: c.t, whole: c.said.every((n, i) => n === c.lengths[i]), phase: phase ? phase[1] : null,
+                   nowHidden: document.getElementById('chat-now').hidden,
+                   interruptDisabled: document.getElementById('btn-chat-interrupt').disabled });
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      return out;
+    });
+    // another length of the blend: the same moment made again
+    await page.evaluate(() => { window.studioChatInterrupted = null; });
+    await page.select('#chat-interrupt-blend', '0.6');
     await page.waitForFunction(() => window.studioChatInterrupted || /못했/.test(document.getElementById('chat-need-text').textContent),
                                { timeout: 300000 });
-    const interrupted = await page.evaluate(() => window.studioChatInterrupted || null);
-    const need = await page.$eval('#chat-need-text', (x) => x.textContent);
-    await new Promise((r) => setTimeout(r, 2500));
-    const after = await page.evaluate(() => window.studioChat || null);
-    const nowHidden = await page.$eval('#chat-now', (x) => x.hidden);
-    const msg = await page.$eval('#chat-msg', (x) => x.textContent);
-    await page.waitForFunction((end) => window.studioChat.t >= end - 0.05, { timeout: 20000 }, interrupted ? interrupted.duration : 0);
-    const disabledAtEnd = await page.$eval('#btn-chat-interrupt', (b) => b.disabled);
+    const longer = await page.evaluate(() => window.studioChatInterrupted || null);
     await page.click('#btn-chat-play');  // 재생: the whole chat again
     await new Promise((r) => setTimeout(r, 300));
-    const whole = await page.evaluate(() => ({ t: window.studioChat.t, cut: !!window.studioChatCut }));
+    const whole = await page.evaluate(() => ({ t: window.studioChat.t, cut: !!window.studioChatCut,
+                                               msg: document.getElementById('chat-msg').textContent }));
     // interrupted again, then a new message: the chat is acted whole again and played from the new message
-    await page.waitForFunction(() => window.studioChat.t > 1.8 && window.studioChat.t < 3, { timeout: 20000 });
-    await page.evaluate(() => { window.studioChatInterrupted = null; });
-    await page.click('#btn-chat-interrupt');
-    await page.waitForFunction(() => window.studioChatInterrupted || /못했/.test(document.getElementById('chat-need-text').textContent),
-                               { timeout: 300000 });
+    await interrupt();
     await send('other', '그래? 축하해!', 3);
     const resumed = await page.evaluate(() => ({ t: window.studioChat.t, cut: !!window.studioChatCut,
                                                  t0: Number(document.querySelector('#chat-log li:last-child').dataset.t) }));
-    process.stdout.write(JSON.stringify({ disabledBefore, interrupted, need, after, nowHidden, msg, disabledAtEnd, whole, resumed }));
+    process.stdout.write(JSON.stringify({ disabledBefore, interrupted, need, saidFrom, seen, longer, whole, resumed }));
   } finally {
     await browser.close();
   }

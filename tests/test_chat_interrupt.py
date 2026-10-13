@@ -52,10 +52,9 @@ def apart_by(a, b):
                       default=0.0) for kind in KINDS}
 
 
-def waiting_of(who):
+def waiting_of(who, blend=acting.INTERRUPT_BLEND):
     """The motion of a chat with no lines, as long as the blend and the waiting shown after it."""
-    quiet = acting.perform({**acting.chat_script({**CHAT, "lines": []}, who),
-                            "until": acting.INTERRUPT_BLEND + chat_interrupt.IDLE})
+    quiet = acting.perform({**acting.chat_script({**CHAT, "lines": []}, who), "until": blend + chat_interrupt.IDLE})
     return acting._motion(quiet, "waiting", FPS, "human")
 
 
@@ -170,3 +169,50 @@ def test_what_the_hand_holds_comes_back_over_the_blend():
 def test_an_interrupt_outside_the_chat_is_refused(at):
     with pytest.raises(ValueError):
         interrupted(CHAT, at)
+
+
+def test_only_the_moments_around_the_cut_are_made(whole):
+    """With a lead the motion begins that long before the cut (the studio bakes only what it shows: a second of the
+    acting, the blend, the waiting: the wait for it does not grow with the chat), and is the whole one's from there."""
+    at = 4.5
+    start = chat_interrupt.clip_start(at, 1.0, FPS)
+    assert start == round(at * FPS) - FPS
+    full, clip = interrupted(CHAT, at), interrupted(CHAT, at, lead=1.0)
+    for who in acting.CHAT_SIDES:
+        assert clip[who][0].frames == full[who][0].frames - start == FPS + round((acting.INTERRUPT_BLEND + chat_interrupt.IDLE) * FPS)
+        for f in (0, FPS - 1, FPS, FPS + N // 2, FPS + N, clip[who][0].frames):
+            assert apart(frames_of(clip[who][0], [f])[0], frames_of(full[who][0], [start + f])[0]) < 1e-9, f"{who} frame {f}"
+    # (a cut sooner than the lead: from the chat's start)
+    assert chat_interrupt.clip_start(0.5, 1.0, FPS) == 0 and chat_interrupt.clip_start(0.5, None, FPS) == 0
+    assert interrupted(CHAT, 0.5, lead=1.0)["me"][0].frames == interrupted(CHAT, 0.5)["me"][0].frames
+
+
+@pytest.mark.parametrize("blend", [0.2, 0.6])
+def test_the_blend_can_be_tried_at_another_length(whole, blend):
+    at, n = 4.5, round(blend * FPS)
+    cut = round(at * FPS)
+    for who, (motion, _) in interrupted(CHAT, at, blend=blend).items():
+        assert motion.frames == cut + round((blend + chat_interrupt.IDLE) * FPS)
+        going_on = frames_of(whole[who][0], range(cut, cut + n + 1))
+        waiting = frames_of(waiting_of(who, blend), range(n + 1))
+        blended = frames_of(motion, range(cut, cut + n + 1))
+        for j in range(1, n):
+            assert apart(blended[j], mix(going_on[j], waiting[j], j / n)) < 1e-9, f"{who}: frame {j} of {n}"
+        assert apart(blended[n], waiting[n]) < 1e-9
+
+
+@pytest.mark.parametrize("blend", [0, -0.2, 10.5, float("nan"), "0.4", True])
+def test_a_blend_that_is_no_length_is_refused(blend):
+    with pytest.raises(ValueError):
+        interrupted(CHAT, 4.5, blend=blend)
+
+
+def test_a_chat_already_acted_is_not_acted_again(whole, monkeypatch):
+    """The studio's server keeps the chat it acted last: an interrupt of it makes only the waiting and the mix."""
+    want = interrupted(CHAT, 4.5)
+    monkeypatch.setattr(acting, "chat_motions", lambda *a, **k: pytest.fail("the chat was acted again"))
+    got = interrupted(CHAT, 4.5, acted=whole)
+    for who in acting.CHAT_SIDES:
+        assert got[who][0].frames == want[who][0].frames
+        for f in (0, 100, round(4.5 * FPS) + 5, want[who][0].frames):
+            assert apart(frames_of(got[who][0], [f])[0], frames_of(want[who][0], [f])[0]) < 1e-9
