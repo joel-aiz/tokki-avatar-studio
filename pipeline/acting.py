@@ -520,6 +520,51 @@ def clean_direction(d):
     return out
 
 
+def direction_span(direct, t, line_no, toward=None):
+    """When a direction (clean_direction) laid from t is acted: {"on": s its feeling is on (None: it has none),
+    "stops": [(x, y, s the eyes come to it, s they leave it)], "stop": s it is held to, "end": s the avatar is at rest
+    again, looking ahead}. From the direction, where it starts and its line's number alone (its random order and its
+    stays' lengths are drawn from those), so both avatars of a chat time it the same and a plan made again is the
+    same; `toward`: the gaze x of the other avatar (DIRECT_OTHER), which changes no time.
+
+    The eyes go first, from t; a feeling is on EASE_IN later and held from then. With no hold given: as long as a
+    message of emoji alone holds its face, or as one round of the places takes, whichever is longer."""
+    what = json.dumps({k: v for k, v in direct.items() if k != "open"}, sort_keys=True, ensure_ascii=False)
+    rng = random.Random(int(hashlib.sha1(f"{line_no}:direct:{what}".encode()).hexdigest()[:8], 16))
+    feel, gaze = direct["feel"], direct["gaze"]
+    on = t + EASE_IN if feel else None
+    held_from = on if feel else t
+
+    def round_of(last):  # the places of one round, with how long each is stayed on
+        places = list(gaze["to"])
+        if gaze["order"] == "random":
+            rng.shuffle(places)
+            if last is not None and len(places) > 1 and places[0] == last:
+                places.append(places.pop(0))  # (never the place just left)
+        return [(p, gaze["each"] * (rng.uniform(*DIRECT_VARY) if gaze["natural"] else 1.0)) for p in places]
+
+    first = round_of(None) if gaze else []
+    once, was = 0.0, None
+    for p, stay in first:  # (how long one round takes: a place listed twice in a row is not moved to again)
+        once += (DIRECT_SHIFT if was is None or was != p else 0.0) + stay
+        was = p
+    hold = direct["hold"] if direct["hold"] is not None else max(EMOJI_HOLD if feel else 0.0, t + once - held_from)
+    stop = held_from + hold
+    stops, at, was, todo = [], t, None, first
+    while todo:
+        for p, stay in todo:
+            arrive = at + (DIRECT_SHIFT if was is None or was != p else 0.0)
+            if arrive >= stop - 1e-9:
+                todo = None
+                break
+            x, y = (toward or 0.0, 0.0) if p == DIRECT_OTHER else DIRECT_LOOKS[p] if isinstance(p, str) else p
+            stops.append((x, y, arrive, min(arrive + stay, stop)))
+            at, was = stops[-1][3], p
+        else:
+            todo = round_of(was) if gaze["repeat"] else None
+    return {"on": on, "stops": stops, "stop": stop, "end": stop + (EASE_IN if feel else DIRECT_SHIFT)}
+
+
 def emoji_feeling(text):
     """(face, act, intensity) of the emoji of a text (the one written most, the first of those), or None."""
     found = [ch for ch in text if ch in EMOJI]
