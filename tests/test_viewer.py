@@ -279,6 +279,55 @@ def test_the_chat_api_classifies_and_times_both_avatars(server):
     assert e.value.code == 400
 
 
+def test_the_chat_api_acts_a_direction_between_the_messages(server):
+    """POST api/chat: a message that is a direction ({"who", "direct"}) is acted without words between the others,
+    told with its times and never classified; one that is no direction is refused."""
+    base = server.rsplit("/", 1)[0]
+    direct = {"feel": {"name": "curious", "level": 0.8}, "gaze": {"to": ["up", "other"], "natural": False}}
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face3"], "rate": 10,
+            "messages": [{"who": "other", "text": "안녕! 오늘 뭐 했어?"}, {"who": "me", "direct": direct},
+                         {"who": "me", "text": "시험 봤어."}]}
+
+    def post(messages):
+        req = urllib.request.Request(f"{base}/api/chat", data=json.dumps({**body, "messages": messages}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as res:
+            return json.loads(res.read())
+
+    got = post(body["messages"])
+    said, told, after = got["lines"]
+    assert told["who"] == "me" and told["direct"] == direct and told["text"] == "" and told["label"] is None
+    assert "chars" not in told and not told["blocked"]
+    assert said["t1"] <= told["t0"] < told["t1"] <= after["t0"]
+    assert got["me"]["lottie"]["op"] == got["other"]["lottie"]["op"]
+    plain = post([body["messages"][0], body["messages"][2]])
+    assert got["duration"] > plain["duration"] and [l["label"]["source"] for l in plain["lines"]] == ["rule", "rule"]
+    # a chat of a direction alone
+    alone = post([{"who": "other", "direct": {"gaze": {"to": ["left", "right"]}}}])
+    assert alone["me"]["lottie"] and alone["lines"][0]["t0"] > 0
+    for bad in ({"who": "me", "direct": {"feel": {"name": "nowhere"}}}, {"who": "me", "direct": "wave"},
+                {"who": "me", "direct": {"gaze": {"to": ["up"]}}, "text": "안녕"}, {"who": "them", "direct": direct}):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post([body["messages"][0], bad])
+        assert e.value.code == 400, bad
+    with urllib.request.urlopen(f"{base}/api/chat/options") as res:
+        options = json.loads(res.read())
+    assert options["feelings"]["curious"] == "궁금함" and "neutral" not in options["feelings"]
+    assert options["looks"]["up_left"] == "왼쪽위" and options["looks"]["other"] == "상대" and len(options["looks"]) == 10
+    assert options["gestures"]["wave"] == "손흔들기" and set(options["gestures"]) == set(acting_gestures())
+    assert options["marks"]["question"] and set(options["marks"]) == set(acting_marks())
+
+
+def acting_gestures():
+    import acting
+    return set(acting.GESTURE_TAGS.values())
+
+
+def acting_marks():
+    import acting
+    return set(acting.MARK_CLIPS)
+
+
 def test_the_chat_api_interrupts_the_acting(server):
     """POST api/chat with interruptAt: the chat up to there, the blend into waiting, then waiting; the lines keep
     their times. A time that is no time of the chat is refused."""

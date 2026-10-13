@@ -60,9 +60,13 @@ API (JSON)
                               while the other listens: {"me": {"lottie", "missing"}, "other": {...}, "duration",
                               "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}; messages classified
                               by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules.
+                              A message may be a direction instead of a text ({"who", "direct": {...}}: acted
+                              without words, acting.clean_direction).
                               "interruptAt"?: s the acting is interrupted at (both avatars go over to waiting over
                               "interruptBlend"? s; the animations are the moments around the cut alone:
                               "interrupted": {"at", "blend", "from"} too)
+  GET  /api/chat/options     what a direction of the 채팅 tab is put together from: {"feelings", "looks", "gestures",
+                              "marks"}, each {name: its name in Korean}
   GET  /api/rig/options      what the 리깅 tab offers (rig_pose.options): channels, feelings, marks, effects, gestures
   POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "legs", "leg_limits",
                               "heart", "gesture",
@@ -569,22 +573,46 @@ def clean_selection(selection, name):
 
 
 def clean_chat(body):
-    """({"me": selection, "other": selection}, [(who, text)], rate) of a POST /api/chat body; ValueError if not one."""
+    """({"me": selection, "other": selection}, [(who, text or None, direction or None)], rate) of a POST /api/chat
+    body; ValueError if not one. A message is a text, or a direction ({"who", "direct"}: acted without words)."""
+    import acting
     if not isinstance(body, dict):
         raise ValueError("a JSON object")
     avatars = {who: clean_selection(body.get(who), who) for who in ("me", "other")}
     messages = body.get("messages")
     if not isinstance(messages, list) or not 0 < len(messages) <= MAX_LINES:
         raise ValueError(f"messages: 1 to {MAX_LINES}")
-    clean = []
+    clean, shape = [], 'each message: {"who": "me" | "other", "text": "..."} or {"who", "direct": {...}}'
     for m in messages:
-        if not isinstance(m, dict) or m.get("who") not in ("me", "other") or not isinstance(m.get("text"), str):
-            raise ValueError('each message: {"who": "me" | "other", "text": "..."}')
-        clean.append((m["who"], m["text"][:MAX_TEXT]))
+        if not isinstance(m, dict) or m.get("who") not in ("me", "other"):
+            raise ValueError(shape)
+        if "direct" in m:  # (acting.clean_direction says what a direction may be)
+            if "text" in m:
+                raise ValueError("a message is a text or a direction, not both")
+            acting.clean_direction(m["direct"])
+            clean.append((m["who"], None, m["direct"]))
+            continue
+        if not isinstance(m.get("text"), str):
+            raise ValueError(shape)
+        clean.append((m["who"], m["text"][:MAX_TEXT], None))
     rate = body.get("rate")
     rate = max(CHAT_RATES[0], min(CHAT_RATES[1], float(rate))) if isinstance(rate, (int, float)) \
         and not isinstance(rate, bool) else None
     return avatars, clean, rate
+
+
+LOOK_LABELS = {"front": "정면", "up": "위", "down": "아래", "left": "왼쪽", "right": "오른쪽", "up_left": "왼쪽위",
+               "up_right": "오른쪽위", "down_left": "왼쪽아래", "down_right": "오른쪽아래", "other": "상대"}
+
+
+def chat_options():
+    """GET /api/chat/options: what a direction of the 채팅 tab is put together from (acting.clean_direction), each
+    with its name in Korean: {"feelings", "looks", "gestures", "marks"}."""
+    import acting
+    labels = mark_names()
+    return {"feelings": {k: v for k, v in acting.LABELS.items() if k != "neutral"}, "looks": LOOK_LABELS,
+            "gestures": {g: tag for tag, g in reversed(acting.GESTURE_TAGS.items())},
+            "marks": {m: labels.get(m, m) for m in acting.MARK_CLIPS}}
 
 
 def interrupt_at(body):
@@ -626,11 +654,14 @@ def chat(body):
     key = json.dumps([messages, rate, body.get("atOnce") is True], ensure_ascii=False)
     known = acting_state.get("chat")  # (the chat acted last: its labels and both avatars' motions)
     known = known if known and known["key"] == key else None
-    # (each with the messages before it: the v2 model reads a plain "응." after a confession as it is meant)
+    # (each with the messages before it: the v2 model reads a plain "응." after a confession as it is meant. A
+    # direction is no message: never classified, and no message's context)
+    before = lambda n: [(w, t) for w, t, _ in messages[:n] if t is not None]  # noqa: E731
     labels = known["labels"] if known else [
-        chat_classify.classify_message(text, context=[(w == who, t) for w, t in messages[:n]])
-        for n, (who, text) in enumerate(messages)]
-    lines = [chat_classify.to_line(who, text, label) for (who, text), label in zip(messages, labels)]
+        None if text is None else chat_classify.classify_message(text, context=[(w == who, t) for w, t in before(n)])
+        for n, (who, text, _) in enumerate(messages)]
+    lines = [{"who": who, "direct": direct} if text is None else chat_classify.to_line(who, text, label)
+             for (who, text, direct), label in zip(messages, labels)]
     acted = [n for n, line in enumerate(lines) if not line.get("blocked")]
     script = {"lines": [lines[n] for n in acted], "rate": rate,
               "at_once": body.get("atOnce") is True}  # (each message's text shown whole: a long one acted in short)
@@ -662,8 +693,12 @@ def chat(body):
                 if line["speaker"] == "bot":
                     timed[acted[line["line"]]] = line
     said = []
-    for n, ((who, text), label) in enumerate(zip(messages, labels)):
+    for n, ((who, text, direct), label) in enumerate(zip(messages, labels)):
         line = timed.get(n, {}) if acted else {}
+        if text is None:  # a direction: told with its times (no words to say: no "chars")
+            said.append({"who": who, "direct": direct, "text": "", "blocked": False, "label": None, "ruled": [],
+                         **{k: line[k] for k in ("t0", "t1") if k in line}})
+            continue
         said.append({"who": who, "text": line.get("text", text.strip()), "blocked": bool(lines[n].get("blocked")),
                      "label": label, "ruled": acting.rule_gestures(text),  # (what the word rules would gesture)
                      **{k: line[k] for k in ("t0", "t1", "chars", "acted") if k in line}})
@@ -1119,6 +1154,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(job) if job else self.send_json({"error": "no such job"}, HTTPStatus.NOT_FOUND)
         if path == "/api/sets":
             return self.send_json({"sets": list_sets()})
+        if path == "/api/chat/options":
+            return self.send_json(chat_options())
         if path == "/api/motion-types":
             return self.send_json(motion_types_info())
         if path == "/api/rig/options":
