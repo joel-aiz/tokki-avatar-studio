@@ -56,6 +56,10 @@ START_REST = 0.4        # s of rest face before the first line
 # ...and before the words of a performance that opens by speaking (or a chat: its first line is someone's words),
 # room for the face to come in from rest: it did before the start, the first frame already half a feeling
 END_REST = 0.8           # s after the last line
+# s both avatars take to go over to waiting when a chat's acting is interrupted (the engine: Chat::interrupt, then
+# play_blended over this; the studio's 채팅 「중단」: chat_interrupt.py). Longer: the arms come down slower and the
+# mouth lingers; shorter: a raised arm drops
+INTERRUPT_BLEND = 0.4
 
 # emotions are the expressions of expressions.py: the faces of the emotion motions, extended where they lack
 LABELS = {name: e.label for name, e in EXPRESSIONS.items()}
