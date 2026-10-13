@@ -318,6 +318,32 @@ def test_the_chat_api_acts_a_direction_between_the_messages(server):
     assert options["marks"]["question"] and set(options["marks"]) == set(acting_marks())
 
 
+def test_the_chat_room_puts_a_direction_in(server):
+    """채팅 「연기 지시」: a feeling and where to look put together on the page go in as a row of the chat (not a
+    bubble), are acted without words, and a message after it is said once it is over."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_direct.js"), server, json.dumps(SELECTIONS["face2"])],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["errors"] == []
+    assert shown["empty"] == 0, "a direction of nothing was put in"
+    alone = shown["alone"]
+    assert not alone["need"], alone["need"]
+    assert alone["sent"] == {"who": "me", "direct": {"feel": {"name": "curious", "level": 0.8},
+                                                      "gaze": {"to": ["up", [0.4, -0.2], "other"], "order": "listed",
+                                                               "natural": True, "repeat": False}}}
+    (cls, text, has_time), = alone["rows"]
+    assert "direct" in cls.split() and "me" in cls.split() and has_time
+    assert "연기 지시" in text and "궁금함" in text and "위" in text and "상대" in text
+    assert alone["gaze"] == "", "the places stay typed in after the direction went in"
+    assert alone["chat"]["said"] == [0] and alone["chat"]["lengths"] == [0]  # (a chat of no message plays)
+    assert shown["unknown"]["rows"] == 1 and "뒤" in shown["unknown"]["toast"]
+    played = shown["played"]
+    direction, message = played["starts"]
+    assert direction < message and direction - 0.25 <= played["t"] < message
+    assert len(played["now"]) == 1 and "direct" in played["now"][0].split() and played["nowHidden"]
+    assert all(n > 0 for n in played["players"])
+
+
 def acting_gestures():
     import acting
     return set(acting.GESTURE_TAGS.values())

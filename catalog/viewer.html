@@ -242,6 +242,11 @@
   .chat-send { display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); }
   .chat-send input { flex: 1; min-width: 0; }
   .chat-send .chat-who { flex: none; flex-wrap: nowrap; padding-bottom: 0; }
+  .chat-direct { flex-wrap: wrap; row-gap: 6px; }
+  .chat-direct input[type="text"] { flex: 1 1 220px; }
+  .chat-direct input[type="number"] { flex: none; width: 92px; }
+  .chat-direct input[type="checkbox"] { flex: none; }
+  .chat-log li.direct .bubble { background: none; border: 1px dashed var(--line); color: var(--muted); font-size: 12px; }
   .beats { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .beats li { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; padding: 6px 10px; border-radius: 8px; background: var(--panel);
               border: 1px solid var(--line); cursor: pointer; font-size: 13.5px; }
@@ -634,6 +639,21 @@
             </span>
             <input type="text" id="chat-input" maxlength="400" placeholder="상대(사람 또는 봇)의 메시지" aria-label="메시지">
             <button type="submit" class="primary">보내기</button>
+          </form>
+          <form class="chat-send chat-direct" id="chat-direct-form" title="글 없이 연기를 시킵니다: 위에서 고른 쪽(상대 / 나)의 아바타가 감정을 잠깐 짓고, 적은 곳을 차례로 봅니다">
+            <span class="acting-label">연기 지시</span>
+            <select id="chat-direct-feel" aria-label="감정"><option value="">감정 없음</option></select>
+            <select id="chat-direct-level" aria-label="세기">
+              <option value="0.4">약하게</option><option value="0.6" selected>보통</option><option value="0.8">강하게</option><option value="1">아주 강하게</option></select>
+            <select id="chat-direct-gesture" aria-label="몸짓"><option value="">몸짓: 감정대로</option><option value="none">몸짓 없음</option></select>
+            <select id="chat-direct-mark" aria-label="기호"><option value="">기호: 감정대로</option><option value="none">기호 없음</option></select>
+            <input type="text" id="chat-direct-gaze" placeholder="시선: 위, 왼쪽위, 상대 (쉼표로. 좌표는 0.4 -0.2)" aria-label="시선 목록">
+            <select id="chat-direct-order" aria-label="순서"><option value="listed">적은 순서</option><option value="random">무작위</option></select>
+            <label class="acting-label"><input type="checkbox" id="chat-direct-natural" checked> 자연스럽게</label>
+            <label class="acting-label"><input type="checkbox" id="chat-direct-repeat"> 되풀이</label>
+            <input type="number" id="chat-direct-each" min="0.3" max="60" step="0.1" placeholder="한 곳(초)" aria-label="한 곳에 머무는 시간(초)">
+            <input type="number" id="chat-direct-hold" min="0.3" max="600" step="0.1" placeholder="유지(초)" aria-label="유지하는 시간(초)">
+            <button type="submit">지시 넣기</button>
           </form>
         </div></div>
       </div>
@@ -3421,6 +3441,7 @@
   };
   function renderChat() {
     $("chat-offline").hidden = SERVER;
+    loadChatOptions();
     renderModels();
     $("current").innerHTML = `채팅 · <b>${esc(avatarLabel())}</b>`;
     renderChatOthers();
@@ -3499,10 +3520,16 @@
   }
   function renderChatLog() {
     const lines = chatMessages.map((m, i) => chatLines[i] || m);
-    $("chat-log").innerHTML = lines.map((l, i) => `<li class="${l.who}${l.blocked ? " blocked" : ""}${l.chars ? "" : " done"}" data-i="${i}"` +
-      `${l.t0 !== undefined && !l.blocked ? ` data-t="${l.t0}" title="이 대사부터 재생"` : ""}>` +
-      `<div class="bubble">${l.blocked ? "가려진 메시지" : `<span class="said"></span><span class="rest">${esc(l.text)}</span>`}</div>` +
-      chatLabel(l).map((row) => `<span class="label">${esc(row)}</span>`).join("") + `</li>`).join("");
+    $("chat-log").innerHTML = lines.map((l, i) => {
+      if (l.direct) {  // a direction: a row, not a bubble of words
+        return `<li class="${l.who} direct" data-i="${i}"${l.t0 !== undefined ? ` data-t="${l.t0}" title="이 지시부터 재생"` : ""}>` +
+          `<div class="bubble">${esc(chatDirectLabel(l.direct))}</div></li>`;
+      }
+      return `<li class="${l.who}${l.blocked ? " blocked" : ""}${l.chars ? "" : " done"}" data-i="${i}"` +
+        `${l.t0 !== undefined && !l.blocked ? ` data-t="${l.t0}" title="이 대사부터 재생"` : ""}>` +
+        `<div class="bubble">${l.blocked ? "가려진 메시지" : `<span class="said"></span><span class="rest">${esc(l.text)}</span>`}</div>` +
+        chatLabel(l).map((row) => `<span class="label">${esc(row)}</span>`).join("") + `</li>`;
+    }).join("");
     $("chat-log").scrollTop = $("chat-log").scrollHeight;
   }
   function showChatNow(l, n) {  // who says it and what of it is said (how it is acted: under its bubble)
@@ -3522,6 +3549,7 @@
     $("chat-log").querySelectorAll("li").forEach((li) => {
       const i = Number(li.dataset.i), l = chatLines[i];
       li.classList.toggle("now", i === now);
+      if (l && l.direct) { said.push(0); return; }  // (a direction: no words to color)
       if (!l || l.blocked || !l.chars) return;
       let n = 0;
       for (const [k, at] of l.chars) { if (at <= t) n = k; else break; }
@@ -3533,8 +3561,8 @@
       said.push(n);
       if (i === now) showChatNow(l, n);
     });
-    if (now < 0) $("chat-now").hidden = true;
-    window.studioChat = { t, said, lengths: chatLines.map((l) => l.text.length) };  // tests/viewer_chat.js
+    if (now < 0 || (chatLines[now] && chatLines[now].direct)) $("chat-now").hidden = true;  // (nothing is being said)
+    window.studioChat = { t, said, lengths: chatLines.map((l) => (l.direct ? 0 : l.text.length)) };  // tests/viewer_chat.js
     window.studioChatCut = !!(chatRes && chatRes.interrupted);  // tests/viewer_chat_interrupt.js
   }
   function playChat(from) {  // both avatars on one clock, from `from` s
@@ -3672,7 +3700,7 @@
       const line = res.lines[fromLine];
       const at = line && line.t0 !== undefined ? Math.max(0, line.t0 - 0.2) : 0;
       playChat(was !== null && was < at ? was : at);
-      const model = res.lines.find((l) => l.label.source === "model");
+      const model = res.lines.find((l) => l.label && l.label.source === "model");
       const source = !model ? "분류: 단어 규칙 (CHAT_LLM_URL 없음)"
         : model.label.format === "v2" ? "분류: 온디바이스 모델 · 액팅 형식(v2)" : "분류: 온디바이스 모델 · 기존 형식(v1)";
       $("chat-source").textContent = source;
@@ -3735,6 +3763,82 @@
     input.value = "";
     chatMessages = [...chatMessages, { who: chatWho, text }];
     setChatWho(chatWho === "me" ? "other" : "me");
+    renderChatLog();
+    actChat(chatMessages.length - 1);
+  };
+  // 연기 지시: a direction put together here goes in as a row of the chat, acted without words (pipeline/acting.py:
+  // clean_direction says what it may be; the server refuses what is not one)
+  let chatOptions = null;  // api/chat/options: {feelings, looks, gestures, marks}, each {name: Korean}
+  async function loadChatOptions() {
+    if (chatOptions || !SERVER) return;
+    let got;
+    try { got = await fetchJson("api/chat/options"); } catch { return; }
+    if (chatOptions) return;  // (asked twice while the first was under way)
+    chatOptions = got;
+    const fill = (id, names) => Object.entries(names).forEach(([name, label]) => {
+      const o = document.createElement("option");
+      o.value = name; o.textContent = label;
+      $(id).appendChild(o);
+    });
+    fill("chat-direct-feel", chatOptions.feelings);
+    fill("chat-direct-gesture", chatOptions.gestures);
+    fill("chat-direct-mark", chatOptions.marks);
+  }
+  // "위, 0.4 -0.2, 상대" -> ["up", [0.4, -0.2], "other"]; a place it does not know: {unknown: that place}
+  function chatDirectPlaces(text) {
+    const byLabel = Object.fromEntries(Object.entries(chatOptions.looks).map(([name, label]) => [label, name]));
+    const out = [];
+    for (const piece of text.split(",").map((s) => s.trim()).filter(Boolean)) {
+      const xy = piece.split(/\s+/).map(Number);
+      if (byLabel[piece]) out.push(byLabel[piece]);
+      else if (chatOptions.looks[piece]) out.push(piece);
+      else if (xy.length === 2 && xy.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)) out.push(xy);
+      else return { unknown: piece };
+    }
+    return out;
+  }
+  function chatDirectLabel(d) {  // a direction in a row of the log
+    const o = chatOptions || { feelings: {}, looks: {}, gestures: {}, marks: {} }, rows = [];
+    if (d.feel) {
+      rows.push(`${o.feelings[d.feel.name] || d.feel.name} ${d.feel.level}`);
+      const p = d.parts || {};
+      if (p.gesture) rows.push(p.gesture === "none" ? "몸짓 없음" : `몸짓 ${o.gestures[p.gesture] || p.gesture}`);
+      if (p.mark) rows.push(p.mark === "none" ? "기호 없음" : `기호 ${o.marks[p.mark] || p.mark}`);
+    }
+    if (d.gaze) {
+      const places = d.gaze.to.map((p) => (Array.isArray(p) ? `(${p[0]}, ${p[1]})` : o.looks[p] || p));
+      rows.push(`시선 ${places.join(" → ")}` + (d.gaze.order === "random" ? " · 무작위" : "") +
+                (d.gaze.natural ? " · 자연스럽게" : " · 그대로") + (d.gaze.repeat ? " · 되풀이" : "") +
+                (d.gaze.each ? ` · 한 곳 ${d.gaze.each}초` : ""));
+    }
+    if (d.hold) rows.push(`유지 ${d.hold}초`);
+    return "연기 지시 · " + rows.join(" · ");
+  }
+  $("chat-direct-form").onsubmit = (e) => {
+    e.preventDefault();
+    if (!SERVER || !chatOptions) return;
+    const direct = {}, feel = $("chat-direct-feel").value, gaze = $("chat-direct-gaze").value.trim();
+    if (feel) {
+      direct.feel = { name: feel, level: Number($("chat-direct-level").value) };
+      const parts = {};
+      if ($("chat-direct-gesture").value) parts.gesture = $("chat-direct-gesture").value;
+      if ($("chat-direct-mark").value) parts.mark = $("chat-direct-mark").value;
+      if (Object.keys(parts).length) direct.parts = parts;
+    }
+    if (gaze) {
+      const to = chatDirectPlaces(gaze);
+      if (to.unknown) { toast(`모르는 곳입니다: ${to.unknown} (정면, 위, 아래, 왼쪽, 오른쪽, 왼쪽위…, 상대, 또는 좌표 0.4 -0.2)`); return; }
+      direct.gaze = { to, order: $("chat-direct-order").value, natural: $("chat-direct-natural").checked,
+                      repeat: $("chat-direct-repeat").checked };
+      if ($("chat-direct-each").value) direct.gaze.each = Number($("chat-direct-each").value);
+    }
+    if (!direct.feel && !direct.gaze) { toast("감정을 고르거나 시선을 적으세요"); return; }
+    if ($("chat-direct-hold").value) direct.hold = Number($("chat-direct-hold").value);
+    if (chatMessages.length >= 40) { toast("메시지는 40개까지입니다: 비우기로 새로 시작하세요"); return; }
+    $("chat-direct-gaze").value = "";
+    const message = { who: chatWho, direct };
+    window.studioChatSent = message;  // tests/viewer_chat_direct.js
+    chatMessages = [...chatMessages, message];
     renderChatLog();
     actChat(chatMessages.length - 1);
   };
