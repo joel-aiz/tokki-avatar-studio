@@ -247,6 +247,7 @@
   .chat-direct input[type="number"] { flex: none; width: 92px; }
   .chat-direct input[type="checkbox"] { flex: none; }
   .chat-log li.direct .bubble { background: none; border: 1px dashed var(--line); color: var(--muted); font-size: 12px; }
+  .chat-log li.wait { align-self: center; align-items: center; }
   .beats { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .beats li { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; padding: 6px 10px; border-radius: 8px; background: var(--panel);
               border: 1px solid var(--line); cursor: pointer; font-size: 13.5px; }
@@ -662,6 +663,8 @@
             <select id="chat-direct-gesture" aria-label="몸짓"><option value="">몸짓: 표정대로</option><option value="none">몸짓 없음</option></select>
             <select id="chat-direct-mark" aria-label="기호"><option value="">기호: 표정대로</option><option value="none">기호 없음</option></select>
             <button type="submit">지시 넣기</button>
+            <input type="number" id="chat-wait-len" value="10" min="0.5" max="120" step="0.5" aria-label="대기하는 시간(초)">
+            <button type="button" id="btn-chat-wait" title="메시지가 없는 시간을 넣습니다. 그 동안 두 아바타가 각자 대기 프리셋을 골라 가끔 실행하고, 깜빡임이 조금 잦아집니다">대기 넣기</button>
           </form>
         </div></div>
       </div>
@@ -3528,7 +3531,14 @@
   }
   function renderChatLog() {
     const lines = chatMessages.map((m, i) => chatLines[i] || m);
+    const presetLabel = (id) => ((chatOptions && chatOptions.presets || []).find((p) => p.id === id) || {}).label || id;
     $("chat-log").innerHTML = lines.map((l, i) => {
+      if (l.wait !== undefined && !l.direct) {  // a wait: no message for a while, each avatar doing what it picks itself
+        const did = Object.entries(l.idle || {}).map(([who, picks]) => `<span class="label">${who === "me" ? "나" : "상대"} · ` +
+          `${esc(picks.map(([at, id]) => `${(at - l.t0).toFixed(1)}초 ${presetLabel(id)}`).join(" · ") || "한 것 없음")}</span>`).join("");
+        return `<li class="wait direct" data-i="${i}"${l.t0 !== undefined ? ` data-t="${l.t0}" title="이 대기부터 재생"` : ""}>` +
+          `<div class="bubble">대기 ${l.wait}초 · 두 아바타가 각자 대기 동작을 고릅니다</div>${did}</li>`;
+      }
       if (l.direct) {  // a direction: a row, not a bubble of words
         return `<li class="${l.who} direct" data-i="${i}"${l.t0 !== undefined ? ` data-t="${l.t0}" title="이 지시부터 재생"` : ""}>` +
           `<div class="bubble">${esc(chatDirectLabel(l.direct))}</div></li>`;
@@ -3557,7 +3567,7 @@
     $("chat-log").querySelectorAll("li").forEach((li) => {
       const i = Number(li.dataset.i), l = chatLines[i];
       li.classList.toggle("now", i === now);
-      if (l && l.direct) { said.push(0); return; }  // (a direction: no words to color)
+      if (l && (l.direct || l.wait !== undefined)) { said.push(0); return; }  // (a direction, a wait: no words to color)
       if (!l || l.blocked || !l.chars) return;
       let n = 0;
       for (const [k, at] of l.chars) { if (at <= t) n = k; else break; }
@@ -3569,8 +3579,9 @@
       said.push(n);
       if (i === now) showChatNow(l, n);
     });
-    if (now < 0 || (chatLines[now] && chatLines[now].direct)) $("chat-now").hidden = true;  // (nothing is being said)
-    window.studioChat = { t, said, lengths: chatLines.map((l) => (l.direct ? 0 : l.text.length)) };  // tests/viewer_chat.js
+    const silent = (l) => !!l && (!!l.direct || l.wait !== undefined);
+    if (now < 0 || silent(chatLines[now])) $("chat-now").hidden = true;  // (nothing is being said)
+    window.studioChat = { t, said, lengths: chatLines.map((l) => (silent(l) ? 0 : l.text.length)) };  // tests/viewer_chat.js
     window.studioChatCut = !!(chatRes && chatRes.interrupted);  // tests/viewer_chat_interrupt.js
   }
   function playChat(from) {  // both avatars on one clock, from `from` s
@@ -3609,8 +3620,59 @@
         if (phase !== was) chatStatus(`${cut.at.toFixed(1)}초에서 중단 · 섞는 시간 ${cut.blend}초 · 지금: ${phase}`);
       }
       if (cut || t < end) raf = requestAnimationFrame(tick);
+      else waitAfterChat();  // (played through: the avatars wait, they do not stop on the last frame)
     };
+    window.studioChatIdle = null;  // tests/viewer_chat_idle.js
     chatPlay = { now, stop: () => cancelAnimationFrame(raf) };
+    tick();
+  }
+  // Once a chat has played through, both avatars wait: an animation of them waiting (a chat of a wait alone: each does
+  // idle presets by itself, breathes and blinks), played again and again till something else is played. The chat's
+  // last frame, the waiting's first and its last are all the rest pose: nothing is seen where they join. (Stopped
+  // on the last frame an avatar seemed to breathe once and freeze; an app's engine plans on while it waits.)
+  const CHAT_IDLE = 30;  // s of waiting made
+  let chatIdle = null;   // {key, res}: the waiting of these two avatars, kept
+  async function waitAfterChat() {
+    const play = chatPlay, body = chatBody();
+    const key = JSON.stringify([body.me, body.other, body.gains || null]);
+    try {
+      if (!chatIdle || chatIdle.key !== key) {
+        const res = await fetchJson("api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...body, messages: [{ wait: CHAT_IDLE }] }) });
+        if (!res.me || !res.me.lottie || !res.other.lottie) return;
+        chatIdle = { key, res };
+      }
+    } catch { return; }  // (the chat stays on its last frame)
+    if (chatPlay !== play || mode !== "chat") return;  // (something else was played meanwhile)
+    const res = chatIdle.res, anims = [];
+    for (const who of ["me", "other"]) {
+      const frame = $(`chat-frame-${who}`);
+      const bg = frame.style.background;
+      destroyAvatar(frame);
+      frame.style.background = bg;
+      const holder = document.createElement("div");
+      holder.className = "layer";
+      frame.appendChild(holder);
+      const a = lottie.loadAnimation({ container: holder, renderer: "svg", loop: false, autoplay: false,
+                                       animationData: res[who].lottie });
+      frame._anims = [a];
+      anims.push(a);
+    }
+    const fps = res.me.lottie.fr, length = res.duration, chatEnd = chatRes ? chatRes.duration : 0;
+    let start = performance.now(), raf = 0;
+    const tick = () => {
+      let t = (performance.now() - start) / 1000;
+      if (t >= length) { start = performance.now(); t = 0; }  // again
+      anims.forEach((a) => a.goToAndStop(Math.min(a.totalFrames - 1, t * fps), true));
+      window.studioChatIdle = { t, duration: length };
+      raf = requestAnimationFrame(tick);
+    };
+    window.studioChatIdleSeek = (t) => { start = performance.now() - t * 1000; };  // tests/viewer_chat_idle.js
+    // (the chat's clock stays at its end: a message sent now is played from itself)
+    chatPlay = { now: () => chatEnd, stop: () => { cancelAnimationFrame(raf); window.studioChatIdle = null; } };
+    chatStatus(`${chatEnd.toFixed(1)}초 · 끝까지 재생함 · 지금: 대기 (두 아바타가 기다리는 ${CHAT_IDLE}초를 되풀이해 보여 줍니다)`);
+    $("chat-now").hidden = true;  // (nothing is being said)
+    $("chat-log").querySelectorAll("li.now").forEach((li) => li.classList.remove("now"));
     tick();
   }
   function chatStatus(text) { $("chat-progress").hidden = !text; $("chat-msg").textContent = text || ""; }
@@ -3841,6 +3903,16 @@
     $("chat-direct-gesture").value = parts.gesture || "";
     $("chat-direct-mark").value = parts.mark || "";
   }
+  // 대기 넣기: no message for a while; each avatar does idle presets by itself (pipeline/acting.py: idle_picks)
+  $("btn-chat-wait").onclick = () => {
+    if (!SERVER) return;
+    const seconds = Number($("chat-wait-len").value);
+    if (!(seconds >= 0.5 && seconds <= 120)) { toast("대기는 0.5초에서 120초까지입니다"); return; }
+    if (chatMessages.length >= 40) { toast("메시지는 40개까지입니다: 비우기로 새로 시작하세요"); return; }
+    chatMessages = [...chatMessages, { wait: seconds }];
+    renderChatLog();
+    actChat(chatMessages.length - 1);
+  };
   $("chat-direct-preset").onchange = () => {
     const preset = chatOptions && (chatOptions.presets || []).find((p) => p.id === $("chat-direct-preset").value);
     if (preset) chatDirectFill(preset.direct);

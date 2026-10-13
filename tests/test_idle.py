@@ -85,8 +85,8 @@ def test_both_avatars_wait_each_in_its_own_way():
 
 
 def test_an_avatar_blinks_more_often_and_quicker_while_it_waits():
-    """It stood too still: one blink every 2.5 to 5 s. While it waits: every IDLE_BLINK_EVERY s, each a little
-    shorter; while it acts, as before."""
+    """It stood too still: one blink every 2.5 to 5 s. While it waits: every IDLE_BLINK_EVERY s, each IDLE_BLINK_LEN
+    of the usual length (1: a shorter blink was tried and flickered); while it acts, as before."""
     perf = acted([HELLO, {"wait": 90}])
     line = waited(perf)
     inside = [b for b in blinks(perf) if line["t0"] + 2 <= b <= line["t1"] - 2]
@@ -121,6 +121,24 @@ def test_a_wait_changes_no_mood():
     who_of = lambda line: line.get("who")  # noqa: E731
     plain, moody = acting.with_moods(lines, who_of), acting.with_moods(with_wait, who_of)
     assert (moody[2]["mood"], moody[2]["moods"], moody[2]["asked"]) == (plain[1]["mood"], plain[1]["moods"], plain[1]["asked"])
+
+
+def test_a_chat_ends_and_the_waiting_begins_and_ends_on_the_same_pose():
+    """The studio plays, once a chat has played through, both avatars waiting, again and again (catalog/viewer.html:
+    waitAfterChat). Nothing is seen where they join: the chat's last frame, the waiting's first and its last are the
+    rest pose (a bone within 0.2 px or degrees, a shape within 0.02)."""
+    from chat_interrupt import frames_of
+    from test_chat_interrupt import apart_by
+    chat = acting.chat_motions({"lines": [HELLO, BYE], "rate": None, "at_once": False})
+    idle = acting.chat_motions({"lines": [{"wait": 30}], "rate": None, "at_once": False})
+    for who in ("me", "other"):
+        end = frames_of(chat[who][0], [chat[who][0].frames])[0]
+        first, last = frames_of(idle[who][0], [0, idle[who][0].frames])
+        for what, a, b in (("the chat's end and the waiting's start", end, first), ("the waiting's end and its start", last, first)):
+            far = apart_by(a, b)
+            # (not the opacities: the lids are "on" from the first blink, drawn open, which is the picture of them
+            # off. tests/test_viewer.py draws the three frames and compares the pictures)
+            assert far["bone"] < 0.2 and far["shape"] < 0.02 and far["tint"] < 0.02, f"{who}: {what}: {far}"
 
 
 def test_a_chat_that_only_waits_is_acted():

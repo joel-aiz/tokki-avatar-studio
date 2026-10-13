@@ -62,6 +62,8 @@ API (JSON)
                               by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules.
                               A message may be a direction instead of a text ({"who", "direct": {...}}: acted
                               without words, acting.clean_direction).
+                              Or a wait ({"wait": s}: no message for that long; both avatars do idle presets by
+                              themselves, told as "idle": {who: [[s, preset]]}).
                               "gains"?: {"gaze", "head", "follow"}: the eyes and the head going farther, to compare
                               (acting.clean_gains; none: the acting as it is), told back as "gains".
                               "interruptAt"?: s the acting is interrupted at (both avatars go over to waiting over
@@ -577,7 +579,8 @@ def clean_selection(selection, name):
 
 def clean_chat(body):
     """({"me": selection, "other": selection}, [(who, text or None, direction or None)], rate) of a POST /api/chat
-    body; ValueError if not one. A message is a text, or a direction ({"who", "direct"}: acted without words)."""
+    body; ValueError if not one. A message is a text, a direction ({"who", "direct"}: acted without words), or a
+    wait ({"wait": s}: no message for that long; told as (None, None, {"wait": s}))."""
     import acting
     if not isinstance(body, dict):
         raise ValueError("a JSON object")
@@ -587,6 +590,11 @@ def clean_chat(body):
         raise ValueError(f"messages: 1 to {MAX_LINES}")
     clean, shape = [], 'each message: {"who": "me" | "other", "text": "..."} or {"who", "direct": {...}}'
     for m in messages:
+        if isinstance(m, dict) and "wait" in m:  # no message for a while: both avatars wait (acting.clean_wait)
+            if set(m) != {"wait"}:
+                raise ValueError('a wait is {"wait": seconds} alone')
+            clean.append((None, None, {"wait": acting.clean_wait(m["wait"])}))
+            continue
         if not isinstance(m, dict) or m.get("who") not in ("me", "other"):
             raise ValueError(shape)
         if "direct" in m:  # (acting.clean_direction says what a direction may be)
@@ -672,15 +680,15 @@ def chat(body):
     labels = known["labels"] if known else [
         None if text is None else chat_classify.classify_message(text, context=[(w == who, t) for w, t in before(n)])
         for n, (who, text, _) in enumerate(messages)]
-    lines = [{"who": who, "direct": direct} if text is None else chat_classify.to_line(who, text, label)
-             for (who, text, direct), label in zip(messages, labels)]
+    lines = [dict(direct) if who is None else {"who": who, "direct": direct} if text is None else
+             chat_classify.to_line(who, text, label) for (who, text, direct), label in zip(messages, labels)]
     acted = [n for n, line in enumerate(lines) if not line.get("blocked")]
     script = {"lines": [lines[n] for n in acted], "rate": rate,
               "at_once": body.get("atOnce") is True,  # (each message's text shown whole: a long one acted in short)
               **({"gains": gains} if gains else {})}
     catalog = Catalog()
     ensure_items(catalog, list(avatars.values()), "채팅 아바타 준비")
-    out, timed = {}, {}
+    out, timed, idled = {}, {}, {}
     with acting_lock:
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
@@ -691,7 +699,9 @@ def chat(body):
         else:
             whole = known["motions"] if known and known["mtypes"] == mtypes else \
                 acting.chat_motions(script, motion_types=mtypes)
-            acting_state["chat"] = {"key": key, "labels": labels, "mtypes": mtypes, "motions": whole}
+            if any(text is not None for _, text, _ in messages):  # (not a chat of no words: the waiting the page
+                # shows once a chat has played through must not take the place of that chat, which may be interrupted)
+                acting_state["chat"] = {"key": key, "labels": labels, "mtypes": mtypes, "motions": whole}
             motions = whole
             if at is not None:  # (ValueError: a time outside the chat, a blend that is no length)
                 motions = chat_interrupt.interrupted(script, at, motion_types=mtypes, blend=blend,
@@ -705,9 +715,15 @@ def chat(body):
             for line in perf.lines:  # each line as its speaker acted it (the times are the same on both sides)
                 if line["speaker"] == "bot":
                     timed[acted[line["line"]]] = line
+                if line.get("wait"):  # (what this avatar did by itself while it waited)
+                    idled.setdefault(acted[line["line"]], {})[who] = line["idle"]
     said = []
     for n, ((who, text, direct), label) in enumerate(zip(messages, labels)):
         line = timed.get(n, {}) if acted else {}
+        if who is None:  # a wait: its times, and what each avatar did by itself ({who: [[s, idle preset]]})
+            said.append({"who": None, "wait": direct["wait"], "text": "", "blocked": False, "label": None, "ruled": [],
+                         "idle": idled.get(n, {}), **{k: line[k] for k in ("t0", "t1") if k in line}})
+            continue
         if text is None:  # a direction: told with its times (no words to say: no "chars")
             said.append({"who": who, "direct": direct, "text": "", "blocked": False, "label": None, "ruled": [],
                          **{k: line[k] for k in ("t0", "t1") if k in line}})

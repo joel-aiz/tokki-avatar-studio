@@ -548,7 +548,10 @@ IDLE_GAP = (2.0, 5.0)          # s between the end of one and the start of the n
 IDLE_RECENT = 5                # not one of its last so many again
 IDLE_END = 0.6                 # s before the waiting is over by which what it does is over
 IDLE_BLINK_EVERY = (1.8, 3.6)  # s between blinks while it waits (the neutral's: 2.5 to 5)
-IDLE_BLINK_LEN = 0.85          # x a blink's length while it waits
+# x a blink's length while it waits. 1: as long as any blink. Shorter (0.85) was tried, for a quicker blink: at 30
+# frames a second the lids were then shut for less than a frame and went from half to shut in one, and the drawn
+# checks found a pop or a jump at one blink in three (the blink's keys are "shut a frame or more" as they are)
+IDLE_BLINK_LEN = 1.0
 
 
 def clean_wait(seconds):

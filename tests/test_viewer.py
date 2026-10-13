@@ -324,6 +324,54 @@ def test_the_chat_api_acts_a_direction_between_the_messages(server):
     assert nod["lines"][1]["direct"] == {"head": ["tilt", "nod"]} and nod["lines"][1]["t1"] > nod["lines"][1]["t0"]
 
 
+def test_the_chat_room_waits_once_the_chat_has_played(server):
+    """채팅: a chat that has played through does not stop on its last frame (no breath, no blink: an avatar seemed to
+    breathe once and freeze): both avatars wait, an animation of them waiting played again and again, till the next
+    message, which is acted from itself."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_idle.js"), server, json.dumps(SELECTIONS["face2"])],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["errors"] == [] and shown["playing"] is None
+    idle = shown["idle"]
+    assert 25 <= idle["duration"] <= 40 and "대기" in idle["msg"]
+    assert all(b > a for a, b in zip(idle["seen"], idle["seen"][1:])) and idle["seen"][-1] - idle["seen"][0] > 1.5
+    assert all(n > 0 for n in idle["players"]) and idle["interruptDisabled"] and idle["nowHidden"]
+    assert idle["chat"]["said"] == idle["chat"]["lengths"]  # (the chat's messages stay said)
+    assert shown["again"] < 2.0, "the waiting stopped at its end"
+    after = shown["after"]
+    assert after["idle"] is None and after["t0"] - 0.25 <= after["t"]
+
+
+def test_the_chat_api_has_both_avatars_wait(server):
+    """POST api/chat: a message that is a wait ({"wait": s}) is no message for that long: both avatars do idle
+    presets by themselves, told with the wait's times; what is no wait is refused."""
+    import acting
+    base = server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face3"], "rate": 10,
+            "messages": [{"who": "other", "text": "안녕!"}, {"wait": 12}, {"who": "me", "text": "응, 안녕."}]}
+
+    def post(messages):
+        req = urllib.request.Request(f"{base}/api/chat", data=json.dumps({**body, "messages": messages}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as res:
+            return json.loads(res.read())
+
+    got = post(body["messages"])
+    said, wait, after = got["lines"]
+    assert wait["wait"] == 12.0 and wait["who"] is None and wait["label"] is None and "chars" not in wait
+    assert wait["t1"] - wait["t0"] == pytest.approx(12.0) and said["t1"] <= wait["t0"] and wait["t1"] <= after["t0"]
+    idle = {p["id"] for p in acting.DIRECT_PRESETS if p["group"] == "idle"}
+    assert set(wait["idle"]) == {"me", "other"} and wait["idle"]["me"] != wait["idle"]["other"]
+    assert all(wait["t0"] < at < wait["t1"] and name in idle for picks in wait["idle"].values() for at, name in picks)
+    assert got["me"]["lottie"]["op"] == got["other"]["lottie"]["op"]
+    alone = post([{"wait": 6}])  # (a chat that only waits)
+    assert alone["me"]["lottie"] and alone["lines"][0]["t1"] - alone["lines"][0]["t0"] == pytest.approx(6.0)
+    for bad in ({"wait": 0}, {"wait": "long"}, {"wait": 500}, {"wait": 5, "who": "me"}, {"wait": 5, "text": "안녕"}):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post([body["messages"][0], bad])
+        assert e.value.code == 400, bad
+
+
 def test_the_chat_api_tries_larger_looks_and_head_moves(server):
     """POST api/chat with "gains": the same chat acted with the eyes and the head going farther, to compare; told back
     as it was read, none by default, what is no gain refused."""
@@ -390,6 +438,14 @@ def test_the_chat_room_puts_a_direction_in(server):
     # the head's moves larger, then the head following the eyes farther: the same chat made again each time
     assert shown["before"] is None
     assert shown["gains"] == {"now": {"head": 1.5, "follow": [0.6, 0.8]}, "rows": 3}
+    # 대기 넣기: a row of the wait, with what each avatar did by itself, played from it
+    waited = shown["waited"]
+    assert not waited["need"], waited["need"]
+    assert "wait" in waited["cls"].split() and waited["text"].startswith("대기 12초")
+    assert len(waited["did"]) == 2 and waited["did"][0].startswith(("나 · ", "상대 · ")) and "초 " in waited["did"][0]
+    assert waited["did"][0].split(" · ", 1)[1] != waited["did"][1].split(" · ", 1)[1]  # (each its own)
+    assert waited["t0"] - 0.25 <= waited["t"] < waited["t0"] + 12 and waited["nowHidden"]
+    assert waited["said"] == waited["lengths"] == 4
 
 
 def acting_gestures():
@@ -496,6 +552,58 @@ def test_a_direction_is_drawn_without_a_pop_or_a_jump(store, catalog, head_box, 
     frames = list(range(max(0, round(told["t0"] * fps) - 10), min(lottie["op"], round(until * fps))))
     found = checks.frame_issues(checks.render(lottie, frames), fps)
     assert not found, [{k: v for k, v in i.items() if k != "picture"} | {"frame": frames[i["frame"]]} for i in found]
+
+
+@pytest.mark.parametrize("who", ["me", "other"])
+def test_a_wait_is_drawn_without_a_pop_or_a_jump(store, catalog, head_box, who):  # noqa: F811
+    """Both avatars waiting, each doing idle presets by itself and blinking more often, as drawn (pipeline/checks.py):
+    from a message, through 14 s of waiting, into the next message."""
+    import acting
+    import checks
+    chat = {"lines": [{"who": "other", "text": "안녕!"}, {"wait": 14}, {"who": "me", "text": "응, 안녕."}],
+            "rate": None, "at_once": False}
+    motion, perf = acting.chat_motions(chat)[who]
+    wait = next(l for l in perf.lines if l.get("wait"))
+    assert len(wait["idle"]) >= 2
+    lottie, missing = catalog_rig.live_compose(catalog, SELECTIONS["face2"], motion, head_box, {})
+    assert not missing
+    fps = lottie["fr"]
+    frames = list(range(max(0, round(wait["t0"] * fps) - 10), min(lottie["op"], round(wait["t1"] * fps) + 20)))
+    found = [{k: v for k, v in i.items() if k != "picture"} | {"frame": frames[i["frame"]],
+                                                                "moved": what_moved(motion, frames[i["frame"]])}
+             for i in checks.frame_issues(checks.render(lottie, frames), fps)]
+    # An avatar that waits is so still that the lids shutting are a "jump" to the checks (the frames around a jump
+    # must change six times less: while it acts they do not). A blink is no jump: as long as any, the lids going half
+    # way and then shut. What is left must be none
+    blink = lambda i: i["kind"] == "jump" and all(n.startswith(("shape lids.", "shape eye_pupil.")) for n in list(i["moved"])[:2])  # noqa: E731
+    assert [i for i in found if blink(i)], "no blink was seen while it waited (is the avatar that still?)"
+    assert not [i for i in found if not blink(i)], [i for i in found if not blink(i)]
+    # ...and where the studio joins them, nothing is seen: the chat's last frame and the first and the last frame of
+    # a wait alone (played again and again once a chat has played through) are drawn as the same picture
+    alone, _ = acting.chat_motions({"lines": [{"wait": 30}], "rate": None, "at_once": False})[who]
+    waiting, _ = catalog_rig.live_compose(catalog, SELECTIONS["face2"], alone, head_box, {})
+    # (a player shows frames 0 to op - 1, and a motion is back at rest on frame op: the frame that the next
+    # animation's first stands for)
+    end, = checks.render(checks._through_end(lottie), [lottie["op"]])
+    first, = checks.render(waiting, [0])
+    last, = checks.render(checks._through_end(waiting), [waiting["op"]])
+    # (all three the rest pose. Drawn, they are 100 to 300 px apart along an outfit's seams: as much as two frames of
+    # an avatar breathing differ, and under the least the checks call a jump)
+    for what, a, b, limit in (("the waiting's end and its start", last, first, checks.JUMP_PX),
+                              ("the chat's end and the waiting's start", end, first, checks.JUMP_PX)):
+        apart = checks.changed(a, b)
+        assert int(apart.sum()) <= limit, \
+            f"{what}: {int(apart.sum())} px apart, within {checks._box(apart)}; the chat's last frames move {what_moved(motion, motion.frames)}"
+
+
+def what_moved(motion, f, most=6):
+    """The values of a motion that change most from frame f - 1 to f: {name: (before, after)} (what a pop or a jump
+    the checks found at f is made of)."""
+    from chat_interrupt import frames_of
+    from test_chat_interrupt import flat
+    a, b = (flat(x) for x in frames_of(motion, [f - 1, f]))
+    names = sorted(a.keys() | b.keys(), key=lambda n: -abs(a.get(n, 0.0) - b.get(n, 0.0)))[:most]
+    return {n: (round(a.get(n, 0.0), 3), round(b.get(n, 0.0), 3)) for n in names if abs(a.get(n, 0.0) - b.get(n, 0.0)) > 1e-6}
 
 
 @pytest.mark.parametrize("at, who", [(1.6, "other"), (4.5, "me"), (7.5, "other")])

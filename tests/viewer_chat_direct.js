@@ -72,7 +72,20 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.select('#chat-gain-follow', '0.6,0.8');
     await ready(5);
     const gains = await page.evaluate(() => ({ now: window.studioChatGains, rows: document.querySelectorAll('#chat-log li').length }));
-    process.stdout.write(JSON.stringify({ empty, alone, unknown, groups, filled, preset, played, before, gains, errors }));
+    // 대기 넣기: both avatars wait, each doing what it picks itself
+    await page.$eval('#chat-wait-len', (x) => { x.value = '12'; });
+    await page.click('#btn-chat-wait');
+    await ready(6);
+    await page.click('#chat-log li.wait .bubble');  // played from the wait
+    await new Promise((r) => setTimeout(r, 500));
+    const waited = await page.evaluate(() => {
+      const li = document.querySelector('#chat-log li.wait');
+      return { cls: li.className, text: li.querySelector('.bubble').textContent, did: [...li.querySelectorAll('.label')].map((x) => x.textContent),
+               t: window.studioChat.t, t0: Number(li.dataset.t), nowHidden: document.getElementById('chat-now').hidden,
+               said: window.studioChat.said.length, lengths: window.studioChat.lengths.length,
+               need: document.getElementById('chat-need-text').textContent };
+    });
+    process.stdout.write(JSON.stringify({ empty, alone, unknown, groups, filled, preset, played, before, gains, waited, errors }));
   } finally {
     await browser.close();
   }
