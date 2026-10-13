@@ -279,6 +279,45 @@ def test_the_chat_api_classifies_and_times_both_avatars(server):
     assert e.value.code == 400
 
 
+def test_the_chat_api_interrupts_the_acting(server):
+    """POST api/chat with interruptAt: the chat up to there, the blend into waiting, then waiting; the lines keep
+    their times. A time that is no time of the chat is refused."""
+    import acting
+    import chat_interrupt
+    base = server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face3"], "rate": 10,
+            "messages": [{"who": "me", "text": "안녕! 오늘 정말 기분 좋아. 시험도 끝났어."},
+                         {"who": "other", "text": "반가워 ㅋㅋ"}]}
+
+    def post(extra):
+        req = urllib.request.Request(f"{base}/api/chat", data=json.dumps({**body, **extra}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as res:
+            return json.loads(res.read())
+
+    whole = post({})
+    assert "interrupted" not in whole
+    at = round(whole["lines"][0]["t0"] + 1.0, 2)
+    got = post({"interruptAt": at})
+    assert got["interrupted"] == {"at": at, "blend": acting.INTERRUPT_BLEND}
+    assert got["duration"] == pytest.approx(at + acting.INTERRUPT_BLEND + chat_interrupt.IDLE, abs=1 / 30)
+    assert got["duration"] < whole["duration"]
+    assert got["me"]["lottie"]["op"] == got["other"]["lottie"]["op"] < whole["me"]["lottie"]["op"]
+    assert [(l["t0"], l["t1"], l["chars"]) for l in got["lines"]] == [(l["t0"], l["t1"], l["chars"]) for l in whole["lines"]]
+    # drawn: no pop and no jump from before the cut to after the blend (pipeline/checks.py, as the studio's 점검)
+    import checks
+    fps = got["me"]["lottie"]["fr"]
+    cut = round(at * fps)
+    around = list(range(max(0, cut - 8), cut + round(acting.INTERRUPT_BLEND * fps) + 20))
+    for who in ("me", "other"):
+        found = checks.frame_issues(checks.render(got[who]["lottie"], around), fps)
+        assert not found, f"{who}: {[{k: v for k, v in i.items() if k != 'picture'} for i in found]}"
+    for bad in ("soon", True, -1, 1e6):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post({"interruptAt": bad})
+        assert e.value.code == 400, bad
+
+
 @pytest.fixture(scope="module")
 def v2_server(store):  # noqa: F811
     """The studio with the acting classifier (format v2; a stand-in: tests/fake_llm.py)."""

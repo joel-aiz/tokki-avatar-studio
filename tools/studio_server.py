@@ -59,8 +59,10 @@ API (JSON)
                                "rate"?: syllables a second} -> both avatars acting the chat, one saying a message
                               while the other listens: {"me": {"lottie", "missing"}, "other": {...}, "duration",
                               "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}; messages classified
-                              by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules
-  GET  /api/rig/options       what the 리깅 tab offers (rig_pose.options): channels, feelings, marks, effects, gestures
+                              by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules.
+                              "interruptAt"?: s the acting is interrupted at (both avatars go over to waiting:
+                              "interrupted": {"at", "blend"} too)
+  GET  /api/rig/options      what the 리깅 tab offers (rig_pose.options): channels, feelings, marks, effects, gestures
   POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "legs", "leg_limits",
                               "heart", "gesture",
                               "mode": "play" | "hold"} -> {"lottie", "missing", "frames", "made"}: a pose put
@@ -584,14 +586,28 @@ def clean_chat(body):
     return avatars, clean, rate
 
 
+def interrupt_at(body):
+    """The time (s) a POST /api/chat body interrupts the chat at, or None; ValueError if it is no time."""
+    import math
+    at = body.get("interruptAt") if isinstance(body, dict) else None
+    if at is None:
+        return None
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at) or at < 0:
+        raise ValueError("interruptAt: seconds into the chat")
+    return float(at)
+
+
 def chat(body):
     """Both avatars of a chat acting it (acting.chat_motions): {"me": {"lottie", "missing"}, "other": {...},
     "duration", "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}. Each message is classified
     first (chat_classify: the on-device model at CHAT_LLM_URL, else the actor's rules); a message the filter holds
-    back is shown, not acted."""
+    back is shown, not acted. With "interruptAt" (s): the acting interrupted there, both avatars going over to waiting
+    (chat_interrupt.interrupted): {"interrupted": {"at", "blend"}} too, the duration to the end of the waiting."""
     import acting
     import chat_classify
+    import chat_interrupt
     avatars, messages, rate = clean_chat(body)
+    at = interrupt_at(body)
     # (each with the messages before it: the v2 model reads a plain "응." after a confession as it is meant)
     labels = [chat_classify.classify_message(text, context=[(w == who, t) for w, t in messages[:n]])
               for n, (who, text) in enumerate(messages)]
@@ -606,12 +622,17 @@ def chat(body):
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         mtypes = {who: motion_types.type_of_selection(catalog, sel)[0] for who, sel in avatars.items()}
-        motions = acting.chat_motions(script, motion_types=mtypes) if acted else {}
+        if not acted:
+            motions = {}
+        elif at is None:
+            motions = acting.chat_motions(script, motion_types=mtypes)
+        else:  # (ValueError: a time outside the chat)
+            motions = chat_interrupt.interrupted(script, at, motion_types=mtypes)
         for who, (motion, perf) in motions.items():
             lottie, missing = catalog_rig.live_compose(catalog, avatars[who], motion, acting_state["head_box"],
                                                        acting_state["rigs"])
             out[who] = {"lottie": lottie, "missing": missing}
-            out["duration"] = perf.duration
+            out["duration"] = perf.duration if at is None else motion.frames / motion.fps
             for line in perf.lines:  # each line as its speaker acted it (the times are the same on both sides)
                 if line["speaker"] == "bot":
                     timed[acted[line["line"]]] = line
@@ -621,7 +642,8 @@ def chat(body):
         said.append({"who": who, "text": line.get("text", text.strip()), "blocked": bool(lines[n].get("blocked")),
                      "label": label, "ruled": acting.rule_gestures(text),  # (what the word rules would gesture)
                      **{k: line[k] for k in ("t0", "t1", "chars", "acted") if k in line}})
-    return {**out, "lines": said, "emotions": acting.LABELS, "cues": acting.CUE_TAGS,
+    cut = {"interrupted": {"at": at, "blend": acting.INTERRUPT_BLEND}} if at is not None and acted else {}
+    return {**out, **cut, "lines": said, "emotions": acting.LABELS, "cues": acting.CUE_TAGS,
             "gestures": gesture_names(), "marks": mark_names(), "acts": acting.ACT_LABELS}
 
 
