@@ -1,0 +1,426 @@
+# 아바타 엔진 앱 적용 가이드 (iOS · Android)
+
+앱에서 아바타 엔진을 쓰는 사람을 위한 문서다. 어떤 상황에서 무엇을 부르는지, 패키지를 새로 받았을 때 무엇을 고쳐야 하는지를 적는다.
+엔진 내부의 규칙과 검증 방법은 저장소의 `engine/README.md`에 있고, 이 문서는 앱 코드에서 필요한 것만 다룬다.
+
+| 엔진·묶음의 변경 가운데 이 문서가 반영한 마지막 커밋 | 날짜 |
+|---|---|
+| `62dbf8b` (`62dbf8be0be1674da0e683a9ccd58e5abea45ca4`, 브랜치 `main`) | 2026-10-13 18:37 |
+
+받은 패키지의 `package.json`에 적힌 커밋이 이 커밋보다 앞이면 이 문서의 일부가 그 패키지에 없을 수 있고, 뒤면 이 문서가 낡았을 수 있다.
+엔진이나 묶음을 고쳐 이 문서를 고칠 때마다 이 칸의 해시와 날짜도 함께 바꾼다.
+
+- 코드 예는 Swift 위주이고, Kotlin에서 다른 점은 따로 적는다. 함수 이름은 Swift `engine.playBlended(performance:blend:)` ↔
+  Kotlin `engine.playBlended(performance, blend)`처럼 인자 이름만 다르다.
+- 엔진을 고쳐서 앱이 따라 바꿔야 할 것이 생기면 맨 아래 「바뀐 것과 앱이 할 일」에 한 줄씩 더한다. 패키지를 새로 받으면 그 표부터 본다.
+
+## 1. 받는 것
+
+스튜디오의 「패키지」 탭에서 만든 폴더 하나(`build/engine_package/`)를 받는다.
+
+| 경로 | 내용 | 쓰는 곳 |
+|---|---|---|
+| `ios/AvatarEngine/` | Swift 패키지(엔진). iOS 15 이상 | Xcode에서 로컬 패키지로 추가 |
+| `ios/ActingModel/` | Swift 패키지(연기 모델 실행기, llama.cpp). iOS 16.4 이상. 패키지를 만들 때 「iOS에서 연기 모델 사용」을 켰을 때만 있다 | 메시지를 모델로 판정할 때만 추가 |
+| `ios/models/qwen-acting-v5-Q4_K_M.gguf` | 연기 모델 파일(1.3 GB). 「모델 파일 포함」을 켰을 때만 있다 | 앱에 넣거나 앱이 따로 내려받는다 |
+| `ios/bundle/`, `android/bundle/` | 엔진이 읽는 데이터(아이템 그림·뼈·연기 규칙). 두 폴더의 내용은 같다 | 앱 자원으로 넣는다 |
+| `android/jniLibs/` | `libavatar_ffi.so` (arm64-v8a, armeabi-v7a, x86_64) | `app/src/main/jniLibs/` |
+| `android/java/uniffi/avatar_ffi/avatar_ffi.kt` | Kotlin 바인딩 | 소스 폴더에 복사 |
+| `package.json` | 만든 시각, 커밋, 아이템 수, 파일 크기 | 어떤 버전을 받았는지 확인 |
+| `engine-app-guide.md` | 이 문서(패키지를 만든 때의 것) | 패키지를 받으면 「바뀐 것과 앱이 할 일」부터 본다 |
+
+Android는 `net.java.dev.jna:jna:5.15.0@aar` 의존성이 필요하다(예제 앱은 minSdk 24, compileSdk 34).
+
+**엔진(코드)과 묶음(데이터)은 항상 같은 패키지의 것을 함께 쓴다.** 연기 규칙의 값이 묶음에 들어 있어서, 한쪽만 바꾸면 엔진이 묶음을 읽지
+못하거나(형식 오류) 연기가 달라진다.
+
+## 2. 기본 개념
+
+| 이름 | 무엇 | 몇 개 |
+|---|---|---|
+| `AvatarBundle` | 묶음 폴더의 파일을 읽은 것 | 앱에 하나. 엔진들이 나눠 쓴다 |
+| `AvatarEngine` | 아바타 한 명. 조합(입은 아이템)을 받아 조립하고, 주어진 순간을 그린다 | 화면의 아바타마다 하나 |
+| `Chat` | 대화 하나. 메시지를 받아 두 아바타(나·상대)의 연기 계획을 만든다 | 채팅방마다 하나 |
+| `Performance` | 연기 계획. `Chat`이 만들어 주고 엔진이 재생한다 | 메시지마다 한 쌍이 새로 나온다 |
+
+지켜야 할 원칙 두 가지.
+
+- **시계는 앱이 가진다.** 엔진에는 타이머가 없다. 채팅방을 연 뒤 계속 흐르는 시각 하나(초, `Double`)를 `say`·`plans`·`seek`·`said`·`interrupt`에
+  똑같이 준다. 이 시각은 되돌리지 않는다. 같은 시각을 두 엔진에 주면 두 아바타가 맞물린다.
+- **계획을 새로 받으면 섞어서 갈아탄다.** `playBlended`는 지금 그리던 순간에서 새 계획으로 넘어가며 정해 준 시간 동안 이전 값과 섞는다.
+  그래서 메시지가 연기 도중에 와도 튀지 않는다.
+
+## 3. 상황별 사용법
+
+| 상황 | 부르는 것 |
+|---|---|
+| 앱을 켤 때 | `AvatarBundle(files:)` 한 번 |
+| 아바타를 화면에 올릴 때 | `AvatarEngine(bundle:selection:)` → 매 프레임 `renderInto` |
+| 입은 아이템을 바꿨을 때 | 새 `AvatarEngine`을 만든다 |
+| 채팅방에 들어갈 때 | `Chat(bundle:…)` → `plans(now:)` → 두 엔진에 `play` |
+| 메시지가 오거나 보냈을 때 | `say` → `plans(now:)` → 두 엔진에 `playBlended(…, blend: 0.2)` |
+| 아무 일도 없을 때(대기) | 30초마다 `plans(now:)` → `playBlended(…, blend: 0.2)` |
+| 매 프레임 | 두 엔진에 `seek(seconds: now)` → `renderInto` |
+| 말풍선을 그릴 때 | `chat.lines()`, `chat.said(now:)` |
+| 연기를 멈추고 대기로 넘길 때 | `chat.interrupt(now:)` → 참이면 `plans(now:)` → `playBlended(…, blend: chat.interruptBlend())` |
+| 아바타가 어느 쪽을 보게 할 때 | `engine.setLook(x:y:head:)` + 매 프레임 `tick(dt:)` |
+| 앱이 백그라운드로 갈 때 | 시계를 멈춘다. 모델 판정 중이면 취소한다 |
+| 채팅방을 나갈 때 | `Chat`과 계획을 놓는다(Kotlin은 `close()`) |
+
+### 3.1 묶음 읽기 (앱을 켤 때 한 번)
+
+묶음 폴더의 `.json` 파일을 모두 읽어 「폴더 기준 상대 경로 → 내용」 맵으로 준다(`shared.json`, `catalog.json`, `manifest.json`,
+`items/top/top003.json` …).
+
+```swift
+import AvatarEngine
+
+let root = Bundle.main.url(forResource: "bundle", withExtension: nil)!
+var files: [String: Data] = [:]
+for name in try FileManager.default.subpathsOfDirectory(atPath: root.path) where name.hasSuffix(".json") {
+    files[name] = try Data(contentsOf: root.appendingPathComponent(name))
+}
+let bundle = try AvatarBundle(files: files)
+```
+
+```kotlin
+// assets/bundle 아래를 돌며 "items/top/top003.json" 같은 상대 경로로 모은다
+fun bundleFiles(dir: String = "bundle", base: String = ""): Map<String, ByteArray> =
+    assets.list(dir)!!.flatMap { name ->
+        val path = "$dir/$name"
+        val key = if (base.isEmpty()) name else "$base/$name"
+        if (assets.list(path)!!.isEmpty()) listOf(key to assets.open(path).use { it.readBytes() })
+        else bundleFiles(path, key).toList()
+    }.toMap()
+
+val bundle = AvatarBundle(bundleFiles())
+```
+
+- 카탈로그 전체 묶음은 16 MB쯤이다(아이템 376개). 맥에서 읽는 데 0.1초 안쪽이었고 폰에서는 재지 않았다. 메인 스레드가 아닌 곳에서 읽는다.
+- 아이템 파일이 일부 없어도 묶음은 읽힌다. 앱이 아이템을 하나씩 내려받는 쓰임을 위한 것이다. 없는 아이템은 엔진이 빼고 그리고
+  `engine.missing()`에 `슬롯/id`로 알려 준다.
+
+### 3.2 아바타 한 명 그리기
+
+조합은 「슬롯 → 아이템 id」 맵이다.
+
+```swift
+let engine = try AvatarEngine(bundle: bundle, selection: [
+    "faceexpression": "faceexpression001-01", "hair": "hair001", "top": "top003", "bottom": "bottom001",
+])
+if !engine.missing().isEmpty { /* 묶음이 모르는 아이템: 앱의 카탈로그가 묶음보다 새롭다 */ }
+```
+
+- 슬롯 이름은 `catalog.json`의 `slots`에 있는 그대로다: `faceexpression`, `hair`, `top`, `bottom`, `setup`, `shoes`, `socks`, `headwear`,
+  `headitem`, `faceitem`, `facedeco`, `beard`, `spitem`, `bditem`, `bddeco`, `emoji`, 그리고 색을 고르는 `…_palette`.
+- 조합에 슬롯 키가 **없으면** 카탈로그의 기본 아이템을 쓴다. 값이 **빈 문자열**이면 그 슬롯을 비운다. 앱의 조합에서 「없음」은 빈 문자열로 넘긴다.
+
+그림은 앱이 잡아 둔 메모리에 엔진이 바로 그린다(`renderInto`). 버퍼는 한 번만 잡는다.
+
+```swift
+final class Face {
+    let engine: AvatarEngine
+    let width: UInt32 = 545, height: UInt32 = 763          // 예제가 쓰는 크기
+    private let pixels: UnsafeMutableRawPointer
+    private let canvas: CGContext?
+    private var byteCount: Int { Int(width) * Int(height) * 4 }
+
+    init(engine: AvatarEngine) {
+        self.engine = engine
+        pixels = UnsafeMutableRawPointer.allocate(byteCount: Int(width) * Int(height) * 4, alignment: 16)
+        canvas = CGContext(data: pixels, width: Int(width), height: Int(height), bitsPerComponent: 8,
+                           bytesPerRow: Int(width) * 4, space: CGColorSpaceCreateDeviceRGB(),
+                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    }
+    deinit { pixels.deallocate() }
+
+    func draw(at now: Double) -> CGImage? {
+        engine.seek(seconds: now)
+        let drawn = engine.renderInto(address: UInt64(UInt(bitPattern: pixels)), length: UInt64(byteCount),
+                                      width: width, height: height)
+        return drawn ? canvas?.makeImage() : nil
+    }
+}
+```
+
+```kotlin
+val pixels: ByteBuffer = ByteBuffer.allocateDirect(W * H * 4)             // 한 번만 잡는다
+val address = Pointer.nativeValue(Native.getDirectBufferPointer(pixels)).toULong()   // JNA
+
+fun show(now: Double) {
+    engine.seek(now)
+    if (engine.renderInto(address, pixels.capacity().toULong(), W.toUInt(), H.toUInt())) {
+        pixels.rewind()
+        bitmap.copyPixelsFromBuffer(pixels)                               // ARGB_8888 Bitmap
+        view.setImageBitmap(bitmap)
+    }
+}
+```
+
+- 버퍼는 `width × height × 4`바이트, RGBA다. 길이가 맞지 않거나 크기가 4096×4096을 넘으면 `false`를 돌려주고 그리지 않는다.
+- **버퍼의 주소는 엔진이 확인할 수 없다.** 호출이 끝날 때까지 살아 있어야 하고 그동안 다른 곳에서 쓰면 안 된다. 주소가 틀리면 앱의 메모리가 깨진다.
+- 앱 화면 위에 아바타만 올리려면 `engine.setTransparent(on: true)`를 한 번 부른다. 배경을 채우지 않고, 버퍼는 premultiplied RGBA가 된다
+  (iOS는 `CGImageAlphaInfo.premultipliedLast` 그대로 읽으면 된다).
+- `render(width:height:)`는 프레임을 복사해서 돌려준다(한 장에 약 1.6 MB). 썸네일처럼 한 장만 뽑을 때 쓰고, 매 프레임에는 쓰지 않는다.
+- 두 아바타를 그리는 데 시뮬레이터에서 프레임당 약 2 ms, 아이폰 14 Pro에서 한 아바타가 약 2.2 ms였다.
+
+대화가 없는 화면(꾸미기 등)에서는 재생할 계획이 없으므로 `seek` 대신 다이얼을 쓴다.
+
+```swift
+try engine.setFeeling(name: "joy", value: 0.8)   // 감정 표정(묶음에 있는 이름)
+engine.setLook(x: 0.3, y: 0, head: 1)            // 시선
+engine.snap()                                    // 넣은 값으로 바로. 부드럽게 따라가게 하려면 매 프레임 tick(dt:)
+```
+
+값을 넣는 것만으로는 그림이 바뀌지 않는다. `snap()`이나 `tick(dt:)`을 불러야 따라온다.
+
+### 3.3 입은 아이템을 바꿨을 때
+
+엔진의 조합은 만들 때 정해지고 바꾸는 함수는 없다. **새 `AvatarEngine`을 만들어 바꿔 끼운다.** 조립은 맥에서 아바타 하나에 1 ms 안쪽이었다.
+대화 중이었다면 새 엔진에 `chat.plans(now:)`로 받은 계획을 `play`하고 `seek(seconds: now)`를 한다(예제 앱에는 없는 흐름이라 직접 돌려 보지는
+않았다).
+
+### 3.4 채팅방에 들어갈 때
+
+```swift
+let chat = try Chat(bundle: bundle, rate: nil, atOnce: true, seed: chatSeed)
+var now = 0.0                                    // 이 채팅방의 시계. 프레임마다 흐른 시간을 더한다
+
+let plans = try chat.plans(now: now)             // 메시지가 없어도 받는다: 숨쉬고 깜빡이며 기다리는 계획
+try meEngine.play(performance: plans.me)
+try otherEngine.play(performance: plans.other)
+```
+
+- `seed`: 깜빡임과 눈 떨림의 리듬을 정한다. 채팅방마다 다른 값을 준다(방 id의 해시 등). 1, 2, 3 같은 작은 수를 차례로 주면 방끼리 리듬이 겹친다.
+- `atOnce`: 메시지 글이 한꺼번에 뜨는 일반 채팅이면 `true`. 긴 메시지도 4초 안쪽으로 줄여 연기한다. `false`면 글을 말하는 속도대로 연기하고,
+  긴 글 하나가 대화를 몇 분 붙잡을 수 있다.
+- `rate`: 말 빠르기(음절/초). `nil`이면 연기자의 기본 빠르기다.
+
+### 3.5 메시지가 오거나 보냈을 때
+
+```swift
+func onMessage(mine: Bool, text: String) throws {
+    let number = try chat.say(who: mine ? .me : .other, text: text, at: now, labelsJson: nil)
+    messages.append(Message(number: number, mine: mine, text: text))   // 지난 메시지 목록은 앱이 가진다
+    try replan()
+}
+
+func replan() throws {
+    let plans = try chat.plans(now: now)
+    meEngine.seek(seconds: now)
+    otherEngine.seek(seconds: now)
+    try meEngine.playBlended(performance: plans.me, blend: 0.2)
+    try otherEngine.playBlended(performance: plans.other, blend: 0.2)
+    lastPlanAt = now
+}
+```
+
+- 메시지는 도착한 뒤 1.1초(`chat.startMargin()`)부터 말하기 시작한다. 표정이 말보다 먼저 들어오기 때문이다. 앞 메시지를 연기하는 중이면
+  그것이 끝난 뒤에 이어서 연기한다.
+- `say`가 돌려주는 번호는 그 대화 안에서 이어지고 다시 쓰이지 않는다. 말풍선과 지난 메시지를 잇는 데 쓴다.
+- Kotlin은 `playBlended` 뒤에 `plans.destroy()`를 부른다. 메시지마다 계획 한 쌍이 나오므로 닫지 않으면 메모리가 GC 때까지 남는다.
+- 계획 만들기는 메시지당 몇 ms이지만 쉬지 않고 오가는 긴 대화에서는 맥에서도 100 ms 가까이 걸렸다. 실제 앱에서는 `say`·`plans`를 메인
+  스레드가 아닌 곳에서 부른다. `Chat`과 `AvatarEngine`은 안에 잠금이 있어 다른 스레드에서 불러도 된다. Swift 6의 엄격한 동시성 검사에서는
+  앱이 `@unchecked Sendable`을 붙여야 한다.
+
+### 3.6 아무 일도 없을 때 (대기)
+
+대기를 위해 따로 부르는 함수는 없다. 계획은 받은 시각에서 60초 뒤까지만 만들어지므로, **메시지가 없어도 30초마다 계획을 다시 받는다.**
+그러면 아바타가 숨쉬고 깜빡이고 눈이 조금씩 움직이며 기다린다. 긴 대화를 엔진이 정리하는 일도 이때 일어난다.
+
+```swift
+func frame(dt: Double) {
+    now += min(dt, 0.1)                                   // 한 프레임에 0.1초까지만: 멈췄다 돌아와도 시계가 건너뛰지 않는다
+    if now - lastPlanAt >= 30 { try? replan() }           // 실패하면 30초 뒤에 다시
+    meImage = me.draw(at: now)
+    otherImage = other.draw(at: now)
+}
+```
+
+다시 받은 계획은 이미 재생한 부분이 앞 계획과 같아서 갈아탈 때 보이는 변화가 없다. 30초를 넘겨 60초까지 다시 받지 않으면 아바타가 계획의
+마지막 프레임에서 멈춘다.
+
+### 3.7 말풍선
+
+```swift
+let lines = chat.lines()                       // 지금 계획 안의 메시지들: number, mine, text, start, end
+if let said = chat.said(now: now) {            // 지금 말하는 메시지. 메시지 사이에는 nil
+    let line = lines.first { $0.number == said.line }
+    // atOnce가 true면 line.text 전체를, false면 앞에서 said.chars 글자(코드 포인트)까지 보여 준다
+}
+```
+
+- 말풍선의 글은 앱이 보낸 글이 아니라 `lines()`의 `text`를 쓴다. 엔진이 대괄호 태그를 뗀 글이고, 말한 글자 수도 그 글 기준이다.
+- `lines()`는 지난 메시지 전부가 아니다. 긴 대화는 엔진이 앞부분을 정리하므로(쉬는 중에 600초가 지난 대화) 지난 메시지 목록은 앱이
+  `say`가 돌려준 번호로 직접 가진다. `lines()`의 첫 번호보다 작은 번호의 메시지는 다 말한 것으로 보여 준다.
+
+### 3.8 연기를 멈추고 대기로 넘기기 (연기 중단)
+
+말하던 메시지를 그 자리에서 끊고, 줄 서 있던 메시지는 연기하지 않은 채 두 아바타를 쉬는 얼굴·쉬는 자세로 넘긴다.
+
+쓰는 때: 사용자가 연기를 건너뛸 때, 밀린 메시지가 많아 지금 것만 보여 주고 싶을 때, 화면에 다른 것(팝업·전환)이 떠서 아바타를 가만히 두고
+싶을 때, 긴 글(`atOnce`가 `false`인 대화)이 대화를 붙잡고 있을 때.
+
+```swift
+if try chat.interrupt(now: now) {              // 참: 대화가 바뀌었다
+    let plans = try chat.plans(now: now)
+    let blend = chat.interruptBlend()          // 0.4초
+    try meEngine.playBlended(performance: plans.me, blend: blend)
+    try otherEngine.playBlended(performance: plans.other, blend: blend)
+}                                              // 거짓: 이미 둘 다 기다리는 중이라 할 일이 없다
+```
+
+- 섞는 시간은 `chat.interruptBlend()`가 주는 값을 쓴다. 0.2~0.8초를 비교해 정한 값(0.4초)이고 묶음에 들어 있다. 숫자를 앱에 적어 두지 않는다.
+- 중단한 뒤에는 `lines()`가 비고 `said(now:)`가 `nil`이다. 끊긴 메시지와 연기하지 않은 메시지는 말풍선에서 다 말한 것으로 처리한다.
+- 그 뒤의 `say`는 평소와 같다.
+- `interrupt`가 참을 돌려준 뒤 `plans`가 실패하면 엔진은 끊기기 전의 계획을 그대로 재생하고 있다. `plans`부터 다시 한다.
+
+### 3.9 아바타가 어느 쪽을 보게 하기
+
+메시지 없이 시선을 옮기고 싶을 때(상대가 입력 중일 때 상대 쪽 보기 등) 지금 쓸 수 있는 방법은 시선 다이얼이다. 재생 중인 계획의 값에 더해진다.
+
+```swift
+meEngine.setLook(x: -0.35, y: 0, head: 1)      // 화면에서 상대가 왼쪽에 있을 때
+// 매 프레임, seek 뒤 그리기 전에
+meEngine.tick(dt: Float(dt))                   // 이것을 불러야 넣은 값으로 부드럽게 따라간다
+// 끝나면
+meEngine.setLook(x: 0, y: 0, head: 0)
+```
+
+- `x`: 왼쪽 −1 ~ 오른쪽 +1, `y`: 위 −1 ~ 아래 +1 (화면 기준). `head`: 머리가 시선을 따라가는 정도 0~1.
+- 이 방법은 시선과 고개만 옮긴다. 둘러보기·갸웃·끄덕임 같은 동작은 스튜디오에만 있고 엔진에는 아직 옮기지 않아서 앱에서 지시할 수 없다.
+- 재생 중에는 `setArm`·`setLeg`가 무시된다(몸짓과 겹치면 팔이 튄다).
+
+### 3.10 백그라운드와 채팅방 나가기
+
+- 백그라운드에 있던 시간은 시계에 넣지 않는다. 프레임마다 더하는 시간을 0.1초로 자르면 돌아왔을 때 멈췄던 자리에서 이어진다.
+- 도착 시각(`at`)을 앱 시계보다 앞선 값으로 주면 되돌릴 수 없다. 대화의 기준이 그 시각으로 옮겨 가서 그 뒤 메시지가 줄을 서다 거절된다.
+  잘못 줬으면 새 `Chat`을 만든다.
+- 채팅방을 나가면 `Chat`과 마지막 계획을 놓는다. Swift는 참조를 놓으면 되고, Kotlin은 `chat.close()`, `performance.close()`,
+  `engine.close()`를 부른다.
+- 같은 채팅방에 다시 들어오면 새 `Chat`으로 시작한다. 엔진은 지난 대화를 저장하지 않는다.
+
+### 3.11 오류 처리
+
+오류는 두 종류다(Swift `MobileError.Refused` / `.Engine`, Kotlin `MobileException.Refused` / `.Engine`). 어느 쪽이든 대화와 엔진은 부르기
+전 그대로이고, 오류 메시지에 사용자가 쓴 글은 들어가지 않는다.
+
+| 종류 | 뜻 | 앱이 할 일 |
+|---|---|---|
+| `Refused` | 앱이 준 값을 받지 않았다: 글이 2,000자를 넘음, 시각이 이상함, 읽을 수 없는 대괄호 태그, 너무 밀린 메시지, `labelsJson`이 읽히지 않음, 섞는 시간이 0~10초 밖 | 글을 입력창에 남기고 계속한다. 메시지 전송 자체를 막을지는 앱이 정한다 |
+| `Engine` | 그 밖의 모든 오류: 깨졌거나 버전이 다른 묶음, 묶음에 없는 이름이 든 계획 | 앱이나 패키지의 문제다. 엔진과 묶음이 같은 패키지의 것인지부터 본다 |
+
+`say`는 됐는데 그 뒤 `plans`나 `playBlended`가 실패하면 메시지는 대화에 들어가 있다. 목록에는 보이고, 다음에 성공하는 계획부터 연기된다.
+
+### 3.12 메시지를 연기 모델로 판정하기 (iOS)
+
+기본은 엔진의 단어 규칙이 메시지의 감정을 고른다(`labelsJson: nil`). 연기 모델을 쓰면 문장별 표정·의도·세기를 모델이 판정하고, 유해 표현도
+걸러 낸다. 모델 실행기는 iOS에만 있다. Android에서 모델을 쓰려면 실행기를 따로 만들어야 하고, 엔진의 두 함수(`judgeRequest`,
+`judgeRead`)는 Kotlin에도 있다.
+
+```swift
+import ActingModel
+
+let model = try await Task.detached { try ActingModel(path: modelURL, gpu: true) }.value   // 한 번 읽어 계속 쓴다. 시뮬레이터는 gpu: false
+
+// 메시지 하나. earlier: 앞 메시지들(가려진 것도 넣는다), arrived: 도착했을 때의 앱 시계
+func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrived: Double) async throws {
+    // SaidBefore.mine은 「지금 판정할 메시지를 보낸 쪽이 한 말인가」다. 「내가 한 말인가」가 아니다
+    let context = earlier.suffix(3).map { SaidBefore(mine: $0.mine == mine, text: $0.text) }
+    var labelsJson: String? = nil
+    if let request = try judgeRequest(bundle: bundle, text: text, context: context) {
+        // (오류 처리는 줄였다. 던져진 오류마다 할 일은 아래 표에 있다)
+        let generated = try await model.generate(system: request.system, user: request.user,
+                                                 grammar: request.grammar, maxTokens: Int(request.runTokens))
+        guard generated.finished else { return }            // 잘린 답: 연기하지 않는다
+        let tokens = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
+        let judged = try judgeRead(bundle: bundle, text: text, answer: generated.text, tokens: tokens)
+        if judged.blocked { return }                        // 유해 표현: 연기하지 않는다
+        labelsJson = judged.labelsJson
+    }
+    let at = max(arrived, now - (chat.startMargin() - 0.1)) // now: 판정이 끝난 뒤의 앱 시계
+    _ = try chat.say(who: mine ? .me : .other, text: text, at: at, labelsJson: labelsJson)
+    try replan()
+}
+```
+
+| 결과 | 앱이 할 일 |
+|---|---|
+| `judgeRequest`가 `nil` (이모지만 있는 글 등) | 단어 규칙으로 연기한다(`labelsJson: nil`) |
+| `judged.labelsJson`이 있음 | 그대로 `say`에 준다 |
+| `judged.blocked` | 연기하지 않는다. 목록에는 가려진 메시지로 보인다. 다음 메시지의 앞 대화에는 넣는다 |
+| `blocked`가 아니고 `labelsJson`이 `nil` | 단어 규칙으로 연기한다 |
+| `generated.finished == false`, `ActingModelError.requestTooLong`·`.requestInvalid`, `judgeRead`가 던짐 | 연기하지 않는다. 답을 끝까지 살펴볼 수 없었기 때문이다 |
+| 그 밖의 `ActingModelError` | 단어 규칙으로 연기한다 |
+| `CancellationError` (앱이 화면을 떠남) | 돌아오면 같은 메시지를 처음부터 다시 판정한다 |
+
+- 토큰 수는 `request.maxTokens`가 아니라 **`request.runTokens`** 를 준다. 작은 쪽을 주면 유해 표현 줄이 잘릴 수 있다.
+- 판정은 메시지가 온 순서대로 하나씩 한다. 앞 메시지를 `say`한 뒤에 다음 메시지를 판정한다. 판정이 끝나기 전에 규칙으로 먼저 연기를
+  시작하지 않는다(표정이 바뀌며 흔들리고, 가려질 메시지를 연기하게 된다).
+- 백그라운드에서는 GPU를 쓸 수 없다. 화면을 떠나면 돌던 판정을 취소하고, 돌아오면 그 메시지부터 다시 한다.
+- **모델이 없으면(파일 없음, 읽는 중, 읽기 실패) 단어 규칙으로 연기하고 아무것도 걸러 내지 않는다.** 이때 메시지를 가릴지는 제품에서 정할 일이다.
+- 판정 시간은 맥 GPU에서 메시지당 평균 0.17초였다. 이전 실험에서 아이폰 14 Pro는 약 0.8초였다. 1초를 넘으면 넘는 만큼 말이 늦게 시작한다.
+- 모델을 읽으면 메모리를 약 330 MB 쓴다(맥 GPU에서 잰 값). 폰의 메모리·발열·배터리는 재지 않았다.
+
+## 4. 꼭 지킬 것
+
+- [ ] 엔진과 묶음은 같은 패키지의 것을 쓴다.
+- [ ] 시계는 채팅방마다 하나, 앞으로만 흐른다. `say`의 `at`, `plans`, `seek`, `said`, `interrupt`에 같은 시계를 준다.
+- [ ] 메시지가 없어도 30초마다 계획을 다시 받는다.
+- [ ] 새 계획은 `seek(now)` 뒤 `playBlended`로 준다(처음 한 번만 `play`).
+- [ ] 버퍼는 한 번 잡아 `renderInto`로 그린다. 매 프레임 `render`를 부르지 않는다.
+- [ ] 다이얼(`setLook`·`setFeeling`·`setChannel`)을 쓰면 매 프레임 `tick(dt:)`을 부른다.
+- [ ] Kotlin: `ChatPlans`는 `destroy()`, `Chat`·`Performance`·`AvatarEngine`은 `close()`.
+- [ ] `say`·`plans`는 메인 스레드 밖에서 부른다.
+- [ ] 사용자가 친 대괄호 `[...]`를 어떻게 할지 정한다. 엔진은 대괄호를 연출 태그로 읽어서 글에서 빼고(`"[공지] 내일 모임"` → `"내일 모임"`),
+      읽을 수 없는 태그(`"[ ] 우유 사기"`)는 `Refused`로 거절한다. 앱이 지우거나 바꿔서 넘기거나, 거절 메시지를 보여 준다.
+- [ ] 섞는 시간은 계획 교체 0.2초, 연기 중단은 `chat.interruptBlend()`.
+
+## 5. 한도
+
+| 무엇 | 한도 | 넘으면 |
+|---|---|---|
+| 메시지 글 | 2,000자(코드 포인트) | `say`가 `Refused` |
+| 밀린 메시지 | 이미 계획한 줄이 새 메시지의 도착 시각보다 300초 넘게 뒤에 끝남 | `say`가 `Refused`. 저절로 건너뛰지 않는다. `interrupt`로 정리할 수 있다 |
+| 말 빠르기 | 1~40 음절/초 (0은 거절) | `Chat`을 만들 때 `Refused` |
+| 섞는 시간 | 0~10초 | `playBlended`가 `Refused` |
+| `labelsJson` | 100,000바이트 | `say`가 `Refused` |
+| 그림 크기 | 4096×4096 | 그리지 않는다(`renderInto`가 `false`) |
+| 모델 판정의 앞 대화 | 마지막 3개만 쓴다 | 더 줘도 된다 |
+| 한 메시지에서 모델이 판정하는 문장 | 8개 | 그 뒤 문장은 모델에게 묻지 않는다 |
+
+## 6. 아직 엔진에 없는 것
+
+스튜디오에서는 되지만 앱의 엔진에는 아직 옮기지 않은 것이다. 앱 코드로 흉내 내지 말고 엔진에 들어온 뒤에 쓴다.
+
+| 무엇 | 스튜디오에서 | 앱에서 지금 |
+|---|---|---|
+| 대기 동작 | 기다리는 아바타가 둘러보기·상대 힐끗 보기·갸웃·끄덕임 등 16가지를 스스로 골라 가끔 한다 | 숨·깜빡임·눈 떨림만 한다 |
+| 대기 중 깜빡임 | 기다리는 동안 1.8~3.6초마다 깜빡인다 | 말할 때와 같은 간격(2.5~5초)으로 깜빡인다 |
+| 연기 지시 | 메시지 없이 시선(방향을 차례로, 「상대」 보기), 머리 동작(끄덕·젓기·꾸벅·갸웃)을 조합해 지시한다. 상대가 입력 중일 때 상대 보기, 알림에 위 보기 같은 화면의 이벤트에 쓴다 | 시선 다이얼(`setLook`)로 방향만 옮길 수 있다 |
+| 지시 프리셋 | 이벤트용 7개(상대가 입력 중, 알림, 입력창 보기, 상대가 들어옴, 부름에 끄덕, 아니라고 고개 젓기, 꾸벅 인사) | 없다 |
+| Android의 모델 판정 | | 모델 실행기가 없다. 단어 규칙으로 연기한다 |
+| 액세서리 보조 모션 | 꼬리, 모자 장식이 움직인다 | 움직이지 않는다 |
+| 글자가 들어오는 대로 연기, 목소리에 입 맞추기 | | 없다 |
+
+대기 동작과 연기 지시는 스튜디오에서 값(동작의 종류와 간격, 시선·고개의 크기)을 정한 뒤 엔진에 옮긴다. 엔진에 들어오면 대기 동작은 앱이
+따로 부를 것 없이 30초마다 계획을 다시 받는 지금 흐름에서 나오고, 이벤트는 메시지의 `say` 자리에 지시를 주는 함수가 생긴다. 지금 앱에서
+해 둘 일은 이벤트가 생기는 자리(상대가 입력을 시작함·멈춤, 상대가 들어옴, 알림이 뜸)를 한곳에서 받도록 모아 두는 것이다.
+
+## 7. 바뀐 것과 앱이 할 일
+
+최신이 위다. 받은 패키지에 무엇이 들어 있는지는 `package.json`의 커밋(`commit`)과 만든 시각(`at`)으로 안다.
+
+| 날짜 · 커밋 | 바뀐 것 | 앱이 할 일 |
+|---|---|---|
+| 2026-10-13 · `62dbf8b` | **버킷햇(`headwear001`)과 `backitem001`의 위치.** 원본 그림만 폭이 달라(208·207, 나머지는 200) 모자가 약 4% 크고 오른쪽으로 치우쳐 보였다. 이제 다른 아이템처럼 틀에 맞춰 줄이고 가운데에 놓는다. 커밋 `f0c66d9`로 만든 패키지(2026-10-13 18:12)에는 이 수정이 없다 | 묶음(`bundle/`)을 새 것으로 바꾼다. 코드는 그대로다 |
+| 2026-10-13 · `c7f52f4` | **연기 중단.** `Chat.interrupt(now:)`, `Chat.interruptBlend()`가 생겼다. 커밋 `f0c66d9`로 만든 패키지부터 들어 있다 | 엔진과 묶음을 함께 바꾼다(섞는 시간이 묶음에 있다). 연기를 건너뛰거나 정리할 자리에서 부른다. 부르지 않아도 기존 코드는 그대로 돈다 |
+| 2026-10-12 · `a2bf461` | **스튜디오 「패키지」 탭으로 만든 첫 패키지.** 실시간 대화(`Chat`, `say`, `plans`, `playBlended`), 두 종류의 오류(`Refused` / `Engine`), 앱 시계를 받는 `chat.said(now:)`, 모델 판정(`judgeRequest`, `judgeRead`, `JudgeRequest.runTokens`, Swift 패키지 `ActingModel`), 투명 배경(`setTransparent`)이 들어 있다 | 이 문서의 상황별 사용법대로 쓴다. 이보다 앞서 엔진을 직접 빌드해 넣은 앱은 세 가지를 확인한다: 모델에 주는 토큰 수가 `request.runTokens`인지, `judged.blocked`를 먼저 보는지, `said`에 앱 시계를 주는지 |
+
+### 패키지를 새로 받았을 때
+
+1. `package.json`의 커밋과 만든 시각을 보고, 위 표에서 지금 앱에 든 패키지보다 새로운 줄을 찾는다.
+2. 엔진(`AvatarEngine/` 또는 `jniLibs/`와 `avatar_ffi.kt`)과 묶음(`bundle/`)을 **함께** 바꾼다. 모델을 쓰면 `ActingModel/`도 바꾼다.
+3. 표의 「앱이 할 일」을 적용한다.
+4. 조합 몇 개로 `engine.missing()`이 비어 있는지 본다. 비어 있지 않으면 앱의 아이템 목록과 묶음이 어긋난 것이다.
+5. 채팅방에서 메시지 연기, 30초 넘게 기다리기, 연기 중단을 한 번씩 해 본다.

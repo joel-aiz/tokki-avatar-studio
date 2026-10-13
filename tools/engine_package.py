@@ -12,6 +12,8 @@ usage: .venv/bin/python tools/engine_package.py [--platforms ios android] [--mod
        android/java/       the Kotlin bindings (uniffi/avatar_ffi/avatar_ffi.kt; they need net.java.dev.jna:jna)
        android/bundle/     the same data
        package.json        what was made: a platform's time, commit, item count and files with their sizes
+       engine-app-guide.md how an app uses the engine and what an app does after a change (docs/engine-app-guide.md,
+                           as it is when the package is made)
 
 steps (the 패키지 tab's bar moves a step at a time, item by item within the bundle)
   bundle   pipeline/engine_bundle.py --all -> build/engine_bundle
@@ -37,6 +39,7 @@ ENGINE = ROOT / "engine"
 BUNDLE = ROOT / "build" / "engine_bundle"
 OUT = Path(os.environ.get("AVATAR_ENGINE_PACKAGE") or ROOT / "build" / "engine_package")
 MODEL = ROOT / "models" / "qwen-acting-v5-Q4_K_M.gguf"  # the acting model the iOS example bundles (Git LFS)
+GUIDE = ROOT / "docs" / "engine-app-guide.md"  # how an app uses the engine and what changed: goes with the package
 
 PLATFORMS = {"ios": "iOS", "android": "Android"}  # in the order they are built and shown
 LABELS = {"bundle": "데이터 묶음 만들기", "ios": "iOS 엔진 빌드", "llama": "iOS 모델 실행기 빌드",
@@ -175,6 +178,8 @@ def run(platforms, model=False, model_file=None, progress=None):
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
+    if GUIDE.exists():  # (after every step went through: a failed build leaves the guide of the package before)
+        shutil.copyfile(GUIDE, OUT / GUIDE.name)
     made = info()["platforms"]
     items = len(json.loads((BUNDLE / "manifest.json").read_text()).get("items", {}))
     for platform in platforms:
