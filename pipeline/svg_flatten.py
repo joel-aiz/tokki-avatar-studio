@@ -175,12 +175,23 @@ def gradient_colors(root):
     return out
 
 
-def flatten(svg_text, scale=1.0):
-    """-> (paths, width, height, notes). Each path: d, paint attrs, color_id, ids, element_id."""
+def flatten(svg_text, scale=1.0, frame=None):
+    """-> (paths, width, height, notes). Each path: d, paint attrs, color_id, ids, element_id.
+
+    frame (width, height): the box the drawing is shown in. A drawing of another size is fitted into it whole and
+    centered, as a page or an app shows an SVG in a box (preserveAspectRatio xMidYMid meet); the size returned is
+    then the frame's."""
     root = ET.fromstring(svg_text)
     width = num(root.attrib, "width", 0) or float(root.get("viewBox", "0 0 0 0").split()[2])
     height = num(root.attrib, "height", 0) or float(root.get("viewBox", "0 0 0 0").split()[3])
     base = np.diag([scale, scale, 1.0])
+    out_width, out_height = width, height
+    if frame and (width, height) != tuple(frame) and width > 0 and height > 0:
+        fit = min(frame[0] / width, frame[1] / height)
+        base = base @ np.array([[fit, 0, (frame[0] - width * fit) / 2], [0, fit, (frame[1] - height * fit) / 2],
+                                [0, 0, 1]])
+    if frame:
+        out_width, out_height = frame
     vb = root.get("viewBox")
     if vb:
         vx, vy, vw, vh = [float(v) for v in re.split(r"[\s,]+", vb.strip())]
@@ -244,7 +255,7 @@ def flatten(svg_text, scale=1.0):
     paint0 = {k: root.get(k) for k in INHERITED if root.get(k) is not None}
     for child in root:
         walk(child, base, paint0, 1.0, None, [])
-    return [p for p in paths if p["d"]], width * scale, height * scale, sorted(notes)
+    return [p for p in paths if p["d"]], out_width * scale, out_height * scale, sorted(notes)
 
 
 def to_svg(paths, width, height):

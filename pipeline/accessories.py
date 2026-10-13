@@ -146,6 +146,7 @@ def _slot_of(catalog, item):
 
 def errors(config, catalog):
     """What is wrong with the accessory settings (empty: nothing)."""
+    from catalog_scene import FRAME
     from svg_flatten import flatten
     msgs = []
     for item, parts in config.items():
@@ -153,7 +154,7 @@ def errors(config, catalog):
         if not slot:
             msgs.append(f"{item!r} is not a catalog item")
             continue
-        layers = {l.layer_key: flatten(l.svg.read_text(), 1.0)[0] for l in catalog.item_layers(slot, item)}
+        layers = {l.layer_key: flatten(l.svg.read_text(), 1.0, frame=FRAME)[0] for l in catalog.item_layers(slot, item)}
         drawn = set(parts) - set(GENERATED)
         for kind, rule in parts.items():
             if kind in TRACK_KINDS:
