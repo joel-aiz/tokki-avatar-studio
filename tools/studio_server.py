@@ -65,8 +65,9 @@ API (JSON)
                               "interruptAt"?: s the acting is interrupted at (both avatars go over to waiting over
                               "interruptBlend"? s; the animations are the moments around the cut alone:
                               "interrupted": {"at", "blend", "from"} too)
-  GET  /api/chat/options     what a direction of the 채팅 tab is put together from: {"feelings", "looks", "gestures",
-                              "marks"}, each {name: its name in Korean}
+  GET  /api/chat/options     what a direction of the 채팅 tab is put together from: {"feelings", "looks", "heads",
+                              "gestures", "marks"}, each {name: its name in Korean}; and the presets to start from
+                              ("presets": catalog/direction_presets.json, "groups": their groups' names)
   GET  /api/rig/options      what the 리깅 tab offers (rig_pose.options): channels, feelings, marks, effects, gestures
   POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "legs", "leg_limits",
                               "heart", "gesture",
@@ -605,14 +606,22 @@ LOOK_LABELS = {"front": "정면", "up": "위", "down": "아래", "left": "왼쪽
                "up_right": "오른쪽위", "down_left": "왼쪽아래", "down_right": "오른쪽아래", "other": "상대"}
 
 
+HEAD_LABELS = {"nod": "끄덕임", "shake": "도리도리", "bow": "꾸벅", "tilt": "갸웃", "tilt_left": "갸웃(왼쪽)",
+               "tilt_right": "갸웃(오른쪽)"}
+PRESET_GROUPS = {"idle": "대기", "event": "이벤트"}
+
+
 def chat_options():
     """GET /api/chat/options: what a direction of the 채팅 tab is put together from (acting.clean_direction), each
-    with its name in Korean: {"feelings", "looks", "gestures", "marks"}."""
+    with its name in Korean: {"feelings", "looks", "heads", "gestures", "marks"}; and the presets to start from
+    (catalog/direction_presets.json: "presets", their groups' names in "groups")."""
     import acting
     labels = mark_names()
     return {"feelings": {k: v for k, v in acting.LABELS.items() if k != "neutral"}, "looks": LOOK_LABELS,
+            "heads": {h: HEAD_LABELS[h] for h in acting.DIRECT_HEADS},
             "gestures": {g: tag for tag, g in reversed(acting.GESTURE_TAGS.items())},
-            "marks": {m: labels.get(m, m) for m in acting.MARK_CLIPS}}
+            "marks": {m: labels.get(m, m) for m in acting.MARK_CLIPS},
+            "presets": acting.DIRECT_PRESETS, "groups": PRESET_GROUPS}
 
 
 def interrupt_at(body):

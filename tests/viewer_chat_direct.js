@@ -38,11 +38,26 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const unknown = await page.evaluate(() => ({ rows: document.querySelectorAll('#chat-log li').length,
                                                  toast: document.getElementById('toast').textContent }));
     await page.$eval('#chat-direct-gaze', (x) => { x.value = ''; });
-    // then a message: said after the direction
+    // a preset: its direction fills the fields, to put in as it is or changed first
+    await page.select('#chat-direct-feel', '');
+    const groups = await page.$$eval('#chat-direct-preset optgroup', (gs) => gs.map((g) => [g.label, g.children.length]));
+    await page.select('#chat-direct-preset', 'idle_tilt_at_other');
+    const value = (id) => page.$eval('#' + id, (x) => (x.type === 'checkbox' ? x.checked : x.value));
+    const filled = { gaze: await value('chat-direct-gaze'), head: await value('chat-direct-head'), each: await value('chat-direct-each'),
+                     order: await value('chat-direct-order'), natural: await value('chat-direct-natural'),
+                     repeat: await value('chat-direct-repeat'), hold: await value('chat-direct-hold'),
+                     feel: await value('chat-direct-feel'), picked: await value('chat-direct-preset') };
+    await page.$eval('#chat-direct-head', (x) => { x.value = '갸웃, 끄덕임'; });  // (changed first)
+    await page.click('#chat-direct-form button[type="submit"]');
+    await ready(2);
+    const preset = await page.evaluate(() => ({ sent: window.studioChatSent,
+      row: document.querySelector('#chat-log li:last-child').textContent.trim(),
+      need: document.getElementById('chat-need-text').textContent }));
+    // then a message: said after the directions
     await page.click('#chat-who button[data-who="other"]');
     await page.type('#chat-input', '뭘 그렇게 봐?');
     await page.click('#chat-form button[type="submit"]');
-    await ready(2);
+    await ready(3);
     await page.click('#chat-log li.direct .bubble');  // the direction's row: played from it
     await new Promise((r) => setTimeout(r, 400));
     const played = await page.evaluate(() => ({
@@ -50,7 +65,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       nowHidden: document.getElementById('chat-now').hidden,
       starts: [...document.querySelectorAll('#chat-log li')].map((li) => Number(li.dataset.t)),
       players: [...document.querySelectorAll('.chat-stage .frame')].map((f) => f.querySelectorAll('svg').length) }));
-    process.stdout.write(JSON.stringify({ empty, alone, unknown, played, errors }));
+    process.stdout.write(JSON.stringify({ empty, alone, unknown, groups, filled, preset, played, errors }));
   } finally {
     await browser.close();
   }

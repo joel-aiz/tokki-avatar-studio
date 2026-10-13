@@ -316,6 +316,12 @@ def test_the_chat_api_acts_a_direction_between_the_messages(server):
     assert options["looks"]["up_left"] == "왼쪽위" and options["looks"]["other"] == "상대" and len(options["looks"]) == 10
     assert options["gestures"]["wave"] == "손흔들기" and set(options["gestures"]) == set(acting_gestures())
     assert options["marks"]["question"] and set(options["marks"]) == set(acting_marks())
+    import acting
+    assert options["heads"]["tilt"] == "갸웃" and set(options["heads"]) == set(acting.DIRECT_HEADS)
+    assert options["presets"] == acting.DIRECT_PRESETS and options["groups"] == {"idle": "대기", "event": "이벤트"}
+    # (a direction of the head alone is acted too)
+    nod = post([body["messages"][0], {"who": "me", "direct": {"head": ["tilt", "nod"]}}])
+    assert nod["lines"][1]["direct"] == {"head": ["tilt", "nod"]} and nod["lines"][1]["t1"] > nod["lines"][1]["t0"]
 
 
 def test_the_chat_room_puts_a_direction_in(server):
@@ -337,8 +343,21 @@ def test_the_chat_room_puts_a_direction_in(server):
     assert alone["gaze"] == "", "the places stay typed in after the direction went in"
     assert alone["chat"]["said"] == [0] and alone["chat"]["lengths"] == [0]  # (a chat of no message plays)
     assert shown["unknown"]["rows"] == 1 and "뒤" in shown["unknown"]["toast"]
+    # a preset fills the fields (the picker itself goes back: what is in the fields is what goes in), and what was
+    # changed in them is what is put in
+    import acting
+    idle = sum(p["group"] == "idle" for p in acting.DIRECT_PRESETS)
+    assert shown["groups"] == [["대기", idle], ["이벤트", len(acting.DIRECT_PRESETS) - idle]]
+    assert shown["filled"] == {"gaze": "상대", "head": "갸웃", "each": "1.8", "order": "listed", "natural": True,
+                               "repeat": False, "hold": "", "feel": "", "picked": ""}
+    preset = shown["preset"]
+    assert not preset["need"], preset["need"]
+    assert preset["sent"] == {"who": "me", "direct": {"gaze": {"to": ["other"], "order": "listed", "natural": True,
+                                                                "repeat": False, "each": 1.8},
+                                                       "head": ["tilt", "nod"]}}
+    assert "머리 갸웃 → 끄덕임" in preset["row"] and "시선 상대" in preset["row"]
     played = shown["played"]
-    direction, message = played["starts"]
+    direction, _, message = played["starts"]
     assert direction < message and direction - 0.25 <= played["t"] < message
     assert len(played["now"]) == 1 and "direct" in played["now"][0].split() and played["nowHidden"]
     assert all(n > 0 for n in played["players"])
@@ -414,7 +433,19 @@ DIRECTED = [
     ("a feeling and a look", {"feel": {"name": "love", "level": 1.0}, "gaze": {"to": ["other", "up_left"]}, "hold": 3.0}),
     ("spirals for eyes", {"feel": {"name": "dizzy", "level": 0.9}}),
     ("then its avatar speaks", {"feel": {"name": "joy", "level": 0.9}}),
+    ("the head's moves", {"head": ["tilt_left", "nod", "shake", "bow"]}),
+    # (presets of catalog/direction_presets.json: a look far to a side, a look with a tilt, a look and two moves)
+    ("idle_look_far", {"gaze": {"to": [[0.9, -0.1], [-0.9, -0.1]], "each": 2.2, "order": "random"}, "hold": 2.5}),
+    ("idle_tilt_at_other", {"gaze": {"to": ["other"], "each": 1.8}, "head": ["tilt"]}),
+    ("idle_look_then_nod", {"gaze": {"to": ["left", "right"], "each": 0.8}, "head": ["tilt", "nod"]}),
 ]
+
+
+def test_the_presets_drawn_are_the_presets():
+    import acting
+    by_id = {p["id"]: p["direct"] for p in acting.DIRECT_PRESETS}
+    assert all(by_id[what] == direct for what, direct in DIRECTED if what in by_id)
+    assert sum(what in by_id for what, _ in DIRECTED) == 3
 
 
 @pytest.mark.parametrize("what, direct", DIRECTED, ids=[w for w, _ in DIRECTED])
