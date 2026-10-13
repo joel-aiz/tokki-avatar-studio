@@ -539,6 +539,45 @@ def clean_direction(d):
     return out
 
 
+# waiting (a line {"wait": s} of a script: no message for that long). An avatar that waits does, by itself and now and
+# then, one of the idle presets (DIRECT_PRESETS of the group "idle": the eyes and the head), and blinks more often
+# and quicker than while it acts: it stood too still, a blink every 2.5 to 5 s and nothing else
+WAIT_RANGE = (0.5, 120.0)      # s a wait may last
+IDLE_FIRST = (1.0, 3.0)        # s it waits before the first thing it does
+IDLE_GAP = (2.0, 5.0)          # s between the end of one and the start of the next
+IDLE_RECENT = 5                # not one of its last so many again
+IDLE_END = 0.6                 # s before the waiting is over by which what it does is over
+IDLE_BLINK_EVERY = (1.8, 3.6)  # s between blinks while it waits (the neutral's: 2.5 to 5)
+IDLE_BLINK_LEN = 0.85          # x a blink's length while it waits
+
+
+def clean_wait(seconds):
+    """s a line {"wait"} lasts; ValueError when it is no such time."""
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or \
+            not (isinstance(seconds, int) or math.isfinite(seconds)) or not WAIT_RANGE[0] <= seconds <= WAIT_RANGE[1]:
+        raise ValueError(f"wait: {WAIT_RANGE[0]:g} to {WAIT_RANGE[1]:g} s")
+    return float(seconds)
+
+
+def idle_picks(who, line_no, t0, t1, toward=None):
+    """What an avatar does by itself while it waits from t0 to t1: [(s it starts, the idle preset, its
+    direction_span)], in time order. A moment of waiting first (IDLE_FIRST), a rest after each (IDLE_GAP), not one of
+    its last IDLE_RECENT again, all over IDLE_END s before the waiting is. Drawn from the avatar and the line's
+    number: the same when the plan is made again, another for the other avatar (they are not seen to move as one)."""
+    rng = random.Random(int(hashlib.sha1(f"{line_no}:wait:{who}".encode()).hexdigest()[:8], 16))
+    idle = [p for p in DIRECT_PRESETS if p["group"] == "idle"]
+    out, at = [], t0 + rng.uniform(*IDLE_FIRST)
+    while idle:
+        recent = [p["id"] for _, p, _ in out[-min(IDLE_RECENT, len(idle) - 1):]] if len(idle) > 1 else []
+        preset = rng.choice([p for p in idle if p["id"] not in recent])
+        span = direction_span(clean_direction(preset["direct"]), at, f"{line_no}.{who}.{len(out)}", toward)
+        if span["end"] > t1 - IDLE_END:
+            break
+        out.append((at, preset, span))
+        at = span["end"] + rng.uniform(*IDLE_GAP)
+    return out
+
+
 GAINS = {"gaze": (1.0, 3.0), "head": (1.0, 3.0)}  # how much larger the studio may try the looks and the head's moves
 
 
@@ -1703,10 +1742,11 @@ def with_moods(lines, who_of):
     (a chat's other avatar timing it: speak_span) acts as in the whole."""
     moods, out, asked_by = {}, [], None
     # (who says a line: one that is only directed says nothing, and is not counted: how it listened would change)
-    everyone = {who_of(line) for line in lines if line.get("direct") is None}
+    silent = lambda line: line.get("direct") is not None or line.get("wait") is not None  # noqa: E731
+    everyone = {who_of(line) for line in lines if not silent(line)}
     for line in lines:
         who = who_of(line)
-        if line.get("direct") is not None:  # a direction says nothing: the moods and who asked stay as they are
+        if silent(line):  # a direction, a wait: nothing is said, the moods and who asked stay as they are
             out.append({**line, "mood": dict(moods.get(who, {})), "moods": {w: dict(m) for w, m in moods.items()},
                         "asked": False})
             continue
@@ -1841,6 +1881,7 @@ def perform(script):
     targets = []  # [(time, emotion pose)]: laid out as curves once all times are known
     moods = [(0.0, BEHAVIORS["neutral"])]  # [(from time, Behavior)]: how the eyes and the head move then
     gaze_shifts = []  # times the gaze moves a lot (a blink goes with them)
+    waits = []  # [(from, to) s]: the avatar waits (a line {"wait"}): it blinks more often then
     onsets = []  # times a new feeling comes on (a blink goes with them first of all)
     sentence_ends = []
     feeling = [None, 0.0]  # the strongest emotion of the last sentence and its level: a change of it is an onset
@@ -1914,10 +1955,52 @@ def perform(script):
             gaze.pulse(ch, at, [(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)])
         gaze_shifts.extend([at + 0.1, at + hold + 0.15])
 
+    def look_and_move(given, span, start):
+        """A direction's head and eyes (clean_direction, direction_span), from `start`: the actor's own nod, shake
+        and bow or a tilt held; the eyes from place to place, never in a frame (DIRECT_SHIFT), then ahead again."""
+        for kind, side, at in span["head"]:
+            if kind == "nod":
+                head.pulse("head_nod", at, NOD)
+            elif kind == "shake":
+                shake_head(head, at)
+            elif kind == "bow":
+                bow_head(head, at, gaze_shifts)
+            else:
+                head.pulse("head_tilt", at, [(0.0, 0.0), (0.35, DIRECT_TILT * side),
+                                             (0.35 + DIRECT_TILT_HOLD, DIRECT_TILT * side),
+                                             (DIRECT_HEAD_LENGTHS["tilt"], 0.0)])
+        if span["stops"]:
+            last = span["stops"][-1][3]
+            for i, ch in enumerate(("gaze_x", "gaze_y")):
+                keys = [(start, 0.0)]
+                for stay in span["stops"]:
+                    keys += [(stay[2], stay[i]), (stay[3], stay[i])]
+                look.pulse(ch, 0.0, keys + [(last + DIRECT_SHIFT, 0.0)])
+            if given["gaze"]["natural"]:  # a blink goes with a far move, the last one back ahead too
+                path = [(0.0, 0.0, start, start)] + span["stops"] + [(0.0, 0.0, last + DIRECT_SHIFT, 0.0)]
+                for a, b in zip(path, path[1:]):
+                    if math.hypot(b[0] - a[0], b[1] - a[1]) >= DIRECT_BLINK_FROM:
+                        gaze_shifts.append(a[3] + 0.1)
+
     for line_no, line in enumerate(script_lines, first_no):
         speaker = line.get("speaker", "bot") if me is None else "bot" if line.get("who") == me else "user"
         text = line.get("text", "")
         rng = random.Random(seed_of(f"{line_no}:{speaker}:{text}"))
+        if line.get("wait") is not None:
+            # no message for a while (clean_wait): every avatar waits, at rest, and does by itself now and then one of
+            # the idle presets (idle_picks: its own, so two avatars are not seen to move as one); it blinks more
+            # often meanwhile (IDLE_BLINK_*, below). The line after starts when the waiting is over
+            until = t + clean_wait(line["wait"])
+            emotion_to({}, t + EASE_IN)
+            feeling[0], feeling[1] = None, 0.0
+            picks = idle_picks(me if me is not None else "bot", line_no, t, until, script.get("toward"))
+            for start, preset, span in picks:
+                look_and_move(clean_direction(preset["direct"]), span, start)
+            waits.append((t, until))
+            lines.append({"speaker": "bot", "text": "", "t0": t, "t1": until, "cps": None, "line": line_no, "ends": [],
+                          "chars": [], "wait": True, "idle": [[round(start, 3), preset["id"]] for start, preset, _ in picks]})
+            t = until
+            continue
         if line.get("direct") is not None:
             # a direction (clean_direction): no words. Its avatar wears the feeling a while, with what the feeling does
             # besides its face (or the parts named instead), and looks where it is told; the others wait. The times
@@ -1949,29 +2032,7 @@ def perform(script):
                 else:  # a look alone: from the rest face (an engine's avatars are directed while they wait: at rest),
                     emotion_to({}, t + EASE_IN)  # the face of the line before going as the eyes go
                     feeling[0], feeling[1] = None, 0.0
-                for kind, side, start in span["head"]:  # the head: the actor's own nod, shake and bow, or a tilt held
-                    if kind == "nod":
-                        head.pulse("head_nod", start, NOD)
-                    elif kind == "shake":
-                        shake_head(head, start)
-                    elif kind == "bow":
-                        bow_head(head, start, gaze_shifts)
-                    else:
-                        head.pulse("head_tilt", start, [(0.0, 0.0), (0.35, DIRECT_TILT * side),
-                                                        (0.35 + DIRECT_TILT_HOLD, DIRECT_TILT * side),
-                                                        (DIRECT_HEAD_LENGTHS["tilt"], 0.0)])
-                if span["stops"]:  # the eyes from place to place, never in a frame (DIRECT_SHIFT), then ahead again
-                    last = span["stops"][-1][3]
-                    for i, ch in enumerate(("gaze_x", "gaze_y")):
-                        keys = [(t, 0.0)]
-                        for stay in span["stops"]:
-                            keys += [(stay[2], stay[i]), (stay[3], stay[i])]
-                        look.pulse(ch, 0.0, keys + [(last + DIRECT_SHIFT, 0.0)])
-                    if given["gaze"]["natural"]:  # a blink goes with a far move, the last one back ahead too
-                        path = [(0.0, 0.0, t, t)] + span["stops"] + [(0.0, 0.0, last + DIRECT_SHIFT, 0.0)]
-                        for a, b in zip(path, path[1:]):
-                            if math.hypot(b[0] - a[0], b[1] - a[1]) >= DIRECT_BLINK_FROM:
-                                gaze_shifts.append(a[3] + 0.1)
+                look_and_move(given, span, t)
             lines.append({"speaker": speaker, "text": "", "t0": t, "t1": span["end"], "cps": None, "line": line_no,
                           "ends": [], "chars": [], "direct": True, "direction": line["direct"]})
             t = span["next"]  # (after the rest it went back to: a face laid sooner lay before that rest and was wiped)
@@ -2444,9 +2505,10 @@ def perform(script):
     wanted = sorted(set(gaze_shifts + ends_blink))
     rng = random.Random(seed_of(first_text) + 1)  # in time order: what comes later changes nothing before it
     k = 1.2 + rng.random()
+    waiting = lambda at: any(a <= at < b for a, b in waits)  # noqa: E731
     while k < duration - 0.5:
         wanted.append(k)
-        lo, hi = mood_at(k).blink_every
+        lo, hi = IDLE_BLINK_EVERY if waiting(k) else mood_at(k).blink_every  # (waiting: more often, it stood too still)
         k += lo + (hi - lo) * rng.random()
     placed = []  # the onsets' blinks first, then the others where there is room (0.8 s apart)
     placed = [at for at in swaps if 0.1 < at < duration - 0.3]
@@ -2458,7 +2520,7 @@ def perform(script):
             continue
         placed.append(at)
     for at in placed:
-        slow = mood_at(at).blink_len
+        slow = mood_at(at).blink_len * (IDLE_BLINK_LEN if waiting(at) else 1.0)
         for dt, v in ((0, 0.0), (0.05, 0.5), (0.08, 1.0), (0.12, 1.0), (0.16, 0.5), (0.22, 0.0)):  # shut a frame or more
             blinks.add("blink", at + dt * slow, v)
     # saccades: small darts of the eyes, held a while (the gaze is never quite still); frequent and wide
