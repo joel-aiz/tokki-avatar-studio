@@ -432,6 +432,93 @@ EMOJI = {k: tuple(v) for k, v in RECIPES.get("emoji", {}).items()}
 EMOJI_HOLD = 1.6      # s the face of a message of emoji alone is held
 EMOJI_LEVELS = {1: 0.4, 2: 0.7, 3: 1.0}
 
+# a direction (a line with "direct" and no text): what an app has an avatar act at an event of its screen, without a
+# message: a feeling and where to look, put together (docs/face-acting.md 「연기 지시」). As a message of emoji alone
+# is acted: the face comes on, is held and goes back to rest, the mouth still
+DIRECT_LOOKS = {"front": (0.0, 0.0), "up": (0.0, -0.7), "down": (0.0, 0.7), "left": (-0.7, 0.0), "right": (0.7, 0.0),
+                "up_left": (-0.5, -0.5), "up_right": (0.5, -0.5), "down_left": (-0.5, 0.5),
+                "down_right": (0.5, 0.5)}  # a place to look by its name (gaze x, y: as far as LOOKS, the cue tags')
+DIRECT_OTHER = "other"          # a place to look: the other avatar (a chat's "toward")
+DIRECT_OPEN = "until released"  # a hold with no end of its own (an engine's app ends it; a script: as none given)
+DIRECT_LEVEL = 0.6              # a feeling's level when none is given
+DIRECT_EACH = 1.0               # s the eyes stay on a place when none is given
+DIRECT_SHIFT = 0.25             # s the eyes take from one place to the next
+DIRECT_VARY = (0.7, 1.3)        # natural: each stay this share of "each", drawn anew for every place
+DIRECT_BLINK_FROM = 0.5         # natural: a move of the gaze this far or farther blinks
+DIRECT_EACH_RANGE = (0.3, 60.0)
+DIRECT_HOLD_RANGE = (0.3, 600.0)
+DIRECT_PLACES = 12              # the most places a direction looks at
+
+
+def clean_direction(d):
+    """A direction as the actor reads it, what it leaves out filled in: {"feel": (name, level) or None, "parts":
+    {"gesture", "mark", "effects": what takes the place of the feeling's own, each only if given}, "gaze": {"to":
+    [a name of DIRECT_LOOKS, DIRECT_OTHER or (x, y)], "each", "order", "natural", "repeat"} or None, "hold": s or
+    None (its own length), "open": held till it is released}. ValueError when it is not one; the message names the
+    member, never what was written in it."""
+    import rig_pose
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
+
+    def within(what, v, lo, hi):
+        if not (number(v) and lo <= v <= hi):
+            raise ValueError(f"direct.{what}: {lo:g} to {hi:g}")
+        return float(v)
+
+    def members(what, got, known):
+        if not isinstance(got, dict) or set(got) - set(known):
+            raise ValueError(f"direct{what}: an object of {', '.join(known)}")
+
+    members("", d, ("feel", "parts", "gaze", "hold"))
+    feel, parts, gaze, hold = (d.get(k) for k in ("feel", "parts", "gaze", "hold"))
+    if feel is None and gaze is None:
+        raise ValueError("direct: a feel or a gaze")
+    out = {"feel": None, "parts": {}, "gaze": None, "hold": None, "open": hold == DIRECT_OPEN}
+    if feel is not None:
+        members(".feel", feel, ("name", "level"))
+        name = feel.get("name")
+        if not isinstance(name, str) or name not in SPLIT or name == "neutral":
+            raise ValueError("direct.feel.name: a feeling the actor has")
+        out["feel"] = (name, within("feel.level", feel.get("level", DIRECT_LEVEL), 0.0, 1.0))
+    if parts is not None:
+        members(".parts", parts, ("gesture", "mark", "effects"))
+        if feel is None:
+            raise ValueError("direct.parts: the parts of a feel")
+        for key, known in (("gesture", set(GESTURE_TAGS.values())), ("mark", set(MARK_CLIPS))):
+            if key in parts:
+                if not isinstance(parts[key], str) or (parts[key] != "none" and parts[key] not in known):
+                    raise ValueError(f'direct.parts.{key}: one the actor has, or "none"')
+                out["parts"][key] = parts[key]
+        if "effects" in parts:
+            names = parts["effects"]
+            if not isinstance(names, list) or any(not isinstance(n, str) or n not in rig_pose.EFFECTS for n in names) \
+                    or any(sum(e in names for e in group) > 1 for group in rig_pose.EFFECT_EXCLUSIVE):
+                raise ValueError("direct.parts.effects: a list of effects the actor has, one of a kind")
+            out["parts"]["effects"] = list(dict.fromkeys(names))
+    if gaze is not None:
+        members(".gaze", gaze, ("to", "each", "order", "natural", "repeat"))
+        to = gaze.get("to")
+        if not isinstance(to, list) or not 0 < len(to) <= DIRECT_PLACES:
+            raise ValueError(f"direct.gaze.to: 1 to {DIRECT_PLACES} places")
+        places = []
+        for p in to:
+            if isinstance(p, str) and (p in DIRECT_LOOKS or p == DIRECT_OTHER):
+                places.append(p)
+            elif isinstance(p, (list, tuple)) and len(p) == 2 and all(number(v) and -1 <= v <= 1 for v in p):
+                places.append((float(p[0]), float(p[1])))
+            else:
+                raise ValueError(f'direct.gaze.to: a direction\'s name, "{DIRECT_OTHER}" or [x, y] within -1 to 1')
+        if gaze.get("order", "listed") not in ("listed", "random"):
+            raise ValueError('direct.gaze.order: "listed" or "random"')
+        for flag in ("natural", "repeat"):
+            if not isinstance(gaze.get(flag, False), bool):
+                raise ValueError(f"direct.gaze.{flag}: true or false")
+        out["gaze"] = {"to": places, "each": within("gaze.each", gaze.get("each", DIRECT_EACH), *DIRECT_EACH_RANGE),
+                       "order": gaze.get("order", "listed"), "natural": gaze.get("natural", True),
+                       "repeat": gaze.get("repeat", False)}
+    if hold is not None and not out["open"]:
+        out["hold"] = within("hold", hold, *DIRECT_HOLD_RANGE)
+    return out
+
 
 def emoji_feeling(text):
     """(face, act, intensity) of the emoji of a text (the one written most, the first of those), or None."""
