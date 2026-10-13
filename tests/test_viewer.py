@@ -318,6 +318,27 @@ def test_the_chat_api_interrupts_the_acting(server):
         assert e.value.code == 400, bad
 
 
+def test_the_chat_room_interrupts_the_acting(server):
+    """채팅 「중단」: the acting stops where it is, and is shown from a second before going over to waiting; every
+    message is then shown whole, and 재생 plays the whole chat again."""
+    import acting
+    import chat_interrupt
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_interrupt.js"), server, json.dumps(SELECTIONS["face2"])],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["disabledBefore"], "중단 can be pressed with nothing playing"
+    cut = shown["interrupted"]
+    assert cut, shown["need"]
+    assert 1.8 < cut["at"] < 3.2 and cut["blend"] == acting.INTERRUPT_BLEND
+    assert cut["duration"] == pytest.approx(cut["at"] + cut["blend"] + chat_interrupt.IDLE, abs=1 / 30)
+    assert cut["from"] == pytest.approx(cut["at"] - 1.0)  # shown from a second before the cut
+    assert shown["after"]["t"] > cut["at"] + cut["blend"]
+    assert shown["after"]["said"] == shown["after"]["lengths"]  # every message whole, the one cut off too
+    assert shown["nowHidden"] and "중단" in shown["msg"]
+    assert shown["disabledAtEnd"]
+    assert shown["whole"]["t"] < 1.0 and not shown["whole"]["cut"]  # 재생: from the start, the whole chat
+
+
 @pytest.fixture(scope="module")
 def v2_server(store):  # noqa: F811
     """The studio with the acting classifier (format v2; a stand-in: tests/fake_llm.py)."""

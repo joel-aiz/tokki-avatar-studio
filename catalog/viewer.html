@@ -594,6 +594,7 @@
       <div class="row acting-row chat-bar">
         <select id="chat-sample" aria-label="샘플 대화"><option value="">샘플 대화…</option></select>
         <button type="button" class="primary" id="btn-chat-play" title="이 대화를 연기해 처음부터 재생합니다">재생</button>
+        <button type="button" id="btn-chat-interrupt" disabled title="재생 중인 연기를 여기서 중단하고, 두 아바타가 대기 상태로 넘어가는 모습을 봅니다">중단</button>
         <span class="acting-label">말 속도</span>
         <select id="chat-rate" aria-label="말 속도(초당 음절)">
           <option value="7">7음절/초</option><option value="10" selected>10음절/초</option><option value="14">14음절/초</option></select>
@@ -3345,6 +3346,9 @@
   // ---------------------------------------------------------------- 채팅: two avatars, one saying a message while
   // the other listens (POST api/chat: each message classified, both acted on one timeline: acting.chat_motions)
   let chatMessages = [], chatLines = [], chatRes = null, chatPlay = null, chatToken = 0, chatOther = null, chatMe = "";
+  // 「중단」: chatRes is then the interrupted chat (chatRes.interrupted: {at, blend}) and chatWhole the chat as it was
+  // acted whole, which 재생 plays again
+  let chatWhole = null;
   // 나: the editor's avatar ("") or a saved set; 상대: the same as 나 ("") or a saved set (the first by default)
   function chatMeSelection() {
     const set = sets.find((s) => s.id === chatMe);
@@ -3374,7 +3378,11 @@
   }
   $("chat-rate").onchange = () => { if (chatMessages.length) actChat(0); };
   $("chat-at-once").onchange = () => { if (chatMessages.length) actChat(0); };
-  function stopChat() { if (chatPlay) chatPlay.stop(); chatPlay = null; chatRes = null; $("chat-now").hidden = true; }
+  function stopChat() {
+    if (chatPlay) chatPlay.stop();
+    chatPlay = null; chatRes = null; chatWhole = null; $("chat-now").hidden = true;
+    $("btn-chat-interrupt").disabled = true;
+  }
   // 샘플 대화 (catalog/chat_samples.json): picking one fills the chat, 재생 acts it and plays it from the start; each
   // sample one thing to look at (its note)
   let chatSamples = [];
@@ -3400,6 +3408,7 @@
   $("btn-chat-play").onclick = () => {  // the chat played from the start, acted first when it is not yet
     if (!SERVER) return;
     if (!chatMessages.length) { chatNeed("재생할 대화가 없습니다: 샘플 대화를 고르거나 메시지를 보내세요"); return; }
+    if (chatWhole) { chatRes = chatWhole; chatWhole = null; }  // (after 중단: the whole chat again)
     if (chatRes) playChat(0); else actChat(0);
   };
   function renderChat() {
@@ -3498,8 +3507,10 @@
   // the bubbles at t: each line's characters said by then in full color (line.chars: [[n, s]])
   function showChatAt(t) {
     const said = [];
+    // (an interrupted chat: from the cut on nothing is acted, and every message is shown whole)
+    const over = !!(chatRes && chatRes.interrupted) && t >= chatRes.interrupted.at;
     // the message being acted (the last to start by t): under the avatars, and marked in the log
-    const now = chatLines.reduce((k, l, i) => (!l.blocked && l.t0 !== undefined && l.t0 <= t ? i : k), -1);
+    const now = over ? -1 : chatLines.reduce((k, l, i) => (!l.blocked && l.t0 !== undefined && l.t0 <= t ? i : k), -1);
     $("chat-log").querySelectorAll("li").forEach((li) => {
       const i = Number(li.dataset.i), l = chatLines[i];
       li.classList.toggle("now", i === now);
@@ -3507,6 +3518,7 @@
       let n = 0;
       for (const [k, at] of l.chars) { if (at <= t) n = k; else break; }
       if ($("chat-at-once").checked && l.t0 <= t) n = l.text.length;  // (the whole message at once, as it starts)
+      if (over) n = l.text.length;
       n = Math.min(n, l.text.length);
       li.querySelector(".said").textContent = l.text.slice(0, n);
       li.querySelector(".rest").textContent = l.text.slice(n);
@@ -3515,6 +3527,7 @@
     });
     if (now < 0) $("chat-now").hidden = true;
     window.studioChat = { t, said, lengths: chatLines.map((l) => l.text.length) };  // tests/viewer_chat.js
+    window.studioChatCut = !!(chatRes && chatRes.interrupted);  // tests/viewer_chat_interrupt.js
   }
   function playChat(from) {  // both avatars on one clock, from `from` s
     if (chatPlay) chatPlay.stop();
@@ -3538,6 +3551,7 @@
       const t = now();
       anims.forEach((a) => a.goToAndStop(Math.min(a.totalFrames - 1, t * fps), true));
       showChatAt(t);
+      $("btn-chat-interrupt").disabled = !!chatRes.interrupted || t >= end;  // (while a whole chat plays)
       if (t < end) raf = requestAnimationFrame(tick);
     };
     chatPlay = { now, stop: () => cancelAnimationFrame(raf) };
@@ -3601,6 +3615,11 @@
   }
   // the whole chat acted again (the same acting up to the new message: acting is seeded by the words); played on
   // from where it is, or from the new message's start
+  // what POST api/chat is asked with for the chat as it stands
+  function chatBody() {
+    return { me: effectiveSelection(chatMeSelection()), other: effectiveSelection(chatOtherSelection()),
+             messages: chatMessages, rate: Number($("chat-rate").value), atOnce: $("chat-at-once").checked };
+  }
   async function actChat(fromLine) {
     const me = chatMeSelection(), other = chatOtherSelection();
     for (const [who, sel] of [["나", me], ["상대", other]]) {
@@ -3617,9 +3636,7 @@
     const started = performance.now();
     try {
       const res = await fetchJson("api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ me: effectiveSelection(me), other: effectiveSelection(other),
-                               messages: chatMessages, rate: Number($("chat-rate").value),
-                               atOnce: $("chat-at-once").checked }) });
+        body: JSON.stringify(chatBody()) });
       if (token !== chatToken) return;
       chatLines = res.lines;
       chatWords = { emotions: res.emotions || {}, cues: res.cues || {}, gestures: res.gestures || {}, marks: res.marks || {},
@@ -3629,7 +3646,7 @@
       const missing = [...new Set([...res.me.missing, ...res.other.missing])];
       if (!res.me.lottie || !res.other.lottie) throw new Error(`생성된 조각이 없는 아이템이 ${missing.length}개 있습니다`);
       const was = chatPlay ? chatPlay.now() : null;
-      chatRes = res;
+      chatRes = res; chatWhole = null;
       const line = res.lines[fromLine];
       const at = line && line.t0 !== undefined ? Math.max(0, line.t0 - 0.2) : 0;
       playChat(was !== null && was < at ? was : at);
@@ -3647,6 +3664,35 @@
       if (token === chatToken) $("btn-chat-play").disabled = false;  // (a newer chat enables it when it is done)
     }
   }
+  // 중단: the acting stops where it is (the frame held while the server makes what follows: a second or two), then is
+  // shown from a second before: both avatars go over to waiting (pipeline/chat_interrupt.py, as the engine's
+  // Chat::interrupt and playBlended do). Shown from before the cut: the going over alone, after a held frame, says
+  // little of how it joins the acting
+  $("btn-chat-interrupt").onclick = async () => {
+    if (!chatPlay || !chatRes || chatRes.interrupted) return;
+    const at = Math.round(chatPlay.now() * 100) / 100, whole = chatRes, token = ++chatToken;
+    chatPlay.stop();
+    $("btn-chat-interrupt").disabled = $("btn-chat-play").disabled = true;
+    chatWorking("중단한 뒤의 연기를 만드는 중입니다.");
+    try {
+      const res = await fetchJson("api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...chatBody(), interruptAt: at }) });
+      if (token !== chatToken) return;
+      if (!res.me || !res.me.lottie || !res.other.lottie || !res.interrupted) throw new Error("중단한 연기를 받지 못했습니다");
+      chatRes = res; chatWhole = whole;
+      chatWorkMsg = ""; chatNeed("");
+      chatStatus(`${at.toFixed(1)}초에서 중단 · ${res.interrupted.blend}초 동안 대기 상태로`);
+      const from = Math.max(0, at - 1);
+      playChat(from);
+      window.studioChatInterrupted = { at: res.interrupted.at, blend: res.interrupted.blend, duration: res.duration, from };  // tests/viewer_chat_interrupt.js
+    } catch (e) {
+      if (token !== chatToken) return;
+      chatRes = whole;  // (재생 plays the chat as it was)
+      chatWorkMsg = ""; chatNeed("중단한 연기를 만들지 못했습니다: " + e.message);
+    } finally {
+      if (token === chatToken) $("btn-chat-play").disabled = false;
+    }
+  };
   // one input: 상대 / 나 says who sends it, and the turn passes to the other side once it is sent
   let chatWho = "other";
   function setChatWho(who) {
