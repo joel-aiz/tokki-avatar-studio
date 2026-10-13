@@ -62,6 +62,8 @@ API (JSON)
                               by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules.
                               A message may be a direction instead of a text ({"who", "direct": {...}}: acted
                               without words, acting.clean_direction).
+                              "gains"?: {"gaze", "head", "follow"}: the eyes and the head going farther, to compare
+                              (acting.clean_gains; none: the acting as it is), told back as "gains".
                               "interruptAt"?: s the acting is interrupted at (both avatars go over to waiting over
                               "interruptBlend"? s; the animations are the moments around the cut alone:
                               "interrupted": {"at", "blend", "from"} too)
@@ -660,7 +662,8 @@ def chat(body):
     import chat_interrupt
     avatars, messages, rate = clean_chat(body)
     at, blend = interrupt_at(body), interrupt_blend(body)
-    key = json.dumps([messages, rate, body.get("atOnce") is True], ensure_ascii=False)
+    gains = acting.clean_gains(body.get("gains"))  # (larger looks and head moves, to compare: none by default)
+    key = json.dumps([messages, rate, body.get("atOnce") is True, gains], ensure_ascii=False)
     known = acting_state.get("chat")  # (the chat acted last: its labels and both avatars' motions)
     known = known if known and known["key"] == key else None
     # (each with the messages before it: the v2 model reads a plain "응." after a confession as it is meant. A
@@ -673,7 +676,8 @@ def chat(body):
              for (who, text, direct), label in zip(messages, labels)]
     acted = [n for n, line in enumerate(lines) if not line.get("blocked")]
     script = {"lines": [lines[n] for n in acted], "rate": rate,
-              "at_once": body.get("atOnce") is True}  # (each message's text shown whole: a long one acted in short)
+              "at_once": body.get("atOnce") is True,  # (each message's text shown whole: a long one acted in short)
+              **({"gains": gains} if gains else {})}
     catalog = Catalog()
     ensure_items(catalog, list(avatars.values()), "채팅 아바타 준비")
     out, timed = {}, {}
@@ -713,7 +717,8 @@ def chat(body):
                      **{k: line[k] for k in ("t0", "t1", "chars", "acted") if k in line}})
     cut = {"interrupted": {"at": at, "blend": acting.INTERRUPT_BLEND if blend is None else blend,
                            "from": start / acting.FPS}} if at is not None and acted else {}
-    return {**out, **cut, "lines": said, "emotions": acting.LABELS, "cues": acting.CUE_TAGS,
+    return {**out, **cut, **({"gains": gains} if gains else {}), "lines": said, "emotions": acting.LABELS,
+            "cues": acting.CUE_TAGS,
             "gestures": gesture_names(), "marks": mark_names(), "acts": acting.ACT_LABELS}
 
 

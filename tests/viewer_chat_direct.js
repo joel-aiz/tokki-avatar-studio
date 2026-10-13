@@ -65,7 +65,14 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       nowHidden: document.getElementById('chat-now').hidden,
       starts: [...document.querySelectorAll('#chat-log li')].map((li) => Number(li.dataset.t)),
       players: [...document.querySelectorAll('.chat-stage .frame')].map((f) => f.querySelectorAll('svg').length) }));
-    process.stdout.write(JSON.stringify({ empty, alone, unknown, groups, filled, preset, played, errors }));
+    // 고개 움직임 1.5배: the same chat made again with the head's moves larger, to compare
+    const before = await page.evaluate(() => window.studioChatGains);
+    await page.select('#chat-gain-head', '1.5');
+    await ready(4);
+    await page.select('#chat-gain-follow', '0.6,0.8');
+    await ready(5);
+    const gains = await page.evaluate(() => ({ now: window.studioChatGains, rows: document.querySelectorAll('#chat-log li').length }));
+    process.stdout.write(JSON.stringify({ empty, alone, unknown, groups, filled, preset, played, before, gains, errors }));
   } finally {
     await browser.close();
   }

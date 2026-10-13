@@ -539,6 +539,36 @@ def clean_direction(d):
     return out
 
 
+GAINS = {"gaze": (1.0, 3.0), "head": (1.0, 3.0)}  # how much larger the studio may try the looks and the head's moves
+
+
+def clean_gains(g):
+    """A script's "gains", for the studio to compare how far the eyes and the head go: {"gaze": x the looks the actor
+    lays (within GAINS), "head": x the head's own moves, "follow": (the head's turn per gaze x, its bow per gaze y:
+    HEAD_FOLLOW's place, each 0 to 1)}, each only if given. None when there is none or all are as they are: the
+    acting is then as it was, to the last digit. ValueError when it is not one."""
+    if g is None:
+        return None
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and \
+        (isinstance(v, int) or math.isfinite(v))  # noqa: E731
+    if not isinstance(g, dict) or set(g) - {"gaze", "head", "follow"}:
+        raise ValueError("gains: an object of gaze, head, follow")
+    out = {}
+    for key, (lo, hi) in GAINS.items():
+        if key in g:
+            if not (number(g[key]) and lo <= g[key] <= hi):
+                raise ValueError(f"gains.{key}: {lo:g} to {hi:g}")
+            if g[key] != 1:
+                out[key] = float(g[key])
+    if "follow" in g:
+        follow = g["follow"]
+        if not (isinstance(follow, (list, tuple)) and len(follow) == 2 and all(number(v) and 0 <= v <= 1 for v in follow)):
+            raise ValueError("gains.follow: [the head's turn per gaze x, its bow per gaze y], each 0 to 1")
+        if tuple(float(v) for v in follow) != tuple(HEAD_FOLLOW):
+            out["follow"] = (float(follow[0]), float(follow[1]))
+    return out or None
+
+
 def direction_gesture(direct):
     """(gesture, size) a direction's feeling makes, or None: the one named in its place (made as asked, whatever the
     level), else the feeling's own as a sentence of that feeling and level makes it (the hop of joy the smaller one,
@@ -1032,6 +1062,7 @@ class Performance:
     alive: list = field(default_factory=list)  # [(channel, amplitude, periods, phases, lifted)]: ALIVE drifts
     gesture_sizes: dict = field(default_factory=dict)  # {index in gestures: x how far it moves} (a small one: < 1)
     effects: list = field(default_factory=list)  # [(start s, end s, effect name)]: eye and face effects (EFFECT_FEELINGS)
+    gains: dict = None  # clean_gains: larger looks and moves of the head, for the studio to compare (None: as acted)
 
     def bodies(self, fps=FPS, motion_type="human"):
         """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body"),
@@ -1152,11 +1183,23 @@ class Performance:
             v = amp * ends * ((1 + wave) / 2 if lifted else wave)
             if v:
                 pose[ch] = pose.get(ch, 0.0) + v
+        # the studio's comparison (clean_gains; none by default): the looks the actor lays (a glance, the eyes on the
+        # other avatar, a direction's places: not the small darts) larger, the head's own moves larger, the head
+        # following the eyes farther
+        gains = self.gains or {}
+        wide, big, follow = gains.get("gaze", 1.0), gains.get("head", 1.0), gains.get("follow", HEAD_FOLLOW)
+        if wide != 1.0:
+            for ch in ("gaze_x", "gaze_y"):
+                pose[ch] = pose.get(ch, 0.0) + (wide - 1.0) * sum(self.layers[n].value(ch, t) for n in ("gaze", "look"))
+        if big != 1.0:
+            for ch in ("head_turn", "head_tilt", "head_nod", "head_pitch"):
+                pose[ch] = pose.get(ch, 0.0) + (big - 1.0) * self.layers["head"].value(ch, t)
         # the face follows the eyes a moment later: the head turns and bows a little after them, the
         # upper lids come down with a look down and open with a look up
-        gx, gy = (sum(self.layers[n].value(ch, t - GAZE_FOLLOW_LAG) for n in ("gaze", "look", "saccade"))
+        gx, gy = (sum(self.layers[n].value(ch, t - GAZE_FOLLOW_LAG) * (1.0 if n == "saccade" else wide)
+                      for n in ("gaze", "look", "saccade"))
                   for ch in ("gaze_x", "gaze_y"))
-        for ch, v in (("head_turn", HEAD_FOLLOW[0] * gx), ("head_nod", HEAD_FOLLOW[1] * gy),
+        for ch, v in (("head_turn", follow[0] * gx), ("head_nod", follow[1] * gy),
                       ("lid_heavy", LID_FOLLOW[0] * max(gy, 0.0)), ("eyes_wide", LID_FOLLOW[1] * max(-gy, 0.0))):
             if v:
                 pose[ch] = pose.get(ch, 0.0) + v
@@ -2438,7 +2481,7 @@ def perform(script):
     alive = [(ch, amp, tuple(rng.uniform(*ALIVE_PERIOD) for _ in range(2)),
               tuple(rng.uniform(0, 2 * math.pi) for _ in range(2)), lifted) for ch, amp, lifted in ALIVE]
     return Performance(duration, layers, beats, gestures, lines, marks, alive, gesture_sizes,
-                       [tuple(e) for e in effects])
+                       [tuple(e) for e in effects], clean_gains(script.get("gains")))
 
 
 def performance_motion(script, name="acting", fps=FPS, motion_type="human"):
@@ -2484,7 +2527,7 @@ def speak_span(line, t, line_no, rate=None):
 def chat_script(chat, me):
     """The script of one avatar of a chat: its own lines said, the other's heard."""
     return {"lines": chat.get("lines", []), "me": me, "rate": chat.get("rate"), "toward": CHAT_SIDES[me] * CHAT_LOOK,
-            "at_once": chat.get("at_once")}
+            "at_once": chat.get("at_once"), **({"gains": chat["gains"]} if chat.get("gains") else {})}
 
 
 def chat_motions(chat, fps=FPS, motion_types=None):

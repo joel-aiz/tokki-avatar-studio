@@ -324,6 +324,32 @@ def test_the_chat_api_acts_a_direction_between_the_messages(server):
     assert nod["lines"][1]["direct"] == {"head": ["tilt", "nod"]} and nod["lines"][1]["t1"] > nod["lines"][1]["t0"]
 
 
+def test_the_chat_api_tries_larger_looks_and_head_moves(server):
+    """POST api/chat with "gains": the same chat acted with the eyes and the head going farther, to compare; told back
+    as it was read, none by default, what is no gain refused."""
+    base = server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face3"], "rate": 10,
+            "messages": [{"who": "other", "text": "안녕! 오늘 뭐 했어?"}, {"who": "me", "text": "시험 봤어."}]}
+
+    def post(extra):
+        req = urllib.request.Request(f"{base}/api/chat", data=json.dumps({**body, **extra}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as res:
+            return json.loads(res.read())
+
+    plain = post({})
+    assert "gains" not in plain and "gains" not in post({"gains": {"gaze": 1, "head": 1}})
+    big = post({"gains": {"gaze": 2, "head": 1.5, "follow": [0.6, 0.8]}})
+    assert big["gains"] == {"gaze": 2.0, "head": 1.5, "follow": [0.6, 0.8]}
+    assert big["duration"] == plain["duration"] and [l["t0"] for l in big["lines"]] == [l["t0"] for l in plain["lines"]]
+    assert big["me"]["lottie"] != plain["me"]["lottie"], "the chat is drawn the same with larger looks"
+    assert post({})["me"]["lottie"] == plain["me"]["lottie"], "the gains of one chat stay on the next"
+    for bad in ({"gains": {"gaze": 9}}, {"gains": "big"}, {"gains": {"follow": [2, 0]}}):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post(bad)
+        assert e.value.code == 400, bad
+
+
 def test_the_chat_room_puts_a_direction_in(server):
     """채팅 「연기 지시」: a feeling and where to look put together on the page go in as a row of the chat (not a
     bubble), are acted without words, and a message after it is said once it is over."""
@@ -361,6 +387,9 @@ def test_the_chat_room_puts_a_direction_in(server):
     assert direction < message and direction - 0.25 <= played["t"] < message
     assert len(played["now"]) == 1 and "direct" in played["now"][0].split() and played["nowHidden"]
     assert all(n > 0 for n in played["players"])
+    # the head's moves larger, then the head following the eyes farther: the same chat made again each time
+    assert shown["before"] is None
+    assert shown["gains"] == {"now": {"head": 1.5, "follow": [0.6, 0.8]}, "rows": 3}
 
 
 def acting_gestures():
