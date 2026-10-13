@@ -355,6 +355,42 @@ impl Chat {
         self.time()
     }
 
+    /// The chat's acting is interrupted at `now` (the app's clock): the line being said is cut off there and the
+    /// messages still waiting their turn are not acted. -> true if the chat changed: both avatars' plans asked for
+    /// next (`plans(now)`) open at `now` on the rest face and wait, and an app shows the avatars going over to them
+    /// with `play_blended` over `interrupt_blend` s. False, and nothing changed, when both avatars were waiting
+    /// already and no message was in the queue.
+    ///
+    /// As at a fold, what the rules look back at is carried over (the moods, what each side last heard, recent
+    /// gestures and marks: the line cut off counts as said) and the feeling last worn is not; the messages put away
+    /// keep their numbers (the next message's number follows them), and all of them are shown as said.
+    ///
+    /// A `now` before the origin is taken as the origin. Errors: `now` not a number, below 0 or above CLOCK_MAX; the
+    /// chat is then as it was.
+    pub fn interrupt(&mut self, now: f64) -> Result<bool, EngineError> {
+        self.check_clock("now", now)?;
+        let now = py_max(now, self.origin);
+        let waiting = self.said.iter().any(|line| line.start > now);
+        if self.lines.is_empty() || (now >= self.quiet && !waiting) {
+            return Ok(false);
+        }
+        let mut cut = self.clone();
+        cut.fold(now)?;
+        // (the fold kept the messages still to come as the new window's first: they are put away too)
+        let first = u64::try_from(cut.lines.len()).ok().and_then(|n| cut.first.checked_add(n)).ok_or_else(|| input("too many lines to number"))?;
+        cut.lines.clear();
+        cut.first = first;
+        cut.time()?;
+        *self = cut;
+        Ok(true)
+    }
+
+    /// s an app blends the plans of an interrupted chat in over (the rules' INTERRUPT_BLEND; the studio shows the
+    /// same).
+    pub fn interrupt_blend(&self) -> f64 {
+        self.shared.rules.interrupt_blend
+    }
+
     /// A message is said: `who` says `text`, which came to the app at `at` on its clock (None: it follows the message
     /// before as in a script, with no time of its own), judged by `labels` if a model judged it (else by the word
     /// rules). -> the message's number (`ChatLine::number`). On an error the chat is as it was.
