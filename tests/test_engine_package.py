@@ -34,6 +34,8 @@ def built(tmp_path, monkeypatch):
     monkeypatch.setattr(engine_package, "OUT", out)
     monkeypatch.setattr(engine_package, "MODEL", tmp_path / "models" / "acting.gguf")
     write(engine_package.MODEL, "GGUF the model's weights")
+    monkeypatch.setattr(engine_package, "GUIDE", tmp_path / "docs" / "engine-app-guide.md")
+    write(engine_package.GUIDE, "# how an app uses the engine")
     state = {"ran": [], "fails": set(), "out": out, "lib": "so"}
 
     def command(cmd, on_line, **_):
@@ -115,7 +117,26 @@ def test_each_platform_is_collected_with_the_whole_bundle_and_listed(built):
     assert set(sizes) == {"AvatarEngine", "bundle"} and sizes["AvatarEngine"] >= 100  # a folder: all that is in it
     assert [f["path"] for f in made["android"]["files"]] == [
         "jniLibs/arm64-v8a/libavatar_ffi.so", "java/uniffi/avatar_ffi/avatar_ffi.kt", "bundle"]
-    assert not [p for p in out.iterdir() if p.name not in ("ios", "android", "package.json")]  # nothing half made left
+    assert not [p for p in out.iterdir() if p.name not in ("ios", "android", "package.json", "engine-app-guide.md")]  # nothing half made left
+
+
+def test_the_guide_for_an_apps_developers_comes_with_the_package_as_it_is_now(built):
+    """Who gets the package reads how to use it and what changed (docs/engine-app-guide.md): beside the platforms,
+    and the guide of now even when only one platform is made again."""
+    engine_package.run(["ios"])
+    assert (built["out"] / "engine-app-guide.md").read_text() == "# how an app uses the engine"
+    engine_package.GUIDE.write_text("# how an app uses the engine, and what changed")
+    engine_package.run(["android"])
+    assert (built["out"] / "engine-app-guide.md").read_text() == "# how an app uses the engine, and what changed"
+
+
+def test_a_failed_build_leaves_the_guide_of_the_package_before(built):
+    engine_package.run(["ios"])
+    engine_package.GUIDE.write_text("# newer than the package")
+    built["fails"].add("build-ios.sh")
+    with pytest.raises(RuntimeError):
+        engine_package.run(["ios"])
+    assert (built["out"] / "engine-app-guide.md").read_text() == "# how an app uses the engine"
 
 
 def test_the_acting_model_comes_with_its_runner_and_its_file(built):
@@ -158,7 +179,7 @@ def test_a_failed_build_leaves_the_package_of_before_and_says_which_step(built):
     out = built["out"]
     assert json.loads((out / "package.json").read_text()) == before  # (the iOS build went through: still not taken)
     assert (out / "android" / "jniLibs" / "arm64-v8a" / "libavatar_ffi.so").exists()
-    assert not [p for p in out.iterdir() if p.name not in ("ios", "android", "package.json")]
+    assert not [p for p in out.iterdir() if p.name not in ("ios", "android", "package.json", "engine-app-guide.md")]
 
 
 def test_one_platform_made_again_leaves_the_other_as_it_was(built):
