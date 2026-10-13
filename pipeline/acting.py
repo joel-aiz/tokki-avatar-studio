@@ -1609,6 +1609,10 @@ def with_moods(lines, who_of):
     everyone = {who_of(line) for line in lines}
     for line in lines:
         who = who_of(line)
+        if line.get("direct") is not None:  # a direction says nothing: the moods and who asked stay as they are
+            out.append({**line, "mood": dict(moods.get(who, {})), "moods": {w: dict(m) for w, m in moods.items()},
+                        "asked": False})
+            continue
         out.append({**line, "mood": dict(moods.get(who, {})), "moods": {w: dict(m) for w, m in moods.items()},
                     "asked": asked_by is not None and asked_by != who})
         sentences = parse_line(line.get("text", ""), line.get("emotion"), line.get("intensity"), line.get("beats"))
@@ -1817,6 +1821,49 @@ def perform(script):
         speaker = line.get("speaker", "bot") if me is None else "bot" if line.get("who") == me else "user"
         text = line.get("text", "")
         rng = random.Random(seed_of(f"{line_no}:{speaker}:{text}"))
+        if line.get("direct") is not None:
+            # a direction (clean_direction): no words. Its avatar wears the feeling a while, with what the feeling does
+            # besides its face (or the parts named instead), and looks where it is told; the others wait. The times
+            # are direction_span's, so every avatar of a chat goes on from the same moment
+            # (`given`: perform calls the function `direct`, the cue tags', further down)
+            given = clean_direction(line["direct"])
+            span = direction_span(given, t, line_no, script.get("toward"))
+            if speaker == "bot":
+                if given["feel"]:
+                    top, level = given["feel"]
+                    parts, over = recipe(*SPLIT[top]), given["parts"]
+                    at, stop = span["on"], span["stop"]
+                    emotion_to(blend({top: 1.0}, level), at)
+                    onset({top: 1.0}, level, at)
+                    name = over.get("mark", parts.get("mark"))
+                    if name and name != "none":  # (one named is shown whatever the level)
+                        mark(name, level, at + 0.05, stop, 0.0 if "mark" in over else MARK_FROM)
+                    own = parts["gesture"][0] if parts.get("gesture") and level >= parts["gesture"][1] else None
+                    move = over.get("gesture", own)
+                    if move and move != "none":
+                        gesture(move, at - GESTURE_LEAD)
+                    shown = over["effects"] if "effects" in over else \
+                        [n for n, need in parts.get("effects", ()) if level >= need]
+                    effects.extend([max(0.3, at - LEAD), stop + EFFECT_AFTER, n] for n in shown)
+                    emotion_to({}, span["end"])  # ...and back to the rest face: what comes next comes on anew
+                    feeling[0], feeling[1] = None, 0.0
+                    beats.append(Beat("bot", "", at, stop, top, round(level, 2)))
+                if span["stops"]:  # the eyes from place to place, never in a frame (DIRECT_SHIFT), then ahead again
+                    last = span["stops"][-1][3]
+                    for i, ch in enumerate(("gaze_x", "gaze_y")):
+                        keys = [(t, 0.0)]
+                        for stay in span["stops"]:
+                            keys += [(stay[2], stay[i]), (stay[3], stay[i])]
+                        look.pulse(ch, 0.0, keys + [(last + DIRECT_SHIFT, 0.0)])
+                    if given["gaze"]["natural"]:  # a blink goes with a far move, the last one back ahead too
+                        path = [(0.0, 0.0, t, t)] + span["stops"] + [(0.0, 0.0, last + DIRECT_SHIFT, 0.0)]
+                        for a, b in zip(path, path[1:]):
+                            if math.hypot(b[0] - a[0], b[1] - a[1]) >= DIRECT_BLINK_FROM:
+                                gaze_shifts.append(a[3] + 0.1)
+            lines.append({"speaker": speaker, "text": "", "t0": t, "t1": span["end"], "cps": None, "line": line_no,
+                          "ends": [], "chars": [], "direct": True, "direction": line["direct"]})
+            t = span["end"] + 0.1
+            continue
         if speaker != "bot":  # listening: eyes on the speaker, a soft attentive look, nods at the phrase ends
             # in a chat, over the times the other avatar says the line (its own acting times them the same)
             span = speak_span(line, t, line_no, rate) if me is not None else None
