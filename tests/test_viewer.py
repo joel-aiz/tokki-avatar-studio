@@ -412,23 +412,28 @@ DIRECTED = [
     ("a look around, natural", {"gaze": {"to": ["up", "left", "other", "down_right"], "each": 0.8}}),
     ("a look around, as given", {"gaze": {"to": ["left", "right", "up"], "each": 0.6, "natural": False}}),
     ("a feeling and a look", {"feel": {"name": "love", "level": 1.0}, "gaze": {"to": ["other", "up_left"]}, "hold": 3.0}),
+    ("spirals for eyes", {"feel": {"name": "dizzy", "level": 0.9}}),
+    ("then its avatar speaks", {"feel": {"name": "joy", "level": 0.9}}),
 ]
 
 
 @pytest.mark.parametrize("what, direct", DIRECTED, ids=[w for w, _ in DIRECTED])
 def test_a_direction_is_drawn_without_a_pop_or_a_jump(store, catalog, head_box, what, direct):  # noqa: F811
     """A direction as drawn (pipeline/checks.py, as the studio's 점검): from a message, through the direction, into
-    the next message."""
+    the next message (the other avatar's, or its own: said sadly after a glad direction)."""
     import acting
     import checks
-    chat = {"lines": [{"who": "other", "text": "안녕!"}, {"who": "me", "direct": direct}, {"who": "other", "text": "그래."}],
+    after = {"who": "me", "text": "시험 망했어. 진짜 속상해.", "emotion": "sad", "intensity": 0.8} \
+        if what == "then its avatar speaks" else {"who": "other", "text": "그래."}
+    chat = {"lines": [{"who": "other", "text": "안녕!"}, {"who": "me", "direct": direct}, after],
             "rate": None, "at_once": False}
     motion, perf = acting.chat_motions(chat)["me"]
     told = next(l for l in perf.lines if l.get("direct"))
     lottie, missing = catalog_rig.live_compose(catalog, SELECTIONS["face2"], motion, head_box, {})
     assert not missing
     fps = lottie["fr"]
-    frames = list(range(max(0, round(told["t0"] * fps) - 10), min(lottie["op"], round(told["t1"] * fps) + 15)))
+    until = perf.lines[-1]["t1"] if after["who"] == "me" else told["t1"] + 0.5
+    frames = list(range(max(0, round(told["t0"] * fps) - 10), min(lottie["op"], round(until * fps))))
     found = checks.frame_issues(checks.render(lottie, frames), fps)
     assert not found, [{k: v for k, v in i.items() if k != "picture"} | {"frame": frames[i["frame"]]} for i in found]
 

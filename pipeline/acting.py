@@ -457,7 +457,9 @@ def clean_direction(d):
     None (its own length), "open": held till it is released}. ValueError when it is not one; the message names the
     member, never what was written in it."""
     import rig_pose
-    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
+    # (a whole number is finite, however large: math.isfinite cannot take one no float holds)
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and \
+        (isinstance(v, int) or math.isfinite(v))  # noqa: E731
 
     def within(what, v, lo, hi):
         if not (number(v) and lo <= v <= hi):
@@ -520,15 +522,37 @@ def clean_direction(d):
     return out
 
 
+def direction_gesture(direct):
+    """(gesture, size) a direction's feeling makes, or None: the one named in its place (made as asked, whatever the
+    level), else the feeling's own as a sentence of that feeling and level makes it (the hop of joy the smaller one,
+    JOY_HOP; a start, a flinch or a fist a small one when the feeling is a little weaker: GESTURE_SMALL)."""
+    if not direct["feel"]:
+        return None
+    top, level = direct["feel"]
+    named = direct["parts"].get("gesture")
+    if named is not None:
+        return None if named == "none" else (named, 1.0)
+    own = recipe(*SPLIT[top]).get("gesture")
+    if own and level >= own[1]:
+        return own[0], JOY_HOP if own[0] == "hop" and top == "joy" else 1.0
+    if own and own[0] in GESTURE_SMALL and level >= GESTURE_SMALL_FROM:
+        return own[0], GESTURE_SMALL_SIZE
+    return None
+
+
 def direction_span(direct, t, line_no, toward=None):
     """When a direction (clean_direction) laid from t is acted: {"on": s its feeling is on (None: it has none),
     "stops": [(x, y, s the eyes come to it, s they leave it)], "stop": s it is held to, "end": s the avatar is at rest
-    again, looking ahead}. From the direction, where it starts and its line's number alone (its random order and its
-    stays' lengths are drawn from those), so both avatars of a chat time it the same and a plan made again is the
-    same; `toward`: the gaze x of the other avatar (DIRECT_OTHER), which changes no time.
+    again, looking ahead, "next": s the next line may start}. From the direction, where it starts and its line's
+    number alone (its random order and its stays' lengths are drawn from those), so both avatars of a chat time it
+    the same and a plan made again is the same; `toward`: the gaze x of the other avatar (DIRECT_OTHER), which
+    changes no time.
 
     The eyes go first, from t; a feeling is on EASE_IN later and held from then. With no hold given: as long as a
-    message of emoji alone holds its face, or as one round of the places takes, whichever is longer."""
+    message of emoji alone holds its face, or as one round of the places takes, whichever is longer. A gesture whose
+    effects take the place of face parts (dizzy spirals: GESTURE_HIDES) keeps the face till they are gone, whatever
+    the hold: the rest face's lids came down over them. The next line starts with room for its face to come in from
+    rest (its lead and its ease), as a script's first line does."""
     what = json.dumps({k: v for k, v in direct.items() if k != "open"}, sort_keys=True, ensure_ascii=False)
     rng = random.Random(int(hashlib.sha1(f"{line_no}:direct:{what}".encode()).hexdigest()[:8], 16))
     feel, gaze = direct["feel"], direct["gaze"]
@@ -550,6 +574,9 @@ def direction_span(direct, t, line_no, toward=None):
         was = p
     hold = direct["hold"] if direct["hold"] is not None else max(EMOJI_HOLD if feel else 0.0, t + once - held_from)
     stop = held_from + hold
+    move = direction_gesture(direct)
+    if move and move[0] in GESTURE_HIDES:  # (made from on - GESTURE_LEAD: its cover ends 0.1 s after its face span)
+        stop = max(stop, on - GESTURE_LEAD + gesture_motion(move[0]).face_span[1] / FPS + 0.1)
     stops, at, was, todo = [], t, None, first
     while todo:
         for p, stay in todo:
@@ -562,7 +589,8 @@ def direction_span(direct, t, line_no, toward=None):
             at, was = stops[-1][3], p
         else:
             todo = round_of(was) if gaze["repeat"] else None
-    return {"on": on, "stops": stops, "stop": stop, "end": stop + (EASE_IN if feel else DIRECT_SHIFT)}
+    end = stop + (EASE_IN if feel else DIRECT_SHIFT)
+    return {"on": on, "stops": stops, "stop": stop, "end": end, "next": end + LEAD + EASE_IN + 0.1}
 
 
 def emoji_feeling(text):
@@ -1606,7 +1634,8 @@ def with_moods(lines, who_of):
     line before, another's, ended on a question: this one answers it): what came before, so a line acted on its own
     (a chat's other avatar timing it: speak_span) acts as in the whole."""
     moods, out, asked_by = {}, [], None
-    everyone = {who_of(line) for line in lines}
+    # (who says a line: one that is only directed says nothing, and is not counted: how it listened would change)
+    everyone = {who_of(line) for line in lines if line.get("direct") is None}
     for line in lines:
         who = who_of(line)
         if line.get("direct") is not None:  # a direction says nothing: the moods and who asked stay as they are
@@ -1838,16 +1867,20 @@ def perform(script):
                     name = over.get("mark", parts.get("mark"))
                     if name and name != "none":  # (one named is shown whatever the level)
                         mark(name, level, at + 0.05, stop, 0.0 if "mark" in over else MARK_FROM)
-                    own = parts["gesture"][0] if parts.get("gesture") and level >= parts["gesture"][1] else None
-                    move = over.get("gesture", own)
-                    if move and move != "none":
-                        gesture(move, at - GESTURE_LEAD)
+                    move = direction_gesture(given)
+                    # (its own gesture: not the same again for a while, as a sentence's; one named: as asked)
+                    if move and ("gesture" in over or not any(n == move[0] and at - was < GESTURE_REST
+                                                              for was, n in gestures)):
+                        gesture(move[0], at - GESTURE_LEAD, move[1])
                     shown = over["effects"] if "effects" in over else \
                         [n for n, need in parts.get("effects", ()) if level >= need]
                     effects.extend([max(0.3, at - LEAD), stop + EFFECT_AFTER, n] for n in shown)
                     emotion_to({}, span["end"])  # ...and back to the rest face: what comes next comes on anew
                     feeling[0], feeling[1] = None, 0.0
                     beats.append(Beat("bot", "", at, stop, top, round(level, 2)))
+                else:  # a look alone: from the rest face (an engine's avatars are directed while they wait: at rest),
+                    emotion_to({}, t + EASE_IN)  # the face of the line before going as the eyes go
+                    feeling[0], feeling[1] = None, 0.0
                 if span["stops"]:  # the eyes from place to place, never in a frame (DIRECT_SHIFT), then ahead again
                     last = span["stops"][-1][3]
                     for i, ch in enumerate(("gaze_x", "gaze_y")):
@@ -1862,7 +1895,7 @@ def perform(script):
                                 gaze_shifts.append(a[3] + 0.1)
             lines.append({"speaker": speaker, "text": "", "t0": t, "t1": span["end"], "cps": None, "line": line_no,
                           "ends": [], "chars": [], "direct": True, "direction": line["direct"]})
-            t = span["end"] + 0.1
+            t = span["next"]  # (after the rest it went back to: a face laid sooner lay before that rest and was wiped)
             continue
         if speaker != "bot":  # listening: eyes on the speaker, a soft attentive look, nods at the phrase ends
             # in a chat, over the times the other avatar says the line (its own acting times them the same)

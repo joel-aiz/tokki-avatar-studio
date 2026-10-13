@@ -361,3 +361,104 @@ def test_a_script_of_one_avatar_takes_a_direction_too():
 def test_a_line_that_is_no_direction_is_refused():
     with pytest.raises(ValueError):
         acted([HELLO, {"who": "me", "direct": {"feel": {"name": "nowhere"}}}])
+
+
+# ---------------------------------------------------------------- what the review found
+SAID_AFTER = ["시험 망했어. 진짜 속상해.", "나 오늘 너무 힘들었어.", "아니야, 괜찮아.", "하… 그냥 좀 우울해.", "오늘은 그냥 집에 갈래.",
+              "비가 와서 그런가 봐.", "미안, 내가 잘못했어.", "그래도 고마워."]
+
+
+@pytest.mark.parametrize("text", SAID_AFTER)
+def test_a_message_its_avatar_says_right_after_a_direction_keeps_its_face(text):
+    """The avatar that was directed says a message next: the message's face comes in from the rest face the
+    direction went back to, and stays (its first key lay before the direction's rest and was wiped: half the lines
+    were said with no face, after one frame of it)."""
+    sad = {"who": "me", "text": text, "emotion": "sad", "intensity": 0.8}
+    perf = acted([HELLO, {"who": "me", "direct": {"feel": {"name": "joy", "level": 0.9}}}, sad])
+    line, said = told(perf), next(l for l in perf.lines if l["speaker"] == "bot" and not l.get("direct"))
+    want = faces_of("sad", 0.8)
+    top = max(want, key=want.get)
+    mid = (said["t0"] + said["ends"][-1]) / 2
+    assert feels(perf, mid).get(top, 0) > 0.5 * want[top], f"said with {feels(perf, mid)}"
+    frames = [perf.pose(line["t0"] + k / FPS) for k in range(int((said["t1"] - line["t0"]) * FPS) + 1)]
+    step = max(abs(a.get(ch, 0.0) - b.get(ch, 0.0)) for a, b in zip(frames, frames[1:]) for ch in a.keys() | b.keys()
+               if ch.startswith(fc.EXPR) and "@" not in ch)
+    assert step < 0.2, f"a feeling changes by {step:.2f} in a frame"
+    # (room for that face to come in from rest: the words start its lead and its ease after the direction is over)
+    assert said["t0"] >= line["t1"] + acting.LEAD + acting.EASE_IN
+
+
+def test_a_feelings_own_gesture_rests_as_a_sentences_does():
+    """The gesture a feeling makes of itself is the one a sentence of that feeling makes: not the same again within
+    GESTURE_REST s, a hop of joy the smaller one, a start a small one when the feeling is a little weaker. One named
+    in the direction is made as asked."""
+    think = {"feel": {"name": "think", "level": 0.9}, "hold": 3.0}
+    own = acted([HELLO] + [{"who": "me", "direct": think}] * 3)
+    assert [g for _, g in own.gestures] == ["think"], own.gestures
+    assert told(own, 2)["t0"] - own.gestures[0][0] < acting.GESTURE_REST  # (they were all within the rest)
+    named = acted([HELLO] + [{"who": "me", "direct": {**think, "parts": {"gesture": "think"}}}] * 3)
+    assert [g for _, g in named.gestures] == ["think"] * 3
+    hop = acted([HELLO, {"who": "me", "direct": {"feel": {"name": "joy", "level": 1.0}}}])
+    assert [g for _, g in hop.gestures] == ["hop"] and hop.gesture_sizes == {0: acting.JOY_HOP}
+    start = acted([HELLO, {"who": "me", "direct": {"feel": {"name": "surprise", "level": 0.6}}}])
+    assert [g for _, g in start.gestures] == ["surprised"] and start.gesture_sizes == {0: acting.GESTURE_SMALL_SIZE}
+    assert acted([HELLO, {"who": "me", "direct": {"feel": {"name": "surprise", "level": 0.4}}}]).gestures == []
+
+
+def test_a_gesture_that_takes_the_eyes_place_keeps_its_face_till_it_is_gone():
+    """Dizzy: spirals in place of the pupils. The direction's face stays with them (the lids of the rest face came
+    down over the spirals), so it is held as long as they show, whatever its own hold."""
+    for d in ({"feel": {"name": "dizzy", "level": 0.9}}, {"feel": {"name": "dizzy", "level": 0.9}, "hold": 0.5}):
+        perf = acted([HELLO, {"who": "me", "direct": d}, BYE])
+        line = told(perf)
+        (start, name), = perf.gestures
+        assert name == "dizzy"
+        gone = start + acting.gesture_motion("dizzy").face_span[1] / FPS + 0.1  # (the spirals off)
+        want = faces_of("dizzy", 0.9)
+        top = max(want, key=want.get)
+        assert feels(perf, gone).get(top, 0) > 0.5 * want[top], "the face is gone before the spirals"
+        assert line["t1"] >= gone + acting.EASE_IN - 1e-6
+        assert acted([HELLO, {"who": "me", "direct": d}, BYE], "other").lines[1]["t1"] == line["t1"]
+
+
+def test_a_look_around_starts_from_the_rest_face():
+    """A direction of a gaze alone, after a message its avatar said with a feeling: the face goes to rest as the eyes
+    go (an engine takes a direction while its avatars wait: at rest), and nothing changes before the direction."""
+    sad = {"who": "me", "text": "시험 망했어. 진짜 속상해.", "emotion": "sad", "intensity": 0.9}
+    look = {"who": "me", "direct": {"gaze": {"to": ["up", "left", "right"]}}}
+    perf, before = acted([sad, look]), acted([sad])
+    line = told(perf)
+    top = max(faces_of("sad", 0.9), key=faces_of("sad", 0.9).get)
+    assert feels(perf, line["t0"] - 0.05).get(top, 0) > 0.3, "the test's message is not said sadly"
+    assert feels(perf, line["t0"] + acting.EASE_IN + 0.05).get(top, 0) < 0.05, "the eyes look around over a sad face"
+    for k in range(int((line["t0"] - 1.0) * FPS)):
+        pa, pb = before.pose(k / FPS), perf.pose(k / FPS)
+        assert all(abs(pa.get(ch, 0.0) - pb.get(ch, 0.0)) < 1e-9 for ch in pa.keys() | pb.keys()), f"frame {k} changed"
+
+
+def test_a_direction_to_an_avatar_that_says_nothing_changes_nothing_before_it():
+    """An avatar that only listens is directed (the other one typing, say): how it listened before is as it was (the
+    moods counted it among the speakers from the chat's first line on, and its listening changed)."""
+    said = [{"who": "me", "text": "시험 망했어. 진짜 속상해.", "emotion": "sad", "intensity": 0.9},
+            {"who": "me", "text": "그래도 다음엔 잘 볼 거야!", "emotion": "joy", "intensity": 0.8}]
+    directed = said + [{"who": "other", "direct": {"feel": {"name": "curious", "level": 0.8}, "gaze": {"to": ["other"]}}}]
+    who_of = lambda line: line.get("who")  # noqa: E731
+    assert [(l["mood"], l["moods"]) for l in acting.with_moods(directed, who_of)[:2]] == \
+        [(l["mood"], l["moods"]) for l in acting.with_moods(said, who_of)]
+    for who in ("me", "other"):
+        a, b = acted(said, who), acted(directed, who)
+        until = told(b)["t0"] - 1.0
+        for name in ("body",):  # (the breath and the lean too: bones, not face channels)
+            for ch in a.layers[name].channels() | b.layers[name].channels():
+                for k in range(int(until * FPS)):
+                    assert abs(a.layers[name].value(ch, k / FPS) - b.layers[name].value(ch, k / FPS)) < 1e-9, f"{who}: {ch} at frame {k}"
+        for k in range(int(until * FPS)):
+            pa, pb = a.pose(k / FPS), b.pose(k / FPS)
+            assert all(abs(pa.get(ch, 0.0) - pb.get(ch, 0.0)) < 1e-9 for ch in pa.keys() | pb.keys()), f"{who}: frame {k} changed"
+
+
+@pytest.mark.parametrize("bad", [{"feel": {"name": "joy", "level": 10 ** 400}}, {"gaze": {"to": [[10 ** 400, 0]]}},
+                                 {"gaze": {"to": ["up"], "each": 10 ** 400}}, {"gaze": {"to": ["up"]}, "hold": 10 ** 400}])
+def test_a_number_no_float_holds_is_refused_as_any_other(bad):
+    with pytest.raises(ValueError):
+        clean_direction(bad)
