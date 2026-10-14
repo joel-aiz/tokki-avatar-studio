@@ -670,7 +670,7 @@
       </div>
       <details class="help">
         <summary>도움말</summary>
-        <div class="note info">메시지를 보내면 분류 모델(<code>CHAT_LLM_URL</code>의 llama-server, 없으면 액팅의 단어 규칙)이 감정·모션을 정하고,
+        <div class="note info">메시지를 보내면 연기 모델(<code>ACTING_URL</code>의 llama-server, 없으면 액팅의 단어 규칙)이 문장마다 표정·몸짓을 정하고,
           보낸 쪽 아바타가 말하는 동안 다른 쪽이 그쪽을 보며 듣습니다. 말풍선은 말한 글자까지 진해집니다.
           말풍선을 누르면 그 대사부터 다시 재생합니다.</div>
       </details>
@@ -2541,7 +2541,7 @@
     let models;
     try { models = await fetchJson("api/models"); } catch { return; }
     const acting = modelLine("연기 분류", models.acting, "단어 규칙으로 연기(./studio.sh --model=qwen-acting-v5-Q4_K_M)");
-    const writer = modelLine("대사 작성", models.writer, "새 대사 불가(./studio.sh --models)");
+    const writer = modelLine("대사 작성", models.writer, "새 대사 불가(./studio.sh --writer)");
     const show = (id, rows) => {
       $(id).textContent = rows.map((r) => r[0]).join("  |  ");  // (one line: the rest on the hover)
       $(id).title = rows.map((r) => [r[0], r[1]].filter(Boolean).join("\n")).join("\n\n");
@@ -3780,8 +3780,7 @@
       const at = line && line.t0 !== undefined ? Math.max(0, line.t0 - 0.2) : 0;
       playChat(was !== null && was < at ? was : at);
       const model = res.lines.find((l) => l.label && l.label.source === "model");
-      const source = !model ? "분류: 단어 규칙 (CHAT_LLM_URL 없음)"
-        : model.label.format === "v2" ? "분류: 온디바이스 모델 · 액팅 형식(v2)" : "분류: 온디바이스 모델 · 기존 형식(v1)";
+      const source = !model ? "분류: 단어 규칙 (ACTING_URL 없음)" : `분류: 연기 모델 · ${model.label.format} 형식`;
       $("chat-source").textContent = source;
       chatWorkMsg = "";
       chatNeed(missing.length ? `생성이 필요한 아이템이 ${missing.length}개 있어 연기에서 빠졌습니다. 생성하면 모두 나옵니다.` : "");

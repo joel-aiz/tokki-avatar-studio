@@ -12,7 +12,7 @@ are skipped, so the script can simply be run again after a failure. Files that
 cannot be downloaded keep their URL and are listed at the end.
 
 Download address: AVATAR_ASSET_BASE_URL from .env.local (template:
-.env.example), or --base-url. Each file is fetched from <base>/<folder>/<file>,
+.env.sample), or --base-url. Each file is fetched from <base>/<folder>/<file>,
 so switching buckets (dev / prod) needs no catalog change. Without a base URL
 the catalog's own URLs are used.
 

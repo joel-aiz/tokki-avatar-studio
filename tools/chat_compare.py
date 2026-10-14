@@ -2,9 +2,9 @@
 what the classifier said, what the actor made of it (after the budget) and what the word rules would have done,
 beside what a person expects. Nothing is played: a sheet to run through, then play the doubtful ones in the studio.
 
-usage: .venv/bin/python tools/chat_compare.py [--url http://127.0.0.1:8092] [--format v2] [--samples]
+usage: .venv/bin/python tools/chat_compare.py [--url http://127.0.0.1:8092] [--format v4] [--samples]
   -> build/chat_compare/index.html
-The classifier as the studio has it (CHAT_LLM_URL, CHAT_LLM_FORMAT; ./studio.sh --model=NAME starts one on 8092), or none:
+The acting model as the studio has it (ACTING_URL, ACTING_FORMAT; ./studio.sh --model=NAME starts one on 8092), or none:
 the word rules alone. A row whose acted gesture differs from the rules' is marked, and one with none of both.
 """
 import argparse
@@ -51,18 +51,16 @@ def row_of(text, url, fmt):
 def model_cell(label):
     if label.get("source") != "model":
         return "단어 규칙"
-    if label.get("format") == "v2":
-        parts = []
-        for b in label["beats"]:
-            cue = "" if b["cue"] == "none" else f" {acting.CUE_TAGS.get(b['cue'], b['cue'])}"
-            if cue and b.get("p") is not None and b["p"] < cc.CUE_MIN_P:
-                cue = f" ({cue.strip()}? {b['p']:.2f}: 안 함)"
-            parts.append(f"{b['n']}. {name(b['feel'])} {b['lv']}{cue}")
-        hidden = label.get("hidden") or {}
-        if hidden.get("feel", "none") != "none":
-            parts.append(f"속마음 {hidden['n']}. {name(hidden['feel'])}")
-        return "<br>".join(html.escape(p) for p in parts)
-    return html.escape(f"모션 {label['motion']} · 리액션 {label['emotion']} {label['intensity']}")
+    parts = []
+    for b in label["beats"]:
+        cue = "" if b["cue"] == "none" else f" {acting.CUE_TAGS.get(b['cue'], b['cue'])}"
+        if cue and b.get("p") is not None and b["p"] < cc.CUE_MIN_P:
+            cue = f" ({cue.strip()}? {b['p']:.2f}: 안 함)"
+        parts.append(f"{b['n']}. {name(b['feel'])} {b['lv']}{cue}")
+    hidden = label.get("hidden") or {}
+    if hidden.get("feel", "none") != "none":
+        parts.append(f"속마음 {hidden['n']}. {name(hidden['feel'])}")
+    return "<br>".join(html.escape(p) for p in parts)
 
 
 def acted_cell(acted):
@@ -114,8 +112,8 @@ def page(rows, source):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--url", default=os.environ.get("CHAT_LLM_URL", ""))
-    ap.add_argument("--format", default=os.environ.get("CHAT_LLM_FORMAT", "v1"), choices=["v1", "v2"])
+    ap.add_argument("--url", default=os.environ.get("ACTING_URL", ""))
+    ap.add_argument("--format", default=cc.fmt_of(), choices=cc.V2_FORMATS)
     ap.add_argument("--samples", action="store_true", help="the 채팅 samples' messages too")
     args = ap.parse_args()
     messages = json.loads((ROOT / "catalog" / "chat_compare.json").read_text())["messages"]

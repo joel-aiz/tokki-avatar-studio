@@ -271,10 +271,10 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 만들기와 모델 파일:
 - `engine/scripts/build-llama-apple.sh`: 고정한 커밋 하나를 GitHub에서 내려받아(처음 한 번, 네트워크 필요) `engine/build/llama.cpp`에 두고 llama.cpp의 `build-xcframework.sh`로 iOS 기기·iOS 시뮬레이터·macOS용 `engine/apple/ActingModel/llama.xcframework`를 만든다(git, cmake, Xcode 필요, 세 조각에 약 2분 40초). 이미 있으면 아무것도 하지 않는다. 프레임워크는 커밋하지 않는다. 시뮬레이터 조각은 arm64만으로 만든다(llama.cpp 스크립트의 시뮬레이터 두 줄을 고쳐서 빌드한다. 이유는 「모델로 판정하는 시간과 크기」). 그래서 인텔 맥의 시뮬레이터에서는 이 프레임워크를 링크할 수 없다. 예전 스크립트가 만든 프레임워크(시뮬레이터 조각이 arm64 + x86_64)가 있으면 다시 만든다.
 - 모델 파일 `models/qwen-acting-v5-Q4_K_M.gguf`(1.3 GB)는 저장소에 Git LFS로 들어 있다(`.gitattributes`). `git lfs pull`을 하지 않으면 135바이트짜리 포인터 파일일 뿐이다. 패키지는 파일 주소를 받을 뿐 내려받지 않는다.
-- 예제는 빌드할 때 그 파일이 있으면 앱에 넣고(빌드 후 스크립트가 복사한다), 없으면 모델 없이 빌드해 단어 규칙으로 돈다. 파일이 1 MB보다 작으면(LFS 포인터) 넣지 않고 `git lfs pull`을 하라는 메시지를 낸다. 복사할 때 수정 시각을 보존하고, 같은 크기·시각의 파일이 이미 앱에 있으면 `acting model already bundled`라고 하고 다시 복사하지 않아서 기기에 1.3 GB를 매번 다시 보내지 않는다. 다른 경로의 모델은 환경 변수 `ACTING_MODEL_PATH`로 준다(`ACTING_MODEL_PATH=/nonexistent xcodebuild …`는 모델 없는 앱을 만든다).
+- 예제는 빌드할 때 그 파일이 있으면 앱에 넣고(빌드 후 스크립트가 복사한다), 없으면 모델 없이 빌드해 단어 규칙으로 돈다. 파일이 1 MB보다 작으면(LFS 포인터) 넣지 않고 `git lfs pull`을 하라는 메시지를 낸다. 복사할 때 수정 시각을 보존하고, 같은 크기·시각의 파일이 이미 앱에 있으면 `acting model already bundled`라고 하고 다시 복사하지 않아서 기기에 1.3 GB를 매번 다시 보내지 않는다. 다른 경로의 모델은 환경 변수 `ACTING_MODEL_FILE`로 준다(`ACTING_MODEL_FILE=/nonexistent xcodebuild …`는 모델 없는 앱을 만든다).
 - 아이폰용으로 빌드할 때 순서: `git lfs pull`, `engine/scripts/build-llama-apple.sh`, `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 고른 뒤 실행.
 - `tools/record_judge.py`로 답을 다시 기록하면 같은 60개가 되지 않을 수 있다. 메시지 중 21개는 이전 폰 실험의 `build/spike-model-ios/cases.json`에서 오는데 그 파일은 저장소에 없고, 없으면 다른 60개가 뽑힌다. 서버는 `LLAMA_SERVER` 환경 변수나 `PATH`에서만 찾는다.
-- `cd engine/apple/ActingModel && swift test`는 모델 파일이 있어야 돈다(`ACTING_MODEL` 환경 변수로 경로를 줄 수 있다). 없으면 모델이 필요한 시험은 건너뛰고 그렇게 알린다.
+- `cd engine/apple/ActingModel && swift test`는 모델 파일이 있어야 돈다(`ACTING_MODEL_FILE` 환경 변수로 경로를 줄 수 있다). 없으면 모델이 필요한 시험은 건너뛰고 그렇게 알린다.
 
 ## 규칙이 앱에 들어가는 방법
 - **로직은 Rust 코드**로 엔진에 컴파일된다: 얼굴 규칙(`face.rs`), 곡선(`curves.rs`), 계획 읽기(`performance.rs`), 몸·클립(`body.rs`), 글 읽기(`text.rs`, `feeling.rs`, `mood.rs`), 입 모양(`mouth.rs`), 연기자(`actor/`), 대화(`chat.rs`).

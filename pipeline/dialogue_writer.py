@@ -1,10 +1,11 @@
 """New lines for an acting sample, written by the on-device model and tagged for the actor.
 
-The 액팅 tab's 새 대사: the base model (Qwen3.5-2B, the classifier's base with its LoRA off, served by llama-server
-at CHAT_GEN_URL) writes a new short monologue of the character on the sample's theme, with the sample as its example
-(the acting is one avatar's: a talk between two is the 채팅 tab's); then the classifier
-(chat_classify, at CHAT_LLM_URL) reads each line and its labels go in as the actor's tags ([기쁨 0.7], [손흔들기]...),
-shown in the script where they can be changed. Without the classifier the lines go untagged: the actor reads the words.
+The 액팅 tab's 새 대사: the base model (Qwen3.5-2B, the acting model's base with its LoRA off, served by llama-server
+at WRITER_URL) writes a new short monologue of the character on the sample's theme, with the sample as its example
+(the acting is one avatar's: a talk between two is the 채팅 tab's); then the acting model
+(chat_classify, at ACTING_URL) reads each line and its labels go in as the actor's tags ([기쁨 0.7], [손흔들기]...),
+sentence by sentence, shown in the script where they can be changed. Without the acting model the lines go untagged:
+the actor reads the words.
 """
 import json
 import os
@@ -33,7 +34,7 @@ SCHEMA = {"type": "json_schema", "json_schema": {"name": "monologue", "strict": 
 
 
 class WriterUnavailable(RuntimeError):
-    """No writer model to ask (CHAT_GEN_URL unset or down)."""
+    """No writer model to ask (WRITER_URL unset or down)."""
 
 
 EMOJI = re.compile(r"[\U0001F000-\U0001FAFF☀-➿️]")  # (asked not to, it writes them now and then)
@@ -66,19 +67,8 @@ def ask(url, sample, seed):
     return [{"speaker": "bot", "text": t} for t in texts]
 
 
-def tags_of(line):
-    """The actor's tags for a chat_classify line: its feeling (the strongest of a mix) at its intensity, and the
-    gesture or look it asked for."""
-    tags = []
-    emotion = line.get("emotion")
-    if emotion:
-        top = max(emotion, key=emotion.get) if isinstance(emotion, dict) else emotion
-        tags.append(f"[{acting.LABELS[top]} {line.get('intensity', 0.7):g}]")
-    return tags, acting.TAG.findall(line["text"])
-
-
 def tagged_v2(text, line):
-    """A line with a v2 classifier's labels as tags, sentence by sentence (a tag goes with the sentence after it):
+    """A line with the acting model's labels as tags, sentence by sentence (a tag goes with the sentence after it):
     its feeling where it changes, its cue, a hidden feeling; [태그만] first, so it gestures as cued alone."""
     parts, prev = [f"[{acting.TAGS_ONLY}]"], None
     hidden = line.get("hidden") or {}
@@ -96,29 +86,25 @@ def tagged_v2(text, line):
 
 
 def tag(lines, classify=chat_classify.classify_message):
-    """The lines with the classifier's labels as tags: the feeling before the words, a gesture or a look after
-    (v2: sentence by sentence, tagged_v2)."""
+    """The lines with the acting model's labels as tags, sentence by sentence (tagged_v2); without the model as
+    they are."""
     out = []
     for l in lines:
         label = classify(l["text"])
         chatty = chat_classify.to_line("me", l["text"], label)
         if chatty.get("blocked"):
             continue
-        if chatty.get("beats"):
-            text = tagged_v2(l["text"], chatty)
-        else:
-            before, after = tags_of(chatty)
-            text = " ".join(before + [l["text"]] + [f"[{t}]" for t in after])
+        text = tagged_v2(l["text"], chatty) if chatty.get("beats") else l["text"]
         out.append({**l, "text": text, "label": label})
     return out
 
 
 def write(sample, url=None, seed=None, classify=chat_classify.classify_message):
-    """{"lines": [{"speaker", "text" (tagged), "label"}], "tagged": whether the classifier tagged them} of a new
+    """{"lines": [{"speaker", "text" (tagged), "label"}], "tagged": whether the acting model tagged them} of a new
     monologue on the sample's theme; WriterUnavailable without the writer model."""
-    url = url if url is not None else os.environ.get("CHAT_GEN_URL", "")
+    url = url if url is not None else os.environ.get("WRITER_URL", "")
     if not url:
-        raise WriterUnavailable("대사 모델이 없습니다: CHAT_GEN_URL에 llama-server(Qwen3.5-2B)를 지정하세요")
+        raise WriterUnavailable("대사 모델이 없습니다: WRITER_URL에 llama-server(Qwen3.5-2B)를 지정하세요(./studio.sh --writer)")
     lines = ask(url, sample, seed if seed is not None else random.randrange(1 << 30))
     if len(lines) < 2:
         raise WriterUnavailable("대사 모델이 대사를 쓰지 못했습니다")

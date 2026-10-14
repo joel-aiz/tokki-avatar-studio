@@ -31,17 +31,18 @@ def test_the_writer_is_asked_for_a_new_monologue_on_the_theme(llm):
     assert {l["speaker"] for l in got["lines"]} == {"bot"}  # the character alone
 
 
-def test_the_classifier_tags_each_line_for_the_actor(llm):
+def test_the_acting_model_tags_each_line_for_the_actor(llm):
+    """The acting model in its own format (v4, the default) tags each line as the actor reads it back."""
     url, _ = llm
     got = dw.write(SAMPLE, url=url, classify=lambda text: chat_classify.classify_message(text, url=url))
     assert got["tagged"]
     line = got["lines"][0]
-    assert line["text"] == "[웃음 1] 나 오늘 상 받았어!"
+    assert line["text"] == "[태그만] [기쁨 0.7] [속마음:슬픔] 나 오늘 상 받았어!"
     s = acting.parse_line(line["text"])[0]
-    assert s.emotion == {"laugh": 1.0} and s.intensity == 1.0 and s.text == "나 오늘 상 받았어"
+    assert max(s.emotion, key=s.emotion.get) == "joy" and s.intensity == 0.7 and s.text == "나 오늘 상 받았어"
 
 
-def test_a_v2_classifier_tags_sentence_by_sentence(llm):
+def test_a_v2_model_tags_sentence_by_sentence(llm):
     """v2: a tag before each sentence (a tag goes with the sentence after it): its feeling where it changes, its
     cue, the hidden feeling; [태그만] first, so the lines gesture as cued alone. Read back as it was labelled."""
     url, _ = llm
@@ -53,7 +54,7 @@ def test_a_v2_classifier_tags_sentence_by_sentence(llm):
     assert s[0].tags == ["태그만", "손흔들기"] and s[1].tags == ["속마음:슬픔"]
 
 
-def test_without_the_classifier_the_lines_go_untagged(llm):
+def test_without_the_acting_model_the_lines_go_untagged(llm):
     url, _ = llm
     got = dw.write(SAMPLE, url=url, classify=lambda text: {"source": "rule"})
     assert not got["tagged"] and got["lines"][0]["text"] == "나 오늘 상 받았어!"

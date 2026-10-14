@@ -3,7 +3,7 @@ import XCTest
 
 // The model on this machine against the answers the studio's llama-server gave (engine/fixtures/judge_recorded.json,
 // written by tools/record_judge.py): the same text, the same token list and the same probabilities, so a message is acted
-// the same whether the studio or the device judged it. Needs the model file ($ACTING_MODEL, or
+// the same whether the studio or the device judged it. Needs the model file ($ACTING_MODEL_FILE, or
 // models/qwen-acting-v5-Q4_K_M.gguf in a folder above the package); without it these tests are skipped and say so.
 //
 // The record is the GPU's (the server ran with -ngl 99). What is held against it depends on where the model computes:
@@ -71,10 +71,10 @@ private func frameworkCommit() -> String {
 /// The model file, or a skip that says where it was looked for.
 private func modelFile() throws -> URL {
     let name = "models/qwen-acting-v5-Q4_K_M.gguf"
-    if let path = ProcessInfo.processInfo.environment["ACTING_MODEL"], !path.isEmpty {
+    if let path = ProcessInfo.processInfo.environment["ACTING_MODEL_FILE"], !path.isEmpty {
         if FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
-        print("ActingModel: skipped, no model file at $ACTING_MODEL")
-        throw XCTSkip("no model file at $ACTING_MODEL")
+        print("ActingModel: skipped, no model file at $ACTING_MODEL_FILE")
+        throw XCTSkip("no model file at $ACTING_MODEL_FILE")
     }
     var dir = packageDir
     while dir.path != "/" {
@@ -82,8 +82,8 @@ private func modelFile() throws -> URL {
         if FileManager.default.fileExists(atPath: file.path) { return file }
         dir = dir.deletingLastPathComponent()
     }
-    print("ActingModel: skipped, no \(name) above the package and no $ACTING_MODEL")
-    throw XCTSkip("no model file (\(name) above the package, or $ACTING_MODEL)")
+    print("ActingModel: skipped, no \(name) above the package and no $ACTING_MODEL_FILE")
+    throw XCTSkip("no model file (\(name) above the package, or $ACTING_MODEL_FILE)")
 }
 
 /// The face names of a request: the alternatives of its grammar's `face ::=` rule.
