@@ -46,7 +46,7 @@ def test_the_comparison_messages_each_say_what_to_expect():
 
 def test_the_comparison_sheet_marks_where_the_acting_and_the_rules_part():
     """Without a model the acting is the rules' (nothing marked); a row whose gestures differ is marked."""
-    rows = [{"group": "g", "text": t, "expect": "", **chat_compare.row_of(t, "", "v1")}
+    rows = [{"group": "g", "text": t, "expect": "", **chat_compare.row_of(t, "", "v4")}
             for t in ("안녕!", "그냥 그래.")]
     assert rows[0]["ruled"] == ["wave"] and [a["gesture"] for a in rows[0]["acted"]] == ["wave"]
     assert 'class="differs"' not in chat_compare.page(rows, "rules")

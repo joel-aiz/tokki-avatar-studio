@@ -4,27 +4,26 @@
 #   ./studio.sh                 serve on http://127.0.0.1:8765/viewer.html
 #   ./studio.sh --port 9000     ...on another port
 #   ./studio.sh --open          ...and open the viewer in the browser
-#   ./studio.sh --models        ...with the on-device models (llama-server) for the 채팅 and 액팅 새 대사:
-#                               the classifier on 8090 (CHAT_LLM_URL), the writer on 8091 (CHAT_GEN_URL);
-#                               a model already answering on its port is used as it is, the ones started here
-#                               stop with the studio
-#   ./studio.sh --model=NAME    ...with that acting classifier (sentence by sentence) on 8092, the 채팅's and the
-#                               액팅's: a file in models/ (in the repository, Git LFS: qwen-acting-v5-Q4_K_M.gguf),
-#                               else in build/models/ (made here: training/, docs/acting-model-training.md), or a
-#                               path; ".gguf" may be left out. Its answer format: CHAT_ACTING_FORMAT, default v4
-#                               (the face and the act), v2 for a file named ...acting-v2...
-#                               Without --model: the one .env.local names (ACTING_MODEL), if it names one
-#   ./studio.sh --no-model      ...with no acting classifier, whatever .env.local names (the word rules act)
+#   ./studio.sh --model=NAME    ...with that acting model on 8092 (ACTING_URL), the 채팅's and the 액팅's: a file in
+#                               models/ (in the repository, Git LFS: qwen-acting-v5-Q4_K_M.gguf), else in build/models/
+#                               (made here: training/, docs/acting-model-training.md), or a path; ".gguf" may be left
+#                               out. Without --model: ACTING_MODEL, if set
+#   ./studio.sh --no-model      ...with no acting model, whatever ACTING_MODEL or ACTING_URL say (the word rules act)
+#   ./studio.sh --writer        ...with the model writing the 액팅's 새 대사 on 8091 (WRITER_URL): WRITER_MODEL, else
+#                               $MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf. Started by itself when
+#                               WRITER_MODEL is set
+#   ./studio.sh --no-writer     ...without it, whatever WRITER_MODEL or WRITER_URL say
 #
-# .env.local (not committed; template: .env.example) sets this machine's own: ACTING_MODEL, ONDEVICE_DIR,
+# A model is a file (ACTING_MODEL, WRITER_MODEL: started here, stopped with the studio) or the address of a server
+# of your own (ACTING_URL, WRITER_URL: asked, not started); one of the two, never both. The acting model's answer
+# format: ACTING_FORMAT, else from the file's name (v2 for ...acting-v2..., else v4).
+# A server already answering on the port is used as it is. Their logs: build/llama-<port>.log.
+#
+# .env.local (not committed; template: .env.sample) sets this machine's own: ACTING_MODEL, MODEL_PATH,
 # LLAMA_SERVER, ... A variable already set in the environment wins over it.
 #
-# llama-server: LLAMA_SERVER, else the one on the PATH, else $ONDEVICE_DIR/llama.cpp/build/bin/llama-server.
-# The --models models come from the ondevice-model-test project (ONDEVICE_DIR, default
-# ~/Worksapce/Python/ondevice-model-test):
-#   CHAT_CLASSIFIER_GGUF  $ONDEVICE_DIR/lora/models/qwen-unified-motion-2b-Q4_K_M.gguf
-#   CHAT_WRITER_GGUF      $ONDEVICE_DIR/lora/models/qwen35-2b-base-Q4_K_M.gguf
-# Their logs: build/llama-<port>.log.
+# llama-server: LLAMA_SERVER, else the one on the PATH, else $MODEL_PATH/llama.cpp/build/bin/llama-server.
+# MODEL_PATH: the on-device model project (tokki_models, once ondevice-model-test), default ../tokki_models.
 #
 # Ctrl+C stops the server.
 set -euo pipefail
@@ -32,18 +31,23 @@ cd "$(dirname "$0")"
 
 PORT=8765
 OPEN=0
-MODELS=0
 MODEL=
-MODEL_SAID=0  # (--model or --no-model given: .env.local's ACTING_MODEL is not asked)
+MODEL_SAID=0   # (--model or --no-model given: ACTING_MODEL is not asked)
+WRITER=0
+WRITER_SAID=0  # (--writer or --no-writer given: WRITER_MODEL does not start it)
+usage="usage: $0 [--port N] [--open] [--model=NAME | --no-model] [--writer | --no-writer]"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --port) PORT="$2"; shift 2 ;;
     --open) OPEN=1; shift ;;
-    --models) MODELS=1; shift ;;
     --model=*) MODEL="${1#--model=}"; MODEL_SAID=1; shift ;;
     --model) MODEL="${2:-}"; MODEL_SAID=1; shift 2 ;;
     --no-model) MODEL=; MODEL_SAID=1; shift ;;
-    *) echo "usage: $0 [--port N] [--open] [--models] [--model=NAME | --no-model]" >&2; exit 2 ;;
+    --writer) WRITER=1; WRITER_SAID=1; shift ;;
+    --no-writer) WRITER=0; WRITER_SAID=1; shift ;;
+    --models) echo "--models is gone: --writer starts the writer, --model=NAME the acting model (the v1 classifier is no more)" >&2
+              echo "$usage" >&2; exit 2 ;;
+    *) echo "$usage" >&2; exit 2 ;;
   esac
 done
 
@@ -54,7 +58,17 @@ if [[ -f .env.local ]]; then  # this machine's own settings (KEY=value lines): t
     [[ -n "${!key:-}" ]] || export "$key=$value"
   done < .env.local
 fi
-if [[ $MODEL_SAID == 0 ]]; then MODEL="${ACTING_MODEL:-}"; fi
+if [[ $MODEL_SAID == 0 ]]; then MODEL="${ACTING_MODEL:-}"; elif [[ -z "$MODEL" ]]; then unset ACTING_URL; fi
+if [[ $WRITER_SAID == 0 ]]; then [[ -z "${WRITER_MODEL:-}" ]] || WRITER=1; elif [[ $WRITER == 0 ]]; then unset WRITER_URL; fi
+MODEL_PATH="${MODEL_PATH:-$(cd .. && pwd)/tokki_models}"
+if [[ -n "$MODEL" && -n "${ACTING_URL:-}" ]]; then
+  echo "[models] an acting model to start ($MODEL) and one to ask (ACTING_URL=$ACTING_URL): set one of the two" >&2
+  exit 1
+fi
+if [[ $WRITER == 1 && -n "${WRITER_URL:-}" ]]; then
+  echo "[models] a writer to start (--writer / WRITER_MODEL) and one to ask (WRITER_URL=$WRITER_URL): set one of the two" >&2
+  exit 1
+fi
 
 PY=.venv/bin/python
 if [[ ! -x "$PY" ]]; then
@@ -75,54 +89,25 @@ stop_models() {
   for pid in "${STARTED[@]+"${STARTED[@]}"}"; do kill "$pid" 2>/dev/null || true; done
 }
 
-start_model() {  # port, GGUF, env var for its URL, name
+start_model() {  # port, GGUF, env var for its URL, name: started (or already there) and loaded
   local port=$1 gguf=$2 var=$3 name=$4
-  export "$var=${!var:-http://127.0.0.1:$port}"
   if answers "$port"; then
     echo "[models] $name: already on $port"
-    return
+  else
+    mkdir -p build
+    # -c 4096: without it a server takes its model's whole context in GPU memory, and two run out ("Compute error")
+    "$LLAMA" -m "$gguf" --reasoning off -c 4096 -np 1 -ngl 99 --host 127.0.0.1 --port "$port" \
+      > "build/llama-$port.log" 2>&1 &
+    STARTED+=($!)
+    echo "[models] $name: starting on $port (build/llama-$port.log)"
+    for _ in $(seq 120); do answers "$port" && break; sleep 0.5; done  # (loaded before the studio asks it)
+    answers "$port" || echo "[models] port $port is not answering yet: see build/llama-$port.log" >&2
   fi
-  if [[ ! -f "$gguf" ]]; then
-    echo "[models] $name: no model at $gguf (set CHAT_CLASSIFIER_GGUF / CHAT_WRITER_GGUF or ONDEVICE_DIR); left out" >&2
-    return
-  fi
-  mkdir -p build
-  # -c 4096: without it a server takes its model's whole context in GPU memory, and two run out ("Compute error")
-  "$LLAMA" -m "$gguf" --reasoning off -c 4096 -np 1 -ngl 99 --host 127.0.0.1 --port "$port" \
-    > "build/llama-$port.log" 2>&1 &
-  STARTED+=($!)
-  echo "[models] $name: starting on $port (build/llama-$port.log)"
+  export "$var=http://127.0.0.1:$port"
 }
 
-if [[ $MODELS == 1 || -n "$MODEL" ]]; then
-  ONDEVICE_DIR="${ONDEVICE_DIR:-$HOME/Worksapce/Python/ondevice-model-test}"
-  LLAMA="${LLAMA_SERVER:-$(command -v llama-server || echo "$ONDEVICE_DIR/llama.cpp/build/bin/llama-server")}"
-  if [[ ! -x "$LLAMA" ]]; then
-    echo "[models] no llama-server at $LLAMA (set LLAMA_SERVER or ONDEVICE_DIR in .env.local, or put it on the PATH; --no-model: without the acting model)" >&2
-    exit 1
-  fi
-  trap stop_models EXIT
-fi
-
-if [[ $MODELS == 1 ]]; then
-  # the v1 classifier on 8090: not with an acting model (it reads the lines in the classifier's place; the classifier
-  # was loaded all the same, 1.5 GB of memory nothing asked)
-  PORTS=(8091)
-  if [[ -z "$MODEL" ]]; then
-    start_model 8090 "${CHAT_CLASSIFIER_GGUF:-$ONDEVICE_DIR/lora/models/qwen-unified-motion-2b-Q4_K_M.gguf}" \
-      CHAT_LLM_URL "classifier"
-    PORTS=(8090 8091)
-  fi
-  start_model 8091 "${CHAT_WRITER_GGUF:-$ONDEVICE_DIR/lora/models/qwen35-2b-base-Q4_K_M.gguf}" \
-    CHAT_GEN_URL "writer"
-  for port in "${PORTS[@]}"; do  # loaded before the studio asks them (a model loads in a few seconds)
-    for _ in $(seq 120); do answers "$port" && break; sleep 0.5; done
-    answers "$port" || echo "[models] port $port is not answering yet: see build/llama-$port.log" >&2
-  done
-fi
-
-if [[ -n "$MODEL" ]]; then  # the acting model named (--model): the 채팅 and the 액팅 ask it, not the classifier on 8090
-  ACTING_GGUF=
+ACTING_GGUF=
+if [[ -n "$MODEL" ]]; then
   for at in "$MODEL" "$MODEL.gguf" "models/$MODEL" "models/$MODEL.gguf" "build/models/$MODEL" "build/models/$MODEL.gguf"; do
     if [[ -f "$at" ]]; then ACTING_GGUF="$at"; break; fi
   done
@@ -135,16 +120,34 @@ if [[ -n "$MODEL" ]]; then  # the acting model named (--model): the 채팅 and t
     echo "[models] $ACTING_GGUF is a Git LFS pointer: run 'git lfs pull'" >&2
     exit 1
   fi
+fi
+WRITER_GGUF=
+if [[ $WRITER == 1 ]]; then
+  WRITER_GGUF="${WRITER_MODEL:-$MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf}"
+  if [[ ! -f "$WRITER_GGUF" ]]; then
+    echo "[models] no writer model at $WRITER_GGUF (set WRITER_MODEL or MODEL_PATH; --no-writer: without it)" >&2
+    exit 1
+  fi
+fi
+
+if [[ -n "$ACTING_GGUF$WRITER_GGUF" ]]; then
+  LLAMA="${LLAMA_SERVER:-$(command -v llama-server || echo "$MODEL_PATH/llama.cpp/build/bin/llama-server")}"
+  if [[ ! -x "$LLAMA" ]]; then
+    echo "[models] no llama-server at $LLAMA (set LLAMA_SERVER or MODEL_PATH in .env.local, or put it on the PATH; --no-model: without the acting model)" >&2
+    exit 1
+  fi
+  trap stop_models EXIT
+fi
+if [[ -n "$ACTING_GGUF" ]]; then
   # its answer format: v4 face and act lines, v3 lines or v2 JSON (docs/acting-model-training.md)
   case "$ACTING_GGUF" in
-    *acting-v2*) ACTING_FORMAT="${CHAT_ACTING_FORMAT:-v2}" ;;
-    *) ACTING_FORMAT="${CHAT_ACTING_FORMAT:-v4}" ;;
+    *acting-v2*) export ACTING_FORMAT="${ACTING_FORMAT:-v2}" ;;
+    *) export ACTING_FORMAT="${ACTING_FORMAT:-v4}" ;;
   esac
-  CHAT_LLM_URL=  # (start_model sets its URL: 8092's)
-  start_model 8092 "$ACTING_GGUF" CHAT_LLM_URL "acting classifier ($ACTING_GGUF, format $ACTING_FORMAT)"
-  for _ in $(seq 120); do answers 8092 && break; sleep 0.5; done
-  answers 8092 || echo "[models] port 8092 is not answering yet: see build/llama-8092.log" >&2
-  export CHAT_LLM_URL=http://127.0.0.1:8092 CHAT_LLM_FORMAT="$ACTING_FORMAT"
+  start_model 8092 "$ACTING_GGUF" ACTING_URL "acting model ($ACTING_GGUF, format $ACTING_FORMAT)"
+fi
+if [[ -n "$WRITER_GGUF" ]]; then
+  start_model 8091 "$WRITER_GGUF" WRITER_URL "writer ($WRITER_GGUF)"
 fi
 
 URL="http://127.0.0.1:$PORT/viewer.html"
@@ -156,7 +159,7 @@ if [[ $OPEN == 1 ]]; then
    done) &
 fi
 
-if [[ $MODELS == 1 || -n "$MODEL" ]]; then  # (not exec: the models started here stop when the studio does)
+if [[ -n "$ACTING_GGUF$WRITER_GGUF" ]]; then  # (not exec: the models started here stop when the studio does)
   "$PY" tools/studio_server.py --port "$PORT"
 else
   exec "$PY" tools/studio_server.py --port "$PORT"

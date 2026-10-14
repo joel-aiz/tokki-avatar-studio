@@ -1,4 +1,4 @@
-# local settings (template: .env.example)
+# local settings (template: .env.sample)
 .env.local
 
 # dependencies (installed by run.sh)

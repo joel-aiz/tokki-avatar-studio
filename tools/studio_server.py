@@ -52,14 +52,14 @@ API (JSON)
                               acted by the avatar
                               (pipeline/acting.py), made on the spot; the items need their static fragments
   POST /api/acting/write      {"sample": id} -> {"lines": [{"speaker", "text"}], "tagged"}: a new monologue on the
-                              sample's theme, written by the on-device model at $CHAT_GEN_URL (llama-server, the base
-                              Qwen3.5-2B) and tagged by the classifier at $CHAT_LLM_URL (dialogue_writer.py); 503
+                              sample's theme, written by the on-device model at $WRITER_URL (llama-server, the base
+                              Qwen3.5-2B) and tagged by the acting model at $ACTING_URL (dialogue_writer.py); 503
                               without the writer
   POST /api/chat              {"me": selection, "other": selection, "messages": [{"who": "me"|"other", "text"}],
                                "rate"?: syllables a second} -> both avatars acting the chat, one saying a message
                               while the other listens: {"me": {"lottie", "missing"}, "other": {...}, "duration",
                               "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}; messages classified
-                              by the on-device model at $CHAT_LLM_URL (llama-server), else by the actor's rules.
+                              by the acting model at $ACTING_URL (llama-server), else by the actor's rules.
                               A message may be a direction instead of a text ({"who", "direct": {...}}: acted
                               without words, acting.clean_direction).
                               Or a wait ({"wait": s}: no message for that long; both avatars do idle presets by
@@ -297,14 +297,14 @@ def ensure_face(catalog, selection):
 
 
 def model_lines(lines):
-    """(the script's lines with the acting model's labels, whether any has them). With the acting model on (CHAT_LLM_URL
-    and a sentence-by-sentence format: ./studio.sh --model=NAME) each line is read as the chat reads a message, the lines
+    """(the script's lines with the acting model's labels, whether any has them). With the acting model on (ACTING_URL:
+    ./studio.sh --model=NAME) each line is read as the chat reads a message, the lines
     before it as what the same one said: its sentences' feelings ("beats") and what it hides. A line with its emotion
     given keeps it, and tags written in the text win in their sentences (acting.parse_line). Without the model, or a
     line it does not answer: the actor's word rules, as before."""
     import acting
     import chat_classify
-    if not os.environ.get("CHAT_LLM_URL") or chat_classify.fmt_of() not in chat_classify.V2_FORMATS:
+    if not os.environ.get("ACTING_URL") or chat_classify.fmt_of() not in chat_classify.V2_FORMATS:
         return lines, False
     out, said, used = [], [], False
     for line in lines:
@@ -351,9 +351,9 @@ def perform(body):
 
 def model_info(url, fmt=None):
     """What a model server is: {"state": "none" (no URL) | "down" | "on", "url", "format", "name", "path", "where",
-    "size" (bytes), "modified" (ISO date)}. The model's file is the llama-server's own (GET /props: "model_path"); a
-    server without it (the stand-in, tools/acting_model_standin.py) is named so. "where": in this repository
-    ("repo"), build/ ("build") or elsewhere ("outside"); "path" relative to the repository when it is in it."""
+    "size" (bytes), "modified" (ISO date)}. The model's file is the llama-server's own (GET /props: "model_path"; a
+    server without it: no name). "where": in this repository ("repo"), build/ ("build") or elsewhere ("outside");
+    "path" relative to the repository when it is in it."""
     import urllib.request
     if not url:
         return {"state": "none"}
@@ -364,8 +364,6 @@ def model_info(url, fmt=None):
         with urllib.request.urlopen(f"{url.rstrip('/')}/props", timeout=1.5) as r:
             path = json.loads(r.read()).get("model_path")
     except (OSError, ValueError):
-        if info["state"] == "on":
-            info["name"] = "흉내 서버"
         return info
     if not path:
         return info
@@ -383,12 +381,12 @@ def model_info(url, fmt=None):
 
 
 def models_info():
-    """{"acting": the classifier that reads the lines' feelings (CHAT_LLM_URL, CHAT_LLM_FORMAT), "writer": the one
-    that writes 새 대사 (CHAT_GEN_URL)}: model_info of each, for the 액팅 and 채팅 tabs to say what acts them."""
+    """{"acting": the acting model that reads the lines' feelings (ACTING_URL, ACTING_FORMAT), "writer": the one
+    that writes 새 대사 (WRITER_URL)}: model_info of each, for the 액팅 and 채팅 tabs to say what acts them."""
     import chat_classify
-    url = os.environ.get("CHAT_LLM_URL", "")
+    url = os.environ.get("ACTING_URL", "")
     return {"acting": model_info(url, chat_classify.fmt_of() if url else None),
-            "writer": model_info(os.environ.get("CHAT_GEN_URL", ""))}
+            "writer": model_info(os.environ.get("WRITER_URL", ""))}
 
 
 def mark_names():
@@ -499,7 +497,7 @@ def lab_joint_package(body):
 
 def write_lines(body):
     """POST /api/acting/write: a new monologue on an acting sample's theme by the on-device models
-    (dialogue_writer: CHAT_GEN_URL writes, CHAT_LLM_URL tags) -> {"lines", "tagged"}; ValueError for an unknown
+    (dialogue_writer: WRITER_URL writes, ACTING_URL tags) -> {"lines", "tagged"}; ValueError for an unknown
     sample, dialogue_writer.WriterUnavailable without the writer."""
     import dialogue_writer
     sample_id = body.get("sample") if isinstance(body, dict) else None
@@ -657,7 +655,7 @@ def interrupt_blend(body):
 def chat(body):
     """Both avatars of a chat acting it (acting.chat_motions): {"me": {"lottie", "missing"}, "other": {...},
     "duration", "lines": [{"who", "text", "blocked", "label", "t0", "t1", "chars"}]}. Each message is classified
-    first (chat_classify: the on-device model at CHAT_LLM_URL, else the actor's rules); a message the filter holds
+    first (chat_classify: the acting model at ACTING_URL, else the actor's rules); a message the filter holds
     back is shown, not acted.
 
     With "interruptAt" (s): the acting interrupted there, both avatars going over to waiting over "interruptBlend" s

@@ -5,7 +5,7 @@ the loss on the answer's tokens only; both attention kinds of the hybrid model a
 prompt must be the one the server is asked with, character for character (chat_classify.PROMPT_V2: in the data).
 
 usage (the training environment of ondevice-model-test: torch, transformers >= 5.5, peft, datasets):
-  HF_HUB_OFFLINE=1 $ONDEVICE_DIR/trainenv/bin/python -u training/train.py > build/training/train.log 2>&1
+  HF_HUB_OFFLINE=1 $MODEL_PATH/trainenv/bin/python -u training/train.py > build/training/train.log 2>&1
   -> build/training/adapter/
   TRAIN_EPOCHS=4 TRAIN_BASE=Qwen/Qwen3.5-2B ... (the defaults below)
 """

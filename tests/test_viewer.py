@@ -220,19 +220,20 @@ def llm_server(store):  # noqa: F811
     """The studio with the on-device models (a stand-in: tests/fake_llm.py) for writing and tagging lines."""
     import fake_llm
     url, _, stop = fake_llm.start()
-    yield from run_server(store, {"CHAT_GEN_URL": url, "CHAT_LLM_URL": url})
+    yield from run_server(store, {"WRITER_URL": url, "ACTING_URL": url})
     stop()
 
 
 def test_the_acting_tab_writes_new_lines_and_acts_them(llm_server, tmp_path):
-    """새 대사: the on-device model writes a new dialogue on the sample's theme, the classifier tags it; it goes in
+    """새 대사: the on-device model writes a new dialogue on the sample's theme, the acting model tags it; it goes in
     the script and is acted."""
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_acting.js"), llm_server,
                           json.dumps(SELECTIONS["face2"]), "news", str(tmp_path / "write.png"), "write"],
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
-    assert shown["script"].splitlines()[0] == "[웃음 1] 나 오늘 상 받았어!"
-    assert shown["acted"] and not shown["msg"], shown["msg"]  # made, with no "n초 연기" note over the list
+    assert shown["script"].splitlines()[0] == "[태그만] [기쁨 0.7] [속마음:슬픔] 나 오늘 상 받았어!"
+    # made, acted by the acting model (it tagged the lines: the tab says so), with no "n초 연기" note over the list
+    assert shown["acted"] and shown["msg"] == "연기 분류 모델의 판정으로 연기했습니다", shown["msg"]
     assert any("대단하다" in b[1] for b in shown["beats"])
 
 
@@ -242,7 +243,7 @@ def test_without_the_writer_the_acting_tab_says_so(server):
                                  headers={"Content-Type": "application/json"})
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req)
-    assert e.value.code == 503 and "CHAT_GEN_URL" in json.loads(e.value.read())["error"]
+    assert e.value.code == 503 and "WRITER_URL" in json.loads(e.value.read())["error"]
 
 
 def test_the_chat_room_acts_both_avatars(server, tmp_path):
@@ -669,10 +670,10 @@ def test_the_chat_room_interrupts_the_acting(server):
 
 @pytest.fixture(scope="module")
 def v2_server(store):  # noqa: F811
-    """The studio with the acting classifier (format v2; a stand-in: tests/fake_llm.py)."""
+    """The studio with the acting model (format v2; a stand-in: tests/fake_llm.py)."""
     import fake_llm
     url, _, stop = fake_llm.start()
-    yield from run_server(store, {"CHAT_LLM_URL": url, "CHAT_LLM_FORMAT": "v2"})
+    yield from run_server(store, {"ACTING_URL": url, "ACTING_FORMAT": "v2"})
     stop()
 
 

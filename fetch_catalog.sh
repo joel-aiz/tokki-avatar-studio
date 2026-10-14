@@ -24,7 +24,7 @@ done
 [[ -f "$MASTER" ]] || { echo "not found: $MASTER" >&2; exit 1; }
 
 if [[ ${#BASE_ARGS[@]} -eq 0 ]] && ! grep -qsE '^AVATAR_ASSET_BASE_URL=.+' .env.local; then
-  echo "[warn] AVATAR_ASSET_BASE_URL not set in .env.local (template: .env.example):"
+  echo "[warn] AVATAR_ASSET_BASE_URL not set in .env.local (template: .env.sample):"
   echo "       downloading from the URLs in the catalog"
 fi
 

@@ -1,6 +1,6 @@
 """A stand-in llama-server for the on-device models: the writer (dialogue_writer: a "monologue" schema) gets WRITTEN,
-the v1 classifier (chat_classify: a "unified" schema) LABEL, the v2 one (an "acting" schema) acting_label() of the
-sentences it is given, with token logprobs. Records the requests."""
+the acting model (chat_classify: v2 an "acting" schema, v3 and v4 a grammar) acting_label() of the sentences it is
+given, with token logprobs. Records the requests."""
 import json
 import math
 import re
@@ -11,7 +11,6 @@ WRITTEN = {"lines": [{"text": "나 오늘 상 받았어!"},
                      {"text": "선생님이 칭찬해 주셨어 😊"},  # an emoji: fixed after
                      {"text": "我很高兴"},  # another language: dropped
                      {"text": "우와, 축하해! 정말 대단하다."}]}
-LABEL = {"emotion": "joy", "intensity": 3, "motion": "laugh", "category": "none", "severity": 0}
 UNSURE = 0.3  # the probability of the second sentence's cue (under chat_classify.CUE_MIN_P)
 
 
@@ -63,9 +62,7 @@ def start():
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             seen.append(body)
             name = body.get("response_format", {}).get("json_schema", {}).get("name")
-            answer = {"monologue": WRITTEN, "acting": None}.get(name, LABEL)
-            if name == "acting":
-                answer = acting_label(body["messages"][-1]["content"])
+            answer = WRITTEN if name == "monologue" else acting_label(body["messages"][-1]["content"])
             content = json.dumps(answer, ensure_ascii=False)
             choice = {"message": {"content": content}}
             if name == "acting":

@@ -180,20 +180,20 @@ def test_a_port_held_by_another_program_is_left_alone():
 
 
 def test_the_acting_reads_its_lines_with_the_acting_model(monkeypatch):
-    """With the acting model on (CHAT_LLM_URL, a sentence-by-sentence format) the 액팅 tab's lines get its labels, each
+    """With the acting model on (ACTING_URL) the 액팅 tab's lines get its labels, each
     asked with the lines before it as what the same one said; a line with its emotion given keeps it; without the model
     the lines are as they were (the word rules)."""
     import chat_classify
     import fake_llm
     lines = [{"speaker": "bot", "text": "안녕! 나 생일 까먹었어…"}, {"speaker": "bot", "text": "괜찮아.", "emotion": "calm"},
              {"speaker": "bot", "text": "[윙크] 진짜야."}]
-    monkeypatch.delenv("CHAT_LLM_URL", raising=False)
+    monkeypatch.delenv("ACTING_URL", raising=False)
     assert studio_server.model_lines(lines) == (lines, False)
     url, seen, stop = fake_llm.start()
     try:
         chat_classify._cache.clear()
-        monkeypatch.setenv("CHAT_LLM_URL", url)
-        monkeypatch.setenv("CHAT_LLM_FORMAT", "v3")
+        monkeypatch.setenv("ACTING_URL", url)
+        monkeypatch.setenv("ACTING_FORMAT", "v3")
         got, used = studio_server.model_lines(lines)
     finally:
         stop()
@@ -203,9 +203,9 @@ def test_the_acting_reads_its_lines_with_the_acting_model(monkeypatch):
 
 
 def test_the_studio_says_which_models_act(tmp_path, monkeypatch):
-    """GET /api/models: the acting classifier (CHAT_LLM_URL, its format) and the writer (CHAT_GEN_URL): none without a
+    """GET /api/models: the acting model (ACTING_URL, its format) and the writer (WRITER_URL): none without a
     URL, down when it does not answer, else its file as the llama-server says (/props "model_path"): its name, its
-    path in the repository or outside, its size; a server without /props is the stand-in."""
+    path in the repository or outside, its size; a server without /props: no name."""
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
     model = tmp_path / "acting.gguf"
@@ -226,21 +226,21 @@ def test_the_studio_says_which_models_act(tmp_path, monkeypatch):
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         return f"http://127.0.0.1:{httpd.server_port}", httpd.shutdown
 
-    monkeypatch.delenv("CHAT_LLM_URL", raising=False)
-    monkeypatch.delenv("CHAT_GEN_URL", raising=False)
+    monkeypatch.delenv("ACTING_URL", raising=False)
+    monkeypatch.delenv("WRITER_URL", raising=False)
     assert studio_server.models_info() == {"acting": {"state": "none"}, "writer": {"state": "none"}}
     url, stop = serve({"model_path": str(model)})
-    standin, stop_standin = serve(None)
+    nameless, stop_nameless = serve(None)
     try:
-        monkeypatch.setenv("CHAT_LLM_URL", url)
-        monkeypatch.setenv("CHAT_LLM_FORMAT", "v4")
-        monkeypatch.setenv("CHAT_GEN_URL", "http://127.0.0.1:9")
+        monkeypatch.setenv("ACTING_URL", url)
+        monkeypatch.setenv("ACTING_FORMAT", "v4")
+        monkeypatch.setenv("WRITER_URL", "http://127.0.0.1:9")
         got = studio_server.models_info()
         assert got["writer"] == {"state": "down", "url": "http://127.0.0.1:9"}
         acting = got["acting"]
         assert (acting["state"], acting["format"], acting["name"], acting["where"], acting["size"]) == \
             ("on", "v4", "acting.gguf", "outside", 1234) and acting["path"] == str(model)
-        assert studio_server.model_info(standin, "v2") == {"state": "on", "url": standin, "format": "v2", "name": "흉내 서버"}
+        assert studio_server.model_info(nameless, "v2") == {"state": "on", "url": nameless, "format": "v2"}
     finally:
         stop()
-        stop_standin()
+        stop_nameless()

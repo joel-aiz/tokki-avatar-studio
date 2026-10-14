@@ -1,7 +1,7 @@
 # 연기 분류 모델(v2) 학습
 
 채팅 메시지를 문장마다 연기 라벨(감정·세기·몸짓)로 나누는 온디바이스 모델을 이 저장소에서 만든다. 데이터, 학습, GGUF 변환,
-평가가 모두 `training/`에 있다. 베이스 모델과 llama.cpp는 `ondevice-model-test` 프로젝트의 것을 쓴다(`ONDEVICE_DIR`).
+평가가 모두 `training/`에 있다. 베이스 모델과 llama.cpp는 온디바이스 모델 프로젝트(`tokki_models`, 예전 `ondevice-model-test`)의 것을 쓴다(`MODEL_PATH`, 기본값 이 저장소 옆의 `../tokki_models`).
 
 - 모델이 하는 일: 메시지를 연기자와 같은 규칙(`acting.sentences_of`)으로 나눈 문장마다 `feel`(연기 표정), `lv`(세기 1~3),
   `cue`(몸짓·연출)와 메시지의 `hidden`(감춘 감정), `reaction`(듣는 쪽 리액션), `category`·`severity`(유해 표현)를 준다.
@@ -25,8 +25,8 @@
 
 ## 출력 형식: v2(JSON), v3(줄), v4(표정·의도 줄)
 
-같은 라벨을 세 가지로 쓸 수 있다. 학습 예제(`build.py --format`)와 묻는 쪽(`chat_classify`, `CHAT_LLM_FORMAT` / 스튜디오
-`CHAT_ACTING_FORMAT`)이 같은 형식이어야 한다.
+같은 라벨을 세 가지로 쓸 수 있다. 학습 예제(`build.py --format`)와 묻는 쪽(`chat_classify`, `ACTING_FORMAT`)이 같은 형식이어야
+한다. 비워 두면 스튜디오가 모델 파일 이름으로 정한다(`acting-v2`가 든 파일은 v2, 아니면 v4).
 
 - **v2**: `chat_classify.RESPONSE_FORMAT_V2`의 JSON. 메시지당 평균 88토큰(최대 142)이다. 아이폰 14 Pro에서 읽기 0.3초, 생성 3.9초가 걸렸다.
   키와 괄호도 한 토큰씩 생성하기 때문이다.
@@ -328,10 +328,10 @@ curious = `calm`+`ask`, think = `calm`+`ponder`, relief = `calm`+`relieved`, dou
 .venv/bin/python training/validate.py training/data/dialogues/*.jsonl   # 라벨 검사
 .venv/bin/python training/convert_v1.py                                 # v1 학습셋 -> build/training/v1_unified.jsonl
 .venv/bin/python training/build_data.py --out build/training/v2b_v1       # -> <out>/train.jsonl, eval.jsonl (--no-v1: 대화만)
-HF_HUB_OFFLINE=1 TRAIN_EPOCHS=2 TRAIN_DATA=build/training/v2b_v1 nohup ~/Worksapce/Python/ondevice-model-test/trainenv/bin/python \
+HF_HUB_OFFLINE=1 TRAIN_EPOCHS=2 TRAIN_DATA=build/training/v2b_v1 nohup $MODEL_PATH/trainenv/bin/python \
   -u training/train.py > build/training/v2b_v1/train.log 2>&1 &        # -> <data>/adapter (약 3시간 30분)
 ADAPTER=build/training/v2b_v1/adapter training/build_gguf.sh           # -> build/models/qwen-acting-v2-2b-Q4_K_M.gguf
-$ONDEVICE_DIR/llama.cpp/build/bin/llama-server -m build/models/qwen-acting-v2-2b-Q4_K_M.gguf --reasoning off \
+$MODEL_PATH/llama.cpp/build/bin/llama-server -m build/models/qwen-acting-v2-2b-Q4_K_M.gguf --reasoning off \
   -c 4096 -np 1 -ngl 99 --port 8093 &
 .venv/bin/python training/eval.py --url http://127.0.0.1:8093 --preds build/training/preds_v2b_v1.json --samples
 ./studio.sh --open --model=qwen-acting-v2-2b-Q4_K_M  # 채팅 탭에서 확인
