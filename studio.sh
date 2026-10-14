@@ -10,7 +10,7 @@
 #                               out. Without --model: ACTING_MODEL, if set
 #   ./studio.sh --no-model      ...with no acting model, whatever ACTING_MODEL or ACTING_URL say (the word rules act)
 #   ./studio.sh --writer        ...with the model writing the 액팅's 새 대사 on 8091 (WRITER_URL): WRITER_MODEL, else
-#                               $ONDEVICE_DIR/lora/models/qwen35-2b-base-Q4_K_M.gguf. Started by itself when
+#                               $MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf. Started by itself when
 #                               WRITER_MODEL is set
 #   ./studio.sh --no-writer     ...without it, whatever WRITER_MODEL or WRITER_URL say
 #
@@ -19,11 +19,11 @@
 # format: ACTING_FORMAT, else from the file's name (v2 for ...acting-v2..., else v4).
 # A server already answering on the port is used as it is. Their logs: build/llama-<port>.log.
 #
-# .env.local (not committed; template: .env.sample) sets this machine's own: ACTING_MODEL, ONDEVICE_DIR,
+# .env.local (not committed; template: .env.sample) sets this machine's own: ACTING_MODEL, MODEL_PATH,
 # LLAMA_SERVER, ... A variable already set in the environment wins over it.
 #
-# llama-server: LLAMA_SERVER, else the one on the PATH, else $ONDEVICE_DIR/llama.cpp/build/bin/llama-server.
-# ONDEVICE_DIR: the on-device model project (tokki_models, once ondevice-model-test), default ../tokki_models.
+# llama-server: LLAMA_SERVER, else the one on the PATH, else $MODEL_PATH/llama.cpp/build/bin/llama-server.
+# MODEL_PATH: the on-device model project (tokki_models, once ondevice-model-test), default ../tokki_models.
 #
 # Ctrl+C stops the server.
 set -euo pipefail
@@ -60,7 +60,7 @@ if [[ -f .env.local ]]; then  # this machine's own settings (KEY=value lines): t
 fi
 if [[ $MODEL_SAID == 0 ]]; then MODEL="${ACTING_MODEL:-}"; elif [[ -z "$MODEL" ]]; then unset ACTING_URL; fi
 if [[ $WRITER_SAID == 0 ]]; then [[ -z "${WRITER_MODEL:-}" ]] || WRITER=1; elif [[ $WRITER == 0 ]]; then unset WRITER_URL; fi
-ONDEVICE_DIR="${ONDEVICE_DIR:-$(cd .. && pwd)/tokki_models}"
+MODEL_PATH="${MODEL_PATH:-$(cd .. && pwd)/tokki_models}"
 if [[ -n "$MODEL" && -n "${ACTING_URL:-}" ]]; then
   echo "[models] an acting model to start ($MODEL) and one to ask (ACTING_URL=$ACTING_URL): set one of the two" >&2
   exit 1
@@ -123,17 +123,17 @@ if [[ -n "$MODEL" ]]; then
 fi
 WRITER_GGUF=
 if [[ $WRITER == 1 ]]; then
-  WRITER_GGUF="${WRITER_MODEL:-$ONDEVICE_DIR/lora/models/qwen35-2b-base-Q4_K_M.gguf}"
+  WRITER_GGUF="${WRITER_MODEL:-$MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf}"
   if [[ ! -f "$WRITER_GGUF" ]]; then
-    echo "[models] no writer model at $WRITER_GGUF (set WRITER_MODEL or ONDEVICE_DIR; --no-writer: without it)" >&2
+    echo "[models] no writer model at $WRITER_GGUF (set WRITER_MODEL or MODEL_PATH; --no-writer: without it)" >&2
     exit 1
   fi
 fi
 
 if [[ -n "$ACTING_GGUF$WRITER_GGUF" ]]; then
-  LLAMA="${LLAMA_SERVER:-$(command -v llama-server || echo "$ONDEVICE_DIR/llama.cpp/build/bin/llama-server")}"
+  LLAMA="${LLAMA_SERVER:-$(command -v llama-server || echo "$MODEL_PATH/llama.cpp/build/bin/llama-server")}"
   if [[ ! -x "$LLAMA" ]]; then
-    echo "[models] no llama-server at $LLAMA (set LLAMA_SERVER or ONDEVICE_DIR in .env.local, or put it on the PATH; --no-model: without the acting model)" >&2
+    echo "[models] no llama-server at $LLAMA (set LLAMA_SERVER or MODEL_PATH in .env.local, or put it on the PATH; --no-model: without the acting model)" >&2
     exit 1
   fi
   trap stop_models EXIT

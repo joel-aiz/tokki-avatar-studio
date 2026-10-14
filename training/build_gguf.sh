@@ -4,7 +4,7 @@
 #
 #   training/build_gguf.sh      build/training/adapter -> build/models/qwen-acting-v2-2b-Q4_K_M.gguf
 #
-#   ONDEVICE_DIR   where the on-device model project is (tokki_models, once ondevice-model-test; default ../tokki_models)
+#   MODEL_PATH     where the on-device model project is (tokki_models, once ondevice-model-test; default ../tokki_models)
 #   ADAPTER        the LoRA (default build/training/adapter)
 #   OUT_GGUF       the result (default build/models/qwen-acting-v2-2b-Q4_K_M.gguf)
 #
@@ -13,9 +13,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ONDEVICE_DIR="${ONDEVICE_DIR:-$(cd .. && pwd)/tokki_models}"
-PYTHON="$ONDEVICE_DIR/trainenv/bin/python"
-LLAMA="$ONDEVICE_DIR/llama.cpp"
+MODEL_PATH="${MODEL_PATH:-$(cd .. && pwd)/tokki_models}"
+PYTHON="$MODEL_PATH/trainenv/bin/python"
+LLAMA="$MODEL_PATH/llama.cpp"
 ADAPTER="${ADAPTER:-build/training/adapter}"
 OUT_GGUF="${OUT_GGUF:-build/models/qwen-acting-v2-2b-Q4_K_M.gguf}"
 MERGED=build/training/merged

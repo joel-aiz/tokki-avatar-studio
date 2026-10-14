@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import acting  # noqa: E402
 import chat_classify as cc  # noqa: E402
 
-ONDEVICE = Path(os.environ.get("ONDEVICE_DIR") or ROOT.parent / "tokki_models")  # (once ondevice-model-test)
-SRC = ONDEVICE / "lora/data/unified_trainset.jsonl"
+MODEL_PATH = Path(os.environ.get("MODEL_PATH") or ROOT.parent / "tokki_models")  # (once ondevice-model-test)
+SRC = MODEL_PATH / "lora/data/unified_trainset.jsonl"
 OUT = ROOT / "build/training/v1_unified.jsonl"
 CUES = {"wave": ("wave", 0), "wink": ("wink", -1), "dizzy": ("stagger", 0)}  # motion -> (cue, the sentence it goes on)
 

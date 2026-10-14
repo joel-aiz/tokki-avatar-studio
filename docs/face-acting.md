@@ -838,10 +838,10 @@
   | `ACTING_MODEL` (`--model=이름`) | 연기 모델 파일. 8092에 켠다. `--no-model`이면 이 값과 `ACTING_URL`을 모두 무시한다(단어 규칙) |
   | `ACTING_URL` | 따로 켠 연기 모델 서버의 주소 |
   | `ACTING_FORMAT` | 답 형식 v2·v3·v4. 비우면 파일 이름에서(`acting-v2`가 든 파일은 v2, 아니면 v4), 주소만 주면 v4 |
-  | `WRITER_MODEL` (`--writer`) | 대사 모델 파일. 8091에 켠다. 값이 있으면 `--writer` 없이도 켠다. 비우고 `--writer`면 `$ONDEVICE_DIR/lora/models/qwen35-2b-base-Q4_K_M.gguf`. `--no-writer`면 켜지 않는다 |
+  | `WRITER_MODEL` (`--writer`) | 대사 모델 파일. 8091에 켠다. 값이 있으면 `--writer` 없이도 켠다. 비우고 `--writer`면 `$MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf`. `--no-writer`면 켜지 않는다 |
   | `WRITER_URL` | 따로 켠 대사 모델 서버의 주소 |
-  | `LLAMA_SERVER` | llama-server. 비우면 `PATH`, 그다음 `$ONDEVICE_DIR/llama.cpp/build/bin/llama-server` |
-  | `ONDEVICE_DIR` | 온디바이스 모델 프로젝트(`tokki_models`, 예전 `ondevice-model-test`): llama-server, 대사 모델, 학습 환경. 기본값은 이 저장소 옆의 `../tokki_models` |
+  | `LLAMA_SERVER` | llama-server. 비우면 `PATH`, 그다음 `$MODEL_PATH/llama.cpp/build/bin/llama-server` |
+  | `MODEL_PATH` | 온디바이스 모델 프로젝트(`tokki_models`, 예전 `ondevice-model-test`): llama-server, 대사 모델, 학습 환경. 기본값은 이 저장소 옆의 `../tokki_models` |
 
   - 이 컴퓨터의 값은 `.env.local`(커밋하지 않음, 틀: `.env.sample`)에 적는다. 환경 변수로 준 값이 `.env.local`보다 먼저다.
   - 스튜디오가 켠 서버는 스튜디오를 끌 때 함께 끈다. 그 포트에 이미 떠 있는 서버는 그대로 쓰고 끄지 않는다. 로그는 `build/llama-<포트>.log`에 남는다.
