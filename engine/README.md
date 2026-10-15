@@ -590,7 +590,18 @@ CPU 그리기(`renderInto`)를 그대로 두고, Metal이 되는 iOS 기기에�
 - 중간에 실패하는 경우는 `-inject-gpu-failure`로 본다. iOS 27.0과 26.5 시뮬레이터에서 확인했다.
 - iOS 16.4 시뮬레이터는 이 맥에 없다. 대신 기기용 Release 빌드의 최소 버전이 16.4(`vtool`)인지 보고, 앱이 강하게 링크하는 Apple 심볼이 모두 iOS 10 이전부터 있는 것인지 봤다(`CAMetalLayer`, `MTLCreateSystemDefaultDevice`, CoreGraphics 색 공간 상수, `dyld_info -imports`). 그 밖의 새 API는 실행 중에 버전을 확인하고 부른다.
 
-**실기기(iPhone 14 Pro, 판정 15번, `Documents/acting-log.jsonl`)**: GPU와 CPU 모두 오류 없이 그렸다. 판정 모델(llama.cpp도 Metal)이 도는 동안의 가장 긴 프레임(두 아바타)은 다음과 같다.
+**실기기(iPhone 14 Pro, A16, 120 Hz 화면)**:
+
+| 무엇 | GPU | CPU |
+|---|---|---|
+| 판정이 없을 때 두 아바타 프레임 | 그리기 스레드에서 5.4 ms, 초당 60프레임을 모두 보임, 메인 스레드 0.0 ms | 메인 스레드에서 2.7 ms, 초당 120프레임 (`-draw-cpu`) |
+| GPU를 메인 스레드에서 그렸을 때(고치기 전) | 1초 걸러 한 번씩, 그 1초 동안의 모든 프레임에서 앞 아바타가 drawable을 기다리느라 약 14 ms를 씀(프레임 평균 16.2 ms, 초당 60프레임) | |
+| GPU 없는 엔진(Metal 없는 기기와 같은 경로) | | `-autodemo`의 판정 5번과 가림 모두 정상, 끝까지 CPU, 프레임 최대 5.5 ms |
+| 실패·전환 | `-inject-gpu-failure`로 CPU로 넘어감, `-flip-drawing` 8번 뒤 GPU로 정상 복귀 | |
+
+그래서 **GPU 프레임은 그리기 스레드에서 그린다.** 레이어의 다음 drawable을 받는 일은 화면을 기다린다. 메인 스레드에서 하면 그동안 UI가 멈춘다. 앞 프레임이 아직 그려지는 중에 온 프레임은 그리지 않고 다음 프레임으로 넘긴다. 앱이 포그라운드를 떠날 때는 그리던 프레임이 끝나기를 기다린다(`renderQueue.sync {}`). 그 뒤로는 GPU 작업이 없다. 120 Hz를 레이어에 허용하는 `CADisableMinimumFrameDurationOnPhone`은 이 기다림을 줄이지 못해 넣지 않았다.
+
+판정 15번의 기록(`Documents/acting-log.jsonl`, 고치기 전): GPU와 CPU 모두 오류 없이 그렸다. 판정 모델(llama.cpp도 Metal)이 도는 동안의 가장 긴 프레임(두 아바타)은 다음과 같다.
 
 | 판정 중 그리기 | 판정 수 | 가장 긴 프레임 (중간값 / 최대) | 16.7 ms를 넘은 판정 | 판정 시간 (4 / 8 / 10 토큰) |
 |---|---|---|---|---|
