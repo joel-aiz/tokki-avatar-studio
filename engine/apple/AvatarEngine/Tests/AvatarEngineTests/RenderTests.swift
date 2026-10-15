@@ -1,3 +1,4 @@
+import QuartzCore
 import XCTest
 @testable import AvatarEngine
 
@@ -59,6 +60,39 @@ final class RenderTests: XCTestCase {
     }
 
     /// A performance read from the Mac's plan files, played, sought and drawn through the Swift API.
+    /// On the GPU (Metal): an avatar drawn on a CAMetalLayer frame after frame, the layer resized and made
+    /// see-through; a layer the GPU cannot take is a `Gpu` error (the app draws on the CPU then).
+    func testAnAvatarIsDrawnOnAMetalLayer() throws {
+        let gpu: GpuContext
+        do { gpu = try GpuContext() } catch { throw XCTSkip("no GPU here: \(error)") }
+        print("gpu:", gpu.info())
+        let bundle = try AvatarBundle(files: bundleFiles())
+        let engine = try AvatarEngine(bundle: bundle, selection: ["faceexpression": "faceexpression001-01", "hair": "hair001",
+                                                                  "top": "top003", "bottom": "bottom001"])
+        try engine.setFeeling(name: "joy", value: 0.8)
+        let layer = CAMetalLayer()
+        layer.drawableSize = CGSize(width: 545, height: 763)
+        let address = UInt64(UInt(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
+        let surface = try GpuSurface(context: gpu, layer: address, width: 545, height: 763)
+        var shown = 0
+        let start = Date()
+        for k in 0..<60 {
+            engine.tick(dt: 1.0 / 60)
+            if k == 30 {
+                try surface.resize(width: 1090, height: 1526)
+                engine.setTransparent(on: true)
+            }
+            if try surface.draw(engine: engine) { shown += 1 }
+        }
+        print("gpu draw ms:", Date().timeIntervalSince(start) * 1000 / 60, "shown", shown, "of 60")
+        XCTAssertGreaterThan(shown, 0)
+        XCTAssertFalse(layer.isOpaque)
+        XCTAssertNil(gpu.failure())
+        XCTAssertThrowsError(try GpuSurface(context: gpu, layer: 0, width: 10, height: 10)) { error in
+            guard case .Gpu = error as? MobileError else { return XCTFail("\(error)") }
+        }
+    }
+
     func testAPerformanceIsPlayedAndSought() throws {
         let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../../fixtures/out/performances").standardized

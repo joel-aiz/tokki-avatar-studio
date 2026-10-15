@@ -5,7 +5,7 @@
 
 | 엔진·묶음의 변경 가운데 이 문서가 반영한 마지막 커밋 | 날짜 |
 |---|---|
-| `d999475` (`d999475041d8387fb25c6fba30e5442c08af46b0`, 브랜치 `main`) | 2026-10-15 19:13 |
+| `e79ab58` (`e79ab58be0bd762b48b191de401ab91019d8b4c6`, 브랜치 `feature/gpu-render`) | 2026-10-16 08:14 |
 
 받은 패키지의 `package.json`에 적힌 커밋이 이 커밋보다 앞이면 이 문서의 일부가 그 패키지에 없을 수 있고, 뒤면 이 문서가 낡았을 수 있다.
 엔진이나 묶음을 고쳐 이 문서를 고칠 때마다 이 칸의 해시와 날짜도 함께 바꾼다.
@@ -55,18 +55,19 @@ Android는 `net.java.dev.jna:jna:5.15.0@aar` 의존성이 필요하다(예제 �
 | 상황 | 부르는 것 |
 |---|---|
 | 앱을 켤 때 | `AvatarBundle(files:)` 한 번 |
-| 아바타를 화면에 올릴 때 | `AvatarEngine(bundle:selection:)` → 매 프레임 `renderInto` |
+| 앱을 켤 때 (iOS, GPU로 그리기) | `GpuContext()` 한 번. 던지면 GPU 없이 `renderInto`로 그린다 |
+| 아바타를 화면에 올릴 때 | `AvatarEngine(bundle:selection:)` → 매 프레임 `renderInto`. iOS에서 GPU가 있으면 그 뷰의 `CAMetalLayer`에 `GpuSurface`를 만들고 매 프레임 `draw(engine:)` |
 | 입은 아이템을 바꿨을 때 | 새 `AvatarEngine`을 만든다 |
 | 채팅방에 들어갈 때 | `Chat(bundle:…)` → `plans(now:)` → 두 엔진에 `play` |
 | 메시지가 오거나 보냈을 때 | `say` → `plans(now:)` → 두 엔진에 `playBlended(…, blend: 0.2)` |
 | 아무 일도 없을 때(대기) | 30초마다 `plans(now:)` → `playBlended(…, blend: 0.2)` (둘러보기 같은 대기 동작은 엔진이 스스로 넣는다) |
 | 화면에 이벤트가 생겼을 때(상대가 입력 중, 알림 등) | `directPreset(who:id:at:)` → `plans(now:)` → `playBlended(…, blend: 0.2)` |
 | 상대가 입력을 멈췄을 때(보내지 않고) | `release(who:at:)` → 참이면 `plans(now:)` → `playBlended(…, blend: 0.2)` |
-| 매 프레임 | 두 엔진에 `seek(seconds: now)` → `renderInto` |
+| 매 프레임 | 두 엔진에 `seek(seconds: now)` → `renderInto` (GPU: `surface.draw(engine:)`) |
 | 말풍선을 그릴 때 | `chat.lines()`, `chat.said(now:)` |
 | 연기를 멈추고 대기로 넘길 때 | `chat.interrupt(now:)` → 참이면 `plans(now:)` → `playBlended(…, blend: chat.interruptBlend())` |
 | 아바타가 어느 쪽을 보게 할 때 | `engine.setLook(x:y:head:)` + 매 프레임 `tick(dt:)` |
-| 앱이 백그라운드로 갈 때 | 시계를 멈춘다. 모델 판정 중이면 취소한다 |
+| 앱이 백그라운드로 갈 때 | 시계를 멈춘다. 모델 판정 중이면 취소한다. GPU로 그리면 `draw`를 부르지 않는다 |
 | 채팅방을 나갈 때 | `Chat`과 계획을 놓는다(Kotlin은 `close()`) |
 
 ### 3.1 묶음 읽기 (앱을 켤 때 한 번)
@@ -165,6 +166,54 @@ fun show(now: Double) {
   (iOS는 `CGImageAlphaInfo.premultipliedLast` 그대로 읽으면 된다).
 - `render(width:height:)`는 프레임을 복사해서 돌려준다(한 장에 약 1.6 MB). 썸네일처럼 한 장만 뽑을 때 쓰고, 매 프레임에는 쓰지 않는다.
 - 두 아바타를 그리는 데 시뮬레이터에서 프레임당 약 2 ms, 아이폰 14 Pro에서 한 아바타가 약 2.2 ms였다.
+
+#### GPU로 그리기 (iOS)
+
+Metal이 되는 기기에서는 엔진이 뷰의 `CAMetalLayer`에 바로 그린다. 복사가 없고, 화면 픽셀 크기로 그려도 CPU보다 가볍다. CPU 그리기는
+그대로 남겨 둔다. GPU가 없거나 실패하면 그 자리에서 `renderInto`로 돌아간다.
+
+```swift
+// 앱을 켤 때 한 번. 기기 하나에 하나를 두 아바타가 나눠 쓴다
+let gpu: GpuContext? = try? GpuContext()              // nil: GPU 없음 → renderInto
+
+// 아바타 뷰: 레이어가 CAMetalLayer인 UIView
+final class AvatarLayerView: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+    var surface: GpuSurface?
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let layer = self.layer as! CAMetalLayer
+        layer.contentsScale = window?.screen.scale ?? UIScreen.main.scale
+        let size = CGSize(width: (bounds.width * layer.contentsScale).rounded(), height: (bounds.height * layer.contentsScale).rounded())
+        guard size.width >= 1, size.height >= 1, let gpu else { return }
+        layer.drawableSize = size
+        do {
+            if let surface { try surface.resize(width: UInt32(size.width), height: UInt32(size.height)) } else {
+                let address = UInt64(UInt(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
+                surface = try GpuSurface(context: gpu, layer: address, width: UInt32(size.width), height: UInt32(size.height))
+            }
+        } catch { /* GPU를 쓸 수 없다: 이 아바타는 renderInto로 그린다 */ }
+    }
+}
+
+// 매 프레임 (앱이 포그라운드일 때만)
+engine.seek(seconds: now)
+do {
+    _ = try view.surface?.draw(engine: engine)          // 참: 그려서 보임, 거짓: 이번 프레임은 레이어가 받지 못함
+} catch {
+    // MobileError.Gpu: GPU나 레이어가 실패했다. surface를 버리고 이 뒤로는 renderInto로 그린다
+}
+```
+
+- 그림은 레이어 크기에 맞춰 가운데에 놓인다(CPU의 `renderInto`와 같은 맞춤). `drawableSize`는 화면 픽셀로 두고, 바뀌면 `resize`한다.
+- `engine.setTransparent(on: true)`를 부르면 surface가 레이어도 투명으로 바꾼다. 따로 할 일은 없다.
+- surface는 레이어를 붙잡아 둔다. 뷰를 치울 때 surface도 놓는다. 다른 뷰(새 레이어)에는 새 surface를 만든다.
+- **포그라운드가 아닐 때(비활성·백그라운드)는 `draw`를 부르지 않는다.** iOS는 백그라운드의 GPU 작업을 거절한다.
+- **연기 모델(`ActingModel`)이 GPU에서 도는 동안은 CPU(`renderInto`)로 그린다.** iPhone 14 Pro에서 판정 중 GPU로 그리면 프레임이 최대
+  28 ms로 늘어 빠지고 판정도 5~20% 느려졌다. CPU는 최대 5.3 ms였다. CPU 그림을 레이어 위에 덮었다가, 모델이 끝난 뒤 GPU 프레임이
+  두 번 보이면 걷는다. 그동안 CPU는 레이어와 같은 픽셀 크기로 그린다(바뀔 때 선명도가 같게).
+- 예제(`engine/apple/Example`의 `Face.swift`, `Stage.swift`)가 이 방식이다. 「CPU로 그리기」 스위치로 두 방식을 번갈아 볼 수 있다.
+- GPU를 넣은 엔진은 앱 실행 파일을 약 5.2 MB 키운다. Android는 아직 GPU로 그리지 않는다(`GpuContext()`가 언제나 던진다).
 
 대화가 없는 화면(꾸미기 등)에서는 재생할 계획이 없으므로 `seek` 대신 다이얼을 쓴다.
 
@@ -346,16 +395,18 @@ meEngine.setLook(x: 0, y: 0, head: 0)
 - 채팅방을 나가면 `Chat`과 마지막 계획을 놓는다. Swift는 참조를 놓으면 되고, Kotlin은 `chat.close()`, `performance.close()`,
   `engine.close()`를 부른다.
 - 같은 채팅방에 다시 들어오면 새 `Chat`으로 시작한다. 엔진은 지난 대화를 저장하지 않는다.
+- GPU로 그리면 앱이 포그라운드가 아닐 때 `surface.draw`를 부르지 않는다. 레이어는 마지막 그림을 보이고 있다. 돌아오면 그대로 다시 부른다.
 
 ### 3.12 오류 처리
 
-오류는 두 종류다(Swift `MobileError.Refused` / `.Engine`, Kotlin `MobileException.Refused` / `.Engine`). 어느 쪽이든 대화와 엔진은 부르기
-전 그대로이고, 오류 메시지에 사용자가 쓴 글은 들어가지 않는다.
+오류는 세 종류다(Swift `MobileError.Refused` / `.Engine` / `.Gpu`, Kotlin `MobileException.Refused` / `.Engine` / `.Gpu`). 어느 쪽이든 대화와
+엔진은 부르기 전 그대로이고, 오류 메시지에 사용자가 쓴 글은 들어가지 않는다.
 
 | 종류 | 뜻 | 앱이 할 일 |
 |---|---|---|
 | `Refused` | 앱이 준 값을 받지 않았다: 글이 2,000자를 넘음, 시각이 이상함, 읽을 수 없는 대괄호 태그, 너무 밀린 메시지, `labelsJson`이 읽히지 않음, 섞는 시간이 0~10초 밖 | 글을 입력창에 남기고 계속한다. 메시지 전송 자체를 막을지는 앱이 정한다 |
 | `Engine` | 그 밖의 모든 오류: 깨졌거나 버전이 다른 묶음, 묶음에 없는 이름이 든 계획 | 앱이나 패키지의 문제다. 엔진과 묶음이 같은 패키지의 것인지부터 본다 |
+| `Gpu` | GPU가 없거나(`GpuContext()`), 레이어를 쓸 수 없거나(`GpuSurface`), GPU·레이어가 실패했다(`draw`, `resize`) | CPU(`renderInto`)로 그린다. 한 번 실패한 GPU는 다시 쓰지 않는다 |
 
 `say`는 됐는데 그 뒤 `plans`나 `playBlended`가 실패하면 메시지는 대화에 들어가 있다. 목록에는 보이고, 다음에 성공하는 계획부터 연기된다.
 
@@ -418,6 +469,9 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 - [ ] 메시지가 없어도 30초마다 계획을 다시 받는다.
 - [ ] 새 계획은 `seek(now)` 뒤 `playBlended`로 준다(처음 한 번만 `play`).
 - [ ] 버퍼는 한 번 잡아 `renderInto`로 그린다. 매 프레임 `render`를 부르지 않는다.
+- [ ] iOS에서 GPU로 그리면 CPU 그리기를 지우지 않는다. `MobileError.Gpu`가 나면 그 자리에서 `renderInto`로 넘어간다.
+- [ ] GPU로 그리면 포그라운드가 아닐 때 `surface.draw`를 부르지 않는다.
+- [ ] 연기 모델이 판정하는 동안은 GPU 화면이어도 CPU로 그린다.
 - [ ] 다이얼(`setLook`·`setFeeling`·`setChannel`)을 쓰면 매 프레임 `tick(dt:)`을 부른다.
 - [ ] Kotlin: `ChatPlans`는 `destroy()`, `Chat`·`Performance`·`AvatarEngine`은 `close()`.
 - [ ] `say`·`plans`는 메인 스레드 밖에서 부른다.
@@ -446,6 +500,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | 무엇 | 스튜디오에서 | 앱에서 지금 |
 |---|---|---|
 | Android의 모델 판정 | | 모델 실행기가 없다. 단어 규칙으로 연기한다 |
+| Android의 GPU 그리기 | | CPU(`renderInto`)로 그린다. Vulkan 1.1 이상 기기에서 GPU로 그리는 것이 다음 단계다 |
 | 액세서리 보조 모션 | 꼬리, 모자 장식이 움직인다 | 움직이지 않는다 |
 | 글자가 들어오는 대로 연기, 목소리에 입 맞추기 | | 없다 |
 
@@ -456,6 +511,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 
 | 날짜 · 커밋 | 바뀐 것 | 앱이 할 일 |
 |---|---|---|
+| 2026-10-15 · `319995c` | **iOS에서 GPU로 그리기.** `GpuContext`, `GpuSurface`가 생겼다(Metal로 `CAMetalLayer`에 바로 그린다). 오류에 세 번째 종류 `MobileError.Gpu`(Kotlin `MobileException.Gpu`)가 생겼다. 엔진이 앱 실행 파일을 약 5.2 MB 키운다 | 엔진을 바꾼다(묶음은 그대로). `MobileError`를 빠짐없이 `switch`하는 코드는 `.Gpu`를 더해야 컴파일된다. GPU로 그리려면 3.2의 「GPU로 그리기」대로 한다(연기 모델이 판정하는 동안은 CPU로). 부르지 않으면 지금처럼 CPU로 그린다 |
 | 2026-10-15 · `d999475` | **얇은 눈꺼풀.** 약한 표정에서 눈꺼풀이 눈 위에 머리카락처럼 얇게 걸리던 것을 조금 더 내려 보이게 했다(인상 1에서 가장 눈에 띔). 묶음의 얼굴 데이터에 `eyeTop`, `lidThin`이 생겼다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못하고, 이전 엔진은 새 묶음을 읽지만 눈꺼풀이 그대로다). 코드는 그대로다 |
 | 2026-10-15 · `6861386` | **모션 프리셋 30개.** 모션 탭의 표현을 하나씩 단독으로 연기하는 `motion` 묶음(`motion_smile`, `motion_shy` …, `motion_nod`, `motion_shake`)이 생겼다 | 묶음을 새 것으로 바꾼다. 단독 연기가 필요한 자리에서 `directPreset(who:id:at:)`으로 부른다(3.9) |
 | 2026-10-15 · `89a8dd2` | **이벤트 프리셋 2개: 전송 실패, 응답 대기 중.** 표정과 감정 모션 전체를 쓰는 이벤트 프리셋이 생겼다(`event_send_failed`: 머쓱 모션과 땀 기호, `event_waiting_reply`: 상대를 보며 궁금함 모션). 지시의 몸짓(`parts.gesture`)에 감정 모션 이름 28개를 쓸 수 있다 | 묶음을 새 것으로 바꾼다(프리셋이 묶음에 있다). 메시지 전송이 실패한 자리와 응답을 기다리기 시작한 자리에서 `directPreset`을 부른다(3.9) |

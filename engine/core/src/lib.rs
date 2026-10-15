@@ -14,6 +14,8 @@ mod engine;
 pub mod face;
 pub mod feeling;
 mod geom;
+#[cfg(feature = "gpu")]
+pub mod gpu;
 pub mod judge;
 pub mod line;
 pub mod mood;
@@ -28,6 +30,7 @@ pub mod text;
 pub use assemble::{assemble, Scene, SceneItem, SceneLayer};
 pub use bundle::*;
 pub use controls::Controls;
+pub use draw::{Frame, Line, Shape};
 pub use engine::{AvatarEngine, Side, MAX_BLEND};
 pub use pose::Pose;
 

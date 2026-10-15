@@ -225,6 +225,12 @@ impl AvatarEngine {
         pixmap.data()
     }
 
+    /// The shown pose as shapes for a width x height canvas, back to front, for a rasteriser of the app's (the GPU's):
+    /// what `render` and `render_into` draw on the CPU.
+    pub fn shapes(&self, width: u32, height: u32) -> crate::Frame<'_> {
+        crate::draw::frame(&self.scene, &self.controls(), width as f32, height as f32, self.transparent)
+    }
+
     /// The shown pose drawn straight into the caller's buffer: width x height RGBA, opaque unless `set_transparent`, as `render` gives. No copy,
     /// and the engine keeps no frame of its own. False, the buffer untouched, when its length is not width x height
     /// x 4 or the size is 0 or over the limit.

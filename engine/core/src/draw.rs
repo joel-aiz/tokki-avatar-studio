@@ -2,6 +2,7 @@ use crate::assemble::Scene;
 use crate::catalog::hex_rgb;
 use crate::controls::Controls;
 use crate::geom::{apply, inv, mul, rotate, scale, translate, Mat, IDENTITY};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
@@ -40,20 +41,41 @@ mod tests {
     }
 }
 
-/// The scene in the pose of the controls, onto the pixmap: its background (or nothing, when `transparent`), then the
-/// layers back to front. A transparent frame is premultiplied RGBA.
-pub fn render(scene: &Scene, c: &Controls, pixmap: &mut PixmapMut, transparent: bool) {
-    if transparent {
-        pixmap.fill(Color::TRANSPARENT);
-    } else {
-        let bg = scene.background.unwrap_or([1.0, 1.0, 1.0]);
-        pixmap.fill(color(bg, 1.0));
-    }
-    let (width, height) = (pixmap.width() as f32, pixmap.height() as f32);
+/// How a shape's outline is drawn: the width and the cap, join and miter limit of its line.
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub width: f32,
+    pub cap: String,
+    pub join: String,
+}
+
+/// One path of a layer, posed and ready to rasterise: its subpaths' points ([x, y, in-handle, out-handle] as the
+/// scene keeps them) in the layer's space, the transform onto the canvas of pixels, and its paint. A rasteriser (the
+/// CPU one here, the GPU one in `gpu`) draws the shapes in order, back to front.
+pub struct Shape<'a> {
+    pub subs: Vec<(Cow<'a, [[f32; 6]]>, bool)>,
+    pub transform: Mat,
+    /// the fill's color and alpha (not yet clamped) and whether its rule is even-odd
+    pub fill: Option<([f32; 3], f32, bool)>,
+    /// the line's color and alpha (not yet clamped) and how it is drawn
+    pub stroke: Option<([f32; 3], f32, Line)>,
+}
+
+/// A frame to draw: the background (None: transparent) and the shapes back to front.
+pub struct Frame<'a> {
+    pub background: Option<[f32; 3]>,
+    pub shapes: Vec<Shape<'a>>,
+}
+
+/// The scene in the pose of the controls, for a canvas of `width` x `height` pixels: the layers back to front, each
+/// bent by its bones (skinned) or its shapes (morphs), tinted and faded as the controls say.
+pub fn frame<'a>(scene: &'a Scene, c: &Controls, width: f32, height: f32, transparent: bool) -> Frame<'a> {
+    let background = if transparent { None } else { Some(scene.background.unwrap_or([1.0, 1.0, 1.0])) };
     let [cw, ch] = scene.canvas;
     let k = (width / cw).min(height / ch);
     let view = mul(&translate((width - cw * k) / 2.0, (height - ch * k) / 2.0), &scale(k, k));
     let w = worlds(scene, c);
+    let mut shapes = Vec::new();
     for l in scene.layers.iter().rev() {
         let s = &l.spec;
         let op = if s.fixed { s.opacity } else {
@@ -109,28 +131,16 @@ pub fn render(scene: &Scene, c: &Controls, pixmap: &mut PixmapMut, transparent: 
             }
             mul(&bone, &translate(s.x, s.y))
         };
-        let t = mul(&view, &m);
-        let transform = Transform::from_row(t[0], t[1], t[2], t[3], t[4], t[5]);
-        for (pi, p) in s.paths.iter().enumerate() {
-            let mut pb = PathBuilder::new();
-            for (si, sub) in p.subs.iter().enumerate() {
-                let sp: &Vec<[f32; 6]> = match &pts { Some(all) => &all[pi][si], None => &sub.pts };
-                if sp.is_empty() {
-                    continue;
-                }
-                pb.move_to(sp[0][0], sp[0][1]);
-                for q in 1..sp.len() {
-                    pb.cubic_to(sp[q - 1][4], sp[q - 1][5], sp[q][2], sp[q][3], sp[q][0], sp[q][1]);
-                }
-                if sub.closed {
-                    let last = sp[sp.len() - 1];
-                    pb.cubic_to(last[4], last[5], sp[0][2], sp[0][3], sp[0][0], sp[0][1]);
-                    pb.close();
-                }
-            }
-            let Some(path) = pb.finish() else { continue };
+        let transform = mul(&view, &m);
+        let mut pts = pts.map(|all| all.into_iter().map(|subs| subs.into_iter()));
+        for p in s.paths.iter() {
+            let mut posed = pts.as_mut().and_then(|all| all.next());
+            let subs = p.subs.iter().map(|sub| {
+                let sp: Cow<[[f32; 6]]> = match posed.as_mut().and_then(|ps| ps.next()) { Some(v) => Cow::Owned(v), None => Cow::Borrowed(&sub.pts) };
+                (sp, sub.closed)
+            }).collect();
             let alpha = op / 100.0 * p.opacity;
-            if let Some(mut rgb) = p.fill {
+            let fill = p.fill.map(|mut rgb| {
                 if let Some((hex, amt)) = p.role.as_ref().and_then(|r| c.tints.get(r)) {
                     if *amt != 0.0 {
                         if let Some(src) = scene.roles.get(p.role.as_ref().unwrap()) {
@@ -139,18 +149,59 @@ pub fn render(scene: &Scene, c: &Controls, pixmap: &mut PixmapMut, transparent: 
                         }
                     }
                 }
-                let mut paint = Paint::default();
-                paint.set_color(color(rgb, alpha * p.fill_opacity));
-                paint.anti_alias = true;
-                pixmap.fill_path(&path, &paint, if p.evenodd { FillRule::EvenOdd } else { FillRule::Winding }, transform, None);
+                (rgb, alpha * p.fill_opacity, p.evenodd)
+            });
+            let stroke = p.stroke.map(|rgb| (rgb, alpha * p.stroke_opacity, Line { width: p.stroke_width, cap: p.line_cap.clone(), join: p.line_join.clone() }));
+            shapes.push(Shape { subs, transform, fill, stroke });
+        }
+    }
+    Frame { background, shapes }
+}
+
+/// The scene in the pose of the controls, onto the pixmap: its background (or nothing, when `transparent`), then the
+/// layers back to front. A transparent frame is premultiplied RGBA.
+pub fn render(scene: &Scene, c: &Controls, pixmap: &mut PixmapMut, transparent: bool) {
+    let f = frame(scene, c, pixmap.width() as f32, pixmap.height() as f32, transparent);
+    raster(&f, pixmap);
+}
+
+/// A frame drawn on the CPU (tiny-skia), anti-aliased.
+pub fn raster(f: &Frame, pixmap: &mut PixmapMut) {
+    match f.background {
+        Some(bg) => pixmap.fill(color(bg, 1.0)),
+        None => pixmap.fill(Color::TRANSPARENT),
+    }
+    for shape in &f.shapes {
+        let t = shape.transform;
+        let transform = Transform::from_row(t[0], t[1], t[2], t[3], t[4], t[5]);
+        let mut pb = PathBuilder::new();
+        for (sp, closed) in &shape.subs {
+            if sp.is_empty() {
+                continue;
             }
-            if let Some(rgb) = p.stroke {
-                let mut paint = Paint::default();
-                paint.set_color(color(rgb, alpha * p.stroke_opacity));
-                paint.anti_alias = true;
-                let stroke = Stroke { width: p.stroke_width, line_cap: cap(&p.line_cap), line_join: join(&p.line_join), miter_limit: 10.0, ..Stroke::default() };
-                pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+            pb.move_to(sp[0][0], sp[0][1]);
+            for q in 1..sp.len() {
+                pb.cubic_to(sp[q - 1][4], sp[q - 1][5], sp[q][2], sp[q][3], sp[q][0], sp[q][1]);
             }
+            if *closed {
+                let last = sp[sp.len() - 1];
+                pb.cubic_to(last[4], last[5], sp[0][2], sp[0][3], sp[0][0], sp[0][1]);
+                pb.close();
+            }
+        }
+        let Some(path) = pb.finish() else { continue };
+        if let Some((rgb, alpha, evenodd)) = shape.fill {
+            let mut paint = Paint::default();
+            paint.set_color(color(rgb, alpha));
+            paint.anti_alias = true;
+            pixmap.fill_path(&path, &paint, if evenodd { FillRule::EvenOdd } else { FillRule::Winding }, transform, None);
+        }
+        if let Some((rgb, alpha, line)) = &shape.stroke {
+            let mut paint = Paint::default();
+            paint.set_color(color(*rgb, *alpha));
+            paint.anti_alias = true;
+            let stroke = Stroke { width: line.width, line_cap: cap(&line.cap), line_join: join(&line.join), miter_limit: 10.0, ..Stroke::default() };
+            pixmap.stroke_path(&path, &paint, &stroke, transform, None);
         }
     }
 }

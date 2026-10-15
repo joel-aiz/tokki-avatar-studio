@@ -9,6 +9,7 @@
 Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글(채팅 메시지)에서 두 아바타의 연기 계획을 기기에서 만들고, 메시지가 오는 대로 이어 붙여 시각에 맞춰 재생한다. 파이썬이 만든 연기 계획도 그대로 재생한다. 웹(wasm)·iOS·Android 예제 앱이 같은 코어를 쓴다.
 
 ## 새로 된 것
+- **GPU로 그리기(iOS).** iOS는 기기에 Metal이 있으면 아바타를 GPU로 앱의 `CAMetalLayer`에 바로 그린다(`GpuContext`, `GpuSurface`). GPU가 없거나 열리지 않거나 그리다 실패하면 앱은 지금까지처럼 CPU(`renderInto`)로 그린다. 자세·휨·색은 CPU와 같은 계산(`draw::frame`)이고, GPU는 그 모양을 삼각형으로 쪼개 그리기만 한다. 그래서 차이는 가장자리의 부드럽게 처리하는 방식뿐이다. Android(Vulkan 1.1 이상)는 다음 단계다. 「GPU 그리기」 절.
 - **기다리는 동안의 연기와 연기 지시.** 스튜디오의 대본 줄 `{"wait"}`(대기)와 `{"direct"}`(연기 지시)를 옮겼다. 같은 대본이면 파이썬과 같은 계획이다(기준 대화 27개: 대기, 프리셋 23개 각각, 표정·부품·시선·고개 조합). 실시간 대화(`Chat`)에서는 메시지 사이의 빈 시간과 계획의 끝까지가 대기다. 두 아바타가 각자 대기 프리셋(둘러보기, 상대 힐끗, 갸웃 등 16개)을 가끔 하고 기다리는 동안 더 자주 깜빡인다. 메시지가 오면 하던 대기 동작을 끊고 시선을 0.25초에 걸쳐 앞으로 돌린다. 앱은 `direct`·`directPreset`으로 메시지 없이 지시하고(상대가 입력 중, 알림 등 이벤트 프리셋 7개), `"hold": "until released"` 지시는 다음 메시지나 `release`까지 유지된다.
 - **차례를 기다리던 메시지 합치기.** 한꺼번에 표시하는 대화에서, 같은 쪽의 앞 메시지가 아직 시작하지 않았을 때 온 메시지는 그 메시지와 한 번에 연기한다(줄여서, 표정 변화 예산도 합친 것 전체에). 메시지마다 번호와 글은 그대로이고 묶음의 시간을 같이 갖는다.
 - **아이폰에서 모델 측정.** iOS 예제의 「측정」이 스튜디오 서버의 답 60개를 기기 모델로 판정해 시간·메모리·발열·배터리와 답이 같은지를 `Documents/measure-<시각>.json`에 남긴다. 대화 중 판정마다 `Documents/acting-log.jsonl`에 한 줄씩 남긴다(글은 남기지 않는다).
@@ -410,7 +411,8 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 - `.venv/bin/python -m pytest tests/test_engine_bundle.py`: 묶음 내보내기와 기준 파일(파이썬 쪽).
 - `engine/scripts/build-web.sh` 뒤 `node engine/web/test/parity.mjs`: 웹이 맥과 같은 자세·연기 순간·계획을 내는지. 맥의 기준(`engine/fixtures/out/native/`)은 `cargo test`가 쓰니 `cargo test`를 먼저 돌린다.
 - `node engine/web/test/example_smoke.mjs`: 웹 예제의 대화 로직(`engine/web/session.js`).
-- Swift: `cd engine/apple/AvatarEngine && xcodebuild test -scheme AvatarEngine -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=17.5'`.
+- Swift: `cd engine/apple/AvatarEngine && xcodebuild test -scheme AvatarEngine -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=17.5'`. `testAnAvatarIsDrawnOnAMetalLayer`가 시뮬레이터의 Metal로 GPU surface를 확인한다(`build-ios.sh`로 만든 GPU 포함 엔진).
+- GPU: `cd engine && cargo test --release --features gpu -p avatar-engine --test gpu_render -- --nocapture`(기준 그림·CPU 그림과 비교, 그림은 `engine/fixtures/out/gpu/`), `cargo test --release -p avatar-ffi --features gpu --test gpu`(맥의 `CAMetalLayer`에 그리기, 오류). Metal·Vulkan이 없는 기계에서는 건너뛴다고 출력한다. 그리기(`draw.rs`, `gpu.rs`)를 고치면 둘 다 돌린다.
 
 ## 예제
 세 앱 모두 두 아바타(왼쪽 상대, 오른쪽 나)가 있고, 글을 쓰고 「상대로 보내기」「나로 보내기」를 누르면 두 아바타가 연기한다. 계획은 기기에서 만든다.
@@ -534,6 +536,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 - Android와 웹에서 모델 실행(iOS만 한다. Android는 만들지 않았고 할지도 정하지 않았다. 브라우저에서 1.3 GB 모델은 별개의 문제다). 글자가 들어오는 대로 연기하기(스트리밍), 목소리에 입 맞추기.
 - 밀린 메시지 저절로 건너뛰기. 같은 쪽 메시지가 차례를 기다리면 합쳐서 연기하지만, 양쪽 메시지가 번갈아 쌓이면 여전히 차례로 연기하고 300초 넘게 밀리면 `say`가 거절한다(앱이 `interrupt`로 연기를 중단할 수는 있다).
 - 액세서리의 보조 모션(꼬리, 모자 장식).
+- Android의 GPU 그리기. 다음 단계로 정했다: Vulkan 1.1 이상 기기만 GPU, 나머지는 CPU. 코어(`gpu.rs`)는 Vulkan으로도 빌드되지만 `GpuSurface`가 Android의 화면(`ANativeWindow`)을 받는 길과 실기기 시험이 없다. 웹은 CPU 그대로다.
 - 내려받기·캐시, 배포.
 
 ## 설계와 다른 API
@@ -551,6 +554,52 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 묶음에 파일이 없는 아이템은 묶음을 실패시키지 않는다. 엔진이 나머지를 그리고 그 아이템을 `missing()`에 올린다. 앱이 아이템을 하나씩 내려받는 쓰임을 위한 것이다. 형식이 깨진 묶음(JSON 오류, 표 길이 불일치, 관절·`slots` 누락, 뼈 부모 순환)은 패닉이 아니라 `EngineError::Format`으로 돌려준다.
 
 조합(selection)의 값이 빈 문자열이면 그 슬롯은 비운 것이다. 키가 없을 때와 달리 카탈로그의 기본 아이템도 쓰지 않는다(앱의 조합이 `null` 로 「비움」을 나타낼 때 빈 문자열로 넘긴다). 조합에 든 id 를 묶음의 카탈로그가 모르면(없는 아이템, 없는 슬롯, 없는 팔레트 색) 그 아이템 없이 그리고 `missing()` 에 `슬롯/id` 로 올린다. 앱의 카탈로그가 묶음보다 새로울 때 앱이 알아챌 수 있게 하려는 것이다.
+
+## GPU 그리기
+CPU 그리기(`renderInto`)를 그대로 두고, Metal이 되는 iOS 기기에서는 GPU로 그린다. 기능(Cargo feature) `gpu`로 들어가며, `build-ios.sh`가 켜서 빌드한다. 웹과 Android 빌드에는 들어가지 않는다(바인딩에는 같은 이름이 있고 「GPU 없음」 오류를 낸다).
+
+나뉜 일:
+- `draw::frame`(`core/src/draw.rs`): 그 순간의 모양. 뼈 행렬, 스킨·모양 변형한 점, 색(틴트), 알파, 채우기 규칙, 선 속성을 뒤에서 앞 순서로 낸다. CPU(`draw::raster`, tiny-skia)와 GPU가 같은 것을 읽는다. 이렇게 나눈 뒤에도 CPU 그림은 비트까지 같다(기준 포즈 183장).
+- `gpu`(`core/src/gpu.rs`): 모양을 lyon으로 삼각형으로 쪼개 wgpu(Metal·Vulkan만, GL 없음)로 그린다.
+  - 4x 멀티샘플로 그린다.
+  - 모양마다 스텐실 값을 따로 둔다. 그래서 한 모양은 한 샘플에 한 번만 칠해진다. 반투명 선(옷 윤곽 15% 검정)의 삼각형이 이음매에서 겹쳐 진해지지 않게 하려는 것이다.
+  - 한 픽셀보다 가는 선은 한 픽셀 폭으로 그리고 그만큼 옅게 한다(tiny-skia가 가는 선을 그리는 방식).
+  - 색은 쓴 값 그대로 섞는다. sRGB 변환 없이 premultiplied로, tiny-skia와 같다.
+  - 투명 모드도 같은 뜻이다.
+- 바인딩(`ffi/mobile`):
+  - `GpuContext()`: 기기 하나에 하나다. 없으면 `MobileError.Gpu`를 던진다.
+  - `GpuSurface(context:layer:width:height:)`: 앱의 `CAMetalLayer` 주소를 받는다. 레이어는 surface가 살아 있는 동안 붙잡아 둔다.
+  - `resize`.
+  - `draw(engine:)`: 엔진의 지금 자세를 그려 보이면 참이다. 레이어가 지금 받지 못하면 거짓이다(다음 프레임에 다시 한다).
+  - surface는 엔진이 투명이면 레이어를 투명으로, 아니면 불투명으로 스스로 맞춘다.
+
+**CPU로 넘어가는 경우**: `GpuContext()`가 던짐(Metal 없음, 4x 멀티샘플을 못 함, 열리지 않음), `GpuSurface`가 던짐(레이어를 쓸 수 없음), `draw`·`resize`가 던짐(GPU 오류, 장치 잃음, 레이어 잃음). 모두 `MobileError.Gpu`다. 엔진 안의 GPU 오류와 장치 잃음은 콜백으로 받아 표시해 두고, 그 뒤로는 모든 surface가 던진다. GPU를 거치는 중의 패닉도 잡아서 `Gpu` 오류로 바꾼다. 예제는 한 번 실패하면 그 실행이 끝날 때까지 CPU로 그린다.
+
+**앱이 지킬 것**: 앱이 포그라운드에 없을 때(비활성·백그라운드)는 `draw`를 부르지 않는다. iOS는 백그라운드의 GPU 작업을 거절한다. 판정 모델이 멈추는 자리와 같다. 레이어의 `drawableSize`는 화면 픽셀(포인트 × `contentsScale`)로 두고, 바뀌면 `resize`한다. 그림은 레이어 크기에 맞춰 가운데에 놓인다(CPU와 같은 맞춤).
+
+| 무엇 | 값 | 근거 |
+|---|---|---|
+| 기준 그림과의 차이(가장 큰 것) | GPU 0.125%, CPU 0.126% (gloves fold_left). 기준은 0.3% | `cargo test --release -p avatar-engine --features gpu --test gpu_render -- --nocapture` (M3 Pro, Metal) |
+| CPU 그림과의 차이 | 채널 차이가 40을 넘는 픽셀이 가장 많은 자세에서 0.096%(coat legs). 모두 가장자리이고 확대해도 눈으로 구별되지 않는다. GPU 가장자리가 아주 조금 더 계단진다(4x 샘플, tiny-skia는 16단계) | 같은 시험, 확대 비교 |
+| 예제 앱 두 아바타 프레임 | 시뮬레이터(iPhone 17 Pro, Xcode 27) GPU 2~4.5 ms, CPU 3~3.7 ms. GPU는 레이어 크기(화면 픽셀, CPU보다 큼)로 그린다 | `frame ms … (two avatars, gpu|cpu)` |
+| 첫 프레임 | 그리기 설정(셰이더)을 `GpuContext()`에서 미리 만든다. 그러지 않으면 첫 프레임이 약 0.2초 멈췄다 | 시뮬레이터 로그 |
+| 앱 실행 파일 크기 | GPU를 넣으면 4.37 MB → 9.59 MB(+5.2 MB, wgpu와 셰이더 번역기). Release, arm64 기기용, 서명 없이 | `xcodebuild -configuration Release` |
+
+**CPU로 그리는 경우를 확인한 방법**:
+- Metal이 없는 기기에서는 `GpuContext()`가 던진다. 이 경로는 GPU 기능 없이 만든 엔진(`build-ios.sh`에서 `--features gpu`를 뺀 것)으로 그대로 재현된다. 이 엔진으로 예제의 `-autodemo-rules`를 돌리면 처음부터 끝까지 CPU로 그리고(49초, GPU 프레임 0), 스위치가 잠기며, 상태줄에 이유가 나온다. Swift 패키지 시험은 Metal 시험만 건너뛰고 나머지 6개가 통과한다.
+- 중간에 실패하는 경우는 `-inject-gpu-failure`로 본다. iOS 27.0과 26.5 시뮬레이터에서 확인했다.
+- iOS 16.4 시뮬레이터는 이 맥에 없다. 대신 기기용 Release 빌드의 최소 버전이 16.4(`vtool`)인지 보고, 앱이 강하게 링크하는 Apple 심볼이 모두 iOS 10 이전부터 있는 것인지 봤다(`CAMetalLayer`, `MTLCreateSystemDefaultDevice`, CoreGraphics 색 공간 상수, `dyld_info -imports`). 그 밖의 새 API는 실행 중에 버전을 확인하고 부른다.
+
+**실기기(iPhone 14 Pro, 판정 15번, `Documents/acting-log.jsonl`)**: GPU와 CPU 모두 오류 없이 그렸다. 판정 모델(llama.cpp도 Metal)이 도는 동안의 가장 긴 프레임(두 아바타)은 다음과 같다.
+
+| 판정 중 그리기 | 판정 수 | 가장 긴 프레임 (중간값 / 최대) | 16.7 ms를 넘은 판정 | 판정 시간 (4 / 8 / 10 토큰) |
+|---|---|---|---|---|
+| GPU | 8 | 11.7 / 28.4 ms | 4번 (프레임이 빠짐) | 498~1098 / 750~783 / 845~978 ms |
+| CPU | 7 | 4.0 / 5.3 ms | 0 | 472~476 / 714~762 / 807~810 ms |
+
+모델과 그리기가 같은 GPU를 다투면서 프레임이 빠지고 판정도 5~20% 느려졌다. 그래서 **판정 모델이 GPU에서 도는 동안(판정, 「측정」)은 CPU로 그린다.** 예제는 GPU 화면에서 그동안 CPU 그림을 레이어 위에 덮고, 모델이 끝난 뒤 GPU 프레임이 두 번 보이면 걷는다. 레이어는 새 프레임을 보여 주기까지 한 프레임이 걸리기 때문이다. CPU는 GPU 화면일 때 레이어와 같은 크기로 그려서, 바뀌는 순간 선명도가 달라 보이지 않는다. 판정 기록의 `drawing`은 판정 중에 실제로 그린 쪽이고 `screen`은 평소에 그리는 쪽이다. 시뮬레이터는 모델을 CPU로 돌리므로 이 규칙이 켜지지 않는다. `-model-shares-gpu`를 주면 켜서 볼 수 있다.
+
+예제의 실행 인자: `-model-shares-gpu`(시뮬레이터에서도 판정 중 CPU로 그리기를 켠다), `-draw-cpu`(「CPU로 그리기」를 켜고 시작), `-inject-gpu-failure`(3초에 GPU가 실패한 것처럼 처리해 CPU로 넘어가는지 본다), `-flip-drawing`(스위치를 1.5초 간격으로, 일부는 30 ms 간격으로 8번 뒤집는다. Metal 뷰를 거듭 새로 만들어도 surface가 자기 레이어에 붙는지 본다).
 
 ## 모바일에서 프레임 받기
 매 프레임 그릴 때는 `renderInto(address, length, width, height)`를 쓴다. 앱이 한 번 잡아 둔 메모리에 엔진이 바로 그린다. 복사가 없고 프레임마다 새로 잡는 메모리도 없다.
