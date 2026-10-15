@@ -110,7 +110,8 @@ def face_data():
         # (the nested "wink" entry, a pair per eye, is the one limit_lids skips)
         "lidShapes": {k: [_num(x) for x in v] for k, v in generated.LID_SHAPES.items()
                       if not isinstance(v[0], tuple)},
-        "lidRest": _num(generated.LID_REST), "lidFloor": _num(fc.LID_FLOOR),
+        "lidRest": _num(generated.LID_REST), "lidFloor": _num(fc.LID_FLOOR), "eyeTop": _num(fc.EYE_TOP),
+        "lidThin": _num(fc.LID_THIN),
         "exprBrowShow": [_num(v) for v in fc.EXPR_BROW_SHOW], "exprBrows": fc.EXPR_BROWS, "exprRidge": fc.EXPR_RIDGE,
         "asym": {k: list(v) for k, v in fc.ASYM.items()},
         "lidded": sorted(expressions.LIDDED), "swapped": sorted(expressions.SWAPPED),

@@ -117,6 +117,11 @@ EXPR_RIDGE = "expr_ridge"   # generated.EXPR_RIDGE
 # feeling's own face brings (angry and sad lids already), so a little
 BROW_ON_LIDS = {"angry": 0.35, "sad": 0.4, "low": 0.45}  # no cocked brow: one eye narrowed alone looked broken
 LID_FLOOR = -0.1  # eye radii from the eye's middle (up: -): as low as a held lid comes, over the top of the pupil
+EYE_TOP = -1.0    # the eye's top, in the same radii
+# a held lid that comes less far than this over the eye (eye radii, at its deeper corner) comes further: as far as
+# LID_THIN * sqrt(how far / LID_THIN). A mild feeling's lids (a worried face heard, sorry said softly: 인상 1's sad
+# lid at a tenth) lay a hairline along the top of the eye, too thin to read (2026-10-15); a lid off the eye stays off
+LID_THIN = 0.3
 EXPR_BROW_SHOW = (0.24, 0.32)  # the brows' pull they start to show at, and are whole at: a calm face's lift (0.22)
 # shows none, a feeling's (0.35 and up) whole brows; in between only while a face comes on (no brows held half grown)
 # asym: the shapes with a side version (auto_rig.SIDE_TARGETS) that lean to one side
@@ -452,6 +457,31 @@ def limit_lids(lids):
     if LID_REST + down > LID_FLOOR:
         k = (LID_FLOOR - LID_REST) / down
         for t in depth:
+            lids[t] *= k
+    # a held lid that comes only a hair over the eye comes a little further (LID_THIN): how far the lids come over the
+    # eye at the deeper corner, of either eye (one narrowed: its own lid), a blink under way with them (as it shuts
+    # the eye, the held lids are left as they are), and the held shapes all brought down by one share, never past
+    # what the shapes add up to (1). Thicker lids are as they were; it joins without a jump as a lid comes onto the
+    # eye (0 stays 0)
+    shaped = {t: e for t in lids if t != "open" for e in [edge(t)] if e and not isinstance(e[0], tuple)}
+
+    def corner(side):
+        outer = inner = LID_REST
+        for t, e in shaped.items():
+            if t.endswith(("_L", "_R")) and not t.endswith(side):
+                continue
+            outer += lids[t] * (e[0] - LID_REST)
+            inner += lids[t] * (e[1] - LID_REST)
+        return max(outer, inner)
+    cover = max(corner("_L"), corner("_R")) - EYE_TOP
+    held = [t for t in shaped if t not in BLINK_SHAPES]
+    if 0 < cover < LID_THIN and held:
+        k = (EYE_TOP - LID_REST + LID_THIN * math.sqrt(cover / LID_THIN)) / (EYE_TOP - LID_REST + cover)
+        some = sum(lids[t] for t in held)
+        rest = sum(w for t, w in lids.items() if t != "open") - some
+        if some > 0 and rest + k * some > 1:
+            k = max(1.0, (1 - rest) / some)
+        for t in held:
             lids[t] *= k
 
 

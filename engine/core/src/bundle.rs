@@ -189,6 +189,12 @@ pub struct FaceData {
     pub lid_rest: f64,
     #[serde(rename = "lidFloor")]
     pub lid_floor: f64,
+    /// the eye's top (eye radii), and how far over it a held lid comes at the least once it comes over it at all
+    /// (face_channels.EYE_TOP, LID_THIN)
+    #[serde(rename = "eyeTop")]
+    pub eye_top: f64,
+    #[serde(rename = "lidThin")]
+    pub lid_thin: f64,
     #[serde(rename = "blinkShapes")]
     pub blink_shapes: Vec<String>,
     #[serde(rename = "exprBrowShow")]
@@ -238,8 +244,9 @@ impl FaceData {
         let finite = |vs: &[f64]| vs.iter().all(|v| v.is_finite());
         let consts = [&self.gaze[..], &self.eyes_wide, &self.cheek_raise, &self.teeth_hide, &self.expr_brow_show,
             &[self.head_tilt, self.head_nod, self.ears.rise, self.ears.height, self.ears.pitch_max, self.mouth_max,
-              self.mouth_opening, self.lid_rest, self.lid_floor]];
-        if consts.iter().any(|c| !finite(c)) || self.teeth_hide[0] == self.teeth_hide[1]
+              self.mouth_opening, self.lid_rest, self.lid_floor, self.eye_top, self.lid_thin]];
+        if consts.iter().any(|c| !finite(c)) || self.teeth_hide[0] == self.teeth_hide[1] || self.lid_thin <= 0.0
+            || self.eye_top <= self.lid_rest
             || self.expr_brow_show[0] == self.expr_brow_show[1] || self.ears.height == 0.0 {
             return Err("face constants must be finite (and their ranges not empty)".into());
         }
