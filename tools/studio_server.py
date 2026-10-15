@@ -627,7 +627,7 @@ def chat_options():
     labels = mark_names()
     return {"feelings": {k: v for k, v in acting.LABELS.items() if k != "neutral"}, "looks": LOOK_LABELS,
             "heads": {h: HEAD_LABELS[h] for h in acting.DIRECT_HEADS},
-            "gestures": {g: tag for tag, g in reversed(acting.GESTURE_TAGS.items())},
+            "gestures": {g: name for g, name in gesture_names().items() if g in acting.DIRECT_GESTURES},  # (with the motions whole)
             "marks": {m: labels.get(m, m) for m in acting.MARK_CLIPS},
             "presets": acting.DIRECT_PRESETS, "groups": PRESET_GROUPS}
 

@@ -450,8 +450,9 @@ def test_the_chat_room_puts_a_direction_in(server):
 
 
 def acting_gestures():
+    """What a direction may name as its gesture: a tag's, or an emotion motion played whole."""
     import acting
-    return set(acting.GESTURE_TAGS.values())
+    return set(acting.DIRECT_GESTURES)
 
 
 def acting_marks():

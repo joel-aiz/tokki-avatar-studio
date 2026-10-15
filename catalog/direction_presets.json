@@ -1,5 +1,5 @@
 {
- "_": "Presets of directions (pipeline/acting.py: clean_direction): what an avatar does while it waits (group idle: the actor picks among these by itself) and at an event of the app's screen that is no feeling (group event: the app directs them). Eyes and head, no feelings: a feeling is acted from a message, as it is judged.",
+ "_": "Presets of directions (pipeline/acting.py: clean_direction): what an avatar does while it waits (group idle: the actor picks among these by itself; eyes and head, no feelings) and at an event of the app's screen (group event: the app directs them). An event is no feeling of a message (that is acted from the message, as it is judged): eyes and head, or a clear move for an event that wants one (a message that could not be sent, an answer waited for), a feeling's face with an emotion motion played whole.",
  "presets": [
   {"id": "idle_look_around", "group": "idle", "label": "둘러보기",
    "direct": {"gaze": {"to": ["left", "up_right", "right"], "each": 0.9, "order": "random"}}},
@@ -46,6 +46,10 @@
   {"id": "event_no", "group": "event", "label": "아니라고 고개 젓기",
    "direct": {"head": ["shake"]}},
   {"id": "event_bow", "group": "event", "label": "꾸벅 인사",
-   "direct": {"head": ["bow"]}}
+   "direct": {"head": ["bow"]}},
+  {"id": "event_send_failed", "group": "event", "label": "전송 실패",
+   "direct": {"feel": {"name": "awkward", "level": 0.8}, "parts": {"gesture": "awkward", "mark": "sweat"}}},
+  {"id": "event_waiting_reply", "group": "event", "label": "응답 대기 중",
+   "direct": {"feel": {"name": "curious", "level": 0.6}, "parts": {"gesture": "curious"}, "gaze": {"to": ["other"], "each": 2.0}}}
  ]
 }
