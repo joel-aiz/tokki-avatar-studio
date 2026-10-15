@@ -494,18 +494,33 @@ def test_the_heads_moves_are_made_one_after_another_and_the_direction_lasts_for_
 
 
 def test_the_presets_are_directions_of_the_eyes_and_the_head():
-    """catalog/direction_presets.json: what an avatar does while it waits (idle) and at an event that is no feeling
-    (event). Each is a direction the actor takes; none wears a feeling (a feeling is acted from a message)."""
+    """catalog/direction_presets.json: what an avatar does while it waits (idle) and at an event of the app's screen
+    (event). Each is a direction the actor takes. One done while waiting wears no feeling (a feeling is acted from a
+    message); an event that wants a clear move (a message not sent, an answer waited for) may wear one with an emotion
+    motion played whole."""
     presets = acting.DIRECT_PRESETS
     ids = [p["id"] for p in presets]
     assert len(ids) == len(set(ids)) and all(p["label"] for p in presets)
-    assert {p["group"] for p in presets} == {"idle", "event"}
+    assert {p["group"] for p in presets} == {"idle", "event", "motion"}
     assert sum(p["group"] == "idle" for p in presets) >= 12, "few things to do while waiting"
     for p in presets:
         clean = clean_direction(p["direct"])
-        assert clean["feel"] is None and not clean["parts"], f"{p['id']} wears a feeling"
+        if p["group"] == "idle":
+            assert clean["feel"] is None and not clean["parts"], f"{p['id']} wears a feeling"
         assert p["id"].startswith(p["group"] + "_")
         acted([HELLO, {"who": "me", "direct": p["direct"]}, BYE])  # (and is acted)
+    # the motion tab's expressions, each alone: every emotion motion a direction may play has one, which plays it
+    motion = {p["id"]: p["direct"] for p in presets if p["group"] == "motion"}
+    assert {d["parts"]["gesture"] for d in motion.values() if "parts" in d} == set(acting.DIRECT_GESTURES)
+    for id_, direct in motion.items():
+        if "parts" in direct:
+            perf = acted([HELLO, {"who": "me", "direct": direct}, BYE])
+            assert [name for _, name in perf.gestures] == [direct["parts"]["gesture"]], id_
+    # (the events made clear by a motion: each plays its motion)
+    for id_ in ("event_send_failed", "event_waiting_reply"):
+        direct = next(p["direct"] for p in presets if p["id"] == id_)
+        perf = acted([HELLO, {"who": "me", "direct": direct}, BYE])
+        assert [name for _, name in perf.gestures] == [direct["parts"]["gesture"]], id_
     # while it waits an avatar is not held without end: only an event may be held till it is released
     assert not [p["id"] for p in presets if p["group"] == "idle" and clean_direction(p["direct"])["open"]]
     # an idle one is short: a few seconds, so that a message that comes is not kept waiting behind a long look

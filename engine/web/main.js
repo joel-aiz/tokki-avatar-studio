@@ -187,8 +187,16 @@ try {
     $('directRow').insertBefore(b, $('release'));
   }
   $('release').addEventListener('click', () => direct(null));
+  // 「모션」: one of the motion tab's expressions, acted alone by the avatar chosen
+  for (const id of session.presets('motion')) {
+    const o = document.createElement('option');
+    o.value = id;
+    o.textContent = id.replace(/^motion_/, '');
+    $('motion').appendChild(o);
+  }
+  $('playMotion').addEventListener('click', () => direct($('motion').value));
   if (new URLSearchParams(location.search).get('autodemo') === '1') demo = new Autodemo(session, samples[0].lines, log);
-  for (const id of ['text', 'sendOther', 'sendMe', 'interrupt', 'sample', 'atOnce', 'directWho', 'release']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
+  for (const id of ['text', 'sendOther', 'sendMe', 'interrupt', 'sample', 'atOnce', 'directWho', 'release', 'motion', 'playMotion']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
   log('ready');
   requestAnimationFrame(loop);
 } catch (e) {

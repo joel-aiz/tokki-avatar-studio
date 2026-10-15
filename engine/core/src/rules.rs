@@ -493,6 +493,8 @@ pub struct Rules {
     #[serde(rename = "DIRECT_HEAD_LENGTHS")] pub direct_head_lengths: Ordered<f64>,
     #[serde(rename = "DIRECT_HEAD_GAP")] pub direct_head_gap: f64,
     #[serde(rename = "DIRECT_HEAD_MOVES")] pub direct_head_moves: usize,
+    /// what a direction may name as its gesture: a tag's, or an emotion motion played whole
+    #[serde(rename = "DIRECT_GESTURES")] pub direct_gestures: Vec<String>,
     /// catalog/direction_presets.json: idle (what an avatar does while it waits) and event (what an app directs)
     #[serde(rename = "DIRECT_PRESETS")] pub direct_presets: Vec<Preset>,
     #[serde(rename = "WAIT_RANGE")] pub wait_range: [f64; 2],
@@ -716,6 +718,9 @@ impl Rules {
         }
         for (_, g) in self.gesture_tags.iter() {
             gesture("GESTURE_TAGS", g)?;
+        }
+        for g in &self.direct_gestures {
+            gesture("DIRECT_GESTURES", g)?;
         }
         for g in &self.gesture_small {
             gesture("GESTURE_SMALL", g)?;

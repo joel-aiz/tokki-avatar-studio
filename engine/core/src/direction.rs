@@ -122,7 +122,7 @@ impl Direction {
             }
             if let Some(gesture) = parts.get("gesture") {
                 match gesture.as_str() {
-                    Some(g) if g == "none" || rules.gesture_tags.iter().any(|(_, known)| known == g) => out.parts.gesture = Some(g.to_string()),
+                    Some(g) if g == "none" || rules.direct_gestures.iter().any(|known| known == g) => out.parts.gesture = Some(g.to_string()),
                     _ => return Err(input("direct.parts.gesture: one the actor has, or \"none\"")),
                 }
             }

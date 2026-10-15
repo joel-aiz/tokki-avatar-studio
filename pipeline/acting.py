@@ -502,7 +502,7 @@ def clean_direction(d):
         members(".parts", parts, ("gesture", "mark", "effects"))
         if feel is None:
             raise ValueError("direct.parts: the parts of a feel")
-        for key, known in (("gesture", set(GESTURE_TAGS.values())), ("mark", set(MARK_CLIPS))):
+        for key, known in (("gesture", set(DIRECT_GESTURES)), ("mark", set(MARK_CLIPS))):
             if key in parts:
                 if not isinstance(parts[key], str) or (parts[key] != "none" and parts[key] not in known):
                     raise ValueError(f'direct.parts.{key}: one the actor has, or "none"')
@@ -1774,6 +1774,11 @@ GESTURE_BONE = re.compile(r"(upperarm|forearm|thigh|shin)_[LR]$|prop\d*_[LR]$|ro
 GESTURE_TAGS = {"손흔들기": "wave", "턱괴기": "think", "고민": "think", "깡충": "hop", "팔올림": "surprised", "주먹": "angry",
                 "움츠림": "scared", "축하": "celebrate", "만세": "celebrate", "감사": "thanks", "가슴에손": "chest",
                 "비틀": "dizzy"}
+# what a direction may name as its gesture (clean_direction's parts): a tag's gesture, or a recipe's emotion motion
+# played whole, for an event of an app's screen that wants a clear move (a message that could not be sent, an answer
+# waited for)
+DIRECT_GESTURES = sorted(set(GESTURE_TAGS.values()) | {parts["motion"] for kind in ("faces", "acts")
+                                                        for parts in RECIPES[kind].values() if "motion" in parts})
 GESTURE_WORDS = {"wave": ("안녕", "반가워", "반갑", "잘 가", "잘가", "또 봐", "또봐", "바이바이"),
                  "hop": ("야호", "신난다", "신나!"),
                  "celebrate": ("축하", "만세", "생일", "우승"),

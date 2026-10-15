@@ -616,7 +616,7 @@ LOOK_LABELS = {"front": "정면", "up": "위", "down": "아래", "left": "왼쪽
 
 HEAD_LABELS = {"nod": "끄덕임", "shake": "도리도리", "bow": "꾸벅", "tilt": "갸웃", "tilt_left": "갸웃(왼쪽)",
                "tilt_right": "갸웃(오른쪽)"}
-PRESET_GROUPS = {"idle": "대기", "event": "이벤트"}
+PRESET_GROUPS = {"idle": "대기", "event": "이벤트", "motion": "모션"}
 
 
 def chat_options():
@@ -627,7 +627,7 @@ def chat_options():
     labels = mark_names()
     return {"feelings": {k: v for k, v in acting.LABELS.items() if k != "neutral"}, "looks": LOOK_LABELS,
             "heads": {h: HEAD_LABELS[h] for h in acting.DIRECT_HEADS},
-            "gestures": {g: tag for tag, g in reversed(acting.GESTURE_TAGS.items())},
+            "gestures": {g: name for g, name in gesture_names().items() if g in acting.DIRECT_GESTURES},  # (with the motions whole)
             "marks": {m: labels.get(m, m) for m in acting.MARK_CLIPS},
             "presets": acting.DIRECT_PRESETS, "groups": PRESET_GROUPS}
 

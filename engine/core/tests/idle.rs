@@ -143,7 +143,16 @@ fn the_presets_and_what_is_refused() {
     let bundle = bundle();
     let mut chat = Chat::new(&bundle);
     let events = chat.presets("event");
-    assert!(events.len() == 7 && events.contains(&"event_typing".to_string()) && chat.presets("idle").len() == 16, "{events:?}");
+    assert!(events.len() == 9 && events.contains(&"event_typing".to_string()) && chat.presets("idle").len() == 16, "{events:?}");
+    // (an event made clear by a motion: a message that could not be sent, an answer waited for)
+    for id in ["event_send_failed", "event_waiting_reply"] {
+        let mut chat = Chat::new(&bundle);
+        chat.say(Who::Me, "안녕!", Some(1.0), None).unwrap();
+        chat.direct_preset(Who::Me, id, Some(10.0)).unwrap();
+        let (me, _) = chat.plans(10.0).unwrap();
+        let motion = if id == "event_send_failed" { "awkward" } else { "curious" };
+        assert!(me.gestures().iter().any(|g| g.name == motion && g.start + me.origin() >= 10.0), "{id}: {:?}", me.gestures());
+    }
     chat.say(Who::Me, "안녕!", Some(1.0), None).unwrap();
     let lines = chat.lines();
     for bad in ["", "[]", "{}", r#"{"gaze": {"to": []}}"#, r#"{"head": ["dance"]}"#, r#"{"feel": {"name": "neutral"}}"#, r#"{"gaze": {"to": ["up"]}, "hold": 0}"#,
@@ -241,4 +250,22 @@ fn a_fold_carries_the_waiting_on() {
         before = after;
     }
     assert!(folds >= 2, "{folds} folds");
+}
+
+/// The motion tab's expressions, each acted alone by its preset: its emotion motion played a moment after it is asked.
+#[test]
+fn the_motion_presets_play_the_motion_tabs_expressions() {
+    let bundle = bundle();
+    let motions = Chat::new(&bundle).presets("motion");
+    assert_eq!(motions.len(), 30, "{motions:?}");
+    for id in &motions {
+        let mut chat = Chat::new(&bundle);
+        chat.direct_preset(Who::Me, id, Some(5.0)).unwrap();
+        let (me, _) = chat.plans(5.0).unwrap();
+        match id.strip_prefix("motion_") {
+            Some("nod") | Some("shake") => assert!(me.gestures().is_empty(), "{id}"),
+            Some(motion) => assert!(me.gestures().iter().any(|g| g.name == motion && g.start + me.origin() >= 5.0), "{id}: {:?}", me.gestures()),
+            None => panic!("{id}"),
+        }
+    }
 }
