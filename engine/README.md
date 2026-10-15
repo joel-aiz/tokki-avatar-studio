@@ -585,6 +585,11 @@ CPU 그리기(`renderInto`)를 그대로 두고, Metal이 되는 iOS 기기에�
 | 첫 프레임 | 그리기 설정(셰이더)을 `GpuContext()`에서 미리 만든다. 그러지 않으면 첫 프레임이 약 0.2초 멈췄다 | 시뮬레이터 로그 |
 | 앱 실행 파일 크기 | GPU를 넣으면 4.37 MB → 9.59 MB(+5.2 MB, wgpu와 셰이더 번역기). Release, arm64 기기용, 서명 없이 | `xcodebuild -configuration Release` |
 
+**CPU로 그리는 경우를 확인한 방법**:
+- Metal이 없는 기기에서는 `GpuContext()`가 던진다. 이 경로는 GPU 기능 없이 만든 엔진(`build-ios.sh`에서 `--features gpu`를 뺀 것)으로 그대로 재현된다. 이 엔진으로 예제의 `-autodemo-rules`를 돌리면 처음부터 끝까지 CPU로 그리고(49초, GPU 프레임 0), 스위치가 잠기며, 상태줄에 이유가 나온다. Swift 패키지 시험은 Metal 시험만 건너뛰고 나머지 6개가 통과한다.
+- 중간에 실패하는 경우는 `-inject-gpu-failure`로 본다. iOS 27.0과 26.5 시뮬레이터에서 확인했다.
+- iOS 16.4 시뮬레이터는 이 맥에 없다. 대신 기기용 Release 빌드의 최소 버전이 16.4(`vtool`)인지 보고, 앱이 강하게 링크하는 Apple 심볼이 모두 iOS 10 이전부터 있는 것인지 봤다(`CAMetalLayer`, `MTLCreateSystemDefaultDevice`, CoreGraphics 색 공간 상수, `dyld_info -imports`). 그 밖의 새 API는 실행 중에 버전을 확인하고 부른다.
+
 폰(실기기)에서 잰 값은 아직 없다. 특히 판정 모델(llama.cpp도 Metal)과 GPU를 같이 쓸 때의 프레임 시간을 재야 한다. 예제는 판정마다 그동안 가장 긴 프레임을 `Documents/acting-log.jsonl`의 `frameMaxMs`에, 그리기 방식을 `drawing`에 남긴다.
 
 예제의 실행 인자: `-draw-cpu`(「CPU로 그리기」를 켜고 시작), `-inject-gpu-failure`(3초에 GPU가 실패한 것처럼 처리해 CPU로 넘어가는지 본다), `-flip-drawing`(스위치를 1.5초 간격으로, 일부는 30 ms 간격으로 8번 뒤집는다. Metal 뷰를 거듭 새로 만들어도 surface가 자기 레이어에 붙는지 본다).
