@@ -123,6 +123,13 @@ final class Stage: ObservableObject {
         (modelOnGPU || ProcessInfo.processInfo.arguments.contains("-model-shares-gpu")) && (generation != nil || measureRunning)
     }
     private var gpuFramesShown = 0
+    /// The GPU frames are drawn on a thread of their own: taking a layer's next drawable waits for the display (on an
+    /// iPhone 14 Pro up to 14 ms, every frame of every other second), and on the main thread that wait held up the UI.
+    /// A frame that comes while the last one is still being drawn is not drawn (the next one is).
+    private let renderQueue = DispatchQueue(label: "dev.avatar.gpu-frames", qos: .userInteractive)
+    private var rendering = false
+    /// the GPU frames' drawing time on the render thread (ms) and the frames shown, since the last log line
+    private var renderCosts: [Double] = []
     /// what drew the frames of the judgement running (for its log line)
     private var judgeDrawing = "cpu"
     /// `-inject-gpu-failure`: the GPU "fails" 3 s into the run (to see the CPU take over)
@@ -507,6 +514,7 @@ final class Stage: ObservableObject {
     func pause() {
         paused = true
         generation?.cancel()
+        renderQueue.sync {}  // a GPU frame being drawn ends before the app leaves the foreground
     }
 
     // MARK: drawing
@@ -543,6 +551,41 @@ final class Stage: ObservableObject {
         updateRenderer()
     }
 
+    /// The two avatars drawn on the GPU on the render thread (their engines were sought already: the engine keeps the
+    /// moment); the outcome comes back to the main thread.
+    private func drawOnGPU(_ other: Face, _ me: Face) {
+        let surfaces = (other.surface, me.surface)
+        let engines = (other.engine, me.engine)
+        rendering = true
+        renderQueue.async { [weak self] in
+            let started = CFAbsoluteTimeGetCurrent()
+            let outcome: Result<Bool, Error>
+            do {
+                let shownOther = try surfaces.0?.draw(engine: engines.0) ?? false
+                let shownMe = try surfaces.1?.draw(engine: engines.1) ?? false
+                outcome = .success(shownOther && shownMe)
+            } catch {
+                outcome = .failure(error)
+            }
+            let cost = (CFAbsoluteTimeGetCurrent() - started) * 1000
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.rendering = false
+                switch outcome {
+                case .success(true):
+                    self.renderCosts.append(cost)
+                    self.gpuFramesShown += 1
+                    if self.screen.cpuOver && self.gpuFramesShown >= 2 {
+                        self.screen.cpuOver = false
+                        print("the model is done: drawing on the gpu again")
+                    }
+                case .success(false): break
+                case .failure(let error): if self.screen.onGPU { self.gpuFailed(error) }
+                }
+            }
+        }
+    }
+
     func frame() {
         guard let me, let other else { return }
         let now = Date()
@@ -557,23 +600,12 @@ final class Stage: ObservableObject {
         if !onCPU {
             // no GPU work while the app is not in the foreground (Metal refuses it in the background): the layers keep
             // the last frame
-            if !paused {
-                do {
-                    if gpuFailureToInject && time > 3 {
-                        gpuFailureToInject = false
-                        throw MobileError.Gpu(message: "injected (-inject-gpu-failure)")
-                    }
-                    let shownOther = try other.drawOnGPU()
-                    let shownMe = try me.drawOnGPU()
-                    if shownOther && shownMe {
-                        gpuFramesShown += 1
-                        if screen.cpuOver && gpuFramesShown >= 2 {
-                            screen.cpuOver = false
-                            print("the model is done: drawing on the gpu again")
-                        }
-                    }
-                } catch {
-                    gpuFailed(error)
+            if !paused && !rendering {
+                if gpuFailureToInject && time > 3 {
+                    gpuFailureToInject = false
+                    gpuFailed(MobileError.Gpu(message: "injected (-inject-gpu-failure)"))
+                } else {
+                    drawOnGPU(other, me)
                 }
             }
         }
@@ -596,8 +628,17 @@ final class Stage: ObservableObject {
         updateBubble()
         costs.append(cost)
         if now.timeIntervalSince(costsSince) >= 1 {
-            screen.frameMs = costs.reduce(0, +) / Double(costs.count)
-            print(String(format: "frame ms %.1f (two avatars, %@)", screen.frameMs, screen.onGPU ? "gpu" : "cpu"))
+            let main = costs.reduce(0, +) / Double(costs.count)
+            if screen.onGPU && !screen.cpuOver && !renderCosts.isEmpty {
+                // on the GPU: the render thread's time (the wait for a drawable included); the main thread's is ~0
+                screen.frameMs = renderCosts.reduce(0, +) / Double(renderCosts.count)
+                print(String(format: "frame ms %.1f (two avatars, gpu, %d frames shown; main thread %.1f ms, %d frames)",
+                             screen.frameMs, renderCosts.count, main, costs.count))
+            } else {
+                screen.frameMs = main
+                print(String(format: "frame ms %.1f (two avatars, cpu, %d frames)", main, costs.count))
+            }
+            renderCosts.removeAll()
             costs.removeAll()
             costsSince = now
         }

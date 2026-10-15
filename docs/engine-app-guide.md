@@ -196,15 +196,27 @@ final class AvatarLayerView: UIView {
     }
 }
 
-// 매 프레임 (앱이 포그라운드일 때만)
+// 매 프레임 (앱이 포그라운드일 때만). seek는 메인 스레드, 그리기는 그리기 스레드에서
+let renderQueue = DispatchQueue(label: "avatar.gpu-frames", qos: .userInteractive)
+var rendering = false                                   // 메인 스레드에서만 읽고 쓴다
+
 engine.seek(seconds: now)
-do {
-    _ = try view.surface?.draw(engine: engine)          // 참: 그려서 보임, 거짓: 이번 프레임은 레이어가 받지 못함
-} catch {
-    // MobileError.Gpu: GPU나 레이어가 실패했다. surface를 버리고 이 뒤로는 renderInto로 그린다
+if !rendering, let surface = view.surface {
+    rendering = true
+    renderQueue.async {
+        let result = Result { try surface.draw(engine: engine) }   // 참: 그려서 보임, 거짓: 레이어가 받지 못함
+        DispatchQueue.main.async {
+            rendering = false
+            if case .failure = result { /* MobileError.Gpu: surface를 버리고 이 뒤로는 renderInto로 그린다 */ }
+        }
+    }
 }
+// 앱이 포그라운드를 떠날 때: renderQueue.sync {} (그리던 프레임이 끝난 뒤로는 GPU 작업이 없다)
 ```
 
+- **`draw`는 메인 스레드 밖(그리기 스레드)에서 부른다.** 레이어의 다음 그림 자리(drawable)를 받는 데 화면을 기다린다. iPhone 14 Pro에서
+  메인 스레드에서 부르면 1초 걸러 한 번씩, 그 1초 동안 매 프레임 약 14 ms씩 UI가 멈췄다. 그리기 스레드에서는 메인 스레드 0 ms, 초당
+  60프레임을 모두 보였다. 앞 프레임이 아직 그려지는 중이면 그 프레임은 건너뛴다.
 - 그림은 레이어 크기에 맞춰 가운데에 놓인다(CPU의 `renderInto`와 같은 맞춤). `drawableSize`는 화면 픽셀로 두고, 바뀌면 `resize`한다.
 - `engine.setTransparent(on: true)`를 부르면 surface가 레이어도 투명으로 바꾼다. 따로 할 일은 없다.
 - surface는 레이어를 붙잡아 둔다. 뷰를 치울 때 surface도 놓는다. 다른 뷰(새 레이어)에는 새 surface를 만든다.
@@ -470,7 +482,8 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 - [ ] 새 계획은 `seek(now)` 뒤 `playBlended`로 준다(처음 한 번만 `play`).
 - [ ] 버퍼는 한 번 잡아 `renderInto`로 그린다. 매 프레임 `render`를 부르지 않는다.
 - [ ] iOS에서 GPU로 그리면 CPU 그리기를 지우지 않는다. `MobileError.Gpu`가 나면 그 자리에서 `renderInto`로 넘어간다.
-- [ ] GPU로 그리면 포그라운드가 아닐 때 `surface.draw`를 부르지 않는다.
+- [ ] GPU로 그리면 포그라운드가 아닐 때 `surface.draw`를 부르지 않는다. 떠날 때 그리던 프레임이 끝나기를 기다린다.
+- [ ] `surface.draw`는 메인 스레드 밖에서 부른다.
 - [ ] 연기 모델이 판정하는 동안은 GPU 화면이어도 CPU로 그린다.
 - [ ] 다이얼(`setLook`·`setFeeling`·`setChannel`)을 쓰면 매 프레임 `tick(dt:)`을 부른다.
 - [ ] Kotlin: `ChatPlans`는 `destroy()`, `Chat`·`Performance`·`AvatarEngine`은 `close()`.

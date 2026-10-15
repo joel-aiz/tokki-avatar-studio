@@ -74,13 +74,6 @@ final class Face {
         engine.renderInto(address: UInt64(UInt(bitPattern: pixels)), length: UInt64(byteCount), width: width, height: height)
     }
 
-    /// draws on the GPU surface: true shown, false skipped (the layer could not take a frame now). Throws when the
-    /// GPU or the layer failed for good.
-    func drawOnGPU() throws -> Bool {
-        guard let surface else { return false }
-        return try surface.draw(engine: engine)
-    }
-
     func picture() -> CGImage? { canvas?.makeImage() }
 }
 
