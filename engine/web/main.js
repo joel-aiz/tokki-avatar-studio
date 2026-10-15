@@ -170,9 +170,25 @@ try {
     }
   });
 
-  session.newChat(true); // an empty chat: the avatars breathe and blink while they wait
+  session.newChat(true); // an empty chat: the avatars breathe, blink and look about while they wait
+  // 「지시」: a button for each of the bundle's event presets, for the avatar chosen; 「풀기」 lets go of one held
+  const direct = (id) => {
+    try {
+      session.direct($('directWho').value === 'me', id); // (a release when nothing is held: false, nothing done)
+      clearError();
+    } catch (e) {
+      showMessage(inputOutcome(e).text);
+    }
+  };
+  for (const id of session.presets()) {
+    const b = document.createElement('button');
+    b.textContent = id.replace(/^event_/, '');
+    b.addEventListener('click', () => direct(id));
+    $('directRow').insertBefore(b, $('release'));
+  }
+  $('release').addEventListener('click', () => direct(null));
   if (new URLSearchParams(location.search).get('autodemo') === '1') demo = new Autodemo(session, samples[0].lines, log);
-  for (const id of ['text', 'sendOther', 'sendMe', 'interrupt', 'sample', 'atOnce']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
+  for (const id of ['text', 'sendOther', 'sendMe', 'interrupt', 'sample', 'atOnce', 'directWho', 'release']) $(id).disabled = false; // 「다시」 stays off until a sample is chosen
   log('ready');
   requestAnimationFrame(loop);
 } catch (e) {

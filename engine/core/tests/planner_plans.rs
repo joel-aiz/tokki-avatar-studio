@@ -19,10 +19,12 @@ fn chat_file(id: &str) -> Value {
     common::planner(&format!("chats/{id}.json"))
 }
 
-/// The script of the avatar "me" of a chat, as acting.chat_script makes it (no side to look to: nobody else speaks).
+/// The script of the avatar "me" of a chat, as acting.chat_script makes it (its side to look to: nobody else speaks,
+/// but an idle preset or a direction may look at the other avatar).
 fn script_of(chat: &Value) -> Script {
     let lines: Vec<LineIn> = serde_json::from_value(chat["lines"].clone()).unwrap();
-    Script { lines, me: "me".into(), rate: chat.get("rate").and_then(Value::as_f64), at_once: chat["at_once"].as_bool().unwrap_or(false), ..Default::default() }
+    let chat = ChatIn { lines, rate: chat.get("rate").and_then(Value::as_f64), at_once: chat["at_once"].as_bool().unwrap_or(false) };
+    chat_script(&common::shared(), &chat, "me").unwrap()
 }
 
 #[test]

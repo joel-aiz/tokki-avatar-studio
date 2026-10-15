@@ -193,6 +193,25 @@ fn a_chat_is_interrupted_and_both_avatars_go_over_to_waiting() {
 }
 
 #[test]
+fn an_avatar_is_directed_and_released() {
+    let (_, other, bundle) = engines();
+    let chat = Chat::new(bundle, None, true, 0).unwrap();
+    assert!(chat.presets("event".into()).contains(&"event_typing".to_string()) && chat.presets("idle".into()).len() > 5);
+    chat.say(Who::Me, "안녕!".into(), Some(1.0), None).unwrap();
+    // the other is typing: its avatar looks at mine till it is released
+    assert_eq!(chat.direct_preset(Who::Other, "event_typing".into(), Some(10.0)).unwrap(), 1);
+    let plans = chat.plans(10.0).unwrap();
+    other.play_blended(plans.other.clone(), 0.2).unwrap();
+    other.seek(15.0);
+    assert!(is_not_only_background(&frame(&other)));
+    assert!(chat.release(Who::Other, 20.0).unwrap());
+    assert!(!chat.release(Who::Other, 21.0).unwrap(), "released already");
+    assert_eq!(chat.direct(Who::Me, r#"{"head": ["nod"]}"#.into(), Some(30.0)).unwrap(), 3);
+    assert!(matches!(chat.direct(Who::Me, r#"{"head": ["dance"]}"#.into(), Some(31.0)), Err(MobileError::Refused(_))));
+    assert!(matches!(chat.direct_preset(Who::Me, "no_such".into(), Some(31.0)), Err(MobileError::Refused(_))));
+}
+
+#[test]
 fn a_chat_refuses_bad_input_without_echoing_it() {
     let (_, _, bundle) = engines();
     let chat = Chat::new(bundle.clone(), None, true, 7).unwrap();

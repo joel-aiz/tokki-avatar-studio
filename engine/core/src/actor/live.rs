@@ -52,6 +52,9 @@ pub struct Live {
     pub margin: f64,
     /// s between the end of a line and the start of the next from which the face comes to rest in between
     pub gap: f64,
+    /// s after its arrival a direction starts at the earliest: what its avatar was doing is let go first (the eyes
+    /// back ahead over DIRECT_SHIFT), and nothing of it is laid before it arrived
+    pub direct_margin: f64,
 }
 
 /// How a stage opens when it is not a script's first moment (Python's "_from") or goes on from a chat folded away.
@@ -61,6 +64,12 @@ pub(crate) struct Opening {
     pub from: Option<(f64, u32)>,
     /// the seed of the eyes' rhythm (else: of the first line's text)
     pub seed: Option<u64>,
+    /// the seed a live chat's idle picks are drawn from with the line after which an avatar waits: the chat's own,
+    /// which a fold leaves as it is (what an avatar does while it waits after a line is not changed by a fold)
+    pub idle_seed: Option<u64>,
+    /// what the avatar was doing at a fold (waiting since then, a direction held), its times from the new 0: it goes
+    /// on as it was (else a live stage waits from its 0)
+    pub trailing: Option<super::directing::Trailing>,
     pub live: Option<Live>,
     /// the feeling last heard before the stage's first line
     pub heard: Option<String>,
@@ -129,7 +138,7 @@ impl Stage<'_> {
     /// s the line being laid starts at: where the one before ended, or a margin after it arrived if that is later.
     pub(super) fn start_of(&self) -> f64 {
         match (self.live, self.arrived) {
-            (Some(live), Some(at)) => py_max(self.t, at + live.margin),
+            (Some(live), Some(at)) => py_max(self.t, at + if self.directing { live.direct_margin } else { live.margin }),
             _ => self.t,
         }
     }
@@ -155,6 +164,8 @@ impl Stage<'_> {
             if at < self.known {
                 return Err(EngineError::Input("a line arrived before the one before it".into()));
             }
+            // what the avatar was doing since its last line (waiting, a direction held) is cut off as the line arrives
+            super::directing::arrive(self, at)?;
             let start = self.start_of();
             check_time("a line starts", start)?;
             let rest_at = self.rest_time();
@@ -217,6 +228,11 @@ impl Stage<'_> {
             .chain(self.covered.iter().skip(mark.covered).map(|(from, _)| from - COVER_AHEAD))
             .fold(f64::INFINITY, f64::min);
         self.leads.push(Lead { line, start, earliest });
+        if self.live.is_some() && self.arrived.is_some() {
+            // the avatar waits once the line is over and its face at rest
+            let rest = self.rest_time();
+            super::directing::wait_from(self, rest);
+        }
     }
 
     /// May the line being laid take up an effect that is on (acting.py 1908: the same effect within EFFECT_JOIN)?

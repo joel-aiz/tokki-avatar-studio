@@ -251,6 +251,16 @@ pub struct Recipes {
     pub bitter_faces: Vec<String>,
 }
 
+/// A preset of a direction (catalog/direction_presets.json): its group ("idle" or "event") and the direction as
+/// written (acting.clean_direction reads it).
+#[derive(Debug, Clone, Deserialize)]
+pub struct Preset {
+    pub id: String,
+    pub group: String,
+    pub label: String,
+    pub direct: serde_json::Value,
+}
+
 /// A gesture's length in frames and the frames its motion's face is on (a gesture without a face has None).
 #[derive(Debug, Clone, Deserialize)]
 pub struct GestureInfo {
@@ -461,11 +471,45 @@ pub struct Rules {
     #[serde(rename = "FACE_MIN_P")] pub face_min_p: f64,
     /// the emotions the model's hidden feeling can be
     #[serde(rename = "FEELS")] pub feels: Vec<String>,
+    // ---- directions and waiting (a line {"direct"} or {"wait"}: acting.clean_direction, direction_span, idle_picks)
+    /// a place to look by its name (gaze x, y)
+    #[serde(rename = "DIRECT_LOOKS")] pub direct_looks: Ordered<[f64; 2]>,
+    /// a place to look: the other avatar
+    #[serde(rename = "DIRECT_OTHER")] pub direct_other: String,
+    /// a hold with no end of its own: held till the app releases it
+    #[serde(rename = "DIRECT_OPEN")] pub direct_open: String,
+    #[serde(rename = "DIRECT_LEVEL")] pub direct_level: f64,
+    #[serde(rename = "DIRECT_EACH")] pub direct_each: f64,
+    #[serde(rename = "DIRECT_SHIFT")] pub direct_shift: f64,
+    #[serde(rename = "DIRECT_VARY")] pub direct_vary: [f64; 2],
+    #[serde(rename = "DIRECT_BLINK_FROM")] pub direct_blink_from: f64,
+    #[serde(rename = "DIRECT_EACH_RANGE")] pub direct_each_range: [f64; 2],
+    #[serde(rename = "DIRECT_HOLD_RANGE")] pub direct_hold_range: [f64; 2],
+    #[serde(rename = "DIRECT_PLACES")] pub direct_places: usize,
+    #[serde(rename = "DIRECT_HEADS")] pub direct_heads: Vec<String>,
+    #[serde(rename = "DIRECT_TILT")] pub direct_tilt: f64,
+    #[serde(rename = "DIRECT_TILT_HOLD")] pub direct_tilt_hold: f64,
+    /// s each move of the head takes (nod, shake, bow, tilt)
+    #[serde(rename = "DIRECT_HEAD_LENGTHS")] pub direct_head_lengths: Ordered<f64>,
+    #[serde(rename = "DIRECT_HEAD_GAP")] pub direct_head_gap: f64,
+    #[serde(rename = "DIRECT_HEAD_MOVES")] pub direct_head_moves: usize,
+    /// catalog/direction_presets.json: idle (what an avatar does while it waits) and event (what an app directs)
+    #[serde(rename = "DIRECT_PRESETS")] pub direct_presets: Vec<Preset>,
+    #[serde(rename = "WAIT_RANGE")] pub wait_range: [f64; 2],
+    #[serde(rename = "IDLE_FIRST")] pub idle_first: [f64; 2],
+    #[serde(rename = "IDLE_GAP")] pub idle_gap: [f64; 2],
+    #[serde(rename = "IDLE_RECENT")] pub idle_recent: usize,
+    #[serde(rename = "IDLE_END")] pub idle_end: f64,
+    #[serde(rename = "IDLE_BLINK_EVERY")] pub idle_blink_every: [f64; 2],
+    #[serde(rename = "IDLE_BLINK_LEN")] pub idle_blink_len: f64,
     // ---- what the exporter measured (engine_bundle.rules_data)
     #[serde(rename = "gestureInfo")] pub gesture_info: Ordered<GestureInfo>,
     #[serde(rename = "markInfo")] pub mark_info: Ordered<MarkInfo>,
     /// the effects that hide parts of the face
     #[serde(rename = "effectHides")] pub effect_hides: Vec<String>,
+    /// every effect a direction may name (rig_pose.EFFECTS), and the groups of which it may name one
+    #[serde(rename = "effectNames")] pub effect_names: Vec<String>,
+    #[serde(rename = "effectExclusive")] pub effect_exclusive: Vec<Vec<String>>,
     /// acting.LABELS' keys: the expressions a sentence can have
     pub expressions: Vec<String>,
 }

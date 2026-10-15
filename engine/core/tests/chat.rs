@@ -127,9 +127,17 @@ fn no_arrival_times_is_the_actors_chat() {
                 continue;
             }
             let given = chat_of(id);
+            // (a wait is a script's: a live chat waits between its messages by itself)
+            if given.lines.iter().any(|line| line.wait.is_some()) {
+                continue;
+            }
             let mut chat = Chat::with(&bundle, given.rate, given.at_once, 0).unwrap();
             for line in &given.lines {
-                chat.say(who_of(line), &line.text, None, labels_of(line)).unwrap_or_else(|e| panic!("{id}: {e}"));
+                match &line.direct {
+                    Some(direct) => chat.direct(who_of(line), &direct.to_string(), None),
+                    None => chat.say(who_of(line), &line.text, None, labels_of(line)),
+                }
+                .unwrap_or_else(|e| panic!("{id}: {e}"));
             }
             let (me, other) = chat.plans_to(None).unwrap_or_else(|e| panic!("{id}: {e}"));
             let (want_me, want_other) = perform_chat(&bundle.shared, &given).unwrap();

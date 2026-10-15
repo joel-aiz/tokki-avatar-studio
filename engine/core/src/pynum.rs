@@ -25,6 +25,38 @@ pub fn py_fixed(x: f64, digits: usize) -> String {
     format!("{x:.digits$}")
 }
 
+/// `repr(x)` of a float (as `json.dumps` writes one): the shortest digits that read back as `x`, written plainly when
+/// the point falls from 4 places before the first digit to 16 after it ("0.0001", "1e-05", "600.0", "1e+16").
+pub fn py_repr(x: f64) -> String {
+    if x.is_nan() {
+        return "nan".to_string();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "inf" } else { "-inf" }.to_string();
+    }
+    // (Rust's `{:e}` writes the shortest digits that read back: "1.5e-5", "-6e2", "0e0")
+    let written = format!("{:e}", x.abs());
+    let (mantissa, exp) = written.split_once('e').unwrap_or((&written, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let sign = if x.is_sign_negative() { "-" } else { "" };
+    let point = exp + 1; // the digits are 0.<digits> x 10^point
+    let n = digits.len() as i32;
+    if -4 < point && point <= 16 {
+        let plain = if point <= 0 {
+            format!("0.{}{digits}", "0".repeat((-point) as usize))
+        } else if point >= n {
+            format!("{digits}{}.0", "0".repeat((point - n) as usize))
+        } else {
+            format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
+        };
+        return format!("{sign}{plain}");
+    }
+    let rest = if n > 1 { format!(".{}", &digits[1..]) } else { String::new() };
+    let e = exp;
+    format!("{sign}{}{rest}e{}{:02}", &digits[..1], if e < 0 { '-' } else { '+' }, e.abs())
+}
+
 /// `sum(values)` of floats as Python 3.12 adds them: Neumaier's compensated sum, not one by one ([0.1] * 10 sums to
 /// 1.0). The first value is added to the int 0 plainly; nothing sums to 0.
 pub fn py_sum(values: impl IntoIterator<Item = f64>) -> f64 {

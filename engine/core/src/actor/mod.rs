@@ -13,6 +13,7 @@
 //!
 //! Not ported, and an error when asked for: a voice (647-752 and its branches), a streamed answer ("stream": cps), a
 //! script without "me".
+mod directing;
 pub(crate) mod finishing;
 mod listening;
 mod live;
@@ -22,6 +23,7 @@ mod speaking;
 pub use finishing::BLINK;
 pub use live::{Lead, Live, BLINK_APART, COVER_AHEAD, COVER_OFF, COVER_ON, COVER_PAD, MOOD_EASE, REST_AFTER, SWAP_BLINK, WINK_AHEAD};
 pub(crate) use live::{opening_time, Group, Opening};
+pub(crate) use directing::{close_trailing, Trailing};
 
 use crate::curves::Curves;
 use crate::feeling::{behavior, blend, close, emoji_feeling, join, parse_line, recipe, LineIn, Mix};
@@ -144,6 +146,8 @@ pub(crate) struct Stage<'a> {
     /// (from, to) s: a gesture's effects in place of face parts (GESTURE_HIDES)
     pub covered: Vec<(f64, f64)>,
     pub effects: Vec<Effect>,
+    /// (from, to) s: the avatar waits (a line {"wait"}): it blinks more often then
+    pub waits: Vec<(f64, f64)>,
     /// the feeling of the last line heard (MASKED)
     pub heard: Option<String>,
     pub line_no: u32,
@@ -180,6 +184,12 @@ pub(crate) struct Stage<'a> {
     pub past_marks: Vec<(f64, String)>,
     /// for each line laid: where it starts and the earliest time anything of it is laid at
     pub leads: Vec<Lead>,
+    /// live: what the avatar goes on doing after its last line, till the next arrives or the plan ends
+    pub trailing: Option<directing::Trailing>,
+    /// live: the line being laid is a direction (it starts Live::direct_margin after it arrived)
+    pub directing: bool,
+    /// live: what the idle picks are drawn from, with the line after which the avatar waits (Opening::idle_seed)
+    pub idle_seed: u64,
 }
 
 /// An emotion pose the face goes to by `at`.
@@ -236,6 +246,18 @@ impl<'a> Stage<'a> {
         stage.heard = opening.heard;
         stage.past_gestures = opening.past_gestures;
         stage.past_marks = opening.past_marks;
+        stage.idle_seed = opening.idle_seed.unwrap_or(stage.seed);
+        if stage.live.is_some() {
+            // a live chat's avatars wait from the plan's first moment, till the first line arrives; after a fold they
+            // go on with what they were doing then
+            match opening.trailing {
+                Some(trailing) => stage.trailing = Some(trailing),
+                None => {
+                    let after = first_no.checked_sub(1).map_or("start".to_string(), |n| n.to_string());
+                    directing::wait_after(&mut stage, 0.0, &after);
+                }
+            }
+        }
         Ok(stage)
     }
 
@@ -273,6 +295,7 @@ impl<'a> Stage<'a> {
             gestured: None,
             covered: Vec::new(),
             effects: Vec::new(),
+            waits: Vec::new(),
             heard: None,
             line_no: first_no,
             rng: PyRandom::new(seed),
@@ -292,6 +315,9 @@ impl<'a> Stage<'a> {
             past_gestures: Vec::new(),
             past_marks: Vec::new(),
             leads: Vec::new(),
+            trailing: None,
+            directing: false,
+            idle_seed: seed,
         })
     }
 
@@ -308,6 +334,10 @@ impl<'a> Stage<'a> {
     /// acting.py: perform (1680-1683, 1737-1741), one line laid from where the one before ended: said if it is the
     /// avatar's own, else heard. `before`: what came before it (mood::with_moods).
     fn lay(&mut self, line_no: u32, line: &LineIn, before: &Moods) -> Result<(), EngineError> {
+        if line.joined {
+            // (acted as a part of the line before it: Chat joins messages that waited their turn)
+            return Ok(());
+        }
         let rules = self.rules;
         // (a time or a count no plan can have: refused before more is laid from it)
         check_time("a line starts", self.t)?;
@@ -315,8 +345,21 @@ impl<'a> Stage<'a> {
         self.line_no = line_no;
         // (the time a line arrived at is a live script's: any other follows the line before, as in Python)
         self.arrived = self.live.and(line.at);
+        if self.arrived.is_none() {
+            // (Python's flow: no waiting of its own between the lines)
+            self.trailing = None;
+        }
         let speaker = if line.who == self.me { "bot" } else { "user" };
         self.rng = PyRandom::new(seed_of(&format!("{line_no}:{speaker}:{}", line.text)));
+        if let Some(seconds) = line.wait {
+            return directing::wait(self, seconds);
+        }
+        if line.release {
+            return directing::release(self, speaker == "bot");
+        }
+        if let Some(written) = &line.direct {
+            return directing::direct(self, written, speaker == "bot");
+        }
         if speaker != "bot" {
             return listening::listen(self, line, before);
         }

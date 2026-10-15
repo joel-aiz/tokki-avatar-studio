@@ -8,6 +8,7 @@ mod catalog;
 pub mod chat;
 mod controls;
 pub mod curves;
+pub mod direction;
 mod draw;
 mod engine;
 pub mod face;

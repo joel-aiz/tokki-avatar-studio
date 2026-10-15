@@ -243,6 +243,9 @@ def rules_data():
         rules["markInfo"][n] = {"frames": f1 - f0, "fps": m.fps}
     import rig_pose
     rules["effectHides"] = [n for n in sorted(rig_pose.EFFECTS) if acting.effect_clip(n)[3]]
+    # (what a direction's parts may name: acting.clean_direction reads rig_pose's effects and the ones of a kind)
+    rules["effectNames"] = sorted(rig_pose.EFFECTS)
+    rules["effectExclusive"] = [list(group) for group in rig_pose.EFFECT_EXCLUSIVE]
     rules["expressions"] = list(acting.LABELS)
     return rules
 
@@ -980,6 +983,26 @@ def _rules_chats():
     add("reaction-empty", say("other", "나 내일 시험 봐.", reaction={}), say("me", "잘 볼 거야!", reaction={}), say("other", "고마워!"))
     # (a one dot leader typed, U+2024: the sentence is said with a "." there, which its line's text does not have)
     add("typed-one-dot-leader", say("other", "3\U000020245 정도야. 그렇지?"), say("me", "응."))
+    # waiting (a line {"wait"}): both avatars do their idle presets now and then and blink more often; a short wait has
+    # no room for one. (Every avatar waits whoever the line names: the engine reads a line's "who" always)
+    wait = lambda s, who="me": {"who": who, "wait": s}  # noqa: E731
+    add("wait", say("other", "잠깐만 기다려 줘."), wait(40), say("me", "다 됐어?"), wait(2, "other"), say("other", "응!"), wait(75))
+    # directions (a line {"direct"}): every preset, then what a direction's feeling does (its gesture, mark and effects,
+    # or the parts named instead), the eyes' orders and the head's moves
+    direct = lambda who, d: {"who": who, "direct": d}  # noqa: E731
+    for preset in acting.DIRECT_PRESETS:
+        add(f"direct-{preset['id']}", say("other", "안녕!"), direct("me", preset["direct"]), say("me", "응, 안녕."),
+            direct("other", preset["direct"]))
+    add("direct-feel", direct("me", {"feel": {"name": "joy", "level": 0.9}}), say("other", "좋아 보이네."),
+        direct("other", {"feel": {"name": "joy", "level": 1}, "gaze": {"to": ["other"]}}),
+        direct("me", {"feel": {"name": "love"}, "hold": 3}), direct("me", {"feel": {"name": "fear", "level": 0.6}}))
+    add("direct-parts", direct("me", {"feel": {"name": "sad", "level": 1.0}, "parts": {"gesture": "none", "mark": "none", "effects": []}}),
+        direct("other", {"feel": {"name": "calm", "level": 0.3}, "parts": {"gesture": "wave", "mark": "heartbeat", "effects": ["heart_eyes", "welling"]}}),
+        say("me", "뭐야."), direct("me", {"feel": {"name": "dizzy", "level": 1.0}, "hold": 0.5}))
+    add("direct-gaze", direct("me", {"gaze": {"to": ["up", [0.4, -0.2], "other", "other", "down_left"], "each": 0.6, "natural": False}}),
+        direct("other", {"gaze": {"to": ["left", "right", "up"], "order": "random", "repeat": True, "each": 0.4}, "hold": 4}),
+        direct("me", {"gaze": {"to": ["front"]}, "head": ["tilt_left", "tilt_right", "shake", "bow", "nod", "tilt"]}),
+        say("other", "어디 봐?"), direct("me", {"gaze": {"to": [[-1, 1]], "each": 60}, "hold": "until released"}))
     return chats
 
 
@@ -1031,7 +1054,7 @@ def _solo(entry):
     """A chat with every line said by "me" (id "solo-<its id>"): the lines' text and what they are judged by (emotion,
     intensity, beats, hidden; not the reaction, which is the listener's), the chat's at_once and rate."""
     chat = entry["chat"]
-    lines = [{**{k: v for k, v in l.items() if k in ("text", "emotion", "intensity", "beats", "hidden")}, "who": "me"}
+    lines = [{**{k: v for k, v in l.items() if k in ("text", "emotion", "intensity", "beats", "hidden", "wait", "direct")}, "who": "me"}
              for l in chat["lines"]]
     return {"id": f"solo-{entry['id']}", "chat": {"lines": lines, **{k: chat[k] for k in ("at_once", "rate") if k in chat}}}
 
@@ -1150,9 +1173,9 @@ def sentence_cases(chats):
             add(text, {})
     for chat in chats:
         for line in chat["lines"]:
-            add(line["text"], {})
+            add(line.get("text", ""), {})
             if _parse_input(line):
-                add(line["text"], _parse_input(line))
+                add(line.get("text", ""), _parse_input(line))
     return out
 
 
@@ -1176,7 +1199,7 @@ def text_cases(chats):
     parse_line raises on it or null}]."""
     import acting
     texts = list(dict.fromkeys([*BOUNDARY_TEXTS, *PATTERN_TEXTS, *(t for t, _ in JUDGED_TEXTS),
-                                *(line["text"] for chat in chats for line in chat["lines"])]))
+                                *(line.get("text", "") for chat in chats for line in chat["lines"])]))
     out = []
     for text in texts:
         raises = _parse_error(text)

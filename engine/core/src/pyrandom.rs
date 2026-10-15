@@ -3,6 +3,7 @@
 const N: usize = 624;
 const M: usize = 397;
 
+#[derive(Clone)]
 pub struct PyRandom {
     mt: [u32; N],
     index: usize,
@@ -106,6 +107,14 @@ impl PyRandom {
     /// random.uniform(a, b) = a + (b - a) * random().
     pub fn uniform(&mut self, a: f64, b: f64) -> f64 {
         a + (b - a) * self.random()
+    }
+
+    /// random.shuffle(items) (3.12): from the last item down, each swapped with one at or before it.
+    pub fn shuffle<T>(&mut self, items: &mut [T]) {
+        for i in (1..items.len()).rev() {
+            let j = self.below(i as u32 + 1) as usize;
+            items.swap(i, j);
+        }
     }
 }
 
