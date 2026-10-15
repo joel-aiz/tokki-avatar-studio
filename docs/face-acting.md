@@ -823,7 +823,7 @@
 ### 연기 모델 (`pipeline/chat_classify.py`)
 
 메시지를 연기자와 같은 규칙으로 문장마다 나눠 연기 모델에 묻고, 문장마다 받은 표정·의도·세기로 연기한다(형식은 아래 "액팅 형식 v2"와 v4).
-지금 모델은 v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식)이고, 학습은 `docs/acting-model-training.md`에 있다.
+지금 모델은 v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식)이고, 학습은 tokki-models 저장소의 `acting/`에서 한다(문서 `docs/acting-model.md`).
 모델은 "무엇을, 얼마나"만 정하고, 시간·시선·입·리듬은 연기자가 맡는다(클립을 틀지 않는다).
 
 - **필터:** category가 none이 아니면 말풍선에 "가려진 메시지"로 보이고 연기하지 않는다.
@@ -841,7 +841,7 @@
   | `WRITER_MODEL` (`--writer`) | 대사 모델 파일. 8091에 켠다. 값이 있으면 `--writer` 없이도 켠다. 비우고 `--writer`면 `$MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf`. `--no-writer`면 켜지 않는다 |
   | `WRITER_URL` | 따로 켠 대사 모델 서버의 주소 |
   | `LLAMA_SERVER` | llama-server. 비우면 `PATH`, 그다음 `$MODEL_PATH/llama.cpp/build/bin/llama-server` |
-  | `MODEL_PATH` | 온디바이스 모델 프로젝트(`tokki_models`, 예전 `ondevice-model-test`): llama-server, 대사 모델, 학습 환경. 기본값은 이 저장소 옆의 `../tokki_models` |
+  | `MODEL_PATH` | 온디바이스 모델 프로젝트(`tokki-models`, 예전 `ondevice-model-test`): llama-server, 대사 모델, 연기 모델 규약의 원본(`acting/contract/`). 연기 모델의 학습·평가도 그 저장소에서 한다. 기본값은 이 저장소 옆의 `../tokki-models` |
 
   - 이 컴퓨터의 값은 `.env.local`(커밋하지 않음, 틀: `.env.sample`)에 적는다. 환경 변수로 준 값이 `.env.local`보다 먼저다.
   - 스튜디오가 켠 서버는 스튜디오를 끌 때 함께 끈다. 그 포트에 이미 떠 있는 서버는 그대로 쓰고 끄지 않는다. 로그는 `build/llama-<포트>.log`에 남는다.
@@ -853,7 +853,7 @@
   - 메시지 하나에 라벨 하나(emotion 8종, motion 15종)를 주고, 대응표(`MOTION_ACTS`·`EMOTION_ACTS`)로 연기 표정에 옮겼다.
   - 문장마다 다른 감정이나 숨긴 감정을 말하지 못하고 대응표가 따로 있어야 해서, 연기자의 말로 문장마다 답하는 연기 모델(v2~v5)로 바꿨다.
     연기 모델이 생긴 뒤로 쓰지 않아 형식 v1과 함께 뺐다.
-  - 대응표는 v1 학습 세트를 v2 형식으로 옮기는 `training/convert_v1.py`에만 남아 있다.
+  - 대응표는 v1 학습 세트를 연기 모델 형식으로 옮기는 tokki-models 의 `acting/scripts/convert_v1.py`에만 남아 있다.
   - v1에 문장마다 따로 물어 v2로 답하던 흉내 서버(`tools/acting_model_standin.py`)도 함께 뺐다.
 - **스튜디오 채팅 탭** (`POST /api/chat`)
   - 상대 아바타는 저장된 세트에서 고른다.
@@ -865,10 +865,11 @@
   - 메시지를 보내면 대화 전체를 다시 연기한다. 앞 연기는 바뀌지 않으므로 새 메시지부터 이어서 재생한다.
   - 두 아바타는 시계 하나로 맞춰 재생한다.
 
-### 액팅 형식 v2 (이 저장소에서 학습하는 모델)
+### 액팅 형식 v2 (tokki-models 에서 학습하는 모델)
 
 예전 모델(v1)은 메시지 하나에 라벨 하나를 주고, 클립 이름을 대응표로 연기 표정에 옮겼다. v2는 **연기자의 말로 문장마다** 답한다.
-대응표가 필요 없다. `ACTING_FORMAT=v2`로 고른다(v3는 같은 라벨을 줄로, v4는 표정과 의도로). 학습(데이터·스크립트·변환·평가)은 `docs/acting-model-training.md`에 있다.
+대응표가 필요 없다. `ACTING_FORMAT=v2`로 고른다(v3는 같은 라벨을 줄로, v4는 표정과 의도로). 학습(데이터·스크립트·변환·평가)은 tokki-models 저장소의 `acting/`에 있다(문서 `docs/acting-model.md`).
+모델에 묻고 답을 읽는 방식(규약)의 원본도 그쪽 `acting/contract/`이고, 이 저장소는 사본 `catalog/model_contract/`로 `tests/test_model_contract.py`에서 확인한다.
 
 - **입력:** 메시지를 연기자와 같은 규칙(`acting.sentences_of`)으로 나눠 번호를 붙인다. 모델의 문장 번호와 연기의 문장이 어긋나지 않는다.
   그 앞에 **앞 대화**(메시지 3개까지, 보내는 사람의 것은 `나`, 다른 사람의 것은 `상대`)를 붙인다(`chat_classify.v2_content`).

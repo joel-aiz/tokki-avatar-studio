@@ -1,0 +1,292 @@
+{
+ "format": "v4 줄 형식 + ',hold' (v5 모델)",
+ "source": "avatar-studio 157734f",
+ "prompts": {
+  "v4": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
+  "v2": "채팅 메시지의 문장마다 아바타의 감정과 몸짓을, 메시지의 리액션과 유해 표현을 분류한다."
+ },
+ "feels": [
+  "neutral",
+  "calm",
+  "joy",
+  "laugh",
+  "sad",
+  "angry",
+  "surprise",
+  "fear",
+  "shy",
+  "love",
+  "think",
+  "curious",
+  "worry",
+  "tease",
+  "sulky",
+  "tired",
+  "bored",
+  "dizzy",
+  "proud",
+  "touched",
+  "doubt",
+  "expect",
+  "unamused",
+  "awkward",
+  "relief",
+  "realize",
+  "thanks",
+  "sorry",
+  "firm",
+  "resigned"
+ ],
+ "cues": [
+  "none",
+  "wave",
+  "wink",
+  "nod",
+  "tilt",
+  "look_down",
+  "look_away",
+  "chin",
+  "hop",
+  "fist",
+  "cower",
+  "arms_up",
+  "cheer",
+  "stagger",
+  "chest"
+ ],
+ "emotions": [
+  "love",
+  "like",
+  "joy",
+  "surprise",
+  "skull",
+  "anger",
+  "sadness",
+  "none"
+ ],
+ "categories": [
+  "profanity",
+  "hate",
+  "sexual",
+  "none"
+ ],
+ "faces": [
+  "calm",
+  "joy",
+  "love",
+  "touched",
+  "sad",
+  "worry",
+  "fear",
+  "surprise",
+  "shy",
+  "angry",
+  "sulky",
+  "unamused",
+  "tired",
+  "bored",
+  "dizzy",
+  "firm",
+  "resigned"
+ ],
+ "acts": [
+  "none",
+  "ask",
+  "ponder",
+  "thank",
+  "apologize",
+  "tease",
+  "brag",
+  "anticipate",
+  "laugh",
+  "realize",
+  "relieved",
+  "laugh_off",
+  "probe",
+  "plead"
+ ],
+ "split": {
+  "neutral": [
+   "calm",
+   "none"
+  ],
+  "calm": [
+   "calm",
+   "none"
+  ],
+  "joy": [
+   "joy",
+   "none"
+  ],
+  "laugh": [
+   "joy",
+   "laugh"
+  ],
+  "proud": [
+   "joy",
+   "brag"
+  ],
+  "thanks": [
+   "joy",
+   "thank"
+  ],
+  "expect": [
+   "joy",
+   "anticipate"
+  ],
+  "tease": [
+   "joy",
+   "tease"
+  ],
+  "love": [
+   "love",
+   "none"
+  ],
+  "touched": [
+   "touched",
+   "none"
+  ],
+  "sad": [
+   "sad",
+   "none"
+  ],
+  "sorry": [
+   "worry",
+   "apologize"
+  ],
+  "worry": [
+   "worry",
+   "none"
+  ],
+  "fear": [
+   "fear",
+   "none"
+  ],
+  "surprise": [
+   "surprise",
+   "none"
+  ],
+  "realize": [
+   "surprise",
+   "realize"
+  ],
+  "shy": [
+   "shy",
+   "none"
+  ],
+  "awkward": [
+   "shy",
+   "laugh_off"
+  ],
+  "curious": [
+   "calm",
+   "ask"
+  ],
+  "think": [
+   "calm",
+   "ponder"
+  ],
+  "relief": [
+   "calm",
+   "relieved"
+  ],
+  "angry": [
+   "angry",
+   "none"
+  ],
+  "sulky": [
+   "sulky",
+   "none"
+  ],
+  "unamused": [
+   "unamused",
+   "none"
+  ],
+  "doubt": [
+   "unamused",
+   "probe"
+  ],
+  "tired": [
+   "tired",
+   "none"
+  ],
+  "bored": [
+   "bored",
+   "none"
+  ],
+  "dizzy": [
+   "dizzy",
+   "none"
+  ],
+  "firm": [
+   "firm",
+   "none"
+  ],
+  "resigned": [
+   "resigned",
+   "none"
+  ]
+ },
+ "max_beats": 8,
+ "context_max": 3,
+ "me": "나",
+ "other": "상대",
+ "hold": "hold",
+ "levels": [
+  1,
+  2,
+  3
+ ],
+ "ladder": {
+  "joy": "calm",
+  "laugh": "joy",
+  "angry": "sulky",
+  "fear": "worry",
+  "sad": "worry",
+  "surprise": "curious",
+  "touched": "joy",
+  "expect": "curious"
+ },
+ "close": [
+  [
+   "bored",
+   "sulky"
+  ],
+  [
+   "bored",
+   "tired"
+  ],
+  [
+   "calm",
+   "joy"
+  ],
+  [
+   "calm",
+   "neutral"
+  ],
+  [
+   "curious",
+   "surprise"
+  ],
+  [
+   "curious",
+   "think"
+  ],
+  [
+   "fear",
+   "worry"
+  ],
+  [
+   "joy",
+   "laugh"
+  ],
+  [
+   "joy",
+   "proud"
+  ],
+  [
+   "sad",
+   "worry"
+  ]
+ ]
+}

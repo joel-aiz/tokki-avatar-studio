@@ -42,7 +42,7 @@ def test_v2_the_sentences_are_numbered_as_the_actor_splits_them(v2):
 
 def test_v2_sees_the_messages_before_as_it_was_trained(v2):
     """The messages before (the last CONTEXT_MAX), "나" the sender's own, "상대" the other's, then this one's
-    sentences numbered (v2_content: the same text training/build.py writes)."""
+    sentences numbered (v2_content: the same text the model was trained on, tokki-models acting/scripts/build_data.py)."""
     url, seen = v2
     context = [(False, "나 할 말 있어."), (True, "뭔데?"), (False, "사실…  나 너 좋아해."), (True, "진짜?")]
     cc.classify_message("응. 오래됐어.", url=url, fmt="v2", context=context)
