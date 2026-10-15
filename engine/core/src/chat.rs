@@ -92,6 +92,14 @@ pub fn start_margin(rules: &Rules) -> f64 {
     rules.lead + rules.ease_in + rules.take.last().map_or(0.0, |key| key[0]) + MARGIN_SLACK
 }
 
+/// `Chat::said` on a copy of the chat's lines (`Chat::lines`): an app that plans on another thread reads what is said
+/// from the lines of the last change, without waiting for the plan being made.
+pub fn said_in(lines: &[ChatLine], now: f64) -> Option<(u64, u32)> {
+    let line = lines.iter().rfind(|line| !line.chars.is_empty() && line.start <= now && now < line.end)?;
+    let n = line.chars.iter().filter(|(_, s)| *s <= now).map(|(n, _)| *n).max().unwrap_or(0);
+    Some((line.number, n))
+}
+
 /// The live rules' times, from the actor's own.
 pub fn live(rules: &Rules) -> Live {
     Live { margin: start_margin(rules), gap: rules.ease_in + GAP_REST, direct_margin: rules.direct_shift + MARGIN_SLACK }
@@ -677,8 +685,6 @@ impl Chat {
     /// characters), or None between messages. Every message before it has been said whole (one cut off by a fold
     /// too: its text is all there).
     pub fn said(&self, now: f64) -> Option<(u64, u32)> {
-        let line = self.said.iter().rfind(|line| !line.chars.is_empty() && line.start <= now && now < line.end)?;
-        let n = line.chars.iter().filter(|(_, s)| *s <= now).map(|(n, _)| *n).max().unwrap_or(0);
-        Some((line.number, n))
+        said_in(&self.said, now)
     }
 }

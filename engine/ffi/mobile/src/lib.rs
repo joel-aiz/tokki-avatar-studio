@@ -97,9 +97,18 @@ pub struct ChatPlans {
 /// A live chat: messages come one by one (`say`), and after each both avatars' acting plans are made again (`plans`).
 /// Play a plan at `now - plan origin` on the app's clock (the engine does: `seek(now)`), and swap to a new plan with
 /// `playBlended(performance:blend:)`.
+///
+/// The calls that change the chat (`say`, `plans`, `interrupt`, `direct`, `directPreset`, `release`) wait for each
+/// other. The ones an app calls every frame do not wait for them: `lines` and `said` read the lines as of the last
+/// change, and `startMargin` and `interruptBlend` are the bundle's. So an app may plan on a thread of its own while
+/// its UI thread shows the bubble.
 #[derive(uniffi::Object)]
 pub struct Chat {
     inner: Mutex<avatar_engine::chat::Chat>,
+    /// the chat's lines as of its last change
+    lines: Mutex<Arc<Vec<avatar_engine::chat::ChatLine>>>,
+    start_margin: f64,
+    interrupt_blend: f64,
 }
 
 impl Chat {
@@ -107,6 +116,19 @@ impl Chat {
     /// fails leaves the chat as it was).
     fn chat(&self) -> MutexGuard<'_, avatar_engine::chat::Chat> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// `f` on the chat, then the lines kept for `lines` and `said` taken from it (also when `f` failed: a failed call
+    /// leaves the chat as it was).
+    fn change<T>(&self, f: impl FnOnce(&mut avatar_engine::chat::Chat) -> T) -> T {
+        let mut chat = self.chat();
+        let out = f(&mut chat);
+        *self.lines.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(chat.lines());
+        out
+    }
+
+    fn kept_lines(&self) -> Arc<Vec<avatar_engine::chat::ChatLine>> {
+        self.lines.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -119,7 +141,10 @@ impl Chat {
         if rate == Some(0.0) {
             return Err(MobileError::Refused("a rate of 0 is no rate: leave it out for the actor's pace".into()));
         }
-        Ok(Arc::new(Chat { inner: Mutex::new(avatar_engine::chat::Chat::with(&bundle.inner, rate, at_once, seed)?) }))
+        let chat = avatar_engine::chat::Chat::with(&bundle.inner, rate, at_once, seed)?;
+        let (start_margin, interrupt_blend) = (chat.start_margin(), chat.interrupt_blend());
+        let lines = Mutex::new(Arc::new(chat.lines()));
+        Ok(Arc::new(Chat { inner: Mutex::new(chat), lines, start_margin, interrupt_blend }))
     }
     /// A message is said. `at`: the app's clock when it came (nil: it follows the message before). `labelsJson`:
     /// `{"emotion"?, "intensity"?, "beats"?, "hidden"?, "reaction"?}` as a model judged it (nil: the word rules judge).
@@ -127,53 +152,54 @@ impl Chat {
     /// or is before the message before, labels that do not parse or name what the bundle lacks.
     pub fn say(&self, who: Who, text: String, at: Option<f64>, labels_json: Option<String>) -> Result<u64, MobileError> {
         let labels = labels_json.as_deref().map(avatar_engine::line::labels_from_json).transpose()?;
-        Ok(self.chat().say(who.into(), &text, at, labels)?)
+        Ok(self.change(|c| c.say(who.into(), &text, at, labels))?)
     }
     /// Both avatars' plans at `now` on the app's clock, lasting a minute past it. Throws for a `now` that is no time.
     pub fn plans(&self, now: f64) -> Result<ChatPlans, MobileError> {
-        let (me, other) = self.chat().plans(now)?;
+        let (me, other) = self.change(|c| c.plans(now))?;
         Ok(ChatPlans { me: Arc::new(Performance { inner: me }), other: Arc::new(Performance { inner: other }) })
     }
-    /// The messages of the chat's window (those since its last fold), with when each is said on the app's clock.
+    /// The messages of the chat's window (those since its last fold), with when each is said on the app's clock, as
+    /// of the last change (it does not wait for a `plans` being made on another thread).
     pub fn lines(&self) -> Vec<SpokenLine> {
-        self.chat().lines().into_iter()
-            .map(|l| SpokenLine { number: l.number, mine: l.who == avatar_engine::chat::Who::Me, text: l.text, start: l.start, end: l.end })
+        self.kept_lines().iter()
+            .map(|l| SpokenLine { number: l.number, mine: l.who == avatar_engine::chat::Who::Me, text: l.text.clone(), start: l.start, end: l.end })
             .collect()
     }
     /// The message said at `now` on the app's clock (as `plans(now:)` takes it) and how many of its characters are
-    /// said; nil between messages.
+    /// said; nil between messages. As of the last change (it does not wait for a `plans` being made).
     pub fn said(&self, now: f64) -> Option<Said> {
-        self.chat().said(now).map(|(line, chars)| Said { line, chars })
+        avatar_engine::chat::said_in(&self.kept_lines(), now).map(|(line, chars)| Said { line, chars })
     }
     /// Seconds after its arrival a message starts at the earliest. An app that judges a message with a model before
     /// saying it counts the time the judging took against it: say the message `at` its arrival, not after the wait,
     /// and the wait should stay under this.
-    pub fn start_margin(&self) -> f64 { self.chat().start_margin() }
+    pub fn start_margin(&self) -> f64 { self.start_margin }
     /// Interrupts the chat's acting at `now` on the app's clock: the message being said is cut off and those still
     /// waiting are not acted. True when the chat changed: ask for the `plans(now:)` and give them to both engines
     /// with `playBlended` over `interruptBlend()` seconds. False when both avatars were waiting already. Throws for a
     /// `now` that is no time.
     pub fn interrupt(&self, now: f64) -> Result<bool, MobileError> {
-        Ok(self.chat().interrupt(now)?)
+        Ok(self.change(|c| c.interrupt(now))?)
     }
     /// Seconds the plans of an interrupted chat are blended in over.
-    pub fn interrupt_blend(&self) -> f64 { self.chat().interrupt_blend() }
+    pub fn interrupt_blend(&self) -> f64 { self.interrupt_blend }
     /// An avatar is directed without a message at `at` on the app's clock (nil: after the message before):
     /// `directionJson` is `{"gaze"?, "head"?, "feel"?, "parts"?, "hold"?}`. What it was doing is let go first; one held
     /// `"hold": "until released"` lasts till the next message or `release`. Returns its number (a line with no text).
     /// Throws `Refused` (the chat as it was) for a direction that is not one or an `at` that is no time.
     pub fn direct(&self, who: Who, direction_json: String, at: Option<f64>) -> Result<u64, MobileError> {
-        Ok(self.chat().direct(who.into(), &direction_json, at)?)
+        Ok(self.change(|c| c.direct(who.into(), &direction_json, at))?)
     }
     /// An avatar is directed with one of the bundle's presets by its id (`presets("event")`: "event_typing" ...), as
     /// `direct`. Throws `Refused` for an id the bundle lacks.
     pub fn direct_preset(&self, who: Who, id: String, at: Option<f64>) -> Result<u64, MobileError> {
-        Ok(self.chat().direct_preset(who.into(), &id, at)?)
+        Ok(self.change(|c| c.direct_preset(who.into(), &id, at))?)
     }
     /// The avatar lets go of a direction it holds till it is released, at `at` on the app's clock: its eyes come back
     /// and it waits. False, and nothing changed, if it holds none.
     pub fn release(&self, who: Who, at: f64) -> Result<bool, MobileError> {
-        Ok(self.chat().release(who.into(), at)?)
+        Ok(self.change(|c| c.release(who.into(), at))?)
     }
     /// The ids of the bundle's presets of a group: "event" (what an app directs at an event of its screen) or "idle"
     /// (what an avatar does by itself while it waits).
