@@ -11,6 +11,13 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tiny-skia = { workspace = true }
+# the GPU rasteriser (feature "gpu"): Metal and Vulkan only, no GL (a device without them draws on the CPU)
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "metal", "vulkan", "wgsl"], optional = true }
+lyon_tessellation = { version = "1", optional = true }
+pollster = { version = "0.4", optional = true }
+
+[features]
+gpu = ["dep:wgpu", "dep:lyon_tessellation", "dep:pollster"]
 
 [dev-dependencies]
 tiny-skia = { workspace = true, features = ["png-format"] }
