@@ -2,11 +2,13 @@
 intensity its milder face stands in, LADDER) rendered on the four faces with the head held still, and the share of
 the face's pixels that differ between two (tools/face_sheet: the same measure as its --distinct). A feeling's own
 step, its face at lv 1 against lv 2, is how much one label's face varies anyway: a wrong feeling whose face differs
-less than that looks right (training/eval.py "looks right").
+less than that looks right (the acting model's evaluation "looks right": tokki-models acting/scripts/eval.py).
 
-usage: .venv/bin/python training/face_distance.py -> training/data/face_distance.json
-Made again when the expressions change (expressions.py, the emotion motions' faces).
+usage: .venv/bin/python tools/face_distance.py [--out build/face_distance.json]
+Made again when the expressions change (expressions.py, the emotion motions' faces); the model project takes the
+result as its acting/data/face_distance.json.
 """
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -24,7 +26,7 @@ import face_channels as fc  # noqa: E402
 import face_sheet  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
 
-OUT = ROOT / "training/data/face_distance.json"
+OUT = ROOT / "build/face_distance.json"
 LEVELS = {1: 0.4, 2: 0.7}  # chat_classify.V2_LEVELS: the faces compared at lv 2, a feeling's step lv 1 -> 2
 
 
@@ -33,6 +35,10 @@ def diff(a, b):
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(OUT))
+    out = Path(ap.parse_args().out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     catalog = Catalog()
     head_box = catalog_rig.reference_head_box(catalog)
     feels = list(cc.FEELS)
@@ -57,12 +63,12 @@ def main():
         for j in range(i + 1, n):
             d = sum(diff(ims[i], ims[j]) for ims in rendered.values()) / len(rendered)
             pairs[f"{a}|{feels[j]}"] = round(d, 5)
-    OUT.write_text(json.dumps({"faces": face_sheet.FACES, "levels": LEVELS, "steps": steps, "pairs": pairs},
+    out.write_text(json.dumps({"faces": face_sheet.FACES, "levels": LEVELS, "steps": steps, "pairs": pairs},
                               ensure_ascii=False, indent=1))
     closest = sorted(pairs.items(), key=lambda kv: kv[1])[:12]
     print("a feeling's own step (lv 1 -> 2), median:", round(float(np.median(list(steps.values()))) * 100, 2), "%")
     print("closest pairs:", ", ".join(f"{k} {v * 100:.2f}%" for k, v in closest))
-    print(OUT)
+    print(out)
 
 
 if __name__ == "__main__":

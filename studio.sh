@@ -5,8 +5,8 @@
 #   ./studio.sh --port 9000     ...on another port
 #   ./studio.sh --open          ...and open the viewer in the browser
 #   ./studio.sh --model=NAME    ...with that acting model on 8092 (ACTING_URL), the 채팅's and the 액팅's: a file in
-#                               models/ (in the repository, Git LFS: qwen-acting-v5-Q4_K_M.gguf), else in build/models/
-#                               (made here: training/, docs/acting-model-training.md), or a path; ".gguf" may be left
+#                               models/ (in the repository, Git LFS: qwen-acting-v5-Q4_K_M.gguf; trained in tokki-models
+#                               acting/), else in build/models/, or a path; ".gguf" may be left
 #                               out. Without --model: ACTING_MODEL, if set
 #   ./studio.sh --no-model      ...with no acting model, whatever ACTING_MODEL or ACTING_URL say (the word rules act)
 #   ./studio.sh --writer        ...with the model writing the 액팅's 새 대사 on 8091 (WRITER_URL): WRITER_MODEL, else
@@ -23,7 +23,7 @@
 # LLAMA_SERVER, ... A variable already set in the environment wins over it.
 #
 # llama-server: LLAMA_SERVER, else the one on the PATH, else $MODEL_PATH/llama.cpp/build/bin/llama-server.
-# MODEL_PATH: the on-device model project (tokki_models, once ondevice-model-test), default ../tokki_models.
+# MODEL_PATH: the on-device model project (tokki-models, once ondevice-model-test), default ../tokki-models.
 #
 # Ctrl+C stops the server.
 set -euo pipefail
@@ -60,7 +60,7 @@ if [[ -f .env.local ]]; then  # this machine's own settings (KEY=value lines): t
 fi
 if [[ $MODEL_SAID == 0 ]]; then MODEL="${ACTING_MODEL:-}"; elif [[ -z "$MODEL" ]]; then unset ACTING_URL; fi
 if [[ $WRITER_SAID == 0 ]]; then [[ -z "${WRITER_MODEL:-}" ]] || WRITER=1; elif [[ $WRITER == 0 ]]; then unset WRITER_URL; fi
-MODEL_PATH="${MODEL_PATH:-$(cd .. && pwd)/tokki_models}"
+MODEL_PATH="${MODEL_PATH:-$(cd .. && pwd)/tokki-models}"
 if [[ -n "$MODEL" && -n "${ACTING_URL:-}" ]]; then
   echo "[models] an acting model to start ($MODEL) and one to ask (ACTING_URL=$ACTING_URL): set one of the two" >&2
   exit 1
@@ -139,7 +139,7 @@ if [[ -n "$ACTING_GGUF$WRITER_GGUF" ]]; then
   trap stop_models EXIT
 fi
 if [[ -n "$ACTING_GGUF" ]]; then
-  # its answer format: v4 face and act lines, v3 lines or v2 JSON (docs/acting-model-training.md)
+  # its answer format: v4 face and act lines, v3 lines or v2 JSON (tokki-models docs/acting-model.md)
   case "$ACTING_GGUF" in
     *acting-v2*) export ACTING_FORMAT="${ACTING_FORMAT:-v2}" ;;
     *) export ACTING_FORMAT="${ACTING_FORMAT:-v4}" ;;
