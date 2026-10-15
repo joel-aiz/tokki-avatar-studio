@@ -101,6 +101,10 @@ final class Stage: ObservableObject {
     // The judge queue: one serial loop per chat (cancelled and replaced when a new chat opens), fed by `send`.
     var modelReady: Bool { if case .ready = modelState { return true } else { return false } }
     private var model: ActingModel?
+    private var modelOnGPU = false
+    // 「측정」: the recorded messages judged here one after another (Measure.swift); its progress or its summary
+    @Published var measuring: String?
+    @Published var measureRunning = false
     private var queue: AsyncStream<JudgeJob>.Continuation?
     private var queueTask: Task<Void, Never>?
     private var sampleTask: Task<Void, Never>?
@@ -158,6 +162,7 @@ final class Stage: ObservableObject {
             let seconds = CFAbsoluteTimeGetCurrent() - started
             await MainActor.run { [weak self] in
                 self?.model = loaded.model
+                self?.modelOnGPU = loaded.onGPU
                 self?.modelState = .ready
                 self?.useModel = true
                 print(String(format: "model loaded in %.1f s (%@)", seconds, loaded.onGPU ? "gpu" : "cpu"))
@@ -351,6 +356,9 @@ final class Stage: ObservableObject {
         defer { pending -= 1 }
         let judgeMs = (CFAbsoluteTimeGetCurrent() - started) * 1000
         self.judgeMs = judgeMs
+        if job.request != nil && model != nil {
+            logJudgement(ms: judgeMs, tokens: judged.tokens, outcome: judged.outcome)  // (Documents/acting-log.jsonl: no text)
+        }
         if judged.blocked {
             mark(job.messageId, .blocked)
             print(String(format: "judge %.0f ms (tokens %d, %@) not said", judgeMs, judged.tokens, judged.outcome))
@@ -381,6 +389,30 @@ final class Stage: ObservableObject {
             sendError = errorMessage(error)
             print("say or planning failed:", errorKind(error), errorMessage(error))
             if case .waiting = messages.last(where: { $0.id == job.messageId })?.status { mark(job.messageId, .failed) }
+        }
+    }
+
+    /// 「측정」: the 60 messages the studio's server answered (engine/fixtures/judge_recorded.json) judged by the model here,
+    /// one after another: the time of each, whether its answer is the studio's, the memory, the heat and the battery. The
+    /// report goes to Documents (the Files app shows it) and its summary under the status line. The chat's own messages
+    /// wait meanwhile (the model judges one at a time).
+    func measure() {
+        guard let model, let bundle, !measureRunning else { return }
+        measureRunning = true
+        measuring = "측정 준비"
+        let gpu = modelOnGPU
+        Task { @MainActor in
+            defer { measureRunning = false }
+            do {
+                let (report, file) = try await measureModel(model: model, bundle: bundle, gpu: gpu) { [weak self] done, all in
+                    self?.measuring = "측정 중 \(done)/\(all)"
+                }
+                measuring = report.summary
+                print("measure:", report.summary, "->", file.lastPathComponent)
+            } catch {
+                measuring = "측정 실패: " + errorKind(error)
+                print("measure failed:", errorKind(error))
+            }
         }
     }
 
