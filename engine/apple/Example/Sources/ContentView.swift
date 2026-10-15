@@ -104,9 +104,13 @@ struct AvatarsView: View {
     @ViewBuilder func avatarView(_ who: Who, _ image: CGImage?) -> some View {
         Group {
             if screen.onGPU {
-                MetalAvatarView(onSize: { layer, size in stage.attach(who, layer: layer, size: size) },
-                                onGone: { layer in stage.detach(who, layer: layer) })
-                    .aspectRatio(CGFloat(545) / 763, contentMode: .fit)
+                ZStack {
+                    MetalAvatarView(onSize: { layer, size in stage.attach(who, layer: layer, size: size) },
+                                    onGone: { layer in stage.detach(who, layer: layer) })
+                    // while the acting model runs on the GPU: the CPU's picture over the layer
+                    if screen.cpuOver, let image { Image(decorative: image, scale: 1).resizable().scaledToFit() }
+                }
+                .aspectRatio(CGFloat(545) / 763, contentMode: .fit)
             } else if let image {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
             } else {

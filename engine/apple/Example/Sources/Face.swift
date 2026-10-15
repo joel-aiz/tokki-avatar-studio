@@ -3,13 +3,14 @@ import QuartzCore
 import SwiftUI
 
 /// One avatar: its engine, drawn on the GPU (a `GpuSurface` on its view's CAMetalLayer) or on the CPU (straight into
-/// frame memory allocated once, shown as a CGImage). The CPU's memory is always there: a GPU that fails hands over to
-/// it at the next frame.
+/// frame memory, shown as a CGImage). The CPU's memory is always there: a GPU that fails hands over to it at the next
+/// frame, and the CPU draws while the acting model has the GPU. On a GPU screen the CPU draws at the layer's size, so
+/// that the two pictures are as sharp as each other when one takes over from the other.
 final class Face {
     let engine: AvatarEngine
-    let width: UInt32 = 545, height: UInt32 = 763
-    private let pixels: UnsafeMutableRawPointer
-    private let canvas: CGContext?
+    private(set) var width: UInt32 = 545, height: UInt32 = 763
+    private var pixels: UnsafeMutableRawPointer
+    private var canvas: CGContext?
     private var byteCount: Int { Int(width) * Int(height) * 4 }
     /// the GPU surface on the view's layer while the view shows (nil: the CPU draws), and that layer
     private(set) var surface: GpuSurface?
@@ -17,14 +18,27 @@ final class Face {
 
     init(engine: AvatarEngine) {
         self.engine = engine
-        let (w, h) = (Int(width), Int(height))
-        let memory = UnsafeMutableRawPointer.allocate(byteCount: w * h * 4, alignment: 16)
-        pixels = memory
-        canvas = CGContext(data: memory, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                           space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        (pixels, canvas) = Face.memory(Int(width), Int(height))
     }
 
     deinit { pixels.deallocate() }
+
+    private static func memory(_ w: Int, _ h: Int) -> (UnsafeMutableRawPointer, CGContext?) {
+        let memory = UnsafeMutableRawPointer.allocate(byteCount: w * h * 4, alignment: 16)
+        let canvas = CGContext(data: memory, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        return (memory, canvas)
+    }
+
+    /// The CPU draws at `w` x `h` from now on (the engine's limit is 4096 x 4096).
+    private func setCPUSize(_ w: UInt32, _ h: UInt32) {
+        let (w, h) = (min(max(w, 1), 4096), min(max(h, 1), 4096))
+        guard (w, h) != (width, height) else { return }
+        let old = pixels
+        (pixels, canvas) = Face.memory(Int(w), Int(h))
+        (width, height) = (w, h)
+        old.deallocate()
+    }
 
     /// The GPU draws on `layer` from now on (its drawable `size` in pixels), or the size changed. Throws when the GPU
     /// cannot use the layer: the CPU goes on drawing.
@@ -32,13 +46,14 @@ final class Face {
         let (w, h) = (UInt32(max(size.width, 1)), UInt32(max(size.height, 1)))
         if let surface, surfaceLayer === layer {
             try surface.resize(width: w, height: h)
-            return
+        } else {
+            // a new view (the switch was turned, the view was made again): a surface of its own
+            surface = nil
+            let address = UInt64(UInt(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
+            surface = try GpuSurface(context: gpu, layer: address, width: w, height: h)
+            surfaceLayer = layer
         }
-        // a new view (the switch was turned, the view was made again): a surface of its own
-        surface = nil
-        let address = UInt64(UInt(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
-        surface = try GpuSurface(context: gpu, layer: address, width: w, height: h)
-        surfaceLayer = layer
+        setCPUSize(w, h)
     }
 
     /// The GPU no longer draws (the CPU does): the surface (which keeps the layer) goes.

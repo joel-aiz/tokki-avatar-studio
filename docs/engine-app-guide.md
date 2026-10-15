@@ -209,6 +209,9 @@ do {
 - `engine.setTransparent(on: true)`를 부르면 surface가 레이어도 투명으로 바꾼다. 따로 할 일은 없다.
 - surface는 레이어를 붙잡아 둔다. 뷰를 치울 때 surface도 놓는다. 다른 뷰(새 레이어)에는 새 surface를 만든다.
 - **포그라운드가 아닐 때(비활성·백그라운드)는 `draw`를 부르지 않는다.** iOS는 백그라운드의 GPU 작업을 거절한다.
+- **연기 모델(`ActingModel`)이 GPU에서 도는 동안은 CPU(`renderInto`)로 그린다.** iPhone 14 Pro에서 판정 중 GPU로 그리면 프레임이 최대
+  28 ms로 늘어 빠지고 판정도 5~20% 느려졌다. CPU는 최대 5.3 ms였다. CPU 그림을 레이어 위에 덮었다가, 모델이 끝난 뒤 GPU 프레임이
+  두 번 보이면 걷는다. 그동안 CPU는 레이어와 같은 픽셀 크기로 그린다(바뀔 때 선명도가 같게).
 - 예제(`engine/apple/Example`의 `Face.swift`, `Stage.swift`)가 이 방식이다. 「CPU로 그리기」 스위치로 두 방식을 번갈아 볼 수 있다.
 - GPU를 넣은 엔진은 앱 실행 파일을 약 5.2 MB 키운다. Android는 아직 GPU로 그리지 않는다(`GpuContext()`가 언제나 던진다).
 
@@ -468,6 +471,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 - [ ] 버퍼는 한 번 잡아 `renderInto`로 그린다. 매 프레임 `render`를 부르지 않는다.
 - [ ] iOS에서 GPU로 그리면 CPU 그리기를 지우지 않는다. `MobileError.Gpu`가 나면 그 자리에서 `renderInto`로 넘어간다.
 - [ ] GPU로 그리면 포그라운드가 아닐 때 `surface.draw`를 부르지 않는다.
+- [ ] 연기 모델이 판정하는 동안은 GPU 화면이어도 CPU로 그린다.
 - [ ] 다이얼(`setLook`·`setFeeling`·`setChannel`)을 쓰면 매 프레임 `tick(dt:)`을 부른다.
 - [ ] Kotlin: `ChatPlans`는 `destroy()`, `Chat`·`Performance`·`AvatarEngine`은 `close()`.
 - [ ] `say`·`plans`는 메인 스레드 밖에서 부른다.
@@ -507,7 +511,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 
 | 날짜 · 커밋 | 바뀐 것 | 앱이 할 일 |
 |---|---|---|
-| 2026-10-15 · `319995c` | **iOS에서 GPU로 그리기.** `GpuContext`, `GpuSurface`가 생겼다(Metal로 `CAMetalLayer`에 바로 그린다). 오류에 세 번째 종류 `MobileError.Gpu`(Kotlin `MobileException.Gpu`)가 생겼다. 엔진이 앱 실행 파일을 약 5.2 MB 키운다 | 엔진을 바꾼다(묶음은 그대로). `MobileError`를 빠짐없이 `switch`하는 코드는 `.Gpu`를 더해야 컴파일된다. GPU로 그리려면 3.2의 「GPU로 그리기」대로 한다. 부르지 않으면 지금처럼 CPU로 그린다 |
+| 2026-10-15 · `319995c` | **iOS에서 GPU로 그리기.** `GpuContext`, `GpuSurface`가 생겼다(Metal로 `CAMetalLayer`에 바로 그린다). 오류에 세 번째 종류 `MobileError.Gpu`(Kotlin `MobileException.Gpu`)가 생겼다. 엔진이 앱 실행 파일을 약 5.2 MB 키운다 | 엔진을 바꾼다(묶음은 그대로). `MobileError`를 빠짐없이 `switch`하는 코드는 `.Gpu`를 더해야 컴파일된다. GPU로 그리려면 3.2의 「GPU로 그리기」대로 한다(연기 모델이 판정하는 동안은 CPU로). 부르지 않으면 지금처럼 CPU로 그린다 |
 | 2026-10-15 · `d999475` | **얇은 눈꺼풀.** 약한 표정에서 눈꺼풀이 눈 위에 머리카락처럼 얇게 걸리던 것을 조금 더 내려 보이게 했다(인상 1에서 가장 눈에 띔). 묶음의 얼굴 데이터에 `eyeTop`, `lidThin`이 생겼다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못하고, 이전 엔진은 새 묶음을 읽지만 눈꺼풀이 그대로다). 코드는 그대로다 |
 | 2026-10-15 · `6861386` | **모션 프리셋 30개.** 모션 탭의 표현을 하나씩 단독으로 연기하는 `motion` 묶음(`motion_smile`, `motion_shy` …, `motion_nod`, `motion_shake`)이 생겼다 | 묶음을 새 것으로 바꾼다. 단독 연기가 필요한 자리에서 `directPreset(who:id:at:)`으로 부른다(3.9) |
 | 2026-10-15 · `89a8dd2` | **이벤트 프리셋 2개: 전송 실패, 응답 대기 중.** 표정과 감정 모션 전체를 쓰는 이벤트 프리셋이 생겼다(`event_send_failed`: 머쓱 모션과 땀 기호, `event_waiting_reply`: 상대를 보며 궁금함 모션). 지시의 몸짓(`parts.gesture`)에 감정 모션 이름 28개를 쓸 수 있다 | 묶음을 새 것으로 바꾼다(프리셋이 묶음에 있다). 메시지 전송이 실패한 자리와 응답을 기다리기 시작한 자리에서 `directPreset`을 부른다(3.9) |

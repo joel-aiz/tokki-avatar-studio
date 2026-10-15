@@ -26,6 +26,8 @@ final class FrameState: ObservableObject {
     @Published var frameMs = 0.0
     /// the avatars are drawn on the GPU (their views are Metal layers); false: on the CPU (their views are pictures)
     @Published var onGPU = false
+    /// on the GPU, but the CPU's pictures shown over the layers for now (while the acting model runs on the GPU)
+    @Published var cpuOver = false
 }
 
 
@@ -113,6 +115,16 @@ final class Stage: ObservableObject {
     private var gpuFailure: String?
     /// the longest frame (ms) while a judgement runs: the model and the drawing share the GPU (logged with the judgement)
     private var judgeFrameMax = 0.0
+    /// While the acting model runs on the GPU (a judgement, 「측정」) the avatars are drawn on the CPU, their pictures over
+    /// the Metal layers: measured on an iPhone 14 Pro, a GPU drawing beside the model took up to 28 ms a frame (frames
+    /// dropped) and the model 5 to 20% longer, the CPU's at most 5.3 ms. The layers take over again two GPU frames
+    /// after the model is done (a layer shows its new frame only once it is presented).
+    private var modelSharesGPU: Bool {
+        (modelOnGPU || ProcessInfo.processInfo.arguments.contains("-model-shares-gpu")) && (generation != nil || measureRunning)
+    }
+    private var gpuFramesShown = 0
+    /// what drew the frames of the judgement running (for its log line)
+    private var judgeDrawing = "cpu"
     /// `-inject-gpu-failure`: the GPU "fails" 3 s into the run (to see the CPU take over)
     private var gpuFailureToInject = ProcessInfo.processInfo.arguments.contains("-inject-gpu-failure")
 
@@ -389,7 +401,8 @@ final class Stage: ObservableObject {
         self.judgeMs = judgeMs
         if job.request != nil && model != nil {
             // (Documents/acting-log.jsonl: no text)
-            logJudgement(ms: judgeMs, tokens: judged.tokens, outcome: judged.outcome, drawing: screen.onGPU ? "gpu" : "cpu", frameMaxMs: judgeFrameMax)
+            logJudgement(ms: judgeMs, tokens: judged.tokens, outcome: judged.outcome, drawing: judgeDrawing,
+                         screen: screen.onGPU ? "gpu" : "cpu", frameMaxMs: judgeFrameMax)
         }
         if judged.blocked {
             mark(job.messageId, .blocked)
@@ -506,6 +519,7 @@ final class Stage: ObservableObject {
             other?.detach()
         }
         if screen.onGPU != wanted { screen.onGPU = wanted }
+        if screen.cpuOver { screen.cpuOver = false }
     }
 
     /// A Metal view of `who` has its layer at `size` (pixels): the GPU draws on it.
@@ -539,7 +553,8 @@ final class Stage: ObservableObject {
         let started = CFAbsoluteTimeGetCurrent()
         other.seek(time)
         me.seek(time)
-        if screen.onGPU {
+        let onCPU = !screen.onGPU || modelSharesGPU
+        if !onCPU {
             // no GPU work while the app is not in the foreground (Metal refuses it in the background): the layers keep
             // the last frame
             if !paused {
@@ -548,21 +563,36 @@ final class Stage: ObservableObject {
                         gpuFailureToInject = false
                         throw MobileError.Gpu(message: "injected (-inject-gpu-failure)")
                     }
-                    _ = try other.drawOnGPU()
-                    _ = try me.drawOnGPU()
+                    let shownOther = try other.drawOnGPU()
+                    let shownMe = try me.drawOnGPU()
+                    if shownOther && shownMe {
+                        gpuFramesShown += 1
+                        if screen.cpuOver && gpuFramesShown >= 2 {
+                            screen.cpuOver = false
+                            print("the model is done: drawing on the gpu again")
+                        }
+                    }
                 } catch {
                     gpuFailed(error)
                 }
             }
         }
-        if !screen.onGPU {
+        if onCPU || !screen.onGPU {
             let drewOther = other.drawOnCPU()
             let drewMe = me.drawOnCPU()
             if drewOther { screen.otherImage = other.picture() }
             if drewMe { screen.meImage = me.picture() }
+            if screen.onGPU && !screen.cpuOver {
+                screen.cpuOver = true
+                print("the model runs on the gpu: drawing on the cpu meanwhile")
+            }
+            gpuFramesShown = 0
         }
         let cost = (CFAbsoluteTimeGetCurrent() - started) * 1000
-        if generation != nil { judgeFrameMax = max(judgeFrameMax, cost) }
+        if generation != nil {
+            judgeFrameMax = max(judgeFrameMax, cost)
+            judgeDrawing = (onCPU || !screen.onGPU) ? "cpu" : "gpu"
+        }
         updateBubble()
         costs.append(cost)
         if now.timeIntervalSince(costsSince) >= 1 {
