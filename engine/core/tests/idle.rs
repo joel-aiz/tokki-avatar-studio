@@ -251,3 +251,21 @@ fn a_fold_carries_the_waiting_on() {
     }
     assert!(folds >= 2, "{folds} folds");
 }
+
+/// The motion tab's expressions, each acted alone by its preset: its emotion motion played a moment after it is asked.
+#[test]
+fn the_motion_presets_play_the_motion_tabs_expressions() {
+    let bundle = bundle();
+    let motions = Chat::new(&bundle).presets("motion");
+    assert_eq!(motions.len(), 30, "{motions:?}");
+    for id in &motions {
+        let mut chat = Chat::new(&bundle);
+        chat.direct_preset(Who::Me, id, Some(5.0)).unwrap();
+        let (me, _) = chat.plans(5.0).unwrap();
+        match id.strip_prefix("motion_") {
+            Some("nod") | Some("shake") => assert!(me.gestures().is_empty(), "{id}"),
+            Some(motion) => assert!(me.gestures().iter().any(|g| g.name == motion && g.start + me.origin() >= 5.0), "{id}: {:?}", me.gestures()),
+            None => panic!("{id}"),
+        }
+    }
+}

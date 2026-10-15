@@ -145,9 +145,10 @@ export class ChatSession {
     return true;
   }
 
-  // the ids of the bundle's presets an app directs at the events of its screen
-  presets() {
-    return this.chat ? JSON.parse(this.chat.presetsJson('event')) : [];
+  // the ids of the bundle's presets of a group: "event" (what an app directs at the events of its screen), "motion" (the
+  // motion tab's expressions, each alone) or "idle"
+  presets(group = 'event') {
+    return this.chat ? JSON.parse(this.chat.presetsJson(group)) : [];
   }
 
   // the clock moves by `dt` seconds (clamped); the plans are made again every REPLAN_EVERY seconds. A failing re-plan is

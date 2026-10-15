@@ -319,7 +319,7 @@ def test_the_chat_api_acts_a_direction_between_the_messages(server):
     assert options["marks"]["question"] and set(options["marks"]) == set(acting_marks())
     import acting
     assert options["heads"]["tilt"] == "갸웃" and set(options["heads"]) == set(acting.DIRECT_HEADS)
-    assert options["presets"] == acting.DIRECT_PRESETS and options["groups"] == {"idle": "대기", "event": "이벤트"}
+    assert options["presets"] == acting.DIRECT_PRESETS and options["groups"] == {"idle": "대기", "event": "이벤트", "motion": "모션"}
     # (a direction of the head alone is acted too)
     nod = post([body["messages"][0], {"who": "me", "direct": {"head": ["tilt", "nod"]}}])
     assert nod["lines"][1]["direct"] == {"head": ["tilt", "nod"]} and nod["lines"][1]["t1"] > nod["lines"][1]["t0"]
@@ -421,8 +421,8 @@ def test_the_chat_room_puts_a_direction_in(server):
     # a preset fills the fields (the picker itself goes back: what is in the fields is what goes in), and what was
     # changed in them is what is put in
     import acting
-    idle = sum(p["group"] == "idle" for p in acting.DIRECT_PRESETS)
-    assert shown["groups"] == [["대기", idle], ["이벤트", len(acting.DIRECT_PRESETS) - idle]]
+    count = lambda group: sum(p["group"] == group for p in acting.DIRECT_PRESETS)  # noqa: E731
+    assert shown["groups"] == [["대기", count("idle")], ["이벤트", count("event")], ["모션", count("motion")]]
     assert shown["filled"] == {"gaze": "상대", "head": "갸웃", "each": "1.8", "order": "listed", "natural": True,
                                "repeat": False, "hold": "", "feel": "", "picked": ""}
     preset = shown["preset"]

@@ -616,7 +616,7 @@ LOOK_LABELS = {"front": "정면", "up": "위", "down": "아래", "left": "왼쪽
 
 HEAD_LABELS = {"nod": "끄덕임", "shake": "도리도리", "bow": "꾸벅", "tilt": "갸웃", "tilt_left": "갸웃(왼쪽)",
                "tilt_right": "갸웃(오른쪽)"}
-PRESET_GROUPS = {"idle": "대기", "event": "이벤트"}
+PRESET_GROUPS = {"idle": "대기", "event": "이벤트", "motion": "모션"}
 
 
 def chat_options():
