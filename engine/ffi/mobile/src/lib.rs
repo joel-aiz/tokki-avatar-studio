@@ -15,6 +15,9 @@ pub enum MobileError {
     /// Everything else: a bundle or a plan that is broken or of another version, a name the avatar lacks.
     #[error("{0}")]
     Engine(String),
+    /// The GPU is not there or failed (GpuContext, GpuSurface): the app draws on the CPU (`renderInto`) from then on.
+    #[error("{0}")]
+    Gpu(String),
 }
 
 impl From<avatar_engine::EngineError> for MobileError {
@@ -359,4 +362,116 @@ impl AvatarEngine {
 
     /// Leaves the background clear instead of filling it (the frame is then premultiplied RGBA).
     pub fn set_transparent(&self, on: bool) { self.engine().set_transparent(on) }
+}
+
+/// The GPU (Metal on iOS), shared by every avatar drawn on it. Made once; `GpuContext()` throws `Gpu` when the
+/// device has none (or this build draws on the CPU only), and the app draws with `renderInto` then.
+#[derive(uniffi::Object)]
+pub struct GpuContext {
+    #[cfg(feature = "gpu")]
+    inner: Arc<avatar_engine::gpu::Gpu>,
+}
+
+#[cfg(feature = "gpu")]
+fn gpu_error(e: avatar_engine::gpu::GpuError) -> MobileError { MobileError::Gpu(e.to_string()) }
+
+/// `f`, a panic in it caught: the GPU is marked failed (it draws nothing more) and the app hears `Gpu`.
+#[cfg(feature = "gpu")]
+fn guarded<T>(gpu: Option<&avatar_engine::gpu::Gpu>, f: impl FnOnce() -> Result<T, MobileError>) -> Result<T, MobileError> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(r) => r,
+        Err(p) => {
+            let why = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "a panic".into());
+            if let Some(g) = gpu {
+                g.fail(&why);
+            }
+            Err(MobileError::Gpu(format!("the GPU failed: {why}")))
+        }
+    }
+}
+
+#[uniffi::export]
+impl GpuContext {
+    #[uniffi::constructor]
+    pub fn new() -> Result<Arc<Self>, MobileError> {
+        #[cfg(feature = "gpu")]
+        {
+            let gpu = guarded(None, || avatar_engine::gpu::Gpu::new().map_err(gpu_error))?;
+            Ok(Arc::new(GpuContext { inner: Arc::new(gpu) }))
+        }
+        #[cfg(not(feature = "gpu"))]
+        Err(MobileError::Gpu("no GPU: this build draws on the CPU".into()))
+    }
+    /// The device's name and backend (for a log).
+    pub fn info(&self) -> String {
+        #[cfg(feature = "gpu")]
+        return self.inner.info();
+        #[cfg(not(feature = "gpu"))]
+        String::new()
+    }
+    /// Why the GPU stopped, once it has (then every surface throws `Gpu`).
+    pub fn failure(&self) -> Option<String> {
+        #[cfg(feature = "gpu")]
+        return self.inner.failure();
+        #[cfg(not(feature = "gpu"))]
+        None
+    }
+}
+
+/// An app's layer the GPU draws an avatar on: on iOS a CAMetalLayer, given by its address
+/// (`UInt64(UInt(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))`). The surface keeps the layer while it
+/// lives. Opaque, or see-through when the engine is set transparent.
+#[derive(uniffi::Object)]
+pub struct GpuSurface {
+    #[cfg(feature = "gpu")]
+    inner: avatar_engine::gpu::GpuSurface,
+    #[cfg(feature = "gpu")]
+    gpu: Arc<avatar_engine::gpu::Gpu>,
+}
+
+#[uniffi::export]
+impl GpuSurface {
+    /// A surface on the layer at `layer`, its drawable `width` x `height` pixels (the layer's `drawableSize`).
+    /// `Gpu` when the layer is not one the GPU can show on (or this platform has no layer surfaces yet: Android).
+    ///
+    /// The app answers for the address: a CAMetalLayer, alive for the call.
+    #[uniffi::constructor]
+    #[allow(unused_variables)]
+    pub fn new(context: Arc<GpuContext>, layer: u64, width: u32, height: u32) -> Result<Arc<Self>, MobileError> {
+        #[cfg(all(feature = "gpu", any(target_os = "ios", target_os = "macos")))]
+        {
+            let gpu = context.inner.clone();
+            let inner = guarded(Some(&gpu), || {
+                // SAFETY: the caller's contract above (a CAMetalLayer); from_layer refuses a null one.
+                unsafe { avatar_engine::gpu::GpuSurface::from_layer(gpu.clone(), layer as usize as *mut std::ffi::c_void, width, height) }.map_err(gpu_error)
+            })?;
+            Ok(Arc::new(GpuSurface { inner, gpu }))
+        }
+        #[cfg(not(all(feature = "gpu", any(target_os = "ios", target_os = "macos"))))]
+        Err(MobileError::Gpu("no GPU surface on this platform: draw with renderInto".into()))
+    }
+    /// The layer's drawable is now `width` x `height` pixels (after a rotation or a layout).
+    #[allow(unused_variables)]
+    pub fn resize(&self, width: u32, height: u32) -> Result<(), MobileError> {
+        #[cfg(feature = "gpu")]
+        return guarded(Some(&self.gpu), || self.inner.resize(width, height).map_err(gpu_error));
+        #[cfg(not(feature = "gpu"))]
+        Err(MobileError::Gpu("no GPU".into()))
+    }
+    /// The engine's shown pose (after `seek` or `tick`) drawn on the layer at its size and shown: true. False when
+    /// the layer could not take a frame now (hidden, busy; the next frame tries again). `Gpu` when the GPU or the
+    /// layer failed for good: the app draws this engine with `renderInto` from then on.
+    #[allow(unused_variables)]
+    pub fn draw(&self, engine: Arc<AvatarEngine>) -> Result<bool, MobileError> {
+        #[cfg(feature = "gpu")]
+        return guarded(Some(&self.gpu), || {
+            let (w, h) = self.inner.size();
+            let e = engine.engine();
+            let drawn = self.inner.draw(&e.shapes(w, h)).map_err(gpu_error)?;
+            Ok(drawn == avatar_engine::gpu::Drawn::Shown)
+        });
+        #[cfg(not(feature = "gpu"))]
+        Err(MobileError::Gpu("no GPU".into()))
+    }
 }

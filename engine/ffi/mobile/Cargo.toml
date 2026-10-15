@@ -16,5 +16,17 @@ avatar-engine = { path = "../../core" }
 thiserror = { workspace = true }
 uniffi = { version = "0.28", features = ["cli"] }
 
+[features]
+# the GPU rasteriser (build-ios.sh builds with it): GpuContext and GpuSurface draw; without it they are there but
+# say there is no GPU, and the app draws on the CPU
+gpu = ["avatar-engine/gpu"]
+
 [dev-dependencies]
 serde_json = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# a CAMetalLayer for the GPU surface's test
+objc2 = "0.6"
+objc2-quartz-core = { version = "0.3", features = ["CALayer", "CAMetalLayer", "objc2-core-foundation"] }
+objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
+

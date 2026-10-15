@@ -125,6 +125,12 @@ impl Gpu {
         Some(self.failure.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default())
     }
 
+    /// Marks the GPU failed (a panic on the way through it, caught by the caller): it draws nothing more.
+    pub fn fail(&self, why: &str) {
+        self.failed.store(true, Ordering::SeqCst);
+        self.failure.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(|| why.to_string());
+    }
+
     fn check(&self) -> Result<(), GpuError> {
         match self.failure() {
             Some(why) => Err(GpuError::Failed(why)),
@@ -249,6 +255,8 @@ pub struct GpuSurface {
 
 struct SurfaceState {
     config: wgpu::SurfaceConfiguration,
+    /// the layer's alpha modes (asked once)
+    alpha_modes: Vec<wgpu::CompositeAlphaMode>,
     drawer: Drawer,
 }
 
@@ -263,12 +271,12 @@ pub enum Drawn {
 
 impl GpuSurface {
     /// A surface on the CAMetalLayer at `layer`, its drawable `width` x `height` pixels. The layer is kept (retained)
-    /// while the surface lives.
+    /// while the surface lives. It is opaque until a frame without a background (an engine set transparent) comes.
     ///
     /// # Safety
     /// `layer` must be a CAMetalLayer, alive for the call.
     #[cfg(any(target_os = "ios", target_os = "macos"))]
-    pub unsafe fn from_layer(gpu: Arc<Gpu>, layer: *mut std::ffi::c_void, width: u32, height: u32, transparent: bool) -> Result<GpuSurface, GpuError> {
+    pub unsafe fn from_layer(gpu: Arc<Gpu>, layer: *mut std::ffi::c_void, width: u32, height: u32) -> Result<GpuSurface, GpuError> {
         gpu.check()?;
         gpu.check_size(width, height)?;
         if layer.is_null() {
@@ -276,10 +284,10 @@ impl GpuSurface {
         }
         let surface = unsafe { gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer)) }
             .map_err(|e| GpuError::Surface(e.to_string()))?;
-        GpuSurface::with(gpu, surface, width, height, transparent)
+        GpuSurface::with(gpu, surface, width, height)
     }
 
-    fn with(gpu: Arc<Gpu>, surface: wgpu::Surface<'static>, width: u32, height: u32, transparent: bool) -> Result<GpuSurface, GpuError> {
+    fn with(gpu: Arc<Gpu>, surface: wgpu::Surface<'static>, width: u32, height: u32) -> Result<GpuSurface, GpuError> {
         if !gpu.adapter.is_surface_supported(&surface) {
             return Err(GpuError::Surface("the GPU cannot show on this layer".into()));
         }
@@ -289,7 +297,7 @@ impl GpuSurface {
             .into_iter()
             .find(|f| caps.formats.contains(f))
             .ok_or_else(|| GpuError::Surface(format!("no 8-bit format among {:?}", caps.formats)))?;
-        let alpha_mode = alpha_mode(&caps.alpha_modes, transparent)?;
+        let alpha_mode = alpha_mode(&caps.alpha_modes, false)?;
         let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Fifo) { wgpu::PresentMode::Fifo } else {
             *caps.present_modes.first().ok_or_else(|| GpuError::Surface("no present mode".into()))?
         };
@@ -306,7 +314,7 @@ impl GpuSurface {
         };
         surface.configure(&gpu.device, &config);
         gpu.check()?;
-        Ok(GpuSurface { gpu, surface, state: Mutex::new(SurfaceState { config, drawer: Drawer::default() }) })
+        Ok(GpuSurface { gpu, surface, state: Mutex::new(SurfaceState { config, alpha_modes: caps.alpha_modes, drawer: Drawer::default() }) })
     }
 
     /// The layer's drawable is now `width` x `height` pixels.
@@ -322,18 +330,20 @@ impl GpuSurface {
         self.gpu.check()
     }
 
-    /// Whether the background is left clear (the layer is then not opaque). The frame's own background (or none)
-    /// is what is drawn; this only tells the layer.
-    pub fn set_transparent(&self, transparent: bool) -> Result<(), GpuError> {
-        self.gpu.check()?;
-        let caps = self.surface.get_capabilities(&self.gpu.adapter);
-        let mode = alpha_mode(&caps.alpha_modes, transparent)?;
-        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+    /// The drawable's size in pixels: what a frame for this surface is posed for.
+    pub fn size(&self) -> (u32, u32) {
+        let s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        (s.config.width, s.config.height)
+    }
+
+    /// The layer opaque, or see-through for a frame without a background (an engine set transparent).
+    fn follow(&self, s: &mut SurfaceState, transparent: bool) -> Result<(), GpuError> {
+        let mode = alpha_mode(&s.alpha_modes, transparent)?;
         if s.config.alpha_mode != mode {
             s.config.alpha_mode = mode;
             self.surface.configure(&self.gpu.device, &s.config);
         }
-        self.gpu.check()
+        Ok(())
     }
 
     /// The frame drawn on the layer and shown. A frame the layer cannot take now (hidden, busy) is skipped; an
@@ -341,6 +351,7 @@ impl GpuSurface {
     pub fn draw(&self, frame: &Frame) -> Result<Drawn, GpuError> {
         self.gpu.check()?;
         let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        self.follow(&mut s, frame.background.is_none())?;
         let (texture, suboptimal) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) => (t, false),
             // drawn this time; the layer is set up again after it
