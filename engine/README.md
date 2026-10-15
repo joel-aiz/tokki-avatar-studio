@@ -588,7 +588,8 @@ CPU 그리기(`renderInto`)를 그대로 두고, Metal이 되는 iOS 기기에�
 **CPU로 그리는 경우를 확인한 방법**:
 - Metal이 없는 기기에서는 `GpuContext()`가 던진다. 이 경로는 GPU 기능 없이 만든 엔진(`build-ios.sh`에서 `--features gpu`를 뺀 것)으로 그대로 재현된다. 이 엔진으로 예제의 `-autodemo-rules`를 돌리면 처음부터 끝까지 CPU로 그리고(49초, GPU 프레임 0), 스위치가 잠기며, 상태줄에 이유가 나온다. Swift 패키지 시험은 Metal 시험만 건너뛰고 나머지 6개가 통과한다.
 - 중간에 실패하는 경우는 `-inject-gpu-failure`로 본다. iOS 27.0과 26.5 시뮬레이터에서 확인했다.
-- iOS 16.4 시뮬레이터는 이 맥에 없다. 대신 기기용 Release 빌드의 최소 버전이 16.4(`vtool`)인지 보고, 앱이 강하게 링크하는 Apple 심볼이 모두 iOS 10 이전부터 있는 것인지 봤다(`CAMetalLayer`, `MTLCreateSystemDefaultDevice`, CoreGraphics 색 공간 상수, `dyld_info -imports`). 그 밖의 새 API는 실행 중에 버전을 확인하고 부른다.
+- 실기기는 iPhone 14 Pro(iOS 26.7.1)에서 GPU, 실패 시 CPU, GPU 없는 엔진을 모두 돌렸다(아래 표).
+- iOS 16.4는 돌려 보지 못했다. Xcode 27은 iOS 26.0보다 낮은 시뮬레이터를 받을 수 없다(`xcodebuild -downloadPlatform iOS -buildVersion 16.4`, 17.0, 17.5, 18.0, 18.5 모두 「not available for download」). iOS 16·17을 쓰는 기기도 없다. iOS 16 이상이 도는 기기는 모두 Metal이 있으므로 「Metal 없는 기기」는 실제로 없다. 그 경로(`GpuContext()`가 던짐)는 GPU 없는 엔진으로 실기기에서 돌렸다. 대신 기기용 Release 빌드의 최소 버전이 16.4(`vtool`)인지 보고, 앱이 강하게 링크하는 Apple 심볼이 모두 iOS 10 이전부터 있는 것인지 봤다(`CAMetalLayer`, `MTLCreateSystemDefaultDevice`, CoreGraphics 색 공간 상수, `dyld_info -imports`). 그 밖의 새 API는 실행 중에 버전을 확인하고 부른다.
 
 **실기기(iPhone 14 Pro, A16, 120 Hz 화면)**:
 
