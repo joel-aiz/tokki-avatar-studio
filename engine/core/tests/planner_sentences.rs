@@ -129,8 +129,10 @@ fn the_moods_the_short_acting_and_the_budget_are_the_actors() {
         let shown_at_once = case["atOnce"].as_bool().unwrap();
         let moods = with_moods(rules, &lines, None).unwrap_or_else(|e| panic!("chat {c}: {e}"));
         assert_eq!(moods.len(), lines.len());
-        // a chat both sides speak in: naming the two gives the same as finding them in the lines
-        if sides.iter().all(|side| lines.iter().any(|line| &line.who == side)) && lines.iter().all(|line| sides.contains(&line.who)) {
+        // a chat both sides speak in: naming the two gives the same as finding them in the lines (a side that is only
+        // directed says nothing, and is not found)
+        let speaking = |side: &String| lines.iter().any(|line| &line.who == side && !line.silent());
+        if sides.iter().all(speaking) && lines.iter().all(|line| sides.contains(&line.who)) {
             assert_eq!(with_moods(rules, &lines, Some(&sides)).unwrap(), moods, "chat {c}: the moods with the sides named");
             let twice = ["me".to_string(), "me".to_string(), "other".to_string(), "me".to_string()];
             assert_eq!(with_moods(rules, &lines, Some(&twice)).unwrap(), moods, "chat {c}: a side named twice hears once");
@@ -138,7 +140,9 @@ fn the_moods_the_short_acting_and_the_budget_are_the_actors() {
         } else if lines.len() > 1 && lines.iter().all(|line| sides.contains(&line.who)) {
             // one side says it all: the other, named, hears it (a mood of its own), and the speaker's is the same
             let named = with_moods(rules, &lines, Some(&sides)).unwrap();
-            assert!(named.iter().zip(&moods).all(|(a, b)| a.mood == b.mood && a.asked == b.asked), "chat {c}: the speaker's mood with the sides named");
+            // (the lines it says: a line that directs the other side is that side's, whose mood it has heard)
+            let said = named.iter().zip(&moods).zip(&lines).filter(|(_, line)| !line.silent());
+            assert!(said.into_iter().all(|((a, b), _)| a.mood == b.mood && a.asked == b.asked), "chat {c}: the speaker's mood with the sides named");
             assert_eq!((moods.last().map(|m| m.moods.len()), named.last().map(|m| m.moods.len())), (Some(1), Some(2)), "chat {c}: who has a mood");
             alone += 1;
         }

@@ -42,10 +42,15 @@ fn the_plans_of_some_chats_are_written_for_the_web_build_to_match() {
         let at_once = file["chat"]["at_once"].as_bool().unwrap_or(false);
         let lines: Vec<LineIn> = serde_json::from_value(file["chat"]["lines"].clone()).unwrap();
         let mut chat = Chat::with(&bundle, rate, at_once, SEED).unwrap();
-        for line in &lines {
+        // (a direction is directed; a wait is a script's: a live chat waits between its messages by itself)
+        for line in lines.iter().filter(|line| line.wait.is_none()) {
             let who = if line.who == "me" { Who::Me } else { Who::Other };
             let labels = Labels { emotion: line.emotion.clone(), intensity: line.intensity, beats: line.beats.clone(), hidden: line.hidden.clone(), reaction: line.reaction.clone() };
-            chat.say(who, &line.text, None, (labels != Labels::default()).then_some(labels)).unwrap_or_else(|e| panic!("{id}: {e}"));
+            match &line.direct {
+                Some(direct) => chat.direct(who, &direct.to_string(), None),
+                None => chat.say(who, &line.text, None, (labels != Labels::default()).then_some(labels)),
+            }
+            .unwrap_or_else(|e| panic!("{id}: {e}"));
         }
         let (me, other) = chat.plans(NOW).unwrap_or_else(|e| panic!("{id}: {e}"));
         for (who, plan) in [("me", me), ("other", other)] {

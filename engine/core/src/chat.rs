@@ -17,8 +17,9 @@
 //!
 //! How an app uses it: `say` each message as it comes (with the app's clock then), ask for `plans(now)` after each
 //! and, while nothing comes, again within ASK_WITHIN s; play each plan at `now - plan.origin()`.
-use crate::actor::{self, finishing, ChatIn, Live, Opening, Script, Stage};
+use crate::actor::{self, finishing, ChatIn, Live, Opening, Script, Stage, Trailing};
 use crate::feeling::{BeatIn, EmotionIn, HiddenIn, LineIn, ReactionIn};
+use crate::text;
 use crate::mood::{with_moods_after, Mooded};
 use crate::performance::Performance;
 use crate::pynum::py_max;
@@ -59,6 +60,10 @@ pub const FOLD_IDLE: f64 = 2.0;
 /// or on the frames before one).
 pub const FOLD_EYES: f64 = 0.01;
 pub const FOLD_CLEAR: f64 = 0.1;
+/// s a fold carries a wait over (what the avatars do while they wait goes on as it was): from the wait's next idle
+/// pick to the fold. A chat that waited longer than any plan lasts (nobody asked for its plans) waits anew from the
+/// fold: its picks are not drawn all the way.
+pub const CARRY_WITHIN: f64 = FOLD_FORCED_AFTER + HORIZON;
 /// s since its origin after which a chat is folded even while it is acting (the line being said is cut off, the
 /// lines after it go on in the new window): a chat that never rests would outgrow what a plan holds. Lines said
 /// through lay about 100 keys a second: 1,200 s of them stay under performance::MAX_KEYS (and far under
@@ -89,11 +94,38 @@ pub fn start_margin(rules: &Rules) -> f64 {
 
 /// The live rules' times, from the actor's own.
 pub fn live(rules: &Rules) -> Live {
-    Live { margin: start_margin(rules), gap: rules.ease_in + GAP_REST }
+    Live { margin: start_margin(rules), gap: rules.ease_in + GAP_REST, direct_margin: rules.direct_shift + MARGIN_SLACK }
 }
 
 fn input(message: impl Into<String>) -> EngineError {
     EngineError::Input(message.into())
+}
+
+/// Messages of one side that waited their turn, acted as one line: their texts one after another (a line break
+/// between: each ends a sentence), from the first's arrival. What a model judged goes with them sentence by sentence
+/// when every one of them was judged so; when some were and some were not, the word rules judge the whole (a judgement
+/// of one cannot stand in for another's). The listener takes it as the last one asks (its reaction).
+fn joined_line(rules: &Rules, members: &[&LineIn]) -> LineIn {
+    let first = members[0];
+    let text = members.iter().map(|line| line.text.as_str()).collect::<Vec<_>>().join("\n");
+    let reaction = members.iter().rev().find_map(|line| line.reaction.clone());
+    let mut line = LineIn { who: first.who.clone(), text, at: first.at, reaction, ..LineIn::default() };
+    let whole = |l: &LineIn| l.emotion.is_some() || l.intensity.is_some();
+    if members.iter().all(|l| l.beats.is_some() && !whole(l)) {
+        let (mut beats, mut before) = (Vec::new(), 0i64);
+        for member in members {
+            let Ok(sentences) = crate::feeling::parse_line(rules, &member.text, None, None, None, None) else { return line };
+            let n = sentences.len();
+            let own = member.beats.clone().unwrap_or_default();
+            beats.extend((0..n).map(|k| own.get(k).cloned().flatten()));
+            if let Some(hidden) = &member.hidden {
+                line.hidden = Some(HiddenIn { emotion: hidden.emotion.clone(), n: hidden.n + before });
+            }
+            before += n as i64;
+        }
+        line.beats = Some(beats);
+    }
+    line
 }
 /// Who says a line: this app's user or the other one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +179,9 @@ struct Side {
     /// (start s on the app's clock, name)
     gestures: Vec<(f64, String)>,
     marks: Vec<(f64, String)>,
+    /// what it was doing at the fold, its times on the app's clock: waiting since then (its idle presets go on as
+    /// they were), a direction held
+    trailing: Option<Trailing>,
 }
 
 /// A chat as it stands: its settings, the lines of its window (those since its last fold), and what was carried over
@@ -167,6 +202,9 @@ pub struct Chat {
     sides: [Side; 2],
     /// the seed of this window's eyes in a live chat: "me" has it, "other" OTHER_SEED more
     seed: u64,
+    /// the seed the chat was made with: what the avatars do while they wait is drawn from it and the line they wait
+    /// after (a fold leaves it as it is)
+    idle_seed: u64,
     /// the seed of a chat that began as a script does (its first message without a time): the first text's, for both
     /// avatars, as in Python
     scripted: Option<u64>,
@@ -177,6 +215,11 @@ pub struct Chat {
     /// the app's clock where the lines planned so far end, and from when both avatars are at rest again
     ended: f64,
     quiet: f64,
+    /// which avatar (me, other) holds a direction till it is released
+    holding: [bool; 2],
+    /// for each of the window's lines: it is acted as a part of the one before (a message that waited its turn behind
+    /// one of its side that had not begun)
+    joined: Vec<bool>,
 }
 
 /// Both avatars' stages of some lines, and where the moods stand after them.
@@ -206,7 +249,7 @@ impl Chat {
         let quiet = Chat::quiet_of(&shared.rules, 0.0);
         Chat {
             shared, rate, at_once, origin: 0.0, lines: Vec::new(), first: 0, mooded: Mooded::default(), sides: [Side::default(), Side::default()],
-            seed, scripted: None, said: Vec::new(), last_at: None, ended: 0.0, quiet,
+            seed, idle_seed: seed, scripted: None, said: Vec::new(), last_at: None, ended: 0.0, quiet, holding: [false; 2], joined: Vec::new(),
         }
     }
 
@@ -245,6 +288,8 @@ impl Chat {
         Ok(Opening {
             from: Some((actor::opening_time(rules), first)),
             seed: Some(self.scripted.unwrap_or(own)),
+            idle_seed: Some(self.idle_seed),
+            trailing: side.trailing.as_ref().map(|trailing| trailing.shifted(-self.origin)),
             live: Some(live(rules)),
             heard: side.heard.clone(),
             past_gestures: past(&side.gestures),
@@ -252,9 +297,30 @@ impl Chat {
         })
     }
 
+    /// The lines as they are acted: a message joined to the ones before it (`joined`) is a part of the first of them,
+    /// and stands in its own place as a line that lays nothing. `lines` are the first of the window's.
+    fn acted(&self, lines: &[LineIn]) -> Vec<LineIn> {
+        let rules = &self.shared.rules;
+        let mut out: Vec<LineIn> = lines.to_vec();
+        let mut k = 0;
+        while k < lines.len() {
+            let end = (k + 1..lines.len()).find(|&j| !self.joined.get(j).copied().unwrap_or(false)).unwrap_or(lines.len());
+            if end > k + 1 {
+                let members: Vec<&LineIn> = lines[k..end].iter().collect();
+                out[k] = joined_line(rules, &members);
+                for j in k + 1..end {
+                    out[j] = LineIn { who: lines[j].who.clone(), joined: true, ..LineIn::default() };
+                }
+            }
+            k = end;
+        }
+        out
+    }
+
     /// Both sides' lines laid (no rest after them yet), given to `then`.
     fn laid<R>(&self, lines: &[LineIn], then: impl FnOnce(Laid) -> Result<R, EngineError>) -> Result<R, EngineError> {
         let rules = &self.shared.rules;
+        let lines = &self.acted(lines);
         let both = [Who::Me.name().to_string(), Who::Other.name().to_string()];
         let (before, mooded) = with_moods_after(rules, lines, Some(&both), &self.mooded)?;
         let (mine, others) = (self.script(Who::Me, lines)?, self.script(Who::Other, lines)?);
@@ -272,6 +338,9 @@ impl Chat {
         self.laid(&self.lines, |mut laid| {
             let own = py_max(finishing::rest(&mut laid.me)?, finishing::rest(&mut laid.other)?);
             let duration = end.map_or(own, |end| py_max(own, end - self.origin));
+            // (what each goes on doing after its last line: waiting, a direction held)
+            actor::close_trailing(&mut laid.me, duration, false)?;
+            actor::close_trailing(&mut laid.other, duration, false)?;
             Ok((Arc::new(finishing::finish(laid.me, duration, self.origin)?), Arc::new(finishing::finish(laid.other, duration, self.origin)?)))
         })
     }
@@ -316,7 +385,8 @@ impl Chat {
         if !(at - self.origin > FOLD_AFTER && at >= self.quiet + FOLD_IDLE) {
             return Ok(false);
         }
-        // (not while an eye is shut or about to: the plans after the fold open on the rest face)
+        // (not while an eye is shut or about to: the plans after the fold open on the rest face. What the avatars do
+        // while they wait goes on over the fold: `fold` carries it)
         let (me, other) = self.plans_to(Some(at + UNSETTLED))?;
         let open = |plan: &Arc<Performance>| (0..=4).all(|k| plan.value("blink", "blink", at - self.origin + FOLD_CLEAR * f64::from(k) / 4.0) < FOLD_EYES);
         Ok(open(&me) && open(&other))
@@ -338,12 +408,22 @@ impl Chat {
                 let recent = |clips: Vec<(f64, String)>| clips.into_iter().filter(|(at, _)| *at <= origin && origin - at <= keep).collect::<Vec<_>>();
                 let gestures = old.gestures.iter().cloned().chain(stage.gestures.iter().map(|g| (g.start + was, g.name.clone()))).collect();
                 let marks = old.marks.iter().cloned().chain(stage.marks.iter().map(|(at, name)| (at + was, name.clone()))).collect();
-                Side { heard: stage.heard.clone(), gestures: recent(gestures), marks: recent(marks) }
+                // (what it was doing by then goes on; what it would do after a line cut off here does not)
+                let trailing = match stage.trailing.as_ref().filter(|trailing| trailing.since() + was <= origin) {
+                    Some(trailing) => trailing.settled(rules, origin - was, stage.toward, CARRY_WITHIN)?.map(|trailing| trailing.shifted(was)),
+                    None => None,
+                };
+                Ok::<Side, EngineError>(Side { heard: stage.heard.clone(), gestures: recent(gestures), marks: recent(marks), trailing })
             };
-            Ok((laid.mooded, [side(&laid.me, &self.sides[0]), side(&laid.other, &self.sides[1])]))
+            Ok((laid.mooded, [side(&laid.me, &self.sides[0])?, side(&laid.other, &self.sides[1])?]))
         })?;
         let first = u64::try_from(begun).ok().and_then(|n| self.first.checked_add(n)).ok_or_else(|| input("too many lines to number"))?;
         self.lines.drain(..begun.min(self.lines.len()));
+        self.joined.drain(..begun.min(self.joined.len()));
+        // (messages acted as one begin together: none is left joined to one put away)
+        if let Some(first) = self.joined.first_mut() {
+            *first = false;
+        }
         self.first = first;
         self.mooded = mooded;
         self.sides = sides;
@@ -379,6 +459,7 @@ impl Chat {
         // (the fold kept the messages still to come as the new window's first: they are put away too)
         let first = u64::try_from(cut.lines.len()).ok().and_then(|n| cut.first.checked_add(n)).ok_or_else(|| input("too many lines to number"))?;
         cut.lines.clear();
+        cut.joined.clear();
         cut.first = first;
         cut.time()?;
         *self = cut;
@@ -412,14 +493,70 @@ impl Chat {
             self.check_clock("a message's arrival", at)?;
         }
         let at = at.map(|at| py_max(at, self.origin));
-        if at.zip(self.last_at).is_some_and(|(at, last)| at < last) {
-            return Err(input("a message arrived before the one before it"));
-        }
         let labels = labels.unwrap_or_default();
         let line = LineIn {
             who: who.name().to_string(), text: text.to_string(), emotion: labels.emotion, intensity: labels.intensity, beats: labels.beats,
-            hidden: labels.hidden, reaction: labels.reaction, at,
+            hidden: labels.hidden, reaction: labels.reaction, at, ..LineIn::default()
         };
+        self.add(line, at)
+    }
+
+    /// `who`'s avatar is directed (acting.clean_direction: `{"gaze"?, "head"?, "feel"?, "parts"?, "hold"?}` as JSON)
+    /// at `at` on the app's clock: it does it, without words, from a little after `at` (what it was doing is let go
+    /// first), and the next message is acted once it is over. A direction held "until released" (eyes and head alone)
+    /// lasts till the next message or direction of either side arrives, or till `release`. -> its number (a line of
+    /// the chat that says nothing: `lines()` has it with no text). Errors: as `say`'s, and a direction that is not one
+    /// (the message names the member).
+    pub fn direct(&mut self, who: Who, direction: &str, at: Option<f64>) -> Result<u64, EngineError> {
+        if direction.len() > crate::line::LABELS_JSON_MAX {
+            return Err(input(format!("a direction is longer than {} bytes", crate::line::LABELS_JSON_MAX)));
+        }
+        let written: serde_json::Value = serde_json::from_str(direction).map_err(|e| input(format!("the direction is not JSON (line {}, column {})", e.line(), e.column())))?;
+        self.direct_value(who, written, at)
+    }
+
+    /// `who`'s avatar is directed with one of the rules' presets (catalog/direction_presets.json, by its id: an
+    /// event's, "event_typing", or an idle one), as `direct`. Errors: an id the rules do not have; as `direct`'s.
+    pub fn direct_preset(&mut self, who: Who, id: &str, at: Option<f64>) -> Result<u64, EngineError> {
+        let preset = self.shared.rules.direct_presets.iter().find(|p| p.id == id).ok_or_else(|| input("the rules have no such preset"))?;
+        let written = preset.direct.clone();
+        self.direct_value(who, written, at)
+    }
+
+    /// The ids of the rules' presets of a group ("event": what an app directs at an event of its screen; "idle": what
+    /// an avatar does by itself while it waits), in the file's order.
+    pub fn presets(&self, group: &str) -> Vec<String> {
+        self.shared.rules.direct_presets.iter().filter(|p| p.group == group).map(|p| p.id.clone()).collect()
+    }
+
+    fn direct_value(&mut self, who: Who, written: serde_json::Value, at: Option<f64>) -> Result<u64, EngineError> {
+        if let Some(at) = at {
+            self.check_clock("a direction's arrival", at)?;
+        }
+        let at = at.map(|at| py_max(at, self.origin));
+        let line = LineIn { who: who.name().to_string(), direct: Some(written), at, ..LineIn::default() };
+        self.add(line, at)
+    }
+
+    /// `who`'s avatar lets go, at `at` on the app's clock, of the direction it holds "until released": its eyes go
+    /// back ahead and it waits. -> false, and nothing changed, if it holds none (it is not the last thing it was told,
+    /// or a line has come since). Errors: `at` not a time of the app's clock or before the arrival before it.
+    pub fn release(&mut self, who: Who, at: f64) -> Result<bool, EngineError> {
+        self.check_clock("a release", at)?;
+        let at = py_max(at, self.origin);
+        if !self.holding[who as usize] {
+            return Ok(false);
+        }
+        let line = LineIn { who: who.name().to_string(), release: true, at: Some(at), ..LineIn::default() };
+        self.add(line, Some(at))?;
+        Ok(true)
+    }
+
+    /// A line (a message, a direction, a release) is added to the chat, arriving at `at`. -> its number.
+    fn add(&mut self, line: LineIn, at: Option<f64>) -> Result<u64, EngineError> {
+        if at.zip(self.last_at).is_some_and(|(at, last)| at < last) {
+            return Err(input("a message arrived before the one before it"));
+        }
         line.check(&self.shared.rules)?;
         // (a copy of the window: bounded by LINES_MAX and the fold, whatever the chat's whole length)
         let mut next = self.clone();
@@ -443,9 +580,11 @@ impl Chat {
         if next.first == 0 && next.lines.is_empty() && at.is_none() {
             // the eyes' rhythm: seeded by the first text as in Python, when the chat begins as a script does (its first
             // message without a time). One that begins with a message arriving at a time has the chat's own (`opening`)
-            next.scripted = Some(seed_of(text));
+            next.scripted = Some(seed_of(&line.text));
         }
         let number = u64::try_from(next.lines.len()).ok().and_then(|n| next.first.checked_add(n)).ok_or_else(|| input("too many lines to number"))?;
+        let joined = next.joins(&line, at);
+        next.joined.push(joined);
         next.lines.push(line);
         next.last_at = at.or(next.last_at);
         next.time()?;
@@ -453,11 +592,24 @@ impl Chat {
         Ok(number)
     }
 
+    /// Is a message arriving at `at` acted as a part of the one before it? In a chat whose messages are shown whole,
+    /// when the one before is of the same side, says something, and has not begun at `at` (nothing of it is laid by
+    /// then: its start is more than its lead away): it waited its turn, and the two are acted as one, in short, the
+    /// feelings' budget over both. Messages that came while one was acted no longer each wait for the one before.
+    fn joins(&self, line: &LineIn, at: Option<f64>) -> bool {
+        let rules = &self.shared.rules;
+        let (Some(at), Some(last), Some(told)) = (at, self.lines.last(), self.said.last()) else { return false };
+        let message = |l: &LineIn| l.direct.is_none() && l.wait.is_none() && !l.release;
+        let says = !text::strip(&text::without_tags(&text::chars(&line.text))).is_empty();
+        self.at_once && says && message(line) && message(last) && last.who == line.who && last.at.is_some() && !told.chars.is_empty()
+            && told.start - start_margin(rules) + MARGIN_SLACK > at
+    }
+
     /// The window's lines are laid to learn their times: when each is said (its speaker's plan), where they end and
     /// when both avatars are at rest again. An error if they cannot be planned.
     fn time(&mut self) -> Result<(), EngineError> {
         let (origin, first) = (self.origin, self.first);
-        let (said, ended, quiet) = self.laid(&self.lines, |mut laid| {
+        let (said, ended, quiet, holding) = self.laid(&self.lines, |mut laid| {
             let ended = if self.lines.is_empty() { 0.0 } else { py_max(laid.me.t, laid.other.t) };
             let mut said = Vec::with_capacity(self.lines.len());
             let mut then = origin;
@@ -481,15 +633,36 @@ impl Chat {
                     }
                 });
             }
+            // (which avatar holds a direction till it is released, as it stands after the lines)
+            let holding = [&laid.me, &laid.other].map(|stage| stage.trailing.as_ref().is_some_and(Trailing::holds));
             // (the plans are made to their ends here too: lines the plans cannot hold are refused when they are said)
             let own = py_max(finishing::rest(&mut laid.me)?, finishing::rest(&mut laid.other)?);
+            actor::close_trailing(&mut laid.me, own, false)?;
+            actor::close_trailing(&mut laid.other, own, false)?;
             finishing::finish(laid.me, own, origin)?;
             finishing::finish(laid.other, own, origin)?;
-            Ok((said, ended + origin, own + origin))
+            Ok((said, ended + origin, own + origin, holding))
         })?;
         self.said = said;
+        // (messages acted as one: each is told with the times of the whole, its own text all shown as it begins)
+        let mut k = 0;
+        while k < self.said.len() {
+            let end = (k + 1..self.said.len()).find(|&j| !self.joined.get(j).copied().unwrap_or(false)).unwrap_or(self.said.len());
+            if end > k + 1 {
+                let (start, stop, says) = (self.said[k].start, self.said[k].end, !self.said[k].chars.is_empty());
+                for (told, line) in self.said[k..end].iter_mut().zip(&self.lines[k..end]) {
+                    told.text = text::strip(&text::without_tags(&text::chars(&line.text))).iter().collect();
+                    told.start = start;
+                    told.end = stop;
+                    let n = u32::try_from(told.text.chars().count()).unwrap_or(u32::MAX);
+                    told.chars = if says { vec![(n, start)] } else { Vec::new() };
+                }
+            }
+            k = end;
+        }
         self.ended = ended;
         self.quiet = quiet;
+        self.holding = holding;
         Ok(())
     }
 

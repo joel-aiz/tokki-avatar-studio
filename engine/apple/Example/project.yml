@@ -18,6 +18,9 @@ targets:
       # the sample chats' texts (engine/scripts/fixtures.sh), the file "chat_samples.json"; the plans are made on the device
       - path: ../../fixtures/out/planner/chat_samples.json
         buildPhase: resources
+      # the studio server's answers to 60 messages (committed): 「측정」 judges them here and compares
+      - path: ../../fixtures/judge_recorded.json
+        buildPhase: resources
     dependencies:
       - package: AvatarEngine
       - package: ActingModel
@@ -64,4 +67,5 @@ targets:
           fi
     info:
       path: Sources/Info.plist
-      properties: { UILaunchScreen: {} }
+      # (the measurement's report and the judgements' log are in Documents: the Files app shows them)
+      properties: { UILaunchScreen: {}, UIFileSharingEnabled: true, LSSupportsOpeningDocumentsInPlace: true }

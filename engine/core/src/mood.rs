@@ -119,7 +119,8 @@ pub fn with_moods_after(rules: &Rules, lines: &[LineIn], everyone: Option<&[Stri
     let mut asked_by: Option<&str> = start.asked_by.as_deref();
     let mut everyone_once: Vec<&str> = Vec::new();
     let named = everyone.map(|names| names.iter().map(String::as_str).collect::<Vec<_>>());
-    for who in named.unwrap_or_else(|| lines.iter().map(|line| line.who.as_str()).collect()) {
+    // (who says a line: one that is only directed says nothing, and is not counted: how it listened would change)
+    for who in named.unwrap_or_else(|| lines.iter().filter(|line| !line.silent()).map(|line| line.who.as_str()).collect()) {
         if !everyone_once.contains(&who) {
             everyone_once.push(who);
         }
@@ -131,6 +132,11 @@ pub fn with_moods_after(rules: &Rules, lines: &[LineIn], everyone: Option<&[Stri
     };
     for line in lines {
         let who = line.who.as_str();
+        if line.silent() {
+            // a direction, a wait: nothing is said, the moods and who asked stay as they are
+            out.push(Moods { mood: mood_of(&moods, who), moods: moods.clone(), asked: false });
+            continue;
+        }
         out.push(Moods { mood: mood_of(&moods, who), moods: moods.clone(), asked: asked_by.is_some_and(|asker| asker != who) });
         let sentences = parse_line(rules, &line.text, line.emotion.as_ref(), line.intensity, line.beats.as_deref(), None)?;
         asked_by = sentences.last().filter(|s| s.end.contains(&'?')).map(|_| who);

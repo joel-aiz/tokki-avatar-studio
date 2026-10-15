@@ -155,6 +155,26 @@ impl Chat {
     }
     /// Seconds the plans of an interrupted chat are blended in over.
     pub fn interrupt_blend(&self) -> f64 { self.chat().interrupt_blend() }
+    /// An avatar is directed without a message at `at` on the app's clock (nil: after the message before):
+    /// `directionJson` is `{"gaze"?, "head"?, "feel"?, "parts"?, "hold"?}`. What it was doing is let go first; one held
+    /// `"hold": "until released"` lasts till the next message or `release`. Returns its number (a line with no text).
+    /// Throws `Refused` (the chat as it was) for a direction that is not one or an `at` that is no time.
+    pub fn direct(&self, who: Who, direction_json: String, at: Option<f64>) -> Result<u64, MobileError> {
+        Ok(self.chat().direct(who.into(), &direction_json, at)?)
+    }
+    /// An avatar is directed with one of the bundle's presets by its id (`presets("event")`: "event_typing" ...), as
+    /// `direct`. Throws `Refused` for an id the bundle lacks.
+    pub fn direct_preset(&self, who: Who, id: String, at: Option<f64>) -> Result<u64, MobileError> {
+        Ok(self.chat().direct_preset(who.into(), &id, at)?)
+    }
+    /// The avatar lets go of a direction it holds till it is released, at `at` on the app's clock: its eyes come back
+    /// and it waits. False, and nothing changed, if it holds none.
+    pub fn release(&self, who: Who, at: f64) -> Result<bool, MobileError> {
+        Ok(self.chat().release(who.into(), at)?)
+    }
+    /// The ids of the bundle's presets of a group: "event" (what an app directs at an event of its screen) or "idle"
+    /// (what an avatar does by itself while it waits).
+    pub fn presets(&self, group: String) -> Vec<String> { self.chat().presets(&group) }
 }
 
 /// The most messages before a judged message that `judgeRequest` takes (the earlier ones are cut; the engine uses the

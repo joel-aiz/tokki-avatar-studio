@@ -55,8 +55,13 @@ struct ContentView: View {
                         Toggle("한꺼번에 표시", isOn: Binding(get: { stage.atOnce }, set: { stage.setAtOnce($0) }))
                             .fixedSize()
                     }
-                    Toggle("모델로 판정", isOn: $stage.useModel)
-                        .disabled(!stage.modelReady)
+                    HStack {
+                        Toggle("모델로 판정", isOn: $stage.useModel)
+                            .disabled(!stage.modelReady)
+                        Button("측정") { stage.measure() }
+                            .buttonStyle(.bordered)
+                            .disabled(!stage.modelReady || stage.measureRunning)
+                    }
                     // without the model nothing is held back (the word rules act every message)
                     Text("끄면 유해 표현을 거르지 않음").font(.caption2).foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,6 +153,7 @@ struct StatusView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(line).font(.caption)
             if let note { Text(note).font(.caption2).foregroundColor(.secondary) }
+            if let measuring = stage.measuring { Text(measuring).font(.caption2).foregroundColor(.secondary).lineLimit(3) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

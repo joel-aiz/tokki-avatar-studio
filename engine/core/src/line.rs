@@ -95,6 +95,17 @@ pub struct LineIn {
     pub reaction: Option<ReactionIn>,
     /// s the line arrived at, in a live chat
     pub at: Option<f64>,
+    /// s of no message (acting.clean_wait): every avatar waits and does its idle presets now and then
+    pub wait: Option<f64>,
+    /// a direction as written (acting.clean_direction): its avatar is told what to do, without words
+    pub direct: Option<serde_json::Value>,
+    /// a live chat's avatar lets go of a direction it holds till it is released (Chat::release)
+    #[serde(skip)]
+    pub release: bool,
+    /// a live chat's message acted as a part of the one before (Chat: messages that waited their turn, joined): the
+    /// line stands in its place and lays nothing
+    #[serde(skip)]
+    pub joined: bool,
 }
 
 /// A line's reaction as it is written (for `#[serde(deserialize_with)]`): Python takes an empty one ({}) for none
@@ -313,8 +324,18 @@ pub(crate) fn check_judgement(
 }
 
 impl LineIn {
+    /// A line that says nothing and is no one's words (a direction, a wait): with_moods passes it by.
+    pub fn silent(&self) -> bool {
+        self.direct.is_some() || self.wait.is_some() || self.release || self.joined
+    }
+
     /// The line can be acted: every name in it is one the rules know and every number is finite.
     pub fn check(&self, rules: &Rules) -> Result<(), EngineError> {
+        if let Some(wait) = self.wait {
+            crate::direction::clean_wait(rules, wait)?;
+        } else if let Some(direct) = &self.direct {
+            crate::direction::Direction::clean(rules, direct)?;
+        }
         check_judgement(rules, self.emotion.as_ref(), self.intensity, self.beats.as_deref(), self.hidden.as_ref())?;
         if let Some(reaction) = &self.reaction {
             if given(Some(&reaction.emotion)).is_none() {

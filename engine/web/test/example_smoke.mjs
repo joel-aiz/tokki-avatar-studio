@@ -104,6 +104,9 @@ const draw = (engines, t) => {
       linesJson: () => c.linesJson(),
       interrupt: (now) => c.interrupt(now),
       interruptBlend: () => c.interruptBlend(),
+      directPreset: (...a) => c.directPreset(...a),
+      release: (...a) => c.release(...a),
+      presetsJson: (g) => c.presetsJson(g),
       free: () => { spy.freed.chat++; c.free(); },
       plans: (now) => {
         const p = c.plans(now);
@@ -235,6 +238,13 @@ const draw = (engines, t) => {
   for (let i = 0; i < 20; i++) { tick(0.1); check(session.bubble() === null, 'a line is said while the avatars wait'); }
   for (const k of keys) check(notBackground(engines[k]), `after the interrupt ${k}: the frame is only the background`);
   check(session.interrupt() === false && spy.made.plans === plansBeforeCut + 1, 'an interrupt while waiting planned again');
+  // 「지시」: an event preset, held till it is released, planned once each; a release when nothing is held does nothing
+  check(session.presets().includes('event_typing'), 'no event presets');
+  const plansBeforeDirect = spy.made.plans;
+  check(session.direct(false, 'event_typing') === true && spy.made.plans === plansBeforeDirect + 1, 'the direction was not planned');
+  for (let i = 0; i < 10; i++) tick(0.1);
+  check(session.direct(false, null) === true && spy.made.plans === plansBeforeDirect + 2, 'the release was not planned');
+  check(session.direct(false, null) === false && spy.made.plans === plansBeforeDirect + 2, 'a release of nothing planned again');
   check(session.say(false, '다시 안녕!') > 0, 'the chat does not go on after an interrupt');
   let again = false;
   for (let i = 0; i < 40 && !again; i++) { tick(0.1); again = session.bubble()?.text === '다시 안녕!'; }

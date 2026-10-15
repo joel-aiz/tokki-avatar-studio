@@ -114,7 +114,12 @@ let plansChecked = 0;
 for (const entry of planned.chats) {
   const file = JSON.parse(fs.readFileSync(path.join(out, 'planner', 'chats', `${entry.id}.json`), 'utf8'));
   const chat = Chat.with(bundle, entry.rate ?? undefined, entry.atOnce, planned.seed);
-  for (const line of file.chat.lines) {
+  // (as engine/core/tests/native_plans.rs: a direction is directed, a wait left out)
+  for (const line of file.chat.lines.filter((l) => !('wait' in l))) {
+    if ('direct' in line) {
+      chat.direct(line.who === 'me', JSON.stringify(line.direct), undefined);
+      continue;
+    }
     const labels = {};
     for (const key of ['emotion', 'intensity', 'beats', 'hidden', 'reaction']) if (key in line) labels[key] = line[key];
     chat.say(line.who === 'me', line.text, undefined, Object.keys(labels).length ? JSON.stringify(labels) : undefined);

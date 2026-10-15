@@ -158,6 +158,29 @@ impl Chat {
     /// Seconds the plans of an interrupted chat are blended in over.
     #[wasm_bindgen(js_name = interruptBlend)]
     pub fn interrupt_blend(&self) -> f64 { self.inner.interrupt_blend() }
+    /// An avatar is directed without a message (`mine`: mine) at `at` on the app's clock: `directionJson` is
+    /// `{"gaze"?, "head"?, "feel"?, "parts"?, "hold"?}`; one held `"hold": "until released"` lasts till the next message
+    /// or `release`. Returns its number. Throws an Error named "Refused" (the chat as it was) for one that is not one.
+    pub fn direct(&mut self, mine: bool, direction_json: &str, at: Option<f64>) -> Result<f64, JsValue> {
+        let who = if mine { avatar_engine::chat::Who::Me } else { avatar_engine::chat::Who::Other };
+        self.inner.direct(who, direction_json, at).map(|number| number as f64).map_err(err)
+    }
+    /// An avatar is directed with one of the bundle's presets by its id ("event_typing" ...), as `direct`.
+    #[wasm_bindgen(js_name = directPreset)]
+    pub fn direct_preset(&mut self, mine: bool, id: &str, at: Option<f64>) -> Result<f64, JsValue> {
+        let who = if mine { avatar_engine::chat::Who::Me } else { avatar_engine::chat::Who::Other };
+        self.inner.direct_preset(who, id, at).map(|number| number as f64).map_err(err)
+    }
+    /// The avatar lets go of a direction it holds till it is released; false if it holds none.
+    pub fn release(&mut self, mine: bool, at: f64) -> Result<bool, JsValue> {
+        let who = if mine { avatar_engine::chat::Who::Me } else { avatar_engine::chat::Who::Other };
+        self.inner.release(who, at).map_err(err)
+    }
+    /// The ids of the bundle's presets of a group ("event" or "idle") as JSON: ["event_typing", ...].
+    #[wasm_bindgen(js_name = presetsJson)]
+    pub fn presets_json(&self, group: &str) -> String {
+        serde_json::Value::from(self.inner.presets(group)).to_string()
+    }
 }
 
 #[wasm_bindgen]

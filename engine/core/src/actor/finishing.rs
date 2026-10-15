@@ -168,11 +168,14 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
     // (a live chat's seed is any number: the three streams' seeds wrap around)
     let seed = stage.seed;
     let mut rng = PyRandom::new(seed.wrapping_add(1)); // in time order: what comes later changes nothing before it
+    let waits = std::mem::take(&mut stage.waits);
+    let waiting = |at: f64| waits.iter().any(|(a, b)| *a <= at && at < *b);
     let mut idle = Vec::new();
     let mut k = 1.2 + rng.random();
     while k < duration - 0.5 {
         idle.push(k);
-        let [lo, hi] = mood_at(&moods, k, None)?.blink_every;
+        // (waiting: more often, it stood too still)
+        let [lo, hi] = if waiting(k) { rules.idle_blink_every } else { mood_at(&moods, k, None)?.blink_every };
         let step = lo + (hi - lo) * rng.random();
         // (Python would never end on a time that does not go on: a feeling far stronger than a feeling is)
         if step.is_nan() || step <= 0.0 || idle.len() > MAX_KEYS {
@@ -230,7 +233,7 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
         }
     }
     for (at, _) in placed {
-        let slow = mood_at(&moods, at, None)?.blink_len;
+        let slow = mood_at(&moods, at, None)?.blink_len * if waiting(at) { rules.idle_blink_len } else { 1.0 };
         for (dt, v) in BLINK {
             stage.blinks.add("blink", at + dt * slow, v);
         }

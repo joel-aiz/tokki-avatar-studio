@@ -126,6 +126,30 @@ export class ChatSession {
     return true;
   }
 
+  // 「지시」: an avatar (`mine`) is directed with one of the bundle's presets ("event_typing" ...) now, or lets go of the one
+  // it holds till it is released (`id` null). False (nothing done) for a release when it holds none. Throws the engine's
+  // error and changes nothing when the chat refuses; a PlanError when the plans failed after.
+  direct(mine, id) {
+    if (!this.chat) return false;
+    const t0 = this.perfNow();
+    if (id === null) {
+      if (!this.chat.release(mine, this.now)) return false;
+    } else {
+      this.chat.directPreset(mine, id, this.now);
+    }
+    try {
+      this.#replan(t0, id === null ? 'release' : `direct ${id}`);
+    } catch (e) {
+      throw new PlanError(e);
+    }
+    return true;
+  }
+
+  // the ids of the bundle's presets an app directs at the events of its screen
+  presets() {
+    return this.chat ? JSON.parse(this.chat.presetsJson('event')) : [];
+  }
+
   // the clock moves by `dt` seconds (clamped); the plans are made again every REPLAN_EVERY seconds. A failing re-plan is
   // told to onError and logged; the avatars go on with their plans and the next try is REPLAN_EVERY seconds later.
   advance(dt) {
