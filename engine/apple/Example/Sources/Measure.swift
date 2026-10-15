@@ -112,6 +112,24 @@ private struct Recorded: Decodable {
     let cases: [Case]
 }
 
+/// The labels as JSON with each beat's sureness taken out (sorted keys, so two read the same when they are), and the
+/// sureness of each beat in order.
+private func withoutSure(_ labelsJson: String) -> (labels: String, sure: [Double]) {
+    guard let data = labelsJson.data(using: .utf8), var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        return (labelsJson, [])
+    }
+    var sure: [Double] = []
+    if let beats = object["beats"] as? [Any] {
+        object["beats"] = beats.map { beat -> Any in
+            guard var beat = beat as? [String: Any] else { return beat }
+            if let p = beat.removeValue(forKey: "sure") as? NSNumber { sure.append(p.doubleValue) }
+            return beat
+        }
+    }
+    let written = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) }
+    return (written ?? labelsJson, sure)
+}
+
 /// One recorded message judged here: how long it took and whether it came to the studio's answer.
 struct MeasuredCase: Codable {
     let id: String
@@ -120,8 +138,17 @@ struct MeasuredCase: Codable {
     let finished: Bool
     /// the answer's text is the studio's
     let sameAnswer: Bool
-    /// what the engine reads of it (the labels, held back or not) is what it reads of the studio's
+    /// what the engine reads of it (the labels, held back or not) is what it reads of the studio's, but for the sureness
+    /// of each sentence, which is a number of the tokens' probabilities (`sureDiff`, `crossed`)
     let sameLabels: Bool
+    /// the largest difference of a sentence's sureness from the studio's (nil: no sureness to compare)
+    let sureDiff: Double?
+    /// a sentence is sure enough here and not in the studio, or the other way round, for how it is acted (worn mildly
+    /// under 0.5: FACE_MIN_P; its emotion motion whole from 0.8: WHOLE_MIN_P)
+    let crossed: Bool
+    /// each sentence's sureness here and in the studio
+    let sure: [Double]
+    let studioSure: [Double]
     /// the largest difference of a token's log-probability from the studio's (nil: not the same tokens)
     let logprobDiff: Double?
     /// the studio's server took this long (s)
@@ -168,14 +195,20 @@ struct MeasureReport: Codable {
             let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
             let mine = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
             let theirs = c.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
-            let read = { (answer: String, tokens: [JudgeToken]) -> String in
-                guard let judged = try? judgeRead(bundle: bundle, text: c.text, answer: answer, tokens: tokens) else { return "error" }
-                return judged.blocked ? "blocked \(judged.category)" : (judged.labelsJson ?? "rule")
+            let read = { (answer: String, tokens: [JudgeToken]) -> (labels: String, sure: [Double]) in
+                guard let judged = try? judgeRead(bundle: bundle, text: c.text, answer: answer, tokens: tokens) else { return ("error", []) }
+                if judged.blocked { return ("blocked \(judged.category)", []) }
+                return judged.labelsJson.map(withoutSure) ?? ("rule", [])
             }
+            let (here, there) = (read(generated.text, mine), read(c.answer, theirs))
             let samePieces = mine.count == theirs.count && zip(mine, theirs).allSatisfy { $0.piece == $1.piece }
             let diff = samePieces ? zip(mine, theirs).map { abs($0.logprob - $1.logprob) }.max() ?? 0 : nil
+            let sureDiff = here.sure.count == there.sure.count && !here.sure.isEmpty ? zip(here.sure, there.sure).map { abs($0 - $1) }.max() : nil
+            let side = { (p: Double) -> Int in p < 0.5 ? 0 : p < 0.8 ? 1 : 2 }
+            let crossed = here.sure.count != there.sure.count || zip(here.sure, there.sure).contains { side($0) != side($1) }
             measured.append(MeasuredCase(id: c.id, ms: (ms * 10).rounded() / 10, tokens: mine.count, finished: generated.finished,
-                                         sameAnswer: generated.text == c.answer, sameLabels: read(generated.text, mine) == read(c.answer, theirs),
+                                         sameAnswer: generated.text == c.answer, sameLabels: here.labels == there.labels,
+                                         sureDiff: sureDiff, crossed: crossed, sure: here.sure, studioSure: there.sure,
                                          logprobDiff: diff, studioSeconds: c.seconds))
             let state = DeviceState.now()
             peak = max(peak, state.memoryMB)
@@ -190,9 +223,11 @@ struct MeasureReport: Codable {
     let median = times.isEmpty ? 0 : times[times.count / 2]
     var battery: Double?
     if let b = before.battery, let a = after.battery { battery = (b - a) * 100 }
-    var summary = String(format: "측정 %d건 · 평균 %.0f ms · 중간값 %.0f ms · 최대 %.0f ms · 답 같음 %d/%d · 라벨 같음 %d/%d · 메모리 최대 %.0f MB · 발열 %@→%@ (최악 %@)",
+    let sureDiff = measured.compactMap(\.sureDiff).max() ?? 0
+    var summary = String(format: "측정 %d건 · 평균 %.0f ms · 중간값 %.0f ms · 최대 %.0f ms · 답 같음 %d/%d · 라벨 같음 %d/%d (확신 차이 최대 %.4f, 문턱 넘음 %d) · 메모리 최대 %.0f MB · 발열 %@→%@ (최악 %@)",
                          measured.count, mean, median, times.last ?? 0, measured.filter(\.sameAnswer).count, measured.count,
-                         measured.filter(\.sameLabels).count, measured.count, peak, before.thermal, after.thermal, worst)
+                         measured.filter(\.sameLabels).count, measured.count, sureDiff, measured.filter(\.crossed).count,
+                         peak, before.thermal, after.thermal, worst)
     if let battery { summary += String(format: " · 배터리 %.0f%% 사용", battery) }
     let report = MeasureReport(startedAt: stamp.string(from: started), device: deviceModel(), system: UIDevice.current.systemVersion, gpu: gpu,
                                before: before, after: after, peakMemoryMB: peak, worstThermal: worst,
