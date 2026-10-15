@@ -1,5 +1,6 @@
 import ActingModel
 import AvatarEngine
+import QuartzCore
 import SwiftUI
 
 struct SampleLine: Decodable {
@@ -23,12 +24,15 @@ final class FrameState: ObservableObject {
     @Published var said = ""
     @Published var labels = ""  // the judgement's labels summary of the line being said (label names, never a text)
     @Published var frameMs = 0.0
+    /// the avatars are drawn on the GPU (their views are Metal layers); false: on the CPU (their views are pictures)
+    @Published var onGPU = false
 }
+
 
 /// An error's own message. Only the engine's errors are shown; the typed text is never repeated.
 func errorMessage(_ error: Error) -> String {
     switch error as? MobileError {
-    case .Refused(let message), .Engine(let message): return message
+    case .Refused(let message), .Engine(let message), .Gpu(let message): return message
     case nil:
         switch error as? JudgeFailure {
         case .unfinished: return "판정이 끝나지 않아 연기하지 않음"
@@ -98,6 +102,20 @@ final class Stage: ObservableObject {
     private var costsSince = Date()
     private var demoStarted = false
 
+    // Drawing: on the GPU when the device has one (Metal), the switch 「CPU로 그리기」 is off and the GPU has not failed;
+    // else on the CPU (`renderInto`), as before. A GPU that fails hands over to the CPU for the rest of the run.
+    private let gpu: GpuContext?
+    /// why there is no GPU (nil: there is one): the status line says it
+    @Published private(set) var gpuNote: String?
+    /// 「CPU로 그리기」
+    @Published var preferCPU = false { didSet { updateRenderer() } }
+    var gpuReady: Bool { gpu != nil && gpuFailure == nil }
+    private var gpuFailure: String?
+    /// the longest frame (ms) while a judgement runs: the model and the drawing share the GPU (logged with the judgement)
+    private var judgeFrameMax = 0.0
+    /// `-inject-gpu-failure`: the GPU "fails" 3 s into the run (to see the CPU take over)
+    private var gpuFailureToInject = ProcessInfo.processInfo.arguments.contains("-inject-gpu-failure")
+
     // The judge queue: one serial loop per chat (cancelled and replaced when a new chat opens), fed by `send`.
     var modelReady: Bool { if case .ready = modelState { return true } else { return false } }
     private var model: ActingModel?
@@ -116,6 +134,15 @@ final class Stage: ObservableObject {
 
     init() {
         do {
+            gpu = try GpuContext()
+            gpuNote = nil
+            print("gpu:", gpu!.info())
+        } catch {
+            gpu = nil
+            gpuNote = errorMessage(error)
+            print("gpu: none (\(errorMessage(error))), drawing on the CPU")
+        }
+        do {
             let bundleRoot = try Self.resource("bundle")
             var files: [String: Data] = [:]
             // paths relative to the folder, as the bundle names its files (no prefix to cut: on a device the same
@@ -132,6 +159,9 @@ final class Stage: ObservableObject {
             other = Face(engine: otherEngine)
             print("avatars loaded, missing: me", meEngine.missing(), "other", otherEngine.missing())
             try openChat(lines: [], atOnce: true)
+            // `-draw-cpu`: starts with 「CPU로 그리기」 on (for comparing; the switch can turn it off)
+            if ProcessInfo.processInfo.arguments.contains("-draw-cpu") { preferCPU = true }
+            updateRenderer()
             loadModel()
         } catch {
             loadError = "\(error)"
@@ -322,6 +352,7 @@ final class Stage: ObservableObject {
             }
             if wasPaused { print("judge resumed"); wasPaused = false }
             started = CFAbsoluteTimeGetCurrent()
+            judgeFrameMax = 0
             let attempt = Task { try await judge(model: model, bundle: bundle, text: job.text, request: job.request) }
             generation = attempt
             // only this attempt's own handle is cleared: a stale job must not clear a newer generation's
@@ -357,7 +388,8 @@ final class Stage: ObservableObject {
         let judgeMs = (CFAbsoluteTimeGetCurrent() - started) * 1000
         self.judgeMs = judgeMs
         if job.request != nil && model != nil {
-            logJudgement(ms: judgeMs, tokens: judged.tokens, outcome: judged.outcome)  // (Documents/acting-log.jsonl: no text)
+            // (Documents/acting-log.jsonl: no text)
+            logJudgement(ms: judgeMs, tokens: judged.tokens, outcome: judged.outcome, drawing: screen.onGPU ? "gpu" : "cpu", frameMaxMs: judgeFrameMax)
         }
         if judged.blocked {
             mark(job.messageId, .blocked)
@@ -464,6 +496,39 @@ final class Stage: ObservableObject {
         generation?.cancel()
     }
 
+    // MARK: drawing
+
+    /// The GPU draws when it can and the switch lets it; the views follow `screen.onGPU` (Metal layers or pictures).
+    private func updateRenderer() {
+        let wanted = gpuReady && !preferCPU
+        if !wanted {
+            me?.detach()
+            other?.detach()
+        }
+        if screen.onGPU != wanted { screen.onGPU = wanted }
+    }
+
+    /// A Metal view of `who` has its layer at `size` (pixels): the GPU draws on it.
+    func attach(_ who: Who, layer: CAMetalLayer, size: CGSize) {
+        guard let gpu, screen.onGPU, let face = who == .me ? me : other else { return }
+        do {
+            try face.attach(gpu, layer: layer, size: size)
+        } catch {
+            gpuFailed(error)
+        }
+    }
+
+    /// The Metal view of `who` (its `layer`) left the screen.
+    func detach(_ who: Who, layer: CAMetalLayer) { (who == .me ? me : other)?.detach(layer) }
+
+    /// The GPU failed (or would not take the layer): the CPU draws from the next frame on, for the rest of the run.
+    private func gpuFailed(_ error: Error) {
+        gpuFailure = errorMessage(error)
+        gpuNote = "GPU 실패, CPU로 그림: \(errorMessage(error))"
+        print("gpu failed (\(errorKind(error))), drawing on the CPU from now on")
+        updateRenderer()
+    }
+
     func frame() {
         guard let me, let other else { return }
         let now = Date()
@@ -472,16 +537,37 @@ final class Stage: ObservableObject {
         last = now
         if time - lastPlanAt >= Self.replanEvery { replan() }
         let started = CFAbsoluteTimeGetCurrent()
-        let drewOther = other.draw(at: time)
-        let drewMe = me.draw(at: time)
+        other.seek(time)
+        me.seek(time)
+        if screen.onGPU {
+            // no GPU work while the app is not in the foreground (Metal refuses it in the background): the layers keep
+            // the last frame
+            if !paused {
+                do {
+                    if gpuFailureToInject && time > 3 {
+                        gpuFailureToInject = false
+                        throw MobileError.Gpu(message: "injected (-inject-gpu-failure)")
+                    }
+                    _ = try other.drawOnGPU()
+                    _ = try me.drawOnGPU()
+                } catch {
+                    gpuFailed(error)
+                }
+            }
+        }
+        if !screen.onGPU {
+            let drewOther = other.drawOnCPU()
+            let drewMe = me.drawOnCPU()
+            if drewOther { screen.otherImage = other.picture() }
+            if drewMe { screen.meImage = me.picture() }
+        }
         let cost = (CFAbsoluteTimeGetCurrent() - started) * 1000
-        if drewOther { screen.otherImage = other.picture() }
-        if drewMe { screen.meImage = me.picture() }
+        if generation != nil { judgeFrameMax = max(judgeFrameMax, cost) }
         updateBubble()
         costs.append(cost)
         if now.timeIntervalSince(costsSince) >= 1 {
             screen.frameMs = costs.reduce(0, +) / Double(costs.count)
-            print(String(format: "frame ms %.1f (two avatars)", screen.frameMs))
+            print(String(format: "frame ms %.1f (two avatars, %@)", screen.frameMs, screen.onGPU ? "gpu" : "cpu"))
             costs.removeAll()
             costsSince = now
         }
@@ -513,6 +599,19 @@ final class Stage: ObservableObject {
     /// looking at the screen.
     func startAutodemoIfAsked() {
         let arguments = ProcessInfo.processInfo.arguments
+        // `-flip-drawing`: 「CPU로 그리기」 turned 8 times, 1.5 s apart, some only a frame or two apart (the Metal views are
+        // made again and again: every new view must get a surface of its own, and an old view leaving must not take it)
+        if arguments.contains("-flip-drawing") {
+            Task { @MainActor in
+                for k in 0..<8 {
+                    try? await Task.sleep(nanoseconds: k % 3 == 2 ? 30_000_000 : 1_500_000_000)
+                    preferCPU.toggle()
+                    print("drawing flipped to \(preferCPU ? "cpu" : "gpu")")
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                print("flip done: drawing on \(screen.onGPU ? "gpu" : "cpu"), gpu surfaces \(me?.surface != nil && other?.surface != nil ? "attached" : "missing")")
+            }
+        }
         let rules = arguments.contains("-autodemo-rules")
         guard rules || arguments.contains("-autodemo"), !demoStarted, let sample = samples.first else { return }
         demoStarted = true

@@ -133,6 +133,7 @@ func errorKind(_ error: Error) -> String {
     switch error as? MobileError {
     case .Refused: return "Refused"
     case .Engine: return "Engine"
+    case .Gpu: return "Gpu"
     case nil:
         switch error as? JudgeFailure {
         case .unfinished: return "unfinished"

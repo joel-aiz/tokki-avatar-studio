@@ -7,7 +7,10 @@ let package = Package(
     products: [.library(name: "AvatarEngine", targets: ["AvatarEngine"])],
     targets: [
         .binaryTarget(name: "avatar_ffiFFI", path: "AvatarFFI.xcframework"),
-        .target(name: "AvatarEngine", dependencies: ["avatar_ffiFFI"]),
+        // the GPU drawing (wgpu on Metal) needs these Apple frameworks
+        .target(name: "AvatarEngine", dependencies: ["avatar_ffiFFI"],
+                linkerSettings: [.linkedFramework("Metal"), .linkedFramework("QuartzCore"), .linkedFramework("CoreGraphics"),
+                                 .linkedFramework("Foundation")]),
         .testTarget(name: "AvatarEngineTests", dependencies: ["AvatarEngine"]),
     ]
 )

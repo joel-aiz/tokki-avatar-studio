@@ -1,3 +1,4 @@
+import AvatarEngine
 import SwiftUI
 
 struct ContentView: View {
@@ -25,7 +26,7 @@ struct ContentView: View {
             Text("아바타를 불러오지 못했다: \(error)").padding()
         } else {
             VStack(spacing: 8) {
-                AvatarsView(screen: stage.screen) { stage.frame() }
+                AvatarsView(stage: stage, screen: stage.screen)
                     .contentShape(Rectangle())
                     .onTapGesture { typing = false }
                 BubbleView(screen: stage.screen)
@@ -62,6 +63,8 @@ struct ContentView: View {
                             .buttonStyle(.bordered)
                             .disabled(!stage.modelReady || stage.measureRunning)
                     }
+                    Toggle("CPU로 그리기", isOn: $stage.preferCPU)
+                        .disabled(!stage.gpuReady)
                     // without the model nothing is held back (the word rules act every message)
                     Text("끄면 유해 표현을 거르지 않음").font(.caption2).foregroundColor(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,25 +84,34 @@ struct ContentView: View {
     }
 }
 
-/// The two avatars (other left, me right); the clock ticks with every frame of the display.
+/// The two avatars (other left, me right); the clock ticks with every frame of the display. On the GPU each is a
+/// Metal layer the engine draws on; on the CPU a picture of the engine's frame.
 struct AvatarsView: View {
+    let stage: Stage
     @ObservedObject var screen: FrameState
-    let frame: () -> Void
 
     var body: some View {
         TimelineView(.animation) { context in
             HStack(spacing: 0) {
-                avatarView(screen.otherImage)
-                avatarView(screen.meImage)
+                avatarView(.other, screen.otherImage)
+                avatarView(.me, screen.meImage)
             }
-            .onChange(of: context.date) { _ in frame() }
+            .onChange(of: context.date) { _ in stage.frame() }
         }
         .aspectRatio(CGFloat(545 * 2) / 763, contentMode: .fit)
     }
 
-    @ViewBuilder func avatarView(_ image: CGImage?) -> some View {
+    @ViewBuilder func avatarView(_ who: Who, _ image: CGImage?) -> some View {
         Group {
-            if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() } else { Color.white }
+            if screen.onGPU {
+                MetalAvatarView(onSize: { layer, size in stage.attach(who, layer: layer, size: size) },
+                                onGone: { layer in stage.detach(who, layer: layer) })
+                    .aspectRatio(CGFloat(545) / 763, contentMode: .fit)
+            } else if let image {
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+            } else {
+                Color.white
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -159,7 +171,7 @@ struct StatusView: View {
     }
 
     private var line: String {
-        let plan = String(format: "계획 %.1f ms · 그리기 %.1f ms (두 명)", stage.planMs ?? 0, screen.frameMs)
+        let plan = String(format: "계획 %.1f ms · %@ 그리기 %.1f ms (두 명)", stage.planMs ?? 0, screen.onGPU ? "GPU" : "CPU", screen.frameMs)
         if case .loading = stage.modelState { return "모델 읽는 중 · " + plan }
         if stage.modelReady && stage.useModel {
             return String(format: "모델 · 판정 %.0f ms · ", stage.judgeMs ?? 0) + plan
@@ -168,10 +180,14 @@ struct StatusView: View {
     }
 
     private var note: String? {
-        switch stage.modelState {
-        case .none: return "모델 없음 (유해 표현을 거르지 않음)"
-        case .failed(let kind): return "모델을 읽지 못함 (\(kind)): 유해 표현을 거르지 않음"
-        default: return nil
-        }
+        let model: String? = {
+            switch stage.modelState {
+            case .none: return "모델 없음 (유해 표현을 거르지 않음)"
+            case .failed(let kind): return "모델을 읽지 못함 (\(kind)): 유해 표현을 거르지 않음"
+            default: return nil
+            }
+        }()
+        let notes = [model, stage.gpuNote].compactMap { $0 }
+        return notes.isEmpty ? nil : notes.joined(separator: " · ")
     }
 }

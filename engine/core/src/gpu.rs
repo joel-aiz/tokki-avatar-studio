@@ -108,7 +108,11 @@ impl Gpu {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("avatar"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("avatar"), bind_group_layouts: &[], immediate_size: 0 });
-        Ok(Gpu { instance, adapter, device, queue, shader, layout, pipelines: Mutex::new(Vec::new()), failure, failed })
+        let gpu = Gpu { instance, adapter, device, queue, shader, layout, pipelines: Mutex::new(Vec::new()), failure, failed };
+        // the layers' format made ready now (its shaders compiled): else the first frame waits for it (about 0.2 s)
+        gpu.pipeline(wgpu::TextureFormat::Bgra8Unorm);
+        gpu.check()?;
+        Ok(gpu)
     }
 
     /// The device's name and backend (for an app's log).

@@ -67,10 +67,14 @@ private let stamp: ISO8601DateFormatter = {
     return format
 }()
 
-/// One line a judgement of the chat (Documents/acting-log.jsonl): when, how long, the tokens, what it came to, the device.
-@MainActor func logJudgement(ms: Double, tokens: Int, outcome: String) {
+/// One line a judgement of the chat (Documents/acting-log.jsonl): when, how long, the tokens, what it came to, the
+/// drawing, the device.
+/// `drawing`: "gpu" or "cpu"; `frameMaxMs`: the longest frame (both avatars) while it was judged (the model and a GPU
+/// drawing share the GPU).
+@MainActor func logJudgement(ms: Double, tokens: Int, outcome: String, drawing: String, frameMaxMs: Double) {
     let state = DeviceState.now()
     let line: [String: Any] = ["at": stamp.string(from: Date()), "ms": (ms * 10).rounded() / 10, "tokens": tokens, "outcome": outcome,
+                               "drawing": drawing, "frameMaxMs": (frameMaxMs * 10).rounded() / 10,
                                "memoryMB": state.memoryMB.rounded(), "thermal": state.thermal, "battery": state.battery as Any]
     guard let data = try? JSONSerialization.data(withJSONObject: line), var text = String(data: data, encoding: .utf8) else { return }
     text += "\n"
