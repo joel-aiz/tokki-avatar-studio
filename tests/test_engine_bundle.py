@@ -141,7 +141,7 @@ def test_every_constant_the_face_rules_read_is_in_the_face_data():
                "CHANNELS": "channels", "CHEEK_RAISE": "cheekRaise", "EXPR": "expressions", "EXPR_BROWS": "exprBrows",
                "EXPR_BROW_SHOW": "exprBrowShow", "EXPR_RIDGE": "exprRidge", "EYES_WIDE": "eyesWide", "GAZE": "gaze",
                "HEAD_NOD": "headNod", "HEAD_PITCH": "headPitch", "HEAD_TILT": "headTilt", "HEAD_TURN": "headTurn",
-               "LID_FLOOR": "lidFloor", "LID_REST": "lidRest", "LID_SHAPES": "lidShapes", "LID_TARGETS": "lidTargets",
+               "LID_FLOOR": "lidFloor", "LID_REST": "lidRest", "EYE_TOP": "eyeTop", "LID_THIN": "lidThin", "LID_SHAPES": "lidShapes", "LID_TARGETS": "lidTargets",
                "MOUTH_INNER": "mouthInner", "MOUTH_MAX": "mouthMax", "MOUTH_OPENING": "mouthOpening",
                "MOUTH_TARGETS": "mouthTargets", "OPEN_SHAPES": "openShapes", "REGIONS": "regions",
                "SHUT_SHAPES": "shutShapes", "SPOKEN": "spoken", "TEETH_HIDE": "teethHide"}

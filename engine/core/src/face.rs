@@ -3,6 +3,7 @@
 //! motions.ears_pitch, step by step; the Python is the reference (tests/face.rs compares both on ~400 poses).
 //! Scales are factors here (Python: %), computed in f64 and put into `Controls` as f32.
 use crate::bundle::FaceData;
+use crate::pynum::py_max;
 use crate::{Controls, EngineError};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -424,6 +425,35 @@ fn limit_lids(face: &FaceData, lids: &mut BTreeMap<String, f64>) {
     if face.lid_rest + down > face.lid_floor {
         let k = (face.lid_floor - face.lid_rest) / down;
         for (t, _) in depth {
+            *lids.get_mut(&t).unwrap() *= k;
+        }
+    }
+    // a held lid that comes only a hair over the eye comes a little further (lidThin): how far the lids come over the
+    // eye at the deeper corner, of either eye (one narrowed: its own lid), a blink under way with them, the held
+    // shapes all brought down by one share, never past what the shapes add up to (1)
+    let shaped: Vec<(String, [f64; 2])> = lids.keys().filter(|t| *t != "open").filter_map(|t| edge(t).map(|e| (t.clone(), e))).collect();
+    let corner = |side: &str| {
+        let (mut outer, mut inner) = (face.lid_rest, face.lid_rest);
+        for (t, e) in &shaped {
+            if sided(t) && !t.ends_with(side) {
+                continue;
+            }
+            outer += lids[t] * (e[0] - face.lid_rest);
+            inner += lids[t] * (e[1] - face.lid_rest);
+        }
+        py_max(outer, inner)
+    };
+    let cover = py_max(corner("_L"), corner("_R")) - face.eye_top;
+    let held: Vec<&String> = shaped.iter().map(|(t, _)| t).filter(|t| !blink(t)).collect();
+    if 0.0 < cover && cover < face.lid_thin && !held.is_empty() {
+        let mut k = (face.eye_top - face.lid_rest + face.lid_thin * (cover / face.lid_thin).sqrt()) / (face.eye_top - face.lid_rest + cover);
+        let some: f64 = held.iter().map(|t| lids[*t]).sum();
+        let rest = lids.iter().filter(|(t, _)| *t != "open").map(|(_, w)| w).sum::<f64>() - some;
+        if some > 0.0 && rest + k * some > 1.0 {
+            k = py_max(1.0, (1.0 - rest) / some);
+        }
+        let held: Vec<String> = held.into_iter().cloned().collect();
+        for t in held {
             *lids.get_mut(&t).unwrap() *= k;
         }
     }
