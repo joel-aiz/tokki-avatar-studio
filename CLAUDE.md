@@ -1,4 +1,4 @@
-# avatar_rigging
+# avatar-studio
 
 ## 공통
 
