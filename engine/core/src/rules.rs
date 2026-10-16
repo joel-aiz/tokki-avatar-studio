@@ -7,7 +7,7 @@
 use crate::bundle::{ActingData, FaceData, Ordered};
 use serde::de::Error as _;
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// A JSON object whose keys are one character each (PAUSE, SHIELD, the vowels' mouths), in file order.
 #[derive(Debug, Clone, Default)]
@@ -514,6 +514,7 @@ pub struct Rules {
     #[serde(rename = "FEELS")] pub feels: Vec<String>,
     // ---- directions and waiting (a line {"direct"} or {"wait"}: acting.clean_direction, direction_span, idle_picks)
     /// a place to look by its name (gaze x, y)
+    #[serde(rename = "FACE_MIN_P_FOR")] pub face_min_p_for: BTreeMap<String, f64>,
     #[serde(rename = "DIRECT_LOOKS")] pub direct_looks: Ordered<[f64; 2]>,
     /// a place to look: the other avatar
     #[serde(rename = "DIRECT_OTHER")] pub direct_other: String,
@@ -979,8 +980,8 @@ impl Rules {
                 return Err(format!("rules.V2_LEVELS has no level {level}"));
             }
         }
-        if !self.plain_level.is_finite() || !self.face_min_p.is_finite() {
-            return Err("rules.PLAIN_LEVEL and rules.FACE_MIN_P must be numbers".into());
+        if !self.plain_level.is_finite() || !self.face_min_p.is_finite() || !self.face_min_p_for.values().all(|p| p.is_finite()) {
+            return Err("rules.PLAIN_LEVEL, rules.FACE_MIN_P and rules.FACE_MIN_P_FOR must be numbers".into());
         }
         Ok(())
     }

@@ -175,6 +175,15 @@ def test_v4_says_a_feeling_held_in_and_the_new_faces_and_acts():
     assert cc.v4_probs(tokens) == [pytest.approx(math.exp(-0.4))]
 
 
+def test_a_face_that_colors_the_whole_face_is_worn_as_said_only_when_the_model_is_surer():
+    """From FACE_MIN_P a face is worn as the model says it; angry and fear (the whole face flushed or shaded when wrong)
+    from FACE_MIN_P_FOR."""
+    beat = lambda face, fp: {"n": 1, "feel": face, "lv": 2, "cue": "none", "face": face, "act": "none", "fp": fp}  # noqa: E731
+    level = lambda face, fp: cc.to_line_v2({"who": "me", "text": "그래."}, {"beats": [beat(face, fp)]})["beats"][0]["intensity"]  # noqa: E731
+    assert level("joy", 0.65) == cc.V2_LEVELS[2] and level("joy", 0.55) == cc.PLAIN_LEVEL
+    assert level("angry", 0.65) == level("fear", 0.65) == cc.PLAIN_LEVEL and level("angry", 0.75) == cc.V2_LEVELS[2]
+
+
 def test_an_unsure_face_with_an_emoji_takes_the_emojis():
     label = {"beats": [{"n": 1, "feel": "joy", "lv": 2, "cue": "none", "face": "joy", "act": "none", "fp": 0.3}]}
     line = cc.to_line_v2({"who": "me", "text": "괜찮아 😢"}, label)

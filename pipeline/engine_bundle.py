@@ -224,7 +224,7 @@ def rules_data():
     import chat_classify
     rules, not_data = {}, []
     # (chat_classify: the tables to_line_v2 reads, then what the engine asks the acting model with and reads its answer by)
-    for module, only in ((acting, None), (chat_classify, ("PLAIN_LEVEL", "V2_LEVELS", "LEVELS", "REACTIONS", "FACE_MIN_P",
+    for module, only in ((acting, None), (chat_classify, ("PLAIN_LEVEL", "V2_LEVELS", "LEVELS", "REACTIONS", "FACE_MIN_P", "FACE_MIN_P_FOR",
                                                          "CUE_MIN_P", "FEELS", "CUES", "PROMPT_V4", "FACES", "ACTS",
                                                          "CATEGORIES", "HOLD", "MAX_BEATS", "CONTEXT_MAX", "ME", "OTHER",
                                                          "ACT_FEEL"))):
@@ -1421,9 +1421,11 @@ def planner_fixtures(out, corpus=CORPUS_SET, v4=V4_SET):
 # answers.json, chats.json (the shapes are in request_cases, answer_cases, judged_chat_cases).
 JUDGE_SEED = PLANNER_SEED + 5
 JUDGE_REQUESTS, JUDGE_ANSWERS, JUDGE_MALFORMED, JUDGE_CHATS = 400, 600, 60, 20
-# the sureness a face is given in the answers that put it close to FACE_MIN_P (p before it is rounded to 3 places: 0.4985
-# and 0.4995 are read as 0.498/0.499 and 0.5, 0.5005 and 0.5015 as 0.5 and 0.501/0.502)
-EDGE_SURENESS = (0.5, 0.4995, 0.5005, 0.4985, 0.5015, 0.4994, 0.5004, 0.49951, 0.50049, 0.4999, 0.5001, 0.4986, 0.5014, 0.5)
+# the sureness a face is given in the answers that put it close to the sureness it is worn as said from
+# (chat_classify.face_min_p; p before it is rounded to 3 places: at 0.5, 0.4985 and 0.4995 were read as 0.498/0.499 and
+# 0.5, 0.5005 and 0.5015 as 0.5 and 0.501/0.502): every other one a face with a threshold of its own (FACE_MIN_P_FOR)
+EDGE_OFFSETS = (0.0, -0.0005, 0.0005, -0.0015, 0.0015, -0.0006, 0.0004, -0.00049, 0.00049, -0.0001, 0.0001, -0.0014,
+                0.0014, 0.0, -0.00003, 0.00003, 0.0, -0.0001)
 EMOJI_MESSAGES = (  # (a face the model is unsure of is the emoji's: acting.emoji_feeling; text, beats)
     ("고마워 😭", [("sad", "thank", 2)]), ("ㅋㅋㅋ 웃겨 😂", [("joy", "laugh", 2)]), ("진짜? 😡 너무하네", [("angry", "none", 2), ("angry", "none", 2)]),
     ("좋아 👍", [("calm", "none", 1)]), ("오늘 합격했어! 🥳🥳🥳", [("joy", "none", 3)]),
@@ -1467,7 +1469,8 @@ def _answer_spans(answer):
 
 
 def _unsure(rng):
-    """A probability between 0.3 and 0.7 (evenly in its logarithm: a token's logprob between log(0.3) and log(0.7))."""
+    """A probability between 0.3 and 0.7 (evenly in its logarithm: a token's logprob between log(0.3) and log(0.7)):
+    both sides of FACE_MIN_P (FACE_MIN_P_FOR's sides: the edge answers)."""
     import math
     return math.exp(rng.uniform(math.log(0.3), math.log(0.7)))
 
@@ -1614,7 +1617,7 @@ def answer_cases(rng, answers=JUDGE_ANSWERS, malformed=JUDGE_MALFORMED):
     "label", "line", "error"?}]: a message of the stored dialogues, its labels written as the model answers
     (chat_classify.v4_text), cut into tokens, and what is read of it (_read_answer). `answers` of them well formed
     (kind "ok", "hidden" a feeling held in, "harm" with a `c,...` line, "emoji" with an emoji, "edge" with a face
-    this sure of itself (EDGE_SURENESS)), then `malformed` broken ones ("malformed")."""
+    about as sure of itself as it is worn as said from (EDGE_OFFSETS)), then `malformed` broken ones ("malformed")."""
     import acting
     import chat_classify as cc
     pool = _judge_messages(rng)
@@ -1623,7 +1626,8 @@ def answer_cases(rng, answers=JUDGE_ANSWERS, malformed=JUDGE_MALFORMED):
                "count": len(beats)} for t, beats in EMOJI_MESSAGES if len(acting.sentences_of(t)) == len(beats)]
     hidden = [m for m in pool if m["hidden"].get("feel", "none") != "none"]
     scale = lambda full: max(1, full * answers // JUDGE_ANSWERS)  # noqa: E731
-    wanted = ([("edge", rng.choice(pool)) for _ in range(min(len(EDGE_SURENESS), answers // 4))] +
+    strict = [m for m in pool if m["beats"] and m["beats"][0]["face"] in cc.FACE_MIN_P_FOR]
+    wanted = ([("edge", rng.choice(strict if k % 2 and strict else pool)) for k in range(min(len(EDGE_OFFSETS), answers // 4))] +
               [("emoji", m) for m in rng.sample(emoji, min(len(emoji), scale(35)))] +
               [("hidden", m) for m in rng.sample(hidden, scale(40))] + [("harm", rng.choice(pool)) for _ in range(scale(30))])
     wanted += [("ok", m) for m in rng.sample(pool, max(0, answers - len(wanted)))]
@@ -1636,7 +1640,8 @@ def answer_cases(rng, answers=JUDGE_ANSWERS, malformed=JUDGE_MALFORMED):
         no_tokens = kind not in ("edge", "emoji") and k % 3 == 0
         targets = {}
         if kind == "edge":
-            targets = {0: (EDGE_SURENESS[k % len(EDGE_SURENESS)], True)}
+            # (each of the two kinds of face through the offsets in order: both sides of its own threshold)
+            targets = {0: (round(cc.face_min_p(m["beats"][0]["face"]) + EDGE_OFFSETS[k // 2 % len(EDGE_OFFSETS)], 5), True)}
         else:
             for b in range(len(m["beats"])):  # (some faces the model is unsure of: p over the threshold's two sides)
                 if rng.random() < (0.7 if kind == "emoji" else 0.3):

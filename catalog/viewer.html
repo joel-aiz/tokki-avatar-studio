@@ -2777,7 +2777,7 @@
   // acted (the line's beat last begun by t): a line of several sentences ran on in the box, and how it is acted is
   // the list's to say, not the box's
   const actingWords = () => ({ emotions: acting.emotions || {}, gestures: acting.gestures || {}, marks: acting.marks || {},
-                               acts: acting.acts || {}, cues: {} });
+                               acts: acting.acts || {}, cues: {}, minP: acting.minP || {} });
   function showCaption(t) {
     const lines = acting.lines || [];
     const box = $("acting-now");
@@ -3514,9 +3514,11 @@
   }
   // a sentence as the model said it: the feeling and the level, its cue (v2, v3) or its face and act with how sure (v4)
   function modelBeat(b, words) {
-    const cue = b.cue === "none" || !b.cue ? "" : b.p !== undefined && b.p < 0.5
+    // (the sureness each is acted as said from: chat_classify.FACE_MIN_P, FACE_MIN_P_FOR, CUE_MIN_P)
+    const minP = words.minP || {}, faceFrom = (minP.faces || {})[b.face] ?? minP.face ?? 0.6, cueFrom = minP.cue ?? 0.5;
+    const cue = b.cue === "none" || !b.cue ? "" : b.p !== undefined && b.p < cueFrom
       ? ` (${words.cues[b.cue] || b.cue}? ${b.p.toFixed(2)}: 안 함)` : ` ${words.cues[b.cue] || b.cue}`;
-    const sure = b.fp === undefined ? "" : b.fp < 0.5 ? ` (${b.fp.toFixed(2)}: 약하게)` : ` (${b.fp.toFixed(2)})`;
+    const sure = b.fp === undefined ? "" : b.fp < faceFrom ? ` (${b.fp.toFixed(2)}: 약하게)` : ` (${b.fp.toFixed(2)})`;
     return `${b.face ? pairName(b.face, b.act, words) : words.emotions[b.feel] || b.feel} ${b.lv}` +
       `${b.hold ? " 누름" : ""}${sure}${cue}`;
   }
@@ -3780,7 +3782,7 @@
       if (token !== chatToken) return;
       chatLines = res.lines;
       chatWords = { emotions: res.emotions || {}, cues: res.cues || {}, gestures: res.gestures || {}, marks: res.marks || {},
-                    acts: res.acts || {} };
+                    acts: res.acts || {}, minP: res.minP || {} };
       renderChatLog();
       if (!res.me) { chatWorking(""); chatStatus("가려진 메시지만 있어 연기하지 않았습니다"); return; }
       const missing = [...new Set([...res.me.missing, ...res.other.missing])];

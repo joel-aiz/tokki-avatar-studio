@@ -223,8 +223,17 @@ def v4_text(answer):
 
 PROMPT_V4 = "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다."
 # a face the model is less sure of than this is worn mildly (PLAIN_LEVEL: no mark, no gesture, no effect): a wrong
-# face is seen most when it is strong ("진짜 화딱지가 나!" read glad, at lv 2 with a bob of joy)
-FACE_MIN_P = 0.5
+# face is seen most when it is strong ("진짜 화딱지가 나!" read glad, at lv 2 with a bob of joy). From 0.6 the faces worn
+# strongly in the evaluation set were right 82.7% of the time, 9 of them far off (79.5%, 15 from 0.5), 11% fewer
+# (docs/judgment-design.md §6-1); a face that colors the whole face when it is wrong (angry's flush, fear's shade: 20
+# to 40% of the face's pixels, where two faces differ by 2% as a rule) from FACE_MIN_P_FOR (20 of its 21 right)
+FACE_MIN_P = 0.6
+FACE_MIN_P_FOR = {"angry": 0.7, "fear": 0.7}
+
+
+def face_min_p(face):
+    """The sureness a face (v4) is worn as said from (FACE_MIN_P, FACE_MIN_P_FOR); None: a label with no face."""
+    return FACE_MIN_P_FOR.get(face, FACE_MIN_P)
 
 
 HOLD = "hold"  # a v4 line's last item: the feeling is there and held in (said flatly, low: "됐어, 괜찮아.")
@@ -382,19 +391,20 @@ def to_line(who, text, label):
 
 def to_line_v2(line, label):
     """A v2 label as the line's own fields, word for word the actor's: "beats" sentence by sentence (a cue the
-    model is unsure of: none, CUE_MIN_P; a v4 face it is unsure of: worn mildly, FACE_MIN_P), "hidden", the
+    model is unsure of: none, CUE_MIN_P; a v4 face it is unsure of: worn mildly, face_min_p), "hidden", the
     listener's "reaction"."""
     sentences = acting.sentences_of(line["text"])
     beats = [None] * len(sentences)
     for b in label["beats"]:
         if 0 <= b["n"] - 1 < len(beats):
-            felt = acting.emoji_feeling(sentences[b["n"] - 1]) if b.get("fp") is not None and b["fp"] < FACE_MIN_P else None
+            unsure = b.get("fp") is not None and b["fp"] < face_min_p(b.get("face"))
+            felt = acting.emoji_feeling(sentences[b["n"] - 1]) if unsure else None
             if felt and felt[1] != "nod":  # unsure of the face, and the sentence has an emoji: its face, as it says
                 beats[b["n"] - 1] = {"emotion": JOIN.get(felt[:2]) or JOIN[felt[0], "none"], "intensity": felt[2],
                                      "cue": "none", "face": felt[0], "act": felt[1], "sure": None, "hold": False}
                 continue
             sure = b.get("p") is None or b["p"] >= CUE_MIN_P
-            level = V2_LEVELS[b["lv"]] if b.get("fp") is None or b["fp"] >= FACE_MIN_P else PLAIN_LEVEL
+            level = PLAIN_LEVEL if unsure else V2_LEVELS[b["lv"]]
             beats[b["n"] - 1] = {"emotion": b["feel"], "intensity": level, "cue": b["cue"] if sure else "none"}
             if "face" in b:  # v4: the face worn, what the words do over it (acting.recipe); a pair with no name of
                 # its own wears its face (a sad one thanking is sad: the bow and the hand are the thanks')
