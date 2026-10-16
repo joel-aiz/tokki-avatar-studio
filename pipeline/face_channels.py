@@ -213,7 +213,11 @@ def controls(pose):
                 regional[name, region] = float(w)
             else:
                 base[name] = float(w)
-    pose = {k: w for k, w in pose.items() if not k.startswith(EXPR)}
+    # "<mouth channel>@lips": drawn as that channel, but the teeth stay as the face has them (a mouth only passing:
+    # LIPS)
+    lips = {k[:-len(LIPS) - 1]: float(w) for k, w in pose.items() if not k.startswith(EXPR) and k.endswith("@" + LIPS)}
+    assert all(ch in MOUTH_TARGETS for ch in lips), f"no mouth channel: {sorted(lips)}"
+    pose = {k: w for k, w in pose.items() if not k.startswith(EXPR) and not k.endswith("@" + LIPS)}
     names = set(base) | {n for n, _ in regional}
     unknown = (set(pose) - set(BY_NAME)) | (names - set(expressions.EXPRESSIONS))
     assert not unknown, f"unknown channels: {sorted(unknown)}"
@@ -230,6 +234,10 @@ def controls(pose):
                                        "teeth": teeth(name) * expressions.EXPRESSIONS[name].weight})
              for name in names]
     faces = [(f, ws) for f, ws in faces if any(ws.values())]
+    # (the teeth's mouth: the channels without their lips')
+    kept = {ch: max(BY_NAME[ch].lo, min(BY_NAME[ch].hi, float(pose.get(ch, 0.0)))) for ch in lips}
+    for ch, w in lips.items():
+        pose[ch] = pose.get(ch, 0.0) + w
     v = {c.name: max(c.lo, min(c.hi, float(pose.get(c.name, 0.0)))) for c in CHANNELS}
     c = Controls()
 
@@ -304,10 +312,12 @@ def controls(pose):
     # mouth closes between syllables. Shrinking both alike hid the speech under a strong feeling.
     spoken = {}  # target -> weight: the spoken shapes (SPOKEN)
     mouth = {}   # target -> weight: the other channels' and the expressions' motion mouths
+    held = {}    # ...and the mouth whether the teeth hide is read from (the lips' left out: LIPS)
     for ch, target in MOUTH_TARGETS.items():
         into = spoken if ch in SPOKEN else mouth
         into[target] = into.get(target, 0.0) + v[ch]
-    held = dict(mouth)  # ...and the mouth whether the teeth hide is read from (the lips' left out: LIPS)
+        if ch not in SPOKEN:
+            held[target] = held.get(target, 0.0) + kept.get(ch, v[ch])
     for f, ws in faces:
         for target, x in f["morphs"].get("mouth", {}).items():
             mouth[target] = mouth.get(target, 0.0) + x * ws["mouth"]

@@ -336,8 +336,12 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         }
         let take_len = rules.take.last().map_or(0.0, |key| key[0]);
         if came_on && rules.take_before.contains(&top) && s.intensity >= rules.take_from && t - rules.lead - rules.ease_in - take_len >= 0.0 {
-            // the take, just before the face turns (after the start)
-            stage.accent.pulse(&format!("{EXPR}surprise"), t - rules.lead - rules.ease_in - take_len, &curve(&rules.take));
+            // the take, just before the face turns (after the start): region by region (REGION_LAG), its mouth on the
+            // lips (the "o" shut over a face showing its teeth hid them a moment, as a glance's did)
+            for (region, lag) in rules.region_lag.iter() {
+                let on = if region == "mouth" { "lips" } else { region.as_str() };
+                stage.accent.pulse(&format!("{EXPR}surprise@{on}"), t - rules.lead - rules.ease_in - take_len + lag, &curve(&rules.take));
+            }
         }
         let merong = any_in(&rules.raspberry, &s.text);
         // the line's first word answers yes or no with the head, unless a tag in the line moves it already (below,
@@ -448,7 +452,8 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             // (the mouth holds still for a 메롱)
             let hold = py_min(0.9, pause_after_words + 0.3);
             let v = settle.value * s.intensity;
-            stage.accent.pulse(&settle.name, s.stop, &[(0.0, 0.0), (0.2, v), (hold, v), (hold + 0.4, 0.0)]);
+            // (on the lips, face_channels.LIPS: the lips pressed over a face shut already hid the teeth a moment)
+            stage.accent.pulse(&format!("{}@lips", settle.name), s.stop, &[(0.0, 0.0), (0.2, v), (hold, v), (hold + 0.4, 0.0)]);
         }
         // the head with the words: bobbing on a glad voice, trembling on an angry or scared one
         if mood.bob > 0.02 {

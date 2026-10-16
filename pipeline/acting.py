@@ -2398,8 +2398,11 @@ def perform(script):
                     else:
                         effects.append([max(0.3, s.start - LEAD), s.stop + EFFECT_AFTER, name])
             if came_on and top in TAKE_BEFORE and s.intensity >= TAKE_FROM and \
-                    t - LEAD - EASE_IN - TAKE[-1][0] >= 0:  # the take, just before the face turns (after the start)
-                accent.pulse(fc.EXPR + "surprise", t - LEAD - EASE_IN - TAKE[-1][0], TAKE)
+                    t - LEAD - EASE_IN - TAKE[-1][0] >= 0:  # the take, just before the face turns (after the start):
+                for region, lag in REGION_LAG.items():  # region by region, its mouth on the lips (fc.LIPS: the "o"
+                    # shut over a face showing its teeth hid them a moment, as a glance's did)
+                    accent.pulse(f"{fc.EXPR}surprise@{fc.LIPS if region == 'mouth' else region}",
+                                 t - LEAD - EASE_IN - TAKE[-1][0] + lag, TAKE)
             merong = any(w in s.text for w in RASPBERRY)
             # the line's first word answers yes or no with the head, unless a tag in the line moves it already (below,
             # direct): until that nod or bow at the start is over (bowed), no other move of the head bows it
@@ -2531,9 +2534,10 @@ def perform(script):
             pause_after = (PAUSE.get(s.end[:1], 0.3) if s.end else 0.35) * mood.pause
             merong_next = k + 1 < len(sentences) and any(w in sentences[k + 1].text for w in RASPBERRY)
             if settle and pause_after >= 0.3 and not merong_next:  # (the mouth holds still for a 메롱)
-                ch, v = settle
+                ch, v = settle  # (on the lips, fc.LIPS: the lips pressed over a face shut already hid the teeth a moment)
                 hold = min(0.9, pause_after + 0.3)
-                accent.pulse(ch, s.stop, [(0.0, 0.0), (0.2, v * s.intensity), (hold, v * s.intensity), (hold + 0.4, 0.0)])
+                accent.pulse(f"{ch}@{fc.LIPS}", s.stop,
+                             [(0.0, 0.0), (0.2, v * s.intensity), (hold, v * s.intensity), (hold + 0.4, 0.0)])
             # the head with the words: bobbing on a glad voice, trembling on an angry or scared one
             if mood.bob > 0.02:
                 for i in range(0, len(sylls) - 1, 3):

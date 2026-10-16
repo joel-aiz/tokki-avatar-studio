@@ -320,8 +320,14 @@ pub fn check(shared: &Shared, perf: &Performance, motion_type: &str) -> Result<(
                     return Err(EngineError::UnknownFeeling(feeling.into()));
                 }
             }
-            None if !shared.face.channels.iter().any(|c| c.name == name) => return Err(EngineError::UnknownChannel(name)),
-            None => {}
+            // (a mouth channel on the lips: face_channels.LIPS)
+            None => {
+                let channel = name.strip_suffix("@lips").unwrap_or(&name);
+                if !shared.face.channels.iter().any(|c| c.name == channel)
+                    || (channel != name && !shared.face.mouth_targets.iter().any(|(m, _)| m == channel)) {
+                    return Err(EngineError::UnknownChannel(name));
+                }
+            }
         }
     }
     Ok(())
