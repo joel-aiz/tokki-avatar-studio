@@ -96,7 +96,8 @@ final class Stage: ObservableObject {
     private var labelsByNumber: [UInt64: String] = [:]
     private var lastLabels = ""
     private var loadRetried = false
-    private var serial: UInt64 = 0  // the seed: every chat gets its own idle blinks
+    private var serial: UInt64 = 0  // the chat open now (a judgement or a plan of another is dropped)
+    private var chatsAsked: UInt64 = 0  // the chats asked for so far: the seed (every chat gets its own idle blinks)
     private var time = 0.0  // the chat's clock: seconds since it was opened, never set back
     private var last = Date()
     private var lastPlanAt = 0.0
@@ -120,14 +121,20 @@ final class Stage: ObservableObject {
     /// dropped) and the model 5 to 20% longer, the CPU's at most 5.3 ms. The layers take over again two GPU frames
     /// after the model is done (a layer shows its new frame only once it is presented).
     private var modelSharesGPU: Bool {
-        (modelOnGPU || ProcessInfo.processInfo.arguments.contains("-model-shares-gpu")) && (generation != nil || measureRunning)
+        (modelOnGPU || ProcessInfo.processInfo.arguments.contains("-model-shares-gpu")) && (modelJudging || measureRunning)
     }
     private var gpuFramesShown = 0
+    /// a judgement by the model is running (one by the word rules does not use the GPU)
+    private var modelJudging = false
     /// The GPU frames are drawn on a thread of their own: taking a layer's next drawable waits for the display (on an
     /// iPhone 14 Pro up to 14 ms, every frame of every other second), and on the main thread that wait held up the UI.
     /// A frame that comes while the last one is still being drawn is not drawn (the next one is).
     private let renderQueue = DispatchQueue(label: "dev.avatar.gpu-frames", qos: .userInteractive)
     private var rendering = false
+    /// `say` and `plans` run here, one at a time in the order asked, off the main thread (a long chat plans for up to
+    /// ~0.1 s on a Mac, more on a phone); the plans are taken up on the main thread. `chat.said`/`lines` (the bubble,
+    /// every frame) do not wait for them.
+    private let planQueue = DispatchQueue(label: "dev.avatar.plans", qos: .userInitiated)
     /// the GPU frames' drawing time on the render thread (ms) and the frames shown, since the last log line
     private var renderCosts: [Double] = []
     /// what drew the frames of the judgement running (for its log line)
@@ -177,7 +184,7 @@ final class Stage: ObservableObject {
             me = Face(engine: meEngine)
             other = Face(engine: otherEngine)
             print("avatars loaded, missing: me", meEngine.missing(), "other", otherEngine.missing())
-            try openChat(lines: [], atOnce: true)
+            try openFirstChat()
             // `-draw-cpu`: starts with 「CPU로 그리기」 on (for comparing; the switch can turn it off)
             if ProcessInfo.processInfo.arguments.contains("-draw-cpu") { preferCPU = true }
             updateRenderer()
@@ -227,25 +234,61 @@ final class Stage: ObservableObject {
 
     // MARK: the chat
 
-    /// A new chat (clock back to 0, same avatars) with the lines said without a time ("a chat given at once"),
-    /// planned from 0 and played from the start. When it fails the old chat, its messages and both old plans stay.
-    private func openChat(lines: [SampleLine], atOnce: Bool) throws {
-        guard let bundle else { return }
+    /// A new chat made (on any thread): its lines said without a time ("a chat given at once") and planned from 0.
+    private struct NewChat {
+        let chat: Chat
+        let plans: ChatPlans
+        let lines: [SampleLine]
+        let ms: Double
+    }
+
+    private static func makeChat(bundle: AvatarBundle, lines: [SampleLine], atOnce: Bool, seed: UInt64) throws -> NewChat {
         let started = CFAbsoluteTimeGetCurrent()
-        // the serial changes only once the new chat is made: when this throws, the old chat and its queue go on untouched
-        let nextSerial = serial + 1
-        let next = try Chat(bundle: bundle, rate: nil, atOnce: atOnce, seed: nextSerial)
-        var added: [ChatMessage] = []
+        let next = try Chat(bundle: bundle, rate: nil, atOnce: atOnce, seed: seed)
         for line in lines {
-            let mine = line.who == "me"
-            _ = try next.say(who: mine ? .me : .other, text: line.text, at: nil, labelsJson: nil)
-            nextMessageId += 1
-            added.append(ChatMessage(id: nextMessageId, mine: mine, text: line.text, status: .said))
+            _ = try next.say(who: line.who == "me" ? .me : .other, text: line.text, at: nil, labelsJson: nil)
         }
         let plans = try next.plans(now: 0)
-        let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
-        try swapPlans(plans, blended: false)
-        serial = nextSerial
+        return NewChat(chat: next, plans: plans, lines: lines, ms: (CFAbsoluteTimeGetCurrent() - started) * 1000)
+    }
+
+    /// A new chat (clock back to 0, same avatars), made on the plan queue and played from the start. When it fails the
+    /// old chat, its messages and both old plans stay.
+    private func openChat(lines: [SampleLine], atOnce: Bool) async throws {
+        guard let bundle else { return }
+        // the serial changes only once the new chat is made: when this throws, the old chat and its queue go on untouched.
+        // The last chat asked for wins: one asked for earlier and made later is dropped.
+        chatsAsked += 1
+        let asked = chatsAsked
+        let made = try await onPlanQueue { try Self.makeChat(bundle: bundle, lines: lines, atOnce: atOnce, seed: asked) }
+        guard asked == chatsAsked else { return }
+        try takeChat(made, atOnce: atOnce)
+    }
+
+    /// The chat at launch, made here (nothing is on the screen yet to wait for it).
+    private func openFirstChat() throws {
+        guard let bundle else { return }
+        chatsAsked += 1
+        try takeChat(Self.makeChat(bundle: bundle, lines: [], atOnce: true, seed: chatsAsked), atOnce: true)
+    }
+
+    /// `work` on the plan queue (one at a time, in the order asked), its outcome back here.
+    private func onPlanQueue<T>(_ work: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            planQueue.async { continuation.resume(with: Result { try work() }) }
+        }
+    }
+
+    /// The new chat taken up: its plans played from the start, the old chat's queue and judgements let go.
+    private func takeChat(_ made: NewChat, atOnce: Bool) throws {
+        let next = made.chat, lines = made.lines, ms = made.ms
+        try swapPlans(made.plans, blended: false)
+        var added: [ChatMessage] = []
+        for line in lines {
+            nextMessageId += 1
+            added.append(ChatMessage(id: nextMessageId, mine: line.who == "me", text: line.text, status: .said))
+        }
+        serial += 1
         chat = next
         messages = added
         spoken = nil
@@ -276,15 +319,17 @@ final class Stage: ObservableObject {
         // the empty entry opens an empty chat
         let sample = samples.first(where: { $0.id == id })
         if !id.isEmpty && sample == nil { return }
-        do {
-            // with the model on, a sample is sent line by line, 2 s apart, through the judge queue (as the autodemo does)
-            let judged = useModel && sample != nil
-            try openChat(lines: judged ? [] : (sample?.lines ?? []), atOnce: atOnce)
-            sampleId = id
-            if judged, let sample { sendSample(sample.lines) }
-        } catch {
-            sendError = errorMessage(error)
-            print("sample failed:", errorMessage(error))
+        // with the model on, a sample is sent line by line, 2 s apart, through the judge queue (as the autodemo does)
+        let judged = useModel && sample != nil
+        Task { @MainActor in
+            do {
+                try await openChat(lines: judged ? [] : (sample?.lines ?? []), atOnce: atOnce)
+                sampleId = id
+                if judged, let sample { sendSample(sample.lines) }
+            } catch {
+                sendError = errorMessage(error)
+                print("sample failed:", errorMessage(error))
+            }
         }
     }
 
@@ -293,13 +338,15 @@ final class Stage: ObservableObject {
 
     /// "all at once" changed: a new empty chat
     func setAtOnce(_ value: Bool) {
-        do {
-            try openChat(lines: [], atOnce: value)
-            atOnce = value
-            sampleId = ""
-        } catch {
-            sendError = errorMessage(error)
-            print("new chat failed:", errorMessage(error))
+        Task { @MainActor in
+            do {
+                try await openChat(lines: [], atOnce: value)
+                atOnce = value
+                sampleId = ""
+            } catch {
+                sendError = errorMessage(error)
+                print("new chat failed:", errorMessage(error))
+            }
         }
     }
 
@@ -372,6 +419,8 @@ final class Stage: ObservableObject {
             if wasPaused { print("judge resumed"); wasPaused = false }
             started = CFAbsoluteTimeGetCurrent()
             judgeFrameMax = 0
+            modelJudging = job.request != nil && model != nil
+            defer { modelJudging = false }
             let attempt = Task { try await judge(model: model, bundle: bundle, text: job.text, request: job.request) }
             generation = attempt
             // only this attempt's own handle is cleared: a stale job must not clear a newer generation's
@@ -403,7 +452,8 @@ final class Stage: ObservableObject {
         }
         guard let judged else { return }
         guard job.chatSerial == serial else { return }
-        defer { pending -= 1 }
+        // (a new chat opened while this one was planned has set `pending` anew)
+        defer { if job.chatSerial == serial { pending -= 1 } }
         let judgeMs = (CFAbsoluteTimeGetCurrent() - started) * 1000
         self.judgeMs = judgeMs
         if job.request != nil && model != nil {
@@ -422,22 +472,30 @@ final class Stage: ObservableObject {
         let at = max(job.arrived, time - (chat.startMargin() - 0.1))
         assert(at >= lastAt, "the judge queue says its messages in order")
         lastAt = max(at, lastAt)
-        let said = CFAbsoluteTimeGetCurrent()
+        let now = time
+        let (who, text, labelsJson) = (job.mine ? Who.me : Who.other, job.text, judged.labelsJson)
+        // said and planned on the plan queue (a long chat plans for up to ~0.1 s); a `say` that worked marks the message
+        // said even when its plans then fail
         do {
-            let number = try chat.say(who: job.mine ? .me : .other, text: job.text, at: at, labelsJson: judged.labelsJson)
+            let (said, plans, ms) = try await onPlanQueue { () -> (UInt64, Result<ChatPlans, Error>, Double) in
+                let started = CFAbsoluteTimeGetCurrent()
+                let said = try chat.say(who: who, text: text, at: at, labelsJson: labelsJson)
+                let plans = Result { try chat.plans(now: now) }
+                return (said, plans, (CFAbsoluteTimeGetCurrent() - started) * 1000)
+            }
+            guard job.chatSerial == serial else { return }  // a new chat was opened meanwhile
             mark(job.messageId, .said)
-            let plans = try chat.plans(now: time)
-            let ms = (CFAbsoluteTimeGetCurrent() - said) * 1000
-            lastPlanAt = time
-            try swapPlans(plans, blended: true)
+            lastPlanAt = now
+            try swapPlans(plans.get(), blended: true)
             planMs = ms
             sendError = nil
             print(String(format: "judge %.0f ms (tokens %d, %@) plan %.1f ms (message %llu, at %.1f s)", judgeMs, judged.tokens,
-                         judged.outcome, ms, number, at))
+                         judged.outcome, ms, said, at))
             print("labels:", judged.labels)  // label names only: never a text, never the model's raw answer
-            labelsByNumber[number] = judged.labels
+            labelsByNumber[said] = judged.labels
             lastLabels = judged.labels
         } catch {
+            guard job.chatSerial == serial else { return }
             sendError = errorMessage(error)
             print("say or planning failed:", errorKind(error), errorMessage(error))
             if case .waiting = messages.last(where: { $0.id == job.messageId })?.status { mark(job.messageId, .failed) }
@@ -480,20 +538,27 @@ final class Stage: ObservableObject {
         }
     }
 
-    /// plans again from the clock's time and swaps them in (nothing visible changes)
+    /// plans again from the clock's time on the plan queue and swaps them in (nothing visible changes)
     private func replan() {
         guard let chat else { return }
-        lastPlanAt = time  // also after an error: no retry on every frame
-        do {
-            let started = CFAbsoluteTimeGetCurrent()
-            let plans = try chat.plans(now: time)
-            let ms = (CFAbsoluteTimeGetCurrent() - started) * 1000
-            try swapPlans(plans, blended: true)
-            planMs = ms
-            print(String(format: "replan %.1f ms (clock %.1f s)", ms, time))
-        } catch {
-            sendError = errorMessage(error)
-            print("replan failed:", errorMessage(error))
+        let now = time, mySerial = serial
+        lastPlanAt = now  // also after an error: no retry on every frame
+        Task { @MainActor in
+            do {
+                let (plans, ms) = try await onPlanQueue { () -> (ChatPlans, Double) in
+                    let started = CFAbsoluteTimeGetCurrent()
+                    let plans = try chat.plans(now: now)
+                    return (plans, (CFAbsoluteTimeGetCurrent() - started) * 1000)
+                }
+                guard mySerial == serial else { return }
+                try swapPlans(plans, blended: true)
+                planMs = ms
+                print(String(format: "replan %.1f ms (clock %.1f s)", ms, now))
+            } catch {
+                guard mySerial == serial else { return }
+                sendError = errorMessage(error)
+                print("replan failed:", errorMessage(error))
+            }
         }
     }
 
@@ -551,9 +616,10 @@ final class Stage: ObservableObject {
         updateRenderer()
     }
 
-    /// The two avatars drawn on the GPU on the render thread (their engines were sought already: the engine keeps the
-    /// moment); the outcome comes back to the main thread.
-    private func drawOnGPU(_ other: Face, _ me: Face) {
+    /// The two avatars sought to `seconds` and drawn on the GPU, both on the render thread: the main thread does not touch
+    /// the engines meanwhile (an engine's lock is held while its frame is posed), only to hand them new plans. The outcome
+    /// comes back to the main thread.
+    private func drawOnGPU(_ other: Face, _ me: Face, at seconds: Double) {
         let surfaces = (other.surface, me.surface)
         let engines = (other.engine, me.engine)
         rendering = true
@@ -561,6 +627,8 @@ final class Stage: ObservableObject {
             let started = CFAbsoluteTimeGetCurrent()
             let outcome: Result<Bool, Error>
             do {
+                engines.0.seek(seconds: seconds)
+                engines.1.seek(seconds: seconds)
                 let shownOther = try surfaces.0?.draw(engine: engines.0) ?? false
                 let shownMe = try surfaces.1?.draw(engine: engines.1) ?? false
                 outcome = .success(shownOther && shownMe)
@@ -594,8 +662,6 @@ final class Stage: ObservableObject {
         last = now
         if time - lastPlanAt >= Self.replanEvery { replan() }
         let started = CFAbsoluteTimeGetCurrent()
-        other.seek(time)
-        me.seek(time)
         let onCPU = !screen.onGPU || modelSharesGPU
         if !onCPU {
             // no GPU work while the app is not in the foreground (Metal refuses it in the background): the layers keep
@@ -605,11 +671,13 @@ final class Stage: ObservableObject {
                     gpuFailureToInject = false
                     gpuFailed(MobileError.Gpu(message: "injected (-inject-gpu-failure)"))
                 } else {
-                    drawOnGPU(other, me)
+                    drawOnGPU(other, me, at: time)
                 }
             }
         }
         if onCPU || !screen.onGPU {
+            other.seek(time)
+            me.seek(time)
             let drewOther = other.drawOnCPU()
             let drewMe = me.drawOnCPU()
             if drewOther { screen.otherImage = other.picture() }
@@ -629,14 +697,15 @@ final class Stage: ObservableObject {
         costs.append(cost)
         if now.timeIntervalSince(costsSince) >= 1 {
             let main = costs.reduce(0, +) / Double(costs.count)
+            let mainMax = costs.max() ?? 0
             if screen.onGPU && !screen.cpuOver && !renderCosts.isEmpty {
                 // on the GPU: the render thread's time (the wait for a drawable included); the main thread's is ~0
                 screen.frameMs = renderCosts.reduce(0, +) / Double(renderCosts.count)
-                print(String(format: "frame ms %.1f (two avatars, gpu, %d frames shown; main thread %.1f ms, %d frames)",
-                             screen.frameMs, renderCosts.count, main, costs.count))
+                print(String(format: "frame ms %.1f (two avatars, gpu, %d frames shown; main thread %.1f ms, max %.1f, %d frames)",
+                             screen.frameMs, renderCosts.count, main, mainMax, costs.count))
             } else {
                 screen.frameMs = main
-                print(String(format: "frame ms %.1f (two avatars, cpu, %d frames)", main, costs.count))
+                print(String(format: "frame ms %.1f (two avatars, cpu, max %.1f, %d frames)", main, mainMax, costs.count))
             }
             renderCosts.removeAll()
             costs.removeAll()
@@ -682,6 +751,23 @@ final class Stage: ObservableObject {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 print("flip done: drawing on \(screen.onGPU ? "gpu" : "cpu"), gpu surfaces \(me?.surface != nil && other?.surface != nil ? "attached" : "missing")")
             }
+        }
+        // `-long-chat`: 40 short messages by the word rules, 1.5 s apart, both sides, so that the chat never rests and its
+        // plans grow long; the log tells the plans' time and the main thread's longest frame (planning is off the main thread)
+        if arguments.contains("-long-chat"), !demoStarted {
+            demoStarted = true
+            Task { @MainActor in
+                // the word rules only (a model that is still loading would turn the switch on when it is ready)
+                while case .loading = modelState { try? await Task.sleep(nanoseconds: 200_000_000) }
+                useModel = false
+                for k in 0..<40 {
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    send(mine: k % 2 == 0, text: "\(k)번째야, 좋아!")
+                }
+                while pending > 0 { try? await Task.sleep(nanoseconds: 200_000_000) }
+                print("long chat done")
+            }
+            return
         }
         let rules = arguments.contains("-autodemo-rules")
         guard rules || arguments.contains("-autodemo"), !demoStarted, let sample = samples.first else { return }

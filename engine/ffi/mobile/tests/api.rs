@@ -506,3 +506,55 @@ fn tokens_with_pieces_longer_than_the_bound_in_all_are_refused() {
     let e = judge_read(bundle, "안녕".into(), "joy,2".into(), Some(piece(avatar_engine::judge::TOKENS_CHARS_MAX + 1))).err().expect("pieces too long in all");
     assert!(matches!(e, MobileError::Refused(_)));
 }
+
+/// While a long chat is planned on another thread, the UI thread's `said`, `lines`, `startMargin` and
+/// `interruptBlend` do not wait for it; and they give what the chat had after its last change.
+#[test]
+fn what_is_said_is_read_without_waiting_for_a_plan_being_made() {
+    let (_, _, bundle) = engines();
+    let chat = Chat::new(bundle, None, false, 0).unwrap();
+    // a chat that never rests: every message comes as the one before ends, so the plans grow long
+    let mut at = 1.0;
+    for k in 0..60 {
+        let who = if k % 2 == 0 { Who::Me } else { Who::Other };
+        chat.say(who, format!("{k}번째 메시지야. 오늘 정말 재미있었어! 내일 또 보자."), Some(at), None).unwrap();
+        at = chat.lines().last().unwrap().end + 0.5;
+    }
+    let started = std::time::Instant::now();
+    chat.plans(at).unwrap();
+    let plan_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let margin = chat.start_margin();
+
+    let planning = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let (c, p) = (chat.clone(), planning.clone());
+    let planner = std::thread::spawn(move || {
+        for _ in 0..5 {
+            c.plans(at).unwrap();
+        }
+        p.store(false, std::sync::atomic::Ordering::SeqCst);
+    });
+    let mut longest = 0.0f64;
+    let mut reads = 0;
+    let middle = chat.lines()[30].start + 0.3;
+    while planning.load(std::sync::atomic::Ordering::SeqCst) {
+        let t0 = std::time::Instant::now();
+        let said = chat.said(middle);
+        let lines = chat.lines();
+        assert_eq!(chat.start_margin(), margin);
+        longest = longest.max(t0.elapsed().as_secs_f64() * 1000.0);
+        reads += 1;
+        assert_eq!(said.map(|s| s.line), Some(30));
+        assert_eq!(lines.len(), 60);
+    }
+    planner.join().unwrap();
+    println!("a plan {plan_ms:.1} ms; {reads} reads while planning, the longest {longest:.3} ms");
+    assert!(reads > 0);
+    assert!(longest < plan_ms / 4.0, "a read waited {longest:.3} ms (a plan takes {plan_ms:.1} ms)");
+
+    // a change shows at once: a new message is in the lines the moment `say` returns
+    chat.say(Who::Me, "마지막!".into(), Some(at + 1.0), None).unwrap();
+    assert_eq!(chat.lines().len(), 61);
+    // and a refused one changes nothing
+    assert!(chat.say(Who::Me, "x".into(), Some(f64::NAN), None).is_err());
+    assert_eq!(chat.lines().len(), 61);
+}
