@@ -22,6 +22,8 @@ import android.widget.TextView
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import java.nio.ByteBuffer
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import uniffi.avatar_ffi.AvatarBundle
 import uniffi.avatar_ffi.AvatarEngine
@@ -102,7 +104,20 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     private var chosen = -1  // the sample chosen in the spinner (index in `samples`), -1 for none
     private var meanMs = 0.0  // the mean drawing time of the last second, for the status line
     private var autodemo = false
+    private var longChat = false
+    private var frameMax = 0.0  // the longest frame (main thread) of the last second, for the log
     private val handler = Handler(Looper.getMainLooper())
+    // `say` and `plans` run here, one at a time in the order asked (a long chat plans for up to ~0.1 s); their outcome comes
+    // back to the main thread, which hands the plans to the actors. A chat's `said` and `lines` do not wait for them.
+    private val planner = Executors.newSingleThreadExecutor()
+
+    /** `work` on the planning thread, `done` with its outcome on the main thread. */
+    private fun <T> onPlanner(work: () -> T, done: (Result<T>) -> Unit) {
+        planner.execute {
+            val outcome = runCatching(work)
+            handler.post { done(outcome) }
+        }
+    }
 
     private fun bundleFiles(dir: String = "bundle", base: String = ""): Map<String, ByteArray> =
         assets.list(dir)!!.flatMap { name ->
@@ -124,6 +139,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         autodemo = intent.getBooleanExtra("autodemo", false)
+        longChat = intent.getBooleanExtra("longchat", false)
         bubbleView = TextView(this).apply { textSize = 18f; minLines = 2; setPadding(16, 8, 16, 8) }
         recentView = TextView(this).apply { minLines = 4; setPadding(16, 0, 16, 0) }
         errorView = TextView(this).apply { setTextColor(0xFFB00020.toInt()); setPadding(16, 0, 16, 0) }
@@ -197,8 +213,10 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 newChat(null)
             }
             again.setOnClickListener { if (chosen >= 0) newChat(samples[chosen].second) }
-            newChat(null)  // (in autodemo this is the chat the messages are sent to)
-            if (autodemo) runAutodemo()
+            newChat(null) {  // (in autodemo this is the chat the messages are sent to)
+                if (autodemo) runAutodemo()
+                if (longChat) runLongChat()
+            }
         } catch (e: Throwable) {
             fail("불러오기 실패", e)
         }
@@ -215,27 +233,52 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
     }
 
-    /** Starts a new chat (clock back to 0, same avatars), empty or with a sample said as a script. */
-    private fun newChat(sample: List<Pair<Boolean, String>>?) {
+    /**
+     * Starts a new chat (clock back to 0, same avatars), empty or with a sample said as a script, made on the planning thread.
+     * The last chat asked for wins: one asked for earlier and made later is dropped. `then` runs once it is on the screen.
+     */
+    private fun newChat(sample: List<Pair<Boolean, String>>?, then: (() -> Unit)? = null) {
         val loaded = bundle ?: return
-        val a = other ?: return
-        val b = me ?: return
-        var next: ChatSession? = null
-        var plans: Planned? = null
-        try {
-            chatCount += 1
-            next = ChatSession(loaded, allAtOnce.isChecked, "chat-$chatCount".hashCode().toLong().toULong())
-            plans = if (sample == null) next.replan() else next.script(sample)
-            take(a, b, plans, blended = false)
-            session?.close()
-            session = next
-            faulted = false
-            errorView.text = ""
-            planMs = plans.ms
-            Log.i("avatar", "new chat ${if (sample == null) "empty" else "sample of ${sample.size} lines"}: plan %.1f ms".format(plans.ms))
-        } catch (e: Throwable) {
-            next?.close()
-            fail("대화를 시작하지 못함", e)
+        if (other == null || me == null) return
+        chatCount += 1
+        val asked = chatCount
+        val atOnce = allAtOnce.isChecked
+        val seed = "chat-$asked".hashCode().toLong().toULong()
+        onPlanner({
+            val next = ChatSession(loaded, atOnce, seed)
+            try {
+                if (sample == null) Pair(emptyList<ULong>(), next.plan(0.0)).let { next to it } else next to next.script(sample)
+            } catch (e: Throwable) {
+                next.close()
+                throw e
+            }
+        }) { outcome ->
+            outcome.fold({ (next, made) ->
+                val (numbers, plans) = made
+                val a = other
+                val b = me
+                if (asked != chatCount || a == null || b == null) {  // a later chat was asked for, or the activity is gone
+                    plans.plans.destroy()
+                    planner.execute { next.close() }
+                    return@fold
+                }
+                try {
+                    take(a, b, plans, blended = false)
+                } catch (e: Throwable) {
+                    planner.execute { next.close() }
+                    fail("대화를 시작하지 못함", e)
+                    return@fold
+                }
+                sample?.let { lines -> numbers.zip(lines).forEach { (n, line) -> next.record(n, line.first, line.second) } }
+                // (closed after what the planning thread still does with it)
+                session?.let { old -> planner.execute { old.close() } }
+                session = next
+                faulted = false
+                errorView.text = ""
+                planMs = plans.ms
+                Log.i("avatar", "new chat ${if (sample == null) "empty" else "sample of ${sample.size} lines"}: plan %.1f ms".format(plans.ms))
+                then?.invoke()
+            }, { fail("대화를 시작하지 못함", it) })
         }
     }
 
@@ -269,25 +312,37 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         hideKeyboard()  // (with adjustResize the avatars stay shrunk while it is up)
     }
 
+    /**
+     * Said and planned on the planning thread at the clock's time; the plans are handed to the actors here. The engine's own
+     * message is shown on an error, never the typed text. A message the engine refused leaves the text in the field; one it
+     * took is in the chat (and the field is cleared, if it still holds that text) even when its plans then fail.
+     */
     private fun sendText(mine: Boolean, text: String, fromField: Boolean) {
         val s = session ?: return
-        val a = other ?: return
-        val b = me ?: return
         if (text.isEmpty()) return
-        val before = s.messages.size
-        try {
-            val planned = s.send(mine, text)
-            take(a, b, planned, blended = true)
-            planMs = planned.ms
-            errorView.text = ""
-            if (fromField) input.setText("")
-            Log.i("avatar", "plan %.1f ms (%s, %d characters, line %d)".format(planned.ms, if (mine) "me" else "other", text.length, s.messages.last().number.toLong()))
-        } catch (e: Throwable) {
-            // the engine's own message, never the typed text. `Refused`: nothing was taken, the text stays in the field to be
-            // changed. Any other error after the message is in the chat: the text is in the chat too, so the field is cleared
-            // (a second send would say it twice).
-            fail(if (e is MobileException.Refused) "보내지 못함" else "보냈지만 계획하지 못함", e)
-            if (fromField && e !is MobileException.Refused && s.messages.size > before) input.setText("")
+        val at = s.now
+        onPlanner({ s.say(mine, text, at) }) { outcome ->
+            if (session !== s) {  // another chat was opened meanwhile
+                outcome.getOrNull()?.planned?.getOrNull()?.plans?.destroy()
+                return@onPlanner
+            }
+            outcome.fold({ said ->
+                s.record(said.number, mine, text)
+                if (fromField && input.text.toString().trim() == text) input.setText("")
+                said.planned.fold({ planned ->
+                    val a = other
+                    val b = me
+                    if (a == null || b == null) { planned.plans.destroy(); return@fold }
+                    try {
+                        take(a, b, planned, blended = true)
+                        planMs = planned.ms
+                        errorView.text = ""
+                        Log.i("avatar", "plan %.1f ms (%s, %d characters, line %d)".format(planned.ms, if (mine) "me" else "other", text.length, said.number.toLong()))
+                    } catch (e: Throwable) {
+                        fail("보냈지만 계획하지 못함", e)
+                    }
+                }, { fail("보냈지만 계획하지 못함", it) })
+            }, { e -> fail(if (e is MobileException.Refused) "보내지 못함" else "보내지 못함 (엔진)", e) })
         }
     }
 
@@ -304,6 +359,16 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
         handler.postDelayed({ Log.i("avatar", "autodemo done") }, 2000L * (lines.size - 1) + 35000L)
     }
 
+    /**
+     * `--ez longchat true`: 40 short messages, both sides, 1.5 s apart, so that the chat never rests and its plans grow long;
+     * the log tells the plans' time and the main thread's longest frame (planning is off the main thread).
+     */
+    private fun runLongChat() {
+        Log.i("avatar", "long chat: 40 messages")
+        for (k in 0 until 40) handler.postDelayed({ sendText(k % 2 == 0, "${k}번째야, 좋아!", fromField = false) }, 1500L * (k + 1))
+        handler.postDelayed({ Log.i("avatar", "long chat done") }, 1500L * 40 + 5000L)
+    }
+
     override fun onResume() {
         super.onResume()
         last = 0L
@@ -316,6 +381,8 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     }
 
     override fun onDestroy() {
+        planner.shutdownNow()  // what is being planned ends (the engine calls are not interrupted); nothing more is asked
+        planner.awaitTermination(1, TimeUnit.SECONDS)
         handler.removeCallbacksAndMessages(null)
         session?.close(); session = null
         other?.close(); other = null
@@ -325,6 +392,7 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
     }
 
     override fun doFrame(frameTimeNanos: Long) {
+        val frameStart = System.nanoTime()
         try {
             // a step is at most 0.1 s: after a pause in the background the chat goes on where it was (its clock only goes forward)
             val dt = if (last == 0L) 0.0 else minOf((frameTimeNanos - last) / 1e9, 0.1)
@@ -335,14 +403,22 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
             if (!faulted && s != null && a != null && b != null) {
                 s.advance(dt)
                 if (s.due()) {  // every 30 s: the avatars keep breathing and blinking while they wait
-                    try {
-                        val planned = s.replan()
-                        take(a, b, planned, blended = true)
-                        planMs = planned.ms
-                        Log.i("avatar", "replan at %.1f s: plan %.1f ms".format(s.now, planned.ms))
-                    } catch (e: Throwable) {
-                        s.postponeReplan()  // the avatars go on with the previous plans; the next try is 30 s later
-                        fail("다시 계획하지 못함", e)
+                    val at = s.now
+                    s.planning(at)  // also when it fails: the avatars go on with the previous plans; the next try is 30 s later
+                    onPlanner({ s.plan(at) }) { outcome ->
+                        if (session !== s) { outcome.getOrNull()?.plans?.destroy(); return@onPlanner }
+                        outcome.fold({ planned ->
+                            val x = other
+                            val y = me
+                            if (x == null || y == null) { planned.plans.destroy(); return@fold }
+                            try {
+                                take(x, y, planned, blended = true)
+                                planMs = planned.ms
+                                Log.i("avatar", "replan at %.1f s: plan %.1f ms".format(at, planned.ms))
+                            } catch (e: Throwable) {
+                                fail("다시 계획하지 못함", e)
+                            }
+                        }, { fail("다시 계획하지 못함", it) })
                     }
                 }
                 val t = System.nanoTime()
@@ -355,12 +431,13 @@ class MainActivity : Activity(), Choreographer.FrameCallback {
                 if (meanMs == 0.0) meanMs = took
                 setText(statusView, "계획 %.1f ms · 그리기 %.1f ms (두 명)".format(planMs, meanMs))
                 spent += took
+                frameMax = maxOf(frameMax, (System.nanoTime() - frameStart) / 1e6)
                 frames += 1
                 if (lastLog == 0L) lastLog = frameTimeNanos
                 if (frameTimeNanos - lastLog >= 1_000_000_000L) {  // one line a second: the mean of its frames, for `adb logcat -s avatar`
-                    Log.i("avatar", "frame ms %.2f (two avatars, %d frames) at %.1f s".format(spent / frames, frames, s.now))
+                    Log.i("avatar", "frame ms %.2f (two avatars, %d frames, main thread max %.1f ms) at %.1f s".format(spent / frames, frames, frameMax, s.now))
                     meanMs = spent / frames
-                    spent = 0.0; frames = 0; lastLog = frameTimeNanos
+                    spent = 0.0; frames = 0; frameMax = 0.0; lastLog = frameTimeNanos
                 }
             }
         } catch (e: Throwable) {
