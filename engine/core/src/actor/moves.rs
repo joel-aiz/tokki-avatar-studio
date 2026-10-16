@@ -12,6 +12,14 @@ pub(super) fn curve(keys: &[[f64; 2]]) -> Vec<(f64, f64)> {
     keys.iter().map(|&[t, v]| (t, v)).collect()
 }
 
+/// acting.py: nod_head. A nod at `at` (keys: (s, how far), below 0 the chin up): the head bows in its outline
+/// (head_pitch), NOD_GAIN as far as the keys say.
+pub(super) fn nod_head(stage: &mut Stage, at: f64, keys: &[(f64, f64)]) {
+    let gain = stage.rules.nod_gain;
+    let keys: Vec<(f64, f64)> = keys.iter().map(|&(t, v)| (t, v * gain)).collect();
+    stage.head.pulse("head_pitch", at, &keys);
+}
+
 /// The body bobbing twice (the laugh's bounce, smaller: JOY_BOB), as a feeling that bobs comes on.
 pub(super) fn bob(rules: &Rules) -> [(f64, f64); 5] {
     [(0.0, 0.0), (0.18, rules.joy_bob), (0.4, 0.0), (0.6, 0.7 * rules.joy_bob), (0.85, 0.0)]
@@ -52,6 +60,30 @@ pub(super) fn bow_head(stage: &mut Stage, at: f64) {
     stage.gaze_shifts.push(at + 0.1);
 }
 
+/// acting.py: bowed_until. When the head's own nod or bow at a sentence's start is over (direct: the first word of an
+/// answer, a 끄덕 or 꾸벅 tag), or None: the sentence's close does not nod over it (both bow the head, head_pitch).
+pub(super) fn bowed_until(rules: &Rules, s: &Sentence, answer: bool) -> Option<f64> {
+    let nod = rules.nod.last().map_or(0.0, |key| key[0]);
+    let bow = rules.bow.last().map_or(0.0, |key| key[0]);
+    let mut ends = Vec::new();
+    if answer {
+        let word = text::first_word(&s.text);
+        if rules.yes_words.contains(&word) {
+            ends.push(nod);
+        } else if rules.bow_words.iter().any(|w| word.starts_with(w.as_str())) {
+            ends.push(bow);
+        }
+    }
+    for tag in &s.tags {
+        match tag_words(tag).first().map(String::as_str) {
+            Some("끄덕") => ends.push(nod),
+            Some("꾸벅") => ends.push(bow),
+            _ => {}
+        }
+    }
+    ends.into_iter().reduce(py_max).map(|end| s.start + end)
+}
+
 /// acting.py: shake_head (1077). A head shake from `at` (SHAKE): the head turns from side to side, tipping a little
 /// with each swing.
 pub(super) fn shake_head(stage: &mut Stage, at: f64) {
@@ -69,7 +101,7 @@ pub(super) fn direct(stage: &mut Stage, s: &Sentence, answer: bool) -> Result<()
     if answer {
         let word = text::first_word(&s.text);
         if rules.yes_words.contains(&word) {
-            stage.head.pulse("head_nod", s.start, &curve(&rules.nod));
+            nod_head(stage, s.start, &curve(&rules.nod));
         } else if rules.no_words.contains(&word) {
             shake_head(stage, s.start);
         } else if rules.bow_words.iter().any(|w| word.starts_with(w.as_str())) {
@@ -82,7 +114,7 @@ pub(super) fn direct(stage: &mut Stage, s: &Sentence, answer: bool) -> Result<()
         let arg = words.get(1);
         match name.as_str() {
             "윙크" => wink(stage, s.stop, 0.55, true), // at the end of the sentence
-            "끄덕" => stage.head.pulse("head_nod", s.start, &curve(&rules.nod)),
+            "끄덕" => nod_head(stage, s.start, &curve(&rules.nod)),
             "도리도리" => shake_head(stage, s.start),
             "꾸벅" => bow_head(stage, s.start),
             "갸웃" => {

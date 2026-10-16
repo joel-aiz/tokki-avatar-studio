@@ -2,7 +2,7 @@
 //! answer, then sentence by sentence the face, the mouth, the head, the eyes, the marks, the gestures and the effects.
 //! The random numbers are the line's own (Stage::rng), drawn in Python's order: a draw Python makes is made here at
 //! the same place, one it does not make is not.
-use super::moves::{ask, bob, curve, direct, micro, question_kind, raspberry};
+use super::moves::{ask, bob, bowed_until, curve, direct, micro, nod_head, question_kind, raspberry};
 use super::{check_time, input, rules_error, Said, Stage, EXPR};
 use crate::feeling::{at_once, behavior, blend, budget, pause_after, point_of, recipe, LineIn, Sentence, Under};
 use crate::mood::{felt_step, mood_worn, Moods};
@@ -345,7 +345,7 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
                     stage.accent.pulse(&format!("{EXPR}{top}@{region}"), at + lag, &curve(&rules.emphasis_peak));
                 }
                 stage.accent.pulse("brow_raise", at, &[(-0.12, 0.0), (0.08, 0.35), (0.5, 0.0)]);
-                stage.head.pulse("head_nod", at, &[(-0.12, 0.0), (0.08, -0.2 * mood.head), (0.45, 0.0)]);
+                nod_head(stage, at, &[(-0.12, 0.0), (0.08, -0.2 * mood.head), (0.45, 0.0)]);
             }
         } else if !merong && !quiet && !s.hold && beat_draw < rules.vary_beat && sylls.len() >= rules.vary_beat_min
             && mood.bob <= 0.02 && mood.tremble <= 0.01
@@ -360,7 +360,7 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
                 let n = at_syll[((beat_at * at_syll.len() as f64) as usize).min(at_syll.len() - 1)];
                 let at = sylls[n].t0;
                 stage.accent.pulse("brow_raise", at, &[(-0.12, 0.0), (0.08, rules.vary_beat_brow), (0.45, 0.0)]);
-                stage.head.pulse("head_nod", at, &[(-0.12, 0.0), (0.08, -rules.vary_beat_nod * mood.head), (0.4, 0.0)]);
+                nod_head(stage, at, &[(-0.12, 0.0), (0.08, -rules.vary_beat_nod * mood.head), (0.4, 0.0)]);
             }
         }
         // a body gesture: asked for by a tag, by a word (a greeting waves), or by a strong new feeling
@@ -447,6 +447,14 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         // (a laugh tosses the head with its bursts: no nod of the sentence's end over them)
         let laughs = |beat: &&MouthBeat| beat.pose.iter().any(|(c, _)| *c == rules.laugh);
         let laughing = beats_of.iter().any(|beat| laughs(&beat));
+        // the line's first word answers yes or no with the head, unless a tag in the line moves it already (below,
+        // direct); the close does not nod over the head's own nod or bow from the start still going on
+        let head_tagged = sentences.iter().flat_map(|x| &x.tags).any(|tag| {
+            let name: Vec<char> = tag.split(':').next().unwrap_or("").chars().collect();
+            rules.head_tags.contains(&text::strip(&name).iter().collect())
+        });
+        let answer = k == 0 && !head_tagged;
+        let closes = !laughing && bowed_until(rules, s, answer).is_none_or(|bowed| s.stop - 0.35 >= bowed);
         let pause = rest_after(rules, s) * mood.pause + if quiet { rules.quiet_hold } else { 0.0 };
         if s.end.contains(&'?') {
             // asked with the face as the "?" is read, held until an answer may come (QUESTION_*)
@@ -454,23 +462,23 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             let until = s.stop + if last { rules.question_hold } else { py_max(0.3, pause) };
             ask(stage, s, question_kind(rules, s)?, until, h)?;
         } else if s.end.contains(&'!') {
-            if !laughing {
+            if closes {
                 // (up, or up leaning to a side: VARY_END)
-                stage.head.pulse("head_nod", s.stop, &[(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)]);
+                nod_head(stage, s.stop, &[(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)]);
                 if end_move == "tilt" && mood.tremble <= 0.01 {
                     let v = rules.vary_tilt * end_side * h;
                     stage.head.pulse("head_tilt", s.stop, &[(-0.35, 0.0), (-0.05, v), (0.35, v), (0.75, 0.0)]);
                 }
             }
             stage.accent.pulse("brow_raise", s.stop, &[(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)]);
-        } else if !laughing && end_move == "double" {
+        } else if closes && end_move == "double" {
             // a statement closed with two small nods (VARY_END)
             let v = 0.2 * h;
-            stage.head.pulse("head_nod", s.stop, &[(-0.3, 0.0), (-0.12, v), (0.02, 0.2 * v), (0.16, v), (0.42, 0.0)]);
-        } else if !laughing {
+            nod_head(stage, s.stop, &[(-0.3, 0.0), (-0.12, v), (0.02, 0.2 * v), (0.16, v), (0.42, 0.0)]);
+        } else if closes {
             // a nod, or a nod leaning to a side
             let lean = end_move == "tilt" && mood.tremble <= 0.01;
-            stage.head.pulse("head_nod", s.stop, &[(-0.25, 0.0), (0.0, if lean { 0.2 } else { 0.3 } * h), (0.4, 0.0)]);
+            nod_head(stage, s.stop, &[(-0.25, 0.0), (0.0, if lean { 0.2 } else { 0.3 } * h), (0.4, 0.0)]);
             if lean {
                 let v = rules.vary_tilt * end_side * h;
                 stage.head.pulse("head_tilt", s.stop, &[(-0.25, 0.0), (0.05, v), (0.45, v), (0.85, 0.0)]);
@@ -516,12 +524,7 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             }
             stage.gaze_shifts.extend([a + 0.1, b + 0.1]);
         }
-        // the line's first word answers yes or no with the head, unless a tag in the line moves it already
-        let head_tagged = sentences.iter().flat_map(|x| &x.tags).any(|tag| {
-            let name: Vec<char> = tag.split(':').next().unwrap_or("").chars().collect();
-            rules.head_tags.contains(&text::strip(&name).iter().collect())
-        });
-        direct(stage, s, k == 0 && !head_tagged)?;
+        direct(stage, s, answer)?;
         let masked = stage.heard.as_deref().and_then(|heard| rules.masked.get(heard));
         if let Some(hidden) = masked.filter(|_| {
             // (not over a glance: one flicker at a time, budget)

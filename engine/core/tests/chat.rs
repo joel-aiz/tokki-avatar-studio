@@ -1174,12 +1174,12 @@ fn after_a_forced_fold_a_feeling_comes_on_anew() {
     let said = chat.lines().iter().find(|line| line.start <= at && at < line.end).expect("a line is being said").number;
     // (without a fold the line goes on in the same feeling: no nod of a feeling coming on after the first)
     let (unfolded, _) = chat.plans_to(None).unwrap();
-    assert!(onset_nods(&unfolded).iter().all(|nod| *nod < 60.0), "{:?}", onset_nods(&unfolded));
+    assert!(onset_nods(&unfolded, &bundle).iter().all(|nod| *nod < 60.0), "{:?}", onset_nods(&unfolded, &bundle));
     let number = chat.say(Who::Me, "정말 기뻐.", Some(at), glad()).unwrap();
     assert!(chat.origin() == at && number > said);
     let (me, _) = chat.plans(at).unwrap();
     let first = chat.lines().first().unwrap().clone();
-    let nods = onset_nods(&me);
+    let nods = onset_nods(&me, &bundle);
     assert!(nods.first().is_some_and(|nod| *nod > at && *nod < first.start), "the first line after the fold ({:.2}) comes on with a nod: {nods:?}", first.start);
 }
 
@@ -1276,11 +1276,14 @@ fn an_eye_swap_takes_the_place_of_a_blink_laid_for_later() {
     println!("{joins} lines with hearts for eyes joined: in {took} the swap's blink took the place of one laid for later; {frames} frames the same before each");
 }
 
-/// The nods a plan's faces come on with (the small nod of a feeling's onset: 0.12 at its peak), by when they begin.
-fn onset_nods(plan: &Performance) -> Vec<f64> {
+/// The nods a plan's faces come on with (the small nod of a feeling's onset: 0.12 at its peak, × NOD_GAIN on
+/// head_pitch), by when they begin.
+fn onset_nods(plan: &Performance, bundle: &Bundle) -> Vec<f64> {
     let json = plan.to_json();
-    let Some(nods) = json["layers"]["head"]["pulses"]["head_nod"].as_array() else { return Vec::new() };
-    nods.iter().filter(|nod| nod.as_array().is_some_and(|keys| keys.len() == 3 && keys[1][1].as_f64() == Some(0.12))).map(|nod| nod[0][0].as_f64().unwrap() + plan.origin()).collect()
+    let peak = 0.12 * bundle.shared.rules.nod_gain;
+    let Some(nods) = json["layers"]["head"]["pulses"]["head_pitch"].as_array() else { return Vec::new() };
+    nods.iter().filter(|nod| nod.as_array().is_some_and(|keys| keys.len() == 3 && keys[1][1].as_f64().is_some_and(|v| (v - peak).abs() < 1e-12)))
+        .map(|nod| nod[0][0].as_f64().unwrap() + plan.origin()).collect()
 }
 
 /// Once the face has come to rest between two lines, the next one's face enters from rest: the same feeling as
@@ -1296,7 +1299,7 @@ fn after_a_rest_a_feeling_comes_on_anew() {
         chat.say(Who::Me, "정말 기뻐.", Some(end + after), glad()).unwrap();
         let second = chat.lines()[1].start;
         let (me, _) = chat.plans(end + after).unwrap();
-        (onset_nods(&me), end, second)
+        (onset_nods(&me, &bundle), end, second)
     };
     // (it arrived while the first was said: joined)
     let (nods, end, second) = said(-1.5);
@@ -1418,13 +1421,25 @@ fn after_a_fold_what_lags_is_taken() {
     assert_eq!(chat.lines().len(), 3);
     // a message whose time is ahead of the clock, folding the chat: the plans asked for with the clock are those at
     // the origin (played before their 0: the avatars at rest)
-    let mut chat = Chat::new(&bundle);
-    chat.say(Who::Me, "안녕!", Some(2.0), None).unwrap();
-    chat.say(Who::Other, "오랜만이야!", Some(800.0), None).unwrap();
-    assert_eq!(chat.origin(), 800.0);
-    let lagging = chat.plans(799.2).unwrap();
-    let at_origin = chat.plans(800.0).unwrap();
-    assert!(lagging.0.origin() == 800.0 && lagging.0.to_json() == at_origin.0.to_json() && lagging.1.to_json() == at_origin.1.to_json());
+    // (from 800 s on, at the first moment no eye is shut: a fold waits for the eyes open, and where the waiting
+    // avatars blink hangs on what they do meanwhile)
+    let greeted = || {
+        let mut chat = Chat::new(&bundle);
+        chat.say(Who::Me, "안녕!", Some(2.0), None).unwrap();
+        chat
+    };
+    let shut = |at: f64| {
+        let chat = greeted();
+        let (me, other) = chat.plans_to(Some(at + chat::UNSETTLED)).unwrap();
+        [me, other].iter().any(|plan| (0..=4).any(|k| plan.value("blink", "blink", at - chat.origin() + chat::FOLD_CLEAR * f64::from(k) / 4.0) >= chat::FOLD_EYES))
+    };
+    let at = (0..40).map(|k| 800.0 + 0.5 * f64::from(k)).find(|&at| !shut(at)).expect("the eyes open a moment from 800 s");
+    let mut chat = greeted();
+    chat.say(Who::Other, "오랜만이야!", Some(at), None).unwrap();
+    assert_eq!(chat.origin(), at);
+    let lagging = chat.plans(at - 0.8).unwrap();
+    let at_origin = chat.plans(at).unwrap();
+    assert!(lagging.0.origin() == at && lagging.0.to_json() == at_origin.0.to_json() && lagging.1.to_json() == at_origin.1.to_json());
 }
 
 /// A fold waits for its time and for its rest: exactly FOLD_AFTER s from the origin a chat is not folded, a moment

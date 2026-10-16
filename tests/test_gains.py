@@ -53,7 +53,7 @@ def test_a_larger_head_makes_its_own_moves_larger():
     plain, big = acted(), acted(gains={"head": 1.5})
     most = lambda p, ch: max(abs(p.layers["head"].value(ch, k / FPS)) for k in range(int(p.duration * FPS) + 1))  # noqa: E731
     moved = [ch for ch in HEAD if most(plain, ch) > 0.05]
-    assert "head_nod" in moved and "head_tilt" in moved  # (a listener nods and tilts its head)
+    assert "head_pitch" in moved and "head_tilt" in moved  # (a listener nods and tilts its head)
     for k in range(int(plain.duration * FPS) + 1):
         t = k / FPS
         for ch in HEAD:

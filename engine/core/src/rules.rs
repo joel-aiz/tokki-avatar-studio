@@ -338,6 +338,8 @@ pub struct Rules {
     #[serde(rename = "MOUTH_PEAK_MIN")] pub mouth_peak_min: f64,
     #[serde(rename = "MOUTH_RISE")] pub mouth_rise: f64,
     #[serde(rename = "MOUTH_SWING")] pub mouth_swing: f64,
+    /// head_pitch a nod's keys are taken this many times as (moves::nod_head)
+    #[serde(rename = "NOD_GAIN")] pub nod_gain: f64,
     #[serde(rename = "PLAIN_MAX")] pub plain_max: f64,
     #[serde(rename = "QUESTION_FALL")] pub question_fall: f64,
     #[serde(rename = "QUESTION_HOLD")] pub question_hold: f64,
@@ -595,7 +597,7 @@ impl Rules {
             ("MOOD_RULED", self.mood_ruled), ("MOOD_SHARE", self.mood_share), ("MOOD_UNDER", self.mood_under),
             ("MOUTH_BEAT", self.mouth_beat), ("MOUTH_BEAT_MAX", self.mouth_beat_max), ("MOUTH_DIP", self.mouth_dip),
             ("MOUTH_PAUSE", self.mouth_pause), ("MOUTH_PEAK_MIN", self.mouth_peak_min), ("MOUTH_RISE", self.mouth_rise),
-            ("MOUTH_SWING", self.mouth_swing), ("PLAIN_MAX", self.plain_max), ("QUESTION_FALL", self.question_fall),
+            ("MOUTH_SWING", self.mouth_swing), ("NOD_GAIN", self.nod_gain), ("PLAIN_MAX", self.plain_max), ("QUESTION_FALL", self.question_fall),
             ("QUESTION_HOLD", self.question_hold), ("QUESTION_RISE", self.question_rise), ("QUIET_FROM", self.quiet_from),
             ("QUIET_HOLD", self.quiet_hold), ("QUIET_PAUSE", self.quiet_pause), ("QUIET_SLOW", self.quiet_slow),
             ("SHAKE_TIP", self.shake_tip), ("SPEAK_AWAY_FROM", self.speak_away_from), ("SPEAK_AWAY_MIN", self.speak_away_min),

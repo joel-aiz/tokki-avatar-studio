@@ -1,7 +1,7 @@
 //! A line the avatar hears (pipeline/acting.py: perform, 1684-1735): eyes on the speaker, a soft attentive look that
 //! mirrors a little of what is said, a nod as each sentence ends, over the times the other avatar says the line. Those
 //! times are the speaker's own: the line is laid alone, as its speaker lays it, from the listener's time (speak_span).
-use super::{input, Said, Stage};
+use super::{input, moves, Said, Stage};
 use crate::feeling::{blend, parse_line, EmotionIn, LineIn, Mix};
 use crate::mood::{heard_as, mood_worn, Moods};
 use crate::performance::Line;
@@ -51,7 +51,7 @@ pub(super) fn listen(stage: &mut Stage, line: &LineIn, before: &Moods) -> Result
     let mood = stage.mood_from(&listen, 0.3, t, under.as_ref().map(|(mix, level)| (mix, *level)))?;
     // a nod as each sentence is said
     for end in &span.ends {
-        stage.head.pulse("head_nod", end + 0.25, &[(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)]);
+        moves::nod_head(stage, end + 0.25, &[(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)]);
     }
     t = span.line.t1;
     let heard_until = *span.ends.last().ok_or_else(|| input("a line said with no sentence's end"))?;

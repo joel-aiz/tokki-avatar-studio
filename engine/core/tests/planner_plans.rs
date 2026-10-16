@@ -181,11 +181,11 @@ fn the_comparison_sees_a_plan_that_differs() {
     one(&|p| p["layers"]["blink"]["keys"]["blink"][3][0] = json!(p["layers"]["blink"]["keys"]["blink"][3][0].as_f64().unwrap() - 1e-8), "blink", "channel blink, key 3");
     one(&|p| { p["layers"]["saccade"]["keys"]["gaze_x"].as_array_mut().unwrap().pop(); }, "saccade", "none of");
     one(&|p| p["layers"]["saccade"]["keys"]["gaze_x"].as_array_mut().unwrap().push(json!([99.0, 0.0])), "saccade", "the reference has");
-    one(&|p| { p["layers"]["head"]["pulses"]["head_nod"].as_array_mut().unwrap().pop(); }, "head", "only the reference has it");
+    one(&|p| { p["layers"]["head"]["pulses"]["head_pitch"].as_array_mut().unwrap().pop(); }, "head", "only the reference has it");
     // (a gesture taken out of the middle moves every one after it: each is a difference, the first the one taken out)
-    let moved = differences(&|p| { p["layers"]["head"]["pulses"]["head_nod"].as_array_mut().unwrap().remove(0); });
-    assert!(moved.len() > 1 && moved.iter().min_by(|a, b| a.t.total_cmp(&b.t)).unwrap().what.contains("channel head_nod, pulse 0, key 0"));
-    one(&|p| p["layers"]["head"]["pulses"]["head_nod"][2][1][1] = json!(0.5), "head", "channel head_nod, pulse 2, key 1");
+    let moved = differences(&|p| { p["layers"]["head"]["pulses"]["head_pitch"].as_array_mut().unwrap().remove(0); });
+    assert!(moved.len() > 1 && moved.iter().min_by(|a, b| a.t.total_cmp(&b.t)).unwrap().what.contains("channel head_pitch, pulse 0, key 0"));
+    one(&|p| p["layers"]["head"]["pulses"]["head_pitch"][2][1][1] = json!(0.5), "head", "channel head_pitch, pulse 2, key 1");
     one(&|p| { p["layers"]["accent"]["pulses"].as_object_mut().unwrap().remove("brow_raise"); }, "accent", "only the reference has pulses of it");
     one(&|p| p["layers"]["body"]["keys"]["sway"] = json!([[1.0, 0.5]]), "body", "only the plan made has keys of it");
     one(&|p| { p["layers"].as_object_mut().unwrap().remove("look"); }, "look", "only one plan has the layer");

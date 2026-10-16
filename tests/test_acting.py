@@ -814,7 +814,7 @@ def test_an_answer_says_yes_or_no_with_the_head(text, nods, shakes):
     beginning so ("응원") does not, nor a tag's own nod doubled by one."""
     poses = acting.perform({"lines": [{"speaker": "bot", "text": text}]}).poses()
     assert (max(abs(p.get("head_turn", 0.0)) for p in poses) > 0.4) == shakes
-    assert (max(p.get("head_nod", 0.0) for p in poses) > 0.5) == nods
+    assert (max(p.get("head_pitch", 0.0) for p in poses) > 0.7) == nods  # (a sentence's close nods 0.45 at most)
 
 
 @pytest.mark.parametrize("text, feeling, bows", [("고마워, 정말.", "thanks", True), ("감사합니다!", "thanks", True),
@@ -1460,12 +1460,17 @@ def test_the_commonest_feelings_do_something_besides_their_face():
     perf, peak = acted("[장난:0.7] 그걸 이제 알았어.")
     assert peak("wink") > 0.9
     perf, peak = acted("[슬픔:0.7] 강아지가 많이 아프대. 병원에서도 어렵대.")
-    assert peak("head_pitch") >= acting.SAD_BOW - 0.05 and len(perf.layers["head"].pulses["head_pitch"]) == 1
+    # (the head held bowed once, the nods closing the sentences besides it: NOD_GAIN)
+    held = [keys for keys in perf.layers["head"].pulses["head_pitch"] if len(keys) == 4 and keys[1][1] == keys[2][1] > 0]
+    assert peak("head_pitch") >= acting.SAD_BOW - 0.05 and len(held) == 1
     perf, peak = acted("[부끄러움:0.7] 사실 내가 좋아하는 사람이 있어.")
     assert peak("blush") >= acting.SHY_BLUSH - 0.05 and peak("head_turn") >= acting.SHY_TURN - 0.1
-    for text, ch in (("[슬픔:0.4] 조금 아쉽네.", "head_pitch"), ("[부끄러움:0.4] 고마워.", "blush"), ("[장난:0.4] 그래.", "wink")):
+    for text, ch in (("[부끄러움:0.4] 고마워.", "blush"), ("[장난:0.4] 그래.", "wink")):
         _, peak = acted(text)
         assert peak(ch) < 0.15, (text, peak(ch))
+    perf, _ = acted("[슬픔:0.4] 조금 아쉽네.")  # (a mild sorrow: the head not held bowed, its close nodding as ever)
+    assert not [keys for keys in perf.layers["head"].pulses.get("head_pitch", [])
+                if len(keys) == 4 and keys[1][1] == keys[2][1] > 0]
 
 
 def test_the_heart_is_sent_only_by_a_sentence_ending_in_liking():
@@ -1669,7 +1674,7 @@ def test_emoji_say_a_feeling():
     assert max(sum(abs(p.get(ch, 0)) for ch in acting.MOUTH_CHANNELS) for p in perf.poses()) < 0.05
     cry = acting.perform({"lines": [{"speaker": "bot", "text": "😭😭😭"}]})
     assert cry.lines[0]["acted"][0]["intensity"] == 1.0 and {n for _, _, n in cry.effects} == {"welling", "tears"}
-    assert acting.perform({"lines": [{"speaker": "bot", "text": "👍"}]}).layers["head"].pulses["head_nod"]
+    assert acting.perform({"lines": [{"speaker": "bot", "text": "👍"}]}).layers["head"].pulses["head_pitch"]
     assert not acting.perform({"lines": [{"speaker": "bot", "text": "🍕"}]}).beats
     assert acting.perform({"lines": [{"speaker": "bot", "text": "내일 봐 🥰"}]}).beats[0].emotion == "love"
     both = acting.chat_motions({"lines": [{"who": "me", "text": "😂😂"}, {"who": "other", "text": "왜 웃어?"}]})

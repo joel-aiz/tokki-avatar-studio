@@ -1,7 +1,7 @@
 //! A line that says nothing (pipeline/acting.py: perform, the branches of a line {"wait"} and {"direct"}, and
 //! look_and_move): a wait, in which every avatar does an idle preset now and then, and a direction, which its avatar
 //! acts (a feeling worn a while, where to look, the head's moves) while the other waits.
-use super::moves::{bow_head, curve, shake_head};
+use super::moves::{bow_head, curve, nod_head, shake_head};
 use super::{rules_error, Said, Stage};
 use crate::direction::{clean_wait, direction_gesture, direction_span, idle_picks, span_held, Direction, IdleDraw, Span};
 use crate::feeling::{blend, recipe, Mix};
@@ -62,7 +62,7 @@ pub(super) fn look_and_move_until(stage: &mut Stage, given: &Direction, span: &S
     let begun = |at: f64| cut.is_none_or(|cut| at < cut);
     for m in span.head.iter().filter(|m| begun(m.at)) {
         match m.kind.as_str() {
-            "nod" => stage.head.pulse("head_nod", m.at, &curve(&rules.nod)),
+            "nod" => nod_head(stage, m.at, &curve(&rules.nod)),
             "shake" => shake_head(stage, m.at),
             "bow" => bow_head(stage, m.at),
             _ => {

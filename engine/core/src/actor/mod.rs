@@ -461,7 +461,7 @@ impl<'a> Stage<'a> {
         self.feeling.1 = intensity;
         if new {
             self.onsets.push(at - rules.ease_in * 0.5);
-            self.head.pulse("head_nod", at - rules.ease_in, &[(0.0, 0.0), (rules.ease_in * 0.6, 0.12), (rules.ease_in + 0.3, 0.0)]);
+            moves::nod_head(self, at - rules.ease_in, &[(0.0, 0.0), (rules.ease_in * 0.6, 0.12), (rules.ease_in + 0.3, 0.0)]);
         }
         self.feeling.0 = Some(top.to_string());
         Ok(new)
@@ -536,7 +536,7 @@ impl<'a> Stage<'a> {
             self.body.pulse("bounce", at, &moves::bob(rules));
         }
         if nod {
-            self.head.pulse("head_nod", at, &moves::curve(&rules.nod));
+            moves::nod_head(self, at, &moves::curve(&rules.nod));
         }
         if parts.head.as_deref() == Some("bow") {
             moves::bow_head(self, at);
