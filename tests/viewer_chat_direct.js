@@ -69,7 +69,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const before = await page.evaluate(() => window.studioChatGains);
     await page.select('#chat-gain-head', '1.5');
     await ready(4);
-    await page.select('#chat-gain-follow', '0.6,0.8');
+    await page.select('#chat-gain-follow', '0.35,0.25');
     await ready(5);
     const gains = await page.evaluate(() => ({ now: window.studioChatGains, rows: document.querySelectorAll('#chat-log li').length }));
     // 대기 넣기: both avatars wait, each doing what it picks itself

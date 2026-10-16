@@ -415,6 +415,11 @@ pub struct ActingData {
     pub head_follow: [f64; 2],
     #[serde(rename = "lidFollow")]
     pub lid_follow: [f64; 2],
+    /// the head follows the eyes' looks over this many moments this far apart (acting.FOLLOW_SAMPLES, FOLLOW_STEP)
+    #[serde(rename = "followSamples")]
+    pub follow_samples: u32,
+    #[serde(rename = "followStep")]
+    pub follow_step: f64,
     #[serde(rename = "aliveEase")]
     pub alive_ease: f64,
     pub body: ActingBody,
@@ -510,7 +515,11 @@ fn check_clip(
 impl ActingData {
     fn check(&self) -> Result<(), String> {
         let scalars = [self.fps, self.gaze_follow_lag, self.alive_ease, self.effect_ease, self.body.breath_ease, self.body.lean,
-                       self.body.head_breath, self.body.body_to_head, self.body.breath_ref];
+                       self.body.head_breath, self.body.body_to_head, self.body.breath_ref, self.follow_step];
+        // (the head's follow: a moment at least, a few dozen at most, each read a frame)
+        if !(1..=64).contains(&self.follow_samples) {
+            return Err("acting.followSamples must be 1 to 64".into());
+        }
         let arrays = [&self.head_follow[..], &self.lid_follow[..], &self.body.laugh_bounce[..], &self.body.breath_arms[..]];
         if scalars.iter().chain(arrays.iter().flat_map(|a| a.iter())).chain(self.region_lag.values()).any(|v| !v.is_finite()) {
             return Err("acting holds a constant that is not finite".into());

@@ -388,8 +388,8 @@ def test_the_chat_api_tries_larger_looks_and_head_moves(server):
 
     plain = post({})
     assert "gains" not in plain and "gains" not in post({"gains": {"gaze": 1, "head": 1}})
-    big = post({"gains": {"gaze": 2, "head": 1.5, "follow": [0.6, 0.8]}})
-    assert big["gains"] == {"gaze": 2.0, "head": 1.5, "follow": [0.6, 0.8]}
+    big = post({"gains": {"gaze": 2, "head": 1.5, "follow": [0.35, 0.25]}})
+    assert big["gains"] == {"gaze": 2.0, "head": 1.5, "follow": [0.35, 0.25]}
     assert big["duration"] == plain["duration"] and [l["t0"] for l in big["lines"]] == [l["t0"] for l in plain["lines"]]
     assert big["me"]["lottie"] != plain["me"]["lottie"], "the chat is drawn the same with larger looks"
     assert post({})["me"]["lottie"] == plain["me"]["lottie"], "the gains of one chat stay on the next"
@@ -438,7 +438,7 @@ def test_the_chat_room_puts_a_direction_in(server):
     assert all(n > 0 for n in played["players"])
     # the head's moves larger, then the head following the eyes farther: the same chat made again each time
     assert shown["before"] is None
-    assert shown["gains"] == {"now": {"head": 1.5, "follow": [0.6, 0.8]}, "rows": 3}
+    assert shown["gains"] == {"now": {"head": 1.5, "follow": [0.35, 0.25]}, "rows": 3}
     # 대기 넣기: a row of the wait, with what each avatar did by itself, played from it
     waited = shown["waited"]
     assert not waited["need"], waited["need"]

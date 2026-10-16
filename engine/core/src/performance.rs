@@ -297,7 +297,7 @@ impl Performance {
         let mut names: std::collections::BTreeSet<String> = self.layers.iter()
             .filter(|(n, _)| n.as_str() != "body").flat_map(|(_, c)| c.channels().cloned()).collect();
         names.extend(self.alive.iter().map(|a| a.channel.clone()));
-        names.extend(["head_turn", "head_nod", "lid_heavy", "eyes_wide"].map(String::from));
+        names.extend(["head_turn", "head_pitch", "lid_heavy", "eyes_wide"].map(String::from));
         names
     }
 
@@ -365,11 +365,16 @@ impl Performance {
             }
         }
         let back = t - acting.gaze_follow_lag;
-        let follow = |ch: &str| ["gaze", "look", "saccade"].iter().map(|n| self.layer_value(n, ch, back)).sum::<f64>();
-        let (gx, gy) = (follow("gaze_x"), follow("gaze_y"));
+        let looked = |ch: &str, at: f64, layers: &[&str]| layers.iter().map(|n| self.layer_value(n, ch, at)).sum::<f64>();
+        // (the lids after every move of the eyes, the small darts too)
+        let gy = looked("gaze_y", back, &["gaze", "look", "saccade"]);
+        // (the head over a moment, after the looks: not the small darts. acting.py FOLLOW_SAMPLES)
+        let n = acting.follow_samples;
+        let head = |ch: &str| (0..n).map(|j| looked(ch, back - f64::from(j) * acting.follow_step, &["gaze", "look"])).sum::<f64>() / f64::from(n);
+        let (hx, hy) = (head("gaze_x"), head("gaze_y"));
         for (ch, v) in [
-            ("head_turn", acting.head_follow[0] * gx),
-            ("head_nod", acting.head_follow[1] * gy),
+            ("head_turn", acting.head_follow[0] * hx),
+            ("head_pitch", acting.head_follow[1] * hy),
             ("lid_heavy", acting.lid_follow[0] * gy.max(0.0)),
             ("eyes_wide", acting.lid_follow[1] * (-gy).max(0.0)),
         ] {

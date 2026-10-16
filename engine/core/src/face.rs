@@ -9,6 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const EXPR: &str = "expr:";
 const REGIONS: [&str; 5] = ["eyes", "brows", "mouth", "cheeks", "head"];
+/// "expr:<name>@lips" (face_channels.LIPS): its weight on the mouth, as "@mouth", but the drawn teeth stay as the
+/// other faces have them (a feeling passing over the face); its index among the regional weights.
+const LIPS: usize = REGIONS.len();
+/// The index of the teeth's weight in a face's weights: the mouth's without the lips'.
+const TEETH: usize = REGIONS.len();
 const BLINK: [&str; 3] = ["blink", "blink_L", "blink_R"];
 const SQUINT_HEAVY: f64 = 0.6; // face_channels.py:248, a squinted eye's heavy lid
 const WINK_SHUT: f64 = 0.9; // :280, the wink's "^" shows from here
@@ -73,6 +78,11 @@ fn ears_pitch(face: &FaceData, v: f64) -> (f64, f64) {
 
 /// The rig controls of a pose {channel: value, "expr:<name>": weight, "expr:<name>@<region>": weight}.
 /// Channels the data lacks and expressions it lacks are errors (UnknownChannel / UnknownFeeling).
+/// An expression's weight on a region: its own there, else its plain one.
+fn region_weight(regional: &BTreeMap<(&str, usize), f64>, base: &BTreeMap<&str, f64>, name: &str, region: usize) -> f64 {
+    regional.get(&(name, region)).or_else(|| base.get(name)).copied().unwrap_or(0.0)
+}
+
 pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Controls, EngineError> {
     // "expr:<name>": an expression's weight; "@<region>": its weight on one region only
     let mut base: BTreeMap<&str, f64> = BTreeMap::new();
@@ -85,7 +95,7 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
                 if region.is_empty() {
                     base.insert(name, *w);
                 } else {
-                    let Some(r) = REGIONS.iter().position(|x| *x == region) else {
+                    let Some(r) = REGIONS.iter().position(|x| *x == region).or((region == "lips").then_some(LIPS)) else {
                         return Err(EngineError::UnknownChannel(k.clone()));
                     };
                     regional.insert((name, r), *w);
@@ -106,18 +116,22 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
     if let Some(n) = names.iter().find(|n| !face.expressions.contains_key(**n)) {
         return Err(EngineError::UnknownFeeling((*n).into()));
     }
-    let weight = |name: &str, region: usize| regional.get(&(name, region)).or_else(|| base.get(name)).copied().unwrap_or(0.0);
+    // (the mouth's with its lips; the teeth's: the mouth's without them)
+    let teeth = |name: &str| region_weight(&regional, &base, name, 2);
+    let weight = |name: &str, region: usize| {
+        region_weight(&regional, &base, name, region) + if region == 2 { regional.get(&(name, LIPS)).copied().unwrap_or(0.0) } else { 0.0 }
+    };
     let mut chans: BTreeMap<String, f64> = pose_ch.iter().map(|(k, w)| ((*k).into(), *w)).collect();
     for name in &names {
         for (ch, x) in face.expressions[*name].extra.iter() {
             *chans.entry(ch.clone()).or_insert(0.0) += x * weight(name, region_index(face, ch));
         }
     }
-    // [(its motion face, a weight per region)], the ones that show at all
-    let faces: Vec<(&crate::bundle::ExprFace, [f64; 5])> = names.iter()
+    // [(its motion face, a weight per region and the teeth's)], the ones that show at all
+    let faces: Vec<(&crate::bundle::ExprFace, [f64; 6])> = names.iter()
         .map(|name| {
             let e = &face.expressions[*name];
-            (&e.face, std::array::from_fn(|r| weight(name, r) * e.weight))
+            (&e.face, std::array::from_fn(|r| if r == TEETH { teeth(name) * e.weight } else { weight(name, r) * e.weight }))
         })
         .filter(|(_, ws)| ws.iter().any(|w| *w != 0.0))
         .collect();
@@ -222,10 +236,12 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
     for (ch, target) in face.mouth_targets.iter() {
         add(if face.spoken.contains(ch) { &mut spoken } else { &mut mouth }, target, g(ch));
     }
+    let mut held = mouth.clone(); // ...and the mouth whether the teeth hide is read from (the lips' left out)
     for (f, ws) in &faces {
         if let Some(m) = f.morphs.get("mouth") {
             for (target, x) in m.iter() {
                 add(&mut mouth, target, x * ws[2]);
+                add(&mut held, target, x * ws[TEETH]);
             }
         }
     }
@@ -238,8 +254,9 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
     }
     let rest: f64 = mouth.iter().map(|(_, w)| w).sum();
     // whether the mouth is shut (the drawn teeth hide) is the face's, not the words'
-    let held_shut = if rest != 0.0 {
-        mouth.iter().filter(|(t, _)| face.shut_shapes.contains(t)).map(|(_, w)| w).sum::<f64>() * (face.mouth_max / rest).min(1.0)
+    let held_rest: f64 = held.iter().map(|(_, w)| w).sum();
+    let held_shut = if held_rest != 0.0 {
+        held.iter().filter(|(t, _)| face.shut_shapes.contains(t)).map(|(_, w)| w).sum::<f64>() * (face.mouth_max / held_rest).min(1.0)
     } else { 0.0 };
     if rest > face.mouth_max - said {
         for (_, w) in mouth.iter_mut() {
@@ -262,7 +279,7 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
     }
     // the drawn upper teeth hide on a shut mouth, all at once
     let mut shut = held_shut + out;
-    shut += faces.iter().map(|(f, ws)| f.teeth_hidden * ws[2]).sum::<f64>();
+    shut += faces.iter().map(|(f, ws)| f.teeth_hidden * ws[TEETH]).sum::<f64>();
     let u = ((shut - face.teeth_hide[0]) / (face.teeth_hide[1] - face.teeth_hide[0])).clamp(0.0, 1.0);
     c.opacity.insert("drawn_teeth".into(), 100.0 * (1.0 - smoothstep(u)));
 

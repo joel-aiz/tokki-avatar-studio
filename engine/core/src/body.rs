@@ -312,7 +312,8 @@ pub fn check(shared: &Shared, perf: &Performance, motion_type: &str) -> Result<(
         match name.strip_prefix("expr:") {
             Some(rest) => {
                 let (feeling, region) = rest.split_once('@').map_or((rest, None), |(n, r)| (n, Some(r)));
-                if region.is_some_and(|r| !REGIONS.contains(&r)) {
+                // (the lips: a passing feeling's mouth, face_channels.LIPS)
+                if region.is_some_and(|r| !REGIONS.contains(&r) && r != "lips") {
                     return Err(EngineError::UnknownChannel(name.clone()));
                 }
                 if feeling != "neutral" && !shared.face.expressions.contains_key(feeling) {

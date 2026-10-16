@@ -127,7 +127,7 @@ fn a_direction_is_acted_and_one_held_is_released() {
     // a direction of a nod: done a moment after it arrives
     chat.direct(Who::Me, r#"{"head": ["nod"]}"#, Some(60.0)).unwrap();
     let (me, _) = chat.plans(60.0).unwrap();
-    let nod = (0..20).map(|k| me.value("head", "head_nod", 60.0 + 0.05 * k as f64 - me.origin())).fold(0.0f64, f64::max);
+    let nod = (0..20).map(|k| me.value("head", "head_pitch", 60.0 + 0.05 * k as f64 - me.origin())).fold(0.0f64, f64::max);
     assert!(nod > 0.05, "no nod ({nod})");
     // a message after a held direction lets it go too
     chat.direct_preset(Who::Me, "event_typing", Some(70.0)).unwrap();

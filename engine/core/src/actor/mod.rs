@@ -153,6 +153,9 @@ pub(crate) struct Stage<'a> {
     pub line_no: u32,
     /// the line's own random numbers
     pub rng: PyRandom,
+    /// ...and its variation's (VARY_*: how a sentence closes, the word it beats on, where a look aside goes), on a
+    /// stream of their own
+    pub vary: PyRandom,
     /// s the avatar's last words so far end at (the greatest end of acting.py's `beats` of the speaker "bot")
     pub said_until: Option<f64>,
     /// s a syllable
@@ -299,6 +302,7 @@ impl<'a> Stage<'a> {
             heard: None,
             line_no: first_no,
             rng: PyRandom::new(seed),
+            vary: PyRandom::new(seed),
             said_until: None,
             syllable,
             me,
@@ -351,6 +355,7 @@ impl<'a> Stage<'a> {
         }
         let speaker = if line.who == self.me { "bot" } else { "user" };
         self.rng = PyRandom::new(seed_of(&format!("{line_no}:{speaker}:{}", line.text)));
+        self.vary = PyRandom::new(seed_of(&format!("{line_no}:vary:{speaker}:{}", line.text)));
         if let Some(seconds) = line.wait {
             return directing::wait(self, seconds);
         }
@@ -456,7 +461,7 @@ impl<'a> Stage<'a> {
         self.feeling.1 = intensity;
         if new {
             self.onsets.push(at - rules.ease_in * 0.5);
-            self.head.pulse("head_nod", at - rules.ease_in, &[(0.0, 0.0), (rules.ease_in * 0.6, 0.12), (rules.ease_in + 0.3, 0.0)]);
+            moves::nod_head(self, at - rules.ease_in, &[(0.0, 0.0), (rules.ease_in * 0.6, 0.12), (rules.ease_in + 0.3, 0.0)], true);
         }
         self.feeling.0 = Some(top.to_string());
         Ok(new)
@@ -481,9 +486,17 @@ impl<'a> Stage<'a> {
         let side = self.rng.choice(&[-1.0, 1.0]);
         let [x, y] = match mood.look_to {
             Some(to) => to,
-            None => [size, 0.1 * self.rng.choice(&[-1.0, 1.0])],
+            None => {
+                // (aside, aside and up, aside and down: VARY_LOOKS, on the line's own stream)
+                let y = 0.1 * self.rng.choice(&[-1.0, 1.0]);
+                let looks = &self.rules.vary_looks;
+                let at: Vec<usize> = (0..looks.len()).collect();
+                [size, looks[self.vary.choice(&at)].1.unwrap_or(y)]
+            }
         };
-        for (ch, v) in [("gaze_x", x * side), ("gaze_y", y)] {
+        // (a small look: GAZE_GAIN)
+        let gain = self.rules.gaze_gain;
+        for (ch, v) in [("gaze_x", x * side * gain), ("gaze_y", y * gain)] {
             self.gaze.pulse(ch, at, &[(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)]);
         }
         self.gaze_shifts.extend([at + 0.1, at + hold + 0.15]);
@@ -525,7 +538,7 @@ impl<'a> Stage<'a> {
             self.body.pulse("bounce", at, &moves::bob(rules));
         }
         if nod {
-            self.head.pulse("head_nod", at, &moves::curve(&rules.nod));
+            moves::nod_head(self, at, &moves::curve(&rules.nod), false);
         }
         if parts.head.as_deref() == Some("bow") {
             moves::bow_head(self, at);

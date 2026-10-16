@@ -143,7 +143,7 @@ def test_every_constant_the_face_rules_read_is_in_the_face_data():
                "HEAD_NOD": "headNod", "HEAD_PITCH": "headPitch", "HEAD_TILT": "headTilt", "HEAD_TURN": "headTurn",
                "LID_FLOOR": "lidFloor", "LID_REST": "lidRest", "EYE_TOP": "eyeTop", "LID_THIN": "lidThin", "LID_SHAPES": "lidShapes", "LID_TARGETS": "lidTargets",
                "MOUTH_INNER": "mouthInner", "MOUTH_MAX": "mouthMax", "MOUTH_OPENING": "mouthOpening",
-               "MOUTH_TARGETS": "mouthTargets", "OPEN_SHAPES": "openShapes", "REGIONS": "regions",
+               "MOUTH_TARGETS": "mouthTargets", "OPEN_SHAPES": "openShapes", "REGIONS": "regions", "LIPS": "regions",
                "SHUT_SHAPES": "shutShapes", "SPOKEN": "spoken", "TEETH_HIDE": "teethHide"}
     source = inspect.getsource(face_channels.controls) + inspect.getsource(face_channels.limit_lids)
     read = {n for n in re.findall(r"\b[A-Z][A-Z_0-9]+\b", source) if hasattr(face_channels, n)}

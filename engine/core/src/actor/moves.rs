@@ -2,7 +2,7 @@
 //! shake_head, question_kind, ask, micro): each lays its gestures on the stage's layers.
 use super::{input, rules_error, Stage, EXPR};
 use crate::feeling::Sentence;
-use crate::pynum::py_max;
+use crate::pynum::{py_max, py_min};
 use crate::rules::Rules;
 use crate::text;
 use crate::EngineError;
@@ -10,6 +10,36 @@ use crate::EngineError;
 /// A curve of the rules ([[s, value], ...]) as a gesture's keys.
 pub(super) fn curve(keys: &[[f64; 2]]) -> Vec<(f64, f64)> {
     keys.iter().map(|&[t, v]| (t, v)).collect()
+}
+
+/// acting.py: grown. A small move of the head's keys HEAD_GAIN as far, HEAD_MAX at most.
+pub(super) fn grown(rules: &Rules, keys: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let peak = keys.iter().fold(0.0, |most: f64, &(_, v)| py_max(most, v.abs()));
+    let k = if peak != 0.0 { py_min(rules.head_gain, rules.head_max / peak) } else { rules.head_gain };
+    keys.iter().map(|&(t, v)| (t, v * k)).collect()
+}
+
+/// acting.py: bowing. Is a move of the head laid already bowing it (head_pitch) between a and b s?
+pub(super) fn bowing(stage: &Stage, a: f64, b: f64) -> bool {
+    stage.head.pulses().get("head_pitch").is_some_and(|tracks| {
+        tracks.iter().any(|on| on.first().is_some_and(|first| first.0 < b) && on.last().is_some_and(|last| a < last.0))
+    })
+}
+
+/// acting.py: nod_head. A nod at `at` (keys: (s, how far), below 0 the chin up): the head bows in its outline
+/// (head_pitch), NOD_GAIN as far as the keys say; `small`: one of the actor's own small moves (grown), made only while
+/// no other bows the head.
+pub(super) fn nod_head(stage: &mut Stage, at: f64, keys: &[(f64, f64)], small: bool) {
+    let gain = stage.rules.nod_gain;
+    let mut keys: Vec<(f64, f64)> = keys.iter().map(|&(t, v)| (t, v * gain)).collect();
+    if small {
+        let (a, b) = (at + keys.first().map_or(0.0, |k| k.0), at + keys.last().map_or(0.0, |k| k.0));
+        if bowing(stage, a, b) {
+            return;
+        }
+        keys = grown(stage.rules, &keys);
+    }
+    stage.head.pulse("head_pitch", at, &keys);
 }
 
 /// The body bobbing twice (the laugh's bounce, smaller: JOY_BOB), as a feeling that bobs comes on.
@@ -52,6 +82,30 @@ pub(super) fn bow_head(stage: &mut Stage, at: f64) {
     stage.gaze_shifts.push(at + 0.1);
 }
 
+/// acting.py: bowed_until. When the head's own nod or bow at a sentence's start is over (direct: the first word of an
+/// answer, a 끄덕 or 꾸벅 tag), or None: the sentence's close does not nod over it (both bow the head, head_pitch).
+pub(super) fn bowed_until(rules: &Rules, s: &Sentence, answer: bool) -> Option<f64> {
+    let nod = rules.nod.last().map_or(0.0, |key| key[0]);
+    let bow = rules.bow.last().map_or(0.0, |key| key[0]);
+    let mut ends = Vec::new();
+    if answer {
+        let word = text::first_word(&s.text);
+        if rules.yes_words.contains(&word) {
+            ends.push(nod);
+        } else if rules.bow_words.iter().any(|w| word.starts_with(w.as_str())) {
+            ends.push(bow);
+        }
+    }
+    for tag in &s.tags {
+        match tag_words(tag).first().map(String::as_str) {
+            Some("끄덕") => ends.push(nod),
+            Some("꾸벅") => ends.push(bow),
+            _ => {}
+        }
+    }
+    ends.into_iter().reduce(py_max).map(|end| s.start + end)
+}
+
 /// acting.py: shake_head (1077). A head shake from `at` (SHAKE): the head turns from side to side, tipping a little
 /// with each swing.
 pub(super) fn shake_head(stage: &mut Stage, at: f64) {
@@ -69,7 +123,7 @@ pub(super) fn direct(stage: &mut Stage, s: &Sentence, answer: bool) -> Result<()
     if answer {
         let word = text::first_word(&s.text);
         if rules.yes_words.contains(&word) {
-            stage.head.pulse("head_nod", s.start, &curve(&rules.nod));
+            nod_head(stage, s.start, &curve(&rules.nod), false);
         } else if rules.no_words.contains(&word) {
             shake_head(stage, s.start);
         } else if rules.bow_words.iter().any(|w| word.starts_with(w.as_str())) {
@@ -82,7 +136,7 @@ pub(super) fn direct(stage: &mut Stage, s: &Sentence, answer: bool) -> Result<()
         let arg = words.get(1);
         match name.as_str() {
             "윙크" => wink(stage, s.stop, 0.55, true), // at the end of the sentence
-            "끄덕" => stage.head.pulse("head_nod", s.start, &curve(&rules.nod)),
+            "끄덕" => nod_head(stage, s.start, &curve(&rules.nod), false),
             "도리도리" => shake_head(stage, s.start),
             "꾸벅" => bow_head(stage, s.start),
             "갸웃" => {
@@ -174,6 +228,8 @@ pub(super) fn micro(stage: &mut Stage, s: &Sentence, feeling: &str) -> Result<()
         let dip: Vec<(f64, f64)> = rules.micro.iter().map(|&[t, v]| (t, -0.6 * v)).collect();
         stage.accent.pulse(&format!("{EXPR}{shown}"), at, &dip);
     }
-    stage.look.pulse("gaze_y", at, &[(0.0, 0.0), (0.1, 0.3), (0.3, 0.3), (0.45, 0.0)]);
+    // (a small look: GAZE_GAIN)
+    let down = 0.3 * stage.rules.gaze_gain;
+    stage.look.pulse("gaze_y", at, &[(0.0, 0.0), (0.1, down), (0.3, down), (0.45, 0.0)]);
     Ok(())
 }

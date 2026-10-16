@@ -538,7 +538,8 @@ def test_the_head_moves_as_the_actors_own_nod_shake_bow_and_tilt():
     (_, _, nod), (_, _, shake), (_, _, tilt), (_, _, bow) = moves
     peak = lambda track: max(track, key=lambda kv: abs(kv[1]))  # noqa: E731
     dt, v = peak(acting.NOD)
-    assert head.value("head_nod", nod + dt) >= v - 1e-6  # (the listening before may add to it; never less)
+    # (the head bowed: head_pitch, NOD_GAIN; the listening before may add to it, never less)
+    assert head.value("head_pitch", nod + dt) >= v * acting.NOD_GAIN - 1e-6
     dt, v = peak(acting.SHAKE)
     assert head.value("head_turn", shake + dt) == pytest.approx(v, abs=1e-6)
     assert head.value("head_tilt", tilt + 0.35 + acting.DIRECT_TILT_HOLD / 2) == pytest.approx(acting.DIRECT_TILT, abs=1e-6)

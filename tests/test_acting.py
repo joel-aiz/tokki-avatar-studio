@@ -813,8 +813,12 @@ def test_an_answer_says_yes_or_no_with_the_head(text, nods, shakes):
     """A line's first word says yes (a nod) or no (a head shake) with the head, as a tag does; a word merely
     beginning so ("응원") does not, nor a tag's own nod doubled by one."""
     poses = acting.perform({"lines": [{"speaker": "bot", "text": text}]}).poses()
-    assert (max(abs(p.get("head_turn", 0.0)) for p in poses) > 0.4) == shakes
-    assert (max(p.get("head_nod", 0.0) for p in poses) > 0.5) == nods
+    # (a shake swings to both sides; a look far aside turns the head to one: VARY_MOVES)
+    turns = [p.get("head_turn", 0.0) for p in poses]
+    assert (max(turns) > 0.3 and min(turns) < -0.3) == shakes
+    head = acting.perform({"lines": [{"speaker": "bot", "text": text}]}).layers["head"]  # (a nod of yes: NOD, bowed)
+    yes = max(v for _, v in acting.NOD) * acting.NOD_GAIN
+    assert any(abs(max(v for _, v in keys) - yes) < 1e-9 for keys in head.pulses.get("head_pitch", [])) == nods
 
 
 @pytest.mark.parametrize("text, feeling, bows", [("고마워, 정말.", "thanks", True), ("감사합니다!", "thanks", True),
@@ -1277,11 +1281,25 @@ def test_the_budget_lets_a_line_change_its_face_twice_at_most_holding_each():
 
 
 def test_a_brief_feeling_passes_over_the_face_held():
-    """A -> a brief B -> A: A held throughout, B a glance over it (the accent layer), no new face for it."""
+    """A -> a brief B -> A: A held throughout, B a glance over it (the accent layer), no new face for it: region by
+    region, its mouth on the lips (fc.LIPS: drawn, but the teeth stay as the held face has them)."""
     perf = acting.perform({"lines": [{"speaker": "bot", "text": "[슬픔] 오늘 정말 힘든 하루였어. [놀람] 헉! [슬픔] 그래도 이제 집에 왔어."}]})
     assert [b.emotion for b in perf.beats] == ["sad", "sad", "sad"]
     b = perf.beats[1]
-    assert max(perf.layers["accent"].value("expr:surprise", b.start + k / 30) for k in range(-6, 12)) > 0.2
+    accent = perf.layers["accent"]
+    for region in ("eyes", fc.LIPS):
+        assert max(accent.value(f"expr:surprise@{region}", b.start + k / 30) for k in range(-6, 12)) > 0.2
+    assert not any(accent.value(f"expr:surprise{at}", b.start + k / 30) for at in ("", "@mouth") for k in range(-6, 12))
+
+
+def test_a_passing_feeling_draws_its_mouth_but_leaves_the_teeth_as_they_were():
+    """fc.LIPS: a shut mouth passing over a face that shows its teeth draws its shape, and the teeth stay; on the mouth
+    itself the same weight hides them."""
+    joy = {"expr:joy": 0.6}
+    lips, mouth = fc.controls({**joy, "expr:curious@lips": 0.8}), fc.controls({**joy, "expr:curious@mouth": 0.8})
+    assert fc.controls(joy).opacity["drawn_teeth"] == 100
+    assert lips.opacity["drawn_teeth"] == 100 and mouth.opacity["drawn_teeth"] == 0
+    assert lips.morphs["mouth"] == mouth.morphs["mouth"]
 
 
 def test_a_near_face_eases_over_without_a_new_face():
@@ -1446,12 +1464,17 @@ def test_the_commonest_feelings_do_something_besides_their_face():
     perf, peak = acted("[장난:0.7] 그걸 이제 알았어.")
     assert peak("wink") > 0.9
     perf, peak = acted("[슬픔:0.7] 강아지가 많이 아프대. 병원에서도 어렵대.")
-    assert peak("head_pitch") >= acting.SAD_BOW - 0.05 and len(perf.layers["head"].pulses["head_pitch"]) == 1
+    # (the head held bowed once, the nods closing the sentences besides it: NOD_GAIN)
+    held = [keys for keys in perf.layers["head"].pulses["head_pitch"] if len(keys) == 4 and keys[1][1] == keys[2][1] > 0]
+    assert peak("head_pitch") >= acting.SAD_BOW - 0.05 and len(held) == 1
     perf, peak = acted("[부끄러움:0.7] 사실 내가 좋아하는 사람이 있어.")
     assert peak("blush") >= acting.SHY_BLUSH - 0.05 and peak("head_turn") >= acting.SHY_TURN - 0.1
-    for text, ch in (("[슬픔:0.4] 조금 아쉽네.", "head_pitch"), ("[부끄러움:0.4] 고마워.", "blush"), ("[장난:0.4] 그래.", "wink")):
+    for text, ch in (("[부끄러움:0.4] 고마워.", "blush"), ("[장난:0.4] 그래.", "wink")):
         _, peak = acted(text)
         assert peak(ch) < 0.15, (text, peak(ch))
+    perf, _ = acted("[슬픔:0.4] 조금 아쉽네.")  # (a mild sorrow: the head not held bowed, its close nodding as ever)
+    assert not [keys for keys in perf.layers["head"].pulses.get("head_pitch", [])
+                if len(keys) == 4 and keys[1][1] == keys[2][1] > 0]
 
 
 def test_the_heart_is_sent_only_by_a_sentence_ending_in_liking():
@@ -1481,7 +1504,9 @@ def test_a_rules_gesture_and_a_mark_rest_before_they_come_again():
 def test_the_other_feelings_hold_something_while_they_speak(tag, channel):
     perf = acting.perform({"lines": [{"speaker": "bot", "text": f"[{tag}:0.7] 오늘 일은 그렇게 됐어."}]})
     layer = perf.layers["head"]
+    # (the head's own small move: HEAD_GAIN as far, HEAD_MAX at most)
     want = abs(next(v for _, ch, v, _ in acting.ACCENT_HELD[acting.TAG_EMOTIONS[tag]] if ch == channel))
+    want = min(want * acting.HEAD_GAIN, acting.HEAD_MAX)
     assert any(any(abs(abs(v) - want) < 1e-6 for _, v in p) for p in layer.pulses.get(channel, []))
 
 
@@ -1655,8 +1680,31 @@ def test_emoji_say_a_feeling():
     assert max(sum(abs(p.get(ch, 0)) for ch in acting.MOUTH_CHANNELS) for p in perf.poses()) < 0.05
     cry = acting.perform({"lines": [{"speaker": "bot", "text": "😭😭😭"}]})
     assert cry.lines[0]["acted"][0]["intensity"] == 1.0 and {n for _, _, n in cry.effects} == {"welling", "tears"}
-    assert acting.perform({"lines": [{"speaker": "bot", "text": "👍"}]}).layers["head"].pulses["head_nod"]
+    assert acting.perform({"lines": [{"speaker": "bot", "text": "👍"}]}).layers["head"].pulses["head_pitch"]
     assert not acting.perform({"lines": [{"speaker": "bot", "text": "🍕"}]}).beats
     assert acting.perform({"lines": [{"speaker": "bot", "text": "내일 봐 🥰"}]}).beats[0].emotion == "love"
     both = acting.chat_motions({"lines": [{"who": "me", "text": "😂😂"}, {"who": "other", "text": "왜 웃어?"}]})
     assert both["me"][1].lines[0]["t1"] == pytest.approx(both["other"][1].lines[0]["t1"])
+
+
+def test_the_same_judgement_is_not_acted_the_same_way_twice():
+    """VARY_*: the same words said again close with another of the head's moves, beat on another word or none, and
+    look aside another way; the same script is acted the same way every time; a question chooses none, and a lean
+    stays well below a question's tilt."""
+    calm = "[잔잔함] 어제 친구랑 같이 동네 공원에 갔었어. 날씨가 좋아서 한참 걷다가 왔어."
+    script = {"lines": [{"speaker": "bot", "text": calm}] * 12}
+    perf = acting.perform(script)
+    drawn = [a["vary"] for line in perf.lines for a in line["acted"]]
+    assert drawn == [a["vary"] for line in acting.perform(script).lines for a in line["acted"]]
+    assert {v["end"] for v in drawn if "end" in v} == {"nod", "tilt", "double"}
+    # (a large move, now and then: all but an exclamation's)
+    assert {v["move"] for v in drawn if "move" in v} == set(acting.VARY_MOVES) - {"chin_up"}
+    assert len({v.get("beat") for v in drawn}) >= 3  # (other words, and none)
+    # (the eyes away more than one way: a glance's VARY_LOOKS, a large move's)
+    assert len({where for v in drawn for where in v["looks"]} | {v["move"] for v in drawn if v.get("move", "").startswith("look")}) >= 3
+    # (a close's lean below a question's tilt; a tilt held, a large move, as far as the rig's)
+    assert acting.VARY_TILT < 0.6 * acting.BEHAVIORS["calm"].head
+    worst = max(abs(perf.pose(k / acting.FPS).get("head_tilt", 0.0)) for k in range(int(perf.duration * acting.FPS)))
+    assert 0.5 < worst < max(v for _, v in acting.VARY_TILT_HOLD) + 0.1
+    asked = acting.perform({"lines": [{"speaker": "bot", "text": "[잔잔함] 내일 같이 공원에 갈래?"}]})
+    assert "end" not in asked.lines[0]["acted"][0]["vary"]

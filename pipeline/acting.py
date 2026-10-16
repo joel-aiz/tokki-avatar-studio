@@ -39,8 +39,28 @@ SETTLE_AFTER = 3.0       # s an emotion holds full before settling
 SETTLE_TO = 0.75         # share of the intensity it settles to
 SETTLE_OVER = 2.0        # s it takes to settle
 GAZE_FOLLOW_LAG = 0.1    # s the head follows the eyes after
-HEAD_FOLLOW = (0.35, 0.25)  # head turn per gaze x, head bow per gaze y
+# how far the head follows the eyes: head_turn per gaze x, head_pitch (a bow, as the rig tab's "시선 따라 머리도":
+# motions.LOOK_HEAD) per gaze y. Chosen in the chat tab's comparison over (0.35, 0.25), when the head moved down whole
+# (head_nod) with a look down
+HEAD_FOLLOW = (0.6, 0.8)
+# ...over these many moments this far apart (0.3 s): the head comes round more softly than the eyes; following them
+# as they went, this far, it moved more than 0.2 a frame (over 0.2 s, still where a nod went the same way). Over
+# 0.4 s the head stood so still as the eyes swept that a blink with them stood out as a jump (인상 2, 점검)
+FOLLOW_SAMPLES, FOLLOW_STEP = 7, 0.05
 LID_FOLLOW = (0.3, 0.15)    # upper lids down per look down, eyes wider per look up
+# × the actor's own small looks (a glance between sentences, a listener's eyes on the other avatar, a quiet peak's look
+# down, the eyes away while saying, a micro expression's): chosen in the chat tab's comparison. Not the looks already
+# as far as the rig tab's (a direction's places, the waiting's, a 시선 tag's, a question's, a large move's): taken this
+# far besides, they went past the eyes' end and the waiting's moved 0.4 a frame. Not the small darts
+GAZE_GAIN = 1.5
+# × the actor's own small moves of the head (a sentence's close, a lift on a stressed word, the nod of a feeling coming
+# on, a listener's nods and tilt, a feeling's held turn, tilt or bow, the bob on a glad voice): chosen in the chat
+# tab's comparison. Not the moves already large (a question's tilt, a direction's, a bow, a shake, a nod of yes, the
+# large moves of VARY_MOVES): taken twice as far they went past the channels' ends. Nor a close's lean (VARY_TILT): as
+# far as a question's tilt, a statement read as asked. None goes past HEAD_MAX
+HEAD_GAIN = 2.0
+HEAD_MAX = 0.85
+CLOSE_FROM = 0.35  # s before a sentence's end its close moves the head from (a lift on a stressed word ends before it)
 # a feeling comes over the face region by region, not all at once like a switch: the eyes first, the brows a
 # frame after, then the mouth, the cheeks it pushes up, and the head last (whole frames after the eyes: each
 # region shows the eyes' face of a few frames before, never a new in-between)
@@ -52,6 +72,33 @@ ALIVE = (("head_tilt", 0.08, False), ("head_nod", 0.1, False), ("brow_raise", 0.
 ALIVE_PERIOD = (2.6, 5.5)
 ALIVE_EASE = 0.8   # s the drifts take to come in at the start and die out at the end
 ASYM = (0.05, 0.12)  # how far a sentence's face leans to one side (face_channels asym), a side at random
+# variation: the same judgement is not acted the same way twice. Each line draws on a stream of its own (the other
+# draws stay as they were) which of a few moves a sentence makes, never how big: a little bigger or smaller (a gesture,
+# a nod, how far the eyes go, how much later the face comes on) could not be told apart (docs/face-acting.md).
+# The head: how a statement closes (a nod; a nod leaning to a side; two small nods), an exclamation (up; up leaning to a
+# side), and a light beat on a word of a sentence with no stressed word (VARY_BEAT_*)
+VARY_END = (("nod", 0.4), ("tilt", 0.35), ("double", 0.25))  # (how, its share)
+VARY_TILT = 0.33         # head_tilt (× HEAD_TILT 6°) of the lean, × the head's move (well below a question's tilt, 0.6:
+                         # leaning further, a statement read as asked)
+VARY_BEAT = 0.5          # the chance of a beat
+VARY_BEAT_MIN = 6        # syllables a sentence has at least for one
+VARY_BEAT_NOD, VARY_BEAT_BROW = 0.16, 0.2  # the head lifted (× the head's move), the brows raised
+# The eyes: a look aside (where the feeling looks nowhere of its own) goes straight aside, aside and up, or aside and down
+VARY_LOOKS = (("aside", None), ("up", -0.3), ("down", 0.3))  # (where, its gaze_y; None: as ever, a hair up or down)
+# A move of the head and the eyes as large as the rig tab's and the waiting presets' (the actor's own are small: a
+# sentence's close nods 0.45, a glance goes 0.3): now and then one in place of the close (a statement's: a big nod, a
+# tilt held; an exclamation's: the head thrown back) or of the look away between two sentences (the eyes far aside,
+# the head turning with them; up and aside, thinking; down and back up)
+VARY_MOVE = 0.5  # the chance a sentence makes one (of those its place allows)
+VARY_MOVES = ("big_nod", "tilt_hold", "chin_up", "look_aside", "look_up", "look_down")
+VARY_BIG_NOD = [(-0.3, 0.0), (0.05, 1.0), (0.34, 0.15), (0.63, 0.6), (1.0, 0.0)]  # head_pitch from the close (× the
+                                                                                   # head's move, 1 at most)
+VARY_TILT_HOLD = [(-0.25, 0.0), (0.1, 0.7), (0.7, 0.7), (1.15, 0.0)]  # head_tilt to a side from the close (likewise)
+VARY_CHIN_UP = [(-0.35, 0.0), (-0.05, -0.6), (0.3, -0.6), (0.7, 0.0)]  # head_pitch from an exclamation's close (likewise)
+VARY_LOOK_FAR = 0.8   # how far the eyes go aside (the feeling's own way, where it has one)
+VARY_LOOK_HEAD = 0.15  # head_turn per gaze_x besides the head following the eyes (HEAD_FOLLOW): half the look in all
+VARY_LOOK_UP = (0.5, -0.7, 0.3, -0.15)  # up and aside: gaze x (to a side), y; head_tilt (to that side), head_pitch
+VARY_LOOK_DOWN = (0.25, 0.6, 0.0, 0.3)  # down and back up: likewise
 START_REST = 0.4        # s of rest face before the first line
 # ...and before the words of a performance that opens by speaking (or a chat: its first line is someone's words),
 # room for the face to come in from rest: it did before the start, the first frame already half a feeling
@@ -452,7 +499,7 @@ DIRECT_PLACES = 12              # the most places a direction looks at
 # SHAKE, BOW: as the cue tags' and the first words'), and a tilt held a moment (to a side at random, or the one named)
 DIRECT_HEADS = ("nod", "shake", "bow", "tilt", "tilt_left", "tilt_right")
 DIRECT_TILT, DIRECT_TILT_HOLD = 0.8, 1.0  # head_tilt of a tilt (the cue tag's), s it is held
-DIRECT_HEAD_LENGTHS = {"nod": 0.9, "shake": 1.45, "bow": 1.2, "tilt": 0.35 + DIRECT_TILT_HOLD + 0.45}  # s each takes
+DIRECT_HEAD_LENGTHS = {"nod": 1.2, "shake": 1.45, "bow": 1.2, "tilt": 0.35 + DIRECT_TILT_HOLD + 0.45}  # s each takes
 DIRECT_HEAD_GAP = 0.2           # s between two moves of the head
 DIRECT_HEAD_MOVES = 6           # the most a direction has
 # the presets (catalog/direction_presets.json): [{"id", "group": "idle" | "event", "label", "direct"}]. idle: what an
@@ -1238,10 +1285,15 @@ class Performance:
                 pose[ch] = pose.get(ch, 0.0) + (big - 1.0) * self.layers["head"].value(ch, t)
         # the face follows the eyes a moment later: the head turns and bows a little after them, the
         # upper lids come down with a look down and open with a look up
-        gx, gy = (sum(self.layers[n].value(ch, t - GAZE_FOLLOW_LAG) * (1.0 if n == "saccade" else wide)
-                      for n in ("gaze", "look", "saccade"))
+        looked = lambda ch, at, darts=True: sum(  # noqa: E731
+            self.layers[n].value(ch, at) * (1.0 if n == "saccade" else wide) for n in ("gaze", "look", "saccade")
+            if darts or n != "saccade")
+        gy = looked("gaze_y", t - GAZE_FOLLOW_LAG)  # (the lids after every move of the eyes, the small darts too)
+        # (the head over a moment, FOLLOW_SAMPLES, after the looks: not the small darts. Bowed as far as the rig tab's,
+        # it went on nodding to them, and was not at rest when a wait was over)
+        hx, hy = (sum(looked(ch, t - GAZE_FOLLOW_LAG - j * FOLLOW_STEP, False) for j in range(FOLLOW_SAMPLES)) / FOLLOW_SAMPLES
                   for ch in ("gaze_x", "gaze_y"))
-        for ch, v in (("head_turn", follow[0] * gx), ("head_nod", follow[1] * gy),
+        for ch, v in (("head_turn", follow[0] * hx), ("head_pitch", follow[1] * hy),
                       ("lid_heavy", LID_FOLLOW[0] * max(gy, 0.0)), ("eyes_wide", LID_FOLLOW[1] * max(-gy, 0.0))):
             if v:
                 pose[ch] = pose.get(ch, 0.0) + v
@@ -1287,7 +1339,9 @@ def raspberry(s, accent, head):
 # A little smaller and slower than the motion's (0.6, 0.23 s apart): the face moves no more than 0.2 a frame
 SHAKE = [(0.0, 0.0), (0.25, -0.5), (0.55, 0.5), (0.85, -0.35), (1.15, 0.2), (1.45, 0.0)]
 SHAKE_TIP = 0.5  # head_tilt per head_turn of a shake (motions.SHAKE_TIP: 3 of HEAD_TILT's 6 degrees)
-NOD = [(0.0, 0.0), (0.22, 0.65), (0.42, 0.1), (0.62, 0.5), (0.9, 0.0)]
+# a nod's two dips (× NOD_GAIN on head_pitch). A little slower than they were as head_nod (0.9 s): bowed as far, the
+# face moved more than 0.2 a frame (with the head following the eyes besides: 1.1 s was not enough)
+NOD = [(0.0, 0.0), (0.3, 0.65), (0.57, 0.1), (0.84, 0.5), (1.2, 0.0)]
 # an answer's first word says yes or no with the head as well: a nod, a shake (unless a tag already says it)
 YES_WORDS = {"응", "응응", "네", "넵", "예", "맞아", "맞아요", "맞지", "그럼", "그럼요", "물론", "물론이지", "당연하지"}
 NO_WORDS = {"아니", "아니야", "아니요", "아뇨", "아냐", "안돼", "싫어"}
@@ -1296,6 +1350,35 @@ NO_WORDS = {"아니", "아니야", "아니요", "아뇨", "아냐", "안돼", "�
 BOW = [(0.0, 0.0), (0.4, 1.2), (0.65, 1.2), (1.2, 0.0)]
 BOW_WORDS = ("고마", "고맙", "감사", "미안", "죄송")
 HEAD_TAGS = ("끄덕", "도리도리", "꾸벅")  # tags moving the head that an answer's own nod, shake or bow gives way to
+# a nod (and the chin lifted: below 0) bows the head in its outline (head_pitch, as motions.nod does and the rig tab's
+# head stick), NOD_GAIN as far as its keys say. Moved down whole (head_nod: 1.2 px at a sentence's close) a nod was not
+# seen, and nor were the ways a sentence closes (VARY_END). The head's bob on a glad voice, a laugh's toss and the
+# drifts stay moves of the whole head
+NOD_GAIN = 1.5
+
+
+def grown(keys):
+    """A small move of the head's keys HEAD_GAIN as far, HEAD_MAX at most."""
+    peak = max(abs(v) for _, v in keys)
+    k = min(HEAD_GAIN, HEAD_MAX / peak) if peak else HEAD_GAIN
+    return [(a, v * k) for a, v in keys]
+
+
+def bowing(head, a, b):
+    """Is a move of the head laid already bowing it (head_pitch) between a and b s?"""
+    return any(on[0][0] < b and a < on[-1][0] for on in head.pulses.get("head_pitch", []))
+
+
+def nod_head(head, at, keys, small=False):
+    """A nod at `at` (keys: (s, how far), below 0 the chin up), on the head layer; `small`: one of the actor's own small
+    moves (grown), made only while no other bows the head: one at a time (a feeling's nod coming on and a lift on the
+    first word, grown, added up to more than 0.2 a frame)."""
+    keys = [(a, v * NOD_GAIN) for a, v in keys]
+    if small:
+        if bowing(head, at + keys[0][0], at + keys[-1][0]):
+            return
+        keys = grown(keys)
+    head.pulse("head_pitch", at, keys)
 
 
 def first_word(text):
@@ -1313,7 +1396,7 @@ def direct(s, rng, accent, head, look, gaze_shifts, answer=False):
     if answer:
         word = first_word(s.text)
         if word in YES_WORDS:
-            head.pulse("head_nod", s.start, NOD)
+            nod_head(head, s.start, NOD)
         elif word in NO_WORDS:
             shake_head(head, s.start)
         elif word.startswith(BOW_WORDS):
@@ -1323,7 +1406,7 @@ def direct(s, rng, accent, head, look, gaze_shifts, answer=False):
         if name == "윙크":  # at the end of the sentence
             wink(accent, head, s.stop, 0.55)
         elif name == "끄덕":
-            head.pulse("head_nod", s.start, NOD)
+            nod_head(head, s.start, NOD)
         elif name == "도리도리":
             shake_head(head, s.start)
         elif name == "꾸벅":
@@ -1346,6 +1429,19 @@ def bow_head(head, at, gaze_shifts):
     no second blink of its own on top)."""
     head.pulse("head_pitch", at, BOW)
     gaze_shifts.append(at + 0.1)
+
+
+def bowed_until(s, answer):
+    """When the head's own nod or bow at a sentence's start is over (direct: the first word of an answer, a 끄덕 or 꾸벅
+    tag), or None: the sentence's close does not nod over it (both bow the head, head_pitch: added, the face jumped)."""
+    ends = []
+    if answer:
+        word = first_word(s.text)
+        ends += [NOD[-1][0]] if word in YES_WORDS else [BOW[-1][0]] if word.startswith(BOW_WORDS) else []
+    for tag in s.tags:
+        name = tag.replace(":", " ").split()[0]
+        ends += [NOD[-1][0]] if name == "끄덕" else [BOW[-1][0]] if name == "꾸벅" else []
+    return s.start + max(ends) if ends else None
 
 
 def shake_head(head, at):
@@ -1486,7 +1582,7 @@ def micro(s, feeling, accent, look):
     accent.pulse(fc.EXPR + feeling, at, MICRO)
     if shown != feeling and shown != "neutral":
         accent.pulse(fc.EXPR + shown, at, [(t, -0.6 * v) for t, v in MICRO])  # the cover slips
-    look.pulse("gaze_y", at, [(0.0, 0.0), (0.1, 0.3), (0.3, 0.3), (0.45, 0.0)])
+    look.pulse("gaze_y", at, [(0.0, 0.0), (0.1, 0.3 * GAZE_GAIN), (0.3, 0.3 * GAZE_GAIN), (0.45, 0.0)])  # (small: GAZE_GAIN)
 
 
 # a feeling held back wears a milder face, not a faded strong one: a little joy is a calm smile, a little
@@ -1852,6 +1948,15 @@ def behavior(mix, intensity, under=None):
     return Behavior(**out)
 
 
+def share_of(shares, x):
+    """The name whose share x (0 to 1) falls in, of [(name, share)] laid end to end (the last past their sum)."""
+    for name, share in shares:
+        if x < share:
+            return name
+        x -= share
+    return shares[-1][0]
+
+
 def perform(script):
     """The Performance of a script."""
     # randomness seeded by what has been said so far, never by what comes later: a streamed answer's later
@@ -1942,7 +2047,7 @@ def perform(script):
         feeling[1] = intensity
         if new:
             onsets.append(at - EASE_IN * 0.5)
-            head.pulse("head_nod", at - EASE_IN, [(0.0, 0.0), (EASE_IN * 0.6, 0.12), (EASE_IN + 0.3, 0.0)])
+            nod_head(head, at - EASE_IN, [(0.0, 0.0), (EASE_IN * 0.6, 0.12), (EASE_IN + 0.3, 0.0)], small=True)
         feeling[0] = top
         return new
 
@@ -1959,7 +2064,11 @@ def perform(script):
         """A look away and back: toward where the feeling looks (down when sad, up when thinking), else aside."""
         side = rng.choice((-1, 1))
         x, y = mood.look_to if mood.look_to else (size, 0.1 * rng.choice((-1, 1)))
-        for ch, v in (("gaze_x", x * side), ("gaze_y", y)):
+        if not mood.look_to:  # (aside, aside and up, aside and down: VARY_LOOKS, on the line's own stream)
+            where, high = vary.choice(VARY_LOOKS)
+            y = y if high is None else high
+            varied["looks"].append(where)
+        for ch, v in (("gaze_x", x * side * GAZE_GAIN), ("gaze_y", y * GAZE_GAIN)):  # (a small look: GAZE_GAIN)
             gaze.pulse(ch, at, [(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)])
         gaze_shifts.extend([at + 0.1, at + hold + 0.15])
 
@@ -1968,7 +2077,7 @@ def perform(script):
         and bow or a tilt held; the eyes from place to place, never in a frame (DIRECT_SHIFT), then ahead again."""
         for kind, side, at in span["head"]:
             if kind == "nod":
-                head.pulse("head_nod", at, NOD)
+                nod_head(head, at, NOD)
             elif kind == "shake":
                 shake_head(head, at)
             elif kind == "bow":
@@ -1994,6 +2103,8 @@ def perform(script):
         speaker = line.get("speaker", "bot") if me is None else "bot" if line.get("who") == me else "user"
         text = line.get("text", "")
         rng = random.Random(seed_of(f"{line_no}:{speaker}:{text}"))
+        vary = random.Random(seed_of(f"{line_no}:vary:{speaker}:{text}"))  # (VARY_*: a sentence's draws, a look away's)
+        varied = {"looks": []}  # (what a sentence's variation drew: Performance.lines "acted" "vary")
         if line.get("wait") is not None:
             # no message for a while (clean_wait): every avatar waits, at rest, and does by itself now and then one of
             # the idle presets (idle_picks: its own, so two avatars are not seen to move as one); it blinks more
@@ -2066,19 +2177,20 @@ def perform(script):
             mood = mood_from(listen, 0.3, t, mood_worn(line.get("moods", {}).get(me if me is not None else "bot", {})))
             if span:  # a nod as each sentence is said
                 for end in span["ends"]:
-                    head.pulse("head_nod", end + 0.25, [(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)])
+                    nod_head(head, end + 0.25, [(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)], small=True)
                 t = span["t1"]
                 heard_until = span["ends"][-1]
             else:
                 for s in sentences:
                     _, end = syllable_mouths(s.text, t, READ_SYLLABLE)
                     t = end + 0.25
-                    head.pulse("head_nod", t, [(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)])
+                    nod_head(head, t, [(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)], small=True)
                 t = max(t, start + 1.2) + 0.3
                 heard_until = t - 0.3
-            head.pulse("head_tilt", start, [(0.0, 0.0), (0.6, 0.25), (t - start, 0.25), (t - start + 0.6, 0.0)])
+            head.pulse("head_tilt", start, grown([(0.0, 0.0), (0.6, 0.25), (t - start, 0.25), (t - start + 0.6, 0.0)]))
             toward = script.get("toward")  # a chat: the eyes on the other avatar while it speaks (its side, gaze x)
-            if span and toward:
+            if span and toward:  # (a small look: GAZE_GAIN)
+                toward *= GAZE_GAIN
                 look.pulse("gaze_x", start, [(0.0, 0.0), (0.3, toward), (heard_until - start, toward),
                                              (heard_until - start + 0.3, 0.0)])
                 gaze_shifts.extend([start + 0.1, heard_until + 0.15])
@@ -2123,7 +2235,7 @@ def perform(script):
             elif parts.get("bob"):
                 body.pulse("bounce", at, [(0.0, 0.0), (0.18, JOY_BOB), (0.4, 0.0), (0.6, 0.7 * JOY_BOB), (0.85, 0.0)])
             if nod:
-                head.pulse("head_nod", at, NOD)
+                nod_head(head, at, NOD)
             if parts.get("head") == "bow":
                 bow_head(head, at, gaze_shifts)
             felt_effects = [name for name, need in parts.get("effects", ()) if level >= need]
@@ -2183,6 +2295,7 @@ def perform(script):
             lines[-1]["voice_t0"] = voice_t0  # the voice starts playing here
         for k, s in enumerate(sentences):
             said = plan[k] if plan and k < len(plan) else None
+            varied = {"looks": []}  # (its looks away from here on, until the next sentence's)
             if said:  # voiced: the sentence is said when the voice says it
                 t = voice_t0 + said[0]
             elif cps:  # streamed: a sentence is said once it has all come in; meanwhile the mouth rests
@@ -2201,18 +2314,27 @@ def perform(script):
                 (s.intensity >= QUIET_FROM or (k > 0 and (sentences[k - 1].end.startswith("…")
                                                           or first_word(s.text) in TURN_WORDS)))
             if quiet and not said and not s.cap:  # a quiet peak: a pause, the eyes down, then up to the listener
-                for ch, v in (("gaze_y", 0.35),):
+                for ch, v in (("gaze_y", 0.35 * GAZE_GAIN),):  # (a small look: GAZE_GAIN)
                     gaze.pulse(ch, t, [(0.0, 0.0), (0.15, v), (QUIET_PAUSE - 0.15, v), (QUIET_PAUSE + 0.05, 0.0)])
                 gaze_shifts.extend([t + 0.1, t + QUIET_PAUSE])
                 t += QUIET_PAUSE
             bitter = face in RECIPES.get("bitter_faces", ()) and \
                 (act in ("laugh", "laugh_off") or bool(LAUGH_RUN.search(s.text)))
             s.start = t
+            # (how the head closes it, to which side; whether a word takes a beat, which: drawn every time)
+            end_move, end_side = share_of(VARY_END, vary.random()), vary.choice((-1, 1))
+            beat_draw, beat_at = vary.random(), vary.random()
+            move_draw, move_at = vary.random(), vary.random()  # (whether a large move, which: VARY_MOVES)
             # a face never quite the same on both sides: each sentence's leans a little, to a side at random
             emotion_to({**blend(s.emotion, s.intensity), "asym": rng.choice((-1, 1)) * rng.uniform(*ASYM)}, t - LEAD)
-            if k in passing:  # a feeling passing over the face held (budget), as the take does
-                for ch, w in blend(*passing[k]).items():
-                    accent.pulse(ch, t - LEAD, [(a, v * w) for a, v in GLANCE])
+            if k in passing:  # a feeling passing over the face held (budget), as the take does: region by region
+                for ch, w in blend(*passing[k]).items():  # (REGION_LAG), its mouth's weight on the lips (fc.LIPS: a
+                    passed = [(a, v * w) for a, v in GLANCE]  # shut one does not hide the teeth for a moment)
+                    if not ch.startswith(fc.EXPR):
+                        accent.pulse(ch, t - LEAD, passed)
+                        continue
+                    for region, lag in REGION_LAG.items():
+                        accent.pulse(f"{ch}@{fc.LIPS if region == 'mouth' else region}", t - LEAD + lag, passed)
             came_on = onset(s.emotion, s.intensity, t - LEAD)
             mood = mood_from(s.emotion, s.intensity, t - LEAD, unders[k])
             if said:
@@ -2259,7 +2381,8 @@ def perform(script):
                     s.tags.append("꾸벅")
                 side = rng.choice((-1, 1))
                 for layer, ch, v, sided in parts.get("held", ()):
-                    (head if layer == "head" else accent).pulse(ch, s.start, held(v * side if sided else v))
+                    keys = held(v * side if sided else v)  # (the head's: one of its small moves, grown)
+                    (head if layer == "head" else accent).pulse(ch, s.start, grown(keys) if layer == "head" else keys)
                 if parts.get("glance") and mood.look_away < SPEAK_AWAY_FROM:
                     glance(s.start + 0.15, 0.45, replace(mood, look_to=None), parts["glance"])
             if bitter and s.intensity >= MARK_POINT_FROM:  # the mouth smiles to one side over the face, one small bob
@@ -2278,6 +2401,10 @@ def perform(script):
                     t - LEAD - EASE_IN - TAKE[-1][0] >= 0:  # the take, just before the face turns (after the start)
                 accent.pulse(fc.EXPR + "surprise", t - LEAD - EASE_IN - TAKE[-1][0], TAKE)
             merong = any(w in s.text for w in RASPBERRY)
+            # the line's first word answers yes or no with the head, unless a tag in the line moves it already (below,
+            # direct): until that nod or bow at the start is over (bowed), no other move of the head bows it
+            answer = k == 0 and not any(t.split(":")[0].strip() in HEAD_TAGS for x in sentences for t in x.tags)
+            bowed = bowed_until(s, answer)
             stressed = next(((s.text.index(w), w) for w in EMPHASIS if w in s.text), None)
             if stressed and top != "neutral" and not merong:  # the face peaks on the stressed word
                 n = sum(1 for ch in s.text[:stressed[0]] if jamo(ch) or ch.lower() in LATIN_MOUTH)
@@ -2286,7 +2413,23 @@ def perform(script):
                     for region in EMPHASIS_ON:  # (lagging as a feeling comes over the face, REGION_LAG)
                         accent.pulse(f"{fc.EXPR}{top}@{region}", at + REGION_LAG[region], EMPHASIS_PEAK)
                     accent.pulse("brow_raise", at, [(-0.12, 0.0), (0.08, 0.35), (0.5, 0.0)])
-                    head.pulse("head_nod", at, [(-0.12, 0.0), (0.08, -0.2 * mood.head), (0.45, 0.0)])
+                    # (the head: not over the sentence's close, 대박!, nor over its start's nod, 응 진짜!)
+                    if at + 0.45 <= s.stop - CLOSE_FROM and (bowed is None or at - 0.12 >= bowed):
+                        nod_head(head, at, [(-0.12, 0.0), (0.08, -0.2 * mood.head), (0.45, 0.0)], small=True)
+            elif not merong and not quiet and not s.hold and beat_draw < VARY_BEAT and len(sylls) >= VARY_BEAT_MIN \
+                    and mood.bob <= 0.02 and mood.tremble <= 0.01:  # (VARY_BEAT: not over a head already bobbing)
+                # no stressed word: now and then a light beat on one, a word in the middle (not the first, nor the last:
+                # the sentence's close nods on it)
+                words = [i for i in range(1, len(s.text)) if s.text[i - 1] == " " and s.text[i] != " "][:-1]
+                at_syll = [(i, n) for i, n in ((i, sum(1 for ch in s.text[:i] if jamo(ch) or ch.lower() in LATIN_MOUTH))
+                                               for i in words) if 1 <= n <= len(sylls) - 3]
+                if at_syll:
+                    i, n = at_syll[min(int(beat_at * len(at_syll)), len(at_syll) - 1)]
+                    at = sylls[n][0]
+                    accent.pulse("brow_raise", at, [(-0.12, 0.0), (0.08, VARY_BEAT_BROW), (0.45, 0.0)])
+                    if at + 0.4 <= s.stop - CLOSE_FROM and (bowed is None or at - 0.12 >= bowed):
+                        nod_head(head, at, [(-0.12, 0.0), (0.08, -VARY_BEAT_NOD * mood.head), (0.4, 0.0)], small=True)
+                    varied["beat"] = s.text[i:].split(" ")[0]
             # a body gesture: asked for by a tag, by a word (a greeting waves), or by a strong new feeling
             asked = [GESTURE_TAGS[tag] for tag in s.tags if tag in GESTURE_TAGS]
             top = max(s.emotion, key=s.emotion.get)
@@ -2319,7 +2462,8 @@ def perform(script):
                           "effects": [n for n, need in parts.get("effects", ()) if s.intensity >= need],
                           "quiet": quiet, "bitter": bitter, "hold": s.hold,
                           "whole": whole and len(gestures) > had and gestures[-1][1] == parts["motion"],
-                          "tags": [tag for tag in s.tags if tag != TAGS_ONLY], **matched(face, act)})
+                          "tags": [tag for tag in s.tags if tag != TAGS_ONLY],
+                          "vary": varied, **matched(face, act)})  # (VARY_*: filled in as the sentence goes on)
             if merong:  # one gesture, held still: nothing else of the face moves meanwhile (RASPBERRY_TIMES)
                 sylls = []
                 end = raspberry(s, accent, head)
@@ -2403,20 +2547,81 @@ def perform(script):
             # (a laugh tosses the head with its bursts: no nod of the sentence's end over them; added, the head
             # jumped on "하하하하하!")
             laughing = any(LAUGH in x[3] for x in beats_of)
+            # (the close does not nod over the head's own nod or bow from the start still going on: bowed, above)
+            closes = not laughing and (bowed is None or s.stop - CLOSE_FROM >= bowed)
             pause = (PAUSE.get(s.end[:1], 0.3) if s.end else 0.35) * mood.pause + (QUIET_HOLD if quiet else 0.0)
+            # now and then a large move (VARY_MOVES), of those this place allows: a big nod or a tilt held closing a
+            # statement, the eyes far aside between two sentences
+            stated = closes and "?" not in s.end and "!" not in s.end
+            # (a big nod says yes: not where the head says no, an answer's first word or a 도리도리)
+            shaken = (answer and first_word(s.text) in NO_WORDS) or any(t.split(":")[0].strip() == "도리도리" for t in s.tags)
+            between = k < len(sentences) - 1 and not quiet and not s.hold
+            # (a big nod, the head thrown back: not while another move bows it, a look down before a short sentence)
+            free = not bowing(head, s.stop + VARY_BIG_NOD[0][0], s.stop + VARY_BIG_NOD[-1][0])
+            allowed = [m for m, ok in zip(VARY_MOVES, (
+                stated and not shaken and free, stated and mood.tremble <= 0.01,  # (a big nod, a tilt held)
+                closes and "!" in s.end and "?" not in s.end and mood.tremble <= 0.01 and free,  # (the head thrown back)
+                between, between and not mood.look_to, between and not mood.look_to)) if ok]  # (the eyes away: a
+            # feeling that looks its own way looks there, far)
+            move = allowed[min(int(move_at * len(allowed)), len(allowed) - 1)] if allowed and move_draw < VARY_MOVE else None
+            size = min(1.0, h)
+            if move:
+                varied["move"] = move
             if "?" in s.end:  # asked with the face as the "?" is read, held until an answer may come (QUESTION_*)
                 last = k == len(sentences) - 1
                 ask(s, question_kind(s), s.stop + (QUESTION_HOLD if last else max(0.3, pause)), rng, h, accent, head,
                     look, body)
-            elif "!" in s.end:
-                if not laughing:
-                    head.pulse("head_nod", s.stop, [(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)])
+            elif move == "chin_up":  # (the head thrown back on an exclamation, the brows with it)
+                head.pulse("head_pitch", s.stop, [(a, v * size) for a, v in VARY_CHIN_UP])
                 accent.pulse("brow_raise", s.stop, [(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)])
-            elif not laughing:
-                head.pulse("head_nod", s.stop, [(-0.25, 0.0), (0.0, 0.3 * h), (0.4, 0.0)])
+            elif "!" in s.end:
+                if closes:  # (up, or up leaning to a side: VARY_END)
+                    nod_head(head, s.stop, [(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)], small=True)
+                    lean = end_move == "tilt" and mood.tremble <= 0.01
+                    if lean:
+                        v = VARY_TILT * end_side * h
+                        head.pulse("head_tilt", s.stop, [(-0.35, 0.0), (-0.05, v), (0.35, v), (0.75, 0.0)])
+                    varied["end"] = "up_tilt" if lean else "up"
+                accent.pulse("brow_raise", s.stop, [(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)])
+            elif move == "big_nod":  # (the rig tab's nod: VARY_BIG_NOD)
+                head.pulse("head_pitch", s.stop, [(a, v * size) for a, v in VARY_BIG_NOD])
+            elif move == "tilt_hold":  # (a tilt held, to a side)
+                head.pulse("head_tilt", s.stop, [(a, v * size * end_side) for a, v in VARY_TILT_HOLD])
+                varied["side"] = end_side
+            elif closes and end_move == "double":  # (a statement closed with two small nods: VARY_END)
+                v = 0.2 * h
+                nod_head(head, s.stop, [(-0.35, 0.0), (-0.12, v), (0.06, 0.2 * v), (0.24, v), (0.55, 0.0)], small=True)
+                varied["end"] = "double"
+            elif closes:  # (a nod, or a nod leaning to a side)
+                lean = end_move == "tilt" and mood.tremble <= 0.01
+                nod_head(head, s.stop, [(-0.3, 0.0), (0.0, (0.2 if lean else 0.3) * h), (0.4, 0.0)], small=True)
+                if lean:
+                    v = VARY_TILT * end_side * h
+                    # (not grown: a lean, below a question's tilt, HEAD_GAIN)
+                    head.pulse("head_tilt", s.stop, [(-0.25, 0.0), (0.05, v), (0.45, v), (0.85, 0.0)])
+                varied["end"] = "tilt" if lean else "nod"
+            if varied.get("end", "").endswith("tilt"):
+                varied["side"] = end_side
             # between sentences of a long line: now and then a look away, back before speaking on
-            if k < len(sentences) - 1 and rng.random() < mood.look_away:
+            looking = move in ("look_aside", "look_up", "look_down")
+            if k < len(sentences) - 1 and rng.random() < mood.look_away and not looking:
                 glance(s.stop, max(pause, 0.3), mood, 0.3)
+            if looking:  # (the eyes far away and back, the head with them)
+                if move == "look_aside":  # (aside, the feeling's own way where it has one; the head turning with them)
+                    x, y = mood.look_to or (1.0, 0.05)
+                    far = VARY_LOOK_FAR / max(abs(x), abs(y))
+                    x, y, tilt, pitch = x * far * end_side, y * far, 0.0, 0.0
+                else:  # (up and aside, thinking; down and back up)
+                    x, y, tilt, pitch = VARY_LOOK_UP if move == "look_up" else VARY_LOOK_DOWN
+                    x, tilt = x * end_side, tilt * end_side
+                hold = max(pause, 0.5)
+                for ch, v in (("gaze_x", x), ("gaze_y", y)):
+                    gaze.pulse(ch, s.stop, [(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)])
+                for ch, v in (("head_turn", VARY_LOOK_HEAD * x), ("head_tilt", tilt * size), ("head_pitch", pitch * size)):
+                    if v:
+                        head.pulse(ch, s.stop + GAZE_FOLLOW_LAG, [(0.0, 0.0), (0.3, v), (hold, v), (hold + 0.35, 0.0)])
+                gaze_shifts.extend([s.stop + 0.1, s.stop + hold + 0.15])
+                varied["side"] = end_side
             bursts = [x for x in beats_of if LAUGH in x[3]] if not bitter else []
             if bursts:  # a laugh: each burst tosses the head back and bounces the body, the "^ ^" eyes and raised
                 # cheeks come a moment before the first and stay to the end of the last (one look, not by bursts)
@@ -2431,19 +2636,17 @@ def perform(script):
                 accent.pulse("eye_smile", s.start, [(-0.1, 0.0), (0.15, 0.75), (0.9, 0.75), (1.2, 0.0)])
             if s.hold and not quiet and s.stop - s.start >= 0.6:  # held in: said looking down and aside
                 side, a, b = rng.choice((-1, 1)), s.start + 0.05, max(s.start + 0.4, s.stop - SPEAK_BACK)
-                for ch, v in (("gaze_x", HOLD_LOOK[0] * side), ("gaze_y", HOLD_LOOK[1])):
-                    look.pulse(ch, a, [(0.0, 0.0), (0.25, v), (b - a, v), (b - a + 0.25, 0.0)])
+                for ch, v in (("gaze_x", HOLD_LOOK[0] * side * GAZE_GAIN), ("gaze_y", HOLD_LOOK[1] * GAZE_GAIN)):
+                    look.pulse(ch, a, [(0.0, 0.0), (0.25, v), (b - a, v), (b - a + 0.25, 0.0)])  # (small: GAZE_GAIN)
                 gaze_shifts.extend([a + 0.1, b + 0.1])
             elif (mood.look_to and mood.look_away >= SPEAK_AWAY_FROM and s.stop - s.start >= SPEAK_AWAY_MIN
                     and not quiet and not parts.get("eye_contact")  # (a quiet peak, a plea: the eyes on the listener)
                     and not any(tag.startswith("시선") for tag in s.tags) and rng.random() < mood.look_away):
                 x, y = mood.look_to  # said looking away, back for the last words (SPEAK_AWAY_*)
                 side, a, b = rng.choice((-1, 1)), s.start + 0.1, s.stop - SPEAK_BACK
-                for ch, v in (("gaze_x", x * side * SPEAK_AWAY_SIZE), ("gaze_y", y * SPEAK_AWAY_SIZE)):
-                    look.pulse(ch, a, [(0.0, 0.0), (0.25, v), (b - a, v), (b - a + 0.25, 0.0)])
+                for ch, v in (("gaze_x", x * side * SPEAK_AWAY_SIZE * GAZE_GAIN), ("gaze_y", y * SPEAK_AWAY_SIZE * GAZE_GAIN)):
+                    look.pulse(ch, a, [(0.0, 0.0), (0.25, v), (b - a, v), (b - a + 0.25, 0.0)])  # (small: GAZE_GAIN)
                 gaze_shifts.extend([a + 0.1, b + 0.1])
-            # the line's first word answers yes or no with the head, unless a tag in the line moves it already
-            answer = k == 0 and not any(t.split(":")[0].strip() in HEAD_TAGS for x in sentences for t in x.tags)
             direct(s, rng, accent, head, look, gaze_shifts, answer)
             shown = max(s.emotion, key=s.emotion.get)
             if (heard[0] in MASKED and shown in ("calm", "joy", "neutral") and any(w in s.text for w in MASKS)
