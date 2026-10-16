@@ -121,9 +121,11 @@ final class Stage: ObservableObject {
     /// dropped) and the model 5 to 20% longer, the CPU's at most 5.3 ms. The layers take over again two GPU frames
     /// after the model is done (a layer shows its new frame only once it is presented).
     private var modelSharesGPU: Bool {
-        (modelOnGPU || ProcessInfo.processInfo.arguments.contains("-model-shares-gpu")) && (generation != nil || measureRunning)
+        (modelOnGPU || ProcessInfo.processInfo.arguments.contains("-model-shares-gpu")) && (modelJudging || measureRunning)
     }
     private var gpuFramesShown = 0
+    /// a judgement by the model is running (one by the word rules does not use the GPU)
+    private var modelJudging = false
     /// The GPU frames are drawn on a thread of their own: taking a layer's next drawable waits for the display (on an
     /// iPhone 14 Pro up to 14 ms, every frame of every other second), and on the main thread that wait held up the UI.
     /// A frame that comes while the last one is still being drawn is not drawn (the next one is).
@@ -417,6 +419,8 @@ final class Stage: ObservableObject {
             if wasPaused { print("judge resumed"); wasPaused = false }
             started = CFAbsoluteTimeGetCurrent()
             judgeFrameMax = 0
+            modelJudging = job.request != nil && model != nil
+            defer { modelJudging = false }
             let attempt = Task { try await judge(model: model, bundle: bundle, text: job.text, request: job.request) }
             generation = attempt
             // only this attempt's own handle is cleared: a stale job must not clear a newer generation's
@@ -612,9 +616,10 @@ final class Stage: ObservableObject {
         updateRenderer()
     }
 
-    /// The two avatars drawn on the GPU on the render thread (their engines were sought already: the engine keeps the
-    /// moment); the outcome comes back to the main thread.
-    private func drawOnGPU(_ other: Face, _ me: Face) {
+    /// The two avatars sought to `seconds` and drawn on the GPU, both on the render thread: the main thread does not touch
+    /// the engines meanwhile (an engine's lock is held while its frame is posed), only to hand them new plans. The outcome
+    /// comes back to the main thread.
+    private func drawOnGPU(_ other: Face, _ me: Face, at seconds: Double) {
         let surfaces = (other.surface, me.surface)
         let engines = (other.engine, me.engine)
         rendering = true
@@ -622,6 +627,8 @@ final class Stage: ObservableObject {
             let started = CFAbsoluteTimeGetCurrent()
             let outcome: Result<Bool, Error>
             do {
+                engines.0.seek(seconds: seconds)
+                engines.1.seek(seconds: seconds)
                 let shownOther = try surfaces.0?.draw(engine: engines.0) ?? false
                 let shownMe = try surfaces.1?.draw(engine: engines.1) ?? false
                 outcome = .success(shownOther && shownMe)
@@ -655,8 +662,6 @@ final class Stage: ObservableObject {
         last = now
         if time - lastPlanAt >= Self.replanEvery { replan() }
         let started = CFAbsoluteTimeGetCurrent()
-        other.seek(time)
-        me.seek(time)
         let onCPU = !screen.onGPU || modelSharesGPU
         if !onCPU {
             // no GPU work while the app is not in the foreground (Metal refuses it in the background): the layers keep
@@ -666,11 +671,13 @@ final class Stage: ObservableObject {
                     gpuFailureToInject = false
                     gpuFailed(MobileError.Gpu(message: "injected (-inject-gpu-failure)"))
                 } else {
-                    drawOnGPU(other, me)
+                    drawOnGPU(other, me, at: time)
                 }
             }
         }
         if onCPU || !screen.onGPU {
+            other.seek(time)
+            me.seek(time)
             let drewOther = other.drawOnCPU()
             let drewMe = me.drawOnCPU()
             if drewOther { screen.otherImage = other.picture() }
@@ -750,6 +757,8 @@ final class Stage: ObservableObject {
         if arguments.contains("-long-chat"), !demoStarted {
             demoStarted = true
             Task { @MainActor in
+                // the word rules only (a model that is still loading would turn the switch on when it is ready)
+                while case .loading = modelState { try? await Task.sleep(nanoseconds: 200_000_000) }
                 useModel = false
                 for k in 0..<40 {
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
