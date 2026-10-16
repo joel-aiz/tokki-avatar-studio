@@ -150,7 +150,7 @@ def face_cases(seed=7):
         {"brow_angry": 0.8}, {"brow_sad": 0.8}, {"brow_low": 0.8},
         {"expr:joy": 0.6, "expr:shy": 0.3},
         {"expr:joy@eyes": 1, "expr:joy@brows": 0.8, "expr:joy@mouth": 0.4, "expr:joy@cheeks": 0.2, "expr:joy@head": 0},
-        {"expr:sad": 0.5, "expr:sad@mouth": 1}, {"mark_exclaim": 1.2}, {"smile": 2, "gaze_x": -3},
+        {"expr:sad": 0.5, "expr:sad@mouth": 1}, {"expr:joy": 0.6, "expr:curious@lips": 0.8}, {"mark_exclaim": 1.2}, {"smile": 2, "gaze_x": -3},
         {"mouth_e": 1, "mouth_open": 1, "expr:sad": 1}, {"blink": 1, "expr:angry": 1, "brow_angry": 1}]
     rng = random.Random(seed)
     chans, emos = list(fc.CHANNELS), [n for n in expressions.EXPRESSIONS if n != "neutral"]
@@ -160,7 +160,7 @@ def face_cases(seed=7):
             pose[f"expr:{n}"] = round(rng.random(), 3)
         named = [k for k in pose if k.startswith(fc.EXPR) and "@" not in k]
         if i % 2 and named:
-            pose[f"{rng.choice(named)}@{rng.choice(fc.REGIONS)}"] = round(rng.random(), 3)
+            pose[f"{rng.choice(named)}@{rng.choice(fc.REGIONS + (fc.LIPS,))}"] = round(rng.random(), 3)
         poses.append(pose)
     return [{"pose": p, "controls": _engine_controls(fc.controls(p))} for p in poses]
 
