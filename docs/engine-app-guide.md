@@ -285,9 +285,14 @@ func replan() throws {
   합친다(4초 안쪽으로 줄여서). 앱이 할 일은 없다. 합쳐진 메시지들은 `lines()`에서 같은 `start`·`end`를 갖고, 연기하는 동안 `said(now:)`는
   그 가운데 마지막 메시지를 가리키며 글 전체를 말한 것으로 준다. 앞의 메시지들도 그때부터 다 보여 주면 된다.
 - Kotlin은 `playBlended` 뒤에 `plans.destroy()`를 부른다. 메시지마다 계획 한 쌍이 나오므로 닫지 않으면 메모리가 GC 때까지 남는다.
-- 계획 만들기는 메시지당 몇 ms이지만 쉬지 않고 오가는 긴 대화에서는 맥에서도 100 ms 가까이 걸렸다. 실제 앱에서는 `say`·`plans`를 메인
-  스레드가 아닌 곳에서 부른다. `Chat`과 `AvatarEngine`은 안에 잠금이 있어 다른 스레드에서 불러도 된다. Swift 6의 엄격한 동시성 검사에서는
-  앱이 `@unchecked Sendable`을 붙여야 한다.
+- 계획 만들기는 메시지당 몇 ms이지만 쉬지 않고 오가는 긴 대화에서는 맥에서도 100 ms 가까이 걸렸다(Android 에뮬레이터에서 312 ms).
+  **`say`·`plans`는 메인 스레드가 아닌 계획 스레드 하나에서 차례로 부르고, 받은 계획을 메인 스레드에서 두 엔진에 `playBlended`로 준다.**
+  `at`과 `now`는 메인 스레드의 시계에서 읽어 넘긴다. 계획을 기다리는 사이 새 대화를 열었으면 늦게 온 계획은 버린다(Kotlin은 `destroy()`).
+  예제(`engine/apple/Example`의 `Stage.swift`, `engine/android`의 `MainActivity.kt`)가 이 방식이다.
+- 계획을 만드는 동안에도 메인 스레드의 `lines()`, `said(now:)`, `startMargin()`, `interruptBlend()`는 기다리지 않는다. `lines()`와 `said`는
+  마지막으로 바뀐 때(`say`, `plans`, `interrupt`, `direct`, `release`)의 내용을 준다.
+- `Chat`과 `AvatarEngine`은 안에 잠금이 있어 다른 스레드에서 불러도 된다. Swift 6의 엄격한 동시성 검사에서는 앱이 `@unchecked Sendable`을
+  붙여야 한다.
 
 ### 3.6 아무 일도 없을 때 (대기)
 
@@ -487,7 +492,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 - [ ] 연기 모델이 판정하는 동안은 GPU 화면이어도 CPU로 그린다.
 - [ ] 다이얼(`setLook`·`setFeeling`·`setChannel`)을 쓰면 매 프레임 `tick(dt:)`을 부른다.
 - [ ] Kotlin: `ChatPlans`는 `destroy()`, `Chat`·`Performance`·`AvatarEngine`은 `close()`.
-- [ ] `say`·`plans`는 메인 스레드 밖에서 부른다.
+- [ ] `say`·`plans`는 메인 스레드 밖의 계획 스레드 하나에서 차례로 부르고, 계획은 메인 스레드에서 엔진에 준다.
 - [ ] 사용자가 친 대괄호 `[...]`를 어떻게 할지 정한다. 엔진은 대괄호를 연출 태그로 읽어서 글에서 빼고(`"[공지] 내일 모임"` → `"내일 모임"`),
       읽을 수 없는 태그(`"[ ] 우유 사기"`)는 `Refused`로 거절한다. 앱이 지우거나 바꿔서 넘기거나, 거절 메시지를 보여 준다.
 - [ ] 섞는 시간은 계획 교체 0.2초, 연기 중단은 `chat.interruptBlend()`.
@@ -524,6 +529,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 
 | 날짜 · 커밋 | 바뀐 것 | 앱이 할 일 |
 |---|---|---|
+| 2026-10-16 · `e3323cc` | **말풍선 읽기가 계획을 기다리지 않는다.** `Chat`의 `lines()`, `said(now:)`, `startMargin()`, `interruptBlend()`가 다른 스레드에서 만드는 계획을 기다리지 않는다(전에는 계획 하나만큼 기다렸다. 시험에서 16.9 ms → 0.006 ms). `lines()`·`said`는 마지막으로 바뀐 때의 내용이다 | 엔진을 바꾼다(묶음은 그대로). `say`·`plans`를 계획 스레드로 옮긴다(3.5). 메인 스레드에서만 계획하던 코드도 그대로 돈다 |
 | 2026-10-15 · `319995c` | **iOS에서 GPU로 그리기.** `GpuContext`, `GpuSurface`가 생겼다(Metal로 `CAMetalLayer`에 바로 그린다). 오류에 세 번째 종류 `MobileError.Gpu`(Kotlin `MobileException.Gpu`)가 생겼다. 엔진이 앱 실행 파일을 약 5.2 MB 키운다 | 엔진을 바꾼다(묶음은 그대로). `MobileError`를 빠짐없이 `switch`하는 코드는 `.Gpu`를 더해야 컴파일된다. GPU로 그리려면 3.2의 「GPU로 그리기」대로 한다(연기 모델이 판정하는 동안은 CPU로). 부르지 않으면 지금처럼 CPU로 그린다 |
 | 2026-10-15 · `d999475` | **얇은 눈꺼풀.** 약한 표정에서 눈꺼풀이 눈 위에 머리카락처럼 얇게 걸리던 것을 조금 더 내려 보이게 했다(인상 1에서 가장 눈에 띔). 묶음의 얼굴 데이터에 `eyeTop`, `lidThin`이 생겼다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못하고, 이전 엔진은 새 묶음을 읽지만 눈꺼풀이 그대로다). 코드는 그대로다 |
 | 2026-10-15 · `6861386` | **모션 프리셋 30개.** 모션 탭의 표현을 하나씩 단독으로 연기하는 `motion` 묶음(`motion_smile`, `motion_shy` …, `motion_nod`, `motion_shake`)이 생겼다 | 묶음을 새 것으로 바꾼다. 단독 연기가 필요한 자리에서 `directPreset(who:id:at:)`으로 부른다(3.9) |
