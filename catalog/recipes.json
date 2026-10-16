@@ -61,7 +61,7 @@
     "unamused": {"gaze": {"to": [0.55, -0.05], "away": 0.5}, "mark": "thought", "held": [["head", "head_tilt", 0.2, true]], "motion": "unamused"},
     "tired": {"gaze": {"to": [0.2, 0.35], "away": 0.4}, "mark": "zzz", "held": [["head", "head_pitch", 0.25, false]], "effects": [["drool", 0.95]], "motion": "tired"},
     "bored": {"gaze": {"to": [0.5, 0.1], "away": 0.7}, "mark": "swirl", "motion": "bored"},
-    "dizzy": {"gaze": {"to": null, "away": null}, "gesture": ["dizzy", 0.4]},
+    "dizzy": {"gaze": {"to": null, "away": null}, "gesture": ["dizzy", 0.4], "motion": "dizzy"},
     "firm": {"gaze": {"to": null, "away": 0.05}, "held": [["head", "head_pitch", 0.12, false]]},
     "resigned": {"quiet": true, "gaze": {"to": [0.4, 0.35], "away": 0.6}, "mark": "sigh", "held": [["head", "head_tilt", 0.15, true]]}
   },
