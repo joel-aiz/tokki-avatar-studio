@@ -23,6 +23,18 @@ fn syllables_before(rules: &Rules, text: &[char], upto: usize) -> usize {
     text.iter().take(upto).filter(|ch| text::jamo(rules, **ch).is_some() || latin(rules, **ch).is_some()).count()
 }
 
+/// acting.py: share_of. The name whose share x (0 to 1) falls in, of [(name, share)] laid end to end (the last past
+/// their sum).
+fn share_of(shares: &[(String, f64)], mut x: f64) -> &str {
+    for (name, share) in shares {
+        if x < *share {
+            return name;
+        }
+        x -= share;
+    }
+    shares.last().map_or("", |(name, _)| name.as_str())
+}
+
 /// `any(w in text for w in words)`.
 fn any_in(words: &[String], text: &[char]) -> bool {
     words.iter().any(|w| text::contains(text, w))
@@ -199,6 +211,10 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         let bitter = rules.recipes.bitter_faces.contains(&face)
             && (act == "laugh" || act == "laugh_off" || !text::laugh_runs(&sentences[k].text).is_empty());
         sentences[k].start = t;
+        // (the variation: how the head closes it, to which side; whether a word takes a beat, which: drawn every time)
+        let end_move = share_of(&rules.vary_end, stage.vary.random());
+        let end_side = stage.vary.choice(&[-1.0, 1.0]);
+        let (beat_draw, beat_at) = (stage.vary.random(), stage.vary.random());
         // a face never quite the same on both sides: each sentence's leans a little, to a side at random
         let mut pose = blend(rules, &sentences[k].emotion, sentences[k].intensity);
         let asym = stage.rng.choice(&[-1.0, 1.0]) * stage.rng.uniform(rules.asym[0], rules.asym[1]);
@@ -331,6 +347,21 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
                 stage.accent.pulse("brow_raise", at, &[(-0.12, 0.0), (0.08, 0.35), (0.5, 0.0)]);
                 stage.head.pulse("head_nod", at, &[(-0.12, 0.0), (0.08, -0.2 * mood.head), (0.45, 0.0)]);
             }
+        } else if !merong && !quiet && !s.hold && beat_draw < rules.vary_beat && sylls.len() >= rules.vary_beat_min
+            && mood.bob <= 0.02 && mood.tremble <= 0.01
+        {
+            // no stressed word: now and then a light beat on one (VARY_BEAT), a word in the middle (not the first, nor
+            // the last: the sentence's close nods on it); not over a head already bobbing
+            let mut words: Vec<usize> = (1..s.text.len()).filter(|&i| s.text[i - 1] == ' ' && s.text[i] != ' ').collect();
+            words.pop();
+            let at_syll: Vec<usize> = words.iter().map(|&i| syllables_before(rules, &s.text, i))
+                .filter(|&n| n >= 1 && n + 3 <= sylls.len()).collect();
+            if !at_syll.is_empty() {
+                let n = at_syll[((beat_at * at_syll.len() as f64) as usize).min(at_syll.len() - 1)];
+                let at = sylls[n].t0;
+                stage.accent.pulse("brow_raise", at, &[(-0.12, 0.0), (0.08, rules.vary_beat_brow), (0.45, 0.0)]);
+                stage.head.pulse("head_nod", at, &[(-0.12, 0.0), (0.08, -rules.vary_beat_nod * mood.head), (0.4, 0.0)]);
+            }
         }
         // a body gesture: asked for by a tag, by a word (a greeting waves), or by a strong new feeling
         let asked: Vec<&str> = s.tags.iter().filter_map(|tag| rules.gesture_tags.get(tag)).map(String::as_str).collect();
@@ -424,11 +455,26 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             ask(stage, s, question_kind(rules, s)?, until, h)?;
         } else if s.end.contains(&'!') {
             if !laughing {
+                // (up, or up leaning to a side: VARY_END)
                 stage.head.pulse("head_nod", s.stop, &[(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)]);
+                if end_move == "tilt" && mood.tremble <= 0.01 {
+                    let v = rules.vary_tilt * end_side * h;
+                    stage.head.pulse("head_tilt", s.stop, &[(-0.35, 0.0), (-0.05, v), (0.35, v), (0.75, 0.0)]);
+                }
             }
             stage.accent.pulse("brow_raise", s.stop, &[(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)]);
+        } else if !laughing && end_move == "double" {
+            // a statement closed with two small nods (VARY_END)
+            let v = 0.2 * h;
+            stage.head.pulse("head_nod", s.stop, &[(-0.3, 0.0), (-0.12, v), (0.02, 0.2 * v), (0.16, v), (0.42, 0.0)]);
         } else if !laughing {
-            stage.head.pulse("head_nod", s.stop, &[(-0.25, 0.0), (0.0, 0.3 * h), (0.4, 0.0)]);
+            // a nod, or a nod leaning to a side
+            let lean = end_move == "tilt" && mood.tremble <= 0.01;
+            stage.head.pulse("head_nod", s.stop, &[(-0.25, 0.0), (0.0, if lean { 0.2 } else { 0.3 } * h), (0.4, 0.0)]);
+            if lean {
+                let v = rules.vary_tilt * end_side * h;
+                stage.head.pulse("head_tilt", s.stop, &[(-0.25, 0.0), (0.05, v), (0.45, v), (0.85, 0.0)]);
+            }
         }
         // between sentences of a long line: now and then a look away, back before speaking on
         if k < sentences.len() - 1 && stage.rng.random() < mood.look_away {

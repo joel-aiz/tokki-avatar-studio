@@ -1674,3 +1674,21 @@ def test_emoji_say_a_feeling():
     assert acting.perform({"lines": [{"speaker": "bot", "text": "내일 봐 🥰"}]}).beats[0].emotion == "love"
     both = acting.chat_motions({"lines": [{"who": "me", "text": "😂😂"}, {"who": "other", "text": "왜 웃어?"}]})
     assert both["me"][1].lines[0]["t1"] == pytest.approx(both["other"][1].lines[0]["t1"])
+
+
+def test_the_same_judgement_is_not_acted_the_same_way_twice():
+    """VARY_*: the same words said again close with another of the head's moves, beat on another word or none, and
+    look aside another way; the same script is acted the same way every time; a question chooses none, and a lean
+    stays well below a question's tilt."""
+    calm = "[잔잔함] 어제 친구랑 같이 동네 공원에 갔었어. 날씨가 좋아서 한참 걷다가 왔어."
+    script = {"lines": [{"speaker": "bot", "text": calm}] * 8}
+    perf = acting.perform(script)
+    drawn = [a["vary"] for line in perf.lines for a in line["acted"]]
+    assert drawn == [a["vary"] for line in acting.perform(script).lines for a in line["acted"]]
+    assert {v["end"] for v in drawn} == {"nod", "tilt", "double"}
+    assert len({v.get("beat") for v in drawn}) >= 3  # (other words, and none)
+    assert len({where for v in drawn for where in v["looks"]}) >= 2
+    worst = max(abs(perf.pose(k / acting.FPS).get("head_tilt", 0.0)) for k in range(int(perf.duration * acting.FPS)))
+    assert 0.1 < worst < 0.6 * acting.BEHAVIORS["calm"].head
+    asked = acting.perform({"lines": [{"speaker": "bot", "text": "[잔잔함] 내일 같이 공원에 갈래?"}]})
+    assert "end" not in asked.lines[0]["acted"][0]["vary"]

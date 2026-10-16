@@ -3477,7 +3477,17 @@
     return "연기 · " + l.acted.map((a, i) => `${circled(i + 1)}${feel(a.emotion)} ${Math.round(a.intensity * 100)}%` +
       (a.glance ? `(${feel(a.glance)} 스침)` : "") +
       (a.gesture ? ` +${words.gestures[a.gesture] || a.gesture}` : "") +
-      [a.mark, ...(a.effects || [])].filter(Boolean).map((m) => ` +${(words.marks || {})[m] || m}`).join("")).join(" · ");
+      [a.mark, ...(a.effects || [])].filter(Boolean).map((m) => ` +${(words.marks || {})[m] || m}`).join("") +
+      varyText(a.vary)).join(" · ");
+  }
+  // what a sentence's variation drew (acting VARY_*): how the head closed it, the word it beat on, where the eyes went
+  const VARY_ENDS = { nod: "끄덕", tilt: "기울이며 끄덕", double: "두 번 끄덕", up: "고개 듦", up_tilt: "들며 기울임" };
+  const VARY_LOOKS = { aside: "옆", up: "옆 위", down: "옆 아래" };
+  function varyText(v) {
+    if (!v) return "";
+    const parts = [v.end && `끝 ${VARY_ENDS[v.end] || v.end}`, v.beat && `짚음 「${v.beat}」`,
+                   v.looks?.length && `시선 ${v.looks.map((l) => VARY_LOOKS[l] || l).join("→")}`].filter(Boolean);
+    return parts.length ? ` [${parts.join(" · ")}]` : "";
   }
   // a face with what its words do ("기쁨+감사"; words.acts: the acts' names)
   const pairName = (face, act, words) => (words.emotions[face] || face) +

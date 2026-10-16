@@ -354,6 +354,14 @@ pub struct Rules {
     #[serde(rename = "STREAM_LATENCY")] pub stream_latency: f64,
     #[serde(rename = "STREAM_LOOK")] pub stream_look: f64,
     #[serde(rename = "TAKE_FROM")] pub take_from: f64,
+    /// the chance a sentence with no stressed word beats on one (Stage::vary)
+    #[serde(rename = "VARY_BEAT")] pub vary_beat: f64,
+    #[serde(rename = "VARY_BEAT_BROW")] pub vary_beat_brow: f64,
+    /// syllables a sentence has at least for a beat
+    #[serde(rename = "VARY_BEAT_MIN")] pub vary_beat_min: usize,
+    #[serde(rename = "VARY_BEAT_NOD")] pub vary_beat_nod: f64,
+    /// head_tilt of a sentence's close leaning to a side, × the head's move
+    #[serde(rename = "VARY_TILT")] pub vary_tilt: f64,
     #[serde(rename = "VOICED")] pub voiced: f64,
     #[serde(rename = "WHOLE_MAX")] pub whole_max: usize,
     #[serde(rename = "WHOLE_MIN_P")] pub whole_min_p: f64,
@@ -375,6 +383,10 @@ pub struct Rules {
     #[serde(rename = "SHAKE")] pub shake: Vec<[f64; 2]>,
     #[serde(rename = "TAKE")] pub take: Vec<[f64; 2]>,
     #[serde(rename = "RASPBERRY_TIMES")] pub raspberry_times: RaspberryTimes,
+    /// [(how a sentence closes: "nod", "tilt", "double", its share)] (Stage::vary)
+    #[serde(rename = "VARY_END")] pub vary_end: Vec<(String, f64)>,
+    /// [(where a look aside goes, its gaze_y: None as ever)] (Stage::vary)
+    #[serde(rename = "VARY_LOOKS")] pub vary_looks: Vec<(String, Option<f64>)>,
     // ---- characters and texts
     /// the 19 initials, the 21 vowels and the 28 finals (none first) of a Hangul syllable, in Unicode's order
     #[serde(rename = "CHOSEONG")] pub choseong: String,
@@ -588,7 +600,8 @@ impl Rules {
             ("QUIET_HOLD", self.quiet_hold), ("QUIET_PAUSE", self.quiet_pause), ("QUIET_SLOW", self.quiet_slow),
             ("SHAKE_TIP", self.shake_tip), ("SPEAK_AWAY_FROM", self.speak_away_from), ("SPEAK_AWAY_MIN", self.speak_away_min),
             ("SPEAK_AWAY_SIZE", self.speak_away_size), ("SPEAK_BACK", self.speak_back), ("STREAM_LATENCY", self.stream_latency),
-            ("STREAM_LOOK", self.stream_look), ("TAKE_FROM", self.take_from), ("VOICED", self.voiced),
+            ("STREAM_LOOK", self.stream_look), ("TAKE_FROM", self.take_from), ("VARY_BEAT", self.vary_beat),
+            ("VARY_BEAT_BROW", self.vary_beat_brow), ("VARY_BEAT_NOD", self.vary_beat_nod), ("VARY_TILT", self.vary_tilt), ("VOICED", self.voiced),
             ("WHOLE_MIN_P", self.whole_min_p), ("WINK_OPEN", self.wink_open), ("WINK_SHUT", self.wink_shut),
             ("WORD_STRESS", self.word_stress), ("RASPBERRY_TIMES.out", self.raspberry_times.out),
             ("RASPBERRY_TIMES.wink", self.raspberry_times.wink), ("RASPBERRY_TIMES.hold", self.raspberry_times.hold),
@@ -607,6 +620,19 @@ impl Rules {
         for (name, keys) in [("BOW", &self.bow), ("EMPHASIS_PEAK", &self.emphasis_peak), ("GLANCE", &self.glance),
                              ("MICRO", &self.micro), ("NOD", &self.nod), ("SHAKE", &self.shake), ("TAKE", &self.take)] {
             curve(name, keys)?;
+        }
+        // (the variation's moves: some to draw from, each a share; the looks' heights finite)
+        if self.vary_end.is_empty() || self.vary_looks.is_empty() {
+            return Err("rules.VARY_END and VARY_LOOKS must each have a move".into());
+        }
+        for (how, share) in &self.vary_end {
+            if !["nod", "tilt", "double"].contains(&how.as_str()) {
+                return Err(format!("rules.VARY_END has an unknown move: {how}"));
+            }
+            at_least("VARY_END", *share, 0.0)?;
+        }
+        if self.vary_looks.iter().any(|(_, y)| y.is_some_and(|y| !y.is_finite())) {
+            return Err("rules.VARY_LOOKS has a height that is not a number".into());
         }
 
         // the behaviors: a base to blend from, and no zero to divide by
