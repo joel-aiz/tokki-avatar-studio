@@ -88,6 +88,8 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
     let mut base: BTreeMap<&str, f64> = BTreeMap::new();
     let mut regional: BTreeMap<(&str, usize), f64> = BTreeMap::new();
     let mut pose_ch: BTreeMap<&str, f64> = BTreeMap::new();
+    // "<mouth channel>@lips" (face_channels.LIPS): drawn as that channel, the teeth as the face has them
+    let mut lips: BTreeMap<&str, f64> = BTreeMap::new();
     for (k, w) in pose {
         match k.strip_prefix(EXPR) {
             Some(rest) => {
@@ -101,9 +103,17 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
                     regional.insert((name, r), *w);
                 }
             }
-            None => {
-                pose_ch.insert(k, *w);
-            }
+            None => match k.strip_suffix("@lips") {
+                Some(ch) => {
+                    if !face.mouth_targets.iter().any(|(m, _)| m == ch) {
+                        return Err(EngineError::UnknownChannel(k.clone()));
+                    }
+                    lips.insert(ch, *w);
+                }
+                None => {
+                    pose_ch.insert(k, *w);
+                }
+            },
         }
     }
     let mut names: BTreeSet<&str> = base.keys().copied().collect();
@@ -138,6 +148,12 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
     let mut extra_unknown = chans.keys().filter(|k| !face.channels.iter().any(|c| &c.name == *k));
     if let Some(k) = extra_unknown.next() {
         return Err(EngineError::UnknownChannel(k.clone())); // an expression's extra the data lacks
+    }
+    // (the teeth's mouth: the channels without their lips')
+    let clamped = |name: &str, x: f64| face.channels.iter().find(|c| c.name == name).map_or(x, |c| x.min(c.hi).max(c.lo));
+    let kept: BTreeMap<&str, f64> = lips.keys().map(|ch| (*ch, clamped(ch, chans.get(*ch).copied().unwrap_or(0.0)))).collect();
+    for (ch, w) in &lips {
+        *chans.entry((*ch).into()).or_insert(0.0) += w;
     }
     let v: BTreeMap<&str, f64> = face.channels.iter()
         .map(|c| (c.name.as_str(), chans.get(&c.name).copied().unwrap_or(0.0).min(c.hi).max(c.lo)))
@@ -233,10 +249,14 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
             None => into.push((target.into(), w)),
         }
     }
+    let mut held: Vec<(String, f64)> = Vec::new(); // ...and the mouth whether the teeth hide is read from (the lips' left out)
     for (ch, target) in face.mouth_targets.iter() {
-        add(if face.spoken.contains(ch) { &mut spoken } else { &mut mouth }, target, g(ch));
+        let said = face.spoken.contains(ch);
+        add(if said { &mut spoken } else { &mut mouth }, target, g(ch));
+        if !said {
+            add(&mut held, target, kept.get(ch.as_str()).copied().unwrap_or_else(|| g(ch)));
+        }
     }
-    let mut held = mouth.clone(); // ...and the mouth whether the teeth hide is read from (the lips' left out)
     for (f, ws) in &faces {
         if let Some(m) = f.morphs.get("mouth") {
             for (target, x) in m.iter() {

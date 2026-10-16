@@ -390,10 +390,11 @@ def test_the_face_peaks_on_the_stressed_word():
 def test_a_strong_joy_comes_on_through_a_beat_of_surprise():
     perf = acting.perform({"lines": [{"speaker": "bot", "text": "[기쁨 0.95] 우와, 너무 좋아!"}]})
     beat = perf.beats[0]
-    before = [perf.pose(beat.start - 0.9 + k * 0.03).get(fc.EXPR + "surprise", 0.0) for k in range(20)]
-    assert max(before) > 0.4 and perf.pose(beat.end).get(fc.EXPR + "surprise", 0.0) < 0.05
+    eyes = fc.EXPR + "surprise@eyes"  # (region by region, as a feeling comes over the face)
+    before = [perf.pose(beat.start - 0.9 + k * 0.03).get(eyes, 0.0) for k in range(20)]
+    assert max(before) > 0.4 and perf.pose(beat.end).get(eyes, 0.0) < 0.05
     calm = acting.perform({"lines": [{"speaker": "bot", "text": "[기쁨 0.5] 좋아."}]})
-    assert all(p.get(fc.EXPR + "surprise", 0.0) < 0.01 for p in calm.poses())
+    assert all(p.get(eyes, 0.0) < 0.01 for p in calm.poses())
 
 
 def test_a_streamed_answer_is_said_as_its_sentences_come_in():
@@ -1159,8 +1160,31 @@ def test_the_mouth_settles_as_the_feeling_does_after_the_words(feeling, channel)
     them parted, over the pause after it."""
     perf = acting.perform({"lines": [{"speaker": "bot", "text": f"[{feeling}] 오늘 그런 일이 있었어. 그리고 집에 왔어."}]})
     end = perf.beats[0].end
-    assert perf.layers["accent"].value(channel, end + 0.3) > 0.1
-    assert perf.layers["accent"].value(channel, end - 0.2) < 0.01
+    on = f"{channel}@{fc.LIPS}"  # (on the lips: the teeth as the face has them)
+    assert perf.layers["accent"].value(on, end + 0.3) > 0.1
+    assert perf.layers["accent"].value(on, end - 0.2) < 0.01
+
+
+def test_a_mouth_only_passing_draws_its_shape_but_leaves_the_teeth_as_they_were():
+    """fc.LIPS on a mouth channel (the lips pressed as a sentence ends): drawn as the channel, the teeth as the face
+    has them. A sulky face near the teeth's line hid them for a moment with the lips pressed on it."""
+    sulky = {"expr:sulky": 0.2}
+    assert fc.controls(sulky).opacity["drawn_teeth"] == 100
+    lips, plain = fc.controls({**sulky, "press_lips@lips": 0.3}), fc.controls({**sulky, "press_lips": 0.3})
+    assert lips.opacity["drawn_teeth"] == 100 and plain.opacity["drawn_teeth"] == 0
+    assert lips.morphs["mouth"] == plain.morphs["mouth"]
+
+
+def test_a_take_and_a_close_do_not_flicker_the_teeth():
+    """The take (TAKE) passes over the face region by region, its mouth on the lips; over the samples the drawn
+    teeth never hide and show again (or show and hide) within 0.2 s: they come and go with the faces."""
+    samples = Path(__file__).resolve().parent.parent / "catalog" / "chat_samples.json"
+    chat = next(c for c in json.loads(samples.read_text())["samples"] if c["id"] == "celebrate")
+    perf = acting.perform(acting.chat_script({"lines": chat["messages"]}, "me"))  # (나 드디어 취업했어!: a take)
+    accent = perf.layers["accent"]
+    assert not accent.pulses.get("expr:surprise") and accent.pulses.get(f"expr:surprise@{fc.LIPS}")
+    teeth = [fc.controls(perf.pose(k / acting.FPS)).opacity["drawn_teeth"] >= 50 for k in range(int(perf.duration * acting.FPS))]
+    assert sum(a != b for a, b in zip(teeth, teeth[1:])) == 0
 
 
 def test_quick_syllables_share_a_beat_and_lips_always_close():
