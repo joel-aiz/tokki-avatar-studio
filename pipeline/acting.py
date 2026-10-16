@@ -52,13 +52,6 @@ ALIVE = (("head_tilt", 0.08, False), ("head_nod", 0.1, False), ("brow_raise", 0.
 ALIVE_PERIOD = (2.6, 5.5)
 ALIVE_EASE = 0.8   # s the drifts take to come in at the start and die out at the end
 ASYM = (0.05, 0.12)  # how far a sentence's face leans to one side (face_channels asym), a side at random
-# variation: the same judgement is not acted the same way twice. Each sentence draws, on a stream of its own (the other
-# draws stay as they were), how much bigger or smaller a feeling's gesture is (a tag's and a word's are as asked). Not
-# the face's intensity: varied, a face near the teeth's line (TEETH_HIDE) hid and showed them with every stress, and
-# varied on all but the mouth, the regions held no longer wore one face. Not when the face comes on: up to 0.05 s
-# later (1.5 frames) was not seen (docs/face-acting.md)
-VARY_SIZE = (0.85, 1.15)  # × a feeling's gesture
-VARY_FIXED = {"think", "chest"}  # (the hand to the chin, to the chest: at another size it stops short of it)
 START_REST = 0.4        # s of rest face before the first line
 # ...and before the words of a performance that opens by speaking (or a chat: its first line is someone's words),
 # room for the face to come in from rest: it did before the start, the first frame already half a feeling
@@ -2001,7 +1994,6 @@ def perform(script):
         speaker = line.get("speaker", "bot") if me is None else "bot" if line.get("who") == me else "user"
         text = line.get("text", "")
         rng = random.Random(seed_of(f"{line_no}:{speaker}:{text}"))
-        vary = random.Random(seed_of(f"{line_no}:vary:{speaker}:{text}"))  # (VARY_*: a draw a sentence)
         if line.get("wait") is not None:
             # no message for a while (clean_wait): every avatar waits, at rest, and does by itself now and then one of
             # the idle presets (idle_picks: its own, so two avatars are not seen to move as one); it blinks more
@@ -2216,7 +2208,6 @@ def perform(script):
             bitter = face in RECIPES.get("bitter_faces", ()) and \
                 (act in ("laugh", "laugh_off") or bool(LAUGH_RUN.search(s.text)))
             s.start = t
-            grow = vary.uniform(*VARY_SIZE)
             # a face never quite the same on both sides: each sentence's leans a little, to a side at random
             emotion_to({**blend(s.emotion, s.intensity), "asym": rng.choice((-1, 1)) * rng.uniform(*ASYM)}, t - LEAD)
             if k in passing:  # a feeling passing over the face held (budget), as the take does: region by region
@@ -2324,8 +2315,7 @@ def perform(script):
             rested = [g for g in worded + felt  # (a rule's gesture: not the same again for a while)
                       if not any(n == g and t - at < GESTURE_REST for at, n in gestures)]
             for g in (asked + rested)[:1] if not merong else ():
-                felt_only = g in felt and not (asked + worded)  # (a feeling's gesture: a little bigger or smaller, VARY_SIZE)
-                gesture(g, t - GESTURE_LEAD, size * (1.0 if g in VARY_FIXED else grow) if felt_only else 1.0)
+                gesture(g, t - GESTURE_LEAD, size if g in felt and not (asked + worded) else 1.0)
             glanced = passing.get(k)
             acted.append({"emotion": top, "intensity": round(s.intensity, 2),  # (Performance.lines "acted")
                           "glance": max(glanced[0], key=glanced[0].get) if glanced else None,

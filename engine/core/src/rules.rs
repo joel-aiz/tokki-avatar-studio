@@ -363,8 +363,6 @@ pub struct Rules {
     // ---- pairs and curves ((time, value) keys, times rising)
     #[serde(rename = "ALIVE_PERIOD")] pub alive_period: [f64; 2],
     #[serde(rename = "ASYM")] pub asym: [f64; 2],
-    /// × a feeling's gesture (Stage::vary)
-    #[serde(rename = "VARY_SIZE")] pub vary_size: [f64; 2],
     #[serde(rename = "HOLD_LOOK")] pub hold_look: [f64; 2],
     #[serde(rename = "INTONATION")] pub intonation: [f64; 2],
     #[serde(rename = "LADDER_SPAN")] pub ladder_span: [f64; 2],
@@ -399,8 +397,6 @@ pub struct Rules {
     #[serde(rename = "EMPHASIS")] pub emphasis: Vec<String>,
     #[serde(rename = "EMPHASIS_ON")] pub emphasis_on: Vec<String>,
     #[serde(rename = "GESTURE_SMALL")] pub gesture_small: Vec<String>,
-    /// the feelings' gestures never made bigger or smaller (VARY_SIZE)
-    #[serde(rename = "VARY_FIXED")] pub vary_fixed: Vec<String>,
     #[serde(rename = "HEAD_TAGS")] pub head_tags: Vec<String>,
     #[serde(rename = "INTENSIFIERS")] pub intensifiers: Vec<String>,
     #[serde(rename = "LAUGHTER")] pub laughter: Vec<String>,
@@ -605,11 +601,9 @@ impl Rules {
             return Err("rules.LADDER_SPAN must have its low below its high".into());
         }
         for (name, r) in [("ALIVE_PERIOD", &self.alive_period), ("ASYM", &self.asym), ("LADDER_SPAN", &self.ladder_span),
-                          ("MOOD_FACE", &self.mood_face), ("VARY_SIZE", &self.vary_size)] {
+                          ("MOOD_FACE", &self.mood_face)] {
             low_high(name, r)?;
         }
-        // (a gesture's size: above 0 at its smallest)
-        above_zero("VARY_SIZE", self.vary_size[0])?;
         for (name, keys) in [("BOW", &self.bow), ("EMPHASIS_PEAK", &self.emphasis_peak), ("GLANCE", &self.glance),
                              ("MICRO", &self.micro), ("NOD", &self.nod), ("SHAKE", &self.shake), ("TAKE", &self.take)] {
             curve(name, keys)?;
@@ -730,9 +724,6 @@ impl Rules {
         }
         for g in &self.gesture_small {
             gesture("GESTURE_SMALL", g)?;
-        }
-        for g in &self.vary_fixed {
-            gesture("VARY_FIXED", g)?;
         }
         for (m, clip) in self.mark_clips.iter() {
             mark("MARK_CLIPS", m)?;

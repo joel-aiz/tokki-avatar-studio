@@ -153,8 +153,6 @@ pub(crate) struct Stage<'a> {
     pub line_no: u32,
     /// the line's own random numbers
     pub rng: PyRandom,
-    /// ...and its variation's (VARY_*: a sentence's gesture size), on a stream of their own
-    pub vary: PyRandom,
     /// s the avatar's last words so far end at (the greatest end of acting.py's `beats` of the speaker "bot")
     pub said_until: Option<f64>,
     /// s a syllable
@@ -301,7 +299,6 @@ impl<'a> Stage<'a> {
             heard: None,
             line_no: first_no,
             rng: PyRandom::new(seed),
-            vary: PyRandom::new(seed),
             said_until: None,
             syllable,
             me,
@@ -354,7 +351,6 @@ impl<'a> Stage<'a> {
         }
         let speaker = if line.who == self.me { "bot" } else { "user" };
         self.rng = PyRandom::new(seed_of(&format!("{line_no}:{speaker}:{}", line.text)));
-        self.vary = PyRandom::new(seed_of(&format!("{line_no}:vary:{speaker}:{}", line.text)));
         if let Some(seconds) = line.wait {
             return directing::wait(self, seconds);
         }

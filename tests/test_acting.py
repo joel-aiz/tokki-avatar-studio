@@ -1428,12 +1428,9 @@ def test_a_feeling_a_little_weaker_makes_a_small_gesture():
     small = acting.perform({"lines": [{"speaker": "bot", "text": "[놀람 0.6] 어 그게 뭐야"}]})
     full = acting.perform({"lines": [{"speaker": "bot", "text": "[놀람 0.9] 어 그게 뭐야"}]})
     assert [n for _, n in small.gestures] == [n for _, n in full.gestures] == ["surprised"]
-    # (each a little bigger or smaller: VARY_SIZE)
-    lo, hi = acting.VARY_SIZE
-    assert acting.GESTURE_SMALL_SIZE * lo <= small.gesture_sizes[0] <= acting.GESTURE_SMALL_SIZE * hi
-    assert lo <= full.gesture_sizes.get(0, 1.0) <= hi
+    assert small.gesture_sizes == {0: acting.GESTURE_SMALL_SIZE} and not full.gesture_sizes
     arm = lambda perf: max(abs(f.get("forearm_R", ((0, 0), 0.0, (100, 100)))[1]) for f in perf.bodies())  # noqa: E731
-    assert arm(small) == pytest.approx(small.gesture_sizes[0] / full.gesture_sizes.get(0, 1.0) * arm(full), rel=0.2)
+    assert arm(small) == pytest.approx(acting.GESTURE_SMALL_SIZE * arm(full), rel=0.2)
 
 
 def test_a_shy_one_says_its_words_looking_away_and_comes_back_for_the_last():
@@ -1457,8 +1454,7 @@ def test_the_commonest_feelings_do_something_besides_their_face():
     perf, peak = acted("[기쁨:0.7] 오늘 날씨가 정말 맑고 따뜻하네.")
     assert perf.layers["body"].pulses["bounce"] and not perf.gestures
     perf, _ = acted("[기쁨:1.0] 오늘 날씨가 참 맑고 따뜻하네.")
-    assert [g for _, g in perf.gestures] == ["hop"]
-    assert acting.JOY_HOP * acting.VARY_SIZE[0] <= perf.gesture_sizes[0] <= acting.JOY_HOP * acting.VARY_SIZE[1]
+    assert [g for _, g in perf.gestures] == ["hop"] and perf.gesture_sizes == {0: acting.JOY_HOP}
     perf, _ = acted("[기대:0.7] 내일 드디어 여행 간다.")
     assert [m for _, m in perf.marks] == ["heartbeat"]
     perf, peak = acted("[장난:0.7] 그걸 이제 알았어.")
@@ -1678,29 +1674,3 @@ def test_emoji_say_a_feeling():
     assert acting.perform({"lines": [{"speaker": "bot", "text": "내일 봐 🥰"}]}).beats[0].emotion == "love"
     both = acting.chat_motions({"lines": [{"who": "me", "text": "😂😂"}, {"who": "other", "text": "왜 웃어?"}]})
     assert both["me"][1].lines[0]["t1"] == pytest.approx(both["other"][1].lines[0]["t1"])
-
-
-def test_the_same_judgement_is_not_acted_the_same_way_twice():
-    """VARY_*: a sentence said on another line makes its feeling's gesture a little bigger or smaller, its face coming
-    on as ever (LEAD before its words); the same script is acted the same way every time; a tag's gesture and the
-    chin's and the chest's are as they are."""
-    said = {"speaker": "bot", "text": "[놀람 0.9] 어 그게 뭐야"}
-    scripts = [{"lines": [{"speaker": "user", "text": "응"}] * n + [said]} for n in range(5)]
-    perfs = [acting.perform(s) for s in scripts]
-    again = acting.perform(scripts[2])
-    assert perfs[2].gestures == again.gestures and perfs[2].gesture_sizes == again.gesture_sizes
-    assert all([n for _, n in p.gestures] == ["surprised"] for p in perfs)
-    sizes = [p.gesture_sizes.get(0, 1.0) for p in perfs]
-    lo, hi = acting.VARY_SIZE
-    assert len(set(sizes)) == len(sizes) and all(lo <= x <= hi for x in sizes)
-    # the face's onset (the eyes' weight reaching half) before the words: the same every time
-    onsets = []
-    for p in perfs:
-        b = next(b for b in p.beats if b.speaker == "bot")
-        ts = [b.start + k / 300 for k in range(-150, 60)]
-        onsets.append(b.start - next(t for t in ts if p.pose(t).get("expr:surprise@eyes", 0.0) >= 0.45))
-    assert max(onsets) - min(onsets) < 1e-6
-    tagged = acting.perform({"lines": [{"speaker": "bot", "text": "[손흔들기] 안녕!"}]})
-    assert [n for _, n in tagged.gestures] == ["wave"] and not tagged.gesture_sizes
-    chin = acting.perform({"lines": [{"speaker": "bot", "text": "[생각 0.9] 음 그게 뭐였더라"}]})
-    assert [n for _, n in chin.gestures] == ["think"] and not chin.gesture_sizes

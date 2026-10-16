@@ -199,8 +199,6 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         let bitter = rules.recipes.bitter_faces.contains(&face)
             && (act == "laugh" || act == "laugh_off" || !text::laugh_runs(&sentences[k].text).is_empty());
         sentences[k].start = t;
-        // (the variation: how much bigger or smaller a feeling's gesture)
-        let grow = stage.vary.uniform(rules.vary_size[0], rules.vary_size[1]);
         // a face never quite the same on both sides: each sentence's leans a little, to a side at random
         let mut pose = blend(rules, &sentences[k].emotion, sentences[k].intensity);
         let asym = stage.rng.choice(&[-1.0, 1.0]) * stage.rng.uniform(rules.asym[0], rules.asym[1]);
@@ -372,10 +370,8 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             let made = stage.gestures.iter().map(|done| (done.start, done.name.as_str())).chain(stage.past_gestures.iter().map(|(at, name)| (*at, name.as_str())));
             let rested = worded.iter().copied().chain(felt).find(|g| !made.clone().any(|(at, name)| name == *g && t - at < rules.gesture_rest));
             if let Some(g) = asked.first().copied().or(rested) {
-                // (a feeling's gesture: a little bigger or smaller, VARY_SIZE)
-                let felt_only = felt == Some(g) && asked.is_empty() && worded.is_empty();
-                let varied = if rules.vary_fixed.iter().any(|f| f == g) { 1.0 } else { grow };
-                stage.gesture(g, t - rules.gesture_lead, if felt_only { size * varied } else { 1.0 })?;
+                let small = felt == Some(g) && asked.is_empty() && worded.is_empty();
+                stage.gesture(g, t - rules.gesture_lead, if small { size } else { 1.0 })?;
             }
         }
         if merong {
