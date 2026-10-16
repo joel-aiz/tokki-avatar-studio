@@ -364,6 +364,14 @@ pub struct Rules {
     #[serde(rename = "VARY_BEAT_NOD")] pub vary_beat_nod: f64,
     /// head_tilt of a sentence's close leaning to a side, × the head's move
     #[serde(rename = "VARY_TILT")] pub vary_tilt: f64,
+    /// the chance a sentence makes a large move (VARY_MOVES)
+    #[serde(rename = "VARY_MOVE")] pub vary_move: f64,
+    /// how far the eyes go in a large look aside
+    #[serde(rename = "VARY_LOOK_FAR")] pub vary_look_far: f64,
+    /// head_turn per gaze_x of a large look aside, besides the head following the eyes
+    #[serde(rename = "VARY_LOOK_HEAD")] pub vary_look_head: f64,
+    /// s the head follows the eyes after
+    #[serde(rename = "GAZE_FOLLOW_LAG")] pub gaze_follow_lag: f64,
     #[serde(rename = "VOICED")] pub voiced: f64,
     #[serde(rename = "WHOLE_MAX")] pub whole_max: usize,
     #[serde(rename = "WHOLE_MIN_P")] pub whole_min_p: f64,
@@ -384,11 +392,21 @@ pub struct Rules {
     #[serde(rename = "NOD")] pub nod: Vec<[f64; 2]>,
     #[serde(rename = "SHAKE")] pub shake: Vec<[f64; 2]>,
     #[serde(rename = "TAKE")] pub take: Vec<[f64; 2]>,
+    /// the large moves' curves from a sentence's close (VARY_MOVES): head_pitch, head_tilt, head_pitch
+    #[serde(rename = "VARY_BIG_NOD")] pub vary_big_nod: Vec<[f64; 2]>,
+    #[serde(rename = "VARY_TILT_HOLD")] pub vary_tilt_hold: Vec<[f64; 2]>,
+    #[serde(rename = "VARY_CHIN_UP")] pub vary_chin_up: Vec<[f64; 2]>,
+    /// a large look up and aside, down and back: gaze x (to a side), y; head_tilt (to that side), head_pitch
+    #[serde(rename = "VARY_LOOK_UP")] pub vary_look_up: [f64; 4],
+    #[serde(rename = "VARY_LOOK_DOWN")] pub vary_look_down: [f64; 4],
     #[serde(rename = "RASPBERRY_TIMES")] pub raspberry_times: RaspberryTimes,
     /// [(how a sentence closes: "nod", "tilt", "double", its share)] (Stage::vary)
     #[serde(rename = "VARY_END")] pub vary_end: Vec<(String, f64)>,
     /// [(where a look aside goes, its gaze_y: None as ever)] (Stage::vary)
     #[serde(rename = "VARY_LOOKS")] pub vary_looks: Vec<(String, Option<f64>)>,
+    /// the large moves, in the order a sentence's place allows them ("big_nod", "tilt_hold", "chin_up", "look_aside",
+    /// "look_up", "look_down")
+    #[serde(rename = "VARY_MOVES")] pub vary_moves: Vec<String>,
     // ---- characters and texts
     /// the 19 initials, the 21 vowels and the 28 finals (none first) of a Hangul syllable, in Unicode's order
     #[serde(rename = "CHOSEONG")] pub choseong: String,
@@ -603,7 +621,9 @@ impl Rules {
             ("SHAKE_TIP", self.shake_tip), ("SPEAK_AWAY_FROM", self.speak_away_from), ("SPEAK_AWAY_MIN", self.speak_away_min),
             ("SPEAK_AWAY_SIZE", self.speak_away_size), ("SPEAK_BACK", self.speak_back), ("STREAM_LATENCY", self.stream_latency),
             ("STREAM_LOOK", self.stream_look), ("TAKE_FROM", self.take_from), ("VARY_BEAT", self.vary_beat),
-            ("VARY_BEAT_BROW", self.vary_beat_brow), ("VARY_BEAT_NOD", self.vary_beat_nod), ("VARY_TILT", self.vary_tilt), ("VOICED", self.voiced),
+            ("VARY_BEAT_BROW", self.vary_beat_brow), ("VARY_BEAT_NOD", self.vary_beat_nod), ("VARY_TILT", self.vary_tilt),
+            ("VARY_MOVE", self.vary_move), ("VARY_LOOK_FAR", self.vary_look_far), ("VARY_LOOK_HEAD", self.vary_look_head),
+            ("GAZE_FOLLOW_LAG", self.gaze_follow_lag), ("VOICED", self.voiced),
             ("WHOLE_MIN_P", self.whole_min_p), ("WINK_OPEN", self.wink_open), ("WINK_SHUT", self.wink_shut),
             ("WORD_STRESS", self.word_stress), ("RASPBERRY_TIMES.out", self.raspberry_times.out),
             ("RASPBERRY_TIMES.wink", self.raspberry_times.wink), ("RASPBERRY_TIMES.hold", self.raspberry_times.hold),
@@ -620,8 +640,18 @@ impl Rules {
             low_high(name, r)?;
         }
         for (name, keys) in [("BOW", &self.bow), ("EMPHASIS_PEAK", &self.emphasis_peak), ("GLANCE", &self.glance),
-                             ("MICRO", &self.micro), ("NOD", &self.nod), ("SHAKE", &self.shake), ("TAKE", &self.take)] {
+                             ("MICRO", &self.micro), ("NOD", &self.nod), ("SHAKE", &self.shake), ("TAKE", &self.take),
+                             ("VARY_BIG_NOD", &self.vary_big_nod), ("VARY_TILT_HOLD", &self.vary_tilt_hold),
+                             ("VARY_CHIN_UP", &self.vary_chin_up)] {
             curve(name, keys)?;
+        }
+        // (the large moves: the ones the actor makes, each once)
+        let known = ["big_nod", "tilt_hold", "chin_up", "look_aside", "look_up", "look_down"];
+        if self.vary_moves.len() != known.len() || known.iter().any(|m| !self.vary_moves.iter().any(|v| v == m)) {
+            return Err(format!("rules.VARY_MOVES must be {known:?} in some order"));
+        }
+        if self.vary_look_up.iter().chain(&self.vary_look_down).any(|v| !v.is_finite()) || self.vary_look_far <= 0.0 {
+            return Err("rules.VARY_LOOK_UP, VARY_LOOK_DOWN and VARY_LOOK_FAR must be numbers (VARY_LOOK_FAR above 0)".into());
         }
         // (the variation's moves: some to draw from, each a share; the looks' heights finite)
         if self.vary_end.is_empty() || self.vary_looks.is_empty() {

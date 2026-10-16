@@ -65,6 +65,20 @@ VARY_BEAT_MIN = 6        # syllables a sentence has at least for one
 VARY_BEAT_NOD, VARY_BEAT_BROW = 0.16, 0.2  # the head lifted (× the head's move), the brows raised
 # The eyes: a look aside (where the feeling looks nowhere of its own) goes straight aside, aside and up, or aside and down
 VARY_LOOKS = (("aside", None), ("up", -0.3), ("down", 0.3))  # (where, its gaze_y; None: as ever, a hair up or down)
+# A move of the head and the eyes as large as the rig tab's and the waiting presets' (the actor's own are small: a
+# sentence's close nods 0.45, a glance goes 0.3): now and then one in place of the close (a statement's: a big nod, a
+# tilt held; an exclamation's: the head thrown back) or of the look away between two sentences (the eyes far aside,
+# the head turning with them; up and aside, thinking; down and back up)
+VARY_MOVE = 0.5  # the chance a sentence makes one (of those its place allows)
+VARY_MOVES = ("big_nod", "tilt_hold", "chin_up", "look_aside", "look_up", "look_down")
+VARY_BIG_NOD = [(-0.3, 0.0), (0.05, 1.0), (0.3, 0.15), (0.55, 0.6), (0.9, 0.0)]  # head_pitch from the close (× the head's
+                                                                                 # move, 1 at most)
+VARY_TILT_HOLD = [(-0.25, 0.0), (0.1, 0.7), (0.7, 0.7), (1.15, 0.0)]  # head_tilt to a side from the close (likewise)
+VARY_CHIN_UP = [(-0.35, 0.0), (-0.05, -0.6), (0.3, -0.6), (0.7, 0.0)]  # head_pitch from an exclamation's close (likewise)
+VARY_LOOK_FAR = 0.8   # how far the eyes go aside (the feeling's own way, where it has one)
+VARY_LOOK_HEAD = 0.15  # head_turn per gaze_x besides the head following the eyes (HEAD_FOLLOW): half the look in all
+VARY_LOOK_UP = (0.5, -0.7, 0.3, -0.15)  # up and aside: gaze x (to a side), y; head_tilt (to that side), head_pitch
+VARY_LOOK_DOWN = (0.25, 0.6, 0.0, 0.3)  # down and back up: likewise
 START_REST = 0.4        # s of rest face before the first line
 # ...and before the words of a performance that opens by speaking (or a chat: its first line is someone's words),
 # room for the face to come in from rest: it did before the start, the first frame already half a feeling
@@ -2265,6 +2279,7 @@ def perform(script):
             # (how the head closes it, to which side; whether a word takes a beat, which: drawn every time)
             end_move, end_side = share_of(VARY_END, vary.random()), vary.choice((-1, 1))
             beat_draw, beat_at = vary.random(), vary.random()
+            move_draw, move_at = vary.random(), vary.random()  # (whether a large move, which: VARY_MOVES)
             # a face never quite the same on both sides: each sentence's leans a little, to a side at random
             emotion_to({**blend(s.emotion, s.intensity), "asym": rng.choice((-1, 1)) * rng.uniform(*ASYM)}, t - LEAD)
             if k in passing:  # a feeling passing over the face held (budget), as the take does: region by region
@@ -2485,10 +2500,28 @@ def perform(script):
             bowed = bowed_until(s, answer)
             closes = not laughing and (bowed is None or s.stop - 0.35 >= bowed)
             pause = (PAUSE.get(s.end[:1], 0.3) if s.end else 0.35) * mood.pause + (QUIET_HOLD if quiet else 0.0)
+            # now and then a large move (VARY_MOVES), of those this place allows: a big nod or a tilt held closing a
+            # statement, the eyes far aside between two sentences
+            stated = closes and "?" not in s.end and "!" not in s.end
+            # (a big nod says yes: not where the head says no, an answer's first word or a 도리도리)
+            shaken = (answer and first_word(s.text) in NO_WORDS) or any(t.split(":")[0].strip() == "도리도리" for t in s.tags)
+            between = k < len(sentences) - 1 and not quiet and not s.hold
+            allowed = [m for m, ok in zip(VARY_MOVES, (
+                stated and not shaken, stated and mood.tremble <= 0.01,  # (a big nod, a tilt held)
+                closes and "!" in s.end and "?" not in s.end and mood.tremble <= 0.01,  # (the head thrown back)
+                between, between and not mood.look_to, between and not mood.look_to)) if ok]  # (the eyes away: a
+            # feeling that looks its own way looks there, far)
+            move = allowed[min(int(move_at * len(allowed)), len(allowed) - 1)] if allowed and move_draw < VARY_MOVE else None
+            size = min(1.0, h)
+            if move:
+                varied["move"] = move
             if "?" in s.end:  # asked with the face as the "?" is read, held until an answer may come (QUESTION_*)
                 last = k == len(sentences) - 1
                 ask(s, question_kind(s), s.stop + (QUESTION_HOLD if last else max(0.3, pause)), rng, h, accent, head,
                     look, body)
+            elif move == "chin_up":  # (the head thrown back on an exclamation, the brows with it)
+                head.pulse("head_pitch", s.stop, [(a, v * size) for a, v in VARY_CHIN_UP])
+                accent.pulse("brow_raise", s.stop, [(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)])
             elif "!" in s.end:
                 if closes:  # (up, or up leaning to a side: VARY_END)
                     nod_head(head, s.stop, [(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)])
@@ -2498,6 +2531,11 @@ def perform(script):
                         head.pulse("head_tilt", s.stop, [(-0.35, 0.0), (-0.05, v), (0.35, v), (0.75, 0.0)])
                     varied["end"] = "up_tilt" if lean else "up"
                 accent.pulse("brow_raise", s.stop, [(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)])
+            elif move == "big_nod":  # (the rig tab's nod: VARY_BIG_NOD)
+                head.pulse("head_pitch", s.stop, [(a, v * size) for a, v in VARY_BIG_NOD])
+            elif move == "tilt_hold":  # (a tilt held, to a side)
+                head.pulse("head_tilt", s.stop, [(a, v * size * end_side) for a, v in VARY_TILT_HOLD])
+                varied["side"] = end_side
             elif closes and end_move == "double":  # (a statement closed with two small nods: VARY_END)
                 v = 0.2 * h
                 nod_head(head, s.stop, [(-0.3, 0.0), (-0.12, v), (0.02, 0.2 * v), (0.16, v), (0.42, 0.0)])
@@ -2512,8 +2550,25 @@ def perform(script):
             if varied.get("end", "").endswith("tilt"):
                 varied["side"] = end_side
             # between sentences of a long line: now and then a look away, back before speaking on
-            if k < len(sentences) - 1 and rng.random() < mood.look_away:
+            looking = move in ("look_aside", "look_up", "look_down")
+            if k < len(sentences) - 1 and rng.random() < mood.look_away and not looking:
                 glance(s.stop, max(pause, 0.3), mood, 0.3)
+            if looking:  # (the eyes far away and back, the head with them)
+                if move == "look_aside":  # (aside, the feeling's own way where it has one; the head turning with them)
+                    x, y = mood.look_to or (1.0, 0.05)
+                    far = VARY_LOOK_FAR / max(abs(x), abs(y))
+                    x, y, tilt, pitch = x * far * end_side, y * far, 0.0, 0.0
+                else:  # (up and aside, thinking; down and back up)
+                    x, y, tilt, pitch = VARY_LOOK_UP if move == "look_up" else VARY_LOOK_DOWN
+                    x, tilt = x * end_side, tilt * end_side
+                hold = max(pause, 0.5)
+                for ch, v in (("gaze_x", x), ("gaze_y", y)):
+                    gaze.pulse(ch, s.stop, [(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)])
+                for ch, v in (("head_turn", VARY_LOOK_HEAD * x), ("head_tilt", tilt * size), ("head_pitch", pitch * size)):
+                    if v:
+                        head.pulse(ch, s.stop + GAZE_FOLLOW_LAG, [(0.0, 0.0), (0.3, v), (hold, v), (hold + 0.35, 0.0)])
+                gaze_shifts.extend([s.stop + 0.1, s.stop + hold + 0.15])
+                varied["side"] = end_side
             bursts = [x for x in beats_of if LAUGH in x[3]] if not bitter else []
             if bursts:  # a laugh: each burst tosses the head back and bounces the body, the "^ ^" eyes and raised
                 # cheeks come a moment before the first and stay to the end of the last (one look, not by bursts)

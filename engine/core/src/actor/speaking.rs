@@ -215,6 +215,8 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         let end_move = share_of(&rules.vary_end, stage.vary.random());
         let end_side = stage.vary.choice(&[-1.0, 1.0]);
         let (beat_draw, beat_at) = (stage.vary.random(), stage.vary.random());
+        // (whether a large move, which: VARY_MOVES)
+        let (move_draw, move_at) = (stage.vary.random(), stage.vary.random());
         // a face never quite the same on both sides: each sentence's leans a little, to a side at random
         let mut pose = blend(rules, &sentences[k].emotion, sentences[k].intensity);
         let asym = stage.rng.choice(&[-1.0, 1.0]) * stage.rng.uniform(rules.asym[0], rules.asym[1]);
@@ -456,11 +458,37 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         let answer = k == 0 && !head_tagged;
         let closes = !laughing && bowed_until(rules, s, answer).is_none_or(|bowed| s.stop - 0.35 >= bowed);
         let pause = rest_after(rules, s) * mood.pause + if quiet { rules.quiet_hold } else { 0.0 };
+        // now and then a large move (VARY_MOVES), of those this place allows: a big nod or a tilt held closing a
+        // statement, the head thrown back on an exclamation, the eyes far away between two sentences
+        let stated = closes && !s.end.contains(&'?') && !s.end.contains(&'!');
+        // (a big nod says yes: not where the head says no, an answer's first word or a 도리도리)
+        let shaken = (answer && rules.no_words.contains(&text::first_word(&s.text))) || s.tags.iter().any(|tag| {
+            let name: Vec<char> = tag.split(':').next().unwrap_or("").chars().collect();
+            text::strip(&name).iter().collect::<String>() == "도리도리"
+        });
+        let between = k < sentences.len() - 1 && !quiet && !s.hold;
+        let allows = |m: &str| match m {
+            "big_nod" => stated && !shaken,
+            "tilt_hold" => stated && mood.tremble <= 0.01,
+            "chin_up" => closes && s.end.contains(&'!') && !s.end.contains(&'?') && mood.tremble <= 0.01,
+            "look_aside" => between,
+            // (a feeling that looks its own way looks there, far)
+            _ => between && mood.look_to.is_none(),
+        };
+        let allowed: Vec<&str> = rules.vary_moves.iter().map(String::as_str).filter(|m| allows(m)).collect();
+        let chosen = (!allowed.is_empty() && move_draw < rules.vary_move)
+            .then(|| allowed[((move_at * allowed.len() as f64) as usize).min(allowed.len() - 1)]);
+        let size = if h < 1.0 { h } else { 1.0 };
+        let scaled = |keys: &[[f64; 2]], by: f64| -> Vec<(f64, f64)> { keys.iter().map(|&[t, v]| (t, v * by)).collect() };
         if s.end.contains(&'?') {
             // asked with the face as the "?" is read, held until an answer may come (QUESTION_*)
             let last = k == sentences.len() - 1;
             let until = s.stop + if last { rules.question_hold } else { py_max(0.3, pause) };
             ask(stage, s, question_kind(rules, s)?, until, h)?;
+        } else if chosen == Some("chin_up") {
+            // the head thrown back on an exclamation, the brows with it
+            stage.head.pulse("head_pitch", s.stop, &scaled(&rules.vary_chin_up, size));
+            stage.accent.pulse("brow_raise", s.stop, &[(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)]);
         } else if s.end.contains(&'!') {
             if closes {
                 // (up, or up leaning to a side: VARY_END)
@@ -471,6 +499,12 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
                 }
             }
             stage.accent.pulse("brow_raise", s.stop, &[(-0.4, 0.0), (-0.1, 0.35), (0.45, 0.0)]);
+        } else if chosen == Some("big_nod") {
+            // the rig tab's nod (VARY_BIG_NOD)
+            stage.head.pulse("head_pitch", s.stop, &scaled(&rules.vary_big_nod, size));
+        } else if chosen == Some("tilt_hold") {
+            // a tilt held, to a side
+            stage.head.pulse("head_tilt", s.stop, &scaled(&rules.vary_tilt_hold, size * end_side));
         } else if closes && end_move == "double" {
             // a statement closed with two small nods (VARY_END)
             let v = 0.2 * h;
@@ -485,8 +519,32 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             }
         }
         // between sentences of a long line: now and then a look away, back before speaking on
-        if k < sentences.len() - 1 && stage.rng.random() < mood.look_away {
+        let looking = matches!(chosen, Some("look_aside" | "look_up" | "look_down"));
+        if k < sentences.len() - 1 && stage.rng.random() < mood.look_away && !looking {
             stage.glance(s.stop, py_max(pause, 0.3), &mood, 0.3);
+        }
+        if looking {
+            // the eyes far away and back, the head with them
+            let [x, y, tilt, pitch] = if chosen == Some("look_aside") {
+                // (aside, the feeling's own way where it has one; the head turning with them)
+                let [x, y] = mood.look_to.unwrap_or([1.0, 0.05]);
+                let far = rules.vary_look_far / py_max(x.abs(), y.abs());
+                [x * far * end_side, y * far, 0.0, 0.0]
+            } else {
+                // (up and aside, thinking; down and back up)
+                let [x, y, tilt, pitch] = if chosen == Some("look_up") { rules.vary_look_up } else { rules.vary_look_down };
+                [x * end_side, y, tilt * end_side, pitch]
+            };
+            let hold = py_max(pause, 0.5);
+            for (ch, v) in [("gaze_x", x), ("gaze_y", y)] {
+                stage.gaze.pulse(ch, s.stop, &[(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)]);
+            }
+            for (ch, v) in [("head_turn", rules.vary_look_head * x), ("head_tilt", tilt * size), ("head_pitch", pitch * size)] {
+                if v != 0.0 {
+                    stage.head.pulse(ch, s.stop + rules.gaze_follow_lag, &[(0.0, 0.0), (0.3, v), (hold, v), (hold + 0.35, 0.0)]);
+                }
+            }
+            stage.gaze_shifts.extend([s.stop + 0.1, s.stop + hold + 0.15]);
         }
         let bursts: Vec<&MouthBeat> = if bitter { Vec::new() } else { beats_of.iter().filter(laughs).collect() };
         if let (Some(first_burst), Some(last_burst)) = (bursts.first(), bursts.last()) {

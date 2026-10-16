@@ -3483,9 +3483,12 @@
   // what a sentence's variation drew (acting VARY_*): how the head closed it, the word it beat on, where the eyes went
   const VARY_ENDS = { nod: "끄덕", tilt: "기울이며 끄덕", double: "두 번 끄덕", up: "고개 듦", up_tilt: "들며 기울임" };
   const VARY_LOOKS = { aside: "옆", up: "옆 위", down: "옆 아래" };
+  const VARY_MOVES = { big_nod: "크게 끄덕", tilt_hold: "갸웃 머물기", chin_up: "고개 젖히기", look_aside: "멀리 보고 돌아옴",
+                       look_up: "위를 보며 생각", look_down: "아래 봤다 올리기" };
   function varyText(v) {
     if (!v) return "";
-    const parts = [v.end && `끝 ${VARY_ENDS[v.end] || v.end}`, v.beat && `짚음 「${v.beat}」`,
+    const parts = [v.move && `큰 동작 ${VARY_MOVES[v.move] || v.move}`, v.end && `끝 ${VARY_ENDS[v.end] || v.end}`,
+                   v.beat && `짚음 「${v.beat}」`,
                    v.looks?.length && `시선 ${v.looks.map((l) => VARY_LOOKS[l] || l).join("→")}`].filter(Boolean);
     return parts.length ? ` [${parts.join(" · ")}]` : "";
   }

@@ -813,7 +813,9 @@ def test_an_answer_says_yes_or_no_with_the_head(text, nods, shakes):
     """A line's first word says yes (a nod) or no (a head shake) with the head, as a tag does; a word merely
     beginning so ("응원") does not, nor a tag's own nod doubled by one."""
     poses = acting.perform({"lines": [{"speaker": "bot", "text": text}]}).poses()
-    assert (max(abs(p.get("head_turn", 0.0)) for p in poses) > 0.4) == shakes
+    # (a shake swings to both sides; a look far aside turns the head to one: VARY_MOVES)
+    turns = [p.get("head_turn", 0.0) for p in poses]
+    assert (max(turns) > 0.3 and min(turns) < -0.3) == shakes
     assert (max(p.get("head_pitch", 0.0) for p in poses) > 0.7) == nods  # (a sentence's close nods 0.45 at most)
 
 
@@ -1686,14 +1688,19 @@ def test_the_same_judgement_is_not_acted_the_same_way_twice():
     look aside another way; the same script is acted the same way every time; a question chooses none, and a lean
     stays well below a question's tilt."""
     calm = "[잔잔함] 어제 친구랑 같이 동네 공원에 갔었어. 날씨가 좋아서 한참 걷다가 왔어."
-    script = {"lines": [{"speaker": "bot", "text": calm}] * 8}
+    script = {"lines": [{"speaker": "bot", "text": calm}] * 12}
     perf = acting.perform(script)
     drawn = [a["vary"] for line in perf.lines for a in line["acted"]]
     assert drawn == [a["vary"] for line in acting.perform(script).lines for a in line["acted"]]
-    assert {v["end"] for v in drawn} == {"nod", "tilt", "double"}
+    assert {v["end"] for v in drawn if "end" in v} == {"nod", "tilt", "double"}
+    # (a large move, now and then: all but an exclamation's)
+    assert {v["move"] for v in drawn if "move" in v} == set(acting.VARY_MOVES) - {"chin_up"}
     assert len({v.get("beat") for v in drawn}) >= 3  # (other words, and none)
-    assert len({where for v in drawn for where in v["looks"]}) >= 2
+    # (the eyes away more than one way: a glance's VARY_LOOKS, a large move's)
+    assert len({where for v in drawn for where in v["looks"]} | {v["move"] for v in drawn if v.get("move", "").startswith("look")}) >= 3
+    # (a close's lean below a question's tilt; a tilt held, a large move, as far as the rig's)
+    assert acting.VARY_TILT < 0.6 * acting.BEHAVIORS["calm"].head
     worst = max(abs(perf.pose(k / acting.FPS).get("head_tilt", 0.0)) for k in range(int(perf.duration * acting.FPS)))
-    assert 0.1 < worst < 0.6 * acting.BEHAVIORS["calm"].head
+    assert 0.5 < worst < max(v for _, v in acting.VARY_TILT_HOLD) + 0.1
     asked = acting.perform({"lines": [{"speaker": "bot", "text": "[잔잔함] 내일 같이 공원에 갈래?"}]})
     assert "end" not in asked.lines[0]["acted"][0]["vary"]
