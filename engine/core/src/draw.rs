@@ -67,6 +67,20 @@ pub struct Frame<'a> {
     pub shapes: Vec<Shape<'a>>,
 }
 
+impl Frame<'_> {
+    /// The frame with its own copy of every point: it no longer borrows the scene, so a rasteriser on another thread can
+    /// draw it while the engine goes on (its lock released).
+    pub fn into_owned(self) -> Frame<'static> {
+        let shapes = self.shapes.into_iter().map(|s| Shape {
+            subs: s.subs.into_iter().map(|(pts, closed)| (Cow::Owned(pts.into_owned()), closed)).collect(),
+            transform: s.transform,
+            fill: s.fill,
+            stroke: s.stroke,
+        }).collect();
+        Frame { background: self.background, shapes }
+    }
+}
+
 /// The scene in the pose of the controls, for a canvas of `width` x `height` pixels: the layers back to front, each
 /// bent by its bones (skinned) or its shapes (morphs), tinted and faded as the controls say.
 pub fn frame<'a>(scene: &'a Scene, c: &Controls, width: f32, height: f32, transparent: bool) -> Frame<'a> {

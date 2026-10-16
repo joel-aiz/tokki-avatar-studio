@@ -493,8 +493,10 @@ impl GpuSurface {
         #[cfg(feature = "gpu")]
         return guarded(Some(&self.gpu), || {
             let (w, h) = self.inner.size();
-            let e = engine.engine();
-            let drawn = self.inner.draw(&e.shapes(w, h)).map_err(gpu_error)?;
+            // the engine's lock only while the frame is posed: an app that draws on a render thread must not hold up its
+            // main thread's `seek` while the GPU waits for the layer
+            let frame = engine.engine().shapes(w, h).into_owned();
+            let drawn = self.inner.draw(&frame).map_err(gpu_error)?;
             Ok(drawn == avatar_engine::gpu::Drawn::Shown)
         });
         #[cfg(not(feature = "gpu"))]
