@@ -70,7 +70,7 @@ pub(crate) fn rest(stage: &mut Stage) -> Result<f64, EngineError> {
     let rest_at = stage.rest_time();
     // (the pupils and what takes their place swap under a blink, hearts for eyes, and no blink falls over them
     // meanwhile: `finish` lays both, each with the arrival its effect is of)
-    stage.emotion_to(Vec::new(), rest_at);
+    stage.rest_to(rest_at);
     stage.mood_from(&Mix::default(), 0.0, rest_at, None)?;
     let mut duration = py_max(t + rules.end_rest + 0.3, rest_at + rules.end_rest);
     if let Some(last) = stage.gestures.last() {
@@ -280,7 +280,7 @@ pub(crate) fn finish(mut stage: Stage, duration: f64, origin: f64) -> Result<Per
         layers,
         alive,
         gestures: stage.gestures,
-        marks: stage.marks.into_iter().map(|(start, name)| Clip { start, name, size: 1.0 }).collect(),
+        marks: stage.marks.into_iter().map(|(start, name)| Clip { start, name, size: 1.0, whole: false, until: None }).collect(),
         effects: stage.effects,
         lines: stage.lines.into_iter().map(|said| said.line).collect(),
         origin,

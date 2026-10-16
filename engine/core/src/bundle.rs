@@ -428,6 +428,9 @@ pub struct ActingData {
     pub gestures: BTreeMap<String, GestureClips>,
     pub marks: BTreeMap<String, ClipData>,
     pub effects: BTreeMap<String, EffectClipData>,
+    /// the faces of the emotion motions played whole (acting.whole_face), by motion type
+    #[serde(rename = "wholeFaces", default)]
+    pub whole_faces: BTreeMap<String, WholeFaceClips>,
     pub strip: BTreeMap<String, Strip>,
     pub limits: BTreeMap<String, [f64; 2]>,
 }
@@ -454,6 +457,26 @@ pub struct ActingBody {
 pub struct GestureClips {
     pub types: BTreeMap<String, usize>,
     pub clips: Vec<ClipData>,
+}
+
+/// An emotion motion's face played whole: its clips and, for every motion type, which clip it plays.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WholeFaceClips {
+    pub types: BTreeMap<String, usize>,
+    pub clips: Vec<WholeFaceClip>,
+}
+
+/// The face of a motion sampled a frame (engine_bundle._whole_face_clip): its face span (frames on, off), bones
+/// [tx, ty, rotate, sx, sy], shapes and the parts it shows.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WholeFaceClip {
+    pub frames: usize,
+    pub span: [f64; 2],
+    pub bones: BTreeMap<String, Vec<[f64; 5]>>,
+    #[serde(default)]
+    pub morphs: BTreeMap<String, BTreeMap<String, Vec<f64>>>,
+    #[serde(default)]
+    pub opacity: BTreeMap<String, Vec<f64>>,
 }
 
 /// A clip sampled a frame: bone values [tx, ty, rotate, sx, sy], opacities, hidden parts.

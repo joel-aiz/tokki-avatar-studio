@@ -384,6 +384,10 @@ pub struct Rules {
     #[serde(rename = "VOICED")] pub voiced: f64,
     #[serde(rename = "WHOLE_MAX")] pub whole_max: usize,
     #[serde(rename = "WHOLE_MIN_P")] pub whole_min_p: f64,
+    #[serde(rename = "WHOLE_EASE")] pub whole_ease: f64,
+    #[serde(rename = "WHOLE_FACE_MOTIONS")] pub whole_face_motions: Vec<String>,
+    #[serde(rename = "WHOLE_FACE_BONES")] pub whole_face_bones: Vec<String>,
+    #[serde(rename = "WHOLE_FACE_SKIP")] pub whole_face_skip: Vec<String>,
     #[serde(rename = "WINK_OPEN")] pub wink_open: f64,
     #[serde(rename = "WINK_SHUT")] pub wink_shut: f64,
     #[serde(rename = "WORD_STRESS")] pub word_stress: f64,
@@ -510,11 +514,11 @@ pub struct Rules {
     #[serde(rename = "V2_LEVELS")] pub v2_levels: NumMap<f64>,
     /// a face the model is less sure of than this: worn mildly (or the emoji's)
     #[serde(rename = "FACE_MIN_P")] pub face_min_p: f64,
+    #[serde(rename = "FACE_MIN_P_FOR")] pub face_min_p_for: BTreeMap<String, f64>,
     /// the emotions the model's hidden feeling can be
     #[serde(rename = "FEELS")] pub feels: Vec<String>,
     // ---- directions and waiting (a line {"direct"} or {"wait"}: acting.clean_direction, direction_span, idle_picks)
     /// a place to look by its name (gaze x, y)
-    #[serde(rename = "FACE_MIN_P_FOR")] pub face_min_p_for: BTreeMap<String, f64>,
     #[serde(rename = "DIRECT_LOOKS")] pub direct_looks: Ordered<[f64; 2]>,
     /// a place to look: the other avatar
     #[serde(rename = "DIRECT_OTHER")] pub direct_other: String,
@@ -635,7 +639,7 @@ impl Rules {
             ("VARY_MOVE", self.vary_move), ("VARY_LOOK_FAR", self.vary_look_far), ("VARY_LOOK_HEAD", self.vary_look_head),
             ("GAZE_FOLLOW_LAG", self.gaze_follow_lag), ("GAZE_GAIN", self.gaze_gain), ("HEAD_GAIN", self.head_gain),
             ("HEAD_MAX", self.head_max), ("CLOSE_FROM", self.close_from), ("VOICED", self.voiced),
-            ("WHOLE_MIN_P", self.whole_min_p), ("WINK_OPEN", self.wink_open), ("WINK_SHUT", self.wink_shut),
+            ("WHOLE_MIN_P", self.whole_min_p), ("WHOLE_EASE", self.whole_ease), ("WINK_OPEN", self.wink_open), ("WINK_SHUT", self.wink_shut),
             ("WORD_STRESS", self.word_stress), ("RASPBERRY_TIMES.out", self.raspberry_times.out),
             ("RASPBERRY_TIMES.wink", self.raspberry_times.wink), ("RASPBERRY_TIMES.hold", self.raspberry_times.hold),
             ("RASPBERRY_TIMES.open_before_in", self.raspberry_times.open_before_in), ("RASPBERRY_TIMES.in", self.raspberry_times.in_)] {

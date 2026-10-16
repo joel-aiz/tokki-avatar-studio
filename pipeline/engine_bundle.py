@@ -359,6 +359,19 @@ def _stripped_names(bones, opacity):
     return out
 
 
+def _whole_face_clip(name, motion_type):
+    """The face of an emotion motion played whole for a motion type (acting.whole_face), every frame 0..frames: its
+    bones [tx, ty, rotate, sx, sy], shapes and parts shown, and its face span."""
+    import acting
+    face = acting.whole_face(name, motion_type)
+    frames = range(face["frames"] + 1)
+    return {"frames": face["frames"] + 1, "span": [float(v) for v in face["span"]],
+            "bones": {b: [_bone_value(bm, f) for f in frames] for b, bm in face["bones"].items()},
+            "morphs": {p: {t: [_r5(float(tr.value(f))) for f in frames] for t, tr in ts.items()}
+                       for p, ts in face["morphs"].items()},
+            "opacity": {p: [_r5(float(tr.value(f))) for f in frames] for p, tr in face["opacity"].items()}}
+
+
 def acting_data():
     """What the acting player of every avatar shares: the clips the performance plays (the gestures' for every motion
     type, filtered as Performance.bodies filters them; the comic marks'; the effects'), sampled at 30 fps, the body's
@@ -376,8 +389,18 @@ def acting_data():
         gestures[n] = {"types": types, "clips": clips}
     marks = {n: _mark_clip(n) for n in sorted(acting.MARK_CLIPS)}
     effects = {n: _effect_clip(n) for n in sorted(rig_pose.EFFECTS)}
+    wholes = {}
+    for n in sorted(acting.WHOLE_FACE_MOTIONS):  # (their faces, as the gestures' clips: each distinct one once)
+        clips, types = [], {}
+        for t in motion_types.TYPES:
+            clip = _whole_face_clip(n, t)
+            if clip not in clips:
+                clips.append(clip)
+            types[t] = clips.index(clip)
+        wholes[n] = {"types": types, "clips": clips}
     bones, opacity = {"root", "head", *motion_defs.breath_arms(1.0)}, set()
-    clips = [c for g in gestures.values() for c in g["clips"]] + list(marks.values()) + list(effects.values())
+    clips = [c for g in gestures.values() for c in g["clips"]] + list(marks.values()) + list(effects.values()) + \
+        [c for w in wholes.values() for c in w["clips"]]
     for c in clips:
         bones |= set(c["bones"])
         opacity |= set(c["opacity"]) | set(c.get("hidden", ()))
@@ -390,7 +413,7 @@ def acting_data():
         "body": {"breathEase": acting.BREATH_EASE, "lean": acting.LEAN, "laughBounce": list(acting.LAUGH_BOUNCE),
                  "headBreath": motion_defs.HEAD_BREATH, "bodyToHead": motion_defs.BODY_TO_HEAD,
                  "breathArms": [_num(v) for v in motion_defs.BREATH_ARMS], "breathRef": motion_defs.BREATH_REF},
-        "effectEase": acting.EFFECT_EASE, "gestures": gestures, "marks": marks, "effects": effects,
+        "effectEase": acting.EFFECT_EASE, "gestures": gestures, "marks": marks, "effects": effects, "wholeFaces": wholes,
         "strip": _stripped_names(sorted(bones), sorted(opacity)), "limits": limits}
 
 
@@ -426,7 +449,9 @@ def performance_json(perf):
             "alive": [{"channel": ch, "amplitude": float(amp), "periods": [float(p) for p in periods],
                        "phases": [float(f) for f in phases], "lifted": bool(lifted)}
                       for ch, amp, periods, phases, lifted in perf.alive],
-            "gestures": [{"start": float(s), "name": n, "size": float(perf.gesture_sizes.get(i, 1.0))}
+            "gestures": [{"start": float(s), "name": n, "size": float(perf.gesture_sizes.get(i, 1.0)),
+                          **({"whole": True, "until": None if perf.wholes[i] is None else float(perf.wholes[i])}
+                             if i in perf.wholes else {})}
                          for i, (s, n) in enumerate(perf.gestures)],
             "marks": [{"start": float(s), "name": n} for s, n in perf.marks],
             "effects": [{"start": float(s), "end": float(e), "name": n} for s, e, n in perf.effects],

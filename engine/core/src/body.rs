@@ -5,7 +5,7 @@
 //!
 //! A frame's body moves are computed whole (`Moves`), as Python builds them. Between two frames the moves of both
 //! are joined linearly (a part that one frame lacks is at rest there); the face is evaluated at the exact time.
-use crate::bundle::{ClipData, Shared};
+use crate::bundle::{ClipData, Shared, WholeFaceClip};
 use crate::controls::Controls;
 use crate::curves::Curves;
 use crate::performance::{clamp_time, Performance};
@@ -110,6 +110,45 @@ fn round(v: f64) -> i64 {
     v.round_ties_even() as i64
 }
 
+/// The face of a motion played whole for a motion type (acting.whole_face), if its face goes over.
+fn whole_face<'a>(shared: &'a Shared, name: &str, motion_type: &str) -> Option<&'a WholeFaceClip> {
+    let clips = shared.acting.whole_faces.get(name)?;
+    clips.types.get(motion_type).and_then(|&i| clips.clips.get(i)).filter(|c| c.frames > 0)
+}
+
+/// acting.whole_ease: frames a whole motion's face takes in and out.
+fn whole_ease(shared: &Shared, fps: f64) -> f64 {
+    (shared.rules.whole_ease * fps).round_ties_even().max(1.0)
+}
+
+/// acting.whole_weight: the share of a whole motion's face over the acting's at its frame `j` (a number): in before its
+/// face span (from its first frame at the soonest), out after it, and gone by `end` (its frame the next face comes on
+/// at), if any.
+fn whole_weight(j: f64, span: [f64; 2], ease: f64, end: Option<f64>) -> f64 {
+    let [on, off] = span;
+    let start = (on - ease).max(0.0);
+    let w = if j <= start || j >= off + ease {
+        0.0
+    } else if j < on {
+        (j - start) / (on - start)
+    } else if j > off {
+        1.0 - (j - off) / ease
+    } else {
+        1.0
+    };
+    end.map_or(w, |end| w.min((end - j) / ease).max(0.0))
+}
+
+/// A clip's values at its frame `x` (a number inside its frames: the frames joined).
+fn at_frame(values: &[f64], x: f64) -> f64 {
+    let i = (x.floor().max(0.0) as usize).min(values.len().saturating_sub(1));
+    match (values.get(i), values.get(i + 1)) {
+        (Some(a), Some(b)) if x > i as f64 => a + (b - a) * (x - i as f64),
+        (Some(a), _) => *a,
+        _ => 0.0,
+    }
+}
+
 /// A clip's frame `f` laid on `moves` (a mark's or a gesture's: `size` 1 or how far the gesture goes).
 fn lay(moves: &mut Moves, clip: &ClipData, f: usize, size: f64) {
     for (bone, values) in &clip.bones {
@@ -195,6 +234,21 @@ fn moves_at(shared: &Shared, perf: &Performance, breath: &Breath, k: usize, moti
             lay(&mut m, clip, f as usize, g.size);
         }
     }
+    // a motion whole: its head, eyes and ears move as it moves them, from its rest, over the acting's
+    for g in perf.gestures().iter().filter(|g| g.whole) {
+        let Some(face) = whole_face(shared, &g.name, motion_type) else { continue };
+        let k0 = round(g.start * fps);
+        let end = g.until.map(|u| u * fps - k0 as f64);
+        let w = whole_weight(ki.saturating_sub(k0) as f64, face.span, whole_ease(shared, fps), end);
+        if w == 0.0 {
+            continue;
+        }
+        let f = (ki.saturating_sub(k0) as usize).min(face.frames - 1);
+        for (bone, values) in &face.bones {
+            let (Some(v), Some(r)) = (values.get(f), values.first()) else { continue };
+            m.add(bone, [(v[0] - r[0]) * w, (v[1] - r[1]) * w, (v[2] - r[2]) * w, 1.0 + (v[3] / r[3] - 1.0) * w, 1.0 + (v[4] / r[4] - 1.0) * w]);
+        }
+    }
     Ok(m)
 }
 
@@ -276,6 +330,30 @@ pub fn controls_at(shared: &Shared, perf: &Performance, breath: &Breath, t: f64,
                     c.morphs.entry(part.clone()).or_default().insert(target.clone(), looped(values, x) as f32);
                 }
             }
+        }
+    }
+    // a motion whole: its shapes and the parts it shows over the acting's (acting._motion)
+    for g in perf.gestures().iter().filter(|g| g.whole) {
+        let Some(face) = whole_face(shared, &g.name, motion_type) else { continue };
+        let k0 = round(g.start * fps) as f64;
+        let j = pos - k0;
+        let near = j.round();
+        let j = if (j - near).abs() < 1e-7 { near } else { j }; // (a frame's own time is that frame)
+        let w = whole_weight(j, face.span, whole_ease(shared, fps), g.until.map(|u| u * fps - k0));
+        if w == 0.0 {
+            continue;
+        }
+        let x = j.max(0.0).min((face.frames - 1) as f64);
+        for (part, targets) in &face.morphs {
+            for (target, values) in targets {
+                let base = c.morphs.get(part).and_then(|t| t.get(target)).map_or(0.0, |v| f64::from(*v));
+                let mixed = base + (at_frame(values, x) - base) * w;
+                c.morphs.entry(part.clone()).or_default().insert(target.clone(), mixed as f32);
+            }
+        }
+        for (part, values) in &face.opacity {
+            let base = c.opacity.get(part).map_or_else(|| rest_opacity(part), |v| f64::from(*v));
+            c.opacity.insert(part.clone(), (base + (at_frame(values, x) - base) * w) as f32);
         }
     }
     if let Some(strip) = acting.strip.get(motion_type) {

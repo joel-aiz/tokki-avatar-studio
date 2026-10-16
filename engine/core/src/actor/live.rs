@@ -171,7 +171,7 @@ impl Stage<'_> {
             let rest_at = self.rest_time();
             if start - self.t > live.gap && rest_at < start - rules.lead {
                 // the face comes to rest in between, as the plan before this line ended (acting.py 2113-2114)
-                self.emotion_to(Vec::new(), rest_at);
+                self.rest_to(rest_at);
                 self.mood_from(&Mix::default(), 0.0, rest_at, None)?;
                 // ...and the line's face enters from rest: a feeling worn before the rest comes on anew (its blink,
                 // its nod). The mood under it carries on (mood::with_moods)

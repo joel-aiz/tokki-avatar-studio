@@ -224,6 +224,19 @@ Homebrew `llama.cpp` 0.7.0(build 11669)을 설치해 v5 모델을 띄우고 평�
 재현: `tools/judgment_sim/record_alts.py`(기록), `tools/judgment_sim/analyze_alts.py`(분석). 기록 파일은 저장소 밖
 (`alts.json`, 약 30MB).
 
+## 6-3. 구현한 것 (2026-10-17)
+
+- **3층 문턱**: 대사 단위 → 문장 단위(`acting.py` `whole`, Rust `speaking.rs`). 확신 문턱 `WHOLE_MIN_P` 0.8 → 0.9.
+  문장 단위·확신 0.9의 후보는 324개, 얼굴 맞음 93.5%로, 대안 분포 1위 확률 0.95(312개, 95%)와 거의 같다. 그래서 모델 요청에
+  `top_logprobs`를 붙이지 않고(A1 보류: 앱의 모델 실행기와 규약이 바뀌지 않는다) 지금의 확신값을 쓴다.
+  한꺼번에 표시로 줄여 말하는 문장은 줄이기 전의 음절 수로 잰다.
+- **진짜 통째(C1)**: 대표 셋(어지러움·놀람·피곤함, `WHOLE_FACE_MOTIONS`). 머리·눈·동공·귀 뼈는 `Performance.bodies`(엔진 `body.rs`
+  `moves_at`)에서 더하고, 모양과 보이는 부분은 `_motion`(엔진 `controls_at`)에서 섞는다. 다음 표정이 들어오는 순간(`emotion_to`)에
+  물러난다(계획의 몸짓에 `whole`, `until`). 묶음에 `acting.wholeFaces`(모션 타입별 클립).
+- **2층 문턱**: `FACE_MIN_P` 0.5 → 0.6, `FACE_MIN_P_FOR` 화남·두려움 0.7(Python `chat_classify.face_min_p`, Rust `judge.rs`).
+  스튜디오 라벨의 `약하게`도 같은 문턱을 쓴다(`tools/studio_server.py` `sure_from`).
+- **어지러움**: `KEYWORDS`와 레시피 `motion`.
+
 ## 7. 단계
 
 0. 이 문서(설계) → 사용자 검토, §8 결정.

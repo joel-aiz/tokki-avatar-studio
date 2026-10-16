@@ -384,10 +384,24 @@ impl<'a> Stage<'a> {
         Ok(())
     }
 
-    /// acting.py: emotion_to (1617).
+    /// acting.py: emotion_to (1617). A motion played whole gives its face up as this one comes on.
     pub fn emotion_to(&mut self, pose: Pose, at: f64) {
+        self.face_to(pose, at, false);
+    }
+
+    /// acting.py: emotion_to(..., last=True): the rest at a plan's end, which a motion played whole plays out over.
+    pub fn rest_to(&mut self, at: f64) {
+        self.face_to(Vec::new(), at, true);
+    }
+
+    fn face_to(&mut self, pose: Pose, at: f64, last: bool) {
         let (rest_before, enters) = (self.rest_before.take(), std::mem::take(&mut self.entering));
         self.targets.push(Target { at: py_max(at, 0.0), pose, rest_before, enters });
+        if !last {
+            for g in self.gestures.iter_mut().filter(|g| g.whole && g.until.is_none() && g.start < at) {
+                g.until = Some(py_max(at, 0.0) - self.rules.ease_in);
+            }
+        }
     }
 
     /// acting.py: mood_from (1620). How the eyes and the head move from `at` on; the body eases into the feeling as
@@ -427,7 +441,7 @@ impl<'a> Stage<'a> {
             }
         }
         self.gestured = Some(self.line_no);
-        self.gestures.push(Clip { start: py_max(at, 0.0), name: name.to_string(), size });
+        self.gestures.push(Clip { start: py_max(at, 0.0), name: name.to_string(), size, whole: false, until: None });
         let fps = rules.fps as f64;
         // (on, off) s of the motion's face
         let face_span = |info: &crate::rules::GestureInfo| {
