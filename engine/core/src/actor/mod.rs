@@ -153,7 +153,7 @@ pub(crate) struct Stage<'a> {
     pub line_no: u32,
     /// the line's own random numbers
     pub rng: PyRandom,
-    /// ...and its variation's (VARY_*: a sentence's face lead and gesture size), on a stream of their own
+    /// ...and its variation's (VARY_*: a sentence's gesture size), on a stream of their own
     pub vary: PyRandom,
     /// s the avatar's last words so far end at (the greatest end of acting.py's `beats` of the speaker "bot")
     pub said_until: Option<f64>,

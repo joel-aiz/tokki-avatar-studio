@@ -199,8 +199,7 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         let bitter = rules.recipes.bitter_faces.contains(&face)
             && (act == "laugh" || act == "laugh_off" || !text::laugh_runs(&sentences[k].text).is_empty());
         sentences[k].start = t;
-        // (the variation: how much later the face comes on, how much bigger or smaller a feeling's gesture)
-        let face_lead = rules.lead - stage.vary.uniform(0.0, rules.vary_lead);
+        // (the variation: how much bigger or smaller a feeling's gesture)
         let grow = stage.vary.uniform(rules.vary_size[0], rules.vary_size[1]);
         // a face never quite the same on both sides: each sentence's leans a little, to a side at random
         let mut pose = blend(rules, &sentences[k].emotion, sentences[k].intensity);
@@ -209,25 +208,25 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             Some(entry) => entry.1 = asym,
             None => pose.push(("asym".to_string(), asym)),
         }
-        stage.emotion_to(pose, t - face_lead);
+        stage.emotion_to(pose, t - rules.lead);
         if let Some((mix, level)) = passing.get(&k) {
             // a feeling passing over the face held (budget), as the take does: region by region (REGION_LAG), its
             // mouth's weight on the lips (a shut one does not hide the teeth for a moment)
             for (ch, w) in blend(rules, mix, *level) {
                 let keys: Vec<(f64, f64)> = rules.glance.iter().map(|&[a, v]| (a, v * w)).collect();
                 if !ch.starts_with(EXPR) {
-                    stage.accent.pulse(&ch, t - face_lead, &keys);
+                    stage.accent.pulse(&ch, t - rules.lead, &keys);
                     continue;
                 }
                 for (region, lag) in rules.region_lag.iter() {
                     let on = if region == "mouth" { "lips" } else { region.as_str() };
-                    stage.accent.pulse(&format!("{ch}@{on}"), t - face_lead + lag, &keys);
+                    stage.accent.pulse(&format!("{ch}@{on}"), t - rules.lead + lag, &keys);
                 }
             }
         }
-        let came_on = stage.onset(&sentences[k].emotion, sentences[k].intensity, t - face_lead)?;
+        let came_on = stage.onset(&sentences[k].emotion, sentences[k].intensity, t - rules.lead)?;
         let under = unders.get(k).ok_or_else(|| input("a sentence with no mood under it"))?.as_ref().map(|(mix, level)| (mix, *level));
-        let mood = stage.mood_from(&sentences[k].emotion, sentences[k].intensity, t - face_lead, under)?;
+        let mood = stage.mood_from(&sentences[k].emotion, sentences[k].intensity, t - rules.lead, under)?;
         let (mut sylls, stop) = syllable_mouths(rules, &sentences[k].text, t, stage.syllable / mood.speed * if quiet { rules.quiet_slow } else { 1.0 })?;
         // (a plan cannot last this long, or hold this many keys: refused here, before what is laid over the sentence)
         check_time("a sentence ends", stop)?;
@@ -307,17 +306,17 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             // the feeling this strong: its effect
             if s.intensity >= *need {
                 // (a line that arrived as the effect was ending does not take it up again: live.rs)
-                let on = stage.effects.iter().position(|e| e.name == *name && s.start - face_lead - e.end <= rules.effect_join && stage.joins(e));
+                let on = stage.effects.iter().position(|e| e.name == *name && s.start - rules.lead - e.end <= rules.effect_join && stage.joins(e));
                 match on.and_then(|on| stage.effects.get_mut(on)) {
                     Some(on) => on.end = s.stop + rules.effect_after,
-                    None => stage.effects.push(Effect { start: py_max(0.3, s.start - face_lead), end: s.stop + rules.effect_after, name: name.clone() }),
+                    None => stage.effects.push(Effect { start: py_max(0.3, s.start - rules.lead), end: s.stop + rules.effect_after, name: name.clone() }),
                 }
             }
         }
         let take_len = rules.take.last().map_or(0.0, |key| key[0]);
-        if came_on && rules.take_before.contains(&top) && s.intensity >= rules.take_from && t - face_lead - rules.ease_in - take_len >= 0.0 {
+        if came_on && rules.take_before.contains(&top) && s.intensity >= rules.take_from && t - rules.lead - rules.ease_in - take_len >= 0.0 {
             // the take, just before the face turns (after the start)
-            stage.accent.pulse(&format!("{EXPR}surprise"), t - face_lead - rules.ease_in - take_len, &curve(&rules.take));
+            stage.accent.pulse(&format!("{EXPR}surprise"), t - rules.lead - rules.ease_in - take_len, &curve(&rules.take));
         }
         let merong = any_in(&rules.raspberry, &s.text);
         let stressed = rules.emphasis.iter().find_map(|w| text::find(&s.text, w));

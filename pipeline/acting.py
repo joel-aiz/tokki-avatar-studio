@@ -53,11 +53,10 @@ ALIVE_PERIOD = (2.6, 5.5)
 ALIVE_EASE = 0.8   # s the drifts take to come in at the start and die out at the end
 ASYM = (0.05, 0.12)  # how far a sentence's face leans to one side (face_channels asym), a side at random
 # variation: the same judgement is not acted the same way twice. Each sentence draws, on a stream of its own (the other
-# draws stay as they were), how much later its face comes on (the blink, the head, the breath, its effects and the take
-# with it: one move; never sooner, or a live chat's lines would need more room before their words: engine
-# chat::start_margin) and how much bigger or smaller a feeling's gesture is (a tag's and a word's are as asked). Not the face's intensity: varied, a face near the teeth's line (TEETH_HIDE) hid and showed them with every
-# stress, and varied on all but the mouth, the regions held no longer wore one face (docs/face-acting.md)
-VARY_LEAD = 0.05          # s at most less than LEAD
+# draws stay as they were), how much bigger or smaller a feeling's gesture is (a tag's and a word's are as asked). Not
+# the face's intensity: varied, a face near the teeth's line (TEETH_HIDE) hid and showed them with every stress, and
+# varied on all but the mouth, the regions held no longer wore one face. Not when the face comes on: up to 0.05 s
+# later (1.5 frames) was not seen (docs/face-acting.md)
 VARY_SIZE = (0.85, 1.15)  # × a feeling's gesture
 VARY_FIXED = {"think", "chest"}  # (the hand to the chin, to the chest: at another size it stops short of it)
 START_REST = 0.4        # s of rest face before the first line
@@ -2002,7 +2001,7 @@ def perform(script):
         speaker = line.get("speaker", "bot") if me is None else "bot" if line.get("who") == me else "user"
         text = line.get("text", "")
         rng = random.Random(seed_of(f"{line_no}:{speaker}:{text}"))
-        vary = random.Random(seed_of(f"{line_no}:vary:{speaker}:{text}"))  # (VARY_*: two draws a sentence)
+        vary = random.Random(seed_of(f"{line_no}:vary:{speaker}:{text}"))  # (VARY_*: a draw a sentence)
         if line.get("wait") is not None:
             # no message for a while (clean_wait): every avatar waits, at rest, and does by itself now and then one of
             # the idle presets (idle_picks: its own, so two avatars are not seen to move as one); it blinks more
@@ -2217,20 +2216,19 @@ def perform(script):
             bitter = face in RECIPES.get("bitter_faces", ()) and \
                 (act in ("laugh", "laugh_off") or bool(LAUGH_RUN.search(s.text)))
             s.start = t
-            face_lead = LEAD - vary.uniform(0.0, VARY_LEAD)
             grow = vary.uniform(*VARY_SIZE)
             # a face never quite the same on both sides: each sentence's leans a little, to a side at random
-            emotion_to({**blend(s.emotion, s.intensity), "asym": rng.choice((-1, 1)) * rng.uniform(*ASYM)}, t - face_lead)
+            emotion_to({**blend(s.emotion, s.intensity), "asym": rng.choice((-1, 1)) * rng.uniform(*ASYM)}, t - LEAD)
             if k in passing:  # a feeling passing over the face held (budget), as the take does: region by region
                 for ch, w in blend(*passing[k]).items():  # (REGION_LAG), its mouth's weight on the lips (fc.LIPS: a
                     passed = [(a, v * w) for a, v in GLANCE]  # shut one does not hide the teeth for a moment)
                     if not ch.startswith(fc.EXPR):
-                        accent.pulse(ch, t - face_lead, passed)
+                        accent.pulse(ch, t - LEAD, passed)
                         continue
                     for region, lag in REGION_LAG.items():
-                        accent.pulse(f"{ch}@{fc.LIPS if region == 'mouth' else region}", t - face_lead + lag, passed)
-            came_on = onset(s.emotion, s.intensity, t - face_lead)
-            mood = mood_from(s.emotion, s.intensity, t - face_lead, unders[k])
+                        accent.pulse(f"{ch}@{fc.LIPS if region == 'mouth' else region}", t - LEAD + lag, passed)
+            came_on = onset(s.emotion, s.intensity, t - LEAD)
+            mood = mood_from(s.emotion, s.intensity, t - LEAD, unders[k])
             if said:
                 sylls = [(voice_t0 + a, voice_t0 + b, pose, ss, se) for a, b, pose, ss, se in said[2]]
                 s.stop = voice_t0 + said[1]
@@ -2285,14 +2283,14 @@ def perform(script):
                 body.pulse("bounce", s.stop - 0.3, [(0.0, 0.0), (0.18, BITTER_BOB), (0.45, 0.0)])
             for name, need in parts.get("effects", ()):  # the feeling this strong: its effect
                 if s.intensity >= need:
-                    on = next((e for e in effects if e[2] == name and s.start - face_lead - e[1] <= EFFECT_JOIN), None)
+                    on = next((e for e in effects if e[2] == name and s.start - LEAD - e[1] <= EFFECT_JOIN), None)
                     if on:
                         on[1] = s.stop + EFFECT_AFTER
                     else:
-                        effects.append([max(0.3, s.start - face_lead), s.stop + EFFECT_AFTER, name])
+                        effects.append([max(0.3, s.start - LEAD), s.stop + EFFECT_AFTER, name])
             if came_on and top in TAKE_BEFORE and s.intensity >= TAKE_FROM and \
-                    t - face_lead - EASE_IN - TAKE[-1][0] >= 0:  # the take, just before the face turns (after the start)
-                accent.pulse(fc.EXPR + "surprise", t - face_lead - EASE_IN - TAKE[-1][0], TAKE)
+                    t - LEAD - EASE_IN - TAKE[-1][0] >= 0:  # the take, just before the face turns (after the start)
+                accent.pulse(fc.EXPR + "surprise", t - LEAD - EASE_IN - TAKE[-1][0], TAKE)
             merong = any(w in s.text for w in RASPBERRY)
             stressed = next(((s.text.index(w), w) for w in EMPHASIS if w in s.text), None)
             if stressed and top != "neutral" and not merong:  # the face peaks on the stressed word

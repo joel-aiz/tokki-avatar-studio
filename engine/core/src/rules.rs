@@ -354,8 +354,6 @@ pub struct Rules {
     #[serde(rename = "STREAM_LATENCY")] pub stream_latency: f64,
     #[serde(rename = "STREAM_LOOK")] pub stream_look: f64,
     #[serde(rename = "TAKE_FROM")] pub take_from: f64,
-    /// s at most less than LEAD a sentence's face comes on before its words (its own draw: Stage::vary)
-    #[serde(rename = "VARY_LEAD")] pub vary_lead: f64,
     #[serde(rename = "VOICED")] pub voiced: f64,
     #[serde(rename = "WHOLE_MAX")] pub whole_max: usize,
     #[serde(rename = "WHOLE_MIN_P")] pub whole_min_p: f64,
@@ -594,7 +592,7 @@ impl Rules {
             ("QUIET_HOLD", self.quiet_hold), ("QUIET_PAUSE", self.quiet_pause), ("QUIET_SLOW", self.quiet_slow),
             ("SHAKE_TIP", self.shake_tip), ("SPEAK_AWAY_FROM", self.speak_away_from), ("SPEAK_AWAY_MIN", self.speak_away_min),
             ("SPEAK_AWAY_SIZE", self.speak_away_size), ("SPEAK_BACK", self.speak_back), ("STREAM_LATENCY", self.stream_latency),
-            ("STREAM_LOOK", self.stream_look), ("TAKE_FROM", self.take_from), ("VARY_LEAD", self.vary_lead), ("VOICED", self.voiced),
+            ("STREAM_LOOK", self.stream_look), ("TAKE_FROM", self.take_from), ("VOICED", self.voiced),
             ("WHOLE_MIN_P", self.whole_min_p), ("WINK_OPEN", self.wink_open), ("WINK_SHUT", self.wink_shut),
             ("WORD_STRESS", self.word_stress), ("RASPBERRY_TIMES.out", self.raspberry_times.out),
             ("RASPBERRY_TIMES.wink", self.raspberry_times.wink), ("RASPBERRY_TIMES.hold", self.raspberry_times.hold),
@@ -612,10 +610,6 @@ impl Rules {
         }
         // (a gesture's size: above 0 at its smallest)
         above_zero("VARY_SIZE", self.vary_size[0])?;
-        // (a face that would come on after its words)
-        if self.vary_lead > self.lead {
-            return Err("rules.VARY_LEAD is above LEAD".into());
-        }
         for (name, keys) in [("BOW", &self.bow), ("EMPHASIS_PEAK", &self.emphasis_peak), ("GLANCE", &self.glance),
                              ("MICRO", &self.micro), ("NOD", &self.nod), ("SHAKE", &self.shake), ("TAKE", &self.take)] {
             curve(name, keys)?;

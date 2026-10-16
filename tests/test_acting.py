@@ -1681,9 +1681,9 @@ def test_emoji_say_a_feeling():
 
 
 def test_the_same_judgement_is_not_acted_the_same_way_twice():
-    """VARY_*: a sentence said on another line comes on a little sooner or later and its feeling's gesture is a little
-    bigger or smaller; the same script is acted the same way every time; a tag's gesture and the chin's and the
-    chest's are as they are."""
+    """VARY_*: a sentence said on another line makes its feeling's gesture a little bigger or smaller, its face coming
+    on as ever (LEAD before its words); the same script is acted the same way every time; a tag's gesture and the
+    chin's and the chest's are as they are."""
     said = {"speaker": "bot", "text": "[놀람 0.9] 어 그게 뭐야"}
     scripts = [{"lines": [{"speaker": "user", "text": "응"}] * n + [said]} for n in range(5)]
     perfs = [acting.perform(s) for s in scripts]
@@ -1693,13 +1693,13 @@ def test_the_same_judgement_is_not_acted_the_same_way_twice():
     sizes = [p.gesture_sizes.get(0, 1.0) for p in perfs]
     lo, hi = acting.VARY_SIZE
     assert len(set(sizes)) == len(sizes) and all(lo <= x <= hi for x in sizes)
-    # the face's onset (the eyes' weight reaching half) before the words: LEAD ± VARY_LEAD, not all alike
+    # the face's onset (the eyes' weight reaching half) before the words: the same every time
     onsets = []
     for p in perfs:
         b = next(b for b in p.beats if b.speaker == "bot")
         ts = [b.start + k / 300 for k in range(-150, 60)]
         onsets.append(b.start - next(t for t in ts if p.pose(t).get("expr:surprise@eyes", 0.0) >= 0.45))
-    assert max(onsets) - min(onsets) > 0.01
+    assert max(onsets) - min(onsets) < 1e-6
     tagged = acting.perform({"lines": [{"speaker": "bot", "text": "[손흔들기] 안녕!"}]})
     assert [n for _, n in tagged.gestures] == ["wave"] and not tagged.gesture_sizes
     chin = acting.perform({"lines": [{"speaker": "bot", "text": "[생각 0.9] 음 그게 뭐였더라"}]})

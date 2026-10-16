@@ -1307,8 +1307,7 @@ fn after_a_rest_a_feeling_comes_on_anew() {
 }
 
 /// The rest face has nothing to settle: a line joined some five seconds after the face came to rest (an emoji was
-/// heard in between, which the listener wears no face for) has its face there on time, LEAD before its first word (up to
-/// VARY_LEAD less).
+/// heard in between, which the listener wears no face for) has its face there on time, LEAD before its first word.
 #[test]
 fn a_face_joined_long_after_the_rest_is_on_time() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();
@@ -1334,8 +1333,7 @@ fn a_face_joined_long_after_the_rest_is_on_time() {
         // (its face: the first that changes after the emoji)
         let came = keys.values().flat_map(|keys| keys.windows(2)).filter(|pair| pair[1].1 != pair[0].1 && pair[1].0 > emoji.end - 1.0).map(|pair| (pair[0].0, pair[1].0))
             .min_by(|a, b| a.1.total_cmp(&b.1)).expect("the answer has a face");
-        let late = came.1 - due;
-        assert!(late > -2e-3 && late < rules.vary_lead + 2e-3 && (came.1 - came.0 - rules.ease_in).abs() < 1e-6, "step {step}: the face is there at {:.3}, due at {due:.3} (up to {} later; it comes in over {:.3} s)", came.1, rules.vary_lead, came.1 - came.0);
+        assert!((came.1 - due).abs() < 2e-3 && (came.1 - came.0 - rules.ease_in).abs() < 1e-6, "step {step}: the face is there at {:.3}, due at {due:.3} (it comes in over {:.3} s)", came.1, came.1 - came.0);
         tried += 1;
     }
     assert_eq!(tried, 24);
