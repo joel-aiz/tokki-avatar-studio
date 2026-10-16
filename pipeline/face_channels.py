@@ -107,6 +107,10 @@ EXPR = "expr:"  # a pose key "expr:<name>": an expression's weight (expressions.
 # "expr:<name>@<region>": its weight on one region of the face only (the acting brings an expression in the
 # eyes first, then the brows, the mouth, the cheeks and the head); a region without one takes "expr:<name>"
 REGIONS = ("eyes", "brows", "mouth", "cheeks", "head")
+# "expr:<name>@lips": its weight on the mouth, as "@mouth", but the drawn teeth stay as the other faces have them (a
+# feeling passing over the face, acting.GLANCE: its mouth shows, and a shut one no longer hides the teeth for a
+# moment in the middle of a sentence)
+LIPS = "lips"
 REGION_OF = {"brows": "brows", "expr_brows": "brows", "expr_ridge": "brows", "mouth": "mouth", "tongue": "mouth", "teeth": "mouth", "drawn_teeth": "mouth",
              "cry_mouth": "mouth", "head": "head", "cheeks": "cheeks", "flush": "cheeks", "skin": "cheeks",
              "skin_shade": "cheeks"}  # a part, bone or color role -> its region (the rest: eyes)
@@ -204,7 +208,7 @@ def controls(pose):
     for k, w in pose.items():
         if k.startswith(EXPR):
             name, _, region = k[len(EXPR):].partition("@")
-            assert not region or region in REGIONS, f"unknown region: {k}"
+            assert not region or region in REGIONS or region == LIPS, f"unknown region: {k}"
             if region:
                 regional[name, region] = float(w)
             else:
@@ -213,13 +217,17 @@ def controls(pose):
     names = set(base) | {n for n, _ in regional}
     unknown = (set(pose) - set(BY_NAME)) | (names - set(expressions.EXPRESSIONS))
     assert not unknown, f"unknown channels: {sorted(unknown)}"
-    weight = lambda name, region: regional.get((name, region), base.get(name, 0.0))
+    # (the mouth's with its lips; the teeth's: the mouth's without them)
+    weight = lambda name, region: regional.get((name, region), base.get(name, 0.0)) + \
+        (regional.get((name, LIPS), 0.0) if region == "mouth" else 0.0)
+    teeth = lambda name: regional.get((name, "mouth"), base.get(name, 0.0))
     pose = dict(pose)
     for name in names:
         for ch, x in expressions.EXPRESSIONS[name].extra.items():
             pose[ch] = pose.get(ch, 0.0) + x * weight(name, region_of(ch))
-    # [(its motion face, {region: weight})]
-    faces = [(expressions.face(name), {r: weight(name, r) * expressions.EXPRESSIONS[name].weight for r in REGIONS})
+    # [(its motion face, {region: weight, "teeth": the mouth's weight but its lips'})]
+    faces = [(expressions.face(name), {**{r: weight(name, r) * expressions.EXPRESSIONS[name].weight for r in REGIONS},
+                                       "teeth": teeth(name) * expressions.EXPRESSIONS[name].weight})
              for name in names]
     faces = [(f, ws) for f, ws in faces if any(ws.values())]
     v = {c.name: max(c.lo, min(c.hi, float(pose.get(c.name, 0.0)))) for c in CHANNELS}
@@ -299,9 +307,11 @@ def controls(pose):
     for ch, target in MOUTH_TARGETS.items():
         into = spoken if ch in SPOKEN else mouth
         into[target] = into.get(target, 0.0) + v[ch]
+    held = dict(mouth)  # ...and the mouth whether the teeth hide is read from (the lips' left out: LIPS)
     for f, ws in faces:
         for target, x in f["morphs"].get("mouth", {}).items():
             mouth[target] = mouth.get(target, 0.0) + x * ws["mouth"]
+            held[target] = held.get(target, 0.0) + x * ws["teeth"]
     said = sum(spoken.values())
     if said > MOUTH_MAX:
         spoken = {t: w * MOUTH_MAX / said for t, w in spoken.items()}
@@ -309,7 +319,8 @@ def controls(pose):
     rest = sum(mouth.values())
     # whether the face's mouth is shut (the drawn teeth hide, below) is the face's, not the words': as the mouth
     # gave way to each syllable the teeth came and went with it (a curious "o" flickered them)
-    held_shut = sum(w for t, w in mouth.items() if t in SHUT_SHAPES) * min(1.0, MOUTH_MAX / rest) if rest else 0.0
+    held_rest = sum(held.values())
+    held_shut = sum(w for t, w in held.items() if t in SHUT_SHAPES) * min(1.0, MOUTH_MAX / held_rest) if held_rest else 0.0
     if rest > MOUTH_MAX - said:
         mouth = {t: w * (MOUTH_MAX - said) / rest for t, w in mouth.items()}
     for target, w in spoken.items():
@@ -327,7 +338,7 @@ def controls(pose):
         c.tints["mouth"] = (MOUTH_INNER, MOUTH_OPENING * opening)
     # the drawn upper teeth hide on a shut mouth, all at once: half see-through teeth look broken
     shut = held_shut + v["tongue_out"]  # hidden while the tongue is out
-    shut += sum(f.get("teeth_hidden", 0.0) * ws["mouth"] for f, ws in faces)  # and where the expression's motion hides them
+    shut += sum(f.get("teeth_hidden", 0.0) * ws["teeth"] for f, ws in faces)  # and where the expression's motion hides them
     u = min(1.0, max(0.0, (shut - TEETH_HIDE[0]) / (TEETH_HIDE[1] - TEETH_HIDE[0])))
     c.opacity["drawn_teeth"] = 100 * (1 - u * u * (3 - 2 * u))
 
