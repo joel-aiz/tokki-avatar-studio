@@ -238,6 +238,9 @@ EMPHASIS_ON = ("eyes", "brows", "cheeks", "head")
 TAKE_BEFORE = {"joy", "laugh", "fear"}
 TAKE_FROM = 0.8
 TAKE = [(0.0, 0.0), (0.1, 0.55), (0.28, 0.55), (0.45, 0.0)]  # the surprise's weight, before the feeling comes on
+# s the take starts before the feeling begins to come on: it fades under the change's blink (EASE_IN / 2 in) as the
+# feeling rises. Over by the time the feeling began, a scared face's pupils shrank, grew back and shrank again
+TAKE_LEAD = 0.07
 
 # a streamed answer ({"stream": {"cps": ...}} in the script: a chatbot's reply coming in as text): a sentence is
 # said once all of it has come in, this long after its last character; waiting longer than STREAM_LOOK, the
@@ -2398,11 +2401,11 @@ def perform(script):
                     else:
                         effects.append([max(0.3, s.start - LEAD), s.stop + EFFECT_AFTER, name])
             if came_on and top in TAKE_BEFORE and s.intensity >= TAKE_FROM and \
-                    t - LEAD - EASE_IN - TAKE[-1][0] >= 0:  # the take, just before the face turns (after the start):
+                    t - LEAD - EASE_IN - TAKE_LEAD >= 0:  # the take, just before the face turns (after the start):
                 for region, lag in REGION_LAG.items():  # region by region, its mouth on the lips (fc.LIPS: the "o"
                     # shut over a face showing its teeth hid them a moment, as a glance's did)
                     accent.pulse(f"{fc.EXPR}surprise@{fc.LIPS if region == 'mouth' else region}",
-                                 t - LEAD - EASE_IN - TAKE[-1][0] + lag, TAKE)
+                                 t - LEAD - EASE_IN - TAKE_LEAD + lag, TAKE)
             merong = any(w in s.text for w in RASPBERRY)
             # the line's first word answers yes or no with the head, unless a tag in the line moves it already (below,
             # direct): until that nod or bow at the start is over (bowed), no other move of the head bows it

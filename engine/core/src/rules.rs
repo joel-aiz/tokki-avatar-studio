@@ -356,6 +356,8 @@ pub struct Rules {
     #[serde(rename = "STREAM_LATENCY")] pub stream_latency: f64,
     #[serde(rename = "STREAM_LOOK")] pub stream_look: f64,
     #[serde(rename = "TAKE_FROM")] pub take_from: f64,
+    /// s the take starts before the feeling begins to come on (it fades under the change's blink)
+    #[serde(rename = "TAKE_LEAD")] pub take_lead: f64,
     /// the chance a sentence with no stressed word beats on one (Stage::vary)
     #[serde(rename = "VARY_BEAT")] pub vary_beat: f64,
     #[serde(rename = "VARY_BEAT_BROW")] pub vary_beat_brow: f64,
@@ -627,7 +629,7 @@ impl Rules {
             ("QUIET_HOLD", self.quiet_hold), ("QUIET_PAUSE", self.quiet_pause), ("QUIET_SLOW", self.quiet_slow),
             ("SHAKE_TIP", self.shake_tip), ("SPEAK_AWAY_FROM", self.speak_away_from), ("SPEAK_AWAY_MIN", self.speak_away_min),
             ("SPEAK_AWAY_SIZE", self.speak_away_size), ("SPEAK_BACK", self.speak_back), ("STREAM_LATENCY", self.stream_latency),
-            ("STREAM_LOOK", self.stream_look), ("TAKE_FROM", self.take_from), ("VARY_BEAT", self.vary_beat),
+            ("STREAM_LOOK", self.stream_look), ("TAKE_FROM", self.take_from), ("TAKE_LEAD", self.take_lead), ("VARY_BEAT", self.vary_beat),
             ("VARY_BEAT_BROW", self.vary_beat_brow), ("VARY_BEAT_NOD", self.vary_beat_nod), ("VARY_TILT", self.vary_tilt),
             ("VARY_MOVE", self.vary_move), ("VARY_LOOK_FAR", self.vary_look_far), ("VARY_LOOK_HEAD", self.vary_look_head),
             ("GAZE_FOLLOW_LAG", self.gaze_follow_lag), ("GAZE_GAIN", self.gaze_gain), ("HEAD_GAIN", self.head_gain),

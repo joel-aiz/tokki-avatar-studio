@@ -1187,6 +1187,23 @@ def test_a_take_and_a_close_do_not_flicker_the_teeth():
     assert sum(a != b for a, b in zip(teeth, teeth[1:])) == 0
 
 
+def test_a_take_hands_the_eyes_over_to_the_feeling():
+    """The take's small pupils and wide eyes go over into a scared face's own: they never grow back to the
+    face's between the two (the pupils shrank, grew back for a moment and shrank again as the fear came on)."""
+    text = "응. 근데 일부러 센 척하진 않으려고. 나 지금 되게 무섭고 떨리는데, 근데 그런 내 진심을 말해 보려고."
+    beats = [{"emotion": "sad", "intensity": 0.3, "face": "sad"}, None, {"emotion": "fear", "intensity": 0.85, "face": "fear"}]
+    perf = acting.perform({"lines": [{"who": "me", "text": text, "beats": beats}], "me": "me"})
+    assert perf.layers["accent"].pulses.get(f"expr:surprise@eyes")
+    frames = range(int(perf.duration * acting.FPS))
+    controls = [fc.controls(perf.pose(k / acting.FPS)) for k in frames]
+    for name, of in (("pupils", lambda c: c.morphs.get("eye_pupil", {}).get("small", 0.0)),
+                     ("eyes", lambda c: c.bones.get("eyes", {}).get("scale", [100, 100])[1] / 100)):
+        x = [of(c) for c in controls]
+        within = int(0.8 * acting.FPS)
+        dip = max(min(max(x[max(0, k - within):k]), max(x[k + 1:k + within])) - x[k] for k in range(1, len(x) - 1))
+        assert dip < 0.15, (name, round(dip, 2))
+
+
 def test_quick_syllables_share_a_beat_and_lips_always_close():
     sylls, _ = acting.syllable_mouths("아아아아아아 밥", 0.0, rate=0.06)
     beats = acting.mouth_beats(sylls)

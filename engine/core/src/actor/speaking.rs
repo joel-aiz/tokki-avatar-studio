@@ -334,13 +334,12 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
                 }
             }
         }
-        let take_len = rules.take.last().map_or(0.0, |key| key[0]);
-        if came_on && rules.take_before.contains(&top) && s.intensity >= rules.take_from && t - rules.lead - rules.ease_in - take_len >= 0.0 {
+        if came_on && rules.take_before.contains(&top) && s.intensity >= rules.take_from && t - rules.lead - rules.ease_in - rules.take_lead >= 0.0 {
             // the take, just before the face turns (after the start): region by region (REGION_LAG), its mouth on the
             // lips (the "o" shut over a face showing its teeth hid them a moment, as a glance's did)
             for (region, lag) in rules.region_lag.iter() {
                 let on = if region == "mouth" { "lips" } else { region.as_str() };
-                stage.accent.pulse(&format!("{EXPR}surprise@{on}"), t - rules.lead - rules.ease_in - take_len + lag, &curve(&rules.take));
+                stage.accent.pulse(&format!("{EXPR}surprise@{on}"), t - rules.lead - rules.ease_in - rules.take_lead + lag, &curve(&rules.take));
             }
         }
         let merong = any_in(&rules.raspberry, &s.text);
