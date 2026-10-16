@@ -16,5 +16,7 @@ __pycache__/
 
 # agent work notes of a plan being carried out (not the project's)
 .superpowers/
+# Claude Code's local settings and worktrees (not the project's)
+.claude/
 engine/fixtures/out/
 engine/target/
