@@ -62,7 +62,7 @@ pub(super) fn look_and_move_until(stage: &mut Stage, given: &Direction, span: &S
     let begun = |at: f64| cut.is_none_or(|cut| at < cut);
     for m in span.head.iter().filter(|m| begun(m.at)) {
         match m.kind.as_str() {
-            "nod" => nod_head(stage, m.at, &curve(&rules.nod)),
+            "nod" => nod_head(stage, m.at, &curve(&rules.nod), false),
             "shake" => shake_head(stage, m.at),
             "bow" => bow_head(stage, m.at),
             _ => {

@@ -372,6 +372,13 @@ pub struct Rules {
     #[serde(rename = "VARY_LOOK_HEAD")] pub vary_look_head: f64,
     /// s the head follows the eyes after
     #[serde(rename = "GAZE_FOLLOW_LAG")] pub gaze_follow_lag: f64,
+    /// × the actor's own small looks (a glance, a listener's eyes on the other, the eyes away while saying...)
+    #[serde(rename = "GAZE_GAIN")] pub gaze_gain: f64,
+    /// × the actor's own small moves of the head (moves::grown), HEAD_MAX at most
+    #[serde(rename = "HEAD_GAIN")] pub head_gain: f64,
+    #[serde(rename = "HEAD_MAX")] pub head_max: f64,
+    /// s before a sentence's end its close moves the head from
+    #[serde(rename = "CLOSE_FROM")] pub close_from: f64,
     #[serde(rename = "VOICED")] pub voiced: f64,
     #[serde(rename = "WHOLE_MAX")] pub whole_max: usize,
     #[serde(rename = "WHOLE_MIN_P")] pub whole_min_p: f64,
@@ -623,7 +630,8 @@ impl Rules {
             ("STREAM_LOOK", self.stream_look), ("TAKE_FROM", self.take_from), ("VARY_BEAT", self.vary_beat),
             ("VARY_BEAT_BROW", self.vary_beat_brow), ("VARY_BEAT_NOD", self.vary_beat_nod), ("VARY_TILT", self.vary_tilt),
             ("VARY_MOVE", self.vary_move), ("VARY_LOOK_FAR", self.vary_look_far), ("VARY_LOOK_HEAD", self.vary_look_head),
-            ("GAZE_FOLLOW_LAG", self.gaze_follow_lag), ("VOICED", self.voiced),
+            ("GAZE_FOLLOW_LAG", self.gaze_follow_lag), ("GAZE_GAIN", self.gaze_gain), ("HEAD_GAIN", self.head_gain),
+            ("HEAD_MAX", self.head_max), ("CLOSE_FROM", self.close_from), ("VOICED", self.voiced),
             ("WHOLE_MIN_P", self.whole_min_p), ("WINK_OPEN", self.wink_open), ("WINK_SHUT", self.wink_shut),
             ("WORD_STRESS", self.word_stress), ("RASPBERRY_TIMES.out", self.raspberry_times.out),
             ("RASPBERRY_TIMES.wink", self.raspberry_times.wink), ("RASPBERRY_TIMES.hold", self.raspberry_times.hold),

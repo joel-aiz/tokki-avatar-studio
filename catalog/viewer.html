@@ -608,12 +608,12 @@
           <option value="7">7음절/초</option><option value="10" selected>10음절/초</option><option value="14">14음절/초</option></select>
         <label class="acting-label" title="메시지 글자가 한꺼번에 뜨는 화면처럼: 긴 메시지는 가장 강한 문장과 마지막 문장을 골라 5초 안에 연기합니다">
           <input type="checkbox" id="chat-at-once"> 한꺼번에 표시</label>
-        <select id="chat-gain-gaze" aria-label="시선 크기" title="비교용: 연기자가 놓는 시선(상대 보기, 눈 돌림, 연기 지시의 시선)을 더 멀리 보냅니다. 고르면 같은 대화를 그 값으로 다시 만듭니다. 정한 값은 연기자에 적어야 기본이 됩니다">
+        <select id="chat-gain-gaze" aria-label="시선 크기" title="비교용: 연기자가 놓는 시선(상대 보기, 눈 돌림, 연기 지시의 시선)을 지금보다 더 멀리 보냅니다. 고르면 같은 대화를 그 값으로 다시 만듭니다. 지금은 연기자의 작은 시선이 예전의 1.5배입니다. 정한 값은 연기자에 적어야 기본이 됩니다">
           <option value="1">시선 크기: 지금</option><option value="1.5">시선 1.5배</option><option value="2">시선 2배</option></select>
-        <select id="chat-gain-head" aria-label="고개 움직임 크기" title="비교용: 머리 자신의 동작(끄덕임, 기울임, 숙임, 도리도리)을 더 크게 합니다">
+        <select id="chat-gain-head" aria-label="고개 움직임 크기" title="비교용: 머리 자신의 동작(끄덕임, 기울임, 숙임, 도리도리)을 지금보다 더 크게 합니다. 지금은 연기자의 작은 고개 동작이 예전의 2배입니다">
           <option value="1">고개 움직임: 지금</option><option value="1.5">고개 1.5배</option><option value="2">고개 2배</option></select>
-        <select id="chat-gain-follow" aria-label="고개가 시선을 따라가는 정도" title="비교용: 시선을 옮길 때 머리가 얼마나 따라 도는지. 지금은 시선의 35%(좌우)·25%(상하), 리깅 탭은 60%·80%입니다">
-          <option value="">고개가 시선 따라가기: 지금</option><option value="0.5,0.5">따라가기 중간</option><option value="0.6,0.8">따라가기 리깅 탭만큼</option></select>
+        <select id="chat-gain-follow" aria-label="고개가 시선을 따라가는 정도" title="비교용: 시선을 옮길 때 머리가 얼마나 따라 도는지. 지금은 리깅 탭만큼 시선의 60%(좌우)·80%(상하, 숙임)이고, 예전은 35%·25%였습니다">
+          <option value="">고개가 시선 따라가기: 지금(리깅 탭만큼)</option><option value="0.5,0.5">따라가기 중간</option><option value="0.35,0.25">따라가기 예전</option></select>
         <span class="spacer"></span>
         <button type="button" id="btn-chat-clear">비우기</button>
       </div>

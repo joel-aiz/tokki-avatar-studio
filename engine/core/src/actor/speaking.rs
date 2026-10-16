@@ -2,7 +2,7 @@
 //! answer, then sentence by sentence the face, the mouth, the head, the eyes, the marks, the gestures and the effects.
 //! The random numbers are the line's own (Stage::rng), drawn in Python's order: a draw Python makes is made here at
 //! the same place, one it does not make is not.
-use super::moves::{ask, bob, bowed_until, curve, direct, micro, nod_head, question_kind, raspberry};
+use super::moves::{ask, bob, bowed_until, bowing, curve, direct, grown, micro, nod_head, question_kind, raspberry};
 use super::{check_time, input, rules_error, Said, Stage, EXPR};
 use crate::feeling::{at_once, behavior, blend, budget, pause_after, point_of, recipe, LineIn, Sentence, Under};
 use crate::mood::{felt_step, mood_worn, Moods};
@@ -202,7 +202,7 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         let capped = sentences[k].cap.filter(|cap| *cap != 0.0);
         if quiet && capped.is_none() {
             // a quiet peak: a pause, the eyes down, then up to the listener
-            let v = 0.35;
+            let v = 0.35 * rules.gaze_gain; // (a small look: GAZE_GAIN)
             stage.gaze.pulse("gaze_y", t, &[(0.0, 0.0), (0.15, v), (rules.quiet_pause - 0.15, v), (rules.quiet_pause + 0.05, 0.0)]);
             stage.gaze_shifts.extend([t + 0.1, t + rules.quiet_pause]);
             t += rules.quiet_pause;
@@ -302,8 +302,13 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             }
             let side = stage.rng.choice(&[-1.0, 1.0]);
             for part in parts.held.iter().flatten() {
-                let layer = if part.layer == "head" { &mut stage.head } else { &mut stage.accent };
-                layer.pulse(&part.channel, start, &held(if part.sided { part.value * side } else { part.value }));
+                let keys = held(if part.sided { part.value * side } else { part.value });
+                if part.layer == "head" {
+                    // (the head's: one of its small moves, grown)
+                    stage.head.pulse(&part.channel, start, &grown(rules, &keys));
+                } else {
+                    stage.accent.pulse(&part.channel, start, &keys);
+                }
             }
             if let Some(size) = parts.glance.filter(|size| *size != 0.0 && mood.look_away < rules.speak_away_from) {
                 stage.glance(start + 0.15, 0.45, &Behavior { look_to: None, ..mood.clone() }, size);
@@ -335,6 +340,16 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             stage.accent.pulse(&format!("{EXPR}surprise"), t - rules.lead - rules.ease_in - take_len, &curve(&rules.take));
         }
         let merong = any_in(&rules.raspberry, &s.text);
+        // the line's first word answers yes or no with the head, unless a tag in the line moves it already (below,
+        // direct): until that nod or bow at the start is over (bowed), no other move of the head bows it
+        let head_tagged = sentences.iter().flat_map(|x| &x.tags).any(|tag| {
+            let name: Vec<char> = tag.split(':').next().unwrap_or("").chars().collect();
+            rules.head_tags.contains(&text::strip(&name).iter().collect())
+        });
+        let answer = k == 0 && !head_tagged;
+        let bowed = bowed_until(rules, s, answer);
+        // (a lift of the head on a word: not over the sentence's close, 대박!, nor over its start's nod, 응 진짜!)
+        let lifts = |at: f64, long: f64| at + long <= s.stop - rules.close_from && bowed.is_none_or(|bowed| at - 0.12 >= bowed);
         let stressed = rules.emphasis.iter().find_map(|w| text::find(&s.text, w));
         if let Some(stressed) = stressed.filter(|_| top != "neutral" && !merong) {
             // the face peaks on the stressed word
@@ -347,7 +362,9 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
                     stage.accent.pulse(&format!("{EXPR}{top}@{region}"), at + lag, &curve(&rules.emphasis_peak));
                 }
                 stage.accent.pulse("brow_raise", at, &[(-0.12, 0.0), (0.08, 0.35), (0.5, 0.0)]);
-                nod_head(stage, at, &[(-0.12, 0.0), (0.08, -0.2 * mood.head), (0.45, 0.0)]);
+                if lifts(at, 0.45) {
+                    nod_head(stage, at, &[(-0.12, 0.0), (0.08, -0.2 * mood.head), (0.45, 0.0)], true);
+                }
             }
         } else if !merong && !quiet && !s.hold && beat_draw < rules.vary_beat && sylls.len() >= rules.vary_beat_min
             && mood.bob <= 0.02 && mood.tremble <= 0.01
@@ -362,7 +379,9 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
                 let n = at_syll[((beat_at * at_syll.len() as f64) as usize).min(at_syll.len() - 1)];
                 let at = sylls[n].t0;
                 stage.accent.pulse("brow_raise", at, &[(-0.12, 0.0), (0.08, rules.vary_beat_brow), (0.45, 0.0)]);
-                nod_head(stage, at, &[(-0.12, 0.0), (0.08, -rules.vary_beat_nod * mood.head), (0.4, 0.0)]);
+                if lifts(at, 0.4) {
+                    nod_head(stage, at, &[(-0.12, 0.0), (0.08, -rules.vary_beat_nod * mood.head), (0.4, 0.0)], true);
+                }
             }
         }
         // a body gesture: asked for by a tag, by a word (a greeting waves), or by a strong new feeling
@@ -449,14 +468,8 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         // (a laugh tosses the head with its bursts: no nod of the sentence's end over them)
         let laughs = |beat: &&MouthBeat| beat.pose.iter().any(|(c, _)| *c == rules.laugh);
         let laughing = beats_of.iter().any(|beat| laughs(&beat));
-        // the line's first word answers yes or no with the head, unless a tag in the line moves it already (below,
-        // direct); the close does not nod over the head's own nod or bow from the start still going on
-        let head_tagged = sentences.iter().flat_map(|x| &x.tags).any(|tag| {
-            let name: Vec<char> = tag.split(':').next().unwrap_or("").chars().collect();
-            rules.head_tags.contains(&text::strip(&name).iter().collect())
-        });
-        let answer = k == 0 && !head_tagged;
-        let closes = !laughing && bowed_until(rules, s, answer).is_none_or(|bowed| s.stop - 0.35 >= bowed);
+        // (the close does not nod over the head's own nod or bow from the start still going on: bowed, above)
+        let closes = !laughing && bowed.is_none_or(|bowed| s.stop - rules.close_from >= bowed);
         let pause = rest_after(rules, s) * mood.pause + if quiet { rules.quiet_hold } else { 0.0 };
         // now and then a large move (VARY_MOVES), of those this place allows: a big nod or a tilt held closing a
         // statement, the head thrown back on an exclamation, the eyes far away between two sentences
@@ -467,10 +480,14 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             text::strip(&name).iter().collect::<String>() == "도리도리"
         });
         let between = k < sentences.len() - 1 && !quiet && !s.hold;
+        // (a big nod, the head thrown back: not while another move bows it, a look down before a short sentence)
+        let span = |keys: &[[f64; 2]]| (keys.first().map_or(0.0, |k| k[0]), keys.last().map_or(0.0, |k| k[0]));
+        let (a, b) = span(&rules.vary_big_nod);
+        let free = !bowing(stage, s.stop + a, s.stop + b);
         let allows = |m: &str| match m {
-            "big_nod" => stated && !shaken,
+            "big_nod" => stated && !shaken && free,
             "tilt_hold" => stated && mood.tremble <= 0.01,
-            "chin_up" => closes && s.end.contains(&'!') && !s.end.contains(&'?') && mood.tremble <= 0.01,
+            "chin_up" => closes && s.end.contains(&'!') && !s.end.contains(&'?') && mood.tremble <= 0.01 && free,
             "look_aside" => between,
             // (a feeling that looks its own way looks there, far)
             _ => between && mood.look_to.is_none(),
@@ -492,7 +509,7 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         } else if s.end.contains(&'!') {
             if closes {
                 // (up, or up leaning to a side: VARY_END)
-                nod_head(stage, s.stop, &[(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)]);
+                nod_head(stage, s.stop, &[(-0.35, 0.0), (-0.1, -0.35 * h), (0.35, 0.0)], true);
                 if end_move == "tilt" && mood.tremble <= 0.01 {
                     let v = rules.vary_tilt * end_side * h;
                     stage.head.pulse("head_tilt", s.stop, &[(-0.35, 0.0), (-0.05, v), (0.35, v), (0.75, 0.0)]);
@@ -508,12 +525,13 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         } else if closes && end_move == "double" {
             // a statement closed with two small nods (VARY_END)
             let v = 0.2 * h;
-            nod_head(stage, s.stop, &[(-0.3, 0.0), (-0.12, v), (0.02, 0.2 * v), (0.16, v), (0.42, 0.0)]);
+            nod_head(stage, s.stop, &[(-0.35, 0.0), (-0.12, v), (0.06, 0.2 * v), (0.24, v), (0.55, 0.0)], true);
         } else if closes {
             // a nod, or a nod leaning to a side
             let lean = end_move == "tilt" && mood.tremble <= 0.01;
-            nod_head(stage, s.stop, &[(-0.25, 0.0), (0.0, if lean { 0.2 } else { 0.3 } * h), (0.4, 0.0)]);
+            nod_head(stage, s.stop, &[(-0.3, 0.0), (0.0, if lean { 0.2 } else { 0.3 } * h), (0.4, 0.0)], true);
             if lean {
+                // (not grown: a lean, below a question's tilt)
                 let v = rules.vary_tilt * end_side * h;
                 stage.head.pulse("head_tilt", s.stop, &[(-0.25, 0.0), (0.05, v), (0.45, v), (0.85, 0.0)]);
             }
@@ -566,7 +584,8 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         if s.hold && !quiet && s.stop - s.start >= 0.6 {
             // held in: said looking down and aside
             let (side, a, b) = (stage.rng.choice(&[-1.0, 1.0]), s.start + 0.05, py_max(s.start + 0.4, s.stop - rules.speak_back));
-            for (ch, v) in [("gaze_x", rules.hold_look[0] * side), ("gaze_y", rules.hold_look[1])] {
+            // (a small look: GAZE_GAIN)
+            for (ch, v) in [("gaze_x", rules.hold_look[0] * side * rules.gaze_gain), ("gaze_y", rules.hold_look[1] * rules.gaze_gain)] {
                 stage.look.pulse(ch, a, &[(0.0, 0.0), (0.25, v), (b - a, v), (b - a + 0.25, 0.0)]);
             }
             stage.gaze_shifts.extend([a + 0.1, b + 0.1]);
@@ -577,7 +596,8 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         }) {
             // said looking away, back for the last words (SPEAK_AWAY_*)
             let (side, a, b) = (stage.rng.choice(&[-1.0, 1.0]), s.start + 0.1, s.stop - rules.speak_back);
-            for (ch, v) in [("gaze_x", x * side * rules.speak_away_size), ("gaze_y", y * rules.speak_away_size)] {
+            // (a small look: GAZE_GAIN)
+            for (ch, v) in [("gaze_x", x * side * rules.speak_away_size * rules.gaze_gain), ("gaze_y", y * rules.speak_away_size * rules.gaze_gain)] {
                 stage.look.pulse(ch, a, &[(0.0, 0.0), (0.25, v), (b - a, v), (b - a + 0.25, 0.0)]);
             }
             stage.gaze_shifts.extend([a + 0.1, b + 0.1]);

@@ -32,7 +32,7 @@ def test_a_larger_look_moves_the_eyes_farther_and_the_head_after_them():
     t = (heard["t0"] + heard["t1"]) / 2
     looked = lambda p: p.layers["look"].value("gaze_x", t)  # noqa: E731
     darts = plain.layers["saccade"].value("gaze_x", t) + plain.layers["gaze"].value("gaze_x", t)
-    assert abs(looked(plain)) == pytest.approx(acting.CHAT_LOOK)
+    assert abs(looked(plain)) == pytest.approx(acting.CHAT_LOOK * acting.GAZE_GAIN)  # (a small look: GAZE_GAIN)
     assert wide.pose(t)["gaze_x"] - darts == pytest.approx(2.0 * looked(plain), abs=1e-6)  # (the small darts as they were)
     assert wide.pose(t)["gaze_x"] - plain.pose(t)["gaze_x"] == pytest.approx(looked(plain), abs=1e-6)
     # the head follows the eyes it sees: twice the look, twice the turn it adds
@@ -41,12 +41,15 @@ def test_a_larger_look_moves_the_eyes_farther_and_the_head_after_them():
 
 
 def test_the_head_follows_the_eyes_as_far_as_it_is_told():
-    plain, far = acted(), acted(gains={"follow": [0.6, 0.8]})
+    """As far as it is told (here as it was before the rig tab's: 0.35, 0.25), over the eyes of a moment (FOLLOW_*)."""
+    plain, near = acted(), acted(gains={"follow": [0.35, 0.25]})
     heard = next(l for l in plain.lines if l["speaker"] == "user")
     t = (heard["t0"] + heard["t1"]) / 2
-    gx = sum(plain.layers[n].value("gaze_x", t - acting.GAZE_FOLLOW_LAG) for n in ("gaze", "look", "saccade"))
-    assert far.pose(t)["head_turn"] - plain.pose(t)["head_turn"] == pytest.approx((0.6 - acting.HEAD_FOLLOW[0]) * gx, abs=1e-6)
-    assert far.pose(t)["gaze_x"] == plain.pose(t)["gaze_x"]  # (the eyes as they were)
+    gx = sum(sum(plain.layers[n].value("gaze_x", t - acting.GAZE_FOLLOW_LAG - j * acting.FOLLOW_STEP)
+                 for n in ("gaze", "look"))  # (not the small darts)
+             for j in range(acting.FOLLOW_SAMPLES)) / acting.FOLLOW_SAMPLES
+    assert near.pose(t)["head_turn"] - plain.pose(t)["head_turn"] == pytest.approx((0.35 - acting.HEAD_FOLLOW[0]) * gx, abs=1e-6)
+    assert near.pose(t)["gaze_x"] == plain.pose(t)["gaze_x"]  # (the eyes as they were)
 
 
 def test_a_larger_head_makes_its_own_moves_larger():
@@ -80,7 +83,7 @@ def test_what_is_no_gain_is_refused(bad):
 
 
 def test_gains_are_read_cleaned():
-    assert acting.clean_gains({"gaze": 2, "head": 1.5, "follow": [0.6, 0.8]}) == {"gaze": 2.0, "head": 1.5, "follow": (0.6, 0.8)}
+    assert acting.clean_gains({"gaze": 2, "head": 1.5, "follow": [0.35, 0.25]}) == {"gaze": 2.0, "head": 1.5, "follow": (0.35, 0.25)}
     assert acting.clean_gains({"gaze": 1, "head": 1.0}) is None  # (all as they are: none)
     with pytest.raises(ValueError):
         acted(gains={"gaze": 9})

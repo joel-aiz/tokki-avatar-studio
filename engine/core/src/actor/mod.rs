@@ -461,7 +461,7 @@ impl<'a> Stage<'a> {
         self.feeling.1 = intensity;
         if new {
             self.onsets.push(at - rules.ease_in * 0.5);
-            moves::nod_head(self, at - rules.ease_in, &[(0.0, 0.0), (rules.ease_in * 0.6, 0.12), (rules.ease_in + 0.3, 0.0)]);
+            moves::nod_head(self, at - rules.ease_in, &[(0.0, 0.0), (rules.ease_in * 0.6, 0.12), (rules.ease_in + 0.3, 0.0)], true);
         }
         self.feeling.0 = Some(top.to_string());
         Ok(new)
@@ -494,7 +494,9 @@ impl<'a> Stage<'a> {
                 [size, looks[self.vary.choice(&at)].1.unwrap_or(y)]
             }
         };
-        for (ch, v) in [("gaze_x", x * side), ("gaze_y", y)] {
+        // (a small look: GAZE_GAIN)
+        let gain = self.rules.gaze_gain;
+        for (ch, v) in [("gaze_x", x * side * gain), ("gaze_y", y * gain)] {
             self.gaze.pulse(ch, at, &[(0.0, 0.0), (0.15, v), (hold, v), (hold + 0.2, 0.0)]);
         }
         self.gaze_shifts.extend([at + 0.1, at + hold + 0.15]);
@@ -536,7 +538,7 @@ impl<'a> Stage<'a> {
             self.body.pulse("bounce", at, &moves::bob(rules));
         }
         if nod {
-            moves::nod_head(self, at, &moves::curve(&rules.nod));
+            moves::nod_head(self, at, &moves::curve(&rules.nod), false);
         }
         if parts.head.as_deref() == Some("bow") {
             moves::bow_head(self, at);

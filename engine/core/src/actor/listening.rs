@@ -51,13 +51,15 @@ pub(super) fn listen(stage: &mut Stage, line: &LineIn, before: &Moods) -> Result
     let mood = stage.mood_from(&listen, 0.3, t, under.as_ref().map(|(mix, level)| (mix, *level)))?;
     // a nod as each sentence is said
     for end in &span.ends {
-        moves::nod_head(stage, end + 0.25, &[(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)]);
+        moves::nod_head(stage, end + 0.25, &[(-0.4, 0.0), (-0.15, 0.35 * mood.head), (0.2, 0.0)], true);
     }
     t = span.line.t1;
     let heard_until = *span.ends.last().ok_or_else(|| input("a line said with no sentence's end"))?;
-    stage.head.pulse("head_tilt", start, &[(0.0, 0.0), (0.6, 0.25), (t - start, 0.25), (t - start + 0.6, 0.0)]);
-    // a chat: the eyes on the other avatar while it speaks (its side, gaze x)
+    // (the head's own small move: grown)
+    stage.head.pulse("head_tilt", start, &moves::grown(rules, &[(0.0, 0.0), (0.6, 0.25), (t - start, 0.25), (t - start + 0.6, 0.0)]));
+    // a chat: the eyes on the other avatar while it speaks (its side, gaze x; a small look: GAZE_GAIN)
     if let Some(toward) = stage.toward.filter(|toward| *toward != 0.0) {
+        let toward = toward * rules.gaze_gain;
         stage.look.pulse("gaze_x", start, &[(0.0, 0.0), (0.3, toward), (heard_until - start, toward), (heard_until - start + 0.3, 0.0)]);
         stage.gaze_shifts.extend([start + 0.1, heard_until + 0.15]);
     }

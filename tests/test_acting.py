@@ -816,7 +816,9 @@ def test_an_answer_says_yes_or_no_with_the_head(text, nods, shakes):
     # (a shake swings to both sides; a look far aside turns the head to one: VARY_MOVES)
     turns = [p.get("head_turn", 0.0) for p in poses]
     assert (max(turns) > 0.3 and min(turns) < -0.3) == shakes
-    assert (max(p.get("head_pitch", 0.0) for p in poses) > 0.7) == nods  # (a sentence's close nods 0.45 at most)
+    head = acting.perform({"lines": [{"speaker": "bot", "text": text}]}).layers["head"]  # (a nod of yes: NOD, bowed)
+    yes = max(v for _, v in acting.NOD) * acting.NOD_GAIN
+    assert any(abs(max(v for _, v in keys) - yes) < 1e-9 for keys in head.pulses.get("head_pitch", [])) == nods
 
 
 @pytest.mark.parametrize("text, feeling, bows", [("고마워, 정말.", "thanks", True), ("감사합니다!", "thanks", True),
@@ -1502,7 +1504,9 @@ def test_a_rules_gesture_and_a_mark_rest_before_they_come_again():
 def test_the_other_feelings_hold_something_while_they_speak(tag, channel):
     perf = acting.perform({"lines": [{"speaker": "bot", "text": f"[{tag}:0.7] 오늘 일은 그렇게 됐어."}]})
     layer = perf.layers["head"]
+    # (the head's own small move: HEAD_GAIN as far, HEAD_MAX at most)
     want = abs(next(v for _, ch, v, _ in acting.ACCENT_HELD[acting.TAG_EMOTIONS[tag]] if ch == channel))
+    want = min(want * acting.HEAD_GAIN, acting.HEAD_MAX)
     assert any(any(abs(abs(v) - want) < 1e-6 for _, v in p) for p in layer.pulses.get(channel, []))
 
 

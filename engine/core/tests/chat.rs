@@ -926,10 +926,21 @@ fn a_long_chat_folds() {
     chat.say(Who::Me, "안녕!", Some(2.0), None).unwrap();
     let (mut origins, mut longest, mut worst) = (std::collections::BTreeSet::new(), 0.0f64, (0.0f32, 0.0f32, 0.0f32, 0.0f32));
     let mut before = chat.plans(3.0).unwrap();
+    // (a fold waits for the eyes open: asked while one is shut, it is asked again 30 s later. How many times in a row
+    // it waited so tells how much longer than its due a plan may grow; where the avatars blink hangs on what they do)
+    let (mut waited, mut most_waited) = (0, 0);
     for k in 0..240 {
         let now = 30.0 * k as f64 + 3.0;
+        let due = now - chat.origin() > chat::FOLD_AFTER;
+        let probe = chat.plans_to(Some(now + chat::UNSETTLED)).unwrap();
+        let shut = [&probe.0, &probe.1].iter().any(|p| (0..=4).any(|k| p.value("blink", "blink", now - chat.origin() + chat::FOLD_CLEAR * f64::from(k) / 4.0) >= chat::FOLD_EYES));
         let after = chat.plans(now).unwrap();
         let (me, other) = (&after.0, &after.1);
+        if due && !shut {
+            assert_eq!(me.origin(), now, "due and the eyes open: folded at {now} s");
+        }
+        waited = if due && shut { waited + 1 } else { 0 };
+        most_waited = most_waited.max(waited);
         origins.insert(me.origin().to_bits());
         longest = longest.max(me.duration());
         assert!(me.origin() <= now && me.duration() == other.duration() && me.duration() + me.origin() >= now + chat::HORIZON);
@@ -947,7 +958,8 @@ fn a_long_chat_folds() {
         }
         before = after;
     }
-    assert!(origins.len() >= 10 && longest < chat::FOLD_AFTER + 2.0 * chat::HORIZON + 60.0, "{} origins, the longest plan {longest} s", origins.len());
+    assert!(origins.len() >= 10 && longest < chat::FOLD_AFTER + 2.0 * chat::HORIZON + 30.0 + 30.0 * f64::from(most_waited),
+            "{} origins, the longest plan {longest} s (a fold waited for the eyes open {most_waited} times in a row)", origins.len());
     println!("a chat left alone for two hours: folded {} times as it was asked for its plans; at those folds the avatars are apart by {:.3} px, {:.3} degrees, {:.4} of a size, {:.4} of a shape",
              origins.len() - 1, worst.0, worst.1, worst.2, worst.3);
     assert!(chat.lines().is_empty(), "its one message is put away");
@@ -1277,10 +1289,12 @@ fn an_eye_swap_takes_the_place_of_a_blink_laid_for_later() {
 }
 
 /// The nods a plan's faces come on with (the small nod of a feeling's onset: 0.12 at its peak, × NOD_GAIN on
-/// head_pitch), by when they begin.
+/// head_pitch, grown as the actor's own small moves are: HEAD_GAIN, HEAD_MAX at most), by when they begin.
 fn onset_nods(plan: &Performance, bundle: &Bundle) -> Vec<f64> {
     let json = plan.to_json();
-    let peak = 0.12 * bundle.shared.rules.nod_gain;
+    let rules = &bundle.shared.rules;
+    let base = 0.12 * rules.nod_gain;
+    let peak = base * rules.head_gain.min(rules.head_max / base);
     let Some(nods) = json["layers"]["head"]["pulses"]["head_pitch"].as_array() else { return Vec::new() };
     nods.iter().filter(|nod| nod.as_array().is_some_and(|keys| keys.len() == 3 && keys[1][1].as_f64().is_some_and(|v| (v - peak).abs() < 1e-12)))
         .map(|nod| nod[0][0].as_f64().unwrap() + plan.origin()).collect()

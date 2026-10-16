@@ -384,6 +384,7 @@ def acting_data():
     return {
         "fps": acting.FPS, "regionLag": {k: float(v) for k, v in acting.REGION_LAG.items()},
         "gazeFollowLag": acting.GAZE_FOLLOW_LAG, "headFollow": list(acting.HEAD_FOLLOW), "lidFollow": list(acting.LID_FOLLOW),
+        "followSamples": acting.FOLLOW_SAMPLES, "followStep": acting.FOLLOW_STEP,
         "aliveEase": acting.ALIVE_EASE,
         "body": {"breathEase": acting.BREATH_EASE, "lean": acting.LEAN, "laughBounce": list(acting.LAUGH_BOUNCE),
                  "headBreath": motion_defs.HEAD_BREATH, "bodyToHead": motion_defs.BODY_TO_HEAD,
