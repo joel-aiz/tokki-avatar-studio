@@ -160,7 +160,7 @@ fn an_answer_is_read_as_the_studio_reads_the_models() {
     let shared = common::shared();
     let cases = judge_file("answers.json");
     let cases = cases.as_array().unwrap();
-    let (mut read, mut rule, mut blocked, mut raised, mut emoji, mut hidden, mut near_half, mut below, mut above) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let (mut read, mut rule, mut blocked, mut raised, mut emoji, mut hidden, mut near_edge, mut below, mut above) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
     for (k, case) in cases.iter().enumerate() {
         let (text, answer) = (case["text"].as_str().unwrap(), case["answer"].as_str().unwrap());
         let label = format!("case {k} ({}{}) {answer:?}", case["kind"].as_str().unwrap(), case["name"].as_str().map(|n| format!(", {n}")).unwrap_or_default());
@@ -188,16 +188,18 @@ fn an_answer_is_read_as_the_studio_reads_the_models() {
                     let sureness = case["label"]["beats"].as_array().unwrap().iter().find(|b| b["n"].as_u64() == Some(j as u64 + 1)).map(|b| b["fp"].is_null());
                     emoji += (beat.sure.is_none() && sureness == Some(false)) as usize;
                     if let Some(fp) = beat.sure {
-                        near_half += ((0.4999..=0.5001).contains(&fp)) as usize;
-                        below += (fp < 0.5) as usize;
-                        above += (fp >= 0.5) as usize;
+                        // (about the sureness the face is worn as said from: FACE_MIN_P, FACE_MIN_P_FOR)
+                        let edge = beat.face.as_ref().and_then(|f| shared.rules.face_min_p_for.get(f)).copied().unwrap_or(shared.rules.face_min_p);
+                        near_edge += ((edge - 0.0001..=edge + 0.0001).contains(&fp)) as usize;
+                        below += (fp < edge) as usize;
+                        above += (fp >= edge) as usize;
                     }
                 }
             }
         }
     }
-    assert!(read > 450 && rule >= 15 && blocked >= 25 && raised == 3 && emoji >= 10 && hidden >= 40 && near_half >= 9 && below > 100 && above > 400);
-    println!("judge/answers.json: {} answers compared ({read} read, {rule} unreadable, {blocked} held back, {raised} errors; {hidden} with a hidden feeling, {emoji} emoji beats; sureness {below} below and {above} at or above 0.5, {near_half} within 0.0001 of it)", cases.len());
+    assert!(read > 450 && rule >= 15 && blocked >= 25 && raised == 3 && emoji >= 10 && hidden >= 40 && near_edge >= 9 && below > 100 && above > 350);
+    println!("judge/answers.json: {} answers compared ({read} read, {rule} unreadable, {blocked} held back, {raised} errors; {hidden} with a hidden feeling, {emoji} emoji beats; sureness {below} below and {above} at or above the face's threshold, {near_edge} within 0.0001 of it)", cases.len());
 }
 
 /// The model's real answers (engine/fixtures/judge_recorded.json, recorded by tools/record_judge.py): the request the engine

@@ -248,6 +248,7 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         check_time("a sentence ends", stop)?;
         stage.check_keys()?;
         sentences[k].stop = stop;
+        let spoken = sylls.len(); // (the sentence's syllables, acted in short or not: how short it is, WHOLE_MAX)
         if let Some(cap) = capped.filter(|cap| stop - t > *cap) {
             // (acted in short: its start said, for its share of the time)
             let kept = sylls.iter().filter(|x| x.t1 <= t + cap).count();
@@ -270,7 +271,7 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         // the emotion motion whole: a short line that says just this, strongly, the model sure of it (or the rules by
         // its word): WHOLE_*
         let motion = parts.motion.as_deref().filter(|motion| !motion.is_empty());
-        let whole = motion.is_some() && (ruled || modeled) && sentences.len() == 1 && sylls.len() <= rules.whole_max
+        let whole = motion.is_some() && (ruled || modeled) && spoken <= rules.whole_max
             && s.intensity >= rules.accent_from
             && s.sure.map_or(point.is_some(), |sure| sure >= rules.whole_min_p)
             && !quiet && !bitter && !s.hold;
@@ -426,7 +427,14 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             let rested = worded.iter().copied().chain(felt).find(|g| !made.clone().any(|(at, name)| name == *g && t - at < rules.gesture_rest));
             if let Some(g) = asked.first().copied().or(rested) {
                 let small = felt == Some(g) && asked.is_empty() && worded.is_empty();
+                let had = stage.gestures.len();
                 stage.gesture(g, t - rules.gesture_lead, if small { size } else { 1.0 })?;
+                if whole && stage.gestures.len() > had && motion == Some(g) {
+                    // the emotion motion whole: its face over the acting's too (acting.Performance.wholes)
+                    if let Some(last) = stage.gestures.last_mut() {
+                        last.whole = true;
+                    }
+                }
             }
         }
         if merong {

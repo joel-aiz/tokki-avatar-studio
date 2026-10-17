@@ -346,7 +346,8 @@ def perform(body):
                         if "label" in script["lines"][line["line"]] else {})} for line in perf.lines]
     return {"lottie": lottie, "missing": missing, "duration": perf.duration,
             "beats": [vars(b) for b in perf.beats], "lines": said, "model": modeled,
-            "emotions": acting.LABELS, "gestures": gesture_names(), "marks": mark_names(), "acts": acting.ACT_LABELS}
+            "emotions": acting.LABELS, "gestures": gesture_names(), "marks": mark_names(), "acts": acting.ACT_LABELS,
+            "minP": sure_from()}
 
 
 def model_info(url, fmt=None):
@@ -393,6 +394,12 @@ def mark_names():
     """{mark or effect: its name in Korean}, for the acting and the chat to show a line as acted."""
     import rig_pose
     return {**rig_pose.MARK_LABELS, **rig_pose.EFFECT_LABELS, "gloom": "무서움 선"}
+
+
+def sure_from():
+    """The sureness the model's labels are acted as said from (chat_classify: a face, by face, a cue), for the labels."""
+    import chat_classify
+    return {"face": chat_classify.FACE_MIN_P, "faces": chat_classify.FACE_MIN_P_FOR, "cue": chat_classify.CUE_MIN_P}
 
 
 def gesture_names():
@@ -733,7 +740,7 @@ def chat(body):
                            "from": start / acting.FPS}} if at is not None and acted else {}
     return {**out, **cut, **({"gains": gains} if gains else {}), "lines": said, "emotions": acting.LABELS,
             "cues": acting.CUE_TAGS,
-            "gestures": gesture_names(), "marks": mark_names(), "acts": acting.ACT_LABELS}
+            "gestures": gesture_names(), "marks": mark_names(), "acts": acting.ACT_LABELS, "minP": sure_from()}
 
 
 # ---------------------------------------------------------------- motion types (special items)

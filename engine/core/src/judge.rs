@@ -262,7 +262,9 @@ fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, Engi
     let mut beats: Vec<Option<BeatIn>> = vec![None; sentences.len()];
     for b in &parsed.beats {
         let Some(slot) = b.n.checked_sub(1).filter(|k| *k < beats.len()) else { continue };
-        let unsure = b.fp.is_some_and(|fp| fp < rules.face_min_p);
+        // chat_classify.face_min_p: a face that colors the whole face when it is wrong from a higher sureness
+        let min_p = rules.face_min_p_for.get(&b.face).copied().unwrap_or(rules.face_min_p);
+        let unsure = b.fp.is_some_and(|fp| fp < min_p);
         if unsure {
             if let Some((face, act, intensity)) = emoji_feeling(rules, &chars(&sentences[slot]))? {
                 if act != "nod" {
@@ -281,11 +283,8 @@ fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, Engi
                 }
             }
         }
-        let level = match b.fp {
-            // (`read` has made sure every sureness is finite)
-            Some(fp) if fp < rules.face_min_p => rules.plain_level,
-            _ => *rules.v2_levels.get(b.lv).ok_or_else(|| input("a level the rules do not have"))?,
-        };
+        // (`read` has made sure every sureness is finite)
+        let level = if unsure { rules.plain_level } else { *rules.v2_levels.get(b.lv).ok_or_else(|| input("a level the rules do not have"))? };
         // (the face worn, what the words do over it: a pair with no name of its own wears its face)
         let emotion = joined(rules, &b.face, &b.act).map_or_else(|| joined_face(rules, &b.face), Ok)?.to_string();
         beats[slot] = Some(BeatIn {

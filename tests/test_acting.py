@@ -1597,19 +1597,56 @@ def test_a_sentence_does_what_its_face_and_its_act_do():
 
 
 def test_a_short_line_that_says_just_one_thing_plays_its_motion_whole():
-    """A line of one short sentence, strong, the model sure of it (or, without its sureness, the feeling's word in
-    it): the emotion motion's body as its gesture and its mark; a longer line, an unsure one, a mild one do not."""
+    """A short sentence, strong, the model sure of it (or, without its sureness, the feeling's word in it), anywhere
+    in a line: the emotion motion's body as its gesture and its mark; a longer sentence, an unsure one, a mild one do
+    not."""
     def acted(text, **beat):
         beats = [{"emotion": beat.pop("emotion"), "intensity": beat.pop("intensity", 0.7), "cue": "none", **beat}] if beat else None
         return acting.perform({"lines": [{"speaker": "bot", "text": text, **({"beats": beats} if beats else {})}]}).lines[0]["acted"][0]
     got = acted("에휴, 됐어.", emotion="sulky", face="sulky", act="none", sure=0.9)
     assert got["gesture"] == "sulky" and got["whole"] and got["mark"] == "sigh"
-    assert not acted("에휴, 됐어.", emotion="sulky", face="sulky", act="none", sure=0.6)["whole"]
+    assert not acted("에휴, 됐어.", emotion="sulky", face="sulky", act="none", sure=0.85)["whole"]
     assert not acted("에휴, 됐어.", emotion="sulky", intensity=0.4, face="sulky", act="none", sure=0.9)["whole"]
     assert not acted("에휴, 이제 진짜 아무것도 하기 싫어졌어.", emotion="sulky", face="sulky", act="none", sure=0.9)["whole"]
     got = acted("[피곤함:0.7] 너무 졸려…")  # no sureness (a tag, the rules): the feeling's word
     assert got["whole"] and got["gesture"] == "tired" and not acted("[피곤함:0.7] 이제 갈게.")["whole"]
     assert acted("반가워!")["gesture"] == "wave"  # a word's own gesture first
+    sulky = {"emotion": "sulky", "intensity": 0.7, "cue": "none", "face": "sulky", "act": "none", "sure": 0.95}
+    line = acting.perform({"lines": [{"speaker": "bot", "text": "에휴, 됐어. 이제 진짜 아무것도 하기 싫어졌어.",
+                                      "beats": [sulky, sulky]}]}).lines[0]
+    assert line["acted"][0]["whole"] and line["acted"][0]["gesture"] == "sulky"  # (the short one, first of two)
+
+
+def test_a_motion_played_whole_brings_its_face_and_head_till_the_next_face_comes():
+    """A motion of WHOLE_FACE_MOTIONS played whole: its head moves and its lids shut as the motion moves them (the
+    dizzy head wobbles, a surprised one is thrown back, a tired one nods off), the mouth stays the words';
+    the next sentence's face takes over as it comes on. The words of a dizzy head say it by the rules alone."""
+    import dataclasses
+    fps = acting.FPS
+
+    def both(text):
+        perf = acting.perform({"lines": [{"speaker": "bot", "text": text}]})
+        return perf, acting._motion(perf, "x", fps, "human"), \
+            acting._motion(dataclasses.replace(perf, wholes={}), "x", fps, "human")
+    perf, m, plain = both("[어지러움] 머리가 핑 돌아…")
+    (i, until), = perf.wholes.items()
+    assert perf.gestures[i][1] == "dizzy" and until is None
+    ks = range(m.frames + 1)
+    head = lambda mo, k: float(mo.bones["head"].rotate.value(k))  # noqa: E731
+    assert max(abs(head(m, k) - head(plain, k)) for k in ks) > 3
+    assert all(m.morphs["mouth"][t].value(k) == plain.morphs["mouth"][t].value(k) for t in plain.morphs["mouth"] for k in ks)
+    assert m.bones["head"].rotate.value(m.frames) == pytest.approx(plain.bones["head"].rotate.value(m.frames))  # (rest)
+    perf, m, plain = both("[놀람] 헐, 진짜?!")
+    assert [perf.gestures[i][1] for i in perf.wholes] == ["surprised"]
+    assert max(abs(head(m, k) - head(plain, k)) for k in range(m.frames + 1)) > 3  # (the head thrown back)
+    perf, m, plain = both("[피곤함] 졸려. 어제 한숨도 못 잤거든.")
+    (i, until), = perf.wholes.items()
+    assert perf.gestures[i][1] == "tired" and until == pytest.approx(perf.beats[1].start - acting.LEAD - acting.EASE_IN, abs=0.01)
+    after = int(until * fps) + 1
+    assert all(m.morphs["lids"][t].value(k) == pytest.approx(plain.morphs["lids"][t].value(k))
+               for t in plain.morphs["lids"] for k in range(after, m.frames + 1))
+    ruled = acting.perform({"lines": [{"speaker": "bot", "text": "머리가 핑 돌아…"}]})
+    assert ruled.beats[0].emotion == "dizzy" and [g for _, g in ruled.gestures] == ["dizzy"] and ruled.wholes
 
 
 def test_a_long_message_shown_all_at_once_is_acted_in_short():

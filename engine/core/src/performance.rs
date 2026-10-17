@@ -32,6 +32,12 @@ pub struct Clip {
     pub name: String,
     #[serde(default = "one")]
     pub size: f64,
+    /// an emotion motion played whole (acting.Performance.wholes): its face goes over the acting's (body.rs), till
+    /// `until` (s the next face comes on) if it has one
+    #[serde(default)]
+    pub whole: bool,
+    #[serde(default)]
+    pub until: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -179,7 +185,7 @@ impl Performance {
         let plan: PlanJson = serde_json::from_value(value).map_err(|e| bad(e.to_string()))?;
         // (the keys as they are written, no track made of them: `new` makes the tracks once it has checked them)
         let layers = plan.layers.into_iter().map(|(n, l)| (n, Curves::laid(l.keys, l.pulses))).collect();
-        let marks = plan.marks.into_iter().map(|m| Clip { start: m.start, name: m.name, size: 1.0 }).collect();
+        let marks = plan.marks.into_iter().map(|m| Clip { start: m.start, name: m.name, size: 1.0, whole: false, until: None }).collect();
         Performance::new(Parts { duration: plan.duration, layers, alive: plan.alive, gestures: plan.gestures, marks, effects: plan.effects, lines: plan.lines, origin: plan.origin })
     }
 
@@ -203,7 +209,7 @@ impl Performance {
             return Err(bad(format!("a plan holds at most {MAX_CLIPS} clips and {MAX_LINES} lines, this one {clips} and {}", lines.len())));
         }
         let times_in_range = layers.values().all(times_in_range)
-            && gestures.iter().all(|g| in_range(g.start))
+            && gestures.iter().all(|g| in_range(g.start) && g.until.is_none_or(in_range))
             && marks.iter().all(|m| in_range(m.start))
             && effects.iter().all(|e| in_range(e.start) && in_range(e.end))
             && lines.iter().all(|l| in_range(l.t0) && in_range(l.t1) && l.chars.iter().all(|(_, s)| in_range(*s)));
@@ -224,7 +230,7 @@ impl Performance {
                 return Err(bad(format!("alive {} needs as many phases as periods (above 0)", a.channel)));
             }
         }
-        let times_ok = gestures.iter().all(|g| g.start.is_finite() && (0.0..=MAX_SIZE).contains(&g.size))
+        let times_ok = gestures.iter().all(|g| g.start.is_finite() && g.until.is_none_or(f64::is_finite) && (0.0..=MAX_SIZE).contains(&g.size))
             && marks.iter().all(|m| m.start.is_finite())
             && effects.iter().all(|e| e.start.is_finite() && e.end.is_finite())
             && lines.iter().all(|l| l.t0.is_finite() && l.t1.is_finite() && l.chars.iter().all(|(_, s)| s.is_finite()));
@@ -263,7 +269,14 @@ impl Performance {
             "layers": layers,
             "alive": self.alive.iter().map(|a| json!({"channel": a.channel, "amplitude": a.amplitude, "periods": a.periods,
                                                       "phases": a.phases, "lifted": a.lifted})).collect::<Vec<_>>(),
-            "gestures": self.gestures.iter().map(|g| json!({"start": g.start, "name": g.name, "size": g.size})).collect::<Vec<_>>(),
+            "gestures": self.gestures.iter().map(|g| {
+                let mut v = json!({"start": g.start, "name": g.name, "size": g.size});
+                if g.whole {
+                    v["whole"] = json!(true);
+                    v["until"] = json!(g.until);
+                }
+                v
+            }).collect::<Vec<_>>(),
             "marks": self.marks.iter().map(|m| json!({"start": m.start, "name": m.name})).collect::<Vec<_>>(),
             "effects": self.effects.iter().map(|e| json!({"start": e.start, "end": e.end, "name": e.name})).collect::<Vec<_>>(),
             "lines": self.lines.iter().map(|l| json!({"speaker": l.speaker, "text": l.text, "line": l.line, "t0": l.t0, "t1": l.t1,

@@ -15,6 +15,7 @@ Layers, added up per channel (face_channels.py), each from its own rules (docs/f
 Randomness (blinks, saccades) is seeded by the script's text: the same script acts the same.
 """
 import bisect
+import functools
 import hashlib
 import json
 import math
@@ -27,7 +28,7 @@ import face_channels as fc
 import motions as motion_defs
 from expressions import EXPRESSIONS
 from expressions import motion as EXPRESSIONS_MOTION
-from rig_model import Track
+from rig_model import LINEAR, Track
 
 FPS = 30
 SYLLABLE = 1 / 7.0       # s per spoken syllable (Korean speech: ~7 syllables a second)
@@ -178,6 +179,7 @@ KEYWORDS = {
     "sulky": ["흥", "치,", "몰라", "됐어", "삐졌"],
     "tired": ["피곤", "졸려", "졸리", "지쳐", "하암", "힘이 없"],
     "bored": ["지루", "심심", "재미없"],
+    "dizzy": ["어지러", "어지럽", "핑 돌", "핑돌", "빙글", "멀미", "현기증"],
     "proud": ["해냈", "역시", "당연하지", "자랑"],
     "touched": ["감동", "뭉클", "울컥", "감격"],
     "doubt": ["수상", "의심", "설마", "정말로?"],
@@ -1155,6 +1157,8 @@ class Performance:
     gesture_sizes: dict = field(default_factory=dict)  # {index in gestures: x how far it moves} (a small one: < 1)
     effects: list = field(default_factory=list)  # [(start s, end s, effect name)]: eye and face effects (EFFECT_FEELINGS)
     gains: dict = None  # clean_gains: larger looks and moves of the head, for the studio to compare (None: as acted)
+    wholes: dict = field(default_factory=dict)  # {index in gestures: s the next face comes on, or None}: the emotion
+    # motions played whole, their face over the acting's (whole_face) till then
 
     def bodies(self, fps=FPS, motion_type="human"):
         """[{bone: (translate, rotate, scale)}] a frame: the breath and the lean of the feelings (layer "body"),
@@ -1251,6 +1255,27 @@ class Performance:
                         if 0 <= k0 + f < frames:
                             hidden = out[k0 + f].setdefault(HIDDEN, {})
                             hidden[part] = min(hidden.get(part, 100.0), float(track.value(f)))
+        for i, until in self.wholes.items():  # a motion whole: its head, eyes and ears move as it moves them, from its
+            start, name = self.gestures[i]     # rest, over the acting's (whole_weight)
+            face = whole_face(name, motion_type)
+            if face is None:
+                continue
+            k0, ease = int(round(start * fps)), whole_ease(fps)
+            end = None if until is None else until * fps - k0
+            for bone, bm in face["bones"].items():
+                t0 = list(bm.translate.value(0)) if bm.translate else (0.0, 0.0)
+                r0 = float(bm.rotate.value(0)) if bm.rotate else 0.0
+                s0 = list(bm.scale.value(0)) if bm.scale else (100.0, 100.0)
+                for k in range(max(k0, 0), frames):
+                    w = whole_weight(k - k0, face["span"], ease, end)
+                    if w == 0.0:
+                        continue
+                    f = min(k - k0, face["frames"])
+                    tv = list(bm.translate.value(f)) if bm.translate else (0.0, 0.0)
+                    sv = list(bm.scale.value(f)) if bm.scale else (100.0, 100.0)
+                    add(k, bone, t=[(v - v0) * w for v, v0 in zip(tv, t0)],
+                        r=((float(bm.rotate.value(f)) if bm.rotate else 0.0) - r0) * w,
+                        s=[100 * (1 + (v / v0 - 1) * w) for v, v0 in zip(sv, s0)])
         return out
 
     def pose(self, t):
@@ -1534,9 +1559,11 @@ ACCENT_GLANCE = by_emotion("glance")  # a glance aside as it starts (unless it s
 # the hand on the chest four times, every angry line popped a vein
 GESTURE_REST = 15.0
 MARK_REST = 10.0
-# the emotion motion whole (a recipe's "motion": its body as a gesture, its mark with it): a line of one short
-# sentence that says just this ("고마워!", "졸려…", "헐"), strongly, the model sure of it (format v4: WHOLE_MIN_P);
-# without its sureness (the rules, the older formats), one with the feeling's word in it. The motion outlasts the words and plays to its end; the same one rests like any gesture
+# the emotion motion whole (a recipe's "motion": its body as a gesture, its mark with it): a short sentence that says
+# just this ("고마워!", "졸려…", "헐"), anywhere in a line, strongly, the model sure of it (format v4: WHOLE_MIN_P);
+# without its sureness (the rules, the older formats), one with the feeling's word in it. Once a line, as any
+# gesture. The motion outlasts the words and plays to its end; the same one rests like any gesture. (Only a line of
+# one sentence, it opened on 41 sentences of the evaluation set's 1,531; any short sentence: 324)
 # a message shown all at once (a script's "at_once": its text is on the screen whole, not said as it comes): three
 # drama lines sent as one took 17 s to act sentence by sentence, the confession's heart 11 s in, the text long read.
 # One that would take longer than AT_ONCE_SPAN is acted in short, within it: its strongest sentence (the marks and
@@ -1567,7 +1594,19 @@ TURN_WORDS = ("근데", "그런데", "사실", "솔직히", "그래도", "실은
 BITTER_SMILE = (("smile_L", 0.45), ("smirk", 0.3))
 BITTER_BOB = 0.4
 WHOLE_MAX = 8        # syllables at most
-WHOLE_MIN_P = 0.8    # the model's sureness of the face and act
+WHOLE_MIN_P = 0.9    # the model's sureness of the face and act (a short sentence anywhere in a line: 93% of 324
+# sentences of the evaluation set wore the right face from 0.9, 90% of 411 from 0.8; docs/judgment-design.md §6-1)
+# ...and its face as the motion moves it (whole_face): the motion's head, eyes, pupils and ears (WHOLE_FACE_BONES: their
+# moves added to the acting's, as a gesture's arms) and its shapes and the parts it shows but the mouth's
+# (WHOLE_FACE_SKIP: the words keep it) and its marks' and effects' (their own clips play them) over the acting's, in
+# over WHOLE_EASE before its face span and out after it, or as the next face comes on. The body alone showed nothing
+# of most motions and the face held one frame of them: a dizzy head's wobble, a tired nod-off, a surprised face's
+# pupils (docs/judgment-design.md §5). The motions it is done for so far (WHOLE_FACE_MOTIONS: a few first, the rest
+# once they are seen to look right)
+WHOLE_EASE = 0.2
+WHOLE_FACE_MOTIONS = ("dizzy", "surprised", "tired")
+WHOLE_FACE_BONES = ("acc_ear_L", "acc_ear_R", "eyes", "head", "headitem", "pupils")
+WHOLE_FACE_SKIP = ("mouth", "teeth", "tongue")
 
 
 # a micro-expression: the feeling a face holds back shows for a moment in the middle of a sentence (a glad
@@ -1924,6 +1963,47 @@ LEAN = 1.5          # % the body grows toward the listener at full lean (away: s
 BREATH_EASE = 0.6   # s the breath takes to start and to settle at the ends
 
 
+@functools.lru_cache(maxsize=None)
+def whole_face(name, motion_type="human"):
+    """The face of an emotion motion played whole (WHOLE_FACE_*), for a motion type: {"frames": its last frame,
+    "span": its face span (on, off), "bones": {bone: BoneMotion}, "morphs": {part: {target: Track}}, "opacity":
+    {part: Track}}; None for a motion whose face does not go over (WHOLE_FACE_MOTIONS)."""
+    if name not in WHOLE_FACE_MOTIONS:
+        return None
+    import motion_types
+    import rig_pose
+    m = motion_types.variant(gesture_motion(name), motion_type)
+    played = {p for _, parts in MARK_CLIPS.values() for p in parts} | \
+        {p for effect in rig_pose.EFFECTS.values() for p in effect[1]} | set(GESTURE_HIDES.get(name, ()))
+    return {"frames": m.frames, "span": tuple(m.face_span),
+            "bones": {b: bm for b, bm in sorted(m.bones.items()) if b in WHOLE_FACE_BONES},
+            "morphs": {p: dict(sorted(ts.items())) for p, ts in sorted(m.morphs.items()) if p not in WHOLE_FACE_SKIP},
+            "opacity": {p: t for p, t in sorted(m.opacity.items())
+                        if p not in WHOLE_FACE_SKIP and p not in played and not GESTURE_EFFECT.match(p)}}
+
+
+def whole_ease(fps=FPS):
+    """Frames a whole motion's face takes in and out (WHOLE_EASE)."""
+    return max(1, int(round(WHOLE_EASE * fps)))
+
+
+def whole_weight(j, span, ease, end=None):
+    """The share of a whole motion's face over the acting's at its frame j (a number): in over `ease` frames before its
+    face span (on, off; from its first frame at the soonest), out over them after it; and gone by `end` (its frame the
+    next face comes on at), if any."""
+    on, off = span
+    start = max(on - ease, 0)
+    if j <= start or j >= off + ease:
+        w = 0.0
+    elif j < on:
+        w = (j - start) / (on - start)
+    elif j > off:
+        w = 1.0 - (j - off) / ease
+    else:
+        w = 1.0
+    return w if end is None else max(0.0, min(w, (end - j) / ease))
+
+
 def behavior(mix, intensity, under=None):
     """The Behavior of a mix of emotions at an intensity: each field moved from the neutral's toward the
     emotions' by their weights, the milder ones standing in as for the face (ladder; look_to: the strongest
@@ -1976,6 +2056,7 @@ def perform(script):
     for ch, v in (("breath", rest.breath), ("breath_depth", rest.breath_depth), ("lean", 0.0)):
         body.add(ch, 0.0, v)
     gestures = []  # [(start s, motion name)]
+    wholes = {}  # Performance.wholes
     gesture_sizes = {}  # Performance.gesture_sizes
     lines = []     # Performance.lines
     marks = []     # [(start s, mark name)]: Performance.marks
@@ -2008,8 +2089,12 @@ def perform(script):
     heard = [None]     # the feeling of the user's last line (MASKED)
     line_no = 0
 
-    def emotion_to(pose, at):
+    def emotion_to(pose, at, last=False):
         targets.append((max(at, 0.0), pose))
+        if not last:  # a motion played whole gives its face up as this one comes on (the rest at the end: it plays out)
+            for i, until in wholes.items():
+                if until is None and gestures[i][0] < at:
+                    wholes[i] = max(at, 0.0) - EASE_IN
 
     def mood_from(mix, intensity, at, under=None):
         was = moods[-1][1]
@@ -2345,6 +2430,8 @@ def perform(script):
                 s.stop = voice_t0 + said[1]
             else:
                 sylls, s.stop = syllable_mouths(s.text, t, syllable / mood.speed * (QUIET_SLOW if quiet else 1.0))
+            spoken = len(sylls)  # (the sentence's syllables, acted in short or not: how short it is, WHOLE_MAX)
+            if not said:
                 if s.cap and s.stop - t > s.cap:  # (acted in short: its start said, for its share of the time)
                     kept = [x for x in sylls if x[1] <= t + s.cap]
                     sylls = kept if len(kept) >= 2 else sylls[:2]
@@ -2359,8 +2446,7 @@ def perform(script):
             point = point_of(s.text, top)
             # the emotion motion whole: a short line that says just this, strongly, the model sure of it (or the
             # rules by its word): WHOLE_*
-            whole = bool(parts.get("motion")) and (ruled or modeled) and len(sentences) == 1 and \
-                len(sylls) <= WHOLE_MAX and s.intensity >= ACCENT_FROM and \
+            whole = bool(parts.get("motion")) and (ruled or modeled) and spoken <= WHOLE_MAX and s.intensity >= ACCENT_FROM and \
                 (s.sure >= WHOLE_MIN_P if s.sure is not None else point is not None) and not quiet and not bitter and \
                 not s.hold
             if quiet or bitter or s.hold:  # (a quiet peak, a bitter smile, a feeling held in: no mark)
@@ -2460,6 +2546,8 @@ def perform(script):
                       if not any(n == g and t - at < GESTURE_REST for at, n in gestures)]
             for g in (asked + rested)[:1] if not merong else ():
                 gesture(g, t - GESTURE_LEAD, size if g in felt and not (asked + worded) else 1.0)
+            if whole and len(gestures) > had and gestures[-1][1] == parts["motion"]:
+                wholes[len(gestures) - 1] = None
             glanced = passing.get(k)
             acted.append({"emotion": top, "intensity": round(s.intensity, 2),  # (Performance.lines "acted")
                           "glance": max(glanced[0], key=glanced[0].get) if glanced else None,
@@ -2684,7 +2772,7 @@ def perform(script):
             swaps += [on - 0.1, off - 0.1]
             covered.append((on + 0.5, off - 0.3))  # and no blink over them meanwhile
     rest_at = max([t + 0.3] + [b + EASE_IN for _, b in covered] + [e[1] for e in effects])
-    emotion_to({}, rest_at)
+    emotion_to({}, rest_at, last=True)
     mood_from({}, 0.0, rest_at)
     duration = max(t + END_REST + 0.3, rest_at + END_REST, script.get("until", 0.0))  # (a chat: as long as the
     # other avatar's)
@@ -2761,7 +2849,7 @@ def perform(script):
     alive = [(ch, amp, tuple(rng.uniform(*ALIVE_PERIOD) for _ in range(2)),
               tuple(rng.uniform(0, 2 * math.pi) for _ in range(2)), lifted) for ch, amp, lifted in ALIVE]
     return Performance(duration, layers, beats, gestures, lines, marks, alive, gesture_sizes,
-                       [tuple(e) for e in effects], clean_gains(script.get("gains")))
+                       [tuple(e) for e in effects], clean_gains(script.get("gains")), wholes=wholes)
 
 
 def performance_motion(script, name="acting", fps=FPS, motion_type="human"):
@@ -2785,6 +2873,27 @@ def _motion(perf, name, fps, motion_type):
                 m.morphs.setdefault(part, {})[target] = Track(
                     [(k, float(track.value(a + (k - k0) % (b - a + 1))) if on(k) else
                       float(was.value(k)) if was is not None else float(track.value(a))) for k in range(frames + 1)])
+    for i, until in perf.wholes.items():  # an emotion motion whole: its face shapes over the acting's (its head: bodies)
+        start, name = perf.gestures[i]
+        face = whole_face(name, motion_type)
+        if face is None:
+            continue
+        k0, ease = int(round(start * fps)), whole_ease(fps)
+        end = None if until is None else until * fps - k0
+        w = [whole_weight(k - k0, face["span"], ease, end) for k in range(frames + 1)]
+        at = lambda k: max(0, min(face["frames"], k - k0))  # noqa: E731
+        for part, targets in face["morphs"].items():
+            for target, track in targets.items():
+                was = m.morphs.get(part, {}).get(target)
+                base = [float(was.value(k)) if was is not None else 0.0 for k in range(frames + 1)]
+                m.morphs.setdefault(part, {})[target] = Track(
+                    [(k, base[k] + (float(track.value(at(k))) - base[k]) * w[k]) for k in range(frames + 1)],
+                    [LINEAR] * frames)
+        for part, track in face["opacity"].items():
+            was = m.opacity.get(part)
+            base = [float(was.value(k)) if was is not None else fc.rest_opacity(part) for k in range(frames + 1)]
+            m.opacity[part] = Track([(k, base[k] + (float(track.value(at(k))) - base[k]) * w[k])
+                                     for k in range(frames + 1)], [LINEAR] * frames)
     import joint_rules
     return joint_rules.conform(motion_types.stripped(m, motion_type))  # (within the joints' rules)
 

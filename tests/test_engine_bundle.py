@@ -313,7 +313,7 @@ def test_the_rules_keep_the_order_and_the_shapes():
     assert len(rules["JOIN"]) == len(acting.JOIN)
     assert all(isinstance(p, list) and len(p) == 2 for p in rules["CLOSE"]) and len(rules["CLOSE"]) == len(acting.CLOSE)
     assert rules["LIPS_SHUT"] == sorted(acting.LIPS_SHUT)
-    for name in ("PLAIN_LEVEL", "V2_LEVELS", "LEVELS", "REACTIONS", "FACE_MIN_P", "CUE_MIN_P", "FEELS", "CUES"):
+    for name in ("PLAIN_LEVEL", "V2_LEVELS", "LEVELS", "REACTIONS", "FACE_MIN_P", "FACE_MIN_P_FOR", "CUE_MIN_P", "FEELS", "CUES"):
         assert name in rules, name
     assert rules["FEELS"] == chat_classify.FEELS
     assert rules["expressions"] == list(acting.LABELS)
@@ -633,8 +633,13 @@ def test_an_answer_is_read_as_the_studio_reads_the_models(judge):
     assert any(a["tokens"] is None for a in answers) and any(a["tokens"] for a in answers)
     assert any(a["line"] == "error" and a["error"] == "ValueError" for a in answers)
     fps = [b["fp"] for a in answers if a["label"] != "error" for b in a["label"].get("beats", []) if "fp" in b]
-    assert min(fps) < cc.FACE_MIN_P <= max(fps) and any(0.4999 <= f <= 0.5001 for f in fps)
-    assert any(f == 0.5 for f in fps) and any(f < 0.5 for f in fps if f > 0.49)
+    # (about the sureness each face is worn as said from: FACE_MIN_P, and FACE_MIN_P_FOR's own for angry and fear)
+    near = [(b["face"], b["fp"]) for a in answers if a["label"] != "error" for b in a["label"].get("beats", []) if "fp" in b]
+    assert min(fps) < cc.FACE_MIN_P <= max(fps)
+    for faces in ({f for f, _ in near if f not in cc.FACE_MIN_P_FOR}, set(cc.FACE_MIN_P_FOR)):
+        ps = [p for f, p in near if f in faces]
+        edge = cc.face_min_p(next(iter(faces)))
+        assert any(p == edge for p in ps) and any(edge - 0.01 < p < edge for p in ps), faces
     # an unsure face on a sentence with an emoji is worn as the emoji says
     assert any(b.get("sure") is not None and b["sure"] < cc.FACE_MIN_P for a in answers if a["kind"] == "emoji"
                for b in a["line"].get("beats", []) if b)
