@@ -3512,10 +3512,14 @@
     return acted.length ? "레시피 · " + l.acted.map((a, i) => a.face ? `${circled(i + 1)}${recipeText(a, words)}` : "")
       .filter(Boolean).join(" · ") : "";
   }
-  // a sentence as the model said it: the feeling and the level, its cue (v2, v3) or its face and act with how sure (v4)
+  // a sentence as the model said it: the feeling and the level, its cue (v2, v3) or its face and act with how sure
+  // (v4), and the model's own gesture with how sure and whether the actor takes it (v6: cue_kept)
   function modelBeat(b, words) {
-    const cue = b.cue === "none" || !b.cue ? "" : b.p !== undefined && b.p < 0.5
-      ? ` (${words.cues[b.cue] || b.cue}? ${b.p.toFixed(2)}: 안 함)` : ` ${words.cues[b.cue] || b.cue}`;
+    const named = (c) => words.cues[c] || c;
+    const cue = b.cue === "none" || !b.cue ? "" : b.cue_kept !== undefined
+      ? (b.cue_kept === b.cue ? ` ${named(b.cue)}${b.cue_p !== undefined ? ` (${b.cue_p.toFixed(2)})` : ""}`
+        : ` (${named(b.cue)}: 안 씀)`)
+      : b.p !== undefined && b.p < 0.5 ? ` (${named(b.cue)}? ${b.p.toFixed(2)}: 안 함)` : ` ${named(b.cue)}`;
     const sure = b.fp === undefined ? "" : b.fp < 0.5 ? ` (${b.fp.toFixed(2)}: 약하게)` : ` (${b.fp.toFixed(2)})`;
     return `${b.face ? pairName(b.face, b.act, words) : words.emotions[b.feel] || b.feel} ${b.lv}` +
       `${b.hold ? " 누름" : ""}${sure}${cue}`;
@@ -3525,7 +3529,7 @@
     if (!x) return [];
     const rows = [];
     if (x.source !== "model") rows.push("단어 규칙");
-    else if (x.format === "v2" || x.format === "v3" || x.format === "v4") {
+    else if (["v2", "v3", "v4", "v6"].includes(x.format)) {
       rows.push("모델 · " + x.beats.map((b) => `${circled(b.n)}${modelBeat(b, chatWords)}`).join(" · ") +
         (x.hidden && x.hidden.feel !== "none" ? ` · 속마음 ${circled(x.hidden.n)}${feelName(x.hidden.feel)}` : "") +
         (x.reaction !== "none" ? ` · 리액션 ${x.reaction} ${x.rlv}` : "") +

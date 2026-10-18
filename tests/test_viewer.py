@@ -701,6 +701,35 @@ def test_the_chat_room_acts_the_acting_classifier_sentence_by_sentence(v2_server
     assert labels[1].startswith("레시피 · ①") and labels[2].startswith("연기 · ①") and "단어 규칙이었다면" in labels[3], labels
 
 
+@pytest.fixture(scope="module")
+def v6_server(store):  # noqa: F811
+    """The studio with the acting model in format v6 (a stand-in: tests/fake_llm.py; one gesture kept, one not)."""
+    import fake_llm
+    url, _, stop = fake_llm.start()
+    yield from run_server(store, {"ACTING_URL": url, "ACTING_FORMAT": "v6"})
+    stop()
+
+
+def test_the_chat_room_acts_the_v6_gestures_it_keeps(v6_server, tmp_path):
+    """v6: the first sentence's wave (how sure: 0.30, no threshold) is played; the second's hand on the chest with a
+    loving face is left out (CUE_SKIP_FACES), and the bubble says both."""
+    base = v6_server.rsplit("/", 1)[0]
+    body = {"me": SELECTIONS["face2"], "other": SELECTIONS["face2"],
+            "messages": [{"who": "me", "text": "안녕! 나 생일 까먹었어."}]}
+    req = urllib.request.Request(f"{base}/api/chat", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as res:
+        line = json.loads(res.read())["lines"][0]
+    assert line["label"]["format"] == "v6" and [b["cue_kept"] for b in line["label"]["beats"]] == ["wave", "none"]
+    gestures = [a["gesture"] for a in line["acted"]]
+    assert "wave" in gestures and "chest" not in gestures, gestures
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat.js"), v6_server, json.dumps(SELECTIONS["face2"]),
+                          str(tmp_path / "chat_v6.png")], check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    labels = json.loads(out)["bubbles"][1][2]
+    assert labels[0].startswith("모델 · ①"), labels
+    assert "손흔들기 (0.30)" in labels[0] and "(가슴에손: 안 씀)" in labels[0], labels
+
+
 def test_the_chat_room_plays_a_sample_conversation(server, tmp_path):
     """샘플 대화: picking one shows what to look for and plays the whole conversation from the start."""
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_sample.js"), server, json.dumps(SELECTIONS["face2"]),

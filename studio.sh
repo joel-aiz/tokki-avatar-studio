@@ -5,9 +5,10 @@
 #   ./studio.sh --port 9000     ...on another port
 #   ./studio.sh --open          ...and open the viewer in the browser
 #   ./studio.sh --model=NAME    ...with that acting model on 8092 (ACTING_URL), the 채팅's and the 액팅's: a file in
-#                               models/ (in the repository, Git LFS: qwen-acting-v5-Q4_K_M.gguf; trained in tokki-models
-#                               acting/), else in build/models/, or a path; ".gguf" may be left
-#                               out. Without --model: ACTING_MODEL, if set
+#                               models/ (in the repository, Git LFS: qwen-acting-v5-Q4_K_M.gguf), else in build/models/,
+#                               else in $MODEL_PATH/shared/models/ (tokki-models' Gemma models, not in this repository:
+#                               gemma4-e2b-acting-c2-Q6_K-p4.gguf), or a path; ".gguf" may be left out. Without --model:
+#                               ACTING_MODEL, if set
 #   ./studio.sh --no-model      ...with no acting model, whatever ACTING_MODEL or ACTING_URL say (the word rules act)
 #   ./studio.sh --writer        ...with the model writing the 액팅's 새 대사 on 8091 (WRITER_URL): WRITER_MODEL, else
 #                               $MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf. Started by itself when
@@ -16,7 +17,7 @@
 #
 # A model is a file (ACTING_MODEL, WRITER_MODEL: started here, stopped with the studio) or the address of a server
 # of your own (ACTING_URL, WRITER_URL: asked, not started); one of the two, never both. The acting model's answer
-# format: ACTING_FORMAT, else from the file's name (v2 for ...acting-v2..., else v4).
+# format: ACTING_FORMAT, else from the file's name (v2 for ...acting-v2..., v6 for ...acting-c<n>..., else v4).
 # A server already answering on the port is used as it is. Their logs: build/llama-<port>.log.
 #
 # .env.local (not committed; template: .env.sample) sets this machine's own: ACTING_MODEL, MODEL_PATH,
@@ -108,12 +109,13 @@ start_model() {  # port, GGUF, env var for its URL, name: started (or already th
 
 ACTING_GGUF=
 if [[ -n "$MODEL" ]]; then
-  for at in "$MODEL" "$MODEL.gguf" "models/$MODEL" "models/$MODEL.gguf" "build/models/$MODEL" "build/models/$MODEL.gguf"; do
+  for at in "$MODEL" "$MODEL.gguf" "models/$MODEL" "models/$MODEL.gguf" "build/models/$MODEL" "build/models/$MODEL.gguf" \
+            "$MODEL_PATH/shared/models/$MODEL" "$MODEL_PATH/shared/models/$MODEL.gguf"; do
     if [[ -f "$at" ]]; then ACTING_GGUF="$at"; break; fi
   done
   if [[ -z "$ACTING_GGUF" ]]; then
-    echo "[models] no model $MODEL in models/ or build/models/; there:" >&2
-    ls models build/models 2>/dev/null | grep '\.gguf$' >&2 || true
+    echo "[models] no model $MODEL in models/, build/models/ or $MODEL_PATH/shared/models/; there:" >&2
+    ls models build/models "$MODEL_PATH/shared/models" 2>/dev/null | grep '\.gguf$' >&2 || true
     exit 1
   fi
   if [[ $(wc -c < "$ACTING_GGUF") -lt 1000000 ]]; then  # (an LFS pointer, not the model)
@@ -139,9 +141,11 @@ if [[ -n "$ACTING_GGUF$WRITER_GGUF" ]]; then
   trap stop_models EXIT
 fi
 if [[ -n "$ACTING_GGUF" ]]; then
-  # its answer format: v4 face and act lines, v3 lines or v2 JSON (tokki-models docs/acting-model.md)
+  # its answer format: v6 v4 lines with the model's gestures, v4 face and act lines, v3 lines or v2 JSON
+  # (tokki-models docs/acting-model.md)
   case "$ACTING_GGUF" in
     *acting-v2*) export ACTING_FORMAT="${ACTING_FORMAT:-v2}" ;;
+    *acting-c[0-9]*) export ACTING_FORMAT="${ACTING_FORMAT:-v6}" ;;  # (tokki-models gemma-c*: gemma4-e2b-acting-c2-...)
     *) export ACTING_FORMAT="${ACTING_FORMAT:-v4}" ;;
   esac
   start_model 8092 "$ACTING_GGUF" ACTING_URL "acting model ($ACTING_GGUF, format $ACTING_FORMAT)"
