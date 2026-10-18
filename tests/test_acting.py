@@ -1187,6 +1187,17 @@ def test_a_take_and_a_close_do_not_flicker_the_teeth():
     assert sum(a != b for a, b in zip(teeth, teeth[1:])) == 0
 
 
+def test_the_take_comes_on_quick_yet_without_a_jolt():
+    """The take (TAKE) is a quick beat of surprise, yet it moves the face less than 0.2 a frame, as everything else
+    does (test_the_face_flows_from_one_moment_to_the_next): its 0.55 in 0.1 s jumped 0.26 in a frame."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[걱정 0.4] 내일 놀이공원 간다! [기쁨 0.9] 너무 신나!"}]})
+    assert perf.layers["accent"].pulses.get(f"expr:surprise@{fc.LIPS}")  # (a take, before 너무 신나!)
+    poses = perf.poses()
+    for ch in {c for p in poses for c in p if c.startswith(fc.EXPR + "surprise@")}:
+        v = [p.get(ch, 0.0) for p in poses]
+        assert max(abs(b - a) for a, b in zip(v, v[1:])) < 0.2, ch
+
+
 def test_quick_syllables_share_a_beat_and_lips_always_close():
     sylls, _ = acting.syllable_mouths("아아아아아아 밥", 0.0, rate=0.06)
     beats = acting.mouth_beats(sylls)

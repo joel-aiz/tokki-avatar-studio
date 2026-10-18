@@ -237,7 +237,8 @@ EMPHASIS_ON = ("eyes", "brows", "cheeks", "head")
 # a strong good or scary surprise comes on through a beat of surprise first ("어?" then the grin)
 TAKE_BEFORE = {"joy", "laugh", "fear"}
 TAKE_FROM = 0.8
-TAKE = [(0.0, 0.0), (0.1, 0.55), (0.28, 0.55), (0.45, 0.0)]  # the surprise's weight, before the feeling comes on
+TAKE = [(0.0, 0.0), (0.15, 0.55), (0.28, 0.55), (0.45, 0.0)]  # the surprise's weight, before the feeling comes on
+# (up in 0.15 s: in 0.1 s it jumped 0.26 in a frame, a jolt; a face moves less than 0.2 a frame)
 
 # a streamed answer ({"stream": {"cps": ...}} in the script: a chatbot's reply coming in as text): a sentence is
 # said once all of it has come in, this long after its last character; waiting longer than STREAM_LOOK, the
