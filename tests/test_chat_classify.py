@@ -181,3 +181,40 @@ def test_an_unsure_face_with_an_emoji_takes_the_emojis():
     assert line["beats"][0]["emotion"] == "sad" and line["beats"][0]["intensity"] == 0.7
     sure = cc.to_line_v2({"who": "me", "text": "괜찮아 😢"}, {"beats": [{**label["beats"][0], "fp": 0.9}]})
     assert sure["beats"][0]["emotion"] == "joy"
+
+
+def test_v6_is_asked_with_the_gestures_and_the_actor_takes_the_kept_ones(v2):
+    """Asked with PROMPT_V6, the message's v6 grammar and the alternatives' probabilities (lv_mean); each sentence's
+    gesture with how sure the model is ("cue_p") and whether the actor takes it ("cue_kept": no threshold, so the
+    unsure wave is done; the hand on the chest with a loving face and the wink are not)."""
+    url, seen = v2
+    text = "안녕! 나 생일 까먹었어… 괜찮아 ㅋㅋ"
+    got = cc.classify_message(text, url=url, fmt="v6")
+    ask = seen[0]
+    assert ask["messages"][0]["content"] == cc.PROMPT_V6 and ask["grammar"] == cc.v6_grammar(3)
+    assert ask["top_logprobs"] == 20 and ask["max_tokens"] == 12 + 11 * 3 and "lora" not in ask
+    assert got["format"] == "v6" and "v6" in cc.V2_FORMATS
+    assert [(b["face"], b["cue"]) for b in got["beats"]] == [("joy", "wave"), ("love", "chest"), ("joy", "wink")]
+    assert got["beats"][0]["cue_p"] == pytest.approx(0.3, abs=0.01) and [b["fp"] for b in got["beats"]] == [1.0] * 3
+    assert [b["cue_kept"] for b in got["beats"]] == ["wave", "none", "none"]
+    line = cc.to_line("other", text, got)
+    assert [b["cue"] for b in line["beats"]] == ["wave", "none", "none"] and line["hidden"]["emotion"] == "sad"
+    beat = cc.classify_sentence([("안녕!", {"face": "joy", "act": "none", "lv": 2, "cue": "wave"})], "근데 좀 슬퍼.",
+                                url=url, fmt="v6")
+    assert seen[-1]["messages"][-1]["content"] == "앞: 1: 안녕! → joy,2,wave\n이번: 2: 근데 좀 슬퍼."
+    assert seen[-1]["grammar"] == cc.v6_grammar(1) and beat["n"] == 2 and beat["cue"] == "chest"
+
+
+def test_a_v6_gesture_with_no_probability_a_held_feeling_or_an_unsure_face():
+    """No threshold: a gesture with no probability (a server without logprobs) is done. A held feeling keeps its
+    gesture (the look down is how it is held). A face the model is unsure of, with an emoji, takes the emoji's face and
+    no gesture, as v4."""
+    nod = {"n": 1, "feel": "neutral", "lv": 1, "cue": "nod", "face": "calm", "act": "none", "hold": False}
+    assert cc.to_line_v2({"who": "me", "text": "응."}, {"beats": [nod]})["beats"][0]["cue"] == "nod"
+    held, = cc.v6_parse("sad,1,look_down,hold", 1)["beats"]
+    assert (held["cue"], held["hold"]) == ("look_down", True)
+    beat = cc.to_line_v2({"who": "me", "text": "됐어."}, {"beats": [held]})["beats"][0]
+    assert (beat["cue"], beat["hold"]) == ("look_down", True)
+    unsure = {**nod, "feel": "joy", "face": "joy", "cue": "wave", "fp": 0.3, "cue_p": 0.9}
+    beat = cc.to_line_v2({"who": "me", "text": "괜찮아 😢"}, {"beats": [unsure]})["beats"][0]
+    assert beat["emotion"] == "sad" and beat["cue"] == "none"
