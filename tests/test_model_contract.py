@@ -49,16 +49,16 @@ def test_the_answers_are_written_and_read_as_the_model_writes_them():
                       lambda v: v["parsed"])
 
 
-def test_the_sync_brings_both_files(tmp_path):
+def test_the_sync_brings_the_three_files(tmp_path):
     src = tmp_path / "models" / "acting" / "contract"
     src.mkdir(parents=True)
-    for name in ("spec.json", "vectors.jsonl"):
+    names = ("spec.json", "vectors.jsonl", "vectors_v6.jsonl")
+    for name in names:
         (src / name).write_text(f"{name}\n", encoding="utf-8")
     r = subprocess.run([sys.executable, str(SYNC), "--from", str(tmp_path / "models"), "--to", str(tmp_path / "copy")],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    assert [(tmp_path / "copy" / n).read_text(encoding="utf-8") for n in ("spec.json", "vectors.jsonl")] == \
-        ["spec.json\n", "vectors.jsonl\n"]
+    assert [(tmp_path / "copy" / n).read_text(encoding="utf-8") for n in names] == [f"{n}\n" for n in names]
 
 
 def test_the_sync_leaves_the_copy_alone_when_the_model_project_is_not_there(tmp_path):
