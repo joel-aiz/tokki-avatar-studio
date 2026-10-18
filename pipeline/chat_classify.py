@@ -210,15 +210,21 @@ def ask_v3(url, prompt, content, count, first=1):
 FACES, ACTS, SPLIT, JOIN, ACT_FEEL = acting.FACES, acting.ACTS, acting.SPLIT, acting.JOIN, acting.ACT_FEEL  # (catalog/recipes.json)
 
 
-def v4_text(answer):
-    """The v4 lines of a v2 answer (training/build_data.py)."""
-    lines = [beat_label(b) for b in answer["beats"]]
+def tail_lines(answer):
+    """The lines after the beats, only those that say something: the hidden face "h,<face>,<n>", the filter
+    "c,<category>,<severity>"."""
+    lines = []
     hidden = answer.get("hidden") or {}
     if hidden.get("feel", "none") != "none":
         lines.append(f"h,{SPLIT.get(hidden['feel'], (hidden['feel'],))[0]},{hidden['n']}")
     if answer.get("category", "none") != "none":
         lines.append(f"c,{answer['category']},{answer.get('severity', 0)}")
-    return "\n".join(lines)
+    return lines
+
+
+def v4_text(answer):
+    """The v4 lines of a v2 answer (training/build_data.py)."""
+    return "\n".join([beat_label(b) for b in answer["beats"]] + tail_lines(answer))
 
 
 PROMPT_V4 = "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다."
@@ -244,9 +250,10 @@ def beat_label(b):
     return v4_label(b.get("face") or b["feel"], b["lv"], b.get("act"), bool(b.get("hold")))
 
 
-def v4_parse(text, count, first=1):
-    """The v2 answer of v4 lines for `count` sentences numbered from `first`, or None. Each beat: "face", "act", the
-    feel that is both ("feel"; a pair with no name of its own: the act's, for the scores), no cue."""
+def parse_lines(text, count, first=1, cues=False):
+    """The v2 answer of v4 lines, or with cues v6 lines (a gesture may follow the level), for `count` sentences
+    numbered from `first`, or None. Each beat: "face", "act", the feel that is both ("feel"; a pair with no name of its
+    own: the act's, for the scores), its "cue" ("none" in v4)."""
     out = {"beats": [], "hidden": {"feel": "none", "n": 0}, "reaction": "none", "rlv": 0, "category": "none",
            "severity": 0}
     for line in text.strip().splitlines():
@@ -258,25 +265,37 @@ def v4_parse(text, count, first=1):
         elif len(parts) >= 2 and parts[0] in FACES and len(out["beats"]) < count:
             hold = parts[-1] == HOLD
             parts = parts[:-1] if hold else parts
+            cue = parts.pop() if cues and len(parts) >= 3 and parts[-1] in CUES[1:] else "none"
             if len(parts) not in (2, 3) or not parts[-1].isdigit() or int(parts[-1]) not in V2_LEVELS or \
                     (len(parts) == 3 and parts[1] not in ACTS[1:]):
                 continue
             face, act = parts[0], parts[1] if len(parts) == 3 else "none"
             out["beats"].append({"n": first + len(out["beats"]), "feel": JOIN.get((face, act)) or ACT_FEEL.get(act) or JOIN[face, "none"],
-                                 "lv": int(parts[-1]), "cue": "none", "face": face, "act": act, "hold": hold})
+                                 "lv": int(parts[-1]), "cue": cue, "face": face, "act": act, "hold": hold})
     return out if out["beats"] else None
 
 
-def v4_grammar(count):
-    """The GBNF grammar of a v4 answer for `count` sentences: exactly that many lines, the labels from the lists."""
+def v4_parse(text, count, first=1):
+    """The v2 answer of v4 lines (parse_lines): no cue."""
+    return parse_lines(text, count, first)
+
+
+def answer_grammar(count, cues=False):
+    """The GBNF grammar of a v4 answer for `count` sentences, or with cues a v6 one (a gesture may follow the level):
+    exactly that many lines, the labels from the lists."""
     alt = lambda words: " | ".join(f'"{w}"' for w in words)  # noqa: E731
     return "\n".join([
         "root ::= " + ' "\\n" '.join(["beat"] * count) + " tail",
-        f'beat ::= face act? "," [1-3] (",{HOLD}")?',
+        f'beat ::= face act? "," [1-3]{" cue?" if cues else ""} (",{HOLD}")?',
         f'act ::= "," ({alt(ACTS[1:])})',
+        *([f'cue ::= "," ({alt(CUES[1:])})'] if cues else []),
         f"face ::= {alt(FACES)}",
         f'tail ::= ("\\n" "h," face "," [1-{min(count, MAX_BEATS)}])? '
         f'("\\n" "c," ({alt(CATEGORIES[:-1])}) "," [1-3])?'])
+
+
+def v4_grammar(count):
+    return answer_grammar(count)
 
 
 def v4_probs(tokens):
@@ -310,6 +329,95 @@ def ask_v4(url, content, count, first=1):
         if len(probs) >= len(got["beats"]):
             got["beats"] = [{**b, "fp": round(p, 3)} for b, p in zip(got["beats"], probs)]
     return got
+
+
+# format v6 (tokki-models acting/contract; the model gemma4-e2b-acting-c2-Q6_K-p4): the v4 line with the model's own
+# gesture after the level, "<face>[,<act>],<lv>[,<cue>][,hold]" (a line without one is the v4 line), the cue one of
+# CUES. Whether the actor takes it is kept_cue's: people rated the model's gestures sentence by sentence, and the ones
+# that read wrong are left out by the gesture (CUE_ALLOW: no wink, no hop) or by the face it comes with
+# (CUE_SKIP_FACES: a hand on the chest with a loving or firm face, a fist with an angry one). How sure the model is
+# did not part the wrong ones from the right: no threshold (CUE_MIN_P_V6)
+PROMPT_V6 = "채팅 메시지의 문장마다 아바타의 표정과 말의 의도, 몸짓을 한 줄씩, 숨긴 감정과 유해 표현을 분류한다."
+CUE_ALLOW = ["wave", "nod", "tilt", "look_down", "look_away", "chin", "fist", "cower", "arms_up", "cheer", "stagger",
+             "chest"]
+CUE_SKIP_FACES = {"chest": ["love", "firm"], "fist": ["angry"]}
+CUE_MIN_P_V6 = None  # (spec.json "cue_min_p"; CUE_MIN_P is v2's)
+
+
+def kept_cue(face, cue, cue_p=None):
+    """The gesture the actor takes of a v6 beat: "none" if the cue is not in CUE_ALLOW, is one the face does not take
+    (CUE_SKIP_FACES), or, with a threshold, the model is less sure of it than that or it is not known how sure."""
+    if not cue or cue == "none" or (CUE_ALLOW is not None and cue not in CUE_ALLOW):
+        return "none"
+    if face in CUE_SKIP_FACES.get(cue, ()):
+        return "none"
+    if CUE_MIN_P_V6 is not None and (cue_p is None or cue_p < CUE_MIN_P_V6):
+        return "none"
+    return cue
+
+
+def v6_label(feel, lv, act=None, hold=False, cue="none"):
+    """A beat's label in v6 words: the v4 label, its cue after the level, then ",hold"."""
+    return v4_label(feel, lv, act) + (f",{cue}" if cue and cue != "none" else "") + (f",{HOLD}" if hold else "")
+
+
+def beat_label_v6(b):
+    """v6_label of a labeled beat ({"feel", "lv"} or {"face", "act", "lv", "hold", "cue"})."""
+    return v6_label(b.get("face") or b["feel"], b["lv"], b.get("act"), bool(b.get("hold")), b.get("cue", "none"))
+
+
+def v6_text(answer):
+    """The v6 lines of an answer."""
+    return "\n".join([beat_label_v6(b) for b in answer["beats"]] + tail_lines(answer))
+
+
+def v6_parse(text, count, first=1):
+    """The v2 answer of v6 lines (parse_lines): each beat's "cue" the gesture after its level, else "none"."""
+    return parse_lines(text, count, first, cues=True)
+
+
+def v6_grammar(count):
+    return answer_grammar(count, cues=True)
+
+
+def level_mean(spans, pos, chosen):
+    """The level the model leans to: of the alternatives at the token that wrote the level digit (at pos of the
+    answer), those sharing the chosen token's head and putting 1, 2 or 3 there, the mean of the digits by their
+    probability. The chosen level when there are none."""
+    for s, e, t in spans:
+        if s <= pos < e:
+            i, head, p = pos - s, t["token"][:pos - s], {}
+            for alt in t.get("top_logprobs") or []:
+                a = alt["token"]
+                if len(a) > i and a[:i] == head and a[i] in "123":
+                    p[int(a[i])] = p.get(int(a[i]), 0.0) + math.exp(alt["logprob"])
+            total = sum(p.values())
+            return round(sum(k * v for k, v in p.items()) / total, 3) if total else float(chosen)
+    return float(chosen)
+
+
+def v6_probs(tokens):
+    """Each beat line's {"fp": its face and act (as v4_probs), "face_p": its face alone, "cue_p": ",<cue>" after the
+    level (None without one), "lv_mean": level_mean}, in order. tokens: the answer's logprobs content
+    ([{"token", "logprob", "top_logprobs"}])."""
+    text, spans = "", []
+    for t in tokens or []:
+        spans.append((len(text), len(text) + len(t["token"]), t))
+        text += t["token"]
+    prob = lambda a, b: math.exp(sum(t["logprob"] for s, e, t in spans if s < b and e > a))  # noqa: E731
+    out, at = [], 0
+    for line in text.split("\n"):
+        parts = line.split(",")
+        if parts[0] in FACES and len(parts) >= 2:
+            level = next((i for i, x in enumerate(parts) if x.isdigit()), len(parts) - 1)
+            label_end = at + len(",".join(parts[:level]))
+            cue = parts[level + 1] if level + 1 < len(parts) and parts[level + 1] in CUES[1:] else None
+            cue_at = at + len(",".join(parts[:level + 1]))  # (the comma before the cue)
+            out.append({"fp": prob(at, label_end), "face_p": prob(at, at + len(parts[0])),
+                        "cue_p": prob(cue_at, cue_at + 1 + len(cue)) if cue else None,
+                        "lv_mean": level_mean(spans, label_end + 1, int(parts[level]) if parts[level].isdigit() else 1)})
+        at += len(line) + 1
+    return out
 
 
 def ask_labels(url, content, count, fmt, first=1):
