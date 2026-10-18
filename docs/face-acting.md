@@ -916,8 +916,9 @@
 
 ### 연기 모델 (`pipeline/chat_classify.py`)
 
-메시지를 연기자와 같은 규칙으로 문장마다 나눠 연기 모델에 묻고, 문장마다 받은 표정·의도·세기로 연기한다(형식은 아래 "액팅 형식 v2"와 v4).
-지금 모델은 v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식)이고, 학습은 tokki-models 저장소의 `acting/`에서 한다(문서 `docs/acting-model.md`).
+메시지를 연기자와 같은 규칙으로 문장마다 나눠 연기 모델에 묻고, 문장마다 받은 표정·의도·세기로 연기한다(형식은 아래 "액팅 형식 v2", v4, "액팅 형식 v6").
+스튜디오의 모델은 v6(`gemma4-e2b-acting-c2-Q6_K-p4.gguf`, Gemma 4 E2B: v4 줄에 모델이 고른 몸짓)이고, v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식)도 고를 수 있다.
+학습은 tokki-models 저장소의 `acting/`에서 한다(문서 `docs/acting-model.md`).
 모델은 "무엇을, 얼마나"만 정하고, 시간·시선·입·리듬은 연기자가 맡는다(클립을 틀지 않는다).
 
 - **필터:** category가 none이 아니면 말풍선에 "가려진 메시지"로 보이고 연기하지 않는다.
@@ -931,7 +932,7 @@
   |---|---|
   | `ACTING_MODEL` (`--model=이름`) | 연기 모델 파일. 8092에 켠다. `--no-model`이면 이 값과 `ACTING_URL`을 모두 무시한다(단어 규칙) |
   | `ACTING_URL` | 따로 켠 연기 모델 서버의 주소 |
-  | `ACTING_FORMAT` | 답 형식 v2·v3·v4. 비우면 파일 이름에서(`acting-v2`가 든 파일은 v2, 아니면 v4), 주소만 주면 v4 |
+  | `ACTING_FORMAT` | 답 형식 v2·v3·v4·v6. 비우면 파일 이름에서(`acting-v2`가 든 파일은 v2, `acting-c<숫자>`가 든 파일은 v6, 아니면 v4), 주소만 주면 v4 |
   | `WRITER_MODEL` (`--writer`) | 대사 모델 파일. 8091에 켠다. 값이 있으면 `--writer` 없이도 켠다. 비우고 `--writer`면 `$MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf`. `--no-writer`면 켜지 않는다 |
   | `WRITER_URL` | 따로 켠 대사 모델 서버의 주소 |
   | `LLAMA_SERVER` | llama-server. 비우면 `PATH`, 그다음 `$MODEL_PATH/llama.cpp/build/bin/llama-server` |
@@ -998,10 +999,13 @@
   이번: 2: 근데 너무 졸려.
   ```
   앞의 연기는 바뀌지 않는다. 채팅은 아직 메시지를 통째로 보내므로 테스트로만 확인한다.
-- **학습한 모델:** `./studio.sh --open --model=qwen-acting-v5-Q4_K_M`처럼 모델 파일 이름을 주면 그 모델을 8092에 켠다
-  (`models/qwen-acting-v5-Q4_K_M.gguf`: Git LFS, v4 형식: 표정·의도·세기·누름). 변수는 위 "모델 켜기".
-  - 이름은 `models/`, 다음으로 `build/models/`에서 찾고(`.gguf`는 빼도 된다), 경로를 그대로 줘도 된다. 없으면 있는 모델을 보이고 멈춘다.
+- **학습한 모델:** `./studio.sh --open --model=gemma4-e2b-acting-c2-Q6_K-p4`처럼 모델 파일 이름을 주면 그 모델을 8092에 켠다. 변수는 위 "모델 켜기".
+  - v6 Gemma 파일(3.2 GB)은 이 저장소에 없다. tokki-models 의 `shared/models/`에 있고, 없으면 그쪽에서
+    `ADAPTER=acting/adapters/gemma-c2 shared/scripts/merged_gguf.sh`로 만든다. v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식:
+    표정·의도·세기·누름)는 Git LFS로 들어 있다.
+  - 이름은 `models/`, `build/models/`, `$MODEL_PATH/shared/models/` 순서로 찾고(`.gguf`는 빼도 된다), 경로를 그대로 줘도 된다. 없으면 있는 모델을 보이고 멈춘다.
   - **기본 모델:** `--model`이 없으면 `ACTING_MODEL`이 가리키는 모델을 켠다(비어 있으면 켜지 않는다). 모델 없이 실행하려면 `--no-model`.
+  - 8092에 이미 떠 있는 서버가 있으면 그 서버를 그대로 쓰고 형식만 파일 이름으로 정한다. 모델을 바꿀 때는 그 서버를 먼저 끈다.
   - 액팅의 새 대사는 대사 모델이 있어야 한다(`--writer`).
   - 전에는 `--v2`가 v5 모델, v2 모델, 흉내 서버 중 있는 것을 골라 켰다. 옵션 이름(v2)·형식(v4)·모델(v5)의 번호가 달라 헷갈려서 모델을 이름으로 고르게 바꿨다.
 - **지금 쓰는 모델 표시**(`GET /api/models`, `studio_server.models_info`): 액팅 탭과 채팅 탭 위쪽에 쓰는 모델의 파일 이름과 형식이 한 줄로
@@ -1011,7 +1015,7 @@
   액팅 탭에는 새 대사를 쓰는 대사 작성 모델도 함께 나온다. 탭을 열 때마다 다시 묻는다.
 - **채팅 라벨:** 말풍선 아래에 네 줄을 보인다.
   - **모델:** 문장별 감정·세기·cue. 확신이 낮아 안 한 cue도 표시한다. v4는 표정+의도·세기·확신(`①기쁨+감사 2 (0.83)`,
-    확신이 0.5보다 낮으면 `약하게`, 누른 감정은 `누름`).
+    확신이 0.5보다 낮으면 `약하게`, 누른 감정은 `누름`). v6는 거기에 모델의 몸짓과 그 확신(`손흔들기 (0.83)`), 거른 몸짓은 `(윙크: 안 씀)`.
   - **레시피:** 문장이 매칭된 표정+의도와 그 레시피에 있는 것 전체(`acting.matched`): 기호, 몸짓·효과(`65%↑`: 그 세기부터 한다),
     유지하는 채널, 꾸벅, 힐끗, 들썩임, 윙크, 조용한 정점, 짧은 대사에서 통째로 하는 모션, 조합. 한 것만이 아니라 전체라서,
     연기 줄과 비교하면 세기나 연출 예산 때문에 안 한 것이 보인다. 의도의 한글 이름은 레시피 파일의 `label`.
@@ -1025,6 +1029,27 @@
 - 채팅 라벨의 나머지 한 줄:
   - **단어 규칙이었다면:** 매칭이 켰을 몸짓. 모델과 규칙의 차이를 보고 cue 목록과 학습 데이터를 정한다.
 
+### 액팅 형식 v6 (모델이 고른 몸짓)
+
+v4 줄의 세기 뒤에 모델이 고른 몸짓을 하나 붙인다. 몸짓이 없는 줄은 v4 줄과 글자까지 같다. 학습·판정은 tokki-models 의
+`docs/acting-model.md` "v6 몸짓"에 있다(모델 `gemma-c2`, 2026-10-18).
+
+- **줄:** `<표정>[,<의도>],<세기>[,<몸짓>][,hold]`(`joy,thank,2,chest`, `sad,1,look_down,hold`). 몸짓은 v2의 cue와 같은 14개다.
+- **묻기:** 시스템 프롬프트 `PROMPT_V6`, 문법 `v6_grammar`(문장 수만큼의 줄, 몸짓은 목록 안에서만), `max_tokens` 12 + 11 × 문장 수,
+  `top_logprobs` 20(`chat_classify.ask_v6`). 답에서 문장마다 표정+의도의 확신(`fp`), 표정만의 확신(`face_p`), 몸짓의 확신(`cue_p`),
+  세기 기대값(`lv_mean`)을 읽는다. 연기에는 지금처럼 `fp`만 쓴다(`FACE_MIN_P`).
+- **거르기(`kept_cue`):** 모델 몸짓을 사람이 문장마다 보고 어울림·무난·어색으로 매겨 정했다(한국어 어색 1.2%, 규칙을 만든 평가로 잰 값).
+  - 쓰는 몸짓 12개(`CUE_ALLOW`): 윙크·깡충은 쓰지 않는다. 어색이 몰렸다.
+  - 그 표정에서 쓰지 않는 몸짓(`CUE_SKIP_FACES`): 가슴에손은 애정·단호 표정에서, 주먹은 화남 표정에서 뺀다. 감사·감동의 가슴에손,
+    다짐의 주먹은 어울렸다.
+  - 확신 기준값은 없다(`CUE_MIN_P_V6` = null). 확신은 어색한 몸짓을 가르지 못했다.
+  - 값의 원본은 tokki-models `acting/contract/spec.json`(`cue_allow`, `cue_skip_faces`, `cue_min_p`)이고 `tests/test_model_contract.py`가
+    사본과 같은지, `vectors_v6.jsonl`의 사례를 모두 재현하는지 본다.
+- **연기:** 거른 몸짓은 v2의 cue처럼 그 문장의 태그가 된다(`acting.CUE_TAGS`). 태그로 쓴 몸짓이라 15초 쉬기·감정 일치·누름 문장 제외를
+  따르지 않는다(2026-10-18 정함: 모델이 문장을 보고 고른 것을 그대로 한다). 대사당 몸 동작 하나는 그대로다.
+- **아직:** 사람형이 아닌 아바타(통형·동물형·고양이·동물 옷·다리 고정 옷)에서 모델 몸짓을 빼는 것, 엔진(Rust)과 아이폰의 v6는
+  다음 작업이다. 그때까지 스튜디오는 모든 아바타에 모델 몸짓을 하고, 엔진·아이폰은 v5(v4 형식)다.
+
 ### 보면서 확인하기: 샘플 대화와 비교표
 
 - **채팅 샘플 대화**(`catalog/chat_samples.json`): 채팅 탭의 샘플 목록에서 고르면 대화 전체를 처음부터 연기한다.
@@ -1033,8 +1058,8 @@
 - **비교표**(`tools/chat_compare.py` → `build/chat_compare/index.html`): 연기를 재생하지 않고 메시지를 한 번에 표로 본다.
   - 메시지(`catalog/chat_compare.json`, 50개, 묶음과 기대하는 연기)마다 모델 판정, 연출 예산 뒤 실제 연기, 단어 규칙이었다면 할 몸짓을 보인다.
   - 규칙과 실제 몸짓이 다른 줄은 노랗게 표시한다. 의심스러운 줄만 채팅에서 보낸다.
-  - 모델은 스튜디오와 같이 `ACTING_URL`·`ACTING_FORMAT`을 쓴다. 예: `./studio.sh --model=qwen-acting-v5-Q4_K_M`을 켠 뒤
-    `.venv/bin/python tools/chat_compare.py --url http://127.0.0.1:8092 --format v4 --samples`(`--samples`: 샘플 대화의 메시지도).
+  - 모델은 스튜디오와 같이 `ACTING_URL`·`ACTING_FORMAT`을 쓴다. 예: `./studio.sh --model=gemma4-e2b-acting-c2-Q6_K-p4`를 켠 뒤
+    `.venv/bin/python tools/chat_compare.py --url http://127.0.0.1:8092 --format v6 --samples`(`--samples`: 샘플 대화의 메시지도).
   - 메시지를 하나씩 따로 보낸 연기다. 앞 대화의 영향은 채팅에서 본다.
 
 ### 새 대사 (`pipeline/dialogue_writer.py`)
