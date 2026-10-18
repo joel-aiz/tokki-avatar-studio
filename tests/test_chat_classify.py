@@ -218,3 +218,13 @@ def test_a_v6_gesture_with_no_probability_a_held_feeling_or_an_unsure_face():
     unsure = {**nod, "feel": "joy", "face": "joy", "cue": "wave", "fp": 0.3, "cue_p": 0.9}
     beat = cc.to_line_v2({"who": "me", "text": "괜찮아 😢"}, {"beats": [unsure]})["beats"][0]
     assert beat["emotion"] == "sad" and beat["cue"] == "none"
+
+
+def test_a_v6_face_the_model_is_unsure_of_is_worn_mildly_and_its_gesture_still_done():
+    """Unlike v4's recipes (no gesture at PLAIN_LEVEL), the model's own gesture stays with an unsure face: people
+    rated the gestures apart from the faces, and of the kept ones on a face under FACE_MIN_P none read wrong (gemma-c2:
+    8, 5 fitting, 3 fine; tokki-models shared/results/cue_rating_gemma-c2e2.json)."""
+    unsure = {"n": 1, "feel": "thanks", "lv": 2, "cue": "chest", "face": "worry", "act": "thank", "hold": False,
+              "fp": 0.319, "cue_p": 0.8}
+    beat = cc.to_line_v2({"who": "me", "text": "thank you, i owe you one"}, {"beats": [unsure]})["beats"][0]
+    assert beat["intensity"] == cc.PLAIN_LEVEL and beat["cue"] == "chest"
