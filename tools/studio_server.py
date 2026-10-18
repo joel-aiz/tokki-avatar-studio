@@ -1377,13 +1377,19 @@ def is_studio_server(pid):
     return pid != os.getpid() and any(Path(arg).name == Path(__file__).name for arg in cmd)
 
 
+class StudioHTTPServer(ThreadingHTTPServer):
+    """The viewer opens with dozens of requests at once (the thumbnails, an avatar's parts): they wait in the queue
+    till the server takes them. Python's own queue holds 5, and the ones over it were reset (a part gone missing)."""
+    request_queue_size = 128
+
+
 def bind(port, wait=5.0):
     """The server on the port. An earlier studio server there is stopped first: it would keep
     rigging with the pipeline as it was when it started. Exits when another program holds the port."""
     deadline = None
     while True:
         try:
-            return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+            return StudioHTTPServer(("127.0.0.1", port), Handler)
         except OSError as e:
             if e.errno != errno.EADDRINUSE:
                 raise
