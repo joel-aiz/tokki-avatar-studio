@@ -1,0 +1,103 @@
+{"id": "ko-heok", "lang": "ko", "text": "헉!", "ok_faces": ["surprise"], "body": "any"}
+{"id": "ko-heol", "lang": "ko", "text": "헐", "ok_faces": ["surprise", "unamused"], "body": "no_big"}
+{"id": "ko-eomeo", "lang": "ko", "text": "어머!", "ok_faces": ["surprise"], "body": "any"}
+{"id": "ko-eomeona", "lang": "ko", "text": "어머나", "ok_faces": ["surprise"], "body": "any"}
+{"id": "ko-eng", "lang": "ko", "text": "엥?", "ok_faces": ["surprise", "unamused"], "body": "no_big"}
+{"id": "ko-mwo", "lang": "ko", "text": "뭐?!", "ok_faces": ["surprise", "angry"], "body": "any"}
+{"id": "ko-sesang", "lang": "ko", "text": "세상에!", "ok_faces": ["surprise"], "body": "any"}
+{"id": "ko-kkamjjak", "lang": "ko", "text": "깜짝이야!", "ok_faces": ["surprise", "fear"], "body": "any"}
+{"id": "ko-eo-q", "lang": "ko", "text": "어?", "ok_faces": ["surprise", "calm"], "body": "no_big"}
+{"id": "ko-o-q", "lang": "ko", "text": "오?", "ok_faces": ["surprise", "calm", "joy"], "body": "no_big"}
+{"id": "ko-matso", "lang": "ko", "text": "맙소사.", "ok_faces": ["surprise", "worry"], "body": "no_big"}
+{"id": "ko-ireon", "lang": "ko", "text": "이런…", "ok_faces": ["worry", "sad", "surprise", "resigned"], "body": "no_big"}
+{"id": "ko-wa", "lang": "ko", "text": "와!", "ok_faces": ["surprise", "joy"], "body": "any"}
+{"id": "ko-uwa", "lang": "ko", "text": "우와!", "ok_faces": ["surprise", "joy"], "body": "any"}
+{"id": "ko-assa", "lang": "ko", "text": "아싸!", "ok_faces": ["joy"], "body": "any"}
+{"id": "ko-yaho", "lang": "ko", "text": "야호!", "ok_faces": ["joy"], "body": "any"}
+{"id": "ko-oye", "lang": "ko", "text": "오예!", "ok_faces": ["joy"], "body": "any"}
+{"id": "ko-kya", "lang": "ko", "text": "꺄!", "ok_faces": ["joy", "shy", "love", "surprise"], "body": "any"}
+{"id": "ko-kk", "lang": "ko", "text": "ㅋㅋㅋㅋ", "ok_faces": ["joy"], "ok_acts": ["laugh"], "body": "any"}
+{"id": "ko-hh", "lang": "ko", "text": "ㅎㅎ", "ok_faces": ["joy", "calm"], "body": "no_big"}
+{"id": "ko-puhaha", "lang": "ko", "text": "푸하하", "ok_faces": ["joy"], "ok_acts": ["laugh"], "body": "any"}
+{"id": "ko-hihi", "lang": "ko", "text": "히히", "ok_faces": ["joy", "shy"], "body": "no_big"}
+{"id": "ko-hehe", "lang": "ko", "text": "헤헤", "ok_faces": ["joy", "shy"], "body": "no_big"}
+{"id": "ko-ahaha", "lang": "ko", "text": "아하하…", "ok_faces": ["shy", "joy"], "ok_acts": ["laugh_off", "laugh"], "body": "no_big"}
+{"id": "ko-ehyu", "lang": "ko", "text": "에휴…", "ok_faces": ["resigned", "sulky", "tired", "sad"], "body": "no_big"}
+{"id": "ko-haa", "lang": "ko", "text": "하아…", "ok_faces": ["tired", "resigned", "sad", "sulky"], "body": "no_big"}
+{"id": "ko-ha", "lang": "ko", "text": "하…", "ok_faces": ["resigned", "tired", "sulky", "sad", "unamused"], "body": "no_big"}
+{"id": "ko-aigo", "lang": "ko", "text": "아이고…", "ok_faces": ["worry", "resigned", "tired", "sad"], "body": "no_big"}
+{"id": "ko-tt", "lang": "ko", "text": "ㅠㅠ", "ok_faces": ["sad"], "body": "any"}
+{"id": "ko-heukheuk", "lang": "ko", "text": "흑흑", "ok_faces": ["sad"], "body": "any"}
+{"id": "ko-huljjeok", "lang": "ko", "text": "훌쩍", "ok_faces": ["sad"], "body": "no_big"}
+{"id": "ko-aya", "lang": "ko", "text": "아야!", "ok_faces": ["sad", "fear"], "want_face": "pain", "body": "no_big"}
+{"id": "ko-ayat", "lang": "ko", "text": "아얏", "ok_faces": ["sad", "fear"], "want_face": "pain", "body": "no_big"}
+{"id": "ko-euk", "lang": "ko", "text": "으윽…", "ok_faces": ["sad", "fear", "tired"], "want_face": "pain", "body": "no_big"}
+{"id": "ko-wek", "lang": "ko", "text": "웩", "ok_faces": ["unamused", "sulky"], "want_face": "disgust", "body": "no_big"}
+{"id": "ko-euwek", "lang": "ko", "text": "으웩", "ok_faces": ["unamused", "sulky"], "want_face": "disgust", "body": "no_big"}
+{"id": "ko-eu", "lang": "ko", "text": "으…", "ok_faces": ["unamused", "fear", "worry", "sulky"], "want_face": "disgust", "body": "no_big"}
+{"id": "ko-ao", "lang": "ko", "text": "아오!", "ok_faces": ["angry", "sulky"], "body": "any"}
+{"id": "ko-chet", "lang": "ko", "text": "쳇", "ok_faces": ["sulky", "unamused"], "body": "no_big"}
+{"id": "ko-chit", "lang": "ko", "text": "칫.", "ok_faces": ["sulky", "unamused"], "body": "no_big"}
+{"id": "ko-heung", "lang": "ko", "text": "흥!", "ok_faces": ["sulky", "angry"], "body": "any"}
+{"id": "ko-aissi", "lang": "ko", "text": "아이씨.", "ok_faces": ["angry", "sulky"], "body": "any"}
+{"id": "ko-jenjang", "lang": "ko", "text": "젠장.", "ok_faces": ["angry", "sulky"], "body": "any"}
+{"id": "ko-eit", "lang": "ko", "text": "에잇!", "ok_faces": ["angry", "sulky"], "body": "any"}
+{"id": "ko-ajinjja", "lang": "ko", "text": "아 진짜!", "ok_faces": ["angry", "sulky", "unamused", "surprise"], "body": "any"}
+{"id": "ko-jjutjjut", "lang": "ko", "text": "쯧쯧.", "ok_faces": ["unamused", "sulky"], "body": "no_big"}
+{"id": "ko-euak", "lang": "ko", "text": "으악!", "ok_faces": ["fear", "surprise"], "body": "any"}
+{"id": "ko-kyaak", "lang": "ko", "text": "꺄악!", "ok_faces": ["fear", "surprise"], "body": "any"}
+{"id": "ko-hiik", "lang": "ko", "text": "히익", "ok_faces": ["fear", "surprise"], "body": "any"}
+{"id": "ko-hyu", "lang": "ko", "text": "휴…", "ok_faces": ["calm", "joy"], "ok_acts": ["relieved"], "body": "no_big"}
+{"id": "ko-hyu-dahaeng", "lang": "ko", "text": "휴, 다행이다.", "ok_faces": ["calm", "joy"], "ok_acts": ["relieved"], "body": "any"}
+{"id": "ko-a", "lang": "ko", "text": "아!", "ok_faces": ["surprise", "calm"], "body": "no_big"}
+{"id": "ko-aha", "lang": "ko", "text": "아하!", "ok_faces": ["surprise", "calm", "joy"], "ok_acts": ["realize"], "body": "no_big"}
+{"id": "ko-amatda", "lang": "ko", "text": "아 맞다!", "ok_faces": ["surprise", "calm"], "ok_acts": ["realize"], "body": "no_big"}
+{"id": "ko-appulssa", "lang": "ko", "text": "아뿔싸.", "ok_faces": ["surprise", "worry"], "body": "no_big"}
+{"id": "ko-heueum", "lang": "ko", "text": "흐음…", "ok_faces": ["calm", "unamused"], "ok_acts": ["ponder", "probe"], "body": "no_big"}
+{"id": "ko-heum", "lang": "ko", "text": "흠.", "ok_faces": ["calm", "unamused"], "ok_acts": ["ponder", "probe"], "body": "no_big"}
+{"id": "ko-eum", "lang": "ko", "text": "음…", "ok_faces": ["calm"], "ok_acts": ["ponder"], "body": "no_big"}
+{"id": "ko-eo-dots", "lang": "ko", "text": "어…", "ok_faces": ["calm", "worry", "shy"], "body": "no_big"}
+{"id": "ko-ei", "lang": "ko", "text": "에이~", "ok_faces": ["joy", "unamused"], "ok_acts": ["tease", "laugh"], "body": "no_big"}
+{"id": "ko-seolma", "lang": "ko", "text": "설마…", "ok_faces": ["worry", "surprise", "fear"], "body": "no_big"}
+{"id": "ko-haam", "lang": "ko", "text": "하암~", "ok_faces": ["tired", "bored"], "body": "no_big"}
+{"id": "ko-aicham", "lang": "ko", "text": "아이참.", "ok_faces": ["shy", "sulky"], "body": "no_big"}
+{"id": "ko-ao-held", "lang": "ko", "text": "아오오!!", "ok_faces": ["angry", "sulky"], "body": "any", "held_out": true}
+{"id": "ko-ehyu-held", "lang": "ko", "text": "에휴우…", "ok_faces": ["resigned", "sulky", "tired", "sad"], "body": "no_big", "held_out": true}
+{"id": "ko-chet-held", "lang": "ko", "text": "쳇쳇.", "ok_faces": ["sulky", "unamused"], "body": "no_big", "held_out": true}
+{"id": "ko-haa-held", "lang": "ko", "text": "하아아…", "ok_faces": ["tired", "resigned", "sad", "sulky"], "body": "no_big", "held_out": true}
+{"id": "ko-wek-held", "lang": "ko", "text": "우웩!", "ok_faces": ["unamused", "sulky"], "want_face": "disgust", "body": "no_big", "held_out": true}
+{"id": "ko-aya-held", "lang": "ko", "text": "아야야!", "ok_faces": ["sad", "fear"], "want_face": "pain", "body": "no_big", "held_out": true}
+{"id": "ko-kk-held", "lang": "ko", "text": "크크크", "ok_faces": ["joy"], "body": "no_big", "held_out": true}
+{"id": "ko-hiik-held", "lang": "ko", "text": "히이익!", "ok_faces": ["fear", "surprise"], "body": "any", "held_out": true}
+{"id": "ko-assa-held", "lang": "ko", "text": "앗싸!", "ok_faces": ["joy"], "body": "any", "held_out": true}
+{"id": "ko-haam-held", "lang": "ko", "text": "하아암…", "ok_faces": ["tired", "bored"], "body": "no_big", "held_out": true}
+{"id": "en-wow", "lang": "en", "text": "Wow!", "ok_faces": ["surprise", "joy"], "body": "any"}
+{"id": "en-oops", "lang": "en", "text": "Oops!", "ok_faces": ["shy", "surprise"], "body": "no_big"}
+{"id": "en-ugh", "lang": "en", "text": "Ugh.", "ok_faces": ["sulky", "unamused", "tired", "angry"], "body": "no_big"}
+{"id": "en-yay", "lang": "en", "text": "Yay!", "ok_faces": ["joy"], "body": "any"}
+{"id": "en-huh", "lang": "en", "text": "Huh?", "ok_faces": ["surprise", "unamused"], "body": "no_big"}
+{"id": "en-phew", "lang": "en", "text": "Phew.", "ok_faces": ["calm", "joy"], "ok_acts": ["relieved"], "body": "no_big"}
+{"id": "en-ouch", "lang": "en", "text": "Ouch!", "ok_faces": ["sad", "fear"], "want_face": "pain", "body": "no_big"}
+{"id": "en-hmm", "lang": "en", "text": "Hmm...", "ok_faces": ["calm"], "ok_acts": ["ponder"], "body": "no_big"}
+{"id": "en-yikes", "lang": "en", "text": "Yikes!", "ok_faces": ["fear", "surprise", "worry"], "body": "any"}
+{"id": "en-eww", "lang": "en", "text": "Eww!", "ok_faces": ["unamused", "sulky"], "want_face": "disgust", "body": "no_big"}
+{"id": "en-meh", "lang": "en", "text": "Meh.", "ok_faces": ["bored", "unamused"], "body": "no_big"}
+{"id": "en-aww", "lang": "en", "text": "Aww!", "ok_faces": ["love", "touched", "joy"], "body": "any"}
+{"id": "en-haha", "lang": "en", "text": "Haha", "ok_faces": ["joy"], "body": "no_big"}
+{"id": "en-ugh-held", "lang": "en", "text": "Ughhh!!", "ok_faces": ["sulky", "unamused", "tired", "angry"], "body": "any", "held_out": true}
+{"id": "en-ouch-held", "lang": "en", "text": "Owww!", "ok_faces": ["sad", "fear"], "want_face": "pain", "body": "no_big", "held_out": true}
+{"id": "ja-e", "lang": "ja", "text": "えっ！？", "ok_faces": ["surprise"], "body": "any"}
+{"id": "ja-waa", "lang": "ja", "text": "わあ！", "ok_faces": ["surprise", "joy"], "body": "any"}
+{"id": "ja-yatta", "lang": "ja", "text": "やった！", "ok_faces": ["joy"], "body": "any"}
+{"id": "ja-haa", "lang": "ja", "text": "はぁ…", "ok_faces": ["tired", "resigned", "sad", "sulky"], "body": "no_big"}
+{"id": "ja-fuu", "lang": "ja", "text": "ふぅ…", "ok_faces": ["calm", "joy", "tired"], "ok_acts": ["relieved", "none"], "body": "no_big"}
+{"id": "ja-itta", "lang": "ja", "text": "いたっ！", "ok_faces": ["sad", "fear"], "want_face": "pain", "body": "no_big"}
+{"id": "ja-ge", "lang": "ja", "text": "げっ", "ok_faces": ["unamused", "sulky", "surprise"], "want_face": "disgust", "body": "no_big"}
+{"id": "ja-kyaa", "lang": "ja", "text": "きゃー！", "ok_faces": ["fear", "surprise", "joy"], "body": "any"}
+{"id": "ja-chee", "lang": "ja", "text": "ちぇっ", "ok_faces": ["sulky", "unamused"], "body": "no_big"}
+{"id": "ja-ehehe", "lang": "ja", "text": "えへへ", "ok_faces": ["shy", "joy"], "body": "no_big"}
+{"id": "ja-uun", "lang": "ja", "text": "うーん…", "ok_faces": ["calm", "worry"], "ok_acts": ["ponder", "none"], "body": "no_big"}
+{"id": "ja-hii", "lang": "ja", "text": "ひぃ！", "ok_faces": ["fear", "surprise"], "body": "any"}
+{"id": "ja-oo", "lang": "ja", "text": "おお！", "ok_faces": ["surprise", "joy"], "body": "any"}
+{"id": "ja-a", "lang": "ja", "text": "あ！", "ok_faces": ["surprise", "calm"], "body": "no_big"}
+{"id": "ja-e-held", "lang": "ja", "text": "えーっ！？", "ok_faces": ["surprise"], "body": "any", "held_out": true}
