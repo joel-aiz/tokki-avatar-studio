@@ -48,7 +48,9 @@ fn the_rules_are_read_with_their_order_and_shapes() {
     assert_eq!(rules.emoji_levels.get(3), Some(&1.0));
     assert_eq!(rules.emoji.get("😂").map(|e| (e.face.as_str(), e.act.as_str(), e.level)), Some(("joy", "laugh", 2)));
     assert!(rules.join.iter().any(|j| j.face == "joy" && j.act == "laugh" && j.feeling == "laugh"));
-    assert_eq!(rules.recipes.faces.get("joy").unwrap().gesture.as_ref().map(|g| g.0.as_str()), Some("hop"));
+    assert_eq!(rules.recipes.faces.get("touched").unwrap().gesture.as_ref().map(|g| g.0.as_str()), Some("chest"));
+    assert_eq!(rules.interjections.get("아오").map(|e| (e.face.as_str(), e.act.as_str(), e.level)), Some(("angry", "none", 2)));
+    assert_eq!(rules.whole_from.get("surprised"), Some(&1.0));
     assert_eq!(rules.gesture_info.get("wave").map(|g| g.frames), Some(60));
     assert_eq!(rules.raspberry_times.in_, 0.25);
     assert_eq!((rules.choseong.chars().next(), rules.vowels.chars().last(), rules.jongseong[1].as_str()), (Some('ㄱ'), Some('ㅣ'), "ㄱ"));

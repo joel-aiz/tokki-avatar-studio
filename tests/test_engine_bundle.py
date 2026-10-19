@@ -429,7 +429,8 @@ def test_the_planner_fixtures_are_written_with_their_shapes(planner):
     assert any(len(e["text"]) >= 2000 for e in sentences) and any("beats" in e for e in sentences)
     one = next(e for e in sentences if e["text"] == "[기쁨:0.8]좋아")
     s = one["sentences"][0]
-    assert set(s) == {"text", "end", "emotion", "intensity", "tags", "tagged", "plain", "face", "act", "sure", "hold", "cap"}
+    assert set(s) == {"text", "end", "emotion", "intensity", "tags", "tagged", "plain", "face", "act", "sure", "hold", "cap",
+                      "interjection"}
     assert s["emotion"] == [["joy", 1.0]] and s["tagged"] is True
     # ...and lines judged in the ways the corpus' labels are not: the acting model's face and act, a feeling held in,
     # a mix of feelings, a sentence without a beat
@@ -613,7 +614,7 @@ def test_a_request_is_what_the_classifier_sends_the_server(judge):
     assert {len(r["context"]) for r in requests} >= {0, 1, 2, 3, 4, 5}
     for r in requests:
         sentences = acting.sentences_of(r["text"])
-        if not sentences:
+        if not sentences or all(acting.interjection_feeling(s) for s in sentences):  # (interjections alone: as listed)
             assert r["request"] is None
             continue
         count = min(len(sentences), cc.MAX_BEATS)
@@ -667,7 +668,9 @@ def test_the_recorded_answers_of_the_model_are_read_as_the_studio_reads_them(jud
         assert "".join(p for p, _ in c["tokens"]) == c["answer"], c["id"]
     lines = json.loads((judge / "recorded_lines.json").read_text())
     assert [l["id"] for l in lines] == [c["id"] for c in record["cases"]]
-    stale = [l["id"] for l in lines if l["request"] != l["recorded"]]
+    # (interjections alone are no longer asked, acted as listed: the record asked them before; their answers are read)
+    assert [l["id"] for l in lines if l["request"] is None] == ["short-2", "short-3"]
+    stale = [l["id"] for l in lines if l["request"] is not None and l["request"] != l["recorded"]]
     assert not stale, f"the record's request is not what Python asks now ({stale[:3]}...): run tools/record_judge.py again"
     assert all(l["label"] != "error" and l["label"]["source"] == "model" for l in lines)
     assert sum(1 for l in lines if l["line"].get("blocked")) == 3

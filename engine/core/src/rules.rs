@@ -233,6 +233,8 @@ pub struct RecipeParts {
     /// "bow"
     pub head: Option<String>,
     pub wink: Option<bool>,
+    /// the level from which the tongue comes out and goes back in as the feeling comes on (YUCK_TONGUE)
+    pub tongue: Option<f64>,
     /// the face's parts an act takes the place of (None: ACT_MUTES)
     pub mutes: Option<Vec<String>>,
     /// an act's name in Korean, for the studio
@@ -388,6 +390,8 @@ pub struct Rules {
     #[serde(rename = "WHOLE_FACE_MOTIONS")] pub whole_face_motions: Vec<String>,
     #[serde(rename = "WHOLE_FACE_BONES")] pub whole_face_bones: Vec<String>,
     #[serde(rename = "WHOLE_FACE_SKIP")] pub whole_face_skip: Vec<String>,
+    /// {a big motion: how strong a sentence must be for it to be played whole}
+    #[serde(rename = "WHOLE_FROM")] pub whole_from: Ordered<f64>,
     #[serde(rename = "WINK_OPEN")] pub wink_open: f64,
     #[serde(rename = "WINK_SHUT")] pub wink_shut: f64,
     #[serde(rename = "WORD_STRESS")] pub word_stress: f64,
@@ -405,6 +409,11 @@ pub struct Rules {
     #[serde(rename = "NOD")] pub nod: Vec<[f64; 2]>,
     #[serde(rename = "SHAKE")] pub shake: Vec<[f64; 2]>,
     #[serde(rename = "TAKE")] pub take: Vec<[f64; 2]>,
+    /// "웩": the mouth open and the tongue out and back in as a face with a recipe's "tongue" comes on, the words
+    /// YUCK_HOLD s later (s from the sentence's start)
+    #[serde(rename = "YUCK_MOUTH")] pub yuck_mouth: Vec<[f64; 2]>,
+    #[serde(rename = "YUCK_TONGUE")] pub yuck_tongue: Vec<[f64; 2]>,
+    #[serde(rename = "YUCK_HOLD")] pub yuck_hold: f64,
     /// the large moves' curves from a sentence's close (VARY_MOVES): head_pitch, head_tilt, head_pitch
     #[serde(rename = "VARY_BIG_NOD")] pub vary_big_nod: Vec<[f64; 2]>,
     #[serde(rename = "VARY_TILT_HOLD")] pub vary_tilt_hold: Vec<[f64; 2]>,
@@ -442,6 +451,10 @@ pub struct Rules {
     #[serde(rename = "EMPHASIS")] pub emphasis: Vec<String>,
     #[serde(rename = "EMPHASIS_ON")] pub emphasis_on: Vec<String>,
     #[serde(rename = "GESTURE_SMALL")] pub gesture_small: Vec<String>,
+    /// {a gesture: the faces no rule makes it with}, rated awkward (as chat_classify leaves out the model's)
+    #[serde(rename = "GESTURE_SKIP_FACES")] pub gesture_skip_faces: Ordered<Vec<String>>,
+    /// the gestures no rule makes (a tag still asks for one)
+    #[serde(rename = "GESTURE_LEFT_OUT")] pub gesture_left_out: Vec<String>,
     #[serde(rename = "HEAD_TAGS")] pub head_tags: Vec<String>,
     #[serde(rename = "INTENSIFIERS")] pub intensifiers: Vec<String>,
     #[serde(rename = "LAUGHTER")] pub laughter: Vec<String>,
@@ -467,6 +480,15 @@ pub struct Rules {
     #[serde(rename = "CUE_TAGS")] pub cue_tags: Ordered<String>,
     #[serde(rename = "EMOJI")] pub emoji: Ordered<EmojiFeeling>,
     #[serde(rename = "EMOJI_LEVELS")] pub emoji_levels: NumMap<f64>,
+    /// an interjection's face, act and level (1-3, EMOJI_LEVELS), under the spelling it is looked up by
+    /// (feeling::interjection_keys)
+    #[serde(rename = "INTERJECTIONS")] pub interjections: Ordered<EmojiFeeling>,
+    /// the marks around an interjection, not its own
+    #[serde(rename = "INTERJECTION_MARKS")] pub interjection_marks: String,
+    /// a Japanese end drawn out (えーっ is えっ)
+    #[serde(rename = "INTERJECTION_TAILS")] pub interjection_tails: String,
+    /// {a vowel: the vowels of the ㅇ syllables after it that only draw it out}
+    #[serde(rename = "INTERJECTION_DRAWN")] pub interjection_drawn: Ordered<String>,
     #[serde(rename = "GESTURE_AGREE")] pub gesture_agree: Ordered<Vec<String>>,
     #[serde(rename = "GESTURE_FACES")] pub gesture_faces: Ordered<Named>,
     #[serde(rename = "GESTURE_FEELINGS")] pub gesture_feelings: Ordered<Named>,
@@ -515,6 +537,10 @@ pub struct Rules {
     /// a face the model is less sure of than this: worn mildly (or the emoji's)
     #[serde(rename = "FACE_MIN_P")] pub face_min_p: f64,
     #[serde(rename = "FACE_MIN_P_FOR")] pub face_min_p_for: BTreeMap<String, f64>,
+    /// a sentence the model is less sure of than this after the talk before is asked again alone (judge::alone_request)
+    #[serde(rename = "TALK_UNSURE")] pub talk_unsure: f64,
+    /// ...and read as alone where the model is at least this sure of it (judge::read_with_alone)
+    #[serde(rename = "ALONE_SURE")] pub alone_sure: f64,
     /// the emotions the model's hidden feeling can be
     #[serde(rename = "FEELS")] pub feels: Vec<String>,
     // ---- directions and waiting (a line {"direct"} or {"wait"}: acting.clean_direction, direction_span, idle_picks)
@@ -655,7 +681,7 @@ impl Rules {
             low_high(name, r)?;
         }
         for (name, keys) in [("BOW", &self.bow), ("EMPHASIS_PEAK", &self.emphasis_peak), ("GLANCE", &self.glance),
-                             ("MICRO", &self.micro), ("NOD", &self.nod), ("SHAKE", &self.shake), ("TAKE", &self.take),
+                             ("MICRO", &self.micro), ("NOD", &self.nod), ("SHAKE", &self.shake), ("TAKE", &self.take), ("YUCK_MOUTH", &self.yuck_mouth), ("YUCK_TONGUE", &self.yuck_tongue),
                              ("VARY_BIG_NOD", &self.vary_big_nod), ("VARY_TILT_HOLD", &self.vary_tilt_hold),
                              ("VARY_CHIN_UP", &self.vary_chin_up)] {
             curve(name, keys)?;
@@ -733,6 +759,20 @@ impl Rules {
         if self.emoji_levels.get(3).is_none() {
             return Err("rules.EMOJI_LEVELS has no level 3 (an emoji written three times)".into());
         }
+        for (name, e) in self.interjections.iter() {
+            if self.recipes.faces.get(&e.face).is_none() {
+                return Err(format!("rules.INTERJECTIONS gives {name} the face {}, which RECIPES lacks", e.face));
+            }
+            if e.act != "none" && self.recipes.acts.get(&e.act).is_none() {
+                return Err(format!("rules.INTERJECTIONS gives {name} the act {}, which RECIPES lacks", e.act));
+            }
+            if self.emoji_levels.get(e.level).is_none() {
+                return Err(format!("rules.INTERJECTIONS gives {name} the level {}, which EMOJI_LEVELS lacks", e.level));
+            }
+            if !self.join.iter().any(|j| j.face == e.face && j.act == "none") {
+                return Err(format!("rules.INTERJECTIONS gives {name} the face {}, which JOIN has no emotion for", e.face));
+            }
+        }
         // a Hangul syllable is split by counting: 19 initials x 21 vowels x 28 finals (acting.jamo)
         for (name, n, want) in [("CHOSEONG", self.choseong.chars().count(), 19), ("VOWELS", self.vowels.chars().count(), 21),
                                 ("JONGSEONG", self.jongseong.len(), 28)] {
@@ -797,6 +837,12 @@ impl Rules {
         }
         for g in &self.gesture_small {
             gesture("GESTURE_SMALL", g)?;
+        }
+        for (g, _) in self.gesture_skip_faces.iter() {
+            gesture("GESTURE_SKIP_FACES", g)?;
+        }
+        for g in &self.gesture_left_out {
+            gesture("GESTURE_LEFT_OUT", g)?;
         }
         for (m, clip) in self.mark_clips.iter() {
             mark("MARK_CLIPS", m)?;

@@ -243,6 +243,18 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         let came_on = stage.onset(&sentences[k].emotion, sentences[k].intensity, t - rules.lead)?;
         let under = unders.get(k).ok_or_else(|| input("a sentence with no mood under it"))?.as_ref().map(|(mix, level)| (mix, *level));
         let mood = stage.mood_from(&sentences[k].emotion, sentences[k].intensity, t - rules.lead, under)?;
+        if parts.tongue.is_some_and(|need| need != 0.0 && came_on && sentences[k].intensity >= need) && !quiet && !bitter && !sentences[k].hold {
+            // the tongue out and back in as the feeling comes on, then the words ("웩": YUCK_*)
+            stage.accent.pulse("mouth_open", t, &curve(&rules.yuck_mouth));
+            stage.accent.pulse("tongue_out", t, &curve(&rules.yuck_tongue));
+            let tongue_in = rules.yuck_tongue.last().map_or(0.0, |key| key[0]);
+            for ch in &rules.mouth_channels {
+                // (the words' mouth at rest meanwhile: their first eased in under the tongue)
+                stage.mouth.add(ch, t, 0.0);
+                stage.mouth.add(ch, t + tongue_in, 0.0);
+            }
+            t += rules.yuck_hold;
+        }
         let (mut sylls, stop) = syllable_mouths(rules, &sentences[k].text, t, stage.syllable / mood.speed * if quiet { rules.quiet_slow } else { 1.0 })?;
         // (a plan cannot last this long, or hold this many keys: refused here, before what is laid over the sentence)
         check_time("a sentence ends", stop)?;
@@ -268,11 +280,12 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             chars.push(said_at(found + s.end.len(), s.stop)?);
         }
         let point = point_of(rules, &s.text, &top);
-        // the emotion motion whole: a short line that says just this, strongly, the model sure of it (or the rules by
-        // its word): WHOLE_*
+        // the emotion motion whole: a short line that says just this, strongly (a big motion: as strong as WHOLE_FROM
+        // says), the model sure of it (or the rules by its word): WHOLE_*
         let motion = parts.motion.as_deref().filter(|motion| !motion.is_empty());
+        let from = motion.and_then(|m| rules.whole_from.get(m)).copied().unwrap_or(0.0);
         let whole = motion.is_some() && (ruled || modeled) && spoken <= rules.whole_max
-            && s.intensity >= rules.accent_from
+            && s.intensity >= py_max(rules.accent_from, from)
             && s.sure.map_or(point.is_some(), |sure| sure >= rules.whole_min_p)
             && !quiet && !bitter && !s.hold;
         let mark = parts.mark.as_deref().filter(|mark| !mark.is_empty());
@@ -422,9 +435,13 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
             size = rules.joy_hop;
         }
         if !merong {
-            // (a rule's gesture: not the same again for a while)
+            // (a rule's gesture: not the same again for a while, nor one rated awkward with the face)
             let made = stage.gestures.iter().map(|done| (done.start, done.name.as_str())).chain(stage.past_gestures.iter().map(|(at, name)| (*at, name.as_str())));
-            let rested = worded.iter().copied().chain(felt).find(|g| !made.clone().any(|(at, name)| name == *g && t - at < rules.gesture_rest));
+            let awkward = |g: &str| {
+                rules.gesture_left_out.iter().any(|x| x == g)
+                    || rules.gesture_skip_faces.get(g).is_some_and(|faces| faces.iter().any(|f| *f == face))
+            };
+            let rested = worded.iter().copied().chain(felt).find(|g| !made.clone().any(|(at, name)| name == *g && t - at < rules.gesture_rest) && !awkward(g));
             if let Some(g) = asked.first().copied().or(rested) {
                 let small = felt == Some(g) && asked.is_empty() && worded.is_empty();
                 let had = stage.gestures.len();

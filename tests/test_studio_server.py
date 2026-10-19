@@ -168,6 +168,23 @@ def test_a_new_server_replaces_the_one_already_on_its_port():
                 proc.wait()
 
 
+def test_the_server_holds_the_many_requests_a_page_opens_with():
+    """The viewer opens with dozens of requests at once (the thumbnails, an avatar's parts): they wait in the server's
+    queue till it takes them. With the queue as small as Python's own (5) the ones over it were reset, and the parts
+    they were for went missing (tests/test_viewer.py)."""
+    server = studio_server.bind(free_port())  # (not serving: every connection stays in the queue)
+    conns = []
+    try:
+        for _ in range(64):
+            conns.append(socket.create_connection(server.server_address, timeout=2))
+    except OSError as e:
+        raise AssertionError(f"the connection after {len(conns)} was refused: {e}") from e
+    finally:
+        for c in conns:
+            c.close()
+        server.server_close()
+
+
 def test_a_port_held_by_another_program_is_left_alone():
     port = free_port()
     with socket.socket() as holder:  # this test process holds it: not a studio server, never stopped

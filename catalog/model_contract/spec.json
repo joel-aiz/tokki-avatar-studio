@@ -1,9 +1,35 @@
 {
  "format": "v4 줄 형식 + ',hold' (v5 모델)",
+ "format_v6": "v4 줄 + 세기 뒤 ',<몸짓>' (gemma-c2)",
  "source": "avatar-studio 157734f",
  "prompts": {
   "v4": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다.",
-  "v2": "채팅 메시지의 문장마다 아바타의 감정과 몸짓을, 메시지의 리액션과 유해 표현을 분류한다."
+  "v2": "채팅 메시지의 문장마다 아바타의 감정과 몸짓을, 메시지의 리액션과 유해 표현을 분류한다.",
+  "v6": "채팅 메시지의 문장마다 아바타의 표정과 말의 의도, 몸짓을 한 줄씩, 숨긴 감정과 유해 표현을 분류한다."
+ },
+ "cue_min_p": null,
+ "cue_allow": [
+  "wave",
+  "nod",
+  "tilt",
+  "look_down",
+  "look_away",
+  "chin",
+  "fist",
+  "cower",
+  "arms_up",
+  "cheer",
+  "stagger",
+  "chest"
+ ],
+ "cue_skip_faces": {
+  "chest": [
+   "love",
+   "firm"
+  ],
+  "fist": [
+   "angry"
+  ]
  },
  "feels": [
   "neutral",
@@ -35,7 +61,9 @@
   "thanks",
   "sorry",
   "firm",
-  "resigned"
+  "resigned",
+  "pain",
+  "disgust"
  ],
  "cues": [
   "none",
@@ -87,7 +115,9 @@
   "bored",
   "dizzy",
   "firm",
-  "resigned"
+  "resigned",
+  "pain",
+  "disgust"
  ],
  "acts": [
   "none",
@@ -224,6 +254,14 @@
   ],
   "resigned": [
    "resigned",
+   "none"
+  ],
+  "pain": [
+   "pain",
+   "none"
+  ],
+  "disgust": [
+   "disgust",
    "none"
   ]
  },

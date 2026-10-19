@@ -209,11 +209,19 @@ fn the_recorded_answers_of_the_model_are_read_as_python_reads_them() {
     let shared = common::shared();
     let cases = judge_file("recorded_lines.json");
     let cases = cases.as_array().unwrap();
-    let (mut beats, mut unsure, mut hidden, mut blocked) = (0, 0, 0, 0);
+    let (mut beats, mut unsure, mut hidden, mut blocked, mut interjections) = (0, 0, 0, 0, 0);
     for case in cases {
         let (id, text, answer) = (case["id"].as_str().unwrap(), case["text"].as_str().unwrap(), case["answer"].as_str().unwrap());
-        // the request: the engine's, Python's and the recorded one agree in every field
-        let got = judge::request(&shared.rules, text, &context_of(case)).unwrap_or_else(|e| panic!("{id}: {e}")).unwrap_or_else(|| panic!("{id}: no request"));
+        // the request: the engine's, Python's and the recorded one agree in every field (none for interjections alone,
+        // acted as listed: the record asked before they were)
+        let got = judge::request(&shared.rules, text, &context_of(case)).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let Some(got) = got else {
+            assert!(case["request"].is_null() && case["recorded"].is_object(), "{id}: no request, and Python makes one");
+            interjections += 1;
+            let judged = judge::read(&shared.rules, text, answer, tokens_of(case).as_deref()).unwrap_or_else(|e| panic!("{id}: {e}"));
+            same_judged(&judged, case, id);
+            continue;
+        };
         for (whose, want) in [("Python", &case["request"]), ("the record", &case["recorded"])] {
             assert_eq!(got.system, want["system"].as_str().unwrap(), "{id}: system ({whose})");
             assert_eq!(got.user, want["user"].as_str().unwrap(), "{id}: user ({whose})");
@@ -234,8 +242,38 @@ fn the_recorded_answers_of_the_model_are_read_as_python_reads_them() {
             }
         }
     }
-    assert!(cases.len() == 60 && blocked == 3 && unsure > 0 && hidden > 0, "{} cases, {blocked} held back, {unsure} unsure beats, {hidden} hidden", cases.len());
+    assert!(cases.len() == 60 && blocked == 3 && unsure > 0 && hidden > 0 && interjections == 2,
+            "{} cases, {blocked} held back, {unsure} unsure beats, {hidden} hidden, {interjections} interjections alone", cases.len());
     println!("judge/recorded_lines.json: {} recorded answers compared ({beats} beats, {unsure} with sureness below 0.5, {hidden} with a hidden feeling, {blocked} held back)", cases.len());
+}
+
+/// A message read after the talk and, where the model was unsure of a sentence, alone (chat_classify.by_itself): the
+/// engine asks alone where Python does, with the request it makes of the message alone, and reads the two answers as
+/// Python reads them (judge/alone.json: the sentence carried off read alone, a near face, a sure reading, no talk, a
+/// message held back, an answer alone that cannot be read or has no tokens, a hidden feeling, an emoji, an act).
+#[test]
+fn a_sentence_the_talk_carried_off_is_read_as_it_is_alone() {
+    let shared = common::shared();
+    let rules = &shared.rules;
+    let cases = judge_file("alone.json");
+    let cases = cases.as_array().unwrap();
+    let mut switched = 0;
+    for case in cases {
+        let (name, text, answer, alone) =
+            (case["name"].as_str().unwrap(), case["text"].as_str().unwrap(), case["answer"].as_str().unwrap(), case["aloneAnswer"].as_str().unwrap());
+        let tokens = tokens_of(case);
+        let alone_tokens: Option<Vec<Token>> = case["aloneTokens"].as_array()
+            .map(|tokens| tokens.iter().map(|t| Token { piece: t[0].as_str().unwrap().to_string(), logprob: t[1].as_f64().unwrap() }).collect());
+        let asked = judge::alone_request(rules, text, &context_of(case), answer, tokens.as_deref()).unwrap();
+        assert_eq!(asked.is_some(), case["asksAlone"].as_bool().unwrap(), "{name}: asks alone");
+        if let Some(asked) = &asked {
+            assert_eq!(Some(asked.clone()), judge::request(rules, text, &[]).unwrap(), "{name}: the request alone");
+        }
+        let judged = judge::read_with_alone(rules, text, answer, tokens.as_deref(), asked.as_ref().map(|_| (alone, alone_tokens.as_deref()))).unwrap();
+        same_judged(&judged, case, name);
+        switched += case["label"]["beats"].as_array().is_some_and(|beats| beats.iter().any(|b| b["alone"] == true)) as usize;
+    }
+    assert!(cases.len() == 12 && switched == 5, "{} cases, {switched} read alone", cases.len());
 }
 
 #[test]

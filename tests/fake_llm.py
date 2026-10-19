@@ -1,5 +1,5 @@
 """A stand-in llama-server for the on-device models: the writer (dialogue_writer: a "monologue" schema) gets WRITTEN,
-the acting model (chat_classify: v2 an "acting" schema, v3 and v4 a grammar) acting_label() of the sentences it is
+the acting model (chat_classify: v2 an "acting" schema, v3, v4 and v6 a grammar) acting_label() of the sentences it is
 given, with token logprobs. Records the requests."""
 import json
 import math
@@ -53,6 +53,38 @@ def logprobs_of(text):
     return {"content": tokens}
 
 
+V6_CUES = {1: ("joy", "wave"), 2: ("love", "chest")}  # then ("joy", "wink")
+TURNED = "화낼 거야"  # a threat the talk before carries off: read loving after any talk (with probability TURNED_P), angry
+TURNED_P = 0.4        # alone (sure)
+
+
+def v6_answer(content):
+    """v6: a line a sentence of acting_label()'s: the first glad and waving (its cue written with probability UNSURE:
+    no threshold in v6, it is done), the second loving with a hand on the chest (a gesture that face does not take:
+    chat_classify.CUE_SKIP_FACES), the others glad and winking (not a gesture the actor takes: CUE_ALLOW); the hidden
+    feeling as v4 says it. A token per character. A message with TURNED: its first sentence loving after talk, unsure
+    (TURNED_P), angry alone."""
+    import chat_classify
+    label = acting_label(content)
+    if TURNED in content:
+        talk = "앞 대화:" in content
+        beats = [{"face": "love" if talk else "angry", "act": "none", "lv": 2, "hold": False, "cue": "none"}]
+        text = chat_classify.v6_text({**label, "beats": beats})
+        tokens = [{"token": ch, "logprob": 0.0} for ch in text]
+        if talk:
+            tokens[0]["logprob"] = math.log(TURNED_P)
+        return text, {"content": tokens}
+    beats = [{"face": V6_CUES.get(b["n"], ("joy", "wink"))[0], "act": "none", "lv": 2, "hold": False,
+              "cue": V6_CUES.get(b["n"], ("joy", "wink"))[1]} for b in label["beats"]]
+    text = chat_classify.v6_text({**label, "beats": beats})
+    tokens = [{"token": ch, "logprob": 0.0} for ch in text]
+    at = text.find(",wave")
+    if at >= 0:
+        for i in range(at, at + len(",wave")):
+            tokens[i]["logprob"] = math.log(UNSURE) / len(",wave")
+    return text, {"content": tokens}
+
+
 def start():
     """(url, requests seen, stop)"""
     seen = []
@@ -67,7 +99,11 @@ def start():
             choice = {"message": {"content": content}}
             if name == "acting":
                 choice["logprobs"] = logprobs_of(content)
-            if "act ::=" in body.get("grammar", ""):  # v4: a face and an act a line, the second line's unsure
+            grammar = body.get("grammar", "")
+            if "act ::=" in grammar and "cue ::=" in grammar:  # v6: v4 lines with the model's gestures (v3 has cues alone)
+                content, logprobs = v6_answer(body["messages"][-1]["content"])
+                choice = {"message": {"content": content}, "logprobs": logprobs}
+            elif "act ::=" in body.get("grammar", ""):  # v4: a face and an act a line, the second line's unsure
                 import chat_classify
                 content = chat_classify.v4_text(acting_label(body["messages"][-1]["content"]))
                 tokens = [{"token": ch, "logprob": 0.0} for ch in content]

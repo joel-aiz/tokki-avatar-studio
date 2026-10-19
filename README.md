@@ -36,12 +36,17 @@ MODEL_PATH=~/Workspace/tokki-models
 
 ### 3. 연기 모델 받기
 
-연기 모델(`models/qwen-acting-v5-Q4_K_M.gguf`, 1.3 GB)은 Git LFS로 들어 있다.
+스튜디오의 연기 모델은 v6 3차의 단어 목록을 줄인 파일(`gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`, 1.98 GB: 문장마다 몸짓도
+고르고, 아픔·역겨움 표정을 낸다)이다. 단어 26만 개 중 한·영·일 대화에 쓰는 66,429개만 남겼고, 연기 판정은 줄이기 전 파일
+(`gemma4-e2b-acting-c3-Q6_K-p4`, 3.2 GB)과 거의 같다(tokki-models `docs/shared-base-model.md` 12절). 이 저장소에는 없고
+tokki-models 의 `shared/models/`에 있다(없으면 그 저장소에서 `ADAPTER=acting/adapters/gemma-c3 shared/scripts/merged_gguf.sh`
+뒤에 `shared/scripts/trim_vocab.py write --keep shared/results/trim_vocab_keep_v66k.json`). 줄이기 전 파일과
+2차(`gemma4-e2b-acting-c2-Q6_K-p4`)도 같은 방법으로 켤 수 있다.
 
 ```sh
-git lfs install && git lfs pull
-./studio.sh --open --model=qwen-acting-v5-Q4_K_M
+./studio.sh --open --model=gemma4-e2b-acting-c3-Q6_K-p4-v66k
 ```
 
-매번 켜려면 `.env.local`에 `ACTING_MODEL=models/qwen-acting-v5-Q4_K_M.gguf`를 적는다. 모델 변수 전체는
-`docs/face-acting.md`의 "모델 켜기"에 있다.
+매번 켜려면 `.env.local`에 `ACTING_MODEL=gemma4-e2b-acting-c3-Q6_K-p4-v66k`를 적는다. 예전 모델 v5(`models/qwen-acting-v5-Q4_K_M.gguf`,
+1.3 GB, Git LFS: `git lfs install && git lfs pull`)는 `--model=qwen-acting-v5-Q4_K_M`으로 켠다. 엔진·아이폰은 아직 v5다.
+모델 변수 전체는 `docs/face-acting.md`의 "모델 켜기"에 있다.

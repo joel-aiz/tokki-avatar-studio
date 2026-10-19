@@ -97,8 +97,99 @@
     {"speaker": "bot", "text": "[머쓱] 아하하… 그게 말이지."},
     {"speaker": "bot", "text": "[안도] 휴, 다행이다."},
     {"speaker": "bot", "text": "[깨달음] 아하, 그렇구나!"},
+    {"speaker": "bot", "text": "[아픔] 아야! 발목 삐었어."},
+    {"speaker": "bot", "text": "[역겨움 1.0] 우웩, 이게 무슨 냄새야."},
     {"speaker": "bot", "text": "응, 좋아."},
     {"speaker": "bot", "text": "아니, 그건 싫어."}
+   ]},
+  {"id": "cue-wave", "group": "몸짓 확인 (v6 모델)", "title": "손흔들기: 인사와 작별",
+   "lines": [
+    {"speaker": "bot", "text": "안녕! 와 줘서 반가워."},
+    {"speaker": "bot", "text": "오랜만이다, 그동안 잘 지냈어?"},
+    {"speaker": "bot", "text": "벌써 시간이 이렇게 됐네."},
+    {"speaker": "bot", "text": "나 먼저 갈게, 내일 또 보자!"},
+    {"speaker": "bot", "text": "안녕, 잘 가!"}
+   ]},
+  {"id": "cue-head", "group": "몸짓 확인 (v6 모델)", "title": "끄덕·갸웃: 대답과 되묻기",
+   "lines": [
+    {"speaker": "bot", "text": "응, 맞아."},
+    {"speaker": "bot", "text": "나도 그렇게 생각해."},
+    {"speaker": "bot", "text": "그래, 그럼 그렇게 하자."},
+    {"speaker": "bot", "text": "응? 그게 무슨 말이야?"},
+    {"speaker": "bot", "text": "잠깐, 방금 뭐라고 했어?"}
+   ]},
+  {"id": "cue-think", "group": "몸짓 확인 (v6 모델)", "title": "턱괴기: 고민",
+   "lines": [
+    {"speaker": "bot", "text": "음… 이걸 어떻게 하면 좋을까."},
+    {"speaker": "bot", "text": "글쎄, 잘 모르겠네. 조금만 더 생각해 볼게."},
+    {"speaker": "bot", "text": "그러니까 이게 왜 안 되는 거지?"}
+   ]},
+  {"id": "cue-shy", "group": "몸짓 확인 (v6 모델)", "title": "시선 아래·옆: 미안함과 부끄러움",
+   "lines": [
+    {"speaker": "bot", "text": "미안해."},
+    {"speaker": "bot", "text": "내가 잘못했어."},
+    {"speaker": "bot", "text": "아, 그렇게 칭찬하면 좀 부끄러운데."},
+    {"speaker": "bot", "text": "그 얘기는… 나중에 하면 안 될까?"}
+   ]},
+  {"id": "cue-cheer", "group": "몸짓 확인 (v6 모델)", "title": "축하·주먹: 기쁨과 다짐",
+   "lines": [
+    {"speaker": "bot", "text": "생일 축하해! 오늘은 네가 주인공이야."},
+    {"speaker": "bot", "text": "와, 우리가 이겼어! 진짜 믿기지 않아."},
+    {"speaker": "bot", "text": "좋아, 이번엔 꼭 해낼 거야. 두고 봐."}
+   ]},
+  {"id": "cue-scare", "group": "몸짓 확인 (v6 모델)", "title": "팔올림·비틀·움츠림: 놀람과 두려움",
+   "lines": [
+    {"speaker": "bot", "text": "으악! 깜짝이야! 심장 떨어질 뻔했어."},
+    {"speaker": "bot", "text": "뭐라고? 말도 안 돼."},
+    {"speaker": "bot", "text": "어지러워… 세상이 빙글빙글 돌아."},
+    {"speaker": "bot", "text": "무서워. 제발 불 좀 켜 줘."}
+   ]},
+  {"id": "cue-chest", "group": "몸짓 확인 (v6 모델)", "title": "가슴에손: 진심과 다짐",
+   "lines": [
+    {"speaker": "bot", "text": "다음부턴 안 그럴게, 진짜야. 약속해."},
+    {"speaker": "bot", "text": "진심으로 고마워."},
+    {"speaker": "bot", "text": "나 이번에 정말 열심히 했어."},
+    {"speaker": "bot", "text": "믿어 줘, 내가 책임질게."}
+   ]},
+  {"id": "cue-gated", "group": "몸짓 확인 (v6 모델)", "title": "걸러지는 몸짓: 화남의 주먹, 애정의 가슴에손, 깡충",
+   "lines": [
+    {"speaker": "bot", "text": "한 번만 더 그러면 진짜 화낼 거야."},
+    {"speaker": "bot", "text": "걱정 마, 내가 옆에 있을게."},
+    {"speaker": "bot", "text": "약속할게, 이 마음 절대 안 변해."},
+    {"speaker": "bot", "text": "내일 놀이공원 간다! 너무 신나!"}
+   ]},
+  {"id": "cue-hidden", "group": "몸짓 확인 (v6 모델)", "title": "숨긴 감정: 괜찮은 척",
+   "lines": [
+    {"speaker": "bot", "text": "아니야, 난 괜찮아. 진짜로."},
+    {"speaker": "bot", "text": "합격했구나… 잘됐네. 축하해."},
+    {"speaker": "bot", "text": "응, 나는 신경 안 써. 원래 그런 거잖아."},
+    {"speaker": "bot", "text": "하하, 재밌네. 나만 빼고 다 같이 갔구나."}
+   ]},
+  {"id": "cue-repeat", "group": "몸짓 확인 (v6 모델)", "title": "몸짓 연달아: 쉬는 틈 없이",
+   "lines": [
+    {"speaker": "bot", "text": "안녕!"},
+    {"speaker": "bot", "text": "안녕, 잘 지냈어?"},
+    {"speaker": "bot", "text": "응, 맞아."},
+    {"speaker": "bot", "text": "맞아, 맞아."},
+    {"speaker": "bot", "text": "그래, 좋아."},
+    {"speaker": "bot", "text": "그럼 잘 가!"}
+   ]},
+  {"id": "cue-story", "group": "몸짓 확인 (v6 모델)", "title": "감정이 바뀌는 긴 대사",
+   "lines": [
+    {"speaker": "bot", "text": "오늘 진짜 이상한 하루였어."},
+    {"speaker": "bot", "text": "아침에 버스를 놓쳐서 엄청 뛰었거든."},
+    {"speaker": "bot", "text": "근데 회사에 도착하니까 다들 나를 보고 웃는 거야."},
+    {"speaker": "bot", "text": "알고 보니 내 생일 깜짝 파티를 준비한 거였어!"},
+    {"speaker": "bot", "text": "너무 고마워서 울 뻔했어."},
+    {"speaker": "bot", "text": "진짜 다들 사랑해."}
+   ]},
+  {"id": "cue-english", "group": "몸짓 확인 (v6 모델)", "title": "영어 대사",
+   "lines": [
+    {"speaker": "bot", "text": "Hi! It's so good to see you again."},
+    {"speaker": "bot", "text": "Wait, what do you mean?"},
+    {"speaker": "bot", "text": "Yes! We finally did it!"},
+    {"speaker": "bot", "text": "Sorry, it was my fault."},
+    {"speaker": "bot", "text": "See you tomorrow, bye!"}
    ]},
   {"id": "racket-seyun", "group": "드라마·연극 대본", "title": "라켓소년단 · 한세윤",
    "lines": [

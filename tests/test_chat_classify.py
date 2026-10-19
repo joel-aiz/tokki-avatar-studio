@@ -190,3 +190,78 @@ def test_an_unsure_face_with_an_emoji_takes_the_emojis():
     assert line["beats"][0]["emotion"] == "sad" and line["beats"][0]["intensity"] == 0.7
     sure = cc.to_line_v2({"who": "me", "text": "괜찮아 😢"}, {"beats": [{**label["beats"][0], "fp": 0.9}]})
     assert sure["beats"][0]["emotion"] == "joy"
+
+
+def test_v6_is_asked_with_the_gestures_and_the_actor_takes_the_kept_ones(v2):
+    """Asked with PROMPT_V6, the message's v6 grammar and the alternatives' probabilities (lv_mean); each sentence's
+    gesture with how sure the model is ("cue_p") and whether the actor takes it ("cue_kept": no threshold, so the
+    unsure wave is done; the hand on the chest with a loving face and the wink are not)."""
+    url, seen = v2
+    text = "안녕! 나 생일 까먹었어… 괜찮아 ㅋㅋ"
+    got = cc.classify_message(text, url=url, fmt="v6")
+    ask = seen[0]
+    assert ask["messages"][0]["content"] == cc.PROMPT_V6 and ask["grammar"] == cc.v6_grammar(3)
+    assert ask["top_logprobs"] == 20 and ask["max_tokens"] == 12 + 11 * 3 and "lora" not in ask
+    assert got["format"] == "v6" and "v6" in cc.V2_FORMATS
+    assert [(b["face"], b["cue"]) for b in got["beats"]] == [("joy", "wave"), ("love", "chest"), ("joy", "wink")]
+    assert got["beats"][0]["cue_p"] == pytest.approx(0.3, abs=0.01) and [b["fp"] for b in got["beats"]] == [1.0] * 3
+    assert [b["cue_kept"] for b in got["beats"]] == ["wave", "none", "none"]
+    line = cc.to_line("other", text, got)
+    assert [b["cue"] for b in line["beats"]] == ["wave", "none", "none"] and line["hidden"]["emotion"] == "sad"
+    beat = cc.classify_sentence([("안녕!", {"face": "joy", "act": "none", "lv": 2, "cue": "wave"})], "근데 좀 슬퍼.",
+                                url=url, fmt="v6")
+    assert seen[-1]["messages"][-1]["content"] == "앞: 1: 안녕! → joy,2,wave\n이번: 2: 근데 좀 슬퍼."
+    assert seen[-1]["grammar"] == cc.v6_grammar(1) and beat["n"] == 2 and beat["cue"] == "chest"
+
+
+def test_a_sentence_the_talk_carries_off_is_read_as_it_is_alone(v2):
+    """After a loving talk the model read a threat as loving, unsure of it; alone it is angry and sure: the reading
+    alone stands (ALONE_SURE, TALK_UNSURE), and the model is asked again only for a message it was unsure of."""
+    url, seen = v2
+    text, talk = "한 번만 더 그러면 진짜 화낼 거야.", [(False, "오늘 진짜 고마웠어.")]
+    got = cc.classify_message(text, url=url, fmt="v6", context=talk)
+    assert (got["beats"][0]["face"], got["beats"][0]["alone"]) == ("angry", True) and len(seen) == 2
+    assert seen[0]["messages"][-1]["content"].startswith("앞 대화:") and not seen[1]["messages"][-1]["content"].startswith("앞 대화:")
+    assert cc.to_line("me", text, got)["beats"][0]["emotion"] == "angry"
+    sure = cc.classify_message("안녕! 반가워.", url=url, fmt="v6", context=talk)  # (sure after the talk: asked once)
+    assert len(seen) == 3 and not any(b.get("alone") for b in sure["beats"])
+    assert cc.classify_message(text, url=url, fmt="v6")["beats"][0]["face"] == "angry" and len(seen) == 3  # (kept)
+
+
+def test_the_reading_after_the_talk_stands_unless_the_one_alone_is_sure_and_far():
+    talk = {"beats": [{"n": 1, "face": "love", "act": "none", "lv": 2, "fp": 0.4},
+                      {"n": 2, "face": "worry", "act": "none", "lv": 2, "fp": 0.3},
+                      {"n": 3, "face": "joy", "act": "none", "lv": 2, "fp": 0.9}], "hidden": {"feel": "none", "n": 0}}
+    alone = {"beats": [{"n": 1, "face": "angry", "act": "none", "lv": 2, "fp": 0.85},   # not sure enough
+                       {"n": 2, "face": "fear", "act": "none", "lv": 2, "fp": 0.99},    # near: fear and worry
+                       {"n": 3, "face": "angry", "act": "none", "lv": 2, "fp": 0.99}]}  # the talk's was sure
+    assert cc.by_itself(talk, alone) == talk
+    alone["beats"][0]["fp"] = cc.ALONE_SURE
+    got = cc.by_itself(talk, alone)
+    assert [b["face"] for b in got["beats"]] == ["angry", "worry", "joy"] and got["beats"][0]["alone"]
+    assert cc.near_faces("worry", "fear") and cc.near_faces("joy", "calm") and not cc.near_faces("love", "angry")
+
+
+def test_a_v6_gesture_with_no_probability_a_held_feeling_or_an_unsure_face():
+    """No threshold: a gesture with no probability (a server without logprobs) is done. A held feeling keeps its
+    gesture (the look down is how it is held). A face the model is unsure of, with an emoji, takes the emoji's face and
+    no gesture, as v4."""
+    nod = {"n": 1, "feel": "neutral", "lv": 1, "cue": "nod", "face": "calm", "act": "none", "hold": False}
+    assert cc.to_line_v2({"who": "me", "text": "응."}, {"beats": [nod]})["beats"][0]["cue"] == "nod"
+    held, = cc.v6_parse("sad,1,look_down,hold", 1)["beats"]
+    assert (held["cue"], held["hold"]) == ("look_down", True)
+    beat = cc.to_line_v2({"who": "me", "text": "됐어."}, {"beats": [held]})["beats"][0]
+    assert (beat["cue"], beat["hold"]) == ("look_down", True)
+    unsure = {**nod, "feel": "joy", "face": "joy", "cue": "wave", "fp": 0.3, "cue_p": 0.9}
+    beat = cc.to_line_v2({"who": "me", "text": "괜찮아 😢"}, {"beats": [unsure]})["beats"][0]
+    assert beat["emotion"] == "sad" and beat["cue"] == "none"
+
+
+def test_a_v6_face_the_model_is_unsure_of_is_worn_mildly_and_its_gesture_still_done():
+    """Unlike v4's recipes (no gesture at PLAIN_LEVEL), the model's own gesture stays with an unsure face: people
+    rated the gestures apart from the faces, and of the kept ones on a face under FACE_MIN_P none read wrong (gemma-c2:
+    8, 5 fitting, 3 fine; tokki-models shared/results/cue_rating_gemma-c2e2.json)."""
+    unsure = {"n": 1, "feel": "thanks", "lv": 2, "cue": "chest", "face": "worry", "act": "thank", "hold": False,
+              "fp": 0.319, "cue_p": 0.8}
+    beat = cc.to_line_v2({"who": "me", "text": "thank you, i owe you one"}, {"beats": [unsure]})["beats"][0]
+    assert beat["intensity"] == cc.PLAIN_LEVEL and beat["cue"] == "chest"

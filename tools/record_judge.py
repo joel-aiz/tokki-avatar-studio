@@ -182,6 +182,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", default=str(OUT))
     ap.add_argument("--model", default=str(MODEL))
+    ap.add_argument("--again", action="store_true",
+                    help="ask the cases of the record at --out again, their requests as the studio makes them now (the "
+                         "grammar changed: a face added), instead of picking the sixty anew")
     args = ap.parse_args()
     model = Path(args.model)
     if not model.is_file():
@@ -189,7 +192,11 @@ def main():
     if model.stat().st_size < 1_000_000:
         fail(f"{model.name} is a Git LFS pointer: run 'git lfs pull'")
     llama = find_llama()
-    cases = pick_cases()
+    if args.again:
+        old = json.loads(Path(args.out).read_text(encoding="utf-8"))["cases"]
+        cases = [case_of(c["id"], c["source"], c["text"], c["context"]) for c in old]
+    else:
+        cases = pick_cases()
     cases = [c for c in cases if c]
     port = free_port()
     argv = [llama, "-m", str(model), *SERVER_ARGS, "--port", str(port)]

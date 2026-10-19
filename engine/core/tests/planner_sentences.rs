@@ -43,7 +43,7 @@ impl Worst {
         assert_eq!(got.len(), want.len(), "{label}: the number of sentences");
         for (k, (g, w)) in got.iter().zip(want).enumerate() {
             let tag = format!("{label} sentence {k}");
-            assert_eq!(w.as_object().unwrap().len(), 12, "{tag}: Python's fields");
+            assert_eq!(w.as_object().unwrap().len(), 13, "{tag}: Python's fields");
             assert_eq!(g.text.iter().collect::<String>(), w["text"].as_str().unwrap(), "{tag} text");
             assert_eq!(g.end.iter().collect::<String>(), w["end"].as_str().unwrap(), "{tag} end");
             self.mix(&g.emotion, &w["emotion"], &format!("{tag} emotion"));
@@ -56,6 +56,7 @@ impl Worst {
             self.optional(g.sure, &w["sure"], &format!("{tag} sure"));
             assert_eq!(g.hold, w["hold"].as_bool().unwrap(), "{tag} hold");
             self.optional(g.cap, &w["cap"], &format!("{tag} cap"));
+            assert_eq!(g.interjection, w["interjection"].as_bool().unwrap(), "{tag} interjection");
         }
     }
 

@@ -5,7 +5,8 @@ at ACTING_URL) reads the message's sentences numbered as the actor splits them (
 the actor's own words, sentence by sentence. Format v2 (JSON):
   {"beats": [{"n", "feel": an acting expression, "lv": 1-3, "cue": a gesture or direction (acting.CUE_TAGS)}],
    "hidden": {"feel", "n"}, "reaction": the emoji, "rlv": 0-3, "category", "severity"}
-v3 says the same in lines, v4 (the default, ACTING_FORMAT) a face and an act a sentence. No mapping table between:
+v3 says the same in lines, v4 (the default, ACTING_FORMAT) a face and an act a sentence, v6 the v4 line with the
+model's own gesture (kept_cue: the ones the actor takes). No mapping table between:
 the feelings are the actor's, the cues its tags; its lines gesture as they cue alone. The model says what and how
 strongly; the actor keeps the timing, the eyes, the mouth and the rhythm.
 Without a server (ACTING_URL unset or down) the actor's own rules classify the words (acting.classify).
@@ -118,7 +119,7 @@ def valid_v2(got, count):
 # in this order: "h <feel> <n>" (hidden), "r <reaction> <rlv>", "c <category> <severity>". A grammar made for the
 # message holds the model to its sentence count (v3_grammar)
 PROMPT_V3 = "채팅 메시지의 문장마다 아바타의 감정과 몸짓을 한 줄씩, 메시지의 리액션과 유해 표현을 분류한다."
-V2_FORMATS = ("v2", "v3", "v4")  # the formats answering in the actor's words, sentence by sentence
+V2_FORMATS = ("v2", "v3", "v4", "v6")  # the formats answering in the actor's words, sentence by sentence
 
 
 def v3_text(answer):
@@ -210,15 +211,21 @@ def ask_v3(url, prompt, content, count, first=1):
 FACES, ACTS, SPLIT, JOIN, ACT_FEEL = acting.FACES, acting.ACTS, acting.SPLIT, acting.JOIN, acting.ACT_FEEL  # (catalog/recipes.json)
 
 
-def v4_text(answer):
-    """The v4 lines of a v2 answer (training/build_data.py)."""
-    lines = [beat_label(b) for b in answer["beats"]]
+def tail_lines(answer):
+    """The lines after the beats, only those that say something: the hidden face "h,<face>,<n>", the filter
+    "c,<category>,<severity>"."""
+    lines = []
     hidden = answer.get("hidden") or {}
     if hidden.get("feel", "none") != "none":
         lines.append(f"h,{SPLIT.get(hidden['feel'], (hidden['feel'],))[0]},{hidden['n']}")
     if answer.get("category", "none") != "none":
         lines.append(f"c,{answer['category']},{answer.get('severity', 0)}")
-    return "\n".join(lines)
+    return lines
+
+
+def v4_text(answer):
+    """The v4 lines of a v2 answer (training/build_data.py)."""
+    return "\n".join([beat_label(b) for b in answer["beats"]] + tail_lines(answer))
 
 
 PROMPT_V4 = "채팅 메시지의 문장마다 아바타의 표정과 말의 의도를 한 줄씩, 숨긴 감정과 유해 표현을 분류한다."
@@ -253,9 +260,10 @@ def beat_label(b):
     return v4_label(b.get("face") or b["feel"], b["lv"], b.get("act"), bool(b.get("hold")))
 
 
-def v4_parse(text, count, first=1):
-    """The v2 answer of v4 lines for `count` sentences numbered from `first`, or None. Each beat: "face", "act", the
-    feel that is both ("feel"; a pair with no name of its own: the act's, for the scores), no cue."""
+def parse_lines(text, count, first=1, cues=False):
+    """The v2 answer of v4 lines, or with cues v6 lines (a gesture may follow the level), for `count` sentences
+    numbered from `first`, or None. Each beat: "face", "act", the feel that is both ("feel"; a pair with no name of its
+    own: the act's, for the scores), its "cue" ("none" in v4)."""
     out = {"beats": [], "hidden": {"feel": "none", "n": 0}, "reaction": "none", "rlv": 0, "category": "none",
            "severity": 0}
     for line in text.strip().splitlines():
@@ -267,25 +275,37 @@ def v4_parse(text, count, first=1):
         elif len(parts) >= 2 and parts[0] in FACES and len(out["beats"]) < count:
             hold = parts[-1] == HOLD
             parts = parts[:-1] if hold else parts
+            cue = parts.pop() if cues and len(parts) >= 3 and parts[-1] in CUES[1:] else "none"
             if len(parts) not in (2, 3) or not parts[-1].isdigit() or int(parts[-1]) not in V2_LEVELS or \
                     (len(parts) == 3 and parts[1] not in ACTS[1:]):
                 continue
             face, act = parts[0], parts[1] if len(parts) == 3 else "none"
             out["beats"].append({"n": first + len(out["beats"]), "feel": JOIN.get((face, act)) or ACT_FEEL.get(act) or JOIN[face, "none"],
-                                 "lv": int(parts[-1]), "cue": "none", "face": face, "act": act, "hold": hold})
+                                 "lv": int(parts[-1]), "cue": cue, "face": face, "act": act, "hold": hold})
     return out if out["beats"] else None
 
 
-def v4_grammar(count):
-    """The GBNF grammar of a v4 answer for `count` sentences: exactly that many lines, the labels from the lists."""
+def v4_parse(text, count, first=1):
+    """The v2 answer of v4 lines (parse_lines): no cue."""
+    return parse_lines(text, count, first)
+
+
+def answer_grammar(count, cues=False):
+    """The GBNF grammar of a v4 answer for `count` sentences, or with cues a v6 one (a gesture may follow the level):
+    exactly that many lines, the labels from the lists."""
     alt = lambda words: " | ".join(f'"{w}"' for w in words)  # noqa: E731
     return "\n".join([
         "root ::= " + ' "\\n" '.join(["beat"] * count) + " tail",
-        f'beat ::= face act? "," [1-3] (",{HOLD}")?',
+        f'beat ::= face act? "," [1-3]{" cue?" if cues else ""} (",{HOLD}")?',
         f'act ::= "," ({alt(ACTS[1:])})',
+        *([f'cue ::= "," ({alt(CUES[1:])})'] if cues else []),
         f"face ::= {alt(FACES)}",
         f'tail ::= ("\\n" "h," face "," [1-{min(count, MAX_BEATS)}])? '
         f'("\\n" "c," ({alt(CATEGORIES[:-1])}) "," [1-3])?'])
+
+
+def v4_grammar(count):
+    return answer_grammar(count)
 
 
 def v4_probs(tokens):
@@ -321,9 +341,122 @@ def ask_v4(url, content, count, first=1):
     return got
 
 
+# format v6 (tokki-models acting/contract; the model gemma4-e2b-acting-c3-Q6_K-p4): the v4 line with the model's own
+# gesture after the level, "<face>[,<act>],<lv>[,<cue>][,hold]" (a line without one is the v4 line), the cue one of
+# CUES. Whether the actor takes it is kept_cue's: people rated the model's gestures sentence by sentence, and the ones
+# that read wrong are left out by the gesture (CUE_ALLOW: no wink, no hop) or by the face it comes with
+# (CUE_SKIP_FACES: a hand on the chest with a loving or firm face, a fist with an angry one). How sure the model is
+# did not part the wrong ones from the right: no threshold (CUE_MIN_P_V6)
+PROMPT_V6 = "채팅 메시지의 문장마다 아바타의 표정과 말의 의도, 몸짓을 한 줄씩, 숨긴 감정과 유해 표현을 분류한다."
+CUE_ALLOW = ["wave", "nod", "tilt", "look_down", "look_away", "chin", "fist", "cower", "arms_up", "cheer", "stagger",
+             "chest"]
+CUE_SKIP_FACES = {"chest": ["love", "firm"], "fist": ["angry"]}
+CUE_MIN_P_V6 = None  # (spec.json "cue_min_p"; CUE_MIN_P is v2's)
+
+
+def kept_cue(face, cue, cue_p=None):
+    """The gesture the actor takes of a v6 beat: "none" if the cue is not in CUE_ALLOW, is one the face does not take
+    (CUE_SKIP_FACES), or, with a threshold, the model is less sure of it than that or it is not known how sure."""
+    if not cue or cue == "none" or (CUE_ALLOW is not None and cue not in CUE_ALLOW):
+        return "none"
+    if face in CUE_SKIP_FACES.get(cue, ()):
+        return "none"
+    if CUE_MIN_P_V6 is not None and (cue_p is None or cue_p < CUE_MIN_P_V6):
+        return "none"
+    return cue
+
+
+def v6_label(feel, lv, act=None, hold=False, cue="none"):
+    """A beat's label in v6 words: the v4 label, its cue after the level, then ",hold"."""
+    return v4_label(feel, lv, act) + (f",{cue}" if cue and cue != "none" else "") + (f",{HOLD}" if hold else "")
+
+
+def beat_label_v6(b):
+    """v6_label of a labeled beat ({"feel", "lv"} or {"face", "act", "lv", "hold", "cue"})."""
+    return v6_label(b.get("face") or b["feel"], b["lv"], b.get("act"), bool(b.get("hold")), b.get("cue", "none"))
+
+
+def v6_text(answer):
+    """The v6 lines of an answer."""
+    return "\n".join([beat_label_v6(b) for b in answer["beats"]] + tail_lines(answer))
+
+
+def v6_parse(text, count, first=1):
+    """The v2 answer of v6 lines (parse_lines): each beat's "cue" the gesture after its level, else "none"."""
+    return parse_lines(text, count, first, cues=True)
+
+
+def v6_grammar(count):
+    return answer_grammar(count, cues=True)
+
+
+def level_mean(spans, pos, chosen):
+    """The level the model leans to: of the alternatives at the token that wrote the level digit (at pos of the
+    answer), those sharing the chosen token's head and putting 1, 2 or 3 there, the mean of the digits by their
+    probability. The chosen level when there are none."""
+    for s, e, t in spans:
+        if s <= pos < e:
+            i, head, p = pos - s, t["token"][:pos - s], {}
+            for alt in t.get("top_logprobs") or []:
+                a = alt["token"]
+                if len(a) > i and a[:i] == head and a[i] in "123":
+                    p[int(a[i])] = p.get(int(a[i]), 0.0) + math.exp(alt["logprob"])
+            total = sum(p.values())
+            return round(sum(k * v for k, v in p.items()) / total, 3) if total else float(chosen)
+    return float(chosen)
+
+
+def v6_probs(tokens):
+    """Each beat line's {"fp": its face and act (as v4_probs), "face_p": its face alone, "cue_p": ",<cue>" after the
+    level (None without one), "lv_mean": level_mean}, in order. tokens: the answer's logprobs content
+    ([{"token", "logprob", "top_logprobs"}])."""
+    text, spans = "", []
+    for t in tokens or []:
+        spans.append((len(text), len(text) + len(t["token"]), t))
+        text += t["token"]
+    prob = lambda a, b: math.exp(sum(t["logprob"] for s, e, t in spans if s < b and e > a))  # noqa: E731
+    out, at = [], 0
+    for line in text.split("\n"):
+        parts = line.split(",")
+        if parts[0] in FACES and len(parts) >= 2:
+            level = next((i for i, x in enumerate(parts) if x.isdigit()), len(parts) - 1)
+            label_end = at + len(",".join(parts[:level]))
+            cue = parts[level + 1] if level + 1 < len(parts) and parts[level + 1] in CUES[1:] else None
+            cue_at = at + len(",".join(parts[:level + 1]))  # (the comma before the cue)
+            out.append({"fp": prob(at, label_end), "face_p": prob(at, at + len(parts[0])),
+                        "cue_p": prob(cue_at, cue_at + 1 + len(cue)) if cue else None,
+                        "lv_mean": level_mean(spans, label_end + 1, int(parts[level]) if parts[level].isdigit() else 1)})
+        at += len(line) + 1
+    return out
+
+
+def ask_v6(url, content, count, first=1):
+    """The v2 answer of a llama-server asked for v6 lines (tokki-models contract.ask_v6, no adapter: the merged model):
+    each beat's "fp", "face_p", "lv_mean" and, with a gesture, "cue_p"; "cue_kept": the gesture the actor takes
+    (kept_cue, shown under the bubble); None if it says nothing."""
+    body = json.dumps({"temperature": 0, "max_tokens": 12 + 11 * count, "grammar": v6_grammar(count), "logprobs": True,
+                       "top_logprobs": 20,
+                       "messages": [{"role": "system", "content": PROMPT_V6}, {"role": "user", "content": content}]})
+    req = urllib.request.Request(f"{url.rstrip('/')}/v1/chat/completions", data=body.encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        choice = json.loads(r.read())["choices"][0]
+    got = v6_parse(choice["message"]["content"] or "", count, first)
+    if got:
+        probs = v6_probs((choice.get("logprobs") or {}).get("content"))
+        if len(probs) >= len(got["beats"]):
+            got["beats"] = [{**b, "fp": round(p["fp"], 3), "face_p": round(p["face_p"], 3), "lv_mean": p["lv_mean"],
+                             **({"cue_p": round(p["cue_p"], 3)} if p["cue_p"] is not None else {})}
+                            for b, p in zip(got["beats"], probs)]
+        got["beats"] = [{**b, "cue_kept": kept_cue(b["face"], b["cue"], b.get("cue_p"))} for b in got["beats"]]
+    return got
+
+
 def ask_labels(url, content, count, fmt, first=1):
-    """The v2 answer of a v2, v3 or v4 model for `count` sentences (cues' probabilities as "p", a v4 label's as
-    "fp"), or None."""
+    """The v2 answer of a v2, v3, v4 or v6 model for `count` sentences (cues' probabilities as "p", a v4 or v6 label's
+    as "fp", a v6 gesture's as "cue_p"), or None."""
+    if fmt == "v6":
+        return ask_v6(url, content, count, first)
     if fmt == "v4":
         return ask_v4(url, content, count, first)
     if fmt == "v3":
@@ -335,9 +468,44 @@ def ask_labels(url, content, count, fmt, first=1):
     return got
 
 
+# the talk before can carry a message off: after a loving talk "한 번만 더 그러면 진짜 화낼 거야." was read as loving
+# (docs/acting-judgment.md). A sentence the model is unsure of after the talk (under TALK_UNSURE) is asked again alone,
+# and the reading alone stands where the model is sure of it (ALONE_SURE) and its face is far from the other's
+# (near_faces). Taken more widely, by how sure the reading alone is, it lost more of the evaluation dialogues than it
+# won: there the talk said how a line was meant ("네? 아…" worried, "you have got to be kidding me" unamused)
+ALONE_SURE, TALK_UNSURE = 0.9, 0.5
+
+
+def near_faces(a, b):
+    """Two faces the same or near: the actor eases between them (acting.close) or one is the other's milder face
+    (acting.LADDER), as the model's evaluation counts "가까운 표정"."""
+    return a == b or acting.close(a, b) or acting.LADDER.get(a) == b or acting.LADDER.get(b) == a
+
+
+def unsure_after_talk(label):
+    """Whether a v4 or v6 label has a sentence the model was unsure of (TALK_UNSURE), not held back by the filter:
+    its reading alone is asked."""
+    return label.get("category", "none") == "none" and \
+        any("face" in b and b.get("fp") is not None and b["fp"] < TALK_UNSURE for b in label.get("beats", []))
+
+
+def by_itself(label, alone):
+    """A label read after the talk with each sentence it was unsure of (TALK_UNSURE) read as alone, where the model is
+    sure of that (ALONE_SURE) and its face is far (near_faces): that beat is the one alone's, with "alone": True."""
+    alone_beats = {b["n"]: b for b in alone.get("beats", [])}
+    beats = []
+    for b in label["beats"]:
+        a = alone_beats.get(b["n"])
+        if a and "face" in b and b.get("fp") is not None and b["fp"] < TALK_UNSURE and (a.get("fp") or 0) >= ALONE_SURE \
+                and not near_faces(a["face"], b["face"]):
+            b = {**a, "alone": True}
+        beats.append(b)
+    return {**label, "beats": beats}
+
+
 def classify_message(text, url=None, fmt=None, context=()):
     """The acting model's labels of a message, with "source": "model" | "rule" (no server: the actor's rules) and
-    "format": "v2" | "v3" | "v4". context: [(said by this message's sender?, text)] of the messages before."""
+    "format": "v2" | "v3" | "v4" | "v6". context: [(said by this message's sender?, text)] of the messages before."""
     url = url if url is not None else os.environ.get("ACTING_URL", "")
     fmt = fmt_of(fmt)
     if not url:
@@ -346,14 +514,18 @@ def classify_message(text, url=None, fmt=None, context=()):
     key = (url, fmt, text, context)
     if key not in _cache:
         sentences = acting.sentences_of(text)
-        if not sentences:
-            return {"source": "rule"}
+        if not sentences or all(acting.interjection_feeling(s) for s in sentences):
+            return {"source": "rule"}  # (interjections alone are acted as listed: nothing to ask)
         try:
             got = ask_labels(url, v2_content(sentences[:MAX_BEATS], context), min(len(sentences), MAX_BEATS), fmt)
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             return {"source": "rule"}  # (not cached: the server may come up)
         if not got:
             return {"source": "rule"}
+        if context and unsure_after_talk(got):  # (the talk may have carried it off: as it reads alone)
+            alone = classify_message(text, url=url, fmt=fmt)
+            if alone.get("source") == "model":
+                got = by_itself(got, alone)
         _cache[key] = {**got, "source": "model", "format": fmt}
     return dict(_cache[key])
 
@@ -363,14 +535,14 @@ def classify_sentence(said, sentence, url=None, fmt=None):
     (said: [(sentence, beat)]); what came before stays as it was acted. None without the model."""
     url = url if url is not None else os.environ.get("ACTING_URL", "")
     fmt = fmt_of(fmt)
-    if not url:
+    if not url or acting.interjection_feeling(sentence):  # (an interjection alone is acted as listed)
         return None
     n = len(said) + 1
-    said_as = beat_label if fmt == "v4" else (lambda b: f"{b['feel']} {b['lv']}")
+    said_as = beat_label_v6 if fmt == "v6" else beat_label if fmt == "v4" else (lambda b: f"{b['feel']} {b['lv']}")
     content = "\n".join(f"앞: {k}: {s} → {said_as(b)}" for k, (s, b) in enumerate(said, 1)) + \
         f"\n이번: {n}: {sentence}"
     try:
-        got = ask_labels(url, content.strip(), 1, fmt, first=n) if fmt in ("v3", "v4") else \
+        got = ask_labels(url, content.strip(), 1, fmt, first=n) if fmt in ("v3", "v4", "v6") else \
             ask_labels(url, content.strip(), n, fmt)
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         return None
@@ -390,9 +562,9 @@ def to_line(who, text, label):
 
 
 def to_line_v2(line, label):
-    """A v2 label as the line's own fields, word for word the actor's: "beats" sentence by sentence (a cue the
-    model is unsure of: none, CUE_MIN_P; a v4 face it is unsure of: worn mildly, face_min_p), "hidden", the
-    listener's "reaction"."""
+    """A v2 label as the line's own fields, word for word the actor's: "beats" sentence by sentence (a v2 cue the
+    model is unsure of: none, CUE_MIN_P; a v6 gesture: as kept_cue; a v4 face it is unsure of: worn mildly,
+    face_min_p), "hidden", the listener's "reaction"."""
     sentences = acting.sentences_of(line["text"])
     beats = [None] * len(sentences)
     for b in label["beats"]:
@@ -403,9 +575,12 @@ def to_line_v2(line, label):
                 beats[b["n"] - 1] = {"emotion": JOIN.get(felt[:2]) or JOIN[felt[0], "none"], "intensity": felt[2],
                                      "cue": "none", "face": felt[0], "act": felt[1], "sure": None, "hold": False}
                 continue
-            sure = b.get("p") is None or b["p"] >= CUE_MIN_P
+            if "face" in b:  # v4, v6: the gesture the actor takes of the model's (kept_cue; a v4 line has none)
+                cue = kept_cue(b["face"], b["cue"], b.get("cue_p"))
+            else:  # v2, v3: a cue the model is unsure of is none
+                cue = b["cue"] if b.get("p") is None or b["p"] >= CUE_MIN_P else "none"
             level = PLAIN_LEVEL if unsure else V2_LEVELS[b["lv"]]
-            beats[b["n"] - 1] = {"emotion": b["feel"], "intensity": level, "cue": b["cue"] if sure else "none"}
+            beats[b["n"] - 1] = {"emotion": b["feel"], "intensity": level, "cue": cue}
             if "face" in b:  # v4: the face worn, what the words do over it (acting.recipe); a pair with no name of
                 # its own wears its face (a sad one thanking is sad: the bow and the hand are the thanks')
                 beats[b["n"] - 1].update(emotion=JOIN.get((b["face"], b["act"])) or JOIN[b["face"], "none"],

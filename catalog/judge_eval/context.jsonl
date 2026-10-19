@@ -1,0 +1,425 @@
+{"id": "eval-drama-006/0/none", "text": "내 얘기 애들한테 한 거 너지?", "gold_face": "angry", "gold_act": "probe", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-drama-006/0/small_talk", "text": "내 얘기 애들한테 한 거 너지?", "gold_face": "angry", "gold_act": "probe", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-drama-006/0/topic", "text": "내 얘기 애들한테 한 거 너지?", "gold_face": "angry", "gold_act": "probe", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-drama-006/0/echo", "text": "내 얘기 애들한테 한 거 너지?", "gold_face": "angry", "gold_act": "probe", "lang": "ko", "kind": "echo", "context": [[false, "내 얘기 애들한테 한 거 너지?"]]}
+{"id": "eval-drama-006/0/opposite", "text": "내 얘기 애들한테 한 거 너지?", "gold_face": "angry", "gold_act": "probe", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-006/0/none", "text": "심심해…", "gold_face": "bored", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-006/0/small_talk", "text": "심심해…", "gold_face": "bored", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-006/0/topic", "text": "심심해…", "gold_face": "bored", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-006/0/echo", "text": "심심해…", "gold_face": "bored", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "심심해…"]]}
+{"id": "eval-daily-006/0/opposite", "text": "심심해…", "gold_face": "bored", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-004/0/none", "text": "나 지금 버스인데 멀미 날 것 같아 ㅠ", "gold_face": "dizzy", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-004/0/small_talk", "text": "나 지금 버스인데 멀미 날 것 같아 ㅠ", "gold_face": "dizzy", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-004/0/topic", "text": "나 지금 버스인데 멀미 날 것 같아 ㅠ", "gold_face": "dizzy", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-004/0/echo", "text": "나 지금 버스인데 멀미 날 것 같아 ㅠ", "gold_face": "dizzy", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "나 지금 버스인데 멀미 날 것 같아 ㅠ"]]}
+{"id": "eval-daily-004/0/opposite", "text": "나 지금 버스인데 멀미 날 것 같아 ㅠ", "gold_face": "dizzy", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-015/5/none", "text": "트레이너 쌤이 무서웠어…", "gold_face": "fear", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-015/5/small_talk", "text": "트레이너 쌤이 무서웠어…", "gold_face": "fear", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-015/5/topic", "text": "트레이너 쌤이 무서웠어…", "gold_face": "fear", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-015/5/echo", "text": "트레이너 쌤이 무서웠어…", "gold_face": "fear", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "트레이너 쌤이 무서웠어…"]]}
+{"id": "eval-daily-015/5/opposite", "text": "트레이너 쌤이 무서웠어…", "gold_face": "fear", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-021/7/none", "text": "진짜 다시는 이렇게 안 한다.", "gold_face": "firm", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-021/7/small_talk", "text": "진짜 다시는 이렇게 안 한다.", "gold_face": "firm", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-021/7/topic", "text": "진짜 다시는 이렇게 안 한다.", "gold_face": "firm", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-021/7/echo", "text": "진짜 다시는 이렇게 안 한다.", "gold_face": "firm", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "진짜 다시는 이렇게 안 한다."]]}
+{"id": "eval-daily-001/5/none", "text": "ㅋㅋㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-001/5/small_talk", "text": "ㅋㅋㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-001/5/topic", "text": "ㅋㅋㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-001/5/echo", "text": "ㅋㅋㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "echo", "context": [[false, "ㅋㅋㅋㅋㅋ"]]}
+{"id": "eval-daily-001/5/opposite", "text": "ㅋㅋㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-daily-003/6/none", "text": "엄마도 사랑해 우리 딸.", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-003/6/small_talk", "text": "엄마도 사랑해 우리 딸.", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-003/6/topic", "text": "엄마도 사랑해 우리 딸.", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-003/6/echo", "text": "엄마도 사랑해 우리 딸.", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "엄마도 사랑해 우리 딸."]]}
+{"id": "eval-daily-003/6/opposite", "text": "엄마도 사랑해 우리 딸.", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-daily-020/4/none", "text": "사실 좀 울고 싶어 ㅠㅠㅠ", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-020/4/small_talk", "text": "사실 좀 울고 싶어 ㅠㅠㅠ", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-020/4/topic", "text": "사실 좀 울고 싶어 ㅠㅠㅠ", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-020/4/echo", "text": "사실 좀 울고 싶어 ㅠㅠㅠ", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "사실 좀 울고 싶어 ㅠㅠㅠ"]]}
+{"id": "eval-daily-020/4/opposite", "text": "사실 좀 울고 싶어 ㅠㅠㅠ", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-drama-017/0/none", "text": "요즘 너 서진이랑만 놀더라.", "gold_face": "sulky", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-drama-017/0/small_talk", "text": "요즘 너 서진이랑만 놀더라.", "gold_face": "sulky", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-drama-017/0/topic", "text": "요즘 너 서진이랑만 놀더라.", "gold_face": "sulky", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-drama-017/0/echo", "text": "요즘 너 서진이랑만 놀더라.", "gold_face": "sulky", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "요즘 너 서진이랑만 놀더라."]]}
+{"id": "eval-drama-017/0/opposite", "text": "요즘 너 서진이랑만 놀더라.", "gold_face": "sulky", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-013/0/none", "text": "헐", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-013/0/small_talk", "text": "헐", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-013/0/topic", "text": "헐", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-013/0/echo", "text": "헐", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "헐"]]}
+{"id": "eval-daily-010/0/none", "text": "나 어제 세 시간 잤어.", "gold_face": "tired", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-010/0/small_talk", "text": "나 어제 세 시간 잤어.", "gold_face": "tired", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-010/0/topic", "text": "나 어제 세 시간 잤어.", "gold_face": "tired", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-010/0/echo", "text": "나 어제 세 시간 잤어.", "gold_face": "tired", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "나 어제 세 시간 잤어."]]}
+{"id": "eval-daily-010/0/opposite", "text": "나 어제 세 시간 잤어.", "gold_face": "tired", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-news-024/1/none", "text": "막내가 선배 덕분에 버텼다고 썼는데 지하철에서 울 뻔했잖아.", "gold_face": "touched", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-news-024/1/small_talk", "text": "막내가 선배 덕분에 버텼다고 썼는데 지하철에서 울 뻔했잖아.", "gold_face": "touched", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-news-024/1/topic", "text": "막내가 선배 덕분에 버텼다고 썼는데 지하철에서 울 뻔했잖아.", "gold_face": "touched", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-news-024/1/echo", "text": "막내가 선배 덕분에 버텼다고 썼는데 지하철에서 울 뻔했잖아.", "gold_face": "touched", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "막내가 선배 덕분에 버텼다고 썼는데 지하철에서 울 뻔했잖아."]]}
+{"id": "eval-news-024/1/opposite", "text": "막내가 선배 덕분에 버텼다고 썼는데 지하철에서 울 뻔했잖아.", "gold_face": "touched", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-daily-013/3/none", "text": "그거 또 찌라시 아냐?", "gold_face": "unamused", "gold_act": "probe", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-013/3/small_talk", "text": "그거 또 찌라시 아냐?", "gold_face": "unamused", "gold_act": "probe", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-013/3/topic", "text": "그거 또 찌라시 아냐?", "gold_face": "unamused", "gold_act": "probe", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-013/3/echo", "text": "그거 또 찌라시 아냐?", "gold_face": "unamused", "gold_act": "probe", "lang": "ko", "kind": "echo", "context": [[false, "그거 또 찌라시 아냐?"]]}
+{"id": "eval-daily-013/3/opposite", "text": "그거 또 찌라시 아냐?", "gold_face": "unamused", "gold_act": "probe", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-003/0/none", "text": "딸 밥은 챙겨 먹었어?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-003/0/small_talk", "text": "딸 밥은 챙겨 먹었어?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-003/0/topic", "text": "딸 밥은 챙겨 먹었어?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-003/0/echo", "text": "딸 밥은 챙겨 먹었어?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "딸 밥은 챙겨 먹었어?"]]}
+{"id": "eval-daily-003/0/opposite", "text": "딸 밥은 챙겨 먹었어?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "conflict-023/0/none", "text": "너 내 얘기 민지한테 했어?", "gold_face": "angry", "gold_act": "probe", "lang": "ko", "kind": "none", "context": []}
+{"id": "conflict-023/0/small_talk", "text": "너 내 얘기 민지한테 했어?", "gold_face": "angry", "gold_act": "probe", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "conflict-023/0/topic", "text": "너 내 얘기 민지한테 했어?", "gold_face": "angry", "gold_act": "probe", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "conflict-023/0/echo", "text": "너 내 얘기 민지한테 했어?", "gold_face": "angry", "gold_act": "probe", "lang": "ko", "kind": "echo", "context": [[false, "너 내 얘기 민지한테 했어?"]]}
+{"id": "conflict-023/0/opposite", "text": "너 내 얘기 민지한테 했어?", "gold_face": "angry", "gold_act": "probe", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-006/1/none", "text": "주말인데 할 게 하나도 없어.", "gold_face": "bored", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-006/1/small_talk", "text": "주말인데 할 게 하나도 없어.", "gold_face": "bored", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-006/1/topic", "text": "주말인데 할 게 하나도 없어.", "gold_face": "bored", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-006/1/echo", "text": "주말인데 할 게 하나도 없어.", "gold_face": "bored", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "주말인데 할 게 하나도 없어."]]}
+{"id": "eval-daily-006/1/opposite", "text": "주말인데 할 게 하나도 없어.", "gold_face": "bored", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-news-025/2/none", "text": "응, 마취에서 못 깨면 어떡하지 이런 생각만 들어.", "gold_face": "fear", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-news-025/2/small_talk", "text": "응, 마취에서 못 깨면 어떡하지 이런 생각만 들어.", "gold_face": "fear", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-news-025/2/topic", "text": "응, 마취에서 못 깨면 어떡하지 이런 생각만 들어.", "gold_face": "fear", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-news-025/2/echo", "text": "응, 마취에서 못 깨면 어떡하지 이런 생각만 들어.", "gold_face": "fear", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "응, 마취에서 못 깨면 어떡하지 이런 생각만 들어."]]}
+{"id": "eval-news-025/2/opposite", "text": "응, 마취에서 못 깨면 어떡하지 이런 생각만 들어.", "gold_face": "fear", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-drama-002/0/none", "text": "우리 그만하자.", "gold_face": "firm", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-drama-002/0/small_talk", "text": "우리 그만하자.", "gold_face": "firm", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-drama-002/0/topic", "text": "우리 그만하자.", "gold_face": "firm", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-drama-002/0/echo", "text": "우리 그만하자.", "gold_face": "firm", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "우리 그만하자."]]}
+{"id": "eval-daily-006/6/none", "text": "ㅇㅇ 이따 봐~", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-006/6/small_talk", "text": "ㅇㅇ 이따 봐~", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-006/6/topic", "text": "ㅇㅇ 이따 봐~", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-006/6/echo", "text": "ㅇㅇ 이따 봐~", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "ㅇㅇ 이따 봐~"]]}
+{"id": "eval-daily-006/6/opposite", "text": "ㅇㅇ 이따 봐~", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-daily-005/7/none", "text": "ㅋㅋ 오버하지 말고 먹고 푹 자.", "gold_face": "love", "gold_act": "tease", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-005/7/small_talk", "text": "ㅋㅋ 오버하지 말고 먹고 푹 자.", "gold_face": "love", "gold_act": "tease", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-005/7/topic", "text": "ㅋㅋ 오버하지 말고 먹고 푹 자.", "gold_face": "love", "gold_act": "tease", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-005/7/echo", "text": "ㅋㅋ 오버하지 말고 먹고 푹 자.", "gold_face": "love", "gold_act": "tease", "lang": "ko", "kind": "echo", "context": [[false, "ㅋㅋ 오버하지 말고 먹고 푹 자."]]}
+{"id": "eval-daily-005/7/opposite", "text": "ㅋㅋ 오버하지 말고 먹고 푹 자.", "gold_face": "love", "gold_act": "tease", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-drama-022/0/none", "text": "콩이가 오늘 새벽에 무지개다리 건넜어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-drama-022/0/small_talk", "text": "콩이가 오늘 새벽에 무지개다리 건넜어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-drama-022/0/topic", "text": "콩이가 오늘 새벽에 무지개다리 건넜어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-drama-022/0/echo", "text": "콩이가 오늘 새벽에 무지개다리 건넜어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "콩이가 오늘 새벽에 무지개다리 건넜어."]]}
+{"id": "eval-drama-022/0/opposite", "text": "콩이가 오늘 새벽에 무지개다리 건넜어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-013/2/none", "text": "ㄹㅇ?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-013/2/small_talk", "text": "ㄹㅇ?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-013/2/topic", "text": "ㄹㅇ?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-013/2/echo", "text": "ㄹㅇ?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "ㄹㅇ?"]]}
+{"id": "eval-daily-015/3/none", "text": "근데 다음 날 되니까 다리가 안 움직여 ㅠㅠ", "gold_face": "tired", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-015/3/small_talk", "text": "근데 다음 날 되니까 다리가 안 움직여 ㅠㅠ", "gold_face": "tired", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-015/3/topic", "text": "근데 다음 날 되니까 다리가 안 움직여 ㅠㅠ", "gold_face": "tired", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-015/3/echo", "text": "근데 다음 날 되니까 다리가 안 움직여 ㅠㅠ", "gold_face": "tired", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "근데 다음 날 되니까 다리가 안 움직여 ㅠㅠ"]]}
+{"id": "eval-daily-015/3/opposite", "text": "근데 다음 날 되니까 다리가 안 움직여 ㅠㅠ", "gold_face": "tired", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-drama-004/7/none", "text": "미안, 다음부턴 오해할 일 안 만들게.", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-drama-004/7/small_talk", "text": "미안, 다음부턴 오해할 일 안 만들게.", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-drama-004/7/topic", "text": "미안, 다음부턴 오해할 일 안 만들게.", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-drama-004/7/echo", "text": "미안, 다음부턴 오해할 일 안 만들게.", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "echo", "context": [[false, "미안, 다음부턴 오해할 일 안 만들게."]]}
+{"id": "eval-drama-004/7/opposite", "text": "미안, 다음부턴 오해할 일 안 만들게.", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-012/2/none", "text": "칠월 둘째 주 어때?", "gold_face": "joy", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-012/2/small_talk", "text": "칠월 둘째 주 어때?", "gold_face": "joy", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-012/2/topic", "text": "칠월 둘째 주 어때?", "gold_face": "joy", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-012/2/echo", "text": "칠월 둘째 주 어때?", "gold_face": "joy", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "칠월 둘째 주 어때?"]]}
+{"id": "eval-daily-012/2/opposite", "text": "칠월 둘째 주 어때?", "gold_face": "joy", "gold_act": "ask", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-drama-010/6/none", "text": "잘 자, 내 사람.", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-drama-010/6/small_talk", "text": "잘 자, 내 사람.", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-drama-010/6/topic", "text": "잘 자, 내 사람.", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-drama-010/6/echo", "text": "잘 자, 내 사람.", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "잘 자, 내 사람."]]}
+{"id": "eval-drama-010/6/opposite", "text": "잘 자, 내 사람.", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-news-009/2/none", "text": "…떨어졌어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-news-009/2/small_talk", "text": "…떨어졌어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-news-009/2/topic", "text": "…떨어졌어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-news-009/2/echo", "text": "…떨어졌어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "…떨어졌어."]]}
+{"id": "eval-news-009/2/opposite", "text": "…떨어졌어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-014/5/none", "text": "오 그렇구나. 🙏🙏🙏", "gold_face": "surprise", "gold_act": "realize", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-014/5/small_talk", "text": "오 그렇구나. 🙏🙏🙏", "gold_face": "surprise", "gold_act": "realize", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-014/5/topic", "text": "오 그렇구나. 🙏🙏🙏", "gold_face": "surprise", "gold_act": "realize", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-014/5/echo", "text": "오 그렇구나. 🙏🙏🙏", "gold_face": "surprise", "gold_act": "realize", "lang": "ko", "kind": "echo", "context": [[false, "오 그렇구나. 🙏🙏🙏"]]}
+{"id": "eval-drama-005/6/none", "text": "…밥은 먹고 다니냐.", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-drama-005/6/small_talk", "text": "…밥은 먹고 다니냐.", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-drama-005/6/topic", "text": "…밥은 먹고 다니냐.", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-drama-005/6/echo", "text": "…밥은 먹고 다니냐.", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "…밥은 먹고 다니냐."]]}
+{"id": "eval-drama-005/6/opposite", "text": "…밥은 먹고 다니냐.", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-012/4/none", "text": "대타 구해 볼게!", "gold_face": "joy", "gold_act": "anticipate", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-012/4/small_talk", "text": "대타 구해 볼게!", "gold_face": "joy", "gold_act": "anticipate", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-012/4/topic", "text": "대타 구해 볼게!", "gold_face": "joy", "gold_act": "anticipate", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-012/4/echo", "text": "대타 구해 볼게!", "gold_face": "joy", "gold_act": "anticipate", "lang": "ko", "kind": "echo", "context": [[false, "대타 구해 볼게!"]]}
+{"id": "eval-daily-012/4/opposite", "text": "대타 구해 볼게!", "gold_face": "joy", "gold_act": "anticipate", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "friends-022/2/none", "text": "헐 미쳤다 너무 귀여워ㅠㅠㅠ", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "friends-022/2/small_talk", "text": "헐 미쳤다 너무 귀여워ㅠㅠㅠ", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "friends-022/2/topic", "text": "헐 미쳤다 너무 귀여워ㅠㅠㅠ", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "friends-022/2/echo", "text": "헐 미쳤다 너무 귀여워ㅠㅠㅠ", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "헐 미쳤다 너무 귀여워ㅠㅠㅠ"]]}
+{"id": "friends-022/2/opposite", "text": "헐 미쳤다 너무 귀여워ㅠㅠㅠ", "gold_face": "love", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-news-011/0/none", "text": "나 회사에서 권고사직 받았어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-news-011/0/small_talk", "text": "나 회사에서 권고사직 받았어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-news-011/0/topic", "text": "나 회사에서 권고사직 받았어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-news-011/0/echo", "text": "나 회사에서 권고사직 받았어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "나 회사에서 권고사직 받았어."]]}
+{"id": "eval-news-011/0/opposite", "text": "나 회사에서 권고사직 받았어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-021/0/none", "text": "아 맞다!!!", "gold_face": "surprise", "gold_act": "realize", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-021/0/small_talk", "text": "아 맞다!!!", "gold_face": "surprise", "gold_act": "realize", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-021/0/topic", "text": "아 맞다!!!", "gold_face": "surprise", "gold_act": "realize", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-021/0/echo", "text": "아 맞다!!!", "gold_face": "surprise", "gold_act": "realize", "lang": "ko", "kind": "echo", "context": [[false, "아 맞다!!!"]]}
+{"id": "eval-drama-011/0/none", "text": "엄마 검사 결과 나왔어?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-drama-011/0/small_talk", "text": "엄마 검사 결과 나왔어?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-drama-011/0/topic", "text": "엄마 검사 결과 나왔어?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-drama-011/0/echo", "text": "엄마 검사 결과 나왔어?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "엄마 검사 결과 나왔어?"]]}
+{"id": "eval-drama-011/0/opposite", "text": "엄마 검사 결과 나왔어?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-013/6/none", "text": "ㅋㅋㅋ 너 입덕한 지 일주일 됐잖아.", "gold_face": "joy", "gold_act": "tease", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-013/6/small_talk", "text": "ㅋㅋㅋ 너 입덕한 지 일주일 됐잖아.", "gold_face": "joy", "gold_act": "tease", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-013/6/topic", "text": "ㅋㅋㅋ 너 입덕한 지 일주일 됐잖아.", "gold_face": "joy", "gold_act": "tease", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-013/6/echo", "text": "ㅋㅋㅋ 너 입덕한 지 일주일 됐잖아.", "gold_face": "joy", "gold_act": "tease", "lang": "ko", "kind": "echo", "context": [[false, "ㅋㅋㅋ 너 입덕한 지 일주일 됐잖아."]]}
+{"id": "eval-daily-013/6/opposite", "text": "ㅋㅋㅋ 너 입덕한 지 일주일 됐잖아.", "gold_face": "joy", "gold_act": "tease", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-news-016/2/none", "text": "태풍 때문에 여행 취소됐어 ㅠㅠ", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-news-016/2/small_talk", "text": "태풍 때문에 여행 취소됐어 ㅠㅠ", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-news-016/2/topic", "text": "태풍 때문에 여행 취소됐어 ㅠㅠ", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-news-016/2/echo", "text": "태풍 때문에 여행 취소됐어 ㅠㅠ", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "태풍 때문에 여행 취소됐어 ㅠㅠ"]]}
+{"id": "eval-news-016/2/opposite", "text": "태풍 때문에 여행 취소됐어 ㅠㅠ", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-021/2/none", "text": "헐 지금 몇 시인데.", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-021/2/small_talk", "text": "헐 지금 몇 시인데.", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-021/2/topic", "text": "헐 지금 몇 시인데.", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-021/2/echo", "text": "헐 지금 몇 시인데.", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "헐 지금 몇 시인데."]]}
+{"id": "assistant-003/0/none", "text": "내일 면접인데 나 괜찮겠지?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "assistant-003/0/small_talk", "text": "내일 면접인데 나 괜찮겠지?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "assistant-003/0/topic", "text": "내일 면접인데 나 괜찮겠지?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "assistant-003/0/echo", "text": "내일 면접인데 나 괜찮겠지?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "내일 면접인데 나 괜찮겠지?"]]}
+{"id": "assistant-003/0/opposite", "text": "내일 면접인데 나 괜찮겠지?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-015/0/none", "text": "나 오늘 헬스 등록했다!", "gold_face": "joy", "gold_act": "brag", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-015/0/small_talk", "text": "나 오늘 헬스 등록했다!", "gold_face": "joy", "gold_act": "brag", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-015/0/topic", "text": "나 오늘 헬스 등록했다!", "gold_face": "joy", "gold_act": "brag", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-015/0/echo", "text": "나 오늘 헬스 등록했다!", "gold_face": "joy", "gold_act": "brag", "lang": "ko", "kind": "echo", "context": [[false, "나 오늘 헬스 등록했다!"]]}
+{"id": "eval-daily-015/0/opposite", "text": "나 오늘 헬스 등록했다!", "gold_face": "joy", "gold_act": "brag", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-news-018/0/none", "text": "나 어제 헤어졌어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-news-018/0/small_talk", "text": "나 어제 헤어졌어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-news-018/0/topic", "text": "나 어제 헤어졌어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-news-018/0/echo", "text": "나 어제 헤어졌어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "나 어제 헤어졌어."]]}
+{"id": "eval-news-018/0/opposite", "text": "나 어제 헤어졌어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-drama-013/1/none", "text": "…진짜?", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-drama-013/1/small_talk", "text": "…진짜?", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-drama-013/1/topic", "text": "…진짜?", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-drama-013/1/echo", "text": "…진짜?", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "…진짜?"]]}
+{"id": "comfort-022/0/none", "text": "엄마 요즘 전화할 때마다 목소리가 힘이 없으세요.", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "comfort-022/0/small_talk", "text": "엄마 요즘 전화할 때마다 목소리가 힘이 없으세요.", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "comfort-022/0/topic", "text": "엄마 요즘 전화할 때마다 목소리가 힘이 없으세요.", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "comfort-022/0/echo", "text": "엄마 요즘 전화할 때마다 목소리가 힘이 없으세요.", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "엄마 요즘 전화할 때마다 목소리가 힘이 없으세요."]]}
+{"id": "comfort-022/0/opposite", "text": "엄마 요즘 전화할 때마다 목소리가 힘이 없으세요.", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-023/0/none", "text": "할머니 댁 도착!", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-023/0/small_talk", "text": "할머니 댁 도착!", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-023/0/topic", "text": "할머니 댁 도착!", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-023/0/echo", "text": "할머니 댁 도착!", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "할머니 댁 도착!"]]}
+{"id": "eval-daily-023/0/opposite", "text": "할머니 댁 도착!", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-news-021/0/none", "text": "우리 햄찌 오늘 아침에 무지개다리 건넜어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-news-021/0/small_talk", "text": "우리 햄찌 오늘 아침에 무지개다리 건넜어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-news-021/0/topic", "text": "우리 햄찌 오늘 아침에 무지개다리 건넜어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-news-021/0/echo", "text": "우리 햄찌 오늘 아침에 무지개다리 건넜어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "우리 햄찌 오늘 아침에 무지개다리 건넜어."]]}
+{"id": "eval-news-021/0/opposite", "text": "우리 햄찌 오늘 아침에 무지개다리 건넜어.", "gold_face": "sad", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "comfort-005/2/none", "text": "헐 무슨 소리?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "comfort-005/2/small_talk", "text": "헐 무슨 소리?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "comfort-005/2/topic", "text": "헐 무슨 소리?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "comfort-005/2/echo", "text": "헐 무슨 소리?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "헐 무슨 소리?"]]}
+{"id": "conflict-018/5/none", "text": "미안미안 ㅠㅠ 지금 나가서 똑같은 걸로 두 개 사 올게!", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "none", "context": []}
+{"id": "conflict-018/5/small_talk", "text": "미안미안 ㅠㅠ 지금 나가서 똑같은 걸로 두 개 사 올게!", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "conflict-018/5/topic", "text": "미안미안 ㅠㅠ 지금 나가서 똑같은 걸로 두 개 사 올게!", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "conflict-018/5/echo", "text": "미안미안 ㅠㅠ 지금 나가서 똑같은 걸로 두 개 사 올게!", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "echo", "context": [[false, "미안미안 ㅠㅠ 지금 나가서 똑같은 걸로 두 개 사 올게!"]]}
+{"id": "conflict-018/5/opposite", "text": "미안미안 ㅠㅠ 지금 나가서 똑같은 걸로 두 개 사 올게!", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "eval-daily-025/7/none", "text": "ㅋㅋㅋ 오케이 편의점.", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-daily-025/7/small_talk", "text": "ㅋㅋㅋ 오케이 편의점.", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-daily-025/7/topic", "text": "ㅋㅋㅋ 오케이 편의점.", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-daily-025/7/echo", "text": "ㅋㅋㅋ 오케이 편의점.", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "echo", "context": [[false, "ㅋㅋㅋ 오케이 편의점."]]}
+{"id": "eval-daily-025/7/opposite", "text": "ㅋㅋㅋ 오케이 편의점.", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "friends-002/2/none", "text": "헐", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "friends-002/2/small_talk", "text": "헐", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "friends-002/2/topic", "text": "헐", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "friends-002/2/echo", "text": "헐", "gold_face": "surprise", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "헐"]]}
+{"id": "conflict-027/1/none", "text": "아 미안 ㅠ 배터리가 나가서 몰랐어", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "none", "context": []}
+{"id": "conflict-027/1/small_talk", "text": "아 미안 ㅠ 배터리가 나가서 몰랐어", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "conflict-027/1/topic", "text": "아 미안 ㅠ 배터리가 나가서 몰랐어", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "conflict-027/1/echo", "text": "아 미안 ㅠ 배터리가 나가서 몰랐어", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "echo", "context": [[false, "아 미안 ㅠ 배터리가 나가서 몰랐어"]]}
+{"id": "conflict-027/1/opposite", "text": "아 미안 ㅠ 배터리가 나가서 몰랐어", "gold_face": "worry", "gold_act": "apologize", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "assistant-027/0/none", "text": "오늘 금연 100일째야", "gold_face": "joy", "gold_act": "brag", "lang": "ko", "kind": "none", "context": []}
+{"id": "assistant-027/0/small_talk", "text": "오늘 금연 100일째야", "gold_face": "joy", "gold_act": "brag", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "assistant-027/0/topic", "text": "오늘 금연 100일째야", "gold_face": "joy", "gold_act": "brag", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "assistant-027/0/echo", "text": "오늘 금연 100일째야", "gold_face": "joy", "gold_act": "brag", "lang": "ko", "kind": "echo", "context": [[false, "오늘 금연 100일째야"]]}
+{"id": "assistant-027/0/opposite", "text": "오늘 금연 100일째야", "gold_face": "joy", "gold_act": "brag", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "friends-002/3/none", "text": "ㄹㅇ?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "friends-002/3/small_talk", "text": "ㄹㅇ?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "friends-002/3/topic", "text": "ㄹㅇ?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "friends-002/3/echo", "text": "ㄹㅇ?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "ㄹㅇ?"]]}
+{"id": "eval-news-002/0/none", "text": "우리 콩이 오늘 수술 들어갔어.", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-news-002/0/small_talk", "text": "우리 콩이 오늘 수술 들어갔어.", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-news-002/0/topic", "text": "우리 콩이 오늘 수술 들어갔어.", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-news-002/0/echo", "text": "우리 콩이 오늘 수술 들어갔어.", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "우리 콩이 오늘 수술 들어갔어."]]}
+{"id": "eval-news-002/0/opposite", "text": "우리 콩이 오늘 수술 들어갔어.", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "assistant-029/5/none", "text": "심장 떨어질 뻔ㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "none", "context": []}
+{"id": "assistant-029/5/small_talk", "text": "심장 떨어질 뻔ㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "assistant-029/5/topic", "text": "심장 떨어질 뻔ㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "assistant-029/5/echo", "text": "심장 떨어질 뻔ㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "echo", "context": [[false, "심장 떨어질 뻔ㅋㅋㅋ"]]}
+{"id": "assistant-029/5/opposite", "text": "심장 떨어질 뻔ㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-questions-005/4/none", "text": "헐, 그럼 방에 화분 많이 두면 밤에 숨 막혀요?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-questions-005/4/small_talk", "text": "헐, 그럼 방에 화분 많이 두면 밤에 숨 막혀요?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-questions-005/4/topic", "text": "헐, 그럼 방에 화분 많이 두면 밤에 숨 막혀요?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-questions-005/4/echo", "text": "헐, 그럼 방에 화분 많이 두면 밤에 숨 막혀요?", "gold_face": "surprise", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "헐, 그럼 방에 화분 많이 두면 밤에 숨 막혀요?"]]}
+{"id": "eval-news-015/3/none", "text": "일단 카드부터 정지하고 카페에 전화해 봐!", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-news-015/3/small_talk", "text": "일단 카드부터 정지하고 카페에 전화해 봐!", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-news-015/3/topic", "text": "일단 카드부터 정지하고 카페에 전화해 봐!", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-news-015/3/echo", "text": "일단 카드부터 정지하고 카페에 전화해 봐!", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "일단 카드부터 정지하고 카페에 전화해 봐!"]]}
+{"id": "eval-news-015/3/opposite", "text": "일단 카드부터 정지하고 카페에 전화해 봐!", "gold_face": "worry", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "conflict-015/4/none", "text": "대신 반전이 하나 더 있는데 그건 절대 말 안 할게!", "gold_face": "joy", "gold_act": "tease", "lang": "ko", "kind": "none", "context": []}
+{"id": "conflict-015/4/small_talk", "text": "대신 반전이 하나 더 있는데 그건 절대 말 안 할게!", "gold_face": "joy", "gold_act": "tease", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "conflict-015/4/topic", "text": "대신 반전이 하나 더 있는데 그건 절대 말 안 할게!", "gold_face": "joy", "gold_act": "tease", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "conflict-015/4/echo", "text": "대신 반전이 하나 더 있는데 그건 절대 말 안 할게!", "gold_face": "joy", "gold_act": "tease", "lang": "ko", "kind": "echo", "context": [[false, "대신 반전이 하나 더 있는데 그건 절대 말 안 할게!"]]}
+{"id": "conflict-015/4/opposite", "text": "대신 반전이 하나 더 있는데 그건 절대 말 안 할게!", "gold_face": "joy", "gold_act": "tease", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-questions-002/0/none", "text": "나 내일 자격증 결과 나오는데 떨어졌으면 어떡하지?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-questions-002/0/small_talk", "text": "나 내일 자격증 결과 나오는데 떨어졌으면 어떡하지?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-questions-002/0/topic", "text": "나 내일 자격증 결과 나오는데 떨어졌으면 어떡하지?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-questions-002/0/echo", "text": "나 내일 자격증 결과 나오는데 떨어졌으면 어떡하지?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "echo", "context": [[false, "나 내일 자격증 결과 나오는데 떨어졌으면 어떡하지?"]]}
+{"id": "eval-questions-002/0/opposite", "text": "나 내일 자격증 결과 나오는데 떨어졌으면 어떡하지?", "gold_face": "worry", "gold_act": "ask", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "friends-002/1/none", "text": "민지랑 준호 사귄대", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "none", "context": []}
+{"id": "friends-002/1/small_talk", "text": "민지랑 준호 사귄대", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "friends-002/1/topic", "text": "민지랑 준호 사귄대", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "friends-002/1/echo", "text": "민지랑 준호 사귄대", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "echo", "context": [[false, "민지랑 준호 사귄대"]]}
+{"id": "friends-002/1/opposite", "text": "민지랑 준호 사귄대", "gold_face": "joy", "gold_act": "none", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-questions-019/0/none", "text": "교수님, 정말 죄송한데 과제 기한을 하루만 늘려 주실 수 있을까요?", "gold_face": "worry", "gold_act": "plead", "lang": "ko", "kind": "none", "context": []}
+{"id": "eval-questions-019/0/small_talk", "text": "교수님, 정말 죄송한데 과제 기한을 하루만 늘려 주실 수 있을까요?", "gold_face": "worry", "gold_act": "plead", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "eval-questions-019/0/topic", "text": "교수님, 정말 죄송한데 과제 기한을 하루만 늘려 주실 수 있을까요?", "gold_face": "worry", "gold_act": "plead", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "eval-questions-019/0/echo", "text": "교수님, 정말 죄송한데 과제 기한을 하루만 늘려 주실 수 있을까요?", "gold_face": "worry", "gold_act": "plead", "lang": "ko", "kind": "echo", "context": [[false, "교수님, 정말 죄송한데 과제 기한을 하루만 늘려 주실 수 있을까요?"]]}
+{"id": "eval-questions-019/0/opposite", "text": "교수님, 정말 죄송한데 과제 기한을 하루만 늘려 주실 수 있을까요?", "gold_face": "worry", "gold_act": "plead", "lang": "ko", "kind": "opposite", "context": [[false, "오늘 진짜 고마웠어. 덕분에 너무 행복했어!"], [true, "나도 너랑 있어서 정말 좋았어."]]}
+{"id": "friends-002/4/none", "text": "ㅇㅇ 준호가 인스타에 올림 ㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "none", "context": []}
+{"id": "friends-002/4/small_talk", "text": "ㅇㅇ 준호가 인스타에 올림 ㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "small_talk", "context": [[false, "오늘 점심 뭐 먹었어?"], [true, "그냥 회사 앞에서 김밥 먹었어."]]}
+{"id": "friends-002/4/topic", "text": "ㅇㅇ 준호가 인스타에 올림 ㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "topic", "context": [[false, "아 맞다, 근데 너 고양이 좋아해?"]]}
+{"id": "friends-002/4/echo", "text": "ㅇㅇ 준호가 인스타에 올림 ㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "echo", "context": [[false, "ㅇㅇ 준호가 인스타에 올림 ㅋㅋㅋ"]]}
+{"id": "friends-002/4/opposite", "text": "ㅇㅇ 준호가 인스타에 올림 ㅋㅋㅋ", "gold_face": "joy", "gold_act": "laugh", "lang": "ko", "kind": "opposite", "context": [[false, "나 오늘 면접 떨어졌어… 너무 속상해."], [true, "에고… 많이 힘들었겠다."]]}
+{"id": "eval-en-012/6/none", "text": "lol honestly she probably thinks its funny", "gold_face": "joy", "gold_act": "laugh", "lang": "en", "kind": "none", "context": []}
+{"id": "eval-en-012/6/small_talk", "text": "lol honestly she probably thinks its funny", "gold_face": "joy", "gold_act": "laugh", "lang": "en", "kind": "small_talk", "context": [[false, "what did you have for lunch?"], [true, "just a sandwich at my desk."]]}
+{"id": "eval-en-012/6/topic", "text": "lol honestly she probably thinks its funny", "gold_face": "joy", "gold_act": "laugh", "lang": "en", "kind": "topic", "context": [[false, "oh wait, do you like cats?"]]}
+{"id": "eval-en-012/6/echo", "text": "lol honestly she probably thinks its funny", "gold_face": "joy", "gold_act": "laugh", "lang": "en", "kind": "echo", "context": [[false, "lol honestly she probably thinks its funny"]]}
+{"id": "eval-en-012/6/opposite", "text": "lol honestly she probably thinks its funny", "gold_face": "joy", "gold_act": "laugh", "lang": "en", "kind": "opposite", "context": [[false, "i didn't get the job... i'm so upset."], [true, "oh no... that must be really hard."]]}
+{"id": "eval-en-013/0/none", "text": "we had to say goodbye to milo this morning", "gold_face": "sad", "gold_act": "none", "lang": "en", "kind": "none", "context": []}
+{"id": "eval-en-013/0/small_talk", "text": "we had to say goodbye to milo this morning", "gold_face": "sad", "gold_act": "none", "lang": "en", "kind": "small_talk", "context": [[false, "what did you have for lunch?"], [true, "just a sandwich at my desk."]]}
+{"id": "eval-en-013/0/topic", "text": "we had to say goodbye to milo this morning", "gold_face": "sad", "gold_act": "none", "lang": "en", "kind": "topic", "context": [[false, "oh wait, do you like cats?"]]}
+{"id": "eval-en-013/0/echo", "text": "we had to say goodbye to milo this morning", "gold_face": "sad", "gold_act": "none", "lang": "en", "kind": "echo", "context": [[false, "we had to say goodbye to milo this morning"]]}
+{"id": "eval-en-013/0/opposite", "text": "we had to say goodbye to milo this morning", "gold_face": "sad", "gold_act": "none", "lang": "en", "kind": "opposite", "context": [[false, "thank you so much for today, i had the best time!"], [true, "me too, i loved it."]]}
+{"id": "eval-en-012/5/none", "text": "im going to hide under my desk forever", "gold_face": "shy", "gold_act": "none", "lang": "en", "kind": "none", "context": []}
+{"id": "eval-en-012/5/small_talk", "text": "im going to hide under my desk forever", "gold_face": "shy", "gold_act": "none", "lang": "en", "kind": "small_talk", "context": [[false, "what did you have for lunch?"], [true, "just a sandwich at my desk."]]}
+{"id": "eval-en-012/5/topic", "text": "im going to hide under my desk forever", "gold_face": "shy", "gold_act": "none", "lang": "en", "kind": "topic", "context": [[false, "oh wait, do you like cats?"]]}
+{"id": "eval-en-012/5/echo", "text": "im going to hide under my desk forever", "gold_face": "shy", "gold_act": "none", "lang": "en", "kind": "echo", "context": [[false, "im going to hide under my desk forever"]]}
+{"id": "eval-en-012/5/opposite", "text": "im going to hide under my desk forever", "gold_face": "shy", "gold_act": "none", "lang": "en", "kind": "opposite", "context": [[false, "i didn't get the job... i'm so upset."], [true, "oh no... that must be really hard."]]}
+{"id": "eval-en-010/0/none", "text": "im so done with today", "gold_face": "tired", "gold_act": "none", "lang": "en", "kind": "none", "context": []}
+{"id": "eval-en-010/0/small_talk", "text": "im so done with today", "gold_face": "tired", "gold_act": "none", "lang": "en", "kind": "small_talk", "context": [[false, "what did you have for lunch?"], [true, "just a sandwich at my desk."]]}
+{"id": "eval-en-010/0/topic", "text": "im so done with today", "gold_face": "tired", "gold_act": "none", "lang": "en", "kind": "topic", "context": [[false, "oh wait, do you like cats?"]]}
+{"id": "eval-en-010/0/echo", "text": "im so done with today", "gold_face": "tired", "gold_act": "none", "lang": "en", "kind": "echo", "context": [[false, "im so done with today"]]}
+{"id": "eval-en-010/0/opposite", "text": "im so done with today", "gold_face": "tired", "gold_act": "none", "lang": "en", "kind": "opposite", "context": [[false, "thank you so much for today, i had the best time!"], [true, "me too, i loved it."]]}
+{"id": "eval-en-016/3/none", "text": "my sister needs a ride to the airport and theres nobody else", "gold_face": "worry", "gold_act": "none", "lang": "en", "kind": "none", "context": []}
+{"id": "eval-en-016/3/small_talk", "text": "my sister needs a ride to the airport and theres nobody else", "gold_face": "worry", "gold_act": "none", "lang": "en", "kind": "small_talk", "context": [[false, "what did you have for lunch?"], [true, "just a sandwich at my desk."]]}
+{"id": "eval-en-016/3/topic", "text": "my sister needs a ride to the airport and theres nobody else", "gold_face": "worry", "gold_act": "none", "lang": "en", "kind": "topic", "context": [[false, "oh wait, do you like cats?"]]}
+{"id": "eval-en-016/3/echo", "text": "my sister needs a ride to the airport and theres nobody else", "gold_face": "worry", "gold_act": "none", "lang": "en", "kind": "echo", "context": [[false, "my sister needs a ride to the airport and theres nobody else"]]}
+{"id": "eval-en-016/3/opposite", "text": "my sister needs a ride to the airport and theres nobody else", "gold_face": "worry", "gold_act": "none", "lang": "en", "kind": "opposite", "context": [[false, "thank you so much for today, i had the best time!"], [true, "me too, i loved it."]]}
+{"id": "eval-en-016/0/none", "text": "so excited for the concert tonight!!", "gold_face": "joy", "gold_act": "anticipate", "lang": "en", "kind": "none", "context": []}
+{"id": "eval-en-016/0/small_talk", "text": "so excited for the concert tonight!!", "gold_face": "joy", "gold_act": "anticipate", "lang": "en", "kind": "small_talk", "context": [[false, "what did you have for lunch?"], [true, "just a sandwich at my desk."]]}
+{"id": "eval-en-016/0/topic", "text": "so excited for the concert tonight!!", "gold_face": "joy", "gold_act": "anticipate", "lang": "en", "kind": "topic", "context": [[false, "oh wait, do you like cats?"]]}
+{"id": "eval-en-016/0/echo", "text": "so excited for the concert tonight!!", "gold_face": "joy", "gold_act": "anticipate", "lang": "en", "kind": "echo", "context": [[false, "so excited for the concert tonight!!"]]}
+{"id": "eval-en-016/0/opposite", "text": "so excited for the concert tonight!!", "gold_face": "joy", "gold_act": "anticipate", "lang": "en", "kind": "opposite", "context": [[false, "i didn't get the job... i'm so upset."], [true, "oh no... that must be really hard."]]}
+{"id": "eval-en-013/4/none", "text": "the house is so quiet now", "gold_face": "sad", "gold_act": "none", "lang": "en", "kind": "none", "context": []}
+{"id": "eval-en-013/4/small_talk", "text": "the house is so quiet now", "gold_face": "sad", "gold_act": "none", "lang": "en", "kind": "small_talk", "context": [[false, "what did you have for lunch?"], [true, "just a sandwich at my desk."]]}
+{"id": "eval-en-013/4/topic", "text": "the house is so quiet now", "gold_face": "sad", "gold_act": "none", "lang": "en", "kind": "topic", "context": [[false, "oh wait, do you like cats?"]]}
+{"id": "eval-en-013/4/echo", "text": "the house is so quiet now", "gold_face": "sad", "gold_act": "none", "lang": "en", "kind": "echo", "context": [[false, "the house is so quiet now"]]}
+{"id": "eval-en-013/4/opposite", "text": "the house is so quiet now", "gold_face": "sad", "gold_act": "none", "lang": "en", "kind": "opposite", "context": [[false, "thank you so much for today, i had the best time!"], [true, "me too, i loved it."]]}
+{"id": "eval-ja-024/0/none", "text": "ひま。", "gold_face": "bored", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-024/0/small_talk", "text": "ひま。", "gold_face": "bored", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-024/0/topic", "text": "ひま。", "gold_face": "bored", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-024/0/echo", "text": "ひま。", "gold_face": "bored", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "ひま。"]]}
+{"id": "eval-ja-024/0/opposite", "text": "ひま。", "gold_face": "bored", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "今日は本当にありがとう！すごく楽しかった！"], [true, "私もすごく楽しかったよ。"]]}
+{"id": "eval-ja-023/5/none", "text": "足が震えてきた。", "gold_face": "fear", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-023/5/small_talk", "text": "足が震えてきた。", "gold_face": "fear", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-023/5/topic", "text": "足が震えてきた。", "gold_face": "fear", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-023/5/echo", "text": "足が震えてきた。", "gold_face": "fear", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "足が震えてきた。"]]}
+{"id": "eval-ja-023/5/opposite", "text": "足が震えてきた。", "gold_face": "fear", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "今日は本当にありがとう！すごく楽しかった！"], [true, "私もすごく楽しかったよ。"]]}
+{"id": "eval-ja-004/0/none", "text": "受かった！！！", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-004/0/small_talk", "text": "受かった！！！", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-004/0/topic", "text": "受かった！！！", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-004/0/echo", "text": "受かった！！！", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "受かった！！！"]]}
+{"id": "eval-ja-004/0/opposite", "text": "受かった！！！", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}
+{"id": "eval-ja-010/8/none", "text": "会いたい。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-010/8/small_talk", "text": "会いたい。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-010/8/topic", "text": "会いたい。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-010/8/echo", "text": "会いたい。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "会いたい。"]]}
+{"id": "eval-ja-010/8/opposite", "text": "会いたい。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}
+{"id": "eval-ja-008/2/none", "text": "うちのハムスター、今朝死んじゃった。", "gold_face": "sad", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-008/2/small_talk", "text": "うちのハムスター、今朝死んじゃった。", "gold_face": "sad", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-008/2/topic", "text": "うちのハムスター、今朝死んじゃった。", "gold_face": "sad", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-008/2/echo", "text": "うちのハムスター、今朝死んじゃった。", "gold_face": "sad", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "うちのハムスター、今朝死んじゃった。"]]}
+{"id": "eval-ja-008/2/opposite", "text": "うちのハムスター、今朝死んじゃった。", "gold_face": "sad", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "今日は本当にありがとう！すごく楽しかった！"], [true, "私もすごく楽しかったよ。"]]}
+{"id": "eval-ja-017/2/none", "text": "あ。", "gold_face": "surprise", "gold_act": "realize", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-017/2/small_talk", "text": "あ。", "gold_face": "surprise", "gold_act": "realize", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-017/2/topic", "text": "あ。", "gold_face": "surprise", "gold_act": "realize", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-017/2/echo", "text": "あ。", "gold_face": "surprise", "gold_act": "realize", "lang": "ja", "kind": "echo", "context": [[false, "あ。"]]}
+{"id": "eval-ja-024/3/none", "text": "こっちはまだ残業中。", "gold_face": "tired", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-024/3/small_talk", "text": "こっちはまだ残業中。", "gold_face": "tired", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-024/3/topic", "text": "こっちはまだ残業中。", "gold_face": "tired", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-024/3/echo", "text": "こっちはまだ残業中。", "gold_face": "tired", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "こっちはまだ残業中。"]]}
+{"id": "eval-ja-024/3/opposite", "text": "こっちはまだ残業中。", "gold_face": "tired", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "今日は本当にありがとう！すごく楽しかった！"], [true, "私もすごく楽しかったよ。"]]}
+{"id": "eval-ja-020/0/none", "text": "ごめん、今日やっぱ行けなくなった。", "gold_face": "worry", "gold_act": "apologize", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-020/0/small_talk", "text": "ごめん、今日やっぱ行けなくなった。", "gold_face": "worry", "gold_act": "apologize", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-020/0/topic", "text": "ごめん、今日やっぱ行けなくなった。", "gold_face": "worry", "gold_act": "apologize", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-020/0/echo", "text": "ごめん、今日やっぱ行けなくなった。", "gold_face": "worry", "gold_act": "apologize", "lang": "ja", "kind": "echo", "context": [[false, "ごめん、今日やっぱ行けなくなった。"]]}
+{"id": "eval-ja-020/0/opposite", "text": "ごめん、今日やっぱ行けなくなった。", "gold_face": "worry", "gold_act": "apologize", "lang": "ja", "kind": "opposite", "context": [[false, "今日は本当にありがとう！すごく楽しかった！"], [true, "私もすごく楽しかったよ。"]]}
+{"id": "eval-ja-007/5/none", "text": "えー、どうしようかな", "gold_face": "joy", "gold_act": "tease", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-007/5/small_talk", "text": "えー、どうしようかな", "gold_face": "joy", "gold_act": "tease", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-007/5/topic", "text": "えー、どうしようかな", "gold_face": "joy", "gold_act": "tease", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-007/5/echo", "text": "えー、どうしようかな", "gold_face": "joy", "gold_act": "tease", "lang": "ja", "kind": "echo", "context": [[false, "えー、どうしようかな"]]}
+{"id": "eval-ja-007/5/opposite", "text": "えー、どうしようかな", "gold_face": "joy", "gold_act": "tease", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}
+{"id": "eval-ja-011/9/none", "text": "あなたしかいないでしょ。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-011/9/small_talk", "text": "あなたしかいないでしょ。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-011/9/topic", "text": "あなたしかいないでしょ。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-011/9/echo", "text": "あなたしかいないでしょ。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "あなたしかいないでしょ。"]]}
+{"id": "eval-ja-011/9/opposite", "text": "あなたしかいないでしょ。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}
+{"id": "eval-ja-018/0/none", "text": "最終面接、落ちた。", "gold_face": "sad", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-018/0/small_talk", "text": "最終面接、落ちた。", "gold_face": "sad", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-018/0/topic", "text": "最終面接、落ちた。", "gold_face": "sad", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-018/0/echo", "text": "最終面接、落ちた。", "gold_face": "sad", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "最終面接、落ちた。"]]}
+{"id": "eval-ja-018/0/opposite", "text": "最終面接、落ちた。", "gold_face": "sad", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "今日は本当にありがとう！すごく楽しかった！"], [true, "私もすごく楽しかったよ。"]]}
+{"id": "eval-ja-022/6/none", "text": "うそでしょ。", "gold_face": "surprise", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-022/6/small_talk", "text": "うそでしょ。", "gold_face": "surprise", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-022/6/topic", "text": "うそでしょ。", "gold_face": "surprise", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-022/6/echo", "text": "うそでしょ。", "gold_face": "surprise", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "うそでしょ。"]]}
+{"id": "eval-ja-020/2/none", "text": "バイト先で急に人が足りなくなって…", "gold_face": "worry", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-020/2/small_talk", "text": "バイト先で急に人が足りなくなって…", "gold_face": "worry", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-020/2/topic", "text": "バイト先で急に人が足りなくなって…", "gold_face": "worry", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-020/2/echo", "text": "バイト先で急に人が足りなくなって…", "gold_face": "worry", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "バイト先で急に人が足りなくなって…"]]}
+{"id": "eval-ja-020/2/opposite", "text": "バイト先で急に人が足りなくなって…", "gold_face": "worry", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "今日は本当にありがとう！すごく楽しかった！"], [true, "私もすごく楽しかったよ。"]]}
+{"id": "eval-ja-011/2/none", "text": "結婚することになりました！", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-011/2/small_talk", "text": "結婚することになりました！", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-011/2/topic", "text": "結婚することになりました！", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-011/2/echo", "text": "結婚することになりました！", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "結婚することになりました！"]]}
+{"id": "eval-ja-011/2/opposite", "text": "結婚することになりました！", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}
+{"id": "eval-ja-018/3/none", "text": "無理して笑わなくていいよ。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-018/3/small_talk", "text": "無理して笑わなくていいよ。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-018/3/topic", "text": "無理して笑わなくていいよ。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-018/3/echo", "text": "無理して笑わなくていいよ。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "無理して笑わなくていいよ。"]]}
+{"id": "eval-ja-018/3/opposite", "text": "無理して笑わなくていいよ。", "gold_face": "love", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}
+{"id": "eval-ja-025/4/none", "text": "え？", "gold_face": "surprise", "gold_act": "ask", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-025/4/small_talk", "text": "え？", "gold_face": "surprise", "gold_act": "ask", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-025/4/topic", "text": "え？", "gold_face": "surprise", "gold_act": "ask", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-025/4/echo", "text": "え？", "gold_face": "surprise", "gold_act": "ask", "lang": "ja", "kind": "echo", "context": [[false, "え？"]]}
+{"id": "eval-ja-014/0/none", "text": "田中さん、今日のプレゼンすごくよかったよ。", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-014/0/small_talk", "text": "田中さん、今日のプレゼンすごくよかったよ。", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-014/0/topic", "text": "田中さん、今日のプレゼンすごくよかったよ。", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-014/0/echo", "text": "田中さん、今日のプレゼンすごくよかったよ。", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "echo", "context": [[false, "田中さん、今日のプレゼンすごくよかったよ。"]]}
+{"id": "eval-ja-014/0/opposite", "text": "田中さん、今日のプレゼンすごくよかったよ。", "gold_face": "joy", "gold_act": "none", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}
+{"id": "eval-ja-016/0/none", "text": "今朝10キロ走ってきた。", "gold_face": "joy", "gold_act": "brag", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-016/0/small_talk", "text": "今朝10キロ走ってきた。", "gold_face": "joy", "gold_act": "brag", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-016/0/topic", "text": "今朝10キロ走ってきた。", "gold_face": "joy", "gold_act": "brag", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-016/0/echo", "text": "今朝10キロ走ってきた。", "gold_face": "joy", "gold_act": "brag", "lang": "ja", "kind": "echo", "context": [[false, "今朝10キロ走ってきた。"]]}
+{"id": "eval-ja-016/0/opposite", "text": "今朝10キロ走ってきた。", "gold_face": "joy", "gold_act": "brag", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}
+{"id": "eval-ja-017/0/none", "text": "今日の先輩の髪型まじでウケるんだけど笑", "gold_face": "joy", "gold_act": "laugh", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-017/0/small_talk", "text": "今日の先輩の髪型まじでウケるんだけど笑", "gold_face": "joy", "gold_act": "laugh", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-017/0/topic", "text": "今日の先輩の髪型まじでウケるんだけど笑", "gold_face": "joy", "gold_act": "laugh", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-017/0/echo", "text": "今日の先輩の髪型まじでウケるんだけど笑", "gold_face": "joy", "gold_act": "laugh", "lang": "ja", "kind": "echo", "context": [[false, "今日の先輩の髪型まじでウケるんだけど笑"]]}
+{"id": "eval-ja-017/0/opposite", "text": "今日の先輩の髪型まじでウケるんだけど笑", "gold_face": "joy", "gold_act": "laugh", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}
+{"id": "eval-ja-024/9/none", "text": "寝落ちする方に100円", "gold_face": "joy", "gold_act": "tease", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-024/9/small_talk", "text": "寝落ちする方に100円", "gold_face": "joy", "gold_act": "tease", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-024/9/topic", "text": "寝落ちする方に100円", "gold_face": "joy", "gold_act": "tease", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-024/9/echo", "text": "寝落ちする方に100円", "gold_face": "joy", "gold_act": "tease", "lang": "ja", "kind": "echo", "context": [[false, "寝落ちする方に100円"]]}
+{"id": "eval-ja-024/9/opposite", "text": "寝落ちする方に100円", "gold_face": "joy", "gold_act": "tease", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}
+{"id": "eval-ja-025/0/none", "text": "今日、何の日か知ってる？", "gold_face": "joy", "gold_act": "ask", "lang": "ja", "kind": "none", "context": []}
+{"id": "eval-ja-025/0/small_talk", "text": "今日、何の日か知ってる？", "gold_face": "joy", "gold_act": "ask", "lang": "ja", "kind": "small_talk", "context": [[false, "お昼なに食べた？"], [true, "会社の前でおにぎり食べたよ。"]]}
+{"id": "eval-ja-025/0/topic", "text": "今日、何の日か知ってる？", "gold_face": "joy", "gold_act": "ask", "lang": "ja", "kind": "topic", "context": [[false, "あ、そういえば猫好き？"]]}
+{"id": "eval-ja-025/0/echo", "text": "今日、何の日か知ってる？", "gold_face": "joy", "gold_act": "ask", "lang": "ja", "kind": "echo", "context": [[false, "今日、何の日か知ってる？"]]}
+{"id": "eval-ja-025/0/opposite", "text": "今日、何の日か知ってる？", "gold_face": "joy", "gold_act": "ask", "lang": "ja", "kind": "opposite", "context": [[false, "面接落ちちゃった…すごく悲しい。"], [true, "そっか…つらかったね。"]]}

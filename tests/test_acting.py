@@ -1204,6 +1204,132 @@ def test_a_take_hands_the_eyes_over_to_the_feeling():
         assert dip < 0.15, (name, round(dip, 2))
 
 
+def test_the_take_comes_on_quick_yet_without_a_jolt():
+    """The take (TAKE) is a quick beat of surprise, yet it moves the face less than 0.2 a frame, as everything else
+    does (test_the_face_flows_from_one_moment_to_the_next): its 0.55 in 0.1 s jumped 0.26 in a frame."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[걱정 0.4] 내일 놀이공원 간다! [기쁨 0.9] 너무 신나!"}]})
+    assert perf.layers["accent"].pulses.get(f"expr:surprise@{fc.LIPS}")  # (a take, before 너무 신나!)
+    poses = perf.poses()
+    for ch in {c for p in poses for c in p if c.startswith(fc.EXPR + "surprise@")}:
+        v = [p.get(ch, 0.0) for p in poses]
+        assert max(abs(b - a) for a, b in zip(v, v[1:])) < 0.2, ch
+
+
+def test_pain_and_disgust_are_faces_of_their_own_worn_by_their_words():
+    """아픔 (a wince) and 역겨움 (yuck) were worn as fear or surprise and as unamused or angry: faces of their own now, by
+    a tag, by the words that say them and by the interjections ("아야!", "웩"), the model's once it is trained on them
+    (catalog/recipes.json, docs/acting-judgment.md)."""
+    def worn(text):
+        return [b.emotion for b in acting.perform({"lines": [{"speaker": "bot", "text": text}]}).beats if b.speaker == "bot"]
+    assert worn("[아픔] 발목을 삐었어.") == ["pain"] and worn("[역겨움] 그걸 먹으라고?") == ["disgust"]
+    assert worn("발목 삐어서 아파 죽겠어.") == ["pain"] and worn("으 진짜 징그러워.") == ["disgust"]
+    assert worn("아야!") == ["pain"] and worn("웩") == ["disgust"] and worn("Ouch!") == ["pain"]
+    assert worn("강아지가 많이 아프대.") == ["worry"]  # (another's pain is a worry)
+    assert {"pain", "disgust"} <= set(acting.FACES) and acting.SPLIT["pain"] == ("pain", "none")
+
+
+def test_disgust_sticks_the_tongue_out_and_takes_it_back_in():
+    """역겨움 sticks the tongue all the way out as the feeling comes on ("웩"), and takes it back in (YUCK_TONGUE): held
+    out the whole line it read as a face stuck that way. Mild (under the recipe's "tongue" level), it stays in."""
+    def tongue(text):
+        return [p.get("tongue_out", 0.0) for p in acting.perform({"lines": [{"speaker": "bot", "text": text}]}).poses()]
+    t = tongue("[역겨움 0.7] 웩, 이게 무슨 냄새야. 진짜 토할 것 같아.")
+    out = [k for k, v in enumerate(t) if v > 0.5]
+    assert max(t) > 0.95 and out and (out[-1] - out[0]) / acting.FPS < 1.0 and t[-1] == 0.0
+    assert max(tongue("[역겨움 0.4] 이게 무슨 냄새야.")) == 0.0
+    assert "tongue_out" not in expressions.EXPRESSIONS["disgust"].extra  # (the face itself: the tongue in)
+
+
+def test_disgust_says_its_words_once_the_tongue_is_back_in():
+    """"웩": the mouth opens, the tongue comes out, both held still, and the words come once the tongue is back in
+    (YUCK_HOLD): a mouth talking with the tongue out looked wrong. Its first syllable starts that much later."""
+    def first(text):  # (the performance, s its first character is said)
+        p = acting.perform({"lines": [{"speaker": "bot", "text": text}]})
+        return p, p.lines[0]["chars"][0][1]
+    p, late = first("[역겨움 0.7] 웩, 이게 무슨 냄새야.")
+    _, plain = first("[역겨움 0.4] 웩, 이게 무슨 냄새야.")
+    assert late >= plain + acting.YUCK_HOLD - 0.01
+    poses = p.poses()
+    out = [k for k, q in enumerate(poses) if q.get("tongue_out", 0.0) > 0.05]
+    assert out and out[-1] / acting.FPS < late  # the tongue in before the first syllable
+    # the mouth held open, still, while the tongue is out
+    mouths = [fc.controls(poses[k]).morphs["mouth"] for k in out if poses[k].get("tongue_out", 0.0) > 0.95]
+    assert mouths and sum(mouths[0].values()) > 0.3
+    for m in mouths:
+        assert set(m) == set(mouths[0]) and all(abs(m[k] - mouths[0][k]) < 0.01 for k in m), m
+
+
+def test_a_strong_disgust_darkens_the_face_with_the_scared_shade():
+    """"우웩!": disgust at its strongest casts the scared face's shade over the face (fear_shade); "웩" does not."""
+    def effects(text):
+        return {e[2] for e in acting.perform({"lines": [{"speaker": "bot", "text": text}]}).effects}
+    assert "fear_shade" in effects("우웩!") and "fear_shade" in effects("[역겨움 1.0] 이게 무슨 냄새야.")
+    assert "fear_shade" not in effects("웩") and "fear_shade" not in effects("[역겨움 0.7] 이게 무슨 냄새야.")
+
+
+def test_a_strong_feeling_passing_over_the_face_comes_on_without_a_jolt():
+    """A feeling too brief for a face of its own passes over the face held (GLANCE), quickly yet less than 0.2 a frame,
+    as the take does: "으악!" (fear at 1.0, as listed) before "깜짝이야!" rose 0.5 in 0.12 s, 0.2 in a frame."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "으악! 깜짝이야! 심장 떨어질 뻔했어."}]})
+    assert perf.layers["accent"].pulses.get(f"{fc.EXPR}fear@head")  # (the fear passes over the surprise)
+    poses = perf.poses()
+    for ch in {c for p in poses for c in p if c.startswith(fc.EXPR + "fear@")}:
+        v = [p.get(ch, 0.0) for p in poses]
+        assert max(abs(b - a) for a, b in zip(v, v[1:])) < 0.2, ch
+
+
+def model_gesture(face, act, level, text):
+    """The body gesture a line said with the model's face, act and level (sure of them) is acted with, or None."""
+    feel = acting.JOIN.get((face, act)) or acting.JOIN[face, "none"]
+    beat = {"emotion": feel, "intensity": level, "cue": "none", "face": face, "act": act, "sure": 0.99, "hold": False}
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": text, "beats": [beat]}]})
+    return perf.lines[0]["acted"][0]["gesture"]
+
+
+def test_only_a_surprise_at_its_strongest_throws_the_arms_up():
+    """"헐", "엥?", "아!", "설마…" said with a surprise of 0.7 threw both arms up, played whole for a short line and
+    smaller for a longer one: too much for a mild surprise (docs/acting-judgment.md). Below 1.0 the face says it
+    alone, the brows up and the eyes wide."""
+    assert model_gesture("surprise", "none", 0.7, "그게 정말 무슨 말이야?") is None
+    assert model_gesture("surprise", "none", 0.7, "헐 진짜?") is None
+    assert model_gesture("surprise", "none", 1.0, "뭐라고?!") == "surprised"
+    assert model_gesture("surprise", "none", 1.0, "그게 정말 무슨 말이야?") == "surprised"
+
+
+def test_the_recipes_leave_out_the_gestures_people_rated_awkward():
+    """People rated a fist with an angry face, a hand on the chest with a loving one and a hop awkward (the v6 gesture
+    rating: the model's are left out by cue_skip_faces and cue_allow), and the recipes made them all the same: the
+    fist from 0.55 (whole for a short line: "그게 무슨 상관이야!" was rated awkward), the hand from 0.7, the hop from
+    0.95. A touched face and a thanks still put the hand on the chest (12 of 13 rated fitting)."""
+    assert model_gesture("angry", "none", 0.7, "그게 무슨 상관이야!") is None
+    assert model_gesture("angry", "none", 1.0, "아오!") is None
+    assert model_gesture("angry", "none", 1.0, "너 진짜 왜 자꾸 그런 식으로 말해?") is None
+    assert model_gesture("love", "none", 1.0, "하루도 너 잊은 적 없어.") is None
+    assert model_gesture("joy", "none", 1.0, "오늘 날씨가 정말 끝내주게 좋다!") is None
+    assert model_gesture("touched", "none", 0.7, "그 말 들으니까 마음이 뭉클해.") == "chest"
+    assert model_gesture("joy", "thank", 0.7, "정말 고마워.") == "chest"
+
+
+def test_no_word_gives_a_gesture_people_rated_awkward_with_the_face():
+    """The words' gestures go by the same rating (GESTURE_SKIP_FACES, GESTURE_LEFT_OUT: as chat_classify leaves out
+    the model's): no hop for "신난다!", no hand on the chest for "사랑해." or "진심이야." said lovingly, no
+    fist with anger. A touched one still puts the hand there. A tag written in the script still asks for any of them."""
+    assert model_gesture("joy", "none", 1.0, "신난다!") != "hop"
+    assert model_gesture("love", "none", 0.7, "사랑해.") != "chest"
+    assert model_gesture("touched", "none", 0.7, "진심이야.") == "chest"
+    assert model_gesture("love", "none", 0.7, "진심이야.") != "chest"
+    tagged = acting.perform({"lines": [{"speaker": "bot", "text": "[화남 0.9] [주먹] 진짜 화나!"}]})
+    assert [g for _, g in tagged.gestures] == ["angry"]
+
+
+def test_the_gestures_left_out_are_the_ones_the_model_contract_leaves_out():
+    import chat_classify as cc
+    gesture_of = lambda cue: acting.GESTURE_TAGS[acting.CUE_TAGS[cue]]  # noqa: E731 (a cue's tag's gesture)
+    assert {gesture_of(c): tuple(f) for c, f in cc.CUE_SKIP_FACES.items()} == acting.GESTURE_SKIP_FACES
+    left_out = {gesture_of(c) for c in acting.CUE_TAGS if c not in cc.CUE_ALLOW and acting.CUE_TAGS[c] in acting.GESTURE_TAGS}
+    assert left_out == set(acting.GESTURE_LEFT_OUT)
+
+
 def test_quick_syllables_share_a_beat_and_lips_always_close():
     sylls, _ = acting.syllable_mouths("아아아아아아 밥", 0.0, rate=0.06)
     beats = acting.mouth_beats(sylls)
@@ -1469,10 +1595,11 @@ def test_a_sincere_word_lays_the_hand_on_the_chest_without_a_heart():
 
 
 def test_a_feeling_a_little_weaker_makes_a_small_gesture():
-    """Surprise between GESTURE_SMALL_FROM and its gesture's threshold: the arms go up half way (gesture_sizes)."""
-    small = acting.perform({"lines": [{"speaker": "bot", "text": "[놀람 0.6] 어 그게 뭐야"}]})
-    full = acting.perform({"lines": [{"speaker": "bot", "text": "[놀람 0.9] 어 그게 뭐야"}]})
-    assert [n for _, n in small.gestures] == [n for _, n in full.gestures] == ["surprised"]
+    """Fear between GESTURE_SMALL_FROM and its gesture's threshold: the flinch half way (gesture_sizes). (A surprise
+    that mild is the face's alone: test_only_a_surprise_at_its_strongest_throws_the_arms_up.)"""
+    small = acting.perform({"lines": [{"speaker": "bot", "text": "[두려움 0.6] 어 저기 뭐 있어"}]})
+    full = acting.perform({"lines": [{"speaker": "bot", "text": "[두려움 0.9] 어 저기 뭐 있어"}]})
+    assert [n for _, n in small.gestures] == [n for _, n in full.gestures] == ["scared"]
     assert small.gesture_sizes == {0: acting.GESTURE_SMALL_SIZE} and not full.gesture_sizes
     arm = lambda perf: max(abs(f.get("forearm_R", ((0, 0), 0.0, (100, 100)))[1]) for f in perf.bodies())  # noqa: E731
     assert arm(small) == pytest.approx(acting.GESTURE_SMALL_SIZE * arm(full), rel=0.2)
@@ -1499,7 +1626,7 @@ def test_the_commonest_feelings_do_something_besides_their_face():
     perf, peak = acted("[기쁨:0.7] 오늘 날씨가 정말 맑고 따뜻하네.")
     assert perf.layers["body"].pulses["bounce"] and not perf.gestures
     perf, _ = acted("[기쁨:1.0] 오늘 날씨가 참 맑고 따뜻하네.")
-    assert [g for _, g in perf.gestures] == ["hop"] and perf.gesture_sizes == {0: acting.JOY_HOP}
+    assert perf.layers["body"].pulses["bounce"] and not perf.gestures  # (no hop: rated awkward, catalog/recipes.json)
     perf, _ = acted("[기대:0.7] 내일 드디어 여행 간다.")
     assert [m for _, m in perf.marks] == ["heartbeat"]
     perf, peak = acted("[장난:0.7] 그걸 이제 알았어.")
@@ -1525,7 +1652,8 @@ def test_the_heart_is_sent_only_by_a_sentence_ending_in_liking():
         return [g for _, g in acting.perform({"lines": [{"speaker": "bot", "text": text}]}).gestures]
     assert gestures("나 너 정말 좋아해.") == ["thanks"] and gestures("사랑해요~") == ["thanks"]
     assert gestures("나 좋아해?") != ["thanks"] and gestures("나 그거 안 좋아해.") != ["thanks"]
-    assert gestures("좋아해서 그랬어.") == ["chest"] and gestures("정말 고마워.") == ["chest"]
+    assert "thanks" not in gestures("좋아해서 그랬어.") and gestures("정말 고마워.") == ["chest"]
+    assert gestures("진심이야.") == ["chest"]  # (a loving face would not: GESTURE_SKIP_FACES)
     assert gestures("고백을 다섯 번만 해도 될까요?") == []
 
 
@@ -1583,7 +1711,7 @@ def test_a_sentence_does_what_its_face_and_its_act_do():
     assert acting.recipe("sad", "thank")["held"] and acting.recipe("sad", "thank")["head"] == "bow"
     assert "mark" not in acting.recipe("unamused", "probe") and acting.recipe("surprise", "realize")["mark"] == "bulb"
     assert all("gaze" in parts for parts in acting.RECIPES["faces"].values())
-    assert set(acting.SPLIT) == set(acting.LABELS) and len(acting.JOIN) == 29 and "firm" in acting.FACES
+    assert set(acting.SPLIT) == set(acting.LABELS) and len(acting.JOIN) == 31 and "firm" in acting.FACES
     line = {"speaker": "bot", "text": "그동안 정말 많이 챙겨 줬는데 이제 못 보겠네.",
             "beats": [{"emotion": "sad", "intensity": 0.7, "cue": "none", "face": "sad", "act": "thank", "sure": 0.9}]}
     perf = acting.perform({"lines": [line]})
@@ -1636,7 +1764,7 @@ def test_a_motion_played_whole_brings_its_face_and_head_till_the_next_face_comes
     assert max(abs(head(m, k) - head(plain, k)) for k in ks) > 3
     assert all(m.morphs["mouth"][t].value(k) == plain.morphs["mouth"][t].value(k) for t in plain.morphs["mouth"] for k in ks)
     assert m.bones["head"].rotate.value(m.frames) == pytest.approx(plain.bones["head"].rotate.value(m.frames))  # (rest)
-    perf, m, plain = both("[놀람] 헐, 진짜?!")
+    perf, m, plain = both("[놀람 1.0] 헐, 진짜?!")  # (whole only at its strongest: WHOLE_FROM)
     assert [perf.gestures[i][1] for i in perf.wholes] == ["surprised"]
     assert max(abs(head(m, k) - head(plain, k)) for k in range(m.frames + 1)) > 3  # (the head thrown back)
     perf, m, plain = both("[피곤함] 졸려. 어제 한숨도 못 잤거든.")
@@ -1673,14 +1801,14 @@ def test_a_long_message_shown_all_at_once_is_acted_in_short():
 def test_a_quiet_peak_is_said_after_a_pause_with_no_mark_or_gesture():
     """A quiet face (a recipe's "quiet") at the strongest of its line, at its fullest or turned to: a pause before it,
     no mark and no gesture of the feeling, the eyes kept on the listener, said slowly; its effects stay. A loud face
-    (angry) gestures as before; a quiet one that is not the peak, or mild, is said as ever."""
+    (surprise) gestures as before; a quiet one that is not the peak, or mild, is said as ever."""
     def acted(text):
         perf = acting.perform({"lines": [{"speaker": "bot", "text": text}]})
         return perf, [a for l in perf.lines for a in l["acted"]]
     perf, (a,) = acted("[감동:1.0] 이런 건 처음 받아 봐서 뭐라고 해야 할지 모르겠어.")
     assert a["quiet"] and a["gesture"] is None and not perf.gestures
-    loud, (b,) = acted("[화남:1.0] 이런 건 처음 받아 봐서 뭐라고 해야 할지 모르겠어.")
-    assert not b["quiet"] and b["gesture"] == "angry"
+    loud, (b,) = acted("[놀람:1.0] 이런 건 처음 받아 봐서 뭐라고 해야 할지 모르겠어.")
+    assert not b["quiet"] and b["gesture"] == "surprised"
     assert perf.beats[0].start == pytest.approx(loud.beats[0].start + acting.QUIET_PAUSE)
     assert not perf.layers["look"].pulses.get("gaze_x")  # (not said looking away)
     perf, (first, second) = acted("[잔잔함:0.4] 케이크는 잘 먹을게… [슬픔:0.7] 근데 내 생일은 어제야.")
@@ -1717,8 +1845,8 @@ def test_the_new_faces_and_pairs_have_recipes():
 def test_a_feeling_held_in_is_worn_low_with_nothing_but_the_face():
     """The model's "hold": the face at HOLD_FACE of its level, no mark (on its word either), no gesture, no motion
     whole, the eyes down and aside while it is said."""
-    beat = {"emotion": "angry", "intensity": 1.0, "cue": "none", "face": "angry", "act": "none", "sure": 0.9}
-    line = lambda **more: {"speaker": "bot", "text": "됐어, 진짜 화나지만 그만하자.", "beats": [{**beat, **more}]}  # noqa: E731
+    beat = {"emotion": "fear", "intensity": 1.0, "cue": "none", "face": "fear", "act": "none", "sure": 0.9}
+    line = lambda **more: {"speaker": "bot", "text": "됐어, 진짜 무섭지만 그만하자.", "beats": [{**beat, **more}]}  # noqa: E731
     loud, held = acting.perform({"lines": [line()]}), acting.perform({"lines": [line(hold=True)]})
     assert loud.gestures and loud.marks and not held.gestures and not held.marks
     a, = held.lines[0]["acted"]
