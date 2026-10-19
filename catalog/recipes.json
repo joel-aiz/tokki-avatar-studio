@@ -6,7 +6,7 @@
     "Parts. feel: the expression (expressions.py). gaze: where the eyes go while it is felt (to: [x, y] or null = on the listener; away: how much of the time).",
     "mark: a comic mark (acting.MARK_CLIPS). gesture: [gesture, the level it is made from]. held: [[layer, channel, value, to a side at random]] while the sentence is said.",
     "glance: a look aside as it starts (how far). effects: [[effect, the level from]] (rig_pose.EFFECTS). bob: the body bobs twice. wink: a wink as the words end.",
-    "head: 'bow'. motion: the emotion motion played whole (its body) for a short sentence that says just this.",
+    "head: 'bow'. motion: the emotion motion played whole (its body) for a short sentence that says just this. tongue: the level from which the tongue comes out and goes back in as the feeling comes on (acting.YUCK_TONGUE).",
     "No face has a gesture or a motion people rated awkward with it (the v6 gesture rating, as the model's are left out: cue_skip_faces, cue_allow): no fist with anger (its motion is the fist), no hand on the chest with love, no hop with joy.",
     "quiet: a face whose strongest moment is quiet: at its peak in a line no mark and no gesture; a pause before it, the eyes on the listener, said slowly, held after (acting.QUIET_*).",
     "model: false = not one the acting model says yet (tags and the rules only): a face or an act added here first, seen in the studio, then labeled and trained (none now: firm, resigned and plead are the model's).",
@@ -69,7 +69,7 @@
     "firm": {"gaze": {"to": null, "away": 0.05}, "held": [["head", "head_pitch", 0.12, false]]},
     "resigned": {"quiet": true, "gaze": {"to": [0.4, 0.35], "away": 0.6}, "mark": "sigh", "held": [["head", "head_tilt", 0.15, true]]},
     "pain": {"gaze": {"to": [0.3, 0.45], "away": 0.6}, "mark": "sweat", "gesture": ["scared", 0.75]},
-    "disgust": {"gaze": {"to": [0.6, 0.05], "away": 0.7}, "held": [["head", "head_turn", 0.3, true]], "effects": [["fear_shade", 0.95]]}
+    "disgust": {"gaze": {"to": [0.6, 0.05], "away": 0.7}, "held": [["head", "head_turn", 0.3, true]], "effects": [["fear_shade", 0.95]], "tongue": 0.65}
   },
   "acts": {
     "ask": {"label": "질문", "mark": "question", "motion": "curious"},

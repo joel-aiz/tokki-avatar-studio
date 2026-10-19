@@ -233,6 +233,8 @@ pub struct RecipeParts {
     /// "bow"
     pub head: Option<String>,
     pub wink: Option<bool>,
+    /// the level from which the tongue comes out and goes back in as the feeling comes on (YUCK_TONGUE)
+    pub tongue: Option<f64>,
     /// the face's parts an act takes the place of (None: ACT_MUTES)
     pub mutes: Option<Vec<String>>,
     /// an act's name in Korean, for the studio
@@ -401,6 +403,11 @@ pub struct Rules {
     #[serde(rename = "NOD")] pub nod: Vec<[f64; 2]>,
     #[serde(rename = "SHAKE")] pub shake: Vec<[f64; 2]>,
     #[serde(rename = "TAKE")] pub take: Vec<[f64; 2]>,
+    /// "웩": the mouth open and the tongue out and back in as a face with a recipe's "tongue" comes on, the words
+    /// YUCK_HOLD s later (s from the sentence's start)
+    #[serde(rename = "YUCK_MOUTH")] pub yuck_mouth: Vec<[f64; 2]>,
+    #[serde(rename = "YUCK_TONGUE")] pub yuck_tongue: Vec<[f64; 2]>,
+    #[serde(rename = "YUCK_HOLD")] pub yuck_hold: f64,
     /// the large moves' curves from a sentence's close (VARY_MOVES): head_pitch, head_tilt, head_pitch
     #[serde(rename = "VARY_BIG_NOD")] pub vary_big_nod: Vec<[f64; 2]>,
     #[serde(rename = "VARY_TILT_HOLD")] pub vary_tilt_hold: Vec<[f64; 2]>,
@@ -667,7 +674,7 @@ impl Rules {
             low_high(name, r)?;
         }
         for (name, keys) in [("BOW", &self.bow), ("EMPHASIS_PEAK", &self.emphasis_peak), ("GLANCE", &self.glance),
-                             ("MICRO", &self.micro), ("NOD", &self.nod), ("SHAKE", &self.shake), ("TAKE", &self.take),
+                             ("MICRO", &self.micro), ("NOD", &self.nod), ("SHAKE", &self.shake), ("TAKE", &self.take), ("YUCK_MOUTH", &self.yuck_mouth), ("YUCK_TONGUE", &self.yuck_tongue),
                              ("VARY_BIG_NOD", &self.vary_big_nod), ("VARY_TILT_HOLD", &self.vary_tilt_hold),
                              ("VARY_CHIN_UP", &self.vary_chin_up)] {
             curve(name, keys)?;

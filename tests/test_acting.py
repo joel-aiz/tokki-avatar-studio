@@ -1211,6 +1211,37 @@ def test_pain_and_disgust_are_faces_of_their_own_worn_by_their_words():
     assert {"pain", "disgust"} <= set(acting.FACES) and acting.SPLIT["pain"] == ("pain", "none")
 
 
+def test_disgust_sticks_the_tongue_out_and_takes_it_back_in():
+    """역겨움 sticks the tongue all the way out as the feeling comes on ("웩"), and takes it back in (YUCK_TONGUE): held
+    out the whole line it read as a face stuck that way. Mild (under the recipe's "tongue" level), it stays in."""
+    def tongue(text):
+        return [p.get("tongue_out", 0.0) for p in acting.perform({"lines": [{"speaker": "bot", "text": text}]}).poses()]
+    t = tongue("[역겨움 0.7] 웩, 이게 무슨 냄새야. 진짜 토할 것 같아.")
+    out = [k for k, v in enumerate(t) if v > 0.5]
+    assert max(t) > 0.95 and out and (out[-1] - out[0]) / acting.FPS < 1.0 and t[-1] == 0.0
+    assert max(tongue("[역겨움 0.4] 이게 무슨 냄새야.")) == 0.0
+    assert "tongue_out" not in expressions.EXPRESSIONS["disgust"].extra  # (the face itself: the tongue in)
+
+
+def test_disgust_says_its_words_once_the_tongue_is_back_in():
+    """"웩": the mouth opens, the tongue comes out, both held still, and the words come once the tongue is back in
+    (YUCK_HOLD): a mouth talking with the tongue out looked wrong. Its first syllable starts that much later."""
+    def first(text):  # (the performance, s its first character is said)
+        p = acting.perform({"lines": [{"speaker": "bot", "text": text}]})
+        return p, p.lines[0]["chars"][0][1]
+    p, late = first("[역겨움 0.7] 웩, 이게 무슨 냄새야.")
+    _, plain = first("[역겨움 0.4] 웩, 이게 무슨 냄새야.")
+    assert late >= plain + acting.YUCK_HOLD - 0.01
+    poses = p.poses()
+    out = [k for k, q in enumerate(poses) if q.get("tongue_out", 0.0) > 0.05]
+    assert out and out[-1] / acting.FPS < late  # the tongue in before the first syllable
+    # the mouth held open, still, while the tongue is out
+    mouths = [fc.controls(poses[k]).morphs["mouth"] for k in out if poses[k].get("tongue_out", 0.0) > 0.95]
+    assert mouths and sum(mouths[0].values()) > 0.3
+    for m in mouths:
+        assert set(m) == set(mouths[0]) and all(abs(m[k] - mouths[0][k]) < 0.01 for k in m), m
+
+
 def test_a_strong_disgust_darkens_the_face_with_the_scared_shade():
     """"우웩!": disgust at its strongest casts the scared face's shade over the face (fear_shade); "웩" does not."""
     def effects(text):

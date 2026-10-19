@@ -180,7 +180,7 @@ macro_rules! recipe_parts {
         }
     };
 }
-recipe_parts!(gaze, bob, effects, gesture, glance, held, mark, motion, quiet, eye_contact, head, wink, mutes, label, model);
+recipe_parts!(gaze, bob, effects, gesture, glance, held, mark, motion, quiet, eye_contact, head, wink, tongue, mutes, label, model);
 
 /// acting.py: recipe (87). The parts of a face with an act laid over it (catalog/recipes.json). A face the recipes
 /// do not have is an error (Python: KeyError); an act they do not have mutes the face's parts and adds none.

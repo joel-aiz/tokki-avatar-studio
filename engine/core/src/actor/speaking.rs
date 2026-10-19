@@ -243,6 +243,18 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         let came_on = stage.onset(&sentences[k].emotion, sentences[k].intensity, t - rules.lead)?;
         let under = unders.get(k).ok_or_else(|| input("a sentence with no mood under it"))?.as_ref().map(|(mix, level)| (mix, *level));
         let mood = stage.mood_from(&sentences[k].emotion, sentences[k].intensity, t - rules.lead, under)?;
+        if parts.tongue.is_some_and(|need| need != 0.0 && came_on && sentences[k].intensity >= need) && !quiet && !bitter && !sentences[k].hold {
+            // the tongue out and back in as the feeling comes on, then the words ("웩": YUCK_*)
+            stage.accent.pulse("mouth_open", t, &curve(&rules.yuck_mouth));
+            stage.accent.pulse("tongue_out", t, &curve(&rules.yuck_tongue));
+            let tongue_in = rules.yuck_tongue.last().map_or(0.0, |key| key[0]);
+            for ch in &rules.mouth_channels {
+                // (the words' mouth at rest meanwhile: their first eased in under the tongue)
+                stage.mouth.add(ch, t, 0.0);
+                stage.mouth.add(ch, t + tongue_in, 0.0);
+            }
+            t += rules.yuck_hold;
+        }
         let (mut sylls, stop) = syllable_mouths(rules, &sentences[k].text, t, stage.syllable / mood.speed * if quiet { rules.quiet_slow } else { 1.0 })?;
         // (a plan cannot last this long, or hold this many keys: refused here, before what is laid over the sentence)
         check_time("a sentence ends", stop)?;

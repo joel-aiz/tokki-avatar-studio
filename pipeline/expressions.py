@@ -116,11 +116,11 @@ EXPRESSIONS = {
     # ducked and tilted away (read fear or sad before, and the arms went up for "아야!")
     "pain": Expression("아픔", extra={"brow_sad": 1.0, "lid_sad": 0.45, "lid_heavy": 0.3, "grimace": 1.0, "teary": 0.5,
                                     "head_pitch": 0.35, "head_tilt": 0.35, "head_turn": 0.2}),
-    # yuck ("웩", "징그러워"): flat lids, the brows down, the tongue out, the head drawn back and away (read unamused,
-    # angry or surprised before). The tongue all the way out from 0.4 (the channel stops at 1): half way out it was a
-    # third of the mouth wide and read as a sulk; out, about 60%
+    # yuck ("웩", "징그러워"): flat lids, the brows down, a twisted mouth, the head drawn back and away (read unamused,
+    # angry or surprised before). The tongue is not the face's: it comes out and goes back in as the feeling comes on
+    # (catalog/recipes.json "tongue", acting.YUCK_TONGUE), all the way out (about 60% of the mouth wide)
     "disgust": Expression("역겨움", extra={"lid_flat": 0.45, "brow_low": 0.5, "brow_angry": 0.2, "frown": 0.5,
-                                       "tongue_out": 2.5, "mouth_open": 0.15, "head_turn": -0.45, "head_pitch": -0.3}),
+                                       "mouth_open": 0.15, "head_turn": -0.45, "head_pitch": -0.3}),
 }
 
 _MOTIONS = {}

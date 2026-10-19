@@ -242,6 +242,13 @@ TAKE_BEFORE = {"joy", "laugh", "fear"}
 TAKE_FROM = 0.8
 TAKE = [(0.0, 0.0), (0.15, 0.55), (0.28, 0.55), (0.45, 0.0)]  # the surprise's weight, before the feeling comes on
 # (up in 0.15 s: in 0.1 s it jumped 0.26 in a frame, a jolt; a face moves less than 0.2 a frame)
+# "웩": as a face with a recipe's "tongue" comes on (disgust) the mouth opens, the tongue comes all the way out, both
+# held still, and the tongue goes back in; the words only after (YUCK_HOLD s later than they would be: s from the
+# sentence's start). Held out the whole line it read as a face stuck that way; a mouth talking with it out, wrong.
+# A voiced line keeps the voice's time: no tongue
+YUCK_MOUTH = [(-0.05, 0.0), (0.1, 0.3), (0.8, 0.3), (0.95, 0.0)]
+YUCK_TONGUE = [(0.0, 0.0), (0.2, 1.0), (0.65, 1.0), (0.85, 0.0)]
+YUCK_HOLD = 0.95
 
 # a streamed answer ({"stream": {"cps": ...}} in the script: a chatbot's reply coming in as text): a sentence is
 # said once all of it has come in, this long after its last character; waiting longer than STREAM_LOOK, the
@@ -2416,6 +2423,14 @@ def perform(script):
                         accent.pulse(f"{ch}@{fc.LIPS if region == 'mouth' else region}", t - LEAD + lag, passed)
             came_on = onset(s.emotion, s.intensity, t - LEAD)
             mood = mood_from(s.emotion, s.intensity, t - LEAD, unders[k])
+            if parts.get("tongue") and came_on and s.intensity >= parts["tongue"] and not quiet and not bitter and \
+                    not s.hold and not said:  # the tongue out and back in as the feeling comes on, then the words
+                accent.pulse("mouth_open", t, YUCK_MOUTH)
+                accent.pulse("tongue_out", t, YUCK_TONGUE)
+                for ch in MOUTH_CHANNELS:  # (the words' mouth at rest meanwhile: their first eased in under the tongue)
+                    mouth.add(ch, t, 0.0)
+                    mouth.add(ch, t + YUCK_TONGUE[-1][0], 0.0)
+                t += YUCK_HOLD
             if said:
                 sylls = [(voice_t0 + a, voice_t0 + b, pose, ss, se) for a, b, pose, ss, se in said[2]]
                 s.stop = voice_t0 + said[1]

@@ -1369,6 +1369,54 @@ def unamused(fps=30, frames=90):
     return m
 
 
+DISGUST_TURN = -0.35  # head_turn: away from the thing, held
+DISGUST_GAG = 16      # "웩": the frame the tongue is all the way out and the body heaves
+
+
+def disgust(fps=30, frames=60):
+    """2 s of "우웩" (🤢): the head draws back, chin up, and turns away, the lids squeeze half shut with a straight
+    edge, the brows low, the lips pressed; then "웩": the body heaves forward, the mouth opens a little and the
+    tongue comes all the way out, and goes back in (held out it read as a face stuck that way); a shudder. The
+    scared face's shade drains the upper face meanwhile (as the user asked: 무서움 그림자), the ears laid back."""
+    m = Motion("disgust", fps, frames)
+    on, off = 6, 46
+    gag, back = DISGUST_GAG, DISGUST_GAG + 14  # the tongue out by gag, back in by back + 5
+    m.opacity["fear_shade"] = fade(on, off, frames, fade_len=6)
+    m.opacity["lids"] = show(2, frames - 3, frames)
+    m.morphs["lids"] = {"flat": Track([(0, 0), (on, 0), (on + 6, 0.8), (off, 0.8), (off + 8, 0), (frames, 0)])}
+    brows(m, {"low": hold(on + 6, off, frames, 0.8, 0), "angry": hold(on + 6, off, frames, 0.3, 0)})
+    m.opacity["teeth"] = fade_out(on, off + 4, frames)
+    # one after another: the mouth opens, then the tongue comes out; both held still; the tongue goes back in, then
+    # the mouth shuts
+    pressed = Track([(0, 0), (on, 0), (on + 6, 1), (gag - 7, 1), (gag - 3, 0), (back + 8, 0), (back + 12, 1), (off, 1),
+                     (off + 6, 0), (frames, 0)])
+    opened = Track([(0, 0), (gag - 7, 0), (gag - 3, 0.35), (back + 5, 0.35), (back + 9, 0), (frames, 0)])
+    mouth(m, flat=pressed, open=opened)
+    # the tongue has a track of its own ("out"), so it follows the mouth no more: it takes the mouth's shapes as
+    # face_channels gives them, all but what the tongue out takes
+    out = Track([(0, 0), (gag - 3, 0), (gag + 1, 1), (back, 1), (back + 5, 0), (frames, 0)])
+    m.morphs["tongue"] = {"out": out, **{name: Track.sampled(lambda f, t=t: float(t.value(f)) * (1 - float(out.value(f))),
+                                                             frames, TAIL_SAMPLE_STEP)
+                                         for name, t in m.morphs["mouth"].items()}}
+    # drawn back and away from it, the chin up; at "웩" the head bows a little with the heave and comes back
+    turn(m, Track([(0, 0), (on, 0), (on + 8, DISGUST_TURN), (off, DISGUST_TURN), (off + 8, 0), (frames, 0)]))
+    pitch(m, Track([(0, 0), (on, 0), (on + 6, -0.4), (gag - 4, -0.4), (gag + 2, 0.25), (gag + 10, -0.2), (off, -0.2),
+                    (off + 8, 0), (frames, 0)]))
+    m.bones["head"].rotate = Track([(0, 0), (on, 0), (on + 8, -3), (off, -3), (off + 8, 0), (frames, 0)])
+    # the heave: the body squashes down and forward once, then a shudder
+    shudder = [(back + 2 + 2 * i, [a, 0]) for i, a in enumerate((1.2, -1.2, 0.9, -0.9, 0.5, -0.5))]
+    keys = [(0, [0, 0]), (back, [0, 0])] + shudder + [(back + 14, [0, 0]), (frames, [0, 0])]
+    m.bones["root"] = BoneMotion(scale=Track([(0, [100, 100]), (gag - 4, [100, 100]), (gag, [101, 97.5]),
+                                              (gag + 6, [100, 100.5]), (gag + 10, [100, 100]), (frames, [100, 100])]),
+                                 translate=Track(keys, [LINEAR] * (len(keys) - 1)))
+    m.bones["tail0"] = BoneMotion(rotate=hold(on, off, frames, 14, 0))
+    m.bones["tail1"] = BoneMotion(rotate=hold(on, off, frames, 12, 0))
+    ears(m, "pin", frames, at=(on, off))  # laid back from it, stiff
+    m.check_frames = [0, 6, 12, 16, 24, 32, 40, 52]
+    m.face_span = (on, off)
+    return m
+
+
 def curious(fps=30, frames=60):
     """2 s of "what's that?": the brows go up and the eyes open a little wider on the one talking, the head tilts
     and leans in a little toward them, the mouth a small "o", a "?" pops up over the head (as the think's), the ears
@@ -2030,7 +2078,7 @@ def _held(make):
 
 
 ALL = [_held(make) for make in (idle, wave, talk, smile, hop, angry, cry, tired, nervous, scared, surprised, think,
-                                wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, unamused, curious, awkward, relief, realize, nod,
+                                wink, shy, love, bored, dizzy, sulky, tease, celebrate, touched, doubt, unamused, disgust, curious, awkward, relief, realize, nod,
                                 shake,
                                 expect, look_around, sorry, listen, ponder, thanks, sway)]  # every motion build.py exports
 for _make in ALL:  # (motions.think() and the like carry the held items' tracks too)
