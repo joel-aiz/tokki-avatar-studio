@@ -245,6 +245,35 @@ fn the_recorded_answers_of_the_model_are_read_as_python_reads_them() {
     println!("judge/recorded_lines.json: {} recorded answers compared ({beats} beats, {unsure} with sureness below 0.5, {hidden} with a hidden feeling, {blocked} held back)", cases.len());
 }
 
+/// A message read after the talk and, where the model was unsure of a sentence, alone (chat_classify.by_itself): the
+/// engine asks alone where Python does, with the request it makes of the message alone, and reads the two answers as
+/// Python reads them (judge/alone.json: the sentence carried off read alone, a near face, a sure reading, no talk, a
+/// message held back, an answer alone that cannot be read or has no tokens, a hidden feeling, an emoji, an act).
+#[test]
+fn a_sentence_the_talk_carried_off_is_read_as_it_is_alone() {
+    let shared = common::shared();
+    let rules = &shared.rules;
+    let cases = judge_file("alone.json");
+    let cases = cases.as_array().unwrap();
+    let mut switched = 0;
+    for case in cases {
+        let (name, text, answer, alone) =
+            (case["name"].as_str().unwrap(), case["text"].as_str().unwrap(), case["answer"].as_str().unwrap(), case["aloneAnswer"].as_str().unwrap());
+        let tokens = tokens_of(case);
+        let alone_tokens: Option<Vec<Token>> = case["aloneTokens"].as_array()
+            .map(|tokens| tokens.iter().map(|t| Token { piece: t[0].as_str().unwrap().to_string(), logprob: t[1].as_f64().unwrap() }).collect());
+        let asked = judge::alone_request(rules, text, &context_of(case), answer, tokens.as_deref()).unwrap();
+        assert_eq!(asked.is_some(), case["asksAlone"].as_bool().unwrap(), "{name}: asks alone");
+        if let Some(asked) = &asked {
+            assert_eq!(Some(asked.clone()), judge::request(rules, text, &[]).unwrap(), "{name}: the request alone");
+        }
+        let judged = judge::read_with_alone(rules, text, answer, tokens.as_deref(), asked.as_ref().map(|_| (alone, alone_tokens.as_deref()))).unwrap();
+        same_judged(&judged, case, name);
+        switched += case["label"]["beats"].as_array().is_some_and(|beats| beats.iter().any(|b| b["alone"] == true)) as usize;
+    }
+    assert!(cases.len() == 12 && switched == 5, "{} cases, {switched} read alone", cases.len());
+}
+
 #[test]
 fn a_broken_answer_ends_without_a_panic() {
     let bundle = Bundle::from_files(&common::bundle_files()).unwrap();

@@ -523,6 +523,10 @@ pub struct Rules {
     #[serde(rename = "V2_LEVELS")] pub v2_levels: NumMap<f64>,
     /// a face the model is less sure of than this: worn mildly (or the emoji's)
     #[serde(rename = "FACE_MIN_P")] pub face_min_p: f64,
+    /// a sentence the model is less sure of than this after the talk before is asked again alone (judge::alone_request)
+    #[serde(rename = "TALK_UNSURE")] pub talk_unsure: f64,
+    /// ...and read as alone where the model is at least this sure of it (judge::read_with_alone)
+    #[serde(rename = "ALONE_SURE")] pub alone_sure: f64,
     /// the emotions the model's hidden feeling can be
     #[serde(rename = "FEELS")] pub feels: Vec<String>,
     // ---- directions and waiting (a line {"direct"} or {"wait"}: acting.clean_direction, direction_span, idle_picks)

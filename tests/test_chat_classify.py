@@ -205,6 +205,34 @@ def test_v6_is_asked_with_the_gestures_and_the_actor_takes_the_kept_ones(v2):
     assert seen[-1]["grammar"] == cc.v6_grammar(1) and beat["n"] == 2 and beat["cue"] == "chest"
 
 
+def test_a_sentence_the_talk_carries_off_is_read_as_it_is_alone(v2):
+    """After a loving talk the model read a threat as loving, unsure of it; alone it is angry and sure: the reading
+    alone stands (ALONE_SURE, TALK_UNSURE), and the model is asked again only for a message it was unsure of."""
+    url, seen = v2
+    text, talk = "한 번만 더 그러면 진짜 화낼 거야.", [(False, "오늘 진짜 고마웠어.")]
+    got = cc.classify_message(text, url=url, fmt="v6", context=talk)
+    assert (got["beats"][0]["face"], got["beats"][0]["alone"]) == ("angry", True) and len(seen) == 2
+    assert seen[0]["messages"][-1]["content"].startswith("앞 대화:") and not seen[1]["messages"][-1]["content"].startswith("앞 대화:")
+    assert cc.to_line("me", text, got)["beats"][0]["emotion"] == "angry"
+    sure = cc.classify_message("안녕! 반가워.", url=url, fmt="v6", context=talk)  # (sure after the talk: asked once)
+    assert len(seen) == 3 and not any(b.get("alone") for b in sure["beats"])
+    assert cc.classify_message(text, url=url, fmt="v6")["beats"][0]["face"] == "angry" and len(seen) == 3  # (kept)
+
+
+def test_the_reading_after_the_talk_stands_unless_the_one_alone_is_sure_and_far():
+    talk = {"beats": [{"n": 1, "face": "love", "act": "none", "lv": 2, "fp": 0.4},
+                      {"n": 2, "face": "worry", "act": "none", "lv": 2, "fp": 0.3},
+                      {"n": 3, "face": "joy", "act": "none", "lv": 2, "fp": 0.9}], "hidden": {"feel": "none", "n": 0}}
+    alone = {"beats": [{"n": 1, "face": "angry", "act": "none", "lv": 2, "fp": 0.85},   # not sure enough
+                       {"n": 2, "face": "fear", "act": "none", "lv": 2, "fp": 0.99},    # near: fear and worry
+                       {"n": 3, "face": "angry", "act": "none", "lv": 2, "fp": 0.99}]}  # the talk's was sure
+    assert cc.by_itself(talk, alone) == talk
+    alone["beats"][0]["fp"] = cc.ALONE_SURE
+    got = cc.by_itself(talk, alone)
+    assert [b["face"] for b in got["beats"]] == ["angry", "worry", "joy"] and got["beats"][0]["alone"]
+    assert cc.near_faces("worry", "fear") and cc.near_faces("joy", "calm") and not cc.near_faces("love", "angry")
+
+
 def test_a_v6_gesture_with_no_probability_a_held_feeling_or_an_unsure_face():
     """No threshold: a gesture with no probability (a server without logprobs) is done. A held feeling keeps its
     gesture (the look down is how it is held). A face the model is unsure of, with an emoji, takes the emoji's face and

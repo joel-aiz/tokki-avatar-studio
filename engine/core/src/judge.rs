@@ -8,7 +8,7 @@
 //! point's. Where Python raises (an `int()` of a digit it cannot read, a `JOIN` it lacks) this returns an error; the
 //! messages say which line of the answer, never what was written in it.
 use crate::chat::{Labels, TEXT_MAX};
-use crate::feeling::{emoji_feeling, interjection_feeling, sentences_of, BeatIn, EmotionIn, HiddenIn};
+use crate::feeling::{close, emoji_feeling, interjection_feeling, sentences_of, BeatIn, EmotionIn, HiddenIn};
 use crate::pynum::{py_round, py_sum};
 use crate::rules::Rules;
 use crate::text::{self, chars};
@@ -352,7 +352,12 @@ pub fn held_back(rules: &Rules, answer: &str) -> Option<String> {
 /// After an `Err` caused by the answer (not the caller's bounds), or an `Ok` that is not `blocked`, a caller asks
 /// `held_back`: an answer that cannot be used (or whose category line `read` ignored) may still hold the message back.
 pub fn read(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -> Result<Judged, EngineError> {
-    check_text("the message", text)?;
+    read_with_alone(rules, text, answer, tokens, None)
+}
+
+/// The answer read into its lines with the sureness of each beat (chat_classify.py: ask_v4: v4_parse, v4_probs), or
+/// None when it cannot be read; the bounds `read` keeps checked first.
+fn parsed_answer(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -> Result<Option<Parsed>, EngineError> {
     if answer.chars().count() > ANSWER_MAX {
         return Err(input(format!("the answer is longer than {ANSWER_MAX} characters")));
     }
@@ -363,18 +368,59 @@ pub fn read(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -
     if tokens.iter().map(|t| t.piece.chars().count()).sum::<usize>() > TOKENS_CHARS_MAX {
         return Err(input(format!("the answer's tokens are longer than {TOKENS_CHARS_MAX} characters in all")));
     }
-    let unreadable = || Judged { labels: None, blocked: false, category: "none".to_string(), severity: 0 };
     let count = sentences_of(rules, text)?.len().min(rules.max_beats);
-    let Some(mut parsed) = v4_parse(rules, answer, count)? else { return Ok(unreadable()) };
+    let Some(mut parsed) = v4_parse(rules, answer, count)? else { return Ok(None) };
     let probs = v4_probs(rules, tokens);
     if probs.len() >= parsed.beats.len() {
         for (beat, p) in parsed.beats.iter_mut().zip(probs) {
             beat.fp = Some(py_round(p, 3));
         }
     }
+    Ok(Some(parsed))
+}
+
+/// chat_classify.py: near_faces. Two faces the same or near: the actor eases between them (CLOSE) or one is the other's
+/// milder face (LADDER).
+fn near_faces(rules: &Rules, a: &str, b: &str) -> bool {
+    a == b || close(rules, a, b) || rules.ladder.get(a).is_some_and(|m| m == b) || rules.ladder.get(b).is_some_and(|m| m == a)
+}
+
+/// What to ask the model of the message alone, once it has answered `request` with the talk before (`context`): the
+/// request of the message alone when the talk was given and the model was unsure of a sentence (under TALK_UNSURE) of
+/// an answer the filter does not hold back, else None (chat_classify.py: classify_message, unsure_after_talk). The talk
+/// can carry a message off: after a loving talk a threat was read as loving. Then `read_with_alone` reads both.
+///
+/// Errors: as `request`, and as `read` for the answer.
+pub fn alone_request(rules: &Rules, text: &str, context: &[(bool, String)], answer: &str, tokens: Option<&[Token]>) -> Result<Option<JudgeRequest>, EngineError> {
+    check_text("the message", text)?;
+    if context.is_empty() {
+        return Ok(None);
+    }
+    let Some(parsed) = parsed_answer(rules, text, answer, tokens)? else { return Ok(None) };
+    let unsure = parsed.category == "none" && parsed.beats.iter().any(|b| b.fp.is_some_and(|fp| fp < rules.talk_unsure));
+    if unsure { request(rules, text, &[]) } else { Ok(None) }
+}
+
+/// `read` of the answer given with the talk before, and of the answer to `alone_request` when there is one (its
+/// answer and tokens): each sentence the model was unsure of after the talk (under TALK_UNSURE) is read as alone where
+/// it is sure of it alone (ALONE_SURE) and the two faces are far apart (chat_classify.py: by_itself). The hidden
+/// feeling and the filter's category are the answer's with the talk. An answer alone that cannot be read, or that is
+/// an error, changes nothing (Python acts the rules' for it).
+pub fn read_with_alone(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>, alone: Option<(&str, Option<&[Token]>)>) -> Result<Judged, EngineError> {
+    check_text("the message", text)?;
+    let unreadable = || Judged { labels: None, blocked: false, category: "none".to_string(), severity: 0 };
+    let Some(mut parsed) = parsed_answer(rules, text, answer, tokens)? else { return Ok(unreadable()) };
     let severity = u32::try_from(parsed.severity).unwrap_or(u32::MAX);
     if parsed.category != "none" {
         return Ok(Judged { labels: None, blocked: true, category: parsed.category, severity });
+    }
+    if let Some(Ok(Some(by))) = alone.map(|(answer, tokens)| parsed_answer(rules, text, answer, tokens)) {
+        for b in parsed.beats.iter_mut() {
+            let Some(a) = by.beats.iter().find(|a| a.n == b.n) else { continue };
+            if b.fp.is_some_and(|fp| fp < rules.talk_unsure) && a.fp.is_some_and(|fp| fp >= rules.alone_sure) && !near_faces(rules, &a.face, &b.face) {
+                *b = a.clone();
+            }
+        }
     }
     // (a sureness that is not a number or not finite is the model runner's: `Chat::say` would refuse the labels, so
     // the answer counts as unreadable and the word rules act the message)

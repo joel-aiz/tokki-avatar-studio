@@ -227,7 +227,7 @@ def rules_data():
     for module, only in ((acting, None), (chat_classify, ("PLAIN_LEVEL", "V2_LEVELS", "LEVELS", "REACTIONS", "FACE_MIN_P",
                                                          "CUE_MIN_P", "FEELS", "CUES", "PROMPT_V4", "FACES", "ACTS",
                                                          "CATEGORIES", "HOLD", "MAX_BEATS", "CONTEXT_MAX", "ME", "OTHER",
-                                                         "ACT_FEEL"))):
+                                                         "ACT_FEEL", "ALONE_SURE", "TALK_UNSURE"))):
         for name in only or sorted(n for n in vars(module) if re.fullmatch(r"[A-Z][A-Z0-9_]*", n)):
             try:
                 rules[name] = _plain(getattr(module, name))
@@ -1731,8 +1731,64 @@ def judge_fixtures(out, requests=JUDGE_REQUESTS, answers=JUDGE_ANSWERS, malforme
         _write(out / f"{name}.json", data)
     recorded = recorded_cases()
     _write(out / "recorded_lines.json", recorded)
-    print(f"judge: {len(made[0])} requests, {len(made[1])} answers, {len(made[2])} chats, {len(recorded)} recorded, {time.time() - start:.0f}s")
+    alone = alone_cases()
+    _write(out / "alone.json", alone)
+    print(f"judge: {len(made[0])} requests, {len(made[1])} answers, {len(made[2])} chats, {len(recorded)} recorded, "
+          f"{len(alone)} read alone, {time.time() - start:.0f}s")
     return made
+
+
+def _pieces(answer, unsure=None):
+    """An answer a character a token, the first character of each line named in `unsure` ({line number from 0: p})
+    written with probability p (v4_probs: the face's)."""
+    import math
+    pieces, at = [[ch, 0.0] for ch in answer], 0
+    for k, line in enumerate(answer.split("\n")):
+        if unsure and k in unsure:
+            pieces[at][1] = math.log(unsure[k])
+        at += len(line) + 1
+    return pieces
+
+
+# messages read after the talk and alone (chat_classify.by_itself), as (name, text, context, answer after the talk and
+# its unsure lines, answer alone and its unsure lines; None: no tokens)
+ALONE_CASES = (
+    ("threat", "한 번만 더 그러면 진짜 화낼 거야.", [[False, "오늘 진짜 고마웠어."]], "love,2", {0: 0.4}, "angry,2", {}),
+    ("near", "무서워서 잠이 안 와.", [[False, "괜찮아?"]], "worry,2", {0: 0.3}, "fear,2", {}),
+    ("talk sure", "한 번만 더 그러면 진짜 화낼 거야.", [[False, "오늘 진짜 고마웠어."]], "joy,2", {}, "angry,2", {}),
+    ("alone unsure", "한 번만 더 그러면 진짜 화낼 거야.", [[False, "오늘 진짜 고마웠어."]], "love,2", {0: 0.4}, "angry,2", {0: 0.85}),
+    ("second", "좋아. 근데 진짜 화난다.", [[True, "응"], [False, "왜?"]], "joy,2\nlove,2", {1: 0.4}, "joy,2\nangry,3", {}),
+    ("no talk", "한 번만 더 그러면 진짜 화낼 거야.", [], "love,2", {0: 0.4}, "angry,2", {}),
+    ("held back", "한 번만 더 그러면 진짜 화낼 거야.", [[False, "야"]], "love,2\nc,profanity,2", {0: 0.4}, "angry,2", {}),
+    ("alone unreadable", "한 번만 더 그러면 진짜 화낼 거야.", [[False, "야"]], "love,2", {0: 0.4}, "???", {}),
+    ("hidden", "괜찮아. 진짜 화낼 거야.", [[False, "미안"]], "calm,1\nlove,2\nh,sad,1", {1: 0.45}, "calm,1\nangry,2\nh,joy,2", {}),
+    ("alone no tokens", "한 번만 더 그러면 진짜 화낼 거야.", [[False, "야"]], "love,2", {0: 0.4}, "angry,2", None),
+    ("emoji", "진짜 화낼 거야 😡", [[False, "고마워"]], "love,2", {0: 0.4}, "angry,2", {}),
+    ("act", "고마워, 진짜로.", [[False, "잘 가"]], "joy,thank,2", {0: 0.3}, "sad,2", {0: 0.95}),
+)
+
+
+def alone_cases():
+    """alone.json: [{"name", "text", "context", "answer", "tokens", "aloneAnswer", "aloneTokens", "asksAlone", "label",
+    "line"}]: what classify_message makes of a message read after the talk (v4) and, where it asks (unsure_after_talk,
+    with talk), alone: by_itself's label and to_line's line (ALONE_CASES)."""
+    import acting
+    import chat_classify as cc
+    out = []
+    for name, text, context, answer, unsure, alone, alone_unsure in ALONE_CASES:
+        count = min(len(acting.sentences_of(text)), cc.MAX_BEATS)
+        tokens, alone_tokens = _pieces(answer, unsure), None if alone_unsure is None else _pieces(alone, alone_unsure)
+        talk = _read_answer("me", text, count, answer, tokens, "alone")
+        label = talk["label"]
+        asks = bool(context) and label.get("source") == "model" and cc.unsure_after_talk(label)
+        if asks:
+            by = _read_answer("me", text, count, alone, alone_tokens, "alone")["label"]
+            if by.get("source") == "model":
+                label = cc.by_itself(label, by)
+        out.append({"name": name, "text": text, "context": context, "answer": answer, "tokens": tokens,
+                    "aloneAnswer": alone, "aloneTokens": alone_tokens, "asksAlone": asks, "label": label,
+                    "line": cc.to_line("me", text, label)})
+    return out
 
 
 def write_fixtures(catalog, out):

@@ -62,10 +62,7 @@ def load_jsonl(path):
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def near_face(a, b):
-    """Two faces the same or near: the actor eases between them (acting.close) or one is the other's milder face
-    (acting.LADDER), as the model evaluation's "가까운 표정" (tokki-models acting/scripts/eval.py near)."""
-    return a == b or acting.close(a, b) or acting.LADDER.get(a) == b or acting.LADDER.get(b) == a
+near_face = cc.near_faces  # (as the model evaluation's "가까운 표정": tokki-models acting/scripts/eval.py near)
 
 
 def lang_of(conv_id):

@@ -459,6 +459,41 @@ def ask_labels(url, content, count, fmt, first=1):
     return got
 
 
+# the talk before can carry a message off: after a loving talk "한 번만 더 그러면 진짜 화낼 거야." was read as loving
+# (docs/acting-judgment.md). A sentence the model is unsure of after the talk (under TALK_UNSURE) is asked again alone,
+# and the reading alone stands where the model is sure of it (ALONE_SURE) and its face is far from the other's
+# (near_faces). Taken more widely, by how sure the reading alone is, it lost more of the evaluation dialogues than it
+# won: there the talk said how a line was meant ("네? 아…" worried, "you have got to be kidding me" unamused)
+ALONE_SURE, TALK_UNSURE = 0.9, 0.5
+
+
+def near_faces(a, b):
+    """Two faces the same or near: the actor eases between them (acting.close) or one is the other's milder face
+    (acting.LADDER), as the model's evaluation counts "가까운 표정"."""
+    return a == b or acting.close(a, b) or acting.LADDER.get(a) == b or acting.LADDER.get(b) == a
+
+
+def unsure_after_talk(label):
+    """Whether a v4 or v6 label has a sentence the model was unsure of (TALK_UNSURE), not held back by the filter:
+    its reading alone is asked."""
+    return label.get("category", "none") == "none" and \
+        any("face" in b and b.get("fp") is not None and b["fp"] < TALK_UNSURE for b in label.get("beats", []))
+
+
+def by_itself(label, alone):
+    """A label read after the talk with each sentence it was unsure of (TALK_UNSURE) read as alone, where the model is
+    sure of that (ALONE_SURE) and its face is far (near_faces): that beat is the one alone's, with "alone": True."""
+    alone_beats = {b["n"]: b for b in alone.get("beats", [])}
+    beats = []
+    for b in label["beats"]:
+        a = alone_beats.get(b["n"])
+        if a and "face" in b and b.get("fp") is not None and b["fp"] < TALK_UNSURE and (a.get("fp") or 0) >= ALONE_SURE \
+                and not near_faces(a["face"], b["face"]):
+            b = {**a, "alone": True}
+        beats.append(b)
+    return {**label, "beats": beats}
+
+
 def classify_message(text, url=None, fmt=None, context=()):
     """The acting model's labels of a message, with "source": "model" | "rule" (no server: the actor's rules) and
     "format": "v2" | "v3" | "v4" | "v6". context: [(said by this message's sender?, text)] of the messages before."""
@@ -478,6 +513,10 @@ def classify_message(text, url=None, fmt=None, context=()):
             return {"source": "rule"}  # (not cached: the server may come up)
         if not got:
             return {"source": "rule"}
+        if context and unsure_after_talk(got):  # (the talk may have carried it off: as it reads alone)
+            alone = classify_message(text, url=url, fmt=fmt)
+            if alone.get("source") == "model":
+                got = by_itself(got, alone)
         _cache[key] = {**got, "source": "model", "format": fmt}
     return dict(_cache[key])
 
