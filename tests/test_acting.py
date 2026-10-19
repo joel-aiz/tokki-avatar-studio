@@ -1211,6 +1211,14 @@ def test_pain_and_disgust_are_faces_of_their_own_worn_by_their_words():
     assert {"pain", "disgust"} <= set(acting.FACES) and acting.SPLIT["pain"] == ("pain", "none")
 
 
+def test_a_strong_disgust_darkens_the_face_with_the_scared_shade():
+    """"우웩!": disgust at its strongest casts the scared face's shade over the face (fear_shade); "웩" does not."""
+    def effects(text):
+        return {e[2] for e in acting.perform({"lines": [{"speaker": "bot", "text": text}]}).effects}
+    assert "fear_shade" in effects("우웩!") and "fear_shade" in effects("[역겨움 1.0] 이게 무슨 냄새야.")
+    assert "fear_shade" not in effects("웩") and "fear_shade" not in effects("[역겨움 0.7] 이게 무슨 냄새야.")
+
+
 def test_a_strong_feeling_passing_over_the_face_comes_on_without_a_jolt():
     """A feeling too brief for a face of its own passes over the face held (GLANCE), quickly yet less than 0.2 a frame,
     as the take does: "으악!" (fear at 1.0, as listed) before "깜짝이야!" rose 0.5 in 0.12 s, 0.2 in a frame."""

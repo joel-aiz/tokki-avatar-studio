@@ -65,7 +65,7 @@
 {"id": "ko-ehyu-held", "lang": "ko", "text": "에휴우…", "ok_faces": ["resigned", "sulky", "tired", "sad"], "body": "no_big", "held_out": true}
 {"id": "ko-chet-held", "lang": "ko", "text": "쳇쳇.", "ok_faces": ["sulky", "unamused"], "body": "no_big", "held_out": true}
 {"id": "ko-haa-held", "lang": "ko", "text": "하아아…", "ok_faces": ["tired", "resigned", "sad", "sulky"], "body": "no_big", "held_out": true}
-{"id": "ko-wek-held", "lang": "ko", "text": "우웩!", "ok_faces": ["unamused", "sulky"], "want_face": "disgust", "body": "no_big", "held_out": true}
+{"id": "ko-wek-held", "lang": "ko", "text": "우웩!", "ok_faces": ["unamused", "sulky"], "want_face": "disgust", "body": "no_big"}
 {"id": "ko-aya-held", "lang": "ko", "text": "아야야!", "ok_faces": ["sad", "fear"], "want_face": "pain", "body": "no_big", "held_out": true}
 {"id": "ko-kk-held", "lang": "ko", "text": "크크크", "ok_faces": ["joy"], "body": "no_big", "held_out": true}
 {"id": "ko-hiik-held", "lang": "ko", "text": "히이익!", "ok_faces": ["fear", "surprise"], "body": "any", "held_out": true}

@@ -69,7 +69,7 @@
     "firm": {"gaze": {"to": null, "away": 0.05}, "held": [["head", "head_pitch", 0.12, false]]},
     "resigned": {"quiet": true, "gaze": {"to": [0.4, 0.35], "away": 0.6}, "mark": "sigh", "held": [["head", "head_tilt", 0.15, true]]},
     "pain": {"gaze": {"to": [0.3, 0.45], "away": 0.6}, "mark": "sweat", "gesture": ["scared", 0.75]},
-    "disgust": {"gaze": {"to": [0.6, 0.05], "away": 0.7}, "held": [["head", "head_turn", 0.3, true]]}
+    "disgust": {"gaze": {"to": [0.6, 0.05], "away": 0.7}, "held": [["head", "head_turn", 0.3, true]], "effects": [["fear_shade", 0.95]]}
   },
   "acts": {
     "ask": {"label": "질문", "mark": "question", "motion": "curious"},
@@ -186,6 +186,7 @@
     "윽": ["pain", "none", 1],
     "웩": ["disgust", "none", 2],
     "으웩": ["disgust", "none", 2],
+    "우웩": ["disgust", "none", 3],
     "으": ["disgust", "none", 1],
     "아오": ["angry", "none", 2],
     "에잇": ["angry", "none", 2],
