@@ -7,7 +7,7 @@
 #   ./studio.sh --model=NAME    ...with that acting model on 8092 (ACTING_URL), the 채팅's and the 액팅's: a file in
 #                               models/ (in the repository, Git LFS: qwen-acting-v5-Q4_K_M.gguf), else in build/models/,
 #                               else in $MODEL_PATH/shared/models/ (tokki-models' Gemma models, not in this repository:
-#                               gemma4-e2b-acting-c3-Q6_K-p4.gguf), or a path; ".gguf" may be left out. Without --model:
+#                               gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf), or a path; ".gguf" may be left out. Without --model:
 #                               ACTING_MODEL, if set
 #   ./studio.sh --no-model      ...with no acting model, whatever ACTING_MODEL or ACTING_URL say (the word rules act)
 #   ./studio.sh --writer        ...with the model writing the 액팅's 새 대사 on 8091 (WRITER_URL): WRITER_MODEL, else

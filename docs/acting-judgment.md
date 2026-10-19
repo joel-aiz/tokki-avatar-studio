@@ -15,7 +15,7 @@
 봐도 분명한" 줄을 모델로 골라서, 단독 판정을 쓰는 정책에 유리하다(정책은 실제 대화로 따로 확인한다).
 
 ```sh
-llama-server -m ../tokki-models/shared/models/gemma4-e2b-acting-c3-Q6_K-p4.gguf --reasoning off -c 4096 -np 1 -ngl 99 --port 8093 &
+llama-server -m ../tokki-models/shared/models/gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf --reasoning off -c 4096 -np 1 -ngl 99 --port 8093 &
 .venv/bin/python tools/judge_eval.py run --url http://127.0.0.1:8093 --out build/judge_eval/NAME.json
 .venv/bin/python tools/judge_eval.py compare build/judge_eval/A.json build/judge_eval/B.json
 ```
@@ -70,3 +70,6 @@ llama-server -m ../tokki-models/shared/models/gemma4-e2b-acting-c3-Q6_K-p4.gguf 
 - 실제 대화 일본어 74.5% → 72.0%는 같은 문장 짝 비교로 2차만 맞힘 27, 3차만 맞힘 18(p 0.23)이라 차이로 보지 않는다. 영어는 12 대
   23(p 0.09), 한국어는 72 대 71이다. 틀린 줄은 대부분 가까운 부정 표정끼리 바뀐 것이다(삐짐 ↔ 어이없음, 걱정 ↔ 체념).
 - 같은 평가를 두 번 돌린 판정과 연기가 세 평가셋 모두 줄마다 같다.
+- 단어 목록을 66,429개로 줄인 파일(`gemma4-e2b-acting-c3-Q6_K-p4-v66k`, 3.2 GB → 1.98 GB)도 위 표와 같다. 다른 것은 실제
+  대화 같은 표정 73.7% → 73.8%, 몸짓 400 → 401, 판정 시간 평균 0.226초 → 0.208초(`build/judge_eval/c3-v66k-q6.json`).
+  아픔·역겨움 14개도 모두 맞힌다.
