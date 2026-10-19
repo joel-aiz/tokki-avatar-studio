@@ -97,6 +97,8 @@
     {"speaker": "bot", "text": "[머쓱] 아하하… 그게 말이지."},
     {"speaker": "bot", "text": "[안도] 휴, 다행이다."},
     {"speaker": "bot", "text": "[깨달음] 아하, 그렇구나!"},
+    {"speaker": "bot", "text": "[아픔] 아야! 발목 삐었어."},
+    {"speaker": "bot", "text": "[역겨움] 웩, 이게 무슨 냄새야."},
     {"speaker": "bot", "text": "응, 좋아."},
     {"speaker": "bot", "text": "아니, 그건 싫어."}
    ]},

@@ -14,7 +14,7 @@
     "label: an act's name in Korean, for the studio's labels (a face's is its expression's: acting.LABELS).",
     "pairs: what a face and an act together do beyond the two laid over ('face,act': parts).",
     "emoji: an emoji's face, act and level (1-3): a message of emoji alone is acted as that face, held a moment with no words; in a sentence, the face of one the rules or an unsure model had no feeling for. act 'nod': a nod.",
-    "interjections: an interjection's face, act and level (1-3): a sentence that is the interjection alone ('아오!', '에휴…', 'Ugh.') is acted so, over the rules and the model, whatever was said before (acting.interjection_feeling: written longer or doubled, it is still found). Not here: ones whose feeling the talk or the mark decides ('와', '아 진짜', '어?' or '어…'), and swearing (the model's filter reads it). pain and disgust stand in as fear and unamused until the actor has those faces."
+    "interjections: an interjection's face, act and level (1-3): a sentence that is the interjection alone ('아오!', '에휴…', 'Ugh.') is acted so, over the rules and the model, whatever was said before (acting.interjection_feeling: written longer or doubled, it is still found). Not here: ones whose feeling the talk or the mark decides ('와', '아 진짜', '어?' or '어…'), and swearing (the model's filter reads it)."
   ],
   "split": {
     "neutral": ["calm", "none"],
@@ -46,7 +46,9 @@
     "bored": ["bored", "none"],
     "dizzy": ["dizzy", "none"],
     "firm": ["firm", "none"],
-    "resigned": ["resigned", "none"]
+    "resigned": ["resigned", "none"],
+    "pain": ["pain", "none"],
+    "disgust": ["disgust", "none"]
   },
   "faces": {
     "calm": {"gaze": {"to": null, "away": 0.4}},
@@ -65,7 +67,9 @@
     "bored": {"gaze": {"to": [0.5, 0.1], "away": 0.7}, "mark": "swirl", "motion": "bored"},
     "dizzy": {"gaze": {"to": null, "away": null}, "gesture": ["dizzy", 0.4]},
     "firm": {"gaze": {"to": null, "away": 0.05}, "held": [["head", "head_pitch", 0.12, false]]},
-    "resigned": {"quiet": true, "gaze": {"to": [0.4, 0.35], "away": 0.6}, "mark": "sigh", "held": [["head", "head_tilt", 0.15, true]]}
+    "resigned": {"quiet": true, "gaze": {"to": [0.4, 0.35], "away": 0.6}, "mark": "sigh", "held": [["head", "head_tilt", 0.15, true]]},
+    "pain": {"gaze": {"to": [0.3, 0.45], "away": 0.6}, "mark": "sweat", "gesture": ["scared", 0.75]},
+    "disgust": {"gaze": {"to": [0.6, 0.05], "away": 0.7}, "held": [["head", "head_turn", 0.3, true]]}
   },
   "acts": {
     "ask": {"label": "질문", "mark": "question", "motion": "curious"},
@@ -175,14 +179,14 @@
     "아이구": ["worry", "none", 1],
     "휴": ["calm", "relieved", 1],
     "하암": ["tired", "none", 2],
-    "아야": ["fear", "none", 2],
-    "아얏": ["fear", "none", 2],
-    "아파": ["fear", "none", 2],
-    "으윽": ["fear", "none", 1],
-    "윽": ["fear", "none", 1],
-    "웩": ["unamused", "none", 2],
-    "으웩": ["unamused", "none", 2],
-    "으": ["unamused", "none", 1],
+    "아야": ["pain", "none", 2],
+    "아얏": ["pain", "none", 2],
+    "아파": ["pain", "none", 2],
+    "으윽": ["pain", "none", 1],
+    "윽": ["pain", "none", 1],
+    "웩": ["disgust", "none", 2],
+    "으웩": ["disgust", "none", 2],
+    "으": ["disgust", "none", 1],
     "아오": ["angry", "none", 2],
     "에잇": ["angry", "none", 2],
     "쳇": ["sulky", "none", 2],
@@ -219,9 +223,9 @@
     "hmm": ["calm", "ponder", 1],
     "aww": ["love", "none", 1],
     "yikes": ["fear", "none", 2],
-    "ouch": ["fear", "none", 2],
-    "eww": ["unamused", "none", 2],
-    "ew": ["unamused", "none", 2],
+    "ouch": ["pain", "none", 2],
+    "eww": ["disgust", "none", 2],
+    "ew": ["disgust", "none", 2],
     "えっ": ["surprise", "none", 2],
     "わあ": ["surprise", "none", 2],
     "おお": ["surprise", "none", 2],
@@ -235,8 +239,8 @@
     "ちぇっ": ["sulky", "none", 1],
     "きゃー": ["fear", "none", 2],
     "ひぃ": ["fear", "none", 2],
-    "いたっ": ["fear", "none", 2],
-    "いたい": ["fear", "none", 2],
-    "げっ": ["unamused", "none", 1]
+    "いたっ": ["pain", "none", 2],
+    "いたい": ["pain", "none", 2],
+    "げっ": ["disgust", "none", 1]
   }
 }

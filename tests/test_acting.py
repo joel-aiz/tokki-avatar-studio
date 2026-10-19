@@ -1198,6 +1198,19 @@ def test_the_take_comes_on_quick_yet_without_a_jolt():
         assert max(abs(b - a) for a, b in zip(v, v[1:])) < 0.2, ch
 
 
+def test_pain_and_disgust_are_faces_of_their_own_worn_by_their_words():
+    """아픔 (a wince) and 역겨움 (yuck) were worn as fear or surprise and as unamused or angry: faces of their own now, by
+    a tag, by the words that say them and by the interjections ("아야!", "웩"), the model's once it is trained on them
+    (catalog/recipes.json, docs/acting-judgment.md)."""
+    def worn(text):
+        return [b.emotion for b in acting.perform({"lines": [{"speaker": "bot", "text": text}]}).beats if b.speaker == "bot"]
+    assert worn("[아픔] 발목을 삐었어.") == ["pain"] and worn("[역겨움] 그걸 먹으라고?") == ["disgust"]
+    assert worn("발목 삐어서 아파 죽겠어.") == ["pain"] and worn("으 진짜 징그러워.") == ["disgust"]
+    assert worn("아야!") == ["pain"] and worn("웩") == ["disgust"] and worn("Ouch!") == ["pain"]
+    assert worn("강아지가 많이 아프대.") == ["worry"]  # (another's pain is a worry)
+    assert {"pain", "disgust"} <= set(acting.FACES) and acting.SPLIT["pain"] == ("pain", "none")
+
+
 def test_a_strong_feeling_passing_over_the_face_comes_on_without_a_jolt():
     """A feeling too brief for a face of its own passes over the face held (GLANCE), quickly yet less than 0.2 a frame,
     as the take does: "으악!" (fear at 1.0, as listed) before "깜짝이야!" rose 0.5 in 0.12 s, 0.2 in a frame."""
@@ -1642,7 +1655,7 @@ def test_a_sentence_does_what_its_face_and_its_act_do():
     assert acting.recipe("sad", "thank")["held"] and acting.recipe("sad", "thank")["head"] == "bow"
     assert "mark" not in acting.recipe("unamused", "probe") and acting.recipe("surprise", "realize")["mark"] == "bulb"
     assert all("gaze" in parts for parts in acting.RECIPES["faces"].values())
-    assert set(acting.SPLIT) == set(acting.LABELS) and len(acting.JOIN) == 29 and "firm" in acting.FACES
+    assert set(acting.SPLIT) == set(acting.LABELS) and len(acting.JOIN) == 31 and "firm" in acting.FACES
     line = {"speaker": "bot", "text": "그동안 정말 많이 챙겨 줬는데 이제 못 보겠네.",
             "beats": [{"emotion": "sad", "intensity": 0.7, "cue": "none", "face": "sad", "act": "thank", "sure": 0.9}]}
     perf = acting.perform({"lines": [line]})

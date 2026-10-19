@@ -167,6 +167,9 @@ KEYWORDS = {
     "surprise": ["헉", "헐", "깜짝", "진짜?", "정말?", "놀라", "세상에", "어머", "와!", "대박!"],
     # (stems as they are conjugated: "무섭고" has 섭, not 서; "떨리는데" 리, not 려)
     "fear": ["무서", "무섭", "두려", "두렵", "겁나", "겁이 나", "겁먹", "불안", "떨려", "떨리", "떨린"],
+    # (one's own pain: "아프" is a worry for another's, "강아지가 아프대")
+    "pain": ["아파 죽", "너무 아파", "아야", "따가", "따끔", "쑤셔", "욱신", "삐었"],
+    "disgust": ["역겨", "징그", "토할", "토 나", "구역질", "극혐", "더러워", "비위 상"],
     "shy": ["부끄", "쑥스", "민망", "창피", "수줍", "고백"],
     "love": ["사랑", "좋아해", "보고싶", "설레", "두근"],
     "think": ["음…", "음...", "글쎄", "생각해", "고민", "어디 보자", "흠"],  # (not "그러니까": a joining word, it
@@ -1518,8 +1521,8 @@ QUESTION_WORDS = {"surprise": ("진짜?", "정말?", "헐", "대박"),
                   "plead": ("괜찮아?", "괜찮겠", "될까", "줄래", "줄 수 있", "해도 돼", "안 될까", "싫어?", "미워?",
                             "좋아해?")}
 QUESTION_FEELS = {"worry": "plead", "fear": "plead", "sad": "plead", "shy": "plead", "sorry": "plead", "love": "plead",
-                  "touched": "plead", "angry": "challenge", "unamused": "challenge", "doubt": "challenge",
-                  "sulky": "challenge", "surprise": "surprise"}
+                  "touched": "plead", "pain": "plead", "angry": "challenge", "unamused": "challenge", "doubt": "challenge",
+                  "sulky": "challenge", "disgust": "challenge", "surprise": "surprise"}
 # (the face's channels, the head's: tilt, pitch (+: bowed), nod (-: up), the eyes' y (-: up), the body's lean)
 QUESTION_FACES = {"curious": ({"brow_raise": 0.5, "eyes_wide": 0.2}, 0.6, 0.0, 0.0, 0.0, 0.5),
                   # asking from under: worried brows, the head down a little and the eyes up, lips pressed after
@@ -1808,6 +1811,13 @@ BEHAVIORS = {
     # 😑: slow heavy blinks, the eyes held steady on the one talking (a stare, not darting), the head still, flat speech
     "unamused": Behavior(blink_every=(4.0, 7.0), blink_len=1.4, dart_every=(1.5, 3.0), dart_size=0.3, look_away=0.1,
                          speed=0.85, mouth=0.8, head=0.5, lean=-0.3),
+    # hurting: squeezed blinks, the eyes down and aside, words pushed out slower, a shudder, drawing in
+    "pain": Behavior(blink_every=(1.2, 2.2), blink_len=1.6, dart_every=(0.8, 1.6), dart_size=0.6, look_away=0.6,
+                     look_to=(0.3, 0.45), speed=0.85, mouth=0.8, pause=1.3, head=0.7, tremble=0.04, breath=1.6,
+                     breath_depth=1.4, lean=-0.5),
+    # yuck: the eyes off the thing and away, drawing back, quick clipped words
+    "disgust": Behavior(blink_every=(2.0, 3.5), dart_every=(0.8, 1.6), dart_size=0.5, look_away=0.7,
+                        look_to=(0.6, 0.05), speed=1.0, mouth=0.85, head=0.9, lean=-0.7),
     # 😅: blinking often, the eyes slipping aside, a little quicker, drawing back a little
     "awkward": Behavior(blink_every=(1.5, 3.0), look_away=0.6, look_to=(0.5, 0.2), speed=1.05, head=0.9, lean=-0.2),
     # phew: slow soft blinks, a long slow breath, speaking a little slower

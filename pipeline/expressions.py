@@ -112,6 +112,14 @@ EXPRESSIONS = {
     "resigned": Expression("체념", extra={"lid_heavy": 0.55, "brow_sad": 0.45, "brow_raise": 0.2, "mouth_flat": 0.6,
                                         "mouth_sad": 0.25, "gaze_y": 0.4, "gaze_x": 0.3, "head_nod": 0.25,
                                         "head_tilt": 0.25}),
+    # a wince ("아야!", "아파 죽겠어"): the eyes watering under drooping lids, the brows pinched up, the teeth set, the head
+    # ducked and tilted away (read fear or sad before, and the arms went up for "아야!")
+    "pain": Expression("아픔", extra={"brow_sad": 1.0, "lid_sad": 0.45, "lid_heavy": 0.3, "grimace": 1.0, "teary": 0.5,
+                                    "head_pitch": 0.35, "head_tilt": 0.35, "head_turn": 0.2}),
+    # yuck ("웩", "징그러워"): flat lids, the brows down, the tongue out, the head drawn back and away (read unamused,
+    # angry or surprised before)
+    "disgust": Expression("역겨움", extra={"lid_flat": 0.45, "brow_low": 0.5, "brow_angry": 0.2, "frown": 0.5,
+                                       "tongue_out": 0.55, "mouth_open": 0.15, "head_turn": -0.45, "head_pitch": -0.3}),
 }
 
 _MOTIONS = {}
