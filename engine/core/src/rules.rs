@@ -382,6 +382,8 @@ pub struct Rules {
     #[serde(rename = "VOICED")] pub voiced: f64,
     #[serde(rename = "WHOLE_MAX")] pub whole_max: usize,
     #[serde(rename = "WHOLE_MIN_P")] pub whole_min_p: f64,
+    /// {a big motion: how strong a sentence must be for it to be played whole}
+    #[serde(rename = "WHOLE_FROM")] pub whole_from: Ordered<f64>,
     #[serde(rename = "WINK_OPEN")] pub wink_open: f64,
     #[serde(rename = "WINK_SHUT")] pub wink_shut: f64,
     #[serde(rename = "WORD_STRESS")] pub word_stress: f64,
@@ -436,6 +438,10 @@ pub struct Rules {
     #[serde(rename = "EMPHASIS")] pub emphasis: Vec<String>,
     #[serde(rename = "EMPHASIS_ON")] pub emphasis_on: Vec<String>,
     #[serde(rename = "GESTURE_SMALL")] pub gesture_small: Vec<String>,
+    /// {a gesture: the faces no rule makes it with}, rated awkward (as chat_classify leaves out the model's)
+    #[serde(rename = "GESTURE_SKIP_FACES")] pub gesture_skip_faces: Ordered<Vec<String>>,
+    /// the gestures no rule makes (a tag still asks for one)
+    #[serde(rename = "GESTURE_LEFT_OUT")] pub gesture_left_out: Vec<String>,
     #[serde(rename = "HEAD_TAGS")] pub head_tags: Vec<String>,
     #[serde(rename = "INTENSIFIERS")] pub intensifiers: Vec<String>,
     #[serde(rename = "LAUGHTER")] pub laughter: Vec<String>,
@@ -461,6 +467,15 @@ pub struct Rules {
     #[serde(rename = "CUE_TAGS")] pub cue_tags: Ordered<String>,
     #[serde(rename = "EMOJI")] pub emoji: Ordered<EmojiFeeling>,
     #[serde(rename = "EMOJI_LEVELS")] pub emoji_levels: NumMap<f64>,
+    /// an interjection's face, act and level (1-3, EMOJI_LEVELS), under the spelling it is looked up by
+    /// (feeling::interjection_keys)
+    #[serde(rename = "INTERJECTIONS")] pub interjections: Ordered<EmojiFeeling>,
+    /// the marks around an interjection, not its own
+    #[serde(rename = "INTERJECTION_MARKS")] pub interjection_marks: String,
+    /// a Japanese end drawn out (えーっ is えっ)
+    #[serde(rename = "INTERJECTION_TAILS")] pub interjection_tails: String,
+    /// {a vowel: the vowels of the ㅇ syllables after it that only draw it out}
+    #[serde(rename = "INTERJECTION_DRAWN")] pub interjection_drawn: Ordered<String>,
     #[serde(rename = "GESTURE_AGREE")] pub gesture_agree: Ordered<Vec<String>>,
     #[serde(rename = "GESTURE_FACES")] pub gesture_faces: Ordered<Named>,
     #[serde(rename = "GESTURE_FEELINGS")] pub gesture_feelings: Ordered<Named>,
@@ -726,6 +741,20 @@ impl Rules {
         if self.emoji_levels.get(3).is_none() {
             return Err("rules.EMOJI_LEVELS has no level 3 (an emoji written three times)".into());
         }
+        for (name, e) in self.interjections.iter() {
+            if self.recipes.faces.get(&e.face).is_none() {
+                return Err(format!("rules.INTERJECTIONS gives {name} the face {}, which RECIPES lacks", e.face));
+            }
+            if e.act != "none" && self.recipes.acts.get(&e.act).is_none() {
+                return Err(format!("rules.INTERJECTIONS gives {name} the act {}, which RECIPES lacks", e.act));
+            }
+            if self.emoji_levels.get(e.level).is_none() {
+                return Err(format!("rules.INTERJECTIONS gives {name} the level {}, which EMOJI_LEVELS lacks", e.level));
+            }
+            if !self.join.iter().any(|j| j.face == e.face && j.act == "none") {
+                return Err(format!("rules.INTERJECTIONS gives {name} the face {}, which JOIN has no emotion for", e.face));
+            }
+        }
         // a Hangul syllable is split by counting: 19 initials x 21 vowels x 28 finals (acting.jamo)
         for (name, n, want) in [("CHOSEONG", self.choseong.chars().count(), 19), ("VOWELS", self.vowels.chars().count(), 21),
                                 ("JONGSEONG", self.jongseong.len(), 28)] {
@@ -790,6 +819,12 @@ impl Rules {
         }
         for g in &self.gesture_small {
             gesture("GESTURE_SMALL", g)?;
+        }
+        for (g, _) in self.gesture_skip_faces.iter() {
+            gesture("GESTURE_SKIP_FACES", g)?;
+        }
+        for g in &self.gesture_left_out {
+            gesture("GESTURE_LEFT_OUT", g)?;
         }
         for (m, clip) in self.mark_clips.iter() {
             mark("MARK_CLIPS", m)?;

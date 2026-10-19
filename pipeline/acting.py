@@ -328,6 +328,7 @@ class Sentence:
     sure: float = None    # how sure the model was of them (0..1), when it said
     hold: bool = False    # the feeling is held in (the model's "hold"): worn low, nothing but the face, the eyes away
     cap: float = None     # s it is said for at most (a message shown all at once, acted in short: at_once)
+    interjection: bool = False  # an interjection alone: its listed feeling, over a classifier's (INTERJECTIONS)
 
 
 @dataclass
@@ -479,6 +480,53 @@ def link_chars(text):
 EMOJI = {k: tuple(v) for k, v in RECIPES.get("emoji", {}).items()}
 EMOJI_HOLD = 1.6      # s the face of a message of emoji alone is held
 EMOJI_LEVELS = {1: 0.4, 2: 0.7, 3: 1.0}
+
+# interjections (catalog/recipes.json "interjections"): a sentence that is an interjection alone ("아오!", "에휴…",
+# "Ugh.") says its feeling plainer than the model reads it: the model took 아오, 쳇 and 에휴 for calm and 아하 for a
+# surprise, and the talk before turned a plain one (docs/acting-judgment.md). It is acted as listed (EMOJI_LEVELS), over
+# the rules and a classifier, whatever was said before; one is looked up as written, then written longer or doubled
+# (interjection_keys)
+INTERJECTION_MARKS = ".?!…~,、。．！？～〜'\" "  # (around one: not its own)
+INTERJECTION_TAILS = "っッーぁぃぅぇぉァィゥェォ"  # (Japanese drawn out at the end: えーっ is えっ)
+# a Hangul syllable of ㅇ and a vowel, after an open one whose vowel sounds the same, only draws it out (하아, 에휴우,
+# 히이익): {the vowel before: the vowels that draw it out}
+INTERJECTION_DRAWN = {"ㅏ": "ㅏ", "ㅑ": "ㅏ", "ㅘ": "ㅏ", "ㅐ": "ㅐㅔ", "ㅒ": "ㅐㅔ", "ㅙ": "ㅐㅔ", "ㅔ": "ㅔㅐ", "ㅖ": "ㅔㅐ",
+                      "ㅚ": "ㅔㅐ", "ㅞ": "ㅔㅐ", "ㅓ": "ㅓ", "ㅕ": "ㅓ", "ㅝ": "ㅓ", "ㅗ": "ㅗ", "ㅛ": "ㅗ", "ㅜ": "ㅜ",
+                      "ㅠ": "ㅜ", "ㅡ": "ㅡ", "ㅣ": "ㅣ", "ㅢ": "ㅣ", "ㅟ": "ㅣ"}
+
+
+def undrawn(word):
+    """A word without the Hangul syllables that only draw a vowel out (INTERJECTION_DRAWN): 하아 -> 하."""
+    out = []
+    for ch in word:
+        before, now = (jamo(out[-1]) if out else None), jamo(ch)
+        if before and now and not before[2] and now[0] == "ㅇ" and not now[2] and \
+                now[1] in INTERJECTION_DRAWN.get(before[1], ""):
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
+def interjection_keys(text):
+    """The spellings an interjection is looked up by, in turn: as written (in lower case, its words one space apart,
+    without the marks around it or a Japanese drawn-out end, a letter written three times or more twice), with each
+    letter once, and that without the syllables that draw a vowel out (undrawn)."""
+    word = " ".join(text.lower().split()).strip(INTERJECTION_MARKS).rstrip(INTERJECTION_TAILS)
+    once = re.sub(r"(.)\1+", r"\1", word)
+    keys = [re.sub(r"(.)\1{2,}", r"\1\1", word), once, undrawn(once)]
+    return [k for k in dict.fromkeys(keys) if k]
+
+
+INTERJECTIONS = {interjection_keys(word)[0]: tuple(v) for word, v in RECIPES.get("interjections", {}).items()}
+
+
+def interjection_feeling(text):
+    """(face, act, intensity) of a sentence that is an interjection alone (INTERJECTIONS), or None."""
+    for key in interjection_keys(text):
+        if key in INTERJECTIONS:
+            face, act, lv = INTERJECTIONS[key]
+            return face, act, EMOJI_LEVELS[lv]
+    return None
 
 # a direction (a line with "direct" and no text): what an app has an avatar act at an event of its screen, without a
 # message: a feeling and where to look, put together (docs/face-acting.md 「연기 지시」). As a message of emoji alone
@@ -661,8 +709,8 @@ def clean_gains(g):
 
 def direction_gesture(direct):
     """(gesture, size) a direction's feeling makes, or None: the one named in its place (made as asked, whatever the
-    level), else the feeling's own as a sentence of that feeling and level makes it (the hop of joy the smaller one,
-    JOY_HOP; a start, a flinch or a fist a small one when the feeling is a little weaker: GESTURE_SMALL)."""
+    level), else the feeling's own as a sentence of that feeling and level makes it (a flinch a small one when the
+    feeling is a little weaker: GESTURE_SMALL; a hop of joy, were a recipe to have one, the smaller one: JOY_HOP)."""
     if not direct["feel"]:
         return None
     top, level = direct["feel"]
@@ -759,7 +807,7 @@ def parse_line(text, emotion=None, intensity=None, beats=None, hidden=None):
     beats: a classifier's sentence by sentence [{"emotion", "intensity", "cue"} or None] (a sentence without one
     keeps the one before), under the tags written in the text; hidden: {"emotion", "n"}, a feeling the n-th
     (0-based) sentence holds back ([속마음:...])."""
-    out, current_tags = [], []
+    out, current_tags, saids = [], [], []
     forced = (as_mix(emotion), intensity if intensity is not None else 0.7) if emotion else None
     tagged = False
     # tags first (a "." inside "[슬픔 0.5]" does not end a sentence): each piece carries the tags before it
@@ -791,8 +839,16 @@ def parse_line(text, emotion=None, intensity=None, beats=None, hidden=None):
         felt = emoji_feeling(spoken) if bland and not forced else None  # (the rules found no feeling: its emoji's)
         if felt and felt[1] != "nod":
             mix, level, bland = {JOIN.get(felt[:2]) or JOIN[felt[0], "none"]: 1.0}, felt[2], False
+        said = None if forced else interjection_feeling(spoken)  # (an interjection: its listed feeling, the rules')
+        if said:
+            mix, level, bland = {JOIN.get(said[:2]) or JOIN[said[0], "none"]: 1.0}, said[2], False
         out.append(Sentence(body, end, mix, level, current_tags, tagged=tagged, plain=bland))
+        saids.append(said)
         current_tags = []
+    if out and all(saids):  # a line of interjections alone: as listed, over a classifier, whatever was said before.
+        # With other words the model reads them together ("wow. so much faith in me" is not surprised)
+        for s, said in zip(out, saids):
+            s.face, s.act, s.sure, s.interjection = said[0], said[1], 1.0, True
     if out:  # tags after the last words ("비밀이야. [윙크]") go with the last sentence
         out[-1].tags += current_tags + [t for t in pending if t.replace(":", " ").split()[0] not in TAG_EMOTIONS]
     beat = None
@@ -801,14 +857,16 @@ def parse_line(text, emotion=None, intensity=None, beats=None, hidden=None):
         beat = own or beat
         if not beat:
             continue
-        if not s.tagged and beat.get("emotion"):
+        if not s.tagged and not s.interjection and beat.get("emotion"):
             s.emotion, s.intensity = as_mix(beat["emotion"]), beat.get("intensity", 0.7)
             s.plain = max(s.emotion, key=s.emotion.get) in PLAIN_FACES and s.intensity <= PLAIN_MAX
             if beat.get("face") in RECIPES["faces"]:
                 s.face, s.act, s.sure = beat["face"], beat.get("act") or "none", beat.get("sure")
             if own and own.get("hold"):  # held in: the face low (HOLD_FACE), its marks and gestures left out
                 s.hold, s.intensity = True, max(PLAIN_MAX, s.intensity * HOLD_FACE)
-        cue = CUE_TAGS.get((own or {}).get("cue"))  # (a cue is its sentence's own: not carried on)
+        # (a cue is its sentence's own: not carried on; an interjection's feeling is the list's, the model's gesture
+        # for what it read there is not taken)
+        cue = None if s.interjection else CUE_TAGS.get((own or {}).get("cue"))
         if cue and cue not in s.tags:
             s.tags.append(cue)
     if hidden and hidden.get("emotion") in LABELS and 0 <= hidden.get("n", -1) < len(out):
@@ -1566,6 +1624,9 @@ BITTER_SMILE = (("smile_L", 0.45), ("smirk", 0.3))
 BITTER_BOB = 0.4
 WHOLE_MAX = 8        # syllables at most
 WHOLE_MIN_P = 0.8    # the model's sureness of the face and act
+# a motion this big is played whole only this strong: the arms thrown up for "헐", "엥?", "아!" said with a surprise of
+# 0.7 was too much (docs/acting-judgment.md); below it the face alone says it
+WHOLE_FROM = {"surprised": 1.0}
 
 
 # a micro-expression: the feeling a face holds back shows for a moment in the middle of a sentence (a glad
@@ -1616,7 +1677,8 @@ def ladder(mix, intensity):
 # line's last and its strongest kept (people remember how it ended)
 HOLD_MIN = 1.2      # s
 MAX_CHANGES = 2
-GLANCE = [(0.0, 0.0), (0.12, 0.5), (0.3, 0.5), (0.45, 0.0)]  # x the passing feeling's weights
+GLANCE = [(0.0, 0.0), (0.15, 0.5), (0.3, 0.5), (0.45, 0.0)]  # x the passing feeling's weights
+# (up in 0.15 s, as the take: a strong one up in 0.12 s jumped 0.2 in a frame)
 CLOSE = {frozenset(p) for p in (("calm", "joy"), ("joy", "laugh"), ("joy", "proud"), ("calm", "neutral"),
                                 ("worry", "fear"), ("worry", "sad"), ("sulky", "bored"), ("bored", "tired"),
                                 ("surprise", "curious"), ("think", "curious"))}
@@ -1906,9 +1968,15 @@ GESTURE_FACES = {"celebrate": ("joy", 0.3)}
 GESTURE_FEELINGS = {feel: tuple(g) for feel, g in by_emotion("gesture").items()}  # a feeling this strong shows in
 # the body too (dizziness is the body's: the spinning eyes come with it; love and a touched one: the hand to the
 # heart; overjoyed: a hop, a small one, JOY_HOP)
-# ...and a little weaker, a small one: the arms half way (a flinch, a small fist), for the gestures that read at half
-# (the chin's hand stopped half way to the chin, the chest's in the air)
-GESTURE_SMALL = {"surprised", "scared", "angry"}
+# ...and a little weaker, a small one: the arms half way (a flinch), for the gestures that read at half (the chin's
+# hand stopped half way to the chin, the chest's in the air). Not a surprise's arms: a mild one is the face's alone
+# (WHOLE_FROM); nor a fist, which no recipe has (catalog/recipes.json)
+GESTURE_SMALL = {"scared"}
+# the gestures people rated awkward (the v6 gesture rating), by the face they were made with: as the model's are left
+# out (chat_classify.CUE_SKIP_FACES, CUE_ALLOW), no rule gives them, by a word ("사랑해" said lovingly, "신난다!") or a
+# feeling; a tag written in the script still asks for one. {gesture: the faces it is not made with}, and never these
+GESTURE_SKIP_FACES = {"chest": ("love", "firm"), "angry": ("angry",)}
+GESTURE_LEFT_OUT = ("hop",)
 GESTURE_SMALL_FROM, GESTURE_SMALL_SIZE = 0.55, 0.55
 JOY_HOP = 0.6  # the size of the hop of joy at its strongest
 
@@ -2358,7 +2426,7 @@ def perform(script):
             # the emotion motion whole: a short line that says just this, strongly, the model sure of it (or the
             # rules by its word): WHOLE_*
             whole = bool(parts.get("motion")) and (ruled or modeled) and len(sentences) == 1 and \
-                len(sylls) <= WHOLE_MAX and s.intensity >= ACCENT_FROM and \
+                len(sylls) <= WHOLE_MAX and s.intensity >= max(ACCENT_FROM, WHOLE_FROM.get(parts.get("motion"), 0.0)) and \
                 (s.sure >= WHOLE_MIN_P if s.sure is not None else point is not None) and not quiet and not bitter and \
                 not s.hold
             if quiet or bitter or s.hold:  # (a quiet peak, a bitter smile, a feeling held in: no mark)
@@ -2454,8 +2522,9 @@ def perform(script):
             if felt == ["hop"] and top == "joy":
                 size = JOY_HOP
             had = len(gestures)
-            rested = [g for g in worded + felt  # (a rule's gesture: not the same again for a while)
-                      if not any(n == g and t - at < GESTURE_REST for at, n in gestures)]
+            rested = [g for g in worded + felt  # (a rule's gesture: not the same again for a while, nor one rated
+                      if not any(n == g and t - at < GESTURE_REST for at, n in gestures)  # awkward with the face)
+                      and g not in GESTURE_LEFT_OUT and face not in GESTURE_SKIP_FACES.get(g, ())]
             for g in (asked + rested)[:1] if not merong else ():
                 gesture(g, t - GESTURE_LEAD, size if g in felt and not (asked + worded) else 1.0)
             glanced = passing.get(k)

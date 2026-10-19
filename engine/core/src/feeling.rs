@@ -106,6 +106,8 @@ pub struct Sentence {
     pub hold: bool,
     /// s it is said for at most (a message shown all at once, acted in short: at_once)
     pub cap: Option<f64>,
+    /// an interjection alone: its listed feeling, over a classifier's (INTERJECTIONS)
+    pub interjection: bool,
     /// s
     pub start: f64,
     /// s, the last syllable's end
@@ -322,6 +324,81 @@ pub fn emoji_feeling(rules: &Rules, text: &[char]) -> Result<Option<(String, Str
     Ok(Some((e.face.clone(), e.act.clone(), *intensity)))
 }
 
+/// acting.py: undrawn. A word without the Hangul syllables that only draw a vowel out (INTERJECTION_DRAWN): 하아 ->
+/// 하. Such a syllable is ㅇ and a vowel with no final, after an open syllable whose vowel it draws out.
+pub fn undrawn(rules: &Rules, word: &[char]) -> Vec<char> {
+    let mut out: Vec<char> = Vec::new();
+    for &ch in word {
+        let before = out.last().and_then(|c| text::jamo(rules, *c));
+        if let (Some((_, vowel, last)), Some((first, drawn, end))) = (before, text::jamo(rules, ch)) {
+            let draws = rules.interjection_drawn.get(&vowel.to_string()).is_some_and(|vowels| vowels.contains(drawn));
+            if last.is_empty() && first == 'ㅇ' && end.is_empty() && draws {
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// `re.sub(r"(.)\1+", r"\1", word)` (`most` 1) or `re.sub(r"(.)\1{2,}", r"\1\1", word)` (`most` 2): a run of one
+/// letter cut to one, or a run of three or more cut to two.
+fn runs_cut(word: &[char], most: usize) -> Vec<char> {
+    let mut out = Vec::new();
+    let mut k = 0;
+    while let Some(&c) = word.get(k) {
+        let n = word.iter().skip(k).take_while(|x| **x == c).count();
+        let keep = if most == 1 { 1 } else if n >= 3 { 2 } else { n };
+        out.extend(std::iter::repeat_n(c, keep));
+        k += n;
+    }
+    out
+}
+
+/// acting.py: interjection_keys. The spellings an interjection is looked up by, in turn: as written (in lower case,
+/// its words one space apart, without the marks around it or a Japanese drawn-out end, a letter written three times
+/// or more twice), with each letter once, and that without the syllables that draw a vowel out (undrawn). Empty ones
+/// and repeats left out.
+pub fn interjection_keys(rules: &Rules, text: &[char]) -> Vec<Vec<char>> {
+    let lowered: Vec<char> = text.iter().flat_map(|c| text::py_lower(*c).as_slice().to_vec()).collect();
+    let mut word: Vec<char> = Vec::new();
+    for (k, piece) in text::split(&lowered).into_iter().enumerate() {
+        if k > 0 {
+            word.push(' ');
+        }
+        word.extend_from_slice(piece);
+    }
+    let marks: Vec<char> = rules.interjection_marks.chars().collect();
+    let tails: Vec<char> = rules.interjection_tails.chars().collect();
+    let start = word.iter().take_while(|c| marks.contains(c)).count();
+    let end = word.len() - word.iter().skip(start).rev().take_while(|c| marks.contains(c)).count();
+    let mut word: Vec<char> = word.get(start..end).unwrap_or(&[]).to_vec();
+    while word.last().is_some_and(|c| tails.contains(c)) {
+        word.pop();
+    }
+    let once = runs_cut(&word, 1);
+    let mut keys: Vec<Vec<char>> = Vec::new();
+    for key in [runs_cut(&word, 2), once.clone(), undrawn(rules, &once)] {
+        if !key.is_empty() && !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys
+}
+
+/// acting.py: interjection_feeling. (face, act, intensity) of a sentence that is an interjection alone
+/// (INTERJECTIONS), or None.
+pub fn interjection_feeling(rules: &Rules, text: &[char]) -> Result<Option<(String, String, f64)>, EngineError> {
+    for key in interjection_keys(rules, text) {
+        let key: String = key.iter().collect();
+        if let Some(e) = rules.interjections.get(&key) {
+            let intensity = rules.emoji_levels.get(e.level).ok_or_else(|| EngineError::Format(format!("shared.json: rules.EMOJI_LEVELS has no level {}", e.level)))?;
+            return Ok(Some((e.face.clone(), e.act.clone(), *intensity)));
+        }
+    }
+    Ok(None)
+}
+
 /// JOIN[face, act]: the emotion a face and an act are together.
 pub(crate) fn join<'a>(rules: &'a Rules, face: &str, act: &str) -> Option<&'a str> {
     rules.join.iter().find(|j| j.face == face && j.act == act).map(|j| j.feeling.as_str()).filter(|feeling| !feeling.is_empty())
@@ -361,6 +438,7 @@ pub fn parse_line(
     check_judgement(rules, emotion, intensity, beats, hidden)?;
     let line = text::chars(text);
     let mut out: Vec<Sentence> = Vec::new();
+    let mut saids: Vec<Option<(String, String, f64)>> = Vec::new();
     let mut current_tags: Vec<String> = Vec::new();
     let mut forced = match given(emotion) {
         Some(emotion) => Some((as_mix(emotion)?, intensity.unwrap_or(0.7))),
@@ -429,10 +507,26 @@ pub fn parse_line(
                 .ok_or_else(|| EngineError::Format(format!("shared.json: rules.JOIN has no emotion for the face {face}")))?;
             (mix, level, bland) = (Mix::one(feeling), intensity, false);
         }
+        // (an interjection: its listed feeling, the rules')
+        let said = if forced.is_none() { interjection_feeling(rules, spoken)? } else { None };
+        if let Some((face, act, intensity)) = &said {
+            let feeling = join(rules, face, act)
+                .or_else(|| join(rules, face, "none"))
+                .ok_or_else(|| EngineError::Format(format!("shared.json: rules.JOIN has no emotion for the face {face}")))?;
+            (mix, level, bland) = (Mix::one(feeling), *intensity, false);
+        }
         out.push(Sentence {
             text: body, end, emotion: mix, intensity: level, tags: std::mem::take(&mut current_tags), tagged, plain: bland,
-            face: None, act: None, sure: None, hold: false, cap: None, start: 0.0, stop: 0.0, syllables: Vec::new(),
+            face: None, act: None, sure: None, hold: false, cap: None, interjection: false, start: 0.0, stop: 0.0, syllables: Vec::new(),
         });
+        saids.push(said);
+    }
+    if !out.is_empty() && saids.iter().all(Option::is_some) {
+        // a line of interjections alone: as listed, over a classifier, whatever was said before. With other words the
+        // model reads them together ("wow. so much faith in me" is not surprised)
+        for (s, (face, act, _)) in out.iter_mut().zip(saids.into_iter().flatten()) {
+            (s.face, s.act, s.sure, s.interjection) = (Some(face), Some(act), Some(1.0), true);
+        }
     }
     if let Some(last) = out.last_mut() {
         // tags after the last words ("비밀이야. [윙크]") go with the last sentence
@@ -453,7 +547,7 @@ pub fn parse_line(
         let own = beats.and_then(|beats| beats.get(k)).and_then(Option::as_ref);
         beat = own.or(beat);
         let Some(beat) = beat else { continue };
-        if let Some(emotion) = given(beat.emotion.as_ref()).filter(|_| !s.tagged) {
+        if let Some(emotion) = given(beat.emotion.as_ref()).filter(|_| !s.tagged && !s.interjection) {
             s.emotion = as_mix(emotion)?;
             s.intensity = beat.intensity.unwrap_or(0.7);
             s.plain = plain_face(&s.emotion)? && s.intensity <= rules.plain_max;
@@ -468,8 +562,9 @@ pub fn parse_line(
                 s.intensity = py_max(rules.plain_max, s.intensity * rules.hold_face);
             }
         }
-        // (a cue is its sentence's own: not carried on)
-        let cue = own.and_then(|own| own.cue.as_deref()).and_then(|cue| rules.cue_tags.get(cue)).filter(|tag| !tag.is_empty());
+        // (a cue is its sentence's own: not carried on; an interjection's feeling is the list's, the model's gesture for
+        // what it read there is not taken)
+        let cue = own.filter(|_| !s.interjection).and_then(|own| own.cue.as_deref()).and_then(|cue| rules.cue_tags.get(cue)).filter(|tag| !tag.is_empty());
         if let Some(cue) = cue.filter(|cue| !s.tags.contains(cue)) {
             s.tags.push(cue.clone());
         }

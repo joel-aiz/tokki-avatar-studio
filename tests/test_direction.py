@@ -390,19 +390,22 @@ def test_a_message_its_avatar_says_right_after_a_direction_keeps_its_face(text):
 
 def test_a_feelings_own_gesture_rests_as_a_sentences_does():
     """The gesture a feeling makes of itself is the one a sentence of that feeling makes: not the same again within
-    GESTURE_REST s, a hop of joy the smaller one, a start a small one when the feeling is a little weaker. One named
-    in the direction is made as asked."""
+    GESTURE_REST s, a flinch a small one when the feeling is a little weaker, none for joy (its hop was rated awkward)
+    and none for a surprise below 1.0 (the face alone). One named in the direction is made as asked."""
     think = {"feel": {"name": "think", "level": 0.9}, "hold": 3.0}
     own = acted([HELLO] + [{"who": "me", "direct": think}] * 3)
     assert [g for _, g in own.gestures] == ["think"], own.gestures
     assert told(own, 2)["t0"] - own.gestures[0][0] < acting.GESTURE_REST  # (they were all within the rest)
     named = acted([HELLO] + [{"who": "me", "direct": {**think, "parts": {"gesture": "think"}}}] * 3)
     assert [g for _, g in named.gestures] == ["think"] * 3
-    hop = acted([HELLO, {"who": "me", "direct": {"feel": {"name": "joy", "level": 1.0}}}])
-    assert [g for _, g in hop.gestures] == ["hop"] and hop.gesture_sizes == {0: acting.JOY_HOP}
-    start = acted([HELLO, {"who": "me", "direct": {"feel": {"name": "surprise", "level": 0.6}}}])
-    assert [g for _, g in start.gestures] == ["surprised"] and start.gesture_sizes == {0: acting.GESTURE_SMALL_SIZE}
-    assert acted([HELLO, {"who": "me", "direct": {"feel": {"name": "surprise", "level": 0.4}}}]).gestures == []
+    assert acted([HELLO, {"who": "me", "direct": {"feel": {"name": "joy", "level": 1.0}}}]).gestures == []
+    hop = acted([HELLO, {"who": "me", "direct": {"feel": {"name": "joy", "level": 1.0}, "parts": {"gesture": "hop"}}}])
+    assert [g for _, g in hop.gestures] == ["hop"]  # (named: as asked)
+    flinch = acted([HELLO, {"who": "me", "direct": {"feel": {"name": "fear", "level": 0.6}}}])
+    assert [g for _, g in flinch.gestures] == ["scared"] and flinch.gesture_sizes == {0: acting.GESTURE_SMALL_SIZE}
+    assert acted([HELLO, {"who": "me", "direct": {"feel": {"name": "surprise", "level": 0.6}}}]).gestures == []
+    start = acted([HELLO, {"who": "me", "direct": {"feel": {"name": "surprise", "level": 1.0}}}])
+    assert [g for _, g in start.gestures] == ["surprised"] and not start.gesture_sizes
 
 
 def test_a_gesture_that_takes_the_eyes_place_keeps_its_face_till_it_is_gone():

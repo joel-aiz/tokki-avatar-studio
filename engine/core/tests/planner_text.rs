@@ -2,7 +2,7 @@
 //! functions, the characters as Python classes them, Python's round, sum and float.
 mod common;
 
-use avatar_engine::feeling::{behavior, blend, classify, emoji_feeling, ladder, matched, parse_line, plain, point_of, recipe, rule_gestures, Mix};
+use avatar_engine::feeling::{behavior, blend, classify, emoji_feeling, interjection_feeling, interjection_keys, ladder, matched, parse_line, plain, point_of, recipe, rule_gestures, Mix};
 use avatar_engine::pynum::{py_fixed, py_float, py_round, py_sum};
 use avatar_engine::rules::RecipeParts;
 use avatar_engine::text;
@@ -226,6 +226,16 @@ fn each_text_rule_answers_as_the_actors() {
             }
             (None, None) => {}
             _ => panic!("{tag} emoji_feeling: {emoji:?} want {}", case["emoji"]),
+        }
+        let keys: Vec<String> = interjection_keys(rules, &t).iter().map(|k| k.iter().collect()).collect();
+        assert_eq!(keys, case["interjectionKeys"].as_array().unwrap().iter().map(|k| k.as_str().unwrap().to_string()).collect::<Vec<_>>(), "{tag} interjection_keys");
+        let said = interjection_feeling(rules, &t).unwrap();
+        match (&said, case["interjection"].as_array()) {
+            (Some((face, act, level)), Some(want)) => {
+                assert_eq!((face.as_str(), act.as_str(), level.to_bits()), (want[0].as_str().unwrap(), want[1].as_str().unwrap(), want[2].as_f64().unwrap().to_bits()), "{tag} interjection_feeling")
+            }
+            (None, None) => {}
+            _ => panic!("{tag} interjection_feeling: {said:?} want {}", case["interjection"]),
         }
         // where Python raises (a tag without a name, a level that is no number), an error; else the rules' gestures
         match case["raises"].as_str() {

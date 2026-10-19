@@ -470,8 +470,8 @@ def classify_message(text, url=None, fmt=None, context=()):
     key = (url, fmt, text, context)
     if key not in _cache:
         sentences = acting.sentences_of(text)
-        if not sentences:
-            return {"source": "rule"}
+        if not sentences or all(acting.interjection_feeling(s) for s in sentences):
+            return {"source": "rule"}  # (interjections alone are acted as listed: nothing to ask)
         try:
             got = ask_labels(url, v2_content(sentences[:MAX_BEATS], context), min(len(sentences), MAX_BEATS), fmt)
         except (OSError, ValueError, KeyError, IndexError, TypeError):
@@ -487,7 +487,7 @@ def classify_sentence(said, sentence, url=None, fmt=None):
     (said: [(sentence, beat)]); what came before stays as it was acted. None without the model."""
     url = url if url is not None else os.environ.get("ACTING_URL", "")
     fmt = fmt_of(fmt)
-    if not url:
+    if not url or acting.interjection_feeling(sentence):  # (an interjection alone is acted as listed)
         return None
     n = len(said) + 1
     said_as = beat_label_v6 if fmt == "v6" else beat_label if fmt == "v4" else (lambda b: f"{b['feel']} {b['lv']}")

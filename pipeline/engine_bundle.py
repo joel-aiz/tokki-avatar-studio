@@ -744,6 +744,19 @@ JUDGED_TEXTS = (
     ("비밀. 진짜.", {"beats": [_beat("joy", 0.7, "wink")], "hidden": {"emotion": "worry", "n": 1}}),
     ("비밀. 진짜.", {"hidden": {"emotion": "worry", "n": 2}}), ("비밀. 진짜.", {"hidden": {"emotion": "worry", "n": -1}}),
     ("[속마음:슬픔]괜찮아.", {"hidden": {"emotion": "worry", "n": 0}}),
+    ("아오! 진짜 속상하다.", {"beats": [_beat("calm", 0.4, "wave", face="calm", act="none", sure=0.99, hold=True),
+                                      _beat("sad", 0.7, "look_down", face="sad", act="none", sure=0.9, hold=False)]}),
+    ("[기쁨] 아오!", {"beats": [_beat("calm", 0.4, face="calm", act="none", sure=0.99, hold=False)]}),
+    ("에휴… 쳇!", {"beats": [_beat("calm", 0.4, "wave", face="calm", act="none", sure=0.99, hold=True),
+                            _beat("joy", 0.7, "cheer", face="joy", act="none", sure=0.9, hold=False)]}),
+)
+# interjections alone (acting.INTERJECTIONS): as listed, written longer or doubled, drawn out (Hangul, Japanese), in
+# other cases and spacing, and what is not one (with words, a mark alone, one the list leaves out)
+INTERJECTION_TEXTS = (
+    "아오!", "아오오!!", "쳇쳇.", "하아아…", "에휴우…", "히이익!", "ㅋㅋㅋㅋ", "하하하", "Ughhh!!", "  Oh   MY god!! ", "えーっ！？", "아야",
+    "아야야!", "하아암…", "우웩!", "아 맞다!", "휴, 다행이다.", "어?", "아오 진짜 짜증나", "에휴… 쳇! 아오!!", "İ", "ÖH!", "아", "~~~",
+    "ㅇ", "아아아", "이이", "와아", "우와", "하아 하아", "はぁ…", "ちぇっ", "うーん…", "えへへ", "わーい！", "Hmm...", "OOPS", "ewww", "Aww~",
+    "하…", "흥!", "아이고오…", "웨에엑", "아 맞다아", "에이~~", "히히히히", "ふぅ～", "げっ!", "아　오",
 )
 # texts that go through every branch of the actor's regexes and of the str methods it calls (the engine writes each by
 # hand): links, addresses and bare domains with what may follow them, dots that end nothing, tags, laughs, the ends of
@@ -796,7 +809,7 @@ def _mix(d):
 def _sentence_json(s):
     return {"text": s.text, "end": s.end, "emotion": _mix(s.emotion), "intensity": s.intensity, "tags": list(s.tags),
             "tagged": bool(s.tagged), "plain": bool(s.plain), "face": s.face, "act": s.act, "sure": s.sure,
-            "hold": bool(s.hold), "cap": s.cap}
+            "hold": bool(s.hold), "cap": s.cap, "interjection": bool(s.interjection)}
 
 
 def _parse_input(line):
@@ -1167,7 +1180,7 @@ def sentence_cases(chats):
         if key not in seen:
             seen.add(key)
             out.append({"text": text, **given, "sentences": [_sentence_json(s) for s in acting.parse_line(text, **given)]})
-    for text in BOUNDARY_TEXTS:
+    for text in (*BOUNDARY_TEXTS, *INTERJECTION_TEXTS):
         add(text, {})
     for text, given in JUDGED_TEXTS:
         add(text, given)
@@ -1198,10 +1211,11 @@ def text_cases(chats):
     every line of the chats: [{"text", "split": TAG.split, "shield": shield, "unshield": unshield of that, "links" and
     "laughs": [[start, end]] of LINK and LAUGH_RUN, "love": LOVE_END found, "says": the KEYWORD_GUARDS words it says,
     "first": first_word, "syllables": syllable_chars, "plain", "classify": [mix pairs, intensity], "points": [[feeling,
-    point_of]] where there is one, "emoji": emoji_feeling or null, "gestures": rule_gestures, "raises": the error
-    parse_line raises on it or null}]."""
+    point_of]] where there is one, "emoji": emoji_feeling or null, "interjection": interjection_feeling or null,
+    "interjectionKeys": interjection_keys, "gestures": rule_gestures, "raises": the error parse_line raises on it or
+    null}]."""
     import acting
-    texts = list(dict.fromkeys([*BOUNDARY_TEXTS, *PATTERN_TEXTS, *(t for t, _ in JUDGED_TEXTS),
+    texts = list(dict.fromkeys([*BOUNDARY_TEXTS, *PATTERN_TEXTS, *INTERJECTION_TEXTS, *(t for t, _ in JUDGED_TEXTS),
                                 *(line.get("text", "") for chat in chats for line in chat["lines"])]))
     out = []
     for text in texts:
@@ -1216,6 +1230,8 @@ def text_cases(chats):
                     "classify": [_mix(acting.classify(text)[0]), acting.classify(text)[1]],
                     "points": [p for p in points if p[1] is not None],
                     "emoji": list(acting.emoji_feeling(text)) if acting.emoji_feeling(text) else None,
+                    "interjection": list(acting.interjection_feeling(text)) if acting.interjection_feeling(text) else None,
+                    "interjectionKeys": acting.interjection_keys(text),
                     "gestures": None if raises else acting.rule_gestures(text), "raises": raises})
     return out
 
@@ -1517,11 +1533,12 @@ def _read_answer(who, text, count, answer, tokens, kind):
 
 def _judge_request(text, context):
     """What classify_message sends the server in format v4 for this text after these messages ([[said by the sender of
-    the text?, text]]): {"system", "content", "grammar", "maxTokens", "count"}, or None when the text has no sentence."""
+    the text?, text]]): {"system", "content", "grammar", "maxTokens", "count"}, or None when the text has no sentence
+    or only interjections (acted as listed)."""
     import acting
     import chat_classify as cc
     sentences = acting.sentences_of(text)
-    if not sentences:
+    if not sentences or all(acting.interjection_feeling(s) for s in sentences):
         return None
     n = min(len(sentences), cc.MAX_BEATS)
     ctx = tuple((m, t) for m, t in context)[-cc.CONTEXT_MAX:]
@@ -1533,7 +1550,8 @@ def recorded_cases(path=None):
     """recorded_lines.json: for each case of the record of the model's real answers (tools/record_judge.py,
     engine/fixtures/judge_recorded.json): {"id", "text", "context", "request" (Python's own request for that text and
     context, as the record names its fields: system, user, grammar, max_tokens, count), "recorded" (the request the record
-    says was sent), and the answer as _read_answer reads it (kind "recorded")}."""
+    says was sent; null where Python asks nothing now: interjections alone), and the answer as _read_answer reads it
+    (kind "recorded")}."""
     record = json.loads((Path(path) if path else ROOT / "engine/fixtures/judge_recorded.json").read_text())
     out = []
     for c in record["cases"]:
@@ -1542,7 +1560,7 @@ def recorded_cases(path=None):
                                               "max_tokens": asked["maxTokens"], "count": asked["count"]}
         pieces = [[p, lp] for p, lp in c["tokens"]]
         out.append({"id": c["id"], "context": c["context"], "request": request, "recorded": c["request"],
-                    **_read_answer("me", c["text"], request["count"] if request else 0, c["answer"], pieces, "recorded")})
+                    **_read_answer("me", c["text"], (request or c["request"])["count"], c["answer"], pieces, "recorded")})
     return out
 
 
@@ -1565,7 +1583,7 @@ def request_cases(rng, count=JUDGE_REQUESTS):
     edges = ["", "   ", "😀", "😂😂😂", "\n\n", "[기쁨]좋아. [슬픔]싫어", "[윙크]", "[속마음:걱정]괜찮아", "첫째. 둘째. 셋째. 넷째. 다섯째. 여섯째. 일곱째. 여덟째. 아홉째. 열째.",
              "하나。둘。셋。넷。다섯。여섯。일곱。여덟。아홉。열。열하나。", "안녕\n뭐해\n\n잘 가", "줄바꿈\n있는 글\n", "I am fine. How are you? Wow!",
              "こんにちは。元気ですか？はい！", "Mr. Kim is here. He said hi.", "음... 글쎄", "https://example.com/a?b=1&c=2 여기 봐", "가나다라마바사아자차" * 50,
-             "a", "  앞뒤 공백  "]
+             "a", "  앞뒤 공백  ", "에휴… 쳇!", "Ugh.", "아오! 진짜 속상하다."]  # (interjections alone: nothing asked)
     contexts = [[], [[True, "안녕"]], [[False, "  띄어쓰기   많은 \n 글  "], [True, "응"]],
                 [[True, "하나"], [False, "둘"], [True, "셋"]], [[True, "a"], [False, "b"], [True, "c"], [False, "d"], [True, "e"]], [[False, ""]]]
     for k, text in enumerate(edges):

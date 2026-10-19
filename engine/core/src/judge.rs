@@ -8,7 +8,7 @@
 //! point's. Where Python raises (an `int()` of a digit it cannot read, a `JOIN` it lacks) this returns an error; the
 //! messages say which line of the answer, never what was written in it.
 use crate::chat::{Labels, TEXT_MAX};
-use crate::feeling::{emoji_feeling, sentences_of, BeatIn, EmotionIn, HiddenIn};
+use crate::feeling::{emoji_feeling, interjection_feeling, sentences_of, BeatIn, EmotionIn, HiddenIn};
 use crate::pynum::{py_round, py_sum};
 use crate::rules::Rules;
 use crate::text::{self, chars};
@@ -113,9 +113,10 @@ fn v4_grammar(rules: &Rules, count: usize) -> String {
     .join("\n")
 }
 
-/// What to ask the model about a message, or None when it has no sentence to judge (the word rules act it).
-/// `context`: the messages before it, oldest first, as (said by the sender of this one?, text); the last CONTEXT_MAX
-/// are used. (chat_classify.py: classify_message 370-375 and ask_v4 330-335 for the v4 format.)
+/// What to ask the model about a message, or None when it has no sentence to judge or only interjections (acted as
+/// listed: feeling::interjection_feeling); the word rules act it. `context`: the messages before it, oldest first, as
+/// (said by the sender of this one?, text); the last CONTEXT_MAX are used. (chat_classify.py: classify_message and
+/// ask_v4 for the v4 format.)
 ///
 /// Errors: a text the actor cannot read into sentences (a tag without a name), a text or a context message longer than
 /// `chat::TEXT_MAX` characters.
@@ -126,7 +127,11 @@ pub fn request(rules: &Rules, text: &str, context: &[(bool, String)]) -> Result<
         check_text("a message before it", before)?;
     }
     let sentences = sentences_of(rules, text)?;
-    if sentences.is_empty() {
+    let mut interjections = true;
+    for s in &sentences {
+        interjections &= interjection_feeling(rules, &chars(s))?.is_some();
+    }
+    if sentences.is_empty() || interjections {
         return Ok(None);
     }
     let count = sentences.len().min(rules.max_beats);
