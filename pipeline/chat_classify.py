@@ -332,7 +332,7 @@ def ask_v4(url, content, count, first=1):
     return got
 
 
-# format v6 (tokki-models acting/contract; the model gemma4-e2b-acting-c2-Q6_K-p4): the v4 line with the model's own
+# format v6 (tokki-models acting/contract; the model gemma4-e2b-acting-c3-Q6_K-p4): the v4 line with the model's own
 # gesture after the level, "<face>[,<act>],<lv>[,<cue>][,hold]" (a line without one is the v4 line), the cue one of
 # CUES. Whether the actor takes it is kept_cue's: people rated the model's gestures sentence by sentence, and the ones
 # that read wrong are left out by the gesture (CUE_ALLOW: no wink, no hop) or by the face it comes with

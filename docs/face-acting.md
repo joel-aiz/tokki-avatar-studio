@@ -940,7 +940,7 @@
 ### 연기 모델 (`pipeline/chat_classify.py`)
 
 메시지를 연기자와 같은 규칙으로 문장마다 나눠 연기 모델에 묻고, 문장마다 받은 표정·의도·세기로 연기한다(형식은 아래 "액팅 형식 v2", v4, "액팅 형식 v6").
-스튜디오의 모델은 v6(`gemma4-e2b-acting-c2-Q6_K-p4.gguf`, Gemma 4 E2B: v4 줄에 모델이 고른 몸짓)이고, v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식)도 고를 수 있다.
+스튜디오의 모델은 v6 3차(`gemma4-e2b-acting-c3-Q6_K-p4.gguf`, Gemma 4 E2B: v4 줄에 모델이 고른 몸짓, 아픔·역겨움 표정)이고, 2차(`gemma4-e2b-acting-c2-Q6_K-p4.gguf`)와 v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식)도 고를 수 있다.
 학습은 tokki-models 저장소의 `acting/`에서 한다(문서 `docs/acting-model.md`).
 모델은 "무엇을, 얼마나"만 정하고, 시간·시선·입·리듬은 연기자가 맡는다(클립을 틀지 않는다).
 
@@ -1022,9 +1022,9 @@
   이번: 2: 근데 너무 졸려.
   ```
   앞의 연기는 바뀌지 않는다. 채팅은 아직 메시지를 통째로 보내므로 테스트로만 확인한다.
-- **학습한 모델:** `./studio.sh --open --model=gemma4-e2b-acting-c2-Q6_K-p4`처럼 모델 파일 이름을 주면 그 모델을 8092에 켠다. 변수는 위 "모델 켜기".
+- **학습한 모델:** `./studio.sh --open --model=gemma4-e2b-acting-c3-Q6_K-p4`처럼 모델 파일 이름을 주면 그 모델을 8092에 켠다. 변수는 위 "모델 켜기".
   - v6 Gemma 파일(3.2 GB)은 이 저장소에 없다. tokki-models 의 `shared/models/`에 있고, 없으면 그쪽에서
-    `ADAPTER=acting/adapters/gemma-c2 shared/scripts/merged_gguf.sh`로 만든다. v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식:
+    `ADAPTER=acting/adapters/gemma-c3 shared/scripts/merged_gguf.sh`로 만든다. v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식:
     표정·의도·세기·누름)는 Git LFS로 들어 있다.
   - 이름은 `models/`, `build/models/`, `$MODEL_PATH/shared/models/` 순서로 찾고(`.gguf`는 빼도 된다), 경로를 그대로 줘도 된다. 없으면 있는 모델을 보이고 멈춘다.
   - **기본 모델:** `--model`이 없으면 `ACTING_MODEL`이 가리키는 모델을 켠다(비어 있으면 켜지 않는다). 모델 없이 실행하려면 `--no-model`.
@@ -1055,7 +1055,7 @@
 ### 액팅 형식 v6 (모델이 고른 몸짓)
 
 v4 줄의 세기 뒤에 모델이 고른 몸짓을 하나 붙인다. 몸짓이 없는 줄은 v4 줄과 글자까지 같다. 학습·판정은 tokki-models 의
-`docs/acting-model.md` "v6 몸짓"에 있다(모델 `gemma-c2`, 2026-10-18).
+`docs/acting-model.md` "v6 몸짓"(모델 `gemma-c2`, 2026-10-18)과 "v6 3차"(모델 `gemma-c3`, 2026-10-19)에 있다.
 
 - **줄:** `<표정>[,<의도>],<세기>[,<몸짓>][,hold]`(`joy,thank,2,chest`, `sad,1,look_down,hold`). 몸짓은 v2의 cue와 같은 14개다.
 - **묻기:** 시스템 프롬프트 `PROMPT_V6`, 문법 `v6_grammar`(문장 수만큼의 줄, 몸짓은 목록 안에서만), `max_tokens` 12 + 11 × 문장 수,
@@ -1084,7 +1084,7 @@ v4 줄의 세기 뒤에 모델이 고른 몸짓을 하나 붙인다. 몸짓이 �
 - **비교표**(`tools/chat_compare.py` → `build/chat_compare/index.html`): 연기를 재생하지 않고 메시지를 한 번에 표로 본다.
   - 메시지(`catalog/chat_compare.json`, 50개, 묶음과 기대하는 연기)마다 모델 판정, 연출 예산 뒤 실제 연기, 단어 규칙이었다면 할 몸짓을 보인다.
   - 규칙과 실제 몸짓이 다른 줄은 노랗게 표시한다. 의심스러운 줄만 채팅에서 보낸다.
-  - 모델은 스튜디오와 같이 `ACTING_URL`·`ACTING_FORMAT`을 쓴다. 예: `./studio.sh --model=gemma4-e2b-acting-c2-Q6_K-p4`를 켠 뒤
+  - 모델은 스튜디오와 같이 `ACTING_URL`·`ACTING_FORMAT`을 쓴다. 예: `./studio.sh --model=gemma4-e2b-acting-c3-Q6_K-p4`를 켠 뒤
     `.venv/bin/python tools/chat_compare.py --url http://127.0.0.1:8092 --format v6 --samples`(`--samples`: 샘플 대화의 메시지도).
   - 메시지를 하나씩 따로 보낸 연기다. 앞 대화의 영향은 채팅에서 본다.
 

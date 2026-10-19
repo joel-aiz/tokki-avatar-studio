@@ -7,7 +7,7 @@
 #   ./studio.sh --model=NAME    ...with that acting model on 8092 (ACTING_URL), the 채팅's and the 액팅's: a file in
 #                               models/ (in the repository, Git LFS: qwen-acting-v5-Q4_K_M.gguf), else in build/models/,
 #                               else in $MODEL_PATH/shared/models/ (tokki-models' Gemma models, not in this repository:
-#                               gemma4-e2b-acting-c2-Q6_K-p4.gguf), or a path; ".gguf" may be left out. Without --model:
+#                               gemma4-e2b-acting-c3-Q6_K-p4.gguf), or a path; ".gguf" may be left out. Without --model:
 #                               ACTING_MODEL, if set
 #   ./studio.sh --no-model      ...with no acting model, whatever ACTING_MODEL or ACTING_URL say (the word rules act)
 #   ./studio.sh --writer        ...with the model writing the 액팅's 새 대사 on 8091 (WRITER_URL): WRITER_MODEL, else
@@ -145,7 +145,7 @@ if [[ -n "$ACTING_GGUF" ]]; then
   # (tokki-models docs/acting-model.md)
   case "$ACTING_GGUF" in
     *acting-v2*) export ACTING_FORMAT="${ACTING_FORMAT:-v2}" ;;
-    *acting-c[0-9]*) export ACTING_FORMAT="${ACTING_FORMAT:-v6}" ;;  # (tokki-models gemma-c*: gemma4-e2b-acting-c2-...)
+    *acting-c[0-9]*) export ACTING_FORMAT="${ACTING_FORMAT:-v6}" ;;  # (tokki-models gemma-c*: gemma4-e2b-acting-c3-...)
     *) export ACTING_FORMAT="${ACTING_FORMAT:-v4}" ;;
   esac
   start_model 8092 "$ACTING_GGUF" ACTING_URL "acting model ($ACTING_GGUF, format $ACTING_FORMAT)"
