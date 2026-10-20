@@ -232,7 +232,7 @@ pub struct JudgeRequest {
 }
 
 /// A token of the model's answer and the log of the probability it was chosen with.
-#[derive(uniffi::Record)]
+#[derive(uniffi::Record, Clone)]
 pub struct JudgeToken {
     pub piece: String,
     pub logprob: f64,
@@ -249,33 +249,41 @@ pub struct Judged {
     pub severity: u32,
 }
 
-/// What to ask the acting model of the message `text` said after `context` (oldest first; only the last 64 are looked
-/// at). Nil when the message has no sentence to judge. Throws `Refused` for a text, or a message before it, longer than
-/// a chat's text limit, or text with a tag that cannot be read. The error never repeats the text.
-#[uniffi::export]
-pub fn judge_request(bundle: Arc<AvatarBundle>, text: String, context: Vec<SaidBefore>) -> Result<Option<JudgeRequest>, MobileError> {
-    let cut = context.len().saturating_sub(CONTEXT_CUT);
-    let context: Vec<(bool, String)> = context.into_iter().skip(cut).map(|m| (m.mine, m.text)).collect();
-    let request = avatar_engine::judge::request(&bundle.inner.shared.rules, &text, &context)?;
-    Ok(request.map(|r| JudgeRequest { system: r.system, user: r.user, grammar: r.grammar, max_tokens: r.max_tokens, run_tokens: r.run_tokens, count: r.count }))
+/// The answer format of the acting model the app runs: `v4` for the v5 model (`qwen-acting-v5-Q4_K_M`: a face and an act
+/// a sentence), `v6` for the Gemma models (`gemma4-e2b-...` with the acting adapter `acting-gemma-c3...`: the v4 line
+/// with the model's own gesture after the level). Ask and read with the same one.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JudgeFormat {
+    V4,
+    V6,
 }
 
-/// The labels of the model's `answer` to the question `judgeRequest` made of `text`, with the tokens' log
-/// probabilities if the model gave them (nil: the beats are taken as sure). Throws `Refused` only for what the app got
-/// wrong: a `text` that `judgeRequest` would refuse (over the text limit, or with a tag that cannot be read: `say` would
-/// refuse it too), an answer over 4,096 characters, over 2,048 tokens, or tokens whose pieces are over 8,192 characters
-/// in all. After those checks it never throws: whatever the answer says or the rules make of it (a digit that is no
-/// number, a level or face the rules lack, a log probability of +inf or NaN) that cannot be used gives `labelsJson` nil
-/// (the word rules act the message), `blocked` false, category "none". Whatever the answer comes to, a category line in
-/// it (`c,<category>,...`, a category but "none") holds the message back: `blocked` true, that category, no labels,
-/// severity as read (0 when the model's reading of it was unusable, or the line was ignored for its form). Labels that
-/// come back are always ones `Chat.say` takes.
-#[uniffi::export]
-pub fn judge_read(bundle: Arc<AvatarBundle>, text: String, answer: String, tokens: Option<Vec<JudgeToken>>) -> Result<Judged, MobileError> {
+impl From<JudgeFormat> for avatar_engine::judge::Format {
+    fn from(format: JudgeFormat) -> Self {
+        match format {
+            JudgeFormat::V4 => avatar_engine::judge::Format::V4,
+            JudgeFormat::V6 => avatar_engine::judge::Format::V6,
+        }
+    }
+}
+
+/// The model's answer to a request, with its tokens' log probabilities if the model gave them.
+#[derive(uniffi::Record)]
+pub struct JudgeAnswer {
+    pub answer: String,
+    pub tokens: Option<Vec<JudgeToken>>,
+}
+
+/// The messages before, as the core takes them: the last 64 looked at.
+fn said_before(context: Vec<SaidBefore>) -> Vec<(bool, String)> {
+    let cut = context.len().saturating_sub(CONTEXT_CUT);
+    context.into_iter().skip(cut).map(|m| (m.mine, m.text)).collect()
+}
+
+/// An answer's tokens as the core takes them, refused (`Refused`) for what the app got wrong: an answer over 4,096
+/// characters, over 2,048 tokens, or tokens whose pieces are over 8,192 characters in all.
+fn checked_answer(answer: &str, tokens: Option<Vec<JudgeToken>>) -> Result<Vec<avatar_engine::judge::Token>, MobileError> {
     use avatar_engine::judge::{ANSWER_MAX, TOKENS_CHARS_MAX, TOKENS_MAX};
-    let rules = &bundle.inner.shared.rules;
-    // the app's fault first: the message (the check `judgeRequest` makes of it) and the sizes
-    avatar_engine::judge::request(rules, &text, &[])?;
     if answer.chars().count() > ANSWER_MAX {
         return Err(MobileError::Refused(format!("the answer is longer than {ANSWER_MAX} characters")));
     }
@@ -286,9 +294,60 @@ pub fn judge_read(bundle: Arc<AvatarBundle>, text: String, answer: String, token
     if tokens.iter().map(|t| t.piece.chars().count()).sum::<usize>() > TOKENS_CHARS_MAX {
         return Err(MobileError::Refused(format!("the answer's tokens are longer than {TOKENS_CHARS_MAX} characters in all")));
     }
-    let tokens: Vec<avatar_engine::judge::Token> = tokens.into_iter().map(|t| avatar_engine::judge::Token { piece: t.piece, logprob: t.logprob }).collect();
+    Ok(tokens.into_iter().map(|t| avatar_engine::judge::Token { piece: t.piece, logprob: t.logprob }).collect())
+}
+
+fn to_request(r: avatar_engine::judge::JudgeRequest) -> JudgeRequest {
+    JudgeRequest { system: r.system, user: r.user, grammar: r.grammar, max_tokens: r.max_tokens, run_tokens: r.run_tokens, count: r.count }
+}
+
+/// What to ask the acting model of the message `text` said after `context` (oldest first; only the last 64 are looked
+/// at), in the model's `format`. Nil when the message has no sentence to judge. Throws `Refused` for a text, or a
+/// message before it, longer than a chat's text limit, or text with a tag that cannot be read. The error never repeats
+/// the text.
+#[uniffi::export]
+pub fn judge_request(bundle: Arc<AvatarBundle>, format: JudgeFormat, text: String, context: Vec<SaidBefore>) -> Result<Option<JudgeRequest>, MobileError> {
+    let request = avatar_engine::judge::request(&bundle.inner.shared.rules, format.into(), &text, &said_before(context))?;
+    Ok(request.map(to_request))
+}
+
+/// What to ask the model of the message alone, once it answered `judgeRequest`'s question (`answer`, `tokens`): nil
+/// unless there was talk before (`context`, as given to `judgeRequest`) and the model was unsure of a sentence of an
+/// answer the filter does not hold back. The talk can carry a message off (after a loving talk a threat was read as
+/// loving): ask this too and give its answer to `judgeRead` as `alone`. Throws `Refused` for what `judgeRequest` and
+/// `judgeRead` refuse; whatever the answer says, it never throws (an answer that cannot be read asks nothing more).
+#[uniffi::export]
+pub fn judge_alone_request(bundle: Arc<AvatarBundle>, format: JudgeFormat, text: String, context: Vec<SaidBefore>, answer: String, tokens: Option<Vec<JudgeToken>>) -> Result<Option<JudgeRequest>, MobileError> {
+    let rules = &bundle.inner.shared.rules;
+    let context = said_before(context);
+    avatar_engine::judge::request(rules, format.into(), &text, &context)?;
+    let tokens = checked_answer(&answer, tokens)?;
+    // (from here on an error is the answer's: nothing more to ask)
+    let request = avatar_engine::judge::alone_request(rules, format.into(), &text, &context, &answer, Some(&tokens));
+    Ok(request.ok().flatten().map(to_request))
+}
+
+/// The labels of the model's `answer` to the question `judgeRequest` made of `text`, with the tokens' log
+/// probabilities if the model gave them (nil: the beats are taken as sure), and `alone`: the model's answer to
+/// `judgeAloneRequest`'s question when it made one (nil otherwise), which a sentence the talk carried off is read by.
+/// Throws `Refused` only for what the app got wrong: a `text` that `judgeRequest` would refuse (over the text limit, or
+/// with a tag that cannot be read: `say` would refuse it too), an answer (or the one alone) over 4,096 characters, over
+/// 2,048 tokens, or tokens whose pieces are over 8,192 characters in all. After those checks it never throws: whatever
+/// the answer says or the rules make of it (a digit that is no number, a level or face the rules lack, a log
+/// probability of +inf or NaN) that cannot be used gives `labelsJson` nil (the word rules act the message), `blocked`
+/// false, category "none". Whatever the answer comes to, a category line in it (`c,<category>,...`, a category but
+/// "none") holds the message back: `blocked` true, that category, no labels, severity as read (0 when the model's
+/// reading of it was unusable, or the line was ignored for its form). Labels that come back are always ones `Chat.say`
+/// takes. In `v6` a beat's `cue` is the model's gesture where the actor takes it ("none" for one people rated wrong).
+#[uniffi::export]
+pub fn judge_read(bundle: Arc<AvatarBundle>, format: JudgeFormat, text: String, answer: String, tokens: Option<Vec<JudgeToken>>, alone: Option<JudgeAnswer>) -> Result<Judged, MobileError> {
+    let rules = &bundle.inner.shared.rules;
+    // the app's fault first: the message (the check `judgeRequest` makes of it) and the sizes
+    avatar_engine::judge::request(rules, format.into(), &text, &[])?;
+    let tokens = checked_answer(&answer, tokens)?;
+    let alone = alone.map(|a| checked_answer(&a.answer, a.tokens).map(|tokens| (a.answer, tokens))).transpose()?;
     // from here on an error is the answer's: it cannot be used
-    let judged = avatar_engine::judge::read(rules, &text, &answer, Some(&tokens));
+    let judged = avatar_engine::judge::read_with_alone(rules, format.into(), &text, &answer, Some(&tokens), alone.as_ref().map(|(a, t)| (a.as_str(), Some(t.as_slice()))));
     // a category line anywhere in the answer holds the message back, unless `read` already said so (it read the
     // severity then); one `read` could not use or ignored (an unreadable severity, no beat) holds it back with severity 0
     if !judged.as_ref().is_ok_and(|j| j.blocked) {

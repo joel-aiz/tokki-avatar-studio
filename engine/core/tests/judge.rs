@@ -4,7 +4,7 @@ mod common;
 
 use avatar_engine::chat::{Chat, Labels, Who};
 use avatar_engine::feeling::{BeatIn, EmotionIn};
-use avatar_engine::judge::{self, Judged, Token, ANSWER_MAX, TOKENS_MAX};
+use avatar_engine::judge::{self, Format, Judged, Token, ANSWER_MAX, TOKENS_MAX};
 use avatar_engine::{Bundle, EngineError};
 use serde_json::Value;
 
@@ -17,6 +17,15 @@ fn context_of(case: &Value) -> Vec<(bool, String)> {
     case["context"].as_array().unwrap().iter().map(|c| (c[0].as_bool().unwrap(), c[1].as_str().unwrap().to_string())).collect()
 }
 
+/// The format a case was asked and answered in ("v4" when it says none).
+fn format_of(case: &Value) -> Format {
+    match case["format"].as_str() {
+        None | Some("v4") => Format::V4,
+        Some("v6") => Format::V6,
+        Some(other) => panic!("a case in format {other}"),
+    }
+}
+
 fn tokens_of(case: &Value) -> Option<Vec<Token>> {
     case["tokens"].as_array().map(|tokens| tokens.iter().map(|t| Token { piece: t[0].as_str().unwrap().to_string(), logprob: t[1].as_f64().unwrap() }).collect())
 }
@@ -27,11 +36,13 @@ fn a_request_is_what_the_classifier_sends_the_server() {
     let shared = common::shared();
     let cases = judge_file("requests.json");
     let cases = cases.as_array().unwrap();
-    let (mut asked, mut none, mut with_context, mut capped) = (0, 0, 0, 0);
+    let (mut asked, mut none, mut with_context, mut capped, mut v6) = (0, 0, 0, 0, 0);
     for case in cases {
         let text = case["text"].as_str().unwrap();
         let context = context_of(case);
-        let got = judge::request(&shared.rules, text, &context).unwrap_or_else(|e| panic!("{text:?}: {e}"));
+        let format = format_of(case);
+        v6 += (format == Format::V6) as usize;
+        let got = judge::request(&shared.rules, format, text, &context).unwrap_or_else(|e| panic!("{text:?}: {e}"));
         let want = &case["request"];
         match (got, want.is_null()) {
             (None, true) => none += 1,
@@ -48,8 +59,8 @@ fn a_request_is_what_the_classifier_sends_the_server() {
             (got, _) => panic!("{text:?}: {got:?}, Python's request {want}"),
         }
     }
-    assert!(asked > 400 && none >= 10 && with_context > 250 && capped >= 2, "{asked} asked, {none} without a sentence, {with_context} with context, {capped} at the most");
-    println!("judge/requests.json: {} requests compared ({asked} asked, {none} without a sentence, {with_context} with context, {capped} cut at {} sentences)", cases.len(), shared.rules.max_beats);
+    assert!(asked > 800 && none >= 20 && with_context > 500 && capped >= 4 && 2 * v6 == cases.len(), "{asked} asked, {none} without a sentence, {with_context} with context, {capped} at the most, {v6} in v6");
+    println!("judge/requests.json: {} requests compared ({asked} asked, {none} without a sentence, {with_context} with context, {capped} cut at {} sentences; {v6} in v6)", cases.len(), shared.rules.max_beats);
 }
 
 /// The budget a runner is given holds the longest answer the grammar allows (the reviewer's count with this model's
@@ -57,13 +68,16 @@ fn a_request_is_what_the_classifier_sends_the_server() {
 #[test]
 fn the_budget_for_a_runner_holds_the_longest_answer_of_every_sentence_count() {
     let shared = common::shared();
-    for count in 1..=shared.rules.max_beats {
-        let text = (1..=count).map(|k| format!("문장 {k}번이야.")).collect::<Vec<_>>().join(" ");
-        let request = judge::request(&shared.rules, &text, &[]).unwrap().unwrap();
-        assert_eq!(request.count as usize, count, "{text}");
-        assert_eq!(request.max_tokens, 12 + 8 * count as u32, "Python's budget stays as it is");
-        assert_eq!(request.run_tokens, 2 * request.max_tokens + 16);
-        assert!(request.run_tokens as usize >= 12 * count + 16 && request.run_tokens > request.max_tokens, "{count} sentences: {}", request.run_tokens);
+    // (a v6 beat line adds its gesture: a comma and a word, up to 3 tokens more)
+    for (format, per, longest) in [(Format::V4, 8, 12), (Format::V6, 11, 15)] {
+        for count in 1..=shared.rules.max_beats {
+            let text = (1..=count).map(|k| format!("문장 {k}번이야.")).collect::<Vec<_>>().join(" ");
+            let request = judge::request(&shared.rules, format, &text, &[]).unwrap().unwrap();
+            assert_eq!(request.count as usize, count, "{text}");
+            assert_eq!(request.max_tokens, 12 + per * count as u32, "Python's budget stays as it is");
+            assert_eq!(request.run_tokens, 2 * request.max_tokens + 16);
+            assert!(request.run_tokens as usize >= longest * count + 16 && request.run_tokens > request.max_tokens, "{count} sentences: {}", request.run_tokens);
+        }
     }
 }
 
@@ -73,18 +87,18 @@ fn a_request_that_cannot_be_made_is_an_error_without_the_text() {
     let rules = &shared.rules;
     // a tag without a name before words
     let secret = "[ ] 비밀번호는 12345 입니다";
-    let error = judge::request(rules, secret, &[]).unwrap_err();
+    let error = judge::request(rules, Format::V4, secret, &[]).unwrap_err();
     assert!(matches!(&error, EngineError::Input(_)) && !error.to_string().contains("12345"), "{error}");
     // a message, or one before it, that is too long
     let long = "가".repeat(avatar_engine::chat::TEXT_MAX + 1);
-    assert!(matches!(judge::request(rules, &long, &[]), Err(EngineError::Input(_))));
-    assert!(matches!(judge::request(rules, "안녕", &[(true, long.clone())]), Err(EngineError::Input(_))));
+    assert!(matches!(judge::request(rules, Format::V6, &long, &[]), Err(EngineError::Input(_))));
+    assert!(matches!(judge::request(rules, Format::V4, "안녕", &[(true, long.clone())]), Err(EngineError::Input(_))));
     // (only the messages the model sees are looked at: older ones are not)
     let context: Vec<(bool, String)> = std::iter::once((true, long)).chain((0..rules.context_max).map(|k| (k % 2 == 0, format!("{k}번째")))).collect();
-    let request = judge::request(rules, "안녕", &context).unwrap().unwrap();
+    let request = judge::request(rules, Format::V4, "안녕", &context).unwrap().unwrap();
     assert_eq!(request.user, "앞 대화:\n나: 0번째\n상대: 1번째\n나: 2번째\n이번 메시지:\n1: 안녕");
     // no sentence: nothing to ask
-    assert_eq!(judge::request(rules, "  ", &[]).unwrap(), None);
+    assert_eq!(judge::request(rules, Format::V6, "  ", &[]).unwrap(), None);
 }
 
 // ---------------------------------------------------------------- the answer
@@ -161,11 +175,12 @@ fn an_answer_is_read_as_the_studio_reads_the_models() {
     let cases = judge_file("answers.json");
     let cases = cases.as_array().unwrap();
     let (mut read, mut rule, mut blocked, mut raised, mut emoji, mut hidden, mut near_edge, mut below, mut above) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let (mut gestures, mut left_out) = (0, 0);
     for (k, case) in cases.iter().enumerate() {
         let (text, answer) = (case["text"].as_str().unwrap(), case["answer"].as_str().unwrap());
-        let label = format!("case {k} ({}{}) {answer:?}", case["kind"].as_str().unwrap(), case["name"].as_str().map(|n| format!(", {n}")).unwrap_or_default());
+        let label = format!("case {k} ({} {}{}) {answer:?}", case["format"].as_str().unwrap(), case["kind"].as_str().unwrap(), case["name"].as_str().map(|n| format!(", {n}")).unwrap_or_default());
         let tokens = tokens_of(case);
-        let got = judge::read(&shared.rules, text, answer, tokens.as_deref());
+        let got = judge::read(&shared.rules, format_of(case), text, answer, tokens.as_deref());
         if case["label"] == "error" {
             // (Python raises ValueError: an int() of a digit it cannot read)
             match got {
@@ -184,6 +199,10 @@ fn an_answer_is_read_as_the_studio_reads_the_models() {
                 read += 1;
                 hidden += labels.hidden.is_some() as usize;
                 for (j, beat) in labels.beats.iter().flatten().enumerate().filter_map(|(j, b)| Some((j, b.as_ref()?))) {
+                    // (a gesture the model gave: taken, or left out as people rated it)
+                    let said = case["label"]["beats"].as_array().unwrap().iter().find(|b| b["n"].as_u64() == Some(j as u64 + 1)).and_then(|b| b["cue"].as_str()).filter(|c| *c != "none");
+                    gestures += (said.is_some() && beat.cue.as_deref() == said) as usize;
+                    left_out += (said.is_some() && beat.cue.as_deref() == Some("none")) as usize;
                     // (an emoji's face: the model was unsure of its own, so Python's label has a sureness the line has not)
                     let sureness = case["label"]["beats"].as_array().unwrap().iter().find(|b| b["n"].as_u64() == Some(j as u64 + 1)).map(|b| b["fp"].is_null());
                     emoji += (beat.sure.is_none() && sureness == Some(false)) as usize;
@@ -198,8 +217,9 @@ fn an_answer_is_read_as_the_studio_reads_the_models() {
             }
         }
     }
-    assert!(read > 450 && rule >= 15 && blocked >= 25 && raised == 3 && emoji >= 10 && hidden >= 40 && near_edge >= 9 && below > 100 && above > 350);
-    println!("judge/answers.json: {} answers compared ({read} read, {rule} unreadable, {blocked} held back, {raised} errors; {hidden} with a hidden feeling, {emoji} emoji beats; sureness {below} below and {above} at or above the face's threshold, {near_edge} within 0.0001 of it)", cases.len());
+    assert!(read > 650 && rule >= 20 && blocked >= 35 && raised >= 3 && emoji >= 10 && hidden >= 60 && near_edge >= 9 && below > 150 && above > 500 && gestures > 100 && left_out > 50,
+            "{read} read, {rule} unreadable, {blocked} held back, {raised} errors, {emoji} emoji beats, {hidden} hidden, {near_edge} at the edge, {below} below, {above} above, {gestures} gestures taken, {left_out} left out");
+    println!("judge/answers.json: {} answers compared ({read} read, {rule} unreadable, {blocked} held back, {raised} errors; {hidden} with a hidden feeling, {emoji} emoji beats; sureness {below} below and {above} at or above the face's threshold, {near_edge} within 0.0001 of it; v6 gestures {gestures} taken, {left_out} left out)", cases.len());
 }
 
 /// The model's real answers (engine/fixtures/judge_recorded.json, recorded by tools/record_judge.py): the request the engine
@@ -214,11 +234,12 @@ fn the_recorded_answers_of_the_model_are_read_as_python_reads_them() {
         let (id, text, answer) = (case["id"].as_str().unwrap(), case["text"].as_str().unwrap(), case["answer"].as_str().unwrap());
         // the request: the engine's, Python's and the recorded one agree in every field (none for interjections alone,
         // acted as listed: the record asked before they were)
-        let got = judge::request(&shared.rules, text, &context_of(case)).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let format = format_of(case);
+        let got = judge::request(&shared.rules, format, text, &context_of(case)).unwrap_or_else(|e| panic!("{id}: {e}"));
         let Some(got) = got else {
             assert!(case["request"].is_null() && case["recorded"].is_object(), "{id}: no request, and Python makes one");
             interjections += 1;
-            let judged = judge::read(&shared.rules, text, answer, tokens_of(case).as_deref()).unwrap_or_else(|e| panic!("{id}: {e}"));
+            let judged = judge::read(&shared.rules, format, text, answer, tokens_of(case).as_deref()).unwrap_or_else(|e| panic!("{id}: {e}"));
             same_judged(&judged, case, id);
             continue;
         };
@@ -231,7 +252,7 @@ fn the_recorded_answers_of_the_model_are_read_as_python_reads_them() {
         }
         // the answer
         let tokens = tokens_of(case);
-        let judged = judge::read(&shared.rules, text, answer, tokens.as_deref()).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let judged = judge::read(&shared.rules, format, text, answer, tokens.as_deref()).unwrap_or_else(|e| panic!("{id}: {e}"));
         same_judged(&judged, case, id);
         blocked += judged.blocked as usize;
         if let Some(labels) = &judged.labels {
@@ -264,16 +285,17 @@ fn a_sentence_the_talk_carried_off_is_read_as_it_is_alone() {
         let tokens = tokens_of(case);
         let alone_tokens: Option<Vec<Token>> = case["aloneTokens"].as_array()
             .map(|tokens| tokens.iter().map(|t| Token { piece: t[0].as_str().unwrap().to_string(), logprob: t[1].as_f64().unwrap() }).collect());
-        let asked = judge::alone_request(rules, text, &context_of(case), answer, tokens.as_deref()).unwrap();
+        let format = format_of(case);
+        let asked = judge::alone_request(rules, format, text, &context_of(case), answer, tokens.as_deref()).unwrap();
         assert_eq!(asked.is_some(), case["asksAlone"].as_bool().unwrap(), "{name}: asks alone");
         if let Some(asked) = &asked {
-            assert_eq!(Some(asked.clone()), judge::request(rules, text, &[]).unwrap(), "{name}: the request alone");
+            assert_eq!(Some(asked.clone()), judge::request(rules, format, text, &[]).unwrap(), "{name}: the request alone");
         }
-        let judged = judge::read_with_alone(rules, text, answer, tokens.as_deref(), asked.as_ref().map(|_| (alone, alone_tokens.as_deref()))).unwrap();
+        let judged = judge::read_with_alone(rules, format, text, answer, tokens.as_deref(), asked.as_ref().map(|_| (alone, alone_tokens.as_deref()))).unwrap();
         same_judged(&judged, case, name);
         switched += case["label"]["beats"].as_array().is_some_and(|beats| beats.iter().any(|b| b["alone"] == true)) as usize;
     }
-    assert!(cases.len() == 12 && switched == 5, "{} cases, {switched} read alone", cases.len());
+    assert!(cases.len() == 15 && switched == 7, "{} cases, {switched} read alone", cases.len());
 }
 
 #[test]
@@ -282,7 +304,7 @@ fn a_broken_answer_ends_without_a_panic() {
     let rules = &bundle.shared.rules;
     let eight = "하나. 둘. 셋. 넷. 다섯. 여섯. 일곱. 여덟.";
     let texts = ["안녕", "안녕. 잘 지냈어? 😊", "", "[ ] x", eight, "가나. 다라 😡"];
-    let pieces = ["joy", ",", "2", "\n", "h", "c", "hold", "²", "٣", " ", "\r\n", "\u{85}", "sexual", "ask"];
+    let pieces = ["joy", ",", "2", "\n", "h", "c", "hold", "²", "٣", " ", "\r\n", "\u{85}", "sexual", "ask", "wave"];
     // every combination of up to three pieces, as an answer with the same pieces as tokens, and without tokens
     let mut answers = vec![String::new()];
     for _ in 0..3 {
@@ -309,8 +331,10 @@ fn a_broken_answer_ends_without_a_panic() {
                 Some(vec![Token { piece: "joy,\n,,1\n\n".into(), logprob: lp(0) }, Token { piece: String::new(), logprob: lp(1) }, Token { piece: answer.chars().rev().collect(), logprob: lp(2) }]),
             ];
             // (the token variants on every third answer: the run stays short in a debug build)
-            for with in variants.iter().enumerate().filter(|(v, _)| *v < 3 || (a + v) % 3 == 0).map(|(_, with)| with) {
-                if let Ok(judged) = judge::read(rules, text, answer, with.as_deref()) {
+            // (the token variants on every third answer: the run stays short in a debug build; v6 on every second)
+            for (v, with) in variants.iter().enumerate().filter(|(v, _)| *v < 3 || (a + v) % 3 == 0) {
+                let format = if (a + v) % 2 == 0 { Format::V6 } else { Format::V4 };
+                if let Ok(judged) = judge::read(rules, format, text, answer, with.as_deref()) {
                     assert!(!(judged.labels.is_some() && judged.blocked));
                     // (whatever the numbers: the labels read can be said)
                     if let Some(labels) = judged.labels {
@@ -332,7 +356,7 @@ fn a_broken_answer_ends_without_a_panic() {
 fn what_python_raises_and_what_the_engine_refuses() {
     let shared = common::shared();
     let rules = &shared.rules;
-    let read = |answer: &str, tokens: Option<&[Token]>| judge::read(rules, "안녕", answer, tokens);
+    let read = |answer: &str, tokens: Option<&[Token]>| judge::read(rules, Format::V4, "안녕", answer, tokens);
     // a digit int() cannot read: the hidden n, the severity and a level
     for answer in ["joy,1\nh,joy,²", "joy,1\nc,hate,²", "joy,²"] {
         assert!(matches!(read(answer, None), Err(EngineError::Input(_))), "{answer:?}");
@@ -377,7 +401,7 @@ fn what_python_raises_and_what_the_engine_refuses() {
     let mut chat = Chat::new(&Bundle::from_files(&common::bundle_files()).unwrap());
     chat.say(Who::Me, "안녕", None, read("joy,1", Some(&[token(-0.5), Token { piece: ",1".into(), logprob: 0.0 }])).unwrap().labels).unwrap();
     // a message too long
-    assert!(matches!(judge::read(rules, &"가".repeat(avatar_engine::chat::TEXT_MAX + 1), "joy,1", None), Err(EngineError::Input(_))));
+    assert!(matches!(judge::read(rules, Format::V6, &"가".repeat(avatar_engine::chat::TEXT_MAX + 1), "joy,1", None), Err(EngineError::Input(_))));
 }
 
 /// Every error `read` can return, with a marker in the message, the answer and a token's piece: none of the three is in
@@ -403,7 +427,8 @@ fn the_errors_of_read_never_carry_what_they_were_given() {
         (format!("[ ] {marker}"), format!("joy,1 {marker}"), vec![piece(marker)]),
     ];
     for (k, (text, answer, tokens)) in cases.iter().enumerate() {
-        let Err(error) = judge::read(rules, text, answer, Some(tokens)) else { panic!("case {k} is not an error") };
+        let format = if k % 2 == 0 { Format::V4 } else { Format::V6 };
+        let Err(error) = judge::read(rules, format, text, answer, Some(tokens)) else { panic!("case {k} is not an error") };
         assert!(matches!(error, EngineError::Input(_)), "case {k}");
         assert!(!error.to_string().contains(marker), "case {k}: {error}");
     }
@@ -425,7 +450,7 @@ fn judged_messages_are_said_and_the_plans_are_pythons() {
         for (k, message) in chat["messages"].as_array().unwrap().iter().enumerate() {
             let (who, text, answer) = (message["who"].as_str().unwrap(), message["text"].as_str().unwrap(), message["answer"].as_str().unwrap());
             let tokens = tokens_of(message);
-            let judged = judge::read(rules, text, answer, tokens.as_deref()).unwrap_or_else(|e| panic!("{id}, message {}: {e}", k + 1));
+            let judged = judge::read(rules, format_of(chat), text, answer, tokens.as_deref()).unwrap_or_else(|e| panic!("{id}, message {}: {e}", k + 1));
             messages += 1;
             // the judgement is the case Python recorded for it
             same_judged(&judged, &chat["cases"][k], &format!("{id}, message {}", k + 1));
@@ -475,7 +500,7 @@ fn an_answer_that_cannot_be_used_can_still_hold_the_message_back() {
     for case in judge_file("answers.json").as_array().unwrap() {
         let (text, answer) = (case["text"].as_str().unwrap(), case["answer"].as_str().unwrap());
         let tokens = tokens_of(case);
-        let Ok(judged) = judge::read(rules, text, answer, tokens.as_deref()) else { continue };
+        let Ok(judged) = judge::read(rules, format_of(case), text, answer, tokens.as_deref()) else { continue };
         match (judged.blocked, held(answer)) {
             (true, Some(category)) => {
                 assert_eq!(category, judged.category, "{answer:?}");
@@ -496,9 +521,9 @@ fn an_answer_that_cannot_be_used_can_still_hold_the_message_back() {
             (true, None) => panic!("{answer:?}: read blocks, held_back does not"),
         }
     }
-    assert!(blocked >= 30 && other > 500 && lenient >= 1, "{blocked} blocked, {other} not, {lenient} malformed category lines");
+    assert!(blocked >= 40 && other > 750 && lenient >= 1, "{blocked} blocked, {other} not, {lenient} malformed category lines");
     // and an answer `read` errs on can be held back (the reference's digit it cannot read)
-    assert!(judge::read(rules, "안녕", "joy,2\nc,hate,²", None).is_err());
+    assert!(judge::read(rules, Format::V4, "안녕", "joy,2\nc,hate,²", None).is_err());
     assert_eq!(held("joy,2\nc,hate,²").as_deref(), Some("hate"));
 }
 
@@ -539,5 +564,37 @@ fn rules_the_judge_cannot_work_with_are_a_format_error() {
     assert!(broken(&|r| { r["V2_LEVELS"].as_object_mut().unwrap().remove("3"); }));
     assert!(broken(&|r| { r["PLAIN_LEVEL"] = serde_json::Value::Null; }));
     assert!(broken(&|r| { r["JOIN"].as_array_mut().unwrap().retain(|j| j[0] != serde_json::json!(["calm", "none"])); }));
+    assert!(broken(&|r| { r.as_object_mut().unwrap().remove("PROMPT_V6"); }));
+    assert!(broken(&|r| { r["PROMPT_V6"] = "".into(); }));
+    assert!(broken(&|r| { r["CUE_ALLOW"].as_array_mut().unwrap().push("nowhere".into()); }));
+    assert!(broken(&|r| { r["CUE_ALLOW"].as_array_mut().unwrap().push("none".into()); }));
+    assert!(broken(&|r| { r["CUE_SKIP_FACES"]["nowhere"] = serde_json::json!(["angry"]); }));
+    assert!(broken(&|r| { r["CUE_SKIP_FACES"]["fist"] = serde_json::json!(["nowhere"]); }));
     assert!(!broken(&|_| {}));
+}
+
+// ---------------------------------------------------------------- v6
+/// A v6 request asks for the model's own gesture after the level (chat_classify.answer_grammar with cues), and a v6
+/// answer's gesture is the one the actor takes as chat_classify.kept_cue says: none for one people rated wrong
+/// (CUE_ALLOW: no wink, no hop) or wrong with the face (CUE_SKIP_FACES: a loving hand on the chest, an angry fist).
+#[test]
+fn a_v6_answer_brings_the_gestures_people_rated_fitting() {
+    let shared = common::shared();
+    let rules = &shared.rules;
+    let request = judge::request(rules, Format::V6, "안녕. 반가워!", &[]).unwrap().unwrap();
+    assert_eq!(request.system, rules.prompt_v6);
+    assert!(request.grammar.contains("beat ::= face act? \",\" [1-3] cue? (\",hold\")?") && request.grammar.contains("cue ::= \",\" (\"wave\" |"), "{}", request.grammar);
+    assert_eq!(request.max_tokens, 12 + 11 * 2);
+    let cues = |answer: &str| -> Vec<String> {
+        let judged = judge::read(rules, Format::V6, "안녕. 반가워!", answer, None).unwrap();
+        judged.labels.unwrap().beats.unwrap().into_iter().map(|b| b.and_then(|b| b.cue).unwrap_or_default()).collect()
+    };
+    assert_eq!(cues("calm,1,wave\njoy,2,cheer"), ["wave", "cheer"]);
+    assert_eq!(cues("calm,1,wink\njoy,2,hop"), ["none", "none"]);
+    assert_eq!(cues("love,2,chest\nangry,3,fist"), ["none", "none"]);
+    assert_eq!(cues("joy,thank,2,chest\njoy,2,wave,hold"), ["chest", "wave"]);
+    // (a v4 request is read as v4: a gesture after the level is no beat it knows)
+    let v4 = judge::read(rules, Format::V4, "안녕. 반가워!", "calm,1,wave\njoy,2", None).unwrap().labels.unwrap().beats.unwrap();
+    // (lines are numbered as they are read: the beat that is read is the first sentence's, as in Python)
+    assert!(v4[0].as_ref().unwrap().face.as_deref() == Some("joy") && v4[0].as_ref().unwrap().cue.as_deref() == Some("none") && v4[1].is_none());
 }

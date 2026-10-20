@@ -513,6 +513,12 @@ pub struct Rules {
     #[serde(rename = "TAG_EMOTIONS")] pub tag_emotions: Ordered<String>,
     // ---- the acting model (pipeline/chat_classify.py): what it is asked and how its answers are read
     #[serde(rename = "PROMPT_V4")] pub prompt_v4: String,
+    /// the instructions of a v6 model (a gesture after the level)
+    #[serde(rename = "PROMPT_V6")] pub prompt_v6: String,
+    /// the gestures of a v6 model the actor takes (CUE_TAGS keys): the others people rated wrong (chat_classify.kept_cue)
+    #[serde(rename = "CUE_ALLOW")] pub cue_allow: Vec<String>,
+    /// {a gesture: the faces it is not taken with}
+    #[serde(rename = "CUE_SKIP_FACES")] pub cue_skip_faces: BTreeMap<String, Vec<String>>,
     /// the faces a beat's label can name, in the grammar's order
     #[serde(rename = "FACES")] pub faces: Vec<String>,
     /// the acts, the first "none" (no act written)
@@ -964,8 +970,8 @@ impl Rules {
                 Err(format!("rules.{key} has a word which is not letters, digits and underscores"))
             }
         };
-        if self.prompt_v4.trim().is_empty() {
-            return Err("rules.PROMPT_V4 is empty".into());
+        if self.prompt_v4.trim().is_empty() || self.prompt_v6.trim().is_empty() {
+            return Err("rules.PROMPT_V4 or rules.PROMPT_V6 is empty".into());
         }
         if self.me.trim().is_empty() || self.other.trim().is_empty() || self.me == self.other {
             return Err("rules.ME and rules.OTHER must be two different names".into());
@@ -992,6 +998,21 @@ impl Rules {
         }
         if self.faces.contains(&self.hold) || self.acts.contains(&self.hold) || self.categories.contains(&self.hold) || self.faces.iter().any(|f| f == "h" || f == "c") {
             return Err("rules.HOLD, h and c must be words no face, act or category is".into());
+        }
+        // (a v6 gesture is written into the grammar and after a beat's level; it is none of the words a line ends with)
+        for (cue, _) in self.cue_tags.iter() {
+            word("CUE_TAGS", cue)?;
+            if *cue == self.hold || cue == "none" {
+                return Err("rules.CUE_TAGS names none or the word HOLD".into());
+            }
+        }
+        for cue in self.cue_allow.iter().chain(self.cue_skip_faces.keys()) {
+            if self.cue_tags.get(cue).is_none() {
+                return Err(format!("rules.CUE_ALLOW or CUE_SKIP_FACES names the gesture {cue}, which CUE_TAGS lacks"));
+            }
+        }
+        if let Some(face) = self.cue_skip_faces.values().flatten().find(|face| !self.faces.contains(face)) {
+            return Err(format!("rules.CUE_SKIP_FACES names the face {face}, which FACES lacks"));
         }
         for face in &self.faces {
             if self.recipes.faces.get(face).is_none() {

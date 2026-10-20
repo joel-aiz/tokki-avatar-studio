@@ -592,11 +592,21 @@ def test_the_references_name_what_they_were_made_from(tmp_path):
 def test_the_rules_carry_what_the_acting_model_is_asked_and_answers_by():
     import chat_classify
     rules = engine_bundle.rules_data()
-    for name in ("PROMPT_V4", "FACES", "ACTS", "CATEGORIES", "HOLD", "MAX_BEATS", "CONTEXT_MAX", "ME", "OTHER", "ACT_FEEL"):
+    for name in ("PROMPT_V4", "PROMPT_V6", "CUE_ALLOW", "CUE_SKIP_FACES", "FACES", "ACTS", "CATEGORIES", "HOLD", "MAX_BEATS",
+                 "CONTEXT_MAX", "ME", "OTHER", "ACT_FEEL"):
         assert rules[name] == engine_bundle._plain(getattr(chat_classify, name)), name
     assert rules["FACES"] == list(chat_classify.FACES) and rules["ACTS"] == list(chat_classify.ACTS)
     assert list(rules["ACT_FEEL"]) == list(chat_classify.ACT_FEEL)
     assert (rules["MAX_BEATS"], rules["CONTEXT_MAX"], rules["HOLD"]) == (8, 3, "hold")
+
+
+def test_the_rules_are_not_made_for_a_gesture_threshold_the_engine_lacks(monkeypatch):
+    """The engine takes every gesture CUE_ALLOW and CUE_SKIP_FACES let through: a v6 threshold (CUE_MIN_P_V6) would
+    need each gesture's probability, which it does not read. The bundle refuses one rather than act otherwise."""
+    import chat_classify
+    monkeypatch.setattr(chat_classify, "CUE_MIN_P_V6", 0.5)
+    with pytest.raises(ValueError, match="CUE_MIN_P_V6"):
+        engine_bundle.rules_data()
 
 
 @pytest.fixture(scope="module")
@@ -612,6 +622,7 @@ def test_a_request_is_what_the_classifier_sends_the_server(judge):
     requests = json.loads((judge / "requests.json").read_text())
     assert len(requests) >= 40 and any(r["request"] is None for r in requests)
     assert {len(r["context"]) for r in requests} >= {0, 1, 2, 3, 4, 5}
+    assert [r["text"] for r in requests if r["format"] == "v4"] == [r["text"] for r in requests if r["format"] == "v6"]
     for r in requests:
         sentences = acting.sentences_of(r["text"])
         if not sentences or all(acting.interjection_feeling(s) for s in sentences):  # (interjections alone: as listed)
@@ -619,8 +630,11 @@ def test_a_request_is_what_the_classifier_sends_the_server(judge):
             continue
         count = min(len(sentences), cc.MAX_BEATS)
         context = tuple((bool(m), t) for m, t in r["context"])[-cc.CONTEXT_MAX:]
-        assert r["request"] == {"system": cc.PROMPT_V4, "content": cc.v2_content(sentences[:cc.MAX_BEATS], context),
-                                "grammar": cc.v4_grammar(count), "maxTokens": 12 + 8 * count, "count": count}
+        v6 = r["format"] == "v6"
+        assert r["request"] == {"system": cc.PROMPT_V6 if v6 else cc.PROMPT_V4,
+                                "content": cc.v2_content(sentences[:cc.MAX_BEATS], context),
+                                "grammar": cc.v6_grammar(count) if v6 else cc.v4_grammar(count),
+                                "maxTokens": 12 + (11 if v6 else 8) * count, "count": count}
     assert any(r["request"] and r["request"]["count"] == 8 and len(acting.sentences_of(r["text"])) > 8 for r in requests)
 
 
@@ -646,18 +660,35 @@ def test_an_answer_is_read_as_the_studio_reads_the_models(judge):
                for b in a["line"].get("beats", []) if b)
     for a in answers[::7]:  # (read again)
         tokens = None if a["tokens"] is None else [{"token": p, "logprob": lp} for p, lp in a["tokens"]]
+        v6 = a["format"] == "v6"
         try:
-            got = cc.v4_parse(a["answer"], a["count"])
+            got = (cc.v6_parse if v6 else cc.v4_parse)(a["answer"], a["count"])
             if got:
-                probs = cc.v4_probs(tokens)
+                probs = [p["fp"] for p in cc.v6_probs(tokens)] if v6 else cc.v4_probs(tokens)
                 if len(probs) >= len(got["beats"]):
                     got["beats"] = [{**b, "fp": round(p, 3)} for b, p in zip(got["beats"], probs)]
-            label = {**got, "source": "model", "format": "v4"} if got else {"source": "rule"}
+            label = {**got, "source": "model", "format": a["format"]} if got else {"source": "rule"}
             line = cc.to_line("me", a["text"], label)
         except Exception as e:  # noqa: BLE001
             assert a["line"] == "error" and a["error"] == type(e).__name__
             continue
         assert json.loads(json.dumps(line)) == a["line"] and json.loads(json.dumps(label)) == a["label"]
+
+
+def test_a_v6_answer_carries_the_gestures_the_actor_takes(judge):
+    """v6 answers: a gesture after the level, the actor taking it as kept_cue says (none outside CUE_ALLOW, none with a
+    face CUE_SKIP_FACES names), and the broken gesture lines a model could write."""
+    import chat_classify as cc
+    answers = [a for a in json.loads((judge / "answers.json").read_text()) if a["format"] == "v6"]
+    assert {"ok", "skip", "malformed"} <= {a["kind"] for a in answers}
+    read = [a for a in answers if a["line"] != "error" and a["label"]["source"] == "model" and not a["line"].get("blocked")]
+    pairs = [(b["face"], b["cue"], beat["cue"]) for a in read for b, beat in zip(a["label"]["beats"], a["line"]["beats"]) if beat]
+    assert any(cue in cc.CUE_ALLOW and kept == cue for _, cue, kept in pairs)
+    assert any(cue not in ("none", *cc.CUE_ALLOW) and kept == "none" for _, cue, kept in pairs)
+    assert any(face in cc.CUE_SKIP_FACES.get(cue, ()) and kept == "none" for face, cue, kept in pairs)
+    assert all(kept == cc.kept_cue(face, cue) for face, cue, kept in pairs)
+    names = {a.get("name") for a in answers}
+    assert {"unknown cue", "cue then hold", "hold then cue", "two cues", "cue as act"} <= names
 
 
 def test_the_recorded_answers_of_the_model_are_read_as_the_studio_reads_them(judge):
@@ -683,6 +714,7 @@ def test_the_chats_are_made_of_the_judged_lines_without_the_blocked(judge):
     import acting
     chats = json.loads((judge / "chats.json").read_text())
     assert len(chats) == 3
+    assert {c["format"] for c in chats} == {"v4", "v6"}
     assert any(c["blocked"] for c in chats) and any(not c["blocked"] for c in chats)
     for c in chats:
         assert len(c["lines"]) == len(c["messages"])
@@ -690,3 +722,15 @@ def test_the_chats_are_made_of_the_judged_lines_without_the_blocked(judge):
         assert c["chat"]["lines"] == [l for l in c["lines"] if not l.get("blocked")]
         assert set(c["plans"]) == {"me", "other"}
         assert c["plans"]["me"] == json.loads(json.dumps(engine_bundle.plan_chat(c["chat"])["me"]))
+
+
+def test_a_sentence_read_alone_in_v6_takes_its_gesture_from_the_answer_alone(judge):
+    """by_itself in v6: the beat read alone is the answer alone's, its gesture too, and the actor takes that gesture as
+    kept_cue says (an angry face's fist: none)."""
+    cases = {c["name"]: c for c in json.loads((judge / "alone.json").read_text())}
+    assert {c["format"] for c in cases.values()} == {"v4", "v6"}
+    threat = cases["v6 threat"]
+    assert threat["asksAlone"] and threat["label"]["beats"][0]["face"] == "angry"
+    assert threat["label"]["beats"][0]["cue"] == "fist" and threat["line"]["beats"][0]["cue"] == "none"
+    looked = cases["v6 looked away"]
+    assert looked["label"]["beats"][0]["cue"] == "look_away" and looked["line"]["beats"][0]["cue"] == "look_away"
