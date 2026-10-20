@@ -15,7 +15,7 @@
 봐도 분명한" 줄을 모델로 골라서, 단독 판정을 쓰는 정책에 유리하다(정책은 실제 대화로 따로 확인한다).
 
 ```sh
-llama-server -m ../tokki-models/shared/models/gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf --reasoning off -c 4096 -np 1 -ngl 99 --port 8093 &
+llama-server -m models/gemma4-e2b-Q6_K-p4-v66k.gguf --lora models/acting-gemma-c3e2-f16.gguf --reasoning off -c 4096 -np 1 -ngl 99 --port 8093 &
 .venv/bin/python tools/judge_eval.py run --url http://127.0.0.1:8093 --out build/judge_eval/NAME.json
 .venv/bin/python tools/judge_eval.py compare build/judge_eval/A.json build/judge_eval/B.json
 ```

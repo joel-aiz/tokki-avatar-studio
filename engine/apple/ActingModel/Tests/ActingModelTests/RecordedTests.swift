@@ -63,19 +63,19 @@ private func recorded(_ name: String = "judge_recorded.json") throws -> Recorded
 }
 
 /// The Gemma base and its acting adapter (the v6 record's model: tools/record_judge.py --format v6), or a skip that
-/// says where they were looked for: $ACTING_BASE_FILE and $ACTING_ADAPTER_FILE, else tokki-models' shared/models
-/// ($MODEL_PATH, else the folder tokki-models beside the repository).
+/// says where they were looked for: $ACTING_BASE_FILE and $ACTING_ADAPTER_FILE, else the repository's models/ (Git
+/// LFS: a pointer of a few bytes before `git lfs pull` is no model).
 private func gemmaFiles() throws -> (base: URL, adapter: URL) {
     let env = ProcessInfo.processInfo.environment
-    let models = env["MODEL_PATH"].map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
-        ?? packageDir.appendingPathComponent("../../../../tokki-models").standardizedFileURL
-    let base = env["ACTING_BASE_FILE"].map { URL(fileURLWithPath: $0) }
-        ?? models.appendingPathComponent("shared/models/gemma4-e2b-Q6_K-p4-v66k.gguf")
-    let adapter = env["ACTING_ADAPTER_FILE"].map { URL(fileURLWithPath: $0) }
-        ?? models.appendingPathComponent("shared/models/acting-gemma-c3e2-f16.gguf")
-    for file in [base, adapter] where !FileManager.default.fileExists(atPath: file.path) {
-        print("ActingModel: skipped, no \(file.lastPathComponent) ($ACTING_BASE_FILE, $ACTING_ADAPTER_FILE or $MODEL_PATH/shared/models)")
-        throw XCTSkip("no \(file.lastPathComponent)")
+    let models = packageDir.appendingPathComponent("../../../models").standardizedFileURL
+    let base = env["ACTING_BASE_FILE"].map { URL(fileURLWithPath: $0) } ?? models.appendingPathComponent("gemma4-e2b-Q6_K-p4-v66k.gguf")
+    let adapter = env["ACTING_ADAPTER_FILE"].map { URL(fileURLWithPath: $0) } ?? models.appendingPathComponent("acting-gemma-c3e2-f16.gguf")
+    for file in [base, adapter] {
+        let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil
+        if (size ?? 0) < 1_000_000 {
+            print("ActingModel: skipped, no \(file.lastPathComponent) (models/ after git lfs pull, or $ACTING_BASE_FILE, $ACTING_ADAPTER_FILE)")
+            throw XCTSkip("no \(file.lastPathComponent)")
+        }
     }
     return (base, adapter)
 }

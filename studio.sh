@@ -5,10 +5,15 @@
 #   ./studio.sh --port 9000     ...on another port
 #   ./studio.sh --open          ...and open the viewer in the browser
 #   ./studio.sh --model=NAME    ...with that acting model on 8092 (ACTING_URL), the 채팅's and the 액팅's: a file in
-#                               models/ (in the repository, Git LFS: qwen-acting-v5-Q4_K_M.gguf), else in build/models/,
-#                               else in $MODEL_PATH/shared/models/ (tokki-models' Gemma models, not in this repository:
-#                               gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf), or a path; ".gguf" may be left out. Without --model:
-#                               ACTING_MODEL, if set
+#                               models/ (in the repository, Git LFS: the Gemma base gemma4-e2b-Q6_K-p4-v66k.gguf and
+#                               the old v5 qwen-acting-v5-Q4_K_M.gguf), else in build/models/, else in
+#                               $MODEL_PATH/shared/models/ (tokki-models' own, e.g. gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf,
+#                               the adapter merged), or a path; ".gguf" may be left out. Without --model: ACTING_MODEL,
+#                               if set
+#   ./studio.sh --model=NAME --adapter=NAME
+#                               ...with a LoRA adapter put on it (llama-server --lora), looked for as the model is: the
+#                               third acting model is gemma4-e2b-Q6_K-p4-v66k with acting-gemma-c3e2-f16, as the app
+#                               runs it. Without --adapter: ACTING_ADAPTER, if set (with --model given, none)
 #   ./studio.sh --no-model      ...with no acting model, whatever ACTING_MODEL or ACTING_URL say (the word rules act)
 #   ./studio.sh --writer        ...with the model writing the 액팅's 새 대사 on 8091 (WRITER_URL): WRITER_MODEL, else
 #                               $MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf. Started by itself when
@@ -34,9 +39,11 @@ PORT=8765
 OPEN=0
 MODEL=
 MODEL_SAID=0   # (--model or --no-model given: ACTING_MODEL is not asked)
+ADAPTER=
+ADAPTER_SAID=0  # (--adapter given: ACTING_ADAPTER is not asked)
 WRITER=0
 WRITER_SAID=0  # (--writer or --no-writer given: WRITER_MODEL does not start it)
-usage="usage: $0 [--port N] [--open] [--model=NAME | --no-model] [--writer | --no-writer]"
+usage="usage: $0 [--port N] [--open] [--model=NAME [--adapter=NAME] | --no-model] [--writer | --no-writer]"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --port) PORT="$2"; shift 2 ;;
@@ -44,6 +51,8 @@ while [[ $# -gt 0 ]]; do
     --model=*) MODEL="${1#--model=}"; MODEL_SAID=1; shift ;;
     --model) MODEL="${2:-}"; MODEL_SAID=1; shift 2 ;;
     --no-model) MODEL=; MODEL_SAID=1; shift ;;
+    --adapter=*) ADAPTER="${1#--adapter=}"; ADAPTER_SAID=1; shift ;;
+    --adapter) ADAPTER="${2:-}"; ADAPTER_SAID=1; shift 2 ;;
     --writer) WRITER=1; WRITER_SAID=1; shift ;;
     --no-writer) WRITER=0; WRITER_SAID=1; shift ;;
     --models) echo "--models is gone: --writer starts the writer, --model=NAME the acting model (the v1 classifier is no more)" >&2
@@ -60,6 +69,9 @@ if [[ -f .env.local ]]; then  # this machine's own settings (KEY=value lines): t
   done < .env.local
 fi
 if [[ $MODEL_SAID == 0 ]]; then MODEL="${ACTING_MODEL:-}"; elif [[ -z "$MODEL" ]]; then unset ACTING_URL; fi
+# (an adapter goes with its model: --model without --adapter puts none on, ACTING_ADAPTER goes with ACTING_MODEL)
+if [[ $ADAPTER_SAID == 0 && $MODEL_SAID == 0 ]]; then ADAPTER="${ACTING_ADAPTER:-}"; fi
+if [[ -z "$MODEL" ]]; then ADAPTER=; fi
 if [[ $WRITER_SAID == 0 ]]; then [[ -z "${WRITER_MODEL:-}" ]] || WRITER=1; elif [[ $WRITER == 0 ]]; then unset WRITER_URL; fi
 MODEL_PATH="${MODEL_PATH:-$(cd .. && pwd)/tokki-models}"
 if [[ -n "$MODEL" && -n "${ACTING_URL:-}" ]]; then
@@ -90,14 +102,14 @@ stop_models() {
   for pid in "${STARTED[@]+"${STARTED[@]}"}"; do kill "$pid" 2>/dev/null || true; done
 }
 
-start_model() {  # port, GGUF, env var for its URL, name: started (or already there) and loaded
-  local port=$1 gguf=$2 var=$3 name=$4
+start_model() {  # port, GGUF, env var for its URL, name[, adapter GGUF]: started (or already there) and loaded
+  local port=$1 gguf=$2 var=$3 name=$4 lora=${5:-}
   if answers "$port"; then
     echo "[models] $name: already on $port"
   else
     mkdir -p build
     # -c 4096: without it a server takes its model's whole context in GPU memory, and two run out ("Compute error")
-    "$LLAMA" -m "$gguf" --reasoning off -c 4096 -np 1 -ngl 99 --host 127.0.0.1 --port "$port" \
+    "$LLAMA" -m "$gguf" ${lora:+--lora "$lora"} --reasoning off -c 4096 -np 1 -ngl 99 --host 127.0.0.1 --port "$port" \
       > "build/llama-$port.log" 2>&1 &
     STARTED+=($!)
     echo "[models] $name: starting on $port (build/llama-$port.log)"
@@ -107,21 +119,29 @@ start_model() {  # port, GGUF, env var for its URL, name: started (or already th
   export "$var=http://127.0.0.1:$port"
 }
 
-ACTING_GGUF=
-if [[ -n "$MODEL" ]]; then
-  for at in "$MODEL" "$MODEL.gguf" "models/$MODEL" "models/$MODEL.gguf" "build/models/$MODEL" "build/models/$MODEL.gguf" \
-            "$MODEL_PATH/shared/models/$MODEL" "$MODEL_PATH/shared/models/$MODEL.gguf"; do
-    if [[ -f "$at" ]]; then ACTING_GGUF="$at"; break; fi
+find_gguf() {  # a model or adapter by its name or path -> its file (in models/, build/models/, $MODEL_PATH/shared/models/)
+  local name=$1 at
+  for at in "$name" "$name.gguf" "models/$name" "models/$name.gguf" "build/models/$name" "build/models/$name.gguf" \
+            "$MODEL_PATH/shared/models/$name" "$MODEL_PATH/shared/models/$name.gguf"; do
+    if [[ -f "$at" ]]; then
+      if [[ $(wc -c < "$at") -lt 1000000 ]]; then  # (an LFS pointer, not the model)
+        echo "[models] $at is a Git LFS pointer: run 'git lfs pull'" >&2
+        exit 1
+      fi
+      echo "$at"
+      return
+    fi
   done
-  if [[ -z "$ACTING_GGUF" ]]; then
-    echo "[models] no model $MODEL in models/, build/models/ or $MODEL_PATH/shared/models/; there:" >&2
-    ls models build/models "$MODEL_PATH/shared/models" 2>/dev/null | grep '\.gguf$' >&2 || true
-    exit 1
-  fi
-  if [[ $(wc -c < "$ACTING_GGUF") -lt 1000000 ]]; then  # (an LFS pointer, not the model)
-    echo "[models] $ACTING_GGUF is a Git LFS pointer: run 'git lfs pull'" >&2
-    exit 1
-  fi
+  echo "[models] no model $name in models/, build/models/ or $MODEL_PATH/shared/models/; there:" >&2
+  ls models build/models "$MODEL_PATH/shared/models" 2>/dev/null | grep '\.gguf$' >&2 || true
+  exit 1
+}
+
+ACTING_GGUF=
+ADAPTER_GGUF=
+if [[ -n "$MODEL" ]]; then
+  ACTING_GGUF=$(find_gguf "$MODEL")
+  if [[ -n "$ADAPTER" ]]; then ADAPTER_GGUF=$(find_gguf "$ADAPTER"); fi
 fi
 WRITER_GGUF=
 if [[ $WRITER == 1 ]]; then
@@ -143,12 +163,13 @@ fi
 if [[ -n "$ACTING_GGUF" ]]; then
   # its answer format: v6 v4 lines with the model's gestures, v4 face and act lines, v3 lines or v2 JSON
   # (tokki-models docs/acting-model.md)
-  case "$ACTING_GGUF" in
+  case "$ACTING_GGUF $ADAPTER_GGUF" in
     *acting-v2*) export ACTING_FORMAT="${ACTING_FORMAT:-v2}" ;;
-    *acting-c[0-9]*) export ACTING_FORMAT="${ACTING_FORMAT:-v6}" ;;  # (tokki-models gemma-c*: gemma4-e2b-acting-c3-...)
+    # (tokki-models gemma-c*: gemma4-e2b-acting-c3-..., the adapter acting-gemma-c3e2-...)
+    *acting-c[0-9]*|*acting-gemma-c[0-9]*) export ACTING_FORMAT="${ACTING_FORMAT:-v6}" ;;
     *) export ACTING_FORMAT="${ACTING_FORMAT:-v4}" ;;
   esac
-  start_model 8092 "$ACTING_GGUF" ACTING_URL "acting model ($ACTING_GGUF, format $ACTING_FORMAT)"
+  start_model 8092 "$ACTING_GGUF" ACTING_URL "acting model ($ACTING_GGUF${ADAPTER_GGUF:+ + $ADAPTER_GGUF}, format $ACTING_FORMAT)" "$ADAPTER_GGUF"
 fi
 if [[ -n "$WRITER_GGUF" ]]; then
   start_model 8091 "$WRITER_GGUF" WRITER_URL "writer ($WRITER_GGUF)"
