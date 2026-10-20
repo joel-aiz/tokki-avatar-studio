@@ -197,7 +197,8 @@ final class Stage: ObservableObject {
 
     /// reads the model file (when the app has one) in a detached task; the status line says so meanwhile
     private func loadModel() {
-        guard let url = Bundle.main.url(forResource: modelResourceName, withExtension: "gguf") else {
+        guard let url = Bundle.main.url(forResource: modelResourceName, withExtension: "gguf"),
+              let adapter = Bundle.main.url(forResource: adapterResourceName, withExtension: "gguf") else {
             print("model: none")
             return
         }
@@ -206,7 +207,7 @@ final class Stage: ObservableObject {
             let started = CFAbsoluteTimeGetCurrent()
             let loaded: (model: ActingModel, onGPU: Bool)
             do {
-                loaded = try loadActingModel(url)
+                loaded = try loadActingModel(url, adapter: adapter)
             } catch {
                 let kind = errorKind(error)
                 await MainActor.run { [weak self] in
@@ -378,10 +379,10 @@ final class Stage: ObservableObject {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let bundle, let queue else { return false }
         let request: JudgeRequest?
+        // the earlier messages of this chat (the held-back ones too) are the request's context
+        let context = judgeContext(messages, sender: mine)
         do {
-            // the earlier messages of this chat (the held-back ones too) are the request's context
-            let context = judgeContext(messages, sender: mine)
-            request = try judgeRequest(bundle: bundle, text: text, context: context)
+            request = try judgeRequest(bundle: bundle, format: judgeFormat, text: text, context: context)
         } catch {
             sendError = errorMessage(error)
             print(isRefused(error) ? "send refused:" : "send failed:", errorMessage(error))
@@ -391,7 +392,7 @@ final class Stage: ObservableObject {
         messages.append(ChatMessage(id: nextMessageId, mine: mine, text: text, status: .waiting))
         pending += 1
         queue.yield(JudgeJob(chatSerial: serial, messageId: nextMessageId, mine: mine, text: text, arrived: time,
-                             request: useModel ? request : nil))  // the choice travels with the message (see `useModel`)
+                             context: context, request: useModel ? request : nil))  // the choice travels with the message (see `useModel`)
         return true
     }
 
@@ -421,7 +422,7 @@ final class Stage: ObservableObject {
             judgeFrameMax = 0
             modelJudging = job.request != nil && model != nil
             defer { modelJudging = false }
-            let attempt = Task { try await judge(model: model, bundle: bundle, text: job.text, request: job.request) }
+            let attempt = Task { try await judge(model: model, bundle: bundle, text: job.text, context: job.context, request: job.request) }
             generation = attempt
             // only this attempt's own handle is cleared: a stale job must not clear a newer generation's
             func clearGeneration() { if generation == attempt { generation = nil } }

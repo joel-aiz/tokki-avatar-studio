@@ -89,7 +89,8 @@ private let stamp: ISO8601DateFormatter = {
     }
 }
 
-/// A recorded answer of the studio's server (engine/fixtures/judge_recorded.json, in the app's resources).
+/// A recorded answer of the studio's server (engine/fixtures/judge_recorded_v6.json, in the app's resources: the model the
+/// app runs, the Gemma base with the acting adapter).
 private struct Recorded: Decodable {
     struct Request: Decodable {
         let system: String
@@ -148,8 +149,9 @@ struct MeasuredCase: Codable {
     let sameLabels: Bool
     /// the largest difference of a sentence's sureness from the studio's (nil: no sureness to compare)
     let sureDiff: Double?
-    /// a sentence is sure enough here and not in the studio, or the other way round, for how it is acted (worn mildly
-    /// under 0.5: FACE_MIN_P; its emotion motion whole from 0.8: WHOLE_MIN_P)
+    /// a sentence is sure enough here and not in the studio, or the other way round, for how it is judged and acted
+    /// (asked again alone under 0.5: TALK_UNSURE; worn mildly under 0.6, angry and fear 0.7: FACE_MIN_P; its emotion
+    /// motion whole, and a reading alone taken, from 0.9: WHOLE_MIN_P, ALONE_SURE)
     let crossed: Bool
     /// each sentence's sureness here and in the studio
     let sure: [Double]
@@ -179,8 +181,8 @@ struct MeasureReport: Codable {
 /// whether each answer is the studio's. `progress(done, all)` is called on the main actor after each.
 @MainActor func measureModel(model: ActingModel, bundle: AvatarBundle, gpu: Bool, rounds: Int = 1,
                              progress: @escaping (Int, Int) -> Void) async throws -> (MeasureReport, URL) {
-    guard let url = Bundle.main.url(forResource: "judge_recorded", withExtension: "json") else {
-        throw NSError(domain: "AvatarExample", code: 2, userInfo: [NSLocalizedDescriptionKey: "judge_recorded.json이 앱 리소스에 없다"])
+    guard let url = Bundle.main.url(forResource: "judge_recorded_v6", withExtension: "json") else {
+        throw NSError(domain: "AvatarExample", code: 2, userInfo: [NSLocalizedDescriptionKey: "judge_recorded_v6.json이 앱 리소스에 없다"])
     }
     let recorded = try JSONDecoder().decode(Recorded.self, from: Data(contentsOf: url))
     let started = Date()
@@ -201,7 +203,8 @@ struct MeasureReport: Codable {
             let mine = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
             let theirs = c.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
             let read = { (answer: String, tokens: [JudgeToken]) -> (labels: String, sure: [Double]) in
-                guard let judged = try? judgeRead(bundle: bundle, text: c.text, answer: answer, tokens: tokens) else { return ("error", []) }
+                guard let judged = try? judgeRead(bundle: bundle, format: judgeFormat, text: c.text, answer: answer, tokens: tokens, alone: nil)
+                else { return ("error", []) }
                 if judged.blocked { return ("blocked \(judged.category)", []) }
                 return judged.labelsJson.map(withoutSure) ?? ("rule", [])
             }
@@ -209,7 +212,7 @@ struct MeasureReport: Codable {
             let samePieces = mine.count == theirs.count && zip(mine, theirs).allSatisfy { $0.piece == $1.piece }
             let diff = samePieces ? zip(mine, theirs).map { abs($0.logprob - $1.logprob) }.max() ?? 0 : nil
             let sureDiff = here.sure.count == there.sure.count && !here.sure.isEmpty ? zip(here.sure, there.sure).map { abs($0 - $1) }.max() : nil
-            let side = { (p: Double) -> Int in p < 0.5 ? 0 : p < 0.8 ? 1 : 2 }
+            let side = { (p: Double) -> Int in [0.5, 0.6, 0.7, 0.9].filter { p >= $0 }.count }
             let crossed = here.sure.count != there.sure.count || zip(here.sure, there.sure).contains { side($0) != side($1) }
             measured.append(MeasuredCase(id: c.id, ms: (ms * 10).rounded() / 10, tokens: mine.count, finished: generated.finished,
                                          sameAnswer: generated.text == c.answer, sameLabels: here.labels == there.labels,
