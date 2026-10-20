@@ -22,7 +22,7 @@
 |---|---|---|
 | `ios/AvatarEngine/` | Swift 패키지(엔진). iOS 15 이상 | Xcode에서 로컬 패키지로 추가 |
 | `ios/ActingModel/` | Swift 패키지(연기 모델 실행기, llama.cpp). iOS 16.4 이상. 패키지를 만들 때 「iOS에서 연기 모델 사용」을 켰을 때만 있다 | 메시지를 모델로 판정할 때만 추가 |
-| `ios/models/qwen-acting-v5-Q4_K_M.gguf` | 연기 모델 파일(1.3 GB). 「모델 파일 포함」을 켰을 때만 있다 | 앱에 넣거나 앱이 따로 내려받는다 |
+| `ios/models/gemma4-e2b-Q6_K-p4-v66k.gguf`, `ios/models/acting-gemma-c3e2-f16.gguf` | 연기 모델 파일 두 개: Gemma 4 베이스(1.99 GB)와 그 위에 얹는 연기 어댑터(48 MB). 「모델 파일 포함」을 켰을 때만 있다 | 앱에 넣거나 앱이 따로 내려받는다. 둘 다 있어야 돈다 |
 | `ios/bundle/`, `android/bundle/` | 엔진이 읽는 데이터(아이템 그림·뼈·연기 규칙). 두 폴더의 내용은 같다 | 앱 자원으로 넣는다 |
 | `android/jniLibs/` | `libavatar_ffi.so` (arm64-v8a, armeabi-v7a, x86_64) | `app/src/main/jniLibs/` |
 | `android/java/uniffi/avatar_ffi/avatar_ffi.kt` | Kotlin 바인딩 | 소스 폴더에 복사 |
@@ -429,27 +429,41 @@ meEngine.setLook(x: 0, y: 0, head: 0)
 
 ### 3.13 메시지를 연기 모델로 판정하기 (iOS)
 
-기본은 엔진의 단어 규칙이 메시지의 감정을 고른다(`labelsJson: nil`). 연기 모델을 쓰면 문장별 표정·의도·세기를 모델이 판정하고, 유해 표현도
-걸러 낸다. 모델 실행기는 iOS에만 있다. Android에서 모델을 쓰려면 실행기를 따로 만들어야 하고, 엔진의 두 함수(`judgeRequest`,
-`judgeRead`)는 Kotlin에도 있다.
+기본은 엔진의 단어 규칙이 메시지의 감정을 고른다(`labelsJson: nil`). 연기 모델을 쓰면 문장별 표정·의도·세기·몸짓을 모델이 판정하고,
+유해 표현도 걸러 낸다. 모델 실행기는 iOS에만 있다. Android에서 모델을 쓰려면 실행기를 따로 만들어야 하고, 엔진의 세 함수(`judgeRequest`,
+`judgeAloneRequest`, `judgeRead`)는 Kotlin에도 있다.
+
+모델은 베이스에 연기 어댑터를 얹어서 읽는다. 같은 베이스를 번역 같은 다른 일에 쓸 때는 어댑터를 끄고(`adapterScales: [0]`) 돌린다.
+요청과 읽기에는 모델의 형식을 준다. 이 모델은 `.v6`이다(예전 모델 `qwen-acting-v5`는 `.v4`).
 
 ```swift
 import ActingModel
 
-let model = try await Task.detached { try ActingModel(path: modelURL, gpu: true) }.value   // 한 번 읽어 계속 쓴다. 시뮬레이터는 gpu: false
+// 한 번 읽어 계속 쓴다. 시뮬레이터는 gpu: false
+// baseURL: gemma4-e2b-Q6_K-p4-v66k.gguf, adapterURL: acting-gemma-c3e2-f16.gguf
+let model = try await Task.detached { try ActingModel(path: baseURL, adapters: [adapterURL], gpu: true) }.value
 
 // 메시지 하나. earlier: 앞 메시지들(가려진 것도 넣는다), arrived: 도착했을 때의 앱 시계
 func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrived: Double) async throws {
     // SaidBefore.mine은 「지금 판정할 메시지를 보낸 쪽이 한 말인가」다. 「내가 한 말인가」가 아니다
     let context = earlier.suffix(3).map { SaidBefore(mine: $0.mine == mine, text: $0.text) }
     var labelsJson: String? = nil
-    if let request = try judgeRequest(bundle: bundle, text: text, context: context) {
+    if let request = try judgeRequest(bundle: bundle, format: .v6, text: text, context: context) {
         // (오류 처리는 줄였다. 던져진 오류마다 할 일은 아래 표에 있다)
         let generated = try await model.generate(system: request.system, user: request.user,
                                                  grammar: request.grammar, maxTokens: Int(request.runTokens))
         guard generated.finished else { return }            // 잘린 답: 연기하지 않는다
         let tokens = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
-        let judged = try judgeRead(bundle: bundle, text: text, answer: generated.text, tokens: tokens)
+        // 앞 대화 때문에 확신하지 못한 문장이 있으면 메시지만 한 번 더 묻는다. 실패하거나 잘리면 첫 답만 쓴다
+        var alone: JudgeAnswer? = nil
+        if let asked = try judgeAloneRequest(bundle: bundle, format: .v6, text: text, context: context,
+                                             answer: generated.text, tokens: tokens),
+           let again = try? await model.generate(system: asked.system, user: asked.user,
+                                                 grammar: asked.grammar, maxTokens: Int(asked.runTokens)),
+           again.finished {
+            alone = JudgeAnswer(answer: again.text, tokens: again.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) })
+        }
+        let judged = try judgeRead(bundle: bundle, format: .v6, text: text, answer: generated.text, tokens: tokens, alone: alone)
         if judged.blocked { return }                        // 유해 표현: 연기하지 않는다
         labelsJson = judged.labelsJson
     }
@@ -462,6 +476,8 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | 결과 | 앱이 할 일 |
 |---|---|
 | `judgeRequest`가 `nil` (이모지만 있는 글 등) | 단어 규칙으로 연기한다(`labelsJson: nil`) |
+| `judgeAloneRequest`가 `nil` | 한 번만 묻고 `judgeRead`에 `alone: nil`을 준다 |
+| 혼자 묻는 두 번째 생성이 실패하거나 잘림 | 첫 답만으로 읽는다(`alone: nil`). 취소는 아래 취소와 같다 |
 | `judged.labelsJson`이 있음 | 그대로 `say`에 준다 |
 | `judged.blocked` | 연기하지 않는다. 목록에는 가려진 메시지로 보인다. 다음 메시지의 앞 대화에는 넣는다 |
 | `blocked`가 아니고 `labelsJson`이 `nil` | 단어 규칙으로 연기한다 |
@@ -474,10 +490,15 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
   시작하지 않는다(표정이 바뀌며 흔들리고, 가려질 메시지를 연기하게 된다).
 - 백그라운드에서는 GPU를 쓸 수 없다. 화면을 떠나면 돌던 판정을 취소하고, 돌아오면 그 메시지부터 다시 한다.
 - **모델이 없으면(파일 없음, 읽는 중, 읽기 실패) 단어 규칙으로 연기하고 아무것도 걸러 내지 않는다.** 이때 메시지를 가릴지는 제품에서 정할 일이다.
-- 판정 시간은 맥 GPU에서 메시지당 평균 0.17초였다. 이전 실험에서 아이폰 14 Pro는 약 0.8초였다. 1초를 넘으면 넘는 만큼 말이 늦게 시작한다.
-- 모델을 읽으면 메모리를 약 330 MB 쓴다(맥 GPU에서 잰 값). 폰의 메모리·발열·배터리는 아직 재지 않았다. iOS 예제의 「측정」 버튼이
-  스튜디오가 답한 메시지 60개를 기기에서 판정해 시간·메모리·발열·배터리와 답이 같은지를 `Documents/measure-<시각>.json`에 남긴다(파일 앱에서
-  꺼낸다). 앱에 넣기 전에 대상 기기에서 한 번 돌려 본다.
+- 앞 대화 때문에 혼자 다시 묻는 메시지는 판정을 두 번 한다. 스튜디오의 평가 대화에서는 메시지의 약 20%였다.
+- 판정 시간은 아이폰 14 Pro(GPU, 식힌 상태, 충전기 뺌)에서 메시지당 평균 1.23초, 중간값 1.18초, p90 1.87초였다. 예전 모델은 같은 기기에서
+  0.84~1.00초였다(약 1.2~1.5배). 맥 GPU에서는 0.34초(예전 0.17초). 1초를 넘으면 넘는 만큼 말이 늦게 시작한다.
+- 쉬지 않고 60개를 판정하면 발열이 serious까지 올라 끝 무렵에는 2초 안팎으로 느려진다. 발열이 fair이고 충전 중일 때 시작한 측정은
+  평균 1.81초였다.
+- 모델 파일이 2 GB이지만 아이폰 14 Pro에서 문제없이 읽혔다(앱의 메모리 최대 256 MB. 모델 파일이 차지하는 메모리는 이 값에 다 잡히지
+  않을 수 있다). 다른 기기에 넣기 전에는 iOS 예제의 「측정」 버튼이 스튜디오가 답한 메시지 60개를 기기에서
+  판정해 시간·메모리·발열·배터리와 답이 같은지를 `Documents/measure-<시각>.json`에 남긴다(파일 앱에서 꺼낸다). 앱에 넣기 전에 대상
+  기기에서 한 번 돌려 본다.
 
 ## 4. 꼭 지킬 것
 
@@ -529,6 +550,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 
 | 날짜 · 커밋 | 바뀐 것 | 앱이 할 일 |
 |---|---|---|
+| 2026-10-20 · `c0f61b7`, `64c9ce2` | **연기 3차 모델(Gemma 4).** 모델 파일이 베이스 `gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)와 연기 어댑터 `acting-gemma-c3e2-f16.gguf`(48 MB) 두 개가 됐다(예전 `qwen-acting-v5-Q4_K_M.gguf` 1.3 GB 대신). 아픔·역겨움 표정을 내고, 문장마다 몸짓을 고른다(사람이 어색하다고 평가한 몸짓은 엔진이 뺀다). `judgeRequest`·`judgeRead`가 형식(`JudgeFormat`)을 받고, `judgeAloneRequest`와 `judgeRead`의 `alone`(`JudgeAnswer`)이 생겼다: 앞 대화 때문에 확신하지 못한 문장을 메시지만 다시 물어 읽는다. `ActingModel`이 어댑터를 읽고(`init(path:adapters:gpu:)`) 요청마다 세기를 받는다(`generate(…, adapterScales:)`), 오류에 `adapterNotFound`·`adapterUnreadable`이 생겼다. 묶음의 연기 규칙에 `PROMPT_V6`·`CUE_ALLOW`·`CUE_SKIP_FACES`가 생겼다 | 엔진, 묶음, `ActingModel`, 모델 파일을 함께 바꾼다. 코드는 3.13대로 고친다: 모델을 베이스와 어댑터로 읽고, 세 함수에 `format: .v6`, 혼자 다시 묻기를 넣는다(넣지 않고 `alone: nil`로만 읽어도 돈다. 앞 대화에 끌린 판정이 그대로 남을 뿐이다). `ActingModelError`를 빠짐없이 `switch`하는 코드는 새 두 경우를 더해야 컴파일된다 |
 | 2026-10-17 · `440daaa`, `32124a9`, `d1645cc` | **감정 모션을 통째로, 얼굴까지.** 짧은 문장(8음절 이하)이 확신 0.9 이상이면 대사 안 어느 문장이든 그 감정 모션을 통째로 한다(전에는 한 문장짜리 대사만, 확신 0.8). 어지러움·놀람·피곤함은 모션의 머리·눈·눈꺼풀·귀 움직임까지 하고, 다음 표정이 들어오면 물러난다. 계획의 몸짓에 `whole`·`until`, 묶음의 연기 데이터에 `wholeFaces`, 연기 규칙에 `WHOLE_EASE`·`WHOLE_FACE_MOTIONS`·`WHOLE_FACE_BONES`·`WHOLE_FACE_SKIP`·`FACE_MIN_P_FOR`가 생겼다. 모델의 확신이 0.6(화남·두려움 0.7)보다 낮은 표정은 약하게 연기한다(전에는 0.5). 어지러움 단어(어지러워·핑 돌아·멀미)를 단어 규칙이 알아듣는다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못하고, 이전 엔진은 새 계획의 모션 얼굴을 그리지 않는다). 코드는 그대로다 |
 | 2026-10-16 · `f4d7052` | **이가 잠깐 가려졌다 보이지 않게.** 강한 기쁨 직전의 놀람 스침과 문장 끝의 입술 누름이 입 모양만 그리고, 이를 가릴지는 유지하는 표정이 정한다. 계획에 `<입 채널>@lips` 채널(예: `press_lips@lips`)이 나올 수 있다 | 엔진과 묶음을 함께 바꾼다(이전 엔진은 새 계획의 `@lips` 입 채널을 모르는 채널로 거절한다). 코드는 그대로다 |
 | 2026-10-16 · `6d95dfb` | **시선·고개를 크게.** 연기자의 작은 시선(상대 보기, 말 사이 눈 돌림 등)은 1.5배, 작은 고개 동작(문장 끝 끄덕, 들을 때의 끄덕·기울임 등)은 2배로 커졌다(지시·대기 프리셋·큰 동작은 그대로). 머리가 시선을 리깅 탭만큼(좌우 60%, 위아래 80%) 따라가고, 위아래는 숙임으로 따라간다. 묶음의 연기 규칙에 `GAZE_GAIN`·`HEAD_GAIN`·`HEAD_MAX`·`CLOSE_FROM`, 연기 데이터에 `followSamples`·`followStep`이 생겼다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못한다). 코드는 그대로다 |

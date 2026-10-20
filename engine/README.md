@@ -9,6 +9,7 @@
 Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글(채팅 메시지)에서 두 아바타의 연기 계획을 기기에서 만들고, 메시지가 오는 대로 이어 붙여 시각에 맞춰 재생한다. 파이썬이 만든 연기 계획도 그대로 재생한다. 웹(wasm)·iOS·Android 예제 앱이 같은 코어를 쓴다.
 
 ## 새로 된 것
+- **아이폰이 스튜디오와 같은 연기 3차 모델로 판정한다.** 모델은 Gemma 4 E2B 베이스(단어 목록을 66,429개로 줄인 1.99 GB)에 연기 3차 어댑터(48 MB)를 얹은 것이다. 번역은 같은 베이스에서 어댑터를 끄고 돌리므로 합친 파일 대신 둘로 나눠 넣는다. 답 형식은 v6(v4 줄 뒤에 모델이 고른 몸짓)이다. `judgeRequest`·`judgeRead`가 형식(`JudgeFormat`)을 받고, 앞 대화 때문에 확신하지 못한 문장을 혼자 다시 묻는 `judgeAloneRequest`가 생겼다(`judgeRead`의 `alone`). `ActingModel`이 LoRA 어댑터를 얹고 요청마다 세기를 정한다. 「아이폰에서 연기 모델로 판정하기」 절.
 - **GPU로 그리기(iOS).** iOS는 기기에 Metal이 있으면 아바타를 GPU로 앱의 `CAMetalLayer`에 바로 그린다(`GpuContext`, `GpuSurface`). GPU가 없거나 열리지 않거나 그리다 실패하면 앱은 지금까지처럼 CPU(`renderInto`)로 그린다. 자세·휨·색은 CPU와 같은 계산(`draw::frame`)이고, GPU는 그 모양을 삼각형으로 쪼개 그리기만 한다. 그래서 차이는 가장자리의 부드럽게 처리하는 방식뿐이다. Android(Vulkan 1.1 이상)는 다음 단계다. 「GPU 그리기」 절.
 - **기다리는 동안의 연기와 연기 지시.** 스튜디오의 대본 줄 `{"wait"}`(대기)와 `{"direct"}`(연기 지시)를 옮겼다. 같은 대본이면 파이썬과 같은 계획이다(기준 대화 27개: 대기, 프리셋 23개 각각, 표정·부품·시선·고개 조합). 실시간 대화(`Chat`)에서는 메시지 사이의 빈 시간과 계획의 끝까지가 대기다. 두 아바타가 각자 대기 프리셋(둘러보기, 상대 힐끗, 갸웃 등 16개)을 가끔 하고 기다리는 동안 더 자주 깜빡인다. 메시지가 오면 하던 대기 동작을 끊고 시선을 0.25초에 걸쳐 앞으로 돌린다. 앱은 `direct`·`directPreset`으로 메시지 없이 지시하고(상대가 입력 중, 알림 등 이벤트 프리셋 7개), `"hold": "until released"` 지시는 다음 메시지나 `release`까지 유지된다.
 - **차례를 기다리던 메시지 합치기.** 한꺼번에 표시하는 대화에서, 같은 쪽의 앞 메시지가 아직 시작하지 않았을 때 온 메시지는 그 메시지와 한 번에 연기한다(줄여서, 표정 변화 예산도 합친 것 전체에). 메시지마다 번호와 글은 그대로이고 묶음의 시간을 같이 갖는다.
@@ -18,7 +19,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글
   - 옮기지 않은 것: 목소리(TTS)에 입 맞추기, 글자가 하나씩 흘러 들어오는 답(글자 단위 도착), 채팅이 아닌 대본(`me`가 없는 대본). 이런 입력은 오류로 돌려준다.
 - **실시간 대화(`Chat`).** 메시지를 하나씩 받아 두 아바타의 계획을 만든다. 재생 중이던 시각 그대로 새 계획으로 갈아타고, 갈아타는 0.2초는 이전 값에서 새 값으로 섞는다. 파이썬에 없던 규칙(빈 시간, 시작 여유, 끝 미루기, 긴 대화 접기, 나와 상대 둘로 고정한 참가자)이 들어갔다.
 - **모델 판정의 입력 자리.** `say`가 `labelsJson`으로 문장별 표정·의도·세기·확신을 받는다. 판정이 없으면 단어 규칙이 고른다.
-- **아이폰에서 연기 모델로 판정하기.** 스튜디오가 메시지마다 쓰는 연기 모델(v5, 1.3 GB)을 아이폰에서 돌려, 메시지를 연기하기 전에 문장별 표정·의도·세기를 판정한다. 일은 셋으로 나뉜다. 엔진이 모델에게 물을 요청(`judgeRequest`)을 만들고 모델의 답을 판정으로 읽는다(`judgeRead`). Swift 패키지 `ActingModel`(`engine/apple/ActingModel`)이 llama.cpp로 모델을 돌린다. iOS 예제가 판정 줄 세우기와 정책(걸러진 메시지, 모델이 없을 때)을 맡는다. Android와 웹에서는 모델을 돌리지 않는다. 만들지 않았고 만들지도 정하지 않았다(Kotlin 바인딩에는 엔진의 두 함수 `judgeRequest`·`judgeRead`가 있다).
+- **아이폰에서 연기 모델로 판정하기.** 스튜디오가 메시지마다 쓰는 연기 모델(처음에는 v5, 1.3 GB)을 아이폰에서 돌려, 메시지를 연기하기 전에 문장별 표정·의도·세기를 판정한다. 일은 셋으로 나뉜다. 엔진이 모델에게 물을 요청(`judgeRequest`)을 만들고 모델의 답을 판정으로 읽는다(`judgeRead`). Swift 패키지 `ActingModel`(`engine/apple/ActingModel`)이 llama.cpp로 모델을 돌린다. iOS 예제가 판정 줄 세우기와 정책(걸러진 메시지, 모델이 없을 때)을 맡는다. Android와 웹에서는 모델을 돌리지 않는다. 만들지 않았고 만들지도 정하지 않았다(Kotlin 바인딩에는 엔진의 두 함수 `judgeRequest`·`judgeRead`가 있다).
 
 ## 만들기
 묶음과 기준 그림은 커밋하지 않고 생성한다. 무엇을 하든 `engine/scripts/fixtures.sh`를 먼저 돌린다.
@@ -34,7 +35,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글
 | 웹 | `engine/scripts/build-web.sh`, `engine/scripts/serve-web.sh` → http://127.0.0.1:8790 (묶음 `bundle`과 샘플 대화 `chat_samples.json`을 함께 내준다) |
 | 웹 맥과 같은 계획·그림 확인 | `node engine/web/test/parity.mjs` (`build-web.sh`가 만든 `pkg-node`와, `cd engine && cargo test`가 쓰는 `engine/fixtures/out/native/*`가 필요하다. 맥의 기준 파일은 커밋하지 않고 `cargo test`가 쓰므로 `cargo test`를 먼저 돌린다) |
 | 웹 예제 시험 | `node engine/web/test/example_smoke.mjs` (가짜 시계로 메시지·샘플·30초 재계획·autodemo를 돌린다) |
-| iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(`ActingModel` 패키지가 쓰는 `llama.xcframework`를 만든다. 없으면 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 `git lfs pull`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 골라 실행 |
+| iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(`ActingModel` 패키지가 쓰는 `llama.xcframework`를 만든다. 없으면 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 tokki-models의 `shared/models`에 모델 파일 두 개(「만들기와 모델 파일」), `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 골라 실행 |
 | iOS 시뮬레이터 빌드 | `xcodebuild -project AvatarExample.xcodeproj -scheme AvatarExample -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=17.5' build` (`engine/apple/Example`에서) |
 | Android | `engine/scripts/build-android.sh`, `cd engine/android && ./gradlew assembleDebug` (.aar는 아직 없고, .so와 바인딩이 예제 앱에 바로 들어간다. `build-android.sh`가 묶음과 `chat_samples.json`을 앱 assets로 복사한다) |
 | 앱에 넘길 패키지 | 스튜디오의 「패키지」 탭에서 플랫폼을 고르고 「패키지 만들기」, 또는 `.venv/bin/python tools/engine_package.py [--platforms ios android] [--model [--no-model-file]]` → `build/engine_package/`. iOS는 Swift 패키지 `AvatarEngine`이고, 「iOS에서 연기 모델 사용」(`--model`)을 켜면 모델을 돌리는 Swift 패키지 `ActingModel`과 모델 파일(`ios/models/`, 1.3 GB, 먼저 `git lfs pull`)이 함께 들어간다. 모델은 둘 다 있어야 돈다. 앱이 모델 파일을 따로 내려받게 할 때만 「모델 파일 포함」을 끈다(`--no-model-file`). Android는 `.so` 3종과 Kotlin 바인딩이고, 둘 다 카탈로그 전체 묶음 `bundle/`이 들어간다. `package.json`에 만든 시각·커밋·아이템 수·파일 크기가 남는다. 카탈로그 전체 묶음을 스스로 만들므로 `fixtures.sh`는 필요 없다. Android는 `build-android.sh --libs 폴더`로 라이브러리와 바인딩만 만들어 예제 앱은 건드리지 않는다. 빌드가 실패하면 이전 패키지가 그대로 남는다. 앱에서 쓰는 법과 「바뀐 것과 앱이 할 일」을 적은 `docs/engine-app-guide.md`가 패키지 폴더에 `engine-app-guide.md`로 함께 들어간다(패키지를 만든 때의 문서) |
@@ -184,11 +185,15 @@ if (chat.interrupt(now)) {                                 // 연기 중단
 시각이 원점보다 앞서면(앱 시계가 뒤처졌거나 메시지가 늦게 도착) 원점으로 본다. `plans(now)`는 접을 때만 대화의 상태를 바꾼다.
 
 ## 아이폰에서 연기 모델로 판정하기
-스튜디오 채팅 탭은 메시지마다 연기 모델(v5, `models/qwen-acting-v5-Q4_K_M.gguf`)에게 문장별 표정·말의 의도·세기, 숨긴 감정, 유해 표현 여부를 묻고 그 답으로 연기한다. 같은 일을 아이폰이 한다. 같은 글을 스튜디오(모델을 켠 상태)에 넣었을 때와 같은 연기가 나오게 하는 것이 목표다. 쓰는 형식은 v4 하나(`pipeline/chat_classify.py`의 `PROMPT_V4`)이고, 듣는 쪽 반응은 이 형식에 없다.
+스튜디오 채팅 탭은 메시지마다 연기 모델(연기 3차, Gemma 4 E2B)에게 문장별 표정·말의 의도·세기·몸짓, 숨긴 감정, 유해 표현 여부를 묻고 그 답으로 연기한다. 같은 일을 아이폰이 한다. 같은 글을 스튜디오(모델을 켠 상태)에 넣었을 때와 같은 연기가 나오게 하는 것이 목표다.
+
+- **모델**: 베이스 `gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)에 연기 어댑터 `acting-gemma-c3e2-f16.gguf`(48 MB)를 얹는다. 스튜디오의 합친 파일(`gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`)과 판정이 같다. 앱에서 번역도 돌리기로 했는데, 번역은 어댑터를 끈 베이스로 하므로 베이스를 한 번만 갖도록 둘로 나눴다(합친 파일과 베이스를 따로 가지면 약 4 GB).
+- **형식**: v6(`pipeline/chat_classify.py`의 `PROMPT_V6`, `ask_v6`). 한 줄이 `<표정>[,<의도>],<세기>[,<몸짓>][,hold]`이다. 모델이 고른 몸짓 가운데 사람이 어색하다고 평가한 것(`CUE_ALLOW` 밖: 윙크, 깡충. `CUE_SKIP_FACES`: 애정·단호한 얼굴의 가슴에 손, 화난 얼굴의 주먹)은 `none`으로 읽는다. 예전 모델 v5의 형식 v4도 그대로 읽는다(`JudgeFormat.v4`). 듣는 쪽 반응은 두 형식 모두에 없다.
+- **앞 대화 정책**: 앞 대화를 보고 확신하지 못한 문장(0.5 미만, `TALK_UNSURE`)이 있으면 메시지를 혼자 한 번 더 묻는다(`judgeAloneRequest`). 혼자 읽은 판정이 0.9 이상 확신하고(`ALONE_SURE`) 표정이 멀면 그 문장은 혼자 읽은 판정(몸짓 포함)을 쓴다. 스튜디오와 같다. 앞 대화가 메시지를 끌고 가는 일을 막는다("한 번만 더 그러면 진짜 화낼 거야."가 다정한 대화 뒤에 애정으로 읽혔다).
 
 누가 무엇을 하나:
-- **엔진(Rust)**: 메시지와 앞 대화 3개로 모델에게 보낼 요청(지시문, 입력, 문법, 최대 토큰 수, 문장 수)을 만들고(`judgeRequest`), 모델의 답과 토큰별 확률을 줄의 판정으로 읽는다(`judgeRead`). 두 함수는 파이썬과 값을 비교해 검증했고 Swift·Kotlin 바인딩에 있다. 엔진 코어에는 플랫폼 코드가 없어서 모델은 돌리지 않는다.
-- **Swift 패키지 `ActingModel`**: llama.cpp로 모델을 읽고 요청에 답을 생성한다. 스튜디오의 서버와 같은 조건으로 돌린다.
+- **엔진(Rust)**: 메시지와 앞 대화 3개로 모델에게 보낼 요청(지시문, 입력, 문법, 최대 토큰 수, 문장 수)을 만들고(`judgeRequest`), 혼자 다시 물을지 정하고(`judgeAloneRequest`), 모델의 답과 토큰별 확률을 줄의 판정으로 읽는다(`judgeRead`). 세 함수는 두 형식 모두 파이썬과 값을 비교해 검증했고 Swift·Kotlin 바인딩에 있다. 엔진 코어에는 플랫폼 코드가 없어서 모델은 돌리지 않는다.
+- **Swift 패키지 `ActingModel`**: llama.cpp로 모델과 어댑터를 읽고 요청에 답을 생성한다. 스튜디오의 서버와 같은 조건으로 돌린다.
 - **앱(예제는 `engine/apple/Example`)**: 메시지를 판정 줄에 세우고, 결과에 따라 연기하거나 말지 정하고, 모델이 없을 때의 정책을 정한다.
 
 ### 흐름
@@ -197,7 +202,8 @@ import AvatarEngine
 import ActingModel
 
 // 앱이 한 번 한다: 모델은 한 번 읽어 계속 쓴다. 읽는 동안 메인 스레드를 막지 않는다.
-let model = try await Task.detached { try ActingModel(path: modelURL, gpu: true) }.value   // 시뮬레이터는 gpu: false
+// baseURL: gemma4-e2b-Q6_K-p4-v66k.gguf, adapterURL: acting-gemma-c3e2-f16.gguf
+let model = try await Task.detached { try ActingModel(path: baseURL, adapters: [adapterURL], gpu: true) }.value   // 시뮬레이터는 gpu: false
 
 struct NotActed: Error {}                               // 앱이 정한다: 이 메시지는 연기하지 않는다
 
@@ -208,14 +214,23 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
     // 엔진이 마지막 3개만 쓴다.
     let context = earlier.suffix(3).map { SaidBefore(mine: $0.mine == mine, text: $0.text) }
     var labelsJson: String? = nil                       // nil: 단어 규칙으로 연기
-    if let request = try judgeRequest(bundle: bundle, text: text, context: context) {   // nil: 판정할 문장이 없다
+    if let request = try judgeRequest(bundle: bundle, format: .v6, text: text, context: context) {   // nil: 판정할 문장이 없다
         do {
-            // 스튜디오의 maxTokens는 분류 줄을 자를 수 있어서, 더 큰 runTokens를 준다
+            // 스튜디오의 maxTokens는 분류 줄을 자를 수 있어서, 더 큰 runTokens를 준다. 어댑터 세기는 기본(모두 1)
             let generated = try await model.generate(system: request.system, user: request.user,
                                                      grammar: request.grammar, maxTokens: Int(request.runTokens))
             if !generated.finished { throw NotActed() } // 토큰 예산에서 잘린 답: 마지막 줄(분류)이 빠졌을 수 있다
             let tokens = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
-            let judged = try judgeRead(bundle: bundle, text: text, answer: generated.text, tokens: tokens)
+            // 앞 대화 때문에 확신하지 못한 문장이 있으면 메시지만 한 번 더 묻는다. 실패하거나 잘리면 첫 답대로 간다
+            var alone: JudgeAnswer? = nil
+            if let asked = try judgeAloneRequest(bundle: bundle, format: .v6, text: text, context: context,
+                                                 answer: generated.text, tokens: tokens),
+               let again = try? await model.generate(system: asked.system, user: asked.user,
+                                                     grammar: asked.grammar, maxTokens: Int(asked.runTokens)),
+               again.finished {
+                alone = JudgeAnswer(answer: again.text, tokens: again.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) })
+            }
+            let judged = try judgeRead(bundle: bundle, format: .v6, text: text, answer: generated.text, tokens: tokens, alone: alone)
             if judged.blocked { return }                // 걸러짐: 연기하지 않는다(judged.category, judged.severity)
             labelsJson = judged.labelsJson              // 판정, 또는 nil(답을 읽지 못함): 단어 규칙
         } catch ActingModelError.requestTooLong, ActingModelError.requestInvalid {
@@ -235,7 +250,9 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 }
 ```
 - `judgeRequest`가 `nil`이면(이모지만 있는 글처럼 문장이 없다) 모델에게 묻지 않고 단어 규칙으로 간다. 스튜디오와 같다.
-- 판정 흐름의 단계별 결과와 앱이 할 일(`judgeRequest`, 생성, `judgeRead` 순서):
+- 요청과 읽기에는 같은 형식을 준다. 앱이 돌리는 모델이 정한다(이 모델은 `.v6`, 예전 v5 모델은 `.v4`).
+- 혼자 다시 묻는 메시지는 판정 시간이 두 번 든다. 스튜디오의 평가 대화에서는 메시지의 약 20%였다.
+- 판정 흐름의 단계별 결과와 앱이 할 일(`judgeRequest`, 생성, `judgeAloneRequest`와 그 생성, `judgeRead` 순서):
 
 | 결과 | 뜻 | 앱이 할 일 |
 |---|---|---|
@@ -245,6 +262,8 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | 생성이 `CancellationError` | 앱이 화면을 떠나 판정을 멈췄다 | 돌아오면 같은 메시지를 처음부터 다시 판정한다 |
 | 그 밖의 생성 실패(`ActingModelError`) | 모델을 돌리다 실패했다 | 단어 규칙으로 연기한다(스튜디오가 모델 서버 오류에서 규칙으로 가는 것과 같다). 화면을 떠나는 중에 난 실패는 취소로 보고 다시 판정한다 |
 | `Generated.finished == false` | 답이 토큰 예산에서 잘렸다. 마지막 줄(유해 표현 분류)이 빠졌을 수 있다 | 연기하지 않는다. 답을 끝까지 살펴볼 수 없었기 때문이다 |
+| `judgeAloneRequest`가 `nil` | 앞 대화가 없거나, 모든 문장을 확신했거나, 답이 걸러지거나 읽을 수 없다 | 한 번만 묻고 `judgeRead`에 `alone: nil` |
+| 혼자 묻는 생성이 실패하거나 잘림 | 두 번째 답을 쓸 수 없다 | 첫 답만으로 읽는다(`alone: nil`). 스튜디오와 같다. 취소는 위의 취소와 같이 다룬다 |
 | `judgeRead`가 `MobileError.Refused`를 던짐 | 앱이 잘못 준 것: 글이 2,000자를 넘거나 읽을 수 없는 태그가 있다, 답이나 토큰이 한도(답 4,096자, 토큰 2,048개)를 넘는다 | 연기하지 않는다. 답을 살펴볼 수 없었기 때문이다. 글이 문제면 입력창에 글을 남기고 메시지를 보여 준다 |
 | `blocked == true` | 답에 유해 표현 줄이 있다(`category`, `severity`) | 연기하지 않는다. 목록에는 「가려진 메시지」로 보인다. 다음 메시지의 앞 대화에는 스튜디오처럼 들어간다 |
 | `blocked == false`, `labelsJson == nil` | 답을 읽지 못했다 | 단어 규칙으로 연기한다: `say`에 `labelsJson: nil` |
@@ -254,7 +273,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 
 ### 스튜디오보다 엄격한 점
 - **유해 표현 줄이 있으면 답이 무엇이 되든 메시지를 가린다.** 답에 `c,<분류>,…` 줄(분류가 규칙이 아는 분류이고 `none`이 아닌 것)이 있으면 다른 줄이 깨졌거나 이 줄의 형식이 틀렸어도, 읽을 수 있는 표정 줄이 함께 있어도 `blocked`다. 스튜디오의 파이썬은 이 점에서 덜 엄격하다. 분류 줄의 심각도 자리가 숫자가 아니면 그 줄을 무시하고 표정 줄로 연기하고, 숫자로 읽을 수 없는 문자(위첨자 숫자 등)면 오류가 나서 단어 규칙으로 연기하고, 표정 줄 없이 분류 줄만 있으면 답을 읽지 못한 것으로 보고 단어 규칙으로 연기한다. 어느 쪽이든 스튜디오는 그 메시지를 연기한다. 엔진은 안전한 쪽을 골랐다. 값 비교에 쓴 답 660개 가운데 3개가 이 때문에 파이썬과 달라진다(둘은 표정 줄과 깨진 분류 줄이 함께 있고 하나는 분류 줄만 있다). 대가는 모델이 분류 줄을 이상하게 쓰면 무해한 메시지가 가려지는 것이다.
-- **토큰 예산을 스튜디오보다 넉넉히 주고, 끝나지 않은 답은 연기하지 않는다.** 스튜디오는 모델에게 최대 `12 + 8 × 문장 수`토큰만 쓰게 한다(`pipeline/chat_classify.py`). 문법이 유해 표현 줄을 맨 끝에 두므로 답이 이보다 길면 그 줄이 잘리고, 잘린 줄이 `c,prof`처럼 중간에서 끊기면 스튜디오도 엔진의 `judgeRead`도 분류를 읽지 못해 유해한 메시지를 연기한다. 모델의 어휘로 센 가장 긴 답은 한 문장에 26토큰(스튜디오의 예산은 20), 여덟 문장에 110토큰(예산 76)이다. 줄별로는 표정 줄이 최대 11토큰, 숨긴 감정 줄 7, 분류 줄 6이다. 모델이 실제로 쓰는 조각으로는 여덟 문장이 끝 토큰까지 117토큰까지 늘 수 있었다. 이 구멍은 토큰을 세어서 찾았고 실제 메시지로 재현하지는 못했다. 기록한 답 60개는 모두 예산에 8토큰 이상 남는다. 엔진은 `JudgeRequest.maxTokens`를 스튜디오의 값 그대로 두고(값 비교용) 모델 실행기에는 더 큰 `runTokens`(= 2 × `maxTokens` + 16, 한 문장 56, 여덟 문장 168)를 주라고 한다. 문법이 답을 스스로 끝내므로 예산 안에서 끝나는 답은 어느 쪽 예산이든 같다. 그래도 예산보다 길면 `Generated.finished`가 `false`가 되고 앱은 그 메시지를 연기하지 않는다.
+- **토큰 예산을 스튜디오보다 넉넉히 주고, 끝나지 않은 답은 연기하지 않는다.** 스튜디오는 v5 모델에게 최대 `12 + 8 × 문장 수`토큰만 쓰게 한다(`pipeline/chat_classify.py`. 아래 숫자는 v5 모델의 것이다. v6는 몸짓 자리만큼 `12 + 11 × 문장 수`). 문법이 유해 표현 줄을 맨 끝에 두므로 답이 이보다 길면 그 줄이 잘리고, 잘린 줄이 `c,prof`처럼 중간에서 끊기면 스튜디오도 엔진의 `judgeRead`도 분류를 읽지 못해 유해한 메시지를 연기한다. 모델의 어휘로 센 가장 긴 답은 한 문장에 26토큰(스튜디오의 예산은 20), 여덟 문장에 110토큰(예산 76)이다. 줄별로는 표정 줄이 최대 11토큰, 숨긴 감정 줄 7, 분류 줄 6이다. 모델이 실제로 쓰는 조각으로는 여덟 문장이 끝 토큰까지 117토큰까지 늘 수 있었다. 이 구멍은 토큰을 세어서 찾았고 실제 메시지로 재현하지는 못했다. 기록한 답 60개는 모두 예산에 8토큰 이상 남는다. 엔진은 `JudgeRequest.maxTokens`를 스튜디오의 값 그대로 두고(값 비교용) 모델 실행기에는 더 큰 `runTokens`(= 2 × `maxTokens` + 16, 한 문장 56, 여덟 문장 168)를 주라고 한다. 문법이 답을 스스로 끝내므로 예산 안에서 끝나는 답은 어느 쪽 예산이든 같다. 그래도 예산보다 길면 `Generated.finished`가 `false`가 되고 앱은 그 메시지를 연기하지 않는다.
 - 숫자가 이상한 답(확신이 무한대나 NaN, 숫자로 읽을 수 없는 자리)은 판정을 버리고 단어 규칙으로 간다. 메시지가 모델의 숫자 때문에 `say`에서 거절되는 일이 없게 하려는 것이다.
 
 ### 연기를 시작하는 시각
@@ -273,7 +292,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 ### 기기에서 재기 (iOS 예제의 「측정」)
 폰에서 판정 시간, 메모리, 발열, 배터리, 그리고 스튜디오와 같은 답을 내는지를 재는 기능이다. 예제 앱의 「모델로 판정」 옆 「측정」 버튼을 누른다(모델을 읽은 뒤 켜진다).
 
-- 하는 일: 스튜디오 서버가 답한 60개 메시지(`engine/fixtures/judge_recorded.json`, 앱 리소스에 들어간다)를 기록된 요청 그대로 기기 모델에 차례로 묻는다. 토큰 예산은 앱과 같은 `2 × maxTokens + 16`이다.
+- 하는 일: 스튜디오 서버(베이스에 연기 어댑터를 얹은 것)가 답한 60개 메시지(`engine/fixtures/judge_recorded_v6.json`, 앱 리소스에 들어간다. 예전 v5 모델의 답은 `judge_recorded.json`)를 기록된 요청 그대로 기기 모델에 차례로 묻는다. 토큰 예산은 앱과 같은 `2 × maxTokens + 16`이다. 혼자 다시 묻기는 하지 않는다(기록은 첫 질문의 답이다).
 - 남기는 것(`Documents/measure-<시각>.json`): 메시지별 판정 시간(ms), 토큰 수, 끝난 답인지, 답의 글이 스튜디오와 같은지, 엔진이 읽은 결과(라벨, 가림)가 같은지, 토큰 로그 확률의 가장 큰 차이(토큰이 같을 때), 스튜디오 서버가 걸린 시간. 전체로는 기기 모델명, iOS 버전, GPU 여부, 시작·끝의 메모리·발열·배터리, 메모리 최대값, 가장 나빴던 발열, 걸린 시간을 남긴다. 화면에는 요약 한 줄이 나온다(평균·중간값·최대 시간, 답 같음 n/60, 라벨 같음 n/60, 메모리 최대, 발열 변화, 배터리 사용).
 - 대화 중에는 판정할 때마다 `Documents/acting-log.jsonl`에 한 줄(시각, ms, 토큰 수, 결과 종류, 메모리, 발열, 배터리)을 더한다.
 - 어느 파일에도 메시지의 글이나 모델의 답은 들어가지 않는다. 파일 앱(「나의 iPhone」 > AvatarExample)에서 꺼낸다(`UIFileSharingEnabled`).
@@ -281,21 +300,22 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 - 시뮬레이터에서도 돌지만 CPU라 시간과 확률이 기기와 다르다. 결과는 기기에서 본다.
 
 ### 모델 실행기(`ActingModel`)
-스튜디오가 모델 서버를 띄우는 `studio.sh`의 명령 `llama-server -m <모델> --reasoning off -c 4096 -np 1 -ngl 99`와 같은 조건으로 돈다.
-- 모델의 채팅 틀에 지시문과 입력을 넣고, 답 자리 앞에 빈 생각 블록(`<think>\n\n</think>\n\n`)을 붙인다(`--reasoning off`). 온도 0, 문법으로 답의 모양을 강제, 최대 토큰은 요청이 준 `runTokens`(스튜디오는 `12 + 8 × 문장 수`), 컨텍스트 4096토큰, 레이어 전부를 GPU에(`-ngl 99`).
+스튜디오가 모델 서버를 띄우는 `studio.sh`의 명령 `llama-server -m <모델> --reasoning off -c 4096 -np 1 -ngl 99`와 같은 조건으로 돈다(어댑터는 `--lora <어댑터>`와 같다).
+- 어댑터: `ActingModel(path:adapters:gpu:)`로 읽고, `generate(…, adapterScales:)`로 요청마다 세기를 정한다. `nil`은 모두 1(서버가 요청에 `lora`가 없을 때와 같다), 0은 끈다. 요청마다 기억을 비우므로 앞 요청의 어댑터 계산이 섞이지 않는다. 어댑터 파일이 없으면 `adapterNotFound`, 이 모델의 어댑터가 아니면 `adapterUnreadable`.
+- Gemma 4의 채팅 틀은 llama.cpp의 C 함수가 채우지 못한다(서버는 Jinja로 채운다). 그래서 서버의 `/apply-template`가 주는 그대로 `<|turn>system\n{지시문}<turn|>\n<|turn>user\n{입력}<turn|>\n<|turn>model\n`을 직접 쓴다. Qwen(v5)은 모델의 채팅 틀에 지시문과 입력을 넣고, 답 자리 앞에 빈 생각 블록(`<think>\n\n</think>\n\n`)을 붙인다(`--reasoning off`). 온도 0, 문법으로 답의 모양을 강제, 최대 토큰은 요청이 준 `runTokens`(스튜디오는 `12 + 8 × 문장 수`), 컨텍스트 4096토큰, 레이어 전부를 GPU에(`-ngl 99`).
 - **토큰의 로그 확률은 서버가 계산하는 방식 그대로** 계산한다. 서버는 문법을 적용하기 전의 어휘 전체(약 24만 8천 토큰)의 원래 점수에서 단정밀도로 softmax를 구하고, 고른 토큰의 확률에 로그를 취해 `logprobs`로 준다. 문장별 확신은 이 값에서 나온다. 계산 순서까지 같게 했다(서버가 상위 20개를 골라내며 섞는 합의 순서, 프롬프트를 나눠 넣는 경계).
 - `generate`는 한 번에 하나씩만 돈다(actor). 취소하면 `CancellationError`. 오류(`ActingModelError`)에는 요청이나 답의 글이 들어가지 않는다. 결과의 `finished`는 답이 끝났는지 알려 준다: 모델이 끝 토큰으로 끝냈거나 `maxTokens`에서 멈춘 자리에 문법이 더 허용하는 것이 없으면 `true`이고, 예산에서 잘려 문법이 더 이을 수 있으면(분류 줄이 올 수 있는 자리 등) `false`다. `maxTokens`가 커도 더 작은 예산 안에서 끝나는 답은 달라지지 않는다.
-- **llama.cpp는 스튜디오 서버의 커밋에 고정한다.** 스튜디오의 서버는 Homebrew의 llama.cpp(빌드 10809, 커밋 `5266f24da`)다. 커밋이 다르면 같은 모델·같은 요청에서도 토큰 확률이 소수 셋째 자리에서 달라지고(이전 실험의 커밋 `36a7391`로는 최대 8.26e-3), 같은 커밋이면 맥의 GPU에서 기록한 답 60개와 비트까지 같다. `engine/scripts/build-llama-apple.sh`의 `STUDIO_LLAMA_COMMIT`이 그 커밋이다.
-- **스튜디오의 서버를 올렸을 때**: ① `tools/record_judge.py`로 답을 다시 기록한다(모델 파일과 `llama-server`가 필요하다. 기록의 `server.version`에 서버 버전이 적힌다). ② `build-llama-apple.sh`의 `STUDIO_LLAMA_COMMIT`을 그 커밋으로 바꾸고 `engine/apple/ActingModel/llama.xcframework`를 지운 뒤 스크립트를 다시 돌린다. ③ `cd engine/apple/ActingModel && swift test`가 기록의 서버 버전과 프레임워크 커밋을 비교한다. 다르면 `NOT THE STUDIO'S llama.cpp`라고 출력하고 토큰 확률 검사를 건너뛴다(문장별 확신 0.02만 본다). 기록을 바꾸면 `engine/scripts/fixtures.sh`도 다시 돌려 엔진의 기준을 새로 만든다.
+- **llama.cpp는 스튜디오 서버의 커밋에 고정한다.** 스튜디오의 서버는 Homebrew의 llama.cpp(빌드 10809, 커밋 `5266f24da`)다. 커밋이 다르면 같은 모델·같은 요청에서도 토큰 확률이 소수 셋째 자리에서 달라지고(이전 실험의 커밋 `36a7391`로는 최대 8.26e-3), 같은 커밋이면 맥의 GPU에서 기록한 v5 모델의 답 60개와 비트까지 같다. Gemma 베이스 + 어댑터는 같은 커밋에서 답 60개의 글과 토큰이 모두 같고, 토큰 로그 확률은 최대 3.2e-3, 문장별 확신은 최대 1.7e-3 다르다. 프롬프트를 한 번에 넣거나 서버의 스레드 수(10)로 맞춰도 같아서 원인은 찾지 못했다. 시험은 이 모델의 토큰 확률을 5e-3까지 본다. `engine/scripts/build-llama-apple.sh`의 `STUDIO_LLAMA_COMMIT`이 그 커밋이다.
+- **스튜디오의 서버를 올렸을 때**: ① `tools/record_judge.py --format v6`(예전 v5 모델은 옵션 없이)로 답을 다시 기록한다(모델 파일과 `llama-server`가 필요하다. 기록의 `server.version`에 서버 버전이 적힌다). ② `build-llama-apple.sh`의 `STUDIO_LLAMA_COMMIT`을 그 커밋으로 바꾸고 `engine/apple/ActingModel/llama.xcframework`를 지운 뒤 스크립트를 다시 돌린다. ③ `cd engine/apple/ActingModel && swift test`가 기록의 서버 버전과 프레임워크 커밋을 비교한다. 다르면 `NOT THE STUDIO'S llama.cpp`라고 출력하고 토큰 확률 검사를 건너뛴다(문장별 확신 0.02만 본다). 기록을 바꾸면 `engine/scripts/fixtures.sh`도 다시 돌려 엔진의 기준을 새로 만든다.
 - 최소 시스템은 iOS 16.4, macOS 13.3(llama.cpp의 xcframework가 그렇다). 예제 앱의 배포 대상도 iOS 16.4다.
 
 만들기와 모델 파일:
 - `engine/scripts/build-llama-apple.sh`: 고정한 커밋 하나를 GitHub에서 내려받아(처음 한 번, 네트워크 필요) `engine/build/llama.cpp`에 두고 llama.cpp의 `build-xcframework.sh`로 iOS 기기·iOS 시뮬레이터·macOS용 `engine/apple/ActingModel/llama.xcframework`를 만든다(git, cmake, Xcode 필요, 세 조각에 약 2분 40초). 이미 있으면 아무것도 하지 않는다. 프레임워크는 커밋하지 않는다. 시뮬레이터 조각은 arm64만으로 만든다(llama.cpp 스크립트의 시뮬레이터 두 줄을 고쳐서 빌드한다. 이유는 「모델로 판정하는 시간과 크기」). 그래서 인텔 맥의 시뮬레이터에서는 이 프레임워크를 링크할 수 없다. 예전 스크립트가 만든 프레임워크(시뮬레이터 조각이 arm64 + x86_64)가 있으면 다시 만든다.
-- 모델 파일 `models/qwen-acting-v5-Q4_K_M.gguf`(1.3 GB)는 저장소에 Git LFS로 들어 있다(`.gitattributes`). `git lfs pull`을 하지 않으면 135바이트짜리 포인터 파일일 뿐이다. 패키지는 파일 주소를 받을 뿐 내려받지 않는다.
-- 예제는 빌드할 때 그 파일이 있으면 앱에 넣고(빌드 후 스크립트가 복사한다), 없으면 모델 없이 빌드해 단어 규칙으로 돈다. 파일이 1 MB보다 작으면(LFS 포인터) 넣지 않고 `git lfs pull`을 하라는 메시지를 낸다. 복사할 때 수정 시각을 보존하고, 같은 크기·시각의 파일이 이미 앱에 있으면 `acting model already bundled`라고 하고 다시 복사하지 않아서 기기에 1.3 GB를 매번 다시 보내지 않는다. 다른 경로의 모델은 환경 변수 `ACTING_MODEL_FILE`로 준다(`ACTING_MODEL_FILE=/nonexistent xcodebuild …`는 모델 없는 앱을 만든다).
-- 아이폰용으로 빌드할 때 순서: `git lfs pull`, `engine/scripts/build-llama-apple.sh`, `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 고른 뒤 실행.
-- `tools/record_judge.py`로 답을 다시 기록하면 같은 60개가 되지 않을 수 있다. 메시지 중 21개는 이전 폰 실험의 `build/spike-model-ios/cases.json`에서 오는데 그 파일은 저장소에 없고, 없으면 다른 60개가 뽑힌다. 서버는 `LLAMA_SERVER` 환경 변수나 `PATH`에서만 찾는다.
-- `cd engine/apple/ActingModel && swift test`는 모델 파일이 있어야 돈다(`ACTING_MODEL_FILE` 환경 변수로 경로를 줄 수 있다). 없으면 모델이 필요한 시험은 건너뛰고 그렇게 알린다.
+- 모델 파일 두 개는 이 저장소에 없다. tokki-models의 `shared/models/`에 있는 `gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)와 `acting-gemma-c3e2-f16.gguf`(48 MB)다(만드는 법은 tokki-models `shared/README.md`). 패키지는 파일 주소를 받을 뿐 내려받지 않는다.
+- 예제는 빌드할 때 두 파일이 모두 있으면 앱에 넣고(빌드 후 스크립트가 복사한다), 하나라도 없으면 모델 없이 빌드해 단어 규칙으로 돈다. 찾는 곳은 빌드 환경 변수 `MODEL_PATH`의 `shared/models`, 없으면 이 저장소 옆의 `tokki-models/shared/models`다. 파일마다 `ACTING_BASE_FILE`, `ACTING_ADAPTER_FILE`로 바꿀 수 있다(`ACTING_BASE_FILE=/nonexistent xcodebuild …`는 모델 없는 앱을 만든다). 복사할 때 수정 시각을 보존하고, 같은 크기·시각의 파일이 이미 앱에 있으면 `… already bundled`라고 하고 다시 복사하지 않아서 기기에 2 GB를 매번 다시 보내지 않는다. 예전 v5 모델 파일이 앱에 남아 있으면 지운다.
+- 아이폰용으로 빌드할 때 순서: 모델 파일 두 개를 위 자리에 두기, `engine/scripts/build-llama-apple.sh`, `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 고른 뒤 실행.
+- `tools/record_judge.py`로 v5 모델의 답을 다시 기록하면 같은 60개가 되지 않을 수 있다. 메시지 중 21개는 이전 폰 실험의 `build/spike-model-ios/cases.json`에서 오는데 그 파일은 저장소에 없고, 없으면 다른 60개가 뽑힌다. `--format v6`는 v5 기록의 60개를 그대로 묻는다. 서버는 `LLAMA_SERVER` 환경 변수나 `PATH`에서만 찾는다.
+- `cd engine/apple/ActingModel && swift test`는 모델 파일이 있어야 돈다. v5 모델은 `ACTING_MODEL_FILE`, Gemma 베이스와 어댑터는 `ACTING_BASE_FILE`·`ACTING_ADAPTER_FILE`(없으면 `MODEL_PATH` 또는 옆의 tokki-models의 `shared/models`)로 경로를 줄 수 있다. 없으면 그 모델이 필요한 시험은 건너뛰고 그렇게 알린다.
 
 ## 규칙이 앱에 들어가는 방법
 - **로직은 Rust 코드**로 엔진에 컴파일된다: 얼굴 규칙(`face.rs`), 곡선(`curves.rs`), 계획 읽기(`performance.rs`), 몸·클립(`body.rs`), 글 읽기(`text.rs`, `feeling.rs`, `mood.rs`), 입 모양(`mouth.rs`), 연기자(`actor/`), 대화(`chat.rs`).
@@ -426,7 +446,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | | 만들고 실행 | 직접 입력 없이 확인하는 스위치(autodemo) |
 |---|---|---|
 | 웹 | `engine/scripts/build-web.sh`, `engine/scripts/serve-web.sh`가 `bundle`과 `chat_samples.json`을 링크로 내준다(커밋하지 않는다) | 주소에 `?autodemo=1`: 첫 샘플의 글을 첫 메시지는 0초에, 이어서 2초 간격으로 보내고 마지막 메시지 35초 뒤 `autodemo done`. 콘솔 접두사 `[avatar]` |
-| iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(없으면 `ActingModel` 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 `git lfs pull`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 서명 팀을 골라 실행. `project.yml`이 `chat_samples.json`을 앱 자원으로 넣는다 | 실행 인자 `-autodemo` (예: `xcrun simctl launch --console-pty booted dev.avatar.AvatarExample -autodemo`). Xcode 콘솔에 `plan … ms`, `frame ms … (two avatars)` |
+| iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(없으면 `ActingModel` 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 tokki-models의 `shared/models`에 모델 파일 두 개(「만들기와 모델 파일」), `cd engine/apple/Example && xcodegen generate`, Xcode에서 서명 팀을 골라 실행. `project.yml`이 `chat_samples.json`을 앱 자원으로 넣는다 | 실행 인자 `-autodemo` (예: `xcrun simctl launch --console-pty booted dev.avatar.AvatarExample -autodemo`). Xcode 콘솔에 `plan … ms`, `frame ms … (two avatars)` |
 | Android | `engine/scripts/build-android.sh`가 묶음과 `chat_samples.json`을 앱 assets로 복사한다. `cd engine/android && ./gradlew assembleDebug` | 인텐트 `--ez autodemo true` (예: `adb shell am start -n dev.avatar.example/.MainActivity --ez autodemo true`). `adb logcat -s avatar` |
 
 - 메시지마다 `plan … ms`, 1초마다 프레임 시간, 30초 재계획 줄이 로그에 찍힌다.
@@ -516,7 +536,21 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 
 맥 CPU가 느린 것은(시뮬레이터도 그랬다) llama.cpp의 `build-xcframework.sh`가 그 조각을 arm64와 x86_64를 한 번에 빌드하기 때문이다. 그러면 llama.cpp의 CPU 코드가 어느 프로세서용인지 알아보지 못해 NEON 없는 일반 계산으로 만들어진다(cmake가 `Unknown CPU architecture. Falling back to generic implementations`라고 알린다). 같은 소스를 CPU 전용으로 빌드해 `llama-bench`로 재면(M3 Pro, 스레드 8, 프롬프트 512 / 생성 16토큰) 둘을 한 번에 빌드한 것은 초당 13.9 / 9.1토큰, arm64만 빌드한 것은 297 / 61토큰이다. 스레드 수는 원인이 아니다(M3 Pro의 맥 CPU에서 8개 7.81초, 6개 7.99초, 4개 10.98초). 그래서 `build-llama-apple.sh`는 시뮬레이터 조각을 arm64만으로 만든다. 기기 조각은 원래 arm64만이고, macOS 조각은 GPU로 계산하므로 그대로 두었다(GPU 없이 돌리는 맥의 시험만 느리다). 기기는 GPU를 쓰지만 폰에서 재 보지 않았다. 판정 시간이 시작 여유 1초를 넘으면 그만큼 말이 늦어진다.
 
-이전 실험(폰에서 따로 한 측정): iPhone 14 Pro의 GPU에서 다른 llama.cpp 버전(`36a7391`)으로 같은 모델을 돌렸을 때 메시지당 약 0.8초였고, 그 21개 메시지의 답 글이 맥과 같았다. 확률은 비교하지 않았고, 이 저장소의 코드는 폰의 GPU 답을 스튜디오와 비교한 적이 없다.
+이전 실험(폰에서 따로 한 측정): iPhone 14 Pro의 GPU에서 다른 llama.cpp 버전(`36a7391`)으로 같은 모델을 돌렸을 때 메시지당 약 0.8초였고, 그 21개 메시지의 답 글이 맥과 같았다. 확률은 비교하지 않았다.
+
+iOS 예제의 「측정」으로 잰 값(iPhone 14 Pro, GPU, 기록한 메시지 60개를 쉬지 않고):
+
+| 모델 | 조건 | 평균 / 중간값 / p90 / 최대 | 서버와 같은 답 / 판정 | 앱 메모리 최대 | 발열 |
+|---|---|---|---|---|---|
+| v5 (Qwen, 2026-10-15, 3회) | iOS 26.7.1, 충전기 뺌 | 0.84~1.00초 / 0.82~0.90 / 1.09~1.40 / 1.35~2.76 | 60/60 / — | 237~240 MB | nominal → fair (한 번 serious) |
+| 3차 (Gemma 베이스 + 연기 어댑터, 2026-10-20) | iOS 27.0.1, 식힌 뒤, 충전기 뺌 | 1.23초 / 1.18 / 1.87 / 2.31 | 60/60 / 60/60 (확신 차이 최대 0.001) | 256 MB | nominal → serious |
+| 같은 모델 | 발열 fair에서 시작, 충전 중 | 1.81초 / 1.70 / 2.99 / 3.48 | 60/60 / 60/60 | 256 MB | fair → serious |
+
+| 3차, 어댑터를 합친 파일 하나(`gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`, 측정용 임시 빌드) | iOS 27.0.1, 식힌 뒤, 충전기 뺌 | 1.16초 / 1.09 / 1.76 / 2.50 | 56/60 / 55/60 (기록이 베이스 + 어댑터의 답이라서. 확신 차이 최대 0.15) | 205 MB | nominal → fair |
+
+- 3차는 토큰 하나에 약 110 ms(v5 약 80 ms)로 1.4배 느리다. 끝 무렵 발열이 serious가 되면 2초 안팎으로 늘었다.
+- 어댑터를 따로 얹는 비용은 평균 약 0.07초(6%, 토큰당 110 ms 대 104 ms)다. 합친 파일을 쓰면 번역용 베이스를 따로 가져야 해서(약 4 GB) 앱은 베이스 + 어댑터를 쓴다. 3차가 v5보다 느린 것은 대부분 Gemma 모델 자체의 계산이다.
+- 앱 메모리 최대는 앱 프로세스의 값이고, 읽어 들인 모델 파일이 차지하는 메모리는 다 잡히지 않을 수 있다.
 
 ### 연기 재생까지 (연기 계획 만들기 이전에 잰 값)
 | 항목 | 값 |

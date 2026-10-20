@@ -31,6 +31,7 @@ struct JudgeJob {
     let mine: Bool
     let text: String
     let arrived: Double  // the chat's clock when it was sent
+    let context: [SaidBefore]  // the messages before it, as its request was made with them
     let request: JudgeRequest?  // nil: nothing to ask the model (the word rules act it)
 }
 
@@ -113,18 +114,23 @@ func labelsSummary(_ labelsJson: String?) -> String {
     return parts.joined(separator: ", ")
 }
 
-/// The model file's name in the app's resources (project.yml bundles it when it exists).
-let modelResourceName = "qwen-acting-v5-Q4_K_M"
+/// The model files' names in the app's resources (project.yml bundles them when both exist): the Gemma 4 base (its word
+/// list cut to the 66,429 words the chats use) and the acting adapter put on it (the third acting model). The base alone
+/// (the adapter at scale 0) is the one for the base's own work, such as translating.
+let modelResourceName = "gemma4-e2b-Q6_K-p4-v66k"
+let adapterResourceName = "acting-gemma-c3e2-f16"
+/// The answer format of that model: the v4 line with the model's own gesture.
+let judgeFormat = JudgeFormat.v6
 
-/// Loads the model; blocking, so call it off the main thread. The simulator has no GPU for the model: there it computes on
+/// Loads the model with its acting adapter; blocking, so call it off the main thread. The simulator has no GPU for the model: there it computes on
 /// the CPU, which takes about half a second a message and gives numbers that differ slightly from the studio's. The simulator only
 /// proves the flow; how strongly a sentence is acted is for a device to show.
-func loadActingModel(_ url: URL) throws -> (model: ActingModel, onGPU: Bool) {
+func loadActingModel(_ url: URL, adapter: URL) throws -> (model: ActingModel, onGPU: Bool) {
     #if targetEnvironment(simulator)
     print("model on cpu (simulator): not the studio's numbers")
-    return (try ActingModel(path: url, gpu: false), false)
+    return (try ActingModel(path: url, adapters: [adapter], gpu: false), false)
     #else
-    return (try ActingModel(path: url, gpu: true), true)
+    return (try ActingModel(path: url, adapters: [adapter], gpu: true), true)
     #endif
 }
 
@@ -152,8 +158,11 @@ func errorKind(_ error: Error) -> String {
 ///   message is not acted.
 /// - Another generation failure: the word rules ("rule (model failed)", `modelFailed`), as the studio without a model. While
 ///   the app leaves the foreground a failure is a cancellation (Metal work is refused there): `CancellationError`.
+/// - After the talk (`context`), a sentence the model was unsure of is asked again alone (`judgeAloneRequest`), as the
+///   studio does: the talk can carry a message off. That second answer only changes the sentences it is sure of; when it
+///   fails or is cut short, the first answer stands as it is.
 /// - `judgeRead` throws only for the app's own faults: the answer could not be examined, so the caller must not act the message.
-func judge(model: ActingModel?, bundle: AvatarBundle, text: String, request: JudgeRequest?) async throws -> Judgement {
+func judge(model: ActingModel?, bundle: AvatarBundle, text: String, context: [SaidBefore], request: JudgeRequest?) async throws -> Judgement {
     guard let model, let request else { return Judgement() }
     if let injected = TestHook.next() { throw injected }
     let generated: Generated
@@ -173,12 +182,31 @@ func judge(model: ActingModel?, bundle: AvatarBundle, text: String, request: Jud
     try Task.checkCancellation()
     if !generated.finished { throw JudgeFailure.unfinished }
     let tokens = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
-    let judged = try judgeRead(bundle: bundle, text: text, answer: generated.text, tokens: tokens)
+    var alone: JudgeAnswer?
+    if let asked = try judgeAloneRequest(bundle: bundle, format: judgeFormat, text: text, context: context,
+                                         answer: generated.text, tokens: tokens) {
+        do {
+            let again = try await model.generate(system: asked.system, user: asked.user, grammar: asked.grammar,
+                                                 maxTokens: Int(asked.runTokens))
+            if again.finished {
+                alone = JudgeAnswer(answer: again.text, tokens: again.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) })
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            // (the reading alone failed: the answer after the talk stands, as in the studio)
+        }
+        try Task.checkCancellation()
+    }
+    let judged = try judgeRead(bundle: bundle, format: judgeFormat, text: text, answer: generated.text, tokens: tokens, alone: alone)
+    let used = tokens.count + (alone?.tokens?.count ?? 0)
     if judged.blocked {
-        return Judgement(blocked: true, tokens: tokens.count, outcome: "blocked \(judged.category)",
+        return Judgement(blocked: true, tokens: used, outcome: "blocked \(judged.category)",
                          labels: "blocked \(judged.category)")
     }
-    return Judgement(labelsJson: judged.labelsJson, tokens: tokens.count, outcome: judged.labelsJson == nil ? "rule" : "model",
+    return Judgement(labelsJson: judged.labelsJson, tokens: used,
+                     outcome: judged.labelsJson == nil ? "rule" : alone == nil ? "model" : "model, asked alone",
                      labels: labelsSummary(judged.labelsJson))
 }
 

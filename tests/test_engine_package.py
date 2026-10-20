@@ -32,8 +32,9 @@ def built(tmp_path, monkeypatch):
     monkeypatch.setattr(engine_package, "ENGINE", engine)
     monkeypatch.setattr(engine_package, "BUNDLE", bundle)
     monkeypatch.setattr(engine_package, "OUT", out)
-    monkeypatch.setattr(engine_package, "MODEL", tmp_path / "models" / "acting.gguf")
-    write(engine_package.MODEL, "GGUF the model's weights")
+    monkeypatch.setattr(engine_package, "MODELS", (tmp_path / "models" / "base.gguf", tmp_path / "models" / "adapter.gguf"))
+    write(engine_package.MODELS[0], "GGUF the base's weights")
+    write(engine_package.MODELS[1], "GGUF the adapter's weights")
     monkeypatch.setattr(engine_package, "GUIDE", tmp_path / "docs" / "engine-app-guide.md")
     write(engine_package.GUIDE, "# how an app uses the engine")
     state = {"ran": [], "fails": set(), "out": out, "lib": "so"}
@@ -140,15 +141,17 @@ def test_a_failed_build_leaves_the_guide_of_the_package_before(built):
 
 
 def test_the_acting_model_comes_with_its_runner_and_its_file(built):
-    """The model on an iPhone takes both: the Swift package that runs it and the model's own file."""
+    """The model on an iPhone takes both: the Swift package that runs it and the model's own files, the base and the
+    acting adapter put on it."""
     result = engine_package.run(["ios"], model=True)
     assert built["ran"] == ["engine_bundle.py", "build-ios.sh", "build-llama-apple.sh"]
     runner = built["out"] / "ios" / "ActingModel"
     assert (runner / "llama.xcframework" / "Info.plist").exists() and not (runner / ".build").exists()
-    assert (built["out"] / "ios" / "models" / "acting.gguf").read_text() == "GGUF the model's weights"
+    assert (built["out"] / "ios" / "models" / "base.gguf").read_text() == "GGUF the base's weights"
+    assert (built["out"] / "ios" / "models" / "adapter.gguf").read_text() == "GGUF the adapter's weights"
     made = result["platforms"]["ios"]
     assert made["model"] is True and made["modelFile"] is True
-    assert [f["path"] for f in made["files"]] == ["AvatarEngine", "ActingModel", "models/acting.gguf", "bundle"]
+    assert [f["path"] for f in made["files"]] == ["AvatarEngine", "ActingModel", "models/adapter.gguf", "models/base.gguf", "bundle"]
 
 
 def test_the_models_file_is_left_out_when_the_app_brings_its_own(built):
@@ -159,12 +162,13 @@ def test_the_models_file_is_left_out_when_the_app_brings_its_own(built):
     assert made["model"] is True and made["modelFile"] is False
 
 
+@pytest.mark.parametrize("which", [0, 1])
 @pytest.mark.parametrize("content", [None, "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1300000000\n"])
-def test_a_models_file_that_is_missing_or_a_git_lfs_pointer_stops_the_package_before_any_build(built, content):
-    engine_package.MODEL.unlink()
+def test_a_models_file_that_is_missing_or_no_gguf_stops_the_package_before_any_build(built, which, content):
+    engine_package.MODELS[which].unlink()
     if content:
-        write(engine_package.MODEL, content)
-    with pytest.raises(RuntimeError, match="git lfs pull"):
+        write(engine_package.MODELS[which], content)
+    with pytest.raises(RuntimeError, match=engine_package.MODELS[which].name):
         engine_package.run(["ios"], model=True)
     assert built["ran"] == [] and not (built["out"] / "ios").exists()
     engine_package.run(["ios"], model=True, model_file=False)  # (without the file: nothing to miss)
@@ -216,7 +220,7 @@ def test_the_command_line_prints_progress_and_the_result_as_json_lines(built, ca
 
 def test_the_command_lines_model_brings_its_file_unless_told_not_to(built, capsys):
     assert engine_package.main(["--platforms", "ios", "--model"]) == 0
-    assert (built["out"] / "ios" / "models" / "acting.gguf").exists()
+    assert (built["out"] / "ios" / "models" / "base.gguf").exists()
     assert engine_package.main(["--platforms", "ios", "--model", "--no-model-file"]) == 0
     assert (built["out"] / "ios" / "ActingModel").exists() and not (built["out"] / "ios" / "models").exists()
     capsys.readouterr()

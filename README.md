@@ -48,5 +48,5 @@ tokki-models 의 `shared/models/`에 있다(없으면 그 저장소에서 `ADAPT
 ```
 
 매번 켜려면 `.env.local`에 `ACTING_MODEL=gemma4-e2b-acting-c3-Q6_K-p4-v66k`를 적는다. 예전 모델 v5(`models/qwen-acting-v5-Q4_K_M.gguf`,
-1.3 GB, Git LFS: `git lfs install && git lfs pull`)는 `--model=qwen-acting-v5-Q4_K_M`으로 켠다. 엔진·아이폰은 아직 v5다.
+1.3 GB, Git LFS: `git lfs install && git lfs pull`)는 `--model=qwen-acting-v5-Q4_K_M`으로 켠다. 엔진·아이폰도 3차 모델로 판정한다(베이스와 연기 어댑터를 따로 넣는다: `engine/README.md`).
 모델 변수 전체는 `docs/face-acting.md`의 "모델 켜기"에 있다.

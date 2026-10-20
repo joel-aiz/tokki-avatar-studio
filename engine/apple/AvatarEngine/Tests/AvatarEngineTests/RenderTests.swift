@@ -250,7 +250,7 @@ final class RenderTests: XCTestCase {
         let other = try AvatarEngine(bundle: bundle, selection: combos["other"]!)
 
         let text = normal["text"] as! String
-        let request = try XCTUnwrap(judgeRequest(bundle: bundle, text: text, context: [SaidBefore(mine: false, text: "안녕, 뭐해?")]))
+        let request = try XCTUnwrap(judgeRequest(bundle: bundle, format: .v4, text: text, context: [SaidBefore(mine: false, text: "안녕, 뭐해?")]))
         XCTAssertFalse(request.system.isEmpty)
         XCTAssertFalse(request.grammar.isEmpty)
         XCTAssertTrue(request.user.contains("안녕, 뭐해?"))
@@ -259,7 +259,7 @@ final class RenderTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(request.runTokens, 12 * request.count + 16)
         XCTAssertGreaterThanOrEqual(request.count, 1)
 
-        let judged = try judgeRead(bundle: bundle, text: text, answer: normal["answer"] as! String, tokens: tokens(normal))
+        let judged = try judgeRead(bundle: bundle, format: .v4, text: text, answer: normal["answer"] as! String, tokens: tokens(normal), alone: nil)
         XCTAssertFalse(judged.blocked)
         XCTAssertEqual(judged.category, "none")
         let labels = try XCTUnwrap(judged.labelsJson)
@@ -275,30 +275,30 @@ final class RenderTests: XCTestCase {
         XCTAssertTrue(isNotOnlyBackground(frameOf(me)) && isNotOnlyBackground(frameOf(other)))
 
         // held back: blocked, nothing to say with; unreadable: left to the word rules
-        let blocked = try judgeRead(bundle: bundle, text: held["text"] as! String, answer: held["answer"] as! String, tokens: tokens(held))
+        let blocked = try judgeRead(bundle: bundle, format: .v4, text: held["text"] as! String, answer: held["answer"] as! String, tokens: tokens(held), alone: nil)
         XCTAssertTrue(blocked.blocked)
         XCTAssertNotEqual(blocked.category, "none")
         XCTAssertGreaterThan(blocked.severity, 0)
         XCTAssertNil(blocked.labelsJson)
-        let rule = try judgeRead(bundle: bundle, text: unreadable["text"] as! String, answer: unreadable["answer"] as! String, tokens: nil)
+        let rule = try judgeRead(bundle: bundle, format: .v4, text: unreadable["text"] as! String, answer: unreadable["answer"] as! String, tokens: nil, alone: nil)
         XCTAssertFalse(rule.blocked)
         XCTAssertNil(rule.labelsJson)
 
         // a probability of +inf is no sureness `say` would take: the word rules act the message
         var odd = try XCTUnwrap(tokens(normal))
         odd[0] = JudgeToken(piece: odd[0].piece, logprob: Double.infinity)
-        XCTAssertNil(try judgeRead(bundle: bundle, text: text, answer: normal["answer"] as! String, tokens: odd).labelsJson)
+        XCTAssertNil(try judgeRead(bundle: bundle, format: .v4, text: text, answer: normal["answer"] as! String, tokens: odd, alone: nil).labelsJson)
 
         // out of bounds is refused, and the error does not repeat what was given
         let secret = "비밀스러운말"
         do {
-            _ = try judgeRead(bundle: bundle, text: secret, answer: String(repeating: secret, count: 1000), tokens: nil)
+            _ = try judgeRead(bundle: bundle, format: .v4, text: secret, answer: String(repeating: secret, count: 1000), tokens: nil, alone: nil)
             XCTFail("an answer too long was read")
         } catch MobileError.Refused(let message) {
             XCTAssertFalse(message.contains(secret))
         }
         do {
-            _ = try judgeRequest(bundle: bundle, text: String(repeating: "가", count: 2001), context: [])
+            _ = try judgeRequest(bundle: bundle, format: .v4, text: String(repeating: "가", count: 2001), context: [])
             XCTFail("a text too long was asked")
         } catch MobileError.Refused {
         }

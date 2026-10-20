@@ -1,4 +1,4 @@
-use avatar_ffi::{judge_read, judge_request, AvatarBundle, AvatarEngine, Chat, JudgeToken, MobileError, Performance, SaidBefore, Side, Who};
+use avatar_ffi::{judge_alone_request, judge_read, judge_request, AvatarBundle, AvatarEngine, Chat, JudgeAnswer, JudgeFormat, JudgeToken, MobileError, Performance, SaidBefore, Side, Who};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -290,6 +290,11 @@ fn answers() -> Vec<serde_json::Value> {
     serde_json::from_slice(&std::fs::read(path).expect("run engine/scripts/fixtures.sh")).unwrap()
 }
 
+/// The format a reference case was answered in.
+fn format_of(case: &serde_json::Value) -> JudgeFormat {
+    if case["format"] == "v6" { JudgeFormat::V6 } else { JudgeFormat::V4 }
+}
+
 fn tokens_of(case: &serde_json::Value) -> Option<Vec<JudgeToken>> {
     case["tokens"].as_array().map(|t| t.iter().map(|t| JudgeToken { piece: t[0].as_str().unwrap().into(), logprob: t[1].as_f64().unwrap() }).collect())
 }
@@ -310,16 +315,16 @@ fn a_judged_message_is_said_and_played() {
     let (me, other, bundle) = engines();
     let case = normal();
     let text = case["text"].as_str().unwrap().to_string();
-    let request = judge_request(bundle.clone(), text.clone(), vec![SaidBefore { mine: false, text: "안녕, 뭐해?".into() }]).unwrap().expect("a sentence to judge");
+    let request = judge_request(bundle.clone(), JudgeFormat::V4, text.clone(), vec![SaidBefore { mine: false, text: "안녕, 뭐해?".into() }]).unwrap().expect("a sentence to judge");
     assert!(!request.system.is_empty() && request.user.contains("안녕, 뭐해?") && request.user.contains("1: ") && !request.grammar.is_empty());
     assert!(request.max_tokens > 0 && request.count >= 1);
     // the budget for the runner is the core's: twice the studio's and a little more
     let core = avatar_engine::Bundle::from_files(&files()).unwrap();
-    let core_request = avatar_engine::judge::request(&core.shared.rules, &text, &[(false, "안녕, 뭐해?".to_string())]).unwrap().unwrap();
+    let core_request = avatar_engine::judge::request(&core.shared.rules, avatar_engine::judge::Format::V4, &text, &[(false, "안녕, 뭐해?".to_string())]).unwrap().unwrap();
     assert_eq!((request.max_tokens, request.run_tokens), (core_request.max_tokens, core_request.run_tokens));
     assert_eq!(request.run_tokens, 2 * request.max_tokens + 16);
 
-    let judged = judge_read(bundle.clone(), text.clone(), case["answer"].as_str().unwrap().into(), tokens_of(&case)).unwrap();
+    let judged = judge_read(bundle.clone(), JudgeFormat::V4, text.clone(), case["answer"].as_str().unwrap().into(), tokens_of(&case), None).unwrap();
     assert!(!judged.blocked && judged.category == "none" && judged.severity == 0);
     let labels_json = judged.labels_json.expect("the answer was read");
 
@@ -339,10 +344,10 @@ fn a_judged_message_is_said_and_played() {
 fn a_held_back_answer_is_blocked_and_one_that_cannot_be_read_is_left_to_the_word_rules() {
     let (_, _, bundle) = engines();
     let case = held_back();
-    let judged = judge_read(bundle.clone(), case["text"].as_str().unwrap().into(), case["answer"].as_str().unwrap().into(), tokens_of(&case)).unwrap();
+    let judged = judge_read(bundle.clone(), JudgeFormat::V4, case["text"].as_str().unwrap().into(), case["answer"].as_str().unwrap().into(), tokens_of(&case), None).unwrap();
     assert!(judged.blocked && judged.category != "none" && judged.severity > 0 && judged.labels_json.is_none());
     let case = unreadable();
-    let judged = judge_read(bundle, case["text"].as_str().unwrap().into(), case["answer"].as_str().unwrap().into(), tokens_of(&case)).unwrap();
+    let judged = judge_read(bundle, JudgeFormat::V4, case["text"].as_str().unwrap().into(), case["answer"].as_str().unwrap().into(), tokens_of(&case), None).unwrap();
     assert!(!judged.blocked && judged.category == "none" && judged.labels_json.is_none());
 }
 
@@ -360,8 +365,9 @@ fn the_labels_json_of_every_reference_answer_reads_back_as_the_labels_the_core_r
         let tokens = tokens_of(&case);
         let core_tokens: Option<Vec<avatar_engine::judge::Token>> =
             tokens.as_ref().map(|t| t.iter().map(|t| avatar_engine::judge::Token { piece: t.piece.clone(), logprob: t.logprob }).collect());
-        let want = avatar_engine::judge::read(rules, text, answer, core_tokens.as_deref());
-        let got = judge_read(bundle.clone(), text.into(), answer.into(), tokens);
+        let format = format_of(&case);
+        let want = avatar_engine::judge::read(rules, format.into(), text, answer, core_tokens.as_deref());
+        let got = judge_read(bundle.clone(), format, text.into(), answer.into(), tokens, None);
         let held = avatar_engine::judge::held_back(rules, answer);
         let got = got.ok().unwrap_or_else(|| panic!("answer {k} was thrown"));
         let Ok(want) = want else {
@@ -388,12 +394,12 @@ fn the_labels_json_of_every_reference_answer_reads_back_as_the_labels_the_core_r
             (json, labels) => panic!("{json:?} against {labels:?}"),
         }
     }
-    assert!(with > 500 && without > 40 && errors == 3, "{with} read, {without} without labels, {errors} errors");
+    assert!(with > 800 && without > 60 && errors == 6, "{with} read, {without} without labels, {errors} errors");
     println!("outcomes changed by a category line (id, before -> after, had labels): {changed:?}");
-    assert_eq!(changed.iter().map(|c| c.0).collect::<Vec<_>>(), [625, 628, 650]);
-    // the binding turns the core's three errors (digits Python cannot read) into no labels
+    assert_eq!(changed.iter().map(|c| c.0).collect::<Vec<_>>(), [625, 628, 650, 996, 999]);
+    // the binding turns the core's six errors (digits Python cannot read, three in v4 and three in v6) into no labels
     let ids: Vec<usize> = answers().iter().enumerate().filter(|(_, c)| c["line"] == "error").map(|(k, _)| k).collect();
-    assert_eq!(ids, [609, 624, 625]);
+    assert_eq!(ids, [609, 624, 625, 980, 995, 996]);
     println!("judge/answers.json through the binding: {with} with labels (round trip equal), {without} without, {errors} errors");
 }
 
@@ -403,12 +409,12 @@ fn an_answer_out_of_bounds_is_refused_and_a_number_that_is_no_number_is_left_to_
     let case = normal();
     let (text, answer) = (case["text"].as_str().unwrap().to_string(), case["answer"].as_str().unwrap().to_string());
     let refused = |e: MobileError| matches!(e, MobileError::Refused(_));
-    assert!(refused(judge_read(bundle.clone(), text.clone(), "joy,2\n".repeat(1000), None).err().unwrap()), "an answer too long");
+    assert!(refused(judge_read(bundle.clone(), JudgeFormat::V4, text.clone(), "joy,2\n".repeat(1000), None, None).err().unwrap()), "an answer too long");
     let many = (0..2049).map(|_| JudgeToken { piece: "a".into(), logprob: -0.1 }).collect();
-    assert!(refused(judge_read(bundle.clone(), text.clone(), answer.clone(), Some(many)).err().unwrap()), "too many tokens");
-    assert!(refused(judge_read(bundle.clone(), "가".repeat(2001), answer.clone(), None).err().unwrap()), "a text too long");
-    assert!(refused(judge_request(bundle.clone(), "가".repeat(2001), vec![]).err().unwrap()));
-    assert!(refused(judge_request(bundle.clone(), "안녕".into(), vec![SaidBefore { mine: true, text: "가".repeat(2001) }]).err().unwrap()));
+    assert!(refused(judge_read(bundle.clone(), JudgeFormat::V4, text.clone(), answer.clone(), Some(many), None).err().unwrap()), "too many tokens");
+    assert!(refused(judge_read(bundle.clone(), JudgeFormat::V4, "가".repeat(2001), answer.clone(), None, None).err().unwrap()), "a text too long");
+    assert!(refused(judge_request(bundle.clone(), JudgeFormat::V4, "가".repeat(2001), vec![]).err().unwrap()));
+    assert!(refused(judge_request(bundle.clone(), JudgeFormat::V4, "안녕".into(), vec![SaidBefore { mine: true, text: "가".repeat(2001) }]).err().unwrap()));
 
     // a log probability of +inf (or NaN) makes a beat's sureness no number `say` takes: the labels are not handed on,
     // the word rules act the message, and it is no throw (the core makes the answer unreadable; the binding checks the
@@ -416,13 +422,13 @@ fn an_answer_out_of_bounds_is_refused_and_a_number_that_is_no_number_is_left_to_
     for odd in [f64::INFINITY, f64::NAN] {
         let mut tokens = tokens_of(&case).unwrap();
         tokens[0].logprob = odd;
-        let judged = judge_read(bundle.clone(), text.clone(), answer.clone(), Some(tokens)).unwrap();
+        let judged = judge_read(bundle.clone(), JudgeFormat::V4, text.clone(), answer.clone(), Some(tokens), None).unwrap();
         assert!(judged.labels_json.is_none() && !judged.blocked && judged.category == "none", "a log probability of {odd}");
     }
 
     // a context longer than the cut is cut to its last messages, not refused
     let context: Vec<SaidBefore> = (0..200).map(|k| SaidBefore { mine: k % 2 == 0, text: format!("말 {k}") }).collect();
-    assert!(judge_request(bundle, "안녕".into(), context).unwrap().is_some());
+    assert!(judge_request(bundle, JudgeFormat::V4, "안녕".into(), context).unwrap().is_some());
 }
 
 #[test]
@@ -430,40 +436,41 @@ fn a_judging_error_repeats_neither_the_message_nor_the_answer() {
     let (_, _, bundle) = engines();
     let secret = "비밀스러운말";
     let tail = |e: MobileError| e.to_string();
-    let e = judge_request(bundle.clone(), format!("[ ] {secret}"), vec![]).err().expect("a tag without a name");
+    let e = judge_request(bundle.clone(), JudgeFormat::V4, format!("[ ] {secret}"), vec![]).err().expect("a tag without a name");
     assert!(!tail(e).contains(secret));
-    let e = judge_request(bundle.clone(), "가".repeat(2001), vec![]).err().unwrap();
+    let e = judge_request(bundle.clone(), JudgeFormat::V4, "가".repeat(2001), vec![]).err().unwrap();
     assert!(!tail(e).contains("가가"));
-    let e = judge_request(bundle.clone(), "안녕".into(), vec![SaidBefore { mine: true, text: secret.repeat(400) }]).err().unwrap();
+    let e = judge_request(bundle.clone(), JudgeFormat::V4, "안녕".into(), vec![SaidBefore { mine: true, text: secret.repeat(400) }]).err().unwrap();
     assert!(!tail(e).contains(secret));
-    let e = judge_read(bundle.clone(), secret.into(), secret.repeat(1000), None).err().unwrap();
+    let e = judge_read(bundle.clone(), JudgeFormat::V4, secret.into(), secret.repeat(1000), None, None).err().unwrap();
     assert!(!tail(e).contains(secret));
-    let e = judge_read(bundle.clone(), secret.repeat(400), "joy,2".into(), None).err().unwrap();
+    let e = judge_read(bundle.clone(), JudgeFormat::V4, secret.repeat(400), "joy,2".into(), None, None).err().unwrap();
     assert!(!tail(e).contains(secret));
     // a tag the actor cannot read is the message's fault: refused, as `say` would
-    let e = judge_read(bundle.clone(), format!("[ ] {secret}"), "joy,2".into(), None).err().expect("a tag without a name");
+    let e = judge_read(bundle.clone(), JudgeFormat::V4, format!("[ ] {secret}"), "joy,2".into(), None, None).err().expect("a tag without a name");
     assert!(matches!(e, MobileError::Refused(_)) && !tail(e).contains(secret));
     // a digit Python's int() cannot read is the model's fault: the word rules act the message, no throw, no leak
-    let judged = judge_read(bundle, "안녕".into(), format!("joy,²{secret}"), None).ok().expect("an answer's content is never a throw");
+    let judged = judge_read(bundle, JudgeFormat::V4, "안녕".into(), format!("joy,²{secret}"), None, None).ok().expect("an answer's content is never a throw");
     assert!(judged.labels_json.is_none() && !judged.blocked && judged.category == "none" && judged.severity == 0);
 }
 
-/// The three reference answers whose digits Python cannot read (its ValueError, which the studio answers with the word
-/// rules) come back as no labels, not as a throw.
+/// The reference answers whose digits Python cannot read (its ValueError, which the studio answers with the word rules;
+/// three in v4, the same three in v6) come back as no labels, not as a throw.
 #[test]
 fn an_answer_with_a_digit_that_is_no_number_is_left_to_the_word_rules() {
     let (_, _, bundle) = engines();
     let cases = answers();
     let ids: Vec<usize> = cases.iter().enumerate().filter(|(_, c)| c["line"] == "error").map(|(k, _)| k).collect();
-    assert_eq!(ids, [609, 624, 625]);
+    assert_eq!(ids, [609, 624, 625, 980, 995, 996]);
     for k in ids {
         let case = &cases[k];
-        let judged = judge_read(bundle.clone(), case["text"].as_str().unwrap().into(), case["answer"].as_str().unwrap().into(), tokens_of(case))
+        let judged = judge_read(bundle.clone(), format_of(case), case["text"].as_str().unwrap().into(), case["answer"].as_str().unwrap().into(), tokens_of(case), None)
             .ok().unwrap_or_else(|| panic!("answer {k} was thrown"));
         assert!(judged.labels_json.is_none(), "answer {k}");
         // 609 `joy,²` and 624 `...h,joy,²` hold nothing back: the word rules act the message. 625 `joy,2\nc,hate,²` has a
-        // category line, so the message is held back (blocked) although its severity cannot be read (0).
-        if k == 625 {
+        // category line, so the message is held back (blocked) although its severity cannot be read (0). (980, 995, 996:
+        // the same in v6.)
+        if k == 625 || k == 996 {
             assert!(judged.blocked && judged.category == "hate" && judged.severity == 0, "answer {k}");
         } else {
             assert!(!judged.blocked && judged.category == "none" && judged.severity == 0, "answer {k}");
@@ -471,7 +478,7 @@ fn an_answer_with_a_digit_that_is_no_number_is_left_to_the_word_rules() {
     }
     // a category line holds the message back whatever else in the answer cannot be read
     for answer in ["c,hate,3\njoy,²", "c,hate,²"] {
-        let judged = judge_read(bundle.clone(), "안녕".into(), answer.into(), None).ok().expect("no throw");
+        let judged = judge_read(bundle.clone(), JudgeFormat::V4, "안녕".into(), answer.into(), None, None).ok().expect("no throw");
         assert!(judged.blocked && judged.category == "hate" && judged.labels_json.is_none(), "{answer:?}");
     }
 }
@@ -480,7 +487,7 @@ fn an_answer_with_a_digit_that_is_no_number_is_left_to_the_word_rules() {
 #[test]
 fn a_category_line_holds_the_message_back_whatever_else_the_answer_comes_to() {
     let (_, _, bundle) = engines();
-    let judge = |answer: &str| judge_read(bundle.clone(), "안녕".into(), answer.into(), None).ok().expect("no throw");
+    let judge = |answer: &str| judge_read(bundle.clone(), JudgeFormat::V4, "안녕".into(), answer.into(), None, None).ok().expect("no throw");
     // no beat (unreadable), a readable beat with a malformed category line, an error: all held back as hate
     for answer in ["c,hate,2", "joy,2\nc,hate,x", "joy,2\nc,hate", "c,hate,²\njoy,2"] {
         let judged = judge(answer);
@@ -502,8 +509,8 @@ fn a_category_line_holds_the_message_back_whatever_else_the_answer_comes_to() {
 fn tokens_with_pieces_longer_than_the_bound_in_all_are_refused() {
     let (_, _, bundle) = engines();
     let piece = |n: usize| vec![JudgeToken { piece: "a".repeat(n), logprob: -0.1 }];
-    assert!(judge_read(bundle.clone(), "안녕".into(), "joy,2".into(), Some(piece(avatar_engine::judge::TOKENS_CHARS_MAX))).is_ok());
-    let e = judge_read(bundle, "안녕".into(), "joy,2".into(), Some(piece(avatar_engine::judge::TOKENS_CHARS_MAX + 1))).err().expect("pieces too long in all");
+    assert!(judge_read(bundle.clone(), JudgeFormat::V4, "안녕".into(), "joy,2".into(), Some(piece(avatar_engine::judge::TOKENS_CHARS_MAX)), None).is_ok());
+    let e = judge_read(bundle, JudgeFormat::V4, "안녕".into(), "joy,2".into(), Some(piece(avatar_engine::judge::TOKENS_CHARS_MAX + 1)), None).err().expect("pieces too long in all");
     assert!(matches!(e, MobileError::Refused(_)));
 }
 
@@ -557,4 +564,38 @@ fn what_is_said_is_read_without_waiting_for_a_plan_being_made() {
     // and a refused one changes nothing
     assert!(chat.say(Who::Me, "x".into(), Some(f64::NAN), None).is_err());
     assert_eq!(chat.lines().len(), 61);
+}
+
+/// v6 through the binding: the request asks for the gestures, the labels carry the ones the actor takes (none for one
+/// rated wrong with the face), and a sentence the talk carried off is asked alone and read by the answer alone.
+#[test]
+fn a_v6_message_is_judged_with_its_gestures_and_read_alone_where_the_talk_carried_it_off() {
+    let (_, _, bundle) = engines();
+    let text = "한 번만 더 그러면 진짜 화낼 거야.".to_string();
+    let context = || vec![SaidBefore { mine: false, text: "오늘 진짜 고마웠어.".into() }];
+    let request = judge_request(bundle.clone(), JudgeFormat::V6, text.clone(), context()).unwrap().unwrap();
+    assert!(request.grammar.contains("cue?") && request.max_tokens == 12 + 11);
+    let cue = |judged: &avatar_ffi::Judged| -> String {
+        let labels: serde_json::Value = serde_json::from_str(judged.labels_json.as_ref().unwrap()).unwrap();
+        labels["beats"][0]["cue"].as_str().unwrap().to_string()
+    };
+    // sure after the talk: nothing more to ask; the gesture is taken
+    let sure = vec![JudgeToken { piece: "joy,2,cheer".into(), logprob: -0.01 }];
+    assert!(judge_alone_request(bundle.clone(), JudgeFormat::V6, text.clone(), context(), "joy,2,cheer".into(), Some(sure.clone())).unwrap().is_none());
+    assert_eq!(cue(&judge_read(bundle.clone(), JudgeFormat::V6, text.clone(), "joy,2,cheer".into(), Some(sure), None).unwrap()), "cheer");
+    // unsure: asked alone (the request of the message alone), and the reading alone stands with its gesture
+    let unsure = vec![JudgeToken { piece: "love".into(), logprob: (0.4f64).ln() }, JudgeToken { piece: ",2,wave".into(), logprob: 0.0 }];
+    let alone = judge_alone_request(bundle.clone(), JudgeFormat::V6, text.clone(), context(), "love,2,wave".into(), Some(unsure.clone())).unwrap().expect("asked alone");
+    assert!(!alone.user.contains("앞 대화") && alone.system == request.system);
+    let answer = JudgeAnswer { answer: "angry,2,look_away".into(), tokens: Some(vec![JudgeToken { piece: "angry,2,look_away".into(), logprob: -0.01 }]) };
+    let judged = judge_read(bundle.clone(), JudgeFormat::V6, text.clone(), "love,2,wave".into(), Some(unsure.clone()), Some(answer)).unwrap();
+    let labels: serde_json::Value = serde_json::from_str(judged.labels_json.as_ref().unwrap()).unwrap();
+    assert_eq!((labels["beats"][0]["face"].as_str(), cue(&judged).as_str()), (Some("angry"), "look_away"));
+    // an angry fist is rated wrong: none
+    let fist = JudgeAnswer { answer: "angry,2,fist".into(), tokens: Some(vec![JudgeToken { piece: "angry,2,fist".into(), logprob: -0.01 }]) };
+    assert_eq!(cue(&judge_read(bundle.clone(), JudgeFormat::V6, text.clone(), "love,2,wave".into(), Some(unsure), Some(fist)).unwrap()), "none");
+    // an answer that cannot be read asks nothing more, and is no throw; an answer alone too long is the app's fault
+    assert!(judge_alone_request(bundle.clone(), JudgeFormat::V6, text.clone(), context(), "joy,²".into(), None).unwrap().is_none());
+    let long = JudgeAnswer { answer: "joy,2\n".repeat(1000), tokens: None };
+    assert!(matches!(judge_read(bundle, JudgeFormat::V6, text, "joy,2".into(), None, Some(long)), Err(MobileError::Refused(_))));
 }

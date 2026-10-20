@@ -1,4 +1,4 @@
-//! Judging a message with the acting model (pipeline/chat_classify.py, format v4): what the model is asked about a
+//! Judging a message with the acting model (pipeline/chat_classify.py, formats v4 and v6): what the model is asked about a
 //! message (`request`: a system text, the message's sentences with the messages before it, a grammar and a token
 //! budget) and how its answer is read into the line's labels (`read`), value for value as the studio reads them. Running
 //! the model is outside the core: an app sends the request to the model it has and gives the answer (and the
@@ -25,16 +25,26 @@ fn input(message: impl Into<String>) -> EngineError {
     EngineError::Input(message.into())
 }
 
+/// The answer format the model was trained to (chat_classify.py: ACTING_FORMAT): the model decides it, not the rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// a face and an act a sentence: "<face>[,<act>],<level>[,hold]" (the v5 model)
+    V4,
+    /// the v4 line with the model's own gesture after the level: "<face>[,<act>],<level>[,<cue>][,hold]" (the Gemma
+    /// models), taken by the actor as `kept_cue` says
+    V6,
+}
+
 /// What to ask the model of a message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct JudgeRequest {
-    /// the model's instructions (PROMPT_V4)
+    /// the model's instructions (PROMPT_V4, PROMPT_V6)
     pub system: String,
     /// the messages before and this one's sentences, numbered
     pub user: String,
     /// the GBNF grammar the answer is made to follow
     pub grammar: String,
-    /// the most tokens the answer may have, as the studio sends it (Python's `12 + 8 * count`); it can cut an answer
+    /// the most tokens the answer may have, as the studio sends it (Python's `12 + 8 * count`, v6 `12 + 11 * count`); it can cut an answer
     /// before its last line (the category line), so a model runner is given `run_tokens` instead
     pub max_tokens: u32,
     /// the budget a model runner is given: `2 * max_tokens + 16`. The grammar ends an answer by itself, so the larger
@@ -94,33 +104,43 @@ fn v2_content(rules: &Rules, sentences: &[String], context: &[(bool, String)]) -
     format!("앞 대화:\n{}\n이번 메시지:\n{}", before.join("\n"), numbered(sentences))
 }
 
-/// chat_classify.py: v4_grammar (299). The GBNF grammar of a v4 answer for `count` sentences: exactly that many lines,
-/// the labels from the lists.
-fn v4_grammar(rules: &Rules, count: usize) -> String {
+/// The gestures a v6 line can name, in the grammar's order (chat_classify.py: CUES[1:], the keys of CUE_TAGS).
+fn cue_words(rules: &Rules) -> Vec<String> {
+    rules.cue_tags.iter().map(|(cue, _)| cue.clone()).collect()
+}
+
+/// chat_classify.py: answer_grammar (293). The GBNF grammar of a v4 answer for `count` sentences, or with cues a v6
+/// one (a gesture may follow the level): exactly that many lines, the labels from the lists.
+fn answer_grammar(rules: &Rules, count: usize, cues: bool) -> String {
     let alt = |words: &[String]| words.iter().map(|w| format!("\"{w}\"")).collect::<Vec<_>>().join(" | ");
     let hold = &rules.hold;
-    [
+    let mut lines = vec![
         format!("root ::= {} tail", vec!["beat"; count].join(" \"\\n\" ")),
-        format!("beat ::= face act? \",\" [1-3] (\",{hold}\")?"),
+        format!("beat ::= face act? \",\" [1-3]{} (\",{hold}\")?", if cues { " cue?" } else { "" }),
         format!("act ::= \",\" ({})", alt(&rules.acts[1..])),
+    ];
+    if cues {
+        lines.push(format!("cue ::= \",\" ({})", alt(&cue_words(rules))));
+    }
+    lines.extend([
         format!("face ::= {}", alt(&rules.faces)),
         format!(
             "tail ::= (\"\\n\" \"h,\" face \",\" [1-{}])? (\"\\n\" \"c,\" ({}) \",\" [1-3])?",
             count.min(rules.max_beats),
             alt(&rules.categories[..rules.categories.len() - 1])
         ),
-    ]
-    .join("\n")
+    ]);
+    lines.join("\n")
 }
 
 /// What to ask the model about a message, or None when it has no sentence to judge or only interjections (acted as
 /// listed: feeling::interjection_feeling); the word rules act it. `context`: the messages before it, oldest first, as
 /// (said by the sender of this one?, text); the last CONTEXT_MAX are used. (chat_classify.py: classify_message and
-/// ask_v4 for the v4 format.)
+/// ask_v4, ask_v6 for the format.)
 ///
 /// Errors: a text the actor cannot read into sentences (a tag without a name), a text or a context message longer than
 /// `chat::TEXT_MAX` characters.
-pub fn request(rules: &Rules, text: &str, context: &[(bool, String)]) -> Result<Option<JudgeRequest>, EngineError> {
+pub fn request(rules: &Rules, format: Format, text: &str, context: &[(bool, String)]) -> Result<Option<JudgeRequest>, EngineError> {
     check_text("the message", text)?;
     let context = &context[context.len().saturating_sub(rules.context_max)..];
     for (_, before) in context {
@@ -136,11 +156,15 @@ pub fn request(rules: &Rules, text: &str, context: &[(bool, String)]) -> Result<
     }
     let count = sentences.len().min(rules.max_beats);
     // (the counts are small: MAX_BEATS is at most 9)
-    let max_tokens = 12 + 8 * count as u32;
+    let (system, per, cues) = match format {
+        Format::V4 => (&rules.prompt_v4, 8, false),
+        Format::V6 => (&rules.prompt_v6, 11, true),
+    };
+    let max_tokens = 12 + per * count as u32;
     Ok(Some(JudgeRequest {
-        system: rules.prompt_v4.clone(),
+        system: system.clone(),
         user: v2_content(rules, &sentences[..count], context),
-        grammar: v4_grammar(rules, count),
+        grammar: answer_grammar(rules, count, cues),
         max_tokens,
         run_tokens: 2 * max_tokens + 16,
         count: count as u32,
@@ -148,7 +172,7 @@ pub fn request(rules: &Rules, text: &str, context: &[(bool, String)]) -> Result<
 }
 
 // ---------------------------------------------------------------- the answer
-/// A beat of the answer as v4_parse writes it.
+/// A beat of the answer as parse_lines writes it.
 #[derive(Debug, Clone)]
 struct Beat {
     n: usize,
@@ -156,6 +180,8 @@ struct Beat {
     face: String,
     act: String,
     hold: bool,
+    /// the model's gesture (v6), "none" when it gave none
+    cue: String,
     /// how sure the model was of the face and the act (v4_probs), when its tokens say
     fp: Option<f64>,
 }
@@ -196,9 +222,11 @@ fn is_one_of(list: &[String], word: &[char]) -> bool {
     list.iter().any(|w| w.chars().eq(word.iter().copied()))
 }
 
-/// chat_classify.py: v4_parse (276). The v2 answer of v4 lines for `count` sentences, or None: each line is a hidden
-/// feeling ("h,<face>,<n>"), the filter's category ("c,<category>,<severity>") or a beat ("<face>[,<act>],<level>[,hold]").
-fn v4_parse(rules: &Rules, answer: &str, count: usize) -> Result<Option<Parsed>, EngineError> {
+/// chat_classify.py: parse_lines (262). The v2 answer of v4 lines, or with cues v6 lines, for `count` sentences, or
+/// None: each line is a hidden feeling ("h,<face>,<n>"), the filter's category ("c,<category>,<severity>") or a beat
+/// ("<face>[,<act>],<level>[,hold]"; with cues "<face>[,<act>],<level>[,<cue>][,hold]").
+fn parse_lines(rules: &Rules, answer: &str, count: usize, cues: bool) -> Result<Option<Parsed>, EngineError> {
+    let cue_words = cue_words(rules);
     let mut out = Parsed { beats: Vec::new(), hidden: ("none".to_string(), 0), category: "none".to_string(), severity: 0 };
     let answer = chars(answer);
     for (k, line) in text::splitlines(text::strip(&answer)).into_iter().enumerate() {
@@ -214,6 +242,9 @@ fn v4_parse(rules: &Rules, answer: &str, count: usize) -> Result<Option<Parsed>,
         } else if parts.len() >= 2 && is_one_of(&rules.faces, parts[0]) && out.beats.len() < count {
             let hold = is(parts[parts.len() - 1], &rules.hold);
             let parts = if hold { &parts[..parts.len() - 1] } else { &parts[..] };
+            // (a v6 gesture after the level: taken off first)
+            let cue = (cues && parts.len() >= 3 && is_one_of(&cue_words, parts[parts.len() - 1])).then(|| parts[parts.len() - 1].iter().collect::<String>());
+            let parts = if cue.is_some() { &parts[..parts.len() - 1] } else { parts };
             if parts.len() != 2 && parts.len() != 3 {
                 continue;
             }
@@ -228,14 +259,15 @@ fn v4_parse(rules: &Rules, answer: &str, count: usize) -> Result<Option<Parsed>,
                 continue;
             }
             let act = if parts.len() == 3 { parts[1].iter().collect() } else { "none".to_string() };
-            out.beats.push(Beat { n: 1 + out.beats.len(), lv: level, face: parts[0].iter().collect(), act, hold, fp: None });
+            let cue = cue.unwrap_or_else(|| "none".to_string());
+            out.beats.push(Beat { n: 1 + out.beats.len(), lv: level, face: parts[0].iter().collect(), act, hold, cue, fp: None });
         }
     }
     Ok(if out.beats.is_empty() { None } else { Some(out) })
 }
 
-/// chat_classify.py: v4_probs (311). The probability of each beat line's label (its face and act, not its level), in
-/// order: e to the sum of the log probabilities of the tokens that overlap the label's text. An infinite sum is
+/// chat_classify.py: v4_probs (311), and v6_probs' "fp" (the same of a v6 line). The probability of each beat line's
+/// label (its face and act, not its level, nor a gesture after it), in order: e to the sum of the log probabilities of the tokens that overlap the label's text. An infinite sum is
 /// Python's (math.exp of an infinity); a finite one too large for exp is Python's OverflowError, here an infinite
 /// probability too. (`read` takes a probability that is not finite for an answer it cannot read.)
 fn v4_probs(rules: &Rules, tokens: &[Token]) -> Vec<f64> {
@@ -260,8 +292,17 @@ fn v4_probs(rules: &Rules, tokens: &[Token]) -> Vec<f64> {
     out
 }
 
-/// chat_classify.py: to_line_v2 (440) of a v4 label: the line's beats sentence by sentence, the hidden feeling.
-/// (A v4 label has no reaction.)
+/// chat_classify.py: kept_cue. The gesture the actor takes of a beat: none when the model gave none, when people rated it
+/// wrong (not in CUE_ALLOW) or wrong with this face (CUE_SKIP_FACES). (CUE_MIN_P_V6 is None: no sureness is asked;
+/// engine_bundle.py refuses to write rules with one.)
+fn kept_cue<'a>(rules: &Rules, face: &str, cue: &'a str) -> &'a str {
+    let allowed = rules.cue_allow.iter().any(|c| c == cue);
+    let skipped = rules.cue_skip_faces.get(cue).is_some_and(|faces| faces.iter().any(|f| f == face));
+    if cue == "none" || !allowed || skipped { "none" } else { cue }
+}
+
+/// chat_classify.py: to_line_v2 (566) of a v4 or v6 label: the line's beats sentence by sentence, the hidden feeling.
+/// (Neither label has a reaction.)
 fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, EngineError> {
     let sentences = sentences_of(rules, text)?;
     let mut beats: Vec<Option<BeatIn>> = vec![None; sentences.len()];
@@ -295,7 +336,7 @@ fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, Engi
         beats[slot] = Some(BeatIn {
             emotion: Some(EmotionIn::Name(emotion)),
             intensity: Some(level),
-            cue: Some("none".to_string()),
+            cue: Some(kept_cue(rules, &b.face, &b.cue).to_string()),
             face: Some(b.face.clone()),
             act: Some(b.act.clone()),
             sure: b.fp,
@@ -314,7 +355,7 @@ fn to_line_v2(rules: &Rules, text: &str, parsed: &Parsed) -> Result<Labels, Engi
 
 /// The category of the filter that an answer holds a message back by, read leniently: the first line `c,<category>[,...]`
 /// whose category is one of the rules' but "none", whatever follows it (no severity, a digit `int()` cannot read, more
-/// parts). Lines are split as `v4_parse` splits them. For a caller whose `read` returned an `Err` or an `Ok` that is not
+/// parts). Lines are split as `parse_lines` splits them. For a caller whose `read` returned an `Err` or an `Ok` that is not
 /// `blocked`: a category line in the answer still holds the message back.
 pub fn held_back(rules: &Rules, answer: &str) -> Option<String> {
     let answer = chars(answer);
@@ -350,13 +391,13 @@ pub fn held_back(rules: &Rules, answer: &str) -> Option<String> {
 ///
 /// After an `Err` caused by the answer (not the caller's bounds), or an `Ok` that is not `blocked`, a caller asks
 /// `held_back`: an answer that cannot be used (or whose category line `read` ignored) may still hold the message back.
-pub fn read(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -> Result<Judged, EngineError> {
-    read_with_alone(rules, text, answer, tokens, None)
+pub fn read(rules: &Rules, format: Format, text: &str, answer: &str, tokens: Option<&[Token]>) -> Result<Judged, EngineError> {
+    read_with_alone(rules, format, text, answer, tokens, None)
 }
 
-/// The answer read into its lines with the sureness of each beat (chat_classify.py: ask_v4: v4_parse, v4_probs), or
-/// None when it cannot be read; the bounds `read` keeps checked first.
-fn parsed_answer(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>) -> Result<Option<Parsed>, EngineError> {
+/// The answer read into its lines with the sureness of each beat (chat_classify.py: ask_v4, ask_v6: parse_lines,
+/// v4_probs), or None when it cannot be read; the bounds `read` keeps checked first.
+fn parsed_answer(rules: &Rules, format: Format, text: &str, answer: &str, tokens: Option<&[Token]>) -> Result<Option<Parsed>, EngineError> {
     if answer.chars().count() > ANSWER_MAX {
         return Err(input(format!("the answer is longer than {ANSWER_MAX} characters")));
     }
@@ -368,7 +409,7 @@ fn parsed_answer(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token
         return Err(input(format!("the answer's tokens are longer than {TOKENS_CHARS_MAX} characters in all")));
     }
     let count = sentences_of(rules, text)?.len().min(rules.max_beats);
-    let Some(mut parsed) = v4_parse(rules, answer, count)? else { return Ok(None) };
+    let Some(mut parsed) = parse_lines(rules, answer, count, format == Format::V6)? else { return Ok(None) };
     let probs = v4_probs(rules, tokens);
     if probs.len() >= parsed.beats.len() {
         for (beat, p) in parsed.beats.iter_mut().zip(probs) {
@@ -390,30 +431,31 @@ fn near_faces(rules: &Rules, a: &str, b: &str) -> bool {
 /// can carry a message off: after a loving talk a threat was read as loving. Then `read_with_alone` reads both.
 ///
 /// Errors: as `request`, and as `read` for the answer.
-pub fn alone_request(rules: &Rules, text: &str, context: &[(bool, String)], answer: &str, tokens: Option<&[Token]>) -> Result<Option<JudgeRequest>, EngineError> {
+pub fn alone_request(rules: &Rules, format: Format, text: &str, context: &[(bool, String)], answer: &str, tokens: Option<&[Token]>) -> Result<Option<JudgeRequest>, EngineError> {
     check_text("the message", text)?;
     if context.is_empty() {
         return Ok(None);
     }
-    let Some(parsed) = parsed_answer(rules, text, answer, tokens)? else { return Ok(None) };
+    let Some(parsed) = parsed_answer(rules, format, text, answer, tokens)? else { return Ok(None) };
     let unsure = parsed.category == "none" && parsed.beats.iter().any(|b| b.fp.is_some_and(|fp| fp < rules.talk_unsure));
-    if unsure { request(rules, text, &[]) } else { Ok(None) }
+    if unsure { request(rules, format, text, &[]) } else { Ok(None) }
 }
 
 /// `read` of the answer given with the talk before, and of the answer to `alone_request` when there is one (its
 /// answer and tokens): each sentence the model was unsure of after the talk (under TALK_UNSURE) is read as alone where
 /// it is sure of it alone (ALONE_SURE) and the two faces are far apart (chat_classify.py: by_itself). The hidden
-/// feeling and the filter's category are the answer's with the talk. An answer alone that cannot be read, or that is
-/// an error, changes nothing (Python acts the rules' for it).
-pub fn read_with_alone(rules: &Rules, text: &str, answer: &str, tokens: Option<&[Token]>, alone: Option<(&str, Option<&[Token]>)>) -> Result<Judged, EngineError> {
+/// feeling and the filter's category are the answer's with the talk; a sentence read alone has the gesture of the
+/// answer alone (v6). An answer alone that cannot be read, or that is an error, changes nothing (Python acts the
+/// rules' for it).
+pub fn read_with_alone(rules: &Rules, format: Format, text: &str, answer: &str, tokens: Option<&[Token]>, alone: Option<(&str, Option<&[Token]>)>) -> Result<Judged, EngineError> {
     check_text("the message", text)?;
     let unreadable = || Judged { labels: None, blocked: false, category: "none".to_string(), severity: 0 };
-    let Some(mut parsed) = parsed_answer(rules, text, answer, tokens)? else { return Ok(unreadable()) };
+    let Some(mut parsed) = parsed_answer(rules, format, text, answer, tokens)? else { return Ok(unreadable()) };
     let severity = u32::try_from(parsed.severity).unwrap_or(u32::MAX);
     if parsed.category != "none" {
         return Ok(Judged { labels: None, blocked: true, category: parsed.category, severity });
     }
-    if let Some(Ok(Some(by))) = alone.map(|(answer, tokens)| parsed_answer(rules, text, answer, tokens)) {
+    if let Some(Ok(Some(by))) = alone.map(|(answer, tokens)| parsed_answer(rules, format, text, answer, tokens)) {
         for b in parsed.beats.iter_mut() {
             let Some(a) = by.beats.iter().find(|a| a.n == b.n) else { continue };
             if b.fp.is_some_and(|fp| fp < rules.talk_unsure) && a.fp.is_some_and(|fp| fp >= rules.alone_sure) && !near_faces(rules, &a.face, &b.face) {

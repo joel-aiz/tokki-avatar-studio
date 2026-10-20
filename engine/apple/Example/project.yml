@@ -18,8 +18,8 @@ targets:
       # the sample chats' texts (engine/scripts/fixtures.sh), the file "chat_samples.json"; the plans are made on the device
       - path: ../../fixtures/out/planner/chat_samples.json
         buildPhase: resources
-      # the studio server's answers to 60 messages (committed): 「측정」 judges them here and compares
-      - path: ../../fixtures/judge_recorded.json
+      # the studio server's answers to 60 messages, of the model the app runs (committed): 「측정」 judges them here and compares
+      - path: ../../fixtures/judge_recorded_v6.json
         buildPhase: resources
     dependencies:
       - package: AvatarEngine
@@ -27,44 +27,48 @@ targets:
     settings:
       base:
         ENABLE_USER_SCRIPT_SANDBOXING: NO  # the script below reads a file outside the project
-    # The acting model (1.3 GB, not in git) is put into the app when the file exists; without it the app judges by the
-    # word rules. A `sources` entry with `optional: true` would not do: XcodeGen still lists the file and the build then
-    # fails when it is missing. ACTING_MODEL_FILE (an environment variable of the build) replaces the path, e.g.
-    # `ACTING_MODEL_FILE=/nonexistent xcodebuild ...` builds an app without the model.
+    # The acting model, not in git, is put into the app when its two files exist: the Gemma 4 base (1.99 GB) and the acting
+    # adapter (48 MB), from tokki-models' shared/models (MODEL_PATH, an environment variable of the build, else the folder
+    # tokki-models beside this repository). Without them the app judges by the word rules. A `sources` entry with
+    # `optional: true` would not do: XcodeGen still lists the file and the build then fails when it is missing.
+    # ACTING_BASE_FILE and ACTING_ADAPTER_FILE replace the paths, e.g. `ACTING_BASE_FILE=/nonexistent xcodebuild ...`
+    # builds an app without the model.
     postBuildScripts:
       - name: Bundle the acting model when it exists
         basedOnDependencyAnalysis: false
         script: |
-          MODEL="${ACTING_MODEL_FILE:-${SRCROOT}/../../../models/qwen-acting-v5-Q4_K_M.gguf}"
-          DEST="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/qwen-acting-v5-Q4_K_M.gguf"
-          if [ ! -f "${MODEL}" ]; then
-            rm -f "${DEST}"
-            echo "no acting model at the path: the app judges by the word rules"
+          MODELS="${MODEL_PATH:-${SRCROOT}/../../../../tokki-models}/shared/models"
+          BASE="${ACTING_BASE_FILE:-${MODELS}/gemma4-e2b-Q6_K-p4-v66k.gguf}"
+          ADAPTER="${ACTING_ADAPTER_FILE:-${MODELS}/acting-gemma-c3e2-f16.gguf}"
+          APP="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
+          rm -f "${APP}/qwen-acting-v5-Q4_K_M.gguf"  # (the model the app ran before)
+          if [ ! -f "${BASE}" ] || [ ! -f "${ADAPTER}" ]; then
+            rm -f "${APP}/gemma4-e2b-Q6_K-p4-v66k.gguf" "${APP}/acting-gemma-c3e2-f16.gguf"
+            echo "no acting model at ${BASE} and ${ADAPTER}: the app judges by the word rules"
             exit 0
           fi
-          # the file is tracked with Git LFS: before `git lfs pull` it is a pointer of about 130 bytes, not a model
-          if [ "$(stat -f %z "${MODEL}")" -lt 1048576 ]; then
+          # each file under the app's own name; already there with the same size and time: nothing to copy (and Xcode
+          # sends nothing again to a device). A clone copy (instant on APFS), else a plain copy, both keeping the
+          # modification time; a copy that fails leaves no partial file and fails the build
+          bundle() {
+            DEST="${APP}/$2"
+            if [ -f "${DEST}" ] && [ "$(stat -f '%z %m' "$1")" = "$(stat -f '%z %m' "${DEST}")" ]; then
+              echo "$2 already bundled"
+              return 0
+            fi
             rm -f "${DEST}"
-            echo "warning: ${MODEL} is under 1 MB, a Git LFS pointer: run 'git lfs pull'. Not bundled; the app judges by the word rules"
-            exit 0
-          fi
-          # already there with the same size and time: nothing to copy (and Xcode sends nothing again to a device)
-          if [ -f "${DEST}" ] && [ "$(stat -f '%z %m' "${MODEL}")" = "$(stat -f '%z %m' "${DEST}")" ]; then
-            echo "acting model already bundled"
-            exit 0
-          fi
-          rm -f "${DEST}"
-          # a clone copy (instant on APFS), else a plain copy, both keeping the modification time; a copy that fails leaves
-          # no partial file and fails the build
-          if cp -cp "${MODEL}" "${DEST}" 2>/dev/null; then
-            echo "acting model bundled (clone copy)"
-          elif cp -p "${MODEL}" "${DEST}"; then
-            echo "acting model bundled (plain copy)"
-          else
-            rm -f "${DEST}"
-            echo "error: the acting model could not be copied into the app"
-            exit 1
-          fi
+            if cp -cp "$1" "${DEST}" 2>/dev/null; then
+              echo "$2 bundled (clone copy)"
+            elif cp -p "$1" "${DEST}"; then
+              echo "$2 bundled (plain copy)"
+            else
+              rm -f "${DEST}"
+              echo "error: $2 could not be copied into the app"
+              return 1
+            fi
+          }
+          bundle "${BASE}" gemma4-e2b-Q6_K-p4-v66k.gguf || exit 1
+          bundle "${ADAPTER}" acting-gemma-c3e2-f16.gguf || exit 1
     info:
       path: Sources/Info.plist
       # (the measurement's report and the judgements' log are in Documents: the Files app shows them)

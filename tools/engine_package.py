@@ -4,9 +4,11 @@ usage: .venv/bin/python tools/engine_package.py [--platforms ios android] [--mod
   -> build/engine_package/ (AVATAR_ENGINE_PACKAGE)
        ios/AvatarEngine/   the Swift package (Package.swift, AvatarFFI.xcframework, Sources): added to an app in Xcode
        ios/ActingModel/    with --model: the Swift package that runs the acting model (llama.xcframework)
-       ios/models/         with --model: the model's own file (models/qwen-acting-v5-Q4_K_M.gguf, 1.3 GB; Git LFS, so
-                           `git lfs pull` first). --no-model-file leaves it out, for an app that brings its own.
-                           The model judges a message only with both: the package that runs it and its file
+       ios/models/         with --model: the model's own files, the Gemma 4 base (gemma4-e2b-Q6_K-p4-v66k.gguf, 1.99 GB)
+                           and the acting adapter put on it (acting-gemma-c3e2-f16.gguf, 48 MB), from tokki-models'
+                           shared/models (MODEL_PATH, else ../tokki-models). --no-model-file leaves them out, for an
+                           app that brings its own. The model judges a message only with both: the package that runs
+                           it and its files
        ios/bundle/         the whole catalog's data the engine reads (pipeline/engine_bundle.py --all)
        android/jniLibs/    libavatar_ffi.so of arm64-v8a, armeabi-v7a and x86_64
        android/java/       the Kotlin bindings (uniffi/avatar_ffi/avatar_ffi.kt; they need net.java.dev.jna:jna)
@@ -20,7 +22,7 @@ steps (the 패키지 tab's bar moves a step at a time, item by item within the b
   ios      engine/scripts/build-ios.sh (in place: engine/apple/AvatarEngine)
   llama    engine/scripts/build-llama-apple.sh (--model; nothing to do when the framework is there already)
   android  engine/scripts/build-android.sh --libs (the libraries and bindings alone: the example app is left alone)
-  collect  the platforms' folders put together (the model's file copied here), then taken into the package
+  collect  the platforms' folders put together (the model's files copied here), then taken into the package
 A platform's folder is replaced only when every step went through: a build that fails leaves the package of before.
 A platform not asked for stays as it was made.
 """
@@ -38,7 +40,9 @@ ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "engine"
 BUNDLE = ROOT / "build" / "engine_bundle"
 OUT = Path(os.environ.get("AVATAR_ENGINE_PACKAGE") or ROOT / "build" / "engine_package")
-MODEL = ROOT / "models" / "qwen-acting-v5-Q4_K_M.gguf"  # the acting model the iOS example bundles (Git LFS)
+# the acting model the iOS example bundles: the base and the acting adapter (not in this repository)
+_MODELS_AT = Path(os.environ.get("MODEL_PATH") or ROOT.parent / "tokki-models").expanduser() / "shared" / "models"
+MODELS = (_MODELS_AT / "gemma4-e2b-Q6_K-p4-v66k.gguf", _MODELS_AT / "acting-gemma-c3e2-f16.gguf")
 GUIDE = ROOT / "docs" / "engine-app-guide.md"  # how an app uses the engine and what changed: goes with the package
 
 PLATFORMS = {"ios": "iOS", "android": "Android"}  # in the order they are built and shown
@@ -97,22 +101,23 @@ def commit():
 
 
 def check_model():
-    """RuntimeError unless the model's file is there and is the model (before `git lfs pull` it is a pointer, a few
-    lines of text)."""
-    try:
-        with open(MODEL, "rb") as f:
-            pointer = f.read(40).startswith(b"version https://git-lfs")
-    except OSError:
-        raise RuntimeError(f"연기 모델 파일이 없다: {MODEL}. 먼저 git lfs pull 을 돌린다.") from None
-    if pointer:
-        raise RuntimeError(f"연기 모델 파일이 Git LFS 포인터다: {MODEL}. 먼저 git lfs pull 을 돌린다.")
+    """RuntimeError unless the model's files are there and are GGUF files."""
+    for model in MODELS:
+        try:
+            with open(model, "rb") as f:
+                gguf = f.read(4) == b"GGUF"
+        except OSError:
+            raise RuntimeError(f"연기 모델 파일이 없다: {model}. tokki-models 의 shared/models 에 두거나 MODEL_PATH 를 정한다.") from None
+        if not gguf:
+            raise RuntimeError(f"연기 모델 파일이 GGUF 가 아니다: {model}.")
 
 
 def copy_model(target):
-    """The model's file into the folder: a clone (instant on APFS, no second 1.3 GB on the disk), else a plain copy."""
+    """The model's files into the folder: a clone (instant on APFS, no second 2 GB on the disk), else a plain copy."""
     target.mkdir(parents=True, exist_ok=True)
-    if subprocess.run(["cp", "-cp", str(MODEL), str(target / MODEL.name)], capture_output=True).returncode != 0:
-        shutil.copy2(MODEL, target / MODEL.name)
+    for model in MODELS:
+        if subprocess.run(["cp", "-cp", str(model), str(target / model.name)], capture_output=True).returncode != 0:
+            shutil.copy2(model, target / model.name)
 
 
 def info():
@@ -153,7 +158,7 @@ def run(platforms, model=False, model_file=None, progress=None):
                     say(f"{PLATFORMS[platform]}: {name}")
                     shutil.copytree(ENGINE / "apple" / name, stage / name, symlinks=True, ignore=LEFT_OUT)
                 if model_file:
-                    say(f"{PLATFORMS[platform]}: 모델 파일 {MODEL.name}")
+                    say(f"{PLATFORMS[platform]}: 모델 파일 {', '.join(m.name for m in MODELS)}")
                     copy_model(stage / "models")
             say(f"{PLATFORMS[platform]}: 데이터 묶음")
             shutil.copytree(BUNDLE, stage / "bundle")
