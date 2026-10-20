@@ -40,14 +40,35 @@ def run_server(store, extra_env=None):
                 proc.terminate()
                 raise RuntimeError("studio_server.py did not come up in time")
             time.sleep(0.1)
-    yield f"http://127.0.0.1:{port}/viewer.html"
-    proc.terminate()
-    proc.wait(timeout=5)
+    try:
+        yield f"http://127.0.0.1:{port}/viewer.html"
+    finally:  # (also when the generator is let go before its end: `break`, a failure in the loop)
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
 
 
 @pytest.fixture(scope="module")
 def server(store):  # noqa: F811
     yield from run_server(store)
+
+
+def test_a_server_let_go_before_its_end_is_stopped(store):  # noqa: F811
+    """A test that leaves `for url in run_server(...)` by `break` (or fails inside it) lets the generator go without
+    running it to its end: the server stops then too. They were left running, one or two a test run."""
+    import urllib.parse
+    serving = run_server(store)
+    port = urllib.parse.urlparse(next(serving)).port
+    serving.close()  # (what `break` and a failure come to once the generator is let go)
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        alive = True
+    except OSError:
+        alive = False
+    assert not alive, f"the server on {port} still answers"
 
 
 def lottie_web_frames(lottie, frames, out_dir):
