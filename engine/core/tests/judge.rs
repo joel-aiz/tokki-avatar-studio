@@ -222,14 +222,21 @@ fn an_answer_is_read_as_the_studio_reads_the_models() {
     println!("judge/answers.json: {} answers compared ({read} read, {rule} unreadable, {blocked} held back, {raised} errors; {hidden} with a hidden feeling, {emoji} emoji beats; sureness {below} below and {above} at or above the face's threshold, {near_edge} within 0.0001 of it; v6 gestures {gestures} taken, {left_out} left out)", cases.len());
 }
 
-/// The model's real answers (engine/fixtures/judge_recorded.json, recorded by tools/record_judge.py): the request the engine
-/// makes is the one Python makes and the one that was sent to the server; the answer is read as Python reads it.
+/// The models' real answers (engine/fixtures/judge_recorded.json of the v5 model, judge_recorded_v6.json of the Gemma
+/// base with the acting adapter, recorded by tools/record_judge.py): the request the engine makes is the one Python
+/// makes and the one that was sent to the server; the answer is read as Python reads it.
 #[test]
 fn the_recorded_answers_of_the_model_are_read_as_python_reads_them() {
+    for name in ["recorded_lines.json", "recorded_lines_v6.json"] {
+        recorded_answers_are_read_as_python_reads_them(name);
+    }
+}
+
+fn recorded_answers_are_read_as_python_reads_them(name: &str) {
     let shared = common::shared();
-    let cases = judge_file("recorded_lines.json");
+    let cases = judge_file(name);
     let cases = cases.as_array().unwrap();
-    let (mut beats, mut unsure, mut hidden, mut blocked, mut interjections) = (0, 0, 0, 0, 0);
+    let (mut beats, mut unsure, mut hidden, mut blocked, mut interjections, mut gestures) = (0, 0, 0, 0, 0, 0);
     for case in cases {
         let (id, text, answer) = (case["id"].as_str().unwrap(), case["text"].as_str().unwrap(), case["answer"].as_str().unwrap());
         // the request: the engine's, Python's and the recorded one agree in every field (none for interjections alone,
@@ -260,12 +267,15 @@ fn the_recorded_answers_of_the_model_are_read_as_python_reads_them() {
             for beat in labels.beats.iter().flatten().flatten() {
                 beats += 1;
                 unsure += beat.sure.is_some_and(|p| p < 0.5) as usize;
+                gestures += beat.cue.as_deref().is_some_and(|c| c != "none") as usize;
             }
         }
     }
-    assert!(cases.len() == 60 && blocked == 3 && unsure > 0 && hidden > 0 && interjections == 2,
-            "{} cases, {blocked} held back, {unsure} unsure beats, {hidden} hidden, {interjections} interjections alone", cases.len());
-    println!("judge/recorded_lines.json: {} recorded answers compared ({beats} beats, {unsure} with sureness below 0.5, {hidden} with a hidden feeling, {blocked} held back)", cases.len());
+    // (the v5 model holds a feeling in now and then; the Gemma one did not in these sixty, and it gives gestures)
+    let v6 = name.contains("v6");
+    assert!(cases.len() == 60 && blocked == 3 && unsure > 0 && interjections == 2 && (v6 || hidden > 0) && (gestures > 0) == v6,
+            "{name}: {} cases, {blocked} held back, {unsure} unsure beats, {hidden} hidden, {interjections} interjections alone, {gestures} gestures", cases.len());
+    println!("judge/{name}: {} recorded answers compared ({beats} beats, {unsure} with sureness below 0.5, {hidden} with a hidden feeling, {blocked} held back, {gestures} gestures)", cases.len());
 }
 
 /// A message read after the talk and, where the model was unsure of a sentence, alone (chat_classify.by_itself): the

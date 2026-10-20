@@ -6,7 +6,12 @@ raw reply (answer text, token pieces with their log-probabilities, seconds) in e
 The server is stopped when the script ends, also on an error or Ctrl-C. Nothing is downloaded.
 
 usage: .venv/bin/python tools/record_judge.py [--out PATH] [--model PATH]
-Needs models/qwen-acting-v5-Q4_K_M.gguf and llama-server (LLAMA_SERVER, else the PATH). The cases: the sample chats'
+       .venv/bin/python tools/record_judge.py --format v6 [--model BASE --lora ADAPTER]
+Needs models/qwen-acting-v5-Q4_K_M.gguf and llama-server (LLAMA_SERVER, else the PATH).
+--format v6 asks the Gemma model as the app runs it, the base with the acting adapter on (tokki-models shared/models:
+gemma4-e2b-Q6_K-p4-v66k.gguf, acting-gemma-c3e2-f16.gguf; MODEL_PATH, else ../tokki-models), as chat_classify.ask_v6
+asks (without top_logprobs: the answer is the same), the same sixty messages as the v4 record, into
+engine/fixtures/judge_recorded_v6.json. The cases: the sample chats'
 messages (catalog/chat_samples.json), the 21 messages of the earlier phone experiment (build/spike-model-ios/cases.json),
 three messages the filter holds back, and training dialogues (training/data/dialogues_relabel) picked with a fixed seed.
 The choice of the sixty depends on build/spike-model-ios/cases.json being present (it is not in the repository): without
@@ -34,6 +39,10 @@ import chat_classify as cc  # noqa: E402
 
 MODEL = ROOT / "models" / "qwen-acting-v5-Q4_K_M.gguf"
 OUT = ROOT / "engine" / "fixtures" / "judge_recorded.json"
+MODELS_V6 = Path(os.environ.get("MODEL_PATH") or ROOT.parent / "tokki-models").expanduser() / "shared" / "models"
+BASE_V6 = MODELS_V6 / "gemma4-e2b-Q6_K-p4-v66k.gguf"
+ADAPTER_V6 = MODELS_V6 / "acting-gemma-c3e2-f16.gguf"
+OUT_V6 = ROOT / "engine" / "fixtures" / "judge_recorded_v6.json"
 SAMPLES = ROOT / "catalog" / "chat_samples.json"
 SPIKE = ROOT / "build" / "spike-model-ios" / "cases.json"
 RELABEL = ROOT / "training" / "data" / "dialogues_relabel"
@@ -78,14 +87,18 @@ def is_emoji(ch):
     return ord(ch) >= 0x1F000 or 0x2600 <= ord(ch) <= 0x27BF
 
 
-def case_of(cid, source, text, context):
-    """A case: the request built with the studio's own functions."""
+def case_of(cid, source, text, context, fmt="v4"):
+    """A case: the request built with the studio's own functions (ask_v4, ask_v6)."""
     sentences = acting.sentences_of(text)
     if not sentences:
         return None
     count = min(len(sentences), cc.MAX_BEATS)
     context = [[bool(mine), t] for mine, t in context][-cc.CONTEXT_MAX:]
     user = cc.v2_content(sentences[:cc.MAX_BEATS], [tuple(c) for c in context])
+    if fmt == "v6":
+        return {"id": cid, "source": source, "text": text, "context": context,
+                "request": {"system": cc.PROMPT_V6, "user": user, "grammar": cc.v6_grammar(count),
+                            "max_tokens": 12 + 11 * count, "count": count}}
     return {"id": cid, "source": source, "text": text, "context": context,
             "request": {"system": cc.PROMPT_V4, "user": user, "grammar": cc.v4_grammar(count),
                         "max_tokens": 12 + 8 * count, "count": count}}
@@ -161,11 +174,11 @@ def ask(url, req):
     return choice["message"]["content"] or "", tokens, round(seconds, 3)
 
 
-def stats(cases):
+def stats(cases, fmt="v4"):
     n = len(cases)
     parsed = probs = near = below = hidden = blocked = 0
     for c in cases:
-        got = cc.v4_parse(c["answer"], c["request"]["count"])
+        got = (cc.v6_parse if fmt == "v6" else cc.v4_parse)(c["answer"], c["request"]["count"])
         parsed += got is not None
         ps = cc.v4_probs([{"token": p, "logprob": lp} for p, lp in c["tokens"]])
         below += sum(p < cc.FACE_MIN_P for p in ps)
@@ -180,26 +193,34 @@ def stats(cases):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--out", default=str(OUT))
-    ap.add_argument("--model", default=str(MODEL))
+    ap.add_argument("--format", choices=("v4", "v6"), default="v4")
+    ap.add_argument("--out", help=f"default {OUT.relative_to(ROOT)} (v6: {OUT_V6.relative_to(ROOT)})")
+    ap.add_argument("--model", help=f"default {MODEL.relative_to(ROOT)} (v6: {BASE_V6})")
+    ap.add_argument("--lora", help=f"the adapter put on the model (v6 default: {ADAPTER_V6})")
     ap.add_argument("--again", action="store_true",
                     help="ask the cases of the record at --out again, their requests as the studio makes them now (the "
                          "grammar changed: a face added), instead of picking the sixty anew")
     args = ap.parse_args()
-    model = Path(args.model)
-    if not model.is_file():
-        fail(f"no model at {model}")
-    if model.stat().st_size < 1_000_000:
-        fail(f"{model.name} is a Git LFS pointer: run 'git lfs pull'")
+    v6 = args.format == "v6"
+    out = Path(args.out or (OUT_V6 if v6 else OUT))
+    model = Path(args.model or (BASE_V6 if v6 else MODEL))
+    lora = Path(args.lora) if args.lora else ADAPTER_V6 if v6 else None
+    for path in (model, lora):
+        if path is None:
+            continue
+        if not path.is_file():
+            fail(f"no model at {path}")
+        if path.stat().st_size < 1_000_000:
+            fail(f"{path.name} is a Git LFS pointer: run 'git lfs pull'")
     llama = find_llama()
-    if args.again:
-        old = json.loads(Path(args.out).read_text(encoding="utf-8"))["cases"]
-        cases = [case_of(c["id"], c["source"], c["text"], c["context"]) for c in old]
+    if args.again or v6:  # (v6: the sixty of the v4 record, unless asked again)
+        old = json.loads((out if args.again else OUT).read_text(encoding="utf-8"))["cases"]
+        cases = [case_of(c["id"], c["source"], c["text"], c["context"], args.format) for c in old]
     else:
         cases = pick_cases()
     cases = [c for c in cases if c]
     port = free_port()
-    argv = [llama, "-m", str(model), *SERVER_ARGS, "--port", str(port)]
+    argv = [llama, "-m", str(model), *(["--lora", str(lora)] if lora else []), *SERVER_ARGS, "--port", str(port)]
     log = tempfile.TemporaryFile()
     proc = subprocess.Popen(argv, stdout=log, stderr=log)
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))
@@ -228,14 +249,17 @@ def main():
             proc.wait(10)
         except subprocess.TimeoutExpired:
             proc.kill()
-    record = {"model": {"file": model.name, "bytes": model.stat().st_size},
+    record = {"model": {"file": model.name, "bytes": model.stat().st_size,
+                        **({"lora": lora.name, "loraBytes": lora.stat().st_size} if lora else {})},
+              "format": args.format,
               "server": {"version": " | ".join(version[:2]) or props.get("build_info", ""),
                          "build_info": props.get("build_info", ""),
-                         "args": ["-m", f"models/{model.name}", *SERVER_ARGS, "--port", "<free port>"]},
+                         "args": ["-m", model.name, *(["--lora", lora.name] if lora else []), *SERVER_ARGS,
+                                  "--port", "<free port>"]},
               "note": NOTE,
               "cases": cases}
-    Path(args.out).write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    stats(cases)
+    out.write_text(json.dumps(record, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    stats(cases, args.format)
 
 
 if __name__ == "__main__":

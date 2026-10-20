@@ -710,6 +710,24 @@ def test_the_recorded_answers_of_the_model_are_read_as_the_studio_reads_them(jud
     assert min(fps) < cc.FACE_MIN_P
 
 
+def test_the_recorded_answers_of_the_v6_model_are_read_as_the_studio_reads_them(judge):
+    """The Gemma model's real answers (base and acting adapter, tools/record_judge.py --format v6) to the same sixty
+    messages: asked as the studio asks now, read with their gestures."""
+    import chat_classify as cc
+    record = json.loads((engine_bundle.ROOT / "engine/fixtures/judge_recorded_v6.json").read_text())
+    v4 = json.loads((engine_bundle.ROOT / "engine/fixtures/judge_recorded.json").read_text())
+    assert record["format"] == "v6" and record["model"]["lora"].startswith("acting-gemma-c3")
+    assert [c["id"] for c in record["cases"]] == [c["id"] for c in v4["cases"]]
+    lines = json.loads((judge / "recorded_lines_v6.json").read_text())
+    assert all(l["format"] == "v6" for l in lines)
+    stale = [l["id"] for l in lines if l["request"] is not None and l["request"] != l["recorded"]]
+    assert not stale, f"the record's request is not what Python asks now ({stale[:3]}...): run tools/record_judge.py --format v6 again"
+    assert all(l["label"] != "error" and l["label"]["source"] == "model" for l in lines)
+    assert sum(1 for l in lines if l["line"].get("blocked")) == 3
+    cues = [b["cue"] for l in lines if not l["line"].get("blocked") for b in l["line"]["beats"] if b]
+    assert any(c != "none" for c in cues) and all(c == "none" or c in cc.CUE_ALLOW for c in cues)
+
+
 def test_the_chats_are_made_of_the_judged_lines_without_the_blocked(judge):
     import acting
     chats = json.loads((judge / "chats.json").read_text())
