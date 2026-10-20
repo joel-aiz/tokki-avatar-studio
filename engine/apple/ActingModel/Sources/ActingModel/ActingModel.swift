@@ -11,7 +11,9 @@ import llama
 // step by step. The framework is built from the commit of the studio's server (engine/scripts/build-llama-apple.sh pins
 // it: 5266f24), and on the Mac the server and this package then give the same log-probabilities to the last bit. (Two
 // llama.cpp commits do not: 36a7391, a month later, moves a log-probability in its third decimal, with the same steps.)
-// The parts that belong to this model family (Qwen, thinking switched off) are the named constants below.
+// The parts that belong to a model family are the named constants below: Qwen (the v5 model, thinking switched off),
+// and Gemma 4 (the base the acting adapter is put on), whose template llama.cpp's C function does not fill in (the server
+// fills it with its Jinja engine), so its turns are written here as the server writes them.
 
 /// An answer of the model.
 public struct Generated: Sendable {
@@ -36,9 +38,14 @@ public enum ActingModelError: Error, Equatable, Sendable {
     case modelNotFound
     /// The file is there but llama.cpp could not read it as a model.
     case modelUnreadable
+    /// There is no file at an adapter's path.
+    case adapterNotFound
+    /// An adapter's file is there but llama.cpp could not read it as a LoRA adapter of this model.
+    case adapterUnreadable
     /// The model was read but its working memory could not be made (not enough memory, as a rule).
     case contextFailed
-    /// The request cannot be asked: `maxTokens` below 1, or a NUL character in a text.
+    /// The request cannot be asked: `maxTokens` below 1, a NUL character in a text, or adapter scales that are not one
+    /// finite number for each adapter.
     case requestInvalid
     /// The model's chat template is missing or is not one llama.cpp can fill in.
     case templateFailed
@@ -60,6 +67,10 @@ public actor ActingModel {
     static let reasoningOffSuffix = "<think>\n\n</think>\n\n"
     /// How this model family's template marks a thinking block; a template without it gets no suffix.
     static let thinkingMark = "<think>"
+    /// Gemma 4's turns, as the server's `/apply-template` gives them with thinking off (the template's `<|turn>` marks
+    /// it): `<|turn>system\n{system}<turn|>\n<|turn>user\n{user}<turn|>\n<|turn>model\n`, each message trimmed.
+    static let gemmaTurn = "<|turn>"
+    static let gemmaTurnEnd = "<turn|>\n"
     /// The characters this model's template trims from both ends of a message (its `|trim`): C's `isspace` set.
     static let templateTrimmed: Set<UInt8> = [0x20, 0x09, 0x0A, 0x0B, 0x0C, 0x0D]
     /// The server keeps copies of this model family's memory (its recurrent layers cannot be taken back token by token)
@@ -94,14 +105,22 @@ public actor ActingModel {
     private let suppressed: Set<llama_token>
     /// The empty device list of a model loaded without the GPU (llama.cpp reads it while loading; kept as long as the model).
     private let noDevices: UnsafeMutablePointer<ggml_backend_dev_t?>
+    /// The LoRA adapters read with the model, in the order given (freed with the model).
+    private let adapters: [OpaquePointer?]
+    /// How many adapters were read with the model: `generate`'s `adapterScales` has one scale for each.
+    public nonisolated let adapterCount: Int
 
     /// Reads the model file. Blocking (a second or so; longer the first time after a restart): call it off the main thread.
     /// - Parameter gpu: `false` computes on the CPU only, as the iOS simulator always does. That is slower than the GPU
     ///   (about half a second for a message on the simulator; seconds on a Mac, whose slice of the framework is built
     ///   without NEON: engine/scripts/build-llama-apple.sh), and its arithmetic is another: of 21 answers a sentence's confidence differed by up to 0.07 (the texts were the same on the Mac; on
     ///   the simulator one answer had other levels). It shows that an app works, not how a device will act a message.
-    public init(path: URL, gpu: Bool = true) throws {
+    /// - Parameter adapters: LoRA adapters of this model (GGUF), put on it as `llama-server --lora` does: each with the
+    ///   scale `generate` is given (1 unless said), so one model serves several tasks (the acting adapter on to judge,
+    ///   all off for the base's own work).
+    public init(path: URL, adapters: [URL] = [], gpu: Bool = true) throws {
         guard FileManager.default.fileExists(atPath: path.path) else { throw ActingModelError.modelNotFound }
+        guard adapters.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else { throw ActingModelError.adapterNotFound }
         _ = Self.backend
 
         let useGPU = Self.hasGPU && gpu
@@ -113,6 +132,13 @@ public actor ActingModel {
         guard let model = llama_model_load_from_file(path.path, modelParams) else {
             noDevices.deallocate()
             throw ActingModelError.modelUnreadable
+        }
+        // (an adapter belongs to its model: freed with it)
+        let loaded = adapters.map { llama_adapter_lora_init(model, $0.path) }
+        guard !loaded.contains(where: { $0 == nil }) else {
+            llama_model_free(model)
+            noDevices.deallocate()
+            throw ActingModelError.adapterUnreadable
         }
 
         let threads = Int32(max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 2)))
@@ -143,6 +169,8 @@ public actor ActingModel {
         self.vocab = vocab
         self.vocabSize = Int(llama_vocab_n_tokens(vocab))
         self.noDevices = noDevices
+        self.adapters = loaded
+        self.adapterCount = loaded.count
     }
 
     deinit {
@@ -174,7 +202,9 @@ public actor ActingModel {
     /// - Parameter grammar: GBNF with the rule `root`. An empty text constrains nothing.
     /// - Parameter maxTokens: the most tokens made. The grammar ends an answer by itself, so a larger number changes
     ///   nothing of an answer that ends within a smaller one; an answer it cuts short says so (`Generated.finished`).
-    public func generate(system: String, user: String, grammar: String, maxTokens: Int) throws -> Generated {
+    /// - Parameter adapterScales: the scale of each adapter read with the model, in their order (the server's request
+    ///   `lora`); nil puts every one on at 1, as the server does when a request names none. 0 takes one off.
+    public func generate(system: String, user: String, grammar: String, maxTokens: Int, adapterScales: [Float]? = nil) throws -> Generated {
         let start = DispatchTime.now().uptimeNanoseconds
         guard ![system, user, grammar].contains(where: { $0.utf8.count > Self.textBytes }) else {
             throw ActingModelError.requestTooLong
@@ -182,6 +212,8 @@ public actor ActingModel {
         guard maxTokens >= 1, ![system, user, grammar].contains(where: { $0.utf8.contains(0) }) else {
             throw ActingModelError.requestInvalid
         }
+        var scales = adapterScales ?? [Float](repeating: 1, count: adapters.count)
+        guard scales.count == adapters.count, scales.allSatisfy(\.isFinite) else { throw ActingModelError.requestInvalid }
         try Task.checkCancellation()
         let text = try self.prompt(system: system, user: user)
         var prompt = try tokens(ofPrompt: text.whole)
@@ -190,6 +222,12 @@ public actor ActingModel {
         guard let grammarSampler = llama_sampler_init_grammar(vocab, grammar, "root") else { throw ActingModelError.grammarInvalid }
         defer { llama_sampler_free(grammarSampler) }
 
+        // (the adapters' scales for this request; the memory is cleared below, so nothing of another request's is kept)
+        var chosen = adapters
+        let set = chosen.withUnsafeMutableBufferPointer { adapters in
+            scales.withUnsafeMutableBufferPointer { llama_set_adapters_lora(context, adapters.baseAddress, adapters.count, $0.baseAddress) }
+        }
+        if set != 0 { throw ActingModelError.generationFailed }
         llama_memory_clear(llama_get_memory(context), true)
         var fed = 0
         for end in Self.batchEnds(count: prompt.count, userStart: prompt.starts(with: beforeUser) ? beforeUser.count : nil) {
@@ -256,6 +294,10 @@ public actor ActingModel {
     /// server's `/apply-template` gives it for this model. `beforeUser` is its part before the user's message.
     private func prompt(system: String, user: String) throws -> (whole: String, beforeUser: String) {
         guard let template = llama_model_chat_template(model, nil) else { throw ActingModelError.templateFailed }
+        if String(cString: template).contains(Self.gemmaTurn) {
+            let beforeUser = Self.gemmaTurn + "system\n" + Self.trimmed(system) + Self.gemmaTurnEnd
+            return (beforeUser + Self.gemmaTurn + "user\n" + Self.trimmed(user) + Self.gemmaTurnEnd + Self.gemmaTurn + "model\n", beforeUser)
+        }
         let texts = ["system", Self.trimmed(system), "user", Self.trimmed(user)].map { strdup($0) }
         defer { texts.forEach { free($0) } }
         guard !texts.contains(nil) else { throw ActingModelError.templateFailed }

@@ -57,9 +57,27 @@ private typealias Tokens = [(piece: String, logprob: Double)]
 private let packageDir = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-private func recorded() throws -> Recorded {
-    let url = packageDir.appendingPathComponent("../../fixtures/judge_recorded.json").standardizedFileURL
+private func recorded(_ name: String = "judge_recorded.json") throws -> Recorded {
+    let url = packageDir.appendingPathComponent("../../fixtures/\(name)").standardizedFileURL
     return try JSONDecoder().decode(Recorded.self, from: Data(contentsOf: url))
+}
+
+/// The Gemma base and its acting adapter (the v6 record's model: tools/record_judge.py --format v6), or a skip that
+/// says where they were looked for: $ACTING_BASE_FILE and $ACTING_ADAPTER_FILE, else tokki-models' shared/models
+/// ($MODEL_PATH, else the folder tokki-models beside the repository).
+private func gemmaFiles() throws -> (base: URL, adapter: URL) {
+    let env = ProcessInfo.processInfo.environment
+    let models = env["MODEL_PATH"].map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+        ?? packageDir.appendingPathComponent("../../../../tokki-models").standardizedFileURL
+    let base = env["ACTING_BASE_FILE"].map { URL(fileURLWithPath: $0) }
+        ?? models.appendingPathComponent("shared/models/gemma4-e2b-Q6_K-p4-v66k.gguf")
+    let adapter = env["ACTING_ADAPTER_FILE"].map { URL(fileURLWithPath: $0) }
+        ?? models.appendingPathComponent("shared/models/acting-gemma-c3e2-f16.gguf")
+    for file in [base, adapter] where !FileManager.default.fileExists(atPath: file.path) {
+        print("ActingModel: skipped, no \(file.lastPathComponent) ($ACTING_BASE_FILE, $ACTING_ADAPTER_FILE or $MODEL_PATH/shared/models)")
+        throw XCTSkip("no \(file.lastPathComponent)")
+    }
+    return (base, adapter)
 }
 
 /// The llama.cpp commit the framework in the package was built from (engine/scripts/build-llama-apple.sh writes it).
@@ -189,10 +207,10 @@ private func assertTheShape(_ got: Generated, of request: Recorded.Request, _ id
 }
 
 /// On the GPU an answer is the record's: its text, its pieces entry for entry and — with the record's llama.cpp — each
-/// token's log-probability within 1e-3. `entries` compares only the first so many (an answer cut at `maxTokens`).
-/// Returns the largest log-probability difference.
+/// token's log-probability within `within` (1e-3). `entries` compares only the first so many (an answer cut at
+/// `maxTokens`). Returns the largest log-probability difference.
 @discardableResult
-private func assertIsTheRecord(_ got: Generated, _ c: Recorded.Case, sameLlama: Bool, entries: Int? = nil,
+private func assertIsTheRecord(_ got: Generated, _ c: Recorded.Case, sameLlama: Bool, entries: Int? = nil, within: Double = 1e-3,
                                file: StaticString = #filePath, line: UInt = #line) -> (value: Double, at: String) {
     let theirs = Array(c.tokens.prefix(entries ?? c.tokens.count))
     XCTAssertEqual(got.text, entries == nil ? c.answer : theirs.map(\.piece).joined(), "\(c.id): the answer", file: file, line: line)
@@ -201,13 +219,83 @@ private func assertIsTheRecord(_ got: Generated, _ c: Recorded.Case, sameLlama: 
     guard got.tokens.count == theirs.count else { return worst }
     for (i, (mine, theirs)) in zip(got.tokens, theirs).enumerated() {
         let d = abs(mine.logprob - theirs.logprob)
-        if sameLlama { XCTAssertLessThanOrEqual(d, 1e-3, "\(c.id): the log-probability of token \(i)", file: file, line: line) }
+        if sameLlama { XCTAssertLessThanOrEqual(d, within, "\(c.id): the log-probability of token \(i)", file: file, line: line) }
         if d > worst.value { worst = (d, "\(c.id) token \(i)") }
     }
     return worst
 }
 
 final class RecordedTests: XCTestCase {
+    /// The Gemma base with the acting adapter on (v6, as the app runs it) on the GPU, all sixty of its record: the text,
+    /// the token list entry for entry, each token's log-probability within 5e-3 and each sentence's confidence within
+    /// 0.02 and on the server's side of 0.5. With the adapter off (scale 0) the base answers otherwise.
+    ///
+    /// The log-probabilities are not the server's to the last bit, as the Qwen model's are: on the Mac that recorded,
+    /// up to 3.2e-3 apart (a sentence's confidence up to 1.7e-3), with every text and token the same. Feeding the prompt
+    /// in one batch, without the user's checkpoint, or with the server's 10 threads changes nothing of that; why they
+    /// differ is not known.
+    func testTheGemmaAnswersAreTheServers() async throws {
+        let files = try gemmaFiles()
+        let reference = try recorded("judge_recorded_v6.json")
+        XCTAssertEqual(reference.cases.count, 60)
+        let before = footprintMB()
+        var model: ActingModel!
+        let load = try seconds { model = try ActingModel(path: files.base, adapters: [files.adapter]) }
+        let after = footprintMB()
+        XCTAssertEqual(model.adapterCount, 1)
+        guard model.usesGPU else { throw XCTSkip("no GPU here: the recorded answers are the GPU's") }
+        let sameLlama = reference.isTheFrameworksLlama
+        var times: [Double] = []
+        var tokenDiff = (value: 0.0, at: "-")
+        var confidenceDiff = (value: 0.0, at: "-")
+        for c in reference.cases {
+            let got = try await ask(model, c.request)
+            times.append(got.seconds)
+            assertTheShape(got, of: c.request, c.id)
+            XCTAssertTrue(got.finished, "\(c.id): the answer ends within the studio's budget")
+            let worst = assertIsTheRecord(got, c, sameLlama: sameLlama, within: 5e-3)
+            if worst.value > tokenDiff.value { tokenDiff = worst }
+            let names = faces(ofGrammar: c.request.grammar)
+            let mine = confidences(got.tokens, faces: names)
+            let theirs = confidences(c.tokens.map { ($0.piece, $0.logprob) }, faces: names)
+            XCTAssertEqual(mine.count, theirs.count, "\(c.id): the beat lines")
+            for (i, (a, b)) in zip(mine, theirs).enumerated() {
+                XCTAssertEqual(a, b, accuracy: 0.02, "\(c.id): the confidence of sentence \(i)")
+                XCTAssertEqual(a < 0.5, b < 0.5, "\(c.id): sentence \(i) is on the server's side of 0.5 (\(b) there, \(a) here)")
+                if abs(a - b) > confidenceDiff.value { confidenceDiff = (abs(a - b), "\(c.id) sentence \(i)") }
+            }
+        }
+        // the adapter taken off: the base alone, not the acting model (its answer to the first message differs)
+        let first = try XCTUnwrap(reference.cases.first)
+        let off = try await model.generate(system: first.request.system, user: first.request.user, grammar: first.request.grammar,
+                                           maxTokens: first.request.max_tokens, adapterScales: [0])
+        XCTAssertNotEqual(off.tokens.map(\.logprob), first.tokens.map(\.logprob), "the base alone answers as the acting model")
+        let on = try await ask(model, first.request)
+        XCTAssertEqual(on.tokens.map(\.piece), first.tokens.map(\.piece), "the adapter on again after it was off")
+        do {
+            _ = try await model.generate(system: "a", user: "b", grammar: "", maxTokens: 1, adapterScales: [1, 1])
+            XCTFail("two scales for one adapter")
+        } catch let error as ActingModelError {
+            XCTAssertEqual(error, .requestInvalid)
+        }
+        print(String(format: "ActingModel (Gemma + adapter): 60 answers, load %.2f s (memory %.0f -> %.0f MB), per message mean %.3f s, max %.3f s",
+                     load, before, after, times.reduce(0, +) / Double(max(1, times.count)), times.max() ?? 0))
+        print(String(format: "ActingModel (Gemma + adapter): largest log-probability difference %.2e (%@), largest confidence difference %.2e (%@)",
+                     tokenDiff.value, tokenDiff.at, confidenceDiff.value, confidenceDiff.at)
+              + (sameLlama ? "; llama.cpp \(reference.server.commit) here and at the server" : "; NOT the server's llama.cpp"))
+    }
+
+    /// An adapter that is not there, or not one of this model's, is refused when the model is read.
+    func testAnAdapterThatCannotBeReadIsRefused() throws {
+        let files = try gemmaFiles()
+        XCTAssertThrowsError(try ActingModel(path: files.base, adapters: [URL(fileURLWithPath: "/nonexistent.gguf")], gpu: false)) {
+            XCTAssertEqual($0 as? ActingModelError, .adapterNotFound)
+        }
+        XCTAssertThrowsError(try ActingModel(path: files.base, adapters: [files.base], gpu: false)) {
+            XCTAssertEqual($0 as? ActingModelError, .adapterUnreadable)
+        }
+    }
+
     /// On the GPU, all sixty: the text, the token list entry for entry (the end token's empty piece included), each token's
     /// log-probability within 1e-3 and each sentence's confidence within 0.02 of the server's and on the same side of 0.5
     /// (below it a sentence is acted mildly). The framework is built from the llama.cpp commit of the server that recorded
@@ -408,7 +496,7 @@ final class RecordedTests: XCTestCase {
             return best
         }
         let faceNames = words(ofRule: "face"), acts = words(ofRule: "act"), categories = words(ofRule: "tail")
-        XCTAssertEqual([faceNames.count, acts.count, categories.count], [17, 13, 3])
+        XCTAssertEqual([faceNames.count, acts.count, categories.count], [19, 13, 3])
         let beat = try await longest(faceNames.flatMap { face in ([""] + acts.map { "," + $0 }).map { "\(face)\($0),3,hold" } })
         let hidden = try await longest(faceNames.map { "h,\($0),2" })
         let category = try await longest(categories.map { "c,\($0),3" })
