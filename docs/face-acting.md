@@ -953,7 +953,7 @@
 ### 연기 모델 (`pipeline/chat_classify.py`)
 
 메시지를 연기자와 같은 규칙으로 문장마다 나눠 연기 모델에 묻고, 문장마다 받은 표정·의도·세기로 연기한다(형식은 아래 "액팅 형식 v2", v4, "액팅 형식 v6").
-스튜디오의 모델은 v6 3차(`gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`, Gemma 4 E2B: v4 줄에 모델이 고른 몸짓, 아픔·역겨움 표정. 단어 목록을 66,429개로 줄인 1.98 GB 파일)이고, 줄이기 전 파일(`gemma4-e2b-acting-c3-Q6_K-p4.gguf`), 2차(`gemma4-e2b-acting-c2-Q6_K-p4.gguf`)와 v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식)도 고를 수 있다.
+스튜디오의 모델은 v6 3차(Gemma 4 E2B 베이스 `models/gemma4-e2b-Q6_K-p4-v66k.gguf`에 연기 어댑터 `models/acting-gemma-c3e2-f16.gguf`를 얹는다: v4 줄에 모델이 고른 몸짓, 아픔·역겨움 표정. 베이스는 단어 목록을 66,429개로 줄인 1.99 GB. 어댑터를 합친 파일 `gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`와 판정이 같다)이고, 줄이기 전 파일(`gemma4-e2b-acting-c3-Q6_K-p4.gguf`), 2차(`gemma4-e2b-acting-c2-Q6_K-p4.gguf`)와 v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식)도 고를 수 있다.
 학습은 tokki-models 저장소의 `acting/`에서 한다(문서 `docs/acting-model.md`).
 모델은 "무엇을, 얼마나"만 정하고, 시간·시선·입·리듬은 연기자가 맡는다(클립을 틀지 않는다).
 
@@ -1035,12 +1035,12 @@
   이번: 2: 근데 너무 졸려.
   ```
   앞의 연기는 바뀌지 않는다. 채팅은 아직 메시지를 통째로 보내므로 테스트로만 확인한다.
-- **학습한 모델:** `./studio.sh --open --model=gemma4-e2b-acting-c3-Q6_K-p4-v66k`처럼 모델 파일 이름을 주면 그 모델을 8092에 켠다. 변수는 위 "모델 켜기".
-  - v6 Gemma 파일(3.2 GB)은 이 저장소에 없다. tokki-models 의 `shared/models/`에 있고, 없으면 그쪽에서
-    `ADAPTER=acting/adapters/gemma-c3 shared/scripts/merged_gguf.sh`로 만든다. v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식:
-    표정·의도·세기·누름)는 Git LFS로 들어 있다.
-  - 이름은 `models/`, `build/models/`, `$MODEL_PATH/shared/models/` 순서로 찾고(`.gguf`는 빼도 된다), 경로를 그대로 줘도 된다. 없으면 있는 모델을 보이고 멈춘다.
-  - **기본 모델:** `--model`이 없으면 `ACTING_MODEL`이 가리키는 모델을 켠다(비어 있으면 켜지 않는다). 모델 없이 실행하려면 `--no-model`.
+- **학습한 모델:** `./studio.sh --open --model=gemma4-e2b-Q6_K-p4-v66k --adapter=acting-gemma-c3e2-f16`처럼 모델(과 어댑터) 파일 이름을 주면 그 모델을 8092에 켠다(어댑터는 `llama-server --lora`). 변수는 위 "모델 켜기".
+  - 3차의 베이스와 어댑터, v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식: 표정·의도·세기·누름)는 Git LFS로 들어 있다. 어댑터를
+    합친 파일, 줄이기 전 파일, 2차는 tokki-models 의 `shared/models/`에 있고, 없으면 그쪽에서
+    `ADAPTER=acting/adapters/gemma-c3 shared/scripts/merged_gguf.sh`로 만든다.
+  - 모델과 어댑터 이름은 `models/`, `build/models/`, `$MODEL_PATH/shared/models/` 순서로 찾고(`.gguf`는 빼도 된다), 경로를 그대로 줘도 된다. 없으면 있는 모델을 보이고 멈춘다. 형식은 파일 이름으로 정한다(`acting-c<n>`이나 어댑터의 `acting-gemma-c<n>`이면 v6).
+  - **기본 모델:** `--model`이 없으면 `ACTING_MODEL`(과 `ACTING_ADAPTER`)이 가리키는 모델을 켠다(비어 있으면 켜지 않는다). `--model`만 주면 어댑터는 얹지 않는다. 모델 없이 실행하려면 `--no-model`.
   - 8092에 이미 떠 있는 서버가 있으면 그 서버를 그대로 쓰고 형식만 파일 이름으로 정한다. 모델을 바꿀 때는 그 서버를 먼저 끈다.
   - 액팅의 새 대사는 대사 모델이 있어야 한다(`--writer`).
   - 전에는 `--v2`가 v5 모델, v2 모델, 흉내 서버 중 있는 것을 골라 켰다. 옵션 이름(v2)·형식(v4)·모델(v5)의 번호가 달라 헷갈려서 모델을 이름으로 고르게 바꿨다.
@@ -1097,7 +1097,7 @@ v4 줄의 세기 뒤에 모델이 고른 몸짓을 하나 붙인다. 몸짓이 �
 - **비교표**(`tools/chat_compare.py` → `build/chat_compare/index.html`): 연기를 재생하지 않고 메시지를 한 번에 표로 본다.
   - 메시지(`catalog/chat_compare.json`, 50개, 묶음과 기대하는 연기)마다 모델 판정, 연출 예산 뒤 실제 연기, 단어 규칙이었다면 할 몸짓을 보인다.
   - 규칙과 실제 몸짓이 다른 줄은 노랗게 표시한다. 의심스러운 줄만 채팅에서 보낸다.
-  - 모델은 스튜디오와 같이 `ACTING_URL`·`ACTING_FORMAT`을 쓴다. 예: `./studio.sh --model=gemma4-e2b-acting-c3-Q6_K-p4-v66k`를 켠 뒤
+  - 모델은 스튜디오와 같이 `ACTING_URL`·`ACTING_FORMAT`을 쓴다. 예: `./studio.sh --model=gemma4-e2b-Q6_K-p4-v66k --adapter=acting-gemma-c3e2-f16`을 켠 뒤
     `.venv/bin/python tools/chat_compare.py --url http://127.0.0.1:8092 --format v6 --samples`(`--samples`: 샘플 대화의 메시지도).
   - 메시지를 하나씩 따로 보낸 연기다. 앞 대화의 영향은 채팅에서 본다.
 

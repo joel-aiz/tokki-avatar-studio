@@ -35,7 +35,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글
 | 웹 | `engine/scripts/build-web.sh`, `engine/scripts/serve-web.sh` → http://127.0.0.1:8790 (묶음 `bundle`과 샘플 대화 `chat_samples.json`을 함께 내준다) |
 | 웹 맥과 같은 계획·그림 확인 | `node engine/web/test/parity.mjs` (`build-web.sh`가 만든 `pkg-node`와, `cd engine && cargo test`가 쓰는 `engine/fixtures/out/native/*`가 필요하다. 맥의 기준 파일은 커밋하지 않고 `cargo test`가 쓰므로 `cargo test`를 먼저 돌린다) |
 | 웹 예제 시험 | `node engine/web/test/example_smoke.mjs` (가짜 시계로 메시지·샘플·30초 재계획·autodemo를 돌린다) |
-| iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(`ActingModel` 패키지가 쓰는 `llama.xcframework`를 만든다. 없으면 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 tokki-models의 `shared/models`에 모델 파일 두 개(「만들기와 모델 파일」), `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 골라 실행 |
+| iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(`ActingModel` 패키지가 쓰는 `llama.xcframework`를 만든다. 없으면 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 `git lfs pull`(모델 파일 두 개, 「만들기와 모델 파일」), `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 골라 실행 |
 | iOS 시뮬레이터 빌드 | `xcodebuild -project AvatarExample.xcodeproj -scheme AvatarExample -destination 'platform=iOS Simulator,name=iPhone 15 Pro,OS=17.5' build` (`engine/apple/Example`에서) |
 | Android | `engine/scripts/build-android.sh`, `cd engine/android && ./gradlew assembleDebug` (.aar는 아직 없고, .so와 바인딩이 예제 앱에 바로 들어간다. `build-android.sh`가 묶음과 `chat_samples.json`을 앱 assets로 복사한다) |
 | 앱에 넘길 패키지 | 스튜디오의 「패키지」 탭에서 플랫폼을 고르고 「패키지 만들기」, 또는 `.venv/bin/python tools/engine_package.py [--platforms ios android] [--model [--no-model-file]]` → `build/engine_package/`. iOS는 Swift 패키지 `AvatarEngine`이고, 「iOS에서 연기 모델 사용」(`--model`)을 켜면 모델을 돌리는 Swift 패키지 `ActingModel`과 모델 파일(`ios/models/`, 1.3 GB, 먼저 `git lfs pull`)이 함께 들어간다. 모델은 둘 다 있어야 돈다. 앱이 모델 파일을 따로 내려받게 할 때만 「모델 파일 포함」을 끈다(`--no-model-file`). Android는 `.so` 3종과 Kotlin 바인딩이고, 둘 다 카탈로그 전체 묶음 `bundle/`이 들어간다. `package.json`에 만든 시각·커밋·아이템 수·파일 크기가 남는다. 카탈로그 전체 묶음을 스스로 만들므로 `fixtures.sh`는 필요 없다. Android는 `build-android.sh --libs 폴더`로 라이브러리와 바인딩만 만들어 예제 앱은 건드리지 않는다. 빌드가 실패하면 이전 패키지가 그대로 남는다. 앱에서 쓰는 법과 「바뀐 것과 앱이 할 일」을 적은 `docs/engine-app-guide.md`가 패키지 폴더에 `engine-app-guide.md`로 함께 들어간다(패키지를 만든 때의 문서) |
@@ -187,7 +187,7 @@ if (chat.interrupt(now)) {                                 // 연기 중단
 ## 아이폰에서 연기 모델로 판정하기
 스튜디오 채팅 탭은 메시지마다 연기 모델(연기 3차, Gemma 4 E2B)에게 문장별 표정·말의 의도·세기·몸짓, 숨긴 감정, 유해 표현 여부를 묻고 그 답으로 연기한다. 같은 일을 아이폰이 한다. 같은 글을 스튜디오(모델을 켠 상태)에 넣었을 때와 같은 연기가 나오게 하는 것이 목표다.
 
-- **모델**: 베이스 `gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)에 연기 어댑터 `acting-gemma-c3e2-f16.gguf`(48 MB)를 얹는다. 스튜디오의 합친 파일(`gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`)과 판정이 같다. 앱에서 번역도 돌리기로 했는데, 번역은 어댑터를 끈 베이스로 하므로 베이스를 한 번만 갖도록 둘로 나눴다(합친 파일과 베이스를 따로 가지면 약 4 GB).
+- **모델**: 베이스 `gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)에 연기 어댑터 `acting-gemma-c3e2-f16.gguf`(48 MB)를 얹는다. 스튜디오도 같은 두 파일을 띄운다(어댑터를 합친 파일 `gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`와도 판정이 같다). 앱에서 번역도 돌리기로 했는데, 번역은 어댑터를 끈 베이스로 하므로 베이스를 한 번만 갖도록 둘로 나눴다(합친 파일과 베이스를 따로 가지면 약 4 GB).
 - **형식**: v6(`pipeline/chat_classify.py`의 `PROMPT_V6`, `ask_v6`). 한 줄이 `<표정>[,<의도>],<세기>[,<몸짓>][,hold]`이다. 모델이 고른 몸짓 가운데 사람이 어색하다고 평가한 것(`CUE_ALLOW` 밖: 윙크, 깡충. `CUE_SKIP_FACES`: 애정·단호한 얼굴의 가슴에 손, 화난 얼굴의 주먹)은 `none`으로 읽는다. 예전 모델 v5의 형식 v4도 그대로 읽는다(`JudgeFormat.v4`). 듣는 쪽 반응은 두 형식 모두에 없다.
 - **앞 대화 정책**: 앞 대화를 보고 확신하지 못한 문장(0.5 미만, `TALK_UNSURE`)이 있으면 메시지를 혼자 한 번 더 묻는다(`judgeAloneRequest`). 혼자 읽은 판정이 0.9 이상 확신하고(`ALONE_SURE`) 표정이 멀면 그 문장은 혼자 읽은 판정(몸짓 포함)을 쓴다. 스튜디오와 같다. 앞 대화가 메시지를 끌고 가는 일을 막는다("한 번만 더 그러면 진짜 화낼 거야."가 다정한 대화 뒤에 애정으로 읽혔다).
 
@@ -311,11 +311,11 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 
 만들기와 모델 파일:
 - `engine/scripts/build-llama-apple.sh`: 고정한 커밋 하나를 GitHub에서 내려받아(처음 한 번, 네트워크 필요) `engine/build/llama.cpp`에 두고 llama.cpp의 `build-xcframework.sh`로 iOS 기기·iOS 시뮬레이터·macOS용 `engine/apple/ActingModel/llama.xcframework`를 만든다(git, cmake, Xcode 필요, 세 조각에 약 2분 40초). 이미 있으면 아무것도 하지 않는다. 프레임워크는 커밋하지 않는다. 시뮬레이터 조각은 arm64만으로 만든다(llama.cpp 스크립트의 시뮬레이터 두 줄을 고쳐서 빌드한다. 이유는 「모델로 판정하는 시간과 크기」). 그래서 인텔 맥의 시뮬레이터에서는 이 프레임워크를 링크할 수 없다. 예전 스크립트가 만든 프레임워크(시뮬레이터 조각이 arm64 + x86_64)가 있으면 다시 만든다.
-- 모델 파일 두 개는 이 저장소에 없다. tokki-models의 `shared/models/`에 있는 `gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)와 `acting-gemma-c3e2-f16.gguf`(48 MB)다(만드는 법은 tokki-models `shared/README.md`). 패키지는 파일 주소를 받을 뿐 내려받지 않는다.
-- 예제는 빌드할 때 두 파일이 모두 있으면 앱에 넣고(빌드 후 스크립트가 복사한다), 하나라도 없으면 모델 없이 빌드해 단어 규칙으로 돈다. 찾는 곳은 빌드 환경 변수 `MODEL_PATH`의 `shared/models`, 없으면 이 저장소 옆의 `tokki-models/shared/models`다. 파일마다 `ACTING_BASE_FILE`, `ACTING_ADAPTER_FILE`로 바꿀 수 있다(`ACTING_BASE_FILE=/nonexistent xcodebuild …`는 모델 없는 앱을 만든다). 복사할 때 수정 시각을 보존하고, 같은 크기·시각의 파일이 이미 앱에 있으면 `… already bundled`라고 하고 다시 복사하지 않아서 기기에 2 GB를 매번 다시 보내지 않는다. 예전 v5 모델 파일이 앱에 남아 있으면 지운다.
-- 아이폰용으로 빌드할 때 순서: 모델 파일 두 개를 위 자리에 두기, `engine/scripts/build-llama-apple.sh`, `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 고른 뒤 실행.
+- 모델 파일 두 개 `models/gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)와 `models/acting-gemma-c3e2-f16.gguf`(48 MB)는 저장소에 Git LFS로 들어 있다(`.gitattributes`. 만드는 법은 tokki-models `shared/README.md`). `git lfs pull`을 하지 않으면 130바이트 남짓한 포인터 파일일 뿐이다. 베이스는 GitHub LFS의 파일당 한도(2 GB)까지 약 5 MB 남는다. 패키지는 파일 주소를 받을 뿐 내려받지 않는다.
+- 예제는 빌드할 때 두 파일이 모두 있으면 앱에 넣고(빌드 후 스크립트가 복사한다), 하나라도 없으면 모델 없이 빌드해 단어 규칙으로 돈다. 파일이 1 MB보다 작으면(LFS 포인터) 넣지 않고 `git lfs pull`을 하라는 메시지를 낸다. 파일마다 `ACTING_BASE_FILE`, `ACTING_ADAPTER_FILE`로 바꿀 수 있다(`ACTING_BASE_FILE=/nonexistent xcodebuild …`는 모델 없는 앱을 만든다). 복사할 때 수정 시각을 보존하고, 같은 크기·시각의 파일이 이미 앱에 있으면 `… already bundled`라고 하고 다시 복사하지 않아서 기기에 2 GB를 매번 다시 보내지 않는다. 예전 v5 모델 파일이 앱에 남아 있으면 지운다.
+- 아이폰용으로 빌드할 때 순서: `git lfs pull`, `engine/scripts/build-llama-apple.sh`, `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 고른 뒤 실행.
 - `tools/record_judge.py`로 v5 모델의 답을 다시 기록하면 같은 60개가 되지 않을 수 있다. 메시지 중 21개는 이전 폰 실험의 `build/spike-model-ios/cases.json`에서 오는데 그 파일은 저장소에 없고, 없으면 다른 60개가 뽑힌다. `--format v6`는 v5 기록의 60개를 그대로 묻는다. 서버는 `LLAMA_SERVER` 환경 변수나 `PATH`에서만 찾는다.
-- `cd engine/apple/ActingModel && swift test`는 모델 파일이 있어야 돈다. v5 모델은 `ACTING_MODEL_FILE`, Gemma 베이스와 어댑터는 `ACTING_BASE_FILE`·`ACTING_ADAPTER_FILE`(없으면 `MODEL_PATH` 또는 옆의 tokki-models의 `shared/models`)로 경로를 줄 수 있다. 없으면 그 모델이 필요한 시험은 건너뛰고 그렇게 알린다.
+- `cd engine/apple/ActingModel && swift test`는 모델 파일이 있어야 돈다. v5 모델은 `ACTING_MODEL_FILE`, Gemma 베이스와 어댑터는 `ACTING_BASE_FILE`·`ACTING_ADAPTER_FILE`(없으면 `models/`)로 경로를 줄 수 있다. 없으면 그 모델이 필요한 시험은 건너뛰고 그렇게 알린다.
 
 ## 규칙이 앱에 들어가는 방법
 - **로직은 Rust 코드**로 엔진에 컴파일된다: 얼굴 규칙(`face.rs`), 곡선(`curves.rs`), 계획 읽기(`performance.rs`), 몸·클립(`body.rs`), 글 읽기(`text.rs`, `feeling.rs`, `mood.rs`), 입 모양(`mouth.rs`), 연기자(`actor/`), 대화(`chat.rs`).
@@ -446,7 +446,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | | 만들고 실행 | 직접 입력 없이 확인하는 스위치(autodemo) |
 |---|---|---|
 | 웹 | `engine/scripts/build-web.sh`, `engine/scripts/serve-web.sh`가 `bundle`과 `chat_samples.json`을 링크로 내준다(커밋하지 않는다) | 주소에 `?autodemo=1`: 첫 샘플의 글을 첫 메시지는 0초에, 이어서 2초 간격으로 보내고 마지막 메시지 35초 뒤 `autodemo done`. 콘솔 접두사 `[avatar]` |
-| iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(없으면 `ActingModel` 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 tokki-models의 `shared/models`에 모델 파일 두 개(「만들기와 모델 파일」), `cd engine/apple/Example && xcodegen generate`, Xcode에서 서명 팀을 골라 실행. `project.yml`이 `chat_samples.json`을 앱 자원으로 넣는다 | 실행 인자 `-autodemo` (예: `xcrun simctl launch --console-pty booted dev.avatar.AvatarExample -autodemo`). Xcode 콘솔에 `plan … ms`, `frame ms … (two avatars)` |
+| iOS | 순서대로: `engine/scripts/fixtures.sh`, `engine/scripts/build-llama-apple.sh`(없으면 `ActingModel` 패키지를 풀 수 없어 빌드가 실패한다), `engine/scripts/build-ios.sh`, 모델을 앱에 넣으려면 `git lfs pull`(모델 파일 두 개, 「만들기와 모델 파일」), `cd engine/apple/Example && xcodegen generate`, Xcode에서 서명 팀을 골라 실행. `project.yml`이 `chat_samples.json`을 앱 자원으로 넣는다 | 실행 인자 `-autodemo` (예: `xcrun simctl launch --console-pty booted dev.avatar.AvatarExample -autodemo`). Xcode 콘솔에 `plan … ms`, `frame ms … (two avatars)` |
 | Android | `engine/scripts/build-android.sh`가 묶음과 `chat_samples.json`을 앱 assets로 복사한다. `cd engine/android && ./gradlew assembleDebug` | 인텐트 `--ez autodemo true` (예: `adb shell am start -n dev.avatar.example/.MainActivity --ez autodemo true`). `adb logcat -s avatar` |
 
 - 메시지마다 `plan … ms`, 1초마다 프레임 시간, 30초 재계획 줄이 로그에 찍힌다.

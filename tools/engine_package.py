@@ -5,10 +5,9 @@ usage: .venv/bin/python tools/engine_package.py [--platforms ios android] [--mod
        ios/AvatarEngine/   the Swift package (Package.swift, AvatarFFI.xcframework, Sources): added to an app in Xcode
        ios/ActingModel/    with --model: the Swift package that runs the acting model (llama.xcframework)
        ios/models/         with --model: the model's own files, the Gemma 4 base (gemma4-e2b-Q6_K-p4-v66k.gguf, 1.99 GB)
-                           and the acting adapter put on it (acting-gemma-c3e2-f16.gguf, 48 MB), from tokki-models'
-                           shared/models (MODEL_PATH, else ../tokki-models). --no-model-file leaves them out, for an
-                           app that brings its own. The model judges a message only with both: the package that runs
-                           it and its files
+                           and the acting adapter put on it (acting-gemma-c3e2-f16.gguf, 48 MB), from models/ (Git LFS,
+                           so `git lfs pull` first). --no-model-file leaves them out, for an app that brings its own.
+                           The model judges a message only with both: the package that runs it and its files
        ios/bundle/         the whole catalog's data the engine reads (pipeline/engine_bundle.py --all)
        android/jniLibs/    libavatar_ffi.so of arm64-v8a, armeabi-v7a and x86_64
        android/java/       the Kotlin bindings (uniffi/avatar_ffi/avatar_ffi.kt; they need net.java.dev.jna:jna)
@@ -40,9 +39,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "engine"
 BUNDLE = ROOT / "build" / "engine_bundle"
 OUT = Path(os.environ.get("AVATAR_ENGINE_PACKAGE") or ROOT / "build" / "engine_package")
-# the acting model the iOS example bundles: the base and the acting adapter (not in this repository)
-_MODELS_AT = Path(os.environ.get("MODEL_PATH") or ROOT.parent / "tokki-models").expanduser() / "shared" / "models"
-MODELS = (_MODELS_AT / "gemma4-e2b-Q6_K-p4-v66k.gguf", _MODELS_AT / "acting-gemma-c3e2-f16.gguf")
+# the acting model the iOS example bundles: the base and the acting adapter (Git LFS)
+MODELS = (ROOT / "models" / "gemma4-e2b-Q6_K-p4-v66k.gguf", ROOT / "models" / "acting-gemma-c3e2-f16.gguf")
 GUIDE = ROOT / "docs" / "engine-app-guide.md"  # how an app uses the engine and what changed: goes with the package
 
 PLATFORMS = {"ios": "iOS", "android": "Android"}  # in the order they are built and shown
@@ -101,15 +99,16 @@ def commit():
 
 
 def check_model():
-    """RuntimeError unless the model's files are there and are GGUF files."""
+    """RuntimeError unless the model's files are there and are GGUF files (before `git lfs pull` each is a pointer, a
+    few lines of text)."""
     for model in MODELS:
         try:
             with open(model, "rb") as f:
                 gguf = f.read(4) == b"GGUF"
         except OSError:
-            raise RuntimeError(f"연기 모델 파일이 없다: {model}. tokki-models 의 shared/models 에 두거나 MODEL_PATH 를 정한다.") from None
+            raise RuntimeError(f"연기 모델 파일이 없다: {model}. 먼저 git lfs pull 을 돌린다.") from None
         if not gguf:
-            raise RuntimeError(f"연기 모델 파일이 GGUF 가 아니다: {model}.")
+            raise RuntimeError(f"연기 모델 파일이 GGUF 가 아니다(Git LFS 포인터?): {model}. 먼저 git lfs pull 을 돌린다.")
 
 
 def copy_model(target):

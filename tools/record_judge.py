@@ -8,8 +8,8 @@ The server is stopped when the script ends, also on an error or Ctrl-C. Nothing 
 usage: .venv/bin/python tools/record_judge.py [--out PATH] [--model PATH]
        .venv/bin/python tools/record_judge.py --format v6 [--model BASE --lora ADAPTER]
 Needs models/qwen-acting-v5-Q4_K_M.gguf and llama-server (LLAMA_SERVER, else the PATH).
---format v6 asks the Gemma model as the app runs it, the base with the acting adapter on (tokki-models shared/models:
-gemma4-e2b-Q6_K-p4-v66k.gguf, acting-gemma-c3e2-f16.gguf; MODEL_PATH, else ../tokki-models), as chat_classify.ask_v6
+--format v6 asks the Gemma model as the app runs it, the base with the acting adapter on (models/, Git LFS:
+gemma4-e2b-Q6_K-p4-v66k.gguf, acting-gemma-c3e2-f16.gguf), as chat_classify.ask_v6
 asks (without top_logprobs: the answer is the same), the same sixty messages as the v4 record, into
 engine/fixtures/judge_recorded_v6.json. The cases: the sample chats'
 messages (catalog/chat_samples.json), the 21 messages of the earlier phone experiment (build/spike-model-ios/cases.json),
@@ -39,9 +39,8 @@ import chat_classify as cc  # noqa: E402
 
 MODEL = ROOT / "models" / "qwen-acting-v5-Q4_K_M.gguf"
 OUT = ROOT / "engine" / "fixtures" / "judge_recorded.json"
-MODELS_V6 = Path(os.environ.get("MODEL_PATH") or ROOT.parent / "tokki-models").expanduser() / "shared" / "models"
-BASE_V6 = MODELS_V6 / "gemma4-e2b-Q6_K-p4-v66k.gguf"
-ADAPTER_V6 = MODELS_V6 / "acting-gemma-c3e2-f16.gguf"
+BASE_V6 = ROOT / "models" / "gemma4-e2b-Q6_K-p4-v66k.gguf"
+ADAPTER_V6 = ROOT / "models" / "acting-gemma-c3e2-f16.gguf"
 OUT_V6 = ROOT / "engine" / "fixtures" / "judge_recorded_v6.json"
 SAMPLES = ROOT / "catalog" / "chat_samples.json"
 SPIKE = ROOT / "build" / "spike-model-ios" / "cases.json"
@@ -195,8 +194,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--format", choices=("v4", "v6"), default="v4")
     ap.add_argument("--out", help=f"default {OUT.relative_to(ROOT)} (v6: {OUT_V6.relative_to(ROOT)})")
-    ap.add_argument("--model", help=f"default {MODEL.relative_to(ROOT)} (v6: {BASE_V6})")
-    ap.add_argument("--lora", help=f"the adapter put on the model (v6 default: {ADAPTER_V6})")
+    ap.add_argument("--model", help=f"default {MODEL.relative_to(ROOT)} (v6: {BASE_V6.relative_to(ROOT)})")
+    ap.add_argument("--lora", help=f"the adapter put on the model (v6 default: {ADAPTER_V6.relative_to(ROOT)})")
     ap.add_argument("--again", action="store_true",
                     help="ask the cases of the record at --out again, their requests as the studio makes them now (the "
                          "grammar changed: a face added), instead of picking the sixty anew")
