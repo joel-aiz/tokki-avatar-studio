@@ -140,6 +140,8 @@ private func withoutSure(_ labelsJson: String) -> (labels: String, sure: [Double
 struct MeasuredCase: Codable {
     let id: String
     let ms: Double
+    /// ...of which the request read, up to the first token (the rest makes the answer's tokens)
+    let promptMs: Double
     let tokens: Int
     let finished: Bool
     /// the answer's text is the studio's
@@ -214,7 +216,8 @@ struct MeasureReport: Codable {
             let sureDiff = here.sure.count == there.sure.count && !here.sure.isEmpty ? zip(here.sure, there.sure).map { abs($0 - $1) }.max() : nil
             let side = { (p: Double) -> Int in [0.5, 0.6, 0.7, 0.9].filter { p >= $0 }.count }
             let crossed = here.sure.count != there.sure.count || zip(here.sure, there.sure).contains { side($0) != side($1) }
-            measured.append(MeasuredCase(id: c.id, ms: (ms * 10).rounded() / 10, tokens: mine.count, finished: generated.finished,
+            measured.append(MeasuredCase(id: c.id, ms: (ms * 10).rounded() / 10, promptMs: (generated.promptSeconds * 10000).rounded() / 10,
+                                         tokens: mine.count, finished: generated.finished,
                                          sameAnswer: generated.text == c.answer, sameLabels: here.labels == there.labels,
                                          sureDiff: sureDiff, crossed: crossed, sure: here.sure, studioSure: there.sure,
                                          logprobDiff: diff, studioSeconds: c.seconds))
@@ -232,8 +235,14 @@ struct MeasureReport: Codable {
     var battery: Double?
     if let b = before.battery, let a = after.battery { battery = (b - a) * 100 }
     let sureDiff = measured.compactMap(\.sureDiff).max() ?? 0
-    var summary = String(format: "측정 %d건 · 평균 %.0f ms · 중간값 %.0f ms · 최대 %.0f ms · 답 같음 %d/%d · 라벨 같음 %d/%d (확신 차이 최대 %.4f, 문턱 넘음 %d) · 메모리 최대 %.0f MB · 발열 %@→%@ (최악 %@)",
-                         measured.count, mean, median, times.last ?? 0, measured.filter(\.sameAnswer).count, measured.count,
+    let promptMean = measured.map(\.promptMs).reduce(0, +) / Double(max(measured.count, 1))
+    #if DEBUG
+    let build = "Debug"
+    #else
+    let build = "Release"
+    #endif
+    var summary = String(format: "측정 %d건 (%@) · 평균 %.0f ms (프롬프트 %.0f ms) · 중간값 %.0f ms · 최대 %.0f ms · 답 같음 %d/%d · 라벨 같음 %d/%d (확신 차이 최대 %.4f, 문턱 넘음 %d) · 메모리 최대 %.0f MB · 발열 %@→%@ (최악 %@)",
+                         measured.count, build, mean, promptMean, median, times.last ?? 0, measured.filter(\.sameAnswer).count, measured.count,
                          measured.filter(\.sameLabels).count, measured.count, sureDiff, measured.filter(\.crossed).count,
                          peak, before.thermal, after.thermal, worst)
     if let battery { summary += String(format: " · 배터리 %.0f%% 사용", battery) }

@@ -248,8 +248,10 @@ final class RecordedTests: XCTestCase {
         var times: [Double] = []
         var tokenDiff = (value: 0.0, at: "-")
         var confidenceDiff = (value: 0.0, at: "-")
+        var firstAnswer: Generated?
         for c in reference.cases {
             let got = try await ask(model, c.request)
+            firstAnswer = firstAnswer ?? got
             times.append(got.seconds)
             assertTheShape(got, of: c.request, c.id)
             XCTAssertTrue(got.finished, "\(c.id): the answer ends within the studio's budget")
@@ -265,13 +267,18 @@ final class RecordedTests: XCTestCase {
                 if abs(a - b) > confidenceDiff.value { confidenceDiff = (abs(a - b), "\(c.id) sentence \(i)") }
             }
         }
-        // the adapter taken off: the base alone, not the acting model (its answer to the first message differs)
+        // asked again after the others (the system turn kept from the request before): the same, to the bit
         let first = try XCTUnwrap(reference.cases.first)
+        let again = try await ask(model, first.request)
+        XCTAssertEqual(again.tokens.map(\.piece), firstAnswer?.tokens.map(\.piece), "the first request, asked again after the others")
+        XCTAssertEqual(again.tokens.map(\.logprob), firstAnswer?.tokens.map(\.logprob), "the first request, asked again after the others")
+        // the adapter taken off: the base alone, not the acting model (its answer to the first message differs)
         let off = try await model.generate(system: first.request.system, user: first.request.user, grammar: first.request.grammar,
                                            maxTokens: first.request.max_tokens, adapterScales: [0])
         XCTAssertNotEqual(off.tokens.map(\.logprob), first.tokens.map(\.logprob), "the base alone answers as the acting model")
         let on = try await ask(model, first.request)
-        XCTAssertEqual(on.tokens.map(\.piece), first.tokens.map(\.piece), "the adapter on again after it was off")
+        XCTAssertEqual(on.tokens.map(\.piece), firstAnswer?.tokens.map(\.piece), "the adapter on again after it was off")
+        XCTAssertEqual(on.tokens.map(\.logprob), firstAnswer?.tokens.map(\.logprob), "the adapter on again after it was off")
         do {
             _ = try await model.generate(system: "a", user: "b", grammar: "", maxTokens: 1, adapterScales: [1, 1])
             XCTFail("two scales for one adapter")
