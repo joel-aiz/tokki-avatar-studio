@@ -25,6 +25,8 @@ public struct Generated: Sendable {
     public let tokens: [(piece: String, logprob: Double)]
     /// How long the call took, from the request's text to the last token.
     public let seconds: Double
+    /// ...of which reading the request (its text made into tokens and fed to the model) up to the first token's logits.
+    public let promptSeconds: Double
     /// Whether the answer is whole: the model ended it (the last entry of `tokens` is the end token), or it stopped at
     /// `maxTokens` exactly where the grammar allows nothing more. `false` when `maxTokens` cut it short: lines may be
     /// missing — with the acting grammar the last line is the one that holds a harmful message back — so an app should
@@ -109,6 +111,12 @@ public actor ActingModel {
     private let adapters: [OpaquePointer?]
     /// How many adapters were read with the model: `generate`'s `adapterScales` has one scale for each.
     public nonisolated let adapterCount: Int
+    /// The system turn left in the model's memory by the request before, and the adapter scales it was computed with:
+    /// the next request that opens with the same turn, at the same scales, goes on from it. The prompt is always fed in
+    /// the same batches and the system turn is the first of them (`batchEnds`), so what is left is what would be computed
+    /// again, to the bit: only the time is saved. Empty when there is none (a request failed or was cancelled).
+    private var keptTurn: [llama_token] = []
+    private var keptScales: [Float] = []
 
     /// Reads the model file. Blocking (a second or so; longer the first time after a restart): call it off the main thread.
     /// - Parameter gpu: `false` computes on the CPU only, as the iOS simulator always does. That is slower than the GPU
@@ -222,18 +230,31 @@ public actor ActingModel {
         guard let grammarSampler = llama_sampler_init_grammar(vocab, grammar, "root") else { throw ActingModelError.grammarInvalid }
         defer { llama_sampler_free(grammarSampler) }
 
-        // (the adapters' scales for this request; the memory is cleared below, so nothing of another request's is kept)
+        // (the adapters' scales for this request; of another request's only the same system turn at the same scales is kept)
         var chosen = adapters
         let set = chosen.withUnsafeMutableBufferPointer { adapters in
             scales.withUnsafeMutableBufferPointer { llama_set_adapters_lora(context, adapters.baseAddress, adapters.count, $0.baseAddress) }
         }
         if set != 0 { throw ActingModelError.generationFailed }
-        llama_memory_clear(llama_get_memory(context), true)
+        let userStart = prompt.starts(with: beforeUser) && beforeUser.count < prompt.count ? beforeUser.count : nil
+        let memory = llama_get_memory(context)
         var fed = 0
-        for end in Self.batchEnds(count: prompt.count, userStart: prompt.starts(with: beforeUser) ? beforeUser.count : nil) {
+        if let userStart, !keptTurn.isEmpty, keptTurn == beforeUser, keptScales == scales,
+           llama_memory_seq_rm(memory, 0, llama_pos(userStart), -1) {
+            fed = userStart
+        } else {
+            llama_memory_clear(memory, true)
+        }
+        keptTurn = []   // (until this request's prompt is in: a failure or a cancellation leaves nothing to go on from)
+        for end in Self.batchEnds(count: prompt.count, userStart: userStart) where end > fed {
             try Task.checkCancellation()
             try decode(&prompt, fed..<end, output: end == prompt.count)
             fed = end
+        }
+        let prompted = DispatchTime.now().uptimeNanoseconds
+        if userStart != nil {
+            keptTurn = beforeUser
+            keptScales = scales
         }
 
         var tokens: [(piece: String, logprob: Double)] = []
@@ -265,7 +286,8 @@ public actor ActingModel {
             try decode(&one, 0..<1, output: true)
         }
         return Generated(text: tokens.map(\.piece).joined(), tokens: tokens,
-                         seconds: Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9, finished: finished)
+                         seconds: Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9,
+                         promptSeconds: Double(prompted - start) / 1e9, finished: finished)
     }
 
     /// Whether the grammar, where it stands, allows the answer's end and no token of text: the answer is whole although
