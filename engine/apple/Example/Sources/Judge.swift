@@ -162,9 +162,9 @@ func errorKind(_ error: Error) -> String {
 ///   message is not acted.
 /// - Another generation failure: the word rules ("rule (model failed)", `modelFailed`), as the studio without a model. While
 ///   the app leaves the foreground a failure is a cancellation (Metal work is refused there): `CancellationError`.
-/// - After the talk (`context`), a sentence the model was unsure of is asked again alone (`judgeAloneRequest`), as the
-///   studio does: the talk can carry a message off. That second answer only changes the sentences it is sure of; when it
-///   fails or is cut short, the first answer stands as it is.
+/// - The model is asked once. A sentence it is unsure of after the talk is not asked again alone (`judgeAloneRequest`):
+///   in the real conversations that gained nothing and judged one message in five twice (docs/acting-judgment.md,
+///   2026-10-21); the studio asks it only when told to (`classify_message(alone=True)`).
 /// - `judgeRead` throws only for the app's own faults: the answer could not be examined, so the caller must not act the message.
 func judge(model: ActingModel?, bundle: AvatarBundle, text: String, context: [SaidBefore], request: JudgeRequest?) async throws -> Judgement {
     guard let model, let request else { return Judgement() }
@@ -186,31 +186,12 @@ func judge(model: ActingModel?, bundle: AvatarBundle, text: String, context: [Sa
     try Task.checkCancellation()
     if !generated.finished { throw JudgeFailure.unfinished }
     let tokens = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
-    var alone: JudgeAnswer?
-    if let asked = try judgeAloneRequest(bundle: bundle, format: judgeFormat, text: text, context: context,
-                                         answer: generated.text, tokens: tokens) {
-        do {
-            let again = try await model.generate(system: asked.system, user: asked.user, grammar: asked.grammar,
-                                                 maxTokens: Int(asked.runTokens))
-            if again.finished {
-                alone = JudgeAnswer(answer: again.text, tokens: again.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) })
-            }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            if Task.isCancelled { throw CancellationError() }
-            // (the reading alone failed: the answer after the talk stands, as in the studio)
-        }
-        try Task.checkCancellation()
-    }
-    let judged = try judgeRead(bundle: bundle, format: judgeFormat, text: text, answer: generated.text, tokens: tokens, alone: alone)
-    let used = tokens.count + (alone?.tokens?.count ?? 0)
+    let judged = try judgeRead(bundle: bundle, format: judgeFormat, text: text, answer: generated.text, tokens: tokens, alone: nil)
     if judged.blocked {
-        return Judgement(blocked: true, tokens: used, outcome: "blocked \(judged.category)",
+        return Judgement(blocked: true, tokens: tokens.count, outcome: "blocked \(judged.category)",
                          labels: "blocked \(judged.category)")
     }
-    return Judgement(labelsJson: judged.labelsJson, tokens: used,
-                     outcome: judged.labelsJson == nil ? "rule" : alone == nil ? "model" : "model, asked alone",
+    return Judgement(labelsJson: judged.labelsJson, tokens: tokens.count, outcome: judged.labelsJson == nil ? "rule" : "model",
                      labels: labelsSummary(judged.labelsJson))
 }
 

@@ -214,18 +214,22 @@ def test_v6_is_asked_with_the_gestures_and_the_actor_takes_the_kept_ones(v2):
     assert seen[-1]["grammar"] == cc.v6_grammar(1) and beat["n"] == 2 and beat["cue"] == "chest"
 
 
-def test_a_sentence_the_talk_carries_off_is_read_as_it_is_alone(v2):
-    """After a loving talk the model read a threat as loving, unsure of it; alone it is angry and sure: the reading
-    alone stands (ALONE_SURE, TALK_UNSURE), and the model is asked again only for a message it was unsure of."""
+def test_a_sentence_the_talk_carries_off_is_read_as_it_is_alone_when_asked(v2):
+    """After a loving talk the model read a threat as loving, unsure of it; alone it is angry and sure. Unless asked
+    (alone=True) the model is asked once and the reading after the talk stands (2026-10-21: in real conversations the
+    reading alone gained nothing). Asked, the reading alone stands (ALONE_SURE, TALK_UNSURE), and the model is asked
+    again only for a message it was unsure of."""
     url, seen = v2
     text, talk = "한 번만 더 그러면 진짜 화낼 거야.", [(False, "오늘 진짜 고마웠어.")]
-    got = cc.classify_message(text, url=url, fmt="v6", context=talk)
-    assert (got["beats"][0]["face"], got["beats"][0]["alone"]) == ("angry", True) and len(seen) == 2
-    assert seen[0]["messages"][-1]["content"].startswith("앞 대화:") and not seen[1]["messages"][-1]["content"].startswith("앞 대화:")
+    once = cc.classify_message(text, url=url, fmt="v6", context=talk)
+    assert len(seen) == 1 and not once["beats"][0].get("alone") and once["beats"][0]["face"] != "angry"
+    got = cc.classify_message(text, url=url, fmt="v6", context=talk, alone=True)
+    assert (got["beats"][0]["face"], got["beats"][0]["alone"]) == ("angry", True) and len(seen) == 3
+    assert seen[1]["messages"][-1]["content"].startswith("앞 대화:") and not seen[2]["messages"][-1]["content"].startswith("앞 대화:")
     assert cc.to_line("me", text, got)["beats"][0]["emotion"] == "angry"
-    sure = cc.classify_message("안녕! 반가워.", url=url, fmt="v6", context=talk)  # (sure after the talk: asked once)
-    assert len(seen) == 3 and not any(b.get("alone") for b in sure["beats"])
-    assert cc.classify_message(text, url=url, fmt="v6")["beats"][0]["face"] == "angry" and len(seen) == 3  # (kept)
+    sure = cc.classify_message("안녕! 반가워.", url=url, fmt="v6", context=talk, alone=True)  # (sure after the talk: asked once)
+    assert len(seen) == 4 and not any(b.get("alone") for b in sure["beats"])
+    assert cc.classify_message(text, url=url, fmt="v6")["beats"][0]["face"] == "angry" and len(seen) == 4  # (kept)
 
 
 def test_the_reading_after_the_talk_stands_unless_the_one_alone_is_sure_and_far():

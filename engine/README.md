@@ -217,10 +217,10 @@ if (chat.interrupt(now)) {                                 // 연기 중단
 
 - **모델**: 베이스 `gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)에 연기 어댑터 `acting-gemma-c3e2-f16.gguf`(48 MB)를 얹는다. 스튜디오도 같은 두 파일을 띄운다(어댑터를 합친 파일 `gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`와도 판정이 같다). 앱에서 번역도 돌리기로 했는데, 번역은 어댑터를 끈 베이스로 하므로 베이스를 한 번만 갖도록 둘로 나눴다(합친 파일과 베이스를 따로 가지면 약 4 GB).
 - **형식**: v6(`pipeline/chat_classify.py`의 `PROMPT_V6`, `ask_v6`). 한 줄이 `<표정>[,<의도>],<세기>[,<몸짓>][,hold]`이다. 모델이 고른 몸짓 가운데 사람이 어색하다고 평가한 것(`CUE_ALLOW` 밖: 윙크, 깡충. `CUE_SKIP_FACES`: 애정·단호한 얼굴의 가슴에 손, 화난 얼굴의 주먹)은 `none`으로 읽는다. 예전 모델 v5의 형식 v4도 그대로 읽는다(`JudgeFormat.v4`). 듣는 쪽 반응은 두 형식 모두에 없다.
-- **앞 대화 정책**: 앞 대화를 보고 확신하지 못한 문장(0.5 미만, `TALK_UNSURE`)이 있으면 메시지를 혼자 한 번 더 묻는다(`judgeAloneRequest`). 혼자 읽은 판정이 0.9 이상 확신하고(`ALONE_SURE`) 표정이 멀면 그 문장은 혼자 읽은 판정(몸짓 포함)을 쓴다. 스튜디오와 같다. 앞 대화가 메시지를 끌고 가는 일을 막는다("한 번만 더 그러면 진짜 화낼 거야."가 다정한 대화 뒤에 애정으로 읽혔다).
+- **앞 대화 정책**: 메시지는 앞 대화와 함께 한 번만 묻는다(2026-10-21부터, 스튜디오도 같다). 예전에는 앞 대화를 보고 확신하지 못한 문장(0.5 미만, `TALK_UNSURE`)이 있으면 메시지를 혼자 한 번 더 묻고(`judgeAloneRequest`), 혼자 읽은 판정이 0.9 이상 확신하고(`ALONE_SURE`) 표정이 멀면 그것을 썼다. 앞 대화가 메시지를 끌고 가는 일("한 번만 더 그러면 진짜 화낼 거야."가 다정한 대화 뒤에 애정으로 읽힘)을 막으려던 것인데, 실제 대화 평가에서 표정을 바꾼 18문장 가운데 맞던 것이 10에서 7이 되고 메시지 5개 중 1개를 두 번 판정해서 기본 흐름에서 뺐다(`docs/acting-judgment.md`). 함수는 그대로 있고 시험도 그대로다.
 
 누가 무엇을 하나:
-- **엔진(Rust)**: 메시지와 앞 대화 3개로 모델에게 보낼 요청(지시문, 입력, 문법, 최대 토큰 수, 문장 수)을 만들고(`judgeRequest`), 혼자 다시 물을지 정하고(`judgeAloneRequest`), 모델의 답과 토큰별 확률을 줄의 판정으로 읽는다(`judgeRead`). 세 함수는 두 형식 모두 파이썬과 값을 비교해 검증했고 Swift·Kotlin 바인딩에 있다. 엔진 코어에는 플랫폼 코드가 없어서 모델은 돌리지 않는다.
+- **엔진(Rust)**: 메시지와 앞 대화 3개로 모델에게 보낼 요청(지시문, 입력, 문법, 최대 토큰 수, 문장 수)을 만들고(`judgeRequest`), 미리 읽을 앞부분을 주고(`judgeTalkStart`), 혼자 다시 물을 요청을 만들 수 있고(`judgeAloneRequest`, 기본 흐름에서는 쓰지 않음), 모델의 답과 토큰별 확률을 줄의 판정으로 읽는다(`judgeRead`). 세 함수는 두 형식 모두 파이썬과 값을 비교해 검증했고 Swift·Kotlin 바인딩에 있다. 엔진 코어에는 플랫폼 코드가 없어서 모델은 돌리지 않는다.
 - **Swift 패키지 `ActingModel`**: llama.cpp로 모델과 어댑터를 읽고 요청에 답을 생성한다. 스튜디오의 서버와 같은 조건으로 돌린다.
 - **앱(예제는 `engine/apple/Example`)**: 메시지를 판정 줄에 세우고, 결과에 따라 연기하거나 말지 정하고, 모델이 없을 때의 정책을 정한다.
 
@@ -249,16 +249,8 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
                                                      grammar: request.grammar, maxTokens: Int(request.runTokens))
             if !generated.finished { throw NotActed() } // 토큰 예산에서 잘린 답: 마지막 줄(분류)이 빠졌을 수 있다
             let tokens = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
-            // 앞 대화 때문에 확신하지 못한 문장이 있으면 메시지만 한 번 더 묻는다. 실패하거나 잘리면 첫 답대로 간다
-            var alone: JudgeAnswer? = nil
-            if let asked = try judgeAloneRequest(bundle: bundle, format: .v6, text: text, context: context,
-                                                 answer: generated.text, tokens: tokens),
-               let again = try? await model.generate(system: asked.system, user: asked.user,
-                                                     grammar: asked.grammar, maxTokens: Int(asked.runTokens)),
-               again.finished {
-                alone = JudgeAnswer(answer: again.text, tokens: again.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) })
-            }
-            let judged = try judgeRead(bundle: bundle, format: .v6, text: text, answer: generated.text, tokens: tokens, alone: alone)
+            // 한 번만 묻는다(혼자 다시 묻지 않는다: 위의 앞 대화 정책)
+            let judged = try judgeRead(bundle: bundle, format: .v6, text: text, answer: generated.text, tokens: tokens, alone: nil)
             if judged.blocked { return }                // 걸러짐: 연기하지 않는다(judged.category, judged.severity)
             labelsJson = judged.labelsJson              // 판정, 또는 nil(답을 읽지 못함): 단어 규칙
         } catch ActingModelError.requestTooLong, ActingModelError.requestInvalid {
@@ -279,8 +271,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 ```
 - `judgeRequest`가 `nil`이면(이모지만 있는 글처럼 문장이 없다) 모델에게 묻지 않고 단어 규칙으로 간다. 스튜디오와 같다.
 - 요청과 읽기에는 같은 형식을 준다. 앱이 돌리는 모델이 정한다(이 모델은 `.v6`, 예전 v5 모델은 `.v4`).
-- 혼자 다시 묻는 메시지는 판정 시간이 두 번 든다. 스튜디오의 평가 대화에서는 메시지의 약 20%였다.
-- 판정 흐름의 단계별 결과와 앱이 할 일(`judgeRequest`, 생성, `judgeAloneRequest`와 그 생성, `judgeRead` 순서):
+- 판정 흐름의 단계별 결과와 앱이 할 일(`judgeRequest`, 생성, `judgeRead` 순서):
 
 | 결과 | 뜻 | 앱이 할 일 |
 |---|---|---|
@@ -290,8 +281,6 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | 생성이 `CancellationError` | 앱이 화면을 떠나 판정을 멈췄다 | 돌아오면 같은 메시지를 처음부터 다시 판정한다 |
 | 그 밖의 생성 실패(`ActingModelError`) | 모델을 돌리다 실패했다 | 단어 규칙으로 연기한다(스튜디오가 모델 서버 오류에서 규칙으로 가는 것과 같다). 화면을 떠나는 중에 난 실패는 취소로 보고 다시 판정한다 |
 | `Generated.finished == false` | 답이 토큰 예산에서 잘렸다. 마지막 줄(유해 표현 분류)이 빠졌을 수 있다 | 연기하지 않는다. 답을 끝까지 살펴볼 수 없었기 때문이다 |
-| `judgeAloneRequest`가 `nil` | 앞 대화가 없거나, 모든 문장을 확신했거나, 답이 걸러지거나 읽을 수 없다 | 한 번만 묻고 `judgeRead`에 `alone: nil` |
-| 혼자 묻는 생성이 실패하거나 잘림 | 두 번째 답을 쓸 수 없다 | 첫 답만으로 읽는다(`alone: nil`). 스튜디오와 같다. 취소는 위의 취소와 같이 다룬다 |
 | `judgeRead`가 `MobileError.Refused`를 던짐 | 앱이 잘못 준 것: 글이 2,000자를 넘거나 읽을 수 없는 태그가 있다, 답이나 토큰이 한도(답 4,096자, 토큰 2,048개)를 넘는다 | 연기하지 않는다. 답을 살펴볼 수 없었기 때문이다. 글이 문제면 입력창에 글을 남기고 메시지를 보여 준다 |
 | `blocked == true` | 답에 유해 표현 줄이 있다(`category`, `severity`) | 연기하지 않는다. 목록에는 「가려진 메시지」로 보인다. 다음 메시지의 앞 대화에는 스튜디오처럼 들어간다 |
 | `blocked == false`, `labelsJson == nil` | 답을 읽지 못했다 | 단어 규칙으로 연기한다: `say`에 `labelsJson: nil` |
@@ -320,8 +309,8 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 ### 기기에서 재기 (iOS 예제의 「측정」)
 폰에서 판정 시간, 메모리, 발열, 배터리, 그리고 스튜디오와 같은 답을 내는지를 재는 기능이다. 예제 앱의 「모델로 판정」 옆 「측정」 버튼을 누른다(모델을 읽은 뒤 켜진다).
 
-- 하는 일: 스튜디오 서버(베이스에 연기 어댑터를 얹은 것)가 답한 60개 메시지(`engine/fixtures/judge_recorded_v6.json`, 앱 리소스에 들어간다. 예전 v5 모델의 답은 `judge_recorded.json`)를 기록된 요청 그대로 기기 모델에 차례로 묻는다. 토큰 예산은 앱과 같은 `2 × maxTokens + 16`이다. 그다음 채팅이 하듯 기기의 첫 답이 앞 대화 뒤 확신하지 못한 문장이 있으면(`judgeAloneRequest`) 메시지만 다시 묻고 그 시간을 따로 잰다(60개 가운데 6개: `hidden-1`, `tease-1`, `tease-3`, `dlg-casual_ai-008-4`, `dlg-turns-012-6`, `dlg-drama_work-031-6`. 스튜디오의 기록에 이 두 번째 답은 없어서 같은지는 견주지 않는다). 첫 판정의 시간(`ms`)은 예전과 같은 값이라 지난 측정과 견줄 수 있다. 실행 인자 `-measure`는 모델을 읽은 뒤 「측정」을 저절로 하고 `measure: <요약>`, `measure done`을 찍는다. 채팅이 하듯 앞 대화를 먼저 읽어 두고(`prepare`, 그 시간은 `aheadMs`로 따로) 추측 생성으로 판정한다. `-measure-compare`를 더하면 메시지마다 그 직전에 예전 방식(한 토큰씩, 미리 읽기 없음)으로도 물어 같은 발열에서 두 시간을 견준다(`plainMs`, 요약의 「비교」).
-- 남기는 것(`Documents/measure-<시각>.json`): 메시지별 판정 시간(ms), 토큰 수, 끝난 답인지, 답의 글이 스튜디오와 같은지, 엔진이 읽은 결과(라벨, 가림)가 같은지, 토큰 로그 확률의 가장 큰 차이(토큰이 같을 때), 스튜디오 서버가 걸린 시간, 다시 물었으면 그 시간(`aloneMs`)과 토큰 수, 채팅이 하는 판정 전체의 시간(`totalMs`: 첫 판정 + 다시 묻기). 전체로는 기기 모델명, iOS 버전, GPU 여부, 시작·끝의 메모리·발열·배터리, 메모리 최대값, 가장 나빴던 발열, 걸린 시간을 남긴다. 화면에는 요약 한 줄이 나온다(평균·중간값·최대 시간, 답 같음 n/60, 라벨 같음 n/60, 메모리 최대, 발열 변화, 다시 묻기 건수와 평균 시간, 채팅 판정의 평균·최대 시간, 배터리 사용).
+- 하는 일: 스튜디오 서버(베이스에 연기 어댑터를 얹은 것)가 답한 60개 메시지(`engine/fixtures/judge_recorded_v6.json`, 앱 리소스에 들어간다. 예전 v5 모델의 답은 `judge_recorded.json`)를 기록된 요청 그대로 기기 모델에 차례로 묻는다. 토큰 예산은 앱과 같은 `2 × maxTokens + 16`이다. 채팅처럼 한 번만 묻는다(2026-10-21까지는 앞 대화 뒤 확신하지 못한 문장이 있으면 메시지만 다시 묻고 그 시간을 `aloneMs`로 쟀다: 60개 가운데 6개, 아이폰 14 Pro Release에서 한 번에 0.59초). 실행 인자 `-measure`는 모델을 읽은 뒤 「측정」을 저절로 하고 `measure: <요약>`, `measure done`을 찍는다. 채팅이 하듯 앞 대화를 먼저 읽어 두고(`prepare`, 그 시간은 `aheadMs`로 따로) 추측 생성으로 판정한다. `-measure-compare`를 더하면 메시지마다 그 직전에 예전 방식(한 토큰씩, 미리 읽기 없음)으로도 물어 같은 발열에서 두 시간을 견준다(`plainMs`, 요약의 「비교」).
+- 남기는 것(`Documents/measure-<시각>.json`): 메시지별 판정 시간(ms), 토큰 수, 끝난 답인지, 답의 글이 스튜디오와 같은지, 엔진이 읽은 결과(라벨, 가림)가 같은지, 토큰 로그 확률의 가장 큰 차이(토큰이 같을 때), 스튜디오 서버가 걸린 시간, 앞 대화를 미리 읽은 시간(`aheadMs`)과 이미 읽혀 있던 프롬프트 토큰 수(`promptKept`), 계산 단계 수(`steps`)와 받아들인 추측 토큰 수(`draftsTaken`), `-measure-compare`면 예전 방식의 시간(`plainMs`, `plainPromptMs`). 전체로는 기기 모델명, iOS 버전, GPU 여부, 시작·끝의 메모리·발열·배터리, 메모리 최대값, 가장 나빴던 발열, 걸린 시간을 남긴다. 화면에는 요약 한 줄이 나온다(평균·중간값·최대 시간, 답 같음 n/60, 라벨 같음 n/60, 메모리 최대, 발열 변화, 앞 대화 미리 읽기 건수와 평균 시간, 받아들인 추측 토큰 수, `-measure-compare`면 예전 방식과의 비교, 배터리 사용).
 - 대화 중에는 판정할 때마다 `Documents/acting-log.jsonl`에 한 줄(시각, ms, 토큰 수, 결과 종류, 메모리, 발열, 배터리)을 더한다.
 - 어느 파일에도 메시지의 글이나 모델의 답은 들어가지 않는다. 파일 앱(「나의 iPhone」 > AvatarExample)에서 꺼낸다(`UIFileSharingEnabled`).
 - 측정하는 동안 채팅의 판정은 기다린다(모델은 한 번에 하나만 돈다).
@@ -579,7 +568,7 @@ iOS 예제의 「측정」으로 잰 값(iPhone 14 Pro, GPU, 기록한 메시지
 | 3차, 지시문 계산을 이어 씀, **Release** | iOS 27.0.1, 식힌 뒤, 충전기 뺌 | **0.86초** / 0.83 / 1.12 / 1.56 (프롬프트 0.31초) | 60/60 / 60/60 | 256 MB | nominal → fair |
 | 3차, 앞 대화 미리 읽기 + 추측 생성, **Release** (2026-10-21) | iOS 27.0.1, 충전기 뺌 | **0.66초** / 0.66 / 0.91 / 1.22 (프롬프트 0.17초, 생성 0.49초) | 60/60 / 60/60 (확신 차이 최대 0.001) | 257 MB | nominal → nominal |
 
-- 마지막 줄: 앞 대화가 있는 46개는 미리 읽은 뒤 프롬프트 0.16초(미리 읽기는 메시지 전에 0.27초), 없는 14개는 0.19초. 추측 생성이 단계를 11.1 → 7.6개로 줄였지만 폰에서 한 단계가 무거워져(약 65 ms) 생성은 11% 줄었다. 혼자 다시 묻기까지 넣은 채팅 판정은 평균 0.72초, p90 1.22초. 바로 위 줄과 날짜가 다른 측정이라 같은 실행 안의 비교(`-measure-compare`)는 아직 없다.
+- 마지막 줄: 앞 대화가 있는 46개는 미리 읽은 뒤 프롬프트 0.16초(미리 읽기는 메시지 전에 0.27초), 없는 14개는 0.19초. 추측 생성이 단계를 11.1 → 7.6개로 줄였지만 폰에서 한 단계가 무거워져(약 65 ms) 생성은 11% 줄었다. 이 측정은 혼자 다시 묻기도 쟀다(6개, 한 번에 0.59초). 그것까지 넣으면 평균 0.72초, p90 1.22초였고, 그 뒤 다시 묻기를 기본 흐름에서 뺐다. 바로 위 줄과 날짜가 다른 측정이라 같은 실행 안의 비교(`-measure-compare`)는 아직 없다.
 
 - 위의 앞 세 줄과 v5는 Debug 빌드(Xcode의 실행 기본값)다. 앱이 내는 Release 빌드에서 3차는 메시지당 0.86초로 v5의 Debug 측정과 비슷하고, 발열도 fair에서 멈췄다. Release는 같은 조건의 Debug보다 약 15% 빠르다(실행기의 Swift 코드가 최적화된다). 기기에서 잴 때는 Release로 잰다(Xcode: Product → Scheme → Edit Scheme… → Run → Build Configuration).
 - 실행기는 요청의 지시문 부분(시스템 턴)을 계산해 두고, 다음 요청이 같은 지시문·같은 어댑터 세기면 이어 쓴다. 프롬프트는 늘 같은 경계로 나눠 넣고 지시문이 첫 조각이라 결과는 비트까지 같다(시험: 다른 요청 뒤에 다시 물은 답이 처음과 같다). 맥에서는 시간 차이가 잡음 수준이었다.

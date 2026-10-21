@@ -503,15 +503,19 @@ def by_itself(label, alone):
     return {**label, "beats": beats}
 
 
-def classify_message(text, url=None, fmt=None, context=()):
+def classify_message(text, url=None, fmt=None, context=(), alone=False):
     """The acting model's labels of a message, with "source": "model" | "rule" (no server: the actor's rules) and
-    "format": "v2" | "v3" | "v4" | "v6". context: [(said by this message's sender?, text)] of the messages before."""
+    "format": "v2" | "v3" | "v4" | "v6". context: [(said by this message's sender?, text)] of the messages before.
+    alone: a sentence the model is unsure of after the talk is asked again alone (by_itself). Off unless asked: in the
+    real conversations it changed 18 of 259 such sentences, 10 right before and 7 after, and it judged one message in five
+    twice (docs/acting-judgment.md, 2026-10-21); it is kept for what it was made for, a threat read as loving after a
+    loving talk."""
     url = url if url is not None else os.environ.get("ACTING_URL", "")
     fmt = fmt_of(fmt)
     if not url:
         return {"source": "rule"}
     context = tuple(context)[-CONTEXT_MAX:]
-    key = (url, fmt, text, context)
+    key = (url, fmt, text, context, alone)
     if key not in _cache:
         sentences = acting.sentences_of(text)
         if not sentences or all(acting.interjection_feeling(s) for s in sentences):
@@ -522,7 +526,7 @@ def classify_message(text, url=None, fmt=None, context=()):
             return {"source": "rule"}  # (not cached: the server may come up)
         if not got:
             return {"source": "rule"}
-        if context and unsure_after_talk(got):  # (the talk may have carried it off: as it reads alone)
+        if alone and context and unsure_after_talk(got):  # (the talk may have carried it off: as it reads alone)
             alone = classify_message(text, url=url, fmt=fmt)
             if alone.get("source") == "model":
                 got = by_itself(got, alone)

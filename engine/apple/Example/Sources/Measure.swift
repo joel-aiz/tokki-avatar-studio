@@ -173,12 +173,6 @@ struct MeasuredCase: Codable {
     let logprobDiff: Double?
     /// the studio's server took this long (s)
     let studioSeconds: Double
-    /// the message asked again alone, as a chat asks it after the talk when a sentence is unsure (`judgeAloneRequest` on
-    /// this answer): that generation's time (ms) and tokens; nil when it is not asked
-    let aloneMs: Double?
-    let aloneTokens: Int?
-    /// the judgement as a chat makes it: the first generation and the one alone, if asked (ms)
-    let totalMs: Double
     /// the talk before read ahead (`ActingModel.prepare`, as a chat does while it waits for the message): how long it took
     /// (ms, not in `ms`); nil without a talk. `promptKept`: the prompt's tokens that were in the model already.
     let aheadMs: Double?
@@ -257,23 +251,11 @@ struct MeasureReport: Codable {
             let sureDiff = here.sure.count == there.sure.count && !here.sure.isEmpty ? zip(here.sure, there.sure).map { abs($0 - $1) }.max() : nil
             let side = { (p: Double) -> Int in [0.5, 0.6, 0.7, 0.9].filter { p >= $0 }.count }
             let crossed = here.sure.count != there.sure.count || zip(here.sure, there.sure).contains { side($0) != side($1) }
-            // the second generation a chat makes (judge): the message alone, when this answer is unsure of a sentence after the talk
-            var aloneMs: Double?
-            var aloneTokens: Int?
-            if let asked = try? judgeAloneRequest(bundle: bundle, format: judgeFormat, text: c.text, context: context,
-                                                  answer: generated.text, tokens: mine) {
-                let t1 = CFAbsoluteTimeGetCurrent()
-                let again = try await model.generate(system: asked.system, user: asked.user, grammar: asked.grammar,
-                                                     maxTokens: Int(asked.runTokens))
-                aloneMs = ((CFAbsoluteTimeGetCurrent() - t1) * 10000).rounded() / 10
-                aloneTokens = again.tokens.count
-            }
             measured.append(MeasuredCase(id: c.id, ms: (ms * 10).rounded() / 10, promptMs: (generated.promptSeconds * 10000).rounded() / 10,
                                          tokens: mine.count, finished: generated.finished,
                                          sameAnswer: generated.text == c.answer, sameLabels: here.labels == there.labels,
                                          sureDiff: sureDiff, crossed: crossed, sure: here.sure, studioSure: there.sure,
-                                         logprobDiff: diff, studioSeconds: c.seconds, aloneMs: aloneMs, aloneTokens: aloneTokens,
-                                         totalMs: ((ms + (aloneMs ?? 0)) * 10).rounded() / 10, aheadMs: aheadMs,
+                                         logprobDiff: diff, studioSeconds: c.seconds, aheadMs: aheadMs,
                                          promptKept: generated.promptKept, steps: generated.steps, draftsTaken: generated.draftsTaken,
                                          plainMs: plain.map { ($0.seconds * 10000).rounded() / 10 },
                                          plainPromptMs: plain.map { ($0.promptSeconds * 10000).rounded() / 10 }))
@@ -301,12 +283,6 @@ struct MeasureReport: Codable {
                          measured.count, build, mean, promptMean, median, times.last ?? 0, measured.filter(\.sameAnswer).count, measured.count,
                          measured.filter(\.sameLabels).count, measured.count, sureDiff, measured.filter(\.crossed).count,
                          peak, before.thermal, after.thermal, worst)
-    // (a chat's judgement: the first generation and, for the unsure after the talk, the second alone)
-    let alone = measured.compactMap(\.aloneMs)
-    let totals = measured.map(\.totalMs).sorted()
-    summary += String(format: " · 다시 묻기 %d건 (평균 %.0f ms) · 채팅 판정 평균 %.0f ms, 최대 %.0f ms",
-                      alone.count, alone.reduce(0, +) / Double(max(alone.count, 1)),
-                      totals.reduce(0, +) / Double(max(totals.count, 1)), totals.last ?? 0)
     let ahead = measured.compactMap(\.aheadMs)
     summary += String(format: " · 앞 대화 미리 읽기 %d건 (평균 %.0f ms) · 추측 토큰 평균 %.1f개",
                       ahead.count, ahead.reduce(0, +) / Double(max(ahead.count, 1)),

@@ -5,7 +5,7 @@
 
 | 엔진·묶음의 변경 가운데 이 문서가 반영한 마지막 커밋 | 날짜 |
 |---|---|
-| `d0bec75` (`d0bec75b1c9b8614e29b215332b96bc6649258f3`, 브랜치 `feature/faster-judge`) | 2026-10-21 18:13 |
+| `17cc339` (`17cc3395acfca3302b5933d994f028e9a1216d6d`, 브랜치 `feature/judge-once`) | 2026-10-21 19:03 |
 
 받은 패키지의 `package.json`에 적힌 커밋이 이 커밋보다 앞이면 이 문서의 일부가 그 패키지에 없을 수 있고, 뒤면 이 문서가 낡았을 수 있다.
 엔진이나 묶음을 고쳐 이 문서를 고칠 때마다 이 칸의 해시와 날짜도 함께 바꾼다.
@@ -454,16 +454,8 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
                                                  grammar: request.grammar, maxTokens: Int(request.runTokens))
         guard generated.finished else { return }            // 잘린 답: 연기하지 않는다
         let tokens = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
-        // 앞 대화 때문에 확신하지 못한 문장이 있으면 메시지만 한 번 더 묻는다. 실패하거나 잘리면 첫 답만 쓴다
-        var alone: JudgeAnswer? = nil
-        if let asked = try judgeAloneRequest(bundle: bundle, format: .v6, text: text, context: context,
-                                             answer: generated.text, tokens: tokens),
-           let again = try? await model.generate(system: asked.system, user: asked.user,
-                                                 grammar: asked.grammar, maxTokens: Int(asked.runTokens)),
-           again.finished {
-            alone = JudgeAnswer(answer: again.text, tokens: again.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) })
-        }
-        let judged = try judgeRead(bundle: bundle, format: .v6, text: text, answer: generated.text, tokens: tokens, alone: alone)
+        // 한 번만 묻는다(혼자 다시 묻지 않는다: 아래 「혼자 다시 묻기」)
+        let judged = try judgeRead(bundle: bundle, format: .v6, text: text, answer: generated.text, tokens: tokens, alone: nil)
         if judged.blocked { return }                        // 유해 표현: 연기하지 않는다
         labelsJson = judged.labelsJson
     }
@@ -476,8 +468,6 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 | 결과 | 앱이 할 일 |
 |---|---|
 | `judgeRequest`가 `nil` (이모지만 있는 글 등) | 단어 규칙으로 연기한다(`labelsJson: nil`) |
-| `judgeAloneRequest`가 `nil` | 한 번만 묻고 `judgeRead`에 `alone: nil`을 준다 |
-| 혼자 묻는 두 번째 생성이 실패하거나 잘림 | 첫 답만으로 읽는다(`alone: nil`). 취소는 아래 취소와 같다 |
 | `judged.labelsJson`이 있음 | 그대로 `say`에 준다 |
 | `judged.blocked` | 연기하지 않는다. 목록에는 가려진 메시지로 보인다. 다음 메시지의 앞 대화에는 넣는다 |
 | `blocked`가 아니고 `labelsJson`이 `nil` | 단어 규칙으로 연기한다 |
@@ -490,7 +480,11 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
   시작하지 않는다(표정이 바뀌며 흔들리고, 가려질 메시지를 연기하게 된다).
 - 백그라운드에서는 GPU를 쓸 수 없다. 화면을 떠나면 돌던 판정을 취소하고, 돌아오면 그 메시지부터 다시 한다.
 - **모델이 없으면(파일 없음, 읽는 중, 읽기 실패) 단어 규칙으로 연기하고 아무것도 걸러 내지 않는다.** 이때 메시지를 가릴지는 제품에서 정할 일이다.
-- 앞 대화 때문에 혼자 다시 묻는 메시지는 판정을 두 번 한다. 스튜디오의 평가 대화에서는 메시지의 약 20%였다.
+- **혼자 다시 묻기는 하지 않는다**(2026-10-21 결정). 앞 대화 때문에 확신하지 못한 문장이 있어도 메시지만 다시 묻지 않고 첫 답을 쓴다.
+  실제 대화 평가에서 그런 문장 259개 가운데 다시 묻기가 표정을 바꾼 18개는 바꾸기 전에 맞던 것이 10, 바꾼 뒤 맞은 것이 7이었고,
+  메시지 5개 중 1개를 두 번 판정해 늦췄다(아이폰 14 Pro에서 한 번에 0.6초 안팎). 스튜디오도 기본으로 묻지 않는다. 함수
+  (`judgeAloneRequest`, `judgeRead`의 `alone`)는 남아 있다: 다정한 대화 뒤의 위협처럼 앞 대화에 끌린 판정을 바로잡으려는 쓰임이 생기면
+  `judgeAloneRequest`가 주는 요청을 한 번 더 묻고 그 답을 `judgeRead`에 `alone`으로 준다(실패하거나 잘리면 `alone: nil`).
 - **기다리는 동안 다음 메시지의 앞 대화를 미리 읽는다.** 다음 메시지가 판정될 때 그 메시지의 문장만 읽으면 된다. 판정을 기다리는
   메시지가 없을 때 부른다(판정 줄에 메시지가 남아 있으면 그 메시지의 앞 대화가 이미 정해져 있으니 부르지 않는다).
 
@@ -617,6 +611,7 @@ try otherEngine.playBlended(performance: others, blend: 0.2)
 
 | 날짜 · 커밋 | 바뀐 것 | 앱이 할 일 |
 |---|---|---|
+| 2026-10-21 · `17cc339` | **혼자 다시 묻기를 하지 않는다.** 앞 대화 때문에 확신하지 못한 문장이 있어도 첫 답을 쓴다. 실제 대화에서 판정이 나아지지 않고 메시지 5개 중 1개를 두 번 판정했다. 스튜디오도 기본으로 묻지 않는다(`classify_message(alone=True)`일 때만). 엔진과 함수는 그대로다 | `judgeAloneRequest`를 부르던 코드를 빼고 `judgeRead`에 `alone: nil`을 준다(3.13). 그대로 두어도 돌지만 스튜디오와 판정이 달라질 수 있다 |
 | 2026-10-21 · `d0bec75` | **판정을 빠르게.** 엔진에 `judgeTalkStart`(다음 메시지 요청의 앞부분: 지시문과 앞 대화)가, `ActingModel`에 `prepare(system:userStart:)`(앞 대화를 미리 읽어 둠)와 `generate`의 `drafting`(단어의 나머지를 추측해 한 번에 계산, 기본 켜짐)이 생겼다. `Generated`에 `steps`·`draftsTaken`·`promptKept`가 생겼다. 어댑터 세기가 그대로면 다시 설정하지 않는다 | 엔진과 `ActingModel`을 바꾼다(묶음은 그대로). 기다리는 동안 `prepare`를 부르면 판정이 빨라진다(3.13). 부르지 않아도 추측 생성으로 조금 빨라지고, 기존 코드는 그대로 돈다 |
 | 2026-10-21 · `e65a09f` | **잠깐 지나가는 표정은 피부색을 바꾸지 않는다.** 화남의 붉어짐과 시무룩의 옅은 붉은 기는 유지하는 표정만 따른다. 짧은 화남(스침·속마음)이 얼굴을 0.3초 만에 붉혔다 돌리던 번쩍임이 없어졌고, 강조 단어가 화난 얼굴에 더하던 붉어짐도 빠졌다. 묶음의 얼굴 데이터에 `skinColors`·`skinChannels`가 생겼다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못한다). 코드는 그대로다 |
 | 2026-10-21 · `9fec0cd` | **메시지 연기 다시 보기.** `Performance`에 `cut(bundle:from:to:)`(앱 시계의 구간만 잘라 낸 조각, 글 없음), `startingAt(seconds:)`(조각을 그 시각부터 재생), `toJson()`(모바일에도)이 생겼다 | 엔진을 바꾼다(묶음은 그대로). 다시 보기가 필요하면 3.14대로 잘라 두고 재생한다. 부르지 않아도 기존 코드는 그대로 돈다 |
