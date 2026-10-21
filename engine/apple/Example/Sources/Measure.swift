@@ -107,9 +107,20 @@ private struct Recorded: Decodable {
             logprob = try pair.decode(Double.self)
         }
     }
+    /// a message of the talk before: [said by this message's sender?, text]
+    struct Said: Decodable {
+        let mine: Bool
+        let text: String
+        init(from decoder: Decoder) throws {
+            var pair = try decoder.unkeyedContainer()
+            mine = try pair.decode(Bool.self)
+            text = try pair.decode(String.self)
+        }
+    }
     struct Case: Decodable {
         let id: String
         let text: String
+        let context: [Said]
         let request: Request
         let answer: String
         let tokens: [Piece]
@@ -162,6 +173,23 @@ struct MeasuredCase: Codable {
     let logprobDiff: Double?
     /// the studio's server took this long (s)
     let studioSeconds: Double
+    /// the message asked again alone, as a chat asks it after the talk when a sentence is unsure (`judgeAloneRequest` on
+    /// this answer): that generation's time (ms) and tokens; nil when it is not asked
+    let aloneMs: Double?
+    let aloneTokens: Int?
+    /// the judgement as a chat makes it: the first generation and the one alone, if asked (ms)
+    let totalMs: Double
+    /// the talk before read ahead (`ActingModel.prepare`, as a chat does while it waits for the message): how long it took
+    /// (ms, not in `ms`); nil without a talk. `promptKept`: the prompt's tokens that were in the model already.
+    let aheadMs: Double?
+    let promptKept: Int
+    /// the model's computations for the answer and the drafted tokens taken (`ActingModel.generate`'s drafting)
+    let steps: Int
+    let draftsTaken: Int
+    /// `-measure-compare`: the same request asked just before the way it was before (a token at a time, nothing read
+    /// ahead): its time and its prompt's (ms); nil otherwise
+    let plainMs: Double?
+    let plainPromptMs: Double?
 }
 
 /// The report of a measurement (Documents/measure-<time>.json).
@@ -181,7 +209,7 @@ struct MeasureReport: Codable {
 
 /// The recorded messages judged by the model one after another, `rounds` times over: the times, the device's state and
 /// whether each answer is the studio's. `progress(done, all)` is called on the main actor after each.
-@MainActor func measureModel(model: ActingModel, bundle: AvatarBundle, gpu: Bool, rounds: Int = 1,
+@MainActor func measureModel(model: ActingModel, bundle: AvatarBundle, gpu: Bool, rounds: Int = 1, compare: Bool = false,
                              progress: @escaping (Int, Int) -> Void) async throws -> (MeasureReport, URL) {
     guard let url = Bundle.main.url(forResource: "judge_recorded_v6", withExtension: "json") else {
         throw NSError(domain: "AvatarExample", code: 2, userInfo: [NSLocalizedDescriptionKey: "judge_recorded_v6.json이 앱 리소스에 없다"])
@@ -197,10 +225,23 @@ struct MeasureReport: Codable {
     for _ in 0..<rounds {
         for c in recorded.cases {
             try Task.checkCancellation()
+            let context = c.context.map { SaidBefore(mine: $0.mine, text: $0.text) }
+            let budget = 2 * c.request.max_tokens + 16   // (the bigger budget an app gives: JudgeRequest.runTokens)
+            var plain: Generated?
+            if compare {   // (the way it was before, just before: the same heat)
+                plain = try await model.generate(system: c.request.system, user: c.request.user, grammar: c.request.grammar,
+                                                 maxTokens: budget, drafting: false)
+            }
+            // the talk read ahead as a chat does while it waits, then the studio's request as it was recorded
+            var aheadMs: Double?
+            if let start = try? judgeTalkStart(bundle: bundle, format: judgeFormat, context: context) {
+                let ta = CFAbsoluteTimeGetCurrent()
+                try await model.prepare(system: start.system, userStart: start.userStart)
+                aheadMs = ((CFAbsoluteTimeGetCurrent() - ta) * 10000).rounded() / 10
+            }
             let t0 = CFAbsoluteTimeGetCurrent()
-            // the studio's request as it was recorded, with the bigger budget an app gives (JudgeRequest.runTokens)
             let generated = try await model.generate(system: c.request.system, user: c.request.user, grammar: c.request.grammar,
-                                                     maxTokens: 2 * c.request.max_tokens + 16)
+                                                     maxTokens: budget)
             let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
             let mine = generated.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
             let theirs = c.tokens.map { JudgeToken(piece: $0.piece, logprob: $0.logprob) }
@@ -216,11 +257,26 @@ struct MeasureReport: Codable {
             let sureDiff = here.sure.count == there.sure.count && !here.sure.isEmpty ? zip(here.sure, there.sure).map { abs($0 - $1) }.max() : nil
             let side = { (p: Double) -> Int in [0.5, 0.6, 0.7, 0.9].filter { p >= $0 }.count }
             let crossed = here.sure.count != there.sure.count || zip(here.sure, there.sure).contains { side($0) != side($1) }
+            // the second generation a chat makes (judge): the message alone, when this answer is unsure of a sentence after the talk
+            var aloneMs: Double?
+            var aloneTokens: Int?
+            if let asked = try? judgeAloneRequest(bundle: bundle, format: judgeFormat, text: c.text, context: context,
+                                                  answer: generated.text, tokens: mine) {
+                let t1 = CFAbsoluteTimeGetCurrent()
+                let again = try await model.generate(system: asked.system, user: asked.user, grammar: asked.grammar,
+                                                     maxTokens: Int(asked.runTokens))
+                aloneMs = ((CFAbsoluteTimeGetCurrent() - t1) * 10000).rounded() / 10
+                aloneTokens = again.tokens.count
+            }
             measured.append(MeasuredCase(id: c.id, ms: (ms * 10).rounded() / 10, promptMs: (generated.promptSeconds * 10000).rounded() / 10,
                                          tokens: mine.count, finished: generated.finished,
                                          sameAnswer: generated.text == c.answer, sameLabels: here.labels == there.labels,
                                          sureDiff: sureDiff, crossed: crossed, sure: here.sure, studioSure: there.sure,
-                                         logprobDiff: diff, studioSeconds: c.seconds))
+                                         logprobDiff: diff, studioSeconds: c.seconds, aloneMs: aloneMs, aloneTokens: aloneTokens,
+                                         totalMs: ((ms + (aloneMs ?? 0)) * 10).rounded() / 10, aheadMs: aheadMs,
+                                         promptKept: generated.promptKept, steps: generated.steps, draftsTaken: generated.draftsTaken,
+                                         plainMs: plain.map { ($0.seconds * 10000).rounded() / 10 },
+                                         plainPromptMs: plain.map { ($0.promptSeconds * 10000).rounded() / 10 }))
             let state = DeviceState.now()
             peak = max(peak, state.memoryMB)
             if (order.firstIndex(of: state.thermal) ?? 0) > (order.firstIndex(of: worst) ?? 0) { worst = state.thermal }
@@ -245,6 +301,23 @@ struct MeasureReport: Codable {
                          measured.count, build, mean, promptMean, median, times.last ?? 0, measured.filter(\.sameAnswer).count, measured.count,
                          measured.filter(\.sameLabels).count, measured.count, sureDiff, measured.filter(\.crossed).count,
                          peak, before.thermal, after.thermal, worst)
+    // (a chat's judgement: the first generation and, for the unsure after the talk, the second alone)
+    let alone = measured.compactMap(\.aloneMs)
+    let totals = measured.map(\.totalMs).sorted()
+    summary += String(format: " · 다시 묻기 %d건 (평균 %.0f ms) · 채팅 판정 평균 %.0f ms, 최대 %.0f ms",
+                      alone.count, alone.reduce(0, +) / Double(max(alone.count, 1)),
+                      totals.reduce(0, +) / Double(max(totals.count, 1)), totals.last ?? 0)
+    let ahead = measured.compactMap(\.aheadMs)
+    summary += String(format: " · 앞 대화 미리 읽기 %d건 (평균 %.0f ms) · 추측 토큰 평균 %.1f개",
+                      ahead.count, ahead.reduce(0, +) / Double(max(ahead.count, 1)),
+                      Double(measured.map(\.draftsTaken).reduce(0, +)) / Double(max(measured.count, 1)))
+    let plain = measured.compactMap(\.plainMs)
+    if !plain.isEmpty {   // (-measure-compare)
+        let plainPrompt = measured.compactMap(\.plainPromptMs)
+        summary += String(format: " · 비교: 전 방식 평균 %.0f ms (프롬프트 %.0f ms) → 지금 %.0f ms (프롬프트 %.0f ms)",
+                          plain.reduce(0, +) / Double(plain.count), plainPrompt.reduce(0, +) / Double(max(plainPrompt.count, 1)),
+                          mean, promptMean)
+    }
     if let battery { summary += String(format: " · 배터리 %.0f%% 사용", battery) }
     let report = MeasureReport(startedAt: stamp.string(from: started), device: deviceModel(), system: UIDevice.current.systemVersion, gpu: gpu,
                                before: before, after: after, peakMemoryMB: peak, worstThermal: worst,

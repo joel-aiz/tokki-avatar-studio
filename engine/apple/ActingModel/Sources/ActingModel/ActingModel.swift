@@ -32,6 +32,12 @@ public struct Generated: Sendable {
     /// missing — with the acting grammar the last line is the one that holds a harmful message back — so an app should
     /// not act on the verdict of an unfinished answer (ask again with a larger `maxTokens`, or treat it as a failure).
     public let finished: Bool
+    /// How many times the model computed while answering (one a token without drafts: `generate`'s `drafting`), and how
+    /// many drafted tokens it took (the rest of a word of the grammar, computed in one go with the token before it).
+    public var steps: Int = 0
+    public var draftsTaken: Int = 0
+    /// How many tokens of the prompt were already in the model's memory (the system turn kept, or a talk `prepare`d).
+    public var promptKept: Int = 0
 }
 
 /// What failed. The cases carry no text of the request or of the answer.
@@ -111,12 +117,18 @@ public actor ActingModel {
     private let adapters: [OpaquePointer?]
     /// How many adapters were read with the model: `generate`'s `adapterScales` has one scale for each.
     public nonisolated let adapterCount: Int
-    /// The system turn left in the model's memory by the request before, and the adapter scales it was computed with:
-    /// the next request that opens with the same turn, at the same scales, goes on from it. The prompt is always fed in
-    /// the same batches and the system turn is the first of them (`batchEnds`), so what is left is what would be computed
-    /// again, to the bit: only the time is saved. Empty when there is none (a request failed or was cancelled).
-    private var keptTurn: [llama_token] = []
+    /// The start of a prompt left in the model's memory, and the adapter scales it was computed with: the system turn of
+    /// the request before, or a system turn and the start of a user's message `prepare`d (the talk before a message). The
+    /// next request that opens with it, at the same scales, goes on from it. The system turn is the first batch of every
+    /// prompt (`batchEnds`), so going on from it computes what would be computed again, to the bit; going on from a
+    /// prepared start ends a batch where it ends, which moves a probability a little (measured: RecordedTests). Empty when
+    /// there is none (a request failed or was cancelled).
+    private var kept: [llama_token] = []
     private var keptScales: [Float] = []
+    /// The adapter scales last set on the context (nil: none yet, or setting them failed).
+    private var appliedScales: [Float]?
+    /// Whether the model's memory can be taken back token by token (not a recurrent or hybrid model): drafts need it.
+    private var canTakeBack: Bool { !llama_model_is_recurrent(model) && !llama_model_is_hybrid(model) }
 
     /// Reads the model file. Blocking (a second or so; longer the first time after a restart): call it off the main thread.
     /// - Parameter gpu: `false` computes on the CPU only, as the iOS simulator always does. That is slower than the GPU
@@ -212,7 +224,13 @@ public actor ActingModel {
     ///   nothing of an answer that ends within a smaller one; an answer it cuts short says so (`Generated.finished`).
     /// - Parameter adapterScales: the scale of each adapter read with the model, in their order (the server's request
     ///   `lora`); nil puts every one on at 1, as the server does when a request names none. 0 takes one off.
-    public func generate(system: String, user: String, grammar: String, maxTokens: Int, adapterScales: [Float]? = nil) throws -> Generated {
+    /// - Parameter drafting: where the token just made starts or goes on with a word the grammar names (a face, an act, a
+    ///   gesture) and with no other, the rest of the word and a comma are fed with it in one go and taken as far as each is
+    ///   the token the model would make there (`draft`): the same tokens in fewer steps. The drafted tokens' probabilities
+    ///   come from that one computation, which moves them a little (measured: RecordedTests). `false`: a token at a time,
+    ///   as the server does.
+    public func generate(system: String, user: String, grammar: String, maxTokens: Int, adapterScales: [Float]? = nil,
+                         drafting: Bool = true) throws -> Generated {
         let start = DispatchTime.now().uptimeNanoseconds
         guard ![system, user, grammar].contains(where: { $0.utf8.count > Self.textBytes }) else {
             throw ActingModelError.requestTooLong
@@ -230,22 +248,25 @@ public actor ActingModel {
         guard let grammarSampler = llama_sampler_init_grammar(vocab, grammar, "root") else { throw ActingModelError.grammarInvalid }
         defer { llama_sampler_free(grammarSampler) }
 
-        // (the adapters' scales for this request; of another request's only the same system turn at the same scales is kept)
-        var chosen = adapters
-        let set = chosen.withUnsafeMutableBufferPointer { adapters in
-            scales.withUnsafeMutableBufferPointer { llama_set_adapters_lora(context, adapters.baseAddress, adapters.count, $0.baseAddress) }
-        }
-        if set != 0 { throw ActingModelError.generationFailed }
+        try setAdapters(&scales)
         let userStart = prompt.starts(with: beforeUser) && beforeUser.count < prompt.count ? beforeUser.count : nil
         let memory = llama_get_memory(context)
+        // (of what is kept: a prepared start of this very prompt, else its system turn; another request's or another
+        //  scale's nothing)
         var fed = 0
-        if let userStart, !keptTurn.isEmpty, keptTurn == beforeUser, keptScales == scales,
-           llama_memory_seq_rm(memory, 0, llama_pos(userStart), -1) {
-            fed = userStart
-        } else {
-            llama_memory_clear(memory, true)
+        if !kept.isEmpty, keptScales == scales {
+            if kept.count < prompt.count, prompt.starts(with: kept) {
+                fed = kept.count
+            } else if let userStart, kept.starts(with: beforeUser) {
+                fed = userStart
+            }
         }
-        keptTurn = []   // (until this request's prompt is in: a failure or a cancellation leaves nothing to go on from)
+        if fed == 0 || !llama_memory_seq_rm(memory, 0, llama_pos(fed), -1) {
+            llama_memory_clear(memory, true)
+            fed = 0
+        }
+        let promptKept = fed
+        kept = []   // (until this request's prompt is in: a failure or a cancellation leaves nothing to go on from)
         for end in Self.batchEnds(count: prompt.count, userStart: userStart) where end > fed {
             try Task.checkCancellation()
             try decode(&prompt, fed..<end, output: end == prompt.count)
@@ -253,41 +274,157 @@ public actor ActingModel {
         }
         let prompted = DispatchTime.now().uptimeNanoseconds
         if userStart != nil {
-            keptTurn = beforeUser
+            kept = beforeUser
             keptScales = scales
         }
 
+        // (a model whose memory cannot be taken back token by token, a recurrent or hybrid one as the Qwen model, cannot
+        //  drop a draft it did not take: a token at a time)
+        let words = drafting && canTakeBack ? Self.words(ofGrammar: grammar) : []
         var tokens: [(piece: String, logprob: Double)] = []
         var candidates: [llama_token_data] = []
         var unfinished: [UInt8] = []   // the bytes of a character whose last bytes are in a token still to come
+        var answer: [UInt8] = []       // the answer's bytes so far (a draft reads the word being written)
         var made = 0
         var finished = false
-        while true {
-            try Task.checkCancellation()
-            let (token, logprob) = try nextToken(grammarSampler, &candidates)
+        var steps = 0
+        var draftsTaken = 0
+        /// The token taken into the answer; true when the answer is over (the end token, or `maxTokens` made).
+        func take(_ token: llama_token, _ logprob: Double) -> Bool {
             llama_sampler_accept(grammarSampler, token)
             made += 1
             // server-context.cpp process_token: a token that ends inside a character is not listed; its bytes go out with
             // the token that completes the character. (The acting grammars are ASCII, where every token is listed.)
-            unfinished += piece(token)
+            let bytes = piece(token)
+            unfinished += bytes
+            answer += bytes
             if !Self.endsInsideACharacter(unfinished) {
                 tokens.append((String(decoding: unfinished, as: UTF8.self), logprob))
                 unfinished.removeAll(keepingCapacity: true)
             }
             if llama_vocab_is_eog(vocab, token) {
                 finished = true
-                break
+                return true
             }
             if made >= maxTokens {
                 finished = nothingMayFollow(grammarSampler, &candidates)
-                break
+                return true
             }
-            var one = [token]
-            try decode(&one, 0..<1, output: true)
+            return false
         }
-        return Generated(text: tokens.map(\.piece).joined(), tokens: tokens,
-                         seconds: Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9,
-                         promptSeconds: Double(prompted - start) / 1e9, finished: finished)
+        var next = try nextToken(grammarSampler, &candidates, output: -1)
+        answering: while true {
+            try Task.checkCancellation()
+            if take(next.token, next.logprob) { break }
+            // fed with the rest of the word it goes on with, each drafted token taken while it is the model's own
+            var batch = [next.token] + (words.isEmpty ? [] : try draft(after: answer, words: words, room: maxTokens - made))
+            let before = llama_memory_seq_pos_max(memory, 0)
+            try decode(&batch, 0..<batch.count, output: true, all: batch.count > 1)
+            steps += 1
+            var corrected: (token: llama_token, logprob: Double)?
+            for i in 1..<batch.count {
+                let chosen = try nextToken(grammarSampler, &candidates, output: Int32(i - 1))
+                guard chosen.token == batch[i] else {
+                    corrected = chosen
+                    // (the drafted tokens from here on are not the answer's: out of the memory)
+                    guard llama_memory_seq_rm(memory, 0, before + 1 + llama_pos(i), -1) else { throw ActingModelError.generationFailed }
+                    break
+                }
+                draftsTaken += 1
+                if take(chosen.token, chosen.logprob) { break answering }
+            }
+            next = try corrected ?? nextToken(grammarSampler, &candidates, output: -1)
+        }
+        var generated = Generated(text: tokens.map(\.piece).joined(), tokens: tokens,
+                                  seconds: Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9,
+                                  promptSeconds: Double(prompted - start) / 1e9, finished: finished)
+        generated.steps = steps
+        generated.draftsTaken = draftsTaken
+        generated.promptKept = promptKept
+        return generated
+    }
+
+    /// Reads the start of a request ahead of it: the system turn and `userStart`, the beginning of the user's message (the
+    /// talk before a message, which is known before the message comes), kept in the model's memory so that `generate` of a
+    /// request whose prompt opens with it reads only the rest. Only a template whose turns are written here (Gemma 4) is
+    /// read ahead; with another nothing is done. Blocking, like `generate`; a failure leaves nothing kept.
+    public func prepare(system: String, userStart: String, adapterScales: [Float]? = nil) throws {
+        guard ![system, userStart].contains(where: { $0.utf8.count > Self.textBytes }) else { throw ActingModelError.requestTooLong }
+        guard ![system, userStart].contains(where: { $0.utf8.contains(0) }) else { throw ActingModelError.requestInvalid }
+        var scales = adapterScales ?? [Float](repeating: 1, count: adapters.count)
+        guard scales.count == adapters.count, scales.allSatisfy(\.isFinite) else { throw ActingModelError.requestInvalid }
+        guard let template = llama_model_chat_template(model, nil), String(cString: template).contains(Self.gemmaTurn) else { return }
+        try Task.checkCancellation()
+        let turn = Self.gemmaTurn + "system\n" + Self.trimmed(system) + Self.gemmaTurnEnd
+        // (the message's start as the template passes it on: without the blanks before it; its end is cut, not trimmed)
+        var lead = Substring(userStart).utf8
+        while let first = lead.first, Self.templateTrimmed.contains(first) { lead.removeFirst() }
+        var prefix = try tokens(ofPrompt: turn + Self.gemmaTurn + "user\n" + String(Substring(lead)))
+        let beforeUser = try tokens(ofPrompt: turn)
+        guard prefix.starts(with: beforeUser), beforeUser.count < prefix.count, prefix.count < Self.contextTokens else { return }
+        try setAdapters(&scales)
+        let memory = llama_get_memory(context)
+        var fed = 0
+        if !kept.isEmpty, keptScales == scales {
+            if kept.count <= prefix.count, prefix.starts(with: kept) {
+                fed = kept.count
+            } else if kept.starts(with: beforeUser) {
+                fed = beforeUser.count
+            }
+        }
+        if fed == 0 || !llama_memory_seq_rm(memory, 0, llama_pos(fed), -1) {
+            llama_memory_clear(memory, true)
+            fed = 0
+        }
+        kept = []
+        for end in [beforeUser.count, prefix.count] where end > fed {
+            try Task.checkCancellation()
+            try decode(&prefix, fed..<end, output: false)
+            fed = end
+        }
+        // (a batch with no logits asked for returns before the GPU has computed it: done here, not in the next request)
+        llama_synchronize(context)
+        kept = prefix
+        keptScales = scales
+    }
+
+    /// The adapters at this request's scales, set only when they differ from the ones set last (setting them again costs
+    /// a request tens of milliseconds and changes nothing).
+    private func setAdapters(_ scales: inout [Float]) throws {
+        guard appliedScales != scales else { return }
+        appliedScales = nil
+        var chosen = adapters
+        let set = chosen.withUnsafeMutableBufferPointer { adapters in
+            scales.withUnsafeMutableBufferPointer { llama_set_adapters_lora(context, adapters.baseAddress, adapters.count, $0.baseAddress) }
+        }
+        if set != 0 { throw ActingModelError.generationFailed }
+        appliedScales = scales
+    }
+
+    /// The words a grammar names in quotes (faces, acts, gestures): what a word being written may be finished as. Words of
+    /// one character, and ones written with an escape, are left out.
+    static func words(ofGrammar grammar: String) -> [String] {
+        let quoted = grammar.components(separatedBy: "\"")
+        return Array(Set(stride(from: 1, to: quoted.count, by: 2).map { quoted[$0] }
+            .filter { $0.count > 1 && !$0.contains("\\") }))
+    }
+
+    /// The tokens that most likely come next: where the answer's last word (after its last comma or line break) is the
+    /// start of one of the grammar's `words` and of no other, the rest of that word and a comma, at most `room` tokens.
+    /// Only a guess: `generate` takes each as far as the model makes it.
+    private func draft(after answer: [UInt8], words: [String], room: Int) throws -> [llama_token] {
+        guard room > 0 else { return [] }
+        let start = answer.lastIndex { $0 == UInt8(ascii: ",") || $0 == UInt8(ascii: "\n") }.map { $0 + 1 } ?? 0
+        let field = String(decoding: answer[start...], as: UTF8.self)
+        guard !field.isEmpty else { return [] }
+        let matches = words.filter { $0.hasPrefix(field) }
+        guard matches.count == 1, let word = matches.first else { return [] }
+        let rest = String(word.dropFirst(field.count)) + ","
+        guard let bytes = Int32(exactly: rest.utf8.count), let size = Int32(exactly: rest.utf8.count + 8) else { return [] }
+        var out = [llama_token](repeating: 0, count: Int(size))
+        let count = llama_tokenize(vocab, rest, bytes, &out, size, false, false)
+        guard count > 0 else { return [] }
+        return Array(out.prefix(min(Int(count), room)))
     }
 
     /// Whether the grammar, where it stands, allows the answer's end and no token of text: the answer is whole although
@@ -376,9 +513,10 @@ public actor ActingModel {
     }
 
     /// Feeds `tokens[range]` to the model, after what it was fed since the memory was cleared. `output` asks for the
-    /// logits after the last of them (the server asks for them only at the prompt's end and after each answer token).
-    private func decode(_ tokens: inout [llama_token], _ range: Range<Int>, output: Bool) throws {
-        var outputs = [Int8](repeating: 0, count: range.count)
+    /// logits after the last of them (the server asks for them only at the prompt's end and after each answer token),
+    /// `all` after each of them (a token and its drafts).
+    private func decode(_ tokens: inout [llama_token], _ range: Range<Int>, output: Bool, all: Bool = false) throws {
+        var outputs = [Int8](repeating: all ? 1 : 0, count: range.count)
         if output { outputs[outputs.count - 1] = 1 }
         let failed = tokens.withUnsafeMutableBufferPointer { tokens in
             outputs.withUnsafeMutableBufferPointer { outputs in
@@ -396,9 +534,10 @@ public actor ActingModel {
     /// The probability (server-common.cpp get_token_probabilities, server-task.cpp logarithm; `post_sampling_probs` is
     /// off by default): the token's share in the softmax of the raw logits of the whole vocabulary, untouched by the
     /// grammar, in single precision as the server computes it.
-    private func nextToken(_ grammar: UnsafeMutablePointer<llama_sampler>,
-                           _ candidates: inout [llama_token_data]) throws -> (token: llama_token, logprob: Double) {
-        guard let pointer = llama_get_logits_ith(context, -1) else { throw ActingModelError.generationFailed }
+    /// `output`: whose logits, as `llama_get_logits_ith` counts the last batch's tokens (-1: the last one's).
+    private func nextToken(_ grammar: UnsafeMutablePointer<llama_sampler>, _ candidates: inout [llama_token_data],
+                           output: Int32) throws -> (token: llama_token, logprob: Double) {
+        guard let pointer = llama_get_logits_ith(context, output) else { throw ActingModelError.generationFailed }
         let logits = UnsafeBufferPointer(start: pointer, count: vocabSize)
 
         // (the loops over the vocabulary, a quarter of a million tokens for every token made, are Accelerate's or run on

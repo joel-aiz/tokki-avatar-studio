@@ -292,6 +292,99 @@ final class RecordedTests: XCTestCase {
               + (sameLlama ? "; llama.cpp \(reference.server.commit) here and at the server" : "; NOT the server's llama.cpp"))
     }
 
+    /// The two ways of answering faster, on the GPU, against the record and against the answer a token at a time: the
+    /// talk before a message read ahead (`prepare`, as an app does before the message comes) and the rest of a word drafted
+    /// (`drafting`). The same tokens as a token at a time, and the record's to the bars of the test above; the times of both,
+    /// asked one after the other for each message, are printed.
+    func testTheFasterAnswersAreTheServers() async throws {
+        let files = try gemmaFiles()
+        let reference = try recorded("judge_recorded_v6.json")
+        let model = try ActingModel(path: files.base, adapters: [files.adapter])
+        guard model.usesGPU else { throw XCTSkip("no GPU here: the recorded answers are the GPU's") }
+        let sameLlama = reference.isTheFrameworksLlama
+        var plain: [Generated] = []
+        var fast: [Generated] = []
+        var ahead: [Double] = []
+        var tokenDiff = (value: 0.0, at: "-")
+        var confidenceDiff = (value: 0.0, at: "-")
+        let talkEnd = "이번 메시지:\n"
+        for c in reference.cases {
+            let slow = try await model.generate(system: c.request.system, user: c.request.user, grammar: c.request.grammar,
+                                                maxTokens: c.request.max_tokens, drafting: false)
+            if let end = c.request.user.range(of: talkEnd) {
+                let t0 = DispatchTime.now().uptimeNanoseconds
+                try await model.prepare(system: c.request.system, userStart: String(c.request.user[..<end.upperBound]))
+                ahead.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e9)
+            }
+            let got = try await model.generate(system: c.request.system, user: c.request.user, grammar: c.request.grammar,
+                                               maxTokens: c.request.max_tokens, drafting: true)
+            plain.append(slow)
+            fast.append(got)
+            XCTAssertEqual(got.tokens.map(\.piece), slow.tokens.map(\.piece), "\(c.id): the same tokens as a token at a time")
+            assertTheShape(got, of: c.request, c.id)
+            let worst = assertIsTheRecord(got, c, sameLlama: sameLlama, within: 5e-3)
+            if worst.value > tokenDiff.value { tokenDiff = worst }
+            let names = faces(ofGrammar: c.request.grammar)
+            let mine = confidences(got.tokens, faces: names)
+            let theirs = confidences(c.tokens.map { ($0.piece, $0.logprob) }, faces: names)
+            for (i, (a, b)) in zip(mine, theirs).enumerated() {
+                XCTAssertEqual(a, b, accuracy: 0.02, "\(c.id): the confidence of sentence \(i)")
+                XCTAssertEqual(a < 0.5, b < 0.5, "\(c.id): sentence \(i) is on the server's side of 0.5 (\(b) there, \(a) here)")
+                if abs(a - b) > confidenceDiff.value { confidenceDiff = (abs(a - b), "\(c.id) sentence \(i)") }
+            }
+        }
+        let mean = { (xs: [Double]) in xs.reduce(0, +) / Double(max(1, xs.count)) }
+        let talked = fast.filter { $0.promptKept > 0 }
+        print(String(format: "ActingModel faster: a token at a time %.3f s a message (prompt %.3f s, %.1f steps); faster %.3f s (prompt %.3f s, %.1f steps, %.1f drafted tokens taken)",
+                     mean(plain.map(\.seconds)), mean(plain.map(\.promptSeconds)), mean(plain.map { Double($0.tokens.count) }),
+                     mean(fast.map(\.seconds)), mean(fast.map(\.promptSeconds)), mean(fast.map { Double($0.steps + 1) }),
+                     mean(fast.map { Double($0.draftsTaken) })))
+        print(String(format: "ActingModel faster: %d of %d messages had their talk read ahead (%.3f s ahead, %.0f prompt tokens kept); largest log-probability difference %.2e (%@), confidence %.2e (%@)",
+                     talked.count, fast.count, mean(ahead), mean(talked.map { Double($0.promptKept) }),
+                     tokenDiff.value, tokenDiff.at, confidenceDiff.value, confidenceDiff.at))
+    }
+
+    /// How long each way of answering takes, on this machine's GPU: the sixty messages a pass at a time, the ways in the
+    /// order a b c d d c b a after a warm-up (the GPU warms and cools as it works), the means of both passes printed. Set
+    /// ACTING_BENCH=1 to run it (minutes).
+    func testHowLongEachWayTakes() async throws {
+        guard ProcessInfo.processInfo.environment["ACTING_BENCH"] == "1" else { throw XCTSkip("ACTING_BENCH=1 runs it") }
+        let files = try gemmaFiles()
+        let cases = try recorded("judge_recorded_v6.json").cases
+        let model = try ActingModel(path: files.base, adapters: [files.adapter])
+        guard model.usesGPU else { throw XCTSkip("no GPU here") }
+        let talkEnd = "이번 메시지:\n"
+        let ways: [(name: String, ahead: Bool, drafting: Bool)] = [("a token at a time", false, false), ("talk read ahead", true, false),
+                                                                   ("drafted", false, true), ("both", true, true)]
+        var aheadSeconds: [Double] = []
+        func pass(_ way: (name: String, ahead: Bool, drafting: Bool)) async throws -> (all: Double, prompt: Double) {
+            var all = 0.0, prompt = 0.0
+            for c in cases {
+                if way.ahead, let end = c.request.user.range(of: talkEnd) {
+                    let t0 = DispatchTime.now().uptimeNanoseconds
+                    try await model.prepare(system: c.request.system, userStart: String(c.request.user[..<end.upperBound]))
+                    aheadSeconds.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e9)
+                }
+                let got = try await model.generate(system: c.request.system, user: c.request.user, grammar: c.request.grammar,
+                                                   maxTokens: c.request.max_tokens, drafting: way.drafting)
+                all += got.seconds
+                prompt += got.promptSeconds
+            }
+            return (all / Double(cases.count), prompt / Double(cases.count))
+        }
+        _ = try await pass(ways[0])   // (warm-up)
+        var times: [String: [(all: Double, prompt: Double)]] = [:]
+        for way in ways + ways.reversed() { times[way.name, default: []].append(try await pass(way)) }
+        for way in ways {
+            let t = times[way.name] ?? []
+            let all = t.map(\.all).reduce(0, +) / Double(t.count), prompt = t.map(\.prompt).reduce(0, +) / Double(t.count)
+            print(String(format: "ActingModel bench: %@ %.3f s a message (prompt %.3f, answer %.3f; passes %@)", way.name, all, prompt,
+                         all - prompt, t.map { String(format: "%.3f", $0.all) }.joined(separator: " ")))
+        }
+        print(String(format: "ActingModel bench: reading the talk ahead took %.3f s a message (before it came)",
+                     aheadSeconds.reduce(0, +) / Double(max(1, aheadSeconds.count))))
+    }
+
     /// An adapter that is not there, or not one of this model's, is refused when the model is read.
     func testAnAdapterThatCannotBeReadIsRefused() throws {
         let files = try gemmaFiles()

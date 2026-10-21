@@ -95,13 +95,37 @@ fn check_text(what: &str, text: &str) -> Result<(), EngineError> {
 /// chat_classify.py: v2_content (102). The model's input: the messages before (`context`: [(said by the sender of this
 /// one?, text)], the last CONTEXT_MAX of them) and this one's sentences numbered.
 fn v2_content(rules: &Rules, sentences: &[String], context: &[(bool, String)]) -> String {
+    talk(rules, context).unwrap_or_default() + &numbered(sentences)
+}
+
+/// The input's part before the sentences: the messages before (the last CONTEXT_MAX of `context`) and the line that
+/// opens this one's, or None without any.
+fn talk(rules: &Rules, context: &[(bool, String)]) -> Option<String> {
     let context = &context[context.len().saturating_sub(rules.context_max)..];
     if context.is_empty() {
-        return numbered(sentences);
+        return None;
     }
     let before: Vec<String> =
         context.iter().map(|(mine, text)| format!("{}: {}", if *mine { &rules.me } else { &rules.other }, single_spaced(text))).collect();
-    format!("앞 대화:\n{}\n이번 메시지:\n{}", before.join("\n"), numbered(sentences))
+    Some(format!("앞 대화:\n{}\n이번 메시지:\n", before.join("\n")))
+}
+
+/// The start of the request of a message that comes after `context` (as `request` takes it: said by the sender of that
+/// message?), known before the message: (its `system`, the start of its `user`). Every `request` of a message after this
+/// talk, by that sender, has this system text and a user text that starts with this one, so a model runner can read it
+/// ahead (ActingModel.prepare) and read only the sentences when the message comes. None without a talk before.
+///
+/// Errors: a context message longer than `chat::TEXT_MAX` characters.
+pub fn talk_start(rules: &Rules, format: Format, context: &[(bool, String)]) -> Result<Option<(String, String)>, EngineError> {
+    let context = &context[context.len().saturating_sub(rules.context_max)..];
+    for (_, before) in context {
+        check_text("a message before it", before)?;
+    }
+    let system = match format {
+        Format::V4 => &rules.prompt_v4,
+        Format::V6 => &rules.prompt_v6,
+    };
+    Ok(talk(rules, context).map(|user| (system.clone(), user)))
 }
 
 /// The gestures a v6 line can name, in the grammar's order (chat_classify.py: CUES[1:], the keys of CUE_TAGS).
