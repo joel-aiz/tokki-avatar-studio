@@ -160,6 +160,32 @@ fn two_sides_chat_and_the_plans_are_played_blended() {
 }
 
 #[test]
+fn a_message_is_played_again_from_a_piece_kept_without_its_words() {
+    let (me, _, bundle) = engines();
+    let (again, _, _) = engines();
+    let chat = Chat::new(bundle.clone(), None, true, 0).unwrap();
+    chat.say(Who::Me, "안녕! 오늘 정말 기분 좋아.".into(), Some(1.0), None).unwrap();
+    chat.say(Who::Other, "나도 좋아! 같이 놀자.".into(), Some(4.0), None).unwrap();
+    let plans = chat.plans(4.5).unwrap();
+    let line = &chat.lines()[0];
+    let (from, to) = (line.start - 1.0, line.end + 1.5);
+    let json = plans.me.cut(bundle.clone(), from, to).unwrap().to_json();
+    assert!(!json.contains("기분"), "a kept piece holds no words");
+    let piece = Performance::new(json.into_bytes()).unwrap();
+    me.play(plans.me.clone()).unwrap();
+    // played from a later moment, it shows what the chat showed
+    again.play(piece.starting_at(100.0).unwrap()).unwrap();
+    for dt in [0.0, 0.5, 1.2, to - from] {
+        me.seek(from + dt);
+        again.seek(100.0 + dt);
+        assert!(frame(&me) == frame(&again), "{dt} s into the piece");
+    }
+    assert!(matches!(plans.me.cut(bundle.clone(), to, from), Err(MobileError::Refused(_))));
+    assert!(matches!(plans.me.cut(bundle, f64::NAN, to), Err(MobileError::Refused(_))));
+    assert!(matches!(piece.starting_at(f64::INFINITY), Err(MobileError::Refused(_))));
+}
+
+#[test]
 fn a_chat_is_interrupted_and_both_avatars_go_over_to_waiting() {
     let (me, other, bundle) = engines();
     let chat = Chat::new(bundle, None, false, 0).unwrap();

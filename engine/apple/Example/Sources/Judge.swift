@@ -22,6 +22,10 @@ struct ChatMessage: Identifiable {
     let mine: Bool
     let text: String
     var status: MessageStatus
+    /// the number `say` returned, once the message is said
+    var number: UInt64? = nil
+    /// its acting is kept on the disk: it can be played again (▶︎)
+    var kept = false
 }
 
 /// A message waiting for its judgement. The queue is serial: messages are judged and said in the order they were sent.

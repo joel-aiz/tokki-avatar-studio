@@ -81,6 +81,11 @@ final class Stage: ObservableObject {
 
     private static let blend = 0.2  // seconds a new plan is blended in
     private static let replanEvery = 30.0  // seconds; keeps the avatars breathing and blinking, folds a long chat
+    // A message played again (▶︎): its line from `replayLead` s before it to `replayTail` s after it (the face comes in
+    // before the words and goes after them; to be set by watching), kept on the disk up to `replayLimit` bytes.
+    private static let replayLead = 1.0
+    private static let replayTail = 1.5
+    private static let replayLimit = 20 << 20
 
     private var bundle: AvatarBundle?
     private var me: Face?
@@ -96,6 +101,15 @@ final class Stage: ObservableObject {
     private var labelsByNumber: [UInt64: String] = [:]
     private var lastLabels = ""
     private var loadRetried = false
+    // Played again: the messages' pieces on the disk, by this chat's name and the message's number (a chat opened later,
+    // in this run or another, has another name)
+    private var replays: ReplayStore?
+    private var chatKey = UUID().uuidString
+    private var nextKeepCheck = 0.0  // the clock's time the said messages are looked over for a piece to keep
+    private var keepTried: Set<UInt64> = []  // the numbers of this chat's messages whose piece was cut (or failed to be)
+    /// the message being played again (its id) and the clock's time its piece ends at; nil: the chat is shown live
+    @Published private(set) var replaying: UInt64?
+    private var replayEnd = 0.0
     private var serial: UInt64 = 0  // the chat open now (a judgement or a plan of another is dropped)
     private var chatsAsked: UInt64 = 0  // the chats asked for so far: the seed (every chat gets its own idle blinks)
     private var time = 0.0  // the chat's clock: seconds since it was opened, never set back
@@ -178,6 +192,12 @@ final class Stage: ObservableObject {
             }
             let bundle = try AvatarBundle(files: files)
             self.bundle = bundle
+            do {
+                replays = try ReplayStore(shared: files["shared.json"] ?? Data(), limit: Self.replayLimit)
+                print("replays: \(replays!.usage.count) kept, \(replays!.usage.bytes / 1024) KB")
+            } catch {
+                print("replays: none (\(type(of: error)))")  // the chat goes on; its messages cannot be played again
+            }
             samples = try JSONDecoder().decode([ChatSample].self, from: Data(contentsOf: Self.resource("chat_samples.json")))
             let meEngine = try AvatarEngine(bundle: bundle, selection: Self.meCombo)
             let otherEngine = try AvatarEngine(bundle: bundle, selection: Self.otherCombo)
@@ -240,17 +260,16 @@ final class Stage: ObservableObject {
         let chat: Chat
         let plans: ChatPlans
         let lines: [SampleLine]
+        let numbers: [UInt64]  // the lines' numbers `say` returned
         let ms: Double
     }
 
     private static func makeChat(bundle: AvatarBundle, lines: [SampleLine], atOnce: Bool, seed: UInt64) throws -> NewChat {
         let started = CFAbsoluteTimeGetCurrent()
         let next = try Chat(bundle: bundle, rate: nil, atOnce: atOnce, seed: seed)
-        for line in lines {
-            _ = try next.say(who: line.who == "me" ? .me : .other, text: line.text, at: nil, labelsJson: nil)
-        }
+        let numbers = try lines.map { try next.say(who: $0.who == "me" ? .me : .other, text: $0.text, at: nil, labelsJson: nil) }
         let plans = try next.plans(now: 0)
-        return NewChat(chat: next, plans: plans, lines: lines, ms: (CFAbsoluteTimeGetCurrent() - started) * 1000)
+        return NewChat(chat: next, plans: plans, lines: lines, numbers: numbers, ms: (CFAbsoluteTimeGetCurrent() - started) * 1000)
     }
 
     /// A new chat (clock back to 0, same avatars), made on the plan queue and played from the start. When it fails the
@@ -285,11 +304,14 @@ final class Stage: ObservableObject {
         let next = made.chat, lines = made.lines, ms = made.ms
         try swapPlans(made.plans, blended: false)
         var added: [ChatMessage] = []
-        for line in lines {
+        for (line, number) in zip(lines, made.numbers) {
             nextMessageId += 1
-            added.append(ChatMessage(id: nextMessageId, mine: line.who == "me", text: line.text, status: .said))
+            added.append(ChatMessage(id: nextMessageId, mine: line.who == "me", text: line.text, status: .said, number: number))
         }
         serial += 1
+        chatKey = UUID().uuidString
+        nextKeepCheck = 0
+        keepTried = []
         chat = next
         messages = added
         spoken = nil
@@ -367,6 +389,8 @@ final class Stage: ObservableObject {
         }
         mePlan = plans.me
         otherPlan = plans.other
+        // a message played again gives way to the chat's new plans (blended from where the replay was)
+        if replaying != nil { replaying = nil }
     }
 
     /// A typed message: the text trimmed of surrounding whitespace (nothing else is touched). It goes into the list at
@@ -486,6 +510,7 @@ final class Stage: ObservableObject {
             }
             guard job.chatSerial == serial else { return }  // a new chat was opened meanwhile
             mark(job.messageId, .said)
+            if let index = messages.lastIndex(where: { $0.id == job.messageId }) { messages[index].number = said }
             lastPlanAt = now
             try swapPlans(plans.get(), blended: true)
             planMs = ms
@@ -552,7 +577,13 @@ final class Stage: ObservableObject {
                     return (plans, (CFAbsoluteTimeGetCurrent() - started) * 1000)
                 }
                 guard mySerial == serial else { return }
-                try swapPlans(plans, blended: true)
+                if replaying != nil {
+                    // (nothing new is said: the replay goes on, and the chat comes back with these plans)
+                    mePlan = plans.me
+                    otherPlan = plans.other
+                } else {
+                    try swapPlans(plans, blended: true)
+                }
                 planMs = ms
                 print(String(format: "replan %.1f ms (clock %.1f s)", ms, now))
             } catch {
@@ -560,6 +591,90 @@ final class Stage: ObservableObject {
                 sendError = errorMessage(error)
                 print("replan failed:", errorMessage(error))
             }
+        }
+    }
+
+    // MARK: played again
+
+    /// The said messages whose line is over (with its tail) are cut from the plans being played and kept on the disk,
+    /// each once: the plans of a chat keep what they showed before the last message came, so the piece is what was on
+    /// the screen (but for the 0.2 s blends when a plan was taken up). Looked over twice a second. A line the chat no
+    /// longer has (a long chat folded) is not kept.
+    private func keepPieces() {
+        guard time >= nextKeepCheck, let chat, let bundle, let replays, let mePlan, let otherPlan else { return }
+        nextKeepCheck = time + 0.5
+        let lines = chat.lines(), key = chatKey, mySerial = serial
+        for message in messages where !message.kept {
+            guard let number = message.number, !keepTried.contains(number),
+                  let line = lines.first(where: { $0.number == number }), line.end + Self.replayTail <= time else { continue }
+            keepTried.insert(number)
+            let (from, to) = (line.start - Self.replayLead, line.end + Self.replayTail)
+            planQueue.async { [weak self] in
+                do {
+                    let me = try mePlan.cut(bundle: bundle, from: from, to: to).toJson()
+                    let other = try otherPlan.cut(bundle: bundle, from: from, to: to).toJson()
+                    let size = (me.utf8.count + other.utf8.count) / 1024
+                    replays.put("\(key)-\(number)", me: me, other: other, length: to - from) { written in
+                        // (▶︎ only once the file is there)
+                        guard written, let self, mySerial == self.serial,
+                              let index = self.messages.firstIndex(where: { $0.number == number }) else { return }
+                        self.messages[index].kept = true
+                        print(String(format: "replay kept (message %llu, %.1f s, %d KB)", number, to - from, size))
+                    }
+                } catch {
+                    print("replay not cut:", errorMessage(error))
+                }
+            }
+        }
+    }
+
+    /// ▶︎: the message's acting played again from now, blended in from what is shown, and when it is over the chat shown
+    /// live again (blended back). A message said meanwhile ends it at once: the chat's new plans take over.
+    func playAgain(_ id: UInt64) {
+        guard let replays, let me, let other, let message = messages.first(where: { $0.id == id }), message.kept,
+              let number = message.number else { return }
+        let mySerial = serial
+        replays.get("\(chatKey)-\(number)") { [weak self] replay in
+            guard let self, mySerial == self.serial else { return }
+            guard let replay else {
+                // (removed to keep the store under its limit, or the system emptied the caches)
+                if let index = self.messages.firstIndex(where: { $0.id == id }) { self.messages[index].kept = false }
+                self.sendError = "이 메시지의 연기는 지워졌다"
+                return
+            }
+            do {
+                let start = self.time
+                let mine = try Performance(json: replay.me).startingAt(seconds: start)
+                let others = try Performance(json: replay.other).startingAt(seconds: start)
+                try me.engine.playBlended(performance: mine, blend: Self.blend)
+                do {
+                    try other.engine.playBlended(performance: others, blend: Self.blend)
+                } catch {
+                    if let live = self.mePlan { try? me.engine.playBlended(performance: live, blend: Self.blend) }
+                    throw error
+                }
+                self.replaying = id
+                self.replayEnd = start + replay.length
+                self.sendError = nil
+                print(String(format: "replay (message %llu, %.1f s)", number, replay.length))
+            } catch {
+                self.sendError = errorMessage(error)
+                print("replay failed:", errorKind(error), errorMessage(error))
+            }
+        }
+    }
+
+    /// The replay is over: the chat's plans are blended back in at the clock's time.
+    private func endReplay() {
+        guard let me, let other, let mePlan, let otherPlan else { return }
+        replaying = nil
+        do {
+            try me.engine.playBlended(performance: mePlan, blend: Self.blend)
+            try other.engine.playBlended(performance: otherPlan, blend: Self.blend)
+            print("replay done")
+        } catch {
+            sendError = errorMessage(error)
+            print("back to the chat failed:", errorKind(error), errorMessage(error))
         }
     }
 
@@ -662,6 +777,8 @@ final class Stage: ObservableObject {
         time += min(max(now.timeIntervalSince(last), 0), 0.1)
         last = now
         if time - lastPlanAt >= Self.replanEvery { replan() }
+        if replaying != nil && time >= replayEnd { endReplay() }
+        keepPieces()
         let started = CFAbsoluteTimeGetCurrent()
         let onCPU = !screen.onGPU || modelSharesGPU
         if !onCPU {
@@ -717,7 +834,12 @@ final class Stage: ObservableObject {
     private func updateBubble() {
         var speaker = "", said = ""
         var labels = lastLabels  // while nothing is said: the last judged message's
-        if let chat, let now = chat.said(now: time) {
+        if let id = replaying, let message = messages.first(where: { $0.id == id }) {
+            // (a piece keeps no words: the bubble is the app's own message, whole)
+            speaker = "다시 보기 · " + (message.mine ? "나" : "상대")
+            said = message.text
+            labels = ""
+        } else if let chat, let now = chat.said(now: time) {
             if spoken?.number != now.line { spoken = chat.lines().first { $0.number == now.line } }
             if let line = spoken {
                 speaker = line.mine ? "나" : "상대"
@@ -732,6 +854,24 @@ final class Stage: ObservableObject {
     }
 
     // MARK: autodemo
+
+    /// The autodemo's first message played again once its piece is kept (waited for up to 15 s), then the chat live again.
+    @MainActor private func autodemoReplay() async {
+        for _ in 0..<30 where messages.first?.kept != true { try? await Task.sleep(nanoseconds: 500_000_000) }
+        guard let first = messages.first, first.kept else {
+            print("autodemo: no message was kept to play again")
+            return
+        }
+        playAgain(first.id)
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        guard replaying == first.id else {
+            print("autodemo: the replay did not start")
+            return
+        }
+        while replaying != nil { try? await Task.sleep(nanoseconds: 200_000_000) }
+        let usage = replays?.usage
+        print("autodemo: the first message played again, back to the chat (replays kept: \(usage?.count ?? 0), \((usage?.bytes ?? 0) / 1024) KB)")
+    }
 
     /// `-autodemo`: waits until the model is loaded (or failed), sends the first sample's lines as typed messages (the first
     /// at once, the others 2 s apart), then one message the model holds back (it must not be said); when the queue is empty,
@@ -794,6 +934,7 @@ final class Stage: ObservableObject {
                 default: print("autodemo: the harmful sample was not blocked on this device")
                 }
             }
+            await autodemoReplay()
             try? await Task.sleep(nanoseconds: 35_000_000_000)
             print("autodemo done")
         }

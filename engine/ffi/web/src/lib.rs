@@ -79,6 +79,18 @@ impl Performance {
     /// How many characters of that line are said (0 when none).
     #[wasm_bindgen(js_name = saidChars)]
     pub fn said_chars(&self, seconds: f64) -> u32 { self.inner.said(seconds).map_or(0, |(_, n)| n) }
+    /// The piece of the plan shown from `from` to `to` of the app's clock (a message's acting, to be played again): it
+    /// shows the very same, from the app clock's 0 (`startingAt` puts it where it is played). Its lines keep their
+    /// times but not their text. Throws `Refused` for a `to` before `from`, a time that is not one or a piece longer
+    /// than an hour.
+    pub fn cut(&self, bundle: &Bundle, from: f64, to: f64) -> Result<Performance, JsValue> {
+        Ok(Performance { inner: Arc::new(self.inner.cut(&bundle.inner.shared.acting, from, to).map_err(err)?) })
+    }
+    /// The same plan from the moment `seconds` of the app's clock on (a piece: played from there).
+    #[wasm_bindgen(js_name = startingAt)]
+    pub fn starting_at(&self, seconds: f64) -> Result<Performance, JsValue> {
+        Ok(Performance { inner: Arc::new(self.inner.starting_at(seconds).map_err(err)?) })
+    }
 }
 
 /// Both avatars' plans of a chat at a moment: take each once.
