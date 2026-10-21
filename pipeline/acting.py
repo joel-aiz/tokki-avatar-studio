@@ -1360,6 +1360,11 @@ class Performance:
                     for region, lag in REGION_LAG.items():  # every region has its own, so the plain key
                         key = f"{ch}@{region}"                # (the eyes', read by the tests and the studio) is
                         pose[key] = pose.get(key, 0.0) + curves.value(ch, t - lag)  # not applied again
+                    # the skin's color is the held face's, as the cheeks take it (fc.SKIN): what the accents pass over
+                    # the face (a hidden feeling, a gesture's face) leaves it as it is
+                    key = f"{ch}@{fc.SKIN}"
+                    held = curves.value(ch, t - REGION_LAG["cheeks"]) if name == "emotion" else 0.0
+                    pose[key] = pose.get(key, 0.0) + held
                 pose[ch] = pose.get(ch, 0.0) + curves.value(ch, t)
         # alive: the face held still drifts a very little (the head, the brows, the mouth's lean, the pupils),
         # slowly, never quite the same twice; none at the ends, so the acting starts and ends at rest

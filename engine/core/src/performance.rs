@@ -1,6 +1,6 @@
 //! An acting plan (performance_json of pipeline/engine_bundle.py) read or made by the planner (actor::perform), written
 //! again as it is read, and the face channels it gives at any moment: acting.Performance.pose.
-use crate::curves::Curves;
+use crate::curves::{round6, Curves};
 use crate::{ActingData, EngineError};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -144,6 +144,44 @@ pub const MAX_SIZE: f64 = 4.0;
 pub const MAX_KEYS: usize = 200_000;
 pub const MAX_CLIPS: usize = 10_000;
 pub const MAX_LINES: usize = 10_000;
+
+/// A track's keys as Track::new lays them out: sorted by time and rounded, of keys at one time the last listed.
+fn laid_out(keys: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut kept: Vec<(f64, f64)> = keys.iter().copied().filter(|(t, v)| t.is_finite() && v.is_finite()).collect();
+    kept.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (t, v) in kept {
+        let t = round6(t);
+        match out.last_mut() {
+            Some(last) if last.0 == t => last.1 = v,
+            _ => out.push((t, v)),
+        }
+    }
+    out
+}
+
+/// The keys of a track (as laid) that give its values from `lo` to `hi` exactly: from the key before the last one at
+/// or before `lo` to the key after the first one at or after `hi`, since a key's slope reads the keys on both sides
+/// of it. Keys at one time stay together and in order.
+fn kept_keys(keys: &[(f64, f64)], lo: f64, hi: f64) -> Vec<(f64, f64)> {
+    let laid = laid_out(keys);
+    if laid.is_empty() {
+        return keys.to_vec();
+    }
+    let first = laid.partition_point(|k| k.0 <= lo).saturating_sub(2);
+    let last = (laid.partition_point(|k| k.0 < hi) + 1).min(laid.len() - 1);
+    let (from, to) = (laid[first].0, laid[last].0);
+    keys.iter().copied().filter(|(t, _)| (from..=to).contains(&round6(*t))).collect()
+}
+
+/// A gesture's track adds nothing from `lo` to `hi`: it is over before them and ends at 0, or starts after them at 0.
+fn silent(keys: &[(f64, f64)], lo: f64, hi: f64) -> bool {
+    let laid = laid_out(keys);
+    match (laid.first(), laid.last()) {
+        (Some(first), Some(last)) => (last.0 <= lo && last.1 == 0.0) || (first.0 >= hi && first.1 == 0.0),
+        _ => true,
+    }
+}
 
 fn finite_pairs<'a>(pairs: impl Iterator<Item = &'a (f64, f64)>) -> bool {
     pairs.into_iter().all(|(t, v)| t.is_finite() && v.is_finite() && v.abs() <= MAX_VALUE)
@@ -289,6 +327,60 @@ impl Performance {
         plan
     }
 
+    /// The piece of the plan shown from `from` to `to` of the app's clock (a message's acting, to be played again):
+    /// what it shows in that span is the very same, and its own 0 is at the app clock's 0 there (`starting_at` puts it
+    /// where it is played). The plan's times are kept, so the breath and the drifts go on as they were; of every track
+    /// only the keys the span reads are kept, the breath's from the start (its phase adds up from there), and the
+    /// clips that play in it. The lines in it keep their times but not their text: a piece kept on a disk holds no
+    /// words of the chat.
+    pub fn cut(&self, acting: &ActingData, from: f64, to: f64) -> Result<Performance, EngineError> {
+        if !(from.is_finite() && to.is_finite() && from <= to) || to - from > MAX_DURATION {
+            return Err(EngineError::Input(format!("a piece is from a time to a time after it, at most {MAX_DURATION} s on")));
+        }
+        let (start, end) = (from - self.origin, to - self.origin);
+        // the times a moment of the span reads: the regions' lags and the head following the looks back, the frames
+        // the body is joined between on both sides
+        let lags = acting.region_lag.values().copied().chain([acting.gaze_follow_lag,
+            acting.gaze_follow_lag + f64::from(acting.follow_samples.saturating_sub(1)) * acting.follow_step]);
+        let (back, ahead) = lags.fold((0.0f64, 0.0f64), |(b, a), lag| (b.max(lag), a.max(-lag)));
+        let frame = 1.0 / acting.fps + 1e-3;
+        let (lo, hi) = (start - back - frame, end + ahead + frame);
+        let layers = self.layers.iter().map(|(name, curves)| {
+            let keys = curves.keys().iter().map(|(ch, keys)| {
+                let lo = if name == "body" && ch == "breath" { f64::NEG_INFINITY } else { lo };
+                (ch.clone(), kept_keys(keys, lo, hi))
+            }).collect();
+            // (a channel whose gestures are all left out stays: a channel a plan names counts even at 0)
+            let pulses = curves.pulses().iter().map(|(ch, tracks)| {
+                (ch.clone(), tracks.iter().filter(|keys| !silent(keys, lo, hi)).map(|keys| kept_keys(keys, lo, hi)).collect())
+            }).collect();
+            (name.clone(), Curves::laid(keys, pulses))
+        }).collect();
+        let plays = |start: f64, frames: Option<usize>| {
+            start <= hi + frame && frames.is_none_or(|n| start + n as f64 / acting.fps + frame >= lo)
+        };
+        let gestures = self.gestures.iter().filter(|g| {
+            // (a motion played whole keeps its face on till the next face, or as long as its face lasts)
+            let frames = acting.gestures.get(&g.name).and_then(|c| c.clips.iter().map(|c| c.frames).max());
+            plays(g.start, frames) || (g.whole && g.start <= hi + frame && g.until.is_none_or(|u| u >= lo - frame))
+        }).cloned().collect();
+        let marks = self.marks.iter().filter(|m| plays(m.start, acting.marks.get(&m.name).map(|c| c.frames))).cloned().collect();
+        let effects = self.effects.iter().filter(|e| e.end >= lo - frame && e.start <= hi + frame).cloned().collect();
+        let lines = self.lines.iter().filter(|l| l.t1 >= start && l.t0 <= end)
+            .map(|l| Line { text: String::new(), ..l.clone() }).collect();
+        Performance::new(Parts { duration: self.duration, layers, alive: self.alive.clone(), gestures, marks, effects, lines,
+                                 origin: self.origin - from })
+    }
+
+    /// The same plan with its 0 `seconds` later on the app's clock: a piece (`cut`) played from the moment `seconds`.
+    pub fn starting_at(&self, seconds: f64) -> Result<Performance, EngineError> {
+        let origin = self.origin + seconds;
+        if !origin.is_finite() {
+            return Err(EngineError::Input("a plan starts at a time".into()));
+        }
+        Ok(Performance { origin, ..self.clone() })
+    }
+
     pub fn duration(&self) -> f64 {
         self.duration
     }
@@ -363,6 +455,10 @@ impl Performance {
                     for (region, lag) in &acting.region_lag {
                         add(&mut pose, &format!("{ch}@{region}"), curves.value(ch, t - lag));
                     }
+                    // the skin's color is the held face's, as the cheeks take it (face_channels.SKIN): what the
+                    // accents pass over the face (a hidden feeling, a gesture's face) leaves it as it is
+                    let lag = acting.region_lag.get("cheeks").copied().unwrap_or(0.0);
+                    add(&mut pose, &format!("{ch}@skin"), if name == "emotion" { curves.value(ch, t - lag) } else { 0.0 });
                 }
                 add(&mut pose, ch, curves.value(ch, t));
             }

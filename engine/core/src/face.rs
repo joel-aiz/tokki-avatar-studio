@@ -14,6 +14,9 @@ const REGIONS: [&str; 5] = ["eyes", "brows", "mouth", "cheeks", "head"];
 const LIPS: usize = REGIONS.len();
 /// The index of the teeth's weight in a face's weights: the mouth's without the lips'.
 const TEETH: usize = REGIONS.len();
+/// "expr:<name>@skin" (face_channels.SKIN): its weight on the skin's color only (the data's `skin_colors`,
+/// `skin_channels`), the held face's in the acting; its index among the regional weights and in a face's weights.
+const SKIN: usize = REGIONS.len() + 1;
 const BLINK: [&str; 3] = ["blink", "blink_L", "blink_R"];
 const SQUINT_HEAVY: f64 = 0.6; // face_channels.py:248, a squinted eye's heavy lid
 const WINK_SHUT: f64 = 0.9; // :280, the wink's "^" shows from here
@@ -97,7 +100,8 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
                 if region.is_empty() {
                     base.insert(name, *w);
                 } else {
-                    let Some(r) = REGIONS.iter().position(|x| *x == region).or((region == "lips").then_some(LIPS)) else {
+                    let named = match region { "lips" => Some(LIPS), "skin" => Some(SKIN), _ => None };
+                    let Some(r) = REGIONS.iter().position(|x| *x == region).or(named) else {
                         return Err(EngineError::UnknownChannel(k.clone()));
                     };
                     regional.insert((name, r), *w);
@@ -128,20 +132,26 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
     }
     // (the mouth's with its lips; the teeth's: the mouth's without them)
     let teeth = |name: &str| region_weight(&regional, &base, name, 2);
+    let skin = |name: &str| region_weight(&regional, &base, name, SKIN); // (the skin's color: SKIN)
     let weight = |name: &str, region: usize| {
         region_weight(&regional, &base, name, region) + if region == 2 { regional.get(&(name, LIPS)).copied().unwrap_or(0.0) } else { 0.0 }
     };
     let mut chans: BTreeMap<String, f64> = pose_ch.iter().map(|(k, w)| ((*k).into(), *w)).collect();
     for name in &names {
         for (ch, x) in face.expressions[*name].extra.iter() {
-            *chans.entry(ch.clone()).or_insert(0.0) += x * weight(name, region_index(face, ch));
+            let w = if face.skin_channels.contains(ch) { skin(name) } else { weight(name, region_index(face, ch)) };
+            *chans.entry(ch.clone()).or_insert(0.0) += x * w;
         }
     }
-    // [(its motion face, a weight per region and the teeth's)], the ones that show at all
-    let faces: Vec<(&crate::bundle::ExprFace, [f64; 6])> = names.iter()
+    // [(its motion face, a weight per region, the teeth's and the skin color's)], the ones that show at all
+    let faces: Vec<(&crate::bundle::ExprFace, [f64; 7])> = names.iter()
         .map(|name| {
             let e = &face.expressions[*name];
-            (&e.face, std::array::from_fn(|r| if r == TEETH { teeth(name) * e.weight } else { weight(name, r) * e.weight }))
+            (&e.face, std::array::from_fn(|r| match r {
+                TEETH => teeth(name) * e.weight,
+                SKIN => skin(name) * e.weight,
+                _ => weight(name, r) * e.weight,
+            }))
         })
         .filter(|(_, ws)| ws.iter().any(|w| *w != 0.0))
         .collect();
@@ -339,7 +349,8 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
         }
         for (role, (color, amount)) in f.tints.iter() {
             let had = c.tints.get(role).map(|t| (t.0.clone(), t.1)).unwrap_or((color.clone(), 0.0));
-            c.tints.insert(role.clone(), (had.0, had.1 + amount * ws[region_index(face, role)]));
+            let w = ws[if face.skin_colors.contains(role) { SKIN } else { region_index(face, role) }];
+            c.tints.insert(role.clone(), (had.0, had.1 + amount * w));
         }
         for (part, o) in f.opacity.iter() {
             let w = ws[region_index(face, part)];

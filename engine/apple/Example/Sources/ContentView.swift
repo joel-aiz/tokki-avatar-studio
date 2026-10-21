@@ -30,7 +30,7 @@ struct ContentView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { typing = false }
                 BubbleView(screen: stage.screen)
-                if !typing { MessagesView(messages: stage.messages) }
+                if !typing { MessagesView(messages: stage.messages, replaying: stage.replaying, playAgain: stage.playAgain) }
                 TextField("메시지", text: $draft)
                     .textFieldStyle(.roundedBorder)
                     .submitLabel(.done)
@@ -134,18 +134,28 @@ struct BubbleView: View {
     }
 }
 
-/// the last few messages
+/// the last few messages; ▶︎ plays a message's acting again once it is kept
 struct MessagesView: View {
     let messages: [ChatMessage]
+    let replaying: UInt64?
+    let playAgain: (UInt64) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(messages.suffix(4)) { message in
-                Text("\(message.mine ? "나" : "상대"): \(label(message))")
-                    .font(.caption)
-                    .lineLimit(2)
-                    .opacity(message.status == .waiting ? 0.4 : 1)
-                    .frame(maxWidth: .infinity, alignment: message.mine ? .trailing : .leading)
+                HStack(spacing: 4) {
+                    if message.mine { Spacer(minLength: 0) }
+                    if message.kept {
+                        Button("▶︎") { playAgain(message.id) }
+                            .font(.caption)
+                            .disabled(replaying == message.id)
+                    }
+                    Text("\(message.mine ? "나" : "상대"): \(label(message))")
+                        .font(.caption)
+                        .lineLimit(2)
+                        .opacity(message.status == .waiting ? 0.4 : 1)
+                    if !message.mine { Spacer(minLength: 0) }
+                }
             }
         }
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)

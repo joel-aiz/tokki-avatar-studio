@@ -168,6 +168,11 @@ pub struct FaceData {
     pub mouth_inner: String,
     #[serde(rename = "angerRed")]
     pub anger_red: String,
+    /// the color roles and channels of the skin's color: the held face's only (face_channels.SKIN_COLORS, SKIN_CHANNELS)
+    #[serde(rename = "skinColors")]
+    pub skin_colors: Vec<String>,
+    #[serde(rename = "skinChannels")]
+    pub skin_channels: Vec<String>,
     #[serde(rename = "mouthTargets")]
     pub mouth_targets: Ordered<String>,
     pub spoken: Vec<String>,
