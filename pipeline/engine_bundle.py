@@ -102,6 +102,7 @@ def face_data():
         "eyesWide": [_num(v) for v in fc.EYES_WIDE], "cheekRaise": [_num(v) for v in fc.CHEEK_RAISE],
         "mouthMax": _num(fc.MOUTH_MAX), "teethHide": [_num(v) for v in fc.TEETH_HIDE], "mouthOpening": _num(fc.MOUTH_OPENING),
         "mouthInner": fc.MOUTH_INNER, "angerRed": fc.ANGER_RED,
+        "skinColors": list(fc.SKIN_COLORS), "skinChannels": list(fc.SKIN_CHANNELS),
         "mouthTargets": dict(fc.MOUTH_TARGETS), "spoken": sorted(fc.SPOKEN), "shutShapes": sorted(fc.SHUT_SHAPES),
         "openShapes": sorted(fc.OPEN_SHAPES),
         "lidTargets": dict(fc.LID_TARGETS), "browTargets": dict(fc.BROW_TARGETS),
@@ -152,7 +153,9 @@ def face_cases(seed=7):
         {"expr:joy@eyes": 1, "expr:joy@brows": 0.8, "expr:joy@mouth": 0.4, "expr:joy@cheeks": 0.2, "expr:joy@head": 0},
         {"expr:sad": 0.5, "expr:sad@mouth": 1}, {"expr:joy": 0.6, "expr:curious@lips": 0.8}, {"expr:sulky": 0.2, "press_lips@lips": 0.3},
         {"expr:sulky": 0.2, "press_lips": 0.4, "press_lips@lips": 0.7}, {"mark_exclaim": 1.2}, {"smile": 2, "gaze_x": -3},
-        {"mouth_e": 1, "mouth_open": 1, "expr:sad": 1}, {"blink": 1, "expr:angry": 1, "brow_angry": 1}]
+        {"mouth_e": 1, "mouth_open": 1, "expr:sad": 1}, {"blink": 1, "expr:angry": 1, "brow_angry": 1},
+        {"expr:sulky": 0.4, "expr:sulky@skin": 0.4, "expr:angry@cheeks": 0.3, "expr:angry@eyes": 0.3},
+        {"expr:angry": 0.5, "expr:angry@skin": 0.0, "expr:sulky@skin": 0.6}]
     rng = random.Random(seed)
     chans, emos = list(fc.CHANNELS), [n for n in expressions.EXPRESSIONS if n != "neutral"]
     for i in range(200):
@@ -162,6 +165,8 @@ def face_cases(seed=7):
         named = [k for k in pose if k.startswith(fc.EXPR) and "@" not in k]
         if i % 2 and named:
             pose[f"{rng.choice(named)}@{rng.choice(fc.REGIONS + (fc.LIPS,))}"] = round(rng.random(), 3)
+        if i % 3 == 0 and named:
+            pose[f"{rng.choice(named)}@{fc.SKIN}"] = round(rng.random(), 3)
         poses.append(pose)
     return [{"pose": p, "controls": _engine_controls(fc.controls(p))} for p in poses]
 

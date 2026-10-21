@@ -1175,6 +1175,42 @@ def test_a_mouth_only_passing_draws_its_shape_but_leaves_the_teeth_as_they_were(
     assert lips.morphs["mouth"] == plain.morphs["mouth"]
 
 
+def skin_red(controls):
+    return controls.tints.get("skin", ("", 0.0))[1]
+
+
+def test_the_skin_takes_its_color_from_the_held_face_only():
+    """fc.SKIN: an expression's weight on the skin's color (anger's red, sulking's flush_red). A feeling only passing
+    over the face, region by region, leaves the color as the held face has it."""
+    sulky = {"expr:sulky": 0.4, f"expr:sulky@{fc.SKIN}": 0.4}
+    passing = {f"expr:angry@{r}": 0.3 for r in fc.REGIONS}
+    assert skin_red(fc.controls({**sulky, **passing})) == pytest.approx(skin_red(fc.controls(sulky)))
+    assert skin_red(fc.controls({**sulky, **passing})) > 0  # (sulking's own red stays)
+    assert skin_red(fc.controls({"expr:angry": 0.5})) == pytest.approx(0.35 * 0.5)  # (a pose without it: the plain weight)
+    assert skin_red(fc.controls({"expr:angry": 0.5, f"expr:angry@{fc.SKIN}": 0.0})) == 0
+
+
+def test_a_passing_or_hidden_feeling_does_not_flash_the_skin():
+    """응! (angry, short: it passes over a sulky face) 손 흔들었는데도 그냥 갔어. (sulky) 완전 열받아! (angry): the face
+    reddened to 0.15 and back within 0.3 s on 응!, a flash. Now the red comes and goes only with the held faces. A
+    hidden feeling's moment (an accent of the plain key, MICRO) leaves it too."""
+    text = "응! 손 흔들었는데도 그냥 갔어. 완전 열받아!"
+    beats = [{"emotion": "angry", "intensity": 0.7, "sure": 0.83}, {"emotion": "sulky", "intensity": 0.4, "sure": 0.54},
+             {"emotion": "angry", "intensity": 1.0, "sure": 1.0}]
+    perf = acting.perform({"lines": [{"who": "me", "text": text, "beats": beats}], "me": "me"})
+    assert perf.layers["accent"].pulses.get("expr:angry@cheeks")  # (응! passes)
+    red = [skin_red(fc.controls(perf.pose(k / acting.FPS))) for k in range(int(perf.duration * acting.FPS))]
+    within = int(0.6 * acting.FPS)
+    flash = max(x - max(min(red[max(0, k - within):k] or [x]), min(red[k + 1:k + 1 + within] or [x]))
+                for k, x in enumerate(red))
+    assert flash < 0.03, round(flash, 3)
+    assert max(red) == pytest.approx(0.35, abs=0.01)  # (완전 열받아!: anger's red, held)
+    at = perf.beats[0].end + 0.5  # (the sulky sentence)
+    held = skin_red(fc.controls(perf.pose(at)))
+    perf.layers["accent"].pulse("expr:angry", at - 0.2, acting.MICRO)
+    assert skin_red(fc.controls(perf.pose(at))) == pytest.approx(held)
+
+
 def test_a_take_and_a_close_do_not_flicker_the_teeth():
     """The take (TAKE) passes over the face region by region, its mouth on the lips; over the samples the drawn
     teeth never hide and show again (or show and hide) within 0.2 s: they come and go with the faces."""

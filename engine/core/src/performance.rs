@@ -363,6 +363,10 @@ impl Performance {
                     for (region, lag) in &acting.region_lag {
                         add(&mut pose, &format!("{ch}@{region}"), curves.value(ch, t - lag));
                     }
+                    // the skin's color is the held face's, as the cheeks take it (face_channels.SKIN): what the
+                    // accents pass over the face (a hidden feeling, a gesture's face) leaves it as it is
+                    let lag = acting.region_lag.get("cheeks").copied().unwrap_or(0.0);
+                    add(&mut pose, &format!("{ch}@skin"), if name == "emotion" { curves.value(ch, t - lag) } else { 0.0 });
                 }
                 add(&mut pose, ch, curves.value(ch, t));
             }

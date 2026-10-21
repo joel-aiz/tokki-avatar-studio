@@ -111,6 +111,13 @@ REGIONS = ("eyes", "brows", "mouth", "cheeks", "head")
 # feeling passing over the face, acting.GLANCE: its mouth shows, and a shut one no longer hides the teeth for a
 # moment in the middle of a sentence)
 LIPS = "lips"
+# "expr:<name>@skin": its weight on the skin's color (anger's red, SKIN_COLORS, and the channels that tint it,
+# SKIN_CHANNELS) only, a region without one taking "expr:<name>". The acting gives it the held face's weight
+# (acting.Performance.pose): a feeling passing over the face (a glance, a hidden feeling, a stressed word) reddened
+# the whole face in under half a second, which flashed
+SKIN = "skin"
+SKIN_COLORS = ("skin", "skin_shade")
+SKIN_CHANNELS = ("flush_red",)
 REGION_OF = {"brows": "brows", "expr_brows": "brows", "expr_ridge": "brows", "mouth": "mouth", "tongue": "mouth", "teeth": "mouth", "drawn_teeth": "mouth",
              "cry_mouth": "mouth", "head": "head", "cheeks": "cheeks", "flush": "cheeks", "skin": "cheeks",
              "skin_shade": "cheeks"}  # a part, bone or color role -> its region (the rest: eyes)
@@ -208,7 +215,7 @@ def controls(pose):
     for k, w in pose.items():
         if k.startswith(EXPR):
             name, _, region = k[len(EXPR):].partition("@")
-            assert not region or region in REGIONS or region == LIPS, f"unknown region: {k}"
+            assert not region or region in REGIONS or region in (LIPS, SKIN), f"unknown region: {k}"
             if region:
                 regional[name, region] = float(w)
             else:
@@ -225,13 +232,15 @@ def controls(pose):
     weight = lambda name, region: regional.get((name, region), base.get(name, 0.0)) + \
         (regional.get((name, LIPS), 0.0) if region == "mouth" else 0.0)
     teeth = lambda name: regional.get((name, "mouth"), base.get(name, 0.0))
+    skin = lambda name: regional.get((name, SKIN), base.get(name, 0.0))  # (the skin's color: SKIN)
     pose = dict(pose)
     for name in names:
         for ch, x in expressions.EXPRESSIONS[name].extra.items():
-            pose[ch] = pose.get(ch, 0.0) + x * weight(name, region_of(ch))
-    # [(its motion face, {region: weight, "teeth": the mouth's weight but its lips'})]
+            pose[ch] = pose.get(ch, 0.0) + x * (skin(name) if ch in SKIN_CHANNELS else weight(name, region_of(ch)))
+    # [(its motion face, {region: weight, "teeth": the mouth's weight but its lips', SKIN: the skin color's})]
     faces = [(expressions.face(name), {**{r: weight(name, r) * expressions.EXPRESSIONS[name].weight for r in REGIONS},
-                                       "teeth": teeth(name) * expressions.EXPRESSIONS[name].weight})
+                                       "teeth": teeth(name) * expressions.EXPRESSIONS[name].weight,
+                                       SKIN: skin(name) * expressions.EXPRESSIONS[name].weight})
              for name in names]
     faces = [(f, ws) for f, ws in faces if any(ws.values())]
     # (the teeth's mouth: the channels without their lips')
@@ -382,7 +391,7 @@ def controls(pose):
                    scale=(100 + (s[0] - 100) * w, 100 + (s[1] - 100) * w))
         for role, (color, amount) in f["tints"].items():
             had = c.tints.get(role, (color, 0.0))
-            c.tints[role] = (had[0], had[1] + amount * ws[region_of(role)])
+            c.tints[role] = (had[0], had[1] + amount * ws[SKIN if role in SKIN_COLORS else region_of(role)])
         for part, o in f["opacity"].items():
             w = ws[region_of(part)]
             if part in expressions.LIDDED:

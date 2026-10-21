@@ -291,9 +291,9 @@ pub fn controls_at(shared: &Shared, perf: &Performance, breath: &Breath, t: f64,
     for (ch, v) in added {
         *channels.entry(ch.clone()).or_insert(0.0) += v;
         // a feeling dial adds to what the plan says in every region too (the face rules take a region's own weight
-        // when the plan has one)
+        // when the plan has one), and to the skin's color: a dial is held (face_channels.SKIN)
         if ch.starts_with("expr:") && !ch.contains('@') {
-            for region in REGIONS {
+            for region in REGIONS.iter().chain(&["skin"]) {
                 if let Some(w) = channels.get_mut(&format!("{ch}@{region}")) {
                     *w += v;
                 }
