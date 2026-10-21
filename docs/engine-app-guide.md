@@ -5,7 +5,7 @@
 
 | 엔진·묶음의 변경 가운데 이 문서가 반영한 마지막 커밋 | 날짜 |
 |---|---|
-| `9fec0cd` (`9fec0cdf921027c92742dd0fbde7e91ef2af1b9a`, 브랜치 `feature/replay`) | 2026-10-21 13:05 |
+| `d0bec75` (`d0bec75b1c9b8614e29b215332b96bc6649258f3`, 브랜치 `feature/faster-judge`) | 2026-10-21 18:13 |
 
 받은 패키지의 `package.json`에 적힌 커밋이 이 커밋보다 앞이면 이 문서의 일부가 그 패키지에 없을 수 있고, 뒤면 이 문서가 낡았을 수 있다.
 엔진이나 묶음을 고쳐 이 문서를 고칠 때마다 이 칸의 해시와 날짜도 함께 바꾼다.
@@ -617,7 +617,7 @@ try otherEngine.playBlended(performance: others, blend: 0.2)
 
 | 날짜 · 커밋 | 바뀐 것 | 앱이 할 일 |
 |---|---|---|
-| 2026-10-21 · (커밋 전) | **판정을 빠르게.** 엔진에 `judgeTalkStart`(다음 메시지 요청의 앞부분: 지시문과 앞 대화)가, `ActingModel`에 `prepare(system:userStart:)`(앞 대화를 미리 읽어 둠)와 `generate`의 `drafting`(단어의 나머지를 추측해 한 번에 계산, 기본 켜짐)이 생겼다. `Generated`에 `steps`·`draftsTaken`·`promptKept`가 생겼다. 어댑터 세기가 그대로면 다시 설정하지 않는다 | 엔진과 `ActingModel`을 바꾼다(묶음은 그대로). 기다리는 동안 `prepare`를 부르면 판정이 빨라진다(3.13). 부르지 않아도 추측 생성으로 조금 빨라지고, 기존 코드는 그대로 돈다 |
+| 2026-10-21 · `d0bec75` | **판정을 빠르게.** 엔진에 `judgeTalkStart`(다음 메시지 요청의 앞부분: 지시문과 앞 대화)가, `ActingModel`에 `prepare(system:userStart:)`(앞 대화를 미리 읽어 둠)와 `generate`의 `drafting`(단어의 나머지를 추측해 한 번에 계산, 기본 켜짐)이 생겼다. `Generated`에 `steps`·`draftsTaken`·`promptKept`가 생겼다. 어댑터 세기가 그대로면 다시 설정하지 않는다 | 엔진과 `ActingModel`을 바꾼다(묶음은 그대로). 기다리는 동안 `prepare`를 부르면 판정이 빨라진다(3.13). 부르지 않아도 추측 생성으로 조금 빨라지고, 기존 코드는 그대로 돈다 |
 | 2026-10-21 · `e65a09f` | **잠깐 지나가는 표정은 피부색을 바꾸지 않는다.** 화남의 붉어짐과 시무룩의 옅은 붉은 기는 유지하는 표정만 따른다. 짧은 화남(스침·속마음)이 얼굴을 0.3초 만에 붉혔다 돌리던 번쩍임이 없어졌고, 강조 단어가 화난 얼굴에 더하던 붉어짐도 빠졌다. 묶음의 얼굴 데이터에 `skinColors`·`skinChannels`가 생겼다 | 엔진과 묶음을 함께 바꾼다(새 엔진은 이전 묶음을 읽지 못한다). 코드는 그대로다 |
 | 2026-10-21 · `9fec0cd` | **메시지 연기 다시 보기.** `Performance`에 `cut(bundle:from:to:)`(앱 시계의 구간만 잘라 낸 조각, 글 없음), `startingAt(seconds:)`(조각을 그 시각부터 재생), `toJson()`(모바일에도)이 생겼다 | 엔진을 바꾼다(묶음은 그대로). 다시 보기가 필요하면 3.14대로 잘라 두고 재생한다. 부르지 않아도 기존 코드는 그대로 돈다 |
 | 2026-10-20 · `c0f61b7`, `64c9ce2` | **연기 3차 모델(Gemma 4).** 모델 파일이 베이스 `gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)와 연기 어댑터 `acting-gemma-c3e2-f16.gguf`(48 MB) 두 개가 됐다(예전 `qwen-acting-v5-Q4_K_M.gguf` 1.3 GB 대신). 아픔·역겨움 표정을 내고, 문장마다 몸짓을 고른다(사람이 어색하다고 평가한 몸짓은 엔진이 뺀다). `judgeRequest`·`judgeRead`가 형식(`JudgeFormat`)을 받고, `judgeAloneRequest`와 `judgeRead`의 `alone`(`JudgeAnswer`)이 생겼다: 앞 대화 때문에 확신하지 못한 문장을 메시지만 다시 물어 읽는다. `ActingModel`이 어댑터를 읽고(`init(path:adapters:gpu:)`) 요청마다 세기를 받는다(`generate(…, adapterScales:)`), 오류에 `adapterNotFound`·`adapterUnreadable`이 생겼다. 묶음의 연기 규칙에 `PROMPT_V6`·`CUE_ALLOW`·`CUE_SKIP_FACES`가 생겼다 | 엔진, 묶음, `ActingModel`, 모델 파일을 함께 바꾼다. 코드는 3.13대로 고친다: 모델을 베이스와 어댑터로 읽고, 세 함수에 `format: .v6`, 혼자 다시 묻기를 넣는다(넣지 않고 `alone: nil`로만 읽어도 돈다. 앞 대화에 끌린 판정이 그대로 남을 뿐이다). `ActingModelError`를 빠짐없이 `switch`하는 코드는 새 두 경우를 더해야 컴파일된다 |
