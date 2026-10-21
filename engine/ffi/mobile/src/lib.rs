@@ -325,6 +325,23 @@ pub fn judge_request(bundle: Arc<AvatarBundle>, format: JudgeFormat, text: Strin
     Ok(request.map(to_request))
 }
 
+/// The start of the next message's question, known before the message comes: the system text and the start of the user
+/// text of every `judgeRequest` of a message said after `context` by the sender `context` is given for (`mine` of each
+/// message: said by that sender). Give it to `ActingModel.prepare(system:userStart:)` while the chat waits, and the model
+/// reads only the message's sentences when it comes. Nil without a talk before. Throws `Refused` for a message before it
+/// longer than a chat's text limit; the error never repeats the text.
+#[derive(uniffi::Record)]
+pub struct JudgeTalkStart {
+    pub system: String,
+    pub user_start: String,
+}
+
+#[uniffi::export]
+pub fn judge_talk_start(bundle: Arc<AvatarBundle>, format: JudgeFormat, context: Vec<SaidBefore>) -> Result<Option<JudgeTalkStart>, MobileError> {
+    let start = avatar_engine::judge::talk_start(&bundle.inner.shared.rules, format.into(), &said_before(context))?;
+    Ok(start.map(|(system, user_start)| JudgeTalkStart { system, user_start }))
+}
+
 /// What to ask the model of the message alone, once it answered `judgeRequest`'s question (`answer`, `tokens`): nil
 /// unless there was talk before (`context`, as given to `judgeRequest`) and the model was unsure of a sentence of an
 /// answer the filter does not hold back. The talk can carry a message off (after a loving talk a threat was read as

@@ -477,8 +477,13 @@ final class Stage: ObservableObject {
         }
         guard let judged else { return }
         guard job.chatSerial == serial else { return }
-        // (a new chat opened while this one was planned has set `pending` anew)
-        defer { if job.chatSerial == serial { pending -= 1 } }
+        // (a new chat opened while this one was planned has set `pending` anew; the last of the queue reads the next talk ahead)
+        defer {
+            if job.chatSerial == serial {
+                pending -= 1
+                Task { @MainActor [weak self] in self?.prepareNext() }
+            }
+        }
         let judgeMs = (CFAbsoluteTimeGetCurrent() - started) * 1000
         self.judgeMs = judgeMs
         if job.request != nil && model != nil {
@@ -528,6 +533,27 @@ final class Stage: ObservableObject {
         }
     }
 
+    /// While no message waits, the next message's talk is read ahead (`judgeTalkStart` → `ActingModel.prepare`): its
+    /// judgement then reads only its sentences. The next sender is taken to be the other one than the last (a chat goes
+    /// back and forth); when the same one writes again, only the system turn is kept, as it was before.
+    @MainActor private func prepareNext() {
+        guard useModel, let model, let bundle, pending == 0, !paused, !measureRunning, let last = messages.last else { return }
+        let next = !last.mine
+        guard let start = try? judgeTalkStart(bundle: bundle, format: judgeFormat, context: judgeContext(messages, sender: next))
+        else { return }
+        let mySerial = serial
+        Task { [weak self] in
+            let started = CFAbsoluteTimeGetCurrent()
+            do {
+                try await model.prepare(system: start.system, userStart: start.userStart)
+                guard let self, mySerial == self.serial else { return }
+                print(String(format: "talk read ahead for %@ (%.0f ms)", next ? "me" : "the other", (CFAbsoluteTimeGetCurrent() - started) * 1000))
+            } catch {
+                print("talk not read ahead:", errorKind(error))  // (the next judgement reads it all, as before)
+            }
+        }
+    }
+
     /// 「측정」: the 60 messages the studio's server answered (engine/fixtures/judge_recorded.json) judged by the model here,
     /// one after another: the time of each, whether its answer is the studio's, the memory, the heat and the battery. The
     /// report goes to Documents (the Files app shows it) and its summary under the status line. The chat's own messages
@@ -540,7 +566,9 @@ final class Stage: ObservableObject {
         Task { @MainActor in
             defer { measureRunning = false }
             do {
-                let (report, file) = try await measureModel(model: model, bundle: bundle, gpu: gpu) { [weak self] done, all in
+                // (`-measure-compare`: each message asked the way it was before too, just before: their times side by side)
+                let compare = ProcessInfo.processInfo.arguments.contains("-measure-compare")
+                let (report, file) = try await measureModel(model: model, bundle: bundle, gpu: gpu, compare: compare) { [weak self] done, all in
                     self?.measuring = "측정 중 \(done)/\(all)"
                 }
                 measuring = report.summary
@@ -907,6 +935,21 @@ final class Stage: ObservableObject {
                 }
                 while pending > 0 { try? await Task.sleep(nanoseconds: 200_000_000) }
                 print("long chat done")
+            }
+            return
+        }
+        // `-measure`: 「측정」 once the model is loaded (its summary in the log: `measure: …`, then `measure done`)
+        if arguments.contains("-measure"), !demoStarted {
+            demoStarted = true
+            Task { @MainActor in
+                while case .loading = modelState { try? await Task.sleep(nanoseconds: 500_000_000) }
+                guard modelReady else {
+                    print("measure: no model")
+                    return
+                }
+                measure()
+                while measureRunning { try? await Task.sleep(nanoseconds: 500_000_000) }
+                print("measure done")
             }
             return
         }

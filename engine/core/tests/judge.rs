@@ -63,6 +63,28 @@ fn a_request_is_what_the_classifier_sends_the_server() {
     println!("judge/requests.json: {} requests compared ({asked} asked, {none} without a sentence, {with_context} with context, {capped} cut at {} sentences; {v6} in v6)", cases.len(), shared.rules.max_beats);
 }
 
+/// The start a runner reads ahead (`talk_start`) is the start of every request after that talk: the same system text and a
+/// user text that opens with it (Python's requests, with their talk before), and there is none without a talk.
+#[test]
+fn the_talk_read_ahead_is_the_start_of_the_request() {
+    let shared = common::shared();
+    let cases = judge_file("requests.json");
+    let mut checked = 0;
+    for case in cases.as_array().unwrap().iter().filter(|c| !c["request"].is_null()) {
+        let (context, format) = (context_of(case), format_of(case));
+        let start = judge::talk_start(&shared.rules, format, &context).unwrap();
+        let Some((system, user)) = start else {
+            assert!(context.is_empty(), "{}: a talk before and nothing to read ahead", case["text"]);
+            continue;
+        };
+        assert_eq!(system, case["request"]["system"].as_str().unwrap());
+        let content = case["request"]["content"].as_str().unwrap();
+        assert!(content.starts_with(&user) && content.len() > user.len(), "{}: the request opens with the talk read ahead", case["text"]);
+        checked += 1;
+    }
+    assert!(checked > 500, "{checked} requests with a talk");
+}
+
 /// The budget a runner is given holds the longest answer the grammar allows (the reviewer's count with this model's
 /// vocabulary: a beat line up to 11 tokens, so 12 per sentence, plus the hidden and category lines and the end token).
 #[test]
