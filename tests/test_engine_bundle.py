@@ -178,6 +178,38 @@ def test_the_acting_data_has_every_clip_for_every_type():
     assert data["body"]["breathArms"] == [2.5, 2.0] and data["regionLag"]["mouth"] == pytest.approx(2 / 30, abs=1e-4)
 
 
+def test_the_secondary_motions_are_a_period_that_repeats_and_the_ones_done_once():
+    """accessories.py's motions as the engine plays them: what repeats is back where it started a period on (a turn
+    a whole turn on); what is done once (ONCE_KINDS) is at rest by ONCE_FRAMES and stays so. A kind added to neither
+    rule fails here, named."""
+    import accessories
+    data = engine_bundle.accessory_data()
+    json.dumps(data)
+    loop, once = data["loop"], data["once"]
+    assert loop["frames"] == accessories.PERIOD + 1 and once["frames"] == accessories.ONCE_FRAMES + 1
+    assert set(once["bones"]) | set(once["opacity"]) == {f"acc_{k}" for k in accessories.ONCE_KINDS}
+    every = set(accessories.tracks(accessories.PERIOD)) | set(accessories.opacity(accessories.PERIOD))
+    assert set(loop["bones"]) | set(loop["opacity"]) | set(once["bones"]) | set(once["opacity"]) == every
+    for bone, values in loop["bones"].items():
+        first, last = values[0], values[-1]
+        assert first[:2] + first[3:] == pytest.approx(last[:2] + last[3:], abs=1e-4), bone
+        assert (last[2] - first[2]) % 360 == pytest.approx(0, abs=1e-4) or \
+            (last[2] - first[2]) % 360 == pytest.approx(360, abs=1e-4), bone
+    for bone, values in loop["opacity"].items():
+        assert values[0] == pytest.approx(values[-1], abs=1e-4), bone
+    # once: at rest at the end, as it stays in a stored motion after it (frame ONCE_FRAMES to the longest motion's end)
+    m = accessories.accessory_motion(120)
+    for bone, values in once["bones"].items():
+        assert values[-1] == pytest.approx(values[0], abs=1e-4), bone
+        assert engine_bundle._bone_value(m.bones[bone], 119) == pytest.approx(values[0], abs=1e-4), bone
+    for bone, values in once["opacity"].items():
+        assert values[-1] == pytest.approx(values[0], abs=1e-4) and m.opacity[bone].value(119) == pytest.approx(values[0]), bone
+    # the tails that sway: the items set so, their own tail bones (others have tail bones too: a box, the cat)
+    assert data["tailSway"]["items"] == sorted(i for i, k in accessories.load().items() if "tailsway" in k)
+    assert set(data["tailSway"]["turns"]) == set(accessories.TAIL_SWAY)
+    assert "acc_spin" in loop["bones"] and loop["bones"]["acc_spin"][-1][2] == 360  # (a turn goes round on)
+
+
 def test_a_performance_is_written_as_the_actor_made_it():
     perf = engine_bundle.sample_performances("greeting")["me"]
     out = engine_bundle.performance_json(perf)

@@ -1,3 +1,4 @@
+use crate::accessory::{self, SceneAccessories};
 use crate::assemble::{assemble, Scene};
 use crate::bundle::{Bundle, Shared};
 use crate::body::{self, Breath};
@@ -22,6 +23,10 @@ pub struct AvatarEngine {
     /// the background is left clear (an app draws the avatar over its own screen)
     transparent: bool,
     playing: Option<Playing>,
+    /// the items' secondary motions this avatar has (accessory.rs)
+    accessories: SceneAccessories,
+    /// s the dials have been followed for (`tick`): the secondary motions' clock while no plan plays
+    clock: f64,
 }
 
 /// A performance being played: the plan, its prepared breath and the moment shown (on the app's clock: the plan's own
@@ -86,8 +91,10 @@ const MAX_PIXELS: u64 = 4096 * 4096;
 
 impl AvatarEngine {
     pub fn new(bundle: &Bundle, selection: &BTreeMap<String, String>) -> Result<AvatarEngine, EngineError> {
-        Ok(AvatarEngine { shared: Arc::clone(&bundle.shared), scene: assemble(bundle, selection), target: Pose::default(),
-                          pose: Pose::default(), follow: 0.06, pixmap: None, transparent: false, playing: None })
+        let scene = assemble(bundle, selection);
+        let accessories = SceneAccessories::new(&bundle.shared.accessories, &scene);
+        Ok(AvatarEngine { shared: Arc::clone(&bundle.shared), scene, target: Pose::default(), pose: Pose::default(),
+                          follow: 0.06, pixmap: None, transparent: false, playing: None, accessories, clock: 0.0 })
     }
 
     /// The bundle's shared data this engine reads (the Arc of the bundle it was made from).
@@ -136,7 +143,12 @@ impl AvatarEngine {
     /// The shown pose at the target at once.
     pub fn snap(&mut self) { self.pose = self.target.clone(); }
 
-    pub fn tick(&mut self, dt: f32) { ease(&mut self.pose, &self.target, dt, self.follow); }
+    pub fn tick(&mut self, dt: f32) {
+        ease(&mut self.pose, &self.target, dt, self.follow);
+        if dt.is_finite() {
+            self.clock += f64::from(dt.clamp(0.0, 0.1)); // (as the dials take it)
+        }
+    }
 
     /// Plays a performance from its start. Every clip, feeling and channel it names must be in the bundle; if one is
     /// not, the error is given and what was playing (or not) stays as it was.
@@ -197,11 +209,25 @@ impl AvatarEngine {
     pub fn playing(&self) -> bool { self.playing.is_some() }
 
     /// The rig controls of the shown pose, or of the performance's moment when one plays (the face, feeling and look
-    /// dials add to the plan's; the arms and legs of the dials are not added).
+    /// dials add to the plan's; the arms and legs of the dials are not added), the items' secondary motions on them:
+    /// on the app's clock while a plan plays, what is done once from the avatar's last line; on the dials' own time
+    /// (`tick`) when none plays, what is done once at rest.
     pub fn controls(&self) -> Controls {
-        let Some(p) = &self.playing else { return controls(&self.shared, &self.pose) };
+        let fps = self.shared.acting.fps;
+        let acc = &self.shared.accessories;
+        let Some(p) = &self.playing else {
+            let mut c = controls(&self.shared, &self.pose);
+            accessory::apply(acc, &self.accessories, &mut c, self.clock, fps, None);
+            return c;
+        };
         let added = channels_of(&self.shared, &self.pose);
-        p.controls_at(&self.shared, &self.scene.motion_type, &added, p.now)
+        let mut c = p.controls_at(&self.shared, &self.scene.motion_type, &added, p.now);
+        if !self.accessories.is_empty() {
+            let origin = p.plan.origin();
+            let once = accessory::once_start(&p.plan, p.now - origin, accessory::once_length(acc, fps)).map(|s| s + origin);
+            accessory::apply(acc, &self.accessories, &mut c, p.now, fps, once);
+        }
+        c
     }
 
     /// The last frame drawn (empty before any, and after a render that drew nothing).

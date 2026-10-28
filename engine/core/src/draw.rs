@@ -7,12 +7,16 @@ use std::collections::HashMap;
 use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
 fn worlds(scene: &Scene, c: &Controls) -> Vec<HashMap<String, Mat>> {
-    scene.items.iter().map(|it| {
+    scene.items.iter().enumerate().map(|(i, it)| {
         let mut w: HashMap<String, Mat> = HashMap::new();
+        let own = c.item_bones.get(&i);
         for n in &it.order {
             let b = &it.bones[n];
             let [px, py] = b.pivot;
-            let m = c.bones.get(n).copied().unwrap_or([0.0, 0.0, 0.0, 1.0, 1.0]);
+            let mut m = c.bones.get(n).copied().unwrap_or([0.0, 0.0, 0.0, 1.0, 1.0]);
+            if let Some(v) = own.and_then(|o| o.get(n)) {  // (this item's own moves on top: translations and turns add, sizes multiply)
+                m = [m[0] + v[0], m[1] + v[1], m[2] + v[2], m[3] * v[3], m[4] * v[4]];
+            }
             let local = mul(&mul(&mul(&translate(px + m[0], py + m[1]), &rotate(m[2])), &scale(m[3], m[4])), &translate(-px, -py));
             let world = match b.parent.as_ref().and_then(|p| w.get(p)) { Some(pw) => mul(pw, &local), None => local };
             w.insert(n.clone(), world);
@@ -95,6 +99,9 @@ pub fn frame<'a>(scene: &'a Scene, c: &Controls, width: f32, height: f32, transp
         let op = if s.fixed { s.opacity } else {
             s.alias.as_ref().and_then(|a| c.opacity.get(a)).or_else(|| c.opacity.get(&s.name)).copied().unwrap_or(s.opacity)
         };
+        // (the parts on a bone of a secondary motion that fades: its opacity in place of the layer's, as the pipeline's
+        // boneOpacity: fragments.compose_layers)
+        let op = c.bone_opacity.get(&s.bone).copied().unwrap_or(op);
         if !(op > 0.5) {
             continue;
         }

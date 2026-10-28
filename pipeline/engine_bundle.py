@@ -180,7 +180,7 @@ def shared_data():
                          **{side: {"copies": t[0], "line": t[1], "edge": t[2]} for side, t in motion_defs.ARM_FRONT_TRACKS.items()}},
             "thanksArm": [float(v) for v in motion_defs.THANKS_ARM], "faceSlot": catalog_rig.FACE_SLOT,
             "spitemSlot": motion_types.SPITEM_SLOT, "suitSlot": motion_types.SUIT_SLOT, "heavySlots": list(regions.HEAVY_SLOTS),
-            "acting": acting_data(), "rules": rules_data()}
+            "acting": acting_data(), "accessories": accessory_data(), "rules": rules_data()}
 
 
 # ---------------------------------------------------------------- the acting rules' values (pipeline/acting.py)
@@ -423,6 +423,30 @@ def acting_data():
                  "breathArms": [_num(v) for v in motion_defs.BREATH_ARMS], "breathRef": motion_defs.BREATH_REF},
         "effectEase": acting.EFFECT_EASE, "gestures": gestures, "marks": marks, "effects": effects, "wholeFaces": wholes,
         "strip": _stripped_names(sorted(bones), sorted(opacity)), "limits": limits}
+
+
+def accessory_data():
+    """The items' secondary motions (accessories.py) as the engine plays them (engine/core/src/accessory.rs), each
+    bone of a kind (acc_<kind>) sampled a frame: those repeating every PERIOD over one period, frames 0..PERIOD (a
+    turn's end is its start a turn on: what spins goes round on), those done once a motion (ONCE_KINDS) over
+    ONCE_FRAMES; the bones as [tx, ty, rotate, sx, sy], the opacities of the parts on a bone (0..100). And the tail
+    sway's turns over a period, with the items whose tails sway (their own tail bones alone: other items have tail
+    bones too)."""
+    import accessories
+    period, once_frames = accessories.PERIOD, accessories.ONCE_FRAMES
+    m = accessories.accessory_motion(-(-max(period, once_frames) // period) * period)
+    once = {f"acc_{k}" for k in accessories.ONCE_KINDS}
+
+    def clip(frames, names):
+        f = range(frames + 1)
+        return {"frames": frames + 1,
+                "bones": {b: [_bone_value(bm, k) for k in f] for b, bm in sorted(m.bones.items()) if b in names},
+                "opacity": {b: [_r5(t.value(k)) for k in f] for b, t in sorted(m.opacity.items()) if b in names}}
+    every = set(m.bones) | set(m.opacity)
+    sway = accessories.tail_sway(period)
+    return {"period": period, "loop": clip(period, every - once), "once": clip(once_frames, once & every),
+            "tailSway": {"items": sorted(i for i, kinds in accessories.load().items() if "tailsway" in kinds),
+                         "turns": {b: [_r5(t.value(k)) for k in range(period + 1)] for b, t in sorted(sway.items())}}}
 
 
 def sample_chat(sample):
@@ -1873,11 +1897,18 @@ def alone_cases():
     return out
 
 
+# items of the test bundle for the secondary motions (engine/core/tests/accessories.rs), beside the combinations': an
+# animal hood's ears (done once a line), a swaying tail, a water gun's bubbles (fading), the cat (tail bones of its
+# own, not swaying)
+ACCESSORY_ITEMS = ("headwear/headwear029", "bditem/backitem019", "bddeco/item024", "spitem/spitem003")
+
+
 def write_fixtures(catalog, out):
-    """The bundle of the test combinations' items and, per combination, the Python assembly (out/combos)."""
+    """The bundle of the test combinations' items (and ACCESSORY_ITEMS) and, per combination, the Python assembly
+    (out/combos)."""
     out = Path(out)
     combos = fixture_combos(catalog)
-    keys = sorted({f"{s}/{i}" for sel in combos.values() for s, i in catalog.selected_items(sel)})
+    keys = sorted({f"{s}/{i}" for sel in combos.values() for s, i in catalog.selected_items(sel)} | set(ACCESSORY_ITEMS))
     write_bundle(catalog, keys, out / "bundle")
     manifest, shared, packs = load_bundle(out / "bundle")
     for cid, sel in combos.items():

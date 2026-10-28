@@ -297,8 +297,60 @@ pub struct Shared {
     #[serde(rename = "heavySlots")]
     pub heavy_slots: Vec<String>,
     pub acting: ActingData,
+    /// the items' secondary motions (none in a bundle made before them: the items then stand still)
+    #[serde(default)]
+    pub accessories: Accessories,
     /// the acting rules' data the planner runs on
     pub rules: Rules,
+}
+
+/// The items' secondary motions (engine_bundle.accessory_data, accessories.py), played by accessory.rs: what repeats
+/// every `period` frames sampled over one period (frames 0..=period), what is done once a line (`once`), and the tail
+/// sway of the items that sway their tails.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct Accessories {
+    pub period: usize,
+    #[serde(rename = "loop")]
+    pub repeat: AccessoryClip,
+    pub once: AccessoryClip,
+    #[serde(rename = "tailSway")]
+    pub tail_sway: TailSway,
+}
+
+/// Bones of the accessories' kinds (acc_<kind>) sampled a frame: [tx, ty, rotate, sx, sy], and the opacity (0..100)
+/// of the parts on a bone.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct AccessoryClip {
+    pub frames: usize,
+    #[serde(default)]
+    pub bones: BTreeMap<String, Vec<[f64; 5]>>,
+    #[serde(default)]
+    pub opacity: BTreeMap<String, Vec<f64>>,
+}
+
+/// A tail's sway (degrees a frame over a period, by tail bone) and the items whose own tail bones sway.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct TailSway {
+    pub items: Vec<String>,
+    pub turns: BTreeMap<String, Vec<f64>>,
+}
+
+impl Accessories {
+    fn check(&self) -> Result<(), String> {
+        let any = !self.repeat.bones.is_empty() || !self.repeat.opacity.is_empty() || !self.tail_sway.turns.is_empty();
+        if any && (self.period == 0 || self.repeat.frames != self.period + 1) {
+            return Err("accessories.loop must be a period of frames, both ends in".into());
+        }
+        check_clip("accessories.loop", self.repeat.frames, &self.repeat.bones, &[&self.repeat.opacity], None)?;
+        if (!self.once.bones.is_empty() || !self.once.opacity.is_empty()) && self.once.frames < 2 {
+            return Err("accessories.once must be two frames or more".into());
+        }
+        check_clip("accessories.once", self.once.frames, &self.once.bones, &[&self.once.opacity], None)?;
+        if self.tail_sway.turns.values().any(|t| t.len() != self.period + 1 || t.iter().any(|v| !v.is_finite())) {
+            return Err("accessories.tailSway: a turn is not a period of finite frames".into());
+        }
+        Ok(())
+    }
 }
 
 impl Shared {
@@ -622,6 +674,7 @@ fn check_bones(file: &str, bones: &HashMap<String, Bone>) -> Result<(), EngineEr
 fn check_shared(shared: &Shared) -> Result<(), EngineError> {
     shared.face.check().map_err(|m| format(format!("shared.json: {m}")))?;
     shared.acting.check().map_err(|m| format(format!("shared.json: {m}")))?;
+    shared.accessories.check().map_err(|m| format(format!("shared.json: {m}")))?;
     shared.rules.check(&shared.face, &shared.acting).map_err(|m| format(format!("shared.json: {m}")))?;
     let j = &shared.joints;
     for (joint, map) in [("elbow", &j.elbow), ("hip", &j.hip), ("knee", &j.knee)] {

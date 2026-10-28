@@ -132,6 +132,11 @@ def _roll(t):
     return u, 100 * min(u / 0.15, 1) * min((1 - u) / 0.15, 1)
 PULSE_GROW, PULSE_LIFE, PULSE_STARTS = 8, 16, (0, 4, 8, 12)  # % bigger; each ring 4 frames after the one inside
 PERIOD = 30
+# the kinds done once a motion (the guide's 2.3), not every PERIOD: a stored motion does them from its start, the
+# engine each time the avatar starts to say a line (engine/core/src/accessory.rs). Back at rest by ONCE_FRAMES (the
+# shortest motion); every other kind repeats every PERIOD (tests/test_engine_bundle.py holds both)
+ONCE_KINDS = ("ear_L", "ear_R") + STEAM_KINDS + POWER_KINDS + FLAME_KINDS + SCREEN_KINDS
+ONCE_FRAMES = 60
 MID_X = 545 / 2  # the pipeline canvas's middle
 
 

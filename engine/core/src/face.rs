@@ -515,5 +515,6 @@ fn into_controls(c: Work) -> Controls {
         morphs: c.morphs.into_iter().map(|(p, ts)| (p, ts.into_iter().map(|(t, w)| (t, w as f32)).collect())).collect(),
         opacity: c.opacity.into_iter().map(|(p, o)| (p, o as f32)).collect(),
         tints: c.tints.into_iter().map(|(r, (h, a))| (r, (h, a as f32))).collect(),
+        ..Controls::default()
     }
 }
