@@ -124,7 +124,7 @@ def test_a_wait_changes_no_mood():
 
 
 def test_a_chat_ends_and_the_waiting_begins_and_ends_on_the_same_pose():
-    """The studio plays, once a chat has played through, both avatars waiting, again and again (catalog/viewer.html:
+    """The studio plays, once a chat has played through, both avatars waiting, again and again (catalog/studio/chat.js:
     waitAfterChat). Nothing is seen where they join: the chat's last frame, the waiting's first and its last are the
     rest pose (a bone within 0.2 px or degrees, a shape within 0.02)."""
     from chat_interrupt import frames_of

@@ -56,6 +56,22 @@ def server(store):  # noqa: F811
     yield from run_server(store)
 
 
+def test_every_tab_opens_without_a_script_error(server):
+    """The page's scripts (catalog/studio/*.js) share one scope: each tab opens, its own panel shown, and nothing
+    one script uses of another is missing. The scripts come never from the browser's cache (a page would mix old
+    and new ones after a pull)."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_tabs.js"), server],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["errors"] == []
+    assert shown["modes"] == ["edit", "saved", "motion", "rig", "lab", "acting", "chat", "check", "package"]
+    assert all(panels == [f"panel-{m}"] for m, panels in shown["tabs"].items()), shown["tabs"]
+    base = server.rsplit("/", 1)[0]
+    for path, cached in (("studio/main.js", False), ("rig_engine.js", False), ("vendor/lottie.min.js", True)):
+        with urllib.request.urlopen(f"{base}/{path}", timeout=10) as r:
+            assert (r.headers.get("Cache-Control") != "no-store") == cached, path
+
+
 def test_a_server_let_go_before_its_end_is_stopped(store):  # noqa: F811
     """A test that leaves `for url in run_server(...)` by `break` (or fails inside it) lets the generator go without
     running it to its end: the server stops then too. They were left running, one or two a test run."""

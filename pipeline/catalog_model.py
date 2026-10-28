@@ -1,6 +1,6 @@
 """Avatar master catalog: which layers a selection shows, in which order.
 
-Python twin of catalog/viewer.html (and of tokki-reactive
+Python twin of catalog/studio/avatar.js (and of tokki-reactive
 src/features/user/domain/avatar resolve / visibility / rules / palette):
 a selection (slot -> item id, None = explicitly none) resolves to the base
 layers plus every layer of the selected asset items, filtered by visibleWhen
