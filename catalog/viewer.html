@@ -214,6 +214,8 @@
   @media (max-width: 900px) { .chat-main { grid-template-columns: 1fr; } .chat-window { height: 480px; } }
   .help summary { font-size: 12.5px; color: var(--muted); cursor: pointer; width: fit-content; }
   .help[open] summary { margin-bottom: 4px; }
+  .help.dev { margin-bottom: 10px; }
+  .help.dev[open] .row { margin: 6px 0 0; }
   .chat-log li[data-t] .bubble { cursor: pointer; }  /* a said line: pressed, the chat plays from it */
   .chat-source { font-size: 11.5px; color: var(--muted); padding: 8px 12px 0; }
   .chat-source:empty { display: none; }
@@ -603,22 +605,28 @@
         <select id="chat-sample" aria-label="샘플 대화"><option value="">샘플 대화…</option></select>
         <button type="button" class="primary" id="btn-chat-play" title="이 대화를 연기해 처음부터 재생합니다">재생</button>
         <button type="button" id="btn-chat-interrupt" disabled title="재생 중인 연기를 여기서 중단합니다. 만드는 동안(약 1초) 화면이 멈췄다가, 중단 1초 앞부터 대기 상태로 넘어가는 장면을 되풀이해 보여 줍니다">중단</button>
-        <select id="chat-interrupt-blend" aria-label="중단할 때 섞는 시간" title="중단할 때 대기 상태로 섞여 넘어가는 시간. 중단한 장면을 보는 동안 바꾸면 같은 순간을 그 시간으로 다시 만듭니다">
-          <option value="">섞는 시간: 기본</option><option value="0.2">0.2초</option><option value="0.4">0.4초</option><option value="0.6">0.6초</option><option value="0.8">0.8초</option></select>
         <span class="acting-label">말 속도</span>
         <select id="chat-rate" aria-label="말 속도(초당 음절)">
           <option value="7">7음절/초</option><option value="10" selected>10음절/초</option><option value="14">14음절/초</option></select>
         <label class="acting-label" title="메시지 글자가 한꺼번에 뜨는 화면처럼: 긴 메시지는 가장 강한 문장과 마지막 문장을 골라 5초 안에 연기합니다">
           <input type="checkbox" id="chat-at-once"> 한꺼번에 표시</label>
-        <select id="chat-gain-gaze" aria-label="시선 크기" title="비교용: 연기자가 놓는 시선(상대 보기, 눈 돌림, 연기 지시의 시선)을 지금보다 더 멀리 보냅니다. 고르면 같은 대화를 그 값으로 다시 만듭니다. 지금은 연기자의 작은 시선이 예전의 1.5배입니다. 정한 값은 연기자에 적어야 기본이 됩니다">
-          <option value="1">시선 크기: 지금</option><option value="1.5">시선 1.5배</option><option value="2">시선 2배</option></select>
-        <select id="chat-gain-head" aria-label="고개 움직임 크기" title="비교용: 머리 자신의 동작(끄덕임, 기울임, 숙임, 도리도리)을 지금보다 더 크게 합니다. 지금은 연기자의 작은 고개 동작이 예전의 2배입니다">
-          <option value="1">고개 움직임: 지금</option><option value="1.5">고개 1.5배</option><option value="2">고개 2배</option></select>
-        <select id="chat-gain-follow" aria-label="고개가 시선을 따라가는 정도" title="비교용: 시선을 옮길 때 머리가 얼마나 따라 도는지. 지금은 리깅 탭만큼 시선의 60%(좌우)·80%(상하, 숙임)이고, 예전은 35%·25%였습니다">
-          <option value="">고개가 시선 따라가기: 지금(리깅 탭만큼)</option><option value="0.5,0.5">따라가기 중간</option><option value="0.35,0.25">따라가기 예전</option></select>
         <span class="spacer"></span>
         <button type="button" id="btn-chat-clear">비우기</button>
       </div>
+      <!-- 개발: values tried against the actor's own, to compare (not what the app plays) -->
+      <details class="help dev" id="chat-dev">
+        <summary>개발: 비교용 설정</summary>
+        <div class="row acting-row chat-bar">
+          <select id="chat-interrupt-blend" aria-label="중단할 때 섞는 시간" title="중단할 때 대기 상태로 섞여 넘어가는 시간. 중단한 장면을 보는 동안 바꾸면 같은 순간을 그 시간으로 다시 만듭니다">
+            <option value="">섞는 시간: 기본</option><option value="0.2">0.2초</option><option value="0.4">0.4초</option><option value="0.6">0.6초</option><option value="0.8">0.8초</option></select>
+          <select id="chat-gain-gaze" aria-label="시선 크기" title="비교용: 연기자가 놓는 시선(상대 보기, 눈 돌림, 연기 지시의 시선)을 지금보다 더 멀리 보냅니다. 고르면 같은 대화를 그 값으로 다시 만듭니다. 지금은 연기자의 작은 시선이 예전의 1.5배입니다. 정한 값은 연기자에 적어야 기본이 됩니다">
+            <option value="1">시선 크기: 지금</option><option value="1.5">시선 1.5배</option><option value="2">시선 2배</option></select>
+          <select id="chat-gain-head" aria-label="고개 움직임 크기" title="비교용: 머리 자신의 동작(끄덕임, 기울임, 숙임, 도리도리)을 지금보다 더 크게 합니다. 지금은 연기자의 작은 고개 동작이 예전의 2배입니다">
+            <option value="1">고개 움직임: 지금</option><option value="1.5">고개 1.5배</option><option value="2">고개 2배</option></select>
+          <select id="chat-gain-follow" aria-label="고개가 시선을 따라가는 정도" title="비교용: 시선을 옮길 때 머리가 얼마나 따라 도는지. 지금은 리깅 탭만큼 시선의 60%(좌우)·80%(상하, 숙임)이고, 예전은 35%·25%였습니다">
+            <option value="">고개가 시선 따라가기: 지금(리깅 탭만큼)</option><option value="0.5,0.5">따라가기 중간</option><option value="0.35,0.25">따라가기 예전</option></select>
+        </div>
+      </details>
       <div class="note info model-note" id="chat-model"></div>
       <div class="note info" id="chat-sample-note"></div>
       <!-- the stage on the left, the chat window (its log scrolling inside, the input under it) on the right -->
@@ -3812,6 +3820,11 @@
   for (const id of ["chat-gain-gaze", "chat-gain-head", "chat-gain-follow"]) {
     $(id).onchange = () => { if (chatMessages.length) actChat(0); };  // (the same chat made again, to compare)
   }
+  // 개발 folded: its summary says when a value differs from the actor's own (the chat is not the app's then)
+  $("chat-dev").addEventListener("change", () => {
+    const changed = [...$("chat-dev").querySelectorAll("select")].some((s) => s.selectedIndex !== 0);
+    $("chat-dev").querySelector("summary").textContent = "개발: 비교용 설정" + (changed ? " (바꿈)" : "");
+  });
   async function actChat(fromLine) {
     const me = chatMeSelection(), other = chatOtherSelection();
     for (const [who, sel] of [["나", me], ["상대", other]]) {
