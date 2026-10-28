@@ -305,7 +305,7 @@
    - `KINDS`(그려 넣는 효과는 `GENERATED`와 생성 함수, `GENERATORS`)
    - `PIVOTS`의 기준점 규칙
    - `tracks()`의 뼈 트랙, 투명도가 바뀌면 `opacity()`
-   - `catalog/viewer.html`의 `ACCESSORY_KINDS`에 한국어 이름(스튜디오 아이템 목록의 '모션' 배지
+   - `catalog/studio/motion.js`의 `ACCESSORY_KINDS`에 한국어 이름(스튜디오 아이템 목록의 '모션' 배지
      설명에 쓰임)
    - 쓰지 않게 된 종류는 상수·생성 함수·트랙·투명도·한국어 이름까지 지운다.
 5. **설정 추가**: `catalog/accessory_parts.json`에 아이템을 추가한다.

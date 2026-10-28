@@ -75,7 +75,7 @@
 const PKGS = {};  // avatar name -> its rig package, made the first time it is drawn
 
 const DEG = Math.PI / 180, SVGNS = "http://www.w3.org/2000/svg";
-// The poses of the 리깅 tab (catalog/viewer.html, the same two lists word for word: tests/test_lab.py)
+// The poses of the 리깅 tab (catalog/studio/rig.js, the same two lists word for word: tests/test_lab.py)
 // [label, glyph, arms {side: [0, forearm]}, heart, gesture]: the shoulders stay put (joint_rules), the elbows fold
 const RIG_ARMS = [["내림", "🙂", { L: [0, 0], R: [0, 0] }, false, null], ["손 흔들기", "👋", { L: [0, 0], R: [0, 0] }, false, "wave"],
                   ["턱 괴기", "🤔", { L: [0, 0], R: [0, 160] }, false, null], ["가슴에 손", "🫶", { L: [0, 0], R: [0, 140] }, true, null],
@@ -254,7 +254,7 @@ function addAvatar(name, selection) {
   if (![...sel.options].some((o) => o.value === name)) sel.add(new Option(name, name));
 }
 
-// the studio's random pick (catalog/viewer.html randomSelection): its slots, defaults, tag rules and odds
+// the studio's random pick (catalog/studio/avatar.js randomSelection): its slots, defaults, tag rules and odds
 function studioRandom(RAW) {
   const parseTabs = (list) => (list || []).map((t) => ({ slotKey: t.slot, order: t.order || 0, children: parseTabs(t.children) }))
     .sort((a, b) => a.order - b.order);

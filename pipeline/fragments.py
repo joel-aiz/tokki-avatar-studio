@@ -7,7 +7,7 @@ only the layers that motion changes (needs_motion). Fragments carry the
 definitions (pivot, parent) of the bones their layers hang from and name
 their parent bone, so compose_layers() builds each item's bone layers from
 its own pivots, as each fragment carried its own bone copies before.
-catalog/viewer.html (composeMotion) mirrors compose_layers().
+catalog/studio/motion.js (composeMotion) mirrors compose_layers().
 """
 import hashlib
 import json

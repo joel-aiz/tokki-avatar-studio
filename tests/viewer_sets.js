@@ -19,7 +19,22 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       names: [...document.querySelectorAll('#saved-cards .card .name')].map((e) => e.textContent),
       note: document.getElementById('saved-note').textContent,
       local: localStorage.getItem('avatar-studio:sets'),
-      backup: localStorage.getItem('avatar-studio:sets:moved') }));
+      backup: localStorage.getItem('avatar-studio:sets:moved'),
+      tabs: [...document.querySelectorAll('#modes button')].map((b) => b.dataset.mode) }));
+    // 랜덤으로 만들기: random avatars in the same tab; 저장 on one saves it as a set
+    await page.click('#sets-view button[data-view="random"]');
+    out.random = await page.evaluate(() => ({
+      cards: document.querySelectorAll('#random-cards .card').length,
+      savedShown: !document.getElementById('sets-saved').hidden,
+      keep: document.querySelectorAll('#keep-chips button').length }));
+    await page.click('#random-cards .card .actions button');
+    await page.$eval('#save-name', (e) => { e.value = '랜덤 세트'; });
+    await page.click('#save-form button[type="submit"]');
+    await page.waitForFunction(() => document.getElementById('saved-count').textContent === '(3)', { timeout: 10000 });
+    await page.click('#sets-view button[data-view="saved"]');
+    out.after = await page.evaluate(() => ({
+      names: [...document.querySelectorAll('#saved-cards .card .name')].map((e) => e.textContent),
+      randomFrames: [...document.querySelectorAll('#random-cards .frame')].filter((f) => f.childElementCount).length }));
     process.stdout.write(JSON.stringify(out));
   } finally {
     await browser.close();

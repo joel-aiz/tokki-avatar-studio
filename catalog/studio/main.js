@@ -1,0 +1,93 @@
+// Avatar Studio (the tabs, the toolbar, 모아보기, and the page put up).
+// One of the studio's scripts (catalog/viewer.html loads them in order): they share one scope, so what one
+// declares at its top level the others use.
+"use strict";
+
+  // ---------------------------------------------------------------- modes + toolbar
+  function setMode(next) {
+    mode = next;
+    document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+    $("panel-edit").hidden = mode !== "edit";
+    $("panel-saved").hidden = mode !== "saved";
+    $("panel-motion").hidden = mode !== "motion";
+    $("panel-acting").hidden = mode !== "acting";
+    $("panel-rig").hidden = mode !== "rig";
+    $("panel-lab").hidden = mode !== "lab";
+    $("panel-chat").hidden = mode !== "chat";
+    $("panel-check").hidden = mode !== "check";
+    $("panel-package").hidden = mode !== "package";
+    $("player").hidden = mode !== "motion" && mode !== "acting" && mode !== "rig";
+    $("motion-perf").hidden = mode !== "motion";
+    $("toolbar").hidden = mode === "motion" || mode === "acting" || mode === "rig" || mode === "chat";  // these tabs play the avatar, not the editor
+    $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
+    $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
+    // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown)
+    document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package"].includes(mode));
+    if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
+    if (mode !== "rig") rigStopEngine();
+    $("save-form").classList.remove("open");
+    // thumbnails hold lottie players: free them when their panel is hidden
+    if (mode !== "saved") ["saved-cards", "random-cards"].forEach((id) => $(id).querySelectorAll(".frame").forEach(destroyAvatar));
+    if (mode !== "motion") { $("motion-cards").querySelectorAll(".frame").forEach(destroyAvatar); rigToken++; }
+    if (mode === "edit") renderEdit();
+    if (mode === "saved") renderSets();
+    if (mode === "check") renderCheckTab();
+    if (mode === "package") renderPackageTab();
+    if (mode === "lab") openLab();
+    renderPreview();
+  }
+  document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+
+  // ---------------------------------------------------------------- 모아보기
+  // The avatar set in 편집 in the representative outfits, in the poses picked (tools/joint_split/page.html, in a
+  // frame; its poses are this page's RIG_ARMS and RIG_LEGS): the frame says it is ready, then it is sent the
+  // selection, and again each time the tab is opened. An outfit that cannot be rigged says so in its own row.
+  let labReady = false;
+  const labSend = () => {
+    const frame = $("lab-frame");
+    if (!labReady || !frame.contentWindow) return;
+    frame.contentWindow.postMessage({ type: "joint-lab:avatar", selection: effectiveSelection(selection) }, location.origin);
+  };
+  function openLab() {
+    $("lab-offline").hidden = SERVER;
+    const frame = $("lab-frame");
+    frame.hidden = !SERVER;
+    if (!SERVER) return;
+    if (!frame.getAttribute("src")) { labReady = false; frame.src = "lab/joints/?embed"; }  // made the first time only
+    else labSend();
+  }
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || e.source !== $("lab-frame").contentWindow) return;
+    const type = e.data?.type;
+    if (type === "joint-lab:ready") { labReady = true; if (mode === "lab") labSend(); }
+    else if (type === "joint-lab:height" && e.data.height > 0) $("lab-frame").style.height = `${Math.ceil(e.data.height)}px`;
+  });
+
+  $("btn-save").onclick = openSaveForm;
+  $("btn-random").onclick = () => setSelection(randomSelection());
+  $("btn-reroll").onclick = reroll;
+  $("btn-default").onclick = () => setSelection(defaultSelection());
+  $("btn-undo").onclick = () => {
+    if (!history.length) return;
+    const prev = history[history.length - 1];
+    history = history.slice(0, -1);
+    setSelection(prev, { remember: false });
+  };
+  $("btn-motion").onclick = (e) => { motion = !motion; e.currentTarget.setAttribute("aria-pressed", String(motion)); renderPreview(); };
+  $("btn-emoji").onclick = (e) => { showEmoji = !showEmoji; e.currentTarget.setAttribute("aria-pressed", String(showEmoji)); renderPreview(); };
+  $("btn-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("selection").textContent); toast("복사했습니다"); }
+    catch { toast("복사하지 못했습니다. 직접 선택해 복사하세요"); }
+  };
+
+  const fromHash = selectionFromHash();
+  if (fromHash) selection = fromHash;
+  renderPreview();
+  renderSaved();
+  renderEdit();
+  // the manifest marks the items that move on their own: draw the grid again once it is here
+  // (and the preview plays those items)
+  if (SERVER) refreshManifest().then(() => { if (mode === "edit") renderEdit(); if (mode !== "motion") renderPreview(); })
+    .catch(() => {});
+  // the saved sets from sets/ (tests/viewer_sets.js waits on it)
+  window.studioSetsReady = SERVER ? loadServerSets().then(() => { renderSaved(); renderPreview(); }) : Promise.resolve();

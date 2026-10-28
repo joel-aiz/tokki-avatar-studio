@@ -56,6 +56,22 @@ def server(store):  # noqa: F811
     yield from run_server(store)
 
 
+def test_every_tab_opens_without_a_script_error(server):
+    """The page's scripts (catalog/studio/*.js) share one scope: each tab opens, its own panel shown, and nothing
+    one script uses of another is missing. The scripts come never from the browser's cache (a page would mix old
+    and new ones after a pull)."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_tabs.js"), server],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["errors"] == []
+    assert shown["modes"] == ["edit", "saved", "motion", "rig", "lab", "acting", "chat", "check", "package"]
+    assert all(panels == [f"panel-{m}"] for m, panels in shown["tabs"].items()), shown["tabs"]
+    base = server.rsplit("/", 1)[0]
+    for path, cached in (("studio/main.js", False), ("rig_engine.js", False), ("vendor/lottie.min.js", True)):
+        with urllib.request.urlopen(f"{base}/{path}", timeout=10) as r:
+            assert (r.headers.get("Cache-Control") != "no-store") == cached, path
+
+
 def test_a_server_let_go_before_its_end_is_stopped(store):  # noqa: F811
     """A test that leaves `for url in run_server(...)` by `break` (or fails inside it) lets the generator go without
     running it to its end: the server stops then too. They were left running, one or two a test run."""
@@ -120,7 +136,7 @@ def test_picked_motions_play_one_after_another(server):
 
 
 def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):  # noqa: F811
-    """내보내기: the motions picked under it are written to output/<avatar>/<motion>.json, each the Lottie the page
+    """Lottie 내보내기: the motions picked under it are written to output/<avatar>/<motion>.json, each the Lottie the page
     composes for the preview; its own button in the pick bar, not 관리's 생성·삭제."""
     for url in run_server(store, {"AVATAR_OUTPUT_DIR": str(tmp_path / "output")}):
         out = subprocess.run(["node", str(ROOT / "tests" / "viewer_export.js"), url,
@@ -134,7 +150,7 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
     for name in ("wave", "smile"):
         written = json.loads((tmp_path / "output" / "현재_아바타" / f"{name}.json").read_text())
         assert written == {**shown["composed"][name], "nm": name}
-    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "내보내기"
+    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "Lottie 내보내기"
 
 
 def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
@@ -358,6 +374,8 @@ def test_the_chat_api_acts_a_direction_between_the_messages(server):
     assert options["marks"]["question"] and set(options["marks"]) == set(acting_marks())
     import acting
     assert options["heads"]["tilt"] == "갸웃" and set(options["heads"]) == set(acting.DIRECT_HEADS)
+    assert options["places"] == {name: list(xy) for name, xy in acting.DIRECT_LOOKS.items()}
+    assert set(options["places"]) == set(options["looks"]) - {"other"}
     assert options["presets"] == acting.DIRECT_PRESETS and options["groups"] == {"idle": "대기", "event": "이벤트", "motion": "모션"}
     # (a direction of the head alone is acted too)
     nod = post([body["messages"][0], {"who": "me", "direct": {"head": ["tilt", "nod"]}}])
@@ -439,13 +457,18 @@ def test_the_chat_api_tries_larger_looks_and_head_moves(server):
 
 
 def test_the_chat_room_puts_a_direction_in(server):
-    """채팅 「연기 지시」: a feeling and where to look put together on the page go in as a row of the chat (not a
-    bubble), are acted without words, and a message after it is said once it is over."""
+    """채팅 「연기 지시」: a feeling and where to look put together under 직접 만들기 (the places pressed on the pad, in
+    order) go in as a row of the chat (not a bubble), are acted without words, and a message after it is said once
+    it is over. A preset loaded there goes in as changed; a preset's chip goes in at once."""
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_direct.js"), server, json.dumps(SELECTIONS["face2"])],
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["errors"] == []
     assert shown["empty"] == 0, "a direction of nothing was put in"
+    drafted = shown["drafted"]
+    assert drafted["seq"] == ["1 위", "2 (0.4, -0.2)", "3 상대"]  # (상대 is no place on the pad)
+    assert drafted["spots"] == ["1", "2"] and drafted["chatWho"] == "me"  # (one side, in both pickers)
+    assert drafted["preview"].startswith("넣을 것: ") and "궁금함 0.8" in drafted["preview"]
     alone = shown["alone"]
     assert not alone["need"], alone["need"]
     assert alone["sent"] == {"who": "me", "direct": {"feel": {"name": "curious", "level": 0.8},
@@ -454,16 +477,16 @@ def test_the_chat_room_puts_a_direction_in(server):
     (cls, text, has_time), = alone["rows"]
     assert "direct" in cls.split() and "me" in cls.split() and has_time
     assert "연기 지시" in text and "궁금함" in text and "위" in text and "상대" in text
-    assert alone["gaze"] == "", "the places stay typed in after the direction went in"
+    assert alone["gaze"] == 0, "the places stay picked after the direction went in"
     assert alone["chat"]["said"] == [0] and alone["chat"]["lengths"] == [0]  # (a chat of no message plays)
-    assert shown["unknown"]["rows"] == 1 and "뒤" in shown["unknown"]["toast"]
-    # a preset fills the fields (the picker itself goes back: what is in the fields is what goes in), and what was
-    # changed in them is what is put in
+    assert shown["removed"] == {"seq": ["1 오른쪽"], "rows": 1}
+    # a preset fills 직접 만들기 (the picker itself goes back: what is there is what goes in), and what was changed
+    # there is what is put in
     import acting
     count = lambda group: sum(p["group"] == group for p in acting.DIRECT_PRESETS)  # noqa: E731
     assert shown["groups"] == [["대기", count("idle")], ["이벤트", count("event")], ["모션", count("motion")]]
-    assert shown["filled"] == {"gaze": "상대", "head": "갸웃", "each": "1.8", "order": "listed", "natural": True,
-                               "repeat": False, "hold": "", "feel": "", "picked": ""}
+    assert shown["filled"] == {"gaze": ["1 상대"], "head": ["1 갸웃"], "each": "1.8", "random": False, "natural": True,
+                               "repeat": False, "hold": "0.2", "feel": "", "picked": ""}
     preset = shown["preset"]
     assert not preset["need"], preset["need"]
     assert preset["sent"] == {"who": "me", "direct": {"gaze": {"to": ["other"], "order": "listed", "natural": True,
@@ -486,6 +509,10 @@ def test_the_chat_room_puts_a_direction_in(server):
     assert waited["did"][0].split(" · ", 1)[1] != waited["did"][1].split(" · ", 1)[1]  # (each its own)
     assert waited["t0"] - 0.25 <= waited["t"] < waited["t0"] + 12 and waited["nowHidden"]
     assert waited["said"] == waited["lengths"] == 4
+    # a preset's chip: in at once as it is, to the side picked (after the message: the turn passed to 나)
+    chip = shown["chip"]
+    assert not chip["need"], chip["need"]
+    assert chip["sent"] == {"who": "me", "direct": {"head": ["bow"]}} and "머리 꾸벅" in chip["row"]
 
 
 def acting_gestures():

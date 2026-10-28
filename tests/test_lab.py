@@ -1,4 +1,4 @@
-"""모아보기 (tools/joint_split/page.html): its poses are the 리깅 tab's (catalog/viewer.html)."""
+"""모아보기 (tools/joint_split/page.html): its poses are the 리깅 tab's (catalog/studio/rig.js)."""
 import re
 import sys
 from pathlib import Path
@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 
 import joint_rules  # noqa: E402
 
-PAGES = {"studio": ROOT / "catalog" / "viewer.html", "page": ROOT / "tools" / "joint_split" / "page.html"}
+PAGES = {"studio": ROOT / "catalog" / "studio" / "rig.js", "page": ROOT / "tools" / "joint_split" / "page.html"}
 
 
 def poses(path, name):
