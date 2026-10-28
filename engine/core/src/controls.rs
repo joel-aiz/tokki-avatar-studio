@@ -9,6 +9,10 @@ pub struct Controls {
     pub morphs: HashMap<String, HashMap<String, f32>>,
     pub opacity: HashMap<String, f32>,
     pub tints: HashMap<String, (String, f32)>,
+    /// the opacity of every layer on a bone, over its own (an item's secondary motion: accessory.rs)
+    pub bone_opacity: HashMap<String, f32>,
+    /// moves of one item's bones alone, on top of `bones` (by its index in the scene: a swaying tail's)
+    pub item_bones: HashMap<usize, HashMap<String, [f32; 5]>>,
 }
 
 const NO_MOVE: [f32; 5] = [0.0, 0.0, 0.0, 1.0, 1.0];
@@ -41,6 +45,20 @@ pub fn mix(a: &Controls, b: &Controls, k: f64, rest_opacity: &dyn Fn(&str) -> f3
         let (x, y) = (a.tints.get(role), b.tints.get(role));
         let name = y.or(x).map(|t| t.0.clone()).unwrap_or_default();
         out.tints.insert(role.clone(), (name, lerp(x.map_or(0.0, |t| t.1), y.map_or(0.0, |t| t.1))));
+    }
+    // (a bone's layers at their own opacity, 100, where one frame does not speak of it)
+    for bone in a.bone_opacity.keys().chain(b.bone_opacity.keys()) {
+        let get = |c: &Controls| c.bone_opacity.get(bone).copied().unwrap_or(100.0);
+        out.bone_opacity.insert(bone.clone(), lerp(get(a), get(b)));
+    }
+    for item in a.item_bones.keys().chain(b.item_bones.keys()) {
+        let (xs, ys) = (a.item_bones.get(item), b.item_bones.get(item));
+        let bones = out.item_bones.entry(*item).or_default();
+        for name in xs.into_iter().chain(ys).flat_map(|m| m.keys()) {
+            let get = |m: Option<&HashMap<String, [f32; 5]>>| m.and_then(|m| m.get(name)).copied().unwrap_or(NO_MOVE);
+            let (x, y) = (get(xs), get(ys));
+            bones.insert(name.clone(), std::array::from_fn(|j| lerp(x[j], y[j])));
+        }
     }
     out
 }
