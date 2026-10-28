@@ -374,6 +374,8 @@ def test_the_chat_api_acts_a_direction_between_the_messages(server):
     assert options["marks"]["question"] and set(options["marks"]) == set(acting_marks())
     import acting
     assert options["heads"]["tilt"] == "갸웃" and set(options["heads"]) == set(acting.DIRECT_HEADS)
+    assert options["places"] == {name: list(xy) for name, xy in acting.DIRECT_LOOKS.items()}
+    assert set(options["places"]) == set(options["looks"]) - {"other"}
     assert options["presets"] == acting.DIRECT_PRESETS and options["groups"] == {"idle": "대기", "event": "이벤트", "motion": "모션"}
     # (a direction of the head alone is acted too)
     nod = post([body["messages"][0], {"who": "me", "direct": {"head": ["tilt", "nod"]}}])
@@ -455,13 +457,18 @@ def test_the_chat_api_tries_larger_looks_and_head_moves(server):
 
 
 def test_the_chat_room_puts_a_direction_in(server):
-    """채팅 「연기 지시」: a feeling and where to look put together on the page go in as a row of the chat (not a
-    bubble), are acted without words, and a message after it is said once it is over."""
+    """채팅 「연기 지시」: a feeling and where to look put together under 직접 만들기 (the places pressed on the pad, in
+    order) go in as a row of the chat (not a bubble), are acted without words, and a message after it is said once
+    it is over. A preset loaded there goes in as changed; a preset's chip goes in at once."""
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_chat_direct.js"), server, json.dumps(SELECTIONS["face2"])],
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["errors"] == []
     assert shown["empty"] == 0, "a direction of nothing was put in"
+    drafted = shown["drafted"]
+    assert drafted["seq"] == ["1 위", "2 (0.4, -0.2)", "3 상대"]  # (상대 is no place on the pad)
+    assert drafted["spots"] == ["1", "2"] and drafted["chatWho"] == "me"  # (one side, in both pickers)
+    assert drafted["preview"].startswith("넣을 것: ") and "궁금함 0.8" in drafted["preview"]
     alone = shown["alone"]
     assert not alone["need"], alone["need"]
     assert alone["sent"] == {"who": "me", "direct": {"feel": {"name": "curious", "level": 0.8},
@@ -470,16 +477,16 @@ def test_the_chat_room_puts_a_direction_in(server):
     (cls, text, has_time), = alone["rows"]
     assert "direct" in cls.split() and "me" in cls.split() and has_time
     assert "연기 지시" in text and "궁금함" in text and "위" in text and "상대" in text
-    assert alone["gaze"] == "", "the places stay typed in after the direction went in"
+    assert alone["gaze"] == 0, "the places stay picked after the direction went in"
     assert alone["chat"]["said"] == [0] and alone["chat"]["lengths"] == [0]  # (a chat of no message plays)
-    assert shown["unknown"]["rows"] == 1 and "뒤" in shown["unknown"]["toast"]
-    # a preset fills the fields (the picker itself goes back: what is in the fields is what goes in), and what was
-    # changed in them is what is put in
+    assert shown["removed"] == {"seq": ["1 오른쪽"], "rows": 1}
+    # a preset fills 직접 만들기 (the picker itself goes back: what is there is what goes in), and what was changed
+    # there is what is put in
     import acting
     count = lambda group: sum(p["group"] == group for p in acting.DIRECT_PRESETS)  # noqa: E731
     assert shown["groups"] == [["대기", count("idle")], ["이벤트", count("event")], ["모션", count("motion")]]
-    assert shown["filled"] == {"gaze": "상대", "head": "갸웃", "each": "1.8", "order": "listed", "natural": True,
-                               "repeat": False, "hold": "", "feel": "", "picked": ""}
+    assert shown["filled"] == {"gaze": ["1 상대"], "head": ["1 갸웃"], "each": "1.8", "random": False, "natural": True,
+                               "repeat": False, "hold": "0.2", "feel": "", "picked": ""}
     preset = shown["preset"]
     assert not preset["need"], preset["need"]
     assert preset["sent"] == {"who": "me", "direct": {"gaze": {"to": ["other"], "order": "listed", "natural": True,
@@ -502,6 +509,10 @@ def test_the_chat_room_puts_a_direction_in(server):
     assert waited["did"][0].split(" · ", 1)[1] != waited["did"][1].split(" · ", 1)[1]  # (each its own)
     assert waited["t0"] - 0.25 <= waited["t"] < waited["t0"] + 12 and waited["nowHidden"]
     assert waited["said"] == waited["lengths"] == 4
+    # a preset's chip: in at once as it is, to the side picked (after the message: the turn passed to 나)
+    chip = shown["chip"]
+    assert not chip["need"], chip["need"]
+    assert chip["sent"] == {"who": "me", "direct": {"head": ["bow"]}} and "머리 꾸벅" in chip["row"]
 
 
 def acting_gestures():

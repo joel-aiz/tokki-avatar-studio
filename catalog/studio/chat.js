@@ -481,10 +481,13 @@
   let chatWho = "other";
   function setChatWho(who) {
     chatWho = who;
-    $("chat-who").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.who === who)));
+    // (the same side in 연기 지시: a direction goes to it too)
+    document.querySelectorAll("#chat-who button, #chat-direct-who button").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.who === who)));
     $("chat-input").placeholder = who === "me" ? "내 메시지" : "상대(사람 또는 봇)의 메시지";
   }
   $("chat-who").querySelectorAll("button").forEach((b) => b.onclick = () => { setChatWho(b.dataset.who); $("chat-input").focus(); });
+  $("chat-direct-who").querySelectorAll("button").forEach((b) => b.onclick = () => setChatWho(b.dataset.who));
   $("chat-form").onsubmit = (e) => {
     e.preventDefault();
     const input = $("chat-input"), text = input.value.trim();
@@ -496,9 +499,13 @@
     renderChatLog();
     actChat(chatMessages.length - 1);
   };
-  // 연기 지시: a direction put together here goes in as a row of the chat, acted without words (pipeline/acting.py:
-  // clean_direction says what it may be; the server refuses what is not one)
-  let chatOptions = null;  // api/chat/options: {feelings, looks, gestures, marks}, each {name: Korean}
+  // 연기 지시: a direction goes in as a row of the chat, acted without words (pipeline/acting.py: clean_direction says
+  // what it may be; the server refuses what is not one). A preset goes in as its chip is pressed; 직접 만들기 puts one
+  // together: the places to look pressed on the pad, the head's moves pressed in order, each a chip to take out again.
+  let chatOptions = null;  // api/chat/options: {feelings, looks, heads, gestures, marks}, each {name: Korean}; places, presets
+  let directGroup = "idle", directTo = [], directHead = [];  // the presets shown; what 직접 만들기 has so far
+  const DIRECT_MAX_PLACES = 12, DIRECT_MAX_HEADS = 6;  // (acting.DIRECT_PLACES, DIRECT_HEAD_MOVES)
+  const DIRECT_DEFAULT = 0.2;  // a slider at its left end: none given (the actor's own)
   async function loadChatOptions() {
     if (chatOptions || !SERVER) return;
     let got;
@@ -523,36 +530,145 @@
       }
       $("chat-direct-preset").appendChild(g);
     }
+    renderDirectPresets();
+    renderDirectPad();
+    $("chat-direct-heads").replaceChildren(...Object.entries(chatOptions.heads).map(([name, label]) => {
+      const b = button(label, null, () => {
+        if (directHead.length >= DIRECT_MAX_HEADS) { toast(`머리 동작은 ${DIRECT_MAX_HEADS}개까지입니다`); return; }
+        directHead = [...directHead, name];
+        renderDirectDraft();
+      });
+      b.dataset.head = name;
+      return b;
+    }));
+    renderDirectDraft();
   }
-  // "위, 0.4 -0.2, 상대" -> ["up", [0.4, -0.2], "other"] by the names of `known` ({name: Korean}; a name itself will
-  // do); `places`: two numbers within -1 to 1 are a place too. One it does not know: {unknown: that piece}
-  function chatDirectNames(text, known, places = false) {
-    const byLabel = new Map(Object.entries(known).map(([name, label]) => [label, name]));
-    const out = [];
-    for (const piece of text.split(",").map((s) => s.trim()).filter(Boolean)) {
-      const xy = piece.split(/\s+/).map(Number);
-      if (byLabel.has(piece)) out.push(byLabel.get(piece));
-      else if (Object.hasOwn(known, piece)) out.push(piece);
-      else if (places && xy.length === 2 && xy.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)) out.push(xy);
-      else return { unknown: piece };
+  // the groups (대기, 이벤트, 모션) as tabs, the group's presets as chips: pressed, it goes in to the side picked
+  function renderDirectPresets() {
+    $("chat-direct-groups").replaceChildren(...Object.entries(chatOptions.groups || {}).map(([group, label]) =>
+      button(label, group === directGroup, () => { directGroup = group; renderDirectPresets(); })));
+    $("chat-direct-presets").replaceChildren(...(chatOptions.presets || []).filter((p) => p.group === directGroup).map((p) => {
+      const b = button(p.label, null, () => putDirection(structuredClone(p.direct)));
+      b.dataset.preset = p.id;
+      b.title = chatDirectLabel(p.direct).replace(/^연기 지시 · /, "");  // what it does
+      return b;
+    }));
+  }
+  // the pad: x, y of -1 to 1 (up is -y, as the actor's gaze) over the pad, a little in from its edges
+  const padPercent = (v) => `${50 + v * 42}%`;
+  const LOOK_ARROWS = { front: "●", up: "↑", down: "↓", left: "←", right: "→", up_left: "↖", up_right: "↗", down_left: "↙",
+                        down_right: "↘" };
+  function addPlace(place) {
+    if (directTo.length >= DIRECT_MAX_PLACES) { toast(`시선은 ${DIRECT_MAX_PLACES}곳까지입니다`); return; }
+    directTo = [...directTo, place];
+    renderDirectDraft();
+  }
+  function renderDirectPad() {
+    const pad = $("chat-direct-pad");
+    pad.replaceChildren(...Object.entries(chatOptions.places).map(([name, [x, y]]) => {
+      const b = button(LOOK_ARROWS[name] || "•", null, (e) => { e.stopPropagation(); addPlace(name); });
+      b.dataset.look = name;
+      b.title = b.ariaLabel = chatOptions.looks[name] || name;
+      b.style.left = padPercent(x); b.style.top = padPercent(y);
+      return b;
+    }));
+  }
+  // between the named places: that spot itself, to a tenth
+  $("chat-direct-pad").onclick = (e) => {
+    if (!chatOptions) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const at = (v, len) => Math.max(-1, Math.min(1, Math.round(((v / len) * 100 - 50) / 42 * 10) / 10));
+    addPlace([at(e.clientX - r.left, r.width), at(e.clientY - r.top, r.height)]);
+  };
+  $("chat-direct-other").onclick = () => addPlace("other");
+  const placeName = (p) => (Array.isArray(p) ? `(${p[0]}, ${p[1]})` : chatOptions.looks[p] || p);
+  // what 직접 만들기 has: the places in order (on the pad too, numbered), the head's moves, the sliders' values, and the
+  // direction as the chat's row will read
+  function renderDirectDraft() {
+    if (!chatOptions) return;
+    const seq = (id, list, name, drop) => $(id).replaceChildren(...list.map((v, i) =>
+      button(`${i + 1} ${name(v)}`, null, () => { drop(i); renderDirectDraft(); }, "")));
+    seq("chat-direct-gaze-seq", directTo, placeName, (i) => { directTo = directTo.filter((_, k) => k !== i); });
+    seq("chat-direct-head-seq", directHead, (h) => chatOptions.heads[h] || h,
+        (i) => { directHead = directHead.filter((_, k) => k !== i); });
+    document.querySelectorAll(".direct-seq button").forEach((b) => { b.title = "빼기"; b.insertAdjacentHTML("beforeend", "<i>×</i>"); });
+    $("chat-direct-gaze-seq").dataset.empty = "판이나 「상대 보기」를 누르면 차례로 여기에 더해집니다";
+    $("chat-direct-head-seq").dataset.empty = "누르면 차례로 더해집니다";
+    // the places on the pad: a number each (two at one place: both numbers)
+    const pad = $("chat-direct-pad");
+    pad.querySelectorAll(".spot").forEach((s) => s.remove());
+    const spots = new Map();
+    directTo.forEach((p, i) => {
+      const xy = Array.isArray(p) ? p : chatOptions.places[p];
+      if (!xy) return;  // (상대: in the list only)
+      const key = xy.join(",");
+      spots.set(key, [...(spots.get(key) || []), i + 1]);
+    });
+    for (const [key, numbers] of spots) {
+      const [x, y] = key.split(",").map(Number), s = document.createElement("span");
+      s.className = "spot"; s.textContent = numbers.join(","); s.style.left = padPercent(x); s.style.top = padPercent(y);
+      s.style.minWidth = `${Math.max(18, 10 + numbers.join(",").length * 6)}px`;
+      pad.appendChild(s);
     }
-    return out;
+    const each = Number($("chat-direct-each").value), hold = Number($("chat-direct-hold").value);
+    $("chat-direct-each-out").textContent = each > DIRECT_DEFAULT ? `${each.toFixed(1)}초씩` : "기본(1초씩)";
+    $("chat-direct-hold-out").textContent = hold > DIRECT_DEFAULT ? `${hold.toFixed(1)}초` : "기본(동작이 끝나면)";
+    const direct = directDraft();
+    $("chat-direct-preview").textContent = direct.feel || direct.gaze || direct.head
+      ? "넣을 것: " + chatDirectLabel(direct).replace(/^연기 지시 · /, "") : "시선이나 머리 동작을 골라 주세요";
   }
-  // a direction (a preset's) into the fields, to put in as it is or changed first
-  function chatDirectFill(d) {
-    const o = chatOptions, gaze = d.gaze || {}, feel = d.feel || {}, parts = d.parts || {};
-    $("chat-direct-gaze").value = (gaze.to || []).map((p) => (Array.isArray(p) ? `${p[0]} ${p[1]}` : o.looks[p] || p)).join(", ");
-    $("chat-direct-head").value = (d.head || []).map((h) => o.heads[h] || h).join(", ");
-    $("chat-direct-order").value = gaze.order || "listed";
+  $("chat-direct-form").addEventListener("input", renderDirectDraft);
+  // the direction 직접 만들기 has (none of the actor's own filled in: a slider at its left end gives none)
+  function directDraft() {
+    const direct = {}, feel = $("chat-direct-feel").value;
+    if (feel) {
+      direct.feel = { name: feel, level: Number($("chat-direct-level").value) };
+      const parts = {};
+      if ($("chat-direct-gesture").value) parts.gesture = $("chat-direct-gesture").value;
+      if ($("chat-direct-mark").value) parts.mark = $("chat-direct-mark").value;
+      if (Object.keys(parts).length) direct.parts = parts;
+    }
+    if (directTo.length) {
+      direct.gaze = { to: directTo.map((p) => (Array.isArray(p) ? [...p] : p)),
+                      order: $("chat-direct-random").checked ? "random" : "listed",
+                      natural: $("chat-direct-natural").checked, repeat: $("chat-direct-repeat").checked };
+      const each = Number($("chat-direct-each").value);
+      if (each > DIRECT_DEFAULT) direct.gaze.each = each;
+    }
+    if (directHead.length) direct.head = [...directHead];
+    const hold = Number($("chat-direct-hold").value);
+    if (hold > DIRECT_DEFAULT && (direct.feel || direct.gaze || direct.head)) direct.hold = hold;
+    return direct;
+  }
+  // a direction into the chat, to the side picked; false if it did not go in
+  function putDirection(direct) {
+    if (!SERVER) return false;
+    if (chatMessages.length >= 40) { toast("메시지는 40개까지입니다: 비우기로 새로 시작하세요"); return false; }
+    const message = { who: chatWho, direct };
+    window.studioChatSent = message;  // tests/viewer_chat_direct.js
+    chatMessages = [...chatMessages, message];
+    renderChatLog();
+    actChat(chatMessages.length - 1);
+    return true;
+  }
+  // a direction (a preset's, or none: all back as they start) into 직접 만들기, to put in changed
+  function chatDirectFill(d = {}) {
+    const gaze = d.gaze || {}, feel = d.feel || {}, parts = d.parts || {};
+    directTo = (gaze.to || []).map((p) => (Array.isArray(p) ? [...p] : p));
+    directHead = [...(d.head || [])];
+    $("chat-direct-random").checked = gaze.order === "random";
     $("chat-direct-natural").checked = gaze.natural !== false;
     $("chat-direct-repeat").checked = gaze.repeat === true;
-    $("chat-direct-each").value = gaze.each ?? "";
-    $("chat-direct-hold").value = typeof d.hold === "number" ? d.hold : "";  // (held till released: an engine's; here as none given)
+    $("chat-direct-each").value = gaze.each ?? DIRECT_DEFAULT;
+    $("chat-direct-hold").value = typeof d.hold === "number" ? d.hold : DIRECT_DEFAULT;  // (held till released: an engine's; here as none given)
     $("chat-direct-feel").value = feel.name || "";
     $("chat-direct-level").value = String(feel.level ?? 0.6);
     $("chat-direct-gesture").value = parts.gesture || "";
     $("chat-direct-mark").value = parts.mark || "";
+    $("chat-direct-more").open = !!feel.name;
+    renderDirectDraft();
   }
+  $("chat-direct-reset").onclick = () => chatDirectFill();
   // 대기 넣기: no message for a while; each avatar does idle presets by itself (pipeline/acting.py: idle_picks)
   $("btn-chat-wait").onclick = () => {
     if (!SERVER) return;
@@ -566,7 +682,7 @@
   $("chat-direct-preset").onchange = () => {
     const preset = chatOptions && (chatOptions.presets || []).find((p) => p.id === $("chat-direct-preset").value);
     if (preset) chatDirectFill(preset.direct);
-    $("chat-direct-preset").value = "";  // (what is in the fields is what goes in)
+    $("chat-direct-preset").value = "";  // (what is in 직접 만들기 is what goes in)
   };
   function chatDirectLabel(d) {  // a direction in a row of the log
     const o = chatOptions || { feelings: {}, looks: {}, heads: {}, gestures: {}, marks: {} }, rows = [];
@@ -580,48 +696,22 @@
     if (d.gaze) {
       const places = d.gaze.to.map((p) => (Array.isArray(p) ? `(${p[0]}, ${p[1]})` : o.looks[p] || p));
       rows.push(`시선 ${places.join(" → ")}` + (d.gaze.order === "random" ? " · 무작위" : "") +
-                (d.gaze.natural ? " · 자연스럽게" : " · 그대로") + (d.gaze.repeat ? " · 되풀이" : "") +
+                (d.gaze.natural === false ? " · 그대로" : " · 자연스럽게")  /* (true when not given) */ + (d.gaze.repeat ? " · 되풀이" : "") +
                 (d.gaze.each ? ` · 한 곳 ${d.gaze.each}초` : ""));
     }
-    if (d.hold) rows.push(`유지 ${d.hold}초`);
+    if (typeof d.hold === "number") rows.push(`유지 ${d.hold}초`);
+    else if (d.hold) rows.push("앱이 끝낼 때까지 유지");  // (acting.DIRECT_OPEN: here as none given)
     return "연기 지시 · " + rows.join(" · ");
   }
   $("chat-direct-form").onsubmit = (e) => {
     e.preventDefault();
     if (!SERVER) return;
     if (!chatOptions) { toast("연기 지시의 선택지를 받지 못했습니다: 스튜디오를 다시 실행해 보세요"); return; }
-    const direct = {}, feel = $("chat-direct-feel").value, gaze = $("chat-direct-gaze").value.trim();
-    if (feel) {
-      direct.feel = { name: feel, level: Number($("chat-direct-level").value) };
-      const parts = {};
-      if ($("chat-direct-gesture").value) parts.gesture = $("chat-direct-gesture").value;
-      if ($("chat-direct-mark").value) parts.mark = $("chat-direct-mark").value;
-      if (Object.keys(parts).length) direct.parts = parts;
-    }
-    if (gaze) {
-      const to = chatDirectNames(gaze, chatOptions.looks, true);
-      if (to.unknown) { toast(`모르는 곳입니다: ${to.unknown} (정면, 위, 아래, 왼쪽, 오른쪽, 왼쪽위…, 상대, 또는 좌표 0.4 -0.2)`); return; }
-      if (to.length > 12) { toast("시선은 12곳까지입니다"); return; }
-      direct.gaze = { to, order: $("chat-direct-order").value, natural: $("chat-direct-natural").checked,
-                      repeat: $("chat-direct-repeat").checked };
-      if ($("chat-direct-each").value) direct.gaze.each = Number($("chat-direct-each").value);
-    }
-    const moves = $("chat-direct-head").value.trim();
-    if (moves) {
-      const head = chatDirectNames(moves, chatOptions.heads);
-      if (head.unknown) { toast(`모르는 머리 동작입니다: ${head.unknown} (${Object.values(chatOptions.heads).join(", ")})`); return; }
-      if (head.length > 6) { toast("머리 동작은 6개까지입니다"); return; }
-      direct.head = head;
-    }
-    if (!direct.feel && !direct.gaze && !direct.head) { toast("시선이나 머리 동작을 적으세요"); return; }
-    if ($("chat-direct-hold").value) direct.hold = Number($("chat-direct-hold").value);
-    if (chatMessages.length >= 40) { toast("메시지는 40개까지입니다: 비우기로 새로 시작하세요"); return; }
-    $("chat-direct-gaze").value = $("chat-direct-head").value = "";
-    const message = { who: chatWho, direct };
-    window.studioChatSent = message;  // tests/viewer_chat_direct.js
-    chatMessages = [...chatMessages, message];
-    renderChatLog();
-    actChat(chatMessages.length - 1);
+    const direct = directDraft();
+    if (!direct.feel && !direct.gaze && !direct.head) { toast("시선이나 머리 동작을 골라 주세요"); return; }
+    if (!putDirection(direct)) return;
+    directTo = []; directHead = [];  // (the options stay, for the next one)
+    renderDirectDraft();
   };
   $("chat-log").onclick = (e) => {  // a said line's bubble: the chat played from a moment before it
     const li = e.target.closest(".bubble") && e.target.closest("li[data-t]");

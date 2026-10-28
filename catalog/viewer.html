@@ -253,10 +253,46 @@
   .chat-send { display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); }
   .chat-send input { flex: 1; min-width: 0; }
   .chat-send .chat-who { flex: none; flex-wrap: nowrap; padding-bottom: 0; }
-  .chat-direct { flex-wrap: wrap; row-gap: 6px; }
-  .chat-direct input[type="text"] { flex: 1 1 220px; }
-  .chat-direct input[type="number"] { flex: none; width: 92px; }
-  .chat-direct input[type="checkbox"] { flex: none; }
+  #chat-wait-len { width: 64px; }
+  /* 연기 지시: the presets as chips, and 직접 만들기 folded under them */
+  .direct-box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+  .direct-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 8px; }
+  .direct-head .subtabs { padding-bottom: 0; }
+  .direct-head .spacer, .direct-row .spacer { flex: 1; }
+  .direct-head .chat-who { padding-bottom: 0; }
+  #chat-direct-presets { max-height: 132px; overflow-y: auto; }
+  .direct-make { margin-top: 8px; border: 0; padding: 0; background: none; }
+  .direct-make > summary { font-size: 13px; color: var(--muted); width: fit-content; }
+  .direct-make[open] > summary { margin-bottom: 10px; }
+  .direct-row { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-bottom: 12px; }
+  .direct-row .chips { padding-bottom: 0; }
+  .direct-label { flex: none; width: 56px; font-size: 13px; color: var(--muted); margin-left: 4px; }
+  .direct-gaze { align-items: flex-start; }
+  .direct-side { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; min-width: 0; flex: 1; }
+  .direct-opts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .direct-slider { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  .direct-slider input { width: 180px; accent-color: var(--accent); }
+  .direct-slider output { min-width: 96px; font-variant-numeric: tabular-nums; color: var(--fg); }
+  /* what is picked, in order: a chip each, × takes it out */
+  .direct-seq:empty::before { content: attr(data-empty); font-size: 12.5px; color: var(--muted); }
+  .direct-seq button { background: var(--accent-soft); border-color: var(--accent); }
+  .direct-seq button i { font-style: normal; color: var(--muted); margin-left: 6px; }
+  /* where to look: the screen as the avatar sees it (up is up), the named places as dots on it */
+  .look-pad { position: relative; flex: none; width: 176px; height: 176px; border-radius: 14px; background: var(--chip);
+              border: 1px solid var(--line); cursor: crosshair; }
+  .look-pad::before, .look-pad::after { content: ""; position: absolute; background: var(--line); pointer-events: none; }
+  .look-pad::before { left: 50%; top: 8px; bottom: 8px; width: 1px; }
+  .look-pad::after { top: 50%; left: 8px; right: 8px; height: 1px; }
+  .look-pad button { position: absolute; z-index: 1; width: 44px; height: 26px; margin: -13px 0 0 -22px; padding: 0;
+                     font-size: 11.5px; border-radius: 99px; }
+  .look-pad .spot { position: absolute; z-index: 2; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
+                    background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center;
+                    pointer-events: none; }
+  .direct-more { border: 0; padding: 0; background: none; margin-bottom: 12px; }
+  .direct-more > summary { font-size: 13px; font-weight: 400; color: var(--muted); width: fit-content; }
+  .direct-more[open] > summary { margin-bottom: 8px; }
+  .direct-more .direct-row { margin-bottom: 0; }
+  .direct-go { margin-bottom: 0; }
   .chat-log li.direct .bubble { background: none; border: 1px dashed var(--line); color: var(--muted); font-size: 12px; }
   .chat-log li.wait { align-self: center; align-items: center; }
   .beats { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -614,6 +650,10 @@
         <label class="acting-label" title="메시지 글자가 한꺼번에 뜨는 화면처럼: 긴 메시지는 가장 강한 문장과 마지막 문장을 골라 5초 안에 연기합니다">
           <input type="checkbox" id="chat-at-once"> 한꺼번에 표시</label>
         <span class="spacer"></span>
+        <span class="acting-label" title="메시지가 없는 시간을 넣습니다. 그 동안 두 아바타가 각자 대기 프리셋을 골라 가끔 실행하고, 깜빡임이 조금 잦아집니다">대기</span>
+        <input type="number" id="chat-wait-len" value="10" min="0.5" max="120" step="0.5" aria-label="대기하는 시간(초)">
+        <span class="acting-label">초</span>
+        <button type="button" id="btn-chat-wait" title="메시지가 없는 시간을 넣습니다. 그 동안 두 아바타가 각자 대기 프리셋을 골라 가끔 실행하고, 깜빡임이 조금 잦아집니다">넣기</button>
         <button type="button" id="btn-chat-clear">비우기</button>
       </div>
       <!-- 개발: values tried against the actor's own, to compare (not what the app plays) -->
@@ -660,27 +700,72 @@
             <input type="text" id="chat-input" maxlength="400" placeholder="상대(사람 또는 봇)의 메시지" aria-label="메시지">
             <button type="submit" class="primary">보내기</button>
           </form>
-          <form class="chat-send chat-direct" id="chat-direct-form" title="글 없이 시키는 연기: 기다리는 동안의 동작이나, 감정이 아닌 화면의 일(상대가 입력 중, 알림)에 맞춘 동작입니다. 위에서 고른 쪽(상대 / 나)의 아바타가 적은 곳을 차례로 보고 머리를 움직입니다. 감정은 메시지에서 판정해 연기합니다">
-            <span class="acting-label">연기 지시</span>
-            <select id="chat-direct-preset" aria-label="프리셋" title="고르면 아래 칸이 채워집니다. 그대로 넣거나 고쳐서 넣습니다"><option value="">프리셋…</option></select>
-            <input type="text" id="chat-direct-gaze" placeholder="시선: 위, 왼쪽위, 상대 (쉼표로. 좌표는 0.4 -0.2)" aria-label="시선 목록">
-            <input type="text" id="chat-direct-head" placeholder="머리: 갸웃, 끄덕임 (쉼표로)" aria-label="머리 동작">
-            <select id="chat-direct-order" aria-label="순서"><option value="listed">적은 순서</option><option value="random">무작위</option></select>
-            <label class="acting-label"><input type="checkbox" id="chat-direct-natural" checked> 자연스럽게</label>
-            <label class="acting-label"><input type="checkbox" id="chat-direct-repeat"> 되풀이</label>
-            <input type="number" id="chat-direct-each" min="0.3" max="60" step="0.1" placeholder="한 곳(초)" aria-label="한 곳에 머무는 시간(초)">
-            <input type="number" id="chat-direct-hold" min="0.3" max="600" step="0.1" placeholder="유지(초)" aria-label="유지하는 시간(초)">
-            <select id="chat-direct-feel" aria-label="표정" title="이벤트에 약한 표정이 필요할 때만 씁니다. 감정 표현은 메시지가 합니다"><option value="">표정 없음</option></select>
-            <select id="chat-direct-level" aria-label="세기">
-              <option value="0.4">약하게</option><option value="0.6" selected>보통</option><option value="0.8">강하게</option><option value="1">아주 강하게</option></select>
-            <select id="chat-direct-gesture" aria-label="몸짓"><option value="">몸짓: 표정대로</option><option value="none">몸짓 없음</option></select>
-            <select id="chat-direct-mark" aria-label="기호"><option value="">기호: 표정대로</option><option value="none">기호 없음</option></select>
-            <button type="submit">지시 넣기</button>
-            <input type="number" id="chat-wait-len" value="10" min="0.5" max="120" step="0.5" aria-label="대기하는 시간(초)">
-            <button type="button" id="btn-chat-wait" title="메시지가 없는 시간을 넣습니다. 그 동안 두 아바타가 각자 대기 프리셋을 골라 가끔 실행하고, 깜빡임이 조금 잦아집니다">대기 넣기</button>
-          </form>
         </div></div>
       </div>
+      <!-- 연기 지시: acting without words (waiting, an event of the screen that is no feeling). A preset goes in as it
+           is pressed; 직접 만들기 puts one together by pressing where to look and how the head moves -->
+      <section class="direct-box" id="chat-direct" title="글 없이 시키는 연기: 기다리는 동안의 동작이나, 감정이 아닌 화면의 일(상대가 입력 중, 알림)에 맞춘 동작입니다. 감정은 메시지에서 판정해 연기합니다">
+        <div class="direct-head">
+          <b>연기 지시</b>
+          <nav class="subtabs" id="chat-direct-groups" aria-label="프리셋 묶음"></nav>
+          <span class="spacer"></span>
+          <span class="acting-label">넣을 쪽</span>
+          <span class="chips chat-who" id="chat-direct-who" role="group" aria-label="연기할 쪽">
+            <button type="button" data-who="other" aria-pressed="true">상대</button>
+            <button type="button" data-who="me" aria-pressed="false">나</button>
+          </span>
+        </div>
+        <div class="chips" id="chat-direct-presets"></div>
+        <details class="direct-make" id="chat-direct-make">
+          <summary>직접 만들기</summary>
+          <form id="chat-direct-form">
+            <div class="direct-row">
+              <span class="direct-label">불러오기</span>
+              <select id="chat-direct-preset" aria-label="프리셋 불러오기" title="고르면 아래가 그 프리셋으로 채워집니다. 고쳐서 넣습니다"><option value="">프리셋을 골라 고쳐 넣기…</option></select>
+              <span class="spacer"></span>
+              <button type="button" id="chat-direct-reset">비우기</button>
+            </div>
+            <div class="direct-row direct-gaze">
+              <span class="direct-label">시선</span>
+              <div class="look-pad" id="chat-direct-pad" title="누른 곳을 차례로 봅니다. 이름 있는 곳 사이를 누르면 그 자리(좌표)를 봅니다"></div>
+              <div class="direct-side">
+                <button type="button" id="chat-direct-other">상대 보기</button>
+                <div class="chips direct-seq" id="chat-direct-gaze-seq"></div>
+                <div class="direct-opts">
+                  <label class="acting-label"><input type="checkbox" id="chat-direct-random"> 무작위 순서</label>
+                  <label class="acting-label"><input type="checkbox" id="chat-direct-natural" checked> 자연스럽게</label>
+                  <label class="acting-label"><input type="checkbox" id="chat-direct-repeat"> 되풀이</label>
+                </div>
+                <label class="direct-slider">한 곳에 <input type="range" id="chat-direct-each" min="0.2" max="5" step="0.1" value="0.2"> <output id="chat-direct-each-out"></output></label>
+              </div>
+            </div>
+            <div class="direct-row">
+              <span class="direct-label">머리</span>
+              <span class="chips" id="chat-direct-heads"></span>
+              <span class="chips direct-seq" id="chat-direct-head-seq"></span>
+            </div>
+            <div class="direct-row">
+              <span class="direct-label">유지</span>
+              <label class="direct-slider"><input type="range" id="chat-direct-hold" min="0.2" max="10" step="0.1" value="0.2"> <output id="chat-direct-hold-out"></output></label>
+            </div>
+            <details class="direct-more" id="chat-direct-more">
+              <summary>표정·몸짓 더하기 <span class="note" style="margin:0">(전송 실패처럼 분명한 동작이 필요한 이벤트만)</span></summary>
+              <div class="direct-row">
+                <select id="chat-direct-feel" aria-label="표정" title="이벤트에 약한 표정이 필요할 때만 씁니다. 감정 표현은 메시지가 합니다"><option value="">표정 없음</option></select>
+                <select id="chat-direct-level" aria-label="세기">
+                  <option value="0.4">약하게</option><option value="0.6" selected>보통</option><option value="0.8">강하게</option><option value="1">아주 강하게</option></select>
+                <select id="chat-direct-gesture" aria-label="몸짓"><option value="">몸짓: 표정대로</option><option value="none">몸짓 없음</option></select>
+                <select id="chat-direct-mark" aria-label="기호"><option value="">기호: 표정대로</option><option value="none">기호 없음</option></select>
+              </div>
+            </details>
+            <div class="direct-row direct-go">
+              <span class="note info" id="chat-direct-preview"></span>
+              <span class="spacer"></span>
+              <button type="submit" class="primary">지시 넣기</button>
+            </div>
+          </form>
+        </details>
+      </section>
       <details class="help">
         <summary>도움말</summary>
         <div class="note info">메시지를 보내면 연기 모델(<code>ACTING_URL</code>의 llama-server, 없으면 액팅의 단어 규칙)이 문장마다 표정·몸짓을 정하고,

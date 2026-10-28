@@ -70,7 +70,8 @@ API (JSON)
                               "interruptBlend"? s; the animations are the moments around the cut alone:
                               "interrupted": {"at", "blend", "from"} too)
   GET  /api/chat/options     what a direction of the 채팅 tab is put together from: {"feelings", "looks", "heads",
-                              "gestures", "marks"}, each {name: its name in Korean}; and the presets to start from
+                              "gestures", "marks"}, each {name: its name in Korean}; "places": each named look's
+                              [x, y]; and the presets to start from
                               ("presets": catalog/direction_presets.json, "groups": their groups' names)
   GET  /api/rig/options      what the 리깅 tab offers (rig_pose.options): channels, feelings, marks, effects, gestures
   POST /api/rig               {"selection", "face", "feel", "look", "marks", "effects", "arms", "legs", "leg_limits",
@@ -666,7 +667,8 @@ PRESET_GROUPS = {"idle": "대기", "event": "이벤트", "motion": "모션"}
 
 def chat_options():
     """GET /api/chat/options: what a direction of the 채팅 tab is put together from (acting.clean_direction), each
-    with its name in Korean: {"feelings", "looks", "heads", "gestures", "marks"}; and the presets to start from
+    with its name in Korean: {"feelings", "looks", "heads", "gestures", "marks"}; where each named look is
+    ("places": name -> [x, y], acting.DIRECT_LOOKS); and the presets to start from
     (catalog/direction_presets.json: "presets", their groups' names in "groups")."""
     import acting
     labels = mark_names()
@@ -674,6 +676,7 @@ def chat_options():
             "heads": {h: HEAD_LABELS[h] for h in acting.DIRECT_HEADS},
             "gestures": {g: name for g, name in gesture_names().items() if g in acting.DIRECT_GESTURES},  # (with the motions whole)
             "marks": {m: labels.get(m, m) for m in acting.MARK_CLIPS},
+            "places": {name: list(xy) for name, xy in acting.DIRECT_LOOKS.items()},  # (where on the page's pad)
             "presets": acting.DIRECT_PRESETS, "groups": PRESET_GROUPS}
 
 
