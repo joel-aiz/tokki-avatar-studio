@@ -169,6 +169,26 @@ def test_accessory_tracks_are_stored_apart_and_fill_the_acc_bones(store, catalog
     assert bone(lottie, "acc_ear_L")["ks"]["r"] == {"a": 0, "k": 20}
 
 
+def test_a_motion_made_on_the_spot_has_the_secondary_motions_to_its_end(store, catalog):
+    """An acted line or a chat is as long as it is said, not 4 s (the longest stored motion, the stored secondary
+    motions' length): the wings still flap, the candle still flickers at its end."""
+    catalog_rig.generate(catalog.selected_items(ACC), ["idle"], catalog=catalog)
+    long = motion_defs.idle(frames=317)  # 10.6 s: no multiple of the secondary motions' period
+    lottie, missing = catalog_rig.live_compose(catalog, ACC, long, catalog_rig.reference_head_box(catalog), {})
+    assert not missing and lottie["op"] == 317
+
+    def keys(nm, prop):
+        layer = next(l for l in lottie["layers"] if l["ty"] == 3 and l["nm"] == f"bone:{nm}")
+        return [k["t"] for k in layer["ks"][prop]["k"]] if layer["ks"][prop].get("a") else []
+    for nm, prop in (("acc_flap_L", "r"), ("acc_flicker", "s")):
+        times = keys(nm, prop)
+        assert max(times) >= 317 and sum(200 < t < 317 for t in times) > 10, nm  # moving to the end
+    # only the kinds the avatar's items have are made (every kind's over a long chat took most of a second)
+    acc = catalog_rig.live_accessory_tracks(317, [i for _, i in catalog.selected_items(ACC)])
+    assert {"acc_flap_L", "acc_ear_R", "acc_flicker"} <= set(acc["bones"]) and "acc_spin" not in acc["bones"]
+    assert catalog_rig.live_accessory_tracks(317, ["hair001"]) == {}
+
+
 def test_a_swaying_tail_is_made_from_the_sway_too(store, catalog):
     catalog_rig.generate([("bditem", "backitem019"), ("bditem", "backitem001")], ["idle"], catalog=catalog)
     manifest = catalog_rig.load_manifest()
