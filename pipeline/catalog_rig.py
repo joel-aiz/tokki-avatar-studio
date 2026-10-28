@@ -39,6 +39,7 @@ changed motion makes only its own fragments stale. --force remakes everything
 requested (the static fragment too).
 """
 import argparse
+import dataclasses
 import json
 import os
 import shutil
@@ -263,6 +264,27 @@ def accessory_motion(motions):
     return accessories.accessory_motion(max(m.frames for m in motions.values()))
 
 
+def accessory_tracks(motion):
+    """The tracks of the accessories' secondary motions (accessories.accessory_motion) as stored: {"bones",
+    "boneOpacity", ...}."""
+    return {**motion_tracks(motion),
+            "boneOpacity": {b: track_prop(t, 1, lambda v: [v], 100) for b, t in motion.opacity.items()}}
+
+
+def live_accessory_tracks(frames, items):
+    """The secondary motions over a motion made on the spot: as long as it is (rounded up to their period), not the
+    stored ones' length (the longest stored motion, 4 s: an acted line of 10 s had its wings stop flapping at 4 s).
+    Only the kinds `items` (item ids, as accessories.load() keys them) have: a kind's bones are acc_<kind> and
+    acc_<kind>_<n> (every kind's over a long chat took most of a second)."""
+    kinds = {k for item in items for k in accessories.load().get(item, {})}
+    if not kinds:
+        return {}
+    mine = lambda bone: any(bone == f"acc_{k}" or bone.startswith(f"acc_{k}_") for k in kinds)  # noqa: E731
+    motion = accessories.accessory_motion(-(-frames // accessories.PERIOD) * accessories.PERIOD)
+    return accessory_tracks(dataclasses.replace(motion, bones={b: m for b, m in motion.bones.items() if mine(b)},
+                                                opacity={b: t for b, t in motion.opacity.items() if mine(b)}))
+
+
 def write_tracks(motions):
     """_tracks/<motion>.json and _tracks/<motion>@<type>.json for every motion and motion type
     whose file is missing or was made from another version."""
@@ -275,8 +297,7 @@ def write_tracks(motions):
     motion = accessory_motion(motions)
     path, h = accessory_tracks_path(), motion_hash(motion)
     if not (path.exists() and json.loads(path.read_text()).get("motionHash") == h):
-        write_json(path, {**motion_tracks(motion), "motionHash": h,
-                          "boneOpacity": {b: track_prop(t, 1, lambda v: [v], 100) for b, t in motion.opacity.items()}})
+        write_json(path, {**accessory_tracks(motion), "motionHash": h})
 
 
 def shared_rigs(catalog):
@@ -589,11 +610,13 @@ def recolor_shapes(items, colors):
         recolor_shapes(it.get("it", []), colors)
 
 
-def with_accessory_tracks(tracks):
-    """The accessories' secondary motions added to a motion's tracks, where it does not move those bones itself."""
-    acc_path = accessory_tracks_path()
-    if acc_path.exists():
-        acc = json.loads(acc_path.read_text())
+def with_accessory_tracks(tracks, acc=None):
+    """The accessories' secondary motions added to a motion's tracks, where it does not move those bones itself.
+    acc: their tracks (live_accessory_tracks); the stored ones (_tracks/_accessory.json) if not given."""
+    if acc is None:
+        acc_path = accessory_tracks_path()
+        acc = json.loads(acc_path.read_text()) if acc_path.exists() else None
+    if acc:
         tracks["boneOpacity"] = {b: o for b, o in acc.get("boneOpacity", {}).items() if b not in tracks["bones"]}
         tracks["bones"] = {**acc["bones"], **tracks["bones"]}
     return tracks
@@ -601,13 +624,16 @@ def with_accessory_tracks(tracks):
 
 def _stack(catalog, selection, tracks, fragments, face_span, manifest, fade, name):
     """One Lottie of the selection's items. fragments(src, entry) -> (static, motion fragment or None),
-    or None when the item is missing (not generated)."""
+    or None when the item is missing (not generated). tracks: the motion's, or a function of the items' sources
+    [(slot, item)] that makes them (what goes with the items there are only)."""
     visible = {}  # (slot, item) -> visible layerKeys
     for layer in catalog.layers(selection):
         visible.setdefault((layer.slot, layer.item), set()).add(layer.layer_key)
     face = catalog.selected(FACE_SLOT, selection)
     shared = shared_rigs(catalog)
     items, missing = [], []
+    if callable(tracks):
+        tracks = tracks([rig_source(shared, slot, item) for slot, item in catalog.selected_items(selection)])
     for slot, item in catalog.selected_items(selection):
         src = rig_source(shared, slot, item)
         entry = manifest["items"].get("/".join(src))
@@ -679,8 +705,10 @@ def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade
     rigs: {(slot, item): item_rig(...)} kept between calls (rigging is the slow part).
     Returns (lottie or None, missing: items without a stored static fragment: generate them first)."""
     manifest = manifest or load_manifest()
-    tracks = with_accessory_tracks(motion_tracks(motion))
     legs = any(b in motion.bones for b in LEG_BONES)
+
+    def tracks(srcs):  # the secondary motions as long as the motion, of the items' kinds
+        return with_accessory_tracks(motion_tracks(motion), live_accessory_tracks(motion.frames, [i for _, i in srcs]))
 
     def fragments(src, entry):
         if not static_path(*src).exists():
