@@ -511,6 +511,7 @@
           <nav class="chips motion-type" id="motion-type" hidden></nav>
           <button type="button" id="btn-sequence" aria-pressed="false" title="여러 모션을 골라 이어서 봅니다">이어 보기</button>
           <button type="button" id="btn-edit-motions" aria-pressed="false">관리</button>
+          <button type="button" id="btn-export-motions" aria-pressed="false" title="모션을 골라 Lottie(JSON)로 output/ 폴더에 저장합니다">내보내기</button>
           <button type="button" id="btn-check-motions" title="이 아바타의 모든 모션을 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔을 봅니다">점검</button>
         </div>
         <div class="checks" id="motion-check" hidden></div>
@@ -524,6 +525,7 @@
           <span class="spacer"></span>
           <button type="button" class="primary" id="btn-gen-picked" title="선택한 모션을 생성합니다. 이미 있으면 덮어씁니다">생성</button>
           <button type="button" class="danger" id="btn-del-picked" title="선택한 모션을 삭제합니다">삭제</button>
+          <button type="button" class="primary" id="btn-export-picked" hidden title="선택한 모션을 미리보기에서 재생되는 그대로 output/&lt;아바타 이름&gt;/&lt;모션&gt;.json 에 저장합니다. 생성되지 않은 모션은 뺍니다">내보내기</button>
         </div>
         <div class="cards" id="motion-cards"></div>
       </div>
@@ -1422,7 +1424,7 @@
   // composeMotion mirrors fragments.compose_layers + catalog_rig.compose.
   const FACE_PREFIXES = ["faceexpression001-", "faceexpression002-", "faceexpression003-", "faceexpression004-"];  // faces the rig's effects are fitted to (인상 1-4)
   const STATUS_TEXT = { ok: "생성됨", partial: "일부 모션만", missing: "없음", error: "오류" };
-  let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false;
+  let manifest = null, rigMotion = "idle", rigFilter = "all", rigEditing = false, rigPickFor = "manage";
   let rigJob = null, rigToken = 0, rigPaused = false;
   let rigSeqMode = false, rigSequence = [];  // 이어 보기: motions picked in order, played one after another
   const jsonCache = new Map();
@@ -2112,10 +2114,16 @@
     $("speed").onchange();
   });
   $("loop").onchange = () => { const a = currentPlayer(); if (a && !$("frame")._sequence) a.loop = $("loop").checked; };
-  $("btn-edit-motions").onclick = () => {
-    rigEditing = !rigEditing;
-    $("btn-edit-motions").textContent = rigEditing ? "닫기" : "관리";
-    $("btn-edit-motions").setAttribute("aria-pressed", String(rigEditing));
+  // 관리 (생성·삭제) and 내보내기 pick motions with the same checkboxes, each with its own buttons in the bar
+  function setPicking(kind) {  // "manage", "export" or null (closed)
+    rigEditing = !!kind;
+    if (kind) rigPickFor = kind;
+    for (const [id, k, text] of [["btn-edit-motions", "manage", "관리"], ["btn-export-motions", "export", "내보내기"]]) {
+      $(id).textContent = kind === k ? "닫기" : text;
+      $(id).setAttribute("aria-pressed", String(kind === k));
+    }
+    $("btn-gen-picked").hidden = $("btn-del-picked").hidden = kind !== "manage";
+    $("btn-export-picked").hidden = kind !== "export";
     $("motion-edit-bar").hidden = !rigEditing;
     $("motion-cards").classList.toggle("editing", rigEditing);
     if (!rigEditing) {  // leaving edit mode clears the picks
@@ -2127,7 +2135,9 @@
       });
     }
     updatePickButtons();
-  };
+  }
+  $("btn-edit-motions").onclick = () => setPicking(rigEditing && rigPickFor === "manage" ? null : "manage");
+  $("btn-export-motions").onclick = () => setPicking(rigEditing && rigPickFor === "export" ? null : "export");
 
   // ---------------------------------------------------------------- 점검: pipeline/checks.py as a job
   // (POST api/checks): every frame drawn as here, for flickers, jumps, a motion not starting / ending at rest,
@@ -4033,6 +4043,7 @@
   }
   let rigCtx = { sel: {}, items: [], faceOk: false, busy: false };
   const rigChecked = new Set();  // motions picked with the card checkboxes
+  let rigExporting = false;  // 내보내기 going (exportMotions)
   const visibleMotionNames = () => Object.keys(manifest?.motions || {})
     .filter((n) => rigFilter === "all" || motionKind(n) === rigFilter);
   // how many of the set's items have the motion's fragment
@@ -4048,6 +4059,9 @@
     $("btn-del-picked").textContent = picked.length ? `삭제 (${picked.length})` : "삭제";
     $("btn-gen-picked").disabled = !picked.length || !rigCtx.faceOk || rigCtx.busy;
     $("btn-del-picked").disabled = !picked.length || rigCtx.busy || !picked.some((n) => motionHave(n));
+    const exportable = picked.filter((n) => rigCtx.ready?.(n)).length;
+    if (!rigExporting) $("btn-export-picked").textContent = exportable ? `내보내기 (${exportable})` : "내보내기";
+    $("btn-export-picked").disabled = !exportable || rigExporting;
   }
   $("pick-all").onchange = (e) => {
     visibleMotionNames().forEach((n) => (e.target.checked ? rigChecked.add(n) : rigChecked.delete(n)));
@@ -4067,6 +4081,37 @@
   }
   $("btn-gen-picked").onclick = () => startJob({ motions: [...rigChecked], force: true });  // overwrite
   $("btn-del-picked").onclick = () => deleteMotions([...rigChecked]);
+
+  // 내보내기: the picked motions composed as the preview plays them, each saved by the server as a Lottie JSON in
+  // output/<the avatar's name>/<motion>.json (POST api/export/lottie); the ones not generated for this avatar are left out
+  async function exportMotions(names) {
+    const sel = rigCtx.sel, todo = names.filter((n) => rigCtx.ready?.(n));
+    if (!todo.length) return;
+    rigExporting = true;
+    updatePickButtons();
+    const saved = [];
+    try {
+      for (const name of todo) {
+        $("btn-export-picked").textContent = `내보내는 중 ${saved.length + 1}/${todo.length}`;
+        const { data } = await composeMotion(sel, name);
+        if (!data) continue;
+        saved.push(await fetchJson("api/export/lottie", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ avatar: avatarLabel(), motion: name, lottie: data }),
+        }));
+      }
+      const left = names.length - saved.length;
+      toast(saved.length ? `Lottie ${saved.length}개를 ${saved[0].folder}/ 에 저장했습니다` +
+                           (left ? ` (생성되지 않은 ${left}개는 뺐습니다)` : "")
+                         : "내보낼 수 있는 모션이 없습니다");
+    } catch (e) {
+      toast("내보내지 못했습니다: " + e.message + (saved.length ? ` (${saved.length}개는 저장됨)` : ""));
+    } finally {
+      rigExporting = false;
+      updatePickButtons();
+    }
+  }
+  $("btn-export-picked").onclick = () => exportMotions([...rigChecked]);
 
   async function startJob({ motions = null, force = false, action = "generate", sel = selection, items = null } = {}) {
     try {

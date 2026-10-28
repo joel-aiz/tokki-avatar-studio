@@ -77,3 +77,13 @@ def test_stacked_store_matches_whole_exports(store, catalog, plain_rigs, tmp_pat
     for f, a, b in zip(frames, render(new, frames, tmp_path / "new.json"), render(old, frames, tmp_path / "old.json")):
         diff = np.abs(a - b)
         assert diff.max() <= 2 and (diff > 0).mean() < 0.001, (set_name, motion_name, f, int(diff.max()))
+
+
+@pytest.mark.parametrize("set_name", list(SELECTIONS))
+def test_every_motion_plays_alike_on_ios_and_android(store, catalog, set_name):
+    """The 모션 tab's 내보내기 writes what compose stacks: nothing in it the mobile players take otherwise
+    (lottie_compat: the server refuses such an export)."""
+    import lottie_compat
+    for motion_name in MOTIONS:
+        lot, missing = catalog_rig.compose(catalog, SELECTIONS[set_name], motion_name)
+        assert not missing and lottie_compat.problems(lot) == [], (set_name, motion_name)

@@ -119,6 +119,24 @@ def test_picked_motions_play_one_after_another(server):
     assert shown["speed"] == "2" and shown["settingsClosed"]  # 2x picked in the gear's settings, closed again
 
 
+def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):  # noqa: F811
+    """내보내기: the motions picked under it are written to output/<avatar>/<motion>.json, each the Lottie the page
+    composes for the preview; its own button in the pick bar, not 관리's 생성·삭제."""
+    for url in run_server(store, {"AVATAR_OUTPUT_DIR": str(tmp_path / "output")}):
+        out = subprocess.run(["node", str(ROOT / "tests" / "viewer_export.js"), url,
+                              json.dumps(SELECTIONS["face2"]), "wave", "smile"],
+                             check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    shown = json.loads(out)
+    assert shown["opened"] == {"open": True, "gen": False, "export": True, "text": "내보내기", "disabled": True,
+                               "label": "닫기"}
+    assert shown["picked"]["text"] == "내보내기 (2)" and not shown["picked"]["disabled"]
+    assert "Lottie 2개를 output/현재_아바타/" in shown["toast"], shown["toast"]
+    for name in ("wave", "smile"):
+        written = json.loads((tmp_path / "output" / "현재_아바타" / f"{name}.json").read_text())
+        assert written == {**shown["composed"][name], "nm": name}
+    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "내보내기"
+
+
 def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
     """액팅: a sample dialogue loads, the server acts it with the avatar (made on the spot), it plays and
     the line being said lights up."""
