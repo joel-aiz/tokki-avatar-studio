@@ -119,6 +119,30 @@ def test_motion_type_api_validates_and_writes(tmp_path, monkeypatch):
     assert studio_server.motion_types_info()["assigned"] == {"spitem003": "animal"}
 
 
+def test_a_motion_is_exported_as_a_lottie_into_the_avatars_folder(tmp_path, monkeypatch):
+    """The 모션 tab's 내보내기: the Lottie it composed, written to output/<avatar>/<motion>.json named for the motion."""
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    lottie = {"v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 545, "h": 763, "nm": "x", "assets": [],
+              "layers": [{"ty": 3, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {}}]}
+    out = studio_server.export_lottie({"avatar": "내 아바타/../x", "motion": "happy", "lottie": lottie})
+    assert out["path"] == "output/내_아바타_x/happy.json" and out["folder"] == "output/내_아바타_x"
+    written = tmp_path / "output" / "내_아바타_x" / "happy.json"
+    assert json.loads(written.read_text()) == {**lottie, "nm": "happy"} and out["bytes"] == written.stat().st_size
+    assert studio_server.export_lottie({"avatar": "", "motion": "idle", "lottie": lottie})["folder"] == "output/avatar"
+    for bad in ({"avatar": "a", "motion": "../x", "lottie": lottie},
+                {"avatar": "a", "motion": "idle", "lottie": {**lottie, "layers": []}},
+                {"avatar": "a", "motion": "idle", "lottie": {**lottie, "fr": "30"}},
+                # what iOS / Android would play otherwise (lottie_compat): an effect on a layer
+                {"avatar": "a", "motion": "idle", "lottie": {**lottie, "layers": [{**lottie["layers"][0], "ef": [{}]}]}},
+                {"avatar": "a", "motion": "idle"}, ["idle"]):
+        try:
+            studio_server.export_lottie(bad)
+            assert False, f"expected ValueError for {bad}"
+        except ValueError:
+            pass
+    assert sorted(p.name for p in (tmp_path / "output").rglob("*")) == ["avatar", "happy.json", "idle.json", "내_아바타_x"]
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

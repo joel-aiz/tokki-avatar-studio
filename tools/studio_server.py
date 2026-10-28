@@ -82,6 +82,9 @@ API (JSON)
   GET  /api/rig/channels      the face's answer to each channel and feeling, sampled (rig_package.channel_tables)
   POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
                               (static look + talk) and rigged for the chat, back when ready (the 채팅 tab on entering)
+  POST /api/export/lottie     {"avatar": name, "motion": name, "lottie": {...}} -> {"path", "folder", "bytes"}: a motion
+                              as the 모션 tab plays it, saved as output/<avatar>/<motion>.json (the 모션 tab's 내보내기;
+                              at most 64 MB); refused when iOS / Android would play it otherwise (lottie_compat)
   POST /api/timing            {"what", "ms", ...}: a step the page timed, into build/studio_timing.jsonl with the
                               server's own (every API request and its steps, every job): tools/timing_report.py
   GET  /lab/joints/           the 모아보기 tab's page (tools/joint_split/page.html), in a frame
@@ -111,6 +114,7 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import catalog_rig  # noqa: E402
 import check_all  # noqa: E402
 import engine_package  # noqa: E402
+import lottie_compat  # noqa: E402
 import motion_types  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
 
@@ -121,6 +125,9 @@ SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MAX_BODY = 1 << 20
 LOG_LINES = 200
+OUTPUT_DIR = Path(os.environ.get("AVATAR_OUTPUT_DIR") or ROOT / "output")  # env: a separate folder (tests)
+MAX_EXPORT = 64 << 20  # a Lottie exported (a knit skirt flaring with the legs was 18 MB)
+MOTION_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 # ---------------------------------------------------------------- timing: how long each thing took
 # One JSON line per request, job and step of the page ({"at", "what", "ms", ...}) in build/studio_timing.jsonl, and
@@ -217,6 +224,37 @@ def delete_set(set_id):
             return False
         path.unlink()
         return True
+
+
+# ---------------------------------------------------------------- 내보내기: a motion saved as a Lottie
+def export_folder(avatar):
+    """The output/ folder an avatar's motions go in: its name, letters (Korean too), digits, - and _ kept."""
+    name = re.sub(r"[^\w-]+", "_", str(avatar or "")).strip("_")[:64]
+    return name or "avatar"
+
+
+def export_lottie(body):
+    """A motion the 모션 tab composed (as it plays it), written to output/<avatar>/<motion>.json."""
+    if not isinstance(body, dict):
+        raise ValueError("JSON object expected")
+    motion, data = body.get("motion"), body.get("lottie")
+    if not isinstance(motion, str) or not MOTION_NAME.fullmatch(motion):
+        raise ValueError("motion: letters, digits, - and _ only (at most 64)")
+    if not isinstance(data, dict) or not isinstance(data.get("layers"), list) or not data["layers"] \
+            or not all(isinstance(data.get(k), (int, float)) for k in ("fr", "op", "w", "h")):
+        raise ValueError("lottie: a Lottie animation (fr, op, w, h and its layers) expected")
+    off = lottie_compat.problems(data)  # (what iOS / Android would play otherwise: not written)
+    if off:
+        raise ValueError("iOS·Android에서 다르게 재생될 부분이 있어 저장하지 않았습니다: " + "; ".join(off))
+    folder = export_folder(body.get("avatar"))
+    out = OUTPUT_DIR / folder
+    out.mkdir(parents=True, exist_ok=True)
+    text = json.dumps({**data, "nm": motion}, ensure_ascii=False, separators=(",", ":"))
+    tmp = out / f".{motion}.json.tmp"
+    tmp.write_text(text)
+    tmp.replace(out / f"{motion}.json")
+    return {"path": f"{OUTPUT_DIR.name}/{folder}/{motion}.json", "folder": f"{OUTPUT_DIR.name}/{folder}",
+            "bytes": len(text.encode())}
 
 
 # ---------------------------------------------------------------- acting: a script played on the spot
@@ -1223,6 +1261,14 @@ class Handler(SimpleHTTPRequestHandler):
     def post(self):
         if self.path == "/api/timing":
             return self.page_timing()
+        if self.path == "/api/export/lottie":  # (its own limit: a motion is often over 1 MB)
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > MAX_EXPORT:
+                return self.send_json({"error": "body required (at most 64 MB)"}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self.send_json(export_lottie(json.loads(self.rfile.read(length))))
+            except (ValueError, TypeError) as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
         if self.path not in ("/api/jobs", "/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare",
                              "/api/checks", "/api/check-runs", "/api/rig", "/api/rig/package",
                              "/api/lab/joints/package", "/api/engine-package"):
