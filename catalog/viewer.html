@@ -7,8 +7,10 @@
 <!--
   Avatar editor for the whole master catalog (every store item):
     편집         pick items by editor tab; the avatar on the left updates
-    랜덤 조합     a grid of random avatars (chosen slots can stay as they are); pick one to edit
-    세트         named combinations kept in this browser (저장하기, JSON export/import); pick one to load
+    세트         저장한 세트: named combinations kept in sets/ (저장하기, set file export/import); pick one to load
+                 랜덤으로 만들기: a grid of random avatars (chosen slots can stay as they are); pick one, save it as a set
+  The tabs are grouped by what they are for: 아바타 (편집, 세트), 움직임 (모션, 리깅, 모아보기), 연기 (액팅, 채팅),
+  출시 (점검, 패키지).
   The current combination is also kept in the page address (#...), so a reload
   or a bookmark reopens it.
 
@@ -78,6 +80,10 @@
   .modes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: -6px; border-bottom: 1px solid var(--line); }
   .modes button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--muted); }
   .modes button[aria-pressed="true"] { color: var(--fg); border-bottom-color: var(--accent); background: none; }
+  /* the tabs in groups (아바타, 움직임, 연기, 출시): a small name, then its tabs; a line between groups */
+  .mode-group { display: flex; align-items: center; gap: 2px; }
+  .mode-group + .mode-group { border-left: 1px solid var(--line); padding-left: 10px; margin-left: 8px; }
+  .mode-group-label { font-size: 11.5px; color: var(--muted); padding: 0 4px; white-space: nowrap; }
   .panel[hidden] { display: none; }
   .tabs, .subtabs, .groups, .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
   .chips { flex-wrap: wrap; overflow: visible; }
@@ -419,16 +425,19 @@
 <main class="layout">
   <!-- the tabs over both columns: each tab's preview and panel under them -->
   <nav class="modes" id="modes">
-    <button type="button" data-mode="edit" aria-pressed="true">편집</button>
-    <button type="button" data-mode="motion" aria-pressed="false">모션</button>
-    <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
-    <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
-    <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
-    <button type="button" data-mode="chat" aria-pressed="false">채팅</button>
-    <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button>
-    <button type="button" data-mode="random" aria-pressed="false">랜덤 조합</button>
-    <button type="button" data-mode="check" aria-pressed="false">점검</button>
-    <button type="button" data-mode="package" aria-pressed="false">패키지</button>
+    <div class="mode-group"><span class="mode-group-label">아바타</span>
+      <button type="button" data-mode="edit" aria-pressed="true">편집</button>
+      <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button></div>
+    <div class="mode-group"><span class="mode-group-label">움직임</span>
+      <button type="button" data-mode="motion" aria-pressed="false">모션</button>
+      <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
+      <button type="button" data-mode="lab" aria-pressed="false">모아보기</button></div>
+    <div class="mode-group"><span class="mode-group-label">연기</span>
+      <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
+      <button type="button" data-mode="chat" aria-pressed="false">채팅</button></div>
+    <div class="mode-group"><span class="mode-group-label">출시</span>
+      <button type="button" data-mode="check" aria-pressed="false">점검</button>
+      <button type="button" data-mode="package" aria-pressed="false">패키지</button></div>
   </nav>
   <aside class="preview-col">
     <div class="current" id="current"></div>
@@ -481,15 +490,6 @@
       <div id="grid"></div>
     </div>
 
-    <div class="panel" id="panel-random" hidden>
-      <div class="row">
-        <button class="primary" type="button" id="btn-reroll">다시 뽑기</button>
-        <span class="note info" style="margin:0">조합을 누르면 편집기로 가져옵니다.</span>
-      </div>
-      <div class="chips" id="keep-chips"></div>
-      <div class="cards" id="random-cards" style="margin-top:12px"></div>
-    </div>
-
     <div class="panel" id="panel-motion" hidden>
       <div class="warn" id="motion-offline" hidden>
         모션은 스튜디오 서버로 열어야 볼 수 있습니다. 터미널에서 <code>.venv/bin/python tools/studio_server.py</code> 를 실행한 뒤
@@ -511,7 +511,7 @@
           <nav class="chips motion-type" id="motion-type" hidden></nav>
           <button type="button" id="btn-sequence" aria-pressed="false" title="여러 모션을 골라 이어서 봅니다">이어 보기</button>
           <button type="button" id="btn-edit-motions" aria-pressed="false">관리</button>
-          <button type="button" id="btn-export-motions" aria-pressed="false" title="모션을 골라 Lottie(JSON)로 output/ 폴더에 저장합니다">내보내기</button>
+          <button type="button" id="btn-export-motions" aria-pressed="false" title="모션을 골라 Lottie(JSON)로 output/ 폴더에 저장합니다">Lottie 내보내기</button>
           <button type="button" id="btn-check-motions" title="이 아바타의 모든 모션을 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔을 봅니다">점검</button>
         </div>
         <div class="checks" id="motion-check" hidden></div>
@@ -733,19 +733,35 @@
 
     <div class="panel" id="panel-saved" hidden>
       <div class="warn need-note" id="saved-fail" hidden><span class="need-text"></span></div>
-      <div class="row">
-        <button type="button" class="primary" id="btn-save" title="지금 아바타를 세트로 저장합니다">저장하기</button>
-        <button type="button" id="btn-export">JSON 내보내기</button>
-        <button type="button" id="btn-import">JSON 가져오기</button>
-        <input type="file" id="import-file" accept="application/json,.json" hidden>
-        <span class="note info" id="saved-note" style="margin:0"></span>
-      </div>
+      <!-- the sets saved, or random avatars to pick from and save -->
+      <nav class="subtabs" id="sets-view">
+        <button type="button" data-view="saved" aria-pressed="true">저장한 세트</button>
+        <button type="button" data-view="random" aria-pressed="false">랜덤으로 만들기</button>
+      </nav>
       <form class="save-form" id="save-form">
         <input type="text" id="save-name" maxlength="40" aria-label="세트 이름">
         <button class="primary" type="submit">저장</button>
         <button type="button" id="save-cancel">취소</button>
       </form>
-      <div class="cards" id="saved-cards"></div>
+      <div id="sets-saved">
+        <div class="row">
+          <button type="button" class="primary" id="btn-save" title="지금 아바타를 세트로 저장합니다">저장하기</button>
+          <button type="button" id="btn-export" title="저장한 세트를 모두 JSON 파일 하나로 내려받습니다">세트 파일 내보내기</button>
+          <button type="button" id="btn-import" title="세트 파일(JSON)의 세트를 더합니다">세트 파일 가져오기</button>
+          <input type="file" id="import-file" accept="application/json,.json" hidden>
+          <span class="note info" id="saved-note" style="margin:0"></span>
+        </div>
+        <div class="cards" id="saved-cards"></div>
+      </div>
+      <div id="sets-random" hidden>
+        <div class="row">
+          <button class="primary" type="button" id="btn-reroll">다시 뽑기</button>
+          <span class="note info" style="margin:0">조합을 누르면 왼쪽 아바타로 가져옵니다. 마음에 들면 「저장」으로 세트에 넣습니다.</span>
+        </div>
+        <div class="note">다시 뽑아도 그대로 둘 것</div>
+        <div class="chips" id="keep-chips"></div>
+        <div class="cards" id="random-cards" style="margin-top:12px"></div>
+      </div>
     </div>
   </section>
 </main>
@@ -1272,7 +1288,21 @@
     if (!items.length) $("grid").innerHTML = `<p class="empty">아이템이 없습니다.</p>`;
   }
 
-  // ---------------------------------------------------------------- random panel
+  // ---------------------------------------------------------------- 세트: the sets saved, or random ones to pick from
+  let setsView = "saved";
+  function renderSets() {
+    document.querySelectorAll("#sets-view button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === setsView)));
+    $("sets-saved").hidden = setsView !== "saved";
+    $("sets-random").hidden = setsView !== "random";
+    // thumbnails hold lottie players: free the hidden view's
+    if (setsView !== "random") $("random-cards").querySelectorAll(".frame").forEach(destroyAvatar);
+    if (setsView !== "saved") $("saved-cards").querySelectorAll(".frame").forEach(destroyAvatar);
+    if (setsView === "random") { renderKeepChips(); randomBatch.length ? renderRandom() : reroll(); }
+    renderSaved();
+  }
+  document.querySelectorAll("#sets-view button").forEach((b) => { b.onclick = () => { setsView = b.dataset.view; renderSets(); }; });
+
+  // ---------------------------------------------------------------- random combinations
   const RANDOM_COUNT = 12;
   const slotLabel = (() => {
     const out = {};
@@ -1296,12 +1326,18 @@
     cards.replaceChildren(...randomBatch.map((sel, i) => {
       const card = document.createElement("div");
       card.className = "card";
-      card.title = "편집기로 가져오기";
+      card.title = "왼쪽 아바타로 가져오기";
       card.appendChild(miniFrame(sel));
       const name = document.createElement("div");
       name.className = "name"; name.textContent = `조합 ${i + 1}`;
       card.appendChild(name);
-      card.onclick = () => { setSelection(sel); toast(`조합 ${i + 1}을 편집기로 가져왔습니다`); };
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      actions.append(
+        button("저장", null, (e) => { e.stopPropagation(); setSelection(sel); openSaveForm(); }),
+        button("편집", null, (e) => { e.stopPropagation(); setSelection(sel); setMode("edit"); }));
+      card.appendChild(actions);
+      card.onclick = () => { setSelection(sel); toast(`조합 ${i + 1}을 가져왔습니다`); };
       return card;
     }));
   }
@@ -1311,8 +1347,8 @@
   function renderSaved() {
     $("saved-count").textContent = sets.length ? `(${sets.length})` : "";
     $("saved-note").textContent = SERVER ? "세트는 저장소의 sets/ 폴더에 세트마다 파일로 저장됩니다."
-      : "세트는 이 브라우저에 저장됩니다. 옮기거나 보관할 때는 JSON으로 내보내세요.";
-    if (mode !== "saved") return;
+      : "세트는 이 브라우저에 저장됩니다. 옮기거나 보관할 때는 세트 파일로 내보내세요.";
+    if (mode !== "saved" || setsView !== "saved") return;
     const cards = $("saved-cards");
     cards.querySelectorAll(".frame").forEach(destroyAvatar);
     if (!sets.length) {
@@ -2118,7 +2154,7 @@
   function setPicking(kind) {  // "manage", "export" or null (closed)
     rigEditing = !!kind;
     if (kind) rigPickFor = kind;
-    for (const [id, k, text] of [["btn-edit-motions", "manage", "관리"], ["btn-export-motions", "export", "내보내기"]]) {
+    for (const [id, k, text] of [["btn-edit-motions", "manage", "관리"], ["btn-export-motions", "export", "Lottie 내보내기"]]) {
       $(id).textContent = kind === k ? "닫기" : text;
       $(id).setAttribute("aria-pressed", String(kind === k));
     }
@@ -4252,7 +4288,6 @@
     mode = next;
     document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
     $("panel-edit").hidden = mode !== "edit";
-    $("panel-random").hidden = mode !== "random";
     $("panel-saved").hidden = mode !== "saved";
     $("panel-motion").hidden = mode !== "motion";
     $("panel-acting").hidden = mode !== "acting";
@@ -4267,17 +4302,15 @@
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown)
-    document.querySelector("main.layout").classList.toggle("wide", ["chat", "random", "check", "lab", "package"].includes(mode));
+    document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");
     // thumbnails hold lottie players: free them when their panel is hidden
-    if (mode !== "random") $("random-cards").querySelectorAll(".frame").forEach(destroyAvatar);
-    if (mode !== "saved") $("saved-cards").querySelectorAll(".frame").forEach(destroyAvatar);
+    if (mode !== "saved") ["saved-cards", "random-cards"].forEach((id) => $(id).querySelectorAll(".frame").forEach(destroyAvatar));
     if (mode !== "motion") { $("motion-cards").querySelectorAll(".frame").forEach(destroyAvatar); rigToken++; }
     if (mode === "edit") renderEdit();
-    if (mode === "random") { renderKeepChips(); randomBatch.length ? renderRandom() : reroll(); }
-    if (mode === "saved") renderSaved();
+    if (mode === "saved") renderSets();
     if (mode === "check") renderCheckTab();
     if (mode === "package") renderPackageTab();
     if (mode === "lab") openLab();

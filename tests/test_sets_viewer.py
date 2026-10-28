@@ -37,6 +37,13 @@ def test_viewer_loads_the_sets_dir_and_moves_browser_sets_into_it(sets_server):
     assert json.loads((sets_dir / "inbrowser.json").read_text())["name"] == "브라우저 세트"  # moved to the server
     assert json.loads((sets_dir / "onserver.json").read_text())["name"] == "서버 세트"  # the server's kept
     assert shown["local"] is None and json.loads(shown["backup"]) == local  # moved once, kept as a backup
+    # 랜덤으로 만들기 is a view of 세트 (no tab of its own): a random combination saved is a set like any other
+    assert "random" not in shown["tabs"] and "saved" in shown["tabs"]
+    assert shown["random"] == {"cards": 12, "savedShown": False, "keep": shown["random"]["keep"]} and shown["random"]["keep"]
+    assert "랜덤 세트" in shown["after"]["names"] and len(shown["after"]["names"]) == 3
+    assert shown["after"]["randomFrames"] == 0  # the hidden view's players freed
+    saved = [json.loads(p.read_text()) for p in sets_dir.glob("*.json")]
+    assert any(s["name"] == "랜덤 세트" for s in saved)
 
 
 def test_sets_api_round_trip(sets_server):

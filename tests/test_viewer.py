@@ -120,7 +120,7 @@ def test_picked_motions_play_one_after_another(server):
 
 
 def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):  # noqa: F811
-    """내보내기: the motions picked under it are written to output/<avatar>/<motion>.json, each the Lottie the page
+    """Lottie 내보내기: the motions picked under it are written to output/<avatar>/<motion>.json, each the Lottie the page
     composes for the preview; its own button in the pick bar, not 관리's 생성·삭제."""
     for url in run_server(store, {"AVATAR_OUTPUT_DIR": str(tmp_path / "output")}):
         out = subprocess.run(["node", str(ROOT / "tests" / "viewer_export.js"), url,
@@ -134,7 +134,7 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
     for name in ("wave", "smile"):
         written = json.loads((tmp_path / "output" / "현재_아바타" / f"{name}.json").read_text())
         assert written == {**shown["composed"][name], "nm": name}
-    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "내보내기"
+    assert shown["closed"]["open"] is False and shown["closed"]["label"] == "Lottie 내보내기"
 
 
 def test_the_acting_tab_acts_a_sample_script(server, tmp_path):
