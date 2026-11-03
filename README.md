@@ -20,7 +20,7 @@ cp .env.sample .env.local
 
 | 쓰는 곳 | `MODEL_PATH` 아래 경로 |
 |---|---|
-| 모델 파일 (스튜디오, 패키지, 기록. Swift 테스트와 iOS 예제는 저장소 옆 `../tokki-models/output`) | `output/` |
+| 모델 파일 (스튜디오, 패키지, 기록, iOS 예제, Swift 테스트) | `output/` |
 | llama-server (`LLAMA_SERVER`도 없고 `PATH`에도 없을 때) | `llama.cpp/build/bin/llama-server` |
 | 연기 모델 규약 사본 (`tools/sync_model_contract.py`) | `acting/contract/` |
 
@@ -31,7 +31,7 @@ MODEL_PATH=~/Workspace/tokki-models
 ```
 
 - 비워 두면 이 저장소 옆의 `../tokki-models`를 쓴다.
-- `.env.local`은 `./studio.sh`만 읽는다. 규약 사본을 갱신하는 `tools/sync_model_contract.py`는 셸의 `MODEL_PATH` 또는
+- `.env.local`은 `./studio.sh`, iOS 예제의 빌드 스크립트와 Swift 테스트(`MODEL_PATH`와 모델 파일 경로 `ACTING_BASE_FILE`, `ACTING_ADAPTER_FILE`, `ACTING_MODEL_FILE`만)가 읽는다. 규약 사본을 갱신하는 `tools/sync_model_contract.py`는 셸의 `MODEL_PATH` 또는
   `--from`으로 위치를 받는다.
 
 ### 3. 연기 모델 받기

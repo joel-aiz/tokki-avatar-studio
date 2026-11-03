@@ -3,9 +3,10 @@ import XCTest
 
 // The model on this machine against the answers the studio's llama-server gave (engine/fixtures/judge_recorded.json,
 // written by tools/record_judge.py): the same text, the same token list and the same probabilities, so a message is acted
-// the same whether the studio or the device judged it. Needs the model file ($ACTING_MODEL_FILE, or
-// tokki-models/output/qwen-acting-v5-Q4_K_M.gguf in a folder above the package: tokki-models beside this repository,
-// after `git lfs pull` there); without it these tests are skipped and say so.
+// the same whether the studio or the device judged it. Needs the model file (ACTING_MODEL_FILE, else
+// qwen-acting-v5-Q4_K_M.gguf in tokki-models' output/: $MODEL_PATH/output, or tokki-models/output in a folder above the
+// package, after `git lfs pull` there; MODEL_PATH and the files from the environment or the repository's .env.local);
+// without it these tests are skipped and say so.
 //
 // The record is the GPU's (the server ran with -ngl 99). What is held against it depends on where the model computes:
 // - on the GPU (a Mac, a device): every answer is the record's, to the record's bars;
@@ -63,19 +64,49 @@ private func recorded(_ name: String = "judge_recorded.json") throws -> Recorded
     return try JSONDecoder().decode(Recorded.self, from: Data(contentsOf: url))
 }
 
+private let repoDir = packageDir.appendingPathComponent("../../..").standardizedFileURL
+
+/// The repository's .env.local (this machine's own settings), read as ./studio.sh reads it: KEY=value lines, the first
+/// of a key kept, an empty value left out, spaces and quotes around a value dropped, a leading ~ is $HOME.
+private let localSettings: [String: String] = {
+    guard let text = try? String(contentsOf: repoDir.appendingPathComponent(".env.local"), encoding: .utf8) else { return [:] }
+    var settings: [String: String] = [:]
+    for line in text.components(separatedBy: "\n") {
+        guard let eq = line.firstIndex(of: "=") else { continue }
+        let key = String(line[..<eq])
+        guard key.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil, settings[key] == nil else { continue }
+        var value = line[line.index(after: eq)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.count >= 2, let quote = value.first, quote == "\"" || quote == "'", value.last == quote {
+            value = String(value.dropFirst().dropLast())
+        }
+        if value.hasPrefix("~") { value = NSHomeDirectory() + value.dropFirst() }
+        if !value.isEmpty { settings[key] = value }
+    }
+    return settings
+}()
+
+/// A path this machine sets: the environment's (not empty), else .env.local's; a relative one is from the repository.
+private func pathSetting(_ key: String) -> URL? {
+    let env = ProcessInfo.processInfo.environment[key].flatMap { $0.isEmpty ? nil : $0 }
+    guard let path = env ?? localSettings[key] else { return nil }
+    return path.hasPrefix("/") ? URL(fileURLWithPath: path) : repoDir.appendingPathComponent(path).standardizedFileURL
+}
+
+/// tokki-models' output/ (the models the app and the studio use, Git LFS there): $MODEL_PATH/output, else
+/// ../tokki-models/output beside this repository.
+private let modelsDir = (pathSetting("MODEL_PATH") ?? repoDir.appendingPathComponent("../tokki-models").standardizedFileURL)
+    .appendingPathComponent("output")
+
 /// The Gemma base and its acting adapter (the v6 record's model: tools/record_judge.py --format v6), or a skip that
-/// says where they were looked for: $ACTING_BASE_FILE and $ACTING_ADAPTER_FILE, else tokki-models/output/ beside this
-/// repository (the models the app and the studio use, Git LFS there: a pointer of a few bytes before `git lfs pull` is
-/// no model).
+/// says where they were looked for: $ACTING_BASE_FILE and $ACTING_ADAPTER_FILE, else tokki-models' output/ (MODEL_PATH;
+/// each from the environment or .env.local; a pointer of a few bytes before `git lfs pull` is no model).
 private func gemmaFiles() throws -> (base: URL, adapter: URL) {
-    let env = ProcessInfo.processInfo.environment
-    let models = packageDir.appendingPathComponent("../../../../tokki-models/output").standardizedFileURL
-    let base = env["ACTING_BASE_FILE"].map { URL(fileURLWithPath: $0) } ?? models.appendingPathComponent("gemma4-e2b-Q6_K-p4-v82k.gguf")
-    let adapter = env["ACTING_ADAPTER_FILE"].map { URL(fileURLWithPath: $0) } ?? models.appendingPathComponent("acting-gemma-c3e2-f16.gguf")
+    let base = pathSetting("ACTING_BASE_FILE") ?? modelsDir.appendingPathComponent("gemma4-e2b-Q6_K-p4-v82k.gguf")
+    let adapter = pathSetting("ACTING_ADAPTER_FILE") ?? modelsDir.appendingPathComponent("acting-gemma-c3e2-f16.gguf")
     for file in [base, adapter] {
         let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil
         if (size ?? 0) < 1_000_000 {
-            print("ActingModel: skipped, no \(file.lastPathComponent) (tokki-models/output after git lfs pull there, or $ACTING_BASE_FILE, $ACTING_ADAPTER_FILE)")
+            print("ActingModel: skipped, no \(file.path) (tokki-models' output/ after git lfs pull there: MODEL_PATH, or ACTING_BASE_FILE, ACTING_ADAPTER_FILE, in .env.local or the environment)")
             throw XCTSkip("no \(file.lastPathComponent)")
         }
     }
@@ -99,19 +130,21 @@ private func modelFile() throws -> URL {
         }
         return file
     }
-    if let path = ProcessInfo.processInfo.environment["ACTING_MODEL_FILE"], !path.isEmpty {
-        if FileManager.default.fileExists(atPath: path) { return try notAPointer(URL(fileURLWithPath: path)) }
-        print("ActingModel: skipped, no model file at $ACTING_MODEL_FILE")
-        throw XCTSkip("no model file at $ACTING_MODEL_FILE")
+    if let file = pathSetting("ACTING_MODEL_FILE") {
+        if FileManager.default.fileExists(atPath: file.path) { return try notAPointer(file) }
+        print("ActingModel: skipped, no model file at ACTING_MODEL_FILE (\(file.path))")
+        throw XCTSkip("no model file at ACTING_MODEL_FILE")
     }
+    let inModels = modelsDir.appendingPathComponent("qwen-acting-v5-Q4_K_M.gguf")
+    if FileManager.default.fileExists(atPath: inModels.path) { return try notAPointer(inModels) }
     var dir = packageDir
     while dir.path != "/" {
         let file = dir.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: file.path) { return try notAPointer(file) }
         dir = dir.deletingLastPathComponent()
     }
-    print("ActingModel: skipped, no \(name) above the package and no $ACTING_MODEL_FILE")
-    throw XCTSkip("no model file (\(name) above the package, or $ACTING_MODEL_FILE)")
+    print("ActingModel: skipped, no \(inModels.path), no \(name) above the package and no ACTING_MODEL_FILE")
+    throw XCTSkip("no model file (MODEL_PATH's output/, \(name) above the package, or ACTING_MODEL_FILE)")
 }
 
 /// The face names of a request: the alternatives of its grammar's `face ::=` rule.
