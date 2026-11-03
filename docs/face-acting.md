@@ -963,7 +963,7 @@
 ### 연기 모델 (`pipeline/chat_classify.py`)
 
 메시지를 연기자와 같은 규칙으로 문장마다 나눠 연기 모델에 묻고, 문장마다 받은 표정·의도·세기로 연기한다(형식은 아래 "액팅 형식 v2", v4, "액팅 형식 v6").
-스튜디오의 모델은 v6 3차(Gemma 4 E2B 베이스 `models/gemma4-e2b-Q6_K-p4-v82k.gguf`에 연기 어댑터 `models/acting-gemma-c3e2-f16.gguf`를 얹는다: v4 줄에 모델이 고른 몸짓, 아픔·역겨움 표정. 베이스는 단어 목록을 81,861개로 줄인 2.09 GB. 번역 언어를 더하기 전의 66,429개짜리와, 그것에 어댑터를 합친 파일 `gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`와 판정이 같다)이고, 줄이기 전 파일(`gemma4-e2b-acting-c3-Q6_K-p4.gguf`), 2차(`gemma4-e2b-acting-c2-Q6_K-p4.gguf`)와 v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식)도 고를 수 있다.
+스튜디오의 모델은 v6 3차(Gemma 4 E2B 베이스 `gemma4-e2b-Q6_K-p4-v82k.gguf`에 연기 어댑터 `acting-gemma-c3e2-f16.gguf`를 얹는다. 두 파일은 tokki-models `output/`에 있다: v4 줄에 모델이 고른 몸짓, 아픔·역겨움 표정. 베이스는 단어 목록을 81,861개로 줄인 2.09 GB. 번역 언어를 더하기 전의 66,429개짜리와, 그것에 어댑터를 합친 파일 `gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`와 판정이 같다)이고, 줄이기 전 파일(`gemma4-e2b-acting-c3-Q6_K-p4.gguf`), 2차(`gemma4-e2b-acting-c2-Q6_K-p4.gguf`)와 v5(`qwen-acting-v5-Q4_K_M.gguf`, v4 형식, tokki-models `output/`)도 고를 수 있다.
 학습은 tokki-models 저장소의 `acting/`에서 한다(문서 `docs/acting-model.md`).
 모델은 "무엇을, 얼마나"만 정하고, 시간·시선·입·리듬은 연기자가 맡는다(클립을 틀지 않는다).
 
@@ -979,7 +979,7 @@
   | `ACTING_MODEL` (`--model=이름`) | 연기 모델 파일. 8092에 켠다. `--no-model`이면 이 값과 `ACTING_URL`을 모두 무시한다(단어 규칙) |
   | `ACTING_URL` | 따로 켠 연기 모델 서버의 주소 |
   | `ACTING_FORMAT` | 답 형식 v2·v3·v4·v6. 비우면 파일 이름에서(`acting-v2`가 든 파일은 v2, `acting-c<숫자>`가 든 파일은 v6, 아니면 v4), 주소만 주면 v4 |
-  | `WRITER_MODEL` (`--writer`) | 대사 모델 파일. 8091에 켠다. 값이 있으면 `--writer` 없이도 켠다. 비우고 `--writer`면 `$MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf`. `--no-writer`면 켜지 않는다 |
+  | `WRITER_MODEL` (`--writer`) | 대사 모델 파일. 8091에 켠다. 값이 있으면 `--writer` 없이도 켠다. 비우고 `--writer`면 비었다고 알리고 대사 모델 없이 뜬다. `--no-writer`면 켜지 않는다 |
   | `WRITER_URL` | 따로 켠 대사 모델 서버의 주소 |
   | `LLAMA_SERVER` | llama-server. 비우면 `PATH`, 그다음 `$MODEL_PATH/llama.cpp/build/bin/llama-server` |
   | `MODEL_PATH` | 온디바이스 모델 프로젝트(`tokki-models`, 예전 `ondevice-model-test`): llama-server, 대사 모델, 연기 모델 규약의 원본(`acting/contract/`). 연기 모델의 학습·평가도 그 저장소에서 한다. 기본값은 이 저장소 옆의 `../tokki-models` |
@@ -1046,11 +1046,11 @@
   ```
   앞의 연기는 바뀌지 않는다. 채팅은 아직 메시지를 통째로 보내므로 테스트로만 확인한다.
 - **학습한 모델:** `./studio.sh --open --model=gemma4-e2b-Q6_K-p4-v82k --adapter=acting-gemma-c3e2-f16`처럼 모델(과 어댑터) 파일 이름을 주면 그 모델을 8092에 켠다(어댑터는 `llama-server --lora`). 변수는 위 "모델 켜기".
-  - 3차의 어댑터와 v5(`models/qwen-acting-v5-Q4_K_M.gguf`, v4 형식: 표정·의도·세기·누름)는 Git LFS로 들어 있다. 3차의 베이스(`v82k`)는
-    저장소에 없고 tokki-models의 `shared/models/`에 있다(스튜디오는 그쪽에서도 찾는다. 앱 빌드·패키지·기록은 `models/`로 복사해 둔 것을 쓴다). 어댑터를
+  - 3차의 베이스(`v82k`)와 어댑터, v5(`qwen-acting-v5-Q4_K_M.gguf`, v4 형식: 표정·의도·세기·누름)는 이 저장소에 없고
+    tokki-models의 `output/`(앱과 스튜디오가 쓰는 모델, Git LFS)에 있다. 앱 빌드·패키지·기록도 그 파일을 쓴다. 어댑터를
     합친 파일, 줄이기 전 파일, 2차는 tokki-models 의 `shared/models/`에 있고, 없으면 그쪽에서
     `ADAPTER=acting/adapters/gemma-c3 shared/scripts/merged_gguf.sh`로 만든다.
-  - 모델과 어댑터 이름은 `models/`, `build/models/`, `$MODEL_PATH/shared/models/` 순서로 찾고(`.gguf`는 빼도 된다), 경로를 그대로 줘도 된다. 없으면 있는 모델을 보이고 멈춘다. 형식은 파일 이름으로 정한다(`acting-c<n>`이나 어댑터의 `acting-gemma-c<n>`이면 v6).
+  - 모델과 어댑터 이름은 `$MODEL_PATH/output/`, `build/models/`, `$MODEL_PATH/shared/models/` 순서로 찾고(`.gguf`는 빼도 된다), 경로를 그대로 줘도 된다. 없으면 있는 모델을 보이고 멈춘다. 형식은 파일 이름으로 정한다(`acting-c<n>`이나 어댑터의 `acting-gemma-c<n>`이면 v6).
   - **기본 모델:** `--model`이 없으면 `ACTING_MODEL`(과 `ACTING_ADAPTER`)이 가리키는 모델을 켠다(비어 있으면 켜지 않는다). `--model`만 주면 어댑터는 얹지 않는다. 모델 없이 실행하려면 `--no-model`.
   - 8092에 이미 떠 있는 서버가 있으면 그 서버를 그대로 쓰고 형식만 파일 이름으로 정한다. 모델을 바꿀 때는 그 서버를 먼저 끈다.
   - 액팅의 새 대사는 대사 모델이 있어야 한다(`--writer`).
