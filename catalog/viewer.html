@@ -813,7 +813,7 @@
       <div class="check-opts">
         <label><input type="checkbox" id="package-ios" checked> iOS <span class="note" style="margin:0">(Swift 패키지 AvatarEngine)</span></label>
         <label title="아이폰에서 연기 모델(AI)이 메시지의 표정·의도·세기를 고르고 유해 표현을 가립니다(스튜디오 채팅 탭과 같은 판정). 모델을 돌리는 Swift 패키지 ActingModel을 함께 만듭니다(처음 한 번은 몇 분 더). 끄면 단어 규칙으로 연기합니다"><input type="checkbox" id="package-model"> iOS에서 연기 모델 사용 <span class="note" style="margin:0">(끄면 단어 규칙으로 연기)</span></label>
-        <label title="연기 모델의 파일 두 개(베이스 gemma4-e2b-Q6_K-p4-v82k.gguf 2.09 GB와 연기 어댑터 acting-gemma-c3e2-f16.gguf 48 MB, models/에 있는 것. 베이스는 tokki-models의 shared/models/에서 복사해 두고, 어댑터는 Git LFS 파일)도 패키지에 넣습니다. 모델은 실행 패키지와 이 파일들이 모두 있어야 돕니다. 앱이 모델 파일을 따로 내려받게 할 때만 끕니다"><input type="checkbox" id="package-model-file" disabled> 모델 파일 포함 <span class="note" style="margin:0">(2.14 GB)</span></label>
+        <label title="연기 모델의 파일 두 개(베이스 gemma4-e2b-Q6_K-p4-v82k.gguf 2.09 GB와 연기 어댑터 acting-gemma-c3e2-f16.gguf 48 MB. 옆 저장소 tokki-models의 output/에 있는 것으로, 거기서 git lfs pull로 받는다)도 패키지에 넣습니다. 모델은 실행 패키지와 이 파일들이 모두 있어야 돕니다. 앱이 모델 파일을 따로 내려받게 할 때만 끕니다"><input type="checkbox" id="package-model-file" disabled> 모델 파일 포함 <span class="note" style="margin:0">(2.14 GB)</span></label>
         <label><input type="checkbox" id="package-android" checked> Android <span class="note" style="margin:0">(.so 3종과 Kotlin 바인딩)</span></label>
         <span class="spacer"></span>
         <button type="button" class="primary" id="btn-package">패키지 만들기</button>

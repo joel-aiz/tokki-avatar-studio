@@ -197,8 +197,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--format", choices=("v4", "v6"), default="v4")
     ap.add_argument("--out", help=f"default {OUT.relative_to(ROOT)} (v6: {OUT_V6.relative_to(ROOT)})")
-    ap.add_argument("--model", help=f"default {MODEL.relative_to(ROOT)} (v6: {BASE_V6.relative_to(ROOT)})")
-    ap.add_argument("--lora", help=f"the adapter put on the model (v6 default: {ADAPTER_V6.relative_to(ROOT)})")
+    ap.add_argument("--model", help=f"default {MODEL} (v6: {BASE_V6})")  # (tokki-models' output/: outside this repository)
+    ap.add_argument("--lora", help=f"the adapter put on the model (v6 default: {ADAPTER_V6})")
     ap.add_argument("--again", action="store_true",
                     help="ask the cases of the record at --out again, their requests as the studio makes them now (the "
                          "grammar changed: a face added), instead of picking the sixty anew")

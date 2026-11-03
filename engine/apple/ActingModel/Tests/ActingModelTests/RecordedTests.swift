@@ -88,18 +88,26 @@ private func frameworkCommit() -> String {
     return ((try? String(contentsOf: file, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
-/// The model file, or a skip that says where it was looked for.
+/// The model file, or a skip that says where it was looked for (a Git LFS pointer of a few bytes is no model).
 private func modelFile() throws -> URL {
     let name = "tokki-models/output/qwen-acting-v5-Q4_K_M.gguf"
+    func notAPointer(_ file: URL) throws -> URL {
+        let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil
+        if (size ?? 0) < 1_000_000 {
+            print("ActingModel: skipped, \(file.path) is a Git LFS pointer (git lfs pull in tokki-models)")
+            throw XCTSkip("\(file.lastPathComponent) is a Git LFS pointer")
+        }
+        return file
+    }
     if let path = ProcessInfo.processInfo.environment["ACTING_MODEL_FILE"], !path.isEmpty {
-        if FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path) }
+        if FileManager.default.fileExists(atPath: path) { return try notAPointer(URL(fileURLWithPath: path)) }
         print("ActingModel: skipped, no model file at $ACTING_MODEL_FILE")
         throw XCTSkip("no model file at $ACTING_MODEL_FILE")
     }
     var dir = packageDir
     while dir.path != "/" {
         let file = dir.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: file.path) { return file }
+        if FileManager.default.fileExists(atPath: file.path) { return try notAPointer(file) }
         dir = dir.deletingLastPathComponent()
     }
     print("ActingModel: skipped, no \(name) above the package and no $ACTING_MODEL_FILE")

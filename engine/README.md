@@ -333,7 +333,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 - 예제는 빌드할 때 두 파일이 모두 있으면 앱에 넣고(빌드 후 스크립트가 복사한다), 하나라도 없으면 모델 없이 빌드해 단어 규칙으로 돈다. 파일이 1 MB보다 작으면(LFS 포인터) 넣지 않고 tokki-models에서 `git lfs pull`을 하라는 메시지를 낸다. 파일마다 `ACTING_BASE_FILE`, `ACTING_ADAPTER_FILE`로 바꿀 수 있다(`ACTING_BASE_FILE=/nonexistent xcodebuild …`는 모델 없는 앱을 만든다). 복사할 때 수정 시각을 보존하고, 같은 크기·시각의 파일이 이미 앱에 있으면 `… already bundled`라고 하고 다시 복사하지 않아서 기기에 2 GB를 매번 다시 보내지 않는다. 예전 v5 모델 파일이 앱에 남아 있으면 지운다.
 - 아이폰용으로 빌드할 때 순서: tokki-models에서 `git lfs pull`, `engine/scripts/build-llama-apple.sh`, `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 고른 뒤 실행.
 - `tools/record_judge.py`로 v5 모델의 답을 다시 기록하면 같은 60개가 되지 않을 수 있다. 메시지 중 21개는 이전 폰 실험의 `build/spike-model-ios/cases.json`에서 오는데 그 파일은 저장소에 없고, 없으면 다른 60개가 뽑힌다. `--format v6`는 v5 기록의 60개를 그대로 묻는다. 서버는 `LLAMA_SERVER` 환경 변수나 `PATH`에서만 찾는다.
-- `cd engine/apple/ActingModel && swift test`는 모델 파일이 있어야 돈다. v5 모델은 `ACTING_MODEL_FILE`, Gemma 베이스와 어댑터는 `ACTING_BASE_FILE`·`ACTING_ADAPTER_FILE`(없으면 `models/`)로 경로를 줄 수 있다. 없으면 그 모델이 필요한 시험은 건너뛰고 그렇게 알린다.
+- `cd engine/apple/ActingModel && swift test`는 모델 파일이 있어야 돈다. v5 모델은 `ACTING_MODEL_FILE`, Gemma 베이스와 어댑터는 `ACTING_BASE_FILE`·`ACTING_ADAPTER_FILE`(없으면 저장소 옆 `../tokki-models/output/`)로 경로를 줄 수 있다. 없으면 그 모델이 필요한 시험은 건너뛰고 그렇게 알린다.
 
 ## 규칙이 앱에 들어가는 방법
 - **로직은 Rust 코드**로 엔진에 컴파일된다: 얼굴 규칙(`face.rs`), 곡선(`curves.rs`), 계획 읽기(`performance.rs`), 몸·클립(`body.rs`), 글 읽기(`text.rs`, `feeling.rs`, `mood.rs`), 입 모양(`mouth.rs`), 연기자(`actor/`), 대화(`chat.rs`).
