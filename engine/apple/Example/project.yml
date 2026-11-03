@@ -28,8 +28,8 @@ targets:
       base:
         ENABLE_USER_SCRIPT_SANDBOXING: NO  # the script below reads a file outside the project
     # The acting model is put into the app when its two files exist: the Gemma 4 base (2.09 GB) and the acting adapter
-    # (48 MB), in models/ (the base copied there from tokki-models' shared/models, not a symbolic link; the adapter by
-    # Git LFS: `git lfs pull` first). Without them the app judges by the word rules. A `sources` entry with
+    # (48 MB), in tokki-models/output/ beside this repository (the models the app and the studio use, Git LFS there:
+    # `git lfs pull` in tokki-models first). Without them the app judges by the word rules. A `sources` entry with
     # `optional: true` would not do: XcodeGen still lists the file and the build then fails when it is missing.
     # ACTING_BASE_FILE and ACTING_ADAPTER_FILE replace the paths, e.g. `ACTING_BASE_FILE=/nonexistent xcodebuild ...`
     # builds an app without the model.
@@ -37,7 +37,7 @@ targets:
       - name: Bundle the acting model when it exists
         basedOnDependencyAnalysis: false
         script: |
-          MODELS="${SRCROOT}/../../../models"
+          MODELS="${SRCROOT}/../../../../tokki-models/output"
           BASE="${ACTING_BASE_FILE:-${MODELS}/gemma4-e2b-Q6_K-p4-v82k.gguf}"
           ADAPTER="${ACTING_ADAPTER_FILE:-${MODELS}/acting-gemma-c3e2-f16.gguf}"
           APP="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
@@ -51,7 +51,7 @@ targets:
           # the files are tracked with Git LFS: before `git lfs pull` each is a pointer of about 130 bytes, not a model
           if [ "$(stat -f %z "${BASE}")" -lt 1048576 ] || [ "$(stat -f %z "${ADAPTER}")" -lt 1048576 ]; then
             rm -f "${APP}/gemma4-e2b-Q6_K-p4-v82k.gguf" "${APP}/acting-gemma-c3e2-f16.gguf"
-            echo "warning: the acting model is a Git LFS pointer: run 'git lfs pull'. Not bundled; the app judges by the word rules"
+            echo "warning: the acting model is a Git LFS pointer: run 'git lfs pull' in tokki-models. Not bundled; the app judges by the word rules"
             exit 0
           fi
           # each file under the app's own name; already there with the same size and time: nothing to copy (and Xcode

@@ -5,18 +5,18 @@
 #   ./studio.sh --port 9000     ...on another port
 #   ./studio.sh --open          ...and open the viewer in the browser
 #   ./studio.sh --model=NAME    ...with that acting model on 8092 (ACTING_URL), the 채팅's and the 액팅's: a file in
-#                               models/ (Git LFS: the old v5 qwen-acting-v5-Q4_K_M.gguf; the Gemma base
-#                               gemma4-e2b-Q6_K-p4-v82k.gguf when copied there), else in build/models/, else in
-#                               $MODEL_PATH/shared/models/ (tokki-models' own: the Gemma base, and e.g.
-#                               gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf, the adapter merged), or a path; ".gguf" may be left out. Without --model: ACTING_MODEL,
-#                               if set
+#                               $MODEL_PATH/output/ (tokki-models' models the app and the studio use, Git LFS there:
+#                               the Gemma base gemma4-e2b-Q6_K-p4-v82k.gguf, the adapters, the old v5
+#                               qwen-acting-v5-Q4_K_M.gguf), else in build/models/, else in $MODEL_PATH/shared/models/
+#                               (tokki-models' work, e.g. gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf, the adapter merged),
+#                               or a path; ".gguf" may be left out. Without --model: ACTING_MODEL, if set
 #   ./studio.sh --model=NAME --adapter=NAME
 #                               ...with a LoRA adapter put on it (llama-server --lora), looked for as the model is: the
 #                               third acting model is gemma4-e2b-Q6_K-p4-v82k with acting-gemma-c3e2-f16, as the app
 #                               runs it. Without --adapter: ACTING_ADAPTER, if set (with --model given, none)
 #   ./studio.sh --no-model      ...with no acting model, whatever ACTING_MODEL or ACTING_URL say (the word rules act)
-#   ./studio.sh --writer        ...with the model writing the 액팅's 새 대사 on 8091 (WRITER_URL): WRITER_MODEL, else
-#                               $MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf. Started by itself when
+#   ./studio.sh --writer        ...with the model writing the 액팅's 새 대사 on 8091 (WRITER_URL): WRITER_MODEL (a path;
+#                               without it the studio says so and runs without the writer). Started by itself when
 #                               WRITER_MODEL is set
 #   ./studio.sh --no-writer     ...without it, whatever WRITER_MODEL or WRITER_URL say
 #
@@ -119,21 +119,22 @@ start_model() {  # port, GGUF, env var for its URL, name[, adapter GGUF]: starte
   export "$var=http://127.0.0.1:$port"
 }
 
-find_gguf() {  # a model or adapter by its name or path -> its file (in models/, build/models/, $MODEL_PATH/shared/models/)
+find_gguf() {  # a model or adapter by its name or path -> its file ($MODEL_PATH/output/, build/models/, $MODEL_PATH/shared/models/)
   local name=$1 at
-  for at in "$name" "$name.gguf" "models/$name" "models/$name.gguf" "build/models/$name" "build/models/$name.gguf" \
+  for at in "$name" "$name.gguf" "$MODEL_PATH/output/$name" "$MODEL_PATH/output/$name.gguf" \
+            "build/models/$name" "build/models/$name.gguf" \
             "$MODEL_PATH/shared/models/$name" "$MODEL_PATH/shared/models/$name.gguf"; do
     if [[ -f "$at" ]]; then
       if [[ $(wc -c < "$at") -lt 1000000 ]]; then  # (an LFS pointer, not the model)
-        echo "[models] $at is a Git LFS pointer: run 'git lfs pull'" >&2
+        echo "[models] $at is a Git LFS pointer: run 'git lfs pull' in $MODEL_PATH" >&2
         exit 1
       fi
       echo "$at"
       return
     fi
   done
-  echo "[models] no model $name in models/, build/models/ or $MODEL_PATH/shared/models/; there:" >&2
-  ls models build/models "$MODEL_PATH/shared/models" 2>/dev/null | grep '\.gguf$' >&2 || true
+  echo "[models] no model $name in $MODEL_PATH/output/, build/models/ or $MODEL_PATH/shared/models/; there:" >&2
+  ls "$MODEL_PATH/output" build/models "$MODEL_PATH/shared/models" 2>/dev/null | grep '\.gguf$' >&2 || true
   exit 1
 }
 
@@ -144,10 +145,12 @@ if [[ -n "$MODEL" ]]; then
   if [[ -n "$ADAPTER" ]]; then ADAPTER_GGUF=$(find_gguf "$ADAPTER"); fi
 fi
 WRITER_GGUF=
-if [[ $WRITER == 1 ]]; then
-  WRITER_GGUF="${WRITER_MODEL:-$MODEL_PATH/lora/models/qwen35-2b-base-Q4_K_M.gguf}"
+if [[ $WRITER == 1 && -z "${WRITER_MODEL:-}" ]]; then
+  echo "[models] --writer needs WRITER_MODEL=<a GGUF path> (.env.local); the studio runs without the writer" >&2
+elif [[ $WRITER == 1 ]]; then
+  WRITER_GGUF="$WRITER_MODEL"
   if [[ ! -f "$WRITER_GGUF" ]]; then
-    echo "[models] no writer model at $WRITER_GGUF (set WRITER_MODEL or MODEL_PATH; --no-writer: without it)" >&2
+    echo "[models] no writer model at $WRITER_GGUF (set WRITER_MODEL; --no-writer: without it)" >&2
     exit 1
   fi
 fi
