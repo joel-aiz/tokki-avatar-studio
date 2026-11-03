@@ -9,7 +9,8 @@
 #                               the Gemma base gemma4-e2b-Q6_K-p4-v82k.gguf, the adapters, the old v5
 #                               qwen-acting-v5-Q4_K_M.gguf), else in build/models/, else in $MODEL_PATH/shared/models/
 #                               (tokki-models' work, e.g. gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf, the adapter merged),
-#                               or a path; ".gguf" may be left out. Without --model: ACTING_MODEL, if set
+#                               or a path (a value with a "/": that file only, from this repository if relative);
+#                               ".gguf" may be left out. Without --model: ACTING_MODEL, if set
 #   ./studio.sh --model=NAME --adapter=NAME
 #                               ...with a LoRA adapter put on it (llama-server --lora), looked for as the model is: the
 #                               third acting model is gemma4-e2b-Q6_K-p4-v82k with acting-gemma-c3e2-f16, as the app
@@ -23,7 +24,8 @@
 # A model is a file (ACTING_MODEL, WRITER_MODEL: started here, stopped with the studio) or the address of a server
 # of your own (ACTING_URL, WRITER_URL: asked, not started); one of the two, never both. The acting model's answer
 # format: ACTING_FORMAT, else from the file's name (v2 for ...acting-v2..., v6 for ...acting-c<n>..., else v4).
-# A server already answering on the port is used as it is. Their logs: build/llama-<port>.log.
+# A server already answering on the port is used as it is, unless it says it has another model (or adapter) loaded:
+# then the studio stops and says so. Their logs: build/llama-<port>.log.
 #
 # .env.local (not committed; template: .env.sample) sets this machine's own: ACTING_MODEL, MODEL_PATH,
 # LLAMA_SERVER, ... A variable already set in the environment wins over it.
@@ -63,7 +65,12 @@ done
 
 if [[ -f .env.local ]]; then  # this machine's own settings (KEY=value lines): the environment's own win
   while IFS='=' read -r key value || [[ -n "$key" ]]; do
-    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -n "$value" ]] || continue
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    value="${value%$'\r'}"  # (spaces around it, a CR, quotes around it: not part of the value)
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ $value =~ ^\"(.*)\"$ || $value =~ ^\'(.*)\'$ ]]; then value="${BASH_REMATCH[1]}"; fi
+    [[ -n "$value" ]] || continue
     value="${value/#\~/$HOME}"
     [[ -n "${!key:-}" ]] || export "$key=$value"
   done < .env.local
@@ -102,9 +109,34 @@ stop_models() {
   for pid in "${STARTED[@]+"${STARTED[@]}"}"; do kill "$pid" 2>/dev/null || true; done
 }
 
+other_model() {  # port, GGUF[, adapter GGUF]: what the llama-server there has loaded, if not these (else nothing)
+  "$PY" - "$@" <<'EOF' 2>/dev/null || true
+import json, os, sys, urllib.request
+port, gguf, lora = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""
+get = lambda path: json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=2))
+same = lambda a, b: os.path.realpath(a) == os.path.realpath(b)
+try:
+    model = get("/props").get("model_path") or ""
+except Exception:
+    sys.exit()  # (not saying: taken as it is)
+try:
+    loras = [a.get("path", "") for a in get("/lora-adapters") if a.get("scale", 1)]
+except Exception:
+    loras = []
+if (model and not same(model, gguf)) or sorted(map(os.path.realpath, loras)) != sorted(map(os.path.realpath, [lora] if lora else [])):
+    print(model + "".join(f" + {a}" for a in loras))
+EOF
+}
+
 start_model() {  # port, GGUF, env var for its URL, name[, adapter GGUF]: started (or already there) and loaded
-  local port=$1 gguf=$2 var=$3 name=$4 lora=${5:-}
+  local port=$1 gguf=$2 var=$3 name=$4 lora=${5:-} other
   if answers "$port"; then
+    other=$(other_model "$port" "$gguf" "$lora")
+    if [[ -n "$other" ]]; then  # (another model left there: not used in place of the one asked for)
+      echo "[models] port $port already serves another model: $other" >&2
+      echo "[models] asked for: $gguf${lora:+ + $lora}. Stop that server (lsof -ti :$port | xargs kill) and run again" >&2
+      exit 1
+    fi
     echo "[models] $name: already on $port"
   else
     mkdir -p build
@@ -120,10 +152,15 @@ start_model() {  # port, GGUF, env var for its URL, name[, adapter GGUF]: starte
 }
 
 find_gguf() {  # a model or adapter by its name or path -> its file ($MODEL_PATH/output/, build/models/, $MODEL_PATH/shared/models/)
-  local name=$1 at
-  for at in "$name" "$name.gguf" "$MODEL_PATH/output/$name" "$MODEL_PATH/output/$name.gguf" \
-            "build/models/$name" "build/models/$name.gguf" \
-            "$MODEL_PATH/shared/models/$name" "$MODEL_PATH/shared/models/$name.gguf"; do
+  local name=$1 at places
+  if [[ "$name" == */* ]]; then  # a path (absolute, or from this repository): that file only, not looked for elsewhere
+    places=("$name" "$name.gguf")
+  else
+    places=("$name" "$name.gguf" "$MODEL_PATH/output/$name" "$MODEL_PATH/output/$name.gguf"
+            "build/models/$name" "build/models/$name.gguf"
+            "$MODEL_PATH/shared/models/$name" "$MODEL_PATH/shared/models/$name.gguf")
+  fi
+  for at in "${places[@]}"; do
     if [[ -f "$at" ]]; then
       if [[ $(wc -c < "$at") -lt 1000000 ]]; then  # (an LFS pointer, not the model)
         echo "[models] $at is a Git LFS pointer: run 'git lfs pull' in $MODEL_PATH" >&2
@@ -133,6 +170,10 @@ find_gguf() {  # a model or adapter by its name or path -> its file ($MODEL_PATH
       return
     fi
   done
+  if [[ "$name" == */* ]]; then
+    echo "[models] no file at $name (ACTING_MODEL / ACTING_ADAPTER in .env.local, or --model / --adapter)" >&2
+    exit 1
+  fi
   echo "[models] no model $name in $MODEL_PATH/output/, build/models/ or $MODEL_PATH/shared/models/; there:" >&2
   ls "$MODEL_PATH/output" build/models "$MODEL_PATH/shared/models" 2>/dev/null | grep '\.gguf$' >&2 || true
   exit 1
