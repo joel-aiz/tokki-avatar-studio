@@ -4,9 +4,9 @@ usage: .venv/bin/python tools/engine_package.py [--platforms ios android] [--mod
   -> build/engine_package/ (AVATAR_ENGINE_PACKAGE)
        ios/AvatarEngine/   the Swift package (Package.swift, AvatarFFI.xcframework, Sources): added to an app in Xcode
        ios/ActingModel/    with --model: the Swift package that runs the acting model (llama.xcframework)
-       ios/models/         with --model: the model's own files, the Gemma 4 base (gemma4-e2b-Q6_K-p4-v66k.gguf, 1.99 GB)
-                           and the acting adapter put on it (acting-gemma-c3e2-f16.gguf, 48 MB), from models/ (Git LFS,
-                           so `git lfs pull` first). --no-model-file leaves them out, for an app that brings its own.
+       ios/models/         with --model: the model's own files, the Gemma 4 base (gemma4-e2b-Q6_K-p4-v82k.gguf, 2.09 GB)
+                           and the acting adapter put on it (acting-gemma-c3e2-f16.gguf, 48 MB), from models/ (the
+                           base copied there from tokki-models' shared/models/, the adapter by `git lfs pull`). --no-model-file leaves them out, for an app that brings its own.
                            The model judges a message only with both: the package that runs it and its files
        ios/bundle/         the whole catalog's data the engine reads (pipeline/engine_bundle.py --all)
        android/jniLibs/    libavatar_ffi.so of arm64-v8a, armeabi-v7a and x86_64
@@ -39,8 +39,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "engine"
 BUNDLE = ROOT / "build" / "engine_bundle"
 OUT = Path(os.environ.get("AVATAR_ENGINE_PACKAGE") or ROOT / "build" / "engine_package")
-# the acting model the iOS example bundles: the base and the acting adapter (Git LFS)
-MODELS = (ROOT / "models" / "gemma4-e2b-Q6_K-p4-v66k.gguf", ROOT / "models" / "acting-gemma-c3e2-f16.gguf")
+# the acting model the iOS example bundles: the base (copied from tokki-models) and the acting adapter (Git LFS)
+MODELS = (ROOT / "models" / "gemma4-e2b-Q6_K-p4-v82k.gguf", ROOT / "models" / "acting-gemma-c3e2-f16.gguf")
 GUIDE = ROOT / "docs" / "engine-app-guide.md"  # how an app uses the engine and what changed: goes with the package
 
 PLATFORMS = {"ios": "iOS", "android": "Android"}  # in the order they are built and shown
@@ -106,7 +106,8 @@ def check_model():
             with open(model, "rb") as f:
                 gguf = f.read(4) == b"GGUF"
         except OSError:
-            raise RuntimeError(f"연기 모델 파일이 없다: {model}. 먼저 git lfs pull 을 돌린다.") from None
+            raise RuntimeError(f"연기 모델 파일이 없다: {model}. 베이스는 tokki-models 의 shared/models/ 에서 models/ 로 "
+                               "복사하고(cp -c), 어댑터는 git lfs pull 을 돌린다.") from None
         if not gguf:
             raise RuntimeError(f"연기 모델 파일이 GGUF 가 아니다(Git LFS 포인터?): {model}. 먼저 git lfs pull 을 돌린다.")
 

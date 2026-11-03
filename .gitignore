@@ -20,3 +20,6 @@ __pycache__/
 .claude/
 engine/fixtures/out/
 engine/target/
+
+# model files brought from tokki-models' shared/models (not kept here: this repository adds no more Git LFS files)
+models/gemma4-e2b-Q6_K-p4-v82k.gguf

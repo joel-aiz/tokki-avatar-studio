@@ -37,16 +37,19 @@ MODEL_PATH=~/Workspace/tokki-models
 ### 3. 연기 모델 받기
 
 스튜디오의 연기 모델은 v6 3차다(문장마다 몸짓도 고르고, 아픔·역겨움 표정을 낸다). Gemma 4 E2B 베이스
-`models/gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)에 연기 어댑터 `models/acting-gemma-c3e2-f16.gguf`(48 MB)를 얹어 띄운다. 아이폰도
-같은 두 파일을 쓴다(번역은 같은 베이스에서 어댑터를 끄고 돈다). 둘 다 Git LFS로 들어 있다: `git lfs install && git lfs pull`.
-베이스는 단어 26만 개 중 한·영·일 대화에 쓰는 66,429개만 남긴 것이고, 연기 판정은 줄이기 전과 거의 같다(tokki-models
-`docs/shared-base-model.md` 12절).
+`models/gemma4-e2b-Q6_K-p4-v82k.gguf`(2.09 GB)에 연기 어댑터 `models/acting-gemma-c3e2-f16.gguf`(48 MB)를 얹어 띄운다. 아이폰도
+같은 두 파일을 쓴다(번역은 같은 베이스에서 어댑터를 끄고 돈다). 어댑터는 Git LFS로 들어 있다: `git lfs install && git lfs pull`.
+베이스는 저장소에 없다(이 저장소는 Git LFS 파일을 더 늘리지 않는다). tokki-models에서 복사한다:
+`cp -c ../tokki-models/shared/models/gemma4-e2b-Q6_K-p4-v82k.gguf models/`(APFS의 clone 복사라 디스크를 더 쓰지 않는다. 심볼릭
+링크는 iOS 예제 앱의 빌드가 따라가지 않는다). 스튜디오는 `models/`에 없으면 `$MODEL_PATH/shared/models/`에서도 찾는다.
+베이스는 단어 26만 개 중 한·영·일 대화와 베트남어·중국어(간체)·스페인어 번역에 쓰는 81,861개만 남긴 것이다. 번역 언어를 더하기 전의
+66,429개짜리(`v66k`)에 15,432개를 더한 것이라 연기 판정은 그때와 줄마다 같다(`docs/acting-judgment.md`).
 
 ```sh
-./studio.sh --open --model=gemma4-e2b-Q6_K-p4-v66k --adapter=acting-gemma-c3e2-f16
+./studio.sh --open --model=gemma4-e2b-Q6_K-p4-v82k --adapter=acting-gemma-c3e2-f16
 ```
 
-매번 켜려면 `.env.local`에 `ACTING_MODEL=gemma4-e2b-Q6_K-p4-v66k`와 `ACTING_ADAPTER=acting-gemma-c3e2-f16`을 적는다.
+매번 켜려면 `.env.local`에 `ACTING_MODEL=gemma4-e2b-Q6_K-p4-v82k`와 `ACTING_ADAPTER=acting-gemma-c3e2-f16`을 적는다.
 어댑터를 합친 파일(`gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`, 판정이 같다), 줄이기 전 파일, 2차는 tokki-models 의 `shared/models/`에
 있고(`MODEL_PATH`) `--model=` 하나로 켠다. 예전 모델 v5(`models/qwen-acting-v5-Q4_K_M.gguf`, 1.3 GB, Git LFS)는
 `--model=qwen-acting-v5-Q4_K_M`으로 켠다.

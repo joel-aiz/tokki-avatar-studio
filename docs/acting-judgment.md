@@ -15,7 +15,7 @@
 봐도 분명한" 줄을 모델로 골라서, 단독 판정을 쓰는 정책에 유리하다(정책은 실제 대화로 따로 확인한다).
 
 ```sh
-llama-server -m models/gemma4-e2b-Q6_K-p4-v66k.gguf --lora models/acting-gemma-c3e2-f16.gguf --reasoning off -c 4096 -np 1 -ngl 99 --port 8093 &
+llama-server -m models/gemma4-e2b-Q6_K-p4-v82k.gguf --lora models/acting-gemma-c3e2-f16.gguf --reasoning off -c 4096 -np 1 -ngl 99 --port 8093 &
 .venv/bin/python tools/judge_eval.py run --url http://127.0.0.1:8093 --out build/judge_eval/NAME.json
 .venv/bin/python tools/judge_eval.py compare build/judge_eval/A.json build/judge_eval/B.json
 ```
@@ -73,6 +73,25 @@ llama-server -m models/gemma4-e2b-Q6_K-p4-v66k.gguf --lora models/acting-gemma-c
 - 단어 목록을 66,429개로 줄인 파일(`gemma4-e2b-acting-c3-Q6_K-p4-v66k`, 3.2 GB → 1.98 GB)도 위 표와 같다. 다른 것은 실제
   대화 같은 표정 73.7% → 73.8%, 몸짓 400 → 401, 판정 시간 평균 0.226초 → 0.208초(`build/judge_eval/c3-v66k-q6.json`).
   아픔·역겨움 14개도 모두 맞힌다.
+
+## 번역 언어를 더한 베이스 v82k (2026-11-03)
+
+앱의 번역에 베트남어·중국어(간체)·스페인어를 더하면서 베이스의 단어 목록을 66,429개(`v66k`)에서 81,861개(`v82k`)로 늘렸다.
+v66k의 단어는 모두 남기고 세 언어용 15,432개만 더했다. 두 베이스에 같은 연기 어댑터(`acting-gemma-c3e2-f16`)를 얹어 지금 코드로
+같은 날 같은 기계에서 차례로 쟀다(`build/judge_eval/c3-adapter-v66k.json`, `c3-adapter-v82k.json`).
+
+| | v66k | v82k |
+|---|---|---|
+| 감탄사 맞는 표정 / 사전 밖 늘인 표기 / 아픔·역겨움 | 99.0% / 100% / 13/13 | 같음 |
+| 앞 대화 뒤 뒤집힘 (앞 대화 없이 / 잡담 / 반대 분위기 / 엉뚱한 화제 / 같은 말 먼저) | 3.4% / 2.3% / 8.2% / 6.8% / 1.1% | 같음 |
+| 실제 대화 같은 표정 / 가까운 표정 | 73.5% / 77.4% | 같음 |
+| 몸짓 / 큰 몸짓 / 어색한 조합 | 605 / 41 / 0 | 같음 |
+| 메시지당 판정 시간 (평균, p90) | 0.263초, 0.386초 | 0.238초, 0.330초 |
+
+- 세 평가셋의 판정과 연기가 줄마다 같다. 다른 것은 영어 한 문장("really?? ok cool. cool cool cool")의 첫 줄 확신 0.916 → 0.915 하나다.
+  늘어난 라틴 문자 단어가 영어를 쪼개는 방식에 닿을 수 있는 자리인데, 판정은 바뀌지 않았다.
+- 출력 단어가 23% 늘었는데 판정 시간은 늘지 않았다. v82k가 더 짧게 나온 이유는 확인하지 않았다(한 번씩만 쟀고, v66k를 먼저 쟀다).
+- 위 v66k 표(0.208초, 몸짓 401)와 숫자가 다른 것은 그 뒤 코드가 바뀌어서다(혼자 다시 묻기를 뺐다 등). 같은 날 잰 두 줄끼리만 비교한다.
 
 ## 확신이 낮은 문장의 예비 후보 (연기 모델 gemma-c3 v66k, 2026-10-21)
 

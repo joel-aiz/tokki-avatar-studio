@@ -22,7 +22,7 @@
 |---|---|---|
 | `ios/AvatarEngine/` | Swift 패키지(엔진). iOS 15 이상 | Xcode에서 로컬 패키지로 추가 |
 | `ios/ActingModel/` | Swift 패키지(연기 모델 실행기, llama.cpp). iOS 16.4 이상. 패키지를 만들 때 「iOS에서 연기 모델 사용」을 켰을 때만 있다 | 메시지를 모델로 판정할 때만 추가 |
-| `ios/models/gemma4-e2b-Q6_K-p4-v66k.gguf`, `ios/models/acting-gemma-c3e2-f16.gguf` | 연기 모델 파일 두 개: Gemma 4 베이스(1.99 GB)와 그 위에 얹는 연기 어댑터(48 MB). 「모델 파일 포함」을 켰을 때만 있다 | 앱에 넣거나 앱이 따로 내려받는다. 둘 다 있어야 돈다 |
+| `ios/models/gemma4-e2b-Q6_K-p4-v82k.gguf`, `ios/models/acting-gemma-c3e2-f16.gguf` | 연기 모델 파일 두 개: Gemma 4 베이스(2.09 GB)와 그 위에 얹는 연기 어댑터(48 MB). 「모델 파일 포함」을 켰을 때만 있다 | 앱에 넣거나 앱이 따로 내려받는다. 둘 다 있어야 돈다 |
 | `ios/bundle/`, `android/bundle/` | 엔진이 읽는 데이터(아이템 그림·뼈·연기 규칙). 두 폴더의 내용은 같다 | 앱 자원으로 넣는다 |
 | `android/jniLibs/` | `libavatar_ffi.so` (arm64-v8a, armeabi-v7a, x86_64) | `app/src/main/jniLibs/` |
 | `android/java/uniffi/avatar_ffi/avatar_ffi.kt` | Kotlin 바인딩 | 소스 폴더에 복사 |
@@ -440,7 +440,7 @@ meEngine.setLook(x: 0, y: 0, head: 0)
 import ActingModel
 
 // 한 번 읽어 계속 쓴다. 시뮬레이터는 gpu: false
-// baseURL: gemma4-e2b-Q6_K-p4-v66k.gguf, adapterURL: acting-gemma-c3e2-f16.gguf
+// baseURL: gemma4-e2b-Q6_K-p4-v82k.gguf, adapterURL: acting-gemma-c3e2-f16.gguf
 let model = try await Task.detached { try ActingModel(path: baseURL, adapters: [adapterURL], gpu: true) }.value
 
 // 메시지 하나. earlier: 앞 메시지들(가려진 것도 넣는다), arrived: 도착했을 때의 앱 시계
