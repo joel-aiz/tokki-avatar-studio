@@ -12,7 +12,7 @@ Rust + tiny-skia로 아이템별 묶음을 조립해 계산하고 그린다. 글
 - **아이템의 보조 모션.** 날개 파닥임, 촛불 일렁임, 회전, 반짝임, 물총 방울, 꼬리 살랑임처럼 스튜디오에서 아이템이 혼자 움직이던 것(`pipeline/accessories.py`)을 엔진도 한다(`core/src/accessory.rs`). 묶음 `shared.json`의 `accessories`에 종류별 뼈(`acc_<종류>`)의 값이 30fps 프레임마다 들어 있다: 반복하는 것은 한 주기(30프레임, 양 끝 포함), 한 번만 하는 것(`accessories.ONCE_KINDS`: 동물 탈 귀, 라멘 김, 스카우터 숫자, 로켓 불꽃, TV 띠)은 60프레임, 꼬리 살랑임은 주기와 꼬리가 있는 아이템. 반복하는 것은 계획을 재생하는 동안 앱 시계(`seek`)로, 재생하지 않을 때는 `tick`이 더한 시간으로 돈다. 계획을 갈아타도 위상이 이어진다. 한 번만 하는 것은 그 아바타가 대사를 시작할 때마다 한 번 하고(앞의 것이 끝나기 전에 시작한 대사에서는 다시 하지 않는다), 듣거나 기다릴 때는 쉬는 자세다. 투명도로 움직이는 종류는 그 뼈에 붙은 레이어의 투명도를 바꾸고(`Controls.bone_opacity`), 꼬리 살랑임은 그 아이템의 꼬리 뼈에만 더한다(`Controls.item_bones`: 상자 `item016`과 고양이 `spitem003`도 `tail0` 뼈가 있다). 계획의 클립이 그 뼈를 움직이는 동안은 클립을 따른다. `accessories`가 없는 이전 묶음도 읽고, 그때는 아이템이 움직이지 않는다. 시험 `core/tests/accessories.rs`, 파이썬 `tests/test_engine_bundle.py`의 `test_the_secondary_motions_are_a_period_that_repeats_and_the_ones_done_once`(새 종류를 반복·한 번 어느 쪽에도 넣지 않으면 실패한다).
 - **판정을 빠르게.** 다음 메시지 요청의 앞부분(지시문과 앞 대화)은 메시지가 오기 전에 정해진다. 엔진의 `judgeTalkStart`가 그것을 주고, `ActingModel.prepare`가 기다리는 동안 미리 읽어 두면 판정 때는 새 문장만 읽는다(앞부분이 실제 요청의 앞과 같은지는 `judge` 시험이 파이썬의 요청 500여 개로 본다). `generate`는 표정·의도·몸짓처럼 문법에 적힌 단어를 쓰는 중이면 나머지 글자와 쉼표를 추측해 한 번에 계산하고, 모델이 그 자리에서 고를 토큰과 같은 데까지만 받아들인다(`drafting`, 기본 켜짐: 고르는 토큰은 같다. 메모리를 토큰 단위로 되돌릴 수 없는 모델(recurrent·hybrid, 예전 Qwen v5)은 틀린 추측을 지울 수 없어 저절로 한 토큰씩 한다). 맥 GPU에서 메시지당 0.266초 → 0.212초(−20%). 어댑터 세기가 그대로면 다시 설정하지 않는다. `ActingModel` 시험 `testTheFasterAnswersAreTheServers`가 녹화된 60개 답과 견주고, `ACTING_BENCH=1`의 `testHowLongEachWayTakes`가 방식별 시간을 잰다.
 - **메시지 연기 다시 보기.** `Performance.cut(bundle, from, to)`이 계획에서 앱 시계의 구간만 잘라 낸 조각을 준다. 그 구간에서 원래 계획과 같은 값을 내고(같은 시각에 놓으면 비트까지), 대사의 글은 빼고 시각만 남긴다. `startingAt(seconds)`로 그 시각부터 재생하고, 모바일에도 `toJson()`을 열어 앱이 조각을 디스크에 둔다. 저장과 용량 관리는 앱이 맡는다(iOS 예제의 `ReplayStore`). 「메시지 다시 보기」 절.
-- **아이폰이 스튜디오와 같은 연기 3차 모델로 판정한다.** 모델은 Gemma 4 E2B 베이스(단어 목록을 66,429개로 줄인 1.99 GB)에 연기 3차 어댑터(48 MB)를 얹은 것이다. 번역은 같은 베이스에서 어댑터를 끄고 돌리므로 합친 파일 대신 둘로 나눠 넣는다. 답 형식은 v6(v4 줄 뒤에 모델이 고른 몸짓)이다. `judgeRequest`·`judgeRead`가 형식(`JudgeFormat`)을 받고, 앞 대화 때문에 확신하지 못한 문장을 혼자 다시 묻는 `judgeAloneRequest`가 생겼다(`judgeRead`의 `alone`). `ActingModel`이 LoRA 어댑터를 얹고 요청마다 세기를 정한다. 「아이폰에서 연기 모델로 판정하기」 절.
+- **아이폰이 스튜디오와 같은 연기 3차 모델로 판정한다.** 모델은 Gemma 4 E2B 베이스(단어 목록을 81,861개로 줄인 2.09 GB. 처음에는 66,429개였고 번역 언어(베트남어·중국어·스페인어)를 더하며 늘렸다. 판정은 같다)에 연기 3차 어댑터(48 MB)를 얹은 것이다. 번역은 같은 베이스에서 어댑터를 끄고 돌리므로 합친 파일 대신 둘로 나눠 넣는다. 답 형식은 v6(v4 줄 뒤에 모델이 고른 몸짓)이다. `judgeRequest`·`judgeRead`가 형식(`JudgeFormat`)을 받고, 앞 대화 때문에 확신하지 못한 문장을 혼자 다시 묻는 `judgeAloneRequest`가 생겼다(`judgeRead`의 `alone`). `ActingModel`이 LoRA 어댑터를 얹고 요청마다 세기를 정한다. 「아이폰에서 연기 모델로 판정하기」 절.
 - **GPU로 그리기(iOS).** iOS는 기기에 Metal이 있으면 아바타를 GPU로 앱의 `CAMetalLayer`에 바로 그린다(`GpuContext`, `GpuSurface`). GPU가 없거나 열리지 않거나 그리다 실패하면 앱은 지금까지처럼 CPU(`renderInto`)로 그린다. 자세·휨·색은 CPU와 같은 계산(`draw::frame`)이고, GPU는 그 모양을 삼각형으로 쪼개 그리기만 한다. 그래서 차이는 가장자리의 부드럽게 처리하는 방식뿐이다. Android(Vulkan 1.1 이상)는 다음 단계다. 「GPU 그리기」 절.
 - **기다리는 동안의 연기와 연기 지시.** 스튜디오의 대본 줄 `{"wait"}`(대기)와 `{"direct"}`(연기 지시)를 옮겼다. 같은 대본이면 파이썬과 같은 계획이다(기준 대화 27개: 대기, 프리셋 23개 각각, 표정·부품·시선·고개 조합). 실시간 대화(`Chat`)에서는 메시지 사이의 빈 시간과 계획의 끝까지가 대기다. 두 아바타가 각자 대기 프리셋(둘러보기, 상대 힐끗, 갸웃 등 16개)을 가끔 하고 기다리는 동안 더 자주 깜빡인다. 메시지가 오면 하던 대기 동작을 끊고 시선을 0.25초에 걸쳐 앞으로 돌린다. 앱은 `direct`·`directPreset`으로 메시지 없이 지시하고(상대가 입력 중, 알림 등 이벤트 프리셋 7개), `"hold": "until released"` 지시는 다음 메시지나 `release`까지 유지된다.
 - **차례를 기다리던 메시지 합치기.** 한꺼번에 표시하는 대화에서, 같은 쪽의 앞 메시지가 아직 시작하지 않았을 때 온 메시지는 그 메시지와 한 번에 연기한다(줄여서, 표정 변화 예산도 합친 것 전체에). 메시지마다 번호와 글은 그대로이고 묶음의 시간을 같이 갖는다.
@@ -216,7 +216,7 @@ if (chat.interrupt(now)) {                                 // 연기 중단
 ## 아이폰에서 연기 모델로 판정하기
 스튜디오 채팅 탭은 메시지마다 연기 모델(연기 3차, Gemma 4 E2B)에게 문장별 표정·말의 의도·세기·몸짓, 숨긴 감정, 유해 표현 여부를 묻고 그 답으로 연기한다. 같은 일을 아이폰이 한다. 같은 글을 스튜디오(모델을 켠 상태)에 넣었을 때와 같은 연기가 나오게 하는 것이 목표다.
 
-- **모델**: 베이스 `gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)에 연기 어댑터 `acting-gemma-c3e2-f16.gguf`(48 MB)를 얹는다. 스튜디오도 같은 두 파일을 띄운다(어댑터를 합친 파일 `gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`와도 판정이 같다). 앱에서 번역도 돌리기로 했는데, 번역은 어댑터를 끈 베이스로 하므로 베이스를 한 번만 갖도록 둘로 나눴다(합친 파일과 베이스를 따로 가지면 약 4 GB).
+- **모델**: 베이스 `gemma4-e2b-Q6_K-p4-v82k.gguf`(2.09 GB)에 연기 어댑터 `acting-gemma-c3e2-f16.gguf`(48 MB)를 얹는다. 스튜디오도 같은 두 파일을 띄운다. 베이스는 처음 단어 66,429개(`v66k`)에 번역 언어용 15,432개를 더한 것이고, 판정 평가에서 v66k와 판정·연기가 줄마다 같다(`docs/acting-judgment.md`). v66k에 어댑터를 합친 파일 `gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf`와도 판정이 같다. 앱에서 번역도 돌리기로 했는데, 번역은 어댑터를 끈 베이스로 하므로 베이스를 한 번만 갖도록 둘로 나눴다(합친 파일과 베이스를 따로 가지면 약 4 GB).
 - **형식**: v6(`pipeline/chat_classify.py`의 `PROMPT_V6`, `ask_v6`). 한 줄이 `<표정>[,<의도>],<세기>[,<몸짓>][,hold]`이다. 모델이 고른 몸짓 가운데 사람이 어색하다고 평가한 것(`CUE_ALLOW` 밖: 윙크, 깡충. `CUE_SKIP_FACES`: 애정·단호한 얼굴의 가슴에 손, 화난 얼굴의 주먹)은 `none`으로 읽는다. 예전 모델 v5의 형식 v4도 그대로 읽는다(`JudgeFormat.v4`). 듣는 쪽 반응은 두 형식 모두에 없다.
 - **앞 대화 정책**: 메시지는 앞 대화와 함께 한 번만 묻는다(2026-10-21부터, 스튜디오도 같다). 예전에는 앞 대화를 보고 확신하지 못한 문장(0.5 미만, `TALK_UNSURE`)이 있으면 메시지를 혼자 한 번 더 묻고(`judgeAloneRequest`), 혼자 읽은 판정이 0.9 이상 확신하고(`ALONE_SURE`) 표정이 멀면 그것을 썼다. 앞 대화가 메시지를 끌고 가는 일("한 번만 더 그러면 진짜 화낼 거야."가 다정한 대화 뒤에 애정으로 읽힘)을 막으려던 것인데, 실제 대화 평가에서 표정을 바꾼 18문장 가운데 맞던 것이 10에서 7이 되고 메시지 5개 중 1개를 두 번 판정해서 기본 흐름에서 뺐다(`docs/acting-judgment.md`). 함수는 그대로 있고 시험도 그대로다.
 
@@ -231,7 +231,7 @@ import AvatarEngine
 import ActingModel
 
 // 앱이 한 번 한다: 모델은 한 번 읽어 계속 쓴다. 읽는 동안 메인 스레드를 막지 않는다.
-// baseURL: gemma4-e2b-Q6_K-p4-v66k.gguf, adapterURL: acting-gemma-c3e2-f16.gguf
+// baseURL: gemma4-e2b-Q6_K-p4-v82k.gguf, adapterURL: acting-gemma-c3e2-f16.gguf
 let model = try await Task.detached { try ActingModel(path: baseURL, adapters: [adapterURL], gpu: true) }.value   // 시뮬레이터는 gpu: false
 
 struct NotActed: Error {}                               // 앱이 정한다: 이 메시지는 연기하지 않는다
@@ -329,7 +329,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 
 만들기와 모델 파일:
 - `engine/scripts/build-llama-apple.sh`: 고정한 커밋 하나를 GitHub에서 내려받아(처음 한 번, 네트워크 필요) `engine/build/llama.cpp`에 두고 llama.cpp의 `build-xcframework.sh`로 iOS 기기·iOS 시뮬레이터·macOS용 `engine/apple/ActingModel/llama.xcframework`를 만든다(git, cmake, Xcode 필요, 세 조각에 약 2분 40초). 이미 있으면 아무것도 하지 않는다. 프레임워크는 커밋하지 않는다. 시뮬레이터 조각은 arm64만으로 만든다(llama.cpp 스크립트의 시뮬레이터 두 줄을 고쳐서 빌드한다. 이유는 「모델로 판정하는 시간과 크기」). 그래서 인텔 맥의 시뮬레이터에서는 이 프레임워크를 링크할 수 없다. 예전 스크립트가 만든 프레임워크(시뮬레이터 조각이 arm64 + x86_64)가 있으면 다시 만든다.
-- 모델 파일 두 개 `models/gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB)와 `models/acting-gemma-c3e2-f16.gguf`(48 MB)는 저장소에 Git LFS로 들어 있다(`.gitattributes`. 만드는 법은 tokki-models `shared/README.md`). `git lfs pull`을 하지 않으면 130바이트 남짓한 포인터 파일일 뿐이다. 베이스는 GitHub LFS의 파일당 한도(2 GB)까지 약 5 MB 남는다. 패키지는 파일 주소를 받을 뿐 내려받지 않는다.
+- 모델 파일은 두 개다. 베이스 `models/gemma4-e2b-Q6_K-p4-v82k.gguf`(2,092,592,608바이트)는 저장소에 없다(`.gitignore`). 이 저장소는 Git LFS 파일을 더 늘리지 않고, 모델은 tokki-models에서 가져온다. `cp -c ../tokki-models/shared/models/gemma4-e2b-Q6_K-p4-v82k.gguf models/`로 복사한다(APFS의 clone 복사라 디스크를 더 쓰지 않는다. 심볼릭 링크는 예제의 빌드 후 스크립트가 따라가지 않아 쓸 수 없다). 어댑터 `models/acting-gemma-c3e2-f16.gguf`(48 MB)는 예전처럼 Git LFS로 들어 있어서 `git lfs pull`을 하지 않으면 130바이트 남짓한 포인터 파일일 뿐이다. 만드는 법은 tokki-models `shared/README.md`. 패키지는 파일 주소를 받을 뿐 내려받지 않는다.
 - 예제는 빌드할 때 두 파일이 모두 있으면 앱에 넣고(빌드 후 스크립트가 복사한다), 하나라도 없으면 모델 없이 빌드해 단어 규칙으로 돈다. 파일이 1 MB보다 작으면(LFS 포인터) 넣지 않고 `git lfs pull`을 하라는 메시지를 낸다. 파일마다 `ACTING_BASE_FILE`, `ACTING_ADAPTER_FILE`로 바꿀 수 있다(`ACTING_BASE_FILE=/nonexistent xcodebuild …`는 모델 없는 앱을 만든다). 복사할 때 수정 시각을 보존하고, 같은 크기·시각의 파일이 이미 앱에 있으면 `… already bundled`라고 하고 다시 복사하지 않아서 기기에 2 GB를 매번 다시 보내지 않는다. 예전 v5 모델 파일이 앱에 남아 있으면 지운다.
 - 아이폰용으로 빌드할 때 순서: `git lfs pull`, `engine/scripts/build-llama-apple.sh`, `engine/scripts/build-ios.sh`, `cd engine/apple/Example && xcodegen generate`, Xcode에서 타깃의 서명 팀을 고른 뒤 실행.
 - `tools/record_judge.py`로 v5 모델의 답을 다시 기록하면 같은 60개가 되지 않을 수 있다. 메시지 중 21개는 이전 폰 실험의 `build/spike-model-ios/cases.json`에서 오는데 그 파일은 저장소에 없고, 없으면 다른 60개가 뽑힌다. `--format v6`는 v5 기록의 60개를 그대로 묻는다. 서버는 `LLAMA_SERVER` 환경 변수나 `PATH`에서만 찾는다.
@@ -481,7 +481,7 @@ func act(text: String, mine: Bool, earlier: [(mine: Bool, text: String)], arrive
 
 ### 사용자가 아이폰에서 해 볼 것
 폰에서 잰 것은 하나도 없다. 다음은 소유자가 아이폰에서 해 볼 일이다.
-1. 빌드 전에 `git lfs pull`을 한다(모델이 Git LFS 파일이라, 하지 않으면 스크립트가 포인터 파일이라며 앱에 넣지 않는다). `engine/scripts/build-llama-apple.sh`, `engine/scripts/build-ios.sh`, `xcodegen generate`를 돌린 뒤 Xcode에서 타깃의 서명 팀을 고른다. 앱이 아이폰에서 뜨고 모델을 찾는지 본다: 콘솔에 `model loaded in N s (gpu)`, 상태줄에 `모델 · 판정 …`. 앱 안의 모델 복사는 코드 서명이 걸리므로 시뮬레이터용으로만 돌려 보았고 기기 빌드에서는 확인하지 못했다. 모델이 없다고 나오면 빌드 로그에서 `acting model bundled`를 찾는다. 두 번째 빌드가 빠른지도 본다(`acting model already bundled`가 찍히고 Xcode가 1.3 GB를 다시 보내지 않는다).
+1. 빌드 전에 `git lfs pull`을 하고(어댑터가 Git LFS 파일이라, 하지 않으면 스크립트가 포인터 파일이라며 앱에 넣지 않는다) 베이스를 tokki-models에서 `models/`로 복사한다(「만들기와 모델 파일」). `engine/scripts/build-llama-apple.sh`, `engine/scripts/build-ios.sh`, `xcodegen generate`를 돌린 뒤 Xcode에서 타깃의 서명 팀을 고른다. 앱이 아이폰에서 뜨고 모델을 찾는지 본다: 콘솔에 `model loaded in N s (gpu)`, 상태줄에 `모델 · 판정 …`. 앱 안의 모델 복사는 코드 서명이 걸리므로 시뮬레이터용으로만 돌려 보았고 기기 빌드에서는 확인하지 못했다. 모델이 없다고 나오면 빌드 로그에서 `acting model bundled`를 찾는다. 두 번째 빌드가 빠른지도 본다(`acting model already bundled`가 찍히고 Xcode가 1.3 GB를 다시 보내지 않는다).
 2. 앱을 켜면 상태줄이 「모델 읽는 중」에서 `모델 · 판정 N ms · …`로 바뀐다. 읽는 시간은 두 번째 실행부터 0.3~2초 정도로 예상한다. 실행 직후 읽기가 실패했으면 앱을 한 번 떠났다 돌아오면 다시 읽는다.
 3. 메시지를 보낸다. 콘솔에 메시지마다 `judge N ms`가 찍히고, GPU에서는 0.15~0.3초 정도로 예상한다. 메시지는 연기될 때까지 목록에 흐리게 보인다. 말풍선 아래에 판정의 `labels:` 줄이 작게 보인다. 같은 글과 같은 앞 대화를 스튜디오 채팅 탭에 넣었을 때의 라벨과 견준다.
 4. 「상대로 보내기」로 메시지를 보낸 뒤 이어서 보낸다. 모델에게 가는 앞 대화는 보낸 쪽 기준이다. 스튜디오에서 같은 보낸 쪽으로 넣었을 때의 `labels:`와 견준다.
@@ -571,6 +571,7 @@ iOS 예제의 「측정」으로 잰 값(iPhone 14 Pro, GPU, 기록한 메시지
 
 - 마지막 줄: 앞 대화가 있는 46개는 미리 읽은 뒤 프롬프트 0.16초(미리 읽기는 메시지 전에 0.27초), 없는 14개는 0.19초. 추측 생성이 단계를 11.1 → 7.6개로 줄였지만 폰에서 한 단계가 무거워져(약 65 ms) 생성은 11% 줄었다. 이 측정은 혼자 다시 묻기도 쟀다(6개, 한 번에 0.59초). 그것까지 넣으면 평균 0.72초, p90 1.22초였고, 그 뒤 다시 묻기를 기본 흐름에서 뺐다. 바로 위 줄과 날짜가 다른 측정이라 같은 실행 안의 비교(`-measure-compare`)는 아직 없다.
 
+- 위 표의 3차는 모두 단어 66,429개 베이스(`v66k`)로 쟀다. 지금 베이스(`v82k`, 단어 81,861개)로는 아이폰에서 아직 재지 않았다. 맥의 llama-server에서는 판정 시간이 같은 수준이었다(같은 날 차례로 잰 판정 평가에서 평균 0.263초 → 0.238초).
 - 위의 앞 세 줄과 v5는 Debug 빌드(Xcode의 실행 기본값)다. 앱이 내는 Release 빌드에서 3차는 메시지당 0.86초로 v5의 Debug 측정과 비슷하고, 발열도 fair에서 멈췄다. Release는 같은 조건의 Debug보다 약 15% 빠르다(실행기의 Swift 코드가 최적화된다). 기기에서 잴 때는 Release로 잰다(Xcode: Product → Scheme → Edit Scheme… → Run → Build Configuration).
 - 실행기는 요청의 지시문 부분(시스템 턴)을 계산해 두고, 다음 요청이 같은 지시문·같은 어댑터 세기면 이어 쓴다. 프롬프트는 늘 같은 경계로 나눠 넣고 지시문이 첫 조각이라 결과는 비트까지 같다(시험: 다른 요청 뒤에 다시 물은 답이 처음과 같다). 맥에서는 시간 차이가 잡음 수준이었다.
 - Debug에서 3차는 토큰 하나에 약 110 ms(v5 약 80 ms)로 1.4배 느리다. 끝 무렵 발열이 serious가 되면 2초 안팎으로 늘었다.

@@ -5,7 +5,7 @@
 
 | 엔진·묶음의 변경 가운데 이 문서가 반영한 마지막 커밋 | 날짜 |
 |---|---|
-| `400ebe0` (`400ebe063c846d67ac7b3aa7ee65de55109c4ffa`, 브랜치 `feature/engine-accessories`) | 2026-10-28 16:52 |
+| `42d31da` (`42d31daacea2364f3f0e9e9d887c5aad84a22b9f`, 브랜치 `feature/base-v82k`) | 2026-11-03 15:19 |
 
 받은 패키지의 `package.json`에 적힌 커밋이 이 커밋보다 앞이면 이 문서의 일부가 그 패키지에 없을 수 있고, 뒤면 이 문서가 낡았을 수 있다.
 엔진이나 묶음을 고쳐 이 문서를 고칠 때마다 이 칸의 해시와 날짜도 함께 바꾼다.
@@ -22,7 +22,7 @@
 |---|---|---|
 | `ios/AvatarEngine/` | Swift 패키지(엔진). iOS 15 이상 | Xcode에서 로컬 패키지로 추가 |
 | `ios/ActingModel/` | Swift 패키지(연기 모델 실행기, llama.cpp). iOS 16.4 이상. 패키지를 만들 때 「iOS에서 연기 모델 사용」을 켰을 때만 있다 | 메시지를 모델로 판정할 때만 추가 |
-| `ios/models/gemma4-e2b-Q6_K-p4-v66k.gguf`, `ios/models/acting-gemma-c3e2-f16.gguf` | 연기 모델 파일 두 개: Gemma 4 베이스(1.99 GB)와 그 위에 얹는 연기 어댑터(48 MB). 「모델 파일 포함」을 켰을 때만 있다 | 앱에 넣거나 앱이 따로 내려받는다. 둘 다 있어야 돈다 |
+| `ios/models/gemma4-e2b-Q6_K-p4-v82k.gguf`, `ios/models/acting-gemma-c3e2-f16.gguf` | 연기 모델 파일 두 개: Gemma 4 베이스(2.09 GB)와 그 위에 얹는 연기 어댑터(48 MB). 「모델 파일 포함」을 켰을 때만 있다 | 앱에 넣거나 앱이 따로 내려받는다. 둘 다 있어야 돈다 |
 | `ios/bundle/`, `android/bundle/` | 엔진이 읽는 데이터(아이템 그림·뼈·연기 규칙). 두 폴더의 내용은 같다 | 앱 자원으로 넣는다 |
 | `android/jniLibs/` | `libavatar_ffi.so` (arm64-v8a, armeabi-v7a, x86_64) | `app/src/main/jniLibs/` |
 | `android/java/uniffi/avatar_ffi/avatar_ffi.kt` | Kotlin 바인딩 | 소스 폴더에 복사 |
@@ -440,7 +440,7 @@ meEngine.setLook(x: 0, y: 0, head: 0)
 import ActingModel
 
 // 한 번 읽어 계속 쓴다. 시뮬레이터는 gpu: false
-// baseURL: gemma4-e2b-Q6_K-p4-v66k.gguf, adapterURL: acting-gemma-c3e2-f16.gguf
+// baseURL: gemma4-e2b-Q6_K-p4-v82k.gguf, adapterURL: acting-gemma-c3e2-f16.gguf
 let model = try await Task.detached { try ActingModel(path: baseURL, adapters: [adapterURL], gpu: true) }.value
 
 // 메시지 하나. earlier: 앞 메시지들(가려진 것도 넣는다), arrived: 도착했을 때의 앱 시계
@@ -610,6 +610,7 @@ try otherEngine.playBlended(performance: others, blend: 0.2)
 
 | 날짜 · 커밋 | 바뀐 것 | 앱이 할 일 |
 |---|---|---|
+| 2026-11-03 · `42d31da` | **연기 모델의 베이스 파일이 바뀌었다.** `gemma4-e2b-Q6_K-p4-v66k.gguf`(1.99 GB) 대신 `gemma4-e2b-Q6_K-p4-v82k.gguf`(2.09 GB, 2,092,592,608바이트). 번역에 베트남어·중국어(간체)·스페인어를 쓰도록 단어 목록을 66,429개에서 81,861개로 늘린 것이다. 연기 어댑터(`acting-gemma-c3e2-f16.gguf`)와 판정은 그대로다(판정 평가에서 줄마다 같다). 엔진·묶음·`ActingModel`·API는 바뀌지 않았다. 베이스는 이제 저장소(Git LFS)에 없고 tokki-models에서 받는다. 「모델 파일 포함」으로 만든 패키지의 `ios/models/`에는 그대로 들어 있다 | 앱에 넣거나 내려받는 베이스 파일을 새 파일로 바꾸고, `baseURL`이 가리키는 파일 이름을 고친다. 예전 파일은 지운다(앱이 약 98 MB 커진다). 번역도 이 베이스에서 어댑터를 끄고 돈다. 아이폰에서의 판정 시간은 새 베이스로 아직 재지 않았다 |
 | 2026-10-28 · `400ebe0` | **아이템의 보조 모션.** 날개 파닥임, 촛불 일렁임, 회전, 반짝임, 물총 방울, 꼬리 살랑임 등 아이템이 혼자 움직이는 것을 엔진이 그린다. 반복하는 것은 계획을 재생하는 동안 `seek`에 준 앱 시계로, 재생하지 않을 때는 `tick`에 준 시간으로 돈다. 동물 탈 귀, 라멘 김, 스카우터 숫자, 로켓 불꽃, TV 띠처럼 한 번만 하는 것은 그 아바타가 대사를 시작할 때마다 한 번 한다. 묶음의 `shared.json`에 `accessories`가 생겼다 | 엔진과 묶음을 함께 바꾼다. 하나만 바꿔도 돈다(이전 엔진은 `accessories`를 읽지 않고, 새 엔진은 그것이 없는 묶음에서 아이템을 움직이지 않는다). 코드는 그대로다. 계획 없이 다이얼로만 그리는 화면은 `tick`을 불러야 아이템이 움직인다 |
 | 2026-10-21 · `17cc339` | **혼자 다시 묻기를 하지 않는다.** 앞 대화 때문에 확신하지 못한 문장이 있어도 첫 답을 쓴다. 실제 대화에서 판정이 나아지지 않고 메시지 5개 중 1개를 두 번 판정했다. 스튜디오도 기본으로 묻지 않는다(`classify_message(alone=True)`일 때만). 엔진과 함수는 그대로다 | `judgeAloneRequest`를 부르던 코드를 빼고 `judgeRead`에 `alone: nil`을 준다(3.13). 그대로 두어도 돌지만 스튜디오와 판정이 달라질 수 있다 |
 | 2026-10-21 · `d0bec75` | **판정을 빠르게.** 엔진에 `judgeTalkStart`(다음 메시지 요청의 앞부분: 지시문과 앞 대화)가, `ActingModel`에 `prepare(system:userStart:)`(앞 대화를 미리 읽어 둠)와 `generate`의 `drafting`(단어의 나머지를 추측해 한 번에 계산, 기본 켜짐)이 생겼다. `Generated`에 `steps`·`draftsTaken`·`promptKept`가 생겼다. 어댑터 세기가 그대로면 다시 설정하지 않는다 | 엔진과 `ActingModel`을 바꾼다(묶음은 그대로). 기다리는 동안 `prepare`를 부르면 판정이 빨라진다(3.13). 부르지 않아도 추측 생성으로 조금 빨라지고, 기존 코드는 그대로 돈다 |

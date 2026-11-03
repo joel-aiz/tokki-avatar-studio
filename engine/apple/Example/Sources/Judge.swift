@@ -119,9 +119,10 @@ func labelsSummary(_ labelsJson: String?) -> String {
 }
 
 /// The model files' names in the app's resources (project.yml bundles them when both exist): the Gemma 4 base (its word
-/// list cut to the 66,429 words the chats use) and the acting adapter put on it (the third acting model). The base alone
-/// (the adapter at scale 0) is the one for the base's own work, such as translating.
-let modelResourceName = "gemma4-e2b-Q6_K-p4-v66k"
+/// list cut to the 81,861 words the chats and the translations into Vietnamese, Chinese and Spanish use) and the acting
+/// adapter put on it (the third acting model). The base alone (the adapter at scale 0) is the one for the base's own
+/// work, such as translating.
+let modelResourceName = "gemma4-e2b-Q6_K-p4-v82k"
 let adapterResourceName = "acting-gemma-c3e2-f16"
 /// The answer format of that model: the v4 line with the model's own gesture.
 let judgeFormat = JudgeFormat.v6

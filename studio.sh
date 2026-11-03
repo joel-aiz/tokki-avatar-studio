@@ -5,14 +5,14 @@
 #   ./studio.sh --port 9000     ...on another port
 #   ./studio.sh --open          ...and open the viewer in the browser
 #   ./studio.sh --model=NAME    ...with that acting model on 8092 (ACTING_URL), the 채팅's and the 액팅's: a file in
-#                               models/ (in the repository, Git LFS: the Gemma base gemma4-e2b-Q6_K-p4-v66k.gguf and
-#                               the old v5 qwen-acting-v5-Q4_K_M.gguf), else in build/models/, else in
-#                               $MODEL_PATH/shared/models/ (tokki-models' own, e.g. gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf,
-#                               the adapter merged), or a path; ".gguf" may be left out. Without --model: ACTING_MODEL,
+#                               models/ (Git LFS: the old v5 qwen-acting-v5-Q4_K_M.gguf; the Gemma base
+#                               gemma4-e2b-Q6_K-p4-v82k.gguf when copied there), else in build/models/, else in
+#                               $MODEL_PATH/shared/models/ (tokki-models' own: the Gemma base, and e.g.
+#                               gemma4-e2b-acting-c3-Q6_K-p4-v66k.gguf, the adapter merged), or a path; ".gguf" may be left out. Without --model: ACTING_MODEL,
 #                               if set
 #   ./studio.sh --model=NAME --adapter=NAME
 #                               ...with a LoRA adapter put on it (llama-server --lora), looked for as the model is: the
-#                               third acting model is gemma4-e2b-Q6_K-p4-v66k with acting-gemma-c3e2-f16, as the app
+#                               third acting model is gemma4-e2b-Q6_K-p4-v82k with acting-gemma-c3e2-f16, as the app
 #                               runs it. Without --adapter: ACTING_ADAPTER, if set (with --model given, none)
 #   ./studio.sh --no-model      ...with no acting model, whatever ACTING_MODEL or ACTING_URL say (the word rules act)
 #   ./studio.sh --writer        ...with the model writing the 액팅's 새 대사 on 8091 (WRITER_URL): WRITER_MODEL, else

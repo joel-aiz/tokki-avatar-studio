@@ -8,8 +8,8 @@ The server is stopped when the script ends, also on an error or Ctrl-C. Nothing 
 usage: .venv/bin/python tools/record_judge.py [--out PATH] [--model PATH]
        .venv/bin/python tools/record_judge.py --format v6 [--model BASE --lora ADAPTER]
 Needs models/qwen-acting-v5-Q4_K_M.gguf and llama-server (LLAMA_SERVER, else the PATH).
---format v6 asks the Gemma model as the app runs it, the base with the acting adapter on (models/, Git LFS:
-gemma4-e2b-Q6_K-p4-v66k.gguf, acting-gemma-c3e2-f16.gguf), as chat_classify.ask_v6
+--format v6 asks the Gemma model as the app runs it, the base with the acting adapter on (models/:
+gemma4-e2b-Q6_K-p4-v82k.gguf copied from tokki-models' shared/models/, acting-gemma-c3e2-f16.gguf by Git LFS), as chat_classify.ask_v6
 asks (without top_logprobs: the answer is the same), the same sixty messages as the v4 record, into
 engine/fixtures/judge_recorded_v6.json. The cases: the sample chats'
 messages (catalog/chat_samples.json), the 21 messages of the earlier phone experiment (build/spike-model-ios/cases.json),
@@ -39,7 +39,7 @@ import chat_classify as cc  # noqa: E402
 
 MODEL = ROOT / "models" / "qwen-acting-v5-Q4_K_M.gguf"
 OUT = ROOT / "engine" / "fixtures" / "judge_recorded.json"
-BASE_V6 = ROOT / "models" / "gemma4-e2b-Q6_K-p4-v66k.gguf"
+BASE_V6 = ROOT / "models" / "gemma4-e2b-Q6_K-p4-v82k.gguf"
 ADAPTER_V6 = ROOT / "models" / "acting-gemma-c3e2-f16.gguf"
 OUT_V6 = ROOT / "engine" / "fixtures" / "judge_recorded_v6.json"
 SAMPLES = ROOT / "catalog" / "chat_samples.json"

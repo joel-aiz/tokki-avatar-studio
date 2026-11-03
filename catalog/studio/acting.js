@@ -74,7 +74,7 @@
     if (!SERVER) return;
     let models;
     try { models = await fetchJson("api/models"); } catch { return; }
-    const acting = modelLine("연기 분류", models.acting, "단어 규칙으로 연기(./studio.sh --model=gemma4-e2b-Q6_K-p4-v66k --adapter=acting-gemma-c3e2-f16)");
+    const acting = modelLine("연기 분류", models.acting, "단어 규칙으로 연기(./studio.sh --model=gemma4-e2b-Q6_K-p4-v82k --adapter=acting-gemma-c3e2-f16)");
     const writer = modelLine("대사 작성", models.writer, "새 대사 불가(./studio.sh --writer)");
     const show = (id, rows) => {
       $(id).textContent = rows.map((r) => r[0]).join("  |  ");  // (one line: the rest on the hover)
