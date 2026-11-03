@@ -28,16 +28,30 @@ targets:
       base:
         ENABLE_USER_SCRIPT_SANDBOXING: NO  # the script below reads a file outside the project
     # The acting model is put into the app when its two files exist: the Gemma 4 base (2.09 GB) and the acting adapter
-    # (48 MB), in tokki-models/output/ beside this repository (the models the app and the studio use, Git LFS there:
-    # `git lfs pull` in tokki-models first). Without them the app judges by the word rules. A `sources` entry with
-    # `optional: true` would not do: XcodeGen still lists the file and the build then fails when it is missing.
-    # ACTING_BASE_FILE and ACTING_ADAPTER_FILE replace the paths, e.g. `ACTING_BASE_FILE=/nonexistent xcodebuild ...`
-    # builds an app without the model.
+    # (48 MB), in $MODEL_PATH/output/ (tokki-models: the models the app and the studio use, Git LFS there: `git lfs pull`
+    # in tokki-models first; MODEL_PATH empty: ../tokki-models beside this repository). Without them the app judges by
+    # the word rules. A `sources` entry with `optional: true` would not do: XcodeGen still lists the file and the build
+    # then fails when it is missing. ACTING_BASE_FILE and ACTING_ADAPTER_FILE replace the paths, e.g.
+    # `ACTING_BASE_FILE=/nonexistent xcodebuild ...` builds an app without the model. The three are read from the
+    # repository's .env.local as ./studio.sh reads it (a variable set in the environment wins, an empty value is left
+    # out, quotes and spaces around a value are dropped, a leading ~ is $HOME, a relative path is from the repository).
     postBuildScripts:
       - name: Bundle the acting model when it exists
         basedOnDependencyAnalysis: false
         script: |
-          MODELS="${SRCROOT}/../../../../tokki-models/output"
+          ROOT="$(cd "${SRCROOT}/../../.." && pwd)"
+          if [ -f "${ROOT}/.env.local" ]; then
+            while IFS='=' read -r key value || [ -n "${key}" ]; do
+              case "${key}" in MODEL_PATH|ACTING_BASE_FILE|ACTING_ADAPTER_FILE) ;; *) continue ;; esac
+              value=$(printf '%s' "${value}" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+                -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/")
+              [ -n "${value}" ] || continue
+              case "${value}" in "~"|"~/"*) value="${HOME}${value#\~}" ;; esac
+              case "${value}" in /*) ;; *) value="${ROOT}/${value}" ;; esac
+              eval "[ -n \"\${${key}:-}\" ]" || eval "${key}=\${value}"
+            done < "${ROOT}/.env.local"
+          fi
+          MODELS="${MODEL_PATH:-${ROOT}/../tokki-models}/output"
           BASE="${ACTING_BASE_FILE:-${MODELS}/gemma4-e2b-Q6_K-p4-v82k.gguf}"
           ADAPTER="${ACTING_ADAPTER_FILE:-${MODELS}/acting-gemma-c3e2-f16.gguf}"
           APP="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
