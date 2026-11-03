@@ -1,6 +1,7 @@
 """tools/engine_package.py and the studio's 패키지 tab: the engine built for iOS and Android, collected into one
 folder for an app's developers. Nothing is compiled here: the builds are stood in for by ones that write the files
 the real ones write."""
+import importlib
 import io
 import json
 import shutil
@@ -162,14 +163,30 @@ def test_the_models_file_is_left_out_when_the_app_brings_its_own(built):
     assert made["model"] is True and made["modelFile"] is False
 
 
+def test_the_models_come_from_tokki_models_output(monkeypatch, tmp_path):
+    """The model files are tokki-models' output/ (MODEL_PATH, else the folder next to this repository)."""
+    monkeypatch.setenv("MODEL_PATH", str(tmp_path))
+    try:
+        importlib.reload(engine_package)
+        assert engine_package.MODELS == (tmp_path / "output" / "gemma4-e2b-Q6_K-p4-v82k.gguf",
+                                         tmp_path / "output" / "acting-gemma-c3e2-f16.gguf")
+        monkeypatch.delenv("MODEL_PATH")
+        importlib.reload(engine_package)
+        assert engine_package.MODELS[0] == ROOT.parent / "tokki-models" / "output" / "gemma4-e2b-Q6_K-p4-v82k.gguf"
+    finally:
+        monkeypatch.delenv("MODEL_PATH", raising=False)
+        importlib.reload(engine_package)
+
+
 @pytest.mark.parametrize("which", [0, 1])
 @pytest.mark.parametrize("content", [None, "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1300000000\n"])
 def test_a_models_file_that_is_missing_or_no_gguf_stops_the_package_before_any_build(built, which, content):
     engine_package.MODELS[which].unlink()
     if content:
         write(engine_package.MODELS[which], content)
-    with pytest.raises(RuntimeError, match=engine_package.MODELS[which].name):
+    with pytest.raises(RuntimeError, match=engine_package.MODELS[which].name) as e:
         engine_package.run(["ios"], model=True)
+    assert "tokki-models" in str(e.value) and "git lfs pull" in str(e.value)  # (where to get it)
     assert built["ran"] == [] and not (built["out"] / "ios").exists()
     engine_package.run(["ios"], model=True, model_file=False)  # (without the file: nothing to miss)
 
