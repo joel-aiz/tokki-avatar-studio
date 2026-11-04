@@ -209,7 +209,7 @@ def main(argv=None):
     ap.add_argument("--platforms", nargs="+", choices=list(PLATFORMS), default=list(PLATFORMS))
     ap.add_argument("--model", action="store_true",
                     help="with iOS: the acting model too, the Swift package that runs it and the model's file")
-    ap.add_argument("--no-model-file", action="store_true", help="with --model: without the model's file (1.3 GB)")
+    ap.add_argument("--no-model-file", action="store_true", help="with --model: without the model's files (the base, 2.09 GB, and the acting adapter, 48 MB)")
     ap.add_argument("--progress-json", action="store_true")
     args = ap.parse_args(argv)
 
