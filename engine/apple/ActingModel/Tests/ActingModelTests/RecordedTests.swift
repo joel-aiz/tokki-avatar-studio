@@ -113,6 +113,18 @@ private func gemmaFiles() throws -> (base: URL, adapter: URL) {
     return (base, adapter)
 }
 
+/// The reaction-emoji adapter put on the same base, or a skip: $ACTING_REACTION_FILE (the environment or .env.local),
+/// else tokki-models' output/ (MODEL_PATH).
+private func reactionFile() throws -> URL {
+    let file = pathSetting("ACTING_REACTION_FILE") ?? modelsDir.appendingPathComponent("reaction-gemma-emoji-v5-f16.gguf")
+    let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil
+    if (size ?? 0) < 1_000_000 {
+        print("ActingModel: skipped, no \(file.path) (tokki-models' output/ after git lfs pull there: MODEL_PATH, or ACTING_REACTION_FILE, in .env.local or the environment)")
+        throw XCTSkip("no \(file.lastPathComponent)")
+    }
+    return file
+}
+
 /// The llama.cpp commit the framework in the package was built from (engine/scripts/build-llama-apple.sh writes it).
 private func frameworkCommit() -> String {
     let file = packageDir.appendingPathComponent("llama.xcframework.commit")
@@ -184,6 +196,12 @@ private func confidences(_ tokens: Tokens, faces: Set<String>) -> [Double] {
 private func seconds(_ work: () throws -> Void) rethrows -> Double {
     let t0 = DispatchTime.now().uptimeNanoseconds
     try work()
+    return Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e9
+}
+
+private func seconds(_ work: () async throws -> Void) async rethrows -> Double {
+    let t0 = DispatchTime.now().uptimeNanoseconds
+    try await work()
     return Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e9
 }
 
@@ -285,7 +303,8 @@ final class RecordedTests: XCTestCase {
         var model: ActingModel!
         let load = try seconds { model = try ActingModel(path: files.base, adapters: [files.adapter]) }
         let after = footprintMB()
-        XCTAssertEqual(model.adapterCount, 1)
+        let adapterCount = await model.adapterCount
+        XCTAssertEqual(adapterCount, 1)
         guard model.usesGPU else { throw XCTSkip("no GPU here: the recorded answers are the GPU's") }
         let sameLlama = reference.isTheFrameworksLlama
         var times: [Double] = []
@@ -437,6 +456,79 @@ final class RecordedTests: XCTestCase {
         XCTAssertThrowsError(try ActingModel(path: files.base, adapters: [files.base], gpu: false)) {
             XCTAssertEqual($0 as? ActingModelError, .adapterUnreadable)
         }
+    }
+
+    /// Adapters swapped on the model read once, on the GPU: the acting adapter swapped for the reaction adapter and back
+    /// answers as the model read with the acting adapter, to the bit, both ways of swapping; both put on together answer
+    /// as each alone at the scales that take the other off; what was read ahead with one adapter is not gone on from with
+    /// another; a file that is not there or is no adapter leaves the base alone, answering as with the adapter off.
+    func testAdaptersAreSwappedOnTheBase() async throws {
+        let files = try gemmaFiles()
+        let reaction = try reactionFile()
+        let reference = try recorded("judge_recorded_v6.json")
+        let model = try ActingModel(path: files.base, adapters: [files.adapter])
+        guard model.usesGPU else { throw XCTSkip("no GPU here: the recorded answers are the GPU's") }
+        let c = try XCTUnwrap(reference.cases.first)
+        func same(_ a: Generated, _ b: Generated, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(a.tokens.map(\.piece), b.tokens.map(\.piece), what, file: file, line: line)
+            XCTAssertEqual(a.tokens.map(\.logprob), b.tokens.map(\.logprob), what, file: file, line: line)
+        }
+        let acting = try await ask(model, c.request)
+        assertIsTheRecord(acting, c, sameLlama: reference.isTheFrameworksLlama, within: 5e-3)
+        let off = try await model.generate(system: c.request.system, user: c.request.user, grammar: c.request.grammar,
+                                           maxTokens: c.request.max_tokens, adapterScales: [0])
+
+        var swaps: [Double] = []
+        for swap in [AdapterSwap.keepShared, .readAll] {
+            swaps.append(try await seconds { try await model.replaceAdapters([reaction], swap) })
+            let count = await model.adapterCount
+            XCTAssertEqual(count, 1)
+            let other = try await ask(model, c.request)
+            XCTAssertNotEqual(other.tokens.map(\.logprob), acting.tokens.map(\.logprob), "\(swap): the reaction adapter answers as the acting one")
+            swaps.append(try await seconds { try await model.replaceAdapters([files.adapter], swap) })
+            same(try await ask(model, c.request), acting, "\(swap): the acting adapter swapped back")
+        }
+
+        // both on the base (the acting adapter stays read), each taken off by its scale
+        try await model.replaceAdapters([files.adapter, reaction])
+        let count = await model.adapterCount
+        XCTAssertEqual(count, 2)
+        let both = { (scales: [Float]) in
+            try await model.generate(system: c.request.system, user: c.request.user, grammar: c.request.grammar,
+                                     maxTokens: c.request.max_tokens, adapterScales: scales)
+        }
+        same(try await both([1, 0]), acting, "both read, the acting adapter on")
+        same(try await both([0, 0]), off, "both read, both off")
+
+        // read ahead with the acting adapter, swapped away and back: read again, not gone on from
+        if let end = c.request.user.range(of: "이번 메시지:\n") {
+            try await model.replaceAdapters([files.adapter])
+            try await model.prepare(system: c.request.system, userStart: String(c.request.user[..<end.upperBound]))
+            try await model.replaceAdapters([reaction])
+            try await model.replaceAdapters([files.adapter])
+            let again = try await ask(model, c.request)
+            XCTAssertEqual(again.promptKept, 0, "what was read ahead before the swap")
+            same(again, acting, "asked after a swap that dropped what was read ahead")
+        }
+
+        // a file that cannot be put on: the base alone
+        for (bad, error) in [(URL(fileURLWithPath: "/nonexistent.gguf"), ActingModelError.adapterNotFound), (files.base, .adapterUnreadable)] {
+            try await model.replaceAdapters([files.adapter])
+            do {
+                try await model.replaceAdapters([reaction, bad])
+                XCTFail("\(error): put on")
+            } catch let thrown as ActingModelError {
+                XCTAssertEqual(thrown, error)
+            }
+            let left = await model.adapterCount
+            XCTAssertEqual(left, 0, "\(error): no adapter left")
+            same(try await both([]), off, "\(error): the base alone")
+        }
+        try await model.replaceAdapters([])
+        try await model.replaceAdapters([files.adapter])
+        same(try await ask(model, c.request), acting, "the acting adapter after the failures")
+        print(String(format: "ActingModel swap: an adapter swapped in %.3f s on average (max %.3f s)",
+                     swaps.reduce(0, +) / Double(swaps.count), swaps.max() ?? 0))
     }
 
     /// On the GPU, all sixty: the text, the token list entry for entry (the end token's empty piece included), each token's

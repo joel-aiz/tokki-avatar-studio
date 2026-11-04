@@ -66,6 +66,16 @@ public enum ActingModelError: Error, Equatable, Sendable {
     case generationFailed
 }
 
+/// How `ActingModel.replaceAdapters` treats the adapters it has read when it is given a new list.
+public enum AdapterSwap: Sendable {
+    /// An adapter that is also in the new list (the same file) stays read: only the others are freed and only the new
+    /// ones read. `[acting]` → `[acting, reaction]` reads the reaction adapter alone.
+    case keepShared
+    /// Every adapter is freed and the new list read from its files, one already read among them too: for an app that
+    /// puts one adapter on at a time and swaps it (`[acting]` → `[reaction]` is the same either way).
+    case readAll
+}
+
 /// The acting model, loaded. Loading (`init`) and `generate` are blocking calls: load off the main thread
 /// (`Task.detached { try ActingModel(path: url) }`), and `await` an answer from a task that may wait for it. Being an actor,
 /// it answers one request at a time; the next waits for the one before it.
@@ -113,10 +123,12 @@ public actor ActingModel {
     private let suppressed: Set<llama_token>
     /// The empty device list of a model loaded without the GPU (llama.cpp reads it while loading; kept as long as the model).
     private let noDevices: UnsafeMutablePointer<ggml_backend_dev_t?>
-    /// The LoRA adapters read with the model, in the order given (freed with the model).
-    private let adapters: [OpaquePointer?]
-    /// How many adapters were read with the model: `generate`'s `adapterScales` has one scale for each.
-    public nonisolated let adapterCount: Int
+    /// The LoRA adapters read (with the model, or by `replaceAdapters` since), in the order given, and the files they were
+    /// read from (`standardizedFileURL` paths). The ones still read when the model goes are freed with it.
+    private var adapters: [OpaquePointer?]
+    private var adapterPaths: [String]
+    /// How many adapters are read: `generate`'s and `prepare`'s `adapterScales` have one scale for each.
+    public var adapterCount: Int { adapters.count }
     /// The start of a prompt left in the model's memory, and the adapter scales it was computed with: the system turn of
     /// the request before, or a system turn and the start of a user's message `prepare`d (the talk before a message). The
     /// next request that opens with it, at the same scales, goes on from it. The system turn is the first batch of every
@@ -190,7 +202,56 @@ public actor ActingModel {
         self.vocabSize = Int(llama_vocab_n_tokens(vocab))
         self.noDevices = noDevices
         self.adapters = loaded
-        self.adapterCount = loaded.count
+        self.adapterPaths = adapters.map(\.standardizedFileURL.path)
+    }
+
+    /// Puts another list of adapters on the model, the base and its working memory kept (not read again): `[acting]` →
+    /// `[reaction]`, or `[]` for the base alone. `adapterCount` and the next request's `adapterScales` follow the new list.
+    /// What was read ahead (`prepare`, the system turn kept) was computed with the adapters before, and is dropped.
+    /// Blocking (an adapter of 48 MB is read from its file): call it off the main thread. Being an actor, a generation
+    /// under way ends first.
+    /// - Parameter swap: whether an adapter already read that is in the new list too stays read (`keepShared`, the
+    ///   default) or is read again with the others (`readAll`).
+    /// - Throws: `adapterNotFound` when a file is not there, `adapterUnreadable` when one is not an adapter of this model.
+    ///   The model is then left with no adapter on (the base alone answers; `adapterCount` is 0).
+    public func replaceAdapters(_ urls: [URL], _ swap: AdapterSwap = .keepShared) throws {
+        let paths = urls.map(\.standardizedFileURL.path)
+        // (off the context before any is freed; nothing kept was computed with the new ones)
+        appliedScales = nil
+        kept = []
+        keptScales = []
+        llama_set_adapters_lora(context, nil, 0, nil)
+        var stay: [String: [OpaquePointer]] = [:]   // read before and wanted again, by file
+        var wanted = Dictionary(paths.map { ($0, 1) }, uniquingKeysWith: +)
+        for (path, adapter) in zip(adapterPaths, adapters) {
+            guard let adapter else { continue }
+            if swap == .keepShared, let count = wanted[path], count > 0 {
+                stay[path, default: []].append(adapter)
+                wanted[path] = count - 1
+            } else {
+                llama_adapter_lora_free(adapter)
+            }
+        }
+        adapters = []
+        adapterPaths = []
+        var loaded: [OpaquePointer?] = []
+        func fail(_ error: ActingModelError) -> ActingModelError {
+            (loaded.compactMap { $0 } + stay.values.joined()).forEach { llama_adapter_lora_free($0) }
+            return error
+        }
+        guard paths.allSatisfy({ FileManager.default.fileExists(atPath: $0) }) else { throw fail(.adapterNotFound) }
+        for path in paths {
+            if var read = stay[path], !read.isEmpty {
+                loaded.append(read.removeFirst())
+                stay[path] = read
+            } else if let adapter = llama_adapter_lora_init(model, path) {
+                loaded.append(adapter)
+            } else {
+                throw fail(.adapterUnreadable)
+            }
+        }
+        adapters = loaded
+        adapterPaths = paths
     }
 
     deinit {
@@ -222,8 +283,9 @@ public actor ActingModel {
     /// - Parameter grammar: GBNF with the rule `root`. An empty text constrains nothing.
     /// - Parameter maxTokens: the most tokens made. The grammar ends an answer by itself, so a larger number changes
     ///   nothing of an answer that ends within a smaller one; an answer it cuts short says so (`Generated.finished`).
-    /// - Parameter adapterScales: the scale of each adapter read with the model, in their order (the server's request
-    ///   `lora`); nil puts every one on at 1, as the server does when a request names none. 0 takes one off.
+    /// - Parameter adapterScales: the scale of each adapter read (with the model, or by `replaceAdapters` since), in their
+    ///   order (the server's request `lora`); nil puts every one on at 1, as the server does when a request names none. 0
+    ///   takes one off. With more than one adapter read, give the scales: nil puts them all on together.
     /// - Parameter drafting: where the token just made starts or goes on with a word the grammar names (a face, an act, a
     ///   gesture) and with no other, the rest of the word and a comma are fed with it in one go and taken as far as each is
     ///   the token the model would make there (`draft`): the same tokens in fewer steps. The drafted tokens' probabilities
@@ -248,7 +310,7 @@ public actor ActingModel {
         guard let grammarSampler = llama_sampler_init_grammar(vocab, grammar, "root") else { throw ActingModelError.grammarInvalid }
         defer { llama_sampler_free(grammarSampler) }
 
-        try setAdapters(&scales)
+        try applyScales(&scales)
         let userStart = prompt.starts(with: beforeUser) && beforeUser.count < prompt.count ? beforeUser.count : nil
         let memory = llama_get_memory(context)
         // (of what is kept: a prepared start of this very prompt, else its system turn; another request's or another
@@ -362,7 +424,7 @@ public actor ActingModel {
         var prefix = try tokens(ofPrompt: turn + Self.gemmaTurn + "user\n" + String(Substring(lead)))
         let beforeUser = try tokens(ofPrompt: turn)
         guard prefix.starts(with: beforeUser), beforeUser.count < prefix.count, prefix.count < Self.contextTokens else { return }
-        try setAdapters(&scales)
+        try applyScales(&scales)
         let memory = llama_get_memory(context)
         var fed = 0
         if !kept.isEmpty, keptScales == scales {
@@ -390,7 +452,7 @@ public actor ActingModel {
 
     /// The adapters at this request's scales, set only when they differ from the ones set last (setting them again costs
     /// a request tens of milliseconds and changes nothing).
-    private func setAdapters(_ scales: inout [Float]) throws {
+    private func applyScales(_ scales: inout [Float]) throws {
         guard appliedScales != scales else { return }
         appliedScales = nil
         var chosen = adapters
