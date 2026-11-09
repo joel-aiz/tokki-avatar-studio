@@ -8,13 +8,13 @@
         "frames": 120,
         "face_span": [8, 110],
         "keys": [
-          {"frame": 0, "pose": {}},
-          {"frame": 8, "pose": {}},
-          {"frame": 24, "pose": {"lid_heavy": 0.45, "brow_sad": 0.35, "mouth_sad": 0.3, "gaze_y": 0.3, "head_pitch": 0.4, "head_nod": 0.2}, "ease": "inout"},
-          {"frame": 60, "pose": {"lid_heavy": 0.55, "brow_sad": 0.4, "mouth_sad": 0.35, "gaze_y": 0.4, "head_pitch": 0.55, "head_nod": 0.3, "head_tilt": 0.2}, "ease": "inout"},
-          {"frame": 94, "pose": {"lid_heavy": 0.55, "brow_sad": 0.4, "mouth_sad": 0.35, "gaze_y": 0.4, "head_pitch": 0.55, "head_nod": 0.3, "head_tilt": 0.2}, "ease": "linear"},
-          {"frame": 110, "pose": {}, "ease": "inout"},
-          {"frame": 120, "pose": {}}
+          {"frame": 0, "pose": []},
+          {"frame": 8, "pose": []},
+          {"frame": 24, "pose": [{"name": "lid_heavy", "value": 0.45}, {"name": "brow_sad", "value": 0.35}, {"name": "mouth_sad", "value": 0.3}, {"name": "gaze_y", "value": 0.3}, {"name": "head_pitch", "value": 0.4}, {"name": "head_nod", "value": 0.2}], "ease": "inout"},
+          {"frame": 60, "pose": [{"name": "lid_heavy", "value": 0.55}, {"name": "brow_sad", "value": 0.4}, {"name": "mouth_sad", "value": 0.35}, {"name": "gaze_y", "value": 0.4}, {"name": "head_pitch", "value": 0.55}, {"name": "head_nod", "value": 0.3}, {"name": "head_tilt", "value": 0.2}], "ease": "inout"},
+          {"frame": 94, "pose": [{"name": "lid_heavy", "value": 0.55}, {"name": "brow_sad", "value": 0.4}, {"name": "mouth_sad", "value": 0.35}, {"name": "gaze_y", "value": 0.4}, {"name": "head_pitch", "value": 0.55}, {"name": "head_nod", "value": 0.3}, {"name": "head_tilt", "value": 0.2}], "ease": "linear"},
+          {"frame": 110, "pose": [], "ease": "inout"},
+          {"frame": 120, "pose": []}
         ],
         "marks": [{"name": "sigh", "frame": 66}],
         "note": "눈꺼풀이 처지고 고개가 천천히 숙여지며, 숙인 채 입김으로 한숨을 쉰다."
@@ -28,12 +28,12 @@
         "frames": 60,
         "face_span": [6, 52],
         "keys": [
-          {"frame": 0, "pose": {}},
-          {"frame": 6, "pose": {}},
-          {"frame": 16, "pose": {"expr:joy": 0.7, "brow_raise": 0.3, "blush": 0.2}, "ease": "out"},
-          {"frame": 40, "pose": {"expr:joy": 0.7, "brow_raise": 0.3, "blush": 0.2}, "ease": "linear"},
-          {"frame": 52, "pose": {}, "ease": "inout"},
-          {"frame": 60, "pose": {}}
+          {"frame": 0, "pose": []},
+          {"frame": 6, "pose": []},
+          {"frame": 16, "pose": [{"name": "expr:joy", "value": 0.7}, {"name": "brow_raise", "value": 0.3}, {"name": "blush", "value": 0.2}], "ease": "out"},
+          {"frame": 40, "pose": [{"name": "expr:joy", "value": 0.7}, {"name": "brow_raise", "value": 0.3}, {"name": "blush", "value": 0.2}], "ease": "linear"},
+          {"frame": 52, "pose": [], "ease": "inout"},
+          {"frame": 60, "pose": []}
         ],
         "gestures": [{"name": "nod", "frame": 0}],
         "note": "환하게 웃는 얼굴이 먼저 들어오고, 그 위로 고개를 두 번 끄덕인다."
@@ -48,12 +48,12 @@
         "face_span": [8, 110],
         "drop": ["mouth", "drawn_teeth", "cry_mouth"],
         "keys": [
-          {"frame": 0, "pose": {}},
-          {"frame": 8, "pose": {}},
-          {"frame": 24, "pose": {"smile": 0.5, "cheek_raise": 0.2}, "ease": "inout"},
-          {"frame": 96, "pose": {"smile": 0.5, "cheek_raise": 0.2}, "ease": "linear"},
-          {"frame": 110, "pose": {}, "ease": "inout"},
-          {"frame": 120, "pose": {}}
+          {"frame": 0, "pose": []},
+          {"frame": 8, "pose": []},
+          {"frame": 24, "pose": [{"name": "smile", "value": 0.5}, {"name": "cheek_raise", "value": 0.2}], "ease": "inout"},
+          {"frame": 96, "pose": [{"name": "smile", "value": 0.5}, {"name": "cheek_raise", "value": 0.2}], "ease": "linear"},
+          {"frame": 110, "pose": [], "ease": "inout"},
+          {"frame": 120, "pose": []}
         ],
         "note": "우는 눈과 눈물은 그대로 두고, 우는 입을 빼고 옅은 미소를 얹었다."
       }

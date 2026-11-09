@@ -43,8 +43,10 @@ def _schema():
     def obj(props, required, about=None):
         out = {"type": "object", "properties": props, "required": list(required), "additionalProperties": False}
         return {**out, "description": about} if about else out
-    pose = obj({**{n: num for n in CHANNELS}, **{fc.EXPR + n: num for n in FEELINGS}}, (),
-               "channel or expr:<feeling> -> value; a name left out is at rest (0)")
+    # (a list of {name, value} on the wire: a strict schema copes badly with dozens of optional properties; clean_edit
+    # takes it or the {name: value} form and gives the latter)
+    pose = {"type": "array", "items": obj({"name": {"type": "string"}, "value": num}, ("name", "value")),
+            "description": "channel or expr:<feeling> with its value; a name left out is at rest (0)"}
     key = obj({"frame": whole, "pose": pose,
                "ease": {"type": "string", "enum": list(EASES), "description": "how the pose comes into this key"}},
               ("frame", "pose"))
@@ -162,6 +164,27 @@ def _range(name):
     return ch.lo, ch.hi
 
 
+def _pose(pose, f):
+    """A key's pose as {name: value}: from the wire's [{name, value}] (EDIT_SCHEMA) or as it is already."""
+    if pose is None:
+        return {}
+    if isinstance(pose, dict):
+        return pose
+    if not isinstance(pose, list):
+        raise ValueError(f"키 {f}프레임: pose는 [{{name, value}}] 목록이어야 합니다")
+    out = {}
+    for item in pose:
+        item = _item(item, f"키 {f}프레임 pose", ("name", "value"))
+        if "name" not in item or "value" not in item:
+            raise ValueError(f"키 {f}프레임 pose: name과 value가 모두 있어야 합니다 ({item!r})")
+        if not isinstance(item["name"], str):
+            raise ValueError(f"키 {f}프레임 pose: name은 글이어야 합니다 ({item['name']!r})")
+        if item["name"] in out:
+            raise ValueError(f"키 {f}프레임 pose: {item['name']}이(가) 두 번 있습니다")
+        out[item["name"]] = item["value"]
+    return out
+
+
 def _keyed(items, frames, fixes, label):
     """Keys sorted by frame, at frames within the motion; of two at one frame the later is kept."""
     for k in items:
@@ -234,9 +257,7 @@ def clean_edit(edit, base):
     for x in _list(edit, "keys"):
         x = _item(x, "keys", ("frame", "pose", "ease"))
         f = _whole(x.get("frame"), "keys.frame")
-        pose = x.get("pose") or {}
-        if not isinstance(pose, dict):
-            raise ValueError(f"키 {f}프레임: pose는 객체여야 합니다")
+        pose = _pose(x.get("pose"), f)
         ease = x.get("ease", "inout")
         if ease not in EASES:
             raise ValueError(f"키 {f}프레임: 모르는 이징 {ease} ({', '.join(EASES)} 중 하나)")
@@ -348,6 +369,7 @@ def _smooth(t):
 def _effect_frame(spans, f):
     """The frame of an effect's motion at frame f: its fullest stretch looping from the "from" of the span f is in;
     outside them, where the nearest one before starts or ends (its morphs held while it is hidden)."""
+    spans = sorted(spans)  # (by "from": the edit lists them in any order)
     for a, b, c0, c1 in spans:
         if a <= f <= b:
             return c0 + (f - a) % (c1 - c0 + 1)
@@ -378,7 +400,9 @@ def _edit_motion(edit, name, motion_type):
             g = f0 + f - x["frame"]
             for part in rig_pose.MARK_CLIPS[x["name"]][1]:
                 show(f, m, g, part)
-                if part in m.bones:
+                # (moved only while it shows: a clip's last frame, hidden, keeps its pop's size, which left the
+                # motion's last frame off rest)
+                if part in m.bones and part in m.opacity and float(m.opacity[part].value(g)) > 0:
                     _add(bodies[f], part, rig_pose._bone_at(m.bones[part], g))
     morphs, spans = {}, {}  # the effects' morphs, which no channel sets; name -> [(from, to, c0, c1)]
     for x in edit["effects"]:  # its fullest stretch looping from..to, coming in and going over EFFECT_FADE
@@ -399,11 +423,14 @@ def _edit_motion(edit, name, motion_type):
                 if part in m.opacity:
                     gone = bodies[f]["_hidden"]
                     gone[part] = min(gone.get(part, 100.0), float(m.opacity[part].value(g)))
+    # (the morphs held while hidden, eased off toward the motion's ends over EFFECT_FADE: at rest on its first and
+    # last frame, as every track)
+    ends = [min(1.0, f / EFFECT_FADE, (frames - f) / EFFECT_FADE) for f in range(frames + 1)]
     for effect, sp in spans.items():
         m = _effect(effect)[0]
         for part in rig_pose.EFFECTS[effect][2]:
             for target, track in m.morphs.get(part, {}).items():
-                morphs[part, target] = [float(track.value(_effect_frame(sp, f))) for f in range(frames + 1)]
+                morphs[part, target] = [e * float(track.value(_effect_frame(sp, f))) for f, e in enumerate(ends)]
     armed = motion_type in ("human", "legfix")  # (rig_pose: an avatar whose arms do not move waves its body)
     for x in edit["gestures"]:  # its body from its frame, the face left to the keys (rig_pose.FACE_BONES)
         g_m = _gesture(x["name"] if armed else rig_pose.ARMLESS_GESTURE.get(x["name"], x["name"]))
