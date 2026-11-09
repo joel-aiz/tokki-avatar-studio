@@ -102,7 +102,7 @@ def face_data():
         "eyesWide": [_num(v) for v in fc.EYES_WIDE], "cheekRaise": [_num(v) for v in fc.CHEEK_RAISE],
         "mouthMax": _num(fc.MOUTH_MAX), "teethHide": [_num(v) for v in fc.TEETH_HIDE], "mouthOpening": _num(fc.MOUTH_OPENING),
         "mouthInner": fc.MOUTH_INNER, "angerRed": fc.ANGER_RED,
-        "skinColors": list(fc.SKIN_COLORS), "skinChannels": list(fc.SKIN_CHANNELS),
+        "skinColors": list(fc.SKIN_COLORS), "skinChannels": list(fc.SKIN_CHANNELS), "skinParts": list(fc.SKIN_PARTS),
         "mouthTargets": dict(fc.MOUTH_TARGETS), "spoken": sorted(fc.SPOKEN), "shutShapes": sorted(fc.SHUT_SHAPES),
         "openShapes": sorted(fc.OPEN_SHAPES),
         "lidTargets": dict(fc.LID_TARGETS), "browTargets": dict(fc.BROW_TARGETS),
@@ -155,7 +155,11 @@ def face_cases(seed=7):
         {"expr:sulky": 0.2, "press_lips": 0.4, "press_lips@lips": 0.7}, {"mark_exclaim": 1.2}, {"smile": 2, "gaze_x": -3},
         {"mouth_e": 1, "mouth_open": 1, "expr:sad": 1}, {"blink": 1, "expr:angry": 1, "brow_angry": 1},
         {"expr:sulky": 0.4, "expr:sulky@skin": 0.4, "expr:angry@cheeks": 0.3, "expr:angry@eyes": 0.3},
-        {"expr:angry": 0.5, "expr:angry@skin": 0.0, "expr:sulky@skin": 0.6}]
+        {"expr:angry": 0.5, "expr:angry@skin": 0.0, "expr:sulky@skin": 0.6},
+        # the scared face's shade (fc.SKIN_PARTS) follows the held face: none for a fear only passing over a surprise,
+        # the held one's own, and the held weight (0.3) where the regions' (0.9) differ
+        {"expr:surprise": 0.8, "expr:surprise@skin": 0.8, **{f"expr:fear@{r}": 0.5 for r in fc.REGIONS}},
+        {"expr:fear": 0.5, "expr:fear@skin": 0.5}, {"expr:fear@eyes": 0.9, "expr:fear@skin": 0.3}]
     rng = random.Random(seed)
     chans, emos = list(fc.CHANNELS), [n for n in expressions.EXPRESSIONS if n != "neutral"]
     for i in range(200):

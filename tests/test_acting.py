@@ -1211,6 +1211,50 @@ def test_a_passing_or_hidden_feeling_does_not_flash_the_skin():
     assert skin_red(fc.controls(perf.pose(at))) == pytest.approx(held)
 
 
+def fear_shade(controls):
+    return controls.opacity.get("fear_shade", fc.rest_opacity("fear_shade"))
+
+
+def test_the_fear_shade_takes_its_weight_from_the_held_face_only():
+    """fc.SKIN_PARTS: the scared face's shade over the upper face (fear_shade) comes and goes with the held faces, as
+    the skin's color does. A fear only passing over a surprised face, region by region, leaves it as the held face has
+    it (none); a held fear brings its own."""
+    surprised = {"expr:surprise": 0.8, f"expr:surprise@{fc.SKIN}": 0.8}
+    passing = {f"expr:fear@{r}": 0.5 for r in fc.REGIONS}
+    assert fear_shade(fc.controls({**surprised, **passing})) == pytest.approx(fear_shade(fc.controls(surprised)))
+    assert fear_shade(fc.controls({**surprised, **passing})) == 0
+    scared = {"expr:fear": 0.5, f"expr:fear@{fc.SKIN}": 0.5}
+    assert fear_shade(fc.controls(scared)) == pytest.approx(100 * 0.5 * 0.8)  # (the held fear's own, at its weight 0.8)
+    assert fear_shade(fc.controls({"expr:fear": 0.5})) == pytest.approx(100 * 0.5 * 0.8)  # (a pose without it: the plain weight)
+
+
+def shade_flash(perf):
+    """How far the fear shade rises over what it is within 0.6 s before and after: a flash comes and goes."""
+    shade = [fear_shade(fc.controls(perf.pose(k / acting.FPS))) for k in range(int(perf.duration * acting.FPS))]
+    within = int(0.6 * acting.FPS)
+    return max(x - max(min(shade[max(0, k - within):k] or [x]), min(shade[k + 1:k + 1 + within] or [x]))
+               for k, x in enumerate(shade)), shade
+
+
+def test_a_fear_passing_over_a_surprised_or_shy_face_does_not_flash_the_shade():
+    """으악! (fear, short: it passes over the surprise of 깜짝이야!): the shade went up to 40 within 3 frames and out
+    again within 0.4 s, a flash over the forehead and eyes. The same for a fear passing over a shy face."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "으악! 깜짝이야! 심장 떨어질 뻔했어."}]})
+    assert perf.layers["accent"].pulses.get("expr:fear@eyes")  # (the fear passes)
+    flash, shade = shade_flash(perf)
+    assert flash < 10 and max(shade) < 10, (round(flash, 1), round(max(shade), 1))
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[부끄러움] 아 쑥스럽다 진짜. [두려움] 헉! "
+                                                              "[부끄러움] 얼굴이 빨개졌어 정말."}]})
+    assert perf.layers["accent"].pulses.get("expr:fear@eyes")
+    assert max(shade_flash(perf)[1]) < 1
+
+
+def test_a_held_fear_still_darkens_the_upper_face():
+    """The shade of a scared face held through its lines is as it was (58 at the fullest in the 무서운 이야기 sample)."""
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "[두려움] 헉… 진짜? 무서워… 누가 있었던 거야?"}]})
+    assert max(shade_flash(perf)[1]) > 40
+
+
 def test_a_take_and_a_close_do_not_flicker_the_teeth():
     """The take (TAKE) passes over the face region by region, its mouth on the lips; over the samples the drawn
     teeth never hide and show again (or show and hide) within 0.2 s: they come and go with the faces."""
