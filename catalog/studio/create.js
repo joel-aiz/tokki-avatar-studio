@@ -159,11 +159,21 @@
   }
   $("btn-create-make").onclick = makeMotion;
 
+  // a poll that fails is asked again (the server goes on making, and has paid for, the motion): the make fails only
+  // after CREATE_POLL_RETRIES more in a row
+  const CREATE_POLL_RETRIES = 3;
   async function pollCreate(id, asked) {
-    let job;
+    let job, failed = 0;
     for (;;) {
-      try { job = await fetchJson(`api/jobs/${id}`); }
-      catch (e) { job = { state: "failed", message: "진행 상태를 받지 못했습니다: " + e.message }; break; }
+      try { job = await fetchJson(`api/jobs/${id}`); failed = 0; }
+      catch (e) {
+        if (++failed > CREATE_POLL_RETRIES) {
+          job = { state: "failed", message: "진행 상태를 받지 못했습니다: " + e.message };
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
       createJob = job;
       if (mode === "create") renderCreateProgress();
       if (job.state === "done" || job.state === "failed") break;
@@ -259,7 +269,11 @@
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ draftId: d.draftId, selection: sel }) });
       } catch (e) {
-        if (token === createPreviewToken) createStatus("미리보기를 만들지 못했습니다: " + e.message);
+        // (the draft before is stopped: the history and the save button point at this one now)
+        if (token === createPreviewToken && mode === "create") {
+          still();
+          createStatus(`v${d.v} 미리보기를 만들지 못했습니다: ` + e.message);
+        }
         return;
       }
       createPreviews.set(key, res);
