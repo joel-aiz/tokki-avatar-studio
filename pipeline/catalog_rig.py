@@ -63,7 +63,7 @@ from raster import part_mask
 import motions as motion_defs
 import user_motions
 
-ROOT =Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent
 RIGGED = Path(os.environ.get("AVATAR_RIGGED_DIR") or ROOT / "catalog" / "rigged")  # env: a separate store (tests)
 WORK = ROOT / "build" / "catalog_items"
 CANVAS = (545, 763)

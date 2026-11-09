@@ -66,6 +66,30 @@ def test_store_info_is_made_again_after_a_user_motion_is_saved(monkeypatch):
         assert len(calls) == expected_runs
 
 
+def test_an_unreadable_user_motion_file_does_not_break_the_manifest(tmp_path, monkeypatch):
+    """The real path: get_store_info runs pipeline/catalog_rig.py --store-info in a subprocess and reads its stdout as
+    JSON. A designer motion file that cannot be read is named on stderr and left out; the good one is listed."""
+    import motion_edit
+    import user_motions
+    folder = tmp_path / "made"
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", folder)
+    monkeypatch.setenv("AVATAR_USER_MOTIONS_DIR", str(folder))  # (what the subprocess reads)
+    edit, _ = motion_edit.clean_edit({"frames": 30, "face_span": [4, 26], "keys": []}, None)
+    user_motions.save("u_good", "멀쩡한 모션", "동작", motion_edit.build(edit, None, "u_good"), edit, "", None)
+    (folder / "u_broken.json").write_text("{not json")
+    studio_server._store_info_cache["mtime"] = None
+    studio_server._store_info_cache["data"] = None
+    try:
+        info = studio_server.get_store_info()
+    finally:
+        studio_server._store_info_cache["mtime"] = None
+        studio_server._store_info_cache["data"] = None
+    assert info["motions"]["u_good"]["label"] == ["동작", "멀쩡한 모션"] and "u_broken" not in info["motions"]
+    proc = subprocess.run([sys.executable, str(ROOT / "pipeline" / "catalog_rig.py"), "--store-info"],
+                          cwd=ROOT, capture_output=True, text=True, check=True)
+    assert json.loads(proc.stdout) == info and "u_broken.json" in proc.stderr
+
+
 def test_get_store_info_propagates_subprocess_failure():
     studio_server._store_info_cache["mtime"] = None
     studio_server._store_info_cache["data"] = None

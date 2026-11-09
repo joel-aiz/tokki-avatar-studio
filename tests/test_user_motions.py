@@ -116,7 +116,9 @@ def test_a_file_that_cannot_be_read_is_skipped_with_a_line(tmp_path, monkeypatch
     (tmp_path / "cry.json").write_text(json.dumps({**good, "name": "cry"}))  # never a code motion's name
     (tmp_path / "notes.txt").write_text("not a motion")
     assert set(user_motions.load_all()) == {"u_hungry"}
-    lines = capsys.readouterr().out.strip().splitlines()
+    got = capsys.readouterr()
+    assert got.out == ""  # (stdout is the --store-info JSON's: the lines go to stderr)
+    lines = got.err.strip().splitlines()
     assert len(lines) == 4  # one line for each file that is not taken, naming it
     for file in ("cry.json", "u_broken.json", "u_nomotion.json", "u_renamed.json"):
         assert sum(file in line for line in lines) == 1

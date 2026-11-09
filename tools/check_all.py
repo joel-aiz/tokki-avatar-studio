@@ -26,6 +26,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -461,6 +462,19 @@ def run_acting(run, quick, workers, progress):
     return len(todo)
 
 
+_no_user_motions = None  # the empty folder isolate_stores points the designers' motions at (removed when we exit)
+
+
+def isolate_stores():
+    """The stores a check run makes and reads, set before catalog_rig is imported: the check store for the rigs
+    (never the studio's) and an empty folder for the motions designers made on this Mac (user_motions): the full
+    check is of the code's motions, and catalog_rig.generate(items, None) makes every one all_motions() lists."""
+    global _no_user_motions
+    os.environ["AVATAR_RIGGED_DIR"] = str(STORE)
+    _no_user_motions = tempfile.TemporaryDirectory(prefix="check_user_motions_")
+    os.environ["AVATAR_USER_MOTIONS_DIR"] = _no_user_motions.name
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--groups", nargs="+", choices=list(GROUPS), default=list(GROUPS))
@@ -473,7 +487,7 @@ def main():
         write_checklist()
         print(CHECKLIST)
         return 0
-    os.environ["AVATAR_RIGGED_DIR"] = str(STORE)  # (before catalog_rig is imported: never the studio's store)
+    isolate_stores()  # (before catalog_rig is imported)
     run = Run(args.groups, args.quick)
     run.save()  # (listed as going from the start)
     order = [g for g in GROUPS if g in args.groups]

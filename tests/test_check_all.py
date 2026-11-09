@@ -160,6 +160,32 @@ def test_the_combinations_are_real_and_each_face_acts(catalog):
     assert any(c.get("quick") for c in combos) and check_all.combos(quick=True) != combos
 
 
+def test_the_full_check_never_makes_or_checks_a_motion_designers_made(tmp_path, monkeypatch):
+    """check_all makes the motions through catalog_rig.generate(items, None) = every motion of all_motions() and
+    checks those the check store lists: the motions designers made on this Mac (user_motions) stay out of it."""
+    import motion_edit
+    import user_motions
+    folder = tmp_path / "made"
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", folder)
+    edit, _ = motion_edit.clean_edit({"frames": 30, "face_span": [4, 26], "keys": []}, None)
+    user_motions.save("u_made", "만든 모션", "동작", motion_edit.build(edit, None, "u_made"), edit, "", None)
+    listed = ("import json, sys; sys.path.insert(0, 'tools'); import check_all; {setup}; import catalog_rig; "
+              "print(json.dumps([n for n in catalog_rig.store_info()['motions'] if n.startswith('u_')]))")
+    env = {**os.environ, "AVATAR_USER_MOTIONS_DIR": str(folder), "AVATAR_CHECK_STORE": str(tmp_path / "store")}
+
+    def motions_listed(setup):
+        proc = subprocess.run([sys.executable, "-c", listed.format(setup=setup)], cwd=ROOT, env=env,
+                              capture_output=True, text=True, check=True)
+        return json.loads(proc.stdout)
+    assert motions_listed("pass") == ["u_made"]  # (the studio's store has it)
+    assert motions_listed("check_all.isolate_stores()") == []
+    # main() sets the stores first, before any run is made
+    monkeypatch.setattr(sys, "argv", ["check_all.py", "--groups", "parts"])
+    monkeypatch.setattr(check_all, "isolate_stores", lambda: (_ for _ in ()).throw(RuntimeError("isolated")))
+    with pytest.raises(RuntimeError, match="isolated"):
+        check_all.main()
+
+
 @pytest.mark.skipif(not CHROME.exists() or not shutil.which("node"), reason="needs Chrome and node")
 def test_the_check_tab_lists_dismisses_and_opens(runs, catalog, tmp_path):
     """A run made beforehand: its issues listed as cards, one dismissed (to the ignores) and shown again, one opened

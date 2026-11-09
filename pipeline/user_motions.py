@@ -11,13 +11,15 @@ edit, request, base   what made it (the edit layer, what the designer asked, the
 
 catalog_rig.all_motions() and motion_labels() list these after the code's, which is all the studio's motion tab,
 the rigging jobs and the viewer's manifest read. Tests, the full check, run.sh and the engine bundle use
-motions.ALL (pipeline/motions.py) and never see them. A file that cannot be read is skipped with a line printed,
-never a stop of the studio's motion list.
+motions.ALL (pipeline/motions.py) and never see them (tools/check_all.py and the tests point
+AVATAR_USER_MOTIONS_DIR at an empty folder of their own). A file that cannot be read is skipped with a line on
+stderr, never a stop of the studio's motion list.
 """
 import dataclasses
 import json
 import os
 import re
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -128,7 +130,8 @@ def load_all():
                 raise ValueError(f"모션의 이름({motion.name})이 파일 이름과 다릅니다")
             out[path.stem] = motion
         except ValueError as e:
-            print(f"[user_motions] {path.name}을(를) 건너뜁니다: {e}", flush=True)
+            # (stderr: catalog_rig.py --store-info prints the manifest's JSON on stdout, which the studio parses)
+            print(f"[user_motions] {path.name}을(를) 건너뜁니다: {e}", file=sys.stderr, flush=True)
     return out
 
 

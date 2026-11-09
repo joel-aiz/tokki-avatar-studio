@@ -15,7 +15,7 @@ __pycache__/
 .DS_Store
 
 # motions designers made in the studio (모션 만들기): kept on this Mac only
-user_motions/
+/user_motions/
 
 # agent work notes of a plan being carried out (not the project's)
 .superpowers/
