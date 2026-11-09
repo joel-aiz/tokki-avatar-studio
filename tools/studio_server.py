@@ -88,11 +88,27 @@ API (JSON)
                               at most 64 MB); refused when iOS / Android would play it otherwise (lottie_compat)
   POST /api/timing            {"what", "ms", ...}: a step the page timed, into build/studio_timing.jsonl with the
                               server's own (every API request and its steps, every job): tools/timing_report.py
+  GET  /api/motion-ai/settings the AI connection of 모션 만들기 (local_settings.ai_settings: {"mode", "keySet", "keyTail",
+                              "claudeFound", "model", "effort", "dailyUsd", "spentTodayUsd"}; never the key)
+  POST /api/motion-ai/settings {"mode"?, "apiKey"?, "model"?, "effort"?, "dailyUsd"?} -> written to .env.local and set in
+                              the server's environment (an empty apiKey keeps the key) -> the settings as GET gives them
+  POST /api/motion-create     {"request" (at most 2000 characters), "base"?: a motion's name, "image"?: {"mediaType",
+                              "data": base64, at most 5 MB}} -> a job (action "create", as /api/jobs) asking the AI for
+                              the motion; its "result": {"draftId", "edit", "fixes", "warnings", "usage", "note", "mode",
+                              "base"}, the draft kept in build/motion_drafts/<draftId>.json (the 50 newest); "usage"
+                              on the job when the AI answered (paid for) even if the answer could not be used
+  POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
+                              the avatar (as /api/rig: its items made first)
+  POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
+                              -> {"name", "label", "kind"}; {"action": "delete", "name"} -> {"deleted", "job": the delete
+                              job of its rigged fragments or null}; {"action": "import", "data"} -> {"name"}
+  GET  /api/user-motions/<name>/export  the motion's file (user_motions.export), for import elsewhere
   GET  /lab/joints/           the 모아보기 tab's page (tools/joint_split/page.html), in a frame
   POST /api/lab/joints/package {"selection"} -> its rig package (tools/joint_split/export.package: every item rigged
                               on the spot, the limb joints)
 """
 import argparse
+import dataclasses
 import errno
 import json
 import os
@@ -115,7 +131,12 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import catalog_rig  # noqa: E402
 import check_all  # noqa: E402
 import engine_package  # noqa: E402
+import local_settings  # noqa: E402
 import lottie_compat  # noqa: E402
+import motion_ai  # noqa: E402
+import motion_data  # noqa: E402
+import motion_edit  # noqa: E402
+import motion_style  # noqa: E402
 import motion_types  # noqa: E402
 import user_motions  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
@@ -130,6 +151,14 @@ LOG_LINES = 200
 OUTPUT_DIR = Path(os.environ.get("AVATAR_OUTPUT_DIR") or ROOT / "output")  # env: a separate folder (tests)
 MAX_EXPORT = 64 << 20  # a Lottie exported (a knit skirt flaring with the legs was 18 MB)
 MOTION_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+# 모션 만들기: the drafts (each one the AI made, before it is saved) and what a request may carry
+DRAFTS_DIR = Path(os.environ.get("AVATAR_MOTION_DRAFTS_DIR") or ROOT / "build" / "motion_drafts")
+DRAFTS_KEPT = 50
+DRAFT_ID = re.compile(r"[0-9a-f]{12}")
+CREATE_REQUEST_MAX = 2000      # a request's characters
+CREATE_BODY_MAX = 8 << 20      # a request with its reference image (5 MB, base64)
+USER_MOTION_BODY_MAX = 16 << 20  # a motion file imported (every frame in it)
+LOGGED_REQUEST = 80            # a request's characters a job's label (and so its log and timing line) shows
 
 # ---------------------------------------------------------------- timing: how long each thing took
 # One JSON line per request, job and step of the page ({"at", "what", "ms", ...}) in build/studio_timing.jsonl, and
@@ -504,6 +533,237 @@ def rig_pose_play(body):
             "face": {"brows": brows, "cheeks": bool(selection.get(CHEEK_PART))}}  # cheeks: a 볼 꾸미기 to raise
 
 
+# ---------------------------------------------------------------- 모션 만들기: the AI connection, drafts, saving
+# The designer asks for a motion (a job: motion_ai.generate -> motion_edit.clean_edit -> build -> style_warnings), the
+# draft is kept in DRAFTS_DIR, played on the avatar (create_preview) and saved as a motion of the studio's
+# (user_motions). The request and its image go to the job through create_inputs, never into the job itself: the job is
+# shown to the page, printed and timed, and those carry at most LOGGED_REQUEST characters of the request. The API key
+# is written to .env.local and os.environ and never answered, printed or timed.
+settings_lock = threading.Lock()
+user_motions_lock = threading.Lock()
+create_inputs = {}  # job id -> (request, base name, base Motion, image) of a create job not yet run
+SETTING_NAMES = {"mode": "MOTION_AI", "apiKey": "ANTHROPIC_API_KEY", "model": "MOTION_AI_MODEL",
+                 "effort": "MOTION_AI_EFFORT", "dailyUsd": "MOTION_AI_DAILY_USD"}
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}")
+API_KEY_MAX = 400
+DAILY_USD_MAX = 10_000.0
+DRAFT_MOTION = "u_draft"  # a draft's motion's name until it is saved under its own
+
+
+class JobFailed(Exception):
+    """A job that could not be done for a reason the designer can act on (the message, Korean): failed without a
+    traceback in its log."""
+
+
+def clean_ai_settings(body):
+    """{variable: value} of a POST /api/motion-ai/settings body to write. A field left out, or an empty apiKey, keeps
+    what is set. ValueError (Korean, never with the key in it) for a value that cannot be one."""
+    if not isinstance(body, dict):
+        raise ValueError("설정은 JSON 객체여야 합니다")
+    unknown = set(body) - set(SETTING_NAMES)
+    if unknown:
+        raise ValueError(f"모르는 설정: {', '.join(sorted(str(k)[:40] for k in unknown))}")
+    out = {}
+    if body.get("mode") is not None:
+        if body["mode"] not in local_settings.MODES:
+            raise ValueError(f"연결 방식은 {', '.join(local_settings.MODES)} 중 하나여야 합니다")
+        out["MOTION_AI"] = body["mode"]
+    key = body.get("apiKey")
+    if key is not None:
+        if not isinstance(key, str):
+            raise ValueError("API 키는 글이어야 합니다")
+        key = key.strip()
+        if key and (len(key) > API_KEY_MAX or not key.isprintable() or any(c.isspace() for c in key)):
+            raise ValueError("API 키에는 공백·줄바꿈·제어 문자를 넣을 수 없습니다")
+        if key:
+            out["ANTHROPIC_API_KEY"] = key
+    if body.get("model") is not None:
+        if not isinstance(body["model"], str) or not MODEL_ID.fullmatch(body["model"]):
+            raise ValueError("모델 이름은 영문·숫자·.-_:@ 100자까지여야 합니다")
+        out["MOTION_AI_MODEL"] = body["model"]
+    if body.get("effort") is not None:
+        if body["effort"] not in local_settings.EFFORTS:
+            raise ValueError(f"effort는 {', '.join(local_settings.EFFORTS)} 중 하나여야 합니다")
+        out["MOTION_AI_EFFORT"] = body["effort"]
+    usd = body.get("dailyUsd")
+    if usd is not None:
+        if isinstance(usd, bool) or not isinstance(usd, (int, float)) or not 0 < usd <= DAILY_USD_MAX:
+            raise ValueError(f"하루 상한은 0보다 크고 {DAILY_USD_MAX:,.0f} 이하인 달러 금액이어야 합니다")
+        out["MOTION_AI_DAILY_USD"] = str(float(usd))
+    return out
+
+
+def save_ai_settings(body):
+    """POST /api/motion-ai/settings: the values written to .env.local (local_settings.ENV_FILE) and set in os.environ,
+    which the AI connection reads -> the settings as the screen shows them (local_settings.ai_settings: no key)."""
+    values = clean_ai_settings(body)
+    with settings_lock:
+        for name, value in values.items():
+            local_settings.write_env_value(local_settings.ENV_FILE, name, value)
+            os.environ[name] = value
+    return local_settings.ai_settings()
+
+
+def clean_create(body):
+    """(request, base name or None, base Motion or None, image or None) of a POST /api/motion-create body; ValueError
+    (Korean) when it is not one: an empty or too long request, a base that is no motion, an image the AI cannot take
+    (motion_ai's types and size)."""
+    if not isinstance(body, dict):
+        raise ValueError("요청은 JSON 객체여야 합니다")
+    request = body.get("request")
+    if not isinstance(request, str) or not request.strip():
+        raise ValueError("요청을 적어 주세요")
+    request = request.strip()
+    if len(request) > CREATE_REQUEST_MAX:
+        raise ValueError(f"요청은 {CREATE_REQUEST_MAX}자까지 쓸 수 있습니다")
+    base_name, base = body.get("base") or None, None
+    if base_name is not None:
+        known = catalog_rig.all_motions() if isinstance(base_name, str) else {}
+        if base_name not in known:
+            raise ValueError(f"베이스 모션을 찾지 못했습니다: {str(base_name)[:64]}")
+        base = known[base_name]
+    image = body.get("image")
+    if image is not None:
+        try:
+            motion_ai._image_block(image)  # (the checks the AI's request makes of it, before a job is queued)
+        except motion_ai.MotionAIError as e:
+            raise ValueError(str(e)) from None
+    return request, base_name, base, image
+
+
+def create_label(request):
+    return "모션 만들기: " + " ".join(request.split())[:LOGGED_REQUEST]
+
+
+def prune_drafts():
+    """Only the DRAFTS_KEPT newest drafts are kept."""
+    try:
+        drafts = sorted(DRAFTS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for path in drafts[DRAFTS_KEPT:]:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass  # (one removed while we looked: the next draft prunes again)
+
+
+def write_draft(draft):
+    DRAFTS_DIR.mkdir(parents=True, exist_ok=True)
+    path = DRAFTS_DIR / f"{draft['id']}.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(draft, ensure_ascii=False))
+    tmp.replace(path)
+    prune_drafts()
+
+
+def read_draft(draft_id):
+    """(the draft's record, its Motion); ValueError (Korean) for an id that is not one or a draft not kept."""
+    if not isinstance(draft_id, str) or not DRAFT_ID.fullmatch(draft_id):
+        raise ValueError("시안 id가 올바르지 않습니다")
+    try:
+        draft = json.loads((DRAFTS_DIR / f"{draft_id}.json").read_text())
+        return draft, motion_data.motion_from_data(draft["motion"])
+    except FileNotFoundError:
+        raise ValueError(f"시안을 찾지 못했습니다 (최근 {DRAFTS_KEPT}개만 남습니다)") from None
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ValueError("시안 파일을 읽지 못했습니다. 다시 만들어 주세요") from None
+
+
+def run_create(job, progress):
+    """A create job: the AI asked once (never again by itself), its answer checked and made into a motion, the
+    draft kept -> {"draftId", "edit", "fixes", "warnings", "usage", "note", "mode", "base"}. JobFailed (Korean) when
+    the AI could not be asked or its answer cannot be used."""
+    inputs = create_inputs.pop(job["id"], None)
+    if inputs is None:
+        raise JobFailed("요청 내용을 찾지 못했습니다. 다시 만들어 주세요")
+    request, base_name, base, image = inputs
+    steps = job["timing"] = {"mode": local_settings.mode()}
+    started = time.time()
+    progress(0, 2, "Claude에게 모션을 묻는 중")
+    try:
+        got = motion_ai.generate(request, base, image)
+    except motion_ai.MotionAIError as e:
+        raise JobFailed(f"Claude에게 모션을 받지 못했습니다: {e}") from None
+    steps["ask"] = round(time.time() - started, 2)
+    job["usage"] = got["usage"]  # (paid for, even when the answer cannot be used)
+    progress(1, 2, "받은 모션을 검사하고 만드는 중")
+    started = time.time()
+    try:
+        edit, fixes = motion_edit.clean_edit(got["edit"], base)
+    except ValueError as e:
+        raise JobFailed(f"AI가 준 모션 데이터를 쓸 수 없습니다: {str(e)[:300]}") from None
+    motion = motion_edit.build(edit, base, DRAFT_MOTION)
+    warnings = motion_style.style_warnings(motion)
+    draft = {"id": uuid.uuid4().hex[:12], "request": request, "base": base_name, "edit": edit, "fixes": fixes,
+             "warnings": warnings, "usage": got["usage"], "mode": got["mode"], "note": edit.get("note", ""),
+             "created": time.time(), "motion": motion_data.motion_to_data(motion)}
+    write_draft(draft)
+    steps["build"] = round(time.time() - started, 2)
+    progress(2, 2, f"시안 완료 (고친 곳 {len(fixes)}개, 경고 {len(warnings)}개)")
+    return {"draftId": draft["id"], **{k: draft[k] for k in ("edit", "fixes", "warnings", "usage", "note", "mode",
+                                                              "base")}}
+
+
+def create_preview(body):
+    """POST /api/motion-create/preview {"draftId", "selection"}: the draft played on the selection's avatar, as the
+    motion tab will play it once saved (its motion type's version: motion_types.variant), the items it needs made
+    first (as rig_pose_play) -> {"lottie", "frames", "missing", "made"}."""
+    if not isinstance(body, dict):
+        raise ValueError("요청은 JSON 객체여야 합니다")
+    _, motion = read_draft(body.get("draftId"))
+    selection = body.get("selection")
+    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
+                                                  for k, v in selection.items()):
+        raise ValueError("selection은 {슬롯: 아이템 id 또는 null}이어야 합니다")
+    catalog = Catalog()
+    with stage("ensure"):
+        made = ensure_items(catalog, [selection], "모션 만들기 준비") + ensure_arm_fragments(catalog, selection)
+    with acting_lock, stage("compose"):
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        mtype = motion_types.type_of_selection(catalog, selection)[0]
+        lottie, missing = catalog_rig.live_compose(catalog, selection, motion_types.variant(motion, mtype),
+                                                   acting_state["head_box"], acting_state["rigs"])
+    return {"lottie": lottie, "frames": motion.frames, "missing": missing, "made": ["/".join(s) for s in made]}
+
+
+def user_motion_action(body):
+    """POST /api/user-motions:
+    {"action": "save", "draftId", "name", "label", "kind", "replace"?} -> {"name", "label", "kind"}: the draft kept as
+        a motion of the studio's (a name already kept only with "replace": true);
+    {"action": "delete", "name"} -> {"deleted", "job"}: the motion's file removed and its rigged fragments with it (a
+        delete job over the items the manifest has it for; "job" its summary, None when none had it);
+    {"action": "import", "data": a motion file} -> {"name"}: kept under its name, or name_2... when that is taken.
+    ValueError (Korean) otherwise."""
+    if not isinstance(body, dict):
+        raise ValueError("요청은 JSON 객체여야 합니다")
+    action = body.get("action")
+    if action == "save":
+        draft, motion = read_draft(body.get("draftId"))
+        name = body.get("name")
+        if not user_motions.is_user_name(name):
+            raise ValueError("모션 이름은 u_로 시작하는 영문 소문자·숫자·밑줄이어야 합니다 (u_ 뒤 1~40자)")
+        with user_motions_lock:
+            if (user_motions.USER_MOTIONS_DIR / f"{name}.json").exists() and body.get("replace") is not True:
+                raise ValueError(f"{name}: 이미 있는 이름입니다. 다른 이름을 쓰거나 덮어쓰기를 골라 주세요")
+            record = user_motions.save(name, body.get("label"), body.get("kind"),
+                                       dataclasses.replace(motion, name=name), draft["edit"], draft["request"],
+                                       draft["base"])
+        return {k: record[k] for k in ("name", "label", "kind")}
+    if action == "delete":
+        name = body.get("name")
+        if not user_motions.is_user_name(name):
+            raise ValueError("스튜디오에서 만든 모션(u_로 시작)만 지울 수 있습니다")
+        with user_motions_lock:
+            user_motions.delete(name)
+        items = [tuple(key.split("/", 1)) for key, entry in catalog_rig.load_manifest()["items"].items()
+                 if name in entry.get("motions", {})]
+        job = new_job(items, [name], False, f"만든 모션 삭제: {name}", "delete") if items else None
+        return {"deleted": name, "job": summary(job) if job else None}
+    if action == "import":
+        with user_motions_lock:
+            return {"name": user_motions.import_(body.get("data"))}
+    raise ValueError('action은 "save", "delete", "import" 중 하나여야 합니다')
+
+
 def rig_package(body):
     """POST /api/rig/package: the rig package of the selection's avatar (rig_package.build), for the engine prototype
     to draw and move in the browser (the items it needs made first, as for /api/rig)."""
@@ -833,12 +1093,16 @@ def get_store_info(run=subprocess.run, mtime_fn=pipeline_mtime):
     return data
 
 
-def new_job(items, motions, force, label, action="generate", check=None):
+def new_job(items, motions, force, label, action="generate", check=None, inputs=None):
+    """A job queued. inputs: what a create job needs that the job never shows (create_inputs: the request whole, the
+    image)."""
     job = {"id": uuid.uuid4().hex[:12], "label": label, "action": action, "state": "queued", "created": time.time(),
            "items": [list(i) for i in items], "motions": motions, "force": force,
            "done": 0, "total": 0, "message": "대기 중", "log": [], "failures": []}
     if check is not None:  # a check (pipeline/checks.py): its request, and its "result" when done
         job["check"] = check
+    if inputs is not None:
+        create_inputs[job["id"]] = inputs
     with lock:
         jobs[job["id"]] = job
         job_order.append(job["id"])
@@ -853,9 +1117,10 @@ def worker():
         job_id = work.get()
         job = jobs.get(job_id)
         if not job:
+            create_inputs.pop(job_id, None)  # (dropped from the list before it ran)
             continue
         job.update(state="running", started=time.time(), message="시작")
-        action = "삭제" if job["action"] == "delete" else "생성"
+        action = {"delete": "삭제", "create": "모션 만들기"}.get(job["action"], "생성")
         print(f"[job {job_id}] {action} 시작: {job['label']} ({len(job['items'])}개 아이템)", flush=True)
 
         def progress(done, total, message):
@@ -864,6 +1129,11 @@ def worker():
             print(f"[job {job_id}] {done}/{total} {message}", flush=True)
 
         try:
+            if job["action"] == "create":
+                job["result"] = run_create(job, progress)
+                job.update(state="done", finished=time.time(), message="시안 완료")
+                print(f"[job {job_id}] 모션 만들기 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
             if job["action"] == "checkall":
                 job["result"] = run_check_all(job, progress)
                 job.update(state="done", finished=time.time(), message="전체 점검 완료")
@@ -892,6 +1162,10 @@ def worker():
                        message="완료" if not failures else f"완료 (실패 {len(failures)}개)")
             print(f"[job {job_id}] 완료: 실패 {len(failures)}개 "
                   f"({time.time() - job['started']:.1f}s)", flush=True)
+        except JobFailed as e:  # (a reason the page shows as it is: no traceback)
+            job.update(state="failed", finished=time.time(), message=f"실패: {e}")
+            job["log"].append(str(e))
+            print(f"[job {job_id}] 실패: {e}", flush=True)
         except Exception as e:  # noqa: BLE001 - report to the page
             job.update(state="failed", finished=time.time(), message=f"실패: {e}")
             job["log"].append(traceback.format_exc(limit=5))
@@ -1250,6 +1524,17 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(check_runs())
         if path == "/api/engine-package":
             return self.send_json(engine_package.info())
+        if path == "/api/motion-ai/settings":
+            return self.send_json(local_settings.ai_settings())
+        if path.startswith("/api/user-motions/") and path.endswith("/export"):
+            name = unquote(path[len("/api/user-motions/"):-len("/export")])
+            if not user_motions.is_user_name(name):
+                return self.send_json({"error": "스튜디오에서 만든 모션(u_로 시작)만 내보낼 수 있습니다"},
+                                      HTTPStatus.BAD_REQUEST)
+            try:
+                return self.send_json(user_motions.export(name))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         if path.startswith("/api/check-runs/"):
             data = check_run(unquote(path.rsplit("/", 1)[-1]))
             return self.send_json(data) if data else self.send_json({"error": "no such run"}, HTTPStatus.NOT_FOUND)
@@ -1265,9 +1550,34 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         return super().do_GET()
 
+    def motion_post(self):
+        """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create (a job), /api/motion-create/preview,
+        /api/user-motions. 400 with the reason in Korean."""
+        limit = {"/api/motion-create": CREATE_BODY_MAX, "/api/user-motions": USER_MOTION_BODY_MAX}.get(self.path, MAX_BODY)
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > limit:
+            return self.send_json({"error": f"내용이 없거나 너무 큽니다 (최대 {limit >> 20} MB)"}, HTTPStatus.BAD_REQUEST)
+        try:
+            body = json.loads(self.rfile.read(length))
+            if self.path == "/api/motion-create":
+                inputs = clean_create(body)
+                job = new_job([], None, False, create_label(inputs[0]), "create", inputs=inputs)
+                return self.send_json(summary(job), HTTPStatus.ACCEPTED)
+            act = {"/api/motion-ai/settings": save_ai_settings, "/api/motion-create/preview": create_preview,
+                   "/api/user-motions": user_motion_action}[self.path]
+            return self.send_json(act(body))
+        except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
+            return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+        except Exception as e:  # noqa: BLE001 - the studio shows it
+            traceback.print_exc()
+            return self.send_json({"error": f"{type(e).__name__}: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
     def post(self):
         if self.path == "/api/timing":
             return self.page_timing()
+        if self.path in ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview",
+                         "/api/user-motions"):
+            return self.motion_post()
         if self.path == "/api/export/lottie":  # (its own limit: a motion is often over 1 MB)
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > MAX_EXPORT:
