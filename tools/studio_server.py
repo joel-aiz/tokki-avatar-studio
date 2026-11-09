@@ -636,9 +636,11 @@ def clean_create(body):
         raise ValueError(f"요청은 {CREATE_REQUEST_MAX}자까지 쓸 수 있습니다")
     base_name, base = body.get("base") or None, None
     if base_name is not None:
-        known = catalog_rig.all_motions() if isinstance(base_name, str) else {}
+        if not isinstance(base_name, str):  # (a list or an object is no motion's name, nor a key to look up)
+            raise ValueError("베이스는 모션 이름(글)이어야 합니다")
+        known = catalog_rig.all_motions()
         if base_name not in known:
-            raise ValueError(f"베이스 모션을 찾지 못했습니다: {str(base_name)[:64]}")
+            raise ValueError(f"베이스 모션을 찾지 못했습니다: {base_name[:64]}")
         base = known[base_name]
     image = body.get("image")
     if image is not None:

@@ -182,7 +182,8 @@ def test_a_bad_request_is_refused(server, monkeypatch):
     monkeypatch.setattr(motion_ai, "IMAGE_MAX", 10)
     png = base64.b64encode(b"x" * 8).decode()
     for body in ({"request": ""}, {"request": "   "}, {"request": "x" * 2001}, {"request": 3},
-                 {"request": "x", "base": "nope"}, {"request": "x", "base": 3},
+                 {"request": "x", "base": "nope"}, {"request": "x", "base": 3}, {"request": "x", "base": ["cry"]},
+                 {"request": "x", "base": {"name": "cry"}},
                  {"request": "x", "image": {"mediaType": "image/bmp", "data": png}},
                  {"request": "x", "image": {"mediaType": "image/png", "data": ""}},
                  {"request": "x", "image": {"mediaType": "image/png", "data": "not base64!"}},
