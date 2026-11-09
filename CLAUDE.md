@@ -136,6 +136,23 @@
 
 감정을 새로 만들거나 크게 바꾸면 가이드의 모션 표도 함께 고친다.
 
+## 모션 만들기
+
+스튜디오 모션 탭의 '+' 카드로 디자이너가 말로 부탁해 모션을 만든다(`pipeline/motion_edit.py`, `motion_style.py`, `user_motions.py`,
+`motion_ai.py`, `local_settings.py`, `catalog/studio/create.js`·`settings.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
+자주 틀린 규칙:
+
+- 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`·엔진 묶음에는
+  들어가지 않는다. `catalog_rig.all_motions()`만 스튜디오 모션 탭과 리깅 작업에 더해 준다. 시험이나 도구가 이 폴더를 보게 만들지 않는다
+  (`AVATAR_USER_MOTIONS_DIR`을 빈 폴더로).
+- AI는 모션 데이터(편집 층)만 만든다. 코드를 실행하지 않고, 받은 것은 `clean_edit`을 거쳐야 `build`에 넣는다. 새 그래픽(그림 데이터)은 열려 있지 않다.
+- API 키는 `.env.local`의 `ANTHROPIC_API_KEY`에만 둔다. 응답·로그·오류 문구·타이밍 기록·사용 기록·커밋에 넣지 않는다. 설정 값에 줄바꿈이나
+  줄 구분 문자가 있으면 거절한다.
+- 만들기는 전용 작업 큐에서 한 번에 하나만 돈다(돌고 있으면 409). 일반 작업 큐에 올리지 않는다: `claude -p`가 몇 분 걸리는 동안 생성·점검·미리보기가 기다린다.
+- 스타일 검사의 범위는 기존 모션(`motions.ALL`)에서 읽는다. 손으로 정한 숫자를 더하기 전에 기존 모션이 모두 통과하는지 본다. 경고는 보이기만 하고 고치지 않는다.
+- 재료(채널·기호·효과·몸짓)는 리깅 탭 쪽(`face_channels.py`, `rig_pose.py`)에서 늘린다. `motion_edit.build`는 기호·효과·몸짓·팔 앞 사본의 재생을
+  `rig_pose`와 따로 구현하고 있어서, `rig_pose`의 재생 규칙을 고치면 `build`의 같은 부분도 고친다.
+
 ## 얼굴 연기(액팅)
 
 얼굴 채널·표정·연기자(`pipeline/face_channels.py`, `pipeline/expressions.py`, `pipeline/acting.py`)와 스튜디오
