@@ -330,10 +330,13 @@ pub(super) fn speak(stage: &mut Stage, line: &LineIn, before: &Moods, mut senten
         }
         let s = &sentences[k];
         if bitter && s.intensity >= rules.mark_point_from {
-            // the mouth smiles to one side over the face, one small bob
-            let span = py_max(0.6, s.stop - s.start);
+            // the mouth smiles to one side as the laugh comes (its first burst; the end of the words for the act
+            // alone) and as long as it lasts, one small bob
+            let laughed: Vec<&Syllable> = sylls.iter().filter(|syl| syl.pose.iter().any(|(c, _)| *c == rules.laugh)).collect();
+            let at = laughed.first().map_or_else(|| sylls.last().map_or(s.stop, |syl| syl.t1), |syl| syl.t0);
+            let lasts = py_max(laughed.last().map_or(0.0, |syl| syl.t1 - at), rules.bitter_hold);
             for (ch, v) in &rules.bitter_smile {
-                stage.accent.pulse(ch, s.start, &[(-0.2, 0.0), (0.3, *v), (span, *v), (span + 0.5, 0.0)]);
+                stage.accent.pulse(ch, at, &[(-0.2, 0.0), (0.1, *v), (lasts, *v), (lasts + 0.5, 0.0)]);
             }
             stage.body.pulse("bounce", s.stop - 0.3, &[(0.0, 0.0), (0.18, rules.bitter_bob), (0.45, 0.0)]);
         }
