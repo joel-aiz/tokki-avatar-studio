@@ -14,6 +14,9 @@ catalog/rigged/
 __pycache__/
 .DS_Store
 
+# motions designers made in the studio (모션 만들기): kept on this Mac only
+user_motions/
+
 # agent work notes of a plan being carried out (not the project's)
 .superpowers/
 # Claude Code's local settings and worktrees (not the project's)

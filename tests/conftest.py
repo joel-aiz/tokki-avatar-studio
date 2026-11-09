@@ -45,4 +45,9 @@ def isolated_studio_files(tmp_path_factory):
     path = tmp_path_factory.mktemp("mtypes") / "motion_types.json"
     os.environ["AVATAR_MOTION_TYPES"] = str(path)
     motion_types.MOTION_TYPES = path
+    # nor the motions designers made on this Mac (user_motions/): the studio's lists have the code's motions only
+    import user_motions
+    folder = tmp_path_factory.mktemp("user_motions")
+    os.environ["AVATAR_USER_MOTIONS_DIR"] = str(folder)
+    user_motions.USER_MOTIONS_DIR = folder
     yield

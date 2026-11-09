@@ -46,6 +46,26 @@ def test_get_store_info_caches_until_pipeline_mtime_changes():
     assert len(calls) == 2  # mtime moved on: a rerun
 
 
+def test_store_info_is_made_again_after_a_user_motion_is_saved(monkeypatch):
+    """A motion made in the studio is kept in the user_motions folder, not in pipeline/: the helper also re-runs
+    the subprocess when that folder's time moves, so the motion list has it without restarting the server."""
+    studio_server._store_info_cache["mtime"] = None
+    studio_server._store_info_cache["data"] = None
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"format": 4, "motions": {}}), stderr="")
+
+    folder_times = iter([0.0, 0.0, 5.0, 5.0, 7.0])
+    monkeypatch.setattr(studio_server.user_motions, "dir_mtime", lambda: next(folder_times))
+    same_pipeline = lambda: 1.0  # noqa: E731
+
+    for expected_runs in (1, 1, 2, 2, 3):  # no folder; the same; a motion saved; the same; another one saved
+        studio_server.get_store_info(run=fake_run, mtime_fn=same_pipeline)
+        assert len(calls) == expected_runs
+
+
 def test_get_store_info_propagates_subprocess_failure():
     studio_server._store_info_cache["mtime"] = None
     studio_server._store_info_cache["data"] = None

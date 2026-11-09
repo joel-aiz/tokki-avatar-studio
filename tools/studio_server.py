@@ -117,6 +117,7 @@ import check_all  # noqa: E402
 import engine_package  # noqa: E402
 import lottie_compat  # noqa: E402
 import motion_types  # noqa: E402
+import user_motions  # noqa: E402
 from catalog_model import Catalog  # noqa: E402
 
 CATALOG_DIR = ROOT / "catalog"
@@ -814,8 +815,9 @@ def pipeline_mtime():
 def get_store_info(run=subprocess.run, mtime_fn=pipeline_mtime):
     """catalog_rig.store_info(), from a fresh subprocess (pipeline/catalog_rig.py --store-info),
     so edits to the rig or the motions apply without restarting the server. Cached until a
-    pipeline file's mtime changes, so a repeated /api/manifest does not re-run the pipeline."""
-    mtime = mtime_fn()
+    pipeline file's mtime changes or a motion made in the studio is saved, replaced or deleted (the user_motions
+    folder's time), so a repeated /api/manifest does not re-run the pipeline."""
+    mtime = (mtime_fn(), user_motions.dir_mtime())
     with store_info_lock:
         if _store_info_cache["data"] is not None and _store_info_cache["mtime"] == mtime:
             return _store_info_cache["data"]

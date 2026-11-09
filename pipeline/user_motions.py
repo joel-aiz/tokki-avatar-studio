@@ -1,0 +1,201 @@
+"""Motions designers made in the studio (모션 만들기): kept on this Mac only, one JSON file each.
+
+user_motions/<name>.json (git-ignored; the folder is AVATAR_USER_MOTIONS_DIR when that is set: a test's):
+
+    {"name", "label", "kind", "motion", "edit", "request", "base", "created"}
+
+name   u_<a-z 0-9 _>, 3 to 42 characters: never a motion of the code's (the `u_` marks a made one)
+kind   "동작" or "감정": where the motion tab lists it
+motion the Motion as motion_data writes it: every frame is in the file, so the file alone plays
+edit, request, base   what made it (the edit layer, what the designer asked, the base motion's name or None)
+
+catalog_rig.all_motions() and motion_labels() list these after the code's, which is all the studio's motion tab,
+the rigging jobs and the viewer's manifest read. Tests, the full check, run.sh and the engine bundle use
+motions.ALL (pipeline/motions.py) and never see them. A file that cannot be read is skipped with a line printed,
+never a stop of the studio's motion list.
+"""
+import dataclasses
+import json
+import os
+import re
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from motion_data import motion_from_data, motion_to_data
+
+ROOT = Path(__file__).resolve().parent.parent
+USER_MOTIONS_DIR = Path(os.environ.get("AVATAR_USER_MOTIONS_DIR") or ROOT / "user_motions")
+KINDS = ("동작", "감정")
+NAME_LENGTH = (3, 42)
+NAME = re.compile(r"u_[a-z0-9_]{1,40}")
+
+
+def is_user_name(name):
+    """Whether a motion's name is a made one's (the code's motions never start with `u_`)."""
+    return isinstance(name, str) and NAME.fullmatch(name) is not None
+
+
+def _check_name(name):
+    if not is_user_name(name):
+        raise ValueError(f"모션 이름은 u_로 시작하는 영문 소문자·숫자·밑줄 {NAME_LENGTH[0]}~{NAME_LENGTH[1]}자여야 합니다 ({name!r})")
+    return name
+
+
+def _path(name):
+    return USER_MOTIONS_DIR / f"{_check_name(name)}.json"
+
+
+def _check_fields(label, kind, edit, request, base):
+    if kind not in KINDS:
+        raise ValueError(f"종류는 {' 또는 '.join(KINDS)}이어야 합니다 ({kind!r})")
+    if not isinstance(label, str) or not label.strip():
+        raise ValueError("표시 이름이 비어 있습니다")
+    if not isinstance(edit, dict):
+        raise ValueError("편집 층은 객체여야 합니다")
+    if not isinstance(request, str):
+        raise ValueError("요청은 글이어야 합니다")
+    if base is not None and not isinstance(base, str):
+        raise ValueError(f"베이스는 모션의 이름(글)이거나 없어야 합니다 ({type(base).__name__})")
+
+
+def _motion_of(data):
+    """The Motion of a record's "motion" (ValueError if that is not a motion)."""
+    try:
+        return motion_from_data(data["motion"])
+    except Exception as e:  # noqa: BLE001 - whatever is wrong with the data, it is one answer
+        raise ValueError(f"모션 데이터를 읽을 수 없습니다 ({type(e).__name__}: {e})") from e
+
+
+def save(name, label, kind, motion, edit, request, base):
+    """Keep a motion as user_motions/<name>.json (replacing the one of that name, which keeps when it was made)
+    and give the file's record. base: the name of the motion it was made over, or None."""
+    _check_name(name)
+    _check_fields(label, kind, edit, request, base)
+    if motion.name != name:
+        raise ValueError(f"모션의 이름({motion.name})이 저장할 이름({name})과 다릅니다")
+    path = _path(name)
+    created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        created = json.loads(path.read_text())["created"]
+    except (OSError, ValueError, KeyError, TypeError):  # not there yet, or not readable: made now
+        pass
+    record = {"name": name, "label": label.strip(), "kind": kind, "motion": motion_to_data(motion), "edit": edit,
+              "request": request, "base": base, "created": created}
+    text = json.dumps(record, ensure_ascii=False, indent=1)
+    USER_MOTIONS_DIR.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=USER_MOTIONS_DIR, suffix=".tmp")  # whole or not at all: the studio may be reading
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    return json.loads(text)
+
+
+def _read(path):
+    """The record in a file (ValueError naming what is wrong with it)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise ValueError(f"읽을 수 없습니다 ({e})") from e
+    if not isinstance(data, dict):
+        raise ValueError("모션 파일이 아닙니다")
+    if data.get("name") != path.stem or not is_user_name(path.stem):
+        raise ValueError(f"파일 이름과 모션 이름이 맞지 않거나 u_ 이름이 아닙니다 ({data.get('name')!r})")
+    if data.get("kind") not in KINDS or not isinstance(data.get("label"), str) or not data["label"].strip():
+        raise ValueError("종류나 표시 이름이 맞지 않습니다")
+    if not isinstance(data.get("motion"), dict):
+        raise ValueError("모션 데이터가 없습니다")
+    return data
+
+
+def _files():
+    return sorted(p for p in USER_MOTIONS_DIR.glob("*.json") if p.is_file())
+
+
+def load_all():
+    """{name: Motion} of the motions in the folder, in the order of their names. A file that cannot be read
+    (not JSON, not a motion, named otherwise than its file) is left out, with a line printed naming it."""
+    out = {}
+    for path in _files():
+        try:
+            data = _read(path)
+            motion = _motion_of(data)
+            if motion.name != path.stem:
+                raise ValueError(f"모션의 이름({motion.name})이 파일 이름과 다릅니다")
+            out[path.stem] = motion
+        except ValueError as e:
+            print(f"[user_motions] {path.name}을(를) 건너뜁니다: {e}", flush=True)
+    return out
+
+
+def labels():
+    """{name: (kind, label)} of the motions in the folder (read from the records, without making the motions)."""
+    out = {}
+    for path in _files():
+        try:
+            data = _read(path)
+        except ValueError:
+            continue  # (load_all says which files it left out)
+        out[path.stem] = (data["kind"], data["label"])
+    return out
+
+
+def delete(name):
+    path = _path(name)
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        raise ValueError(f"{name}: 그런 모션이 없습니다") from None
+
+
+def export(name):
+    """The record of a motion, as a file would hold it: the designer hands it to someone for import_."""
+    path = _path(name)
+    if not path.is_file():
+        raise ValueError(f"{name}: 그런 모션이 없습니다")
+    try:
+        return _read(path)
+    except ValueError as e:
+        raise ValueError(f"{name}: {e}") from e
+
+
+def _free_name(name):
+    """name, or name_2, name_3, ... (the first that no file has), within the length a name may have."""
+    n, candidate = 1, name
+    while _path(candidate).exists():
+        n += 1
+        suffix = f"_{n}"
+        candidate = name[:NAME_LENGTH[1] - len(suffix)] + suffix
+    return candidate
+
+
+def import_(data):
+    """Keep a record that export gave (on this Mac or another) as a motion of its own and give its name: the
+    record's name when no motion has it, else name_2, name_3, ... (an import never replaces a motion)."""
+    if not isinstance(data, dict):
+        raise ValueError("가져올 모션 파일이 아닙니다")
+    _check_name(data.get("name"))
+    edit, request, base = data.get("edit", {}), data.get("request", ""), data.get("base")
+    _check_fields(data.get("label"), data.get("kind"), edit, request, base)
+    if not isinstance(data.get("motion"), dict):
+        raise ValueError("모션 데이터가 없습니다")
+    name = _free_name(data["name"])
+    motion = dataclasses.replace(_motion_of(data), name=name)
+    save(name, data["label"], data["kind"], motion, edit, request, base)
+    return name
+
+
+def dir_mtime():
+    """When the folder's motions last changed (0.0: no folder): the newest time of the folder and its files. The
+    folder's own moves with a file made, replaced or removed. The studio server reads its motions again then."""
+    newest = 0.0
+    for path in (USER_MOTIONS_DIR, *USER_MOTIONS_DIR.glob("*.json")):
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:  # (gone while we look)
+            pass
+    return newest
