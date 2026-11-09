@@ -26,7 +26,6 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 
-import anthropic
 import numpy as np
 
 import local_settings
@@ -309,13 +308,25 @@ def build_messages(request, base, image):
 
 # ---- asking
 
+def _sdk():
+    """The anthropic package, imported only when the API is asked: a .venv made before 모션 만들기 has none until
+    ./studio.sh installs it, and the studio must start without it (the other ways of asking need none)."""
+    try:
+        import anthropic
+    except ImportError:
+        raise MotionAIError("anthropic 패키지가 없습니다. 스튜디오를 끄고 ./studio.sh로 다시 켜면 설치됩니다 "
+                            "(또는 .venv/bin/pip install -r requirements.txt)") from None
+    return anthropic
+
+
 def _client():
     """The API client; the SDK reads ANTHROPIC_API_KEY from the environment (the tests put a client of their own)."""
-    return anthropic.Anthropic()
+    return _sdk().Anthropic()
 
 
 def _api_error(e, model):
     """A Korean message of an API error, with its status only (most specific first)."""
+    anthropic = _sdk()
     status = getattr(e, "status_code", None)
     if isinstance(e, anthropic.AuthenticationError):
         return "API 키가 맞지 않습니다 (401). 설정에서 키를 확인해 주세요"
@@ -351,6 +362,7 @@ def _edit_of(text):
 def _ask_api(system, content, model, effort):
     if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
         raise MotionAIError("API 키가 없습니다. 설정에서 키를 넣어 주세요")
+    anthropic = _sdk()
     try:
         r = _client().beta.messages.create(
             model=model, max_tokens=MAX_TOKENS, system=system, messages=[{"role": "user", "content": content}],

@@ -3,6 +3,7 @@ import copy
 import io
 import json
 import subprocess
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -341,6 +342,26 @@ def test_a_bad_image_is_refused_before_calling(monkeypatch, image, said):
     with pytest.raises(motion_ai.MotionAIError, match=said):
         motion_ai.generate("x", None, image)
     assert calls == []
+
+
+def test_the_studio_starts_without_the_anthropic_package():
+    """A .venv made before 모션 만들기 has no anthropic: ./studio.sh and ./run.sh install it (their import check has it),
+    and till then the server still starts; only the API way of asking says the package is missing (Korean)."""
+    for script in ("studio.sh", "run.sh"):
+        check = next(line for line in (ROOT / script).read_text().splitlines() if '-c "import numpy' in line)
+        assert "anthropic" in check, script
+    code = (
+        "import sys; sys.modules['anthropic'] = None\n"  # (import anthropic raises ImportError)
+        f"sys.path[:0] = [{str(ROOT / 'pipeline')!r}, {str(ROOT / 'tools')!r}]\n"
+        "import os; os.environ.update(MOTION_AI='api', ANTHROPIC_API_KEY='sk-ant-test-0000')\n"
+        "import studio_server, motion_ai\n"
+        "try:\n"
+        "    motion_ai.generate('x', None, None)\n"
+        "except motion_ai.MotionAIError as e:\n"
+        "    print('SAID', e)\n")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, timeout=300)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert "SAID anthropic 패키지가 없습니다" in done.stdout
 
 
 def test_an_empty_request_is_refused(monkeypatch):
