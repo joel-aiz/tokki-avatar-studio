@@ -1,0 +1,350 @@
+import base64
+import copy
+import io
+import json
+import subprocess
+from datetime import date, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import anthropic
+import httpx2
+import pytest
+from PIL import Image
+
+import catalog_rig
+import local_settings
+import motion_ai
+import motion_edit
+from rig_model import BoneMotion, Motion, Track
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLES = json.loads((ROOT / "catalog" / "motion_create_examples.json").read_text())["examples"]
+
+
+def _png():
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (220, 20, 20)).save(buf, "PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+PNG_B64 = _png()
+
+
+def example(example_id):
+    """An example's edit layer (catalog/motion_create_examples.json), as the AI would answer it."""
+    return copy.deepcopy(next(e["edit"] for e in EXAMPLES if e["id"] == example_id))
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    """A usage record of the test's own and the settings' defaults, whatever this Mac's environment says."""
+    monkeypatch.setenv("AVATAR_MOTION_AI_USAGE", str(tmp_path / "usage.jsonl"))
+    for k in ("MOTION_AI", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_DAILY_USD"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def _api_error(kind, status):
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    if kind is anthropic.APIConnectionError:
+        return kind(request=request)
+    if kind is anthropic.APITimeoutError:
+        return kind(request)
+    response = httpx2.Response(status, request=request)
+    return kind("Error code: %d - invalid x-api-key" % status, response=response,
+                body={"type": "error", "error": {"type": "some_error", "message": "invalid x-api-key"}})
+
+
+def fake_anthropic(monkeypatch, edit=None, raise_auth=False, error=None, stop_reason="end_turn",
+                   tokens=(5200, 3100)):
+    """The API mode with a client of the test's own (motion_ai._client): it keeps what it was asked and answers the
+    edit as the SDK's message does (a text block of JSON, the stop reason, the usage), or raises."""
+    monkeypatch.setenv("MOTION_AI", "api")
+    if not motion_ai.os.environ.get("ANTHROPIC_API_KEY"):
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-0000")
+    calls = []
+    if raise_auth:
+        error = _api_error(anthropic.AuthenticationError, 401)
+
+    def create(**kw):
+        calls.append(kw)
+        if error is not None:
+            raise error
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="thinking", thinking="..."), SimpleNamespace(type="text", text=json.dumps(edit))],
+            stop_reason=stop_reason, usage=SimpleNamespace(input_tokens=tokens[0], output_tokens=tokens[1]))
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    monkeypatch.setattr(motion_ai, "_client", lambda: client)
+    return calls
+
+
+def fake_claude(monkeypatch, edit=None, result=None, returncode=0, stderr=""):
+    """The Claude Code mode with a claude of the test's own (subprocess.run): it keeps each argv (and the call's
+    options in .runs) and prints what claude -p prints, a single result or, with --input-format stream-json, events
+    a line each."""
+    monkeypatch.setenv("MOTION_AI", "claude-code")
+    monkeypatch.setattr(local_settings, "claude_path", lambda: "/opt/fake/claude")
+    argv = []
+    fake_claude.runs = []
+
+    def run(args, **kw):
+        argv.append(list(args))
+        fake_claude.runs.append(kw)
+        out = result if result is not None else {
+            "type": "result", "subtype": "success", "is_error": False, "result": json.dumps(edit),
+            "structured_output": edit, "stop_reason": "tool_use", "total_cost_usd": 0.0789,
+            "usage": {"input_tokens": 2, "output_tokens": 900},
+            "modelUsage": {"claude-opus-5-5": {"inputTokens": 2, "outputTokens": 900, "cacheReadInputTokens": 0,
+                                               "cacheCreationInputTokens": 7000, "costUSD": 0.0789}}}
+        if "--input-format" in args:
+            text = "\n".join(json.dumps(x) for x in ({"type": "system", "subtype": "init"},
+                                                     {"type": "assistant", "message": {}}, out))
+        else:
+            text = json.dumps(out)
+        return subprocess.CompletedProcess(args, returncode, stdout=text if returncode == 0 else "", stderr=stderr)
+    monkeypatch.setattr(motion_ai.subprocess, "run", run)
+    return argv
+
+
+def usage_log(tmp_path, today_usd, monkeypatch):
+    """A usage record that has spent today_usd today through the API (and more yesterday and through Claude Code)."""
+    path = tmp_path / "usage.jsonl"
+    rows = [{"date": (date.today() - timedelta(days=1)).isoformat(), "mode": "api", "costUsd": 50.0},
+            {"date": date.today().isoformat(), "mode": "api", "costUsd": today_usd},
+            {"date": date.today().isoformat(), "mode": "claude-code", "costUsd": 9.0}]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows) + "not json\n")
+    monkeypatch.setenv("AVATAR_MOTION_AI_USAGE", str(path))
+    return path
+
+
+# ---- the API
+
+def test_the_api_request(monkeypatch):  # 가짜 client: 받은 인자를 기록하고 예시 edit를 담은 응답을 돌려준다
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    out = motion_ai.generate("배고파하는 모션", None, {"mediaType": "image/png", "data": PNG_B64})
+    kw = calls[0]
+    assert kw["model"] == "claude-opus-5-5" and kw["output_config"]["format"]["type"] == "json_schema"
+    assert kw["output_config"]["effort"] == "high" and kw["fallbacks"] == "default"
+    assert any(b["type"] == "image" for b in kw["messages"][0]["content"])
+    u = out["usage"]
+    assert u["costUsd"] == pytest.approx(u["inputTokens"] * 4e-6 + u["outputTokens"] * 20e-6)
+
+
+def test_the_api_request_in_full(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    monkeypatch.setenv("MOTION_AI_EFFORT", "medium")
+    out = motion_ai.generate("배고파하는 모션", None, {"mediaType": "image/png", "data": PNG_B64})
+    kw = calls[0]
+    assert kw["output_config"] == {"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA},
+                                   "effort": "medium"}
+    assert kw["betas"] == ["server-side-fallback-2026-07-01"] and kw["max_tokens"] == 16000
+    assert "thinking" not in kw and "tool_choice" not in kw and "temperature" not in kw
+    blocks = kw["messages"][0]["content"]
+    assert [m["role"] for m in kw["messages"]] == ["user"]  # (no prefill)
+    assert blocks[0] == {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG_B64}}
+    assert blocks[-1]["type"] == "text" and "배고파하는 모션" in blocks[-1]["text"]
+    assert isinstance(kw["system"], str) and "lid_heavy" in kw["system"]
+    assert out == {"edit": example("hungry"), "mode": "api",
+                   "usage": {"inputTokens": 5200, "outputTokens": 3100, "costUsd": pytest.approx(0.0828)}}
+    assert motion_ai.spent_today() == pytest.approx(0.0828)
+    row = json.loads(Path(motion_ai.usage_path()).read_text().splitlines()[-1])
+    assert row["mode"] == "api" and row["model"] == "claude-opus-5-5" and row["inputTokens"] == 5200
+    assert row["date"] == date.today().isoformat() and "배고파" not in json.dumps(row, ensure_ascii=False)
+
+
+def test_an_auth_error_never_carries_the_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret-abcd")
+    fake_anthropic(monkeypatch, raise_auth=True)
+    with pytest.raises(motion_ai.MotionAIError) as e:
+        motion_ai.generate("x", None, None)
+    assert "sk-ant" not in str(e.value) and "abcd" not in str(e.value)
+
+
+@pytest.mark.parametrize("kind, status, said", [
+    (anthropic.AuthenticationError, 401, "API 키가 맞지 않습니다"),
+    (anthropic.PermissionDeniedError, 403, "403"),
+    (anthropic.NotFoundError, 404, "claude-opus-5-5"),
+    (anthropic.RateLimitError, 429, "요청이 많아 잠시 뒤에 다시"),
+    (anthropic.BadRequestError, 400, "400"),
+    (anthropic.InternalServerError, 500, "500"),
+    (anthropic.APITimeoutError, None, "늦어"),
+    (anthropic.APIConnectionError, None, "연결"),
+])
+def test_the_api_errors_are_said_in_korean_with_their_status_only(monkeypatch, kind, status, said):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret-abcd")
+    fake_anthropic(monkeypatch, error=_api_error(kind, status))
+    with pytest.raises(motion_ai.MotionAIError) as e:
+        motion_ai.generate("x", None, None)
+    text = str(e.value)
+    assert said in text and "abcd" not in text and "invalid x-api-key" not in text
+    assert e.value.__cause__ is None and e.value.__suppress_context__  # (the SDK's error is not carried along)
+
+
+def test_no_key_stops_before_calling(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    with pytest.raises(motion_ai.MotionAIError, match="API 키"):
+        motion_ai.generate("x", None, None)
+    assert calls == []
+
+
+@pytest.mark.parametrize("stop, said", [("refusal", "거절"), ("max_tokens", "잘렸")])
+def test_a_refused_or_cut_answer_is_an_error_and_its_usage_is_kept(monkeypatch, stop, said):
+    fake_anthropic(monkeypatch, edit=example("hungry"), stop_reason=stop)
+    with pytest.raises(motion_ai.MotionAIError, match=said):
+        motion_ai.generate("x", None, None)
+    assert motion_ai.spent_today() > 0
+
+
+def test_an_answer_that_is_not_json_is_an_error(monkeypatch):
+    fake_anthropic(monkeypatch, edit=None)
+    with pytest.raises(motion_ai.MotionAIError, match="읽지 못했습니다"):
+        motion_ai.generate("x", None, None)
+
+
+def test_the_daily_limit_stops_before_calling(monkeypatch, tmp_path):
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    monkeypatch.setenv("MOTION_AI_DAILY_USD", "1")
+    usage_log(tmp_path, today_usd=1.2, monkeypatch=monkeypatch)
+    with pytest.raises(motion_ai.MotionAIError, match="상한"):
+        motion_ai.generate("x", None, None)
+    assert calls == []
+
+
+def test_spent_today_counts_the_api_only(monkeypatch, tmp_path):
+    usage_log(tmp_path, today_usd=1.2, monkeypatch=monkeypatch)
+    assert motion_ai.spent_today() == pytest.approx(1.2)
+    assert local_settings.ai_settings()["spentTodayUsd"] == pytest.approx(1.2)
+
+
+# ---- Claude Code
+
+def test_the_claude_code_call(monkeypatch):  # subprocess.run 가짜: argv 기록
+    argv = fake_claude(monkeypatch, edit=example("hungry"))
+    motion_ai.generate("배고파하는 모션", None, None)
+    assert argv[0][:2] == ["claude", "-p"] and "--json-schema" in argv[0] and "--output-format" in argv[0]
+    assert argv[0][argv[0].index("--tools") + 1] == ""
+
+
+def test_the_claude_code_call_in_full(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret-abcd")
+    argv = fake_claude(monkeypatch, edit=example("hungry"))
+    out = motion_ai.generate("하품하는 모션", None, None)
+    a, kw = argv[0], fake_claude.runs[0]
+    assert a[a.index("--output-format") + 1] == "json" and json.loads(a[a.index("--json-schema") + 1]) == \
+        motion_edit.EDIT_SCHEMA
+    assert a[a.index("--model") + 1] == "claude-opus-5-5" and a[a.index("--effort") + 1] == "high"
+    assert "lid_heavy" in a[a.index("--system-prompt") + 1] and "--no-session-persistence" in a
+    assert not any("하품" in x for x in a)  # (the request goes in on stdin, not as an argument)
+    assert "하품하는 모션" in kw["input"] and kw["executable"] == "/opt/fake/claude" and not kw.get("shell")
+    assert "ANTHROPIC_API_KEY" not in kw["env"]  # (the user's own login, not the team's key)
+    assert kw["cwd"] != str(ROOT) and kw["timeout"]
+    assert out["edit"] == example("hungry") and out["mode"] == "claude-code"
+    assert out["usage"] == {"inputTokens": 7002, "outputTokens": 900, "costUsd": pytest.approx(0.0789)}
+
+
+def test_claude_code_takes_an_image_through_stream_json(monkeypatch):
+    argv = fake_claude(monkeypatch, edit=example("hungry"))
+    out = motion_ai.generate("배고파하는 모션", None, {"mediaType": "image/png", "data": PNG_B64})
+    a = argv[0]
+    assert a[a.index("--input-format") + 1] == "stream-json" and a[a.index("--output-format") + 1] == "stream-json"
+    assert a[a.index("--tools") + 1] == "" and "--json-schema" in a
+    sent = json.loads(fake_claude.runs[0]["input"])
+    assert sent["type"] == "user" and sent["message"]["role"] == "user"
+    assert sent["message"]["content"][0]["type"] == "image" and "배고파하는 모션" in sent["message"]["content"][-1]["text"]
+    assert out["edit"] == example("hungry")
+
+
+@pytest.mark.parametrize("result, returncode, stderr, said", [
+    ({"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in · Please run /login"}, 0, "",
+     "로그인"),
+    (None, 1, "Invalid API key · Please run /login", "로그인"),
+    (None, 1, "something broke", "종료 코드 1"),
+    ({"type": "result", "subtype": "error_max_structured_output_retries", "is_error": True, "result": ""}, 0, "",
+     "error_max_structured_output_retries"),
+])
+def test_claude_code_failures(monkeypatch, result, returncode, stderr, said):
+    fake_claude(monkeypatch, result=result, returncode=returncode, stderr=stderr)
+    with pytest.raises(motion_ai.MotionAIError, match=said):
+        motion_ai.generate("x", None, None)
+
+
+def test_claude_code_not_on_this_mac(monkeypatch):
+    fake_claude(monkeypatch, edit=example("hungry"))
+    monkeypatch.setattr(local_settings, "claude_path", lambda: None)
+    with pytest.raises(motion_ai.MotionAIError, match="claude"):
+        motion_ai.generate("x", None, None)
+
+
+def test_claude_code_is_not_held_by_the_daily_limit(monkeypatch, tmp_path):
+    fake_claude(monkeypatch, edit=example("hungry"))
+    monkeypatch.setenv("MOTION_AI_DAILY_USD", "1")
+    usage_log(tmp_path, today_usd=1.2, monkeypatch=monkeypatch)
+    assert motion_ai.generate("x", None, None)["mode"] == "claude-code"
+
+
+# ---- fake
+
+def test_fake_answers_the_examples_for_nothing(monkeypatch):
+    monkeypatch.setenv("MOTION_AI", "fake")
+    cry = catalog_rig.all_motions()["cry"]
+    out = motion_ai.generate("슬픈데 웃는 모습", cry, None)
+    assert out["edit"] == example("sad_smile") and out["mode"] == "fake"
+    assert out["usage"] == {"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0}
+    motion_edit.clean_edit(out["edit"], cry)
+    assert motion_ai.generate("배고파", None, None)["edit"] == example("hungry")
+    assert not Path(motion_ai.usage_path()).exists()
+
+
+# ---- what is sent
+
+def test_the_system_text_carries_the_rules_the_vocabulary_the_motions_and_the_examples():
+    system, content = motion_ai.build_messages("배고파하는 모션", None, None)
+    vocab = motion_edit.vocabulary()
+    for ch in vocab["channels"]:
+        assert ch["name"] in system
+    for names in (vocab["marks"], vocab["effects"], vocab["gestures"], vocab["expressions"]):
+        for name in names:
+            assert name in system
+    for m in ("idle", "cry", "tired", "look_around"):
+        assert f"{m} " in system or f"{m}:" in system
+    assert "슬픔 · 울음" in system and "[8, 110]" in system
+    for e in EXAMPLES:
+        assert e["request"] in system
+    for rule in ("rest", "face_span", "elbow", "jump"):
+        assert rule in system.lower()
+    assert [b["type"] for b in content] == ["text"] and "배고파하는 모션" in content[0]["text"]
+    assert len(system.encode()) < 60_000
+
+
+def test_a_base_is_described_within_20_kb():
+    cry = catalog_rig.all_motions()["cry"]
+    _, content = motion_ai.build_messages("입은 웃게", cry, None)
+    text = content[-1]["text"]
+    assert "cry" in text and "120" in text and "[8, 110]" in text and "mouth" in text
+    big = Motion("big", 30, 90, face_span=(6, 80))
+    for i in range(3000):
+        big.bones[f"bone_{i:04d}_with_a_long_name"] = BoneMotion(rotate=Track([(0, 0), (45, i % 7 + 1), (90, 0)]))
+    summary = motion_ai.base_summary(big)
+    assert len(summary.encode()) <= motion_ai.BASE_LIMIT and "bone_0000_with_a_long_name" in summary
+    assert "생략" in summary
+
+
+@pytest.mark.parametrize("image, said", [
+    ({"mediaType": "image/tiff", "data": PNG_B64}, "형식"),
+    ({"mediaType": "image/png", "data": "!!not base64!!"}, "이미지"),
+    ({"mediaType": "image/png", "data": base64.b64encode(b"\0" * (5 * 1024 * 1024 + 1)).decode()}, "5 MB"),
+    ("not a dict", "이미지"),
+])
+def test_a_bad_image_is_refused_before_calling(monkeypatch, image, said):
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    with pytest.raises(motion_ai.MotionAIError, match=said):
+        motion_ai.generate("x", None, image)
+    assert calls == []
+
+
+def test_an_empty_request_is_refused(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    with pytest.raises(motion_ai.MotionAIError, match="요청"):
+        motion_ai.generate("   ", None, None)
+    assert calls == []
