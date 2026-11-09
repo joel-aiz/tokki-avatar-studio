@@ -67,7 +67,8 @@ def server(tmp_path, monkeypatch):
     os.environ["AVATAR_USER_MOTIONS_DIR"] = str(made)  # (the manifest's subprocess reads it)
     os.environ["MOTION_AI"] = "fake"
     os.environ["AVATAR_MOTION_AI_USAGE"] = str(tmp_path / "usage.jsonl")
-    for key in ("ANTHROPIC_API_KEY", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_DAILY_USD"):
+    for key in ("ANTHROPIC_API_KEY", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_DAILY_USD",
+                "MOTION_AI_MAX_TOKENS"):
         os.environ.pop(key, None)
     monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", made)
     monkeypatch.setattr(local_settings, "ENV_FILE", tmp_path / ".env.local")
@@ -166,8 +167,12 @@ def test_the_settings_never_send_the_key_back(server, tmp_path):
         ("claude-code", "wxyz", "claude-x-1", "max", 2.5)  # (an empty key: the key as it was)
     timing = (tmp_path / "timing.jsonl").read_text()
     assert "POST /api/motion-ai/settings" in timing and "secret" not in timing
+    out = server.post("/api/motion-ai/settings", {"maxTokens": 20000})
+    assert out["maxTokens"] == 20000 and out["spentTotalUsd"] == 0
+    assert local_settings.read_env(tmp_path / ".env.local")["MOTION_AI_MAX_TOKENS"] == "20000"
     for bad in ({"mode": "openai"}, {"effort": "huge"}, {"dailyUsd": -1}, {"dailyUsd": True}, {"model": "a b"},
-                {"apiKey": "sk-ant-x\nMOTION_AI=fake"}, {"apiKey": 3}, ["api"]):
+                {"apiKey": "sk-ant-x\nMOTION_AI=fake"}, {"apiKey": 3}, ["api"], {"maxTokens": 0},
+                {"maxTokens": 50000}, {"maxTokens": 1500.5}, {"maxTokens": True}, {"maxTokens": "16000"}):
         err = server.post("/api/motion-ai/settings", bad, expect=400)["error"]
         assert "sk-ant" not in err
     assert local_settings.read_env(tmp_path / ".env.local")["MOTION_AI"] == "claude-code"
@@ -309,6 +314,13 @@ def test_another_site_cannot_spend_delete_or_set(server, tmp_path):
         status, out = _raw(server, "GET", "/api/user-motions/u_keep/export", headers={"Origin": origin})
         assert status == 200 and out["name"] == "u_keep"
     assert _raw(server, "GET", "/api/motion-ai/settings")[0] == 200
+
+
+def test_the_settings_screen_has_the_most_tokens_and_all_the_spending():
+    root = Path(__file__).resolve().parent.parent / "catalog"
+    html, js = (root / "viewer.html").read_text(), (root / "studio" / "settings.js").read_text()
+    assert 'id="settings-max-tokens"' in html and "maxTokens" in js and "spentTotalUsd" in js
+    assert "MOTION_AI_MAX_TOKENS=" in (root.parent / ".env.sample").read_text()
 
 
 def test_the_page_sends_its_motion_requests_as_json():

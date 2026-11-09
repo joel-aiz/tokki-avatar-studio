@@ -89,9 +89,11 @@ API (JSON)
   POST /api/timing            {"what", "ms", ...}: a step the page timed, into build/studio_timing.jsonl with the
                               server's own (every API request and its steps, every job): tools/timing_report.py
   GET  /api/motion-ai/settings the AI connection of 모션 만들기 (local_settings.ai_settings: {"mode", "keySet", "keyTail",
-                              "claudeFound", "model", "effort", "dailyUsd", "spentTodayUsd"}; never the key)
-  POST /api/motion-ai/settings {"mode"?, "apiKey"?, "model"?, "effort"?, "dailyUsd"?} -> written to .env.local and set in
-                              the server's environment (an empty apiKey keeps the key) -> the settings as GET gives them
+                              "claudeFound", "model", "effort", "dailyUsd", "maxTokens", "spentTodayUsd",
+                              "spentTotalUsd"}; never the key)
+  POST /api/motion-ai/settings {"mode"?, "apiKey"?, "model"?, "effort"?, "dailyUsd"?, "maxTokens"?} -> written to
+                              .env.local and set in the server's environment (an empty apiKey keeps the key) -> the
+                              settings as GET gives them
   POST /api/motion-create     {"request" (at most 2000 characters), "base"?: a motion's name, "image"?: {"mediaType",
                               "data": base64, at most 5 MB}} -> a job (action "create", as /api/jobs: run by a worker
                               of its own, so the other jobs never wait behind it; 409 while one is going) asking the
@@ -551,7 +553,7 @@ user_motions_lock = threading.Lock()
 create_lock = threading.Lock()  # a make asked for: checked against the one going and queued as one step
 create_inputs = {}  # job id -> (request, base name, base Motion, image) of a create job not yet run
 SETTING_NAMES = {"mode": "MOTION_AI", "apiKey": "ANTHROPIC_API_KEY", "model": "MOTION_AI_MODEL",
-                 "effort": "MOTION_AI_EFFORT", "dailyUsd": "MOTION_AI_DAILY_USD"}
+                 "effort": "MOTION_AI_EFFORT", "dailyUsd": "MOTION_AI_DAILY_USD", "maxTokens": "MOTION_AI_MAX_TOKENS"}
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}")
 API_KEY_MAX = 400
 DAILY_USD_MAX = 10_000.0
@@ -600,6 +602,12 @@ def clean_ai_settings(body):
         if isinstance(usd, bool) or not isinstance(usd, (int, float)) or not 0 < usd <= DAILY_USD_MAX:
             raise ValueError(f"하루 상한은 0보다 크고 {DAILY_USD_MAX:,.0f} 이하인 달러 금액이어야 합니다")
         out["MOTION_AI_DAILY_USD"] = str(float(usd))
+    most = body.get("maxTokens")
+    if most is not None:
+        lo, hi = local_settings.MAX_TOKENS_RANGE
+        if isinstance(most, bool) or not isinstance(most, int) or not lo <= most <= hi:
+            raise ValueError(f"최대 토큰은 {lo:,}~{hi:,} 사이의 정수여야 합니다")
+        out["MOTION_AI_MAX_TOKENS"] = str(most)
     return out
 
 

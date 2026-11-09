@@ -10,7 +10,8 @@ The AI connection (docs/superpowers/specs/2026-11-09-motion-creator-design.md):
   MOTION_AI_MODEL      the model (MODEL)
   MOTION_AI_EFFORT     output_config.effort (EFFORT)
   MOTION_AI_DAILY_USD  the most the API may spend in a day (DAILY_USD), in dollars at PRICES
-The key is never shown again: only that one is set and its last four characters.
+  MOTION_AI_MAX_TOKENS the most tokens of one answer through the API, thinking included (MAX_TOKENS, MAX_TOKENS_RANGE)
+The key is never shown again: only that one is set and its last four characters. An unknown MOTION_AI is api.
 """
 import os
 import re
@@ -27,6 +28,10 @@ MODEL = "claude-opus-5-5"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 EFFORT = "high"
 DAILY_USD = 10.0  # the day's limit of the team's key unless MOTION_AI_DAILY_USD says otherwise
+MAX_TOKENS = 16000  # one answer's most through the API (thinking included) unless MOTION_AI_MAX_TOKENS says otherwise
+# what MOTION_AI_MAX_TOKENS may be: the answer is not streamed, and the SDK refuses a non-streamed request whose
+# answer may take over 10 minutes (it reckons an hour for 128,000 tokens: over ~21,333)
+MAX_TOKENS_RANGE = (1000, 21000)
 # dollars per 1M tokens (input, output). A model not here is priced as MODEL (the cost is shown as about so much)
 PRICES = {"claude-opus-5-5": (4.00, 20.00)}
 
@@ -140,6 +145,13 @@ def daily_usd():
     return v if v > 0 and v == v and v != float("inf") else DAILY_USD
 
 
+def max_tokens():
+    v = os.environ.get("MOTION_AI_MAX_TOKENS", "").strip()
+    if not v.isdigit():
+        return MAX_TOKENS
+    return int(v) if MAX_TOKENS_RANGE[0] <= int(v) <= MAX_TOKENS_RANGE[1] else MAX_TOKENS
+
+
 def price(model_name):
     """(input, output) dollars per token of a model (PRICES; a model not there as MODEL)."""
     per_million = PRICES.get(model_name, PRICES[MODEL])
@@ -154,4 +166,5 @@ def ai_settings():
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     return {"mode": mode(), "keySet": bool(key), "keyTail": key[-4:] if len(key) > TAIL_FROM else None,
             "claudeFound": claude_path() is not None, "model": model(), "effort": effort(),
-            "dailyUsd": daily_usd(), "spentTodayUsd": round(motion_ai.spent_today(), 4)}
+            "dailyUsd": daily_usd(), "maxTokens": max_tokens(), "spentTodayUsd": round(motion_ai.spent_today(), 4),
+            "spentTotalUsd": round(motion_ai.spent_total(), 4)}

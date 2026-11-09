@@ -11,8 +11,9 @@ examples with no network (fake: the tests). The key is read from the environment
 error, a log or an answer.
 
 Each call's tokens and cost go to the usage record (build/motion_ai_usage.jsonl, AVATAR_MOTION_AI_USAGE): no request
-text, no key. The API stops before calling once today's spending reaches MOTION_AI_DAILY_USD; Claude Code runs on the
-user's own plan, so its cost is shown for reference and is not held by that limit.
+text, no key. The API stops before calling once today's spending reaches MOTION_AI_DAILY_USD, and asks for at most
+MOTION_AI_MAX_TOKENS; Claude Code runs on the user's own plan, so its cost is shown for reference and is not held by
+that limit (nor asked within that many tokens: claude -p takes no such option).
 """
 import base64
 import binascii
@@ -37,7 +38,6 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "catalog" / "motion_create_examples.json"
 USAGE_LOG = ROOT / "build" / "motion_ai_usage.jsonl"
 
-MAX_TOKENS = 16000          # one answer's most (thinking included); not streamed
 FALLBACK_BETA = "server-side-fallback-2026-07-01"  # a refused request goes on with another model on the server
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 IMAGE_MAX = 5 * 1024 * 1024  # a reference image's bytes
@@ -72,18 +72,26 @@ def _rows():
     return rows
 
 
-def spent_today():
-    """Dollars spent through the API today (this Mac's date). Claude Code's runs are on the user's own plan: not
-    counted."""
-    today = date.today().isoformat()
+def _spent(day=None):
     total = 0.0
     for row in _rows():
-        if row.get("date") == today and row.get("mode") == "api":
+        if (day is None or row.get("date") == day) and row.get("mode") == "api":
             try:
                 total += float(row.get("costUsd") or 0)
             except (TypeError, ValueError):
                 continue
     return total
+
+
+def spent_today():
+    """Dollars spent through the API today (this Mac's date). Claude Code's runs are on the user's own plan: not
+    counted."""
+    return _spent(date.today().isoformat())
+
+
+def spent_total():
+    """Dollars spent through the API on every day of the usage record (this studio's, on this Mac)."""
+    return _spent()
 
 
 def _log_usage(mode, model, usage):
@@ -364,8 +372,10 @@ def _ask_api(system, content, model, effort):
         raise MotionAIError("API 키가 없습니다. 설정에서 키를 넣어 주세요")
     anthropic = _sdk()
     try:
+        # (not streamed: local_settings.MAX_TOKENS_RANGE keeps max_tokens within what the SDK takes so)
         r = _client().beta.messages.create(
-            model=model, max_tokens=MAX_TOKENS, system=system, messages=[{"role": "user", "content": content}],
+            model=model, max_tokens=local_settings.max_tokens(), system=system,
+            messages=[{"role": "user", "content": content}],
             output_config={"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA}, "effort": effort},
             betas=[FALLBACK_BETA], fallbacks="default")
     except anthropic.AnthropicError as e:
@@ -378,7 +388,8 @@ def _ask_api(system, content, model, effort):
     if r.stop_reason == "refusal":
         raise MotionAIError("Claude가 이 요청을 거절했습니다. 요청을 바꿔 다시 해 주세요")
     if r.stop_reason == "max_tokens":
-        raise MotionAIError("답이 너무 길어 중간에 잘렸습니다. 요청을 짧게 하거나 다시 만들어 주세요")
+        raise MotionAIError("답이 너무 길어 중간에 잘렸습니다. 설정에서 「최대 토큰」을 올리거나, 요청을 짧게 하거나, "
+                            "다시 만들어 주세요")
     text = next((b.text for b in r.content if getattr(b, "type", None) == "text"), None)
     return _edit_of(text), usage
 

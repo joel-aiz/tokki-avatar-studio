@@ -40,7 +40,7 @@ def example(example_id):
 def isolated(tmp_path, monkeypatch):
     """A usage record of the test's own and the settings' defaults, whatever this Mac's environment says."""
     monkeypatch.setenv("AVATAR_MOTION_AI_USAGE", str(tmp_path / "usage.jsonl"))
-    for k in ("MOTION_AI", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_DAILY_USD"):
+    for k in ("MOTION_AI", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_DAILY_USD", "MOTION_AI_MAX_TOKENS"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -151,6 +151,13 @@ def test_the_api_request_in_full(monkeypatch):
     row = json.loads(Path(motion_ai.usage_path()).read_text().splitlines()[-1])
     assert row["mode"] == "api" and row["model"] == "claude-opus-5-5" and row["inputTokens"] == 5200
     assert row["date"] == date.today().isoformat() and "배고파" not in json.dumps(row, ensure_ascii=False)
+
+
+def test_the_api_asks_for_the_most_tokens_set(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    monkeypatch.setenv("MOTION_AI_MAX_TOKENS", "20000")
+    motion_ai.generate("배고파하는 모션", None, None)
+    assert calls[0]["max_tokens"] == 20000
 
 
 def test_an_auth_error_never_carries_the_key(monkeypatch):

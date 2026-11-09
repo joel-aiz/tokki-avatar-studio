@@ -90,3 +90,31 @@ def test_the_settings_and_their_defaults(monkeypatch):
     monkeypatch.setenv("MOTION_AI_DAILY_USD", "-1")
     s = local_settings.ai_settings()
     assert (s["mode"], s["effort"], s["dailyUsd"]) == ("api", "high", local_settings.DAILY_USD)
+
+
+def test_the_most_tokens_of_an_answer_is_a_setting(monkeypatch):
+    """MOTION_AI_MAX_TOKENS (the settings' 「한 번에 쓸 최대 토큰」): 16000 unless set within MAX_TOKENS_RANGE. Its top
+    is what the SDK takes without streaming (it refuses an answer that may take over 10 minutes: ~21,333 tokens)."""
+    monkeypatch.delenv("MOTION_AI_MAX_TOKENS", raising=False)
+    assert local_settings.max_tokens() == 16000 == local_settings.ai_settings()["maxTokens"]
+    monkeypatch.setenv("MOTION_AI_MAX_TOKENS", "20000")
+    assert local_settings.max_tokens() == 20000 == local_settings.ai_settings()["maxTokens"]
+    lo, hi = local_settings.MAX_TOKENS_RANGE
+    assert hi * 3600 / 128_000 <= 600  # (the SDK's own reckoning of a non-streamed answer's time)
+    for bad in ("abc", "0", str(lo - 1), str(hi + 1), "1.5e4", "-5", "nan"):
+        monkeypatch.setenv("MOTION_AI_MAX_TOKENS", bad)
+        assert local_settings.max_tokens() == 16000, bad
+
+
+def test_the_settings_show_the_spending_of_all_days_too(monkeypatch, tmp_path):
+    """Today's and every day's spending through the API (Claude Code's runs are the user's own plan: not counted)."""
+    from datetime import date, timedelta
+    path = tmp_path / "usage.jsonl"
+    rows = [{"date": (date.today() - timedelta(days=3)).isoformat(), "mode": "api", "costUsd": 50.0},
+            {"date": date.today().isoformat(), "mode": "api", "costUsd": 1.25},
+            {"date": date.today().isoformat(), "mode": "claude-code", "costUsd": 9.0},
+            {"date": date.today().isoformat(), "mode": "api", "costUsd": "x"}]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows) + "not json\n")
+    monkeypatch.setenv("AVATAR_MOTION_AI_USAGE", str(path))
+    s = local_settings.ai_settings()
+    assert s["spentTodayUsd"] == pytest.approx(1.25) and s["spentTotalUsd"] == pytest.approx(51.25)
