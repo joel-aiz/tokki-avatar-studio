@@ -32,10 +32,24 @@ def test_a_new_key_goes_at_the_end_and_a_new_file_is_made(tmp_path):
 def test_a_value_on_two_lines_or_a_bad_name_is_refused(tmp_path):
     env = tmp_path / ".env.local"
     env.write_text("A=1\n")
-    for key, value in (("ANTHROPIC_API_KEY", "sk\nEVIL=1"), ("ANTHROPIC_API_KEY", "sk\r"), ("A B", "x"), ("", "x")):
+    for key, value in (("ANTHROPIC_API_KEY", "sk\nEVIL=1"), ("ANTHROPIC_API_KEY", "sk\r"), ("A B", "x"), ("", "x"),
+                       ("ANTHROPIC_API_KEY", "sk EVIL=1"), ("ANTHROPIC_API_KEY", "sk EVIL=1"),
+                       ("ANTHROPIC_API_KEY", "sk\x85EVIL=1"), ("ANTHROPIC_API_KEY", "sk\x0bEVIL=1"),
+                       ("ANTHROPIC_API_KEY", "sk\x1eEVIL=1"), ("ANTHROPIC_API_KEY", "sk\0")):
         with pytest.raises(ValueError):
             local_settings.write_env_value(env, key, value)
     assert env.read_text() == "A=1\n"
+
+
+def test_the_file_is_split_at_newlines_only(tmp_path):
+    """A line holding a character str.splitlines() breaks at (U+2028, \\x85) stays one line, as ./studio.sh reads it."""
+    env = tmp_path / ".env.local"
+    env.write_bytes("A=x B=1\nC=y\x85D=2\rE=3\r\n".encode())
+    assert local_settings.read_env(env) == {"A": "x B=1", "C": "y\x85D=2\rE=3"}
+    local_settings.write_env_value(env, "C", "z")
+    assert env.read_bytes().decode() == "A=x B=1\nC=z\r\n"
+    local_settings.write_env_value(env, "B", "4")
+    assert env.read_bytes().decode() == "A=x B=1\nC=z\r\nB=4\n"
 
 
 def test_reading_the_file_as_studio_sh_does(tmp_path):
@@ -50,6 +64,13 @@ def test_the_settings_show_only_the_keys_tail(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret-abcd")
     s = local_settings.ai_settings()
     assert s["keySet"] and s["keyTail"] == "abcd" and "secret" not in json.dumps(s)
+
+
+@pytest.mark.parametrize("key", ["abcd", "ab", "12345678"])
+def test_a_short_keys_tail_is_not_shown(monkeypatch, key):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", key)
+    s = local_settings.ai_settings()
+    assert s["keySet"] and s["keyTail"] is None and key not in json.dumps(s)
 
 
 def test_the_settings_and_their_defaults(monkeypatch):

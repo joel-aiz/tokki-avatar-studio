@@ -8,7 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import anthropic
-import httpx2
 import pytest
 from PIL import Image
 
@@ -45,12 +44,13 @@ def isolated(tmp_path, monkeypatch):
 
 
 def _api_error(kind, status):
-    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    """A real SDK error over a stand-in of the HTTP request and response (what its constructor reads of them)."""
+    request = SimpleNamespace(method="POST", url="https://api.anthropic.com/v1/messages")
     if kind is anthropic.APIConnectionError:
         return kind(request=request)
     if kind is anthropic.APITimeoutError:
         return kind(request)
-    response = httpx2.Response(status, request=request)
+    response = SimpleNamespace(status_code=status, request=request, headers={})
     return kind("Error code: %d - invalid x-api-key" % status, response=response,
                 body={"type": "error", "error": {"type": "some_error", "message": "invalid x-api-key"}})
 
