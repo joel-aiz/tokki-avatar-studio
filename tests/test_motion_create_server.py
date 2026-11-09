@@ -263,6 +263,63 @@ def test_the_preview_refuses_a_bad_draft_or_selection(server, monkeypatch):
     assert "a bug" in out["error"]
 
 
+def _raw(server, method, path, data=None, headers=None):
+    """(status, answer) of a request with these headers only (no JSON content type unless given)."""
+    req = urllib.request.Request(server.base + path, data=data, method=method, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+
+
+def test_another_site_cannot_spend_delete_or_set(server, tmp_path):
+    """A page of another site open in the designer's browser can send a simple (text/plain, no preflight) POST to
+    127.0.0.1: the endpoints that spend the team's key, delete a designer's motion or write .env.local take JSON only
+    (so a request of another site needs a preflight, which this server never answers) and refuse an Origin that is
+    not this server's own (403). The studio page's own requests (same origin, JSON) go on."""
+    port = server.base.rsplit(":", 1)[1]
+    done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"})["id"])
+    server.post("/api/user-motions", {"action": "save", "draftId": done["result"]["draftId"], "name": "u_keep",
+                                      "label": "남김", "kind": "동작"})
+    jobs_before = len(server.get("/api/jobs"))
+    posts = [("/api/motion-ai/settings", {"mode": "api", "apiKey": "sk-ant-evil-0000"}),
+             ("/api/motion-create", {"request": "돈 쓰기"}),
+             ("/api/motion-create/preview", {"draftId": done["result"]["draftId"], "selection": {}}),
+             ("/api/user-motions", {"action": "delete", "name": "u_keep"})]
+    for path, body in posts:
+        data = json.dumps(body).encode()
+        for origin in ("http://evil.example", "null", f"http://evil.example:{port}", f"https://127.0.0.1:{port}"):
+            status, out = _raw(server, "POST", path, data, {"Content-Type": "application/json", "Origin": origin})
+            assert status == 403 and "다른 사이트" in out["error"], (path, origin, status, out)
+        for kind in ("text/plain", "application/x-www-form-urlencoded", None):
+            status, out = _raw(server, "POST", path, data, {"Content-Type": kind} if kind else {})
+            assert status == 415 and "JSON" in out["error"], (path, kind, status, out)
+    for path in ("/api/motion-ai/settings", "/api/user-motions/u_keep/export"):
+        status, out = _raw(server, "GET", path, headers={"Origin": "http://evil.example"})
+        assert status == 403, (path, status, out)
+    assert not (tmp_path / ".env.local").exists() and os.environ["MOTION_AI"] == "fake"
+    assert (tmp_path / "user_motions" / "u_keep.json").is_file() and len(server.get("/api/jobs")) == jobs_before
+
+    # the studio page's own: no Origin (a GET), or its own one, with JSON
+    for origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+        status, out = _raw(server, "POST", "/api/motion-ai/settings", json.dumps({"model": "claude-x-1"}).encode(),
+                           {"Content-Type": "application/json; charset=utf-8", "Origin": origin})
+        assert status == 200 and out["model"] == "claude-x-1", (origin, status, out)
+        status, out = _raw(server, "GET", "/api/user-motions/u_keep/export", headers={"Origin": origin})
+        assert status == 200 and out["name"] == "u_keep"
+    assert _raw(server, "GET", "/api/motion-ai/settings")[0] == 200
+
+
+def test_the_page_sends_its_motion_requests_as_json():
+    """The page's POSTs to these endpoints all say Content-Type: application/json (the server takes no other)."""
+    root = Path(__file__).resolve().parent.parent / "catalog" / "studio"
+    for name in ("create.js", "settings.js"):
+        js = (root / name).read_text()
+        posts = js.count('method: "POST"')
+        assert posts and js.count('"Content-Type": "application/json"') == posts, name
+
+
 def test_only_the_newest_drafts_are_kept(tmp_path, monkeypatch):
     monkeypatch.setattr(studio_server, "DRAFTS_DIR", tmp_path / "drafts")
     monkeypatch.setattr(studio_server, "DRAFTS_KEPT", 3)

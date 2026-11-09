@@ -104,6 +104,9 @@ API (JSON)
                               -> {"name", "label", "kind"}; {"action": "delete", "name"} -> {"deleted", "job": the delete
                               job of its rigged fragments or null}; {"action": "import", "data"} -> {"name"}
   GET  /api/user-motions/<name>/export  the motion's file (user_motions.export), for import elsewhere
+                              (모션 만들기's requests above: 403 for an Origin that is not this server's own, and their
+                              POSTs 415 unless the body is said to be application/json: a page of another site must
+                              not spend the team's key, delete a motion or write .env.local)
   GET  /lab/joints/           the 모아보기 tab's page (tools/joint_split/page.html), in a frame
   POST /api/lab/joints/package {"selection"} -> its rig package (tools/joint_split/export.package: every item rigged
                               on the spot, the limb joints)
@@ -553,6 +556,8 @@ MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}")
 API_KEY_MAX = 400
 DAILY_USD_MAX = 10_000.0
 DRAFT_MOTION = "u_draft"  # a draft's motion's name until it is saved under its own
+# 모션 만들기's POSTs: JSON only, and from this server's own page only (Handler.motion_post)
+MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions")
 
 
 class JobFailed(Exception):
@@ -1546,6 +1551,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(check_runs())
         if path == "/api/engine-package":
             return self.send_json(engine_package.info())
+        if path in MOTION_POSTS or path.startswith("/api/user-motions/"):
+            refused = self.foreign_origin()
+            if refused:
+                return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
         if path == "/api/motion-ai/settings":
             return self.send_json(local_settings.ai_settings())
         if path.startswith("/api/user-motions/") and path.endswith("/export"):
@@ -1572,12 +1581,33 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         return super().do_GET()
 
+    def foreign_origin(self):
+        """The reason (Korean) to refuse a request of 모션 만들기 sent by a page of another site, or None. A browser
+        says where a cross-site request comes from (Origin); the studio page's own requests come from this server's
+        http://127.0.0.1:<port> or http://localhost:<port>, or carry no Origin (a same-origin GET)."""
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return None
+        port = self.server.server_address[1]
+        if origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+            return None
+        return "다른 사이트에서 보낸 요청은 받지 않습니다. 스튜디오 화면(http://127.0.0.1:포트)에서 해 주세요"
+
     def motion_post(self):
         """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create (a job), /api/motion-create/preview,
-        /api/user-motions. 400 with the reason in Korean for a request that is not one (the checks raise ValueError);
-        409 for a second make while one is going; anything else, the preview's composing too, 500 with its traceback
-        printed."""
-        limit = {"/api/motion-create": CREATE_BODY_MAX, "/api/user-motions": USER_MOTION_BODY_MAX}.get(self.path, MAX_BODY)
+        /api/user-motions. They spend the team's key, delete a designer's motion and write .env.local, so a page of
+        another site open in the browser must not reach them: 403 for an Origin not this server's own (foreign_origin)
+        and 415 for a body that is not said to be JSON (a cross-site POST of JSON needs a preflight, which this server
+        never answers; a text/plain one needs none). 400 with the reason in Korean for a request that is not one (the
+        checks raise ValueError); 409 for a second make while one is going; anything else, the preview's composing
+        too, 500 with its traceback printed."""
+        refused = self.foreign_origin()
+        if refused:
+            return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
+        if self.headers.get_content_type() != "application/json":
+            return self.send_json({"error": "내용은 JSON(Content-Type: application/json)이어야 합니다"},
+                                  HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+        limit ={"/api/motion-create": CREATE_BODY_MAX, "/api/user-motions": USER_MOTION_BODY_MAX}.get(self.path, MAX_BODY)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > limit:
             return self.send_json({"error": f"내용이 없거나 너무 큽니다 (최대 {limit >> 20} MB)"}, HTTPStatus.BAD_REQUEST)
@@ -1610,8 +1640,7 @@ class Handler(SimpleHTTPRequestHandler):
     def post(self):
         if self.path == "/api/timing":
             return self.page_timing()
-        if self.path in ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview",
-                         "/api/user-motions"):
+        if self.path in MOTION_POSTS:
             return self.motion_post()
         if self.path == "/api/export/lottie":  # (its own limit: a motion is often over 1 MB)
             length = int(self.headers.get("Content-Length") or 0)
