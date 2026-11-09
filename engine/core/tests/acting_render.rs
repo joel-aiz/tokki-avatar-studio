@@ -48,7 +48,7 @@ fn draw_the_picks(bundle: &Bundle, plan_of: &mut dyn FnMut(&str, &str) -> Arc<Pe
     // every pick was compared, there are at least 40, and each sample is there for both avatars
     assert_eq!(n, picks.as_array().unwrap().len(), "pictures compared");
     assert!(n >= 40, "only {n} pictures");
-    for sample in ["greeting", "celebrate", "worry", "tease", "short", "effects", "boundary"] {
+    for sample in ["greeting", "celebrate", "worry", "tease", "short", "effects", "boundary", "bitter"] {
         for who in ["me", "other"] {
             assert!(seen.contains(&(sample.to_string(), who.to_string())), "no picture of {sample}/{who}");
         }

@@ -296,6 +296,8 @@ pub struct Rules {
     #[serde(rename = "AT_ONCE_SAID")] pub at_once_said: f64,
     #[serde(rename = "AT_ONCE_SPAN")] pub at_once_span: f64,
     #[serde(rename = "BITTER_BOB")] pub bitter_bob: f64,
+    /// s a bitter smile to one side lasts at least from where the laugh comes
+    #[serde(rename = "BITTER_HOLD")] pub bitter_hold: f64,
     /// how far a listener's eyes go to the other avatar (gaze x)
     #[serde(rename = "CHAT_LOOK")] pub chat_look: f64,
     #[serde(rename = "COARTICULATE")] pub coarticulate: f64,
@@ -649,7 +651,7 @@ impl Rules {
         for (name, v) in [("LEAD", self.lead), ("EASE_IN", self.ease_in), ("START_REST", self.start_rest), ("END_REST", self.end_rest),
             ("SETTLE_AFTER", self.settle_after), ("SETTLE_OVER", self.settle_over), ("SETTLE_TO", self.settle_to),
             ("ACCENT_FROM", self.accent_from), ("AT_ONCE_PAUSE", self.at_once_pause), ("AT_ONCE_SAID", self.at_once_said),
-            ("AT_ONCE_SPAN", self.at_once_span), ("BITTER_BOB", self.bitter_bob), ("COARTICULATE", self.coarticulate),
+            ("AT_ONCE_SPAN", self.at_once_span), ("BITTER_BOB", self.bitter_bob), ("BITTER_HOLD", self.bitter_hold), ("COARTICULATE", self.coarticulate),
             ("EFFECT_AFTER", self.effect_after), ("EFFECT_JOIN", self.effect_join), ("EMOJI_HOLD", self.emoji_hold),
             ("GESTURE_LEAD", self.gesture_lead), ("GESTURE_REST", self.gesture_rest), ("GESTURE_SMALL_FROM", self.gesture_small_from),
             ("GESTURE_SMALL_SIZE", self.gesture_small_size), ("GIGGLE_OPEN", self.giggle_open), ("HOLD_FACE", self.hold_face),

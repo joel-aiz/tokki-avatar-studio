@@ -1910,6 +1910,44 @@ def test_a_laugh_over_a_face_that_is_not_glad_is_a_bitter_smile():
     assert not glad.lines[0]["acted"][0]["bitter"] and len(glad.layers["body"].pulses["bounce"]) > 1
 
 
+def sided_mouth(perf):
+    """The mouth's one-sidedness at each frame: the one-sided smirk and the difference of the smile's two sides."""
+    out = []
+    for p in perf.poses():
+        m = fc.controls(p).morphs.get("mouth", {})
+        out.append(m.get("smirk", 0.0) + abs(m.get("smile_L", 0.0) - m.get("smile_R", 0.0)))
+    return out
+
+
+def test_a_bitter_smile_is_one_sided_only_while_the_laugh_lasts():
+    """"달콤한 낮잠 자고 개운하게 일어나길 바랄게 ㅎㅎ" (a comfort, a worried face): the mouth smiled to one side through
+    every word, 0.2 to 0.7 for the whole sentence, a worried face with a crooked mouth (2026-11-09). Now it smiles to one
+    side as the laugh comes (ㅎㅎ, at the end here, at the start of 하하) and as long as it lasts, then lets go: the
+    words keep the face's own mouth."""
+    def run(text):
+        perf = acting.perform({"lines": [{"speaker": "bot", "text": text}]})
+        line, mouth = perf.lines[0], sided_mouth(perf)
+        return lambda a, b: mouth[int(a * acting.FPS):int(b * acting.FPS) + 1], line["t0"], line["t1"]
+    frames, t0, t1 = run("[걱정 0.6] 달콤한 낮잠 자고 개운하게 일어나길 바랄게 ㅎㅎ")
+    assert max(frames(t0 + 0.3, t1 - 1.2)) < 0.06, "the words"
+    assert max(frames(t1 - 0.8, t1 + 0.2)) >= 0.5, "the laugh"
+    assert max(frames(t1 + 0.7, t1 + 1.0)) < 0.05, "let go"
+    frames, t0, t1 = run("[걱정 0.6] 하하 그래도 괜찮아 정말 다행이다.")
+    assert max(frames(t0, t0 + 0.8)) >= 0.4, "the laugh at the start"
+    assert max(frames(t0 + 1.6, t1)) < 0.06, "the words after it"
+
+
+def test_a_laughing_act_with_no_laugh_written_smiles_to_one_side_as_the_words_end():
+    """The act of laughing over a worried face with no ㅎㅎ in the words (the model's): the one-sided smile comes as the
+    words end, not over them."""
+    beat = {"emotion": "worry", "intensity": 0.7, "cue": "none", "face": "worry", "act": "laugh", "sure": 0.9}
+    perf = acting.perform({"lines": [{"speaker": "bot", "text": "그래도 다 잘 풀릴 거라고 생각해.", "beats": [beat]}]})
+    assert perf.lines[0]["acted"][0]["bitter"]
+    mouth, (t0, t1) = sided_mouth(perf), (perf.lines[0]["t0"], perf.lines[0]["t1"])
+    frames = lambda a, b: mouth[int(a * acting.FPS):int(b * acting.FPS) + 1]  # noqa: E731
+    assert max(frames(t0 + 0.3, t1 - 1.2)) < 0.06 and max(frames(t1 - 0.3, t1 + 0.4)) >= 0.4
+
+
 def test_the_new_faces_and_pairs_have_recipes():
     """단호 and 체념 (channels only), the act of pleading, and what two together do: an
     unamused face teasing sneers (a smirk, no wink)."""

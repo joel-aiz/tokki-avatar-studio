@@ -265,8 +265,8 @@ def rules_data():
 
 
 # ---------------------------------------------------------------- the acting (pipeline/acting.py)
-SAMPLES = ("greeting", "celebrate", "worry", "tease", "short", "effects", "boundary")
-FIXTURE_ONLY = ("boundary",)  # (the samples that are in the fixtures but not in performances/index.json: the example apps do not show them)
+SAMPLES = ("greeting", "celebrate", "worry", "tease", "short", "effects", "boundary", "bitter")
+FIXTURE_ONLY = ("boundary", "bitter")  # (the samples that are in the fixtures but not in performances/index.json: the example apps do not show them)
 TYPED_SAMPLES = ("greeting", "celebrate")  # (the samples whose frames are baked for every motion type too)
 TYPES_OF = {"effects": ("human", "tub", "suit")}
 # a chat of ours (not in catalog/chat_samples.json): lines with their feelings given, strong enough to turn the eye and
@@ -283,6 +283,13 @@ EFFECTS_CHAT = {"id": "effects", "title": "효과 (하트 눈·눈물·침)", "m
 BOUNDARY_CHAT = {"id": "boundary", "title": "프레임 경계", "messages": [
     {"who": "other", "text": "어 정말?", "emotion": "surprise", "intensity": 1.0},
     {"who": "me", "text": "응 진짜야.", "emotion": "joy", "intensity": 0.5}]}
+# a chat for the tests only: a worried face laughing, as a comfort does ("푹 자렴 ㅎㅎ"): a bitter smile to one side from
+# where the laugh comes (the end of the first line, the start of the third) and as long as it lasts, the words before
+# it with the face's own mouth (acting.BITTER_HOLD). No sample of the studio has one
+BITTER_CHAT = {"id": "bitter", "title": "걱정하며 웃음 (쓴웃음)", "messages": [
+    {"who": "other", "text": "달콤한 낮잠 자고 개운하게 일어나길 바랄게 ㅎㅎ", "emotion": "worry", "intensity": 0.6},
+    {"who": "me", "text": "고마워 정말.", "emotion": "joy", "intensity": 0.5},
+    {"who": "other", "text": "하하 그래도 괜찮아 정말 다행이다.", "emotion": "worry", "intensity": 0.6}]}
 CHAT_SAMPLES = ROOT / "catalog" / "chat_samples.json"
 
 
@@ -456,7 +463,8 @@ def accessory_data():
 def sample_chat(sample):
     """The chat of a sample (catalog/chat_samples.json, or one of ours) as it is acted: {"lines": [{who, text, emotion?,
     intensity?}]}, said as it comes (not shown at once), at the actor's own pace."""
-    found = next(s for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT, BOUNDARY_CHAT] if s["id"] == sample)
+    found = next(s for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT, BOUNDARY_CHAT, BITTER_CHAT]
+                 if s["id"] == sample)
     return {"lines": [{k: v for k, v in m.items() if k in ("who", "text", "emotion", "intensity")} for m in found["messages"]]}
 
 
@@ -565,7 +573,8 @@ def acting_fixtures(out, catalog=None):
     catalog = catalog or Catalog()
     combos = fixture_combos(catalog)
     index = {"samples": [], "combos": {"me": combos["basic"], "other": combos["coat"]}}
-    titles = {s["id"]: s["title"] for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"] + [EFFECTS_CHAT, BOUNDARY_CHAT]}
+    titles = {s["id"]: s["title"] for s in json.loads(CHAT_SAMPLES.read_text(encoding="utf-8"))["samples"]
+              + [EFFECTS_CHAT, BOUNDARY_CHAT, BITTER_CHAT]}
     for sample in SAMPLES:
         if sample not in FIXTURE_ONLY:
             index["samples"].append({"id": sample, "title": titles[sample]})
