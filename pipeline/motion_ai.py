@@ -270,7 +270,9 @@ def base_summary(base):
     return "\n".join(out)
 
 
-def _image_block(image):
+def image_block(image):
+    """The reference image as a content block; MotionAIError (Korean) for one it cannot send (not PNG, JPEG, WebP or
+    GIF, not base64, empty or over IMAGE_MAX). The studio server checks a request's image with it before queuing."""
     if not isinstance(image, dict):
         raise MotionAIError("레퍼런스 이미지를 읽지 못했습니다")
     media = image.get("mediaType")
@@ -296,7 +298,7 @@ def build_messages(request, base, image):
     request = request.strip()
     if len(request) > REQUEST_MAX:
         raise MotionAIError(f"요청은 {REQUEST_MAX}자까지 쓸 수 있습니다")
-    content = [_image_block(image)] if image is not None else []
+    content = [image_block(image)] if image is not None else []
     text = f"The designer's request:\n{request}\n\n"
     text += base_summary(base) if base is not None else "No base motion: make it from rest."
     if image is not None:

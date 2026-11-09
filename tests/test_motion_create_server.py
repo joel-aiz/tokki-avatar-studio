@@ -74,9 +74,11 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(studio_server, "DRAFTS_DIR", tmp_path / "drafts")
     monkeypatch.setattr(studio_server, "TIMING_LOG", tmp_path / "timing.jsonl")
     studio_server._store_info_cache.update(mtime=None, data=None)
-    if not _worker:  # (one worker for the module's queue, as main() starts)
-        _worker.append(threading.Thread(target=studio_server.worker, daemon=True))
-        _worker[0].start()
+    if not _worker:  # (the module's workers, once, as main() starts them)
+        _worker.extend(threading.Thread(target=t, daemon=True) for t in (studio_server.worker,
+                                                                           studio_server.create_worker))
+        for t in _worker:
+            t.start()
     httpd = studio_server.StudioHTTPServer(("127.0.0.1", 0), studio_server.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
@@ -219,13 +221,46 @@ def test_an_unusable_answer_fails_the_job_once(server, monkeypatch):
     assert done["state"] == "failed" and "API 키가 맞지 않습니다" in done["message"]
 
 
-def test_the_preview_refuses_a_bad_draft_or_selection(server):
+def test_a_make_never_holds_the_other_jobs_and_runs_one_at_a_time(server, monkeypatch):
+    """Asking the AI may take minutes: the generations, the deletes and the items the other tabs need go on beside
+    it (a worker of its own), and a second make waits till the first is done (409)."""
+    release, asked = threading.Event(), threading.Event()
+
+    def slow(request, base, image):
+        asked.set()
+        release.wait(60)
+        return {"edit": {"frames": 30, "face_span": [4, 26], "keys": []},
+                "usage": {"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0}, "mode": "fake"}
+    monkeypatch.setattr(motion_ai, "generate", slow)
+    monkeypatch.setattr(catalog_rig, "delete", lambda items, motions, progress=None: 0)
+    make = server.post("/api/motion-create", {"request": "천천히"})
+    try:
+        assert asked.wait(30)
+        assert "이미 모션을 만들고 있습니다" in server.post("/api/motion-create", {"request": "또"}, expect=409)["error"]
+        other = server.post("/api/jobs", {"items": [["hair", "hair001"]], "motions": ["idle"], "action": "delete"},
+                            expect=202)
+        assert server.wait(other["id"], timeout=30)["state"] == "done"
+        assert server.get(f"/api/jobs/{make['id']}")["state"] == "running"
+        assert make["id"] in [j["id"] for j in server.get("/api/jobs")]  # (listed with the others)
+    finally:
+        release.set()
+    assert server.wait(make["id"])["state"] == "done"
+    server.wait(server.post("/api/motion-create", {"request": "이제 됨"}, expect=202)["id"])
+
+
+def test_the_preview_refuses_a_bad_draft_or_selection(server, monkeypatch):
     done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"})["id"])
     draft = done["result"]["draftId"]
     for body in ({"draftId": "../../etc", "selection": {}}, {"draftId": "0" * 12, "selection": {}},
                  {"draftId": draft, "selection": ["face2"]}, {"draftId": draft, "selection": {"face": 3}},
                  {"selection": {}}, ["x"]):
         assert server.post("/api/motion-create/preview", body, expect=400)["error"]
+
+    def broken(*args):  # a fault of the composing, not of the request: 500
+        raise TypeError("a bug")
+    monkeypatch.setattr(studio_server, "ensure_items", broken)
+    out = server.post("/api/motion-create/preview", {"draftId": draft, "selection": {"face": "face2"}}, expect=500)
+    assert "a bug" in out["error"]
 
 
 def test_only_the_newest_drafts_are_kept(tmp_path, monkeypatch):

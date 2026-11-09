@@ -93,8 +93,9 @@ API (JSON)
   POST /api/motion-ai/settings {"mode"?, "apiKey"?, "model"?, "effort"?, "dailyUsd"?} -> written to .env.local and set in
                               the server's environment (an empty apiKey keeps the key) -> the settings as GET gives them
   POST /api/motion-create     {"request" (at most 2000 characters), "base"?: a motion's name, "image"?: {"mediaType",
-                              "data": base64, at most 5 MB}} -> a job (action "create", as /api/jobs) asking the AI for
-                              the motion; its "result": {"draftId", "edit", "fixes", "warnings", "usage", "note", "mode",
+                              "data": base64, at most 5 MB}} -> a job (action "create", as /api/jobs: run by a worker
+                              of its own, so the other jobs never wait behind it; 409 while one is going) asking the
+                              AI for the motion; its "result": {"draftId", "edit", "fixes", "warnings", "usage", "note", "mode",
                               "base"}, the draft kept in build/motion_drafts/<draftId>.json (the 50 newest); "usage"
                               on the job when the AI answered (paid for) even if the answer could not be used
   POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
@@ -198,6 +199,9 @@ class stage:
 jobs = {}                 # id -> job dict
 job_order = []            # ids, oldest first
 work = queue.Queue()
+# 모션 만들기's jobs: a queue and a worker of their own (create_worker), as asking the AI may take minutes (claude -p up
+# to 15) and the other tabs' jobs (a generation, the items the acting or a pose needs) must not wait behind it
+create_work = queue.Queue()
 lock = threading.Lock()
 
 store_info_lock = threading.Lock()
@@ -541,6 +545,7 @@ def rig_pose_play(body):
 # is written to .env.local and os.environ and never answered, printed or timed.
 settings_lock = threading.Lock()
 user_motions_lock = threading.Lock()
+create_lock = threading.Lock()  # a make asked for: checked against the one going and queued as one step
 create_inputs = {}  # job id -> (request, base name, base Motion, image) of a create job not yet run
 SETTING_NAMES = {"mode": "MOTION_AI", "apiKey": "ANTHROPIC_API_KEY", "model": "MOTION_AI_MODEL",
                  "effort": "MOTION_AI_EFFORT", "dailyUsd": "MOTION_AI_DAILY_USD"}
@@ -625,7 +630,7 @@ def clean_create(body):
     image = body.get("image")
     if image is not None:
         try:
-            motion_ai._image_block(image)  # (the checks the AI's request makes of it, before a job is queued)
+            motion_ai.image_block(image)  # (the checks the AI's request makes of it, before a job is queued)
         except motion_ai.MotionAIError as e:
             raise ValueError(str(e)) from None
     return request, base_name, base, image
@@ -702,10 +707,8 @@ def run_create(job, progress):
                                                               "base")}}
 
 
-def create_preview(body):
-    """POST /api/motion-create/preview {"draftId", "selection"}: the draft played on the selection's avatar, as the
-    motion tab will play it once saved (its motion type's version: motion_types.variant), the items it needs made
-    first (as rig_pose_play) -> {"lottie", "frames", "missing", "made"}."""
+def clean_preview(body):
+    """(the draft's Motion, the selection) of a POST /api/motion-create/preview body; ValueError (Korean) otherwise."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     _, motion = read_draft(body.get("draftId"))
@@ -713,6 +716,13 @@ def create_preview(body):
     if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
                                                   for k, v in selection.items()):
         raise ValueError("selection은 {슬롯: 아이템 id 또는 null}이어야 합니다")
+    return motion, selection
+
+
+def create_preview(motion, selection):
+    """POST /api/motion-create/preview {"draftId", "selection"} (clean_preview): the draft played on the selection's
+    avatar, as the motion tab will play it once saved (its motion type's version: motion_types.variant), the items it
+    needs made first (as rig_pose_play) -> {"lottie", "frames", "missing", "made"}."""
     catalog = Catalog()
     with stage("ensure"):
         made = ensure_items(catalog, [selection], "모션 만들기 준비") + ensure_arm_fragments(catalog, selection)
@@ -1108,13 +1118,25 @@ def new_job(items, motions, force, label, action="generate", check=None, inputs=
         job_order.append(job["id"])
         while len(job_order) > 50:
             jobs.pop(job_order.pop(0), None)
-    work.put(job["id"])
+    (create_work if action == "create" else work).put(job["id"])
     return job
 
 
-def worker():
+def create_going():
+    """The create job queued or running, or None (one at a time: POST /api/motion-create answers 409 meanwhile)."""
+    with lock:
+        return next((j for j in jobs.values() if j["action"] == "create" and j["state"] in ("queued", "running")), None)
+
+
+def create_worker():
+    """The worker of the create jobs (create_work), beside the one of every other job."""
+    worker(create_work)
+
+
+def worker(source=None):
+    source = work if source is None else source
     while True:
-        job_id = work.get()
+        job_id = source.get()
         job = jobs.get(job_id)
         if not job:
             create_inputs.pop(job_id, None)  # (dropped from the list before it ran)
@@ -1552,7 +1574,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def motion_post(self):
         """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create (a job), /api/motion-create/preview,
-        /api/user-motions. 400 with the reason in Korean."""
+        /api/user-motions. 400 with the reason in Korean for a request that is not one (the checks raise ValueError);
+        409 for a second make while one is going; anything else, the preview's composing too, 500 with its traceback
+        printed."""
         limit = {"/api/motion-create": CREATE_BODY_MAX, "/api/user-motions": USER_MOTION_BODY_MAX}.get(self.path, MAX_BODY)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > limit:
@@ -1560,15 +1584,26 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(length))
             if self.path == "/api/motion-create":
-                inputs = clean_create(body)
-                job = new_job([], None, False, create_label(inputs[0]), "create", inputs=inputs)
+                with create_lock:  # (the check and the queuing as one: two at once never both go)
+                    if create_going():
+                        return self.send_json({"error": "이미 모션을 만들고 있습니다. 끝난 뒤에 다시 만들어 주세요."},
+                                              HTTPStatus.CONFLICT)
+                    inputs = clean_create(body)
+                    job = new_job([], None, False, create_label(inputs[0]), "create", inputs=inputs)
                 return self.send_json(summary(job), HTTPStatus.ACCEPTED)
-            act = {"/api/motion-ai/settings": save_ai_settings, "/api/motion-create/preview": create_preview,
-                   "/api/user-motions": user_motion_action}[self.path]
-            return self.send_json(act(body))
-        except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
+            if self.path == "/api/motion-create/preview":
+                motion, selection = clean_preview(body)
+            else:
+                act = {"/api/motion-ai/settings": save_ai_settings, "/api/user-motions": user_motion_action}[self.path]
+                return self.send_json(act(body))
+        except ValueError as e:  # (json.JSONDecodeError is one)
             return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
         except Exception as e:  # noqa: BLE001 - the studio shows it
+            traceback.print_exc()
+            return self.send_json({"error": f"{type(e).__name__}: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+        try:
+            return self.send_json(create_preview(motion, selection))
+        except Exception as e:  # noqa: BLE001 - not the request's fault: shown, and its traceback printed
             traceback.print_exc()
             return self.send_json({"error": f"{type(e).__name__}: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
@@ -1783,6 +1818,7 @@ def main():
     args = ap.parse_args()
     server = bind(args.port)
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=create_worker, daemon=True).start()
     print(f"Avatar Studio: http://127.0.0.1:{args.port}/viewer.html  (Ctrl+C to stop)", flush=True)
     try:
         server.serve_forever()
