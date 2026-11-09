@@ -244,6 +244,20 @@ def test_the_claude_code_call_in_full(monkeypatch):
     assert out["usage"] == {"inputTokens": 7002, "outputTokens": 900, "costUsd": pytest.approx(0.0789)}
 
 
+def test_claude_code_loads_nothing_of_the_users_own(monkeypatch):
+    """--tools "" turns off the built-in tools only: the user's MCP servers (their tools), hooks, CLAUDE.md, skills
+    and settings files are kept out too, so the model can read and run nothing and gets the same instructions as
+    the API (the flags as `claude --help` of Claude Code 2.1 names them)."""
+    for image in (None, {"mediaType": "image/png", "data": PNG_B64}):
+        argv = fake_claude(monkeypatch, edit=example("hungry"))
+        motion_ai.generate("배고파하는 모션", None, image)
+        a = argv[0]
+        assert "--strict-mcp-config" in a and "--mcp-config" not in a  # (no MCP server at all)
+        assert "--safe-mode" in a and "--disable-slash-commands" in a
+        assert a[a.index("--setting-sources") + 1] == "" and a[a.index("--tools") + 1] == ""
+        assert "--bare" not in a  # (it reads an API key only: the user's own login would not be used)
+
+
 def test_claude_code_takes_an_image_through_stream_json(monkeypatch):
     argv = fake_claude(monkeypatch, edit=example("hungry"))
     out = motion_ai.generate("배고파하는 모션", None, {"mediaType": "image/png", "data": PNG_B64})

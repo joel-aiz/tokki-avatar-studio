@@ -394,23 +394,41 @@ def _claude_failure(result, stderr, returncode):
     return f"Claude Code가 실패했습니다 (종료 코드 {returncode})"
 
 
+# what claude -p loads of the user's own, kept out (Claude Code 2.1's flags): --tools "" turns off the built-in tools
+# only, so the MCP servers (and their tools) are left out with --strict-mcp-config and no --mcp-config; hooks,
+# CLAUDE.md and memory, skills and plugins with --safe-mode; the settings files with --setting-sources ""; the skills'
+# and custom commands with --disable-slash-commands. Not --bare: it reads an API key only, never the user's login.
+CLAUDE_ISOLATION = ("--tools", "", "--strict-mcp-config", "--safe-mode", "--setting-sources", "",
+                    "--disable-slash-commands")
+
+
+def claude_argv(system, model, effort, imaged, schema=None):
+    """The argv of claude -p: no tools and nothing of the user's own (CLAUDE_ISOLATION), the answer's shape forced
+    (schema: EDIT_SCHEMA), no session kept. With an image the request goes in as stream-json (which claude takes only
+    with a stream-json output); else as text on stdin. (--tools takes a list: an option, not the prompt, comes after
+    it.)"""
+    if imaged:
+        argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+    else:
+        argv = ["claude", "-p", "--output-format", "json"]
+    return argv + ["--json-schema", json.dumps(motion_edit.EDIT_SCHEMA if schema is None else schema),
+                   *CLAUDE_ISOLATION, "--system-prompt", system, "--model", model, "--effort", effort,
+                   "--no-session-persistence"]
+
+
 def _ask_claude_code(system, content, model, effort):
-    """claude -p with no tools and the answer's shape forced, the request on stdin; with an image, its content blocks
-    go in as a stream-json user message (which claude takes only with a stream-json output: the result is its last
-    line). The team's key is kept out of its environment: it runs on the user's own Claude Code login."""
+    """claude -p (claude_argv), the request on stdin; with an image, its content blocks go in as a stream-json user
+    message (the result is the last line). The team's key is kept out of its environment: it runs on the user's own
+    Claude Code login."""
     exe = local_settings.claude_path()
     if not exe:
         raise MotionAIError("이 맥에서 claude(Claude Code)를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 해 주세요")
     imaged = any(b["type"] == "image" for b in content)
     if imaged:
-        argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
         stdin = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
     else:
-        argv = ["claude", "-p", "--output-format", "json"]
         stdin = "\n\n".join(b["text"] for b in content)
-    # (--tools takes a list: an option, not the prompt, comes after it)
-    argv += ["--json-schema", json.dumps(motion_edit.EDIT_SCHEMA), "--tools", "", "--system-prompt", system,
-             "--model", model, "--effort", effort, "--no-session-persistence"]
+    argv = claude_argv(system, model, effort, imaged)
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
     try:
         done = subprocess.run(argv, executable=exe, input=stdin, capture_output=True, text=True, env=env,
