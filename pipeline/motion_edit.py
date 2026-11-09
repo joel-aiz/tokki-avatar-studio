@@ -18,6 +18,7 @@ import numpy as np
 import expressions
 import face_channels as fc
 import joint_rules
+import motion_style
 import motions as motion_defs
 import rig_pose
 from rig_model import EASE_IN_OUT, LINEAR, BoneMotion, Motion, Track, cubic_bezier_ease
@@ -200,6 +201,41 @@ def _keyed(items, frames, fixes, label):
     return list(out.values())
 
 
+def _rest_ends(keys, frames, fixes):
+    """The keys with the face at rest over the existing motions' shortest in and out (motion_style.style_ranges), so
+    face_span starts and ends as far in and the glasses over the eyes fade over as many frames as in those
+    (fragments.eye_cover_opacity). A face off rest from frame 1 (no rest key before the first pose) had them dim over
+    the whole motion and jump at both ends. A key off rest inside the rest stretch moves just past it; a rest key
+    goes at its edge; each is said."""
+    ranges = motion_style.style_ranges()
+    lead, end = ranges["in"], frames - ranges["out"]
+    moving = _moving(keys, frames)
+    if not moving or (moving[0] > lead and moving[-1] < end):
+        return keys
+    at = {k["frame"]: k for k in keys}
+    for k in [k for k in keys if any(k["pose"].values()) and (k["frame"] <= lead or k["frame"] >= end)]:
+        to = lead + 1 if k["frame"] <= lead else end - 1
+        del at[k["frame"]]
+        if to in at:
+            fixes.append(f"키 {k['frame']}프레임: 쉬는 얼굴로 둘 구간이라 옮길 {to}프레임에 이미 키가 있어 뺌")
+            continue
+        fixes.append(f"키 {k['frame']}프레임 → {to}프레임 (쉬는 얼굴로 둘 구간 밖으로)")
+        at[to] = {**k, "frame": to}
+    if moving[0] <= lead and lead not in at:
+        fixes.append(f"얼굴이 {moving[0]}프레임부터 움직여 처음 {lead}프레임은 쉬는 얼굴로 둠 (기존 모션의 가장 짧은 들어감)")
+        at[lead] = {"frame": lead, "pose": {}, "ease": "inout"}
+    if moving[-1] >= end and end not in at:
+        fixes.append(f"얼굴이 {moving[-1]}프레임까지 움직여 끝 {ranges['out']}프레임은 쉬는 얼굴로 둠 (기존 모션의 가장 짧은 돌아옴)")
+        at[end] = {"frame": end, "pose": {}, "ease": "inout"}
+    return [at[f] for f in sorted(at)]
+
+
+def _moving(keys, frames):
+    """The frames the keys' face is off rest at."""
+    return [f for f, p in enumerate(_sample(keys, frames, lambda k: k["pose"], lambda k: EASES[k["ease"]]))
+            if any(abs(v) > 1e-9 for v in p.values())]
+
+
 def _limb_turns(base, drop, frames):
     """{limb bone: its turn at each frame 0..frames} of the base's tracks kept (joint_rules.limit's bones)."""
     out = {}
@@ -338,6 +374,7 @@ def clean_edit(edit, base):
             if any(k["pose"].values()):
                 fixes.append(f"키 {k['frame']}프레임: {'첫' if k['frame'] == 0 else '마지막'} 프레임은 쉬는 얼굴이라 포즈를 비움")
             k["pose"] = {}
+    keys = _rest_ends(keys, frames, fixes)
 
     # the arms: within the joints' ranges, at rest at both ends
     arms = []
@@ -387,9 +424,9 @@ def clean_edit(edit, base):
         on, off = base.face_span
     else:
         raise ValueError("face_span이 없습니다")
-    moving = [f for f, p in enumerate(_sample(keys, frames, lambda k: k["pose"], lambda k: EASES[k["ease"]]))
-              if any(abs(v) > 1e-9 for v in p.values())]
-    need_on, need_off = (moving[0] - 1, moving[-1] + 1) if moving else (frames, 0)
+    moving = _moving(keys, frames)
+    # (never the first or the last frame: a span over the whole motion dims the glasses from frame 0, a jump)
+    need_on, need_off = (max(1, moving[0] - 1), min(frames - 1, moving[-1] + 1)) if moving else (frames, 0)
     on2 = int(_cut(on, min(1, need_on), frames - 2, fixes, "face_span 시작", "범위"))
     off2 = int(_cut(off, on2 + 1, max(frames - 1, need_off), fixes, "face_span 끝", "범위"))
     if need_on < on2:

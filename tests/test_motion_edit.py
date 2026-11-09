@@ -4,7 +4,9 @@ from pathlib import Path
 import pytest
 
 import catalog_rig
+import fragments
 import motion_edit
+import motion_style
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "catalog" / "motion_create_examples.json"
@@ -51,7 +53,8 @@ def test_a_pose_as_a_list_cleans_as_a_pose_as_an_object():  # the wire form (EDI
     listed, fixes_l = motion_edit.clean_edit(keys([{"name": "smile", "value": 0.6}, {"name": "expr:joy", "value": 2}]),
                                              None)
     named, fixes_n = motion_edit.clean_edit(keys({"smile": 0.6, "expr:joy": 2}), None)
-    assert listed == named and fixes_l == fixes_n and named["keys"][0]["pose"] == {"smile": 0.6, "expr:joy": 1.0}
+    at_30 = next(k for k in named["keys"] if k["frame"] == 30)  # (a rest key goes before it: _rest_ends)
+    assert listed == named and fixes_l == fixes_n and at_30["pose"] == {"smile": 0.6, "expr:joy": 1.0}
     assert motion_edit.EDIT_SCHEMA["properties"]["keys"]["items"]["properties"]["pose"]["type"] == "array"
     with pytest.raises(ValueError, match="smile"):
         motion_edit.clean_edit(keys([{"name": "smile", "value": 0.6}, {"name": "smile", "value": 0.2}]), None)
@@ -200,10 +203,47 @@ def test_the_face_span_covers_every_key_off_rest():
         {"frame": 90, "pose": []}]}, None)
     assert edit["face_span"] == [5, 90] and any("face_span" in f for f in fixes), fixes
     assert motion_edit.clean_edit(edit, None) == (edit, [])
-    # a face that leaves rest on frame 1 (no rest key before its first pose): from frame 0, as it is
+    # a face that would leave rest on frame 1 (no rest key before its first pose) is kept at rest over the existing
+    # motions' shortest in and out, and the span covers what is left
+    r = motion_style.style_ranges()
     edit, fixes = motion_edit.clean_edit({"frames": 60, "face_span": [8, 50],
                                           "keys": [{"frame": 20, "pose": {"smile": 0.5}}]}, None)
-    assert edit["face_span"] == [0, 60] and motion_edit.clean_edit(edit, None) == (edit, [])
+    assert edit["face_span"] == [r["in"], 60 - r["out"]], edit["face_span"]
+    assert motion_edit.clean_edit(edit, None) == (edit, [])
+
+
+def _eye_cover(m):
+    """(the frame the glasses are fully dimmed from, the frame they are back from) of a built motion."""
+    keys = fragments.eye_cover_opacity(m.face_span, m.frames)["k"]
+    low = fragments.EYE_COVER_FADE["opacity"]
+    dim = [k["t"] for k in keys if k["s"] == [low]]
+    assert keys[0]["t"] == 0 and keys[0]["s"] == [100] and keys[-1]["t"] == m.frames and keys[-1]["s"] == [100], keys
+    return dim[0], dim[-1]
+
+
+def test_the_glasses_dim_in_and_out_over_as_many_frames_as_the_existing_motions():
+    """A face off rest from frame 1 (no rest key before its first pose) widened face_span to [0, length]: the glasses
+    over the eyes (fragments.eye_cover_opacity) were dim the whole motion and jumped 100 → 10 at its first frame and
+    back at its last. The face now stays at rest over the existing motions' shortest in and out, so the glasses fade
+    over as many frames as in those, and no style warning on in or out is left."""
+    r = motion_style.style_ranges()
+    for keys in ([{"frame": 20, "pose": {"smile": 0.5}}],
+                 [{"frame": 10, "pose": {"smile": 0.6}}, {"frame": 50, "pose": {"smile": 0.6}}],
+                 [{"frame": 2, "pose": {"smile": 0.6}}, {"frame": 58, "pose": {"frown": 0.4}}]):
+        edit, fixes = motion_edit.clean_edit({"frames": 60, "face_span": [8, 50], "keys": keys}, None)
+        assert any(f"처음 {r['in']}프레임" in f for f in fixes) and any(f"끝 {r['out']}프레임" in f for f in fixes), fixes
+        m = motion_edit.build(edit, None, "u_glasses")
+        on, off = _eye_cover(m)
+        assert on >= r["in"] and m.frames - off >= r["out"], (on, off)
+        assert not [w for w in motion_style.style_warnings(m) if "들어감" in w or "돌아옴" in w]
+
+
+def test_a_face_already_at_rest_over_the_lead_in_is_left_as_it_is():
+    """A face that leaves rest late enough (a rest key before its first pose, as the examples have) is not moved."""
+    edit = {"frames": 60, "face_span": [8, 50], "keys": [{"frame": 8, "pose": []}, {"frame": 20, "pose": {"smile": 0.5}},
+                                                          {"frame": 40, "pose": {"smile": 0.5}}, {"frame": 50, "pose": []}]}
+    cleaned, fixes = motion_edit.clean_edit(edit, None)
+    assert fixes == [] and [k["frame"] for k in cleaned["keys"]] == [8, 20, 40, 50]
 
 
 def test_a_motion_from_rest_is_at_most_as_long_as_the_longest_code_motion():
