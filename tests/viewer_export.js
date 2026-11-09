@@ -12,7 +12,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="motion"]');
-    await page.waitForSelector('#motion-cards .card:not(.pending)', { timeout: 60000 });
+    await page.waitForSelector('#motion-cards .card[data-motion]:not(.pending)', { timeout: 60000 });
     const bar = () => page.evaluate(() => ({
       open: !document.querySelector('#motion-edit-bar').hidden,
       gen: !document.querySelector('#btn-gen-picked').hidden,

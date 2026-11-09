@@ -72,6 +72,16 @@ def test_every_tab_opens_without_a_script_error(server):
             assert (r.headers.get("Cache-Control") != "no-store") == cached, path
 
 
+def test_the_motion_tab_has_the_create_card_and_the_settings():
+    """모션 만들기: a '+' card first in the motion grid opens the maker (its own panel, studio/create.js), and a
+    settings menu in the header sets the AI connection (studio/settings.js)."""
+    html = (ROOT / "catalog" / "viewer.html").read_text()
+    js = (ROOT / "catalog" / "studio" / "motion.js").read_text()
+    assert 'id="panel-create"' in html and 'id="btn-settings"' in html and "studio/create.js" in html
+    assert "studio/settings.js" in html
+    assert "new-motion" in js  # the '+' card's class
+
+
 def test_a_server_let_go_before_its_end_is_stopped(store):  # noqa: F811
     """A test that leaves `for url in run_server(...)` by `break` (or fails inside it) lets the generator go without
     running it to its end: the server stops then too. They were left running, one or two a test run."""
