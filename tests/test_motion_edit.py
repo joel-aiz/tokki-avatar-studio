@@ -82,17 +82,23 @@ def _rest_off(m, f, base=None, drop=()):
     return off
 
 
-def test_a_built_motion_is_at_rest_at_both_ends():  # the motions' rule: rest at frame 0 and at the last frame
-    edits = [(ex["id"], ex["edit"], catalog_rig.all_motions()[ex["base"]] if ex.get("base") else None)
+def test_a_built_motion_is_at_rest_at_both_ends(monkeypatch):  # the motions' rule: rest at frame 0 and at the last frame
+    _never_cut_by_conform(monkeypatch)
+    edits =[(ex["id"], ex["edit"], catalog_rig.all_motions()[ex["base"]] if ex.get("base") else None)
              for ex in json.loads(EXAMPLES.read_text())["examples"]]
     edits.append(("everything", {  # an effect, a mark ending on the last frame, gestures and folded arms
         "frames": 90, "face_span": [8, 80],
-        "keys": [{"frame": 40, "pose": [{"name": "smile", "value": 0.5}, {"name": "expr:shy", "value": 0.6}]}],
+        "keys": [{"frame": 8, "pose": []},
+                 {"frame": 40, "pose": [{"name": "smile", "value": 0.5}, {"name": "expr:shy", "value": 0.6}]},
+                 {"frame": 80, "pose": []}],
         "arms": [{"frame": 20, "fore_L": -50, "fore_R": 60}, {"frame": 60, "fore_L": -50, "fore_R": 60}],
         "marks": [{"name": "exclaim", "frame": 10}, {"name": "zzz", "frame": 28}],
         "effects": [{"name": "heart_eyes", "from": 10, "to": 70}, {"name": "welling", "from": 5, "to": 85},
                     {"name": "tears", "from": 20, "to": 80}],
-        "gestures": [{"name": "celebrate", "frame": 0}, {"name": "wave", "frame": 10}]}, None))
+        "gestures": [{"name": "celebrate", "frame": 0}, {"name": "nod", "frame": 10}]}, None))
+    # (a wave over celebrate would raise the right forearm past its joint: one wave alone, which a suit sways)
+    edits.append(("waving", {"frames": 90, "face_span": [8, 80], "keys": [],
+                             "gestures": [{"name": "wave", "frame": 10}]}, None))
     for name, raw, base in edits:
         edit, fixes = motion_edit.clean_edit(raw, base)
         assert fixes == [], name
@@ -106,3 +112,106 @@ def test_arms_out_of_range_are_cut_and_said():
     edit, fixes = motion_edit.clean_edit({"frames": 60, "face_span": [8, 50],
                                           "arms": [{"frame": 30, "upper_L": 0, "fore_L": 0, "upper_R": 0, "fore_R": 999}]}, None)
     assert edit["arms"][0]["fore_R"] < 999 and fixes
+
+
+def _never_cut_by_conform(monkeypatch):
+    """joint_rules.conform as build calls it, failing when it would cut anything: clean_edit keeps every limb (the
+    base's, the gestures' and the arm keys' together) within the joints, and says what it cut."""
+    from types import SimpleNamespace
+
+    import joint_rules
+
+    def strict(m):
+        out = joint_rules.conform(m)
+        cut = [b for b in out.bones if out.bones[b] is not m.bones.get(b)]
+        assert out is m, f"conform cut {cut} silently"
+        return out
+    # (motion_edit's own: the code motions conform their keys as they are made, which is theirs to do)
+    monkeypatch.setattr(motion_edit, "joint_rules", SimpleNamespace(**{**vars(joint_rules), "conform": strict}))
+
+
+def test_arms_over_a_base_are_cut_within_the_joint_and_said(monkeypatch):
+    """think folds the right forearm to 160° (the joint's end): the arm keys added on top are cut so the sum stays
+    within it, and said; build never leaves it to conform's silent cut."""
+    _never_cut_by_conform(monkeypatch)
+    think = catalog_rig.all_motions()["think"]
+    raw = {"frames": 90, "face_span": [10, 78], "keys": [],
+           "arms": [{"frame": 40, "fore_R": 100}, {"frame": 60, "fore_R": 100}, {"frame": 70, "fore_L": -60}]}
+    edit, fixes = motion_edit.clean_edit(raw, think)
+    assert any("팔 40프레임 fore_R" in f and "베이스" in f for f in fixes), fixes
+    assert edit["arms"][0]["fore_R"] < 100
+    assert motion_edit.clean_edit(edit, think) == (edit, [])  # (cleaned once: clean)
+    m = motion_edit.build(edit, think, "u_think_more")
+    lo, hi = motion_edit.joint_rules.ELBOW["R"]
+    assert all(lo <= float(m.bones["forearm_R"].rotate.value(f)) <= hi for f in range(m.frames + 1))
+
+
+def test_a_gesture_over_the_same_limbs_of_the_base_is_left_out_and_said(monkeypatch):
+    """hop's legs over hop's legs would open the thighs to 32° (the hip's end is 20°): the gesture is left out and
+    said; the arms of a gesture are counted against the arm keys too."""
+    _never_cut_by_conform(monkeypatch)
+    hop = catalog_rig.all_motions()["hop"]
+    edit, fixes = motion_edit.clean_edit({"frames": 60, "face_span": [8, 46], "keys": [],
+                                          "gestures": [{"name": "hop", "frame": 0}]}, hop)
+    assert edit["gestures"] == [] and any("몸짓 hop" in f for f in fixes), fixes
+    motion_edit.build(edit, hop, "u_hop_hop")
+    # from rest: wave raises the right forearm to -150° (the joint's end), so an arm key there is cut
+    edit, fixes = motion_edit.clean_edit({"frames": 90, "face_span": [8, 80], "keys": [],
+                                          "gestures": [{"name": "wave", "frame": 10}],
+                                          "arms": [{"frame": 30, "fore_R": -60}, {"frame": 50, "fore_R": -60}]}, None)
+    assert [g["name"] for g in edit["gestures"]] == ["wave"] and edit["arms"][0]["fore_R"] > -60
+    assert any("팔 30프레임 fore_R" in f for f in fixes), fixes
+    motion_edit.build(edit, None, "u_wave_more")
+
+
+def test_fixable_effects_and_clips_are_cut_and_said_not_refused():
+    """The AI's answer is paid for: what can be fixed is fixed and said (an effect past the motion's end, one with
+    nothing left of it, one over another it cannot be shown with, a mark longer than the base), and only names it
+    does not know fail the job."""
+    cry = catalog_rig.all_motions()["cry"]
+    edit, fixes = motion_edit.clean_edit({
+        "frames": 120, "face_span": [8, 110], "keys": [],
+        "effects": [{"name": "heart_eyes", "from": 10, "to": 60}, {"name": "spiral_eyes", "from": 40, "to": 90},
+                    {"name": "tears", "from": 200, "to": 260}, {"name": "welling", "from": 50, "to": 50},
+                    {"name": "heart_eyes", "from": 50, "to": 70}, {"name": "dark_circles", "from": 30, "to": 400}]},
+        cry)
+    assert edit["effects"] == [{"name": "heart_eyes", "from": 10, "to": 60},
+                               {"name": "dark_circles", "from": 30, "to": 120}], edit["effects"]
+    for said in ("spiral_eyes", "tears", "welling", "heart_eyes 50", "dark_circles to"):
+        assert any(said in f for f in fixes), (said, fixes)
+    assert motion_edit.clean_edit(edit, cry) == (edit, [])
+
+    nod = catalog_rig.all_motions()["nod"]  # 60 frames: stars (78) cannot play in it
+    edit, fixes = motion_edit.clean_edit({"frames": 60, "face_span": [6, 44], "keys": [],
+                                          "marks": [{"name": "stars", "frame": 0}, {"name": "sigh", "frame": 20}],
+                                          "gestures": [{"name": "look_around", "frame": 0}]}, nod)
+    assert edit["marks"] == [{"name": "sigh", "frame": 20}] and edit["gestures"] == []
+    assert any("stars" in f for f in fixes) and any("look_around" in f for f in fixes), fixes
+    with pytest.raises(ValueError, match="no_such_mark"):
+        motion_edit.clean_edit({"frames": 60, "face_span": [6, 44], "keys": [],
+                                "marks": [{"name": "no_such_mark", "frame": 0}]}, nod)
+
+
+def test_the_face_span_covers_every_key_off_rest():
+    """face_span dims the glasses over the eyes (fragments.eye_cover_opacity): a face key outside it would show
+    through them. It is widened to the keys and said."""
+    edit, fixes = motion_edit.clean_edit({"frames": 120, "face_span": [40, 50], "keys": [
+        {"frame": 5, "pose": []}, {"frame": 10, "pose": {"smile": 1}}, {"frame": 80, "pose": {"smile": 1}},
+        {"frame": 90, "pose": []}]}, None)
+    assert edit["face_span"] == [5, 90] and any("face_span" in f for f in fixes), fixes
+    assert motion_edit.clean_edit(edit, None) == (edit, [])
+    # a face that leaves rest on frame 1 (no rest key before its first pose): from frame 0, as it is
+    edit, fixes = motion_edit.clean_edit({"frames": 60, "face_span": [8, 50],
+                                          "keys": [{"frame": 20, "pose": {"smile": 0.5}}]}, None)
+    assert edit["face_span"] == [0, 60] and motion_edit.clean_edit(edit, None) == (edit, [])
+
+
+def test_a_motion_from_rest_is_at_most_as_long_as_the_longest_code_motion():
+    """The accessories' stored tracks are as long as the longest code motion (120): a longer motion from rest would
+    play past them once saved. A base keeps its own length."""
+    import motions
+    longest = max(make().frames for make in motions.ALL)
+    assert motion_edit.FRAMES[1] == longest == 120
+    edit, fixes = motion_edit.clean_edit({"frames": 240, "face_span": [8, 230], "keys": []}, None)
+    assert edit["frames"] == 120 and any("길이: 240 → 120" in f for f in fixes), fixes
+    assert motion_edit.vocabulary()["frames"]["max"] == 120

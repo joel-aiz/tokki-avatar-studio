@@ -22,7 +22,9 @@ import motions as motion_defs
 import rig_pose
 from rig_model import EASE_IN_OUT, LINEAR, BoneMotion, Motion, Track, cubic_bezier_ease
 
-FRAMES = (30, 240)  # a motion's length from rest (a base keeps its own)
+# a motion's length from rest (a base keeps its own): at most the longest code motion's, as the accessories' stored
+# tracks are as long (catalog_rig.accessory_motion) and a longer motion would play past them once saved
+FRAMES = (30, 120)
 EASES = {"linear": LINEAR, "in": (0.42, 0.0, 1.0, 1.0), "out": (0.0, 0.0, 0.58, 1.0), "inout": EASE_IN_OUT}
 EFFECT_FADE = 8  # frames an effect takes to come in at its "from" and to go by its "to" (rig_pose.IN, OUT)
 # the face channels the layer keys: the 리깅 tab's (the marks' channels left out: a mark is played as its motion
@@ -198,11 +200,43 @@ def _keyed(items, frames, fixes, label):
     return list(out.values())
 
 
+def _limb_turns(base, drop, frames):
+    """{limb bone: its turn at each frame 0..frames} of the base's tracks kept (joint_rules.limit's bones)."""
+    out = {}
+    for bone, bm in (base.bones.items() if base is not None else ()):
+        if bone not in drop and bm.rotate is not None and joint_rules.limit(bone) is not None:
+            out[bone] = np.array([float(bm.rotate.value(f)) for f in range(frames + 1)])
+    return out
+
+
+def _gesture_turns(x, frames):
+    """{limb bone: its turn at each frame 0..frames} of a gesture played from its frame (as _edit_motion lays it)."""
+    g_m = _gesture(x["name"])
+    out = {}
+    for bone, bm in g_m.bones.items():
+        if bm.rotate is None or joint_rules.limit(bone) is None or bone in rig_pose.FACE_BONES:
+            continue
+        turns = np.zeros(frames + 1)
+        for f in range(x["frame"], min(frames, x["frame"] + g_m.frames) + 1):
+            turns[f] = rig_pose._bone_at(bm, f - x["frame"])[1]
+        out[bone] = turns
+    return out
+
+
+def _within(bone, turns):
+    lo, hi = joint_rules.limit(bone)
+    return turns.min() >= lo - 1e-6 and turns.max() <= hi + 1e-6
+
+
 def clean_edit(edit, base):
     """(the edit layer cleaned, what was changed in Korean). Names it does not know (a channel, a feeling, a mark, an
-    effect, a gesture, a part of the base) raise ValueError naming them; values past their ranges are cut to them,
-    the length is the base's (30..240 frames from rest), and the keys at the first and the last frame are the resting
-    face."""
+    effect, a gesture, a part of the base) and values of the wrong kind raise ValueError naming them: the AI's answer
+    is not that of the schema. What can be fixed is fixed and said, as the answer has been paid for: values past
+    their ranges cut to them, the length the base's (30..FRAMES[1] frames from rest), a clip that cannot play whole
+    in it or would turn a limb past its joint (with the base's and the other gestures' turns) left out, an arm key cut
+    so the arm with the base and the gestures stays within its joint, an effect cut into the motion (left out when
+    nothing of it is left or it would show with one it cannot be shown with), the keys at the first and the last
+    frame the resting face, and face_span widened to every key off rest."""
     if not isinstance(edit, dict):
         raise ValueError("편집 층은 객체여야 합니다")
     extra = set(edit) - set(EDIT_SCHEMA["properties"])
@@ -221,7 +255,18 @@ def clean_edit(edit, base):
             if x.get("name") not in known:
                 raise ValueError(f"모르는 {what}: {x.get('name')}")
 
-    # the length
+    # the base's tracks left out
+    drop = list(dict.fromkeys(_list(edit, "drop")))
+    if drop and base is None:
+        fixes.append(f"베이스가 없어 drop({', '.join(map(str, drop))})을 뺌")
+        drop = []
+    if drop:
+        names = set(base.bones) | set(base.morphs) | set(base.opacity) | set(base.tints)
+        missing = [d for d in drop if d not in names]
+        if missing:
+            raise ValueError(f"베이스 {base.name}에 없는 부품·뼈: {', '.join(map(str, missing))}")
+
+    # the length; a clip that cannot play whole in it (in the base's, or in the longest from rest) left out
     if base is not None:
         frames = base.frames
         if "frames" in edit and _whole(edit["frames"], "frames") != frames:
@@ -230,27 +275,48 @@ def clean_edit(edit, base):
         if "frames" not in edit:
             raise ValueError("frames가 없습니다")
         frames = int(_cut(_whole(edit["frames"], "frames"), *FRAMES, fixes, "길이", "프레임"))
-    clips = [(kind, x["name"]) for kind, items in (("marks", marks), ("gestures", gestures)) for x in items]
-    need = max([_length(kind, n) for kind, n in clips] + [0])
+    room = frames if base is not None else FRAMES[1]
+    clips = {"marks": [], "gestures": []}
+    for field, items, what in (("marks", marks, "기호"), ("gestures", gestures, "몸짓")):
+        for x in items:
+            f = _whole(x.get("frame"), f"{field}.frame")
+            n = _length(field, x["name"])
+            if n > room:
+                fixes.append(f"{what} {x['name']}: {n}프레임이라 {'베이스' if base is not None else '최대'} 길이 "
+                             f"{room}프레임에 들어가지 않아 뺌")
+                continue
+            clips[field].append((x["name"], f))
+    need = max([_length(field, n) for field, items in clips.items() for n, _ in items] + [0])
     if need > frames:
-        kind, n = max(clips, key=lambda c: _length(*c))
-        if base is not None:
-            raise ValueError(f"{n}은(는) {need}프레임이라 베이스 길이 {frames}프레임에 들어가지 않습니다")
+        n = next(n for field, items in clips.items() for n, _ in items if _length(field, n) == need)
         fixes.append(f"길이 {frames} → {need}프레임 ({n}이(가) 들어가도록)")
         frames = need
 
-    # the face's span
-    if "face_span" in edit:
-        span = edit["face_span"]
-        if not isinstance(span, list) or len(span) != 2:
-            raise ValueError("face_span: [on, off] 두 정수여야 합니다")
-        on, off = (_whole(v, "face_span") for v in span)
-    elif base is not None and base.face_span is not None:
-        on, off = base.face_span
-    else:
-        raise ValueError("face_span이 없습니다")
-    on2 = int(_cut(on, 1, frames - 2, fixes, "face_span 시작", "범위"))
-    off2 = int(_cut(off, on2 + 1, frames - 1, fixes, "face_span 끝", "범위"))
+    # the clips: played whole within the motion
+    out_marks, out_gestures = [], []
+    for field, out, what in (("marks", out_marks, "기호"), ("gestures", out_gestures, "몸짓")):
+        for name, f in clips[field]:
+            last = frames - _length(field, name)
+            out.append({"name": name, "frame": int(_cut(f, 0, last, fixes, f"{what} {name} 시작", "프레임"))})
+
+    # the limbs: a gesture that would turn one past its joint with the base and the gestures before it left out
+    limbs = base_limbs = _limb_turns(base, drop, frames)
+    kept, gestured = [], set()  # (the limbs the kept gestures turn)
+    for x in out_gestures:
+        add = _gesture_turns(x, frames)
+        trial = {**limbs, **{b: limbs.get(b, 0.0) + t for b, t in add.items()}}
+        past = [b for b in add if not _within(b, trial[b])]
+        if past:
+            with_what = "·".join(w for w, has in (("베이스", any(b in base_limbs for b in past)),
+                                                   ("다른 몸짓", any(b in gestured for b in past))) if has)
+            with_what += "과" if with_what.endswith("몸짓") else "와"
+            fixes.append(f"몸짓 {x['name']} {x['frame']}프레임: {with_what} 더하면 {', '.join(past)}이(가) "
+                         "관절 범위를 넘어 뺌")
+            continue
+        limbs = trial
+        gestured |= set(add)
+        kept.append(x)
+    out_gestures = kept
 
     # the keys: names known, values within their ranges, rest at both ends
     keys = []
@@ -289,39 +355,73 @@ def clean_edit(edit, base):
             if any(a[k] for k in ARMS):
                 fixes.append(f"팔 {a['frame']}프레임: {'첫' if a['frame'] == 0 else '마지막'} 프레임은 쉬는 자세라 팔을 내림")
             a.update({k: 0.0 for k in ARMS})
+    # with the base's and the gestures' turns: a key's angle is eased into from the key before and out to the key
+    # after (in-out, never past either), so within the joint over both stretches the sum stays within it
+    # everywhere (the base and the gestures are within it on their own)
+    stops = sorted({0, frames, *(a["frame"] for a in arms)})
+    with_what = "베이스·몸짓과" if base is not None else "몸짓과"
+    for a in arms:
+        f = a["frame"]
+        if f in (0, frames):
+            continue
+        i = stops.index(f)
+        for k, (bone, sign) in ARMS.items():
+            if bone not in limbs:
+                continue
+            lo, hi = joint_rules.limit(bone)
+            near = np.clip(limbs[bone][stops[i - 1]:stops[i + 1] + 1], lo, hi)
+            own_lo, own_hi = sorted(sign * v for v in (lo, hi))
+            r_lo, r_hi = sorted((sign * (lo - near.min()), sign * (hi - near.max())))
+            r_lo = max(own_lo, float(np.ceil(r_lo * 1e4) / 1e4))  # (inward: never past by a hair)
+            r_hi = min(own_hi, float(np.floor(r_hi * 1e4) / 1e4))
+            a[k] = float(_cut(a[k], r_lo, r_hi, fixes, f"팔 {f}프레임 {k}", f"{with_what} 더해도 관절 범위 안인 값"))
 
-    # the clips: played whole within the motion
-    out_marks, out_gestures = [], []
-    for field, items, out, what in (("marks", marks, out_marks, "기호"), ("gestures", gestures, out_gestures, "몸짓")):
-        for x in items:
-            f = _whole(x.get("frame"), f"{field}.frame")
-            last = frames - _length(field, x["name"])
-            out.append({"name": x["name"],
-                        "frame": int(_cut(f, 0, last, fixes, f"{what} {x['name']} 시작", "프레임"))})
-    out_effects = []
+    # the face's span: within the motion, and over every key off rest (it dims the glasses over the eyes,
+    # fragments.eye_cover_opacity: a face outside it would show through them)
+    if "face_span" in edit:
+        span = edit["face_span"]
+        if not isinstance(span, list) or len(span) != 2:
+            raise ValueError("face_span: [on, off] 두 정수여야 합니다")
+        on, off = (_whole(v, "face_span") for v in span)
+    elif base is not None and base.face_span is not None:
+        on, off = base.face_span
+    else:
+        raise ValueError("face_span이 없습니다")
+    moving = [f for f, p in enumerate(_sample(keys, frames, lambda k: k["pose"], lambda k: EASES[k["ease"]]))
+              if any(abs(v) > 1e-9 for v in p.values())]
+    need_on, need_off = (moving[0] - 1, moving[-1] + 1) if moving else (frames, 0)
+    on2 = int(_cut(on, min(1, need_on), frames - 2, fixes, "face_span 시작", "범위"))
+    off2 = int(_cut(off, on2 + 1, max(frames - 1, need_off), fixes, "face_span 끝", "범위"))
+    if need_on < on2:
+        fixes.append(f"face_span 시작 {on2} → {need_on} (얼굴이 {need_on + 1}프레임부터 쉬는 얼굴을 떠남)")
+        on2 = need_on
+    if need_off > off2:
+        fixes.append(f"face_span 끝 {off2} → {need_off} (얼굴이 {need_off}프레임에야 쉬는 얼굴로 돌아옴)")
+        off2 = need_off
+
+    # the effects: cut into the motion; one with nothing left of it, or over an earlier one it cannot be shown with
+    # (one of a set at a time, rig_pose.EFFECT_EXCLUSIVE, and one of each), left out
+    cut_effects = []
     for x in effects:
         a, b = _whole(x.get("from"), "effects.from"), _whole(x.get("to"), "effects.to")
-        a = int(_cut(a, 0, frames, fixes, f"효과 {x['name']} from", "프레임"))
-        b = int(_cut(b, 0, frames, fixes, f"효과 {x['name']} to", "프레임"))
-        if b <= a:
-            raise ValueError(f"효과 {x['name']}: from({a})이 to({b})보다 앞이어야 합니다")
-        out_effects.append({"name": x["name"], "from": a, "to": b})
-    for i, x in enumerate(out_effects):  # one of a set at a time (rig_pose.EFFECT_EXCLUSIVE), and one of each
-        for y in out_effects[i + 1:]:
-            together = x["name"] == y["name"] or any({x["name"], y["name"]} <= set(g) for g in rig_pose.EFFECT_EXCLUSIVE)
-            if together and x["from"] < y["to"] and y["from"] < x["to"]:
-                raise ValueError(f"효과 {x['name']}와 {y['name']}는 함께 켤 수 없습니다")
-
-    # the base's tracks left out
-    drop = list(dict.fromkeys(_list(edit, "drop")))
-    if drop and base is None:
-        fixes.append(f"베이스가 없어 drop({', '.join(map(str, drop))})을 뺌")
-        drop = []
-    if drop:
-        names = set(base.bones) | set(base.morphs) | set(base.opacity) | set(base.tints)
-        missing = [d for d in drop if d not in names]
-        if missing:
-            raise ValueError(f"베이스 {base.name}에 없는 부품·뼈: {', '.join(map(str, missing))}")
+        said = []  # (said only of an effect kept: of one left out, that it is)
+        a2 = int(_cut(a, 0, frames, said, f"효과 {x['name']} from", "프레임"))
+        b2 = int(_cut(b, 0, frames, said, f"효과 {x['name']} to", "프레임"))
+        if b2 <= a2:
+            fixes.append(f"효과 {x['name']} {a}~{b}프레임: 모션 안에 남는 구간이 없어 뺌")
+            continue
+        fixes += said
+        cut_effects.append({"name": x["name"], "from": a2, "to": b2})
+    out_effects = []
+    for x in sorted(cut_effects, key=lambda e: e["from"]):  # (stable: of two from one frame, the first listed first)
+        clash = next((y for y in out_effects if (x["name"] == y["name"] or any(
+            {x["name"], y["name"]} <= set(g) for g in rig_pose.EFFECT_EXCLUSIVE)) and x["from"] < y["to"]
+            and y["from"] < x["to"]), None)
+        if clash:
+            fixes.append(f"효과 {x['name']} {x['from']}~{x['to']}프레임: {clash['name']}({clash['from']}~{clash['to']})"
+                         "와 함께 켤 수 없어 뺌")
+            continue
+        out_effects.append(x)
 
     note = edit.get("note") or ""
     if not isinstance(note, str):
@@ -549,6 +649,8 @@ def build(edit, base, name, motion_type="human"):
         m = _moved(m)
         sides = [s for s in "LR" if f"forearm_{s}" in m.bones or f"forearm_{s}" in edit["drop"]]
         m = _merge(base, m, edit["drop"], name)
+    # (as every motion; clean_edit has kept the limbs within the joints and said what it cut, so this cuts nothing:
+    # tests/test_motion_edit.py fails a build it would cut)
     m = joint_rules.conform(m)
     _front_copies(m, sides)
     m = motion_defs.with_held(m)

@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import os
 import subprocess
@@ -187,9 +188,11 @@ def test_store_info_lists_a_made_motion_but_keeps_the_accessory_hashes(tmp_path,
     before = catalog_rig.store_info()
     assert "u_long" not in before["motions"]
     longest = max(m["frames"] for m in before["motions"].values())
-    edit, _ = motion_edit.clean_edit({"frames": 240, "face_span": [8, 230], "keys": []}, None)
-    assert edit["frames"] > longest
-    user_motions.save("u_long", "긴 모션", "동작", motion_edit.build(edit, None, "u_long"), edit, "", None)
+    # (one longer than the maker makes from rest: a file imported, or made over a long base)
+    edit, _ = motion_edit.clean_edit({"frames": 60, "face_span": [8, 50], "keys": []}, None)
+    long = dataclasses.replace(motion_edit.build(edit, None, "u_long"), frames=240, face_span=(8, 230))
+    assert long.frames > longest
+    user_motions.save("u_long", "긴 모션", "동작", long, edit, "", None)
     after = catalog_rig.store_info()
     assert after["motions"]["u_long"]["frames"] == 240 and after["motions"]["u_long"]["label"] == ["동작", "긴 모션"]
     assert {k: v for k, v in after["motions"].items() if k != "u_long"} == before["motions"]
