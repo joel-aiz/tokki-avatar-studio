@@ -4,6 +4,12 @@
 //                 not lose a make the server goes on with)
 //   poll-give-up  every poll fails: the make fails after the retries, and says so
 //   preview-fail  the draft's preview cannot be made: the one playing before is stopped (still) and the failure said
+//   body          the body of a make: the way (style), the image, and the draft it goes on from with that draft's base
+//   graphic       one card of 「새 그림」: the svg only as an <img> data URL, the names escaped and in Korean
+//   history       the drafts' rows: the way, the draft gone on from (v1에서) and the 「이어서 고치기」 button
+//   continue      「이어서 고치기」: the chip, the base fixed to the draft's, the make that sends fromDraft, ✕
+//   continue-fail  the make's POST is refused: the chip clears all the same
+//   graphics-panel  the 「새 그림」 panel of the draft shown: a card each, hidden when there are none
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -22,7 +28,7 @@ const element = (id) => {
   }
   return els.get(id);
 };
-const seen = { toasts: [], polls: 0, stills: 0, played: 0 };
+const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [] };
 const sandbox = {
   console, Promise, Map, Set, JSON, Number, String, Math, Object, Array, Error, RegExp,
   performance: { now: () => Date.now() },
@@ -31,7 +37,7 @@ const sandbox = {
   toast: (t) => seen.toasts.push(t),
   reportTiming() {},
   loadAiSettings: () => Promise.resolve(null),
-  esc: (s) => String(s),
+  esc: (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
   jobLine: (job) => job.message || "",
   motionLabel: (n) => n, motionKind: () => "동작",
   selectedItemId: () => "faceexpression001-01",
@@ -43,18 +49,25 @@ const sandbox = {
   lottie: { loadAnimation: () => { seen.played += 1; return { setSpeed() {}, addEventListener() {}, currentFrame: 0 }; } },
   document: { createElement: () => element("new"), body: element("body"), querySelectorAll: () => [] },
 };
-sandbox.fetchJson = async (url) => {
+sandbox.fetchJson = async (url, opts) => {
+  if (url === "api/motion-create") {
+    seen.posts.push(JSON.parse(opts.body));
+    if (scenario === "continue-fail") throw Object.assign(new Error("다른 만들기가 돌고 있습니다"), { status: 409 });
+    return { id: "j9", state: "queued" };
+  }
   if (url.startsWith("api/jobs/")) {
     seen.polls += 1;
     if (scenario === "poll-give-up" || (scenario === "poll-retry" && seen.polls <= 2)) throw new Error("network down");
-    return { id: "j1", state: "done", message: "시안 완료", result: { draftId: "d2", fixes: [], warnings: [] } };
+    const result = { draftId: "d3", fixes: [], warnings: [] };
+    if (scenario === "continue") Object.assign(result, { base: "angry", style: "new", from: "d1", graphics: [] });
+    return { id: "j1", state: "done", message: "시안 완료", result };
   }
   if (url === "api/motion-create/preview") throw Object.assign(new Error("조각을 만들지 못했습니다"), { status: 500 });
   throw new Error("unexpected " + url);
 };
 vm.createContext(sandbox);
 // (the studio's own top level: what create.js reads of the other scripts)
-vm.runInContext('var mode = "motion", selection = {}, SERVER = true, manifest = {motions: {}}, rigPaused = false;', sandbox);
+vm.runInContext('var mode = "motion", selection = {}, SERVER = true, manifest = {motions: {}}, rigPaused = false, aiSettings = null;', sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", "create.js"), "utf8"), sandbox,
                 { filename: "create.js" });
 
@@ -68,7 +81,65 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", 
                     'request: "y"}); createShown = 2;', sandbox);
     await vm.runInContext("showCreateDraft()", sandbox);
     out.status = element("create-status").textContent;
+  } else if (scenario === "body") {
+    out.bodies = vm.runInContext(`[
+      createBody({request: "더 천천히", style: "new", continuing: {draftId: "abc", base: "angry"}}),
+      createBody({request: "불꽃", style: "new", base: "sad", continuing: null}),
+      createBody({request: "불꽃", style: "reuse", base: "", image: {mediaType: "image/png", data: "AAA", name: "a.png", url: "data:x"}}),
+      createBody({request: "불꽃", base: null}),
+      createBody({request: "처음부터", style: "reuse", continuing: {draftId: "abc", base: null}}),
+    ]`, sandbox);
+  } else if (scenario === "graphic") {
+    out.html = vm.runInContext('graphicHtml({name: "flame", anchor: "top", svg: "<svg/>"})', sandbox);
+    out.evil = vm.runInContext(`graphicHtml({name: '"><img src=x onerror=1>', anchor: '"><b>', svg: '<svg onload="x"/>'})`, sandbox);
+    out.anchors = vm.runInContext('["spot", "forehead", "top", "cheek_L", "cheek_R"].map((a) => graphicHtml({name: "n", anchor: a, svg: "<svg/>"}))', sandbox);
+  } else if (scenario === "history") {
+    vm.runInContext(`createDrafts.push(
+      {v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", from: null, graphics: []},
+      {v: 2, draftId: "d2", request: "더 천천히", base: "angry", style: "new", from: "d1", graphics: []},
+      {v: 3, draftId: "d3", request: "옛 시안", base: null}); createShown = 2;`, sandbox);
+    vm.runInContext("renderCreateHistory()", sandbox);
+    out.html = element("create-history").innerHTML;
+  } else if (scenario === "continue" || scenario === "continue-fail") {
+    const state = () => ({ chip: { hidden: element("create-continue").hidden, text: element("create-continue-text").textContent },
+                           base: { value: element("create-base").value, disabled: element("create-base").disabled } });
+    vm.runInContext(`createDrafts.push(
+      {v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", from: null, graphics: []},
+      {v: 2, draftId: "d2", request: "처음부터 만든 것", base: null, style: "reuse", from: null, graphics: []}); createShown = 2;`, sandbox);
+    element("create-base").value = "sad";
+    vm.runInContext("renderCreateContinuing()", sandbox);
+    out.start = state();
+    vm.runInContext("continueDraft(1)", sandbox);
+    out.continuing = state();
+    element("create-request").value = "더 천천히";
+    element("create-style").value = "new";
+    await vm.runInContext("makeMotion()", sandbox);
+    out.afterSend = state();
+    while (vm.runInContext("createJob", sandbox)) await new Promise((r) => setImmediate(r));
+    out.afterJob = state();
+    out.drafts = vm.runInContext("createDrafts.map((d) => ({v: d.v, style: d.style, from: d.from, base: d.base}))", sandbox);
+    // ✕, and a draft made from nothing (its base is none)
+    vm.runInContext("continueDraft(2)", sandbox);
+    out.scratch = state();
+    vm.runInContext("clearContinuing()", sandbox);
+    out.cancelled = state();
+    // v1로 되돌리기 puts the boxes back, so it ends a continuing too
+    vm.runInContext("continueDraft(1)", sandbox);
+    element("btn-create-v1").onclick();
+    out.backToV1 = state();
+  } else if (scenario === "graphics-panel") {
+    vm.runInContext(`mode = "create"; createDrafts.push(
+      {v: 1, draftId: "d1", request: "x", graphics: [{name: "flame", anchor: "top", svg: "<svg/>"}, {name: "<b>tear</b>", anchor: "cheek_L", svg: "<svg/>"}]},
+      {v: 2, draftId: "d2", request: "y", graphics: []},
+      {v: 3, draftId: "d3", request: "z"});`, sandbox);
+    const panel = () => ({ hidden: element("create-graphics").hidden, html: element("create-graphic-list").innerHTML });
+    const show = async (v) => { vm.runInContext(`createShown = ${v}`, sandbox); await vm.runInContext("showCreateDraft()", sandbox); return panel(); };
+    out.two = await show(1);
+    out.none = await show(2);
+    out.old = await show(3);  // (a draft kept before graphics: no key)
+    await show(1);
+    out.empty = await show(0);
   }
-  Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts });
+  Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));
 })().catch((e) => { console.error(e.stack || String(e)); process.exit(1); });

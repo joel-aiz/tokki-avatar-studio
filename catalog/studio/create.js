@@ -10,8 +10,13 @@
   // the player of the 모션 tab moved in. On the right the drafts made here, v1, v2…: what the studio fixed, what it
   // warns of, what the AI used and said; the one shown is saved as a motion of this studio (POST api/user-motions).
   // The drafts are this page's: a reload starts again (the server keeps the 50 newest drafts' files).
-  const createDrafts = [];  // {v, draftId, request, base, imageName, edit, fixes, warnings, usage, note, mode, savedAs}
+  // A make takes a way (방식: reuse the marks that are, or new graphics in their style) and may go on from a draft
+  // (이어서 고치기: the server gives the AI that draft's edit layer and graphics); the graphics of the draft shown are
+  // in 「새 그림」, each drawn large from the svg the studio rewrote (never from the AI's words).
+  const createDrafts = [];  // {v, draftId, request, base, style, from (a draftId), imageName, edit, fixes, warnings, usage,
+                            //  note, mode, graphics: [{name, anchor, svg}], savedAs}
   let createShown = 0;      // the draft in the preview (its v), 0: none
+  let createContinuing = null;  // the draft the next make goes on from: {v, draftId, base, prevBase (the base box before)}
   let createJob = null;     // the make job going, as api/jobs/<id> gives it
   let createJobStart = 0;
   let createFailure = null; // {message, usage} of the last make that failed
@@ -21,6 +26,38 @@
   const USER_NAME = /^u_[a-z0-9_]{1,40}$/;  // (user_motions.is_user_name)
   const isUserMotion = (name) => name.startsWith("u_");
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"], IMAGE_MAX = 5 * 1024 * 1024;  // (motion_ai)
+  // (Maps: a name the server sent is looked up, never read as a property)
+  const CREATE_STYLES = new Map([  // (motion_ai.STYLES) -> the menu's words, and the short one on a draft's row
+    ["reuse", { label: "기존 스타일 활용 우선", tag: "활용 우선" }],
+    ["new", { label: "스타일을 따른 채 새로 추가", tag: "새로 추가" }]]);
+  const ANCHOR_NAMES = new Map([  // (motion_graphics: where a graphic hangs on the face)
+    ["spot", "기호 자리"], ["forehead", "이마"], ["top", "머리 위"], ["cheek_L", "왼쪽 볼"], ["cheek_R", "오른쪽 볼"]]);
+
+  // the body of POST api/motion-create. Going on from a draft sends it as fromDraft with that draft's own base (the
+  // server reads the base from the draft all the same, so the box cannot say another); a reference image goes along
+  function createBody({ request, style, base, image, continuing }) {
+    const body = { request, style: style || "reuse", base: (continuing ? continuing.base : base) || null };
+    if (continuing) body.fromDraft = continuing.draftId;
+    if (image) body.image = { mediaType: image.mediaType, data: image.data };
+    return body;
+  }
+  // the chip above the request: "v3을 이어서 고치는 중" (을 or 를 by how the number is read: 일·삼·육·칠·팔·영 end in a consonant)
+  const continueText = (v) => `v${v}${"013678".includes(String(v).slice(-1)) ? "을" : "를"} 이어서 고치는 중`;
+  // one card of 「새 그림」. The svg is only ever the src of an <img> (a data URL, so it draws and runs nothing); the
+  // name and the anchor are words the AI chose, escaped
+  function graphicHtml(g) {
+    const src = typeof g.svg === "string" ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(g.svg) : "";
+    return `<figure class="create-graphic">${src ? `<img src="${src}" alt="${esc(g.name)}">` : ""}` +
+      `<figcaption><b>${esc(g.name)}</b><span>${esc(ANCHOR_NAMES.get(g.anchor) || g.anchor)}</span></figcaption></figure>`;
+  }
+  // the way and the draft gone on from, as the small tags on a draft's row ("활용 우선", "v1에서")
+  function draftTags(d) {
+    const tags = [], way = CREATE_STYLES.get(d.style);
+    if (way) tags.push([way.tag, `방식: ${way.label}`]);
+    const from = d.from && createDrafts.find((x) => x.draftId === d.from);
+    if (from) tags.push([`v${from.v}에서`, `v${from.v}에서 이어서 고친 시안`]);
+    return tags.map(([text, title]) => `<span class="create-tag" title="${esc(title)}">${esc(text)}</span>`).join("");
+  }
 
   function openCreate() { setMode("create"); }
   $("btn-create-back").onclick = () => setMode("motion");
@@ -43,6 +80,7 @@
     }
     $("create-avatar").textContent = `미리보기: ${avatarLabel()} (편집 탭의 아바타)`;
     renderCreateBase();
+    renderCreateContinuing();
     renderCreateImage();
     renderCreateForm();
     renderCreateHistory();
@@ -65,6 +103,36 @@
     sel.replaceChildren(new Option("선택 안 함 (처음부터)", ""), ...kinds.map(group));
     sel.value = names.includes(was) ? was : "";
   }
+
+  // 이어서 고치기: the chip above the request, and the base box fixed to the draft's base (shown, not to be changed)
+  function renderCreateContinuing() {
+    const c = createContinuing, sel = $("create-base");
+    $("create-continue").hidden = !c;
+    $("create-continue-text").textContent = c ? continueText(c.v) : "";
+    sel.disabled = !!c;
+    if (c) sel.value = c.base || "";
+  }
+  function continueDraft(v) {
+    const d = createDrafts.find((x) => x.v === v);
+    if (!d) return;
+    // (from one draft to another: the box goes back to what the designer chose, not to a draft's base)
+    createContinuing = { v: d.v, draftId: d.draftId, base: d.base || null,
+                         prevBase: createContinuing ? createContinuing.prevBase : $("create-base").value };
+    renderCreateContinuing();
+    $("create-request").focus();
+  }
+  // ✕, or the make sent: the base box is the designer's again, with what they had chosen (restore: false when
+  // the caller sets the boxes itself)
+  function clearContinuing(restore = true) {
+    const c = createContinuing, sel = $("create-base");
+    createContinuing = null;
+    renderCreateContinuing();
+    if (c && restore) {
+      sel.value = c.prevBase;
+      if (sel.value !== c.prevBase) sel.value = "";  // (a motion that is gone since: none)
+    }
+  }
+  $("btn-create-continue-cancel").onclick = () => clearContinuing();
 
   // where the request goes, by the connection set in 설정; and why 만들기 cannot go, if it cannot
   function renderCreateSend() {
@@ -138,16 +206,18 @@
     if (createJob) return;
     const request = $("create-request").value.trim();
     if (!request) { toast("요청을 적어 주세요"); $("create-request").focus(); return; }
-    const body = { request, base: $("create-base").value || null };
-    if (createImage) body.image = { mediaType: createImage.mediaType, data: createImage.data };
-    const asked = { request, base: body.base, imageName: createImage?.name || null };
+    const body = createBody({ request, style: $("create-style").value, base: $("create-base").value, image: createImage,
+                              continuing: createContinuing });
+    const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, imageName: createImage?.name || null };
     $("btn-create-make").disabled = true;  // (till the server answers)
-    let job;
+    let job, refused = null;
     try {
       job = await fetchJson("api/motion-create", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    } catch (e) {
-      toast(e.status === 409 ? e.message : "만들기를 시작하지 못했습니다: " + e.message);
+    } catch (e) { refused = e; }
+    clearContinuing();  // (sent, whatever came of it: the next make starts anew, from the draft chosen again)
+    if (refused) {
+      toast(refused.status === 409 ? refused.message : "만들기를 시작하지 못했습니다: " + refused.message);
       renderCreateForm();
       return;
     }
@@ -216,16 +286,21 @@
           ? `<div class="create-sub ${cls}"><b>${title} ${items.length}</b><ul>${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : "";
         return `<li data-v="${d.v}" class="${d.v === createShown ? "selected" : ""}" tabindex="0">
           <div class="create-head"><b>v${d.v}</b><span>${d.base ? `베이스 ${esc(motionLabel(d.base))}` : "처음부터"}` +
-          `${d.imageName ? " · 이미지" : ""}</span>${d.savedAs ? `<span class="saved">저장됨 ${esc(d.savedAs)}</span>` : ""}</div>
+          `${d.imageName ? " · 이미지" : ""}</span>${draftTags(d)}${d.savedAs ? `<span class="saved">저장됨 ${esc(d.savedAs)}</span>` : ""}</div>
           <div class="create-req">${esc(d.request)}</div>
           ${d.note ? `<div class="create-note">${esc(d.note)}</div>` : ""}
           ${lines("고친 곳", d.fixes)}${lines("경고", d.warnings, "warns")}
-          <div class="create-usage">${esc(usageText(d.usage, d.mode))}</div></li>`;
+          <div class="create-usage">${esc(usageText(d.usage, d.mode))}</div>
+          <button type="button" class="create-go-on" data-continue="${d.v}" title="이 시안의 움직임과 새 그림을 AI에게 넘겨, 요청한 점만 고친 새 시안을 만듭니다">이어서 고치기</button></li>`;
       }).join("");
       list.querySelectorAll("li[data-v]").forEach((li) => {
         const pick = () => { createShown = Number(li.dataset.v); renderCreateHistory(); showCreateDraft(); };
         li.onclick = pick;
-        li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
+        // (the button inside is the one its own key presses are for)
+        li.onkeydown = (e) => { if (e.target === li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pick(); } };
+      });
+      list.querySelectorAll("button[data-continue]").forEach((btn) => {
+        btn.onclick = (e) => { e.stopPropagation(); continueDraft(Number(btn.dataset.continue)); };
       });
     }
     const shown = createDrafts.find((d) => d.v === createShown);
@@ -233,22 +308,32 @@
     $("btn-create-save").textContent = shown ? `이 모션으로 저장 (v${shown.v})` : "이 모션으로 저장";
     $("btn-create-v1").disabled = createDrafts.length < 2 || createShown === 1;
   }
-  // v1 again: shown, and its base and request back in the boxes (the later drafts stay in the list)
+  // v1 again: shown, and its base, way and request back in the boxes (the later drafts stay in the list)
   $("btn-create-v1").onclick = () => {
     const d = createDrafts[0];
     if (!d) return;
     createShown = 1;
+    clearContinuing(false);  // (the boxes are v1's now, not a draft's to go on from)
     $("create-request").value = d.request;
     $("create-base").value = d.base || "";
+    $("create-style").value = CREATE_STYLES.has(d.style) ? d.style : "reuse";
     renderCreateHistory();
     showCreateDraft();
   };
 
   // ---- the preview: the draft on the avatar of 편집, played by the 모션 tab's player
   function createStatus(text) { $("create-status").textContent = text || ""; }
+  // 새 그림: the graphics of the draft shown, a card each; no card, no panel
+  function renderCreateGraphics() {
+    const d = createDrafts.find((x) => x.v === createShown);
+    const graphics = Array.isArray(d?.graphics) ? d.graphics : [];  // (a draft kept before graphics has none)
+    $("create-graphics").hidden = !graphics.length;
+    $("create-graphic-list").innerHTML = graphics.map((g) => graphicHtml(g)).join("");
+  }
   async function showCreateDraft() {
     const token = ++createPreviewToken, frame = $("frame");
     const d = createDrafts.find((x) => x.v === createShown);
+    renderCreateGraphics();  // (the panel needs no preview: it shows even when the preview cannot be made)
     const still = () => {
       drawAvatar(frame, selection, { animate: false, emoji: false });
       $("scrub").max = "0"; playerLength(0); $("btn-play").textContent = "▶";
