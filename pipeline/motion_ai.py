@@ -334,8 +334,16 @@ def _client():
     return _sdk().Anthropic()
 
 
+def _http_errors(e):
+    """The names of the HTTP library's error classes e is one of (httpx, or httpx2 as the SDK now uses: by name, so
+    this does not import the one the SDK may leave)."""
+    return {c.__name__ for c in type(e).__mro__ if c.__module__.split(".")[0] in ("httpx", "httpx2")}
+
+
 def _api_error(e, model):
-    """A Korean message of an API error, with its status only (most specific first)."""
+    """A Korean message of an error of asking the API, with its status only (most specific first). Not only the SDK's
+    own errors: once the answer streams, the SDK lets the HTTP library's through as they are (a connection reset, a
+    body cut short) and a malformed event raises as a plain RuntimeError or the like."""
     anthropic = _sdk()
     status = getattr(e, "status_code", None)
     if isinstance(e, anthropic.AuthenticationError):
@@ -356,6 +364,11 @@ def _api_error(e, model):
         return "Claude API의 답이 너무 늦어 멈췄습니다. 잠시 뒤에 다시 해 주세요"
     if isinstance(e, anthropic.APIConnectionError):
         return "Claude API에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요"
+    http = _http_errors(e)
+    if "TimeoutException" in http:
+        return "Claude API의 답이 너무 늦어 멈췄습니다. 잠시 뒤에 다시 해 주세요"
+    if "TransportError" in http:
+        return "답을 받는 중 연결이 끊겼습니다. 다시 만들어 주세요"
     return f"Claude API를 부르지 못했습니다 ({e.__class__.__name__})"
 
 
@@ -372,7 +385,7 @@ def _edit_of(text):
 def _ask_api(system, content, model, effort):
     if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
         raise MotionAIError("API 키가 없습니다. 설정에서 키를 넣어 주세요")
-    anthropic = _sdk()
+    _sdk()  # (a missing package is said first, as it is: not as one more failure of the call)
     try:
         # (streamed: the request is made on entering, and the answer may break off while it comes in; both raise here)
         with _client().beta.messages.stream(
@@ -381,7 +394,7 @@ def _ask_api(system, content, model, effort):
                 output_config={"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA}, "effort": effort},
                 betas=[FALLBACK_BETA], fallbacks="default") as stream:
             r = stream.get_final_message()
-    except anthropic.AnthropicError as e:
+    except Exception as e:  # (the SDK's own errors, and what it lets through once the answer streams: _api_error)
         raise MotionAIError(_api_error(e, model)) from None
     u = r.usage
     tokens_in = (u.input_tokens or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0) + \

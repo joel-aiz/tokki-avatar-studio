@@ -2,8 +2,11 @@ import base64
 import copy
 import io
 import json
+import socket
+import struct
 import subprocess
 import sys
+import threading
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +14,11 @@ from types import SimpleNamespace
 import anthropic
 import pytest
 from PIL import Image
+
+try:
+    import httpx2 as httpx  # (the HTTP library under the SDK: its errors come through as they are once the answer streams)
+except ImportError:
+    import httpx
 
 import catalog_rig
 import local_settings
@@ -70,10 +78,11 @@ class Calls(list):
 
 class FakeStream:
     """What beta.messages.stream() returns: the request is made on entering (as the SDK's does), so an error is raised
-    there; get_final_message() is the whole message."""
+    there; get_final_message() reads the answer as it comes in, so an error of the connection breaking off is raised
+    there (broke); else it is the whole message."""
 
-    def __init__(self, entered, message):
-        self.entered, self.message = entered, message
+    def __init__(self, entered, message, broke=None):
+        self.entered, self.message, self.broke = entered, message, broke
 
     def __enter__(self):
         self.entered()
@@ -83,14 +92,17 @@ class FakeStream:
         return False
 
     def get_final_message(self):
+        if self.broke is not None:
+            raise self.broke
         return self.message
 
 
 def fake_anthropic(monkeypatch, edit=None, raise_auth=False, error=None, stop_reason="end_turn",
-                   tokens=(5200, 3100)):
+                   tokens=(5200, 3100), broke=None):
     """The API mode with a client of the test's own (motion_ai._client): it keeps what it was asked and answers the
-    edit as the SDK's streamed message does (a text block of JSON, the stop reason, the usage), or raises. Only
-    beta.messages.stream exists on it: a call to create would fail."""
+    edit as the SDK's streamed message does (a text block of JSON, the stop reason, the usage), or raises: error on
+    entering the stream, broke while the answer comes in. Only beta.messages.stream exists on it: a call to create
+    would fail."""
     monkeypatch.setenv("MOTION_AI", "api")
     if not motion_ai.os.environ.get("ANTHROPIC_API_KEY"):
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-0000")
@@ -107,7 +119,7 @@ def fake_anthropic(monkeypatch, edit=None, raise_auth=False, error=None, stop_re
         message = SimpleNamespace(
             content=[SimpleNamespace(type="thinking", thinking="..."), SimpleNamespace(type="text", text=json.dumps(edit))],
             stop_reason=stop_reason, usage=SimpleNamespace(input_tokens=tokens[0], output_tokens=tokens[1]))
-        return FakeStream(entered, message)
+        return FakeStream(entered, message, broke)
     client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
     monkeypatch.setattr(motion_ai, "_client", lambda: client)
     return calls
@@ -225,6 +237,63 @@ def test_the_api_errors_are_said_in_korean_with_their_status_only(monkeypatch, k
     text = str(e.value)
     assert said in text and "abcd" not in text and "invalid x-api-key" not in text
     assert e.value.__cause__ is None and e.value.__suppress_context__  # (the SDK's error is not carried along)
+
+
+@pytest.mark.parametrize("broke, said", [
+    (httpx.ReadError("Connection reset by peer, key sk-ant-secret-abcd"), "연결이 끊겼습니다"),
+    (httpx.RemoteProtocolError("peer closed connection without sending complete message body"), "연결이 끊겼습니다"),
+    (httpx.ReadTimeout("timed out"), "늦어"),
+    (RuntimeError('Unexpected event order, got content_block_delta before "message_start" sk-ant-secret-abcd'),
+     "(RuntimeError)"),
+    (AssertionError(), "(AssertionError)"),
+])
+def test_an_answer_that_breaks_off_while_it_streams_is_said_in_korean(monkeypatch, broke, said):
+    """The SDK lets the HTTP library's errors (and a malformed event's) through as they are once the answer has
+    begun to come in: the page shows only a MotionAIError's message, so each is said here, with no word of the
+    error itself."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret-abcd")
+    fake_anthropic(monkeypatch, edit=example("hungry"), broke=broke)
+    with pytest.raises(motion_ai.MotionAIError) as e:
+        motion_ai.generate("x", None, None)
+    text = str(e.value)
+    assert said in text and "abcd" not in text and "sk-ant" not in text and "Connection reset" not in text
+    assert e.value.__cause__ is None and e.value.__suppress_context__
+
+
+@pytest.mark.parametrize("how", ["reset", "closed"])
+def test_a_real_connection_lost_mid_stream_is_said_in_korean(monkeypatch, how):
+    """The real SDK against a local server that starts the answer (message_start) and then drops the connection: a
+    reset, or a close before the chunked body is complete. No network, no key."""
+    start = {"type": "message_start", "message": {
+        "id": "msg_1", "type": "message", "role": "assistant", "content": [], "model": "claude-opus-5-5",
+        "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 1}}}
+    event = f"event: message_start\ndata: {json.dumps(start)}\n\n".encode()
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        conn, _ = server.accept()
+        with conn:
+            conn.settimeout(5)
+            got = b""
+            while b"\r\n\r\n" not in got:  # (the request's head; its body is left unread)
+                got += conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+                         + b"%x\r\n" % len(event) + event + b"\r\n")
+            if how == "reset":
+                conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # (close sends RST)
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    monkeypatch.setenv("MOTION_AI", "api")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret-abcd")
+    monkeypatch.setattr(motion_ai, "_client", lambda: anthropic.Anthropic(
+        base_url=f"http://127.0.0.1:{server.getsockname()[1]}", max_retries=0, timeout=5))
+    try:
+        with pytest.raises(motion_ai.MotionAIError) as e:
+            motion_ai.generate("x", None, None)
+    finally:
+        thread.join(10)
+        server.close()
+    assert "연결이 끊겼습니다" in str(e.value) and "abcd" not in str(e.value) and e.value.__cause__ is None
 
 
 def test_no_key_stops_before_calling(monkeypatch):
