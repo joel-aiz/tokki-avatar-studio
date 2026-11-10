@@ -15,6 +15,8 @@ import numpy as np
 
 EASE_IN_OUT = (0.55, 0.0, 0.45, 1.0)
 LINEAR = (0.0, 0.0, 1.0, 1.0)
+# the eases a made motion's keys name (motion_edit, motion_graphics): here, so neither imports the other for them
+EASES = {"linear": LINEAR, "in": (0.42, 0.0, 1.0, 1.0), "out": (0.0, 0.0, 0.58, 1.0), "inout": EASE_IN_OUT}
 
 
 def cubic_bezier_ease(ease, x):

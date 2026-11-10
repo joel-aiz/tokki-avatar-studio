@@ -21,12 +21,11 @@ import joint_rules
 import motion_style
 import motions as motion_defs
 import rig_pose
-from rig_model import EASE_IN_OUT, LINEAR, BoneMotion, Motion, Track, cubic_bezier_ease
+from rig_model import EASE_IN_OUT, EASES, LINEAR, BoneMotion, Motion, Track, cubic_bezier_ease
 
 # a motion's length from rest (a base keeps its own): at most the longest code motion's, as the accessories' stored
 # tracks are as long (catalog_rig.accessory_motion) and a longer motion would play past them once saved
 FRAMES = (30, 120)
-EASES = {"linear": LINEAR, "in": (0.42, 0.0, 1.0, 1.0), "out": (0.0, 0.0, 0.58, 1.0), "inout": EASE_IN_OUT}
 EFFECT_FADE = 8  # frames an effect takes to come in at its "from" and to go by its "to" (rig_pose.IN, OUT)
 # the face channels the layer keys: the 리깅 tab's (the marks' channels left out: a mark is played as its motion
 # plays it, "marks")

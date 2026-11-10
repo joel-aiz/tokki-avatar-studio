@@ -1,3 +1,4 @@
+import copy
 import sys
 from pathlib import Path
 
@@ -5,6 +6,7 @@ import numpy as np
 import pytest
 
 import motion_graphics
+from motion_graphics_samples import flame
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
@@ -44,3 +46,107 @@ def test_the_reference_marks_are_in_the_shape_format():
             assert 0.3 <= s.get("opacity", 1) <= 1
     lo, hi = ref["strokes"]
     assert 0 < lo <= hi and ref["markMax"] > 0 and ref["speed"] > 0
+
+
+# ---- clean_graphics
+
+def test_a_clean_flame_passes_unchanged():
+    fixes = []; out = motion_graphics.clean_graphics([flame()], 60, fixes)
+    assert fixes == [] and out[0]["name"] == "flame" and len(out[0]["pieces"]) == 2
+
+
+def test_a_cleaned_graphic_cleans_to_itself():
+    once = motion_graphics.clean_graphics([flame()], 60, [])
+    fixes = []
+    assert motion_graphics.clean_graphics(copy.deepcopy(once), 60, fixes) == once and fixes == []
+
+
+def test_an_off_palette_color_snaps_to_the_nearest_and_is_said():
+    g = flame(); g["pieces"][0]["shapes"][0]["fill"] = "#FF0000"
+    fixes = []; out = motion_graphics.clean_graphics([g], 60, fixes)
+    assert out[0]["pieces"][0]["shapes"][0]["fill"] == motion_graphics.PALETTE["mark_red"] and "#FF0000" in fixes[0]
+
+
+def test_a_filled_and_stroked_shape_keeps_its_fill_only():
+    g = flame(); g["pieces"][0]["shapes"][0].update(stroke=motion_graphics.PALETTE["mark_blue"], width=0.3)
+    fixes = []; s = motion_graphics.clean_graphics([g], 60, fixes)[0]["pieces"][0]["shapes"][0]
+    assert "stroke" not in s and "width" not in s and s["fill"] == flame()["pieces"][0]["shapes"][0]["fill"]
+    assert len(fixes) == 1
+
+
+def test_a_white_line_turns_to_the_sigh_s_edge():
+    g = flame(); g["pieces"][1]["shapes"][0] = {"type": "path", "d": "M0 -2L0 -3", "stroke": "#FFFFFF", "width": 0.3}
+    fixes = []; s = motion_graphics.clean_graphics([g], 60, fixes)[0]["pieces"][1]["shapes"][0]
+    assert s["stroke"] == motion_graphics.PALETTE["sigh_edge"] and len(fixes) == 1
+
+
+def test_an_arc_is_refused_naming_it():
+    g = flame(); g["pieces"][1]["shapes"][0]["d"] = "M0 0A1 1 0 0 1 2 2"
+    with pytest.raises(ValueError, match="A"):
+        motion_graphics.clean_graphics([g], 60, [])
+
+
+def test_relative_commands_are_rewritten_absolute():
+    g = flame(); g["pieces"][1]["shapes"][0]["d"] = "m1 1l1 0h1v1z"
+    out = motion_graphics.clean_graphics([g], 60, [])
+    assert out[0]["pieces"][1]["shapes"][0]["d"] == "M1.00 1.00L2.00 1.00L3.00 1.00L3.00 2.00Z"
+
+
+def test_a_bad_name_or_an_unknown_field_is_refused():
+    for bad in ({"name": "Flame!"}, {"anchor": "nose"}, {"glow": 1}):
+        with pytest.raises(ValueError):
+            motion_graphics.clean_graphics([{**flame(), **bad}], 60, [])
+
+
+def test_the_show_takes_at_least_two_frames():
+    assert motion_graphics.SHOW_FRAMES >= 2
+
+
+def test_the_ends_are_hidden_and_a_one_frame_pop_is_spread():
+    g = flame(); g["pieces"][0]["keys"] = [{"frame": 0, "show": 100}, {"frame": 1, "show": 100},
+                                           {"frame": 30, "show": 100}, {"frame": 31, "show": 0}]
+    fixes = []; keys = motion_graphics.clean_graphics([g], 40, fixes)[0]["pieces"][0]["keys"]
+    n = motion_graphics.SHOW_FRAMES
+    assert [(k["frame"], k["show"]) for k in keys] == [(0, 0), (n, 100), (30, 100), (30 + n, 0), (40, 0)]
+    assert fixes
+
+
+def test_a_graphic_past_the_canvas_is_shrunk_toward_its_anchor():
+    g = flame(); g["pieces"][0]["keys"][1]["y"] = -11.0   # 머리 위 11r: 대표 얼굴에서 캔버스 위로 나감
+    fine = motion_graphics.clean_graphics([flame()], 60, [])[0]
+    fine["pieces"][0]["keys"][1]["y"] = -11.0
+    assert not motion_graphics.inside_canvas(fine, 60)
+    fixes = []; out = motion_graphics.clean_graphics([g], 60, fixes)
+    assert any("줄" in f for f in fixes)
+    assert motion_graphics.inside_canvas(out[0], 60)        # (정리 6의 검사 함수를 공개로)
+    assert motion_graphics.inside_canvas(motion_graphics.clean_graphics([flame()], 60, [])[0], 60)
+
+
+def test_over_cap_pieces_are_cut_and_said():
+    g = flame(); g["pieces"] = g["pieces"] * 5               # 10개
+    fixes = []; out = motion_graphics.clean_graphics([g], 60, fixes)
+    assert len(out[0]["pieces"]) == motion_graphics.MAX_PIECES and fixes
+
+
+def test_a_graphic_named_as_the_base_s_is_renamed_and_said():
+    fixes = []; out = motion_graphics.clean_graphics([flame()], 60, fixes, taken={"flame"})
+    assert out[0]["name"] == "flame2" and fixes
+
+
+def test_check_defs_refuses_what_cleaning_would_change():
+    d = motion_graphics.defs(motion_graphics.clean_graphics([flame()], 60, []))
+    assert motion_graphics.check_defs(d) == d
+    d[0]["pieces"][0]["shapes"][0]["fill"] = "#123456"
+    with pytest.raises(ValueError): motion_graphics.check_defs(d)
+
+
+def test_a_point_is_turned_and_sized_about_its_piece_s_pivot_then_moved():
+    key = {"x": 1.0, "y": 0.0, "rotate": 90.0, "scale": 200.0}
+    got = motion_graphics.place([[1.0, 0.0]], [0.0, 0.0], key, 10.0, [100.0, 100.0])
+    assert np.allclose(got, [[110.0, 120.0]])  # (2, 0) turned clockwise on screen: (0, 2); then +(1, 0); × r
+
+
+def test_the_eases_live_in_rig_model():
+    import motion_edit
+    import rig_model
+    assert motion_edit.EASES is rig_model.EASES

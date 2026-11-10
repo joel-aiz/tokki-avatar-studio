@@ -5,11 +5,28 @@ A graphic is attached to one of five anchors on the face, its shapes and its mov
 rig keeps where the anchors are on each face (auto_rig: geometry["marks"]); the reference face's record
 (catalog/motion_graphics_reference.json, written by tools/motion_graphics_reference.py) holds what is needed without
 rigging: the canvas, the eyes and the mouth, and the existing comic marks drawn in r as the examples and the limits.
+
+A graphic: {"name", "anchor", "pieces": [{"pivot": [x, y], "shapes": [...], "keys": [...]}]}. A shape is flat, one
+fill or one stroke of the marks' colors (PALETTE): {"type": "path", "d"} (absolute M L C Q Z, two decimals) |
+{"type": "circle", "cx", "cy", "r"} | {"type": "ellipse", "cx", "cy", "rx", "ry"}, with "fill" or "stroke" + "width",
+and "opacity". A key poses its piece: {"frame", "x", "y", "rotate", "scale", "show", "ease"} (place: turned and sized
+about the pivot, then moved; show 0..100). clean_graphics brings the AI's answer (already paid for) within the rules
+and says what it changed, as motion_edit.clean_edit does for the rest of the layer: a wrong format or a name it does
+not know is refused (ValueError), the rest is cut, snapped or moved and said.
 """
 import copy
 import functools
 import json
+import math
+import re
 from pathlib import Path
+
+import numpy as np
+
+import generated
+import motions as motion_defs
+import rig_pose
+from rig_model import EASES, cubic_bezier_ease
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "catalog" / "motion_graphics_reference.json"
@@ -29,3 +46,557 @@ def _reference():
 def reference():
     """The reference face's record (a copy: the cached one stays as read)."""
     return copy.deepcopy(_reference())
+
+
+# ---- the limits (first values: to be tuned once used in the studio)
+
+MAX_GRAPHICS = 4     # graphics in a motion
+MAX_PIECES = 8       # pieces in a graphic
+MAX_SHAPES = 6       # shapes in a piece
+MAX_COMMANDS = 40    # commands in a path
+MAX_KEYS = 16        # keys of a piece (as given: the hidden ends may add two)
+COORD = 8.0          # |shape coordinate|, |pivot| in r
+MOVE = 12.0          # |key x, y| in r
+SCALE = (0, 300)     # key scale, %
+ROTATE = (-720, 720)  # key rotate, degrees
+WIDTH = (0.1, 1.0)   # stroke width in r
+OPACITY = (0.3, 1.0)
+NAME = re.compile(r"[a-z][a-z0-9]{0,15}")
+WIDTH_DEFAULT = 0.3  # a stroke given no width: the anger vein's
+POP = 50             # a change of show this big takes SHOW_FRAMES at least
+FIT_STEP = 0.05      # a graphic past the canvas shrinks by steps of this
+
+# the marks' and effects' colors (generated.py), and the black of the thought bubble's dots and the swirl's line
+_PALETTE_NAMES = ("MARK_RED", "MARK_BLUE", "MARK_PURPLE", "MARK_GLOOM", "STAR_YELLOW", "BULB_YELLOW", "BULB_BASE",
+                  "HEART_PINK", "FLUSH_PINK", "SWEAT_FILL", "TEAR_FILL", "SIGH_EDGE", "SWIRL_WHITE")
+PALETTE = {**{n.lower(): getattr(generated, n).upper() for n in _PALETTE_NAMES},
+           **{f"confetti_{i}": c.upper() for i, c in enumerate(generated.CONFETTI_COLORS, 1)},
+           "dot_black": "#000000"}
+WHITE = "#FFFFFF"  # a fill only (the swirl's disc, the sigh's puff): a white line is the outline the style has not
+COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
+def _show_frames():
+    """The fewest frames an existing mark (rig_pose.MARK_CLIPS) takes from hidden to fully shown, at least 2: the
+    marks pop in on their scale, the show of a drawn graphic is not to change in one frame."""
+    fastest = None
+    for motion_name, parts in rig_pose.MARK_CLIPS.values():
+        m = motion_defs.__dict__[motion_name]()
+        for part in parts:
+            if part not in m.opacity:
+                continue
+            shows = [float(m.opacity[part].value(f)) for f in range(m.frames + 1)]
+            top, hidden = max(shows), None
+            for f, v in enumerate(shows):
+                if v <= 0:
+                    hidden = f
+                elif v >= top and hidden is not None:
+                    fastest = f - hidden if fastest is None else min(fastest, f - hidden)
+                    hidden = None
+    return max(2, fastest or 2)
+
+
+SHOW_FRAMES = _show_frames()
+
+
+def _schema():
+    num, whole = {"type": "number"}, {"type": "integer"}
+
+    def obj(props, required, about=None):
+        out = {"type": "object", "properties": props, "required": list(required), "additionalProperties": False}
+        return {**out, "description": about} if about else out
+
+    def arr(items, about=None):
+        out = {"type": "array", "items": items}
+        return {**out, "description": about} if about else out
+    color = {"type": "string", "description": "#RRGGBB, one of the palette's"}
+    shape = obj({"type": {"type": "string", "enum": ["path", "circle", "ellipse"]},
+                 "d": {"type": "string", "description": "path only: commands M L H V C Q Z, coordinates in r"},
+                 "cx": num, "cy": num, "r": num, "rx": num, "ry": num,
+                 "fill": color, "stroke": color,
+                 "width": {"type": "number", "description": "stroke width in r"},
+                 "opacity": {"type": "number", "description": f"{OPACITY[0]:g}..{OPACITY[1]:g}, default 1"}},
+                ("type",), "flat: a fill or a stroke, never both; coordinates in r from the anchor, y down")
+    key = obj({"frame": whole,
+               "x": {"type": "number", "description": "moved by, in r"}, "y": {"type": "number"},
+               "rotate": {"type": "number", "description": "degrees, clockwise, about the pivot"},
+               "scale": {"type": "number", "description": "%, about the pivot, default 100"},
+               "show": {"type": "number", "description": "0 hidden .. 100 shown"},
+               "ease": {"type": "string", "enum": list(EASES), "description": "how the pose comes into this key"}},
+              ("frame", "show"))
+    piece = obj({"pivot": arr(num, "[x, y] in r from the anchor: what the piece turns and sizes about"),
+                 "shapes": arr(shape), "keys": arr(key)}, ("pivot", "shapes", "keys"))
+    graphic = obj({"name": {"type": "string", "description": "a-z then a-z0-9, at most 16"},
+                   "anchor": {"type": "string", "enum": list(ANCHORS)},
+                   "pieces": arr(piece)}, ("name", "anchor", "pieces"))
+    return arr(graphic, "new drawings of the motion, in the existing marks' style")
+
+
+GRAPHICS_SCHEMA = _schema()
+
+
+# ---- placing a piece
+
+POSE = ("x", "y", "rotate", "scale", "show")
+
+
+def values_at(keys, frame):
+    """A piece's {x, y, rotate, scale, show} at a frame: each key's values come in along its ease (cleaned keys)."""
+    if frame <= keys[0]["frame"]:
+        return {n: keys[0][n] for n in POSE}
+    for a, b in zip(keys, keys[1:]):
+        if frame <= b["frame"]:
+            u = cubic_bezier_ease(EASES[b["ease"]], (frame - a["frame"]) / (b["frame"] - a["frame"]))
+            return {n: a[n] + u * (b[n] - a[n]) for n in POSE}
+    return {n: keys[-1][n] for n in POSE}
+
+
+def place(points, pivot, key, r, anchor):
+    """Screen px of shape points (in r from the anchor) of a piece posed as `key` ({x, y in r; rotate in degrees,
+    clockwise on screen; scale in %}): turned and sized about the piece's pivot, then moved by (x, y); r px a unit,
+    from the anchor's px. The one placement every use of the keys shares."""
+    p = np.asarray(points, float).reshape(-1, 2)
+    c = np.asarray(pivot, float)
+    t = math.radians(key.get("rotate", 0.0))
+    turn = np.array([[math.cos(t), -math.sin(t)], [math.sin(t), math.cos(t)]])
+    local = c + (p - c) @ turn.T * (key.get("scale", 100.0) / 100.0) + np.array([key.get("x", 0.0), key.get("y", 0.0)])
+    return np.asarray(anchor, float) + r * local
+
+
+def _shape_box(shape):
+    """(x0, y0, x1, y1) in r around a cleaned shape (a path's control points hold its curves), with half its line."""
+    if shape["type"] == "path":
+        pts = np.array([p for _, ps in _parse_d(shape["d"], "") for p in ps], float)
+        (x0, y0), (x1, y1) = pts.min(axis=0), pts.max(axis=0)
+    else:
+        rx, ry = (shape["r"], shape["r"]) if shape["type"] == "circle" else (shape["rx"], shape["ry"])
+        x0, y0, x1, y1 = shape["cx"] - rx, shape["cy"] - ry, shape["cx"] + rx, shape["cy"] + ry
+    pad = shape["width"] / 2 if "stroke" in shape else 0.0
+    return x0 - pad, y0 - pad, x1 + pad, y1 + pad
+
+
+def _placed_corners(graphic, frames):
+    """The px corners of each piece's box at every frame 0..frames, on the reference face."""
+    ref = reference()
+    anchor, r = ref["anchors"][graphic["anchor"]], ref["r"]
+    for piece in graphic["pieces"]:
+        boxes = np.array([_shape_box(s) for s in piece["shapes"]])
+        x0, y0 = boxes[:, :2].min(axis=0)
+        x1, y1 = boxes[:, 2:].max(axis=0)
+        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        for f in range(frames + 1):
+            yield place(corners, piece["pivot"], values_at(piece["keys"], f), r, anchor)
+
+
+def inside_canvas(graphic, frames):
+    """Whether every piece of a cleaned graphic stays within the canvas at every frame on the reference face."""
+    w, h = reference()["canvas"]
+    eps = 1e-6
+    return all(c[:, 0].min() >= -eps and c[:, 0].max() <= w + eps and c[:, 1].min() >= -eps
+               and c[:, 1].max() <= h + eps for c in _placed_corners(graphic, frames))
+
+
+# ---- clean_graphics
+
+def _short(v):
+    s = v if isinstance(v, str) else repr(v)
+    return s if len(s) <= 40 else s[:40] + "…"
+
+
+def _number(v, where):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ValueError(f"{where}: 숫자가 아닙니다 ({_short(v)})")
+    return float(v)
+
+
+def _whole(v, where):
+    x = _number(v, where)
+    if x != int(x):
+        raise ValueError(f"{where}: 정수가 아닙니다 ({_short(v)})")
+    return int(x)
+
+
+def _cut(v, lo, hi, fixes, what, why="범위"):
+    """v within lo..hi (a float, as max(0, 0.0) is the int); a cut said in fixes."""
+    c = float(min(hi, max(lo, v)))
+    if c != v:
+        fixes.append(f"{what}: {v:g} → {c:g} ({why} {lo:g}~{hi:g})")
+    return c
+
+
+def _r2(v):
+    return round(v, 2) + 0.0  # (+ 0.0: never -0.0)
+
+
+def _obj(x, where, allowed):
+    """x, a dict of known fields, with the None values left out (as missing)."""
+    if not isinstance(x, dict):
+        raise ValueError(f"{where}: 객체여야 합니다 ({_short(x)})")
+    extra = set(x) - set(allowed)
+    if extra:
+        raise ValueError(f"{where}: 모르는 항목 {', '.join(sorted(_short(str(e)) for e in extra))}")
+    return {k: v for k, v in x.items() if v is not None}
+
+
+def _list(x, field, where):
+    got = x.get(field)
+    if got is None:
+        return []
+    if not isinstance(got, list):
+        raise ValueError(f"{where}: {field}는 목록이어야 합니다")
+    return got
+
+
+def _capped(items, cap, fixes, what):
+    if len(items) > cap:
+        fixes.append(f"{what} {len(items)}개 → {cap}개 (상한이라 뒤의 것을 뺌)")
+    return items[:cap]
+
+
+_ARITY = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "Q": 4, "Z": 0}
+_TOKEN = re.compile(r"([A-Za-z])|([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)|([\s,]+)|(.)", re.S)
+
+
+def _parse_d(d, where):
+    """[(command, [(x, y)...])] of a path's d in absolute M L C Q Z: H and V become L, relative commands absolute, a
+    command's numbers repeated repeat it (after M: L). ValueError for any other command, or what is not a number."""
+    if not isinstance(d, str) or not d.strip():
+        raise ValueError(f"{where}: 경로 d가 비어 있거나 글이 아닙니다 ({_short(d)})")
+    tokens = []
+    for m in _TOKEN.finditer(d):
+        letter, num, _, other = m.groups()
+        if letter:
+            if letter.upper() not in _ARITY:
+                raise ValueError(f"{where}: 경로 명령 {letter}은(는) 쓸 수 없습니다 (M L H V C Q Z만)")
+            tokens.append(letter)
+        elif num:
+            v = float(num)
+            if not math.isfinite(v):
+                raise ValueError(f"{where}: 경로의 숫자가 아닙니다 ({_short(num)})")
+            tokens.append(v)
+        elif other:
+            raise ValueError(f"{where}: 경로에 숫자도 명령도 아닌 것이 있습니다 ({_short(other)})")
+    if not tokens or tokens[0] not in ("M", "m"):
+        raise ValueError(f"{where}: 경로는 M으로 시작해야 합니다 ({_short(d)})")
+    out, cur, start, cmd, i = [], (0.0, 0.0), (0.0, 0.0), None, 0
+    while i < len(tokens):
+        if isinstance(tokens[i], str):
+            cmd = tokens[i]
+            i += 1
+            if cmd in "Zz":
+                out.append(("Z", []))
+                cur = start
+                continue
+        elif cmd in "Zz":
+            raise ValueError(f"{where}: 명령 없는 숫자가 있습니다 ({tokens[i]:g})")
+        n = _ARITY[cmd.upper()]
+        args = tokens[i:i + n]
+        if len(args) < n or any(isinstance(a, str) for a in args):
+            raise ValueError(f"{where}: 경로 명령 {cmd}의 숫자 개수가 맞지 않습니다 ({n}개씩)")
+        i += n
+        rel, up = cmd.islower(), cmd.upper()
+        ox, oy = cur if rel else (0.0, 0.0)
+        if up == "H":
+            up, pts = "L", [(args[0] + ox, cur[1])]
+        elif up == "V":
+            up, pts = "L", [(cur[0], args[0] + oy)]
+        else:
+            pts = [(args[j] + ox, args[j + 1] + oy) for j in range(0, n, 2)]
+        out.append((up, pts))
+        cur = pts[-1]
+        if up == "M":
+            start, cmd = cur, ("l" if rel else "L")
+    return out
+
+
+def _write_d(cmds):
+    return "".join(c + " ".join(f"{_r2(x):.2f} {_r2(y):.2f}" for x, y in pts) for c, pts in cmds)
+
+
+def _nearest(color):
+    """(name, color) of the palette's color nearest by RGB."""
+    rgb = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    return min(PALETTE.items(),
+               key=lambda kv: sum((a - int(kv[1][i:i + 2], 16)) ** 2 for a, i in zip(rgb, (1, 3, 5))))
+
+
+_SHAPE_FIELDS = ("type", "d", "cx", "cy", "r", "rx", "ry", "fill", "stroke", "width", "opacity")
+_SIZES = {"circle": ("cx", "cy", "r"), "ellipse": ("cx", "cy", "rx", "ry")}
+
+
+def _clean_shape(s, where, fixes):
+    """A shape cleaned, or None when nothing is left of it (said)."""
+    s = _obj(s, where, _SHAPE_FIELDS)
+    kind = s.get("type")
+    if kind not in ("path", "circle", "ellipse"):
+        raise ValueError(f"{where}: 모르는 도형 {_short(kind)} (path, circle, ellipse 중 하나)")
+    out = {"type": kind}
+    if kind == "path":
+        cmds = _parse_d(s.get("d"), where)
+        if len(cmds) > MAX_COMMANDS:
+            fixes.append(f"{where}: 경로 명령 {len(cmds)}개 → {MAX_COMMANDS}개 (상한이라 뒤를 자름)")
+            cmds = cmds[:MAX_COMMANDS]
+        cut = sum(abs(v) > COORD for _, pts in cmds for p in pts for v in p)
+        if cut:
+            fixes.append(f"{where}: 좌표 {cut}개를 ±{COORD:g} 안으로 자름")
+            cmds = [(c, [tuple(min(COORD, max(-COORD, v)) for v in p) for p in pts]) for c, pts in cmds]
+        out["d"] = _write_d(cmds)
+    else:
+        for k in _SIZES[kind]:
+            if k not in s:
+                raise ValueError(f"{where}: {kind}에 {k}가 없습니다")
+            v = _number(s[k], f"{where} {k}")
+            if k in ("cx", "cy"):
+                v = _cut(v, -COORD, COORD, fixes, f"{where} {k}")
+            elif v <= 0:
+                fixes.append(f"{where}: 반지름 {k}가 {v:g}라 보이지 않아 뺌")
+                return None
+            else:
+                v = max(0.01, _cut(v, 0, COORD, fixes, f"{where} {k}"))
+            out[k] = _r2(v)
+    # colors: a fill or a stroke of the palette's; a white line the sigh's edge (no white outline)
+    paint = {}
+    for k in ("fill", "stroke"):
+        if k in s:
+            if not isinstance(s[k], str) or not COLOR.fullmatch(s[k]):
+                raise ValueError(f"{where}: 색 {_short(s[k])}이(가) #RRGGBB 형식이 아닙니다")
+            paint[k] = s[k]
+    if len(paint) == 2:
+        fixes.append(f"{where}: 면과 선이 다 있어 선({paint.pop('stroke')})을 뺌 (면 또는 선 하나만)")
+    for k, c in list(paint.items()):
+        if c.upper() not in PALETTE.values():
+            name, near = _nearest(c.upper())
+            fixes.append(f"{where}: 색 {c} → {near} (팔레트에 없어 가장 가까운 {name})")
+            c = near
+        paint[k] = c.upper()
+    if paint.get("stroke") == WHITE:
+        fixes.append(f"{where}: 흰 선은 쓰지 않아 {PALETTE['sigh_edge']}(sigh_edge)로 바꿈")
+        paint["stroke"] = PALETTE["sigh_edge"]
+    if not paint:
+        fixes.append(f"{where}: 면도 선도 없어 뺌")
+        return None
+    out.update(paint)
+    if "stroke" in out:
+        w = _number(s["width"], f"{where} width") if "width" in s else WIDTH_DEFAULT
+        out["width"] = _r2(_cut(w, *WIDTH, fixes, f"{where} 선 굵기"))
+    out["opacity"] = _r2(_cut(_number(s.get("opacity", 1.0), f"{where} opacity"), *OPACITY, fixes,
+                              f"{where} 투명도"))
+    return out
+
+
+_KEY_RANGES = {"x": ((-MOVE, MOVE), 0.0), "y": ((-MOVE, MOVE), 0.0), "rotate": (ROTATE, 0.0),
+               "scale": (SCALE, 100.0), "show": ((0, 100), None)}
+
+
+def _clean_key(k, where, fixes):
+    k = _obj(k, f"{where} 키", ("frame", *POSE, "ease"))
+    if "frame" not in k:
+        raise ValueError(f"{where} 키: frame이 없습니다")
+    f = _whole(k["frame"], f"{where} 키 frame")
+    at = f"{where} 키 {f}프레임"
+    if "show" not in k:
+        raise ValueError(f"{at}: show가 없습니다")
+    out = {"frame": f}
+    for n, ((lo, hi), default) in _KEY_RANGES.items():
+        out[n] = _cut(_number(k.get(n, default), f"{at} {n}"), lo, hi, fixes, f"{at} {n}")
+    ease = k.get("ease", "inout")
+    if not isinstance(ease, str) or ease not in EASES:
+        raise ValueError(f"{at}: 모르는 이징 {_short(ease)} ({', '.join(EASES)} 중 하나)")
+    out["ease"] = ease
+    return out
+
+
+def _keys(raw, frames, fixes, where):
+    """A piece's keys cleaned: within the motion (of two at one frame the later), hidden at both ends, and no change of
+    show by POP or more in fewer than SHOW_FRAMES."""
+    keys = [_clean_key(k, where, fixes) for k in raw]
+    for k in keys:
+        k["frame"] = int(_cut(k["frame"], 0, frames, fixes, f"{where} 키 {k['frame']}프레임", "길이"))
+    at = {}
+    for k in sorted(keys, key=lambda k: k["frame"]):  # (stable: the later of two at one frame last)
+        if k["frame"] in at:
+            fixes.append(f"{where} 키 {k['frame']}프레임이 두 번 있어 뒤의 것을 씀")
+        at[k["frame"]] = k
+    keys = list(at.values())
+    if not keys:
+        return []
+    for end, near in ((0, keys[0]), (frames, keys[-1])):
+        if near["frame"] == end:
+            if near["show"]:
+                fixes.append(f"{where} 키 {end}프레임: {'첫' if end == 0 else '마지막'} 프레임이라 보임 "
+                             f"{near['show']:g} → 0")
+                near["show"] = 0.0
+        else:
+            keys.insert(0 if end == 0 else len(keys), {**near, "frame": end, "show": 0.0, "ease": "inout"})
+            fixes.append(f"{where}: {end}프레임 키가 없어 가까운 키의 자리에 보임 0으로 더함")
+    _spread(keys, frames, fixes, where)
+    return keys
+
+
+def _spread(keys, frames, fixes, where):
+    """Two neighbouring keys whose show differs by POP or more closer than SHOW_FRAMES: the hidden side's key moved
+    out (before a coming in, after a going out) to SHOW_FRAMES apart, or where that is past the motion or another key,
+    the other key moved the other way; where neither can move, the shown side's show lowered (said)."""
+    n = SHOW_FRAMES
+    for _ in range(4 * len(keys) + 4):  # (a move may bring a key near its other neighbour: looked at again)
+        for i, (a, b) in enumerate(zip(keys, keys[1:])):
+            if abs(a["show"] - b["show"]) >= POP and b["frame"] - a["frame"] < n:
+                break
+        else:
+            return
+        moves = [(i, b["frame"] - n), (i + 1, a["frame"] + n)]
+        if a["show"] > b["show"]:  # (going out: the later key, hidden, moves later)
+            moves.reverse()
+        for j, t in moves:
+            lo = keys[j - 1]["frame"] if j > 0 else -1
+            hi = keys[j + 1]["frame"] if j + 1 < len(keys) else frames + 1
+            if 0 <= t <= frames and lo < t < hi:
+                fixes.append(f"{where} 키 {keys[j]['frame']}프레임 → {t}프레임 (보임 {a['show']:g}→{b['show']:g}이(가) "
+                             f"{b['frame'] - a['frame']}프레임 만에 바뀌어 {n}프레임에 걸치게)")
+                keys[j]["frame"] = t
+                break
+        else:
+            low, high = (a, b) if a["show"] < b["show"] else (b, a)
+            show = low["show"] + POP - 1
+            fixes.append(f"{where} 키 {high['frame']}프레임: 보임 {high['show']:g} → {show:g} (앞뒤 키가 붙어 있어 "
+                         f"{n}프레임에 걸쳐 보이게 할 수 없음)")
+            high["show"] = show
+
+
+def _free(name, used):
+    """name, or with 2, 3… after it (cut to fit NAME) when used."""
+    if name not in used:
+        return name
+    k = 2
+    while True:
+        cand = name[:16 - len(str(k))] + str(k)
+        if cand not in used:
+            return cand
+        k += 1
+
+
+def _clean_piece(p, frames, fixes, where, keyed):
+    p = _obj(p, where, ("pivot", "shapes", "keys") if keyed else ("pivot", "shapes"))
+    pivot = p.get("pivot", [0.0, 0.0])
+    if not isinstance(pivot, list) or len(pivot) != 2:
+        raise ValueError(f"{where}: pivot은 [x, y]여야 합니다 ({_short(pivot)})")
+    pivot = [_r2(_cut(_number(v, f"{where} pivot"), -COORD, COORD, fixes, f"{where} pivot")) for v in pivot]
+    shapes = _capped(_list(p, "shapes", where), MAX_SHAPES, fixes, f"{where} 도형")
+    shapes = [c for j, s in enumerate(shapes) if (c := _clean_shape(s, f"{where} 도형 {j + 1}", fixes)) is not None]
+    if not shapes:
+        fixes.append(f"{where}: 도형이 없어 뺌")
+        return None
+    out = {"pivot": pivot, "shapes": shapes}
+    if keyed:
+        keys = _keys(_capped(_list(p, "keys", where), MAX_KEYS, fixes, f"{where} 키"), frames, fixes, where)
+        if not keys:
+            fixes.append(f"{where}: 키가 없어 보이지 않으므로 뺌")
+            return None
+        out["keys"] = keys
+    return out
+
+
+def _scaled(graphic, s):
+    """The graphic s times as big about its anchor: shapes, pivots and moves (the lines as thick)."""
+    out = copy.deepcopy(graphic)
+    for piece in out["pieces"]:
+        piece["pivot"] = [_r2(v * s) for v in piece["pivot"]]
+        for shape in piece["shapes"]:
+            if shape["type"] == "path":
+                shape["d"] = _write_d([(c, [(x * s, y * s) for x, y in pts]) for c, pts in _parse_d(shape["d"], "")])
+            else:
+                for k in _SIZES[shape["type"]]:
+                    shape[k] = _r2(shape[k] * s) if k in ("cx", "cy") else max(0.01, _r2(shape[k] * s))
+        for k in piece["keys"]:
+            k["x"], k["y"] = round(k["x"] * s, 3) + 0.0, round(k["y"] * s, 3) + 0.0
+    return out
+
+
+def _fit(graphic, frames, fixes):
+    """The graphic within the canvas on the reference face at every frame: as it is, or shrunk toward its anchor by
+    the largest step of FIT_STEP that brings it in (said)."""
+    if inside_canvas(graphic, frames):
+        return graphic
+    ref = reference()
+    (w, h), anchor = ref["canvas"], np.array(ref["anchors"][graphic["anchor"]], float)
+    room = 1.0
+    for c in _placed_corners(graphic, frames):  # (the lines keep their width: a first guess, checked below)
+        d = c - anchor
+        for axis, size in ((0, w), (1, h)):
+            out_lo, out_hi = d[:, axis].min(), d[:, axis].max()
+            if out_lo < 0:
+                room = min(room, anchor[axis] / -out_lo)
+            if out_hi > 0:
+                room = min(room, (size - anchor[axis]) / out_hi)
+    s = math.floor(room / FIT_STEP + 1e-9) * FIT_STEP
+    while True:
+        if s <= 0:
+            s = FIT_STEP / 2 if s == 0 else s / 2  # (below the steps: only a graphic far past the canvas)
+        small = _scaled(graphic, round(s, 4))
+        if inside_canvas(small, frames) or s < 1e-3:
+            fixes.append(f"그림 {graphic['name']}: 대표 얼굴에서 캔버스({w}×{h}) 밖으로 나가 기준점 쪽으로 "
+                         f"{round(s, 4):g}배로 줄임")
+            return small
+        s = s - FIT_STEP if s > FIT_STEP + 1e-9 else s / 2
+
+
+def _clean(items, frames, fixes, taken, keyed):
+    if not isinstance(items, list):
+        raise ValueError("graphics: 목록이어야 합니다")
+    items = _capped(items, MAX_GRAPHICS, fixes, "그림")
+    used, out = set(taken), []
+    for g in items:
+        g = _obj(g, "그림", ("name", "anchor", "pieces"))
+        name = g.get("name")
+        if not isinstance(name, str) or not NAME.fullmatch(name):
+            raise ValueError(f"그림 이름 {_short(name)}: 영어 소문자로 시작하는 소문자·숫자 16자 이내여야 합니다")
+        anchor = g.get("anchor")
+        if not isinstance(anchor, str) or anchor not in ANCHORS:
+            raise ValueError(f"그림 {name}: 모르는 기준점 {_short(anchor)} ({', '.join(ANCHORS)} 중 하나)")
+        if "pieces" not in g:
+            raise ValueError(f"그림 {name}: pieces가 없습니다")
+        new = _free(name, used)
+        if new != name:
+            fixes.append(f"그림 이름 {name} → {new} ({'베이스' if name in taken else '앞의 그림'}에 같은 이름이 있음)")
+        used.add(new)
+        where = f"그림 {new}"
+        pieces = _capped(_list(g, "pieces", where), MAX_PIECES, fixes, f"{where} 조각")
+        pieces = [c for i, p in enumerate(pieces)
+                  if (c := _clean_piece(p, frames, fixes, f"{where} 조각 {i + 1}", keyed)) is not None]
+        if not pieces:
+            fixes.append(f"{where}: 남은 조각이 없어 뺌")
+            continue
+        graphic = {"name": new, "anchor": anchor, "pieces": pieces}
+        out.append(_fit(graphic, frames, fixes) if keyed else graphic)
+    return out
+
+
+def clean_graphics(items, frames, fixes, taken=frozenset()):
+    """The AI's graphics cleaned (keys too), what was changed said in fixes (Korean). A wrong format, a name that is
+    not NAME, an anchor or a shape there is none of, a path command other than M L H V C Q Z raise ValueError naming
+    it. Fixed and said: a graphic named as one of `taken` (the base's) or an earlier one renamed with a number; what
+    is past a cap left out from the back; coordinates, moves, sizes, turns, widths, opacities cut to their ranges;
+    paths rewritten absolute; colors snapped to the palette, a fill and a stroke the fill alone, a white line the
+    sigh's edge; keys within the motion, hidden at both ends, a show never changing by POP in under SHOW_FRAMES; a
+    graphic past the canvas on the reference face shrunk toward its anchor."""
+    return _clean(items, frames, fixes, taken, keyed=True)
+
+
+def defs(graphics):
+    """The shapes of cleaned graphics without their keys (Motion.graphics: the moves are in the tracks)."""
+    return [{"name": g["name"], "anchor": g["anchor"],
+             "pieces": [{"pivot": list(p["pivot"]), "shapes": copy.deepcopy(p["shapes"])} for p in g["pieces"]]}
+            for g in graphics]
+
+
+def check_defs(graphics):
+    """Graphics read from a file (an import): as cleaning leaves them, else ValueError saying what it would change.
+    A file is not a paid answer: nothing is fixed, a bad one is refused."""
+    fixes = []
+    out = _clean(graphics, 0, fixes, frozenset(), keyed=False)
+    if fixes:
+        more = f" 외 {len(fixes) - 1}곳" if len(fixes) > 1 else ""
+        raise ValueError(f"그림을 정리하면 바뀌는 곳이 있습니다: {fixes[0]}{more}")
+    if out != graphics:
+        raise ValueError("그림이 정리한 형식과 다릅니다 (숫자의 자릿수, 색의 대문자, 빠진 항목)")
+    return out
