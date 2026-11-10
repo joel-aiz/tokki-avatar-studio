@@ -51,7 +51,6 @@ from pathlib import Path
 import numpy as np
 
 import accessories
-import motion_graphics
 from auto_rig import ARM_FRONT, ARM_FRONT_COVER, ARM_FRONT_EDGE, ARM_FRONT_FORE, arm_front_side, build_rig
 import motion_types
 from catalog_model import FIXES, Catalog
@@ -421,6 +420,7 @@ def drawn_rig(slot, rig, owned, motion):
     """(rig, owned) a motion's fragment of the item is made from: the face expression item's with the motion's own
     graphics added (motion_graphics.with_graphics, a copy), else as they are. The bake and the preview alike."""
     if slot == FACE_SLOT and motion.graphics:
+        import motion_graphics  # (here, not at the top: it pulls in acting, whose recipes file engine_bundle notes after its imports)
         return motion_graphics.with_graphics(rig, owned, motion)
     return rig, owned
 

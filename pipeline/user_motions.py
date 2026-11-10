@@ -27,7 +27,6 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-import motion_graphics
 from motion_data import motion_from_data, motion_to_data
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -184,6 +183,7 @@ def _check_graphics(motion, graphics):
     """ValueError (Korean) unless the file's graphics (`graphics`, as the file has them: None for none) are as the
     maker leaves them, and every track of a graphic's piece in the motion belongs to a graphic it has. A file is not a
     paid answer: nothing is fixed here."""
+    import motion_graphics  # (here, not at the top: it pulls in acting, whose recipes file engine_bundle notes after its imports)
     if graphics is not None:
         try:
             motion_graphics.check_defs(graphics)
