@@ -109,6 +109,23 @@ def test_a_mark_popping_in_is_no_warning():  # its bone goes from rest to its pl
         assert motion_style.style_warnings(motion_edit.build(edit, None, "u_mark")) == [], name
 
 
+def test_a_drawn_graphic_s_quick_entrance_is_no_jump():
+    """A new graphic popping in over SHOW_FRAMES (2), as the prompt allows: its pieces (g_pop_0) are left to cleaning
+    and the new-graphic warnings, not warned by the opacity check with their inner names."""
+    def key(f, scale, show, ease):
+        return {"frame": f, "x": 0, "y": 0, "rotate": 0, "scale": scale, "show": show, "ease": ease}
+    pop = {"name": "pop", "anchor": "top", "pieces": [{"pivot": [0, 0], "shapes": [
+        {"type": "circle", "cx": 0, "cy": -1, "r": 0.5, "fill": "#F2463A"}],
+        "keys": [key(0, 40, 0, "inout"), key(20, 40, 0, "inout"), key(22, 100, 100, "out"), key(40, 100, 100, "linear"),
+                 key(42, 40, 0, "in"), key(60, 40, 0, "inout")]}]}
+    edit, fixes = motion_edit.clean_edit({"frames": 60, "face_span": [8, 50], "keys": [], "graphics": [pop]}, None)
+    assert fixes == []
+    m = motion_edit.build(edit, None, "u_pop")
+    assert max(abs(float(m.opacity["g_pop_0"].value(f + 1)) - float(m.opacity["g_pop_0"].value(f)))
+               for f in range(60)) > 50  # (a step the opacity check would warn of)
+    assert motion_style.style_warnings(m) == []
+
+
 def test_a_bone_shares_its_range_with_its_other_side():  # a left hand under the chin turns as far as the right one
     r = motion_style.style_ranges()
     assert r["turn"]["forearm_L"] == r["turn"]["forearm_R"]

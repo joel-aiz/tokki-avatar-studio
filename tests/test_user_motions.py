@@ -284,3 +284,27 @@ def test_a_motion_with_no_graphics_imports_as_before(tmp_user_motions):
     assert user_motions.import_(good) == "u_hungry_2"
     assert user_motions.import_({**good, "motion": {**good["motion"], "graphics": None}}) == "u_hungry_3"
     assert user_motions.import_({**good, "motion": {**good["motion"], "graphics": []}}) == "u_hungry_4"
+
+
+def test_new_graphics_over_a_base_s_fill_only_the_room_it_leaves_and_the_motion_imports(tmp_user_motions):
+    """The cap (MAX_GRAPHICS) is the motion's: over a base with 3 graphics, of 2 new ones the last is cut and said, and
+    the saved motion of 4 is imported (one of 5 was refused)."""
+    def named(n):
+        g = flame()
+        g["name"] = n
+        return g
+    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [named("a"), named("b"), named("c")]}, None)
+    user_motions.save("u_a", "A", "동작", motion_edit.build(edit, None, "u_a"), edit, "a", None)
+    base = user_motions.load_all()["u_a"]
+    edit2, fixes = motion_edit.clean_edit({**from_rest(60), "graphics": [named("d"), named("e")]}, base)
+    assert [g["name"] for g in edit2["graphics"]] == ["d"]
+    assert fixes == ["그림 2개 → 1개 (상한 4개에 베이스의 그림 3개가 들어 있어 뒤의 것을 뺌)"], fixes
+    made = motion_edit.build(edit2, base, "u_b")
+    assert [g["name"] for g in made.graphics] == ["a", "b", "c", "d"]
+    user_motions.save("u_b", "B", "동작", made, edit2, "b", "u_a")
+    assert user_motions.import_(json.loads(json.dumps(user_motions.export("u_b")))) == "u_b_2"
+    # a base graphic dropped makes room again; cleaning the cleaned layer changes nothing (a draft gone on from)
+    edit3, fixes3 = motion_edit.clean_edit({**from_rest(60), "drop": ["a"], "graphics": [named("d"), named("e")]},
+                                           base)
+    assert [g["name"] for g in edit3["graphics"]] == ["d", "e"] and not any("상한" in f for f in fixes3), fixes3
+    assert motion_edit.clean_edit(json.loads(json.dumps(edit2)), base) == (edit2, [])

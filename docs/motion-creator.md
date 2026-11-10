@@ -277,12 +277,13 @@ AI가 쓰는 모양(`motion_graphics.GRAPHICS_SCHEMA`)은 필드가 모두 필�
 목록이 아닌 `graphics`, 모르는 필드(그림 · 조각 · 도형 · 키), `NAME`이 아닌 이름, 모르는 기준점, `pieces`가 없음, 모르는 도형 종류, 허용하지 않은 경로 명령
 (호 `A`, `S`, `T` 등), `M`으로 시작하지 않거나 숫자 개수가 맞지 않거나 숫자가 아닌 경로, 원 · 타원의 크기 필드가 없음, `#RRGGBB`가 아닌 색, `fill` ·
 `stroke`가 아닌 `paint`, `paint` · `color`와 `fill` · `stroke`를 함께 쓴 도형, 숫자가 아닌 값, `frame`이나 `show`가 없는 키, 정수가 아닌 `frame`, 모르는 이징,
-`[x, y]`가 아닌 pivot.
+숫자가 둘보다 적은 pivot(셋 이상이면 앞의 둘을 쓰고 적는다).
 
 고치고 적는 것(이 순서로):
 
 1. **이름**: 베이스에 남는 그림이나 앞의 그림과 같으면 뒤에 2, 3…을 붙인다.
-2. **개수**: 그림 · 조각 · 도형 · 경로의 명령 · 키가 상한을 넘으면 뒤의 것을 뺀다.
+2. **개수**: 그림 · 조각 · 도형 · 경로의 명령 · 키가 상한을 넘으면 뒤의 것을 뺀다. 그림 수의 상한 4는 모션 전체의 것이라, 베이스에서 남는 그림이
+   있으면 새 그림은 4 − 남는 그림 수까지만 둔다(베이스에 3개면 새 그림 1개). 넘으면 모션을 저장해도 가져오기가 거절했다.
 3. **경로**: 상대 좌표를 절대로, `H` `V`를 `L`로 다시 쓰고 숫자를 소수 둘째 자리로 맞춘다. 원 · 타원의 반지름이 0 이하이면 그 도형을 뺀다.
    `rx`와 `ry`가 다른 원은 타원으로 그린다.
 4. **범위**: 좌표 · pivot · 이동 · 크기 · 회전 · 선 굵기 · 투명도를 범위 끝으로 자른다.
@@ -313,7 +314,8 @@ AI가 쓰는 모양(`motion_graphics.GRAPHICS_SCHEMA`)은 필드가 모두 필�
   `graphics`를 더한다. 시험: `test_motions_without_graphics_bake_the_same_fragments`).
 - **SVG는 숫자와 팔레트 색에서 다시 쓴다**(`piece_markup`). AI의 글은 어디에도 들어가지 않는다. 쓰는 것은 `<path>`뿐(면은 `fill` + `fill-opacity`, 선은 `fill="none"` +
   둥근 `stroke`)이고 색은 팔레트에 있는 값이 아니면 한국어 오류로 거절한다(정리하지 않은 저장 · 가져온 모션이 여기에 올 수 있다). 조각마다 캔버스 크기의 SVG를
-  `build/motion_graphics/<내용 해시>.svg`에 한 번만 쓴다. 임시 파일에 다 쓴 뒤 바꿔 넣어서 여러 프로세스가 함께 구워도 반쯤 쓴 파일을 읽지 않는다.
+  `build/motion_graphics/<내용 해시>.svg`에 한 번만 쓴다. 쓸 때마다 따로 만든 임시 파일에 다 쓴 뒤 바꿔 넣어서(이미 있으면 버린다) 여러 프로세스나 서버의 여러 스레드가 함께 구워도 반쯤 쓴 파일을 읽지 않고
+서로의 임시 파일을 건드리지 않는다.
 - **화면에 보이는 그림**(`preview_svg`)은 서버가 같은 정리본에서 다시 쓴 SVG이고, 화면은 이것을 `<img>`의 데이터 주소로만 보인다. 글자를 HTML에 끼워 넣지 않는다.
 
 ### 경고 (`motion_graphics.graphic_warnings`)
@@ -325,9 +327,9 @@ AI가 쓰는 모양(`motion_graphics.GRAPHICS_SCHEMA`)은 필드가 모두 필�
 |---|---|
 | 큼 | 한 때에 보이는(보임 50 이상) 조각들의 상자를 모두 아우른 대각선이 기존 기호 중 가장 큰 것(4.6r, `zzz`)의 1.5배(`BIG`, 6.9r)보다 큼 |
 | 얼굴 | 보임이 50 이상인 어느 프레임에서든 조각의 상자가 한쪽 눈 동그라미의 25%(`COVER`) 이상이나 입 상자의 25% 이상을 덮음. 볼에 붙은 작은 그림이 눈 가장자리에 닿는 것은 덮는 것이 아니다 |
-| 빠름 | 보이는 프레임에서 조각이 한 프레임에 가는 거리가 기존 기호 중 가장 빠른 것(0.68r/프레임)의 1.5배(`FAST`, 1.02r)보다 큼. 숨은 채 옮겨 가는 것은 세지 않는다 |
+| 빠름 | 보이는 프레임에서 조각이 한 프레임에 가는 거리가 기존 기호 중 가장 빠른 것(0.68r/프레임)의 1.5배(`FAST`, 1.02r: 지시문에도 이 값으로 적는다)보다 큼. 숨은 채 옮겨 가는 것은 세지 않는다. 키 프레임에서는 그 키의 값을 그대로 써서, 숨는 키(보임 0)의 자세는 이징 계산의 끝자락 오차로 보이는 것으로 세지 않는다 |
 | 선 굵기 | 선 굵기가 기존 기호의 범위(0.16~0.5r)를 벗어남 |
-| 기호와 겹침 | 같은 기준점에서 그려지는 기존 기호(이 모션이나 베이스가 보이는 것)가 보이는 때에 같이 보임. 기호의 기준점은 기준 얼굴 기록의 `anchor`다(별만 `top`, 나머지는 `spot`) |
+| 기호와 겹침 | 같은 기준점에서 그려지는 기존 기호(이 모션이나 베이스가 보이는 것)가 보이는 때에 같이 보임. 기호의 기준점은 기준 얼굴 기록의 `anchor`다(별만 `top`, 나머지는 `spot`). 기록에 없는 기호(땀 `sweat` · 한숨 `sigh` · 두근 `heartbeat` · 윙크 별 `wink_star`)는 기준점에 있는지 알 수 없어 겹침을 보지 않고, 지시문의 기호 자리 목록에도 넣지 않는다 |
 | 깜빡임 | 조각의 보임이 25(`POP`의 절반, `BLINK_FROM`)를 넘어 올라가는 일이 30프레임(`BLINK_SPAN`) 안에 3번(`BLINK_TIMES`)보다 많음. 보임이 0과 100을 한 프레임씩 오가는 답은 정리가 0과 49로 눌러 규칙은 지키지만 화면에서는 여전히 깜빡여서 따로 본다 |
 
 ### 기준 얼굴 기록
@@ -378,7 +380,8 @@ AI가 쓰는 모양(`motion_graphics.GRAPHICS_SCHEMA`)은 필드가 모두 필�
 
 새 그림이 있는 모션은 뼈 · 모양 · 투명도 · 들어감 · 돌아옴 검사 뒤에 새 그림의 경고(`motion_graphics.graphic_warnings`: 큼 · 얼굴 · 빠름 · 선 굵기 ·
 기호와 겹침 · 깜빡임)가 붙는다. 새 그림의 조각 뼈(`g_<그림>_<번호>`)는 기존 모션에 없는 이름이라 뼈 검사는 비교할 범위가 없어 건너뛴다. 조각의 크기와 속도는
-새 그림의 경고가 잰다.
+새 그림의 경고가 잰다. 조각의 투명도도 급변 검사에서 뺀다: 지시문이 허용하는 2프레임 등장이 내부 이름(`g_pop_0`)으로 경고되던 것을, 튐은 정리 규칙이
+막고 깜빡임은 새 그림의 경고가 본다.
 
 ## 7. AI 연결 (`pipeline/motion_ai.py`, `pipeline/local_settings.py`)
 
@@ -485,7 +488,7 @@ AI가 쓰는 모양(`motion_graphics.GRAPHICS_SCHEMA`)은 필드가 모두 필�
 | `GET /api/motion-ai/settings` | `{mode, keySet, keyTail, claudeFound, model, effort, maxTokens, spentTodayUsd, spentTotalUsd}`. 키는 없다 |
 | `POST /api/motion-ai/settings` | `{mode?, apiKey?, model?, effort?, maxTokens?}`를 `.env.local`과 서버 환경에 쓴다. 빈 `apiKey`는 그대로 둔다. 모르는 필드(예전의 `dailyUsd`도) · 틀린 값은 400 |
 | `POST /api/motion-create` | `{request, base?, image?: {mediaType, data}, style?, fromDraft?}` → 작업(`action: "create"`)을 만들어 202. 요청 2000자, 이미지 5MB, 본문 8MB까지. 이미 만드는 중이면 409. `style`은 `reuse`(기본) 또는 `new`이고 그 밖은 400. `fromDraft`는 서버가 남긴 시안의 id다: 베이스는 그 시안의 것(본문의 `base`는 읽지 않는다)이고, AI에게 가는 이전 시안은 **서버에 저장된 그 시안의 정리된 편집 층뿐**이다(본문에 편집 층이 와도 읽지 않는다). 시안이 없거나 그 베이스 모션이 없으면 400 |
-| `GET /api/jobs/<id>` | 작업 상태. 끝나면 `result: {draftId, edit, fixes, warnings, usage, note, mode, base, style, from, graphics}`: `from`은 이어서 고친 시안의 id 또는 null, `graphics`는 모션의 그림마다 `{name, anchor, svg}`(스튜디오가 정리한 숫자에서 다시 쓴 SVG. 없으면 `[]`). 실패하면 한국어 이유와 (AI가 답했으면) `usage` |
+| `GET /api/jobs/<id>` | 작업 상태. 끝나면 `result: {draftId, edit, fixes, warnings, usage, note, mode, base, style, from, graphics}`: `from`은 이어서 고친 시안의 id 또는 null, `graphics`는 모션의 그림마다 `{name, anchor, svg}`(스튜디오가 정리한 숫자에서 다시 쓴 SVG. 없으면 `[]`). 실패하면 한국어 이유와 (AI가 답했으면) `usage`. 받은 답으로 모션을 만들지 못하면 「받은 모션 데이터로 모션을 만들지 못했습니다」로 실패한다. 경고 검사나 그림 미리보기가 실패하면 돈이 든 시안을 버리지 않고 남기며, 경고에 「스타일 경고를 검사하지 못했습니다」 · 「새 그림 미리보기를 만들지 못했습니다」를 더한다(`graphics`는 `[]`) |
 | `POST /api/motion-create/preview` | `{draftId, selection}` → 시안을 그 아바타에 입힌 Lottie(새 그림 포함). 필요한 아이템은 먼저 만든다 |
 | `POST /api/user-motions` | `{action: "save", draftId, name, label, kind, replace?}` · `{action: "delete", name}` · `{action: "import", data}`(본문 16 MB까지) |
 | `GET /api/user-motions/<이름>/export` | 모션 파일 한 개 |

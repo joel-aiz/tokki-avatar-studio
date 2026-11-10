@@ -493,9 +493,10 @@ def clean_edit(edit, base):
             continue
         out_effects.append(x)
 
-    # the new drawings (motion_graphics.clean_graphics), named apart from the base's graphics that stay
+    # the new drawings (motion_graphics.clean_graphics), named apart from the base's graphics that stay, and as many as
+    # the room those leave (the motion holds both: a saved one past MAX_GRAPHICS would not import)
     taken = {g["name"] for g in (base.graphics or [])} - set(drop) if base is not None else set()
-    graphics = motion_graphics.clean_graphics(_list(edit, "graphics"), frames, fixes, taken)
+    graphics = motion_graphics.clean_graphics(_list(edit, "graphics"), frames, fixes, taken, kept=len(taken))
 
     note = edit.get("note") or ""
     if not isinstance(note, str):

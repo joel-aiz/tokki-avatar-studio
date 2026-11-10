@@ -154,6 +154,8 @@ def style_warnings(m, ranges=None):
         if round(d, 2) > round(limit, 2) and (part, target) not in EYE_SWAP_SHAPES:  # (as it reads in the warning)
             warnings.append(f"급변: {part}의 {target} 모양이 {f - 1}→{f}프레임 사이에 {d:.2f} 변함 (기준 {limit:.2f})")
     for part, (d, f) in _opacity_steps(m).items():
+        if motion_graphics.graphic_of(part, m.graphics or []) is not None:
+            continue  # (a drawn graphic's piece: cleaning keeps it from popping, its blinking is graphic_warnings')
         limit = max(OPACITY_STEP, ranges["opacity_step"].get(part, 0.0))
         if round(d) > round(limit) and part not in SWITCHED_WHOLE:
             warnings.append(f"급변: {part} 투명도가 {f - 1}→{f}프레임 사이에 {d:.0f} 변함 (기준 {limit:.0f})")

@@ -21,6 +21,7 @@ import json
 import math
 import os
 import re
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -148,11 +149,14 @@ POSE = ("x", "y", "rotate", "scale", "show")
 
 
 def values_at(keys, frame):
-    """A piece's {x, y, rotate, scale, show} at a frame: each key's values come in along its ease (cleaned keys)."""
+    """A piece's {x, y, rotate, scale, show} at a frame: each key's values come in along its ease (cleaned keys). On a
+    key: its values as they are (the bezier's search ends a hair short of 1, which shows a hiding key's pose)."""
     if frame <= keys[0]["frame"]:
         return {n: keys[0][n] for n in POSE}
     for a, b in zip(keys, keys[1:]):
-        if frame <= b["frame"]:
+        if frame == b["frame"]:
+            return {n: b[n] for n in POSE}
+        if frame < b["frame"]:
             u = cubic_bezier_ease(EASES[b["ease"]], (frame - a["frame"]) / (b["frame"] - a["frame"]))
             return {n: a[n] + u * (b[n] - a[n]) for n in POSE}
     return {n: keys[-1][n] for n in POSE}
@@ -576,8 +580,11 @@ def _own_keys_capped(raw, frames, fixes, what):
 def _clean_piece(p, frames, fixes, where, keyed):
     p = _obj(p, where, ("pivot", "shapes", "keys") if keyed else ("pivot", "shapes"))
     pivot = p.get("pivot", [0.0, 0.0])
-    if not isinstance(pivot, list) or len(pivot) != 2:
+    if not isinstance(pivot, list) or len(pivot) < 2:
         raise ValueError(f"{where}: pivot은 [x, y]여야 합니다 ({_short(pivot)})")
+    if len(pivot) > 2:  # (a paid answer: the first two kept, read as numbers below)
+        fixes.append(f"{where} pivot: 숫자 {len(pivot)}개 → 앞의 2개 ([x, y])")
+        pivot = pivot[:2]
     pivot = [_r2(_cut(_number(v, f"{where} pivot"), -COORD, COORD, fixes, f"{where} pivot")) for v in pivot]
     shapes = _capped(_list(p, "shapes", where), MAX_SHAPES, fixes, f"{where} 도형")
     shapes = [c for j, s in enumerate(shapes) if (c := _clean_shape(s, f"{where} 도형 {j + 1}", fixes)) is not None]
@@ -638,9 +645,13 @@ def _fit(graphic, frames, fixes):
         s = s - FIT_STEP if s > FIT_STEP + 1e-9 else s / 2
 
 
-def _clean(items, frames, fixes, taken, keyed):
+def _clean(items, frames, fixes, taken, keyed, cap=MAX_GRAPHICS):
     if not isinstance(items, list):
         raise ValueError("graphics: 목록이어야 합니다")
+    if cap < MAX_GRAPHICS and len(items) > cap:  # (the room the base's graphics leave)
+        fixes.append(f"그림 {len(items)}개 → {cap}개 (상한 {MAX_GRAPHICS}개에 베이스의 그림 {MAX_GRAPHICS - cap}개가 "
+                     "들어 있어 뒤의 것을 뺌)")
+        items = items[:cap]
     items = _capped(items, MAX_GRAPHICS, fixes, "그림")
     used, out = set(taken), []
     for g in items:
@@ -669,15 +680,16 @@ def _clean(items, frames, fixes, taken, keyed):
     return out
 
 
-def clean_graphics(items, frames, fixes, taken=frozenset()):
+def clean_graphics(items, frames, fixes, taken=frozenset(), kept=0):
     """The AI's graphics cleaned (keys too), what was changed said in fixes (Korean). A wrong format, a name that is
     not NAME, an anchor or a shape there is none of, a path command other than M L H V C Q Z raise ValueError naming
     it. Fixed and said: a graphic named as one of `taken` (the base's) or an earlier one renamed with a number; what
-    is past a cap left out from the back; coordinates, moves, sizes, turns, widths, opacities cut to their ranges;
+    is past a cap left out from the back (the graphics past MAX_GRAPHICS less the `kept` the base keeps too: the motion
+    holds both); coordinates, moves, sizes, turns, widths, opacities cut to their ranges;
     paths rewritten absolute; colors snapped to the palette, a fill and a stroke the fill alone, a white line the
     sigh's edge; keys within the motion, hidden at both ends, a show never changing by POP in under SHOW_FRAMES; a
     graphic past the canvas on the reference face shrunk toward its anchor."""
-    return _clean(items, frames, fixes, taken, keyed=True)
+    return _clean(items, frames, fixes, taken, keyed=True, cap=max(0, MAX_GRAPHICS - kept))
 
 
 def defs(graphics):
@@ -770,9 +782,19 @@ def _write_svg(markup, canvas):
     path = GRAPHICS_DIR / f"{hashlib.sha1(text.encode()).hexdigest()[:16]}.svg"
     if not path.exists():
         GRAPHICS_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # (whole or not at all: processes bake at once)
-        tmp.write_text(text)
-        tmp.replace(path)
+        # (whole or not at all, a temp file of its own: processes bake at once, and the server's threads)
+        fd, tmp = tempfile.mkstemp(dir=GRAPHICS_DIR, prefix=f".{path.stem}.", suffix=".tmp")
+        try:
+            os.fchmod(fd, 0o644)  # (as the other parts' SVGs: mkstemp makes it the owner's only)
+            with os.fdopen(fd, "w") as f:
+                f.write(text)
+            if path.exists():  # (written meanwhile by another: the same content)
+                os.unlink(tmp)
+            else:
+                os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
     return str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
 
 
@@ -907,17 +929,21 @@ def _share_of_box(box, other):
 
 def mark_anchor(name, parts, ref):
     """The anchor an existing mark clip is drawn from: its record in the reference (by the clip's name, else by a part
-    of it: the dizzy stars' star_a), else the marks' spot."""
+    of it: the dizzy stars' star_a), else None. A mark not recorded (the sweat, the sigh, the heartbeat...) is drawn
+    from where its own part is, not known to be at an anchor: no meeting with it is warned."""
     for key in (name, *parts):
         if key in ref["marks"]:
             return ref["marks"][key]["anchor"]
-    return "spot"
+    return None
 
 
 def _marks_shown(m, ref):
-    """[(anchor, label, frames)] of the existing marks (rig_pose.MARK_CLIPS) the motion shows, and the frames it does."""
+    """[(anchor, label, frames)] of the existing marks (rig_pose.MARK_CLIPS) the motion shows, and the frames it does:
+    the recorded ones only (mark_anchor)."""
     out = []
     for name, (_, parts) in rig_pose.MARK_CLIPS.items():
+        if mark_anchor(name, parts, ref) is None:
+            continue
         tracks = [m.opacity[p] for p in parts if p in m.opacity]
         frames = {f for f in range(m.frames + 1) if any(float(t.value(f)) >= SEEN for t in tracks)}
         if frames:

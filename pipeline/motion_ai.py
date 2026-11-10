@@ -238,7 +238,8 @@ fill's own color, to round its corners (as star_a); never a line of another colo
 it off the eyes and the mouth unless asked (covering is warned), and not at a mark's anchor while that mark shows \
 (the motion's or its base's: warned; the marks show at {mark_anchors}). A piece moves at most about {speed} r a \
 frame (the marks' fastest; past {fast} r is warned).
-- At most {max_graphics} graphics, {max_pieces} pieces in a graphic, {max_shapes} shapes in a piece, \
+- At most {max_graphics} graphics in the motion, the base's graphics it keeps counted (over a base with 3, one new \
+one), {max_pieces} pieces in a graphic, {max_shapes} shapes in a piece, \
 {max_commands} commands in a path, {max_keys} keys of its own in a piece (the hidden keys at and next to the ends \
 not counted). Coordinates and pivots within ±{coord} r; a move \
 within ±{move} r; scale {scale_lo}..{scale_hi}%; rotate within ±{rotate}°.
@@ -306,10 +307,13 @@ def _anchor_lines(ref):
 
 def _mark_anchors(ref):
     """Where the marks (rig_pose.MARK_CLIPS) show, by the anchor the warnings take them at
-    (motion_graphics.mark_anchor): "spot (anger, …), top (stars)"."""
+    (motion_graphics.mark_anchor): "spot (anger, …), top (stars)". The marks not recorded at an anchor are not
+    warned of, so not listed."""
     at = {}
     for name, (_, parts) in rig_pose.MARK_CLIPS.items():
-        at.setdefault(motion_graphics.mark_anchor(name, parts, ref), []).append(name)
+        anchor = motion_graphics.mark_anchor(name, parts, ref)
+        if anchor is not None:
+            at.setdefault(anchor, []).append(name)
     return ", ".join(f"{anchor} ({', '.join(names)})" for anchor, names in at.items())
 
 
@@ -326,7 +330,7 @@ def _graphics_rules():
             "stroke_lo": f"{ref['strokes'][0]:g}", "stroke_hi": f"{ref['strokes'][1]:g}",
             "opacity_lo": f"{g.OPACITY[0]:g}", "mark_max": f"{ref['markMax']:g}",
             "big": f"{g.BIG * ref['markMax']:.1f}", "speed": f"{ref['speed']:g}",
-            "fast": f"{g.FAST * ref['speed']:.1f}",
+            "fast": f"{g.FAST * ref['speed']:.2f}",
             "max_graphics": g.MAX_GRAPHICS, "max_pieces": g.MAX_PIECES, "max_shapes": g.MAX_SHAPES,
             "max_commands": g.MAX_COMMANDS, "max_keys": g.MAX_KEYS, "coord": f"{g.COORD:g}", "move": f"{g.MOVE:g}",
             "scale_lo": g.SCALE[0], "scale_hi": g.SCALE[1], "rotate": g.ROTATE[1], "show_frames": g.SHOW_FRAMES,

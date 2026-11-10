@@ -284,6 +284,53 @@ def test_a_graphic_named_as_the_base_s_is_renamed_and_said():
     assert out[0]["name"] == "flame2" and fixes
 
 
+def test_a_pivot_of_more_numbers_keeps_the_first_two_and_one_of_fewer_is_refused():
+    g = flame(); g["pieces"][0]["pivot"] = [0.0, 0.0, 5.0]
+    fixes = []; out = motion_graphics.clean_graphics([g], 60, fixes)
+    assert out[0]["pieces"][0]["pivot"] == [0.0, 0.0]
+    assert fixes == ["그림 flame 조각 1 pivot: 숫자 3개 → 앞의 2개 ([x, y])"], fixes
+    for bad in ([0.0], [], "0 0", ["a", 1.0], [0.0, None, 1.0]):
+        g = flame(); g["pieces"][0]["pivot"] = bad
+        with pytest.raises(ValueError, match="pivot"):
+            motion_graphics.clean_graphics([g], 60, [])
+
+
+def test_new_graphics_fill_the_room_the_base_s_kept_ones_leave():
+    many = [dict(flame(), name=n) for n in ("a", "b", "c")]
+    fixes = []; out = motion_graphics.clean_graphics(many, 60, fixes, kept=2)
+    assert [g["name"] for g in out] == ["a", "b"]
+    assert fixes == ["그림 3개 → 2개 (상한 4개에 베이스의 그림 2개가 들어 있어 뒤의 것을 뺌)"], fixes
+    fixes = []; assert motion_graphics.clean_graphics(many, 60, fixes, kept=4) == [] and len(fixes) == 1
+    fixes = []; assert len(motion_graphics.clean_graphics(many, 60, fixes, kept=1)) == 3 and fixes == []
+
+
+def test_the_same_svg_written_by_threads_at_once_is_written_whole(graphics_dir):
+    """The server's threads draw at once (a preview and a bake): each writes a temp file of its own, and a file
+    written meanwhile is not written again."""
+    import threading
+    canvas = motion_graphics.reference()["canvas"]
+    markups = [f'<path d="M0 0L{i} 1" fill="#F2463A" fill-opacity="1.00"/>' for i in range(40)]
+    errors, start = [], threading.Barrier(8)
+
+    def draw():
+        start.wait()
+        for markup in markups:
+            try:
+                motion_graphics._write_svg(markup, canvas)
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
+    threads = [threading.Thread(target=draw) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    files = sorted(graphics_dir.iterdir())
+    assert len(files) == len(markups) and all(p.suffix == ".svg" for p in files)  # (no temp file left)
+    first = files[0].read_text()
+    assert first.startswith("<svg") and first.endswith("</svg>")
+
+
 def test_check_defs_refuses_what_cleaning_would_change():
     d = motion_graphics.defs(motion_graphics.clean_graphics([flame()], 60, []))
     assert motion_graphics.check_defs(d) == d
@@ -664,6 +711,45 @@ def test_a_move_while_hidden_is_not_a_fast_one():
             {"frame": 16, "show": 100, "x": 5.0}, {"frame": 40, "show": 100, "x": 5.0},
             {"frame": 46, "show": 0, "x": 5.0}, {"frame": 60, "show": 0}]
     assert not any("빠르게" in w for w in warned(made_at("spot", [0.0, 0.0], keys=jump)))
+
+
+def test_on_a_key_frame_the_piece_is_as_the_key_says():
+    """The 'in' ease's bezier ends a hair short of 1 (0.9999999999999999): a hiding key's pose was shown at 1.4e-14
+    on its own frame, so cleaning shrank the graphic for a pose nobody sees and a move while hidden was fast."""
+    pose = {"y": 0.0, "rotate": 0.0, "scale": 100.0}
+    keys = [{"frame": 0, "x": 0.0, "show": 0.0, "ease": "inout", **pose},
+            {"frame": 26, "x": 0.0, "show": 100.0, "ease": "out", **pose},
+            {"frame": 30, "x": 12.0, "show": 0.0, "ease": "in", **pose},
+            {"frame": 60, "x": 12.0, "show": 0.0, "ease": "inout", **pose}]
+    assert motion_graphics.values_at(keys, 30) == {"x": 12.0, "show": 0.0, **pose}
+
+    def spark(keys):
+        return {"name": "spark", "anchor": "cheek_R", "pieces": [{"pivot": [0.0, 0.0], "shapes": [
+            {"type": "circle", "cx": 0.0, "cy": 0.0, "r": 0.3, "fill": "#FFC928"}], "keys": keys}]}
+
+    def k(f, x, show, ease):
+        return {"frame": f, "x": x, "show": show, "ease": ease}
+    # fades out moving right, its hiding key's pose off the canvas: hidden there, so not shrunk
+    fixes = []
+    motion_graphics.clean_graphics([spark([k(0, 0, 0, "inout"), k(10, 0, 0, "inout"), k(14, 0, 100, "out"),
+                                           k(26, 0, 100, "linear"), k(30, 12, 0, "in"), k(60, 12, 0, "inout")])],
+                                   60, fixes)
+    assert not any("줄임" in f for f in fixes), fixes
+    # fades out in place, then moved away while hidden: no fast move
+    moved = made_of(spark([k(0, 0, 0, "inout"), k(10, 0, 0, "inout"), k(14, 0, 100, "out"), k(26, 0, 100, "linear"),
+                           k(30, 0, 0, "in"), k(31, 8, 0, "linear"), k(60, 8, 0, "inout")]))
+    assert not any("빠르게" in w for w in warned(moved)), warned(moved)
+
+
+def test_a_mark_not_recorded_at_an_anchor_meets_no_graphic():
+    """The sweat, the sigh, the heartbeat... are drawn from their own parts, not known to be at an anchor: a graphic at
+    the marks' spot shown with them is not warned (the anger, recorded at spot, still is)."""
+    ref = motion_graphics.reference()
+    assert motion_graphics.mark_anchor("sweat", ("sweat",), ref) is None
+    assert motion_graphics.mark_anchor("anger", ("anger",), ref) == "spot"
+    assert warned(made_of(a_graphic("spot"), marks=[{"name": "sweat", "frame": 4}])) == []
+    assert warned(made_of(a_graphic("spot"), marks=[{"name": "anger", "frame": 4}])) == \
+        ["새 그림 blob: 기존 기호(빠직)와 같은 기준점(spot)에서 같은 때에 보입니다"]
 
 
 @pytest.mark.parametrize("width,warns", [(0.1, True), (0.16, False), (0.3, False), (0.5, False), (0.8, True)])

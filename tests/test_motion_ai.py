@@ -519,6 +519,22 @@ def test_the_system_text_teaches_graphics_from_the_reference():
     print(f"\nsystem text: {len(t)} characters")
 
 
+def test_the_system_text_says_the_limits_as_the_warnings_and_cleaning_hold_them():
+    """The fast warning's number as the warning and the docs say it (1.02, not 1.0); the marks' anchors only of the
+    marks the overlap warning knows; the graphics' cap counting the base's kept ones."""
+    t = motion_ai.system_text()
+    ref = motion_graphics.reference()
+    fast = f"{motion_graphics.FAST * ref['speed']:.2f}"
+    assert f"past {fast} r is warned" in t and fast == "1.02"
+    assert "1.02r" in (ROOT / "docs" / "motion-creator.md").read_text()
+    listed = motion_ai._mark_anchors(ref)
+    assert f"the marks show at {listed})" in t
+    assert "anger" in listed and "top (stars)" in listed, listed
+    for unknown in ("sweat", "sigh", "heartbeat", "wink_star"):
+        assert unknown not in listed, listed
+    assert "the base's graphics it keeps counted" in t
+
+
 def test_the_system_text_shows_the_marks_in_the_answers_form():
     """The marks' shapes go in as the answer is to be written (paint + color, a circle's rx == ry), with the rules
     cleaning enforces: the palette by name, the sizes and lines of the marks, the room around each anchor."""
