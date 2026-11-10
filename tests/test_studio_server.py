@@ -204,6 +204,28 @@ def test_a_motion_is_exported_as_a_lottie_into_a_dated_folder(tmp_path, monkeypa
         f"{day}_03", f"{day}_03/idle.json"]
 
 
+def test_an_export_that_cannot_be_written_leaves_no_empty_folder_and_says_so_in_korean(tmp_path, monkeypatch):
+    import pathlib
+    import pytest
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    day = datetime.date.today().isoformat()
+    lottie = {"v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 545, "h": 763, "nm": "x", "assets": [],
+              "layers": [{"ty": 3, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {}}]}
+    with pytest.raises(ValueError, match="이번 내보내기에서 먼저 만든 폴더"):
+        studio_server.export_lottie({"motion": "idle", "lottie": lottie, "folder": f"{day}_09"})
+    studio_server.export_lottie({"motion": "happy", "lottie": lottie})  # (made {day}_01)
+
+    def full(self, *a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(pathlib.Path, "write_text", full)
+    with pytest.raises(ValueError, match="idle.json을 output/.*에 쓰지 못했습니다"):
+        studio_server.export_lottie({"motion": "idle", "lottie": lottie})          # a new folder: removed again
+    with pytest.raises(ValueError, match="쓰지 못했습니다"):
+        studio_server.export_lottie({"motion": "idle", "lottie": lottie, "folder": f"{day}_01"})  # (kept: not empty)
+    assert sorted(p.relative_to(tmp_path / "output").as_posix() for p in (tmp_path / "output").rglob("*")) == [
+        f"{day}_01", f"{day}_01/happy.json"]
+
+
 def test_the_export_folder_takes_the_day_s_next_number(tmp_path, monkeypatch):
     monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
     (tmp_path / "output" / "2026-04-22_01").mkdir(parents=True)

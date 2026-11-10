@@ -287,7 +287,7 @@ def export_folder(folder=None, today=None):
     ValueError for a name that is not one."""
     if folder is not None:
         if not isinstance(folder, str) or not EXPORT_FOLDER.fullmatch(folder) or not (OUTPUT_DIR / folder).is_dir():
-            raise ValueError("folder: an export folder made before (YYYY-MM-DD_NN) expected")
+            raise ValueError("folder: 이번 내보내기에서 먼저 만든 폴더(YYYY-MM-DD_NN)가 아닙니다")
         return folder
     day = (today or datetime.date.today()).isoformat()
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -315,12 +315,22 @@ def export_lottie(body):
     off = lottie_compat.problems(data)  # (what iOS / Android would play otherwise: not written)
     if off:
         raise ValueError("iOS·Android에서 다르게 재생될 부분이 있어 저장하지 않았습니다: " + "; ".join(off))
+    made = body.get("folder") is None
     folder = export_folder(body.get("folder"))
     out = OUTPUT_DIR / folder
     text = json.dumps({**data, "nm": motion}, ensure_ascii=False, separators=(",", ":"))
     tmp = out / f".{motion}.json.tmp"
-    tmp.write_text(text)
-    tmp.replace(out / f"{motion}.json")
+    try:
+        tmp.write_text(text)
+        tmp.replace(out / f"{motion}.json")
+    except OSError:  # (no half file, and no empty dated folder of a 내보내기 that wrote nothing)
+        tmp.unlink(missing_ok=True)
+        if made:
+            try:
+                out.rmdir()  # (only when empty)
+            except OSError:
+                pass
+        raise ValueError(f"{motion}.json을 {OUTPUT_DIR.name}/{folder}에 쓰지 못했습니다") from None
     return {"path": f"{OUTPUT_DIR.name}/{folder}/{motion}.json", "folder": f"{OUTPUT_DIR.name}/{folder}",
             "folderName": folder, "bytes": len(text.encode())}
 
@@ -734,7 +744,8 @@ def run_create(job, progress):
     "graphics"}: "from" the draft it went on from or None, "graphics" each of the motion's graphics as
     {"name", "anchor", "svg"} (motion_graphics.preview_svg: drawn by the studio from the cleaned numbers, never the
     AI's own markup; [] when there are none). JobFailed (Korean) when the AI could not be asked or its answer cannot
-    be used."""
+    be used (cleaned or built: the usage on the job all the same). The warnings or the graphics' pictures failing
+    keeps the draft, with a warning line saying so."""
     inputs = create_inputs.pop(job["id"], None)
     if inputs is None:
         raise JobFailed("요청 내용을 찾지 못했습니다. 다시 만들어 주세요")
@@ -754,10 +765,24 @@ def run_create(job, progress):
         edit, fixes = motion_edit.clean_edit(got["edit"], base)
     except ValueError as e:
         raise JobFailed(f"AI가 준 모션 데이터를 쓸 수 없습니다: {str(e)[:300]}") from None
-    motion = motion_edit.build(edit, base, DRAFT_MOTION)
-    warnings = motion_style.style_warnings(motion)
-    graphics = [{"name": g["name"], "anchor": g["anchor"], "svg": motion_graphics.preview_svg(g, motion)}
-                for g in motion.graphics or []]
+    try:
+        motion = motion_edit.build(edit, base, DRAFT_MOTION)
+    except Exception as e:  # noqa: BLE001 - the usage is on the job already; the page shows the reason as it is
+        traceback.print_exc()
+        raise JobFailed(f"받은 모션 데이터로 모션을 만들지 못했습니다: {str(e)[:300]}") from None
+    # (after the paid answer, what only shows the draft never loses it: said in its warnings instead)
+    try:
+        warnings = motion_style.style_warnings(motion)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        warnings = ["스타일 경고를 검사하지 못했습니다"]
+    try:
+        graphics = [{"name": g["name"], "anchor": g["anchor"], "svg": motion_graphics.preview_svg(g, motion)}
+                    for g in motion.graphics or []]
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        graphics = []
+        warnings = warnings + ["새 그림 미리보기를 만들지 못했습니다"]
     draft = {"id": uuid.uuid4().hex[:12], "request": request, "base": base_name, "edit": edit, "fixes": fixes,
              "warnings": warnings, "usage": got["usage"], "mode": got["mode"], "note": edit.get("note", ""),
              "style": style, "from": from_id, "graphics": graphics,

@@ -390,6 +390,41 @@ def test_a_make_carries_its_style_and_its_graphics(server, tmp_path):
     assert (draft["style"], draft["from"], draft["graphics"]) == ("new", None, r["graphics"])
 
 
+def test_a_graphic_s_picture_failing_keeps_the_paid_draft(server, tmp_path, monkeypatch):
+    """The answer is paid for: a new graphic's picture that cannot be made keeps the draft, without pictures and with
+    a warning saying so (the warnings failing alike)."""
+    import motion_graphics
+    import motion_style
+
+    def broken(*args):
+        raise RuntimeError("no picture")
+    monkeypatch.setattr(motion_graphics, "preview_svg", broken)
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "style": "new"})
+    assert r["graphics"] == [] and r["warnings"][-1] == "새 그림 미리보기를 만들지 못했습니다", r["warnings"]
+    assert r["edit"]["graphics"] and (tmp_path / "drafts" / f"{r['draftId']}.json").is_file()
+    monkeypatch.setattr(motion_style, "style_warnings", broken)
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "style": "new"})
+    assert r["warnings"] == ["스타일 경고를 검사하지 못했습니다", "새 그림 미리보기를 만들지 못했습니다"], r["warnings"]
+
+
+def test_a_build_that_fails_fails_the_job_in_korean_with_the_usage_kept(server, tmp_path, monkeypatch):
+    import motion_edit
+    real = motion_ai.generate
+
+    def paid(request, base, image, style="reuse", previous=None):
+        return {**real(request, base, image, style, previous),
+                "usage": {"inputTokens": 1, "outputTokens": 1, "costUsd": 0.1}}
+
+    def broken(*args):
+        raise RuntimeError("no motion")
+    monkeypatch.setattr(motion_ai, "generate", paid)
+    monkeypatch.setattr(motion_edit, "build", broken)
+    done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"}, expect=202)["id"])
+    assert done["state"] == "failed" and "받은 모션 데이터로 모션을 만들지 못했습니다" in done["message"], done
+    assert done["usage"]["costUsd"] == 0.1 and "Traceback" not in "".join(done["log"])  # (the page shows the cost)
+    assert not (tmp_path / "drafts").exists() or not list((tmp_path / "drafts").iterdir())
+
+
 def test_a_make_without_a_style_is_the_reuse_way_and_a_motion_without_graphics_has_none(server, monkeypatch):
     seen = {}
     monkeypatch.setattr(motion_ai, "generate", spy(seen))
