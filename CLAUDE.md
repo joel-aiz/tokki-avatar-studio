@@ -138,14 +138,24 @@
 
 ## 모션 만들기
 
-스튜디오 모션 탭의 '+' 카드로 디자이너가 말로 부탁해 모션을 만든다(`pipeline/motion_edit.py`, `motion_style.py`, `user_motions.py`,
-`motion_ai.py`, `local_settings.py`, `catalog/studio/create.js`·`settings.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
+스튜디오 모션 탭의 '+' 카드로 디자이너가 말로 부탁해 모션을 만든다(`pipeline/motion_edit.py`, `motion_graphics.py`, `motion_style.py`,
+`user_motions.py`, `motion_ai.py`, `local_settings.py`, `catalog/studio/create.js`·`settings.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
 자주 틀린 규칙:
 
 - 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`·엔진 묶음에는
   들어가지 않는다. `catalog_rig.all_motions()`만 스튜디오 모션 탭과 리깅 작업에 더해 준다. 시험이나 도구가 이 폴더를 보게 만들지 않는다
   (`AVATAR_USER_MOTIONS_DIR`을 빈 폴더로).
-- AI는 모션 데이터(편집 층)만 만든다. 코드를 실행하지 않고, 받은 것은 `clean_edit`을 거쳐야 `build`에 넣는다. 새 그래픽(그림 데이터)은 열려 있지 않다.
+- AI는 모션 데이터(편집 층)만 만든다. 코드를 실행하지 않고, 받은 것은 `clean_edit`을 거쳐야 `build`에 넣는다. 새 그림은 편집 층의 `graphics`(도형·키 숫자 데이터)로만
+  받고 `motion_graphics.clean_graphics`가 팔레트 색, 면 또는 선 하나, 상한, 캔버스 안, 양 끝에서 숨김으로 맞춘다.
+- AI가 쓴 글은 SVG·HTML에 그대로 들어가지 않는다. 도형을 숫자와 팔레트 색으로 읽고 `motion_graphics`가 SVG를 다시 쓴다(`piece_markup`은 팔레트 밖 색을 거절).
+  화면은 서버가 다시 쓴 SVG를 `<img>` 데이터 주소로만 보인다.
+- `motion_graphics.with_graphics`는 리그 사본에만 그림을 더한다(`live_compose`가 리그를 호출 사이에 들고 있다). 그림 없는 모션은 같은 리그를 받아
+  조각·`motion_hash`·JSON이 예전과 바이트까지 같아야 한다.
+- 그림의 움직임 거리는 대표 얼굴 r의 px로 정한다(트랙은 모든 아바타가 같이 쓴다). 모양과 쉬는 자리는 얼굴마다 그 얼굴의 r이다. 인상 4는 r이 커서(33.6 대 24.5)
+  그림이 1.37배 크고 덜 움직인다: 알려진 한계다.
+- 기호의 모양·색·자리나 리깅의 기준점(`geometry["marks"]`)을 바꾸면 `.venv/bin/python tools/motion_graphics_reference.py`로
+  `catalog/motion_graphics_reference.json`을 다시 쓴다(안 하면 `tests/test_motion_graphics.py`가 실패). AI의 팔레트는 `generated.py`의 색 상수에서 읽으므로 색을 바꾸면 팔레트도 바뀐다.
+- 「이어서 고치기」의 이전 시안은 서버에 저장된 시안의 정리된 편집 층뿐이다. 요청 본문이 준 편집 층은 읽지 않는다.
 - AI의 답은 이미 돈이 들었다. 맞출 수 있는 것(범위·길이·겹침·관절)은 자르거나 빼고 「고친 곳」에 적는다. 거절은 모르는 이름과 형식이 틀린 값에만.
   관절 범위는 `clean_edit`이 베이스·몸짓과 더한 값으로 맞춘다. `build`의 `conform`이 조용히 자르게 두지 않는다. 처음부터 만드는 길이는 120프레임까지.
 - 얼굴은 처음과 끝에 기존 모션의 가장 짧은 들어감·돌아옴(4·6프레임)만큼 쉬는 얼굴로 둔다(`motion_edit._rest_ends`). `face_span`이 0프레임이나
