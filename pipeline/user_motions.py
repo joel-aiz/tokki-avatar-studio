@@ -9,6 +9,9 @@ kind   "동작" or "감정": where the motion tab lists it
 motion the Motion as motion_data writes it: every frame is in the file, so the file alone plays
 edit, request, base   what made it (the edit layer, what the designer asked, the base motion's name or None)
 
+The graphics a motion draws for itself (motion_graphics) are in "motion" as the Motion keeps them. A file handed in
+(import_) must hold them as the maker leaves them, else it is refused: nothing in a file is fixed.
+
 catalog_rig.all_motions() and motion_labels() list these after the code's, which is all the studio's motion tab,
 the rigging jobs and the viewer's manifest read. Tests, the full check, run.sh and the engine bundle use
 motions.ALL (pipeline/motions.py) and never see them (tools/check_all.py and the tests point
@@ -24,6 +27,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import motion_graphics
 from motion_data import motion_from_data, motion_to_data
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -176,9 +180,28 @@ def _free_name(name):
     return candidate
 
 
+def _check_graphics(motion, graphics):
+    """ValueError (Korean) unless the file's graphics (`graphics`, as the file has them: None for none) are as the
+    maker leaves them, and every track of a graphic's piece in the motion belongs to a graphic it has. A file is not a
+    paid answer: nothing is fixed here."""
+    if graphics is not None:
+        try:
+            motion_graphics.check_defs(graphics)
+        except ValueError as e:
+            raise ValueError(f"모션의 그림이 맞지 않습니다: {e}") from e
+        except Exception as e:  # noqa: BLE001 - whatever is wrong with the data, it is one answer
+            raise ValueError(f"모션의 그림을 읽을 수 없습니다 ({type(e).__name__}: {e})") from e
+    played = (*motion.bones, *motion.morphs, *motion.opacity, *motion.tints)
+    stray = sorted(n for n in played if motion_graphics.GRAPHIC_PART.fullmatch(n)
+                   and motion_graphics.graphic_of(n, motion.graphics or []) is None)
+    if stray:
+        raise ValueError(f"모션의 그림에 없는 조각의 트랙이 있습니다: {', '.join(stray[:3])}")
+
+
 def import_(data):
     """Keep a record that export gave (on this Mac or another) as a motion of its own and give its name: the
-    record's name when no motion has it, else name_2, name_3, ... (an import never replaces a motion)."""
+    record's name when no motion has it, else name_2, name_3, ... (an import never replaces a motion). The graphics
+    of its motion must be clean (motion_graphics.check_defs) and the tracks of a graphic must belong to one it has."""
     if not isinstance(data, dict):
         raise ValueError("가져올 모션 파일이 아닙니다")
     _check_name(data.get("name"))
@@ -186,9 +209,10 @@ def import_(data):
     _check_fields(data.get("label"), data.get("kind"), edit, request, base)
     if not isinstance(data.get("motion"), dict):
         raise ValueError("모션 데이터가 없습니다")
+    motion = _motion_of(data)
+    _check_graphics(motion, data["motion"].get("graphics"))
     name = _free_name(data["name"])
-    motion = dataclasses.replace(_motion_of(data), name=name)
-    save(name, data["label"], data["kind"], motion, edit, request, base)
+    save(name, data["label"], data["kind"], dataclasses.replace(motion, name=name), edit, request, base)
     return name
 
 

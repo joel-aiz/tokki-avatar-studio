@@ -4,6 +4,8 @@ A made motion is warned when it moves a bone further, or faster in one frame, th
 than MOVE_FACTOR times), when a shape or a part changes in one frame by more than the motions do, or when the face
 comes in or goes back to rest quicker than the quickest of them. The ranges are read off motions.ALL, not set by
 hand: a new motion widens them. A warning only says so (in Korean, for the designer): nothing is fixed here.
+The graphics a made motion draws for itself are measured against the existing marks in motion_graphics
+(graphic_warnings), and their lines come last.
 
 The ranges (style_ranges), measured at every frame of every motion:
   move / turn            bone -> the most its translate (px) / rotate (degrees) is from rest in any motion
@@ -19,6 +21,7 @@ import numpy as np
 
 import expressions
 import face_channels as fc
+import motion_graphics
 import motions
 import rig_pose
 
@@ -160,4 +163,4 @@ def style_warnings(m, ranges=None):
             warnings.append(f"들어감이 {on}프레임: 기존 모션은 가장 빨라도 {ranges['in']}프레임")
         if off < ranges["out"]:
             warnings.append(f"돌아옴이 {off}프레임: 기존 모션은 가장 빨라도 {ranges['out']}프레임")
-    return warnings
+    return warnings + motion_graphics.graphic_warnings(m)

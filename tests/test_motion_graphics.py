@@ -457,3 +457,172 @@ def test_the_preview_is_the_graphic_alone_at_its_most_shown_frame():
     # the posed pieces lie within the view
     top = np.array(motion_graphics.reference()["anchors"]["top"])
     assert x < top[0] < x + w and y < top[1] - 1.0 * r < y + h
+
+
+# ---- warnings (shown, never fixed): motion_graphics.graphic_warnings, added by motion_style.style_warnings
+
+STILL = [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}, {"frame": 6, "show": 100}, {"frame": 40, "show": 100},
+         {"frame": 46, "show": 0}, {"frame": 60, "show": 0}]
+
+
+def a_graphic(anchor="top", pivot=(0.0, 0.0), shape=None, keys=None, name="blob"):
+    """A small red ball at `pivot` (r from the anchor), shown from frame 6 to 40 where it was put."""
+    shape = shape or {"type": "circle", "cx": pivot[0], "cy": pivot[1], "r": 0.5, "fill": "#F2463A"}
+    return {"name": name, "anchor": anchor, "pieces": [{"pivot": list(pivot), "shapes": [shape],
+                                                       "keys": copy.deepcopy(STILL if keys is None else keys)}]}
+
+
+def made_of(graphic, clean=True, frames=60, **edit):
+    """The motion the maker builds of an edit with the graphic (and any other part of the edit given)."""
+    import motion_edit
+    cleaned, fixes = motion_edit.clean_edit({**from_rest(frames), "graphics": [graphic], **edit}, None)
+    assert not clean or fixes == [], fixes  # (a sample that is clean is warned, not fixed)
+    return motion_edit.build(cleaned, None, "u_w")
+
+
+def made_at(anchor, pivot, **kw):
+    return made_of(a_graphic(anchor, pivot, **kw))
+
+
+def warned(m):
+    return motion_graphics.graphic_warnings(m)
+
+
+def test_a_graphic_over_the_eyes_is_warned_not_changed():
+    import motion_style
+    m = made_at("spot", pivot=[-3.0, 3.5])   # (from the marks' spot onto the right eye)
+    before = copy.deepcopy(m.graphics)
+    got = motion_style.style_warnings(m)
+    assert "새 그림 blob: 얼굴(눈)을 가립니다" in got and m.graphics == before
+    assert any("얼굴" in w for w in got)
+    assert warned(m) == ["새 그림 blob: 얼굴(눈)을 가립니다"]  # (this and nothing else)
+
+
+def test_a_graphic_over_the_mouth_is_warned():
+    assert warned(made_at("spot", pivot=[-3.27, 5.4])) == ["새 그림 blob: 얼굴(입)을 가립니다"]
+
+
+def test_the_existing_motions_get_no_graphic_warnings():
+    import motions
+    for make in motions.ALL:
+        assert not motion_graphics.graphic_warnings(make())
+
+
+def test_an_ordinary_graphic_gets_no_warning():  # the flame: normal size, up on the head, slow
+    import motion_style
+    m = made()
+    assert warned(m) == []
+    assert not [w for w in motion_style.style_warnings(m) if w.startswith("새 그림")]
+
+
+def test_a_motion_without_graphics_gets_no_graphic_warning():
+    import motion_edit
+    import motion_style
+    m = motion_edit.build(motion_edit.clean_edit(from_rest(60), None)[0], None, "u_p")
+    assert m.graphics is None and warned(m) == []
+    assert not [w for w in motion_style.style_warnings(m) if "새 그림" in w]
+
+
+def test_a_big_graphic_is_warned_with_its_size_and_the_marks_largest():
+    ref = motion_graphics.reference()
+    big = {"type": "circle", "cx": 0.0, "cy": 0.0, "r": 3.5, "fill": "#F2463A"}  # 7r across: 9.9r corner to corner
+    got = [w for w in warned(made_at("spot", [0.0, 0.0], shape=big)) if "큽니다" in w]
+    assert got == [f"새 그림 blob: 기존 기호보다 큽니다 (9.9r, 기호 최대 {ref['markMax']:.1f}r)"]
+    inside = {"type": "circle", "cx": 0.0, "cy": 0.0, "r": 2.3, "fill": "#F2463A"}  # 6.5r < 1.5 × 4.6r
+    assert not [w for w in warned(made_at("spot", [0.0, 0.0], shape=inside)) if "큽니다" in w]
+
+
+def test_the_size_is_what_is_seen_a_piece_sized_up_counts_and_one_hidden_does_not():
+    ball = {"type": "circle", "cx": 0.0, "cy": 0.0, "r": 1.0, "fill": "#F2463A"}  # 2r across
+    grown = copy.deepcopy(STILL)
+    grown[2]["scale"] = grown[3]["scale"] = 300  # shown at 3 ×: 6r across, 8.5r corner to corner
+    assert any("큽니다" in w for w in warned(made_at("spot", [0.0, 0.0], shape=ball, keys=grown)))
+    hidden = copy.deepcopy(STILL)
+    for k in hidden:
+        k["show"], k["scale"] = 0, 300
+    assert not any("큽니다" in w for w in warned(made_at("spot", [0.0, 0.0], shape=ball, keys=hidden)))
+
+
+def test_a_fast_graphic_is_warned_and_a_slow_one_is_not():
+    ref = motion_graphics.reference()
+    fast = copy.deepcopy(STILL)
+    fast[3].update(frame=9, x=5.0)   # 5r in 3 frames after it stands from frame 6
+    fast[4].update(x=5.0)
+    got = [w for w in warned(made_at("spot", [0.0, 0.0], keys=fast)) if "빠르게" in w]
+    assert len(got) == 1 and got[0].startswith("새 그림 blob: 기존 기호보다 훨씬 빠르게") and \
+        f"기호 최대 {ref['speed']:.2f}r" in got[0]
+    slow = copy.deepcopy(STILL)
+    slow[3].update(x=5.0)            # the same 5r over 34 frames, and it stays there
+    slow[4].update(x=5.0)
+    assert not any("빠르게" in w for w in warned(made_at("spot", [0.0, 0.0], keys=slow)))
+
+
+def test_a_move_while_hidden_is_not_a_fast_one():
+    jump = [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}, {"frame": 10, "show": 0},
+            {"frame": 12, "show": 0, "x": 5.0},      # 2.5r a frame, hidden: nobody sees it
+            {"frame": 16, "show": 100, "x": 5.0}, {"frame": 40, "show": 100, "x": 5.0},
+            {"frame": 46, "show": 0, "x": 5.0}, {"frame": 60, "show": 0}]
+    assert not any("빠르게" in w for w in warned(made_at("spot", [0.0, 0.0], keys=jump)))
+
+
+@pytest.mark.parametrize("width,warns", [(0.1, True), (0.16, False), (0.3, False), (0.5, False), (0.8, True)])
+def test_a_line_outside_the_marks_widths_is_warned(width, warns):
+    lo, hi = motion_graphics.reference()["strokes"]
+    line = {"type": "path", "d": "M0.00 0.00L1.00 0.00", "stroke": "#F2463A", "width": width}
+    got = [w for w in warned(made_at("spot", [0.0, 0.0], shape=line)) if "굵기" in w]
+    assert got == ([f"새 그림 blob: 선 굵기가 기존 기호 범위를 벗어납니다 ({width:.2f}r, 기호 {lo:g}~{hi:g}r)"]
+                   if warns else [])
+
+
+def test_a_graphic_shown_with_a_mark_at_the_same_anchor_is_warned_once():
+    anger = [{"name": "anger", "frame": 4}]   # the vein shows from frame 5 to 50, drawn from the marks' spot
+    assert warned(made_of(a_graphic("spot"), marks=anger)) == \
+        ["새 그림 blob: 기존 기호(빠직)와 같은 기준점(spot)에서 같은 때에 보입니다"]
+    assert warned(made_of(a_graphic("top"), marks=anger)) == []   # the head top is not the marks' spot
+    late = [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}, {"frame": 50, "show": 0}, {"frame": 53, "show": 100},
+            {"frame": 55, "show": 100}, {"frame": 58, "show": 0}, {"frame": 60, "show": 0}]
+    assert warned(made_of(a_graphic("spot", keys=late), marks=anger)) == []   # it comes when the mark has gone
+
+
+def test_a_mark_drawn_from_the_head_top_overlaps_a_graphic_there():
+    stars = [{"name": "stars", "frame": 4}]   # the dizzy stars orbit the head top (the reference's star_a)
+    assert motion_graphics.reference()["marks"]["star_a"]["anchor"] == "top"
+    long = STILL[:-1] + [{"frame": 100, "show": 0}]
+    assert warned(made_of(a_graphic("top", keys=long), frames=100, marks=stars)) == \
+        ["새 그림 blob: 기존 기호(도는 별)와 같은 기준점(top)에서 같은 때에 보입니다"]
+    assert warned(made_of(a_graphic("spot", keys=long), frames=100, marks=stars)) == []
+
+
+def test_each_kind_is_said_once_for_a_graphic():
+    two = a_graphic("spot", [-3.0, 3.5])   # two pieces over the eye: one line
+    two["pieces"].append(copy.deepcopy(two["pieces"][0]))
+    assert warned(made_of(two)) == ["새 그림 blob: 얼굴(눈)을 가립니다"]
+
+
+def test_a_graphic_that_blinks_is_warned_and_one_that_comes_three_times_is_not():
+    def blinking(times, every):
+        keys = [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}]
+        for i in range(times):
+            f = 4 + every * i
+            keys += [{"frame": f, "show": 100}, {"frame": f + every // 2, "show": 0}]
+        return keys + [{"frame": 60, "show": 0}]
+    four = made_of(a_graphic("top", keys=blinking(4, 6)))   # up at 4, 10, 16, 22: four in 18 frames
+    assert warned(four) == ["새 그림 blob: 30프레임 안에 4번 나타났다 사라져 깜빡입니다"]
+    assert warned(made_of(a_graphic("top", keys=blinking(3, 6)))) == []
+    assert warned(made_of(a_graphic("top", keys=blinking(4, 12)))) == []  # up at 4, 16, 28, 40: 36 frames apart
+
+
+def test_a_cleaned_dense_alternation_still_blinks_and_is_warned():
+    """clean_graphics softens a show that changes by 0↔100 every frame to 0↔49 (it cannot be spread): it blinks on
+    the screen all the same."""
+    keys = [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}]
+    keys += [{"frame": f, "show": 100 * (f % 2)} for f in range(4, 20)]
+    keys += [{"frame": 60, "show": 0}]
+    m = made_of(a_graphic("top", keys=keys), clean=False)
+    shows = [round(float(m.opacity["g_blob_0"].value(f))) for f in range(3, 15)]
+    assert shows == [0, 49, 0, 49, 0, 49, 0, 49, 0, 49, 0, 49]  # (softened: never as much as 50)
+    assert any("깜빡입니다" in w for w in warned(m))
+
+
+def test_a_graphic_that_fades_in_and_out_once_does_not_blink():
+    assert not any("깜빡" in w for w in warned(made()))

@@ -181,16 +181,20 @@ def _shape_box(shape):
     return x0 - pad, y0 - pad, x1 + pad, y1 + pad
 
 
+def _piece_corners(piece):
+    """The corners, in r as drawn, of the box around a cleaned piece's shapes."""
+    boxes = np.array([_shape_box(s) for s in piece["shapes"]])
+    (x0, y0), (x1, y1) = boxes[:, :2].min(axis=0), boxes[:, 2:].max(axis=0)
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
 def _placed_corners(graphic, frames):
     """The px corners of each piece's box at every frame 0..frames it shows at (show > 0: a hidden piece is not seen
     wherever it is), on the reference face."""
     ref = reference()
     anchor, r = ref["anchors"][graphic["anchor"]], ref["r"]
     for piece in graphic["pieces"]:
-        boxes = np.array([_shape_box(s) for s in piece["shapes"]])
-        x0, y0 = boxes[:, :2].min(axis=0)
-        x1, y1 = boxes[:, 2:].max(axis=0)
-        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        corners = _piece_corners(piece)
         for f in range(frames + 1):
             pose = values_at(piece["keys"], f)
             if pose["show"] > 0:
@@ -654,6 +658,9 @@ def defs(graphics):
             for g in graphics]
 
 
+GRAPHIC_PART = re.compile(r"g_(.+)_(\d+)")  # what part_name writes
+
+
 def part_name(graphic, i):
     """The part and the bone a graphic's piece i plays as (its tracks', its layer's)."""
     return f"g_{graphic}_{i}"
@@ -661,7 +668,7 @@ def part_name(graphic, i):
 
 def graphic_of(name, graphics):
     """The name of the graphic of `graphics` a part name (part_name) is a piece of, or None."""
-    m = re.fullmatch(r"g_(.+)_(\d+)", name)
+    m = GRAPHIC_PART.fullmatch(name)
     if m is None:
         return None
     return next((g["name"] for g in graphics if g["name"] == m.group(1) and int(m.group(2)) < len(g["pieces"])),
@@ -789,9 +796,7 @@ def preview_svg(graphic, motion):
         turn = float(bm.rotate.value(f)) if bm.rotate else 0.0
         size = float(bm.scale.value(f)[0]) if bm.scale else 100.0
         pose = {"x": dx / r, "y": dy / r, "rotate": turn, "scale": size}
-        boxes = np.array([_shape_box(s) for s in piece["shapes"]])
-        (x0, y0), (x1, y1) = boxes[:, :2].min(axis=0), boxes[:, 2:].max(axis=0)
-        corners.append(place([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], piece["pivot"], pose, r, anchor))
+        corners.append(place(_piece_corners(piece), piece["pivot"], pose, r, anchor))
         px, py = anchor + r * np.asarray(piece["pivot"], float)
         transform = (f"translate({_px(px + dx)} {_px(py + dy)}) rotate({_px(turn)}) scale({size / 100:.4f}) "
                      f"translate({_px(-px)} {_px(-py)})")
@@ -815,3 +820,139 @@ def check_defs(graphics):
     if out != graphics:
         raise ValueError("그림이 정리한 형식과 다릅니다 (숫자의 자릿수, 색의 대문자, 빠진 항목)")
     return out
+
+
+# ---- warnings: what a drawn graphic does past the existing marks (shown to the designer, never fixed)
+
+BIG = 1.5            # corner to corner of what is seen at once, times the marks' largest
+FAST = 1.5           # a piece's move in one frame, times the marks' fastest
+SEEN = POP           # a piece shown this much (of 100) counts as seen, for its size and for meeting a mark
+# a piece comes (again) when its show rises past this. Not POP: an alternation of 0 and 100 every frame that cleaning
+# cannot spread is softened to 0 and POP - 1, which blinks on the screen all the same
+BLINK_FROM = POP // 2
+BLINK_TIMES = 3      # more comings than this ...
+BLINK_SPAN = 30      # ... within this many frames is a blink
+
+
+def _poses(m, graphic):
+    """[[{x, y (r), rotate, scale (%), show} for each frame 0..frames] for each piece]: where the motion's tracks put
+    the pieces, on the reference face's r (the tracks are in its px). A piece with no track of show is not drawn: 0."""
+    r = reference()["r"]
+    out = []
+    for i in range(len(graphic["pieces"])):
+        name = part_name(graphic["name"], i)
+        bm, show = m.bones.get(name, BoneMotion()), m.opacity.get(name)
+        poses = []
+        for f in range(m.frames + 1):
+            dx, dy = (float(v) for v in bm.translate.value(f)) if bm.translate else (0.0, 0.0)
+            poses.append({"x": dx / r, "y": dy / r, "rotate": float(bm.rotate.value(f)) if bm.rotate else 0.0,
+                          "scale": float(bm.scale.value(f)[0]) if bm.scale else 100.0,
+                          "show": float(show.value(f)) if show else 0.0})
+        out.append(poses)
+    return out
+
+
+def _meets_circle(box, circle):
+    """Whether a px box (x0, y0, x1, y1) overlaps a circle (cx, cy, radius): the box's nearest point is inside it."""
+    (x0, y0, x1, y1), (cx, cy, rad) = box, circle
+    return math.hypot(min(max(cx, x0), x1) - cx, min(max(cy, y0), y1) - cy) < rad
+
+
+def _meets_box(box, other):
+    return box[0] < other[2] and box[2] > other[0] and box[1] < other[3] and box[3] > other[1]
+
+
+def mark_anchor(name, parts, ref):
+    """The anchor an existing mark clip is drawn from: its record in the reference (by the clip's name, else by a part
+    of it: the dizzy stars' star_a), else the marks' spot."""
+    for key in (name, *parts):
+        if key in ref["marks"]:
+            return ref["marks"][key]["anchor"]
+    return "spot"
+
+
+def _marks_shown(m, ref):
+    """[(anchor, label, frames)] of the existing marks (rig_pose.MARK_CLIPS) the motion shows, and the frames it does."""
+    out = []
+    for name, (_, parts) in rig_pose.MARK_CLIPS.items():
+        tracks = [m.opacity[p] for p in parts if p in m.opacity]
+        frames = {f for f in range(m.frames + 1) if any(float(t.value(f)) >= SEEN for t in tracks)}
+        if frames:
+            out.append((mark_anchor(name, parts, ref), rig_pose.MARK_LABELS.get(name, name), frames))
+    return out
+
+
+def _comings(poses):
+    """The most times a piece comes (its show rising past BLINK_FROM) within BLINK_SPAN frames."""
+    up = [p["show"] >= BLINK_FROM for p in poses]
+    came = [f for f, on in enumerate(up) if on and (f == 0 or not up[f - 1])]
+    return max((sum(1 for later in came[i:] if later < first + BLINK_SPAN) for i, first in enumerate(came)),
+               default=0)
+
+
+def _warn_graphic(m, g, ref, marks):
+    """One graphic's warnings, a kind once (graphic_warnings)."""
+    said, r = f"새 그림 {g['name']}", ref["r"]
+    anchor, poses = np.asarray(ref["anchors"][g["anchor"]], float), _poses(m, g)
+    corners = [_piece_corners(p) for p in g["pieces"]]
+
+    def placed(i, f):  # a piece's box corners in px, posed as at a frame
+        return place(corners[i], g["pieces"][i]["pivot"], poses[i][f], r, anchor)
+    out = []
+    # the biggest it is at one time (the pieces seen then), corner to corner
+    size = 0.0
+    for f in range(m.frames + 1):
+        seen = [placed(i, f) for i, ps in enumerate(poses) if ps[f]["show"] >= SEEN]
+        if seen:
+            pts = np.concatenate(seen)
+            size = max(size, float(np.hypot(*(pts.max(axis=0) - pts.min(axis=0)))) / r)
+    if size > BIG * ref["markMax"]:
+        out.append(f"{said}: 기존 기호보다 큽니다 ({size:.1f}r, 기호 최대 {ref['markMax']:.1f}r)")
+    # over the eyes or the mouth: a piece's box at the (first) frame it is most shown
+    over = set()
+    for i, ps in enumerate(poses):
+        shows = [p["show"] for p in ps]
+        if max(shows) <= 0:
+            continue
+        pts = placed(i, shows.index(max(shows)))
+        box = (*pts.min(axis=0), *pts.max(axis=0))
+        if any(_meets_circle(box, eye) for eye in ref["eyes"]):
+            over.add("눈")
+        if _meets_box(box, ref["mouth"]):
+            over.add("입")
+    if over:
+        out.append(f"{said}: 얼굴({'·'.join(k for k in ('눈', '입') if k in over)})을 가립니다")
+    # the fastest a piece moves in one frame, in the frames it is shown in
+    speed = max((math.hypot(b["x"] - a["x"], b["y"] - a["y"]) for ps in poses for a, b in zip(ps, ps[1:])
+                 if max(a["show"], b["show"]) > 0), default=0.0)
+    if speed > FAST * ref["speed"]:
+        out.append(f"{said}: 기존 기호보다 훨씬 빠르게 움직입니다 ({speed:.2f}r/프레임, 기호 최대 {ref['speed']:.2f}r)")
+    # a line thicker or thinner than the marks'
+    lo, hi = ref["strokes"]
+    off = next((s["width"] for p in g["pieces"] for s in p["shapes"]
+                if "stroke" in s and not lo - 1e-9 <= s["width"] <= hi + 1e-9), None)
+    if off is not None:
+        out.append(f"{said}: 선 굵기가 기존 기호 범위를 벗어납니다 ({off:.2f}r, 기호 {lo:g}~{hi:g}r)")
+    # shown at the same time as an existing mark drawn from the same anchor
+    shown = {f for f in range(m.frames + 1) if any(ps[f]["show"] >= SEEN for ps in poses)}
+    meets = [label for a, label, frames in marks if a == g["anchor"] and frames & shown]
+    if meets:
+        out.append(f"{said}: 기존 기호({', '.join(meets)})와 같은 기준점({g['anchor']})에서 같은 때에 보입니다")
+    times = max((_comings(ps) for ps in poses), default=0)
+    if times > BLINK_TIMES:
+        out.append(f"{said}: {BLINK_SPAN}프레임 안에 {times}번 나타났다 사라져 깜빡입니다")
+    return out
+
+
+def graphic_warnings(m):
+    """What the motion's drawn graphics do past the existing marks, in Korean, a kind once for a graphic; [] for a
+    motion with none. Measured on the reference face (reference()), from the motion's tracks: bigger than BIG × the
+    marks' largest (what is seen at one time, corner to corner), over the eyes or the mouth, faster in one frame
+    than FAST × the marks' fastest, a line outside the marks' widths, shown while an existing mark of the same
+    anchor is, and coming more than BLINK_TIMES times within BLINK_SPAN frames. Only said: nothing is fixed (the
+    designer may have asked for it)."""
+    if not m.graphics:
+        return []
+    ref = reference()
+    marks = _marks_shown(m, ref)
+    return [line for g in m.graphics for line in _warn_graphic(m, g, ref, marks)]

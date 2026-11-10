@@ -13,6 +13,7 @@ import motion_data
 import motion_edit
 import motions
 import user_motions
+from motion_graphics_samples import flame, from_rest
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "catalog" / "motion_create_examples.json"
@@ -199,3 +200,87 @@ def test_store_info_lists_a_made_motion_but_keeps_the_accessory_hashes(tmp_path,
     assert (after["accessoryHash"], after["tailSwayHash"]) == (before["accessoryHash"], before["tailSwayHash"])
     # the accessories' stored tracks are made over the code's motions too
     assert catalog_rig.accessory_motion(catalog_rig.all_motions()).frames == longest
+
+
+# ---- graphics (모션 만들기 2단계): an import is as clean as the maker's own graphics, or it is refused
+
+@pytest.fixture
+def tmp_user_motions(tmp_path, monkeypatch):
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path)
+    return tmp_path
+
+
+def exported_with_graphic(name="u_flame"):
+    """The record of a saved motion with the flame drawn into it, as a file from another Mac would hold it."""
+    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    user_motions.save(name, "불꽃", "동작", motion_edit.build(edit, None, name), edit, "불꽃을 그려 줘", None)
+    return json.loads(json.dumps(user_motions.export(name)))
+
+
+def test_an_imported_motion_with_a_clean_graphic_keeps_it(tmp_user_motions):
+    data = exported_with_graphic()
+    name = user_motions.import_(data)
+    assert name == "u_flame_2"
+    got = user_motions.load_all()[name]
+    assert got.graphics == data["motion"]["graphics"] and {"g_flame_0", "g_flame_1"} <= set(got.opacity)
+
+
+def test_an_imported_motion_with_a_bad_graphic_is_refused(tmp_user_motions):
+    data = exported_with_graphic()
+    data["motion"]["graphics"][0]["pieces"][0]["shapes"][0]["fill"] = "#123456"   # (not a color of the palette)
+    with pytest.raises(ValueError, match="그림"):
+        user_motions.import_(data)
+    assert [p.name for p in tmp_user_motions.iterdir()] == ["u_flame.json"]
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda g: g[0]["pieces"][0]["shapes"][0].update(type="polygon"),             # a shape there is none of
+    lambda g: g[0]["pieces"][0]["shapes"][0].update(r=0.123),                   # past two decimals: cleaning rounds it
+    lambda g: g[0]["pieces"][1]["shapes"][0].update(d="M0 0A1 1 0 0 1 2 2"),    # an arc
+    lambda g: g[0]["pieces"][0]["shapes"][0].update(cx=99.0),                   # past the coordinates' range
+    lambda g: g[0]["pieces"][0]["shapes"][0].update(opacity=0.1),               # past the opacity's range
+    lambda g: g[0]["pieces"][0]["shapes"][0].update(stroke="#F2463A"),          # a fill and a stroke
+    lambda g: g[0].update(name="Flame"),                                         # not a name
+    lambda g: g[0].update(anchor="nose"),                                        # an anchor there is none of
+    lambda g: g[0].update(extra=1),                                              # an item it does not know
+    lambda g: g.append(dict(g[0])),                                              # two of one name
+    lambda g: g[0]["pieces"].extend([g[0]["pieces"][0]] * 8),                   # past the cap of pieces
+    lambda g: g[0]["pieces"][0].update(keys=[]),                                 # keys there are none of (in the defs)
+])
+def test_each_way_a_graphic_is_not_clean_is_refused(tmp_user_motions, spoil):
+    data = exported_with_graphic()
+    spoil(data["motion"]["graphics"])
+    with pytest.raises(ValueError):
+        user_motions.import_(data)
+    assert [p.name for p in tmp_user_motions.iterdir()] == ["u_flame.json"]
+
+
+@pytest.mark.parametrize("graphics", ["flame", {"name": "flame"}, 7, [1], [[]], [{"name": "flame"}]])
+def test_graphics_of_another_form_are_refused_not_crashed(tmp_user_motions, graphics):
+    data = exported_with_graphic()
+    data["motion"]["graphics"] = graphics
+    with pytest.raises(ValueError):
+        user_motions.import_(data)
+
+
+def test_tracks_of_a_graphic_the_motion_does_not_have_are_refused(tmp_user_motions):
+    base = exported_with_graphic()
+    named_otherwise = json.loads(json.dumps(base))
+    named_otherwise["motion"]["graphics"][0]["name"] = "ember"        # g_flame_* play a graphic named flame
+    gone = json.loads(json.dumps(base))
+    del gone["motion"]["graphics"]                                     # none at all
+    fewer = json.loads(json.dumps(base))
+    del fewer["motion"]["graphics"][0]["pieces"][1]                    # g_flame_1 has no piece
+    for data in (named_otherwise, gone, fewer):
+        with pytest.raises(ValueError, match="g_flame"):
+            user_motions.import_(data)
+    assert [p.name for p in tmp_user_motions.iterdir()] == ["u_flame.json"]
+
+
+def test_a_motion_with_no_graphics_imports_as_before(tmp_user_motions):
+    user_motions.save("u_hungry", "배고픔", "감정", hungry(), {}, "", None)
+    good = user_motions.export("u_hungry")
+    assert "graphics" not in good["motion"]
+    assert user_motions.import_(good) == "u_hungry_2"
+    assert user_motions.import_({**good, "motion": {**good["motion"], "graphics": None}}) == "u_hungry_3"
+    assert user_motions.import_({**good, "motion": {**good["motion"], "graphics": []}}) == "u_hungry_4"
