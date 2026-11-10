@@ -151,8 +151,8 @@
   화면은 서버가 다시 쓴 SVG를 `<img>` 데이터 주소로만 보인다.
 - `motion_graphics.with_graphics`는 리그 사본에만 그림을 더한다(`live_compose`가 리그를 호출 사이에 들고 있다). 그림 없는 모션은 같은 리그를 받아
   조각·`motion_hash`·JSON이 예전과 바이트까지 같아야 한다.
-- 그림의 움직임 거리는 대표 얼굴 r의 px로 정한다(트랙은 모든 아바타가 같이 쓴다). 모양과 쉬는 자리는 얼굴마다 그 얼굴의 r이다. 인상 4는 r이 커서(33.6 대 24.5)
-  그림이 1.37배 크고 덜 움직인다: 알려진 한계다.
+- 그림의 움직임 거리는 대표 얼굴 r의 px로 정한다(트랙은 모든 아바타가 같이 쓴다). 모양과 쉬는 자리는 얼굴마다 그 얼굴의 r이다. 그래서 r이 큰 인상 4는
+  그림이 더 크고 덜 움직인다: 알려진 한계다.
 - 기호의 모양·색·자리나 리깅의 기준점(`geometry["marks"]`)을 바꾸면 `.venv/bin/python tools/motion_graphics_reference.py`로
   `catalog/motion_graphics_reference.json`을 다시 쓴다(안 하면 `tests/test_motion_graphics.py`가 실패). AI의 팔레트는 `generated.py`의 색 상수에서 읽으므로 색을 바꾸면 팔레트도 바뀐다.
 - 「이어서 고치기」의 이전 시안은 서버에 저장된 시안의 정리된 편집 층뿐이다. 요청 본문이 준 편집 층은 읽지 않는다.
