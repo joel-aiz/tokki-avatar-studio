@@ -2,8 +2,10 @@
 
 The studio sends the designer's request (with a reference image if any, and the base motion if one is picked) and
 gets back an edit layer (motion_edit.EDIT_SCHEMA) as JSON: no code, nothing run. One system text tells the model the
-style it keeps, the motion rules, what it may use (motion_edit.vocabulary), the motions there are and the examples
-(catalog/motion_create_examples.json). The caller checks the answer (motion_edit.clean_edit) before using it.
+style it keeps, the motion rules, how to draw new graphics in the marks' style (what cleaning holds them to, the
+marks as examples), what it may use (motion_edit.vocabulary), the motions there are and the examples
+(catalog/motion_create_examples.json). The request says the designer's way with new graphics (STYLES) and, to go on
+from a draft, that draft. The caller checks the answer (motion_edit.clean_edit) before using it.
 
 Three ways to ask, set by MOTION_AI (local_settings): the Claude API with the team's key (api), `claude -p` on this
 Mac with the user's own Claude Code login (claude-code: no tools, the answer's shape forced by --json-schema), or the
@@ -46,6 +48,13 @@ IMAGE_MAX = 5 * 1024 * 1024  # a reference image's bytes
 REQUEST_MAX = 4000           # a request's characters
 BASE_LIMIT = 20_000          # the base motion's description, bytes
 CLAUDE_TIMEOUT = 900         # seconds claude -p may take
+
+# the designer's way with new graphics (the maker's menu: its labels) and what the model is told of each
+STYLES = {"reuse": "기존 스타일 활용 우선", "new": "스타일을 따른 채 새로 추가"}
+STYLE_TEXT = {"reuse": "use the marks, effects and gestures there are wherever they do what is asked; draw a new "
+                       "graphic only for what none of them is",
+              "new": "draw new graphics made for the request, in the marks' style, even where a mark there is "
+                     "could stand in"}
 
 
 class MotionAIError(Exception):
@@ -149,16 +158,18 @@ def _clips():
 SYSTEM_TEMPLATE = """\
 You make one motion for the avatars of a 2D avatar studio, from a designer's request (in Korean). You answer only \
 with an edit layer in JSON, of the schema you are given; the studio checks it and lays it out as the motion. You \
-write no code and no drawings.
+write no code; a new drawing is only shapes as data ("graphics", below), which the studio draws itself.
 
 # Keep the style (the most important rule)
 The motion must look like one set with the motions there are: the same avatars, the same controls, the same sizes \
-and the same rhythm. Make it only of what the vocabulary below offers (face channels, feelings, gaze and head, comic \
-marks, eye effects, arm poses, body gestures, within the joints' ranges). When the request asks for something the \
-style does not have, do not bring in a new style: build it as a new combination and a new timing of what is there \
-(e.g. hunger = heavy lids + a lowered head + a slow sigh), with sizes and speeds within those the motions use, and \
-say in "note" what you did instead. A reference image, if attached, is a reference for the mood, the pose and the \
-timing only: re-make it with the vocabulary, never copy it.
+and the same rhythm. Make it of what the vocabulary below offers (face channels, feelings, gaze and head, comic \
+marks, eye effects, arm poses, body gestures, within the joints' ranges) and, for a thing to show that none of the \
+marks or effects is, of new graphics drawn in the marks' style (# New graphics). When the request asks for \
+something else the style does not have (a feeling, a pose), do not bring in a new style: build it as a new \
+combination and a new timing of what is there (e.g. hunger = heavy lids + a lowered head + a slow sigh), with sizes \
+and speeds within those the motions use, and say in "note" what you did instead. A reference image, if attached, is \
+a reference for the mood, the pose, the timing and the look of new graphics: never copy it or trace it, re-make it \
+with the vocabulary and redraw what it shows in this style (flat, the palette's colors).
 
 # The motion rules
 - 30 frames a second. From rest: {frames_min}..{frames_max} frames (most motions are 60, 90 or 120).
@@ -177,7 +188,8 @@ and comes back. A feeling ("expr:<feeling>") of 0.5..0.8 is usual; the channels 
 - The arms: the shoulders stay (upper_L / upper_R sway at most {shoulder} degrees, as breathing). A pose is made at \
 the elbows (fore_L, fore_R), within their ranges, raised outward or folded in front of the body. Arms are optional: \
 most feelings need none.
-- Graphics: only the comic marks and the eye effects there are (no new drawings, no outlines or highlights).
+- Graphics: the comic marks and the eye effects there are, and new graphics only as # New graphics says (flat: no \
+outlines, highlights or gradients).
 - The mouth keeps the avatar's own drawn mouth: no teeth that are not drawn, nothing that fits one avatar only. The \
 motion must suit any avatar and any outfit.
 
@@ -189,11 +201,52 @@ key leaves out is at rest (0) there.
 - "marks": a comic mark played once from its frame (each plays its length, below). "gestures": a body gesture played \
 from its frame (the face stays with the keys). "effects": an eye effect shown from "from" to "to" (it fades in and \
 out over {effect_fade} frames).
+- "graphics": new drawings of the motion (# New graphics); empty when the marks and effects do.
 - With a base motion (its tracks are listed in the request): its length and its tracks all stay, and the layer is \
 added on top (bones move and turn by both, shape weights add, a part shows as much as the more shown of the two). \
 Keep everything of the base by default; list in "drop" only the base's parts or bones whose tracks the request asks \
-to remove or replace (e.g. the base's mouth when the request wants another mouth). Without a base, "drop" is empty.
+to remove or replace (e.g. the base's mouth when the request wants another mouth), or a graphic of the base by its \
+name. Without a base, "drop" is empty.
+- With a draft to change (in the request): answer the whole edit layer again, the draft changed only where the \
+request asks; keep the rest as it is, the graphics' names and shapes too (e.g. "slower" changes the keys only). \
+Write its graphics in the answer's form (# New graphics), not as the draft lists them.
 - "note": one short line in Korean for the designer: what the motion does.
+
+# New graphics
+Whether to draw: the request's "Style:" line says the designer's choice. reuse: what a mark, an effect or a gesture \
+there is does, do with it; draw only what none of them is, or cannot show as asked. new: think first of a new graphic \
+made for the request, in the marks' style, even where a mark could stand in. Either way the face, the head and the \
+arms act as in any motion, and the graphic is one action with them (it comes when the feeling peaks).
+- A graphic: {{"name", "anchor", "pieces"}}; name: a-z then a-z0-9, at most 16, not a graphic of the base's. A \
+piece: {{"pivot": [x, y], "shapes", "keys"}}; it moves as one, about its pivot. Pieces later in the list are drawn \
+in front; graphics are drawn in front of the avatar, its hats and glasses.
+- Units: eye radii (r) of the face, from the graphic's anchor, x right, y down. Every avatar draws it at its own \
+anchor and eye size, so it fits any face.
+- The anchors (the room is on the canvas around each, on a typical face; the eyes are 1 r in radius):
+{anchors}
+- A shape, every field written (one it does not use "" or 0): {{"type": "path"|"circle"|"ellipse", "d", "cx", "cy", \
+"rx", "ry", "paint": "fill"|"stroke", "color", "width", "opacity"}}. A path's "d": the commands M L H V C Q Z only, \
+absolute, numbers to 2 decimals; a circle: cx, cy and rx == ry its radius; an ellipse: cx, cy, rx, ry.
+- Flat, as the marks: a shape is one fill or one stroke of one color, never both: no outlines, no highlights, no \
+gradients or shading; a shape on another of another color is a flat second shape. A stroke's "width" is in r, \
+{stroke_lo}..{stroke_hi} as the marks' lines (a fill: 0). "opacity" {opacity_lo}..1, mostly 1.
+- Colors: the palette's only (name hex): {palette}. White only as a fill.
+- Size: about a mark's: all a graphic shows at one time within about {mark_max} r across (the largest mark; past \
+{big} r is warned), and within the canvas at every frame it shows (past it, it is shrunk toward its anchor). Keep \
+it off the eyes and the mouth unless asked (covering is warned). A piece moves at most about {speed} r a frame (the \
+marks' fastest; past {fast} r is warned).
+- At most {max_graphics} graphics, {max_pieces} pieces in a graphic, {max_shapes} shapes in a piece, \
+{max_commands} commands in a path, {max_keys} keys in a piece. Coordinates and pivots within ±{coord} r; a move \
+within ±{move} r; scale {scale_lo}..{scale_hi}%; rotate within ±{rotate}°.
+- Keys: {{"frame", "x", "y", "rotate", "scale", "show", "ease"}}. A point p of a piece is drawn at anchor + pivot + \
+R(rotate)·(scale/100)·(p − pivot) + (x, y): turned clockwise and sized about the pivot, then moved by x, y (r). \
+"show" 0 hidden .. 100 shown; "ease" how the key's values come in. Key frame 0 and the last frame, both hidden; a \
+piece is hidden on the first two and the last two frames. As the marks do: it pops in from small (scale 20..40 up \
+to about 100, "out") as its show goes from 0 to 100 over {show_frames} frames at least (3..4 is usual), settles, \
+and shrinks out as it hides; never shown in one frame, nor coming and going more than {blink} times in {blink_span} \
+frames.
+- The marks there are, as shapes in this form (from their anchor), to draw alike:
+{marks}
 
 # The vocabulary (names and ranges)
 {vocabulary}
@@ -208,10 +261,68 @@ Each mark's and gesture's length in frames: {clips}
 """
 
 
+# the existing marks shown to the model as drawn examples (motion_graphics.reference()["marks"]): the most varied for
+# their length (lines, a line and a dot, a drop, a sparkle, a zigzag, the head top's star). Left out, for the system
+# text's length (all ten would add some 5,600 characters to its 27,000): thought and swirl (the longest by far,
+# circles written as curves), bulb (three shapes) and question (as exclaim)
+PROMPT_MARKS = ("anger", "exclaim", "sorry_drop", "twinkle_a", "zzz", "star_a")
+ANCHOR_ABOUT = {"spot": "where the comic marks show, up and out from the eye on the screen's right; moves with "
+                        "the head",
+                "forehead": "the middle of the forehead, up from between the eyes; moves with the head",
+                "top": "the top of the head, where dizzy stars circle; moves with the head",
+                "cheek_L": "the cheek on the screen's left, where a blush goes; moves with the face's features",
+                "cheek_R": "the cheek on the screen's right; moves with the face's features"}
+
+
+def _wire_shape(s):
+    """A cleaned shape (motion_graphics: "fill" or "stroke", a circle's "r") in the answer's form (GRAPHICS_SCHEMA:
+    every field, "paint" + "color", a circle's radius as rx == ry)."""
+    paint = "fill" if "fill" in s else "stroke"
+    r = s.get("r", 0.0)
+    return {"type": s["type"], "d": s.get("d", ""), "cx": s.get("cx", 0.0), "cy": s.get("cy", 0.0),
+            "rx": s.get("rx", r), "ry": s.get("ry", r), "paint": paint, "color": s[paint],
+            "width": s.get("width", 0.0), "opacity": s.get("opacity", 1.0)}
+
+
+def _anchor_lines(ref):
+    """A line for each anchor: what it is, the room on the canvas around it and where the eyes and the mouth are
+    from it, in r of the reference face."""
+    (w, h), r = ref["canvas"], ref["r"]
+    lines = []
+    for name, about in ANCHOR_ABOUT.items():
+        ax, ay = ref["anchors"][name]
+        eyes = " and ".join(f"({(ex - ax) / r:.1f}, {(ey - ay) / r:.1f})" for ex, ey, _ in ref["eyes"])
+        x0, y0, x1, y1 = ref["mouth"]
+        lines.append(f"  - {name}: {about}. Room: left {ax / r:.1f}, right {(w - ax) / r:.1f}, up {ay / r:.1f}, "
+                     f"down {(h - ay) / r:.1f}. The eyes' centres at {eyes}, the mouth x {(x0 - ax) / r:.1f}.."
+                     f"{(x1 - ax) / r:.1f}, y {(y0 - ay) / r:.1f}..{(y1 - ay) / r:.1f}")
+    return "\n".join(lines)
+
+
+def _graphics_rules():
+    """The values of # New graphics: what cleaning (motion_graphics.clean_graphics) and the warnings hold a graphic
+    to, so an answer within them is taken as it is."""
+    ref = motion_graphics.reference()
+    g = motion_graphics
+    marks = "\n".join(f"  - {name} ({ref['marks'][name]['anchor']}): "
+                      + json.dumps([_wire_shape(s) for s in ref["marks"][name]["shapes"]])
+                      for name in PROMPT_MARKS)
+    return {"anchors": _anchor_lines(ref), "marks": marks,
+            "palette": ", ".join(f"{name} {color}" for name, color in g.PALETTE.items()),
+            "stroke_lo": f"{ref['strokes'][0]:g}", "stroke_hi": f"{ref['strokes'][1]:g}",
+            "opacity_lo": f"{g.OPACITY[0]:g}", "mark_max": f"{ref['markMax']:g}",
+            "big": f"{g.BIG * ref['markMax']:.1f}", "speed": f"{ref['speed']:g}",
+            "fast": f"{g.FAST * ref['speed']:.1f}",
+            "max_graphics": g.MAX_GRAPHICS, "max_pieces": g.MAX_PIECES, "max_shapes": g.MAX_SHAPES,
+            "max_commands": g.MAX_COMMANDS, "max_keys": g.MAX_KEYS, "coord": f"{g.COORD:g}", "move": f"{g.MOVE:g}",
+            "scale_lo": g.SCALE[0], "scale_hi": g.SCALE[1], "rotate": g.ROTATE[1], "show_frames": g.SHOW_FRAMES,
+            "blink": g.BLINK_TIMES, "blink_span": g.BLINK_SPAN}
+
+
 @functools.cache
 def system_text():
-    """The system text: the style, the rules, the vocabulary, the motions there are and the examples. The same for
-    every request (and both ways of asking)."""
+    """The system text: the style, the rules, how to draw new graphics, the vocabulary, the motions there are and the
+    examples. The same for every request (and both ways of asking)."""
     vocab = motion_edit.vocabulary()
     ranges = motion_style.style_ranges()
     examples = "\n\n".join(
@@ -223,7 +334,7 @@ def system_text():
         out_min=ranges["out"], in_typical="{}..{}".format(*ins), out_typical="{}..{}".format(*outs),
         shoulder=vocab["arms"]["shoulderSway"], effect_fade=motion_edit.EFFECT_FADE,
         vocabulary=json.dumps(vocab, ensure_ascii=False), clips=json.dumps(_clips(), ensure_ascii=False),
-        motions=motion_list, examples=examples)
+        motions=motion_list, examples=examples, **_graphics_rules())
 
 
 def _moving(track, frames):
@@ -308,19 +419,34 @@ def image_block(image):
     return {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}}
 
 
-def build_messages(request, base, image):
-    """(the system text, the user's content blocks): the reference image first if any, then the request and the base
-    motion's description. MotionAIError for an empty or too long request or an image it cannot send."""
+def build_messages(request, base, image, style="reuse", previous=None):
+    """(the system text, the user's content blocks): the reference image first if any, then the request, the draft
+    to change (previous: a draft's cleaned edit layer) if any, the designer's way with new graphics (style, STYLES)
+    and the base motion's description. MotionAIError for an empty or too long request, a style there is none of, a
+    draft that is no edit layer or an image it cannot send."""
     if not isinstance(request, str) or not request.strip():
         raise MotionAIError("요청을 적어 주세요")
     request = request.strip()
     if len(request) > REQUEST_MAX:
         raise MotionAIError(f"요청은 {REQUEST_MAX}자까지 쓸 수 있습니다")
+    if not isinstance(style, str) or style not in STYLES:
+        raise MotionAIError(f"모르는 방식입니다 ({', '.join(STYLES.values())} 중 하나)")
+    if previous is not None and not isinstance(previous, dict):
+        raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다")
     content = [image_block(image)] if image is not None else []
     text = f"The designer's request:\n{request}\n\n"
+    if previous is not None:
+        try:
+            draft = json.dumps(previous, ensure_ascii=False)
+        except (TypeError, ValueError):
+            raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다") from None
+        text += ("The draft to change (keep all the request does not ask to change, its graphics' shapes too):\n"
+                 f"{draft}\n\n")
+    text += f"Style: {style} — {STYLE_TEXT[style]}\n\n"
     text += base_summary(base) if base is not None else "No base motion: make it from rest."
     if image is not None:
-        text += "\n\nThe attached image is a reference only (the mood, the pose, the timing)."
+        text += ("\n\nThe attached image is a reference only (the mood, the pose, the timing, the look of a new "
+                 "graphic): redraw it in this style, never copy it.")
     content.append({"type": "text", "text": text})
     return system_text(), content
 
@@ -511,10 +637,12 @@ def _fake(request, base):
     return copy.deepcopy(ex["edit"])
 
 
-def generate(request, base, image):
+def generate(request, base, image, style="reuse", previous=None):
     """{"edit": the edit layer as answered (to be checked with motion_edit.clean_edit), "usage": {"inputTokens",
-    "outputTokens", "costUsd"}, "mode"}. MotionAIError (Korean) when it cannot ask or the answer is no edit layer."""
-    system, content = build_messages(request, base, image)
+    "outputTokens", "costUsd"}, "mode"}: the request in the designer's way with new graphics (style, STYLES), from a
+    draft's cleaned edit layer (previous) if given. MotionAIError (Korean) when it cannot ask or the answer is no edit
+    layer."""
+    system, content = build_messages(request, base, image, style, previous)
     mode, model, effort = local_settings.mode(), local_settings.model(), local_settings.effort()
     if mode == "fake":
         return {"edit": _fake(request.strip(), base), "usage": _usage(0, 0, cost=0.0), "mode": mode}

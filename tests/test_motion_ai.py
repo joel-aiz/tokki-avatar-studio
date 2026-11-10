@@ -24,6 +24,9 @@ import catalog_rig
 import local_settings
 import motion_ai
 import motion_edit
+import motion_graphics
+import motion_style
+from motion_graphics_samples import flame, from_rest
 from rig_model import BoneMotion, Motion, Track
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -502,6 +505,98 @@ def test_the_studio_starts_without_the_anthropic_package():
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, timeout=300)
     assert done.returncode == 0, done.stderr[-2000:]
     assert "SAID anthropic 패키지가 없습니다" in done.stdout
+
+
+# ---- new graphics: how to draw them, the designer's way, the draft to go on from
+
+FLAME_REQUEST = "화남을 진행하면서 머리 이마 위로 불꽃이 위로 로켓처럼 폭팔하는 모션"
+
+
+def test_the_system_text_teaches_graphics_from_the_reference():
+    t = motion_ai.system_text()
+    assert "graphics" in t and motion_graphics.PALETTE["mark_red"] in t and "no new drawings" not in t
+    assert all(name in t for name in motion_graphics.ANCHORS)
+    print(f"\nsystem text: {len(t)} characters")
+
+
+def test_the_system_text_shows_the_marks_in_the_answers_form():
+    """The marks' shapes go in as the answer is to be written (paint + color, a circle's rx == ry), with the rules
+    cleaning enforces: the palette by name, the sizes and lines of the marks, the room around each anchor."""
+    t = motion_ai.system_text()
+    ref = motion_graphics.reference()
+    shown = [n for n in ref["marks"] if f"- {n} (" in t]
+    assert len(shown) >= 6 and "anger" in shown
+    assert '"paint": "stroke"' in t and '"fill":' not in t.split("# Examples")[0].split("# New graphics")[1]
+    assert ref["marks"]["anger"]["shapes"][0]["d"] in t
+    for name, color in motion_graphics.PALETTE.items():
+        assert f"{name} {color}" in t
+    assert f"{ref['markMax']:g}" in t and f"{ref['strokes'][0]:g}" in t and f"{ref['strokes'][1]:g}" in t
+    up_from_top = ref["anchors"]["top"][1] / ref["r"]
+    assert f"up {up_from_top:.1f}" in t
+    for cmd in ("M L H V C Q Z", str(motion_graphics.MAX_PIECES), str(motion_graphics.SHOW_FRAMES)):
+        assert cmd in t
+
+
+def test_the_system_text_is_the_same_both_ways_of_asking(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    motion_ai.generate("배고파하는 모션", None, None, style="new")
+    argv = fake_claude(monkeypatch, edit=example("hungry"))
+    motion_ai.generate("배고파하는 모션", None, None, style="new")
+    a = argv[0]
+    assert calls[0]["system"] == a[a.index("--system-prompt") + 1] == motion_ai.system_text()
+
+
+def test_the_style_and_the_draft_to_change_go_into_the_request():
+    _, content = motion_ai.build_messages("더 천천히", None, None, style="new", previous={"keys": [], "graphics": []})
+    text = content[-1]["text"]
+    assert "Style: new" in text and "The draft to change" in text
+    assert text.index("더 천천히") < text.index("The draft to change")
+
+
+def test_the_style_is_reuse_by_default_and_said_in_english():
+    _, content = motion_ai.build_messages("웃기", None, None)
+    text = content[-1]["text"]
+    assert "Style: reuse — " in text and "The draft to change" not in text
+    assert set(motion_ai.STYLES) == {"reuse", "new"}
+
+
+def test_the_draft_to_change_is_sent_as_given():
+    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    _, content = motion_ai.build_messages("더 천천히, 조금 작게", None, None, previous=edit)
+    text = content[-1]["text"]
+    sent = json.loads(text.split("The draft to change (keep all the request does not ask to change, its graphics' "
+                                 "shapes too):\n", 1)[1].split("\n\n")[0])
+    assert sent == edit
+
+
+def test_an_unknown_style_is_refused():
+    with pytest.raises(motion_ai.MotionAIError):
+        motion_ai.build_messages("웃기", None, None, style="wild")
+
+
+def test_a_draft_that_is_not_an_edit_layer_is_refused():
+    with pytest.raises(motion_ai.MotionAIError):
+        motion_ai.build_messages("웃기", None, None, previous=["not", "a", "dict"])
+
+
+def test_the_flame_example_cleans_without_fixes():
+    ex = next(e for e in motion_ai._examples() if e.get("edit", {}).get("graphics"))
+    assert ex["base"] == "angry" and ex["request"] == FLAME_REQUEST
+    base = catalog_rig.all_motions()[ex["base"]]
+    edit, fixes = motion_edit.clean_edit(copy.deepcopy(ex["edit"]), base)
+    assert fixes == []
+    g = edit["graphics"][0]
+    assert g["anchor"] in ("top", "forehead") and 4 <= len(g["pieces"]) <= motion_graphics.MAX_PIECES
+    m = motion_edit.build(edit, base, "u_flame")
+    assert [w for w in motion_style.style_warnings(m) if "새 그림" in w] == []
+    assert ex["request"] in motion_ai.system_text()
+
+
+def test_fake_answers_the_flame_example(monkeypatch):
+    monkeypatch.setenv("MOTION_AI", "fake")
+    angry = catalog_rig.all_motions()["angry"]
+    out = motion_ai.generate(FLAME_REQUEST, angry, None, style="new")
+    assert out["edit"] == example("flame") and out["edit"]["graphics"]
 
 
 def test_an_empty_request_is_refused(monkeypatch):

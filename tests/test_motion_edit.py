@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "catalog" / "motion_create_examples.json"
 
 
-def test_the_examples_build_clean():  # catalog/motion_create_examples.json: 처음부터 2개(배고픔, 끄덕이며 반가움), 베이스 1개(cry + 웃는 입)
+def test_the_examples_build_clean():  # catalog/motion_create_examples.json: 처음부터 2개(배고픔, 끄덕이며 반가움), 베이스 2개(cry + 웃는 입, angry + 불꽃 그림)
     for ex in json.loads(EXAMPLES.read_text())["examples"]:
         base = catalog_rig.all_motions()[ex["base"]] if ex.get("base") else None
         edit, fixes = motion_edit.clean_edit(ex["edit"], base)
@@ -361,7 +361,7 @@ def test_a_graphic_named_as_the_base_s_is_renamed_and_both_are_kept():
 
 
 def test_an_edit_without_graphics_builds_the_same_motion_as_before():
-    for ex in motion_ai._examples():  # (그림 없는 예시들)
+    for ex in (e for e in motion_ai._examples() if not e["edit"].get("graphics")):  # (그림 없는 예시들)
         base = catalog_rig.all_motions().get(ex["base"]) if ex["base"] else None
         edit, _ = motion_edit.clean_edit(copy.deepcopy(ex["edit"]), base)
         m = motion_edit.build(edit, base, "u_x")
