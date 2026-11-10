@@ -789,7 +789,7 @@ def preview_svg(graphic, motion):
     for i, piece in enumerate(graphic["pieces"]):
         name = part_name(graphic["name"], i)
         show = motion.opacity.get(name)
-        shows = [float(show.value(f)) if show else 100.0 for f in range(motion.frames + 1)]
+        shows = [float(show.value(f)) if show else 0.0 for f in range(motion.frames + 1)]  # (no track: hidden, as drawn)
         f = shows.index(max(shows))
         bm = motion.bones.get(name, BoneMotion())
         dx, dy = (float(v) for v in bm.translate.value(f)) if bm.translate else (0.0, 0.0)
@@ -826,7 +826,9 @@ def check_defs(graphics):
 
 BIG = 1.5            # corner to corner of what is seen at once, times the marks' largest
 FAST = 1.5           # a piece's move in one frame, times the marks' fastest
-SEEN = POP           # a piece shown this much (of 100) counts as seen, for its size and for meeting a mark
+SEEN = POP           # a piece shown this much (of 100) counts as seen: for its size, covering the face, meeting a mark
+COVER = 0.25         # a piece covers the face when its box covers this share of an eye's disc or of the mouth's box
+DISC_STEPS = 21      # sample points across an eye's disc (a share of the disc is counted on them)
 # a piece comes (again) when its show rises past this. Not POP: an alternation of 0 and 100 every frame that cleaning
 # cannot spread is softened to 0 and POP - 1, which blinks on the screen all the same
 BLINK_FROM = POP // 2
@@ -852,14 +854,26 @@ def _poses(m, graphic):
     return out
 
 
-def _meets_circle(box, circle):
-    """Whether a px box (x0, y0, x1, y1) overlaps a circle (cx, cy, radius): the box's nearest point is inside it."""
-    (x0, y0, x1, y1), (cx, cy, rad) = box, circle
-    return math.hypot(min(max(cx, x0), x1) - cx, min(max(cy, y0), y1) - cy) < rad
+def _disc_points(eye):
+    """DISC_STEPS² sample points over the square around an eye (cx, cy, radius) that lie in its disc, in px."""
+    cx, cy, rad = eye
+    g = np.linspace(-1.0, 1.0, DISC_STEPS)
+    xs, ys = np.meshgrid(g, g)
+    keep = xs ** 2 + ys ** 2 <= 1.0
+    return np.stack([cx + rad * xs[keep], cy + rad * ys[keep]], axis=1)
 
 
-def _meets_box(box, other):
-    return box[0] < other[2] and box[2] > other[0] and box[1] < other[3] and box[3] > other[1]
+def _share_of_disc(box, points):
+    """The share (0..1) of an eye's sample points (_disc_points) inside a px box (x0, y0, x1, y1)."""
+    x0, y0, x1, y1 = box
+    return float(np.mean((points[:, 0] >= x0) & (points[:, 0] <= x1) & (points[:, 1] >= y0) & (points[:, 1] <= y1)))
+
+
+def _share_of_box(box, other):
+    """The share (0..1) of the px box `other` that a px box covers."""
+    w = min(box[2], other[2]) - max(box[0], other[0])
+    h = min(box[3], other[3]) - max(box[1], other[1])
+    return max(0.0, w) * max(0.0, h) / ((other[2] - other[0]) * (other[3] - other[1]))
 
 
 def mark_anchor(name, parts, ref):
@@ -895,6 +909,7 @@ def _warn_graphic(m, g, ref, marks):
     said, r = f"새 그림 {g['name']}", ref["r"]
     anchor, poses = np.asarray(ref["anchors"][g["anchor"]], float), _poses(m, g)
     corners = [_piece_corners(p) for p in g["pieces"]]
+    discs = [_disc_points(eye) for eye in ref["eyes"]]
 
     def placed(i, f):  # a piece's box corners in px, posed as at a frame
         return place(corners[i], g["pieces"][i]["pivot"], poses[i][f], r, anchor)
@@ -908,18 +923,16 @@ def _warn_graphic(m, g, ref, marks):
             size = max(size, float(np.hypot(*(pts.max(axis=0) - pts.min(axis=0)))) / r)
     if size > BIG * ref["markMax"]:
         out.append(f"{said}: 기존 기호보다 큽니다 ({size:.1f}r, 기호 최대 {ref['markMax']:.1f}r)")
-    # over the eyes or the mouth: a piece's box at the (first) frame it is most shown
+    # over the eyes or the mouth: a piece's box, at any frame it is seen, covering a good part of one (COVER)
     over = set()
     for i, ps in enumerate(poses):
-        shows = [p["show"] for p in ps]
-        if max(shows) <= 0:
-            continue
-        pts = placed(i, shows.index(max(shows)))
-        box = (*pts.min(axis=0), *pts.max(axis=0))
-        if any(_meets_circle(box, eye) for eye in ref["eyes"]):
-            over.add("눈")
-        if _meets_box(box, ref["mouth"]):
-            over.add("입")
+        for f in (f for f, p in enumerate(ps) if p["show"] >= SEEN):
+            pts = placed(i, f)
+            box = (*pts.min(axis=0), *pts.max(axis=0))
+            if any(_share_of_disc(box, d) >= COVER for d in discs):
+                over.add("눈")
+            if _share_of_box(box, ref["mouth"]) >= COVER:
+                over.add("입")
     if over:
         out.append(f"{said}: 얼굴({'·'.join(k for k in ('눈', '입') if k in over)})을 가립니다")
     # the fastest a piece moves in one frame, in the frames it is shown in
@@ -947,7 +960,8 @@ def _warn_graphic(m, g, ref, marks):
 def graphic_warnings(m):
     """What the motion's drawn graphics do past the existing marks, in Korean, a kind once for a graphic; [] for a
     motion with none. Measured on the reference face (reference()), from the motion's tracks: bigger than BIG × the
-    marks' largest (what is seen at one time, corner to corner), over the eyes or the mouth, faster in one frame
+    marks' largest (what is seen at one time, corner to corner), covering COVER of an eye or of the mouth at any
+    frame it is seen (a mark on a cheek touches the eye's edge: no cover), faster in one frame
     than FAST × the marks' fastest, a line outside the marks' widths, shown while an existing mark of the same
     anchor is, and coming more than BLINK_TIMES times within BLINK_SPAN frames. Only said: nothing is fixed (the
     designer may have asked for it)."""

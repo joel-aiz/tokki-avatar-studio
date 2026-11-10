@@ -502,6 +502,66 @@ def test_a_graphic_over_the_mouth_is_warned():
     assert warned(made_at("spot", pivot=[-3.27, 5.4])) == ["새 그림 blob: 얼굴(입)을 가립니다"]
 
 
+def a_rect(x0, y0, x1, y1):
+    """A filled rectangle of a path, in r from the anchor."""
+    return {"type": "path", "d": f"M{x0:.2f} {y0:.2f}L{x1:.2f} {y0:.2f}L{x1:.2f} {y1:.2f}L{x0:.2f} {y1:.2f}Z",
+            "fill": "#F2463A"}
+
+
+def test_a_graphic_that_slides_over_the_eye_later_is_warned():
+    """At the frame it is most shown (the first it is whole: 6) it stands at the spot; it slides onto the right eye
+    by frame 40, still shown."""
+    slide = copy.deepcopy(STILL)
+    slide[3].update(x=-3.0, y=3.5)
+    slide[4].update(x=-3.0, y=3.5)
+    assert warned(made_at("spot", [0.0, 0.0], keys=slide)) == ["새 그림 blob: 얼굴(눈)을 가립니다"]
+
+
+def test_a_graphic_over_the_eye_only_while_hidden_is_not_warned():
+    hop = [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}, {"frame": 10, "show": 0, "x": -3.0, "y": 3.5},
+           {"frame": 12, "show": 0}, {"frame": 16, "show": 100}, {"frame": 40, "show": 100},
+           {"frame": 46, "show": 0}, {"frame": 60, "show": 0}]
+    assert not any("얼굴" in w for w in warned(made_at("spot", [0.0, 0.0], keys=hop)))
+
+
+@pytest.mark.parametrize("anchor,radius,warns", [
+    ("cheek_L", 0.6, False), ("cheek_R", 0.6, False),  # an ordinary mark on a cheek: only the edge of the eye
+    ("cheek_L", 1.5, True), ("cheek_R", 1.5, True)])   # one that covers the eye
+def test_a_graphic_on_a_cheek_is_warned_only_when_it_covers_a_good_part_of_the_face(anchor, radius, warns):
+    ball = {"type": "circle", "cx": 0.0, "cy": 0.0, "r": radius, "fill": "#F2463A"}
+    got = [w for w in warned(made_at(anchor, [0.0, 0.0], shape=ball)) if "얼굴" in w]
+    assert bool(got) == warns, got
+
+
+def test_the_eye_is_covered_at_a_quarter_of_its_disc():
+    """A rectangle over the right eye from a vertical edge to the spot's side: the disc part right of an edge d eye
+    radii from its center is 25% at d = 0.4, 31% at d = 0.3, 20% at d = 0.5 (-3.0 is the eye's center from the spot)."""
+    def over(d):
+        return warned(made_at("spot", [0.0, 0.0], shape=a_rect(-3.0 + d, 2.0, 0.0, 5.0)))
+    assert over(0.5) == []
+    assert over(0.3) == ["새 그림 blob: 얼굴(눈)을 가립니다"]
+
+
+def test_the_mouth_is_covered_at_a_quarter_of_its_box():
+    """A rectangle over the mouth's whole height from the spot's side back to a share of its width (the mouth runs
+    from x -4.21 to -2.33 r and from y 5.28 to 5.50 r of the spot)."""
+    def over(share):
+        left = -2.33 - share * 1.88
+        return warned(made_at("spot", [0.0, 0.0], shape=a_rect(left, 5.1, 0.0, 5.7)))
+    assert over(0.2) == []
+    assert over(0.4) == ["새 그림 blob: 얼굴(입)을 가립니다"]
+
+
+def test_a_piece_without_a_show_track_is_hidden_in_the_warnings_and_in_the_preview_alike():
+    """Only in an imported file: the piece is a hidden part that nothing shows."""
+    m = made_at("spot", pivot=[-3.0, 3.5])
+    assert warned(m) == ["새 그림 blob: 얼굴(눈)을 가립니다"]
+    del m.opacity["g_blob_0"]
+    assert warned(m) == []
+    groups = [el for el in ET.fromstring(motion_graphics.preview_svg(m.graphics[0], m)) if el.tag == f"{SVG}g"]
+    assert [float(g.get("opacity")) for g in groups] == [0.0]
+
+
 def test_the_existing_motions_get_no_graphic_warnings():
     import motions
     for make in motions.ALL:
