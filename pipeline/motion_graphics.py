@@ -57,6 +57,7 @@ MAX_PIECES = 8       # pieces in a graphic
 MAX_SHAPES = 6       # shapes in a piece
 MAX_COMMANDS = 40    # commands in a path
 MAX_KEYS = 16        # keys of a piece of its own (the hidden keys at and next to the ends not counted)
+RAW_KEYS = 4 * MAX_KEYS  # keys of a piece of any kind looked at, the hidden ones too
 COORD = 8.0          # |shape coordinate|, |pivot| in r
 MOVE = 12.0          # |key x, y| in r
 SCALE = (0, 300)     # key scale, %
@@ -547,9 +548,19 @@ def _free(name, used):
 def _own_keys_capped(raw, frames, fixes, what):
     """A piece's keys with at most MAX_KEYS of its own: the hidden keys at the frames cleaning hides (the ends and
     the frames next to them, as _keys adds) are not counted, so a cleaned piece (a draft continued) cleans to itself.
-    Past the cap, its own keys from the back are left out (said)."""
+    Past the cap, its own keys from the back are left out (said); before that, past RAW_KEYS keys of any kind (a
+    flood of hidden ones) the rest, in one line. A frame that is no number is not an end's: _clean_key refuses it."""
+    if len(raw) > RAW_KEYS:
+        fixes.append(f"{what} {len(raw)}개 → {RAW_KEYS}개 (너무 많아 뒤의 것을 뺌)")
+        raw = raw[:RAW_KEYS]
     ends = {0, HIDDEN_ENDS, frames - HIDDEN_ENDS, frames}
-    hidden_end = [isinstance(k, dict) and k.get("frame") in ends and k.get("show") == 0 for k in raw]
+
+    def hidden_at_end(k):
+        if not isinstance(k, dict):
+            return False
+        f = k.get("frame")
+        return isinstance(f, (int, float)) and not isinstance(f, bool) and f in ends and k.get("show") == 0
+    hidden_end = [hidden_at_end(k) for k in raw]
     own = len(raw) - sum(hidden_end)
     if own <= MAX_KEYS:
         return raw

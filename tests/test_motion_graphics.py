@@ -129,6 +129,26 @@ def test_a_cleaned_piece_of_the_most_keys_cleans_to_itself():
     assert 52 not in [k["frame"] for k in out[0]["pieces"][0]["keys"]]
 
 
+@pytest.mark.parametrize("frame", [[1], {"a": 1}])
+def test_a_key_frame_of_the_wrong_shape_is_refused_in_korean(frame):
+    g = flame()
+    g["pieces"][0]["keys"].insert(1, {"frame": frame, "show": 0})
+    with pytest.raises(ValueError, match="숫자가 아닙니다"):
+        motion_graphics.clean_graphics([g], 60, [])
+
+
+def test_a_flood_of_hidden_keys_is_cut_once():
+    g = flame()
+    g["pieces"] = g["pieces"][:1]
+    g["pieces"][0]["keys"] = [{"frame": 0, "show": 0}] * 5000 + g["pieces"][0]["keys"]
+    fixes = []
+    out = motion_graphics.clean_graphics([g], 60, fixes)
+    # (one line for the flood; what is said of the keys kept is bounded by them)
+    assert sum(f"5006개 → {motion_graphics.RAW_KEYS}개" in f for f in fixes) == 1
+    assert len(fixes) <= motion_graphics.RAW_KEYS + 4
+    assert len(out[0]["pieces"][0]["keys"]) <= motion_graphics.MAX_KEYS + 4
+
+
 def test_an_off_palette_color_snaps_to_the_nearest_and_is_said():
     g = flame(); g["pieces"][0]["shapes"][0]["fill"] = "#FF0000"
     fixes = []; out = motion_graphics.clean_graphics([g], 60, fixes)
