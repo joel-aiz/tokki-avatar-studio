@@ -11,9 +11,10 @@ examples with no network (fake: the tests). The key is read from the environment
 error, a log or an answer.
 
 Each call's tokens and cost go to the usage record (build/motion_ai_usage.jsonl, AVATAR_MOTION_AI_USAGE): no request
-text, no key. The API stops before calling once today's spending reaches MOTION_AI_DAILY_USD, and asks for at most
-MOTION_AI_MAX_TOKENS; Claude Code runs on the user's own plan, so its cost is shown for reference and is not held by
-that limit (nor asked within that many tokens: claude -p takes no such option).
+text, no key. The API has no daily limit: it is asked whatever was spent today (the settings show the spending), its
+answer streams (so a long one is not refused for the time it may take) and it is asked for at most
+MOTION_AI_MAX_TOKENS; Claude Code runs on the user's own plan, so its cost is shown for reference only (nor is it
+asked within that many tokens: claude -p takes no such option).
 """
 import base64
 import binascii
@@ -373,12 +374,13 @@ def _ask_api(system, content, model, effort):
         raise MotionAIError("API 키가 없습니다. 설정에서 키를 넣어 주세요")
     anthropic = _sdk()
     try:
-        # (not streamed: local_settings.MAX_TOKENS_RANGE keeps max_tokens within what the SDK takes so)
-        r = _client().beta.messages.create(
-            model=model, max_tokens=local_settings.max_tokens(), system=system,
-            messages=[{"role": "user", "content": content}],
-            output_config={"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA}, "effort": effort},
-            betas=[FALLBACK_BETA], fallbacks="default")
+        # (streamed: the request is made on entering, and the answer may break off while it comes in; both raise here)
+        with _client().beta.messages.stream(
+                model=model, max_tokens=local_settings.max_tokens(), system=system,
+                messages=[{"role": "user", "content": content}],
+                output_config={"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA}, "effort": effort},
+                betas=[FALLBACK_BETA], fallbacks="default") as stream:
+            r = stream.get_final_message()
     except anthropic.AnthropicError as e:
         raise MotionAIError(_api_error(e, model)) from None
     u = r.usage
@@ -495,10 +497,6 @@ def generate(request, base, image):
     if mode == "fake":
         return {"edit": _fake(request.strip(), base), "usage": _usage(0, 0, cost=0.0), "mode": mode}
     if mode == "api":
-        daily, spent = local_settings.daily_usd(), spent_today()
-        if spent >= daily:
-            raise MotionAIError(f"오늘 쓸 수 있는 상한 ${daily:.2f}에 닿았습니다 (오늘 ${spent:.2f}). "
-                                "설정에서 하루 상한을 올리거나 내일 다시 해 주세요")
         edit, usage = _ask_api(system, content, model, effort)
     else:
         edit, usage = _ask_claude_code(system, content, model, effort)

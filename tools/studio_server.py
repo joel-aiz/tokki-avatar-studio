@@ -89,9 +89,9 @@ API (JSON)
   POST /api/timing            {"what", "ms", ...}: a step the page timed, into build/studio_timing.jsonl with the
                               server's own (every API request and its steps, every job): tools/timing_report.py
   GET  /api/motion-ai/settings the AI connection of 모션 만들기 (local_settings.ai_settings: {"mode", "keySet", "keyTail",
-                              "claudeFound", "model", "effort", "dailyUsd", "maxTokens", "spentTodayUsd",
+                              "claudeFound", "model", "effort", "maxTokens", "spentTodayUsd",
                               "spentTotalUsd"}; never the key)
-  POST /api/motion-ai/settings {"mode"?, "apiKey"?, "model"?, "effort"?, "dailyUsd"?, "maxTokens"?} -> written to
+  POST /api/motion-ai/settings {"mode"?, "apiKey"?, "model"?, "effort"?, "maxTokens"?} -> written to
                               .env.local and set in the server's environment (an empty apiKey keeps the key) -> the
                               settings as GET gives them
   POST /api/motion-create     {"request" (at most 2000 characters), "base"?: a motion's name, "image"?: {"mediaType",
@@ -553,10 +553,9 @@ user_motions_lock = threading.Lock()
 create_lock = threading.Lock()  # a make asked for: checked against the one going and queued as one step
 create_inputs = {}  # job id -> (request, base name, base Motion, image) of a create job not yet run
 SETTING_NAMES = {"mode": "MOTION_AI", "apiKey": "ANTHROPIC_API_KEY", "model": "MOTION_AI_MODEL",
-                 "effort": "MOTION_AI_EFFORT", "dailyUsd": "MOTION_AI_DAILY_USD", "maxTokens": "MOTION_AI_MAX_TOKENS"}
+                 "effort": "MOTION_AI_EFFORT", "maxTokens": "MOTION_AI_MAX_TOKENS"}
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}")
 API_KEY_MAX = 400
-DAILY_USD_MAX = 10_000.0
 DRAFT_MOTION = "u_draft"  # a draft's motion's name until it is saved under its own
 # 모션 만들기's POSTs: JSON only, and from this server's own page only (Handler.motion_post)
 MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions")
@@ -597,11 +596,6 @@ def clean_ai_settings(body):
         if body["effort"] not in local_settings.EFFORTS:
             raise ValueError(f"effort는 {', '.join(local_settings.EFFORTS)} 중 하나여야 합니다")
         out["MOTION_AI_EFFORT"] = body["effort"]
-    usd = body.get("dailyUsd")
-    if usd is not None:
-        if isinstance(usd, bool) or not isinstance(usd, (int, float)) or not 0 < usd <= DAILY_USD_MAX:
-            raise ValueError(f"하루 상한은 0보다 크고 {DAILY_USD_MAX:,.0f} 이하인 달러 금액이어야 합니다")
-        out["MOTION_AI_DAILY_USD"] = str(float(usd))
     most = body.get("maxTokens")
     if most is not None:
         lo, hi = local_settings.MAX_TOKENS_RANGE

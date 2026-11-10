@@ -74,36 +74,50 @@ def test_a_short_keys_tail_is_not_shown(monkeypatch, key):
 
 
 def test_the_settings_and_their_defaults(monkeypatch):
-    for k in ("ANTHROPIC_API_KEY", "MOTION_AI", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_DAILY_USD"):
+    for k in ("ANTHROPIC_API_KEY", "MOTION_AI", "MOTION_AI_MODEL", "MOTION_AI_EFFORT"):
         monkeypatch.delenv(k, raising=False)
     s = local_settings.ai_settings()
     assert s["mode"] == "api" and not s["keySet"] and s["keyTail"] is None
-    assert s["model"] == "claude-opus-5-5" and s["effort"] == "high" and s["dailyUsd"] == local_settings.DAILY_USD
+    assert s["model"] == "claude-opus-5-5" and s["effort"] == "high"
     assert s["spentTodayUsd"] == 0 and isinstance(s["claudeFound"], bool)
     monkeypatch.setenv("MOTION_AI", "claude-code")
     monkeypatch.setenv("MOTION_AI_EFFORT", "max")
-    monkeypatch.setenv("MOTION_AI_DAILY_USD", "2.5")
     s = local_settings.ai_settings()
-    assert (s["mode"], s["effort"], s["dailyUsd"]) == ("claude-code", "max", 2.5)
+    assert (s["mode"], s["effort"]) == ("claude-code", "max")
     monkeypatch.setenv("MOTION_AI", "nonsense")
     monkeypatch.setenv("MOTION_AI_EFFORT", "huge")
-    monkeypatch.setenv("MOTION_AI_DAILY_USD", "-1")
     s = local_settings.ai_settings()
-    assert (s["mode"], s["effort"], s["dailyUsd"]) == ("api", "high", local_settings.DAILY_USD)
+    assert (s["mode"], s["effort"]) == ("api", "high")
 
 
 def test_the_most_tokens_of_an_answer_is_a_setting(monkeypatch):
-    """MOTION_AI_MAX_TOKENS (the settings' 「한 번에 쓸 최대 토큰」): 16000 unless set within MAX_TOKENS_RANGE. Its top
-    is what the SDK takes without streaming (it refuses an answer that may take over 10 minutes: ~21,333 tokens)."""
+    """MOTION_AI_MAX_TOKENS (the settings' 「한 번에 쓸 최대 토큰」): 32000 unless set within MAX_TOKENS_RANGE. The answer
+    streams, so the SDK's limit on a non-streamed answer's time does not hold the top: 128000, the model's own."""
     monkeypatch.delenv("MOTION_AI_MAX_TOKENS", raising=False)
-    assert local_settings.max_tokens() == 16000 == local_settings.ai_settings()["maxTokens"]
+    assert local_settings.max_tokens() == 32000 == local_settings.ai_settings()["maxTokens"]
     monkeypatch.setenv("MOTION_AI_MAX_TOKENS", "20000")
     assert local_settings.max_tokens() == 20000 == local_settings.ai_settings()["maxTokens"]
     lo, hi = local_settings.MAX_TOKENS_RANGE
-    assert hi * 3600 / 128_000 <= 600  # (the SDK's own reckoning of a non-streamed answer's time)
+    assert (lo, hi) == (1000, 128000)
     for bad in ("abc", "0", str(lo - 1), str(hi + 1), "1.5e4", "-5", "nan"):
         monkeypatch.setenv("MOTION_AI_MAX_TOKENS", bad)
-        assert local_settings.max_tokens() == 16000, bad
+        assert local_settings.max_tokens() == 32000, bad
+
+
+def test_max_tokens_takes_up_to_128000(monkeypatch):
+    monkeypatch.setenv("MOTION_AI_MAX_TOKENS", "128000")
+    assert local_settings.max_tokens() == 128000
+    monkeypatch.setenv("MOTION_AI_MAX_TOKENS", "128001")
+    assert local_settings.max_tokens() == 32000
+
+
+def test_the_settings_have_no_daily_limit(monkeypatch):
+    """A MOTION_AI_DAILY_USD left in someone's .env.local is read by nothing."""
+    monkeypatch.setenv("MOTION_AI_DAILY_USD", "1")
+    s = local_settings.ai_settings()
+    assert "dailyUsd" not in s and not hasattr(local_settings, "daily_usd") and not hasattr(local_settings, "DAILY_USD")
+    assert set(s) == {"mode", "keySet", "keyTail", "claudeFound", "model", "effort", "maxTokens", "spentTodayUsd",
+                      "spentTotalUsd"}
 
 
 def test_the_settings_show_the_spending_of_all_days_too(monkeypatch, tmp_path):

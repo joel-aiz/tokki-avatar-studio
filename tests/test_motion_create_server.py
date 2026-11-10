@@ -67,8 +67,7 @@ def server(tmp_path, monkeypatch):
     os.environ["AVATAR_USER_MOTIONS_DIR"] = str(made)  # (the manifest's subprocess reads it)
     os.environ["MOTION_AI"] = "fake"
     os.environ["AVATAR_MOTION_AI_USAGE"] = str(tmp_path / "usage.jsonl")
-    for key in ("ANTHROPIC_API_KEY", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_DAILY_USD",
-                "MOTION_AI_MAX_TOKENS"):
+    for key in ("ANTHROPIC_API_KEY", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_MAX_TOKENS"):
         os.environ.pop(key, None)
     monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", made)
     monkeypatch.setattr(local_settings, "ENV_FILE", tmp_path / ".env.local")
@@ -162,20 +161,31 @@ def test_the_settings_never_send_the_key_back(server, tmp_path):
                                                                  "ANTHROPIC_API_KEY": "sk-ant-secret-wxyz"}
     assert os.environ["ANTHROPIC_API_KEY"] == "sk-ant-secret-wxyz"
     out = server.post("/api/motion-ai/settings", {"mode": "claude-code", "apiKey": "", "model": "claude-x-1",
-                                                  "effort": "max", "dailyUsd": 2.5})
-    assert (out["mode"], out["keyTail"], out["model"], out["effort"], out["dailyUsd"]) == \
-        ("claude-code", "wxyz", "claude-x-1", "max", 2.5)  # (an empty key: the key as it was)
+                                                  "effort": "max"})
+    assert (out["mode"], out["keyTail"], out["model"], out["effort"]) == \
+        ("claude-code", "wxyz", "claude-x-1", "max")  # (an empty key: the key as it was)
     timing = (tmp_path / "timing.jsonl").read_text()
     assert "POST /api/motion-ai/settings" in timing and "secret" not in timing
     out = server.post("/api/motion-ai/settings", {"maxTokens": 20000})
     assert out["maxTokens"] == 20000 and out["spentTotalUsd"] == 0
     assert local_settings.read_env(tmp_path / ".env.local")["MOTION_AI_MAX_TOKENS"] == "20000"
-    for bad in ({"mode": "openai"}, {"effort": "huge"}, {"dailyUsd": -1}, {"dailyUsd": True}, {"model": "a b"},
+    out = server.post("/api/motion-ai/settings", {"maxTokens": 128000})
+    assert out["maxTokens"] == 128000
+    for bad in ({"mode": "openai"}, {"effort": "huge"}, {"model": "a b"},
                 {"apiKey": "sk-ant-x\nMOTION_AI=fake"}, {"apiKey": 3}, ["api"], {"maxTokens": 0},
-                {"maxTokens": 50000}, {"maxTokens": 1500.5}, {"maxTokens": True}, {"maxTokens": "16000"}):
+                {"maxTokens": 128001}, {"maxTokens": 1500.5}, {"maxTokens": True}, {"maxTokens": "16000"}):
         err = server.post("/api/motion-ai/settings", bad, expect=400)["error"]
         assert "sk-ant" not in err
     assert local_settings.read_env(tmp_path / ".env.local")["MOTION_AI"] == "claude-code"
+
+
+def test_settings_have_no_daily_limit(server, tmp_path):
+    assert "dailyUsd" not in local_settings.ai_settings()
+    assert "dailyUsd" not in server.get("/api/motion-ai/settings")
+    with pytest.raises(ValueError, match="모르는 설정"):
+        studio_server.clean_ai_settings({"dailyUsd": 5})
+    assert "모르는 설정" in server.post("/api/motion-ai/settings", {"dailyUsd": 5}, expect=400)["error"]
+    assert not (tmp_path / ".env.local").exists()  # (nothing of it written)
 
 
 def test_a_bad_request_is_refused(server, monkeypatch):
@@ -321,6 +331,8 @@ def test_the_settings_screen_has_the_most_tokens_and_all_the_spending():
     root = Path(__file__).resolve().parent.parent / "catalog"
     html, js = (root / "viewer.html").read_text(), (root / "studio" / "settings.js").read_text()
     assert 'id="settings-max-tokens"' in html and "maxTokens" in js and "spentTotalUsd" in js
+    assert 'max="128000"' in html and "128000" in js and "spentTodayUsd" in js
+    assert "settings-daily" not in html + js and "dailyUsd" not in js and "하루 상한" not in html + js
     assert "MOTION_AI_MAX_TOKENS=" in (root.parent / ".env.sample").read_text()
 
 

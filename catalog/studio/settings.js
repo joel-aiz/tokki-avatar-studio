@@ -4,7 +4,7 @@
 "use strict";
 
   // GET/POST api/motion-ai/settings (tools/studio_server.py, local_settings.ai_settings): {"mode", "keySet", "keyTail",
-  // "claudeFound", "model", "effort", "dailyUsd", "maxTokens", "spentTodayUsd", "spentTotalUsd"}. The key itself
+  // "claudeFound", "model", "effort", "maxTokens", "spentTodayUsd", "spentTotalUsd"}. The key itself
   // never comes back: once sent it is only in .env.local and the server; the page shows its last four characters
   // (keyTail) and clears its box.
   let aiSettings = null;
@@ -33,10 +33,9 @@
       : s.keyTail ? `저장된 키: …${s.keyTail}` : "저장된 키가 있습니다(짧은 키라 끝자리를 보이지 않습니다).";
     $("settings-model").value = s.model || "";
     $("settings-effort").value = s.effort || "high";
-    $("settings-daily").value = String(s.dailyUsd ?? "");
     $("settings-max-tokens").value = String(s.maxTokens ?? "");
-    $("settings-spent").textContent = `오늘 쓴 금액: 약 ${usd(s.spentTodayUsd)} / 하루 상한 ${usd(s.dailyUsd)}` +
-      ` · 이 스튜디오에서 쓴 누적: 약 ${usd(s.spentTotalUsd)} (API 키 방식만 셉니다)` +
+    $("settings-spent").textContent = `오늘 쓴 금액: 약 ${usd(s.spentTodayUsd)} · 누적 ${usd(s.spentTotalUsd)}` +
+      " (이 스튜디오에서 API 키 방식으로 쓴 금액만 셉니다)" +
       (s.mode === "claude-code" ? " · Claude Code는 구독 사용 한도를 쓰므로 금액은 참고용입니다" : "");
   }
 
@@ -71,12 +70,9 @@
     const model = $("settings-model").value.trim();
     if (model && model !== s.model) body.model = model;
     if ($("settings-effort").value !== s.effort) body.effort = $("settings-effort").value;
-    const daily = Number($("settings-daily").value);
-    if (!(daily > 0)) { noteBox("settings-fail", "하루 상한은 0보다 큰 달러 금액으로 적어 주세요"); return; }
-    if (daily !== s.dailyUsd) body.dailyUsd = daily;
     const most = Number($("settings-max-tokens").value);
-    if (!(Number.isInteger(most) && most >= 1000 && most <= 21000)) {
-      noteBox("settings-fail", "최대 토큰은 1,000~21,000 사이의 정수로 적어 주세요"); return;
+    if (!(Number.isInteger(most) && most >= 1000 && most <= 128000)) {
+      noteBox("settings-fail", "최대 토큰은 1,000~128,000 사이의 정수로 적어 주세요"); return;
     }
     if (most !== s.maxTokens) body.maxTokens = most;
     const key = $("settings-key").value.trim();

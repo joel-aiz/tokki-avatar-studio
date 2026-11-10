@@ -40,7 +40,7 @@ def example(example_id):
 def isolated(tmp_path, monkeypatch):
     """A usage record of the test's own and the settings' defaults, whatever this Mac's environment says."""
     monkeypatch.setenv("AVATAR_MOTION_AI_USAGE", str(tmp_path / "usage.jsonl"))
-    for k in ("MOTION_AI", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_DAILY_USD", "MOTION_AI_MAX_TOKENS"):
+    for k in ("MOTION_AI", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_MAX_TOKENS"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -56,27 +56,66 @@ def _api_error(kind, status):
                 body={"type": "error", "error": {"type": "some_error", "message": "invalid x-api-key"}})
 
 
+class Calls(list):
+    """What the fake client was asked: the keyword arguments of each stream() call."""
+
+    @property
+    def streamed(self):
+        return len(self)
+
+    @property
+    def kwargs(self):
+        return self[-1]
+
+
+class FakeStream:
+    """What beta.messages.stream() returns: the request is made on entering (as the SDK's does), so an error is raised
+    there; get_final_message() is the whole message."""
+
+    def __init__(self, entered, message):
+        self.entered, self.message = entered, message
+
+    def __enter__(self):
+        self.entered()
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get_final_message(self):
+        return self.message
+
+
 def fake_anthropic(monkeypatch, edit=None, raise_auth=False, error=None, stop_reason="end_turn",
                    tokens=(5200, 3100)):
     """The API mode with a client of the test's own (motion_ai._client): it keeps what it was asked and answers the
-    edit as the SDK's message does (a text block of JSON, the stop reason, the usage), or raises."""
+    edit as the SDK's streamed message does (a text block of JSON, the stop reason, the usage), or raises. Only
+    beta.messages.stream exists on it: a call to create would fail."""
     monkeypatch.setenv("MOTION_AI", "api")
     if not motion_ai.os.environ.get("ANTHROPIC_API_KEY"):
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-0000")
-    calls = []
+    calls = Calls()
     if raise_auth:
         error = _api_error(anthropic.AuthenticationError, 401)
 
-    def create(**kw):
-        calls.append(kw)
+    def entered():
         if error is not None:
             raise error
-        return SimpleNamespace(
+
+    def stream(**kw):
+        calls.append(kw)
+        message = SimpleNamespace(
             content=[SimpleNamespace(type="thinking", thinking="..."), SimpleNamespace(type="text", text=json.dumps(edit))],
             stop_reason=stop_reason, usage=SimpleNamespace(input_tokens=tokens[0], output_tokens=tokens[1]))
-    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+        return FakeStream(entered, message)
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
     monkeypatch.setattr(motion_ai, "_client", lambda: client)
     return calls
+
+
+@pytest.fixture
+def fake_client(monkeypatch):
+    return fake_anthropic(monkeypatch, edit=example("hungry"))
 
 
 def fake_claude(monkeypatch, edit=None, result=None, returncode=0, stderr=""):
@@ -138,7 +177,7 @@ def test_the_api_request_in_full(monkeypatch):
     kw = calls[0]
     assert kw["output_config"] == {"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA},
                                    "effort": "medium"}
-    assert kw["betas"] == ["server-side-fallback-2026-07-01"] and kw["max_tokens"] == 16000
+    assert kw["betas"] == ["server-side-fallback-2026-07-01"] and kw["max_tokens"] == 32000
     assert "thinking" not in kw and "tool_choice" not in kw and "temperature" not in kw
     blocks = kw["messages"][0]["content"]
     assert [m["role"] for m in kw["messages"]] == ["user"]  # (no prefill)
@@ -210,13 +249,17 @@ def test_an_answer_that_is_not_json_is_an_error(monkeypatch):
         motion_ai.generate("x", None, None)
 
 
-def test_the_daily_limit_stops_before_calling(monkeypatch, tmp_path):
-    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
-    monkeypatch.setenv("MOTION_AI_DAILY_USD", "1")
-    usage_log(tmp_path, today_usd=1.2, monkeypatch=monkeypatch)
-    with pytest.raises(motion_ai.MotionAIError, match="상한"):
-        motion_ai.generate("x", None, None)
-    assert calls == []
+def test_the_api_is_asked_whatever_was_spent_today(fake_client, tmp_path, monkeypatch):
+    usage_log(tmp_path, today_usd=1e6, monkeypatch=monkeypatch)
+    assert motion_ai.spent_today() >= 1e6
+    got = motion_ai.generate("웃기", None, None)
+    assert fake_client.streamed == 1 and got["mode"] == "api"
+
+
+def test_the_answer_is_streamed_with_32000_tokens_by_default(fake_client):
+    motion_ai.generate("웃기", None, None)
+    assert fake_client.kwargs["max_tokens"] == 32000
+    assert fake_client.kwargs["output_config"]["format"]["schema"] == motion_edit.EDIT_SCHEMA
 
 
 def test_spent_today_counts_the_api_only(monkeypatch, tmp_path):
@@ -296,13 +339,6 @@ def test_claude_code_not_on_this_mac(monkeypatch):
     monkeypatch.setattr(local_settings, "claude_path", lambda: None)
     with pytest.raises(motion_ai.MotionAIError, match="claude"):
         motion_ai.generate("x", None, None)
-
-
-def test_claude_code_is_not_held_by_the_daily_limit(monkeypatch, tmp_path):
-    fake_claude(monkeypatch, edit=example("hungry"))
-    monkeypatch.setenv("MOTION_AI_DAILY_USD", "1")
-    usage_log(tmp_path, today_usd=1.2, monkeypatch=monkeypatch)
-    assert motion_ai.generate("x", None, None)["mode"] == "claude-code"
 
 
 # ---- fake
