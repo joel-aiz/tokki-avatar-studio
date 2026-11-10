@@ -16,8 +16,10 @@ not know is refused (ValueError), the rest is cut, snapped or moved and said.
 """
 import copy
 import functools
+import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 
@@ -26,7 +28,7 @@ import numpy as np
 import generated
 import motions as motion_defs
 import rig_pose
-from rig_model import EASES, LINEAR, BoneMotion, Track, cubic_bezier_ease
+from rig_model import EASES, LINEAR, Bone, BoneMotion, Track, cubic_bezier_ease
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "catalog" / "motion_graphics_reference.json"
@@ -661,6 +663,117 @@ def graphic_tracks(graphics, frames):
                                      scale=track([[p["scale"], p["scale"]] for p in poses]))
             opacity[name] = track([p["show"] for p in poses])
     return bones, opacity
+
+
+# ---- drawing: a motion's pieces as parts of the face item's rig (the bake and the preview alike)
+
+GRAPHIC_BAND = 1001  # stacked over the existing marks (catalog_rig.EFFECT_BANDS: 1000), so over hats and glasses
+GRAPHICS_DIR = ROOT / "build" / "motion_graphics"  # the pieces' SVGs, named by their content
+
+
+def _px(v):
+    return f"{round(v, 2) + 0.0:.2f}"  # (+ 0.0: never -0.00)
+
+
+def piece_markup(piece, anchor_px, r):
+    """A piece's shapes as SVG paths in a face's px (its anchor at anchor_px, r px an eye radius), as drawn at rest:
+    the paths and paints svg_to_lottie reads (a fill, or a round stroke with no fill), the palette's colors only."""
+    ax, ay = (float(v) for v in anchor_px)
+    out = []
+    for s in piece["shapes"]:
+        if s["type"] == "path":
+            d = "".join(c + " ".join(f"{_px(ax + r * x)} {_px(ay + r * y)}" for x, y in pts)
+                        for c, pts in _parse_d(s["d"], ""))
+        elif s["type"] == "circle":
+            d = generated._circle_d(ax + r * s["cx"], ay + r * s["cy"], r * s["r"])
+        else:
+            d = generated._ellipse_d(ax + r * s["cx"], ay + r * s["cy"], r * s["rx"], r * s["ry"])
+        opacity = f"{s['opacity']:.2f}"
+        if "fill" in s:
+            out.append(f'<path d="{d}" fill="{s["fill"]}" fill-opacity="{opacity}"/>')
+        else:
+            out.append(f'<path d="{d}" fill="none" stroke="{s["stroke"]}" stroke-width="{r * s["width"]:.2f}" '
+                       f'stroke-opacity="{opacity}" stroke-linecap="round" stroke-linejoin="round"/>')
+    return "".join(out)
+
+
+def _write_svg(markup, canvas):
+    """The path (relative to ROOT when under it) of a canvas-sized SVG of the markup (generated.write_part's head),
+    written once: named by its content, the same piece on the same face is the same file."""
+    w, h = canvas
+    text = (f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" fill="none" '
+            f'xmlns="http://www.w3.org/2000/svg">{markup}</svg>')
+    path = GRAPHICS_DIR / f"{hashlib.sha1(text.encode()).hexdigest()[:16]}.svg"
+    if not path.exists():
+        GRAPHICS_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # (whole or not at all: processes bake at once)
+        tmp.write_text(text)
+        tmp.replace(path)
+    return str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
+
+
+def with_graphics(rig, owned, motion):
+    """(rig, owned) with the motion's graphics added as parts of the face (a copy: the rig and owned stay as they
+    are, live_compose keeps its rigs between calls): each piece a hidden part with a bone of its name
+    (part_name: its tracks move and show it) on its anchor's bone, its pivot at the anchor + pivot × r of this face
+    (geometry["marks"]), its shapes in this face's px. Put after every part (no other part's order changes), the
+    last piece first: drawn in front, as the later shape of an SVG. owned: ("effect", GRAPHIC_BAND) each. A motion
+    without graphics: the very rig and owned."""
+    if not motion.graphics:
+        return rig, owned
+    marks = rig.geometry["marks"]
+    r = marks["r"]
+    canvas = reference()["canvas"]  # (every avatar's)
+    z = next((p["z"] for p in rig.parts if p["name"] == "exclaim"), 0)  # (the marks': the eye's)
+    out = copy.copy(rig)
+    out.parts, out.bones = list(rig.parts), dict(rig.bones)
+    out.__dict__.pop("_world_cache", None)  # (the original's: its bones only)
+    owned = dict(owned)
+    added = []
+    for g in motion.graphics:
+        anchor = np.asarray(marks[g["anchor"]], float)
+        for i, piece in enumerate(g["pieces"]):
+            name = part_name(g["name"], i)
+            pivot = anchor + r * np.asarray(piece["pivot"], float)
+            out.bones[name] = Bone(name, (float(pivot[0]), float(pivot[1])), ANCHORS[g["anchor"]])
+            added.append({"id": name, "name": name, "z": z, "x": 0.0, "y": 0.0, "width": canvas[0],
+                          "height": canvas[1], "svg": _write_svg(piece_markup(piece, anchor, r), canvas),
+                          "bone": name, "role": "generated", "hidden": True, "pivot": pivot})
+            owned[name] = ("effect", GRAPHIC_BAND)
+    out.parts += reversed(added)
+    return out, owned
+
+
+def preview_svg(graphic, motion):
+    """A graphic of a made motion alone, as the maker's 「새 그림」 shows it: on the reference face's r, each piece
+    posed as its tracks have it at the frame it is most shown at (the first of them), that show its opacity; the
+    view around the posed pieces."""
+    ref = reference()
+    r, anchor = ref["r"], np.asarray(ref["anchors"][graphic["anchor"]], float)
+    groups, corners = [], []
+    for i, piece in enumerate(graphic["pieces"]):
+        name = part_name(graphic["name"], i)
+        show = motion.opacity.get(name)
+        shows = [float(show.value(f)) if show else 100.0 for f in range(motion.frames + 1)]
+        f = shows.index(max(shows))
+        bm = motion.bones.get(name, BoneMotion())
+        dx, dy = (float(v) for v in bm.translate.value(f)) if bm.translate else (0.0, 0.0)
+        turn = float(bm.rotate.value(f)) if bm.rotate else 0.0
+        size = float(bm.scale.value(f)[0]) if bm.scale else 100.0
+        pose = {"x": dx / r, "y": dy / r, "rotate": turn, "scale": size}
+        boxes = np.array([_shape_box(s) for s in piece["shapes"]])
+        (x0, y0), (x1, y1) = boxes[:, :2].min(axis=0), boxes[:, 2:].max(axis=0)
+        corners.append(place([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], piece["pivot"], pose, r, anchor))
+        px, py = anchor + r * np.asarray(piece["pivot"], float)
+        transform = (f"translate({_px(px + dx)} {_px(py + dy)}) rotate({_px(turn)}) scale({size / 100:.4f}) "
+                     f"translate({_px(-px)} {_px(-py)})")
+        groups.append(f'<g transform="{transform}" opacity="{max(shows) / 100:.2f}">'
+                      f'{piece_markup(piece, anchor, r)}</g>')
+    pts = np.concatenate(corners)
+    pad = 0.25 * r
+    (x0, y0), (x1, y1) = pts.min(axis=0) - pad, pts.max(axis=0) + pad
+    return (f'<svg viewBox="{_px(x0)} {_px(y0)} {_px(x1 - x0)} {_px(y1 - y0)}" fill="none" '
+            f'xmlns="http://www.w3.org/2000/svg">{"".join(groups)}</svg>')
 
 
 def check_defs(graphics):

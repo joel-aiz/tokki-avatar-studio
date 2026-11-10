@@ -1,15 +1,20 @@
 import copy
+import json
 import random
+import re
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 import motion_graphics
-from motion_graphics_samples import flame, wire
+from motion_graphics_samples import flame, from_rest, wire
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+ROOT = Path(__file__).resolve().parent.parent
+SVG = "{http://www.w3.org/2000/svg}"
+sys.path.insert(0, str(ROOT / "tools"))
 
 FACES = [("faceexpression", f"faceexpression00{i}-01") for i in (1, 2, 3, 4)]
 
@@ -234,3 +239,158 @@ def test_the_eases_live_in_rig_model():
     import motion_edit
     import rig_model
     assert motion_edit.EASES is rig_model.EASES
+
+
+# ---- drawing: the pieces as parts of the face item's fragment (baked and in the preview)
+
+def made(name="u_flame"):
+    """A motion with the flame drawn (made as the motion maker makes it)."""
+    import motion_edit
+    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    return motion_edit.build(edit, None, name)
+
+
+def svg_box(svg):
+    """(x0, y0, x1, y1) px around the points (vertices and handles) of an SVG's paths."""
+    root = ET.parse(ROOT / svg).getroot()
+    nums = [float(v) for p in root.iter(f"{SVG}path") for v in re.findall(r"-?\d+\.?\d*", p.get("d"))]
+    pts = np.array(nums).reshape(-1, 2)
+    return (*pts.min(axis=0), *pts.max(axis=0))
+
+
+@pytest.fixture
+def tmp_store(tmp_path, monkeypatch):
+    import catalog_rig
+    monkeypatch.setattr(catalog_rig, "RIGGED", tmp_path / "rigged")
+    return tmp_path / "rigged"
+
+
+@pytest.mark.parametrize("src", FACES)
+def test_a_graphic_sits_at_its_anchor_in_eye_radii_on_every_face(item_rigs, src):
+    _, rig, _, owned = item_rigs(*src)
+    rig2, owned2 = motion_graphics.with_graphics(rig, owned, made())
+    g = rig.geometry["marks"]
+    bone = rig2.bones["g_flame_0"]
+    assert bone.parent == "head" and owned2["g_flame_0"] == ("effect", motion_graphics.GRAPHIC_BAND)
+    assert np.allclose((np.array(bone.pivot) - g["top"]) / g["r"], flame()["pieces"][0]["pivot"], atol=1e-6)
+    assert np.allclose((np.array(rig2.bones["g_flame_1"].pivot) - g["top"]) / g["r"],
+                       flame()["pieces"][1]["pivot"], atol=1e-6)
+    # the shape in r too: the body (a circle of 0.9 r at (0, -1) r from the head top) as wide and as placed on any face
+    part = rig2.parts[-1]
+    assert part["name"] == "g_flame_0" and part["bone"] == "g_flame_0" and part["hidden"]
+    box = np.array(svg_box(part["svg"]))
+    assert np.allclose((box[2] - box[0]) / g["r"], 1.8, atol=0.02)
+    assert np.allclose(((box[:2] + box[2:]) / 2 - g["top"]) / g["r"], [0.0, -1.0], atol=0.02)
+
+
+def test_the_last_piece_is_drawn_in_front_and_the_other_parts_keep_their_order(item_rigs):
+    _, rig, _, owned = item_rigs(*FACES[0])
+    rig2, owned2 = motion_graphics.with_graphics(rig, owned, made())
+    n = len(rig.parts)
+    assert rig2.parts[:n] == rig.parts and [p["name"] for p in rig2.parts[n:]] == ["g_flame_1", "g_flame_0"]
+    assert list(rig2.bones)[:len(rig.bones)] == list(rig.bones)
+    assert {k: v for k, v in owned2.items() if k in owned} == owned
+    # in front of the existing marks, the hats and the glasses
+    assert motion_graphics.GRAPHIC_BAND > max(b for _, b in owned.values())
+
+
+def test_with_graphics_leaves_the_rig_as_it_was(item_rigs):
+    _, rig, _, owned = item_rigs(*FACES[0])
+    parts, bones, own = list(rig.parts), dict(rig.bones), dict(owned)
+    motion_graphics.with_graphics(rig, owned, made())
+    assert rig.parts == parts and rig.bones == bones and owned == own
+    # a motion without graphics: the very rig
+    import motions as motion_defs
+    smile = motion_defs.smile()
+    assert motion_graphics.with_graphics(rig, owned, smile) == (rig, owned)
+
+
+def test_the_graphic_svg_has_only_what_is_allowed(item_rigs):
+    _, rig, _, owned = item_rigs(*FACES[2])
+    stroked = copy.deepcopy(flame())
+    stroked["pieces"][1]["shapes"].append({"type": "ellipse", "cx": 0.5, "cy": -2.0, "rx": 0.3, "ry": 0.2,
+                                           "stroke": "#4B6FE3", "width": 0.2, "opacity": 0.5})
+    import motion_edit
+    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [stroked]}, None)
+    rig2, _ = motion_graphics.with_graphics(rig, owned, motion_edit.build(edit, None, "u_s"))
+    allowed = {"d", "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap",
+               "stroke-linejoin"}
+    colors = set(motion_graphics.PALETTE.values())
+    seen = set()
+    for part in rig2.parts[len(rig.parts):]:
+        root = ET.parse(ROOT / part["svg"]).getroot()
+        assert root.tag == f"{SVG}svg"
+        for el in root:
+            assert el.tag == f"{SVG}path" and set(el.attrib) <= allowed and not list(el)
+            paint = "fill" if el.get("fill") != "none" else "stroke"
+            assert el.get(paint) in colors
+            seen.add(paint)
+            if paint == "stroke":
+                assert el.get("stroke-linecap") == el.get("stroke-linejoin") == "round"
+                assert float(el.get("stroke-width")) == pytest.approx(0.2 * rig.geometry["marks"]["r"], abs=0.01)
+                assert el.get("stroke-opacity") == "0.50"
+    assert seen == {"fill", "stroke"}
+
+
+def test_the_baked_fragment_and_the_live_preview_draw_the_same_graphic(catalog, head_box, tmp_store):
+    import catalog_rig
+    slot, item = FACES[0]
+    catalog_rig.generate([(slot, item)], ["smile"], catalog=catalog)  # (the static fragment, the face live)
+    motion = made()
+    catalog_rig.rig_item(catalog, slot, item, False, [motion], head_box)
+    baked = json.loads(catalog_rig.fragment_path(slot, item, motion.name).read_text())
+    names = ["g_flame_0", "g_flame_1"]
+    assert [l["nm"] for l in baked["layers"] if l["nm"].startswith("g_")] == ["g_flame_1", "g_flame_0"]
+    meta = {m["nm"]: m for m in baked["meta"]["layers"]}
+    assert all(meta[n]["band"] == motion_graphics.GRAPHIC_BAND and meta[n]["layerKey"] == "effect" for n in names)
+    assert meta["g_flame_1"]["order"] < meta["g_flame_0"]["order"]
+    assert all(baked["bones"][n]["parent"] == "head" for n in names)
+    lottie, _ = catalog_rig.live_compose(catalog, {slot: item}, motion, head_box, {})
+    live = {l["nm"]: l for l in lottie["layers"]}
+    for layer in (l for l in baked["layers"] if l["nm"] in names):
+        assert live[layer["nm"]]["shapes"] == layer["shapes"] and live[layer["nm"]]["ks"] == layer["ks"]
+        assert live[layer["nm"]]["ks"]["o"]["a"] == 1  # shown by its own track
+    for n in names:  # the bone moves by the motion's track, about its pivot on this face
+        bone = live[f"bone:{n}"]["ks"]
+        assert bone["a"]["k"][:2] == baked["bones"][n]["pivot"] and bone["p"]["a"] == 1
+    # stacked in front of every other layer of the face (the band over the marks')
+    shapes = [l["nm"] for l in lottie["layers"] if l["ty"] == 4]
+    assert shapes[:2] == ["g_flame_1", "g_flame_0"]
+
+
+def test_motions_without_graphics_bake_the_same_fragments(catalog, head_box, tmp_store):
+    """The fragments of a motion without graphics are what the code made before graphics were drawn: written by
+    rig_item and made here the old way (motion_layers, export_lottie, item_fragment on the rig as it is)."""
+    import catalog_rig
+    import motions as motion_defs
+    from fragments import item_fragment, motion_layers
+    from export_lottie import export_lottie
+    for slot, item in (FACES[0], FACES[2]):
+        _, rig, canvas, owned = catalog_rig.item_rig(catalog, slot, item, head_box)
+        moves = [motion_defs.smile(), motion_defs.angry()]
+        catalog_rig.rig_item(catalog, slot, item, True, moves, head_box)
+        static = json.loads(catalog_rig.static_path(slot, item).read_text())
+        for m in moves:
+            names = motion_layers(rig, m, owned, static)
+            old = item_fragment(rig, export_lottie(rig, m, canvas, catalog_rig.BAKE_STEP, only=names), owned,
+                                {"slot": slot, "item": item, "motion": m.name})
+            got = json.loads(catalog_rig.fragment_path(slot, item, m.name).read_text())
+            assert got == json.loads(json.dumps(old)), (item, m.name)
+            assert not any(l["nm"].startswith("g_") for l in got["layers"])
+
+
+def test_the_preview_is_the_graphic_alone_at_its_most_shown_frame():
+    motion = made()
+    svg = motion_graphics.preview_svg(motion.graphics[0], motion)
+    root = ET.fromstring(svg)
+    assert root.tag == f"{SVG}svg"
+    x, y, w, h = (float(v) for v in root.get("viewBox").split())
+    r = motion_graphics.reference()["r"]
+    # around the graphic only: a few eye radii, not the canvas
+    assert 1.5 * r < w < 6 * r and 2 * r < h < 8 * r
+    groups = [el for el in root if el.tag == f"{SVG}g"]
+    assert len(groups) == 2 and all(float(g.get("opacity")) == pytest.approx(1.0) for g in groups)
+    assert all(g.get("transform") for g in groups)
+    # the posed pieces lie within the view
+    top = np.array(motion_graphics.reference()["anchors"]["top"])
+    assert x < top[0] < x + w and y < top[1] - 1.0 * r < y + h

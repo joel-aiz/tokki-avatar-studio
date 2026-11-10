@@ -51,6 +51,7 @@ from pathlib import Path
 import numpy as np
 
 import accessories
+import motion_graphics
 from auto_rig import ARM_FRONT, ARM_FRONT_COVER, ARM_FRONT_EDGE, ARM_FRONT_FORE, arm_front_side, build_rig
 import motion_types
 from catalog_model import FIXES, Catalog
@@ -416,6 +417,14 @@ def item_rig(catalog, slot, item, head_box):
     return scene, rig, canvas, owned
 
 
+def drawn_rig(slot, rig, owned, motion):
+    """(rig, owned) a motion's fragment of the item is made from: the face expression item's with the motion's own
+    graphics added (motion_graphics.with_graphics, a copy), else as they are. The bake and the preview alike."""
+    if slot == FACE_SLOT and motion.graphics:
+        return motion_graphics.with_graphics(rig, owned, motion)
+    return rig, owned
+
+
 def rig_item(catalog, slot, item, need_static, motions, head_box):
     """Write the item's static fragment (need_static) and its fragments for the motions.
     Returns (notes, roles, covers_eyes or None, {motion: has its own fragment})."""
@@ -438,11 +447,12 @@ def rig_item(catalog, slot, item, need_static, motions, head_box):
 
     def bake(motion, name):
         baked = accessories.with_tail_sway(motion) if sway else motion  # the tail sways over the motion's bend
-        names = motion_layers(rig, baked, owned, static_frag)
+        drawn, drawn_owned = drawn_rig(slot, rig, owned, baked)
+        names = motion_layers(drawn, baked, drawn_owned, static_frag)
         path = fragment_path(slot, item, name)
         if names:
-            lottie = export_lottie(rig, baked, canvas, BAKE_STEP, only=names)
-            write_json(path, item_fragment(rig, lottie, owned, {**meta, "motion": name}))
+            lottie = export_lottie(drawn, baked, canvas, BAKE_STEP, only=names)
+            write_json(path, item_fragment(drawn, lottie, drawn_owned, {**meta, "motion": name}))
         elif path.exists():
             path.unlink()
         return bool(names)
@@ -726,11 +736,13 @@ def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade
         if not static_path(*src).exists():
             return None
         static = json.loads(static_path(*src).read_text())
-        if not is_live(entry, src, legs, motion.opacity):
+        drawn = src[0] == FACE_SLOT and motion.graphics  # (the face draws them whatever it was rigged for)
+        if not drawn and not is_live(entry, src, legs, motion.opacity):
             return static, None
         if src not in rigs:
             rigs[src] = item_rig(catalog, *src, head_box)
         _, rig, canvas, owned = rigs[src]
+        rig, owned = drawn_rig(src[0], rig, owned, motion)  # (a copy: the kept rig stays as it is)
         baked = accessories.with_tail_sway(motion) if "tailsway" in accessories.load().get(src[1], {}) else motion
         names = motion_layers(rig, baked, owned, static)
         if not names:
