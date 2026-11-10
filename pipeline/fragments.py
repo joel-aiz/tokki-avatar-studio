@@ -45,6 +45,8 @@ def motion_hash(motion):
     """What the fragments of a motion depend on (not its face_span: compose-time only)."""
     data = {"fps": motion.fps, "frames": motion.frames, "bones": motion.bones, "morphs": motion.morphs,
             "opacity": motion.opacity, "tints": motion.tints}
+    if motion.graphics:  # (only then: the hash of a motion without graphics stays what it was)
+        data["graphics"] = motion.graphics
     return hashlib.sha1(json.dumps(_plain(data), sort_keys=True).encode()).hexdigest()[:16]
 
 

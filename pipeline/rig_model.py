@@ -101,6 +101,10 @@ class Motion:
     # compose() dims eye-covering items over this span; it does not affect the fragments.
     face_span: tuple = None
     check_frames: list = None                  # frames rendered during verification
+    # Graphics drawn for this motion alone (motion maker): [{"name", "anchor", "pieces": [{"pivot", "shapes"}]}], the
+    # shapes already cleaned. Only the shapes: how they move is in the ordinary tracks g_<name>_<i> (bones, opacity).
+    # None for every motion that has none, and then nothing about it differs (the hash, the JSON).
+    graphics: list = None
 
 
 def translate_m(x, y):

@@ -1,9 +1,15 @@
+import copy
 import json
 
 import numpy as np
 
+import accessories
 import catalog_rig
+import fragments
+import joint_rules
 import motion_data
+import motion_types
+import motions
 from rig_model import BoneMotion, Motion, Track
 
 
@@ -43,3 +49,32 @@ def test_same_frames_tells_a_changed_motion_apart():
     changed = motion_data.motion_from_data(motion_data.motion_to_data(m))
     changed.opacity["spark"] = Track([(0, 0.0), (30, 100.0)])
     assert not motion_data.same_frames(m, changed)  # a track only one of them has
+
+
+G = [{"name": "flame", "anchor": "top", "pieces": [{"pivot": [0.0, 0.0], "shapes": [
+    {"type": "circle", "cx": 0.0, "cy": -1.0, "r": 0.8, "fill": "#F2463A", "opacity": 1.0}]}]}]
+
+
+def test_a_motion_without_graphics_reads_and_hashes_as_before():
+    m = motions.smile()
+    d = motion_data.motion_to_data(m)
+    assert "graphics" not in d
+    assert fragments.motion_hash(motion_data.motion_from_data(d)) == fragments.motion_hash(m)
+    d.pop("graphics", None)
+    assert motion_data.motion_from_data(d).graphics is None
+
+
+def test_graphics_go_to_json_and_back_and_change_the_hash():
+    m = motions.smile()
+    h = fragments.motion_hash(m)
+    m.graphics = copy.deepcopy(G)
+    back = motion_data.motion_from_data(json.loads(json.dumps(motion_data.motion_to_data(m))))
+    assert back.graphics == G and fragments.motion_hash(back) != h
+
+
+def test_graphics_survive_every_motion_transform():
+    m = motions.wave()
+    m.graphics = copy.deepcopy(G)
+    for out in (joint_rules.conform(m), motions.with_held(m), accessories.with_tail_sway(m),
+                *(motion_types.variant(m, t) for t in motion_types.TYPES)):
+        assert out.graphics == G

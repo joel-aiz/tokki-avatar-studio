@@ -5,6 +5,8 @@ the round trip must not change a single frame. Track keys are [[frame, value]] (
 list of numbers) and eases are [[x1, y1, x2, y2]], one per segment. A BoneMotion keeps only the
 tracks it has (translate / rotate / scale); tints are {role: [color, track]}.
 """
+import copy
+
 import numpy as np
 
 from rig_model import BoneMotion, Motion, Track
@@ -35,7 +37,7 @@ def track_from_data(d):
 
 
 def motion_to_data(m):
-    return {
+    data = {
         "name": m.name, "fps": m.fps, "frames": m.frames,
         "bones": {b: {k: track_to_data(getattr(bm, k)) for k in BONE_TRACKS if getattr(bm, k) is not None}
                   for b, bm in m.bones.items()},
@@ -46,6 +48,9 @@ def motion_to_data(m):
         "face_span": list(m.face_span) if m.face_span is not None else None,
         "check_frames": [_plain(f) for f in m.check_frames] if m.check_frames is not None else None,
     }
+    if m.graphics:  # (no key without: a motion with none is the JSON it always was)
+        data["graphics"] = copy.deepcopy(m.graphics)
+    return data
 
 
 def motion_from_data(d):
@@ -58,7 +63,8 @@ def motion_from_data(d):
         opacity={part: track_from_data(t) for part, t in d["opacity"].items()},
         tints={role: (color, track_from_data(t)) for role, (color, t) in d["tints"].items()},
         face_span=tuple(d["face_span"]) if d["face_span"] is not None else None,
-        check_frames=list(d["check_frames"]) if d["check_frames"] is not None else None)
+        check_frames=list(d["check_frames"]) if d["check_frames"] is not None else None,
+        graphics=copy.deepcopy(d["graphics"]) if d.get("graphics") else None)
 
 
 def _tracks(m):
