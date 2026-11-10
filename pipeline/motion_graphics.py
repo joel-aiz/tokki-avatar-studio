@@ -56,7 +56,7 @@ MAX_GRAPHICS = 4     # graphics in a motion
 MAX_PIECES = 8       # pieces in a graphic
 MAX_SHAPES = 6       # shapes in a piece
 MAX_COMMANDS = 40    # commands in a path
-MAX_KEYS = 16        # keys of a piece (as given: the hidden ends may add two)
+MAX_KEYS = 16        # keys of a piece of its own (the hidden keys at and next to the ends not counted)
 COORD = 8.0          # |shape coordinate|, |pivot| in r
 MOVE = 12.0          # |key x, y| in r
 SCALE = (0, 300)     # key scale, %
@@ -544,6 +544,24 @@ def _free(name, used):
         k += 1
 
 
+def _own_keys_capped(raw, frames, fixes, what):
+    """A piece's keys with at most MAX_KEYS of its own: the hidden keys at the frames cleaning hides (the ends and
+    the frames next to them, as _keys adds) are not counted, so a cleaned piece (a draft continued) cleans to itself.
+    Past the cap, its own keys from the back are left out (said)."""
+    ends = {0, HIDDEN_ENDS, frames - HIDDEN_ENDS, frames}
+    hidden_end = [isinstance(k, dict) and k.get("frame") in ends and k.get("show") == 0 for k in raw]
+    own = len(raw) - sum(hidden_end)
+    if own <= MAX_KEYS:
+        return raw
+    fixes.append(f"{what} {own}개 → {MAX_KEYS}개 (상한이라 뒤의 것을 뺌)")
+    out, kept = [], 0
+    for k, end in zip(raw, hidden_end):
+        if end or kept < MAX_KEYS:
+            out.append(k)
+            kept += not end
+    return out
+
+
 def _clean_piece(p, frames, fixes, where, keyed):
     p = _obj(p, where, ("pivot", "shapes", "keys") if keyed else ("pivot", "shapes"))
     pivot = p.get("pivot", [0.0, 0.0])
@@ -557,7 +575,7 @@ def _clean_piece(p, frames, fixes, where, keyed):
         return None
     out = {"pivot": pivot, "shapes": shapes}
     if keyed:
-        keys = _keys(_capped(_list(p, "keys", where), MAX_KEYS, fixes, f"{where} 키"), frames, fixes, where)
+        keys = _keys(_own_keys_capped(_list(p, "keys", where), frames, fixes, f"{where} 키"), frames, fixes, where)
         if not keys:
             fixes.append(f"{where}: 키가 없어 보이지 않으므로 뺌")
             return None

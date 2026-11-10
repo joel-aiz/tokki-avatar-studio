@@ -37,6 +37,7 @@ import motion_edit
 import motion_graphics
 import motion_style
 import motions as motion_defs
+import rig_pose
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "catalog" / "motion_create_examples.json"
@@ -228,15 +229,18 @@ anchor and eye size, so it fits any face.
 "rx", "ry", "paint": "fill"|"stroke", "color", "width", "opacity"}}. A path's "d": the commands M L H V C Q Z only, \
 absolute, numbers to 2 decimals; a circle: cx, cy and rx == ry its radius; an ellipse: cx, cy, rx, ry.
 - Flat, as the marks: a shape is one fill or one stroke of one color, never both: no outlines, no highlights, no \
-gradients or shading; a shape on another of another color is a flat second shape. A stroke's "width" is in r, \
-{stroke_lo}..{stroke_hi} as the marks' lines (a fill: 0). "opacity" {opacity_lo}..1, mostly 1.
+gradients or shading; a shape on another of another color is a flat second shape. A stroke over a fill only in the \
+fill's own color, to round its corners (as star_a); never a line of another color around a fill. A stroke's \
+"width" is in r, {stroke_lo}..{stroke_hi} as the marks' lines (a fill: 0). "opacity" {opacity_lo}..1, mostly 1.
 - Colors: the palette's only (name hex): {palette}. White only as a fill.
 - Size: about a mark's: all a graphic shows at one time within about {mark_max} r across (the largest mark; past \
 {big} r is warned), and within the canvas at every frame it shows (past it, it is shrunk toward its anchor). Keep \
-it off the eyes and the mouth unless asked (covering is warned). A piece moves at most about {speed} r a frame (the \
-marks' fastest; past {fast} r is warned).
+it off the eyes and the mouth unless asked (covering is warned), and not at a mark's anchor while that mark shows \
+(the motion's or its base's: warned; the marks show at {mark_anchors}). A piece moves at most about {speed} r a \
+frame (the marks' fastest; past {fast} r is warned).
 - At most {max_graphics} graphics, {max_pieces} pieces in a graphic, {max_shapes} shapes in a piece, \
-{max_commands} commands in a path, {max_keys} keys in a piece. Coordinates and pivots within ±{coord} r; a move \
+{max_commands} commands in a path, {max_keys} keys of its own in a piece (the hidden keys at and next to the ends \
+not counted). Coordinates and pivots within ±{coord} r; a move \
 within ±{move} r; scale {scale_lo}..{scale_hi}%; rotate within ±{rotate}°.
 - Keys: {{"frame", "x", "y", "rotate", "scale", "show", "ease"}}. A point p of a piece is drawn at anchor + pivot + \
 R(rotate)·(scale/100)·(p − pivot) + (x, y): turned clockwise and sized about the pivot, then moved by x, y (r). \
@@ -289,7 +293,8 @@ def _anchor_lines(ref):
     from it, in r of the reference face."""
     (w, h), r = ref["canvas"], ref["r"]
     lines = []
-    for name, about in ANCHOR_ABOUT.items():
+    for name in motion_graphics.ANCHORS:  # (a new anchor with no ANCHOR_ABOUT fails here, as it should)
+        about = ANCHOR_ABOUT[name]
         ax, ay = ref["anchors"][name]
         eyes = " and ".join(f"({(ex - ax) / r:.1f}, {(ey - ay) / r:.1f})" for ex, ey, _ in ref["eyes"])
         x0, y0, x1, y1 = ref["mouth"]
@@ -297,6 +302,15 @@ def _anchor_lines(ref):
                      f"down {(h - ay) / r:.1f}. The eyes' centres at {eyes}, the mouth x {(x0 - ax) / r:.1f}.."
                      f"{(x1 - ax) / r:.1f}, y {(y0 - ay) / r:.1f}..{(y1 - ay) / r:.1f}")
     return "\n".join(lines)
+
+
+def _mark_anchors(ref):
+    """Where the marks (rig_pose.MARK_CLIPS) show, by the anchor the warnings take them at
+    (motion_graphics.mark_anchor): "spot (anger, …), top (stars)"."""
+    at = {}
+    for name, (_, parts) in rig_pose.MARK_CLIPS.items():
+        at.setdefault(motion_graphics.mark_anchor(name, parts, ref), []).append(name)
+    return ", ".join(f"{anchor} ({', '.join(names)})" for anchor, names in at.items())
 
 
 def _graphics_rules():
@@ -307,7 +321,7 @@ def _graphics_rules():
     marks = "\n".join(f"  - {name} ({ref['marks'][name]['anchor']}): "
                       + json.dumps([_wire_shape(s) for s in ref["marks"][name]["shapes"]])
                       for name in PROMPT_MARKS)
-    return {"anchors": _anchor_lines(ref), "marks": marks,
+    return {"anchors": _anchor_lines(ref), "marks": marks, "mark_anchors": _mark_anchors(ref),
             "palette": ", ".join(f"{name} {color}" for name, color in g.PALETTE.items()),
             "stroke_lo": f"{ref['strokes'][0]:g}", "stroke_hi": f"{ref['strokes'][1]:g}",
             "opacity_lo": f"{g.OPACITY[0]:g}", "mark_max": f"{ref['markMax']:g}",

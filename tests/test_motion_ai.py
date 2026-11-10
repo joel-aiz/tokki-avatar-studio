@@ -526,8 +526,16 @@ def test_the_system_text_shows_the_marks_in_the_answers_form():
     ref = motion_graphics.reference()
     shown = [n for n in ref["marks"] if f"- {n} (" in t]
     assert len(shown) >= 6 and "anger" in shown
-    assert '"paint": "stroke"' in t and '"fill":' not in t.split("# Examples")[0].split("# New graphics")[1]
-    assert ref["marks"]["anger"]["shapes"][0]["d"] in t
+    assert t.count("\n# New graphics\n") == 1
+    section = t.split("\n# New graphics\n")[1].split("\n# The vocabulary")[0]
+    assert "- The marks there are" in section and "- anger (spot)" in section  # (the examples are in it)
+    assert '"paint": "stroke"' in section and '"fill":' not in section
+    assert ref["marks"]["anger"]["shapes"][0]["d"] in section
+    # outlines are never a second shape; a mark's anchor is not drawn at while it shows
+    assert "never a line of another color around a fill" in section
+    assert "not at a mark's anchor while that mark shows" in section and "top (stars)" in section
+    for name in motion_graphics.ANCHORS:
+        assert f"  - {name}: " in section
     for name, color in motion_graphics.PALETTE.items():
         assert f"{name} {color}" in t
     assert f"{ref['markMax']:g}" in t and f"{ref['strokes'][0]:g}" in t and f"{ref['strokes'][1]:g}" in t

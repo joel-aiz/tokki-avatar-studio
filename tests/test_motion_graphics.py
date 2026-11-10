@@ -108,6 +108,27 @@ def test_a_cleaned_graphic_cleans_to_itself():
     assert motion_graphics.clean_graphics(copy.deepcopy(once), 60, fixes) == once and fixes == []
 
 
+def test_a_cleaned_piece_of_the_most_keys_cleans_to_itself():
+    """A draft continued: its cleaned piece of MAX_KEYS keys of its own came back with the hidden end keys cleaning
+    added (0, 1, last-1, last); those are not counted, so none of its own keys is cut the second time."""
+    g = flame()
+    g["pieces"] = g["pieces"][:1]
+    g["pieces"][0]["keys"] = [{"frame": 4 + 3 * i, "y": -0.05 * i, "scale": 100, "show": 100}
+                              for i in range(motion_graphics.MAX_KEYS)]
+    fixes = []
+    once = motion_graphics.clean_graphics([g], 60, fixes)
+    assert not any("상한" in f for f in fixes)
+    assert len(once[0]["pieces"][0]["keys"]) > motion_graphics.MAX_KEYS  # (the hidden ends added)
+    again = []
+    assert motion_graphics.clean_graphics(copy.deepcopy(once), 60, again) == once and again == []
+    # over the cap of its own: cut from the back and said, the hidden ends kept
+    g["pieces"][0]["keys"].append({"frame": 52, "y": -0.8, "show": 100})
+    fixes = []
+    out = motion_graphics.clean_graphics([g], 60, fixes)
+    assert any(f"{motion_graphics.MAX_KEYS + 1}개 → {motion_graphics.MAX_KEYS}개" in f for f in fixes)
+    assert 52 not in [k["frame"] for k in out[0]["pieces"][0]["keys"]]
+
+
 def test_an_off_palette_color_snaps_to_the_nearest_and_is_said():
     g = flame(); g["pieces"][0]["shapes"][0]["fill"] = "#FF0000"
     fixes = []; out = motion_graphics.clean_graphics([g], 60, fixes)
