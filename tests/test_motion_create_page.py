@@ -110,6 +110,17 @@ def test_going_on_from_one_draft_to_another_keeps_what_the_designer_chose_and_a_
     assert out["backToV1"]["options"] == base_list and out["backToV1"]["disabled"] is False, out
 
 
+def test_back_to_v1_shows_a_gone_base_by_its_name():
+    """「v1로 되돌리기」 puts v1's base in the box as going on from a draft does: a base no longer in the list is its
+    name (a temporary option), not a blank box that would silently make from nothing."""
+    out = run("v1-gone")
+    base_list = [["", ""], ["sad", "sad"], ["angry", "angry"]]
+    gone = base_list + [["vanished", "vanished (모션 목록에 없음)"]]
+    assert out["backToV1"] == {"base": "vanished", "disabled": False, "options": gone, "request": "a"}, out
+    assert out["continuing"]["base"] == "angry" and out["continuing"]["options"] == base_list, out
+    assert out["again"]["base"] == "vanished" and out["again"]["options"] == gone, out
+
+
 def test_another_draft_chosen_while_the_make_is_sent_is_not_wiped_by_it():
     out = run("continue-race")
     assert [p["fromDraft"] for p in out["posts"]] == ["d1"], out  # (the make went on from the draft it was pressed with)

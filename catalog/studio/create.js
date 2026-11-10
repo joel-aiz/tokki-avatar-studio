@@ -113,12 +113,17 @@
     createGoneBase?.remove();
     createGoneBase = null;
     sel.disabled = !!c;
-    if (!c) return;
-    sel.value = c.base || "";
-    if (c.base && sel.value !== c.base) {  // (a base that is no motion of the list now: its name, not a blank box; the make says it is gone)
-      createGoneBase = new Option(`${c.base} (모션 목록에 없음)`, c.base);
+    if (c) setCreateBase(c.base);
+  }
+  // the base box set to a draft's base. One that is no motion of the list now shows its name (a temporary option, gone at
+  // the next renderCreateContinuing), not a blank box; the make says it is gone
+  function setCreateBase(base) {
+    const sel = $("create-base");
+    sel.value = base || "";
+    if (base && sel.value !== base) {
+      createGoneBase = new Option(`${base} (모션 목록에 없음)`, base);
       sel.append(createGoneBase);
-      sel.value = c.base;
+      sel.value = base;
     }
   }
   function continueDraft(v) {
@@ -325,7 +330,7 @@
     createShown = 1;
     clearContinuing(false);  // (the boxes are v1's now, not a draft's to go on from)
     $("create-request").value = d.request;
-    $("create-base").value = d.base || "";
+    setCreateBase(d.base);
     $("create-style").value = CREATE_STYLES.has(d.style) ? d.style : "reuse";
     renderCreateHistory();
     showCreateDraft();

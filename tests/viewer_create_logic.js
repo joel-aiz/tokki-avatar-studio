@@ -13,6 +13,8 @@
 //                 draft whose base is no longer in the list shows its name in the box (a temporary option)
 //   continue-race  another 「이어서 고치기」 pressed while the POST is in flight: the accepted make does not wipe it
 //   graphics-panel  the 「새 그림」 panel of the draft shown: a card each, hidden when there are none
+//   v1-gone       「v1로 되돌리기」 when v1's base is no longer in the list: its name in the box (a temporary option), gone
+//                 once another draft is gone on from
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -194,6 +196,19 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", 
     out.old = await show(3);  // (a draft kept before graphics: no key)
     await show(1);
     out.empty = await show(0);
+  } else if (scenario === "v1-gone") {
+    const base = selectLike(element("create-base"), ["", "sad", "angry"]);
+    const state = () => ({ base: base.value, disabled: base.disabled, options: base.options(),
+                           request: element("create-request").value });
+    vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "a", base: "vanished", graphics: []},
+                                       {v: 2, draftId: "d2", request: "b", base: "angry", graphics: []}); createShown = 2;`, sandbox);
+    base.value = "sad";
+    element("btn-create-v1").onclick();
+    out.backToV1 = state();
+    vm.runInContext("continueDraft(2)", sandbox);
+    out.continuing = state();
+    element("btn-create-v1").onclick();  // (again, the option made anew, not twice)
+    out.again = state();
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));
