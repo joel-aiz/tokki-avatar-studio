@@ -154,8 +154,25 @@ def test_the_ends_are_hidden_and_a_one_frame_pop_is_spread():
                                            {"frame": 30, "show": 100}, {"frame": 31, "show": 0}]
     fixes = []; keys = motion_graphics.clean_graphics([g], 40, fixes)[0]["pieces"][0]["keys"]
     n = motion_graphics.SHOW_FRAMES
-    assert [(k["frame"], k["show"]) for k in keys] == [(0, 0), (n, 100), (30, 100), (30 + n, 0), (40, 0)]
-    assert fixes
+    # (0 and 1: hidden, the first frame and the one next to it; 31 → 30 + n: spread)
+    assert [(k["frame"], k["show"]) for k in keys] == [(0, 0), (1, 0), (30, 100), (30 + n, 0), (40, 0)]
+    assert any("1프레임: 처음·끝 둘째 프레임이라 보임 100 → 0" in f for f in fixes), fixes
+
+
+def test_the_frames_next_to_the_ends_are_hidden_too():
+    """A piece is hidden on frame 1 and on the last but one (its bone goes to rest on the first and the last frame,
+    and a player draws between frames): a key there shown is hidden, else a hidden key is put in where it showed."""
+    g = flame(); g["pieces"][0]["keys"] = [{"frame": 0, "show": 0}, {"frame": 10, "y": -1.0, "show": 100},
+                                           {"frame": 50, "show": 100}, {"frame": 59, "show": 100}]
+    fixes = []; keys = motion_graphics.clean_graphics([g], 60, fixes)[0]["pieces"][0]["keys"]
+    assert [(k["frame"], k["show"]) for k in keys][:2] == [(0, 0), (1, 0)]
+    assert [(k["frame"], k["show"]) for k in keys][-2:] == [(59, 0), (60, 0)]
+    first = next(k for k in keys if k["frame"] == 1)  # on the pose it was going through
+    assert first["y"] == pytest.approx(motion_graphics.values_at(
+        [{"frame": 0, "x": 0, "y": 0, "rotate": 0, "scale": 100, "show": 0, "ease": "inout"},
+         {"frame": 10, "x": 0, "y": -1.0, "rotate": 0, "scale": 100, "show": 100, "ease": "inout"}], 1)["y"], abs=1e-3)
+    assert any("1프레임에 보임 0인 키를 더함" in f for f in fixes) and any("59프레임" in f for f in fixes)
+    assert _pops(keys) == []
 
 
 def _pops(keys):
@@ -173,11 +190,13 @@ def test_densely_alternating_keys_never_pop_and_each_key_is_said_once():
 
 
 def test_keys_that_cannot_move_have_the_shown_side_softened():
-    g = flame(); g["pieces"][0]["keys"] = [{"frame": 0, "show": 0}, {"frame": 1, "show": 100}, {"frame": 2, "show": 0}]
+    g = flame(); g["pieces"][0]["keys"] = [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}, {"frame": 2, "show": 100},
+                                           {"frame": 3, "show": 0}]
     fixes = []; keys = motion_graphics.clean_graphics([g], 30, fixes)[0]["pieces"][0]["keys"]
-    # (0 → 1: neither key can move, 0 is the first frame and 1 sits next to it; 1 → 2: the hidden key goes out)
+    # (1 → 2: neither key can move, 1 is next to the first frame and 3 is next to 2; 2 → 3: the hidden key goes out)
     n = motion_graphics.SHOW_FRAMES
-    assert [(k["frame"], k["show"]) for k in keys] == [(0, 0), (1, motion_graphics.POP - 1), (1 + n, 0), (30, 0)]
+    assert [(k["frame"], k["show"]) for k in keys] == [(0, 0), (1, 0), (2, motion_graphics.POP - 1), (2 + n, 0),
+                                                       (30, 0)]
     assert any("100 → 49" in f for f in fixes)
 
 
@@ -191,6 +210,8 @@ def test_no_random_keys_are_left_popping():
         fixes = []; out = motion_graphics.clean_graphics([g], frames, fixes)[0]["pieces"][0]["keys"]
         assert _pops(out) == [], keys
         assert out[0]["show"] == 0 and out[-1]["show"] == 0
+        for f in (0, 1, frames - 1, frames):  # (the bone's rest at the ends comes and goes unseen)
+            assert motion_graphics.values_at(out, f)["show"] == 0, (keys, f)
 
 
 def test_a_hidden_piece_off_the_canvas_does_not_shrink_its_graphic():
@@ -201,9 +222,9 @@ def test_a_hidden_piece_off_the_canvas_does_not_shrink_its_graphic():
 
 
 def test_a_graphic_past_the_canvas_is_shrunk_toward_its_anchor():
-    g = flame(); g["pieces"][0]["keys"][1]["y"] = -11.0   # 머리 위 11r: 대표 얼굴에서 캔버스 위로 나감
+    g = flame(); g["pieces"][0]["keys"][2]["y"] = -11.0   # 머리 위 11r(8프레임): 대표 얼굴에서 캔버스 위로 나감
     fine = motion_graphics.clean_graphics([flame()], 60, [])[0]
-    fine["pieces"][0]["keys"][1]["y"] = -11.0
+    fine["pieces"][0]["keys"][2]["y"] = -11.0
     assert not motion_graphics.inside_canvas(fine, 60)
     fixes = []; out = motion_graphics.clean_graphics([g], 60, fixes)
     assert any("줄" in f for f in fixes)
@@ -256,6 +277,13 @@ def svg_box(svg):
     nums = [float(v) for p in root.iter(f"{SVG}path") for v in re.findall(r"-?\d+\.?\d*", p.get("d"))]
     pts = np.array(nums).reshape(-1, 2)
     return (*pts.min(axis=0), *pts.max(axis=0))
+
+
+@pytest.fixture(autouse=True)
+def graphics_dir(tmp_path, monkeypatch):
+    """The pieces' SVGs a test draws go to its own folder, not build/motion_graphics."""
+    monkeypatch.setattr(motion_graphics, "GRAPHICS_DIR", tmp_path / "motion_graphics")
+    return tmp_path / "motion_graphics"
 
 
 @pytest.fixture
@@ -330,6 +358,41 @@ def test_the_graphic_svg_has_only_what_is_allowed(item_rigs):
                 assert float(el.get("stroke-width")) == pytest.approx(0.2 * rig.geometry["marks"]["r"], abs=0.01)
                 assert el.get("stroke-opacity") == "0.50"
     assert seen == {"fill", "stroke"}
+
+
+@pytest.mark.parametrize("paint", ["fill", "stroke"])
+@pytest.mark.parametrize("color", ['#F2463A" onload="x', "#123456", "red", 7])
+def test_only_palette_colors_are_ever_written_into_the_svg(paint, color):
+    """A stored or imported motion's shapes come here uncleaned: a color is the one string written into an
+    attribute, so anything but the palette's is refused there."""
+    shape = {"type": "circle", "cx": 0.0, "cy": 0.0, "r": 1.0, paint: color, "opacity": 1.0}
+    if paint == "stroke":
+        shape["width"] = 0.3
+    with pytest.raises(ValueError):
+        motion_graphics.piece_markup({"pivot": [0.0, 0.0], "shapes": [shape]}, [100.0, 100.0], 20.0)
+
+
+def test_the_svgs_go_to_their_folder(item_rigs, graphics_dir):
+    _, rig, _, owned = item_rigs(*FACES[0])
+    rig2, _ = motion_graphics.with_graphics(rig, owned, made())
+    assert all(Path(p["svg"]).parent == graphics_dir for p in rig2.parts[len(rig.parts):])
+
+
+def test_a_preview_kept_rig_draws_a_motion_without_graphics_without_them(catalog, head_box, tmp_store):
+    """The live preview keeps its rigs between motions (live_compose's rigs): one with graphics, then one without,
+    the second has none of the first's pieces."""
+    import catalog_rig
+    import motion_edit
+    slot, item = FACES[0]
+    catalog_rig.generate([(slot, item)], ["smile"], catalog=catalog)
+    rigs = {}
+    drawn, _ = catalog_rig.live_compose(catalog, {slot: item}, made(), head_box, rigs)
+    assert any(l["nm"].startswith(("g_", "bone:g_")) for l in drawn["layers"])
+    plain = motion_edit.build(motion_edit.clean_edit(from_rest(60), None)[0], None, "u_plain")
+    after, _ = catalog_rig.live_compose(catalog, {slot: item}, plain, head_box, rigs)
+    assert len(rigs) == 1 and not any(l["nm"].startswith(("g_", "bone:g_")) for l in after["layers"])
+    _, rig, _, owned = rigs[(slot, item)]
+    assert not any(n.startswith("g_") for n in (*rig.bones, *owned))
 
 
 def test_the_baked_fragment_and_the_live_preview_draw_the_same_graphic(catalog, head_box, tmp_store):

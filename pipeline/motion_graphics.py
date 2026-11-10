@@ -66,6 +66,7 @@ OPACITY = (0.3, 1.0)
 NAME = re.compile(r"[a-z][a-z0-9]{0,15}")
 WIDTH_DEFAULT = 0.3  # a stroke given no width: the anger vein's
 POP = 50             # a change of show this big takes SHOW_FRAMES at least
+HIDDEN_ENDS = 1      # hidden this many frames next to each end too (the bone's rest there: _hide_next_to_ends)
 FIT_STEP = 0.05      # a graphic past the canvas shrinks by steps of this
 
 # the marks' and effects' colors (generated.py), and the black of the thought bubble's dots and the swirl's line
@@ -462,8 +463,31 @@ def _keys(raw, frames, fixes, where):
         else:
             keys.insert(0 if end == 0 else len(keys), {**near, "frame": end, "show": 0.0, "ease": "inout"})
             fixes.append(f"{where}: {end}프레임 키가 없어 가까운 키의 자리에 보임 0으로 더함")
-    _spread(keys, frames, fixes, where)
+    _hide_next_to_ends(keys, frames, fixes, where)
+    _spread(keys, frames, fixes, where)  # (after: a show changed here never pops)
     return keys
+
+
+def _hide_next_to_ends(keys, frames, fixes, where):
+    """Hidden on the second and the second-to-last frame too (HIDDEN_ENDS): the bone goes to rest on the first and
+    the last frame (graphic_tracks), and a player draws between frames (lottie-web: half frames on a 60 Hz screen),
+    so a piece shown at frame 1 showed for half a frame between its rest pose and its first key's. A key there shown
+    is hidden; else, where the piece would show there, a hidden key is put in on its pose. Said."""
+    for f in (HIDDEN_ENDS, frames - HIDDEN_ENDS):
+        if not 0 < f < frames:
+            continue
+        at = next((k for k in keys if k["frame"] == f), None)
+        if at is not None:
+            if at["show"]:
+                fixes.append(f"{where} 키 {f}프레임: 처음·끝 둘째 프레임이라 보임 {at['show']:g} → 0")
+                at["show"] = 0.0
+            continue
+        pose = values_at(keys, f)
+        if pose["show"] > 0:
+            later = next(i for i, k in enumerate(keys) if k["frame"] > f)
+            pose = {n: round(v, 3) + 0.0 for n, v in pose.items()}
+            keys.insert(later, {"frame": f, **pose, "show": 0.0, "ease": keys[later]["ease"]})
+            fixes.append(f"{where}: {f}프레임에 보임 0인 키를 더함 (처음·끝 둘째 프레임은 숨김)")
 
 
 def _spread(keys, frames, fixes, where):
@@ -689,6 +713,10 @@ def piece_markup(piece, anchor_px, r):
         else:
             d = generated._ellipse_d(ax + r * s["cx"], ay + r * s["cy"], r * s["rx"], r * s["ry"])
         opacity = f"{s['opacity']:.2f}"
+        color = s.get("fill", s.get("stroke"))
+        # (the one string put into an attribute: a saved or imported motion's shapes come here uncleaned)
+        if not isinstance(color, str) or color not in PALETTE.values():
+            raise ValueError(f"그림의 색 {_short(color)}이(가) 팔레트에 없습니다")
         if "fill" in s:
             out.append(f'<path d="{d}" fill="{s["fill"]}" fill-opacity="{opacity}"/>')
         else:
