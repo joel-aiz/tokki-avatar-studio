@@ -73,7 +73,8 @@
   $("btn-del-picked").onclick = () => deleteMotions([...rigChecked]);
 
   // 내보내기: the picked motions composed as the preview plays them, each saved by the server as a Lottie JSON in
-  // output/<the avatar's name>/<motion>.json (POST api/export/lottie); the ones not generated for this avatar are left out
+  // output/<YYYY-MM-DD_NN>/<motion>.json, one new folder per 내보내기 (POST api/export/lottie); the ones not generated
+  // for this avatar are left out
   async function exportMotions(names) {
     const sel = rigCtx.sel, todo = names.filter((n) => rigCtx.ready?.(n));
     if (!todo.length) return;
@@ -87,7 +88,8 @@
         if (!data) continue;
         saved.push(await fetchJson("api/export/lottie", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ avatar: avatarLabel(), motion: name, lottie: data }),
+          // (the first motion makes the folder, the rest go into it)
+          body: JSON.stringify({ motion: name, lottie: data, ...(saved.length ? { folder: saved[0].folderName } : {}) }),
         }));
       }
       const left = names.length - saved.length;

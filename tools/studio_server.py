@@ -83,9 +83,11 @@ API (JSON)
   GET  /api/rig/channels      the face's answer to each channel and feeling, sampled (rig_package.channel_tables)
   POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
                               (static look + talk) and rigged for the chat, back when ready (the 채팅 tab on entering)
-  POST /api/export/lottie     {"avatar": name, "motion": name, "lottie": {...}} -> {"path", "folder", "bytes"}: a motion
-                              as the 모션 tab plays it, saved as output/<avatar>/<motion>.json (the 모션 tab's 내보내기;
-                              at most 64 MB); refused when iOS / Android would play it otherwise (lottie_compat)
+  POST /api/export/lottie     {"motion": name, "lottie": {...}, "folder"?} -> {"path", "folder", "folderName",
+                              "bytes"}: a motion as
+                              the 모션 tab plays it, saved as output/<YYYY-MM-DD_NN>/<motion>.json (the 모션 tab's
+                              내보내기: its first motion makes the day's next folder, the rest name it in "folder"; at
+                              most 64 MB); refused when iOS / Android would play it otherwise (lottie_compat)
   POST /api/timing            {"what", "ms", ...}: a step the page timed, into build/studio_timing.jsonl with the
                               server's own (every API request and its steps, every job): tools/timing_report.py
   GET  /api/motion-ai/settings the AI connection of 모션 만들기 (local_settings.ai_settings: {"mode", "keySet", "keyTail",
@@ -115,6 +117,7 @@ API (JSON)
 """
 import argparse
 import dataclasses
+import datetime
 import errno
 import json
 import os
@@ -267,14 +270,32 @@ def delete_set(set_id):
 
 
 # ---------------------------------------------------------------- 내보내기: a motion saved as a Lottie
-def export_folder(avatar):
-    """The output/ folder an avatar's motions go in: its name, letters (Korean too), digits, - and _ kept."""
-    name = re.sub(r"[^\w-]+", "_", str(avatar or "")).strip("_")[:64]
-    return name or "avatar"
+EXPORT_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}_\d{2,3}")  # 2026-11-10_01: a day's exports numbered
+
+
+def export_folder(folder=None, today=None):
+    """The output/ folder a 내보내기 writes into: the one named (an earlier motion of the same 내보내기 made it; it
+    must be one of these names and be there), else a new one, today's date and the day's next number (_01, _02...).
+    ValueError for a name that is not one."""
+    if folder is not None:
+        if not isinstance(folder, str) or not EXPORT_FOLDER.fullmatch(folder) or not (OUTPUT_DIR / folder).is_dir():
+            raise ValueError("folder: an export folder made before (YYYY-MM-DD_NN) expected")
+        return folder
+    day = (today or datetime.date.today()).isoformat()
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    for n in range(1, 1000):
+        name = f"{day}_{n:02d}"
+        try:
+            (OUTPUT_DIR / name).mkdir()  # (made, not checked: two 내보내기 at once take two numbers)
+            return name
+        except FileExistsError:
+            continue
+    raise ValueError(f"{day}: 오늘 내보내기 폴더가 너무 많습니다")
 
 
 def export_lottie(body):
-    """A motion the 모션 tab composed (as it plays it), written to output/<avatar>/<motion>.json."""
+    """A motion the 모션 tab composed (as it plays it), written to output/<YYYY-MM-DD_NN>/<motion>.json: the first motion
+    of a 내보내기 makes the folder (export_folder), the rest of it name that folder."""
     if not isinstance(body, dict):
         raise ValueError("JSON object expected")
     motion, data = body.get("motion"), body.get("lottie")
@@ -286,15 +307,14 @@ def export_lottie(body):
     off = lottie_compat.problems(data)  # (what iOS / Android would play otherwise: not written)
     if off:
         raise ValueError("iOS·Android에서 다르게 재생될 부분이 있어 저장하지 않았습니다: " + "; ".join(off))
-    folder = export_folder(body.get("avatar"))
+    folder = export_folder(body.get("folder"))
     out = OUTPUT_DIR / folder
-    out.mkdir(parents=True, exist_ok=True)
     text = json.dumps({**data, "nm": motion}, ensure_ascii=False, separators=(",", ":"))
     tmp = out / f".{motion}.json.tmp"
     tmp.write_text(text)
     tmp.replace(out / f"{motion}.json")
     return {"path": f"{OUTPUT_DIR.name}/{folder}/{motion}.json", "folder": f"{OUTPUT_DIR.name}/{folder}",
-            "bytes": len(text.encode())}
+            "folderName": folder, "bytes": len(text.encode())}
 
 
 # ---------------------------------------------------------------- acting: a script played on the spot

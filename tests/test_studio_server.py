@@ -1,3 +1,4 @@
+import datetime
 import json
 import socket
 import subprocess
@@ -163,28 +164,52 @@ def test_motion_type_api_validates_and_writes(tmp_path, monkeypatch):
     assert studio_server.motion_types_info()["assigned"] == {"spitem003": "animal"}
 
 
-def test_a_motion_is_exported_as_a_lottie_into_the_avatars_folder(tmp_path, monkeypatch):
-    """The 모션 tab's 내보내기: the Lottie it composed, written to output/<avatar>/<motion>.json named for the motion."""
+def test_a_motion_is_exported_as_a_lottie_into_a_dated_folder(tmp_path, monkeypatch):
+    """The 모션 tab's 내보내기: the Lottie it composed, written to output/<YYYY-MM-DD_NN>/<motion>.json named for the
+    motion. The first motion of a 내보내기 makes the day's next folder; the rest of it name that folder."""
     monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    day = datetime.date.today().isoformat()
     lottie = {"v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 545, "h": 763, "nm": "x", "assets": [],
               "layers": [{"ty": 3, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {}}]}
-    out = studio_server.export_lottie({"avatar": "내 아바타/../x", "motion": "happy", "lottie": lottie})
-    assert out["path"] == "output/내_아바타_x/happy.json" and out["folder"] == "output/내_아바타_x"
-    written = tmp_path / "output" / "내_아바타_x" / "happy.json"
+    out = studio_server.export_lottie({"motion": "happy", "lottie": lottie})
+    assert out["path"] == f"output/{day}_01/happy.json" and out["folder"] == f"output/{day}_01"
+    assert out["folderName"] == f"{day}_01"
+    written = tmp_path / "output" / f"{day}_01" / "happy.json"
     assert json.loads(written.read_text()) == {**lottie, "nm": "happy"} and out["bytes"] == written.stat().st_size
-    assert studio_server.export_lottie({"avatar": "", "motion": "idle", "lottie": lottie})["folder"] == "output/avatar"
-    for bad in ({"avatar": "a", "motion": "../x", "lottie": lottie},
-                {"avatar": "a", "motion": "idle", "lottie": {**lottie, "layers": []}},
-                {"avatar": "a", "motion": "idle", "lottie": {**lottie, "fr": "30"}},
+    # the rest of the same 내보내기 into its folder; the next 내보내기 into the day's next number
+    assert studio_server.export_lottie({"motion": "idle", "lottie": lottie, "folder": f"{day}_01"})["folder"] \
+        == f"output/{day}_01"
+    assert studio_server.export_lottie({"motion": "idle", "lottie": lottie})["folderName"] == f"{day}_02"
+    # (an avatar's name, sent by an older page, does not name the folder)
+    assert studio_server.export_lottie({"avatar": "내 아바타", "motion": "idle", "lottie": lottie})["folderName"] \
+        == f"{day}_03"
+    for bad in ({"motion": "../x", "lottie": lottie},
+                {"motion": "idle", "lottie": {**lottie, "layers": []}},
+                {"motion": "idle", "lottie": {**lottie, "fr": "30"}},
                 # what iOS / Android would play otherwise (lottie_compat): an effect on a layer
-                {"avatar": "a", "motion": "idle", "lottie": {**lottie, "layers": [{**lottie["layers"][0], "ef": [{}]}]}},
-                {"avatar": "a", "motion": "idle"}, ["idle"]):
+                {"motion": "idle", "lottie": {**lottie, "layers": [{**lottie["layers"][0], "ef": [{}]}]}},
+                {"motion": "idle"}, ["idle"],
+                # a folder that is not one made before: no way out of output/, no new name
+                {"motion": "idle", "lottie": lottie, "folder": "../x"},
+                {"motion": "idle", "lottie": lottie, "folder": "내 아바타"},
+                {"motion": "idle", "lottie": lottie, "folder": f"{day}_09"},
+                {"motion": "idle", "lottie": lottie, "folder": ["x"]}):
         try:
             studio_server.export_lottie(bad)
             assert False, f"expected ValueError for {bad}"
         except ValueError:
             pass
-    assert sorted(p.name for p in (tmp_path / "output").rglob("*")) == ["avatar", "happy.json", "idle.json", "내_아바타_x"]
+    assert sorted(p.relative_to(tmp_path / "output").as_posix() for p in (tmp_path / "output").rglob("*")) == [
+        f"{day}_01", f"{day}_01/happy.json", f"{day}_01/idle.json", f"{day}_02", f"{day}_02/idle.json",
+        f"{day}_03", f"{day}_03/idle.json"]
+
+
+def test_the_export_folder_takes_the_day_s_next_number(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    (tmp_path / "output" / "2026-04-22_01").mkdir(parents=True)
+    (tmp_path / "output" / "2026-04-21_05").mkdir()
+    assert studio_server.export_folder(today=datetime.date(2026, 4, 22)) == "2026-04-22_02"
+    assert studio_server.export_folder(today=datetime.date(2026, 4, 23)) == "2026-04-23_01"
 
 
 def free_port():
