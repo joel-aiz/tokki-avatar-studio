@@ -8,7 +8,10 @@
 //   graphic       one card of 「새 그림」: the svg only as an <img> data URL, the names escaped and in Korean
 //   history       the drafts' rows: the way, the draft gone on from (v1에서) and the 「이어서 고치기」 button
 //   continue      「이어서 고치기」: the chip, the base fixed to the draft's, the make that sends fromDraft, ✕
-//   continue-fail  the make's POST is refused: the chip clears all the same
+//   continue-fail  the make's POST is refused: the chip and the fixed base stay (✕ clears them)
+//   continue-switch  from one draft to another with no ✕ between: the base box goes back to what the designer chose; a
+//                 draft whose base is no longer in the list shows its name in the box (a temporary option)
+//   continue-race  another 「이어서 고치기」 pressed while the POST is in flight: the accepted make does not wipe it
 //   graphics-panel  the 「새 그림」 panel of the draft shown: a card each, hidden when there are none
 "use strict";
 const fs = require("fs");
@@ -28,6 +31,21 @@ const element = (id) => {
   }
   return els.get(id);
 };
+// a <select> that holds only the values it has an option for, as a real one does (a value it has none for reads ""),
+// with the options appended and removed like a page's (a plain property would keep any value and hide a blank box)
+const selectLike = (el, values) => {
+  const options = new Map(values.map((v) => [v, v]));
+  let current = "";
+  Object.defineProperty(el, "value", { get: () => current, set: (v) => { current = options.has(v) ? v : ""; }, configurable: true });
+  el.append = (o) => {
+    options.set(o.value, o.text);
+    o.remove = () => { options.delete(o.value); if (current === o.value) current = ""; };
+  };
+  el.options = () => [...options];
+  return el;
+};
+let release;  // (lets the POST of a make go, in the race scenario)
+const gate = new Promise((r) => { release = r; });
 const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [] };
 const sandbox = {
   console, Promise, Map, Set, JSON, Number, String, Math, Object, Array, Error, RegExp,
@@ -37,6 +55,8 @@ const sandbox = {
   toast: (t) => seen.toasts.push(t),
   reportTiming() {},
   loadAiSettings: () => Promise.resolve(null),
+  Option: function (text, value) { this.text = text; this.value = value; },
+  // (a copy of avatar.js's esc, not the page's own: the studio's scripts are not loaded here)
   esc: (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
   jobLine: (job) => job.message || "",
   motionLabel: (n) => n, motionKind: () => "동작",
@@ -52,6 +72,7 @@ const sandbox = {
 sandbox.fetchJson = async (url, opts) => {
   if (url === "api/motion-create") {
     seen.posts.push(JSON.parse(opts.body));
+    if (scenario === "continue-race") await gate;
     if (scenario === "continue-fail") throw Object.assign(new Error("다른 만들기가 돌고 있습니다"), { status: 409 });
     return { id: "j9", state: "queued" };
   }
@@ -106,7 +127,7 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", 
     vm.runInContext(`createDrafts.push(
       {v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", from: null, graphics: []},
       {v: 2, draftId: "d2", request: "처음부터 만든 것", base: null, style: "reuse", from: null, graphics: []}); createShown = 2;`, sandbox);
-    element("create-base").value = "sad";
+    selectLike(element("create-base"), ["", "sad", "angry"]).value = "sad";
     vm.runInContext("renderCreateContinuing()", sandbox);
     out.start = state();
     vm.runInContext("continueDraft(1)", sandbox);
@@ -127,6 +148,40 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", 
     vm.runInContext("continueDraft(1)", sandbox);
     element("btn-create-v1").onclick();
     out.backToV1 = state();
+  } else if (scenario === "continue-switch") {
+    const base = selectLike(element("create-base"), ["", "sad", "angry"]);
+    const state = () => ({ chip: element("create-continue-text").textContent, hidden: element("create-continue").hidden,
+                           base: base.value, disabled: base.disabled, options: base.options() });
+    vm.runInContext(`createDrafts.push(
+      {v: 1, draftId: "d1", request: "a", base: "angry", graphics: []}, {v: 2, draftId: "d2", request: "b", base: null, graphics: []},
+      {v: 3, draftId: "d3", request: "c", base: "vanished", graphics: []});`, sandbox);
+    base.value = "sad";
+    out.steps = [];
+    for (const v of [1, 2, 3, 1]) { vm.runInContext(`continueDraft(${v})`, sandbox); out.steps.push(state()); }
+    vm.runInContext("clearContinuing()", sandbox);
+    out.cleared = state();
+    vm.runInContext("continueDraft(3)", sandbox);  // (the gone base's draft, then v1 again from the page's own 되돌리기)
+    element("btn-create-v1").onclick();
+    out.backToV1 = state();
+  } else if (scenario === "continue-race") {
+    const base = selectLike(element("create-base"), ["", "sad", "angry"]);
+    const state = () => ({ chip: element("create-continue-text").textContent, hidden: element("create-continue").hidden,
+                           base: base.value, disabled: base.disabled });
+    vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "a", base: "angry", graphics: []},
+                                       {v: 2, draftId: "d2", request: "b", base: null, graphics: []});`, sandbox);
+    base.value = "sad";
+    vm.runInContext("continueDraft(1)", sandbox);
+    element("create-request").value = "더 천천히";
+    const made = vm.runInContext("makeMotion()", sandbox);  // (the POST is held at the gate: in flight)
+    vm.runInContext("continueDraft(2)", sandbox);
+    out.inFlight = state();
+    release();
+    await made;
+    out.afterSend = state();
+    while (vm.runInContext("createJob", sandbox)) await new Promise((r) => setImmediate(r));
+    out.afterJob = state();
+    vm.runInContext("clearContinuing()", sandbox);
+    out.cleared = state();
   } else if (scenario === "graphics-panel") {
     vm.runInContext(`mode = "create"; createDrafts.push(
       {v: 1, draftId: "d1", request: "x", graphics: [{name: "flame", anchor: "top", svg: "<svg/>"}, {name: "<b>tear</b>", anchor: "cheek_L", svg: "<svg/>"}]},

@@ -81,11 +81,41 @@ def test_going_on_from_a_draft_fixes_the_base_and_clears_after_the_make():
     assert out["backToV1"] == {"chip": {"hidden": True, "text": ""}, "base": {"value": "angry", "disabled": False}}, out
 
 
-def test_a_make_the_server_refuses_clears_the_chip_too():
+def test_a_make_the_server_refuses_keeps_the_draft_being_continued():
+    """Nothing was made: the chip and the fixed base stay, so pressing 만들기 again goes on from the same draft."""
     out = run("continue-fail")
     assert len(out["posts"]) == 1 and out["posts"][0]["fromDraft"] == "d1", out
-    assert out["afterSend"]["chip"]["hidden"] is True and out["afterSend"]["base"]["disabled"] is False, out
+    assert out["afterSend"] == out["continuing"] == {"chip": {"hidden": False, "text": "v1을 이어서 고치는 중"},
+                                                     "base": {"value": "angry", "disabled": True}}, out
     assert out["toasts"] == ["다른 만들기가 돌고 있습니다"], out
+    assert out["drafts"] == [{"v": 1, "style": "reuse", "from": None, "base": "angry"},
+                             {"v": 2, "style": "reuse", "from": None, "base": None}], out
+    assert out["cancelled"] == out["start"], out  # (✕ still gives the box back, to what was chosen before)
+
+
+def test_going_on_from_one_draft_to_another_keeps_what_the_designer_chose_and_a_gone_base_shows_its_name():
+    out = run("continue-switch")
+    base_list = [["", ""], ["sad", "sad"], ["angry", "angry"]]
+    steps = out["steps"]
+    # v1 -> v2 -> v3 -> v1 with no ✕ between: each fixes the box to its own base, and the chip names it
+    assert [s["chip"] for s in steps] == ["v1을 이어서 고치는 중", "v2를 이어서 고치는 중", "v3을 이어서 고치는 중",
+                                         "v1을 이어서 고치는 중"], steps
+    assert [s["base"] for s in steps] == ["angry", "", "vanished", "angry"], steps
+    assert all(s["disabled"] and not s["hidden"] for s in steps), steps
+    assert steps[0]["options"] == steps[1]["options"] == steps[3]["options"] == base_list, steps
+    # v3's base is no longer in the list: its name is a temporary option, so the box is not blank; gone with the draft
+    assert steps[2]["options"] == base_list + [["vanished", "vanished (모션 목록에 없음)"]], steps
+    # ✕ after all of it: the box is what the designer chose before the first one, not a draft's base
+    assert out["cleared"] == {"chip": "", "hidden": True, "base": "sad", "disabled": False, "options": base_list}, out
+    assert out["backToV1"]["options"] == base_list and out["backToV1"]["disabled"] is False, out
+
+
+def test_another_draft_chosen_while_the_make_is_sent_is_not_wiped_by_it():
+    out = run("continue-race")
+    assert [p["fromDraft"] for p in out["posts"]] == ["d1"], out  # (the make went on from the draft it was pressed with)
+    chosen = {"chip": "v2를 이어서 고치는 중", "hidden": False, "base": "", "disabled": True}
+    assert out["inFlight"] == out["afterSend"] == out["afterJob"] == chosen, out
+    assert out["cleared"]["base"] == "sad" and out["cleared"]["hidden"] is True, out  # (prevBase carried over)
 
 
 def test_the_new_graphics_panel_follows_the_draft_shown():
@@ -111,6 +141,9 @@ def test_the_page_has_the_style_menu_the_chip_and_the_panel():
     assert html.index('id="create-continue"') < html.index('id="create-request"') < html.index('id="create-style"')
     size = re.search(r"\.create-graphic img\s*{[^}]*?\bwidth:\s*(\d+)px", html)
     assert size and int(size.group(1)) >= 96, "a new graphic is shown at 96px or more"
+    track = re.search(r"\.create-graphic-list\s*{[^}]*minmax\((\d+)px", html)
+    pad = 2 * 8 + 2 * 1.5  # (a card's padding and border around the picture)
+    assert track and int(track.group(1)) >= int(size.group(1)) + pad, "a card must fit its column"
 
 
 def test_a_failed_preview_stops_the_draft_shown_before():

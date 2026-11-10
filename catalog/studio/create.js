@@ -17,6 +17,7 @@
                             //  note, mode, graphics: [{name, anchor, svg}], savedAs}
   let createShown = 0;      // the draft in the preview (its v), 0: none
   let createContinuing = null;  // the draft the next make goes on from: {v, draftId, base, prevBase (the base box before)}
+  let createGoneBase = null;    // the option that shows the base of that draft when it is no longer in the list
   let createJob = null;     // the make job going, as api/jobs/<id> gives it
   let createJobStart = 0;
   let createFailure = null; // {message, usage} of the last make that failed
@@ -109,8 +110,16 @@
     const c = createContinuing, sel = $("create-base");
     $("create-continue").hidden = !c;
     $("create-continue-text").textContent = c ? continueText(c.v) : "";
+    createGoneBase?.remove();
+    createGoneBase = null;
     sel.disabled = !!c;
-    if (c) sel.value = c.base || "";
+    if (!c) return;
+    sel.value = c.base || "";
+    if (c.base && sel.value !== c.base) {  // (a base that is no motion of the list now: its name, not a blank box; the make says it is gone)
+      createGoneBase = new Option(`${c.base} (모션 목록에 없음)`, c.base);
+      sel.append(createGoneBase);
+      sel.value = c.base;
+    }
   }
   function continueDraft(v) {
     const d = createDrafts.find((x) => x.v === v);
@@ -121,7 +130,7 @@
     renderCreateContinuing();
     $("create-request").focus();
   }
-  // ✕, or the make sent: the base box is the designer's again, with what they had chosen (restore: false when
+  // ✕, or the make taken by the server: the base box is the designer's again, with what they had chosen (restore: false when
   // the caller sets the boxes itself)
   function clearContinuing(restore = true) {
     const c = createContinuing, sel = $("create-base");
@@ -210,17 +219,18 @@
                               continuing: createContinuing });
     const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, imageName: createImage?.name || null };
     $("btn-create-make").disabled = true;  // (till the server answers)
+    const sent = createContinuing;  // (another 이어서 고치기 pressed while the POST is in flight is not this make's)
     let job, refused = null;
     try {
       job = await fetchJson("api/motion-create", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     } catch (e) { refused = e; }
-    clearContinuing();  // (sent, whatever came of it: the next make starts anew, from the draft chosen again)
-    if (refused) {
+    if (refused) {  // (nothing was made: the chip and the fixed base stay, 만들기 again goes on from the same draft)
       toast(refused.status === 409 ? refused.message : "만들기를 시작하지 못했습니다: " + refused.message);
       renderCreateForm();
       return;
     }
+    if (createContinuing === sent) clearContinuing();  // (taken: the next make starts anew, from the draft chosen again)
     createJob = job;
     createJobStart = performance.now();
     createFailure = null;
