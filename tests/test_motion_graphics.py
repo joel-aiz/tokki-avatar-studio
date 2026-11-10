@@ -1,4 +1,5 @@
 import copy
+import random
 import sys
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import numpy as np
 import pytest
 
 import motion_graphics
-from motion_graphics_samples import flame
+from motion_graphics_samples import flame, wire
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
@@ -53,6 +54,47 @@ def test_the_reference_marks_are_in_the_shape_format():
 def test_a_clean_flame_passes_unchanged():
     fixes = []; out = motion_graphics.clean_graphics([flame()], 60, fixes)
     assert fixes == [] and out[0]["name"] == "flame" and len(out[0]["pieces"]) == 2
+
+
+def _fits(value, schema, at="graphics"):
+    """value against the subset of JSON schema GRAPHICS_SCHEMA uses (a stand-in for the API's strict check)."""
+    kind = schema["type"]
+    if kind == "object":
+        assert isinstance(value, dict) and set(value) == set(schema["required"]) == set(schema["properties"]), at
+        for k, v in value.items():
+            _fits(v, schema["properties"][k], f"{at}.{k}")
+    elif kind == "array":
+        assert isinstance(value, list), at
+        for i, v in enumerate(value):
+            _fits(v, schema["items"], f"{at}[{i}]")
+    else:
+        assert isinstance(value, {"string": str, "number": (int, float), "integer": int}[kind]), at
+        assert value in schema.get("enum", [value]), at
+
+
+def test_the_answer_s_shape_has_no_optional_fields_and_cleans_as_the_loose_one():
+    def objects(s):
+        if s["type"] == "object":
+            yield s
+            for p in s["properties"].values():
+                yield from objects(p)
+        elif s["type"] == "array":
+            yield from objects(s["items"])
+    assert all(set(o["required"]) == set(o["properties"]) and o["additionalProperties"] is False
+               for o in objects(motion_graphics.GRAPHICS_SCHEMA))
+    _fits([wire(flame())], motion_graphics.GRAPHICS_SCHEMA)
+    fixes = []
+    assert motion_graphics.clean_graphics([wire(flame())], 60, fixes) == \
+        motion_graphics.clean_graphics([flame()], 60, []) and fixes == []
+
+
+def test_an_answer_s_circle_of_unlike_radii_becomes_an_ellipse_and_paint_names_fill_or_stroke():
+    g = wire(flame()); g["pieces"][0]["shapes"][0]["ry"] = 0.5
+    fixes = []; s = motion_graphics.clean_graphics([g], 60, fixes)[0]["pieces"][0]["shapes"][0]
+    assert s["type"] == "ellipse" and (s["rx"], s["ry"]) == (0.9, 0.5) and "r" not in s and fixes
+    g = wire(flame()); g["pieces"][0]["shapes"][0]["paint"] = "glow"
+    with pytest.raises(ValueError, match="glow"):
+        motion_graphics.clean_graphics([g], 60, [])
 
 
 def test_a_cleaned_graphic_cleans_to_itself():
@@ -109,6 +151,48 @@ def test_the_ends_are_hidden_and_a_one_frame_pop_is_spread():
     n = motion_graphics.SHOW_FRAMES
     assert [(k["frame"], k["show"]) for k in keys] == [(0, 0), (n, 100), (30, 100), (30 + n, 0), (40, 0)]
     assert fixes
+
+
+def _pops(keys):
+    n = motion_graphics.SHOW_FRAMES
+    return [(a["frame"], b["frame"]) for a, b in zip(keys, keys[1:])
+            if abs(a["show"] - b["show"]) >= motion_graphics.POP and b["frame"] - a["frame"] < n]
+
+
+def test_densely_alternating_keys_never_pop_and_each_key_is_said_once():
+    g = flame(); g["pieces"][0]["keys"] = [{"frame": f, "show": 100 * (f % 2)} for f in range(10, 26)]
+    fixes = []; keys = motion_graphics.clean_graphics([g], 30, fixes)[0]["pieces"][0]["keys"]
+    assert _pops(keys) == []
+    moved = [f for f in fixes if f.startswith("그림 flame 조각 1 키") and "보임" in f]
+    assert len(moved) <= 16 and len(set(moved)) == len(moved)
+
+
+def test_keys_that_cannot_move_have_the_shown_side_softened():
+    g = flame(); g["pieces"][0]["keys"] = [{"frame": 0, "show": 0}, {"frame": 1, "show": 100}, {"frame": 2, "show": 0}]
+    fixes = []; keys = motion_graphics.clean_graphics([g], 30, fixes)[0]["pieces"][0]["keys"]
+    # (0 → 1: neither key can move, 0 is the first frame and 1 sits next to it; 1 → 2: the hidden key goes out)
+    n = motion_graphics.SHOW_FRAMES
+    assert [(k["frame"], k["show"]) for k in keys] == [(0, 0), (1, motion_graphics.POP - 1), (1 + n, 0), (30, 0)]
+    assert any("100 → 49" in f for f in fixes)
+
+
+def test_no_random_keys_are_left_popping():
+    rng = random.Random(4)
+    for _ in range(400):
+        frames = rng.choice((30, 60, 120))
+        keys = [{"frame": rng.randint(0, frames), "show": rng.choice((0, 30, 70, 100))}
+                for _ in range(rng.randint(1, 16))]
+        g = flame(); g["pieces"] = g["pieces"][:1]; g["pieces"][0]["keys"] = keys
+        fixes = []; out = motion_graphics.clean_graphics([g], frames, fixes)[0]["pieces"][0]["keys"]
+        assert _pops(out) == [], keys
+        assert out[0]["show"] == 0 and out[-1]["show"] == 0
+
+
+def test_a_hidden_piece_off_the_canvas_does_not_shrink_its_graphic():
+    g = flame(); g["pieces"][0]["keys"][-1]["y"] = -11.0  # 60프레임: 52프레임부터 숨어 있는 동안 캔버스 위로
+    fixes = []; out = motion_graphics.clean_graphics([g], 60, fixes)
+    assert fixes == [] and out[0]["pieces"][0]["keys"][-1]["y"] == -11.0
+    assert motion_graphics.inside_canvas(out[0], 60)
 
 
 def test_a_graphic_past_the_canvas_is_shrunk_toward_its_anchor():

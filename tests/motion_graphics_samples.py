@@ -22,6 +22,24 @@ def flame():
                   {"frame": 60, "y": -1.6, "rotate": 30, "scale": 50, "show": 0}]}]}
 
 
+def wire(graphic):
+    """A graphic in the form the AI's answer is forced into (motion_graphics.GRAPHICS_SCHEMA: every field there, the
+    unused "" or 0; the paint as {"paint", "color"}, a circle's radius as rx == ry)."""
+    def shape(s):
+        r = s.get("r", 0.0)
+        paint = "fill" if "fill" in s else "stroke"
+        return {"type": s["type"], "d": s.get("d", ""), "cx": s.get("cx", 0.0), "cy": s.get("cy", 0.0),
+                "rx": s.get("rx", r), "ry": s.get("ry", r), "paint": paint, "color": s[paint],
+                "width": s.get("width", 0.0), "opacity": s.get("opacity", 1.0)}
+
+    def key(k):
+        return {"frame": k["frame"], "x": k.get("x", 0.0), "y": k.get("y", 0.0), "rotate": k.get("rotate", 0.0),
+                "scale": k.get("scale", 100.0), "show": k["show"], "ease": k.get("ease", "inout")}
+    return {"name": graphic["name"], "anchor": graphic["anchor"],
+            "pieces": [{"pivot": p["pivot"], "shapes": [shape(s) for s in p["shapes"]],
+                        "keys": [key(k) for k in p["keys"]]} for p in graphic["pieces"]]}
+
+
 def from_rest(n):
     """A minimal edit layer from rest of n frames: no keys, the face at rest throughout."""
     return {"frames": n, "face_span": [4, n - 6], "keys": []}

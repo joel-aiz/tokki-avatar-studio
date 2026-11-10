@@ -100,35 +100,38 @@ SHOW_FRAMES = _show_frames()
 
 
 def _schema():
+    """The answer's form: every field required, none optional (a strict schema copes badly with many optional
+    properties; motion_edit's pose is a list for the same reason). A field a shape does not use is "" or 0.
+    clean_graphics takes this form or the loose one (fields left out, "fill"/"stroke", a circle's "r")."""
     num, whole = {"type": "number"}, {"type": "integer"}
 
-    def obj(props, required, about=None):
-        out = {"type": "object", "properties": props, "required": list(required), "additionalProperties": False}
+    def obj(props, about=None):
+        out = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
         return {**out, "description": about} if about else out
 
     def arr(items, about=None):
         out = {"type": "array", "items": items}
         return {**out, "description": about} if about else out
-    color = {"type": "string", "description": "#RRGGBB, one of the palette's"}
     shape = obj({"type": {"type": "string", "enum": ["path", "circle", "ellipse"]},
-                 "d": {"type": "string", "description": "path only: commands M L H V C Q Z, coordinates in r"},
-                 "cx": num, "cy": num, "r": num, "rx": num, "ry": num,
-                 "fill": color, "stroke": color,
-                 "width": {"type": "number", "description": "stroke width in r"},
-                 "opacity": {"type": "number", "description": f"{OPACITY[0]:g}..{OPACITY[1]:g}, default 1"}},
-                ("type",), "flat: a fill or a stroke, never both; coordinates in r from the anchor, y down")
+                 "d": {"type": "string", "description": "path: commands M L H V C Q Z, coordinates in r; else \"\""},
+                 "cx": num, "cy": num,
+                 "rx": {"type": "number", "description": "circle: its radius, ry the same"}, "ry": num,
+                 "paint": {"type": "string", "enum": ["fill", "stroke"]},
+                 "color": {"type": "string", "description": "#RRGGBB, one of the palette's"},
+                 "width": {"type": "number", "description": "stroke width in r; a fill: 0"},
+                 "opacity": {"type": "number", "description": f"{OPACITY[0]:g}..{OPACITY[1]:g}, mostly 1"}},
+                "flat: a fill or a stroke, never both; in r from the anchor, y down; a field it does not use \"\" or 0")
     key = obj({"frame": whole,
-               "x": {"type": "number", "description": "moved by, in r"}, "y": {"type": "number"},
+               "x": {"type": "number", "description": "moved by, in r"}, "y": num,
                "rotate": {"type": "number", "description": "degrees, clockwise, about the pivot"},
-               "scale": {"type": "number", "description": "%, about the pivot, default 100"},
+               "scale": {"type": "number", "description": "%, about the pivot (100: as drawn)"},
                "show": {"type": "number", "description": "0 hidden .. 100 shown"},
-               "ease": {"type": "string", "enum": list(EASES), "description": "how the pose comes into this key"}},
-              ("frame", "show"))
+               "ease": {"type": "string", "enum": list(EASES), "description": "how the pose comes into this key"}})
     piece = obj({"pivot": arr(num, "[x, y] in r from the anchor: what the piece turns and sizes about"),
-                 "shapes": arr(shape), "keys": arr(key)}, ("pivot", "shapes", "keys"))
+                 "shapes": arr(shape), "keys": arr(key)})
     graphic = obj({"name": {"type": "string", "description": "a-z then a-z0-9, at most 16"},
                    "anchor": {"type": "string", "enum": list(ANCHORS)},
-                   "pieces": arr(piece)}, ("name", "anchor", "pieces"))
+                   "pieces": arr(piece)})
     return arr(graphic, "new drawings of the motion, in the existing marks' style")
 
 
@@ -176,7 +179,8 @@ def _shape_box(shape):
 
 
 def _placed_corners(graphic, frames):
-    """The px corners of each piece's box at every frame 0..frames, on the reference face."""
+    """The px corners of each piece's box at every frame 0..frames it shows at (show > 0: a hidden piece is not seen
+    wherever it is), on the reference face."""
     ref = reference()
     anchor, r = ref["anchors"][graphic["anchor"]], ref["r"]
     for piece in graphic["pieces"]:
@@ -185,11 +189,14 @@ def _placed_corners(graphic, frames):
         x1, y1 = boxes[:, 2:].max(axis=0)
         corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
         for f in range(frames + 1):
-            yield place(corners, piece["pivot"], values_at(piece["keys"], f), r, anchor)
+            pose = values_at(piece["keys"], f)
+            if pose["show"] > 0:
+                yield place(corners, piece["pivot"], pose, r, anchor)
 
 
 def inside_canvas(graphic, frames):
-    """Whether every piece of a cleaned graphic stays within the canvas at every frame on the reference face."""
+    """Whether every piece of a cleaned graphic stays within the canvas at every frame it shows at, on the reference
+    face."""
     w, h = reference()["canvas"]
     eps = 1e-6
     return all(c[:, 0].min() >= -eps and c[:, 0].max() <= w + eps and c[:, 1].min() >= -eps
@@ -320,13 +327,37 @@ def _nearest(color):
                key=lambda kv: sum((a - int(kv[1][i:i + 2], 16)) ** 2 for a, i in zip(rgb, (1, 3, 5))))
 
 
-_SHAPE_FIELDS = ("type", "d", "cx", "cy", "r", "rx", "ry", "fill", "stroke", "width", "opacity")
+_SHAPE_FIELDS = ("type", "d", "cx", "cy", "r", "rx", "ry", "fill", "stroke", "width", "opacity", "paint", "color")
 _SIZES = {"circle": ("cx", "cy", "r"), "ellipse": ("cx", "cy", "rx", "ry")}
+
+
+def _loose(s, where, fixes):
+    """A shape of the answer's form (GRAPHICS_SCHEMA: "paint" + "color", a circle's radius as rx == ry) in the loose
+    one ("fill" or "stroke", a circle's "r"); a loose one as it is. A circle of unlike rx and ry is the ellipse it
+    draws (said)."""
+    s = dict(s)
+    if "paint" in s or "color" in s:
+        if "fill" in s or "stroke" in s:
+            raise ValueError(f"{where}: paint·color와 fill·stroke를 함께 쓸 수 없습니다")
+        paint, color = s.pop("paint", None), s.pop("color", None)
+        if paint not in ("fill", "stroke"):
+            raise ValueError(f"{where}: 모르는 paint {_short(paint)} (fill, stroke 중 하나)")
+        s[paint] = color
+        if paint == "fill":
+            s.pop("width", None)  # (unused: 0 in the answer)
+    if s.get("type") == "circle" and "r" not in s and "rx" in s:
+        rx, ry = s["rx"], s.get("ry", s["rx"])
+        if rx == ry:
+            s["r"] = rx
+        else:
+            fixes.append(f"{where}: 원의 rx {_short(rx)}·ry {_short(ry)}가 달라 타원으로 그림")
+            s["type"] = "ellipse"
+    return s
 
 
 def _clean_shape(s, where, fixes):
     """A shape cleaned, or None when nothing is left of it (said)."""
-    s = _obj(s, where, _SHAPE_FIELDS)
+    s = _loose(_obj(s, where, _SHAPE_FIELDS), where, fixes)
     kind = s.get("type")
     if kind not in ("path", "circle", "ellipse"):
         raise ValueError(f"{where}: 모르는 도형 {_short(kind)} (path, circle, ellipse 중 하나)")
@@ -434,16 +465,20 @@ def _keys(raw, frames, fixes, where):
 
 
 def _spread(keys, frames, fixes, where):
-    """Two neighbouring keys whose show differs by POP or more closer than SHOW_FRAMES: the hidden side's key moved
-    out (before a coming in, after a going out) to SHOW_FRAMES apart, or where that is past the motion or another key,
-    the other key moved the other way; where neither can move, the shown side's show lowered (said)."""
+    """No two neighbouring keys whose show differs by POP or more closer than SHOW_FRAMES. Once over the keys from the
+    first: the hidden side's key moved out (before a coming in, after a going out) to SHOW_FRAMES apart, or where that
+    is past the motion or another key, the other key the other way. What is left (neither could move, or a move
+    brought a key near its other neighbour) is softened: the shown side's show lowered to POP - 1 over the other's,
+    until none is left (a show only goes down, by 1 at least: it ends). One line said for each key changed."""
     n = SHOW_FRAMES
-    for _ in range(4 * len(keys) + 4):  # (a move may bring a key near its other neighbour: looked at again)
-        for i, (a, b) in enumerate(zip(keys, keys[1:])):
-            if abs(a["show"] - b["show"]) >= POP and b["frame"] - a["frame"] < n:
-                break
-        else:
-            return
+    was = [(k["frame"], k["show"]) for k in keys]
+
+    def pop(a, b):
+        return abs(a["show"] - b["show"]) >= POP and b["frame"] - a["frame"] < n
+    for i in range(len(keys) - 1):
+        a, b = keys[i], keys[i + 1]
+        if not pop(a, b):
+            continue
         moves = [(i, b["frame"] - n), (i + 1, a["frame"] + n)]
         if a["show"] > b["show"]:  # (going out: the later key, hidden, moves later)
             moves.reverse()
@@ -451,16 +486,20 @@ def _spread(keys, frames, fixes, where):
             lo = keys[j - 1]["frame"] if j > 0 else -1
             hi = keys[j + 1]["frame"] if j + 1 < len(keys) else frames + 1
             if 0 <= t <= frames and lo < t < hi:
-                fixes.append(f"{where} 키 {keys[j]['frame']}프레임 → {t}프레임 (보임 {a['show']:g}→{b['show']:g}이(가) "
-                             f"{b['frame'] - a['frame']}프레임 만에 바뀌어 {n}프레임에 걸치게)")
                 keys[j]["frame"] = t
                 break
-        else:
-            low, high = (a, b) if a["show"] < b["show"] else (b, a)
-            show = low["show"] + POP - 1
-            fixes.append(f"{where} 키 {high['frame']}프레임: 보임 {high['show']:g} → {show:g} (앞뒤 키가 붙어 있어 "
-                         f"{n}프레임에 걸쳐 보이게 할 수 없음)")
-            high["show"] = show
+    while True:
+        left = [(a, b) for a, b in zip(keys, keys[1:]) if pop(a, b)]
+        if not left:
+            break
+        a, b = left[0]
+        low, high = (a, b) if a["show"] < b["show"] else (b, a)
+        high["show"] = low["show"] + POP - 1
+    for k, (f, s) in zip(keys, was):
+        if (k["frame"], k["show"]) != (f, s):
+            moved = f" → {k['frame']}프레임" if k["frame"] != f else ""
+            soft = f", 보임 {s:g} → {k['show']:g}" if k["show"] != s else ""
+            fixes.append(f"{where} 키 {f}프레임{moved}{soft} (보임이 {n}프레임보다 빨리 {POP} 이상 바뀌지 않게)")
 
 
 def _free(name, used):
