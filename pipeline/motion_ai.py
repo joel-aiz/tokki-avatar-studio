@@ -32,6 +32,7 @@ import numpy as np
 
 import local_settings
 import motion_edit
+import motion_graphics
 import motion_style
 import motions as motion_defs
 
@@ -241,15 +242,21 @@ def _fmt(lo, hi):
 def base_summary(base):
     """The base motion as the model reads it, within BASE_LIMIT bytes: its name, label, length, face_span and every
     track that moves with its least and most value (bones: translate px, rotate degrees, scale %; shapes 0..1;
-    opacity 0..100; tints 0..1). Past the limit the rest is left out and said so."""
+    opacity 0..100; tints 0..1). Its graphics (a motion made here may have drawn some) first, by name: their pieces'
+    tracks are not listed, as a graphic is dropped whole. Past the limit the rest is left out and said so."""
     import catalog_rig  # (labels only)
     kind, label = catalog_rig.motion_labels().get(base.name, ("", base.name))
     span = list(base.face_span) if base.face_span else None
     head = (f"Base motion: {base.name} ({label}, {kind}), {base.frames} frames, face_span {span}. Its tracks that move "
             "(least..most over its frames); the name after \"bone\", \"shapes of\", \"opacity of\" or \"tint\" (as \"head\", "
             "\"mouth\") may go in \"drop\":")
-    lines = []
+    graphics = base.graphics or []
+    pieces = {motion_graphics.part_name(g["name"], i) for g in graphics for i in range(len(g["pieces"]))}
+    lines = [f"- graphic {g['name']} ({g['anchor']}, {len(g['pieces'])} piece{'s' * (len(g['pieces']) != 1)}): "
+             "may go in \"drop\"" for g in graphics]
     for bone, bm in sorted(base.bones.items()):
+        if bone in pieces:
+            continue
         parts = [f"{k} {_fmt(*r)}" for k in ("translate", "rotate", "scale")
                  for t in [getattr(bm, k)] if t is not None for r in [_moving(t, base.frames)] if r]
         if parts:
@@ -259,6 +266,8 @@ def base_summary(base):
         if parts:
             lines.append(f"- shapes of {part}: " + "; ".join(parts))
     for part, tr in sorted(base.opacity.items()):
+        if part in pieces:
+            continue
         r = _moving(tr, base.frames)
         if r:
             lines.append(f"- opacity of {part}: {_fmt(*r)}")

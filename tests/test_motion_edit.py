@@ -1,3 +1,4 @@
+import copy
 import json
 from pathlib import Path
 
@@ -5,8 +6,11 @@ import pytest
 
 import catalog_rig
 import fragments
+import motion_ai
 import motion_edit
+import motion_graphics
 import motion_style
+from motion_graphics_samples import flame, from_rest, wire
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "catalog" / "motion_create_examples.json"
@@ -273,3 +277,95 @@ def test_a_motion_from_rest_is_at_most_as_long_as_the_longest_code_motion():
     edit, fixes = motion_edit.clean_edit({"frames": 240, "face_span": [8, 230], "keys": []}, None)
     assert edit["frames"] == 120 and any("길이: 240 → 120" in f for f in fixes), fixes
     assert motion_edit.vocabulary()["frames"]["max"] == 120
+
+
+# ---- graphics (모션 만들기 2단계: AI가 그린 새 그림)
+
+def _flame_motion(name="u_b"):
+    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    return motion_edit.build(edit, None, name)
+
+
+def test_a_graphic_is_built_as_tracks_and_kept_on_the_motion():
+    edit, fixes = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    assert fixes == [] and motion_edit.clean_edit(edit, None) == (edit, [])  # (cleaned once: clean)
+    m = motion_edit.build(edit, None, "u_t")
+    assert m.graphics == motion_graphics.defs(edit["graphics"])
+    assert "g_flame_0" in m.opacity and "g_flame_0" in m.bones
+    assert m.opacity["g_flame_0"].value(0) == 0 and m.opacity["g_flame_0"].value(60) == 0
+    # the keys eased frame by frame: moved in r of the reference face, turned in degrees, sized in %
+    r = motion_graphics.reference()["r"]
+    for i, piece in enumerate(edit["graphics"][0]["pieces"]):
+        part = motion_graphics.part_name("flame", i)
+        bm = m.bones[part]
+        for f in range(1, 60):
+            v = motion_graphics.values_at(piece["keys"], f)
+            assert float(m.opacity[part].value(f)) == pytest.approx(v["show"])
+            assert bm.translate.value(f).tolist() == pytest.approx([v["x"] * r, v["y"] * r])
+            assert float(bm.rotate.value(f)) == pytest.approx(v["rotate"])
+            assert bm.scale.value(f).tolist() == pytest.approx([v["scale"], v["scale"]])
+
+
+def test_a_graphic_is_at_rest_at_both_ends():  # the motions' rule: rest at frame 0 and at the last frame
+    m = _flame_motion()
+    for f in (0, m.frames):
+        assert _rest_off(m, f) == [], f
+
+
+def test_the_wire_form_builds_as_the_loose_one():  # GRAPHICS_SCHEMA의 모양(모든 필드)과 느슨한 모양
+    loose, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    wired, fixes = motion_edit.clean_edit({**from_rest(60), "graphics": [wire(flame())]}, None)
+    assert wired == loose and fixes == []
+    assert motion_edit.EDIT_SCHEMA["properties"]["graphics"] == motion_graphics.GRAPHICS_SCHEMA
+    assert "graphics" not in motion_edit.EDIT_SCHEMA["required"]
+
+
+def test_a_base_s_graphics_are_kept_unless_dropped():
+    base = _flame_motion()
+    kept = motion_edit.build(motion_edit.clean_edit({"keys": []}, base)[0], base, "u_k")
+    assert kept.graphics == base.graphics and "g_flame_0" in kept.opacity
+    edit, fixes = motion_edit.clean_edit({"keys": [], "drop": ["g_flame_1"]}, base)
+    gone = motion_edit.build(edit, base, "u_g")
+    assert gone.graphics is None and "g_flame_0" not in gone.opacity and edit["drop"] == ["flame"] and fixes
+    assert not [p for p in (*gone.opacity, *gone.bones) if p.startswith("g_")]
+    for said in ("flame", "- graphic flame (top, 2 pieces): may go in \"drop\""):  # (as the base summary writes it)
+        edit, _ = motion_edit.clean_edit({"keys": [], "drop": [said]}, base)
+        assert edit["drop"] == ["flame"], said
+
+
+def test_a_base_s_graphic_plays_as_it_did():
+    import motion_data
+    base = _flame_motion()
+    kept = motion_edit.build(motion_edit.clean_edit({"keys": []}, base)[0], base, "u_k")
+    tracks = {k: t for k, t in motion_data._tracks(kept).items() if k[1].startswith("g_")}
+    want = {k: t for k, t in motion_data._tracks(base).items() if k[1].startswith("g_")}
+    assert tracks.keys() == want.keys()
+    for k, t in tracks.items():
+        for f in range(base.frames + 1):
+            assert t.value(f).tolist() == pytest.approx(want[k].value(f).tolist()), (k, f)
+
+
+def test_a_graphic_named_as_the_base_s_is_renamed_and_both_are_kept():
+    base = _flame_motion()
+    edit, fixes = motion_edit.clean_edit({"keys": [], "graphics": [flame()]}, base)
+    assert [g["name"] for g in edit["graphics"]] == ["flame2"] and any("flame2" in f for f in fixes), fixes
+    assert motion_edit.clean_edit(edit, base) == (edit, [])
+    m = motion_edit.build(edit, base, "u_two")
+    assert [g["name"] for g in m.graphics] == ["flame", "flame2"]
+    assert "g_flame_0" in m.opacity and "g_flame2_0" in m.opacity
+    # dropped, its name is free again
+    edit, fixes = motion_edit.clean_edit({"keys": [], "drop": ["flame"], "graphics": [flame()]}, base)
+    assert [g["name"] for g in edit["graphics"]] == ["flame"]
+    m = motion_edit.build(edit, base, "u_new")
+    assert m.graphics == motion_graphics.defs(edit["graphics"])
+
+
+def test_an_edit_without_graphics_builds_the_same_motion_as_before():
+    for ex in motion_ai._examples():  # (그림 없는 예시들)
+        base = catalog_rig.all_motions().get(ex["base"]) if ex["base"] else None
+        edit, _ = motion_edit.clean_edit(copy.deepcopy(ex["edit"]), base)
+        m = motion_edit.build(edit, base, "u_x")
+        assert m.graphics is None and edit["graphics"] == []
+        old = dict(edit)
+        del old["graphics"]  # (a draft kept before graphics: its edit has no such field)
+        assert fragments.motion_hash(motion_edit.build(old, base, "u_x")) == fragments.motion_hash(m)

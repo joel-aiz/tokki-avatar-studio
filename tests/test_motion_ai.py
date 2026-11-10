@@ -457,6 +457,20 @@ def test_a_base_is_described_within_20_kb():
     assert "생략" in summary
 
 
+def test_the_base_summary_names_its_graphics():  # 그림은 이름으로 drop: 조각의 뼈·투명도 줄은 따로 적지 않는다
+    from motion_graphics_samples import flame, from_rest
+    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
+    base = motion_edit.build(edit, None, "u_b")
+    summary = motion_ai.base_summary(base)
+    assert '- graphic flame (top, 2 pieces): may go in "drop"' in summary.splitlines()
+    assert "g_flame" not in summary
+    # (first: a base past the limit still names its graphics)
+    for i in range(3000):
+        base.bones[f"bone_{i:04d}_with_a_long_name"] = BoneMotion(rotate=Track([(0, 0), (30, i % 7 + 1), (60, 0)]))
+    summary = motion_ai.base_summary(base)
+    assert "graphic flame" in summary and "생략" in summary and len(summary.encode()) <= motion_ai.BASE_LIMIT
+
+
 @pytest.mark.parametrize("image, said", [
     ({"mediaType": "image/tiff", "data": PNG_B64}, "형식"),
     ({"mediaType": "image/png", "data": "!!not base64!!"}, "이미지"),

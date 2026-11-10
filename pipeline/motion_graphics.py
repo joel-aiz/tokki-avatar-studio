@@ -26,7 +26,7 @@ import numpy as np
 import generated
 import motions as motion_defs
 import rig_pose
-from rig_model import EASES, cubic_bezier_ease
+from rig_model import EASES, LINEAR, BoneMotion, Track, cubic_bezier_ease
 
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "catalog" / "motion_graphics_reference.json"
@@ -626,6 +626,41 @@ def defs(graphics):
     return [{"name": g["name"], "anchor": g["anchor"],
              "pieces": [{"pivot": list(p["pivot"]), "shapes": copy.deepcopy(p["shapes"])} for p in g["pieces"]]}
             for g in graphics]
+
+
+def part_name(graphic, i):
+    """The part and the bone a graphic's piece i plays as (its tracks', its layer's)."""
+    return f"g_{graphic}_{i}"
+
+
+def graphic_of(name, graphics):
+    """The name of the graphic of `graphics` a part name (part_name) is a piece of, or None."""
+    m = re.fullmatch(r"g_(.+)_(\d+)", name)
+    if m is None:
+        return None
+    return next((g["name"] for g in graphics if g["name"] == m.group(1) and int(m.group(2)) < len(g["pieces"])),
+                None)
+
+
+def graphic_tracks(graphics, frames):
+    """({part: BoneMotion}, {part: opacity Track}) of cleaned graphics' pieces: the keys eased frame by frame (one
+    linear key a frame, as motion_edit lays its tracks). Moved by (x, y) × the reference face's r px (the tracks are
+    shared by every face), turned in degrees, sized (s, s) %, shown 0..100. The bone is at rest on the first and the
+    last frame (the motions' rule; the piece is hidden there, so nothing is seen of it)."""
+    r = reference()["r"]
+    track = lambda values: Track(list(enumerate(values)), [LINEAR] * frames)  # noqa: E731
+    bones, opacity = {}, {}
+    for g in graphics:
+        for i, piece in enumerate(g["pieces"]):
+            poses = [values_at(piece["keys"], f) for f in range(frames + 1)]
+            for end in (0, frames):
+                poses[end] = {**poses[end], "x": 0.0, "y": 0.0, "rotate": 0.0, "scale": 100.0}
+            name = part_name(g["name"], i)
+            bones[name] = BoneMotion(translate=track([[p["x"] * r, p["y"] * r] for p in poses]),
+                                     rotate=track([p["rotate"] for p in poses]),
+                                     scale=track([[p["scale"], p["scale"]] for p in poses]))
+            opacity[name] = track([p["show"] for p in poses])
+    return bones, opacity
 
 
 def check_defs(graphics):

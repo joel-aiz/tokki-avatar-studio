@@ -11,6 +11,7 @@ Keys: a key's pose is {channel or "expr:<feeling>": value}; a channel a key leav
 pose comes into each key along its ease. Without a key at frame 0 or at the last frame the face is at rest there; a
 key there is always the resting face (the motions' rule). The arms are keyed the same way (eased in and out).
 """
+import copy
 import functools
 
 import numpy as np
@@ -18,6 +19,7 @@ import numpy as np
 import expressions
 import face_channels as fc
 import joint_rules
+import motion_graphics
 import motion_style
 import motions as motion_defs
 import rig_pose
@@ -66,8 +68,9 @@ def _schema():
         "marks": named(rig_pose.MARK_CLIPS, "frame"),
         "effects": named(rig_pose.EFFECTS, "from", "to"),
         "gestures": named(rig_pose.GESTURES, "frame"),
+        "graphics": motion_graphics.GRAPHICS_SCHEMA,
         "drop": {"type": "array", "items": {"type": "string"},
-                 "description": "the base motion's parts and bones whose tracks are left out"},
+                 "description": "the base motion's parts and bones whose tracks are left out, and its graphics"},
         "note": {"type": "string", "description": "one line for the designer"},
     }, ("frames", "face_span", "keys"))
 
@@ -229,22 +232,30 @@ def _rest_ends(keys, frames, fixes):
     return [at[f] for f in sorted(at)]
 
 
-SUMMARY_HEADS = ("bone ", "shapes of ", "opacity of ", "tint ")  # motion_ai.base_summary의 줄 머리
+SUMMARY_HEADS = ("bone ", "shapes of ", "opacity of ", "tint ", "graphic ")  # motion_ai.base_summary의 줄 머리
 
 
 def _drop_names(drop, base, fixes):
-    """The base's track names the drop asks for: a name written as the base summary's line ("bone head", "- shapes of
-    mouth: cry 0..1") read as the bare name, a name the base has not left out (the answer is paid for: said, not
-    refused; dropping what is not there would change nothing but the base keeps what the request meant to drop)."""
-    names = set(base.bones) | set(base.morphs) | set(base.opacity) | set(base.tints)
+    """The base's track and graphic names the drop asks for: a name written as the base summary's line ("bone head",
+    "- shapes of mouth: cry 0..1", "- graphic flame (top, 2 pieces): ...") read as the bare name, a graphic's piece
+    (motion_graphics.part_name) as the graphic (a graphic goes whole), a name the base has not left out (the answer
+    is paid for: said, not refused; dropping what is not there would change nothing but the base keeps what the
+    request meant to drop)."""
+    graphics = base.graphics or []
+    names = set(base.bones) | set(base.morphs) | set(base.opacity) | set(base.tints) | {g["name"] for g in graphics}
     out = []
     for d in drop:
         name = d.strip().removeprefix("- ").split(":")[0].strip()
         name = next((name[len(h):].strip() for h in SUMMARY_HEADS if name.startswith(h)), name)
-        if name not in names:
-            fixes.append(f"drop {d!r}: 베이스 {base.name}에 없는 부품·뼈라 뺌 (베이스의 그 움직임은 남음)")
+        name = name.split(" (")[0].strip()  # (a graphic's line: "flame (top, 2 pieces)")
+        whole = motion_graphics.graphic_of(name, graphics)
+        if whole is not None:
+            fixes.append(f"drop {d!r} → {whole} (그림 {whole}의 조각: 그림 전체를 뺌)")
+            name = whole
+        elif name not in names:
+            fixes.append(f"drop {d!r}: 베이스 {base.name}에 없는 부품·뼈·그림이라 뺌 (베이스의 그 움직임은 남음)")
             continue
-        if name != d:
+        elif name != d:
             fixes.append(f"drop {d!r} → {name}")
         if name not in out:
             out.append(name)
@@ -293,7 +304,8 @@ def clean_edit(edit, base):
     in it or would turn a limb past its joint (with the base's and the other gestures' turns) left out, an arm key cut
     so the arm with the base and the gestures stays within its joint, an effect cut into the motion (left out when
     nothing of it is left or it would show with one it cannot be shown with), the keys at the first and the last
-    frame the resting face, and face_span widened to every key off rest."""
+    frame the resting face, face_span widened to every key off rest, and the new graphics as
+    motion_graphics.clean_graphics leaves them (one named as a base's graphic that stays renamed)."""
     if not isinstance(edit, dict):
         raise ValueError("편집 층은 객체여야 합니다")
     extra = set(edit) - set(EDIT_SCHEMA["properties"])
@@ -481,11 +493,16 @@ def clean_edit(edit, base):
             continue
         out_effects.append(x)
 
+    # the new drawings (motion_graphics.clean_graphics), named apart from the base's graphics that stay
+    taken = {g["name"] for g in (base.graphics or [])} - set(drop) if base is not None else set()
+    graphics = motion_graphics.clean_graphics(_list(edit, "graphics"), frames, fixes, taken)
+
     note = edit.get("note") or ""
     if not isinstance(note, str):
         raise ValueError("note는 글이어야 합니다")
     return ({"frames": frames, "face_span": [on2, off2], "keys": keys, "arms": arms, "marks": out_marks,
-             "effects": out_effects, "gestures": out_gestures, "drop": drop, "note": " ".join(note.split())}, fixes)
+             "effects": out_effects, "gestures": out_gestures, "graphics": graphics, "drop": drop,
+             "note": " ".join(note.split())}, fixes)
 
 
 # ---- build
@@ -633,8 +650,10 @@ def _moved(m):
 def _merge(base, edit_m, drop, name):
     """The base's tracks but the dropped ones (and the held items', laid again), with the edit's moved tracks: bones
     turn and move by both and scale by both, shape weights add (within 0..1), a part shows as much as the more shown
-    of the two, tints add (within 0..1)."""
+    of the two, tints add (within 0..1). A dropped graphic's pieces' tracks go with it."""
     gone = set(drop) | set(HELD)
+    gone |= {motion_graphics.part_name(g["name"], i) for g in (base.graphics or []) if g["name"] in gone
+             for i in range(len(g["pieces"]))}
     frames = range(base.frames + 1)
     both = lambda a, b, f: _track([f(np.asarray(a.value(i), float), np.asarray(b.value(i), float))  # noqa: E731
                                    for i in frames])
@@ -699,7 +718,9 @@ def _front_copies(m, sides):
 def build(edit, base, name, motion_type="human"):
     """The Motion of a cleaned edit layer (clean_edit): from rest, or over the base (its tracks kept but the dropped
     ones). Within the joints' rules, the arms' copies shown while an elbow folds in, the held items away while the
-    arms move (as every motion: motions._held); its face span the layer's."""
+    arms move (as every motion: motions._held); its face span the layer's. Its graphics (Motion.graphics, their
+    shapes) the base's not dropped and the layer's, each piece played by its own tracks
+    (motion_graphics.graphic_tracks); None when there are none."""
     m = _edit_motion(edit, name, motion_type)
     if base is None:
         sides = "LR"
@@ -707,10 +728,17 @@ def build(edit, base, name, motion_type="human"):
         m = _moved(m)
         sides = [s for s in "LR" if f"forearm_{s}" in m.bones or f"forearm_{s}" in edit["drop"]]
         m = _merge(base, m, edit["drop"], name)
+    # (after the merge: _moved would leave out a piece's tracks while they are at rest, and the base has none of them)
+    graphics = edit.get("graphics") or []  # (a draft kept before graphics has no such field)
+    bones, opacity = motion_graphics.graphic_tracks(graphics, m.frames)
+    m.bones.update(bones)
+    m.opacity.update(opacity)
     # (as every motion; clean_edit has kept the limbs within the joints and said what it cut, so this cuts nothing:
     # tests/test_motion_edit.py fails a build it would cut)
     m = joint_rules.conform(m)
     _front_copies(m, sides)
     m = motion_defs.with_held(m)
+    kept = [g for g in (base.graphics or []) if g["name"] not in edit["drop"]] if base is not None else []
     m.name, m.face_span = name, tuple(edit["face_span"])
+    m.graphics = copy.deepcopy(kept) + motion_graphics.defs(graphics) or None
     return m
