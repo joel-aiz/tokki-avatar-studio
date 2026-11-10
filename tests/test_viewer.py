@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import re
@@ -146,8 +147,9 @@ def test_picked_motions_play_one_after_another(server):
 
 
 def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):  # noqa: F811
-    """Lottie 내보내기: the motions picked under it are written to output/<avatar>/<motion>.json, each the Lottie the page
-    composes for the preview; its own button in the pick bar, not 관리's 생성·삭제."""
+    """Lottie 내보내기: the motions picked under it are written together to a new output/<YYYY-MM-DD_NN>/<motion>.json,
+    each the Lottie the page composes for the preview; its own button in the pick bar, not 관리's 생성·삭제."""
+    folder = f"{datetime.date.today().isoformat()}_01"
     for url in run_server(store, {"AVATAR_OUTPUT_DIR": str(tmp_path / "output")}):
         out = subprocess.run(["node", str(ROOT / "tests" / "viewer_export.js"), url,
                               json.dumps(SELECTIONS["face2"]), "wave", "smile"],
@@ -156,9 +158,10 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
     assert shown["opened"] == {"open": True, "gen": False, "export": True, "text": "내보내기", "disabled": True,
                                "label": "닫기"}
     assert shown["picked"]["text"] == "내보내기 (2)" and not shown["picked"]["disabled"]
-    assert "Lottie 2개를 output/현재_아바타/" in shown["toast"], shown["toast"]
+    assert f"Lottie 2개를 output/{folder}/" in shown["toast"], shown["toast"]
+    assert [p.name for p in (tmp_path / "output").iterdir()] == [folder]  # (both motions in one folder)
     for name in ("wave", "smile"):
-        written = json.loads((tmp_path / "output" / "현재_아바타" / f"{name}.json").read_text())
+        written = json.loads((tmp_path / "output" / folder / f"{name}.json").read_text())
         assert written == {**shown["composed"][name], "nm": name}
     assert shown["closed"]["open"] is False and shown["closed"]["label"] == "Lottie 내보내기"
 
