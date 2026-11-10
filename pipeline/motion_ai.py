@@ -245,7 +245,8 @@ def base_summary(base):
     kind, label = catalog_rig.motion_labels().get(base.name, ("", base.name))
     span = list(base.face_span) if base.face_span else None
     head = (f"Base motion: {base.name} ({label}, {kind}), {base.frames} frames, face_span {span}. Its tracks that move "
-            "(least..most over its frames); a name here may go in \"drop\":")
+            "(least..most over its frames); the name after \"bone\", \"shapes of\", \"opacity of\" or \"tint\" (as \"head\", "
+            "\"mouth\") may go in \"drop\":")
     lines = []
     for bone, bm in sorted(base.bones.items()):
         parts = [f"{k} {_fmt(*r)}" for k in ("translate", "rotate", "scale")

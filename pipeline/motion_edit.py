@@ -230,6 +230,28 @@ def _rest_ends(keys, frames, fixes):
     return [at[f] for f in sorted(at)]
 
 
+SUMMARY_HEADS = ("bone ", "shapes of ", "opacity of ", "tint ")  # motion_ai.base_summary의 줄 머리
+
+
+def _drop_names(drop, base, fixes):
+    """The base's track names the drop asks for: a name written as the base summary's line ("bone head", "- shapes of
+    mouth: cry 0..1") read as the bare name, a name the base has not left out (the answer is paid for: said, not
+    refused; dropping what is not there would change nothing but the base keeps what the request meant to drop)."""
+    names = set(base.bones) | set(base.morphs) | set(base.opacity) | set(base.tints)
+    out = []
+    for d in drop:
+        name = d.strip().removeprefix("- ").split(":")[0].strip()
+        name = next((name[len(h):].strip() for h in SUMMARY_HEADS if name.startswith(h)), name)
+        if name not in names:
+            fixes.append(f"drop {d!r}: 베이스 {base.name}에 없는 부품·뼈라 뺌 (베이스의 그 움직임은 남음)")
+            continue
+        if name != d:
+            fixes.append(f"drop {d!r} → {name}")
+        if name not in out:
+            out.append(name)
+    return out
+
+
 def _moving(keys, frames):
     """The frames the keys' face is off rest at."""
     return [f for f, p in enumerate(_sample(keys, frames, lambda k: k["pose"], lambda k: EASES[k["ease"]]))
@@ -292,15 +314,15 @@ def clean_edit(edit, base):
                 raise ValueError(f"모르는 {what}: {x.get('name')}")
 
     # the base's tracks left out
-    drop = list(dict.fromkeys(_list(edit, "drop")))
+    drop = _list(edit, "drop")
+    bad = [d for d in drop if not isinstance(d, str)]
+    if bad:
+        raise ValueError(f"drop: 이름(글자)이어야 합니다 ({bad[0]!r})")
     if drop and base is None:
-        fixes.append(f"베이스가 없어 drop({', '.join(map(str, drop))})을 뺌")
+        fixes.append(f"베이스가 없어 drop({', '.join(drop)})을 뺌")
         drop = []
     if drop:
-        names = set(base.bones) | set(base.morphs) | set(base.opacity) | set(base.tints)
-        missing = [d for d in drop if d not in names]
-        if missing:
-            raise ValueError(f"베이스 {base.name}에 없는 부품·뼈: {', '.join(map(str, missing))}")
+        drop = _drop_names(drop, base, fixes)
 
     # the length; a clip that cannot play whole in it (in the base's, or in the longest from rest) left out
     if base is not None:

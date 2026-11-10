@@ -48,6 +48,24 @@ def test_a_base_keeps_what_is_not_dropped():
     assert "smile" in m.morphs["mouth"] and not any(t in m.morphs["mouth"] for t in cry.morphs.get("mouth", {}) if t != "smile")
 
 
+def test_a_drop_as_the_base_summary_writes_it_is_read_as_the_bare_name():  # motion_ai.base_summary의 줄 머리 그대로
+    cry = catalog_rig.all_motions()["cry"]
+    edit, fixes = motion_edit.clean_edit({"frames": cry.frames, "face_span": list(cry.face_span), "keys": [],
+                                          "drop": ["bone head", "shapes of mouth", "- opacity of welling: 0..100",
+                                                   "tint cry_mouth", "mouth"]}, cry)
+    assert edit["drop"] == ["head", "mouth", "welling", "cry_mouth"]
+    assert len(fixes) == 4 and all("drop" in f for f in fixes)
+
+
+def test_a_drop_the_base_has_not_is_left_out_and_said_not_refused():  # 이미 돈이 든 답: 빼고 「고친 곳」에 적는다
+    cry = catalog_rig.all_motions()["cry"]
+    edit, fixes = motion_edit.clean_edit({"frames": cry.frames, "face_span": list(cry.face_span), "keys": [],
+                                          "drop": ["mouth", "bone tail9"]}, cry)
+    assert edit["drop"] == ["mouth"] and any("tail9" in f for f in fixes)
+    with pytest.raises(ValueError, match="drop"):
+        motion_edit.clean_edit({"frames": cry.frames, "face_span": list(cry.face_span), "drop": [{"name": "mouth"}]}, cry)
+
+
 def test_a_pose_as_a_list_cleans_as_a_pose_as_an_object():  # the wire form (EDIT_SCHEMA) and the internal one
     keys = lambda pose: {"frames": 60, "face_span": [8, 50], "keys": [{"frame": 30, "pose": pose}]}  # noqa: E731
     listed, fixes_l = motion_edit.clean_edit(keys([{"name": "smile", "value": 0.6}, {"name": "expr:joy", "value": 2}]),
