@@ -63,9 +63,12 @@ def test_a_wrong_brief_is_refused(change, said):
     {**GOOD, "timeline": [{"target": "mark", "from": 4, "to": 54}]},
     _with(count=1.5), _with(**{"from": None}), _with(box=[0, 0, 1]), _with(box=[0, 0, 1, float("nan")]),
     _with(name="flame", extra=1), _with(what=3), _with(anchor=[]), _with(kind=[]), _with(move={}), _with(name=None),
-    {**GOOD, "graphics": [GOOD["graphics"][0], GOOD["graphics"][0]]},  # (two with a name)
     _with(box=[3, 0, 4, 0]),  # (no height)
-    _with(**{"from": 70, "to": 80}),  # (past the end: nothing of it is left)
+    _with(**{"from": 30, "to": 30}), _with(**{"from": 70, "to": 65}),  # (empty, the wrong way round)
+    {**GOOD, "timeline": [{"target": "eyes", "from": 54, "to": 4}]},
+    # (an integer too big for a float is not a number)
+    {**GOOD, "frames": 10 ** 400}, _with(count=10 ** 400), _with(box=[0, 0, 10 ** 400, 1]),
+    {**GOOD, "timeline": [{"target": "eyes", "from": 4, "to": 10 ** 400}]},
 ])
 def test_a_malformed_brief_is_refused(brief):
     with pytest.raises(ValueError):
@@ -109,6 +112,48 @@ def test_a_range_past_the_length_is_cut_and_said():
     assert any("flame" in f for f in fixes) and any("eyes" in f for f in fixes)
     neg, fixes = motion_brief.clean_brief(_with(**{"from": -5}), None)
     assert neg["graphics"][0]["from"] == 0 and len(fixes) == 1
+
+
+def test_a_graphic_with_no_frame_in_the_motion_is_put_at_its_end_and_said():
+    # the last stretch of its length that fits; one longer than the motion is the whole of it
+    for start, end, want in ((70, 80, (50, 60)), (60, 75, (45, 60)), (-30, -10, (40, 60)), (-5, 0, (55, 60)),
+                             (-200, -5, (0, 60)), (100, 400, (0, 60))):
+        out, fixes = motion_brief.clean_brief(_with(**{"from": start, "to": end}), None)
+        assert (out["graphics"][0]["from"], out["graphics"][0]["to"]) == want, (start, end)
+        assert len(fixes) == 1 and "flame" in fixes[0] and "구간" in fixes[0] and f"{want[0]}~{want[1]}" in fixes[0]
+    # (the other graphic and the timeline are as they were)
+    assert out["graphics"][1] == GOOD["graphics"][1] and out["timeline"] == GOOD["timeline"]
+
+
+def test_a_bar_of_the_timeline_with_no_frame_in_the_motion_is_dropped_and_said():
+    bars = [{"target": "eyes", "from": 70, "to": 80}, {"target": "mouth", "from": -9, "to": 0},
+            {"target": "head", "from": 4, "to": 20}]
+    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": bars}, None)
+    assert out["timeline"] == [bars[2]]
+    assert len(fixes) == 2 and "eyes" in fixes[0] and "mouth" in fixes[1] and all("구간" in f for f in fixes)
+    # (a bar named again after one dropped is the one that is kept)
+    again = [bars[0], {"target": "eyes", "from": 8, "to": 40}]
+    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": again}, None)
+    assert out["timeline"] == again[1:] and len(fixes) == 1
+
+
+def test_a_name_an_earlier_graphic_has_is_renamed_and_said():
+    mark = GOOD["graphics"][1]
+    out, fixes = motion_brief.clean_brief({**GOOD, "graphics": [mark, {**mark, "from": 5}, {**mark, "from": 6}]}, None)
+    assert [g["name"] for g in out["graphics"]] == ["note", "note2", "note3"]
+    assert [g["from"] for g in out["graphics"]] == [20, 5, 6]   # (each keeps its own)
+    assert fixes == ["새 그림 이름 note → note2 (앞의 그림에 같은 이름이 있음)",
+                     "새 그림 이름 note → note3 (앞의 그림에 같은 이름이 있음)"]
+    # (the bars and the parts of the name stay with the first)
+    both = {**GOOD, "parts": ["graphic:flame"], "graphics": [GOOD["graphics"][0], GOOD["graphics"][0]]}
+    out, _ = motion_brief.clean_brief(both, None)
+    assert [g["name"] for g in out["graphics"]] == ["flame", "flame2"]
+    assert out["parts"] == ["graphic:flame"] and out["timeline"] == GOOD["timeline"]
+    # (a name of 16 characters still fits NAME)
+    long = {**mark, "name": "abcdefghijklmnop"}
+    out, _ = motion_brief.clean_brief({**GOOD, "graphics": [long, long]}, None)
+    assert out["graphics"][1]["name"] == "abcdefghijklmno2"
+    assert all(motion_graphics.NAME.fullmatch(g["name"]) for g in out["graphics"])
 
 
 def test_a_target_of_the_timeline_is_a_part_or_a_graphic_and_named_once():

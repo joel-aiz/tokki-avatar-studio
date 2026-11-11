@@ -103,7 +103,11 @@ def _short(v):
 
 
 def _number(v, where):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+    try:
+        ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:   # (an integer too big for a float)
+        ok = False
+    if not ok:
         raise ValueError(f"{where}: 숫자가 아닙니다 ({_short(v)})")
     return float(v)
 
@@ -172,27 +176,39 @@ def _parts(parts, where, groups=True):
     return out
 
 
-def _span(start, end, frames, where, fixes):
-    """(from, to) of a stretch of frames within 0..frames: a stretch the wrong way round or with nothing in the motion
-    is refused; one that reaches past the ends is cut and said."""
+def _span(start, end, frames, where, fixes, move):
+    """(from, to) of a stretch of frames within 0..frames. One the wrong way round (or empty) is refused. One that
+    reaches past the ends is cut, said. One with nothing of it in the motion is, with `move`, put at the last stretch of
+    its length that fits (0..frames when it is longer than the motion), else dropped (None); said."""
     a, b = _whole(start, f"{where}: 구간의 시작"), _whole(end, f"{where}: 구간의 끝")
     if a >= b:
         raise ValueError(f"{where}: 구간이 거꾸로이거나 비었습니다 ({a}~{b})")
     lo, hi = min(max(a, 0), frames), min(max(b, 0), frames)
-    if lo >= hi:
-        raise ValueError(f"{where}: 구간이 길이({frames}프레임) 밖입니다 ({a}~{b})")
-    if (lo, hi) != (a, b):
-        fixes.append(f"{where}: 구간 {a}~{b} → {lo}~{hi} (길이 0~{frames}프레임 안으로)")
-    return lo, hi
+    if lo < hi:
+        if (lo, hi) != (a, b):
+            fixes.append(f"{where}: 구간 {a}~{b} → {lo}~{hi} (길이 0~{frames}프레임 안으로)")
+        return lo, hi
+    if not move:
+        fixes.append(f"{where}: 구간 {a}~{b}이 길이({frames}프레임) 밖이라 뺌")
+        return None
+    lo = frames - min(b - a, frames)
+    fixes.append(f"{where}: 구간 {a}~{b} → {lo}~{frames} (길이({frames}프레임) 밖이라 끝에 맞춤)")
+    return lo, frames
 
 
-def _graphic(g, index, frames, fixes):
-    """One graphic, cleaned: every field there (those a kind does not use as they were, else neutral)."""
+def _graphic(g, index, frames, used, fixes):
+    """One graphic, cleaned: every field there (those a kind does not use as they were, else neutral). A name an
+    earlier graphic has (`used`, which takes the name) becomes a free one, said."""
     where = f"새 그림 {index + 1}"
     g = _obj(g, where, GRAPHIC_KEYS, GRAPHIC_ALWAYS)
     name = g["name"]
     if not isinstance(name, str) or not motion_graphics.NAME.fullmatch(name):
         raise ValueError(f"{where}: 이름은 영소문자로 시작하는 영소문자·숫자 16자 이하여야 합니다 ({_short(name)})")
+    new = motion_graphics._free(name, used)
+    if new != name:
+        fixes.append(f"새 그림 이름 {name} → {new} (앞의 그림에 같은 이름이 있음)")
+    used.add(new)
+    name = new
     where = f"새 그림 {name}"
     kind = g["kind"]
     if kind not in KINDS:
@@ -225,7 +241,7 @@ def _graphic(g, index, frames, fixes):
     out["count"] = min(max(count, 1), motion_graphics.MAX_PIECES)
     if out["count"] != count:
         fixes.append(f"{where}: 개수 {count} → {out['count']} (범위 1~{motion_graphics.MAX_PIECES})")
-    out["from"], out["to"] = _span(g["from"], g["to"], frames, where, fixes)
+    out["from"], out["to"] = _span(g["from"], g["to"], frames, where, fixes, move=True)
     return out
 
 
@@ -238,18 +254,21 @@ def _timeline(lines, frames, fixes):
         if target in seen:
             fixes.append(f"{where}: 같은 대상이 둘 이상이라 앞의 것만 둠")
             continue
-        seen.add(target)
-        start, end = _span(line["from"], line["to"], frames, where, fixes)
-        out.append({"target": target, "from": start, "to": end})
+        span = _span(line["from"], line["to"], frames, where, fixes, move=False)
+        if span is not None:
+            seen.add(target)
+            out.append({"target": target, "from": span[0], "to": span[1]})
     return out
 
 
 def clean_brief(brief, base):
     """(a cleaned brief, what it fixed) from a brief the screen sent or the AI gave. A wrong format, a name it does
     not know (a part, an anchor, a size, a kind, a move) and a value out of its limits that cannot be cut are refused
-    (ValueError, in Korean). A length other than the base's is the base's (a base keeps its length), a stretch of
-    frames past the length is cut to it, and what is over a limit of number or length (the graphics, a graphic's
-    count, a text) is cut: each said.
+    (ValueError, in Korean), as is a stretch of frames the wrong way round. A length other than the base's is the
+    base's (a base keeps its length); a stretch of frames past the length is cut to it, a graphic's with nothing in the
+    motion put at its end and a timeline bar's dropped; a name an earlier graphic has is renamed (the bars and parts
+    keep pointing at the first); what is over a limit of number or length (the graphics, a graphic's count, a text) is
+    cut: each said.
     A field a graphic's kind does not use (a mark's box, an effect's at and size) is not looked at and is kept."""
     b = _obj(brief, "지시서", KEYS, KEYS)
     fixes = []
@@ -265,10 +284,8 @@ def clean_brief(brief, base):
     if len(graphics) > motion_graphics.MAX_GRAPHICS:
         fixes.append(f"새 그림 {len(graphics)}개 → {motion_graphics.MAX_GRAPHICS}개 (상한이라 뒤의 것을 뺌)")
         graphics = graphics[:motion_graphics.MAX_GRAPHICS]
-    graphics = [_graphic(g, i, frames, fixes) for i, g in enumerate(graphics)]
-    names = [g["name"] for g in graphics]
-    if len(set(names)) != len(names):
-        raise ValueError(f"새 그림의 이름이 겹칩니다 ({', '.join(sorted({n for n in names if names.count(n) > 1}))})")
+    used = set()
+    graphics = [_graphic(g, i, frames, used, fixes) for i, g in enumerate(graphics)]
     timeline = _timeline(b["timeline"], frames, fixes)
     note = _text(b["note"], MAX_NOTE, "메모", fixes)
     return {"parts": parts, "frames": frames, "graphics": graphics, "timeline": timeline, "note": note}, fixes
