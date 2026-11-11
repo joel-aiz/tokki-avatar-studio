@@ -21,7 +21,8 @@
   Data: viewer-data.js (tools/build_catalog_viewer.py) — open this file directly.
   Scripts: studio/*.js, a file a tab (avatar.js: the catalog, 편집, 세트; motion.js, checks.js, acting.js, rig.js,
   chat.js, package.js; jobs.js: the jobs the tabs start; settings.js: 설정, the AI connection; create.js: 모션 만들기,
-  the 모션 tab's '+' card; main.js: the tabs and the page put up). Loaded in order, they share one scope.
+  the 모션 tab's '+' card; brief.js: its 지시서 card and the new graphics' areas drawn on the preview; main.js: the tabs
+  and the page put up). Loaded in order, they share one scope.
 -->
 <style>
   :root {
@@ -489,6 +490,68 @@
   .create-graphic figcaption { display: flex; flex-direction: column; align-items: center; max-width: 100%; text-align: center; }
   .create-graphic figcaption b { font-weight: 600; overflow-wrap: anywhere; }
   .create-graphic figcaption span { color: var(--muted); }
+  /* 고칠 범위 under the base, the two make buttons, a draft's 범위 밖 변경 */
+  .create-scope { display: flex; flex-direction: column; gap: 6px; }
+  .create-scope[hidden] { display: none; }
+  .create-scope-mode { display: flex; gap: 6px; }
+  .create-scope-mode button, .create-chip, .brief-chip { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; }
+  .create-scope-mode button[aria-pressed="true"], .create-chip[aria-pressed="true"], .brief-chip[aria-pressed="true"],
+  .brief-acts button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .create-chips, .brief-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .create-scope.all .create-chip { opacity: .55; }
+  .create-make { display: flex; gap: 8px; }
+  .create-make .primary { flex: 1; }
+  .create-sub.outside .create-outside-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 2px; color: var(--muted); }
+  .create-outside-part { color: var(--fg); font-weight: 600; }
+  .create-outside-why { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .create-revert { font-size: 12px; padding: 1px 8px; }
+  /* 지시서 card (brief.js): a field the designer changed from the AI's is marked */
+  .create-brief { display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1.5px solid var(--accent);
+                  border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+  .create-brief[hidden] { display: none; }
+  .brief-head { display: flex; gap: 8px; align-items: baseline; }
+  .brief-head .brief-hint { flex: 1; }
+  .brief-note { color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
+  .brief-hint { font-size: 11.5px; color: var(--muted); }
+  .brief-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 2px 4px; border-radius: 6px; }
+  .brief-row > .brief-hint { flex-basis: 100%; }
+  .brief-key { flex: 0 0 64px; font-size: 12px; color: var(--muted); }
+  .brief-num { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+  .brief-num input, .brief-row input[type="number"] { width: 64px; padding: 2px 6px; }
+  .brief-graphic { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+  .brief-graphic.picked { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .brief-gname { overflow-wrap: anywhere; }
+  .brief-what { color: var(--muted); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .brief-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .brief-acts button { font-size: 12px; padding: 2px 10px; }
+  .changed { background: color-mix(in srgb, #e0a100 16%, var(--panel)); box-shadow: inset 3px 0 0 #e0a100; }
+  .brief-scale { flex: 1; display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .brief-timing .brief-scale { margin-left: 72px; }
+  .brief-line { display: grid; grid-template-columns: 64px minmax(0, 1fr) 52px; align-items: center; gap: 8px; padding: 2px 4px; border-radius: 6px; }
+  .brief-line-label { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brief-frames { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .brief-track { position: relative; height: 16px; background: var(--chip); border-radius: 4px; }
+  .brief-bar { position: absolute; top: 2px; bottom: 2px; background: var(--accent); border-radius: 3px; min-width: 2px; }
+  .brief-end { position: absolute; top: -3px; bottom: -3px; width: 10px; background: var(--panel); border: 2px solid var(--accent);
+               border-radius: 4px; box-sizing: border-box; cursor: ew-resize; touch-action: none; }
+  .brief-end.from { left: -5px; }
+  .brief-end.to { right: -5px; }
+  .brief-end:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+  .brief-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+  .brief-buttons .primary { margin-left: auto; }
+  /* the new graphics over the preview at rest while the card is open: an effect's area, a mark's circle (canvas px) */
+  .brief-overlay { position: absolute; inset: 1px; z-index: 5; touch-action: none; cursor: crosshair; border-radius: 15px; overflow: hidden; }
+  .brief-overlay[hidden] { display: none; }
+  .brief-overlay svg { display: block; width: 100%; height: 100%; }
+  .brief-box, .brief-dot { fill: rgba(59, 111, 245, .08); stroke: var(--accent); stroke-width: 2; stroke-dasharray: 8 5;
+                           vector-effect: non-scaling-stroke; cursor: move; }
+  .brief-item.picked .brief-box, .brief-item.picked .brief-dot { fill: rgba(59, 111, 245, .2); stroke-width: 3; }
+  .brief-corner { fill: #fff; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .brief-item:not(.picked) .brief-corner { display: none; }
+  .brief-corner.nw, .brief-corner.se { cursor: nwse-resize; }
+  .brief-corner.ne, .brief-corner.sw { cursor: nesw-resize; }
+  .brief-name { font-size: 18px; font-weight: 600; fill: var(--accent); paint-order: stroke; stroke: #fff; stroke-width: 4px;
+                stroke-linejoin: round; pointer-events: none; }
 
   /* 리깅: a pose put together by hand */
   .rig-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -573,6 +636,7 @@
     <div class="current" id="current"></div>
     <div class="frame-holder">
       <div class="frame" id="frame"></div>
+      <div class="brief-overlay" id="brief-overlay" hidden></div>
       <div class="chat-now" id="acting-now" hidden><span class="said"></span><span class="come"></span></div>
     </div>
     <div class="player-wrap" id="player" hidden>
@@ -677,6 +741,7 @@
         <div class="create-col">
           <label class="create-label" for="create-base">베이스</label>
           <select id="create-base" title="고른 모션의 움직임을 모두 남기고 요청한 점만 바꿉니다. 고르지 않으면 처음부터 만듭니다"></select>
+          <div class="create-scope all" id="create-scope" hidden></div>
           <label class="create-label" for="create-request">요청</label>
           <div class="create-continue" id="create-continue" hidden>
             <span id="create-continue-text"></span>
@@ -696,8 +761,12 @@
               <span id="create-drop-text">여기에 이미지를 끌어다 놓기</span></div>
             <span id="create-image-chip"></span>
           </div>
-          <button type="button" class="primary" id="btn-create-make">만들기</button>
+          <div class="create-make">
+            <button type="button" class="primary" id="btn-create-brief">지시서 만들기</button>
+            <button type="button" id="btn-create-make">바로 만들기</button>
+          </div>
           <div class="warn need-note" id="create-progress" hidden><span id="create-progress-text"></span></div>
+          <div class="create-brief" id="create-brief" hidden></div>
           <div class="note create-send"><span id="create-send-text"></span> <button type="button" class="link" id="btn-create-settings">연결 설정</button></div>
         </div>
         <div class="create-col create-stage" id="create-stage">
@@ -1063,6 +1132,7 @@
 <script src="studio/jobs.js"></script>
 <script src="studio/settings.js"></script>
 <script src="studio/create.js"></script>
+<script src="studio/brief.js"></script>
 <script src="studio/package.js"></script>
 <script src="studio/main.js"></script>
 </body>

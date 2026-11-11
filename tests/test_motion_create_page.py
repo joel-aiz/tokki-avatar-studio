@@ -182,6 +182,89 @@ def test_the_page_has_the_style_menu_the_chip_and_the_panel():
     assert track and int(track.group(1)) >= int(size.group(1)) + pad, "a card must fit its column"
 
 
+def test_the_scope_chips_go_with_the_brief_and_the_make():
+    out = run("scope")
+    assert out["none"] == {"mode": "all", "parts": []}                    # (no base: no chips)
+    assert out["parts"] == {"mode": "parts", "parts": ["mouth", "graphic"]}
+    assert out["briefBody"]["scope"] == out["parts"] and out["makeBody"]["scope"] == out["parts"]
+    assert out["briefBody"]["selection"] == {"faceexpression": "faceexpression001-01"}, out  # (the avatar shown)
+    assert out["hidden"] == [True, False], out  # (the chips: hidden with no base, shown with one)
+    chips = re.findall(r'data-part="(\w+)"[^>]*>([^<]+)<', out["chips"])
+    assert chips == [("eyes", "눈"), ("brows", "눈썹"), ("mouth", "입"), ("cheeks", "볼"), ("head", "고개"),
+                     ("arm_L", "팔 왼쪽"), ("arm_R", "팔 오른쪽"), ("body", "몸"), ("mark", "기호"),
+                     ("graphic", "새 그림")], chips
+    assert out["allBody"] == {"request": "x", "style": "reuse", "base": "angry"}, out  # (전체 다시: no scope sent)
+
+
+def test_the_brief_card_marks_what_the_designer_changed_and_escapes_the_ai_words():
+    out = run("brief-card")
+    assert out["html"].count('class="changed') == 1 and "&lt;img" in out["evil"] and "<img src=x" not in out["evil"]
+    assert 'class="changed' not in out["same"], out["same"]  # (as the AI filled it: nothing marked)
+    assert "기호만큼" in out["same"] and "솟아오름" in out["same"] and "머리 위" in out["same"], out["same"]
+    assert out["based"].count("disabled") >= 1 and "베이스 길이" in out["based"], out["based"]  # (a base keeps its length)
+
+
+def test_a_brief_made_is_sent_as_the_designer_left_it():
+    out = run("brief-make")  # brief job done -> card -> one size changed -> 이대로 만들기
+    assert out["posts"][-1]["brief"]["graphics"][0]["size"] == "head"
+    brief_post, make = out["posts"][0], out["posts"][-1]
+    assert brief_post["base"] == "angry" and "brief" not in brief_post and brief_post["selection"], brief_post
+    assert make["base"] == "angry" and "scope" not in make and make["request"] == "화난 입에 음표", make
+    assert out["cardShown"] is True and out["cardAfter"] is True, out  # (the card closes once the make is taken)
+    # 「+ 새 그림」 starts as the server's default_graphic: the marks' spot, a mark's size, in place, one, all through
+    assert make["brief"]["graphics"][2] == {"name": "spark", "what": "반짝", "kind": "mark", "anchor": "spot",
+                                            "at": [0, 0], "box": [0, 0, 0, 0], "size": "mark", "move": "stay",
+                                            "count": 1, "from": 0, "to": 60}, make
+    # a mark made an effect starts as the square of twice a mark around the spot (default_graphic); back, a mark's size
+    assert out["asEffect"] == {"anchor": "spot", "at": [0, 0], "box": [-3.5, -3.5, 3.5, 3.5], "size": "mark"}, out
+    assert make["brief"]["graphics"][1]["from"] == 11 and make["brief"]["graphics"][1]["to"] == 50, make  # (→ on a bar end)
+    assert out["badName"] and len(make["brief"]["graphics"]) == 3, out  # (a name the server would refuse is asked again)
+
+
+def test_outside_changes_list_with_a_revert_each():
+    out = run("outside")
+    assert 'data-revert="eyes"' in out["html"] and "눈" in out["html"] and out["reverted"] == {"draftId": "d1", "part": "eyes"}
+    assert "&lt;b&gt;" in out["html"] and "<b>이어" not in out["html"], out["html"]  # (the AI's reason, escaped)
+    assert out["drafts"] == [{"v": 1, "from": None, "revertOf": None}, {"v": 2, "from": "d1", "revertOf": "eyes"}], out
+    assert out["shown"] == 2, out
+    tags = re.findall(r'<span class="create-tag"[^>]*>([^<]+)</span>', out["history"])
+    assert tags == ["v1에서", "눈 되돌림", "지시서"], tags  # (newest first)
+    assert out["none"] == "", out  # (no outside changes: no list)
+
+
+def test_an_area_drawn_on_the_preview_is_kept_from_the_nearest_anchor_in_r():
+    out = run("area")
+    # a box drawn above the head of a face with r 30 and top at [230, 110]: anchor "top", box in r, and back
+    assert out["graphic"]["anchor"] == "top" and out["graphic"]["box"] == pytest.approx([-1, -3, 1, 0], abs=0.01)
+    assert out["back"] == pytest.approx(out["drawn"], abs=0.3)  # (px)
+    assert out["mark"]["anchor"] == "spot" and out["shown"] == ["flame", "note"]  # (fresh only)
+    # on the preview: a new box drawn for the effect picked, a mark dragged, a corner pulled
+    assert out["redrawn"]["anchor"] == "spot" and out["redrawn"]["box"] == pytest.approx(
+        [(330 - 350) / 30, (150 - 190) / 30, (390 - 350) / 30, (230 - 190) / 30], abs=0.01), out
+    assert out["moved"] == {"anchor": "spot", "at": pytest.approx([0.5, 0.5], abs=0.01)}, out
+    assert out["pulled"] == pytest.approx([(330 - 350) / 30, (150 - 190) / 30, (420 - 350) / 30, (260 - 190) / 30],
+                                          abs=0.01), out
+    assert out["markR"] == pytest.approx(3.5 * 30 / 2), out  # (a mark's circle: its size, in px)
+
+
+def test_going_on_from_a_draft_opens_its_brief():
+    out = run("continue-brief")
+    assert out["posts"][-1]["fromDraft"] == "d1" and out["card"]  # (the brief job asked with the draft)
+    assert out["chip"] is False and out["scopeHidden"] is False, out  # (still going on from v1, its chips shown)
+
+
+def test_the_page_has_the_brief_buttons_the_card_and_the_overlay():
+    html = (ROOT / "catalog" / "viewer.html").read_text()
+    assert html.index('id="create-base"') < html.index('id="create-scope"') < html.index('id="create-request"')
+    assert re.search(r'class="primary" id="btn-create-brief"[^>]*>지시서 만들기<', html)
+    assert re.search(r'id="btn-create-make"[^>]*>바로 만들기<', html)
+    assert html.index('id="create-request"') < html.index('id="create-brief"') < html.index('id="create-stage"')
+    # the overlay is over the preview (in its holder, moved into the maker with it)
+    holder = re.search(r'<div class="frame-holder">(.*?)</div>\s*<div class="player-wrap"', html, re.S).group(1)
+    assert 'id="frame"' in holder and re.search(r'id="brief-overlay"[^>]*\bhidden\b', holder), holder
+    assert html.index('src="studio/create.js"') < html.index('src="studio/brief.js"') < html.index('src="studio/main.js"')
+
+
 def test_a_failed_preview_stops_the_draft_shown_before():
     """The history and the save button point at the new draft: the one before must not go on playing under it."""
     out = run("preview-fail")

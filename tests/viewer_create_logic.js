@@ -16,6 +16,14 @@
 //   graphics-panel  the 「새 그림」 panel of the draft shown: a card each, hidden when there are none
 //   v1-gone       「v1로 되돌리기」 when v1's base is no longer in the list: its name in the box (a temporary option), gone
 //                 once another draft is gone on from
+//   scope         고칠 범위: no chips with no base; 일부만 and the chips picked go with the brief and the make
+//   brief-card    the brief card (catalog/studio/brief.js): what the designer changed marked, the AI's words escaped
+//   brief-make    지시서 만들기 -> the card -> a size changed, a graphic added (and its kind switched), a bar end moved ->
+//                 이대로 만들기: the brief sent as the designer left it
+//   outside       a draft's 범위 밖 변경, a 되돌리기 each: the revert's POST and the new draft in the history
+//   area          an area drawn on the preview kept from the nearest anchor in r, and back; the preview's boxes and
+//                 circles drawn, dragged and pulled (only the graphics new in the brief)
+//   continue-brief  「이어서 고치기」 then 지시서 만들기: the brief asked with the draft, the card opened
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -50,13 +58,26 @@ const selectLike = (el, values) => {
 };
 let release;  // (lets the POST of a make go, in the race scenario)
 const gate = new Promise((r) => { release = r; });
-const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [] };
+const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [] };
+const answers = [];  // (what askText answers, in turn; null when none is left: cancelled)
+// a brief as the server's job gives it: a mark and an effect on a face of r 30, both new in the brief
+const FACE = { canvas: [545, 763], r: 30, sizes: { half: 1.75, mark: 3.5, double: 7, head: 13 },
+               anchors: { spot: [350, 190], forehead: [240, 215], top: [230, 110], cheek_L: [200, 310], cheek_R: [290, 310] } };
+const BRIEF = () => ({
+  parts: ["mouth", "graphic"], frames: 60, note: "화난 입에 음표와 불꽃",
+  graphics: [
+    { name: "note", what: "음표", kind: "mark", anchor: "spot", at: [0, 0], box: [0, 0, 0, 0], size: "mark", move: "rise",
+      count: 1, from: 0, to: 60 },
+    { name: "flame", what: "솟는 불꽃", kind: "effect", anchor: "top", at: [0, 0], box: [-1, -3, 1, 0], size: "mark",
+      move: "rise", count: 2, from: 10, to: 50 }],
+  timeline: [{ target: "mouth", from: 0, to: 60 }] });
 const sandbox = {
   console, Promise, Map, Set, JSON, Number, String, Math, Object, Array, Error, RegExp,
   performance: { now: () => Date.now() },
   setTimeout: (fn) => setImmediate(fn),  // (the poll's waits, at once)
   $: element,
   toast: (t) => seen.toasts.push(t),
+  askText: () => Promise.resolve(answers.length ? answers.shift() : null),
   reportTiming() {},
   loadAiSettings: () => Promise.resolve(null),
   Option: function (text, value) { this.text = text; this.value = value; },
@@ -84,6 +105,21 @@ sandbox.fetchJson = async (url, opts) => {
     if (scenario === "continue-fail") throw Object.assign(new Error("다른 만들기가 돌고 있습니다"), { status: 409 });
     return { id: "j9", state: "queued" };
   }
+  if (url === "api/motion-brief") {
+    seen.posts.push(JSON.parse(opts.body));
+    return { id: "jb", state: "queued" };
+  }
+  if (url === "api/jobs/jb") {
+    return { id: "jb", state: "done", message: "지시서 완료",
+             result: { brief: BRIEF(), fixes: [], usage: { inputTokens: 1, outputTokens: 1 }, mode: "fake", face: FACE,
+                       fresh: ["note", "flame"] } };
+  }
+  if (url === "api/motion-create/revert") {
+    seen.reverts.push(JSON.parse(opts.body));
+    return { draftId: "d2", edit: {}, fixes: [], warnings: [], usage: { inputTokens: 0, outputTokens: 0 }, note: "",
+             mode: "fake", base: "angry", from: "d1", graphics: [], brief: null, scope: ["mouth"], outside: [],
+             compare: { draft: "d1" }, revertOf: "eyes" };
+  }
   if (url.startsWith("api/jobs/")) {
     seen.polls += 1;
     if (scenario === "poll-give-up" || (scenario === "poll-retry" && seen.polls <= 2)) throw new Error("network down");
@@ -97,8 +133,10 @@ sandbox.fetchJson = async (url, opts) => {
 vm.createContext(sandbox);
 // (the studio's own top level: what create.js reads of the other scripts)
 vm.runInContext('var mode = "motion", selection = {}, SERVER = true, manifest = {motions: {}}, rigPaused = false, aiSettings = null;', sandbox);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", "create.js"), "utf8"), sandbox,
-                { filename: "create.js" });
+for (const name of ["create.js", "brief.js"]) {  // (in the page's order: brief.js uses what create.js declares)
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", name), "utf8"), sandbox, { filename: name });
+}
+const idle = async () => { while (vm.runInContext("createJob", sandbox)) await new Promise((r) => setImmediate(r)); };
 
 (async () => {
   const out = {};
@@ -229,6 +267,97 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", 
     out.continuing = state();
     element("btn-create-v1").onclick();  // (again, the option made anew, not twice)
     out.again = state();
+  } else if (scenario === "scope") {
+    const base = selectLike(element("create-base"), ["", "angry"]);
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    vm.runInContext('renderCreateScope(); scopeAct({scope: "parts"}); scopeAct({part: "mouth"})', sandbox);
+    out.none = vm.runInContext("createScope()", sandbox);  // (no base: whatever was picked, the whole motion)
+    out.hidden = [element("create-scope").hidden];
+    base.value = "angry";
+    vm.runInContext('renderCreateScope(); scopeAct({part: "graphic"}); scopeAct({part: "eyes"}); scopeAct({part: "eyes"})', sandbox);
+    out.hidden.push(element("create-scope").hidden);
+    out.chips = element("create-scope").innerHTML;
+    out.parts = vm.runInContext("createScope()", sandbox);
+    out.briefBody = vm.runInContext('briefBody({request: "x", style: "reuse", base: "angry", scope: createScope()})', sandbox);
+    out.makeBody = vm.runInContext('createBody({request: "x", style: "reuse", base: "angry", scope: createScope()})', sandbox);
+    vm.runInContext('scopeAct({scope: "all"})', sandbox);
+    out.allBody = vm.runInContext('createBody({request: "x", style: "reuse", base: "angry", scope: createScope()})', sandbox);
+  } else if (scenario === "brief-card") {
+    sandbox.FACE = FACE; sandbox.AI = BRIEF();
+    vm.runInContext("var mine = JSON.parse(JSON.stringify(AI)); mine.graphics[0].size = 'head';", sandbox);
+    out.html = vm.runInContext("briefCardHtml(mine, FACE, AI)", sandbox);
+    out.same = vm.runInContext("briefCardHtml(AI, FACE, AI)", sandbox);
+    out.based = vm.runInContext("briefCardHtml(AI, FACE, AI, {base: 'angry'})", sandbox);
+    vm.runInContext(`var evil = JSON.parse(JSON.stringify(AI)); evil.note = '<img src=x onerror=2>';
+      evil.graphics[0].name = '"><img src=x onerror=1>'; evil.graphics[1].what = '<img src=x onerror=3>';`, sandbox);
+    out.evil = vm.runInContext("briefCardHtml(evil, FACE, evil)", sandbox);
+  } else if (scenario === "brief-make") {
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    selectLike(element("create-base"), ["", "angry"]).value = "angry";
+    element("create-request").value = "화난 입에 음표";
+    await vm.runInContext("askBrief()", sandbox);
+    await idle();
+    out.cardShown = element("create-brief").hidden === false;
+    vm.runInContext('briefAct({act: "size", g: "0", size: "head"})', sandbox);
+    answers.push("Bad Name", "note", "spark", "반짝");  // (a name the server refuses, one taken, then a good one)
+    await vm.runInContext('briefAct({act: "add"})', sandbox);
+    out.badName = seen.toasts.filter((t) => t.includes("이름")).length === 2;
+    vm.runInContext('briefAct({act: "kind", g: "2", kind: "effect"})', sandbox);
+    out.asEffect = vm.runInContext("(({anchor, at, box, size}) => ({anchor, at, box, size}))(createBrief.brief.graphics[2])", sandbox);
+    vm.runInContext('briefAct({act: "kind", g: "2", kind: "mark"})', sandbox);
+    vm.runInContext('briefKey({act: "end", bar: "g1", end: "from"}, "ArrowRight")', sandbox);
+    await vm.runInContext('briefAct({act: "make"})', sandbox);
+    out.cardAfter = element("create-brief").hidden === true;
+    await idle();
+  } else if (scenario === "outside") {
+    vm.runInContext(`mode = "create"; createDrafts.push({v: 1, draftId: "d1", request: "입만", base: "angry", graphics: [],
+      brief: {parts: ["mouth"], frames: 60, graphics: [], timeline: [], note: ""}, scope: ["mouth"],
+      outside: [{part: "eyes", label: "눈", why: "<b>이어지게</b> 눈을 조금 감음"}]}); createShown = 1;`, sandbox);
+    out.html = vm.runInContext("outsideHtml(createDrafts[0])", sandbox);
+    out.none = vm.runInContext('outsideHtml({v: 3, outside: []}) + outsideHtml({v: 4})', sandbox);
+    await vm.runInContext('revertPart(1, "eyes")', sandbox);
+    out.reverted = seen.reverts[0];
+    out.drafts = vm.runInContext("createDrafts.map((d) => ({v: d.v, from: d.from ?? null, revertOf: d.revertOf ?? null}))", sandbox);
+    out.shown = vm.runInContext("createShown", sandbox);
+    out.history = element("create-history").innerHTML;
+  } else if (scenario === "area") {
+    sandbox.FACE = FACE;
+    out.drawn = [200, 20, 260, 110];
+    out.graphic = vm.runInContext("toBrief([200, 20, 260, 110], FACE, 'effect')", sandbox);
+    sandbox.drawnBrief = out.graphic;
+    out.back = vm.runInContext("fromBrief({kind: 'effect', ...drawnBrief}, FACE)", sandbox);
+    out.mark = vm.runInContext("toBrief([345, 185], FACE, 'mark')", sandbox);
+    // the job's brief, with a graphic the base had (not new: not on the preview)
+    vm.runInContext(`mode = "create"; var b = (${BRIEF.toString()})();
+      b.graphics.splice(1, 0, {name: "old", what: "있던 것", kind: "mark", anchor: "top", at: [0, 0], box: [0, 0, 0, 0],
+                               size: "mark", move: "stay", count: 1, from: 0, to: 60});
+      openBrief({brief: b, fixes: [], usage: null, mode: "fake", face: FACE, fresh: ["note", "flame"]},
+                {request: "x", base: "angry", style: "reuse", continuing: null});`, sandbox);
+    const items = () => vm.runInContext("overlayItems(createBrief.brief, createBrief.face, createBrief.fresh)", sandbox);
+    out.shown = items().map((it) => it.name);
+    out.markR = items().find((it) => it.name === "note").radius;
+    const pointer = (what, p, hit) => vm.runInContext("briefPointer", sandbox)(what, p, hit);
+    // the effect picked on the card, a new box drawn from an empty place
+    vm.runInContext('briefAct({act: "pick", g: "2"})', sandbox);
+    pointer("down", [330, 150], null); pointer("move", [360, 200], null); pointer("move", [390, 230], null); pointer("up", [390, 230], null);
+    out.redrawn = vm.runInContext("(({anchor, box}) => ({anchor, box}))(createBrief.brief.graphics[2])", sandbox);
+    // the mark dragged from its place
+    pointer("down", [350, 190], { act: "move", g: "0" }); pointer("move", [365, 205], { act: "move", g: "0" }); pointer("up", [365, 205], null);
+    out.moved = vm.runInContext("(({anchor, at}) => ({anchor, at}))(createBrief.brief.graphics[0])", sandbox);
+    // the box's corner pulled
+    pointer("down", [390, 230], { act: "corner", g: "2", corner: "se" }); pointer("move", [420, 260], null); pointer("up", [420, 260], null);
+    out.pulled = vm.runInContext("createBrief.brief.graphics[2].box", sandbox);
+  } else if (scenario === "continue-brief") {
+    selectLike(element("create-base"), ["", "angry"]);
+    vm.runInContext(`mode = "create"; createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse",
+      graphics: [], brief: (${BRIEF.toString()})()});`, sandbox);
+    vm.runInContext("continueDraft(1)", sandbox);
+    element("create-request").value = "불꽃을 더 크게";
+    await vm.runInContext("askBrief()", sandbox);
+    await idle();
+    out.card = element("create-brief").innerHTML;
+    out.chip = element("create-continue").hidden;
+    out.scopeHidden = element("create-scope").hidden;
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));

@@ -1,0 +1,432 @@
+// Avatar Studio (모션 만들기's brief, 지시서: the card the designer corrects before a make, and the new graphics' places
+// and areas drawn on the preview). One of the studio's scripts, loaded after create.js: it uses what that declares
+// (createJob, makeMotion, askBrief, showCreateDraft, PART_NAMES, ANCHOR_NAMES…), and create.js calls openBrief,
+// closeBrief, renderBrief and renderBriefOverlay.
+"use strict";
+
+  // 지시서 만들기 asks the AI for the brief of the request (api/motion-brief, a job on the make's queue). The card opens
+  // in the left column under the request: every field starts as the AI filled it, a field the designer changed is
+  // marked (class "changed"). Meanwhile the preview stands at rest and the graphics new in this brief are drawn over it
+  // (an effect's area as a dashed box, a mark as a circle of its size), to drag; what is drawn is kept from the nearest
+  // anchor in r (toBrief), so it hangs on another face in the same proportion. 이대로 만들기 sends the brief as it is.
+  // The brief job's result as the card holds it, or null (no card): {brief (as the designer leaves it), ai (as the AI
+  // filled it: what the card marks changes against), face ({canvas, r, anchors (px), sizes (r)} of the avatar shown, or
+  // null), fresh (the names of the graphics new in this brief: only these are drawn on the preview), fixes, usage, mode,
+  // asked ({request, base, style, continuing}: a make of it goes with them), picked (the graphic chosen on the card: its
+  // box or circle lit, and an empty place dragged draws its area)}
+  let createBrief = null;
+  let briefDrag = null;  // a drag on the preview: {i, how: "move"|"corner"|"draw"|"place", corner, from, start, px} (canvas px)
+
+  const BRIEF_FPS = 30;                       // (the motions' frame rate)
+  const BRIEF_LENGTHS = [30, 60, 90, 120];    // 1~4초 (motion_edit.FRAMES: 30~120 from scratch)
+  const BRIEF_FRAMES = [30, 120];
+  const BRIEF_NAME = /^[a-z][a-z0-9]{0,15}$/; // (motion_graphics.NAME)
+  const BRIEF_MAX_GRAPHICS = 4, BRIEF_MAX_PIECES = 8, BRIEF_MAX_WHAT = 60;  // (motion_graphics, motion_brief.MAX_WHAT)
+  const BRIEF_COORD = 8, BRIEF_REACH = 20;    // |at|, |box| in r (motion_graphics.COORD; motion_brief.REACH)
+  // a mark's sizes in r (motion_brief.size_target, the reference face's): the face's own are used, these only when the
+  // server could not give the face
+  const BRIEF_SIZES = new Map([["half", 1.732], ["mark", 3.464], ["double", 6.928], ["head", 13.252]]);
+  const BRIEF_KINDS = new Map([["mark", "기호"], ["effect", "효과"]]);
+  const BRIEF_SIZE_NAMES = new Map([["half", "기호의 ½"], ["mark", "기호만큼"], ["double", "기호의 2배"], ["head", "머리만큼"]]);
+  const BRIEF_MOVES = new Map([["rise", "솟아오름"], ["fall", "떨어짐"], ["stay", "제자리"], ["spread", "퍼짐"], ["shake", "흔들림"]]);
+
+  const briefClone = (x) => JSON.parse(JSON.stringify(x));
+  const briefSize = (size, face) => {
+    const own = face?.sizes && Object.hasOwn(face.sizes, size) ? Number(face.sizes[size]) : NaN;
+    return Number.isFinite(own) ? own : BRIEF_SIZES.get(size) || BRIEF_SIZES.get("mark");
+  };
+  const briefAnchor = (face, a) => (face?.anchors && ANCHOR_NAMES.has(a) && Object.hasOwn(face.anchors, a) ? face.anchors[a] : null);
+
+  // ---- the places: canvas px <-> the brief's (an anchor, and r from it; y down)
+  // a box drawn ([x0, y0, x1, y1] canvas px: an effect's area) or a circle's centre ([x, y]: a mark's place) as the
+  // brief keeps it: the anchor nearest its centre, and the box ({anchor, box}) or the place ({anchor, at}) in r from it
+  // (within the limits the server takes)
+  function toBrief(px, face, kind = px.length === 4 ? "effect" : "mark") {
+    const [cx, cy] = px.length === 4 ? [(px[0] + px[2]) / 2, (px[1] + px[3]) / 2] : px;
+    let anchor = null, best = Infinity;
+    for (const a of ANCHOR_NAMES.keys()) {
+      const p = briefAnchor(face, a);
+      if (!p) continue;
+      const d = Math.hypot(cx - p[0], cy - p[1]);
+      if (d < best) { best = d; anchor = a; }
+    }
+    const [ax, ay] = briefAnchor(face, anchor), r = face.r;
+    const inR = (v, o, lim) => Math.round(Math.min(Math.max((v - o) / r, -lim), lim) * 1000) / 1000;
+    if (kind === "effect") {
+      return { anchor, box: [inR(px[0], ax, BRIEF_REACH), inR(px[1], ay, BRIEF_REACH), inR(px[2], ax, BRIEF_REACH),
+                             inR(px[3], ay, BRIEF_REACH)] };
+    }
+    return { anchor, at: [inR(cx, ax, BRIEF_COORD), inR(cy, ay, BRIEF_COORD)] };
+  }
+  // a graphic of the brief in canvas px: an effect's box [x0, y0, x1, y1], a mark's centre [x, y]; null without its anchor
+  function fromBrief(g, face) {
+    const a = briefAnchor(face, g.anchor);
+    if (!a) return null;
+    const [ax, ay] = a, r = face.r;
+    if (g.kind === "effect") return [ax + g.box[0] * r, ay + g.box[1] * r, ax + g.box[2] * r, ay + g.box[3] * r];
+    return [ax + g.at[0] * r, ay + g.at[1] * r];
+  }
+  // what the preview draws: the graphics new in the brief ({i, name, kind, px, radius (a mark's circle, px)}), the
+  // effects' boxes first and the marks' circles over them (so a circle in a box can still be taken)
+  function overlayItems(brief, face, fresh) {
+    if (!face) return [];
+    const items = brief.graphics.map((g, i) => ({ i, name: g.name, kind: g.kind, px: fromBrief(g, face),
+                                                   radius: g.kind === "mark" ? briefSize(g.size, face) * face.r / 2 : 0 }))
+      .filter((it) => it.px && fresh.includes(it.name));
+    return [...items.filter((it) => it.kind === "effect"), ...items.filter((it) => it.kind !== "effect")];
+  }
+  // the place fields a graphic starts with as a kind (motion_brief.default_graphic: the marks' spot at a mark's size; an
+  // effect, the square of twice a mark around it)
+  function briefKindStart(kind, face) {
+    const half = briefSize("double", face) / 2;
+    return { kind, anchor: "spot", at: [0, 0], box: kind === "effect" ? [-half, -half, half, half] : [0, 0, 0, 0], size: "mark" };
+  }
+  const briefFace = (f) => (f && Array.isArray(f.canvas) && f.canvas.length === 2 && f.canvas.every((v) => v > 0) &&
+    Number(f.r) > 0 && f.anchors && typeof f.anchors === "object" ? f : null);
+
+  // ---- the card
+  function openBrief(result, asked) {
+    const fresh = (Array.isArray(result.fresh) ? result.fresh : []).filter((n) => typeof n === "string");
+    createBrief = { brief: briefClone(result.brief), ai: briefClone(result.brief), face: briefFace(result.face), fresh,
+                    fixes: Array.isArray(result.fixes) ? result.fixes : [], usage: result.usage || null, mode: result.mode,
+                    asked, picked: result.brief.graphics.find((g) => fresh.includes(g.name))?.name ?? null };
+    briefDrag = null;
+    renderBrief();
+    if (mode === "create") showCreateDraft();
+  }
+  function closeBrief() {
+    if (!createBrief) return;
+    createBrief = null;
+    briefDrag = null;
+    renderBrief();
+    if (mode === "create") showCreateDraft();
+  }
+  function renderBrief() {
+    const card = $("create-brief"), b = createBrief;
+    card.hidden = !b;
+    card.innerHTML = b ? briefCardHtml(b.brief, b.face, b.ai, { base: b.asked.base, fresh: b.fresh, picked: b.picked,
+      busy: !!createJob || !!createBlocked(), fixes: b.fixes, usage: b.usage, mode: b.mode }) : "";
+  }
+  function briefStatus() {
+    const b = createBrief;
+    if (!b.face) return "지시서를 고치는 중 · 이 아바타의 기준점을 받지 못해 새 그림의 자리·영역은 카드에서만 고칩니다.";
+    if (!overlayItems(b.brief, b.face, b.fresh).length) return "지시서를 고치는 중 · 프리뷰는 쉬는 자세입니다.";
+    return "지시서를 고치는 중 · 새 그림의 점선 상자와 원을 끌어 자리·영역을 정합니다. 카드에서 효과를 고른 채 빈 곳을 끌면 새로 그립니다.";
+  }
+
+  // the card's HTML: the parts, the length, each graphic (kind, place or area, size, move, count), the timing bars and
+  // the buttons. A field other than the AI's (aiBrief) is marked "changed"; a graphic the AI did not give, as a whole.
+  // The AI's words (names, descriptions, the note) only ever go through esc
+  function briefCardHtml(brief, face, ai, { base = null, fresh = [], picked = null, busy = false, fixes = [], usage = null,
+                                            mode: how = "" } = {}) {
+    const row = (changed, cls, inner, extra = "") => `<div class="${changed ? "changed " : ""}${cls}"${extra}>${inner}</div>`;
+    const chip = (act, data, on, text, { title = "", disabled = false } = {}) =>
+      `<button type="button" class="brief-chip" data-act="${act}" ${data} aria-pressed="${on}"` +
+      `${title ? ` title="${esc(title)}"` : ""}${disabled ? " disabled" : ""}>${esc(text)}</button>`;
+    const key = (text) => `<span class="brief-key">${text}</span>`;
+    const frames = brief.frames, secs = (f) => `${Number((f / BRIEF_FPS).toFixed(1))}초`;
+    const num = (v) => String(Math.round(v * 100) / 100);
+    const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+    const samePlace = (g, w) => g.kind === w.kind && g.anchor === w.anchor &&
+      JSON.stringify(g.kind === "effect" ? g.box : g.at) === JSON.stringify(w.kind === "effect" ? w.box : w.at);
+    const out = [];
+    out.push(`<div class="brief-head"><b>지시서</b><span class="brief-hint">AI가 채운 값에서 시작합니다. 바꾼 칸은 표시됩니다</span>` +
+      `<button type="button" class="link" data-act="close" title="지시서를 닫습니다(만들지 않습니다)">닫기</button></div>`);
+    if (brief.note) out.push(`<div class="brief-note">${esc(brief.note)}</div>`);
+    // 고칠 부위
+    const extra = brief.parts.filter((p) => !PART_NAMES.has(p));
+    out.push(row(!sameSet(brief.parts, ai.parts), "brief-row", key("고칠 부위") +
+      `<div class="brief-chips">${[...PART_IDS, ...extra].map((p) =>
+        chip("part", `data-part="${esc(p)}"`, brief.parts.includes(p), partLabel(p))).join("")}</div>` +
+      `<span class="brief-hint">${brief.parts.length ? "나머지는 베이스 그대로 두고 자연스럽게 이어집니다" : "고르지 않으면 모션 전체를 고칩니다"}</span>`));
+    // 길이 (a base keeps its own)
+    const locked = !!base;
+    out.push(row(frames !== ai.frames, "brief-row", key("길이") + `<div class="brief-chips">${BRIEF_LENGTHS.map((f) =>
+      chip("frames", `data-frames="${f}"`, f === frames, secs(f), { title: `${f}프레임`, disabled: locked })).join("")}` +
+      `<label class="brief-num">직접 <input type="number" data-act="frames-n" min="${BRIEF_FRAMES[0]}" max="${BRIEF_FRAMES[1]}" ` +
+      `step="1" value="${frames}"${locked ? " disabled" : ""}> 프레임</label></div>` +
+      (locked ? `<span class="brief-hint">베이스 길이 ${frames}프레임(${secs(frames)})으로 정해져 있습니다</span>` : "")));
+    // 새 그림
+    brief.graphics.forEach((g, i) => {
+      const was = ai.graphics.find((w) => w.name === g.name), fresh1 = fresh.includes(g.name);
+      const changed = (differs) => !!was && differs(was);  // (a graphic the AI did not give is marked as a whole)
+      const anchor = esc(ANCHOR_NAMES.get(g.anchor) || g.anchor);
+      const where = !fresh1 ? "베이스나 이전 시안에 있던 그림이라 프리뷰에서 고치지 않습니다(요청 글로 고칩니다)"
+        : !face ? "이 아바타의 기준점을 받지 못해 프리뷰에서 고칠 수 없습니다"
+        : g.kind === "effect" ? "프리뷰의 점선 상자를 끌어 옮기고 모서리로 크기를 바꿉니다. 고른 채 빈 곳을 끌면 새로 그립니다"
+        : "프리뷰의 원을 끌어 옮깁니다";
+      const inner = [];
+      inner.push(`<div class="brief-row">${key(`새 그림 ${i + 1}`)}<b class="brief-gname">「${esc(g.name)}」</b>` +
+        `<span class="brief-what">${esc(g.what)}</span></div>`);
+      inner.push(row(changed((w) => g.kind !== w.kind), "brief-row", key("종류") + `<div class="brief-chips">${[...BRIEF_KINDS].map(([k, text]) =>
+        chip("kind", `data-g="${i}" data-kind="${k}"`, g.kind === k, text)).join("")}</div>`));
+      if (g.kind === "effect") {
+        const [x0, y0, x1, y1] = g.box;
+        inner.push(row(changed((w) => !samePlace(g, w)), "brief-row", key("영역") +
+          `<span>${anchor} 기준 ${num(x1 - x0)}×${num(y1 - y0)}r 상자 (효과가 보이는 전체 범위)</span><span class="brief-hint">${where}</span>`));
+      } else {
+        const off = g.at[0] || g.at[1] ? `에서 (${num(g.at[0])}, ${num(g.at[1])})r` : "";
+        inner.push(row(changed((w) => !samePlace(g, w)), "brief-row", key("자리") + `<span>${anchor}${off}</span><span class="brief-hint">${where}</span>`));
+        inner.push(row(changed((w) => g.size !== w.size), "brief-row", key("크기") + `<div class="brief-chips">${[...BRIEF_SIZE_NAMES].map(([s, text]) =>
+          chip("size", `data-g="${i}" data-size="${s}"`, g.size === s, text)).join("")}</div>`));
+      }
+      inner.push(row(changed((w) => g.move !== w.move), "brief-row", key("움직임") + `<div class="brief-chips">${[...BRIEF_MOVES].map(([m, text]) =>
+        chip("move", `data-g="${i}" data-move="${m}"`, g.move === m, text)).join("")}</div>`));
+      inner.push(row(changed((w) => g.count !== w.count), "brief-row", key("개수") +
+        `<input type="number" data-act="count" data-g="${i}" min="1" max="${BRIEF_MAX_PIECES}" step="1" value="${g.count}">`));
+      inner.push(`<div class="brief-acts">` +
+        (fresh1 && face ? `<button type="button" data-act="pick" data-g="${i}" aria-pressed="${picked === g.name}" ` +
+          `title="프리뷰에서 이 그림의 상자·원을 강조합니다">${picked === g.name ? "프리뷰에서 고르는 중" : "프리뷰에서 고르기"}</button>` : "") +
+        `<button type="button" data-act="remove" data-g="${i}">이 그림 빼기</button></div>`);
+      out.push(row(!was, `brief-graphic${picked === g.name ? " picked" : ""}`, inner.join(""), ` data-g="${i}"`));
+    });
+    out.push(`<div class="brief-acts"><button type="button" data-act="add"${brief.graphics.length >= BRIEF_MAX_GRAPHICS ? " disabled" : ""} ` +
+      `title="새 그림을 직접 더합니다(이름·설명을 묻고, 기호 자리에 기호만큼의 크기로 시작합니다)">+ 새 그림</button></div>`);
+    // 타이밍: the bars of the timeline, then each graphic's
+    const bars = [
+      ...brief.timeline.map((t, j) => {
+        const was = ai.timeline.find((w) => w.target === t.target);
+        return { key: `t${j}`, label: partLabel(String(t.target)), s: t, changed: !was || was.from !== t.from || was.to !== t.to };
+      }),
+      ...brief.graphics.map((g, i) => {
+        const was = ai.graphics.find((w) => w.name === g.name);
+        return { key: `g${i}`, label: `「${g.name}」`, s: g, changed: !!was && (was.from !== g.from || was.to !== g.to) };
+      })];
+    if (bars.length) {
+      const pct = (v) => (v / frames * 100).toFixed(2);
+      const end = (b, which) => `<span class="brief-end ${which}" tabindex="0" role="slider" data-act="end" data-bar="${b.key}" ` +
+        `data-end="${which}" aria-label="${esc(b.label)} ${which === "from" ? "시작" : "끝"} 프레임" aria-valuemin="0" ` +
+        `aria-valuemax="${frames}" aria-valuenow="${b.s[which]}"></span>`;
+      out.push(`<div class="brief-row brief-timing">${key("타이밍")}<div class="brief-scale"><span>0초</span><span>${secs(frames)}</span></div></div>`);
+      for (const b of bars) {
+        out.push(row(b.changed, "brief-line", `<span class="brief-line-label">${esc(b.label)}</span>` +
+          `<div class="brief-track" data-bar="${b.key}"><div class="brief-bar" style="left:${pct(b.s.from)}%;width:${pct(b.s.to - b.s.from)}%">` +
+          `${end(b, "from")}${end(b, "to")}</div></div><span class="brief-frames">${b.s.from}–${b.s.to}</span>`));
+      }
+      out.push(`<span class="brief-hint">막대 양 끝을 끌어 구간을 바꿉니다(끝에 초점을 두고 ←/→로 1프레임씩)</span>`);
+    }
+    if (fixes.length) {
+      out.push(`<div class="create-sub"><b>고친 곳 ${fixes.length}</b><ul>${fixes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`);
+    }
+    if (usage) out.push(`<div class="create-usage">지시서: ${esc(usageText(usage, how))}</div>`);
+    const off = busy ? " disabled" : "";
+    out.push(`<div class="brief-buttons"><button type="button" data-act="reask"${off} title="요청 글을 고친 뒤 지시서를 새로 받습니다">다시 해석</button>` +
+      `<button type="button" data-act="direct"${off} title="지시서를 쓰지 않고 왼쪽의 요청으로 바로 만듭니다">지시서 없이 바로 만들기</button>` +
+      `<button type="button" class="primary" data-act="make"${off} title="이 지시서와 요청 글·이미지로 모션을 만듭니다">이대로 만들기</button></div>`);
+    return out.join("");
+  }
+
+  // ---- what the card's buttons and fields do (d: the element's dataset; el: the element, for an input's value)
+  const briefInt = (v, lo, hi, was) => {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.min(Math.max(n, lo), hi) : was;
+  };
+  // a stretch of the timing ("g<i>": a graphic's, "t<j>": a bar of the timeline)
+  function briefStretch(b, bar) {
+    const i = Number(String(bar).slice(1));
+    return (bar[0] === "g" ? b.brief.graphics[i] : bar[0] === "t" ? b.brief.timeline[i] : null) || null;
+  }
+  function setStretchEnd(s, end, f, frames) {
+    if (end === "from") s.from = Math.min(Math.max(Math.round(f), 0), s.to - 1);
+    else s.to = Math.max(Math.min(Math.round(f), frames), s.from + 1);
+  }
+  function setBriefFrames(b, frames) {
+    b.brief.frames = frames;
+    for (const s of [...b.brief.graphics, ...b.brief.timeline]) {
+      s.to = Math.min(s.to, frames);
+      s.from = Math.min(s.from, s.to - 1);
+    }
+  }
+  async function briefAct(d, el = null) {
+    const b = createBrief;
+    if (!b) return false;
+    const g = d.g !== undefined ? b.brief.graphics[Number(d.g)] : null;
+    switch (d.act) {
+      case "part": {
+        if (typeof d.part !== "string") return false;
+        const parts = b.brief.parts;
+        b.brief.parts = parts.includes(d.part) ? parts.filter((p) => p !== d.part)
+          : [...PART_IDS, ...parts.filter((p) => !PART_NAMES.has(p))].filter((p) => p === d.part || parts.includes(p));
+        break;
+      }
+      case "frames": if (!b.asked.base && BRIEF_LENGTHS.includes(Number(d.frames))) setBriefFrames(b, Number(d.frames)); break;
+      case "frames-n": if (!b.asked.base) setBriefFrames(b, briefInt(el?.value, BRIEF_FRAMES[0], BRIEF_FRAMES[1], b.brief.frames)); break;
+      case "kind": if (g && BRIEF_KINDS.has(d.kind) && g.kind !== d.kind) Object.assign(g, briefKindStart(d.kind, b.face)); break;
+      case "size": if (g && BRIEF_SIZE_NAMES.has(d.size)) g.size = d.size; break;
+      case "move": if (g && BRIEF_MOVES.has(d.move)) g.move = d.move; break;
+      case "count": if (g) g.count = briefInt(el?.value, 1, BRIEF_MAX_PIECES, g.count); break;
+      case "pick": if (g) b.picked = b.picked === g.name ? null : g.name; break;
+      case "remove": if (g) removeBriefGraphic(b, Number(d.g)); break;
+      case "add": return addBriefGraphic();
+      case "reask": return askBrief();
+      case "direct": return makeMotion();
+      case "make": return makeMotion({ brief: b.brief });
+      case "close": closeBrief(); return true;
+      default: return false;
+    }
+    renderBrief();
+    renderBriefOverlay();
+    return true;
+  }
+  // a key on a timing bar's end: ←/→ moves it a frame (the end keeps the focus through the card drawn again)
+  function briefKey(d, key) {
+    const b = createBrief;
+    if (!b || d.act !== "end" || (key !== "ArrowLeft" && key !== "ArrowRight")) return false;
+    const s = briefStretch(b, d.bar);
+    if (!s || (d.end !== "from" && d.end !== "to")) return false;
+    setStretchEnd(s, d.end, s[d.end] + (key === "ArrowRight" ? 1 : -1), b.brief.frames);
+    renderBrief();
+    $("create-brief").querySelector(`.brief-end[data-bar="${d.bar}"][data-end="${d.end}"]`)?.focus();
+    return true;
+  }
+  function removeBriefGraphic(b, i) {
+    const [g] = b.brief.graphics.splice(i, 1);
+    if (!g) return;
+    b.brief.timeline = b.brief.timeline.filter((t) => t.target !== `graphic:${g.name}`);
+    b.brief.parts = b.brief.parts.filter((p) => p !== `graphic:${g.name}`);
+    b.fresh = b.fresh.filter((n) => n !== g.name);
+    if (b.picked === g.name) b.picked = null;
+  }
+  // + 새 그림: a name (as the server takes it, and not one the brief has) and a line of what it is asked, then the
+  // graphic as motion_brief.default_graphic starts it (a mark at the marks' spot, a mark's size, in place, one, all
+  // through), new on the preview and picked. With parts chosen, 새 그림 is one of them
+  async function addBriefGraphic() {
+    const b = createBrief;
+    if (!b || b.brief.graphics.length >= BRIEF_MAX_GRAPHICS) return false;
+    let name = "";
+    for (;;) {
+      const got = await askText("새 그림 이름 (영문 소문자로 시작, 영문 소문자·숫자 16자까지. 예: flame)", name);
+      if (got === null) return false;
+      name = got.trim();
+      if (!BRIEF_NAME.test(name)) { toast("그림 이름은 영문 소문자로 시작하고 영문 소문자·숫자 16자까지 적어 주세요"); continue; }
+      if (b.brief.graphics.some((g) => g.name === name)) { toast(`'${name}': 이미 있는 그림 이름입니다`); continue; }
+      break;
+    }
+    const what = await askText("이 그림의 한 줄 설명 (예: 솟아오르는 불꽃)", "");
+    if (what === null || createBrief !== b) return false;  // (cancelled, or the card closed or asked anew meanwhile)
+    b.brief.graphics.push({ name, what: what.trim().slice(0, BRIEF_MAX_WHAT), ...briefKindStart("mark", b.face),
+                            move: "stay", count: 1, from: 0, to: b.brief.frames });
+    b.fresh.push(name);
+    b.picked = name;
+    if (b.brief.parts.length && !b.brief.parts.includes("graphic")) b.brief.parts.push("graphic");
+    renderBrief();
+    renderBriefOverlay();
+    return true;
+  }
+  (() => {
+    const card = $("create-brief");
+    card.onclick = (e) => { const t = e.target.closest?.("button[data-act]"); if (t && !t.disabled) briefAct(t.dataset, t); };
+    card.onchange = (e) => { const t = e.target; if (t.matches?.("input[data-act]")) briefAct(t.dataset, t); };
+    card.onkeydown = (e) => { if (e.target.dataset?.act === "end" && briefKey(e.target.dataset, e.key)) e.preventDefault(); };
+    // a timing bar's end dragged along its track (the bar follows; the card is drawn again when it is let go)
+    let drag = null;
+    card.onpointerdown = (e) => {
+      const t = e.target.closest?.(".brief-end"), track = t?.closest(".brief-track");
+      const s = t && track && createBrief ? briefStretch(createBrief, t.dataset.bar) : null;
+      if (!s || e.button !== 0) return;
+      e.preventDefault();
+      card.setPointerCapture?.(e.pointerId);
+      t.focus();
+      drag = { rect: track.getBoundingClientRect(), s, end: t.dataset.end, bar: t.dataset.bar, track };
+    };
+    card.onpointermove = (e) => {
+      if (!drag || !createBrief) return;
+      const frames = createBrief.brief.frames, s = drag.s;
+      setStretchEnd(s, drag.end, (e.clientX - drag.rect.left) / drag.rect.width * frames, frames);
+      const bar = drag.track.querySelector(".brief-bar");
+      bar.style.left = (s.from / frames * 100).toFixed(2) + "%";
+      bar.style.width = ((s.to - s.from) / frames * 100).toFixed(2) + "%";
+      const label = drag.track.parentElement.querySelector(".brief-frames");
+      if (label) label.textContent = `${s.from}–${s.to}`;
+    };
+    card.onpointerup = card.onpointercancel = () => {
+      if (!drag) return;
+      const { bar, end } = drag;
+      drag = null;
+      renderBrief();
+      card.querySelector(`.brief-end[data-bar="${bar}"][data-end="${end}"]`)?.focus();
+    };
+  })();
+
+  // ---- the preview: the new graphics over the avatar at rest (an svg the size of the preview, in canvas px)
+  function renderBriefOverlay() {
+    const box = $("brief-overlay"), b = createBrief;
+    box.hidden = !b?.face || mode !== "create";
+    if (box.hidden) { box.innerHTML = ""; return; }
+    const [w, h] = b.face.canvas, n = (v) => Number(v).toFixed(1);
+    const items = overlayItems(b.brief, b.face, b.fresh).map((it) => {
+      const px = briefDrag?.i === it.i && briefDrag.px ? briefDrag.px : it.px;
+      const lit = b.picked === it.name ? " picked" : "";
+      if (it.kind === "effect") {
+        const [x0, y0, x1, y1] = px, ty = y0 > 24 ? y0 - 7 : y0 + 19;
+        const corners = [["nw", x0, y0], ["ne", x1, y0], ["sw", x0, y1], ["se", x1, y1]].map(([c, x, y]) =>
+          `<rect class="brief-corner ${c}" data-act="corner" data-corner="${c}" data-g="${it.i}" x="${n(x - 7)}" y="${n(y - 7)}" width="14" height="14"/>`);
+        return `<g class="brief-item effect${lit}"><rect class="brief-box" data-act="move" data-g="${it.i}" x="${n(x0)}" y="${n(y0)}" ` +
+          `width="${n(x1 - x0)}" height="${n(y1 - y0)}"/><text class="brief-name" x="${n(x0 + 4)}" y="${n(ty)}">${esc(it.name)}</text>` +
+          `${corners.join("")}</g>`;
+      }
+      const [x, y] = px, ty = y - it.radius > 24 ? y - it.radius - 7 : y + it.radius + 19;
+      return `<g class="brief-item mark${lit}"><circle class="brief-dot" data-act="move" data-g="${it.i}" cx="${n(x)}" cy="${n(y)}" ` +
+        `r="${n(it.radius)}"/><text class="brief-name" x="${n(x)}" y="${n(ty)}" text-anchor="middle">${esc(it.name)}</text></g>`;
+    });
+    box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="새 그림의 자리와 영역">${items.join("")}</svg>`;
+  }
+  // a pointer on the preview, in canvas px (hit: the dataset of the box, circle or corner it went down on; null for an
+  // empty place). Down on a graphic takes it (picked); on an empty place, with an effect picked, draws its area anew,
+  // with a mark picked, puts it there. Let go, what was dragged is kept as the brief keeps it (toBrief); a click that
+  // moved nothing leaves the graphic as it was
+  function briefPointer(what, p, hit) {
+    const b = createBrief;
+    if (!b?.face) return;
+    if (what === "down") {
+      const i = hit ? Number(hit.g) : -1, g = b.brief.graphics[i];
+      if (g && b.fresh.includes(g.name) && (hit.act === "move" || hit.act === "corner")) {
+        b.picked = g.name;
+        briefDrag = { i, how: hit.act, corner: hit.corner, from: p, start: fromBrief(g, b.face), px: null };
+      } else {
+        const pi = b.brief.graphics.findIndex((x) => x.name === b.picked && b.fresh.includes(x.name));
+        if (pi >= 0) briefDrag = { i: pi, how: b.brief.graphics[pi].kind === "effect" ? "draw" : "place", from: p, start: null, px: null };
+      }
+      if (briefDrag?.how === "place") briefDrag.px = p;
+      renderBrief();
+      renderBriefOverlay();
+      return;
+    }
+    const d = briefDrag;
+    if (!d) return;
+    const [dx, dy] = [p[0] - d.from[0], p[1] - d.from[1]];
+    if (d.how === "move") d.px = d.start.map((v, k) => v + (k % 2 ? dy : dx));
+    else if (d.how === "place") d.px = p;
+    else {
+      let [x0, y0, x1, y1] = d.how === "draw" ? [d.from[0], d.from[1], p[0], p[1]] : d.start;
+      if (d.how === "corner") {
+        if (d.corner.includes("w")) x0 = p[0]; else x1 = p[0];
+        if (d.corner.includes("n")) y0 = p[1]; else y1 = p[1];
+      }
+      d.px = [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
+    }
+    if (what !== "up") { renderBriefOverlay(); return; }
+    briefDrag = null;
+    const g = b.brief.graphics[d.i];
+    const moved = d.how === "place" || Math.abs(dx) + Math.abs(dy) > 0.5;
+    const sized = d.px.length !== 4 || (d.px[2] - d.px[0] >= 4 && d.px[3] - d.px[1] >= 4);  // (not a click: a box of 4 px at least)
+    if (g && moved && sized) Object.assign(g, toBrief(d.px, b.face, g.kind));
+    renderBrief();
+    renderBriefOverlay();
+  }
+  (() => {
+    const box = $("brief-overlay");
+    const point = (e) => {
+      const r = box.getBoundingClientRect(), [w, h] = createBrief.face.canvas;
+      return [(e.clientX - r.left) * w / r.width, (e.clientY - r.top) * h / r.height];
+    };
+    box.onpointerdown = (e) => {
+      if (!createBrief?.face || e.button !== 0) return;
+      e.preventDefault();
+      box.setPointerCapture?.(e.pointerId);
+      const t = e.target.closest?.("[data-act]");
+      briefPointer("down", point(e), t ? { ...t.dataset } : null);
+    };
+    box.onpointermove = (e) => { if (briefDrag && createBrief?.face) briefPointer("move", point(e), null); };
+    box.onpointerup = box.onpointercancel = (e) => { if (briefDrag && createBrief?.face) briefPointer("up", point(e), null); };
+  })();

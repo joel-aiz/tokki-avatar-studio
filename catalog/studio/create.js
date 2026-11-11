@@ -4,8 +4,9 @@
 "use strict";
 
   // ---------------------------------------------------------------- the maker (mode "create", the 모션 tab's)
-  // On the left a base (or none: from scratch), the request and up to 3 reference images (picked or dropped on the
-  // column); 만들기 asks the AI for the motion
+  // On the left a base (or none: from scratch) and, with a base, 고칠 범위 (전체 다시, or 일부만 and the parts), the
+  // request and up to 3 reference images (picked or dropped on the column); 지시서 만들기 asks the AI for a brief first
+  // (POST api/motion-brief, the card and the preview's areas: brief.js), 바로 만들기 asks the AI for the motion
   // (POST api/motion-create, a job of its own on the server: the other tabs go on meanwhile; one at a time, 409
   // while one is going). In the middle the draft played on the avatar of 편집 (POST api/motion-create/preview), with
   // the player of the 모션 tab moved in. On the right the drafts made here, v1, v2…: what the studio fixed, what it
@@ -19,7 +20,8 @@
   let createShown = 0;      // the draft in the preview (its v), 0: none
   let createContinuing = null;  // the draft the next make goes on from: {v, draftId, base, prevBase (the base box before)}
   let createGoneBase = null;    // the option that shows the base of that draft when it is no longer in the list
-  let createJob = null;     // the make job going, as api/jobs/<id> gives it
+  let createJob = null;     // the make (or brief) job going, as api/jobs/<id> gives it
+  let createJobKind = "";   // what it is: "create" (a make) or "brief" (지시서 만들기: the card opens when it is done)
   let createJobStart = 0;
   let createFailure = null; // {message, usage} of the last make that failed
   let createImages = [];    // the reference images attached (IMAGES_MAX): {mediaType, data (base64), name, url}
@@ -35,15 +37,39 @@
     ["new", { label: "스타일을 따른 채 새로 추가", tag: "새로 추가" }]]);
   const ANCHOR_NAMES = new Map([  // (motion_graphics: where a graphic hangs on the face)
     ["spot", "기호 자리"], ["forehead", "이마"], ["top", "머리 위"], ["cheek_L", "왼쪽 볼"], ["cheek_R", "오른쪽 볼"]]);
+  // the parts a make may be kept to (motion_parts.FIXED and its labels; the groups "mark" and "graphic", which
+  // motion_parts.label has no word for, are 기호 and 새 그림 here)
+  const PART_NAMES = new Map([["eyes", "눈"], ["brows", "눈썹"], ["mouth", "입"], ["cheeks", "볼"], ["head", "고개"],
+    ["arm_L", "팔 왼쪽"], ["arm_R", "팔 오른쪽"], ["body", "몸"], ["mark", "기호"], ["graphic", "새 그림"]]);
+  const PART_IDS = [...PART_NAMES.keys()];
+  const partLabel = (p) => PART_NAMES.get(p) ||
+    (p.startsWith("mark:") ? `기호 ${p.slice(5)}` : p.startsWith("graphic:") ? `새 그림 ${p.slice(8)}` : p);
+  // 고칠 범위 (under the base, shown when there is a base or a draft to go on from): 전체 다시, or 일부만 and the parts
+  let createScopeMode = "all";
+  const createScopeParts = new Set();
 
   // the body of POST api/motion-create. Going on from a draft sends it as fromDraft with that draft's own base (the
-  // server reads the base from the draft all the same, so the box cannot say another); the reference images go along
-  function createBody({ request, style, base, images, continuing }) {
+  // server reads the base from the draft all the same, so the box cannot say another); the reference images go along.
+  // A brief settled on the card goes as it is (the server keeps the make to its parts); without one, 일부만's parts go
+  // as the scope (전체 다시, or none picked: no scope, the whole motion)
+  function createBody({ request, style, base, images, continuing, brief, scope }) {
     const body = { request, style: style || "reuse", base: (continuing ? continuing.base : base) || null };
     if (continuing) body.fromDraft = continuing.draftId;
     if (images?.length) body.images = images.map((im) => ({ mediaType: im.mediaType, data: im.data }));
+    if (brief) body.brief = brief;
+    else if (scope?.mode === "parts" && scope.parts.length) body.scope = { mode: "parts", parts: [...scope.parts] };
     return body;
   }
+  // the body of POST api/motion-brief: a make's, with the avatar shown (the server sends its anchors and r back)
+  function briefBody({ request, style, base, images, scope, continuing }) {
+    return { ...createBody({ request, style, base, images, scope, continuing }), selection: effectiveSelection(selection) };
+  }
+  // the scope the chips say: {mode: "all", parts: []} with no base and no draft to go on from (nothing to keep to)
+  function createScope() {
+    if (!createScopeRoom() || createScopeMode !== "parts") return { mode: "all", parts: [] };
+    return { mode: "parts", parts: PART_IDS.filter((p) => createScopeParts.has(p)) };
+  }
+  const createScopeRoom = () => !!(createContinuing || $("create-base").value);
   // the chip above the request: "v3을 이어서 고치는 중" (을 or 를 by how the number is read: 일·삼·육·칠·팔·영 end in a consonant)
   const continueText = (v) => `v${v}${"013678".includes(String(v).slice(-1)) ? "을" : "를"} 이어서 고치는 중`;
   // one card of 「새 그림」. The svg is only ever the src of an <img> (a data URL, so it draws and runs nothing); the
@@ -53,13 +79,26 @@
     return `<figure class="create-graphic">${src ? `<img src="${src}" alt="${esc(g.name)}">` : ""}` +
       `<figcaption><b>${esc(g.name)}</b><span>${esc(ANCHOR_NAMES.get(g.anchor) || g.anchor)}</span></figcaption></figure>`;
   }
-  // the way and the draft gone on from, as the small tags on a draft's row ("활용 우선", "v1에서")
+  // the way, the draft gone on from, the part put back and the brief, as the small tags on a draft's row ("활용 우선",
+  // "v1에서", "눈 되돌림", "지시서")
   function draftTags(d) {
     const tags = [], way = CREATE_STYLES.get(d.style);
     if (way) tags.push([way.tag, `방식: ${way.label}`]);
     const from = d.from && createDrafts.find((x) => x.draftId === d.from);
     if (from) tags.push([`v${from.v}에서`, `v${from.v}에서 이어서 고친 시안`]);
+    if (typeof d.revertOf === "string") tags.push([`${partLabel(d.revertOf)} 되돌림`, "AI 없이 이 부위만 이전 것으로 되돌린 시안"]);
+    if (d.brief) tags.push(["지시서", "지시서를 고쳐서 만든 시안"]);
     return tags.map(([text, title]) => `<span class="create-tag" title="${esc(title)}">${esc(text)}</span>`).join("");
+  }
+  // 범위 밖 변경: the parts a draft changed outside its scope, the AI's reason, and a 되돌리기 each ("" when none)
+  function outsideHtml(d) {
+    const items = Array.isArray(d?.outside) ? d.outside : [];
+    if (!items.length) return "";
+    return `<div class="create-sub outside"><b>범위 밖 변경 ${items.length}</b>${items.map((o) =>
+      `<div class="create-outside-item"><span class="create-outside-part">${esc(o.label || partLabel(String(o.part)))}</span>` +
+      (o.why ? `<span class="create-outside-why">${esc(o.why)}</span>` : "") +
+      `<button type="button" class="create-revert" data-revert="${esc(o.part)}" title="이 부위만 이전 것으로 돌린 새 시안을 ` +
+      `AI 없이 만듭니다(돈 들지 않음)">되돌리기</button></div>`).join("")}</div>`;
   }
 
   function openCreate() { setMode("create"); }
@@ -71,6 +110,7 @@
     const holder = $("frame").parentElement, player = $("player");
     if (inCreate) { if (holder.parentElement !== $("create-stage")) $("create-stage").prepend(holder, player); }
     else if (holder.parentElement === $("create-stage")) $("current").after(holder, player);
+    if (!inCreate) $("brief-overlay").hidden = true;  // (the brief's boxes are the maker's: shown again on coming back)
   }
 
   async function renderCreate() {
@@ -86,6 +126,7 @@
     renderCreateContinuing();
     renderCreateImage();
     renderCreateForm();
+    renderBrief();
     renderCreateHistory();
     showCreateDraft();
     if (!aiSettings) loadAiSettings().then(renderCreateSend).catch(() => renderCreateSend());
@@ -116,7 +157,35 @@
     createGoneBase = null;
     sel.disabled = !!c;
     if (c) setCreateBase(c.base);
+    renderCreateScope();
   }
+  $("create-base").onchange = () => renderCreateScope();
+
+  // 고칠 범위: 전체 다시 | 일부만, and the chips (a chip pressed under 전체 다시 makes it 일부만); hidden with nothing to
+  // keep to (no base, no draft gone on from)
+  function renderCreateScope() {
+    const box = $("create-scope"), room = createScopeRoom(), some = createScopeMode === "parts";
+    box.hidden = !room;
+    box.classList.toggle("all", !some);
+    if (!room) { box.innerHTML = ""; return; }
+    const mode = (m, text, title) =>
+      `<button type="button" data-scope="${m}" aria-pressed="${createScopeMode === m}" title="${title}">${text}</button>`;
+    box.innerHTML = `<span class="create-label">고칠 범위</span><div class="create-scope-mode" role="group" aria-label="고칠 범위">` +
+      mode("all", "전체 다시", "요청에 맞게 모션 전체를 다시 만듭니다") +
+      mode("parts", "일부만", "고른 부위만 고치고, 나머지는 이어지는 데 꼭 필요한 만큼만 바뀝니다. 범위 밖에서 바뀐 부위는 시안에 따로 보입니다") +
+      `</div><div class="create-chips">${PART_IDS.map((p) => `<button type="button" class="create-chip" data-part="${p}" ` +
+        `aria-pressed="${some && createScopeParts.has(p)}">${esc(PART_NAMES.get(p))}</button>`).join("")}</div>`;
+  }
+  function scopeAct(d) {
+    if (d.scope === "all" || d.scope === "parts") createScopeMode = d.scope;
+    else if (PART_NAMES.has(d.part)) {
+      if (createScopeMode !== "parts") { createScopeMode = "parts"; createScopeParts.add(d.part); }
+      else if (createScopeParts.has(d.part)) createScopeParts.delete(d.part);
+      else createScopeParts.add(d.part);
+    }
+    renderCreateScope();
+  }
+  $("create-scope").onclick = (e) => { const b = e.target.closest?.("button"); if (b) scopeAct(b.dataset); };
   // the base box set to a draft's base. One that is no motion of the list now shows its name (a temporary option, gone at
   // the next renderCreateContinuing), not a blank box; the make says it is gone
   function setCreateBase(base) {
@@ -170,10 +239,16 @@
   // motion_ai._ask_claude_code; so ＋ 이미지 is never turned off by the connection)
   function renderCreateForm() {
     const busy = !!createJob, blocked = createBlocked();
-    const make = $("btn-create-make");
-    make.disabled = busy || !!blocked;
-    make.textContent = busy ? "만드는 중…" : "만들기";
-    make.title = blocked || (busy ? "만드는 중입니다. 끝나면 다시 만들 수 있습니다" : "Claude에게 이 요청으로 모션을 만들어 달라고 합니다");
+    const doing = createJobKind === "brief" ? "지시서를 받는 중입니다" : "만드는 중입니다";
+    const ask = $("btn-create-brief"), make = $("btn-create-make");
+    ask.disabled = make.disabled = busy || !!blocked;
+    ask.textContent = busy && createJobKind === "brief" ? "지시서를 받는 중…" : "지시서 만들기";
+    make.textContent = busy && createJobKind !== "brief" ? "만드는 중…" : "바로 만들기";
+    ask.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다`
+      : "Claude가 먼저 요청을 읽어 지시서(고칠 부위, 길이, 새 그림의 자리·크기·움직임, 타이밍)를 채웁니다. 고친 뒤 그대로 만듭니다");
+    make.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : "지시서 없이 이 요청으로 바로 모션을 만들어 달라고 합니다");
+    $("create-brief").querySelectorAll("button[data-act='make'], button[data-act='direct'], button[data-act='reask']")
+      .forEach((b) => { b.disabled = busy || !!blocked; });
     renderCreateProgress();
   }
 
@@ -258,38 +333,73 @@
     $("create-progress-text").textContent = createFailure
       ? createFailure.message + (createFailure.usage ? ` · 쓴 양: ${usageText(createFailure.usage)}` : "") : "";
   }
-  async function makeMotion() {
-    if (createJob) return;
+  const requestText = () => {
     const request = $("create-request").value.trim();
-    if (!request) { toast("요청을 적어 주세요"); $("create-request").focus(); return; }
-    const body = createBody({ request, style: $("create-style").value, base: $("create-base").value, images: createImages,
-                              continuing: createContinuing });
+    if (!request) { toast("요청을 적어 주세요"); $("create-request").focus(); }
+    return request;
+  };
+  // 바로 만들기 (the boxes as they are, 일부만's parts as the scope), and 이대로 만들기 (a brief settled on the card: made
+  // with what the brief was asked with, its base and the draft it goes on from, and the request and images as they are
+  // now). Taken, the card is done. Whether the server took it
+  async function makeMotion({ brief = null } = {}) {
+    if (createJob) return false;
+    const request = requestText();
+    if (!request) return false;
+    const from = brief ? createBrief.asked
+      : { base: $("create-base").value, style: $("create-style").value, continuing: createContinuing };
+    const body = createBody({ request, style: from.style, base: from.base, images: createImages, continuing: from.continuing,
+                              brief, scope: brief ? null : createScope() });
     const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, images: createImages.length };
-    $("btn-create-make").disabled = true;  // (till the server answers)
     const sent = createContinuing;  // (another 이어서 고치기 pressed while the POST is in flight is not this make's)
-    let job, refused = null;
-    try {
-      job = await fetchJson("api/motion-create", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    } catch (e) { refused = e; }
-    if (refused) {  // (nothing was made: the chip and the fixed base stay, 만들기 again goes on from the same draft)
-      toast(refused.status === 409 ? refused.message : "만들기를 시작하지 못했습니다: " + refused.message);
-      renderCreateForm();
-      return;
-    }
+    // (refused, nothing was made: the chip and the fixed base stay, 만들기 again goes on from the same draft)
+    const job = await sendCreateJob("api/motion-create", body, "create");
+    if (!job) return false;
     if (createContinuing === sent) clearContinuing();  // (taken: the next make starts anew, from the draft chosen again)
+    closeBrief();
+    pollCreate(job.id, asked, "create");
+    return true;
+  }
+  $("btn-create-make").onclick = () => makeMotion();
+  // 지시서 만들기 (and the card's 다시 해석): the AI asked for the brief of the request, with the scope and the draft gone
+  // on from (its brief is the one the AI changes); the card opens when it comes. Whether the server took it
+  async function askBrief() {
+    if (createJob) return false;
+    const request = requestText();
+    if (!request) return false;
+    const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing };
+    const body = briefBody({ request, style: asked.style, base: asked.base, images: createImages, scope: createScope(),
+                             continuing: asked.continuing });
+    asked.base = body.base;  // (a draft's own base)
+    asked.style = body.style;
+    const job = await sendCreateJob("api/motion-brief", body, "brief");
+    if (!job) return false;
+    pollCreate(job.id, asked, "brief");
+    return true;
+  }
+  $("btn-create-brief").onclick = () => askBrief();
+  // the POST of a make or a brief: the job, or null when the server would not take it (said)
+  async function sendCreateJob(url, body, kind) {
+    $("btn-create-make").disabled = $("btn-create-brief").disabled = true;  // (till the server answers)
+    let job;
+    try {
+      job = await fetchJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    } catch (e) {
+      toast(e.status === 409 ? e.message : (kind === "brief" ? "지시서를 묻지 못했습니다: " : "만들기를 시작하지 못했습니다: ") + e.message);
+      renderCreateForm();
+      return null;
+    }
     createJob = job;
+    createJobKind = kind;
     createJobStart = performance.now();
     createFailure = null;
     renderCreateForm();
-    pollCreate(job.id, asked);
+    return job;
   }
-  $("btn-create-make").onclick = makeMotion;
 
   // a poll that fails is asked again (the server goes on making, and has paid for, the motion): the make fails only
-  // after CREATE_POLL_RETRIES more in a row
+  // after CREATE_POLL_RETRIES more in a row. A brief's job (kind "brief") opens the card when it is done
   const CREATE_POLL_RETRIES = 3;
-  async function pollCreate(id, asked) {
+  async function pollCreate(id, asked, kind = "create") {
     let job, failed = 0;
     for (;;) {
       try { job = await fetchJson(`api/jobs/${id}`); failed = 0; }
@@ -307,8 +417,11 @@
       await new Promise((r) => setTimeout(r, 1000));
     }
     createJob = null;
-    reportTiming("job create", performance.now() - createJobStart, { state: job.state });
-    if (job.state === "done") {
+    reportTiming(`job ${kind}`, performance.now() - createJobStart, { state: job.state });
+    if (job.state === "done" && kind === "brief") {
+      openBrief(job.result, asked);
+      if (mode !== "create") toast("모션 만들기: 지시서가 나왔습니다");
+    } else if (job.state === "done") {
       const d = { v: createDrafts.length + 1, ...asked, ...job.result, savedAs: null };
       createDrafts.push(d);
       createShown = d.v;
@@ -321,8 +434,29 @@
     if (mode === "create") {
       renderCreateForm();
       renderCreateHistory();
-      if (job.state === "done") showCreateDraft();
+      if (job.state === "done" && kind !== "brief") showCreateDraft();
     }
+  }
+
+  // 되돌리기 on a 범위 밖 변경: a new draft with that part as the draft compared with had it (no AI, nothing paid)
+  let createReverting = false;
+  async function revertPart(v, part) {
+    const d = createDrafts.find((x) => x.v === v);
+    if (!d || createReverting) return;
+    createReverting = true;
+    let res;
+    try {
+      res = await fetchJson("api/motion-create/revert", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draftId: d.draftId, part }) });
+    } catch (e) {
+      toast("되돌리지 못했습니다: " + e.message);
+      return;
+    } finally { createReverting = false; }
+    const made = { v: createDrafts.length + 1, request: d.request, base: d.base ?? null, style: d.style, from: d.draftId,
+                   images: 0, ...res, savedAs: null };
+    createDrafts.push(made);
+    createShown = made.v;
+    if (mode === "create") { renderCreateHistory(); showCreateDraft(); }
   }
 
   // ---- 이력: the drafts made here, the newest first
@@ -336,17 +470,19 @@
   function renderCreateHistory() {
     const list = $("create-history");
     if (!createDrafts.length) {
-      list.innerHTML = `<li class="empty">아직 만든 시안이 없습니다. 요청을 쓰고 「만들기」를 누르면 v1, v2…로 쌓입니다.</li>`;
+      list.innerHTML = `<li class="empty">아직 만든 시안이 없습니다. 요청을 쓰고 「지시서 만들기」나 「바로 만들기」로 만들면 v1, v2…로 쌓입니다.</li>`;
     } else {
       list.innerHTML = [...createDrafts].reverse().map((d) => {
         const lines = (title, items, cls = "") => (items || []).length
           ? `<div class="create-sub ${cls}"><b>${title} ${items.length}</b><ul>${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : "";
         return `<li data-v="${d.v}" class="${d.v === createShown ? "selected" : ""}" tabindex="0">
           <div class="create-head"><b>v${d.v}</b><span>${d.base ? `베이스 ${esc(motionLabel(d.base))}` : "처음부터"}` +
-          `${d.images ? ` · 이미지 ${d.images}장` : ""}</span>${draftTags(d)}${d.savedAs ? `<span class="saved">저장됨 ${esc(d.savedAs)}</span>` : ""}</div>
+          `${d.images ? ` · 이미지 ${d.images}장` : ""}` +
+          `${Array.isArray(d.scope) && d.scope.length ? ` · 범위 ${esc(d.scope.map((p) => partLabel(String(p))).join("·"))}` : ""}` +
+          `</span>${draftTags(d)}${d.savedAs ? `<span class="saved">저장됨 ${esc(d.savedAs)}</span>` : ""}</div>
           <div class="create-req">${esc(d.request)}</div>
           ${d.note ? `<div class="create-note">${esc(d.note)}</div>` : ""}
-          ${lines("고친 곳", d.fixes)}${lines("경고", d.warnings, "warns")}
+          ${lines("고친 곳", d.fixes)}${lines("경고", d.warnings, "warns")}${outsideHtml(d)}
           <div class="create-usage">${esc(usageText(d.usage, d.mode))}</div>
           <button type="button" class="create-go-on" data-continue="${d.v}" title="이 시안의 움직임과 새 그림을 AI에게 넘겨, 요청한 점만 고친 새 시안을 만듭니다">이어서 고치기</button></li>`;
       }).join("");
@@ -358,6 +494,12 @@
       });
       list.querySelectorAll("button[data-continue]").forEach((btn) => {
         btn.onclick = (e) => { e.stopPropagation(); continueDraft(Number(btn.dataset.continue)); };
+      });
+      list.querySelectorAll("button[data-revert]").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          revertPart(Number(btn.closest("li[data-v]").dataset.v), btn.dataset.revert);
+        };
       });
     }
     const shown = createDrafts.find((d) => d.v === createShown);
@@ -395,7 +537,13 @@
       drawAvatar(frame, selection, { animate: false, emoji: false });
       $("scrub").max = "0"; playerLength(0); $("btn-play").textContent = "▶";
     };
-    if (!d) { still(); createStatus("요청을 쓰고 「만들기」를 누르면 여기에서 재생됩니다."); return; }
+    renderBriefOverlay();
+    if (createBrief) {  // (the brief card is open: the avatar at rest, the brief's new graphics drawn over it to edit)
+      still();
+      createStatus(briefStatus());
+      return;
+    }
+    if (!d) { still(); createStatus("요청을 쓰고 「지시서 만들기」나 「바로 만들기」를 누르면 여기에서 재생됩니다."); return; }
     const face = selectedItemId("faceexpression", selection) || "";
     if (!FACE_PREFIXES.some((p) => face.startsWith(p))) {
       still();
