@@ -877,14 +877,17 @@ def run_create(job, progress):
     except ValueError as e:
         raise JobFailed(f"AI가 준 모션 데이터를 쓸 수 없습니다: {str(e)[:300]}") from None
     fixes += more
+    seated = []  # the graphics brought into the area: sized by the designer, as a brief's are
     try:
         if brief is not None:
             edit, more = motion_brief.apply_brief(edit, brief)
             fixes += more
         elif area is not None:  # (the new graphics of this make alone into the area: not the base's or the draft's)
             fresh = [g for g in edit.get("graphics") or [] if g["name"] not in inputs["had"]]
-            edit, more = motion_brief.apply_brief(edit, motion_brief.area_brief(fresh, area, edit["frames"]))
+            held = motion_brief.area_brief(fresh, area, edit["frames"])
+            edit, more = motion_brief.apply_brief(edit, held, motion_brief.AREA_WORDS)
             fixes += more
+            seated = [g["name"] for g in held["graphics"]]
         motion = motion_edit.build(edit, base, DRAFT_MOTION)
     except Exception as e:  # noqa: BLE001 - the usage is on the job already; the page shows the reason as it is
         traceback.print_exc()
@@ -893,7 +896,8 @@ def run_create(job, progress):
                         style=inputs["style"], usage=got["usage"], mode=got["mode"], from_id=inputs["fromId"],
                         brief=brief, parts=inputs["parts"], compare=inputs["compare"],
                         compare_motion=inputs["compareMotion"],
-                        compare_edit=inputs["previous"] if inputs["fromId"] is not None else None, area=area)
+                        compare_edit=inputs["previous"] if inputs["fromId"] is not None else None, area=area,
+                        seated=seated)
     steps["build"] = round(time.time() - started, 2)
     progress(2, 2, f"시안 완료 (고친 곳 {len(fixes)}개, 경고 {len(result['warnings'])}개)")
     return result
@@ -923,16 +927,19 @@ NOT_ALL_BACK = "{label}: 다른 부위와 함께 움직여 다 되돌리지 못�
 
 
 def keep_draft(edit, fixes, motion, *, request, base_name, base, style, usage, mode, from_id, brief, parts, compare,
-               compare_motion, compare_edit, revert_of=None, area=None):
+               compare_motion, compare_edit, revert_of=None, area=None, seated=()):
     """The draft of a made motion (its cleaned edit layer over `base`, held to the brief if any, and built) written to
     DRAFTS_DIR -> its result: {"draftId", DRAFT_RESULT..., "revertOf" (a part put back: revert_draft)}: "area" the
     area the designer drew (사용자 설정) or None, the warnings
-    (the style's, the brief's when there is one, and NOT_ALL_BACK when the part put back is still changed outside),
+    (the style's, the brief's when there is one, and NOT_ALL_BACK when the part put back is still changed outside; the
+    graphics of the brief and those brought into the area (`seated`, kept on the draft as "areaSeated") are the
+    designer's size, not warned of as bigger than the marks),
     "graphics" each of the motion's graphics as {"name", "anchor", "svg"} (motion_graphics.preview_svg: drawn by the
     studio from the cleaned numbers, never the AI's own markup; [] when none), "scope" the parts compared in, "outside"
     the parts changed outside them (outside_of, compare_edit the layer of the draft compared with or None). What only
     shows the draft failing keeps the draft (the answer is paid for), with a warning line saying so."""
-    sized = motion_brief.sized(brief) if brief is not None else frozenset()
+    seated = [name for name in seated or [] if isinstance(name, str)]
+    sized = (motion_brief.sized(brief) if brief is not None else frozenset()) | frozenset(seated)
     try:
         warnings = motion_style.style_warnings(motion, sized=sized)
     except Exception:  # noqa: BLE001
@@ -966,6 +973,8 @@ def keep_draft(edit, fixes, motion, *, request, base_name, base, style, usage, m
              "motion": motion_data.motion_to_data(motion)}
     if revert_of is not None:
         draft["revertOf"] = revert_of
+    if seated:
+        draft["areaSeated"] = seated
     write_draft(draft)
     return {"draftId": draft["id"], **{k: draft[k] for k in DRAFT_RESULT},
             **({"revertOf": revert_of} if revert_of is not None else {})}
@@ -995,6 +1004,8 @@ EYE_BONES = ("eyes", "pupils")  # the bones of the eyes drawn at rest (part_of_t
 # for the eyes: a hood's sniffing nose, a cat suit's paw)
 ARM_REGIONS = {regions.ARM_L: "arm_L", regions.ARM_R: "arm_R"}  # a cut part's arm pieces (splitting: data-region)
 CURVE_SAMPLES = 24  # points along each curve of a part for its box (the handles overshoot)
+# the parts drawn only by a motion (hidden at rest, an effect: the cheeks' flush), whose place is that of their drawing
+REST_HIDDEN_PARTS = ("cheeks",)
 
 
 def rest_part(rig, name, bone):
@@ -1024,8 +1035,9 @@ def part_boxes(catalog, selection):
     """{part: [x0, y0, x1, y1]} (canvas px, one decimal, within the canvas) of the selection's avatar at rest: each
     rig part of its items drawn at rest (not hidden, no effect, a layer the catalog shows: as the preview stacks them)
     by its outline, put together by the part it is drawn for (motion_parts.FIXED only): a part cut into regions (the
-    body, an outfit) its arm pieces for the arms and the rest for the body, any other rest_part's. The rigs are the
-    preview's (the same head box and kept rigs)."""
+    body, an outfit) its arm pieces for the arms and the rest for the body, any other rest_part's. The parts of
+    REST_HIDDEN_PARTS (the cheeks: a flush a motion shows) are where their drawing is, hidden or an effect as they
+    are. The rigs are the preview's (the same head box and kept rigs)."""
     visible = {}
     for layer in catalog.layers(selection):
         visible.setdefault((layer.slot, layer.item), set()).add(layer.layer_key)
@@ -1041,14 +1053,18 @@ def part_boxes(catalog, selection):
                 rigs[src] = catalog_rig.item_rig(catalog, *src, acting_state["head_box"])
             _, rig, canvas, owned = rigs[src]
             shown = visible.get((slot, item), set())
-            drawn += [(rig, p, p["name"] in rig.skins) for p in rig.parts
-                      if p["name"] in owned and owned[p["name"]][0] in shown and not p.get("hidden")
-                      and p.get("role") != "generated"]
+            for p in rig.parts:
+                if p["name"] not in owned:
+                    continue
+                cut = p["name"] in rig.skins
+                whole = None if cut else rest_part(rig, p["name"], p.get("bone"))
+                if whole in REST_HIDDEN_PARTS and owned[p["name"]][0] in (*shown, "effect"):
+                    drawn.append((rig, p, cut, whole))   # (hidden at rest, an effect: at its place all the same)
+                elif (cut or whole in motion_parts.FIXED) and owned[p["name"]][0] in shown and not p.get("hidden") \
+                        and p.get("role") != "generated":
+                    drawn.append((rig, p, cut, whole))
     boxes = {}
-    for rig, p, cut in drawn:
-        whole = None if cut else rest_part(rig, p["name"], p.get("bone"))
-        if not cut and whole not in motion_parts.FIXED:
-            continue
+    for rig, p, cut, whole in drawn:
         shift = np.array([p["x"], p["y"]], float)
         for path in load_svg_paths(ROOT / p["svg"]):
             region = path["attrs"].get("data-region", "")
@@ -1167,11 +1183,14 @@ def revert_draft(body):
     # (not held to the brief again: what is put back is as it was, and the rest was held already; the brief's
     # warnings are said all the same)
     motion = motion_edit.build(edit, base, DRAFT_MOTION)
+    kept = draft.get("areaSeated")
+    # (the graphics brought into the area stay the designer's size; one put back is as it was before, not the area's)
+    seated = [n for n in kept if isinstance(n, str) and f"graphic:{n}" != part] if isinstance(kept, list) else []
     return keep_draft(edit, fixes, motion, request=draft.get("request", ""), base_name=base_name, base=base,
                       style=draft.get("style", "reuse"), usage={"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0},
                       mode=draft.get("mode"), from_id=draft_id, brief=draft.get("brief"),
                       parts=draft.get("scope") or [], compare=draft.get("compare"), compare_motion=compare_motion,
-                      compare_edit=previous, revert_of=part, area=draft.get("area"))
+                      compare_edit=previous, revert_of=part, area=draft.get("area"), seated=seated)
 
 
 def clean_preview(body):

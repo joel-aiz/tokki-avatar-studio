@@ -409,6 +409,10 @@ def default_graphic(name, what, kind, frames):
 # ---- the area the designer drew (사용자 설정): where the new graphics go
 
 AREA_SAID = "사용자 설정의 박스"
+# what a fix of apply_brief names as where the box, its middle and the anchor come from: the brief's, or the area's
+# when a make with no brief is held to the area (area_brief)
+BRIEF_WORDS = {"box": "지시서의 영역", "middle": "지시서 영역의 가운데", "anchor": "지시서의 기준점"}
+AREA_WORDS = {"box": AREA_SAID, "middle": f"{AREA_SAID} 가운데", "anchor": f"{AREA_SAID}의 기준점"}
 
 
 def seat_in_area(brief, area, fresh):
@@ -453,8 +457,9 @@ def area_brief(answer_graphics, area, frames):
     """A brief to hold a make to when the designer drew an area and asked for no brief (바로 만들기): each graphic of
     the answer given (a list of graphics; those with no valid name are left out, at most motion_graphics.MAX_GRAPHICS)
     is an effect whose box is the area, shown through all the `frames` (default_graphic, with the area's anchor and
-    box); no parts, no timeline. apply_brief takes it as it is: the new graphics come inside the area and the other
-    graphics are not touched. ValueError (Korean) for no area or a wrong one."""
+    box); no parts, no timeline. apply_brief takes it as it is (with AREA_WORDS, so the fixes name the area): the new
+    graphics come inside the area and the other graphics are not touched. ValueError (Korean) for no area or a wrong
+    one."""
     area = clean_area(area)
     if area is None:
         raise ValueError("영역이 없습니다")
@@ -628,7 +633,7 @@ def _inside(ext, box, eps=1e-6):
     return ext[0] >= box[0] - eps and ext[1] >= box[1] - eps and ext[2] <= box[2] + eps and ext[3] <= box[3] + eps
 
 
-def _as_effect(g, b, frames, fixes, where):
+def _as_effect(g, b, frames, fixes, where, words=BRIEF_WORDS):
     """The effect within the brief's box: scaled about its anchor (alike across and down) when what it shows reaches
     past the box or fills less than FILL of both its width and its height, then the middle of what it shows moved to
     the box's middle."""
@@ -653,40 +658,43 @@ def _as_effect(g, b, frames, fixes, where):
         if _inside(motion_graphics.graphic_extent(g, frames), box):
             break
     if abs(times - 1) > 1e-4:
-        fixes.append(f"{where}: 지시서의 영역 {_list_text(box)}에 맞춰 {times:.2f}배로 바꿈")
+        fixes.append(f"{where}: {words['box']} {_list_text(box)}에 맞춰 {times:.2f}배로 바꿈")
     if moved:
-        fixes.append(f"{where}: 보이는 범위의 가운데를 지시서 영역의 가운데로 옮김")
+        fixes.append(f"{where}: 보이는 범위의 가운데를 {words['middle']}로 옮김")
     return g
 
 
-def _held(g, b, frames, fixes):
+def _held(g, b, frames, fixes, words=BRIEF_WORDS):
     """A graphic held to its brief graphic: on its anchor, hidden outside its stretch, at its size and place (a mark)
-    or in its box (an effect), then within the canvas (the canvas wins) and its keys cleaned."""
+    or in its box (an effect), then within the canvas (the canvas wins) and its keys cleaned. `words` name where the
+    box, its middle and the anchor come from in the fixes (BRIEF_WORDS, AREA_WORDS)."""
     where = f"새 그림 {g['name']}"
     if g["anchor"] != b["anchor"]:
-        fixes.append(f"{where}: 기준점 {g['anchor']} → {b['anchor']} (지시서의 기준점)")
+        fixes.append(f"{where}: 기준점 {g['anchor']} → {b['anchor']} ({words['anchor']})")
         g = {**g, "anchor": b["anchor"]}
     g = _timed(g, b, frames, fixes, where)
-    g = (_as_mark if b["kind"] == "mark" else _as_effect)(g, b, frames, fixes, where)
+    g = _as_mark(g, b, frames, fixes, where) if b["kind"] == "mark" else \
+        _as_effect(g, b, frames, fixes, where, words)
     g = motion_graphics.fit_graphic(g, frames, fixes)
     for i, piece in enumerate(g["pieces"]):   # (the moves within their range)
         piece["keys"] = motion_graphics.clean_piece_keys(piece["keys"], frames, fixes, f"{where} 조각 {i + 1}")
     return g
 
 
-def apply_brief(edit, brief):
+def apply_brief(edit, brief, words=BRIEF_WORDS):
     """(a cleaned edit layer with its new graphics held to the brief, what that changed). A graphic of a name the brief
     has: on the brief's anchor; hidden outside its stretch, EDGE frames before and after it left to come in and go
     out; a mark at the brief's size within TOLERANCE and its first seen centre at the brief's place, an effect all in
     the brief's box and filling FILL of it; then shrunk into the canvas where it is past it (the canvas wins). Its
     moves and count are not fitted, nor graphics the brief has not got (brief_warnings says these). The edit given is
-    not changed; one with no graphic the brief names comes back equal."""
+    not changed; one with no graphic the brief names comes back equal. `words` name where the box and the anchor come
+    from in the fixes: the brief's (BRIEF_WORDS), or AREA_WORDS for a brief of the area alone (area_brief)."""
     wanted = {g["name"]: g for g in brief["graphics"]}
     graphics = edit.get("graphics") or []
     if not any(g["name"] in wanted for g in graphics):
         return copy.deepcopy(edit), []
     out, fixes = copy.deepcopy(edit), []
-    out["graphics"] = [_held(g, wanted[g["name"]], out["frames"], fixes) if g["name"] in wanted else g
+    out["graphics"] = [_held(g, wanted[g["name"]], out["frames"], fixes, words) if g["name"] in wanted else g
                        for g in out["graphics"]]
     return out, fixes
 

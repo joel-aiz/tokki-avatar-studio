@@ -890,6 +890,12 @@ def test_the_parts_places_are_those_of_the_avatar_at_rest(server):
     # the eyes and the mouth on the head, the arms beside the body
     for part in ("eyes", "mouth"):
         assert within(parts[part], parts["head"])
+    # the cheeks (a flush a motion shows: hidden at rest) where it is drawn, around the cheeks' anchors, under the eyes
+    x0, y0, x1, y1 = parts["cheeks"]
+    for name in ("cheek_L", "cheek_R"):
+        x, y = ref["anchors"][name]
+        assert x0 < x < x1 and y0 < y < y1, (name, parts["cheeks"])
+    assert within(parts["cheeks"], parts["head"]) and y1 > eyes[3] and x1 - x0 < parts["head"][2] - parts["head"][0]
     if "arm_L" in parts and "arm_R" in parts:
         assert parts["arm_L"][2] < parts["arm_R"][0] + 1
     # another face: its own places
@@ -975,6 +981,9 @@ def test_a_make_with_an_area_and_no_brief_brings_its_new_graphics_inside(server,
     old = next(g for g in plain["edit"]["graphics"] if g["name"] == "flame")
     assert not within(motion_graphics.graphic_extent(old, plain["edit"]["frames"]), AREA["box"])  # (it was moved)
     assert any(f.startswith("새 그림 flame") for f in r["fixes"]) and r["brief"] is None
+    # (said as the area's, not a brief's: there is none)
+    assert any(f.startswith("새 그림 flame") and "사용자 설정의 박스" in f for f in r["fixes"]), r["fixes"]
+    assert not any("지시서" in f for f in r["fixes"]), r["fixes"]
     assert r["area"] == AREA and draft_file(tmp_path, r["draftId"])["area"] == AREA
     assert r["outside"] == []  # (the graphic is in the scope)
 
@@ -1026,3 +1035,25 @@ def test_the_area_stays_out_of_the_logs(server, tmp_path):
         [{k: j[k] for k in ("label", "log", "message")} for j in (done, brief_job)], ensure_ascii=False)
     for secret in ("1.371", "3.493", "1.637", "0.219"):
         assert secret not in logged, secret
+
+
+def test_graphics_brought_into_the_area_are_the_designer_s_size(server, tmp_path, monkeypatch):
+    """A graphic brought into the area is as big as the designer drew it: not warned of as bigger than the marks
+    (motion_style's `sized`), on the draft and on a revert of it; a graphic put back by the revert is as before."""
+    import motion_style
+    asked = []
+    real = motion_style.style_warnings
+    monkeypatch.setattr(motion_style, "style_warnings", lambda m, *a, sized=frozenset(), **k:
+                        asked.append(set(sized)) or real(m, *a, sized=sized, **k))
+    plain = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    assert asked[-1] == set() and "areaSeated" not in draft_file(tmp_path, plain["draftId"])
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "area": AREA,
+                      "scope": {"mode": "parts", "parts": ["graphic"]}})
+    assert asked[-1] == {"flame"} and draft_file(tmp_path, r["draftId"])["areaSeated"] == ["flame"]
+    back = server.post("/api/motion-create/revert", {"draftId": r["draftId"], "part": "eyes"}, expect=200)
+    assert asked[-1] == {"flame"} and draft_file(tmp_path, back["draftId"])["areaSeated"] == ["flame"]
+    server.post("/api/motion-create/revert", {"draftId": r["draftId"], "part": "graphic:flame"}, expect=200)
+    assert asked[-1] == set()
+    # the draft's own graphics a make goes on from are not brought in: not sized
+    make(server, {"request": "더", "fromDraft": plain["draftId"], "area": AREA})
+    assert asked[-1] == set()

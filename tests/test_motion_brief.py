@@ -782,3 +782,20 @@ def test_the_area_brief_has_a_graphic_for_each_new_one_and_no_more_than_a_motion
     got = motion_brief.area_brief([one("a"), one("a"), "x", None, {"pieces": []}, {"name": 3}], AREA, 60)["graphics"]
     assert [g["name"] for g in got] == ["a"]
     assert motion_brief.apply_brief(_edit(), motion_brief.area_brief([], AREA, 60)) == (_edit(), [])
+
+
+def test_a_make_held_to_the_area_says_the_area_not_a_brief():
+    flame = motion_graphics_samples.flame()                                # (on "top")
+    area = {"anchor": "forehead", "box": [-1.0, -2.0, 1.0, 0.0]}
+    brief = motion_brief.area_brief([flame], area, 60)
+    out, fixes = motion_brief.apply_brief(_edit(flame), brief, motion_brief.AREA_WORDS)
+    assert fixes and not any("지시서" in f for f in fixes), fixes
+    assert "새 그림 flame: 기준점 top → forehead (사용자 설정의 박스의 기준점)" in fixes
+    assert any(f.startswith("새 그림 flame: 사용자 설정의 박스 [-1, -2, 1, 0]에 맞춰 ") for f in fixes), fixes
+    assert "새 그림 flame: 보이는 범위의 가운데를 사용자 설정의 박스 가운데로 옮김" in fixes
+    # the same fit as a brief's, and a brief's own words as before
+    same, said = motion_brief.apply_brief(_edit(flame), brief)
+    assert same == out and len(said) == len(fixes)
+    assert "새 그림 flame: 기준점 top → forehead (지시서의 기준점)" in said
+    assert "새 그림 flame: 보이는 범위의 가운데를 지시서 영역의 가운데로 옮김" in said
+    assert any(f.startswith("새 그림 flame: 지시서의 영역 [-1, -2, 1, 0]에 맞춰 ") for f in said), said
