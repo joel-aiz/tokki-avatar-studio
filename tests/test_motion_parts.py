@@ -26,7 +26,9 @@ def test_tracks_are_sorted_into_parts():
              "arm_front_L": "arm_L", "arm_front_line_R": "arm_R", "arm_front_edge_L": "arm_L",
              "star_a": "mark:stars", "wink_star": "mark:wink_star", "thought_dot2": "mark:thought",
              "gloom": "eyes", "spiral_R": "eyes", "tear_l1": "eyes", "ears": "head", "back_hair": "head",
-             "thigh_L": "body", "shin_R": "body", "skin": "cheeks", "cry_mouth": "mouth"}
+             "thigh_L": "body", "shin_R": "body", "skin": "cheeks", "cry_mouth": "mouth",
+             # (the drool is the mouth's effect)
+             "drool": "mouth"}
     for name, part in cases.items():
         assert motion_parts.part_of_track(name) == part, name
     for held in motion_parts.motion_edit.HELD:
@@ -44,7 +46,7 @@ def test_every_track_of_the_code_motions_has_a_part():
 EYE_TRACKS = {"eye", "eyes", "eye_arcs", "eye_pupil", "eye_shine", "pupils", "pupil_glare", "pupil_shine", "lids",
               "wink_arc", "wink_lid", "pupil_tear_L", "pupil_tear_L_neck", "pupil_tear_R", "pupil_tear_R_neck",
               "heart_eyes", "heart_echo1", "heart_echo2", "spiral_L", "spiral_R", "welling", "tear_l1", "tear_l2",
-              "tear_r1", "tear_r2", "dark_circles", "fear_shade", "gloom", "drool", "cold_sweat"}
+              "tear_r1", "tear_r2", "dark_circles", "fear_shade", "gloom", "cold_sweat"}
 
 
 def test_only_the_eyes_tracks_of_the_code_motions_are_taken_for_the_eyes():
@@ -124,6 +126,116 @@ def test_the_held_items_are_never_a_change():
     still = Motion("still", 30, 60)
     held = Motion("held", 30, 60, opacity={"held_R": Track([(0, 100), (20, 0), (40, 0), (60, 100)])})
     assert motion_parts.changed_parts(still, held) == []
+
+
+def _layer(base, **layer):
+    """A cleaned edit layer over a base (None: from rest, 60 frames), its face keys between rest at both ends."""
+    frames = base.frames if base is not None else 60
+    face = [{"frame": 4, "pose": {}}, *layer.pop("keys", []), {"frame": frames - 6, "pose": {}}]
+    edit, fixes = motion_edit.clean_edit({"frames": frames, "face_span": [4, frames - 6], "keys": face, **layer}, base)
+    assert fixes == [], fixes
+    return edit
+
+
+def _reverted(edit, part, previous, base):
+    """revert_part's layer cleaned (as the server does) and built."""
+    out, _ = motion_edit.clean_edit(motion_parts.revert_part(edit, part, previous, base), base)
+    return out, motion_edit.build(out, base, "t")
+
+
+def test_reverting_the_mouth_over_a_base_keeps_the_rest_of_the_new_face():
+    angry = motions.angry()
+    edit = _layer(angry, keys=[{"frame": 30, "pose": {"expr:joy": 0.8, "smile": 0.5}}], drop=["mouth"])
+    assert motion_parts.changed_parts(angry, motion_edit.build(edit, angry, "t"))[:2] == ["eyes", "brows"]
+    out, built = _reverted(edit, "mouth", None, angry)
+    key = next(k for k in out["keys"] if k["frame"] == 30)
+    assert key["pose"] == {f"expr:joy@{r}": 0.8 for r in ("eyes", "brows", "cheeks", "head", "skin")}
+    assert "mouth" not in out["drop"]
+    changed = motion_parts.changed_parts(angry, built)
+    assert "mouth" not in changed and "eyes" in changed and "brows" in changed
+
+
+def test_reverting_a_region_keeps_one_the_key_already_has():
+    edit = _layer(None, keys=[{"frame": 30, "pose": {"expr:joy": 0.8, "expr:joy@head": 0.2}}])
+    out = motion_parts.revert_part(edit, "cheeks", None, None)
+    key = next(k for k in out["keys"] if k["frame"] == 30)
+    # (the cheeks take the skin's color: no "@skin" when they go back)
+    assert key["pose"] == {"expr:joy@eyes": 0.8, "expr:joy@brows": 0.8, "expr:joy@mouth": 0.8,
+                           "expr:joy@head": 0.2}
+
+
+def test_reverting_the_mouth_from_a_draft_takes_the_drafts_mouth():
+    previous = _layer(None, keys=[{"frame": 24, "pose": {"smile": 0.6, "gaze_x": 0.5}}])
+    edit = _layer(None, keys=[{"frame": 30, "pose": {"expr:joy": 0.8, "smile": 0.2}},
+                              {"frame": 40, "pose": {"expr:joy": 0.6}}])
+    before = motion_edit.build(previous, None, "t")
+    out, built = _reverted(edit, "mouth", previous, None)
+    changed = motion_parts.changed_parts(before, built)
+    assert "mouth" not in changed and "eyes" in changed and "brows" in changed
+    # (the draft's keys' frames as the draft has them, the new face's there as it is between its keys)
+    at = {k["frame"]: k["pose"] for k in out["keys"]}
+    assert at[24]["smile"] == 0.6 and "gaze_x" not in at[24]
+    assert at[30]["expr:joy@eyes"] == 0.8 and "smile" in at[30]
+    new = motion_edit.build(edit, None, "t")
+    assert "mouth" in motion_parts.changed_parts(new, built)
+    assert [p for p in motion_parts.changed_parts(new, built) if p != "mouth"] == []
+
+
+def test_reverting_the_eyes_takes_the_eye_effects_and_the_mouth_the_drool():
+    angry = motions.angry()
+    previous = _layer(angry, effects=[{"name": "welling", "from": 10, "to": 40}, {"name": "drool", "from": 10, "to": 40}])
+    edit = _layer(angry, effects=[{"name": "dark_circles", "from": 12, "to": 44}])
+    out = motion_parts.revert_part(edit, "eyes", previous, angry)
+    assert [e["name"] for e in out["effects"]] == ["welling"]
+    out = motion_parts.revert_part(edit, "mouth", previous, angry)
+    assert [e["name"] for e in out["effects"]] == ["dark_circles", "drool"]
+    out = motion_parts.revert_part(previous, "eyes", None, angry)
+    assert [e["name"] for e in out["effects"]] == ["drool"]
+    out, built = _reverted(previous, "mouth", None, angry)
+    assert [e["name"] for e in out["effects"]] == ["welling"]
+    assert "mouth" not in motion_parts.changed_parts(angry, built)
+
+
+def test_reverting_an_arm_the_body_and_a_mark():
+    angry = motions.angry()
+    previous = _layer(angry, arms=[{"frame": 30, "fore_L": 20}], marks=[{"name": "exclaim", "frame": 10}])
+    edit = _layer(angry, arms=[{"frame": 24, "fore_L": 30, "fore_R": 25}], gestures=[{"name": "nod", "frame": 0}],
+                  marks=[{"name": "exclaim", "frame": 5}, {"name": "sweat", "frame": 8}])
+    before = motion_edit.build(previous, angry, "t")
+    _, built = _reverted(edit, "arm_L", previous, angry)
+    changed = motion_parts.changed_parts(before, built)
+    assert "arm_L" not in changed and "arm_R" in changed
+    _, built = _reverted(edit, "arm_R", None, angry)
+    changed = motion_parts.changed_parts(angry, built)
+    assert "arm_R" not in changed and "arm_L" in changed
+    out, built = _reverted(edit, "body", None, angry)
+    assert out["gestures"] == [] and "body" not in motion_parts.changed_parts(angry, built)
+    out = motion_parts.revert_part(edit, "mark:exclaim", previous, angry)
+    assert out["marks"] == [{"name": "sweat", "frame": 8}, {"name": "exclaim", "frame": 10}]
+    out = motion_parts.revert_part(edit, "mark:sweat", None, angry)
+    assert out["marks"] == [{"name": "exclaim", "frame": 5}]
+
+
+def test_reverting_a_graphic_from_a_draft_takes_the_draft_graphic():
+    previous = _layer(None, graphics=[flame()])
+    moved = {**flame(), "anchor": "forehead"}
+    spark = {**flame(), "name": "spark"}
+    edit = _layer(None, graphics=[moved, spark])
+    out = motion_parts.revert_part(edit, "graphic:flame", previous, None)
+    assert [(g["name"], g["anchor"]) for g in out["graphics"]] == [("spark", "top"), ("flame", "top")]
+    assert next(g for g in out["graphics"] if g["name"] == "flame") == previous["graphics"][0]
+    out = motion_parts.revert_part(edit, "graphic:spark", previous, None)
+    assert [g["name"] for g in out["graphics"]] == ["flame"]
+    _, built = _reverted(edit, "graphic:flame", previous, None)
+    assert motion_parts.changed_parts(motion_edit.build(previous, None, "t"), built) == ["graphic:spark"]
+
+
+def test_reverting_over_a_base_gives_back_what_was_dropped():
+    angry = motions.angry()
+    edit = _layer(angry, drop=["mouth", "brows", "skin"])
+    out = motion_parts.revert_part(edit, "brows", None, angry)
+    assert out["drop"] == ["mouth", "skin"]
+    assert motion_parts.revert_part(edit, "cheeks", None, angry)["drop"] == ["mouth", "brows"]
 
 
 def test_scope_groups_take_every_mark_and_graphic():

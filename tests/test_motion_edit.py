@@ -25,6 +25,29 @@ def test_the_examples_build_clean():  # catalog/motion_create_examples.json: 처
         assert m.frames == edit["frames"] and m.face_span == tuple(edit["face_span"])
 
 
+def test_a_feeling_may_be_keyed_on_one_region():
+    edit, fixes = motion_edit.clean_edit({"frames": 60, "face_span": [4, 54], "keys": [
+        {"frame": 4, "pose": {}}, {"frame": 20, "pose": {"expr:angry@mouth": 0.7, "expr:angry@eyes": 0.4}},
+        {"frame": 54, "pose": {}}]}, None)
+    assert edit["keys"][1]["pose"] == {"expr:angry@mouth": 0.7, "expr:angry@eyes": 0.4} and not fixes
+    with pytest.raises(ValueError, match="모르는 채널"):
+        motion_edit.clean_edit({"frames": 60, "face_span": [4, 54], "keys": [
+            {"frame": 20, "pose": {"expr:angry@toes": 1}}]}, None)
+    with pytest.raises(ValueError, match="모르는 채널"):  # (the lips are the acting's, not the AI's)
+        motion_edit.clean_edit({"frames": 60, "face_span": [4, 54], "keys": [
+            {"frame": 20, "pose": {"expr:angry@lips": 1}}]}, None)
+    with pytest.raises(ValueError, match="모르는 채널"):
+        motion_edit.clean_edit({"frames": 60, "face_span": [4, 54], "keys": [
+            {"frame": 20, "pose": {"expr:nothing@eyes": 1}}]}, None)
+    # (the skin: only as revert_part writes it, never offered to the AI)
+    edit, _ = motion_edit.clean_edit({"frames": 60, "face_span": [4, 54], "keys": [
+        {"frame": 20, "pose": {"expr:angry@skin": 0.5}}]}, None)
+    assert edit["keys"][1]["pose"] == {"expr:angry@skin": 0.5}
+    vocab = motion_edit.vocabulary()
+    assert vocab["regions"] == ["eyes", "brows", "mouth", "cheeks", "head"]
+    assert "expr:<feeling>@<region>" in motion_ai.system_text()
+
+
 def test_the_ends_are_forced_to_rest():
     edit, fixes = motion_edit.clean_edit({"frames": 60, "face_span": [8, 50],
                                           "keys": [{"frame": 0, "pose": {"smile": 1}}, {"frame": 60, "pose": {"smile": 1}}]}, None)

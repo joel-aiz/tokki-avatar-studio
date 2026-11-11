@@ -81,7 +81,7 @@ EDIT_SCHEMA = _schema()
 def vocabulary():
     """What the AI may use: the 리깅 tab's controls (rig_pose.options) and the joints' ranges."""
     return {"channels": [{"name": c.name, "label": c.label, "lo": c.lo, "hi": c.hi} for c in CHANNELS.values()],
-            "expressions": dict(FEELINGS), "marks": dict(rig_pose.MARK_LABELS),
+            "expressions": dict(FEELINGS), "regions": list(fc.REGIONS), "marks": dict(rig_pose.MARK_LABELS),
             "effects": dict(rig_pose.EFFECT_LABELS), "gestures": dict(rig_pose.GESTURES),
             "effects_exclusive": [list(g) for g in rig_pose.EFFECT_EXCLUSIVE],
             "arms": joint_rules.options(), "frames": {"min": FRAMES[0], "max": FRAMES[1]}, "eases": list(EASES)}
@@ -159,9 +159,13 @@ def _cut(v, lo, hi, fixes, what, why):
 
 
 def _range(name):
-    """(lo, hi) of a pose name: a channel's own, a feeling's 0..1; ValueError for a name there is none of."""
-    if name.startswith(fc.EXPR) and name[len(fc.EXPR):] in FEELINGS:
-        return 0.0, 1.0
+    """(lo, hi) of a pose name: a channel's own, a feeling's 0..1 (on the whole face, or on one region of it:
+    "expr:<feeling>@<region>", fc.REGIONS, or on the skin's color, "@skin", as motion_parts.revert_part writes it and
+    never offered to the AI); ValueError for a name there is none of."""
+    if name.startswith(fc.EXPR):
+        feeling, at, region = name[len(fc.EXPR):].partition("@")
+        if feeling in FEELINGS and (not at or region in fc.REGIONS or region == fc.SKIN):
+            return 0.0, 1.0
     ch = CHANNELS.get(name)
     if ch is None:
         hint = " (기호는 marks로)" if name in fc.BY_NAME else ""

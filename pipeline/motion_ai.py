@@ -199,6 +199,7 @@ motion must suit any avatar and any outfit.
 - "keys": the face over time. Each key has a frame, a "pose" (a list of {{"name", "value"}}: a channel, or \
 "expr:<feeling>" for a whole feeling's face from 0 to 1) and an "ease" (how the pose comes into this key). A name a \
 key leaves out is at rest (0) there.
+- "expr:<feeling>@<region>" gives the feeling to that region only (regions: eyes, brows, mouth, cheeks, head).
 - "arms": keys of the elbow (and shoulder sway) angles in degrees, eased in and out; at rest (0) at both ends.
 - "marks": a comic mark played once from its frame (each plays its length, below). "gestures": a body gesture played \
 from its frame (the face stays with the keys). "effects": an eye effect shown from "from" to "to" (it fades in and \
