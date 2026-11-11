@@ -129,9 +129,10 @@ API (JSON)
   POST /api/motion-create/revert {"draftId", "part"} -> a new draft with that part put back as the draft compared
                               with had it (no AI, no job): a make's result with "usage" 0, "from" the draft,
                               "revertOf" the part; 400 "비교할 이전 시안이 없습니다" when there is nothing to compare
-  POST /api/motion-create/face {"selection"} -> {"face" (as /api/motion-brief's), "parts": {part: [x0, y0, x1, y1]
-                              canvas px}}: the avatar's parts (motion_parts.FIXED) where they are drawn at rest, for
-                              the area of 사용자 설정 (the parts it covers)
+  POST /api/motion-create/face {"selection"} -> {"face" (as /api/motion-brief's), "parts": {part: [[x0, y0, x1, y1],
+                              ...] canvas px}}: the avatar's parts (motion_parts.FIXED) where they are drawn at rest,
+                              each its pieces (the two eyes apart), for the area of 사용자 설정 (the parts it covers);
+                              400 for a selection that is none or a face the catalog has not got
   POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
                               the avatar (as /api/rig: its items made first)
   POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
@@ -843,8 +844,9 @@ def run_create(job, progress):
     "from" the draft it went on from or None, "brief" the brief or None, "outside" the parts changed outside the
     brief's parts (else the scope) from the draft gone on from (else the base), "compare" which one that was, "area"
     the area the designer drew or None. With an area and no brief the AI is told of the area and the make's new
-    graphics (not the base's or the draft's) are brought into it (motion_brief.area_brief), what that changed said in
-    the fixes; with a brief the brief's boxes are followed (the area is not told again).
+    graphics (not the base's or the draft's) are brought into it (motion_brief.area_brief: made smaller to fit and
+    put in its middle, never bigger), what that changed said in the fixes; with a brief the brief's boxes are followed
+    (the area is not told again).
     JobFailed (Korean) when the AI could not be asked or its answer cannot be used (cleaned or built: the usage on the
     job all the same)."""
     inputs = create_inputs.pop(job["id"], None)
@@ -885,7 +887,7 @@ def run_create(job, progress):
         elif area is not None:  # (the new graphics of this make alone into the area: not the base's or the draft's)
             fresh = [g for g in edit.get("graphics") or [] if g["name"] not in inputs["had"]]
             held = motion_brief.area_brief(fresh, area, edit["frames"])
-            edit, more = motion_brief.apply_brief(edit, held, motion_brief.AREA_WORDS)
+            edit, more = motion_brief.apply_brief(edit, held, motion_brief.AREA_WORDS, grow=False)
             fixes += more
             seated = [g["name"] for g in held["graphics"]]
         motion = motion_edit.build(edit, base, DRAFT_MOTION)
@@ -984,8 +986,10 @@ def face_of(catalog, selection):
     """{"canvas": [w, h], "r", "anchors": {anchor: [x, y]}, "sizes": {size: motion_brief.size_target}} of the
     selection's face (the sample face when none is chosen): its rig's marks (geometry["marks"], canvas px) with the head
     box the preview composes with (catalog_rig.reference_head_box), so the screen draws a brief's places on the avatar
-    it shows. The sizes are in r."""
+    it shows. The sizes are in r. ValueError (Korean) for a face the catalog has not got."""
     face = selection.get(catalog_rig.FACE_SLOT) or catalog_rig.SAMPLE_FACE
+    if catalog.item(catalog_rig.FACE_SLOT, face) is None:
+        raise ValueError("selection의 얼굴 아이템을 카탈로그에서 찾지 못했습니다")
     with acting_lock:
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
@@ -1024,20 +1028,27 @@ def rest_part(rig, name, bone):
     return None
 
 
-def _path_points(d, shift):
-    """The points along a path's curves (CURVE_SAMPLES each), in canvas px."""
+def _subpath_points(d, shift):
+    """[the points along a subpath's curves (CURVE_SAMPLES each), in canvas px] of each subpath of a path (one path
+    may draw both eyes)."""
     ts = np.linspace(0.0, 1.0, CURVE_SAMPLES)
-    curves = [cubic_at([np.array([z.real, z.imag]) for z in segment_to_cubic(seg)], ts) for seg in parse_path(d)]
-    return np.concatenate(curves) + shift if curves else np.zeros((0, 2))
+    out = []
+    for sub in parse_path(d).continuous_subpaths():
+        curves = [cubic_at([np.array([z.real, z.imag]) for z in segment_to_cubic(seg)], ts) for seg in sub]
+        if curves:
+            out.append(np.concatenate(curves) + shift)
+    return out
 
 
 def part_boxes(catalog, selection):
-    """{part: [x0, y0, x1, y1]} (canvas px, one decimal, within the canvas) of the selection's avatar at rest: each
-    rig part of its items drawn at rest (not hidden, no effect, a layer the catalog shows: as the preview stacks them)
-    by its outline, put together by the part it is drawn for (motion_parts.FIXED only): a part cut into regions (the
-    body, an outfit) its arm pieces for the arms and the rest for the body, any other rest_part's. The parts of
-    REST_HIDDEN_PARTS (the cheeks: a flush a motion shows) are where their drawing is, hidden or an effect as they
-    are. The rigs are the preview's (the same head box and kept rigs)."""
+    """{part: [[x0, y0, x1, y1], ...]} (canvas px, one decimal, within the canvas) of the selection's avatar at rest:
+    each part's pieces, the boxes of its drawn subpaths put together where they overlap (_blobs: the left and the right
+    eye apart), those under MIN_PIECE of its largest left out. What is drawn: each rig part of its items drawn at rest
+    (not hidden, no effect, a layer the catalog shows: as the preview stacks them) by its outline, by the part it is
+    drawn for (motion_parts.FIXED only): a part cut into regions (the body, an outfit) its arm pieces for the arms and
+    the rest for the body, any other rest_part's. The parts of REST_HIDDEN_PARTS (the cheeks: a flush a motion shows)
+    are where their drawing is, hidden or an effect as they are. The rigs are the preview's (the same head box and kept
+    rigs)."""
     visible = {}
     for layer in catalog.layers(selection):
         visible.setdefault((layer.slot, layer.item), set()).add(layer.layer_key)
@@ -1069,15 +1080,44 @@ def part_boxes(catalog, selection):
         for path in load_svg_paths(ROOT / p["svg"]):
             region = path["attrs"].get("data-region", "")
             part = ((ARM_REGIONS.get(int(region)) if region.isdigit() else None) or "body") if cut else whole
-            pts = _path_points(path["d"], shift)
-            if not len(pts):
-                continue
-            lo, hi = pts.min(axis=0), pts.max(axis=0)
-            box = boxes.setdefault(part, [*lo, *hi])
-            box[:] = [min(box[0], lo[0]), min(box[1], lo[1]), max(box[2], hi[0]), max(box[3], hi[1])]
+            for pts in _subpath_points(path["d"], shift):
+                lo, hi = pts.min(axis=0), pts.max(axis=0)
+                boxes.setdefault(part, []).append([float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])])
     w, h = canvas
-    return {part: [round(min(max(float(v), 0.0), lim), 1) for v, lim in zip(boxes[part], (w, h, w, h))]
-            for part in motion_parts.FIXED if part in boxes}
+    out = {}
+    for part in motion_parts.FIXED:
+        pieces = [[round(min(max(v, 0.0), lim), 1) for v, lim in zip(b, (w, h, w, h))]
+                  for b in _blobs(boxes.get(part, []))]
+        pieces = [b for b in pieces if b[0] < b[2] and b[1] < b[3]]
+        largest = max((_area(b) for b in pieces), default=0.0)
+        pieces = [b for b in pieces if _area(b) >= MIN_PIECE * largest]
+        if pieces:
+            out[part] = pieces
+    return out
+
+
+MIN_PIECE = 0.1  # a piece of a part smaller than this share of the part's largest piece is left out (a dot on a cheek
+# would light the cheeks under any box around it)
+
+
+def _area(b):
+    return (b[2] - b[0]) * (b[3] - b[1])
+
+
+def _blobs(boxes):
+    """The boxes ([x0, y0, x1, y1]) put together where they overlap or touch, again till none do (the two eyes, the two
+    cheeks come out apart): their boxes, left to right (then top to bottom)."""
+    out = []
+    for b in boxes:
+        b = list(b)
+        while True:
+            hit = next((o for o in out if b[0] <= o[2] and o[0] <= b[2] and b[1] <= o[3] and o[1] <= b[3]), None)
+            if hit is None:
+                break
+            out.remove(hit)
+            b = [min(b[0], hit[0]), min(b[1], hit[1]), max(b[2], hit[2]), max(b[3], hit[3])]
+        out.append(b)
+    return sorted(out, key=lambda b: (b[0], b[1]))
 
 
 def face_places(body):

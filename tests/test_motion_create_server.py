@@ -875,37 +875,61 @@ def test_the_parts_places_are_those_of_the_avatar_at_rest(server):
     assert set(out) == {"face", "parts"}
     from catalog_model import Catalog
     assert out["face"] == json.loads(json.dumps(studio_server.face_of(Catalog(), {"faceexpression": ref["face"]})))
-    parts = out["parts"]
-    assert set(parts) <= set(studio_server.motion_parts.FIXED) and {"eyes", "mouth", "head", "body"} <= set(parts)
+    pieces = out["parts"]
+    assert set(pieces) <= set(studio_server.motion_parts.FIXED) and {"eyes", "mouth", "head", "body"} <= set(pieces)
     w, h = ref["canvas"]
-    for part, (x0, y0, x1, y1) in parts.items():
-        assert 0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h, part
-    # the eyes are the reference record's eyes; the mouth its mouth (and the teeth drawn at rest under its line)
-    eyes = [min(x - r for x, _, r in ref["eyes"]), min(y - r for _, y, r in ref["eyes"]),
-            max(x + r for x, _, r in ref["eyes"]), max(y + r for _, y, r in ref["eyes"])]
-    assert all(abs(a - b) <= 2 for a, b in zip(parts["eyes"], eyes)), (parts["eyes"], eyes)
+    for part, boxes in pieces.items():
+        assert boxes and boxes == sorted(boxes), part           # (each part one piece or more, left to right)
+        for x0, y0, x1, y1 in boxes:
+            assert 0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h, part
+    parts = {p: union(boxes) for p, boxes in pieces.items()}   # (all of a part's pieces: its whole box)
+    # the eyes are the reference record's eyes, each a piece of its own; the mouth its mouth (and the teeth drawn at
+    # rest under its line)
+    eye_boxes = sorted([x - r, y - r, x + r, y + r] for x, y, r in ref["eyes"])
+    assert len(pieces["eyes"]) == 2, pieces["eyes"]
+    for got, want in zip(pieces["eyes"], eye_boxes):
+        assert all(abs(a - b) <= 2 for a, b in zip(got, want)), (pieces["eyes"], eye_boxes)
+    eyes = union(eye_boxes)
     mouth = ref["mouth"]
     assert all(abs(parts["mouth"][i] - mouth[i]) <= 2 for i in (0, 1, 2)), (parts["mouth"], mouth)
     assert mouth[3] - 2 <= parts["mouth"][3] < eyes[3] + 3 * (eyes[3] - eyes[1])
-    # the eyes and the mouth on the head, the arms beside the body
+    # the eyes and the mouth on the head (one piece), the arms beside the body
+    assert len(pieces["head"]) == 1, pieces["head"]
     for part in ("eyes", "mouth"):
         assert within(parts[part], parts["head"])
-    # the cheeks (a flush a motion shows: hidden at rest) where it is drawn, around the cheeks' anchors, under the eyes
-    x0, y0, x1, y1 = parts["cheeks"]
-    for name in ("cheek_L", "cheek_R"):
+    # the cheeks (a flush a motion shows: hidden at rest) where it is drawn, one piece around each cheek's anchor,
+    # under the eyes
+    assert len(pieces["cheeks"]) == 2, pieces["cheeks"]
+    for name, (x0, y0, x1, y1) in zip(("cheek_L", "cheek_R"), pieces["cheeks"]):
         x, y = ref["anchors"][name]
-        assert x0 < x < x1 and y0 < y < y1, (name, parts["cheeks"])
+        assert x0 < x < x1 and y0 < y < y1, (name, pieces["cheeks"])
+    x0, y0, x1, y1 = parts["cheeks"]
     assert within(parts["cheeks"], parts["head"]) and y1 > eyes[3] and x1 - x0 < parts["head"][2] - parts["head"][0]
     if "arm_L" in parts and "arm_R" in parts:
         assert parts["arm_L"][2] < parts["arm_R"][0] + 1
     # another face: its own places
     other = server.post("/api/motion-create/face", {"selection": {"faceexpression": "faceexpression003-01"}})
-    assert other["parts"]["eyes"] != parts["eyes"]
+    assert other["parts"]["eyes"] != pieces["eyes"]
+
+
+def union(boxes):
+    return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+
+
+def test_a_part_s_pieces_put_together_what_overlaps_and_leave_out_specks():
+    blobs = studio_server._blobs([[0, 0, 2, 2], [10, 0, 12, 2], [1, 1, 3, 3], [3, 3, 4, 4], [11, -1, 13, 1]])
+    assert blobs == [[0, 0, 4, 4], [10, -1, 13, 2]]                         # (one touching the other is one piece)
+    assert studio_server._blobs([[5, 0, 6, 1], [0, 0, 1, 1], [2, 0, 4, 1], [3.5, 0.5, 5.5, 2]]) == \
+        [[0, 0, 1, 1], [2, 0, 6, 2]]                                       # (put together again till none overlap)
+    assert studio_server.MIN_PIECE == 0.1
 
 
 def test_the_parts_places_refuse_a_bad_selection_and_another_site(server):
     for body in ({}, {"selection": ["face"]}, {"selection": {"face": 3}}, ["x"]):
         assert server.post("/api/motion-create/face", body, expect=400)["error"], body
+    # a face the catalog has not got: 400 and why, in Korean (not a 500)
+    error = server.post("/api/motion-create/face", {"selection": {"faceexpression": "nope"}}, expect=400)["error"]
+    assert "얼굴" in error, error
     assert "/api/motion-create/face" in studio_server.MOTION_POSTS
     data = json.dumps({"selection": SELECTION}).encode()
     status, _ = _raw(server, "POST", "/api/motion-create/face", data, {"Content-Type": "application/json",
@@ -986,6 +1010,21 @@ def test_a_make_with_an_area_and_no_brief_brings_its_new_graphics_inside(server,
     assert not any("지시서" in f for f in r["fixes"]), r["fixes"]
     assert r["area"] == AREA and draft_file(tmp_path, r["draftId"])["area"] == AREA
     assert r["outside"] == []  # (the graphic is in the scope)
+
+
+def test_an_area_bigger_than_a_new_graphic_moves_it_in_without_growing_it(server, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", area_spy(seen))
+    plain = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    old = next(g for g in plain["edit"]["graphics"] if g["name"] == "flame")
+    x0, y0, x1, y1 = motion_graphics.graphic_extent(old, plain["edit"]["frames"])
+    big = {"anchor": "top", "box": [-4.0, -5.0, 4.0, 3.0]}   # (its middle low enough for the canvas to hold the flame)
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "area": big})
+    flame = next(g for g in r["edit"]["graphics"] if g["name"] == "flame")
+    e = motion_graphics.graphic_extent(flame, r["edit"]["frames"])
+    assert within(e, big["box"]) and not any("배로" in f for f in r["fixes"]), r["fixes"]
+    assert e[2] - e[0] == pytest.approx(x1 - x0, abs=0.02) and e[3] - e[1] == pytest.approx(y1 - y0, abs=0.02)
+    assert (e[0] + e[2]) / 2 == pytest.approx(0.0, abs=0.01) and (e[1] + e[3]) / 2 == pytest.approx(-1.0, abs=0.01)
 
 
 def test_an_area_leaves_the_graphics_the_make_goes_on_from(server, monkeypatch):
