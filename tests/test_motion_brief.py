@@ -450,6 +450,49 @@ def test_moves_and_counts_off_the_brief_only_warn():
     assert not [w for w in said(move="rise", count=1) if "움직임" in w or "개수" in w]
 
 
+def _moved(keys_of):
+    """The warnings of the moves of a graphic `note` whose pieces have the keys keys_of(i) (two pieces), for each
+    brief move."""
+    import motion_edit
+    pieces = [{"pivot": [0.0, 0.0], "shapes": [{"type": "circle", "cx": 0.0, "cy": 0.0, "r": 0.4, "fill": "#F2463A"}],
+               "keys": keys_of(i)} for i in range(2)]
+    edit = _edit({"name": "note", "anchor": "spot", "pieces": pieces})
+    m = motion_edit.build(edit, None, "u_b")
+    return {move: [w for w in motion_brief.brief_warnings(m, edit, _brief(move=move)) if "움직임" in w]
+            for move in motion_brief.MOVES}
+
+
+def test_a_spread_and_a_shake_are_told_from_the_others():
+    def apart(i):   # the two pieces from the middle out to 1.5r either side
+        side = 1.5 if i else -1.5
+        return [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}, {"frame": 6, "show": 100},
+                {"frame": 40, "x": side, "show": 100}, {"frame": 46, "x": side, "show": 0}, {"frame": 60, "show": 0}]
+
+    def shaking(i):   # side to side four times
+        return ([{"frame": 0, "show": 0}, {"frame": 1, "show": 0}, {"frame": 6, "show": 100}]
+                + [{"frame": 10 + 6 * j, "x": 0.3 if j % 2 else -0.3, "show": 100} for j in range(5)]
+                + [{"frame": 40, "show": 100}, {"frame": 46, "show": 0}, {"frame": 60, "show": 0}])
+    spread = _moved(apart)
+    assert not spread["spread"] and spread["shake"] and spread["rise"]
+    shake = _moved(shaking)
+    assert not shake["shake"] and shake["spread"] and not shake["stay"]
+
+
+def test_timing_makes_room_for_its_hiding_keys_and_cleans_to_itself():
+    import motion_edit
+    keys = [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}]
+    keys += [{"frame": f, "show": 100, "x": 0.1 * (i % 2)} for i, f in enumerate([6, *range(23, 37), 50])]
+    keys += [{"frame": 58, "show": 0}, {"frame": 60, "show": 0}]
+    edit = _edit(_ball(keys=keys))
+    out, fixes = motion_brief.apply_brief(edit, _brief(**{"from": 20, "to": 40}))
+    piece = _graphic(out, "note")["pieces"][0]
+    own = [k for k in piece["keys"] if not (k["frame"] in (0, 1, 59, 60) and k["show"] == 0)]
+    assert len(own) <= motion_graphics.MAX_KEYS and any("상한" in f for f in fixes)
+    assert motion_edit.clean_edit(out, None) == (out, [])
+    shows = _shows(piece, 60)
+    assert not any(shows[:19]) and not any(shows[42:])
+
+
 def _eyes_from(start):
     import motion_edit
     keys = [{"frame": start - 1, "pose": {}}, {"frame": start + 10, "pose": {"eyes_wide": 1}},

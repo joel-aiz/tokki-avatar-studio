@@ -370,21 +370,25 @@ def prepare(answer, brief):
 
 
 def _hidden_outside(piece, start, end, frames):
-    """A piece's keys with it hidden before frame start - EDGE and after end + EDGE: the keys outside left out and
-    hidden keys put in on the pose its keys had there, at those two frames and the frame past each (so the spreading of
-    the show moves the shown key inward, not the hidden one outward) and at the ends and the frames next to them; a key
-    of the pose it had put in at start and at end where there is none (it comes in over the EDGE frames). A side
-    within the frames the ends hide already is left as it is."""
+    """(a piece's keys with it hidden before frame start - EDGE and after end + EDGE, how many of its own keys there
+    were before some were left out). The keys outside are left out and hidden keys put in on the pose its keys had
+    there, at those two frames (and, when the show takes longer than EDGE to change, the frame past each: the
+    spreading then moves the shown key inward, not the hidden one outward) and at the ends and the frames next to them;
+    a key of the pose it had put in at start and at end where there is none (it comes in over the EDGE frames). A side
+    within the frames the ends hide already is left as it is. Its own keys (not the hidden ones at and next to the
+    ends) are kept within motion_graphics.MAX_KEYS: the keys inside the stretch are left out from the back to make room
+    (cleaning again would otherwise cut the hiding keys at the back)."""
     keys, ends = piece["keys"], motion_graphics.HIDDEN_ENDS
     lo, hi = start - EDGE, end + EDGE
     cut_lo, cut_hi = lo > ends, hi < frames - ends
+    guard = motion_graphics.SHOW_FRAMES > EDGE
     kept = [k for k in keys if (not cut_lo or k["frame"] > lo) and (not cut_hi or k["frame"] < hi)]
     hidden, shown = set(), set()
     if cut_lo:
-        hidden |= {f for f in (0, ends, lo - 1, lo) if 0 <= f <= lo}
+        hidden |= {f for f in (0, ends, lo - 1 if guard else lo, lo) if 0 <= f <= lo}
         shown.add(start)
     if cut_hi:
-        hidden |= {f for f in (hi, hi + 1, frames - ends, frames) if hi <= f <= frames}
+        hidden |= {f for f in (hi, hi + 1 if guard else hi, frames - ends, frames) if hi <= f <= frames}
         shown.add(end)
     shown -= {k["frame"] for k in kept}
 
@@ -392,7 +396,18 @@ def _hidden_outside(piece, start, end, frames):
         pose = {n: round(v, 3) + 0.0 for n, v in motion_graphics.values_at(keys, f).items()}
         return {"frame": f, **pose, "ease": "inout", **change}
     added = [key(f, show=0.0) for f in hidden] + [key(f) for f in shown]
-    return sorted(kept + added, key=lambda k: k["frame"])
+    at_end = {0, ends, frames - ends, frames}
+
+    def own(k):
+        return not (k["frame"] in at_end and k["show"] == 0)
+    count = sum(own(k) for k in kept + added)
+    was = count
+    for k in sorted((k for k in kept if own(k)), key=lambda k: -k["frame"]):
+        if count <= motion_graphics.MAX_KEYS:
+            break
+        kept.remove(k)
+        count -= 1
+    return sorted(kept + added, key=lambda k: k["frame"]), was
 
 
 def _timed(g, b, frames, fixes, where):
@@ -401,9 +416,12 @@ def _timed(g, b, frames, fixes, where):
     changed = False
     for i, piece in enumerate(out["pieces"]):
         before = [motion_graphics.values_at(piece["keys"], f)["show"] for f in range(frames + 1)]
-        keys = _hidden_outside(piece, b["from"], b["to"], frames)
+        keys, own = _hidden_outside(piece, b["from"], b["to"], frames)
         if [motion_graphics.values_at(keys, f)["show"] for f in range(frames + 1)] != before:
             changed = True
+            if own > motion_graphics.MAX_KEYS:
+                fixes.append(f"{where} 조각 {i + 1} 키 {own}개 → {motion_graphics.MAX_KEYS}개 "
+                             "(상한이라 구간 안의 뒤의 것을 뺌: 지시서 구간 밖을 숨기는 키를 넣을 자리)")
             piece["keys"] = motion_graphics.clean_piece_keys(keys, frames, fixes, f"{where} 조각 {i + 1}")
     if changed:
         fixes.append(f"{where}: 지시서 구간 {b['from']}~{b['to']}프레임 밖에서 숨김 (들어오고 나가는 {EDGE}프레임은 둠)")
