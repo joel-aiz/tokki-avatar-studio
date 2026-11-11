@@ -10,9 +10,9 @@ A brief is {"parts", "frames", "graphics", "timeline", "note"}:
   timeline  the bars the designer sets: a part (or "graphic:<name>") and the frames it is on from and to
   note      what the AI read the request as
 The AI fills the same form (BRIEF_SCHEMA). clean_brief takes it from the screen or the AI, as motion_edit.clean_edit
-takes the edit layer: a wrong format or a name it does not know is refused (ValueError), the rest is cut or moved and
-said. The server holds the made motion to the brief within TOLERANCE (a mark's size, as a share) and TIMING_SLACK (the
-frames a bar of the timeline may be off).
+takes the edit layer: a wrong format or a name it does not know is refused (ValueError), the rest is cut, moved or
+turned and said. The server holds the made motion to the brief within TOLERANCE (a mark's size, as a share) and
+TIMING_SLACK (the frames a bar of the timeline may be off).
 
 The reference face's record (catalog/motion_graphics_reference.json) gives the sizes in r. It is read when it is
 needed (motion_graphics.reference()), not when this module is imported.
@@ -44,6 +44,7 @@ GRAPHIC_ALWAYS = ("name", "what", "kind", "anchor", "move", "count", "from", "to
 GRAPHIC_OF_KIND = {"mark": ("at", "size"), "effect": ("box",)}
 NEUTRAL = {"at": [0, 0], "box": [0, 0, 0, 0], "size": "mark"}   # what a field a kind does not use holds when left out
 LINE_KEYS = ("target", "from", "to")
+MAX_BARS = 2 * (len(motion_parts.FIXED) + motion_graphics.MAX_GRAPHICS)   # the timeline's bars, at most
 
 MOVE_TEXT = {"rise": "rises", "fall": "falls", "stay": "stays in place", "spread": "spreads outward",
              "shake": "shakes"}
@@ -174,12 +175,17 @@ def _parts(parts, where, groups=True):
 
 
 def _span(start, end, frames, where, fixes, move):
-    """(from, to) of a stretch of frames within 0..frames. One the wrong way round (or empty) is refused. One that
-    reaches past the ends is cut, said. One with nothing of it in the motion is, with `move`, put at the last stretch of
-    its length that fits (0..frames when it is longer than the motion), else dropped (None); said."""
+    """(from, to) of a stretch of frames within 0..frames. One the wrong way round is turned, an empty one made a frame
+    long; said. One that reaches past the ends is cut, said. One with nothing of it in the motion is, with `move`, put
+    at the last stretch of its length that fits (0..frames when it is longer than the motion), else dropped (None);
+    said."""
     a, b = _whole(start, f"{where}: 구간의 시작"), _whole(end, f"{where}: 구간의 끝")
-    if a >= b:
-        raise ValueError(f"{where}: 구간이 거꾸로이거나 비었습니다 ({a}~{b})")
+    if a > b:
+        fixes.append(f"{where}: 구간 {a}~{b} → {b}~{a} (거꾸로라 뒤집음)")
+        a, b = b, a
+    elif a == b:
+        fixes.append(f"{where}: 구간 {a}~{b} → {a}~{a + 1} (비어 있어 1프레임으로)")
+        b = a + 1
     lo, hi = min(max(a, 0), frames), min(max(b, 0), frames)
     if lo < hi:
         if (lo, hi) != (a, b):
@@ -191,6 +197,28 @@ def _span(start, end, frames, where, fixes, move):
     lo = frames - min(b - a, frames)
     fixes.append(f"{where}: 구간 {a}~{b} → {lo}~{frames} (길이({frames}프레임) 밖이라 끝에 맞춤)")
     return lo, frames
+
+
+def _within(v, limit):
+    return min(max(v, -limit), limit)
+
+
+def _box(box, where, fixes):
+    """An effect's box within REACH: its sides sorted (x0 < x1, y0 < y1) and cut into it, a side left with no width
+    made as wide as a mark (size_target("mark")) about its middle; said."""
+    out = []
+    for lo, hi in ((box[0], box[2]), (box[1], box[3])):
+        lo, hi = sorted((_within(lo, REACH), _within(hi, REACH)))
+        if hi - lo < 1e-6:
+            half = size_target("mark") / 2
+            mid = _within((lo + hi) / 2, REACH - half)
+            lo, hi = round(mid - half, 3), round(mid + half, 3)
+        out.append((lo, hi))
+    out = [out[0][0], out[1][0], out[0][1], out[1][1]]
+    if out != box:
+        fixes.append(f"{where}: 영역 {_list_text(box)} → {_list_text(out)} "
+                     f"(x0<x1, y0<y1, 기준점에서 {REACH:g}r 안으로)")
+    return out
 
 
 def _graphic(g, index, frames, used, fixes):
@@ -219,15 +247,16 @@ def _graphic(g, index, frames, used, fixes):
     place = size = box = None
     if kind == "mark":
         place = _numbers(g["at"], 2, f"{where} 자리(at)")
-        if any(abs(v) > motion_graphics.COORD for v in place):
-            raise ValueError(f"{where}: 자리(at)는 기준점에서 {motion_graphics.COORD:g}r 안이어야 합니다 ({place})")
+        cut = [_within(v, motion_graphics.COORD) for v in place]
+        if cut != place:
+            fixes.append(f"{where}: 자리 {_list_text(place)} → {_list_text(cut)} "
+                         f"(기준점에서 {motion_graphics.COORD:g}r 안으로)")
+            place = cut
         size = g["size"]
         if size not in SIZES:
             raise ValueError(f"{where}: 크기(size)는 {', '.join(SIZES)} 중 하나여야 합니다 ({_short(size)})")
     else:
-        box = _numbers(g["box"], 4, f"{where} 영역(box)")
-        if box[0] >= box[2] or box[1] >= box[3] or any(abs(v) > REACH for v in box):
-            raise ValueError(f"{where}: 영역(box)은 x0<x1, y0<y1이고 기준점에서 {REACH:g}r 안이어야 합니다 ({box})")
+        box = _box(_numbers(g["box"], 4, f"{where} 영역(box)"), where, fixes)
     out["at"] = place if place is not None else copy.deepcopy(g.get("at", NEUTRAL["at"]))
     out["box"] = box if box is not None else copy.deepcopy(g.get("box", NEUTRAL["box"]))
     out["size"] = size if size is not None else copy.deepcopy(g.get("size", NEUTRAL["size"]))
@@ -242,12 +271,24 @@ def _graphic(g, index, frames, used, fixes):
     return out
 
 
-def _timeline(lines, frames, fixes):
+def _timeline(lines, frames, names, fixes):
+    """The bars of the timeline (at most MAX_BARS), each of a part or of a graphic of the brief (`names`) and named
+    once; a bar of a group or of a graphic the brief has not got is dropped, said."""
+    lines = _list(lines, "타이밍")
+    if len(lines) > MAX_BARS:
+        fixes.append(f"타이밍 {len(lines)}개 → {MAX_BARS}개 (상한이라 뒤의 것을 뺌)")
+        lines = lines[:MAX_BARS]
     out, seen = [], set()
-    for i, line in enumerate(_list(lines, "타이밍")):
+    for i, line in enumerate(lines):
         line = _obj(line, f"타이밍 {i + 1}", LINE_KEYS, LINE_KEYS)
-        target = _part(line["target"], "타이밍의 대상", groups=False)
+        target = _part(line["target"], "타이밍의 대상", groups=True)
         where = f"타이밍 {target}"
+        if target in motion_parts.GROUPS:
+            fixes.append(f"{where}: 묶음이 아니라 한 부위를 가리켜야 해서 뺌")
+            continue
+        if target.startswith("graphic:") and target.partition(":")[2] not in names:
+            fixes.append(f"{where}: 지시서에 없는 새 그림이라 뺌")
+            continue
         if target in seen:
             fixes.append(f"{where}: 같은 대상이 둘 이상이라 앞의 것만 둠")
             continue
@@ -259,13 +300,16 @@ def _timeline(lines, frames, fixes):
 
 
 def clean_brief(brief, base):
-    """(a cleaned brief, what it fixed) from a brief the screen sent or the AI gave. A wrong format, a name it does
-    not know (a part, an anchor, a size, a kind, a move) and a value out of its limits that cannot be cut are refused
-    (ValueError, in Korean), as is a stretch of frames the wrong way round. A length other than the base's is the
-    base's (a base keeps its length); a stretch of frames past the length is cut to it, a graphic's with nothing in the
-    motion put at its end and a timeline bar's dropped; a name an earlier graphic has is renamed (the bars and parts
-    keep pointing at the first); what is over a limit of number or length (the graphics, a graphic's count, a text) is
-    cut: each said.
+    """(a cleaned brief, what it fixed) from a brief the screen sent or the AI gave. Only a wrong format (a type, a
+    value that is no number) and a name it does not know (a part, an anchor, a size, a kind, a move) are refused
+    (ValueError, in Korean); the rest is fitted and said. A length other than the base's is the base's (a base keeps
+    its length), one from rest is cut into motion_edit.FRAMES; a mark's place and an effect's box are cut into their
+    reach (a box's sides sorted, one with no width made a mark wide); a stretch of frames the wrong way round is turned,
+    an empty one made a frame long, one past the length cut to it, a graphic's with nothing in the motion put at its end
+    and a timeline bar's dropped; a bar of a group or of a graphic the brief has not got is dropped; a name an earlier
+    graphic has is renamed (the bars and parts keep pointing at the first); what is over a limit of number or length
+    (the graphics, the bars, a graphic's count, a text) is cut. When the brief names parts, each of its graphics is
+    one of them (added where the parts have not got it).
     A field a graphic's kind does not use (a mark's box, an effect's at and size) is not looked at and is kept."""
     b = _obj(brief, "지시서", KEYS, KEYS)
     fixes = []
@@ -274,8 +318,12 @@ def clean_brief(brief, base):
         if frames != base.frames:
             fixes.append(f"길이: {frames}프레임 → {base.frames}프레임 (베이스 길이)")
         frames = base.frames
-    elif not motion_edit.FRAMES[0] <= frames <= motion_edit.FRAMES[1]:
-        raise ValueError(f"길이는 {motion_edit.FRAMES[0]}~{motion_edit.FRAMES[1]}프레임이어야 합니다 ({frames})")
+    else:
+        cut = min(max(frames, motion_edit.FRAMES[0]), motion_edit.FRAMES[1])
+        if cut != frames:
+            lo, hi = motion_edit.FRAMES
+            fixes.append(f"길이: {frames}프레임 → {cut}프레임 ({lo}~{hi}프레임 안으로)")
+            frames = cut
     parts = _parts(b["parts"], "고칠 부위")
     graphics = _list(b["graphics"], "새 그림")
     if len(graphics) > motion_graphics.MAX_GRAPHICS:
@@ -283,7 +331,13 @@ def clean_brief(brief, base):
         graphics = graphics[:motion_graphics.MAX_GRAPHICS]
     used = set()
     graphics = [_graphic(g, i, frames, used, fixes) for i, g in enumerate(graphics)]
-    timeline = _timeline(b["timeline"], frames, fixes)
+    if parts:  # (the brief's own graphics are among the parts it changes: the scope the AI hears and the outside's)
+        for g in graphics:
+            part = f"graphic:{g['name']}"
+            if not motion_parts.in_scope(part, parts):
+                parts.append(part)
+                fixes.append(f"고칠 부위: 새 그림 {g['name']} 더함 (지시서의 새 그림)")
+    timeline = _timeline(b["timeline"], frames, used, fixes)
     note = _text(b["note"], MAX_NOTE, "메모", fixes)
     return {"parts": parts, "frames": frames, "graphics": graphics, "timeline": timeline, "note": note}, fixes
 
@@ -606,8 +660,10 @@ def _bar_warning(motion, line):
     a, b = line["from"], line["to"]
     said = f"타이밍 {motion_parts.label(line['target'])}"
     off = set()
-    for key, track in motion_parts._tracks(motion).items():
-        if motion_parts.part_of_track(key[0]) != line["target"]:
+    tracks = motion_parts._tracks(motion)
+    brows_lids = motion_parts.brows_alone_on_lids(tracks)
+    for key, track in tracks.items():
+        if motion_parts.part_of_key(key, brows_lids) != line["target"]:
             continue
         rest = motion_parts._rest(key[0], key[1])
         off |= {f for f in range(motion.frames + 1)

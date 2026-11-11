@@ -14,7 +14,7 @@ from motion_graphics_samples import from_rest
 
 ROOT = Path(__file__).resolve().parent.parent
 
-GOOD = {"parts": ["mouth", "graphic:flame"], "frames": 60, "note": "",
+GOOD = {"parts": ["mouth", "graphic:flame", "graphic:note"], "frames": 60, "note": "",
         "graphics": [{"name": "flame", "what": "불꽃", "kind": "effect", "anchor": "top", "at": [0, 0],
                       "box": [-2.0, -6.0, 2.0, 0.5], "size": "mark", "move": "rise", "count": 1, "from": 10, "to": 48},
                      {"name": "note", "what": "음표", "kind": "mark", "anchor": "spot", "at": [0, 0],
@@ -40,19 +40,16 @@ def test_the_brief_given_is_not_changed():
 
 
 @pytest.mark.parametrize("change, said", [
-    ({"parts": ["toes"]}, "부위"), ({"frames": 200}, "길이"), ({"frames": 10}, "길이"),
+    ({"parts": ["toes"]}, "부위"),
     ({"graphics": [{**GOOD["graphics"][0], "anchor": "chin"}]}, "기준점"),
     ({"graphics": [{**GOOD["graphics"][1], "size": "huge"}]}, "크기"),
     ({"graphics": [{**GOOD["graphics"][0], "kind": "sticker"}]}, "종류"),
-    ({"graphics": [{**GOOD["graphics"][0], "box": [2, 0, -2, 1]}]}, "영역"),
-    ({"graphics": [{**GOOD["graphics"][0], "box": [-30, -6, 2, 0]}]}, "영역"),
-    ({"graphics": [{**GOOD["graphics"][1], "at": [0, 40]}]}, "자리"),
     ({"graphics": [{**GOOD["graphics"][0], "move": "dance"}]}, "움직임"),
-    ({"graphics": [{**GOOD["graphics"][0], "from": 50, "to": 10}]}, "구간"),
     ({"graphics": [{**GOOD["graphics"][0], "name": "Flame!"}]}, "이름"),
     ({"timeline": [{"target": "toes", "from": 1, "to": 2}]}, "부위"),
 ])
 def test_a_wrong_brief_is_refused(change, said):
+    # (only a name it does not know: a value out of its limits is fitted, test_values_out_of_their_limits_are_fitted)
     with pytest.raises(ValueError, match=said):
         motion_brief.clean_brief({**GOOD, **change}, None)
 
@@ -63,12 +60,10 @@ def test_a_wrong_brief_is_refused(change, said):
     {**GOOD, "graphics": "flame"}, {**GOOD, "graphics": ["flame"]}, {**GOOD, "note": 3},
     {**GOOD, "timeline": [{"target": "eyes", "from": 1}]},
     {**GOOD, "timeline": [{"target": "eyes", "from": "4", "to": 54}]},
-    {**GOOD, "timeline": [{"target": "mark", "from": 4, "to": 54}]},
+    {**GOOD, "timeline": "eyes"}, {**GOOD, "timeline": [{"target": 3, "from": 4, "to": 54}]},
     _with(count=1.5), _with(**{"from": None}), _with(box=[0, 0, 1]), _with(box=[0, 0, 1, float("nan")]),
     _with(name="flame", extra=1), _with(what=3), _with(anchor=[]), _with(kind=[]), _with(move={}), _with(name=None),
-    _with(box=[3, 0, 4, 0]),  # (no height)
-    _with(**{"from": 30, "to": 30}), _with(**{"from": 70, "to": 65}),  # (empty, the wrong way round)
-    {**GOOD, "timeline": [{"target": "eyes", "from": 54, "to": 4}]},
+    _with(box="wide"), {**GOOD, "graphics": [{**GOOD["graphics"][1], "at": [0, "1"]}]},
     # (an integer too big for a float is not a number)
     {**GOOD, "frames": 10 ** 400}, _with(count=10 ** 400), _with(box=[0, 0, 10 ** 400, 1]),
     {**GOOD, "timeline": [{"target": "eyes", "from": 4, "to": 10 ** 400}]},
@@ -76,6 +71,67 @@ def test_a_wrong_brief_is_refused(change, said):
 def test_a_malformed_brief_is_refused(brief):
     with pytest.raises(ValueError):
         motion_brief.clean_brief(brief, None)
+
+
+def test_values_out_of_their_limits_are_fitted():
+    # (the AI's brief is paid for: a value that can be fitted is, and said)
+    lo, hi = motion_brief.motion_edit.FRAMES
+    for frames, want in ((150, hi), (24, lo)):
+        out, fixes = motion_brief.clean_brief({**GOOD, "frames": frames, "graphics": [], "timeline": []}, None)
+        assert out["frames"] == want and len(fixes) == 1 and "길이" in fixes[0], frames
+    coord, reach = motion_graphics.COORD, motion_brief.REACH
+    out, fixes = motion_brief.clean_brief({**GOOD, "graphics": [{**GOOD["graphics"][1], "at": [9, -40]}],
+                                           "timeline": []}, None)
+    assert out["graphics"][0]["at"] == [min(9, coord), -coord] and len(fixes) == 1 and "자리" in fixes[0]
+    # a box the wrong way round: its sides sorted; past the reach: cut; with no width: a mark wide about its middle
+    out, fixes = motion_brief.clean_brief(_with(box=[2, 1, -2, -6]), None)
+    assert out["graphics"][0]["box"] == [-2, -6, 2, 1] and len(fixes) == 1 and "영역" in fixes[0]
+    out, _ = motion_brief.clean_brief(_with(box=[-30, -6, 2, 0]), None)
+    assert out["graphics"][0]["box"] == [-reach, -6, 2, 0]
+    out, _ = motion_brief.clean_brief(_with(box=[3, 0, 4, 0]), None)
+    x0, y0, x1, y1 = out["graphics"][0]["box"]
+    assert (x0, x1) == (3, 4) and y1 - y0 == pytest.approx(motion_brief.size_target("mark"), abs=1e-3)
+    assert (y0 + y1) / 2 == pytest.approx(0, abs=1e-3)
+    out, _ = motion_brief.clean_brief(_with(box=[25, 0, 30, 1]), None)
+    x0, _, x1, _ = out["graphics"][0]["box"]
+    assert x1 == pytest.approx(reach, abs=1e-3) and x1 - x0 == pytest.approx(motion_brief.size_target("mark"), abs=1e-3)
+    # a stretch the wrong way round: turned; an empty one: a frame long
+    out, fixes = motion_brief.clean_brief(_with(**{"from": 48, "to": 10}), None)
+    assert (out["graphics"][0]["from"], out["graphics"][0]["to"]) == (10, 48) and len(fixes) == 1 and "구간" in fixes[0]
+    out, fixes = motion_brief.clean_brief(_with(**{"from": 30, "to": 30}), None)
+    assert (out["graphics"][0]["from"], out["graphics"][0]["to"]) == (30, 31) and len(fixes) == 1
+    out, fixes = motion_brief.clean_brief(_with(**{"from": 70, "to": 65}), None)
+    assert (out["graphics"][0]["from"], out["graphics"][0]["to"]) == (55, 60) and len(fixes) == 2
+    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": [{"target": "eyes", "from": 54, "to": 4}]}, None)
+    assert out["timeline"] == [{"target": "eyes", "from": 4, "to": 54}] and len(fixes) == 1
+
+
+def test_a_bar_of_a_group_or_of_a_graphic_the_brief_has_not_got_is_dropped_and_said():
+    bars = [{"target": "mark", "from": 4, "to": 54}, {"target": "graphic", "from": 4, "to": 54},
+            {"target": "graphic:smoke", "from": 4, "to": 54}, *GOOD["timeline"]]
+    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": bars}, None)
+    assert out["timeline"] == GOOD["timeline"] and len(fixes) == 3
+    assert "mark" in fixes[0] and "graphic" in fixes[1] and "smoke" in fixes[2]
+
+
+def test_the_timeline_has_at_most_so_many_bars():
+    many = [{"target": "eyes", "from": 4, "to": 54}] * (motion_brief.MAX_BARS + 5)
+    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": many}, None)
+    assert out["timeline"] == many[:1] and "상한" in fixes[0]
+    assert motion_brief.MAX_BARS == 2 * (len(motion_brief.motion_parts.FIXED) + motion_graphics.MAX_GRAPHICS)
+
+
+def test_the_brief_s_own_graphics_are_among_its_parts():
+    # (a brief of the mouth and a flame: the flame is a part it changes, not a change outside it)
+    out, fixes = motion_brief.clean_brief({**GOOD, "parts": ["mouth"]}, None)
+    assert out["parts"] == ["mouth", "graphic:flame", "graphic:note"]
+    assert fixes == ["고칠 부위: 새 그림 flame 더함 (지시서의 새 그림)", "고칠 부위: 새 그림 note 더함 (지시서의 새 그림)"]
+    for parts in (["mouth", "graphic"], [], ["graphic:flame", "graphic:note"]):
+        out, fixes = motion_brief.clean_brief({**GOOD, "parts": parts}, None)
+        assert out["parts"] == parts and fixes == [], parts
+    # (cleaned again: the same)
+    once, _ = motion_brief.clean_brief({**GOOD, "parts": ["eyes"]}, None)
+    assert motion_brief.clean_brief(once, None) == (once, [])
 
 
 def test_the_parts_may_be_every_part_a_mark_or_a_graphic_and_each_group():
@@ -88,7 +144,8 @@ def test_the_parts_may_be_every_part_a_mark_or_a_graphic_and_each_group():
 
 
 def test_a_part_named_twice_is_kept_once():
-    out, _ = motion_brief.clean_brief({**GOOD, "parts": ["mouth", "eyes", "mouth"]}, None)
+    out, _ = motion_brief.clean_brief({**GOOD, "parts": ["mouth", "eyes", "mouth"], "graphics": [], "timeline": []},
+                                      None)
     assert out["parts"] == ["mouth", "eyes"]
 
 
@@ -142,7 +199,8 @@ def test_a_bar_of_the_timeline_with_no_frame_in_the_motion_is_dropped_and_said()
 
 def test_a_name_an_earlier_graphic_has_is_renamed_and_said():
     mark = GOOD["graphics"][1]
-    out, fixes = motion_brief.clean_brief({**GOOD, "graphics": [mark, {**mark, "from": 5}, {**mark, "from": 6}]}, None)
+    out, fixes = motion_brief.clean_brief({**GOOD, "parts": ["mouth", "graphic"], "timeline": [],
+                                           "graphics": [mark, {**mark, "from": 5}, {**mark, "from": 6}]}, None)
     assert [g["name"] for g in out["graphics"]] == ["note", "note2", "note3"]
     assert [g["from"] for g in out["graphics"]] == [20, 5, 6]   # (each keeps its own)
     assert fixes == ["새 그림 이름 note → note2 (앞의 그림에 같은 이름이 있음)",
@@ -151,7 +209,8 @@ def test_a_name_an_earlier_graphic_has_is_renamed_and_said():
     both = {**GOOD, "parts": ["graphic:flame"], "graphics": [GOOD["graphics"][0], GOOD["graphics"][0]]}
     out, _ = motion_brief.clean_brief(both, None)
     assert [g["name"] for g in out["graphics"]] == ["flame", "flame2"]
-    assert out["parts"] == ["graphic:flame"] and out["timeline"] == GOOD["timeline"]
+    # (the renamed one a part of its own: the brief's graphics are among its parts)
+    assert out["parts"] == ["graphic:flame", "graphic:flame2"] and out["timeline"] == GOOD["timeline"]
     # (a name of 16 characters still fits NAME)
     long = {**mark, "name": "abcdefghijklmnop"}
     out, _ = motion_brief.clean_brief({**GOOD, "graphics": [long, long]}, None)
@@ -176,7 +235,7 @@ def test_what_is_fitted_not_refused():
 
 def test_more_graphics_or_pieces_than_allowed_are_cut_and_said():
     many = [{**GOOD["graphics"][1], "name": f"mark{i}"} for i in range(motion_graphics.MAX_GRAPHICS + 2)]
-    out, fixes = motion_brief.clean_brief({**GOOD, "graphics": many}, None)
+    out, fixes = motion_brief.clean_brief({**GOOD, "parts": ["graphic"], "graphics": many, "timeline": []}, None)
     assert [g["name"] for g in out["graphics"]] == [g["name"] for g in many[:motion_graphics.MAX_GRAPHICS]]
     assert len(fixes) == 1 and "상한" in fixes[0]
     out, fixes = motion_brief.clean_brief(_with(count=motion_graphics.MAX_PIECES + 3), None)
@@ -206,8 +265,8 @@ def test_a_mark_s_place_and_an_effect_s_box_are_within_the_limits():
     reach = motion_graphics.COORD + motion_graphics.MOVE
     out, _ = motion_brief.clean_brief(_with(box=[-reach, -reach, reach, reach]), None)
     assert out["graphics"][0]["box"] == [-reach, -reach, reach, reach]
-    with pytest.raises(ValueError, match="영역"):
-        motion_brief.clean_brief(_with(box=[-reach - 0.1, 0, 1, 1]), None)
+    out, fixes = motion_brief.clean_brief(_with(box=[-reach - 0.1, 0, 1, 1]), None)
+    assert out["graphics"][0]["box"] == [-reach, 0, 1, 1] and len(fixes) == 1
 
 
 def test_sizes_are_in_r_from_the_reference():
@@ -231,7 +290,7 @@ def test_a_new_graphic_starts_as_its_kind_does():
     assert effect["anchor"] == "spot" and effect["at"] == [0, 0]
     for g in (mark, effect):
         assert (g["move"], g["count"], g["from"]) == ("stay", 1, 0) and g["to"] == 60
-        assert motion_brief.clean_brief({**GOOD, "graphics": [g], "timeline": []}, None)[1] == []
+        assert motion_brief.clean_brief({**GOOD, "parts": ["graphic"], "graphics": [g], "timeline": []}, None)[1] == []
     with pytest.raises(ValueError, match="종류"):
         motion_brief.default_graphic("cloud", "먹구름", "sticker", 60)
 

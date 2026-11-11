@@ -920,3 +920,13 @@ def test_a_brief_or_scope_that_cannot_be_read_is_refused_before_calling(monkeypa
     with pytest.raises(motion_ai.MotionAIError):
         motion_ai.generate("불꽃", None, None, **kwargs)
     assert calls == []
+
+
+def test_a_brief_that_cannot_be_read_is_not_quoted_in_the_error(monkeypatch):
+    # (the error goes in the job's message: the brief's values stay out of it)
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    for brief in ({**GOOD_BRIEF, "parts": ["SECRETPART"]}, {**GOOD_BRIEF, "note": "SECRETNOTE", "frames": "SECRET"}):
+        with pytest.raises(motion_ai.MotionAIError) as e:
+            motion_ai.generate("불꽃", None, None, brief=brief)
+        assert "SECRET" not in str(e.value) and "지시서" in str(e.value)
+    assert calls == []

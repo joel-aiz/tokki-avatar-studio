@@ -629,8 +629,8 @@ def build_messages(request, base, images, style="reuse", previous=None, brief=No
     if brief is not None:
         try:
             brief, _ = motion_brief.clean_brief(brief, base)
-        except ValueError as e:
-            raise MotionAIError(f"지시서를 읽지 못했습니다: {e}") from None
+        except ValueError:  # (not said: the error goes in the job's message, and the brief's values stay out of it)
+            raise MotionAIError("지시서를 읽지 못했습니다. 지시서를 다시 만들어 주세요") from None
     parts = _scope_parts(scope) or (brief["parts"] if brief is not None else [])
     content = image_blocks(images)
     text = f"The designer's request:\n{request}\n\n"
