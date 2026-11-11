@@ -427,30 +427,49 @@ BRIEF_WORDS = {"box": "지시서의 영역", "middle": "지시서 영역의 가�
 AREA_WORDS = {"box": AREA_SAID, "middle": f"{AREA_SAID} 가운데", "anchor": f"{AREA_SAID}의 기준점"}
 
 
-def seat_in_area(brief, area, fresh):
+MARK_FILLS = f"가져온 기호는 {AREA_SAID}에 맞춰 효과처럼 채움"
+
+
+def _seat_effect(g, area, fixes):
+    """The brief's graphic g (changed here) as an effect whose box is the area: a mark is turned into one (its place
+    and size neutral: an effect has none), the area's anchor, its box. Each thing changed is said in `fixes`."""
+    where = f"새 그림 {g['name']}"
+    if g["kind"] != "effect":
+        fixes.append(f"{where}: 종류 {g['kind']} → effect ({MARK_FILLS})")
+        g["kind"], g["at"], g["size"] = "effect", list(NEUTRAL["at"]), NEUTRAL["size"]
+    if g["anchor"] != area["anchor"]:
+        fixes.append(f"{where}: 기준점 {g['anchor']} → {area['anchor']} ({AREA_SAID})")
+        g["anchor"] = area["anchor"]
+    if g["box"] != area["box"]:
+        fixes.append(f"{where}: 영역 {_list_text(g['box'])} → {_list_text(area['box'])} ({AREA_SAID})")
+        g["box"] = list(area["box"])
+
+
+def seat_in_area(brief, area, fresh, mark=None):
     """(the brief with its graphics named in `fresh` (the new ones of this make) seated in the area; what that changed,
-    a line for each thing changed). An effect gets the area's anchor and its box as its own; a mark the area's anchor,
-    the middle of the box as its place (kept within the reach of a mark's place) and, for its size, "mark" (half a
-    mark where the box's diagonal is less than a mark across). The other graphics and fields are the brief's. The
-    brief given is not changed; with no area (None) nothing is."""
+    a line for each thing changed). An effect gets the area's anchor and its box as its own, and so does the graphic of
+    the mark the designer brought in (`mark`, a key of IMPORTABLE, or None), made an effect (_seat_effect: the
+    designer sized it by the box, so the make fills the box with it as with an effect); another mark gets the area's
+    anchor, the middle of the box as its place (kept within the reach of a mark's place) and, for its size, "mark"
+    (half a mark where the box's diagonal is less than a mark across). The other graphics and fields are the brief's.
+    The brief given is not changed; with no area (None) nothing is."""
     out, fixes = copy.deepcopy(brief), []
     area = clean_area(area)
     if area is None:
         return out, fixes
     anchor, box = area["anchor"], area["box"]
     names = set(fresh)
+    imported = IMPORTABLE[clean_mark(mark)] if mark is not None else None
     for g in out["graphics"]:
         if g["name"] not in names:
+            continue
+        if g["kind"] == "effect" or g["name"] == imported:
+            _seat_effect(g, area, fixes)
             continue
         where = f"새 그림 {g['name']}"
         if g["anchor"] != anchor:
             fixes.append(f"{where}: 기준점 {g['anchor']} → {anchor} ({AREA_SAID})")
             g["anchor"] = anchor
-        if g["kind"] == "effect":
-            if g["box"] != box:
-                fixes.append(f"{where}: 영역 {_list_text(g['box'])} → {_list_text(box)} ({AREA_SAID})")
-                g["box"] = list(box)
-            continue
         middle = [round((box[0] + box[2]) / 2, 3) + 0.0, round((box[1] + box[3]) / 2, 3) + 0.0]
         place = [_within(v, motion_graphics.COORD) for v in middle]
         if place != g["at"]:
@@ -594,16 +613,6 @@ def imported_graphic(mark, frames, face_span):
             "pieces": [{"pivot": [0, 0], "shapes": shapes, "keys": keys}]}
 
 
-def _size_in(box):
-    """The biggest size name (SIZES_IN_R, "half" at least) whose size in r is within the box's shorter side, so the
-    mark fits whichever way it is drawn (a 2 by 12 box gives "half", not "double")."""
-    side = min(box[2] - box[0], box[3] - box[1])
-    for size in reversed(SIZES_IN_R):
-        if size_target(size) <= side:
-            return size
-    return "half"
-
-
 SPLIT_TEXT = "Some of its shapes are parts of one drawing: change them together, as one picture."
 PLAY_TEXT = 'Do not also play the mark clip "{clip}" in "marks": this graphic takes its place.'
 
@@ -623,42 +632,20 @@ def mark_text(mark):
             + PLAY_TEXT.format(clip=mark_clip(mark)))
 
 
-def _seat_mark(g, area, fixes):
-    """The brief's graphic g (changed here) as a mark seated in the area: kind mark (an effect is turned, its box
-    neutral), the area's anchor, the middle of its box (kept within a mark's reach) as its place and the size
-    _size_in gives. Each thing changed is said in `fixes`."""
-    where, box = f"새 그림 {g['name']}", area["box"]
-    if g["kind"] != "mark":
-        fixes.append(f"{where}: 종류 {g['kind']} → mark (가져온 기호는 {AREA_SAID} 가운데에 놓음)")
-        g["kind"], g["box"] = "mark", list(NEUTRAL["box"])
-    if g["anchor"] != area["anchor"]:
-        fixes.append(f"{where}: 기준점 {g['anchor']} → {area['anchor']} ({AREA_SAID})")
-        g["anchor"] = area["anchor"]
-    middle = [round((box[0] + box[2]) / 2, 3) + 0.0, round((box[1] + box[3]) / 2, 3) + 0.0]
-    place = [_within(v, motion_graphics.COORD) for v in middle]
-    if place != g["at"]:
-        said = AREA_SAID if place == middle else f"{AREA_SAID}의 가운데, 기준점에서 {motion_graphics.COORD:g}r 안으로"
-        fixes.append(f"{where}: 자리 {_list_text(g['at'])} → {_list_text(place)} ({said})")
-        g["at"] = place
-    size = _size_in(box)
-    if size != g["size"]:
-        fixes.append(f"{where}: 크기 {SIZE_LABELS[g['size']]} → {SIZE_LABELS[size]} ({AREA_SAID}에 맞춤)")
-        g["size"] = size
-
-
 def ensure_mark_in_brief(brief, mark, area):
     """(the brief with the graphic of the mark the designer brought in (IMPORTABLE[mark]) in it; what that changed, a
-    line for each thing changed). The server calls it after seat_in_area, which seats all the new graphics of the make
-    in the area at a mark's size ("mark", "half" in a small box): the graphic of this mark is sized by the box here.
-    A graphic of that name the brief has already: with an area it is made a mark (an effect is turned) and seated in
-    the area (_seat_mark: the area's anchor, the middle of its box as its place, the size the box allows, each change
-    said); with no area it is left as it is. Else it is added as a mark (default_graphic, on the mark's own anchor)
-    and, when the brief limits the parts, to the parts to change; where the brief is full
-    (motion_graphics.MAX_GRAPHICS) the last graphic is left out for it (the designer picked this one), with its bar of
-    the timeline and its part. With no area it keeps its own size (OWN: apply_brief does not resize it) and sits where
-    it is drawn (its first seen centre, in r from the anchor), so holding the made motion to the brief changes
-    nothing in it. With an area (clean_area's form) it is seated as above. The brief given is not changed; with no
-    mark (None) nothing is. ValueError (Korean) for a mark that cannot be brought in or an area that is wrong."""
+    line for each thing changed). The server calls it after seat_in_area (given the mark: it seats this graphic as
+    below when it is among the new ones), so a graphic seated already is not changed or said again.
+    A graphic of that name the brief has already: with an area it is made an effect whose box is the area
+    (_seat_effect: the area's anchor and box, each change said; held to the brief, the make fills the box with it);
+    with no area it is left as it is. Else it is added (default_graphic) and, when the brief limits the parts, to the
+    parts to change; where the brief is full (motion_graphics.MAX_GRAPHICS) the last graphic is left out for it (the
+    designer picked this one), with its bar of the timeline and its part. With no area it is added as a mark on the
+    mark's own anchor, of its own size (OWN: apply_brief does not resize it), where it is drawn (its first seen
+    centre, in r from the anchor), so holding the made motion to the brief changes nothing in it. With an area
+    (clean_area's form) it is added as an effect of the area's anchor and box, said in the one line that adds it. The
+    brief given is not changed; with no mark (None) nothing is. ValueError (Korean) for a mark that cannot be brought
+    in or an area that is wrong."""
     out, fixes = copy.deepcopy(brief), []
     if clean_mark(mark) is None:
         return out, fixes
@@ -667,7 +654,7 @@ def ensure_mark_in_brief(brief, mark, area):
     have = next((g for g in out["graphics"] if g["name"] == name), None)
     if have is not None:
         if area is not None:
-            _seat_mark(have, area, fixes)
+            _seat_effect(have, area, fixes)
         return out, fixes
     where, part = f"새 그림 {name}", f"graphic:{name}"
     limited = bool(out["parts"])
@@ -677,18 +664,37 @@ def ensure_mark_in_brief(brief, mark, area):
         out["parts"] = [p for p in out["parts"] if p != f"graphic:{last}"]
         fixes.append(f"새 그림 {last}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 디자이너가 가져온 기호 {label}의 "
                      "자리를 냄)")
-    drawn = imported_graphic(mark, out["frames"], None)
-    g = default_graphic(name, label, "mark", out["frames"])
-    g["anchor"], g["size"] = drawn["anchor"], OWN
-    g["at"] = [round(v, 3) + 0.0 for v in _first_centre(drawn, out["frames"])]
-    fixes.append(f"{where}: 지시서에 없어 디자이너가 가져온 기호 {label}의 모양으로 더함 (기준점 {g['anchor']}"
-                 f"{'' if area is not None else ', 그려진 크기와 자리 그대로'})")
     if area is not None:
-        _seat_mark(g, area, fixes)
+        g = {**default_graphic(name, label, "effect", out["frames"]), "anchor": area["anchor"],
+             "box": list(area["box"])}
+        fixes.append(f"{where}: 지시서에 없어 디자이너가 가져온 기호 {label}의 모양으로 더함 (기준점 {g['anchor']}, "
+                     f"{MARK_FILLS})")
+    else:
+        drawn = imported_graphic(mark, out["frames"], None)
+        g = default_graphic(name, label, "mark", out["frames"])
+        g["anchor"], g["size"] = drawn["anchor"], OWN
+        g["at"] = [round(v, 3) + 0.0 for v in _first_centre(drawn, out["frames"])]
+        fixes.append(f"{where}: 지시서에 없어 디자이너가 가져온 기호 {label}의 모양으로 더함 (기준점 {g['anchor']}, "
+                     "그려진 크기와 자리 그대로)")
     out["graphics"].append(g)
     if limited and not motion_parts.in_scope(part, out["parts"]):
         out["parts"].append(part)
         fixes.append(f"고칠 부위: 새 그림 {name} 더함 (가져온 기호)")
+    return out, fixes
+
+
+def own_only_imported(brief, mark):
+    """(the brief with each mark of size OWN other than the graphic of the mark brought in (IMPORTABLE[mark]; every
+    one with no mark, None) at the size "mark"; what that changed, a line for each). Only the mark brought in has a
+    drawing whose size it keeps: clean_brief takes OWN on any mark (it does not know the mark), the server calls this
+    after it. An effect's size is not looked at. The brief given is not changed."""
+    out, fixes = copy.deepcopy(brief), []
+    imported = IMPORTABLE[clean_mark(mark)] if mark is not None else None
+    for g in out["graphics"]:
+        if g["kind"] == "mark" and g["size"] == OWN and g["name"] != imported:
+            fixes.append(f"새 그림 {g['name']}: 크기 {SIZE_LABELS[OWN]} → {SIZE_LABELS['mark']} "
+                         "(원래 크기는 가져온 기호만 씀)")
+            g["size"] = "mark"
     return out, fixes
 
 
