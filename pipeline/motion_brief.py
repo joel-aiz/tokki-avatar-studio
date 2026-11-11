@@ -14,6 +14,10 @@ takes the edit layer: a wrong format or a name it does not know is refused (Valu
 turned and said. The server holds the made motion to the brief within TOLERANCE (a mark's size, as a share) and
 TIMING_SLACK (the frames a bar of the timeline may be off).
 
+The designer may also draw one area on the preview (사용자 설정: {"anchor", "box"}, clean_area): the new graphics of the
+make go inside it. seat_in_area puts the brief's new graphics there; area_brief makes a brief of it for a make that
+asked for none. The parts it covers (COVER_PART of a part's box or more) are added to the parts to change by the screen.
+
 The reference face's record (catalog/motion_graphics_reference.json) gives the sizes in r. It is read when it is
 needed (motion_graphics.reference()), not when this module is imported.
 """
@@ -36,8 +40,10 @@ TIMING_SLACK = 6      # frames a bar of the timeline may be off in the made moti
 MAX_WHAT = 60         # characters of a graphic's one-line description
 MAX_NOTE = 300
 REACH = motion_graphics.COORD + motion_graphics.MOVE   # |a value of an effect's box| in r: a shape and its move
+COVER_PART = 0.5      # the area (사용자 설정) covers a part when it overlaps this share of the part's box, or more
 
 KEYS = ("parts", "frames", "graphics", "timeline", "note")
+AREA_KEYS = ("anchor", "box")
 GRAPHIC_KEYS = ("name", "what", "kind", "anchor", "at", "box", "size", "move", "count", "from", "to")
 # the fields every graphic has, and those of a kind alone (the others are left as they are, not looked at)
 GRAPHIC_ALWAYS = ("name", "what", "kind", "anchor", "move", "count", "from", "to")
@@ -355,6 +361,27 @@ def clean_scope(scope):
     return _parts(_obj(scope, "고칠 범위", ("mode", "parts"), ("mode", "parts"))["parts"], "고칠 범위의 부위")
 
 
+def clean_area(area):
+    """The area the designer drew on the preview (「사용자 설정」: {"anchor", "box"}, the box [x0, y0, x1, y1] in r from
+    the anchor, y down; the same box an effect of the brief has), checked; None is None. It is the screen's own value,
+    nothing paid for, so none of it is fitted: a wrong form, an anchor not known, a number that is none, a side the
+    wrong way round or with no width (x0 < x1, y0 < y1) or a value past REACH is refused (ValueError, in Korean).
+    Numbers are kept to three decimals."""
+    if area is None:
+        return None
+    a = _obj(area, "영역", AREA_KEYS, AREA_KEYS)
+    anchor = a["anchor"]
+    if not isinstance(anchor, str) or anchor not in motion_graphics.ANCHORS:
+        raise ValueError(f"영역: 기준점(anchor)은 {', '.join(motion_graphics.ANCHORS)} 중 하나여야 합니다 "
+                         f"({_short(anchor)})")
+    box = [round(v, 3) + 0.0 for v in _numbers(a["box"], 4, "영역(box)")]   # (+ 0.0: no -0.0)
+    if max(abs(v) for v in box) > REACH:
+        raise ValueError(f"영역(box): 기준점에서 {REACH:g}r 안이어야 합니다 ({_list_text(box)})")
+    if not (box[0] < box[2] and box[1] < box[3]):
+        raise ValueError(f"영역(box): 왼쪽<오른쪽, 위<아래여야 합니다 ({_list_text(box)})")
+    return {"anchor": anchor, "box": box}
+
+
 # ---- the sizes, and a graphic to start from
 
 def size_target(size):
@@ -377,6 +404,68 @@ def default_graphic(name, what, kind, frames):
     return {"name": name, "what": what, "kind": kind, "anchor": "spot", "at": [0, 0],
             "box": [-half, -half, half, half] if kind == "effect" else [0, 0, 0, 0], "size": "mark",
             "move": "stay", "count": 1, "from": 0, "to": frames}
+
+
+# ---- the area the designer drew (사용자 설정): where the new graphics go
+
+AREA_SAID = "사용자 설정의 박스"
+
+
+def seat_in_area(brief, area, fresh):
+    """(the brief with its graphics named in `fresh` (the new ones of this make) seated in the area; what that changed,
+    a line for each thing changed). An effect gets the area's anchor and its box as its own; a mark the area's anchor,
+    the middle of the box as its place (kept within the reach of a mark's place) and, for its size, "mark" (half a
+    mark where the box's diagonal is less than a mark across). The other graphics and fields are the brief's. The
+    brief given is not changed; with no area (None) nothing is."""
+    out, fixes = copy.deepcopy(brief), []
+    area = clean_area(area)
+    if area is None:
+        return out, fixes
+    anchor, box = area["anchor"], area["box"]
+    names = set(fresh)
+    for g in out["graphics"]:
+        if g["name"] not in names:
+            continue
+        where = f"새 그림 {g['name']}"
+        if g["anchor"] != anchor:
+            fixes.append(f"{where}: 기준점 {g['anchor']} → {anchor} ({AREA_SAID})")
+            g["anchor"] = anchor
+        if g["kind"] == "effect":
+            if g["box"] != box:
+                fixes.append(f"{where}: 영역 {_list_text(g['box'])} → {_list_text(box)} ({AREA_SAID})")
+                g["box"] = list(box)
+            continue
+        middle = [round((box[0] + box[2]) / 2, 3) + 0.0, round((box[1] + box[3]) / 2, 3) + 0.0]
+        place = [_within(v, motion_graphics.COORD) for v in middle]
+        if place != g["at"]:
+            said = AREA_SAID if place == middle else \
+                f"{AREA_SAID}의 가운데, 기준점에서 {motion_graphics.COORD:g}r 안으로"
+            fixes.append(f"{where}: 자리 {_list_text(g['at'])} → {_list_text(place)} ({said})")
+            g["at"] = place
+        size = "half" if math.hypot(box[2] - box[0], box[3] - box[1]) < size_target("mark") else "mark"
+        if size != g["size"]:
+            fixes.append(f"{where}: 크기 {SIZE_LABELS[g['size']]} → {SIZE_LABELS[size]} ({AREA_SAID}에 맞춤)")
+            g["size"] = size
+    return out, fixes
+
+
+def area_brief(answer_graphics, area, frames):
+    """A brief to hold a make to when the designer drew an area and asked for no brief (바로 만들기): each graphic of
+    the answer given (a list of graphics; those with no valid name are left out, at most motion_graphics.MAX_GRAPHICS)
+    is an effect whose box is the area, shown through all the `frames` (default_graphic, with the area's anchor and
+    box); no parts, no timeline. apply_brief takes it as it is: the new graphics come inside the area and the other
+    graphics are not touched. ValueError (Korean) for no area or a wrong one."""
+    area = clean_area(area)
+    if area is None:
+        raise ValueError("영역이 없습니다")
+    names = []
+    for g in answer_graphics:
+        name = g.get("name") if isinstance(g, dict) else None
+        if isinstance(name, str) and motion_graphics.NAME.fullmatch(name) and name not in names:
+            names.append(name)
+    graphics = [{**default_graphic(name, name, "effect", frames), "anchor": area["anchor"], "box": list(area["box"])}
+                for name in names[:motion_graphics.MAX_GRAPHICS]]
+    return {"parts": [], "frames": frames, "graphics": graphics, "timeline": [], "note": ""}
 
 
 # ---- the made motion held to the brief
@@ -703,6 +792,15 @@ def brief_warnings(motion, edit, brief):
 
 def _list_text(values):
     return "[" + ", ".join(f"{v:g}" for v in values) + "]"
+
+
+def area_text(area):
+    """The paragraph that tells the AI of the area the designer drew (ValueError, Korean, for a wrong area)."""
+    area = clean_area(area)
+    if area is None:
+        raise ValueError("영역이 없습니다")
+    return (f"New graphics go inside this area: anchor {area['anchor']}, box {_list_text(area['box'])} in r (y down). "
+            "The parts it covers are the ones to change.")
 
 
 def brief_text(brief):

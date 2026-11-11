@@ -1,4 +1,5 @@
 import copy
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -578,3 +579,206 @@ def test_the_brief_s_graphics_are_the_sized_ones():
 def test_a_motion_without_graphics_keeps_its_edit_under_a_brief():
     edit = _edit()
     assert motion_brief.apply_brief(edit, GOOD) == (edit, [])
+
+
+# ---- the area (사용자 설정): the box the designer draws on the preview
+
+AREA = {"anchor": "top", "box": [-1, -3, 1, 0]}
+
+
+def test_a_good_area_is_kept_and_none_is_none():
+    assert motion_brief.COVER_PART == 0.5
+    assert motion_brief.clean_area(AREA) == AREA
+    assert motion_brief.clean_area(None) is None
+    # the sides may reach as far as an effect's box does, and are kept to three decimals
+    reach = motion_brief.REACH
+    far = {"anchor": "spot", "box": [-reach, -reach, reach, reach]}
+    assert motion_brief.clean_area(far) == far
+    got = motion_brief.clean_area({"anchor": "cheek_L", "box": [-1.00049, -2.9996, 0.5, -0.00004]})
+    assert got == {"anchor": "cheek_L", "box": [-1.0, -3.0, 0.5, 0.0]}
+    assert str(got["box"][3]) == "0.0"   # (not -0.0)
+
+
+def test_the_area_given_is_not_changed():
+    area = copy.deepcopy(AREA)
+    out = motion_brief.clean_area(area)
+    out["box"][0] = 5
+    assert area == AREA
+
+
+@pytest.mark.parametrize("area", [
+    {"anchor": "chin", "box": [-1, -3, 1, 0]},                       # an anchor it does not know
+    {"anchor": ["top"], "box": [-1, -3, 1, 0]}, {"anchor": None, "box": [-1, -3, 1, 0]},
+    {"anchor": "top", "box": [1, -3, -1, 0]},                        # the wrong way round
+    {"anchor": "top", "box": [-1, 0, 1, -3]},
+    {"anchor": "top", "box": [0, -3, 0, 0]},                         # no width or no height
+    {"anchor": "top", "box": [-1, 0, 1, 0]},
+    {"anchor": "top", "box": [0, 0, 0.0004, 1]},                     # (none at three decimals)
+    {"anchor": "top", "box": [-21, -3, 1, 0]},                       # past 20 r
+    {"anchor": "top", "box": [-1, -3, 1, 20.01]},
+    {"anchor": "top", "box": [-1, -3, 1, "0"]},                      # not a number
+    {"anchor": "top", "box": [-1, -3, 1, float("nan")]}, {"anchor": "top", "box": [-1, -3, 1, float("inf")]},
+    {"anchor": "top", "box": [-1, -3, 1, True]}, {"anchor": "top", "box": [-1, -3, 1, None]},
+    {"anchor": "top", "box": [-1, -3, 1, 10 ** 400]},
+    {"anchor": "top", "box": [-1, -3, 1]}, {"anchor": "top", "box": [-1, -3, 1, 0, 2]},   # not four of them
+    {"anchor": "top", "box": "wide"}, {"anchor": "top", "box": None},
+    {"anchor": "top"}, {"box": [-1, -3, 1, 0]}, {**AREA, "extra": 1},                      # not the form
+    "top", [], 3, {},
+])
+def test_a_wrong_area_is_refused_in_korean(area):
+    # (the screen's own value, nothing paid for: it is not fitted but refused)
+    with pytest.raises(ValueError, match="영역"):
+        motion_brief.clean_area(area)
+
+
+def test_the_text_of_an_area_for_the_ai():
+    text = motion_brief.area_text(AREA)
+    assert text == ("New graphics go inside this area: anchor top, box [-1, -3, 1, 0] in r (y down). "
+                    "The parts it covers are the ones to change.")
+
+
+def _seated(area, fresh=("flame", "note"), brief=GOOD):
+    return motion_brief.seat_in_area(brief, area, fresh)
+
+
+def test_an_effect_and_a_mark_are_seated_in_the_area():
+    out, fixes = _seated(AREA)
+    flame, note = out["graphics"]
+    assert (flame["anchor"], flame["box"]) == ("top", [-1, -3, 1, 0])
+    assert (note["anchor"], note["at"], note["size"]) == ("top", [0, -1.5], "mark")
+    # what the area does not set is the brief's own
+    for new, old in zip(out["graphics"], GOOD["graphics"]):
+        for key in ("name", "what", "kind", "move", "count", "from", "to"):
+            assert new[key] == old[key]
+    assert (flame["at"], flame["size"]) == (GOOD["graphics"][0]["at"], GOOD["graphics"][0]["size"])
+    assert (note["box"],) == (GOOD["graphics"][1]["box"],)
+    assert {k: out[k] for k in ("parts", "frames", "timeline", "note")} == \
+        {k: GOOD[k] for k in ("parts", "frames", "timeline", "note")}
+    # each thing changed is said, in Korean, once
+    assert len(fixes) == len(set(fixes)) == 3          # flame: box; note: anchor, place (its size is "mark" already)
+    assert all(f.startswith("새 그림 ") and "사용자 설정" in f for f in fixes)
+    assert any("flame" in f and "영역" in f for f in fixes) and any("note" in f and "자리" in f for f in fixes)
+    assert any("note" in f and "기준점" in f for f in fixes)
+    # and what comes out is a brief as it should be
+    assert motion_brief.clean_brief(out, None) == (out, [])
+
+
+def test_a_mark_in_a_small_area_is_half_size():
+    small = {"anchor": "top", "box": [-0.5, -0.5, 0.5, 0.5]}    # (a diagonal under a mark's size)
+    assert math.hypot(1, 1) < motion_brief.size_target("mark")
+    out, fixes = _seated(small, brief={**GOOD, "graphics": [GOOD["graphics"][0], {**GOOD["graphics"][1],
+                                                                                 "size": "double"}]})
+    note = out["graphics"][1]
+    assert (note["at"], note["size"]) == ([0, 0], "half")
+    assert any("note" in f and "크기" in f for f in fixes)
+    # a box whose diagonal is a mark's or more keeps "mark"
+    side = motion_brief.size_target("mark") / 2 ** 0.5 + 0.01
+    big = {"anchor": "top", "box": [0, 0, side, side]}
+    assert _seated(big)[0]["graphics"][1]["size"] == "mark"
+
+
+def test_only_the_fresh_graphics_are_seated_in_the_area():
+    out, fixes = _seated(AREA, fresh=("note",))
+    assert out["graphics"][0] == GOOD["graphics"][0]                       # the flame is as it was
+    assert out["graphics"][1]["anchor"] == "top" and out["graphics"][1]["at"] == [0, -1.5]
+    assert all("flame" not in f for f in fixes)
+    out, fixes = _seated(AREA, fresh=())
+    assert (out, fixes) == (GOOD, [])
+    out, fixes = _seated(AREA, fresh=("smoke",))                           # (a name the brief has not got)
+    assert (out, fixes) == (GOOD, [])
+
+
+def test_the_brief_seated_in_the_area_is_a_copy():
+    brief = copy.deepcopy(GOOD)
+    out, _ = _seated(AREA, brief=brief)
+    out["graphics"][0]["box"][0] = 9
+    out["parts"].append("eyes")
+    assert brief == GOOD
+
+
+def test_a_graphic_already_in_the_area_is_not_said():
+    out, _ = _seated(AREA)
+    again, fixes = motion_brief.seat_in_area(out, AREA, ("flame", "note"))
+    assert (again, fixes) == (out, [])
+
+
+def test_the_ai_s_own_area_for_a_fresh_effect_is_the_designers_and_said():
+    # the AI may give a new effect another area or anchor than the one the designer drew: the drawn one wins
+    drawn = {"anchor": "forehead", "box": [-2, -2, 2, 1]}
+    out, fixes = _seated(drawn, fresh=("flame",))
+    flame = out["graphics"][0]
+    assert (flame["anchor"], flame["box"]) == ("forehead", [-2, -2, 2, 1])
+    assert any("기준점" in f and "top" in f and "forehead" in f for f in fixes)
+    assert any("영역" in f and "[-2, -6, 2, 0.5]" in f and "[-2, -2, 2, 1]" in f for f in fixes)
+
+
+def test_a_mark_s_place_stays_within_its_reach():
+    far = {"anchor": "spot", "box": [15, -20, 20, -15]}                     # (its middle is past 8 r)
+    out, fixes = _seated(far, fresh=("note",))
+    assert out["graphics"][1]["at"] == [motion_graphics.COORD, -motion_graphics.COORD]
+    assert motion_brief.clean_brief(out, None)[1] == []
+    assert any("note" in f and "자리" in f and f"{motion_graphics.COORD:g}r" in f for f in fixes)
+
+
+def test_the_area_s_graphics_make_a_brief_the_made_motion_is_held_to():
+    flame = {**motion_graphics_samples.flame(), "anchor": "forehead"}
+    area = {"anchor": "forehead", "box": [-2.0, -6.0, 2.0, 0.5]}
+    brief = motion_brief.area_brief([flame], area, 60)
+    assert brief["frames"] == 60 and brief["parts"] == [] and brief["timeline"] == [] and brief["note"] == ""
+    g, = brief["graphics"]
+    assert g == {**motion_brief.default_graphic("flame", "flame", "effect", 60), "anchor": "forehead",
+                 "box": [-2.0, -6.0, 2.0, 0.5]}
+    assert motion_brief.clean_brief(brief, None) == (brief, [])
+    out, fixes = motion_brief.apply_brief(_edit(flame), brief)
+    x0, y0, x1, y1 = motion_graphics.graphic_extent(_graphic(out, "flame"), 60)
+    box = area["box"]
+    assert x0 >= box[0] - 1e-6 and y0 >= box[1] - 1e-6 and x1 <= box[2] + 1e-6 and y1 <= box[3] + 1e-6
+    assert x1 - x0 >= 0.75 * (box[2] - box[0]) or y1 - y0 >= 0.75 * (box[3] - box[1])
+
+
+def test_an_area_smaller_than_what_was_drawn_brings_it_in_and_says_so():
+    flame = {**motion_graphics_samples.flame(), "anchor": "forehead"}
+    drawn = motion_graphics.graphic_extent(_graphic(_edit(flame), "flame"), 60)
+    w, h = drawn[2] - drawn[0], drawn[3] - drawn[1]
+    cx, cy = (drawn[0] + drawn[2]) / 2 + 3, (drawn[1] + drawn[3]) / 2    # (and off to the side)
+    box = [round(cx - w / 4, 3), round(cy - h / 4, 3), round(cx + w / 4, 3), round(cy + h / 4, 3)]
+    brief = motion_brief.area_brief([flame], {"anchor": "forehead", "box": box}, 60)
+    out, fixes = motion_brief.apply_brief(_edit(flame), brief)
+    x0, y0, x1, y1 = motion_graphics.graphic_extent(_graphic(out, "flame"), 60)
+    assert x0 >= box[0] - 1e-6 and y0 >= box[1] - 1e-6 and x1 <= box[2] + 1e-6 and y1 <= box[3] + 1e-6
+    assert x1 - x0 < 0.6 * w
+    assert any("flame" in f and "배로" in f for f in fixes) and any("flame" in f and "옮김" in f for f in fixes)
+
+
+def test_the_area_s_other_anchor_is_taken_and_said():
+    flame = motion_graphics_samples.flame()                                # (on "top")
+    area = {"anchor": "forehead", "box": [-2.0, -6.0, 2.0, 0.5]}
+    out, fixes = motion_brief.apply_brief(_edit(flame), motion_brief.area_brief([flame], area, 60))
+    g = _graphic(out, "flame")
+    assert g["anchor"] == "forehead" and any("기준점" in f for f in fixes)
+    x0, y0, x1, y1 = motion_graphics.graphic_extent(g, 60)
+    assert x0 >= -2.0 - 1e-6 and y0 >= -6.0 - 1e-6 and x1 <= 2.0 + 1e-6 and y1 <= 0.5 + 1e-6
+
+
+def test_graphics_the_area_brief_does_not_name_are_not_touched():
+    # (the base's or the draft's graphics: only the new ones are brought into the area)
+    new = {**motion_graphics_samples.flame(), "anchor": "forehead"}
+    old = {**motion_graphics_samples.flame(), "name": "fire", "anchor": "top"}
+    area = {"anchor": "forehead", "box": [-1.0, -2.0, 1.0, 0.0]}
+    edit = _edit(old, new)
+    out, _ = motion_brief.apply_brief(edit, motion_brief.area_brief([new], area, 60))
+    assert _graphic(out, "fire") == _graphic(edit, "fire")
+    assert _graphic(out, "flame") != _graphic(edit, "flame")
+
+
+def test_the_area_brief_has_a_graphic_for_each_new_one_and_no_more_than_a_motion_has():
+    one = lambda n: {"name": n, "anchor": "top", "pieces": []}     # noqa: E731 - (only the names are read)
+    names = ["a", "b", "c", "d", "e", "f"]
+    got = motion_brief.area_brief([one(n) for n in names], AREA, 60)["graphics"]
+    assert [g["name"] for g in got] == names[:motion_graphics.MAX_GRAPHICS]
+    assert all(g["kind"] == "effect" and g["box"] == AREA["box"] and g["anchor"] == "top" for g in got)
+    assert motion_brief.area_brief([], AREA, 60)["graphics"] == []
+    # a name twice is one graphic; what is no graphic is left out
+    got = motion_brief.area_brief([one("a"), one("a"), "x", None, {"pieces": []}, {"name": 3}], AREA, 60)["graphics"]
+    assert [g["name"] for g in got] == ["a"]
+    assert motion_brief.apply_brief(_edit(), motion_brief.area_brief([], AREA, 60)) == (_edit(), [])

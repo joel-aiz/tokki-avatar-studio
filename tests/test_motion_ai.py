@@ -930,3 +930,72 @@ def test_a_brief_that_cannot_be_read_is_not_quoted_in_the_error(monkeypatch):
             motion_ai.generate("불꽃", None, None, brief=brief)
         assert "SECRET" not in str(e.value) and "지시서" in str(e.value)
     assert calls == []
+
+
+# ---- the area (사용자 설정): told to the AI as one paragraph
+
+AREA = {"anchor": "top", "box": [-1, -3, 1, 0]}
+AREA_PARAGRAPH = ("New graphics go inside this area: anchor top, box [-1, -3, 1, 0] in r (y down). "
+                  "The parts it covers are the ones to change.")
+
+
+def test_the_area_is_one_paragraph_of_the_brief_request():
+    _, plain = motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"])
+    system, content = motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"], area=AREA)
+    text = content[-1]["text"]
+    assert text.count(AREA_PARAGRAPH) == 1 and f"\n\n{AREA_PARAGRAPH}\n\n" in text
+    assert text.replace(AREA_PARAGRAPH + "\n\n", "") == plain[-1]["text"]      # (nothing else differs)
+    assert text.index("Parts to change") < text.index(AREA_PARAGRAPH) < text.index("No base motion")
+    assert system == motion_ai.brief_system_text()
+    # no area: the request as before, to the byte
+    assert motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"], area=None)[1] == plain
+
+
+def test_the_area_is_one_paragraph_of_the_make_request():
+    base = catalog_rig.all_motions()["angry"]
+    _, plain = motion_ai.build_messages("불꽃", base, None, scope=["eyes"])
+    system, content = motion_ai.build_messages("불꽃", base, None, scope=["eyes"], area=AREA)
+    text = content[-1]["text"]
+    assert text.count(AREA_PARAGRAPH) == 1 and f"\n\n{AREA_PARAGRAPH}\n\n" in text
+    assert text.replace(AREA_PARAGRAPH + "\n\n", "") == plain[-1]["text"]
+    assert text.index(AREA_PARAGRAPH) < text.index("Change only these parts: eyes.") < text.index("Base motion")
+    assert system == motion_ai.system_text()
+    assert motion_ai.build_messages("불꽃", base, None, scope=["eyes"], area=None)[1] == plain
+    # with a brief too (it has the area's box already: the paragraph is said all the same)
+    _, content = motion_ai.build_messages("불꽃", None, None, brief=GOOD_BRIEF, area=AREA)
+    assert content[-1]["text"].index("Follow the brief") < content[-1]["text"].index(AREA_PARAGRAPH)
+
+
+def test_the_area_goes_with_the_brief_call_and_the_make(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=BRIEF)
+    motion_ai.ask_brief("불꽃", None, None, area=AREA)
+    assert AREA_PARAGRAPH in _brief_text_sent(calls)
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    motion_ai.generate("불꽃", None, None, area=AREA)
+    assert AREA_PARAGRAPH in _brief_text_sent(calls)
+    # a drawn area changes the request only; the call is the make's own
+    assert calls[0]["system"] == motion_ai.system_text() and calls[0]["max_tokens"] == 32000
+
+
+def test_a_request_with_no_area_is_the_same_as_before_the_area(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=BRIEF)
+    motion_ai.ask_brief("불꽃", None, None, area=None)
+    text = _brief_text_sent(calls)
+    assert "inside this area" not in text
+    assert text == motion_ai.build_brief_messages("불꽃", None, None)[1][-1]["text"]
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    motion_ai.generate("배고파하는 모션", None, None, area=None)
+    assert _brief_text_sent(calls) == ("The designer's request:\n배고파하는 모션\n\nStyle: reuse — " +
+                                       motion_ai.STYLE_TEXT["reuse"] + "\n\nNo base motion: make it from rest.")
+
+
+@pytest.mark.parametrize("area", [{"anchor": "chin", "box": [-1, -3, 1, 0]}, {"anchor": "top", "box": [1, -3, -1, 0]},
+                                  {"anchor": "top", "box": "SECRETBOX"}, "SECRETAREA", []])
+def test_an_area_that_cannot_be_read_is_refused_before_calling_and_not_quoted(monkeypatch, area):
+    calls = fake_anthropic(monkeypatch, edit=BRIEF)
+    for ask in (lambda: motion_ai.ask_brief("불꽃", None, None, area=area),
+                lambda: motion_ai.generate("불꽃", None, None, area=area)):
+        with pytest.raises(motion_ai.MotionAIError) as e:
+            ask()
+        assert "영역" in str(e.value) and "SECRET" not in str(e.value) and "chin" not in str(e.value)
+    assert calls == []
