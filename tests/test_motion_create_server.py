@@ -1,0 +1,519 @@
+"""The studio server's 모션 만들기: the AI settings, the make job, the preview's checks and saving (a real server on a free
+port, the AI answering with its examples: MOTION_AI=fake, every file in a folder of the test's own)."""
+import base64
+import json
+import os
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+
+import catalog_rig  # noqa: E402
+import local_settings  # noqa: E402
+import motion_ai  # noqa: E402
+import studio_server  # noqa: E402
+import user_motions  # noqa: E402
+
+_worker = []
+
+
+class Client:
+    def __init__(self, port):
+        self.base = f"http://127.0.0.1:{port}"
+
+    def _call(self, method, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.base + path, data=data, method=method,
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r:
+                return r.status, json.loads(r.read() or b"null")
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"null")
+
+    def post(self, path, body, expect=None):
+        status, out = self._call("POST", path, body)
+        if expect is None:
+            assert status in (200, 202), (status, out)
+        else:
+            assert status == expect, (status, out)
+        return out
+
+    def get(self, path, expect=200):
+        status, out = self._call("GET", path)
+        assert status == expect, (status, out)
+        return out
+
+    def wait(self, job_id, timeout=300):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            job = self.get(f"/api/jobs/{job_id}")
+            if job["state"] not in ("queued", "running"):
+                return job
+            time.sleep(0.1)
+        raise AssertionError(f"job {job_id} still going after {timeout}s")
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    saved_env = dict(os.environ)  # (the settings write os.environ: put back whatever they changed)
+    made = tmp_path / "user_motions"
+    os.environ["AVATAR_USER_MOTIONS_DIR"] = str(made)  # (the manifest's subprocess reads it)
+    os.environ["MOTION_AI"] = "fake"
+    os.environ["AVATAR_MOTION_AI_USAGE"] = str(tmp_path / "usage.jsonl")
+    for key in ("ANTHROPIC_API_KEY", "MOTION_AI_MODEL", "MOTION_AI_EFFORT", "MOTION_AI_MAX_TOKENS"):
+        os.environ.pop(key, None)
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", made)
+    monkeypatch.setattr(local_settings, "ENV_FILE", tmp_path / ".env.local")
+    monkeypatch.setattr(studio_server, "DRAFTS_DIR", tmp_path / "drafts")
+    monkeypatch.setattr(studio_server, "TIMING_LOG", tmp_path / "timing.jsonl")
+    studio_server._store_info_cache.update(mtime=None, data=None)
+    if not _worker:  # (the module's workers, once, as main() starts them)
+        _worker.extend(threading.Thread(target=t, daemon=True) for t in (studio_server.worker,
+                                                                           studio_server.create_worker))
+        for t in _worker:
+            t.start()
+    httpd = studio_server.StudioHTTPServer(("127.0.0.1", 0), studio_server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        yield Client(httpd.server_address[1])
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        studio_server._store_info_cache.update(mtime=None, data=None)
+        os.environ.clear()
+        os.environ.update(saved_env)
+
+
+def test_a_motion_is_made_saved_and_listed(server, tmp_path):
+    job = server.post("/api/motion-create", {"request": "배고파하는 모션"}, expect=202)
+    assert job["action"] == "create"
+    done = server.wait(job["id"])
+    assert done["state"] == "done", done["message"]
+    result = done["result"]
+    assert result["warnings"] == [] and isinstance(result["fixes"], list) and result["usage"]["costUsd"] == 0
+    assert set(result) >= {"draftId", "edit", "fixes", "warnings", "usage", "note"}
+    assert (tmp_path / "drafts" / f"{result['draftId']}.json").is_file()
+    saved = server.post("/api/user-motions", {"action": "save", "draftId": result["draftId"],
+                                              "name": "u_hungry", "label": "배고픔", "kind": "감정"})
+    assert saved == {"name": "u_hungry", "label": "배고픔", "kind": "감정"}
+    record = json.loads((tmp_path / "user_motions" / "u_hungry.json").read_text())
+    assert record["request"] == "배고파하는 모션" and record["base"] is None and record["motion"]["name"] == "u_hungry"
+    assert "u_hungry" in server.get("/api/manifest")["motions"]
+
+
+def test_a_saved_name_is_not_replaced_unless_asked(server):
+    draft = server.wait(server.post("/api/motion-create", {"request": "반가워서 웃으며 고개를 끄덕이는 모션을 만들어줘."})["id"])
+    body = {"action": "save", "draftId": draft["result"]["draftId"], "name": "u_nod", "label": "끄덕", "kind": "동작"}
+    server.post("/api/user-motions", body)
+    assert "이미" in server.post("/api/user-motions", body, expect=400)["error"]
+    server.post("/api/user-motions", {**body, "label": "끄덕끄덕", "replace": True})
+    assert user_motions.labels()["u_nod"] == ("동작", "끄덕끄덕")
+    for bad in ({**body, "name": "nod"}, {**body, "name": "u_x", "kind": "기타"}, {**body, "draftId": "0" * 12},
+                {**body, "draftId": "../x"}, {"action": "nope"}):
+        assert server.post("/api/user-motions", bad, expect=400)["error"]
+
+
+def test_a_motion_over_a_base_keeps_the_base_name(server, tmp_path):
+    job = server.post("/api/motion-create", {"request": "슬픈데 웃는 모습", "base": "cry"})
+    done = server.wait(job["id"])
+    assert done["state"] == "done", done["message"]
+    draft = json.loads((tmp_path / "drafts" / f"{done['result']['draftId']}.json").read_text())
+    assert draft["base"] == "cry" and draft["request"] == "슬픈데 웃는 모습"
+
+
+def test_a_motion_is_exported_imported_and_deleted(server, tmp_path, monkeypatch):
+    done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"})["id"])
+    server.post("/api/user-motions", {"action": "save", "draftId": done["result"]["draftId"],
+                                      "name": "u_hungry", "label": "배고픔", "kind": "감정"})
+    record = server.get("/api/user-motions/u_hungry/export")
+    assert record["name"] == "u_hungry" and record["motion"]["name"] == "u_hungry"
+    assert server.post("/api/user-motions", {"action": "import", "data": record}) == {"name": "u_hungry_2"}
+    server.get("/api/user-motions/u_nothing/export", expect=404)
+    server.get("/api/user-motions/..%2Fx/export", expect=400)
+
+    # deleting one: its rigged fragments go too, through the delete job (the items whose manifest has it)
+    deleted = []
+    monkeypatch.setattr(catalog_rig, "load_manifest", lambda: {"format": catalog_rig.FORMAT, "items": {
+        "hair/hair001": {"motions": {"u_hungry": {}, "idle": {}}}, "face/face2": {"motions": {"idle": {}}}}})
+    monkeypatch.setattr(catalog_rig, "delete", lambda items, motions, progress=None: deleted.append((items, motions)) or 2)
+    out = server.post("/api/user-motions", {"action": "delete", "name": "u_hungry"})
+    assert out["deleted"] == "u_hungry" and out["job"]["action"] == "delete"
+    assert server.wait(out["job"]["id"])["state"] == "done"
+    assert deleted == [([("hair", "hair001")], ["u_hungry"])]
+    assert not (tmp_path / "user_motions" / "u_hungry.json").exists()
+    assert server.post("/api/user-motions", {"action": "delete", "name": "u_hungry_2"})["job"] is None  # (none rigged)
+    assert server.post("/api/user-motions", {"action": "delete", "name": "u_hungry"}, expect=400)["error"]
+    assert server.post("/api/user-motions", {"action": "delete", "name": "idle"}, expect=400)["error"]
+
+
+def test_the_settings_never_send_the_key_back(server, tmp_path):
+    out = server.post("/api/motion-ai/settings", {"mode": "api", "apiKey": "sk-ant-secret-wxyz"})
+    assert out["keyTail"] == "wxyz" and out["keySet"] and out["mode"] == "api" and "secret" not in json.dumps(out)
+    assert server.get("/api/motion-ai/settings") == out
+    assert local_settings.read_env(tmp_path / ".env.local") == {"MOTION_AI": "api",
+                                                                 "ANTHROPIC_API_KEY": "sk-ant-secret-wxyz"}
+    assert os.environ["ANTHROPIC_API_KEY"] == "sk-ant-secret-wxyz"
+    out = server.post("/api/motion-ai/settings", {"mode": "claude-code", "apiKey": "", "model": "claude-x-1",
+                                                  "effort": "max"})
+    assert (out["mode"], out["keyTail"], out["model"], out["effort"]) == \
+        ("claude-code", "wxyz", "claude-x-1", "max")  # (an empty key: the key as it was)
+    timing = (tmp_path / "timing.jsonl").read_text()
+    assert "POST /api/motion-ai/settings" in timing and "secret" not in timing
+    out = server.post("/api/motion-ai/settings", {"maxTokens": 20000})
+    assert out["maxTokens"] == 20000 and out["spentTotalUsd"] == 0
+    assert local_settings.read_env(tmp_path / ".env.local")["MOTION_AI_MAX_TOKENS"] == "20000"
+    out = server.post("/api/motion-ai/settings", {"maxTokens": 128000})
+    assert out["maxTokens"] == 128000
+    for bad in ({"mode": "openai"}, {"effort": "huge"}, {"model": "a b"},
+                {"apiKey": "sk-ant-x\nMOTION_AI=fake"}, {"apiKey": 3}, ["api"], {"maxTokens": 0},
+                {"maxTokens": 128001}, {"maxTokens": 1500.5}, {"maxTokens": True}, {"maxTokens": "16000"}):
+        err = server.post("/api/motion-ai/settings", bad, expect=400)["error"]
+        assert "sk-ant" not in err
+    assert local_settings.read_env(tmp_path / ".env.local")["MOTION_AI"] == "claude-code"
+
+
+def test_settings_have_no_daily_limit(server, tmp_path):
+    assert "dailyUsd" not in local_settings.ai_settings()
+    assert "dailyUsd" not in server.get("/api/motion-ai/settings")
+    with pytest.raises(ValueError, match="모르는 설정"):
+        studio_server.clean_ai_settings({"dailyUsd": 5})
+    assert "모르는 설정" in server.post("/api/motion-ai/settings", {"dailyUsd": 5}, expect=400)["error"]
+    assert not (tmp_path / ".env.local").exists()  # (nothing of it written)
+
+
+def test_a_bad_request_is_refused(server, monkeypatch):
+    monkeypatch.setattr(motion_ai, "IMAGE_MAX", 10)
+    png = base64.b64encode(b"x" * 8).decode()
+    for body in ({"request": ""}, {"request": "   "}, {"request": "x" * 2001}, {"request": 3},
+                 {"request": "x", "base": "nope"}, {"request": "x", "base": 3}, {"request": "x", "base": ["cry"]},
+                 {"request": "x", "base": {"name": "cry"}},
+                 {"request": "x", "image": {"mediaType": "image/bmp", "data": png}},
+                 {"request": "x", "image": {"mediaType": "image/png", "data": ""}},
+                 {"request": "x", "image": {"mediaType": "image/png", "data": "not base64!"}},
+                 {"request": "x", "image": {"mediaType": "image/png", "data": base64.b64encode(b"x" * 11).decode()}},
+                 ["x"]):
+        assert server.post("/api/motion-create", body, expect=400)["error"]
+    job = server.post("/api/motion-create", {"request": "x", "image": {"mediaType": "image/png", "data": png}}, expect=202)
+    assert server.wait(job["id"])["state"] == "done"
+
+
+def test_the_request_and_the_image_stay_out_of_the_logs(server, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate",
+                        lambda request, base, image, style="reuse", previous=None: seen.append((request, image)) or
+                        {"edit": {"frames": 30, "face_span": [4, 26], "keys": []},
+                         "usage": {"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0}, "mode": "fake"})
+    request = "가" * 80 + "TAIL" + "나" * 200
+    image = {"mediaType": "image/png", "data": base64.b64encode(b"IMAGEBYTES").decode()}
+    job = server.post("/api/motion-create", {"request": request, "image": image})
+    done = server.wait(job["id"])
+    assert done["state"] == "done" and seen == [(request, image)]
+    shown = json.dumps(done, ensure_ascii=False) + (tmp_path / "timing.jsonl").read_text()
+    assert "TAIL" not in shown and image["data"] not in shown and "가" * 60 in done["label"]
+
+
+def test_an_unusable_answer_fails_the_job_once(server, monkeypatch):
+    calls = []
+
+    def unusable(request, base, image, style="reuse", previous=None):
+        calls.append(request)
+        return {"edit": {"frames": 30, "face_span": [4, 26], "keys": [{"frame": 5, "pose": {"no_such_channel": 1}}]},
+                "usage": {"inputTokens": 1, "outputTokens": 1, "costUsd": 0.1}, "mode": "api"}
+    monkeypatch.setattr(motion_ai, "generate", unusable)
+    done = server.wait(server.post("/api/motion-create", {"request": "아무거나"})["id"])
+    assert done["state"] == "failed" and calls == ["아무거나"]  # (never asked again by itself)
+    assert "AI가 준 모션 데이터를 쓸 수 없습니다" in done["message"] and "no_such_channel" in done["message"]
+
+    def refused(request, base, image, style="reuse", previous=None):
+        raise motion_ai.MotionAIError("API 키가 맞지 않습니다 (401). 설정에서 키를 확인해 주세요")
+    monkeypatch.setattr(motion_ai, "generate", refused)
+    done = server.wait(server.post("/api/motion-create", {"request": "아무거나"})["id"])
+    assert done["state"] == "failed" and "API 키가 맞지 않습니다" in done["message"]
+
+
+def test_a_make_never_holds_the_other_jobs_and_runs_one_at_a_time(server, monkeypatch):
+    """Asking the AI may take minutes: the generations, the deletes and the items the other tabs need go on beside
+    it (a worker of its own), and a second make waits till the first is done (409)."""
+    release, asked = threading.Event(), threading.Event()
+
+    def slow(request, base, image, style="reuse", previous=None):
+        asked.set()
+        release.wait(60)
+        return {"edit": {"frames": 30, "face_span": [4, 26], "keys": []},
+                "usage": {"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0}, "mode": "fake"}
+    monkeypatch.setattr(motion_ai, "generate", slow)
+    monkeypatch.setattr(catalog_rig, "delete", lambda items, motions, progress=None: 0)
+    make = server.post("/api/motion-create", {"request": "천천히"})
+    try:
+        assert asked.wait(30)
+        assert "이미 모션을 만들고 있습니다" in server.post("/api/motion-create", {"request": "또"}, expect=409)["error"]
+        other = server.post("/api/jobs", {"items": [["hair", "hair001"]], "motions": ["idle"], "action": "delete"},
+                            expect=202)
+        assert server.wait(other["id"], timeout=30)["state"] == "done"
+        assert server.get(f"/api/jobs/{make['id']}")["state"] == "running"
+        assert make["id"] in [j["id"] for j in server.get("/api/jobs")]  # (listed with the others)
+    finally:
+        release.set()
+    assert server.wait(make["id"])["state"] == "done"
+    server.wait(server.post("/api/motion-create", {"request": "이제 됨"}, expect=202)["id"])
+
+
+def test_the_preview_refuses_a_bad_draft_or_selection(server, monkeypatch):
+    done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"})["id"])
+    draft = done["result"]["draftId"]
+    for body in ({"draftId": "../../etc", "selection": {}}, {"draftId": "0" * 12, "selection": {}},
+                 {"draftId": draft, "selection": ["face2"]}, {"draftId": draft, "selection": {"face": 3}},
+                 {"selection": {}}, ["x"]):
+        assert server.post("/api/motion-create/preview", body, expect=400)["error"]
+
+    def broken(*args):  # a fault of the composing, not of the request: 500
+        raise TypeError("a bug")
+    monkeypatch.setattr(studio_server, "ensure_items", broken)
+    out = server.post("/api/motion-create/preview", {"draftId": draft, "selection": {"face": "face2"}}, expect=500)
+    assert "a bug" in out["error"]
+
+
+def _raw(server, method, path, data=None, headers=None):
+    """(status, answer) of a request with these headers only (no JSON content type unless given)."""
+    req = urllib.request.Request(server.base + path, data=data, method=method, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+
+
+def test_another_site_cannot_spend_delete_or_set(server, tmp_path):
+    """A page of another site open in the designer's browser can send a simple (text/plain, no preflight) POST to
+    127.0.0.1: the endpoints that spend the team's key, delete a designer's motion or write .env.local take JSON only
+    (so a request of another site needs a preflight, which this server never answers) and refuse an Origin that is
+    not this server's own (403). The studio page's own requests (same origin, JSON) go on."""
+    port = server.base.rsplit(":", 1)[1]
+    done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"})["id"])
+    server.post("/api/user-motions", {"action": "save", "draftId": done["result"]["draftId"], "name": "u_keep",
+                                      "label": "남김", "kind": "동작"})
+    jobs_before = len(server.get("/api/jobs"))
+    posts = [("/api/motion-ai/settings", {"mode": "api", "apiKey": "sk-ant-evil-0000"}),
+             ("/api/motion-create", {"request": "돈 쓰기"}),
+             ("/api/motion-create/preview", {"draftId": done["result"]["draftId"], "selection": {}}),
+             ("/api/user-motions", {"action": "delete", "name": "u_keep"})]
+    for path, body in posts:
+        data = json.dumps(body).encode()
+        for origin in ("http://evil.example", "null", f"http://evil.example:{port}", f"https://127.0.0.1:{port}"):
+            status, out = _raw(server, "POST", path, data, {"Content-Type": "application/json", "Origin": origin})
+            assert status == 403 and "다른 사이트" in out["error"], (path, origin, status, out)
+        for kind in ("text/plain", "application/x-www-form-urlencoded", None):
+            status, out = _raw(server, "POST", path, data, {"Content-Type": kind} if kind else {})
+            assert status == 415 and "JSON" in out["error"], (path, kind, status, out)
+    for path in ("/api/motion-ai/settings", "/api/user-motions/u_keep/export"):
+        status, out = _raw(server, "GET", path, headers={"Origin": "http://evil.example"})
+        assert status == 403, (path, status, out)
+    assert not (tmp_path / ".env.local").exists() and os.environ["MOTION_AI"] == "fake"
+    assert (tmp_path / "user_motions" / "u_keep.json").is_file() and len(server.get("/api/jobs")) == jobs_before
+
+    # the studio page's own: no Origin (a GET), or its own one, with JSON
+    for origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+        status, out = _raw(server, "POST", "/api/motion-ai/settings", json.dumps({"model": "claude-x-1"}).encode(),
+                           {"Content-Type": "application/json; charset=utf-8", "Origin": origin})
+        assert status == 200 and out["model"] == "claude-x-1", (origin, status, out)
+        status, out = _raw(server, "GET", "/api/user-motions/u_keep/export", headers={"Origin": origin})
+        assert status == 200 and out["name"] == "u_keep"
+    assert _raw(server, "GET", "/api/motion-ai/settings")[0] == 200
+
+
+def test_the_settings_screen_has_the_most_tokens_and_all_the_spending():
+    root = Path(__file__).resolve().parent.parent / "catalog"
+    html, js = (root / "viewer.html").read_text(), (root / "studio" / "settings.js").read_text()
+    assert 'id="settings-max-tokens"' in html and "maxTokens" in js and "spentTotalUsd" in js
+    assert 'max="128000"' in html and "128000" in js and "spentTodayUsd" in js
+    assert "settings-daily" not in html + js and "dailyUsd" not in js and "하루 상한" not in html + js
+    assert "MOTION_AI_MAX_TOKENS=" in (root.parent / ".env.sample").read_text()
+
+
+def test_the_page_sends_its_motion_requests_as_json():
+    """The page's POSTs to these endpoints all say Content-Type: application/json (the server takes no other)."""
+    root = Path(__file__).resolve().parent.parent / "catalog" / "studio"
+    for name in ("create.js", "settings.js"):
+        js = (root / name).read_text()
+        posts = js.count('method: "POST"')
+        assert posts and js.count('"Content-Type": "application/json"') == posts, name
+
+
+def test_only_the_newest_drafts_are_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "DRAFTS_DIR", tmp_path / "drafts")
+    monkeypatch.setattr(studio_server, "DRAFTS_KEPT", 3)
+    (tmp_path / "drafts").mkdir()
+    for n in range(5):
+        path = tmp_path / "drafts" / f"{n:012x}.json"
+        path.write_text("{}")
+        os.utime(path, (1000 + n, 1000 + n))
+    studio_server.prune_drafts()
+    assert sorted(p.stem for p in (tmp_path / "drafts").iterdir()) == [f"{n:012x}" for n in (2, 3, 4)]
+
+
+# ---- new graphics: the designer's way, a draft to go on from, the draft's graphics redrawn by the studio
+
+FLAME_REQUEST = "화남을 진행하면서 머리 이마 위로 불꽃이 위로 로켓처럼 폭팔하는 모션"
+
+
+def make(server, body):
+    """The result of a make that is done (the body POSTed to /api/motion-create)."""
+    done = server.wait(server.post("/api/motion-create", body, expect=202)["id"])
+    assert done["state"] == "done", done["message"]
+    return done["result"]
+
+
+def spy(seen):
+    """motion_ai.generate as it is, writing down what the job asked it with."""
+    real = motion_ai.generate
+
+    def asked(request, base, image, style="reuse", previous=None):
+        seen.update(request=request, base=base, style=style, previous=previous)
+        return real(request, base, image, style, previous)
+    return asked
+
+
+def test_a_make_carries_its_style_and_its_graphics(server, tmp_path):
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "style": "new"})
+    assert r["style"] == "new" and r["from"] is None and r["mode"] == "fake"  # ("mode" stays the connection's)
+    flame = next(g for g in r["graphics"] if g["name"] == "flame")
+    assert flame["anchor"] == "top" and flame["svg"].startswith("<svg") and set(flame) == {"name", "anchor", "svg"}
+    assert "<script" not in flame["svg"]  # (the studio's own drawing, from the cleaned numbers)
+    draft = json.loads((tmp_path / "drafts" / f"{r['draftId']}.json").read_text())
+    assert (draft["style"], draft["from"], draft["graphics"]) == ("new", None, r["graphics"])
+
+
+def test_a_graphic_s_picture_failing_keeps_the_paid_draft(server, tmp_path, monkeypatch):
+    """The answer is paid for: a new graphic's picture that cannot be made keeps the draft, without pictures and with
+    a warning saying so (the warnings failing alike)."""
+    import motion_graphics
+    import motion_style
+
+    def broken(*args):
+        raise RuntimeError("no picture")
+    monkeypatch.setattr(motion_graphics, "preview_svg", broken)
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "style": "new"})
+    assert r["graphics"] == [] and r["warnings"][-1] == "새 그림 미리보기를 만들지 못했습니다", r["warnings"]
+    assert r["edit"]["graphics"] and (tmp_path / "drafts" / f"{r['draftId']}.json").is_file()
+    monkeypatch.setattr(motion_style, "style_warnings", broken)
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "style": "new"})
+    assert r["warnings"] == ["스타일 경고를 검사하지 못했습니다", "새 그림 미리보기를 만들지 못했습니다"], r["warnings"]
+
+
+def test_a_build_that_fails_fails_the_job_in_korean_with_the_usage_kept(server, tmp_path, monkeypatch):
+    import motion_edit
+    real = motion_ai.generate
+
+    def paid(request, base, image, style="reuse", previous=None):
+        return {**real(request, base, image, style, previous),
+                "usage": {"inputTokens": 1, "outputTokens": 1, "costUsd": 0.1}}
+
+    def broken(*args):
+        raise RuntimeError("no motion")
+    monkeypatch.setattr(motion_ai, "generate", paid)
+    monkeypatch.setattr(motion_edit, "build", broken)
+    done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"}, expect=202)["id"])
+    assert done["state"] == "failed" and "받은 모션 데이터로 모션을 만들지 못했습니다" in done["message"], done
+    assert done["usage"]["costUsd"] == 0.1 and "Traceback" not in "".join(done["log"])  # (the page shows the cost)
+    assert not (tmp_path / "drafts").exists() or not list((tmp_path / "drafts").iterdir())
+
+
+def test_a_make_without_a_style_is_the_reuse_way_and_a_motion_without_graphics_has_none(server, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(motion_ai, "generate", spy(seen))
+    r = make(server, {"request": "배고파하는 모션"})
+    assert seen["style"] == "reuse" and r["style"] == "reuse" and r["from"] is None and r["graphics"] == []
+
+
+def test_a_make_from_a_draft_keeps_its_base_and_sends_its_edit(server, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(motion_ai, "generate", spy(seen))
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    assert seen["previous"] is None and seen["base"].name == "angry"
+    second = make(server, {"request": "더 천천히", "fromDraft": first["draftId"], "base": "smile", "style": "new"})
+    assert seen["base"].name == "angry" and seen["previous"] == first["edit"] and seen["style"] == "new"
+    assert second["from"] == first["draftId"] and second["draftId"] != first["draftId"]
+    # the draft goes on with the base of the one it goes on from, not the body's
+    server.post("/api/user-motions", {"action": "save", "draftId": second["draftId"], "name": "u_slow",
+                                      "label": "천천히", "kind": "동작"})
+    assert json.loads((user_motions.USER_MOTIONS_DIR / "u_slow.json").read_text())["base"] == "angry"
+
+
+def test_a_draft_to_go_on_from_has_no_base_when_it_had_none(server, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(motion_ai, "generate", spy(seen))
+    first = make(server, {"request": "배고파하는 모션"})
+    make(server, {"request": "더 지치게", "fromDraft": first["draftId"], "base": "cry"})
+    assert seen["base"] is None and seen["previous"] == first["edit"]
+
+
+def test_the_edit_to_go_on_from_is_only_the_kept_drafts(server, monkeypatch):
+    """A body that carries its own "previous" (or anything else a make does not take) is not read: the AI is only
+    given what the studio kept."""
+    seen = {}
+    monkeypatch.setattr(motion_ai, "generate", spy(seen))
+    forged = {"frames": 30, "face_span": [4, 24], "keys": [], "note": "FORGED"}
+    make(server, {"request": "배고파하는 모션", "previous": forged, "edit": forged, "graphics": [{"name": "x"}]})
+    assert seen["previous"] is None
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    make(server, {"request": "더 천천히", "fromDraft": first["draftId"], "previous": forged})
+    assert seen["previous"] == first["edit"] and "FORGED" not in json.dumps(seen["previous"])
+
+
+def test_an_unknown_style_or_draft_is_refused(server, tmp_path):
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    jobs_before = len(server.get("/api/jobs"))
+    for body in ({"request": "x", "style": "weird"}, {"request": "x", "style": ""}, {"request": "x", "style": 3},
+                 {"request": "x", "style": ["new"]}, {"request": "x", "style": {"new": 1}},
+                 {"request": "x", "fromDraft": "0" * 12}, {"request": "x", "fromDraft": "../../etc"},
+                 {"request": "x", "fromDraft": ""}, {"request": "x", "fromDraft": 3},
+                 {"request": "x", "fromDraft": [first["draftId"]]}, {"request": "x", "fromDraft": {"id": 1}}):
+        assert server.post("/api/motion-create", body, expect=400)["error"], body
+    assert "방식" in server.post("/api/motion-create", {"request": "x", "style": "weird"}, expect=400)["error"]
+    assert "시안" in server.post("/api/motion-create", {"request": "x", "fromDraft": "0" * 12}, expect=400)["error"]
+    # a draft whose base is gone since (a motion deleted)
+    path = tmp_path / "drafts" / f"{first['draftId']}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "base": "no_such_motion"}))
+    out = server.post("/api/motion-create", {"request": "x", "fromDraft": first["draftId"]}, expect=400)
+    assert "베이스 모션" in out["error"] and "no_such_motion" in out["error"]
+    assert len(server.get("/api/jobs")) == jobs_before  # (none of them queued a job)
+
+
+def test_a_draft_kept_before_these_fields_still_reads_previews_and_goes_on(server, tmp_path, monkeypatch):
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    path = tmp_path / "drafts" / f"{first['draftId']}.json"
+    old = {k: v for k, v in json.loads(path.read_text()).items() if k not in ("style", "from", "graphics")}
+    path.write_text(json.dumps(old))
+    draft, motion = studio_server.read_draft(first["draftId"])
+    assert "graphics" not in draft and motion.frames > 0
+    assert studio_server.clean_preview({"draftId": first["draftId"], "selection": {}})[0].frames == motion.frames
+    seen = {}
+    monkeypatch.setattr(motion_ai, "generate", spy(seen))
+    second = make(server, {"request": "더 천천히", "fromDraft": first["draftId"]})
+    assert seen["previous"] == old["edit"] and second["from"] == first["draftId"]
+
+
+def test_what_a_make_goes_on_from_stays_out_of_the_logs(server, tmp_path, monkeypatch):
+    """The draft sent to the AI to change is as private as the request and the image: not in the job, its log or the
+    timing record."""
+    asked = []
+
+    def answer(request, base, image, style="reuse", previous=None):
+        asked.append(previous)
+        note = "PREVNOTE-0001" if previous is None else "NEXT"
+        return {"edit": {"frames": 30, "face_span": [4, 26], "keys": [], "note": note},
+                "usage": {"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0}, "mode": "fake"}
+    monkeypatch.setattr(motion_ai, "generate", answer)
+    first = make(server, {"request": "처음"})
+    done = server.wait(server.post("/api/motion-create", {"request": "고쳐 줘", "fromDraft": first["draftId"],
+                                                          "style": "new"})["id"])
+    assert done["state"] == "done" and asked[1]["note"] == "PREVNOTE-0001"
+    shown = json.dumps(done, ensure_ascii=False) + (tmp_path / "timing.jsonl").read_text()
+    assert "PREVNOTE-0001" not in shown

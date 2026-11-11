@@ -477,6 +477,9 @@
    새 눈꺼풀 모양은 `pipeline/generated.py`의 `LID_SHAPES`에(인상 2에서 다르게 보여야 하면
    `DRAWN_LID_SHAPES`에도, 인상 3의 점을 자르는 모양이 달라야 하면 `PUPIL_LID_SHAPES`에도), 새 눈썹
    모양은 `BROW_SHAPES`에 더한다.
+   - 기호·효과의 색 상수(`MARK_RED`, `STAR_YELLOW`, `FLUSH_PINK`, `SWEAT_FILL` 등)는 모션 만들기의 AI가 새 그림에 쓰는 팔레트(`motion_graphics.PALETTE`)로도 읽힌다.
+     색을 바꾸면 AI의 팔레트와 기호 예시(`catalog/motion_graphics_reference.json`)도 바뀌니 `tools/motion_graphics_reference.py`를 다시 돌린다.
+     새 색 상수를 AI도 쓰게 하려면 `motion_graphics._PALETTE_NAMES`에 더한다.
    - 얼굴(또는 다른 아이템)에 파트를 새로 더하면 `pipeline/catalog_rig.py`의 `FORMAT`을 올리고 주석에 무엇이 바뀌었는지 적는다.
      안 올리면 스튜디오 저장소의 옛 기본 조각(`static.json`)과 새 모션 조각의 레이어 순서가 어긋나 움직이는 파트가 가려진다
      (윙크 별·두근 원을 더했을 때 기대 모션의 눈동자가 흰자 뒤로 사라졌다).

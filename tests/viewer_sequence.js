@@ -11,7 +11,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     const page = await browser.newPage();
     await page.goto(`${url}#s=${hash}`, { waitUntil: 'networkidle0' });
     await page.click('#modes button[data-mode="motion"]');
-    await page.waitForSelector('#motion-cards .card:not(.pending)', { timeout: 60000 });
+    await page.waitForSelector('#motion-cards .card[data-motion]:not(.pending)', { timeout: 60000 });
     // 2x from the settings under the player (its gear opens them, and closes them again)
     await page.click('#btn-player-more');
     await page.click('#speed-options [data-speed="2"]');

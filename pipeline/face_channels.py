@@ -112,12 +112,15 @@ REGIONS = ("eyes", "brows", "mouth", "cheeks", "head")
 # moment in the middle of a sentence)
 LIPS = "lips"
 # "expr:<name>@skin": its weight on the skin's color (anger's red, SKIN_COLORS, and the channels that tint it,
-# SKIN_CHANNELS) only, a region without one taking "expr:<name>". The acting gives it the held face's weight
-# (acting.Performance.pose): a feeling passing over the face (a glance, a hidden feeling, a stressed word) reddened
-# the whole face in under half a second, which flashed
+# SKIN_CHANNELS) and on the parts laid over the skin that fade with a weight (SKIN_PARTS) only, a region without one
+# taking "expr:<name>". The acting gives it the held face's weight (acting.Performance.pose): a feeling passing over
+# the face (a glance, a hidden feeling, a stressed word) reddened the whole face in under half a second, which
+# flashed; a fear passing over a surprised or shy face did the same with the scared face's shade over the forehead
+# and eyes (up to 40 in 3 frames, out within 0.4 s)
 SKIN = "skin"
 SKIN_COLORS = ("skin", "skin_shade")
 SKIN_CHANNELS = ("flush_red",)
+SKIN_PARTS = ("fear_shade",)
 REGION_OF = {"brows": "brows", "expr_brows": "brows", "expr_ridge": "brows", "mouth": "mouth", "tongue": "mouth", "teeth": "mouth", "drawn_teeth": "mouth",
              "cry_mouth": "mouth", "head": "head", "cheeks": "cheeks", "flush": "cheeks", "skin": "cheeks",
              "skin_shade": "cheeks"}  # a part, bone or color role -> its region (the rest: eyes)
@@ -393,7 +396,7 @@ def controls(pose):
             had = c.tints.get(role, (color, 0.0))
             c.tints[role] = (had[0], had[1] + amount * ws[SKIN if role in SKIN_COLORS else region_of(role)])
         for part, o in f["opacity"].items():
-            w = ws[region_of(part)]
+            w = ws[SKIN if part in SKIN_PARTS else region_of(part)]
             if part in expressions.LIDDED:
                 k = 1.0 if w > 0.01 else 0.0
             elif part in expressions.SWAPPED:

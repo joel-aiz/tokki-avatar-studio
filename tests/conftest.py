@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,11 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 # the checks look at every animation in the tests (pipeline/checks.py keeps what it found otherwise: a test that
 # changes a limit or draws on a store of its own must not meet what another run kept)
 os.environ.setdefault("AVATAR_CHECK_CACHE", "off")
+# nor the motions designers made on this Mac (user_motions/): an empty folder of the tests' own, whatever the
+# environment says. Set here, not in a fixture: a test module lists the motions when it is collected
+# (test_equivalence.MOTIONS), before any fixture runs, and every pipeline module reads the folder when it is imported.
+_NO_USER_MOTIONS = tempfile.TemporaryDirectory(prefix="avatar_user_motions_")
+os.environ["AVATAR_USER_MOTIONS_DIR"] = _NO_USER_MOTIONS.name
 
 
 @pytest.fixture(scope="session")
@@ -40,6 +46,8 @@ def item_rigs(catalog, head_box):
 def isolated_studio_files(tmp_path_factory):
     """Tests and the studio servers they start never touch the studio's own files."""
     os.environ["AVATAR_SETS_DIR"] = str(tmp_path_factory.mktemp("sets"))
+    # nor build/motion_ai_usage.jsonl (모션 만들기's usage record)
+    os.environ["AVATAR_MOTION_AI_USAGE"] = str(tmp_path_factory.mktemp("motion_ai") / "usage.jsonl")
     # nor catalog/motion_types.json: an empty assignment file of their own
     import motion_types
     path = tmp_path_factory.mktemp("mtypes") / "motion_types.json"

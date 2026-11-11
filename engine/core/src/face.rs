@@ -14,8 +14,9 @@ const REGIONS: [&str; 5] = ["eyes", "brows", "mouth", "cheeks", "head"];
 const LIPS: usize = REGIONS.len();
 /// The index of the teeth's weight in a face's weights: the mouth's without the lips'.
 const TEETH: usize = REGIONS.len();
-/// "expr:<name>@skin" (face_channels.SKIN): its weight on the skin's color only (the data's `skin_colors`,
-/// `skin_channels`), the held face's in the acting; its index among the regional weights and in a face's weights.
+/// "expr:<name>@skin" (face_channels.SKIN): its weight on the skin's color and the parts laid over it that fade with a
+/// weight only (the data's `skin_colors`, `skin_channels`, `skin_parts`), the held face's in the acting; its index among
+/// the regional weights and in a face's weights.
 const SKIN: usize = REGIONS.len() + 1;
 const BLINK: [&str; 3] = ["blink", "blink_L", "blink_R"];
 const SQUINT_HEAVY: f64 = 0.6; // face_channels.py:248, a squinted eye's heavy lid
@@ -353,7 +354,7 @@ pub fn controls(face: &FaceData, pose: &BTreeMap<String, f64>) -> Result<Control
             c.tints.insert(role.clone(), (had.0, had.1 + amount * w));
         }
         for (part, o) in f.opacity.iter() {
-            let w = ws[region_index(face, part)];
+            let w = ws[if face.skin_parts.contains(part) { SKIN } else { region_index(face, part) }];
             let k = if face.lidded.contains(part) {
                 if w > LIDDED_ON { 1.0 } else { 0.0 }
             } else if face.swapped.contains(part) {

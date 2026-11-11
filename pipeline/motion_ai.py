@@ -1,0 +1,671 @@
+"""Asking Claude for a made motion's edit layer (모션 만들기).
+
+The studio sends the designer's request (with a reference image if any, and the base motion if one is picked) and
+gets back an edit layer (motion_edit.EDIT_SCHEMA) as JSON: no code, nothing run. One system text tells the model the
+style it keeps, the motion rules, how to draw new graphics in the marks' style (what cleaning holds them to, the
+marks as examples), what it may use (motion_edit.vocabulary), the motions there are and the examples
+(catalog/motion_create_examples.json). The request says the designer's way with new graphics (STYLES) and, to go on
+from a draft, that draft. The caller checks the answer (motion_edit.clean_edit) before using it.
+
+Three ways to ask, set by MOTION_AI (local_settings): the Claude API with the team's key (api), `claude -p` on this
+Mac with the user's own Claude Code login (claude-code: no tools, the answer's shape forced by --json-schema), or the
+examples with no network (fake: the tests). The key is read from the environment by the SDK and never put in an
+error, a log or an answer.
+
+Each call's tokens and cost go to the usage record (build/motion_ai_usage.jsonl, AVATAR_MOTION_AI_USAGE): no request
+text, no key. The API has no daily limit: it is asked whatever was spent today (the settings show the spending), its
+answer streams (so a long one is not refused for the time it may take) and it is asked for at most
+MOTION_AI_MAX_TOKENS; Claude Code runs on the user's own plan, so its cost is shown for reference only (nor is it
+asked within that many tokens: claude -p takes no such option).
+"""
+import base64
+import binascii
+import copy
+import functools
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from datetime import date, datetime
+from pathlib import Path
+
+import numpy as np
+
+import local_settings
+import motion_edit
+import motion_graphics
+import motion_style
+import motions as motion_defs
+import rig_pose
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLES = ROOT / "catalog" / "motion_create_examples.json"
+USAGE_LOG = ROOT / "build" / "motion_ai_usage.jsonl"
+
+FALLBACK_BETA = "server-side-fallback-2026-07-01"  # a refused request goes on with another model on the server
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
+IMAGE_MAX = 5 * 1024 * 1024  # a reference image's bytes
+REQUEST_MAX = 4000           # a request's characters
+BASE_LIMIT = 20_000          # the base motion's description, bytes
+CLAUDE_TIMEOUT = 900         # seconds claude -p may take
+
+# the designer's way with new graphics (the maker's menu: its labels) and what the model is told of each
+STYLES = {"reuse": "기존 스타일 활용 우선", "new": "스타일을 따른 채 새로 추가"}
+STYLE_TEXT = {"reuse": "use the marks, effects and gestures there are wherever they do what is asked; draw a new "
+                       "graphic only for what none of them is",
+              "new": "draw new graphics made for the request, in the marks' style, even where a mark there is "
+                     "could stand in"}
+
+
+class MotionAIError(Exception):
+    """Asking failed; the message is for the designer (Korean) and never carries the key."""
+
+
+# ---- the usage record
+
+def usage_path():
+    return Path(os.environ.get("AVATAR_MOTION_AI_USAGE") or USAGE_LOG)
+
+
+def _rows():
+    try:
+        lines = usage_path().read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    rows = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def _spent(day=None):
+    total = 0.0
+    for row in _rows():
+        if (day is None or row.get("date") == day) and row.get("mode") == "api":
+            try:
+                total += float(row.get("costUsd") or 0)
+            except (TypeError, ValueError):
+                continue
+    return total
+
+
+def spent_today():
+    """Dollars spent through the API today (this Mac's date). Claude Code's runs are on the user's own plan: not
+    counted."""
+    return _spent(date.today().isoformat())
+
+
+def spent_total():
+    """Dollars spent through the API on every day of the usage record (this studio's, on this Mac)."""
+    return _spent()
+
+
+def _log_usage(mode, model, usage):
+    now = datetime.now()
+    row = {"time": now.isoformat(timespec="seconds"), "date": now.date().isoformat(), "mode": mode, "model": model,
+           **usage}
+    path = usage_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError as e:  # (the answer is kept: it has been paid for)
+        print(f"[motion_ai] the usage record could not be written: {path} ({e.__class__.__name__})", file=sys.stderr)
+
+
+def _usage(input_tokens, output_tokens, cost=None, model=None):
+    cost_in, cost_out = local_settings.price(model or local_settings.model())
+    cost = input_tokens * cost_in + output_tokens * cost_out if cost is None else cost
+    return {"inputTokens": int(input_tokens), "outputTokens": int(output_tokens), "costUsd": round(float(cost), 6)}
+
+
+# ---- what is sent
+
+@functools.cache
+def _examples():
+    return json.loads(EXAMPLES.read_text(encoding="utf-8"))["examples"]
+
+
+def _motion_list():
+    import catalog_rig  # (labels only; imported here: it pulls the rigging in)
+    labels = catalog_rig.motion_labels()
+    lines, ins, outs = [], [], []
+    for make in motion_defs.ALL:
+        m = make()
+        kind, label = labels.get(m.name, ("", m.name))
+        span = f"face_span {list(m.face_span)}" if m.face_span else "no face_span (the resting loop)"
+        lines.append(f"- {m.name}: {label} ({kind}), {m.frames} frames, {span}")
+        if m.face_span:
+            ins.append(m.face_span[0])
+            outs.append(m.frames - m.face_span[1])
+    # (the middle half of the motions' frames in and back: what "most" of them take)
+    typical = lambda v: tuple(int(round(x)) for x in np.percentile(v, (25, 75)))  # noqa: E731
+    return "\n".join(lines), typical(ins), typical(outs)
+
+
+def _clips():
+    """The marks' and gestures' lengths in frames (each plays whole)."""
+    return {kind: {name: motion_edit._length(kind, name) for name in names}
+            for kind, names in (("marks", motion_edit.vocabulary()["marks"]),
+                                ("gestures", motion_edit.vocabulary()["gestures"]))}
+
+
+SYSTEM_TEMPLATE = """\
+You make one motion for the avatars of a 2D avatar studio, from a designer's request (in Korean). You answer only \
+with an edit layer in JSON, of the schema you are given; the studio checks it and lays it out as the motion. You \
+write no code; a new drawing is only shapes as data ("graphics", below), which the studio draws itself.
+
+# Keep the style (the most important rule)
+The motion must look like one set with the motions there are: the same avatars, the same controls, the same sizes \
+and the same rhythm. Make it of what the vocabulary below offers (face channels, feelings, gaze and head, comic \
+marks, eye effects, arm poses, body gestures, within the joints' ranges) and, for a thing to show that none of the \
+marks or effects is, of new graphics drawn in the marks' style (# New graphics). When the request asks for \
+something else the style does not have (a feeling, a pose), do not bring in a new style: build it as a new \
+combination and a new timing of what is there (e.g. hunger = heavy lids + a lowered head + a slow sigh), with sizes \
+and speeds within those the motions use, and say in "note" what you did instead. A reference image, if attached, is \
+a reference for the mood, the pose, the timing and the look of new graphics: never copy it or trace it, re-make it \
+with the vocabulary and redraw what it shows in this style (flat, the palette's colors).
+
+# The motion rules
+- 30 frames a second. From rest: {frames_min}..{frames_max} frames (most motions are 60, 90 or 120).
+- Frame 0 and the last frame are the resting face: no key there may hold a pose (leave its "pose" empty). The face \
+goes in (on), holds, and comes back (off). "face_span" is [on, off]: the frame the face leaves rest at and the frame \
+it is back at rest by. The face stays at rest for at least {in_min} frames before on (most motions: {in_typical}) and \
+is back at rest at least {out_min} frames before the last frame (most motions: {out_typical}); between on and the \
+first full pose, and between the last full pose and off, it eases over several frames (10..16 in the examples).
+- Nothing jumps in one frame: every change is eased over several frames. To hold a pose, key the same pose at the \
+start and the end of the hold (ease "linear" into the second).
+- The eyes, the mouth, the head and the effects make one action: they come in together (a feeling's change with the \
+head's move), or one after another in an order (tongue out -> wink -> eyes open -> tongue in). Two things never fight \
+over one part (no blink during a wink, no two of an exclusive set of effects at once).
+- Moves are small and calm, as in the examples: a head turn or nod well below the channel's end, a gaze that moves \
+and comes back. A feeling ("expr:<feeling>") of 0.5..0.8 is usual; the channels add to it in small amounts.
+- The arms: the shoulders stay (upper_L / upper_R sway at most {shoulder} degrees, as breathing). A pose is made at \
+the elbows (fore_L, fore_R), within their ranges, raised outward or folded in front of the body. Arms are optional: \
+most feelings need none.
+- Graphics: the comic marks and the eye effects there are, and new graphics only as # New graphics says (flat: no \
+outlines, highlights or gradients).
+- The mouth keeps the avatar's own drawn mouth: no teeth that are not drawn, nothing that fits one avatar only. The \
+motion must suit any avatar and any outfit.
+
+# The edit layer
+- "keys": the face over time. Each key has a frame, a "pose" (a list of {{"name", "value"}}: a channel, or \
+"expr:<feeling>" for a whole feeling's face from 0 to 1) and an "ease" (how the pose comes into this key). A name a \
+key leaves out is at rest (0) there.
+- "arms": keys of the elbow (and shoulder sway) angles in degrees, eased in and out; at rest (0) at both ends.
+- "marks": a comic mark played once from its frame (each plays its length, below). "gestures": a body gesture played \
+from its frame (the face stays with the keys). "effects": an eye effect shown from "from" to "to" (it fades in and \
+out over {effect_fade} frames).
+- "graphics": new drawings of the motion (# New graphics); empty when the marks and effects do.
+- With a base motion (its tracks are listed in the request): its length and its tracks all stay, and the layer is \
+added on top (bones move and turn by both, shape weights add, a part shows as much as the more shown of the two). \
+Keep everything of the base by default; list in "drop" only the base's parts or bones whose tracks the request asks \
+to remove or replace (e.g. the base's mouth when the request wants another mouth), or a graphic of the base by its \
+name. Without a base, "drop" is empty.
+- With a draft to change (in the request): answer the whole edit layer again, the draft changed only where the \
+request asks; keep the rest as it is, the graphics' names and shapes too (e.g. "slower" changes the keys only). \
+Write its graphics in the answer's form (# New graphics), not as the draft lists them.
+- "note": one short line in Korean for the designer: what the motion does.
+
+# New graphics
+Whether to draw: the request's "Style:" line says the designer's choice. reuse: what a mark, an effect or a gesture \
+there is does, do with it; draw only what none of them is, or cannot show as asked. new: think first of a new graphic \
+made for the request, in the marks' style, even where a mark could stand in. Either way the face, the head and the \
+arms act as in any motion, and the graphic is one action with them (it comes when the feeling peaks).
+- A graphic: {{"name", "anchor", "pieces"}}; name: a-z then a-z0-9, at most 16, not a graphic of the base's. A \
+piece: {{"pivot": [x, y], "shapes", "keys"}}; it moves as one, about its pivot. Pieces later in the list are drawn \
+in front; graphics are drawn in front of the avatar, its hats and glasses.
+- Units: eye radii (r) of the face, from the graphic's anchor, x right, y down. Every avatar draws it at its own \
+anchor and eye size, so it fits any face.
+- The anchors (the room is on the canvas around each, on a typical face; the eyes are 1 r in radius):
+{anchors}
+- A shape, every field written (one it does not use "" or 0): {{"type": "path"|"circle"|"ellipse", "d", "cx", "cy", \
+"rx", "ry", "paint": "fill"|"stroke", "color", "width", "opacity"}}. A path's "d": the commands M L H V C Q Z only, \
+absolute, numbers to 2 decimals; a circle: cx, cy and rx == ry its radius; an ellipse: cx, cy, rx, ry.
+- Flat, as the marks: a shape is one fill or one stroke of one color, never both: no outlines, no highlights, no \
+gradients or shading; a shape on another of another color is a flat second shape. A stroke over a fill only in the \
+fill's own color, to round its corners (as star_a); never a line of another color around a fill. A stroke's \
+"width" is in r, {stroke_lo}..{stroke_hi} as the marks' lines (a fill: 0). "opacity" {opacity_lo}..1, mostly 1.
+- Colors: the palette's only (name hex): {palette}. White only as a fill.
+- Size: about a mark's: all a graphic shows at one time within about {mark_max} r across (the largest mark; past \
+{big} r is warned), and within the canvas at every frame it shows (past it, it is shrunk toward its anchor). Keep \
+it off the eyes and the mouth unless asked (covering is warned), and not at a mark's anchor while that mark shows \
+(the motion's or its base's: warned; the marks show at {mark_anchors}). A piece moves at most about {speed} r a \
+frame (the marks' fastest; past {fast} r is warned).
+- At most {max_graphics} graphics in the motion, the base's graphics it keeps counted (over a base with 3, one new \
+one), {max_pieces} pieces in a graphic, {max_shapes} shapes in a piece, \
+{max_commands} commands in a path, {max_keys} keys of its own in a piece (the hidden keys at and next to the ends \
+not counted). Coordinates and pivots within ±{coord} r; a move \
+within ±{move} r; scale {scale_lo}..{scale_hi}%; rotate within ±{rotate}°.
+- Keys: {{"frame", "x", "y", "rotate", "scale", "show", "ease"}}. A point p of a piece is drawn at anchor + pivot + \
+R(rotate)·(scale/100)·(p − pivot) + (x, y): turned clockwise and sized about the pivot, then moved by x, y (r). \
+"show" 0 hidden .. 100 shown; "ease" how the key's values come in. Key frame 0 and the last frame, both hidden; a \
+piece is hidden on the first two and the last two frames. As the marks do: it pops in from small (scale 20..40 up \
+to about 100, "out") as its show goes from 0 to 100 over {show_frames} frames at least (3..4 is usual), settles, \
+and shrinks out as it hides; never shown in one frame, nor coming and going more than {blink} times in {blink_span} \
+frames.
+- The marks there are, as shapes in this form (from their anchor), to draw alike:
+{marks}
+
+# The vocabulary (names and ranges)
+{vocabulary}
+
+Each mark's and gesture's length in frames: {clips}
+
+# The motions there are (name: label (kind), length, face_span)
+{motions}
+
+# Examples (a request, its base, the edit layer)
+{examples}
+"""
+
+
+# the existing marks shown to the model as drawn examples (motion_graphics.reference()["marks"]): the most varied for
+# their length (lines, a line and a dot, a drop, a sparkle, a zigzag, the head top's star). Left out, for the system
+# text's length (all ten would add some 5,600 characters to its 27,000): thought and swirl (the longest by far,
+# circles written as curves), bulb (three shapes) and question (as exclaim)
+PROMPT_MARKS = ("anger", "exclaim", "sorry_drop", "twinkle_a", "zzz", "star_a")
+ANCHOR_ABOUT = {"spot": "where the comic marks show, up and out from the eye on the screen's right; moves with "
+                        "the head",
+                "forehead": "the middle of the forehead, up from between the eyes; moves with the head",
+                "top": "the top of the head, where dizzy stars circle; moves with the head",
+                "cheek_L": "the cheek on the screen's left, where a blush goes; moves with the face's features",
+                "cheek_R": "the cheek on the screen's right; moves with the face's features"}
+
+
+def _wire_shape(s):
+    """A cleaned shape (motion_graphics: "fill" or "stroke", a circle's "r") in the answer's form (GRAPHICS_SCHEMA:
+    every field, "paint" + "color", a circle's radius as rx == ry)."""
+    paint = "fill" if "fill" in s else "stroke"
+    r = s.get("r", 0.0)
+    return {"type": s["type"], "d": s.get("d", ""), "cx": s.get("cx", 0.0), "cy": s.get("cy", 0.0),
+            "rx": s.get("rx", r), "ry": s.get("ry", r), "paint": paint, "color": s[paint],
+            "width": s.get("width", 0.0), "opacity": s.get("opacity", 1.0)}
+
+
+def _anchor_lines(ref):
+    """A line for each anchor: what it is, the room on the canvas around it and where the eyes and the mouth are
+    from it, in r of the reference face."""
+    (w, h), r = ref["canvas"], ref["r"]
+    lines = []
+    for name in motion_graphics.ANCHORS:  # (a new anchor with no ANCHOR_ABOUT fails here, as it should)
+        about = ANCHOR_ABOUT[name]
+        ax, ay = ref["anchors"][name]
+        eyes = " and ".join(f"({(ex - ax) / r:.1f}, {(ey - ay) / r:.1f})" for ex, ey, _ in ref["eyes"])
+        x0, y0, x1, y1 = ref["mouth"]
+        lines.append(f"  - {name}: {about}. Room: left {ax / r:.1f}, right {(w - ax) / r:.1f}, up {ay / r:.1f}, "
+                     f"down {(h - ay) / r:.1f}. The eyes' centres at {eyes}, the mouth x {(x0 - ax) / r:.1f}.."
+                     f"{(x1 - ax) / r:.1f}, y {(y0 - ay) / r:.1f}..{(y1 - ay) / r:.1f}")
+    return "\n".join(lines)
+
+
+def _mark_anchors(ref):
+    """Where the marks (rig_pose.MARK_CLIPS) show, by the anchor the warnings take them at
+    (motion_graphics.mark_anchor): "spot (anger, …), top (stars)". The marks not recorded at an anchor are not
+    warned of, so not listed."""
+    at = {}
+    for name, (_, parts) in rig_pose.MARK_CLIPS.items():
+        anchor = motion_graphics.mark_anchor(name, parts, ref)
+        if anchor is not None:
+            at.setdefault(anchor, []).append(name)
+    return ", ".join(f"{anchor} ({', '.join(names)})" for anchor, names in at.items())
+
+
+def _graphics_rules():
+    """The values of # New graphics: what cleaning (motion_graphics.clean_graphics) and the warnings hold a graphic
+    to, so an answer within them is taken as it is."""
+    ref = motion_graphics.reference()
+    g = motion_graphics
+    marks = "\n".join(f"  - {name} ({ref['marks'][name]['anchor']}): "
+                      + json.dumps([_wire_shape(s) for s in ref["marks"][name]["shapes"]])
+                      for name in PROMPT_MARKS)
+    return {"anchors": _anchor_lines(ref), "marks": marks, "mark_anchors": _mark_anchors(ref),
+            "palette": ", ".join(f"{name} {color}" for name, color in g.PALETTE.items()),
+            "stroke_lo": f"{ref['strokes'][0]:g}", "stroke_hi": f"{ref['strokes'][1]:g}",
+            "opacity_lo": f"{g.OPACITY[0]:g}", "mark_max": f"{ref['markMax']:g}",
+            "big": f"{g.BIG * ref['markMax']:.1f}", "speed": f"{ref['speed']:g}",
+            "fast": f"{g.FAST * ref['speed']:.2f}",
+            "max_graphics": g.MAX_GRAPHICS, "max_pieces": g.MAX_PIECES, "max_shapes": g.MAX_SHAPES,
+            "max_commands": g.MAX_COMMANDS, "max_keys": g.MAX_KEYS, "coord": f"{g.COORD:g}", "move": f"{g.MOVE:g}",
+            "scale_lo": g.SCALE[0], "scale_hi": g.SCALE[1], "rotate": g.ROTATE[1], "show_frames": g.SHOW_FRAMES,
+            "blink": g.BLINK_TIMES, "blink_span": g.BLINK_SPAN}
+
+
+@functools.cache
+def system_text():
+    """The system text: the style, the rules, how to draw new graphics, the vocabulary, the motions there are and the
+    examples. The same for every request (and both ways of asking)."""
+    vocab = motion_edit.vocabulary()
+    ranges = motion_style.style_ranges()
+    examples = "\n\n".join(
+        f"Request: {e['request']}\nBase: {e['base'] or 'none'}\n{json.dumps(e['edit'], ensure_ascii=False)}"
+        for e in _examples())
+    motion_list, ins, outs = _motion_list()
+    return SYSTEM_TEMPLATE.format(
+        frames_min=vocab["frames"]["min"], frames_max=vocab["frames"]["max"], in_min=ranges["in"],
+        out_min=ranges["out"], in_typical="{}..{}".format(*ins), out_typical="{}..{}".format(*outs),
+        shoulder=vocab["arms"]["shoulderSway"], effect_fade=motion_edit.EFFECT_FADE,
+        vocabulary=json.dumps(vocab, ensure_ascii=False), clips=json.dumps(_clips(), ensure_ascii=False),
+        motions=motion_list, examples=examples, **_graphics_rules())
+
+
+def _moving(track, frames):
+    """([the least], [the most]) of a track's value(s) over the motion's frames, or None when it stays put."""
+    v = np.array([np.asarray(track.value(f), float).ravel() for f in range(frames + 1)])
+    lo, hi = v.min(axis=0), v.max(axis=0)
+    return (lo.tolist(), hi.tolist()) if np.any(hi - lo > 1e-6) else None
+
+
+def _fmt(lo, hi):
+    pair = lambda a, b: f"{a:g}..{b:g}"  # noqa: E731
+    return pair(lo[0], hi[0]) if len(lo) == 1 else "(" + ", ".join(pair(round(a, 2), round(b, 2))
+                                                                     for a, b in zip(lo, hi)) + ")"
+
+
+def base_summary(base):
+    """The base motion as the model reads it, within BASE_LIMIT bytes: its name, label, length, face_span and every
+    track that moves with its least and most value (bones: translate px, rotate degrees, scale %; shapes 0..1;
+    opacity 0..100; tints 0..1). Its graphics (a motion made here may have drawn some) first, by name: their pieces'
+    tracks are not listed, as a graphic is dropped whole. Past the limit the rest is left out and said so."""
+    import catalog_rig  # (labels only)
+    kind, label = catalog_rig.motion_labels().get(base.name, ("", base.name))
+    span = list(base.face_span) if base.face_span else None
+    head = (f"Base motion: {base.name} ({label}, {kind}), {base.frames} frames, face_span {span}. Its tracks that move "
+            "(least..most over its frames); the name after \"bone\", \"shapes of\", \"opacity of\" or \"tint\" (as \"head\", "
+            "\"mouth\") may go in \"drop\":")
+    graphics = base.graphics or []
+    pieces = {motion_graphics.part_name(g["name"], i) for g in graphics for i in range(len(g["pieces"]))}
+    lines = [f"- graphic {g['name']} ({g['anchor']}, {len(g['pieces'])} piece{'s' * (len(g['pieces']) != 1)}): "
+             "may go in \"drop\"" for g in graphics]
+    for bone, bm in sorted(base.bones.items()):
+        if bone in pieces:
+            continue
+        parts = [f"{k} {_fmt(*r)}" for k in ("translate", "rotate", "scale")
+                 for t in [getattr(bm, k)] if t is not None for r in [_moving(t, base.frames)] if r]
+        if parts:
+            lines.append(f"- bone {bone}: " + "; ".join(parts))
+    for part, shapes in sorted(base.morphs.items()):
+        parts = [f"{t} {_fmt(*r)}" for t, tr in sorted(shapes.items()) for r in [_moving(tr, base.frames)] if r]
+        if parts:
+            lines.append(f"- shapes of {part}: " + "; ".join(parts))
+    for part, tr in sorted(base.opacity.items()):
+        if part in pieces:
+            continue
+        r = _moving(tr, base.frames)
+        if r:
+            lines.append(f"- opacity of {part}: {_fmt(*r)}")
+    for role, (_, tr) in sorted(base.tints.items()):
+        r = _moving(tr, base.frames)
+        if r:
+            lines.append(f"- tint {role}: {_fmt(*r)}")
+    out, used = [head], len(head.encode())
+    for i, line in enumerate(lines):
+        tail = f"- (생략: 트랙 {len(lines) - i}개 더)"
+        # (room kept for the line saying what is left out, but after the last line)
+        room = BASE_LIMIT - used - (0 if i == len(lines) - 1 else len(tail.encode()) + 1)
+        if len(line.encode()) + 1 > room:
+            out.append(tail)
+            break
+        out.append(line)
+        used += len(line.encode()) + 1
+    return "\n".join(out)
+
+
+def image_block(image):
+    """The reference image as a content block; MotionAIError (Korean) for one it cannot send (not PNG, JPEG, WebP or
+    GIF, not base64, empty or over IMAGE_MAX). The studio server checks a request's image with it before queuing."""
+    if not isinstance(image, dict):
+        raise MotionAIError("레퍼런스 이미지를 읽지 못했습니다")
+    media = image.get("mediaType")
+    if media not in IMAGE_TYPES:
+        raise MotionAIError("레퍼런스 이미지 형식은 PNG, JPEG, WebP, GIF만 쓸 수 있습니다")
+    data = image.get("data")
+    try:
+        raw = base64.b64decode(data, validate=True) if isinstance(data, str) else None
+    except (binascii.Error, ValueError):
+        raw = None
+    if not raw:
+        raise MotionAIError("레퍼런스 이미지를 읽지 못했습니다")
+    if len(raw) > IMAGE_MAX:
+        raise MotionAIError("레퍼런스 이미지는 5 MB까지 쓸 수 있습니다")
+    return {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}}
+
+
+def build_messages(request, base, image, style="reuse", previous=None):
+    """(the system text, the user's content blocks): the reference image first if any, then the request, the draft
+    to change (previous: a draft's cleaned edit layer) if any, the designer's way with new graphics (style, STYLES)
+    and the base motion's description. MotionAIError for an empty or too long request, a style there is none of, a
+    draft that is no edit layer or an image it cannot send."""
+    if not isinstance(request, str) or not request.strip():
+        raise MotionAIError("요청을 적어 주세요")
+    request = request.strip()
+    if len(request) > REQUEST_MAX:
+        raise MotionAIError(f"요청은 {REQUEST_MAX}자까지 쓸 수 있습니다")
+    if not isinstance(style, str) or style not in STYLES:
+        raise MotionAIError(f"모르는 방식입니다 ({', '.join(STYLES.values())} 중 하나)")
+    if previous is not None and not isinstance(previous, dict):
+        raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다")
+    content = [image_block(image)] if image is not None else []
+    text = f"The designer's request:\n{request}\n\n"
+    if previous is not None:
+        try:
+            draft = json.dumps(previous, ensure_ascii=False)
+        except (TypeError, ValueError):
+            raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다") from None
+        text += ("The draft to change (keep all the request does not ask to change, its graphics' shapes too):\n"
+                 f"{draft}\n\n")
+    text += f"Style: {style} — {STYLE_TEXT[style]}\n\n"
+    text += base_summary(base) if base is not None else "No base motion: make it from rest."
+    if image is not None:
+        text += ("\n\nThe attached image is a reference only (the mood, the pose, the timing, the look of a new "
+                 "graphic): redraw it in this style, never copy it.")
+    content.append({"type": "text", "text": text})
+    return system_text(), content
+
+
+# ---- asking
+
+def _sdk():
+    """The anthropic package, imported only when the API is asked: a .venv made before 모션 만들기 has none until
+    ./studio.sh installs it, and the studio must start without it (the other ways of asking need none)."""
+    try:
+        import anthropic
+    except ImportError:
+        raise MotionAIError("anthropic 패키지가 없습니다. 스튜디오를 끄고 ./studio.sh로 다시 켜면 설치됩니다 "
+                            "(또는 .venv/bin/pip install -r requirements.txt)") from None
+    return anthropic
+
+
+def _client():
+    """The API client; the SDK reads ANTHROPIC_API_KEY from the environment (the tests put a client of their own)."""
+    return _sdk().Anthropic()
+
+
+def _http_errors(e):
+    """The names of the HTTP library's error classes e is one of (httpx, or httpx2 as the SDK now uses: by name, so
+    this does not import the one the SDK may leave)."""
+    return {c.__name__ for c in type(e).__mro__ if c.__module__.split(".")[0] in ("httpx", "httpx2")}
+
+
+def _api_error(e, model):
+    """A Korean message of an error of asking the API, with its status only (most specific first). Not only the SDK's
+    own errors: once the answer streams, the SDK lets the HTTP library's through as they are (a connection reset, a
+    body cut short) and a malformed event raises as a plain RuntimeError or the like."""
+    anthropic = _sdk()
+    status = getattr(e, "status_code", None)
+    if isinstance(e, anthropic.AuthenticationError):
+        return "API 키가 맞지 않습니다 (401). 설정에서 키를 확인해 주세요"
+    if isinstance(e, anthropic.PermissionDeniedError):
+        return "이 API 키로는 이 요청을 할 수 없습니다 (403). 키의 권한을 확인해 주세요"
+    if isinstance(e, anthropic.NotFoundError):
+        return f"모델 {model}을(를) 찾지 못했습니다 (404). 설정의 모델 이름을 확인해 주세요"
+    if isinstance(e, anthropic.RateLimitError):
+        return "요청이 많아 잠시 뒤에 다시 해 주세요 (429)"
+    if isinstance(e, anthropic.BadRequestError):
+        kind = e.body.get("error", {}).get("type") if isinstance(e.body, dict) and \
+            isinstance(e.body.get("error"), dict) else None
+        return f"Claude API가 요청을 받지 않았습니다 (400{', ' + kind if isinstance(kind, str) else ''})"
+    if isinstance(e, anthropic.APIStatusError):
+        return f"Claude API 오류입니다 ({status}). 잠시 뒤에 다시 해 주세요"
+    if isinstance(e, anthropic.APITimeoutError):
+        return "Claude API의 답이 너무 늦어 멈췄습니다. 잠시 뒤에 다시 해 주세요"
+    if isinstance(e, anthropic.APIConnectionError):
+        return "Claude API에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요"
+    http = _http_errors(e)
+    if "TimeoutException" in http:
+        return "Claude API의 답이 너무 늦어 멈췄습니다. 잠시 뒤에 다시 해 주세요"
+    if "TransportError" in http:
+        return "답을 받는 중 연결이 끊겼습니다. 다시 만들어 주세요"
+    return f"Claude API를 부르지 못했습니다 ({e.__class__.__name__})"
+
+
+def _edit_of(text):
+    try:
+        edit = json.loads(text)
+    except (TypeError, ValueError):
+        edit = None
+    if not isinstance(edit, dict):
+        raise MotionAIError("Claude의 답을 읽지 못했습니다. 다시 만들어 주세요")
+    return edit
+
+
+def _ask_api(system, content, model, effort):
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        raise MotionAIError("API 키가 없습니다. 설정에서 키를 넣어 주세요")
+    _sdk()  # (a missing package is said first, as it is: not as one more failure of the call)
+    try:
+        # (streamed: the request is made on entering, and the answer may break off while it comes in; both raise here)
+        with _client().beta.messages.stream(
+                model=model, max_tokens=local_settings.max_tokens(), system=system,
+                messages=[{"role": "user", "content": content}],
+                output_config={"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA}, "effort": effort},
+                betas=[FALLBACK_BETA], fallbacks="default") as stream:
+            r = stream.get_final_message()
+    except Exception as e:  # (the SDK's own errors, and what it lets through once the answer streams: _api_error)
+        raise MotionAIError(_api_error(e, model)) from None
+    u = r.usage
+    tokens_in = (u.input_tokens or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0) + \
+        (getattr(u, "cache_read_input_tokens", 0) or 0)
+    usage = _usage(tokens_in, u.output_tokens or 0, model=model)
+    _log_usage("api", model, usage)
+    if r.stop_reason == "refusal":
+        raise MotionAIError("Claude가 이 요청을 거절했습니다. 요청을 바꿔 다시 해 주세요")
+    if r.stop_reason == "max_tokens":
+        raise MotionAIError("답이 너무 길어 중간에 잘렸습니다. 설정에서 「최대 토큰」을 올리거나, 요청을 짧게 하거나, "
+                            "다시 만들어 주세요")
+    text = next((b.text for b in r.content if getattr(b, "type", None) == "text"), None)
+    return _edit_of(text), usage
+
+
+def _claude_failure(result, stderr, returncode):
+    said = f"{(result or {}).get('result') or ''} {stderr or ''}".lower()
+    if "login" in said or "logged in" in said or "/login" in said:
+        return "이 맥의 Claude Code에 로그인되어 있지 않습니다. 터미널에서 claude를 실행해 로그인해 주세요"
+    if result and result.get("subtype") not in (None, "success"):
+        return f"Claude Code가 답하지 못했습니다 ({result['subtype']})"
+    if result and result.get("stop_reason") == "refusal":
+        return "Claude가 이 요청을 거절했습니다. 요청을 바꿔 다시 해 주세요"
+    return f"Claude Code가 실패했습니다 (종료 코드 {returncode})"
+
+
+# what claude -p loads of the user's own, kept out (Claude Code 2.1's flags): --tools "" turns off the built-in tools
+# only, so the MCP servers (and their tools) are left out with --strict-mcp-config and no --mcp-config; hooks,
+# CLAUDE.md and memory, skills and plugins with --safe-mode; the settings files with --setting-sources ""; the skills'
+# and custom commands with --disable-slash-commands. Not --bare: it reads an API key only, never the user's login.
+CLAUDE_ISOLATION = ("--tools", "", "--strict-mcp-config", "--safe-mode", "--setting-sources", "",
+                    "--disable-slash-commands")
+
+
+def claude_argv(system, model, effort, imaged, schema=None):
+    """The argv of claude -p: no tools and nothing of the user's own (CLAUDE_ISOLATION), the answer's shape forced
+    (schema: EDIT_SCHEMA), no session kept. With an image the request goes in as stream-json (which claude takes only
+    with a stream-json output); else as text on stdin. (--tools takes a list: an option, not the prompt, comes after
+    it.)"""
+    if imaged:
+        argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+    else:
+        argv = ["claude", "-p", "--output-format", "json"]
+    return argv + ["--json-schema", json.dumps(motion_edit.EDIT_SCHEMA if schema is None else schema),
+                   *CLAUDE_ISOLATION, "--system-prompt", system, "--model", model, "--effort", effort,
+                   "--no-session-persistence"]
+
+
+def _ask_claude_code(system, content, model, effort):
+    """claude -p (claude_argv), the request on stdin; with an image, its content blocks go in as a stream-json user
+    message (the result is the last line). The team's key is kept out of its environment: it runs on the user's own
+    Claude Code login."""
+    exe = local_settings.claude_path()
+    if not exe:
+        raise MotionAIError("이 맥에서 claude(Claude Code)를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 해 주세요")
+    imaged = any(b["type"] == "image" for b in content)
+    if imaged:
+        stdin = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
+    else:
+        stdin = "\n\n".join(b["text"] for b in content)
+    argv = claude_argv(system, model, effort, imaged)
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    try:
+        done = subprocess.run(argv, executable=exe, input=stdin, capture_output=True, text=True, env=env,
+                              cwd=tempfile.gettempdir(), timeout=CLAUDE_TIMEOUT, shell=False)
+    except subprocess.TimeoutExpired:
+        raise MotionAIError("Claude Code의 답이 너무 늦어 멈췄습니다. 다시 해 주세요") from None
+    except OSError as e:
+        raise MotionAIError(f"Claude Code를 실행하지 못했습니다 ({e.__class__.__name__})") from None
+    result = None
+    for line in reversed((done.stdout or "").strip().splitlines()):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("type") == "result":
+            result = row
+            break
+    if done.returncode != 0 or result is None or result.get("is_error") or result.get("subtype") != "success":
+        raise MotionAIError(_claude_failure(result, done.stderr, done.returncode))
+    used = result.get("modelUsage") or {}
+    if used:
+        tokens_in = sum((u.get("inputTokens") or 0) + (u.get("cacheReadInputTokens") or 0) +
+                        (u.get("cacheCreationInputTokens") or 0) for u in used.values())
+        tokens_out = sum(u.get("outputTokens") or 0 for u in used.values())
+    else:
+        u = result.get("usage") or {}
+        tokens_in = (u.get("input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + \
+            (u.get("cache_creation_input_tokens") or 0)
+        tokens_out = u.get("output_tokens") or 0
+    cost = result.get("total_cost_usd")
+    usage = _usage(tokens_in, tokens_out, cost=cost if isinstance(cost, (int, float)) else None, model=model)
+    _log_usage("claude-code", model, usage)
+    if result.get("stop_reason") == "refusal":
+        raise MotionAIError("Claude가 이 요청을 거절했습니다. 요청을 바꿔 다시 해 주세요")
+    edit = result.get("structured_output")
+    return (edit if isinstance(edit, dict) else _edit_of(result.get("result"))), usage
+
+
+def _fake(request, base):
+    """The example of the same request, else of the same base, else the first one from rest."""
+    examples = _examples()
+    by_base = [e for e in examples if e.get("base") == (base.name if base is not None else None)]
+    ex = next((e for e in examples if e["request"] == request), None) or (by_base or examples)[0]
+    return copy.deepcopy(ex["edit"])
+
+
+def generate(request, base, image, style="reuse", previous=None):
+    """{"edit": the edit layer as answered (to be checked with motion_edit.clean_edit), "usage": {"inputTokens",
+    "outputTokens", "costUsd"}, "mode"}: the request in the designer's way with new graphics (style, STYLES), from a
+    draft's cleaned edit layer (previous) if given. MotionAIError (Korean) when it cannot ask or the answer is no edit
+    layer."""
+    system, content = build_messages(request, base, image, style, previous)
+    mode, model, effort = local_settings.mode(), local_settings.model(), local_settings.effort()
+    if mode == "fake":
+        return {"edit": _fake(request.strip(), base), "usage": _usage(0, 0, cost=0.0), "mode": mode}
+    if mode == "api":
+        edit, usage = _ask_api(system, content, model, effort)
+    else:
+        edit, usage = _ask_claude_code(system, content, model, effort)
+    return {"edit": edit, "usage": usage, "mode": mode}

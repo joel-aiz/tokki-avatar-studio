@@ -1664,9 +1664,12 @@ QUIET_HOLD = 0.3      # s more after it
 TURN_WORDS = ("근데", "그런데", "사실", "솔직히", "그래도", "실은")
 # a bitter smile: a laugh over a face that is not glad ("망했다 ㅋㅋ", a sad face with the act of laughing: a recipe's
 # "bitter_faces"). The face stays, the mouth smiles to one side, the body bobs once and small; the laugh's own
-# "^ ^" eyes, tossed head and bounces are left out
+# "^ ^" eyes, tossed head and bounces are left out. The smile to one side comes as the laugh does (its first burst: ㅎㅎ,
+# 하하; the end of the words for the act of laughing alone) and lasts as long as the laugh, BITTER_HOLD s at least: held
+# through every word of the sentence it crooked the mouth of a worried comfort ("푹 자렴 ㅎㅎ") from its first word
 BITTER_SMILE = (("smile_L", 0.45), ("smirk", 0.3))
 BITTER_BOB = 0.4
+BITTER_HOLD = 0.6
 WHOLE_MAX = 8        # syllables at most
 WHOLE_MIN_P = 0.9    # the model's sureness of the face and act (a short sentence anywhere in a line: 93% of 324
 # sentences of the evaluation set wore the right face from 0.9, 90% of 411 from 0.8; docs/judgment-design.md §6-1)
@@ -2574,10 +2577,12 @@ def perform(script):
                     (head if layer == "head" else accent).pulse(ch, s.start, grown(keys) if layer == "head" else keys)
                 if parts.get("glance") and mood.look_away < SPEAK_AWAY_FROM:
                     glance(s.start + 0.15, 0.45, replace(mood, look_to=None), parts["glance"])
-            if bitter and s.intensity >= MARK_POINT_FROM:  # the mouth smiles to one side over the face, one small bob
-                span = max(0.6, s.stop - s.start)
+            if bitter and s.intensity >= MARK_POINT_FROM:  # the mouth smiles to one side as the laugh comes, one small bob
+                laughed = [x for x in sylls if x[2].get(LAUGH)]  # (the laugh's bursts; none for the act alone)
+                at = laughed[0][0] if laughed else (sylls[-1][1] if sylls else s.stop)
+                lasts = max(laughed[-1][1] - at if laughed else 0.0, BITTER_HOLD)
                 for ch, v in BITTER_SMILE:
-                    accent.pulse(ch, s.start, [(-0.2, 0.0), (0.3, v), (span, v), (span + 0.5, 0.0)])
+                    accent.pulse(ch, at, [(-0.2, 0.0), (0.1, v), (lasts, v), (lasts + 0.5, 0.0)])
                 body.pulse("bounce", s.stop - 0.3, [(0.0, 0.0), (0.18, BITTER_BOB), (0.45, 0.0)])
             for name, need in parts.get("effects", ()):  # the feeling this strong: its effect
                 if s.intensity >= need:

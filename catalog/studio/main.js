@@ -6,23 +6,28 @@
   // ---------------------------------------------------------------- modes + toolbar
   function setMode(next) {
     mode = next;
-    document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+    // 모션 만들기 ("create", the '+' card's) is the 모션 tab's: its button stays pressed
+    const tab = mode === "create" ? "motion" : mode;
+    document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === tab)));
     $("panel-edit").hidden = mode !== "edit";
     $("panel-saved").hidden = mode !== "saved";
     $("panel-motion").hidden = mode !== "motion";
+    $("panel-create").hidden = mode !== "create";
+    createPlaceStage(mode === "create");  // the preview and its player in the maker's middle column, or back
     $("panel-acting").hidden = mode !== "acting";
     $("panel-rig").hidden = mode !== "rig";
     $("panel-lab").hidden = mode !== "lab";
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("panel-package").hidden = mode !== "package";
-    $("player").hidden = mode !== "motion" && mode !== "acting" && mode !== "rig";
+    $("player").hidden = !["motion", "acting", "rig", "create"].includes(mode);
     $("motion-perf").hidden = mode !== "motion";
-    $("toolbar").hidden = mode === "motion" || mode === "acting" || mode === "rig" || mode === "chat";  // these tabs play the avatar, not the editor
+    $("toolbar").hidden = ["motion", "acting", "rig", "chat", "create"].includes(mode);  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
-    // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown)
-    document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package"].includes(mode));
+    // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown;
+    // the maker has the preview in its middle)
+    document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");
@@ -63,6 +68,8 @@
     else if (type === "joint-lab:height" && e.data.height > 0) $("lab-frame").style.height = `${Math.ceil(e.data.height)}px`;
   });
 
+  $("btn-settings").hidden = !SERVER;  // (the AI connection is the server's)
+  $("btn-settings").onclick = openSettings;
   $("btn-save").onclick = openSaveForm;
   $("btn-random").onclick = () => setSelection(randomSelection());
   $("btn-reroll").onclick = reroll;

@@ -144,7 +144,7 @@ def test_every_constant_the_face_rules_read_is_in_the_face_data():
                "LID_FLOOR": "lidFloor", "LID_REST": "lidRest", "EYE_TOP": "eyeTop", "LID_THIN": "lidThin", "LID_SHAPES": "lidShapes", "LID_TARGETS": "lidTargets",
                "MOUTH_INNER": "mouthInner", "MOUTH_MAX": "mouthMax", "MOUTH_OPENING": "mouthOpening",
                "MOUTH_TARGETS": "mouthTargets", "OPEN_SHAPES": "openShapes", "REGIONS": "regions", "LIPS": "regions",
-               "SKIN": "regions", "SKIN_COLORS": "skinColors", "SKIN_CHANNELS": "skinChannels",
+               "SKIN": "regions", "SKIN_COLORS": "skinColors", "SKIN_CHANNELS": "skinChannels", "SKIN_PARTS": "skinParts",
                "SHUT_SHAPES": "shutShapes", "SPOKEN": "spoken", "TEETH_HIDE": "teethHide"}
     source = inspect.getsource(face_channels.controls) + inspect.getsource(face_channels.limit_lids)
     read = {n for n in re.findall(r"\b[A-Z][A-Z_0-9]+\b", source) if hasattr(face_channels, n)}
@@ -620,6 +620,21 @@ def test_the_references_name_what_they_were_made_from(tmp_path):
     for name in ("pipeline/acting.py", "pipeline/engine_bundle.py", "catalog/chat_samples.json", *engine_bundle.SOURCES_BESIDE):
         assert hashes[name] == hashlib.sha1((root / name).read_bytes()).hexdigest(), name
     assert list(hashes) == sorted(hashes) and not any(name.startswith(("build/", ".venv/")) or "written" in name for name in hashes)
+
+
+def test_importing_the_bundle_module_reads_no_file_it_would_note_only_afterwards():
+    # main() notes the files read after the imports: the recipes acting reads when it is imported (catalog/recipes.json)
+    # would be left out of sources.json if the imports brought acting in (motion_graphics does, through rig_pose)
+    import subprocess
+    import sys
+    code = ("import sys\n"
+            "opened = []\n"
+            "sys.addaudithook(lambda event, args: event == 'open' and opened.append(str(args[0])))\n"
+            f"sys.path.insert(0, {str(engine_bundle.ROOT / 'pipeline')!r})\n"
+            "import engine_bundle\n"
+            "print([p for p in opened if p.endswith('recipes.json')], 'acting' in sys.modules)\n")
+    out = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True, cwd=engine_bundle.ROOT)
+    assert out.stdout.strip().splitlines()[-1] == "[] False"
 
 
 def test_the_rules_carry_what_the_acting_model_is_asked_and_answers_by():

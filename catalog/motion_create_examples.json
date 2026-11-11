@@ -1,0 +1,134 @@
+{
+  "examples": [
+    {
+      "id": "hungry",
+      "request": "허기져서 배고파하는 모션을 구현해줘. 얼굴은 조금 수그리는 형태로 지쳐서 얼굴을 조금 숙이는 모습.",
+      "base": null,
+      "edit": {
+        "frames": 120,
+        "face_span": [8, 110],
+        "keys": [
+          {"frame": 0, "pose": []},
+          {"frame": 8, "pose": []},
+          {"frame": 24, "pose": [{"name": "lid_heavy", "value": 0.45}, {"name": "brow_sad", "value": 0.35}, {"name": "mouth_sad", "value": 0.3}, {"name": "gaze_y", "value": 0.3}, {"name": "head_pitch", "value": 0.4}, {"name": "head_nod", "value": 0.2}], "ease": "inout"},
+          {"frame": 60, "pose": [{"name": "lid_heavy", "value": 0.55}, {"name": "brow_sad", "value": 0.4}, {"name": "mouth_sad", "value": 0.35}, {"name": "gaze_y", "value": 0.4}, {"name": "head_pitch", "value": 0.55}, {"name": "head_nod", "value": 0.3}, {"name": "head_tilt", "value": 0.2}], "ease": "inout"},
+          {"frame": 94, "pose": [{"name": "lid_heavy", "value": 0.55}, {"name": "brow_sad", "value": 0.4}, {"name": "mouth_sad", "value": 0.35}, {"name": "gaze_y", "value": 0.4}, {"name": "head_pitch", "value": 0.55}, {"name": "head_nod", "value": 0.3}, {"name": "head_tilt", "value": 0.2}], "ease": "linear"},
+          {"frame": 110, "pose": [], "ease": "inout"},
+          {"frame": 120, "pose": []}
+        ],
+        "marks": [{"name": "sigh", "frame": 66}],
+        "note": "눈꺼풀이 처지고 고개가 천천히 숙여지며, 숙인 채 입김으로 한숨을 쉰다."
+      }
+    },
+    {
+      "id": "glad_nod",
+      "request": "반가워서 웃으며 고개를 끄덕이는 모션을 만들어줘.",
+      "base": null,
+      "edit": {
+        "frames": 60,
+        "face_span": [6, 52],
+        "keys": [
+          {"frame": 0, "pose": []},
+          {"frame": 6, "pose": []},
+          {"frame": 16, "pose": [{"name": "expr:joy", "value": 0.7}, {"name": "brow_raise", "value": 0.3}, {"name": "blush", "value": 0.2}], "ease": "out"},
+          {"frame": 40, "pose": [{"name": "expr:joy", "value": 0.7}, {"name": "brow_raise", "value": 0.3}, {"name": "blush", "value": 0.2}], "ease": "linear"},
+          {"frame": 52, "pose": [], "ease": "inout"},
+          {"frame": 60, "pose": []}
+        ],
+        "gestures": [{"name": "nod", "frame": 0}],
+        "note": "환하게 웃는 얼굴이 먼저 들어오고, 그 위로 고개를 두 번 끄덕인다."
+      }
+    },
+    {
+      "id": "sad_smile",
+      "request": "눈은 울고 있는 상태를 유지하고, 입모양은 웃고 있는 모션. 슬픈데 웃고 있는 모습을 그려줘.",
+      "base": "cry",
+      "edit": {
+        "frames": 120,
+        "face_span": [8, 110],
+        "drop": ["mouth", "drawn_teeth", "cry_mouth"],
+        "keys": [
+          {"frame": 0, "pose": []},
+          {"frame": 8, "pose": []},
+          {"frame": 24, "pose": [{"name": "smile", "value": 0.5}, {"name": "cheek_raise", "value": 0.2}], "ease": "inout"},
+          {"frame": 96, "pose": [{"name": "smile", "value": 0.5}, {"name": "cheek_raise", "value": 0.2}], "ease": "linear"},
+          {"frame": 110, "pose": [], "ease": "inout"},
+          {"frame": 120, "pose": []}
+        ],
+        "note": "우는 눈과 눈물은 그대로 두고, 우는 입을 빼고 옅은 미소를 얹었다."
+      }
+    },
+    {
+      "id": "flame",
+      "request": "화남을 진행하면서 머리 이마 위로 불꽃이 위로 로켓처럼 폭팔하는 모션",
+      "base": "angry",
+      "edit": {
+        "frames": 60,
+        "face_span": [8, 50],
+        "keys": [],
+        "graphics": [
+          {"name": "flame", "anchor": "top", "pieces": [
+            {"pivot": [0.0, -1.2],
+             "shapes": [{"type": "path", "d": "M0.00 -2.70L0.29 -1.89L1.06 -2.26L0.69 -1.49L1.50 -1.20L0.69 -0.91L1.06 -0.14L0.29 -0.51L0.00 0.30L-0.29 -0.51L-1.06 -0.14L-0.69 -0.91L-1.50 -1.20L-0.69 -1.49L-1.06 -2.26L-0.29 -1.89Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#FFD84A", "width": 0.0, "opacity": 1.0}],
+             "keys": [{"frame": 0, "x": 0.0, "y": -1.4, "rotate": 0.0, "scale": 30, "show": 0, "ease": "inout"},
+                      {"frame": 20, "x": 0.0, "y": -1.4, "rotate": 0.0, "scale": 30, "show": 0, "ease": "inout"},
+                      {"frame": 23, "x": 0.0, "y": -1.4, "rotate": 0.0, "scale": 105, "show": 100, "ease": "out"},
+                      {"frame": 30, "x": 0.0, "y": -1.4, "rotate": 0.0, "scale": 120, "show": 0, "ease": "in"},
+                      {"frame": 60, "x": 0.0, "y": -1.4, "rotate": 0.0, "scale": 120, "show": 0, "ease": "inout"}]},
+            {"pivot": [0.0, 0.0],
+             "shapes": [{"type": "path", "d": "M0.00 -2.40C0.30 -1.90 0.75 -1.65 0.80 -1.25C1.00 -1.40 1.05 -1.65 1.00 -1.85C1.30 -1.45 1.35 -0.95 1.20 -0.50C1.00 0.00 0.55 0.20 0.00 0.20C-0.55 0.20 -1.00 0.00 -1.20 -0.50C-1.35 -0.95 -1.30 -1.45 -1.00 -1.85C-1.05 -1.65 -1.00 -1.40 -0.80 -1.25C-0.75 -1.65 -0.30 -1.90 0.00 -2.40Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#F2463A", "width": 0.0, "opacity": 1.0}],
+             "keys": [{"frame": 0, "x": 0.0, "y": 0.4, "rotate": 0.0, "scale": 20, "show": 0, "ease": "inout"},
+                      {"frame": 10, "x": 0.0, "y": 0.4, "rotate": 0.0, "scale": 20, "show": 0, "ease": "inout"},
+                      {"frame": 14, "x": 0.0, "y": -0.2, "rotate": 0.0, "scale": 80, "show": 100, "ease": "out"},
+                      {"frame": 22, "x": 0.0, "y": -1.4, "rotate": 0.0, "scale": 110, "show": 100, "ease": "out"},
+                      {"frame": 30, "x": 0.0, "y": -1.2, "rotate": 0.0, "scale": 100, "show": 100, "ease": "inout"},
+                      {"frame": 36, "x": 0.0, "y": -1.3, "rotate": -3, "scale": 104, "show": 100, "ease": "inout"},
+                      {"frame": 41, "x": 0.0, "y": -1.25, "rotate": 2, "scale": 100, "show": 100, "ease": "inout"},
+                      {"frame": 48, "x": 0.0, "y": -1.6, "rotate": 0.0, "scale": 30, "show": 0, "ease": "in"},
+                      {"frame": 60, "x": 0.0, "y": -1.6, "rotate": 0.0, "scale": 30, "show": 0, "ease": "inout"}]},
+            {"pivot": [0.0, 0.0],
+             "shapes": [{"type": "path", "d": "M0.00 -1.40C0.25 -1.00 0.62 -0.72 0.62 -0.30C0.62 0.02 0.34 0.16 0.00 0.16C-0.34 0.16 -0.62 0.02 -0.62 -0.30C-0.62 -0.72 -0.25 -1.00 0.00 -1.40Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#FFC928", "width": 0.0, "opacity": 1.0}],
+             "keys": [{"frame": 0, "x": 0.0, "y": 0.4, "rotate": 0.0, "scale": 20, "show": 0, "ease": "inout"},
+                      {"frame": 11, "x": 0.0, "y": 0.4, "rotate": 0.0, "scale": 20, "show": 0, "ease": "inout"},
+                      {"frame": 15, "x": 0.0, "y": -0.2, "rotate": 0.0, "scale": 80, "show": 100, "ease": "out"},
+                      {"frame": 22, "x": 0.0, "y": -1.4, "rotate": 0.0, "scale": 105, "show": 100, "ease": "out"},
+                      {"frame": 30, "x": 0.0, "y": -1.2, "rotate": 0.0, "scale": 90, "show": 100, "ease": "inout"},
+                      {"frame": 36, "x": 0.0, "y": -1.3, "rotate": -3, "scale": 98, "show": 100, "ease": "inout"},
+                      {"frame": 41, "x": 0.0, "y": -1.25, "rotate": 2, "scale": 92, "show": 100, "ease": "inout"},
+                      {"frame": 47, "x": 0.0, "y": -1.5, "rotate": 0.0, "scale": 30, "show": 0, "ease": "in"},
+                      {"frame": 60, "x": 0.0, "y": -1.5, "rotate": 0.0, "scale": 30, "show": 0, "ease": "inout"}]},
+            {"pivot": [0.0, -3.0],
+             "shapes": [{"type": "circle", "d": "", "cx": 0.0, "cy": -3.0, "rx": 0.2, "ry": 0.2, "paint": "fill", "color": "#FFC928", "width": 0.0, "opacity": 1.0}],
+             "keys": [{"frame": 0, "x": 0.0, "y": 0.0, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"},
+                      {"frame": 21, "x": 0.0, "y": 0.0, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"},
+                      {"frame": 24, "x": -0.66, "y": 0.18, "rotate": 0.0, "scale": 100, "show": 100, "ease": "out"},
+                      {"frame": 35, "x": -2.2, "y": 0.6, "rotate": 0.0, "scale": 40, "show": 0, "ease": "out"},
+                      {"frame": 60, "x": -2.2, "y": 0.6, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"}]},
+            {"pivot": [0.0, -3.0],
+             "shapes": [{"type": "path", "d": "M0.00 -3.32L0.18 -3.00L0.00 -2.68L-0.18 -3.00Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#F2463A", "width": 0.0, "opacity": 1.0}],
+             "keys": [{"frame": 0, "x": 0.0, "y": 0.0, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"},
+                      {"frame": 21, "x": 0.0, "y": 0.0, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"},
+                      {"frame": 24, "x": 0.69, "y": 0.12, "rotate": 0.0, "scale": 100, "show": 100, "ease": "out"},
+                      {"frame": 35, "x": 2.3, "y": 0.4, "rotate": 0.0, "scale": 40, "show": 0, "ease": "out"},
+                      {"frame": 60, "x": 2.3, "y": 0.4, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"}]},
+            {"pivot": [0.0, -3.0],
+             "shapes": [{"type": "path", "d": "M0.00 -3.32L0.18 -3.00L0.00 -2.68L-0.18 -3.00Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#FF7A59", "width": 0.0, "opacity": 1.0}],
+             "keys": [{"frame": 0, "x": 0.0, "y": 0.0, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"},
+                      {"frame": 22, "x": 0.0, "y": 0.0, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"},
+                      {"frame": 25, "x": -0.42, "y": -0.27, "rotate": 0.0, "scale": 100, "show": 100, "ease": "out"},
+                      {"frame": 36, "x": -1.4, "y": -0.9, "rotate": 0.0, "scale": 40, "show": 0, "ease": "out"},
+                      {"frame": 60, "x": -1.4, "y": -0.9, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"}]},
+            {"pivot": [0.0, -3.0],
+             "shapes": [{"type": "circle", "d": "", "cx": 0.0, "cy": -3.0, "rx": 0.2, "ry": 0.2, "paint": "fill", "color": "#FFD84A", "width": 0.0, "opacity": 1.0}],
+             "keys": [{"frame": 0, "x": 0.0, "y": 0.0, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"},
+                      {"frame": 22, "x": 0.0, "y": 0.0, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"},
+                      {"frame": 25, "x": 0.45, "y": -0.24, "rotate": 0.0, "scale": 100, "show": 100, "ease": "out"},
+                      {"frame": 36, "x": 1.5, "y": -0.8, "rotate": 0.0, "scale": 40, "show": 0, "ease": "out"},
+                      {"frame": 60, "x": 1.5, "y": -0.8, "rotate": 0.0, "scale": 40, "show": 0, "ease": "inout"}]}
+          ]}
+        ],
+        "note": "화난 얼굴은 그대로 두고, 머리 위에서 불꽃이 로켓처럼 솟구쳐 터지며 불똥이 흩어진 뒤 줄어들며 사라진다."
+      }
+    }
+  ]
+}

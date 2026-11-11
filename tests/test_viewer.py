@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import re
@@ -72,6 +73,16 @@ def test_every_tab_opens_without_a_script_error(server):
             assert (r.headers.get("Cache-Control") != "no-store") == cached, path
 
 
+def test_the_motion_tab_has_the_create_card_and_the_settings():
+    """모션 만들기: a '+' card first in the motion grid opens the maker (its own panel, studio/create.js), and a
+    settings menu in the header sets the AI connection (studio/settings.js)."""
+    html = (ROOT / "catalog" / "viewer.html").read_text()
+    js = (ROOT / "catalog" / "studio" / "motion.js").read_text()
+    assert 'id="panel-create"' in html and 'id="btn-settings"' in html and "studio/create.js" in html
+    assert "studio/settings.js" in html
+    assert "new-motion" in js  # the '+' card's class
+
+
 def test_a_server_let_go_before_its_end_is_stopped(store):  # noqa: F811
     """A test that leaves `for url in run_server(...)` by `break` (or fails inside it) lets the generator go without
     running it to its end: the server stops then too. They were left running, one or two a test run."""
@@ -136,8 +147,9 @@ def test_picked_motions_play_one_after_another(server):
 
 
 def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):  # noqa: F811
-    """Lottie 내보내기: the motions picked under it are written to output/<avatar>/<motion>.json, each the Lottie the page
-    composes for the preview; its own button in the pick bar, not 관리's 생성·삭제."""
+    """Lottie 내보내기: the motions picked under it are written together to a new output/<YYYY-MM-DD_NN>/<motion>.json,
+    each the Lottie the page composes for the preview; its own button in the pick bar, not 관리's 생성·삭제."""
+    folder = f"{datetime.date.today().isoformat()}_01"
     for url in run_server(store, {"AVATAR_OUTPUT_DIR": str(tmp_path / "output")}):
         out = subprocess.run(["node", str(ROOT / "tests" / "viewer_export.js"), url,
                               json.dumps(SELECTIONS["face2"]), "wave", "smile"],
@@ -146,9 +158,10 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
     assert shown["opened"] == {"open": True, "gen": False, "export": True, "text": "내보내기", "disabled": True,
                                "label": "닫기"}
     assert shown["picked"]["text"] == "내보내기 (2)" and not shown["picked"]["disabled"]
-    assert "Lottie 2개를 output/현재_아바타/" in shown["toast"], shown["toast"]
+    assert f"Lottie 2개를 output/{folder}/" in shown["toast"], shown["toast"]
+    assert [p.name for p in (tmp_path / "output").iterdir()] == [folder]  # (both motions in one folder)
     for name in ("wave", "smile"):
-        written = json.loads((tmp_path / "output" / "현재_아바타" / f"{name}.json").read_text())
+        written = json.loads((tmp_path / "output" / folder / f"{name}.json").read_text())
         assert written == {**shown["composed"][name], "nm": name}
     assert shown["closed"]["open"] is False and shown["closed"]["label"] == "Lottie 내보내기"
 

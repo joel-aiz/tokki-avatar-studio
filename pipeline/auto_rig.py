@@ -55,6 +55,7 @@ FEATURE_LAYERS = {"faceitem", "beard"}  # layerKeys: glasses sit on the eyes, be
 MARK_EYE_SPOT = (3.0, -3.5)  # eye radii from the screen-right eye's center: where a comic mark's middle goes (up and
 # out on the eye's diagonal, by the head's top-right edge; the sorry drop's middle too); the scared zigzag stays by the
 # head's corner
+FOREHEAD_UP = 2.6  # eye radii up from between the eyes: the forehead a motion's drawn graphic can attach to
 HEAD_EFFECTS = {"bulb", "bulb_rays", "twinkle_a", "twinkle_b", "twinkle_c", "thought", "thought_dot1", "thought_dot2", "thought_dot3", "exclaim", "zzz", "zigzag", "tension", "anger", "question", "sparkle", "swirl", "star_a",
                 "star_b", "sweat_drops", "cold_sweat", "gloom", "fear_shade", "sorry_drop",
                 "wink_star"}
@@ -1181,6 +1182,17 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
         (ex, ey), _ = eye_circles(eye)[-1]
         spot = np.array([ex + eye["x"], ey + eye["y"]]) + r * np.array(MARK_EYE_SPOT)
         eye_corner = (float(spot[0] - 1.3 * r), float(spot[1] - 0.3 * r))
+        # where a motion's own drawn graphics attach (motion_graphics.ANCHORS), kept so the bake and the preview use
+        # the same points: the marks' spot, the forehead (up from between the eyes), the head top (the dizzy stars'
+        # orbit) and the cheeks where the flush goes (L: screen left). First guesses, to be seen in the studio
+        (lx, ly), _ = eye_circles(eye)[0]
+        cheek_l, cheek_r = [(eye["x"] + x, eye["y"] + y) for x, y, _ in
+                            (generated_shapes.cheek_centers(eye)[i] for i in (0, -1))]
+        geo["marks"] = {"r": r, "spot": [float(v) for v in spot],
+                        "forehead": [float(eye["x"] + (lx + ex) / 2),
+                                     float(eye["y"] + (ly + ey) / 2 - FOREHEAD_UP * r)],
+                        "top": [float(v) for v in orbit],
+                        "cheek_L": [float(v) for v in cheek_l], "cheek_R": [float(v) for v in cheek_r]}
         marks = [exclaim_part(canvas, eye["z"], eye_corner, r), zzz_part(canvas, eye["z"], eye_corner, r),
                  zigzag_part(canvas, eye["z"], corner, r), tension_part(canvas, eye["z"], eye_corner, r),
                  wink_star_part(eye, canvas),

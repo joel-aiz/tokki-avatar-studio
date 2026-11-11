@@ -383,6 +383,28 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
   }
 
+  // A line of text asked for in the page: the text, or null when cancelled (Esc, 취소, a click outside), as
+  // prompt() answers. prompt() itself is not there in the standalone app's window. Answered by the form's own
+  // submit, not a key handler: an Enter that only ends a Korean syllable being composed does not answer.
+  function askText(title, value = "") {
+    const box = $("ask"), input = $("ask-input");
+    return new Promise((resolve) => {
+      const done = (answer) => {
+        box.hidden = true;
+        $("ask-form").onsubmit = $("ask-cancel").onclick = box.onmousedown = box.onkeydown = null;
+        resolve(answer);
+      };
+      $("ask-title").textContent = title;
+      input.value = value;
+      $("ask-form").onsubmit = (e) => { e.preventDefault(); done(input.value); };
+      $("ask-cancel").onclick = () => done(null);
+      box.onmousedown = (e) => { if (e.target === box) done(null); };
+      box.onkeydown = (e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); done(null); } };
+      box.hidden = false;
+      input.focus(); input.select();
+    });
+  }
+
   // the combination in the page address: #s=<base64url JSON of the effective selection>
   const encodeHash = (sel) => "#s=" + btoa(unescape(encodeURIComponent(JSON.stringify(effectiveSelection(sel)))))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -411,6 +433,7 @@
     if (mode === "acting") { renderActing(); return; }
     if (mode === "rig") { renderRig(); return; }
     if (mode === "chat") { renderChat(); return; }
+    if (mode === "create") { renderCreate(); return; }
     const r = drawAvatar($("frame"), selection, { animate: motion, emoji: showEmoji });
     showPartMotions(r);  // the items that move on their own play (async, once their fragments load)
     $("layers").innerHTML = r.parts.map((p) =>

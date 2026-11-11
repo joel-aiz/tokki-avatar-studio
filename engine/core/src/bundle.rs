@@ -173,6 +173,9 @@ pub struct FaceData {
     pub skin_colors: Vec<String>,
     #[serde(rename = "skinChannels")]
     pub skin_channels: Vec<String>,
+    /// the parts laid over the skin that fade with a weight: the held face's too (face_channels.SKIN_PARTS)
+    #[serde(rename = "skinParts")]
+    pub skin_parts: Vec<String>,
     #[serde(rename = "mouthTargets")]
     pub mouth_targets: Ordered<String>,
     pub spoken: Vec<String>,

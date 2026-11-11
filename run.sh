@@ -19,7 +19,7 @@ if [[ ! -x "$PY" ]]; then
   echo "[setup] creating .venv"
   python3 -m venv .venv
 fi
-if ! "$PY" -c "import numpy, scipy, cv2, PIL, resvg_py, rlottie_python, svgpathtools, pathops" 2>/dev/null; then
+if ! "$PY" -c "import numpy, scipy, cv2, PIL, resvg_py, rlottie_python, svgpathtools, pathops, anthropic" 2>/dev/null; then
   echo "[setup] installing Python packages"
   .venv/bin/pip install -q -r requirements.txt
 fi

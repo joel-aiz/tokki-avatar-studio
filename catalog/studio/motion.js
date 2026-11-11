@@ -31,7 +31,7 @@
     if (!url.startsWith("api/jobs/"))  // (a job's progress, asked over and over)
       reportTiming(`fetch ${url}`, performance.now() - started, { wait: Math.round(answered - started),
                                                                   read: Math.round(performance.now() - answered) });
-    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status });
     return data;
   }
   if (window.lottie) {
@@ -438,6 +438,7 @@
     const token = ++rigToken;
     const cards = $("motion-cards");
     cards.classList.toggle("editing", rigEditing);
+    cards.classList.toggle("managing", rigEditing && rigPickFor === "manage");
     cards.querySelectorAll(".frame").forEach(destroyAvatar);
     const names = Object.keys(manifest.motions || {}).filter((n) => rigFilter === "all" || motionKind(n) === rigFilter);
     const built = names.map((name) => {
@@ -473,6 +474,16 @@
         ? ` · ${esc(manifest.motionTypes?.types?.[mt] || mt)} 버전` : "";
       card.insertAdjacentHTML("beforeend", `<div class="name">${esc(motionLabel(name))}</div>` +
         `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초${version}</div>`);
+      if (isUserMotion(name)) {  // made in the studio (u_...): kept as a file, sent elsewhere or removed in 관리
+        const acts = document.createElement("div");
+        acts.className = "actions user-acts";
+        acts.append(button("내보내기", null, (e) => { e.stopPropagation(); exportUserMotion(name); }),
+                    button("삭제", null, (e) => { e.stopPropagation(); deleteUserMotion(name); }));
+        acts.lastChild.classList.add("danger");
+        acts.firstChild.title = `${name}.json 파일로 내려받습니다. 다른 스튜디오에서 「가져오기」로 더합니다`;
+        acts.lastChild.title = "모션 파일과 아이템마다 만든 조각을 지웁니다";
+        card.appendChild(acts);
+      }
       card.onclick = () => {
         if (rigEditing) { const input = pick.querySelector("input"); input.checked = !input.checked; input.onchange({ target: input }); return; }
         if (!playable) return;
@@ -488,7 +499,14 @@
       if (!playable) card.title = "생성하면 재생할 수 있습니다";
       return { name, card, frame, playable };
     });
-    cards.replaceChildren(...built.map((b) => b.card));
+    // the '+' card, first whatever the filter: the maker of a new motion (create.js)
+    const add = document.createElement("div");
+    add.className = "card new-motion";
+    add.title = "말로 부탁해 새 모션을 만듭니다";
+    add.innerHTML = `<div class="thumbwrap"><div class="plus" aria-hidden="true">+</div></div>` +
+      `<div class="name">새 모션 만들기</div><div class="dur">말로 부탁해 만듭니다</div>`;
+    add.onclick = openCreate;
+    cards.replaceChildren(add, ...built.map((b) => b.card));
     markChecks();
     for (const b of built.filter((x) => !x.playable)) drawAvatar(b.frame, sel, { emoji: false });  // the still combination
     for (const b of built.filter((x) => x.playable)) {  // one after another: fetch + compose + a still (or playing) thumbnail
@@ -711,6 +729,7 @@
     $("btn-export-picked").hidden = kind !== "export";
     $("motion-edit-bar").hidden = !rigEditing;
     $("motion-cards").classList.toggle("editing", rigEditing);
+    $("motion-cards").classList.toggle("managing", kind === "manage");  // the studio's own motions: 내보내기, 삭제
     if (!rigEditing) {  // leaving edit mode clears the picks
       rigChecked.clear();
       $("motion-cards").querySelectorAll(".card").forEach((c) => {

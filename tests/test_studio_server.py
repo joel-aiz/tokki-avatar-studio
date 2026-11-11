@@ -1,3 +1,4 @@
+import datetime
 import json
 import socket
 import subprocess
@@ -44,6 +45,50 @@ def test_get_store_info_caches_until_pipeline_mtime_changes():
     info3 = studio_server.get_store_info(run=fake_run, mtime_fn=fake_mtime)
     assert info3 == {"format": 4, "motions": {}}
     assert len(calls) == 2  # mtime moved on: a rerun
+
+
+def test_store_info_is_made_again_after_a_user_motion_is_saved(monkeypatch):
+    """A motion made in the studio is kept in the user_motions folder, not in pipeline/: the helper also re-runs
+    the subprocess when that folder's time moves, so the motion list has it without restarting the server."""
+    studio_server._store_info_cache["mtime"] = None
+    studio_server._store_info_cache["data"] = None
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"format": 4, "motions": {}}), stderr="")
+
+    folder_times = iter([0.0, 0.0, 5.0, 5.0, 7.0])
+    monkeypatch.setattr(studio_server.user_motions, "dir_mtime", lambda: next(folder_times))
+    same_pipeline = lambda: 1.0  # noqa: E731
+
+    for expected_runs in (1, 1, 2, 2, 3):  # no folder; the same; a motion saved; the same; another one saved
+        studio_server.get_store_info(run=fake_run, mtime_fn=same_pipeline)
+        assert len(calls) == expected_runs
+
+
+def test_an_unreadable_user_motion_file_does_not_break_the_manifest(tmp_path, monkeypatch):
+    """The real path: get_store_info runs pipeline/catalog_rig.py --store-info in a subprocess and reads its stdout as
+    JSON. A designer motion file that cannot be read is named on stderr and left out; the good one is listed."""
+    import motion_edit
+    import user_motions
+    folder = tmp_path / "made"
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", folder)
+    monkeypatch.setenv("AVATAR_USER_MOTIONS_DIR", str(folder))  # (what the subprocess reads)
+    edit, _ = motion_edit.clean_edit({"frames": 30, "face_span": [4, 26], "keys": []}, None)
+    user_motions.save("u_good", "멀쩡한 모션", "동작", motion_edit.build(edit, None, "u_good"), edit, "", None)
+    (folder / "u_broken.json").write_text("{not json")
+    studio_server._store_info_cache["mtime"] = None
+    studio_server._store_info_cache["data"] = None
+    try:
+        info = studio_server.get_store_info()
+    finally:
+        studio_server._store_info_cache["mtime"] = None
+        studio_server._store_info_cache["data"] = None
+    assert info["motions"]["u_good"]["label"] == ["동작", "멀쩡한 모션"] and "u_broken" not in info["motions"]
+    proc = subprocess.run([sys.executable, str(ROOT / "pipeline" / "catalog_rig.py"), "--store-info"],
+                          cwd=ROOT, capture_output=True, text=True, check=True)
+    assert json.loads(proc.stdout) == info and "u_broken.json" in proc.stderr
 
 
 def test_get_store_info_propagates_subprocess_failure():
@@ -119,28 +164,74 @@ def test_motion_type_api_validates_and_writes(tmp_path, monkeypatch):
     assert studio_server.motion_types_info()["assigned"] == {"spitem003": "animal"}
 
 
-def test_a_motion_is_exported_as_a_lottie_into_the_avatars_folder(tmp_path, monkeypatch):
-    """The 모션 tab's 내보내기: the Lottie it composed, written to output/<avatar>/<motion>.json named for the motion."""
+def test_a_motion_is_exported_as_a_lottie_into_a_dated_folder(tmp_path, monkeypatch):
+    """The 모션 tab's 내보내기: the Lottie it composed, written to output/<YYYY-MM-DD_NN>/<motion>.json named for the
+    motion. The first motion of a 내보내기 makes the day's next folder; the rest of it name that folder."""
     monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    day = datetime.date.today().isoformat()
     lottie = {"v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 545, "h": 763, "nm": "x", "assets": [],
               "layers": [{"ty": 3, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {}}]}
-    out = studio_server.export_lottie({"avatar": "내 아바타/../x", "motion": "happy", "lottie": lottie})
-    assert out["path"] == "output/내_아바타_x/happy.json" and out["folder"] == "output/내_아바타_x"
-    written = tmp_path / "output" / "내_아바타_x" / "happy.json"
+    out = studio_server.export_lottie({"motion": "happy", "lottie": lottie})
+    assert out["path"] == f"output/{day}_01/happy.json" and out["folder"] == f"output/{day}_01"
+    assert out["folderName"] == f"{day}_01"
+    written = tmp_path / "output" / f"{day}_01" / "happy.json"
     assert json.loads(written.read_text()) == {**lottie, "nm": "happy"} and out["bytes"] == written.stat().st_size
-    assert studio_server.export_lottie({"avatar": "", "motion": "idle", "lottie": lottie})["folder"] == "output/avatar"
-    for bad in ({"avatar": "a", "motion": "../x", "lottie": lottie},
-                {"avatar": "a", "motion": "idle", "lottie": {**lottie, "layers": []}},
-                {"avatar": "a", "motion": "idle", "lottie": {**lottie, "fr": "30"}},
+    # the rest of the same 내보내기 into its folder; the next 내보내기 into the day's next number
+    assert studio_server.export_lottie({"motion": "idle", "lottie": lottie, "folder": f"{day}_01"})["folder"] \
+        == f"output/{day}_01"
+    assert studio_server.export_lottie({"motion": "idle", "lottie": lottie})["folderName"] == f"{day}_02"
+    # (an avatar's name, sent by an older page, does not name the folder)
+    assert studio_server.export_lottie({"avatar": "내 아바타", "motion": "idle", "lottie": lottie})["folderName"] \
+        == f"{day}_03"
+    for bad in ({"motion": "../x", "lottie": lottie},
+                {"motion": "idle", "lottie": {**lottie, "layers": []}},
+                {"motion": "idle", "lottie": {**lottie, "fr": "30"}},
                 # what iOS / Android would play otherwise (lottie_compat): an effect on a layer
-                {"avatar": "a", "motion": "idle", "lottie": {**lottie, "layers": [{**lottie["layers"][0], "ef": [{}]}]}},
-                {"avatar": "a", "motion": "idle"}, ["idle"]):
+                {"motion": "idle", "lottie": {**lottie, "layers": [{**lottie["layers"][0], "ef": [{}]}]}},
+                {"motion": "idle"}, ["idle"],
+                # a folder that is not one made before: no way out of output/, no new name
+                {"motion": "idle", "lottie": lottie, "folder": "../x"},
+                {"motion": "idle", "lottie": lottie, "folder": "내 아바타"},
+                {"motion": "idle", "lottie": lottie, "folder": f"{day}_09"},
+                {"motion": "idle", "lottie": lottie, "folder": ["x"]}):
         try:
             studio_server.export_lottie(bad)
             assert False, f"expected ValueError for {bad}"
         except ValueError:
             pass
-    assert sorted(p.name for p in (tmp_path / "output").rglob("*")) == ["avatar", "happy.json", "idle.json", "내_아바타_x"]
+    assert sorted(p.relative_to(tmp_path / "output").as_posix() for p in (tmp_path / "output").rglob("*")) == [
+        f"{day}_01", f"{day}_01/happy.json", f"{day}_01/idle.json", f"{day}_02", f"{day}_02/idle.json",
+        f"{day}_03", f"{day}_03/idle.json"]
+
+
+def test_an_export_that_cannot_be_written_leaves_no_empty_folder_and_says_so_in_korean(tmp_path, monkeypatch):
+    import pathlib
+    import pytest
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    day = datetime.date.today().isoformat()
+    lottie = {"v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 545, "h": 763, "nm": "x", "assets": [],
+              "layers": [{"ty": 3, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {}}]}
+    with pytest.raises(ValueError, match="이번 내보내기에서 먼저 만든 폴더"):
+        studio_server.export_lottie({"motion": "idle", "lottie": lottie, "folder": f"{day}_09"})
+    studio_server.export_lottie({"motion": "happy", "lottie": lottie})  # (made {day}_01)
+
+    def full(self, *a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(pathlib.Path, "write_text", full)
+    with pytest.raises(ValueError, match="idle.json을 output/.*에 쓰지 못했습니다"):
+        studio_server.export_lottie({"motion": "idle", "lottie": lottie})          # a new folder: removed again
+    with pytest.raises(ValueError, match="쓰지 못했습니다"):
+        studio_server.export_lottie({"motion": "idle", "lottie": lottie, "folder": f"{day}_01"})  # (kept: not empty)
+    assert sorted(p.relative_to(tmp_path / "output").as_posix() for p in (tmp_path / "output").rglob("*")) == [
+        f"{day}_01", f"{day}_01/happy.json"]
+
+
+def test_the_export_folder_takes_the_day_s_next_number(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    (tmp_path / "output" / "2026-04-22_01").mkdir(parents=True)
+    (tmp_path / "output" / "2026-04-21_05").mkdir()
+    assert studio_server.export_folder(today=datetime.date(2026, 4, 22)) == "2026-04-22_02"
+    assert studio_server.export_folder(today=datetime.date(2026, 4, 23)) == "2026-04-23_01"
 
 
 def free_port():
