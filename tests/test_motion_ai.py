@@ -1025,7 +1025,8 @@ def test_an_area_that_cannot_be_read_is_refused_before_calling_and_not_quoted(mo
 def _mark_paragraph(mark, label, name, anchor):
     shapes = json.dumps(motion_graphics.reference()["marks"][mark]["shapes"], ensure_ascii=False)
     return (f'The designer brought the existing mark {label} in as the new graphic "{name}" (anchor {anchor}), '
-            f"shapes: {shapes}. Change it as the request asks (colour, shape, move, when it shows); keep its name.")
+            f"shapes: {shapes}. Change it as the request asks (colour, shape, move, when it shows); keep its name. "
+            f'Do not also play the mark clip "{motion_brief.mark_clip(mark)}" in "marks": this graphic takes its place.')
 
 
 MARK_PARAGRAPH = _mark_paragraph("anger", "빠직", "anger", "spot")

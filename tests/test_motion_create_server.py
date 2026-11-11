@@ -1100,9 +1100,9 @@ def test_graphics_brought_into_the_area_are_the_designer_s_size(server, tmp_path
 
 # ---- 기호 가져와서 고치기: an existing mark brought in as a new graphic to change
 
-def mark_spy(seen, add=None):
+def mark_spy(seen, add=None, play=None):
     """motion_ai.generate as it is, writing down what the job asked it with (the mark too); with `add` that graphic is
-    put in the answer as well (the AI kept the mark brought in)."""
+    put in the answer as well (the AI kept the mark brought in), with `play` those mark clips."""
     real = motion_ai.generate
 
     def asked(request, base, images, style="reuse", previous=None, **more):
@@ -1110,6 +1110,8 @@ def mark_spy(seen, add=None):
         got = real(request, base, images, style, previous, **more)
         if add is not None:
             got["edit"].setdefault("graphics", []).append(json.loads(json.dumps(add)))
+        if play is not None:
+            got["edit"]["marks"] = json.loads(json.dumps(play))
         return got
     return asked
 
@@ -1263,6 +1265,59 @@ def test_a_mark_the_make_goes_on_from_is_not_brought_in_twice(server, monkeypatc
     names = [g["name"] for g in r["edit"]["graphics"]]
     assert names.count("anger") == 1 and "anger2" not in names and r["mark"] == "anger"
     assert not any("답에 없어" in f for f in r["fixes"]), r["fixes"]
+
+
+def tracks_of(motion, name):
+    return [kind for kind in ("bones", "morphs", "opacity", "tints") if name in getattr(motion, kind)]
+
+
+def test_an_answer_that_plays_the_mark_s_clip_too_shows_the_mark_once(server, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", mark_spy(seen, play=[{"name": "anger", "frame": 10}]))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
+    assert r["edit"]["marks"] == [{"name": "anger", "frame": 10}]
+    assert tracks_of(made_motion(r["draftId"]), "anger") == []
+    assert [g["name"] for g in made_motion(r["draftId"]).graphics].count("anger") == 1
+    assert "기호 빠직: 가져온 기호와 겹쳐 원래 기호는 뺌" in r["fixes"], r["fixes"]
+    # a revert builds it again: left out again
+    back = server.post("/api/motion-create/revert", {"draftId": r["draftId"], "part": "eyes"}, expect=200)
+    assert tracks_of(made_motion(back["draftId"]), "anger") == []
+    # the clip's other parts stay (the dizzy stars: star_a brought in, star_b still plays)
+    monkeypatch.setattr(motion_ai, "generate", mark_spy(seen, play=[{"name": "stars", "frame": 4}]))
+    r = make(server, {"request": "별", "mark": "star_a"})
+    stars = made_motion(r["draftId"])
+    assert tracks_of(stars, "star_a") == [] and tracks_of(stars, "star_b") != []
+    assert "기호 도는 별: 가져온 기호와 겹쳐 원래 기호는 뺌" in r["fixes"], r["fixes"]
+    # without the clip played, nothing of it is said
+    monkeypatch.setattr(motion_ai, "generate", mark_spy(seen))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
+    assert not any("원래 기호는 뺌" in f for f in r["fixes"]), r["fixes"]
+
+
+def test_the_mark_s_graphic_the_make_goes_on_from_is_kept(server, monkeypatch):
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
+    anger = next(g for g in first["edit"]["graphics"] if g["name"] == "anger")
+    # the answer (the fake's flame alone) left the draft's anger out: put back as the draft had it, said
+    r = make(server, {"request": "더", "fromDraft": first["draftId"], "mark": "anger"})
+    assert [g for g in r["edit"]["graphics"] if g["name"] == "anger"] == [anger]
+    assert any(f.startswith("새 그림 anger") and "되돌림" in f for f in r["fixes"]), r["fixes"]
+    # without the mark chosen, the answer is as it was (the anger left out)
+    r = make(server, {"request": "더", "fromDraft": first["draftId"]})
+    assert not any(g["name"] == "anger" for g in r["edit"]["graphics"])
+
+
+def test_the_base_s_graphic_of_the_mark_is_not_dropped():
+    from types import SimpleNamespace
+    anger = motion_brief.imported_graphic("anger", 60, None)
+    base = SimpleNamespace(graphics=[motion_graphics.defs([anger])[0]])
+    edit = {"frames": 60, "graphics": [], "drop": ["anger", "mouth"]}
+    fixes = []
+    out = studio_server.kept_owned(edit, "anger", base, None, fixes)
+    assert out["drop"] == ["mouth"] and edit["drop"] == ["anger", "mouth"]
+    assert len(fixes) == 1 and "되돌림" in fixes[0]
+    # kept by the answer (not dropped, or written again): nothing to do
+    for kept in ({**edit, "drop": ["mouth"]}, {**edit, "graphics": [anger]}):
+        assert studio_server.kept_owned(kept, "anger", base, None, fixes) == kept and len(fixes) == 1
 
 
 def test_a_revert_keeps_the_mark_and_a_make_without_one_has_none(server, tmp_path, monkeypatch):

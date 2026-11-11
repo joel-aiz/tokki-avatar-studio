@@ -928,6 +928,10 @@ def test_the_ai_is_told_of_the_shapes_the_graphic_has():
             shapes = json.dumps(motion_graphics.reference()["marks"][mark]["shapes"], ensure_ascii=False)
             tail = "Change it as the request asks (colour, shape, move, when it shows); keep its name."
             assert f"shapes: {shapes}. {tail}" in text
+        # the clip that plays the mark is not to be played as well (it would show twice)
+        assert text.endswith(" " + motion_brief.PLAY_TEXT.format(clip=motion_brief.mark_clip(mark))), mark
+    assert [motion_brief.mark_clip(m) for m in ("anger", "twinkle_a", "star_a", "sorry_drop")] == \
+        ["anger", "twinkle", "stars", "sorry_drop"]
 
 
 def test_the_reference_record_is_read_once_by_a_call(monkeypatch):

@@ -504,14 +504,18 @@ def clean_mark(mark):
     return mark
 
 
-def mark_label(mark):
-    """The name the screen calls a mark by: the label of the clip that plays its shape (rig_pose.MARK_LABELS; the
-    reference mark twinkle_a is a part of the clip twinkle, star_a of stars). ValueError (Korean) for a mark that
-    cannot be brought in."""
+def mark_clip(mark):
+    """The clip (rig_pose.MARK_CLIPS) that plays a mark's shape: the reference mark twinkle_a is a part of the clip
+    twinkle, star_a of stars, the others of their own. ValueError (Korean) for a mark that cannot be brought in."""
     if clean_mark(mark) is None:
         raise ValueError("기호: 가져올 기호가 없습니다")
-    clip = next(c for c, (_, parts) in rig_pose.MARK_CLIPS.items() if mark in parts)
-    return rig_pose.MARK_LABELS[clip]
+    return next(c for c, (_, parts) in rig_pose.MARK_CLIPS.items() if mark in parts)
+
+
+def mark_label(mark):
+    """The name the screen calls a mark by: the label of the clip that plays its shape (mark_clip,
+    rig_pose.MARK_LABELS). ValueError (Korean) for a mark that cannot be brought in."""
+    return rig_pose.MARK_LABELS[mark_clip(mark)]
 
 
 def _split_path(shape):
@@ -592,19 +596,22 @@ def _size_in(box):
 
 
 SPLIT_TEXT = "Some of its shapes are parts of one drawing: change them together, as one picture."
+PLAY_TEXT = 'Do not also play the mark clip "{clip}" in "marks": this graphic takes its place.'
 
 
 def mark_text(mark):
     """The paragraph that tells the AI of the mark the designer brought in: its label, the new graphic's name and anchor
-    and its shapes (imported_shapes) in r, to be changed as the request asks, its name kept. Where a shape had to be cut
-    into several (the thought bubble, the swirl) it says they are one picture (SPLIT_TEXT). ValueError (Korean) for a
-    mark that cannot be brought in."""
+    and its shapes (imported_shapes) in r, to be changed as the request asks, its name kept, and the clip that plays
+    the mark not to be played as well (PLAY_TEXT: the mark would show twice). Where a shape had to be cut into several
+    (the thought bubble, the swirl) it says they are one picture (SPLIT_TEXT). ValueError (Korean) for a mark that
+    cannot be brought in."""
     record = _record(mark)
     shapes = _shapes_of(record)
     split = f" {SPLIT_TEXT}" if len(shapes) != len(record["shapes"]) else ""
     return (f'The designer brought the existing mark {mark_label(mark)} in as the new graphic "{IMPORTABLE[mark]}" '
             f"(anchor {record['anchor']}), shapes: {json.dumps(shapes, ensure_ascii=False)}.{split} Change it as the "
-            "request asks (colour, shape, move, when it shows); keep its name.")
+            "request asks (colour, shape, move, when it shows); keep its name. "
+            + PLAY_TEXT.format(clip=mark_clip(mark)))
 
 
 def _seat_mark(g, area, fixes):

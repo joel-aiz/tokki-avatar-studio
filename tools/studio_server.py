@@ -147,6 +147,7 @@ API (JSON)
                               on the spot, the limb joints)
 """
 import argparse
+import copy
 import dataclasses
 import datetime
 import errno
@@ -884,7 +885,9 @@ def run_create(job, progress):
     the area the designer drew or None. With an area and no brief the AI is told of the area and the make's new
     graphics (not the base's or the draft's) are brought into it (motion_brief.area_brief: made smaller to fit and
     put in its middle, never bigger), what that changed said in the fixes; with a brief the brief's boxes are followed
-    (the area is not told again).
+    (the area is not told again). With an existing mark brought in its graphic is kept in the make (with_imported, or
+    the base's or the draft's: kept_owned) and shown once (the base's tracks of it dropped: drop_base_mark; its own
+    part left out where the layer plays its clip: without_played_mark); in an area with no brief it alone may grow.
     JobFailed (Korean) when the AI could not be asked or its answer cannot be used (cleaned or built: the usage on the
     job all the same)."""
     inputs = create_inputs.pop(job["id"], None)
@@ -928,6 +931,8 @@ def run_create(job, progress):
     try:
         if imported:
             edit = with_imported(edit, mark, base, fixes)
+        elif mark is not None:  # (the base's or the draft's graphic of it: kept)
+            edit = kept_owned(edit, mark, base, inputs["previous"] if inputs["fromId"] is not None else None, fixes)
         if brief is not None:
             edit, more = motion_brief.apply_brief(edit, brief)
             fixes += more
@@ -945,7 +950,7 @@ def run_create(job, progress):
                 edit, more = motion_brief.apply_brief(edit, held, motion_brief.AREA_WORDS, grow=True)
                 fixes += more
                 seated.append(name)
-        motion = motion_edit.build(edit, base, DRAFT_MOTION)
+        motion = without_played_mark(motion_edit.build(edit, base, DRAFT_MOTION), edit, mark, fixes)
     except Exception as e:  # noqa: BLE001 - the usage is on the job already; the page shows the reason as it is
         traceback.print_exc()
         raise JobFailed(f"받은 모션 데이터로 모션을 만들지 못했습니다: {str(e)[:300]}") from None
@@ -1001,6 +1006,52 @@ def with_imported(edit, mark, base, fixes):
     graphics.append(motion_brief.imported_graphic(mark, edit["frames"], edit["face_span"]))
     fixes.append(f"새 그림 {name}: 답에 없어 디자이너가 가져온 기호 {label}의 모양 그대로 더함 (얼굴 구간 동안 보임)")
     return {**edit, "graphics": graphics}
+
+
+def kept_owned(edit, mark, base, previous, fixes):
+    """The cleaned edit layer with the graphic of the mark brought in that the make goes on from (the draft's, in
+    `previous`, its cleaned edit layer, or the base's) kept where the answer left it out: the designer chose it. The
+    draft's is put back (cleaned again for this layer's length; where the base has one of that name too, the base's
+    is dropped as the draft did) and the base's is taken out of the drop; each said in `fixes`. Where the motion has
+    no room for it, that is said. The edit given is not changed."""
+    name, label = motion_brief.IMPORTABLE[mark], motion_brief.mark_label(mark)
+    graphics = list(edit.get("graphics") or [])
+    if any(g["name"] == name for g in graphics):
+        return edit
+    in_base = base is not None and any(g["name"] == name for g in base.graphics or [])
+    old = next((g for g in (previous or {}).get("graphics") or [] if isinstance(g, dict) and g.get("name") == name),
+               None)
+    if old is not None:
+        drop = list(edit["drop"]) + ([name] if in_base and name not in edit["drop"] else [])
+        taken = {g["name"] for g in (base.graphics or [])} - set(drop) if base is not None else set()
+        room = len(taken) + len(graphics) < motion_graphics.MAX_GRAPHICS
+        if previous.get("frames") == edit["frames"]:   # (cleaned for this length already: as the draft has it)
+            got = [copy.deepcopy(old)] if room else []
+        else:
+            got = motion_graphics.clean_graphics([old], edit["frames"], [], taken, kept=len(taken) + len(graphics))
+        if not got:
+            fixes.append(f"새 그림 {name}: 그림이 상한 {motion_graphics.MAX_GRAPHICS}개라 이어서 고친 시안의 그림을 "
+                         "되돌리지 못함")
+            return edit
+        fixes.append(f"새 그림 {name}: 답에 없어 이어서 고친 시안의 그림을 되돌림 (디자이너가 고른 기호 {label})")
+        return {**edit, "graphics": graphics + got, "drop": drop}
+    if in_base and name in edit["drop"]:
+        fixes.append(f"새 그림 {name}: 답이 베이스의 그림을 빼서 되돌림 (디자이너가 고른 기호 {label})")
+        return {**edit, "drop": [d for d in edit["drop"] if d != name]}
+    return edit
+
+
+def without_played_mark(motion, edit, mark, fixes):
+    """The built motion without the tracks of the mark brought in's own part (the reference mark: anger, star_a,
+    twinkle_a; not the clip's other parts, star_b...) where the edit layer plays its clip (mark_clip) as well: its new
+    graphic takes its place, so the mark shows once. Said in `fixes`. The motion is changed in place and given back."""
+    if mark is None or motion_brief.mark_clip(mark) not in {x["name"] for x in edit.get("marks") or []}:
+        return motion
+    gone = [tracks.pop(mark) for tracks in (motion.bones, motion.morphs, motion.opacity, motion.tints)
+            if mark in tracks]
+    if gone:
+        fixes.append(f"기호 {motion_brief.mark_label(mark)}: 가져온 기호와 겹쳐 원래 기호는 뺌")
+    return motion
 
 
 def outside_of(motion, edit, parts, compare_motion, compare_edit, base):
@@ -1341,12 +1392,12 @@ def revert_draft(body):
     edit, fixes = motion_edit.clean_edit(reverted, base)
     # (not held to the brief again: what is put back is as it was, and the rest was held already; the brief's
     # warnings are said all the same)
-    motion = motion_edit.build(edit, base, DRAFT_MOTION)
+    mark = draft.get("mark")
+    mark = mark if isinstance(mark, str) and mark in motion_brief.IMPORTABLE else None  # (none on a draft before marks)
+    motion = without_played_mark(motion_edit.build(edit, base, DRAFT_MOTION), edit, mark, fixes)
     kept = draft.get("areaSeated")
     # (the graphics brought into the area stay the designer's size; one put back is as it was before, not the area's)
     seated = [n for n in kept if isinstance(n, str) and f"graphic:{n}" != part] if isinstance(kept, list) else []
-    mark = draft.get("mark")
-    mark = mark if isinstance(mark, str) and mark in motion_brief.IMPORTABLE else None  # (none on a draft before marks)
     return keep_draft(edit, fixes, motion, request=draft.get("request", ""), base_name=base_name, base=base,
                       style=draft.get("style", "reuse"), usage={"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0},
                       mode=draft.get("mode"), from_id=draft_id, brief=draft.get("brief"),
