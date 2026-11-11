@@ -139,7 +139,7 @@
 ## 모션 만들기
 
 스튜디오 모션 탭의 '+' 카드로 디자이너가 말로 부탁해 모션을 만든다(`pipeline/motion_edit.py`, `motion_graphics.py`, `motion_style.py`,
-`user_motions.py`, `motion_ai.py`, `local_settings.py`, `catalog/studio/create.js`·`settings.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
+`motion_brief.py`, `motion_parts.py`, `user_motions.py`, `motion_ai.py`, `local_settings.py`, `catalog/studio/create.js`·`brief.js`·`settings.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
 자주 틀린 규칙:
 
 - 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`·엔진 묶음에는
@@ -168,6 +168,9 @@
 - 스타일 검사의 범위는 기존 모션(`motions.ALL`)에서 읽는다. 손으로 정한 숫자를 더하기 전에 기존 모션이 모두 통과하는지 본다. 경고는 보이기만 하고 고치지 않는다.
 - 재료(채널·기호·효과·몸짓)는 리깅 탭 쪽(`face_channels.py`, `rig_pose.py`)에서 늘린다. `motion_edit.build`는 기호·효과·몸짓·팔 앞 사본의 재생을
   `rig_pose`와 따로 구현하고 있어서, `rig_pose`의 재생 규칙을 고치면 `build`의 같은 부분도 고친다.
+- 부위 판정은 `motion_parts.part_of_track` 한 곳이다. 새 기호·효과·몸짓·뼈를 더하면 그 트랙이 올바른 부위로 가는지 `tests/test_motion_parts.py`가 본다.
+- 지시서에 맞추는 것(길이·기준점·크기·타이밍)은 서버가 한다(`motion_brief.prepare`·`apply_brief`). 움직임·개수·그림이 아닌 타이밍은 경고만.
+- 범위 밖 변경은 되돌리지 않고 보인다. 되돌리기는 AI 없이 편집 층에서(`motion_parts.revert_part`).
 
 ## 얼굴 연기(액팅)
 
