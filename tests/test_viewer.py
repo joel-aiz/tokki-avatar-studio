@@ -57,6 +57,16 @@ def server(store):  # noqa: F811
     yield from run_server(store)
 
 
+def test_the_makers_area_box_is_drawn_over_the_avatar_at_rest(server):
+    """「사용자 설정」's box overlay lies over the preview: the avatar drawn at rest has item layers with z-indexes in
+    the hundreds, which once caught the pointer under the overlay, so no box could be drawn (.frame isolates them)."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_area.js"), server],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    got = json.loads(out)
+    assert got["errors"] == [] and got["met"], got
+    assert got["box"] and got["box"]["box"][0] < got["box"]["box"][2] and got["box"]["box"][1] < got["box"]["box"][3], got
+
+
 def test_every_tab_opens_without_a_script_error(server):
     """The page's scripts (catalog/studio/*.js) share one scope: each tab opens, its own panel shown, and nothing
     one script uses of another is missing. The scripts come never from the browser's cache (a page would mix old
