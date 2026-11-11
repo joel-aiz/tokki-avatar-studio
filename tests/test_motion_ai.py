@@ -1017,3 +1017,91 @@ def test_an_area_that_cannot_be_read_is_refused_before_calling_and_not_quoted(mo
             ask()
         assert "영역" in str(e.value) and "SECRET" not in str(e.value) and "chin" not in str(e.value)
     assert calls == []
+
+
+# ---- an existing mark brought in (기호 가져와서 고치기): told to the AI as one paragraph
+
+def _mark_paragraph(mark, label, name, anchor):
+    shapes = json.dumps(motion_graphics.reference()["marks"][mark]["shapes"], ensure_ascii=False)
+    return (f'The designer brought the existing mark {label} in as the new graphic "{name}" (anchor {anchor}), '
+            f"shapes: {shapes}. Change it as the request asks (colour, shape, move, when it shows); keep its name.")
+
+
+MARK_PARAGRAPH = _mark_paragraph("anger", "빠직", "anger", "spot")
+
+
+def test_the_mark_is_one_paragraph_of_the_brief_request():
+    _, plain = motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"])
+    system, content = motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"], mark="anger")
+    text = content[-1]["text"]
+    assert text.count(MARK_PARAGRAPH) == 1 and f"\n\n{MARK_PARAGRAPH}\n\n" in text
+    assert text.replace(MARK_PARAGRAPH + "\n\n", "") == plain[-1]["text"]      # (nothing else differs)
+    assert text.index("Parts to change") < text.index(MARK_PARAGRAPH) < text.index("No base motion")
+    assert system == motion_ai.brief_system_text()
+    # no mark: the request as before, to the byte
+    assert motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"], mark=None)[1] == plain
+
+
+def test_the_mark_is_one_paragraph_of_the_make_request():
+    base = catalog_rig.all_motions()["angry"]
+    _, plain = motion_ai.build_messages("불꽃", base, None, scope=["eyes"])
+    system, content = motion_ai.build_messages("불꽃", base, None, scope=["eyes"], mark="anger")
+    text = content[-1]["text"]
+    assert text.count(MARK_PARAGRAPH) == 1 and f"\n\n{MARK_PARAGRAPH}\n\n" in text
+    assert text.replace(MARK_PARAGRAPH + "\n\n", "") == plain[-1]["text"]
+    assert text.index(MARK_PARAGRAPH) < text.index("Change only these parts: eyes.") < text.index("Base motion")
+    assert system == motion_ai.system_text()
+    assert motion_ai.build_messages("불꽃", base, None, scope=["eyes"], mark=None)[1] == plain
+    # with a brief too: the paragraph follows the brief
+    _, content = motion_ai.build_messages("불꽃", None, None, brief=GOOD_BRIEF, mark="anger")
+    assert content[-1]["text"].index("Follow the brief") < content[-1]["text"].index(MARK_PARAGRAPH)
+
+
+def test_the_mark_paragraph_names_the_mark_as_the_screen_does_and_its_anchor():
+    _, content = motion_ai.build_brief_messages("불꽃", None, None, mark="star_a")
+    assert _mark_paragraph("star_a", "도는 별", "star", "top") in content[-1]["text"]
+    _, content = motion_ai.build_messages("불꽃", None, None, mark="sorry_drop")
+    assert _mark_paragraph("sorry_drop", "큰 땀방울", "sorrydrop", "spot") in content[-1]["text"]
+
+
+def test_the_mark_follows_the_area_in_the_request():
+    area_paragraph = "New graphics go inside this area: anchor top, box [-1, -3, 1, 0] in r (y down)."
+    for _, content in (motion_ai.build_brief_messages("불꽃", None, None, area=AREA, mark="anger"),
+                       motion_ai.build_messages("불꽃", None, None, area=AREA, mark="anger")):
+        text = content[-1]["text"]
+        assert text.index(area_paragraph) < text.index(MARK_PARAGRAPH)
+        assert f"{area_paragraph}\n\n{MARK_PARAGRAPH}\n\n" in text
+
+
+def test_the_mark_goes_with_the_brief_call_and_the_make(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=BRIEF)
+    motion_ai.ask_brief("불꽃", None, None, mark="anger")
+    assert MARK_PARAGRAPH in _brief_text_sent(calls)
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    motion_ai.generate("불꽃", None, None, mark="anger")
+    assert MARK_PARAGRAPH in _brief_text_sent(calls)
+    # a brought-in mark changes the request only; the call is the make's own
+    assert calls[0]["system"] == motion_ai.system_text() and calls[0]["max_tokens"] == 32000
+
+
+def test_a_request_with_no_mark_is_the_same_as_before_the_mark(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=BRIEF)
+    motion_ai.ask_brief("불꽃", None, None, mark=None)
+    text = _brief_text_sent(calls)
+    assert "brought the existing mark" not in text
+    assert text == motion_ai.build_brief_messages("불꽃", None, None)[1][-1]["text"]
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    motion_ai.generate("배고파하는 모션", None, None, mark=None)
+    assert _brief_text_sent(calls) == ("The designer's request:\n배고파하는 모션\n\nStyle: reuse — " +
+                                       motion_ai.STYLE_TEXT["reuse"] + "\n\nNo base motion: make it from rest.")
+
+
+@pytest.mark.parametrize("mark", ["SECRETMARK", "heartbeat", "", 3, ["anger"]])
+def test_a_mark_that_cannot_be_read_is_refused_before_calling_and_not_quoted(monkeypatch, mark):
+    calls = fake_anthropic(monkeypatch, edit=BRIEF)
+    for ask in (lambda: motion_ai.ask_brief("불꽃", None, None, mark=mark),
+                lambda: motion_ai.generate("불꽃", None, None, mark=mark)):
+        with pytest.raises(motion_ai.MotionAIError) as e:
+            ask()
+        assert "기호" in str(e.value) and "SECRET" not in str(e.value) and "heartbeat" not in str(e.value)
+    assert calls == []

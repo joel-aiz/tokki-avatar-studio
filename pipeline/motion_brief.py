@@ -19,6 +19,9 @@ make go inside it. seat_in_area puts the brief's new graphics there; area_brief 
 asked for none. The parts it covers (COVER_PART or more of one of a part's pieces) are added to the parts to change by
 the screen.
 
+The designer may also bring one existing mark in (IMPORTABLE, clean_mark) as a new graphic to change: imported_graphic
+copies its shape, mark_text tells the AI of it and ensure_mark_in_brief puts its graphic in a brief that has none.
+
 The reference face's record (catalog/motion_graphics_reference.json) gives the sizes in r. It is read when it is
 needed (motion_graphics.reference()), not when this module is imported.
 """
@@ -472,6 +475,161 @@ def area_brief(answer_graphics, area, frames):
     graphics = [{**default_graphic(name, name, "effect", frames), "anchor": area["anchor"], "box": list(area["box"])}
                 for name in names[:motion_graphics.MAX_GRAPHICS]]
     return {"parts": [], "frames": frames, "graphics": graphics, "timeline": [], "note": ""}
+
+
+# ---- an existing mark brought in as a new graphic (기호 가져와서 고치기)
+
+# the marks of the reference face's record that can be brought in -> the name of the new graphic each becomes (the
+# mark's name without its underscore and its trailing letter)
+IMPORTABLE = {"anger": "anger", "exclaim": "exclaim", "question": "question", "sorry_drop": "sorrydrop",
+              "thought": "thought", "bulb": "bulb", "twinkle_a": "twinkle", "swirl": "swirl", "zzz": "zzz",
+              "star_a": "star"}
+
+
+def clean_mark(mark):
+    """The mark the designer picked, checked; None is None. It is the screen's own value, nothing paid for: one that is
+    not a key of IMPORTABLE is refused (ValueError, in Korean)."""
+    if mark is None:
+        return None
+    if not isinstance(mark, str) or mark not in IMPORTABLE:
+        raise ValueError(f"기호: 가져올 수 없는 기호입니다 ({_short(mark)})")
+    return mark
+
+
+def mark_label(mark):
+    """The name the screen calls a mark by: the label of the clip that plays its shape (rig_pose.MARK_LABELS; the
+    reference mark twinkle_a is a part of the clip twinkle, star_a of stars). ValueError (Korean) for a mark that
+    cannot be brought in."""
+    if clean_mark(mark) is None:
+        raise ValueError("기호: 가져올 기호가 없습니다")
+    clip = next(c for c, (_, parts) in rig_pose.MARK_CLIPS.items() if mark in parts)
+    return rig_pose.MARK_LABELS[clip]
+
+
+def _split_path(shape):
+    """The shape as it is, or (a path of more than motion_graphics.MAX_COMMANDS commands) cut into shapes of the same
+    paint, each of at most that many: between two subpaths where they fit (a fill stays whole), else in the middle of
+    one, the next shape taking up with an M where the last stopped."""
+    limit = motion_graphics.MAX_COMMANDS
+    cmds = motion_graphics._parse_d(shape["d"], "") if shape["type"] == "path" else []
+    if len(cmds) <= limit:
+        return [shape]
+    subpaths = []
+    for c in cmds:
+        if c[0] == "M" or not subpaths:
+            subpaths.append([])
+        subpaths[-1].append(c)
+    chunks, chunk = [], []
+    for sub in subpaths:
+        if chunk and len(chunk) + len(sub) > limit:
+            chunks.append(chunk)
+            chunk = []
+        while len(sub) > limit:   # (one subpath too long for a shape: cut in it, the chunk before it is whole)
+            chunks.append(sub[:limit])
+            stopped = next(pts[-1] for _, pts in reversed(sub[:limit]) if pts)
+            sub = [("M", [stopped])] + sub[limit:]
+        chunk += sub
+    chunks.append(chunk)
+    return [{**shape, "d": motion_graphics._write_d(c)} for c in chunks]
+
+
+def imported_shapes(mark):
+    """The shapes of the mark brought in (a copy of the reference record's, in r), a path too long for a shape cut into
+    shapes (_split_path: the thought bubble's and the swirl's are), so cleaning them changes nothing. ValueError
+    (Korean) for a mark that cannot be brought in."""
+    if clean_mark(mark) is None:
+        raise ValueError("기호: 가져올 기호가 없습니다")
+    return [part for s in motion_graphics.reference()["marks"][mark]["shapes"] for part in _split_path(s)]
+
+
+def imported_graphic(mark, frames, face_span):
+    """A mark brought in as a new graphic, in the cleaned form (motion_graphics.clean_graphics says nothing of it):
+    named IMPORTABLE[mark], on the mark's own anchor, one piece with the mark's shapes (imported_shapes) at the pivot
+    [0, 0]. It comes in over SHOW_FRAMES frames to be fully shown from the start of the `face_span` ([on, off] frames;
+    None: all through) to its end, then goes out the same way, kept off the frames at the ends of the motion that
+    cleaning hides (motion_graphics.HIDDEN_ENDS). ValueError (Korean) for a mark that cannot be brought in."""
+    shapes = imported_shapes(mark)
+    pop = motion_graphics.SHOW_FRAMES
+    first = motion_graphics.HIDDEN_ENDS + pop   # (the first frame it may be fully shown)
+    last = frames - first
+    on, off = face_span if face_span else (first, last)
+    start = min(max(on, first), last)
+    end = max(min(off, last), start)
+    shows = dict(sorted({start - pop: 0, start: 100, end: 100, end + pop: 0}.items()))
+    keys = motion_graphics.clean_piece_keys([{"frame": f, "show": s} for f, s in shows.items()], frames, [], "기호")
+    return {"name": IMPORTABLE[mark], "anchor": motion_graphics.reference()["marks"][mark]["anchor"],
+            "pieces": [{"pivot": [0, 0], "shapes": shapes, "keys": keys}]}
+
+
+def _size_in(box):
+    """The biggest size name (SIZES, "half" at least) whose mark fits the box: its corner-to-corner size is within the
+    box's diagonal (and, for "head", which is a width, the box is as wide as the head)."""
+    diagonal, width = math.hypot(box[2] - box[0], box[3] - box[1]), box[2] - box[0]
+    for size in reversed(SIZES):
+        if size_target(size) <= (width if size == "head" else diagonal):
+            return size
+    return "half"
+
+
+def mark_text(mark):
+    """The paragraph that tells the AI of the mark the designer brought in: its label, the new graphic's name and anchor
+    and its shapes (imported_shapes) in r, to be changed as the request asks, its name kept. ValueError (Korean) for a
+    mark that cannot be brought in."""
+    shapes = imported_shapes(mark)   # (refuses a mark it cannot)
+    anchor = motion_graphics.reference()["marks"][mark]["anchor"]
+    return (f'The designer brought the existing mark {mark_label(mark)} in as the new graphic "{IMPORTABLE[mark]}" '
+            f"(anchor {anchor}), shapes: {json.dumps(shapes, ensure_ascii=False)}. Change it as the request asks "
+            "(colour, shape, move, when it shows); keep its name.")
+
+
+def ensure_mark_in_brief(brief, mark, area):
+    """(the brief with the graphic of the mark the designer brought in (IMPORTABLE[mark]) in it; what that changed, a
+    line for each thing changed). One the brief has already is left as it is. Else it is added as a mark
+    (default_graphic, on the mark's own anchor) and, when the brief limits the parts, to the parts to change; where
+    the brief is full (motion_graphics.MAX_GRAPHICS) the last graphic is left out for it (the designer picked this
+    one), with its bar of the timeline and its part. With an area (clean_area's form) drawn, the mark takes the
+    area's anchor, sits at the middle of its box (kept within a mark's reach) and is as big as the box's diagonal
+    allows (_size_in). The brief given is not changed; with no mark (None) nothing is. ValueError (Korean) for a mark
+    that cannot be brought in or an area that is wrong."""
+    out, fixes = copy.deepcopy(brief), []
+    if clean_mark(mark) is None:
+        return out, fixes
+    area = clean_area(area)
+    name, label = IMPORTABLE[mark], mark_label(mark)
+    if any(g["name"] == name for g in out["graphics"]):
+        return out, fixes
+    where, part = f"새 그림 {name}", f"graphic:{name}"
+    limited = bool(out["parts"])
+    if len(out["graphics"]) >= motion_graphics.MAX_GRAPHICS:
+        last = out["graphics"].pop()["name"]
+        out["timeline"] = [t for t in out["timeline"] if t["target"] != f"graphic:{last}"]
+        out["parts"] = [p for p in out["parts"] if p != f"graphic:{last}"]
+        fixes.append(f"새 그림 {last}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 디자이너가 가져온 기호 {label}의 자리를 냄)")
+    g = default_graphic(name, label, "mark", out["frames"])
+    anchor = motion_graphics.reference()["marks"][mark]["anchor"]
+    g["anchor"] = anchor
+    fixes.append(f"{where}: 지시서에 없어 디자이너가 가져온 기호 {label}의 모양으로 더함 (기준점 {anchor})")
+    if area is not None:
+        box = area["box"]
+        if area["anchor"] != g["anchor"]:
+            fixes.append(f"{where}: 기준점 {g['anchor']} → {area['anchor']} ({AREA_SAID})")
+            g["anchor"] = area["anchor"]
+        middle = [round((box[0] + box[2]) / 2, 3) + 0.0, round((box[1] + box[3]) / 2, 3) + 0.0]
+        place = [_within(v, motion_graphics.COORD) for v in middle]
+        if place != g["at"]:
+            said = AREA_SAID if place == middle else \
+                f"{AREA_SAID}의 가운데, 기준점에서 {motion_graphics.COORD:g}r 안으로"
+            fixes.append(f"{where}: 자리 {_list_text(g['at'])} → {_list_text(place)} ({said})")
+            g["at"] = place
+        size = _size_in(box)
+        if size != g["size"]:
+            fixes.append(f"{where}: 크기 {SIZE_LABELS[g['size']]} → {SIZE_LABELS[size]} ({AREA_SAID}에 맞춤)")
+            g["size"] = size
+    out["graphics"].append(g)
+    if limited and not motion_parts.in_scope(part, out["parts"]):
+        out["parts"].append(part)
+        fixes.append(f"고칠 부위: 새 그림 {name} 더함 (가져온 기호)")
+    return out, fixes
 
 
 # ---- the made motion held to the brief

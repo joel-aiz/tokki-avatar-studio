@@ -628,15 +628,28 @@ def _area_paragraph(area, scoped):
         raise MotionAIError("사용자 설정의 영역을 읽지 못했습니다. 영역을 다시 그려 주세요") from None
 
 
-def build_messages(request, base, images, style="reuse", previous=None, brief=None, scope=None, area=None):
+def _mark_paragraph(mark):
+    """The paragraph that tells the AI of the existing mark the designer brought in as a new graphic
+    (motion_brief.mark_text), with the blank line after it; '' for none (None). MotionAIError (Korean) for a mark it
+    cannot read; the mark's value stays out of it."""
+    if mark is None:
+        return ""
+    try:
+        return motion_brief.mark_text(mark) + "\n\n"
+    except ValueError:
+        raise MotionAIError("가져온 기호를 읽지 못했습니다. 기호를 다시 골라 주세요") from None
+
+
+def build_messages(request, base, images, style="reuse", previous=None, brief=None, scope=None, area=None, mark=None):
     """(the system text, the user's content blocks): the reference images first if any (image_blocks), then the
     request, the draft to change (previous: a draft's cleaned edit layer) if any, the designer's way with new graphics
     (style, STYLES), the brief to follow (brief: the designer's, as motion_brief.clean_brief cleans it; checked again
-    here) with FOLLOW_BRIEF, the area the designer drew (area: motion_brief.clean_area's form) in a paragraph, the parts
-    to change with SCOPE_TEXT (scope, else the brief's parts; none when [] or there is no brief) and the base motion's
-    description. MotionAIError for an empty or too long request, a style there is none of, a draft that is no edit
-    layer, a brief, a scope or an area it cannot read or images it cannot send. Without an area the text is what it
-    was before there was one."""
+    here) with FOLLOW_BRIEF, the area the designer drew (area: motion_brief.clean_area's form) in a paragraph, the
+    existing mark the designer brought in as a new graphic (mark: a key of motion_brief.IMPORTABLE) in a paragraph, the
+    parts to change with SCOPE_TEXT (scope, else the brief's parts; none when [] or there is no brief) and the base
+    motion's description. MotionAIError for an empty or too long request, a style there is none of, a draft that is no
+    edit layer, a brief, a scope, an area or a mark it cannot read or images it cannot send. Without an area and a mark
+    the text is what it was before there were any."""
     request = _checked(request, style)
     if previous is not None and not isinstance(previous, dict):
         raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다")
@@ -648,6 +661,7 @@ def build_messages(request, base, images, style="reuse", previous=None, brief=No
     scoped = _scope_parts(scope)
     parts = scoped or (brief["parts"] if brief is not None else [])
     area_note = _area_paragraph(area, bool(scoped))
+    mark_note = _mark_paragraph(mark)
     content = image_blocks(images)
     text = f"The designer's request:\n{request}\n\n"
     if previous is not None:
@@ -656,7 +670,7 @@ def build_messages(request, base, images, style="reuse", previous=None, brief=No
     text += f"Style: {style} — {STYLE_TEXT[style]}\n\n"
     if brief is not None:
         text += f"{motion_brief.brief_text(brief)}\n{FOLLOW_BRIEF}\n\n"
-    text += area_note
+    text += area_note + mark_note
     if parts:
         text += SCOPE_TEXT.format(parts=", ".join(parts)) + "\n\n"
     text += base_summary(base) if base is not None else "No base motion: make it from rest."
@@ -679,18 +693,20 @@ def _base_head(base):
     return text
 
 
-def build_brief_messages(request, base, images, style="reuse", scope=None, previous_brief=None, area=None):
+def build_brief_messages(request, base, images, style="reuse", scope=None, previous_brief=None, area=None, mark=None):
     """(the brief's system text, the user's content blocks): the reference images first if any, then the request, the
     brief to change (previous_brief: a draft's brief) if any, the designer's way with new graphics (style), the
-    parts the designer chose to change (scope), the area the designer drew (area) in a paragraph and a short
-    description of the base motion (_base_head). MotionAIError (Korean) for an empty or too long request, a style
-    there is none of, a brief that is no brief, a scope or an area it cannot read or images it cannot send. Without an
-    area the text is what it was before there was one."""
+    parts the designer chose to change (scope), the area the designer drew (area) and the existing mark the designer
+    brought in as a new graphic (mark) in a paragraph each, and a short description of the base motion (_base_head).
+    MotionAIError (Korean) for an empty or too long request, a style there is none of, a brief that is no brief, a
+    scope, an area or a mark it cannot read or images it cannot send. Without an area and a mark the text is what it
+    was before there were any."""
     request = _checked(request, style)
     if previous_brief is not None and not isinstance(previous_brief, dict):
         raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다")
     parts = _scope_parts(scope)
     area_note = _area_paragraph(area, bool(parts))
+    mark_note = _mark_paragraph(mark)
     content = image_blocks(images)
     text = f"The designer's request:\n{request}\n\n"
     if previous_brief is not None:
@@ -699,7 +715,7 @@ def build_brief_messages(request, base, images, style="reuse", scope=None, previ
     text += f"Style: {style} — {STYLE_TEXT[style]}\n\n"
     text += (f"Parts to change: {', '.join(parts)} (the designer's choice: write exactly these in \"parts\")"
              if parts else "Parts to change: none chosen (the parts the request needs)") + "\n\n"
-    text += area_note
+    text += area_note + mark_note
     text += _base_head(base) if base is not None else "No base motion: make it from rest."
     text += _images_note(len(content))
     content.append({"type": "text", "text": text})
@@ -900,14 +916,16 @@ def _fake(request, base, field="edit"):
     return copy.deepcopy(ex[field])
 
 
-def ask_brief(request, base, images, style="reuse", scope=None, previous_brief=None, area=None):
+def ask_brief(request, base, images, style="reuse", scope=None, previous_brief=None, area=None, mark=None):
     """{"brief": the brief as answered (motion_brief.BRIEF_SCHEMA; to be checked with motion_brief.clean_brief),
     "usage", "mode"}: a short call (BRIEF_EFFORT, at most BRIEF_MAX_TOKENS, its own system text) for the plan of the
     request, in the designer's way with new graphics (style), with the parts the designer chose (scope: a list of part
     ids; None or [] for none) written as they are, with the area the designer drew (area: motion_brief.clean_area's
-    form; None for none) and from a draft's brief (previous_brief) if given. The caller seats the brief's new graphics
-    in the area (motion_brief.seat_in_area). MotionAIError (Korean) when it cannot ask or the answer is no brief."""
-    system, content = build_brief_messages(request, base, images, style, scope, previous_brief, area)
+    form; None for none), with the existing mark the designer brought in as a new graphic (mark: a key of
+    motion_brief.IMPORTABLE; None for none) and from a draft's brief (previous_brief) if given. The caller seats the
+    brief's new graphics in the area (motion_brief.seat_in_area) and sees the mark's graphic is in the brief
+    (motion_brief.ensure_mark_in_brief). MotionAIError (Korean) when it cannot ask or the answer is no brief."""
+    system, content = build_brief_messages(request, base, images, style, scope, previous_brief, area, mark)
     mode, model = local_settings.mode(), local_settings.model()
     if mode == "fake":
         return {"brief": _fake(request.strip(), base, "brief"), "usage": _usage(0, 0, cost=0.0), "mode": mode}
@@ -918,14 +936,16 @@ def ask_brief(request, base, images, style="reuse", scope=None, previous_brief=N
     return {"brief": brief, "usage": usage, "mode": mode}
 
 
-def generate(request, base, images, style="reuse", previous=None, brief=None, scope=None, area=None):
+def generate(request, base, images, style="reuse", previous=None, brief=None, scope=None, area=None, mark=None):
     """{"edit": the edit layer as answered (to be checked with motion_edit.clean_edit), "usage": {"inputTokens",
     "outputTokens", "costUsd"}, "mode"}: the request in the designer's way with new graphics (style, STYLES), from a
     draft's cleaned edit layer (previous) if given, following the brief the designer settled (brief) and changing
     only the parts of the scope (scope, else the brief's parts), the other parts it changes told in the layer's
     "reasons"; with the area the designer drew (area) the new graphics are told to go inside it (the caller brings
-    them there: motion_brief.area_brief). MotionAIError (Korean) when it cannot ask or the answer is no edit layer."""
-    system, content = build_messages(request, base, images, style, previous, brief, scope, area)
+    them there: motion_brief.area_brief); with the existing mark the designer brought in as a new graphic (mark: a key
+    of motion_brief.IMPORTABLE) told of it (the caller adds its graphic where the answer has none:
+    motion_brief.imported_graphic). MotionAIError (Korean) when it cannot ask or the answer is no edit layer."""
+    system, content = build_messages(request, base, images, style, previous, brief, scope, area, mark)
     mode, model, effort = local_settings.mode(), local_settings.model(), local_settings.effort()
     if mode == "fake":
         return {"edit": _fake(request.strip(), base), "usage": _usage(0, 0, cost=0.0), "mode": mode}
