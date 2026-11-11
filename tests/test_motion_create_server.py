@@ -856,3 +856,173 @@ def test_the_brief_and_the_revert_take_json_from_this_server_only(server):
         assert status == 403, (path, status, out)
         status, out = _raw(server, "POST", path, data, {"Content-Type": "text/plain"})
         assert status == 415, (path, status, out)
+
+
+# ---- 사용자 설정: the area the designer draws, and the parts' places it is drawn over
+
+AREA = {"anchor": "top", "box": [-1.25, -3.5, 1.75, 0.25]}
+GOOD_AREA_FIXES = "사용자 설정"
+
+
+def within(extent, box, slack=1e-6):
+    x0, y0, x1, y1 = extent
+    return x0 >= box[0] - slack and y0 >= box[1] - slack and x1 <= box[2] + slack and y1 <= box[3] + slack
+
+
+def test_the_parts_places_are_those_of_the_avatar_at_rest(server):
+    ref = motion_graphics.reference()
+    out = server.post("/api/motion-create/face", {"selection": {"faceexpression": ref["face"]}}, expect=200)
+    assert set(out) == {"face", "parts"}
+    from catalog_model import Catalog
+    assert out["face"] == json.loads(json.dumps(studio_server.face_of(Catalog(), {"faceexpression": ref["face"]})))
+    parts = out["parts"]
+    assert set(parts) <= set(studio_server.motion_parts.FIXED) and {"eyes", "mouth", "head", "body"} <= set(parts)
+    w, h = ref["canvas"]
+    for part, (x0, y0, x1, y1) in parts.items():
+        assert 0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h, part
+    # the eyes are the reference record's eyes; the mouth its mouth (and the teeth drawn at rest under its line)
+    eyes = [min(x - r for x, _, r in ref["eyes"]), min(y - r for _, y, r in ref["eyes"]),
+            max(x + r for x, _, r in ref["eyes"]), max(y + r for _, y, r in ref["eyes"])]
+    assert all(abs(a - b) <= 2 for a, b in zip(parts["eyes"], eyes)), (parts["eyes"], eyes)
+    mouth = ref["mouth"]
+    assert all(abs(parts["mouth"][i] - mouth[i]) <= 2 for i in (0, 1, 2)), (parts["mouth"], mouth)
+    assert mouth[3] - 2 <= parts["mouth"][3] < eyes[3] + 3 * (eyes[3] - eyes[1])
+    # the eyes and the mouth on the head, the arms beside the body
+    for part in ("eyes", "mouth"):
+        assert within(parts[part], parts["head"])
+    if "arm_L" in parts and "arm_R" in parts:
+        assert parts["arm_L"][2] < parts["arm_R"][0] + 1
+    # another face: its own places
+    other = server.post("/api/motion-create/face", {"selection": {"faceexpression": "faceexpression003-01"}})
+    assert other["parts"]["eyes"] != parts["eyes"]
+
+
+def test_the_parts_places_refuse_a_bad_selection_and_another_site(server):
+    for body in ({}, {"selection": ["face"]}, {"selection": {"face": 3}}, ["x"]):
+        assert server.post("/api/motion-create/face", body, expect=400)["error"], body
+    assert "/api/motion-create/face" in studio_server.MOTION_POSTS
+    data = json.dumps({"selection": SELECTION}).encode()
+    status, _ = _raw(server, "POST", "/api/motion-create/face", data, {"Content-Type": "application/json",
+                                                                      "Origin": "http://evil.example"})
+    assert status == 403
+    assert _raw(server, "POST", "/api/motion-create/face", data, {"Content-Type": "text/plain"})[0] == 415
+
+
+def test_a_wrong_area_is_refused_before_asking(server, monkeypatch):
+    asked = []
+    monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
+    monkeypatch.setattr(motion_ai, "ask_brief", lambda *a, **k: asked.append(1))
+    jobs_before = len(server.get("/api/jobs"))
+    for area in ({"anchor": "nose", "box": [-1, -1, 1, 1]}, {"anchor": "top", "box": [1, -1, -1, 1]},
+                 {"anchor": "top", "box": [-1, -1, 1, 21]}, {"anchor": "top", "box": [-1, -1, 1]},
+                 {"anchor": "top", "box": ["a", -1, 1, 1]}, {"anchor": "top"}, "top", [-1, -1, 1, 1],
+                 {**AREA, "extra": 1}):
+        out = server.post("/api/motion-create", {"request": "x", "area": area}, expect=400)
+        assert "영역" in out["error"], (area, out)
+        out = server.post("/api/motion-brief", {"request": "x", "selection": SELECTION, "area": area}, expect=400)
+        assert "영역" in out["error"], (area, out)
+    assert asked == [] and len(server.get("/api/jobs")) == jobs_before
+
+
+def test_a_brief_with_an_area_seats_its_new_graphics_there(server, monkeypatch):
+    briefs = []
+    real = motion_ai.ask_brief
+    monkeypatch.setattr(motion_ai, "ask_brief", lambda *a, **k: briefs.append(k) or real(*a, **k))
+    done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION,
+                                                         "area": AREA}, expect=202)["id"])
+    assert done["state"] == "done", done["message"]
+    result = done["result"]
+    assert briefs[0]["area"] == AREA and result["fresh"] == ["flame"]
+    flame, = result["brief"]["graphics"]
+    assert (flame["anchor"], flame["box"]) == (AREA["anchor"], AREA["box"])
+    assert any("flame" in f and GOOD_AREA_FIXES in f for f in result["fixes"]), result["fixes"]
+    assert set(result) == {"brief", "fixes", "usage", "mode", "face", "fresh"}
+    # without one the brief is the AI's as before, and the AI is not told of one
+    done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION},
+                                   expect=202)["id"])
+    assert done["result"]["brief"] == GOOD_BRIEF and done["result"]["fixes"] == [] and "area" not in briefs[1]
+
+
+def test_an_area_seats_only_the_brief_s_new_graphics(server, monkeypatch):
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    done = server.wait(server.post("/api/motion-brief", {"request": "더", "fromDraft": first["draftId"],
+                                                         "selection": SELECTION, "area": AREA}, expect=202)["id"])
+    result = done["result"]
+    assert result["fresh"] == [] and result["brief"] == GOOD_BRIEF and result["fixes"] == []
+
+
+def area_spy(seen):
+    """motion_ai.generate as it is, writing down what the job asked it with (the area too)."""
+    real = motion_ai.generate
+
+    def asked(request, base, images, style="reuse", previous=None, brief=None, scope=None, **more):
+        seen.append({"brief": brief, "scope": scope, **more})
+        return real(request, base, images, style, previous, brief=brief, scope=scope, **more)
+    return asked
+
+
+def test_a_make_with_an_area_and_no_brief_brings_its_new_graphics_inside(server, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", area_spy(seen))
+    plain = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    assert "area" not in seen[0] and plain["area"] is None and draft_file(tmp_path, plain["draftId"])["area"] is None
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "area": AREA,
+                      "scope": {"mode": "parts", "parts": ["graphic"]}})
+    assert seen[1]["area"] == AREA and seen[1]["scope"] == ["graphic"]
+    flame = next(g for g in r["edit"]["graphics"] if g["name"] == "flame")
+    assert flame["anchor"] == AREA["anchor"] and within(motion_graphics.graphic_extent(flame, r["edit"]["frames"]),
+                                                        AREA["box"])
+    old = next(g for g in plain["edit"]["graphics"] if g["name"] == "flame")
+    assert not within(motion_graphics.graphic_extent(old, plain["edit"]["frames"]), AREA["box"])  # (it was moved)
+    assert any(f.startswith("새 그림 flame") for f in r["fixes"]) and r["brief"] is None
+    assert r["area"] == AREA and draft_file(tmp_path, r["draftId"])["area"] == AREA
+    assert r["outside"] == []  # (the graphic is in the scope)
+
+
+def test_an_area_leaves_the_graphics_the_make_goes_on_from(server, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", area_spy(seen))
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    second = make(server, {"request": "더", "fromDraft": first["draftId"], "area": AREA})
+    assert seen[1]["area"] == AREA
+    assert second["edit"]["graphics"] == first["edit"]["graphics"]   # (the draft's flame: not new, not moved)
+    assert not any(f.startswith("새 그림 flame") for f in second["fixes"]) and second["area"] == AREA
+
+
+def test_a_make_with_a_brief_follows_the_brief_not_the_area(server, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", area_spy(seen))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF, "area": AREA})
+    assert "area" not in seen[0] and seen[0]["brief"] == GOOD_BRIEF   # (the brief's boxes are the area's already)
+    assert r["brief"] == GOOD_BRIEF and r["area"] == AREA and draft_file(tmp_path, r["draftId"])["area"] == AREA
+    flame = next(g for g in r["edit"]["graphics"] if g["name"] == "flame")
+    assert flame["anchor"] == GOOD_BRIEF["graphics"][0]["anchor"]
+    assert within(motion_graphics.graphic_extent(flame, r["edit"]["frames"]), GOOD_BRIEF["graphics"][0]["box"])
+
+
+def test_a_revert_keeps_the_area_and_a_draft_without_one_has_none(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(motion_ai, "generate", eyes_too())
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF, "area": AREA})
+    r = server.post("/api/motion-create/revert", {"draftId": first["draftId"], "part": "eyes"}, expect=200)
+    assert r["area"] == AREA and draft_file(tmp_path, r["draftId"])["area"] == AREA
+    # a draft kept before the area: it reverts, goes on and previews as before, with no area
+    path = tmp_path / "drafts" / f"{first['draftId']}.json"
+    path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "area"}))
+    r = server.post("/api/motion-create/revert", {"draftId": first["draftId"], "part": "eyes"}, expect=200)
+    assert r["area"] is None and r["outside"] == []
+    second = make(server, {"request": "더", "fromDraft": first["draftId"]})
+    assert second["area"] is None and second["from"] == first["draftId"]
+    assert studio_server.clean_preview({"draftId": first["draftId"], "selection": {}})[0].frames == 60
+
+
+def test_the_area_stays_out_of_the_logs(server, tmp_path):
+    area = {"anchor": "top", "box": [-1.371, -3.493, 1.637, 0.219]}
+    done = server.wait(server.post("/api/motion-create", {"request": FLAME_REQUEST, "base": "angry",
+                                                          "area": area})["id"])
+    brief_job = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry",
+                                                              "selection": SELECTION, "area": area})["id"])
+    assert done["state"] == brief_job["state"] == "done"
+    logged = (tmp_path / "timing.jsonl").read_text() + json.dumps(
+        [{k: j[k] for k in ("label", "log", "message")} for j in (done, brief_job)], ensure_ascii=False)
+    for secret in ("1.371", "3.493", "1.637", "0.219"):
+        assert secret not in logged, secret
