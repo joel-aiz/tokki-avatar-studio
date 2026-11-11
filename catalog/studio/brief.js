@@ -1,7 +1,8 @@
 // Avatar Studio (모션 만들기's brief, 지시서: the card the designer corrects before a make, and the new graphics' places
 // and areas drawn on the preview). One of the studio's scripts, loaded after create.js: it uses what that declares
-// (createJob, makeMotion, askBrief, showCreateDraft, PART_NAMES, ANCHOR_NAMES…), and create.js calls openBrief,
-// closeBrief, renderBrief and renderBriefOverlay.
+// (createJob, makeMotion, askBrief, showCreateDraft, PART_NAMES, ANCHOR_NAMES, the area of 「사용자 설정」…), and create.js
+// calls openBrief, closeBrief, renderBrief, renderBriefOverlay (which draws that area too when no card is open), toBrief,
+// fromBrief and briefFace.
 "use strict";
 
   // 지시서 만들기 asks the AI for the brief of the request (api/motion-brief, a job on the make's queue). The card opens
@@ -354,28 +355,43 @@
     };
   })();
 
-  // ---- the preview: the new graphics over the avatar at rest (an svg the size of the preview, in canvas px)
+  // ---- the preview: the new graphics over the avatar at rest (an svg the size of the preview, in canvas px). With no
+  // card open, the area of 「사용자 설정」 instead (the card's boxes take the preview while it is open)
+  const overlayNum = (v) => Number(v).toFixed(1);
+  // a dashed box ([x0, y0, x1, y1] px) named, its corners to pull (data: the attributes that say whose it is)
+  function overlayBox(px, name, data, cls) {
+    const n = overlayNum, [x0, y0, x1, y1] = px, ty = y0 > 24 ? y0 - 7 : y0 + 19;
+    const corners = [["nw", x0, y0], ["ne", x1, y0], ["sw", x0, y1], ["se", x1, y1]].map(([c, x, y]) =>
+      `<rect class="brief-corner ${c}" data-act="corner" data-corner="${c}" ${data} x="${n(x - 7)}" y="${n(y - 7)}" width="14" height="14"/>`);
+    return `<g class="brief-item effect${cls}"><rect class="brief-box" data-act="move" ${data} x="${n(x0)}" y="${n(y0)}" ` +
+      `width="${n(x1 - x0)}" height="${n(y1 - y0)}"/><text class="brief-name" x="${n(x0 + 4)}" y="${n(ty)}">${esc(name)}</text>` +
+      `${corners.join("")}</g>`;
+  }
   function renderBriefOverlay() {
     const box = $("brief-overlay"), b = createBrief;
-    box.hidden = !b?.face || mode !== "create";
+    if (!b) { renderAreaOverlay(box); return; }
+    box.hidden = !b.face || mode !== "create";
     if (box.hidden) { box.innerHTML = ""; return; }
-    const [w, h] = b.face.canvas, n = (v) => Number(v).toFixed(1);
+    const [w, h] = b.face.canvas, n = overlayNum;
     const items = overlayItems(b.brief, b.face, b.fresh).map((it) => {
       const px = briefDrag?.i === it.i && briefDrag.px ? briefDrag.px : it.px;
       const lit = b.picked === it.name ? " picked" : "";
-      if (it.kind === "effect") {
-        const [x0, y0, x1, y1] = px, ty = y0 > 24 ? y0 - 7 : y0 + 19;
-        const corners = [["nw", x0, y0], ["ne", x1, y0], ["sw", x0, y1], ["se", x1, y1]].map(([c, x, y]) =>
-          `<rect class="brief-corner ${c}" data-act="corner" data-corner="${c}" data-g="${it.i}" x="${n(x - 7)}" y="${n(y - 7)}" width="14" height="14"/>`);
-        return `<g class="brief-item effect${lit}"><rect class="brief-box" data-act="move" data-g="${it.i}" x="${n(x0)}" y="${n(y0)}" ` +
-          `width="${n(x1 - x0)}" height="${n(y1 - y0)}"/><text class="brief-name" x="${n(x0 + 4)}" y="${n(ty)}">${esc(it.name)}</text>` +
-          `${corners.join("")}</g>`;
-      }
+      if (it.kind === "effect") return overlayBox(px, it.name, `data-g="${it.i}"`, lit);
       const [x, y] = px, ty = y - it.radius > 24 ? y - it.radius - 7 : y + it.radius + 19;
       return `<g class="brief-item mark${lit}"><circle class="brief-dot" data-act="move" data-g="${it.i}" cx="${n(x)}" cy="${n(y)}" ` +
         `r="${n(it.radius)}"/><text class="brief-name" x="${n(x)}" y="${n(ty)}" text-anchor="middle">${esc(it.name)}</text></g>`;
     });
     box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="새 그림의 자리와 영역">${items.join("")}</svg>`;
+  }
+  // 「사용자 설정」's one box over the avatar at rest (none drawn yet: an empty svg to draw on); hidden when it is off or
+  // the avatar's parts are not had
+  function renderAreaOverlay(box) {
+    const f = createAreaOn && mode === "create" ? createAreaFace?.face : null;
+    box.hidden = !f;
+    if (!f) { box.innerHTML = ""; return; }
+    const [w, h] = f.canvas, px = areaPx();
+    box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="사용자 설정 박스">` +
+      `${px ? overlayBox(px, "사용자 설정", `data-area="1"`, " picked area") : ""}</svg>`;
   }
   // a pointer on the preview, in canvas px (hit: the dataset of the box, circle or corner it went down on; null for an
   // empty place). Down on a graphic takes it (picked); on an empty place, with an effect picked, draws its area anew,
@@ -401,16 +417,7 @@
     const d = briefDrag;
     if (!d) return;
     const [dx, dy] = [p[0] - d.from[0], p[1] - d.from[1]];
-    if (d.how === "move") d.px = d.start.map((v, k) => v + (k % 2 ? dy : dx));
-    else if (d.how === "place") d.px = p;
-    else {
-      let [x0, y0, x1, y1] = d.how === "draw" ? [d.from[0], d.from[1], p[0], p[1]] : d.start;
-      if (d.how === "corner") {
-        if (d.corner.includes("w")) x0 = p[0]; else x1 = p[0];
-        if (d.corner.includes("n")) y0 = p[1]; else y1 = p[1];
-      }
-      d.px = [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
-    }
+    d.px = dragPx(d, p);
     if (what !== "up") { renderBriefOverlay(); return; }
     briefDrag = null;
     const g = b.brief.graphics[d.i];
@@ -420,19 +427,67 @@
     renderBrief();
     renderBriefOverlay();
   }
+  // where a drag puts what it drags, canvas px (d: {how, corner, from, start}; p the pointer): a box moved, a corner
+  // pulled or a box drawn from where it went down ([x0, y0, x1, y1], sides sorted), a circle placed ([x, y])
+  function dragPx(d, p) {
+    const [dx, dy] = [p[0] - d.from[0], p[1] - d.from[1]];
+    if (d.how === "move") return d.start.map((v, k) => v + (k % 2 ? dy : dx));
+    if (d.how === "place") return p;
+    let [x0, y0, x1, y1] = d.how === "draw" ? [d.from[0], d.from[1], p[0], p[1]] : d.start;
+    if (d.how === "corner") {
+      if (d.corner.includes("w")) x0 = p[0]; else x1 = p[0];
+      if (d.corner.includes("n")) y0 = p[1]; else y1 = p[1];
+    }
+    return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
+  }
+  // a pointer on the preview while 「사용자 설정」 is on and no card is open, as briefPointer on an effect's box: down on
+  // the box moves it, on a corner pulls it, on an empty place draws it anew; the chips the box covers follow it as it
+  // is dragged. Let go, it is kept from the nearest anchor in r (toBrief); a click that drew nothing leaves it as it was
+  function areaPointer(what, p, hit) {
+    const f = createAreaOn ? createAreaFace?.face : null;
+    if (!f) return;
+    if (what === "down") {
+      const start = areaPx();
+      areaDrag = start && (hit?.act === "move" || hit?.act === "corner")
+        ? { how: hit.act, corner: hit.corner, from: p, start, px: null } : { how: "draw", corner: null, from: p, start: null, px: null };
+      return;
+    }
+    const d = areaDrag;
+    if (!d) return;
+    d.px = dragPx(d, p);
+    if (what === "up") {
+      areaDrag = null;
+      const moved = Math.abs(p[0] - d.from[0]) + Math.abs(p[1] - d.from[1]) > 0.5;
+      const sized = d.px[2] - d.px[0] >= 4 && d.px[3] - d.px[1] >= 4;  // (not a click: a box of 4 px at least)
+      if (moved && sized) createAreaBox = toBrief(d.px, f, "effect");
+      createStatus(areaStatus());
+    }
+    renderBriefOverlay();
+    renderCreateScope();
+  }
   (() => {
     const box = $("brief-overlay");
-    const point = (e) => {
-      const r = box.getBoundingClientRect(), [w, h] = createBrief.face.canvas;
+    // the face the overlay is drawn on: the card's while it is open, else the area's
+    const face = () => (createBrief ? createBrief.face : createAreaOn && mode === "create" ? createAreaFace?.face : null);
+    const point = (e, f) => {
+      const r = box.getBoundingClientRect(), [w, h] = f.canvas;
       return [(e.clientX - r.left) * w / r.width, (e.clientY - r.top) * h / r.height];
     };
     box.onpointerdown = (e) => {
-      if (!createBrief?.face || e.button !== 0) return;
+      const f = face();
+      if (!f || e.button !== 0) return;
       e.preventDefault();
       box.setPointerCapture?.(e.pointerId);
-      const t = e.target.closest?.("[data-act]");
-      briefPointer("down", point(e), t ? { ...t.dataset } : null);
+      const t = e.target.closest?.("[data-act]"), hit = t ? { ...t.dataset } : null;
+      if (createBrief) briefPointer("down", point(e, f), hit);
+      else areaPointer("down", point(e, f), hit);
     };
-    box.onpointermove = (e) => { if (briefDrag && createBrief?.face) briefPointer("move", point(e), null); };
-    box.onpointerup = box.onpointercancel = (e) => { if (briefDrag && createBrief?.face) briefPointer("up", point(e), null); };
+    const on = (what) => (e) => {
+      const f = face();
+      if (!f) return;
+      if (createBrief) { if (briefDrag) briefPointer(what, point(e, f), null); }
+      else if (areaDrag) areaPointer(what, point(e, f), null);
+    };
+    box.onpointermove = on("move");
+    box.onpointerup = box.onpointercancel = on("up");
   })();

@@ -24,6 +24,10 @@
 //   area          an area drawn on the preview kept from the nearest anchor in r, and back; the preview's boxes and
 //                 circles drawn, dragged and pulled (only the graphics new in the brief)
 //   continue-brief  「이어서 고치기」 then 지시서 만들기: the brief asked with the draft, the card opened
+//   area-parts    the parts a box covers (half of a part's box or more), in the order of motion_parts.FIXED
+//   area-scope    「사용자 설정」: the avatar's parts asked, a box drawn on the preview lights the chips it covers, the make
+//                 and the brief send them with the area in r; the card's boxes over it and back; another avatar asks
+//                 again; off, no area
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -58,7 +62,7 @@ const selectLike = (el, values) => {
 };
 let release;  // (lets the POST of a make go, in the race scenario)
 const gate = new Promise((r) => { release = r; });
-const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], briefs: [] };
+const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], briefs: [], faces: [] };
 const answers = [];  // (what askText answers, in turn; null when none is left: cancelled)
 // a brief as the server's job gives it: a mark and an effect on a face of r 30, both new in the brief
 const FACE = { canvas: [545, 763], r: 30, sizes: { half: 1.75, mark: 3.5, double: 7, head: 13 },
@@ -71,6 +75,10 @@ const BRIEF = () => ({
     { name: "flame", what: "솟는 불꽃", kind: "effect", anchor: "top", at: [0, 0], box: [-1, -3, 1, 0], size: "mark",
       move: "rise", count: 2, from: 10, to: 50 }],
   timeline: [{ target: "mouth", from: 0, to: 60 }] });
+// the parts of that face at rest (api/motion-create/face; the mouth first, not in FIXED's order), and of another avatar
+const PARTS = { mouth: [320, 240, 380, 270], eyes: [300, 180, 400, 220], head: [200, 100, 500, 400], brows: "x",
+                cheeks: [1, 1, 1, 1] };
+const PARTS2 = { eyes: [10, 10, 50, 30], brows: [310, 175, 350, 195], head: [200, 100, 500, 400] };
 const sandbox = {
   console, Promise, Map, Set, JSON, Number, String, Math, Object, Array, Error, RegExp,
   performance: { now: () => Date.now() },
@@ -115,6 +123,11 @@ sandbox.fetchJson = async (url, opts) => {
              result: { brief: BRIEF(), fixes: [], usage: { inputTokens: 1, outputTokens: 1 }, mode: "fake", face: FACE,
                        fresh: ["note", "flame"] } };
   }
+  if (url === "api/motion-create/face") {
+    const sel = JSON.parse(opts.body).selection;
+    seen.faces.push(sel);
+    return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS };
+  }
   if (url === "api/motion-create/revert") {
     seen.reverts.push(JSON.parse(opts.body));
     return { draftId: "d2", edit: {}, fixes: [], warnings: [], usage: { inputTokens: 0, outputTokens: 0 }, note: "",
@@ -137,6 +150,8 @@ vm.runInContext('var mode = "motion", selection = {}, SERVER = true, manifest = 
 for (const name of ["create.js", "brief.js"]) {  // (in the page's order: brief.js uses what create.js declares)
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", name), "utf8"), sandbox, { filename: name });
 }
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+const partChips = () => element("create-scope").innerHTML.includes("data-part=");
 const idle = async () => { while (vm.runInContext("createJob", sandbox)) await new Promise((r) => setImmediate(r)); };
 
 (async () => {
@@ -274,6 +289,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('renderCreateScope(); scopeAct({scope: "parts"}); scopeAct({part: "mouth"})', sandbox);
     out.none = vm.runInContext("createScope()", sandbox);  // (no base: whatever was picked, the whole motion)
     out.hidden = [element("create-scope").hidden];
+    out.noBase = element("create-scope").innerHTML;
     base.value = "angry";
     vm.runInContext('renderCreateScope(); scopeAct({part: "graphic"}); scopeAct({part: "eyes"}); scopeAct({part: "eyes"})', sandbox);
     out.hidden.push(element("create-scope").hidden);
@@ -357,12 +373,12 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext(`mode = "create"; selection = {faceexpression: "faceexpression001-01"};
       createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", mode: "fake", graphics: [],
                          brief: (${BRIEF.toString()})()}); renderCreateScope();`, sandbox);
-    out.scope = [element("create-scope").hidden];
+    out.scope = [partChips()];
     // ✕: the card of the draft's own brief goes with the chip; the chips follow the base box put back
     vm.runInContext("continueDraft(1)", sandbox);
-    out.scope.push(element("create-scope").hidden);
+    out.scope.push(partChips());
     vm.runInContext("clearContinuing()", sandbox);
-    out.cancelled = { card: element("create-brief").hidden, scope: element("create-scope").hidden, base: base.value };
+    out.cancelled = { card: element("create-brief").hidden, scope: partChips(), base: base.value };
     // again: a field changed, 이대로 만들기 with the request box empty
     vm.runInContext("continueDraft(1)", sandbox);
     out.card = element("create-brief").hidden === false;
@@ -376,7 +392,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await idle();
     out.asked = seen.briefs.length;  // (no AI asked for the brief)
     out.make = seen.posts[seen.posts.length - 1];
-    out.after = { card: element("create-brief").hidden, chip: element("create-continue").hidden, scope: element("create-scope").hidden };
+    out.after = { card: element("create-brief").hidden, chip: element("create-continue").hidden, scope: partChips() };
     // 다시 해석 asks the AI with the draft
     vm.runInContext("continueDraft(1)", sandbox);
     await vm.runInContext('briefAct({act: "reask"})', sandbox);
@@ -416,7 +432,73 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await idle();
     out.card = element("create-brief").innerHTML;
     out.chip = element("create-continue").hidden;
-    out.scopeHidden = element("create-scope").hidden;
+    out.partChips = partChips();
+  } else if (scenario === "area-parts") {
+    sandbox.P = PARTS;
+    out.parts = vm.runInContext(`[areaParts([300, 180, 360, 220], P), areaParts([200, 100, 320, 250], P),
+      areaParts([0, 0, 10, 10], P), areaParts([290, 170, 410, 280], P)]`, sandbox);
+  } else if (scenario === "area-scope") {
+    const base = selectLike(element("create-base"), ["", "angry"]);
+    const overlay = () => ({ hidden: element("brief-overlay").hidden, html: element("brief-overlay").innerHTML });
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}; renderCreateScope()', sandbox);
+    out.noBase = { hidden: element("create-scope").hidden, html: element("create-scope").innerHTML };
+    base.value = "angry";
+    vm.runInContext('renderCreateScope(); scopeAct({part: "mouth"}); scopeAct({area: "1"})', sandbox);
+    await settle();
+    out.faces = seen.faces.slice();
+    out.on = { overlay: overlay(), status: element("create-status").textContent, scope: vm.runInContext("createScope()", sandbox),
+               area: vm.runInContext("createArea()", sandbox) };
+    // a box drawn over the eyes (60% of their box): the eyes' chip lit by it while it is dragged, and after
+    const pointer = (what, p, hit) => vm.runInContext("areaPointer", sandbox)(what, p, hit);
+    pointer("down", [300, 170], null); pointer("move", [360, 230], null);
+    out.dragging = element("create-scope").innerHTML;
+    pointer("up", [360, 230], null);
+    out.chips = element("create-scope").innerHTML;
+    out.drawn = overlay();
+    out.scope = vm.runInContext("createScope()", sandbox);
+    out.area = vm.runInContext("createArea()", sandbox);
+    element("create-request").value = "눈에 반짝";
+    await vm.runInContext("makeMotion()", sandbox);
+    await idle();
+    out.make = seen.posts[seen.posts.length - 1];
+    // the brief asked with it; the card's boxes over the preview while it is open, the area's again once it closes
+    await vm.runInContext("askBrief()", sandbox);
+    await idle();
+    out.briefBody = seen.briefs[0];
+    out.card = overlay();
+    vm.runInContext("closeBrief()", sandbox);
+    out.afterCard = overlay();
+    // the box's corner pulled: the area follows
+    pointer("down", [360, 230], { act: "corner", corner: "se" }); pointer("move", [420, 290], null); pointer("up", [420, 290], null);
+    out.pulled = vm.runInContext("createArea()", sandbox);
+    pointer("down", [420, 290], { act: "corner", corner: "se" }); pointer("move", [360, 230], null); pointer("up", [360, 230], null);
+    // another avatar: its parts asked, the chips the box covers on it
+    vm.runInContext('selection = {faceexpression: "faceexpression002-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    out.faces2 = seen.faces.slice();
+    out.chips2 = element("create-scope").innerHTML;
+    out.scope2 = vm.runInContext("createScope()", sandbox);
+    // off: no box, no area, the chips as picked
+    vm.runInContext('scopeAct({area: "1"})', sandbox);
+    out.off = { overlay: overlay(), area: vm.runInContext("createArea()", sandbox), scope: vm.runInContext("createScope()", sandbox),
+                chips: element("create-scope").innerHTML };
+    await vm.runInContext("makeMotion()", sandbox);
+    await idle();
+    out.offMake = seen.posts[seen.posts.length - 1];
+    // no base: the area alone (no scope), the new graphics' place
+    vm.runInContext('scopeAct({area: "1"})', sandbox);
+    await settle();
+    pointer("down", [300, 170], null); pointer("move", [360, 230], null); pointer("up", [360, 230], null);
+    base.value = "";
+    vm.runInContext("renderCreateScope()", sandbox);
+    out.scratchChips = element("create-scope").innerHTML;
+    await vm.runInContext("makeMotion()", sandbox);
+    await idle();
+    out.scratchMake = seen.posts[seen.posts.length - 1];
+    vm.runInContext(`createDrafts.push({v: 9, draftId: "d9", request: "x", base: "angry", area: {anchor: "spot", box: [-1, -1, 1, 1]}});
+      renderCreateHistory()`, sandbox);
+    out.history = element("create-history").innerHTML;
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));

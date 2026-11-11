@@ -4,7 +4,8 @@
 "use strict";
 
   // ---------------------------------------------------------------- the maker (mode "create", the 모션 tab's)
-  // On the left a base (or none: from scratch) and, with a base, 고칠 범위 (전체 다시, or 일부만 and the parts), the
+  // On the left a base (or none: from scratch) and, with a base, 고칠 범위 (전체 다시, or 일부만 and the parts; 「사용자 설정」
+  // draws a box on the preview, with or without a base: the parts it covers, and where the new graphics go), the
   // request and up to 3 reference images (picked or dropped on the column); 지시서 만들기 asks the AI for a brief first
   // (POST api/motion-brief, the card and the preview's areas: brief.js), 바로 만들기 asks the AI for the motion
   // (POST api/motion-create, a job of its own on the server: the other tabs go on meanwhile; one at a time, 409
@@ -44,30 +45,114 @@
   const PART_IDS = [...PART_NAMES.keys()];
   const partLabel = (p) => PART_NAMES.get(p) ||
     (p.startsWith("mark:") ? `기호 ${p.slice(5)}` : p.startsWith("graphic:") ? `새 그림 ${p.slice(8)}` : p);
-  // 고칠 범위 (under the base, shown when there is a base or a draft to go on from): 전체 다시, or 일부만 and the parts
+  // 고칠 범위 (under the base): 전체 다시, or 일부만 and the chips: the parts and 기호 (SCOPE_PARTS), then 「사용자 설정」 (the
+  // area: a box drawn on the preview). With no base and no draft to go on from, 「사용자 설정」 alone (the new graphics' place)
   let createScopeMode = "all";
-  const createScopeParts = new Set();
+  const createScopeParts = new Set();  // the chips picked (never "graphic": 「사용자 설정」 puts it in)
+  const SCOPE_PARTS = PART_IDS.filter((p) => p !== "graphic");
+  const FIXED_PARTS = SCOPE_PARTS.filter((p) => p !== "mark");  // (motion_parts.FIXED)
+  const COVER_PART = 0.5;  // (motion_brief.COVER_PART: an area covers a part over this share of the part's box, or more)
+  // 「사용자 설정」: while it is on the preview stands at rest with one box over it (drawn, dragged, pulled: brief.js's
+  // areaPointer). The box covers parts (their chips lit, marked 「박스」, and in the scope) and seats the new graphics;
+  // kept as the brief keeps an effect's area (the nearest anchor, r from it), so it stays on another avatar
+  let createAreaOn = false;
+  let createAreaBox = null;    // {anchor, box: [x0, y0, x1, y1] in r} or null (none drawn yet)
+  let createAreaFace = null;   // {key (the selection's JSON), face (as a brief's), parts: {part: [x0, y0, x1, y1] px}}
+  let createAreaAsking = "";   // the key of the avatar whose parts are being asked
+  let createAreaFailed = null; // {key, message}: why that avatar's could not be had (asked again when turned on anew)
+  let areaDrag = null;         // a drag of the box on the preview: {how: "move"|"corner"|"draw", corner, from, start, px}
 
   // the body of POST api/motion-create. Going on from a draft sends it as fromDraft with that draft's own base (the
   // server reads the base from the draft all the same, so the box cannot say another); the reference images go along.
   // A brief settled on the card goes as it is (the server keeps the make to its parts); without one, 일부만's parts go
-  // as the scope (전체 다시, or none picked: no scope, the whole motion)
-  function createBody({ request, style, base, images, continuing, brief, scope }) {
+  // as the scope (전체 다시, or none picked: no scope, the whole motion). The area of 「사용자 설정」 goes when one is drawn
+  function createBody({ request, style, base, images, continuing, brief, scope, area }) {
     const body = { request, style: style || "reuse", base: (continuing ? continuing.base : base) || null };
     if (continuing) body.fromDraft = continuing.draftId;
     if (images?.length) body.images = images.map((im) => ({ mediaType: im.mediaType, data: im.data }));
     if (brief) body.brief = brief;
     else if (scope?.mode === "parts" && scope.parts.length) body.scope = { mode: "parts", parts: [...scope.parts] };
+    if (area) body.area = { anchor: area.anchor, box: [...area.box] };
     return body;
   }
   // the body of POST api/motion-brief: a make's, with the avatar shown (the server sends its anchors and r back)
-  function briefBody({ request, style, base, images, scope, continuing }) {
-    return { ...createBody({ request, style, base, images, scope, continuing }), selection: effectiveSelection(selection) };
+  function briefBody({ request, style, base, images, scope, continuing, area }) {
+    return { ...createBody({ request, style, base, images, scope, continuing, area }), selection: effectiveSelection(selection) };
   }
-  // the scope the chips say: {mode: "all", parts: []} with no base and no draft to go on from (nothing to keep to)
+  // the scope the chips say: {mode: "all", parts: []} with no base and no draft to go on from (nothing to keep to);
+  // under 일부만 the chips picked, the parts the area covers and, with 「사용자 설정」 on, the new graphics
   function createScope() {
     if (!createScopeRoom() || createScopeMode !== "parts") return { mode: "all", parts: [] };
-    return { mode: "parts", parts: PART_IDS.filter((p) => createScopeParts.has(p)) };
+    const lit = areaLit();
+    return { mode: "parts", parts: PART_IDS.filter((p) => createScopeParts.has(p) || lit.has(p) ||
+                                                           (p === "graphic" && createAreaOn)) };
+  }
+  // the area of 「사용자 설정」 as it goes in a body ({anchor, box} in r), null when it is off or none is drawn
+  const createArea = () => (createAreaOn && createAreaBox ? { anchor: createAreaBox.anchor, box: [...createAreaBox.box] } : null);
+  // the parts (motion_parts.FIXED, in its order) a box ([x0, y0, x1, y1] px) covers: COVER_PART of a part's box or more.
+  // partBoxes: {part: [x0, y0, x1, y1] px} (a part whose box is not four numbers with an area is none)
+  function areaParts(px, partBoxes) {
+    return FIXED_PARTS.filter((p) => {
+      const b = partBoxes && Object.hasOwn(partBoxes, p) ? partBoxes[p] : null;
+      if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) return false;
+      const whole = (b[2] - b[0]) * (b[3] - b[1]);
+      if (!(whole > 0)) return false;
+      const w = Math.min(px[2], b[2]) - Math.max(px[0], b[0]), h = Math.min(px[3], b[3]) - Math.max(px[1], b[1]);
+      return w > 0 && h > 0 && (w * h) / whole >= COVER_PART;
+    });
+  }
+  // the area's box in canvas px on the avatar shown (as it is dragged, else as kept), null with none or no face
+  function areaPx() {
+    const f = createAreaOn ? createAreaFace?.face : null;
+    if (!f) return null;
+    if (areaDrag?.px) return areaDrag.px;
+    return createAreaBox ? fromBrief({ kind: "effect", ...createAreaBox }, f) : null;
+  }
+  // the parts the area covers now (a Set; empty when off, none drawn, or the avatar's parts not had)
+  function areaLit() {
+    const px = areaPx();
+    return new Set(px ? areaParts(px, createAreaFace.parts) : []);
+  }
+  // the avatar's parts and face asked (api/motion-create/face) when 「사용자 설정」 is on and the avatar shown is not the
+  // one they are of; the chips and the preview drawn again when they come
+  async function ensureAreaFace() {
+    if (!createAreaOn) return;
+    const sel = effectiveSelection(selection), key = JSON.stringify(sel);
+    if (createAreaFace?.key === key || createAreaAsking === key || createAreaFailed?.key === key) return;
+    if (createAreaFace) { createAreaFace = null; areaDrag = null; renderCreateScope(); }  // (another avatar's)
+    createAreaAsking = key;
+    let res = null, failed = "";
+    try {
+      res = await fetchJson("api/motion-create/face", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selection: sel }) });
+    } catch (e) { failed = e.message; }
+    if (createAreaAsking !== key) return;  // (turned off, or another avatar asked since)
+    createAreaAsking = "";
+    const face = res ? briefFace(res.face) : null;
+    if (face) createAreaFace = { key, face, parts: res.parts && typeof res.parts === "object" ? res.parts : {} };
+    else createAreaFailed = { key, message: failed || "기준점을 받지 못했습니다" };
+    renderCreateScope();
+    if (mode === "create") showCreateDraft();
+  }
+  // 「사용자 설정」 on (일부만 when there is a scope: the box picks parts) or off (the box and its marks gone, the preview
+  // played again)
+  function setCreateArea(on) {
+    createAreaOn = on;
+    areaDrag = null;
+    createAreaFailed = null;
+    if (on && createScopeRoom()) createScopeMode = "parts";
+    if (!on) { createAreaBox = null; createAreaAsking = ""; }
+    renderCreateScope();
+    if (mode === "create") showCreateDraft();
+    else ensureAreaFace();
+  }
+  // what the preview says while 「사용자 설정」 is on
+  function areaStatus() {
+    if (createAreaFailed) return `사용자 설정 · 이 아바타의 부위 자리를 받지 못했습니다: ${createAreaFailed.message}`;
+    if (!createAreaFace) return "사용자 설정 · 이 아바타의 부위 자리를 받는 중…";
+    const parts = createScopeRoom() ? "박스가 절반 이상 덮는 부위가 고칠 범위에 더해지고, " : "";
+    return (createAreaBox ? "사용자 설정 · 박스를 끌어 옮기고 모서리로 크기를 바꿉니다. 빈 곳을 끌면 새로 그립니다. "
+      : "사용자 설정 · 프리뷰를 끌어 박스를 그립니다. ") + `${parts}새 그림은 박스 안에 들어갑니다.`;
   }
   const createScopeRoom = () => !!(createContinuing || $("create-base").value);
   // the chip above the request: "v3을 이어서 고치는 중" (을 or 를 by how the number is read: 일·삼·육·칠·팔·영 end in a consonant)
@@ -88,6 +173,7 @@
     if (from) tags.push([`v${from.v}에서`, `v${from.v}에서 이어서 고친 시안`]);
     if (typeof d.revertOf === "string") tags.push([`${partLabel(d.revertOf)} 되돌림`, "AI 없이 이 부위만 이전 것으로 되돌린 시안"]);
     if (d.brief) tags.push(["지시서", "지시서를 고쳐서 만든 시안"]);
+    if (d.area) tags.push(["사용자 설정", "프리뷰에 그린 박스로 고칠 부위와 새 그림의 자리를 정한 시안"]);
     return tags.map(([text, title]) => `<span class="create-tag" title="${esc(title)}">${esc(text)}</span>`).join("");
   }
   // 범위 밖 변경: the parts a draft changed outside its scope, the AI's reason, and a 되돌리기 each ("" when none)
@@ -161,24 +247,37 @@
   }
   $("create-base").onchange = () => renderCreateScope();
 
-  // 고칠 범위: 전체 다시 | 일부만, and the chips (a chip pressed under 전체 다시 makes it 일부만); hidden with nothing to
-  // keep to (no base, no draft gone on from)
+  // 고칠 범위: 전체 다시 | 일부만, and the chips (a chip pressed under 전체 다시 makes it 일부만); a part the area covers is
+  // on with a 「박스」 mark (not one picked: it follows the box). With nothing to keep to (no base, no draft gone on
+  // from) 「사용자 설정」 alone
   function renderCreateScope() {
-    const box = $("create-scope"), room = createScopeRoom(), some = createScopeMode === "parts";
-    box.hidden = !room;
-    box.classList.toggle("all", !some);
-    if (!room) { box.innerHTML = ""; return; }
+    const box = $("create-scope"), room = createScopeRoom(), some = room && createScopeMode === "parts";
+    box.hidden = false;
+    box.classList.toggle("all", room && !some);
+    const area = `<button type="button" class="create-chip area" data-area="1" aria-pressed="${createAreaOn}" ` +
+      `title="프리뷰에 박스를 그립니다. ${room ? "박스가 절반 이상 덮는 부위를 고치고, " : ""}새 그림은 박스 안에 들어갑니다">사용자 설정</button>`;
+    if (!room) {
+      box.innerHTML = `<span class="create-label">새 그림 자리</span><div class="create-chips">${area}</div>`;
+      return;
+    }
+    const lit = some ? areaLit() : new Set();
     const mode = (m, text, title) =>
       `<button type="button" data-scope="${m}" aria-pressed="${createScopeMode === m}" title="${title}">${text}</button>`;
+    const chip = (p) => {
+      const picked = some && createScopeParts.has(p), boxed = !picked && lit.has(p);
+      return `<button type="button" class="create-chip${boxed ? " boxed" : ""}" data-part="${p}" aria-pressed="${picked || boxed}"` +
+        `${boxed ? ` title="사용자 설정의 박스가 덮는 부위입니다(박스를 옮기면 따라 바뀝니다)"` : ""}>${esc(PART_NAMES.get(p))}` +
+        `${boxed ? `<span class="create-chip-box">박스</span>` : ""}</button>`;
+    };
     box.innerHTML = `<span class="create-label">고칠 범위</span><div class="create-scope-mode" role="group" aria-label="고칠 범위">` +
       mode("all", "전체 다시", "요청에 맞게 모션 전체를 다시 만듭니다") +
       mode("parts", "일부만", "고른 부위만 고치고, 나머지는 이어지는 데 꼭 필요한 만큼만 바뀝니다. 범위 밖에서 바뀐 부위는 시안에 따로 보입니다") +
-      `</div><div class="create-chips">${PART_IDS.map((p) => `<button type="button" class="create-chip" data-part="${p}" ` +
-        `aria-pressed="${some && createScopeParts.has(p)}">${esc(PART_NAMES.get(p))}</button>`).join("")}</div>`;
+      `</div><div class="create-chips">${SCOPE_PARTS.map(chip).join("")}${area}</div>`;
   }
   function scopeAct(d) {
+    if (d.area !== undefined) { setCreateArea(!createAreaOn); return; }
     if (d.scope === "all" || d.scope === "parts") createScopeMode = d.scope;
-    else if (PART_NAMES.has(d.part)) {
+    else if (SCOPE_PARTS.includes(d.part)) {
       if (createScopeMode !== "parts") { createScopeMode = "parts"; createScopeParts.add(d.part); }
       else if (createScopeParts.has(d.part)) createScopeParts.delete(d.part);
       else createScopeParts.add(d.part);
@@ -212,7 +311,7 @@
     // from the draft; 다시 해석 asks the AI with it). Its graphics are the draft's own: not edited on the preview
     if (d.brief) {
       openBrief({ brief: d.brief, fixes: [], usage: null, mode: d.mode, face: null, fresh: [], own: d.v },
-                { request: d.request, base: d.base || null, style: d.style, continuing: createContinuing });
+                { request: d.request, base: d.base || null, style: d.style, continuing: createContinuing, area: d.area || null });
     }
     $("create-request").focus();
   }
@@ -354,15 +453,16 @@
   };
   // 바로 만들기 (the boxes as they are, 일부만's parts as the scope), and 이대로 만들기 (a brief settled on the card: made
   // with what the brief was asked with, its base and the draft it goes on from, and the request and images as they are
-  // now; the request the brief was asked with when the box is empty). Taken, the card is done. Whether the server took it
+  // now; the request the brief was asked with when the box is empty). Taken, the card is done. Whether the server took it.
+  // The area of 「사용자 설정」 goes along: the one drawn now, or with a brief the one it was asked with (kept on the draft)
   async function makeMotion({ brief = null } = {}) {
     if (createJob) return false;
     const request = requestText(brief ? createBrief.asked.request : "");
     if (!request) return false;
     const from = brief ? createBrief.asked
-      : { base: $("create-base").value, style: $("create-style").value, continuing: createContinuing };
+      : { base: $("create-base").value, style: $("create-style").value, continuing: createContinuing, area: createArea() };
     const body = createBody({ request, style: from.style, base: from.base, images: createImages, continuing: from.continuing,
-                              brief, scope: brief ? null : createScope() });
+                              brief, scope: brief ? null : createScope(), area: from.area || null });
     const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, images: createImages.length };
     // (the draft this make goes on from: another 이어서 고치기 pressed since, while the brief was out or the POST in
     // flight, is not this make's and stays)
@@ -383,9 +483,10 @@
     if (createJob) return false;
     const request = requestText(fallback);
     if (!request) return false;
-    const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing };
+    const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
+                    area: createArea() };
     const body = briefBody({ request, style: asked.style, base: asked.base, images: createImages, scope: createScope(),
-                             continuing: asked.continuing });
+                             continuing: asked.continuing, area: asked.area });
     asked.base = body.base;  // (a draft's own base)
     asked.style = body.style;
     const job = await sendCreateJob("api/motion-brief", body, "brief");
@@ -555,10 +656,16 @@
       drawAvatar(frame, selection, { animate: false, emoji: false });
       $("scrub").max = "0"; playerLength(0); $("btn-play").textContent = "▶";
     };
+    ensureAreaFace();  // (「사용자 설정」 on: the parts of the avatar shown, asked again when it is another)
     renderBriefOverlay();
     if (createBrief) {  // (the brief card is open: the avatar at rest, the brief's new graphics drawn over it to edit)
       still();
       createStatus(briefStatus());
+      return;
+    }
+    if (createAreaOn) {  // (「사용자 설정」: the avatar at rest, the area's box drawn over it)
+      still();
+      createStatus(areaStatus());
       return;
     }
     if (!d) { still(); createStatus("요청을 쓰고 「지시서 만들기」나 「바로 만들기」를 누르면 여기에서 재생됩니다."); return; }

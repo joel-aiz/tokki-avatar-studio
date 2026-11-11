@@ -499,6 +499,11 @@
   .brief-acts button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   .create-chips, .brief-chips { display: flex; flex-wrap: wrap; gap: 4px; }
   .create-scope.all .create-chip { opacity: .55; }
+  /* 사용자 설정: its chip set apart (on under 전체 다시 too), a part the box covers dashed with a 「박스」 mark */
+  .create-scope.all .create-chip.area { opacity: 1; }
+  .create-chip:not(.area) + .create-chip.area { margin-left: 8px; }
+  .create-chip.boxed { border-style: dashed; }
+  .create-chip-box { margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 10.5px; background: var(--accent); color: #fff; }
   .create-make { display: flex; gap: 8px; }
   .create-make .primary { flex: 1; }
   .create-sub.outside .create-outside-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 2px; color: var(--muted); }

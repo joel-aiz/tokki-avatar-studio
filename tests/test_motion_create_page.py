@@ -185,14 +185,16 @@ def test_the_page_has_the_style_menu_the_chip_and_the_panel():
 def test_the_scope_chips_go_with_the_brief_and_the_make():
     out = run("scope")
     assert out["none"] == {"mode": "all", "parts": []}                    # (no base: no chips)
-    assert out["parts"] == {"mode": "parts", "parts": ["mouth", "graphic"]}
+    assert out["parts"] == {"mode": "parts", "parts": ["mouth"]}  # (a 「graphic」 chip is no chip now)
     assert out["briefBody"]["scope"] == out["parts"] and out["makeBody"]["scope"] == out["parts"]
     assert out["briefBody"]["selection"] == {"faceexpression": "faceexpression001-01"}, out  # (the avatar shown)
-    assert out["hidden"] == [True, False], out  # (the chips: hidden with no base, shown with one)
+    assert out["hidden"] == [False, False], out
+    # (no base: 「사용자 설정」 alone, the new graphics' place; with one the parts, 기호 and 「사용자 설정」, no 「새 그림」)
+    assert "사용자 설정" in out["noBase"] and "data-part=" not in out["noBase"], out["noBase"]
     chips = re.findall(r'data-part="(\w+)"[^>]*>([^<]+)<', out["chips"])
     assert chips == [("eyes", "눈"), ("brows", "눈썹"), ("mouth", "입"), ("cheeks", "볼"), ("head", "고개"),
-                     ("arm_L", "팔 왼쪽"), ("arm_R", "팔 오른쪽"), ("body", "몸"), ("mark", "기호"),
-                     ("graphic", "새 그림")], chips
+                     ("arm_L", "팔 왼쪽"), ("arm_R", "팔 오른쪽"), ("body", "몸"), ("mark", "기호")], chips
+    assert ">새 그림<" not in out["chips"] and 'data-part="graphic"' not in out["chips"] and re.search(r'data-area="1"[^>]*>사용자 설정<', out["chips"]), out["chips"]
     assert out["allBody"] == {"request": "x", "style": "reuse", "base": "angry"}, out  # (전체 다시: no scope sent)
 
 
@@ -251,10 +253,68 @@ def test_an_area_drawn_on_the_preview_is_kept_from_the_nearest_anchor_in_r():
     assert out["markR"] == pytest.approx(3.5 * 30 / 2), out  # (a mark's circle: its size, in px)
 
 
+def test_the_parts_an_area_covers_are_those_it_covers_half_of_or_more():
+    """A box over 60% of the eyes' box picks the eyes; 20% of the head's is not the head; the order is FIXED's, and a
+    part's box that is none (not four numbers, no area) is no part."""
+    assert run("area-parts")["parts"] == [["eyes"], [], [], ["eyes", "mouth"]]
+
+
+def chip_states(html):
+    """{part: "direct" | "box" | "off"} of the scope's chips (a chip lit by the area has its 「박스」 mark)."""
+    states = {}
+    for part, attrs, inner in re.findall(r'<button[^>]*data-part="(\w+)"([^>]*)>(.*?)</button>', html):
+        on = 'aria-pressed="true"' in attrs
+        states[part] = ("box" if "박스" in inner else "direct") if on else "off"
+    return states
+
+
+def test_an_area_drawn_for_user_setting_picks_the_parts_it_covers_and_goes_with_the_make():
+    out = run("area-scope")
+    # no base: the chip alone
+    assert out["noBase"]["hidden"] is False and "data-part=" not in out["noBase"]["html"], out["noBase"]
+    assert "사용자 설정" in out["noBase"]["html"], out["noBase"]
+    # on: the avatar's parts asked, the preview at rest with the overlay (no box yet), 새 그림 in the scope
+    assert out["faces"] == [{"faceexpression": "faceexpression001-01"}], out["faces"]
+    assert out["on"]["overlay"]["hidden"] is False and "brief-box" not in out["on"]["overlay"]["html"], out["on"]
+    assert "사용자 설정" in out["on"]["status"] and "끌어" in out["on"]["status"], out["on"]["status"]
+    assert out["on"]["scope"] == {"mode": "parts", "parts": ["mouth", "graphic"]} and out["on"]["area"] is None, out["on"]
+    # the box over the eyes: their chip lit by it (a 「박스」 mark, not as one picked), as it is dragged and after
+    assert chip_states(out["dragging"])["eyes"] == "box", out["dragging"]
+    states = chip_states(out["chips"])
+    assert states["eyes"] == "box" and states["mouth"] == "direct" and states["head"] == "off", states
+    assert re.search(r'data-area="1"[^>]*aria-pressed="true"', out["chips"]), out["chips"]
+    assert "brief-box" in out["drawn"]["html"] and "사용자 설정" in out["drawn"]["html"], out["drawn"]
+    box = [(300 - 350) / 30, (170 - 190) / 30, (360 - 350) / 30, (230 - 190) / 30]
+    assert out["area"]["anchor"] == "spot" and out["area"]["box"] == pytest.approx(box, abs=0.001), out["area"]
+    assert out["scope"] == {"mode": "parts", "parts": ["eyes", "mouth", "graphic"]}, out["scope"]
+    make = out["make"]
+    assert make["scope"] == out["scope"] and make["area"] == out["area"], make
+    assert out["briefBody"]["scope"] == out["scope"] and out["briefBody"]["area"] == out["area"], out["briefBody"]
+    # the card's boxes take the overlay while it is open; the area's again when it closes
+    assert "새 그림의 자리와 영역" in out["card"]["html"] and "사용자 설정" not in out["card"]["html"], out["card"]
+    assert out["afterCard"]["hidden"] is False and "사용자 설정" in out["afterCard"]["html"], out["afterCard"]
+    assert out["pulled"]["box"] == pytest.approx([box[0], box[1], (420 - 350) / 30, (290 - 190) / 30], abs=0.001), out
+    # another avatar: its parts asked, the chips by where they are on it
+    assert out["faces2"][-1] == {"faceexpression": "faceexpression002-01"} and len(out["faces2"]) == 2, out["faces2"]
+    states2 = chip_states(out["chips2"])
+    assert states2["eyes"] == "off" and states2["brows"] == "box" and states2["mouth"] == "direct", states2
+    assert out["scope2"] == {"mode": "parts", "parts": ["brows", "mouth", "graphic"]}, out["scope2"]
+    # off: no box, no area, the chips as picked, the make with no area
+    assert out["off"]["overlay"] == {"hidden": True, "html": ""} and out["off"]["area"] is None, out["off"]
+    assert out["off"]["scope"] == {"mode": "parts", "parts": ["mouth"]} and "create-chip-box" not in out["off"]["chips"], out
+    assert set(chip_states(out["off"]["chips"]).values()) == {"direct", "off"}, out["off"]["chips"]
+    assert "area" not in out["offMake"] and out["offMake"]["scope"] == out["off"]["scope"], out["offMake"]
+    # no base: the area alone sets the new graphics' place (no scope)
+    assert "data-part=" not in out["scratchChips"] and 'aria-pressed="true"' in out["scratchChips"], out["scratchChips"]
+    assert "scope" not in out["scratchMake"] and out["scratchMake"]["area"]["anchor"] == "spot", out["scratchMake"]
+    tags = re.findall(r'<span class="create-tag"[^>]*>([^<]+)</span>', out["history"])
+    assert tags.count("사용자 설정") == 1, tags
+
+
 def test_going_on_from_a_draft_opens_its_brief():
     out = run("continue-brief")
     assert out["posts"][-1]["fromDraft"] == "d1" and out["card"]  # (the brief job asked with the draft)
-    assert out["chip"] is False and out["scopeHidden"] is False, out  # (still going on from v1, its chips shown)
+    assert out["chip"] is False and out["partChips"] is True, out  # (still going on from v1, its chips shown)
 
 
 def test_going_on_from_another_draft_closes_a_card_of_the_draft_before():
@@ -276,10 +336,10 @@ def test_going_on_from_a_draft_with_a_brief_opens_its_own_brief_without_asking_t
     make = out["make"]
     assert make["fromDraft"] == "d1" and make["base"] == "angry" and make["brief"]["graphics"][0]["size"] == "head", make
     assert make["request"] == "불꽃", make  # (the box empty: the draft's own request)
-    assert out["after"] == {"card": True, "chip": True, "scope": True}, out  # (taken: the base box is the designer's again)
+    assert out["after"] == {"card": True, "chip": True, "scope": False}, out  # (taken: the base box is the designer's again)
     assert out["reask"]["fromDraft"] == "d1" and out["reasked"] == {"own": None, "face": True}, out
-    # ✕ closes the draft's card with the chip, and the chips follow the base box put back (none: hidden)
-    assert out["scope"] == [True, False] and out["cancelled"] == {"card": True, "scope": True, "base": ""}, out
+    # ✕ closes the draft's card with the chip, and the chips follow the base box put back (none: no part chips)
+    assert out["scope"] == [False, True] and out["cancelled"] == {"card": True, "scope": False, "base": ""}, out
     assert out["faces"] == [None, None, True], out  # (a face with no anchor known is no face to draw on)
 
 
