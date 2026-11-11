@@ -167,16 +167,13 @@
         "note": "화난 얼굴은 그대로 두고, 머리 위에서 불꽃이 로켓처럼 솟구쳐 터지며 불똥이 흩어진 뒤 줄어들며 사라진다."
       },
       "brief": {
-        "parts": ["mouth", "graphic:flame"],
+        "parts": ["graphic:flame"],
         "frames": 60,
         "graphics": [
           {"name": "flame", "what": "불꽃", "kind": "effect", "anchor": "top", "at": [0, 0],
-           "box": [-2.0, -4.0, 2.0, 0.5], "size": "mark", "move": "rise", "count": 1, "from": 10, "to": 48},
-          {"name": "note", "what": "음표", "kind": "mark", "anchor": "spot", "at": [0, 0],
-           "box": [0, 0, 0, 0], "size": "mark", "move": "stay", "count": 1, "from": 20, "to": 40}
+           "box": [-2.0, -4.0, 2.0, 0.5], "size": "mark", "move": "rise", "count": 1, "from": 10, "to": 48}
         ],
         "timeline": [
-          {"target": "eyes", "from": 4, "to": 54},
           {"target": "graphic:flame", "from": 10, "to": 48}
         ],
         "note": ""

@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import catalog_rig  # noqa: E402
 import local_settings  # noqa: E402
 import motion_ai  # noqa: E402
+import motion_brief  # noqa: E402
+import motion_graphics  # noqa: E402
 import studio_server  # noqa: E402
 import user_motions  # noqa: E402
 
@@ -527,3 +529,254 @@ def test_what_a_make_goes_on_from_stays_out_of_the_logs(server, tmp_path, monkey
     assert done["state"] == "done" and asked[1]["note"] == "PREVNOTE-0001"
     shown = json.dumps(done, ensure_ascii=False) + (tmp_path / "timing.jsonl").read_text()
     assert "PREVNOTE-0001" not in shown
+
+
+# ---- the brief (지시서): a job before the make, the make held to it, the parts changed outside it and each put back
+
+SELECTION = {"faceexpression": "faceexpression001-01"}
+GOOD_BRIEF = next(e["brief"] for e in motion_ai._examples() if e["id"] == "flame")  # (the flame effect only)
+EYES_WHY = "화난 눈을 더 찡그려야 불꽃과 이어집니다"
+ZERO = {"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0}
+
+
+def eyes_too(seen=None):
+    """motion_ai.generate answering as the fake does, with the eyes made heavy too and a reason for it (a part outside
+    a brief of the flame alone); what it was asked with written down in `seen`."""
+    real = motion_ai.generate
+
+    def answer(request, base, images, style="reuse", previous=None, brief=None, scope=None):
+        if seen is not None:
+            seen.append({"request": request, "base": base, "previous": previous, "brief": brief, "scope": scope})
+        got = real(request, base, images, style, previous, brief=brief, scope=scope)
+        got["edit"]["keys"] = [{"frame": 0, "pose": []}, {"frame": 12, "pose": [{"name": "lid_heavy", "value": 0.7}]},
+                               {"frame": 46, "pose": [{"name": "lid_heavy", "value": 0.7}]}, {"frame": 60, "pose": []}]
+        got["edit"]["reasons"] = [{"part": "eyes", "why": EYES_WHY}]
+        return got
+    return answer
+
+
+def draft_file(tmp_path, draft_id):
+    return json.loads((tmp_path / "drafts" / f"{draft_id}.json").read_text())
+
+
+def test_a_brief_is_a_job_of_the_makers_queue(server):
+    job = server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION}, expect=202)
+    assert job["action"] == "brief"
+    done = server.wait(job["id"])
+    assert done["state"] == "done" and done["result"]["brief"]["graphics"][0]["name"] == "flame"
+    result = done["result"]
+    assert set(result) == {"brief", "fixes", "usage", "mode", "face", "fresh"}
+    assert set(result["face"]) == {"canvas", "r", "anchors", "sizes"} and result["fresh"] == ["flame"]
+    assert result["brief"] == GOOD_BRIEF and result["fixes"] == [] and result["usage"]["costUsd"] == 0
+    assert set(result["face"]["anchors"]) == set(motion_graphics.ANCHORS)
+    assert set(result["face"]["sizes"]) == set(motion_brief.SIZES)
+
+
+def test_a_brief_and_a_make_never_go_at_once(server, monkeypatch):
+    release, asked = threading.Event(), threading.Event()
+    real = motion_ai.ask_brief
+
+    def slow(*args, **kwargs):
+        asked.set()
+        release.wait(60)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(motion_ai, "ask_brief", slow)
+    job = server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION}, expect=202)
+    try:
+        assert asked.wait(30)
+        assert server.post("/api/motion-create", {"request": "또"}, expect=409)["error"]
+        assert server.post("/api/motion-brief", {"request": "또", "selection": SELECTION}, expect=409)["error"]
+    finally:
+        release.set()
+    assert server.wait(job["id"])["state"] == "done"
+
+
+def test_the_face_of_the_reference_avatar_is_the_reference_record():
+    from catalog_model import Catalog
+    ref = motion_graphics.reference()
+    face = studio_server.face_of(Catalog(), {"faceexpression": ref["face"]})
+    assert face["canvas"] == ref["canvas"] and abs(face["r"] - ref["r"]) < 0.5
+    for name, (x, y) in ref["anchors"].items():
+        assert abs(face["anchors"][name][0] - x) < 0.5 and abs(face["anchors"][name][1] - y) < 0.5, name
+    assert face["sizes"] == {s: motion_brief.size_target(s) for s in motion_brief.SIZES}
+    json.dumps(face)  # (all of it plain numbers)
+    assert studio_server.face_of(Catalog(), {})["r"] == face["r"]  # (no face chosen: the sample face, as rigged)
+
+
+def test_a_wrong_brief_or_scope_is_refused_before_asking(server, monkeypatch):
+    asked = []
+    monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
+    monkeypatch.setattr(motion_ai, "ask_brief", lambda *a, **k: asked.append(1))
+    jobs_before = len(server.get("/api/jobs"))
+    for body in ({"request": "x", "brief": {**GOOD_BRIEF, "parts": ["toes"]}},
+                 {"request": "x", "brief": {**GOOD_BRIEF, "graphics": [{}]}}, {"request": "x", "brief": "flame"},
+                 {"request": "x", "scope": {"mode": "parts", "parts": ["toes"]}},
+                 {"request": "x", "scope": {"mode": "some"}}, {"request": "x", "scope": ["mouth"]}):
+        assert server.post("/api/motion-create", body, expect=400)["error"], body
+    for body in ({"request": "x", "selection": SELECTION, "scope": {"mode": "parts", "parts": ["toes"]}},
+                 {"request": "x", "selection": SELECTION, "scope": {"mode": "some"}},
+                 {"request": "x"}, {"request": "x", "selection": ["face"]}, {"request": "", "selection": SELECTION},
+                 {"request": "x", "selection": SELECTION, "fromDraft": "0" * 12},
+                 {"request": "x", "selection": SELECTION, "base": "nope"}):
+        assert server.post("/api/motion-brief", body, expect=400)["error"], body
+    assert asked == [] and len(server.get("/api/jobs")) == jobs_before
+
+
+def test_a_make_with_a_brief_keeps_it_and_says_what_changed_outside(server, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", eyes_too(seen))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF})
+    assert seen[0]["brief"] == GOOD_BRIEF and not seen[0]["scope"]  # (the brief's parts are the scope)
+    assert r["outside"] == [{"part": "eyes", "label": "눈", "why": EYES_WHY}]
+    assert r["compare"] == {"base": "angry"} and r["brief"] == GOOD_BRIEF and r["scope"] == ["graphic:flame"]
+    assert any("지시서" in f for f in r["fixes"])  # (the flame fitted to the brief's box)
+    draft = draft_file(tmp_path, r["draftId"])
+    for key in ("brief", "scope", "outside", "compare"):
+        assert draft[key] == r[key], key
+    # a reason the AI gave is said only for a part changed outside the scope
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": {**GOOD_BRIEF, "parts": ["eyes", "graphic"]}})
+    assert r["outside"] == [] and r["scope"] == ["eyes", "graphic"]
+
+
+def test_the_scope_without_a_brief_is_the_parts_compared(server, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", eyes_too(seen))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "scope": {"mode": "parts", "parts": ["graphic"]}})
+    assert seen[0]["scope"] == ["graphic"] and seen[0]["brief"] is None
+    assert r["brief"] is None and r["scope"] == ["graphic"] and [o["part"] for o in r["outside"]] == ["eyes"]
+
+
+def test_no_scope_no_outside(server, monkeypatch):
+    monkeypatch.setattr(motion_ai, "generate", eyes_too())
+    for body in ({"request": FLAME_REQUEST, "base": "angry"},
+                 {"request": FLAME_REQUEST, "base": "angry", "brief": {**GOOD_BRIEF, "parts": []}},
+                 {"request": FLAME_REQUEST, "base": "angry", "scope": {"mode": "all"}}):
+        r = make(server, body)
+        assert r["outside"] == [] and r["scope"] == [] and r["compare"] == {"base": "angry"}, body
+    r = make(server, {"request": "배고파하는 모션", "scope": {"mode": "parts", "parts": ["mouth"]}})
+    assert r["outside"] == [] and r["compare"] is None  # (nothing to compare with: made from rest)
+
+
+def test_reverting_a_part_makes_a_new_draft_without_asking(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(motion_ai, "generate", eyes_too())
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF})
+    asked = []
+    monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
+    jobs_before = len(server.get("/api/jobs"))
+    r = server.post("/api/motion-create/revert", {"draftId": first["draftId"], "part": "eyes"}, expect=200)
+    assert r["draftId"] != first["draftId"] and r["from"] == first["draftId"] and r["revertOf"] == "eyes"
+    assert r["usage"] == ZERO and r["outside"] == [] and asked == [] and len(server.get("/api/jobs")) == jobs_before
+    for key in ("brief", "scope", "compare", "base", "style"):
+        assert r[key] == first[key], key
+    assert set(r) >= {"draftId", "edit", "fixes", "warnings", "usage", "note", "mode", "base", "style", "from",
+                      "graphics", "brief", "scope", "outside", "compare", "revertOf"}
+    assert [g["name"] for g in r["graphics"]] == ["flame"]
+    draft = draft_file(tmp_path, r["draftId"])
+    assert draft["revertOf"] == "eyes" and draft["from"] == first["draftId"] and draft["outside"] == []
+    # the new draft previews and goes on as any other
+    assert studio_server.clean_preview({"draftId": r["draftId"], "selection": {}})[0].frames == 60
+    for bad in ({"draftId": first["draftId"], "part": "toes"}, {"draftId": first["draftId"], "part": "mark"},
+                {"draftId": first["draftId"]}, {"draftId": "0" * 12, "part": "eyes"}, {"part": "eyes"}, ["x"]):
+        assert server.post("/api/motion-create/revert", bad, expect=400)["error"], bad
+
+
+def test_reverting_puts_a_part_back_as_the_draft_gone_on_from_had_it(server, tmp_path, monkeypatch):
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", eyes_too(seen))
+    second = make(server, {"request": "더", "fromDraft": first["draftId"], "brief": GOOD_BRIEF})
+    assert second["compare"] == {"draft": first["draftId"]} and [o["part"] for o in second["outside"]] == ["eyes"]
+    r = server.post("/api/motion-create/revert", {"draftId": second["draftId"], "part": "eyes"}, expect=200)
+    assert r["outside"] == [] and r["compare"] == {"draft": first["draftId"]}
+
+
+def test_reverting_with_nothing_to_compare_is_refused(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(motion_ai, "generate", eyes_too())
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    second = make(server, {"request": "더", "fromDraft": first["draftId"], "brief": GOOD_BRIEF})
+    (tmp_path / "drafts" / f"{first['draftId']}.json").unlink()
+    out = server.post("/api/motion-create/revert", {"draftId": second["draftId"], "part": "eyes"}, expect=400)
+    assert out["error"] == "비교할 이전 시안이 없습니다"
+    # a base gone from the motions
+    third = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF})
+    path = tmp_path / "drafts" / f"{third['draftId']}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "compare": {"base": "no_such_motion"}}))
+    out = server.post("/api/motion-create/revert", {"draftId": third["draftId"], "part": "eyes"}, expect=400)
+    assert out["error"] == "비교할 이전 시안이 없습니다"
+    # made from rest: nothing before it
+    rest = make(server, {"request": "배고파하는 모션"})
+    out = server.post("/api/motion-create/revert", {"draftId": rest["draftId"], "part": "eyes"}, expect=400)
+    assert out["error"] == "비교할 이전 시안이 없습니다"
+
+
+def test_a_draft_kept_before_briefs_still_goes_on_and_previews(server, tmp_path, monkeypatch):
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF})
+    path = tmp_path / "drafts" / f"{first['draftId']}.json"
+    old = {k: v for k, v in json.loads(path.read_text()).items() if k not in ("brief", "scope", "outside", "compare")}
+    path.write_text(json.dumps(old))
+    assert studio_server.clean_preview({"draftId": first["draftId"], "selection": {}})[0].frames == 60
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", eyes_too(seen))
+    second = make(server, {"request": "더", "fromDraft": first["draftId"], "scope": {"mode": "parts",
+                                                                                   "parts": ["graphic"]}})
+    assert second["from"] == first["draftId"] and second["compare"] == {"draft": first["draftId"]}
+    assert [o["part"] for o in second["outside"]] == ["eyes"]
+    briefs = []
+    real = motion_ai.ask_brief
+    monkeypatch.setattr(motion_ai, "ask_brief", lambda *a, **k: briefs.append(k) or real(*a, **k))
+    done = server.wait(server.post("/api/motion-brief", {"request": "더", "fromDraft": first["draftId"],
+                                                         "selection": SELECTION}, expect=202)["id"])
+    assert done["state"] == "done" and briefs[0]["previous_brief"] is None
+
+
+def test_a_brief_from_a_draft_goes_on_from_its_brief(server, monkeypatch):
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF})
+    briefs = []
+    real = motion_ai.ask_brief
+    monkeypatch.setattr(motion_ai, "ask_brief", lambda *a, **k: briefs.append((a, k)) or real(*a, **k))
+    done = server.wait(server.post("/api/motion-brief", {"request": "더 크게", "fromDraft": first["draftId"],
+                                                         "base": "cry", "style": "new",
+                                                         "scope": {"mode": "parts", "parts": ["graphic"]},
+                                                         "selection": SELECTION}, expect=202)["id"])
+    assert done["state"] == "done"
+    (request, base, images), kw = briefs[0][0][:3], briefs[0][1]
+    assert base.name == "angry" and kw["previous_brief"] == GOOD_BRIEF and kw["scope"] == ["graphic"]
+    assert done["result"]["fresh"] == []  # (the flame is the draft's already)
+
+
+def test_the_reasons_a_draft_kept_are_not_sent_back(server, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", eyes_too(seen))
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF})
+    assert draft_file(tmp_path, first["draftId"])["edit"]["reasons"] == [{"part": "eyes", "why": EYES_WHY}]
+    make(server, {"request": "더", "fromDraft": first["draftId"]})
+    assert seen[1]["previous"]["reasons"] == [] and seen[1]["previous"]["keys"] == first["edit"]["keys"]
+    assert draft_file(tmp_path, first["draftId"])["edit"]["reasons"] == [{"part": "eyes", "why": EYES_WHY}]
+
+
+def test_the_brief_and_the_reasons_stay_out_of_the_logs(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(motion_ai, "generate", eyes_too())
+    brief = {**GOOD_BRIEF, "note": "BRIEFNOTE-0001",
+             "graphics": [{**GOOD_BRIEF["graphics"][0], "what": "BRIEFWHAT-0001"}]}
+    done = server.wait(server.post("/api/motion-create", {"request": FLAME_REQUEST, "base": "angry", "brief": brief,
+                                                          "scope": {"mode": "parts", "parts": ["graphic"]}})["id"])
+    assert done["state"] == "done" and done["result"]["outside"][0]["why"] == EYES_WHY
+    brief_job = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry",
+                                                              "selection": SELECTION,
+                                                              "scope": {"mode": "parts", "parts": ["graphic"]}})["id"])
+    assert brief_job["state"] == "done"
+    logged = (tmp_path / "timing.jsonl").read_text() + json.dumps(
+        [{k: j[k] for k in ("label", "log", "message")} for j in (done, brief_job)], ensure_ascii=False)
+    for secret in ("BRIEFNOTE-0001", "BRIEFWHAT-0001", EYES_WHY, "graphic:flame", "graphic\""):
+        assert secret not in logged, secret
+
+
+def test_the_brief_and_the_revert_take_json_from_this_server_only(server):
+    for path in ("/api/motion-brief", "/api/motion-create/revert"):
+        assert path in studio_server.MOTION_POSTS
+        data = json.dumps({"request": "x", "selection": SELECTION}).encode()
+        status, out = _raw(server, "POST", path, data, {"Content-Type": "application/json",
+                                                        "Origin": "http://evil.example"})
+        assert status == 403, (path, status, out)
+        status, out = _raw(server, "POST", path, data, {"Content-Type": "text/plain"})
+        assert status == 415, (path, status, out)

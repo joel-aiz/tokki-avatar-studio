@@ -100,15 +100,30 @@ API (JSON)
                               "data": base64, at most 5 MB}, at most 3], "style"?: "reuse" (default) | "new" (the designer's way
                               with graphics: motion_ai.STYLES), "fromDraft"?: a kept draft's id to go on from (its
                               own base is the base, a "base" sent with it is not read; its kept edit layer, never one
-                              the body carries, is what the AI changes; 400 for a draft not kept)} -> a job (action
-                              "create", as /api/jobs: run by a worker of its own, so the other jobs never wait behind
-                              it; 409 while one is going) asking the AI for the motion; its "result": {"draftId",
-                              "edit", "fixes", "warnings", "usage", "note", "mode" (the connection's), "base",
-                              "style", "from" (the draft it went on from or null), "graphics": [{"name", "anchor",
-                              "svg"}] (the motion's graphics, drawn by the studio from the cleaned numbers; [] when
-                              none)}, the draft kept in build/motion_drafts/<draftId>.json (the 50 newest; one kept
-                              before these fields has none of them); "usage" on the job when the AI answered (paid
-                              for) even if the answer could not be used
+                              the body carries, is what the AI changes, its reasons emptied; 400 for a draft not
+                              kept), "brief"?: the brief the designer settled (motion_brief.clean_brief; 400 for one
+                              it refuses), "scope"?: {"mode": "all"} | {"mode": "parts", "parts": [...]}
+                              (motion_brief.clean_scope; 400 likewise)} -> a job (action "create", as /api/jobs: run
+                              by a worker of its own, so the other jobs never wait behind it; 409 while a make or a
+                              brief is going) asking the AI for the motion; its "result": {"draftId", "edit",
+                              "fixes", "warnings", "usage", "note", "mode" (the connection's), "base", "style", "from"
+                              (the draft it went on from or null), "graphics": [{"name", "anchor", "svg"}] (the
+                              motion's graphics, drawn by the studio from the cleaned numbers; [] when none), "brief"
+                              (or null), "scope" (the parts compared in: the brief's, else the scope's; [] the whole
+                              motion), "outside": [{"part", "label", "why"}] (the parts changed outside them; [] when
+                              none or no scope), "compare": {"draft": id} | {"base": name} | null (what it is
+                              compared with)}, the draft kept in build/motion_drafts/<draftId>.json (the 50 newest;
+                              one kept before these fields has none of them); "usage" on the job when the AI answered
+                              (paid for) even if the answer could not be used
+  POST /api/motion-brief      {"request", "base"?, "images"?, "style"?, "scope"?, "fromDraft"? (as /api/motion-create;
+                              the draft's brief is the one to change), "selection"} -> a job (action "brief", the
+                              make's queue: 409 while a make or a brief is going) asking the AI for the brief; its
+                              "result": {"brief" (cleaned), "fixes", "usage", "mode", "face": {"canvas", "r",
+                              "anchors", "sizes"} (the selection's face, px; the sizes in r) or null, "fresh" (the
+                              brief's graphics the base and the draft have not got)}
+  POST /api/motion-create/revert {"draftId", "part"} -> a new draft with that part put back as the draft compared
+                              with had it (no AI, no job): a make's result with "usage" 0, "from" the draft,
+                              "revertOf" the part; 400 "비교할 이전 시안이 없습니다" when there is nothing to compare
   POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
                               the avatar (as /api/rig: its items made first)
   POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
@@ -150,9 +165,11 @@ import engine_package  # noqa: E402
 import local_settings  # noqa: E402
 import lottie_compat  # noqa: E402
 import motion_ai  # noqa: E402
+import motion_brief  # noqa: E402
 import motion_data  # noqa: E402
 import motion_edit  # noqa: E402
 import motion_graphics  # noqa: E402
+import motion_parts  # noqa: E402
 import motion_style  # noqa: E402
 import motion_types  # noqa: E402
 import user_motions  # noqa: E402
@@ -581,16 +598,18 @@ def rig_pose_play(body):
 
 
 # ---------------------------------------------------------------- 모션 만들기: the AI connection, drafts, saving
-# The designer asks for a motion (a job: motion_ai.generate -> motion_edit.clean_edit -> build -> style_warnings), the
-# draft is kept in DRAFTS_DIR, played on the avatar (create_preview) and saved as a motion of the studio's
-# (user_motions). The request and its images go to the job through create_inputs, never into the job itself: the job is
-# shown to the page, printed and timed, and those carry at most LOGGED_REQUEST characters of the request. The API key
-# is written to .env.local and os.environ and never answered, printed or timed.
+# The designer asks for a brief first if they like (a job: motion_ai.ask_brief -> motion_brief.clean_brief), then for a
+# motion (a job: motion_ai.generate -> motion_edit.clean_edit -> held to the brief -> build -> style_warnings, the parts
+# changed outside the scope listed), the draft is kept in DRAFTS_DIR, a part outside put back without the AI
+# (revert_draft), played on the avatar (create_preview) and saved as a motion of the studio's (user_motions). The
+# request and its images (and a brief, a scope) go to the job through create_inputs, never into the job itself: the
+# job is shown to the page, printed and timed, and those carry at most LOGGED_REQUEST characters of the request. The
+# API key is written to .env.local and os.environ and never answered, printed or timed.
 settings_lock = threading.Lock()
 user_motions_lock = threading.Lock()
 create_lock = threading.Lock()  # a make asked for: checked against the one going and queued as one step
-# job id -> (request, base name, base Motion, images, style, the kept edit layer to go on from, that draft's id) of a
-# create job not yet run (the edit layer to go on from is as private as the images: never in the job)
+# job id -> what a create job (clean_create) or a brief job (clean_brief_request) not yet run needs: the request whole,
+# the images, the edit layer to go on from, the brief, the scope (as private as the request: never in the job)
 create_inputs = {}
 SETTING_NAMES = {"mode": "MOTION_AI", "apiKey": "ANTHROPIC_API_KEY", "model": "MOTION_AI_MODEL",
                  "effort": "MOTION_AI_EFFORT", "maxTokens": "MOTION_AI_MAX_TOKENS"}
@@ -598,7 +617,9 @@ MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}")
 API_KEY_MAX = 400
 DRAFT_MOTION = "u_draft"  # a draft's motion's name until it is saved under its own
 # 모션 만들기's POSTs: JSON only, and from this server's own page only (Handler.motion_post)
-MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions")
+MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions",
+                "/api/motion-brief", "/api/motion-create/revert")
+CREATE_ACTIONS = ("create", "brief")  # the jobs that ask the AI: a queue of their own, one at a time
 
 
 class JobFailed(Exception):
@@ -656,13 +677,11 @@ def save_ai_settings(body):
     return local_settings.ai_settings()
 
 
-def clean_create(body):
-    """(request, base name or None, base Motion or None, images or None, style, previous or None, the draft it goes on
-    from or None) of a POST /api/motion-create body; ValueError (Korean) when it is not one: an empty or too long
-    request, a base that is no motion, images the AI cannot take (motion_ai's types, sizes and count), a style there is none
-    of, a draft not kept. With "fromDraft" the base is that draft's own (a "base" sent with it is not read) and
-    previous its kept, cleaned edit layer: the AI is never given an edit layer the body carries (a field the make does
-    not take is not read at all)."""
+def _clean_ask(body):
+    """{"request", "style", "baseName", "base", "images", "fromId", "draft", "draftMotion"} of a body that asks the AI
+    (a make or a brief); ValueError (Korean) when it is not one: an empty or too long request, a base that is no
+    motion, images the AI cannot take (motion_ai's types, sizes and count), a style there is none of, a draft not kept.
+    With "fromDraft" the base is that draft's own (a "base" sent with it is not read) and "draft" its kept record."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     request = body.get("request")
@@ -674,14 +693,11 @@ def clean_create(body):
     style = "reuse" if body.get("style") is None else body["style"]
     if not isinstance(style, str) or style not in motion_ai.STYLES:
         raise ValueError(f"방식은 {', '.join(motion_ai.STYLES)} 중 하나여야 합니다")
-    previous, from_id = None, None
+    draft = draft_motion = from_id = None
     base_name, base = body.get("base") or None, None
     if body.get("fromDraft") is not None:
         from_id = body["fromDraft"]
-        draft, _ = read_draft(from_id)  # (ValueError, Korean, for an id that is not one or a draft not kept)
-        previous = draft.get("edit")
-        if not isinstance(previous, dict):
-            raise ValueError("시안 파일을 읽지 못했습니다. 다시 만들어 주세요")
+        draft, draft_motion = read_draft(from_id)  # (ValueError, Korean, for an id that is not one or a draft not kept)
         base_name = draft.get("base") or None
         gone = "이어서 고칠 시안의 베이스 모션을 찾지 못했습니다"
     else:
@@ -698,11 +714,77 @@ def clean_create(body):
         motion_ai.image_blocks(images)  # (the checks the AI's request makes of them, before a job is queued)
     except motion_ai.MotionAIError as e:
         raise ValueError(str(e)) from None
-    return request, base_name, base, images, style, previous, from_id
+    return {"request": request, "style": style, "baseName": base_name, "base": base, "images": images,
+            "fromId": from_id, "draft": draft, "draftMotion": draft_motion}
 
 
-def create_label(request):
-    return "모션 만들기: " + " ".join(request.split())[:LOGGED_REQUEST]
+def _compare_of(ask):
+    """(the compare record of a make: {"draft": id} | {"base": name} | None, the Motion it is compared with or None):
+    the draft it goes on from, else its base, else none (made from rest)."""
+    if ask["fromId"] is not None:
+        return {"draft": ask["fromId"]}, ask["draftMotion"]
+    if ask["base"] is not None:
+        return {"base": ask["baseName"]}, ask["base"]
+    return None, None
+
+
+def clean_create(body):
+    """What a create job needs (create_inputs) from a POST /api/motion-create body: {"request", "baseName", "base",
+    "images", "style", "previous", "fromId", "brief", "briefFixes", "scope", "parts", "compare", "compareMotion"};
+    ValueError (Korean) when it is not one (_clean_ask; a brief motion_brief.clean_brief refuses, a scope clean_scope
+    refuses). With "fromDraft" previous is that draft's kept, cleaned edit layer, its reasons emptied (the draft keeps
+    its own): the AI is never given an edit layer the body carries (a field the make does not take is not read at
+    all). "scope" the parts the body chose (for the AI), "parts" those the made motion is compared in (the brief's
+    parts when there is a brief, else the scope's; [] the whole motion)."""
+    ask = _clean_ask(body)
+    previous = None
+    if ask["draft"] is not None:
+        previous = ask["draft"].get("edit")
+        if not isinstance(previous, dict):
+            raise ValueError("시안 파일을 읽지 못했습니다. 다시 만들어 주세요")
+        if previous.get("reasons"):
+            previous = {**previous, "reasons": []}
+    brief, brief_fixes = None, []
+    if body.get("brief") is not None:
+        try:
+            brief, brief_fixes = motion_brief.clean_brief(body["brief"], ask["base"])
+        except ValueError as e:
+            raise ValueError(f"지시서를 읽지 못했습니다: {e}") from None
+    scope = motion_brief.clean_scope(body.get("scope"))
+    compare, compare_motion = _compare_of(ask)
+    return {"request": ask["request"], "baseName": ask["baseName"], "base": ask["base"], "images": ask["images"],
+            "style": ask["style"], "previous": previous, "fromId": ask["fromId"], "brief": brief,
+            "briefFixes": brief_fixes, "scope": scope, "parts": brief["parts"] if brief is not None else scope,
+            "compare": compare,
+            "compareMotion": compare_motion}
+
+
+def clean_draft_selection(selection):
+    """The selection of a body ({slot: item id or None}); ValueError (Korean) otherwise."""
+    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
+                                                  for k, v in selection.items()):
+        raise ValueError("selection은 {슬롯: 아이템 id 또는 null}이어야 합니다")
+    return selection
+
+
+def clean_brief_request(body):
+    """What a brief job needs (create_inputs) from a POST /api/motion-brief body: {"request", "base", "images",
+    "style", "scope", "previousBrief", "selection", "had"}; ValueError (Korean) when it is not one (_clean_ask, a scope
+    clean_scope refuses, a selection that is none). "previousBrief" the brief of the draft it goes on from (None for a
+    draft kept before briefs); "had" the graphics' names of the base and that draft (a brief's graphic of none of them
+    is new)."""
+    ask = _clean_ask(body)
+    scope = motion_brief.clean_scope(body.get("scope"))
+    selection = clean_draft_selection(body.get("selection"))
+    previous_brief = ask["draft"].get("brief") if ask["draft"] is not None else None
+    had = {g["name"] for m in (ask["base"], ask["draftMotion"]) if m is not None for g in m.graphics or []}
+    return {"request": ask["request"], "base": ask["base"], "images": ask["images"], "style": ask["style"],
+            "scope": scope, "previousBrief": previous_brief if isinstance(previous_brief, dict) else None,
+            "selection": selection, "had": had}
+
+
+def create_label(request, what="모션 만들기"):
+    return f"{what}: " + " ".join(request.split())[:LOGGED_REQUEST]
 
 
 def prune_drafts():
@@ -738,43 +820,93 @@ def read_draft(draft_id):
 
 
 def run_create(job, progress):
-    """A create job: the AI asked once (never again by itself), its answer checked and made into a motion, the
-    draft kept -> {"draftId", "edit", "fixes", "warnings", "usage", "note", "mode", "base", "style", "from",
-    "graphics"}: "from" the draft it went on from or None, "graphics" each of the motion's graphics as
-    {"name", "anchor", "svg"} (motion_graphics.preview_svg: drawn by the studio from the cleaned numbers, never the
-    AI's own markup; [] when there are none). JobFailed (Korean) when the AI could not be asked or its answer cannot
-    be used (cleaned or built: the usage on the job all the same). The warnings or the graphics' pictures failing
-    keeps the draft, with a warning line saying so."""
+    """A create job: the AI asked once (never again by itself), with the brief and the scope if any; its answer
+    checked (with a brief: given the brief's length and anchors first, motion_brief.prepare), held to the brief
+    (motion_brief.apply_brief) and made into a motion, the draft kept (keep_draft) -> {"draftId", DRAFT_RESULT...}:
+    "from" the draft it went on from or None, "brief" the brief or None, "outside" the parts changed outside the
+    brief's parts (else the scope) from the draft gone on from (else the base), "compare" which one that was.
+    JobFailed (Korean) when the AI could not be asked or its answer cannot be used (cleaned or built: the usage on the
+    job all the same)."""
     inputs = create_inputs.pop(job["id"], None)
     if inputs is None:
         raise JobFailed("요청 내용을 찾지 못했습니다. 다시 만들어 주세요")
-    request, base_name, base, images, style, previous, from_id = inputs
+    base, brief = inputs["base"], inputs["brief"]
     steps = job["timing"] = {"mode": local_settings.mode()}
     started = time.time()
     progress(0, 2, "Claude에게 모션을 묻는 중")
+    # (the brief and the scope only when there are: a make without them asks as before)
+    told = {k: inputs[k] for k in ("brief", "scope") if inputs[k]}
     try:
-        got = motion_ai.generate(request, base, images, style, previous)
+        got = motion_ai.generate(inputs["request"], base, inputs["images"], inputs["style"], inputs["previous"], **told)
     except motion_ai.MotionAIError as e:
         raise JobFailed(f"Claude에게 모션을 받지 못했습니다: {e}") from None
     steps["ask"] = round(time.time() - started, 2)
     job["usage"] = got["usage"]  # (paid for, even when the answer cannot be used)
     progress(1, 2, "받은 모션을 검사하고 만드는 중")
     started = time.time()
+    answer, fixes = got["edit"], list(inputs["briefFixes"])
+    if brief is not None:
+        answer, more = motion_brief.prepare(answer, brief)
+        fixes += more
     try:
-        edit, fixes = motion_edit.clean_edit(got["edit"], base)
+        edit, more = motion_edit.clean_edit(answer, base)
     except ValueError as e:
         raise JobFailed(f"AI가 준 모션 데이터를 쓸 수 없습니다: {str(e)[:300]}") from None
+    fixes += more
     try:
+        if brief is not None:
+            edit, more = motion_brief.apply_brief(edit, brief)
+            fixes += more
         motion = motion_edit.build(edit, base, DRAFT_MOTION)
     except Exception as e:  # noqa: BLE001 - the usage is on the job already; the page shows the reason as it is
         traceback.print_exc()
         raise JobFailed(f"받은 모션 데이터로 모션을 만들지 못했습니다: {str(e)[:300]}") from None
-    # (after the paid answer, what only shows the draft never loses it: said in its warnings instead)
+    result = keep_draft(edit, fixes, motion, request=inputs["request"], base_name=inputs["baseName"],
+                        style=inputs["style"], usage=got["usage"], mode=got["mode"], from_id=inputs["fromId"],
+                        brief=brief, parts=inputs["parts"], compare=inputs["compare"],
+                        compare_motion=inputs["compareMotion"])
+    steps["build"] = round(time.time() - started, 2)
+    progress(2, 2, f"시안 완료 (고친 곳 {len(fixes)}개, 경고 {len(result['warnings'])}개)")
+    return result
+
+
+DRAFT_RESULT = ("edit", "fixes", "warnings", "usage", "note", "mode", "base", "style", "from", "graphics", "brief",
+                "scope", "outside", "compare")
+
+
+def outside_of(motion, edit, parts, compare_motion):
+    """[{"part", "label", "why"}] of the parts the made motion changed outside `parts` (motion_parts.in_scope) from the
+    one it is compared with (motion_parts.changed_parts), "why" the edit layer's reason for the part or "". [] when
+    parts is [] (the whole motion) or there is nothing to compare with."""
+    if not parts or compare_motion is None:
+        return []
+    why = {}
+    for line in edit.get("reasons") or []:
+        why.setdefault(line["part"], line["why"])
+    return [{"part": p, "label": motion_parts.label(p), "why": why.get(p, "")}
+            for p in motion_parts.changed_parts(compare_motion, motion) if not motion_parts.in_scope(p, parts)]
+
+
+def keep_draft(edit, fixes, motion, *, request, base_name, style, usage, mode, from_id, brief, parts, compare,
+               compare_motion, revert_of=None):
+    """The draft of a made motion (its cleaned edit layer, held to the brief if any, and built) written to DRAFTS_DIR
+    -> its result: {"draftId", DRAFT_RESULT..., "revertOf" (a part put back: revert_draft)}: the warnings (the style's,
+    and the brief's when there is one), "graphics" each of the motion's graphics as {"name", "anchor", "svg"}
+    (motion_graphics.preview_svg: drawn by the studio from the cleaned numbers, never the AI's own markup; [] when
+    none), "scope" the parts compared in, "outside" the parts changed outside them (outside_of). What only shows the
+    draft failing keeps the draft (the answer is paid for), with a warning line saying so."""
+    sized = motion_brief.sized(brief) if brief is not None else frozenset()
     try:
-        warnings = motion_style.style_warnings(motion)
+        warnings = motion_style.style_warnings(motion, sized=sized)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
         warnings = ["스타일 경고를 검사하지 못했습니다"]
+    if brief is not None:
+        try:
+            warnings = warnings + motion_brief.brief_warnings(motion, edit, brief)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            warnings = warnings + ["지시서와 다른 곳을 검사하지 못했습니다"]
     try:
         graphics = [{"name": g["name"], "anchor": g["anchor"], "svg": motion_graphics.preview_svg(g, motion)}
                     for g in motion.graphics or []]
@@ -782,15 +914,134 @@ def run_create(job, progress):
         traceback.print_exc()
         graphics = []
         warnings = warnings + ["새 그림 미리보기를 만들지 못했습니다"]
+    try:
+        outside = outside_of(motion, edit, parts, compare_motion)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        outside = []
+        warnings = warnings + ["범위 밖 변경을 검사하지 못했습니다"]
     draft = {"id": uuid.uuid4().hex[:12], "request": request, "base": base_name, "edit": edit, "fixes": fixes,
-             "warnings": warnings, "usage": got["usage"], "mode": got["mode"], "note": edit.get("note", ""),
-             "style": style, "from": from_id, "graphics": graphics,
-             "created": time.time(), "motion": motion_data.motion_to_data(motion)}
+             "warnings": warnings, "usage": usage, "mode": mode, "note": edit.get("note", ""),
+             "style": style, "from": from_id, "graphics": graphics, "brief": brief, "scope": list(parts),
+             "outside": outside, "compare": compare, "created": time.time(),
+             "motion": motion_data.motion_to_data(motion)}
+    if revert_of is not None:
+        draft["revertOf"] = revert_of
     write_draft(draft)
-    steps["build"] = round(time.time() - started, 2)
-    progress(2, 2, f"시안 완료 (고친 곳 {len(fixes)}개, 경고 {len(warnings)}개)")
-    return {"draftId": draft["id"], **{k: draft[k] for k in ("edit", "fixes", "warnings", "usage", "note", "mode",
-                                                              "base", "style", "from", "graphics")}}
+    return {"draftId": draft["id"], **{k: draft[k] for k in DRAFT_RESULT},
+            **({"revertOf": revert_of} if revert_of is not None else {})}
+
+
+def face_of(catalog, selection):
+    """{"canvas": [w, h], "r", "anchors": {anchor: [x, y]}, "sizes": {size: motion_brief.size_target}} of the
+    selection's face (the sample face when none is chosen): its rig's marks (geometry["marks"], canvas px) with the head
+    box the preview composes with (catalog_rig.reference_head_box), so the screen draws a brief's places on the avatar
+    it shows. The sizes are in r."""
+    face = selection.get(catalog_rig.FACE_SLOT) or catalog_rig.SAMPLE_FACE
+    with acting_lock:
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        src = catalog_rig.rig_source(catalog_rig.shared_rigs(catalog), catalog_rig.FACE_SLOT, face)
+        rigs = acting_state["rigs"]
+        if src not in rigs:
+            rigs[src] = catalog_rig.item_rig(catalog, *src, acting_state["head_box"])
+        _, rig, canvas, _ = rigs[src]
+    marks = rig.geometry["marks"]
+    return {"canvas": [int(v) for v in canvas], "r": float(marks["r"]),
+            "anchors": {a: [float(v) for v in marks[a]] for a in motion_graphics.ANCHORS},
+            "sizes": {s: motion_brief.size_target(s) for s in motion_brief.SIZES}}
+
+
+def run_brief(job, progress):
+    """A brief job: the AI asked once for the brief of the request, the answer cleaned (motion_brief.clean_brief) ->
+    {"brief", "fixes", "usage", "mode", "face" (face_of the avatar shown; None when it could not be rigged), "fresh"
+    (the brief's graphics the base and the draft gone on from have not got: the ones the screen edits on the
+    preview)}. JobFailed (Korean) when the AI could not be asked or its answer is no brief (the usage on the job all
+    the same)."""
+    inputs = create_inputs.pop(job["id"], None)
+    if inputs is None:
+        raise JobFailed("요청 내용을 찾지 못했습니다. 다시 만들어 주세요")
+    steps = job["timing"] = {"mode": local_settings.mode()}
+    started = time.time()
+    progress(0, 2, "Claude에게 지시서를 묻는 중")
+    try:
+        got = motion_ai.ask_brief(inputs["request"], inputs["base"], inputs["images"], inputs["style"],
+                                  scope=inputs["scope"] or None, previous_brief=inputs["previousBrief"])
+    except motion_ai.MotionAIError as e:
+        raise JobFailed(f"Claude에게 지시서를 받지 못했습니다: {e}") from None
+    steps["ask"] = round(time.time() - started, 2)
+    job["usage"] = got["usage"]  # (paid for, even when the answer cannot be used)
+    progress(1, 2, "받은 지시서를 검사하는 중")
+    try:
+        brief, fixes = motion_brief.clean_brief(got["brief"], inputs["base"])
+    except ValueError:  # (not said here: the brief's values stay out of the job's message and log)
+        raise JobFailed("AI가 준 지시서를 쓸 수 없습니다. 다시 물어 주세요") from None
+    try:
+        face = face_of(Catalog(), inputs["selection"])
+    except Exception:  # noqa: BLE001 - the brief is paid for: kept, the screen without the avatar's places
+        traceback.print_exc()
+        face = None
+    fresh = [g["name"] for g in brief["graphics"] if g["name"] not in inputs["had"]]
+    progress(2, 2, f"지시서 완료 (고친 곳 {len(fixes)}개)")
+    return {"brief": brief, "fixes": fixes, "usage": got["usage"], "mode": got["mode"], "face": face, "fresh": fresh}
+
+
+NOTHING_TO_COMPARE = "비교할 이전 시안이 없습니다"
+
+
+def compared(compare):
+    """(the cleaned edit layer of the draft compared with, or None for a base; the Motion compared with) of a draft's
+    compare record; ValueError (NOTHING_TO_COMPARE) when there is none (made from rest, a draft kept before it, that
+    draft no longer kept, the base gone)."""
+    if isinstance(compare, dict) and isinstance(compare.get("draft"), str):
+        try:
+            previous, motion = read_draft(compare["draft"])
+        except ValueError:
+            raise ValueError(NOTHING_TO_COMPARE) from None
+        if isinstance(previous.get("edit"), dict):
+            return previous["edit"], motion
+    elif isinstance(compare, dict) and isinstance(compare.get("base"), str):
+        known = catalog_rig.all_motions()
+        if compare["base"] in known:
+            return None, known[compare["base"]]
+    raise ValueError(NOTHING_TO_COMPARE)
+
+
+def revert_draft(body):
+    """POST /api/motion-create/revert {"draftId", "part"} -> a new draft with that one part put back as the one the
+    draft was compared with had it (motion_parts.revert_part on its edit layer, cleaned, held to its brief, built;
+    the AI not asked): the result of a make (keep_draft) with "usage" 0, "from" the draft and "revertOf" the part; its
+    brief, scope, compare, base and style the draft's, its parts changed outside counted again. ValueError (Korean) for
+    a part that is none, a draft not kept, or nothing to compare with."""
+    if not isinstance(body, dict):
+        raise ValueError("요청은 JSON 객체여야 합니다")
+    part = body.get("part")
+    if not motion_parts.known(part):
+        raise ValueError("되돌릴 부위를 알 수 없습니다")
+    draft_id = body.get("draftId")
+    draft, _ = read_draft(draft_id)
+    edit = draft.get("edit")
+    if not isinstance(edit, dict):
+        raise ValueError("시안 파일을 읽지 못했습니다. 다시 만들어 주세요")
+    base_name, base = draft.get("base") or None, None
+    if base_name is not None:
+        known = catalog_rig.all_motions()
+        if not isinstance(base_name, str) or base_name not in known:
+            raise ValueError(f"시안의 베이스 모션을 찾지 못했습니다: {str(base_name)[:64]}")
+        base = known[base_name]
+    previous, compare_motion = compared(draft.get("compare"))
+    reverted = motion_parts.revert_part(edit, part, previous, base)
+    reverted["reasons"] = [r for r in reverted.get("reasons") or [] if r.get("part") != part]  # (put back: no why)
+    edit, fixes = motion_edit.clean_edit(reverted, base)
+    brief = draft.get("brief")
+    if brief is not None:
+        edit, more = motion_brief.apply_brief(edit, brief)
+        fixes += more
+    motion = motion_edit.build(edit, base, DRAFT_MOTION)
+    return keep_draft(edit, fixes, motion, request=draft.get("request", ""), base_name=base_name,
+                      style=draft.get("style", "reuse"), usage={"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0},
+                      mode=draft.get("mode"), from_id=draft_id, brief=brief, parts=draft.get("scope") or [],
+                      compare=draft.get("compare"), compare_motion=compare_motion, revert_of=part)
 
 
 def clean_preview(body):
@@ -798,11 +1049,7 @@ def clean_preview(body):
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     _, motion = read_draft(body.get("draftId"))
-    selection = body.get("selection")
-    if not isinstance(selection, dict) or not all(isinstance(k, str) and (v is None or isinstance(v, str))
-                                                  for k, v in selection.items()):
-        raise ValueError("selection은 {슬롯: 아이템 id 또는 null}이어야 합니다")
-    return motion, selection
+    return motion, clean_draft_selection(body.get("selection"))
 
 
 def create_preview(motion, selection):
@@ -1204,14 +1451,16 @@ def new_job(items, motions, force, label, action="generate", check=None, inputs=
         job_order.append(job["id"])
         while len(job_order) > 50:
             jobs.pop(job_order.pop(0), None)
-    (create_work if action == "create" else work).put(job["id"])
+    (create_work if action in CREATE_ACTIONS else work).put(job["id"])
     return job
 
 
 def create_going():
-    """The create job queued or running, or None (one at a time: POST /api/motion-create answers 409 meanwhile)."""
+    """The create or brief job queued or running, or None (one at a time: POST /api/motion-create and
+    /api/motion-brief answer 409 meanwhile)."""
     with lock:
-        return next((j for j in jobs.values() if j["action"] == "create" and j["state"] in ("queued", "running")), None)
+        return next((j for j in jobs.values() if j["action"] in CREATE_ACTIONS and j["state"] in ("queued", "running")),
+                    None)
 
 
 def create_worker():
@@ -1228,7 +1477,7 @@ def worker(source=None):
             create_inputs.pop(job_id, None)  # (dropped from the list before it ran)
             continue
         job.update(state="running", started=time.time(), message="시작")
-        action = {"delete": "삭제", "create": "모션 만들기"}.get(job["action"], "생성")
+        action = {"delete": "삭제", "create": "모션 만들기", "brief": "모션 지시서"}.get(job["action"], "생성")
         print(f"[job {job_id}] {action} 시작: {job['label']} ({len(job['items'])}개 아이템)", flush=True)
 
         def progress(done, total, message):
@@ -1241,6 +1490,11 @@ def worker(source=None):
                 job["result"] = run_create(job, progress)
                 job.update(state="done", finished=time.time(), message="시안 완료")
                 print(f"[job {job_id}] 모션 만들기 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
+            if job["action"] == "brief":
+                job["result"] = run_brief(job, progress)
+                job.update(state="done", finished=time.time(), message="지시서 완료")
+                print(f"[job {job_id}] 모션 지시서 완료 ({time.time() - job['started']:.1f}s)", flush=True)
                 continue
             if job["action"] == "checkall":
                 job["result"] = run_check_all(job, progress)
@@ -1675,37 +1929,46 @@ class Handler(SimpleHTTPRequestHandler):
         return "다른 사이트에서 보낸 요청은 받지 않습니다. 스튜디오 화면(http://127.0.0.1:포트)에서 해 주세요"
 
     def motion_post(self):
-        """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create (a job), /api/motion-create/preview,
-        /api/user-motions. They spend the team's key, delete a designer's motion and write .env.local, so a page of
-        another site open in the browser must not reach them: 403 for an Origin not this server's own (foreign_origin)
-        and 415 for a body that is not said to be JSON (a cross-site POST of JSON needs a preflight, which this server
-        never answers; a text/plain one needs none). 400 with the reason in Korean for a request that is not one (the
-        checks raise ValueError); 409 for a second make while one is going; anything else, the preview's composing
-        too, 500 with its traceback printed."""
+        """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create and /api/motion-brief (jobs),
+        /api/motion-create/preview, /api/motion-create/revert, /api/user-motions. They spend the team's key, delete a
+        designer's motion and write .env.local, so a page of another site open in the browser must not reach them: 403
+        for an Origin not this server's own (foreign_origin) and 415 for a body that is not said to be JSON (a
+        cross-site POST of JSON needs a preflight, which this server never answers; a text/plain one needs none). 400
+        with the reason in Korean for a request that is not one (the checks raise ValueError: the reason only in the
+        answer, never logged); 409 for a make or a brief while one of them is going; anything else, the preview's
+        composing too, 500 with its traceback printed."""
         refused = self.foreign_origin()
         if refused:
             return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
         if self.headers.get_content_type() != "application/json":
             return self.send_json({"error": "내용은 JSON(Content-Type: application/json)이어야 합니다"},
                                   HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
-        limit ={"/api/motion-create": CREATE_BODY_MAX, "/api/user-motions": USER_MOTION_BODY_MAX}.get(self.path, MAX_BODY)
+        limit = {"/api/motion-create": CREATE_BODY_MAX, "/api/motion-brief": CREATE_BODY_MAX,
+                 "/api/user-motions": USER_MOTION_BODY_MAX}.get(self.path, MAX_BODY)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > limit:
             return self.send_json({"error": f"내용이 없거나 너무 큽니다 (최대 {limit >> 20} MB)"}, HTTPStatus.BAD_REQUEST)
         try:
             body = json.loads(self.rfile.read(length))
-            if self.path == "/api/motion-create":
+            if self.path in ("/api/motion-create", "/api/motion-brief"):
                 with create_lock:  # (the check and the queuing as one: two at once never both go)
-                    if create_going():
-                        return self.send_json({"error": "이미 모션을 만들고 있습니다. 끝난 뒤에 다시 만들어 주세요."},
-                                              HTTPStatus.CONFLICT)
-                    inputs = clean_create(body)
-                    job = new_job([], None, False, create_label(inputs[0]), "create", inputs=inputs)
+                    going = create_going()
+                    if going:
+                        busy = "이미 지시서를 만들고 있습니다" if going["action"] == "brief" else "이미 모션을 만들고 있습니다"
+                        return self.send_json({"error": f"{busy}. 끝난 뒤에 다시 해 주세요."}, HTTPStatus.CONFLICT)
+                    if self.path == "/api/motion-create":
+                        inputs = clean_create(body)
+                        job = new_job([], None, False, create_label(inputs["request"]), "create", inputs=inputs)
+                    else:
+                        inputs = clean_brief_request(body)
+                        job = new_job([], None, False, create_label(inputs["request"], "모션 지시서"), "brief",
+                                      inputs=inputs)
                 return self.send_json(summary(job), HTTPStatus.ACCEPTED)
             if self.path == "/api/motion-create/preview":
                 motion, selection = clean_preview(body)
             else:
-                act = {"/api/motion-ai/settings": save_ai_settings, "/api/user-motions": user_motion_action}[self.path]
+                act = {"/api/motion-ai/settings": save_ai_settings, "/api/user-motions": user_motion_action,
+                       "/api/motion-create/revert": revert_draft}[self.path]
                 return self.send_json(act(body))
         except ValueError as e:  # (json.JSONDecodeError is one)
             return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)

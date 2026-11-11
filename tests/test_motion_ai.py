@@ -54,7 +54,7 @@ def example_brief(example_id):
     return copy.deepcopy(next(e["brief"] for e in EXAMPLES if e["id"] == example_id))
 
 
-GOOD_BRIEF = BRIEF = example_brief("flame")   # (an effect over the head top, and a mark)
+GOOD_BRIEF = BRIEF = example_brief("flame")   # (an effect over the head top)
 
 
 @pytest.fixture(autouse=True)
@@ -685,7 +685,8 @@ def test_the_flame_examples_effect_fits_the_canvas_at_its_anchor():
     brief = ex["brief"]
     flame_g = next(g for g in brief["graphics"] if g["name"] == "flame")
     assert flame_g["kind"] == "effect" and flame_g["anchor"] == "top" and flame_g["box"] == [-2.0, -4.0, 2.0, 0.5]
-    assert [g["name"] for g in brief["graphics"]] == ["flame", "note"]  # (an effect and a mark: the two kinds)
+    assert [g["name"] for g in brief["graphics"]] == ["flame"]  # (the flame effect only, as its edit has)
+    assert brief["parts"] == ["graphic:flame"] and [t["target"] for t in brief["timeline"]] == ["graphic:flame"]
     base = _base_of(ex)
     edit, _ = motion_edit.clean_edit(copy.deepcopy(ex["edit"]), base)
     _, fixes = motion_brief.apply_brief(edit, brief)
@@ -875,7 +876,7 @@ def test_the_briefs_parts_are_the_scope_when_none_is_given(monkeypatch):
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     motion_ai.generate("불꽃", None, None, brief=GOOD_BRIEF)
     text = _brief_text_sent(calls)
-    assert "Change only these parts: mouth, graphic:flame." in text and "reasons" in text
+    assert "Change only these parts: graphic:flame." in text and "reasons" in text
 
 
 def test_the_scope_without_a_brief_goes_with_the_make(monkeypatch):
