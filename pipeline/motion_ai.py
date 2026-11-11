@@ -616,13 +616,14 @@ SCOPE_TEXT = ("Change only these parts: {parts}. Change another part only as far
               "id and why, in one Korean sentence). A part you leave as it is has no line.")
 
 
-def _area_paragraph(area):
-    """The paragraph that tells the AI of the area the designer drew (motion_brief.area_text), with the blank line after
-    it; '' for none (None). MotionAIError (Korean) for an area it cannot read; the area's values stay out of it."""
+def _area_paragraph(area, scoped):
+    """The paragraph that tells the AI of the area the designer drew (motion_brief.area_text; the parts it covers named
+    as the ones to change only when `scoped`: the request carries scope parts), with the blank line after it; '' for
+    none (None). MotionAIError (Korean) for an area it cannot read; the area's values stay out of it."""
     if area is None:
         return ""
     try:
-        return motion_brief.area_text(area) + "\n\n"
+        return motion_brief.area_text(area, scoped) + "\n\n"
     except ValueError:
         raise MotionAIError("사용자 설정의 영역을 읽지 못했습니다. 영역을 다시 그려 주세요") from None
 
@@ -644,8 +645,9 @@ def build_messages(request, base, images, style="reuse", previous=None, brief=No
             brief, _ = motion_brief.clean_brief(brief, base)
         except ValueError:  # (not said: the error goes in the job's message, and the brief's values stay out of it)
             raise MotionAIError("지시서를 읽지 못했습니다. 지시서를 다시 만들어 주세요") from None
-    parts = _scope_parts(scope) or (brief["parts"] if brief is not None else [])
-    area_note = _area_paragraph(area)
+    scoped = _scope_parts(scope)
+    parts = scoped or (brief["parts"] if brief is not None else [])
+    area_note = _area_paragraph(area, bool(scoped))
     content = image_blocks(images)
     text = f"The designer's request:\n{request}\n\n"
     if previous is not None:
@@ -688,7 +690,7 @@ def build_brief_messages(request, base, images, style="reuse", scope=None, previ
     if previous_brief is not None and not isinstance(previous_brief, dict):
         raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다")
     parts = _scope_parts(scope)
-    area_note = _area_paragraph(area)
+    area_note = _area_paragraph(area, bool(parts))
     content = image_blocks(images)
     text = f"The designer's request:\n{request}\n\n"
     if previous_brief is not None:

@@ -632,9 +632,11 @@ def test_a_wrong_area_is_refused_in_korean(area):
 
 
 def test_the_text_of_an_area_for_the_ai():
-    text = motion_brief.area_text(AREA)
-    assert text == ("New graphics go inside this area: anchor top, box [-1, -3, 1, 0] in r (y down). "
-                    "The parts it covers are the ones to change.")
+    # the parts sentence only when the request carries scope parts (none from scratch or after 전체 다시)
+    assert motion_brief.area_text(AREA) == "New graphics go inside this area: anchor top, box [-1, -3, 1, 0] in r (y down)."
+    assert motion_brief.area_text(AREA, scoped=True) == (
+        "New graphics go inside this area: anchor top, box [-1, -3, 1, 0] in r (y down). "
+        "The parts it covers are the ones to change.")
 
 
 def _seated(area, fresh=("flame", "note"), brief=GOOD):
@@ -729,11 +731,35 @@ def test_the_area_s_graphics_make_a_brief_the_made_motion_is_held_to():
     assert g == {**motion_brief.default_graphic("flame", "flame", "effect", 60), "anchor": "forehead",
                  "box": [-2.0, -6.0, 2.0, 0.5]}
     assert motion_brief.clean_brief(brief, None) == (brief, [])
-    out, fixes = motion_brief.apply_brief(_edit(flame), brief)
+    drawn = motion_graphics.graphic_extent(_graphic(_edit(flame), "flame"), 60)
+    out, fixes = motion_brief.apply_brief(_edit(flame), brief, motion_brief.AREA_WORDS, grow=False)
     x0, y0, x1, y1 = motion_graphics.graphic_extent(_graphic(out, "flame"), 60)
     box = area["box"]
     assert x0 >= box[0] - 1e-6 and y0 >= box[1] - 1e-6 and x1 <= box[2] + 1e-6 and y1 <= box[3] + 1e-6
-    assert x1 - x0 >= 0.75 * (box[2] - box[0]) or y1 - y0 >= 0.75 * (box[3] - box[1])
+    # (it fits the box as drawn: kept as big as it is, the area being bigger)
+    assert x1 - x0 == pytest.approx(drawn[2] - drawn[0], abs=0.02) and y1 - y0 == pytest.approx(drawn[3] - drawn[1],
+                                                                                              abs=0.02)
+    assert not any("배로" in f for f in fixes), fixes
+
+
+def test_a_small_new_graphic_keeps_its_size_and_is_centred_in_a_big_area():
+    # 바로 만들기 with a box much bigger than the flame (and away from it): only moved to the box's middle, never grown
+    flame = {**motion_graphics_samples.flame(), "anchor": "forehead"}
+    drawn = motion_graphics.graphic_extent(_graphic(_edit(flame), "flame"), 60)
+    w, h = drawn[2] - drawn[0], drawn[3] - drawn[1]
+    box = [3.0, -8.0, round(3.0 + 3 * w, 3), round(-8.0 + 3 * h, 3)]
+    brief = motion_brief.area_brief([flame], {"anchor": "forehead", "box": box}, 60)
+    out, fixes = motion_brief.apply_brief(_edit(flame), brief, motion_brief.AREA_WORDS, grow=False)
+    x0, y0, x1, y1 = motion_graphics.graphic_extent(_graphic(out, "flame"), 60)
+    assert x1 - x0 == pytest.approx(w, abs=0.02) and y1 - y0 == pytest.approx(h, abs=0.02)
+    assert (x0 + x1) / 2 == pytest.approx((box[0] + box[2]) / 2, abs=0.01)
+    assert (y0 + y1) / 2 == pytest.approx((box[1] + box[3]) / 2, abs=0.01)
+    assert not any("배로" in f for f in fixes) and any("옮김" in f for f in fixes), fixes
+    # a brief's own box (the brief path) still fills FILL of it, as before
+    grown, said = motion_brief.apply_brief(_edit(flame), brief)
+    x0, y0, x1, y1 = motion_graphics.graphic_extent(_graphic(grown, "flame"), 60)
+    assert x1 - x0 >= motion_brief.FILL * (box[2] - box[0]) - 1e-6 or y1 - y0 >= motion_brief.FILL * (box[3] - box[1])
+    assert any("배로" in f for f in said), said
 
 
 def test_an_area_smaller_than_what_was_drawn_brings_it_in_and_says_so():
@@ -788,7 +814,7 @@ def test_a_make_held_to_the_area_says_the_area_not_a_brief():
     flame = motion_graphics_samples.flame()                                # (on "top")
     area = {"anchor": "forehead", "box": [-1.0, -2.0, 1.0, 0.0]}
     brief = motion_brief.area_brief([flame], area, 60)
-    out, fixes = motion_brief.apply_brief(_edit(flame), brief, motion_brief.AREA_WORDS)
+    out, fixes = motion_brief.apply_brief(_edit(flame), brief, motion_brief.AREA_WORDS, grow=False)
     assert fixes and not any("지시서" in f for f in fixes), fixes
     assert "새 그림 flame: 기준점 top → forehead (사용자 설정의 박스의 기준점)" in fixes
     assert any(f.startswith("새 그림 flame: 사용자 설정의 박스 [-1, -2, 1, 0]에 맞춰 ") for f in fixes), fixes

@@ -16,7 +16,8 @@ TIMING_SLACK (the frames a bar of the timeline may be off).
 
 The designer may also draw one area on the preview (사용자 설정: {"anchor", "box"}, clean_area): the new graphics of the
 make go inside it. seat_in_area puts the brief's new graphics there; area_brief makes a brief of it for a make that
-asked for none. The parts it covers (COVER_PART of a part's box or more) are added to the parts to change by the screen.
+asked for none. The parts it covers (COVER_PART or more of one of a part's pieces) are added to the parts to change by
+the screen.
 
 The reference face's record (catalog/motion_graphics_reference.json) gives the sizes in r. It is read when it is
 needed (motion_graphics.reference()), not when this module is imported.
@@ -40,7 +41,7 @@ TIMING_SLACK = 6      # frames a bar of the timeline may be off in the made moti
 MAX_WHAT = 60         # characters of a graphic's one-line description
 MAX_NOTE = 300
 REACH = motion_graphics.COORD + motion_graphics.MOVE   # |a value of an effect's box| in r: a shape and its move
-COVER_PART = 0.5      # the area (사용자 설정) covers a part when it overlaps this share of the part's box, or more
+COVER_PART = 0.5      # the area (사용자 설정) covers a part when it overlaps this share of one of its pieces, or more
 
 KEYS = ("parts", "frames", "graphics", "timeline", "note")
 AREA_KEYS = ("anchor", "box")
@@ -457,9 +458,9 @@ def area_brief(answer_graphics, area, frames):
     """A brief to hold a make to when the designer drew an area and asked for no brief (바로 만들기): each graphic of
     the answer given (a list of graphics; those with no valid name are left out, at most motion_graphics.MAX_GRAPHICS)
     is an effect whose box is the area, shown through all the `frames` (default_graphic, with the area's anchor and
-    box); no parts, no timeline. apply_brief takes it as it is (with AREA_WORDS, so the fixes name the area): the new
-    graphics come inside the area and the other graphics are not touched. ValueError (Korean) for no area or a wrong
-    one."""
+    box); no parts, no timeline. apply_brief takes it as it is (with AREA_WORDS, so the fixes name the area, and grow
+    False): the new graphics come inside the area, made smaller when they are bigger than it (never bigger), and the
+    other graphics are not touched. ValueError (Korean) for no area or a wrong one."""
     area = clean_area(area)
     if area is None:
         raise ValueError("영역이 없습니다")
@@ -633,10 +634,10 @@ def _inside(ext, box, eps=1e-6):
     return ext[0] >= box[0] - eps and ext[1] >= box[1] - eps and ext[2] <= box[2] + eps and ext[3] <= box[3] + eps
 
 
-def _as_effect(g, b, frames, fixes, where, words=BRIEF_WORDS):
+def _as_effect(g, b, frames, fixes, where, words=BRIEF_WORDS, grow=True):
     """The effect within the brief's box: scaled about its anchor (alike across and down) when what it shows reaches
-    past the box or fills less than FILL of both its width and its height, then the middle of what it shows moved to
-    the box's middle."""
+    past the box or (`grow`) fills less than FILL of both its width and its height, then the middle of what it shows
+    moved to the box's middle. Not `grow` (the area's, 사용자 설정): only made smaller, never bigger."""
     box = b["box"]
     bw, bh = box[2] - box[0], box[3] - box[1]
     times, moved = 1.0, False
@@ -645,8 +646,10 @@ def _as_effect(g, b, frames, fixes, where, words=BRIEF_WORDS):
         if ext is None:
             return g
         ew, eh = max(ext[2] - ext[0], 1e-6), max(ext[3] - ext[1], 1e-6)
-        if not _inside(ext, box) or (ew < FILL * bw and eh < FILL * bh):
+        if not _inside(ext, box) or (grow and ew < FILL * bw and eh < FILL * bh):
             s = min((bw - 2 * MARGIN) / ew, (bh - 2 * MARGIN) / eh)
+            if not grow:
+                s = min(s, 1.0)   # (past the box but small enough: moved in below, as big as it is)
             if abs(s - 1) > 1e-4:
                 g = _scale(g, s, fixes, where)
                 times *= s
@@ -664,37 +667,40 @@ def _as_effect(g, b, frames, fixes, where, words=BRIEF_WORDS):
     return g
 
 
-def _held(g, b, frames, fixes, words=BRIEF_WORDS):
+def _held(g, b, frames, fixes, words=BRIEF_WORDS, grow=True):
     """A graphic held to its brief graphic: on its anchor, hidden outside its stretch, at its size and place (a mark)
-    or in its box (an effect), then within the canvas (the canvas wins) and its keys cleaned. `words` name where the
-    box, its middle and the anchor come from in the fixes (BRIEF_WORDS, AREA_WORDS)."""
+    or in its box (an effect; made bigger to fill it only with `grow`), then within the canvas (the canvas wins) and
+    its keys cleaned. `words` name where the box, its middle and the anchor come from in the fixes (BRIEF_WORDS,
+    AREA_WORDS)."""
     where = f"새 그림 {g['name']}"
     if g["anchor"] != b["anchor"]:
         fixes.append(f"{where}: 기준점 {g['anchor']} → {b['anchor']} ({words['anchor']})")
         g = {**g, "anchor": b["anchor"]}
     g = _timed(g, b, frames, fixes, where)
     g = _as_mark(g, b, frames, fixes, where) if b["kind"] == "mark" else \
-        _as_effect(g, b, frames, fixes, where, words)
+        _as_effect(g, b, frames, fixes, where, words, grow)
     g = motion_graphics.fit_graphic(g, frames, fixes)
     for i, piece in enumerate(g["pieces"]):   # (the moves within their range)
         piece["keys"] = motion_graphics.clean_piece_keys(piece["keys"], frames, fixes, f"{where} 조각 {i + 1}")
     return g
 
 
-def apply_brief(edit, brief, words=BRIEF_WORDS):
+def apply_brief(edit, brief, words=BRIEF_WORDS, grow=True):
     """(a cleaned edit layer with its new graphics held to the brief, what that changed). A graphic of a name the brief
     has: on the brief's anchor; hidden outside its stretch, EDGE frames before and after it left to come in and go
     out; a mark at the brief's size within TOLERANCE and its first seen centre at the brief's place, an effect all in
-    the brief's box and filling FILL of it; then shrunk into the canvas where it is past it (the canvas wins). Its
-    moves and count are not fitted, nor graphics the brief has not got (brief_warnings says these). The edit given is
-    not changed; one with no graphic the brief names comes back equal. `words` name where the box and the anchor come
-    from in the fixes: the brief's (BRIEF_WORDS), or AREA_WORDS for a brief of the area alone (area_brief)."""
+    the brief's box and (`grow`) filling FILL of it; then shrunk into the canvas where it is past it (the canvas wins).
+    Its moves and count are not fitted, nor graphics the brief has not got (brief_warnings says these). The edit given
+    is not changed; one with no graphic the brief names comes back equal. `words` name where the box and the anchor
+    come from in the fixes: the brief's (BRIEF_WORDS), or AREA_WORDS for a brief of the area alone (area_brief). With
+    grow False (the area's: the designer drew where it goes, not how big it is) an effect is only made smaller to fit
+    its box and put in its middle, never made bigger."""
     wanted = {g["name"]: g for g in brief["graphics"]}
     graphics = edit.get("graphics") or []
     if not any(g["name"] in wanted for g in graphics):
         return copy.deepcopy(edit), []
     out, fixes = copy.deepcopy(edit), []
-    out["graphics"] = [_held(g, wanted[g["name"]], out["frames"], fixes, words) if g["name"] in wanted else g
+    out["graphics"] = [_held(g, wanted[g["name"]], out["frames"], fixes, words, grow) if g["name"] in wanted else g
                        for g in out["graphics"]]
     return out, fixes
 
@@ -802,13 +808,18 @@ def _list_text(values):
     return "[" + ", ".join(f"{v:g}" for v in values) + "]"
 
 
-def area_text(area):
-    """The paragraph that tells the AI of the area the designer drew (ValueError, Korean, for a wrong area)."""
+AREA_PARTS_TEXT = "The parts it covers are the ones to change."
+
+
+def area_text(area, scoped=False):
+    """The paragraph that tells the AI of the area the designer drew (ValueError, Korean, for a wrong area): where the
+    new graphics go, and (`scoped`: the request carries the parts to change) AREA_PARTS_TEXT. With no parts to change
+    (from scratch, 전체 다시) the area sets the new graphics' place alone."""
     area = clean_area(area)
     if area is None:
         raise ValueError("영역이 없습니다")
-    return (f"New graphics go inside this area: anchor {area['anchor']}, box {_list_text(area['box'])} in r (y down). "
-            "The parts it covers are the ones to change.")
+    text = f"New graphics go inside this area: anchor {area['anchor']}, box {_list_text(area['box'])} in r (y down)."
+    return f"{text} {AREA_PARTS_TEXT}" if scoped else text
 
 
 def brief_text(brief):

@@ -935,8 +935,8 @@ def test_a_brief_that_cannot_be_read_is_not_quoted_in_the_error(monkeypatch):
 # ---- the area (사용자 설정): told to the AI as one paragraph
 
 AREA = {"anchor": "top", "box": [-1, -3, 1, 0]}
-AREA_PARAGRAPH = ("New graphics go inside this area: anchor top, box [-1, -3, 1, 0] in r (y down). "
-                  "The parts it covers are the ones to change.")
+AREA_PLACE = "New graphics go inside this area: anchor top, box [-1, -3, 1, 0] in r (y down)."
+AREA_PARAGRAPH = AREA_PLACE + " The parts it covers are the ones to change."   # (with scope parts)
 
 
 def test_the_area_is_one_paragraph_of_the_brief_request():
@@ -961,18 +961,36 @@ def test_the_area_is_one_paragraph_of_the_make_request():
     assert text.index(AREA_PARAGRAPH) < text.index("Change only these parts: eyes.") < text.index("Base motion")
     assert system == motion_ai.system_text()
     assert motion_ai.build_messages("불꽃", base, None, scope=["eyes"], area=None)[1] == plain
-    # with a brief too (it has the area's box already: the paragraph is said all the same)
+    # with a brief too (it has the area's box already: the paragraph is said all the same; the brief's parts are no
+    # scope parts, so the area places the new graphics alone)
     _, content = motion_ai.build_messages("불꽃", None, None, brief=GOOD_BRIEF, area=AREA)
-    assert content[-1]["text"].index("Follow the brief") < content[-1]["text"].index(AREA_PARAGRAPH)
+    assert content[-1]["text"].index("Follow the brief") < content[-1]["text"].index(AREA_PLACE)
+    assert AREA_PARAGRAPH not in content[-1]["text"]
+
+
+def test_with_no_scope_parts_the_area_places_the_new_graphics_alone():
+    # (from scratch, or after 전체 다시: there are no parts to change, so the AI is not told the area's are)
+    base = catalog_rig.all_motions()["angry"]
+    for scope in (None, []):
+        for _, content in (motion_ai.build_brief_messages("불꽃", None, None, scope=scope, area=AREA),
+                           motion_ai.build_messages("불꽃", base, None, scope=scope, area=AREA),
+                           motion_ai.build_messages("불꽃", None, None, scope=scope, area=AREA)):
+            text = content[-1]["text"]
+            assert f"\n\n{AREA_PLACE}\n\n" in text and "The parts it covers" not in text, text
+    assert motion_brief.area_text(AREA) == AREA_PLACE
+    assert motion_brief.area_text(AREA, scoped=True) == AREA_PARAGRAPH
 
 
 def test_the_area_goes_with_the_brief_call_and_the_make(monkeypatch):
     calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    motion_ai.ask_brief("불꽃", None, None, area=AREA)
+    motion_ai.ask_brief("불꽃", None, None, scope=["eyes"], area=AREA)
     assert AREA_PARAGRAPH in _brief_text_sent(calls)
+    calls = fake_anthropic(monkeypatch, edit=BRIEF)
+    motion_ai.ask_brief("불꽃", None, None, area=AREA)
+    assert AREA_PLACE in _brief_text_sent(calls) and AREA_PARAGRAPH not in _brief_text_sent(calls)
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     motion_ai.generate("불꽃", None, None, area=AREA)
-    assert AREA_PARAGRAPH in _brief_text_sent(calls)
+    assert AREA_PLACE in _brief_text_sent(calls) and AREA_PARAGRAPH not in _brief_text_sent(calls)
     # a drawn area changes the request only; the call is the make's own
     assert calls[0]["system"] == motion_ai.system_text() and calls[0]["max_tokens"] == 32000
 
