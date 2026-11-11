@@ -452,6 +452,23 @@ def test_a_brief_with_the_mark_brought_in_draws_it_at_its_own_size():
     assert out["ownAgain"] == "own" and out["other"].count("원래 크기") == 1, out
 
 
+def test_a_brief_with_the_mark_brought_in_and_a_box_shows_it_as_an_effect_filling_the_box():
+    """Asked with 「사용자 설정」's box the brief has the mark brought in as an effect whose box is the area: the card
+    shows its area (6×6 r) and no size, and the preview draws the mark filling that box (the spot [350, 190], r 30)."""
+    out = run("mark-card")
+    card = re.search(r'<div class="[^"]*brief-graphic[^"]*" data-g="2">(.*?)이 그림 빼기', out["boxCard"], re.S)
+    assert card, out["boxCard"]
+    anger = card.group(1)
+    assert re.search(r'data-g="2" data-kind="effect" aria-pressed="true"', anger), anger
+    assert "6×6r 상자" in anger and "원래 크기" not in anger and 'data-act="size"' not in anger, anger
+    x, y, k = mark_place(out["boxOverlay"])
+    x0, y0, x1, y1 = out["extent"]
+    left, top, right, bottom = x + k * x0, y + k * y0, x + k * x1, y + k * y1
+    assert ((left + right) / 2, (top + bottom) / 2) == pytest.approx((350, 190), abs=0.05), out["boxOverlay"]
+    assert left >= 259.9 and top >= 99.9 and right <= 440.1 and bottom <= 280.1, out["boxOverlay"]
+    assert max(right - left, bottom - top) == pytest.approx(180, abs=0.05), out["boxOverlay"]
+
+
 def test_going_on_from_a_draft_takes_its_mark_and_gives_the_box_back_after():
     """As the base box: going on from a draft sets the mark box to the draft's mark and fixes it (a make going on from
     a draft made with 빠직 must send it, or the base's own 빠직 would come back); taken or ✕, the designer's again."""

@@ -779,7 +779,9 @@ def clean_create(body):
     "markOwned" whether the base or that draft has its graphic already (then that one is changed: the AI is not told
     to bring another in), "markDrop" the base's tracks that play the mark (mark_tracks: left out of the make). With a
     mark its graphic is in the scope told (when one is chosen) and its graphic and the base's mark left out are in the
-    parts compared; a brief without its graphic gets it (motion_brief.ensure_mark_in_brief, said in "briefFixes")."""
+    parts compared; a brief without its graphic gets it (motion_brief.ensure_mark_in_brief, said in "briefFixes"). A
+    mark of size own in the brief other than the mark brought in's graphic is made a mark's size
+    (motion_brief.own_only_imported, said in "briefFixes")."""
     ask = _clean_ask(body)
     previous = None
     if ask["draft"] is not None:
@@ -797,6 +799,8 @@ def clean_create(body):
             brief, brief_fixes = motion_brief.clean_brief(body["brief"], ask["base"])
         except ValueError as e:
             raise ValueError(f"지시서를 읽지 못했습니다: {e}") from None
+        brief, more = motion_brief.own_only_imported(brief, mark)   # (own: the mark brought in's alone)
+        brief_fixes = brief_fixes + more
         if mark is not None and not owned and not any(g["name"] == name for g in brief["graphics"]):
             brief, more = motion_brief.ensure_mark_in_brief(brief, mark, ask["area"])
             brief_fixes = brief_fixes + more
@@ -887,7 +891,8 @@ def run_create(job, progress):
     put in its middle, never bigger), what that changed said in the fixes; with a brief the brief's boxes are followed
     (the area is not told again). With an existing mark brought in its graphic is kept in the make (with_imported, or
     the base's or the draft's: kept_owned) and shown once (the base's tracks of it dropped: drop_base_mark; its own
-    part left out where the layer plays its clip: without_played_mark); in an area with no brief it alone may grow.
+    part left out where the layer plays its clip: without_played_mark); in an area with no brief it alone may grow
+    (a brief asked with the area has it as an effect whose box is the area: held to the brief, it grows alike).
     JobFailed (Korean) when the AI could not be asked or its answer cannot be used (cleaned or built: the usage on the
     job all the same)."""
     inputs = create_inputs.pop(job["id"], None)
@@ -1299,10 +1304,12 @@ def run_brief(job, progress):
     (the brief's graphics the base and the draft gone on from have not got: the ones the screen edits on the
     preview)}. With an area the designer drew (사용자 설정) the AI is told of it and the fresh graphics are seated in it
     (motion_brief.seat_in_area), what that changed in the fixes. With an existing mark the designer brought in the AI
-    is told of it and its graphic is in the brief, fresh (motion_brief.ensure_mark_in_brief: as it is drawn, or sized
-    by the area), unless the base or the draft has that graphic already: then that one is changed (the AI not told to
-    bring another in; with an area it is seated there when the brief has it). JobFailed (Korean) when the AI could not
-    be asked or its answer is no brief (the usage on the job all the same)."""
+    is told of it and its graphic is in the brief, fresh (motion_brief.ensure_mark_in_brief: as it is drawn, or with
+    an area an effect whose box is the area, filled as 바로 만들기 fills it), unless the base or the draft has that
+    graphic already: then that one is changed (the AI not told to bring another in; with an area it is seated there
+    when the brief has it). Size own is the mark brought in's alone: another mark of it is made a mark's size
+    (motion_brief.own_only_imported, said). JobFailed (Korean) when the AI could not be asked or its answer is no
+    brief (the usage on the job all the same)."""
     inputs = create_inputs.pop(job["id"], None)
     if inputs is None:
         raise JobFailed("요청 내용을 찾지 못했습니다. 다시 만들어 주세요")
@@ -1327,6 +1334,8 @@ def run_brief(job, progress):
         brief, fixes = motion_brief.clean_brief(got["brief"], inputs["base"])
     except ValueError:  # (not said here: the brief's values stay out of the job's message and log)
         raise JobFailed("AI가 준 지시서를 쓸 수 없습니다. 다시 물어 주세요") from None
+    brief, more = motion_brief.own_only_imported(brief, mark)   # (own: the mark brought in's alone)
+    fixes += more
     try:
         face = face_of(Catalog(), inputs["selection"])
     except Exception:  # noqa: BLE001 - the brief is paid for: kept, the screen without the avatar's places
@@ -1334,10 +1343,10 @@ def run_brief(job, progress):
         face = None
     fresh = [g["name"] for g in brief["graphics"] if g["name"] not in inputs["had"]]
     if area is not None:  # (the AI's own brief alone: one the designer corrects is sent with the make as it is)
-        brief, more = motion_brief.seat_in_area(brief, area, fresh)
+        brief, more = motion_brief.seat_in_area(brief, area, fresh, mark)   # (the mark's graphic: an effect of it)
         fixes += more
     if mark is not None and (not owned or (area is not None and any(g["name"] == name for g in brief["graphics"]))):
-        brief, more = motion_brief.ensure_mark_in_brief(brief, mark, area)   # (after seat_in_area: the box sizes it)
+        brief, more = motion_brief.ensure_mark_in_brief(brief, mark, area)   # (one seated already: as it is)
         fixes += more
         fresh = [g["name"] for g in brief["graphics"] if g["name"] not in inputs["had"]]
     progress(2, 2, f"지시서 완료 (고친 곳 {len(fixes)}개)")

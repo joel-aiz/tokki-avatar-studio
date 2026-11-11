@@ -740,6 +740,14 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('briefAct({act: "size", g: "2", size: "own"})', sandbox);
     out.ownAgain = vm.runInContext("createBrief.brief.graphics[2].size", sandbox);
     out.other = vm.runInContext("briefCardHtml(createBrief.brief, FACE, createBrief.ai, {fresh: createBrief.fresh})", sandbox);
+    // asked with 「사용자 설정」's box: 빠직 an effect whose box is the area (6 r square around the spot)
+    vm.runInContext(`var b = (${BRIEF.toString()})();
+      b.graphics.push({name: "anger", what: "빠직", kind: "effect", anchor: "spot", at: [0, 0], box: [-3, -3, 3, 3],
+                       size: "mark", move: "stay", count: 1, from: 0, to: 60});
+      openBrief({brief: b, fixes: [], usage: null, mode: "fake", face: FACE, fresh: ["note", "flame", "anger"]},
+                {request: "x", base: "angry", style: "reuse", continuing: null, mark: "anger"});`, sandbox);
+    out.boxCard = element("create-brief").innerHTML;
+    out.boxOverlay = element("brief-overlay").innerHTML;
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));

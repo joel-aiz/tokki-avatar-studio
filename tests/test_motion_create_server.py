@@ -1161,11 +1161,11 @@ def test_a_brief_with_a_mark_has_its_graphic_among_the_new_ones(server, monkeypa
     assert anger["anchor"] == motion_graphics.reference()["marks"]["anger"]["anchor"]
     assert result["fresh"] == ["flame", "anger"]
     assert any(f.startswith("새 그림 anger") and "빠직" in f for f in result["fixes"]), result["fixes"]
-    # with an area it is sized by the box (the other new graphics as before)
+    # with an area it is an effect whose box is the area: the card shows it so (the other new graphics as before)
     done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION,
                                                          "mark": "anger", "area": AREA}, expect=202)["id"])
     anger = next(g for g in done["result"]["brief"]["graphics"] if g["name"] == "anger")
-    assert anger["anchor"] == AREA["anchor"] and anger["size"] in motion_brief.SIZES_IN_R
+    assert (anger["kind"], anger["anchor"], anger["box"]) == ("effect", AREA["anchor"], AREA["box"]), anger
     # without one: as before, the AI not told of a mark
     done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION},
                                    expect=202)["id"])
@@ -1257,6 +1257,69 @@ def test_an_area_grows_the_mark_brought_in_and_not_the_other_new_graphics(server
     # without an area it is not in areaSeated, but it is the designer's size all the same
     r = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
     assert "areaSeated" not in draft_file(tmp_path, r["draftId"]) and asked[-1] == {"anger"}
+
+
+def brief_spy(*graphics):
+    """motion_ai.ask_brief as it is, with `graphics` put in the brief the AI gives too."""
+    real = motion_ai.ask_brief
+
+    def asked(*a, **k):
+        got = real(*a, **k)
+        got["brief"]["graphics"] += json.loads(json.dumps(list(graphics)))
+        return got
+    return asked
+
+
+def test_a_mark_brought_in_fills_a_box_alike_with_a_brief_or_without(server, monkeypatch):
+    """A 6 r square box (no size name fits it): the brief's mark is an effect of the box, and the make from that brief
+    gives the mark the same extent as 바로 만들기 does, filling the box. The AI's own graphic of the mark (given as a
+    mark) is seated once: its changes said once each, with no size."""
+    box = {"anchor": "spot", "box": [-3.0, -3.0, 3.0, 3.0]}
+    told = {"name": "anger", "what": "빠직", "kind": "mark", "anchor": "spot", "at": [0.5, 0.5], "box": [0, 0, 0, 0],
+            "size": "mark", "move": "stay", "count": 1, "from": 0, "to": 60}
+    monkeypatch.setattr(motion_ai, "ask_brief", brief_spy(told))
+    done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION,
+                                                         "mark": "anger", "area": box}, expect=202)["id"])
+    assert done["state"] == "done", done["message"]
+    brief, fixes = done["result"]["brief"], done["result"]["fixes"]
+    anger = next(g for g in brief["graphics"] if g["name"] == "anger")
+    assert (anger["kind"], anger["anchor"], anger["box"]) == ("effect", "spot", box["box"]), anger
+    said = [f for f in fixes if f.startswith("새 그림 anger:")]
+    assert len(said) == len(set(said)) and not any("크기" in f or "자리" in f for f in said), said
+    assert any("종류 mark → effect" in f and "사용자 설정" in f for f in said), said
+    assert "anger" in done["result"]["fresh"]
+
+    def extent(r):
+        return motion_graphics.graphic_extent(next(g for g in r["edit"]["graphics"] if g["name"] == "anger"),
+                                              r["edit"]["frames"])
+    with_brief = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": brief, "mark": "anger", "area": box})
+    direct = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger", "area": box})
+    assert extent(with_brief) == pytest.approx(extent(direct), abs=1e-3)
+    x0, y0, x1, y1 = extent(with_brief)
+    assert within((x0, y0, x1, y1), box["box"]) and max(x1 - x0, y1 - y0) >= 0.9 * 6, (x0, y0, x1, y1)
+
+
+def test_own_on_a_graphic_that_is_not_the_mark_brought_in_is_a_mark_s_size(server, monkeypatch):
+    note = {"name": "note", "what": "음표", "kind": "mark", "anchor": "spot", "at": [0, 0], "box": [0, 0, 0, 0],
+            "size": "own", "move": "stay", "count": 1, "from": 0, "to": 60}
+    said = "새 그림 note: 크기 원래 크기 → 기호만큼 (원래 크기는 가져온 기호만 씀)"
+    # the AI's brief (no mark brought in, or another one)
+    monkeypatch.setattr(motion_ai, "ask_brief", brief_spy(note))
+    for mark in ({}, {"mark": "anger"}):
+        done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry",
+                                                             "selection": SELECTION, **mark}, expect=202)["id"])
+        got = next(g for g in done["result"]["brief"]["graphics"] if g["name"] == "note")
+        assert got["size"] == "mark" and said in done["result"]["fixes"], done["result"]["fixes"]
+        anger = [g for g in done["result"]["brief"]["graphics"] if g["name"] == "anger"]
+        assert all(g["size"] == "own" for g in anger) and len(anger) == len(mark)   # (the mark brought in keeps it)
+    # a brief the designer sent
+    sent = {**GOOD_BRIEF, "graphics": GOOD_BRIEF["graphics"] + [note]}
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": sent})
+    assert next(g for g in r["brief"]["graphics"] if g["name"] == "note")["size"] == "mark"
+    assert said in r["fixes"], r["fixes"]
+    # one without it is as before
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF})
+    assert r["brief"] == GOOD_BRIEF and not any("원래 크기" in f for f in r["fixes"])
 
 
 def test_a_mark_the_make_goes_on_from_is_not_brought_in_twice(server, monkeypatch):
