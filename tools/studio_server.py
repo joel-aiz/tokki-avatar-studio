@@ -862,10 +862,11 @@ def run_create(job, progress):
     except Exception as e:  # noqa: BLE001 - the usage is on the job already; the page shows the reason as it is
         traceback.print_exc()
         raise JobFailed(f"받은 모션 데이터로 모션을 만들지 못했습니다: {str(e)[:300]}") from None
-    result = keep_draft(edit, fixes, motion, request=inputs["request"], base_name=inputs["baseName"],
+    result = keep_draft(edit, fixes, motion, request=inputs["request"], base_name=inputs["baseName"], base=base,
                         style=inputs["style"], usage=got["usage"], mode=got["mode"], from_id=inputs["fromId"],
                         brief=brief, parts=inputs["parts"], compare=inputs["compare"],
-                        compare_motion=inputs["compareMotion"])
+                        compare_motion=inputs["compareMotion"],
+                        compare_edit=inputs["previous"] if inputs["fromId"] is not None else None)
     steps["build"] = round(time.time() - started, 2)
     progress(2, 2, f"시안 완료 (고친 곳 {len(fixes)}개, 경고 {len(result['warnings'])}개)")
     return result
@@ -875,27 +876,34 @@ DRAFT_RESULT = ("edit", "fixes", "warnings", "usage", "note", "mode", "base", "s
                 "scope", "outside", "compare")
 
 
-def outside_of(motion, edit, parts, compare_motion):
-    """[{"part", "label", "why"}] of the parts the made motion changed outside `parts` (motion_parts.in_scope) from the
-    one it is compared with (motion_parts.changed_parts), "why" the edit layer's reason for the part or "". [] when
-    parts is [] (the whole motion) or there is nothing to compare with."""
+def outside_of(motion, edit, parts, compare_motion, compare_edit, base):
+    """[{"part", "label", "why"}] of the parts the made motion (built from its cleaned layer `edit` over `base`) changed
+    outside `parts` (motion_parts.in_scope) from the one it is compared with (motion_parts.edit_changed_parts:
+    compare_motion, built from compare_edit, the draft's cleaned layer, or the base itself when that is None), "why"
+    the edit layer's reason for the part or "". [] when parts is [] (the whole motion) or there is nothing to compare
+    with."""
     if not parts or compare_motion is None:
         return []
     why = {}
     for line in edit.get("reasons") or []:
         why.setdefault(line["part"], line["why"])
+    changed = motion_parts.edit_changed_parts(compare_motion, motion, edit, compare_edit, base)
     return [{"part": p, "label": motion_parts.label(p), "why": why.get(p, "")}
-            for p in motion_parts.changed_parts(compare_motion, motion) if not motion_parts.in_scope(p, parts)]
+            for p in changed if not motion_parts.in_scope(p, parts)]
 
 
-def keep_draft(edit, fixes, motion, *, request, base_name, style, usage, mode, from_id, brief, parts, compare,
-               compare_motion, revert_of=None):
-    """The draft of a made motion (its cleaned edit layer, held to the brief if any, and built) written to DRAFTS_DIR
-    -> its result: {"draftId", DRAFT_RESULT..., "revertOf" (a part put back: revert_draft)}: the warnings (the style's,
-    and the brief's when there is one), "graphics" each of the motion's graphics as {"name", "anchor", "svg"}
-    (motion_graphics.preview_svg: drawn by the studio from the cleaned numbers, never the AI's own markup; [] when
-    none), "scope" the parts compared in, "outside" the parts changed outside them (outside_of). What only shows the
-    draft failing keeps the draft (the answer is paid for), with a warning line saying so."""
+NOT_ALL_BACK = "{label}: 다른 부위와 함께 움직여 다 되돌리지 못했습니다"
+
+
+def keep_draft(edit, fixes, motion, *, request, base_name, base, style, usage, mode, from_id, brief, parts, compare,
+               compare_motion, compare_edit, revert_of=None):
+    """The draft of a made motion (its cleaned edit layer over `base`, held to the brief if any, and built) written to
+    DRAFTS_DIR -> its result: {"draftId", DRAFT_RESULT..., "revertOf" (a part put back: revert_draft)}: the warnings
+    (the style's, the brief's when there is one, and NOT_ALL_BACK when the part put back is still changed outside),
+    "graphics" each of the motion's graphics as {"name", "anchor", "svg"} (motion_graphics.preview_svg: drawn by the
+    studio from the cleaned numbers, never the AI's own markup; [] when none), "scope" the parts compared in, "outside"
+    the parts changed outside them (outside_of, compare_edit the layer of the draft compared with or None). What only
+    shows the draft failing keeps the draft (the answer is paid for), with a warning line saying so."""
     sized = motion_brief.sized(brief) if brief is not None else frozenset()
     try:
         warnings = motion_style.style_warnings(motion, sized=sized)
@@ -916,11 +924,13 @@ def keep_draft(edit, fixes, motion, *, request, base_name, style, usage, mode, f
         graphics = []
         warnings = warnings + ["새 그림 미리보기를 만들지 못했습니다"]
     try:
-        outside = outside_of(motion, edit, parts, compare_motion)
+        outside = outside_of(motion, edit, parts, compare_motion, compare_edit, base)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
         outside = []
         warnings = warnings + ["범위 밖 변경을 검사하지 못했습니다"]
+    if revert_of is not None and any(o["part"] == revert_of for o in outside):
+        warnings = warnings + [NOT_ALL_BACK.format(label=motion_parts.label(revert_of))]
     draft = {"id": uuid.uuid4().hex[:12], "request": request, "base": base_name, "edit": edit, "fixes": fixes,
              "warnings": warnings, "usage": usage, "mode": mode, "note": edit.get("note", ""),
              "style": style, "from": from_id, "graphics": graphics, "brief": brief, "scope": list(parts),
@@ -1010,10 +1020,11 @@ def compared(compare):
 
 def revert_draft(body):
     """POST /api/motion-create/revert {"draftId", "part"} -> a new draft with that one part put back as the one the
-    draft was compared with had it (motion_parts.revert_part on its edit layer, cleaned, held to its brief, built;
-    the AI not asked): the result of a make (keep_draft) with "usage" 0, "from" the draft and "revertOf" the part; its
-    brief, scope, compare, base and style the draft's, its parts changed outside counted again. ValueError (Korean) for
-    a part that is none, a draft not kept, or nothing to compare with."""
+    draft was compared with had it (motion_parts.revert_part on its edit layer, cleaned and built, not held to the brief
+    again; the AI not asked): the result of a make (keep_draft) with "usage" 0, "from" the draft and "revertOf" the
+    part; its brief, scope, compare, base and style the draft's, its parts changed outside counted again (a warning when
+    the part is still among them). ValueError (Korean) for a part that is none, a draft not kept, or nothing to compare
+    with."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     part = body.get("part")
@@ -1034,15 +1045,14 @@ def revert_draft(body):
     reverted = motion_parts.revert_part(edit, part, previous, base)
     reverted["reasons"] = [r for r in reverted.get("reasons") or [] if r.get("part") != part]  # (put back: no why)
     edit, fixes = motion_edit.clean_edit(reverted, base)
-    brief = draft.get("brief")
-    if brief is not None:
-        edit, more = motion_brief.apply_brief(edit, brief)
-        fixes += more
+    # (not held to the brief again: what is put back is as it was, and the rest was held already; the brief's
+    # warnings are said all the same)
     motion = motion_edit.build(edit, base, DRAFT_MOTION)
-    return keep_draft(edit, fixes, motion, request=draft.get("request", ""), base_name=base_name,
+    return keep_draft(edit, fixes, motion, request=draft.get("request", ""), base_name=base_name, base=base,
                       style=draft.get("style", "reuse"), usage={"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0},
-                      mode=draft.get("mode"), from_id=draft_id, brief=brief, parts=draft.get("scope") or [],
-                      compare=draft.get("compare"), compare_motion=compare_motion, revert_of=part)
+                      mode=draft.get("mode"), from_id=draft_id, brief=draft.get("brief"),
+                      parts=draft.get("scope") or [], compare=draft.get("compare"), compare_motion=compare_motion,
+                      compare_edit=previous, revert_of=part)
 
 
 def clean_preview(body):

@@ -699,6 +699,51 @@ def test_reverting_puts_a_part_back_as_the_draft_gone_on_from_had_it(server, tmp
     assert r["outside"] == [] and r["compare"] == {"draft": first["draftId"]}
 
 
+def test_a_brief_s_own_graphic_is_not_a_change_outside_it(server):
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": {**GOOD_BRIEF, "parts": ["mouth"]}})
+    assert r["scope"] == r["brief"]["parts"] == ["mouth", "graphic:flame"]
+    assert "graphic:flame" not in [o["part"] for o in r["outside"]]
+    assert "고칠 부위: 새 그림 flame 더함 (지시서의 새 그림)" in r["fixes"]
+
+
+def nodding():
+    """motion_ai.generate answering as the fake does, with a nod (a gesture: it turns the head too)."""
+    real = motion_ai.generate
+
+    def answer(request, base, images, style="reuse", previous=None, brief=None, scope=None):
+        got = real(request, base, images, style, previous, brief=brief, scope=scope)
+        got["edit"]["gestures"] = [{"name": "nod", "frame": 0}]
+        return got
+    return answer
+
+
+def test_a_gesture_outside_the_brief_is_the_body_alone_and_reverting_the_body_puts_it_back(server, monkeypatch):
+    monkeypatch.setattr(motion_ai, "generate", nodding())
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF})
+    assert [o["part"] for o in r["outside"]] == ["body"]   # (not the head the nod turns)
+    back = server.post("/api/motion-create/revert", {"draftId": r["draftId"], "part": "body"}, expect=200)
+    assert back["outside"] == [] and back["edit"]["gestures"] == []
+
+
+def test_a_revert_puts_the_graphic_back_as_it_was_not_fitted_to_the_brief_again(server, monkeypatch):
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    second = make(server, {"request": "더", "fromDraft": first["draftId"], "brief": GOOD_BRIEF})
+    assert second["edit"]["graphics"] != first["edit"]["graphics"]   # (fitted to the brief's box)
+    r = server.post("/api/motion-create/revert", {"draftId": second["draftId"], "part": "graphic:flame"}, expect=200)
+    assert r["edit"]["graphics"] == first["edit"]["graphics"]
+
+
+def test_a_revert_that_leaves_the_part_changed_says_so(server, monkeypatch):
+    monkeypatch.setattr(motion_ai, "generate", eyes_too())
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF})
+    said = "눈: 다른 부위와 함께 움직여 다 되돌리지 못했습니다"
+    r = server.post("/api/motion-create/revert", {"draftId": first["draftId"], "part": "eyes"}, expect=200)
+    assert r["outside"] == [] and said not in r["warnings"]
+    monkeypatch.setattr(studio_server.motion_parts, "revert_part", lambda edit, *a: json.loads(json.dumps(edit)))
+    r = server.post("/api/motion-create/revert", {"draftId": first["draftId"], "part": "eyes"}, expect=200)
+    assert [o["part"] for o in r["outside"]] == ["eyes"] and said in r["warnings"]
+
+
 def test_reverting_with_nothing_to_compare_is_refused(server, tmp_path, monkeypatch):
     monkeypatch.setattr(motion_ai, "generate", eyes_too())
     first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
