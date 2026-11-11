@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -12,9 +13,9 @@ ROOT = Path(__file__).resolve().parent.parent
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 
 
-def run(scenario):
-    done = subprocess.run(["node", str(ROOT / "tests" / "viewer_create_logic.js"), scenario], capture_output=True,
-                          text=True, timeout=60)
+def run(scenario, *args):
+    done = subprocess.run(["node", str(ROOT / "tests" / "viewer_create_logic.js"), scenario, *args],
+                          capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout.strip().splitlines()[-1])
 
@@ -253,10 +254,28 @@ def test_an_area_drawn_on_the_preview_is_kept_from_the_nearest_anchor_in_r():
     assert out["markR"] == pytest.approx(3.5 * 30 / 2), out  # (a mark's circle: its size, in px)
 
 
-def test_the_parts_an_area_covers_are_those_it_covers_half_of_or_more():
-    """A box over 60% of the eyes' box picks the eyes; 20% of the head's is not the head; the order is FIXED's, and a
-    part's box that is none (not four numbers, no area) is no part."""
-    assert run("area-parts")["parts"] == [["eyes"], [], [], ["eyes", "mouth"]]
+def test_the_parts_an_area_covers_are_those_it_covers_half_of_one_piece_of_or_more():
+    """A box over one eye (all of the left, or the right) picks the eyes, and over one cheek the cheeks; 44% of an eye
+    and 20% of the head's box are neither; the order is FIXED's, and a part's pieces that are none (not a list, not
+    four numbers, no area) are no part."""
+    assert run("area-parts")["parts"] == [["eyes"], [], [], ["eyes", "mouth"], ["eyes"], ["cheeks"]]
+
+
+def test_on_the_reference_face_a_box_over_one_eye_or_one_cheek_lights_it_and_a_fifth_of_the_head_does_not(catalog):
+    if str(ROOT / "tools") not in sys.path:
+        sys.path.insert(0, str(ROOT / "tools"))
+    import motion_graphics
+    import studio_server
+    pieces = studio_server.part_boxes(catalog, {"faceexpression": motion_graphics.reference()["face"]})
+
+    def hug(b, pad=2):
+        return [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad]
+    x0, y0, x1, y1 = pieces["head"][0]
+    fifth = [x0, y0, x0 + (x1 - x0) / 2, y0 + (y1 - y0) * 0.4]   # (its top left: a fifth of the head's box)
+    boxes = [hug(pieces["eyes"][0]), hug(pieces["eyes"][1]), hug(pieces["cheeks"][0]), hug(pieces["cheeks"][1]), fifth]
+    lit = run("area-parts", json.dumps({"parts": pieces, "boxes": boxes}))["given"]
+    assert all("eyes" in got for got in lit[:2]) and all("cheeks" in got for got in lit[2:4]), lit
+    assert "head" not in lit[4], lit
 
 
 def chip_states(html):
@@ -277,7 +296,7 @@ def test_an_area_drawn_for_user_setting_picks_the_parts_it_covers_and_goes_with_
     assert out["faces"] == [{"faceexpression": "faceexpression001-01"}], out["faces"]
     assert out["on"]["overlay"]["hidden"] is False and "brief-box" not in out["on"]["overlay"]["html"], out["on"]
     assert "사용자 설정" in out["on"]["status"] and "끌어" in out["on"]["status"], out["on"]["status"]
-    assert out["on"]["scope"] == {"mode": "parts", "parts": ["mouth", "graphic"]} and out["on"]["area"] is None, out["on"]
+    assert out["on"]["scope"] == {"mode": "parts", "parts": ["mouth"]} and out["on"]["area"] is None, out["on"]
     # the box over the eyes: their chip lit by it (a 「박스」 mark, not as one picked), as it is dragged and after
     assert chip_states(out["dragging"])["eyes"] == "box", out["dragging"]
     states = chip_states(out["chips"])
@@ -322,10 +341,25 @@ def test_user_setting_switches_to_some_parts_when_a_scope_comes_and_back_when_of
     the designer pressed 전체 다시 after turning it on; off puts back the mode it switched from, unless a chip was
     picked since."""
     out = run("area-more")
-    assert out["baseLater"] == {"mode": "parts", "parts": ["graphic"]}, out
+    assert out["baseLater"] == {"mode": "all", "parts": []}, out   # (no box drawn yet: as if it were off)
     assert out["offBack"] == {"mode": "all", "parts": []}, out
     assert out["offPicked"] == {"mode": "parts", "parts": ["eyes"]}, out
     assert out["allKept"] == {"mode": "all", "parts": []}, out
+
+
+def test_user_setting_with_no_box_adds_nothing_and_asks_for_one():
+    out = run("area-nobox")
+    assert "프리뷰에 박스를 그려 주세요" in out["status"], out["status"]
+    assert out["scope"] == {"mode": "all", "parts": []}, out["scope"]           # (as it would be off: 전체 다시)
+    assert "scope" not in out["make"] and "area" not in out["make"], out["make"]
+    assert out["picked"] == {"mode": "parts", "parts": ["mouth"]}, out["picked"]  # (no 「새 그림」 without a box)
+    assert out["drawn"] == {"mode": "parts", "parts": ["eyes", "mouth", "graphic"]}, out["drawn"]
+
+
+def test_a_brief_made_sends_the_area_as_it_is_now():
+    out = run("area-nobox")
+    assert out["area"] and out["cardOn"]["brief"] and out["cardOn"]["area"] == out["area"], out["cardOn"]
+    assert out["cardOff"]["brief"] and "area" not in out["cardOff"], out["cardOff"]    # (turned off with the card open)
 
 
 def test_an_area_dragged_past_the_preview_is_cut_to_it_and_a_failure_is_said_of_its_avatar_only():

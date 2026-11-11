@@ -24,7 +24,10 @@
 //   area          an area drawn on the preview kept from the nearest anchor in r, and back; the preview's boxes and
 //                 circles drawn, dragged and pulled (only the graphics new in the brief)
 //   continue-brief  「이어서 고치기」 then 지시서 만들기: the brief asked with the draft, the card opened
-//   area-parts    the parts a box covers (half of a part's box or more), in the order of motion_parts.FIXED
+//   area-parts    the parts a box covers (half of one of a part's pieces or more), in the order of motion_parts.FIXED;
+//                 with a JSON {parts, boxes} after the name, the parts each of those boxes covers on those pieces
+//   area-nobox    「사용자 설정」 on with no box: nothing added to the scope, a box asked for; the brief's 이대로 만들기 sends
+//                 the area as it is now
 //   area-scope    「사용자 설정」: the avatar's parts asked, a box drawn on the preview lights the chips it covers, the make
 //                 and the brief send them with the area in r; the card's boxes over it and back; another avatar asks
 //                 again; off, no area
@@ -77,10 +80,12 @@ const BRIEF = () => ({
     { name: "flame", what: "솟는 불꽃", kind: "effect", anchor: "top", at: [0, 0], box: [-1, -3, 1, 0], size: "mark",
       move: "rise", count: 2, from: 10, to: 50 }],
   timeline: [{ target: "mouth", from: 0, to: 60 }] });
-// the parts of that face at rest (api/motion-create/face; the mouth first, not in FIXED's order), and of another avatar
-const PARTS = { mouth: [320, 240, 380, 270], eyes: [300, 180, 400, 220], head: [200, 100, 500, 400], brows: "x",
-                cheeks: [1, 1, 1, 1] };
-const PARTS2 = { eyes: [10, 10, 50, 30], brows: [310, 175, 350, 195], head: [200, 100, 500, 400] };
+// the parts of that face at rest, each its pieces (api/motion-create/face; the mouth first, not in FIXED's order: two
+// eyes, two cheeks with a piece of no area and one not four numbers among them), and of another avatar
+const PARTS = { mouth: [[320, 240, 380, 270]], eyes: [[300, 180, 345, 220], [355, 180, 400, 220]],
+                head: [[200, 100, 500, 400]], brows: "x",
+                cheeks: [[1, 1, 1, 1], "y", [180, 290, 230, 335], [260, 290, 310, 335]] };
+const PARTS2 = { eyes: [[10, 10, 50, 30]], brows: [[310, 175, 350, 195]], head: [[200, 100, 500, 400]] };
 const sandbox = {
   console, Promise, Map, Set, JSON, Number, String, Math, Object, Array, Error, RegExp,
   performance: { now: () => Date.now() },
@@ -145,7 +150,7 @@ sandbox.fetchJson = async (url, opts) => {
     if (scenario === "continue") Object.assign(result, { base: "angry", style: "new", from: "d1", graphics: [] });
     return { id: "j1", state: "done", message: "시안 완료", result };
   }
-  if (url === "api/motion-create/preview" && scenario === "area-scope") return { lottie: { op: 30, fr: 30 }, frames: 30, missing: [], made: [] };
+  if (url === "api/motion-create/preview" && scenario.startsWith("area-")) return { lottie: { op: 30, fr: 30 }, frames: 30, missing: [], made: [] };
   if (url === "api/motion-create/preview") throw Object.assign(new Error("조각을 만들지 못했습니다"), { status: 500 });
   throw new Error("unexpected " + url);
 };
@@ -441,7 +446,41 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
   } else if (scenario === "area-parts") {
     sandbox.P = PARTS;
     out.parts = vm.runInContext(`[areaParts([300, 180, 360, 220], P), areaParts([200, 100, 320, 250], P),
-      areaParts([0, 0, 10, 10], P), areaParts([290, 170, 410, 280], P)]`, sandbox);
+      areaParts([0, 0, 10, 10], P), areaParts([290, 170, 410, 280], P), areaParts([350, 175, 405, 225], P),
+      areaParts([175, 285, 235, 340], P)]`, sandbox);
+    // (a face's own pieces and boxes given as JSON: {parts, boxes})
+    if (process.argv[3]) {
+      sandbox.GIVEN = JSON.parse(process.argv[3]);
+      out.given = vm.runInContext("GIVEN.boxes.map((b) => areaParts(b, GIVEN.parts))", sandbox);
+    }
+  } else if (scenario === "area-nobox") {
+    const base = selectLike(element("create-base"), ["", "angry"]);
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}; renderCreateScope()', sandbox);
+    base.value = "angry";
+    // on with no box drawn: nothing added to the scope, the preview asks for a box, the make as with it off
+    vm.runInContext('renderCreateScope(); scopeAct({area: "1"})', sandbox);
+    await settle();
+    out.status = element("create-status").textContent;
+    out.scope = vm.runInContext("createScope()", sandbox);
+    element("create-request").value = "눈에 반짝";
+    await vm.runInContext("makeMotion()", sandbox);
+    await idle();
+    out.make = seen.posts[seen.posts.length - 1];
+    vm.runInContext('scopeAct({part: "mouth"})', sandbox);
+    out.picked = vm.runInContext("createScope()", sandbox);
+    // a box drawn, the brief asked with it: 이대로 만들기 sends the area as it is now (on: the box; off: none)
+    const pointer = (what, p, hit) => vm.runInContext("areaPointer", sandbox)(what, p, hit);
+    pointer("down", [300, 170], null); pointer("move", [360, 230], null); pointer("up", [360, 230], null);
+    out.drawn = vm.runInContext("createScope()", sandbox);
+    out.area = vm.runInContext("createArea()", sandbox);
+    for (const off of [false, true]) {
+      await vm.runInContext("askBrief()", sandbox);
+      await idle();
+      if (off) vm.runInContext('scopeAct({area: "1"})', sandbox);
+      await vm.runInContext('briefAct({act: "make"})', sandbox);
+      await idle();
+      out[off ? "cardOff" : "cardOn"] = seen.posts[seen.posts.length - 1];
+    }
   } else if (scenario === "area-scope") {
     const base = selectLike(element("create-base"), ["", "angry"]);
     const overlay = () => ({ hidden: element("brief-overlay").hidden, html: element("brief-overlay").innerHTML });
