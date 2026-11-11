@@ -22,7 +22,9 @@
 - 부위 id(이 계획 전체에서 같은 이름): `eyes` `brows` `mouth` `cheeks` `head` `arm_L` `arm_R` `body` `mark:<마크 이름>` `graphic:<그림 이름>`, 범위 칩에서만 묶음 id `mark`(모든 기호)·`graphic`(모든 새 그림). 화면 이름: 눈, 눈썹, 입, 볼, 고개, 팔 왼쪽, 팔 오른쪽, 몸, 기호 <라벨>, 새 그림 <이름>.
 - 지시서 크기 이름: `half` `mark` `double` `head`(기호의 ½, 기호만큼, 기호의 2배, 머리만큼). 움직임 이름: `rise` `fall` `stay` `spread` `shake`(솟아오름, 떨어짐, 제자리, 퍼짐, 흔들림).
 - 지시서 AI 호출: effort `low`, 최대 토큰 4000. 만들기 호출은 지금 설정 그대로.
-- 크기 허용: 고른 크기의 ±25%. 캔버스가 이긴다(줄어든 그림은 경고). 그림이 아닌 타이밍 막대: 6프레임 넘게 다르면 경고.
+- 새 그림의 종류: `mark`(기호: 기본 자리 `spot`·`[0, 0]`, 기본 크기 `mark` = 기존 기호 크기의 가운데 값) / `effect`(효과: 영역 상자 = 보이는 전체 범위).
+- 기호 크기 허용: 고른 크기의 ±25%. 효과: 보이는 범위가 상자 안, 폭이나 높이가 상자의 75% 이상. 캔버스가 이긴다(줄어든 그림은 경고). 그림이 아닌 타이밍 막대: 6프레임 넘게 다르면 경고.
+- 자리(`at`)·영역(`box`)은 기준점에서 그 얼굴의 r 단위, y는 아래가 +. 서버는 기준 얼굴(`motion_graphics.reference()`)에서 맞춘다.
 
 ## Review Focus
 
@@ -175,20 +177,23 @@ def test_reverting_a_graphic_from_a_draft_takes_the_draft_graphic():
 - Consumes: Task 1의 부위 id.
 - Produces:
   - `SIZES = ("half", "mark", "double", "head")`, `MOVES = ("rise", "fall", "stay", "spread", "shake")`, `TOLERANCE = 0.25`, `TIMING_SLACK = 6`
+  - `KINDS = ("mark", "effect")`
   - `BRIEF_SCHEMA` — AI 답 형식. 모든 칸 필수, `additionalProperties: false`(2단계 GRAPHICS_SCHEMA와 같은 이유):
-    `{parts: [str], frames: int, graphics: [{name, what, anchor, size, move, count, from, to}], timeline: [{target, from, to}], note: str}`. `parts`가 `[]`면 전체. `timeline.target`은 부위 id(그림은 `graphic:<이름>`).
+    `{parts: [str], frames: int, graphics: [{name, what, kind, anchor, at: [x, y], box: [x0, y0, x1, y1], size, move, count, from, to}], timeline: [{target, from, to}], note: str}`. `parts`가 `[]`면 전체. `timeline.target`은 부위 id(그림은 `graphic:<이름>`). 종류에 쓰이지 않는 칸(기호의 `box`, 효과의 `size`·`at`)은 검사하지 않고 그대로 둔다.
   - `clean_brief(brief: object, base: Motion | None) -> tuple[dict, list[str]]` — 화면이 보낸(또는 AI가 준) 지시서 검사. 형식·이름이 틀리면 `ValueError`(한국어). 고친 것(길이를 베이스 길이로, `from`·`to`를 길이 안으로)은 두 번째 값.
   - `clean_scope(scope: object) -> list[str]` — `{"mode": "all"|"parts", "parts": [...]}` → 부위 목록(`all`이면 `[]`). 틀리면 `ValueError`.
-  - `size_target(size: str) -> float` — r 단위 목표 크기: `half` 0.5×`markMax`, `mark` `markMax`, `double` 2×`markMax`, `head` 기준 기록의 `head`.
-  - `face_record() -> dict` — 화면 도식용 `{canvas, r, anchors, eyes, mouth, head, markMax, headBox}`(기준 기록에서).
-  - `brief_text(brief: dict) -> str` — AI에게 갈 영어 글(부위·길이·그림마다의 값을 r 단위 크기로 풀어 씀).
+  - `size_target(size: str) -> float` — r 단위 목표 크기: `half` 0.5×`markMid`, `mark` `markMid`, `double` 2×`markMid`, `head` 기준 기록의 `head`.
+  - `default_graphic(name: str, what: str, kind: str, frames: int) -> dict` — 화면의 「+ 새 그림」과 종류 바꾸기의 시작값: 기호 `spot`·`at [0, 0]`·`size mark`, 효과 `spot`·`box`(`at` 둘레 `size_target("double")` 크기의 정사각형), `move stay`, `count 1`, 전체 구간.
+  - `brief_text(brief: dict) -> str` — AI에게 갈 영어 글(부위·길이·그림마다의 종류와 값을 r 단위로 풀어 씀: 기호는 자리와 크기, 효과는 「이 상자 안에서 보이게」).
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
 GOOD = {"parts": ["mouth", "graphic:flame"], "frames": 60, "note": "",
-        "graphics": [{"name": "flame", "what": "불꽃", "anchor": "forehead", "size": "double", "move": "rise",
-                      "count": 1, "from": 10, "to": 48}],
+        "graphics": [{"name": "flame", "what": "불꽃", "kind": "effect", "anchor": "top", "at": [0, 0],
+                      "box": [-2.0, -6.0, 2.0, 0.5], "size": "mark", "move": "rise", "count": 1, "from": 10, "to": 48},
+                     {"name": "note", "what": "음표", "kind": "mark", "anchor": "spot", "at": [0, 0],
+                      "box": [0, 0, 0, 0], "size": "mark", "move": "stay", "count": 1, "from": 20, "to": 40}],
         "timeline": [{"target": "eyes", "from": 4, "to": 54}, {"target": "graphic:flame", "from": 10, "to": 48}]}
 
 def test_a_good_brief_is_kept():
@@ -197,7 +202,11 @@ def test_a_good_brief_is_kept():
 @pytest.mark.parametrize("change, said", [
     ({"parts": ["toes"]}, "부위"), ({"frames": 200}, "길이"), ({"frames": 10}, "길이"),
     ({"graphics": [{**GOOD["graphics"][0], "anchor": "chin"}]}, "기준점"),
-    ({"graphics": [{**GOOD["graphics"][0], "size": "huge"}]}, "크기"),
+    ({"graphics": [{**GOOD["graphics"][1], "size": "huge"}]}, "크기"),
+    ({"graphics": [{**GOOD["graphics"][0], "kind": "sticker"}]}, "종류"),
+    ({"graphics": [{**GOOD["graphics"][0], "box": [2, 0, -2, 1]}]}, "영역"),
+    ({"graphics": [{**GOOD["graphics"][0], "box": [-30, -6, 2, 0]}]}, "영역"),
+    ({"graphics": [{**GOOD["graphics"][1], "at": [0, 40]}]}, "자리"),
     ({"graphics": [{**GOOD["graphics"][0], "move": "dance"}]}, "움직임"),
     ({"graphics": [{**GOOD["graphics"][0], "from": 50, "to": 10}]}, "구간"),
     ({"graphics": [{**GOOD["graphics"][0], "name": "Flame!"}]}, "이름"),
@@ -214,8 +223,15 @@ def test_over_a_base_the_length_is_the_bases():
 
 def test_sizes_are_in_r_from_the_reference():
     ref = motion_graphics.reference()
-    assert motion_brief.size_target("double") == pytest.approx(2 * ref["markMax"])
-    assert ref["head"] > ref["markMax"]  # (the head's width, measured)
+    assert motion_brief.size_target("double") == pytest.approx(2 * ref["markMid"])
+    assert ref["markMid"] < ref["markMax"] and ref["head"] > ref["markMax"]  # (the middle mark; the head's width)
+
+def test_a_new_graphic_starts_as_its_kind_does():
+    mark = motion_brief.default_graphic("note", "음표", "mark", 60)
+    assert (mark["anchor"], mark["at"], mark["size"]) == ("spot", [0, 0], "mark")
+    effect = motion_brief.default_graphic("cloud", "먹구름", "effect", 60)
+    x0, y0, x1, y1 = effect["box"]
+    assert x1 - x0 == pytest.approx(motion_brief.size_target("double")) and (effect["from"], effect["to"]) == (0, 60)
 ```
 
 - [ ] **Step 2: Run to fail** — `.venv/bin/python -m pytest tests/test_motion_brief.py -q` → `ModuleNotFoundError`
@@ -223,11 +239,12 @@ def test_sizes_are_in_r_from_the_reference():
 - [ ] **Step 3: Implement**
   - `parts`가 받는 것: `FIXED`, 묶음 `mark`·`graphic`, `mark:<rig_pose.MARK_CLIPS의 이름>`, `graphic:<NAME에 맞는 이름>`.
   - 길이 범위는 `motion_edit.FRAMES`(30..120). 그림 이름은 `motion_graphics.NAME`, 기준점은 `motion_graphics.ANCHORS`, `count` 1..`motion_graphics.MAX_PIECES`, 그림 수 `motion_graphics.MAX_GRAPHICS`까지, `what` 60자, `note` 300자.
-  - `measure`에 `"head": (head_box 폭) / r`(`rig.geometry["head_box"]`의 형식을 보고 폭을 읽는다)과 `"headBox"`(px)를 더하고 `.venv/bin/python tools/motion_graphics_reference.py`로 기록을 다시 쓴다.
+  - 기호의 `at`: 두 값 모두 `|v| ≤ motion_graphics.COORD`(8r). 효과의 `box`: `x0 < x1`, `y0 < y1`, 네 값 모두 `|v| ≤ COORD + MOVE`(20r).
+  - `measure`에 `"head": (head_box 폭) / r`(`rig.geometry["head_box"]`의 형식을 보고 폭을 읽는다)과 `"markMid"`(기호 크기 `sizes`의 가운데 값, 개수가 짝수면 가운데 두 값의 평균)를 더하고 `.venv/bin/python tools/motion_graphics_reference.py`로 기록을 다시 쓴다.
   - `motion_brief`는 import할 때 파일을 읽지 않는다(`motion_graphics.reference()`를 함수 안에서 부름).
 
 - [ ] **Step 4: Run to pass** — `.venv/bin/python -m pytest tests/test_motion_brief.py tests/test_motion_graphics.py -q` PASS
-- [ ] **Step 5: Commit** — `"Motion maker: a brief of the parts, the length and each new graphic's place, size, move and timing is checked"`
+- [ ] **Step 5: Commit** — `"Motion maker: a brief of the parts, the length, and each new mark's place and size or each effect's area, with its move and timing, is checked"`
 
 ---
 
@@ -243,6 +260,8 @@ def test_sizes_are_in_r_from_the_reference():
 - Consumes: Task 3의 `clean_brief`, `size_target`, `TOLERANCE`, `TIMING_SLACK`; Task 1의 `part_of_track`.
 - Produces:
   - `motion_graphics.graphic_size(graphic: dict, frames: int) -> float` — 지금 `_warn_graphic`의 「한 번에 보이는 가장 큰 크기」(r)를 키(`values_at`)로 잰 것. `_warn_graphic`도 이것을 쓴다.
+  - `motion_graphics.graphic_extent(graphic: dict, frames: int) -> tuple[float, float, float, float] | None` — 기준 얼굴에서 보이는(`SEEN` 이상) 모든 프레임의 조각 상자를 합친 범위, 기준점에서 r 단위 `(x0, y0, x1, y1)`. 한 번도 안 보이면 `None`.
+  - `motion_graphics.graphic_shifted(graphic: dict, dx: float, dy: float) -> dict` — 모든 키의 `x`·`y`에 더함(r).
   - `motion_graphics.fit_graphic(graphic, frames, fixes) -> dict` — 지금 `_fit`의 공개 이름.
   - `motion_graphics.clean_piece_keys(keys, frames, fixes, where) -> list` — `clean_graphics`가 조각의 키에 하는 정리(범위·끝 숨김·퍼짐)를 그대로.
   - `motion_brief.prepare(answer: dict, brief: dict) -> dict` — 정리 전의 AI 답에 길이·기준점을 넣은 것(`frames` = 지시서 길이; 이름이 같은 그림의 `anchor` = 지시서 값). 바꾼 것은 `clean_edit` 뒤 `apply_brief`의 고친 곳과 함께 적히도록 `answer["_brief_fixes"]`가 아니라 두 번째 반환값으로: `prepare(answer, brief) -> tuple[dict, list[str]]`.
@@ -253,9 +272,16 @@ def test_sizes_are_in_r_from_the_reference():
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-def test_a_graphic_takes_the_briefs_size_within_a_quarter():
-    # the flame sample (tests/motion_graphics_samples.py) cleaned; brief size "double" -> graphic_size within
-    # [0.75, 1.25] x size_target("double"), "크기" in a fix; a graphic already within is left as it is
+def test_a_mark_takes_the_briefs_place_and_size():
+    # a small graphic drawn as kind "mark", size "double", at [1.0, -0.5]: graphic_size within [0.75, 1.25] x
+    # size_target("double"), its first seen centre within 0.1r of [1.0, -0.5]; "크기" and "자리" in fixes; a mark
+    # already within is left as it is (no fix)
+    ...
+
+def test_an_effect_is_brought_into_its_area():
+    # the flame sample (tests/motion_graphics_samples.py) cleaned, kind "effect", box [-2, -6, 2, 0.5]:
+    # graphic_extent within the box (1e-6), and its width or height at least 0.75 of the box's; a box twice the
+    # extent grows it, a box half of it shrinks it; the extent's centre is the box's centre
     ...
 
 def test_the_canvas_wins_over_the_size_and_says_so():
@@ -292,7 +318,7 @@ def test_a_sized_graphic_is_not_called_big():
 움직임 판정(`brief_warnings`): 그림의 조각 중심(기준 얼굴 px)을 처음 보이는 프레임과 마지막 보이는 프레임에서 잰다. `rise` 위로 0.5r 넘게, `fall` 아래로 0.5r 넘게, `stay` 어느 쪽으로도 0.5r 이하, `spread` 보이는 조각끼리의 평균 거리가 0.5r 넘게 늚, `shake` 회전 또는 x의 방향이 두 번 넘게 바뀜. 개수: 가장 많이 함께 보이는 조각 수. 그림이 아닌 타이밍 막대: 그 부위 트랙(`part_of_track`)이 쉬는 값을 처음 떠나는 프레임과 마지막으로 돌아오는 프레임이 지시서 `from`·`to`와 `TIMING_SLACK` 넘게 다르면 경고.
 
 - [ ] **Step 2: Run to fail** — `.venv/bin/python -m pytest tests/test_motion_brief.py tests/test_motion_graphics.py -q` → FAIL
-- [ ] **Step 3: Implement** — 크기는 `_scaled`(모양·피벗·움직임을 기준점 둘레로 함께 키움)로 맞추고, 그 뒤 `fit_graphic`(캔버스가 이김). 타이밍은 `from-2`·`to+2` 밖의 키를 빼고 그 두 프레임에 `values_at`의 자세로 `show: 0` 키를 넣은 뒤 `clean_piece_keys`.
+- [ ] **Step 3: Implement** — 기호: `_scaled`(모양·피벗·움직임을 기준점 둘레로 함께 키움)로 크기를 맞추고, 처음 보이는 프레임의 중심이 `at`에 오게 `graphic_shifted`. 효과: `graphic_extent`를 재서 배율 `s = min(상자 폭 / 범위 폭, 상자 높이 / 범위 높이)`를, 범위가 상자 밖으로 나가거나 폭·높이가 모두 상자의 75% 미만일 때만 쓰고(`_scaled`), 범위의 가운데를 상자의 가운데로 `graphic_shifted`. 둘 다 그 뒤 `fit_graphic`(캔버스가 이김). 타이밍은 `from-2`·`to+2` 밖의 키를 빼고 그 두 프레임에 `values_at`의 자세로 `show: 0` 키를 넣은 뒤 `clean_piece_keys`.
 - [ ] **Step 4: Run to pass** — 같은 명령 PASS, `.venv/bin/python -m pytest tests/test_motion_style.py tests/test_motion_edit.py -q` PASS
 - [ ] **Step 5: Commit** — `"Motion maker: new graphics take the brief's size and timing, and what is off the brief is warned of"`
 
@@ -362,7 +388,7 @@ Claude Code 쪽도 같은 것을 시험한다: `fake_claude`로 `ask_brief`를 �
 **Interfaces:**
 - Consumes: Task 1~5의 모든 공개 함수.
 - Produces (HTTP):
-  - `POST /api/motion-brief {request, base?, images?, style?, scope?, fromDraft?}` → 202 작업(`action: "brief"`, 만들기와 같은 전용 큐; 만들기나 지시서가 돌고 있으면 409) → `result: {"brief", "fixes", "usage", "mode", "face"}`. `brief`는 `clean_brief`를 거친 것, `face`는 `motion_brief.face_record()`. `fromDraft`면 그 시안의 지시서를 `previous_brief`로.
+  - `POST /api/motion-brief {request, base?, images?, style?, scope?, fromDraft?, selection}` → 202 작업(`action: "brief"`, 만들기와 같은 전용 큐; 만들기나 지시서가 돌고 있으면 409) → `result: {"brief", "fixes", "usage", "mode", "face", "fresh"}`. `brief`는 `clean_brief`를 거친 것. `face`는 `face_of(catalog, selection)` → `{"canvas": [w, h], "r", "anchors": {이름: [x, y]}, "sizes": {크기 이름: size_target 값}}`(보고 있는 아바타의 얼굴 아이템 리그 `geometry["marks"]`, px; 미리보기와 같은 머리 상자 `catalog_rig.reference_head_box`로). `fresh`는 이 지시서에서 새로 생기는 그림 이름들(베이스·이전 시안에 없는 것: 화면이 이것만 프리뷰에서 편집). `fromDraft`면 그 시안의 지시서를 `previous_brief`로.
   - `POST /api/motion-create`에 `brief?`(`clean_brief`, 400 on ValueError), `scope?`(`clean_scope`). 둘 다 `create_inputs`로만 간다.
   - 만들기 결과와 시안 파일에 `brief`(없으면 null), `scope`(부위 목록), `outside: [{"part", "label", "why"}]`, `compare: {"draft": id} | {"base": name} | null`이 더해진다.
   - `POST /api/motion-create/revert {draftId, part}` → 200 새 시안의 결과(만들기 결과와 같은 모양, `usage` 0, `from` = 그 draftId, `revertOf` = part). AI를 부르지 않으므로 작업이 아니다.
@@ -372,10 +398,14 @@ Claude Code 쪽도 같은 것을 시험한다: `fake_claude`로 `ask_brief`를 �
 
 ```python
 def test_a_brief_is_a_job_of_the_makers_queue(server):
-    job = server.post("/api/motion-brief", {"request": "불꽃", "base": "angry"}, expect=202)
+    job = server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION}, expect=202)
     done = server.wait(job["id"])
     assert done["state"] == "done" and done["result"]["brief"]["graphics"][0]["name"] == "flame"
-    assert set(done["result"]["face"]) >= {"anchors", "r", "markMax", "head"}
+    assert set(done["result"]["face"]) == {"canvas", "r", "anchors", "sizes"} and done["result"]["fresh"] == ["flame", "note"]
+
+def test_the_face_of_the_reference_avatar_is_the_reference_record():
+    # face_of for the reference face item (motion_graphics.reference()["face"]) gives its r and anchors within 0.5 px
+    ...
 
 def test_a_wrong_brief_or_scope_is_refused_before_asking(server, monkeypatch):
     asked = []
@@ -433,6 +463,7 @@ def test_a_draft_kept_before_briefs_still_goes_on_and_previews(server):
   - `briefBody({request, style, base, images, scope, continuing})` → `/api/motion-brief` 본문
   - `createBody({..., brief, scope})` — 지금 함수에 두 칸(있을 때만)
   - `briefCardHtml(brief, face, aiBrief)` → 카드 HTML(디자이너가 바꾼 칸에 `changed` 클래스, 글은 모두 `esc`)
+  - `toBrief(px, face, kind)` → 그린 상자(효과: `[x0, y0, x1, y1]` 캔버스 px) 또는 원의 가운데(기호: `[x, y]`)를 `{anchor, box}` 또는 `{anchor, at}`로; `fromBrief(graphic, face)` → 캔버스 px로
   - `outsideHtml(draft)` → 범위 밖 변경 목록 HTML(항목마다 `data-revert="<part>"` 버튼)
 
 - [ ] **Step 1: Write the failing tests** — node 시나리오와 pytest:
@@ -456,6 +487,13 @@ def test_outside_changes_list_with_a_revert_each():
     out = run("outside")
     assert 'data-revert="eyes"' in out["html"] and "눈" in out["html"] and out["reverted"] == {"draftId": "d1", "part": "eyes"}
 
+def test_an_area_drawn_on_the_preview_is_kept_from_the_nearest_anchor_in_r():
+    out = run("area")
+    # a box drawn above the head of a face with r 30 and top at [230, 110]: anchor "top", box in r, and back
+    assert out["graphic"]["anchor"] == "top" and out["graphic"]["box"] == pytest.approx([-1, -3, 1, 0], abs=0.01)
+    assert out["back"] == pytest.approx(out["drawn"], abs=0.3)  # (px)
+    assert out["mark"]["anchor"] == "spot" and out["shown"] == ["flame", "note"]  # (fresh only)
+
 def test_going_on_from_a_draft_opens_its_brief():
     out = run("continue-brief")
     assert out["posts"][-1]["fromDraft"] == "d1" and out["card"]  # (the brief job asked with the draft)
@@ -464,12 +502,17 @@ def test_going_on_from_a_draft_opens_its_brief():
 - [ ] **Step 2: Run to fail** — `.venv/bin/python -m pytest tests/test_motion_create_page.py -q` → FAIL
 - [ ] **Step 3: Implement**
   - 왼쪽 칸: 베이스 아래 「고칠 범위」(`전체 다시` / `일부만` + 칩 `FIXED`의 8개와 `기호`·`새 그림`), 베이스가 없으면 숨김. 「만들기」 자리에 주 버튼 「지시서 만들기」, 그 옆 보조 「바로 만들기」(지금의 만들기).
-  - 지시서 작업이 끝나면 가운데 칸 미리보기 자리에 카드(설계의 카드 그림). 설계의 「지금 아바타 얼굴 위 실루엣」은 기준 얼굴 도식으로 대신한다(설계가 그리는 방법을 만드는 쪽에 맡김; 기준점 위치를 화면이 아는 얼굴은 기준 얼굴뿐). 자리와 크기는 `face`로 그린 얼굴 도식 SVG 하나에서 고른다: 머리 상자·눈 원·입 상자, 기준점 5개를 누르는 점, 고른 크기의 원(지름 = `size_target` × r)을 고른 기준점에. 타이밍은 막대 양 끝을 끌어 프레임을 바꾼다(키보드: 막대에 초점이 있으면 ←/→로 1프레임). 「+ 새 그림」(이름·설명을 묻고 기본값 `forehead`·`mark`·`stay`·1·전체 구간)과 그림마다 「이 그림 빼기」. 「다시 해석」, 「지시서 없이 바로 만들기」, 「이대로 만들기」.
+  - 지시서 작업이 끝나면 카드는 왼쪽 칸(요청 아래)에, 가운데 프리뷰는 쉬는 자세로 멈추고 편집 상태가 된다(`#frame` 위에 같은 크기의 SVG 겹침, 화면 px ↔ 캔버스 px는 겹침의 크기와 `face.canvas`로).
+    - `fresh`의 효과마다 영역 점선 상자와 이름표: 끌어 옮기기, 모서리 당기기, 카드에서 그 그림을 고른 채 빈 곳을 끌면 새로 그리기. 기호마다 기호 크기의 원 표시: 끌어 옮기기. 카드에서 고른 그림의 표시가 강조된다.
+    - 저장 형식 바꾸기(화면에서): 그린 상자의 가운데에서 가장 가까운 `face.anchors`의 기준점을 `anchor`로, 상자를 그 기준점에서 `face.r`로 나눈 r 단위 `box`로. 기호는 원의 가운데로 `anchor`·`at`. 이 함수 `toBrief(px, face)`·`fromBrief(graphic, face)`는 node 시험이 부른다(왕복이 0.01r 안에서 같아야 함).
+    - `fresh`에 없는 그림(이전 시안·베이스에 있던 것)은 표시하지 않는다.
+    - 카드의 종류 바꾸기는 `default_graphic`과 같은 시작값(서버의 값을 화면에 같은 숫자로 둔다: `size_target` 값은 `face` 결과에 `sizes: {half, mark, double, head}`(r)로 함께 받는다 — Task 6의 `face`에 이 칸을 더한다).
+    - 타이밍은 막대 양 끝을 끌어 프레임을 바꾼다(키보드: 막대에 초점이 있으면 ←/→로 1프레임). 「+ 새 그림」(이름·설명을 묻고 기본값 `forehead`·`mark`·`stay`·1·전체 구간)과 그림마다 「이 그림 빼기」. 「다시 해석」, 「지시서 없이 바로 만들기」, 「이대로 만들기」.
   - 지시서 작업 진행·실패는 만들기와 같은 진행 칸.
   - 이력의 시안 줄: 지시서가 있으면 태그 「지시서」, `outside`가 있으면 「범위 밖 변경 N」 목록(부위 이름, 이유, 「되돌리기」). 되돌리기는 `/api/motion-create/revert` → 새 시안을 이력에 더하고 보인다.
   - 「이어서 고치기」(글): 칩이 뜨고, 「지시서 만들기」가 `fromDraft`로 지시서를 묻는다(카드는 이전 지시서를 바탕으로 AI가 고친 것).
 - [ ] **Step 4: Run to pass** — `.venv/bin/python -m pytest tests/test_motion_create_page.py tests/test_viewer.py -q -k "create or motion"` PASS
-- [ ] **Step 5: Commit** — `"Motion maker page: pick the parts to change, correct Claude's brief on a card before making, and put back what changed outside them"`
+- [ ] **Step 5: Commit** — `"Motion maker page: pick the parts to change, correct Claude's brief on a card and draw new effects' areas on the preview before making, and put back what changed outside them"`
 
 ---
 
