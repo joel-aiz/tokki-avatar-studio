@@ -248,6 +248,60 @@ def test_reverting_over_a_base_gives_back_what_was_dropped():
     assert motion_parts.revert_part(edit, "cheeks", None, angry)["drop"] == ["mouth", "brows"]
 
 
+def test_a_gesture_alone_changes_the_body_alone_and_the_body_puts_it_back():
+    # (a gesture turns the head and the arms too; those are the gesture's, put back with the body: not the head's)
+    angry = motions.angry()
+    plain = _layer(angry)
+    for name in ("nod", "wave", "hop", "shake", "sway"):
+        edit = _layer(angry, gestures=[{"frame": 0, "name":name}])
+        built = motion_edit.build(edit, angry, "t")
+        assert motion_parts.edit_changed_parts(angry, built, edit, None, angry) == ["body"], name
+        drafted = motion_edit.build(plain, angry, "t")
+        assert motion_parts.edit_changed_parts(drafted, built, edit, plain, angry) == ["body"], name
+        out, back = _reverted(edit, "body", None, angry)
+        assert motion_parts.edit_changed_parts(angry, back, out, None, angry) == [], name
+    # the same gesture in both and a head key: the head alone; another gesture: the body too
+    nodded = _layer(angry, gestures=[{"frame": 0, "name":"nod"}])
+    turned = _layer(angry, gestures=[{"frame": 0, "name":"nod"}], keys=[{"frame": 30, "pose": {"head_turn": 0.8}}])
+    before, after = motion_edit.build(nodded, angry, "t"), motion_edit.build(turned, angry, "t")
+    assert motion_parts.edit_changed_parts(before, after, turned, nodded, angry) == ["head"]
+    out, back = _reverted(turned, "head", nodded, angry)
+    assert motion_parts.edit_changed_parts(before, back, out, nodded, angry) == []
+    hopped = _layer(angry, gestures=[{"frame": 0, "name":"hop"}])
+    assert motion_parts.edit_changed_parts(before, motion_edit.build(hopped, angry, "t"), hopped, nodded, angry) == \
+        ["body"]
+
+
+def test_a_layer_with_no_gestures_is_compared_as_its_tracks():
+    angry = motions.angry()
+    edit = _layer(angry, keys=[{"frame": 20, "pose": {"smile": 0.8}}], marks=[{"name": "exclaim", "frame": 10}])
+    built = motion_edit.build(edit, angry, "t")
+    assert motion_parts.edit_changed_parts(angry, built, edit, None, angry) == \
+        motion_parts.changed_parts(angry, built) == ["mouth", "mark:exclaim"]
+
+
+def test_the_brows_looks_on_the_lids_are_the_brows():
+    # (a face that shows the brows' looks on its lids has lid shapes under the brows' names, the lids shown for them)
+    angry = motions.angry()
+    for base in (None, angry):
+        rest = motion_edit.build(_layer(base), base, "t")
+        browed = motion_edit.build(_layer(base, keys=[{"frame": 30, "pose": {"brow_angry": 0.8}}]), base, "t")
+        assert motion_parts.changed_parts(rest, browed) == ["brows"], base
+    assert motion_parts.part_of_key(("lids", "morph", "brow_sad")) == "brows"
+    assert motion_parts.part_of_key(("lids", "morph", "sad")) == "eyes"
+    assert motion_parts.part_of_key(("lids", "opacity", "")) == "eyes"
+    assert motion_parts.part_of_key(("lids", "opacity", ""), lids_for_brows=True) == "brows"
+    # the eyes of a feeling put back: its brows (on the lids too) are left, the eyes are not changed
+    sad = _layer(None, keys=[{"frame": 30, "pose": {"expr:sad": 0.8}}])
+    rest = motion_edit.build(_layer(None), None, "t")
+    assert "eyes" in motion_parts.changed_parts(rest, motion_edit.build(sad, None, "t"))
+    _, built = _reverted(sad, "eyes", None, None)
+    changed = motion_parts.changed_parts(rest, built)
+    assert "eyes" not in changed and "brows" in changed
+    _, built = _reverted(sad, "brows", None, None)
+    assert "brows" not in motion_parts.changed_parts(rest, built)
+
+
 def test_scope_groups_take_every_mark_and_graphic():
     assert motion_parts.in_scope("mark:anger", ["mark"]) and motion_parts.in_scope("graphic:flame", ["graphic:flame"])
     assert not motion_parts.in_scope("graphic:flame", ["mark", "mouth"])

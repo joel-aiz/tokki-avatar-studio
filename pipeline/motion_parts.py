@@ -76,6 +76,30 @@ def part_of_track(name):
     return face_channels.region_of(name)
 
 
+# the lids of a face that shows the brows' looks on them have lid shapes under the brows' names (face_channels:
+# BROW_ON_LIDS), and are shown for them
+LIDS = "lids"
+BROW_ON_LIDS = "brow_"
+
+
+def part_of_key(key, lids_for_brows=False):
+    """The part a track (a key as _tracks gives it: name, kind, target) belongs to: part_of_track's, but the brows'
+    looks on the lids (a lid shape under a brow's name) are the brows', and the lids' being shown too when the lids have
+    no shape but those (`lids_for_brows`)."""
+    name, kind, target = key
+    if name == LIDS and ((kind == "morph" and target.startswith(BROW_ON_LIDS))
+                         or (kind == "opacity" and lids_for_brows)):
+        return "brows"
+    return part_of_track(name)
+
+
+def brows_alone_on_lids(*tracks):
+    """Whether the lids of these motions (their tracks as _tracks gives them) have no shape but the brows' looks: then
+    their being shown is the brows'."""
+    return all(target.startswith(BROW_ON_LIDS) for t in tracks for name, kind, target in t
+               if name == LIDS and kind == "morph")
+
+
 def known(part, groups=False):
     """Whether `part` is a part id: one of FIXED, `mark:<mark>` (rig_pose.MARK_CLIPS) or `graphic:<name>` (a name as
     motion_graphics.NAME), and with `groups` one of GROUPS too."""
@@ -151,11 +175,13 @@ def _canon(pieces):
 def changed_parts(before, after):
     """The parts the second motion differs from the first in, FIXED's order and then the marks and the new graphics by
     name. Compared as made: the tracks at 61 points of the motions' length (a small difference or a shift of a frame is
-    no change; a track only one has is compared with rest), the new graphics by their shapes."""
+    no change; a track only one has is compared with rest; each of its part: part_of_key), the new graphics by their
+    shapes."""
     parts = set()
     a_tracks, b_tracks = _tracks(before), _tracks(after)
+    brows_lids = brows_alone_on_lids(a_tracks, b_tracks)
     for key in {**a_tracks, **b_tracks}:
-        part = part_of_track(key[0])
+        part = part_of_key(key, brows_lids)
         if part is not None and part not in parts and _differs(
                 key, a_tracks.get(key), b_tracks.get(key), before.frames, after.frames):
             parts.add(part)
@@ -165,6 +191,28 @@ def changed_parts(before, after):
     marks = sorted(p for p in parts if p.startswith("mark:"))
     graphics = sorted(p for p in parts if p.startswith("graphic:"))
     return [p for p in FIXED if p in parts] + marks + graphics
+
+
+def _no_gestures(edit, base):
+    """The motion of a cleaned edit layer built without its gestures."""
+    return motion_edit.build({**edit, "gestures": []}, base, "compared")
+
+
+def edit_changed_parts(compared, motion, edit, previous, base):
+    """The parts a made motion (built from its cleaned edit layer `edit` over `base`) changed from the one it is
+    compared with (`compared`: built from `previous`, a draft's cleaned layer, or the base itself when previous is
+    None), as revert_part puts them back: the tracks as changed_parts compares them but for the gestures', and the body
+    when the layers' gestures differ (a gesture turns the head and the arms too: those are the gesture's, put back with
+    the body). Layers with no gestures: changed_parts of the two motions."""
+    mine, theirs = edit.get("gestures") or [], (previous or {}).get("gestures") or []
+    if not mine and not theirs:
+        return changed_parts(compared, motion)
+    before = _no_gestures(previous, base) if theirs else compared
+    parts = set(changed_parts(before, _no_gestures(edit, base) if mine else motion))
+    if mine != theirs:
+        parts.add("body")
+    return [p for p in FIXED if p in parts] + sorted(p for p in parts if p.startswith("mark:")) + \
+        sorted(p for p in parts if p.startswith("graphic:"))
 
 
 # ---- one part put back
