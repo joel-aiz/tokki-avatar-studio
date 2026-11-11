@@ -204,6 +204,12 @@
     createContinuing = { v: d.v, draftId: d.draftId, base: d.base || null,
                          prevBase: createContinuing ? createContinuing.prevBase : $("create-base").value };
     renderCreateContinuing();
+    // a draft made from a brief: the card opens with that brief, no AI asked (a field changed and 이대로 만들기 goes on
+    // from the draft; 다시 해석 asks the AI with it). Its graphics are the draft's own: not edited on the preview
+    if (d.brief) {
+      openBrief({ brief: d.brief, fixes: [], usage: null, mode: d.mode, face: null, fresh: [], own: d.v },
+                { request: d.request, base: d.base || null, style: d.style, continuing: createContinuing });
+    }
     $("create-request").focus();
   }
   // ✕, or the make taken by the server: the base box is the designer's again, with what they had chosen (restore: false when
@@ -216,6 +222,9 @@
       sel.value = c.prevBase;
       if (sel.value !== c.prevBase) sel.value = "";  // (a motion that is gone since: none)
     }
+    // (a card opened from that draft's own brief goes with it: nothing left to go on from)
+    if (c && createBrief?.own && createBrief.asked.continuing === c) closeBrief();
+    renderCreateScope();  // (the base box set here: the chips by it)
   }
   $("btn-create-continue-cancel").onclick = () => clearContinuing();
 
@@ -333,24 +342,27 @@
     $("create-progress-text").textContent = createFailure
       ? createFailure.message + (createFailure.usage ? ` · 쓴 양: ${usageText(createFailure.usage)}` : "") : "";
   }
-  const requestText = () => {
-    const request = $("create-request").value.trim();
+  // the request box's text (`fallback` when it is empty: a brief's own request), or "" said
+  const requestText = (fallback = "") => {
+    const request = $("create-request").value.trim() || fallback;
     if (!request) { toast("요청을 적어 주세요"); $("create-request").focus(); }
     return request;
   };
   // 바로 만들기 (the boxes as they are, 일부만's parts as the scope), and 이대로 만들기 (a brief settled on the card: made
   // with what the brief was asked with, its base and the draft it goes on from, and the request and images as they are
-  // now). Taken, the card is done. Whether the server took it
+  // now; the request the brief was asked with when the box is empty). Taken, the card is done. Whether the server took it
   async function makeMotion({ brief = null } = {}) {
     if (createJob) return false;
-    const request = requestText();
+    const request = requestText(brief ? createBrief.asked.request : "");
     if (!request) return false;
     const from = brief ? createBrief.asked
       : { base: $("create-base").value, style: $("create-style").value, continuing: createContinuing };
     const body = createBody({ request, style: from.style, base: from.base, images: createImages, continuing: from.continuing,
                               brief, scope: brief ? null : createScope() });
     const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, images: createImages.length };
-    const sent = createContinuing;  // (another 이어서 고치기 pressed while the POST is in flight is not this make's)
+    // (the draft this make goes on from: another 이어서 고치기 pressed since, while the brief was out or the POST in
+    // flight, is not this make's and stays)
+    const sent = from.continuing;
     // (refused, nothing was made: the chip and the fixed base stay, 만들기 again goes on from the same draft)
     const job = await sendCreateJob("api/motion-create", body, "create");
     if (!job) return false;
@@ -361,10 +373,11 @@
   }
   $("btn-create-make").onclick = () => makeMotion();
   // 지시서 만들기 (and the card's 다시 해석): the AI asked for the brief of the request, with the scope and the draft gone
-  // on from (its brief is the one the AI changes); the card opens when it comes. Whether the server took it
-  async function askBrief() {
+  // on from (its brief is the one the AI changes); the card opens when it comes. `fallback`: the request when the box is
+  // empty (다시 해석: the card's own). Whether the server took it
+  async function askBrief(fallback = "") {
     if (createJob) return false;
-    const request = requestText();
+    const request = requestText(fallback);
     if (!request) return false;
     const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing };
     const body = briefBody({ request, style: asked.style, base: asked.base, images: createImages, scope: createScope(),
@@ -515,6 +528,7 @@
     clearContinuing(false);  // (the boxes are v1's now, not a draft's to go on from)
     $("create-request").value = d.request;
     setCreateBase(d.base);
+    renderCreateScope();
     $("create-style").value = CREATE_STYLES.has(d.style) ? d.style : "reuse";
     renderCreateHistory();
     showCreateDraft();

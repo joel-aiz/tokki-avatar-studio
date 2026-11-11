@@ -211,6 +211,7 @@ def test_a_brief_made_is_sent_as_the_designer_left_it():
     assert brief_post["base"] == "angry" and "brief" not in brief_post and brief_post["selection"], brief_post
     assert make["base"] == "angry" and "scope" not in make and make["request"] == "화난 입에 음표", make
     assert out["cardShown"] is True and out["cardAfter"] is True, out  # (the card closes once the make is taken)
+    assert out["chipKept"] is True and "fromDraft" not in make, out  # (a draft gone on from after the brief came stays)
     # 「+ 새 그림」 starts as the server's default_graphic: the marks' spot, a mark's size, in place, one, all through
     assert make["brief"]["graphics"][2] == {"name": "spark", "what": "반짝", "kind": "mark", "anchor": "spot",
                                             "at": [0, 0], "box": [0, 0, 0, 0], "size": "mark", "move": "stay",
@@ -251,6 +252,24 @@ def test_going_on_from_a_draft_opens_its_brief():
     out = run("continue-brief")
     assert out["posts"][-1]["fromDraft"] == "d1" and out["card"]  # (the brief job asked with the draft)
     assert out["chip"] is False and out["scopeHidden"] is False, out  # (still going on from v1, its chips shown)
+
+
+def test_going_on_from_a_draft_with_a_brief_opens_its_own_brief_without_asking_the_ai():
+    """「이어서 고치기」 of a draft made from a brief opens the card with that brief (no AI call, its graphics not edited on
+    the preview); a field changed and 이대로 만들기 sends it going on from the draft; 다시 해석 asks the AI with the draft."""
+    out = run("continue-own")
+    assert out["card"] is True and out["asked"] == 0, out
+    assert "「note」" in out["html"] and "「flame」" in out["html"] and 'class="changed' not in out["html"], out["html"]
+    assert "v1의 지시서" in out["status"] and out["overlay"] is True, out
+    assert out["marked"] == 1, out
+    make = out["make"]
+    assert make["fromDraft"] == "d1" and make["base"] == "angry" and make["brief"]["graphics"][0]["size"] == "head", make
+    assert make["request"] == "불꽃", make  # (the box empty: the draft's own request)
+    assert out["after"] == {"card": True, "chip": True, "scope": True}, out  # (taken: the base box is the designer's again)
+    assert out["reask"]["fromDraft"] == "d1" and out["reasked"] == {"own": None, "face": True}, out
+    # ✕ closes the draft's card with the chip, and the chips follow the base box put back (none: hidden)
+    assert out["scope"] == [True, False] and out["cancelled"] == {"card": True, "scope": True, "base": ""}, out
+    assert out["faces"] == [None, None, True], out  # (a face with no anchor known is no face to draw on)
 
 
 def test_the_page_has_the_brief_buttons_the_card_and_the_overlay():

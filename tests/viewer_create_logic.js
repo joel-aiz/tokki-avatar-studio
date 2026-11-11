@@ -58,7 +58,7 @@ const selectLike = (el, values) => {
 };
 let release;  // (lets the POST of a make go, in the race scenario)
 const gate = new Promise((r) => { release = r; });
-const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [] };
+const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], briefs: [] };
 const answers = [];  // (what askText answers, in turn; null when none is left: cancelled)
 // a brief as the server's job gives it: a mark and an effect on a face of r 30, both new in the brief
 const FACE = { canvas: [545, 763], r: 30, sizes: { half: 1.75, mark: 3.5, double: 7, head: 13 },
@@ -107,6 +107,7 @@ sandbox.fetchJson = async (url, opts) => {
   }
   if (url === "api/motion-brief") {
     seen.posts.push(JSON.parse(opts.body));
+    seen.briefs.push(JSON.parse(opts.body));
     return { id: "jb", state: "queued" };
   }
   if (url === "api/jobs/jb") {
@@ -306,7 +307,10 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.asEffect = vm.runInContext("(({anchor, at, box, size}) => ({anchor, at, box, size}))(createBrief.brief.graphics[2])", sandbox);
     vm.runInContext('briefAct({act: "kind", g: "2", kind: "mark"})', sandbox);
     vm.runInContext('briefKey({act: "end", bar: "g1", end: "from"}, "ArrowRight")', sandbox);
+    // a draft gone on from after the brief came (one with no brief: the chip only): not this make's, so it stays
+    vm.runInContext('createDrafts.push({v: 1, draftId: "d1", request: "a", base: "angry", graphics: []}); continueDraft(1)', sandbox);
     await vm.runInContext('briefAct({act: "make"})', sandbox);
+    out.chipKept = element("create-continue").hidden === false;
     out.cardAfter = element("create-brief").hidden === true;
     await idle();
   } else if (scenario === "outside") {
@@ -347,6 +351,39 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // the box's corner pulled
     pointer("down", [390, 230], { act: "corner", g: "2", corner: "se" }); pointer("move", [420, 260], null); pointer("up", [420, 260], null);
     out.pulled = vm.runInContext("createBrief.brief.graphics[2].box", sandbox);
+  } else if (scenario === "continue-own") {
+    const base = selectLike(element("create-base"), ["", "angry"]);
+    vm.runInContext(`mode = "create"; selection = {faceexpression: "faceexpression001-01"};
+      createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", mode: "fake", graphics: [],
+                         brief: (${BRIEF.toString()})()}); renderCreateScope();`, sandbox);
+    out.scope = [element("create-scope").hidden];
+    // ✕: the card of the draft's own brief goes with the chip; the chips follow the base box put back
+    vm.runInContext("continueDraft(1)", sandbox);
+    out.scope.push(element("create-scope").hidden);
+    vm.runInContext("clearContinuing()", sandbox);
+    out.cancelled = { card: element("create-brief").hidden, scope: element("create-scope").hidden, base: base.value };
+    // again: a field changed, 이대로 만들기 with the request box empty
+    vm.runInContext("continueDraft(1)", sandbox);
+    out.card = element("create-brief").hidden === false;
+    out.html = element("create-brief").innerHTML;
+    out.status = element("create-status").textContent;
+    out.overlay = element("brief-overlay").hidden;
+    vm.runInContext('briefAct({act: "size", g: "0", size: "head"})', sandbox);
+    out.marked = element("create-brief").innerHTML.split('class="changed').length - 1;
+    element("create-request").value = "";
+    await vm.runInContext('briefAct({act: "make"})', sandbox);
+    await idle();
+    out.asked = seen.briefs.length;  // (no AI asked for the brief)
+    out.make = seen.posts[seen.posts.length - 1];
+    out.after = { card: element("create-brief").hidden, chip: element("create-continue").hidden, scope: element("create-scope").hidden };
+    // 다시 해석 asks the AI with the draft
+    vm.runInContext("continueDraft(1)", sandbox);
+    await vm.runInContext('briefAct({act: "reask"})', sandbox);
+    await idle();
+    out.reask = seen.briefs[seen.briefs.length - 1];
+    out.reasked = vm.runInContext("({own: createBrief.own, face: !!createBrief.face})", sandbox);
+    out.faces = vm.runInContext(`[briefFace({canvas: [545, 763], r: 30, anchors: {}}),
+      briefFace({canvas: [545, 763], r: 30, anchors: {nose: [1, 2]}}), !!briefFace({canvas: [545, 763], r: 30, anchors: {top: [1, 2]}})]`, sandbox);
   } else if (scenario === "continue-brief") {
     selectLike(element("create-base"), ["", "angry"]);
     vm.runInContext(`mode = "create"; createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse",

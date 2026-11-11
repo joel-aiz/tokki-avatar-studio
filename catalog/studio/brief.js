@@ -82,14 +82,16 @@
     return { kind, anchor: "spot", at: [0, 0], box: kind === "effect" ? [-half, -half, half, half] : [0, 0, 0, 0], size: "mark" };
   }
   const briefFace = (f) => (f && Array.isArray(f.canvas) && f.canvas.length === 2 && f.canvas.every((v) => v > 0) &&
-    Number(f.r) > 0 && f.anchors && typeof f.anchors === "object" ? f : null);
+    Number(f.r) > 0 && f.anchors && typeof f.anchors === "object" &&
+    [...ANCHOR_NAMES.keys()].some((a) => Array.isArray(briefAnchor(f, a))) ? f : null);  // (an anchor at least, for toBrief)
 
   // ---- the card
   function openBrief(result, asked) {
     const fresh = (Array.isArray(result.fresh) ? result.fresh : []).filter((n) => typeof n === "string");
     createBrief = { brief: briefClone(result.brief), ai: briefClone(result.brief), face: briefFace(result.face), fresh,
                     fixes: Array.isArray(result.fixes) ? result.fixes : [], usage: result.usage || null, mode: result.mode,
-                    asked, picked: result.brief.graphics.find((g) => fresh.includes(g.name))?.name ?? null };
+                    asked, picked: result.brief.graphics.find((g) => fresh.includes(g.name))?.name ?? null,
+                    own: result.own ?? null };  // (the v of the draft whose own brief this is, opened by 이어서 고치기)
     briefDrag = null;
     renderBrief();
     if (mode === "create") showCreateDraft();
@@ -109,6 +111,7 @@
   }
   function briefStatus() {
     const b = createBrief;
+    if (b.own) return `v${b.own}의 지시서를 고치는 중 · 새 그림은 이 시안에 있던 것이라 프리뷰에서 고치지 않습니다(카드나 요청 글로 고칩니다).`;
     if (!b.face) return "지시서를 고치는 중 · 이 아바타의 기준점을 받지 못해 새 그림의 자리·영역은 카드에서만 고칩니다.";
     if (!overlayItems(b.brief, b.face, b.fresh).length) return "지시서를 고치는 중 · 프리뷰는 쉬는 자세입니다.";
     return "지시서를 고치는 중 · 새 그림의 점선 상자와 원을 끌어 자리·영역을 정합니다. 카드에서 효과를 고른 채 빈 곳을 끌면 새로 그립니다.";
@@ -258,7 +261,7 @@
       case "pick": if (g) b.picked = b.picked === g.name ? null : g.name; break;
       case "remove": if (g) removeBriefGraphic(b, Number(d.g)); break;
       case "add": return addBriefGraphic();
-      case "reask": return askBrief();
+      case "reask": return askBrief(b.asked.request);
       case "direct": return makeMotion();
       case "make": return makeMotion({ brief: b.brief });
       case "close": closeBrief(); return true;
