@@ -633,20 +633,6 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.scope = vm.runInContext("createScope()", sandbox);
     out.shown = overlay();
     out.drawn = drawn();
-    element("create-request").value = "빠직을 더 크게";
-    await vm.runInContext("makeMotion()", sandbox);
-    await idle();
-    out.make = seen.posts[seen.posts.length - 1];
-    // over the draft played
-    await settle();
-    out.overDraft = { played: seen.played, overlay: overlay() };
-    // 지시서 만들기 and its 이대로 만들기 (the mark it was asked with)
-    await vm.runInContext("askBrief()", sandbox);
-    await idle();
-    out.briefBody = seen.briefs[seen.briefs.length - 1];
-    await vm.runInContext('briefAct({act: "make"})', sandbox);
-    await idle();
-    out.cardMake = seen.posts[seen.posts.length - 1];
     // in 「사용자 설정」's box: fitted to it, in its middle
     vm.runInContext('scopeAct({area: "1"})', sandbox);
     await settle();
@@ -654,6 +640,26 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     pointer("down", [300, 170], null); pointer("move", [360, 230], null); pointer("up", [360, 230], null);
     out.boxed = { drawn: drawn(), html: overlay().html, scope: vm.runInContext("createScope()", sandbox) };
     vm.runInContext('scopeAct({area: "1"})', sandbox);
+    await settle();
+    element("create-request").value = "빠직을 더 크게";
+    await vm.runInContext("makeMotion()", sandbox);
+    await idle();
+    out.make = seen.posts[seen.posts.length - 1];
+    // a draft played: the still mark not over it (the draft plays its own)
+    await settle();
+    out.overDraft = { played: seen.played, overlay: overlay() };
+    // 지시서 만들기 and its 이대로 만들기 (the mark it was asked with); the card's preview at rest
+    await vm.runInContext("askBrief()", sandbox);
+    await idle();
+    out.briefBody = seen.briefs[seen.briefs.length - 1];
+    await vm.runInContext('briefAct({act: "make"})', sandbox);
+    await idle();
+    out.cardMake = seen.posts[seen.posts.length - 1];
+    // no draft shown: at rest, the mark drawn again
+    vm.runInContext("createShown = 0", sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    out.atRest = overlay();
     // no base: the chip beside 「사용자 설정」, the make with the mark and no scope
     base.value = "";
     vm.runInContext("renderCreateScope()", sandbox);
@@ -669,6 +675,46 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
                 body: vm.runInContext('createBody({request: "x", style: "reuse", base: "angry", scope: createScope(), mark: createMark})', sandbox) };
     vm.runInContext(`createDrafts.push({v: 9, draftId: "d9", request: "x", base: "angry", mark: "anger"}); renderCreateHistory()`, sandbox);
     out.history = element("create-history").innerHTML;
+  } else if (scenario === "mark-continue") {
+    const base = selectLike(element("create-base"), ["", "sad", "angry"]);
+    const marks = selectLike(element("create-mark"), [], { replaced: true });
+    const state = () => ({ mark: marks.value, disabled: marks.disabled,
+                           chip: /data-part="graphic:(\w+)"/.exec(element("create-scope").innerHTML)?.[1] ?? null });
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    base.value = "sad";
+    marks.value = "exclaim";
+    element("create-mark").onchange();
+    vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "a", base: "angry", mark: "anger", graphics: []},
+                                       {v: 2, draftId: "d2", request: "b", base: "angry", mark: null, graphics: []});`, sandbox);
+    out.start = state();
+    vm.runInContext("continueDraft(1)", sandbox);
+    out.continuing = state();
+    element("create-request").value = "더 천천히";
+    await vm.runInContext("makeMotion()", sandbox);
+    out.make = seen.posts[seen.posts.length - 1];
+    await idle();
+    out.afterMake = { ...state(), base: base.value };  // (taken: what the designer had, back)
+    // from one draft to another, then ✕: what the designer had before the first
+    vm.runInContext("continueDraft(1)", sandbox);
+    vm.runInContext("continueDraft(2)", sandbox);
+    out.second = state();
+    await vm.runInContext("askBrief()", sandbox);
+    await idle();
+    out.brief = seen.briefs[seen.briefs.length - 1];
+    vm.runInContext("closeBrief(); clearContinuing()", sandbox);
+    out.cleared = state();
+  } else if (scenario === "mark-fail") {
+    const marks = selectLike(element("create-mark"), [], { replaced: true });
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression003-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    out.failed = { options: marks.options(), title: element("create-mark").title };
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    out.had = { options: marks.options().length, title: element("create-mark").title };
   } else if (scenario === "mark-card") {
     selectLike(element("create-base"), ["", "angry"]);
     selectLike(element("create-mark"), [], { replaced: true });
@@ -689,6 +735,8 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // the size made 「기호만큼」: drawn at that size; 「원래 크기」 again
     vm.runInContext('briefAct({act: "size", g: "2", size: "mark"})', sandbox);
     out.marked = element("brief-overlay").innerHTML;
+    vm.runInContext('briefAct({act: "size", g: "2", size: "head"})', sandbox);
+    out.head = element("brief-overlay").innerHTML;
     vm.runInContext('briefAct({act: "size", g: "2", size: "own"})', sandbox);
     out.ownAgain = vm.runInContext("createBrief.brief.graphics[2].size", sandbox);
     out.other = vm.runInContext("briefCardHtml(createBrief.brief, FACE, createBrief.ai, {fresh: createBrief.fresh})", sandbox);

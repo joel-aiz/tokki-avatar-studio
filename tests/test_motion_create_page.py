@@ -401,8 +401,9 @@ def test_a_mark_picked_under_the_base_shows_on_the_preview_and_joins_the_parts_t
     assert out["make"]["mark"] == "anger" and out["make"]["scope"] == out["scope"], out["make"]
     assert out["briefBody"]["mark"] == "anger" and out["briefBody"]["scope"] == out["scope"], out["briefBody"]
     assert out["cardMake"]["mark"] == "anger" and out["cardMake"]["brief"], out["cardMake"]
-    # over the draft played too
-    assert out["overDraft"]["played"] >= 1 and "mark-pick" in out["overDraft"]["overlay"]["html"], out["overDraft"]
+    # not over a draft played (it plays the mark brought in itself); at rest again, drawn again
+    assert out["overDraft"]["played"] >= 1 and "mark-pick" not in out["overDraft"]["overlay"]["html"], out["overDraft"]
+    assert "mark-pick" in out["atRest"]["html"] and out["atRest"]["hidden"] is False, out["atRest"]
     # in the box ([300, 170]-[360, 230]): in its middle, fitted to it (grown or shrunk), the box over it
     x0, y0, x1, y1 = out["boxed"]["drawn"]
     assert ((x0 + x1) / 2, (y0 + y1) / 2) == pytest.approx((330, 200), abs=0.05), out["boxed"]
@@ -445,7 +446,30 @@ def test_a_brief_with_the_mark_brought_in_draws_it_at_its_own_size():
     diagonal = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
     assert k == pytest.approx(30 * 3.5 / diagonal), out["marked"]
     assert (x + k * (x0 + x1) / 2, y + k * (y0 + y1) / 2) == pytest.approx((380, 199), abs=0.01), out["marked"]
+    # 「머리만큼」 (13 r): across x, as the server holds a mark to the head's width (motion_brief._mark_size)
+    x, y, k = mark_place(out["head"])
+    assert k == pytest.approx(30 * 13 / (x1 - x0), rel=1e-4), out["head"]
     assert out["ownAgain"] == "own" and out["other"].count("원래 크기") == 1, out
+
+
+def test_going_on_from_a_draft_takes_its_mark_and_gives_the_box_back_after():
+    """As the base box: going on from a draft sets the mark box to the draft's mark and fixes it (a make going on from
+    a draft made with 빠직 must send it, or the base's own 빠직 would come back); taken or ✕, the designer's again."""
+    out = run("mark-continue")
+    assert out["start"] == {"mark": "exclaim", "disabled": False, "chip": "exclaim"}, out
+    assert out["continuing"] == {"mark": "anger", "disabled": True, "chip": "anger"}, out
+    assert out["make"]["mark"] == "anger" and out["make"]["fromDraft"] == "d1", out["make"]
+    assert out["afterMake"] == {"mark": "exclaim", "disabled": False, "chip": "exclaim", "base": "sad"}, out
+    assert out["second"] == {"mark": "", "disabled": True, "chip": None}, out  # (v2 was made with none)
+    assert "mark" not in out["brief"] and out["brief"]["fromDraft"] == "d2", out["brief"]
+    assert out["cleared"] == out["start"], out
+
+
+def test_a_face_that_cannot_be_had_says_why_there_are_no_marks():
+    out = run("mark-fail")
+    assert out["failed"]["options"] == [["", "선택 안 함 · 기호를 보일 수 없습니다"]], out
+    assert "기준점을 받지 못해 기호를 보일 수 없습니다" in out["failed"]["title"] and "얼굴을 읽지 못했습니다" in out["failed"]["title"], out
+    assert out["had"]["options"] == 11 and "받지 못해" not in out["had"]["title"], out  # (another avatar: had)
 
 
 def test_going_on_from_a_draft_opens_its_brief():

@@ -74,6 +74,7 @@
   // brief and the make
   let createMarks = null;  // Map mark -> {label, name (the new graphic's), anchor, shapes} (cleanMarks), null till had
   let createMark = "";     // the mark picked, "" none
+  let createPlaying = false;  // a draft plays in the preview (it plays the mark brought in: the still one is not drawn over it)
   const MARK_KEY = /^[a-z][a-z_]{0,23}$/;  // (the reference record's mark names: anger, sorry_drop, star_a…)
 
   // the body of POST api/motion-create. Going on from a draft sends it as fromDraft with that draft's own base (the
@@ -124,11 +125,17 @@
     }
     return out;
   }
-  // 기호: 「선택 안 함」 and the marks (none till the face has come), the one picked shown
+  // 기호: 「선택 안 함」 and the marks (none till the face has come), the one picked shown. When the face of the avatar shown
+  // could not be had (no marks to list, or the one picked cannot be drawn on it) the box says why
+  const MARK_TITLE = "기존 기호 하나를 새 그림으로 가져와 이번 모션에서 고칩니다(색·모양·움직임·나오는 때). 원래 기호는 바뀌지 않습니다";
   function renderCreateMark() {
     const sel = $("create-mark");
-    sel.replaceChildren(new Option("선택 안 함", ""), ...[...(createMarks || [])].map(([m, x]) => new Option(x.label, m)));
+    const failed = createAreaFailed?.key === JSON.stringify(effectiveSelection(selection)) ? createAreaFailed.message : "";
+    const why = failed && (!createMarks || createMark) ? `이 아바타의 기준점을 받지 못해 기호를 보일 수 없습니다: ${failed}` : "";
+    sel.replaceChildren(new Option(why && !createMarks ? "선택 안 함 · 기호를 보일 수 없습니다" : "선택 안 함", ""),
+                        ...[...(createMarks || [])].map(([m, x]) => new Option(x.label, m)));
     sel.value = createMark;
+    sel.title = why || MARK_TITLE;
   }
   // a mark picked (or "": none): its chip, its graphic in the scope, its drawing over the preview (the avatar's face
   // asked for it when it is not had)
@@ -208,7 +215,11 @@
     if (face) createAreaFace = { key, face, parts: res.parts && typeof res.parts === "object" ? res.parts : {} };
     else createAreaFailed = { key, message: failed || "기준점을 받지 못했습니다" };
     const marks = cleanMarks(res?.marks);
-    if (marks.size && !createMarks) { createMarks = marks; renderCreateMark(); }
+    if (marks.size && !createMarks) {
+      createMarks = marks;
+      if (createContinuing?.mark && createMarks.has(createContinuing.mark)) createMark = createContinuing.mark;  // (fixed to it)
+    }
+    renderCreateMark();  // (the marks, or why there are none to show)
     if (createAreaOn || createMark) areaRedraw();
   }
   // 「사용자 설정」 on (일부만 when there is a scope: the box picks parts) or off (the box and its marks gone; the mode put
@@ -336,15 +347,16 @@
     sel.value = names.includes(was) ? was : "";
   }
 
-  // 이어서 고치기: the chip above the request, and the base box fixed to the draft's base (shown, not to be changed)
+  // 이어서 고치기: the chip above the request, and the base and mark boxes fixed to the draft's (shown, not to be changed)
   function renderCreateContinuing() {
     const c = createContinuing, sel = $("create-base");
     $("create-continue").hidden = !c;
     $("create-continue-text").textContent = c ? continueText(c.v) : "";
     createGoneBase?.remove();
     createGoneBase = null;
-    sel.disabled = !!c;
+    sel.disabled = $("create-mark").disabled = !!c;
     if (c) setCreateBase(c.base);
+    if (c && createMark !== c.mark) setCreateMark(c.mark);  // (none yet when the marks are not had: set when they come)
     renderCreateScope();
   }
   $("create-base").onchange = () => renderCreateScope();
@@ -411,8 +423,11 @@
     const d = createDrafts.find((x) => x.v === v);
     if (!d) return;
     // (from one draft to another: the box goes back to what the designer chose, not to a draft's base)
-    createContinuing = { v: d.v, draftId: d.draftId, base: d.base || null,
-                         prevBase: createContinuing ? createContinuing.prevBase : $("create-base").value };
+    // (the mark box as the base box: the draft's mark, fixed while going on from it; what the designer had put back by ✕.
+    // A make going on from it without the mark would have the base's own copy of that mark back)
+    createContinuing = { v: d.v, draftId: d.draftId, base: d.base || null, mark: typeof d.mark === "string" ? d.mark : "",
+                         prevBase: createContinuing ? createContinuing.prevBase : $("create-base").value,
+                         prevMark: createContinuing ? createContinuing.prevMark : createMark };
     // (a card bound to another draft, its own brief or one asked going on from it, is not this draft's: 이대로 만들기
     // would make from that draft while the chip says this one)
     const bound = createBrief ? createBrief.own ?? createBrief.asked.continuing?.v ?? null : null;
@@ -423,7 +438,7 @@
     if (d.brief) {
       openBrief({ brief: d.brief, fixes: [], usage: null, mode: d.mode, face: null, fresh: [], own: d.v },
                 { request: d.request, base: d.base || null, style: d.style, continuing: createContinuing,
-                  mark: typeof d.mark === "string" ? d.mark : "" });
+                  mark: createContinuing.mark });
     }
     $("create-request").focus();
   }
@@ -436,6 +451,7 @@
     if (c && restore) {
       sel.value = c.prevBase;
       if (sel.value !== c.prevBase) sel.value = "";  // (a motion that is gone since: none)
+      setCreateMark(c.prevMark);
     }
     // (a card opened from that draft's own brief goes with it: nothing left to go on from)
     if (c && createBrief?.own && createBrief.asked.continuing === c) closeBrief();
@@ -573,7 +589,8 @@
     const request = requestText(brief ? createBrief.asked.request : "");
     if (!request) return false;
     const from = brief ? createBrief.asked
-      : { base: $("create-base").value, style: $("create-style").value, continuing: createContinuing, mark: createMark };
+      : { base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
+          mark: createContinuing ? createContinuing.mark : createMark };
     const body = createBody({ request, style: from.style, base: from.base, images: createImages, continuing: from.continuing,
                               brief, scope: brief ? null : createScope(), area: createArea(), mark: from.mark });
     const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, images: createImages.length };
@@ -597,7 +614,7 @@
     const request = requestText(fallback);
     if (!request) return false;
     const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
-                    mark: createMark };
+                    mark: createContinuing ? createContinuing.mark : createMark };
     const body = briefBody({ request, style: asked.style, base: asked.base, images: createImages, scope: createScope(),
                              continuing: asked.continuing, area: createArea(), mark: asked.mark });
     asked.base = body.base;  // (a draft's own base)
@@ -769,6 +786,8 @@
     const still = () => {
       drawAvatar(frame, selection, { animate: false, emoji: false });
       $("scrub").max = "0"; playerLength(0); $("btn-play").textContent = "▶";
+      createPlaying = false;
+      renderBriefOverlay();  // (the mark picked over the avatar at rest again)
     };
     ensureAreaFace();  // (「사용자 설정」 on: the parts of the avatar shown, asked again when it is another)
     renderBriefOverlay();
@@ -812,6 +831,7 @@
     if (token !== createPreviewToken || mode !== "create") return;
     if (!res.lottie) { still(); say("조각이 없는 아이템이 있어 재생하지 못했습니다."); return; }
     playCreateLottie(res.lottie);
+    renderBriefOverlay();  // (the mark picked not drawn over the draft played: it plays its own)
     say(`v${d.v} · ${(res.frames / res.lottie.fr).toFixed(1)}초` +
       (res.missing?.length ? ` · 빠진 아이템 ${res.missing.length}개` : "") +
       (res.made?.length ? ` · 아이템 ${res.made.length}개를 준비함` : ""));
@@ -829,6 +849,7 @@
                                         animationData: data });
     anim.setSpeed(Number($("speed").value));
     frame._anims = [anim];
+    createPlaying = true;
     $("scrub").max = String(data.op - 1);
     const show = () => { $("scrub").value = String(Math.floor(anim.currentFrame)); playerLength(data.op, data.fr); };
     anim.addEventListener("enterFrame", show);

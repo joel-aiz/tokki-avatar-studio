@@ -105,7 +105,7 @@
   // where a mark is drawn on a face: {x, y, k}, the px its anchor's point goes to and the px of one r (null without its
   // anchor or shapes). At its own anchor, its own size; in a box ([x0, y0, x1, y1] px) its extent fitted to the box,
   // grown or shrunk (as the server seats it in 「사용자 설정」's box), in the middle; at a centre ([x, y] px) its extent's
-  // middle there, `size` r corner to corner (null: its own)
+  // middle there, at the brief's size name (null: its own): corner to corner, "head" across x (motion_brief._mark_size)
   function markAt(m, face, { box = null, centre = null, size = null } = {}) {
     const e = markExtent(m?.shapes);
     if (!e || !face) return null;
@@ -115,7 +115,7 @@
       return { x: (box[0] + box[2]) / 2 - k * mx, y: (box[1] + box[3]) / 2 - k * my, k };
     }
     if (centre) {
-      const k = face.r * (size ? size / Math.hypot(w, h) : 1);
+      const k = face.r * (size ? briefSize(size, face) / (size === "head" ? w : Math.hypot(w, h)) : 1);
       return { x: centre[0] - k * mx, y: centre[1] - k * my, k };
     }
     const a = briefAnchor(face, m.anchor);
@@ -459,7 +459,7 @@
       const lit = b.picked === it.name ? " picked" : "";
       const g = b.brief.graphics[it.i];
       const drawn = m && it.name === m.name ? markSvg(m, it.kind === "effect" ? markAt(m, b.face, { box: px })
-        : markAt(m, b.face, { centre: px, size: g.size === BRIEF_OWN[0] ? null : briefSize(g.size, b.face) })) : "";
+        : markAt(m, b.face, { centre: px, size: g.size === BRIEF_OWN[0] ? null : g.size })) : "";
       if (it.kind === "effect") return drawn + overlayBox(px, it.name, `data-g="${it.i}"`, lit);
       const [x, y] = px, ty = y - it.radius > 24 ? y - it.radius - 7 : y + it.radius + 19;
       return `${drawn}<g class="brief-item mark${lit}"><circle class="brief-dot" data-act="move" data-g="${it.i}" cx="${n(x)}" cy="${n(y)}" ` +
@@ -469,9 +469,11 @@
   }
   // with no card: 「사용자 설정」's one box over the avatar at rest (none drawn yet: an empty svg to draw on), and the mark
   // picked (at its anchor, in the box when one is drawn), under it; hidden when neither is there or the avatar's face is
-  // not had. The mark alone takes no pointer (class "view": the preview under it as it is)
+  // not had. The mark alone takes no pointer (class "view": the preview under it as it is). Over a draft played it is not
+  // drawn: the draft plays the mark brought in, the still picture would sit over it
   function renderAreaOverlay(box) {
-    const f = mode === "create" ? createAreaFace?.face : null, on = createAreaOn && !!f, m = f ? pickedMark() : null;
+    const f = mode === "create" ? createAreaFace?.face : null, on = createAreaOn && !!f;
+    const m = f && !createPlaying ? pickedMark() : null;
     box.hidden = !on && !m;
     box.classList.toggle("view", !on);
     if (box.hidden) { box.innerHTML = ""; return; }
