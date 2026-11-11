@@ -203,6 +203,10 @@
     // (from one draft to another: the box goes back to what the designer chose, not to a draft's base)
     createContinuing = { v: d.v, draftId: d.draftId, base: d.base || null,
                          prevBase: createContinuing ? createContinuing.prevBase : $("create-base").value };
+    // (a card bound to another draft, its own brief or one asked going on from it, is not this draft's: 이대로 만들기
+    // would make from that draft while the chip says this one)
+    const bound = createBrief ? createBrief.own ?? createBrief.asked.continuing?.v ?? null : null;
+    if (bound !== null && bound !== d.v) closeBrief();
     renderCreateContinuing();
     // a draft made from a brief: the card opens with that brief, no AI asked (a field changed and 이대로 만들기 goes on
     // from the draft; 다시 해석 asks the AI with it). Its graphics are the draft's own: not edited on the preview

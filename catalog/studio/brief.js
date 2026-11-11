@@ -106,7 +106,8 @@
   function renderBrief() {
     const card = $("create-brief"), b = createBrief;
     card.hidden = !b;
-    card.innerHTML = b ? briefCardHtml(b.brief, b.face, b.ai, { base: b.asked.base, fresh: b.fresh, picked: b.picked,
+    card.innerHTML = b ? briefCardHtml(b.brief, b.face, b.ai, { base: b.asked.base, continuing: !!b.asked.continuing,
+      fresh: b.fresh, picked: b.picked,
       busy: !!createJob || !!createBlocked(), fixes: b.fixes, usage: b.usage, mode: b.mode }) : "";
   }
   function briefStatus() {
@@ -120,8 +121,8 @@
   // the card's HTML: the parts, the length, each graphic (kind, place or area, size, move, count), the timing bars and
   // the buttons. A field other than the AI's (aiBrief) is marked "changed"; a graphic the AI did not give, as a whole.
   // The AI's words (names, descriptions, the note) only ever go through esc
-  function briefCardHtml(brief, face, ai, { base = null, fresh = [], picked = null, busy = false, fixes = [], usage = null,
-                                            mode: how = "" } = {}) {
+  function briefCardHtml(brief, face, ai, { base = null, continuing = false, fresh = [], picked = null, busy = false, fixes = [],
+                                            usage = null, mode: how = "" } = {}) {
     const row = (changed, cls, inner, extra = "") => `<div class="${changed ? "changed " : ""}${cls}"${extra}>${inner}</div>`;
     const chip = (act, data, on, text, { title = "", disabled = false } = {}) =>
       `<button type="button" class="brief-chip" data-act="${act}" ${data} aria-pressed="${on}"` +
@@ -137,11 +138,13 @@
       `<button type="button" class="link" data-act="close" title="지시서를 닫습니다(만들지 않습니다)">닫기</button></div>`);
     if (brief.note) out.push(`<div class="brief-note">${esc(brief.note)}</div>`);
     // 고칠 부위
+    // (the parts not chosen keep to what the make is compared with: the draft gone on from, else the base, else rest)
     const extra = brief.parts.filter((p) => !PART_NAMES.has(p));
+    const kept = continuing ? "이전 시안" : base ? "베이스" : "쉬는 자세";
     out.push(row(!sameSet(brief.parts, ai.parts), "brief-row", key("고칠 부위") +
       `<div class="brief-chips">${[...PART_IDS, ...extra].map((p) =>
         chip("part", `data-part="${esc(p)}"`, brief.parts.includes(p), partLabel(p))).join("")}</div>` +
-      `<span class="brief-hint">${brief.parts.length ? "나머지는 베이스 그대로 두고 자연스럽게 이어집니다" : "고르지 않으면 모션 전체를 고칩니다"}</span>`));
+      `<span class="brief-hint">${brief.parts.length ? `나머지는 ${kept} 그대로 두고 자연스럽게 이어집니다` : "고르지 않으면 모션 전체를 고칩니다"}</span>`));
     // 길이 (a base keeps its own)
     const locked = !!base;
     out.push(row(frames !== ai.frames, "brief-row", key("길이") + `<div class="brief-chips">${BRIEF_LENGTHS.map((f) =>

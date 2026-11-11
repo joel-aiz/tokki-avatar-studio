@@ -289,6 +289,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.html = vm.runInContext("briefCardHtml(mine, FACE, AI)", sandbox);
     out.same = vm.runInContext("briefCardHtml(AI, FACE, AI)", sandbox);
     out.based = vm.runInContext("briefCardHtml(AI, FACE, AI, {base: 'angry'})", sandbox);
+    out.drafted = vm.runInContext("briefCardHtml(AI, FACE, AI, {continuing: true})", sandbox);
     vm.runInContext(`var evil = JSON.parse(JSON.stringify(AI)); evil.note = '<img src=x onerror=2>';
       evil.graphics[0].name = '"><img src=x onerror=1>'; evil.graphics[1].what = '<img src=x onerror=3>';`, sandbox);
     out.evil = vm.runInContext("briefCardHtml(evil, FACE, evil)", sandbox);
@@ -384,6 +385,27 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.reasked = vm.runInContext("({own: createBrief.own, face: !!createBrief.face})", sandbox);
     out.faces = vm.runInContext(`[briefFace({canvas: [545, 763], r: 30, anchors: {}}),
       briefFace({canvas: [545, 763], r: 30, anchors: {nose: [1, 2]}}), !!briefFace({canvas: [545, 763], r: 30, anchors: {top: [1, 2]}})]`, sandbox);
+  } else if (scenario === "continue-other") {
+    // v1's own card open, then 이어서 고치기 on v2 (no brief): the card was v1's, so it closes
+    selectLike(element("create-base"), ["", "angry"]);
+    vm.runInContext(`mode = "create"; selection = {faceexpression: "faceexpression001-01"};
+      createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", mode: "fake", graphics: [],
+                         brief: (${BRIEF.toString()})()},
+                        {v: 2, draftId: "d2", request: "더", base: "angry", style: "reuse", mode: "fake", graphics: []});`,
+                      sandbox);
+    vm.runInContext("continueDraft(1)", sandbox);
+    out.own = element("create-brief").hidden === false;
+    vm.runInContext("continueDraft(2)", sandbox);
+    out.afterOwn = { card: element("create-brief").hidden, chip: element("create-continue-text").textContent };
+    // a card the AI filled going on from v1, then 이어서 고치기 on v2: closes too
+    element("create-request").value = "불꽃을 더 크게";
+    vm.runInContext("continueDraft(1)", sandbox);
+    vm.runInContext("closeBrief()", sandbox);
+    await vm.runInContext("askBrief()", sandbox);
+    await idle();
+    out.asked = element("create-brief").hidden === false;
+    vm.runInContext("continueDraft(2)", sandbox);
+    out.afterAsked = element("create-brief").hidden;
   } else if (scenario === "continue-brief") {
     selectLike(element("create-base"), ["", "angry"]);
     vm.runInContext(`mode = "create"; createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse",

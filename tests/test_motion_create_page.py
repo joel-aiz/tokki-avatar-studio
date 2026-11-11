@@ -202,6 +202,9 @@ def test_the_brief_card_marks_what_the_designer_changed_and_escapes_the_ai_words
     assert 'class="changed' not in out["same"], out["same"]  # (as the AI filled it: nothing marked)
     assert "기호만큼" in out["same"] and "솟아오름" in out["same"] and "머리 위" in out["same"], out["same"]
     assert out["based"].count("disabled") >= 1 and "베이스 길이" in out["based"], out["based"]  # (a base keeps its length)
+    # what the parts not chosen keep to: the base, the draft gone on from, or (neither) the pose at rest
+    assert "나머지는 베이스 그대로" in out["based"] and "나머지는 이전 시안 그대로" in out["drafted"], out["drafted"]
+    assert "나머지는 쉬는 자세 그대로" in out["same"] and "나머지는 베이스" not in out["same"], out["same"]
 
 
 def test_a_brief_made_is_sent_as_the_designer_left_it():
@@ -252,6 +255,14 @@ def test_going_on_from_a_draft_opens_its_brief():
     out = run("continue-brief")
     assert out["posts"][-1]["fromDraft"] == "d1" and out["card"]  # (the brief job asked with the draft)
     assert out["chip"] is False and out["scopeHidden"] is False, out  # (still going on from v1, its chips shown)
+
+
+def test_going_on_from_another_draft_closes_a_card_of_the_draft_before():
+    """A card bound to v1 (its own brief, or one the AI filled going on from it) is not v2's: 「이어서 고치기」 on v2 closes
+    it, so 「이대로 만들기」 never makes from v1 while the chip says v2."""
+    out = run("continue-other")
+    assert out["own"] is True and out["afterOwn"]["card"] is True and "v2" in out["afterOwn"]["chip"], out
+    assert out["asked"] is True and out["afterAsked"] is True, out
 
 
 def test_going_on_from_a_draft_with_a_brief_opens_its_own_brief_without_asking_the_ai():
