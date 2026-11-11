@@ -290,6 +290,12 @@ def test_an_area_drawn_for_user_setting_picks_the_parts_it_covers_and_goes_with_
     make = out["make"]
     assert make["scope"] == out["scope"] and make["area"] == out["area"], make
     assert out["briefBody"]["scope"] == out["scope"] and out["briefBody"]["area"] == out["area"], out["briefBody"]
+    # the draft made is played, with the box kept over it to drag (and going with the next make)
+    after = out["afterMake"]
+    assert after["played"] == 1 and after["area"] == out["area"] and "v1" in after["status"], after
+    assert after["overlay"]["hidden"] is False and "brief-box" in after["overlay"]["html"], after
+    # another avatar's parts being asked: the box's parts of the last one stay in the scope till they come
+    assert out["asking"] == out["scope"], out["asking"]
     # the card's boxes take the overlay while it is open; the area's again when it closes
     assert "새 그림의 자리와 영역" in out["card"]["html"] and "사용자 설정" not in out["card"]["html"], out["card"]
     assert out["afterCard"]["hidden"] is False and "사용자 설정" in out["afterCard"]["html"], out["afterCard"]
@@ -309,6 +315,27 @@ def test_an_area_drawn_for_user_setting_picks_the_parts_it_covers_and_goes_with_
     assert "scope" not in out["scratchMake"] and out["scratchMake"]["area"]["anchor"] == "spot", out["scratchMake"]
     tags = re.findall(r'<span class="create-tag"[^>]*>([^<]+)</span>', out["history"])
     assert tags.count("사용자 설정") == 1, tags
+
+
+def test_user_setting_switches_to_some_parts_when_a_scope_comes_and_back_when_off():
+    """On before a base: a base chosen later makes it 일부만 (the box's parts and the new graphics in the scope), unless
+    the designer pressed 전체 다시 after turning it on; off puts back the mode it switched from, unless a chip was
+    picked since."""
+    out = run("area-more")
+    assert out["baseLater"] == {"mode": "parts", "parts": ["graphic"]}, out
+    assert out["offBack"] == {"mode": "all", "parts": []}, out
+    assert out["offPicked"] == {"mode": "parts", "parts": ["eyes"]}, out
+    assert out["allKept"] == {"mode": "all", "parts": []}, out
+
+
+def test_an_area_dragged_past_the_preview_is_cut_to_it_and_a_failure_is_said_of_its_avatar_only():
+    out = run("area-more")
+    # [500, 700]-[900, 1000] on a 545x763 canvas: [500, 700, 545, 763], from cheek_R [290, 310] in r 30
+    assert out["cut"]["anchor"] == "cheek_R" and out["cut"]["box"] == pytest.approx(
+        [(500 - 290) / 30, (700 - 310) / 30, (545 - 290) / 30, (763 - 310) / 30], abs=0.001), out["cut"]
+    assert out["outside"] == out["cut"], out  # (wholly past it: no width left, not kept)
+    assert "받지 못했습니다" in out["failed"] and "얼굴을 읽지 못했습니다" in out["failed"], out["failed"]
+    assert "받지 못했습니다" not in out["other"] and "끌어" in out["other"], out["other"]
 
 
 def test_going_on_from_a_draft_opens_its_brief():

@@ -52,15 +52,20 @@
   const SCOPE_PARTS = PART_IDS.filter((p) => p !== "graphic");
   const FIXED_PARTS = SCOPE_PARTS.filter((p) => p !== "mark");  // (motion_parts.FIXED)
   const COVER_PART = 0.5;  // (motion_brief.COVER_PART: an area covers a part over this share of the part's box, or more)
-  // 「사용자 설정」: while it is on the preview stands at rest with one box over it (drawn, dragged, pulled: brief.js's
-  // areaPointer). The box covers parts (their chips lit, marked 「박스」, and in the scope) and seats the new graphics;
-  // kept as the brief keeps an effect's area (the nearest anchor, r from it), so it stays on another avatar
+  // 「사용자 설정」: while it is on one box is over the preview (drawn, dragged, pulled: brief.js's areaPointer; over the
+  // avatar at rest with no draft, over the draft played with one). The box covers parts (their chips lit, marked
+  // 「박스」, and in the scope) and seats the new graphics; kept as the brief keeps an effect's area (the nearest anchor,
+  // r from it), so it stays on another avatar
   let createAreaOn = false;
   let createAreaBox = null;    // {anchor, box: [x0, y0, x1, y1] in r} or null (none drawn yet)
   let createAreaFace = null;   // {key (the selection's JSON), face (as a brief's), parts: {part: [x0, y0, x1, y1] px}}
   let createAreaAsking = "";   // the key of the avatar whose parts are being asked
+  let createAreaHeld = null;   // the parts the box covered on the avatar before, kept in the scope while those are asked
   let createAreaFailed = null; // {key, message}: why that avatar's could not be had (asked again when turned on anew)
+  let createAreaUndo = null;   // the mode turning it on (or a scope coming while on) switched from: put back when off
+  let createAreaAllPressed = false;  // 전체 다시 pressed since it was turned on: a scope coming keeps it
   let areaDrag = null;         // a drag of the box on the preview: {how: "move"|"corner"|"draw", corner, from, start, px}
+  let createDraftLine = "";    // what the preview says of the draft shown (the area's line follows it: areaSay)
 
   // the body of POST api/motion-create. Going on from a draft sends it as fromDraft with that draft's own base (the
   // server reads the base from the draft all the same, so the box cannot say another); the reference images go along.
@@ -82,6 +87,7 @@
   // the scope the chips say: {mode: "all", parts: []} with no base and no draft to go on from (nothing to keep to);
   // under 일부만 the chips picked, the parts the area covers and, with 「사용자 설정」 on, the new graphics
   function createScope() {
+    syncAreaMode();
     if (!createScopeRoom() || createScopeMode !== "parts") return { mode: "all", parts: [] };
     const lit = areaLit();
     return { mode: "parts", parts: PART_IDS.filter((p) => createScopeParts.has(p) || lit.has(p) ||
@@ -108,10 +114,19 @@
     if (areaDrag?.px) return areaDrag.px;
     return createAreaBox ? fromBrief({ kind: "effect", ...createAreaBox }, f) : null;
   }
-  // the parts the area covers now (a Set; empty when off, none drawn, or the avatar's parts not had)
+  // the parts the area covers now (a Set; empty when off or none drawn; while another avatar's parts are asked, those it
+  // covered on the one before, so a make meanwhile keeps them)
   function areaLit() {
     const px = areaPx();
-    return new Set(px ? areaParts(px, createAreaFace.parts) : []);
+    if (px) return new Set(areaParts(px, createAreaFace.parts));
+    return new Set(createAreaOn && createAreaAsking && createAreaHeld ? createAreaHeld : []);
+  }
+  // 「사용자 설정」 on and a scope there to keep to (a base, a draft gone on from): 일부만, as pressing a part chip makes it,
+  // unless the designer pressed 전체 다시 since turning it on (the mode switched from is put back when it is off)
+  function syncAreaMode() {
+    if (!createAreaOn || createAreaAllPressed || createScopeMode === "parts" || !createScopeRoom()) return;
+    createAreaUndo = createScopeMode;
+    createScopeMode = "parts";
   }
   // the avatar's parts and face asked (api/motion-create/face) when 「사용자 설정」 is on and the avatar shown is not the
   // one they are of; the chips and the preview drawn again when they come
@@ -119,8 +134,14 @@
     if (!createAreaOn) return;
     const sel = effectiveSelection(selection), key = JSON.stringify(sel);
     if (createAreaFace?.key === key || createAreaAsking === key || createAreaFailed?.key === key) return;
-    if (createAreaFace) { createAreaFace = null; areaDrag = null; renderCreateScope(); }  // (another avatar's)
+    if (createAreaFace) {  // (another avatar's: what its box covered stays in the scope till these come)
+      createAreaHeld = areaLit();
+      createAreaFace = null;
+      areaDrag = null;
+    }
+    createAreaFailed = null;  // (said of another avatar)
     createAreaAsking = key;
+    renderCreateScope();
     let res = null, failed = "";
     try {
       res = await fetchJson("api/motion-create/face", {
@@ -128,23 +149,45 @@
     } catch (e) { failed = e.message; }
     if (createAreaAsking !== key) return;  // (turned off, or another avatar asked since)
     createAreaAsking = "";
+    createAreaHeld = null;
     const face = res ? briefFace(res.face) : null;
     if (face) createAreaFace = { key, face, parts: res.parts && typeof res.parts === "object" ? res.parts : {} };
     else createAreaFailed = { key, message: failed || "기준점을 받지 못했습니다" };
-    renderCreateScope();
-    if (mode === "create") showCreateDraft();
+    areaRedraw();
   }
-  // 「사용자 설정」 on (일부만 when there is a scope: the box picks parts) or off (the box and its marks gone, the preview
-  // played again)
+  // 「사용자 설정」 on (일부만 when there is a scope: the box picks parts) or off (the box and its marks gone; the mode put
+  // back when turning it on switched it and no chip was picked since)
   function setCreateArea(on) {
     createAreaOn = on;
     areaDrag = null;
     createAreaFailed = null;
-    if (on && createScopeRoom()) createScopeMode = "parts";
-    if (!on) { createAreaBox = null; createAreaAsking = ""; }
+    createAreaAllPressed = false;
+    if (on) { createAreaUndo = null; syncAreaMode(); }
+    else {
+      if (createAreaUndo !== null) createScopeMode = createAreaUndo;
+      createAreaUndo = null;
+      createAreaBox = null;
+      createAreaAsking = "";
+      createAreaHeld = null;
+    }
+    areaRedraw();
+    if (mode !== "create") ensureAreaFace();
+  }
+  // the chips, the overlay and the preview's line after the area changed. With a draft shown it goes on playing (the
+  // box over it); with none (or a card open) the preview is drawn again
+  function areaRedraw() {
     renderCreateScope();
-    if (mode === "create") showCreateDraft();
-    else ensureAreaFace();
+    if (mode !== "create") return;
+    if (createBrief || !createDrafts.some((x) => x.v === createShown)) { showCreateDraft(); return; }
+    ensureAreaFace();
+    renderBriefOverlay();
+    areaSay();
+  }
+  // the preview's line: the area's alone with no draft shown, after the draft's with one (none while a card is open)
+  function areaSay() {
+    if (mode !== "create" || createBrief) return;
+    if (!createDrafts.some((x) => x.v === createShown)) { if (createAreaOn) createStatus(areaStatus()); return; }
+    createStatus(createDraftLine + (createAreaOn ? ` · ${areaStatus()}` : ""));
   }
   // what the preview says while 「사용자 설정」 is on
   function areaStatus() {
@@ -251,6 +294,7 @@
   // on with a 「박스」 mark (not one picked: it follows the box). With nothing to keep to (no base, no draft gone on
   // from) 「사용자 설정」 alone
   function renderCreateScope() {
+    syncAreaMode();  // (a base chosen or a draft gone on from while 「사용자 설정」 is on: 일부만)
     const box = $("create-scope"), room = createScopeRoom(), some = room && createScopeMode === "parts";
     box.hidden = false;
     box.classList.toggle("all", room && !some);
@@ -276,8 +320,12 @@
   }
   function scopeAct(d) {
     if (d.area !== undefined) { setCreateArea(!createAreaOn); return; }
-    if (d.scope === "all" || d.scope === "parts") createScopeMode = d.scope;
-    else if (SCOPE_PARTS.includes(d.part)) {
+    if (d.scope === "all" || d.scope === "parts") {
+      createScopeMode = d.scope;
+      createAreaUndo = null;  // (the designer's own mode: kept when 「사용자 설정」 is off)
+      if (d.scope === "all" && createAreaOn) createAreaAllPressed = true;
+    } else if (SCOPE_PARTS.includes(d.part)) {
+      createAreaUndo = null;  // (a chip picked: 일부만 is the designer's now)
       if (createScopeMode !== "parts") { createScopeMode = "parts"; createScopeParts.add(d.part); }
       else if (createScopeParts.has(d.part)) createScopeParts.delete(d.part);
       else createScopeParts.add(d.part);
@@ -663,22 +711,24 @@
       createStatus(briefStatus());
       return;
     }
-    if (createAreaOn) {  // (「사용자 설정」: the avatar at rest, the area's box drawn over it)
+    if (!d) {  // (no draft: the avatar at rest; 「사용자 설정」's box drawn over it)
       still();
-      createStatus(areaStatus());
+      createStatus(createAreaOn ? areaStatus() : "요청을 쓰고 「지시서 만들기」나 「바로 만들기」를 누르면 여기에서 재생됩니다.");
       return;
     }
-    if (!d) { still(); createStatus("요청을 쓰고 「지시서 만들기」나 「바로 만들기」를 누르면 여기에서 재생됩니다."); return; }
+    // the draft's line (kept for the area's to follow: areaSay), with 「사용자 설정」's after it while it is on (its box
+    // stays over the draft played, to drag)
+    const say = (text) => { createDraftLine = text; createStatus(text + (createAreaOn ? ` · ${areaStatus()}` : "")); };
     const face = selectedItemId("faceexpression", selection) || "";
     if (!FACE_PREFIXES.some((p) => face.startsWith(p))) {
       still();
-      createStatus("이 아바타의 얼굴은 아직 모션을 지원하지 않습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요.");
+      say("이 아바타의 얼굴은 아직 모션을 지원하지 않습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요.");
       return;
     }
     const sel = effectiveSelection(selection), key = `${d.draftId} ${JSON.stringify(sel)}`;
     let res = createPreviews.get(key);
     if (!res) {
-      createStatus(`v${d.v} 미리보기를 만드는 중… (처음 쓰는 아이템은 준비하느라 더 걸립니다)`);
+      say(`v${d.v} 미리보기를 만드는 중… (처음 쓰는 아이템은 준비하느라 더 걸립니다)`);
       try {
         res = await fetchJson("api/motion-create/preview", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -687,16 +737,16 @@
         // (the draft before is stopped: the history and the save button point at this one now)
         if (token === createPreviewToken && mode === "create") {
           still();
-          createStatus(`v${d.v} 미리보기를 만들지 못했습니다: ` + e.message);
+          say(`v${d.v} 미리보기를 만들지 못했습니다: ` + e.message);
         }
         return;
       }
       createPreviews.set(key, res);
     }
     if (token !== createPreviewToken || mode !== "create") return;
-    if (!res.lottie) { still(); createStatus("조각이 없는 아이템이 있어 재생하지 못했습니다."); return; }
+    if (!res.lottie) { still(); say("조각이 없는 아이템이 있어 재생하지 못했습니다."); return; }
     playCreateLottie(res.lottie);
-    createStatus(`v${d.v} · ${(res.frames / res.lottie.fr).toFixed(1)}초` +
+    say(`v${d.v} · ${(res.frames / res.lottie.fr).toFixed(1)}초` +
       (res.missing?.length ? ` · 빠진 아이템 ${res.missing.length}개` : "") +
       (res.made?.length ? ` · 아이템 ${res.made.length}개를 준비함` : ""));
   }

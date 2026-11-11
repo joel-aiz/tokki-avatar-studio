@@ -62,6 +62,8 @@ const selectLike = (el, values) => {
 };
 let release;  // (lets the POST of a make go, in the race scenario)
 const gate = new Promise((r) => { release = r; });
+let releaseFace;  // (lets another avatar's parts come, in the area scenario)
+const faceGate = new Promise((r) => { releaseFace = r; });
 const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], briefs: [], faces: [] };
 const answers = [];  // (what askText answers, in turn; null when none is left: cancelled)
 // a brief as the server's job gives it: a mark and an effect on a face of r 30, both new in the brief
@@ -126,6 +128,8 @@ sandbox.fetchJson = async (url, opts) => {
   if (url === "api/motion-create/face") {
     const sel = JSON.parse(opts.body).selection;
     seen.faces.push(sel);
+    if (sel.faceexpression === "faceexpression003-01") throw Object.assign(new Error("얼굴을 읽지 못했습니다"), { status: 400 });
+    if (sel.faceexpression === "faceexpression002-01" && scenario === "area-scope") await faceGate;  // (being asked)
     return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS };
   }
   if (url === "api/motion-create/revert") {
@@ -141,6 +145,7 @@ sandbox.fetchJson = async (url, opts) => {
     if (scenario === "continue") Object.assign(result, { base: "angry", style: "new", from: "d1", graphics: [] });
     return { id: "j1", state: "done", message: "시안 완료", result };
   }
+  if (url === "api/motion-create/preview" && scenario === "area-scope") return { lottie: { op: 30, fr: 30 }, frames: 30, missing: [], made: [] };
   if (url === "api/motion-create/preview") throw Object.assign(new Error("조각을 만들지 못했습니다"), { status: 500 });
   throw new Error("unexpected " + url);
 };
@@ -461,6 +466,10 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await vm.runInContext("makeMotion()", sandbox);
     await idle();
     out.make = seen.posts[seen.posts.length - 1];
+    await settle();
+    // the draft made is played, the box kept over it (still to drag, still going with the next make)
+    out.afterMake = { played: seen.played, overlay: overlay(), area: vm.runInContext("createArea()", sandbox),
+                      status: element("create-status").textContent };
     // the brief asked with it; the card's boxes over the preview while it is open, the area's again once it closes
     await vm.runInContext("askBrief()", sandbox);
     await idle();
@@ -475,6 +484,9 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // another avatar: its parts asked, the chips the box covers on it
     vm.runInContext('selection = {faceexpression: "faceexpression002-01"}', sandbox);
     await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    out.asking = vm.runInContext("createScope()", sandbox);  // (its parts not come yet: the last ones kept)
+    releaseFace();
     await settle();
     out.faces2 = seen.faces.slice();
     out.chips2 = element("create-scope").innerHTML;
@@ -499,6 +511,40 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext(`createDrafts.push({v: 9, draftId: "d9", request: "x", base: "angry", area: {anchor: "spot", box: [-1, -1, 1, 1]}});
       renderCreateHistory()`, sandbox);
     out.history = element("create-history").innerHTML;
+  } else if (scenario === "area-more") {
+    const base = selectLike(element("create-base"), ["", "angry"]);
+    const scope = () => vm.runInContext("createScope()", sandbox);
+    const pick = (b) => { base.value = b; element("create-base").onchange(); };
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}; renderCreateScope()', sandbox);
+    // on with no base, then a base: 일부만, the new graphics in it; off: back to 전체 다시
+    vm.runInContext('scopeAct({area: "1"})', sandbox);
+    await settle();
+    pick("angry");
+    out.baseLater = scope();
+    vm.runInContext('scopeAct({area: "1"})', sandbox);
+    out.offBack = scope();
+    // on (일부만 by it), a chip picked since: off keeps 일부만
+    vm.runInContext('scopeAct({area: "1"}); scopeAct({part: "eyes"}); scopeAct({area: "1"})', sandbox);
+    out.offPicked = scope();
+    // 전체 다시 pressed after it was turned on: a base chosen again keeps it
+    vm.runInContext('createScopeParts.clear(); scopeAct({scope: "all"}); scopeAct({area: "1"}); scopeAct({scope: "all"})', sandbox);
+    pick(""); pick("angry");
+    out.allKept = scope();
+    // a box dragged past the canvas: cut to it; one left with no width is not kept
+    const pointer = (what, p, hit) => vm.runInContext("areaPointer", sandbox)(what, p, hit);
+    pointer("down", [500, 700], null); pointer("move", [900, 1000], null); pointer("up", [900, 1000], null);
+    out.cut = vm.runInContext("createArea()", sandbox);
+    pointer("down", [600, 800], null); pointer("move", [700, 900], null); pointer("up", [700, 900], null);
+    out.outside = vm.runInContext("createArea()", sandbox);
+    // an avatar whose parts cannot be had, then another: the failure is not said of it
+    vm.runInContext('selection = {faceexpression: "faceexpression003-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    out.failed = element("create-status").textContent;
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    out.other = element("create-status").textContent;
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));

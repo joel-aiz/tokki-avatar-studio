@@ -457,10 +457,15 @@
     d.px = dragPx(d, p);
     if (what === "up") {
       areaDrag = null;
+      // (cut to the preview first: a side dragged past it would otherwise be cut at REACH in r, and a box past it
+      // altogether would have no width, which the server refuses)
+      const [w, h] = f.canvas, cut = (v, hi) => Math.min(Math.max(v, 0), hi);
+      const px = [cut(d.px[0], w), cut(d.px[1], h), cut(d.px[2], w), cut(d.px[3], h)];
       const moved = Math.abs(p[0] - d.from[0]) + Math.abs(p[1] - d.from[1]) > 0.5;
-      const sized = d.px[2] - d.px[0] >= 4 && d.px[3] - d.px[1] >= 4;  // (not a click: a box of 4 px at least)
-      if (moved && sized) createAreaBox = toBrief(d.px, f, "effect");
-      createStatus(areaStatus());
+      const sized = px[2] - px[0] >= 4 && px[3] - px[1] >= 4;  // (not a click: a box of 4 px at least)
+      const kept = moved && sized ? toBrief(px, f, "effect") : null;
+      if (kept && kept.box[0] < kept.box[2] && kept.box[1] < kept.box[3]) createAreaBox = kept;
+      areaSay();
     }
     renderBriefOverlay();
     renderCreateScope();
