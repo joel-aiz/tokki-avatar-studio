@@ -67,6 +67,23 @@ def test_the_makers_area_box_is_drawn_over_the_avatar_at_rest(server):
     assert got["box"] and got["box"]["box"][0] < got["box"]["box"][2] and got["box"]["box"][1] < got["box"]["box"][3], got
 
 
+def test_the_makers_mark_is_drawn_over_the_avatar_and_a_box_can_be_drawn_on_it(server):
+    """A mark picked under the base is drawn on the overlay over the avatar at rest (its shapes, the pointer passing
+    through it to the preview), its chip in the scope; with 「사용자 설정」 on a box drawn starting on the mark is kept,
+    and the mark is drawn inside the box."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_area.js"), server, "mark"],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    got = json.loads(out)
+    assert got["errors"] == [], got
+    assert got["options"][0] == "" and len(got["options"]) == 11 and "anger" in got["options"], got
+    assert got["mark"]["shapes"] >= 1 and got["mark"]["box"][2] > 4 and got["mark"]["over"] is False, got
+    assert got["chip"] == "기호: 빠직", got
+    assert got["met"] and got["box"] and got["box"]["box"][0] < got["box"]["box"][2], got
+    x0, y0, x1, y1 = got["drawn"]
+    left, top, width, height = got["inBox"]["box"]
+    assert x0 - 1 <= left and left + width <= x1 + 1 and y0 - 1 <= top and top + height <= y1 + 1, got
+
+
 def test_every_tab_opens_without_a_script_error(server):
     """The page's scripts (catalog/studio/*.js) share one scope: each tab opens, its own panel shown, and nothing
     one script uses of another is missing. The scripts come never from the browser's cache (a page would mix old

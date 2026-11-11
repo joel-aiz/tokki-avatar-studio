@@ -4,7 +4,8 @@
 "use strict";
 
   // ---------------------------------------------------------------- the maker (mode "create", the 모션 tab's)
-  // On the left a base (or none: from scratch) and, with a base, 고칠 범위 (전체 다시, or 일부만 and the parts; 「사용자 설정」
+  // On the left a base (or none: from scratch), a mark to bring in as a new graphic (기호, or none) and, with a base,
+  // 고칠 범위 (전체 다시, or 일부만 and the parts; 「사용자 설정」
   // draws a box on the preview, with or without a base: the parts it covers, and where the new graphics go), the
   // request and up to 3 reference images (picked or dropped on the column); 지시서 만들기 asks the AI for a brief first
   // (POST api/motion-brief, the card and the preview's areas: brief.js), 바로 만들기 asks the AI for the motion
@@ -66,36 +67,80 @@
   let createAreaAllPressed = false;  // 전체 다시 pressed since it was turned on: a scope coming keeps it
   let areaDrag = null;         // a drag of the box on the preview: {how: "move"|"corner"|"draw", corner, from, start, px}
   let createDraftLine = "";    // what the preview says of the draft shown (the area's line follows it: areaSay)
+  // 기호 (under the base): an existing mark brought in as a new graphic to change in the motion (motion_brief.IMPORTABLE).
+  // The list comes with the avatar's face (api/motion-create/face's marks: the same for every avatar, the shapes in r
+  // from the mark's anchor). Picked, it is drawn over the preview (brief.js's markSvg: at its anchor, or fitted in
+  // 「사용자 설정」's box), a 「기호: <label>」 chip is on in the scope (its graphic in a scope sent) and `mark` goes with the
+  // brief and the make
+  let createMarks = null;  // Map mark -> {label, name (the new graphic's), anchor, shapes} (cleanMarks), null till had
+  let createMark = "";     // the mark picked, "" none
+  const MARK_KEY = /^[a-z][a-z_]{0,23}$/;  // (the reference record's mark names: anger, sorry_drop, star_a…)
 
   // the body of POST api/motion-create. Going on from a draft sends it as fromDraft with that draft's own base (the
   // server reads the base from the draft all the same, so the box cannot say another); the reference images go along.
   // A brief settled on the card goes as it is (the server keeps the make to its parts); without one, 일부만's parts go
-  // as the scope (전체 다시, or none picked: no scope, the whole motion). The area of 「사용자 설정」 goes when one is drawn
-  function createBody({ request, style, base, images, continuing, brief, scope, area }) {
+  // as the scope (전체 다시, or none picked: no scope, the whole motion). The area of 「사용자 설정」 goes when one is drawn,
+  // the mark brought in when one is picked
+  function createBody({ request, style, base, images, continuing, brief, scope, area, mark }) {
     const body = { request, style: style || "reuse", base: (continuing ? continuing.base : base) || null };
     if (continuing) body.fromDraft = continuing.draftId;
     if (images?.length) body.images = images.map((im) => ({ mediaType: im.mediaType, data: im.data }));
     if (brief) body.brief = brief;
     else if (scope?.mode === "parts" && scope.parts.length) body.scope = { mode: "parts", parts: [...scope.parts] };
     if (area) body.area = { anchor: area.anchor, box: [...area.box] };
+    if (mark) body.mark = mark;
     return body;
   }
   // the body of POST api/motion-brief: a make's, with the avatar shown (the server sends its anchors and r back)
-  function briefBody({ request, style, base, images, scope, continuing, area }) {
-    return { ...createBody({ request, style, base, images, scope, continuing, area }), selection: effectiveSelection(selection) };
+  function briefBody({ request, style, base, images, scope, continuing, area, mark }) {
+    return { ...createBody({ request, style, base, images, scope, continuing, area, mark }), selection: effectiveSelection(selection) };
   }
   // the scope the chips say: {mode: "all", parts: []} with no base and no draft to go on from (nothing to keep to);
-  // under 일부만 the chips picked, the parts the area covers and, with a box drawn for 「사용자 설정」, the new graphics.
-  // 「사용자 설정」 on with no box drawn adds nothing: the scope is the one it would be off (its mode too)
+  // under 일부만 the chips picked, the parts the area covers and, with a box drawn for 「사용자 설정」, the new graphics;
+  // then the graphic of the mark picked (graphic:<name>). 「사용자 설정」 on with no box drawn adds nothing: the scope is the
+  // one it would be off (its mode too)
   function createScope() {
     syncAreaMode();
     const drawn = createAreaOn && !!createAreaBox;
     const mode = createAreaOn && !drawn && createAreaUndo !== null ? createAreaUndo : createScopeMode;
     if (!createScopeRoom() || mode !== "parts") return { mode: "all", parts: [] };
-    const lit = areaLit();
-    return { mode: "parts", parts: PART_IDS.filter((p) => createScopeParts.has(p) || lit.has(p) ||
-                                                           (p === "graphic" && drawn)) };
+    const lit = areaLit(), picked = pickedMark();
+    return { mode: "parts", parts: [...PART_IDS.filter((p) => createScopeParts.has(p) || lit.has(p) || (p === "graphic" && drawn)),
+                                    ...(picked ? [`graphic:${picked.name}`] : [])] };
   }
+  // the mark picked ({label, name, anchor, shapes}), null with none
+  const pickedMark = () => (createMark && createMarks?.get(createMark)) || null;
+  const markLabel = (m) => createMarks?.get(m)?.label || m;
+  // the marks of api/motion-create/face as the page keeps them (a Map, in the server's order): an entry that is not a
+  // label, a graphic's name, an anchor and shapes is left out
+  function cleanMarks(raw) {
+    const out = new Map();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    for (const [m, x] of Object.entries(raw)) {
+      if (MARK_KEY.test(m) && x && typeof x.label === "string" && x.label && typeof x.name === "string" &&
+          /^[a-z][a-z0-9]{0,15}$/.test(x.name) && ANCHOR_NAMES.has(x.anchor) && Array.isArray(x.shapes) && x.shapes.length) {
+        out.set(m, { label: x.label, name: x.name, anchor: x.anchor, shapes: x.shapes });
+      }
+    }
+    return out;
+  }
+  // 기호: 「선택 안 함」 and the marks (none till the face has come), the one picked shown
+  function renderCreateMark() {
+    const sel = $("create-mark");
+    sel.replaceChildren(new Option("선택 안 함", ""), ...[...(createMarks || [])].map(([m, x]) => new Option(x.label, m)));
+    sel.value = createMark;
+  }
+  // a mark picked (or "": none): its chip, its graphic in the scope, its drawing over the preview (the avatar's face
+  // asked for it when it is not had)
+  function setCreateMark(m) {
+    createMark = createMarks?.has(m) ? m : "";
+    $("create-mark").value = createMark;
+    renderCreateScope();
+    if (mode !== "create") return;
+    ensureAreaFace();
+    renderBriefOverlay();
+  }
+  $("create-mark").onchange = () => setCreateMark($("create-mark").value);
   // the area of 「사용자 설정」 as it goes in a body ({anchor, box} in r), null when it is off or none is drawn
   const createArea = () => (createAreaOn && createAreaBox ? { anchor: createAreaBox.anchor, box: [...createAreaBox.box] } : null);
   // the parts (motion_parts.FIXED, in its order) a box ([x0, y0, x1, y1] px) covers: COVER_PART or more of any one of a
@@ -135,10 +180,12 @@
     createAreaUndo = createScopeMode;
     createScopeMode = "parts";
   }
-  // the avatar's parts and face asked (api/motion-create/face) when 「사용자 설정」 is on and the avatar shown is not the
-  // one they are of; the chips and the preview drawn again when they come
+  // the avatar's parts and face asked (api/motion-create/face) when 「사용자 설정」 is on or a mark is picked and the
+  // avatar shown is not the one they are of, and once for the marks there are to pick (the first time the maker
+  // shows); the 기호 box filled with those, and the chips and the preview drawn again when they come (for 「사용자 설정」
+  // or a mark: asked for the marks alone, the preview is left as it is)
   async function ensureAreaFace() {
-    if (!createAreaOn) return;
+    if (!createAreaOn && !createMark && createMarks) return;
     const sel = effectiveSelection(selection), key = JSON.stringify(sel);
     if (createAreaFace?.key === key || createAreaAsking === key || createAreaFailed?.key === key) return;
     if (createAreaFace) {  // (another avatar's: what its box covered stays in the scope till these come)
@@ -160,7 +207,9 @@
     const face = res ? briefFace(res.face) : null;
     if (face) createAreaFace = { key, face, parts: res.parts && typeof res.parts === "object" ? res.parts : {} };
     else createAreaFailed = { key, message: failed || "기준점을 받지 못했습니다" };
-    areaRedraw();
+    const marks = cleanMarks(res?.marks);
+    if (marks.size && !createMarks) { createMarks = marks; renderCreateMark(); }
+    if (createAreaOn || createMark) areaRedraw();
   }
   // 「사용자 설정」 on (일부만 when there is a scope: the box picks parts) or off (the box and its marks gone; the mode put
   // back when turning it on switched it and no chip was picked since)
@@ -225,6 +274,7 @@
     if (typeof d.revertOf === "string") tags.push([`${partLabel(d.revertOf)} 되돌림`, "AI 없이 이 부위만 이전 것으로 되돌린 시안"]);
     if (d.brief) tags.push(["지시서", "지시서를 고쳐서 만든 시안"]);
     if (d.area) tags.push(["사용자 설정", "프리뷰에 그린 박스로 고칠 부위와 새 그림의 자리를 정한 시안"]);
+    if (typeof d.mark === "string" && d.mark) tags.push([`기호: ${markLabel(d.mark)}`, "기존 기호를 새 그림으로 가져와 고친 시안"]);
     return tags.map(([text, title]) => `<span class="create-tag" title="${esc(title)}">${esc(text)}</span>`).join("");
   }
   // 범위 밖 변경: the parts a draft changed outside its scope, the AI's reason, and a 되돌리기 each ("" when none)
@@ -260,6 +310,7 @@
     }
     $("create-avatar").textContent = `미리보기: ${avatarLabel()} (편집 탭의 아바타)`;
     renderCreateBase();
+    renderCreateMark();
     renderCreateContinuing();
     renderCreateImage();
     renderCreateForm();
@@ -299,8 +350,8 @@
   $("create-base").onchange = () => renderCreateScope();
 
   // 고칠 범위: 전체 다시 | 일부만, and the chips (a chip pressed under 전체 다시 makes it 일부만); a part the area covers is
-  // on with a 「박스」 mark (not one picked: it follows the box). With nothing to keep to (no base, no draft gone on
-  // from) 「사용자 설정」 alone
+  // on with a 「박스」 mark (not one picked: it follows the box). The mark picked under the base has its chip, on, before
+  // 「사용자 설정」. With nothing to keep to (no base, no draft gone on from) those two alone
   function renderCreateScope() {
     syncAreaMode();  // (a base chosen or a draft gone on from while 「사용자 설정」 is on: 일부만)
     const box = $("create-scope"), room = createScopeRoom(), some = room && createScopeMode === "parts";
@@ -308,8 +359,12 @@
     box.classList.toggle("all", room && !some);
     const area = `<button type="button" class="create-chip area" data-area="1" aria-pressed="${createAreaOn}" ` +
       `title="프리뷰에 박스를 그립니다. ${room ? "박스가 한 조각이라도 절반 이상 덮는 부위를 고치고, " : ""}새 그림은 박스 안에 들어갑니다">사용자 설정</button>`;
+    // (the mark picked: always changed, so on and not to be pressed off here; its box under the base takes it away)
+    const picked = pickedMark();
+    const markChip = picked ? `<button type="button" class="create-chip mark-pick" data-part="graphic:${esc(picked.name)}" ` +
+      `aria-pressed="true" title="가져온 기호는 늘 고칩니다. 빼려면 위의 기호 칸에서 「선택 안 함」을 고릅니다">기호: ${esc(picked.label)}</button>` : "";
     if (!room) {
-      box.innerHTML = `<span class="create-label">새 그림 자리</span><div class="create-chips">${area}</div>`;
+      box.innerHTML = `<span class="create-label">${picked ? "새 그림" : "새 그림 자리"}</span><div class="create-chips">${markChip}${area}</div>`;
       return;
     }
     const lit = some ? areaLit() : new Set();
@@ -324,7 +379,7 @@
     box.innerHTML = `<span class="create-label">고칠 범위</span><div class="create-scope-mode" role="group" aria-label="고칠 범위">` +
       mode("all", "전체 다시", "요청에 맞게 모션 전체를 다시 만듭니다") +
       mode("parts", "일부만", "고른 부위만 고치고, 나머지는 이어지는 데 꼭 필요한 만큼만 바뀝니다. 범위 밖에서 바뀐 부위는 시안에 따로 보입니다") +
-      `</div><div class="create-chips">${SCOPE_PARTS.map(chip).join("")}${area}</div>`;
+      `</div><div class="create-chips">${SCOPE_PARTS.map(chip).join("")}${markChip}${area}</div>`;
   }
   function scopeAct(d) {
     if (d.area !== undefined) { setCreateArea(!createAreaOn); return; }
@@ -367,7 +422,8 @@
     // from the draft; 다시 해석 asks the AI with it). Its graphics are the draft's own: not edited on the preview
     if (d.brief) {
       openBrief({ brief: d.brief, fixes: [], usage: null, mode: d.mode, face: null, fresh: [], own: d.v },
-                { request: d.request, base: d.base || null, style: d.style, continuing: createContinuing });
+                { request: d.request, base: d.base || null, style: d.style, continuing: createContinuing,
+                  mark: typeof d.mark === "string" ? d.mark : "" });
     }
     $("create-request").focus();
   }
@@ -511,15 +567,15 @@
   // with what the brief was asked with, its base and the draft it goes on from, and the request and images as they are
   // now; the request the brief was asked with when the box is empty). Taken, the card is done. Whether the server took it.
   // The area of 「사용자 설정」 goes along as it is now (none when it is off or no box is drawn), with a brief too (kept on
-  // the draft)
+  // the draft); the mark brought in is the one picked now, with a brief the one it was asked with (its graphic is in it)
   async function makeMotion({ brief = null } = {}) {
     if (createJob) return false;
     const request = requestText(brief ? createBrief.asked.request : "");
     if (!request) return false;
     const from = brief ? createBrief.asked
-      : { base: $("create-base").value, style: $("create-style").value, continuing: createContinuing };
+      : { base: $("create-base").value, style: $("create-style").value, continuing: createContinuing, mark: createMark };
     const body = createBody({ request, style: from.style, base: from.base, images: createImages, continuing: from.continuing,
-                              brief, scope: brief ? null : createScope(), area: createArea() });
+                              brief, scope: brief ? null : createScope(), area: createArea(), mark: from.mark });
     const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, images: createImages.length };
     // (the draft this make goes on from: another 이어서 고치기 pressed since, while the brief was out or the POST in
     // flight, is not this make's and stays)
@@ -540,9 +596,10 @@
     if (createJob) return false;
     const request = requestText(fallback);
     if (!request) return false;
-    const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing };
+    const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
+                    mark: createMark };
     const body = briefBody({ request, style: asked.style, base: asked.base, images: createImages, scope: createScope(),
-                             continuing: asked.continuing, area: createArea() });
+                             continuing: asked.continuing, area: createArea(), mark: asked.mark });
     asked.base = body.base;  // (a draft's own base)
     asked.style = body.style;
     const job = await sendCreateJob("api/motion-brief", body, "brief");
@@ -689,6 +746,7 @@
     clearContinuing(false);  // (the boxes are v1's now, not a draft's to go on from)
     $("create-request").value = d.request;
     setCreateBase(d.base);
+    setCreateMark(typeof d.mark === "string" ? d.mark : "");  // (the chips drawn by it too)
     renderCreateScope();
     $("create-style").value = CREATE_STYLES.has(d.style) ? d.style : "reuse";
     renderCreateHistory();

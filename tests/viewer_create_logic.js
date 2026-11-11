@@ -31,6 +31,11 @@
 //   area-scope    「사용자 설정」: the avatar's parts asked, a box drawn on the preview lights the chips it covers, the make
 //                 and the brief send them with the area in r; the card's boxes over it and back; another avatar asks
 //                 again; off, no area
+//   mark          the 기호 box under the base: its options asked with the avatar's face; a mark picked shows on the
+//                 preview at its anchor (in a 「사용자 설정」 box, fitted in its middle), a 「기호: <label>」 chip on in the
+//                 scope (its graphic in a scope sent), `mark` in the bodies; 선택 안 함 takes it all away
+//   mark-card     a brief with the mark brought in: its 「원래 크기」 chip, its shapes drawn at its place and its circle
+//                 as big as it is drawn
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -52,7 +57,7 @@ const element = (id) => {
 };
 // a <select> that holds only the values it has an option for, as a real one does (a value it has none for reads ""),
 // with the options appended and removed like a page's (a plain property would keep any value and hide a blank box)
-const selectLike = (el, values) => {
+const selectLike = (el, values, { replaced = false } = {}) => {
   const options = new Map(values.map((v) => [v, v]));
   let current = "";
   Object.defineProperty(el, "value", { get: () => current, set: (v) => { current = options.has(v) ? v : ""; }, configurable: true });
@@ -61,6 +66,13 @@ const selectLike = (el, values) => {
     o.remove = () => { options.delete(o.value); if (current === o.value) current = ""; };
   };
   el.options = () => [...options];
+  if (replaced) {  // (its options put anew by replaceChildren, as a page's are)
+    el.replaceChildren = (...os) => {
+      options.clear();
+      os.forEach((o) => el.append(o));
+      if (!options.has(current)) current = "";
+    };
+  }
   return el;
 };
 let release;  // (lets the POST of a make go, in the race scenario)
@@ -86,6 +98,15 @@ const PARTS = { mouth: [[320, 240, 380, 270]], eyes: [[300, 180, 345, 220], [355
                 head: [[200, 100, 500, 400]], brows: "x",
                 cheeks: [[1, 1, 1, 1], "y", [180, 290, 230, 335], [260, 290, 310, 335]] };
 const PARTS2 = { eyes: [[10, 10, 50, 30]], brows: [[310, 175, 350, 195]], head: [[200, 100, 500, 400]] };
+// the marks that can be brought in (api/motion-create/face's marks, in motion_brief.IMPORTABLE's order): 빠직 as the
+// reference record has it (a stroke of 0.3 r around [-1.1, -0.8]-[1.1, 1.4]), the others a dot each
+const ANGER = [{ type: "path", d: "M-0.24 -0.80C-0.33 -0.03 -0.33 -0.03 -1.10 0.06M0.24 -0.80C0.33 -0.03 0.33 -0.03 1.10 0.06" +
+                 "M-0.24 1.40C-0.33 0.63 -0.33 0.63 -1.10 0.54M0.24 1.40C0.33 0.63 0.33 0.63 1.10 0.54", stroke: "#F2463A", width: 0.3 }];
+const MARKS = Object.fromEntries([["anger", "빠직", "anger"], ["exclaim", "!", "exclaim"], ["question", "?", "question"],
+  ["sorry_drop", "큰 땀방울", "sorrydrop"], ["thought", "말풍선 …", "thought"], ["bulb", "전구", "bulb"],
+  ["twinkle_a", "반짝반짝", "twinkle"], ["swirl", "소용돌이", "swirl"], ["zzz", "zZ", "zzz"], ["star_a", "도는 별", "star"]]
+  .map(([mark, label, name]) => [mark, { label, name, anchor: mark === "star_a" ? "top" : "spot",
+    shapes: mark === "anger" ? ANGER : [{ type: "circle", cx: 0, cy: 0, r: 0.5, fill: "#FFC928", opacity: 1 }] }]));
 const sandbox = {
   console, Promise, Map, Set, JSON, Number, String, Math, Object, Array, Error, RegExp,
   performance: { now: () => Date.now() },
@@ -135,7 +156,8 @@ sandbox.fetchJson = async (url, opts) => {
     seen.faces.push(sel);
     if (sel.faceexpression === "faceexpression003-01") throw Object.assign(new Error("얼굴을 읽지 못했습니다"), { status: 400 });
     if (sel.faceexpression === "faceexpression002-01" && scenario === "area-scope") await faceGate;  // (being asked)
-    return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS };
+    return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS,
+             ...(scenario.startsWith("mark") ? { marks: MARKS } : {}) };
   }
   if (url === "api/motion-create/revert") {
     seen.reverts.push(JSON.parse(opts.body));
@@ -150,7 +172,7 @@ sandbox.fetchJson = async (url, opts) => {
     if (scenario === "continue") Object.assign(result, { base: "angry", style: "new", from: "d1", graphics: [] });
     return { id: "j1", state: "done", message: "시안 완료", result };
   }
-  if (url === "api/motion-create/preview" && scenario.startsWith("area-")) return { lottie: { op: 30, fr: 30 }, frames: 30, missing: [], made: [] };
+  if (url === "api/motion-create/preview" && (scenario.startsWith("area-") || scenario === "mark")) return { lottie: { op: 30, fr: 30 }, frames: 30, missing: [], made: [] };
   if (url === "api/motion-create/preview") throw Object.assign(new Error("조각을 만들지 못했습니다"), { status: 500 });
   throw new Error("unexpected " + url);
 };
@@ -584,6 +606,92 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await vm.runInContext("showCreateDraft()", sandbox);
     await settle();
     out.other = element("create-status").textContent;
+  } else if (scenario === "mark") {
+    const base = selectLike(element("create-base"), ["", "angry"]);
+    const marks = selectLike(element("create-mark"), [], { replaced: true });
+    const overlay = () => ({ hidden: element("brief-overlay").hidden, html: element("brief-overlay").innerHTML });
+    // the px box the mark is drawn in on the overlay (its group's translate and scale over its shapes' extent), null
+    // when it is not drawn
+    const drawn = () => {
+      const m = /<g class="mark-pick"[^>]*transform="translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)"/.exec(element("brief-overlay").innerHTML);
+      if (!m) return null;
+      const [x, y, k] = m.slice(1).map(Number), e = vm.runInContext("markExtent", sandbox)(ANGER);
+      return [x + e[0] * k, y + e[1] * k, x + e[2] * k, y + e[3] * k];
+    };
+    const pick = (m) => { marks.value = m; element("create-mark").onchange(); };
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}; renderCreateMark()', sandbox);
+    out.before = marks.options();
+    await vm.runInContext("showCreateDraft()", sandbox);  // (the maker opened: the avatar's face asked, its marks)
+    await settle();
+    out.options = marks.options();
+    out.idle = overlay();
+    base.value = "angry";
+    vm.runInContext('renderCreateScope(); scopeAct({part: "mouth"})', sandbox);
+    pick("anger");
+    await settle();
+    out.chips = element("create-scope").innerHTML;
+    out.scope = vm.runInContext("createScope()", sandbox);
+    out.shown = overlay();
+    out.drawn = drawn();
+    element("create-request").value = "빠직을 더 크게";
+    await vm.runInContext("makeMotion()", sandbox);
+    await idle();
+    out.make = seen.posts[seen.posts.length - 1];
+    // over the draft played
+    await settle();
+    out.overDraft = { played: seen.played, overlay: overlay() };
+    // 지시서 만들기 and its 이대로 만들기 (the mark it was asked with)
+    await vm.runInContext("askBrief()", sandbox);
+    await idle();
+    out.briefBody = seen.briefs[seen.briefs.length - 1];
+    await vm.runInContext('briefAct({act: "make"})', sandbox);
+    await idle();
+    out.cardMake = seen.posts[seen.posts.length - 1];
+    // in 「사용자 설정」's box: fitted to it, in its middle
+    vm.runInContext('scopeAct({area: "1"})', sandbox);
+    await settle();
+    const pointer = (what, p, hit) => vm.runInContext("areaPointer", sandbox)(what, p, hit);
+    pointer("down", [300, 170], null); pointer("move", [360, 230], null); pointer("up", [360, 230], null);
+    out.boxed = { drawn: drawn(), html: overlay().html, scope: vm.runInContext("createScope()", sandbox) };
+    vm.runInContext('scopeAct({area: "1"})', sandbox);
+    // no base: the chip beside 「사용자 설정」, the make with the mark and no scope
+    base.value = "";
+    vm.runInContext("renderCreateScope()", sandbox);
+    out.noBase = element("create-scope").innerHTML;
+    await vm.runInContext("makeMotion()", sandbox);
+    await idle();
+    out.scratchMake = seen.posts[seen.posts.length - 1];
+    // 선택 안 함: the chip, the scope's graphic, the drawing and the body's mark gone
+    base.value = "angry";
+    pick("");
+    await settle();
+    out.off = { chips: element("create-scope").innerHTML, scope: vm.runInContext("createScope()", sandbox), overlay: overlay(),
+                body: vm.runInContext('createBody({request: "x", style: "reuse", base: "angry", scope: createScope(), mark: createMark})', sandbox) };
+    vm.runInContext(`createDrafts.push({v: 9, draftId: "d9", request: "x", base: "angry", mark: "anger"}); renderCreateHistory()`, sandbox);
+    out.history = element("create-history").innerHTML;
+  } else if (scenario === "mark-card") {
+    selectLike(element("create-base"), ["", "angry"]);
+    selectLike(element("create-mark"), [], { replaced: true });
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    // a brief with 빠직 brought in at its own size, 1 r right of the spot, and the AI's note
+    sandbox.FACE = FACE;
+    vm.runInContext(`var b = (${BRIEF.toString()})();
+      b.graphics.push({name: "anger", what: "빠직", kind: "mark", anchor: "spot", at: [1, 0.3], box: [0, 0, 0, 0],
+                       size: "own", move: "stay", count: 1, from: 0, to: 60});
+      openBrief({brief: b, fixes: [], usage: null, mode: "fake", face: FACE, fresh: ["note", "flame", "anger"]},
+                {request: "x", base: "angry", style: "reuse", continuing: null, mark: "anger"});`, sandbox);
+    out.card = element("create-brief").innerHTML;
+    out.overlay = element("brief-overlay").innerHTML;
+    out.items = vm.runInContext("overlayItems(createBrief.brief, createBrief.face, createBrief.fresh, briefOwnSizes(createBrief))", sandbox);
+    out.extent = vm.runInContext("markExtent", sandbox)(ANGER);
+    // the size made 「기호만큼」: drawn at that size; 「원래 크기」 again
+    vm.runInContext('briefAct({act: "size", g: "2", size: "mark"})', sandbox);
+    out.marked = element("brief-overlay").innerHTML;
+    vm.runInContext('briefAct({act: "size", g: "2", size: "own"})', sandbox);
+    out.ownAgain = vm.runInContext("createBrief.brief.graphics[2].size", sandbox);
+    out.other = vm.runInContext("briefCardHtml(createBrief.brief, FACE, createBrief.ai, {fresh: createBrief.fresh})", sandbox);
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));

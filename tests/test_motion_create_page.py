@@ -372,6 +372,82 @@ def test_an_area_dragged_past_the_preview_is_cut_to_it_and_a_failure_is_said_of_
     assert "받지 못했습니다" not in out["other"] and "끌어" in out["other"], out["other"]
 
 
+def mark_place(html):
+    """(x, y, k) of the mark drawn on the overlay: the px its anchor goes to and the px of one r."""
+    m = re.search(r'<g class="mark-pick"[^>]*transform="translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)"', html)
+    assert m, html
+    return tuple(float(v) for v in m.groups())
+
+
+def test_a_mark_picked_under_the_base_shows_on_the_preview_and_joins_the_parts_to_change():
+    out = run("mark")
+    marks = [["", "선택 안 함"], ["anger", "빠직"], ["exclaim", "!"], ["question", "?"], ["sorry_drop", "큰 땀방울"],
+             ["thought", "말풍선 …"], ["bulb", "전구"], ["twinkle_a", "반짝반짝"], ["swirl", "소용돌이"], ["zzz", "zZ"],
+             ["star_a", "도는 별"]]
+    assert out["before"] == [["", "선택 안 함"]] and out["options"] == marks, out["options"]  # (asked with the face)
+    assert out["idle"] == {"hidden": True, "html": ""}, out["idle"]  # (none picked: nothing over the preview)
+    # picked: its chip on in the scope (beside the parts picked), the graphic in the scope sent
+    chip = re.search(r'<button[^>]*data-part="graphic:anger"([^>]*)>([^<]*)</button>', out["chips"])
+    assert chip and 'aria-pressed="true"' in chip.group(1) and chip.group(2) == "기호: 빠직", out["chips"]
+    assert out["scope"] == {"mode": "parts", "parts": ["mouth", "graphic:anger"]}, out["scope"]
+    # drawn over the avatar at rest at its own anchor (the spot, [350, 190] on a face of r 30), its own size, its
+    # palette colour and its line in r; it takes no pointer
+    shown = out["shown"]
+    assert shown["hidden"] is False and 'pointer-events="none"' in shown["html"], shown
+    assert mark_place(shown["html"]) == pytest.approx((350, 190, 30)), shown["html"]
+    assert 'stroke="#F2463A"' in shown["html"] and 'stroke-width="0.3"' in shown["html"] and "M-0.24 -0.80C" in shown["html"]
+    assert "brief-box" not in shown["html"], shown  # (no 「사용자 설정」 box)
+    # the bodies: the make, the brief and the card's 이대로 만들기
+    assert out["make"]["mark"] == "anger" and out["make"]["scope"] == out["scope"], out["make"]
+    assert out["briefBody"]["mark"] == "anger" and out["briefBody"]["scope"] == out["scope"], out["briefBody"]
+    assert out["cardMake"]["mark"] == "anger" and out["cardMake"]["brief"], out["cardMake"]
+    # over the draft played too
+    assert out["overDraft"]["played"] >= 1 and "mark-pick" in out["overDraft"]["overlay"]["html"], out["overDraft"]
+    # in the box ([300, 170]-[360, 230]): in its middle, fitted to it (grown or shrunk), the box over it
+    x0, y0, x1, y1 = out["boxed"]["drawn"]
+    assert ((x0 + x1) / 2, (y0 + y1) / 2) == pytest.approx((330, 200), abs=0.05), out["boxed"]
+    assert x0 >= 299.9 and y0 >= 169.9 and x1 <= 360.1 and y1 <= 230.1, out["boxed"]
+    assert max(x1 - x0, y1 - y0) == pytest.approx(60, abs=0.05), out["boxed"]
+    html = out["boxed"]["html"]
+    assert html.index('class="mark-pick"') < html.index("brief-box"), html  # (the box drawn over it, to drag)
+    assert "graphic:anger" in out["boxed"]["scope"]["parts"], out["boxed"]
+    # no base: the chip beside 「사용자 설정」, no part chips, the make with the mark and no scope
+    assert 'data-part="graphic:anger"' in out["noBase"] and "사용자 설정" in out["noBase"], out["noBase"]
+    assert len(re.findall(r"data-part=", out["noBase"])) == 1, out["noBase"]
+    assert out["scratchMake"]["mark"] == "anger" and "scope" not in out["scratchMake"], out["scratchMake"]
+    # 선택 안 함: all of it gone
+    off = out["off"]
+    assert "graphic:anger" not in off["chips"] and "기호:" not in off["chips"], off
+    assert off["scope"] == {"mode": "parts", "parts": ["mouth"]} and "mark" not in off["body"], off
+    assert off["overlay"] == {"hidden": True, "html": ""}, off
+    tags = re.findall(r'<span class="create-tag"[^>]*>([^<]+)</span>', out["history"])
+    assert "기호: 빠직" in tags, tags
+
+
+def test_a_brief_with_the_mark_brought_in_draws_it_at_its_own_size():
+    """The card has 「원래 크기」 for the mark brought in (size own: not resized); on the preview its shapes are drawn
+    at its place, and its circle is as big as it is drawn (its extent's diagonal), not a mark's size."""
+    out = run("mark-card")
+    card = out["card"]
+    own = re.search(r'<button[^>]*data-g="2" data-size="own"([^>]*)>원래 크기</button>', card)
+    assert own and 'aria-pressed="true"' in own.group(1), card
+    assert card.count("원래 크기") == 1, card  # (the other mark has none)
+    x0, y0, x1, y1 = out["extent"]
+    assert out["extent"] == pytest.approx([-1.25, -0.95, 1.25, 1.55]), out["extent"]  # (with half its line)
+    anger = next(it for it in out["items"] if it["name"] == "anger")
+    assert anger["radius"] == pytest.approx(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 * 30 / 2), anger
+    # its extent's middle at its place ([350 + 30, 190 + 9]), at its own size
+    x, y, k = mark_place(out["overlay"])
+    assert k == pytest.approx(30) and (x + k * (x0 + x1) / 2, y + k * (y0 + y1) / 2) == pytest.approx((380, 199), abs=0.01), \
+        out["overlay"]  # (the translate written to 2 decimals, the scale to 4)
+    # 「기호만큼」 (3.5 r on that face): drawn at that size, in the same place
+    x, y, k = mark_place(out["marked"])
+    diagonal = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+    assert k == pytest.approx(30 * 3.5 / diagonal), out["marked"]
+    assert (x + k * (x0 + x1) / 2, y + k * (y0 + y1) / 2) == pytest.approx((380, 199), abs=0.01), out["marked"]
+    assert out["ownAgain"] == "own" and out["other"].count("원래 크기") == 1, out
+
+
 def test_going_on_from_a_draft_opens_its_brief():
     out = run("continue-brief")
     assert out["posts"][-1]["fromDraft"] == "d1" and out["card"]  # (the brief job asked with the draft)
@@ -406,7 +482,9 @@ def test_going_on_from_a_draft_with_a_brief_opens_its_own_brief_without_asking_t
 
 def test_the_page_has_the_brief_buttons_the_card_and_the_overlay():
     html = (ROOT / "catalog" / "viewer.html").read_text()
-    assert html.index('id="create-base"') < html.index('id="create-scope"') < html.index('id="create-request"')
+    assert html.index('id="create-base"') < html.index('id="create-mark"') < html.index('id="create-scope"') < \
+        html.index('id="create-request"')
+    assert re.search(r'<label[^>]*for="create-mark"[^>]*>기호</label>', html)
     assert re.search(r'class="primary" id="btn-create-brief"[^>]*>지시서 만들기<', html)
     assert re.search(r'id="btn-create-make"[^>]*>바로 만들기<', html)
     assert html.index('id="create-request"') < html.index('id="create-brief"') < html.index('id="create-stage"')

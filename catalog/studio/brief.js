@@ -29,6 +29,7 @@
   const BRIEF_SIZES = new Map([["half", 1.732], ["mark", 3.464], ["double", 6.928], ["head", 13.252]]);
   const BRIEF_KINDS = new Map([["mark", "기호"], ["effect", "효과"]]);
   const BRIEF_SIZE_NAMES = new Map([["half", "기호의 ½"], ["mark", "기호만큼"], ["double", "기호의 2배"], ["head", "머리만큼"]]);
+  const BRIEF_OWN = ["own", "원래 크기"];  // (motion_brief.OWN: a mark as it is drawn, not resized; it has no size in r)
   const BRIEF_MOVES = new Map([["rise", "솟아오름"], ["fall", "떨어짐"], ["stay", "제자리"], ["spread", "퍼짐"], ["shake", "흔들림"]]);
 
   const briefClone = (x) => JSON.parse(JSON.stringify(x));
@@ -68,13 +69,86 @@
     return [ax + g.at[0] * r, ay + g.at[1] * r];
   }
   // what the preview draws: the graphics new in the brief ({i, name, kind, px, radius (a mark's circle, px)}), the
-  // effects' boxes first and the marks' circles over them (so a circle in a box can still be taken)
-  function overlayItems(brief, face, fresh) {
+  // effects' boxes first and the marks' circles over them (so a circle in a box can still be taken). own: {name: its
+  // size in r, corner to corner} of a graphic drawn as it is (size "own": the mark brought in), its circle that big
+  function overlayItems(brief, face, fresh, own = new Map()) {
     if (!face) return [];
+    const across = (g) => (g.size === "own" && own.has(g.name) ? own.get(g.name) : briefSize(g.size, face));
     const items = brief.graphics.map((g, i) => ({ i, name: g.name, kind: g.kind, px: fromBrief(g, face),
-                                                   radius: g.kind === "mark" ? briefSize(g.size, face) * face.r / 2 : 0 }))
+                                                   radius: g.kind === "mark" ? across(g) * face.r / 2 : 0 }))
       .filter((it) => it.px && fresh.includes(it.name));
     return [...items.filter((it) => it.kind === "effect"), ...items.filter((it) => it.kind !== "effect")];
+  }
+
+  // ---- the mark brought in (기호 under the base: create.js's createMark), drawn from its shapes (in r from its anchor,
+  // y down; the studio's palette colours from the reference record, never the AI's words)
+  const MARK_COLOR = /^#[0-9A-Fa-f]{6}$/, MARK_D = /^[MLCQZ0-9 .,-]+$/;  // (motion_graphics._write_d: absolute, 2 decimals)
+  // the box around a mark's shapes in r ([x0, y0, x1, y1]; a path's control points hold its curves; a line's half width
+  // around it: motion_graphics._shape_box), null with none
+  function markExtent(shapes) {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    const take = (ax, ay, bx, by, pad) => {
+      x0 = Math.min(x0, ax - pad); y0 = Math.min(y0, ay - pad); x1 = Math.max(x1, bx + pad); y1 = Math.max(y1, by + pad);
+    };
+    for (const s of Array.isArray(shapes) ? shapes : []) {
+      const pad = typeof s?.stroke === "string" && Number.isFinite(s.width) ? s.width / 2 : 0;
+      if (s?.type === "path" && typeof s.d === "string") {
+        const n = (s.d.match(/-?\d*\.?\d+/g) || []).map(Number);
+        for (let i = 0; i + 1 < n.length; i += 2) take(n[i], n[i + 1], n[i], n[i + 1], pad);
+      } else if ((s?.type === "circle" || s?.type === "ellipse") && Number.isFinite(s.cx) && Number.isFinite(s.cy)) {
+        const [rx, ry] = s.type === "circle" ? [s.r, s.r] : [s.rx, s.ry];
+        if (Number.isFinite(rx) && Number.isFinite(ry)) take(s.cx - rx, s.cy - ry, s.cx + rx, s.cy + ry, pad);
+      }
+    }
+    return x1 >= x0 && y1 >= y0 ? [x0, y0, x1, y1] : null;
+  }
+  // where a mark is drawn on a face: {x, y, k}, the px its anchor's point goes to and the px of one r (null without its
+  // anchor or shapes). At its own anchor, its own size; in a box ([x0, y0, x1, y1] px) its extent fitted to the box,
+  // grown or shrunk (as the server seats it in 「사용자 설정」's box), in the middle; at a centre ([x, y] px) its extent's
+  // middle there, `size` r corner to corner (null: its own)
+  function markAt(m, face, { box = null, centre = null, size = null } = {}) {
+    const e = markExtent(m?.shapes);
+    if (!e || !face) return null;
+    const [mx, my] = [(e[0] + e[2]) / 2, (e[1] + e[3]) / 2], [w, h] = [Math.max(e[2] - e[0], 1e-6), Math.max(e[3] - e[1], 1e-6)];
+    if (box) {
+      const k = Math.min((box[2] - box[0]) / w, (box[3] - box[1]) / h);
+      return { x: (box[0] + box[2]) / 2 - k * mx, y: (box[1] + box[3]) / 2 - k * my, k };
+    }
+    if (centre) {
+      const k = face.r * (size ? size / Math.hypot(w, h) : 1);
+      return { x: centre[0] - k * mx, y: centre[1] - k * my, k };
+    }
+    const a = briefAnchor(face, m.anchor);
+    return a ? { x: a[0], y: a[1], k: face.r } : null;
+  }
+  // the mark's shapes as svg, placed (at: markAt; none: ""). It takes no pointer: the box and the circles under and over
+  // it are dragged as they are. A shape not of the cleaned form (a path's d, a palette colour, numbers) is left out
+  function markSvg(m, at) {
+    if (!at) return "";
+    const shapes = (Array.isArray(m?.shapes) ? m.shapes : []).map((s) => {
+      const op = Number.isFinite(s?.opacity) ? s.opacity : 1;
+      let geo;
+      if (s?.type === "path" && typeof s.d === "string" && MARK_D.test(s.d)) geo = `<path d="${s.d}"`;
+      else if (s?.type === "circle" && [s.cx, s.cy, s.r].every(Number.isFinite)) geo = `<circle cx="${s.cx}" cy="${s.cy}" r="${s.r}"`;
+      else if (s?.type === "ellipse" && [s.cx, s.cy, s.rx, s.ry].every(Number.isFinite)) {
+        geo = `<ellipse cx="${s.cx}" cy="${s.cy}" rx="${s.rx}" ry="${s.ry}"`;
+      } else return "";
+      if (MARK_COLOR.test(s.fill)) return `${geo} fill="${s.fill}" fill-opacity="${op}"/>`;
+      if (MARK_COLOR.test(s.stroke) && Number.isFinite(s.width)) {
+        return `${geo} fill="none" stroke="${s.stroke}" stroke-width="${s.width}" stroke-opacity="${op}" ` +
+          `stroke-linecap="round" stroke-linejoin="round"/>`;
+      }
+      return "";
+    });
+    return `<g class="mark-pick" pointer-events="none" transform="translate(${at.x.toFixed(2)} ${at.y.toFixed(2)}) ` +
+      `scale(${at.k.toFixed(4)})">${shapes.join("")}</g>`;
+  }
+  // the mark a card's brief was asked with ({label, name, anchor, shapes}), null with none
+  const briefMark = (b) => (b?.asked?.mark && createMarks?.get(b.asked.mark)) || null;
+  // {name: size in r} of the mark a card's brief brings in, for its circle while it is drawn as it is (overlayItems)
+  function briefOwnSizes(b) {
+    const m = briefMark(b), e = m ? markExtent(m.shapes) : null;
+    return new Map(e ? [[m.name, Math.hypot(e[2] - e[0], e[3] - e[1])]] : []);
   }
   // the place fields a graphic starts with as a kind (motion_brief.default_graphic: the marks' spot at a mark's size; an
   // effect, the square of twice a mark around it)
@@ -108,7 +182,7 @@
     const card = $("create-brief"), b = createBrief;
     card.hidden = !b;
     card.innerHTML = b ? briefCardHtml(b.brief, b.face, b.ai, { base: b.asked.base, continuing: !!b.asked.continuing,
-      fresh: b.fresh, picked: b.picked,
+      fresh: b.fresh, picked: b.picked, imported: briefMark(b)?.name ?? null,
       busy: !!createJob || !!createBlocked(), fixes: b.fixes, usage: b.usage, mode: b.mode }) : "";
   }
   function briefStatus() {
@@ -122,8 +196,9 @@
   // the card's HTML: the parts, the length, each graphic (kind, place or area, size, move, count), the timing bars and
   // the buttons. A field other than the AI's (aiBrief) is marked "changed"; a graphic the AI did not give, as a whole.
   // The AI's words (names, descriptions, the note) only ever go through esc
+  // imported: the name of the graphic of the mark brought in (기호 under the base), which has 「원래 크기」 among its sizes
   function briefCardHtml(brief, face, ai, { base = null, continuing = false, fresh = [], picked = null, busy = false, fixes = [],
-                                            usage = null, mode: how = "" } = {}) {
+                                            usage = null, mode: how = "", imported = null } = {}) {
     const row = (changed, cls, inner, extra = "") => `<div class="${changed ? "changed " : ""}${cls}"${extra}>${inner}</div>`;
     const chip = (act, data, on, text, { title = "", disabled = false } = {}) =>
       `<button type="button" class="brief-chip" data-act="${act}" ${data} aria-pressed="${on}"` +
@@ -174,8 +249,12 @@
       } else {
         const off = g.at[0] || g.at[1] ? `에서 (${num(g.at[0])}, ${num(g.at[1])})r` : "";
         inner.push(row(changed((w) => !samePlace(g, w)), "brief-row", key("자리") + `<span>${anchor}${off}</span><span class="brief-hint">${where}</span>`));
-        inner.push(row(changed((w) => g.size !== w.size), "brief-row", key("크기") + `<div class="brief-chips">${[...BRIEF_SIZE_NAMES].map(([s, text]) =>
-          chip("size", `data-g="${i}" data-size="${s}"`, g.size === s, text)).join("")}</div>`));
+        // (「원래 크기」: the mark brought in as it is drawn, not resized; the other graphics have no drawing of their own yet)
+        const own = g.name === imported || g.size === BRIEF_OWN[0];
+        inner.push(row(changed((w) => g.size !== w.size), "brief-row", key("크기") + `<div class="brief-chips">${
+          (own ? [BRIEF_OWN] : []).concat([...BRIEF_SIZE_NAMES]).map(([s, text]) =>
+            chip("size", `data-g="${i}" data-size="${s}"`, g.size === s, text,
+                 s === BRIEF_OWN[0] ? { title: "가져온 기호의 그려진 크기 그대로" } : {})).join("")}</div>`));
       }
       inner.push(row(changed((w) => g.move !== w.move), "brief-row", key("움직임") + `<div class="brief-chips">${[...BRIEF_MOVES].map(([m, text]) =>
         chip("move", `data-g="${i}" data-move="${m}"`, g.move === m, text)).join("")}</div>`));
@@ -259,7 +338,7 @@
       case "frames": if (!b.asked.base && BRIEF_LENGTHS.includes(Number(d.frames))) setBriefFrames(b, Number(d.frames)); break;
       case "frames-n": if (!b.asked.base) setBriefFrames(b, briefInt(el?.value, BRIEF_FRAMES[0], BRIEF_FRAMES[1], b.brief.frames)); break;
       case "kind": if (g && BRIEF_KINDS.has(d.kind) && g.kind !== d.kind) Object.assign(g, briefKindStart(d.kind, b.face)); break;
-      case "size": if (g && BRIEF_SIZE_NAMES.has(d.size)) g.size = d.size; break;
+      case "size": if (g && (BRIEF_SIZE_NAMES.has(d.size) || d.size === BRIEF_OWN[0])) g.size = d.size; break;
       case "move": if (g && BRIEF_MOVES.has(d.move)) g.move = d.move; break;
       case "count": if (g) g.count = briefInt(el?.value, 1, BRIEF_MAX_PIECES, g.count); break;
       case "pick": if (g) b.picked = b.picked === g.name ? null : g.name; break;
@@ -367,31 +446,38 @@
       `width="${n(x1 - x0)}" height="${n(y1 - y0)}"/><text class="brief-name" x="${n(x0 + 4)}" y="${n(ty)}">${esc(name)}</text>` +
       `${corners.join("")}</g>`;
   }
+  // The mark brought in is drawn under its own circle or box (where it is dragged to, at the size chosen)
   function renderBriefOverlay() {
     const box = $("brief-overlay"), b = createBrief;
     if (!b) { renderAreaOverlay(box); return; }
     box.hidden = !b.face || mode !== "create";
+    box.classList.toggle("view", false);
     if (box.hidden) { box.innerHTML = ""; return; }
-    const [w, h] = b.face.canvas, n = overlayNum;
-    const items = overlayItems(b.brief, b.face, b.fresh).map((it) => {
+    const [w, h] = b.face.canvas, n = overlayNum, m = briefMark(b);
+    const items = overlayItems(b.brief, b.face, b.fresh, briefOwnSizes(b)).map((it) => {
       const px = briefDrag?.i === it.i && briefDrag.px ? briefDrag.px : it.px;
       const lit = b.picked === it.name ? " picked" : "";
-      if (it.kind === "effect") return overlayBox(px, it.name, `data-g="${it.i}"`, lit);
+      const g = b.brief.graphics[it.i];
+      const drawn = m && it.name === m.name ? markSvg(m, it.kind === "effect" ? markAt(m, b.face, { box: px })
+        : markAt(m, b.face, { centre: px, size: g.size === BRIEF_OWN[0] ? null : briefSize(g.size, b.face) })) : "";
+      if (it.kind === "effect") return drawn + overlayBox(px, it.name, `data-g="${it.i}"`, lit);
       const [x, y] = px, ty = y - it.radius > 24 ? y - it.radius - 7 : y + it.radius + 19;
-      return `<g class="brief-item mark${lit}"><circle class="brief-dot" data-act="move" data-g="${it.i}" cx="${n(x)}" cy="${n(y)}" ` +
+      return `${drawn}<g class="brief-item mark${lit}"><circle class="brief-dot" data-act="move" data-g="${it.i}" cx="${n(x)}" cy="${n(y)}" ` +
         `r="${n(it.radius)}"/><text class="brief-name" x="${n(x)}" y="${n(ty)}" text-anchor="middle">${esc(it.name)}</text></g>`;
     });
     box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="새 그림의 자리와 영역">${items.join("")}</svg>`;
   }
-  // 「사용자 설정」's one box over the avatar at rest (none drawn yet: an empty svg to draw on); hidden when it is off or
-  // the avatar's parts are not had
+  // with no card: 「사용자 설정」's one box over the avatar at rest (none drawn yet: an empty svg to draw on), and the mark
+  // picked (at its anchor, in the box when one is drawn), under it; hidden when neither is there or the avatar's face is
+  // not had. The mark alone takes no pointer (class "view": the preview under it as it is)
   function renderAreaOverlay(box) {
-    const f = createAreaOn && mode === "create" ? createAreaFace?.face : null;
-    box.hidden = !f;
-    if (!f) { box.innerHTML = ""; return; }
-    const [w, h] = f.canvas, px = areaPx();
-    box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="사용자 설정 박스">` +
-      `${px ? overlayBox(px, "사용자 설정", `data-area="1"`, " picked area") : ""}</svg>`;
+    const f = mode === "create" ? createAreaFace?.face : null, on = createAreaOn && !!f, m = f ? pickedMark() : null;
+    box.hidden = !on && !m;
+    box.classList.toggle("view", !on);
+    if (box.hidden) { box.innerHTML = ""; return; }
+    const [w, h] = f.canvas, px = on ? areaPx() : null;
+    box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${on ? "사용자 설정 박스" : "가져온 기호"}">` +
+      `${m ? markSvg(m, markAt(m, f, { box: px })) : ""}${px ? overlayBox(px, "사용자 설정", `data-area="1"`, " picked area") : ""}</svg>`;
   }
   // a pointer on the preview, in canvas px (hit: the dataset of the box, circle or corner it went down on; null for an
   // empty place). Down on a graphic takes it (picked); on an empty place, with an effect picked, draws its area anew,

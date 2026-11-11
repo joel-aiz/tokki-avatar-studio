@@ -503,6 +503,9 @@
   .create-scope.all .create-chip { opacity: .55; }
   /* 사용자 설정: its chip set apart (on under 전체 다시 too), a part the box covers dashed with a 「박스」 mark */
   .create-scope.all .create-chip.area { opacity: 1; }
+  /* the mark picked under the base: always changed (on under 전체 다시 too), turned off from its box */
+  .create-scope.all .create-chip.mark-pick { opacity: 1; }
+  .create-chip.mark-pick { cursor: default; }
   .create-chip:not(.area) + .create-chip.area { margin-left: 8px; }
   .create-chip.boxed { border-style: dashed; }
   .create-chip-box { margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 10.5px; background: var(--accent); color: #fff; }
@@ -549,6 +552,8 @@
   /* the new graphics over the preview at rest while the card is open: an effect's area, a mark's circle (canvas px) */
   .brief-overlay { position: absolute; inset: 1px; z-index: 5; touch-action: none; cursor: crosshair; border-radius: 15px; overflow: hidden; }
   .brief-overlay[hidden] { display: none; }
+  /* only the mark picked shown (no box to draw, no card): the pointer goes through to the preview */
+  .brief-overlay.view { pointer-events: none; cursor: auto; }
   .brief-overlay svg { display: block; width: 100%; height: 100%; }
   .brief-box, .brief-dot { fill: rgba(59, 111, 245, .08); stroke: var(--accent); stroke-width: 2; stroke-dasharray: 8 5;
                            vector-effect: non-scaling-stroke; cursor: move; }
@@ -748,6 +753,8 @@
         <div class="create-col">
           <label class="create-label" for="create-base">베이스</label>
           <select id="create-base" title="고른 모션의 움직임을 모두 남기고 요청한 점만 바꿉니다. 고르지 않으면 처음부터 만듭니다"></select>
+          <label class="create-label" for="create-mark">기호</label>
+          <select id="create-mark" title="기존 기호 하나를 새 그림으로 가져와 이번 모션에서 고칩니다(색·모양·움직임·나오는 때). 원래 기호는 바뀌지 않습니다"></select>
           <div class="create-scope all" id="create-scope" hidden></div>
           <label class="create-label" for="create-request">요청</label>
           <div class="create-continue" id="create-continue" hidden>
