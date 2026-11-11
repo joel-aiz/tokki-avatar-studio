@@ -1003,7 +1003,9 @@ def with_imported(edit, mark, base, fixes):
         last = graphics.pop()["name"]
         fixes.append(f"새 그림 {last}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 디자이너가 가져온 기호 {label}의 "
                      "자리를 냄)")
-    graphics.append(motion_brief.imported_graphic(mark, edit["frames"], edit["face_span"]))
+    # (cleaned as the answer's are: an opacity on each shape, a line's width in two decimals; nothing to say)
+    graphics += motion_graphics.clean_graphics([motion_brief.imported_graphic(mark, edit["frames"], edit["face_span"])],
+                                               edit["frames"], [])
     fixes.append(f"새 그림 {name}: 답에 없어 디자이너가 가져온 기호 {label}의 모양 그대로 더함 (얼굴 구간 동안 보임)")
     return {**edit, "graphics": graphics}
 
@@ -1042,13 +1044,14 @@ def kept_owned(edit, mark, base, previous, fixes):
 
 
 def without_played_mark(motion, edit, mark, fixes):
-    """The built motion without the tracks of the mark brought in's own part (the reference mark: anger, star_a,
-    twinkle_a; not the clip's other parts, star_b...) where the edit layer plays its clip (mark_clip) as well: its new
-    graphic takes its place, so the mark shows once. Said in `fixes`. The motion is changed in place and given back."""
+    """The built motion without the tracks of the parts the mark brought in is drawn from (motion_brief.drawn_parts:
+    anger; the thought and its dots, the bulb and its rays; star_a but not star_b, twinkle_a but not twinkle_b/c)
+    where the edit layer plays its clip (mark_clip) as well: its new graphic takes their place, so the mark shows
+    once. Said in `fixes`. The motion is changed in place and given back."""
     if mark is None or motion_brief.mark_clip(mark) not in {x["name"] for x in edit.get("marks") or []}:
         return motion
-    gone = [tracks.pop(mark) for tracks in (motion.bones, motion.morphs, motion.opacity, motion.tints)
-            if mark in tracks]
+    gone = [tracks.pop(part) for part in motion_brief.drawn_parts(mark)
+            for tracks in (motion.bones, motion.morphs, motion.opacity, motion.tints) if part in tracks]
     if gone:
         fixes.append(f"기호 {motion_brief.mark_label(mark)}: 가져온 기호와 겹쳐 원래 기호는 뺌")
     return motion

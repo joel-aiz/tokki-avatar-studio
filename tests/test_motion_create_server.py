@@ -1182,7 +1182,11 @@ def test_a_make_with_a_mark_shows_it_once_and_leaves_out_the_base_s_own(server, 
     names = [g["name"] for g in r["edit"]["graphics"]]
     assert names.count("anger") == 1 and "flame" in names
     anger = next(g for g in r["edit"]["graphics"] if g["name"] == "anger")
-    assert anger == motion_brief.imported_graphic("anger", r["edit"]["frames"], r["edit"]["face_span"])
+    assert anger == motion_graphics.clean_graphics(
+        [motion_brief.imported_graphic("anger", r["edit"]["frames"], r["edit"]["face_span"])], r["edit"]["frames"], [])[0]
+    # its picture is drawn like any new graphic's (cleaned: each shape with its opacity)
+    assert any(g["name"] == "anger" and g["svg"].startswith("<svg") for g in r["graphics"]), r["graphics"]
+    assert not any("미리보기" in w for w in r["warnings"]), r["warnings"]
     assert any(f.startswith("새 그림 anger") and "빠직" in f for f in r["fixes"]), r["fixes"]
     # the base angry plays the 빠직 mark: its track is left out, said
     assert "anger" in r["edit"]["drop"]
@@ -1282,12 +1286,20 @@ def test_an_answer_that_plays_the_mark_s_clip_too_shows_the_mark_once(server, mo
     # a revert builds it again: left out again
     back = server.post("/api/motion-create/revert", {"draftId": r["draftId"], "part": "eyes"}, expect=200)
     assert tracks_of(made_motion(back["draftId"]), "anger") == []
-    # the clip's other parts stay (the dizzy stars: star_a brought in, star_b still plays)
-    monkeypatch.setattr(motion_ai, "generate", mark_spy(seen, play=[{"name": "stars", "frame": 4}]))
-    r = make(server, {"request": "별", "mark": "star_a"})
-    stars = made_motion(r["draftId"])
-    assert tracks_of(stars, "star_a") == [] and tracks_of(stars, "star_b") != []
-    assert "기호 도는 별: 가져온 기호와 겹쳐 원래 기호는 뺌" in r["fixes"], r["fixes"]
+    # every mark: none of the parts its reference shape is drawn from keeps a track of the clip played (the thought's
+    # dots, the bulb's rays too); the clip's other parts stay (the dizzy stars' star_b, the twinkles' b and c)
+    assert motion_brief.drawn_parts("thought") == ("thought", "thought_dot1", "thought_dot2", "thought_dot3")
+    assert motion_brief.drawn_parts("bulb") == ("bulb", "bulb_rays") and motion_brief.drawn_parts("star_a") == ("star_a",)
+    for mark in motion_brief.IMPORTABLE:
+        clip = motion_brief.mark_clip(mark)
+        monkeypatch.setattr(motion_ai, "generate", mark_spy(seen, play=[{"name": clip, "frame": 4}]))
+        r = make(server, {"request": "기호", "mark": mark})
+        motion = made_motion(r["draftId"])
+        for part in motion_brief.drawn_parts(mark):
+            assert tracks_of(motion, part) == [], (mark, part)
+        for part in set(motion_brief.rig_pose.MARK_CLIPS[clip][1]) - set(motion_brief.drawn_parts(mark)):
+            assert tracks_of(motion, part) != [], (mark, part)
+        assert f"기호 {motion_brief.mark_label(mark)}: 가져온 기호와 겹쳐 원래 기호는 뺌" in r["fixes"], (mark, r["fixes"])
     # without the clip played, nothing of it is said
     monkeypatch.setattr(motion_ai, "generate", mark_spy(seen))
     r = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})

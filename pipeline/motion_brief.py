@@ -512,6 +512,15 @@ def mark_clip(mark):
     return next(c for c, (_, parts) in rig_pose.MARK_CLIPS.items() if mark in parts)
 
 
+def drawn_parts(mark):
+    """The rig parts the reference shape of a mark is drawn from (as tools/motion_graphics_reference.py draws it): a
+    clip's parts where the mark is a clip (the thought and its dots, the bulb and its rays), else the mark's own part
+    (anger; star_a, not star_b). ValueError (Korean) for a mark that cannot be brought in."""
+    if clean_mark(mark) is None:
+        raise ValueError("기호: 가져올 기호가 없습니다")
+    return tuple(rig_pose.MARK_CLIPS[mark][1]) if mark in rig_pose.MARK_CLIPS else (mark,)
+
+
 def mark_label(mark):
     """The name the screen calls a mark by: the label of the clip that plays its shape (mark_clip,
     rig_pose.MARK_LABELS). ValueError (Korean) for a mark that cannot be brought in."""
