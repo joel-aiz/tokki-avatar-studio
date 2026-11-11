@@ -449,7 +449,7 @@ def _clean_key(k, where, fixes):
     return out
 
 
-def _keys(raw, frames, fixes, where):
+def clean_piece_keys(raw, frames, fixes, where):
     """A piece's keys cleaned: within the motion (of two at one frame the later), hidden at both ends, and no change of
     show by POP or more in fewer than SHOW_FRAMES."""
     keys = [_clean_key(k, where, fixes) for k in raw]
@@ -593,7 +593,7 @@ def _clean_piece(p, frames, fixes, where, keyed):
         return None
     out = {"pivot": pivot, "shapes": shapes}
     if keyed:
-        keys = _keys(_own_keys_capped(_list(p, "keys", where), frames, fixes, f"{where} 키"), frames, fixes, where)
+        keys = clean_piece_keys(_own_keys_capped(_list(p, "keys", where), frames, fixes, f"{where} 키"), frames, fixes, where)
         if not keys:
             fixes.append(f"{where}: 키가 없어 보이지 않으므로 뺌")
             return None
@@ -617,7 +617,16 @@ def _scaled(graphic, s):
     return out
 
 
-def _fit(graphic, frames, fixes):
+def graphic_shifted(graphic, dx, dy):
+    """The graphic moved by (dx, dy) r: every key's x and y (a copy)."""
+    out = copy.deepcopy(graphic)
+    for piece in out["pieces"]:
+        for k in piece["keys"]:
+            k["x"], k["y"] = round(k.get("x", 0.0) + dx, 3) + 0.0, round(k.get("y", 0.0) + dy, 3) + 0.0
+    return out
+
+
+def fit_graphic(graphic, frames, fixes):
     """The graphic within the canvas on the reference face at every frame: as it is, or shrunk toward its anchor by
     the largest step of FIT_STEP that brings it in (said)."""
     if inside_canvas(graphic, frames):
@@ -676,7 +685,7 @@ def _clean(items, frames, fixes, taken, keyed, cap=MAX_GRAPHICS):
             fixes.append(f"{where}: 남은 조각이 없어 뺌")
             continue
         graphic = {"name": new, "anchor": anchor, "pieces": pieces}
-        out.append(_fit(graphic, frames, fixes) if keyed else graphic)
+        out.append(fit_graphic(graphic, frames, fixes) if keyed else graphic)
     return out
 
 
@@ -959,7 +968,62 @@ def _comings(poses):
                default=0)
 
 
-def _warn_graphic(m, g, ref, marks):
+def _seen_at(graphic, pose_of, frames):
+    """[(frame, [(piece index, its box's px corners)])] of the frames 0..frames some piece is seen at (show of SEEN or
+    more), on the reference face; pose_of(i, f) is piece i's pose at frame f."""
+    ref = reference()
+    r, anchor = ref["r"], np.asarray(ref["anchors"][graphic["anchor"]], float)
+    corners = [_piece_corners(p) for p in graphic["pieces"]]
+    out = []
+    for f in range(frames + 1):
+        seen = []
+        for i, piece in enumerate(graphic["pieces"]):
+            pose = pose_of(i, f)
+            if pose["show"] >= SEEN:
+                seen.append((i, place(corners[i], piece["pivot"], pose, r, anchor)))
+        if seen:
+            out.append((f, seen))
+    return out
+
+
+def _on_keys(graphic):
+    return lambda i, f: values_at(graphic["pieces"][i]["keys"], f)
+
+
+def _most(seen, measure):
+    """The largest of measure(px points of what is seen at a frame) / r over the frames, 0 when nothing is seen."""
+    r = reference()["r"]
+    return max((measure(np.concatenate([c for _, c in pieces])) / r for _, pieces in seen), default=0.0)
+
+
+def _diagonal(pts):
+    return float(np.hypot(*(pts.max(axis=0) - pts.min(axis=0))))
+
+
+def graphic_size(graphic, frames):
+    """The biggest a cleaned graphic is at one time, in r: corner to corner of the pieces seen then (show of SEEN or
+    more), posed by their keys on the reference face. 0 when it is never seen."""
+    return _most(_seen_at(graphic, _on_keys(graphic), frames), _diagonal)
+
+
+def graphic_width(graphic, frames):
+    """The widest a cleaned graphic is at one time, in r (as graphic_size, across x only)."""
+    return _most(_seen_at(graphic, _on_keys(graphic), frames), lambda pts: float(np.ptp(pts[:, 0])))
+
+
+def graphic_extent(graphic, frames):
+    """(x0, y0, x1, y1) in r from the anchor around every piece's box at every frame it is seen at (all the cleaned
+    graphic shows, over the whole time), on the reference face; None when it is never seen."""
+    seen = _seen_at(graphic, _on_keys(graphic), frames)
+    if not seen:
+        return None
+    ref = reference()
+    pts = (np.concatenate([c for _, pieces in seen for _, c in pieces]) - ref["anchors"][graphic["anchor"]]) / ref["r"]
+    (x0, y0), (x1, y1) = pts.min(axis=0), pts.max(axis=0)
+    return float(x0), float(y0), float(x1), float(y1)
+
+
+def _warn_graphic(m, g, ref, marks, sized=frozenset()):
     """One graphic's warnings, a kind once (graphic_warnings)."""
     said, r = f"새 그림 {g['name']}", ref["r"]
     anchor, poses = np.asarray(ref["anchors"][g["anchor"]], float), _poses(m, g)
@@ -969,14 +1033,10 @@ def _warn_graphic(m, g, ref, marks):
     def placed(i, f):  # a piece's box corners in px, posed as at a frame
         return place(corners[i], g["pieces"][i]["pivot"], poses[i][f], r, anchor)
     out = []
-    # the biggest it is at one time (the pieces seen then), corner to corner
-    size = 0.0
-    for f in range(m.frames + 1):
-        seen = [placed(i, f) for i, ps in enumerate(poses) if ps[f]["show"] >= SEEN]
-        if seen:
-            pts = np.concatenate(seen)
-            size = max(size, float(np.hypot(*(pts.max(axis=0) - pts.min(axis=0)))) / r)
-    if size > BIG * ref["markMax"]:
+    # the biggest it is at one time (the pieces seen then), corner to corner (graphic_size, on the tracks); not of a
+    # graphic whose size the brief chose
+    size = _most(_seen_at(g, lambda i, f: poses[i][f], m.frames), _diagonal)
+    if size > BIG * ref["markMax"] and g["name"] not in sized:
         out.append(f"{said}: 기존 기호보다 큽니다 ({size:.1f}r, 기호 최대 {ref['markMax']:.1f}r)")
     # over the eyes or the mouth: a piece's box, at any frame it is seen, covering a good part of one (COVER)
     over = set()
@@ -1012,10 +1072,11 @@ def _warn_graphic(m, g, ref, marks):
     return out
 
 
-def graphic_warnings(m):
+def graphic_warnings(m, sized=frozenset()):
     """What the motion's drawn graphics do past the existing marks, in Korean, a kind once for a graphic; [] for a
     motion with none. Measured on the reference face (reference()), from the motion's tracks: bigger than BIG × the
-    marks' largest (what is seen at one time, corner to corner), covering COVER of an eye or of the mouth at any
+    marks' largest (what is seen at one time, corner to corner; not said of a graphic named in `sized`, whose size the
+    brief chose), covering COVER of an eye or of the mouth at any
     frame it is seen (a mark on a cheek touches the eye's edge: no cover), faster in one frame
     than FAST × the marks' fastest, a line outside the marks' widths, shown while an existing mark of the same
     anchor is, and coming more than BLINK_TIMES times within BLINK_SPAN frames. Only said: nothing is fixed (the
@@ -1024,4 +1085,4 @@ def graphic_warnings(m):
         return []
     ref = reference()
     marks = _marks_shown(m, ref)
-    return [line for g in m.graphics for line in _warn_graphic(m, g, ref, marks)]
+    return [line for g in m.graphics for line in _warn_graphic(m, g, ref, marks, sized)]

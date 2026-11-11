@@ -137,9 +137,10 @@ def style_ranges():
             "weight_step": weight, "opacity_step": opacity, "in": min(on), "out": min(off)}
 
 
-def style_warnings(m, ranges=None):
+def style_warnings(m, ranges=None, sized=frozenset()):
     """What a made motion does past the style of the motions there are, one line each in Korean; [] when it sits
-    inside. A bone no motion moves has nothing to be compared with and is left alone."""
+    inside. A bone no motion moves has nothing to be compared with and is left alone. `sized`: the graphics whose size
+    the brief chose (motion_graphics.graphic_warnings)."""
     ranges = ranges or style_ranges()
     warnings = []
     for bone, row in _bone_moves(m).items():
@@ -165,4 +166,4 @@ def style_warnings(m, ranges=None):
             warnings.append(f"들어감이 {on}프레임: 기존 모션은 가장 빨라도 {ranges['in']}프레임")
         if off < ranges["out"]:
             warnings.append(f"돌아옴이 {off}프레임: 기존 모션은 가장 빨라도 {ranges['out']}프레임")
-    return warnings + motion_graphics.graphic_warnings(m)
+    return warnings + motion_graphics.graphic_warnings(m, sized)

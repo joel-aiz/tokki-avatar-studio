@@ -681,6 +681,36 @@ def test_a_big_graphic_is_warned_with_its_size_and_the_marks_largest():
     assert not [w for w in warned(made_at("spot", [0.0, 0.0], shape=inside)) if "큽니다" in w]
 
 
+def test_a_sized_graphic_is_not_called_big():
+    import motion_style
+    big = {"type": "circle", "cx": 0.0, "cy": 0.0, "r": 3.5, "fill": "#F2463A"}
+    m = made_at("spot", [0.0, 0.0], shape=big)
+    assert any("기존 기호보다 큽니다" in w for w in motion_graphics.graphic_warnings(m))
+    assert not any("기존 기호보다 큽니다" in w for w in motion_graphics.graphic_warnings(m, sized={"blob"}))
+    assert not any("기존 기호보다 큽니다" in w for w in motion_style.style_warnings(m, sized=frozenset({"blob"})))
+    assert any("기존 기호보다 큽니다" in w for w in motion_graphics.graphic_warnings(m, sized={"other"}))
+
+
+def test_the_size_measured_on_the_keys_is_the_warning_s():
+    def cleaned(g):
+        return motion_graphics.clean_graphics([g], 60, [])[0]
+    big = cleaned(a_graphic("spot", shape={"type": "circle", "cx": 0.0, "cy": 0.0, "r": 3.5, "fill": "#F2463A"}))
+    assert motion_graphics.graphic_size(big, 60) == pytest.approx(7 * 2 ** 0.5)   # (9.9r corner to corner)
+    assert motion_graphics.graphic_width(big, 60) == pytest.approx(7.0)
+    assert motion_graphics.graphic_extent(big, 60) == pytest.approx((-3.5, -3.5, 3.5, 3.5))
+    hidden = cleaned(a_graphic("spot", keys=[{**k, "show": 0} for k in STILL]))
+    assert motion_graphics.graphic_size(hidden, 60) == 0.0 and motion_graphics.graphic_extent(hidden, 60) is None
+
+
+def test_a_graphic_shifted_moves_every_key():
+    g = flame()
+    moved = motion_graphics.graphic_shifted(g, 1.0, -0.5)
+    assert g == flame()
+    for a, b in zip(g["pieces"], moved["pieces"]):
+        assert [(k.get("x", 0.0) + 1.0, k.get("y", 0.0) - 0.5) for k in a["keys"]] == \
+            pytest.approx([(k["x"], k["y"]) for k in b["keys"]])
+
+
 def test_the_size_is_what_is_seen_a_piece_sized_up_counts_and_one_hidden_does_not():
     ball = {"type": "circle", "cx": 0.0, "cy": 0.0, "r": 1.0, "fill": "#F2463A"}  # 2r across
     grown = copy.deepcopy(STILL)

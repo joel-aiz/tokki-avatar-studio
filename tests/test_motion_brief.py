@@ -3,11 +3,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import motion_brief
 import motion_graphics
+import motion_graphics_samples
 import motions
+from motion_graphics_samples import from_rest
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -294,3 +297,182 @@ def test_importing_the_module_reads_no_catalog_file():
             "print([p for p in opened if p.endswith('motion_graphics_reference.json')])\n")
     out = subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True, cwd=ROOT)
     assert out.stdout.strip().splitlines()[-1] == "[]"
+
+
+# ---- the made motion held to the brief
+
+STILL = [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}, {"frame": 6, "show": 100}, {"frame": 40, "show": 100},
+         {"frame": 46, "show": 0}, {"frame": 60, "show": 0}]
+
+
+def _ball(name="note", anchor="spot", radius=0.5, keys=STILL):
+    """A red ball about the anchor, shown from frame 6 to 40."""
+    return {"name": name, "anchor": anchor, "pieces": [{
+        "pivot": [0.0, 0.0], "shapes": [{"type": "circle", "cx": 0.0, "cy": 0.0, "r": radius, "fill": "#F2463A"}],
+        "keys": copy.deepcopy(keys)}]}
+
+
+def _edit(*graphics, frames=60, **more):
+    """An edit layer cleaned as clean_edit leaves it, with the graphics."""
+    import motion_edit
+    edit, _ = motion_edit.clean_edit({**from_rest(frames), "graphics": list(graphics), **more}, None)
+    return edit
+
+
+def _brief(**graphic):
+    """GOOD with its mark (note) changed and shown through the whole motion (no stretch to hide it outside of)."""
+    return {**GOOD, "graphics": [GOOD["graphics"][0], {**GOOD["graphics"][1], "from": 0, "to": 60, **graphic}]}
+
+
+def _graphic(edit, name):
+    return next(g for g in edit["graphics"] if g["name"] == name)
+
+
+def _first_centre(g, frames):
+    ref = motion_graphics.reference()
+    for f in range(frames + 1):
+        seen = [motion_graphics.place(motion_graphics._piece_corners(p), p["pivot"],
+                                      motion_graphics.values_at(p["keys"], f), ref["r"], ref["anchors"][g["anchor"]])
+                for p in g["pieces"] if motion_graphics.values_at(p["keys"], f)["show"] >= motion_graphics.SEEN]
+        if seen:
+            pts = np.concatenate(seen)
+            centre = (pts.min(axis=0) + pts.max(axis=0)) / 2
+            return (centre - ref["anchors"][g["anchor"]]) / ref["r"]
+    return None
+
+
+def test_a_mark_takes_the_briefs_place_and_size():
+    edit = _edit(_ball())
+    out, fixes = motion_brief.apply_brief(edit, _brief(size="double", at=[1.0, -0.5]))
+    g = _graphic(out, "note")
+    target = motion_brief.size_target("double")
+    assert 0.75 * target <= motion_graphics.graphic_size(g, 60) <= 1.25 * target
+    assert _first_centre(g, 60) == pytest.approx([1.0, -0.5], abs=0.1)
+    assert any("크기" in f for f in fixes) and any("자리" in f for f in fixes)
+    assert edit == _edit(_ball())   # (the edit given is not changed)
+    # a mark already of its size at its place is left as it is
+    side = motion_brief.size_target("mark") / 2 ** 0.5   # (a square's diagonal: the size)
+    fits = _edit(_ball(radius=round(side / 2, 2)))
+    assert motion_brief.apply_brief(fits, _brief()) == (fits, [])
+
+
+def test_an_effect_is_brought_into_its_area():
+    box = [-2.0, -6.0, 2.0, 0.5]
+    flame = {**motion_graphics_samples.flame(), "anchor": "forehead"}   # (room on the canvas for the whole box)
+    brief = {**_with(anchor="forehead", box=box, **{"from": 0, "to": 60}), "timeline": []}
+    out, fixes = motion_brief.apply_brief(_edit(flame), brief)
+    x0, y0, x1, y1 = motion_graphics.graphic_extent(_graphic(out, "flame"), 60)
+    assert x0 >= box[0] - 1e-6 and y0 >= box[1] - 1e-6 and x1 <= box[2] + 1e-6 and y1 <= box[3] + 1e-6
+    assert x1 - x0 >= 0.75 * (box[2] - box[0]) or y1 - y0 >= 0.75 * (box[3] - box[1])
+    assert ((x0 + x1) / 2, (y0 + y1) / 2) == pytest.approx((0.0, -2.75), abs=0.02)
+    assert fixes
+    # a box twice the drawn extent grows it, one half of it shrinks it
+    drawn = motion_graphics.graphic_extent(_graphic(_edit(flame), "flame"), 60)
+    w, h = drawn[2] - drawn[0], drawn[3] - drawn[1]
+    cx, cy = (drawn[0] + drawn[2]) / 2, (drawn[1] + drawn[3]) / 2
+    for times, grows in ((2.0, True), (0.5, False)):
+        b = [cx - times * w / 2, cy - times * h / 2, cx + times * w / 2, cy + times * h / 2]
+        got = motion_graphics.graphic_extent(_graphic(motion_brief.apply_brief(
+            _edit(flame), {**brief, "graphics": [{**brief["graphics"][0], "box": b}]})[0], "flame"), 60)
+        assert (got[2] - got[0] > 1.5 * w) if grows else (got[2] - got[0] < 0.6 * w)
+        assert ((got[0] + got[2]) / 2, (got[1] + got[3]) / 2) == pytest.approx((cx, cy), abs=0.02)
+
+
+def test_the_canvas_wins_over_the_size_and_says_so():
+    import motion_edit
+    brief = _brief(size="head", anchor="top")
+    out, fixes = motion_brief.apply_brief(_edit(_ball(anchor="top")), brief)
+    g = _graphic(out, "note")
+    assert motion_graphics.inside_canvas(g, 60) and any("캔버스" in f for f in fixes)
+    assert motion_graphics.graphic_width(g, 60) < 0.75 * motion_brief.size_target("head")
+    m = motion_edit.build(out, None, "u_b")
+    assert any("고른 크기보다 작음" in w for w in motion_brief.brief_warnings(m, out, brief))
+
+
+def _shows(piece, frames):
+    return [motion_graphics.values_at(piece["keys"], f)["show"] for f in range(frames + 1)]
+
+
+def test_a_graphic_is_hidden_outside_its_brief_span():
+    import motion_edit
+    brief = {**_with(**{"from": 20, "to": 40}), "timeline": []}
+    out, fixes = motion_brief.apply_brief(_edit(motion_graphics_samples.flame()), brief)
+    g = _graphic(out, "flame")
+    for piece in g["pieces"]:
+        shows = _shows(piece, 60)
+        assert not any(shows[:19]) and not any(shows[42:]) and any(shows[20:41])
+        for a, b in zip(piece["keys"], piece["keys"][1:]):
+            if abs(a["show"] - b["show"]) >= motion_graphics.POP:
+                assert b["frame"] - a["frame"] >= motion_graphics.SHOW_FRAMES
+        assert motion_graphics.clean_piece_keys(piece["keys"], 60, [], "") == piece["keys"]
+    assert any("구간" in f for f in fixes)
+    m = motion_edit.build(out, None, "u_b")
+    assert not [w for w in motion_brief.brief_warnings(m, out, brief) if "보이지 않음" in w]
+    # a graphic never seen within its stretch is warned of
+    late = {**_with(**{"from": 55, "to": 60}), "timeline": []}
+    out, _ = motion_brief.apply_brief(_edit(motion_graphics_samples.flame()), late)
+    m = motion_edit.build(out, None, "u_b")
+    assert any("구간 안에서 보이지 않음" in w for w in motion_brief.brief_warnings(m, out, late))
+
+
+def test_prepare_sets_the_length_and_the_anchors_by_name():
+    answer = {"frames": 90, "face_span": [4, 84], "keys": [],
+              "graphics": [{"name": "flame", "anchor": "spot", "pieces": []}]}
+    given = copy.deepcopy(answer)
+    out, fixes = motion_brief.prepare(answer, GOOD)
+    assert out["frames"] == 60 and out["graphics"][0]["anchor"] == "top" and len(fixes) == 2
+    assert answer == given
+    assert motion_brief.prepare(out, GOOD) == (out, [])
+
+
+def test_graphics_the_brief_does_not_name_are_kept_and_warned():
+    import motion_edit
+    fire = {**motion_graphics_samples.flame(), "name": "fire"}
+    edit = _edit(fire)
+    out, fixes = motion_brief.apply_brief(edit, GOOD)
+    assert out == edit and fixes == []
+    got = motion_brief.brief_warnings(motion_edit.build(out, None, "u_b"), out, GOOD)
+    assert any("지시서에 없는 그림 fire" in w for w in got)
+    assert any("지시서의 그림 flame 빠짐" in w for w in got) and any("지시서의 그림 note 빠짐" in w for w in got)
+
+
+def test_moves_and_counts_off_the_brief_only_warn():
+    import motion_edit
+    edit = _edit(motion_graphics_samples.flame())
+    m = motion_edit.build(edit, None, "u_b")
+
+    def said(**graphic):
+        brief = {**_with(**graphic), "timeline": []}
+        return [w for w in motion_brief.brief_warnings(m, edit, brief) if w.startswith("새 그림 flame")]
+    assert any("움직임" in w for w in said(move="fall"))
+    assert any("움직임" in w for w in said(move="stay"))
+    assert any("개수" in w for w in said(count=3))
+    assert not [w for w in said(move="rise", count=1) if "움직임" in w or "개수" in w]
+
+
+def _eyes_from(start):
+    import motion_edit
+    keys = [{"frame": start - 1, "pose": {}}, {"frame": start + 10, "pose": {"eyes_wide": 1}},
+            {"frame": 48, "pose": {"eyes_wide": 1}}, {"frame": 52, "pose": {}}]
+    edit = _edit(keys=keys)
+    return motion_edit.build(edit, None, "u_b"), edit
+
+
+def test_a_timeline_bar_off_by_more_than_six_frames_warns():
+    brief = {**GOOD, "graphics": [], "timeline": [{"target": "eyes", "from": 4, "to": 54}]}
+    late = motion_brief.brief_warnings(*_eyes_from(20), brief)
+    assert [w for w in late if "타이밍" in w and "눈" in w]
+    assert motion_brief.brief_warnings(*_eyes_from(8), brief) == []
+    still = motion_brief.brief_warnings(*_eyes_from(8), {**brief, "timeline": [{"target": "mouth", "from": 4,
+                                                                                  "to": 54}]})
+    assert [w for w in still if "입" in w]
+
+
+def test_the_brief_s_graphics_are_the_sized_ones():
+    assert motion_brief.sized(GOOD) == frozenset({"flame", "note"})
+    assert motion_brief.sized({**GOOD, "graphics": []}) == frozenset()
+
+
+def test_a_motion_without_graphics_keeps_its_edit_under_a_brief():
+    edit = _edit()
+    assert motion_brief.apply_brief(edit, GOOD) == (edit, [])

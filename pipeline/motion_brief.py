@@ -21,6 +21,8 @@ import copy
 import json
 import math
 
+import numpy as np
+
 import motion_edit
 import motion_graphics
 import motion_parts
@@ -326,6 +328,306 @@ def default_graphic(name, what, kind, frames):
     return {"name": name, "what": what, "kind": kind, "anchor": "spot", "at": [0, 0],
             "box": [-half, -half, half, half] if kind == "effect" else [0, 0, 0, 0], "size": "mark",
             "move": "stay", "count": 1, "from": 0, "to": frames}
+
+
+# ---- the made motion held to the brief
+
+EDGE = 2            # frames a graphic may come in before its stretch and go out after it (hidden outside them)
+PLACE_SLACK = 0.1   # r a mark's first seen centre may be off its place before it is moved there
+FILL = 0.75         # an effect fills its box this much (its width or its height) at least
+MARGIN = 0.01       # r an effect is fitted inside its box by (the shapes' two decimals, the keys' three)
+OFF_REST = 1e-3     # a track this far from its rest value has left it (a timeline bar's start and end)
+MOVED = 0.5         # r a graphic's centre (or its pieces' spread) changes by to count as rising, falling, spreading
+TURNS = 2           # a piece whose x or rotate turns back more often than this shakes
+
+SIZE_LABELS = {"half": "기호의 ½", "mark": "기호만큼", "double": "기호의 2배", "head": "머리만큼"}
+MOVE_LABELS = {"rise": "솟아오름", "fall": "떨어짐", "stay": "제자리", "spread": "퍼짐", "shake": "흔들림"}
+
+
+def sized(brief):
+    """The names of the brief's graphics: their size is the brief's (a mark's size, an effect's box), so they are not
+    warned of as bigger than the existing marks."""
+    return frozenset(g["name"] for g in brief["graphics"])
+
+
+def prepare(answer, brief):
+    """(the AI's answer, before clean_edit, with the brief's length and each graphic named in the brief on its anchor;
+    what that changed). The answer given is not changed. A graphic not of the form is left for clean_edit to refuse."""
+    out, fixes = copy.deepcopy(answer), []
+    if not isinstance(out, dict):
+        return out, fixes
+    if out.get("frames") != brief["frames"]:
+        fixes.append(f"길이 {_short(out.get('frames'))} → {brief['frames']}프레임 (지시서의 길이)")
+        out["frames"] = brief["frames"]
+    anchors = {g["name"]: g["anchor"] for g in brief["graphics"]}
+    graphics = out.get("graphics")
+    for g in graphics if isinstance(graphics, list) else []:
+        if isinstance(g, dict) and isinstance(g.get("name"), str) and g["name"] in anchors \
+                and g.get("anchor") != anchors[g["name"]]:
+            fixes.append(f"그림 {g['name']}: 기준점 {_short(g.get('anchor'))} → {anchors[g['name']]} (지시서의 기준점)")
+            g["anchor"] = anchors[g["name"]]
+    return out, fixes
+
+
+def _hidden_outside(piece, start, end, frames):
+    """A piece's keys with it hidden before frame start - EDGE and after end + EDGE: the keys outside left out and
+    hidden keys put in on the pose its keys had there, at those two frames and the frame past each (so the spreading of
+    the show moves the shown key inward, not the hidden one outward) and at the ends and the frames next to them; a key
+    of the pose it had put in at start and at end where there is none (it comes in over the EDGE frames). A side
+    within the frames the ends hide already is left as it is."""
+    keys, ends = piece["keys"], motion_graphics.HIDDEN_ENDS
+    lo, hi = start - EDGE, end + EDGE
+    cut_lo, cut_hi = lo > ends, hi < frames - ends
+    kept = [k for k in keys if (not cut_lo or k["frame"] > lo) and (not cut_hi or k["frame"] < hi)]
+    hidden, shown = set(), set()
+    if cut_lo:
+        hidden |= {f for f in (0, ends, lo - 1, lo) if 0 <= f <= lo}
+        shown.add(start)
+    if cut_hi:
+        hidden |= {f for f in (hi, hi + 1, frames - ends, frames) if hi <= f <= frames}
+        shown.add(end)
+    shown -= {k["frame"] for k in kept}
+
+    def key(f, **change):
+        pose = {n: round(v, 3) + 0.0 for n, v in motion_graphics.values_at(keys, f).items()}
+        return {"frame": f, **pose, "ease": "inout", **change}
+    added = [key(f, show=0.0) for f in hidden] + [key(f) for f in shown]
+    return sorted(kept + added, key=lambda k: k["frame"])
+
+
+def _timed(g, b, frames, fixes, where):
+    """The graphic hidden outside the brief's stretch (but EDGE frames to come in and go out), its keys cleaned."""
+    out = copy.deepcopy(g)
+    changed = False
+    for i, piece in enumerate(out["pieces"]):
+        before = [motion_graphics.values_at(piece["keys"], f)["show"] for f in range(frames + 1)]
+        keys = _hidden_outside(piece, b["from"], b["to"], frames)
+        if [motion_graphics.values_at(keys, f)["show"] for f in range(frames + 1)] != before:
+            changed = True
+            piece["keys"] = motion_graphics.clean_piece_keys(keys, frames, fixes, f"{where} 조각 {i + 1}")
+    if changed:
+        fixes.append(f"{where}: 지시서 구간 {b['from']}~{b['to']}프레임 밖에서 숨김 (들어오고 나가는 {EDGE}프레임은 둠)")
+    return out
+
+
+def _reach(g):
+    """The largest |value| of a graphic's shapes and pivots, in r (each is kept within motion_graphics.COORD)."""
+    values = []
+    for piece in g["pieces"]:
+        values += [abs(v) for v in piece["pivot"]]
+        for s in piece["shapes"]:
+            if s["type"] == "path":
+                values += [abs(v) for _, pts in motion_graphics._parse_d(s["d"], "") for p in pts for v in p]
+            else:
+                values += [abs(s[k]) for k in motion_graphics._SIZES[s["type"]]]
+    return max(values, default=0.0)
+
+
+def _scale(g, s, fixes, where):
+    """The graphic s times as big about its anchor, no more than keeps its shapes within motion_graphics.COORD."""
+    reach = _reach(g)
+    if reach * s > motion_graphics.COORD:
+        s = motion_graphics.COORD / reach
+        fixes.append(f"{where}: 도형이 기준점에서 {motion_graphics.COORD:g}r 안에 들게 {s:.2f}배까지만 바꿈")
+    return motion_graphics._scaled(g, round(s, 4))
+
+
+def _first_centre(g, frames):
+    """[x, y] in r from the anchor of the centre of what a graphic shows at the first frame it is seen; None if
+    never."""
+    seen = motion_graphics._seen_at(g, motion_graphics._on_keys(g), frames)
+    if not seen:
+        return None
+    ref = motion_graphics.reference()
+    pts = np.concatenate([c for _, c in seen[0][1]])
+    centre = ((pts.min(axis=0) + pts.max(axis=0)) / 2 - np.asarray(ref["anchors"][g["anchor"]], float)) / ref["r"]
+    return [float(v) for v in centre]
+
+
+def _mark_size(g, size, frames):
+    """A mark's size to hold to `size`: across x for "head" (a head's width), else corner to corner."""
+    return (motion_graphics.graphic_width if size == "head" else motion_graphics.graphic_size)(g, frames)
+
+
+def _as_mark(g, b, frames, fixes, where):
+    """The mark at the brief's size (within TOLERANCE, else scaled about its anchor to it) and its first seen centre
+    at the brief's place (within PLACE_SLACK, else moved there)."""
+    target, now = size_target(b["size"]), _mark_size(g, b["size"], frames)
+    if now <= 0:
+        return g
+    if abs(now / target - 1) > TOLERANCE:
+        g = _scale(g, target / now, fixes, where)
+        fixes.append(f"{where}: 크기 {now:.1f}r → {_mark_size(g, b['size'], frames):.1f}r "
+                     f"(지시서의 크기 {SIZE_LABELS[b['size']]})")
+    centre = _first_centre(g, frames)
+    dx, dy = b["at"][0] - centre[0], b["at"][1] - centre[1]
+    if math.hypot(dx, dy) > PLACE_SLACK:
+        g = motion_graphics.graphic_shifted(g, dx, dy)
+        fixes.append(f"{where}: 자리 {_list_text([round(v, 2) for v in centre])} → {_list_text(b['at'])} "
+                     "(지시서의 자리)")
+    return g
+
+
+def _inside(ext, box, eps=1e-6):
+    return ext[0] >= box[0] - eps and ext[1] >= box[1] - eps and ext[2] <= box[2] + eps and ext[3] <= box[3] + eps
+
+
+def _as_effect(g, b, frames, fixes, where):
+    """The effect within the brief's box: scaled about its anchor (alike across and down) when what it shows reaches
+    past the box or fills less than FILL of both its width and its height, then the middle of what it shows moved to
+    the box's middle."""
+    box = b["box"]
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    times, moved = 1.0, False
+    for _ in range(4):  # (the rounding of the shapes and the keys may leave a hair out: again, a little smaller)
+        ext = motion_graphics.graphic_extent(g, frames)
+        if ext is None:
+            return g
+        ew, eh = max(ext[2] - ext[0], 1e-6), max(ext[3] - ext[1], 1e-6)
+        if not _inside(ext, box) or (ew < FILL * bw and eh < FILL * bh):
+            s = min((bw - 2 * MARGIN) / ew, (bh - 2 * MARGIN) / eh)
+            if abs(s - 1) > 1e-4:
+                g = _scale(g, s, fixes, where)
+                times *= s
+                ext = motion_graphics.graphic_extent(g, frames)
+        dx, dy = (box[0] + box[2] - ext[0] - ext[2]) / 2, (box[1] + box[3] - ext[1] - ext[3]) / 2
+        if math.hypot(dx, dy) > 1e-3:
+            g = motion_graphics.graphic_shifted(g, dx, dy)
+            moved = True
+        if _inside(motion_graphics.graphic_extent(g, frames), box):
+            break
+    if abs(times - 1) > 1e-4:
+        fixes.append(f"{where}: 지시서의 영역 {_list_text(box)}에 맞춰 {times:.2f}배로 바꿈")
+    if moved:
+        fixes.append(f"{where}: 보이는 범위의 가운데를 지시서 영역의 가운데로 옮김")
+    return g
+
+
+def _held(g, b, frames, fixes):
+    """A graphic held to its brief graphic: on its anchor, hidden outside its stretch, at its size and place (a mark)
+    or in its box (an effect), then within the canvas (the canvas wins) and its keys cleaned."""
+    where = f"새 그림 {g['name']}"
+    if g["anchor"] != b["anchor"]:
+        fixes.append(f"{where}: 기준점 {g['anchor']} → {b['anchor']} (지시서의 기준점)")
+        g = {**g, "anchor": b["anchor"]}
+    g = _timed(g, b, frames, fixes, where)
+    g = (_as_mark if b["kind"] == "mark" else _as_effect)(g, b, frames, fixes, where)
+    g = motion_graphics.fit_graphic(g, frames, fixes)
+    for i, piece in enumerate(g["pieces"]):   # (the moves within their range)
+        piece["keys"] = motion_graphics.clean_piece_keys(piece["keys"], frames, fixes, f"{where} 조각 {i + 1}")
+    return g
+
+
+def apply_brief(edit, brief):
+    """(a cleaned edit layer with its new graphics held to the brief, what that changed). A graphic of a name the brief
+    has: on the brief's anchor; hidden outside its stretch, EDGE frames before and after it left to come in and go
+    out; a mark at the brief's size within TOLERANCE and its first seen centre at the brief's place, an effect all in
+    the brief's box and filling FILL of it; then shrunk into the canvas where it is past it (the canvas wins). Its
+    moves and count are not fitted, nor graphics the brief has not got (brief_warnings says these). The edit given is
+    not changed; one with no graphic the brief names comes back equal."""
+    wanted = {g["name"]: g for g in brief["graphics"]}
+    graphics = edit.get("graphics") or []
+    if not any(g["name"] in wanted for g in graphics):
+        return copy.deepcopy(edit), []
+    out, fixes = copy.deepcopy(edit), []
+    out["graphics"] = [_held(g, wanted[g["name"]], out["frames"], fixes) if g["name"] in wanted else g
+                       for g in out["graphics"]]
+    return out, fixes
+
+
+def _moves(g, frames):
+    """{rise, fall, stay, spread, shake: whether the graphic does it} and the most pieces seen at once."""
+    seen = motion_graphics._seen_at(g, motion_graphics._on_keys(g), frames)
+    if not seen:
+        return {}, 0
+    r = motion_graphics.reference()["r"]
+
+    def centres(pieces):
+        return np.array([(c.min(axis=0) + c.max(axis=0)) / 2 for _, c in pieces]) / r
+
+    def spread(pieces):
+        c = centres(pieces)
+        d = [np.hypot(*(a - b)) for i, a in enumerate(c) for b in c[i + 1:]]
+        return float(np.mean(d)) if d else 0.0
+    first, last = seen[0][1], seen[-1][1]
+    dx, dy = centres(last).mean(axis=0) - centres(first).mean(axis=0)
+    turns = 0
+    for i, piece in enumerate(g["pieces"]):
+        poses = [motion_graphics.values_at(piece["keys"], f) for f, pieces in seen if any(j == i for j, _ in pieces)]
+        for n in ("x", "rotate"):
+            steps = [b[n] - a[n] for a, b in zip(poses, poses[1:]) if abs(b[n] - a[n]) > 1e-6]
+            turns = max(turns, sum(1 for a, b in zip(steps, steps[1:]) if (a > 0) != (b > 0)))
+    does = {"rise": dy < -MOVED, "fall": dy > MOVED, "stay": abs(dx) <= MOVED and abs(dy) <= MOVED,
+            "spread": spread(last) - spread(first) > MOVED, "shake": turns > TURNS}
+    return does, max(len(pieces) for _, pieces in seen)
+
+
+def _graphic_warnings(g, b, frames):
+    where = f"새 그림 {g['name']}"
+    out = []
+    shown = [f for f, _ in motion_graphics._seen_at(g, motion_graphics._on_keys(g), frames)]
+    if not any(b["from"] <= f <= b["to"] for f in shown):
+        out.append(f"{where}: 구간 안에서 보이지 않음 (지시서 {b['from']}~{b['to']}프레임)")
+    if not shown:
+        return out
+    if b["kind"] == "mark":
+        target, now = size_target(b["size"]), _mark_size(g, b["size"], frames)
+        if now < (1 - TOLERANCE) * target:
+            out.append(f"{where}: 고른 크기보다 작음(캔버스) ({now:.1f}r, 지시서 {SIZE_LABELS[b['size']]} "
+                       f"{target:.1f}r)")
+    else:
+        ext, box = motion_graphics.graphic_extent(g, frames), b["box"]
+        if ext[2] - ext[0] < FILL * (box[2] - box[0]) - 1e-6 and ext[3] - ext[1] < FILL * (box[3] - box[1]) - 1e-6:
+            out.append(f"{where}: 고른 영역보다 작음(캔버스) (영역 {_list_text(box)})")
+    does, most = _moves(g, frames)
+    if not does.get(b["move"]):
+        out.append(f"{where}: 움직임이 지시서({MOVE_LABELS[b['move']]})와 다름")
+    if most < b["count"]:   # (more pieces than the count may be the parts of one thing: the flame's body and spark)
+        out.append(f"{where}: 개수가 지시서({b['count']}개)보다 적음 (함께 보이는 조각 {most}개)")
+    return out
+
+
+def _bar_warning(motion, line):
+    """A warning of a timeline bar (not a graphic's) whose part's tracks leave rest first or come back to it last more
+    than TIMING_SLACK frames off the bar's ends, or never leave it; None when within."""
+    a, b = line["from"], line["to"]
+    said = f"타이밍 {motion_parts.label(line['target'])}"
+    off = set()
+    for key, track in motion_parts._tracks(motion).items():
+        if motion_parts.part_of_track(key[0]) != line["target"]:
+            continue
+        rest = motion_parts._rest(key[0], key[1])
+        off |= {f for f in range(motion.frames + 1)
+                if float(np.max(np.abs(np.atleast_1d(np.asarray(track.value(f), float)) - rest))) > OFF_REST}
+    if not off:
+        return f"{said}: 만든 모션에서 움직이지 않음 (지시서 {a}~{b}프레임)"
+    start, back = min(off), max(off) + 1
+    if abs(start - a) > TIMING_SLACK or abs(back - b) > TIMING_SLACK:
+        return f"{said}: 만든 모션은 {start}~{back}프레임 (지시서 {a}~{b}프레임에서 {TIMING_SLACK}프레임 넘게 다름)"
+    return None
+
+
+def brief_warnings(motion, edit, brief):
+    """What the made motion (and its cleaned edit layer, held to the brief: apply_brief) does off the brief, in Korean;
+    only said. A graphic the brief has not got, or one of the brief's not drawn; of a graphic of the brief's: never seen
+    within its stretch, smaller than its size or its box (the canvas won), another move than the brief's, fewer pieces
+    seen at once than its count; a timeline bar of a part (not a graphic: those are fitted) whose tracks leave rest or
+    come back more than TIMING_SLACK frames off the bar."""
+    out = []
+    graphics = edit.get("graphics") or []
+    wanted = {g["name"]: g for g in brief["graphics"]}
+    names = [g["name"] for g in graphics]
+    out += [f"지시서에 없는 그림 {n}이(가) 더해짐" for n in names if n not in wanted]
+    out += [f"지시서의 그림 {n} 빠짐 (만든 모션에 없음)" for n in wanted if n not in names]
+    for g in graphics:
+        if g["name"] in wanted:
+            out += _graphic_warnings(g, wanted[g["name"]], edit["frames"])
+    for line in brief["timeline"]:
+        if not line["target"].startswith("graphic:"):
+            said = _bar_warning(motion, line)
+            if said:
+                out.append(said)
+    return out
 
 
 # ---- the brief for the AI
