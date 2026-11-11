@@ -176,7 +176,7 @@ def usage_log(tmp_path, today_usd, monkeypatch):
 
 def test_the_api_request(monkeypatch):  # 가짜 client: 받은 인자를 기록하고 예시 edit를 담은 응답을 돌려준다
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
-    out = motion_ai.generate("배고파하는 모션", None, {"mediaType": "image/png", "data": PNG_B64})
+    out = motion_ai.generate("배고파하는 모션", None, [{"mediaType": "image/png", "data": PNG_B64}])
     kw = calls[0]
     assert kw["model"] == "claude-opus-5-5" and kw["output_config"]["format"]["type"] == "json_schema"
     assert kw["output_config"]["effort"] == "high" and kw["fallbacks"] == "default"
@@ -188,7 +188,7 @@ def test_the_api_request(monkeypatch):  # 가짜 client: 받은 인자를 기록
 def test_the_api_request_in_full(monkeypatch):
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     monkeypatch.setenv("MOTION_AI_EFFORT", "medium")
-    out = motion_ai.generate("배고파하는 모션", None, {"mediaType": "image/png", "data": PNG_B64})
+    out = motion_ai.generate("배고파하는 모션", None, [{"mediaType": "image/png", "data": PNG_B64}])
     kw = calls[0]
     assert kw["output_config"] == {"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA},
                                    "effort": "medium"}
@@ -370,9 +370,9 @@ def test_claude_code_loads_nothing_of_the_users_own(monkeypatch):
     """--tools "" turns off the built-in tools only: the user's MCP servers (their tools), hooks, CLAUDE.md, skills
     and settings files are kept out too, so the model can read and run nothing and gets the same instructions as
     the API (the flags as `claude --help` of Claude Code 2.1 names them)."""
-    for image in (None, {"mediaType": "image/png", "data": PNG_B64}):
+    for images in (None, [{"mediaType": "image/png", "data": PNG_B64}]):
         argv = fake_claude(monkeypatch, edit=example("hungry"))
-        motion_ai.generate("배고파하는 모션", None, image)
+        motion_ai.generate("배고파하는 모션", None, images)
         a = argv[0]
         assert "--strict-mcp-config" in a and "--mcp-config" not in a  # (no MCP server at all)
         assert "--safe-mode" in a and "--disable-slash-commands" in a
@@ -380,16 +380,30 @@ def test_claude_code_loads_nothing_of_the_users_own(monkeypatch):
         assert "--bare" not in a  # (it reads an API key only: the user's own login would not be used)
 
 
-def test_claude_code_takes_an_image_through_stream_json(monkeypatch):
+def test_claude_code_takes_the_images_through_stream_json(monkeypatch):
     argv = fake_claude(monkeypatch, edit=example("hungry"))
-    out = motion_ai.generate("배고파하는 모션", None, {"mediaType": "image/png", "data": PNG_B64})
+    out = motion_ai.generate("배고파하는 모션", None, [{"mediaType": "image/png", "data": PNG_B64}] * 3)
     a = argv[0]
     assert a[a.index("--input-format") + 1] == "stream-json" and a[a.index("--output-format") + 1] == "stream-json"
     assert a[a.index("--tools") + 1] == "" and "--json-schema" in a
     sent = json.loads(fake_claude.runs[0]["input"])
     assert sent["type"] == "user" and sent["message"]["role"] == "user"
-    assert sent["message"]["content"][0]["type"] == "image" and "배고파하는 모션" in sent["message"]["content"][-1]["text"]
+    content = sent["message"]["content"]
+    assert [b["type"] for b in content] == ["image", "image", "image", "text"] and "배고파하는 모션" in content[-1]["text"]
+    assert "3 images are references" in content[-1]["text"]
     assert out["edit"] == example("hungry")
+
+
+def test_up_to_three_images_go_first_in_order_and_the_request_says_how_many():
+    one, two = {"mediaType": "image/png", "data": PNG_B64}, {"mediaType": "image/gif", "data": PNG_B64}
+    _, content = motion_ai.build_messages("불꽃", None, [one, two])
+    assert [b.get("source", {}).get("media_type") for b in content[:2]] == ["image/png", "image/gif"]
+    assert "The attached 2 images are references only" in content[-1]["text"]
+    _, content = motion_ai.build_messages("불꽃", None, [one])
+    assert "The attached image is a reference only" in content[-1]["text"]
+    for none in (None, []):
+        _, content = motion_ai.build_messages("불꽃", None, none)
+        assert [b["type"] for b in content] == ["text"] and "attached" not in content[0]["text"]
 
 
 @pytest.mark.parametrize("result, returncode, stderr, said", [
@@ -474,16 +488,22 @@ def test_the_base_summary_names_its_graphics():  # 그림은 이름으로 drop: 
     assert "graphic flame" in summary and "생략" in summary and len(summary.encode()) <= motion_ai.BASE_LIMIT
 
 
-@pytest.mark.parametrize("image, said", [
-    ({"mediaType": "image/tiff", "data": PNG_B64}, "형식"),
-    ({"mediaType": "image/png", "data": "!!not base64!!"}, "이미지"),
-    ({"mediaType": "image/png", "data": base64.b64encode(b"\0" * (5 * 1024 * 1024 + 1)).decode()}, "5 MB"),
-    ("not a dict", "이미지"),
+GOOD_IMAGE = {"mediaType": "image/png", "data": PNG_B64}
+
+
+@pytest.mark.parametrize("images, said", [
+    ([{"mediaType": "image/tiff", "data": PNG_B64}], "형식"),
+    ([{"mediaType": "image/png", "data": "!!not base64!!"}], "이미지"),
+    ([{"mediaType": "image/png", "data": base64.b64encode(b"\0" * (5 * 1024 * 1024 + 1)).decode()}], "5 MB"),
+    (["not a dict"], "이미지"),
+    (GOOD_IMAGE, "이미지"),  # (one image, not a list of them)
+    ([GOOD_IMAGE] * 4, "3장까지"),
+    ([GOOD_IMAGE, {"mediaType": "image/tiff", "data": PNG_B64}], "형식"),  # (a bad one after a good one)
 ])
-def test_a_bad_image_is_refused_before_calling(monkeypatch, image, said):
+def test_bad_images_are_refused_before_calling(monkeypatch, images, said):
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     with pytest.raises(motion_ai.MotionAIError, match=said):
-        motion_ai.generate("x", None, image)
+        motion_ai.generate("x", None, images)
     assert calls == []
 
 

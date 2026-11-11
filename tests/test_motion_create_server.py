@@ -194,27 +194,37 @@ def test_a_bad_request_is_refused(server, monkeypatch):
     for body in ({"request": ""}, {"request": "   "}, {"request": "x" * 2001}, {"request": 3},
                  {"request": "x", "base": "nope"}, {"request": "x", "base": 3}, {"request": "x", "base": ["cry"]},
                  {"request": "x", "base": {"name": "cry"}},
-                 {"request": "x", "image": {"mediaType": "image/bmp", "data": png}},
-                 {"request": "x", "image": {"mediaType": "image/png", "data": ""}},
-                 {"request": "x", "image": {"mediaType": "image/png", "data": "not base64!"}},
-                 {"request": "x", "image": {"mediaType": "image/png", "data": base64.b64encode(b"x" * 11).decode()}},
+                 {"request": "x", "images": [{"mediaType": "image/bmp", "data": png}]},
+                 {"request": "x", "images": [{"mediaType": "image/png", "data": ""}]},
+                 {"request": "x", "images": [{"mediaType": "image/png", "data": "not base64!"}]},
+                 {"request": "x", "images": [{"mediaType": "image/png", "data": base64.b64encode(b"x" * 11).decode()}]},
+                 {"request": "x", "images": {"mediaType": "image/png", "data": png}},
+                 {"request": "x", "images": [{"mediaType": "image/png", "data": png}] * 4},
                  ["x"]):
         assert server.post("/api/motion-create", body, expect=400)["error"]
-    job = server.post("/api/motion-create", {"request": "x", "image": {"mediaType": "image/png", "data": png}}, expect=202)
+    job = server.post("/api/motion-create", {"request": "x", "images": [{"mediaType": "image/png", "data": png}] * 3},
+                      expect=202)
     assert server.wait(job["id"])["state"] == "done"
 
 
-def test_the_request_and_the_image_stay_out_of_the_logs(server, tmp_path, monkeypatch):
+def test_a_body_with_three_images_of_5_mb_fits():
+    """Three images of IMAGE_MAX each, as base64 in JSON with the longest request, is under the make's body cap."""
+    image = {"mediaType": "image/png", "data": "A" * (4 * -(-motion_ai.IMAGE_MAX // 3))}
+    body = {"request": "가" * 2000, "images": [image] * motion_ai.IMAGES_MAX, "style": "reuse", "base": "angry"}
+    assert len(json.dumps(body).encode()) < studio_server.CREATE_BODY_MAX
+
+
+def test_the_request_and_the_images_stay_out_of_the_logs(server, tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(motion_ai, "generate",
-                        lambda request, base, image, style="reuse", previous=None: seen.append((request, image)) or
+                        lambda request, base, images, style="reuse", previous=None: seen.append((request, images)) or
                         {"edit": {"frames": 30, "face_span": [4, 26], "keys": []},
                          "usage": {"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0}, "mode": "fake"})
     request = "가" * 80 + "TAIL" + "나" * 200
     image = {"mediaType": "image/png", "data": base64.b64encode(b"IMAGEBYTES").decode()}
-    job = server.post("/api/motion-create", {"request": request, "image": image})
+    job = server.post("/api/motion-create", {"request": request, "images": [image]})
     done = server.wait(job["id"])
-    assert done["state"] == "done" and seen == [(request, image)]
+    assert done["state"] == "done" and seen == [(request, [image])]
     shown = json.dumps(done, ensure_ascii=False) + (tmp_path / "timing.jsonl").read_text()
     assert "TAIL" not in shown and image["data"] not in shown and "가" * 60 in done["label"]
 

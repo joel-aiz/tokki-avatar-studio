@@ -4,7 +4,8 @@
 "use strict";
 
   // ---------------------------------------------------------------- the maker (mode "create", the 모션 tab's)
-  // On the left a base (or none: from scratch), the request and a reference image; 만들기 asks the AI for the motion
+  // On the left a base (or none: from scratch), the request and up to 3 reference images (picked or dropped on the
+  // column); 만들기 asks the AI for the motion
   // (POST api/motion-create, a job of its own on the server: the other tabs go on meanwhile; one at a time, 409
   // while one is going). In the middle the draft played on the avatar of 편집 (POST api/motion-create/preview), with
   // the player of the 모션 tab moved in. On the right the drafts made here, v1, v2…: what the studio fixed, what it
@@ -13,7 +14,7 @@
   // A make takes a way (방식: reuse the marks that are, or new graphics in their style) and may go on from a draft
   // (이어서 고치기: the server gives the AI that draft's edit layer and graphics); the graphics of the draft shown are
   // in 「새 그림」, each drawn large from the svg the studio rewrote (never from the AI's words).
-  const createDrafts = [];  // {v, draftId, request, base, style, from (a draftId), imageName, edit, fixes, warnings, usage,
+  const createDrafts = [];  // {v, draftId, request, base, style, from (a draftId), images (how many), edit, fixes, warnings, usage,
                             //  note, mode, graphics: [{name, anchor, svg}], savedAs}
   let createShown = 0;      // the draft in the preview (its v), 0: none
   let createContinuing = null;  // the draft the next make goes on from: {v, draftId, base, prevBase (the base box before)}
@@ -21,12 +22,13 @@
   let createJob = null;     // the make job going, as api/jobs/<id> gives it
   let createJobStart = 0;
   let createFailure = null; // {message, usage} of the last make that failed
-  let createImage = null;   // the reference image attached: {mediaType, data (base64), name, url}
+  let createImages = [];    // the reference images attached (IMAGES_MAX): {mediaType, data (base64), name, url}
   let createPreviewToken = 0;
   const createPreviews = new Map();  // draftId + the avatar -> the preview's answer
   const USER_NAME = /^u_[a-z0-9_]{1,40}$/;  // (user_motions.is_user_name)
   const isUserMotion = (name) => name.startsWith("u_");
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"], IMAGE_MAX = 5 * 1024 * 1024;  // (motion_ai)
+  const IMAGES_MAX = 3;  // (motion_ai.IMAGES_MAX)
   // (Maps: a name the server sent is looked up, never read as a property)
   const CREATE_STYLES = new Map([  // (motion_ai.STYLES) -> the menu's words, and the short one on a draft's row
     ["reuse", { label: "기존 스타일 활용 우선", tag: "활용 우선" }],
@@ -35,11 +37,11 @@
     ["spot", "기호 자리"], ["forehead", "이마"], ["top", "머리 위"], ["cheek_L", "왼쪽 볼"], ["cheek_R", "오른쪽 볼"]]);
 
   // the body of POST api/motion-create. Going on from a draft sends it as fromDraft with that draft's own base (the
-  // server reads the base from the draft all the same, so the box cannot say another); a reference image goes along
-  function createBody({ request, style, base, image, continuing }) {
+  // server reads the base from the draft all the same, so the box cannot say another); the reference images go along
+  function createBody({ request, style, base, images, continuing }) {
     const body = { request, style: style || "reuse", base: (continuing ? continuing.base : base) || null };
     if (continuing) body.fromDraft = continuing.draftId;
-    if (image) body.image = { mediaType: image.mediaType, data: image.data };
+    if (images?.length) body.images = images.map((im) => ({ mediaType: im.mediaType, data: im.data }));
     return body;
   }
   // the chip above the request: "v3을 이어서 고치는 중" (을 or 를 by how the number is read: 일·삼·육·칠·팔·영 end in a consonant)
@@ -176,30 +178,70 @@
   }
 
   function renderCreateImage() {
-    const chip = $("create-image-chip");
-    if (!createImage) return chip.replaceChildren();
-    chip.innerHTML = `<span class="create-image-item" title="${esc(createImage.name)}"><img src="${esc(createImage.url)}" alt="">` +
-      `<span>${esc(createImage.name)}</span><button type="button" aria-label="이미지 빼기" title="빼기">×</button></span>`;
-    chip.querySelector("button").onclick = () => { createImage = null; renderCreateImage(); };
+    const chip = $("create-image-chip"), full = createImages.length >= IMAGES_MAX;
+    $("btn-create-image").disabled = full;
+    $("btn-create-image").textContent = `＋ 이미지 (${createImages.length}/${IMAGES_MAX})`;
+    $("create-drop").classList.toggle("full", full);
+    $("create-drop-text").textContent = full ? `${IMAGES_MAX}장을 모두 붙였습니다` : "여기에 이미지를 끌어다 놓기";
+    chip.innerHTML = createImages.map((im, i) =>
+      `<span class="create-image-item" title="${esc(im.name)}"><img src="${esc(im.url)}" alt="">` +
+      `<span>${esc(im.name)}</span><button type="button" data-i="${i}" aria-label="이미지 빼기" title="빼기">×</button></span>`).join("");
+    chip.querySelectorAll("button[data-i]").forEach((b) => {
+      b.onclick = () => { createImages.splice(Number(b.dataset.i), 1); renderCreateImage(); };
+    });
+  }
+  // files picked or dropped: the images among them are attached in order up to IMAGES_MAX; what is left out says why
+  async function addCreateImages(files) {
+    const said = new Set();
+    for (const file of files) {
+      if (createImages.length >= IMAGES_MAX) { said.add(`이미지는 ${IMAGES_MAX}장까지 붙일 수 있습니다`); break; }
+      if (!IMAGE_TYPES.includes(file.type)) { said.add("PNG·JPEG·WebP·GIF 이미지만 붙일 수 있습니다"); continue; }
+      if (file.size > IMAGE_MAX) { said.add("이미지는 한 장에 5MB까지 붙일 수 있습니다"); continue; }
+      try {
+        const url = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result));
+          r.onerror = () => reject(r.error);
+          r.readAsDataURL(file);
+        });
+        if (createImages.length >= IMAGES_MAX) { said.add(`이미지는 ${IMAGES_MAX}장까지 붙일 수 있습니다`); break; }
+        createImages.push({ mediaType: file.type, data: url.slice(url.indexOf(",") + 1), name: file.name, url });
+      } catch { said.add("이미지를 읽지 못했습니다"); }
+    }
+    renderCreateImage();
+    if (said.size) toast([...said].join(" · "));
   }
   $("btn-create-image").onclick = () => $("create-image-file").click();
-  $("create-image-file").onchange = async (e) => {
-    const file = e.target.files[0];
+  // the drop area beside the button picks files too (click, Enter or Space), till 3 are attached
+  const pickFromDrop = () => { if (createImages.length < IMAGES_MAX) $("create-image-file").click(); };
+  $("create-drop").onclick = pickFromDrop;
+  $("create-drop").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickFromDrop(); } };
+  $("create-image-file").onchange = (e) => {
+    const files = [...e.target.files];
     e.target.value = "";
-    if (!file) return;
-    if (!IMAGE_TYPES.includes(file.type)) { toast("PNG·JPEG·WebP·GIF 이미지만 붙일 수 있습니다"); return; }
-    if (file.size > IMAGE_MAX) { toast("이미지는 5MB까지 붙일 수 있습니다"); return; }
-    try {
-      const url = await new Promise((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result));
-        r.onerror = () => reject(r.error);
-        r.readAsDataURL(file);
-      });
-      createImage = { mediaType: file.type, data: url.slice(url.indexOf(",") + 1), name: file.name, url };
-    } catch { toast("이미지를 읽지 못했습니다"); return; }
-    renderCreateImage();
+    addCreateImages(files);
   };
+  // drag and drop: files dropped on the request column are attached; anywhere else in the maker a dropped file is
+  // only kept from opening in the tab (which would leave the page and its drafts)
+  (() => {
+    const zone = $("create-main").querySelector(".create-col"), panel = $("panel-create");
+    const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+    let depth = 0;
+    const lit = (on) => zone.classList.toggle("dropping", on);
+    zone.addEventListener("dragenter", (e) => { if (hasFiles(e)) { depth++; lit(true); } });
+    zone.addEventListener("dragleave", (e) => { if (hasFiles(e) && --depth <= 0) { depth = 0; lit(false); } });
+    panel.addEventListener("dragover", (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = zone.contains(e.target) ? "copy" : "none";
+    });
+    panel.addEventListener("drop", (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0; lit(false);
+      if (zone.contains(e.target) && !$("create-main").hidden) addCreateImages([...e.dataTransfer.files]);
+    });
+  })();
 
   // ---- 만들기: a job; its progress as the job bars show it (jobLine), the seconds it has taken after it
   function renderCreateProgress() {
@@ -220,9 +262,9 @@
     if (createJob) return;
     const request = $("create-request").value.trim();
     if (!request) { toast("요청을 적어 주세요"); $("create-request").focus(); return; }
-    const body = createBody({ request, style: $("create-style").value, base: $("create-base").value, image: createImage,
+    const body = createBody({ request, style: $("create-style").value, base: $("create-base").value, images: createImages,
                               continuing: createContinuing });
-    const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, imageName: createImage?.name || null };
+    const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, images: createImages.length };
     $("btn-create-make").disabled = true;  // (till the server answers)
     const sent = createContinuing;  // (another 이어서 고치기 pressed while the POST is in flight is not this make's)
     let job, refused = null;
@@ -301,7 +343,7 @@
           ? `<div class="create-sub ${cls}"><b>${title} ${items.length}</b><ul>${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : "";
         return `<li data-v="${d.v}" class="${d.v === createShown ? "selected" : ""}" tabindex="0">
           <div class="create-head"><b>v${d.v}</b><span>${d.base ? `베이스 ${esc(motionLabel(d.base))}` : "처음부터"}` +
-          `${d.imageName ? " · 이미지" : ""}</span>${draftTags(d)}${d.savedAs ? `<span class="saved">저장됨 ${esc(d.savedAs)}</span>` : ""}</div>
+          `${d.images ? ` · 이미지 ${d.images}장` : ""}</span>${draftTags(d)}${d.savedAs ? `<span class="saved">저장됨 ${esc(d.savedAs)}</span>` : ""}</div>
           <div class="create-req">${esc(d.request)}</div>
           ${d.note ? `<div class="create-note">${esc(d.note)}</div>` : ""}
           ${lines("고친 곳", d.fixes)}${lines("경고", d.warnings, "warns")}

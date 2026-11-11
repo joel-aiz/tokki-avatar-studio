@@ -33,13 +33,38 @@ def test_polls_that_keep_failing_fail_the_make_after_the_retries():
 
 def test_a_make_sends_its_style_and_the_draft_it_goes_on_from():
     """Going on from a draft sends fromDraft with that draft's own base (the server ignores a base sent with it
-    all the same); the style goes with every make; no image key without an image."""
+    all the same); the style goes with every make; no images key without an image."""
     got = run("body")["bodies"]
     assert got[0] == {"request": "더 천천히", "style": "new", "fromDraft": "abc", "base": "angry"}, got
     assert got[1] == {"request": "불꽃", "style": "new", "base": "sad"}, got
-    assert got[2] == {"request": "불꽃", "style": "reuse", "base": None, "image": {"mediaType": "image/png", "data": "AAA"}}, got
+    assert got[2] == {"request": "불꽃", "style": "reuse", "base": None,
+                      "images": [{"mediaType": "image/png", "data": "AAA"}, {"mediaType": "image/jpeg", "data": "BBB"}]}, got
     assert got[3] == {"request": "불꽃", "style": "reuse", "base": None}, got  # (no style given: the default way)
     assert got[4] == {"request": "처음부터", "style": "reuse", "fromDraft": "abc", "base": None}, got
+
+
+def test_picked_or_dropped_files_attach_up_to_three_images_and_say_why_the_rest_did_not():
+    out = run("images")
+    assert out["names"] == ["a.png", "d.webp", "e.gif"], out  # (a bmp and a file over 5 MB left out, f.jpg the 4th)
+    assert out["first"] == {"mediaType": "image/png", "data": "QUJD"}, out
+    said = " ".join(out["toasts"])
+    assert "PNG·JPEG·WebP·GIF" in said and "5MB" in said and "3장까지" in said and len(out["toasts"]) == 1, out
+    assert out["button"] == {"text": "＋ 이미지 (3/3)", "disabled": True, "drop": "3장을 모두 붙였습니다"}, out
+    assert out["after"] == {"text": "＋ 이미지 (2/3)", "disabled": False, "drop": "여기에 이미지를 끌어다 놓기"}, out
+
+
+def test_the_maker_takes_dropped_files_and_picks_several():
+    """Dropping files on the request column attaches them (the whole maker keeps a dropped file from opening in the
+    tab); the file picker takes several at once."""
+    root = Path(__file__).resolve().parent.parent / "catalog"
+    js, html = (root / "studio" / "create.js").read_text(), (root / "viewer.html").read_text()
+    assert 'addEventListener("drop"' in js and 'addEventListener("dragover"' in js and "e.preventDefault()" in js
+    assert 'id="create-image-file" accept="image/png,image/jpeg,image/webp,image/gif" multiple' in html
+    assert ".create-col.dropping" in html
+    # (the area beside ＋ 이미지 that says where to drop, and picks files too when pressed)
+    assert re.search(r'id="btn-create-image"[^>]*>[^<]*</button>\s*<input[^>]*id="create-image-file"[^>]*>\s*'
+                     r'<div class="create-drop" id="create-drop"', html)
+    assert '$("create-drop").onclick' in js
 
 
 def test_a_new_graphic_is_an_image_never_markup():

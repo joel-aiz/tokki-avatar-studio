@@ -96,8 +96,8 @@ API (JSON)
   POST /api/motion-ai/settings {"mode"?, "apiKey"?, "model"?, "effort"?, "maxTokens"?} -> written to
                               .env.local and set in the server's environment (an empty apiKey keeps the key) -> the
                               settings as GET gives them
-  POST /api/motion-create     {"request" (at most 2000 characters), "base"?: a motion's name, "image"?: {"mediaType",
-                              "data": base64, at most 5 MB}, "style"?: "reuse" (default) | "new" (the designer's way
+  POST /api/motion-create     {"request" (at most 2000 characters), "base"?: a motion's name, "images"?: [{"mediaType",
+                              "data": base64, at most 5 MB}, at most 3], "style"?: "reuse" (default) | "new" (the designer's way
                               with graphics: motion_ai.STYLES), "fromDraft"?: a kept draft's id to go on from (its
                               own base is the base, a "base" sent with it is not read; its kept edit layer, never one
                               the body carries, is what the AI changes; 400 for a draft not kept)} -> a job (action
@@ -173,7 +173,7 @@ DRAFTS_DIR = Path(os.environ.get("AVATAR_MOTION_DRAFTS_DIR") or ROOT / "build" /
 DRAFTS_KEPT = 50
 DRAFT_ID = re.compile(r"[0-9a-f]{12}")
 CREATE_REQUEST_MAX = 2000      # a request's characters
-CREATE_BODY_MAX = 8 << 20      # a request with its reference image (5 MB, base64)
+CREATE_BODY_MAX = 24 << 20     # a request with its reference images (3 of 5 MB, base64)
 USER_MOTION_BODY_MAX = 16 << 20  # a motion file imported (every frame in it)
 LOGGED_REQUEST = 80            # a request's characters a job's label (and so its log and timing line) shows
 
@@ -583,14 +583,14 @@ def rig_pose_play(body):
 # ---------------------------------------------------------------- 모션 만들기: the AI connection, drafts, saving
 # The designer asks for a motion (a job: motion_ai.generate -> motion_edit.clean_edit -> build -> style_warnings), the
 # draft is kept in DRAFTS_DIR, played on the avatar (create_preview) and saved as a motion of the studio's
-# (user_motions). The request and its image go to the job through create_inputs, never into the job itself: the job is
+# (user_motions). The request and its images go to the job through create_inputs, never into the job itself: the job is
 # shown to the page, printed and timed, and those carry at most LOGGED_REQUEST characters of the request. The API key
 # is written to .env.local and os.environ and never answered, printed or timed.
 settings_lock = threading.Lock()
 user_motions_lock = threading.Lock()
 create_lock = threading.Lock()  # a make asked for: checked against the one going and queued as one step
-# job id -> (request, base name, base Motion, image, style, the kept edit layer to go on from, that draft's id) of a
-# create job not yet run (the edit layer to go on from is as private as the image: never in the job)
+# job id -> (request, base name, base Motion, images, style, the kept edit layer to go on from, that draft's id) of a
+# create job not yet run (the edit layer to go on from is as private as the images: never in the job)
 create_inputs = {}
 SETTING_NAMES = {"mode": "MOTION_AI", "apiKey": "ANTHROPIC_API_KEY", "model": "MOTION_AI_MODEL",
                  "effort": "MOTION_AI_EFFORT", "maxTokens": "MOTION_AI_MAX_TOKENS"}
@@ -657,9 +657,9 @@ def save_ai_settings(body):
 
 
 def clean_create(body):
-    """(request, base name or None, base Motion or None, image or None, style, previous or None, the draft it goes on
+    """(request, base name or None, base Motion or None, images or None, style, previous or None, the draft it goes on
     from or None) of a POST /api/motion-create body; ValueError (Korean) when it is not one: an empty or too long
-    request, a base that is no motion, an image the AI cannot take (motion_ai's types and size), a style there is none
+    request, a base that is no motion, images the AI cannot take (motion_ai's types, sizes and count), a style there is none
     of, a draft not kept. With "fromDraft" the base is that draft's own (a "base" sent with it is not read) and
     previous its kept, cleaned edit layer: the AI is never given an edit layer the body carries (a field the make does
     not take is not read at all)."""
@@ -693,13 +693,12 @@ def clean_create(body):
         if base_name not in known:
             raise ValueError(f"{gone}: {base_name[:64]}")
         base = known[base_name]
-    image = body.get("image")
-    if image is not None:
-        try:
-            motion_ai.image_block(image)  # (the checks the AI's request makes of it, before a job is queued)
-        except motion_ai.MotionAIError as e:
-            raise ValueError(str(e)) from None
-    return request, base_name, base, image, style, previous, from_id
+    images = body.get("images") or None
+    try:
+        motion_ai.image_blocks(images)  # (the checks the AI's request makes of them, before a job is queued)
+    except motion_ai.MotionAIError as e:
+        raise ValueError(str(e)) from None
+    return request, base_name, base, images, style, previous, from_id
 
 
 def create_label(request):
@@ -749,12 +748,12 @@ def run_create(job, progress):
     inputs = create_inputs.pop(job["id"], None)
     if inputs is None:
         raise JobFailed("요청 내용을 찾지 못했습니다. 다시 만들어 주세요")
-    request, base_name, base, image, style, previous, from_id = inputs
+    request, base_name, base, images, style, previous, from_id = inputs
     steps = job["timing"] = {"mode": local_settings.mode()}
     started = time.time()
     progress(0, 2, "Claude에게 모션을 묻는 중")
     try:
-        got = motion_ai.generate(request, base, image, style, previous)
+        got = motion_ai.generate(request, base, images, style, previous)
     except motion_ai.MotionAIError as e:
         raise JobFailed(f"Claude에게 모션을 받지 못했습니다: {e}") from None
     steps["ask"] = round(time.time() - started, 2)
@@ -1192,7 +1191,7 @@ def get_store_info(run=subprocess.run, mtime_fn=pipeline_mtime):
 
 def new_job(items, motions, force, label, action="generate", check=None, inputs=None):
     """A job queued. inputs: what a create job needs that the job never shows (create_inputs: the request whole, the
-    image, the draft to go on from)."""
+    images, the draft to go on from)."""
     job = {"id": uuid.uuid4().hex[:12], "label": label, "action": action, "state": "queued", "created": time.time(),
            "items": [list(i) for i in items], "motions": motions, "force": force,
            "done": 0, "total": 0, "message": "대기 중", "log": [], "failures": []}

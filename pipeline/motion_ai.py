@@ -1,6 +1,6 @@
 """Asking Claude for a made motion's edit layer (모션 만들기).
 
-The studio sends the designer's request (with a reference image if any, and the base motion if one is picked) and
+The studio sends the designer's request (with up to IMAGES_MAX reference images, and the base motion if one is picked) and
 gets back an edit layer (motion_edit.EDIT_SCHEMA) as JSON: no code, nothing run. One system text tells the model the
 style it keeps, the motion rules, how to draw new graphics in the marks' style (what cleaning holds them to, the
 marks as examples), what it may use (motion_edit.vocabulary), the motions there are and the examples
@@ -46,6 +46,7 @@ USAGE_LOG = ROOT / "build" / "motion_ai_usage.jsonl"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"  # a refused request goes on with another model on the server
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 IMAGE_MAX = 5 * 1024 * 1024  # a reference image's bytes
+IMAGES_MAX = 3               # the reference images of one request
 REQUEST_MAX = 4000           # a request's characters
 BASE_LIMIT = 20_000          # the base motion's description, bytes
 CLAUDE_TIMEOUT = 900         # seconds claude -p may take
@@ -168,9 +169,9 @@ marks, eye effects, arm poses, body gestures, within the joints' ranges) and, fo
 marks or effects is, of new graphics drawn in the marks' style (# New graphics). When the request asks for \
 something else the style does not have (a feeling, a pose), do not bring in a new style: build it as a new \
 combination and a new timing of what is there (e.g. hunger = heavy lids + a lowered head + a slow sigh), with sizes \
-and speeds within those the motions use, and say in "note" what you did instead. A reference image, if attached, is \
-a reference for the mood, the pose, the timing and the look of new graphics: never copy it or trace it, re-make it \
-with the vocabulary and redraw what it shows in this style (flat, the palette's colors).
+and speeds within those the motions use, and say in "note" what you did instead. Reference images, if attached, are \
+references for the mood, the pose, the timing and the look of new graphics: never copy or trace them, re-make them \
+with the vocabulary and redraw what they show in this style (flat, the palette's colors).
 
 # The motion rules
 - 30 frames a second. From rest: {frames_min}..{frames_max} frames (most motions are 60, 90 or 120).
@@ -437,11 +438,24 @@ def image_block(image):
     return {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}}
 
 
-def build_messages(request, base, image, style="reuse", previous=None):
-    """(the system text, the user's content blocks): the reference image first if any, then the request, the draft
-    to change (previous: a draft's cleaned edit layer) if any, the designer's way with new graphics (style, STYLES)
-    and the base motion's description. MotionAIError for an empty or too long request, a style there is none of, a
-    draft that is no edit layer or an image it cannot send."""
+def image_blocks(images):
+    """The reference images (a list of {"mediaType", "data"}; None or [] for none) as content blocks, in order;
+    MotionAIError (Korean) for no list, more than IMAGES_MAX or one image_block cannot send. The studio server checks
+    a request's images with it before queuing."""
+    if images is None:
+        return []
+    if not isinstance(images, list):
+        raise MotionAIError("레퍼런스 이미지를 읽지 못했습니다")
+    if len(images) > IMAGES_MAX:
+        raise MotionAIError(f"레퍼런스 이미지는 {IMAGES_MAX}장까지 쓸 수 있습니다")
+    return [image_block(image) for image in images]
+
+
+def build_messages(request, base, images, style="reuse", previous=None):
+    """(the system text, the user's content blocks): the reference images first if any (image_blocks), then the
+    request, the draft to change (previous: a draft's cleaned edit layer) if any, the designer's way with new graphics
+    (style, STYLES) and the base motion's description. MotionAIError for an empty or too long request, a style there
+    is none of, a draft that is no edit layer or images it cannot send."""
     if not isinstance(request, str) or not request.strip():
         raise MotionAIError("요청을 적어 주세요")
     request = request.strip()
@@ -451,7 +465,8 @@ def build_messages(request, base, image, style="reuse", previous=None):
         raise MotionAIError(f"모르는 방식입니다 ({', '.join(STYLES.values())} 중 하나)")
     if previous is not None and not isinstance(previous, dict):
         raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다")
-    content = [image_block(image)] if image is not None else []
+    content = image_blocks(images)
+    imaged = len(content)
     text = f"The designer's request:\n{request}\n\n"
     if previous is not None:
         try:
@@ -462,9 +477,10 @@ def build_messages(request, base, image, style="reuse", previous=None):
                  f"{draft}\n\n")
     text += f"Style: {style} — {STYLE_TEXT[style]}\n\n"
     text += base_summary(base) if base is not None else "No base motion: make it from rest."
-    if image is not None:
-        text += ("\n\nThe attached image is a reference only (the mood, the pose, the timing, the look of a new "
-                 "graphic): redraw it in this style, never copy it.")
+    if imaged:
+        what = "image is a reference" if imaged == 1 else f"{imaged} images are references"
+        text += (f"\n\nThe attached {what} only (the mood, the pose, the timing, the look of a new graphic): redraw "
+                 "what they show in this style, never copy it.")
     content.append({"type": "text", "text": text})
     return system_text(), content
 
@@ -597,7 +613,7 @@ def claude_argv(system, model, effort, imaged, schema=None):
 
 
 def _ask_claude_code(system, content, model, effort):
-    """claude -p (claude_argv), the request on stdin; with an image, its content blocks go in as a stream-json user
+    """claude -p (claude_argv), the request on stdin; with images, its content blocks go in as a stream-json user
     message (the result is the last line). The team's key is kept out of its environment: it runs on the user's own
     Claude Code login."""
     exe = local_settings.claude_path()
@@ -655,12 +671,12 @@ def _fake(request, base):
     return copy.deepcopy(ex["edit"])
 
 
-def generate(request, base, image, style="reuse", previous=None):
+def generate(request, base, images, style="reuse", previous=None):
     """{"edit": the edit layer as answered (to be checked with motion_edit.clean_edit), "usage": {"inputTokens",
     "outputTokens", "costUsd"}, "mode"}: the request in the designer's way with new graphics (style, STYLES), from a
     draft's cleaned edit layer (previous) if given. MotionAIError (Korean) when it cannot ask or the answer is no edit
     layer."""
-    system, content = build_messages(request, base, image, style, previous)
+    system, content = build_messages(request, base, images, style, previous)
     mode, model, effort = local_settings.mode(), local_settings.model(), local_settings.effort()
     if mode == "fake":
         return {"edit": _fake(request.strip(), base), "usage": _usage(0, 0, cost=0.0), "mode": mode}

@@ -4,7 +4,8 @@
 //                 not lose a make the server goes on with)
 //   poll-give-up  every poll fails: the make fails after the retries, and says so
 //   preview-fail  the draft's preview cannot be made: the one playing before is stopped (still) and the failure said
-//   body          the body of a make: the way (style), the image, and the draft it goes on from with that draft's base
+//   body          the body of a make: the way (style), the images, and the draft it goes on from with that draft's base
+//   images        files picked or dropped: the images among them attached up to 3, the rest said why; the button counts
 //   graphic       one card of 「새 그림」: the svg only as an <img> data URL, the names escaped and in Korean
 //   history       the drafts' rows: the way, the draft gone on from (v1에서) and the 「이어서 고치기」 button
 //   continue      「이어서 고치기」: the chip, the base fixed to the draft's, the make that sends fromDraft, ✕
@@ -29,6 +30,7 @@ const element = (id) => {
       style: { setProperty() {} }, classList: { toggle() {}, add() {}, remove() {} }, dataset: {},
       replaceChildren() {}, querySelector: () => element(id + ":q"), querySelectorAll: () => [],
       prepend() {}, after() {}, appendChild() {}, focus() {}, click() {}, parentElement: null,
+      addEventListener() {}, contains: () => false,
     });
   }
   return els.get(id);
@@ -70,6 +72,10 @@ const sandbox = {
   destroyAvatar() {}, resolveAvatar: () => ({}),
   lottie: { loadAnimation: () => { seen.played += 1; return { setSpeed() {}, addEventListener() {}, currentFrame: 0 }; } },
   document: { createElement: () => element("new"), body: element("body"), querySelectorAll: () => [] },
+  // (reads a file as a data URL of three bytes, at once)
+  FileReader: function () {
+    this.readAsDataURL = (file) => { this.result = `data:${file.type};base64,QUJD`; setImmediate(() => this.onload()); };
+  },
 };
 sandbox.fetchJson = async (url, opts) => {
   if (url === "api/motion-create") {
@@ -97,7 +103,7 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", 
 (async () => {
   const out = {};
   if (scenario === "poll-retry" || scenario === "poll-give-up") {
-    await vm.runInContext('pollCreate("j1", {request: "배고파", base: null, imageName: null})', sandbox);
+    await vm.runInContext('pollCreate("j1", {request: "배고파", base: null, images: 0})', sandbox);
     Object.assign(out, vm.runInContext("({drafts: createDrafts.length, failure: createFailure, job: createJob})", sandbox));
   } else if (scenario === "preview-fail") {
     vm.runInContext('mode = "create"; createDrafts.push({v: 1, draftId: "d1", request: "x"}, {v: 2, draftId: "d2", ' +
@@ -108,10 +114,24 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", 
     out.bodies = vm.runInContext(`[
       createBody({request: "더 천천히", style: "new", continuing: {draftId: "abc", base: "angry"}}),
       createBody({request: "불꽃", style: "new", base: "sad", continuing: null}),
-      createBody({request: "불꽃", style: "reuse", base: "", image: {mediaType: "image/png", data: "AAA", name: "a.png", url: "data:x"}}),
+      createBody({request: "불꽃", style: "reuse", base: "", images: [{mediaType: "image/png", data: "AAA", name: "a.png", url: "data:x"},
+                                                                     {mediaType: "image/jpeg", data: "BBB", name: "b.jpg", url: "data:y"}]}),
       createBody({request: "불꽃", base: null}),
       createBody({request: "처음부터", style: "reuse", continuing: {draftId: "abc", base: null}}),
     ]`, sandbox);
+  } else if (scenario === "images") {
+    const file = (name, type, size = 10) => ({ name, type, size });
+    await vm.runInContext("addCreateImages", sandbox)([
+      file("a.png", "image/png"), file("b.bmp", "image/bmp"), file("c.png", "image/png", 5 * 1024 * 1024 + 1),
+      file("d.webp", "image/webp"), file("e.gif", "image/gif"), file("f.jpg", "image/jpeg")]);
+    out.names = vm.runInContext("createImages.map((im) => im.name)", sandbox);
+    out.first = vm.runInContext("({mediaType: createImages[0].mediaType, data: createImages[0].data})", sandbox);
+    out.toasts = seen.toasts;
+    const shown = () => ({ text: element("btn-create-image").textContent, disabled: element("btn-create-image").disabled,
+                           drop: element("create-drop-text").textContent });
+    out.button = shown();
+    vm.runInContext("createImages.splice(1, 1); renderCreateImage()", sandbox);
+    out.after = shown();
   } else if (scenario === "graphic") {
     out.html = vm.runInContext('graphicHtml({name: "flame", anchor: "top", svg: "<svg/>"})', sandbox);
     out.evil = vm.runInContext(`graphicHtml({name: '"><img src=x onerror=1>', anchor: '"><b>', svg: '<svg onload="x"/>'})`, sandbox);
