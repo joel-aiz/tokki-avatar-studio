@@ -638,6 +638,15 @@ def test_a_make_with_a_brief_keeps_it_and_says_what_changed_outside(server, tmp_
     assert r["outside"] == [] and r["scope"] == ["eyes", "graphic"]
 
 
+def test_with_a_brief_its_parts_are_the_scope_the_ai_hears_and_the_parts_compared(server, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", eyes_too(seen))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF,
+                      "scope": {"mode": "parts", "parts": ["eyes", "graphic"]}})
+    assert seen[0]["scope"] is None and seen[0]["brief"] == GOOD_BRIEF  # (the brief alone: its parts, graphic:flame)
+    assert r["scope"] == ["graphic:flame"] and [o["part"] for o in r["outside"]] == ["eyes"]  # (not the scope's eyes)
+
+
 def test_the_scope_without_a_brief_is_the_parts_compared(server, monkeypatch):
     seen = []
     monkeypatch.setattr(motion_ai, "generate", eyes_too(seen))
@@ -703,6 +712,13 @@ def test_reverting_with_nothing_to_compare_is_refused(server, tmp_path, monkeypa
     path.write_text(json.dumps({**json.loads(path.read_text()), "compare": {"base": "no_such_motion"}}))
     out = server.post("/api/motion-create/revert", {"draftId": third["draftId"], "part": "eyes"}, expect=400)
     assert out["error"] == "비교할 이전 시안이 없습니다"
+    # the base really gone from the motions (a motion deleted since)
+    fourth = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": GOOD_BRIEF})
+    real = catalog_rig.all_motions
+    monkeypatch.setattr(catalog_rig, "all_motions", lambda: {k: v for k, v in real().items() if k != "angry"})
+    out = server.post("/api/motion-create/revert", {"draftId": fourth["draftId"], "part": "eyes"}, expect=400)
+    assert out["error"] == "비교할 이전 시안이 없습니다"
+    monkeypatch.setattr(catalog_rig, "all_motions", real)
     # made from rest: nothing before it
     rest = make(server, {"request": "배고파하는 모션"})
     out = server.post("/api/motion-create/revert", {"draftId": rest["draftId"], "part": "eyes"}, expect=400)
@@ -727,6 +743,21 @@ def test_a_draft_kept_before_briefs_still_goes_on_and_previews(server, tmp_path,
     done = server.wait(server.post("/api/motion-brief", {"request": "더", "fromDraft": first["draftId"],
                                                          "selection": SELECTION}, expect=202)["id"])
     assert done["state"] == "done" and briefs[0]["previous_brief"] is None
+
+
+def test_a_brief_the_ai_gave_that_cannot_be_used_fails_the_job_quietly(server, tmp_path, monkeypatch):
+    """The answer is paid for (the usage stays on the job), but the brief's values are not said in the job's message,
+    its log or the timing record."""
+    paid = {"inputTokens": 3, "outputTokens": 4, "costUsd": 0.25}
+    bad = {**GOOD_BRIEF, "parts": ["SECRETPART"], "note": "SECRETNOTE"}
+    monkeypatch.setattr(motion_ai, "ask_brief", lambda *a, **k: {"brief": bad, "usage": paid, "mode": "api"})
+    done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION},
+                                   expect=202)["id"])
+    assert done["state"] == "failed" and "AI가 준 지시서를 쓸 수 없습니다" in done["message"]
+    assert done["usage"] == paid and "result" not in done
+    shown = json.dumps([done["label"], done["log"], done["message"]], ensure_ascii=False) + \
+        (tmp_path / "timing.jsonl").read_text()
+    assert "SECRETPART" not in shown and "SECRETNOTE" not in shown
 
 
 def test_a_brief_from_a_draft_goes_on_from_its_brief(server, monkeypatch):

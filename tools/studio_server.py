@@ -734,8 +734,8 @@ def clean_create(body):
     ValueError (Korean) when it is not one (_clean_ask; a brief motion_brief.clean_brief refuses, a scope clean_scope
     refuses). With "fromDraft" previous is that draft's kept, cleaned edit layer, its reasons emptied (the draft keeps
     its own): the AI is never given an edit layer the body carries (a field the make does not take is not read at
-    all). "scope" the parts the body chose (for the AI), "parts" those the made motion is compared in (the brief's
-    parts when there is a brief, else the scope's; [] the whole motion)."""
+    all). "scope" the parts the body chose (the AI is told them only when there is no brief), "parts" those the made
+    motion is compared in (the brief's parts when there is a brief, else the scope's; [] the whole motion)."""
     ask = _clean_ask(body)
     previous = None
     if ask["draft"] is not None:
@@ -834,8 +834,9 @@ def run_create(job, progress):
     steps = job["timing"] = {"mode": local_settings.mode()}
     started = time.time()
     progress(0, 2, "Claude에게 모션을 묻는 중")
-    # (the brief and the scope only when there are: a make without them asks as before)
-    told = {k: inputs[k] for k in ("brief", "scope") if inputs[k]}
+    # (a brief alone when there is one: its parts are the scope the AI hears and the made motion is compared in; else
+    # the scope if parts were chosen; a make with neither asks as before)
+    told = {"brief": brief} if brief is not None else {"scope": inputs["scope"]} if inputs["scope"] else {}
     try:
         got = motion_ai.generate(inputs["request"], base, inputs["images"], inputs["style"], inputs["previous"], **told)
     except motion_ai.MotionAIError as e:
@@ -1023,13 +1024,13 @@ def revert_draft(body):
     edit = draft.get("edit")
     if not isinstance(edit, dict):
         raise ValueError("시안 파일을 읽지 못했습니다. 다시 만들어 주세요")
+    previous, compare_motion = compared(draft.get("compare"))
     base_name, base = draft.get("base") or None, None
-    if base_name is not None:
+    if base_name is not None:  # (the base gone: nothing to put a part back over, as compared says)
         known = catalog_rig.all_motions()
         if not isinstance(base_name, str) or base_name not in known:
-            raise ValueError(f"시안의 베이스 모션을 찾지 못했습니다: {str(base_name)[:64]}")
+            raise ValueError(NOTHING_TO_COMPARE)
         base = known[base_name]
-    previous, compare_motion = compared(draft.get("compare"))
     reverted = motion_parts.revert_part(edit, part, previous, base)
     reverted["reasons"] = [r for r in reverted.get("reasons") or [] if r.get("part") != part]  # (put back: no why)
     edit, fixes = motion_edit.clean_edit(reverted, base)
