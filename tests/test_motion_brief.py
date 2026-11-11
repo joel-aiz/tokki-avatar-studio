@@ -916,6 +916,32 @@ def test_the_ai_is_told_of_the_shapes_the_graphic_has():
         assert json.dumps(motion_brief.imported_shapes(mark), ensure_ascii=False) in text
         assert f'new graphic "{motion_brief.IMPORTABLE[mark]}"' in text and motion_brief.mark_label(mark) in text
         assert "\n" not in text
+    # where a shape was cut into several (thought, swirl) it is told they are one picture; the others' text is as it was
+    for mark in motion_brief.IMPORTABLE:
+        text = motion_brief.mark_text(mark)
+        cut = mark in ("thought", "swirl")
+        assert (motion_brief.SPLIT_TEXT in text) == cut, mark
+        if cut:
+            assert text.count(motion_brief.SPLIT_TEXT) == 1
+            assert f"]. {motion_brief.SPLIT_TEXT} Change it as the request asks (colour" in text
+        else:
+            shapes = json.dumps(motion_graphics.reference()["marks"][mark]["shapes"], ensure_ascii=False)
+            tail = "Change it as the request asks (colour, shape, move, when it shows); keep its name."
+            assert f"shapes: {shapes}. {tail}" in text
+
+
+def test_the_reference_record_is_read_once_by_a_call(monkeypatch):
+    reads = []
+    real = motion_graphics.reference
+    monkeypatch.setattr(motion_graphics, "reference", lambda: reads.append(1) or real())
+    motion_brief.imported_shapes("thought")
+    assert len(reads) == 1
+    reads.clear()
+    motion_brief.imported_graphic("swirl", 60, [4, 54])
+    assert len(reads) == 1
+    reads.clear()
+    motion_brief.mark_text("zzz")
+    assert len(reads) == 1
     with pytest.raises(ValueError, match="기호"):
         motion_brief.mark_text("nope")
     with pytest.raises(ValueError, match="기호"):
@@ -964,7 +990,11 @@ def test_a_mark_the_brief_has_not_got_is_added_as_a_mark():
     assert brief == _mark_brief()                                           # (the brief given is not changed)
     assert len(out["graphics"]) == 1 and len(fixes) == 1
     g = out["graphics"][0]
-    assert g == {**motion_brief.default_graphic("twinkle", "반짝반짝", "mark", 60), "anchor": "spot"}
+    # (with no area it keeps its own size, at the place it is drawn: its first seen centre, in r from the anchor)
+    centre = _first_centre(motion_brief.imported_graphic("twinkle_a", 60, None), 60)
+    assert g == {**motion_brief.default_graphic("twinkle", "반짝반짝", "mark", 60), "anchor": "spot", "size": "own",
+                 "at": pytest.approx(list(centre), abs=1e-3)}
+    assert g["at"] != [0, 0] and all(round(v, 3) == v for v in g["at"])
     assert "twinkle" in fixes[0] and "반짝반짝" in fixes[0]
     # its anchor is the mark's own (the stars sit over the head)
     out, _ = motion_brief.ensure_mark_in_brief(brief, "star_a", None)
@@ -976,13 +1006,42 @@ def test_a_mark_the_brief_has_not_got_is_added_as_a_mark():
         assert motion_brief.clean_brief(out, None) == (out, [])
 
 
-def test_a_mark_the_brief_has_already_is_left_as_it_is():
+def test_a_graphic_of_the_mark_the_brief_has_already_is_left_as_it_is_with_no_area():
     brief = _mark_brief(graphics=[{**GOOD["graphics"][1], "name": "anger", "at": [1, 1], "size": "double"}])
     assert motion_brief.ensure_mark_in_brief(brief, "anger", None) == (brief, [])
-    # (even with an area: the made brief's own graphic is the designer's to correct)
-    assert motion_brief.ensure_mark_in_brief(brief, "anger", AREA) == (brief, [])
-    # no mark: nothing
+    # no mark: nothing, area or not
     assert motion_brief.ensure_mark_in_brief(brief, None, AREA) == (brief, [])
+    assert motion_brief.ensure_mark_in_brief(brief, None, None) == (brief, [])
+
+
+def test_a_graphic_of_the_mark_the_brief_has_already_is_seated_in_the_area():
+    # (the server seats the make's new graphics in the area first, then brings the mark's in by the box)
+    area = {"anchor": "forehead", "box": [0, 0, 7, 7]}
+    effect = {**GOOD["graphics"][0], "name": "anger", "anchor": "top", "box": [-2.0, -6.0, 2.0, 0.5]}
+    mark = {**GOOD["graphics"][1], "name": "anger", "at": [1, 1], "size": "half"}
+    for given in (effect, mark):
+        brief, _ = motion_brief.seat_in_area(_mark_brief(graphics=[given]), area, ["anger"])
+        out, fixes = motion_brief.ensure_mark_in_brief(brief, "anger", area)
+        g = out["graphics"][0]
+        assert (g["kind"], g["anchor"], g["at"], g["size"], g["box"]) == \
+            ("mark", "forehead", [3.5, 3.5], "double", [0, 0, 0, 0]), given["kind"]
+        assert {k: g[k] for k in ("name", "what", "move", "count", "from", "to")} == \
+            {k: given[k] for k in ("name", "what", "move", "count", "from", "to")}
+        assert len(fixes) == len(set(fixes)) and all(f.startswith("새 그림 anger: ") for f in fixes)
+        assert any("크기" in f and "기호의 2배" in f and "사용자 설정" in f for f in fixes)
+        assert any("종류" in f and "effect → mark" in f for f in fixes) == (given is effect)
+        assert not any("기준점" in f for f in fixes)                          # (seat_in_area did this already,
+        assert any("자리" in f for f in fixes) == (given is effect)            # and a mark's place: not an effect's)
+        assert motion_brief.clean_brief(out, None) == (out, [])
+    # the brief given is not changed; a graphic seated already is not said again
+    again, fixes = motion_brief.ensure_mark_in_brief(out, "anger", area)
+    assert (again, fixes) == (out, [])
+    # not seated first: its anchor and place are set here too, and said
+    unseated = _mark_brief(graphics=[mark])
+    out, fixes = motion_brief.ensure_mark_in_brief(unseated, "anger", area)
+    assert (out["graphics"][0]["anchor"], out["graphics"][0]["at"]) == ("forehead", [3.5, 3.5])
+    assert any("기준점" in f for f in fixes) and any("자리" in f for f in fixes)
+    assert unseated == _mark_brief(graphics=[mark]) and unseated["graphics"][0] == mark
 
 
 def test_the_added_mark_joins_the_parts_to_change():
@@ -1013,17 +1072,20 @@ def test_the_added_mark_takes_the_place_of_the_last_when_the_brief_is_full():
 
 
 @pytest.mark.parametrize("box, size", [
-    ([-0.5, -0.5, 0.5, 0.5], "half"),             # a diagonal under a mark's size
-    ([0, 0, 2, 2], "half"),                       # 2.83 r: a mark is 3.46
-    ([0, 0, 3, 3], "mark"),                       # 4.24 r
-    ([-4, -4, 0, 0], "mark"),                     # 5.66 r: a mark twice over is 6.93
-    ([0, 0, 5, 5], "double"),                     # 7.07 r
-    ([-6, -6, 0, 0], "double"),                   # 8.49 r
-    ([-10, -10, 0, 0], "double"),                 # 14.14 r across, 10 wide: not as wide as a head (13.25)
-    ([-8, -2, 8, 2], "head"),                     # 16 wide
+    ([-0.5, -0.5, 0.5, 0.5], "half"),             # a side under a mark's size
+    ([0, 0, 2, 2], "half"),                       # 2 r: half a mark is 1.73
+    ([0, 0, 3, 3], "half"),                       # 3 r: a mark is 3.46
+    ([0, 0, 4, 4], "mark"),
+    ([-6, -6, 0, 0], "mark"),                     # 6 r: a mark twice over is 6.93
+    ([0, 0, 7, 7], "double"),
+    ([-10, -10, 0, 0], "double"),                 # 10 r: a head is 13.25
+    ([-7, -7, 7, 7], "head"),                     # 14 r
+    ([-1, -6, 1, 6], "half"),                     # 2 by 12: by the shorter side (not the diagonal's 12.2)
+    ([-8, -2, 8, 2], "mark"),                     # 16 by 4
 ])
 def test_the_added_mark_is_seated_in_the_area_at_the_biggest_size_that_fits(box, size):
     area = {"anchor": "forehead", "box": box}
+    own, _ = motion_brief.ensure_mark_in_brief(_mark_brief(), "star_a", None)
     out, fixes = motion_brief.ensure_mark_in_brief(_mark_brief(), "star_a", area)
     g = out["graphics"][0]
     middle = [round((box[0] + box[2]) / 2, 3) + 0.0, round((box[1] + box[3]) / 2, 3) + 0.0]
@@ -1032,11 +1094,11 @@ def test_the_added_mark_is_seated_in_the_area_at_the_biggest_size_that_fits(box,
     assert {k: v for k, v in g.items() if k not in ("anchor", "at", "size")} == \
         {k: v for k, v in motion_brief.default_graphic("star", "도는 별", "mark", 60).items()
          if k not in ("anchor", "at", "size")}
-    # every change is said once: the graphic, then its anchor, place and size where they differ from the default
+    # every change is said once: the graphic, then its anchor, place and size where they differ from its own
     assert len(fixes) == len(set(fixes))
     assert any("기준점" in f and "top" in f and "forehead" in f and "사용자 설정" in f for f in fixes)
-    assert any("자리" in f for f in fixes) == (middle != [0, 0])
-    assert any("크기" in f for f in fixes) == (size != "mark")
+    assert any("자리" in f for f in fixes) == (middle != own["graphics"][0]["at"])
+    assert any("크기" in f and "원래 크기" in f for f in fixes)                     # (own → a size in r)
     assert all("star" in f for f in fixes)
     assert motion_brief.clean_brief(out, None) == (out, [])
 
@@ -1050,3 +1112,55 @@ def test_the_added_mark_s_place_stays_within_its_reach_and_the_area_is_checked()
         motion_brief.ensure_mark_in_brief(_mark_brief(), "anger", {"anchor": "chin", "box": [0, 0, 1, 1]})
     with pytest.raises(ValueError, match="기호"):
         motion_brief.ensure_mark_in_brief(_mark_brief(), "nope", None)
+
+
+# ---- a mark's own size (the size it is drawn in)
+
+def test_a_mark_s_own_size_is_a_size_name_with_no_size_in_r():
+    assert motion_brief.OWN == "own" and motion_brief.SIZES == (*motion_brief.SIZES_IN_R, "own")
+    assert motion_brief.SIZES_IN_R == ("half", "mark", "double", "head")
+    assert motion_brief.BRIEF_SCHEMA["properties"]["graphics"]["items"]["properties"]["size"]["enum"] == \
+        list(motion_brief.SIZES)
+    # (asking for its size is refused, in Korean: the callers go through SIZES_IN_R)
+    with pytest.raises(ValueError, match="own"):
+        motion_brief.size_target("own")
+    assert all(motion_brief.size_target(s) > 0 for s in motion_brief.SIZES_IN_R)
+    with pytest.raises(ValueError, match="크기"):
+        motion_brief.size_target("huge")
+    assert set(motion_brief.SIZE_TEXT) == set(motion_brief.SIZE_LABELS) == set(motion_brief.SIZES)
+    # a brief with it is kept as it is
+    brief = {**GOOD, "graphics": [GOOD["graphics"][0], {**GOOD["graphics"][1], "size": "own"}]}
+    assert motion_brief.clean_brief(brief, None) == (brief, [])
+    # and told to the AI as the size it is drawn in, not as a number
+    text = motion_brief.brief_text(brief)
+    assert "at the size it is drawn in" in text and "r across (the size" not in text
+
+
+def test_a_mark_of_its_own_size_is_not_resized_and_not_warned_of():
+    import motion_edit
+    big = _edit(_ball(radius=3))
+    assert motion_graphics.graphic_size(_graphic(big, "note"), 60) > 1.25 * motion_brief.size_target("mark")
+    out, fixes = motion_brief.apply_brief(big, _brief(size="mark"))
+    assert any("크기" in f for f in fixes) and out != big                            # (a mark of a size is scaled)
+    brief = _brief(size="own")
+    assert motion_brief.apply_brief(big, brief) == (big, [])
+    # its place is still held (the brief's `at` is where it sits)
+    out, fixes = motion_brief.apply_brief(big, _brief(size="own", at=[2.0, 1.0]))
+    assert fixes and all("크기" not in f for f in fixes) and any("자리" in f for f in fixes)
+    assert motion_graphics.graphic_size(_graphic(out, "note"), 60) == \
+        pytest.approx(motion_graphics.graphic_size(_graphic(big, "note"), 60), abs=0.02)
+    # a mark far smaller than any size (the canvas won) has no size to fall short of
+    small = _edit(_ball(radius=0.2))
+    m = motion_edit.build(small, None, "u_b")
+    assert not any("크기" in w for w in motion_brief.brief_warnings(m, small, brief))
+    assert any("고른 크기보다 작음" in w for w in motion_brief.brief_warnings(m, small, _brief(size="double")))
+
+
+@pytest.mark.parametrize("mark", list(motion_brief.IMPORTABLE))
+def test_a_mark_brought_in_with_no_area_is_held_to_the_brief_as_drawn(mark):
+    brief, _ = motion_brief.ensure_mark_in_brief(_mark_brief(), mark, None)
+    assert brief["graphics"][0]["size"] == "own"
+    edit = _edit(motion_brief.imported_graphic(mark, 60, [4, 54]))
+    out, fixes = motion_brief.apply_brief(edit, brief)
+    assert fixes == [] and out == edit
+    assert motion_brief.brief_warnings(None, edit, brief) == []   # (no timeline bar: no motion to look at)

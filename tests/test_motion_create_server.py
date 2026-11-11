@@ -569,7 +569,7 @@ def test_a_brief_is_a_job_of_the_makers_queue(server):
     assert set(result["face"]) == {"canvas", "r", "anchors", "sizes"} and result["fresh"] == ["flame"]
     assert result["brief"] == GOOD_BRIEF and result["fixes"] == [] and result["usage"]["costUsd"] == 0
     assert set(result["face"]["anchors"]) == set(motion_graphics.ANCHORS)
-    assert set(result["face"]["sizes"]) == set(motion_brief.SIZES)
+    assert set(result["face"]["sizes"]) == set(motion_brief.SIZES_IN_R)   # (a mark's own size has none in r)
 
 
 def test_a_brief_and_a_make_never_go_at_once(server, monkeypatch):
@@ -598,7 +598,7 @@ def test_the_face_of_the_reference_avatar_is_the_reference_record():
     assert face["canvas"] == ref["canvas"] and abs(face["r"] - ref["r"]) < 0.5
     for name, (x, y) in ref["anchors"].items():
         assert abs(face["anchors"][name][0] - x) < 0.5 and abs(face["anchors"][name][1] - y) < 0.5, name
-    assert face["sizes"] == {s: motion_brief.size_target(s) for s in motion_brief.SIZES}
+    assert face["sizes"] == {s: motion_brief.size_target(s) for s in motion_brief.SIZES_IN_R}
     json.dumps(face)  # (all of it plain numbers)
     assert studio_server.face_of(Catalog(), {})["r"] == face["r"]  # (no face chosen: the sample face, as rigged)
 

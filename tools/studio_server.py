@@ -986,7 +986,8 @@ def face_of(catalog, selection):
     """{"canvas": [w, h], "r", "anchors": {anchor: [x, y]}, "sizes": {size: motion_brief.size_target}} of the
     selection's face (the sample face when none is chosen): its rig's marks (geometry["marks"], canvas px) with the head
     box the preview composes with (catalog_rig.reference_head_box), so the screen draws a brief's places on the avatar
-    it shows. The sizes are in r. ValueError (Korean) for a face the catalog has not got."""
+    it shows. The sizes are in r (those of SIZES_IN_R: a mark's own size, motion_brief.OWN, has none). ValueError
+    (Korean) for a face the catalog has not got."""
     face = selection.get(catalog_rig.FACE_SLOT) or catalog_rig.SAMPLE_FACE
     if catalog.item(catalog_rig.FACE_SLOT, face) is None:
         raise ValueError("selection의 얼굴 아이템을 카탈로그에서 찾지 못했습니다")
@@ -1001,7 +1002,7 @@ def face_of(catalog, selection):
     marks = rig.geometry["marks"]
     return {"canvas": [int(v) for v in canvas], "r": float(marks["r"]),
             "anchors": {a: [float(v) for v in marks[a]] for a in motion_graphics.ANCHORS},
-            "sizes": {s: motion_brief.size_target(s) for s in motion_brief.SIZES}}
+            "sizes": {s: motion_brief.size_target(s) for s in motion_brief.SIZES_IN_R}}
 
 
 EYE_BONES = ("eyes", "pupils")  # the bones of the eyes drawn at rest (part_of_track takes any bone it does not know

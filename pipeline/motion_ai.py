@@ -464,8 +464,9 @@ def brief_system_text():
         max_graphics=motion_graphics.MAX_GRAPHICS, max_pieces=motion_graphics.MAX_PIECES,
         coord=f"{motion_graphics.COORD:g}", reach=f"{motion_brief.REACH:g}", in_min=ranges["in"], out_min=ranges["out"],
         anchors=_anchor_lines(motion_graphics.reference()),
-        sizes="\n".join(f"- {size}: about {motion_brief.size_target(size):.1f} r across "
-                        f"({motion_brief.SIZE_TEXT[size]})" for size in motion_brief.SIZES),
+        sizes="\n".join([f"- {size}: about {motion_brief.size_target(size):.1f} r across "
+                         f"({motion_brief.SIZE_TEXT[size]})" for size in motion_brief.SIZES_IN_R] +
+                        [f"- {motion_brief.OWN}: {motion_brief.SIZE_TEXT[motion_brief.OWN]}"]),
         moves="\n".join(f"- {move}: it {motion_brief.MOVE_TEXT[move]}" for move in motion_brief.MOVES))
 
 

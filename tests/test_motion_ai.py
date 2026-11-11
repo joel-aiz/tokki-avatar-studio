@@ -775,8 +775,9 @@ def test_the_brief_system_text_has_only_what_a_brief_needs():
             assert name in t
     for anchor in motion_graphics.ANCHORS:
         assert f"{anchor}: {motion_ai.ANCHOR_ABOUT[anchor]}" in t
-    for size in motion_brief.SIZES:
+    for size in motion_brief.SIZES_IN_R:
         assert size in t and f"{motion_brief.size_target(size):.1f}" in t
+    assert f"- {motion_brief.OWN}: {motion_brief.SIZE_TEXT[motion_brief.OWN]}" in t     # (as drawn: no number)
     for move in motion_brief.MOVES:
         assert move in t
     for part in motion_parts.FIXED:
@@ -1062,6 +1063,16 @@ def test_the_mark_paragraph_names_the_mark_as_the_screen_does_and_its_anchor():
     assert _mark_paragraph("star_a", "도는 별", "star", "top") in content[-1]["text"]
     _, content = motion_ai.build_messages("불꽃", None, None, mark="sorry_drop")
     assert _mark_paragraph("sorry_drop", "큰 땀방울", "sorrydrop", "spot") in content[-1]["text"]
+
+
+def test_a_mark_drawn_in_parts_is_told_to_be_changed_as_one_picture():
+    for mark in ("thought", "swirl"):
+        for _, content in (motion_ai.build_brief_messages("불꽃", None, None, mark=mark),
+                           motion_ai.build_messages("불꽃", None, None, mark=mark)):
+            assert content[-1]["text"].count(motion_brief.SPLIT_TEXT) == 1
+    for _, content in (motion_ai.build_brief_messages("불꽃", None, None, mark="anger"),
+                       motion_ai.build_messages("불꽃", None, None, mark="anger")):
+        assert motion_brief.SPLIT_TEXT not in content[-1]["text"]
 
 
 def test_the_mark_follows_the_area_in_the_request():

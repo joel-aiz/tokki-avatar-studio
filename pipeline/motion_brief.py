@@ -36,7 +36,10 @@ import motion_graphics
 import motion_parts
 import rig_pose
 
-SIZES = ("half", "mark", "double", "head")   # a mark's size: half a mark, a mark, twice a mark, as wide as the head
+# a mark's size: half a mark, a mark, twice a mark, as wide as the head
+SIZES_IN_R = ("half", "mark", "double", "head")
+OWN = "own"           # a mark's size as it is drawn: not resized (the mark brought in); it has no size in r
+SIZES = (*SIZES_IN_R, OWN)
 MOVES = ("rise", "fall", "stay", "spread", "shake")
 KINDS = ("mark", "effect")
 TOLERANCE = 0.25      # a mark's size may be this share off the size chosen (the made motion is fitted to it)
@@ -59,7 +62,8 @@ MAX_BARS = 2 * (len(motion_parts.FIXED) + motion_graphics.MAX_GRAPHICS)   # the 
 MOVE_TEXT = {"rise": "rises", "fall": "falls", "stay": "stays in place", "spread": "spreads outward",
              "shake": "shakes"}
 SIZE_TEXT = {"half": "half as big as the middle existing mark", "mark": "as big as the middle existing mark",
-             "double": "twice as big as the middle existing mark", "head": "as wide as the head"}
+             "double": "twice as big as the middle existing mark", "head": "as wide as the head",
+             OWN: "the size it is drawn in; the studio does not resize it (the mark the designer brought in has it)"}
 
 
 def _schema():
@@ -87,7 +91,8 @@ def _schema():
                         "(x0 < x1, y0 < y1); mark: [0, 0, 0, 0]"),
         "size": {"type": "string", "enum": list(SIZES),
                  "description": "mark: half | mark | double of the middle existing mark's size, or head: as wide as "
-                                "the head; effect: \"mark\""},
+                                "the head, or own: as it is drawn, not resized (only for a mark the designer brought "
+                                "in); effect: \"mark\""},
         "move": {"type": "string", "enum": list(MOVES)},
         "count": whole,
         "from": {**whole, "description": "the frame it is shown from"},
@@ -390,9 +395,12 @@ def clean_area(area):
 
 def size_target(size):
     """The size of a mark, in r, a size name stands for: the middle existing mark's (the reference face's
-    "markMid"), half of it, twice it, or the head's width."""
+    "markMid"), half of it, twice it, or the head's width. OWN (as it is drawn) is a size name too but has no size in
+    r: asking for it is a ValueError (Korean); callers go through SIZES_IN_R."""
     if size not in SIZES:
         raise ValueError(f"크기(size)는 {', '.join(SIZES)} 중 하나여야 합니다 ({_short(size)})")
+    if size == OWN:
+        raise ValueError("크기(size) own은 그려진 그대로의 크기라 r로 나타낼 수 없습니다")
     ref = motion_graphics.reference()
     return {"half": 0.5 * ref["markMid"], "mark": ref["markMid"], "double": 2 * ref["markMid"],
             "head": ref["head"]}[size]
@@ -533,13 +541,24 @@ def _split_path(shape):
     return [{**shape, "d": motion_graphics._write_d(c)} for c in chunks]
 
 
+def _record(mark):
+    """The reference record of a mark that can be brought in ({"anchor", "shapes"}, a copy; the record is read once).
+    ValueError (Korean) for a mark that cannot be."""
+    if clean_mark(mark) is None:
+        raise ValueError("기호: 가져올 기호가 없습니다")
+    return motion_graphics.reference()["marks"][mark]
+
+
+def _shapes_of(record):
+    """The shapes of a record, a path too long for a shape cut into shapes (_split_path)."""
+    return [part for s in record["shapes"] for part in _split_path(s)]
+
+
 def imported_shapes(mark):
     """The shapes of the mark brought in (a copy of the reference record's, in r), a path too long for a shape cut into
     shapes (_split_path: the thought bubble's and the swirl's are), so cleaning them changes nothing. ValueError
     (Korean) for a mark that cannot be brought in."""
-    if clean_mark(mark) is None:
-        raise ValueError("기호: 가져올 기호가 없습니다")
-    return [part for s in motion_graphics.reference()["marks"][mark]["shapes"] for part in _split_path(s)]
+    return _shapes_of(_record(mark))
 
 
 def imported_graphic(mark, frames, face_span):
@@ -548,7 +567,8 @@ def imported_graphic(mark, frames, face_span):
     [0, 0]. It comes in over SHOW_FRAMES frames to be fully shown from the start of the `face_span` ([on, off] frames;
     None: all through) to its end, then goes out the same way, kept off the frames at the ends of the motion that
     cleaning hides (motion_graphics.HIDDEN_ENDS). ValueError (Korean) for a mark that cannot be brought in."""
-    shapes = imported_shapes(mark)
+    record = _record(mark)
+    shapes = _shapes_of(record)
     pop = motion_graphics.SHOW_FRAMES
     first = motion_graphics.HIDDEN_ENDS + pop   # (the first frame it may be fully shown)
     last = frames - first
@@ -557,46 +577,81 @@ def imported_graphic(mark, frames, face_span):
     end = max(min(off, last), start)
     shows = dict(sorted({start - pop: 0, start: 100, end: 100, end + pop: 0}.items()))
     keys = motion_graphics.clean_piece_keys([{"frame": f, "show": s} for f, s in shows.items()], frames, [], "기호")
-    return {"name": IMPORTABLE[mark], "anchor": motion_graphics.reference()["marks"][mark]["anchor"],
+    return {"name": IMPORTABLE[mark], "anchor": record["anchor"],
             "pieces": [{"pivot": [0, 0], "shapes": shapes, "keys": keys}]}
 
 
 def _size_in(box):
-    """The biggest size name (SIZES, "half" at least) whose mark fits the box: its corner-to-corner size is within the
-    box's diagonal (and, for "head", which is a width, the box is as wide as the head)."""
-    diagonal, width = math.hypot(box[2] - box[0], box[3] - box[1]), box[2] - box[0]
-    for size in reversed(SIZES):
-        if size_target(size) <= (width if size == "head" else diagonal):
+    """The biggest size name (SIZES_IN_R, "half" at least) whose size in r is within the box's shorter side, so the
+    mark fits whichever way it is drawn (a 2 by 12 box gives "half", not "double")."""
+    side = min(box[2] - box[0], box[3] - box[1])
+    for size in reversed(SIZES_IN_R):
+        if size_target(size) <= side:
             return size
     return "half"
 
 
+SPLIT_TEXT = "Some of its shapes are parts of one drawing: change them together, as one picture."
+
+
 def mark_text(mark):
     """The paragraph that tells the AI of the mark the designer brought in: its label, the new graphic's name and anchor
-    and its shapes (imported_shapes) in r, to be changed as the request asks, its name kept. ValueError (Korean) for a
+    and its shapes (imported_shapes) in r, to be changed as the request asks, its name kept. Where a shape had to be cut
+    into several (the thought bubble, the swirl) it says they are one picture (SPLIT_TEXT). ValueError (Korean) for a
     mark that cannot be brought in."""
-    shapes = imported_shapes(mark)   # (refuses a mark it cannot)
-    anchor = motion_graphics.reference()["marks"][mark]["anchor"]
+    record = _record(mark)
+    shapes = _shapes_of(record)
+    split = f" {SPLIT_TEXT}" if len(shapes) != len(record["shapes"]) else ""
     return (f'The designer brought the existing mark {mark_label(mark)} in as the new graphic "{IMPORTABLE[mark]}" '
-            f"(anchor {anchor}), shapes: {json.dumps(shapes, ensure_ascii=False)}. Change it as the request asks "
-            "(colour, shape, move, when it shows); keep its name.")
+            f"(anchor {record['anchor']}), shapes: {json.dumps(shapes, ensure_ascii=False)}.{split} Change it as the "
+            "request asks (colour, shape, move, when it shows); keep its name.")
+
+
+def _seat_mark(g, area, fixes):
+    """The brief's graphic g (changed here) as a mark seated in the area: kind mark (an effect is turned, its box
+    neutral), the area's anchor, the middle of its box (kept within a mark's reach) as its place and the size
+    _size_in gives. Each thing changed is said in `fixes`."""
+    where, box = f"새 그림 {g['name']}", area["box"]
+    if g["kind"] != "mark":
+        fixes.append(f"{where}: 종류 {g['kind']} → mark (가져온 기호는 {AREA_SAID} 가운데에 놓음)")
+        g["kind"], g["box"] = "mark", list(NEUTRAL["box"])
+    if g["anchor"] != area["anchor"]:
+        fixes.append(f"{where}: 기준점 {g['anchor']} → {area['anchor']} ({AREA_SAID})")
+        g["anchor"] = area["anchor"]
+    middle = [round((box[0] + box[2]) / 2, 3) + 0.0, round((box[1] + box[3]) / 2, 3) + 0.0]
+    place = [_within(v, motion_graphics.COORD) for v in middle]
+    if place != g["at"]:
+        said = AREA_SAID if place == middle else f"{AREA_SAID}의 가운데, 기준점에서 {motion_graphics.COORD:g}r 안으로"
+        fixes.append(f"{where}: 자리 {_list_text(g['at'])} → {_list_text(place)} ({said})")
+        g["at"] = place
+    size = _size_in(box)
+    if size != g["size"]:
+        fixes.append(f"{where}: 크기 {SIZE_LABELS[g['size']]} → {SIZE_LABELS[size]} ({AREA_SAID}에 맞춤)")
+        g["size"] = size
 
 
 def ensure_mark_in_brief(brief, mark, area):
     """(the brief with the graphic of the mark the designer brought in (IMPORTABLE[mark]) in it; what that changed, a
-    line for each thing changed). One the brief has already is left as it is. Else it is added as a mark
-    (default_graphic, on the mark's own anchor) and, when the brief limits the parts, to the parts to change; where
-    the brief is full (motion_graphics.MAX_GRAPHICS) the last graphic is left out for it (the designer picked this
-    one), with its bar of the timeline and its part. With an area (clean_area's form) drawn, the mark takes the
-    area's anchor, sits at the middle of its box (kept within a mark's reach) and is as big as the box's diagonal
-    allows (_size_in). The brief given is not changed; with no mark (None) nothing is. ValueError (Korean) for a mark
-    that cannot be brought in or an area that is wrong."""
+    line for each thing changed). The server calls it after seat_in_area, which seats all the new graphics of the make
+    in the area at a mark's size ("mark", "half" in a small box): the graphic of this mark is sized by the box here.
+    A graphic of that name the brief has already: with an area it is made a mark (an effect is turned) and seated in
+    the area (_seat_mark: the area's anchor, the middle of its box as its place, the size the box allows, each change
+    said); with no area it is left as it is. Else it is added as a mark (default_graphic, on the mark's own anchor)
+    and, when the brief limits the parts, to the parts to change; where the brief is full
+    (motion_graphics.MAX_GRAPHICS) the last graphic is left out for it (the designer picked this one), with its bar of
+    the timeline and its part. With no area it keeps its own size (OWN: apply_brief does not resize it) and sits where
+    it is drawn (its first seen centre, in r from the anchor), so holding the made motion to the brief changes
+    nothing in it. With an area (clean_area's form) it is seated as above. The brief given is not changed; with no
+    mark (None) nothing is. ValueError (Korean) for a mark that cannot be brought in or an area that is wrong."""
     out, fixes = copy.deepcopy(brief), []
     if clean_mark(mark) is None:
         return out, fixes
     area = clean_area(area)
     name, label = IMPORTABLE[mark], mark_label(mark)
-    if any(g["name"] == name for g in out["graphics"]):
+    have = next((g for g in out["graphics"] if g["name"] == name), None)
+    if have is not None:
+        if area is not None:
+            _seat_mark(have, area, fixes)
         return out, fixes
     where, part = f"새 그림 {name}", f"graphic:{name}"
     limited = bool(out["parts"])
@@ -604,27 +659,16 @@ def ensure_mark_in_brief(brief, mark, area):
         last = out["graphics"].pop()["name"]
         out["timeline"] = [t for t in out["timeline"] if t["target"] != f"graphic:{last}"]
         out["parts"] = [p for p in out["parts"] if p != f"graphic:{last}"]
-        fixes.append(f"새 그림 {last}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 디자이너가 가져온 기호 {label}의 자리를 냄)")
+        fixes.append(f"새 그림 {last}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 디자이너가 가져온 기호 {label}의 "
+                     "자리를 냄)")
+    drawn = imported_graphic(mark, out["frames"], None)
     g = default_graphic(name, label, "mark", out["frames"])
-    anchor = motion_graphics.reference()["marks"][mark]["anchor"]
-    g["anchor"] = anchor
-    fixes.append(f"{where}: 지시서에 없어 디자이너가 가져온 기호 {label}의 모양으로 더함 (기준점 {anchor})")
+    g["anchor"], g["size"] = drawn["anchor"], OWN
+    g["at"] = [round(v, 3) + 0.0 for v in _first_centre(drawn, out["frames"])]
+    fixes.append(f"{where}: 지시서에 없어 디자이너가 가져온 기호 {label}의 모양으로 더함 (기준점 {g['anchor']}"
+                 f"{'' if area is not None else ', 그려진 크기와 자리 그대로'})")
     if area is not None:
-        box = area["box"]
-        if area["anchor"] != g["anchor"]:
-            fixes.append(f"{where}: 기준점 {g['anchor']} → {area['anchor']} ({AREA_SAID})")
-            g["anchor"] = area["anchor"]
-        middle = [round((box[0] + box[2]) / 2, 3) + 0.0, round((box[1] + box[3]) / 2, 3) + 0.0]
-        place = [_within(v, motion_graphics.COORD) for v in middle]
-        if place != g["at"]:
-            said = AREA_SAID if place == middle else \
-                f"{AREA_SAID}의 가운데, 기준점에서 {motion_graphics.COORD:g}r 안으로"
-            fixes.append(f"{where}: 자리 {_list_text(g['at'])} → {_list_text(place)} ({said})")
-            g["at"] = place
-        size = _size_in(box)
-        if size != g["size"]:
-            fixes.append(f"{where}: 크기 {SIZE_LABELS[g['size']]} → {SIZE_LABELS[size]} ({AREA_SAID}에 맞춤)")
-            g["size"] = size
+        _seat_mark(g, area, fixes)
     out["graphics"].append(g)
     if limited and not motion_parts.in_scope(part, out["parts"]):
         out["parts"].append(part)
@@ -642,7 +686,7 @@ OFF_REST = 1e-3     # a track this far from its rest value has left it (a timeli
 MOVED = 0.5         # r a graphic's centre (or its pieces' spread) changes by to count as rising, falling, spreading
 TURNS = 2           # a piece whose x or rotate turns back more often than this shakes
 
-SIZE_LABELS = {"half": "기호의 ½", "mark": "기호만큼", "double": "기호의 2배", "head": "머리만큼"}
+SIZE_LABELS = {"half": "기호의 ½", "mark": "기호만큼", "double": "기호의 2배", "head": "머리만큼", OWN: "원래 크기"}
 MOVE_LABELS = {"rise": "솟아오름", "fall": "떨어짐", "stay": "제자리", "spread": "퍼짐", "shake": "흔들림"}
 
 
@@ -770,16 +814,20 @@ def _mark_size(g, size, frames):
 
 
 def _as_mark(g, b, frames, fixes, where):
-    """The mark at the brief's size (within TOLERANCE, else scaled about its anchor to it) and its first seen centre
-    at the brief's place (within PLACE_SLACK, else moved there)."""
-    target, now = size_target(b["size"]), _mark_size(g, b["size"], frames)
-    if now <= 0:
-        return g
-    if abs(now / target - 1) > TOLERANCE:
-        g = _scale(g, target / now, fixes, where)
-        fixes.append(f"{where}: 크기 {now:.1f}r → {_mark_size(g, b['size'], frames):.1f}r "
-                     f"(지시서의 크기 {SIZE_LABELS[b['size']]})")
+    """The mark at the brief's size (within TOLERANCE, else scaled about its anchor to it; not OWN, which is left as it
+    is drawn) and its first seen centre at the brief's place (within PLACE_SLACK, else moved there). A mark never seen
+    is left as it is."""
+    if b["size"] != OWN:
+        target, now = size_target(b["size"]), _mark_size(g, b["size"], frames)
+        if now <= 0:
+            return g
+        if abs(now / target - 1) > TOLERANCE:
+            g = _scale(g, target / now, fixes, where)
+            fixes.append(f"{where}: 크기 {now:.1f}r → {_mark_size(g, b['size'], frames):.1f}r "
+                         f"(지시서의 크기 {SIZE_LABELS[b['size']]})")
     centre = _first_centre(g, frames)
+    if centre is None:
+        return g
     dx, dy = b["at"][0] - centre[0], b["at"][1] - centre[1]
     if math.hypot(dx, dy) > PLACE_SLACK:
         g = motion_graphics.graphic_shifted(g, dx, dy)
@@ -899,10 +947,11 @@ def _graphic_warnings(g, b, frames):
     if not shown:
         return out
     if b["kind"] == "mark":
-        target, now = size_target(b["size"]), _mark_size(g, b["size"], frames)
-        if now < (1 - TOLERANCE) * target:
-            out.append(f"{where}: 고른 크기보다 작음(캔버스) ({now:.1f}r, 지시서 {SIZE_LABELS[b['size']]} "
-                       f"{target:.1f}r)")
+        if b["size"] != OWN:   # (as drawn it has no size to fall short of)
+            target, now = size_target(b["size"]), _mark_size(g, b["size"], frames)
+            if now < (1 - TOLERANCE) * target:
+                out.append(f"{where}: 고른 크기보다 작음(캔버스) ({now:.1f}r, 지시서 {SIZE_LABELS[b['size']]} "
+                           f"{target:.1f}r)")
     else:
         ext, box = motion_graphics.graphic_extent(g, frames), b["box"]
         if ext[2] - ext[0] < FILL * (box[2] - box[0]) - 1e-6 and ext[3] - ext[1] < FILL * (box[3] - box[1]) - 1e-6:
@@ -992,7 +1041,9 @@ def brief_text(brief):
                  if brief["graphics"] else "- New graphics: none")
     for i, g in enumerate(brief["graphics"], 1):
         head = f'{json.dumps(g["name"])} ({json.dumps(g["what"], ensure_ascii=False)}), anchor {g["anchor"]}'
-        if g["kind"] == "mark":
+        if g["kind"] == "mark" and g["size"] == OWN:
+            kind = f"a mark: it sits at {_list_text(g['at'])}, at {SIZE_TEXT[OWN]}"
+        elif g["kind"] == "mark":
             kind = (f"a mark: it sits at {_list_text(g['at'])}, about {size_target(g['size']):.1f} r across "
                     f"({SIZE_TEXT[g['size']]})")
         else:
