@@ -52,6 +52,7 @@ def test_the_reference_marks_are_in_the_shape_format():
             assert 0.3 <= s.get("opacity", 1) <= 1
     lo, hi = ref["strokes"]
     assert 0 < lo <= hi and ref["markMax"] > 0 and ref["speed"] > 0
+    assert 0 < ref["markMid"] < ref["markMax"] < ref["head"]  # (the middle mark; the head's width, in r)
 
 
 # ---- clean_graphics

@@ -1,0 +1,345 @@
+"""The motion maker's brief (지시서): what the designer settles before a motion is made, and the form it is held in.
+
+A brief is {"parts", "frames", "graphics", "timeline", "note"}:
+  parts     the parts to change (motion_parts: FIXED, "mark:<mark>", "graphic:<name>", and the groups "mark" and
+            "graphic"); [] is the whole motion
+  frames    the length (a base keeps its own)
+  graphics  each new graphic of the motion, a mark or an effect (KINDS), with its anchor and, in r from the anchor
+            (the eye radius; y down), a mark's place (`at`) and size (SIZES) or an effect's area (`box`: all it shows
+            over the whole time it is seen), how it moves (MOVES), how many, and the frames it is shown from and to
+  timeline  the bars the designer sets: a part (or "graphic:<name>") and the frames it is on from and to
+  note      what the AI read the request as
+The AI fills the same form (BRIEF_SCHEMA). clean_brief takes it from the screen or the AI, as motion_edit.clean_edit
+takes the edit layer: a wrong format or a name it does not know is refused (ValueError), the rest is cut or moved and
+said. The server holds the made motion to the brief within TOLERANCE (a mark's size, as a share) and TIMING_SLACK (the
+frames a bar of the timeline may be off).
+
+The reference face's record (catalog/motion_graphics_reference.json) gives the sizes in r. It is read when it is
+needed (motion_graphics.reference()), not when this module is imported.
+"""
+import copy
+import json
+import math
+
+import motion_edit
+import motion_graphics
+import motion_parts
+import rig_pose
+
+SIZES = ("half", "mark", "double", "head")   # a mark's size: half a mark, a mark, twice a mark, as wide as the head
+MOVES = ("rise", "fall", "stay", "spread", "shake")
+KINDS = ("mark", "effect")
+TOLERANCE = 0.25      # a mark's size may be this share off the size chosen (the made motion is fitted to it)
+TIMING_SLACK = 6      # frames a bar of the timeline may be off in the made motion before it is warned about
+MAX_WHAT = 60         # characters of a graphic's one-line description
+MAX_NOTE = 300
+REACH = motion_graphics.COORD + motion_graphics.MOVE   # |a value of an effect's box| in r: a shape and its move
+
+KEYS = ("parts", "frames", "graphics", "timeline", "note")
+GRAPHIC_KEYS = ("name", "what", "kind", "anchor", "at", "box", "size", "move", "count", "from", "to")
+# the fields every graphic has, and those of a kind alone (the others are left as they are, not looked at)
+GRAPHIC_ALWAYS = ("name", "what", "kind", "anchor", "move", "count", "from", "to")
+GRAPHIC_OF_KIND = {"mark": ("at", "size"), "effect": ("box",)}
+NEUTRAL = {"at": [0, 0], "box": [0, 0, 0, 0], "size": "mark"}   # what a field a kind does not use holds when left out
+LINE_KEYS = ("target", "from", "to")
+
+MOVE_TEXT = {"rise": "rises", "fall": "falls", "stay": "stays in place", "spread": "spreads outward",
+             "shake": "shakes"}
+SIZE_TEXT = {"half": "half as big as the middle existing mark", "mark": "as big as the middle existing mark",
+             "double": "twice as big as the middle existing mark", "head": "as wide as the head"}
+
+
+def _schema():
+    """The answer's form: every field required, none optional (as motion_graphics.GRAPHICS_SCHEMA). A field a kind
+    does not use is [0, 0] / [0, 0, 0, 0] / "mark"."""
+    num, whole = {"type": "number"}, {"type": "integer"}
+
+    def obj(props, about=None):
+        out = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+        return {**out, "description": about} if about else out
+
+    def arr(items, about=None):
+        out = {"type": "array", "items": items}
+        return {**out, "description": about} if about else out
+    marks = ", ".join(rig_pose.MARK_CLIPS)
+    graphic = obj({
+        "name": {"type": "string", "description": "a-z then a-z0-9, at most 16"},
+        "what": {"type": "string", "description": f"what it is, in a few words (at most {MAX_WHAT} characters)"},
+        "kind": {"type": "string", "enum": list(KINDS),
+                 "description": "mark: a comic mark, sits at a place; effect: fills an area (fire, a cloud, sparkles)"},
+        "anchor": {"type": "string", "enum": list(motion_graphics.ANCHORS)},
+        "at": arr(num, "mark: [x, y] in r from the anchor where it sits ([0, 0]: where the existing marks sit); "
+                       "effect: [0, 0]"),
+        "box": arr(num, "effect: [x0, y0, x1, y1] in r from the anchor, all it shows over the whole time it is seen "
+                        "(x0 < x1, y0 < y1); mark: [0, 0, 0, 0]"),
+        "size": {"type": "string", "enum": list(SIZES),
+                 "description": "mark: half | mark | double of the middle existing mark's size, or head: as wide as "
+                                "the head; effect: \"mark\""},
+        "move": {"type": "string", "enum": list(MOVES)},
+        "count": whole,
+        "from": {**whole, "description": "the frame it is shown from"},
+        "to": {**whole, "description": "the frame it is shown to"}})
+    line = obj({"target": {"type": "string", "description": "a part id, or graphic:<name>"},
+                "from": whole, "to": whole})
+    return obj({
+        "parts": arr({"type": "string"},
+                     "the parts to change, [] for the whole motion: eyes, brows, mouth, cheeks, head, arm_L, arm_R, "
+                     "body, mark (every mark), mark:<name> (" + marks + "), graphic (every new graphic), "
+                     "graphic:<name>"),
+        "frames": whole,
+        "graphics": arr(graphic, "the new graphics of the motion (marks and effects), none if it needs none"),
+        "timeline": arr(line, "when each part, and each graphic, is on, in frames"),
+        "note": {"type": "string", "description": "how the request was read, in a sentence"}})
+
+
+BRIEF_SCHEMA = _schema()
+
+
+# ---- cleaning
+
+def _short(v):
+    s = v if isinstance(v, str) else repr(v)
+    return s if len(s) <= 40 else s[:40] + "…"
+
+
+def _number(v, where):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ValueError(f"{where}: 숫자가 아닙니다 ({_short(v)})")
+    return float(v)
+
+
+def _whole(v, where):
+    x = _number(v, where)
+    if x != int(x):
+        raise ValueError(f"{where}: 정수가 아닙니다 ({_short(v)})")
+    return int(x)
+
+
+def _numbers(v, count, where):
+    if not isinstance(v, list) or len(v) != count:
+        raise ValueError(f"{where}: 숫자 {count}개의 목록이어야 합니다 ({_short(v)})")
+    return [_number(x, where) for x in v]
+
+
+def _obj(x, where, keys, required):
+    """x, a dict of known fields with the required ones in it."""
+    if not isinstance(x, dict):
+        raise ValueError(f"{where}: 객체여야 합니다 ({_short(x)})")
+    extra = set(x) - set(keys)
+    if extra:
+        raise ValueError(f"{where}: 모르는 항목 {', '.join(sorted(_short(str(e)) for e in extra))}")
+    missing = [k for k in required if k not in x]
+    if missing:
+        raise ValueError(f"{where}: 빠진 항목 {', '.join(missing)}")
+    return x
+
+
+def _list(x, where):
+    if not isinstance(x, list):
+        raise ValueError(f"{where}: 목록이어야 합니다 ({_short(x)})")
+    return x
+
+
+def _text(x, limit, where, fixes):
+    """A text cut to `limit` characters, said."""
+    if not isinstance(x, str):
+        raise ValueError(f"{where}: 글이어야 합니다 ({_short(x)})")
+    if len(x) > limit:
+        fixes.append(f"{where}: {len(x)}자 → {limit}자 (글자 수 상한이라 뒤를 뺌)")
+        return x[:limit]
+    return x
+
+
+def _part(part, where, groups):
+    """A part id: a FIXED part, "mark:<mark>", "graphic:<name>", and with `groups` the groups "mark" and "graphic"."""
+    if isinstance(part, str):
+        if part in motion_parts.FIXED or (groups and part in motion_parts.GROUPS):
+            return part
+        kind, _, name = part.partition(":")
+        if (kind == "mark" and name in rig_pose.MARK_CLIPS) or (
+                kind == "graphic" and motion_graphics.NAME.fullmatch(name)):
+            return part
+    raise ValueError(f"{where}: 모르는 부위입니다 ({_short(part)})")
+
+
+def _parts(parts, where, groups=True):
+    """The parts of a list, each once (in the order given)."""
+    out = []
+    for part in _list(parts, where):
+        part = _part(part, where, groups)
+        if part not in out:
+            out.append(part)
+    return out
+
+
+def _span(start, end, frames, where, fixes):
+    """(from, to) of a stretch of frames within 0..frames: a stretch the wrong way round or with nothing in the motion
+    is refused; one that reaches past the ends is cut and said."""
+    a, b = _whole(start, f"{where}: 구간의 시작"), _whole(end, f"{where}: 구간의 끝")
+    if a >= b:
+        raise ValueError(f"{where}: 구간이 거꾸로이거나 비었습니다 ({a}~{b})")
+    lo, hi = min(max(a, 0), frames), min(max(b, 0), frames)
+    if lo >= hi:
+        raise ValueError(f"{where}: 구간이 길이({frames}프레임) 밖입니다 ({a}~{b})")
+    if (lo, hi) != (a, b):
+        fixes.append(f"{where}: 구간 {a}~{b} → {lo}~{hi} (길이 0~{frames}프레임 안으로)")
+    return lo, hi
+
+
+def _graphic(g, index, frames, fixes):
+    """One graphic, cleaned: every field there (those a kind does not use as they were, else neutral)."""
+    where = f"새 그림 {index + 1}"
+    g = _obj(g, where, GRAPHIC_KEYS, GRAPHIC_ALWAYS)
+    name = g["name"]
+    if not isinstance(name, str) or not motion_graphics.NAME.fullmatch(name):
+        raise ValueError(f"{where}: 이름은 영소문자로 시작하는 영소문자·숫자 16자 이하여야 합니다 ({_short(name)})")
+    where = f"새 그림 {name}"
+    kind = g["kind"]
+    if kind not in KINDS:
+        raise ValueError(f"{where}: 종류(kind)는 {', '.join(KINDS)} 중 하나여야 합니다 ({_short(kind)})")
+    _obj(g, where, GRAPHIC_KEYS, GRAPHIC_OF_KIND[kind])
+    out = {"name": name, "what": _text(g["what"], MAX_WHAT, f"{where} 설명", fixes), "kind": kind}
+    if not isinstance(g["anchor"], str) or g["anchor"] not in motion_graphics.ANCHORS:
+        raise ValueError(f"{where}: 기준점(anchor)은 {', '.join(motion_graphics.ANCHORS)} 중 하나여야 합니다 "
+                         f"({_short(g['anchor'])})")
+    out["anchor"] = g["anchor"]
+    place = size = box = None
+    if kind == "mark":
+        place = _numbers(g["at"], 2, f"{where} 자리(at)")
+        if any(abs(v) > motion_graphics.COORD for v in place):
+            raise ValueError(f"{where}: 자리(at)는 기준점에서 {motion_graphics.COORD:g}r 안이어야 합니다 ({place})")
+        size = g["size"]
+        if size not in SIZES:
+            raise ValueError(f"{where}: 크기(size)는 {', '.join(SIZES)} 중 하나여야 합니다 ({_short(size)})")
+    else:
+        box = _numbers(g["box"], 4, f"{where} 영역(box)")
+        if box[0] >= box[2] or box[1] >= box[3] or any(abs(v) > REACH for v in box):
+            raise ValueError(f"{where}: 영역(box)은 x0<x1, y0<y1이고 기준점에서 {REACH:g}r 안이어야 합니다 ({box})")
+    out["at"] = place if place is not None else copy.deepcopy(g.get("at", NEUTRAL["at"]))
+    out["box"] = box if box is not None else copy.deepcopy(g.get("box", NEUTRAL["box"]))
+    out["size"] = size if size is not None else copy.deepcopy(g.get("size", NEUTRAL["size"]))
+    if g["move"] not in MOVES:
+        raise ValueError(f"{where}: 움직임(move)은 {', '.join(MOVES)} 중 하나여야 합니다 ({_short(g['move'])})")
+    out["move"] = g["move"]
+    count = _whole(g["count"], f"{where} 개수(count)")
+    out["count"] = min(max(count, 1), motion_graphics.MAX_PIECES)
+    if out["count"] != count:
+        fixes.append(f"{where}: 개수 {count} → {out['count']} (범위 1~{motion_graphics.MAX_PIECES})")
+    out["from"], out["to"] = _span(g["from"], g["to"], frames, where, fixes)
+    return out
+
+
+def _timeline(lines, frames, fixes):
+    out, seen = [], set()
+    for i, line in enumerate(_list(lines, "타이밍")):
+        line = _obj(line, f"타이밍 {i + 1}", LINE_KEYS, LINE_KEYS)
+        target = _part(line["target"], "타이밍의 대상", groups=False)
+        where = f"타이밍 {target}"
+        if target in seen:
+            fixes.append(f"{where}: 같은 대상이 둘 이상이라 앞의 것만 둠")
+            continue
+        seen.add(target)
+        start, end = _span(line["from"], line["to"], frames, where, fixes)
+        out.append({"target": target, "from": start, "to": end})
+    return out
+
+
+def clean_brief(brief, base):
+    """(a cleaned brief, what it fixed) from a brief the screen sent or the AI gave. A wrong format, a name it does
+    not know (a part, an anchor, a size, a kind, a move) and a value out of its limits that cannot be cut are refused
+    (ValueError, in Korean). A length other than the base's is the base's (a base keeps its length), a stretch of
+    frames past the length is cut to it, and what is over a limit of number or length (the graphics, a graphic's
+    count, a text) is cut: each said.
+    A field a graphic's kind does not use (a mark's box, an effect's at and size) is not looked at and is kept."""
+    b = _obj(brief, "지시서", KEYS, KEYS)
+    fixes = []
+    frames = _whole(b["frames"], "길이")
+    if base is not None:
+        if frames != base.frames:
+            fixes.append(f"길이: {frames}프레임 → {base.frames}프레임 (베이스 길이)")
+        frames = base.frames
+    elif not motion_edit.FRAMES[0] <= frames <= motion_edit.FRAMES[1]:
+        raise ValueError(f"길이는 {motion_edit.FRAMES[0]}~{motion_edit.FRAMES[1]}프레임이어야 합니다 ({frames})")
+    parts = _parts(b["parts"], "고칠 부위")
+    graphics = _list(b["graphics"], "새 그림")
+    if len(graphics) > motion_graphics.MAX_GRAPHICS:
+        fixes.append(f"새 그림 {len(graphics)}개 → {motion_graphics.MAX_GRAPHICS}개 (상한이라 뒤의 것을 뺌)")
+        graphics = graphics[:motion_graphics.MAX_GRAPHICS]
+    graphics = [_graphic(g, i, frames, fixes) for i, g in enumerate(graphics)]
+    names = [g["name"] for g in graphics]
+    if len(set(names)) != len(names):
+        raise ValueError(f"새 그림의 이름이 겹칩니다 ({', '.join(sorted({n for n in names if names.count(n) > 1}))})")
+    timeline = _timeline(b["timeline"], frames, fixes)
+    note = _text(b["note"], MAX_NOTE, "메모", fixes)
+    return {"parts": parts, "frames": frames, "graphics": graphics, "timeline": timeline, "note": note}, fixes
+
+
+def clean_scope(scope):
+    """The parts a scope names: {"mode": "all"} is [] (the whole motion), {"mode": "parts", "parts": [...]} its parts
+    (each once; none chosen is [] too), None is []. A wrong form or a part not known is refused (ValueError)."""
+    if scope is None:
+        return []
+    scope = _obj(scope, "고칠 범위", ("mode", "parts"), ("mode",))
+    if scope["mode"] == "all":
+        return []
+    if scope["mode"] != "parts":
+        raise ValueError(f"고칠 범위: mode는 all 또는 parts여야 합니다 ({_short(scope['mode'])})")
+    return _parts(_obj(scope, "고칠 범위", ("mode", "parts"), ("mode", "parts"))["parts"], "고칠 범위의 부위")
+
+
+# ---- the sizes, and a graphic to start from
+
+def size_target(size):
+    """The size of a mark, in r, a size name stands for: the middle existing mark's (the reference face's
+    "markMid"), half of it, twice it, or the head's width."""
+    if size not in SIZES:
+        raise ValueError(f"크기(size)는 {', '.join(SIZES)} 중 하나여야 합니다 ({_short(size)})")
+    ref = motion_graphics.reference()
+    return {"half": 0.5 * ref["markMid"], "mark": ref["markMid"], "double": 2 * ref["markMid"],
+            "head": ref["head"]}[size]
+
+
+def default_graphic(name, what, kind, frames):
+    """A new graphic as the screen starts it (a "+ new graphic" and a change of kind): the marks' spot with no move
+    and one piece, shown all through. A mark sits where the existing marks do, at the size of one; an effect has the
+    square of twice that around the place, as its area."""
+    if kind not in KINDS:
+        raise ValueError(f"종류(kind)는 {', '.join(KINDS)} 중 하나여야 합니다 ({_short(kind)})")
+    half = size_target("double") / 2
+    return {"name": name, "what": what, "kind": kind, "anchor": "spot", "at": [0, 0],
+            "box": [-half, -half, half, half] if kind == "effect" else [0, 0, 0, 0], "size": "mark",
+            "move": "stay", "count": 1, "from": 0, "to": frames}
+
+
+# ---- the brief for the AI
+
+def _list_text(values):
+    return "[" + ", ".join(f"{v:g}" for v in values) + "]"
+
+
+def brief_text(brief):
+    """The brief (cleaned) as the text the AI is given: the parts, the length, each graphic with its kind and what it
+    gives in r (a mark: its place and its size; an effect: the box all it shows is to stay in), and the timeline.
+    A text of the designer's or the AI's is quoted: it stays within its line."""
+    parts = ", ".join(brief["parts"]) if brief["parts"] else "the whole motion (no limit on the parts)"
+    lines = ["Brief (the designer has settled these: follow them):",
+             f"- Parts to change: {parts}",
+             f"- Length: {brief['frames']} frames"]
+    lines.append("- New graphics (r: the eye radius; x to the right, y down, both from the graphic's anchor):"
+                 if brief["graphics"] else "- New graphics: none")
+    for i, g in enumerate(brief["graphics"], 1):
+        head = f'{json.dumps(g["name"])} ({json.dumps(g["what"], ensure_ascii=False)}), anchor {g["anchor"]}'
+        if g["kind"] == "mark":
+            kind = (f"a mark: it sits at {_list_text(g['at'])}, about {size_target(g['size']):.1f} r across "
+                    f"({SIZE_TEXT[g['size']]})")
+        else:
+            kind = (f"an effect: all it draws, over the whole time it is shown, stays inside the box "
+                    f"{_list_text(g['box'])} and fills most of it")
+        lines.append(f"  {i}. {head}, {kind}. It {MOVE_TEXT[g['move']]}. Count {g['count']}. "
+                     f"Shown from frame {g['from']} to {g['to']}.")
+    if brief["timeline"]:
+        lines.append("- Timing, in frames: " + "; ".join(f"{t['target']} {t['from']}-{t['to']}"
+                                                           for t in brief["timeline"]))
+    if brief["note"]:
+        lines.append(f"- Note: {json.dumps(brief['note'], ensure_ascii=False)}")
+    return "\n".join(lines)

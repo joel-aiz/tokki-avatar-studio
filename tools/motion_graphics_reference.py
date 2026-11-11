@@ -4,9 +4,10 @@ usage: .venv/bin/python tools/motion_graphics_reference.py   -> catalog/motion_g
 
 The reference face (faceexpression001-01 on the base body, the catalog's head box) rigged as every item is, measured:
 the canvas, the eye radius r and the anchors (auto_rig: geometry["marks"]), the eyes and the mouth in px, and the
-existing comic marks drawn in r from their anchor (the AI's examples), with the limits they set: the biggest mark,
-the thinnest and the thickest line, and the fastest a mark moves. Run it again when the marks or the anchors change
-(tests/test_motion_graphics.py fails until then).
+existing comic marks drawn in r from their anchor (the AI's examples), with the limits they set: the biggest mark
+(markMax), the middle one (markMid: the size "mark" of a brief), the thinnest and the thickest line, and the fastest a
+mark moves; and the head's width in r (head: the size "head" of a brief). Run it again when the marks or the anchors
+change (tests/test_motion_graphics.py fails until then).
 """
 import json
 import sys
@@ -148,6 +149,7 @@ def measure(get_rig):
     _, rig, canvas, _ = get_rig(*FACE)
     g = rig.geometry["marks"]
     r = g["r"]
+    head_box = rig.geometry["head_box"]  # [x0, y0, x1, y1] in canvas px
     eye = _part(rig, "eye")
     mouth = np.concatenate([_points(s) for _, s in _paths(_part(rig, "mouth"))])
     marks, sizes, widths = {}, [], []
@@ -164,6 +166,8 @@ def measure(get_rig):
         "mouth": [*mouth.min(axis=0), *mouth.max(axis=0)],
         "marks": marks,
         "markMax": max(sizes),
+        "markMid": float(np.median(sizes)),  # (an even count: the mean of the middle two)
+        "head": float(head_box[2] - head_box[0]) / r,
         "strokes": [min(widths), max(widths)],
         "speed": max(_speed(rig, r).values()),
     })
@@ -177,7 +181,8 @@ def main():
     record = measure(lambda slot, item: catalog_rig.item_rig(catalog, slot, item, head_box))
     motion_graphics.REFERENCE.write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n")
     print(f"wrote {motion_graphics.REFERENCE.relative_to(ROOT)}: r {record['r']}, markMax {record['markMax']}, "
-          f"strokes {record['strokes']}, speed {record['speed']}")
+          f"markMid {record['markMid']}, head {record['head']}, strokes {record['strokes']}, "
+          f"speed {record['speed']}")
 
 
 if __name__ == "__main__":
