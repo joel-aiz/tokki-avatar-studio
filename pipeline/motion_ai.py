@@ -7,6 +7,11 @@ marks as examples), what it may use (motion_edit.vocabulary), the motions there 
 (catalog/motion_create_examples.json). The request says the designer's way with new graphics (STYLES) and, to go on
 from a draft, that draft. The caller checks the answer (motion_edit.clean_edit) before using it.
 
+Before a make the designer may ask for a brief (ask_brief: motion_brief.BRIEF_SCHEMA): a short call, with a system text
+of its own (brief_system_text: the names there are, the anchors, the sizes, the moves, the parts), at low effort and
+at most BRIEF_MAX_TOKENS. The make that follows is given the brief the designer settled, and the parts to change if
+they were limited; it answers the other parts it changed too in the edit layer's "reasons".
+
 Three ways to ask, set by MOTION_AI (local_settings): the Claude API with the team's key (api), `claude -p` on this
 Mac with the user's own Claude Code login (claude-code: no tools, the answer's shape forced by --json-schema), or the
 examples with no network (fake: the tests). The key is read from the environment by the SDK and never put in an
@@ -14,7 +19,7 @@ error, a log or an answer.
 
 Each call's tokens and cost go to the usage record (build/motion_ai_usage.jsonl, AVATAR_MOTION_AI_USAGE): no request
 text, no key. The API has no daily limit: it is asked whatever was spent today (the settings show the spending), its
-answer streams (so a long one is not refused for the time it may take) and it is asked for at most
+answer streams (so a long one is not refused for the time it may take) and a make is asked for at most
 MOTION_AI_MAX_TOKENS; Claude Code runs on the user's own plan, so its cost is shown for reference only (nor is it
 asked within that many tokens: claude -p takes no such option).
 """
@@ -33,8 +38,10 @@ from pathlib import Path
 import numpy as np
 
 import local_settings
+import motion_brief
 import motion_edit
 import motion_graphics
+import motion_parts
 import motion_style
 import motions as motion_defs
 import rig_pose
@@ -50,6 +57,8 @@ IMAGES_MAX = 3               # the reference images of one request
 REQUEST_MAX = 4000           # a request's characters
 BASE_LIMIT = 20_000          # the base motion's description, bytes
 CLAUDE_TIMEOUT = 900         # seconds claude -p may take
+BRIEF_EFFORT = "low"         # a brief is short: the model need not think long over it
+BRIEF_MAX_TOKENS = 4000      # the most a brief is asked for (a make: local_settings.max_tokens)
 
 # the designer's way with new graphics (the maker's menu: its labels) and what the model is told of each
 STYLES = {"reuse": "기존 스타일 활용 우선", "new": "스타일을 따른 채 새로 추가"}
@@ -213,6 +222,9 @@ name. Without a base, "drop" is empty.
 - With a draft to change (in the request): answer the whole edit layer again, the draft changed only where the \
 request asks; keep the rest as it is, the graphics' names and shapes too (e.g. "slower" changes the keys only). \
 Write its graphics in the answer's form (# New graphics), not as the draft lists them.
+- "reasons": only when the request limits the parts to change ("Change only these parts" in it): a line {{"part", \
+"why"}} for each other part that you changed too, "part" one of {part_ids}, "why" one short Korean sentence; empty \
+otherwise. Change the other parts only as far as joining the motion naturally takes.
 - "note": one short line in Korean for the designer: what the motion does.
 
 # New graphics
@@ -339,6 +351,11 @@ def _graphics_rules():
             "blink": g.BLINK_TIMES, "blink_span": g.BLINK_SPAN}
 
 
+def _part_ids():
+    """The ids a part is written as (motion_parts): the fixed parts, a mark and a graphic by name."""
+    return ", ".join((*motion_parts.FIXED, "mark:<name>", "graphic:<name>"))
+
+
 @functools.cache
 def system_text():
     """The system text: the style, the rules, how to draw new graphics, the vocabulary, the motions there are and the
@@ -354,7 +371,102 @@ def system_text():
         out_min=ranges["out"], in_typical="{}..{}".format(*ins), out_typical="{}..{}".format(*outs),
         shoulder=vocab["arms"]["shoulderSway"], effect_fade=motion_edit.EFFECT_FADE,
         vocabulary=json.dumps(vocab, ensure_ascii=False), clips=json.dumps(_clips(), ensure_ascii=False),
-        motions=motion_list, examples=examples, **_graphics_rules())
+        motions=motion_list, examples=examples, part_ids=_part_ids(), **_graphics_rules())
+
+
+PART_ABOUT = {"eyes": "the eyes: lids, blinks, pupils and gaze, and the eye effects (hearts, spirals, tears)",
+              "brows": "the eyebrows",
+              "mouth": "the mouth, and its effect (drool)",
+              "cheeks": "the cheeks (blush)",
+              "head": "the head's turns and nods, with what rides it (ears, hair behind, a hat)",
+              "arm_L": "the left arm",
+              "arm_R": "the right arm",
+              "body": "the body: gestures (hop, sway, wave...), a tail, what is held"}
+
+BRIEF_SYSTEM_TEMPLATE = """\
+You fill in the brief of one motion for the avatars of a 2D avatar studio, from a designer's request (in Korean). The \
+brief is the plan the designer checks and corrects before the motion is made: the parts to change, the length, each \
+new graphic with its place and size (or its area) and how it moves, and when each part is on. You answer only with \
+the brief in JSON, of the schema you are given. Do not make the motion itself: no keys, no poses, no shapes. Put in \
+the brief only what the request asks for or plainly needs, and nothing it does not mention.
+
+# Keep the style
+The motion will look like one set with the motions there are: the same avatars, the same controls, the same sizes and \
+the same rhythm, made of the names below. The request's "Style:" line is the designer's choice for new graphics. \
+reuse: a mark, an effect or a gesture there is does what it can; a new graphic only for what none of them is. new: \
+a graphic made for the request, in the marks' style (flat, the palette's colors), even where a mark there is could \
+stand in. A thing the style does not have (a feeling, a pose) is not a new graphic but a new combination of what \
+there is. Attached images, if any, are references for the mood, the pose, the timing and the look of a new graphic: \
+never copied.
+
+# What there is (names)
+- Face channels: {channels}
+- Feelings (as expr:<feeling>): {feelings}
+- Comic marks: {marks}
+- Eye effects: {effects}
+- Body gestures: {gestures}
+
+# The parts
+A part is one of these ids:
+{parts}
+- mark:<name>: a comic mark there is, by its name above
+- graphic:<name>: a new graphic of this motion, by the name it has in "graphics"
+"parts" may also hold the groups "mark" (every mark) and "graphic" (every new graphic). A bar of the timeline names \
+one part, never a group.
+
+# The brief
+- "parts": the parts to change. If the request has a "Parts to change" line (the designer's choice), write exactly \
+those. Otherwise the parts the request needs, and [] only when it asks for the whole motion over again.
+- "frames": the length in frames, {frames_min}..{frames_max} (30 a second; most motions are 60, 90 or 120). Over a \
+base motion, its own length.
+- "graphics": the NEW graphics of the motion, at most {max_graphics}; [] when the marks, effects and gestures there \
+are do what is asked. A graphic: "name" (a-z then a-z0-9, at most 16), "what" (a few words in Korean), "kind", \
+"anchor", "move", "count", "from", "to", and by its kind:
+  - kind "mark" (a comic mark): "at" [x, y] where it sits ([0, 0]: where the marks there are sit at that anchor), \
+"size" one of the sizes below; "box" [0, 0, 0, 0].
+  - kind "effect" (fire, a cloud, sparkles: it fills an area): "box" [x0, y0, x1, y1], all it shows over the whole \
+time it is seen (x0 < x1, y0 < y1); "at" [0, 0], "size" "mark".
+  - Units are r, the eye radius of the face, from the graphic's anchor, x to the right, y down: "at" within \
+±{coord} r, a "box" within ±{reach} r.
+  - "count": how many pieces are seen together, 1..{max_pieces}. "from" and "to": the frames it is shown from and \
+to, within the length, from < to.
+  - Keep a mark's place and an effect's box inside the room the anchor has (below), and off the eyes and the mouth \
+unless asked.
+- "timeline": a bar for each part that moves and for each graphic: {{"target": a part id or graphic:<name>, "from", \
+"to"}}, the frames it is on from and to. The face is at rest at frame 0 and at the last frame: a face part's bar \
+starts at frame {in_min} or later and ends {out_min} frames before the last frame or earlier.
+- "note": how you read the request, in one Korean sentence.
+
+# The anchors (the room is on the canvas around each, on a typical face; the eyes are 1 r in radius)
+{anchors}
+
+# A mark's sizes
+{sizes}
+
+# The moves
+{moves}
+"""
+
+
+@functools.cache
+def brief_system_text():
+    """The system text of a brief: the style in a paragraph, the names there are (no ranges), the parts, how to fill
+    each field, the anchors with the room around each, the sizes in r and the moves. Not the motion rules, the
+    examples or how to draw a graphic. The same for every request (and both ways of asking)."""
+    vocab = motion_edit.vocabulary()
+    ranges = motion_style.style_ranges()
+    named = lambda names: ", ".join(f"{name} ({label})" for name, label in names.items())  # noqa: E731
+    return BRIEF_SYSTEM_TEMPLATE.format(
+        channels=", ".join(c["name"] for c in vocab["channels"]), feelings=named(vocab["expressions"]),
+        marks=named(vocab["marks"]), effects=named(vocab["effects"]), gestures=named(vocab["gestures"]),
+        parts="\n".join(f"- {part}: {PART_ABOUT[part]}" for part in motion_parts.FIXED),
+        frames_min=vocab["frames"]["min"], frames_max=vocab["frames"]["max"],
+        max_graphics=motion_graphics.MAX_GRAPHICS, max_pieces=motion_graphics.MAX_PIECES,
+        coord=f"{motion_graphics.COORD:g}", reach=f"{motion_brief.REACH:g}", in_min=ranges["in"], out_min=ranges["out"],
+        anchors=_anchor_lines(motion_graphics.reference()),
+        sizes="\n".join(f"- {size}: about {motion_brief.size_target(size):.1f} r across "
+                        f"({motion_brief.SIZE_TEXT[size]})" for size in motion_brief.SIZES),
+        moves="\n".join(f"- {move}: it {motion_brief.MOVE_TEXT[move]}" for move in motion_brief.MOVES))
 
 
 def _moving(track, frames):
@@ -452,11 +564,8 @@ def image_blocks(images):
     return [image_block(image) for image in images]
 
 
-def build_messages(request, base, images, style="reuse", previous=None):
-    """(the system text, the user's content blocks): the reference images first if any (image_blocks), then the
-    request, the draft to change (previous: a draft's cleaned edit layer) if any, the designer's way with new graphics
-    (style, STYLES) and the base motion's description. MotionAIError for an empty or too long request, a style there
-    is none of, a draft that is no edit layer or images it cannot send."""
+def _checked(request, style):
+    """The request, stripped; MotionAIError (Korean) for an empty or too long one or a style there is none of."""
     if not isinstance(request, str) or not request.strip():
         raise MotionAIError("요청을 적어 주세요")
     request = request.strip()
@@ -464,26 +573,117 @@ def build_messages(request, base, images, style="reuse", previous=None):
         raise MotionAIError(f"요청은 {REQUEST_MAX}자까지 쓸 수 있습니다")
     if not isinstance(style, str) or style not in STYLES:
         raise MotionAIError(f"모르는 방식입니다 ({', '.join(STYLES.values())} 중 하나)")
+    return request
+
+
+def _dumped(x):
+    """A draft (a cleaned edit layer or brief) as JSON text; MotionAIError (Korean) for one that is none."""
+    try:
+        return json.dumps(x, ensure_ascii=False)
+    except (TypeError, ValueError):
+        raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다") from None
+
+
+def _images_note(imaged):
+    """The line after the request saying the attached images are references only ('' for none)."""
+    if not imaged:
+        return ""
+    what = "image is a reference" if imaged == 1 else f"{imaged} images are references"
+    return (f"\n\nThe attached {what} only (the mood, the pose, the timing, the look of a new graphic): redraw "
+            "what they show in this style, never copy it.")
+
+
+def _scope_parts(scope):
+    """The parts a scope names (motion_brief.clean_scope: each once); [] for none. MotionAIError (Korean) for a scope
+    that is no list or has a part there is none of."""
+    if scope is None or scope == []:
+        return []
+    if not isinstance(scope, list):
+        raise MotionAIError("고칠 범위를 읽지 못했습니다")
+    try:
+        return motion_brief.clean_scope({"mode": "parts", "parts": scope})
+    except ValueError as e:
+        raise MotionAIError(str(e)) from None
+
+
+# what a make is told of the brief it follows, and of the parts it may change
+FOLLOW_BRIEF = ("Follow the brief: the new graphics are the brief's, with its names and anchors, kinds, places or "
+                "boxes and sizes, moves and counts, shown from and to its frames. The studio fits each graphic's size "
+                "and place to the brief, so draw it as the brief says, neither larger nor smaller. A part's bar in the "
+                "timing is when it is off rest: keep within a few frames of it.")
+SCOPE_TEXT = ("Change only these parts: {parts}. Change another part only as far as joining the motion naturally "
+              "takes; for each other part you change, write a line in \"reasons\" ({{\"part\", \"why\"}}: the part's "
+              "id and why, in one Korean sentence). A part you leave as it is has no line.")
+
+
+def build_messages(request, base, images, style="reuse", previous=None, brief=None, scope=None):
+    """(the system text, the user's content blocks): the reference images first if any (image_blocks), then the
+    request, the draft to change (previous: a draft's cleaned edit layer) if any, the designer's way with new graphics
+    (style, STYLES), the brief to follow (brief: the designer's, as motion_brief.clean_brief cleans it; checked again
+    here) with FOLLOW_BRIEF, the parts to change with SCOPE_TEXT (scope, else the brief's parts; none when [] or
+    there is no brief) and the base motion's description. MotionAIError for an empty or too long request, a style
+    there is none of, a draft that is no edit layer, a brief or a scope it cannot read or images it cannot send."""
+    request = _checked(request, style)
     if previous is not None and not isinstance(previous, dict):
         raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다")
+    if brief is not None:
+        try:
+            brief, _ = motion_brief.clean_brief(brief, base)
+        except ValueError as e:
+            raise MotionAIError(f"지시서를 읽지 못했습니다: {e}") from None
+    parts = _scope_parts(scope) or (brief["parts"] if brief is not None else [])
     content = image_blocks(images)
-    imaged = len(content)
     text = f"The designer's request:\n{request}\n\n"
     if previous is not None:
-        try:
-            draft = json.dumps(previous, ensure_ascii=False)
-        except (TypeError, ValueError):
-            raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다") from None
         text += ("The draft to change (keep all the request does not ask to change, its graphics' shapes too):\n"
-                 f"{draft}\n\n")
+                 f"{_dumped(previous)}\n\n")
     text += f"Style: {style} — {STYLE_TEXT[style]}\n\n"
+    if brief is not None:
+        text += f"{motion_brief.brief_text(brief)}\n{FOLLOW_BRIEF}\n\n"
+    if parts:
+        text += SCOPE_TEXT.format(parts=", ".join(parts)) + "\n\n"
     text += base_summary(base) if base is not None else "No base motion: make it from rest."
-    if imaged:
-        what = "image is a reference" if imaged == 1 else f"{imaged} images are references"
-        text += (f"\n\nThe attached {what} only (the mood, the pose, the timing, the look of a new graphic): redraw "
-                 "what they show in this style, never copy it.")
+    text += _images_note(len(content))
     content.append({"type": "text", "text": text})
     return system_text(), content
+
+
+def _base_head(base):
+    """The base motion for a brief: its name, label, length and face_span, and its graphics by name (not the tracks
+    base_summary lists: a brief does not need them)."""
+    import catalog_rig  # (labels only)
+    kind, label = catalog_rig.motion_labels().get(base.name, ("", base.name))
+    span = list(base.face_span) if base.face_span else None
+    text = (f"Base motion: {base.name} ({label}, {kind}), {base.frames} frames, face_span {span}. It keeps its length "
+            "and all it does: the brief is of what is changed or added over it.")
+    if base.graphics:
+        text += (" Its graphics: " + ", ".join(f"{g['name']} ({g['anchor']})" for g in base.graphics) +
+                 " (a new graphic takes another name).")
+    return text
+
+
+def build_brief_messages(request, base, images, style="reuse", scope=None, previous_brief=None):
+    """(the brief's system text, the user's content blocks): the reference images first if any, then the request, the
+    brief to change (previous_brief: a draft's brief) if any, the designer's way with new graphics (style), the
+    parts the designer chose to change (scope) and a short description of the base motion (_base_head).
+    MotionAIError (Korean) for an empty or too long request, a style there is none of, a brief that is no brief, a
+    scope it cannot read or images it cannot send."""
+    request = _checked(request, style)
+    if previous_brief is not None and not isinstance(previous_brief, dict):
+        raise MotionAIError("이어서 고칠 시안을 읽지 못했습니다")
+    parts = _scope_parts(scope)
+    content = image_blocks(images)
+    text = f"The designer's request:\n{request}\n\n"
+    if previous_brief is not None:
+        text += ("The brief to change (change only what the request asks; keep the rest as it is):\n"
+                 f"{_dumped(previous_brief)}\n\n")
+    text += f"Style: {style} — {STYLE_TEXT[style]}\n\n"
+    text += (f"Parts to change: {', '.join(parts)} (the designer's choice: write exactly these in \"parts\")"
+             if parts else "Parts to change: none chosen (the parts the request needs)") + "\n\n"
+    text += _base_head(base) if base is not None else "No base motion: make it from rest."
+    text += _images_note(len(content))
+    content.append({"type": "text", "text": text})
+    return brief_system_text(), content
 
 
 # ---- asking
@@ -552,16 +752,21 @@ def _edit_of(text):
     return edit
 
 
-def _ask_api(system, content, model, effort):
+def _ask_api(system, content, model, effort, schema=None, max_tokens=None):
+    """The API asked (streamed) for an answer of `schema` (a make's: motion_edit.EDIT_SCHEMA) within `max_tokens`
+    (a make's: the setting) -> (the answer as a dict, its usage); the usage is on the record all the same when the
+    answer is refused or cut. MotionAIError (Korean) otherwise."""
     if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
         raise MotionAIError("API 키가 없습니다. 설정에서 키를 넣어 주세요")
     _sdk()  # (a missing package is said first, as it is: not as one more failure of the call)
     try:
         # (streamed: the request is made on entering, and the answer may break off while it comes in; both raise here)
         with _client().beta.messages.stream(
-                model=model, max_tokens=local_settings.max_tokens(), system=system,
-                messages=[{"role": "user", "content": content}],
-                output_config={"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA}, "effort": effort},
+                model=model, max_tokens=local_settings.max_tokens() if max_tokens is None else max_tokens,
+                system=system, messages=[{"role": "user", "content": content}],
+                output_config={"format": {"type": "json_schema",
+                                          "schema": motion_edit.EDIT_SCHEMA if schema is None else schema},
+                               "effort": effort},
                 betas=[FALLBACK_BETA], fallbacks="default") as stream:
             r = stream.get_final_message()
     except Exception as e:  # (the SDK's own errors, and what it lets through once the answer streams: _api_error)
@@ -574,6 +779,8 @@ def _ask_api(system, content, model, effort):
     if r.stop_reason == "refusal":
         raise MotionAIError("Claude가 이 요청을 거절했습니다. 요청을 바꿔 다시 해 주세요")
     if r.stop_reason == "max_tokens":
+        if max_tokens is not None:  # (a fixed limit, not the setting's)
+            raise MotionAIError("답이 너무 길어 중간에 잘렸습니다. 요청을 짧게 하거나 다시 해 주세요")
         raise MotionAIError("답이 너무 길어 중간에 잘렸습니다. 설정에서 「최대 토큰」을 올리거나, 요청을 짧게 하거나, "
                             "다시 만들어 주세요")
     text = next((b.text for b in r.content if getattr(b, "type", None) == "text"), None)
@@ -601,9 +808,9 @@ CLAUDE_ISOLATION = ("--tools", "", "--strict-mcp-config", "--safe-mode", "--sett
 
 def claude_argv(system, model, effort, imaged, schema=None):
     """The argv of claude -p: no tools and nothing of the user's own (CLAUDE_ISOLATION), the answer's shape forced
-    (schema: EDIT_SCHEMA), no session kept. With an image the request goes in as stream-json (which claude takes only
-    with a stream-json output); else as text on stdin. (--tools takes a list: an option, not the prompt, comes after
-    it.)"""
+    (schema: a make's EDIT_SCHEMA, a brief's BRIEF_SCHEMA), no session kept. With an image the request goes in as
+    stream-json (which claude takes only with a stream-json output); else as text on stdin. (--tools takes a list: an
+    option, not the prompt, comes after it.)"""
     if imaged:
         argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
     else:
@@ -613,10 +820,10 @@ def claude_argv(system, model, effort, imaged, schema=None):
                    "--no-session-persistence"]
 
 
-def _ask_claude_code(system, content, model, effort):
+def _ask_claude_code(system, content, model, effort, schema=None):
     """claude -p (claude_argv), the request on stdin; with images, its content blocks go in as a stream-json user
-    message (the result is the last line). The team's key is kept out of its environment: it runs on the user's own
-    Claude Code login."""
+    message (the result is the last line). The answer is of `schema` (a make's: motion_edit.EDIT_SCHEMA). The team's
+    key is kept out of its environment: it runs on the user's own Claude Code login."""
     exe = local_settings.claude_path()
     if not exe:
         raise MotionAIError("이 맥에서 claude(Claude Code)를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 해 주세요")
@@ -625,7 +832,7 @@ def _ask_claude_code(system, content, model, effort):
         stdin = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
     else:
         stdin = "\n\n".join(b["text"] for b in content)
-    argv = claude_argv(system, model, effort, imaged)
+    argv = claude_argv(system, model, effort, imaged, schema)
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
     try:
         done = subprocess.run(argv, executable=exe, input=stdin, capture_output=True, text=True, env=env,
@@ -664,20 +871,39 @@ def _ask_claude_code(system, content, model, effort):
     return (edit if isinstance(edit, dict) else _edit_of(result.get("result"))), usage
 
 
-def _fake(request, base):
-    """The example of the same request, else of the same base, else the first one from rest."""
+def _fake(request, base, field="edit"):
+    """The `field` ("edit" or "brief") of the example of the same request, else of the same base, else of the first
+    one from rest."""
     examples = _examples()
     by_base = [e for e in examples if e.get("base") == (base.name if base is not None else None)]
     ex = next((e for e in examples if e["request"] == request), None) or (by_base or examples)[0]
-    return copy.deepcopy(ex["edit"])
+    return copy.deepcopy(ex[field])
 
 
-def generate(request, base, images, style="reuse", previous=None):
+def ask_brief(request, base, images, style="reuse", scope=None, previous_brief=None):
+    """{"brief": the brief as answered (motion_brief.BRIEF_SCHEMA; to be checked with motion_brief.clean_brief),
+    "usage", "mode"}: a short call (BRIEF_EFFORT, at most BRIEF_MAX_TOKENS, its own system text) for the plan of the
+    request, in the designer's way with new graphics (style), with the parts the designer chose (scope: a list of part
+    ids; None or [] for none) written as they are, and from a draft's brief (previous_brief) if given. MotionAIError
+    (Korean) when it cannot ask or the answer is no brief."""
+    system, content = build_brief_messages(request, base, images, style, scope, previous_brief)
+    mode, model = local_settings.mode(), local_settings.model()
+    if mode == "fake":
+        return {"brief": _fake(request.strip(), base, "brief"), "usage": _usage(0, 0, cost=0.0), "mode": mode}
+    if mode == "api":
+        brief, usage = _ask_api(system, content, model, BRIEF_EFFORT, motion_brief.BRIEF_SCHEMA, BRIEF_MAX_TOKENS)
+    else:
+        brief, usage = _ask_claude_code(system, content, model, BRIEF_EFFORT, motion_brief.BRIEF_SCHEMA)
+    return {"brief": brief, "usage": usage, "mode": mode}
+
+
+def generate(request, base, images, style="reuse", previous=None, brief=None, scope=None):
     """{"edit": the edit layer as answered (to be checked with motion_edit.clean_edit), "usage": {"inputTokens",
     "outputTokens", "costUsd"}, "mode"}: the request in the designer's way with new graphics (style, STYLES), from a
-    draft's cleaned edit layer (previous) if given. MotionAIError (Korean) when it cannot ask or the answer is no edit
-    layer."""
-    system, content = build_messages(request, base, images, style, previous)
+    draft's cleaned edit layer (previous) if given, following the brief the designer settled (brief) and changing
+    only the parts of the scope (scope, else the brief's parts), the other parts it changes told in the layer's
+    "reasons". MotionAIError (Korean) when it cannot ask or the answer is no edit layer."""
+    system, content = build_messages(request, base, images, style, previous, brief, scope)
     mode, model, effort = local_settings.mode(), local_settings.model(), local_settings.effort()
     if mode == "fake":
         return {"edit": _fake(request.strip(), base), "usage": _usage(0, 0, cost=0.0), "mode": mode}

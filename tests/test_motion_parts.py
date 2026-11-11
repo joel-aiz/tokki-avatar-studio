@@ -69,6 +69,16 @@ def test_labels_are_the_screens_names():
     assert motion_parts.label("graphic:flame") == "새 그림 flame"
 
 
+def test_a_part_id_is_known_by_its_form():
+    for part in (*motion_parts.FIXED, "mark:anger", "graphic:flame", "graphic:a1"):
+        assert motion_parts.known(part) and motion_parts.known(part, groups=True)
+    for group in motion_parts.GROUPS:   # (a group is a scope's id, not a part's)
+        assert not motion_parts.known(group) and motion_parts.known(group, groups=True)
+    for bad in ("toes", "mark:nope", "graphic:Flame", "graphic:", "graphic:" + "a" * 17, "mark:", "", None, 3,
+                ["eyes"]):
+        assert not motion_parts.known(bad) and not motion_parts.known(bad, groups=True)
+
+
 def test_a_motion_against_itself_changes_nothing_and_a_mouth_key_changes_the_mouth():
     angry = motions.angry()
     assert motion_parts.changed_parts(angry, angry) == []

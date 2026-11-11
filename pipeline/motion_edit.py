@@ -71,6 +71,14 @@ def _schema():
         "graphics": motion_graphics.GRAPHICS_SCHEMA,
         "drop": {"type": "array", "items": {"type": "string"},
                  "description": "the base motion's parts and bones whose tracks are left out, and its graphics"},
+        "reasons": {"type": "array",
+                    "items": obj({"part": {"type": "string", "description": "a part id: eyes, brows, mouth, cheeks, "
+                                                                            "head, arm_L, arm_R, body, mark:<name>, "
+                                                                            "graphic:<name>"},
+                                  "why": {"type": "string", "description": "why, in one Korean sentence"}},
+                                 ("part", "why")),
+                    "description": "only when the request limits the parts to change: a line for each other part "
+                                   "that you changed too; empty otherwise"},
         "note": {"type": "string", "description": "one line for the designer"},
     }, ("frames", "face_span", "keys"))
 
@@ -300,6 +308,34 @@ def _within(bone, turns):
     return turns.min() >= lo - 1e-6 and turns.max() <= hi + 1e-6
 
 
+REASON_MAX = 200  # characters of a reason (a part changed outside the brief's scope: why)
+
+
+def _reasons(items, fixes):
+    """The reasons of the layer, [{"part", "why"}]: the line of a part (motion_parts.known: not a group) it does not
+    know left out and a second line of one part too, the text on one line and cut to REASON_MAX characters; each said.
+    A line of another form is refused (ValueError)."""
+    import motion_parts  # (here: it reads this module)
+    out = []
+    for x in items:
+        x = _item(x, "reasons", ("part", "why"))
+        part, why = x.get("part"), x.get("why")
+        if not isinstance(part, str) or not isinstance(why, str):
+            raise ValueError(f"reasons: part와 why는 글이어야 합니다 ({repr(x)[:60]})")
+        if not motion_parts.known(part):
+            fixes.append(f"이유 {part[:40]}: 모르는 부위라 뺌")
+            continue
+        if any(r["part"] == part for r in out):
+            fixes.append(f"이유 {part}: 같은 부위가 둘 이상이라 앞의 것만 둠")
+            continue
+        why = " ".join(why.split())
+        if len(why) > REASON_MAX:
+            fixes.append(f"이유 {part}: {len(why)}자 → {REASON_MAX}자 (글자 수 상한이라 뒤를 뺌)")
+            why = why[:REASON_MAX]
+        out.append({"part": part, "why": why})
+    return out
+
+
 def clean_edit(edit, base):
     """(the edit layer cleaned, what was changed in Korean). Names it does not know (a channel, a feeling, a mark, an
     effect, a gesture, a part of the base) and values of the wrong kind raise ValueError naming them: the AI's answer
@@ -309,7 +345,8 @@ def clean_edit(edit, base):
     so the arm with the base and the gestures stays within its joint, an effect cut into the motion (left out when
     nothing of it is left or it would show with one it cannot be shown with), the keys at the first and the last
     frame the resting face, face_span widened to every key off rest, and the new graphics as
-    motion_graphics.clean_graphics leaves them (one named as a base's graphic that stays renamed)."""
+    motion_graphics.clean_graphics leaves them (one named as a base's graphic that stays renamed), and the reasons as
+    _reasons leaves them (the designer's reading only: the motion is built without them)."""
     if not isinstance(edit, dict):
         raise ValueError("편집 층은 객체여야 합니다")
     extra = set(edit) - set(EDIT_SCHEMA["properties"])
@@ -502,12 +539,14 @@ def clean_edit(edit, base):
     taken = {g["name"] for g in (base.graphics or [])} - set(drop) if base is not None else set()
     graphics = motion_graphics.clean_graphics(_list(edit, "graphics"), frames, fixes, taken, kept=len(taken))
 
+    reasons = _reasons(_list(edit, "reasons"), fixes)
+
     note = edit.get("note") or ""
     if not isinstance(note, str):
         raise ValueError("note는 글이어야 합니다")
     return ({"frames": frames, "face_span": [on2, off2], "keys": keys, "arms": arms, "marks": out_marks,
              "effects": out_effects, "gestures": out_gestures, "graphics": graphics, "drop": drop,
-             "note": " ".join(note.split())}, fixes)
+             "reasons": reasons, "note": " ".join(note.split())}, fixes)
 
 
 # ---- build

@@ -392,3 +392,58 @@ def test_an_edit_without_graphics_builds_the_same_motion_as_before():
         old = dict(edit)
         del old["graphics"]  # (a draft kept before graphics: its edit has no such field)
         assert fragments.motion_hash(motion_edit.build(old, base, "u_x")) == fragments.motion_hash(m)
+
+
+# ---- reasons: why a part outside the brief's scope was changed too
+
+def _with_reasons(reasons):
+    return {"frames": 60, "face_span": [8, 50], "keys": [], "reasons": reasons}
+
+
+def test_reasons_are_kept_for_known_parts_only():
+    edit, fixes = motion_edit.clean_edit(_with_reasons([{"part": "eyes", "why": "불꽃에 맞춰 찡그림"},
+                                                        {"part": "toes", "why": "x"}]), None)
+    assert edit["reasons"] == [{"part": "eyes", "why": "불꽃에 맞춰 찡그림"}] and any("toes" in f for f in fixes)
+
+
+def test_reasons_are_optional_and_kept_empty():
+    assert "reasons" in motion_edit.EDIT_SCHEMA["properties"]
+    assert "reasons" not in motion_edit.EDIT_SCHEMA["required"]
+    edit, fixes = motion_edit.clean_edit(from_rest(60), None)
+    assert edit["reasons"] == [] and fixes == []
+
+
+def test_a_reason_is_for_one_part_a_mark_or_a_graphic_not_a_group():
+    kept = [{"part": p, "why": "이어지려고"} for p in ("mouth", "arm_L", "body", "mark:sigh", "graphic:flame")]
+    edit, fixes = motion_edit.clean_edit(_with_reasons(kept), None)
+    assert edit["reasons"] == kept and fixes == []
+    edit, fixes = motion_edit.clean_edit(_with_reasons([{"part": "mark", "why": "x"}, {"part": "mark:nope", "why": "x"},
+                                                        {"part": "graphic:Bad!", "why": "x"}]), None)
+    assert edit["reasons"] == [] and len(fixes) == 3
+
+
+def test_a_reason_is_cut_to_200_characters_and_said():
+    edit, fixes = motion_edit.clean_edit(_with_reasons([{"part": "head", "why": "가" * 250}]), None)
+    assert edit["reasons"] == [{"part": "head", "why": "가" * 200}] and any("250" in f and "200" in f for f in fixes)
+    edit, fixes = motion_edit.clean_edit(_with_reasons([{"part": "head", "why": "가" * 200}]), None)
+    assert edit["reasons"][0]["why"] == "가" * 200 and fixes == []
+
+
+def test_a_part_with_two_reasons_keeps_the_first_and_the_text_stays_on_one_line():
+    edit, fixes = motion_edit.clean_edit(_with_reasons([{"part": "head", "why": "첫째\n줄"},
+                                                        {"part": "head", "why": "둘째"}]), None)
+    assert edit["reasons"] == [{"part": "head", "why": "첫째 줄"}] and any("head" in f for f in fixes)
+
+
+@pytest.mark.parametrize("reasons", ["eyes", [{"part": "eyes"}], [{"part": "eyes", "why": 3}],
+                                     [{"part": "eyes", "why": "x", "extra": 1}], ["eyes"], [{"part": 3, "why": "x"}]])
+def test_reasons_of_the_wrong_form_are_refused(reasons):
+    with pytest.raises(ValueError, match="^reasons"):
+        motion_edit.clean_edit(_with_reasons(reasons), None)
+
+
+def test_reasons_do_not_change_the_motion_built():
+    plain, _ = motion_edit.clean_edit(from_rest(60), None)
+    said, _ = motion_edit.clean_edit({**from_rest(60), "reasons": [{"part": "eyes", "why": "x"}]}, None)
+    assert fragments.motion_hash(motion_edit.build(said, None, "u_x")) == \
+        fragments.motion_hash(motion_edit.build(plain, None, "u_x"))

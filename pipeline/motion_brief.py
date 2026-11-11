@@ -158,13 +158,8 @@ def _text(x, limit, where, fixes):
 
 def _part(part, where, groups):
     """A part id: a FIXED part, "mark:<mark>", "graphic:<name>", and with `groups` the groups "mark" and "graphic"."""
-    if isinstance(part, str):
-        if part in motion_parts.FIXED or (groups and part in motion_parts.GROUPS):
-            return part
-        kind, _, name = part.partition(":")
-        if (kind == "mark" and name in rig_pose.MARK_CLIPS) or (
-                kind == "graphic" and motion_graphics.NAME.fullmatch(name)):
-            return part
+    if motion_parts.known(part, groups):
+        return part
     raise ValueError(f"{where}: 모르는 부위입니다 ({_short(part)})")
 
 

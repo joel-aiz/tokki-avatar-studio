@@ -18,6 +18,19 @@
         ],
         "marks": [{"name": "sigh", "frame": 66}],
         "note": "눈꺼풀이 처지고 고개가 천천히 숙여지며, 숙인 채 입김으로 한숨을 쉰다."
+      },
+      "brief": {
+        "parts": ["eyes", "brows", "mouth", "head", "mark:sigh"],
+        "frames": 120,
+        "graphics": [],
+        "timeline": [
+          {"target": "eyes", "from": 8, "to": 110},
+          {"target": "brows", "from": 8, "to": 110},
+          {"target": "mouth", "from": 8, "to": 110},
+          {"target": "head", "from": 8, "to": 110},
+          {"target": "mark:sigh", "from": 66, "to": 84}
+        ],
+        "note": "허기져 지친 얼굴로 눈꺼풀과 고개가 처지고, 숙인 채 한숨을 쉰다."
       }
     },
     {
@@ -37,6 +50,20 @@
         ],
         "gestures": [{"name": "nod", "frame": 0}],
         "note": "환하게 웃는 얼굴이 먼저 들어오고, 그 위로 고개를 두 번 끄덕인다."
+      },
+      "brief": {
+        "parts": ["eyes", "brows", "mouth", "cheeks", "head", "body"],
+        "frames": 60,
+        "graphics": [],
+        "timeline": [
+          {"target": "eyes", "from": 6, "to": 52},
+          {"target": "brows", "from": 6, "to": 52},
+          {"target": "mouth", "from": 6, "to": 52},
+          {"target": "cheeks", "from": 6, "to": 52},
+          {"target": "head", "from": 6, "to": 52},
+          {"target": "body", "from": 0, "to": 44}
+        ],
+        "note": "반가워 웃는 얼굴로 고개를 끄덕인다."
       }
     },
     {
@@ -56,6 +83,16 @@
           {"frame": 120, "pose": []}
         ],
         "note": "우는 눈과 눈물은 그대로 두고, 우는 입을 빼고 옅은 미소를 얹었다."
+      },
+      "brief": {
+        "parts": ["mouth", "cheeks"],
+        "frames": 120,
+        "graphics": [],
+        "timeline": [
+          {"target": "mouth", "from": 8, "to": 110},
+          {"target": "cheeks", "from": 8, "to": 110}
+        ],
+        "note": "우는 눈은 두고 입만 웃는 입으로 바꾼다."
       }
     },
     {
@@ -128,6 +165,21 @@
           ]}
         ],
         "note": "화난 얼굴은 그대로 두고, 머리 위에서 불꽃이 로켓처럼 솟구쳐 터지며 불똥이 흩어진 뒤 줄어들며 사라진다."
+      },
+      "brief": {
+        "parts": ["mouth", "graphic:flame"],
+        "frames": 60,
+        "graphics": [
+          {"name": "flame", "what": "불꽃", "kind": "effect", "anchor": "top", "at": [0, 0],
+           "box": [-2.0, -4.0, 2.0, 0.5], "size": "mark", "move": "rise", "count": 1, "from": 10, "to": 48},
+          {"name": "note", "what": "음표", "kind": "mark", "anchor": "spot", "at": [0, 0],
+           "box": [0, 0, 0, 0], "size": "mark", "move": "stay", "count": 1, "from": 20, "to": 40}
+        ],
+        "timeline": [
+          {"target": "eyes", "from": 4, "to": 54},
+          {"target": "graphic:flame", "from": 10, "to": 48}
+        ],
+        "note": ""
       }
     }
   ]

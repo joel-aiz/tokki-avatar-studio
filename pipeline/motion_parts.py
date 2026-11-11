@@ -76,6 +76,18 @@ def part_of_track(name):
     return face_channels.region_of(name)
 
 
+def known(part, groups=False):
+    """Whether `part` is a part id: one of FIXED, `mark:<mark>` (rig_pose.MARK_CLIPS) or `graphic:<name>` (a name as
+    motion_graphics.NAME), and with `groups` one of GROUPS too."""
+    if not isinstance(part, str):
+        return False
+    if part in FIXED or (groups and part in GROUPS):
+        return True
+    kind, _, name = part.partition(":")
+    return (kind == "mark" and name in rig_pose.MARK_CLIPS) or (
+        kind == "graphic" and motion_graphics.NAME.fullmatch(name) is not None)
+
+
 def in_scope(part, scope):
     """Whether a part is in a scope (a list of part ids and groups): a mark or a graphic by its own id or its group."""
     group = part.partition(":")[0]
