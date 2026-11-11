@@ -872,7 +872,7 @@ def within(extent, box, slack=1e-6):
 def test_the_parts_places_are_those_of_the_avatar_at_rest(server):
     ref = motion_graphics.reference()
     out = server.post("/api/motion-create/face", {"selection": {"faceexpression": ref["face"]}}, expect=200)
-    assert set(out) == {"face", "parts"}
+    assert set(out) == {"face", "parts", "marks"}
     from catalog_model import Catalog
     assert out["face"] == json.loads(json.dumps(studio_server.face_of(Catalog(), {"faceexpression": ref["face"]})))
     pieces = out["parts"]
@@ -1096,3 +1096,195 @@ def test_graphics_brought_into_the_area_are_the_designer_s_size(server, tmp_path
     # the draft's own graphics a make goes on from are not brought in: not sized
     make(server, {"request": "더", "fromDraft": plain["draftId"], "area": AREA})
     assert asked[-1] == set()
+
+
+# ---- 기호 가져와서 고치기: an existing mark brought in as a new graphic to change
+
+def mark_spy(seen, add=None):
+    """motion_ai.generate as it is, writing down what the job asked it with (the mark too); with `add` that graphic is
+    put in the answer as well (the AI kept the mark brought in)."""
+    real = motion_ai.generate
+
+    def asked(request, base, images, style="reuse", previous=None, **more):
+        seen.append(more)
+        got = real(request, base, images, style, previous, **more)
+        if add is not None:
+            got["edit"].setdefault("graphics", []).append(json.loads(json.dumps(add)))
+        return got
+    return asked
+
+
+def made_motion(draft_id):
+    return studio_server.read_draft(draft_id)[1]
+
+
+def test_a_mark_that_cannot_be_brought_in_is_refused_before_asking(server, monkeypatch):
+    asked = []
+    monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
+    monkeypatch.setattr(motion_ai, "ask_brief", lambda *a, **k: asked.append(1))
+    jobs_before = len(server.get("/api/jobs"))
+    for mark in ("nope", 3, ["anger"], {"mark": "anger"}, "twinkle", "star_b", "sweat", ""):
+        out = server.post("/api/motion-create", {"request": "x", "mark": mark}, expect=400)
+        assert "기호" in out["error"], (mark, out)
+        out = server.post("/api/motion-brief", {"request": "x", "selection": SELECTION, "mark": mark}, expect=400)
+        assert "기호" in out["error"], (mark, out)
+    assert asked == [] and len(server.get("/api/jobs")) == jobs_before
+
+
+def test_the_face_gives_the_marks_that_can_be_brought_in(server):
+    ref = motion_graphics.reference()
+    out = server.post("/api/motion-create/face", {"selection": SELECTION}, expect=200)
+    marks = out["marks"]
+    assert list(marks) == list(motion_brief.IMPORTABLE) and len(marks) == 10
+    for mark, got in marks.items():
+        assert set(got) == {"label", "name", "anchor", "shapes"}, mark
+        assert got["name"] == motion_brief.IMPORTABLE[mark] and got["label"] == motion_brief.mark_label(mark)
+        assert got["anchor"] == ref["marks"][mark]["anchor"] and got["shapes"] == motion_brief.imported_shapes(mark)
+    assert marks["anger"]["label"] == "빠직" and marks["star_a"]["label"] == "도는 별"
+    # (the thought bubble's path is too long for one shape: the shapes the AI is given, cut)
+    assert len(marks["thought"]["shapes"]) > len(ref["marks"]["thought"]["shapes"])
+
+
+def test_a_brief_with_a_mark_has_its_graphic_among_the_new_ones(server, monkeypatch):
+    briefs = []
+    real = motion_ai.ask_brief
+    monkeypatch.setattr(motion_ai, "ask_brief", lambda *a, **k: briefs.append(k) or real(*a, **k))
+    done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION,
+                                                         "mark": "anger"}, expect=202)["id"])
+    assert done["state"] == "done", done["message"]
+    result = done["result"]
+    assert briefs[0]["mark"] == "anger"
+    anger = next(g for g in result["brief"]["graphics"] if g["name"] == "anger")
+    assert anger["kind"] == "mark" and anger["size"] == motion_brief.OWN
+    assert anger["anchor"] == motion_graphics.reference()["marks"]["anger"]["anchor"]
+    assert result["fresh"] == ["flame", "anger"]
+    assert any(f.startswith("새 그림 anger") and "빠직" in f for f in result["fixes"]), result["fixes"]
+    # with an area it is sized by the box (the other new graphics as before)
+    done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION,
+                                                         "mark": "anger", "area": AREA}, expect=202)["id"])
+    anger = next(g for g in done["result"]["brief"]["graphics"] if g["name"] == "anger")
+    assert anger["anchor"] == AREA["anchor"] and anger["size"] in motion_brief.SIZES_IN_R
+    # without one: as before, the AI not told of a mark
+    done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION},
+                                   expect=202)["id"])
+    assert done["result"]["brief"] == GOOD_BRIEF and done["result"]["fixes"] == [] and "mark" not in briefs[-1]
+
+
+def test_a_make_with_a_mark_shows_it_once_and_leaves_out_the_base_s_own(server, tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", mark_spy(seen))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
+    assert seen[0]["mark"] == "anger"
+    assert r["mark"] == "anger" and draft_file(tmp_path, r["draftId"])["mark"] == "anger"
+    # the answer (the fake's flame alone) had none: the mark is added as it is drawn, and said
+    names = [g["name"] for g in r["edit"]["graphics"]]
+    assert names.count("anger") == 1 and "flame" in names
+    anger = next(g for g in r["edit"]["graphics"] if g["name"] == "anger")
+    assert anger == motion_brief.imported_graphic("anger", r["edit"]["frames"], r["edit"]["face_span"])
+    assert any(f.startswith("새 그림 anger") and "빠직" in f for f in r["fixes"]), r["fixes"]
+    # the base angry plays the 빠직 mark: its track is left out, said
+    assert "anger" in r["edit"]["drop"]
+    assert any("빠직" in f and "베이스" in f and "뺌" in f for f in r["fixes"]), r["fixes"]
+    motion = made_motion(r["draftId"])
+    assert not any(motion_brief.motion_parts.part_of_track(t) == "mark:anger"
+                   for t in (*motion.bones, *motion.opacity, *motion.morphs))
+    assert [g["name"] for g in motion.graphics].count("anger") == 1
+    # it is the designer's size: not warned of as bigger than the marks
+    assert not any("anger" in w and "큼" in w for w in r["warnings"]), r["warnings"]
+
+
+def test_a_mark_the_answer_kept_is_not_added_again(server, monkeypatch):
+    seen = []
+    kept = motion_brief.imported_graphic("anger", 60, None)
+    monkeypatch.setattr(motion_ai, "generate", mark_spy(seen, add=kept))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
+    names = [g["name"] for g in r["edit"]["graphics"]]
+    assert names.count("anger") == 1 and "anger2" not in names
+    assert not any("답에 없어" in f for f in r["fixes"]), r["fixes"]
+
+
+def test_a_mark_in_a_scope_is_not_changed_outside_it(server, monkeypatch):
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", mark_spy(seen))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger",
+                      "scope": {"mode": "parts", "parts": ["eyes"]}})
+    assert "graphic:anger" in seen[0]["scope"]          # (the mark's graphic is the designer's to change)
+    assert not any(o["part"] in ("mark:anger", "graphic:anger") for o in r["outside"]), r["outside"]
+
+
+def test_a_brief_s_mark_is_made_as_the_brief_has_it(server, monkeypatch):
+    done = server.wait(server.post("/api/motion-brief", {"request": FLAME_REQUEST, "base": "angry",
+                                                         "selection": SELECTION, "mark": "anger"}, expect=202)["id"])
+    brief = done["result"]["brief"]
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", mark_spy(seen))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": brief, "mark": "anger"})
+    assert seen[0]["mark"] == "anger" and seen[0]["brief"] == brief
+    assert r["brief"] == brief and [g["name"] for g in r["edit"]["graphics"]].count("anger") == 1
+    # its own size and place: holding it to the brief changes nothing in it
+    assert not any(f.startswith("새 그림 anger:") and ("크기" in f or "자리" in f) for f in r["fixes"]), r["fixes"]
+    # a brief the designer sent without it: added (and said)
+    lacking = {**brief, "graphics": [g for g in brief["graphics"] if g["name"] != "anger"]}
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": lacking, "mark": "anger"})
+    assert any(g["name"] == "anger" for g in r["brief"]["graphics"]), r["brief"]
+    assert any("지시서에 없어" in f for f in r["fixes"]), r["fixes"]
+
+
+def test_an_area_grows_the_mark_brought_in_and_not_the_other_new_graphics(server, tmp_path, monkeypatch):
+    import motion_style
+    asked = []
+    real = motion_style.style_warnings
+    monkeypatch.setattr(motion_style, "style_warnings", lambda m, *a, sized=frozenset(), **k:
+                        asked.append(set(sized)) or real(m, *a, sized=sized, **k))
+    plain = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    old = motion_graphics.graphic_extent(next(g for g in plain["edit"]["graphics"] if g["name"] == "flame"), 60)
+    big = {"anchor": "top", "box": [-4.0, -5.0, 4.0, 3.0]}
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "area": big, "mark": "anger"})
+    frames, box = r["edit"]["frames"], big["box"]
+    anger = motion_graphics.graphic_extent(next(g for g in r["edit"]["graphics"] if g["name"] == "anger"), frames)
+    assert within(anger, box)
+    assert anger[2] - anger[0] >= 0.75 * (box[2] - box[0]) - 1e-6 or anger[3] - anger[1] >= 0.75 * (box[3] - box[1]) - 1e-6
+    flame = motion_graphics.graphic_extent(next(g for g in r["edit"]["graphics"] if g["name"] == "flame"), frames)
+    assert within(flame, box) and flame[2] - flame[0] == pytest.approx(old[2] - old[0], abs=0.02)
+    assert sorted(draft_file(tmp_path, r["draftId"])["areaSeated"]) == ["anger", "flame"]
+    assert asked[-1] == {"anger", "flame"}
+    # without an area it is not in areaSeated, but it is the designer's size all the same
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
+    assert "areaSeated" not in draft_file(tmp_path, r["draftId"]) and asked[-1] == {"anger"}
+
+
+def test_a_mark_the_make_goes_on_from_is_not_brought_in_twice(server, monkeypatch):
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
+    anger = next(g for g in first["edit"]["graphics"] if g["name"] == "anger")
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", mark_spy(seen, add=anger))
+    r = make(server, {"request": "더", "fromDraft": first["draftId"], "mark": "anger"})
+    assert seen[0].get("mark") is None          # (the draft's own anger is the one to change: not a new one)
+    names = [g["name"] for g in r["edit"]["graphics"]]
+    assert names.count("anger") == 1 and "anger2" not in names and r["mark"] == "anger"
+    assert not any("답에 없어" in f for f in r["fixes"]), r["fixes"]
+
+
+def test_a_revert_keeps_the_mark_and_a_make_without_one_has_none(server, tmp_path, monkeypatch):
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
+    back = server.post("/api/motion-create/revert", {"draftId": r["draftId"], "part": "eyes"}, expect=200)
+    assert back["mark"] == "anger" and draft_file(tmp_path, back["draftId"])["mark"] == "anger"
+    plain = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    assert plain["mark"] is None and not plain["edit"]["drop"]
+    assert [g["name"] for g in plain["edit"]["graphics"]] == ["flame"]
+    # a draft kept before the mark: it reverts and goes on as before, with none
+    path = tmp_path / "drafts" / f"{plain['draftId']}.json"
+    path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "mark"}))
+    assert server.post("/api/motion-create/revert", {"draftId": plain["draftId"], "part": "eyes"})["mark"] is None
+    assert make(server, {"request": "더", "fromDraft": plain["draftId"]})["mark"] is None
+
+
+def test_the_mark_stays_out_of_the_logs(server, tmp_path):
+    done = server.wait(server.post("/api/motion-create", {"request": FLAME_REQUEST, "base": "angry",
+                                                          "mark": "sorry_drop"})["id"])
+    brief_job = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry",
+                                                              "selection": SELECTION, "mark": "sorry_drop"})["id"])
+    assert done["state"] == brief_job["state"] == "done"
+    logged = (tmp_path / "timing.jsonl").read_text() + json.dumps(
+        [{k: j[k] for k in ("label", "log", "message")} for j in (done, brief_job)], ensure_ascii=False)
+    assert "sorry" not in logged and "sorrydrop" not in logged

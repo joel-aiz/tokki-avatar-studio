@@ -732,9 +732,27 @@ def _clean_ask(body):
     except motion_ai.MotionAIError as e:
         raise ValueError(str(e)) from None
     area = motion_brief.clean_area(body.get("area"))  # (ValueError, Korean: the screen's own value, never fitted)
+    mark = motion_brief.clean_mark(body.get("mark"))  # (likewise: a mark that cannot be brought in is refused)
     had = {g["name"] for m in (base, draft_motion) if m is not None for g in m.graphics or []}
     return {"request": request, "style": style, "baseName": base_name, "base": base, "images": images,
-            "fromId": from_id, "draft": draft, "draftMotion": draft_motion, "area": area, "had": had}
+            "fromId": from_id, "draft": draft, "draftMotion": draft_motion, "area": area, "had": had, "mark": mark}
+
+
+def mark_tracks(base, mark):
+    """The base's tracks that play the shape of the mark brought in (motion_parts.part_of_track as the mark's own part:
+    `mark:<clip>`), sorted; [] with no base or no mark. These are left out of the make (drop) so the mark shows once."""
+    if base is None or mark is None:
+        return []
+    part = motion_parts.part_of_track(mark)
+    return sorted(t for t in {*base.bones, *base.morphs, *base.opacity, *base.tints}
+                  if motion_parts.part_of_track(t) == part)
+
+
+def _with_parts(parts, more):
+    """The parts with each of `more` not in them (motion_parts.in_scope) added; [] (the whole motion) stays []."""
+    if not parts:
+        return parts
+    return list(parts) + [p for p in more if not motion_parts.in_scope(p, parts)]
 
 
 def _compare_of(ask):
@@ -755,7 +773,12 @@ def clean_create(body):
     (the draft keeps its own): the AI is never given an edit layer the body carries (a field the make does not take is
     not read at all). "scope" the parts the body chose (the AI is told them only when there is no brief), "parts" those
     the made motion is compared in (the brief's parts when there is a brief, else the scope's; [] the whole motion);
-    "area" the area the designer drew (사용자 설정) or None, "had" the graphics of the base and the draft gone on from."""
+    "area" the area the designer drew (사용자 설정) or None, "had" the graphics of the base and the draft gone on from.
+    "mark" the existing mark the designer brought in (기호 가져와서 고치기: a key of motion_brief.IMPORTABLE) or None;
+    "markOwned" whether the base or that draft has its graphic already (then that one is changed: the AI is not told
+    to bring another in), "markDrop" the base's tracks that play the mark (mark_tracks: left out of the make). With a
+    mark its graphic is in the scope told (when one is chosen) and its graphic and the base's mark left out are in the
+    parts compared; a brief without its graphic gets it (motion_brief.ensure_mark_in_brief, said in "briefFixes")."""
     ask = _clean_ask(body)
     previous = None
     if ask["draft"] is not None:
@@ -764,18 +787,30 @@ def clean_create(body):
             raise ValueError("시안 파일을 읽지 못했습니다. 다시 만들어 주세요")
         if previous.get("reasons"):
             previous = {**previous, "reasons": []}
+    mark = ask["mark"]
+    name = motion_brief.IMPORTABLE[mark] if mark is not None else None
+    owned = name in ask["had"]
     brief, brief_fixes = None, []
     if body.get("brief") is not None:
         try:
             brief, brief_fixes = motion_brief.clean_brief(body["brief"], ask["base"])
         except ValueError as e:
             raise ValueError(f"지시서를 읽지 못했습니다: {e}") from None
+        if mark is not None and not owned and not any(g["name"] == name for g in brief["graphics"]):
+            brief, more = motion_brief.ensure_mark_in_brief(brief, mark, ask["area"])
+            brief_fixes = brief_fixes + more
     scope = motion_brief.clean_scope(body.get("scope"))
+    drop = mark_tracks(ask["base"], mark)
+    parts = brief["parts"] if brief is not None else scope
+    if mark is not None:
+        scope = _with_parts(scope, [f"graphic:{name}"])
+        parts = _with_parts(parts, [f"graphic:{name}"] + ([motion_parts.part_of_track(mark)] if drop else []))
     compare, compare_motion = _compare_of(ask)
     return {"request": ask["request"], "baseName": ask["baseName"], "base": ask["base"], "images": ask["images"],
             "style": ask["style"], "previous": previous, "fromId": ask["fromId"], "brief": brief,
-            "briefFixes": brief_fixes, "scope": scope, "parts": brief["parts"] if brief is not None else scope,
-            "compare": compare, "compareMotion": compare_motion, "area": ask["area"], "had": ask["had"]}
+            "briefFixes": brief_fixes, "scope": scope, "parts": parts,
+            "compare": compare, "compareMotion": compare_motion, "area": ask["area"], "had": ask["had"],
+            "mark": mark, "markOwned": owned, "markDrop": drop}
 
 
 def clean_draft_selection(selection):
@@ -791,14 +826,17 @@ def clean_brief_request(body):
     "style", "scope", "previousBrief", "selection", "had", "area"}; ValueError (Korean) when it is not one (_clean_ask,
     a scope clean_scope refuses, a selection that is none). "previousBrief" the brief of the draft it goes on from
     (None for a draft kept before briefs); "had" the graphics' names of the base and that draft (a brief's graphic of
-    none of them is new); "area" the area the designer drew (사용자 설정) or None."""
+    none of them is new); "area" the area the designer drew (사용자 설정) or None; "mark" the existing mark the
+    designer brought in or None (its graphic is in the scope told, when one is chosen)."""
     ask = _clean_ask(body)
     scope = motion_brief.clean_scope(body.get("scope"))
+    if ask["mark"] is not None:
+        scope = _with_parts(scope, [f"graphic:{motion_brief.IMPORTABLE[ask['mark']]}"])
     selection = clean_draft_selection(body.get("selection"))
     previous_brief = ask["draft"].get("brief") if ask["draft"] is not None else None
     return {"request": ask["request"], "base": ask["base"], "images": ask["images"], "style": ask["style"],
             "scope": scope, "previousBrief": previous_brief if isinstance(previous_brief, dict) else None,
-            "selection": selection, "had": ask["had"], "area": ask["area"]}
+            "selection": selection, "had": ask["had"], "area": ask["area"], "mark": ask["mark"]}
 
 
 def create_label(request, what="모션 만들기"):
@@ -862,6 +900,10 @@ def run_create(job, progress):
     area = inputs["area"]
     if brief is None and area is not None:  # (with a brief its new graphics are in the area already: its boxes)
         told["area"] = area
+    mark = inputs["mark"]
+    imported = mark is not None and not inputs["markOwned"]   # (one the base or the draft has is changed as it is)
+    if imported:  # (with a brief too: the brief has its graphic, so the two agree)
+        told["mark"] = mark
     try:
         got = motion_ai.generate(inputs["request"], base, inputs["images"], inputs["style"], inputs["previous"], **told)
     except motion_ai.MotionAIError as e:
@@ -874,22 +916,35 @@ def run_create(job, progress):
     if brief is not None:
         answer, more = motion_brief.prepare(answer, brief)
         fixes += more
+    if inputs["markDrop"]:
+        answer = drop_base_mark(answer, inputs["markDrop"], mark, fixes)
     try:
         edit, more = motion_edit.clean_edit(answer, base)
     except ValueError as e:
         raise JobFailed(f"AI가 준 모션 데이터를 쓸 수 없습니다: {str(e)[:300]}") from None
     fixes += more
     seated = []  # the graphics brought into the area: sized by the designer, as a brief's are
+    name = motion_brief.IMPORTABLE[mark] if mark is not None else None
     try:
+        if imported:
+            edit = with_imported(edit, mark, base, fixes)
         if brief is not None:
             edit, more = motion_brief.apply_brief(edit, brief)
             fixes += more
         elif area is not None:  # (the new graphics of this make alone into the area: not the base's or the draft's)
-            fresh = [g for g in edit.get("graphics") or [] if g["name"] not in inputs["had"]]
+            fresh = [g for g in edit.get("graphics") or [] if g["name"] not in inputs["had"] and g["name"] != name]
             held = motion_brief.area_brief(fresh, area, edit["frames"])
             edit, more = motion_brief.apply_brief(edit, held, motion_brief.AREA_WORDS, grow=False)
             fixes += more
             seated = [g["name"] for g in held["graphics"]]
+            # the mark brought in (or the graphic of it the make goes on from): the designer sized it by the box, so
+            # it is made bigger to fill it too
+            ours = [g for g in edit.get("graphics") or [] if g["name"] == name]
+            if ours:
+                held = motion_brief.area_brief(ours, area, edit["frames"])
+                edit, more = motion_brief.apply_brief(edit, held, motion_brief.AREA_WORDS, grow=True)
+                fixes += more
+                seated.append(name)
         motion = motion_edit.build(edit, base, DRAFT_MOTION)
     except Exception as e:  # noqa: BLE001 - the usage is on the job already; the page shows the reason as it is
         traceback.print_exc()
@@ -899,14 +954,53 @@ def run_create(job, progress):
                         brief=brief, parts=inputs["parts"], compare=inputs["compare"],
                         compare_motion=inputs["compareMotion"],
                         compare_edit=inputs["previous"] if inputs["fromId"] is not None else None, area=area,
-                        seated=seated)
+                        seated=seated, mark=mark)
     steps["build"] = round(time.time() - started, 2)
     progress(2, 2, f"시안 완료 (고친 곳 {len(fixes)}개, 경고 {len(result['warnings'])}개)")
     return result
 
 
 DRAFT_RESULT = ("edit", "fixes", "warnings", "usage", "note", "mode", "base", "style", "from", "graphics", "brief",
-                "scope", "outside", "compare", "area")
+                "scope", "outside", "compare", "area", "mark")
+
+
+def drop_base_mark(answer, tracks, mark, fixes):
+    """The AI's answer (before clean_edit) with the base's tracks that play the mark brought in (mark_tracks) in its
+    "drop" too, so the made motion shows the mark once: its new graphic. What it adds is said in `fixes`. An answer
+    that is no object or whose drop is no list is left for clean_edit to refuse; the answer given is not changed."""
+    if not isinstance(answer, dict) or not isinstance(answer.get("drop", []), list):
+        return answer
+    had = answer.get("drop", [])
+    more = [t for t in tracks if t not in had]
+    if not more:
+        return answer
+    fixes.append(f"베이스의 기호 {motion_brief.mark_label(mark)}: 뺌 ({', '.join(more)}; 가져온 기호와 겹쳐 두 번 "
+                 "보이지 않게)")
+    return {**answer, "drop": list(had) + more}
+
+
+def with_imported(edit, mark, base, fixes):
+    """The cleaned edit layer with the graphic of the mark brought in (motion_brief.imported_graphic: its shape as it
+    is drawn, shown through the layer's face span) added where the answer has none of that name, said in `fixes`;
+    the designer picked it, so it is not left out: where the motion is full (motion_graphics.MAX_GRAPHICS with the
+    base's graphics kept) the answer's last new graphic is left out for it (said), and only with no new graphic to
+    leave out is it not added (said). The edit given is not changed."""
+    name, label = motion_brief.IMPORTABLE[mark], motion_brief.mark_label(mark)
+    graphics = list(edit.get("graphics") or [])
+    if any(g["name"] == name for g in graphics):
+        return edit
+    kept = len({g["name"] for g in (base.graphics or [])} - set(edit["drop"])) if base is not None else 0
+    if kept + len(graphics) >= motion_graphics.MAX_GRAPHICS:
+        if not graphics:
+            fixes.append(f"새 그림 {name}: 베이스의 그림이 상한 {motion_graphics.MAX_GRAPHICS}개라 가져온 기호 {label}을 "
+                         "더하지 못함")
+            return edit
+        last = graphics.pop()["name"]
+        fixes.append(f"새 그림 {last}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 디자이너가 가져온 기호 {label}의 "
+                     "자리를 냄)")
+    graphics.append(motion_brief.imported_graphic(mark, edit["frames"], edit["face_span"]))
+    fixes.append(f"새 그림 {name}: 답에 없어 디자이너가 가져온 기호 {label}의 모양 그대로 더함 (얼굴 구간 동안 보임)")
+    return {**edit, "graphics": graphics}
 
 
 def outside_of(motion, edit, parts, compare_motion, compare_edit, base):
@@ -929,19 +1023,21 @@ NOT_ALL_BACK = "{label}: 다른 부위와 함께 움직여 다 되돌리지 못�
 
 
 def keep_draft(edit, fixes, motion, *, request, base_name, base, style, usage, mode, from_id, brief, parts, compare,
-               compare_motion, compare_edit, revert_of=None, area=None, seated=()):
+               compare_motion, compare_edit, revert_of=None, area=None, seated=(), mark=None):
     """The draft of a made motion (its cleaned edit layer over `base`, held to the brief if any, and built) written to
     DRAFTS_DIR -> its result: {"draftId", DRAFT_RESULT..., "revertOf" (a part put back: revert_draft)}: "area" the
-    area the designer drew (사용자 설정) or None, the warnings
+    area the designer drew (사용자 설정) or None, "mark" the existing mark the designer brought in or None, the warnings
     (the style's, the brief's when there is one, and NOT_ALL_BACK when the part put back is still changed outside; the
-    graphics of the brief and those brought into the area (`seated`, kept on the draft as "areaSeated") are the
-    designer's size, not warned of as bigger than the marks),
+    graphics of the brief, those brought into the area (`seated`, kept on the draft as "areaSeated") and the graphic
+    of the mark brought in are the designer's size, not warned of as bigger than the marks),
     "graphics" each of the motion's graphics as {"name", "anchor", "svg"} (motion_graphics.preview_svg: drawn by the
     studio from the cleaned numbers, never the AI's own markup; [] when none), "scope" the parts compared in, "outside"
     the parts changed outside them (outside_of, compare_edit the layer of the draft compared with or None). What only
     shows the draft failing keeps the draft (the answer is paid for), with a warning line saying so."""
     seated = [name for name in seated or [] if isinstance(name, str)]
     sized = (motion_brief.sized(brief) if brief is not None else frozenset()) | frozenset(seated)
+    if mark is not None:
+        sized |= {motion_brief.IMPORTABLE[mark]}
     try:
         warnings = motion_style.style_warnings(motion, sized=sized)
     except Exception:  # noqa: BLE001
@@ -971,7 +1067,7 @@ def keep_draft(edit, fixes, motion, *, request, base_name, base, style, usage, m
     draft = {"id": uuid.uuid4().hex[:12], "request": request, "base": base_name, "edit": edit, "fixes": fixes,
              "warnings": warnings, "usage": usage, "mode": mode, "note": edit.get("note", ""),
              "style": style, "from": from_id, "graphics": graphics, "brief": brief, "scope": list(parts),
-             "outside": outside, "compare": compare, "area": area, "created": time.time(),
+             "outside": outside, "compare": compare, "area": area, "mark": mark, "created": time.time(),
              "motion": motion_data.motion_to_data(motion)}
     if revert_of is not None:
         draft["revertOf"] = revert_of
@@ -1121,15 +1217,26 @@ def _blobs(boxes):
     return sorted(out, key=lambda b: (b[0], b[1]))
 
 
+def importable_marks():
+    """{mark: {"label", "name", "anchor", "shapes"}} of each existing mark that can be brought in
+    (motion_brief.IMPORTABLE, in its order): its name on the screen, the new graphic's name, the anchor and the shapes
+    (in r from the anchor, from the reference face's record: motion_brief.imported_shapes, as the AI is given them),
+    for the screen to draw it on the preview."""
+    return {mark: {"label": motion_brief.mark_label(mark), "name": name,
+                   "anchor": motion_graphics.reference()["marks"][mark]["anchor"],
+                   "shapes": motion_brief.imported_shapes(mark)}
+            for mark, name in motion_brief.IMPORTABLE.items()}
+
+
 def face_places(body):
-    """POST /api/motion-create/face {"selection"} -> {"face": face_of, "parts": part_boxes} of the avatar shown: where
-    the screen draws the area (사용자 설정) and which parts it covers. ValueError (Korean) for a selection that is
-    none."""
+    """POST /api/motion-create/face {"selection"} -> {"face": face_of, "parts": part_boxes, "marks": importable_marks}
+    of the avatar shown: where the screen draws the area (사용자 설정), which parts it covers and the marks it can
+    bring in. ValueError (Korean) for a selection that is none."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     selection = clean_draft_selection(body.get("selection"))
     catalog = Catalog()
-    return {"face": face_of(catalog, selection), "parts": part_boxes(catalog, selection)}
+    return {"face": face_of(catalog, selection), "parts": part_boxes(catalog, selection), "marks": importable_marks()}
 
 
 def run_brief(job, progress):
@@ -1137,19 +1244,26 @@ def run_brief(job, progress):
     {"brief", "fixes", "usage", "mode", "face" (face_of the avatar shown; None when it could not be rigged), "fresh"
     (the brief's graphics the base and the draft gone on from have not got: the ones the screen edits on the
     preview)}. With an area the designer drew (사용자 설정) the AI is told of it and the fresh graphics are seated in it
-    (motion_brief.seat_in_area), what that changed in the fixes. JobFailed (Korean) when the AI could not be asked or
-    its answer is no brief (the usage on the job all the same)."""
+    (motion_brief.seat_in_area), what that changed in the fixes. With an existing mark the designer brought in the AI
+    is told of it and its graphic is in the brief, fresh (motion_brief.ensure_mark_in_brief: as it is drawn, or sized
+    by the area), unless the base or the draft has that graphic already: then that one is changed (the AI not told to
+    bring another in; with an area it is seated there when the brief has it). JobFailed (Korean) when the AI could not
+    be asked or its answer is no brief (the usage on the job all the same)."""
     inputs = create_inputs.pop(job["id"], None)
     if inputs is None:
         raise JobFailed("요청 내용을 찾지 못했습니다. 다시 만들어 주세요")
     steps = job["timing"] = {"mode": local_settings.mode()}
     started = time.time()
     progress(0, 2, "Claude에게 지시서를 묻는 중")
-    area = inputs["area"]
+    area, mark = inputs["area"], inputs["mark"]
+    name = motion_brief.IMPORTABLE[mark] if mark is not None else None
+    owned = name in inputs["had"]
+    told = {"area": area} if area is not None else {}
+    if mark is not None and not owned:
+        told["mark"] = mark
     try:
         got = motion_ai.ask_brief(inputs["request"], inputs["base"], inputs["images"], inputs["style"],
-                                  scope=inputs["scope"] or None, previous_brief=inputs["previousBrief"],
-                                  **({"area": area} if area is not None else {}))
+                                  scope=inputs["scope"] or None, previous_brief=inputs["previousBrief"], **told)
     except motion_ai.MotionAIError as e:
         raise JobFailed(f"Claude에게 지시서를 받지 못했습니다: {e}") from None
     steps["ask"] = round(time.time() - started, 2)
@@ -1168,6 +1282,10 @@ def run_brief(job, progress):
     if area is not None:  # (the AI's own brief alone: one the designer corrects is sent with the make as it is)
         brief, more = motion_brief.seat_in_area(brief, area, fresh)
         fixes += more
+    if mark is not None and (not owned or (area is not None and any(g["name"] == name for g in brief["graphics"]))):
+        brief, more = motion_brief.ensure_mark_in_brief(brief, mark, area)   # (after seat_in_area: the box sizes it)
+        fixes += more
+        fresh = [g["name"] for g in brief["graphics"] if g["name"] not in inputs["had"]]
     progress(2, 2, f"지시서 완료 (고친 곳 {len(fixes)}개)")
     return {"brief": brief, "fixes": fixes, "usage": got["usage"], "mode": got["mode"], "face": face, "fresh": fresh}
 
@@ -1227,11 +1345,13 @@ def revert_draft(body):
     kept = draft.get("areaSeated")
     # (the graphics brought into the area stay the designer's size; one put back is as it was before, not the area's)
     seated = [n for n in kept if isinstance(n, str) and f"graphic:{n}" != part] if isinstance(kept, list) else []
+    mark = draft.get("mark")
+    mark = mark if isinstance(mark, str) and mark in motion_brief.IMPORTABLE else None  # (none on a draft before marks)
     return keep_draft(edit, fixes, motion, request=draft.get("request", ""), base_name=base_name, base=base,
                       style=draft.get("style", "reuse"), usage={"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0},
                       mode=draft.get("mode"), from_id=draft_id, brief=draft.get("brief"),
                       parts=draft.get("scope") or [], compare=draft.get("compare"), compare_motion=compare_motion,
-                      compare_edit=previous, revert_of=part, area=draft.get("area"), seated=seated)
+                      compare_edit=previous, revert_of=part, area=draft.get("area"), seated=seated, mark=mark)
 
 
 def clean_preview(body):
