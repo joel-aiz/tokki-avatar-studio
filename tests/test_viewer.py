@@ -107,6 +107,25 @@ def test_the_makers_scope_list_boxes_its_parts_on_the_preview(server):
     assert got["met"] and got["box"] and got["box"]["box"][0] < got["box"]["box"][2], got
 
 
+def test_lottie_frames_draws_png_scenes_of_a_lottie(server):
+    """The maker draws a Lottie taken in as reference (no motion of the studio's in it) as PNG scenes: lottie-web in a
+    hidden box, the svg painted on a canvas. A tiny Lottie built in the page gives three scenes of image/png in
+    base64 that differ and have ink, the longer side 1024 at most; the Lottie handed in is left as it was, the hidden
+    box is gone, and the maker's player does not change the data it plays (the preview kept for 내보내기)."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_lottie_frames.js"), server],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    got = json.loads(out)
+    assert got["errors"] == [], got
+    assert got["count"] == 3 and got["mediaTypes"] == ["image/png"] * 3, got
+    assert got["base64"] == [True] * 3 and got["urls"] == [True] * 3, got
+    assert got["names"] == ["tiny.json ¼", "tiny.json ½", "tiny.json ¾"], got
+    assert got["differ"] == 3, got  # (the rectangle is somewhere else in each)
+    assert [look["size"] for look in got["looks"]] == [[200, 100]] * 3 and all(look["ink"] for look in got["looks"]), got
+    assert got["big"] == [[1024, 512]], got
+    assert got["empty"] == [0, 0] and got["left"] == 0, got
+    assert got["kept"] is True and got["playKept"] is True, got
+
+
 def test_every_tab_opens_without_a_script_error(server):
     """The page's scripts (catalog/studio/*.js) share one scope: each tab opens, its own panel shown, and nothing
     one script uses of another is missing. The scripts come never from the browser's cache (a page would mix old

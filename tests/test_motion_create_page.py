@@ -600,6 +600,138 @@ def test_the_page_has_the_brief_buttons_the_card_and_the_overlay():
     assert html.index('src="studio/create.js"') < html.index('src="studio/brief.js"') < html.index('src="studio/main.js"')
 
 
+def test_the_page_has_the_lottie_import_and_export_buttons():
+    html = (ROOT / "catalog" / "viewer.html").read_text()
+    js = (ROOT / "catalog" / "studio" / "create.js").read_text()
+    # the import sits right under the base box (before the mark box); its file box is hidden and takes JSON only
+    assert html.index('id="create-base"') < html.index('id="btn-create-import"') < html.index('id="create-mark"')
+    assert re.search(r'<select id="create-base"[^>]*></select>\s*<button[^>]*id="btn-create-import"[^>]*>Lottie 가져오기</button>', html)
+    assert re.search(r'<input type="file" id="create-import-file" accept="application/json,\.json" hidden>', html)
+    # the export is beside the save button, shut till a draft is shown
+    assert html.index('id="btn-create-save"') < html.index('id="btn-create-export"') < html.index('id="btn-create-v1"')
+    assert re.search(r'id="btn-create-export"[^>]*\bdisabled\b[^>]*>Lottie 내보내기</button>', html)
+    for call in ("api/motion-create/import", "api/export/lottie"):
+        assert call in js, call
+    save = re.search(r"async function saveDraft\(\) \{.*?\n  \}\n", js, re.S).group(0)
+    assert not re.search(r"\breplace\b(?!\()", save) and "confirm(" not in save, \
+        "a motion is saved under a new name: the maker never sends replace nor asks to overwrite"
+
+
+def test_a_lottie_taken_in_as_the_base_is_an_option_of_the_base_box_and_the_base_of_the_make():
+    """The server keeps the Lottie's motion (import:<id>); the box lists it under 「가져옴」 after the motion groups and
+    keeps it picked when the list is made anew. A motion the studio already has is only picked. Going on from a draft
+    ends when a base is taken in (the box would be fixed to the draft's)."""
+    out = run("import-base")
+    wave = ["wave", "wave (wave)"]
+    assert out["start"] == {"value": "", "disabled": False, "options": [["", "선택 안 함 (처음부터)"], wave],
+                            "groups": [["동작", ["wave (wave)"]]]}, out["start"]
+    assert out["clicks"] == ["create-import-file"] and out["input"] == "", out  # (the button opens the file box, which is emptied)
+    assert out["sent"] == [{"lottie": {"v": "5.7.0", "nm": "fire", "w": 10, "h": 10}}], out["sent"]
+    imported = out["imported"]
+    assert imported["value"] == "import:abc" and imported["disabled"] is False, imported
+    assert imported["options"] == [["", "선택 안 함 (처음부터)"], wave, ["import:abc", "가져옴: 불꽃"]], imported
+    assert imported["groups"] == [["동작", ["wave (wave)"]], ["가져옴", ["가져옴: 불꽃"]]], imported
+    assert imported["imports"] == [["import:abc", "불꽃"]] and imported["toast"] == "불꽃을 베이스로 가져왔습니다", imported
+    assert out["make"]["base"] == "import:abc", out["make"]
+    assert out["history"] is True, out  # (the draft's row names the import, not its id)
+    assert out["kept"]["value"] == "import:abc" and out["kept"]["groups"] == imported["groups"], out["kept"]  # (made anew)
+    known = out["known"]
+    assert known["value"] == "wave" and known["groups"] == imported["groups"] and known["imports"] == imported["imports"], known
+    assert known["toast"] == "이미 스튜디오에 있는 모션이라 손 흔들기를 베이스로 골랐습니다", known
+    assert out["chipBefore"] is False, out
+    assert out["afterChip"] == {"chip": True, "value": "import:def", "disabled": False}, out["afterChip"]
+    assert out["twice"] == 1, out  # (the same file again is the same option)
+
+
+def test_a_lottie_with_no_motion_of_the_studios_is_attached_as_scenes_up_to_the_places_left():
+    """No marker: the scenes at ¼ ½ ¾ become reference images (as many as the three places leave), and the toast says
+    why fewer or none were attached."""
+    out = run("import-reference")
+    assert out["all"]["names"] == ["fire.json ¼", "fire.json ½", "fire.json ¾"], out["all"]
+    assert out["all"]["toast"] == "베이스로 쓸 수 없는 Lottie라 장면 3장을 참고 이미지로 붙였습니다", out["all"]
+    assert out["all"]["calls"] == [{"at": [0.25, 0.5, 0.75], "label": "fire.json", "nm": "fire"}], out["all"]
+    assert out["all"]["base"] == "", out["all"]  # (a reference does not touch the base box)
+    assert out["two"]["names"] == ["mine0.png", "fire.json ¼", "fire.json ½"], out["two"]
+    assert out["two"]["toast"] == ("베이스로 쓸 수 없는 Lottie라 장면 2장을 참고 이미지로 붙였습니다 · "
+                                   "이미지는 3장까지 붙일 수 있습니다"), out["two"]
+    assert out["two"]["button"] == "＋ 이미지 (3/3)", out["two"]
+    assert out["full"] == {"names": ["mine0.png", "mine1.png", "mine2.png"], "drawn": 0,
+                           "toast": "이미지는 3장까지 붙일 수 있어 Lottie의 장면을 붙이지 못했습니다"}, out["full"]
+    assert out["none"] == {"names": [], "toast": "장면을 그리지 못했습니다"}, out["none"]
+    assert out["broken"] == out["none"], out["broken"]  # (the drawing failing as a whole is the same)
+    assert out["sent"] == 5, out
+
+
+def test_a_lottie_that_cannot_be_taken_in_is_said_and_leaves_the_maker_as_it_was():
+    out = run("import-errors")
+    assert out["big"] == {"toast": "Lottie는 24MB까지 가져올 수 있습니다", "sent": 0}, out["big"]
+    assert out["notJson"] == {"toast": "Lottie(JSON)를 읽지 못했습니다", "sent": 0}, out["notJson"]
+    assert out["refused"] == {"toast": "가져오지 못했습니다: Lottie의 모션 표식을 읽을 수 없습니다", "sent": 1,
+                              "imports": 0, "base": ""}, out["refused"]
+    assert out["after"] == {"base": "import:abc", "button": {"disabled": False, "text": "Lottie 가져오기"}}, out["after"]
+
+
+def test_a_json_dropped_on_the_request_column_is_taken_in_and_the_images_are_attached():
+    """The first .json (or application/json) of a drop goes to the import; the images keep being attached, and a file
+    that is neither says so as before."""
+    out = run("drop-json")
+    mixed = out["mixed"]
+    assert mixed["names"] == ["a.png"] and mixed["sent"] == ["fire"] and mixed["base"] == "import:abc", mixed
+    assert "PNG·JPEG·WebP·GIF 이미지만 붙일 수 있습니다" in mixed["toasts"], mixed
+    assert "불꽃을 베이스로 가져왔습니다" in mixed["toasts"], mixed
+    assert out["more"] == {"sent": ["fire", "typed"], "images": 2}, out["more"]
+
+
+def test_the_draft_shown_is_exported_as_a_lottie_from_its_preview():
+    """The preview in the cache (the one the draft played from) is exported with the draft's id: the server puts the
+    draft's own motion in the file. The button is shut with no draft and while an export goes."""
+    out = run("export-draft")
+    assert out["noDraft"] == {"disabled": True, "text": "Lottie 내보내기"} and out["noDraftPosts"] == 0, out
+    assert out["withDraft"] == {"disabled": False, "text": "Lottie 내보내기"}, out
+    assert out["asked"] == 1 and out["playedACopy"] is True, out  # (lottie-web completes what it plays: the cached one is kept clean)
+    assert out["whileGoing"] == {"disabled": True, "text": "내보내는 중…"} and out["postsWhileGoing"] == 1, out
+    done = out["done"]
+    assert done["post"] == {"motion": "draft_v1", "lottie": {"op": 30, "fr": 30, "layers": [{"nm": "face"}]}, "draftId": "d1"}, done
+    assert done["previews"] == 1, done  # (no second ask for the preview)
+    assert done["toast"] == "Lottie를 output/2026-11-12_01/draft_v1.json에 저장했습니다", done
+    assert done["button"] == {"disabled": False, "text": "Lottie 내보내기"}, done
+    assert out["askedAgain"] == {"previews": 2, "posts": 2}, out  # (no cache: asked, then exported)
+    assert out["failed"] == {"toast": "내보내지 못했습니다: 디스크가 가득 찼습니다",
+                             "button": {"disabled": False, "text": "Lottie 내보내기"}}, out["failed"]
+    assert out["noFace"]["posts"] == 0 and "모션을 지원하지 않아 내보낼 수 없습니다" in out["noFace"]["toast"], out["noFace"]
+
+
+def test_a_draft_is_saved_under_a_new_name_and_a_taken_name_is_asked_again():
+    out = run("save-new-name")
+    base = {"action": "save", "draftId": "d1", "label": "불꽃", "kind": "동작"}
+    assert out["saves"][:2] == [{**base, "name": "u_fire"}, {**base, "name": "u_fire2"}], out["saves"]
+    assert all("replace" not in s for s in out["saves"]) and out["confirms"] == 0 and out["left"] == 0, out
+    assert out["draft"] == {"savedAs": "u_fire2", "label": "불꽃"}, out
+    assert any("이미 있는 이름" in t for t in out["toasts"]), out["toasts"]
+    assert out["cancelled"] == {"posts": 1, "savedAs": None, "confirms": 0}, out["cancelled"]  # (cancelled at the new name: nothing more sent)
+
+
+def test_edit_motion_opens_the_maker_on_that_base_with_the_rest_cleared():
+    """What the motion tab's 편집 bar calls: the maker on the motion as the base, no mark, nothing going on from, the
+    request box empty and focused; 고칠 범위 is the designer's and stays; a make going does not keep it from opening."""
+    out = run("edit-motion")
+    before, after = out["before"], out["after"]
+    assert before["mode"] == "motion" and before["base"] == "sad" and before["mark"] == "anger", before
+    assert before["parts"] == ["mouth", "graphic:anger"] and before["request"] == "빠직을 더 크게", before
+    assert after["mode"] == "create" and after["base"] == "wave" and after["baseDisabled"] is False, after
+    assert after["mark"] == "" and after["createMark"] == "" and after["request"] == "", after
+    assert after["parts"] == ["mouth"], after  # (the scope stays; the mark's graphic went with the mark)
+    assert after["chip"] is True and after["brief"] is True, after
+    assert after["focus"] == before["focus"] + 1, (before, after)
+    # going on from a draft with its card open: both end, the base box is free again
+    assert out["continuing"]["chip"] is False and out["continuing"]["baseDisabled"] is True and out["continuing"]["brief"] is False, out["continuing"]
+    fresh = out["fromDraft"]
+    assert fresh["mode"] == "create" and fresh["chip"] is True and fresh["card"] is True and fresh["brief"] is True, fresh
+    assert fresh["base"] == "wave" and fresh["baseDisabled"] is False, fresh
+    busy = out["busy"]
+    assert busy["mode"] == "create" and busy["base"] == "sad" and busy["buttons"] == [True, True], busy
+
+
 def test_a_failed_preview_stops_the_draft_shown_before():
     """The history and the save button point at the new draft: the one before must not go on playing under it."""
     out = run("preview-fail")

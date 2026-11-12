@@ -38,6 +38,16 @@
 //                 graphic in a scope sent), `mark` in the bodies; 선택 안 함 takes it all away
 //   mark-card     a brief with the mark brought in: its 「원래 크기」 chip, its shapes drawn at its place and its circle
 //                 as big as it is drawn
+//   import-base   a Lottie taken in as the base: its option under 「가져옴」, picked, kept when the list is made anew, the
+//                 base of the make; one the studio already has is only picked; the file box and the button
+//   import-reference  a Lottie with no motion of the studio's: its scenes attached as reference images up to the places
+//                 left, and why none or fewer were
+//   import-errors  a file over 24 MB, one that is no JSON and one the server refuses are said and send nothing
+//   drop-json     files dropped on the request column: the first .json to the import, the others as images
+//   export-draft  the draft shown exported as a Lottie (its preview, kept as the server sent it), the button shut while
+//                 it goes and with no draft, and a failure said
+//   save-new-name  a taken name is asked again with another, never over it (no replace, no confirm)
+//   edit-motion   editMotion(name): the maker open on that base, no mark, nothing going on from, the request box empty
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -51,8 +61,10 @@ const element = (id) => {
       id, textContent: "", hidden: false, disabled: false, value: "", innerHTML: "", title: "", max: "",
       style: { setProperty() {} }, classList: { toggle() {}, add() {}, remove() {} }, dataset: {},
       replaceChildren() {}, querySelector: () => element(id + ":q"), querySelectorAll: () => [],
-      prepend() {}, after() {}, appendChild() {}, focus() {}, click() {}, parentElement: null,
-      addEventListener() {}, contains: () => false,
+      prepend() {}, after() {}, appendChild() {}, focus() { seen.focused.push(id); }, click() { seen.clicks.push(id); },
+      parentElement: null,
+      // (what a page hangs on it is kept, to be called: the drop on the request column)
+      addEventListener(type, fn) { (this.handlers || (this.handlers = {}))[type] = fn; }, contains: () => false,
     });
   }
   return els.get(id);
@@ -77,11 +89,35 @@ const selectLike = (el, values, { replaced = false } = {}) => {
   }
   return el;
 };
+// the base box with its groups: the options flat as selectLike keeps them, and `groups()` the <optgroup>s as [label,
+// [option texts]]. The page makes a group with document.createElement("optgroup"), so that is stood in for in a
+// scenario that builds the list (`groupMaker`)
+const groupedSelect = (el, values) => {
+  selectLike(el, values, { replaced: true });
+  const groups = [], flat = el.replaceChildren;
+  el.replaceChildren = (...os) => {
+    groups.length = 0;
+    flat(...os.flatMap((o) => {
+      if (!o.children) return [o];
+      groups.push([o.label, o.children.map((c) => c.text)]);
+      return o.children;
+    }));
+  };
+  el.groups = () => groups.map(([label, texts]) => [label, [...texts]]);
+  return el;
+};
+const groupMaker = () => ({ label: "", children: [], append(...os) { this.children.push(...os); } });
+// a file as the page's pickers give it
+const fileOf = (name, text, { type = "application/json", size = text.length } = {}) => ({ name, type, size, text: async () => text });
 let release;  // (lets the POST of a make go, in the race scenario)
 const gate = new Promise((r) => { release = r; });
 let releaseFace;  // (lets another avatar's parts come, in the area scenario)
 const faceGate = new Promise((r) => { releaseFace = r; });
-const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], briefs: [], faces: [] };
+const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], briefs: [], faces: [],
+               imports: [], exports: [], saves: [], previews: 0, confirms: 0, clicks: [], focused: [], frames: [] };
+let importAnswer = null;  // (what api/motion-create/import answers, per scenario)
+let exportGate = null;    // (holds the export's POST, in the export-draft scenario)
+let exportFails = false;
 const answers = [];  // (what askText answers, in turn; null when none is left: cancelled)
 // a brief as the server's job gives it: a mark and an effect on a face of r 30, both new in the brief
 const FACE = { canvas: [545, 763], r: 30, sizes: { half: 1.75, mark: 3.5, double: 7, head: 13 },
@@ -122,6 +158,8 @@ const sandbox = {
   // (a copy of avatar.js's esc, not the page's own: the studio's scripts are not loaded here)
   esc: (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
   jobLine: (job) => job.message || "",
+  refreshManifest: () => Promise.resolve(),
+  confirm: () => { seen.confirms += 1; return true; },  // (nothing in the maker asks for a yes: counted)
   motionLabel: (n) => n, motionKind: () => "동작",
   selectedItemId: () => "faceexpression001-01",
   FACE_PREFIXES: ["faceexpression001-"],
@@ -159,7 +197,24 @@ sandbox.fetchJson = async (url, opts) => {
     if (sel.faceexpression === "faceexpression003-01") throw Object.assign(new Error("얼굴을 읽지 못했습니다"), { status: 400 });
     if (sel.faceexpression === "faceexpression002-01" && scenario === "area-scope") await faceGate;  // (being asked)
     return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS,
-             ...(scenario.startsWith("mark") ? { marks: MARKS } : {}) };
+             ...(scenario.startsWith("mark") || scenario === "edit-motion" ? { marks: MARKS } : {}) };
+  }
+  if (url === "api/motion-create/import") {
+    seen.imports.push(JSON.parse(opts.body));
+    if (importAnswer instanceof Error) throw importAnswer;
+    return importAnswer;
+  }
+  if (url === "api/export/lottie") {
+    seen.exports.push(JSON.parse(opts.body));
+    if (exportGate) await exportGate;
+    if (exportFails) throw Object.assign(new Error("디스크가 가득 찼습니다"), { status: 500 });
+    return { path: "output/2026-11-12_01/draft_v1.json", folder: "output/2026-11-12_01", folderName: "2026-11-12_01", bytes: 1234 };
+  }
+  if (url === "api/user-motions") {
+    const body = JSON.parse(opts.body);
+    seen.saves.push(body);
+    if (body.name === "u_fire") throw Object.assign(new Error("u_fire: 이미 있는 이름입니다"), { status: 400 });
+    return { name: body.name, label: body.label, kind: body.kind };
   }
   if (url === "api/motion-create/revert") {
     seen.reverts.push(JSON.parse(opts.body));
@@ -173,6 +228,10 @@ sandbox.fetchJson = async (url, opts) => {
     const result = { draftId: "d3", fixes: [], warnings: [] };
     if (scenario === "continue") Object.assign(result, { base: "angry", style: "new", from: "d1", graphics: [] });
     return { id: "j1", state: "done", message: "시안 완료", result };
+  }
+  if (url === "api/motion-create/preview" && scenario === "export-draft") {
+    seen.previews += 1;
+    return { lottie: { op: 30, fr: 30, layers: [{ nm: "face" }] }, frames: 30, missing: [], made: [] };
   }
   if (url === "api/motion-create/preview" && (scenario.startsWith("area-") || scenario === "mark")) return { lottie: { op: 30, fr: 30 }, frames: 30, missing: [], made: [] };
   if (url === "api/motion-create/preview") throw Object.assign(new Error("조각을 만들지 못했습니다"), { status: 500 });
@@ -815,6 +874,207 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
                 {request: "x", base: "angry", style: "reuse", continuing: null, mark: "anger"});`, sandbox);
     out.boxCard = element("create-brief").innerHTML;
     out.boxOverlay = element("brief-overlay").innerHTML;
+  } else if (scenario === "import-base") {
+    sandbox.document.createElement = groupMaker;
+    const base = groupedSelect(element("create-base"), [""]);
+    const state = () => ({ value: base.value, disabled: base.disabled, options: base.options(), groups: base.groups() });
+    const last = () => seen.toasts[seen.toasts.length - 1];
+    const imported = async () => { await settle(); while (vm.runInContext("createImporting", sandbox)) await settle(); };
+    vm.runInContext('manifest = {motions: {wave: {}}}', sandbox);
+    vm.runInContext("renderCreateBase()", sandbox);
+    out.start = state();
+    // the button opens the file box; the file picked is taken in (the box emptied so the same file can be picked again)
+    element("btn-create-import").onclick();
+    out.clicks = seen.clicks.filter((id) => id === "create-import-file");
+    importAnswer = { base: "import:abc", label: "불꽃", known: false, frames: 60 };
+    const input = { files: [fileOf("fire.json", '{"v":"5.7.0","nm":"fire","w":10,"h":10}')], value: "C:/fire.json" };
+    element("create-import-file").onchange({ target: input });
+    await imported();
+    out.input = input.value;
+    out.sent = seen.imports.slice();
+    out.imported = { ...state(), toast: last(), imports: vm.runInContext("[...createImports]", sandbox) };
+    // the make goes with it, and the draft's row names it
+    element("create-request").value = "더 세게";
+    await vm.runInContext("makeMotion()", sandbox);
+    await idle();
+    out.make = seen.posts[seen.posts.length - 1];
+    vm.runInContext("renderCreateHistory()", sandbox);
+    out.history = /베이스 가져옴: 불꽃/.test(element("create-history").innerHTML);
+    // the list made anew (a motion saved, the manifest read again) keeps it picked
+    vm.runInContext("renderCreateBase()", sandbox);
+    out.kept = state();
+    // the same motion already in the studio: only picked, nothing added
+    importAnswer = { base: "wave", label: "손 흔들기", known: true };
+    await vm.runInContext("importLottie", sandbox)(fileOf("wave.json", '{"v":"5.7.0"}'));
+    out.known = { ...state(), toast: last(), imports: vm.runInContext("[...createImports]", sandbox) };
+    // going on from a draft: a base taken in ends it (the box would be fixed to the draft's)
+    vm.runInContext("continueDraft(1)", sandbox);
+    out.chipBefore = element("create-continue").hidden;
+    importAnswer = { base: "import:def", label: "물방울", known: false, frames: 30 };
+    await vm.runInContext("importLottie", sandbox)(fileOf("drop.json", '{"v":"5.7.0"}'));
+    out.afterChip = { chip: element("create-continue").hidden, value: base.value, disabled: base.disabled };
+    // the same file taken in once more is the same option, not a second one
+    await vm.runInContext("importLottie", sandbox)(fileOf("drop.json", '{"v":"5.7.0"}'));
+    out.twice = state().options.filter(([v]) => v === "import:def").length;
+  } else if (scenario === "import-reference") {
+    const frame = (n) => ({ mediaType: "image/png", data: `RAMA${n}`, name: `fire.json ${["¼", "½", "¾"][n]}`, url: `data:image/png;base64,RAMA${n}` });
+    let drawn = [], broken = false;
+    sandbox.lottieFrames = async (data, at, label) => {
+      seen.frames.push({ at, label, nm: data.nm });
+      if (broken) throw new Error("no lottie");
+      return drawn;
+    };
+    const take = () => vm.runInContext("importLottie", sandbox)(fileOf("fire.json", '{"nm":"fire","w":10,"h":10,"ip":0,"op":30}'));
+    const names = () => vm.runInContext("createImages.map((im) => im.name)", sandbox);
+    const last = () => seen.toasts[seen.toasts.length - 1];
+    const attach = (n) => vm.runInContext(`createImages.splice(0); for (let i = 0; i < ${n}; i++)
+      createImages.push({mediaType: "image/png", data: "QUJD", name: "mine" + i + ".png", url: "data:image/png;base64,QUJD"});
+      renderCreateImage()`, sandbox);
+    importAnswer = { reference: true, label: "fire" };
+    drawn = [frame(0), frame(1), frame(2)];
+    await take();  // (room for all three)
+    out.all = { names: names(), toast: last(), calls: seen.frames.slice(), base: element("create-base").value };
+    attach(1);
+    await take();  // (one place taken: two of the three scenes, and why)
+    out.two = { names: names(), toast: last(), button: element("btn-create-image").textContent };
+    attach(3);
+    const calls = seen.frames.length;
+    await take();  // (no place left: nothing drawn)
+    out.full = { names: names(), toast: last(), drawn: seen.frames.length - calls };
+    attach(0);
+    drawn = [];
+    await take();  // (no scene could be drawn)
+    out.none = { names: names(), toast: last() };
+    broken = true;
+    await take();  // (the drawing failed as a whole)
+    out.broken = { names: names(), toast: last() };
+    out.sent = seen.imports.length;
+  } else if (scenario === "import-errors") {
+    sandbox.document.createElement = groupMaker;
+    const base = groupedSelect(element("create-base"), [""]);
+    const last = () => seen.toasts[seen.toasts.length - 1];
+    const take = (file) => vm.runInContext("importLottie", sandbox)(file);
+    await take(fileOf("big.json", "{}", { size: 24 * 1024 * 1024 + 1 }));
+    out.big = { toast: last(), sent: seen.imports.length };
+    await take(fileOf("x.json", "not json {"));
+    out.notJson = { toast: last(), sent: seen.imports.length };
+    importAnswer = Object.assign(new Error("Lottie의 모션 표식을 읽을 수 없습니다"), { status: 400 });
+    await take(fileOf("bad.json", '{"v":"5.7.0"}'));
+    out.refused = { toast: last(), sent: seen.imports.length, imports: vm.runInContext("createImports.size", sandbox), base: base.value };
+    importAnswer = { base: "import:abc", label: "불꽃", known: false, frames: 60 };
+    await take(fileOf("ok.json", '{"v":"5.7.0"}'));  // (after a failure the next one goes: nothing is left busy)
+    out.after = { base: base.value, button: { disabled: element("btn-create-import").disabled, text: element("btn-create-import").textContent } };
+  } else if (scenario === "drop-json") {
+    sandbox.document.createElement = groupMaker;
+    const base = groupedSelect(element("create-base"), [""]);
+    sandbox.lottieFrames = async () => [];
+    importAnswer = { base: "import:abc", label: "불꽃", known: false, frames: 60 };
+    element("create-main:q").contains = () => true;  // (the drop lands on the request column)
+    const drop = (files) => element("panel-create").handlers.drop({ dataTransfer: { types: ["Files"], files }, target: {}, preventDefault() {} });
+    const imported = async () => { await settle(); while (vm.runInContext("createImporting", sandbox)) await settle(); };
+    drop([fileOf("a.png", "", { type: "image/png", size: 10 }), fileOf("fire.json", '{"nm":"fire"}'),
+          fileOf("other.json", '{"nm":"other"}'), fileOf("note.txt", "x", { type: "text/plain" })]);
+    await imported();
+    out.mixed = { names: vm.runInContext("createImages.map((im) => im.name)", sandbox), sent: seen.imports.map((b) => b.lottie.nm),
+                  base: base.value, toasts: seen.toasts.slice() };
+    // a file with no .json in its name but the type of one is a Lottie too; a drop with images only imports nothing
+    drop([fileOf("lottie-export", '{"nm":"typed"}', { type: "application/json" })]);
+    await imported();
+    drop([fileOf("b.png", "", { type: "image/png", size: 10 })]);
+    await imported();
+    out.more = { sent: seen.imports.map((b) => b.lottie.nm), images: vm.runInContext("createImages.length", sandbox) };
+  } else if (scenario === "export-draft") {
+    const button = () => ({ disabled: element("btn-create-export").disabled, text: element("btn-create-export").textContent });
+    const last = () => seen.toasts[seen.toasts.length - 1];
+    const animated = [];
+    sandbox.lottie.loadAnimation = (opts) => {
+      animated.push(opts.animationData);
+      seen.played += 1;
+      return { setSpeed() {}, addEventListener() {}, currentFrame: 0 };
+    };
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    vm.runInContext("renderCreateHistory()", sandbox);
+    out.noDraft = button();
+    await vm.runInContext("exportDraft()", sandbox);
+    out.noDraftPosts = seen.exports.length;
+    vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "x", base: null}); createShown = 1; renderCreateHistory()`, sandbox);
+    out.withDraft = button();
+    // the draft played first: its preview is in the cache, and the export takes that one (no second ask)
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    out.asked = seen.previews;
+    const cached = vm.runInContext("[...createPreviews.values()][0].lottie", sandbox);
+    out.playedACopy = animated.length === 1 && animated[0] !== cached && JSON.stringify(animated[0]) === JSON.stringify(cached);
+    let go;
+    exportGate = new Promise((r) => { go = r; });
+    const going = vm.runInContext("exportDraft()", sandbox);
+    await settle();
+    out.whileGoing = button();
+    await vm.runInContext("exportDraft()", sandbox);  // (pressed again meanwhile: nothing more is sent)
+    out.postsWhileGoing = seen.exports.length;
+    go();
+    await going;
+    exportGate = null;
+    out.done = { button: button(), toast: last(), post: seen.exports[0], previews: seen.previews };
+    // the cache is not there (another avatar): the preview is asked for, then exported
+    vm.runInContext("createPreviews.clear()", sandbox);
+    await vm.runInContext("exportDraft()", sandbox);
+    out.askedAgain = { previews: seen.previews, posts: seen.exports.length };
+    exportFails = true;
+    await vm.runInContext("exportDraft()", sandbox);
+    out.failed = { toast: last(), button: button() };
+    // a face that has no motions cannot be exported (the preview is not made for it either)
+    sandbox.selectedItemId = () => "faceexpression009-01";
+    const posts = seen.exports.length;
+    await vm.runInContext("exportDraft()", sandbox);
+    out.noFace = { toast: last(), posts: seen.exports.length - posts };
+  } else if (scenario === "save-new-name") {
+    vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "fire", base: null}); createShown = 1`, sandbox);
+    answers.push("u_fire", "불꽃", "동작", "u_fire2");  // (the name, the label, the kind; then another name once it is refused)
+    await vm.runInContext("saveDraft()", sandbox);
+    out.saves = seen.saves.slice();
+    out.confirms = seen.confirms;
+    out.left = answers.length;
+    out.draft = vm.runInContext("({savedAs: createDrafts[0].savedAs, label: createDrafts[0].label})", sandbox);
+    // cancelled at the second question: no more POSTs, nothing saved
+    vm.runInContext(`createDrafts.push({v: 2, draftId: "d2", request: "fire two", base: null}); createShown = 2`, sandbox);
+    answers.push("u_fire", "불꽃", "동작", null);
+    const before = seen.saves.length;
+    await vm.runInContext("saveDraft()", sandbox);
+    out.cancelled = { posts: seen.saves.length - before, savedAs: vm.runInContext("createDrafts[1].savedAs ?? null", sandbox), confirms: seen.confirms };
+  } else if (scenario === "edit-motion") {
+    sandbox.setMode = (m) => { vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox); };
+    const base = selectLike(element("create-base"), ["", "sad", "wave"]);
+    const marks = selectLike(element("create-mark"), [], { replaced: true });
+    const state = () => ({ mode: vm.runInContext("mode", sandbox), base: base.value, baseDisabled: base.disabled, mark: marks.value,
+                           createMark: vm.runInContext("createMark", sandbox), request: element("create-request").value,
+                           chip: element("create-continue").hidden, card: element("create-brief").hidden,
+                           brief: vm.runInContext("createBrief === null", sandbox), parts: vm.runInContext("createScope()", sandbox).parts,
+                           focus: seen.focused.filter((id) => id === "create-request").length });
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);  // (the maker's marks come with the avatar's face)
+    await settle();
+    // the maker as it was left: a base, a mark, one part, a request; the designer is in the 모션 tab
+    base.value = "sad";
+    marks.value = "anger";
+    element("create-mark").onchange();
+    only("mouth");
+    element("create-request").value = "빠직을 더 크게";
+    vm.runInContext('mode = "motion"', sandbox);
+    out.before = state();
+    vm.runInContext('editMotion("wave")', sandbox);
+    out.after = state();
+    // going on from a draft with its card open: both end, the base box is free
+    vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "sad", style: "reuse", mode: "fake", graphics: [],
+                                       brief: (${BRIEF.toString()})()}); continueDraft(1)`, sandbox);
+    out.continuing = state();
+    vm.runInContext('mode = "motion"; editMotion("wave")', sandbox);
+    out.fromDraft = state();
+    // a make going: the maker opens all the same (its buttons show the make going)
+    vm.runInContext('mode = "motion"; createJob = {id: "j", state: "running", total: 1, done: 0, message: ""}; createJobKind = "create"', sandbox);
+    vm.runInContext('editMotion("sad")', sandbox);
+    out.busy = { ...state(), buttons: makeButtons() };
+    vm.runInContext("createJob = null", sandbox);
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));

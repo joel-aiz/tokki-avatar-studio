@@ -438,6 +438,7 @@
   .create-col > .warn, .create-col > .note { margin: 0; }
   .create-label { font-size: 13px; color: var(--muted); margin-left: 4px; }
   .create-col select { width: 100%; }
+  #btn-create-import { align-self: flex-start; }
   #create-request { width: 100%; box-sizing: border-box; font-family: inherit; font-size: 14px; line-height: 1.6; color: var(--fg);
                     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; }
   .create-image { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -772,6 +773,8 @@
         <div class="create-col">
           <label class="create-label" for="create-base">베이스</label>
           <select id="create-base" title="고른 모션의 움직임을 모두 남기고 요청한 점만 바꿉니다. 고르지 않으면 처음부터 만듭니다"></select>
+          <button type="button" id="btn-create-import" title="스튜디오에서 내보낸 Lottie(.json)를 베이스로 가져옵니다(모션 목록에는 생기지 않고, 새로고침하면 사라집니다). 스튜디오가 만든 것이 아닌 Lottie는 베이스로 쓸 수 없어 장면 3장을 참고 이미지로 붙입니다. 이 칸에 .json 파일을 끌어다 놓아도 됩니다">Lottie 가져오기</button>
+          <input type="file" id="create-import-file" accept="application/json,.json" hidden>
           <label class="create-label" for="create-mark">기호</label>
           <select id="create-mark" title="기존 기호 하나를 새 그림으로 가져와 이번 모션에서 고칩니다(색·모양·움직임·나오는 때). 원래 기호는 바뀌지 않습니다"></select>
           <div class="create-scope all" id="create-scope" hidden></div>
@@ -813,6 +816,7 @@
           <span class="create-label">이력</span>
           <ol class="create-history" id="create-history"></ol>
           <button type="button" class="primary" id="btn-create-save" disabled title="보고 있는 시안을 이름·라벨·종류를 붙여 이 스튜디오의 모션으로 저장합니다">이 모션으로 저장</button>
+          <button type="button" id="btn-create-export" disabled title="보고 있는 시안을 편집 탭의 아바타에 입힌 Lottie로 내보냅니다(output/ 아래 새 폴더). 스튜디오가 만든 모션이 담겨 있어 다시 가져오면 베이스로 쓸 수 있습니다">Lottie 내보내기</button>
           <button type="button" id="btn-create-v1" disabled title="첫 시안을 다시 보고, 그때의 베이스·요청·방식을 왼쪽에 되돌려 놓습니다">v1로 되돌리기</button>
         </div>
       </div>

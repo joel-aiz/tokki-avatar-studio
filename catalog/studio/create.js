@@ -14,6 +14,10 @@
   // the player of the 모션 tab moved in. On the right the drafts made here, v1, v2…: what the studio fixed, what it
   // warns of, what the AI used and said; the one shown is saved as a motion of this studio (POST api/user-motions).
   // The drafts are this page's: a reload starts again (the server keeps the 50 newest drafts' files).
+  // 「Lottie 가져오기」 under the base takes a Lottie in (a .json picked or dropped on the column; POST api/motion-create/import):
+  // one the studio exported carries its motion and becomes a base (import:<id>, listed under 「가져옴」), any other is drawn
+  // as 3 scenes and attached as reference images. 「Lottie 내보내기」 beside the save writes the draft shown as a Lottie
+  // (POST api/export/lottie). A draft is saved under a new name always.
   // A make takes a way (방식: reuse the marks that are, or new graphics in their style) and may go on from a draft
   // (이어서 고치기: the server gives the AI that draft's edit layer and graphics); the graphics of the draft shown are
   // in 「새 그림」, each drawn large from the svg the studio rewrote (never from the AI's words).
@@ -29,6 +33,9 @@
   let createImages = [];    // the reference images attached (IMAGES_MAX): {mediaType, data (base64), name, url}
   let createPreviewToken = 0;
   const createPreviews = new Map();  // draftId + the avatar -> the preview's answer
+  const createImports = new Map();   // the Lottie taken in as a base: "import:<id>" -> its name (kept for the page's life)
+  let createImporting = false;       // a Lottie is being taken in
+  let createExporting = false;       // the draft shown is being exported
   const USER_NAME = /^u_[a-z0-9_]{1,40}$/;  // (user_motions.is_user_name)
   const isUserMotion = (name) => name.startsWith("u_");
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"], IMAGE_MAX = 5 * 1024 * 1024;  // (motion_ai)
@@ -300,6 +307,18 @@
   }
 
   function openCreate() { setMode("create"); }
+  // what the motion tab's 편집 bar calls: the maker opened on that motion as the base. Nothing to go on from (the card and the
+  // chip end without the boxes going back), no mark, an empty request box with the focus; 고칠 범위 stays the designer's. A make
+  // going does not keep it from opening (the buttons show it)
+  function editMotion(name) {
+    setMode("create");
+    closeBrief();
+    clearContinuing(false);
+    setCreateBase(name);
+    setCreateMark("");
+    $("create-request").value = "";
+    $("create-request").focus();
+  }
   $("btn-create-back").onclick = () => setMode("motion");
   $("btn-create-settings").onclick = () => openSettings();
 
@@ -347,7 +366,8 @@
     else renderCreateSend();
   }
 
-  // 베이스: none (from scratch), or a motion of the list, by kind
+  // 베이스: none (from scratch), or a motion of the list, by kind, then the Lottie taken in under 「가져옴」 (one picked stays
+  // picked when the list is made anew)
   function renderCreateBase() {
     const sel = $("create-base"), was = sel.value;
     const names = Object.keys(manifest?.motions || {});
@@ -358,9 +378,17 @@
       return g;
     };
     const kinds = [...new Set(names.map(motionKind))];
-    sel.replaceChildren(new Option("선택 안 함 (처음부터)", ""), ...kinds.map(group));
-    sel.value = names.includes(was) ? was : "";
+    const imported = () => {
+      const g = document.createElement("optgroup");
+      g.label = "가져옴";
+      g.append(...[...createImports].map(([id, label]) => new Option(`가져옴: ${label}`, id)));
+      return g;
+    };
+    sel.replaceChildren(new Option("선택 안 함 (처음부터)", ""), ...kinds.map(group), ...(createImports.size ? [imported()] : []));
+    sel.value = names.includes(was) || createImports.has(was) ? was : "";
   }
+  // a base's name for a row: a Lottie taken in by the name it came with, a motion by its label
+  const baseLabel = (base) => (createImports.has(base) ? `가져옴: ${createImports.get(base)}` : motionLabel(base));
 
   // 이어서 고치기: the chip above the request, and the base and mark boxes fixed to the draft's (shown, not to be changed)
   function renderCreateContinuing() {
@@ -586,8 +614,8 @@
     e.target.value = "";
     addCreateImages(files);
   };
-  // drag and drop: files dropped on the request column are attached; anywhere else in the maker a dropped file is
-  // only kept from opening in the tab (which would leave the page and its drafts)
+  // drag and drop: files dropped on the request column are attached (a .json is a Lottie to take in: the first one);
+  // anywhere else in the maker a dropped file is only kept from opening in the tab (which would leave the page and its drafts)
   (() => {
     const zone = $("create-main").querySelector(".create-col"), panel = $("panel-create");
     const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
@@ -604,9 +632,138 @@
       if (!hasFiles(e)) return;
       e.preventDefault();
       depth = 0; lit(false);
-      if (zone.contains(e.target) && !$("create-main").hidden) addCreateImages([...e.dataTransfer.files]);
+      if (zone.contains(e.target) && !$("create-main").hidden) dropFiles([...e.dataTransfer.files]);
     });
   })();
+  const isLottieFile = (f) => /\.json$/i.test(f.name) || f.type === "application/json";
+  // the Lottie among the files dropped (the first; one at a time) is taken in, the rest are attached as images
+  function dropFiles(files) {
+    const lottieFile = files.find(isLottieFile);
+    if (lottieFile) importLottie(lottieFile);
+    const rest = files.filter((f) => !isLottieFile(f));
+    if (rest.length) addCreateImages(rest);
+  }
+
+  // ---- 가져오기: a Lottie (.json) under the base. The server reads the studio's marker in it (POST api/motion-create/import):
+  // with a motion in it that is the base (import:<id>, or the studio's own motion when it has the same one), without one
+  // the Lottie is drawn as scenes and attached as reference images
+  const LOTTIE_MAX = 24 * 1024 * 1024;  // (the server's limit for the body)
+  const SCENES = [0.25, 0.5, 0.75], SCENE_MARKS = new Map([[0.25, "¼"], [0.5, "½"], [0.75, "¾"]]);
+  const SCENE_PX = 1024;  // the longer side of a scene at most
+  // the particle after a name: 을 after a final consonant, 를 after a vowel (a name ending in a letter or digit gets both)
+  const eulReul = (w) => {
+    const c = w.charCodeAt(w.length - 1);
+    return c >= 0xAC00 && c <= 0xD7A3 ? ((c - 0xAC00) % 28 ? "을" : "를") : "을(를)";
+  };
+  function renderCreateImport() {
+    const b = $("btn-create-import");
+    b.disabled = createImporting;
+    b.textContent = createImporting ? "가져오는 중…" : "Lottie 가져오기";
+  }
+  $("btn-create-import").onclick = () => $("create-import-file").click();
+  $("create-import-file").onchange = (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";  // (so the same file can be picked again)
+    if (file) importLottie(file);
+  };
+  async function importLottie(file) {
+    if (createImporting) return;
+    if (file.size > LOTTIE_MAX) { toast(`Lottie는 ${LOTTIE_MAX / (1024 * 1024)}MB까지 가져올 수 있습니다`); return; }
+    createImporting = true;
+    renderCreateImport();
+    try {
+      let data;
+      try { data = JSON.parse(await file.text()); } catch { toast("Lottie(JSON)를 읽지 못했습니다"); return; }
+      let got;
+      try {
+        got = await fetchJson("api/motion-create/import", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lottie: data }) });
+      } catch (e) { toast("가져오지 못했습니다: " + e.message); return; }
+      if (got?.reference) await attachScenes(data, file.name);
+      else takeBase(got);
+    } finally {
+      createImporting = false;
+      renderCreateImport();
+    }
+  }
+  // the Lottie whose motion the server kept (or that the studio has as a motion of its own) is the base now. Going on from a
+  // draft ends: its base box is fixed to the draft's, and a base chosen means a new start
+  function takeBase(got) {
+    if (typeof got?.base !== "string" || !got.base) { toast("가져오지 못했습니다: 서버의 답을 읽을 수 없습니다"); return; }
+    const label = typeof got.label === "string" && got.label ? got.label : "Lottie";
+    if (!got.known) { createImports.set(got.base, label); renderCreateBase(); }
+    if (createContinuing) clearContinuing(false);
+    setCreateBase(got.base);
+    toast(got.known ? `이미 스튜디오에 있는 모션이라 ${label}${eulReul(label)} 베이스로 골랐습니다`
+                    : `${label}${eulReul(label)} 베이스로 가져왔습니다`);
+  }
+  // a Lottie that cannot be a base: its scenes at ¼ ½ ¾ attached as reference images, as many as the places left (the reason said)
+  async function attachScenes(data, name) {
+    if (createImages.length >= IMAGES_MAX) { toast(`이미지는 ${IMAGES_MAX}장까지 붙일 수 있어 Lottie의 장면을 붙이지 못했습니다`); return; }
+    let scenes = [];
+    try { scenes = await lottieFrames(data, SCENES, name); } catch { /* none drawn */ }
+    if (!scenes.length) { toast("장면을 그리지 못했습니다"); return; }
+    const taken = scenes.slice(0, Math.max(0, IMAGES_MAX - createImages.length));  // (read anew: images may have come meanwhile)
+    createImages.push(...taken);
+    renderCreateImage();
+    if (!taken.length) { toast(`이미지는 ${IMAGES_MAX}장까지 붙일 수 있어 Lottie의 장면을 붙이지 못했습니다`); return; }
+    const said = [`베이스로 쓸 수 없는 Lottie라 장면 ${taken.length}장을 참고 이미지로 붙였습니다`];
+    if (taken.length < scenes.length) said.push(`이미지는 ${IMAGES_MAX}장까지 붙일 수 있습니다`);
+    if (scenes.length < SCENES.length) said.push(`그리지 못한 장면 ${SCENES.length - scenes.length}장은 뺐습니다`);
+    toast(said.join(" · "));
+  }
+  // A Lottie's scenes as PNGs for the AI to look at: lottie-web draws it as svg in a hidden box, each fraction of its length
+  // (`at`) is serialized, painted through an <img> on a white canvas and read back, the longer side SCENE_PX at most. Entries
+  // are as createImages holds them ({mediaType, data (base64), name, url}); a scene that cannot be drawn (or is over IMAGE_MAX)
+  // is left out. lottie-web completes the data it is given in place, so it gets a copy (the caller's stays as it was). Frames
+  // count from the Lottie's own first frame, as goToAndStop does
+  async function lottieFrames(data, at, label = "Lottie") {
+    const w = Number(data?.w), h = Number(data?.h), ip = Number(data?.ip) || 0, op = Number(data?.op);
+    if (!(w > 0 && h > 0 && op > ip) || !at?.length) return [];
+    const scale = Math.min(1, SCENE_PX / Math.max(w, h)), pw = Math.max(1, Math.round(w * scale)), ph = Math.max(1, Math.round(h * scale));
+    const total = Math.max(1, Math.floor(op - ip));
+    const box = document.createElement("div");
+    box.style.cssText = `position:fixed;left:-99999px;top:0;width:${w}px;height:${h}px;overflow:hidden;pointer-events:none`;
+    box.setAttribute("aria-hidden", "true");
+    document.body.appendChild(box);
+    let anim = null;
+    const scenes = [];
+    try {
+      anim = lottie.loadAnimation({ container: box, renderer: "svg", loop: false, autoplay: false,
+                                    animationData: JSON.parse(JSON.stringify(data)) });
+      if (!anim.isLoaded) await new Promise((resolve) => { anim.addEventListener("DOMLoaded", resolve); setTimeout(resolve, 3000); });
+      for (const f of at) {
+        try {
+          anim.goToAndStop(Math.min(total - 1, Math.round(f * total)), true);
+          const svg = box.querySelector("svg").cloneNode(true);
+          svg.removeAttribute("style");  // (100% of the box: the image has its own size)
+          svg.setAttribute("width", String(pw));
+          svg.setAttribute("height", String(ph));
+          const src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml;charset=utf-8" }));
+          let url;
+          try {
+            const img = new Image();
+            await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(new Error("scene")); img.src = src; });
+            const canvas = document.createElement("canvas");
+            canvas.width = pw;
+            canvas.height = ph;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#fff";  // (a transparent scene would be read on black)
+            ctx.fillRect(0, 0, pw, ph);
+            ctx.drawImage(img, 0, 0, pw, ph);
+            url = canvas.toDataURL("image/png");
+          } finally { URL.revokeObjectURL(src); }
+          const data64 = url.slice(url.indexOf(",") + 1);
+          if (data64.length * 0.75 > IMAGE_MAX) continue;
+          scenes.push({ mediaType: "image/png", data: data64, name: `${label} ${SCENE_MARKS.get(f) || Math.round(f * 100) + "%"}`, url });
+        } catch { /* this scene cannot be drawn: left out */ }
+      }
+    } catch { /* none can */ } finally {
+      anim?.destroy();
+      box.remove();
+    }
+    return scenes;
+  }
 
   // ---- 만들기: a job; its progress as the job bars show it (jobLine), the seconds it has taken after it
   function renderCreateProgress() {
@@ -776,7 +933,7 @@
         const lines = (title, items, cls = "") => (items || []).length
           ? `<div class="create-sub ${cls}"><b>${title} ${items.length}</b><ul>${items.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : "";
         return `<li data-v="${d.v}" class="${d.v === createShown ? "selected" : ""}" tabindex="0">
-          <div class="create-head"><b>v${d.v}</b><span>${d.base ? `베이스 ${esc(motionLabel(d.base))}` : "처음부터"}` +
+          <div class="create-head"><b>v${d.v}</b><span>${d.base ? `베이스 ${esc(baseLabel(d.base))}` : "처음부터"}` +
           `${d.images ? ` · 이미지 ${d.images}장` : ""}` +
           `${Array.isArray(d.scope) && d.scope.length ? ` · 범위 ${esc(d.scope.map((p) => partLabel(String(p))).join("·"))}` : ""}` +
           `</span>${draftTags(d)}${d.savedAs ? `<span class="saved">저장됨 ${esc(d.savedAs)}</span>` : ""}</div>
@@ -806,6 +963,13 @@
     $("btn-create-save").disabled = !shown;
     $("btn-create-save").textContent = shown ? `이 모션으로 저장 (v${shown.v})` : "이 모션으로 저장";
     $("btn-create-v1").disabled = createDrafts.length < 2 || createShown === 1;
+    renderCreateExport();
+  }
+  // 「Lottie 내보내기」: shut with no draft shown and while an export goes
+  function renderCreateExport() {
+    const b = $("btn-create-export");
+    b.disabled = !createDrafts.some((d) => d.v === createShown) || createExporting;
+    b.textContent = createExporting ? "내보내는 중…" : "Lottie 내보내기";
   }
   // v1 again: shown, and its base, way and request back in the boxes (the later drafts stay in the list)
   $("btn-create-v1").onclick = () => {
@@ -830,6 +994,14 @@
     const graphics = Array.isArray(d?.graphics) ? d.graphics : [];  // (a draft kept before graphics has none)
     $("create-graphics").hidden = !graphics.length;
     $("create-graphic-list").innerHTML = graphics.map((g) => graphicHtml(g)).join("");
+  }
+  const previewKey = (d, sel) => `${d.draftId} ${JSON.stringify(sel)}`;
+  // the preview of a draft on an avatar, asked of the server and kept: the draft is played and exported from the same answer
+  async function askPreview(d, sel) {
+    const res = await fetchJson("api/motion-create/preview", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draftId: d.draftId, selection: sel }) });
+    createPreviews.set(previewKey(d, sel), res);
+    return res;
   }
   async function showCreateDraft() {
     const token = ++createPreviewToken, frame = $("frame");
@@ -862,14 +1034,12 @@
       say("이 아바타의 얼굴은 아직 모션을 지원하지 않습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요.");
       return;
     }
-    const sel = effectiveSelection(selection), key = `${d.draftId} ${JSON.stringify(sel)}`;
-    let res = createPreviews.get(key);
+    const sel = effectiveSelection(selection);
+    let res = createPreviews.get(previewKey(d, sel));
     if (!res) {
       say(`v${d.v} 미리보기를 만드는 중… (처음 쓰는 아이템은 준비하느라 더 걸립니다)`);
       try {
-        res = await fetchJson("api/motion-create/preview", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ draftId: d.draftId, selection: sel }) });
+        res = await askPreview(d, sel);
       } catch (e) {
         // (the draft before is stopped: the history and the save button point at this one now)
         if (token === createPreviewToken && mode === "create") {
@@ -878,7 +1048,6 @@
         }
         return;
       }
-      createPreviews.set(key, res);
     }
     if (token !== createPreviewToken || mode !== "create") return;
     if (!res.lottie) { still(); say("조각이 없는 아이템이 있어 재생하지 못했습니다."); return; }
@@ -897,8 +1066,9 @@
     holder.className = "layer";
     frame.appendChild(holder);
     rigPaused = false;
+    // (a copy: lottie-web completes what it plays in place, and the preview kept in createPreviews is what 내보내기 sends)
     const anim = lottie.loadAnimation({ container: holder, renderer: "svg", loop: $("loop").checked, autoplay: true,
-                                        animationData: data });
+                                        animationData: JSON.parse(JSON.stringify(data)) });
     anim.setSpeed(Number($("speed").value));
     frame._anims = [anim];
     createPlaying = true;
@@ -940,17 +1110,16 @@
       if (kind === "동작" || kind === "감정") break;
       toast("종류는 「동작」이나 「감정」으로 적어 주세요");
     }
-    let replace = false, saved;
+    let saved;
     for (;;) {
       try {
         saved = await fetchJson("api/user-motions", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "save", draftId: d.draftId, name, label: label.trim() || name, kind,
-                                 ...(replace ? { replace: true } : {}) }) });
+          body: JSON.stringify({ action: "save", draftId: d.draftId, name, label: label.trim() || name, kind }) });
         break;
       } catch (e) {
-        if (e.status === 400 && /이미 있는 이름/.test(e.message) && !replace) {  // taken: over it, or another name
-          if (confirm(`${name}: 이미 있는 이름입니다. 덮어쓸까요?\n취소하면 다른 이름을 적습니다.`)) { replace = true; continue; }
+        if (e.status === 400 && /이미 있는 이름/.test(e.message)) {  // taken: another name (a motion of the list is never written over)
+          toast(`${name}: 이미 있는 이름입니다. 다른 이름을 적어 주세요`);
           name = await askName(name);
           if (name === null) return;
           continue;
@@ -965,6 +1134,35 @@
     toast(`'${saved.label}'(${saved.name})을 저장했습니다. 모션 목록에서 생성하면 재생됩니다`);
   }
   $("btn-create-save").onclick = saveDraft;
+  // 「Lottie 내보내기」: the draft shown, on the avatar of 편집, written as a Lottie (output/<date>/draft_v<v>.json). The preview is
+  // the one the draft played from (asked when the cache has none). The server puts the draft's own motion in the file
+  // (draftId), so the studio can take the Lottie in again as a base: no motion data goes from here
+  async function exportDraft() {
+    const d = createDrafts.find((x) => x.v === createShown);
+    if (!d || createExporting) return;
+    const face = selectedItemId("faceexpression", selection) || "";
+    if (!FACE_PREFIXES.some((p) => face.startsWith(p))) {
+      toast("이 아바타의 얼굴은 아직 모션을 지원하지 않아 내보낼 수 없습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요");
+      return;
+    }
+    createExporting = true;
+    renderCreateExport();
+    try {
+      const sel = effectiveSelection(selection);
+      const res = createPreviews.get(previewKey(d, sel)) || await askPreview(d, sel);
+      if (!res.lottie) { toast("조각이 없는 아이템이 있어 내보낼 수 없습니다"); return; }
+      const saved = await fetchJson("api/export/lottie", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ motion: `draft_v${d.v}`, lottie: res.lottie, draftId: d.draftId }) });
+      toast(`Lottie를 ${saved.path}에 저장했습니다`);
+    } catch (e) {
+      toast("내보내지 못했습니다: " + e.message);
+    } finally {
+      createExporting = false;
+      renderCreateExport();
+    }
+  }
+  $("btn-create-export").onclick = exportDraft;
 
   // ---------------------------------------------------------------- the studio's own motions (u_...) as files
   // 관리's 내보내기 on a card: the motion's file downloaded as <name>.json (the server's answer has no file name)
