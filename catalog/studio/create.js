@@ -109,12 +109,12 @@
   }
   // nothing to change chosen: the makes cannot start (renderCreateForm)
   const createScopeEmpty = () => { const s = createScope(); return s.mode === "parts" && !s.parts.length; };
-  // the parts the boxes over the preview are drawn for (in motion_parts.FIXED's order): every one with all ticked, else
-  // those ticked and those 「사용자 설정」's box covers. 기호 has none (the marks are not drawn at rest)
+  // the parts the boxes over the preview are drawn for (in SCOPE_PARTS' order): every one with all ticked, else those
+  // ticked and those 「사용자 설정」's box covers. 기호 is boxed at the marks' place (the marks are not drawn at rest)
   function scopeBoxParts() {
-    if (SCOPE_PARTS.every((p) => createScopeParts.has(p))) return FIXED_PARTS;
+    if (SCOPE_PARTS.every((p) => createScopeParts.has(p))) return SCOPE_PARTS;
     const lit = areaLit();
-    return FIXED_PARTS.filter((p) => createScopeParts.has(p) || lit.has(p));
+    return SCOPE_PARTS.filter((p) => createScopeParts.has(p) || lit.has(p));
   }
   // the mark picked ({label, name, anchor, shapes}), null with none
   const pickedMark = () => (createMark && createMarks?.get(createMark)) || null;

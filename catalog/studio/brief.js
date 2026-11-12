@@ -468,22 +468,46 @@
     });
     box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="새 그림의 자리와 영역">${items.join("")}</svg>`;
   }
-  // the boxes of the parts in 고칠 범위 (scopeBoxParts) on the avatar at rest: a thin dashed one each piece (one eye, one
-  // cheek), the part named on its first; none drawn for a piece that is not four numbers with an area
-  function scopeBoxesSvg(parts) {
-    const n = overlayNum, out = [];
-    for (const p of scopeBoxParts()) {
-      const pieces = parts && Object.hasOwn(parts, p) && Array.isArray(parts[p]) ? parts[p] : [];
+  // the box of 기호 on a face ([x0, y0, x1, y1] px): the square of the middle existing mark's size (face.sizes.mark, in r)
+  // around the marks' place (the spot anchor), where a mark of the base is drawn; null without that anchor
+  function markPlaceBox(face) {
+    const at = briefAnchor(face, "spot");
+    if (!at) return null;
+    const half = (briefSize("mark", face) * face.r) / 2;
+    return [at[0] - half, at[1] - half, at[0] + half, at[1] + half];
+  }
+  // the boxes of the parts in 고칠 범위 (scopeBoxParts) on the avatar at rest: a green line each piece (one eye, one
+  // cheek), the part named on its first in a green tag (above the box, below it when there is no room); 기호 at the
+  // marks' place (markPlaceBox). With every part ticked one box around them all instead, named 전체. None drawn for a
+  // piece that is not four numbers with an area
+  const SCOPE_TAG = 20, SCOPE_TAG_PAD = 5;  // (the tag's font size and padding, canvas px: as the CSS's .scope-name)
+  const isPiece = (b) => Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) && b[2] > b[0] && b[3] > b[1];
+  function scopeBoxesSvg(parts, face) {
+    const n = overlayNum, rects = [], tags = [];
+    const piecesOf = (p) => (p === "mark" ? [markPlaceBox(face)]
+      : parts && Object.hasOwn(parts, p) && Array.isArray(parts[p]) ? parts[p] : []).filter(isPiece);
+    let groups = scopeBoxParts().map((p) => [PART_NAMES.get(p) || p, piecesOf(p)]);
+    if (SCOPE_PARTS.every((p) => createScopeParts.has(p))) {
+      const all = groups.flatMap(([, pieces]) => pieces);
+      groups = all.length ? [["전체", [[Math.min(...all.map((b) => b[0])), Math.min(...all.map((b) => b[1])),
+                                        Math.max(...all.map((b) => b[2])), Math.max(...all.map((b) => b[3]))]]]] : [];
+    }
+    for (const [name, pieces] of groups) {
       let named = false;
       for (const b of pieces) {
-        if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite) || !(b[2] > b[0] && b[3] > b[1])) continue;
-        const ty = b[1] > 18 ? b[1] - 5 : b[3] + 15;
-        out.push(`<rect class="scope-rect" x="${n(b[0])}" y="${n(b[1])}" width="${n(b[2] - b[0])}" height="${n(b[3] - b[1])}"/>` +
-          (named ? "" : `<text class="scope-name" x="${n(b[0] + 2)}" y="${n(ty)}">${esc(PART_NAMES.get(p) || p)}</text>`));
+        rects.push(`<rect class="scope-rect" x="${n(b[0])}" y="${n(b[1])}" width="${n(b[2] - b[0])}" height="${n(b[3] - b[1])}"/>`);
+        if (!named) {
+          const h = SCOPE_TAG + SCOPE_TAG_PAD;
+          const w = [...name].length * SCOPE_TAG + 2 * SCOPE_TAG_PAD;  // (a Hangul letter about as wide as the font is tall)
+          const y = b[1] >= h ? b[1] - h : b[3];
+          tags.push(`<rect class="scope-tag" x="${n(b[0])}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="4"/>` +
+            `<text class="scope-name" x="${n(b[0] + SCOPE_TAG_PAD)}" y="${n(y + h - SCOPE_TAG_PAD - 1)}">${esc(name)}</text>`);
+        }
         named = true;
       }
     }
-    return out.length ? `<g class="scope-boxes" pointer-events="none">${out.join("")}</g>` : "";
+    // (the tags over every line: a big part's line, the head's, does not cross a small one's name)
+    return rects.length ? `<g class="scope-boxes" pointer-events="none">${rects.join("")}${tags.join("")}</g>` : "";
   }
   // with no card: the boxes of the parts in 고칠 범위 and 「사용자 설정」's one box over the avatar (none drawn yet: an
   // empty svg to draw on), both only while 박스 표시 is on, and the mark picked (at its anchor, in the box when one is
@@ -493,7 +517,7 @@
   function renderAreaOverlay(box) {
     const f = mode === "create" ? createAreaFace?.face : null, on = createAreaOn && createBoxesShown && !!f;
     const m = f && !createPlaying ? pickedMark() : null;
-    const parts = f && createBoxesShown ? scopeBoxesSvg(createAreaFace.parts) : "";
+    const parts = f && createBoxesShown ? scopeBoxesSvg(createAreaFace.parts, f) : "";
     box.hidden = !on && !m && !parts;
     box.classList.toggle("view", !on);
     if (box.hidden) { box.innerHTML = ""; return; }

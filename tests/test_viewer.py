@@ -93,7 +93,7 @@ def test_the_makers_scope_list_boxes_its_parts_on_the_preview(server):
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     got = json.loads(out)
     assert got["errors"] == [], got
-    assert got["all"]["rects"] >= 5 and {"눈", "입", "고개"} <= set(got["all"]["names"]), got["all"]
+    assert got["all"]["rects"] == 1 and got["all"]["names"] == ["전체"], got["all"]  # (one box around the avatar)
     assert got["all"]["summary"] == "전체" and got["all"]["open"] is False and got["all"]["stopped"] == [False, False], got
     assert got["opened"]["open"] is True, got["opened"]
     assert got["none"]["rects"] == 0 and got["none"]["stopped"] == [True, True] and got["none"]["open"] is True, got["none"]

@@ -368,9 +368,15 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await vm.runInContext("showCreateDraft()", sandbox);
     await settle();
-    out.all = { names: names(), rects: rects(), view: overlay().hidden };
+    const rect = () => /<rect class="scope-rect" x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)"/
+      .exec(element("brief-overlay").innerHTML)?.slice(1).map(Number) ?? null;
+    out.all = { names: names(), rects: rects(), view: overlay().hidden, rect: rect() };
     only("mouth", "cheeks");
     out.some = { names: names(), rects: rects() };
+    only("mark");
+    out.mark = { names: names(), rect: rect(),
+                 tag: /<rect class="scope-tag" x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)"/
+      .exec(element("brief-overlay").innerHTML)?.slice(1).map(Number) ?? null };
     only();
     out.none = overlay();
     vm.runInContext('scopeAct({area: "1"})', sandbox);

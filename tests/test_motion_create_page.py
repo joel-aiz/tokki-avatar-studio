@@ -238,8 +238,13 @@ def test_the_parts_in_the_scope_are_boxed_on_the_preview_and_the_boxes_can_be_hi
     named once), those ticked else, and those 「사용자 설정」's box covers; 박스 표시 off hides them and 「사용자 설정」's box
     (which goes with the make all the same, and cannot be drawn while hidden)."""
     out = run("scope-boxes")
-    assert out["all"] == {"names": ["눈", "입", "볼", "고개"], "rects": 6, "view": False}, out["all"]  # (two eyes, two cheeks)
+    # all ticked: one box around every part's pieces and the marks' place, named 전체
+    assert out["all"] == {"names": ["전체"], "rects": 1, "view": False, "rect": [180, 100, 320, 300]}, out["all"]
     assert out["some"] == {"names": ["입", "볼"], "rects": 3}, out["some"]
+    # 기호: the square of the middle mark's size (3.5 r on a face of r 30) around the spot [350, 190]; its tag above it
+    assert out["mark"]["names"] == ["기호"] and out["mark"]["rect"] == pytest.approx([297.5, 137.5, 105, 105]), out["mark"]
+    x, y, w, h = out["mark"]["tag"]
+    assert x == pytest.approx(297.5) and y + h == pytest.approx(137.5) and w > 2 * 20, out["mark"]
     assert out["none"] == {"hidden": True, "html": ""}, out["none"]  # (nothing ticked: no box)
     boxed = out["boxed"]
     assert boxed["names"] == ["눈"] and boxed["scope"] == {"mode": "parts", "parts": ["eyes", "graphic"]}, boxed
