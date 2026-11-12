@@ -16,8 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import catalog_rig  # noqa: E402
 import local_settings  # noqa: E402
+import lottie_compat  # noqa: E402
 import motion_ai  # noqa: E402
 import motion_brief  # noqa: E402
+import motion_data  # noqa: E402
 import motion_graphics  # noqa: E402
 import studio_server  # noqa: E402
 import user_motions  # noqa: E402
@@ -1498,3 +1500,124 @@ def test_the_mark_stays_out_of_the_logs(server, tmp_path):
     logged = (tmp_path / "timing.jsonl").read_text() + json.dumps(
         [{k: j[k] for k in ("label", "log", "message")} for j in (done, brief_job)], ensure_ascii=False)
     assert "sorry" not in logged and "sorrydrop" not in logged
+
+
+# ---------------------------------------------------------------- an exported Lottie carries the motion it was made of
+EXPORT_LOTTIE = {"v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 545, "h": 763, "nm": "x", "assets": [],
+                 "layers": [{"ty": 3, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {}}]}
+
+
+def exported(tmp_path, out):
+    """The Lottie file an export wrote (the output folder of these tests is tmp_path / "output")."""
+    return json.loads((tmp_path / out["path"]).read_text())
+
+
+def same_motion(data, motion):
+    """Whether the motion in `data` (a marker's) is `motion`, frame for frame: through the JSON the file went through."""
+    return motion_data.motion_to_data(motion_data.motion_from_data(data)) == \
+        json.loads(json.dumps(motion_data.motion_to_data(motion)))
+
+
+def test_an_exported_lottie_carries_its_motion_as_a_marker(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    assert (studio_server.MARKER_KEY, studio_server.MARKER_FORMAT) == ("avatarStudio", 1)
+    # (a meta the page sent is kept, but its "g" and a marker of its own are the server's to write)
+    sent = {**EXPORT_LOTTIE, "meta": {"g": "somebody else", "a": "kept", "avatarStudio": {"name": "forged"}}}
+    out = studio_server.export_lottie({"motion": "idle", "lottie": sent})
+    written = exported(tmp_path, out)
+    kind, label = catalog_rig.motion_labels()["idle"]
+    marker = written["meta"]["avatarStudio"]
+    assert written["nm"] == "idle" and written["meta"]["g"] == "avatar-studio" and written["meta"]["a"] == "kept"
+    assert set(written["meta"]) == {"g", "a", "avatarStudio"}
+    assert set(marker) == {"format", "name", "label", "kind", "motion"}
+    assert marker["format"] == 1 and (marker["name"], marker["label"], marker["kind"]) == ("idle", label, kind)
+    assert same_motion(marker["motion"], catalog_rig.all_motions()["idle"])
+    assert lottie_compat.problems(written) == []
+    assert {k: v for k, v in written.items() if k not in ("meta", "nm")} == \
+        {k: v for k, v in sent.items() if k not in ("meta", "nm")}
+    # the next motion of the same 내보내기 carries its own
+    out = studio_server.export_lottie({"motion": "smile", "lottie": EXPORT_LOTTIE, "folder": out["folderName"]})
+    marker = exported(tmp_path, out)["meta"]["avatarStudio"]
+    assert marker["name"] == "smile" and same_motion(marker["motion"], catalog_rig.all_motions()["smile"])
+
+
+def test_a_name_that_is_no_motion_is_written_without_a_marker(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    out = studio_server.export_lottie({"motion": "no_such_motion", "lottie": EXPORT_LOTTIE})
+    assert exported(tmp_path, out) == {**EXPORT_LOTTIE, "nm": "no_such_motion"}
+    # (a marker the page made up for a name that is none is not written either; the rest of its meta is)
+    forged = {**EXPORT_LOTTIE, "meta": {"a": "kept", "avatarStudio": {"format": 1, "name": "idle"}}}
+    out = studio_server.export_lottie({"motion": "no_such_motion", "lottie": forged})
+    assert exported(tmp_path, out) == {**EXPORT_LOTTIE, "nm": "no_such_motion", "meta": {"a": "kept"}}
+
+
+def test_a_motion_the_designer_saved_is_exported_with_its_own_name_label_and_kind(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    _keep(server, "u_hungry", label="배고픔", kind="감정")
+    out = server.post("/api/export/lottie", {"motion": "u_hungry", "lottie": EXPORT_LOTTIE})
+    marker = exported(tmp_path, out)["meta"]["avatarStudio"]
+    assert (marker["name"], marker["label"], marker["kind"]) == ("u_hungry", "배고픔", "감정")
+    assert same_motion(marker["motion"], user_motions.load_all()["u_hungry"])
+
+
+def test_a_draft_exported_carries_the_drafts_motion(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    made = make(server, {"request": "슬픈데 웃는 모습", "base": "cry"})
+    out = server.post("/api/export/lottie", {"motion": "draft_v3", "draftId": made["draftId"],
+                                             "lottie": EXPORT_LOTTIE})
+    assert out["path"].endswith("/draft_v3.json")
+    written = exported(tmp_path, out)
+    marker = written["meta"]["avatarStudio"]
+    draft, motion = studio_server.read_draft(made["draftId"])
+    assert written["nm"] == "draft_v3" and written["meta"]["g"] == "avatar-studio"
+    assert marker["format"] == 1 and marker["name"] is None
+    assert marker["label"] == "슬픈데 웃는 모습" and marker["kind"] == catalog_rig.motion_labels()["cry"][0]
+    assert marker["motion"] == draft["motion"] and same_motion(marker["motion"], motion)
+    assert lottie_compat.problems(written) == []
+    # the draft's motion, whatever motion the page names: a code motion's name does not bring that motion
+    out = server.post("/api/export/lottie", {"motion": "idle", "draftId": made["draftId"], "lottie": EXPORT_LOTTIE})
+    assert exported(tmp_path, out)["meta"]["avatarStudio"]["motion"] == draft["motion"]
+
+
+def test_a_drafts_label_and_kind_when_it_is_long_has_no_base_or_has_no_words(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+
+    def marker_of(made, **changes):
+        path = tmp_path / "drafts" / f"{made['draftId']}.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), **changes}, ensure_ascii=False))
+        out = server.post("/api/export/lottie", {"motion": "draft_v1", "draftId": made["draftId"],
+                                                 "lottie": EXPORT_LOTTIE})
+        return exported(tmp_path, out)["meta"]["avatarStudio"]
+
+    made = make(server, {"request": "배고파하는 모션"})
+    # the request's first 16 characters, its blanks and line breaks one space, none at either end
+    long = marker_of(made, request="  배고파하는\n\n  모션을   아주 길게 길게 길게 만들어 줘  ")
+    assert long["label"] == "배고파하는 모션을 아주 길게" and long["kind"] == "동작"
+    assert marker_of(made, request="가" * 40)["label"] == "가" * 16
+    # no words: the file name the page sent; a base the studio has not got (any more) is no kind
+    blank = marker_of(made, request=" \n ", base="no_such_motion")
+    assert blank["label"] == "draft_v1" and blank["kind"] == "동작"
+    assert marker_of(made, request=None)["label"] == "draft_v1"
+    # a base of the emotions is an emotion
+    assert marker_of(made, base="angry")["kind"] == catalog_rig.motion_labels()["angry"][0]
+
+
+def test_a_draft_id_that_is_none_is_refused(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    made = make(server, {"request": "배고파하는 모션"})
+    with pytest.raises(ValueError, match="시안을 찾지 못했습니다"):
+        studio_server.export_lottie({"motion": "draft_v1", "draftId": "0" * 12, "lottie": EXPORT_LOTTIE})
+    for bad in ("../x", "", 3, None, [made["draftId"]], {"id": made["draftId"]}):
+        with pytest.raises(ValueError, match="시안 id"):
+            studio_server.export_lottie({"motion": "draft_v1", "draftId": bad, "lottie": EXPORT_LOTTIE})
+    # (over HTTP a 400 in Korean, and no output folder made for it)
+    out = server.post("/api/export/lottie", {"motion": "draft_v1", "draftId": "0" * 12, "lottie": EXPORT_LOTTIE},
+                      expect=400)
+    assert "시안" in out["error"] and not (tmp_path / "output").exists()
+    # the checks the endpoint had stay: a draft does not excuse a Lottie that is none, or a name that is none
+    for bad_body in ({"motion": "../x", "draftId": made["draftId"], "lottie": EXPORT_LOTTIE},
+                     {"motion": "draft_v1", "draftId": made["draftId"], "lottie": {**EXPORT_LOTTIE, "layers": []}},
+                     {"motion": "draft_v1", "draftId": made["draftId"],
+                      "lottie": {**EXPORT_LOTTIE, "layers": [{**EXPORT_LOTTIE["layers"][0], "ef": [{}]}]}}):
+        server.post("/api/export/lottie", bad_body, expect=400)
+    assert not (tmp_path / "output").exists()

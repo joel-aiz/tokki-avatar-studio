@@ -212,7 +212,11 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
     assert [p.name for p in (tmp_path / "output").iterdir()] == [folder]  # (both motions in one folder)
     for name in ("wave", "smile"):
         written = json.loads((tmp_path / "output" / folder / f"{name}.json").read_text())
-        assert written == {**shown["composed"][name], "nm": name}
+        # (the Lottie the page composed, and in its meta the studio's motion of that name: found by the server)
+        marker = written["meta"]["avatarStudio"]
+        assert written == {**shown["composed"][name], "nm": name, "meta": {"g": "avatar-studio", "avatarStudio": marker}}
+        assert (marker["format"], marker["name"], marker["motion"]["name"]) == (1, name, name)
+        assert (marker["kind"], marker["label"]) == catalog_rig.motion_labels()[name]
     assert shown["closed"]["open"] is False and shown["closed"]["label"] == "Lottie 내보내기"
 
 

@@ -83,11 +83,16 @@ API (JSON)
   GET  /api/rig/channels      the face's answer to each channel and feeling, sampled (rig_package.channel_tables)
   POST /api/chat/prepare      {"me": selection, "other": selection} -> {"made", "missing"}: both avatars' items made
                               (static look + talk) and rigged for the chat, back when ready (the 채팅 tab on entering)
-  POST /api/export/lottie     {"motion": name, "lottie": {...}, "folder"?} -> {"path", "folder", "folderName",
-                              "bytes"}: a motion as
+  POST /api/export/lottie     {"motion": name, "lottie": {...}, "folder"?, "draftId"?} -> {"path", "folder",
+                              "folderName", "bytes"}: a motion as
                               the 모션 tab plays it, saved as output/<YYYY-MM-DD_NN>/<motion>.json (the 모션 tab's
                               내보내기: its first motion makes the day's next folder, the rest name it in "folder"; at
-                              most 64 MB); refused when iOS / Android would play it otherwise (lottie_compat)
+                              most 64 MB); refused when iOS / Android would play it otherwise (lottie_compat).
+                              The file's meta carries the motion it was made of: {"g": "avatar-studio",
+                              "avatarStudio": {"format": 1, "name", "label", "kind", "motion": motion_data}}, found
+                              by the server: the studio's motion of that name (none: no marker), or with "draftId"
+                              the kept draft's motion ("name" null, its "label" the request's first 16 characters,
+                              its "kind" the base's, else 동작; 400 for a draft not kept) and "motion" only a file name
   POST /api/timing            {"what", "ms", ...}: a step the page timed, into build/studio_timing.jsonl with the
                               server's own (every API request and its steps, every job): tools/timing_report.py
   GET  /api/motion-ai/settings the AI connection of 모션 만들기 (local_settings.ai_settings: {"mode", "keySet", "keyTail",
@@ -315,6 +320,12 @@ def delete_set(set_id):
 
 # ---------------------------------------------------------------- 내보내기: a motion saved as a Lottie
 EXPORT_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}_\d{2,3}")  # 2026-11-10_01: a day's exports numbered
+# Every Lottie the studio writes carries the motion it was made of, in its "meta" (next to "g": "avatar-studio"), so a
+# file exported earlier can be the base of a new motion. The page never says which motion that is: the server finds it
+# (by the file's name, or by the kept draft the page names) and writes it.
+MARKER_KEY = "avatarStudio"
+MARKER_FORMAT = 1
+DRAFT_LABEL_MAX = 16  # a draft's characters in the marker's label: the start of its request
 
 
 def export_folder(folder=None, today=None):
@@ -337,9 +348,38 @@ def export_folder(folder=None, today=None):
     raise ValueError(f"{day}: 오늘 내보내기 폴더가 너무 많습니다")
 
 
+def studio_marker(motion, name, label, kind):
+    """What a Lottie carries in meta[MARKER_KEY]: the motion as plain data (motion_data), under the name it has in the
+    studio (None for a draft, which has none yet), its label and its kind (동작 | 감정)."""
+    return {"format": MARKER_FORMAT, "name": name, "label": label, "kind": kind,
+            "motion": motion_data.motion_to_data(motion)}
+
+
+def export_marker(body, file_name):
+    """The marker for an export body, from what the studio has (never from what the page sent): the kept draft named by
+    "draftId" (ValueError, Korean, for one that is not a draft kept: read_draft), else the studio's motion of the name
+    `file_name`, or None when there is none (the endpoint has always taken any name). A draft's label is the start of
+    its request (its blanks one space; the file name when it has no words) and its kind its base motion's, else 동작."""
+    labels = catalog_rig.motion_labels()
+    if "draftId" in body:
+        draft, made = read_draft(body["draftId"])
+        base, request = draft.get("base"), draft.get("request")
+        kind = labels[base][0] if isinstance(base, str) and base in labels else "동작"
+        words = " ".join(request.split())[:DRAFT_LABEL_MAX].strip() if isinstance(request, str) else ""
+        return studio_marker(made, None, words or file_name, kind)
+    made = catalog_rig.all_motions().get(file_name)
+    if made is None:
+        return None
+    kind, label = labels.get(file_name, ("동작", file_name))
+    return studio_marker(made, file_name, label, kind)
+
+
 def export_lottie(body):
     """A motion the 모션 tab composed (as it plays it), written to output/<YYYY-MM-DD_NN>/<motion>.json: the first motion
-    of a 내보내기 makes the folder (export_folder), the rest of it name that folder."""
+    of a 내보내기 makes the folder (export_folder), the rest of it name that folder. The file carries the motion it was
+    made of in its meta (studio_marker, found by export_marker: the studio's motion of that name, or the kept draft
+    "draftId" names, whose file name is then only a name); a name that is no motion's is written as it came, without
+    a marker (one the page made up is left out)."""
     if not isinstance(body, dict):
         raise ValueError("JSON object expected")
     motion, data = body.get("motion"), body.get("lottie")
@@ -351,10 +391,17 @@ def export_lottie(body):
     off = lottie_compat.problems(data)  # (what iOS / Android would play otherwise: not written)
     if off:
         raise ValueError("iOS·Android에서 다르게 재생될 부분이 있어 저장하지 않았습니다: " + "; ".join(off))
+    marker = export_marker(body, motion)  # (before the folder is made: a draft that is none leaves no empty one)
+    lottie = {**data, "nm": motion}
+    meta = data.get("meta")
+    if marker is not None:  # (the page's meta kept; its "g" and its own marker are replaced)
+        lottie["meta"] = {**(meta if isinstance(meta, dict) else {}), "g": "avatar-studio", MARKER_KEY: marker}
+    elif isinstance(meta, dict) and MARKER_KEY in meta:
+        lottie["meta"] = {k: v for k, v in meta.items() if k != MARKER_KEY}
     made = body.get("folder") is None
     folder = export_folder(body.get("folder"))
     out = OUTPUT_DIR / folder
-    text = json.dumps({**data, "nm": motion}, ensure_ascii=False, separators=(",", ":"))
+    text = json.dumps(lottie, ensure_ascii=False, separators=(",", ":"))
     tmp = out / f".{motion}.json.tmp"
     try:
         tmp.write_text(text)
