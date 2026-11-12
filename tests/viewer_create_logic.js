@@ -199,6 +199,10 @@ sandbox.fetchJson = async (url, opts) => {
     return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS,
              ...(scenario.startsWith("mark") || scenario === "edit-motion" ? { marks: MARKS } : {}) };
   }
+  if (url === "api/motion-create/base-marks") {  // (angry plays 빠직; the others none)
+    seen.baseMarks = [...(seen.baseMarks || []), JSON.parse(opts.body)];
+    return { marks: JSON.parse(opts.body).base === "angry" ? ["anger"] : [] };
+  }
   if (url === "api/motion-create/import") {
     seen.imports.push(JSON.parse(opts.body));
     if (importAnswer instanceof Error) throw importAnswer;
@@ -1057,7 +1061,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.longName = seen.saves[seen.saves.length - 1];
   } else if (scenario === "edit-motion") {
     sandbox.setMode = (m) => { vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox); };
-    const base = selectLike(element("create-base"), ["", "sad", "wave"]);
+    const base = selectLike(element("create-base"), ["", "sad", "wave", "angry"]);
     const marks = selectLike(element("create-mark"), [], { replaced: true });
     const state = () => ({ mode: vm.runInContext("mode", sandbox), base: base.value, baseDisabled: base.disabled, mark: marks.value,
                            createMark: vm.runInContext("createMark", sandbox), request: element("create-request").value,
@@ -1088,6 +1092,15 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('editMotion("sad")', sandbox);
     out.busy = { ...state(), buttons: makeButtons() };
     vm.runInContext("createJob = null", sandbox);
+    await settle();
+    // a motion that plays a mark: its mark picked in the 기호 box (asked of the server), drawn on the preview
+    vm.runInContext('mode = "motion"; editMotion("angry")', sandbox);
+    await settle();
+    out.withMark = { ...state(), asked: seen.baseMarks.at(-1), overlay: element("brief-overlay").innerHTML.includes("mark-pick") };
+    // the mark box changed by hand before the answer comes: left as the designer set it
+    vm.runInContext('mode = "motion"; editMotion("angry"); setCreateMark("exclaim")', sandbox);
+    await settle();
+    out.byHand = state();
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));

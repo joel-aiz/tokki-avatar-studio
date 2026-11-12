@@ -1007,6 +1007,17 @@ def test_a_part_s_pieces_put_together_what_overlaps_and_leave_out_specks():
     assert studio_server.MIN_PIECE == 0.1
 
 
+def test_a_bases_marks_are_the_importable_ones_it_plays(server):
+    """편집 picks the mark a motion plays in the 기호 box: the marks of motion_brief.IMPORTABLE whose clip the base has
+    tracks of (화남: 빠직, 손 흔들기: none); a base that is none is a 400, and only this server's JSON is taken."""
+    assert server.post("/api/motion-create/base-marks", {"base": "angry"}, expect=200) == {"marks": ["anger"]}
+    assert server.post("/api/motion-create/base-marks", {"base": "dizzy"}, expect=200) == {"marks": ["star_a"]}
+    assert server.post("/api/motion-create/base-marks", {"base": "wave"}, expect=200) == {"marks": []}
+    for body in ({}, {"base": "nope"}, {"base": ["angry"]}, ["x"]):
+        assert server.post("/api/motion-create/base-marks", body, expect=400)["error"], body
+    assert "/api/motion-create/base-marks" in studio_server.MOTION_POSTS
+
+
 def test_the_parts_places_refuse_a_bad_selection_and_another_site(server):
     for body in ({}, {"selection": ["face"]}, {"selection": {"face": 3}}, ["x"]):
         assert server.post("/api/motion-create/face", body, expect=400)["error"], body

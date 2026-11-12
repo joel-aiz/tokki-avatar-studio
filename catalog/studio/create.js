@@ -156,6 +156,7 @@
   // changed), its drawing over the preview (the avatar's face asked for it when it is not had)
   function setCreateMark(m) {
     createMark = createMarks?.has(m) ? m : "";
+    createMarkWanted = "";  // (a mark set by hand, or 편집's own: no mark waits for the list any more)
     $("create-mark").value = createMark;
     renderCreateScope();
     if (mode !== "create") return;
@@ -228,6 +229,9 @@
     if (marks.size && !createMarks) {
       createMarks = marks;
       if (createContinuing?.mark && createMarks.has(createContinuing.mark)) createMark = createContinuing.mark;  // (fixed to it)
+      // (편집's mark, asked before the marks were had)
+      else if (createMarkWanted && !createMark && createMarks.has(createMarkWanted)) createMark = createMarkWanted;
+      createMarkWanted = "";
     }
     renderCreateMark();  // (the marks, or why there are none to show)
     if (createAreaOn || createMark || partBoxesWanted()) areaRedraw();
@@ -311,14 +315,29 @@
   // what the motion tab's 편집 bar calls: the maker opened on that motion as the base. Nothing to go on from (the card and the
   // chip end without the boxes going back), no mark, an empty request box with the focus; 고칠 범위 stays the designer's. A make
   // going does not keep it from opening (the buttons show it)
+  // The mark a motion plays is picked in the 기호 box (its first in motion_brief.IMPORTABLE's order, from
+  // api/motion-create/base-marks), so it shows on the preview and is brought in to change; none for a motion without one.
+  // Asked after the box is set: picked only while the base box still holds that motion and the mark box is untouched
+  // (the marks not had yet: picked when they come, ensureAreaFace)
+  let createMarkWanted = "";
   function editMotion(name) {
     setMode("create");
     closeBrief();
     clearContinuing(false);
     setCreateBase(name);
     setCreateMark("");
+    createMarkWanted = "";
     $("create-request").value = "";
     $("create-request").focus();
+    fetchJson("api/motion-create/base-marks", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                body: JSON.stringify({ base: name }) })
+      .then((got) => {
+        const mark = Array.isArray(got?.marks) && typeof got.marks[0] === "string" ? got.marks[0] : "";
+        if (!mark || $("create-base").value !== name || createContinuing || createMark) return;
+        if (createMarks) setCreateMark(mark);
+        else createMarkWanted = mark;
+      })
+      .catch(() => { /* (no mark picked: the box stays 「선택 안 함」) */ });
   }
   $("btn-create-back").onclick = () => setMode("motion");
   $("btn-create-settings").onclick = () => openSettings();

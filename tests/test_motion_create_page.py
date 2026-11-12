@@ -743,6 +743,12 @@ def test_edit_motion_opens_the_maker_on_that_base_with_the_rest_cleared():
     assert fresh["base"] == "wave" and fresh["baseDisabled"] is False, fresh
     busy = out["busy"]
     assert busy["mode"] == "create" and busy["base"] == "sad" and busy["buttons"] == [True, True], busy
+    # a motion that plays a mark (화남's 빠직): that mark picked in the 기호 box and drawn on the preview; a motion
+    # without one leaves the box at 「선택 안 함」 (wave, sad above)
+    mark = out["withMark"]
+    assert mark["asked"] == {"base": "angry"} and mark["base"] == "angry", mark
+    assert mark["mark"] == "anger" and mark["createMark"] == "anger" and mark["overlay"] is True, mark
+    assert out["byHand"]["createMark"] == "exclaim", out["byHand"]  # (set by hand before the answer: kept)
 
 
 def test_a_failed_preview_stops_the_draft_shown_before():

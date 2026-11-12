@@ -138,6 +138,8 @@ API (JSON)
                               ...] canvas px}}: the avatar's parts (motion_parts.FIXED) where they are drawn at rest,
                               each its pieces (the two eyes apart), for the area of 사용자 설정 (the parts it covers);
                               400 for a selection that is none or a face the catalog has not got
+  POST /api/motion-create/base-marks {"base"} -> {"marks": [mark, ...]}: the marks of motion_brief.IMPORTABLE the base
+                              plays (in that order), for 편집 to pick one in the 기호 box; 400 for a base that is none
   POST /api/motion-create/import {"lottie": a Lottie} -> a Lottie that carries no studio marker (meta.avatarStudio) is
                               only for reference: {"reference": true, "label"}; one that carries its motion is a base:
                               {"base", "label", "known", "frames"?}: "known" true when it is a motion of the studio's
@@ -718,7 +720,7 @@ NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"  # (user_motions'
 # 모션 만들기's POSTs: JSON only, and from this server's own page only (Handler.motion_post)
 MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions",
                 "/api/motion-brief", "/api/motion-create/revert", "/api/motion-create/face",
-                "/api/motion-create/import")
+                "/api/motion-create/import", "/api/motion-create/base-marks")
 CREATE_ACTIONS = ("create", "brief")  # the jobs that ask the AI: a queue of their own, one at a time
 
 
@@ -1490,6 +1492,20 @@ def face_places(body):
     selection = clean_draft_selection(body.get("selection"))
     catalog = Catalog()
     return {"face": face_of(catalog, selection), "parts": part_boxes(catalog, selection), "marks": importable_marks()}
+
+
+def base_marks(body):
+    """POST /api/motion-create/base-marks {"base"} -> {"marks": [...]}: the marks a base plays that the 기호 box can bring
+    in (motion_brief.IMPORTABLE, in its order: a mark whose clip the base has tracks of, mark_tracks), for 편집 of a motion
+    to pick its mark. ValueError (Korean) for a base that is no motion (base_motion: an imported one too)."""
+    if not isinstance(body, dict):
+        raise ValueError("요청은 JSON 객체여야 합니다")
+    name = body.get("base")
+    base = base_motion(name) if isinstance(name, str) else None
+    if base is None:
+        raise ValueError(f"베이스 모션을 찾지 못했습니다: {name[:64]}" if isinstance(name, str)
+                         else "베이스는 모션 이름(글)이어야 합니다")
+    return {"marks": [m for m in motion_brief.IMPORTABLE if mark_tracks(base, m)]}
 
 
 def run_brief(job, progress):
@@ -2567,7 +2583,7 @@ class Handler(SimpleHTTPRequestHandler):
             else:
                 act = {"/api/motion-ai/settings": save_ai_settings, "/api/user-motions": user_motion_action,
                        "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places,
-                       "/api/motion-create/import": import_lottie}[self.path]
+                       "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks}[self.path]
                 return self.send_json(act(body))
         except ValueError as e:  # (json.JSONDecodeError is one)
             return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
