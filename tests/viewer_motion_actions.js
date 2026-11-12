@@ -84,11 +84,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.idle = await bar();
     await page.click('#btn-motion-edit');
     out.editIdle = await page.evaluate(() => ({ mode, base: document.getElementById('create-base').value }));
-    // the maker plays that motion while no draft is shown (the base as it is, on this avatar)
-    await page.waitForFunction(() => createPlaying && /베이스/.test(document.getElementById('create-status').textContent),
-      { timeout: 120000 });
-    out.editPlays = await page.evaluate(() => ({ playing: createPlaying, status: document.getElementById('create-status').textContent,
-      layers: document.querySelectorAll('#frame .layer svg').length }));
+    // the maker holds that motion while no draft is shown (the base as it is, on this avatar), not played by itself; ▶ plays it
+    await page.waitForFunction(() => document.querySelector('#frame .layer svg') &&
+      /베이스 .* · \d/.test(document.getElementById('create-status').textContent), { timeout: 120000 });
+    const held = await page.evaluate(() => ({ playing: createPlaying, paused: $("frame")._anims[0].isPaused,
+      button: document.getElementById('btn-play').textContent }));
+    await page.click('#btn-play');
+    await page.waitForFunction(() => createPlaying, { timeout: 10000 });
+    out.editPlays = await page.evaluate((h) => ({ held: h, playing: createPlaying, paused: $("frame")._anims[0].isPaused,
+      status: document.getElementById('create-status').textContent, layers: document.querySelectorAll('#frame .layer svg').length }), held);
     await page.click('#btn-create-back');
     await page.waitForSelector(card(mine));
     // the '+' card lets the pick go: the maker anew (no base), and back in the tab idle is picked with its bar closed

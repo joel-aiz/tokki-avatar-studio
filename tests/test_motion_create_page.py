@@ -469,8 +469,8 @@ def test_a_mark_picked_under_the_base_shows_on_the_preview_and_joins_the_parts_t
     assert out["cardMake"]["mark"] == "anger" and out["cardMake"]["brief"], out["cardMake"]
     # not over a draft played (it plays the mark brought in itself); at rest again, drawn again
     assert out["overDraft"]["played"] >= 1 and "mark-pick" not in out["overDraft"]["overlay"]["html"], out["overDraft"]
-    plays = out["basePlays"]  # (no draft shown, the base chosen: the base plays with its own mark)
-    assert plays["played"] == 1 and "mark-pick" not in plays["overlay"]["html"] and "베이스" in plays["status"], plays
+    plays = out["basePlays"]  # (no draft shown, the base chosen: the base held on its first frame, the mark drawn over)
+    assert plays["played"] == 1 and "mark-pick" in plays["overlay"]["html"] and "베이스" in plays["status"], plays
     assert "mark-pick" in out["atRest"]["html"] and out["atRest"]["hidden"] is False, out["atRest"]
     # in the box ([300, 170]-[360, 230]): in its middle, fitted to it (grown or shrunk), the box over it
     x0, y0, x1, y1 = out["boxed"]["drawn"]
@@ -759,12 +759,14 @@ def test_edit_motion_opens_the_maker_on_that_base_with_the_rest_cleared():
     busy = out["busy"]
     assert busy["mode"] == "create" and busy["base"] == "sad" and busy["buttons"] == [True, True], busy
     # a motion that plays a mark (화남's 빠직): that mark picked in the 기호 box; a motion without one leaves the box at
-    # 「선택 안 함」 (wave, sad above). The preview plays the motion itself (its own 빠직 in it: the still one not drawn over)
+    # 「선택 안 함」 (wave, sad above). The preview holds the motion itself on its first frame, not played till ▶ (the
+    # mark picked drawn over it till then)
     mark = out["withMark"]
     assert mark["asked"] == {"base": "angry"} and mark["base"] == "angry", mark
-    assert mark["mark"] == "anger" and mark["createMark"] == "anger" and mark["overlay"] is False, mark
+    assert mark["mark"] == "anger" and mark["createMark"] == "anger" and mark["overlay"] is True, mark
     assert mark["preview"] == {"base": "angry", "selection": {"faceexpression": "faceexpression001-01"}}, mark
-    assert mark["playing"] is True and mark["shown"] == 0 and "베이스" in mark["status"], mark
+    assert mark["autoplay"] is False and mark["button"] == "▶" and mark["playing"] is False, mark
+    assert mark["shown"] == 0 and "베이스" in mark["status"] and "▶" in mark["status"], mark
     assert out["byHand"]["createMark"] == "exclaim", out["byHand"]  # (set by hand before the answer: kept)
 
 

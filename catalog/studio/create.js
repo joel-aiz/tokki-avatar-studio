@@ -1228,13 +1228,15 @@
     }
     if (token !== createPreviewToken || mode !== "create") return;
     if (!res.lottie) { still(); say(`베이스 ${name} · 조각이 없는 아이템이 있어 재생하지 못했습니다`); return; }
-    playCreateLottie(res.lottie);
-    renderBriefOverlay();  // (the mark picked not drawn over the base played: it plays its own)
-    say(`베이스 ${name} · ${(res.frames / res.lottie.fr).toFixed(1)}초`);
+    playCreateLottie(res.lottie, { autoplay: false });  // (not played by itself: ▶ plays it)
+    renderBriefOverlay();  // (the mark picked drawn over it till it plays: then it plays its own)
+    say(`베이스 ${name} · ${(res.frames / res.lottie.fr).toFixed(1)}초 · ▶로 재생합니다`);
   }
   // the base box changed by hand: the preview plays it while no draft is shown
   $("create-base").onchange = () => { if (mode === "create" && !createDrafts.some((x) => x.v === createShown)) showCreateDraft(); };
-  function playCreateLottie(data) {  // as playRig: the player's play, bar, speed and loop work on frame._anims
+  // as playRig: the player's play, bar, speed and loop work on frame._anims. autoplay false (the base of 편집): loaded on
+  // its first frame, paused, till ▶ is pressed; the mark picked stays drawn over it till then (createPlaying: once it plays)
+  function playCreateLottie(data, { autoplay = true } = {}) {
     const frame = $("frame");
     destroyAvatar(frame);
     frame._active = 0; frame._sequence = false;
@@ -1242,19 +1244,22 @@
     const holder = document.createElement("div");
     holder.className = "layer";
     frame.appendChild(holder);
-    rigPaused = false;
+    rigPaused = !autoplay;
     // (a copy: lottie-web completes what it plays in place, and the preview kept in createPreviews is what 내보내기 sends)
-    const anim = lottie.loadAnimation({ container: holder, renderer: "svg", loop: $("loop").checked, autoplay: true,
+    const anim = lottie.loadAnimation({ container: holder, renderer: "svg", loop: $("loop").checked, autoplay,
                                         animationData: JSON.parse(JSON.stringify(data)) });
     anim.setSpeed(Number($("speed").value));
     frame._anims = [anim];
-    createPlaying = true;
+    createPlaying = autoplay;
     $("scrub").max = String(data.op - 1);
-    const show = () => { $("scrub").value = String(Math.floor(anim.currentFrame)); playerLength(data.op, data.fr); };
+    const show = () => {
+      $("scrub").value = String(Math.floor(anim.currentFrame)); playerLength(data.op, data.fr);
+      if (!createPlaying && !anim.isPaused) { createPlaying = true; renderBriefOverlay(); }  // (▶ pressed: it plays its own mark)
+    };
     anim.addEventListener("enterFrame", show);
     anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
     show();
-    $("btn-play").textContent = "❚❚";
+    $("btn-play").textContent = autoplay ? "❚❚" : "▶";
   }
 
   // ---- 이 모션으로 저장: a name (u_...), a label and a kind asked in the page

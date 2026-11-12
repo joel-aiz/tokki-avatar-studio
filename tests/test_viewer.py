@@ -299,8 +299,10 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert idle["rigMotion"] == "idle" and idle["gen"]["text"] == "다시 생성" and not idle["gen"]["disabled"], idle
     assert idle["trash"]["disabled"] and idle["trash"]["title"] == "기본 모션은 지울 수 없습니다", idle
     assert got["editIdle"] == {"mode": "create", "base": "idle"}, got["editIdle"]
-    # the maker plays the motion edited while no draft is shown
-    assert got["editPlays"]["playing"] is True and got["editPlays"]["layers"] >= 1, got["editPlays"]
+    # the maker holds the motion edited while no draft is shown, not played by itself; ▶ plays it
+    plays = got["editPlays"]
+    assert plays["held"] == {"playing": False, "paused": True, "button": "▶"}, plays
+    assert plays["playing"] is True and plays["paused"] is False and plays["layers"] >= 1, plays
     # the '+' card: the maker anew, and the tab's pick let go (idle, its bar closed)
     assert got["plusMaker"] == {"mode": "create", "base": ""}, got["plusMaker"]
     assert got["plusBack"]["rigMotion"] == "idle" and got["plusBack"]["shown"] is False, got["plusBack"]

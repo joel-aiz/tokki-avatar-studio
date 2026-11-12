@@ -167,7 +167,9 @@ const sandbox = {
   drawAvatar: () => { seen.stills += 1; },
   playerLength() {},
   destroyAvatar() {}, resolveAvatar: () => ({}),
-  lottie: { loadAnimation: () => { seen.played += 1; return { setSpeed() {}, addEventListener() {}, currentFrame: 0 }; } },
+  // (paused when it is not to play by itself, as lottie-web's own is)
+  lottie: { loadAnimation: (o) => { seen.played += 1; seen.autoplay = [...(seen.autoplay || []), o.autoplay];
+                                    return { setSpeed() {}, addEventListener() {}, currentFrame: 0, isPaused: !o.autoplay }; } },
   document: { createElement: () => element("new"), body: element("body"), querySelectorAll: () => [] },
   // (reads a file as a data URL of three bytes, at once)
   FileReader: function () {
@@ -1108,6 +1110,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await settle();
     out.withMark = { ...state(), asked: seen.baseMarks.at(-1), overlay: element("brief-overlay").innerHTML.includes("mark-pick"),
                      preview: seen.previews.at(-1), playing: vm.runInContext("createPlaying", sandbox),
+                     autoplay: seen.autoplay.at(-1), button: element("btn-play").textContent,
                      status: element("create-status").textContent, shown: vm.runInContext("createShown", sandbox) };
     // the mark box changed by hand before the answer comes: left as the designer set it
     vm.runInContext('mode = "motion"; editMotion("angry"); setCreateMark("exclaim")', sandbox);
