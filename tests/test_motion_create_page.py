@@ -709,6 +709,19 @@ def test_a_draft_is_saved_under_a_new_name_and_a_taken_name_is_asked_again():
     assert out["draft"] == {"savedAs": "u_fire2", "label": "불꽃"}, out
     assert any("이미 있는 이름" in t for t in out["toasts"]), out["toasts"]
     assert out["cancelled"] == {"posts": 1, "savedAs": None, "confirms": 0}, out["cancelled"]  # (cancelled at the new name: nothing more sent)
+    # the questions of the first save: the name suggested from the request, the label with the length a marker may carry
+    name_ask = "모션 이름 (u_로 시작, 영문 소문자·숫자·밑줄)"
+    assert out["firstAsks"][:2] == [{"title": name_ask, "value": "u_fire", "opts": None},
+                                    {"title": "모션 목록에 보일 이름 (40자까지)", "value": "fire", "opts": {"maxLength": 40}}], out["firstAsks"]
+    # saved again: the name asked first is the suggestion, not the name of the save before (u_fire2: taken, as every kept name)
+    again = out["resave"]
+    assert [(a["title"], a["value"]) for a in again["asks"]] == [(name_ask, "u_fire"), ("모션 목록에 보일 이름 (40자까지)", "불꽃"),
+                                                                ("종류 (동작 또는 감정)", "동작")], again["asks"]
+    assert again["asks"][1]["opts"] == {"maxLength": 40}, again
+    assert again["saved"] == [{"action": "save", "draftId": "d1", "name": "u_fire_b", "label": "u_fire_b", "kind": "동작"}], again
+    assert again["savedAs"] == "u_fire_b", again
+    # (a blank label is the name, cut to the 40 characters a label may have: the name may have 42)
+    assert out["longName"]["label"] == ("u_" + "a" * 40)[:40] and len(out["longName"]["label"]) == 40, out["longName"]
 
 
 def test_edit_motion_opens_the_maker_on_that_base_with_the_rest_cleared():

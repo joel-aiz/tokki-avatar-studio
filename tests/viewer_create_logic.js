@@ -114,7 +114,7 @@ const gate = new Promise((r) => { release = r; });
 let releaseFace;  // (lets another avatar's parts come, in the area scenario)
 const faceGate = new Promise((r) => { releaseFace = r; });
 const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], briefs: [], faces: [],
-               imports: [], exports: [], saves: [], previews: 0, confirms: 0, clicks: [], focused: [], frames: [] };
+               imports: [], exports: [], saves: [], previews: 0, confirms: 0, clicks: [], focused: [], frames: [], asks: [] };
 let importAnswer = null;  // (what api/motion-create/import answers, per scenario)
 let exportGate = null;    // (holds the export's POST, in the export-draft scenario)
 let exportFails = false;
@@ -151,7 +151,7 @@ const sandbox = {
   setTimeout: (fn) => setImmediate(fn),  // (the poll's waits, at once)
   $: element,
   toast: (t) => seen.toasts.push(t),
-  askText: () => Promise.resolve(answers.length ? answers.shift() : null),
+  askText: (title, value, opts) => { seen.asks.push({ title, value, opts: opts ?? null }); return Promise.resolve(answers.length ? answers.shift() : null); },
   reportTiming() {},
   loadAiSettings: () => Promise.resolve(null),
   Option: function (text, value) { this.text = text; this.value = value; },
@@ -1042,6 +1042,19 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     const before = seen.saves.length;
     await vm.runInContext("saveDraft()", sandbox);
     out.cancelled = { posts: seen.saves.length - before, savedAs: vm.runInContext("createDrafts[1].savedAs ?? null", sandbox), confirms: seen.confirms };
+    // saved again: the name asked first is the one suggested for the draft (the name of the save before is taken, as a motion
+    // kept is never written over), the label asked with the length a Lottie's marker may carry, a long name cut to it when
+    // the label is left blank
+    out.firstAsks = seen.asks.slice(0, 3);
+    vm.runInContext("createShown = 1", sandbox);
+    answers.push("u_fire_b", "   ", "동작");
+    const asked = seen.asks.length, posted = seen.saves.length;
+    await vm.runInContext("saveDraft()", sandbox);
+    out.resave = { asks: seen.asks.slice(asked), saved: seen.saves.slice(posted), savedAs: vm.runInContext("createDrafts[0].savedAs", sandbox) };
+    vm.runInContext(`createDrafts.push({v: 4, draftId: "d4", request: "x", base: null}); createShown = 4`, sandbox);
+    answers.push("u_" + "a".repeat(40), "", "동작");
+    await vm.runInContext("saveDraft()", sandbox);
+    out.longName = seen.saves[seen.saves.length - 1];
   } else if (scenario === "edit-motion") {
     sandbox.setMode = (m) => { vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox); };
     const base = selectLike(element("create-base"), ["", "sad", "wave"]);

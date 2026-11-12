@@ -107,6 +107,22 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.trashStamp = await page.$eval('#motion-trash li', (li) => /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(li.textContent));
     out.trashNames = await page.$eval('#motion-trash li', (li) => li.textContent);
 
+    // the trash cannot be read (the ask fails): the count stays, the open panel says so and not that it is empty; asked again
+    // when it can, the list is back
+    out.trashFails = await page.evaluate(async () => {
+      const real = fetchJson, box = document.getElementById('motion-trash');
+      const snap = () => ({ button: document.getElementById('btn-trash').textContent, text: box.textContent,
+                            rows: box.querySelectorAll('li').length, bad: box.classList.contains('bad') });
+      fetchJson = async (url, opts) => {
+        if (url === 'api/user-motions' && JSON.parse(opts.body).action === 'trashed') throw new Error('연결이 끊겼습니다');
+        return real(url, opts);
+      };
+      try { await refreshTrash(); } finally { fetchJson = real; }
+      const failed = snap();
+      await refreshTrash();
+      return { failed, again: snap() };
+    });
+
     // 복구: the card is back, the count 0, and what it says
     // (found and pressed in one turn of the page: the list is drawn again when the server's list arrives, which would leave a
     // handle found before it detached)
@@ -127,6 +143,52 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => document.getElementById('btn-trash').textContent === '휴지통 (0)', { timeout: 60000 });
     out.purged = { trash: await trash(), toast: await toastText(),
                    card: await page.evaluate((m) => !!document.querySelector(`#motion-cards .card[data-motion="${m}"]`), mine) };
+
+    // the page's one-line question: with a limit the input holds no more than that (and a longer default is cut), the next
+    // question has none again; a pasted text longer than the limit is cut by the input itself
+    out.ask = await page.evaluate(async () => {
+      const input = document.getElementById('ask-input'), attr = () => input.getAttribute('maxlength');
+      const limited = askText('가', 'x'.repeat(60), { maxLength: 40 });
+      const first = { max: attr(), length: input.value.length, shown: !document.getElementById('ask').hidden };
+      document.getElementById('ask-cancel').click();
+      const cancelled = await limited;
+      const free = askText('나', 'y'.repeat(60));
+      const second = { max: attr(), length: input.value.length };
+      document.getElementById('ask-cancel').click();
+      await free;
+      return { first, cancelled, second, after: attr(), hidden: document.getElementById('ask').hidden };
+    });
+
+    // the words of the server's delete jobs: a 초기화 (deleteMotions) says 초기화, the pieces removed after a trash (trashMotion
+    // polls the job it was given, untagged) say 삭제. The server's job and its polls are stubbed (the store is not touched).
+    const deleteJob = (reset, final) => page.evaluate(async (reset, final) => {
+      const real = fetchJson, realConfirm = window.confirm, texts = [];
+      let polls = 0;
+      const job = (fields) => ({ id: 'jx', label: '아바타', action: 'delete', state: 'running', done: 0, total: 2, message: '시작', created: 0, ...fields });
+      fetchJson = async (url, opts) => {
+        if (url === 'api/jobs') return job({});
+        if (url === 'api/jobs/jx') {
+          texts.push(document.getElementById('motion-need-text').textContent);
+          polls += 1;
+          return polls < 2 ? job({ done: 1, message: '아이템 1/2' }) : job({ done: 2, ...final });
+        }
+        return real(url, opts);
+      };
+      window.confirm = () => true;
+      document.getElementById('toast').textContent = '';
+      try {
+        if (reset) deleteMotions(['idle']);
+        else { rigJob = job({}); pollJob('jx'); }  // (as trashMotion hands the job the server gave)
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 50));
+          const toast = document.getElementById('toast').textContent;
+          if (polls >= 2 && !jobBusy() && toast) return { texts, toast, tagged: rigJob.reset === true };
+        }
+      } finally { fetchJson = real; window.confirm = realConfirm; }
+    }, reset, final);
+    const done = { state: 'done', message: '삭제 완료 (파일 3개)' }, failed = { state: 'failed', message: '실패: 디스크 오류' };
+    out.jobWords = { reset: await deleteJob(true, done), trash: await deleteJob(false, done),
+                     resetFailed: await deleteJob(true, failed), trashFailed: await deleteJob(false, failed) };
     process.stdout.write(JSON.stringify(out));
   } finally {
     await browser.close();

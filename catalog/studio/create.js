@@ -37,6 +37,7 @@
   let createImporting = false;       // a Lottie is being taken in
   let createExporting = false;       // the draft shown is being exported
   const USER_NAME = /^u_[a-z0-9_]{1,40}$/;  // (user_motions.is_user_name)
+  const USER_LABEL_MAX = 40;  // (user_motions.LABEL_MAX: what a Lottie exported carries as the motion's label, the import takes)
   const isUserMotion = (name) => name.startsWith("u_");
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"], IMAGE_MAX = 5 * 1024 * 1024;  // (motion_ai)
   const IMAGES_MAX = 3;  // (motion_ai.IMAGES_MAX)
@@ -1191,9 +1192,11 @@
   async function saveDraft() {
     const d = createDrafts.find((x) => x.v === createShown);
     if (!d) return;
-    let name = await askName(d.savedAs || suggestName(d));
+    // (the name of an earlier save of this draft is taken: a motion kept is never written over, so a new one is suggested)
+    let name = await askName(suggestName(d));
     if (name === null) return;
-    const label = await askText("모션 목록에 보일 이름", d.label || d.request.replace(/\s+/g, " ").slice(0, 16));
+    const label = await askText(`모션 목록에 보일 이름 (${USER_LABEL_MAX}자까지)`,
+                                d.label || d.request.replace(/\s+/g, " ").slice(0, 16), { maxLength: USER_LABEL_MAX });
     if (label === null) return;
     let kind = d.kind || (d.base && motionKind(d.base)) || "동작";
     for (;;) {
@@ -1208,7 +1211,7 @@
       try {
         saved = await fetchJson("api/user-motions", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "save", draftId: d.draftId, name, label: label.trim() || name, kind }) });
+          body: JSON.stringify({ action: "save", draftId: d.draftId, name, label: label.trim() || name.slice(0, USER_LABEL_MAX), kind }) });
         break;
       } catch (e) {
         if (e.status === 400 && /이미 있는 이름/.test(e.message)) {  // taken: another name (a motion of the list is never written over)

@@ -783,11 +783,13 @@
 
   // 휴지통 (n) on the filter row: the count (asked of the server when the tab first draws and after each change), and the
   // list of the deleted designer motions under the row. The server's words go in as text only.
-  let trashItems = [], trashAsked = false;
+  // trashError: why the last ask failed ("" when it did not). The count stays as it was; the open panel says it could not read
+  // the trash (not that it is empty: it may not be) in place of the list, which may be out of date.
+  let trashItems = [], trashAsked = false, trashError = "";
   const trashOpen = () => $("btn-trash").getAttribute("aria-pressed") === "true";
   async function refreshTrash() {
-    try { trashItems = (await userMotionsPost({ action: "trashed" })).items || []; }
-    catch { /* keep the old list: the count is shown as it was */ }
+    try { trashItems = (await userMotionsPost({ action: "trashed" })).items || []; trashError = ""; }
+    catch (e) { trashError = String(e.message || e) || "알 수 없는 오류"; }
     $("btn-trash").textContent = `휴지통 (${trashItems.length})`;
     renderTrash();
   }
@@ -806,6 +808,8 @@
                 text("span", "spacer", ""),
                 button("닫기", null, () => { $("btn-trash").setAttribute("aria-pressed", "false"); renderTrash(); }));
     box.replaceChildren(head);
+    box.classList.toggle("bad", !!trashError);
+    if (trashError) { box.append(text("p", "empty", `휴지통을 읽지 못했습니다: ${trashError}`)); return; }
     if (!trashItems.length) { box.append(text("p", "empty", "휴지통이 비어 있습니다")); return; }
     const list = document.createElement("ul");
     for (const it of trashItems) {

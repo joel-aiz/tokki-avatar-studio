@@ -309,6 +309,13 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert got["trashOpen"]["open"] is True and got["trashOpen"]["pressed"] == "true", got["trashOpen"]
     assert len(got["trashOpen"]["rows"]) == 1 and got["trashOpen"]["rows"][0]["buttons"] == ["복구", "영구 삭제"], got["trashOpen"]
     assert "시험 모션" in got["trashNames"] and "u_test" in got["trashNames"] and got["trashStamp"] is True, got["trashNames"]
+    # the trash that cannot be read: the count as it was, the panel says it could not read it (not that it is empty)
+    failed = got["trashFails"]["failed"]
+    assert failed["button"] == "휴지통 (1)" and failed["rows"] == 0 and failed["bad"] is True, failed
+    assert "휴지통을 읽지 못했습니다: 연결이 끊겼습니다" in failed["text"] and "휴지통이 비어 있습니다" not in failed["text"], failed
+    again = got["trashFails"]["again"]
+    assert again["button"] == "휴지통 (1)" and again["rows"] == 1 and again["bad"] is False, again
+    assert "읽지 못했습니다" not in again["text"], again
     # 복구: the card is back, the count 0
     assert got["restored"]["toast"] == "복구했습니다: 시험 모션 (u_test). 생성하면 재생됩니다", got["restored"]
     assert got["restored"]["trash"]["button"] == "휴지통 (0)" and got["restored"]["trash"]["rows"] == [], got["restored"]
@@ -317,6 +324,16 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert len(got["dialogs"]) == 3 and got["dialogs"][-1] == "'시험 모션'(u_test)을 영구 삭제할까요? 되돌릴 수 없습니다.", got["dialogs"]
     assert got["purged"]["card"] is False and got["purged"]["trash"]["button"] == "휴지통 (0)", got["purged"]
     assert not (mine / "u_test.json").exists() and list((mine / ".trash").iterdir()) == []
+    assert got["ask"] == {"first": {"max": "40", "length": 40, "shown": True}, "cancelled": None,
+                          "second": {"max": None, "length": 60}, "after": None, "hidden": True}, got["ask"]
+    # the server's delete jobs: a 초기화 reads 초기화 (the bar, the toast), the pieces removed after a trash read 삭제
+    words = got["jobWords"]
+    assert words["reset"]["texts"][0].startswith("초기화 중 · 0/2 · 시작"), words["reset"]
+    assert words["reset"]["texts"][1].startswith("초기화 중 · 1/2 · 아이템 1/2") and words["reset"]["tagged"] is True, words["reset"]
+    assert words["reset"]["toast"] == "'아바타' 초기화 완료 (파일 3개)", words["reset"]
+    assert words["trash"]["texts"][1].startswith("삭제 중 · 1/2 · 아이템 1/2") and words["trash"]["tagged"] is False, words["trash"]
+    assert words["trash"]["toast"] == "'아바타' 삭제 완료 (파일 3개)", words["trash"]
+    assert words["resetFailed"]["toast"].startswith("초기화 실패:") and words["trashFailed"]["toast"].startswith("삭제 실패:"), words
 
 
 def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):  # noqa: F811

@@ -6,9 +6,15 @@
   // A job's progress, in the bar over the tab that is open (each tab's own: 모션, 액팅, 리깅, 채팅): what it is doing
   // and how far, the bar filling as it goes; the bar's buttons are away till it is done.
   const jobBusy = () => !!rigJob && (rigJob.state === "queued" || rigJob.state === "running");
+  // The server's job of action "delete" is two things: a 초기화 (deleteMotions: the motions stay in the list, their pieces
+  // go) and the pieces removed after a designer motion went to the trash (trashMotion). Its record tells them apart by
+  // nothing, so the page tags the record of a 초기화 it keeps with `reset: true` (jobOf, on every poll too) and says 초기화
+  // for it, 삭제 for the other.
+  const jobOf = (job, reset) => (reset ? { ...job, reset: true } : job);
+  const deleteWord = (job) => (job.reset ? "초기화" : "삭제");
   function jobLine(job = rigJob) {
     if (!job) return "";
-    const head = { queued: "대기 중", running: job.action === "delete" ? "삭제 중" : "생성 중", done: "완료",
+    const head = { queued: "대기 중", running: job.action === "delete" ? `${deleteWord(job)} 중` : "생성 중", done: "완료",
                    failed: "실패" }[job.state] || job.state;
     return `${head} · ${job.done}/${job.total || "?"} · ${job.message}` +
       ((job.failures || []).length ? ` · 실패: ${job.failures.map((f) => f.item).join(", ")}` : "");
@@ -111,32 +117,35 @@
       const body = { action, force, label: avatarLabel(),
                      ...(items ? { items } : { selection: effectiveSelection(sel) }) };
       if (motions) body.motions = motions;
-      const job = await fetchJson("api/jobs", {
+      const reset = action === "delete";  // (the only delete job this starts is a 초기화)
+      const job = jobOf(await fetchJson("api/jobs", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-      });
+      }), reset);
       rigJob = job;
       renderProgress(job);
       if (mode === "acting") renderActingNeed(); else if (mode === "chat") renderChatNeed();
       else if (mode === "rig") renderRigNeed(); else renderMotion();
-      pollJob(job.id);
-    } catch (e) { toast("생성을 시작하지 못했습니다: " + e.message); }
+      pollJob(job.id, reset);
+    } catch (e) { toast((action === "delete" ? "초기화를" : "생성을") + " 시작하지 못했습니다: " + e.message); }
   }
-  async function pollJob(id) {
+  async function pollJob(id, reset = false) {  // reset: the job is a 초기화 (jobOf)
     const started = performance.now();
     for (;;) {
       let job;
       try { job = await fetchJson(`api/jobs/${id}`); }
       catch (e) { toast("진행 상태를 받지 못했습니다: " + e.message); return; }
-      rigJob = job;
+      rigJob = jobOf(job, reset);
       renderProgress(job);
       if (job.state === "done" || job.state === "failed") break;
       await new Promise((r) => setTimeout(r, 700));
     }
     try { await refreshManifest(); } catch { /* keep the old one */ }
     reportTiming(`job ${rigJob.action}`, performance.now() - started, { label: rigJob.label, state: rigJob.state });
-    const verb = rigJob.action === "delete" ? "삭제" : "생성";
-    toast(rigJob.state === "done" ? `'${rigJob.label}' ${rigJob.action === "delete" ? rigJob.message : `생성 ${rigJob.message}`}`
-                                  : `${verb} 실패: ${rigJob.message}`);
+    const verb = rigJob.action === "delete" ? deleteWord(rigJob) : "생성";
+    // (the server says "삭제 완료 (파일 N개)" of both deletes: a 초기화 reads 초기화 완료 …)
+    const said = rigJob.action === "delete" ? (rigJob.reset ? rigJob.message.replace(/^삭제/, "초기화") : rigJob.message)
+                                            : `생성 ${rigJob.message}`;
+    toast(rigJob.state === "done" ? `'${rigJob.label}' ${said}` : `${verb} 실패: ${rigJob.message}`);
     if (mode === "motion") renderMotion();
     if (mode === "acting") {
       actingStatus(""); actingNeed = "";

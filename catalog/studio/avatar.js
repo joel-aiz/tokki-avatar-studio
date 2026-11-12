@@ -386,16 +386,19 @@
   // A line of text asked for in the page: the text, or null when cancelled (Esc, 취소, a click outside), as
   // prompt() answers. prompt() itself is not there in the standalone app's window. Answered by the form's own
   // submit, not a key handler: an Enter that only ends a Korean syllable being composed does not answer.
-  function askText(title, value = "") {
+  // maxLength (characters, 0 for no limit) is the input's own: the text cannot be typed longer, and a default is cut to it.
+  function askText(title, value = "", { maxLength = 0 } = {}) {
     const box = $("ask"), input = $("ask-input");
     return new Promise((resolve) => {
       const done = (answer) => {
         box.hidden = true;
+        input.removeAttribute("maxlength");  // (the next question has its own limit, or none)
         $("ask-form").onsubmit = $("ask-cancel").onclick = box.onmousedown = box.onkeydown = null;
         resolve(answer);
       };
       $("ask-title").textContent = title;
-      input.value = value;
+      if (maxLength > 0) input.setAttribute("maxlength", String(maxLength)); else input.removeAttribute("maxlength");
+      input.value = maxLength > 0 ? value.slice(0, maxLength) : value;
       $("ask-form").onsubmit = (e) => { e.preventDefault(); done(input.value); };
       $("ask-cancel").onclick = () => done(null);
       box.onmousedown = (e) => { if (e.target === box) done(null); };
