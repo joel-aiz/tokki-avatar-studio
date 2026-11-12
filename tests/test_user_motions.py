@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -100,7 +101,7 @@ def test_without_a_folder_or_without_files_nothing_is_listed(tmp_path, monkeypat
     code = {make().name for make in motions.ALL}
     for folder in (tmp_path / "not_there", tmp_path):  # no folder; an empty one
         monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", folder)
-        assert user_motions.load_all() == {} and user_motions.labels() == {}
+        assert user_motions.load_all() == {} and user_motions.labels() == {} and user_motions.trashed() == []
         assert set(catalog_rig.all_motions()) == code
         assert catalog_rig.motion_labels() == build.LABELS and catalog_rig.motion_labels() is not build.LABELS
     assert user_motions.dir_mtime() == tmp_path.stat().st_mtime  # (an empty folder: its own time)
@@ -139,6 +140,121 @@ def test_a_motion_is_deleted_and_exported(tmp_path, monkeypatch):
             call("u_hungry")
         with pytest.raises(ValueError):
             call("../u_hungry")
+
+
+# ---- the trash: a deleted motion waits in user_motions/.trash/ until it is restored or purged
+
+def test_a_trashed_motion_leaves_the_list_and_comes_back_on_restore(tmp_path, monkeypatch):
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path)
+    saved = user_motions.save("u_hungry", "배고픔", "감정", hungry(), {}, "요청", None)
+    trash_id = user_motions.trash("u_hungry")
+    assert user_motions.TRASH_ID.fullmatch(trash_id) and trash_id.startswith("u_hungry-")
+    assert "u_hungry" not in user_motions.load_all() and "u_hungry" not in user_motions.labels()
+    assert not (tmp_path / "u_hungry.json").exists()
+    assert user_motions.TRASH_DIR == tmp_path / ".trash" and [p.name for p in user_motions.TRASH_DIR.iterdir()] == \
+        [f"{trash_id}.json"]  # (the trash follows the folder, also when a test points the folder elsewhere)
+    got, = user_motions.trashed()
+    assert (got["id"], got["name"], got["label"], got["kind"]) == (trash_id, "u_hungry", "배고픔", "감정")
+    assert datetime.fromisoformat(got["trashed"]).tzinfo is not None
+    assert set(got) == {"id", "name", "label", "kind", "trashed"}
+    assert user_motions.restore(trash_id) == "u_hungry"
+    assert "u_hungry" in user_motions.load_all() and user_motions.trashed() == []
+    assert user_motions.export("u_hungry") == saved  # (the file as it was: also when it was made)
+    assert list(user_motions.TRASH_DIR.iterdir()) == []
+
+
+def test_a_restore_onto_a_name_taken_since_keeps_both(tmp_path, monkeypatch):
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path)
+    user_motions.save("u_a", "옛것", "동작", hungry("u_a"), {}, "옛 요청", None)
+    trash_id = user_motions.trash("u_a")
+    newer = user_motions.save("u_a", "새것", "감정", hungry("u_a"), {}, "새 요청", None)
+    assert user_motions.restore(trash_id) == "u_a_2"
+    assert user_motions.export("u_a") == newer  # (the new u_a is as it was made)
+    back = user_motions.export("u_a_2")
+    assert (back["name"], back["label"], back["kind"], back["request"]) == ("u_a_2", "옛것", "동작", "옛 요청")
+    assert set(user_motions.load_all()) == {"u_a", "u_a_2"}
+    assert user_motions.load_all()["u_a_2"].name == "u_a_2"  # (the motion carries its new name too)
+    assert motion_data.same_frames(user_motions.load_all()["u_a"], user_motions.load_all()["u_a_2"])
+
+
+def test_the_most_recently_trashed_is_listed_first(tmp_path, monkeypatch):
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path)
+    for name in ("u_a", "u_b", "u_c"):
+        user_motions.save(name, name, "동작", hungry(name), {}, "", None)
+    ids = [user_motions.trash(name) for name in ("u_b", "u_c", "u_a")]
+    assert [t["id"] for t in user_motions.trashed()] == ids[::-1]
+    assert [t["name"] for t in user_motions.trashed()] == ["u_a", "u_c", "u_b"]
+
+
+def test_purge_removes_it_for_good_and_unknown_ids_are_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path)
+    user_motions.save("u_hungry", "배고픔", "감정", hungry(), {}, "", None)
+    trash_id = user_motions.trash("u_hungry")
+    user_motions.purge(trash_id)
+    assert user_motions.trashed() == [] and list(user_motions.TRASH_DIR.iterdir()) == []
+    assert user_motions.load_all() == {}
+    for call in (user_motions.restore, user_motions.purge):
+        for bad in (trash_id, "u_x-20260101T000000000000", "../x", "u_x-20260101T000000000000/../../u_y", "", None):
+            with pytest.raises(ValueError, match="휴지통에 그런 모션이 없습니다"):
+                call(bad)
+
+
+def test_the_trash_is_not_a_motion_of_the_list(tmp_path, monkeypatch):
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path)
+    for name in ("u_hungry", "u_stray", "u_kept"):
+        user_motions.save(name, name, "동작", hungry(name), {}, "", None)
+    user_motions.trash("u_hungry")
+    os.replace(tmp_path / "u_stray.json", user_motions.TRASH_DIR / "u_stray.json")  # (a motion's own file in the trash)
+    assert set(user_motions.load_all()) == {"u_kept"} and set(user_motions.labels()) == {"u_kept"}
+    assert {"u_kept"} == set(catalog_rig.all_motions()) & {"u_hungry", "u_stray", "u_kept"}
+
+
+def test_trashing_what_is_not_there_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path)
+    with pytest.raises(ValueError, match="u_hungry: 그런 모션이 없습니다"):
+        user_motions.trash("u_hungry")
+    for bad in ("../u_hungry", "cry", "u_Bad"):
+        with pytest.raises(ValueError):
+            user_motions.trash(bad)
+    assert list(tmp_path.iterdir()) == []  # (no trash folder made for nothing)
+
+
+def test_a_file_of_the_trash_that_cannot_be_read_is_skipped_with_a_line(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path)
+    user_motions.save("u_hungry", "배고픔", "감정", hungry(), {}, "", None)
+    good_id = user_motions.trash("u_hungry")
+    good = json.loads((user_motions.TRASH_DIR / f"{good_id}.json").read_text())
+    stamp = "20260101T000000000000"
+    (user_motions.TRASH_DIR / f"u_broken-{stamp}.json").write_text("{not json")
+    (user_motions.TRASH_DIR / f"u_renamed-{stamp}.json").write_text(json.dumps({**good, "name": "u_other"}))
+    (user_motions.TRASH_DIR / f"u_notime-{stamp}.json").write_text(
+        json.dumps({k: v for k, v in good.items() if k != "trashed"} | {"name": "u_notime"}))
+    (user_motions.TRASH_DIR / "no_id.json").write_text(json.dumps(good))
+    (user_motions.TRASH_DIR / "notes.txt").write_text("not a motion")
+    assert [t["id"] for t in user_motions.trashed()] == [good_id]
+    got = capsys.readouterr()
+    assert got.out == ""  # (stdout is the --store-info JSON's: the lines go to stderr)
+    lines = got.err.strip().splitlines()
+    assert len(lines) == 4
+    for file in ("u_broken-", "u_renamed-", "u_notime-", "no_id.json"):
+        assert sum(file in line for line in lines) == 1
+    with pytest.raises(ValueError):  # a restore of what cannot be read leaves it where it is
+        user_motions.restore(f"u_broken-{stamp}")
+    assert (user_motions.TRASH_DIR / f"u_broken-{stamp}.json").exists()
+    assert user_motions.restore(good_id) == "u_hungry"
+
+
+def test_the_folder_time_moves_with_a_trash_and_a_restore(tmp_path, monkeypatch):
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path / "made")
+    user_motions.save("u_hungry", "배고픔", "감정", hungry(), {}, "", None)
+    os.utime(tmp_path / "made", (1000, 1000))
+    os.utime(tmp_path / "made" / "u_hungry.json", (1000, 1000))
+    trash_id = user_motions.trash("u_hungry")
+    assert user_motions.dir_mtime() > 1000.0
+    os.utime(tmp_path / "made", (1000, 1000))
+    assert user_motions.dir_mtime() == 1000.0
+    user_motions.restore(trash_id)
+    assert user_motions.dir_mtime() > 1000.0
 
 
 def test_an_import_is_checked(tmp_path, monkeypatch):

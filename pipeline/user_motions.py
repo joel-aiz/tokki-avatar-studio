@@ -17,6 +17,12 @@ the rigging jobs and the viewer's manifest read. Tests, the full check, run.sh a
 motions.ALL (pipeline/motions.py) and never see them (tools/check_all.py and the tests point
 AVATAR_USER_MOTIONS_DIR at an empty folder of their own). A file that cannot be read is skipped with a line on
 stderr, never a stop of the studio's motion list.
+
+A motion the designer deletes goes to user_motions/.trash/<name>-<UTC time>.json (trash: the same record, with "trashed"
+added) and waits there: restore makes it a motion again (under name_2, name_3, ... when its name is taken by then),
+purge removes it for good. The trash is a folder inside the motions' folder that no listing above reads (they look at
+the folder's own *.json only), so a trashed motion is not a motion until it is restored. The id of a trashed motion is
+its file's name without .json: trash_id is checked against TRASH_ID before any path is made of it.
 """
 import dataclasses
 import json
@@ -34,6 +40,22 @@ USER_MOTIONS_DIR = Path(os.environ.get("AVATAR_USER_MOTIONS_DIR") or ROOT / "use
 KINDS = ("동작", "감정")
 NAME_LENGTH = (3, 42)
 NAME = re.compile(r"u_[a-z0-9_]{1,40}")
+# a trashed motion's id: its name, "-", and when it was trashed (UTC %Y%m%dT%H%M%S%f); the name has no "-"
+TRASH_ID = re.compile(r"u_[a-z0-9_]{1,40}-\d{8}T\d{12}", re.ASCII)
+_TRASH_STAMP = "%Y%m%dT%H%M%S%f"
+_NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"
+
+
+def __getattr__(attr):
+    """TRASH_DIR: user_motions/.trash, the motions' folder as it is now (a test that points USER_MOTIONS_DIR elsewhere
+    moves the trash with it: a constant made at import would stay behind)."""
+    if attr == "TRASH_DIR":
+        return _trash_dir()
+    raise AttributeError(f"module {__name__!r} has no attribute {attr!r}")
+
+
+def _trash_dir():
+    return USER_MOTIONS_DIR / ".trash"
 
 
 def is_user_name(name):
@@ -87,9 +109,19 @@ def save(name, label, kind, motion, edit, request, base):
         pass
     record = {"name": name, "label": label.strip(), "kind": kind, "motion": motion_to_data(motion), "edit": edit,
               "request": request, "base": base, "created": created}
-    text = json.dumps(record, ensure_ascii=False, indent=1)
-    USER_MOTIONS_DIR.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=USER_MOTIONS_DIR, suffix=".tmp")  # whole or not at all: the studio may be reading
+    text = _dumps(record)
+    _write_atomic(path, text)
+    return json.loads(text)
+
+
+def _dumps(record):
+    return json.dumps(record, ensure_ascii=False, indent=1)
+
+
+def _write_atomic(path, text):
+    """text as the file `path` (its folder made when not there): whole or not at all, the studio may be reading."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
@@ -97,18 +129,19 @@ def save(name, label, kind, motion, edit, request, base):
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
-    return json.loads(text)
 
 
-def _read(path):
-    """The record in a file (ValueError naming what is wrong with it)."""
+def _read(path, name=None):
+    """The record in a file (ValueError naming what is wrong with it). name: the motion's name when it is not the file's
+    (a trashed motion's file is named by its id)."""
+    name = path.stem if name is None else name
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise ValueError(f"읽을 수 없습니다 ({e})") from e
     if not isinstance(data, dict):
         raise ValueError("모션 파일이 아닙니다")
-    if data.get("name") != path.stem or not is_user_name(path.stem):
+    if data.get("name") != name or not is_user_name(name):
         raise ValueError(f"파일 이름과 모션 이름이 맞지 않거나 u_ 이름이 아닙니다 ({data.get('name')!r})")
     if data.get("kind") not in KINDS or not isinstance(data.get("label"), str) or not data["label"].strip():
         raise ValueError("종류나 표시 이름이 맞지 않습니다")
@@ -214,6 +247,97 @@ def import_(data):
     name = _free_name(data["name"])
     save(name, data["label"], data["kind"], dataclasses.replace(motion, name=name), edit, request, base)
     return name
+
+
+def _trash_path(trash_id):
+    """The file of a trashed motion's id; ValueError unless the id is one of the TRASH_ID's form (nothing else is
+    ever made a path)."""
+    if not isinstance(trash_id, str) or TRASH_ID.fullmatch(trash_id) is None:
+        raise ValueError(_NO_SUCH_TRASHED)
+    return _trash_dir() / f"{trash_id}.json"
+
+
+def _trashed_name(trash_id):
+    return trash_id.rpartition("-")[0]
+
+
+def _trash_stamp(trash_id):
+    return trash_id.rpartition("-")[2]
+
+
+def _read_trashed(path):
+    """The record in a file of the trash (ValueError naming what is wrong with it)."""
+    if TRASH_ID.fullmatch(path.stem) is None:
+        raise ValueError("휴지통 파일 이름이 아닙니다")
+    data = _read(path, _trashed_name(path.stem))
+    if not isinstance(data.get("trashed"), str):
+        raise ValueError("지운 때가 없습니다")
+    return data
+
+
+def trash(name):
+    """Move a motion to the trash (user_motions/.trash/<name>-<time>.json, its record with "trashed": when) and give the
+    id it waits under. The motion is no longer in the list; restore brings it back, purge removes it for good."""
+    path = _path(name)
+    if not path.is_file():
+        raise ValueError(f"{name}: 그런 모션이 없습니다")
+    try:
+        record = _read(path)
+    except ValueError as e:
+        raise ValueError(f"{name}: {e}") from e
+    now = datetime.now(timezone.utc)
+    trash_id = f"{name}-{now.strftime(_TRASH_STAMP)}"
+    record["trashed"] = now.isoformat(timespec="seconds")
+    _write_atomic(_trash_path(trash_id), _dumps(record))  # (whole in the trash before it leaves the list: never none)
+    path.unlink(missing_ok=True)
+    return trash_id
+
+
+def trashed():
+    """[{"id", "name", "label", "kind", "trashed"}] of the motions in the trash, the latest trashed first. A file that
+    cannot be read is left out, with a line printed naming it."""
+    out = []
+    for path in sorted(p for p in _trash_dir().glob("*.json") if p.is_file()):
+        try:
+            data = _read_trashed(path)
+        except ValueError as e:
+            print(f"[user_motions] 휴지통의 {path.name}을(를) 건너뜁니다: {e}", file=sys.stderr, flush=True)
+            continue
+        out.append({"id": path.stem, "name": data["name"], "label": data["label"], "kind": data["kind"],
+                    "trashed": data["trashed"]})
+    return sorted(out, key=lambda t: (_trash_stamp(t["id"]), t["id"]), reverse=True)
+
+
+def restore(trash_id):
+    """Make a trashed motion a motion again and give its name: the one it had when no motion has it now, else name_2,
+    name_3, ... (a restore never replaces a motion). The file is as it was before it was trashed."""
+    path = _trash_path(trash_id)
+    if not path.is_file():
+        raise ValueError(_NO_SUCH_TRASHED)
+    name = _trashed_name(trash_id)
+    try:
+        record = _read_trashed(path)
+        motion = _motion_of(record)
+        if motion.name != name:
+            raise ValueError(f"모션의 이름({motion.name})이 모션 이름({name})과 다릅니다")
+    except ValueError as e:
+        raise ValueError(f"{trash_id}: {e}") from e
+    del record["trashed"]
+    free = _free_name(name)
+    if free != name:
+        record["name"] = free
+        record["motion"] = motion_to_data(dataclasses.replace(motion, name=free))
+    _write_atomic(_path(free), _dumps(record))
+    path.unlink(missing_ok=True)
+    return free
+
+
+def purge(trash_id):
+    """Remove a trashed motion for good."""
+    try:
+        _trash_path(trash_id).unlink()
+    except FileNotFoundError:
+        raise ValueError(_NO_SUCH_TRASHED) from None
 
 
 def dir_mtime():
