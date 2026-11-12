@@ -150,6 +150,8 @@
   받고 `motion_graphics.clean_graphics`가 팔레트 색, 면 또는 선 하나, 상한, 캔버스 안, 양 끝에서 숨김으로 맞춘다.
 - AI가 쓴 글은 SVG·HTML에 그대로 들어가지 않는다. 도형을 숫자와 팔레트 색으로 읽고 `motion_graphics`가 SVG를 다시 쓴다(`piece_markup`은 팔레트 밖 색을 거절).
   화면은 서버가 다시 쓴 SVG를 `<img>` 데이터 주소로만 보인다.
+- 밖에서 온 Lottie(표식 없는 참고용)는 `drawScenesInFrame` + `lottieForScenes`로만 그린다(샌드박스 프레임, 네트워크 없음, 표현식 끔).
+  `playCreateLottie`나 페이지의 lottie-web에 그대로 주지 않는다.
 - `motion_graphics.with_graphics`는 리그 사본에만 그림을 더한다(`live_compose`가 리그를 호출 사이에 들고 있다). 그림 없는 모션은 같은 리그를 받아
   조각·`motion_hash`·JSON이 예전과 바이트까지 같아야 한다.
 - 그림의 움직임 거리는 대표 얼굴 r의 px로 정한다(트랙은 모든 아바타가 같이 쓴다). 모양과 쉬는 자리는 얼굴마다 그 얼굴의 r이다. 그래서 r이 큰 인상 4는
