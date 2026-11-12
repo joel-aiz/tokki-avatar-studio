@@ -155,6 +155,86 @@ def test_a_motion_is_exported_imported_and_deleted(server, tmp_path, monkeypatch
     assert server.post("/api/user-motions", {"action": "delete", "name": "idle"}, expect=400)["error"]
 
 
+def _keep(server, name, label="배고픔", kind="감정"):
+    """A motion of the studio's kept under `name` (made by the fake AI, saved as the maker's screen saves it)."""
+    done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"})["id"])
+    return server.post("/api/user-motions", {"action": "save", "draftId": done["result"]["draftId"], "name": name,
+                                             "label": label, "kind": kind})
+
+
+def test_deleting_a_user_motion_trashes_it_and_restore_brings_it_back(server, tmp_path):
+    _keep(server, "u_hungry")
+    assert server.post("/api/user-motions", {"action": "trashed"}) == {"items": []}
+    out = server.post("/api/user-motions", {"action": "delete", "name": "u_hungry"})
+    assert set(out) == {"deleted", "trashId", "job"} and out["deleted"] == "u_hungry" and out["job"] is None
+    assert user_motions.TRASH_ID.fullmatch(out["trashId"]) and out["trashId"].startswith("u_hungry-")
+    assert "u_hungry" not in server.get("/api/manifest")["motions"]
+    assert not (tmp_path / "user_motions" / "u_hungry.json").exists()
+    assert (tmp_path / "user_motions" / ".trash" / f"{out['trashId']}.json").is_file()
+
+    items = server.post("/api/user-motions", {"action": "trashed"})["items"]
+    assert items == user_motions.trashed() and len(items) == 1
+    assert (items[0]["id"], items[0]["name"], items[0]["label"], items[0]["kind"]) == \
+        (out["trashId"], "u_hungry", "배고픔", "감정") and items[0]["trashed"]
+
+    assert server.post("/api/user-motions", {"action": "restore", "id": out["trashId"]}) == {"name": "u_hungry"}
+    assert "u_hungry" in server.get("/api/manifest")["motions"]
+    assert server.post("/api/user-motions", {"action": "trashed"}) == {"items": []}
+
+    # trashed again, then for good: the file goes and the list is empty (the trash list is read each time)
+    again = server.post("/api/user-motions", {"action": "delete", "name": "u_hungry"})["trashId"]
+    assert server.post("/api/user-motions", {"action": "purge", "id": again}) == {"purged": again}
+    assert server.post("/api/user-motions", {"action": "trashed"}) == {"items": []}
+    assert list((tmp_path / "user_motions" / ".trash").iterdir()) == []
+    assert "u_hungry" not in server.get("/api/manifest")["motions"]
+
+    # a code motion is not a designer's: it is not trashed
+    assert server.post("/api/user-motions", {"action": "delete", "name": "idle"}, expect=400)["error"]
+    assert server.post("/api/user-motions", {"action": "delete", "name": "u_hungry"}, expect=400)["error"]
+
+
+def test_a_trashed_motion_restored_under_a_taken_name_gets_the_next_name(server):
+    _keep(server, "u_hungry")
+    trash_id = server.post("/api/user-motions", {"action": "delete", "name": "u_hungry"})["trashId"]
+    _keep(server, "u_hungry")  # (a new one of the same name while the first waits in the trash)
+    assert server.post("/api/user-motions", {"action": "restore", "id": trash_id}) == {"name": "u_hungry_2"}
+    assert {"u_hungry", "u_hungry_2"} <= set(server.get("/api/manifest")["motions"])
+
+
+def test_the_trash_actions_answer_fixed_sentences_never_a_files_content(server, tmp_path):
+    """What a trashed file says (its name, the exception text) is not echoed: the answers are fixed Korean sentences."""
+    _keep(server, "u_hungry")
+    made = tmp_path / "user_motions"
+    trash_id = server.post("/api/user-motions", {"action": "delete", "name": "u_hungry"})["trashId"]
+    record = json.loads((made / ".trash" / f"{trash_id}.json").read_text())
+
+    # a trashed record whose motion bears another name: restore says it cannot read it, without that name
+    record["motion"]["name"] = "u_leaky_marker"
+    (made / ".trash" / f"{trash_id}.json").write_text(json.dumps(record))
+    error = server.post("/api/user-motions", {"action": "restore", "id": trash_id}, expect=400)["error"]
+    assert error == "휴지통의 모션 파일을 읽지 못했습니다" and "leaky" not in error
+    assert (made / ".trash" / f"{trash_id}.json").is_file() and not (made / "u_hungry.json").exists()
+
+    # a motion's file that cannot be read stays where it is (nothing of it is echoed either)
+    (made / "u_odd.json").write_text(json.dumps({**record, "name": "u_leaky_other"}))
+    error = server.post("/api/user-motions", {"action": "delete", "name": "u_odd"}, expect=400)["error"]
+    assert error == "모션 파일을 읽지 못해 휴지통으로 옮기지 못했습니다" and "leaky" not in error
+    assert (made / "u_odd.json").is_file()
+
+    # what is not in the trash, or is no id at all
+    gone = "u_hungry-20200101T000000000000"
+    for bad in (gone, "../x", "u_hungry", "", None, 7, ["u_hungry"]):
+        for action in ("restore", "purge"):
+            assert server.post("/api/user-motions", {"action": action, "id": bad}, expect=400)["error"] == \
+                "휴지통에 그런 모션이 없습니다", (action, bad)
+    assert server.post("/api/user-motions", {"action": "restore"}, expect=400)["error"] == "휴지통에 그런 모션이 없습니다"
+    assert server.post("/api/user-motions", {"action": "delete", "name": "u_nothing"}, expect=400)["error"] == \
+        "u_nothing: 그런 모션이 없습니다"
+
+    error = server.post("/api/user-motions", {"action": "nope"}, expect=400)["error"]
+    assert all(f'"{action}"' in error for action in ("save", "delete", "import", "trashed", "restore", "purge"))
+
+
 def test_the_settings_never_send_the_key_back(server, tmp_path):
     out = server.post("/api/motion-ai/settings", {"mode": "api", "apiKey": "sk-ant-secret-wxyz"})
     assert out["keyTail"] == "wxyz" and out["keySet"] and out["mode"] == "api" and "secret" not in json.dumps(out)

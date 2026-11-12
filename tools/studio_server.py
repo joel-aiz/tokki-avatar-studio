@@ -136,8 +136,11 @@ API (JSON)
   POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
                               the avatar (as /api/rig: its items made first)
   POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
-                              -> {"name", "label", "kind"}; {"action": "delete", "name"} -> {"deleted", "job": the delete
-                              job of its rigged fragments or null}; {"action": "import", "data"} -> {"name"}
+                              -> {"name", "label", "kind"}; {"action": "delete", "name"} -> {"deleted", "trashId", "job":
+                              the delete job of its rigged fragments or null} (the file goes to the trash);
+                              {"action": "trashed"} -> {"items": [{"id", "name", "label", "kind", "trashed"}]};
+                              {"action": "restore", "id"} -> {"name"}; {"action": "purge", "id"} -> {"purged"};
+                              {"action": "import", "data"} -> {"name"}
   GET  /api/user-motions/<name>/export  the motion's file (user_motions.export), for import elsewhere
                               (모션 만들기's requests above: 403 for an Origin that is not this server's own, and their
                               POSTs 415 unless the body is said to be application/json: a page of another site must
@@ -632,6 +635,7 @@ SETTING_NAMES = {"mode": "MOTION_AI", "apiKey": "ANTHROPIC_API_KEY", "model": "M
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}")
 API_KEY_MAX = 400
 DRAFT_MOTION = "u_draft"  # a draft's motion's name until it is saved under its own
+NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"  # (user_motions' answer for an id the trash has not got: sent as it is)
 # 모션 만들기's POSTs: JSON only, and from this server's own page only (Handler.motion_post)
 MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions",
                 "/api/motion-brief", "/api/motion-create/revert", "/api/motion-create/face")
@@ -1445,10 +1449,16 @@ def user_motion_action(body):
     """POST /api/user-motions:
     {"action": "save", "draftId", "name", "label", "kind", "replace"?} -> {"name", "label", "kind"}: the draft kept as
         a motion of the studio's (a name already kept only with "replace": true);
-    {"action": "delete", "name"} -> {"deleted", "job"}: the motion's file removed and its rigged fragments with it (a
-        delete job over the items the manifest has it for; "job" its summary, None when none had it);
+    {"action": "delete", "name"} -> {"deleted", "trashId", "job"}: the motion's file moved to the trash (user_motions.trash:
+        it waits there under "trashId") and its rigged fragments removed (a delete job over the items the manifest has it
+        for; "job" its summary, None when none had it);
+    {"action": "trashed"} -> {"items": [{"id", "name", "label", "kind", "trashed"}, ...]}: the trash, the latest first;
+    {"action": "restore", "id"} -> {"name"}: a trashed motion a motion again, under its name or name_2... when that is
+        taken (its rigged fragments were removed with the delete: they are made again like any motion's);
+    {"action": "purge", "id"} -> {"purged": id}: a trashed motion removed for good;
     {"action": "import", "data": a motion file} -> {"name"}: kept under its name, or name_2... when that is taken.
-    ValueError (Korean) otherwise."""
+    ValueError (Korean) otherwise; for a file of the trash or of the motions' folder that cannot be read a fixed sentence
+    (what the file holds, which the checks quote, is never sent back)."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     action = body.get("action")
@@ -1469,15 +1479,36 @@ def user_motion_action(body):
         if not user_motions.is_user_name(name):
             raise ValueError("스튜디오에서 만든 모션(u_로 시작)만 지울 수 있습니다")
         with user_motions_lock:
-            user_motions.delete(name)
+            if not (user_motions.USER_MOTIONS_DIR / f"{name}.json").is_file():
+                raise ValueError(f"{name}: 그런 모션이 없습니다")
+            try:
+                trash_id = user_motions.trash(name)
+            except ValueError:  # (the file cannot be read: what it holds, which the check quotes, is not sent back)
+                raise ValueError("모션 파일을 읽지 못해 휴지통으로 옮기지 못했습니다") from None
         items = [tuple(key.split("/", 1)) for key, entry in catalog_rig.load_manifest()["items"].items()
                  if name in entry.get("motions", {})]
         job = new_job(items, [name], False, f"만든 모션 삭제: {name}", "delete") if items else None
-        return {"deleted": name, "job": summary(job) if job else None}
+        return {"deleted": name, "trashId": trash_id, "job": summary(job) if job else None}
+    if action == "trashed":
+        with user_motions_lock:  # (read each time: a purge or a restore moves no folder time to key a cache on)
+            return {"items": user_motions.trashed()}
+    if action == "restore":
+        with user_motions_lock:
+            try:
+                return {"name": user_motions.restore(body.get("id"))}
+            except ValueError as e:
+                if str(e) == NO_SUCH_TRASHED:
+                    raise
+                raise ValueError("휴지통의 모션 파일을 읽지 못했습니다") from None  # (as above: the file's content not echoed)
+    if action == "purge":
+        trash_id = body.get("id")
+        with user_motions_lock:
+            user_motions.purge(trash_id)  # (ValueError NO_SUCH_TRASHED for an id that is none or not in the trash)
+        return {"purged": trash_id}
     if action == "import":
         with user_motions_lock:
             return {"name": user_motions.import_(body.get("data"))}
-    raise ValueError('action은 "save", "delete", "import" 중 하나여야 합니다')
+    raise ValueError('action은 "save", "delete", "trashed", "restore", "purge", "import" 중 하나여야 합니다')
 
 
 def rig_package(body):
