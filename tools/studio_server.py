@@ -227,7 +227,7 @@ DRAFT_ID = re.compile(r"[0-9a-f]{12}")
 IMPORTS_DIR = Path(os.environ.get("AVATAR_MOTION_IMPORTS_DIR") or ROOT / "build" / "motion_imports")
 IMPORTS_KEEP = 20
 IMPORT_BASE = re.compile(r"import:[0-9a-f]{16}")
-IMPORT_LABEL_MAX = 40          # a marker's label's characters
+IMPORT_LABEL_MAX = user_motions.LABEL_MAX   # a marker's label's characters (a motion saved is held to it: studio_marker)
 IMPORT_FRAMES_MAX = 600        # a marker's motion's frames (the longest motion of the studio's has 120)
 CREATE_REQUEST_MAX = 2000      # a request's characters
 CREATE_BODY_MAX = 24 << 20     # a request with its reference images (3 of 5 MB, base64)
@@ -342,6 +342,7 @@ EXPORT_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2}_\d{2,3}")  # 2026-11-10_01: a day
 MARKER_KEY = "avatarStudio"
 MARKER_FORMAT = 1
 DRAFT_LABEL_MAX = 16  # a draft's characters in the marker's label: the start of its request
+LABEL_BARRED = ("Cc", "Cs", "Zl", "Zp")  # the categories of the characters a marker's label may not have (read_marker)
 
 
 def export_folder(folder=None, today=None):
@@ -364,9 +365,22 @@ def export_folder(folder=None, today=None):
     raise ValueError(f"{day}: 오늘 내보내기 폴더가 너무 많습니다")
 
 
+def import_label(label):
+    """`label` as read_marker takes a label, or "" when nothing is left of it: a line break or a tab a blank, any other
+    control character gone (LABEL_BARRED), the blanks at the ends cut off, at most IMPORT_LABEL_MAX characters. A label of a
+    motion saved before the length was held to, or a draft's (the start of its request, which may have a control
+    character in it), is not the studio's to refuse when it hands the motion out."""
+    if not isinstance(label, str):
+        return ""
+    kept = "".join((" " if c.isspace() else "") if unicodedata.category(c) in LABEL_BARRED else c for c in label)
+    return kept.strip()[:IMPORT_LABEL_MAX].strip()
+
+
 def studio_marker(motion, name, label, kind):
     """What a Lottie carries in meta[MARKER_KEY]: the motion as plain data (motion_data), under the name it has in the
-    studio (None for a draft, which has none yet), its label and its kind (동작 | 감정)."""
+    studio (None for a draft, which has none yet), its label and its kind (동작 | 감정). The label is one the import
+    takes (import_label): the motion's name, else "모션", when nothing is left of it. Whatever the studio writes, it reads."""
+    label = import_label(label) or import_label(name) or import_label(motion.name) or "모션"
     return {"format": MARKER_FORMAT, "name": name, "label": label, "kind": kind,
             "motion": motion_data.motion_to_data(motion)}
 
@@ -375,13 +389,14 @@ def export_marker(body, file_name):
     """The marker for an export body, from what the studio has (never from what the page sent): the kept draft named by
     "draftId" (ValueError, Korean, for one that is not a draft kept: read_draft), else the studio's motion of the name
     `file_name`, or None when there is none (the endpoint has always taken any name). A draft's label is the start of
-    its request (its blanks one space; the file name when it has no words) and its kind its base motion's, else 동작."""
+    its request (its blanks one space, its control characters gone; the file name when it has no words) and its kind its
+    base motion's, else 동작. Every label is one read_marker takes (studio_marker)."""
     labels = catalog_rig.motion_labels()
     if "draftId" in body:
         draft, made = read_draft(body["draftId"])
         base, request = draft.get("base"), draft.get("request")
         kind = labels[base][0] if isinstance(base, str) and base in labels else "동작"
-        words = " ".join(request.split())[:DRAFT_LABEL_MAX].strip() if isinstance(request, str) else ""
+        words = import_label(" ".join(request.split()))[:DRAFT_LABEL_MAX].strip() if isinstance(request, str) else ""
         return studio_marker(made, None, words or file_name, kind)
     made = catalog_rig.all_motions().get(file_name)
     if made is None:
@@ -994,7 +1009,7 @@ def read_marker(marker):
         raise unreadable("지원하지 않는 표식 형식입니다")
     label = marker.get("label")
     if not isinstance(label, str) or not label.strip() or len(label) > IMPORT_LABEL_MAX \
-            or any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in label):
+            or any(unicodedata.category(c) in LABEL_BARRED for c in label):
         raise unreadable(f"표시 이름은 공백이 아닌 {IMPORT_LABEL_MAX}자 이하여야 하고 줄바꿈·제어 문자는 넣을 수 없습니다")
     name = marker.get("name")
     if name is not None and (not isinstance(name, str) or not MOTION_NAME.fullmatch(name)):
@@ -1622,7 +1637,8 @@ def create_preview(motion, selection):
 def user_motion_action(body):
     """POST /api/user-motions:
     {"action": "save", "draftId", "name", "label", "kind", "replace"?} -> {"name", "label", "kind"}: the draft kept as
-        a motion of the studio's (a name already kept only with "replace": true);
+        a motion of the studio's (a name already kept only with "replace": true; a label of at most
+        user_motions.LABEL_MAX characters: a Lottie exported carries it);
     {"action": "delete", "name"} -> {"deleted", "trashId", "job"}: the motion's file moved to the trash (user_motions.trash:
         it waits there under "trashId") and its rigged fragments removed (a delete job over the items the manifest has it
         for; "job" its summary, None when none had it);

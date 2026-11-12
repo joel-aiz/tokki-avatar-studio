@@ -97,6 +97,24 @@ def test_what_is_saved_is_checked(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_label_is_at_most_the_length_a_marker_may_have(tmp_path, monkeypatch):
+    """A Lottie exported carries the label, and the import takes at most LABEL_MAX characters of it (blanks at the ends
+    not counted, as they are not kept): a longer one is refused in Korean when the motion is saved, or imported."""
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", tmp_path)
+    assert user_motions.LABEL_MAX == 40
+    with pytest.raises(ValueError, match="표시 이름은 40자 이하여야 합니다"):
+        user_motions.save("u_hungry", "가" * 41, "감정", hungry(), {}, "", None)
+    assert list(tmp_path.iterdir()) == []
+    kept = user_motions.save("u_hungry", "  " + "가" * 40 + " ", "감정", hungry(), {}, "", None)
+    assert kept["label"] == "가" * 40
+    with pytest.raises(ValueError, match="40자 이하"):  # (a file from another Mac, too)
+        user_motions.import_({**user_motions.export("u_hungry"), "name": "u_glad", "label": "나" * 41})
+    # a file kept before the length was held to still lists and plays, with its label as it is
+    path = tmp_path / "u_hungry.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "label": "다" * 60}, ensure_ascii=False))
+    assert user_motions.labels()["u_hungry"] == ("감정", "다" * 60) and "u_hungry" in user_motions.load_all()
+
+
 def test_without_a_folder_or_without_files_nothing_is_listed(tmp_path, monkeypatch):
     code = {make().name for make in motions.ALL}
     for folder in (tmp_path / "not_there", tmp_path):  # no folder; an empty one

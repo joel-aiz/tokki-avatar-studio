@@ -5,6 +5,7 @@ user_motions/<name>.json (git-ignored; the folder is AVATAR_USER_MOTIONS_DIR whe
     {"name", "label", "kind", "motion", "edit", "request", "base", "created"}
 
 name   u_<a-z 0-9 _>, 3 to 42 characters: never a motion of the code's (the `u_` marks a made one)
+label  what the motion tab calls it: not blank, at most LABEL_MAX characters (a Lottie exported carries it)
 kind   "동작" or "감정": where the motion tab lists it
 motion the Motion as motion_data writes it: every frame is in the file, so the file alone plays
 edit, request, base   what made it (the edit layer, what the designer asked, the base motion's name or None)
@@ -40,6 +41,9 @@ USER_MOTIONS_DIR = Path(os.environ.get("AVATAR_USER_MOTIONS_DIR") or ROOT / "use
 KINDS = ("동작", "감정")
 NAME_LENGTH = (3, 42)
 NAME = re.compile(r"u_[a-z0-9_]{1,40}")
+# a label's characters (the label with its blanks cut off): a Lottie exported carries it in its marker, and the import
+# of a marker takes no more (studio_server.IMPORT_LABEL_MAX is this)
+LABEL_MAX = 40
 # a trashed motion's id: its name, "-", and when it was trashed (UTC %Y%m%dT%H%M%S%f); the name has no "-"
 TRASH_ID = re.compile(r"u_[a-z0-9_]{1,40}-\d{8}T\d{12}", re.ASCII)
 _TRASH_STAMP = "%Y%m%dT%H%M%S%f"
@@ -78,6 +82,8 @@ def _check_fields(label, kind, edit, request, base):
         raise ValueError(f"종류는 {' 또는 '.join(KINDS)}이어야 합니다 ({kind!r})")
     if not isinstance(label, str) or not label.strip():
         raise ValueError("표시 이름이 비어 있습니다")
+    if len(label.strip()) > LABEL_MAX:
+        raise ValueError(f"표시 이름은 {LABEL_MAX}자 이하여야 합니다")
     if not isinstance(edit, dict):
         raise ValueError("편집 층은 객체여야 합니다")
     if not isinstance(request, str):

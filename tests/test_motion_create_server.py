@@ -1603,6 +1603,75 @@ def test_a_drafts_label_and_kind_when_it_is_long_has_no_base_or_has_no_words(ser
     assert marker_of(made, base="angry")["kind"] == catalog_rig.motion_labels()["angry"][0]
 
 
+def test_every_marker_the_export_writes_is_one_the_import_reads(server, tmp_path, monkeypatch):
+    """The studio reads what it writes: a label too long or with a control character (a code motion's, a designer motion
+    saved before the length was held to, a draft's request) is made one the import takes, for the three kinds of export."""
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    label_bad = "가" * 41 + "\x08"
+    # (the import's own sentence is what the old export met: the same label read back is refused)
+    with pytest.raises(ValueError, match=UNREADABLE):
+        studio_server.read_marker({**studio_server.studio_marker(catalog_rig.all_motions()["idle"], "idle", "x", "동작"),
+                                   "label": label_bad})
+
+    def marker_of(body):
+        written = exported(tmp_path, studio_server.export_lottie({**body, "lottie": EXPORT_LOTTIE}))
+        marker = written["meta"][studio_server.MARKER_KEY]
+        label, kind, name, motion = studio_server.read_marker(marker)   # (what the import does first)
+        assert label == marker["label"] and 0 < len(label) <= studio_server.IMPORT_LABEL_MAX, label
+        return marker, written
+
+    # a code motion (its label is the table's, here made bad), a break and a tab among its words
+    for code_label, expected in ((label_bad, "가" * 40), ("두\n줄\t이름", "두 줄 이름"), ("\x07\x08", "idle"),
+                                 ("  " + "나" * 39 + "  다다", "나" * 39)):
+        with monkeypatch.context() as patched:
+            patched.setattr(catalog_rig, "motion_labels", lambda code_label=code_label: {"idle": ("동작", code_label)})
+            marker, _ = marker_of({"motion": "idle"})
+        assert (marker["name"], marker["label"]) == ("idle", expected), (code_label, marker["label"])
+
+    # a designer motion whose file has such a label (kept before the save held the length), then handed back in here:
+    # it is the very motion (known), not an import that is refused
+    _keep(server, "u_long")
+    path = tmp_path / "user_motions" / "u_long.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "label": label_bad}, ensure_ascii=False))
+    marker, written = marker_of({"motion": "u_long"})
+    assert (marker["name"], marker["label"], marker["kind"]) == ("u_long", "가" * 40, "감정")
+    assert server.post("/api/motion-create/import", {"lottie": written}) == {"base": "u_long", "label": "가" * 40, "known": True}
+
+    # a draft: the start of its request, a control character in it dropped; only control characters: the motion's name
+    made = make(server, {"request": "배고파하는 모션"})
+    draft_path = tmp_path / "drafts" / f"{made['draftId']}.json"
+
+    def draft_marker(request):
+        draft_path.write_text(json.dumps({**json.loads(draft_path.read_text()), "request": request}, ensure_ascii=False))
+        marker, _ = marker_of({"motion": "draft_v1", "draftId": made["draftId"]})
+        return marker
+
+    assert draft_marker("배고픔\x08")["label"] == "배고픔"
+    assert draft_marker("\x08배\x07고\x00픔")["label"] == "배고픔"
+    assert draft_marker("\x08\x07")["label"] == "draft_v1"   # (the file name the page sent)
+    assert draft_marker("  ")["label"] == "draft_v1"
+    assert draft_marker("가" * 40)["label"] == "가" * studio_server.DRAFT_LABEL_MAX
+    # the longest file name there is, and nothing to say: the name cut to the length
+    long_name = "n" * 64
+    draft_path.write_text(json.dumps({**json.loads(draft_path.read_text()), "request": " "}))
+    written = exported(tmp_path, studio_server.export_lottie(
+        {"motion": long_name, "draftId": made["draftId"], "lottie": EXPORT_LOTTIE}))
+    assert written["meta"][studio_server.MARKER_KEY]["label"] == "n" * studio_server.IMPORT_LABEL_MAX
+    studio_server.read_marker(written["meta"][studio_server.MARKER_KEY])
+
+
+def test_the_label_of_a_motion_saved_holds_to_the_length_the_import_takes(server, tmp_path):
+    made = make(server, {"request": "배고파하는 모션"})
+    body = {"action": "save", "draftId": made["draftId"], "name": "u_label", "kind": "동작"}
+    assert user_motions.LABEL_MAX == studio_server.IMPORT_LABEL_MAX == 40
+    error = server.post("/api/user-motions", {**body, "label": "가" * 41}, expect=400)["error"]
+    assert error == "표시 이름은 40자 이하여야 합니다" and not (tmp_path / "user_motions" / "u_label.json").exists()
+    # (the blanks at its ends are cut off before the count, as they are when it is kept)
+    saved = server.post("/api/user-motions", {**body, "label": " " + "가" * 40 + "  "})
+    assert saved["label"] == "가" * 40
+    assert studio_server.import_label(saved["label"]) == saved["label"]
+
+
 def test_a_draft_id_that_is_none_is_refused(server, tmp_path, monkeypatch):
     monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
     made = make(server, {"request": "배고파하는 모션"})
