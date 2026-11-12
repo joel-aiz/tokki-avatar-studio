@@ -495,19 +495,23 @@
   /* 고칠 범위 under the base, the two make buttons, a draft's 범위 밖 변경 */
   .create-scope { display: flex; flex-direction: column; gap: 6px; }
   .create-scope[hidden] { display: none; }
-  .create-scope-mode { display: flex; gap: 6px; }
-  .create-scope-mode button, .create-chip, .brief-chip { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; }
-  .create-scope-mode button[aria-pressed="true"], .create-chip[aria-pressed="true"], .brief-chip[aria-pressed="true"],
+  .create-chip, .brief-chip { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; }
+  .create-chip[aria-pressed="true"], .brief-chip[aria-pressed="true"],
   .brief-acts button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-  .create-chips, .brief-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-  .create-scope.all .create-chip { opacity: .55; }
-  /* 사용자 설정: its chip set apart (on under 전체 다시 too), a part the box covers dashed with a 「박스」 mark */
-  .create-scope.all .create-chip.area { opacity: 1; }
-  /* the mark picked under the base: always changed (on under 전체 다시 too), turned off from its box */
-  .create-scope.all .create-chip.mark-pick { opacity: 1; }
-  .create-chip.mark-pick { cursor: default; }
-  .create-chip:not(.area) + .create-chip.area { margin-left: 8px; }
-  .create-chip.boxed { border-style: dashed; }
+  .brief-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  /* 고칠 범위: the list's button and, open, the list under it (over what follows); 사용자 설정 beside it */
+  .create-scope-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .create-scope-drop { position: relative; flex: 1; min-width: 160px; }
+  .create-scope-toggle { width: 100%; text-align: left; font-size: 12.5px; padding: 4px 10px; display: flex; gap: 6px; }
+  .create-scope-summary { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .create-scope-menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column;
+                       background: var(--panel); border: 1.5px solid var(--line); border-radius: 10px; padding: 6px;
+                       box-shadow: 0 6px 18px rgba(0, 0, 0, .12); }
+  .create-scope-menu[hidden] { display: none; }
+  .create-scope-item { display: flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+  .create-scope-item:hover { background: var(--chip); }
+  .create-scope-item.all { border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; margin-bottom: 2px; padding-bottom: 6px; font-weight: 600; }
+  .create-scope-none { font-size: 12px; color: var(--danger); }
   .create-chip-box { margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 10.5px; background: var(--accent); color: #fff; }
   .create-make { display: flex; gap: 8px; }
   .create-make .primary { flex: 1; }
@@ -564,6 +568,14 @@
   .brief-corner.ne, .brief-corner.sw { cursor: nesw-resize; }
   .brief-name { font-size: 18px; font-weight: 600; fill: var(--accent); paint-order: stroke; stroke: #fff; stroke-width: 4px;
                 stroke-linejoin: round; pointer-events: none; }
+  /* the parts in 고칠 범위 over the preview: a thin dashed box each piece, named once; the pointer goes through them */
+  .scope-rect { fill: none; stroke: #e07a00; stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+  .scope-name { font-size: 14px; font-weight: 600; fill: #e07a00; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+  /* 박스 표시: over the preview's top right corner, while the maker is open */
+  .create-boxes { position: absolute; top: 8px; right: 8px; z-index: 6; font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
+                  background: var(--panel); opacity: .92; }
+  .create-boxes[aria-pressed="true"] { border-color: #e07a00; color: #e07a00; }
+  .create-boxes[hidden] { display: none; }
 
   /* 리깅: a pose put together by hand */
   .rig-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -649,6 +661,8 @@
     <div class="frame-holder">
       <div class="frame" id="frame"></div>
       <div class="brief-overlay" id="brief-overlay" hidden></div>
+      <button type="button" class="create-boxes" id="btn-create-boxes" aria-pressed="true" hidden
+        title="고칠 범위의 부위 박스와 사용자 설정 박스를 프리뷰에 보이거나 숨깁니다. 숨긴 동안에는 사용자 설정 박스를 그릴 수 없습니다">박스 표시</button>
       <div class="chat-now" id="acting-now" hidden><span class="said"></span><span class="come"></span></div>
     </div>
     <div class="player-wrap" id="player" hidden>

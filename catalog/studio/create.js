@@ -46,16 +46,18 @@
   const PART_IDS = [...PART_NAMES.keys()];
   const partLabel = (p) => PART_NAMES.get(p) ||
     (p.startsWith("mark:") ? `기호 ${p.slice(5)}` : p.startsWith("graphic:") ? `새 그림 ${p.slice(8)}` : p);
-  // 고칠 범위 (under the base): 전체 다시, or 일부만 and the chips: the parts and 기호 (SCOPE_PARTS), then 「사용자 설정」 (the
-  // area: a box drawn on the preview). With no base and no draft to go on from, 「사용자 설정」 alone (the new graphics' place)
-  let createScopeMode = "all";
-  const createScopeParts = new Set();  // the chips picked (never "graphic": 「사용자 설정」 puts it in)
+  // 고칠 범위 (under the base and 기호, which do not change it): a drop-down list of the parts and 기호 (SCOPE_PARTS) to
+  // tick, all ticked at first (all ticked: the whole motion), 「전체 선택」 ticking or clearing them all at once; beside
+  // it 「사용자 설정」 (the area: a box drawn on the preview). Nothing ticked and no box drawn: no make can start
   const SCOPE_PARTS = PART_IDS.filter((p) => p !== "graphic");
+  const createScopeParts = new Set(SCOPE_PARTS);  // the parts ticked (never "graphic": 「사용자 설정」 puts it in)
+  let createScopeOpen = false;  // the list is open
+  let createBoxesShown = true;  // the boxes over the preview shown (the parts in the scope, 「사용자 설정」's): 박스 표시
   const FIXED_PARTS = SCOPE_PARTS.filter((p) => p !== "mark");  // (motion_parts.FIXED)
   const COVER_PART = 0.5;  // (motion_brief.COVER_PART: an area covers a part over this share of one of its pieces, or more)
   // 「사용자 설정」: while it is on one box is over the preview (drawn, dragged, pulled: brief.js's areaPointer; over the
-  // avatar at rest with no draft, over the draft played with one). The box covers parts (their chips lit, marked
-  // 「박스」, and in the scope) and seats the new graphics; kept as the brief keeps an effect's area (the nearest anchor,
+  // avatar at rest with no draft, over the draft played with one; not while 박스 표시 is off). The box covers parts (in
+  // the list marked 「박스」, and in the scope when only some are ticked) and seats the new graphics; kept as the brief keeps an effect's area (the nearest anchor,
   // r from it), so it stays on another avatar
   let createAreaOn = false;
   let createAreaBox = null;    // {anchor, box: [x0, y0, x1, y1] in r} or null (none drawn yet)
@@ -63,14 +65,12 @@
   let createAreaAsking = "";   // the key of the avatar whose parts are being asked
   let createAreaHeld = null;   // the parts the box covered on the avatar before, kept in the scope while those are asked
   let createAreaFailed = null; // {key, message}: why that avatar's could not be had (asked again when turned on anew)
-  let createAreaUndo = null;   // the mode turning it on (or a scope coming while on) switched from: put back when off
-  let createAreaAllPressed = false;  // 전체 다시 pressed since it was turned on: a scope coming keeps it
-  let areaDrag = null;         // a drag of the box on the preview: {how: "move"|"corner"|"draw", corner, from, start, px}
+  let areaDrag = null;        // a drag of the box on the preview: {how: "move"|"corner"|"draw", corner, from, start, px}
   let createDraftLine = "";    // what the preview says of the draft shown (the area's line follows it: areaSay)
   // 기호 (under the base): an existing mark brought in as a new graphic to change in the motion (motion_brief.IMPORTABLE).
   // The list comes with the avatar's face (api/motion-create/face's marks: the same for every avatar, the shapes in r
   // from the mark's anchor). Picked, it is drawn over the preview (brief.js's markSvg: at its anchor, or fitted in
-  // 「사용자 설정」's box), a 「기호: <label>」 chip is on in the scope (its graphic in a scope sent) and `mark` goes with the
+  // 「사용자 설정」's box), its graphic is in a scope sent (고칠 범위's list is not changed by it) and `mark` goes with the
   // brief and the make
   let createMarks = null;  // Map mark -> {label, name (the new graphic's), anchor, shapes} (cleanMarks), null till had
   let createMark = "";     // the mark picked, "" none
@@ -79,8 +79,8 @@
 
   // the body of POST api/motion-create. Going on from a draft sends it as fromDraft with that draft's own base (the
   // server reads the base from the draft all the same, so the box cannot say another); the reference images go along.
-  // A brief settled on the card goes as it is (the server keeps the make to its parts); without one, 일부만's parts go
-  // as the scope (전체 다시, or none picked: no scope, the whole motion). The area of 「사용자 설정」 goes when one is drawn,
+  // A brief settled on the card goes as it is (the server keeps the make to its parts); without one, the parts ticked go
+  // as the scope (all ticked: no scope, the whole motion). The area of 「사용자 설정」 goes when one is drawn,
   // the mark brought in when one is picked
   function createBody({ request, style, base, images, continuing, brief, scope, area, mark }) {
     const body = { request, style: style || "reuse", base: (continuing ? continuing.base : base) || null };
@@ -96,18 +96,25 @@
   function briefBody({ request, style, base, images, scope, continuing, area, mark }) {
     return { ...createBody({ request, style, base, images, scope, continuing, area, mark }), selection: effectiveSelection(selection) };
   }
-  // the scope the chips say: {mode: "all", parts: []} with no base and no draft to go on from (nothing to keep to);
-  // under 일부만 the chips picked, the parts the area covers and, with a box drawn for 「사용자 설정」, the new graphics;
-  // then the graphic of the mark picked (graphic:<name>). 「사용자 설정」 on with no box drawn adds nothing: the scope is the
-  // one it would be off (its mode too)
+  // the scope the list says, with or without a base: {mode: "all", parts: []} with every part ticked (the whole motion);
+  // else the parts ticked, the parts 「사용자 설정」's box covers and, with one drawn, the new graphics, then the graphic of
+  // the mark picked (graphic:<name>). Nothing ticked and no box drawn: {mode: "parts", parts: []}, which no make goes with
+  // (createScopeEmpty; the mark picked alone is no scope: 기호 does not change it). 「사용자 설정」 on with no box drawn adds
+  // nothing
   function createScope() {
-    syncAreaMode();
-    const drawn = createAreaOn && !!createAreaBox;
-    const mode = createAreaOn && !drawn && createAreaUndo !== null ? createAreaUndo : createScopeMode;
-    if (!createScopeRoom() || mode !== "parts") return { mode: "all", parts: [] };
-    const lit = areaLit(), picked = pickedMark();
-    return { mode: "parts", parts: [...PART_IDS.filter((p) => createScopeParts.has(p) || lit.has(p) || (p === "graphic" && drawn)),
-                                    ...(picked ? [`graphic:${picked.name}`] : [])] };
+    if (SCOPE_PARTS.every((p) => createScopeParts.has(p))) return { mode: "all", parts: [] };
+    const drawn = createAreaOn && !!createAreaBox, lit = areaLit(), picked = pickedMark();
+    const parts = PART_IDS.filter((p) => createScopeParts.has(p) || lit.has(p) || (p === "graphic" && drawn));
+    return { mode: "parts", parts: parts.length ? [...parts, ...(picked ? [`graphic:${picked.name}`] : [])] : [] };
+  }
+  // nothing to change chosen: the makes cannot start (renderCreateForm)
+  const createScopeEmpty = () => { const s = createScope(); return s.mode === "parts" && !s.parts.length; };
+  // the parts the boxes over the preview are drawn for (in motion_parts.FIXED's order): every one with all ticked, else
+  // those ticked and those 「사용자 설정」's box covers. 기호 has none (the marks are not drawn at rest)
+  function scopeBoxParts() {
+    if (SCOPE_PARTS.every((p) => createScopeParts.has(p))) return FIXED_PARTS;
+    const lit = areaLit();
+    return FIXED_PARTS.filter((p) => createScopeParts.has(p) || lit.has(p));
   }
   // the mark picked ({label, name, anchor, shapes}), null with none
   const pickedMark = () => (createMark && createMarks?.get(createMark)) || null;
@@ -137,8 +144,8 @@
     sel.value = createMark;
     sel.title = why || MARK_TITLE;
   }
-  // a mark picked (or "": none): its chip, its graphic in the scope, its drawing over the preview (the avatar's face
-  // asked for it when it is not had)
+  // a mark picked (or "": none): its graphic in the scope sent when only some parts are ticked (the list itself is not
+  // changed), its drawing over the preview (the avatar's face asked for it when it is not had)
   function setCreateMark(m) {
     createMark = createMarks?.has(m) ? m : "";
     $("create-mark").value = createMark;
@@ -180,19 +187,14 @@
     if (px) return new Set(areaParts(px, createAreaFace.parts));
     return new Set(createAreaOn && createAreaAsking && createAreaHeld ? createAreaHeld : []);
   }
-  // 「사용자 설정」 on and a scope there to keep to (a base, a draft gone on from): 일부만, as pressing a part chip makes it,
-  // unless the designer pressed 전체 다시 since turning it on (the mode switched from is put back when it is off)
-  function syncAreaMode() {
-    if (!createAreaOn || createAreaAllPressed || createScopeMode === "parts" || !createScopeRoom()) return;
-    createAreaUndo = createScopeMode;
-    createScopeMode = "parts";
-  }
-  // the avatar's parts and face asked (api/motion-create/face) when 「사용자 설정」 is on or a mark is picked and the
-  // avatar shown is not the one they are of, and once for the marks there are to pick (the first time the maker
-  // shows); the 기호 box filled with those, and the chips and the preview drawn again when they come (for 「사용자 설정」
-  // or a mark: asked for the marks alone, the preview is left as it is)
+  // the boxes of the parts are to be drawn over the preview (the maker open, 박스 표시 on, no card: the card's boxes take it)
+  const partBoxesWanted = () => mode === "create" && createBoxesShown && !createBrief;
+  // the avatar's parts and face asked (api/motion-create/face) when 「사용자 설정」 is on, a mark is picked or the parts'
+  // boxes are shown and the avatar shown is not the one they are of, and once for the marks there are to pick (the first
+  // time the maker shows); the 기호 box filled with those, and the list and the preview drawn again when they come (asked
+  // for the marks alone, the preview is left as it is)
   async function ensureAreaFace() {
-    if (!createAreaOn && !createMark && createMarks) return;
+    if (!createAreaOn && !createMark && !partBoxesWanted() && createMarks) return;
     const sel = effectiveSelection(selection), key = JSON.stringify(sel);
     if (createAreaFace?.key === key || createAreaAsking === key || createAreaFailed?.key === key) return;
     if (createAreaFace) {  // (another avatar's: what its box covered stays in the scope till these come)
@@ -220,19 +222,15 @@
       if (createContinuing?.mark && createMarks.has(createContinuing.mark)) createMark = createContinuing.mark;  // (fixed to it)
     }
     renderCreateMark();  // (the marks, or why there are none to show)
-    if (createAreaOn || createMark) areaRedraw();
+    if (createAreaOn || createMark || partBoxesWanted()) areaRedraw();
   }
-  // 「사용자 설정」 on (일부만 when there is a scope: the box picks parts) or off (the box and its marks gone; the mode put
-  // back when turning it on switched it and no chip was picked since)
+  // 「사용자 설정」 on (the box picks parts when only some are ticked, and seats the new graphics) or off (the box and its
+  // marks gone)
   function setCreateArea(on) {
     createAreaOn = on;
     areaDrag = null;
     createAreaFailed = null;
-    createAreaAllPressed = false;
-    if (on) { createAreaUndo = null; syncAreaMode(); }
-    else {
-      if (createAreaUndo !== null) createScopeMode = createAreaUndo;
-      createAreaUndo = null;
+    if (!on) {
       createAreaBox = null;
       createAreaAsking = "";
       createAreaHeld = null;
@@ -260,12 +258,14 @@
   function areaStatus() {
     if (createAreaFailed) return `사용자 설정 · 이 아바타의 부위 자리를 받지 못했습니다: ${createAreaFailed.message}`;
     if (!createAreaFace) return "사용자 설정 · 이 아바타의 부위 자리를 받는 중…";
-    const parts = createScopeRoom() ? "박스가 한 조각이라도 절반 이상 덮는 부위가 고칠 범위에 더해지고, " : "";
+    if (!createBoxesShown) {
+      return `사용자 설정 · 박스 표시가 꺼져 있어 박스를 보거나 그릴 수 없습니다.${createAreaBox ? " 그린 박스는 그대로 만들기에 쓰입니다." : ""}`;
+    }
+    const parts = SCOPE_PARTS.every((p) => createScopeParts.has(p)) ? "모든 부위를 고치므로 박스는 새 그림의 자리만 정합니다."
+      : "박스가 한 조각이라도 절반 이상 덮는 부위가 고칠 범위에 더해지고, 새 그림은 박스 안에 들어갑니다.";
     return (createAreaBox ? "사용자 설정 · 박스를 끌어 옮기고 모서리로 크기를 바꿉니다. 빈 곳을 끌면 새로 그립니다. "
-      : "사용자 설정 · 프리뷰에 박스를 그려 주세요. 프리뷰를 끌어 그립니다. 박스가 없으면 만들기에 쓰이지 않습니다. ") +
-      `${parts}새 그림은 박스 안에 들어갑니다.`;
+      : "사용자 설정 · 프리뷰에 박스를 그려 주세요. 프리뷰를 끌어 그립니다. 박스가 없으면 만들기에 쓰이지 않습니다. ") + parts;
   }
-  const createScopeRoom = () => !!(createContinuing || $("create-base").value);
   // the chip above the request: "v3을 이어서 고치는 중" (을 or 를 by how the number is read: 일·삼·육·칠·팔·영 end in a consonant)
   const continueText = (v) => `v${v}${"013678".includes(String(v).slice(-1)) ? "을" : "를"} 이어서 고치는 중`;
   // one card of 「새 그림」. The svg is only ever the src of an <img> (a data URL, so it draws and runs nothing); the
@@ -309,7 +309,21 @@
     if (inCreate) { if (holder.parentElement !== $("create-stage")) $("create-stage").prepend(holder, player); }
     else if (holder.parentElement === $("create-stage")) $("current").after(holder, player);
     if (!inCreate) $("brief-overlay").hidden = true;  // (the brief's boxes are the maker's: shown again on coming back)
+    $("btn-create-boxes").hidden = !inCreate;
   }
+  // 박스 표시 (on the preview's corner): the boxes over the preview, the parts' and 「사용자 설정」's, shown or hidden. The
+  // box drawn stays in the make while hidden; it cannot be drawn or dragged then
+  function renderCreateBoxes() {
+    const b = $("btn-create-boxes");
+    b.setAttribute?.("aria-pressed", String(createBoxesShown));
+    b.textContent = createBoxesShown ? "박스 표시 켬" : "박스 표시 끔";
+  }
+  $("btn-create-boxes").onclick = () => {
+    createBoxesShown = !createBoxesShown;
+    areaDrag = null;
+    renderCreateBoxes();
+    scopeBoxesRedraw();
+  };
 
   async function renderCreate() {
     $("create-offline").hidden = SERVER;
@@ -322,6 +336,7 @@
     $("create-avatar").textContent = `미리보기: ${avatarLabel()} (편집 탭의 아바타)`;
     renderCreateBase();
     renderCreateMark();
+    renderCreateBoxes();
     renderCreateContinuing();
     renderCreateImage();
     renderCreateForm();
@@ -359,55 +374,86 @@
     if (c && createMark !== c.mark) setCreateMark(c.mark);  // (none yet when the marks are not had: set when they come)
     renderCreateScope();
   }
-  $("create-base").onchange = () => renderCreateScope();
-
-  // 고칠 범위: 전체 다시 | 일부만, and the chips (a chip pressed under 전체 다시 makes it 일부만); a part the area covers is
-  // on with a 「박스」 mark (not one picked: it follows the box). The mark picked under the base has its chip, on, before
-  // 「사용자 설정」. With nothing to keep to (no base, no draft gone on from) those two alone
+  // 고칠 범위: the list's button (what is ticked, in short), the list when open (「전체 선택」, then a box to tick per part;
+  // a part 「사용자 설정」's box covers, not ticked, marked 「박스」: it is in the scope by the box), and 「사용자 설정」 beside
+  // it. Under them, why no make can start when nothing is chosen. The makes' buttons follow (renderCreateForm)
   function renderCreateScope() {
-    syncAreaMode();  // (a base chosen or a draft gone on from while 「사용자 설정」 is on: 일부만)
-    const box = $("create-scope"), room = createScopeRoom(), some = room && createScopeMode === "parts";
+    const box = $("create-scope"), all = SCOPE_PARTS.every((p) => createScopeParts.has(p));
+    const none = !SCOPE_PARTS.some((p) => createScopeParts.has(p)), lit = all ? new Set() : areaLit();
     box.hidden = false;
-    box.classList.toggle("all", room && !some);
-    const area = `<button type="button" class="create-chip area" data-area="1" aria-pressed="${createAreaOn}" ` +
-      `title="프리뷰에 박스를 그립니다. ${room ? "박스가 한 조각이라도 절반 이상 덮는 부위를 고치고, " : ""}새 그림은 박스 안에 들어갑니다">사용자 설정</button>`;
-    // (the mark picked: always changed, so on and not to be pressed off here; its box under the base takes it away)
-    const picked = pickedMark();
-    const markChip = picked ? `<button type="button" class="create-chip mark-pick" data-part="graphic:${esc(picked.name)}" ` +
-      `aria-pressed="true" title="가져온 기호는 늘 고칩니다. 빼려면 위의 기호 칸에서 「선택 안 함」을 고릅니다">기호: ${esc(picked.label)}</button>` : "";
-    if (!room) {
-      box.innerHTML = `<span class="create-label">${picked ? "새 그림" : "새 그림 자리"}</span><div class="create-chips">${markChip}${area}</div>`;
-      return;
-    }
-    const lit = some ? areaLit() : new Set();
-    const mode = (m, text, title) =>
-      `<button type="button" data-scope="${m}" aria-pressed="${createScopeMode === m}" title="${title}">${text}</button>`;
-    const chip = (p) => {
-      const picked = some && createScopeParts.has(p), boxed = !picked && lit.has(p);
-      return `<button type="button" class="create-chip${boxed ? " boxed" : ""}" data-part="${p}" aria-pressed="${picked || boxed}"` +
-        `${boxed ? ` title="사용자 설정의 박스가 덮는 부위입니다(박스를 옮기면 따라 바뀝니다)"` : ""}>${esc(PART_NAMES.get(p))}` +
-        `${boxed ? `<span class="create-chip-box">박스</span>` : ""}</button>`;
+    const ticked = SCOPE_PARTS.filter((p) => createScopeParts.has(p)).map((p) => PART_NAMES.get(p));
+    const boxed = FIXED_PARTS.filter((p) => !createScopeParts.has(p) && lit.has(p)).map((p) => `${PART_NAMES.get(p)}(박스)`);
+    const names = [...ticked, ...boxed], drawn = createAreaOn && !!createAreaBox;
+    const summary = all ? "전체" : names.length ? (names.length > 3 ? `${names.slice(0, 3).join("·")} 외 ${names.length - 3}` : names.join("·"))
+      : drawn ? "새 그림 자리만" : "선택 안 함";
+    const item = (p) => {
+      const on = createScopeParts.has(p), byBox = !on && !all && lit.has(p);
+      return `<label class="create-scope-item${byBox ? " boxed" : ""}"${byBox ? ` title="사용자 설정의 박스가 덮는 부위입니다(박스를 옮기면 따라 바뀝니다)"` : ""}>` +
+        `<input type="checkbox" data-part="${p}"${on ? " checked" : ""}> ${esc(PART_NAMES.get(p))}` +
+        `${byBox ? `<span class="create-chip-box">박스</span>` : ""}</label>`;
     };
-    box.innerHTML = `<span class="create-label">고칠 범위</span><div class="create-scope-mode" role="group" aria-label="고칠 범위">` +
-      mode("all", "전체 다시", "요청에 맞게 모션 전체를 다시 만듭니다") +
-      mode("parts", "일부만", "고른 부위만 고치고, 나머지는 이어지는 데 꼭 필요한 만큼만 바뀝니다. 범위 밖에서 바뀐 부위는 시안에 따로 보입니다") +
-      `</div><div class="create-chips">${SCOPE_PARTS.map(chip).join("")}${markChip}${area}</div>`;
+    const empty = createScopeEmpty();
+    box.innerHTML = `<span class="create-label" id="create-scope-label">고칠 범위</span><div class="create-scope-row">` +
+      `<div class="create-scope-drop"><button type="button" class="create-scope-toggle" data-open="1" aria-haspopup="true" ` +
+      `aria-expanded="${createScopeOpen}" aria-controls="create-scope-menu" aria-describedby="create-scope-label" ` +
+      `title="고칠 부위를 고릅니다. 모두 고르면 모션 전체를 다시 만들고, 일부만 고르면 그 부위만 고치고 나머지는 이어지는 데 꼭 필요한 만큼만 바뀝니다">` +
+      `<span class="create-scope-summary">${esc(summary)}</span> ▾</button>` +
+      `<div class="create-scope-menu" id="create-scope-menu" role="group" aria-label="고칠 범위"${createScopeOpen ? "" : " hidden"}>` +
+      `<label class="create-scope-item all"><input type="checkbox" data-scope="all"${all ? " checked" : ""}> 전체 선택</label>` +
+      `${SCOPE_PARTS.map(item).join("")}</div></div>` +
+      `<button type="button" class="create-chip area" data-area="1" aria-pressed="${createAreaOn}" ` +
+      `title="프리뷰에 박스를 그립니다. 일부 부위만 골랐으면 박스가 한 조각이라도 절반 이상 덮는 부위도 고치고, 새 그림은 박스 안에 들어갑니다">사용자 설정</button></div>` +
+      (empty ? `<span class="create-scope-none">고칠 범위를 하나 이상 골라 주세요${createAreaOn ? "(또는 사용자 설정 박스를 그려 주세요)" : ""}</span>` : "");
+    const whole = box.querySelector?.("input[data-scope='all']");
+    if (whole) whole.indeterminate = !all && !none;  // (some ticked: neither all nor none)
+    renderCreateForm();
   }
+  // a press in 고칠 범위: d.area 「사용자 설정」 on or off, d.open the list opened or closed, d.scope "all" every part ticked
+  // (all ticked already: none), d.part that part ticked or not
   function scopeAct(d) {
     if (d.area !== undefined) { setCreateArea(!createAreaOn); return; }
-    if (d.scope === "all" || d.scope === "parts") {
-      createScopeMode = d.scope;
-      createAreaUndo = null;  // (the designer's own mode: kept when 「사용자 설정」 is off)
-      if (d.scope === "all" && createAreaOn) createAreaAllPressed = true;
+    if (d.open !== undefined) createScopeOpen = !createScopeOpen;
+    else if (d.scope === "all") {
+      const all = SCOPE_PARTS.every((p) => createScopeParts.has(p));
+      SCOPE_PARTS.forEach((p) => (all ? createScopeParts.delete(p) : createScopeParts.add(p)));
     } else if (SCOPE_PARTS.includes(d.part)) {
-      createAreaUndo = null;  // (a chip picked: 일부만 is the designer's now)
-      if (createScopeMode !== "parts") { createScopeMode = "parts"; createScopeParts.add(d.part); }
-      else if (createScopeParts.has(d.part)) createScopeParts.delete(d.part);
+      if (createScopeParts.has(d.part)) createScopeParts.delete(d.part);
       else createScopeParts.add(d.part);
-    }
+    } else return;
     renderCreateScope();
+    if (d.open === undefined) scopeBoxesRedraw();
   }
-  $("create-scope").onclick = (e) => { const b = e.target.closest?.("button"); if (b) scopeAct(b.dataset); };
+  // the parts' boxes over the preview after the scope changed (the avatar's parts asked when they are not had)
+  function scopeBoxesRedraw() {
+    if (mode !== "create") return;
+    ensureAreaFace();
+    renderBriefOverlay();
+    areaSay();
+  }
+  // (a box ticked keeps the focus through the list drawn again, so the keys go on from it)
+  const scopeFocus = (sel) => $("create-scope").querySelector?.(sel)?.focus?.();
+  $("create-scope").onclick = (e) => {
+    const b = e.target.closest?.("button");
+    if (b) { scopeAct(b.dataset); if (b.dataset.open !== undefined) scopeFocus(".create-scope-toggle"); }
+  };
+  $("create-scope").onchange = (e) => {
+    const t = e.target;
+    if (t?.type !== "checkbox") return;
+    const d = { ...t.dataset };
+    scopeAct(d);
+    scopeFocus(d.scope ? "input[data-scope='all']" : `input[data-part='${d.part}']`);
+  };
+  // the list closes on Escape (the focus back on its button) and on a press anywhere out of 고칠 범위
+  $("create-scope").onkeydown = (e) => {
+    if (e.key !== "Escape" || !createScopeOpen || e.isComposing) return;
+    e.preventDefault();
+    createScopeOpen = false;
+    renderCreateScope();
+    scopeFocus(".create-scope-toggle");
+  };
+  document.addEventListener?.("pointerdown", (e) => {
+    if (createScopeOpen && !$("create-scope").contains(e.target)) { createScopeOpen = false; renderCreateScope(); }
+  });
   // the base box set to a draft's base. One that is no motion of the list now shows its name (a temporary option, gone at
   // the next renderCreateContinuing), not a blank box; the make says it is gone
   function setCreateBase(base) {
@@ -477,18 +523,22 @@
   }
   // (a reference image goes to the AI in both connections: Claude Code takes it as a stream-json message,
   // motion_ai._ask_claude_code; so ＋ 이미지 is never turned off by the connection)
+  // (nothing chosen in 고칠 범위 stops 지시서 만들기 and 바로 만들기, the card's 바로 만들기 and 다시 해석 too: they go with that
+  // scope; the card's 이대로 만들기 goes with the brief's own parts)
+  const SCOPE_NONE = "고칠 범위를 하나 이상 골라 주세요";
   function renderCreateForm() {
-    const busy = !!createJob, blocked = createBlocked();
+    const busy = !!createJob, blocked = createBlocked(), empty = createScopeEmpty() ? SCOPE_NONE : "";
     const doing = createJobKind === "brief" ? "지시서를 받는 중입니다" : "만드는 중입니다";
     const ask = $("btn-create-brief"), make = $("btn-create-make");
-    ask.disabled = make.disabled = busy || !!blocked;
+    ask.disabled = make.disabled = busy || !!blocked || !!empty;
     ask.textContent = busy && createJobKind === "brief" ? "지시서를 받는 중…" : "지시서 만들기";
     make.textContent = busy && createJobKind !== "brief" ? "만드는 중…" : "바로 만들기";
-    ask.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다`
-      : "Claude가 먼저 요청을 읽어 지시서(고칠 부위, 길이, 새 그림의 자리·크기·움직임, 타이밍)를 채웁니다. 고친 뒤 그대로 만듭니다");
-    make.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : "지시서 없이 이 요청으로 바로 모션을 만들어 달라고 합니다");
-    $("create-brief").querySelectorAll("button[data-act='make'], button[data-act='direct'], button[data-act='reask']")
-      .forEach((b) => { b.disabled = busy || !!blocked; });
+    ask.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : empty ||
+      "Claude가 먼저 요청을 읽어 지시서(고칠 부위, 길이, 새 그림의 자리·크기·움직임, 타이밍)를 채웁니다. 고친 뒤 그대로 만듭니다");
+    make.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : empty || "지시서 없이 이 요청으로 바로 모션을 만들어 달라고 합니다");
+    $("create-brief").querySelectorAll("button[data-act='make']").forEach((b) => { b.disabled = busy || !!blocked; });
+    $("create-brief").querySelectorAll("button[data-act='direct'], button[data-act='reask']")
+      .forEach((b) => { b.disabled = busy || !!blocked || !!empty; });
     renderCreateProgress();
   }
 
@@ -579,13 +629,14 @@
     if (!request) { toast("요청을 적어 주세요"); $("create-request").focus(); }
     return request;
   };
-  // 바로 만들기 (the boxes as they are, 일부만's parts as the scope), and 이대로 만들기 (a brief settled on the card: made
+  // 바로 만들기 (the boxes as they are, the parts ticked as the scope; none chosen: not sent), and 이대로 만들기 (a brief settled on the card: made
   // with what the brief was asked with, its base and the draft it goes on from, and the request and images as they are
   // now; the request the brief was asked with when the box is empty). Taken, the card is done. Whether the server took it.
   // The area of 「사용자 설정」 goes along as it is now (none when it is off or no box is drawn), with a brief too (kept on
   // the draft); the mark brought in is the one picked now, with a brief the one it was asked with (its graphic is in it)
   async function makeMotion({ brief = null } = {}) {
     if (createJob) return false;
+    if (!brief && createScopeEmpty()) { toast(SCOPE_NONE); return false; }
     const request = requestText(brief ? createBrief.asked.request : "");
     if (!request) return false;
     const from = brief ? createBrief.asked
@@ -611,6 +662,7 @@
   // empty (다시 해석: the card's own). Whether the server took it
   async function askBrief(fallback = "") {
     if (createJob) return false;
+    if (createScopeEmpty()) { toast(SCOPE_NONE); return false; }
     const request = requestText(fallback);
     if (!request) return false;
     const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,

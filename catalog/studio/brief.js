@@ -184,6 +184,7 @@
     card.innerHTML = b ? briefCardHtml(b.brief, b.face, b.ai, { base: b.asked.base, continuing: !!b.asked.continuing,
       fresh: b.fresh, picked: b.picked, imported: briefMark(b)?.name ?? null,
       busy: !!createJob || !!createBlocked(), fixes: b.fixes, usage: b.usage, mode: b.mode }) : "";
+    if (b) renderCreateForm();  // (the card's 바로 만들기 and 다시 해석 stopped while nothing is chosen in 고칠 범위)
   }
   function briefStatus() {
     const b = createBrief;
@@ -467,19 +468,40 @@
     });
     box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="새 그림의 자리와 영역">${items.join("")}</svg>`;
   }
-  // with no card: 「사용자 설정」's one box over the avatar at rest (none drawn yet: an empty svg to draw on), and the mark
-  // picked (at its anchor, in the box when one is drawn), under it; hidden when neither is there or the avatar's face is
-  // not had. The mark alone takes no pointer (class "view": the preview under it as it is). Over a draft played it is not
-  // drawn: the draft plays the mark brought in, the still picture would sit over it
+  // the boxes of the parts in 고칠 범위 (scopeBoxParts) on the avatar at rest: a thin dashed one each piece (one eye, one
+  // cheek), the part named on its first; none drawn for a piece that is not four numbers with an area
+  function scopeBoxesSvg(parts) {
+    const n = overlayNum, out = [];
+    for (const p of scopeBoxParts()) {
+      const pieces = parts && Object.hasOwn(parts, p) && Array.isArray(parts[p]) ? parts[p] : [];
+      let named = false;
+      for (const b of pieces) {
+        if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite) || !(b[2] > b[0] && b[3] > b[1])) continue;
+        const ty = b[1] > 18 ? b[1] - 5 : b[3] + 15;
+        out.push(`<rect class="scope-rect" x="${n(b[0])}" y="${n(b[1])}" width="${n(b[2] - b[0])}" height="${n(b[3] - b[1])}"/>` +
+          (named ? "" : `<text class="scope-name" x="${n(b[0] + 2)}" y="${n(ty)}">${esc(PART_NAMES.get(p) || p)}</text>`));
+        named = true;
+      }
+    }
+    return out.length ? `<g class="scope-boxes" pointer-events="none">${out.join("")}</g>` : "";
+  }
+  // with no card: the boxes of the parts in 고칠 범위 and 「사용자 설정」's one box over the avatar (none drawn yet: an
+  // empty svg to draw on), both only while 박스 표시 is on, and the mark picked (at its anchor, in the box when one is
+  // drawn, shown or not), under them; hidden when none is there or the avatar's face is not had. With no 「사용자 설정」
+  // box to draw it takes no pointer (class "view": the preview under it as it is). The mark is not drawn over a draft
+  // played: the draft plays the mark brought in, the still picture would sit over it
   function renderAreaOverlay(box) {
-    const f = mode === "create" ? createAreaFace?.face : null, on = createAreaOn && !!f;
+    const f = mode === "create" ? createAreaFace?.face : null, on = createAreaOn && createBoxesShown && !!f;
     const m = f && !createPlaying ? pickedMark() : null;
-    box.hidden = !on && !m;
+    const parts = f && createBoxesShown ? scopeBoxesSvg(createAreaFace.parts) : "";
+    box.hidden = !on && !m && !parts;
     box.classList.toggle("view", !on);
     if (box.hidden) { box.innerHTML = ""; return; }
-    const [w, h] = f.canvas, px = on ? areaPx() : null;
-    box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${on ? "사용자 설정 박스" : "가져온 기호"}">` +
-      `${m ? markSvg(m, markAt(m, f, { box: px })) : ""}${px ? overlayBox(px, "사용자 설정", `data-area="1"`, " picked area") : ""}</svg>`;
+    const [w, h] = f.canvas, px = createAreaOn ? areaPx() : null;
+    const label = on ? "사용자 설정 박스" : parts ? "고칠 범위의 부위" : "가져온 기호";
+    box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${label}">` +
+      `${m ? markSvg(m, markAt(m, f, { box: px })) : ""}${parts}` +
+      `${on && px ? overlayBox(px, "사용자 설정", `data-area="1"`, " picked area") : ""}</svg>`;
   }
   // a pointer on the preview, in canvas px (hit: the dataset of the box, circle or corner it went down on; null for an
   // empty place). Down on a graphic takes it (picked); on an empty place, with an effect picked, draws its area anew,
@@ -532,7 +554,7 @@
   // the box moves it, on a corner pulls it, on an empty place draws it anew; the chips the box covers follow it as it
   // is dragged. Let go, it is kept from the nearest anchor in r (toBrief); a click that drew nothing leaves it as it was
   function areaPointer(what, p, hit) {
-    const f = createAreaOn ? createAreaFace?.face : null;
+    const f = createAreaOn && createBoxesShown ? createAreaFace?.face : null;  // (박스 표시 off: nothing to drag)
     if (!f) return;
     if (what === "down") {
       const start = areaPx();
@@ -561,7 +583,8 @@
   (() => {
     const box = $("brief-overlay");
     // the face the overlay is drawn on: the card's while it is open, else the area's
-    const face = () => (createBrief ? createBrief.face : createAreaOn && mode === "create" ? createAreaFace?.face : null);
+    const face = () => (createBrief ? createBrief.face
+      : createAreaOn && createBoxesShown && mode === "create" ? createAreaFace?.face : null);
     const point = (e, f) => {
       const r = box.getBoundingClientRect(), [w, h] = f.canvas;
       return [(e.clientX - r.left) * w / r.width, (e.clientY - r.top) * h / r.height];

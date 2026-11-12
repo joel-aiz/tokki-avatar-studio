@@ -1,8 +1,9 @@
 // The maker's 「사용자 설정」 in a real page: turn it on, drag on the preview over the avatar drawn at rest (its item
 // layers carry z-indexes in the hundreds), and print what the pointer met and the box kept. With `mark` after the url,
 // a mark is picked under the base first: what the overlay drew of it and whether it took the pointer, then the box
-// drawn starting on it, and where the mark is drawn in the box.
-// usage: node tests/viewer_area.js <viewer url> [mark]
+// drawn starting on it, and where the mark is drawn in the box. With `scope`, 고칠 범위's list is used first: the parts'
+// boxes over the preview, the list ticked and cleared, 박스 표시 off and on.
+// usage: node tests/viewer_area.js <viewer url> [mark|scope]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
 (async () => {
@@ -33,7 +34,40 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       await page.select('#create-mark', 'anger');
       await page.waitForFunction(() => !!document.querySelector('#brief-overlay .mark-pick'), { timeout: 60000 });
       out.mark = await markSeen();
-      out.chip = await page.$eval('#create-scope', (el) => el.querySelector('[data-part="graphic:anger"]')?.textContent || '');
+      out.chip = await page.$eval('#create-scope', (el) => !!el.querySelector('[data-part^="graphic:"]'));
+    }
+    if (how === 'scope') {
+      // 고칠 범위's list: the parts' boxes over the preview (all ticked), the list opened by its button, 전체 선택 clearing
+      // them all (the makes stopped), one part ticked, a press outside closing it, 박스 표시 hiding the boxes
+      const seen = () => page.evaluate(() => ({
+        rects: document.querySelectorAll('#brief-overlay .scope-rect').length,
+        names: [...document.querySelectorAll('#brief-overlay .scope-name')].map((t) => t.textContent),
+        hidden: document.getElementById('brief-overlay').hidden,
+        open: !document.getElementById('create-scope-menu').hidden,
+        summary: document.querySelector('.create-scope-summary').textContent,
+        // (stopped for want of a scope: said under the list; the buttons may be off for the connection too, in a test)
+        stopped: [createScopeEmpty(), !!document.querySelector('#create-scope .create-scope-none')],
+        focus: document.activeElement?.dataset?.part || document.activeElement?.dataset?.scope || '',
+      }));
+      await page.waitForFunction(() => document.querySelectorAll('#brief-overlay .scope-rect').length > 0, { timeout: 60000 });
+      out.all = await seen();
+      await page.click('.create-scope-toggle');
+      out.opened = await seen();
+      await page.click('#create-scope input[data-scope="all"]');
+      out.none = await seen();
+      await page.click('#create-scope input[data-part="mouth"]');
+      out.mouth = await seen();
+      await page.mouse.click(5, 990);
+      out.closed = await seen();
+      await page.click('#btn-create-boxes');
+      out.boxesOff = await seen();
+      await page.click('#btn-create-boxes');
+      out.boxesOn = await seen();
+      await page.click('.create-scope-toggle');
+      await page.click('#create-scope input[data-scope="all"]');
+      out.allAgain = await seen();
+      await page.keyboard.press('Escape');
+      out.escaped = await seen();
     }
     await page.click('#create-scope [data-area]');
     await page.waitForFunction(() => !document.getElementById('brief-overlay').hidden && !!createAreaFace, { timeout: 60000 });

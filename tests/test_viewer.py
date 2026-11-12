@@ -69,19 +69,42 @@ def test_the_makers_area_box_is_drawn_over_the_avatar_at_rest(server):
 
 def test_the_makers_mark_is_drawn_over_the_avatar_and_a_box_can_be_drawn_on_it(server):
     """A mark picked under the base is drawn on the overlay over the avatar at rest (its shapes, the pointer passing
-    through it to the preview), its chip in the scope; with 「사용자 설정」 on a box drawn starting on the mark is kept,
-    and the mark is drawn inside the box."""
+    through it to the preview), 고칠 범위 not changed by it (no chip of it); with 「사용자 설정」 on a box drawn starting
+    on the mark is kept, and the mark is drawn inside the box."""
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_area.js"), server, "mark"],
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     got = json.loads(out)
     assert got["errors"] == [], got
     assert got["options"][0] == "" and len(got["options"]) == 11 and "anger" in got["options"], got
     assert got["mark"]["shapes"] >= 1 and got["mark"]["box"][2] > 4 and got["mark"]["over"] is False, got
-    assert got["chip"] == "기호: 빠직", got
+    assert got["chip"] is False, got
     assert got["met"] and got["box"] and got["box"]["box"][0] < got["box"]["box"][2], got
     x0, y0, x1, y1 = got["drawn"]
     left, top, width, height = got["inBox"]["box"]
     assert x0 - 1 <= left and left + width <= x1 + 1 and y0 - 1 <= top and top + height <= y1 + 1, got
+
+
+def test_the_makers_scope_list_boxes_its_parts_on_the_preview(server):
+    """고칠 범위's drop-down list in a real page: every part ticked at first, their boxes over the avatar at rest; the
+    list opened by its button, 전체 선택 clearing them all (no box, the makes stopped), one ticked (its box alone, the
+    focus kept on it), a press outside or Escape closing the list, 박스 표시 hiding the boxes and showing them again;
+    then a 「사용자 설정」 box can still be drawn over them."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_area.js"), server, "scope"],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    got = json.loads(out)
+    assert got["errors"] == [], got
+    assert got["all"]["rects"] >= 5 and {"눈", "입", "고개"} <= set(got["all"]["names"]), got["all"]
+    assert got["all"]["summary"] == "전체" and got["all"]["open"] is False and got["all"]["stopped"] == [False, False], got
+    assert got["opened"]["open"] is True, got["opened"]
+    assert got["none"]["rects"] == 0 and got["none"]["stopped"] == [True, True] and got["none"]["open"] is True, got["none"]
+    assert got["none"]["summary"] == "선택 안 함" and got["none"]["focus"] == "all", got["none"]
+    mouth = got["mouth"]
+    assert mouth["names"] == ["입"] and mouth["stopped"] == [False, False] and mouth["focus"] == "mouth", mouth
+    assert got["closed"]["open"] is False and got["closed"]["names"] == ["입"], got["closed"]
+    assert got["boxesOff"]["hidden"] is True and got["boxesOn"]["names"] == ["입"], got
+    assert got["allAgain"]["summary"] == "전체" and got["allAgain"]["open"] is True, got["allAgain"]
+    assert got["escaped"]["open"] is False, got["escaped"]
+    assert got["met"] and got["box"] and got["box"]["box"][0] < got["box"]["box"][2], got
 
 
 def test_every_tab_opens_without_a_script_error(server):

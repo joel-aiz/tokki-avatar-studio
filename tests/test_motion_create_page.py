@@ -183,20 +183,73 @@ def test_the_page_has_the_style_menu_the_chip_and_the_panel():
     assert track and int(track.group(1)) >= int(size.group(1)) + pad, "a card must fit its column"
 
 
-def test_the_scope_chips_go_with_the_brief_and_the_make():
+def scope_items(html):
+    """[(part, label, ticked)] of 고칠 범위's list, in its order."""
+    return [(p, label.strip(), bool(on)) for p, on, label in
+            re.findall(r'<input type="checkbox" data-part="(\w+)"( checked)?>([^<]+)', html)]
+
+
+def scope_summary(html):
+    m = re.search(r'<span class="create-scope-summary">([^<]*)</span>', html)
+    assert m, html
+    return m.group(1)
+
+
+def test_the_scope_list_starts_with_all_ticked_and_its_parts_go_with_the_brief_and_the_make():
     out = run("scope")
-    assert out["none"] == {"mode": "all", "parts": []}                    # (no base: no chips)
-    assert out["parts"] == {"mode": "parts", "parts": ["mouth"]}  # (a 「graphic」 chip is no chip now)
+    # at first every part ticked (the whole motion), with or without a base; the list closed under its button
+    assert out["start"]["scope"] == {"mode": "all", "parts": []} and out["start"]["buttons"] == [False, False], out["start"]
+    start = out["start"]["html"]
+    assert scope_items(start) == [("eyes", "눈", True), ("brows", "눈썹", True), ("mouth", "입", True), ("cheeks", "볼", True),
+                                  ("head", "고개", True), ("arm_L", "팔 왼쪽", True), ("arm_R", "팔 오른쪽", True),
+                                  ("body", "몸", True), ("mark", "기호", True)], start
+    assert scope_summary(start) == "전체" and re.search(r'data-scope="all" checked>\s*전체 선택', start), start
+    assert 'aria-expanded="false"' in start and re.search(r'id="create-scope-menu"[^>]*hidden', start), start
+    # no base: the list all the same, its parts the scope
+    assert out["none"] == {"mode": "parts", "parts": ["mouth"]} and scope_items(out["noBase"])[2] == ("mouth", "입", True)
+    assert scope_summary(out["noBase"]) == "입", out["noBase"]
+    assert out["parts"] == {"mode": "parts", "parts": ["mouth"]}  # (a 「graphic」 part is none to tick)
     assert out["briefBody"]["scope"] == out["parts"] and out["makeBody"]["scope"] == out["parts"]
     assert out["briefBody"]["selection"] == {"faceexpression": "faceexpression001-01"}, out  # (the avatar shown)
     assert out["hidden"] == [False, False], out
-    # (no base: 「사용자 설정」 alone, the new graphics' place; with one the parts, 기호 and 「사용자 설정」, no 「새 그림」)
-    assert "사용자 설정" in out["noBase"] and "data-part=" not in out["noBase"], out["noBase"]
-    chips = re.findall(r'data-part="(\w+)"[^>]*>([^<]+)<', out["chips"])
-    assert chips == [("eyes", "눈"), ("brows", "눈썹"), ("mouth", "입"), ("cheeks", "볼"), ("head", "고개"),
-                     ("arm_L", "팔 왼쪽"), ("arm_R", "팔 오른쪽"), ("body", "몸"), ("mark", "기호")], chips
-    assert ">새 그림<" not in out["chips"] and 'data-part="graphic"' not in out["chips"] and re.search(r'data-area="1"[^>]*>사용자 설정<', out["chips"]), out["chips"]
-    assert out["allBody"] == {"request": "x", "style": "reuse", "base": "angry"}, out  # (전체 다시: no scope sent)
+    # beside the list 「사용자 설정」; no 「새 그림」, no 「전체 다시 / 일부만」, no chip of a mark
+    chips = out["chips"]
+    assert ">새 그림<" not in chips and 'data-part="graphic"' not in chips and re.search(r'data-area="1"[^>]*>사용자 설정<', chips), chips
+    assert ">전체 다시<" not in chips and ">일부만<" not in chips and "기호:" not in chips, chips
+    # 전체 선택: every part ticked, no scope sent; pressed again: none ticked, the makes stopped and said why
+    assert out["allBody"] == {"request": "x", "style": "reuse", "base": "angry"}, out
+    assert all(on for _, _, on in scope_items(out["allHtml"])) and scope_summary(out["allHtml"]) == "전체", out["allHtml"]
+    empty = out["empty"]
+    assert empty["scope"] == {"mode": "parts", "parts": []} and empty["empty"] is True and empty["buttons"] == [True, True], empty
+    assert not any(on for _, _, on in scope_items(empty["html"])) and scope_summary(empty["html"]) == "선택 안 함", empty
+    assert "고칠 범위를 하나 이상 골라 주세요" in empty["html"], empty["html"]
+    assert out["emptyMade"] == [False, False] and out["emptyPosts"] == 0, out  # (nothing sent)
+    assert out["toasts"] == ["고칠 범위를 하나 이상 골라 주세요"] * 2, out["toasts"]
+    # one ticked: the makes can start again
+    assert out["one"]["scope"] == {"mode": "parts", "parts": ["head"]} and out["one"]["buttons"] == [False, False], out["one"]
+    assert "고칠 범위를 하나 이상" not in out["one"]["html"], out["one"]
+    # the list's button opens and closes it
+    assert 'aria-expanded="true"' in out["open"] and not re.search(r'id="create-scope-menu"[^>]*hidden', out["open"]), out["open"]
+    assert 'aria-expanded="false"' in out["closed"] and re.search(r'id="create-scope-menu"[^>]*hidden', out["closed"]), out["closed"]
+
+
+def test_the_parts_in_the_scope_are_boxed_on_the_preview_and_the_boxes_can_be_hidden():
+    """The boxes of the parts in the scope over the preview: every part's with all ticked (a box each piece, the part
+    named once), those ticked else, and those 「사용자 설정」's box covers; 박스 표시 off hides them and 「사용자 설정」's box
+    (which goes with the make all the same, and cannot be drawn while hidden)."""
+    out = run("scope-boxes")
+    assert out["all"] == {"names": ["눈", "입", "볼", "고개"], "rects": 6, "view": False}, out["all"]  # (two eyes, two cheeks)
+    assert out["some"] == {"names": ["입", "볼"], "rects": 3}, out["some"]
+    assert out["none"] == {"hidden": True, "html": ""}, out["none"]  # (nothing ticked: no box)
+    boxed = out["boxed"]
+    assert boxed["names"] == ["눈"] and boxed["scope"] == {"mode": "parts", "parts": ["eyes", "graphic"]}, boxed
+    assert boxed["buttons"] == [False, False] and "brief-box" in boxed["html"], boxed  # (a box drawn: a scope)
+    assert boxed["html"].index("scope-rect") < boxed["html"].index("brief-box"), boxed  # (the box to drag over them)
+    hidden = out["hiddenBoxes"]
+    assert hidden["overlay"] == {"hidden": True, "html": ""} and hidden["pressed"] == "박스 표시 끔", hidden
+    assert "박스 표시가 꺼져" in hidden["status"] and hidden["area"] == boxed["area"], hidden
+    assert out["notDrawn"] == boxed["area"], out  # (hidden: nothing drawn)
+    assert out["shownAgain"] == {"names": ["눈"], "brief": True, "pressed": "박스 표시 켬"}, out["shownAgain"]
 
 
 def test_the_brief_card_marks_what_the_designer_changed_and_escapes_the_ai_words():
@@ -279,22 +332,23 @@ def test_on_the_reference_face_a_box_over_one_eye_or_one_cheek_lights_it_and_a_f
 
 
 def chip_states(html):
-    """{part: "direct" | "box" | "off"} of the scope's chips (a chip lit by the area has its 「박스」 mark)."""
+    """{part: "direct" | "box" | "off"} of the scope's list: ticked, in it by 「사용자 설정」's box (its 「박스」 mark), or
+    neither."""
     states = {}
-    for part, attrs, inner in re.findall(r'<button[^>]*data-part="(\w+)"([^>]*)>(.*?)</button>', html):
-        on = 'aria-pressed="true"' in attrs
-        states[part] = ("box" if "박스" in inner else "direct") if on else "off"
+    for part, on, inner in re.findall(r'<input type="checkbox" data-part="(\w+)"( checked)?>(.*?)</label>', html):
+        states[part] = "direct" if on else "box" if "박스" in inner else "off"
     return states
 
 
 def test_an_area_drawn_for_user_setting_picks_the_parts_it_covers_and_goes_with_the_make():
     out = run("area-scope")
-    # no base: the chip alone
-    assert out["noBase"]["hidden"] is False and "data-part=" not in out["noBase"]["html"], out["noBase"]
+    # no base: the list and 「사용자 설정」 beside it
+    assert out["noBase"]["hidden"] is False and "data-part=" in out["noBase"]["html"], out["noBase"]
     assert "사용자 설정" in out["noBase"]["html"], out["noBase"]
-    # on: the avatar's parts asked, the preview at rest with the overlay (no box yet), 새 그림 in the scope
+    # on: the avatar's parts asked, the preview at rest with the overlay (no box yet: the mouth's box alone)
     assert out["faces"] == [{"faceexpression": "faceexpression001-01"}], out["faces"]
     assert out["on"]["overlay"]["hidden"] is False and "brief-box" not in out["on"]["overlay"]["html"], out["on"]
+    assert re.findall(r'class="scope-name"[^>]*>([^<]+)<', out["on"]["overlay"]["html"]) == ["입"], out["on"]
     assert "사용자 설정" in out["on"]["status"] and "끌어" in out["on"]["status"], out["on"]["status"]
     assert out["on"]["scope"] == {"mode": "parts", "parts": ["mouth"]} and out["on"]["area"] is None, out["on"]
     # the box over the eyes: their chip lit by it (a 「박스」 mark, not as one picked), as it is dragged and after
@@ -324,33 +378,37 @@ def test_an_area_drawn_for_user_setting_picks_the_parts_it_covers_and_goes_with_
     states2 = chip_states(out["chips2"])
     assert states2["eyes"] == "off" and states2["brows"] == "box" and states2["mouth"] == "direct", states2
     assert out["scope2"] == {"mode": "parts", "parts": ["brows", "mouth", "graphic"]}, out["scope2"]
-    # off: no box, no area, the chips as picked, the make with no area
-    assert out["off"]["overlay"] == {"hidden": True, "html": ""} and out["off"]["area"] is None, out["off"]
+    # off: no box, no area, the list as ticked (the mouth's box over the preview: none on this avatar), the make with
+    # no area
+    assert out["off"]["overlay"] == {"hidden": True, "html": ""}, out["off"]
+    assert out["off"]["area"] is None, out["off"]
     assert out["off"]["scope"] == {"mode": "parts", "parts": ["mouth"]} and "create-chip-box" not in out["off"]["chips"], out
     assert set(chip_states(out["off"]["chips"]).values()) == {"direct", "off"}, out["off"]["chips"]
     assert "area" not in out["offMake"] and out["offMake"]["scope"] == out["off"]["scope"], out["offMake"]
-    # no base: the area alone sets the new graphics' place (no scope)
-    assert "data-part=" not in out["scratchChips"] and 'aria-pressed="true"' in out["scratchChips"], out["scratchChips"]
-    assert "scope" not in out["scratchMake"] and out["scratchMake"]["area"]["anchor"] == "spot", out["scratchMake"]
+    # no base: the parts ticked and the box's go all the same, the box the new graphics' place
+    assert "data-part=" in out["scratchChips"] and re.search(r'data-area="1"[^>]*aria-pressed="true"', out["scratchChips"]), out
+    # (on the other avatar, where the box covers the brows)
+    assert out["scratchMake"]["scope"] == {"mode": "parts", "parts": ["brows", "mouth", "graphic"]}, out["scratchMake"]
+    assert out["scratchMake"]["area"]["anchor"] == "spot" and out["scratchMake"]["base"] is None, out["scratchMake"]
     tags = re.findall(r'<span class="create-tag"[^>]*>([^<]+)</span>', out["history"])
     assert tags.count("사용자 설정") == 1, tags
 
 
-def test_user_setting_switches_to_some_parts_when_a_scope_comes_and_back_when_off():
-    """On before a base: a base chosen later makes it 일부만 (the box's parts and the new graphics in the scope), unless
-    the designer pressed 전체 다시 after turning it on; off puts back the mode it switched from, unless a chip was
-    picked since."""
+def test_user_setting_with_every_part_ticked_only_seats_the_new_graphics():
+    """On with every part ticked (before a base and after): the whole motion all the same, the box drawn only the new
+    graphics' place (said, and no part marked 「박스」); off, the whole motion still."""
     out = run("area-more")
-    assert out["baseLater"] == {"mode": "all", "parts": []}, out   # (no box drawn yet: as if it were off)
+    assert out["baseLater"] == {"mode": "all", "parts": []}, out
+    drawn = out["allDrawn"]
+    assert drawn["scope"] == {"mode": "all", "parts": []} and drawn["area"]["anchor"] == "spot", drawn
+    assert "박스는 새 그림의 자리만 정합니다" in drawn["status"] and "create-chip-box" not in drawn["html"], drawn
     assert out["offBack"] == {"mode": "all", "parts": []}, out
-    assert out["offPicked"] == {"mode": "parts", "parts": ["eyes"]}, out
-    assert out["allKept"] == {"mode": "all", "parts": []}, out
 
 
 def test_user_setting_with_no_box_adds_nothing_and_asks_for_one():
     out = run("area-nobox")
     assert "프리뷰에 박스를 그려 주세요" in out["status"], out["status"]
-    assert out["scope"] == {"mode": "all", "parts": []}, out["scope"]           # (as it would be off: 전체 다시)
+    assert out["scope"] == {"mode": "all", "parts": []}, out["scope"]           # (every part ticked: the whole motion)
     assert "scope" not in out["make"] and "area" not in out["make"], out["make"]
     assert out["picked"] == {"mode": "parts", "parts": ["mouth"]}, out["picked"]  # (no 「새 그림」 without a box)
     assert out["drawn"] == {"mode": "parts", "parts": ["eyes", "mouth", "graphic"]}, out["drawn"]
@@ -385,10 +443,10 @@ def test_a_mark_picked_under_the_base_shows_on_the_preview_and_joins_the_parts_t
              ["thought", "말풍선 …"], ["bulb", "전구"], ["twinkle_a", "반짝반짝"], ["swirl", "소용돌이"], ["zzz", "zZ"],
              ["star_a", "도는 별"]]
     assert out["before"] == [["", "선택 안 함"]] and out["options"] == marks, out["options"]  # (asked with the face)
-    assert out["idle"] == {"hidden": True, "html": ""}, out["idle"]  # (none picked: nothing over the preview)
-    # picked: its chip on in the scope (beside the parts picked), the graphic in the scope sent
-    chip = re.search(r'<button[^>]*data-part="graphic:anger"([^>]*)>([^<]*)</button>', out["chips"])
-    assert chip and 'aria-pressed="true"' in chip.group(1) and chip.group(2) == "기호: 빠직", out["chips"]
+    assert "mark-pick" not in out["idle"]["html"], out["idle"]  # (none picked: no mark, the parts' boxes alone)
+    # picked: 고칠 범위's list as it was (no chip of it), the graphic in the scope sent
+    assert "graphic:anger" not in out["chips"] and "기호:" not in out["chips"], out["chips"]
+    assert scope_items(out["chips"]) == scope_items(out["listBefore"]), out["chips"]
     assert out["scope"] == {"mode": "parts", "parts": ["mouth", "graphic:anger"]}, out["scope"]
     # drawn over the avatar at rest at its own anchor (the spot, [350, 190] on a face of r 30), its own size, its
     # palette colour and its line in r; it takes no pointer
@@ -412,15 +470,14 @@ def test_a_mark_picked_under_the_base_shows_on_the_preview_and_joins_the_parts_t
     html = out["boxed"]["html"]
     assert html.index('class="mark-pick"') < html.index("brief-box"), html  # (the box drawn over it, to drag)
     assert "graphic:anger" in out["boxed"]["scope"]["parts"], out["boxed"]
-    # no base: the chip beside 「사용자 설정」, no part chips, the make with the mark and no scope
-    assert 'data-part="graphic:anger"' in out["noBase"] and "사용자 설정" in out["noBase"], out["noBase"]
-    assert len(re.findall(r"data-part=", out["noBase"])) == 1, out["noBase"]
-    assert out["scratchMake"]["mark"] == "anger" and "scope" not in out["scratchMake"], out["scratchMake"]
+    # no base: the list as it was, the make with the mark and the parts ticked (the mark's graphic in them)
+    assert "graphic:anger" not in out["noBase"] and scope_items(out["noBase"]) == scope_items(out["listBefore"]), out["noBase"]
+    assert out["scratchMake"]["mark"] == "anger" and out["scratchMake"]["scope"] == out["scope"], out["scratchMake"]
     # 선택 안 함: all of it gone
     off = out["off"]
     assert "graphic:anger" not in off["chips"] and "기호:" not in off["chips"], off
     assert off["scope"] == {"mode": "parts", "parts": ["mouth"]} and "mark" not in off["body"], off
-    assert off["overlay"] == {"hidden": True, "html": ""}, off
+    assert "mark-pick" not in off["overlay"]["html"], off
     tags = re.findall(r'<span class="create-tag"[^>]*>([^<]+)</span>', out["history"])
     assert "기호: 빠직" in tags, tags
 
@@ -471,7 +528,8 @@ def test_a_brief_with_the_mark_brought_in_and_a_box_shows_it_as_an_effect_fillin
 
 def test_going_on_from_a_draft_takes_its_mark_and_gives_the_box_back_after():
     """As the base box: going on from a draft sets the mark box to the draft's mark and fixes it (a make going on from
-    a draft made with 빠직 must send it, or the base's own 빠직 would come back); taken or ✕, the designer's again."""
+    a draft made with 빠직 must send it, or the base's own 빠직 would come back); taken or ✕, the designer's again.
+    (chip: the mark's graphic in the scope sent with only the mouth ticked)"""
     out = run("mark-continue")
     assert out["start"] == {"mark": "exclaim", "disabled": False, "chip": "exclaim"}, out
     assert out["continuing"] == {"mark": "anger", "disabled": True, "chip": "anger"}, out
@@ -514,10 +572,10 @@ def test_going_on_from_a_draft_with_a_brief_opens_its_own_brief_without_asking_t
     make = out["make"]
     assert make["fromDraft"] == "d1" and make["base"] == "angry" and make["brief"]["graphics"][0]["size"] == "head", make
     assert make["request"] == "불꽃", make  # (the box empty: the draft's own request)
-    assert out["after"] == {"card": True, "chip": True, "scope": False}, out  # (taken: the base box is the designer's again)
+    assert out["after"] == {"card": True, "chip": True, "scope": True}, out  # (taken: the base box is the designer's again)
     assert out["reask"]["fromDraft"] == "d1" and out["reasked"] == {"own": None, "face": True}, out
-    # ✕ closes the draft's card with the chip, and the chips follow the base box put back (none: no part chips)
-    assert out["scope"] == [False, True] and out["cancelled"] == {"card": True, "scope": False, "base": ""}, out
+    # ✕ closes the draft's card with the chip; 고칠 범위's list stays, base or none
+    assert out["scope"] == [True, True] and out["cancelled"] == {"card": True, "scope": True, "base": ""}, out
     assert out["faces"] == [None, None, True], out  # (a face with no anchor known is no face to draw on)
 
 

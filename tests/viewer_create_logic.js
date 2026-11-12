@@ -16,7 +16,9 @@
 //   graphics-panel  the 「새 그림」 panel of the draft shown: a card each, hidden when there are none
 //   v1-gone       「v1로 되돌리기」 when v1's base is no longer in the list: its name in the box (a temporary option), gone
 //                 once another draft is gone on from
-//   scope         고칠 범위: no chips with no base; 일부만 and the chips picked go with the brief and the make
+//   scope         고칠 범위's list: all ticked at first (the whole motion), with or without a base; the parts ticked go
+//                 with the brief and the make; 전체 선택 ticks or clears them all; none ticked stops the makes
+//   scope-boxes   the boxes of the parts in the scope over the preview, and 박스 표시 hiding them (and 사용자 설정's)
 //   brief-card    the brief card (catalog/studio/brief.js): what the designer changed marked, the AI's words escaped
 //   brief-make    지시서 만들기 -> the card -> a size changed, a graphic added (and its kind switched), a bar end moved ->
 //                 이대로 만들기: the brief sent as the designer left it
@@ -28,12 +30,12 @@
 //                 with a JSON {parts, boxes} after the name, the parts each of those boxes covers on those pieces
 //   area-nobox    「사용자 설정」 on with no box: nothing added to the scope, a box asked for; the brief's 이대로 만들기 sends
 //                 the area as it is now
-//   area-scope    「사용자 설정」: the avatar's parts asked, a box drawn on the preview lights the chips it covers, the make
+//   area-scope    「사용자 설정」: the avatar's parts asked, a box drawn on the preview marks the parts it covers, the make
 //                 and the brief send them with the area in r; the card's boxes over it and back; another avatar asks
 //                 again; off, no area
 //   mark          the 기호 box under the base: its options asked with the avatar's face; a mark picked shows on the
-//                 preview at its anchor (in a 「사용자 설정」 box, fitted in its middle), a 「기호: <label>」 chip on in the
-//                 scope (its graphic in a scope sent), `mark` in the bodies; 선택 안 함 takes it all away
+//                 preview at its anchor (in a 「사용자 설정」 box, fitted in its middle), 고칠 범위's list not changed (its
+//                 graphic in a scope sent), `mark` in the bodies; 선택 안 함 takes it all away
 //   mark-card     a brief with the mark brought in: its 「원래 크기」 chip, its shapes drawn at its place and its circle
 //                 as big as it is drawn
 "use strict";
@@ -184,6 +186,14 @@ for (const name of ["create.js", "brief.js"]) {  // (in the page's order: brief.
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 const partChips = () => element("create-scope").innerHTML.includes("data-part=");
+// 고칠 범위 with only these parts ticked, as the designer gets there: 전체 선택 to clear them all (pressed twice when some
+// were not ticked: all, then none), then each part ticked
+const only = (...parts) => vm.runInContext(`(() => {
+  if (!SCOPE_PARTS.every((p) => createScopeParts.has(p))) scopeAct({scope: "all"});
+  scopeAct({scope: "all"});
+  ${parts.map((p) => `scopeAct({part: "${p}"});`).join(" ")}
+})()`, sandbox);
+const makeButtons = () => [element("btn-create-brief").disabled, element("btn-create-make").disabled];
 const idle = async () => { while (vm.runInContext("createJob", sandbox)) await new Promise((r) => setImmediate(r)); };
 
 (async () => {
@@ -317,20 +327,65 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.again = state();
   } else if (scenario === "scope") {
     const base = selectLike(element("create-base"), ["", "angry"]);
+    const html = () => element("create-scope").innerHTML, scope = () => vm.runInContext("createScope()", sandbox);
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
-    vm.runInContext('renderCreateScope(); scopeAct({scope: "parts"}); scopeAct({part: "mouth"})', sandbox);
-    out.none = vm.runInContext("createScope()", sandbox);  // (no base: whatever was picked, the whole motion)
+    vm.runInContext("renderCreateScope()", sandbox);
+    out.start = { scope: scope(), html: html(), buttons: makeButtons() };  // (all ticked at first: the whole motion)
+    only("mouth");
+    out.none = scope();  // (no base: the parts ticked all the same)
     out.hidden = [element("create-scope").hidden];
-    out.noBase = element("create-scope").innerHTML;
+    out.noBase = html();
     base.value = "angry";
-    vm.runInContext('renderCreateScope(); scopeAct({part: "graphic"}); scopeAct({part: "eyes"}); scopeAct({part: "eyes"})', sandbox);
+    vm.runInContext('scopeAct({part: "graphic"}); scopeAct({part: "eyes"}); scopeAct({part: "eyes"})', sandbox);
     out.hidden.push(element("create-scope").hidden);
-    out.chips = element("create-scope").innerHTML;
-    out.parts = vm.runInContext("createScope()", sandbox);
+    out.chips = html();
+    out.parts = scope();
     out.briefBody = vm.runInContext('briefBody({request: "x", style: "reuse", base: "angry", scope: createScope()})', sandbox);
     out.makeBody = vm.runInContext('createBody({request: "x", style: "reuse", base: "angry", scope: createScope()})', sandbox);
+    // 전체 선택: every part ticked (the whole motion, no scope sent); again: none, and no make can start
     vm.runInContext('scopeAct({scope: "all"})', sandbox);
     out.allBody = vm.runInContext('createBody({request: "x", style: "reuse", base: "angry", scope: createScope()})', sandbox);
+    out.allHtml = html();
+    vm.runInContext('scopeAct({scope: "all"})', sandbox);
+    out.empty = { scope: scope(), empty: vm.runInContext("createScopeEmpty()", sandbox), html: html(), buttons: makeButtons() };
+    element("create-request").value = "x";
+    out.emptyMade = [await vm.runInContext("makeMotion()", sandbox), await vm.runInContext("askBrief()", sandbox)];
+    out.emptyPosts = seen.posts.length;
+    out.toasts = seen.toasts.slice();
+    vm.runInContext('scopeAct({part: "head"})', sandbox);
+    out.one = { scope: scope(), buttons: makeButtons(), html: html() };
+    // the list opened and closed by its button
+    vm.runInContext('scopeAct({open: "1"})', sandbox);
+    out.open = html();
+    vm.runInContext('scopeAct({open: "1"})', sandbox);
+    out.closed = html();
+  } else if (scenario === "scope-boxes") {
+    // the boxes of the parts in the scope over the preview (no card, no draft): all of them with all ticked, those ticked
+    // (and those 「사용자 설정」's box covers) else; 박스 표시 off hides them and 「사용자 설정」's box, which cannot be drawn then
+    const overlay = () => ({ hidden: element("brief-overlay").hidden, html: element("brief-overlay").innerHTML });
+    const names = () => [...element("brief-overlay").innerHTML.matchAll(/<text class="scope-name"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    const rects = () => (element("brief-overlay").innerHTML.match(/class="scope-rect"/g) || []).length;
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    out.all = { names: names(), rects: rects(), view: overlay().hidden };
+    only("mouth", "cheeks");
+    out.some = { names: names(), rects: rects() };
+    only();
+    out.none = overlay();
+    vm.runInContext('scopeAct({area: "1"})', sandbox);
+    await settle();
+    const pointer = (what, p, hit) => vm.runInContext("areaPointer", sandbox)(what, p, hit);
+    pointer("down", [300, 170], null); pointer("move", [360, 230], null); pointer("up", [360, 230], null);
+    out.boxed = { names: names(), area: vm.runInContext("createArea()", sandbox), buttons: makeButtons(),
+                  scope: vm.runInContext("createScope()", sandbox), html: overlay().html };
+    element("btn-create-boxes").onclick();
+    out.hiddenBoxes = { overlay: overlay(), pressed: element("btn-create-boxes").textContent,
+                        status: element("create-status").textContent, area: vm.runInContext("createArea()", sandbox) };
+    pointer("down", [100, 100], null); pointer("move", [200, 200], null); pointer("up", [200, 200], null);
+    out.notDrawn = vm.runInContext("createArea()", sandbox);  // (hidden: the box as it was)
+    element("btn-create-boxes").onclick();
+    out.shownAgain = { names: names(), brief: overlay().html.includes("brief-box"), pressed: element("btn-create-boxes").textContent };
   } else if (scenario === "brief-card") {
     sandbox.FACE = FACE; sandbox.AI = BRIEF();
     vm.runInContext("var mine = JSON.parse(JSON.stringify(AI)); mine.graphics[0].size = 'head';", sandbox);
@@ -488,7 +543,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await vm.runInContext("makeMotion()", sandbox);
     await idle();
     out.make = seen.posts[seen.posts.length - 1];
-    vm.runInContext('scopeAct({part: "mouth"})', sandbox);
+    only("mouth");
     out.picked = vm.runInContext("createScope()", sandbox);
     // a box drawn, the brief asked with it: 이대로 만들기 sends the area as it is now (on: the box; off: none)
     const pointer = (what, p, hit) => vm.runInContext("areaPointer", sandbox)(what, p, hit);
@@ -509,7 +564,8 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}; renderCreateScope()', sandbox);
     out.noBase = { hidden: element("create-scope").hidden, html: element("create-scope").innerHTML };
     base.value = "angry";
-    vm.runInContext('renderCreateScope(); scopeAct({part: "mouth"}); scopeAct({area: "1"})', sandbox);
+    only("mouth");
+    vm.runInContext('scopeAct({area: "1"})', sandbox);
     await settle();
     out.faces = seen.faces.slice();
     out.on = { overlay: overlay(), status: element("create-status").textContent, scope: vm.runInContext("createScope()", sandbox),
@@ -559,7 +615,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await vm.runInContext("makeMotion()", sandbox);
     await idle();
     out.offMake = seen.posts[seen.posts.length - 1];
-    // no base: the area alone (no scope), the new graphics' place
+    // no base: the parts ticked and the box's all the same, the new graphics' place
     vm.runInContext('scopeAct({area: "1"})', sandbox);
     await settle();
     pointer("down", [300, 170], null); pointer("move", [360, 230], null); pointer("up", [360, 230], null);
@@ -575,24 +631,23 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
   } else if (scenario === "area-more") {
     const base = selectLike(element("create-base"), ["", "angry"]);
     const scope = () => vm.runInContext("createScope()", sandbox);
-    const pick = (b) => { base.value = b; element("create-base").onchange(); };
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}; renderCreateScope()', sandbox);
-    // on with no base, then a base: 일부만, the new graphics in it; off: back to 전체 다시
+    // on with every part ticked (no base, then a base): the whole motion all the same; a box drawn only seats the new
+    // graphics; off, the same
     vm.runInContext('scopeAct({area: "1"})', sandbox);
     await settle();
-    pick("angry");
+    base.value = "angry";
+    vm.runInContext("renderCreateScope()", sandbox);
     out.baseLater = scope();
+    const pointer = (what, p, hit) => vm.runInContext("areaPointer", sandbox)(what, p, hit);
+    pointer("down", [300, 170], null); pointer("move", [360, 230], null); pointer("up", [360, 230], null);
+    out.allDrawn = { scope: scope(), area: vm.runInContext("createArea()", sandbox), status: element("create-status").textContent,
+                     html: element("create-scope").innerHTML };
     vm.runInContext('scopeAct({area: "1"})', sandbox);
     out.offBack = scope();
-    // on (일부만 by it), a chip picked since: off keeps 일부만
-    vm.runInContext('scopeAct({area: "1"}); scopeAct({part: "eyes"}); scopeAct({area: "1"})', sandbox);
-    out.offPicked = scope();
-    // 전체 다시 pressed after it was turned on: a base chosen again keeps it
-    vm.runInContext('createScopeParts.clear(); scopeAct({scope: "all"}); scopeAct({area: "1"}); scopeAct({scope: "all"})', sandbox);
-    pick(""); pick("angry");
-    out.allKept = scope();
     // a box dragged past the canvas: cut to it; one left with no width is not kept
-    const pointer = (what, p, hit) => vm.runInContext("areaPointer", sandbox)(what, p, hit);
+    vm.runInContext('scopeAct({area: "1"})', sandbox);
+    await settle();
     pointer("down", [500, 700], null); pointer("move", [900, 1000], null); pointer("up", [900, 1000], null);
     out.cut = vm.runInContext("createArea()", sandbox);
     pointer("down", [600, 800], null); pointer("move", [700, 900], null); pointer("up", [700, 900], null);
@@ -626,7 +681,8 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.options = marks.options();
     out.idle = overlay();
     base.value = "angry";
-    vm.runInContext('renderCreateScope(); scopeAct({part: "mouth"})', sandbox);
+    only("mouth");
+    out.listBefore = element("create-scope").innerHTML;
     pick("anger");
     await settle();
     out.chips = element("create-scope").innerHTML;
@@ -678,11 +734,13 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
   } else if (scenario === "mark-continue") {
     const base = selectLike(element("create-base"), ["", "sad", "angry"]);
     const marks = selectLike(element("create-mark"), [], { replaced: true });
+    // (chip: the graphic of the mark in the scope sent, with only the mouth ticked)
     const state = () => ({ mark: marks.value, disabled: marks.disabled,
-                           chip: /data-part="graphic:(\w+)"/.exec(element("create-scope").innerHTML)?.[1] ?? null });
+                           chip: vm.runInContext("createScope()", sandbox).parts.find((p) => p.startsWith("graphic:"))?.slice(8) ?? null });
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await vm.runInContext("showCreateDraft()", sandbox);
     await settle();
+    only("mouth");
     base.value = "sad";
     marks.value = "exclaim";
     element("create-mark").onchange();
