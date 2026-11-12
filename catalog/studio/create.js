@@ -713,19 +713,22 @@
     toast(said.join(" · "));
   }
   // The copy of a Lottie that lottie-web is given to draw scenes, which may be from outside (made elsewhere). The vendored
-  // lottie-web is the full build: it evaluates a property's expression (the string under `x`) with eval and asks for an
-  // image asset's file, and a font's, by the URL the Lottie names, all on the studio's own origin, where a script could call
-  // the studio's endpoints. So the copy has no string under `x` (bezier handles are `x` too, as numbers or lists: kept), an
-  // image asset that is no embedded data image is an empty image (every asset gets `e: 1` and no `u`), and a font names no file.
-  // The caller's Lottie is not changed
+  // lottie-web is the full build: it evaluates a property's expression (whatever is under `x`: a string, or a list it makes a
+  // string of) with eval, and asks for an asset's file, and a font's, by the URL the Lottie names, all on the studio's own
+  // origin, where a script could call the studio's endpoints. The main defence is that lottieFrames passes
+  // `runExpressions: false`; the copy has none to run anyway: an `x` stays only as a number or a list of numbers (bezier handles
+  // are `x` too), every asset (a precomp's too: an image layer can name it) holds an embedded image or an empty one (`e: 1`, no
+  // `u`, no `t`), and a font names no file. The caller's Lottie is not changed
   const EMPTY_IMAGE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E";
+  const isNumber = (n) => typeof n === "number";
   function lottieForScenes(data) {
-    const copy = JSON.parse(JSON.stringify(data), (k, v) => (k === "x" && typeof v === "string" ? undefined : v));
+    const copy = JSON.parse(JSON.stringify(data), (k, v) => (k === "x" && !(isNumber(v) || (Array.isArray(v) && v.every(isNumber))) ? undefined : v));
     for (const a of Array.isArray(copy?.assets) ? copy.assets : []) {
-      if (!a || typeof a !== "object" || Array.isArray(a.layers)) continue;  // (a precomp holds layers, no file)
+      if (!a || typeof a !== "object") continue;
       if (!(typeof a.p === "string" && /^data:image\//i.test(a.p))) a.p = EMPTY_IMAGE;
       a.e = 1;
       delete a.u;
+      delete a.t;  // (a footage or a sequence is fetched by its path)
     }
     for (const f of Array.isArray(copy?.fonts?.list) ? copy.fonts.list : []) {
       if (f && typeof f === "object") { f.fOrigin = "n"; f.origin = 0; delete f.fPath; }
@@ -750,7 +753,7 @@
     const scenes = [];
     try {
       anim = lottie.loadAnimation({ container: box, renderer: "svg", loop: false, autoplay: false,
-                                    animationData: lottieForScenes(data) });
+                                    rendererSettings: { runExpressions: false }, animationData: lottieForScenes(data) });
       if (!anim.isLoaded) await new Promise((resolve) => { anim.addEventListener("DOMLoaded", resolve); setTimeout(resolve, 3000); });
       for (const f of at) {
         try {

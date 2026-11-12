@@ -140,12 +140,16 @@ def test_lottie_frames_draws_a_lottie_from_outside_without_its_expressions_or_ou
     assert got["errors"] == [], got
     evil = got["evil"]
     assert evil["scenes"] == 1 and evil["kept"] is True, evil  # (still drawn, the Lottie handed in untouched)
-    assert evil["expression"] is False and evil["outsideUrl"] is False, evil
-    assert evil["emptied"] == [True, True] and evil["embedded"] is True and evil["font"] == [None, "n"], evil
-    assert evil["ran"] == "undefined", evil  # (the expression did not run)
-    assert evil["asked"] == 0 and evil["hits"] == 0, evil  # (nothing asked of the other origin)
+    assert evil["badX"] == 0 and evil["outsideUrl"] is False, evil  # (no `x` left but numbers and lists of numbers)
+    # every asset (the one shaped like a precomp too) holds an embedded image only; the font names no file
+    assert evil["assets"] == [True] * 4 and evil["embedded"] is True and evil["font"] == [None, "n"], evil
+    assert evil["settings"] == [{"runExpressions": False}], evil  # (the main defence: lottie-web does not run expressions)
+    assert evil["ran"] == [], evil  # (no expression ran: a string, a list, in an effect, in a text layer)
+    assert evil["asked"] == [] and evil["hits"] == [], evil  # (nothing asked of the other origin)
     control = got["control"]
-    assert control["ran"] == "number" and control["asked"] > 0 and control["hits"] > 0, control
+    assert control["ran"] == ["__ran_array", "__ran_effect", "__ran_string", "__ran_text"], control
+    files = ["/abs.png", "/evil.woff", "/img/px.png", "/sneaky.png"]
+    assert control["asked"] == files and control["hits"] == files, control
 
 
 def test_every_tab_opens_without_a_script_error(server):
