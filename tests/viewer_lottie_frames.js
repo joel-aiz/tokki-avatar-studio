@@ -3,16 +3,20 @@
 // whether each is base64 with ink in it, whether they differ, the size of a big Lottie's scene, whether the Lottie
 // handed in was left as it was, and whether the hidden box the drawing used is gone. Also that the maker's player
 // does not change the Lottie it plays (lottie-web completes the data it is given in place, and the draft's preview is
-// kept to be exported).
-// A Lottie from outside is drawn without its expressions and outside files. One built here carries expressions (`x`,
-// which this lottie-web build evaluates with eval; one as a string, one as a list that the build turns into a string, one
-// in an effect, one in a text layer), each setting a global, image assets and a font that name a URL on another origin (a
-// small server of the test's own: one image through `u` + `p`, one through an absolute `p`, one on an asset that has
-// `layers` like a precomp but is used by an image layer), and an embedded image. The page must not run any expression
-// nor ask the other origin for anything, the embedded image stays, lottie-web is given `runExpressions: false`, and the
-// studio's own kind of Lottie is left unchanged by the copy. As a control the same Lottie given to lottie-web as it is
-// (waited for till its font is given up) does run every expression and does ask for every file (so that the test would
-// see it).
+// kept to be exported). And that a frame that never answers is given up on at the timeout and removed.
+// A Lottie from outside is drawn in a sandboxed frame with no network, from a copy without its expressions and outside
+// files. Two built here: one carries expressions (`x`, which this lottie-web build evaluates with eval; one as a string,
+// one as a list that the build turns into a string, one in an effect, one in a text layer), each setting a global, image
+// assets and a font that name a URL on another origin (a small server of the test's own: one image through `u` + `p`,
+// one through an absolute `p`, one on an asset that has `layers` like a precomp but is used by an image layer), and an
+// embedded image; the other names the same other origin by what a copy that only cleaned the lists would miss: an
+// `assets` and a `fonts.list` that are no arrays but read like them, and `slots`, which lottie-web merges over an asset
+// and over a property while it draws (an outside file and an expression come back through them). The page must not run
+// any expression nor ask the other origin for anything, the frame is `sandbox="allow-scripts"` with a CSP and lottie-web
+// in it is given `runExpressions: false`, the embedded image stays, scenes are still drawn (the tiny Lottie and a Lottie
+// of the studio's own, 3 each), and the studio's own kind of Lottie is left unchanged by the copy. As a control each Lottie
+// given to lottie-web in the page as it is (waited for till its font is given up) does run its expressions and does ask
+// for every file (so that the test would see it).
 // usage: node tests/viewer_lottie_frames.js <viewer url>
 const http = require('http');
 const puppeteer = require('../tools/node_modules/puppeteer-core');
@@ -69,8 +73,18 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         im.src = g.url;
       });
       const res = {};
+      // the frames the drawing makes in the page (seen as they are added): how they are sandboxed
+      const frames = [];
+      const watch = new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => {
+        if (n.tagName === 'IFRAME') frames.push({ sandbox: n.getAttribute('sandbox'), csp: /Content-Security-Policy/.test(n.srcdoc),
+                                                  noNetwork: /connect-src 'none'/.test(n.srcdoc), expressionsOff: /runExpressions:\s*false/.test(n.srcdoc) });
+      })));
+      watch.observe(document.body, { childList: true });
       const data = tiny(200, 100), kept = JSON.stringify(data);
       const got = await lottieFrames(data, [0.25, 0.5, 0.75], 'tiny.json');
+      watch.disconnect();
+      res.frames = frames;
+      res.frameLeft = document.querySelectorAll('iframe[sandbox="allow-scripts"]').length;  // (the frame is removed)
       res.count = got.length;
       res.mediaTypes = got.map((g) => g.mediaType);
       res.base64 = got.map((g) => /^[A-Za-z0-9+/]+=*$/.test(g.data) && g.data.length > 100);
@@ -82,6 +96,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       // a big Lottie: the longer side 1024 at most, the shape kept
       const big = await lottieFrames(tiny(2048, 1024), [0.5]);
       res.big = (await Promise.all(big.map(look))).map((l) => l && l.size);
+      // a frame that never answers (it is sent an `at` that is no list, which it ignores) is given up on at the timeout, with
+      // no scenes, and removed
+      const began = performance.now();
+      const silent = await drawScenesInFrame(tiny(100, 100), { length: 3 }, 10, 10, 30, 500);
+      res.timeout = { scenes: silent.length, ms: Math.round(performance.now() - began),
+                      left: document.querySelectorAll('iframe[sandbox="allow-scripts"]').length };
       // nothing to draw: no scenes, no error
       res.empty = [(await lottieFrames({}, [0.5])).length, (await lottieFrames(tiny(200, 100), [])).length];
       res.left = document.querySelectorAll('body > div[style*="-99999px"]').length;  // (the hidden box is removed)
@@ -94,6 +114,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       try {
         const { data: real } = await composeMotion(effectiveSelection(selection), 'idle');
         res.real = real ? JSON.stringify(lottieForScenes(real)) === JSON.stringify(real) : null;
+        // a Lottie of the studio's own is drawn in the frame as well: 3 scenes with ink
+        const scenes = await lottieFrames(real, [0.25, 0.5, 0.75], 'idle.json');
+        res.realScenes = { count: scenes.length, looks: await Promise.all(scenes.map(look)) };
       } catch (e) { res.real = 'error: ' + e.message; }
       return res;
     });
@@ -129,6 +152,27 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
                    layer(7, { ty: 2, refId: 'pc' }), text, effect, box] };
       };
     });
+    // the other Lottie of the head of this file
+    await page.evaluate(() => {
+      const layer = (ind, extra) => ({ ddd: 0, ind, nm: 'l' + ind, sr: 1, ao: 0, ip: 0, op: 30, st: 0, bm: 0,
+        ks: { o: { a: 0, k: 100 }, r: { a: 0, k: 0 }, p: { a: 0, k: [0, 0, 0] }, a: { a: 0, k: [0, 0, 0] }, s: { a: 0, k: [100, 100, 100] } },
+        ...extra });
+      const embedded = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+      window.__evil2 = (outside) => {
+        const box = layer(1, { ty: 4, shapes: [{ ty: 'rc', d: 1, s: { a: 0, k: [40, 40] }, p: { a: 0, k: [50, 50] }, r: { a: 0, k: 0 } },
+                                              { ty: 'fl', c: { a: 0, k: [0.2, 0.4, 0.9, 1] }, o: { a: 0, k: 100 } }] });
+        box.ks.o = { a: 0, k: 100, ix: 11, sid: 'slotx' };  // (a slot gives this property its expression)
+        return { v: '5.7.0', fr: 30, ip: 0, op: 30, w: 100, h: 100, nm: 'listy', ddd: 0,
+          // not arrays, but read like them by index and length
+          assets: { length: 2, 0: { id: 'img_o', w: 10, h: 10, u: outside + '/', p: 'obj-asset.png', e: 0 },
+                    1: { id: 'img_s', sid: 'slotimg', w: 1, h: 1, u: '', e: 1, p: embedded } },
+          fonts: { list: { length: 1, 0: { fName: 'Listy-Regular', fFamily: 'Listy', fStyle: 'Regular', fOrigin: 'g', fPath: outside + '/obj-font.css', ascent: 75 } } },
+          // (lottie-web merges a slot's `p` over the asset or the property that names it, after any cleaning of those)
+          slots: { slotimg: { p: { u: outside + '/', p: 'slot-asset.png', e: 0 } },
+                   slotx: { p: { x: 'var $bm_rt; globalThis.__ran_slot = 1; $bm_rt = 100;' } } },
+          layers: [layer(2, { ty: 2, refId: 'img_o' }), layer(3, { ty: 2, refId: 'img_s' }), box] };
+      };
+    });
     const sleepUntil = async (done, ms) => { for (let waited = 0; waited < ms && !done(); waited += 100) await sleep(100); };
     const paths = (urls) => [...new Set(urls.map((u) => u.slice(outside.length)))].sort();
     const ranNow = () => page.evaluate(() => Object.keys(window).filter((k) => k.startsWith('__ran_')).sort());
@@ -138,37 +182,49 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       // an `x` that is neither a number nor a list of numbers is an expression (bezier handles are the others)
       let badX = 0;
       JSON.parse(text, (k, v) => { if (k === 'x' && !(typeof v === 'number' || (Array.isArray(v) && v.every((n) => typeof n === 'number')))) badX++; return v; });
-      // lottie-web is given runExpressions: false (what is passed is seen through a wrapper on loadAnimation)
-      const real = lottie.loadAnimation, given = [];
-      lottie.loadAnimation = (o) => { given.push(o.rendererSettings ?? null); return real(o); };
-      let got;
-      try { got = await lottieFrames(evil, [0.5], 'evil.json'); } finally { lottie.loadAnimation = real; }
+      // the frame the scenes are drawn in: sandboxed, with a CSP that shuts the network, lottie-web given runExpressions: false
+      const frames = [];
+      const watch = new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => {
+        if (n.tagName === 'IFRAME') frames.push({ sandbox: n.getAttribute('sandbox'), noNetwork: /connect-src 'none'/.test(n.srcdoc),
+                                                  expressionsOff: /runExpressions:\s*false/.test(n.srcdoc) });
+      })));
+      watch.observe(document.body, { childList: true });
+      const got = await lottieFrames(evil, [0.5], 'evil.json');
+      watch.disconnect();
       return { scenes: got.length, kept: JSON.stringify(evil) === kept, badX, outsideUrl: text.includes(outside),
                assets: clean.assets.map((a) => a.p.startsWith('data:image/') && a.e === 1 && a.u === undefined && a.t === undefined),
                embedded: clean.assets[2].p === evil.assets[2].p,
-               font: [clean.fonts.list[0].fPath ?? null, clean.fonts.list[0].fOrigin], settings: given };
+               font: [clean.fonts.list[0].fPath ?? null, clean.fonts.list[0].fOrigin], frames };
+    }, outside);
+    // the other Lottie: the lists that are no arrays, and the slots
+    out.listy = await page.evaluate(async (outside) => {
+      const evil = window.__evil2(outside), kept = JSON.stringify(evil), clean = lottieForScenes(evil);
+      const got = await lottieFrames(evil, [0.5], 'listy.json');  // (may draw none: its layers name assets that are gone)
+      return { kept: JSON.stringify(evil) === kept, scenes: got.length,
+               assets: Array.isArray(clean.assets) && clean.assets.length === 0, fonts: JSON.stringify(clean.fonts),
+               slots: 'slots' in clean, outsideUrl: JSON.stringify(clean).includes(outside) };
     }, outside);
     await sleep(1000);  // (a request would be on its way by now)
     out.evil.ran = await ranNow();
     out.evil.asked = paths(asked);
     out.evil.hits = paths(hits.map((h) => outside + h));
-    // the control: the same Lottie as it is, given to lottie-web, runs every expression and asks the other origin for every
-    // file. It names a font, so lottie-web is waited for till it gives that font up (some seconds), then a frame is drawn
-    out.control = await page.evaluate(async (outside) => {
+    // the controls: each Lottie as it is, given to lottie-web in the page, runs its expressions and asks the other origin for
+    // every file. They name a font, so lottie-web is waited for till it gives that font up (some seconds), then a frame is
+    // drawn; both are waited for at once
+    const control = (make) => page.evaluate(async (outside, make) => {
       const box = document.createElement('div');
       document.body.appendChild(box);
-      const anim = lottie.loadAnimation({ container: box, renderer: 'svg', loop: false, autoplay: false, animationData: window.__evil(outside) });
+      const anim = lottie.loadAnimation({ container: box, renderer: 'svg', loop: false, autoplay: false, animationData: window[make](outside) });
       if (!anim.isLoaded) await new Promise((resolve) => { anim.addEventListener('DOMLoaded', resolve); setTimeout(resolve, 12000); });
       anim.goToAndStop(5, true);
       const res = { loaded: anim.isLoaded };
       anim.destroy();
       box.remove();
       return res;
-    }, outside);
-    out.control.ran = await ranNow();
-    await sleepUntil(() => paths(asked).length >= 4 && paths(hits.map((h) => outside + h)).length >= 4, 4000);
-    out.control.asked = paths(asked);
-    out.control.hits = paths(hits.map((h) => outside + h));
+    }, outside, make);
+    const both = await Promise.all([control('__evil'), control('__evil2')]);
+    await sleepUntil(() => paths(asked).length >= 7 && paths(hits.map((h) => outside + h)).length >= 7, 4000);
+    out.control = { loaded: both.map((c) => c.loaded), ran: await ranNow(), asked: paths(asked), hits: paths(hits.map((h) => outside + h)) };
     out.errors = errors;
     process.stdout.write(JSON.stringify(out));
   } finally {

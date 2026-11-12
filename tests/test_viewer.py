@@ -124,8 +124,15 @@ def test_lottie_frames_draws_png_scenes_of_a_lottie(server):
     assert got["big"] == [[1024, 512]], got
     assert got["empty"] == [0, 0] and got["left"] == 0, got
     assert got["kept"] is True and got["playKept"] is True, got
-    # the copy lottie-web is given keeps a Lottie of the studio's kind as it is
+    # the scenes are drawn in a sandboxed frame (no same-origin, a CSP that shuts the network, lottie-web given
+    # runExpressions: false), removed after
+    assert got["frames"] == [{"sandbox": "allow-scripts", "csp": True, "noNetwork": True, "expressionsOff": True}], got
+    assert got["frameLeft"] == 0, got
+    # a frame that never answers is given up on at the timeout (here 0.5 s), with no scenes, and removed
+    assert got["timeout"]["scenes"] == 0 and 400 <= got["timeout"]["ms"] < 5000 and got["timeout"]["left"] == 0, got
+    # the copy lottie-web is given keeps a Lottie of the studio's kind as it is, and one of the studio's own is drawn too
     assert got["cleanSame"] is True and got["real"] is True, got
+    assert got["realScenes"]["count"] == 3 and all(look and look["ink"] for look in got["realScenes"]["looks"]), got
 
 
 def test_lottie_frames_draws_a_lottie_from_outside_without_its_expressions_or_outside_files(server):
@@ -143,12 +150,19 @@ def test_lottie_frames_draws_a_lottie_from_outside_without_its_expressions_or_ou
     assert evil["badX"] == 0 and evil["outsideUrl"] is False, evil  # (no `x` left but numbers and lists of numbers)
     # every asset (the one shaped like a precomp too) holds an embedded image only; the font names no file
     assert evil["assets"] == [True] * 4 and evil["embedded"] is True and evil["font"] == [None, "n"], evil
-    assert evil["settings"] == [{"runExpressions": False}], evil  # (the main defence: lottie-web does not run expressions)
-    assert evil["ran"] == [], evil  # (no expression ran: a string, a list, in an effect, in a text layer)
-    assert evil["asked"] == [] and evil["hits"] == [], evil  # (nothing asked of the other origin)
+    # the frame the scenes are drawn in: no same-origin (so it cannot read the studio's storage, and its requests to the studio
+    # carry Origin: null), a CSP with no network, lottie-web given runExpressions: false
+    assert evil["frames"] == [{"sandbox": "allow-scripts", "noNetwork": True, "expressionsOff": True}], evil
+    # the Lottie whose assets and fonts are no arrays and which has slots: cleaned to nothing of the kind
+    listy = got["listy"]
+    assert listy["kept"] is True and listy["assets"] is True and listy["fonts"] == '{"list":[]}', listy
+    assert listy["slots"] is False and listy["outsideUrl"] is False, listy
+    assert evil["ran"] == [], evil  # (no expression ran: a string, a list, in an effect, in a text layer, from a slot)
+    assert evil["asked"] == [] and evil["hits"] == [], evil  # (nothing asked of the other origin, by either Lottie)
     control = got["control"]
-    assert control["ran"] == ["__ran_array", "__ran_effect", "__ran_string", "__ran_text"], control
-    files = ["/abs.png", "/evil.woff", "/img/px.png", "/sneaky.png"]
+    assert control["ran"] == ["__ran_array", "__ran_effect", "__ran_slot", "__ran_string", "__ran_text"], control
+    files = sorted(["/abs.png", "/evil.woff", "/img/px.png", "/sneaky.png",  # (the first Lottie's)
+                    "/obj-asset.png", "/obj-font.css", "/slot-asset.png"])  # (the other's: lists, slot)
     assert control["asked"] == files and control["hits"] == files, control
 
 
