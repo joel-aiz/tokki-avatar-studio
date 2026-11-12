@@ -158,6 +158,7 @@
 - 「기호」 칸에서 가져온 기존 기호(`mark`, `motion_brief.IMPORTABLE`)는 `imported_graphic`으로 새 그림이 되고, 베이스의 같은 기호는 `drop`에 들어가 빠져 두 번 보이지 않는다
   (`studio_server.drop_base_mark` · `without_played_mark`). 화면이 보낸 `mark`가 목록에 없으면 400이다.
 - 「이어서 고치기」의 이전 시안은 서버에 저장된 시안의 정리된 편집 층뿐이다. 요청 본문이 준 편집 층은 읽지 않는다.
+- 가져온 Lottie가 베이스가 되면 그 이름은 `import:<id>`다(`build/motion_imports/`, 최근 20개). 베이스를 이름으로 찾는 곳은 모두 `studio_server.base_motion` 한 곳을 거치고 `all_motions()`로 직접 찾지 않는다.
 - AI의 답은 이미 돈이 들었다. 맞출 수 있는 것(범위·길이·겹침·관절)은 자르거나 빼고 「고친 곳」에 적는다. 거절은 모르는 이름과 형식이 틀린 값에만.
   관절 범위는 `clean_edit`이 베이스·몸짓과 더한 값으로 맞춘다. `build`의 `conform`이 조용히 자르게 두지 않는다. 처음부터 만드는 길이는 120프레임까지.
 - 얼굴은 처음과 끝에 기존 모션의 가장 짧은 들어감·돌아옴(4·6프레임)만큼 쉬는 얼굴로 둔다(`motion_edit._rest_ends`). `face_span`이 0프레임이나

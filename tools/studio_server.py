@@ -138,6 +138,13 @@ API (JSON)
                               ...] canvas px}}: the avatar's parts (motion_parts.FIXED) where they are drawn at rest,
                               each its pieces (the two eyes apart), for the area of 사용자 설정 (the parts it covers);
                               400 for a selection that is none or a face the catalog has not got
+  POST /api/motion-create/import {"lottie": a Lottie} -> a Lottie that carries no studio marker (meta.avatarStudio) is
+                              only for reference: {"reference": true, "label"}; one that carries its motion is a base:
+                              {"base", "label", "known", "frames"?}: "known" true when it is a motion of the studio's
+                              (the base is its name, nothing written), else the base is "import:<id>", kept in
+                              build/motion_imports/<id>.json (the 20 newest) and taken as a "base" (or the base of a
+                              kept draft) by every request above; a draft over it is saved as a motion made over none;
+                              400 for a body that is no Lottie and a marker that cannot be read (body up to 24 MB)
   POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
                               the avatar (as /api/rig: its items made first)
   POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
@@ -159,6 +166,7 @@ import copy
 import dataclasses
 import datetime
 import errno
+import hashlib
 import json
 import os
 import queue
@@ -169,6 +177,7 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 import uuid
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -213,6 +222,13 @@ MOTION_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 DRAFTS_DIR = Path(os.environ.get("AVATAR_MOTION_DRAFTS_DIR") or ROOT / "build" / "motion_drafts")
 DRAFTS_KEPT = 50
 DRAFT_ID = re.compile(r"[0-9a-f]{12}")
+# a Lottie handed in that carries its motion (MARKER_KEY) is the base of a make: kept here under `import:<id>`, the
+# IMPORTS_KEEP newest (import_lottie, base_motion)
+IMPORTS_DIR = Path(os.environ.get("AVATAR_MOTION_IMPORTS_DIR") or ROOT / "build" / "motion_imports")
+IMPORTS_KEEP = 20
+IMPORT_BASE = re.compile(r"import:[0-9a-f]{16}")
+IMPORT_LABEL_MAX = 40          # a marker's label's characters
+IMPORT_FRAMES_MAX = 600        # a marker's motion's frames (the longest motion of the studio's has 120)
 CREATE_REQUEST_MAX = 2000      # a request's characters
 CREATE_BODY_MAX = 24 << 20     # a request with its reference images (3 of 5 MB, base64)
 USER_MOTION_BODY_MAX = 16 << 20  # a motion file imported (every frame in it)
@@ -673,6 +689,7 @@ def rig_pose_play(body):
 # API key is written to .env.local and os.environ and never answered, printed or timed.
 settings_lock = threading.Lock()
 user_motions_lock = threading.Lock()
+imports_lock = threading.Lock()  # a Lottie handed in: written and the old ones pruned as one step (import_lottie)
 create_lock = threading.Lock()  # a make asked for: checked against the one going and queued as one step
 # job id -> what a create job (clean_create) or a brief job (clean_brief_request) not yet run needs: the request whole,
 # the images, the edit layer to go on from, the brief, the scope (as private as the request: never in the job)
@@ -685,7 +702,8 @@ DRAFT_MOTION = "u_draft"  # a draft's motion's name until it is saved under its 
 NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"  # (user_motions' answer for an id the trash has not got: sent as it is)
 # 모션 만들기's POSTs: JSON only, and from this server's own page only (Handler.motion_post)
 MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions",
-                "/api/motion-brief", "/api/motion-create/revert", "/api/motion-create/face")
+                "/api/motion-brief", "/api/motion-create/revert", "/api/motion-create/face",
+                "/api/motion-create/import")
 CREATE_ACTIONS = ("create", "brief")  # the jobs that ask the AI: a queue of their own, one at a time
 
 
@@ -774,10 +792,9 @@ def _clean_ask(body):
     if base_name is not None:
         if not isinstance(base_name, str):  # (a list or an object is no motion's name, nor a key to look up)
             raise ValueError("베이스는 모션 이름(글)이어야 합니다")
-        known = catalog_rig.all_motions()
-        if base_name not in known:
+        base = base_motion(base_name)
+        if base is None:
             raise ValueError(f"{gone}: {base_name[:64]}")
-        base = known[base_name]
     images = body.get("images") or None
     try:
         motion_ai.image_blocks(images)  # (the checks the AI's request makes of them, before a job is queued)
@@ -929,6 +946,116 @@ def read_draft(draft_id):
         raise ValueError(f"시안을 찾지 못했습니다 (최근 {DRAFTS_KEPT}개만 남습니다)") from None
     except (OSError, ValueError, KeyError, TypeError):
         raise ValueError("시안 파일을 읽지 못했습니다. 다시 만들어 주세요") from None
+
+
+def base_motion(name):
+    """The Motion a make's base `name` names, or None when there is none: a motion of the studio's (the code's and the
+    designer's: catalog_rig.all_motions), or `import:<id>`, a Lottie handed in (import_lottie) that is still kept. Every
+    place that reads a base by its name asks here, so a name is understood the same everywhere."""
+    if not isinstance(name, str):   # (a list or an object is no motion's name, nor a key to look up)
+        return None
+    if IMPORT_BASE.fullmatch(name):
+        try:
+            record = json.loads((IMPORTS_DIR / f"{name.split(':', 1)[1]}.json").read_text(encoding="utf-8"))
+            return motion_data.motion_from_data(record["motion"])
+        except Exception:  # noqa: BLE001 - not there (the newest IMPORTS_KEEP stay) or not a motion: no base
+            return None
+    return catalog_rig.all_motions().get(name)
+
+
+def prune_imports(newest=None):
+    """Only the IMPORTS_KEEP newest imported files are kept (`newest`, the one just written, is the newest all the same
+    when the clock of the files cannot tell it from the others)."""
+    try:
+        kept = sorted(IMPORTS_DIR.glob("*.json"), key=lambda p: (p == newest, p.stat().st_mtime_ns), reverse=True)
+        for path in kept[IMPORTS_KEEP:]:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass  # (one removed while we looked: the next import prunes again)
+
+
+UNREADABLE_MARKER = "가져온 Lottie의 모션 데이터를 읽을 수 없습니다"
+
+
+def read_marker(marker):
+    """(label, kind, name, Motion) of the marker (what export_lottie writes in a Lottie's meta[MARKER_KEY]) of a Lottie
+    handed in; ValueError (UNREADABLE_MARKER and why, Korean) unless it is a marker of this format: its label not blank,
+    at most IMPORT_LABEL_MAX characters and with no line break or control character, its name none or a motion's name
+    (MOTION_NAME), its motion one motion_data reads (of at most IMPORT_FRAMES_MAX frames) whose graphics are as the
+    maker leaves them (user_motions._check_graphics: a file is not a paid answer, nothing is fixed). A kind that is none
+    of user_motions.KINDS is 동작. What the file holds is never quoted back."""
+    def unreadable(why):
+        return ValueError(f"{UNREADABLE_MARKER}: {why}")
+    if not isinstance(marker, dict):
+        raise unreadable("표식이 객체가 아닙니다")
+    version = marker.get("format")
+    if type(version) is not int or version != MARKER_FORMAT:   # (not True, nor 1.0)
+        raise unreadable("지원하지 않는 표식 형식입니다")
+    label = marker.get("label")
+    if not isinstance(label, str) or not label.strip() or len(label) > IMPORT_LABEL_MAX \
+            or any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in label):
+        raise unreadable(f"표시 이름은 공백이 아닌 {IMPORT_LABEL_MAX}자 이하여야 하고 줄바꿈·제어 문자는 넣을 수 없습니다")
+    name = marker.get("name")
+    if name is not None and (not isinstance(name, str) or not MOTION_NAME.fullmatch(name)):
+        raise unreadable("모션 이름이 맞지 않습니다")
+    data = marker.get("motion")
+    if not isinstance(data, dict):
+        raise unreadable("모션 데이터가 없습니다")
+    try:
+        motion = motion_data.motion_from_data(data)
+    except Exception:  # noqa: BLE001 - whatever is wrong with the data, it is one answer
+        raise unreadable("모션 데이터의 모양이 맞지 않습니다") from None
+    frames, fps = motion.frames, motion.fps
+    if type(frames) is not int or not 1 <= frames <= IMPORT_FRAMES_MAX \
+            or isinstance(fps, bool) or not isinstance(fps, (int, float)) or not 0 < fps <= 240:
+        raise unreadable("프레임 수나 초당 프레임이 맞지 않습니다")
+    try:
+        user_motions._check_graphics(motion, data.get("graphics"))
+    except Exception:  # noqa: BLE001 - its sentences quote the file's own words: not sent back
+        raise unreadable("모션의 그림이 맞지 않습니다") from None
+    kind = marker["kind"] if marker.get("kind") in user_motions.KINDS else "동작"
+    return label.strip(), kind, name, motion
+
+
+def import_lottie(body):
+    """POST /api/motion-create/import {"lottie": a Lottie} (what the maker's 「Lottie 가져오기」 hands in):
+    - a Lottie that carries no marker is only for reference -> {"reference": True, "label": its "nm" (40 characters, or "")};
+    - one that carries its motion (read_marker) whose name is a motion of the studio's, the very motion -> {"base": that
+      name, "label", "known": True}, nothing written;
+    - any other is written to IMPORTS_DIR as the base `import:<id>` (id: the first 16 characters of the sha256 of its label,
+      kind and motion, so the same one handed in twice is one base, and the newest again), the IMPORTS_KEEP newest kept
+      -> {"base", "label", "known": False, "frames"}.
+    ValueError (Korean) for a body that is no Lottie and a marker that cannot be read (read_marker)."""
+    lottie = body.get("lottie") if isinstance(body, dict) else None
+    if not isinstance(lottie, dict):
+        raise ValueError("Lottie(JSON)가 아닙니다")
+    meta = lottie.get("meta")
+    if not isinstance(meta, dict) or MARKER_KEY not in meta:
+        nm = lottie.get("nm")
+        return {"reference": True, "label": nm[:IMPORT_LABEL_MAX] if isinstance(nm, str) else ""}
+    label, kind, name, motion = read_marker(meta[MARKER_KEY])
+    data = motion_data.motion_to_data(motion)
+    known = catalog_rig.all_motions().get(name) if name is not None else None
+    if known is not None and json.loads(json.dumps(motion_data.motion_to_data(known))) == json.loads(json.dumps(data)):
+        return {"base": name, "label": label, "known": True}
+    record = {"label": label, "kind": kind, "motion": data}
+    try:
+        sorted_text = json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        import_id = hashlib.sha256(sorted_text.encode("utf-8")).hexdigest()[:16]
+        text = json.dumps(record, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:   # (a lone surrogate in a name: its message quotes it)
+        raise ValueError(f"{UNREADABLE_MARKER}: 글자를 읽을 수 없습니다") from None
+    path = IMPORTS_DIR / f"{import_id}.json"
+    with imports_lock:
+        try:
+            IMPORTS_DIR.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(text)
+            tmp.replace(path)   # (written again when it is there: the file's time is the base's, and it is the newest)
+        except OSError:
+            raise ValueError("가져온 Lottie를 보관하지 못했습니다") from None
+        prune_imports(path)
+    return {"base": f"import:{import_id}", "label": label, "known": False, "frames": motion.frames}
 
 
 def run_create(job, progress):
@@ -1419,9 +1546,9 @@ def compared(compare):
         if isinstance(previous.get("edit"), dict):
             return previous["edit"], motion
     elif isinstance(compare, dict) and isinstance(compare.get("base"), str):
-        known = catalog_rig.all_motions()
-        if compare["base"] in known:
-            return None, known[compare["base"]]
+        motion = base_motion(compare["base"])
+        if motion is not None:
+            return None, motion
     raise ValueError(NOTHING_TO_COMPARE)
 
 
@@ -1446,10 +1573,9 @@ def revert_draft(body):
     previous, compare_motion = compared(draft.get("compare"))
     base_name, base = draft.get("base") or None, None
     if base_name is not None:  # (the base gone: nothing to put a part back over, as compared says)
-        known = catalog_rig.all_motions()
-        if not isinstance(base_name, str) or base_name not in known:
+        base = base_motion(base_name)
+        if base is None:
             raise ValueError(NOTHING_TO_COMPARE)
-        base = known[base_name]
     reverted = motion_parts.revert_part(edit, part, previous, base)
     reverted["reasons"] = [r for r in reverted.get("reasons") or [] if r.get("part") != part]  # (put back: no why)
     edit, fixes = motion_edit.clean_edit(reverted, base)
@@ -1517,9 +1643,10 @@ def user_motion_action(body):
         with user_motions_lock:
             if (user_motions.USER_MOTIONS_DIR / f"{name}.json").exists() and body.get("replace") is not True:
                 raise ValueError(f"{name}: 이미 있는 이름입니다. 다른 이름을 쓰거나 덮어쓰기를 골라 주세요")
+            base = draft["base"]   # (a base handed in as a Lottie is not a motion of the studio's: made over none)
             record = user_motions.save(name, body.get("label"), body.get("kind"),
                                        dataclasses.replace(motion, name=name), draft["edit"], draft["request"],
-                                       draft["base"])
+                                       None if isinstance(base, str) and IMPORT_BASE.fullmatch(base) else base)
         return {k: record[k] for k in ("name", "label", "kind")}
     if action == "delete":
         name = body.get("name")
@@ -2381,7 +2508,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def motion_post(self):
         """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create and /api/motion-brief (jobs),
-        /api/motion-create/preview, /api/motion-create/revert, /api/motion-create/face, /api/user-motions. They spend
+        /api/motion-create/preview, /api/motion-create/revert, /api/motion-create/face, /api/motion-create/import,
+        /api/user-motions. They spend
         the team's key, delete a
         designer's motion and write .env.local, so a page of another site open in the browser must not reach them: 403
         for an Origin not this server's own (foreign_origin) and 415 for a body that is not said to be JSON (a
@@ -2396,6 +2524,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "내용은 JSON(Content-Type: application/json)이어야 합니다"},
                                   HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
         limit = {"/api/motion-create": CREATE_BODY_MAX, "/api/motion-brief": CREATE_BODY_MAX,
+                 "/api/motion-create/import": CREATE_BODY_MAX,   # (a Lottie is often over 1 MB)
                  "/api/user-motions": USER_MOTION_BODY_MAX}.get(self.path, MAX_BODY)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > limit:
@@ -2420,7 +2549,8 @@ class Handler(SimpleHTTPRequestHandler):
                 motion, selection = clean_preview(body)
             else:
                 act = {"/api/motion-ai/settings": save_ai_settings, "/api/user-motions": user_motion_action,
-                       "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places}[self.path]
+                       "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places,
+                       "/api/motion-create/import": import_lottie}[self.path]
                 return self.send_json(act(body))
         except ValueError as e:  # (json.JSONDecodeError is one)
             return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)

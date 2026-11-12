@@ -76,6 +76,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", made)
     monkeypatch.setattr(local_settings, "ENV_FILE", tmp_path / ".env.local")
     monkeypatch.setattr(studio_server, "DRAFTS_DIR", tmp_path / "drafts")
+    monkeypatch.setattr(studio_server, "IMPORTS_DIR", tmp_path / "imports")
     monkeypatch.setattr(studio_server, "TIMING_LOG", tmp_path / "timing.jsonl")
     studio_server._store_info_cache.update(mtime=None, data=None)
     if not _worker:  # (the module's workers, once, as main() starts them)
@@ -1621,3 +1622,232 @@ def test_a_draft_id_that_is_none_is_refused(server, tmp_path, monkeypatch):
                       "lottie": {**EXPORT_LOTTIE, "layers": [{**EXPORT_LOTTIE["layers"][0], "ef": [{}]}]}}):
         server.post("/api/export/lottie", bad_body, expect=400)
     assert not (tmp_path / "output").exists()
+
+
+# ---------------------------------------------------------------- a Lottie handed in is the base of a make (or a reference)
+UNREADABLE = "가져온 Lottie의 모션 데이터를 읽을 수 없습니다"
+
+
+def marked(tmp_path, monkeypatch, motion="cry", **marker_changes):
+    """A Lottie the studio exported for the motion `motion`, its marker changed by `marker_changes` (name=None: as a
+    draft's is)."""
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    lottie = exported(tmp_path, studio_server.export_lottie({"motion": motion, "lottie": EXPORT_LOTTIE}))
+    lottie["meta"][studio_server.MARKER_KEY].update(marker_changes)
+    return lottie
+
+
+def marked_motion(motion_name, label="가져온 모션", kind="동작"):
+    """A Lottie whose marker (no name) carries the code's motion `motion_name`."""
+    marker = studio_server.studio_marker(catalog_rig.all_motions()[motion_name], None, label, kind)
+    return {**EXPORT_LOTTIE, "meta": {"g": "avatar-studio", studio_server.MARKER_KEY: marker}}
+
+
+def imported_files(tmp_path):
+    folder = tmp_path / "imports"
+    return sorted(folder.glob("*.json")) if folder.exists() else []
+
+
+def test_a_marked_lottie_becomes_an_imported_base_that_makes_a_draft(server, tmp_path, monkeypatch):
+    lottie = marked(tmp_path, monkeypatch, name=None, label="울다 웃다")
+    got = server.post("/api/motion-create/import", {"lottie": lottie})
+    cry = catalog_rig.all_motions()["cry"]
+    assert set(got) == {"base", "label", "known", "frames"} and got["known"] is False
+    assert studio_server.IMPORT_BASE.fullmatch(got["base"]) and got["label"] == "울다 웃다" and got["frames"] == cry.frames
+    [file] = imported_files(tmp_path)
+    assert got["base"] == f"import:{file.stem}"
+    assert set(json.loads(file.read_text())) == {"label", "kind", "motion"}
+    assert same_motion(json.loads(file.read_text())["motion"], cry)
+    assert same_motion(motion_data.motion_to_data(studio_server.base_motion(got["base"])), cry)
+
+    # a make over it (the fake AI), the draft previewed, kept, and saved as a motion that was made over no motion
+    made = make(server, {"request": "슬픈데 웃는 모습", "base": got["base"]})
+    assert draft_file(tmp_path, made["draftId"])["base"] == got["base"] and made["base"] == got["base"]
+    assert made["compare"] == {"base": got["base"]}
+    assert studio_server.clean_preview({"draftId": made["draftId"], "selection": {}})[0].frames > 0
+    server.post("/api/user-motions", {"action": "save", "draftId": made["draftId"], "name": "u_cry_smile",
+                                      "label": "울다 웃다", "kind": "동작"})
+    record = json.loads((tmp_path / "user_motions" / "u_cry_smile.json").read_text())
+    assert record["base"] is None and record["request"] == "슬픈데 웃는 모습"
+    # and a draft that goes on from it has the same base
+    again = make(server, {"request": "더 천천히", "fromDraft": made["draftId"]})
+    assert again["base"] == got["base"] and again["compare"] == {"draft": made["draftId"]}
+
+
+def test_a_brief_and_a_revert_read_the_imported_base_too(server, tmp_path, monkeypatch):
+    got = server.post("/api/motion-create/import", {"lottie": marked_motion("angry")})
+    monkeypatch.setattr(motion_ai, "generate", eyes_too())
+    first = make(server, {"request": FLAME_REQUEST, "base": got["base"], "brief": GOOD_BRIEF})
+    assert [o["part"] for o in first["outside"]] == ["eyes"] and first["compare"] == {"base": got["base"]}
+    job = server.post("/api/motion-brief", {"request": "불꽃", "base": got["base"], "selection": SELECTION}, expect=202)
+    assert server.wait(job["id"])["state"] == "done"
+    back = server.post("/api/motion-create/revert", {"draftId": first["draftId"], "part": "eyes"}, expect=200)
+    assert back["outside"] == [] and back["base"] == got["base"] and back["revertOf"] == "eyes"
+    second = make(server, {"request": "더", "fromDraft": first["draftId"], "brief": GOOD_BRIEF})
+    assert second["base"] == got["base"] and second["compare"] == {"draft": first["draftId"]}
+
+    # the imported file gone (only the newest twenty stay): a make over it, a draft to go on from and a revert say so
+    for file in imported_files(tmp_path):
+        file.unlink()
+    out = server.post("/api/motion-create", {"request": "더", "base": got["base"]}, expect=400)
+    assert out["error"].startswith("베이스 모션을 찾지 못했습니다")
+    out = server.post("/api/motion-brief", {"request": "더", "base": got["base"], "selection": SELECTION}, expect=400)
+    assert out["error"].startswith("베이스 모션을 찾지 못했습니다")
+    out = server.post("/api/motion-create", {"request": "더", "fromDraft": first["draftId"]}, expect=400)
+    assert out["error"].startswith("이어서 고칠 시안의 베이스 모션을 찾지 못했습니다")
+    out = server.post("/api/motion-create/revert", {"draftId": first["draftId"], "part": "eyes"}, expect=400)
+    assert out["error"] == "비교할 이전 시안이 없습니다"
+    # (the draft it was compared with is there, the base it was made over is not)
+    out = server.post("/api/motion-create/revert", {"draftId": second["draftId"], "part": "eyes"}, expect=400)
+    assert out["error"] == "비교할 이전 시안이 없습니다"
+
+
+def test_a_lottie_of_a_motion_here_picks_that_motion(server, tmp_path, monkeypatch):
+    kind, label = catalog_rig.motion_labels()["idle"]
+    got = server.post("/api/motion-create/import", {"lottie": marked(tmp_path, monkeypatch, "idle")})
+    assert got == {"base": "idle", "label": label, "known": True}
+    assert imported_files(tmp_path) == []
+    # a motion the designer saved, too
+    _keep(server, "u_hungry", label="배고픔", kind="감정")
+    got = server.post("/api/motion-create/import", {"lottie": marked(tmp_path, monkeypatch, "u_hungry")})
+    assert got == {"base": "u_hungry", "label": "배고픔", "known": True} and imported_files(tmp_path) == []
+    # the same name with another motion in it (the motion was changed since): a base of its own, under the name it had
+    changed = marked(tmp_path, monkeypatch, "idle")
+    changed["meta"][studio_server.MARKER_KEY]["motion"]["frames"] += 6
+    got = server.post("/api/motion-create/import", {"lottie": changed})
+    assert got["known"] is False and got["base"].startswith("import:") and got["frames"] == \
+        catalog_rig.all_motions()["idle"].frames + 6
+    assert studio_server.base_motion(got["base"]).name == "idle"
+
+
+def test_a_lottie_without_a_marker_is_for_reference(server, tmp_path, monkeypatch):
+    plain = {**EXPORT_LOTTIE, "nm": "남이 만든 " + "길게" * 30}
+    assert server.post("/api/motion-create/import", {"lottie": plain}) == {"reference": True, "label": plain["nm"][:40]}
+    for lottie, label in (({k: v for k, v in EXPORT_LOTTIE.items() if k != "nm"}, ""),
+                          ({**EXPORT_LOTTIE, "nm": 7}, ""),
+                          ({**EXPORT_LOTTIE, "nm": "a", "meta": {"g": "avatar-studio"}}, "a"),   # (ours, with no marker)
+                          ({**EXPORT_LOTTIE, "nm": "b", "meta": "not an object"}, "b"),
+                          ({**EXPORT_LOTTIE, "nm": "c", "meta": ["avatarStudio"]}, "c"),
+                          ({"layers": 3}, "")):
+        assert server.post("/api/motion-create/import", {"lottie": lottie}) == {"reference": True, "label": label}
+    assert imported_files(tmp_path) == []
+    # what is not a Lottie (a JSON object) is no Lottie
+    for bad in ({}, {"lottie": None}, {"lottie": "text"}, {"lottie": ["layers"]}, {"lottie": 3}, ["x"], "x"):
+        assert "Lottie" in server.post("/api/motion-create/import", bad, expect=400)["error"], bad
+
+
+def test_a_marker_with_a_stray_graphic_track_is_refused(server, tmp_path, monkeypatch):
+    lottie = marked(tmp_path, monkeypatch, name=None)
+    motion = lottie["meta"][studio_server.MARKER_KEY]["motion"]
+    motion["bones"]["g_none_1"] = {"rotate": {"keys": [[0, 0.0], [30, 5.0]], "eases": [[0.4, 0, 0.6, 1]]}}
+    out = server.post("/api/motion-create/import", {"lottie": lottie}, expect=400)
+    assert out["error"].startswith(UNREADABLE) and "g_none_1" not in out["error"]
+    assert imported_files(tmp_path) == []
+    # the graphic the marker has is as good as any
+    lottie["meta"][studio_server.MARKER_KEY]["motion"]["graphics"] = [{"name": "flame"}]
+    out = server.post("/api/motion-create/import", {"lottie": lottie}, expect=400)
+    assert out["error"].startswith(UNREADABLE) and imported_files(tmp_path) == []
+
+
+def test_a_marker_that_is_not_a_motion_of_the_studio_s_is_refused_without_quoting_it(server, tmp_path, monkeypatch):
+    base = marked(tmp_path, monkeypatch, name=None)
+    marker = base["meta"][studio_server.MARKER_KEY]
+    secret = "SECRET-" + "x" * 80
+    broken = {k: v for k, v in marker["motion"].items() if k != "bones"}
+    bad_markers = [
+        {**marker, "format": 2}, {**marker, "format": True}, {**marker, "format": "1"},
+        {k: v for k, v in marker.items() if k != "format"},
+        {**marker, "label": ""}, {**marker, "label": "   "}, {**marker, "label": "가" * 41}, {**marker, "label": 3},
+        {**marker, "label": "두\n줄"}, {**marker, "label": "탭\t이름"}, {**marker, "label": "제어\x07"},
+        {**marker, "label": "줄 바꿈"},
+        {**marker, "name": 3}, {**marker, "name": "../" + secret}, {**marker, "name": "a b"}, {**marker, "name": ""},
+        {**marker, "name": "x" * 65},
+        {**marker, "motion": None}, {**marker, "motion": [secret]}, {**marker, "motion": secret}, {**marker, "motion": broken},
+        {**marker, "motion": {**marker["motion"], "fps": secret, "bones": secret}},
+        {**marker, "motion": {**marker["motion"], "graphics": secret}},
+        {k: v for k, v in marker.items() if k != "motion"},
+        secret, [secret], 7, None, {},
+    ]
+    for bad in bad_markers:
+        lottie = {**base, "meta": {"g": "avatar-studio", studio_server.MARKER_KEY: bad}}
+        out = server.post("/api/motion-create/import", {"lottie": lottie}, expect=400)
+        assert out["error"].startswith(UNREADABLE) and secret not in out["error"], (bad, out)
+    assert imported_files(tmp_path) == []
+    # a kind that is not one of the two is the 동작, not a refusal
+    got = server.post("/api/motion-create/import", {"lottie": marked(tmp_path, monkeypatch, name=None, kind="기타")})
+    assert got["known"] is False and json.loads(imported_files(tmp_path)[0].read_text())["kind"] == "동작"
+    # no name, the longest name and label, the other kind: all as they are
+    for ok in ({"name": None}, {"name": "x" * 64}, {"label": "가" * 40}, {"kind": "감정"}):
+        got = server.post("/api/motion-create/import", {"lottie": marked(tmp_path, monkeypatch, **{"name": None, **ok})})
+        assert got["known"] is False and got["base"].startswith("import:")
+
+
+def test_the_same_marker_is_the_same_base_and_the_newest(server, tmp_path, monkeypatch):
+    first = server.post("/api/motion-create/import", {"lottie": marked_motion("angry")})
+    other = server.post("/api/motion-create/import", {"lottie": marked_motion("cry")})
+    assert first["base"] != other["base"] and len(imported_files(tmp_path)) == 2
+    first_file = tmp_path / "imports" / f"{first['base'].split(':')[1]}.json"
+    other_file = tmp_path / "imports" / f"{other['base'].split(':')[1]}.json"
+    os.utime(first_file, (1000, 1000))
+    os.utime(other_file, (2000, 2000))
+    again = server.post("/api/motion-create/import", {"lottie": marked_motion("angry")})
+    assert again == first and len(imported_files(tmp_path)) == 2
+    assert first_file.stat().st_mtime > other_file.stat().st_mtime
+    # the label and the kind are part of what the base is
+    assert server.post("/api/motion-create/import", {"lottie": marked_motion("angry", label="다른")})["base"] != first["base"]
+    assert server.post("/api/motion-create/import", {"lottie": marked_motion("angry", kind="감정")})["base"] != first["base"]
+
+
+def test_only_the_last_twenty_imports_are_kept_and_a_gone_one_is_said(server, tmp_path, monkeypatch):
+    names = sorted(catalog_rig.all_motions())[:21]
+    assert len(names) == 21
+    bases = []
+    for n, name in enumerate(names):
+        got = server.post("/api/motion-create/import", {"lottie": marked_motion(name)})
+        bases.append(got["base"])
+        # (a clock the files can be told apart by: each one just written is put at the n-th second, long before now)
+        os.utime(tmp_path / "imports" / f"{got['base'].split(':')[1]}.json", (1000 + n, 1000 + n))
+    assert len(set(bases)) == 21 and studio_server.IMPORTS_KEEP == 20
+    assert sorted(f.stem for f in imported_files(tmp_path)) == sorted(b.split(":")[1] for b in bases[1:])
+    out = server.post("/api/motion-create", {"request": "배고파하는 모션", "base": bases[0]}, expect=400)
+    assert out["error"].startswith("베이스 모션을 찾지 못했습니다")
+    assert studio_server.base_motion(bases[0]) is None and studio_server.base_motion(bases[1]) is not None
+    assert make(server, {"request": "배고파하는 모션", "base": bases[-1]})["base"] == bases[-1]
+
+
+def test_a_base_is_looked_up_by_base_motion_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "IMPORTS_DIR", tmp_path / "imports")
+    assert studio_server.base_motion("idle") == catalog_rig.all_motions()["idle"]
+    got = studio_server.import_lottie({"lottie": marked_motion("cry")})
+    assert studio_server.base_motion(got["base"]).frames == catalog_rig.all_motions()["cry"].frames
+    for none in ("no_such_motion", "import:" + "0" * 16, "import:../../x", "import:" + "A" * 16, "import:" + "0" * 15,
+                 "import:" + "0" * 17, "", None, 3, ["idle"], {"a": 1}):
+        assert studio_server.base_motion(none) is None, none
+    # a file that cannot be read is no base
+    (tmp_path / "imports" / f"{'1' * 16}.json").write_text("{not json")
+    (tmp_path / "imports" / f"{'2' * 16}.json").write_text(json.dumps({"label": "x", "kind": "동작", "motion": {}}))
+    assert studio_server.base_motion("import:" + "1" * 16) is None and studio_server.base_motion("import:" + "2" * 16) is None
+
+
+def test_the_import_takes_only_this_servers_json(server, tmp_path, monkeypatch):
+    port = server.base.rsplit(":", 1)[1]
+    data = json.dumps({"lottie": marked(tmp_path, monkeypatch, name=None)}).encode()
+    for origin in ("http://evil.example", "null", f"http://evil.example:{port}", f"https://127.0.0.1:{port}"):
+        status, out = _raw(server, "POST", "/api/motion-create/import", data,
+                           {"Content-Type": "application/json", "Origin": origin})
+        assert status == 403 and "다른 사이트" in out["error"], (origin, status, out)
+    for kind in ("text/plain", "application/x-www-form-urlencoded", None):
+        status, out = _raw(server, "POST", "/api/motion-create/import", data, {"Content-Type": kind} if kind else {})
+        assert status == 415 and "JSON" in out["error"], (kind, status, out)
+    assert imported_files(tmp_path) == []
+    # the page's own: its own origin, JSON
+    status, out = _raw(server, "POST", "/api/motion-create/import", data,
+                       {"Content-Type": "application/json; charset=utf-8", "Origin": f"http://127.0.0.1:{port}"})
+    assert status == 200 and out["base"].startswith("import:") and len(imported_files(tmp_path)) == 1
+    # a body that is not JSON, or empty, is a 400; the body may be as big as a make's (a Lottie is often over 1 MB)
+    assert _raw(server, "POST", "/api/motion-create/import", b"{", {"Content-Type": "application/json"})[0] == 400
+    assert _raw(server, "POST", "/api/motion-create/import", b"", {"Content-Type": "application/json"})[0] == 400
+    big = json.dumps({"lottie": {**EXPORT_LOTTIE, "nm": "n", "pad": "x" * (2 << 20)}}).encode()
+    status, out = _raw(server, "POST", "/api/motion-create/import", big, {"Content-Type": "application/json"})
+    assert status == 200 and out == {"reference": True, "label": "n"}
+    assert studio_server.MOTION_POSTS.count("/api/motion-create/import") == 1

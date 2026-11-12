@@ -15,6 +15,10 @@ os.environ.setdefault("AVATAR_CHECK_CACHE", "off")
 # (test_equivalence.MOTIONS), before any fixture runs, and every pipeline module reads the folder when it is imported.
 _NO_USER_MOTIONS = tempfile.TemporaryDirectory(prefix="avatar_user_motions_")
 os.environ["AVATAR_USER_MOTIONS_DIR"] = _NO_USER_MOTIONS.name
+# nor the Lottie files a designer handed the motion maker (build/motion_imports/): a folder of the tests' own, which the
+# studio server reads when it is imported (the maker's tests put it in a folder of their own each, too)
+_NO_IMPORTS = tempfile.TemporaryDirectory(prefix="avatar_motion_imports_")
+os.environ["AVATAR_MOTION_IMPORTS_DIR"] = _NO_IMPORTS.name
 
 
 @pytest.fixture(scope="session")
