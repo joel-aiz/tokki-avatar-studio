@@ -712,11 +712,31 @@
     if (scenes.length < SCENES.length) said.push(`그리지 못한 장면 ${SCENES.length - scenes.length}장은 뺐습니다`);
     toast(said.join(" · "));
   }
+  // The copy of a Lottie that lottie-web is given to draw scenes, which may be from outside (made elsewhere). The vendored
+  // lottie-web is the full build: it evaluates a property's expression (the string under `x`) with eval and asks for an
+  // image asset's file, and a font's, by the URL the Lottie names, all on the studio's own origin, where a script could call
+  // the studio's endpoints. So the copy has no string under `x` (bezier handles are `x` too, as numbers or lists: kept), an
+  // image asset that is no embedded data image is an empty image (every asset gets `e: 1` and no `u`), and a font names no file.
+  // The caller's Lottie is not changed
+  const EMPTY_IMAGE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E";
+  function lottieForScenes(data) {
+    const copy = JSON.parse(JSON.stringify(data), (k, v) => (k === "x" && typeof v === "string" ? undefined : v));
+    for (const a of Array.isArray(copy?.assets) ? copy.assets : []) {
+      if (!a || typeof a !== "object" || Array.isArray(a.layers)) continue;  // (a precomp holds layers, no file)
+      if (!(typeof a.p === "string" && /^data:image\//i.test(a.p))) a.p = EMPTY_IMAGE;
+      a.e = 1;
+      delete a.u;
+    }
+    for (const f of Array.isArray(copy?.fonts?.list) ? copy.fonts.list : []) {
+      if (f && typeof f === "object") { f.fOrigin = "n"; f.origin = 0; delete f.fPath; }
+    }
+    return copy;
+  }
   // A Lottie's scenes as PNGs for the AI to look at: lottie-web draws it as svg in a hidden box, each fraction of its length
   // (`at`) is serialized, painted through an <img> on a white canvas and read back, the longer side SCENE_PX at most. Entries
   // are as createImages holds them ({mediaType, data (base64), name, url}); a scene that cannot be drawn (or is over IMAGE_MAX)
-  // is left out. lottie-web completes the data it is given in place, so it gets a copy (the caller's stays as it was). Frames
-  // count from the Lottie's own first frame, as goToAndStop does
+  // is left out. lottie-web completes the data it is given in place and may be given a Lottie from outside, so it gets
+  // lottieForScenes (a copy: the caller's stays as it was). Frames count from the Lottie's own first frame, as goToAndStop does
   async function lottieFrames(data, at, label = "Lottie") {
     const w = Number(data?.w), h = Number(data?.h), ip = Number(data?.ip) || 0, op = Number(data?.op);
     if (!(w > 0 && h > 0 && op > ip) || !at?.length) return [];
@@ -730,7 +750,7 @@
     const scenes = [];
     try {
       anim = lottie.loadAnimation({ container: box, renderer: "svg", loop: false, autoplay: false,
-                                    animationData: JSON.parse(JSON.stringify(data)) });
+                                    animationData: lottieForScenes(data) });
       if (!anim.isLoaded) await new Promise((resolve) => { anim.addEventListener("DOMLoaded", resolve); setTimeout(resolve, 3000); });
       for (const f of at) {
         try {

@@ -124,6 +124,28 @@ def test_lottie_frames_draws_png_scenes_of_a_lottie(server):
     assert got["big"] == [[1024, 512]], got
     assert got["empty"] == [0, 0] and got["left"] == 0, got
     assert got["kept"] is True and got["playKept"] is True, got
+    # the copy lottie-web is given keeps a Lottie of the studio's kind as it is
+    assert got["cleanSame"] is True and got["real"] is True, got
+
+
+def test_lottie_frames_draws_a_lottie_from_outside_without_its_expressions_or_outside_files(server):
+    """lottie-web here is the full build: it evaluates a property's expression string (`x`) with eval and asks for an
+    image asset's or a font's file by the URL the Lottie names. A Lottie from outside (the reference path of the maker)
+    is drawn on the studio's own origin, where a script could call the studio's endpoints, so lottieFrames gives
+    lottie-web a copy without them. The control (the same Lottie handed to lottie-web as it is) runs the expression and
+    asks the other origin, which shows that the test would see it."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_lottie_frames.js"), server],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    got = json.loads(out)
+    assert got["errors"] == [], got
+    evil = got["evil"]
+    assert evil["scenes"] == 1 and evil["kept"] is True, evil  # (still drawn, the Lottie handed in untouched)
+    assert evil["expression"] is False and evil["outsideUrl"] is False, evil
+    assert evil["emptied"] == [True, True] and evil["embedded"] is True and evil["font"] == [None, "n"], evil
+    assert evil["ran"] == "undefined", evil  # (the expression did not run)
+    assert evil["asked"] == 0 and evil["hits"] == 0, evil  # (nothing asked of the other origin)
+    control = got["control"]
+    assert control["ran"] == "number" and control["asked"] > 0 and control["hits"] > 0, control
 
 
 def test_every_tab_opens_without_a_script_error(server):
