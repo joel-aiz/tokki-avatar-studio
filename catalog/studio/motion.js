@@ -387,6 +387,8 @@
       catch (e) { $("motion-summary").hidden = false; $("motion-summary").textContent = "서버에서 생성 상태를 받지 못했습니다: " + e.message; return; }
     }
     $("current").innerHTML = `모션 · <b>${esc(avatarLabel())}</b>`;
+    if (!manifest.motions?.[rigMotion]) rigMotion = "idle";  // (the picked motion is gone, deleted elsewhere)
+    if (!trashAsked) { trashAsked = true; refreshTrash(); }
     const sel = selection;
     const face = selectedItemId("faceexpression", sel) || "";
     const faceOk = FACE_PREFIXES.some((p) => face.startsWith(p));
@@ -423,6 +425,7 @@
     $("btn-reset-inline").disabled = items.every((x) => x.status === "missing");  // nothing made yet
     renderMotionFilter();
     updateSequence();
+    renderMotionActions();
     await renderMotionCards(sel, ready);
     await playRig(sel, ready(rigMotion));
   }
@@ -438,7 +441,6 @@
     const token = ++rigToken;
     const cards = $("motion-cards");
     cards.classList.toggle("editing", rigEditing);
-    cards.classList.toggle("managing", rigEditing && rigPickFor === "manage");
     cards.querySelectorAll(".frame").forEach(destroyAvatar);
     const names = Object.keys(manifest.motions || {}).filter((n) => rigFilter === "all" || motionKind(n) === rigFilter);
     const built = names.map((name) => {
@@ -474,27 +476,17 @@
         ? ` · ${esc(manifest.motionTypes?.types?.[mt] || mt)} 버전` : "";
       card.insertAdjacentHTML("beforeend", `<div class="name">${esc(motionLabel(name))}</div>` +
         `<div class="dur">${esc(name)} · ${(info.frames / info.fps).toFixed(1)}초${version}</div>`);
-      if (isUserMotion(name)) {  // made in the studio (u_...): kept as a file, sent elsewhere or removed in 관리
-        const acts = document.createElement("div");
-        acts.className = "actions user-acts";
-        acts.append(button("내보내기", null, (e) => { e.stopPropagation(); exportUserMotion(name); }),
-                    button("삭제", null, (e) => { e.stopPropagation(); deleteUserMotion(name); }));
-        acts.lastChild.classList.add("danger");
-        acts.firstChild.title = `${name}.json 파일로 내려받습니다. 다른 스튜디오에서 「가져오기」로 더합니다`;
-        acts.lastChild.title = "모션 파일과 아이템마다 만든 조각을 지웁니다";
-        card.appendChild(acts);
-      }
       card.onclick = () => {
         if (rigEditing) { const input = pick.querySelector("input"); input.checked = !input.checked; input.onchange({ target: input }); return; }
-        if (!playable) return;
-        if (rigSeqMode) {  // add in order, or take it out again
+        if (rigSeqMode) {  // add in order, or take it out again (only a motion that plays)
+          if (!playable) return;
           const at = rigSequence.indexOf(name);
           at < 0 ? rigSequence.push(name) : rigSequence.splice(at, 1);
           updateSequence();
           playRig(sel, true);
           return;
         }
-        rigMotion = name; renderMotion();
+        rigMotion = name; renderMotion();  // (one not generated yet too: the bar under the cards makes it, the preview rests)
       };
       if (!playable) card.title = "생성하면 재생할 수 있습니다";
       return { name, card, frame, playable };
@@ -536,6 +528,7 @@
       ? `${rigSequence.map(motionLabel).join(" → ")} (${rigSequence.length}개)`
       : "카드를 누른 순서대로 이어서 재생합니다. 다시 누르면 빠집니다.";
     $("btn-sequence-clear").disabled = !rigSequence.length;
+    $("motion-cards").classList.toggle("sequencing", rigSeqMode);
     $("motion-cards").querySelectorAll(".card").forEach((card) => {
       card.classList.toggle("selected", !rigSeqMode && card.dataset.motion === rigMotion);
       markSequence(card);
@@ -545,6 +538,7 @@
     rigSeqMode = !rigSeqMode;
     if (!rigSeqMode) rigSequence = [];
     updateSequence();
+    renderMotionActions();
     playRig(rigCtx.sel, rigCtx.ready?.(rigMotion));
   };
   $("btn-sequence-clear").onclick = () => { rigSequence = []; updateSequence(); playRig(rigCtx.sel, rigCtx.ready?.(rigMotion)); };
@@ -729,7 +723,7 @@
     $("btn-export-picked").hidden = kind !== "export";
     $("motion-edit-bar").hidden = !rigEditing;
     $("motion-cards").classList.toggle("editing", rigEditing);
-    $("motion-cards").classList.toggle("managing", kind === "manage");  // the studio's own motions: 내보내기, 삭제
+    renderMotionActions();  // (the bar gives way while motions are picked)
     if (!rigEditing) {  // leaving edit mode clears the picks
       rigChecked.clear();
       $("motion-cards").querySelectorAll(".card").forEach((c) => {
@@ -742,3 +736,112 @@
   }
   $("btn-edit-motions").onclick = () => setPicking(rigEditing && rigPickFor === "manage" ? null : "manage");
   $("btn-export-motions").onclick = () => setPicking(rigEditing && rigPickFor === "export" ? null : "export");
+
+  // ---------------------------------------------------------------- the picked motion's bar, and the 휴지통
+  // The bar under the cards (편집 / 삭제 / 생성 of the picked motion, any card, also one not generated yet). Hidden while
+  // 관리, Lottie 내보내기 or 이어 보기 pick motions (the cards mean something else then), or for a name the manifest lacks.
+  function renderMotionActions() {
+    const bar = $("motion-actions"), name = rigMotion;
+    bar.hidden = !manifest?.motions?.[name] || rigEditing || rigSeqMode;
+    if (bar.hidden) return;
+    const made = !!rigCtx.ready?.(name), mine = isUserMotion(name);
+    $("motion-actions-name").textContent = `${motionLabel(name)} (${name})`;
+    const trash = $("btn-motion-trash");
+    trash.disabled = !mine;  // (the motions of the code are not deleted)
+    trash.title = mine ? "휴지통으로 옮깁니다. 휴지통에서 복구할 수 있습니다" : "기본 모션은 지울 수 없습니다";
+    const gen = $("btn-motion-gen");
+    gen.textContent = made ? "다시 생성" : "생성";
+    gen.disabled = !rigCtx.faceOk || !!rigCtx.busy;
+    gen.title = !rigCtx.faceOk ? "이 아바타의 얼굴은 아직 모션을 지원하지 않습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요"
+      : rigCtx.busy ? "다른 작업이 끝난 뒤에 할 수 있습니다"
+      : made ? "이 모션의 조각을 아이템마다 다시 만들어 덮어씁니다" : "이 모션의 조각을 아이템마다 만듭니다. 만들면 재생됩니다";
+  }
+  $("btn-motion-edit").onclick = () => editMotion(rigMotion);
+  $("btn-motion-gen").onclick = () => startJob({ motions: [rigMotion], force: true });
+  $("btn-motion-trash").onclick = () => trashMotion(rigMotion);
+
+  const userMotionsPost = (body) => fetchJson("api/user-motions", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // 삭제: a designer motion's file to the trash and its rigged fragments removed (a delete job, followed as the jobs are when
+  // none is going). The motion leaves the picks: the picked one goes back to idle, the 이어 보기 list and the checks lose it.
+  async function trashMotion(name) {
+    if (!isUserMotion(name)) return;
+    const what = `'${motionLabel(name)}'(${name})`;
+    if (!confirm(`${what}\n휴지통으로 옮깁니다. 휴지통에서 복구할 수 있고, 아이템마다 만든 조각은 지워집니다`)) return;
+    let got;
+    try { got = await userMotionsPost({ action: "delete", name }); }
+    catch (e) { toast("지우지 못했습니다: " + e.message); return; }
+    rigChecked.delete(name);
+    rigSequence = rigSequence.filter((n) => n !== name);
+    if (rigMotion === name) rigMotion = "idle";
+    try { await refreshManifest(); } catch { /* keep the old one */ }
+    toast(`${what}을 휴지통으로 옮겼습니다` + (got.job ? " · 아이템 조각을 지우는 중" : ""));
+    if (got.job && !jobBusy()) { rigJob = got.job; pollJob(got.job.id); }
+    refreshTrash();
+    if (mode === "motion") renderMotion();
+  }
+
+  // 휴지통 (n) on the filter row: the count (asked of the server when the tab first draws and after each change), and the
+  // list of the deleted designer motions under the row. The server's words go in as text only.
+  let trashItems = [], trashAsked = false;
+  const trashOpen = () => $("btn-trash").getAttribute("aria-pressed") === "true";
+  async function refreshTrash() {
+    try { trashItems = (await userMotionsPost({ action: "trashed" })).items || []; }
+    catch { /* keep the old list: the count is shown as it was */ }
+    $("btn-trash").textContent = `휴지통 (${trashItems.length})`;
+    renderTrash();
+  }
+  function localStamp(iso) {  // "YYYY-MM-DD HH:MM" in the local time of an ISO time ("" when it is none)
+    const d = new Date(iso), p = (n) => String(n).padStart(2, "0");
+    return isNaN(d) ? "" : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  function renderTrash() {
+    const box = $("motion-trash");
+    box.hidden = !trashOpen();
+    if (box.hidden) return;
+    const text = (tag, cls, value) => Object.assign(document.createElement(tag), { className: cls, textContent: value });
+    const head = text("div", "head", "");
+    head.append(text("b", "", "휴지통"),
+                text("span", "note", "지운 디자이너 모션입니다. 복구하면 모션 목록에 다시 들어오고, 생성하면 재생됩니다"),
+                text("span", "spacer", ""),
+                button("닫기", null, () => { $("btn-trash").setAttribute("aria-pressed", "false"); renderTrash(); }));
+    box.replaceChildren(head);
+    if (!trashItems.length) { box.append(text("p", "empty", "휴지통이 비어 있습니다")); return; }
+    const list = document.createElement("ul");
+    for (const it of trashItems) {
+      const li = document.createElement("li"), what = text("span", "what", "");
+      what.append(text("span", "", String(it.label)),
+                  text("span", "where", `${it.name} · 지운 때 ${localStamp(it.trashed)}`));
+      const restore = button("복구", null, () => restoreMotion(it, li));
+      const purge = button("영구 삭제", null, () => purgeMotion(it, li));
+      purge.classList.add("danger");
+      li.append(what, restore, purge);
+      list.append(li);
+    }
+    box.append(list);
+  }
+  $("btn-trash").onclick = () => {
+    $("btn-trash").setAttribute("aria-pressed", String(!trashOpen()));
+    renderTrash();
+    if (trashOpen()) refreshTrash();  // (the list as the folder has it now)
+  };
+  const lockRow = (li) => li.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  async function restoreMotion(it, li) {
+    lockRow(li);
+    try {
+      const got = await userMotionsPost({ action: "restore", id: it.id });
+      try { await refreshManifest(); } catch { /* the list shows it next time */ }
+      toast(`복구했습니다: ${motionLabel(got.name)} (${got.name}). 생성하면 재생됩니다`);
+    } catch (e) { toast("복구하지 못했습니다: " + e.message); }
+    await refreshTrash();
+    if (mode === "motion") renderMotion();
+  }
+  async function purgeMotion(it, li) {
+    if (!confirm(`'${it.label}'(${it.name})을 영구 삭제할까요? 되돌릴 수 없습니다.`)) return;
+    lockRow(li);
+    try {
+      await userMotionsPost({ action: "purge", id: it.id });
+      toast(`'${it.label}'(${it.name})을 영구 삭제했습니다`);
+    } catch (e) { toast("영구 삭제하지 못했습니다: " + e.message); }
+    await refreshTrash();
+  }

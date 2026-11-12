@@ -46,7 +46,7 @@
     all.checked = names.length > 0 && names.every((n) => rigChecked.has(n));
     all.indeterminate = !all.checked && names.some((n) => rigChecked.has(n));
     $("btn-gen-picked").textContent = picked.length ? `생성 (${picked.length})` : "생성";
-    $("btn-del-picked").textContent = picked.length ? `삭제 (${picked.length})` : "삭제";
+    $("btn-del-picked").textContent = picked.length ? `초기화 (${picked.length})` : "초기화";
     $("btn-gen-picked").disabled = !picked.length || !rigCtx.faceOk || rigCtx.busy;
     $("btn-del-picked").disabled = !picked.length || rigCtx.busy || !picked.some((n) => motionHave(n));
     const exportable = picked.filter((n) => rigCtx.ready?.(n)).length;
@@ -61,11 +61,12 @@
     });
     updatePickButtons();
   };
-  // the motions deleted from a selection's items, or from a list of items (the 채팅: both avatars'), once confirmed
+  // the motions reset (their fragments deleted, the motions stay in the list) from a selection's items, or from a list of
+  // items (the 채팅: both avatars'), once confirmed
   function deleteMotions(names, { sel = selection, items = null, who = "이 아바타" } = {}) {
     if (!names.length) return;
     const what = names.length === 1 ? `'${motionLabel(names[0])}' 모션을` : `모션 ${names.length}개를`;
-    if (!confirm(`${who}의 아이템 ${(items || selectedItems(sel)).length}개에서 ${what} 삭제할까요?\n` +
+    if (!confirm(`${who}의 아이템 ${(items || selectedItems(sel)).length}개에서 ${what} 초기화할까요?\n` +
                  "생성 결과는 아이템 단위로 공유되므로, 같은 아이템(기본 몸·얼굴 포함)을 쓰는 다른 아바타에서도 사라집니다.")) return;
     startJob({ motions: names, action: "delete", sel, items });
   }

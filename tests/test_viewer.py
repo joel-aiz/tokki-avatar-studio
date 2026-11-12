@@ -255,6 +255,70 @@ def test_picked_motions_play_one_after_another(server):
     assert shown["speed"] == "2" and shown["settingsClosed"]  # 2x picked in the gear's settings, closed again
 
 
+def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, monkeypatch):  # noqa: F811
+    """The 모션 tab's bar under the cards: any card is picked (also one not generated yet, the preview its still avatar),
+    with 편집 / 삭제 / 생성 (다시 생성 for one that plays) of that motion; the default motion cannot be deleted; 편집 opens
+    the maker on that motion; a designer motion goes to the 휴지통 (count, list, 복구, 영구 삭제) and the pick bar of 관리
+    says 초기화; the old 가져오기 of a motion file and the cards' own 내보내기 / 삭제 are gone."""
+    import dataclasses
+
+    import user_motions
+    mine = tmp_path / "user_motions"
+    monkeypatch.setattr(user_motions, "USER_MOTIONS_DIR", mine)  # (a folder of the test's own: never the real one)
+    wave = catalog_rig.all_motions()["wave"]
+    user_motions.save("u_test", "시험 모션", "동작", dataclasses.replace(wave, name="u_test"), {}, "", None)
+    for url in run_server(store, {"AVATAR_USER_MOTIONS_DIR": str(mine)}):
+        done = subprocess.run(["node", str(ROOT / "tests" / "viewer_motion_actions.js"), url,
+                               json.dumps(SELECTIONS["face2"]), "u_test"], capture_output=True, text=True, cwd=ROOT)
+    assert done.returncode == 0, done.stderr[-2000:]
+    got = json.loads(done.stdout)
+    assert got["errors"] == [], got
+    assert got["gone"] == {"importButton": False, "importFile": False, "userActs": 0}, got["gone"]
+    assert got["trashButtonFirst"] == "휴지통 (0)", got
+    # the picked motion from the start is idle; the bar sticks to the panel's bottom
+    start = got["noneYet"]
+    assert start["shown"] and start["rigMotion"] == "idle" and start["name"].endswith(" (idle)"), start
+    assert start["position"] == "sticky" and start["bottom"] == "0px", start
+    assert int(start["zIndex"]) > 1001, start  # (over the cards' badges and checkboxes, z-index 1000 and 1001)
+    # a card not generated yet: picked (a mark on it), the bar with 생성, the preview the still avatar
+    pending = got["pending"]
+    assert pending["shown"] and pending["rigMotion"] == "u_test" and pending["selected"] == ["u_test"], pending
+    assert pending["name"] == "시험 모션 (u_test)", pending
+    assert (pending["edit"]["text"], pending["trash"]["text"], pending["gen"]["text"]) == ("편집", "삭제", "생성"), pending
+    assert not pending["edit"]["disabled"] and not pending["trash"]["disabled"] and not pending["gen"]["disabled"], pending
+    assert "pending" in got["pendingCardClass"] and "selected" in got["pendingCardClass"], got
+    assert got["pendingFrame"]["empty"] is False and got["pendingFrame"]["svg"] >= 1, got["pendingFrame"]
+    assert got["editMine"] == {"mode": "create", "base": "u_test", "panel": True}, got["editMine"]
+    # a generated card: 다시 생성; the default motion cannot be deleted
+    idle = got["idle"]
+    assert idle["rigMotion"] == "idle" and idle["gen"]["text"] == "다시 생성" and not idle["gen"]["disabled"], idle
+    assert idle["trash"]["disabled"] and idle["trash"]["title"] == "기본 모션은 지울 수 없습니다", idle
+    assert got["editIdle"] == {"mode": "create", "base": "idle"}, got["editIdle"]
+    # 관리, 내보내기 and 이어 보기 hide the bar and give it back; 관리's delete button is 초기화
+    assert got["manage"]["bar"]["shown"] is False and got["manage"]["bar"]["hidden"] is True, got["manage"]
+    assert got["manage"]["del"] == {"text": "초기화", "title": "선택한 모션의 생성된 조각을 지웁니다(모션은 목록에 남습니다)"}, got["manage"]
+    assert got["manage"]["picked"] == "초기화 (1)", got["manage"]
+    assert got["manageClosed"] is True and got["exporting"] is False, got
+    assert got["sequence"] is False and got["sequenceClosed"] is True, got
+    assert got["sequencePending"] == {"rigMotion": "idle", "sequence": 0}, got  # (a card not generated is not added to 이어 보기)
+    # the designer motion deleted while picked, in the sequence list and the checks: to the trash
+    assert got["dialogs"][0] == "'시험 모션'(u_test)\n휴지통으로 옮깁니다. 휴지통에서 복구할 수 있고, 아이템마다 만든 조각은 지워집니다", got["dialogs"]
+    deleted = got["deleted"]
+    assert deleted["state"] == {"rigMotion": "idle", "sequence": ["idle"], "checked": False}, deleted
+    assert deleted["trash"]["button"] == "휴지통 (1)" and deleted["trash"]["open"] is False, deleted
+    assert got["trashOpen"]["open"] is True and got["trashOpen"]["pressed"] == "true", got["trashOpen"]
+    assert len(got["trashOpen"]["rows"]) == 1 and got["trashOpen"]["rows"][0]["buttons"] == ["복구", "영구 삭제"], got["trashOpen"]
+    assert "시험 모션" in got["trashNames"] and "u_test" in got["trashNames"] and got["trashStamp"] is True, got["trashNames"]
+    # 복구: the card is back, the count 0
+    assert got["restored"]["toast"] == "복구했습니다: 시험 모션 (u_test). 생성하면 재생됩니다", got["restored"]
+    assert got["restored"]["trash"]["button"] == "휴지통 (0)" and got["restored"]["trash"]["rows"] == [], got["restored"]
+    assert got["restored"]["trash"]["empty"] is True, got["restored"]
+    # 영구 삭제: gone for good (a confirm that cannot be undone)
+    assert len(got["dialogs"]) == 3 and got["dialogs"][-1] == "'시험 모션'(u_test)을 영구 삭제할까요? 되돌릴 수 없습니다.", got["dialogs"]
+    assert got["purged"]["card"] is False and got["purged"]["trash"]["button"] == "휴지통 (0)", got["purged"]
+    assert not (mine / "u_test.json").exists() and list((mine / ".trash").iterdir()) == []
+
+
 def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):  # noqa: F811
     """Lottie 내보내기: the motions picked under it are written together to a new output/<YYYY-MM-DD_NN>/<motion>.json,
     each the Lottie the page composes for the preview; its own button in the pick bar, not 관리's 생성·삭제."""

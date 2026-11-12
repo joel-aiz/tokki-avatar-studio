@@ -180,7 +180,7 @@
   .warn { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
   .warn[hidden] { display: none; }
   .card .dur { font-size: 11.5px; color: var(--muted); }
-  .card.pending { cursor: default; }
+  #motion-cards.sequencing .card.pending { cursor: default; }  /* (a card not generated yet is picked, but not added to 이어 보기) */
   .card .pick { position: absolute; top: 6px; left: 6px; z-index: 1001; display: grid; place-items: center;
                 width: 26px; height: 26px; background: transparent; cursor: pointer; }
   #motion-cards:not(.editing) .pick { display: none; }
@@ -426,7 +426,20 @@
   .card.new-motion .plus { aspect-ratio: 200 / 280; display: grid; place-items: center; border: 1.5px dashed var(--line);
                            border-radius: 10px; font-size: 44px; font-weight: 300; color: var(--muted); }
   .card.new-motion:hover .plus { color: var(--accent); border-color: var(--accent); }
-  #motion-cards:not(.managing) .user-acts { display: none; }
+  /* 모션 탭's bar of the picked motion (renderMotionActions): stays at the bottom of the panel while the cards scroll (over the
+     cards' own badges and checkboxes, z-index 1000+, under the toast and the boxes asked for) */
+  .motion-actions { position: sticky; bottom: 0; z-index: 1100; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+                    margin-top: 12px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+                    box-shadow: 0 -2px 8px rgba(0, 0, 0, .08); }
+  .motion-actions[hidden] { display: none; }
+  .motion-actions .spacer { flex: 1; }
+  .motion-actions-name { font-size: 13px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+  /* 휴지통 (the .checks box, its lines without a pointer or a picture) */
+  .checks.trash .head .note { margin: 0; }
+  .checks.trash li { cursor: default; align-items: center; }
+  .checks.trash li:hover { border-color: var(--line); }
+  .checks.trash li .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .checks.trash .empty { padding: 8px 0 0; }
   .create-top { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
   .create-top h2 { font-size: 16px; margin: 0; }
   .create-top .spacer { flex: 1; }
@@ -739,10 +752,10 @@
           <button type="button" id="btn-edit-motions" aria-pressed="false">관리</button>
           <button type="button" id="btn-export-motions" aria-pressed="false" title="모션을 골라 Lottie(JSON)로 output/ 폴더에 저장합니다">Lottie 내보내기</button>
           <button type="button" id="btn-check-motions" title="이 아바타의 모든 모션을 프레임마다 그려 깜빡임·급변·시작/끝 자세·몸 앞 팔을 봅니다">점검</button>
-          <button type="button" id="btn-import-motion" title="다른 스튜디오에서 내보낸 모션 파일(JSON)을 이 스튜디오의 모션으로 더합니다. 같은 이름이 있으면 새 이름으로 들어옵니다">가져오기</button>
-          <input type="file" id="import-motion-file" accept="application/json,.json" hidden>
+          <button type="button" id="btn-trash" aria-pressed="false" title="지운 디자이너 모션을 복구하거나 영구 삭제합니다">휴지통 (0)</button>
         </div>
         <div class="checks" id="motion-check" hidden></div>
+        <div class="checks trash" id="motion-trash" hidden></div>
         <div class="sequence-bar" id="sequence-bar" hidden>
           <span id="sequence-text"></span>
           <span class="spacer"></span>
@@ -752,10 +765,18 @@
           <label class="select-all"><input type="checkbox" id="pick-all"> 전체 선택</label>
           <span class="spacer"></span>
           <button type="button" class="primary" id="btn-gen-picked" title="선택한 모션을 생성합니다. 이미 있으면 덮어씁니다">생성</button>
-          <button type="button" class="danger" id="btn-del-picked" title="선택한 모션을 삭제합니다">삭제</button>
+          <button type="button" class="danger" id="btn-del-picked" title="선택한 모션의 생성된 조각을 지웁니다(모션은 목록에 남습니다)">초기화</button>
           <button type="button" class="primary" id="btn-export-picked" hidden title="선택한 모션을 미리보기에서 재생되는 그대로 output/&lt;아바타 이름&gt;/&lt;모션&gt;.json 에 저장합니다. 생성되지 않은 모션은 뺍니다">내보내기</button>
         </div>
         <div class="cards" id="motion-cards"></div>
+        <!-- the picked motion's actions (motion.js renderMotionActions): stuck to the panel's bottom while the cards scroll -->
+        <div class="motion-actions" id="motion-actions" hidden>
+          <span class="motion-actions-name" id="motion-actions-name"></span>
+          <span class="spacer"></span>
+          <button type="button" id="btn-motion-edit" title="이 모션을 베이스로 새 모션을 만듭니다">편집</button>
+          <button type="button" class="danger" id="btn-motion-trash">삭제</button>
+          <button type="button" class="primary" id="btn-motion-gen">생성</button>
+        </div>
       </div>
     </div>
 
