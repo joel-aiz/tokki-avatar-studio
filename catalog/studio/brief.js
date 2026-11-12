@@ -481,26 +481,29 @@
   // marks' place (markPlaceBox). With every part ticked one box around them all instead, named 전체. None drawn for a
   // piece that is not four numbers with an area
   const SCOPE_TAG = 20, SCOPE_TAG_PAD = 5;  // (the tag's font size and padding, canvas px: as the CSS's .scope-name)
+  const SCOPE_BIG = new Set(["head", "body"]);
   const isPiece = (b) => Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) && b[2] > b[0] && b[3] > b[1];
   function scopeBoxesSvg(parts, face) {
     const n = overlayNum, rects = [], tags = [];
     const piecesOf = (p) => (p === "mark" ? [markPlaceBox(face)]
       : parts && Object.hasOwn(parts, p) && Array.isArray(parts[p]) ? parts[p] : []).filter(isPiece);
-    let groups = scopeBoxParts().map((p) => [PART_NAMES.get(p) || p, piecesOf(p)]);
+    let groups = scopeBoxParts().map((p) => [PART_NAMES.get(p) || p, piecesOf(p), p]);
     if (SCOPE_PARTS.every((p) => createScopeParts.has(p))) {
       const all = groups.flatMap(([, pieces]) => pieces);
       groups = all.length ? [["전체", [[Math.min(...all.map((b) => b[0])), Math.min(...all.map((b) => b[1])),
-                                        Math.max(...all.map((b) => b[2])), Math.max(...all.map((b) => b[3]))]]]] : [];
+                                        Math.max(...all.map((b) => b[2])), Math.max(...all.map((b) => b[3]))]], "all"]] : [];
     }
-    for (const [name, pieces] of groups) {
+    for (const [name, pieces, p] of groups) {
+      // (고개 and 몸 in their own colour: their big boxes hold the others', CSS's [data-big])
+      const big = SCOPE_BIG.has(p) ? ' data-big="1"' : "";
       let named = false;
       for (const b of pieces) {
-        rects.push(`<rect class="scope-rect" x="${n(b[0])}" y="${n(b[1])}" width="${n(b[2] - b[0])}" height="${n(b[3] - b[1])}"/>`);
+        rects.push(`<rect class="scope-rect" x="${n(b[0])}" y="${n(b[1])}" width="${n(b[2] - b[0])}" height="${n(b[3] - b[1])}"${big}/>`);
         if (!named) {
           const h = SCOPE_TAG + SCOPE_TAG_PAD;
           const w = [...name].length * SCOPE_TAG + 2 * SCOPE_TAG_PAD;  // (a Hangul letter about as wide as the font is tall)
           const y = b[1] >= h ? b[1] - h : b[3];
-          tags.push(`<rect class="scope-tag" x="${n(b[0])}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="4"/>` +
+          tags.push(`<rect class="scope-tag" x="${n(b[0])}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="4"${big}/>` +
             `<text class="scope-name" x="${n(b[0] + SCOPE_TAG_PAD)}" y="${n(y + h - SCOPE_TAG_PAD - 1)}">${esc(name)}</text>`);
         }
         named = true;

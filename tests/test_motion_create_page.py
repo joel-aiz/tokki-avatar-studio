@@ -241,6 +241,8 @@ def test_the_parts_in_the_scope_are_boxed_on_the_preview_and_the_boxes_can_be_hi
     # all ticked: one box around every part's pieces and the marks' place, named 전체
     assert out["all"] == {"names": ["전체"], "rects": 1, "view": False, "rect": [180, 100, 320, 300]}, out["all"]
     assert out["some"] == {"names": ["입", "볼"], "rects": 3}, out["some"]
+    # 고개 (and 몸) in their own colour, line and tag; the eyes not (two eyes, the head, then the tags: 눈, 고개)
+    assert out["big"] == ["rect", "rect", "rect:big", "tag", "tag:big"], out["big"]
     # 기호: the square of the middle mark's size (3.5 r on a face of r 30) around the spot [350, 190]; its tag above it
     assert out["mark"]["names"] == ["기호"] and out["mark"]["rect"] == pytest.approx([297.5, 137.5, 105, 105]), out["mark"]
     x, y, w, h = out["mark"]["tag"]

@@ -373,6 +373,9 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.all = { names: names(), rects: rects(), view: overlay().hidden, rect: rect() };
     only("mouth", "cheeks");
     out.some = { names: names(), rects: rects() };
+    only("head", "eyes");
+    out.big = [...element("brief-overlay").innerHTML.matchAll(/<rect class="scope-(rect|tag)"[^>]*?(data-big="1")?\/>/g)]
+      .map((m) => `${m[1]}${m[2] ? ":big" : ""}`);
     only("mark");
     out.mark = { names: names(), rect: rect(),
                  tag: /<rect class="scope-tag" x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)"/
