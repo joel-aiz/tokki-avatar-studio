@@ -981,9 +981,10 @@ def read_marker(marker):
     """(label, kind, name, Motion) of the marker (what export_lottie writes in a Lottie's meta[MARKER_KEY]) of a Lottie
     handed in; ValueError (UNREADABLE_MARKER and why, Korean) unless it is a marker of this format: its label not blank,
     at most IMPORT_LABEL_MAX characters and with no line break or control character, its name none or a motion's name
-    (MOTION_NAME), its motion one motion_data reads (of at most IMPORT_FRAMES_MAX frames) whose graphics are as the
-    maker leaves them (user_motions._check_graphics: a file is not a paid answer, nothing is fixed). A kind that is none
-    of user_motions.KINDS is 동작. What the file holds is never quoted back."""
+    (MOTION_NAME), its motion one motion_data.check_motion_data passes (its name, frames, names, keys, eases and colors:
+    what reaches the AI's prompt and the screen is as the studio's own motions are; at most IMPORT_FRAMES_MAX frames)
+    whose graphics are as the maker leaves them (user_motions._check_graphics: a file is not a paid answer, nothing is
+    fixed). A kind that is none of user_motions.KINDS is 동작. What the file holds is never quoted back."""
     def unreadable(why):
         return ValueError(f"{UNREADABLE_MARKER}: {why}")
     if not isinstance(marker, dict):
@@ -1002,13 +1003,13 @@ def read_marker(marker):
     if not isinstance(data, dict):
         raise unreadable("모션 데이터가 없습니다")
     try:
+        motion_data.check_motion_data(data, IMPORT_FRAMES_MAX)
+    except ValueError as e:   # (a fixed sentence: it never has what the file holds in it)
+        raise unreadable(str(e)) from None
+    try:
         motion = motion_data.motion_from_data(data)
     except Exception:  # noqa: BLE001 - whatever is wrong with the data, it is one answer
         raise unreadable("모션 데이터의 모양이 맞지 않습니다") from None
-    frames, fps = motion.frames, motion.fps
-    if type(frames) is not int or not 1 <= frames <= IMPORT_FRAMES_MAX \
-            or isinstance(fps, bool) or not isinstance(fps, (int, float)) or not 0 < fps <= 240:
-        raise unreadable("프레임 수나 초당 프레임이 맞지 않습니다")
     try:
         user_motions._check_graphics(motion, data.get("graphics"))
     except Exception:  # noqa: BLE001 - its sentences quote the file's own words: not sent back
