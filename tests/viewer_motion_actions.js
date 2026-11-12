@@ -84,8 +84,23 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.idle = await bar();
     await page.click('#btn-motion-edit');
     out.editIdle = await page.evaluate(() => ({ mode, base: document.getElementById('create-base').value }));
+    // the maker plays that motion while no draft is shown (the base as it is, on this avatar)
+    await page.waitForFunction(() => createPlaying && /베이스/.test(document.getElementById('create-status').textContent),
+      { timeout: 120000 });
+    out.editPlays = await page.evaluate(() => ({ playing: createPlaying, status: document.getElementById('create-status').textContent,
+      layers: document.querySelectorAll('#frame .layer svg').length }));
     await page.click('#btn-create-back');
     await page.waitForSelector(card(mine));
+    // the '+' card lets the pick go: the maker anew (no base), and back in the tab idle is picked with its bar closed
+    await page.click(card(mine));
+    await page.waitForFunction((m) => rigMotion === m, { timeout: 60000 }, mine);
+    await page.click('#motion-cards .card.new-motion');
+    out.plusMaker = await page.evaluate(() => ({ mode, base: document.getElementById('create-base').value }));
+    await page.click('#btn-create-back');
+    await page.waitForSelector(card(mine));
+    out.plusBack = await bar();
+    await page.click(card('idle'));  // (a card picked again: the bar back for what follows)
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('motion-actions')).display !== 'none', { timeout: 60000 });
 
     // 관리 and 이어 보기 hide the bar (and give it back); 관리's delete button is 초기화
     await page.click('#btn-edit-motions');

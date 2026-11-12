@@ -263,7 +263,8 @@
   // the preview's line: the area's alone with no draft shown, after the draft's with one (none while a card is open)
   function areaSay() {
     if (mode !== "create" || createBrief) return;
-    if (!createDrafts.some((x) => x.v === createShown)) { if (createAreaOn) createStatus(areaStatus()); return; }
+    // (no draft and no base: the area's line alone; a base played keeps its line before it)
+    if (!createDrafts.some((x) => x.v === createShown) && !$("create-base").value) { if (createAreaOn) createStatus(areaStatus()); return; }
     createStatus(createDraftLine + (createAreaOn ? ` · ${areaStatus()}` : ""));
   }
   // what the preview says while 「사용자 설정」 is on
@@ -311,7 +312,26 @@
       `AI 없이 만듭니다(돈 들지 않음)">되돌리기</button></div>`).join("")}</div>`;
   }
 
-  function openCreate() { setMode("create"); }
+  // the '+' card (새 모션 만들기): a new motion from nothing. The motion tab's pick is let go (its bar closed, the picked
+  // motion idle again, as when the tab opens) and the maker starts anew: no base, no mark, nothing going on from, no card,
+  // an empty request, no reference images, every part in 고칠 범위, 사용자 설정 off, no draft shown (the drafts made stay
+  // in the history)
+  function openCreate() {
+    if (typeof releaseMotionPick === "function") releaseMotionPick();  // (motion.js; not loaded in the maker's node tests)
+    closeBrief();
+    clearContinuing(false);
+    setCreateBase("");
+    setCreateMark("");
+    $("create-request").value = "";
+    createImages = [];
+    renderCreateImage();
+    SCOPE_PARTS.forEach((p) => createScopeParts.add(p));
+    createScopeOpen = false;
+    if (createAreaOn) setCreateArea(false);
+    createShown = 0;
+    setMode("create");
+    $("create-request").focus();
+  }
   // what the motion tab's 편집 bar calls: the maker opened on that motion as the base. Nothing to go on from (the card and the
   // chip end without the boxes going back), no mark, an empty request box with the focus; 고칠 범위 stays the designer's. A make
   // going does not keep it from opening (the buttons show it)
@@ -329,6 +349,10 @@
     createMarkWanted = "";
     $("create-request").value = "";
     $("create-request").focus();
+    // (the preview plays that motion: no draft shown, the base played as it is)
+    createShown = 0;
+    renderCreateHistory();
+    showCreateDraft();
     fetchJson("api/motion-create/base-marks", { method: "POST", headers: { "Content-Type": "application/json" },
                                                 body: JSON.stringify({ base: name }) })
       .then((got) => {
@@ -1133,7 +1157,9 @@
       createStatus(briefStatus());
       return;
     }
-    if (!d) {  // (no draft: the avatar at rest; 「사용자 설정」's box drawn over it)
+    const base = $("create-base").value;
+    if (!d && base) { showCreateBase(base, token, still); return; }
+    if (!d) {  // (no draft and no base: the avatar at rest; 「사용자 설정」's box drawn over it)
       still();
       createStatus(createAreaOn ? areaStatus() : "요청을 쓰고 「지시서 만들기」나 「바로 만들기」를 누르면 여기에서 재생됩니다.");
       return;
@@ -1170,6 +1196,44 @@
       (res.missing?.length ? ` · 빠진 아이템 ${res.missing.length}개` : "") +
       (res.made?.length ? ` · 아이템 ${res.made.length}개를 준비함` : ""));
   }
+  // no draft shown and a base chosen (편집 of a motion, or one picked in the box): the base played as it is on the avatar
+  // (api/motion-create/preview with "base", kept by the base and the avatar), the request's line after its own; the
+  // avatar at rest when it cannot be (a face not supported, the server refusing)
+  async function showCreateBase(base, token, still) {
+    const say = (text) => {
+      createDraftLine = text;
+      createStatus(`${text} · 요청을 쓰고 「지시서 만들기」나 「바로 만들기」를 누르면 시안이 여기에서 재생됩니다` +
+                   (createAreaOn ? ` · ${areaStatus()}` : ""));
+    };
+    const name = baseLabel(base);
+    const face = selectedItemId("faceexpression", selection) || "";
+    if (!FACE_PREFIXES.some((p) => face.startsWith(p))) {
+      still();
+      say(`베이스 ${name} · 이 아바타의 얼굴은 아직 모션을 지원하지 않습니다`);
+      return;
+    }
+    const sel = effectiveSelection(selection), key = `base:${base} ${JSON.stringify(sel)}`;
+    let res = createPreviews.get(key);
+    if (!res) {
+      still();
+      say(`베이스 ${name} 준비 중… (처음 쓰는 아이템은 준비하느라 더 걸립니다)`);
+      try {
+        res = await fetchJson("api/motion-create/preview", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base, selection: sel }) });
+        createPreviews.set(key, res);
+      } catch (e) {
+        if (token === createPreviewToken && mode === "create") { still(); say(`베이스 ${name} · 재생하지 못했습니다: ${e.message}`); }
+        return;
+      }
+    }
+    if (token !== createPreviewToken || mode !== "create") return;
+    if (!res.lottie) { still(); say(`베이스 ${name} · 조각이 없는 아이템이 있어 재생하지 못했습니다`); return; }
+    playCreateLottie(res.lottie);
+    renderBriefOverlay();  // (the mark picked not drawn over the base played: it plays its own)
+    say(`베이스 ${name} · ${(res.frames / res.lottie.fr).toFixed(1)}초`);
+  }
+  // the base box changed by hand: the preview plays it while no draft is shown
+  $("create-base").onchange = () => { if (mode === "create" && !createDrafts.some((x) => x.v === createShown)) showCreateDraft(); };
   function playCreateLottie(data) {  // as playRig: the player's play, bar, speed and loop work on frame._anims
     const frame = $("frame");
     destroyAvatar(frame);

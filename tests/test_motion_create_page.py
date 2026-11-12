@@ -372,7 +372,8 @@ def test_an_area_drawn_for_user_setting_picks_the_parts_it_covers_and_goes_with_
     assert out["briefBody"]["scope"] == out["scope"] and out["briefBody"]["area"] == out["area"], out["briefBody"]
     # the draft made is played, with the box kept over it to drag (and going with the next make)
     after = out["afterMake"]
-    assert after["played"] == 1 and after["area"] == out["area"] and "v1" in after["status"], after
+    # (played twice: the base chosen, while no draft was shown, then v1)
+    assert after["played"] == 2 and after["area"] == out["area"] and "v1" in after["status"], after
     assert after["overlay"]["hidden"] is False and "brief-box" in after["overlay"]["html"], after
     # another avatar's parts being asked: the box's parts of the last one stay in the scope till they come
     assert out["asking"] == out["scope"], out["asking"]
@@ -468,6 +469,8 @@ def test_a_mark_picked_under_the_base_shows_on_the_preview_and_joins_the_parts_t
     assert out["cardMake"]["mark"] == "anger" and out["cardMake"]["brief"], out["cardMake"]
     # not over a draft played (it plays the mark brought in itself); at rest again, drawn again
     assert out["overDraft"]["played"] >= 1 and "mark-pick" not in out["overDraft"]["overlay"]["html"], out["overDraft"]
+    plays = out["basePlays"]  # (no draft shown, the base chosen: the base plays with its own mark)
+    assert plays["played"] == 1 and "mark-pick" not in plays["overlay"]["html"] and "베이스" in plays["status"], plays
     assert "mark-pick" in out["atRest"]["html"] and out["atRest"]["hidden"] is False, out["atRest"]
     # in the box ([300, 170]-[360, 230]): in its middle, fitted to it (grown or shrunk), the box over it
     x0, y0, x1, y1 = out["boxed"]["drawn"]
@@ -724,6 +727,18 @@ def test_a_draft_is_saved_under_a_new_name_and_a_taken_name_is_asked_again():
     assert out["longName"]["label"] == ("u_" + "a" * 40)[:40] and len(out["longName"]["label"]) == 40, out["longName"]
 
 
+def test_the_new_motion_card_opens_the_maker_anew():
+    """The '+' card after 편집 left the maker on a base: no base, no mark, nothing going on from, no card, an empty request,
+    no images, every part in 고칠 범위, 사용자 설정 off, no draft shown and the avatar at rest; the drafts stay listed."""
+    out = run("open-new")
+    before, after = out["before"], out["after"]
+    assert before["base"] == "sad" and before["mark"] == "anger" and before["images"] == 1 and before["area"] is True, before
+    assert before["chip"] is False and before["card"] is False and before["scope"]["mode"] == "parts", before
+    assert after == {**after, "mode": "create", "base": "", "mark": "", "request": "", "images": 0, "area": False, "shown": 0,
+                     "chip": True, "card": True, "drafts": 1, "playing": False}, after
+    assert after["scope"] == {"mode": "all", "parts": []}, after
+
+
 def test_edit_motion_opens_the_maker_on_that_base_with_the_rest_cleared():
     """What the motion tab's 편집 bar calls: the maker on the motion as the base, no mark, nothing going on from, the
     request box empty and focused; 고칠 범위 is the designer's and stays; a make going does not keep it from opening."""
@@ -743,11 +758,13 @@ def test_edit_motion_opens_the_maker_on_that_base_with_the_rest_cleared():
     assert fresh["base"] == "wave" and fresh["baseDisabled"] is False, fresh
     busy = out["busy"]
     assert busy["mode"] == "create" and busy["base"] == "sad" and busy["buttons"] == [True, True], busy
-    # a motion that plays a mark (화남's 빠직): that mark picked in the 기호 box and drawn on the preview; a motion
-    # without one leaves the box at 「선택 안 함」 (wave, sad above)
+    # a motion that plays a mark (화남's 빠직): that mark picked in the 기호 box; a motion without one leaves the box at
+    # 「선택 안 함」 (wave, sad above). The preview plays the motion itself (its own 빠직 in it: the still one not drawn over)
     mark = out["withMark"]
     assert mark["asked"] == {"base": "angry"} and mark["base"] == "angry", mark
-    assert mark["mark"] == "anger" and mark["createMark"] == "anger" and mark["overlay"] is True, mark
+    assert mark["mark"] == "anger" and mark["createMark"] == "anger" and mark["overlay"] is False, mark
+    assert mark["preview"] == {"base": "angry", "selection": {"faceexpression": "faceexpression001-01"}}, mark
+    assert mark["playing"] is True and mark["shown"] == 0 and "베이스" in mark["status"], mark
     assert out["byHand"]["createMark"] == "exclaim", out["byHand"]  # (set by hand before the answer: kept)
 
 

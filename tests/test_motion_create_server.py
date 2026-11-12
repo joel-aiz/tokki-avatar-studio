@@ -375,6 +375,24 @@ def test_the_preview_refuses_a_bad_draft_or_selection(server, monkeypatch):
     assert "a bug" in out["error"]
 
 
+def test_the_preview_plays_a_base_by_its_name_when_no_draft_is_given(server, monkeypatch):
+    """The maker with no draft shown plays the base chosen (편집 of a motion): the preview takes "base" in place of a
+    draft, the motion as it is (a code motion, or one imported); a base that is none is a 400, and a draft id wins."""
+    played = []
+    monkeypatch.setattr(studio_server, "create_preview",
+                        lambda motion, selection: played.append(motion) or {"lottie": None, "frames": motion.frames})
+    server.post("/api/motion-create/preview", {"base": "angry", "selection": SELECTION}, expect=200)
+    assert played[-1] is not None and played[-1].name == "angry" and \
+        motion_data.motion_to_data(played[-1]) == motion_data.motion_to_data(catalog_rig.all_motions()["angry"])
+    for body in ({"base": "nope", "selection": SELECTION}, {"base": ["angry"], "selection": SELECTION},
+                 {"base": "angry", "selection": ["face2"]}, {"base": "import:0123456789abcdef", "selection": SELECTION}):
+        assert server.post("/api/motion-create/preview", body, expect=400)["error"], body
+    done = server.wait(server.post("/api/motion-create", {"request": "배고파하는 모션"})["id"])
+    server.post("/api/motion-create/preview", {"draftId": done["result"]["draftId"], "base": "angry", "selection": SELECTION},
+                expect=200)
+    assert played[-1].name != "angry", played[-1].name  # (the draft's motion, not the base's)
+
+
 def _raw(server, method, path, data=None, headers=None):
     """(status, answer) of a request with these headers only (no JSON content type unless given)."""
     req = urllib.request.Request(server.base + path, data=data, method=method, headers=headers or {})

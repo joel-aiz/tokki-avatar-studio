@@ -760,6 +760,8 @@
       : made ? "이 모션의 조각을 아이템마다 다시 만들어 덮어씁니다" : "이 모션의 조각을 아이템마다 만듭니다. 만들면 재생됩니다";
   }
   $("btn-motion-actions-close").onclick = () => { rigActionsClosed = true; renderMotionActions(); };
+  // the '+' card (create.js openCreate) lets the pick go: the picked motion idle again (as when the tab opens), its bar closed
+  function releaseMotionPick() { rigMotion = "idle"; rigActionsClosed = true; }
   $("btn-motion-edit").onclick = () => editMotion(rigMotion);
   $("btn-motion-gen").onclick = () => startJob({ motions: [rigMotion], force: true });
   $("btn-motion-trash").onclick = () => trashMotion(rigMotion);

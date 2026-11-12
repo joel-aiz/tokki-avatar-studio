@@ -197,7 +197,7 @@ sandbox.fetchJson = async (url, opts) => {
     if (sel.faceexpression === "faceexpression003-01") throw Object.assign(new Error("얼굴을 읽지 못했습니다"), { status: 400 });
     if (sel.faceexpression === "faceexpression002-01" && scenario === "area-scope") await faceGate;  // (being asked)
     return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS,
-             ...(scenario.startsWith("mark") || scenario === "edit-motion" ? { marks: MARKS } : {}) };
+             ...(scenario.startsWith("mark") || ["edit-motion", "open-new"].includes(scenario) ? { marks: MARKS } : {}) };
   }
   if (url === "api/motion-create/base-marks") {  // (angry plays 빠직; the others none)
     seen.baseMarks = [...(seen.baseMarks || []), JSON.parse(opts.body)];
@@ -237,7 +237,10 @@ sandbox.fetchJson = async (url, opts) => {
     seen.previews += 1;
     return { lottie: { op: 30, fr: 30, layers: [{ nm: "face" }] }, frames: 30, missing: [], made: [] };
   }
-  if (url === "api/motion-create/preview" && (scenario.startsWith("area-") || scenario === "mark")) return { lottie: { op: 30, fr: 30 }, frames: 30, missing: [], made: [] };
+  if (url === "api/motion-create/preview" && (scenario.startsWith("area-") || ["mark", "edit-motion", "open-new"].includes(scenario))) {
+    seen.previews = [...(seen.previews || []), JSON.parse(opts.body)];
+    return { lottie: { op: 30, fr: 30 }, frames: 30, missing: [], made: [] };
+  }
   if (url === "api/motion-create/preview") throw Object.assign(new Error("조각을 만들지 못했습니다"), { status: 500 });
   throw new Error("unexpected " + url);
 };
@@ -752,8 +755,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await settle();
     out.options = marks.options();
     out.idle = overlay();
-    base.value = "angry";
-    only("mouth");
+    only("mouth");  // (no base yet: the preview at rest, the mark drawn over it; a base chosen would play)
     out.listBefore = element("create-scope").innerHTML;
     pick("anger");
     await settle();
@@ -769,6 +771,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.boxed = { drawn: drawn(), html: overlay().html, scope: vm.runInContext("createScope()", sandbox) };
     vm.runInContext('scopeAct({area: "1"})', sandbox);
     await settle();
+    base.value = "angry";
     element("create-request").value = "빠직을 더 크게";
     await vm.runInContext("makeMotion()", sandbox);
     await idle();
@@ -783,11 +786,18 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await vm.runInContext('briefAct({act: "make"})', sandbox);
     await idle();
     out.cardMake = seen.posts[seen.posts.length - 1];
-    // no draft shown: at rest, the mark drawn again
+    // no draft shown with the base chosen: the base plays (it plays its own mark: the still one not drawn over it)
     vm.runInContext("createShown = 0", sandbox);
+    const playedBefore = seen.played;
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    out.basePlays = { played: seen.played - playedBefore, overlay: overlay(), status: element("create-status").textContent };
+    // no draft and no base: at rest, the mark drawn again
+    base.value = "";
     await vm.runInContext("showCreateDraft()", sandbox);
     await settle();
     out.atRest = overlay();
+    base.value = "angry";
     // no base: the chip beside 「사용자 설정」, the make with the mark and no scope
     base.value = "";
     vm.runInContext("renderCreateScope()", sandbox);
@@ -1096,11 +1106,42 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // a motion that plays a mark: its mark picked in the 기호 box (asked of the server), drawn on the preview
     vm.runInContext('mode = "motion"; editMotion("angry")', sandbox);
     await settle();
-    out.withMark = { ...state(), asked: seen.baseMarks.at(-1), overlay: element("brief-overlay").innerHTML.includes("mark-pick") };
+    out.withMark = { ...state(), asked: seen.baseMarks.at(-1), overlay: element("brief-overlay").innerHTML.includes("mark-pick"),
+                     preview: seen.previews.at(-1), playing: vm.runInContext("createPlaying", sandbox),
+                     status: element("create-status").textContent, shown: vm.runInContext("createShown", sandbox) };
     // the mark box changed by hand before the answer comes: left as the designer set it
     vm.runInContext('mode = "motion"; editMotion("angry"); setCreateMark("exclaim")', sandbox);
     await settle();
     out.byHand = state();
+  } else if (scenario === "open-new") {
+    // the '+' card after 편집 left the maker on a base: everything starts anew
+    sandbox.setMode = (m) => { vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox); };
+    const base = selectLike(element("create-base"), ["", "sad", "angry"]);
+    const marks = selectLike(element("create-mark"), [], { replaced: true });
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);
+    await settle();
+    vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "sad", style: "reuse", mode: "fake", graphics: [],
+                                       mark: "anger", brief: (${BRIEF.toString()})()})`, sandbox);
+    vm.runInContext('mode = "motion"; editMotion("angry")', sandbox);
+    await settle();
+    marks.value = "anger"; element("create-mark").onchange();
+    only("mouth");
+    vm.runInContext('scopeAct({area: "1"})', sandbox);
+    await settle();
+    element("create-request").value = "빠직을 더 크게";
+    vm.runInContext('createImages.push({mediaType: "image/png", data: "QUJD", name: "a.png", url: "data:x"}); createShown = 1', sandbox);
+    vm.runInContext("continueDraft(1)", sandbox);
+    const state = () => ({ mode: vm.runInContext("mode", sandbox), base: base.value, mark: vm.runInContext("createMark", sandbox),
+      request: element("create-request").value, images: vm.runInContext("createImages.length", sandbox),
+      scope: vm.runInContext("createScope()", sandbox), area: vm.runInContext("createAreaOn", sandbox),
+      shown: vm.runInContext("createShown", sandbox), chip: element("create-continue").hidden,
+      card: vm.runInContext("createBrief === null", sandbox), drafts: vm.runInContext("createDrafts.length", sandbox),
+      playing: vm.runInContext("createPlaying", sandbox) });
+    out.before = state();
+    vm.runInContext('mode = "motion"; openCreate()', sandbox);
+    await settle();
+    out.after = state();
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));

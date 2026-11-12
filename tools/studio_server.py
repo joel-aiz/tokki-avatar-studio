@@ -148,7 +148,8 @@ API (JSON)
                               kept draft) by every request above; a draft over it is saved as a motion made over none;
                               400 for a body that is no Lottie and a marker that cannot be read (body up to 24 MB)
   POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
-                              the avatar (as /api/rig: its items made first)
+                              the avatar (as /api/rig: its items made first); {"base", "selection"} with no draft: the
+                              base as it is (the maker plays the base chosen while no draft is shown)
   POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
                               -> {"name", "label", "kind"}; {"action": "delete", "name"} -> {"deleted", "trashId", "job":
                               the delete job of its rigged fragments or null} (the file goes to the trash);
@@ -1627,9 +1628,18 @@ def revert_draft(body):
 
 
 def clean_preview(body):
-    """(the draft's Motion, the selection) of a POST /api/motion-create/preview body; ValueError (Korean) otherwise."""
+    """(the Motion, the selection) of a POST /api/motion-create/preview body: a draft's ("draftId"), or with "base" and no
+    draft a base's as it is (the maker plays the base chosen while no draft is shown: base_motion, an imported one too);
+    ValueError (Korean) otherwise."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
+    if body.get("draftId") is None and body.get("base") is not None:
+        name = body["base"]
+        motion = base_motion(name) if isinstance(name, str) else None
+        if motion is None:
+            raise ValueError(f"베이스 모션을 찾지 못했습니다: {name[:64]}" if isinstance(name, str)
+                             else "베이스는 모션 이름(글)이어야 합니다")
+        return motion, clean_draft_selection(body.get("selection"))
     _, motion = read_draft(body.get("draftId"))
     return motion, clean_draft_selection(body.get("selection"))
 
