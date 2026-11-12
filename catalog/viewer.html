@@ -428,10 +428,14 @@
   .card.new-motion:hover .plus { color: var(--accent); border-color: var(--accent); }
   /* 모션 탭's bar of the picked motion (renderMotionActions): stays at the bottom of the panel while the cards scroll (over the
      cards' own badges and checkboxes, z-index 1000+, under the toast and the boxes asked for) */
-  .motion-actions { position: sticky; bottom: 0; z-index: 1100; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-                    margin-top: 12px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-                    box-shadow: 0 -2px 8px rgba(0, 0, 0, .08); }
+  /* (the blue of the tab's notice bars, .warn; kept off the window's bottom edge and a little narrower than the cards) */
+  .motion-actions { position: sticky; bottom: 16px; z-index: 1100; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+                    width: calc(100% - 48px); box-sizing: border-box; margin: 12px auto 16px; padding: 8px 12px 8px 6px;
+                    background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 10px;
+                    box-shadow: 0 2px 10px rgba(0, 0, 0, .12); }
   .motion-actions[hidden] { display: none; }
+  .motion-actions-close { border: 0; background: none; padding: 2px 8px; font-size: 14px; color: var(--muted); }
+  .motion-actions-close:hover { color: var(--fg); }
   .motion-actions .spacer { flex: 1; }
   .motion-actions-name { font-size: 13px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
   /* 휴지통 (the .checks box, its lines without a pointer or a picture) */
@@ -771,6 +775,8 @@
         <div class="cards" id="motion-cards"></div>
         <!-- the picked motion's actions (motion.js renderMotionActions): stuck to the panel's bottom while the cards scroll -->
         <div class="motion-actions" id="motion-actions" hidden>
+          <button type="button" class="motion-actions-close" id="btn-motion-actions-close" aria-label="메뉴 닫기"
+            title="이 메뉴를 닫습니다. 카드를 다시 고르면 나타납니다">✕</button>
           <span class="motion-actions-name" id="motion-actions-name"></span>
           <span class="spacer"></span>
           <button type="button" id="btn-motion-edit" title="이 모션을 베이스로 새 모션을 만듭니다">편집</button>

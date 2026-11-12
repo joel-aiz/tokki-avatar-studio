@@ -55,6 +55,20 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.pendingCardClass = await page.$eval(card(mine), (c) => c.className);
     out.pendingFrame = await page.evaluate(() => ({ empty: !!document.querySelector('#frame .empty'),
       svg: document.querySelectorAll('#frame svg').length, label: document.getElementById('frame-label').textContent }));
+    // its look: the notice bars' blue, off the window's bottom, narrower than the cards
+    out.look = await page.evaluate(() => {
+      const el = document.getElementById('motion-actions'), s = getComputedStyle(el);
+      const warn = getComputedStyle(document.getElementById('motion-need'));
+      return { bg: s.backgroundColor, warnBg: warn.backgroundColor, border: s.borderTopColor, warnBorder: warn.borderTopColor,
+               width: el.getBoundingClientRect().width, cards: document.getElementById('motion-cards').getBoundingClientRect().width,
+               first: el.firstElementChild.id };
+    });
+    // ✕ closes it; picking a card brings it back
+    await page.click('#btn-motion-actions-close');
+    out.closed = (await bar()).shown;
+    await page.click(card(mine));
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('motion-actions')).display !== 'none', { timeout: 60000 });
+    out.reopened = (await bar()).shown;
 
     // 편집 of the not generated one: the maker, the base that motion
     await page.click('#btn-motion-edit');

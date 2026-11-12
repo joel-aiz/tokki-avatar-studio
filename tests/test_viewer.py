@@ -278,7 +278,12 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     # the picked motion from the start is idle; the bar sticks to the panel's bottom
     start = got["noneYet"]
     assert start["shown"] and start["rigMotion"] == "idle" and start["name"].endswith(" (idle)"), start
-    assert start["position"] == "sticky" and start["bottom"] == "0px", start
+    assert start["position"] == "sticky" and start["bottom"] == "16px", start  # (off the window's bottom edge)
+    # the notice bars' blue, narrower than the cards, ✕ first; ✕ closes it till a card is picked again
+    look = got["look"]
+    assert look["bg"] == look["warnBg"] and look["border"] == look["warnBorder"], look
+    assert look["width"] < look["cards"] - 40 and look["first"] == "btn-motion-actions-close", look
+    assert got["closed"] is False and got["reopened"] is True, got
     assert int(start["zIndex"]) > 1001, start  # (over the cards' badges and checkboxes, z-index 1000 and 1001)
     # a card not generated yet: picked (a mark on it), the bar with 생성, the preview the still avatar
     pending = got["pending"]

@@ -486,7 +486,8 @@
           playRig(sel, true);
           return;
         }
-        rigMotion = name; renderMotion();  // (one not generated yet too: the bar under the cards makes it, the preview rests)
+        rigMotion = name; rigActionsClosed = false;  // (a card picked brings the bar back after its ✕)
+        renderMotion();  // (one not generated yet too: the bar under the cards makes it, the preview rests)
       };
       if (!playable) card.title = "생성하면 재생할 수 있습니다";
       return { name, card, frame, playable };
@@ -740,9 +741,11 @@
   // ---------------------------------------------------------------- the picked motion's bar, and the 휴지통
   // The bar under the cards (편집 / 삭제 / 생성 of the picked motion, any card, also one not generated yet). Hidden while
   // 관리, Lottie 내보내기 or 이어 보기 pick motions (the cards mean something else then), or for a name the manifest lacks.
+  // Its ✕ closes it till a card is picked again
+  let rigActionsClosed = false;
   function renderMotionActions() {
     const bar = $("motion-actions"), name = rigMotion;
-    bar.hidden = !manifest?.motions?.[name] || rigEditing || rigSeqMode;
+    bar.hidden = !manifest?.motions?.[name] || rigEditing || rigSeqMode || rigActionsClosed;
     if (bar.hidden) return;
     const made = !!rigCtx.ready?.(name), mine = isUserMotion(name);
     $("motion-actions-name").textContent = `${motionLabel(name)} (${name})`;
@@ -756,6 +759,7 @@
       : rigCtx.busy ? "다른 작업이 끝난 뒤에 할 수 있습니다"
       : made ? "이 모션의 조각을 아이템마다 다시 만들어 덮어씁니다" : "이 모션의 조각을 아이템마다 만듭니다. 만들면 재생됩니다";
   }
+  $("btn-motion-actions-close").onclick = () => { rigActionsClosed = true; renderMotionActions(); };
   $("btn-motion-edit").onclick = () => editMotion(rigMotion);
   $("btn-motion-gen").onclick = () => startJob({ motions: [rigMotion], force: true });
   $("btn-motion-trash").onclick = () => trashMotion(rigMotion);
