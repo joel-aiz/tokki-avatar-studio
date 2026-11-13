@@ -858,6 +858,20 @@ def without_unpicked_marks(motion, unpicked):
                                           for field in ("bones", "morphs", "opacity", "tints")})
 
 
+def with_mark_shown(motion, mark):
+    """A copy of the base Motion that plays the mark picked (`mark`, or None: none) as a make starts it where the base
+    does not play it (mark_tracks): its graphic (motion_brief.imported_graphic, drawn as the mark is, shown through
+    the base's face span; with_imported) added. The Motion itself when there is no mark, the base plays it, or the
+    base's graphics fill the motion (motion_graphics.MAX_GRAPHICS: a make has no room for it either)."""
+    if mark is None or mark_tracks(motion, mark) or len(motion.graphics or []) >= motion_graphics.MAX_GRAPHICS:
+        return motion
+    graphics = motion_graphics.clean_graphics([motion_brief.imported_graphic(mark, motion.frames, motion.face_span)],
+                                              motion.frames, [])
+    bones, opacity = motion_graphics.graphic_tracks(graphics, motion.frames)
+    return dataclasses.replace(motion, bones={**motion.bones, **bones}, opacity={**motion.opacity, **opacity},
+                               graphics=copy.deepcopy(motion.graphics or []) + motion_graphics.defs(graphics))
+
+
 def drop_unpicked_marks(answer, unpicked, fixes):
     """The AI's answer (before clean_edit) with the base's tracks of the marks not picked (unpicked_marks) in its "drop"
     too, each mark said in `fixes`. An answer that is no object or whose drop is no list is left for clean_edit to
@@ -1706,7 +1720,8 @@ def clean_preview(body):
     """(the Motion, the selection) of a POST /api/motion-create/preview body: a draft's ("draftId"), or with "base" and no
     draft a base's (the maker plays the base chosen while no draft is shown: base_motion, an imported one too) as a make
     of it will keep it: without its marks of the 기호 box other than "mark", the one picked (absent or "": none;
-    without_unpicked_marks); ValueError (Korean) otherwise."""
+    without_unpicked_marks), and the one picked shown where the base does not play it (with_mark_shown); ValueError
+    (Korean) otherwise."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     if body.get("draftId") is None and body.get("base") is not None:
@@ -1716,7 +1731,8 @@ def clean_preview(body):
             raise ValueError(f"베이스 모션을 찾지 못했습니다: {name[:64]}" if isinstance(name, str)
                              else "베이스는 모션 이름(글)이어야 합니다")
         mark = motion_brief.clean_mark(body.get("mark") or None)
-        return without_unpicked_marks(motion, unpicked_marks(motion, mark)), clean_draft_selection(body.get("selection"))
+        motion = with_mark_shown(without_unpicked_marks(motion, unpicked_marks(motion, mark)), mark)
+        return motion, clean_draft_selection(body.get("selection"))
     _, motion = read_draft(body.get("draftId"))
     return motion, clean_draft_selection(body.get("selection"))
 
