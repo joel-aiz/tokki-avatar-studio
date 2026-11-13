@@ -844,6 +844,11 @@ def test_the_brief_request_has_the_request_the_style_the_scope_and_the_base():
     assert text.startswith("The designer's request:\n불꽃") and "Style: new — " in text
     assert "Parts to change: mouth, graphic:flame" in text and "exactly" in text
     assert 'in "parts"' not in text   # (the brief has no parts to write: they are worked out of its rows)
+    # (the parts that are no row of their own: an accent's mark is the accents row, a new graphic has none)
+    line = next(x for x in text.splitlines() if x.startswith("Parts to change:"))
+    accents = [f"mark:{u[1]}" for c in motion_brief.CHOICES["accents"].values() for u in c["uses"]]
+    assert all(m in line for m in accents) and "accents row" in line
+    assert '"graphic" and "graphic:<name>" are new graphics (no row)' in line
     assert "Base motion: angry" in text and f"{angry.frames} frames" in text
     assert "The brief to change" not in text
     _, content = motion_ai.build_brief_messages("불꽃", None, None)

@@ -527,7 +527,9 @@ def test_the_make_hears_the_action_the_feeling_each_row_s_materials_and_each_ste
     plain = motion_brief.brief_text(motion_brief.clean_brief(brief_of(), None)[0])
     for left_out in ("Feeling", "Repeat", "Extra", "Leave out", "- head:"):
         assert left_out not in plain
-    assert "- Action: " in plain   # (the action is always said)
+    assert "- Action: " in plain   # (the action is said when there is one)
+    quiet = motion_brief.brief_text(motion_brief.clean_brief(brief_of(action=""), None)[0])
+    assert "Action" not in quiet
 
 
 def test_a_row_with_no_chip_has_no_cells_and_is_said_once():
@@ -895,6 +897,29 @@ def test_a_chip_is_used_when_one_of_its_materials_is():
     # (lift is head_pitch the other way; fold is fore_L the other way; frown under CHOICE_USED)
     assert sorted(said) == sorted(["고개: 들기 없음 (만든 모션에서 쓰지 않음)", "왼팔: 몸 앞으로 접기 없음 (만든 모션에서 쓰지 않음)",
                                    "입: 시무룩 없음 (만든 모션에서 쓰지 않음)"]), said
+
+
+def test_a_chip_is_used_through_a_feeling_that_moves_its_channel():
+    # (joy's face: its motion's smiling mouth (0.8 of it) and raised brows, and the eyes' smile it adds)
+    rows = {"mouth": ["smile"], "eyes": ["smile", "wide"], "brows": ["raise", "sad"]}
+    b, _ = motion_brief.clean_brief(brief_of(rows=rows, feeling="joy"), None)
+
+    def unused(pose):
+        edit = {"frames": 60, "keys": [{"frame": 20, "pose": pose}], "gestures": [], "marks": [], "effects": [],
+                "arms": [], "graphics": []}
+        return sorted(w for w in motion_brief.brief_warnings(made(edit), edit, b) if "만든 모션에서 쓰지 않음" in w)
+    wide, sad = "눈: 크게 뜸 없음 (만든 모션에서 쓰지 않음)", "눈썹: 슬픔 없음 (만든 모션에서 쓰지 않음)"
+    smile, eyes = "입: 웃음 없음 (만든 모션에서 쓰지 않음)", "눈: 웃는 눈 없음 (만든 모션에서 쓰지 않음)"
+    raised = "눈썹: 올림 없음 (만든 모션에서 쓰지 않음)"
+    assert unused({"expr:joy": 1.0}) == sorted([wide, sad])
+    # (at the key's weight: 0.05 of joy smiles 0.04, under CHOICE_USED)
+    assert unused({"expr:joy": 0.05}) == sorted([wide, sad, smile, eyes, raised])
+    # (a feeling on one region moves that region's channels alone, the rest by its weight on the whole face)
+    assert unused({"expr:joy@eyes": 1.0}) == sorted([wide, sad, smile, raised])
+    assert unused({"expr:joy@mouth": 1.0}) == sorted([wide, sad, eyes, raised])
+    assert unused({"expr:joy": 1.0, "expr:joy@mouth": 0.0}) == sorted([wide, sad, smile])
+    # (the channel itself as before)
+    assert unused({"smile": 0.3}) == sorted([wide, sad, eyes, raised])
 
 
 def test_the_brief_s_graphics_are_the_sized_ones():

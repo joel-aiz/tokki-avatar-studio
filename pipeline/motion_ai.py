@@ -725,6 +725,12 @@ def _base_head(base):
     return text
 
 
+# the chosen parts that are no row of their own (the "Parts to change" line of the brief's request)
+_ACCENT_MARKS = ", ".join(f"mark:{u[1]}" for c in motion_brief.CHOICES["accents"].values() for u in c["uses"])
+ACCENT_PARTS_TEXT = (f'a chosen mark of the accents ({_ACCENT_MARKS}) is the accents row with that chip, the group '
+                     f'"mark" the whole accents row; "graphic" and "graphic:<name>" are new graphics (no row)')
+
+
 def build_brief_messages(request, base, images, style="reuse", scope=None, previous_brief=None, area=None, mark=None):
     """(the brief's system text, the user's content blocks): the reference images first if any, then the request, the
     brief to change (previous_brief: a draft's brief) if any, the designer's way with new graphics (style), the
@@ -745,8 +751,9 @@ def build_brief_messages(request, base, images, style="reuse", scope=None, previ
         text += ("The brief to change (change only what the request asks; keep the rest as it is):\n"
                  f"{_dumped(previous_brief)}\n\n")
     text += f"Style: {style} — {STYLE_TEXT[style]}\n\n"
-    text += (f"Parts to change: {', '.join(parts)} (the designer's choice: rows of exactly these parts, no others)"
-             if parts else "Parts to change: none chosen (the parts the request needs)") + "\n\n"
+    text += (f"Parts to change: {', '.join(parts)} (the designer's choice: rows of exactly these parts, no others; "
+             f"{ACCENT_PARTS_TEXT})" if parts else
+             "Parts to change: none chosen (the parts the request needs)") + "\n\n"
     text += area_note + mark_note
     text += _base_head(base) if base is not None else "No base motion: make it from rest."
     text += _images_note(len(content))

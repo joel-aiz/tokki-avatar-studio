@@ -49,6 +49,8 @@ import math
 
 import numpy as np
 
+import expressions
+import face_channels as fc
 import motion_edit
 import motion_graphics
 import motion_parts
@@ -1357,14 +1359,45 @@ def _bar_warning(motion, line):
     return None
 
 
+# a channel's one morph target (part, target), the one a feeling's motion face moves it by too (face_channels.controls)
+CHANNEL_MORPHS = {**{ch: ("mouth", t) for ch, t in fc.MOUTH_TARGETS.items()},
+                  **{ch: ("lids", t) for ch, t in fc.LID_TARGETS.items()},
+                  **{ch: ("brows", t) for ch, t in fc.BROW_TARGETS.items()}, "teary": ("eye_pupil", "teary")}
+
+
+def _feelings_move(pose, name):
+    """How far the feelings of a key's pose move a channel, as face_channels.controls mixes them in: each feeling at
+    its weight on the channel's region ("expr:<feeling>", or "expr:<feeling>@<region>" for that region, "@skin" the
+    skin's color's: those motion_edit.clean_edit takes) times its extra channel and its motion face's morph target of
+    the channel (CHANNEL_MORPHS) at the expression's weight."""
+    region = fc.SKIN if name in fc.SKIN_CHANNELS else fc.region_of(name)
+    whole, regional = {}, {}
+    for k, w in pose.items():
+        if k.startswith(fc.EXPR):
+            feeling, _, at = k[len(fc.EXPR):].partition("@")
+            if at:
+                regional[feeling, at] = float(w)
+            else:
+                whole[feeling] = float(w)
+    part, target = CHANNEL_MORPHS.get(name, (None, None))
+    moved = 0.0
+    for feeling in {*whole, *(f for f, _ in regional)}:
+        weight = regional.get((feeling, region), whole.get(feeling, 0.0))
+        e = expressions.EXPRESSIONS[feeling]
+        face = expressions.face(feeling)["morphs"].get(part, {}).get(target, 0.0) if part else 0.0
+        moved += weight * (e.extra.get(name, 0.0) + e.weight * face)
+    return moved
+
+
 def _used(use, edit):
     """Whether the edit layer (cleaned) uses a chip's material: a channel a key has CHOICE_USED or more its way (either
-    way for 0), a gesture, an effect or a mark clip it plays, an elbow a key turns ARM_USED degrees or more its way."""
+    way for 0), itself or through the key's feelings (_feelings_move), a gesture, an effect or a mark clip it plays, an
+    elbow a key turns ARM_USED degrees or more its way."""
     kind, name = use[0], use[1]
     if kind == "channel":
         sign = use[2]
         return any((abs(v) if sign == 0 else sign * v) >= CHOICE_USED
-                   for k in edit.get("keys") or [] for v in [k["pose"].get(name, 0.0)])
+                   for k in edit.get("keys") or [] for v in (k["pose"].get(name, 0.0), _feelings_move(k["pose"], name)))
     if kind == "arm":
         return any(a.get(name, 0.0) * use[2] >= ARM_USED for a in edit.get("arms") or [])
     field = {"gesture": "gestures", "effect": "effects", "mark": "marks"}[kind]
@@ -1447,9 +1480,10 @@ def _step_text(n, step):
 def brief_text(brief):
     """The brief (cleaned) as the text the AI is given: the parts, the length, and each graphic with its kind, what it
     gives in r (a mark: its place and its size; an effect: the box all it shows is to stay in) and the frames it is
-    shown over; then the action, the feeling, each row's chips with the materials each is made of (a row with no chip
-    left as it is), each step with its frames, its ease and its cells, the repeats, the extra ask and what is left out
-    (the asks that cannot be made). A text of the designer's or the AI's is quoted: it stays within its line."""
+    shown over; then the action and the feeling (each when there is one), each row's chips with the materials each is
+    made of (a row with no chip left as it is), each step with its frames, its ease and its cells, the repeats, the
+    extra ask and what is left out (the asks that cannot be made). A text of the designer's or the AI's is quoted: it
+    stays within its line."""
     parts = ", ".join(brief["parts"]) if brief["parts"] else "the whole motion (no limit on the parts)"
     lines = ["Brief (the designer has settled these: follow them):",
              f"- Parts to change: {parts}",
@@ -1468,7 +1502,8 @@ def brief_text(brief):
                     f"{_list_text(g['box'])} and fills most of it")
         lines.append(f"  {i}. {head}, {kind}. It {MOVE_TEXT[g['move']]}. Count {g['count']}. "
                      f"Shown from frame {g['from']} to {g['to']}.")
-    lines.append(f"- Action: {json.dumps(brief['action'], ensure_ascii=False)}")
+    if brief["action"]:
+        lines.append(f"- Action: {json.dumps(brief['action'], ensure_ascii=False)}")
     if brief["feeling"]:
         lines.append(f"- Feeling: expr:{brief['feeling']}")
     lines += [_row_text(row, chips) for row, chips in brief["rows"].items()]
