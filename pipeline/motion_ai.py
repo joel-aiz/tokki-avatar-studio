@@ -58,7 +58,8 @@ REQUEST_MAX = 4000           # a request's characters
 BASE_LIMIT = 20_000          # the base motion's description, bytes
 CLAUDE_TIMEOUT = 900         # seconds claude -p may take
 BRIEF_EFFORT = "low"         # a brief is short: the model need not think long over it
-BRIEF_MAX_TOKENS = 4000      # the most a brief is asked for (a make: local_settings.max_tokens)
+BRIEF_MAX_TOKENS = 16000     # the most a brief is asked for, room for its rows, steps and graphics (only what is
+                             # used is paid for; a make: local_settings.max_tokens)
 
 # the designer's way with new graphics (the maker's menu: its labels) and what the model is told of each
 STYLES = {"reuse": "기존 스타일 활용 우선", "new": "스타일을 따른 채 새로 추가"}

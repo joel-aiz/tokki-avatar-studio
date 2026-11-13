@@ -716,8 +716,9 @@ def test_the_brief_is_asked_short_and_low(monkeypatch):
     monkeypatch.setenv("MOTION_AI_MAX_TOKENS", "20000")
     out = motion_ai.ask_brief("불꽃이 솟는 모션", catalog_rig.all_motions()["angry"], None, scope=["graphic"])
     kw = calls[0]
-    assert motion_ai.BRIEF_EFFORT == "low" and motion_ai.BRIEF_MAX_TOKENS == 4000
-    assert kw["max_tokens"] == 4000 and kw["output_config"]["effort"] == "low"
+    # (room for a rich brief: 6 rows, 8 steps of many cells, 3 graphics; only what is used is paid for)
+    assert motion_ai.BRIEF_EFFORT == "low" and motion_ai.BRIEF_MAX_TOKENS == 16000
+    assert kw["max_tokens"] == 16000 and kw["output_config"]["effort"] == "low"
     assert kw["output_config"]["format"] == {"type": "json_schema", "schema": motion_brief.BRIEF_SCHEMA}
     assert kw["system"] == motion_ai.brief_system_text()
     assert len(kw["system"]) < len(motion_ai.system_text()) / 2  # (the brief's own short system text)
