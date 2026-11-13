@@ -572,7 +572,10 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     act({ act: "remove", g: "1" });
     act({ act: "remove", g: "0" });
     out.nothing = block();
-    out.nothingCard = element("create-brief").innerHTML;
+    // nothing to make with asks it cannot make: no box to tick, the reason in its place
+    open('b.impossible = [{asked: "다리를 굽혀 뛰기", why: "다리는 움직일 수 없음"}]; b.rows = {mouth: []}; b.graphics = []; ' +
+         'b.steps.forEach((s) => { s.does = {}; });');
+    out.nothingCard = { html: element("create-brief").innerHTML, block: block() };
     // a middle cell emptied: still shown there (filled 「보임」, as the server does)
     open('b.steps.splice(1, 0, {name: "중간", from: 20, to: 40, ease: "smooth", does: {"graphic:note": "보임"}}); ' +
          'b.steps[2].from = 40; b.steps[0].does["graphic:note"] = "깜빡";');
@@ -598,6 +601,24 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     act({ act: "row-remove", row: "mouth" });
     out.removed = { rows: vm.runInContext("Object.keys(createBrief.brief.rows)", sandbox),
                     cells: steps().some((s) => "mouth" in s.does) };
+    // the mouth's chip turned off: 표정 바탕 goes from the card, the make sends neither the feeling nor the mouth's cells;
+    // the card keeps both, so the chip turned on again finds them
+    open('b.feeling = "joy";');
+    const card = () => element("create-brief").innerHTML;
+    act({ act: "chip", row: "mouth", choice: "smile" });
+    out.idle = { feeling: card().includes("표정 바탕"), kept: vm.runInContext("[createBrief.brief.feeling, createBrief.brief.steps[0].does.mouth]", sandbox) };
+    act({ act: "chip", row: "mouth", choice: "smile" });
+    out.idle.again = { feeling: card().includes("표정 바탕"), cell: /data-target="mouth"[^>]*value="웃음 들어옴"/.test(card()) };
+    act({ act: "chip", row: "mouth", choice: "smile" });
+    vm.runInContext("createJob = null", sandbox);  // (the make before: done with)
+    const posts = seen.posts.length;
+    await act({ act: "make" });
+    await idle();
+    const sent = seen.posts.slice(posts).find((p) => p.brief)?.brief ?? null;
+    out.idle.sent = sent && { feeling: sent.feeling, rows: sent.rows, does: sent.steps.map((s) => s.does) };
+    // (an AI brief with a face row with no chip: no 표정 바탕 on the card either)
+    open('b.rows = {mouth: []}; b.feeling = "joy";');
+    out.idle.noChip = card().includes("표정 바탕");
   } else if (scenario === "outside") {
     vm.runInContext(`mode = "create"; createDrafts.push({v: 1, draftId: "d1", request: "입만", base: "angry", graphics: [],
       brief: {parts: ["mouth"], frames: 60, graphics: [], timeline: [], note: ""}, scope: ["mouth"],

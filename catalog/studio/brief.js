@@ -207,6 +207,18 @@
   // whether a card's brief has anything to make (motion_brief.makeable, and the mark picked: the make's own)
   const briefMakeable = (brief, mark) => Object.values(brief.rows).some((chips) => chips.length) ||
     brief.graphics.length > 0 || !!mark;
+  // whether 표정 바탕 goes with the brief: a row of the face with a chip (motion_brief._feeling keeps it then only)
+  const briefFeels = (brief) => BRIEF_FEELING_ROWS.some((r) => brief.rows[r]?.length > 0);
+  // the brief as a make sends it: no cells of a row with no chip, no feeling with no face row with a chip (the server
+  // leaves both out, motion_brief.clean_brief, and would say so each make). The card keeps its own: a chip turned on
+  // again finds its cells and 표정 바탕 as they were
+  function briefSent(brief) {
+    const out = JSON.parse(JSON.stringify(brief));
+    const idle = Object.keys(out.rows).filter((r) => !out.rows[r].length);
+    for (const s of out.steps) for (const r of idle) delete s.does[r];
+    if (!briefFeels(out)) out.feeling = null;
+    return out;
+  }
   // why 이대로 만들기 cannot go ("" it can), b a card (createBrief): nothing to make, then a graphic shown in no step, then
   // asks it cannot make the designer has not left out
   function briefBlock(b) {
@@ -332,7 +344,7 @@
   }
 
   // the card's HTML, in groups shown only when the brief has them (each folded or open, `folded` the ones closed):
-  // 개요 (the action; 표정 바탕 with a row of the face), 움직임 and 얼굴 (the rows of the brief: chips to turn on and
+  // 개요 (the action; 표정 바탕 with a row of the face with a chip), 움직임 and 얼굴 (the rows of the brief: chips to turn on and
   // off, the parts a chip moves too under them; 「+ 부위」 and each row's ✕ when the whole motion was asked: `whole`), 새
   // 그림 (each graphic: kind, place or area, size, move, count), 순서 (the steps: their edges to drag, a row each with a
   // cell for each row and graphic), 길이 (and 반복 when the brief repeats), 추가 지시, 만들 수 없는 항목 (with 「이 항목은 빼고
@@ -373,7 +385,7 @@
     const outline = [row(brief.action !== ai.action, "brief-row", key("동작") +
       `<input type="text" class="brief-text" data-act="action" maxlength="${BRIEF_MAX_ACTION}" value="${esc(brief.action)}" ` +
       `placeholder="한 줄로: 무엇을 어떻게 하는지">`, ` data-field="action"`)];
-    if (BRIEF_FEELING_ROWS.some(has)) {
+    if (briefFeels(brief)) {  // (a face row with a chip: the server leaves the feeling out with none)
       const ids = feelings.map((f) => f.id), all = brief.feeling && !ids.includes(brief.feeling) ? [...ids, brief.feeling] : ids;
       outline.push(row(brief.feeling !== ai.feeling, "brief-row", key("표정 바탕") + `<select data-act="feeling">` +
         `<option value=""${brief.feeling ? "" : " selected"}>없음</option>${all.map((f) =>
@@ -614,7 +626,7 @@
       case "make": {  // (stopped as the line over the button says: briefBlock)
         const why = briefBlock(b);
         if (why) { toast(why); return false; }
-        return makeMotion({ brief, ignoreImpossible: b.ignoreImpossible && brief.impossible.length > 0 });
+        return makeMotion({ brief: briefSent(brief), ignoreImpossible: b.ignoreImpossible && brief.impossible.length > 0 });
       }
       case "close": closeBrief(); return true;
       default: return false;

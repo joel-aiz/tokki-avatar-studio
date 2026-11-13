@@ -318,8 +318,12 @@ def test_a_graphic_shown_in_no_step_blocks_the_make_and_a_middle_cell_emptied_is
     assert 'data-unseen="flame">보이는 단계가 없습니다' in out["unseen"]["card"], out["unseen"]
     assert 'data-unseen="note" hidden>' in out["unseen"]["card"], out["unseen"]
     assert out["unseen"]["flame"] == [20, 60], out["unseen"]  # (left as it was: the server fills every step)
-    # nothing to make: no box to tick, the reason in its place
-    assert "이 항목은 빼고 만들기" not in out["nothingCard"], out["nothingCard"]
+    # nothing to make, with asks it cannot make: no box to tick, the reason in its place
+    nothing = out["nothingCard"]
+    assert "다리를 굽혀 뛰기" in nothing["html"] and 'data-act="impossible-ok"' not in nothing["html"], nothing
+    assert "이 항목은 빼고 만들기" not in nothing["html"], nothing
+    assert '<p class="brief-warn">만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요</p>' in nothing["html"], nothing
+    assert nothing["block"] == "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요", nothing
     assert out["gap"] == ["보임", 0, 60], out["gap"]  # (from the first cell to the last, as the server does)
 
 
@@ -336,6 +340,16 @@ def test_a_step_edge_moves_both_steps_and_the_graphics_with_them():
     assert out["most"] == {"steps": 8, "said": "단계는 8개까지입니다"}, out["most"]
     assert out["added"] == ["eyes", "mouth"], out  # (in the rows' order)
     assert out["removed"] == {"rows": ["eyes"], "cells": False}, out["removed"]
+
+
+def test_a_row_with_no_chip_sends_no_cells_and_takes_the_feeling_away():
+    # (the server leaves both out, motion_brief.clean_brief, and would say so each make: the card does not send them)
+    idle = run("brief-sections")["idle"]
+    assert idle["feeling"] is False and idle["kept"] == ["joy", "웃음 들어옴"], idle  # (the card keeps them)
+    assert idle["again"] == {"feeling": True, "cell": True}, idle  # (the chip on again: as they were)
+    assert idle["sent"] == {"feeling": None, "rows": {"mouth": []},
+                            "does": [{}, {"graphic:flame": "솟음", "graphic:note": "보임"}]}, idle
+    assert idle["noChip"] is False, idle  # (표정 바탕 only with a face row with a chip, as the server keeps it)
 
 
 def test_a_brief_made_is_sent_as_the_designer_left_it():
