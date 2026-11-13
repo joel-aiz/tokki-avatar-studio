@@ -159,7 +159,8 @@
 - 기호의 모양·색·자리나 리깅의 기준점(`geometry["marks"]`)을 바꾸면 `.venv/bin/python tools/motion_graphics_reference.py`로
   `catalog/motion_graphics_reference.json`을 다시 쓴다(안 하면 `tests/test_motion_graphics.py`가 실패). AI의 팔레트는 `generated.py`의 색 상수에서 읽으므로 색을 바꾸면 팔레트도 바뀐다.
 - 「기호」 칸에서 가져온 기존 기호(`mark`, `motion_brief.IMPORTABLE`)는 `imported_graphic`으로 새 그림이 되고, 베이스의 같은 기호는 `drop`에 들어가 빠져 두 번 보이지 않는다
-  (`studio_server.drop_base_mark` · `without_played_mark`). 화면이 보낸 `mark`가 목록에 없으면 400이다.
+  (`studio_server.drop_base_mark` · `without_played_mark`). 화면이 보낸 `mark`가 목록에 없으면 400이다. 만든 모션에는 기호 칸에서 고른 기호만 나온다:
+  목록의 다른 기호는 베이스 것도 AI가 재생한 것도 뺀다(`unpicked_marks` · `drop_unpicked_marks` · `without_unpicked_clips`, 베이스 프리뷰도). 목록에 없는 기호(관자놀이 땀 등)는 둔다.
 - 「이어서 고치기」의 이전 시안은 서버에 저장된 시안의 정리된 편집 층뿐이다. 요청 본문이 준 편집 층은 읽지 않는다.
 - 가져온 Lottie가 베이스가 되면 그 이름은 `import:<id>`다(`build/motion_imports/`, 최근 20개). 베이스를 이름으로 찾는 곳은 모두 `studio_server.base_motion` 한 곳을 거치고 `all_motions()`로 직접 찾지 않는다.
 - AI의 답은 이미 돈이 들었다. 맞출 수 있는 것(범위·길이·겹침·관절)은 자르거나 빼고 「고친 곳」에 적는다. 거절은 모르는 이름과 형식이 틀린 값에만.

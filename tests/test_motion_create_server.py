@@ -377,13 +377,23 @@ def test_the_preview_refuses_a_bad_draft_or_selection(server, monkeypatch):
 
 def test_the_preview_plays_a_base_by_its_name_when_no_draft_is_given(server, monkeypatch):
     """The maker with no draft shown plays the base chosen (편집 of a motion): the preview takes "base" in place of a
-    draft, the motion as it is (a code motion, or one imported); a base that is none is a 400, and a draft id wins."""
+    draft, the motion as a make keeps it (a code motion, or one imported): its marks of the 기호 box other than "mark"
+    left out; a base that is none is a 400, and a draft id wins."""
     played = []
     monkeypatch.setattr(studio_server, "create_preview",
                         lambda motion, selection: played.append(motion) or {"lottie": None, "frames": motion.frames})
-    server.post("/api/motion-create/preview", {"base": "angry", "selection": SELECTION}, expect=200)
-    assert played[-1] is not None and played[-1].name == "angry" and \
-        motion_data.motion_to_data(played[-1]) == motion_data.motion_to_data(catalog_rig.all_motions()["angry"])
+    angry = motion_data.motion_to_data(catalog_rig.all_motions()["angry"])
+    server.post("/api/motion-create/preview", {"base": "angry", "mark": "anger", "selection": SELECTION}, expect=200)
+    assert played[-1] is not None and played[-1].name == "angry" and motion_data.motion_to_data(played[-1]) == angry
+    # no mark in the box (absent, or ""): the base's 빠직 is not played, the rest is the base's
+    for body in ({"base": "angry", "selection": SELECTION}, {"base": "angry", "mark": "", "selection": SELECTION}):
+        server.post("/api/motion-create/preview", body, expect=200)
+        got = motion_data.motion_to_data(played[-1])
+        assert "anger" not in str(sorted(played[-1].bones) + sorted(played[-1].opacity) + sorted(played[-1].morphs))
+        assert got["frames"] == angry["frames"] and got["face_span"] == angry["face_span"], body
+    assert "anger" in catalog_rig.all_motions()["angry"].bones or "anger" in catalog_rig.all_motions()["angry"].opacity
+    assert server.post("/api/motion-create/preview", {"base": "angry", "mark": "nope", "selection": SELECTION},
+                       expect=400)["error"]
     for body in ({"base": "nope", "selection": SELECTION}, {"base": ["angry"], "selection": SELECTION},
                  {"base": "angry", "selection": ["face2"]}, {"base": "import:0123456789abcdef", "selection": SELECTION}):
         assert server.post("/api/motion-create/preview", body, expect=400)["error"], body
@@ -1232,6 +1242,42 @@ def made_motion(draft_id):
     return studio_server.read_draft(draft_id)[1]
 
 
+def test_only_the_mark_picked_shows_in_a_make(server, monkeypatch):
+    """화남 (it plays 빠직) with no mark in the 기호 box and the scope the new graphics alone: the base's 빠직 is left out
+    (said, not a change outside the scope), and a mark clip of the box the AI plays is left out too; a mark the box has
+    not got (관자놀이 땀) stays."""
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", mark_spy(seen, play=[{"name": "anger", "frame": 5},
+                                                                   {"name": "sweat", "frame": 3}]))
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "scope": {"mode": "parts", "parts": ["graphic"]}})
+    assert r["mark"] is None and "anger" in r["edit"]["drop"], r["edit"]["drop"]
+    assert [x["name"] for x in r["edit"]["marks"]] == ["sweat"], r["edit"]["marks"]
+    assert "베이스의 기호 빠직: 뺌 (기호 칸에서 고르지 않음)" in r["fixes"], r["fixes"]
+    assert "기호 빠직: 뺌 (기호 칸에서 고르지 않음)" in r["fixes"], r["fixes"]  # (the clip the AI played)
+    assert r["scope"] == ["graphic"] and "mark:anger" not in [o["part"] for o in r["outside"]], r["outside"]
+    motion = made_motion(r["draftId"])
+    assert "anger" not in {*motion.bones, *motion.opacity, *motion.morphs}, motion
+    # 빠직 picked: the base's is left out for its new graphic, the AI's clip of it stays (its parts left out as before)
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
+    assert [x["name"] for x in r["edit"]["marks"]] == ["anger", "sweat"], r["edit"]["marks"]
+    assert any(g["name"] == "anger" for g in r["edit"]["graphics"]), r["edit"]["graphics"]
+
+
+def test_a_base_s_marks_not_picked_are_those_of_the_mark_box():
+    angry, dizzy = studio_server.base_motion("angry"), studio_server.base_motion("dizzy")
+    assert studio_server.unpicked_marks(angry, None) == {"anger": ["anger"]}
+    assert studio_server.unpicked_marks(angry, "anger") == {} and studio_server.unpicked_marks(None, None) == {}
+    assert list(studio_server.unpicked_marks(dizzy, None)) == ["star_a"]
+    assert studio_server.without_unpicked_marks(angry, {}) is angry
+    gone = studio_server.without_unpicked_marks(angry, {"anger": ["anger"]})
+    assert "anger" not in {*gone.bones, *gone.opacity, *gone.morphs} and gone.frames == angry.frames
+    assert "anger" in {*angry.bones, *angry.opacity, *angry.morphs}  # (the base itself as it was)
+    answer, fixes = {"drop": ["mouth"]}, []
+    assert studio_server.drop_unpicked_marks(answer, {"anger": ["anger"]}, fixes)["drop"] == ["mouth", "anger"]
+    assert answer == {"drop": ["mouth"]} and fixes == ["베이스의 기호 빠직: 뺌 (기호 칸에서 고르지 않음)"]
+    assert studio_server.drop_unpicked_marks("no", {"anger": ["anger"]}, fixes) == "no" and len(fixes) == 1
+
+
 def test_a_mark_that_cannot_be_brought_in_is_refused_before_asking(server, monkeypatch):
     asked = []
     monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
@@ -1512,7 +1558,7 @@ def test_a_revert_keeps_the_mark_and_a_make_without_one_has_none(server, tmp_pat
     back = server.post("/api/motion-create/revert", {"draftId": r["draftId"], "part": "eyes"}, expect=200)
     assert back["mark"] == "anger" and draft_file(tmp_path, back["draftId"])["mark"] == "anger"
     plain = make(server, {"request": FLAME_REQUEST, "base": "angry"})
-    assert plain["mark"] is None and not plain["edit"]["drop"]
+    assert plain["mark"] is None and plain["edit"]["drop"] == ["anger"]  # (the base's 빠직: none picked, none shown)
     assert [g["name"] for g in plain["edit"]["graphics"]] == ["flame"]
     # a draft kept before the mark: it reverts and goes on as before, with none
     path = tmp_path / "drafts" / f"{plain['draftId']}.json"

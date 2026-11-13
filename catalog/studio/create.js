@@ -155,6 +155,7 @@
   // a mark picked (or "": none): its graphic in the scope sent when only some parts are ticked (the list itself is not
   // changed), its drawing over the preview (the avatar's face asked for it when it is not had)
   function setCreateMark(m) {
+    const was = createMark;
     createMark = createMarks?.has(m) ? m : "";
     createMarkWanted = "";  // (a mark set by hand, or 편집's own: no mark waits for the list any more)
     $("create-mark").value = createMark;
@@ -162,6 +163,8 @@
     if (mode !== "create") return;
     ensureAreaFace();
     renderBriefOverlay();
+    // (the base shown while no draft is: it keeps only the mark in the box, so it is asked again)
+    if (createMark !== was && !createDrafts.some((x) => x.v === createShown) && $("create-base").value) showCreateDraft();
   }
   $("create-mark").onchange = () => setCreateMark($("create-mark").value);
   // the area of 「사용자 설정」 as it goes in a body ({anchor, box} in r), null when it is off or none is drawn
@@ -1212,14 +1215,15 @@
       say(`베이스 ${name} · 이 아바타의 얼굴은 아직 모션을 지원하지 않습니다`);
       return;
     }
-    const sel = effectiveSelection(selection), key = `base:${base} ${JSON.stringify(sel)}`;
+    // (as a make keeps it: its marks other than the one in the 기호 box left out, studio_server.clean_preview)
+    const mark = createMark, sel = effectiveSelection(selection), key = `base:${base} ${mark} ${JSON.stringify(sel)}`;
     let res = createPreviews.get(key);
     if (!res) {
       still();
       say(`베이스 ${name} 준비 중… (처음 쓰는 아이템은 준비하느라 더 걸립니다)`);
       try {
         res = await fetchJson("api/motion-create/preview", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base, selection: sel }) });
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base, mark, selection: sel }) });
         createPreviews.set(key, res);
       } catch (e) {
         if (token === createPreviewToken && mode === "create") { still(); say(`베이스 ${name} · 재생하지 못했습니다: ${e.message}`); }

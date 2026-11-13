@@ -835,6 +835,54 @@ def mark_tracks(base, mark):
                   if motion_parts.part_of_track(t) == part)
 
 
+def unpicked_marks(base, mark):
+    """The marks of the 기호 box (motion_brief.IMPORTABLE) the base plays other than the one picked (`mark`, or None:
+    none picked), each with the base's tracks of it (mark_tracks): {mark: [tracks]}. The made motion shows only the mark
+    the designer picked, so these are left out of it (and out of the base as the maker previews it). Marks the box has
+    not got (관자놀이 땀, 입김, 가슴 두근, 윙크 별) are the base's as they are."""
+    return {m: got for m in motion_brief.IMPORTABLE if m != mark and (got := mark_tracks(base, m))}
+
+
+def without_unpicked_marks(motion, unpicked):
+    """A copy of the Motion without the tracks of `unpicked` (unpicked_marks), or the Motion itself when there are
+    none: what the maker previews a base as."""
+    tracks = {t for got in unpicked.values() for t in got}
+    if not tracks:
+        return motion
+    return dataclasses.replace(motion, **{field: {k: v for k, v in getattr(motion, field).items() if k not in tracks}
+                                          for field in ("bones", "morphs", "opacity", "tints")})
+
+
+def drop_unpicked_marks(answer, unpicked, fixes):
+    """The AI's answer (before clean_edit) with the base's tracks of the marks not picked (unpicked_marks) in its "drop"
+    too, each mark said in `fixes`. An answer that is no object or whose drop is no list is left for clean_edit to
+    refuse; the answer given is not changed."""
+    if not unpicked or not isinstance(answer, dict) or not isinstance(answer.get("drop", []), list):
+        return answer
+    had = answer.get("drop", [])
+    more = [t for got in unpicked.values() for t in got if t not in had]
+    if not more:
+        return answer
+    for m, got in unpicked.items():
+        if any(t not in had for t in got):
+            fixes.append(f"베이스의 기호 {motion_brief.mark_label(m)}: 뺌 (기호 칸에서 고르지 않음)")
+    return {**answer, "drop": list(had) + more}
+
+
+def without_unpicked_clips(edit, mark, fixes):
+    """The cleaned edit layer without the marks it plays (edit["marks"]) that are the clip of a mark of the 기호 box
+    other than the one picked (`mark`, or None): only the mark picked shows. Each said in `fixes`; the edit given is
+    not changed."""
+    keep = motion_brief.mark_clip(mark) if mark is not None else None
+    barred = {motion_brief.mark_clip(m) for m in motion_brief.IMPORTABLE} - {keep}
+    gone = [x for x in edit.get("marks") or [] if x["name"] in barred]
+    if not gone:
+        return edit
+    for name in dict.fromkeys(x["name"] for x in gone):
+        fixes.append(f"{motion_parts.label(f'mark:{name}')}: 뺌 (기호 칸에서 고르지 않음)")
+    return {**edit, "marks": [x for x in edit["marks"] if x["name"] not in barred]}
+
+
 def _with_parts(parts, more):
     """The parts with each of `more` not in them (motion_parts.in_scope) added; [] (the whole motion) stays []."""
     if not parts:
@@ -863,7 +911,8 @@ def clean_create(body):
     "area" the area the designer drew (사용자 설정) or None, "had" the graphics of the base and the draft gone on from.
     "mark" the existing mark the designer brought in (기호 가져와서 고치기: a key of motion_brief.IMPORTABLE) or None;
     "markOwned" whether the base or that draft has its graphic already (then that one is changed: the AI is not told
-    to bring another in), "markDrop" the base's tracks that play the mark (mark_tracks: left out of the make). With a
+    to bring another in), "markDrop" the base's tracks that play the mark (mark_tracks: left out of the make),
+    "unpicked" the base's other marks of the 기호 box with their tracks (unpicked_marks: left out too). With a
     mark its graphic is in the scope told (when one is chosen) and its graphic and the base's mark left out are in the
     parts compared; a brief without its graphic gets it (motion_brief.ensure_mark_in_brief, said in "briefFixes"). A
     mark of size own in the brief other than the mark brought in's graphic is made a mark's size
@@ -901,7 +950,7 @@ def clean_create(body):
             "style": ask["style"], "previous": previous, "fromId": ask["fromId"], "brief": brief,
             "briefFixes": brief_fixes, "scope": scope, "parts": parts,
             "compare": compare, "compareMotion": compare_motion, "area": ask["area"], "had": ask["had"],
-            "mark": mark, "markOwned": owned, "markDrop": drop}
+            "mark": mark, "markOwned": owned, "markDrop": drop, "unpicked": unpicked_marks(ask["base"], mark)}
 
 
 def clean_draft_selection(selection):
@@ -1123,11 +1172,13 @@ def run_create(job, progress):
         fixes += more
     if inputs["markDrop"]:
         answer = drop_base_mark(answer, inputs["markDrop"], mark, fixes)
+    answer = drop_unpicked_marks(answer, inputs["unpicked"], fixes)  # (only the mark picked shows: none, none)
     try:
         edit, more = motion_edit.clean_edit(answer, base)
     except ValueError as e:
         raise JobFailed(f"AI가 준 모션 데이터를 쓸 수 없습니다: {str(e)[:300]}") from None
     fixes += more
+    edit = without_unpicked_clips(edit, mark, fixes)
     seated = []  # the graphics brought into the area: sized by the designer, as a brief's are
     name = motion_brief.IMPORTABLE[mark] if mark is not None else None
     try:
@@ -1313,7 +1364,9 @@ def keep_draft(edit, fixes, motion, *, request, base_name, base, style, usage, m
         graphics = []
         warnings = warnings + ["새 그림 미리보기를 만들지 못했습니다"]
     try:
-        outside = outside_of(motion, edit, parts, compare_motion, compare_edit, base)
+        # (the base's marks not picked, left out by the 기호 box, are no change outside the parts)
+        unpicked = [motion_parts.part_of_track(m) for m in unpicked_marks(base, mark)]
+        outside = outside_of(motion, edit, _with_parts(parts, unpicked), compare_motion, compare_edit, base)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
         outside = []
@@ -1629,8 +1682,9 @@ def revert_draft(body):
 
 def clean_preview(body):
     """(the Motion, the selection) of a POST /api/motion-create/preview body: a draft's ("draftId"), or with "base" and no
-    draft a base's as it is (the maker plays the base chosen while no draft is shown: base_motion, an imported one too);
-    ValueError (Korean) otherwise."""
+    draft a base's (the maker plays the base chosen while no draft is shown: base_motion, an imported one too) as a make
+    of it will keep it: without its marks of the 기호 box other than "mark", the one picked (absent or "": none;
+    without_unpicked_marks); ValueError (Korean) otherwise."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     if body.get("draftId") is None and body.get("base") is not None:
@@ -1639,7 +1693,8 @@ def clean_preview(body):
         if motion is None:
             raise ValueError(f"베이스 모션을 찾지 못했습니다: {name[:64]}" if isinstance(name, str)
                              else "베이스는 모션 이름(글)이어야 합니다")
-        return motion, clean_draft_selection(body.get("selection"))
+        mark = motion_brief.clean_mark(body.get("mark") or None)
+        return without_unpicked_marks(motion, unpicked_marks(motion, mark)), clean_draft_selection(body.get("selection"))
     _, motion = read_draft(body.get("draftId"))
     return motion, clean_draft_selection(body.get("selection"))
 

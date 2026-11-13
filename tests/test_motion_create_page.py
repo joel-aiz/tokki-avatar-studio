@@ -780,7 +780,10 @@ def test_edit_motion_opens_the_maker_on_that_base_with_the_rest_cleared():
     mark = out["withMark"]
     assert mark["asked"] == {"base": "angry"} and mark["base"] == "angry", mark
     assert mark["mark"] == "anger" and mark["createMark"] == "anger" and mark["overlay"] is True, mark
-    assert mark["preview"] == {"base": "angry", "selection": {"faceexpression": "faceexpression001-01"}}, mark
+    # (the base as a make keeps it: first with no mark in the box, then asked again with the mark picked)
+    sel = {"faceexpression": "faceexpression001-01"}
+    assert mark["previews"] == [{"base": "angry", "mark": "", "selection": sel},
+                                {"base": "angry", "mark": "anger", "selection": sel}], mark
     assert mark["autoplay"] is False and mark["button"] == "▶" and mark["playing"] is False, mark
     assert mark["shown"] == 0 and "베이스" in mark["status"] and "▶" in mark["status"], mark
     assert out["byHand"]["createMark"] == "exclaim", out["byHand"]  # (set by hand before the answer: kept)

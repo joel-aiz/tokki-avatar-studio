@@ -1110,7 +1110,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('mode = "motion"; editMotion("angry")', sandbox);
     await settle();
     out.withMark = { ...state(), asked: seen.baseMarks.at(-1), overlay: element("brief-overlay").innerHTML.includes("mark-pick"),
-                     preview: seen.previews.at(-1), playing: vm.runInContext("createPlaying", sandbox),
+                     preview: seen.previews.at(-1), previews: seen.previews.slice(-2), playing: vm.runInContext("createPlaying", sandbox),
                      autoplay: seen.autoplay.at(-1), button: element("btn-play").textContent,
                      status: element("create-status").textContent, shown: vm.runInContext("createShown", sandbox) };
     // the mark box changed by hand before the answer comes: left as the designer set it
