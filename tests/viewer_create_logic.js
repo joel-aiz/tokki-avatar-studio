@@ -129,7 +129,8 @@ const BRIEF = () => ({
       count: 1, from: 0, to: 60 },
     { name: "flame", what: "솟는 불꽃", kind: "effect", anchor: "top", at: [0, 0], box: [-1, -3, 1, 0], size: "mark",
       move: "rise", count: 2, from: 10, to: 50 }],
-  timeline: [{ target: "mouth", from: 0, to: 60 }] });
+  // (a bar of the timeline on a graphic too, off its own stretch: the card draws the graphic's own, and keeps the two alike)
+  timeline: [{ target: "mouth", from: 0, to: 60 }, { target: "graphic:flame", from: 5, to: 40 }] });
 // the parts of that face at rest, each its pieces (api/motion-create/face; the mouth first, not in FIXED's order: two
 // eyes, two cheeks with a piece of no area and one not four numbers among them), and of another avatar
 const PARTS = { mouth: [[320, 240, 380, 270]], eyes: [[300, 180, 345, 220], [355, 180, 400, 220]],

@@ -270,6 +270,20 @@ def test_the_brief_card_marks_what_the_designer_changed_and_escapes_the_ai_words
     assert "나머지는 쉬는 자세 그대로" in out["same"] and "나머지는 베이스" not in out["same"], out["same"]
 
 
+def test_the_brief_cards_timing_says_what_each_bar_is_and_what_moving_it_does():
+    same = run("brief-card")["same"]
+    timing = same[same.index("타이밍"):]
+    # two groups: when a part moves (told the AI, only warned of) and when a new graphic shows (held to it)
+    assert timing.index("부위가 움직이는 때") < timing.index("새 그림이 보이는 때"), timing
+    assert "6프레임 넘게 어긋나면 고치지 않고 경고만" in timing and "이 구간 밖에서는 그림을 숨깁니다" in timing, timing
+    labels = re.findall(r'class="brief-line-label">([^<]*)<', timing)
+    assert labels == ["입", "새 그림 1", "새 그림 2"], labels  # (the timeline's bar on a graphic is not a second bar)
+    # the stretch in seconds, the frames under them; the seconds over the tracks: each whole one and the end
+    assert "0.33–1.67초<small>10–50프레임</small>" in timing, timing
+    assert re.findall(r'<span style="left:[\d.]+%">([^<]+)</span>', timing) == ["0초", "1초", "2초"], timing
+    assert 'title="입: 쉬는 자세를 떠났다가 돌아오는 때' in timing and "「flame」 솟는 불꽃: 이 구간에만 보이고" in timing, timing
+
+
 def test_a_brief_made_is_sent_as_the_designer_left_it():
     out = run("brief-make")  # brief job done -> card -> one size changed -> 이대로 만들기
     assert out["posts"][-1]["brief"]["graphics"][0]["size"] == "head"
@@ -285,6 +299,8 @@ def test_a_brief_made_is_sent_as_the_designer_left_it():
     # a mark made an effect starts as the square of twice a mark around the spot (default_graphic); back, a mark's size
     assert out["asEffect"] == {"anchor": "spot", "at": [0, 0], "box": [-3.5, -3.5, 3.5, 3.5], "size": "mark"}, out
     assert make["brief"]["graphics"][1]["from"] == 11 and make["brief"]["graphics"][1]["to"] == 50, make  # (→ on a bar end)
+    # the timeline's bar on that graphic goes with the graphic's own (opened at 5–40, the graphic's 10–50, then →)
+    assert {"target": "graphic:flame", "from": 11, "to": 50} in make["brief"]["timeline"], make["brief"]["timeline"]
     assert out["badName"] and len(make["brief"]["graphics"]) == 3, out  # (a name the server would refuse is asked again)
 
 

@@ -21,6 +21,11 @@
   const BRIEF_FPS = 30;                       // (the motions' frame rate)
   const BRIEF_LENGTHS = [30, 60, 90, 120];    // 1~4초 (motion_edit.FRAMES: 30~120 from scratch)
   const BRIEF_FRAMES = [30, 120];
+  const BRIEF_SLACK = 6, BRIEF_EDGE = 2;      // (motion_brief.TIMING_SLACK: a part's bar off by more is warned of; EDGE)
+  // a bar's stretch as the card says it: seconds, and the frames (as ←/→ moves them) under them
+  const briefSecs = (s) => `${(s.from / BRIEF_FPS).toFixed(2)}–${(s.to / BRIEF_FPS).toFixed(2)}초`;
+  const briefSpanText = (s) => `${briefSecs(s)} (${s.from}–${s.to}프레임)`;
+  const briefSpanCell = (s) => `${briefSecs(s)}<small>${s.from}–${s.to}프레임</small>`;
   const BRIEF_NAME = /^[a-z][a-z0-9]{0,15}$/; // (motion_graphics.NAME)
   const BRIEF_MAX_GRAPHICS = 4, BRIEF_MAX_PIECES = 8, BRIEF_MAX_WHAT = 60;  // (motion_graphics, motion_brief.MAX_WHAT)
   const BRIEF_COORD = 8, BRIEF_REACH = 20;    // |at|, |box| in r (motion_graphics.COORD; motion_brief.REACH)
@@ -167,6 +172,7 @@
                     fixes: Array.isArray(result.fixes) ? result.fixes : [], usage: result.usage || null, mode: result.mode,
                     asked, picked: result.brief.graphics.find((g) => fresh.includes(g.name))?.name ?? null,
                     own: result.own ?? null };  // (the v of the draft whose own brief this is, opened by 이어서 고치기)
+    briefAlignBars(createBrief.brief);
     briefDrag = null;
     renderBrief();
     if (mode === "create") showCreateDraft();
@@ -269,28 +275,47 @@
     });
     out.push(`<div class="brief-acts"><button type="button" data-act="add"${brief.graphics.length >= BRIEF_MAX_GRAPHICS ? " disabled" : ""} ` +
       `title="새 그림을 직접 더합니다(이름·설명을 묻고, 기호 자리에 기호만큼의 크기로 시작합니다)">+ 새 그림</button></div>`);
-    // 타이밍: the bars of the timeline, then each graphic's
-    const bars = [
-      ...brief.timeline.map((t, j) => {
-        const was = ai.timeline.find((w) => w.target === t.target);
-        return { key: `t${j}`, label: partLabel(String(t.target)), s: t, changed: !was || was.from !== t.from || was.to !== t.to };
-      }),
-      ...brief.graphics.map((g, i) => {
-        const was = ai.graphics.find((w) => w.name === g.name);
-        return { key: `g${i}`, label: `「${g.name}」`, s: g, changed: !!was && (was.from !== g.from || was.to !== g.to) };
-      })];
-    if (bars.length) {
+    // 타이밍, in two groups that say what a bar is and what moving it does: a part's bar is when that part moves (the AI
+    // is told; the made motion is only warned of when off by more than BRIEF_SLACK frames), a graphic's when it shows
+    // (held to it by the server: hidden outside, BRIEF_EDGE frames to come in and go out). A bar of the timeline on a
+    // graphic is not drawn: the graphic's own bar is the one (briefAlignBars keeps the two the same)
+    const partBars = brief.timeline.map((t, j) => ({ t, j })).filter(({ t }) => !String(t.target).startsWith("graphic:"))
+      .map(({ t, j }) => {
+        const was = ai.timeline.find((w) => w.target === t.target), label = partLabel(String(t.target));
+        return { key: `t${j}`, label, s: t, changed: !was || was.from !== t.from || was.to !== t.to,
+                 title: `${label}: 쉬는 자세를 떠났다가 돌아오는 때. AI에게 이 때 움직이라고 전합니다` };
+      });
+    const graphicBars = brief.graphics.map((g, i) => {
+      const was = ai.graphics.find((w) => w.name === g.name);
+      return { key: `g${i}`, label: `새 그림 ${i + 1}`, s: g, changed: !!was && (was.from !== g.from || was.to !== g.to),
+               title: `「${g.name}」 ${g.what}: 이 구간에만 보이고 밖에서는 숨습니다` };
+    });
+    if (partBars.length || graphicBars.length) {
       const pct = (v) => (v / frames * 100).toFixed(2);
       const end = (b, which) => `<span class="brief-end ${which}" tabindex="0" role="slider" data-act="end" data-bar="${b.key}" ` +
         `data-end="${which}" aria-label="${esc(b.label)} ${which === "from" ? "시작" : "끝"} 프레임" aria-valuemin="0" ` +
-        `aria-valuemax="${frames}" aria-valuenow="${b.s[which]}"></span>`;
-      out.push(`<div class="brief-row brief-timing">${key("타이밍")}<div class="brief-scale"><span>0초</span><span>${secs(frames)}</span></div></div>`);
-      for (const b of bars) {
-        out.push(row(b.changed, "brief-line", `<span class="brief-line-label">${esc(b.label)}</span>` +
-          `<div class="brief-track" data-bar="${b.key}"><div class="brief-bar" style="left:${pct(b.s.from)}%;width:${pct(b.s.to - b.s.from)}%">` +
-          `${end(b, "from")}${end(b, "to")}</div></div><span class="brief-frames">${b.s.from}–${b.s.to}</span>`));
+        `aria-valuemax="${frames}" aria-valuenow="${b.s[which]}" aria-valuetext="${briefSpanText(b.s)}"></span>`;
+      const line = (b) => row(b.changed, "brief-line", `<span class="brief-line-label">${esc(b.label)}</span>` +
+        `<div class="brief-track" data-bar="${b.key}"><div class="brief-bar" style="left:${pct(b.s.from)}%;width:${pct(b.s.to - b.s.from)}%">` +
+        `${end(b, "from")}${end(b, "to")}</div></div><span class="brief-frames">${briefSpanCell(b.s)}</span>`, ` title="${esc(b.title)}"`);
+      // the seconds over the tracks: each whole one, and the end (a whole one too near the end left out)
+      const ticks = [];
+      for (let f = 0; f < frames - BRIEF_FPS / 2; f += BRIEF_FPS) ticks.push(f);
+      ticks.push(frames);
+      out.push(`<div class="brief-row brief-timing">${key("타이밍")}<span class="brief-hint">막대는 그 일이 일어나는 때입니다. ` +
+        `양 끝을 끌어 바꿉니다(끝을 누르고 ←/→로 1프레임씩, 30프레임 = 1초)</span></div>`);
+      out.push(`<div class="brief-line brief-scale-line"><span></span><div class="brief-scale">${ticks.map((f) =>
+        `<span style="left:${pct(f)}%">${secs(f)}</span>`).join("")}</div><span></span></div>`);
+      if (partBars.length) {
+        out.push(`<div class="brief-timing-sub"><b>부위가 움직이는 때</b><span class="brief-hint">AI에게 전하는 목표입니다. ` +
+          `만든 모션이 ${BRIEF_SLACK}프레임 넘게 어긋나면 고치지 않고 경고만 합니다</span></div>`);
+        partBars.forEach((b) => out.push(line(b)));
       }
-      out.push(`<span class="brief-hint">막대 양 끝을 끌어 구간을 바꿉니다(끝에 초점을 두고 ←/→로 1프레임씩)</span>`);
+      if (graphicBars.length) {
+        out.push(`<div class="brief-timing-sub"><b>새 그림이 보이는 때</b><span class="brief-hint">이 구간 밖에서는 그림을 숨깁니다. ` +
+          `만든 뒤 서버가 그대로 맞춥니다(들어오고 나가는 ${BRIEF_EDGE}프레임은 둠)</span></div>`);
+        graphicBars.forEach((b) => out.push(line(b)));
+      }
     }
     if (fixes.length) {
       out.push(`<div class="create-sub"><b>고친 곳 ${fixes.length}</b><ul>${fixes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`);
@@ -316,6 +341,14 @@
   function setStretchEnd(s, end, f, frames) {
     if (end === "from") s.from = Math.min(Math.max(Math.round(f), 0), s.to - 1);
     else s.to = Math.max(Math.min(Math.round(f), frames), s.from + 1);
+  }
+  // a bar of the timeline on a graphic ("graphic:<name>", the AI may give one) is that graphic's own stretch, which the
+  // server holds the graphic to: kept the same, so the AI is not told two times for one graphic
+  function briefAlignBars(brief) {
+    for (const t of brief.timeline) {
+      const g = String(t.target).startsWith("graphic:") && brief.graphics.find((x) => `graphic:${x.name}` === t.target);
+      if (g) { t.from = g.from; t.to = g.to; }
+    }
   }
   function setBriefFrames(b, frames) {
     b.brief.frames = frames;
@@ -362,6 +395,7 @@
     const s = briefStretch(b, d.bar);
     if (!s || (d.end !== "from" && d.end !== "to")) return false;
     setStretchEnd(s, d.end, s[d.end] + (key === "ArrowRight" ? 1 : -1), b.brief.frames);
+    briefAlignBars(b.brief);
     renderBrief();
     $("create-brief").querySelector(`.brief-end[data-bar="${d.bar}"][data-end="${d.end}"]`)?.focus();
     return true;
@@ -424,7 +458,8 @@
       bar.style.left = (s.from / frames * 100).toFixed(2) + "%";
       bar.style.width = ((s.to - s.from) / frames * 100).toFixed(2) + "%";
       const label = drag.track.parentElement.querySelector(".brief-frames");
-      if (label) label.textContent = `${s.from}–${s.to}`;
+      if (label) label.innerHTML = briefSpanCell(s);  // (numbers only)
+      briefAlignBars(createBrief.brief);
     };
     card.onpointerup = card.onpointercancel = () => {
       if (!drag) return;
