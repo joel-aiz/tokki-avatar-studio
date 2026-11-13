@@ -447,7 +447,7 @@
       const info = manifest.motions[name];
       const card = document.createElement("div");
       const playable = ready(name);
-      card.className = "card" + (!rigSeqMode && name === rigMotion ? " selected" : "") + (playable ? "" : " pending");
+      card.className = "card" + (isPicked(name) ? " selected" : "") + (playable ? "" : " pending");
       card.dataset.motion = name;
       const wrap = document.createElement("div");
       wrap.className = "thumbwrap";
@@ -486,6 +486,7 @@
           playRig(sel, true);
           return;
         }
+        if (isPicked(name)) { rigActionsClosed = true; renderMotionActions(); markPicked(); return; }  // (picked again: let go, the preview as it is)
         rigMotion = name; rigActionsClosed = false;  // (a card picked brings the bar back after its ✕)
         renderMotion();  // (one not generated yet too: the bar under the cards makes it, the preview rests)
       };
@@ -530,10 +531,13 @@
       : "카드를 누른 순서대로 이어서 재생합니다. 다시 누르면 빠집니다.";
     $("btn-sequence-clear").disabled = !rigSequence.length;
     $("motion-cards").classList.toggle("sequencing", rigSeqMode);
-    $("motion-cards").querySelectorAll(".card").forEach((card) => {
-      card.classList.toggle("selected", !rigSeqMode && card.dataset.motion === rigMotion);
-      markSequence(card);
-    });
+    $("motion-cards").querySelectorAll(".card").forEach(markSequence);
+    markPicked();
+  }
+  // the picked card's mark goes with its bar: no mark while the bar is closed (✕, the card picked again, the '+' card)
+  const isPicked = (name) => !rigSeqMode && !rigActionsClosed && name === rigMotion;
+  function markPicked() {
+    $("motion-cards").querySelectorAll(".card").forEach((card) => card.classList.toggle("selected", isPicked(card.dataset.motion)));
   }
   $("btn-sequence").onclick = () => {
     rigSeqMode = !rigSeqMode;
@@ -759,7 +763,7 @@
       : rigCtx.busy ? "다른 작업이 끝난 뒤에 할 수 있습니다"
       : made ? "이 모션의 조각을 아이템마다 다시 만들어 덮어씁니다" : "이 모션의 조각을 아이템마다 만듭니다. 만들면 재생됩니다";
   }
-  $("btn-motion-actions-close").onclick = () => { rigActionsClosed = true; renderMotionActions(); };
+  $("btn-motion-actions-close").onclick = () => { rigActionsClosed = true; renderMotionActions(); markPicked(); };
   // the '+' card (create.js openCreate) lets the pick go: the picked motion idle again (as when the tab opens), its bar closed
   function releaseMotionPick() { rigMotion = "idle"; rigActionsClosed = true; }
   $("btn-motion-edit").onclick = () => editMotion(rigMotion);

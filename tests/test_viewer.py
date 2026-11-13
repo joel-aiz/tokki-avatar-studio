@@ -284,6 +284,11 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert look["bg"] == look["warnBg"] and look["border"] == look["warnBorder"], look
     assert look["width"] < look["cards"] - 40 and look["first"] == "btn-motion-actions-close", look
     assert got["closed"] is False and got["reopened"] is True, got
+    assert got["closedSelected"] == [], got  # (the card's mark goes with the bar)
+    # the picked card picked again: no mark, no bar, the motion still the one shown; once more, both back
+    again = got["again"]
+    assert again["shown"] is False and again["selected"] == [] and again["rigMotion"] == "u_test", again
+    assert got["againBack"]["shown"] is True and got["againBack"]["selected"] == ["u_test"], got["againBack"]
     assert int(start["zIndex"]) > 1001, start  # (over the cards' badges and checkboxes, z-index 1000 and 1001)
     # a card not generated yet: picked (a mark on it), the bar with 생성, the preview the still avatar
     pending = got["pending"]
@@ -306,6 +311,7 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     # the '+' card: the maker anew, and the tab's pick let go (idle, its bar closed)
     assert got["plusMaker"] == {"mode": "create", "base": ""}, got["plusMaker"]
     assert got["plusBack"]["rigMotion"] == "idle" and got["plusBack"]["shown"] is False, got["plusBack"]
+    assert got["plusBack"]["selected"] == [], got["plusBack"]
     # 관리, 내보내기 and 이어 보기 hide the bar and give it back; 관리's delete button is 초기화
     assert got["manage"]["bar"]["shown"] is False and got["manage"]["bar"]["hidden"] is True, got["manage"]
     assert got["manage"]["del"] == {"text": "초기화", "title": "선택한 모션의 생성된 조각을 지웁니다(모션은 목록에 남습니다)"}, got["manage"]

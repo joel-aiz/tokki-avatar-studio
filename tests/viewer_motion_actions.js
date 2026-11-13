@@ -65,10 +65,18 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     });
     // ✕ closes it; picking a card brings it back
     await page.click('#btn-motion-actions-close');
-    out.closed = (await bar()).shown;
+    const closed = await bar();
+    out.closed = closed.shown;
+    out.closedSelected = closed.selected;
     await page.click(card(mine));
     await page.waitForFunction(() => getComputedStyle(document.getElementById('motion-actions')).display !== 'none', { timeout: 60000 });
     out.reopened = (await bar()).shown;
+    // the picked card picked again: its mark and its bar go, the preview stays; picked once more, both back
+    await page.click(card(mine));
+    out.again = await bar();
+    await page.click(card(mine));
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('motion-actions')).display !== 'none', { timeout: 60000 });
+    out.againBack = await bar();
 
     // 편집 of the not generated one: the maker, the base that motion
     await page.click('#btn-motion-edit');
