@@ -670,24 +670,41 @@ def _brief_text_sent(calls):
     return calls[0]["messages"][0]["content"][-1]["text"]
 
 
-def test_each_example_has_a_brief_that_cleans_to_itself_against_its_base():
+def _cleaned(brief, base=None):
+    """A brief as the AI answers it, cleaned (motion_brief.clean_brief)."""
+    return motion_brief.clean_brief(copy.deepcopy(brief), base)[0]
+
+
+def test_each_example_has_a_brief_of_the_ai_s_form_that_cleans_with_nothing_to_fix():
     for ex in EXAMPLES:
-        brief, fixes = motion_brief.clean_brief(copy.deepcopy(ex["brief"]), _base_of(ex))
-        assert fixes == [] and brief == ex["brief"], ex["id"]
-        assert brief["frames"] == ex["edit"]["frames"], ex["id"]
-    # (a graphic only in the flame example, as its edit has; the other three say the parts, the length, the timing)
+        base = _base_of(ex)
+        assert set(ex["brief"]) == set(motion_brief.BRIEF_SCHEMA["properties"]), ex["id"]   # (the AI's form)
+        assert isinstance(ex["brief"]["rows"], list) and isinstance(ex["brief"]["steps"], list), ex["id"]
+        brief, fixes = motion_brief.clean_brief(copy.deepcopy(ex["brief"]), base)
+        assert fixes == [], (ex["id"], fixes)
+        assert brief["frames"] == ex["edit"]["frames"] and brief["action"] and motion_brief.makeable(brief), ex["id"]
+        # (the example's edit is the make that follows it: nothing off the brief)
+        edit, _ = motion_edit.clean_edit(copy.deepcopy(ex["edit"]), base)
+        held, _ = motion_brief.apply_brief(edit, brief)
+        made = motion_edit.build(held, base, "draft")
+        assert motion_brief.brief_warnings(made, held, brief, base=base) == [], ex["id"]
+    # (a graphic only in the flame example, as its edit has; the other three have rows of chips)
     assert [bool(e["brief"]["graphics"]) for e in EXAMPLES] == [e["id"] == "flame" for e in EXAMPLES]
-    assert all(e["brief"]["parts"] and e["brief"]["timeline"] for e in EXAMPLES)
+    assert [bool(e["brief"]["rows"]) for e in EXAMPLES] == [e["id"] != "flame" for e in EXAMPLES]
+    rows = {e["id"]: _cleaned(e["brief"], _base_of(e))["rows"] for e in EXAMPLES}
+    assert "lower" in rows["hungry"]["head"] and "heavy" in rows["hungry"]["eyes"]
+    assert rows["glad_nod"]["head"] == ["g_nod"] and _cleaned(EXAMPLES[1]["brief"])["feeling"] == "joy"
+    assert "teary" in rows["sad_smile"]["eyes"] and "smile" in rows["sad_smile"]["mouth"]
 
 
 def test_the_flame_examples_effect_fits_the_canvas_at_its_anchor():
     ex = next(e for e in EXAMPLES if e["id"] == "flame")
-    brief = ex["brief"]
+    base = _base_of(ex)
+    brief = _cleaned(ex["brief"], base)
     flame_g = next(g for g in brief["graphics"] if g["name"] == "flame")
     assert flame_g["kind"] == "effect" and flame_g["anchor"] == "top" and flame_g["box"] == [-2.0, -4.0, 2.0, 0.5]
     assert [g["name"] for g in brief["graphics"]] == ["flame"]  # (the flame effect only, as its edit has)
-    assert brief["parts"] == ["graphic:flame"] and [t["target"] for t in brief["timeline"]] == ["graphic:flame"]
-    base = _base_of(ex)
+    assert brief["parts"] == ["graphic:flame"] and (flame_g["from"], flame_g["to"]) == (10, 48)
     edit, _ = motion_edit.clean_edit(copy.deepcopy(ex["edit"]), base)
     _, fixes = motion_brief.apply_brief(edit, brief)
     assert not any("캔버스" in f for f in fixes), fixes
@@ -748,7 +765,7 @@ def test_the_make_through_claude_code_still_asks_for_the_edit_layer(monkeypatch)
     a = argv[0]
     assert json.loads(a[a.index("--json-schema") + 1]) == motion_edit.EDIT_SCHEMA
     assert a[a.index("--effort") + 1] == "high"
-    assert motion_brief.brief_text(GOOD_BRIEF) in fake_claude.runs[0]["input"]
+    assert motion_brief.brief_text(_cleaned(GOOD_BRIEF)) in fake_claude.runs[0]["input"]
 
 
 def test_the_fake_connection_answers_each_examples_brief(monkeypatch):
@@ -760,7 +777,7 @@ def test_the_fake_connection_answers_each_examples_brief(monkeypatch):
         out = motion_ai.ask_brief(ex["request"], _base_of(ex), None)
         assert out == {"brief": ex["brief"], "mode": "fake", "usage": {"inputTokens": 0, "outputTokens": 0,
                                                                        "costUsd": 0.0}}, ex["id"]
-    out["brief"]["parts"].append("body")  # (a copy: the example is not changed)
+    out["brief"]["rows"].append({"row": "body", "choices": []})  # (a copy: the example is not changed)
     assert motion_ai.ask_brief(EXAMPLES[-1]["request"], _base_of(EXAMPLES[-1]), None)["brief"] == EXAMPLES[-1]["brief"]
     assert not Path(motion_ai.usage_path()).exists()
 
@@ -796,6 +813,20 @@ def test_the_brief_system_text_has_only_what_a_brief_needs():
     assert motion_ai.brief_system_text() == t
 
 
+def test_the_brief_system_text_names_every_row_and_chip_and_how_to_fill_the_new_fields():
+    t = motion_ai.brief_system_text()
+    rows = t.split("# The rows and their chips", 1)[1].split("\n# ", 1)[0]
+    for row, cs in motion_brief.CHOICES.items():
+        assert row in t and all(c in t for c in cs)
+        line = next(line for line in rows.splitlines() if line.startswith(f"- {row}: "))
+        assert all(f"{c} ({v['label']})" in line for c, v in cs.items()), line
+    for said in ('"impossible"', '"steps"', "only the rows the request and the chosen parts need", '"note"',
+                 '"action"', '"feeling"', '"repeat"', '"extra"'):
+        assert said in t, said
+    # (the old form is gone: no timeline, no parts to write, no stretch of a graphic's own)
+    assert "timeline" not in t and 'write exactly those' not in t and '"from", "to", and by its kind' not in t
+
+
 def test_the_brief_system_text_is_the_same_both_ways_of_asking(monkeypatch):
     calls = fake_anthropic(monkeypatch, edit=BRIEF)
     motion_ai.ask_brief("불꽃", None, None)
@@ -812,6 +843,7 @@ def test_the_brief_request_has_the_request_the_style_the_scope_and_the_base():
     text = content[-1]["text"]
     assert text.startswith("The designer's request:\n불꽃") and "Style: new — " in text
     assert "Parts to change: mouth, graphic:flame" in text and "exactly" in text
+    assert 'in "parts"' not in text   # (the brief has no parts to write: they are worked out of its rows)
     assert "Base motion: angry" in text and f"{angry.frames} frames" in text
     assert "The brief to change" not in text
     _, content = motion_ai.build_brief_messages("불꽃", None, None)
@@ -865,7 +897,7 @@ def test_the_brief_and_the_scope_go_with_the_make(monkeypatch):
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     motion_ai.generate("불꽃", None, None, brief=GOOD_BRIEF, scope=["mouth"])
     text = _brief_text_sent(calls)
-    assert motion_brief.brief_text(GOOD_BRIEF) in text and "reasons" in text and "mouth" in text
+    assert motion_brief.brief_text(_cleaned(GOOD_BRIEF)) in text and "reasons" in text and "mouth" in text
     assert "Follow the brief" in text and "Change only these parts: mouth." in text  # (the scope given wins)
     kw = calls[0]   # (the make's own schema, effort and tokens)
     assert kw["output_config"] == {"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA},
@@ -888,11 +920,11 @@ def test_the_scope_without_a_brief_goes_with_the_make(monkeypatch):
     assert "Brief (the designer" not in text and "Follow the brief" not in text
 
 
-def test_a_brief_of_the_whole_motion_limits_no_part(monkeypatch):
+def test_the_parts_a_brief_is_sent_with_are_not_read_its_rows_and_graphics_are(monkeypatch):
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     motion_ai.generate("불꽃", None, None, brief={**GOOD_BRIEF, "parts": []})
     text = _brief_text_sent(calls)
-    assert "Follow the brief" in text and "Change only these parts" not in text and "reasons" not in text
+    assert "Follow the brief" in text and "Change only these parts: graphic:flame." in text
 
 
 def test_a_make_with_no_brief_and_no_scope_asks_as_before(monkeypatch):
@@ -926,7 +958,8 @@ def test_a_brief_or_scope_that_cannot_be_read_is_refused_before_calling(monkeypa
 def test_a_brief_that_cannot_be_read_is_not_quoted_in_the_error(monkeypatch):
     # (the error goes in the job's message: the brief's values stay out of it)
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
-    for brief in ({**GOOD_BRIEF, "parts": ["SECRETPART"]}, {**GOOD_BRIEF, "note": "SECRETNOTE", "frames": "SECRET"}):
+    for brief in ({**GOOD_BRIEF, "rows": [{"row": "SECRETROW", "choices": []}]},
+                  {**GOOD_BRIEF, "note": "SECRETNOTE", "frames": "SECRET"}):
         with pytest.raises(motion_ai.MotionAIError) as e:
             motion_ai.generate("불꽃", None, None, brief=brief)
         assert "SECRET" not in str(e.value) and "지시서" in str(e.value)

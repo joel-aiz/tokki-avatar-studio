@@ -385,10 +385,11 @@ PART_ABOUT = {"eyes": "the eyes: lids, blinks, pupils and gaze, and the eye effe
 
 BRIEF_SYSTEM_TEMPLATE = """\
 You fill in the brief of one motion for the avatars of a 2D avatar studio, from a designer's request (in Korean). The \
-brief is the plan the designer checks and corrects before the motion is made: the parts to change, the length, each \
-new graphic with its place and size (or its area) and how it moves, and when each part is on. You answer only with \
-the brief in JSON, of the schema you are given. Do not make the motion itself: no keys, no poses, no shapes. Put in \
-the brief only what the request asks for or plainly needs, and nothing it does not mention.
+brief is the plan the designer checks and corrects before the motion is made: what the motion does, the chips of each \
+part it changes, the length, each new graphic with its place and size (or its area) and how it moves, the steps of its \
+time, and what of the request cannot be made. You answer only with the brief in JSON, of the schema you are given. \
+Do not make the motion itself: no keys, no poses, no shapes. Put in the brief only what the request asks for or \
+plainly needs, and nothing it does not mention.
 
 # Keep the style
 The motion will look like one set with the motions there are: the same avatars, the same controls, the same sizes and \
@@ -411,30 +412,51 @@ A part is one of these ids:
 {parts}
 - mark:<name>: a comic mark there is, by its name above
 - graphic:<name>: a new graphic of this motion, by the name it has in "graphics"
-"parts" may also hold the groups "mark" (every mark) and "graphic" (every new graphic). A bar of the timeline names \
-one part, never a group.
+The request's "Parts to change" line may also hold the groups "mark" (every mark) and "graphic" (every new graphic).
+
+# The rows and their chips
+A row is a part the motion changes (accents: a comic mark played over it); its chips are what the part does, each \
+made of the names above. A gesture's chip moves more than its row (a hop moves the head and the arms too). The rows, \
+each with the ids of its chips (the designer's words in brackets):
+{rows}
 
 # The brief
-- "parts": the parts to change. If the request has a "Parts to change" line (the designer's choice), write exactly \
-those. Otherwise the parts the request needs, and [] only when it asks for the whole motion over again.
+Give only the rows the request and the chosen parts need. If the request has a "Parts to change" line (the \
+designer's choice), only the rows of those parts: a chosen part the request does not use may have a row with no chip \
+(left as it is). Otherwise only the rows of the parts the request moves.
 - "frames": the length in frames, {frames_min}..{frames_max} (30 a second; most motions are 60, 90 or 120). Over a \
 base motion, its own length.
+- "action": what the motion does, in one short Korean line.
+- "feeling": the existing feeling (above) the face starts from, "" for none; only with a row of the face (eyes, \
+brows, mouth, cheeks) with a chip.
+- "rows": [{{"row", "choices"}}], a row for each part as above, with the chips the request asks for or plainly needs.
 - "graphics": the NEW graphics of the motion, at most {max_graphics}; [] when the marks, effects and gestures there \
 are do what is asked. A graphic: "name" (a-z then a-z0-9, at most 16), "what" (a few words in Korean), "kind", \
-"anchor", "move", "count", "from", "to", and by its kind:
+"anchor", "move", "count", and by its kind:
   - kind "mark" (a comic mark): "at" [x, y] where it sits ([0, 0]: where the marks there are sit at that anchor), \
 "size" one of the sizes below; "box" [0, 0, 0, 0].
   - kind "effect" (fire, a cloud, sparkles: it fills an area): "box" [x0, y0, x1, y1], all it shows over the whole \
 time it is seen (x0 < x1, y0 < y1); "at" [0, 0], "size" "mark".
   - Units are r, the eye radius of the face, from the graphic's anchor, x to the right, y down: "at" within \
 ±{coord} r, a "box" within ±{reach} r.
-  - "count": how many pieces are seen together, 1..{max_pieces}. "from" and "to": the frames it is shown from and \
-to, within the length, from < to.
+  - "count": how many pieces are seen together, 1..{max_pieces}. When it is shown is in the steps.
   - Keep a mark's place and an effect's box inside the room the anchor has (below), and off the eyes and the mouth \
 unless asked.
-- "timeline": a bar for each part that moves and for each graphic: {{"target": a part id or graphic:<name>, "from", \
-"to"}}, the frames it is on from and to. The face is at rest at frame 0 and at the last frame: a face part's bar \
-starts at frame {in_min} or later and ends {out_min} frames before the last frame or earlier.
+- "steps": the table of the motion's time, 1 to {max_steps} steps in order: the first from frame 0, each from where \
+the one before ended, the last to the end, with no gap. The first step starts from rest and the last comes back to \
+rest. The face is at rest at frame 0 and at the last frame: a face row's cells start in a step from frame {in_min} or \
+later and end {out_min} frames before the last frame or earlier (a step with no cell at either end rests). A step: \
+"name" (a word or two in Korean), "from", "to", "ease" (smooth: eased in and out; snap: quick, as if bouncing) and \
+"does": [{{"target": a row id or graphic:<name>, "text": what it does in the step, in a few Korean words}}]. A row's \
+cells are when its part moves (it rests in a step it has no cell in). A new graphic has words in the cells of the \
+steps it is shown in: it is shown from the first of them to the last.
+- "repeat": how many times what it does repeats, when the request asks for that (at most {max_repeat}); 0 for none.
+- "extra": what else the request asks that the rows and the steps do not say, in one Korean line; "" for none.
+- "impossible": what the request asks that cannot be made of the names there are (the legs, leaning or turning the \
+body, a side or back view, a hand shape the drawing has not got, moving across the screen), at most \
+{max_impossible}: [{{"asked", "why"}}], each short, in Korean; [] when all of it can be made. The part of it that can \
+be made goes in the rows (for a jump, the hop's bounce). A part the request uses that is not among the chosen parts \
+is not impossible: say in "note" that it is left as it is.
 - "note": how you read the request, in one Korean sentence.
 
 # The anchors (the room is on the canvas around each, on a typical face; the eyes are 1 r in radius)
@@ -450,9 +472,10 @@ starts at frame {in_min} or later and ends {out_min} frames before the last fram
 
 @functools.cache
 def brief_system_text():
-    """The system text of a brief: the style in a paragraph, the names there are (no ranges), the parts, how to fill
-    each field, the anchors with the room around each, the sizes in r and the moves. Not the motion rules, the
-    examples or how to draw a graphic. The same for every request (and both ways of asking)."""
+    """The system text of a brief: the style in a paragraph, the names there are (no ranges), the parts, the rows and
+    their chips (motion_brief.CHOICES), how to fill each field, the anchors with the room around each, the sizes in r
+    and the moves. Not the motion rules, the examples or how to draw a graphic. The same for every request (and both
+    ways of asking)."""
     vocab = motion_edit.vocabulary()
     ranges = motion_style.style_ranges()
     named = lambda names: ", ".join(f"{name} ({label})" for name, label in names.items())  # noqa: E731
@@ -460,6 +483,10 @@ def brief_system_text():
         channels=", ".join(c["name"] for c in vocab["channels"]), feelings=named(vocab["expressions"]),
         marks=named(vocab["marks"]), effects=named(vocab["effects"]), gestures=named(vocab["gestures"]),
         parts="\n".join(f"- {part}: {PART_ABOUT[part]}" for part in motion_parts.FIXED),
+        rows="\n".join(f"- {row}: " + named({c: v["label"] for c, v in motion_brief.CHOICES[row].items()})
+                       for row in motion_brief.ROWS),
+        max_steps=motion_brief.MAX_STEPS, max_repeat=motion_brief.MAX_REPEAT,
+        max_impossible=motion_brief.MAX_IMPOSSIBLE,
         frames_min=vocab["frames"]["min"], frames_max=vocab["frames"]["max"],
         max_graphics=motion_graphics.MAX_GRAPHICS, max_pieces=motion_graphics.MAX_PIECES,
         coord=f"{motion_graphics.COORD:g}", reach=f"{motion_brief.REACH:g}", in_min=ranges["in"], out_min=ranges["out"],
@@ -608,10 +635,14 @@ def _scope_parts(scope):
 
 
 # what a make is told of the brief it follows, and of the parts it may change
-FOLLOW_BRIEF = ("Follow the brief: the new graphics are the brief's, with its names and anchors, kinds, places or "
-                "boxes and sizes, moves and counts, shown from and to its frames. The studio fits each graphic's size "
-                "and place to the brief, so draw it as the brief says, neither larger nor smaller. A part's bar in the "
-                "timing is when it is off rest: keep within a few frames of it.")
+FOLLOW_BRIEF = ("Follow the brief: use every chip of each row, of the materials named with it; small channels of the "
+                "same part may be added where they join it naturally. Leave a part with no row, or a row left as it "
+                "is, as it is. The steps are when each part moves: keep within a few frames of them; a step's ease is "
+                "how the keys within it come in (smooth: inout; snap: out, quick). Repeat what it does as many times "
+                "as Repeat says. Make nothing of what it leaves out. The new graphics are the brief's, with its names "
+                "and anchors, kinds, places or boxes and sizes, moves and counts, shown from and to its frames. The "
+                "studio fits each graphic's size and place to the brief, so draw it as the brief says, neither larger "
+                "nor smaller.")
 SCOPE_TEXT = ("Change only these parts: {parts}. Change another part only as far as joining the motion naturally "
               "takes; for each other part you change, write a line in \"reasons\" ({{\"part\", \"why\"}}: the part's "
               "id and why, in one Korean sentence). A part you leave as it is has no line.")
@@ -714,7 +745,7 @@ def build_brief_messages(request, base, images, style="reuse", scope=None, previ
         text += ("The brief to change (change only what the request asks; keep the rest as it is):\n"
                  f"{_dumped(previous_brief)}\n\n")
     text += f"Style: {style} — {STYLE_TEXT[style]}\n\n"
-    text += (f"Parts to change: {', '.join(parts)} (the designer's choice: write exactly these in \"parts\")"
+    text += (f"Parts to change: {', '.join(parts)} (the designer's choice: rows of exactly these parts, no others)"
              if parts else "Parts to change: none chosen (the parts the request needs)") + "\n\n"
     text += area_note + mark_note
     text += _base_head(base) if base is not None else "No base motion: make it from rest."

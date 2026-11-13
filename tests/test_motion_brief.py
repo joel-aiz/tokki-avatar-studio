@@ -150,6 +150,7 @@ def test_choices_name_the_materials_there_are_and_gestures_move_their_parts():
     page = motion_brief.page_choices()
     hop = next(c for r in page["rows"] if r["id"] == "body" for c in r["choices"] if c["id"] == "g_hop")
     assert hop["label"] == "깡충" and "몸" not in hop["also"] and hop["also"], hop
+    assert all(a in motion_brief.ROW_LABELS.values() for a in hop["also"]), hop
     assert {f["id"] for f in page["feelings"]} == set(motion_edit.FEELINGS)
 
 
@@ -487,6 +488,124 @@ def test_a_text_with_a_line_break_stays_in_its_place_in_the_text():
     assert len(text.splitlines()) == len(motion_brief.brief_text(GOOD).splitlines())
 
 
+def test_the_make_hears_the_rows_steps_repeat_extra_and_what_to_leave_out():
+    b, _ = motion_brief.clean_brief({**brief_of(rows={"mouth": ["smile", "open"]}), "repeat": 3, "extra": "끝은 천천히",
+                                      "impossible": [{"asked": "다리로 점프", "why": "다리는 움직일 수 없음"}],
+                                      "steps": [{"name": "준비", "from": 0, "to": 60, "ease": "snap",
+                                                 "does": {"mouth": "웃음 \"크게\"", "graphic:flame": "보임"}}]}, None)
+    text = motion_brief.brief_text(b)
+    assert "mouth: smile (smile), open (mouth_open)" in text and "Repeat: 3" in text
+    assert json.dumps("끝은 천천히", ensure_ascii=False) in text and json.dumps("웃음 \"크게\"", ensure_ascii=False) in text
+    assert "frames 0-60" in text and "snap" in text
+    assert "Leave out" in text and json.dumps("다리로 점프", ensure_ascii=False) in text
+
+
+def test_the_make_hears_the_action_the_feeling_each_row_s_materials_and_each_step():
+    steps = [{"name": "들기", "from": 0, "to": 20, "ease": "smooth", "does": {"head": "고개를 듦", "body": "깡충"}},
+             {"name": "쉼", "from": 20, "to": 60, "ease": "smooth", "does": {"graphic:flame": "보임"}}]
+    b, _ = motion_brief.clean_brief(brief_of(rows={"head": ["lift", "nod"], "body": ["g_hop"], "arm_L": ["raise"],
+                                                   "eyes": ["e_heart_eyes"], "mouth": ["smile"], "brows": [],
+                                                   "accents": ["sigh"]},
+                                             feeling="joy", action="기뻐서 \"깡충\"", steps=steps), None)
+    text = motion_brief.brief_text(b)
+    lines = text.splitlines()
+    action = json.dumps('기뻐서 "깡충"', ensure_ascii=False)
+    assert f"- Action: {action}" in lines
+    assert "- Feeling: expr:joy" in lines
+    # (each chip with the materials it is made of; a channel's way where it goes both ways)
+    assert "- head: lift (head_pitch -), nod (head_nod)" in lines
+    assert "- body: g_hop (gesture hop)" in lines and "- arm_L: raise (arms fore_L +)" in lines
+    assert "- eyes: e_heart_eyes (effect heart_eyes)" in lines and "- accents: sigh (mark sigh)" in lines
+    assert "- brows: leave as it is" in lines
+    # (the steps in order, a step's cells quoted; a step with no cell is all at rest)
+    one = next(line for line in lines if line.startswith("- Step 1 "))
+    assert one.startswith(f'- Step 1 {json.dumps("들기", ensure_ascii=False)}, frames 0-20, smooth: ')
+    assert f'head: {json.dumps("고개를 듦", ensure_ascii=False)}' in one and "body: " in one
+    two = next(line for line in lines if line.startswith("- Step 2 "))
+    assert "frames 20-60" in two and "graphic:flame: " in two
+    # (none of these when the brief has none)
+    plain = motion_brief.brief_text(motion_brief.clean_brief(brief_of(), None)[0])
+    for left_out in ("Feeling", "Repeat", "Extra", "Leave out", "- head:"):
+        assert left_out not in plain
+    assert "- Action: " in plain   # (the action is always said)
+
+
+def test_a_row_with_no_chip_has_no_cells_and_is_said_once():
+    steps = [{**STEP, "name": "a", "from": 0, "to": 30, "does": {"mouth": "그대로", "eyes": "크게"}},
+             {**STEP, "name": "b", "from": 30, "to": 60, "does": {"mouth": "그대로", "graphic:flame": "보임"}}]
+    b, fixes = motion_brief.clean_brief(brief_of(rows={"mouth": [], "eyes": ["wide"]}, steps=steps), None)
+    assert b["rows"] == {"eyes": ["wide"], "mouth": []}   # (the row stays: 「안 바꿈」)
+    assert [s["does"] for s in b["steps"]] == [{"eyes": "크게"}, {"graphic:flame": "보임"}]
+    assert fixes == ["입 칸: 칩이 없는 줄(안 바꿈)이라 칸을 뺌"], fixes
+    text = motion_brief.brief_text(b)
+    assert "- mouth: leave as it is" in text.splitlines()
+    assert not [line for line in text.splitlines() if line.startswith("- Step") and "mouth" in line]
+    assert motion_brief.clean_brief(b, None) == (b, [])
+
+
+def test_a_graphic_is_shown_from_its_first_cell_to_its_last_the_steps_between_too():
+    steps = [{**STEP, "name": "a", "from": 0, "to": 20, "does": {"graphic:flame": "솟음"}},
+             {**STEP, "name": "b", "from": 20, "to": 40, "does": {}},
+             {**STEP, "name": "c", "from": 40, "to": 60, "does": {"graphic:flame": "꺼짐"}}]
+    b, fixes = motion_brief.clean_brief(brief_of(steps=steps), None)
+    assert (b["graphics"][0]["from"], b["graphics"][0]["to"]) == (0, 60)
+    assert fixes == ["새 그림 flame: 칸이 빈 단계도 보임 (처음 칸~마지막 칸)"], fixes
+    # (the step between is filled: the card shows what is made, and the brief cleans to itself)
+    assert [s["does"] for s in b["steps"]] == [{"graphic:flame": "솟음"}, {"graphic:flame": "보임"},
+                                               {"graphic:flame": "꺼짐"}]
+    assert motion_brief.clean_brief(b, None) == (b, [])
+    # (the AI is told so: not that a graphic hides in a step it has no cell in)
+    about = motion_brief.BRIEF_SCHEMA["properties"]["steps"]["items"]["properties"]["does"]["description"]
+    assert "first" in about and "last" in about and "hidden" not in about
+    steps_doc = motion_brief.__doc__.split("\n  steps ", 1)[1].split("\n  repeat ", 1)[0]
+    assert "first" in steps_doc and "hidden" not in steps_doc
+
+
+def test_a_step_of_no_length_is_said_to_be_empty():
+    steps = [{**STEP, "name": "a", "from": 0, "to": 30}, {**STEP, "name": "z", "from": 30, "to": 30},
+             {**STEP, "name": "b", "from": 30, "to": 60, "does": {"graphic:flame": "보임"}}]
+    b, fixes = motion_brief.clean_brief(brief_of(steps=steps), None)
+    assert [s["name"] for s in b["steps"]] == ["a", "b"]
+    assert fixes == ["단계 z: 길이가 0이라 뺌"], fixes
+    # (one past the length is said as it was)
+    _, fixes = motion_brief.clean_brief(brief_of(steps=[*steps[:1], {**STEP, "name": "y", "from": 70, "to": 80},
+                                                        {**steps[2], "to": 60}]), None)
+    assert any(f.startswith("단계 y:") and "길이(0~60프레임) 안에 없어" in f for f in fixes), fixes
+
+
+def test_the_cells_of_a_step_left_out_are_not_cleaned_or_said():
+    # (a step past the length, one inside another: their cells are not looked at past their form)
+    steps = [{**STEP, "name": "a", "from": 0, "to": 60, "does": {"graphic:flame": "보임"}},
+             {**STEP, "name": "y", "from": 70, "to": 80, "does": {"eyes": "크게", "graphic:smoke": "가" * 200}},
+             {**STEP, "name": "x", "from": 10, "to": 20, "does": {"mouth": "나" * 200}}]
+    _, fixes = motion_brief.clean_brief(brief_of(steps=steps), None)
+    assert len(fixes) == 2 and all(f.startswith(("단계 y:", "단계 x:")) for f in fixes), fixes
+    # (a cell of a wrong form is refused all the same)
+    with pytest.raises(ValueError):
+        motion_brief.clean_brief(brief_of(steps=[steps[0], {**steps[1], "does": {"toes": "꼼지락"}}]), None)
+
+
+def test_a_chip_s_other_parts_are_named_as_the_rows_are():
+    page = motion_brief.page_choices()
+
+    def also(row, choice):
+        return next(c["also"] for r in page["rows"] if r["id"] == row for c in r["choices"] if c["id"] == choice)
+    assert also("body", "g_hop") == ["고개", "왼팔", "오른팔"]
+    assert also("arm_R", "g_wave") == ["고개", "몸"]
+    assert also("head", "g_nod") == ["몸"]
+
+
+def test_the_tracks_a_gesture_plays_are_in_one_place():
+    # (motion_edit.build plays them; the brief's chips move their parts)
+    for name in motion_edit.rig_pose.GESTURES:
+        m = motion_edit._gesture(name)
+        bones, shown = motion_edit.gesture_tracks(m)
+        assert not set(bones) & set(motion_edit.rig_pose.FACE_BONES) and set(bones) <= set(m.bones)
+        assert all(p.startswith("confetti") for p in shown) and set(shown) <= set(m.opacity)
+        parts = {motion_brief.motion_parts.part_of_track(t) for t in (*bones, *shown)} - {None}
+        assert set(motion_brief.gesture_parts(name)) == parts
+
+
 def test_the_wire_form_asks_for_every_field_and_nothing_more():
     schema = motion_brief.BRIEF_SCHEMA
     # (the parts are worked out, and a graphic's stretch: neither is asked for)
@@ -743,6 +862,39 @@ def test_a_timeline_bar_off_by_more_than_six_frames_warns():
     assert motion_brief.brief_warnings(*_eyes_from(8), brief) == []
     still = motion_brief.brief_warnings(*_eyes_from(8), of("mouth"))
     assert [w for w in still if "입" in w]
+    # (a row's bar is named as the row is)
+    assert [w for w in late if w.startswith("타이밍 눈: ")]
+
+
+def made(edit):
+    """The motion of an edit layer as the server makes it (cleaned, then built)."""
+    cleaned, _ = motion_edit.clean_edit({**edit, "face_span": [1, edit["frames"] - 1]}, None)
+    return motion_edit.build(cleaned, None, "draft")
+
+
+def test_a_chip_the_made_motion_never_uses_is_warned_of_without_a_base():
+    b, _ = motion_brief.clean_brief(brief_of(rows={"mouth": ["open"], "body": ["g_hop"]}), None)
+    edit = {"frames": 60, "keys": [{"frame": 10, "pose": {"smile": 1.0}}], "gestures": [], "marks": [], "effects": [],
+            "arms": [], "graphics": []}
+    said = motion_brief.brief_warnings(made(edit), edit, b)
+    assert "입: 크게 벌림 없음 (만든 모션에서 쓰지 않음)" in said and "몸: 깡충 없음 (만든 모션에서 쓰지 않음)" in said
+    assert not [w for w in motion_brief.brief_warnings(made(edit), edit, b, base=object()) if "만든 모션에서 쓰지 않음" in w]
+
+
+def test_a_chip_is_used_when_one_of_its_materials_is():
+    assert motion_brief.CHOICE_USED == 0.05 and motion_brief.ARM_USED == 5
+    rows = {"head": ["lift", "lower", "tilt"], "arm_L": ["raise", "fold"], "arm_R": ["g_wave"],
+            "eyes": ["squint", "e_tears"], "mouth": ["sad"], "accents": ["sigh"]}
+    b, _ = motion_brief.clean_brief(brief_of(rows=rows), None)
+    edit = {"frames": 60, "keys": [{"frame": 20, "pose": {"head_pitch": 0.3, "head_tilt": -0.2, "squint_R": 0.5,
+                                                         "frown": 0.04}}],
+            "arms": [{"frame": 20, "upper_L": 0, "fore_L": 30, "upper_R": 0, "fore_R": 0}],
+            "gestures": [{"name": "wave", "frame": 0}], "effects": [{"name": "tears", "from": 10, "to": 50}],
+            "marks": [{"name": "sigh", "frame": 20}], "graphics": []}
+    said = [w for w in motion_brief.brief_warnings(made(edit), edit, b) if "만든 모션에서 쓰지 않음" in w]
+    # (lift is head_pitch the other way; fold is fore_L the other way; frown under CHOICE_USED)
+    assert sorted(said) == sorted(["고개: 들기 없음 (만든 모션에서 쓰지 않음)", "왼팔: 몸 앞으로 접기 없음 (만든 모션에서 쓰지 않음)",
+                                   "입: 시무룩 없음 (만든 모션에서 쓰지 않음)"]), said
 
 
 def test_the_brief_s_graphics_are_the_sized_ones():

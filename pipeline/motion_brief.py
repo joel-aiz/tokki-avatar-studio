@@ -10,15 +10,17 @@ A brief is {"parts", "frames", "action", "feeling", "rows", "graphics", "steps",
   feeling     an existing feeling (motion_edit.FEELINGS) the face starts from, or None; only with a face row (FACE_ROWS)
               with a chip
   rows        {row: [choice, ...]} of ROWS, in its order: the chips (CHOICES) of each part the request moves, each a
-              material the motion is made of. A row with no chip is the part left as it is (「안 바꿈」)
+              material the motion is made of. A row with no chip is the part left as it is (「안 바꿈」): it has no
+              cells
   graphics    each new graphic of the motion, a mark or an effect (KINDS), with its anchor and, in r from the anchor
               (the eye radius; y down), a mark's place (`at`) and size (SIZES) or an effect's area (`box`: all it shows
               over the whole time it is seen), how it moves (MOVES), how many, and the frames it is shown from and to
               (worked out of the steps: the first to the last step its cell has words in)
   steps       the table of the motion's time: 1 to MAX_STEPS steps in order from frame 0 to the end with no gap and no
               overlap, each with a name, its frames, how its keys ease (STEP_EASES) and what each row and graphic does
-              in it ("does": {row or "graphic:<name>": words}; a part with no cell rests in the step, a graphic is
-              hidden). A row's bar (brief_bars) is the stretch of its cells
+              in it ("does": {row or "graphic:<name>": words}; a part with no cell rests in the step). A row's bar
+              (brief_bars) is the stretch of its cells; a graphic is shown from the first step its cell is in to the
+              last, the steps between too (a cell of SHOWN put in each of them)
   repeat      how many times the motion repeats what it does, or None
   extra       what else the designer asks, in a line
   impossible  what the request asks that cannot be made of the materials ({"asked", "why"}), as the AI read it
@@ -60,6 +62,8 @@ MOVES = ("rise", "fall", "stay", "spread", "shake")
 KINDS = ("mark", "effect")
 TOLERANCE = 0.25      # a mark's size may be this share off the size chosen (the made motion is fitted to it)
 TIMING_SLACK = 6      # frames a row's bar may be off in the made motion before it is warned about
+CHOICE_USED = 0.05    # a chip's channel is used when a key has it this far its way (brief_warnings)
+ARM_USED = 5          # degrees a chip's elbow is used at when a key turns it its way
 MAX_WHAT = 60         # characters of a graphic's one-line description
 MAX_NOTE = 300
 MAX_ACTION = 80       # characters of the action's line
@@ -163,11 +167,10 @@ _check_choices()
 
 @functools.cache
 def gesture_parts(name):
-    """The parts a gesture (rig_pose.GESTURES) moves, FIXED's order: those of the tracks it plays (motion_edit.build:
-    its clip's bones but the face's, rig_pose.FACE_BONES, which it leaves to the keys, and the confetti it shows)."""
-    m = motion_edit._gesture(name)
-    tracks = [b for b in m.bones if b not in rig_pose.FACE_BONES] + [p for p in m.opacity if p.startswith("confetti")]
-    parts = {motion_parts.part_of_track(t) for t in tracks} - {None}
+    """The parts a gesture (rig_pose.GESTURES) moves, FIXED's order: those of the tracks it plays in a made motion
+    (motion_edit.gesture_tracks)."""
+    bones, shown = motion_edit.gesture_tracks(motion_edit._gesture(name))
+    parts = {motion_parts.part_of_track(t) for t in (*bones, *shown)} - {None}
     return tuple(p for p in motion_parts.FIXED if p in parts)
 
 
@@ -183,10 +186,10 @@ def choice_parts(row, choice):
 
 def page_choices():
     """The rows and their chips as the screen shows them ({"rows": [{"id", "label", "choices": [{"id", "label",
-    "also"}]}], "feelings": [{"id", "label"}]}): `also` names the other parts a chip moves (a gesture's), the
-    feelings are motion_edit.FEELINGS."""
+    "also"}]}], "feelings": [{"id", "label"}]}): `also` names the other parts a chip moves (a gesture's) as the rows
+    are named (ROW_LABELS), the feelings are motion_edit.FEELINGS."""
     def also(row, choice):
-        return [motion_parts.label(p) for p in choice_parts(row, choice) if p != row and not p.startswith("mark:")]
+        return [_target_label(p) for p in choice_parts(row, choice) if p != row and not p.startswith("mark:")]
     return {"rows": [{"id": row, "label": ROW_LABELS[row],
                       "choices": [{"id": c, "label": v["label"], "also": also(row, c)}
                                   for c, v in CHOICES[row].items()]} for row in ROWS],
@@ -240,8 +243,9 @@ def _schema():
                 "from": whole, "to": whole,
                 "ease": {"type": "string", "enum": list(STEP_EASES),
                          "description": "smooth: eased in and out; snap: quick, as if bouncing"},
-                "does": arr(cell, "what each row and each graphic does in the step; one left out rests in it (a "
-                                  "graphic is hidden)")})
+                "does": arr(cell, "what each row and each graphic does in the step; a row left out rests in it, a "
+                                  "graphic is shown from the first step it has a cell in to the last, the steps "
+                                  "between too")})
     ask = obj({"asked": {**text, "description": f"what is asked, in Korean (at most {MAX_ASK} characters)"},
                "why": {**text, "description": f"why it cannot be made, in Korean (at most {MAX_ASK} characters)"}})
     return obj({
@@ -482,12 +486,10 @@ def _target_label(target):
     return ROW_LABELS[target] if target in ROW_LABELS else motion_parts.label(target)
 
 
-def _does(does, where, rows, gone, names, fixes):
-    """A step's cells {target: words}: a row's of the brief's rows or a graphic's of its graphics (`names`). A target
-    not known is refused; a cell with no words is none; one named twice is the first, one of a row or a graphic the
-    brief has not got is left out (said; a row left out for the scope silently: that row is said), its words cut to
-    MAX_DOES."""
-    out = {}
+def _cells(does, where):
+    """[(target, words)] of a step's cells, their form checked: a target not known (a row id or "graphic:<name>") or
+    words that are no text are refused."""
+    out = []
     for target, words in _pairs(does, f"{where}의 칸", CELL_KEYS):
         graphic = isinstance(target, str) and target.startswith("graphic:")
         if not isinstance(target, str) or not (
@@ -495,10 +497,24 @@ def _does(does, where, rows, gone, names, fixes):
             raise ValueError(f"{where}: 모르는 대상입니다 ({_short(target)})")
         if not isinstance(words, str):
             raise ValueError(f"{where} {_target_label(target)} 칸: 글이어야 합니다 ({_short(words)})")
+        out.append((target, words))
+    return out
+
+
+def _does(cells, where, rows, gone, names, idle, fixes):
+    """A kept step's cells {target: words} (of _cells): a row's of the brief's rows with a chip or a graphic's of its
+    graphics (`names`). A cell with no words is none; one named twice is the first, one of a row or a graphic the
+    brief has not got is left out (said; a row left out for the scope silently: that row is said; a row with no chip
+    silently, put in `idle`: said once for the row), its words cut to MAX_DOES."""
+    out = {}
+    for target, words in cells:
+        graphic = target.startswith("graphic:")
         said = f"{where}: {_target_label(target)} 칸"
         if not words.strip() or target in gone:
             continue
-        if target in out:
+        if not graphic and target in rows and not rows[target]:
+            idle.add(target)
+        elif target in out:
             fixes.append(f"{said}이 둘 이상이라 앞의 것만 둠")
         elif graphic and target[len("graphic:"):] not in names:
             fixes.append(f"{said}은 지시서에 없는 새 그림이라 뺌")
@@ -514,10 +530,12 @@ def _whole_step(frames):
 
 
 def _steps(steps, frames, rows, gone, names, fixes):
-    """The steps in order from 0 to `frames`, no gap and no overlap, at most MAX_STEPS. An ease not known is refused.
-    A step the wrong way round is turned, one past the length cut to it (one with nothing in it left out); each then
-    starts where the one before ends (the first at 0), one inside the one before left out; the last ends at the
-    length; none is one step of the whole. Each change said."""
+    """The steps in order from 0 to `frames`, no gap and no overlap, at most MAX_STEPS. An ease not known, or a cell
+    of a wrong form (_cells), is refused. A step the wrong way round is turned, one of no length left out, one past the
+    length cut to it (one with nothing in it left out); each then starts where the one before ends (the first at 0),
+    one inside the one before left out; the last ends at the length; none is one step of the whole. Each change said.
+    The cells of the steps kept are then cleaned (_does: the cells of a step left out are not looked at again), the
+    cells of a row with no chip left out and said once for the row."""
     out = []
     for i, s in enumerate(_list(steps, "단계")):
         s = _obj(s, f"단계 {i + 1}", STEP_KEYS, STEP_KEYS)
@@ -527,17 +545,20 @@ def _steps(steps, frames, rows, gone, names, fixes):
             raise ValueError(f"{where}: 들어가는 방식(ease)은 " + ", ".join(
                 f"{e}({STEP_EASE_LABELS[e]})" for e in STEP_EASES) + f" 중 하나여야 합니다 ({_short(s['ease'])})")
         a, b = _whole(s["from"], f"{where}: 시작"), _whole(s["to"], f"{where}: 끝")
-        does = _does(s["does"], where, rows, gone, names, fixes)
+        cells = _cells(s["does"], where)
         if a > b:
             fixes.append(f"{where}: {a}~{b} → {b}~{a}프레임 (거꾸로라 뒤집음)")
             a, b = b, a
+        if a == b:
+            fixes.append(f"{where}: 길이가 0이라 뺌")
+            continue
         lo, hi = min(max(a, 0), frames), min(max(b, 0), frames)
         if lo >= hi:
             fixes.append(f"{where}: {a}~{b}프레임이 길이(0~{frames}프레임) 안에 없어 뺌")
             continue
         if (lo, hi) != (a, b):
             fixes.append(f"{where}: {a}~{b} → {lo}~{hi}프레임 (길이 0~{frames}프레임 안으로)")
-        out.append({"name": name, "from": lo, "to": hi, "ease": s["ease"], "does": does, "where": where})
+        out.append({"name": name, "from": lo, "to": hi, "ease": s["ease"], "cells": cells, "where": where})
     out.sort(key=lambda s: (s["from"], s["to"]))
     kept = []
     for s in out:
@@ -558,7 +579,11 @@ def _steps(steps, frames, rows, gone, names, fixes):
     if kept[-1]["to"] != frames:
         fixes.append(f"{kept[-1]['where']}: 끝 {kept[-1]['to']} → {frames}프레임 (마지막 단계는 끝까지)")
         kept[-1]["to"] = frames
-    return [{k: v for k, v in s.items() if k != "where"} for s in kept]
+    idle = set()
+    done = [{"name": s["name"], "from": s["from"], "to": s["to"], "ease": s["ease"],
+             "does": _does(s["cells"], s["where"], rows, gone, names, idle, fixes)} for s in kept]
+    fixes += [f"{ROW_LABELS[row]} 칸: 칩이 없는 줄(안 바꿈)이라 칸을 뺌" for row in ROWS if row in idle]
+    return done
 
 
 def _stretch(steps, target):
@@ -626,9 +651,10 @@ def clean_brief(brief, base, scope=None):
     are refused (ValueError, in Korean); the rest is fitted and said. A length other than the base's is the base's (a
     base keeps its length), one from rest is cut into motion_edit.FRAMES; a row outside the designer's `scope` (a list
     of parts; None or [] limits nothing) is left out with its cells; a feeling with no face row with a chip is left
-    out; the steps are put in order from 0 to the end (_steps); a cell of a row or a graphic the brief has not got is
-    left out; a graphic is shown over the steps its cell has words in, one with none in every step (a cell of SHOWN
-    put in each); a mark's place and an effect's box are cut into their reach (a box's sides sorted, one with no width
+    out; the steps are put in order from 0 to the end (_steps); a cell of a row or a graphic the brief has not got, or
+    of a row with no chip, is left out; a graphic is shown from the first step its cell has words in to the last (a
+    cell of SHOWN put in a step between with none), one with none in every step (a cell of SHOWN put in each); a
+    mark's place and an effect's box are cut into their reach (a box's sides sorted, one with no width
     made a mark wide); a name an earlier graphic has is renamed (the cells keep pointing at the first); what is over a
     limit of number or length (the graphics, the steps, a graphic's count, the repeats, the asks, a text) is cut. The
     parts and the graphics' stretches given are not read: they are worked out (brief_parts, the steps).
@@ -660,10 +686,16 @@ def clean_brief(brief, base, scope=None):
     steps = _steps(b["steps"], frames, rows, gone, used, fixes)
     for g in graphics:
         target = f"graphic:{g['name']}"
-        if _stretch(steps, target) is None:
+        on = [i for i, s in enumerate(steps) if target in s["does"]]
+        if not on:
             fixes.append(f"새 그림 {g['name']}: 보이는 단계가 없어 모든 단계에 「{SHOWN}」을 채움 (처음부터 끝까지 보임)")
-            for s in steps:
-                s["does"][target] = SHOWN
+            gap = steps
+        else:
+            gap = [s for s in steps[on[0]:on[-1] + 1] if target not in s["does"]]
+            if gap:
+                fixes.append(f"새 그림 {g['name']}: 칸이 빈 단계도 보임 (처음 칸~마지막 칸)")
+        for s in gap:
+            s["does"][target] = SHOWN
         g["from"], g["to"] = _stretch(steps, target)
     out = {"parts": [], "frames": frames, "action": action, "feeling": feeling, "rows": rows, "graphics": graphics,
            "steps": steps, "repeat": _repeat(b["repeat"], fixes), "extra": _text(b["extra"], MAX_EXTRA, "추가 지시", fixes),
@@ -1307,7 +1339,7 @@ def _bar_warning(motion, line):
     """A warning of a row's bar (brief_bars) whose part's tracks leave rest first or come back to it last more than
     TIMING_SLACK frames off the bar's ends, or never leave it; None when within."""
     a, b = line["from"], line["to"]
-    said = f"타이밍 {motion_parts.label(line['target'])}"
+    said = f"타이밍 {_target_label(line['target'])}"
     off = set()
     tracks = motion_parts._tracks(motion)
     brows_lids = motion_parts.brows_alone_on_lids(tracks)
@@ -1325,12 +1357,27 @@ def _bar_warning(motion, line):
     return None
 
 
-def brief_warnings(motion, edit, brief):
+def _used(use, edit):
+    """Whether the edit layer (cleaned) uses a chip's material: a channel a key has CHOICE_USED or more its way (either
+    way for 0), a gesture, an effect or a mark clip it plays, an elbow a key turns ARM_USED degrees or more its way."""
+    kind, name = use[0], use[1]
+    if kind == "channel":
+        sign = use[2]
+        return any((abs(v) if sign == 0 else sign * v) >= CHOICE_USED
+                   for k in edit.get("keys") or [] for v in [k["pose"].get(name, 0.0)])
+    if kind == "arm":
+        return any(a.get(name, 0.0) * use[2] >= ARM_USED for a in edit.get("arms") or [])
+    field = {"gesture": "gestures", "effect": "effects", "mark": "marks"}[kind]
+    return any(x["name"] == name for x in edit.get(field) or [])
+
+
+def brief_warnings(motion, edit, brief, base=None):
     """What the made motion (and its cleaned edit layer, held to the brief: apply_brief) does off the brief, in Korean;
     only said. A graphic the brief has not got, or one of the brief's not drawn; of a graphic of the brief's: never seen
     within its stretch, smaller than its size or its box (the canvas won), another move than the brief's, fewer pieces
     seen at once than its count; a row's bar (brief_bars) whose part's tracks leave rest or come back more than
-    TIMING_SLACK frames off it."""
+    TIMING_SLACK frames off it; with no base (the base may do what a chip asks), a chip none of whose materials the edit
+    layer uses (_used)."""
     out = []
     graphics = edit.get("graphics") or []
     wanted = {g["name"]: g for g in brief["graphics"]}
@@ -1344,6 +1391,10 @@ def brief_warnings(motion, edit, brief):
         said = _bar_warning(motion, line)
         if said:
             out.append(said)
+    if base is None:
+        out += [f"{ROW_LABELS[row]}: {CHOICES[row][c]['label']} 없음 (만든 모션에서 쓰지 않음)"
+                for row, chips in brief["rows"].items() for c in chips
+                if not any(_used(use, edit) for use in CHOICES[row][c]["uses"])]
     return out
 
 
@@ -1367,10 +1418,38 @@ def area_text(area, scoped=False):
     return f"{text} {AREA_PARTS_TEXT}" if scoped else text
 
 
+def _use_text(use):
+    """A chip's material as the make names it: a channel (with its way where it goes both ways), "gesture <name>",
+    "effect <name>", "arms <key> +/-" or "mark <clip>"."""
+    kind, name = use[0], use[1]
+    way = lambda sign: "+" if sign > 0 else "-"  # noqa: E731
+    if kind == "channel":
+        sign = use[2]
+        return name if sign == 0 or motion_edit.CHANNELS[name].lo >= 0 else f"{name} {way(sign)}"
+    if kind == "arm":
+        return f"arms {name} {way(use[2])}"
+    return f"{kind} {name}"
+
+
+def _row_text(row, chips):
+    if not chips:
+        return f"- {row}: leave as it is"
+    return f"- {row}: " + ", ".join(
+        f"{c} ({', '.join(_use_text(u) for u in CHOICES[row][c]['uses'])})" for c in chips)
+
+
+def _step_text(n, step):
+    cells = "; ".join(f"{target}: {json.dumps(words, ensure_ascii=False)}" for target, words in step["does"].items())
+    return (f"- Step {n} {json.dumps(step['name'], ensure_ascii=False)}, frames {step['from']}-{step['to']}, "
+            f"{step['ease']}: {cells or 'all at rest'}")
+
+
 def brief_text(brief):
     """The brief (cleaned) as the text the AI is given: the parts, the length, and each graphic with its kind, what it
     gives in r (a mark: its place and its size; an effect: the box all it shows is to stay in) and the frames it is
-    shown over. A text of the designer's or the AI's is quoted: it stays within its line."""
+    shown over; then the action, the feeling, each row's chips with the materials each is made of (a row with no chip
+    left as it is), each step with its frames, its ease and its cells, the repeats, the extra ask and what is left out
+    (the asks that cannot be made). A text of the designer's or the AI's is quoted: it stays within its line."""
     parts = ", ".join(brief["parts"]) if brief["parts"] else "the whole motion (no limit on the parts)"
     lines = ["Brief (the designer has settled these: follow them):",
              f"- Parts to change: {parts}",
@@ -1389,6 +1468,18 @@ def brief_text(brief):
                     f"{_list_text(g['box'])} and fills most of it")
         lines.append(f"  {i}. {head}, {kind}. It {MOVE_TEXT[g['move']]}. Count {g['count']}. "
                      f"Shown from frame {g['from']} to {g['to']}.")
+    lines.append(f"- Action: {json.dumps(brief['action'], ensure_ascii=False)}")
+    if brief["feeling"]:
+        lines.append(f"- Feeling: expr:{brief['feeling']}")
+    lines += [_row_text(row, chips) for row, chips in brief["rows"].items()]
+    lines += [_step_text(n, s) for n, s in enumerate(brief["steps"], 1)]
+    if brief["repeat"]:
+        lines.append(f"- Repeat: {brief['repeat']}")
+    if brief["extra"]:
+        lines.append(f"- Extra: {json.dumps(brief['extra'], ensure_ascii=False)}")
+    if brief["impossible"]:
+        lines.append("- Leave out (they cannot be made): " +
+                     ", ".join(json.dumps(a["asked"], ensure_ascii=False) for a in brief["impossible"]))
     if brief["note"]:
         lines.append(f"- Note: {json.dumps(brief['note'], ensure_ascii=False)}")
     return "\n".join(lines)

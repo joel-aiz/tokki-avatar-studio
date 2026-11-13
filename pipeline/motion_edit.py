@@ -117,6 +117,14 @@ def _gesture(name):
     return motion_defs.__dict__[name]()
 
 
+def gesture_tracks(m):
+    """([bone], [opacity part]) a gesture's clip (a Motion) plays in a made motion, in the clip's order: its bones but
+    the face's (rig_pose.FACE_BONES: the face is left to the keys) and the confetti it shows. build plays them, and the
+    brief's chips move their parts (motion_brief.gesture_parts)."""
+    return ([b for b in m.bones if b not in rig_pose.FACE_BONES],
+            [p for p in m.opacity if p.startswith("confetti")])
+
+
 def _length(kind, name):
     """Frames a mark's clip or a gesture plays over."""
     if kind == "marks":
@@ -653,14 +661,13 @@ def _edit_motion(edit, name, motion_type):
     armed = motion_type in ("human", "legfix")  # (rig_pose: an avatar whose arms do not move waves its body)
     for x in edit["gestures"]:  # its body from its frame, the face left to the keys (rig_pose.FACE_BONES)
         g_m = _gesture(x["name"] if armed else rig_pose.ARMLESS_GESTURE.get(x["name"], x["name"]))
+        bones, shown = gesture_tracks(g_m)
         for f in range(x["frame"], min(frames, x["frame"] + g_m.frames) + 1):
             g = f - x["frame"]
-            for bone, bm in g_m.bones.items():
-                if bone not in rig_pose.FACE_BONES:
-                    _add(bodies[f], bone, rig_pose._bone_at(bm, g))
-            for part in g_m.opacity:
-                if part.startswith("confetti"):
-                    show(f, g_m, g, part)
+            for bone in bones:
+                _add(bodies[f], bone, rig_pose._bone_at(g_m.bones[bone], g))
+            for part in shown:
+                show(f, g_m, g, part)
     m = fc.pose_motion(poses, name=name, bodies=bodies)
     for (part, target), values in morphs.items():
         m.morphs.setdefault(part, {})[target] = _track(values)
