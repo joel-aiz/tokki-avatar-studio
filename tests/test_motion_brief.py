@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 import motion_brief
+import motion_edit
 import motion_graphics
 import motion_graphics_samples
 import motions
@@ -16,12 +17,37 @@ from motion_graphics_samples import from_rest
 
 ROOT = Path(__file__).resolve().parent.parent
 
-GOOD = {"parts": ["mouth", "graphic:flame", "graphic:note"], "frames": 60, "note": "",
-        "graphics": [{"name": "flame", "what": "불꽃", "kind": "effect", "anchor": "top", "at": [0, 0],
-                      "box": [-2.0, -6.0, 2.0, 0.5], "size": "mark", "move": "rise", "count": 1, "from": 10, "to": 48},
-                     {"name": "note", "what": "음표", "kind": "mark", "anchor": "spot", "at": [0, 0],
-                      "box": [0, 0, 0, 0], "size": "mark", "move": "stay", "count": 1, "from": 20, "to": 40}],
-        "timeline": [{"target": "eyes", "from": 4, "to": 54}, {"target": "graphic:flame", "from": 10, "to": 48}]}
+FLAME = {"name": "flame", "what": "불꽃", "kind": "effect", "anchor": "top", "at": [0, 0],
+         "box": [-2.0, -6.0, 2.0, 0.5], "size": "mark", "move": "rise", "count": 1}
+NOTE = {"name": "note", "what": "음표", "kind": "mark", "anchor": "spot", "at": [0, 0],
+        "box": [0, 0, 0, 0], "size": "mark", "move": "stay", "count": 1}
+
+# a cleaned brief: the eyes from 0 to 40, the mouth from 20 to 40, the flame shown from 10 to 48, the note 20 to 40
+GOOD = {"parts": ["eyes", "mouth", "graphic:flame", "graphic:note"], "frames": 60, "action": "불꽃을 내며 웃는다",
+        "feeling": None, "rows": {"eyes": ["wide"], "mouth": ["smile"]},
+        "graphics": [{**FLAME, "from": 10, "to": 48}, {**NOTE, "from": 20, "to": 40}],
+        "steps": [{"name": "들어옴", "from": 0, "to": 10, "ease": "smooth", "does": {"eyes": "크게 뜸"}},
+                  {"name": "불꽃", "from": 10, "to": 20, "ease": "snap",
+                   "does": {"eyes": "유지", "graphic:flame": "솟음"}},
+                  {"name": "음표", "from": 20, "to": 40, "ease": "smooth",
+                   "does": {"eyes": "유지", "mouth": "웃음", "graphic:flame": "솟음", "graphic:note": "보임"}},
+                  {"name": "꺼짐", "from": 40, "to": 48, "ease": "smooth", "does": {"graphic:flame": "꺼짐"}},
+                  {"name": "돌아옴", "from": 48, "to": 60, "ease": "smooth", "does": {}}],
+        "repeat": None, "extra": "", "impossible": [], "note": ""}
+
+
+def brief_of(**over):
+    """A brief from rest of 60 frames with the flame (no stretch of its own) shown in its one step, `over` laid on."""
+    return {"frames": 60, "action": "불꽃", "feeling": None, "rows": {}, "graphics": [copy.deepcopy(FLAME)],
+            "steps": [{"name": "전체", "from": 0, "to": 60, "ease": "smooth", "does": {"graphic:flame": "보임"}}],
+            "repeat": None, "extra": "", "impossible": [], "note": "", **over}
+
+
+def shown(*graphics, frames=60, **over):
+    """brief_of with these graphics, each shown in its one step (0 to frames)."""
+    does = {f"graphic:{g['name']}": "보임" for g in graphics}
+    return brief_of(frames=frames, graphics=list(graphics),
+                    steps=[{"name": "전체", "from": 0, "to": frames, "ease": "smooth", "does": does}], **over)
 
 
 def _with(**graphic):
@@ -41,14 +67,22 @@ def test_the_brief_given_is_not_changed():
     assert brief == GOOD
 
 
+STEP = {"name": "a", "from": 0, "to": 60, "ease": "smooth", "does": {}}
+
+
 @pytest.mark.parametrize("change, said", [
-    ({"parts": ["toes"]}, "부위"),
+    ({"rows": {"toes": []}}, "줄"),
+    ({"rows": {"mouth": ["laugh_hard"]}}, "선택지"),
+    ({"feeling": "sleepyish"}, "표정 바탕"),
+    ({"steps": [{**STEP, "ease": "fast"}]}, "부드럽게"),
+    ({"steps": [{**STEP, "does": {"toes": "꼼지락"}}]}, "대상"),
+    ({"steps": [{**STEP, "does": {"graphic:Flame": "보임"}}]}, "대상"),
+    ({"steps": [{**STEP, "does": {"mark": "보임"}}]}, "대상"),
     ({"graphics": [{**GOOD["graphics"][0], "anchor": "chin"}]}, "기준점"),
     ({"graphics": [{**GOOD["graphics"][1], "size": "huge"}]}, "크기"),
     ({"graphics": [{**GOOD["graphics"][0], "kind": "sticker"}]}, "종류"),
     ({"graphics": [{**GOOD["graphics"][0], "move": "dance"}]}, "움직임"),
     ({"graphics": [{**GOOD["graphics"][0], "name": "Flame!"}]}, "이름"),
-    ({"timeline": [{"target": "toes", "from": 1, "to": 2}]}, "부위"),
 ])
 def test_a_wrong_brief_is_refused(change, said):
     # (only a name it does not know: a value out of its limits is fitted, test_values_out_of_their_limits_are_fitted)
@@ -57,18 +91,24 @@ def test_a_wrong_brief_is_refused(change, said):
 
 
 @pytest.mark.parametrize("brief", [
-    None, [], "brief", {**GOOD, "extra": 1}, {k: v for k, v in GOOD.items() if k != "frames"},
-    {**GOOD, "frames": 60.5}, {**GOOD, "frames": True}, {**GOOD, "parts": "mouth"}, {**GOOD, "parts": [3]},
-    {**GOOD, "graphics": "flame"}, {**GOOD, "graphics": ["flame"]}, {**GOOD, "note": 3},
-    {**GOOD, "timeline": [{"target": "eyes", "from": 1}]},
-    {**GOOD, "timeline": [{"target": "eyes", "from": "4", "to": 54}]},
-    {**GOOD, "timeline": "eyes"}, {**GOOD, "timeline": [{"target": 3, "from": 4, "to": 54}]},
-    _with(count=1.5), _with(**{"from": None}), _with(box=[0, 0, 1]), _with(box=[0, 0, 1, float("nan")]),
-    _with(name="flame", extra=1), _with(what=3), _with(anchor=[]), _with(kind=[]), _with(move={}), _with(name=None),
+    None, [], "brief", {**GOOD, "more": 1}, {k: v for k, v in GOOD.items() if k != "frames"},
+    {k: v for k, v in GOOD.items() if k != "steps"},
+    {**GOOD, "frames": 60.5}, {**GOOD, "frames": True}, {**GOOD, "action": 3}, {**GOOD, "feeling": 3},
+    {**GOOD, "rows": "mouth"}, {**GOOD, "rows": {"mouth": "smile"}}, {**GOOD, "rows": [3]},
+    {**GOOD, "rows": [{"row": "mouth"}]}, {**GOOD, "rows": {"mouth": [3]}},
+    {**GOOD, "graphics": "flame"}, {**GOOD, "graphics": ["flame"]}, {**GOOD, "note": 3}, {**GOOD, "extra": None},
+    {**GOOD, "repeat": "2"}, {**GOOD, "repeat": 1.5}, {**GOOD, "impossible": [{"asked": "날기"}]},
+    {**GOOD, "impossible": "날기"}, {**GOOD, "impossible": [{"asked": 3, "why": ""}]},
+    {**GOOD, "steps": "eyes"}, {**GOOD, "steps": [{"name": "a", "from": 0, "to": 60, "ease": "smooth"}]},
+    {**GOOD, "steps": [{**STEP, "from": "4"}]}, {**GOOD, "steps": [{**STEP, "name": 3}]},
+    {**GOOD, "steps": [{**STEP, "does": {"eyes": 3}}]}, {**GOOD, "steps": [{**STEP, "does": [{"target": "eyes"}]}]},
+    {**GOOD, "steps": [{**STEP, "does": "eyes"}]}, {**GOOD, "steps": [{**STEP, "does": {3: "x"}}]},
+    _with(count=1.5), _with(box=[0, 0, 1]), _with(box=[0, 0, 1, float("nan")]),
+    _with(name="flame", more=1), _with(what=3), _with(anchor=[]), _with(kind=[]), _with(move={}), _with(name=None),
     _with(box="wide"), {**GOOD, "graphics": [{**GOOD["graphics"][1], "at": [0, "1"]}]},
     # (an integer too big for a float is not a number)
     {**GOOD, "frames": 10 ** 400}, _with(count=10 ** 400), _with(box=[0, 0, 10 ** 400, 1]),
-    {**GOOD, "timeline": [{"target": "eyes", "from": 4, "to": 10 ** 400}]},
+    {**GOOD, "steps": [{**STEP, "to": 10 ** 400}]},
 ])
 def test_a_malformed_brief_is_refused(brief):
     with pytest.raises(ValueError):
@@ -79,11 +119,11 @@ def test_values_out_of_their_limits_are_fitted():
     # (the AI's brief is paid for: a value that can be fitted is, and said)
     lo, hi = motion_brief.motion_edit.FRAMES
     for frames, want in ((150, hi), (24, lo)):
-        out, fixes = motion_brief.clean_brief({**GOOD, "frames": frames, "graphics": [], "timeline": []}, None)
-        assert out["frames"] == want and len(fixes) == 1 and "길이" in fixes[0], frames
+        out, fixes = motion_brief.clean_brief(shown(FLAME, frames=frames), None)
+        assert out["frames"] == want and "길이" in fixes[0], frames
+        assert out["steps"][-1]["to"] == want and out["graphics"][0]["to"] == want
     coord, reach = motion_graphics.COORD, motion_brief.REACH
-    out, fixes = motion_brief.clean_brief({**GOOD, "graphics": [{**GOOD["graphics"][1], "at": [9, -40]}],
-                                           "timeline": []}, None)
+    out, fixes = motion_brief.clean_brief(shown({**NOTE, "at": [9, -40]}), None)
     assert out["graphics"][0]["at"] == [min(9, coord), -coord] and len(fixes) == 1 and "자리" in fixes[0]
     # a box the wrong way round: its sides sorted; past the reach: cut; with no width: a mark wide about its middle
     out, fixes = motion_brief.clean_brief(_with(box=[2, 1, -2, -6]), None)
@@ -97,58 +137,213 @@ def test_values_out_of_their_limits_are_fitted():
     out, _ = motion_brief.clean_brief(_with(box=[25, 0, 30, 1]), None)
     x0, _, x1, _ = out["graphics"][0]["box"]
     assert x1 == pytest.approx(reach, abs=1e-3) and x1 - x0 == pytest.approx(motion_brief.size_target("mark"), abs=1e-3)
-    # a stretch the wrong way round: turned; an empty one: a frame long
-    out, fixes = motion_brief.clean_brief(_with(**{"from": 48, "to": 10}), None)
-    assert (out["graphics"][0]["from"], out["graphics"][0]["to"]) == (10, 48) and len(fixes) == 1 and "구간" in fixes[0]
-    out, fixes = motion_brief.clean_brief(_with(**{"from": 30, "to": 30}), None)
-    assert (out["graphics"][0]["from"], out["graphics"][0]["to"]) == (30, 31) and len(fixes) == 1
-    out, fixes = motion_brief.clean_brief(_with(**{"from": 70, "to": 65}), None)
-    assert (out["graphics"][0]["from"], out["graphics"][0]["to"]) == (55, 60) and len(fixes) == 2
-    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": [{"target": "eyes", "from": 54, "to": 4}]}, None)
-    assert out["timeline"] == [{"target": "eyes", "from": 4, "to": 54}] and len(fixes) == 1
 
 
-def test_a_bar_of_a_group_or_of_a_graphic_the_brief_has_not_got_is_dropped_and_said():
-    bars = [{"target": "mark", "from": 4, "to": 54}, {"target": "graphic", "from": 4, "to": 54},
-            {"target": "graphic:smoke", "from": 4, "to": 54}, *GOOD["timeline"]]
-    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": bars}, None)
-    assert out["timeline"] == GOOD["timeline"] and len(fixes) == 3
-    assert "mark" in fixes[0] and "graphic" in fixes[1] and "smoke" in fixes[2]
+# ---- the rows, the steps, and what is worked out of them
+
+def test_choices_name_the_materials_there_are_and_gestures_move_their_parts():
+    assert motion_brief.ROWS[-1] == "accents" and set(motion_brief.CHOICES) == set(motion_brief.ROWS)
+    assert motion_brief.choice_parts("body", "g_hop") == motion_brief.gesture_parts("hop")
+    assert "body" in motion_brief.gesture_parts("hop") and len(motion_brief.gesture_parts("hop")) > 1
+    assert motion_brief.choice_parts("mouth", "smile") == ("mouth",)
+    assert motion_brief.choice_parts("accents", "sweat") == ("mark:sweat",)
+    page = motion_brief.page_choices()
+    hop = next(c for r in page["rows"] if r["id"] == "body" for c in r["choices"] if c["id"] == "g_hop")
+    assert hop["label"] == "깡충" and "몸" not in hop["also"] and hop["also"], hop
+    assert {f["id"] for f in page["feelings"]} == set(motion_edit.FEELINGS)
 
 
-def test_the_timeline_has_at_most_so_many_bars():
-    many = [{"target": "eyes", "from": 4, "to": 54}] * (motion_brief.MAX_BARS + 5)
-    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": many}, None)
-    assert out["timeline"] == many[:1] and "상한" in fixes[0]
-    assert motion_brief.MAX_BARS == 2 * (len(motion_brief.motion_parts.FIXED) + motion_graphics.MAX_GRAPHICS)
+def test_a_gesture_s_chip_is_in_a_row_it_moves_and_the_gestures_move_what_they_play():
+    # (a gesture leaves the face to the keys: its parts are its bones' but the face's, rig_pose.FACE_BONES)
+    assert motion_brief.gesture_parts("hop") == ("head", "arm_L", "arm_R", "body")
+    assert motion_brief.gesture_parts("nod") == ("head", "body")
+    assert motion_brief.gesture_parts("wave") == ("head", "arm_R", "body")
+    for row, choices in motion_brief.CHOICES.items():
+        for choice, c in choices.items():
+            parts = motion_brief.choice_parts(row, choice)
+            assert row in parts or row == "accents", (row, choice)
+            gesture = [u for u in c["uses"] if u[0] == "gesture"]
+            also = next(x["also"] for r in motion_brief.page_choices()["rows"] if r["id"] == row
+                        for x in r["choices"] if x["id"] == choice)
+            assert bool(also) == bool(gesture and len(parts) > 1), (row, choice)
+    page = motion_brief.page_choices()
+    assert [r["id"] for r in page["rows"]] == list(motion_brief.ROWS)
+    assert [r["label"] for r in page["rows"]] == [motion_brief.ROW_LABELS[r] for r in motion_brief.ROWS]
 
 
-def test_the_brief_s_own_graphics_are_among_its_parts():
-    # (a brief of the mouth and a flame: the flame is a part it changes, not a change outside it)
-    out, fixes = motion_brief.clean_brief({**GOOD, "parts": ["mouth"]}, None)
-    assert out["parts"] == ["mouth", "graphic:flame", "graphic:note"]
-    assert fixes == ["고칠 부위: 새 그림 flame 더함 (지시서의 새 그림)", "고칠 부위: 새 그림 note 더함 (지시서의 새 그림)"]
-    for parts in (["mouth", "graphic"], [], ["graphic:flame", "graphic:note"]):
-        out, fixes = motion_brief.clean_brief({**GOOD, "parts": parts}, None)
-        assert out["parts"] == parts and fixes == [], parts
-    # (cleaned again: the same)
-    once, _ = motion_brief.clean_brief({**GOOD, "parts": ["eyes"]}, None)
-    assert motion_brief.clean_brief(once, None) == (once, [])
+def test_a_brief_s_parts_are_its_rows_with_chips_and_its_graphics():
+    b, fixes = motion_brief.clean_brief(brief_of(rows={"body": ["g_hop"], "eyes": [], "mouth": ["smile"]}), None)
+    assert "mouth" in b["parts"] and "eyes" not in b["parts"] and b["parts"][-1] == "graphic:flame"
+    assert set(motion_brief.gesture_parts("hop")) <= set(b["parts"])
+    assert list(b["rows"]) == ["body", "eyes", "mouth"]  # (ROWS order, the empty row kept: 「안 바꿈」)
+    assert b["parts"] == ["mouth", "head", "arm_L", "arm_R", "body", "graphic:flame"]
+    # an accent is the mark it plays
+    b, _ = motion_brief.clean_brief(brief_of(rows={"accents": ["sigh", "sweat"]}), None)
+    assert b["parts"] == ["mark:sigh", "mark:sweat", "graphic:flame"]
 
 
-def test_the_parts_may_be_every_part_a_mark_or_a_graphic_and_each_group():
-    parts = [*motion_brief.motion_parts.FIXED, "mark", "graphic", "mark:anger", "graphic:flame"]
-    out, fixes = motion_brief.clean_brief({**GOOD, "parts": parts}, None)
-    assert out["parts"] == parts and fixes == []
-    for bad in ("mark:nothing", "graphic:", "graphic:Flame", "arm_C"):
-        with pytest.raises(ValueError, match="부위"):
-            motion_brief.clean_brief({**GOOD, "parts": [bad]}, None)
+def test_the_parts_given_are_not_read_but_worked_out():
+    assert motion_brief.clean_brief({**GOOD, "parts": ["head", "graphic"]}, None) == (GOOD, [])
+    assert motion_brief.clean_brief({k: v for k, v in GOOD.items() if k != "parts"}, None) == (GOOD, [])
 
 
-def test_a_part_named_twice_is_kept_once():
-    out, _ = motion_brief.clean_brief({**GOOD, "parts": ["mouth", "eyes", "mouth"], "graphics": [], "timeline": []},
-                                      None)
-    assert out["parts"] == ["mouth", "eyes"]
+def test_every_row_takes_every_choice_of_it_each_once():
+    rows = {row: list(choices) for row, choices in motion_brief.CHOICES.items()}
+    out, fixes = motion_brief.clean_brief(brief_of(rows=rows), None)
+    assert out["rows"] == rows and fixes == []
+    marks = [f"mark:{c}" for c in motion_brief.CHOICES["accents"]]
+    assert out["parts"] == [*motion_brief.motion_parts.FIXED, *marks, "graphic:flame"]
+    out, _ = motion_brief.clean_brief(brief_of(rows={"mouth": ["smile", "open", "smile"]}), None)
+    assert out["rows"] == {"mouth": ["smile", "open"]}
+
+
+def test_rows_outside_the_designer_s_scope_are_left_out_and_said():
+    b, fixes = motion_brief.clean_brief(brief_of(rows={"body": ["g_hop"], "eyes": ["wide"]}), None, scope=["body"])
+    assert list(b["rows"]) == ["body"] and any("눈" in f and "고칠 범위" in f for f in fixes), fixes
+    # (a cell of a row left out goes with it, said once with the row)
+    steps = [{**STEP, "does": {"eyes": "크게", "body": "깡충", "graphic:flame": "보임"}}]
+    b, fixes = motion_brief.clean_brief(brief_of(rows={"body": ["g_hop"], "eyes": ["wide"]}, steps=steps), None,
+                                        scope=["body", "graphic"])
+    assert b["steps"][0]["does"] == {"body": "깡충", "graphic:flame": "보임"} and len(fixes) == 1, fixes
+    # no scope, or [], limits nothing; an accent is in scope as its mark
+    for scope in (None, []):
+        assert list(motion_brief.clean_brief(brief_of(rows={"eyes": ["wide"]}), None, scope)[0]["rows"]) == ["eyes"]
+    b, fixes = motion_brief.clean_brief(brief_of(rows={"accents": ["sigh", "sweat"]}), None, scope=["mark:sigh"])
+    assert b["rows"] == {"accents": ["sigh"]} and fixes
+    b, _ = motion_brief.clean_brief(brief_of(rows={"accents": ["sigh", "sweat"]}), None, scope=["mark"])
+    assert b["rows"] == {"accents": ["sigh", "sweat"]}
+    b, _ = motion_brief.clean_brief(brief_of(rows={"accents": ["sigh"]}), None, scope=["mouth"])
+    assert b["rows"] == {}
+
+
+def test_the_feeling_is_kept_with_a_face_row_and_left_out_without_one():
+    b, fixes = motion_brief.clean_brief(brief_of(rows={"mouth": ["smile"]}, feeling="joy"), None)
+    assert b["feeling"] == "joy" and fixes == []
+    b, fixes = motion_brief.clean_brief(brief_of(rows={"body": ["g_hop"], "mouth": []}, feeling="joy"), None)
+    assert b["feeling"] is None and any("표정 바탕" in f for f in fixes)
+    b, fixes = motion_brief.clean_brief(brief_of(feeling=""), None)
+    assert b["feeling"] is None and fixes == []
+
+
+def test_steps_run_from_zero_to_the_end_without_gaps_or_overlaps():
+    steps = [{"name": "b", "from": 40, "to": 70, "ease": "snap", "does": {}},
+             {"name": "a", "from": 5, "to": 45, "ease": "smooth", "does": {}},
+             {"name": "z", "from": 70, "to": 70, "ease": "smooth", "does": {}}]
+    b, fixes = motion_brief.clean_brief(brief_of(steps=steps, frames=60), None)
+    assert [(s["name"], s["from"], s["to"]) for s in b["steps"]] == [("a", 0, 45), ("b", 45, 60)], b["steps"]
+    assert fixes  # (said)
+    # a gap is closed by the later step; one the wrong way round is turned; one inside another is left out
+    steps = [{**STEP, "name": "a", "from": 0, "to": 20}, {**STEP, "name": "b", "from": 50, "to": 30},
+             {**STEP, "name": "c", "from": 35, "to": 40}, {**STEP, "name": "d", "from": 50, "to": 60}]
+    b, fixes = motion_brief.clean_brief(brief_of(steps=steps), None)
+    assert [(s["name"], s["from"], s["to"]) for s in b["steps"]] == [("a", 0, 20), ("b", 20, 50), ("d", 50, 60)]
+    assert any(f.startswith("단계 c:") for f in fixes) and any(f.startswith("단계 b:") and "거꾸로" in f for f in fixes)
+    # none left: one step of the whole, said
+    b, fixes = motion_brief.clean_brief(brief_of(steps=[]), None)
+    assert [(s["from"], s["to"]) for s in b["steps"]] == [(0, 60)] and fixes
+    b, fixes = motion_brief.clean_brief(brief_of(steps=[{**STEP, "from": 70, "to": 80}]), None)
+    assert [(s["from"], s["to"]) for s in b["steps"]] == [(0, 60)] and fixes
+
+
+def test_the_steps_are_at_most_so_many_and_the_last_reaches_the_end():
+    many = [{**STEP, "name": f"s{i}", "from": 5 * i, "to": 5 * i + 5} for i in range(12)]
+    b, fixes = motion_brief.clean_brief(brief_of(steps=many), None)
+    assert len(b["steps"]) == motion_brief.MAX_STEPS == 8 and b["steps"][-1]["to"] == 60
+    assert any("상한" in f for f in fixes)
+
+
+def test_a_graphic_is_shown_in_the_steps_its_cell_has_words_in():
+    steps = [{"name": "a", "from": 0, "to": 20, "ease": "smooth", "does": {}},
+             {"name": "b", "from": 20, "to": 50, "ease": "snap", "does": {"graphic:flame": "솟음"}},
+             {"name": "c", "from": 50, "to": 60, "ease": "smooth", "does": {}}]
+    b, _ = motion_brief.clean_brief(brief_of(steps=steps, frames=60), None)
+    assert (b["graphics"][0]["from"], b["graphics"][0]["to"]) == (20, 50)
+    # (a graphic's own stretch is not read)
+    b, _ = motion_brief.clean_brief(brief_of(steps=steps, graphics=[{**FLAME, "from": 0, "to": 5}]), None)
+    assert (b["graphics"][0]["from"], b["graphics"][0]["to"]) == (20, 50)
+
+
+def test_a_graphic_with_no_step_is_shown_through_all_of_them_and_said():
+    b, fixes = motion_brief.clean_brief(brief_of(steps=[{"name": "a", "from": 0, "to": 60, "ease": "smooth",
+                                                          "does": {}}]), None)
+    assert (b["graphics"][0]["from"], b["graphics"][0]["to"]) == (0, 60)
+    assert b["steps"][0]["does"]["graphic:flame"] == "보임" and any("보이는 단계" in f for f in fixes)
+
+
+def test_a_cell_of_a_row_or_a_graphic_the_brief_has_not_got_is_dropped_and_said():
+    steps = [{**STEP, "does": {"mouth": "웃음", "eyes": "크게", "graphic:smoke": "보임", "graphic:flame": "보임"}}]
+    b, fixes = motion_brief.clean_brief(brief_of(rows={"mouth": ["smile"]}, steps=steps), None)
+    assert b["steps"][0]["does"] == {"mouth": "웃음", "graphic:flame": "보임"}
+    assert len(fixes) == 2 and any("눈" in f for f in fixes) and any("smoke" in f for f in fixes), fixes
+    # an empty cell is no cell
+    steps = [{**STEP, "does": {"mouth": "  ", "graphic:flame": "보임"}}]
+    b, fixes = motion_brief.clean_brief(brief_of(rows={"mouth": ["smile"]}, steps=steps), None)
+    assert b["steps"][0]["does"] == {"graphic:flame": "보임"} and fixes == []
+
+
+def test_the_bars_of_a_brief_are_its_rows_steps():
+    steps = [{"name": "a", "from": 0, "to": 10, "ease": "smooth", "does": {"mouth": "웃음 들어옴"}},
+             {"name": "b", "from": 10, "to": 60, "ease": "smooth", "does": {"graphic:flame": "보임"}}]
+    b, _ = motion_brief.clean_brief(brief_of(rows={"mouth": ["smile"]}, steps=steps, frames=60), None)
+    assert motion_brief.brief_bars(b) == [{"target": "mouth", "from": 0, "to": 10}]
+    assert motion_brief.brief_bars(GOOD) == [{"target": "eyes", "from": 0, "to": 40},
+                                             {"target": "mouth", "from": 20, "to": 40}]
+    # (a row with no chip, or an accent, has no bar)
+    b, _ = motion_brief.clean_brief(brief_of(rows={"mouth": [], "accents": ["sigh"]}, steps=[
+        {**STEP, "does": {"mouth": "그대로", "accents": "한숨", "graphic:flame": "보임"}}]), None)
+    assert motion_brief.brief_bars(b) == []
+
+
+def test_unknown_rows_choices_targets_and_feelings_are_refused():
+    for bad in ({"rows": {"legs": ["kick"]}}, {"rows": {"mouth": ["laugh_hard"]}}, {"feeling": "sleepyish"},
+                {"steps": [{"name": "a", "from": 0, "to": 60, "ease": "fast", "does": {}}]}):
+        with pytest.raises(ValueError):
+            motion_brief.clean_brief({**brief_of(), **bad}, None)
+
+
+def test_an_old_brief_with_a_timeline_is_refused():
+    with pytest.raises(ValueError, match="지시서 형식이 바뀌었습니다"):
+        motion_brief.clean_brief({"parts": [], "frames": 60, "graphics": [], "timeline": [], "note": ""}, None)
+    assert motion_brief.OLD_BRIEF == "지시서 형식이 바뀌었습니다. 지시서를 다시 만들어 주세요"
+
+
+def test_the_ai_s_list_form_and_the_screen_s_dict_form_are_one_brief():
+    as_lists = {**brief_of(), "rows": [{"row": "mouth", "choices": ["smile"]}], "feeling": "", "repeat": 0,
+                "steps": [{"name": "a", "from": 0, "to": 60, "ease": "smooth",
+                           "does": [{"target": "mouth", "text": "웃음"}, {"target": "graphic:flame", "text": "보임"}]}]}
+    a, _ = motion_brief.clean_brief(as_lists, None)
+    assert a["rows"] == {"mouth": ["smile"]} and a["feeling"] is None and a["repeat"] is None
+    assert a["steps"][0]["does"] == {"mouth": "웃음", "graphic:flame": "보임"}
+    assert motion_brief.clean_brief(a, None)[0] == a  # (cleaned again: the same)
+    # (a row or a target named twice in the list form: the first, said)
+    twice = {**as_lists, "rows": [{"row": "mouth", "choices": ["smile"]}, {"row": "mouth", "choices": ["open"]}],
+             "steps": [{**STEP, "does": [{"target": "mouth", "text": "웃음"}, {"target": "mouth", "text": "벌림"},
+                                         {"target": "graphic:flame", "text": "보임"}]}]}
+    b, fixes = motion_brief.clean_brief(twice, None)
+    assert b["rows"] == {"mouth": ["smile"]} and b["steps"][0]["does"]["mouth"] == "웃음" and len(fixes) == 2
+
+
+def test_a_brief_is_makeable_with_a_chip_or_a_graphic():
+    assert motion_brief.makeable(motion_brief.clean_brief(brief_of(), None)[0])  # (its flame)
+    none = motion_brief.clean_brief({**brief_of(graphics=[]), "rows": {"mouth": []}}, None)[0]
+    assert not motion_brief.makeable(none)
+    assert motion_brief.makeable(motion_brief.clean_brief(brief_of(graphics=[], rows={"head": ["nod"]}), None)[0])
+
+
+def test_the_texts_and_lists_of_a_brief_are_cut_to_their_limits():
+    long = {**brief_of(), "action": "가" * 200, "extra": "나" * 400, "repeat": 30,
+            "impossible": [{"asked": "다" * 100, "why": "라"}] * 9}
+    b, fixes = motion_brief.clean_brief(long, None)
+    assert len(b["action"]) == 80 and len(b["extra"]) == 300 and b["repeat"] == 8 and len(b["impossible"]) == 6
+    assert len(b["impossible"][0]["asked"]) == 80 and fixes
+    b, fixes = motion_brief.clean_brief({**brief_of(), "repeat": 3}, None)
+    assert b["repeat"] == 3 and fixes == []
+    b, fixes = motion_brief.clean_brief({**brief_of(), "repeat": -2}, None)
+    assert b["repeat"] is None and fixes
+    long_step = [{**STEP, "name": "가" * 40, "does": {"graphic:flame": "나" * 200}}]
+    b, fixes = motion_brief.clean_brief(brief_of(steps=long_step), None)
+    assert len(b["steps"][0]["name"]) == motion_brief.MAX_STEP_NAME
+    assert len(b["steps"][0]["does"]["graphic:flame"]) == motion_brief.MAX_DOES and len(fixes) == 2
 
 
 def test_over_a_base_the_length_is_the_bases():
@@ -161,71 +356,31 @@ def test_over_a_base_the_length_is_the_bases():
 
 def test_the_length_is_30_to_120_from_rest():
     for frames in (30, 120):
-        assert motion_brief.clean_brief({**GOOD, "frames": frames, "graphics": [], "timeline": []}, None)[0]["frames"] \
-            == frames
+        out, fixes = motion_brief.clean_brief(shown(FLAME, frames=frames), None)
+        assert out["frames"] == frames and fixes == []
 
 
-def test_a_range_past_the_length_is_cut_and_said():
-    short = {**GOOD, "frames": 30}
-    brief, fixes = motion_brief.clean_brief(short, None)
+def test_steps_past_the_length_are_cut_and_said():
+    brief, fixes = motion_brief.clean_brief({**GOOD, "frames": 30}, None)
+    assert [(s["name"], s["from"], s["to"]) for s in brief["steps"]] == [("들어옴", 0, 10), ("불꽃", 10, 20),
+                                                                         ("음표", 20, 30)]
     assert [(g["from"], g["to"]) for g in brief["graphics"]] == [(10, 30), (20, 30)]
-    assert [(t["from"], t["to"]) for t in brief["timeline"]] == [(4, 30), (10, 30)]
-    assert len(fixes) == 4 and all("구간" in f for f in fixes), fixes
-    assert any("flame" in f for f in fixes) and any("eyes" in f for f in fixes)
-    neg, fixes = motion_brief.clean_brief(_with(**{"from": -5}), None)
-    assert neg["graphics"][0]["from"] == 0 and len(fixes) == 1
-
-
-def test_a_graphic_with_no_frame_in_the_motion_is_put_at_its_end_and_said():
-    # the last stretch of its length that fits; one longer than the motion is the whole of it
-    for start, end, want in ((70, 80, (50, 60)), (60, 75, (45, 60)), (-30, -10, (40, 60)), (-5, 0, (55, 60)),
-                             (-200, -5, (0, 60)), (100, 400, (0, 60))):
-        out, fixes = motion_brief.clean_brief(_with(**{"from": start, "to": end}), None)
-        assert (out["graphics"][0]["from"], out["graphics"][0]["to"]) == want, (start, end)
-        assert len(fixes) == 1 and "flame" in fixes[0] and "구간" in fixes[0] and f"{want[0]}~{want[1]}" in fixes[0]
-    # (the other graphic and the timeline are as they were)
-    assert out["graphics"][1] == GOOD["graphics"][1] and out["timeline"] == GOOD["timeline"]
-
-
-def test_a_bar_of_the_timeline_with_no_frame_in_the_motion_is_dropped_and_said():
-    bars = [{"target": "eyes", "from": 70, "to": 80}, {"target": "mouth", "from": -9, "to": 0},
-            {"target": "head", "from": 4, "to": 20}]
-    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": bars}, None)
-    assert out["timeline"] == [bars[2]]
-    assert len(fixes) == 2 and "eyes" in fixes[0] and "mouth" in fixes[1] and all("구간" in f for f in fixes)
-    # (a bar named again after one dropped is the one that is kept)
-    again = [bars[0], {"target": "eyes", "from": 8, "to": 40}]
-    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": again}, None)
-    assert out["timeline"] == again[1:] and len(fixes) == 1
+    assert any("음표" in f for f in fixes) and any("꺼짐" in f for f in fixes) and any("돌아옴" in f for f in fixes)
 
 
 def test_a_name_an_earlier_graphic_has_is_renamed_and_said():
-    mark = GOOD["graphics"][1]
-    out, fixes = motion_brief.clean_brief({**GOOD, "parts": ["mouth", "graphic"], "timeline": [],
-                                           "graphics": [mark, {**mark, "from": 5}, {**mark, "from": 6}]}, None)
+    out, fixes = motion_brief.clean_brief(shown(NOTE, NOTE, NOTE), None)
     assert [g["name"] for g in out["graphics"]] == ["note", "note2", "note3"]
-    assert [g["from"] for g in out["graphics"]] == [20, 5, 6]   # (each keeps its own)
-    assert fixes == ["새 그림 이름 note → note2 (앞의 그림에 같은 이름이 있음)",
-                     "새 그림 이름 note → note3 (앞의 그림에 같은 이름이 있음)"]
-    # (the bars and the parts of the name stay with the first)
-    both = {**GOOD, "parts": ["graphic:flame"], "graphics": [GOOD["graphics"][0], GOOD["graphics"][0]]}
-    out, _ = motion_brief.clean_brief(both, None)
-    assert [g["name"] for g in out["graphics"]] == ["flame", "flame2"]
-    # (the renamed one a part of its own: the brief's graphics are among its parts)
-    assert out["parts"] == ["graphic:flame", "graphic:flame2"] and out["timeline"] == GOOD["timeline"]
+    assert fixes[:2] == ["새 그림 이름 note → note2 (앞의 그림에 같은 이름이 있음)",
+                         "새 그림 이름 note → note3 (앞의 그림에 같은 이름이 있음)"]
+    # (the cells of the name stay with the first: the renamed ones are shown all through, said)
+    assert out["steps"][0]["does"] == {"graphic:note": "보임", "graphic:note2": "보임", "graphic:note3": "보임"}
+    assert out["parts"] == ["graphic:note", "graphic:note2", "graphic:note3"]
     # (a name of 16 characters still fits NAME)
-    long = {**mark, "name": "abcdefghijklmnop"}
-    out, _ = motion_brief.clean_brief({**GOOD, "graphics": [long, long]}, None)
+    long = {**NOTE, "name": "abcdefghijklmnop"}
+    out, _ = motion_brief.clean_brief(shown(long, long), None)
     assert out["graphics"][1]["name"] == "abcdefghijklmno2"
     assert all(motion_graphics.NAME.fullmatch(g["name"]) for g in out["graphics"])
-
-
-def test_a_target_of_the_timeline_is_a_part_or_a_graphic_and_named_once():
-    with pytest.raises(ValueError, match="부위"):
-        motion_brief.clean_brief({**GOOD, "timeline": [{"target": "graphic:Flame", "from": 1, "to": 2}]}, None)
-    twice = [{"target": "eyes", "from": 4, "to": 54}, {"target": "eyes", "from": 8, "to": 40}]
-    out, fixes = motion_brief.clean_brief({**GOOD, "timeline": twice}, None)
-    assert out["timeline"] == twice[:1] and len(fixes) == 1 and "eyes" in fixes[0]
 
 
 def test_what_is_fitted_not_refused():
@@ -236,8 +391,8 @@ def test_what_is_fitted_not_refused():
 
 
 def test_more_graphics_or_pieces_than_allowed_are_cut_and_said():
-    many = [{**GOOD["graphics"][1], "name": f"mark{i}"} for i in range(motion_graphics.MAX_GRAPHICS + 2)]
-    out, fixes = motion_brief.clean_brief({**GOOD, "parts": ["graphic"], "graphics": many, "timeline": []}, None)
+    many = [{**NOTE, "name": f"mark{i}"} for i in range(motion_graphics.MAX_GRAPHICS + 2)]
+    out, fixes = motion_brief.clean_brief({**shown(*many[:motion_graphics.MAX_GRAPHICS]), "graphics": many}, None)
     assert [g["name"] for g in out["graphics"]] == [g["name"] for g in many[:motion_graphics.MAX_GRAPHICS]]
     assert len(fixes) == 1 and "상한" in fixes[0]
     out, fixes = motion_brief.clean_brief(_with(count=motion_graphics.MAX_PIECES + 3), None)
@@ -292,7 +447,7 @@ def test_a_new_graphic_starts_as_its_kind_does():
     assert effect["anchor"] == "spot" and effect["at"] == [0, 0]
     for g in (mark, effect):
         assert (g["move"], g["count"], g["from"]) == ("stay", 1, 0) and g["to"] == 60
-        assert motion_brief.clean_brief({**GOOD, "parts": ["graphic"], "graphics": [g], "timeline": []}, None)[1] == []
+        assert motion_brief.clean_brief(shown(g), None) == ({**shown(g), "parts": [f"graphic:{g['name']}"]}, [])
     with pytest.raises(ValueError, match="종류"):
         motion_brief.default_graphic("cloud", "먹구름", "sticker", 60)
 
@@ -322,7 +477,7 @@ def test_the_text_for_the_ai_gives_the_values_in_r():
     assert "rises" in text and "stays in place" in text
     assert "Note" not in text
     assert "Note: " in motion_brief.brief_text({**GOOD, "note": "the flame is for the anger"})
-    whole = motion_brief.brief_text({**GOOD, "parts": [], "graphics": [], "timeline": []})
+    whole = motion_brief.brief_text({**GOOD, "parts": [], "graphics": [], "steps": []})
     assert "whole motion" in whole and "flame" not in whole
 
 
@@ -334,17 +489,30 @@ def test_a_text_with_a_line_break_stays_in_its_place_in_the_text():
 
 def test_the_wire_form_asks_for_every_field_and_nothing_more():
     schema = motion_brief.BRIEF_SCHEMA
-    assert set(schema["required"]) == set(schema["properties"]) == set(GOOD) and schema["additionalProperties"] is False
+    # (the parts are worked out, and a graphic's stretch: neither is asked for)
+    assert set(schema["required"]) == set(schema["properties"]) == set(GOOD) - {"parts"}
+    assert schema["additionalProperties"] is False
     graphic = schema["properties"]["graphics"]["items"]
-    assert set(graphic["required"]) == set(graphic["properties"]) == set(GOOD["graphics"][0])
+    assert set(graphic["required"]) == set(graphic["properties"]) == set(FLAME)
     assert graphic["additionalProperties"] is False
     assert graphic["properties"]["size"]["enum"] == list(motion_brief.SIZES)
     assert graphic["properties"]["move"]["enum"] == list(motion_brief.MOVES)
     assert graphic["properties"]["kind"]["enum"] == list(motion_brief.KINDS)
     assert graphic["properties"]["anchor"]["enum"] == list(motion_graphics.ANCHORS)
-    line = schema["properties"]["timeline"]["items"]
-    assert set(line["required"]) == set(line["properties"]) == {"target", "from", "to"}
-    assert line["additionalProperties"] is False
+    assert schema["properties"]["feeling"]["enum"] == ["", *motion_edit.FEELINGS]
+    row = schema["properties"]["rows"]["items"]
+    assert set(row["required"]) == set(row["properties"]) == {"row", "choices"} and row["additionalProperties"] is False
+    assert row["properties"]["row"]["enum"] == list(motion_brief.ROWS)
+    step = schema["properties"]["steps"]["items"]
+    assert set(step["required"]) == set(step["properties"]) == {"name", "from", "to", "ease", "does"}
+    assert step["properties"]["ease"]["enum"] == list(motion_brief.STEP_EASES) and step["additionalProperties"] is False
+    cell = step["properties"]["does"]["items"]
+    assert set(cell["required"]) == set(cell["properties"]) == {"target", "text"}
+    ask = schema["properties"]["impossible"]["items"]
+    assert set(ask["required"]) == set(ask["properties"]) == {"asked", "why"}
+    # every choice of a row is named to the AI
+    about = row["properties"]["choices"]["description"]
+    assert all(f"{r}: " in about and all(c in about for c in motion_brief.CHOICES[r]) for r in motion_brief.ROWS)
 
 
 def test_importing_the_module_reads_no_catalog_file():
@@ -563,12 +731,17 @@ def _eyes_from(start):
 
 
 def test_a_timeline_bar_off_by_more_than_six_frames_warns():
-    brief = {**GOOD, "graphics": [], "timeline": [{"target": "eyes", "from": 4, "to": 54}]}
+    def of(row):   # (the row's cells from frame 4 to 54)
+        steps = [{**STEP, "name": "a", "from": 0, "to": 4}, {**STEP, "name": "b", "from": 4, "to": 54,
+                                                              "does": {row: "움직임"}},
+                 {**STEP, "name": "c", "from": 54, "to": 60}]
+        return motion_brief.clean_brief(brief_of(graphics=[], rows={row: [{"eyes": "wide", "mouth": "smile"}[row]]},
+                                                 steps=steps), None)[0]
+    brief = of("eyes")
     late = motion_brief.brief_warnings(*_eyes_from(20), brief)
     assert [w for w in late if "타이밍" in w and "눈" in w]
     assert motion_brief.brief_warnings(*_eyes_from(8), brief) == []
-    still = motion_brief.brief_warnings(*_eyes_from(8), {**brief, "timeline": [{"target": "mouth", "from": 4,
-                                                                                  "to": 54}]})
+    still = motion_brief.brief_warnings(*_eyes_from(8), of("mouth"))
     assert [w for w in still if "입" in w]
 
 
@@ -655,8 +828,7 @@ def test_an_effect_and_a_mark_are_seated_in_the_area():
             assert new[key] == old[key]
     assert (flame["at"], flame["size"]) == (GOOD["graphics"][0]["at"], GOOD["graphics"][0]["size"])
     assert (note["box"],) == (GOOD["graphics"][1]["box"],)
-    assert {k: out[k] for k in ("parts", "frames", "timeline", "note")} == \
-        {k: GOOD[k] for k in ("parts", "frames", "timeline", "note")}
+    assert {k: v for k, v in out.items() if k != "graphics"} == {k: v for k, v in GOOD.items() if k != "graphics"}
     # each thing changed is said, in Korean, once
     assert len(fixes) == len(set(fixes)) == 3          # flame: box; note: anchor, place (its size is "mark" already)
     assert all(f.startswith("새 그림 ") and "사용자 설정" in f for f in fixes)
@@ -727,11 +899,13 @@ def test_the_area_s_graphics_make_a_brief_the_made_motion_is_held_to():
     flame = {**motion_graphics_samples.flame(), "anchor": "forehead"}
     area = {"anchor": "forehead", "box": [-2.0, -6.0, 2.0, 0.5]}
     brief = motion_brief.area_brief([flame], area, 60)
-    assert brief["frames"] == 60 and brief["parts"] == [] and brief["timeline"] == [] and brief["note"] == ""
+    # (only its length and its graphics mean anything: apply_brief reads those; the rest is the brief's form, empty)
+    assert brief == {"parts": [], "frames": 60, "action": "", "feeling": None, "rows": {},
+                     "graphics": brief["graphics"], "steps": [], "repeat": None, "extra": "", "impossible": [],
+                     "note": ""}
     g, = brief["graphics"]
     assert g == {**motion_brief.default_graphic("flame", "flame", "effect", 60), "anchor": "forehead",
                  "box": [-2.0, -6.0, 2.0, 0.5]}
-    assert motion_brief.clean_brief(brief, None) == (brief, [])
     drawn = motion_graphics.graphic_extent(_graphic(_edit(flame), "flame"), 60)
     out, fixes = motion_brief.apply_brief(_edit(flame), brief, motion_brief.AREA_WORDS, grow=False)
     x0, y0, x1, y1 = motion_graphics.graphic_extent(_graphic(out, "flame"), 60)
@@ -984,8 +1158,15 @@ def test_a_mark_that_cannot_be_brought_in_is_refused():
         motion_brief.imported_graphic(None, 60, [4, 54])
 
 
-def _mark_brief(**change):
-    return {"parts": [], "frames": 60, "note": "", "graphics": [], "timeline": [], **change}
+def _mark_brief(graphics=(), rows=None, **change):
+    """A cleaned brief of one step (0 to 60) with these graphics shown in it and these rows (moving in it)."""
+    rows = rows or {}
+    does = {**{row: "움직임" for row, chips in rows.items() if chips}, **{f"graphic:{g['name']}": "보임" for g in graphics}}
+    parts = [p for row, chips in rows.items() for c in chips for p in motion_brief.choice_parts(row, c)]
+    return {"parts": [*dict.fromkeys(parts), *(f"graphic:{g['name']}" for g in graphics)], "frames": 60, "action": "",
+            "feeling": None, "rows": rows, "graphics": list(graphics),
+            "steps": [{"name": "전체", "from": 0, "to": 60, "ease": "smooth", "does": does}], "repeat": None,
+            "extra": "", "impossible": [], "note": "", **change}
 
 
 def test_a_mark_the_brief_has_not_got_is_added_as_a_mark():
@@ -1000,6 +1181,8 @@ def test_a_mark_the_brief_has_not_got_is_added_as_a_mark():
                  "at": pytest.approx(list(centre), abs=1e-3)}
     assert g["at"] != [0, 0] and all(round(v, 3) == v for v in g["at"])
     assert "twinkle" in fixes[0] and "반짝반짝" in fixes[0]
+    # (shown in every step, and among the parts)
+    assert out["steps"][0]["does"] == {"graphic:twinkle": "보임"} and out["parts"] == ["graphic:twinkle"]
     # its anchor is the mark's own (the stars sit over the head)
     out, _ = motion_brief.ensure_mark_in_brief(brief, "star_a", None)
     assert out["graphics"][0]["anchor"] == "top" and out["graphics"][0]["name"] == "star"
@@ -1021,8 +1204,8 @@ def test_a_graphic_of_the_mark_the_brief_has_already_is_left_as_it_is_with_no_ar
 def test_a_graphic_of_the_mark_the_brief_has_already_fills_the_area_as_an_effect():
     # (the server seats the brief's new graphics in the area, the mark brought in among them, then makes sure of it)
     area = {"anchor": "forehead", "box": [0, 0, 7, 7]}
-    effect = {**GOOD["graphics"][0], "name": "anger", "anchor": "top", "box": [-2.0, -6.0, 2.0, 0.5]}
-    mark = {**GOOD["graphics"][1], "name": "anger", "at": [1, 1], "size": "own"}
+    effect = {**FLAME, "name": "anger", "anchor": "top", "box": [-2.0, -6.0, 2.0, 0.5], "from": 0, "to": 60}
+    mark = {**NOTE, "name": "anger", "at": [1, 1], "size": "own", "from": 0, "to": 60}
     for given in (effect, mark):
         brief, seated = motion_brief.seat_in_area(_mark_brief(graphics=[given]), area, ["anger"], "anger")
         out, fixes = motion_brief.ensure_mark_in_brief(brief, "anger", area)
@@ -1052,28 +1235,28 @@ def test_a_graphic_of_the_mark_the_brief_has_already_fills_the_area_as_an_effect
 
 
 def test_the_added_mark_joins_the_parts_to_change():
-    brief = _mark_brief(parts=["mouth"])
+    brief = _mark_brief(rows={"mouth": ["smile"]})
+    assert motion_brief.clean_brief(brief, None) == (brief, [])
     out, fixes = motion_brief.ensure_mark_in_brief(brief, "anger", None)
-    assert out["parts"] == ["mouth", "graphic:anger"] and len(fixes) == 2
+    assert out["parts"] == ["mouth", "graphic:anger"] and len(fixes) == 1   # (worked out again: not said)
+    assert out["steps"][0]["does"] == {"mouth": "움직임", "graphic:anger": "보임"}
     assert motion_brief.clean_brief(out, None) == (out, [])
-    # parts that cover it already (the whole motion, or every new graphic) are left
-    for parts in ([], ["graphic"]):
-        out, fixes = motion_brief.ensure_mark_in_brief(_mark_brief(parts=parts), "anger", None)
-        assert out["parts"] == parts and len(fixes) == 1
+    # shown in every step there is
+    steps = [{**STEP, "name": "a", "from": 0, "to": 20, "does": {"mouth": "웃음"}},
+             {**STEP, "name": "b", "from": 20, "to": 60, "does": {}}]
+    out, _ = motion_brief.ensure_mark_in_brief({**brief, "steps": steps}, "anger", None)
+    assert [s["does"] for s in out["steps"]] == [{"mouth": "웃음", "graphic:anger": "보임"}, {"graphic:anger": "보임"}]
 
 
 def test_the_added_mark_takes_the_place_of_the_last_when_the_brief_is_full():
-    others = [{**GOOD["graphics"][1], "name": f"g{i}"} for i in range(motion_graphics.MAX_GRAPHICS)]
-    brief = _mark_brief(parts=[f"graphic:g{i}" for i in range(4)], graphics=others,
-                        timeline=[{"target": "graphic:g3", "from": 4, "to": 40}, {"target": "eyes", "from": 4, "to": 40}])
+    others = [{**NOTE, "name": f"g{i}", "from": 0, "to": 60} for i in range(motion_graphics.MAX_GRAPHICS)]
+    brief = _mark_brief(graphics=others, rows={"eyes": ["wide"]})
     assert motion_brief.clean_brief(brief, None) == (brief, [])
     out, fixes = motion_brief.ensure_mark_in_brief(brief, "anger", None)
     assert [g["name"] for g in out["graphics"]] == ["g0", "g1", "g2", "anger"]
-    assert out["timeline"] == [{"target": "eyes", "from": 4, "to": 40}]
-    assert out["parts"] == ["graphic:g0", "graphic:g1", "graphic:g2", "graphic:anger"]
-    # (the last one's part was the only one: the mark's part is then the only one, not "the whole motion")
-    only = _mark_brief(parts=["graphic:g3"], graphics=others)
-    assert motion_brief.ensure_mark_in_brief(only, "anger", None)[0]["parts"] == ["graphic:anger"]
+    assert out["steps"][0]["does"] == {"eyes": "움직임", "graphic:g0": "보임", "graphic:g1": "보임",
+                                       "graphic:g2": "보임", "graphic:anger": "보임"}
+    assert out["parts"] == ["eyes", "graphic:g0", "graphic:g1", "graphic:g2", "graphic:anger"]
     assert any("g3" in f for f in fixes)
     assert motion_brief.clean_brief(out, None) == (out, [])
 
