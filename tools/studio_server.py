@@ -906,21 +906,21 @@ def _compare_of(ask):
 
 
 NOTHING_TO_MAKE = "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요"
-LEAVE_OUT_FIRST = "지시서에 만들 수 없는 항목이 있습니다. 「이 항목은 빼고 만들기」를 체크해 주세요"
+LEAVE_OUT_FIRST = "만들 수 없는 항목이 있습니다. 「이 항목은 빼고 만들기」를 켜 주세요"
 
 
 def clean_create(body):
     """What a create job needs (create_inputs) from a POST /api/motion-create body: {"request", "baseName", "base",
     "images", "style", "previous", "fromId", "brief", "briefFixes", "scope", "parts", "compare", "compareMotion",
-    "area", "had"}; ValueError (Korean) when it is not one (_clean_ask; a brief motion_brief.clean_brief refuses, a
-    scope clean_scope refuses; a brief with nothing to make, motion_brief.makeable, once the mark's graphic is in it:
-    NOTHING_TO_MAKE; a brief with asks that cannot be made when the body has not "ignoreImpossible": true, the
-    designer's leave to make it without them: LEAVE_OUT_FIRST; any other value is none). With "fromDraft" previous is
-    that draft's kept, cleaned edit layer, its reasons emptied (the draft keeps its own): the AI is never given an edit
-    layer the body carries (a field the make does not take is not read at all). "scope" the parts the body chose (the
-    AI is told them only when there is no brief), "parts" those the made motion is compared in (the brief's parts when
-    there is a brief, else the scope's; [] the whole motion);
-    "area" the area the designer drew (사용자 설정) or None, "had" the graphics of the base and the draft gone on from.
+    "area", "had"}; ValueError (Korean) when it is not one (_clean_ask; a brief motion_brief.clean_brief refuses, one
+    of the old form said as motion_brief.OLD_BRIEF alone, a scope clean_scope refuses; a brief with nothing to make,
+    motion_brief.makeable, and no mark picked: NOTHING_TO_MAKE, before the asks; a brief with asks that cannot be
+    made when the body has not "ignoreImpossible": true, the designer's leave to make it without them:
+    LEAVE_OUT_FIRST; any other value is none). With "fromDraft" previous is that draft's kept, cleaned edit layer, its
+    reasons emptied (the draft keeps its own): the AI is never given an edit layer the body carries (a field the make
+    does not take is not read at all). "scope" the parts the body chose (the AI is told them only when there is no
+    brief), "parts" those the made motion is compared in (the brief's parts when there is a brief, else the scope's;
+    [] the whole motion); "area" the area the designer drew (사용자 설정) or None, "had" the graphics of the base and the draft gone on from.
     "mark" the existing mark the designer brought in (기호 가져와서 고치기: a key of motion_brief.IMPORTABLE) or None;
     "markOwned" whether the base or that draft has its graphic already (then that one is changed: the AI is not told
     to bring another in), "markDrop" the base's tracks that play the mark (mark_tracks: left out of the make),
@@ -944,14 +944,15 @@ def clean_create(body):
     if body.get("brief") is not None:
         try:
             brief, brief_fixes = motion_brief.clean_brief(body["brief"], ask["base"])
-        except ValueError as e:
-            raise ValueError(f"지시서를 읽지 못했습니다: {e}") from None
+        except ValueError as e:   # (a brief of the old form: said as it is, the screen asks for a new one)
+            raise ValueError(str(e) if str(e) == motion_brief.OLD_BRIEF else f"지시서를 읽지 못했습니다: {e}") from None
         brief, more = motion_brief.own_only_imported(brief, mark)   # (own: the mark brought in's alone)
         brief_fixes = brief_fixes + more
         if mark is not None and not owned and not any(g["name"] == name for g in brief["graphics"]):
             brief, more = motion_brief.ensure_mark_in_brief(brief, mark, ask["area"])
             brief_fixes = brief_fixes + more
-        if not motion_brief.makeable(brief):   # (no AI paid for a motion at rest)
+        # (no AI paid for a motion at rest; the mark picked is something to make, its graphic the brief's or owned)
+        if mark is None and not motion_brief.makeable(brief):
             raise ValueError(NOTHING_TO_MAKE)
         if brief["impossible"] and body.get("ignoreImpossible") is not True:
             raise ValueError(LEAVE_OUT_FIRST)

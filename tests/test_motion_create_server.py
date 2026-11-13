@@ -972,30 +972,46 @@ def test_the_brief_and_the_revert_take_json_from_this_server_only(server):
 
 
 def test_a_brief_with_asks_it_cannot_make_is_made_only_when_told_to_leave_them_out(server, monkeypatch):
-    asked = []
+    asked, real = [], motion_ai.generate
     monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
     bad = {**GOOD_BRIEF, "impossible": [{"asked": "다리로 점프", "why": "다리는 움직일 수 없음"}]}
     out = server.post("/api/motion-create", {"request": FLAME_REQUEST, "base": "angry", "brief": bad}, expect=400)
-    assert "이 항목은 빼고 만들기" in out["error"] and asked == []
+    leave_out = "만들 수 없는 항목이 있습니다. 「이 항목은 빼고 만들기」를 켜 주세요"
+    assert out["error"] == leave_out and asked == []
     # (only true is the designer's leave)
     for leave in (False, "true", 1, None):
         out = server.post("/api/motion-create", {"request": FLAME_REQUEST, "base": "angry", "brief": bad,
                                                  "ignoreImpossible": leave}, expect=400)
-        assert "이 항목은 빼고 만들기" in out["error"], leave
+        assert out["error"] == leave_out, leave
     assert asked == []
-    monkeypatch.undo()
+    monkeypatch.setattr(motion_ai, "generate", real)   # (the fixture's own settings stay)
     r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": bad, "ignoreImpossible": True})
     assert r["brief"]["impossible"] == bad["impossible"]
+
+
+NOTHING_TO_MAKE = "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요"
+EMPTY_BRIEF = {**GOOD_BRIEF, "graphics": [], "rows": {"mouth": []},
+               "steps": [{"name": "a", "from": 0, "to": 60, "ease": "smooth", "does": {}}]}
 
 
 def test_a_brief_with_nothing_to_make_is_refused_before_asking(server, monkeypatch):
     asked = []
     monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
-    empty = {**GOOD_BRIEF, "graphics": [], "rows": {"mouth": []},
-             "steps": [{"name": "a", "from": 0, "to": 60, "ease": "smooth", "does": {}}]}
-    out = server.post("/api/motion-create", {"request": "몸을 뒤로 돌려줘", "base": "angry", "brief": empty,
+    out = server.post("/api/motion-create", {"request": "몸을 뒤로 돌려줘", "base": "angry", "brief": EMPTY_BRIEF,
                                              "ignoreImpossible": True}, expect=400)
-    assert out["error"] == "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요" and asked == []
+    assert out["error"] == NOTHING_TO_MAKE and asked == []
+    # (nothing to make comes first: no leave to ask for when there is nothing left)
+    turned = {**EMPTY_BRIEF, "impossible": [{"asked": "몸을 뒤로 돌기", "why": "옆·뒷모습 그림이 없음"}]}
+    out = server.post("/api/motion-create", {"request": "몸을 뒤로 돌려줘", "base": "angry", "brief": turned},
+                      expect=400)
+    assert out["error"] == NOTHING_TO_MAKE and asked == []
+
+
+def test_a_mark_picked_whose_graphic_the_draft_has_is_something_to_make(server):
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "mark": "anger"})
+    assert any(g["name"] == "anger" for g in first["edit"]["graphics"])
+    r = make(server, {"request": "빠직을 크게", "fromDraft": first["draftId"], "brief": EMPTY_BRIEF, "mark": "anger"})
+    assert r["mark"] == "anger" and r["from"] == first["draftId"]
 
 
 def test_a_brief_with_a_mark_picked_has_its_graphic_and_so_something_to_make(server):
@@ -1028,7 +1044,7 @@ def test_the_face_gives_the_brief_s_choices(server):
 def test_an_old_brief_is_refused(server):
     old = {"parts": [], "frames": 60, "graphics": [], "timeline": [], "note": ""}
     out = server.post("/api/motion-create", {"request": "x", "base": "angry", "brief": old}, expect=400)
-    assert "지시서 형식이 바뀌었습니다" in out["error"]
+    assert out["error"] == "지시서 형식이 바뀌었습니다. 지시서를 다시 만들어 주세요"
 
 
 # ---- 사용자 설정: the area the designer draws, and the parts' places it is drawn over
