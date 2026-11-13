@@ -166,6 +166,10 @@ def _check_choices():
 
 _check_choices()
 
+# every chip id of every row, each once (ROWS' order): the AI may name no other (BRIEF_SCHEMA); one of another row's
+# is dropped from a row (clean_brief), one of none refused
+CHIP_IDS = tuple(dict.fromkeys(c for row in ROWS for c in CHOICES[row]))
+
 
 @functools.cache
 def gesture_parts(name):
@@ -237,7 +241,7 @@ def _schema():
     text = {"type": "string"}
     chips = "; ".join(f"{row}: {', '.join(CHOICES[row])}" for row in ROWS)
     row = obj({"row": {"type": "string", "enum": list(ROWS)},
-               "choices": arr(text, f"the row's chips, of its own: {chips}")})
+               "choices": arr({"type": "string", "enum": list(CHIP_IDS)}, f"the row's chips, of its own: {chips}")})
     cell = obj({"target": {"type": "string", "description": "a row id of the rows, or graphic:<name>"},
                 "text": {**text, "description": f"what it does in the step, in a few words (at most {MAX_DOES} "
                                                 "characters)"}})
@@ -441,10 +445,16 @@ def _own_parts(row, choice):
     return tuple(p for p in choice_parts(row, choice) if p.startswith("mark:")) or (row,)
 
 
+def _chip_name(chip):
+    """A chip id as the screen names it: its label when every row that has it labels it alike, else the id."""
+    labels = {CHOICES[row][chip]["label"] for row in ROWS if chip in CHOICES[row]}
+    return labels.pop() if len(labels) == 1 else chip
+
+
 def _rows(rows, scope, fixes):
-    """({row: [chip, ...]} in ROWS' order, each chip once; the rows left out for the scope). A row or a chip not
-    known is refused; a row named twice is the first, a row outside the scope (and an accent whose mark is) is left
-    out; said."""
+    """({row: [chip, ...]} in ROWS' order, each chip once; the rows left out for the scope). A row not known, or a chip
+    of no row (CHIP_IDS), is refused; a chip of another row is left out of this one, a row named twice is the first, a
+    row outside the scope (and an accent whose mark is) is left out; said."""
     got, gone = {}, set()
     for row, chips in _pairs(rows, "줄", ROW_KEYS):
         if not isinstance(row, str) or row not in CHOICES:
@@ -452,9 +462,11 @@ def _rows(rows, scope, fixes):
         where = f"줄 {ROW_LABELS[row]}"
         out = []
         for c in _list(chips, f"{where}의 선택지"):
-            if not isinstance(c, str) or c not in CHOICES[row]:
+            if not isinstance(c, str) or c not in CHIP_IDS:
                 raise ValueError(f"{where}: 모르는 선택지입니다 ({_short(c)})")
-            if c not in out:
+            if c not in CHOICES[row]:
+                fixes.append(f"{where}: {_chip_name(c)} 칩은 이 줄의 칩이 아니라 뺌")
+            elif c not in out:
                 out.append(c)
         if row in got or row in gone:
             fixes.append(f"{where}: 같은 줄이 둘 이상이라 앞의 것만 둠")
@@ -489,29 +501,37 @@ def _target_label(target):
 
 
 def _cells(does, where):
-    """[(target, words)] of a step's cells, their form checked: a target not known (a row id or "graphic:<name>") or
-    words that are no text are refused."""
+    """[(target, words)] of a step's cells, their form checked: a target or words that are no text are refused (a
+    target that names nothing the brief has is left to _does, which leaves it out)."""
     out = []
     for target, words in _pairs(does, f"{where}의 칸", CELL_KEYS):
-        graphic = isinstance(target, str) and target.startswith("graphic:")
-        if not isinstance(target, str) or not (
-                target in ROW_LABELS or (graphic and motion_graphics.NAME.fullmatch(target[len("graphic:"):]))):
-            raise ValueError(f"{where}: 모르는 대상입니다 ({_short(target)})")
+        if not isinstance(target, str):
+            raise ValueError(f"{where}: 칸의 대상은 글이어야 합니다 ({_short(target)})")
         if not isinstance(words, str):
-            raise ValueError(f"{where} {_target_label(target)} 칸: 글이어야 합니다 ({_short(words)})")
+            raise ValueError(f"{where} {_cell_label(target)} 칸: 글이어야 합니다 ({_short(words)})")
         out.append((target, words))
     return out
+
+
+def _cell_label(target):
+    """A cell's target as the screen names it: a row's label, a graphic's "새 그림 <name>", else the target as given
+    (short)."""
+    if target in ROW_LABELS:
+        return ROW_LABELS[target]
+    name = target[len("graphic:"):] if target.startswith("graphic:") else None
+    return motion_parts.label(target) if name and motion_graphics.NAME.fullmatch(name) else _short(target)
 
 
 def _does(cells, where, rows, gone, names, idle, fixes):
     """A kept step's cells {target: words} (of _cells): a row's of the brief's rows with a chip or a graphic's of its
     graphics (`names`). A cell with no words is none; one named twice is the first, one of a row or a graphic the
-    brief has not got is left out (said; a row left out for the scope silently: that row is said; a row with no chip
-    silently, put in `idle`: said once for the row), its words cut to MAX_DOES."""
+    brief has not got, or of a target that is neither (mark:sweat), is left out (said; a row left out for the scope
+    silently: that row is said; a row with no chip silently, put in `idle`: said once for the row), its words cut to
+    MAX_DOES."""
     out = {}
     for target, words in cells:
         graphic = target.startswith("graphic:")
-        said = f"{where}: {_target_label(target)} 칸"
+        said = f"{where}: {_cell_label(target)} 칸"
         if not words.strip() or target in gone:
             continue
         if not graphic and target in rows and not rows[target]:
@@ -520,6 +540,8 @@ def _does(cells, where, rows, gone, names, idle, fixes):
             fixes.append(f"{said}이 둘 이상이라 앞의 것만 둠")
         elif graphic and target[len("graphic:"):] not in names:
             fixes.append(f"{said}은 지시서에 없는 새 그림이라 뺌")
+        elif not graphic and target not in ROW_LABELS:
+            fixes.append(f"{said}은 지시서에 없는 대상이라 뺌")
         elif not graphic and target not in rows:
             fixes.append(f"{said}은 그 줄이 없어 뺌")
         else:
@@ -536,7 +558,8 @@ def _steps(steps, frames, rows, gone, names, fixes):
     of a wrong form (_cells), is refused. A step the wrong way round is turned, one of no length left out, one past the
     length cut to it (one with nothing in it left out); each then starts where the one before ends (the first at 0),
     one inside the one before left out; the last ends at the length; none is one step of the whole. Each change said.
-    The cells of the steps kept are then cleaned (_does: the cells of a step left out are not looked at again), the
+    The cells of the steps kept are then cleaned (_does: the cells of a step left out are not looked at past their
+    form), the
     cells of a row with no chip left out and said once for the row."""
     out = []
     for i, s in enumerate(_list(steps, "단계")):
@@ -648,13 +671,14 @@ def makeable(brief):
 
 def clean_brief(brief, base, scope=None):
     """(a cleaned brief, what it fixed) from a brief the screen sent (dicts) or the AI gave (lists: BRIEF_SCHEMA).
-    Only a wrong format (a type, a value that is no number), a name it does not know (a row, a chip, a feeling, a
-    cell's target, an ease, an anchor, a size, a kind, a move) and a brief of the old form (a "timeline": OLD_BRIEF)
-    are refused (ValueError, in Korean); the rest is fitted and said. A length other than the base's is the base's (a
-    base keeps its length), one from rest is cut into motion_edit.FRAMES; a row outside the designer's `scope` (a list
-    of parts; None or [] limits nothing) is left out with its cells; a feeling with no face row with a chip is left
-    out; the steps are put in order from 0 to the end (_steps); a cell of a row or a graphic the brief has not got, or
-    of a row with no chip, is left out; a graphic is shown from the first step its cell has words in to the last (a
+    Only a wrong format (a type, a value that is no number), a name it does not know (a row, a chip of no row, a
+    feeling, an ease, an anchor, a size, a kind, a move) and a brief of the old form (a "timeline": OLD_BRIEF) are
+    refused (ValueError, in Korean); the rest is fitted and said. A length other than the base's is the base's (a
+    base keeps its length), one from rest is cut into motion_edit.FRAMES; a chip of another row is left out of its
+    row; a row outside the designer's `scope` (a list of parts; None or [] limits nothing) is left out with its cells;
+    a feeling with no face row with a chip is left out; the steps are put in order from 0 to the end (_steps); a cell
+    of a row or a graphic the brief has not got, of a target that is neither, or of a row with no chip, is left out;
+    a graphic is shown from the first step its cell has words in to the last (a
     cell of SHOWN put in a step between with none), one with none in every step (a cell of SHOWN put in each); a
     mark's place and an effect's box are cut into their reach (a box's sides sorted, one with no width
     made a mark wide); a name an earlier graphic has is renamed (the cells keep pointing at the first); what is over a

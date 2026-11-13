@@ -75,9 +75,7 @@ STEP = {"name": "a", "from": 0, "to": 60, "ease": "smooth", "does": {}}
     ({"rows": {"mouth": ["laugh_hard"]}}, "선택지"),
     ({"feeling": "sleepyish"}, "표정 바탕"),
     ({"steps": [{**STEP, "ease": "fast"}]}, "부드럽게"),
-    ({"steps": [{**STEP, "does": {"toes": "꼼지락"}}]}, "대상"),
-    ({"steps": [{**STEP, "does": {"graphic:Flame": "보임"}}]}, "대상"),
-    ({"steps": [{**STEP, "does": {"mark": "보임"}}]}, "대상"),
+    ({"steps": [{**STEP, "does": {3: "보임"}}]}, "대상"),
     ({"graphics": [{**GOOD["graphics"][0], "anchor": "chin"}]}, "기준점"),
     ({"graphics": [{**GOOD["graphics"][1], "size": "huge"}]}, "크기"),
     ({"graphics": [{**GOOD["graphics"][0], "kind": "sticker"}]}, "종류"),
@@ -276,6 +274,15 @@ def test_a_cell_of_a_row_or_a_graphic_the_brief_has_not_got_is_dropped_and_said(
     b, fixes = motion_brief.clean_brief(brief_of(rows={"mouth": ["smile"]}, steps=steps), None)
     assert b["steps"][0]["does"] == {"mouth": "웃음", "graphic:flame": "보임"}
     assert len(fixes) == 2 and any("눈" in f for f in fixes) and any("smoke" in f for f in fixes), fixes
+    # a target that is neither a row nor a graphic (the AI's mistake: the brief is paid for) is dropped and said too
+    steps = [{"name": "X", "from": 0, "to": 60, "ease": "smooth",
+              "does": [{"target": "mouth", "text": "웃음"}, {"target": "mark:sweat", "text": "땀"},
+                       {"target": "toes", "text": "꼼지락"}, {"target": "graphic:Flame", "text": "보임"},
+                       {"target": "graphic:flame", "text": "보임"}]}]
+    b, fixes = motion_brief.clean_brief(brief_of(rows={"mouth": ["smile"]}, steps=steps), None)
+    assert b["steps"][0]["does"] == {"mouth": "웃음", "graphic:flame": "보임"}
+    assert fixes == ["단계 X: mark:sweat 칸은 지시서에 없는 대상이라 뺌", "단계 X: toes 칸은 지시서에 없는 대상이라 뺌",
+                     "단계 X: graphic:Flame 칸은 지시서에 없는 새 그림이라 뺌"], fixes
     # an empty cell is no cell
     steps = [{**STEP, "does": {"mouth": "  ", "graphic:flame": "보임"}}]
     b, fixes = motion_brief.clean_brief(brief_of(rows={"mouth": ["smile"]}, steps=steps), None)
@@ -300,6 +307,21 @@ def test_unknown_rows_choices_targets_and_feelings_are_refused():
                 {"steps": [{"name": "a", "from": 0, "to": 60, "ease": "fast", "does": {}}]}):
         with pytest.raises(ValueError):
             motion_brief.clean_brief({**brief_of(), **bad}, None)
+
+
+def test_a_chip_of_another_row_is_dropped_from_its_row_and_said():
+    # (the AI's mistake: the brief is paid for; a chip of no row at all is still refused)
+    rows = [{"row": "arm_L", "choices": ["raise", "g_wave"]}, {"row": "eyes", "choices": ["wide", "raise"]}]
+    b, fixes = motion_brief.clean_brief(brief_of(rows=rows), None)
+    assert b["rows"] == {"arm_L": ["raise"], "eyes": ["wide"]}
+    assert fixes == ["줄 왼팔: 손 흔들기 칩은 이 줄의 칩이 아니라 뺌", "줄 눈: raise 칩은 이 줄의 칩이 아니라 뺌"], fixes
+    # (a row left with no chip is the part left as it is)
+    b, _ = motion_brief.clean_brief(brief_of(rows={"arm_L": ["g_wave"]}), None)
+    assert b["rows"] == {"arm_L": []} and "arm_L" not in b["parts"]
+    with pytest.raises(ValueError, match="선택지"):
+        motion_brief.clean_brief(brief_of(rows={"arm_L": ["g_fly"]}), None)
+    assert set(motion_brief.CHIP_IDS) == {c for row in motion_brief.CHOICES.values() for c in row}
+    assert len(motion_brief.CHIP_IDS) == len(set(motion_brief.CHIP_IDS))
 
 
 def test_an_old_brief_with_a_timeline_is_refused():
@@ -584,7 +606,7 @@ def test_the_cells_of_a_step_left_out_are_not_cleaned_or_said():
     assert len(fixes) == 2 and all(f.startswith(("단계 y:", "단계 x:")) for f in fixes), fixes
     # (a cell of a wrong form is refused all the same)
     with pytest.raises(ValueError):
-        motion_brief.clean_brief(brief_of(steps=[steps[0], {**steps[1], "does": {"toes": "꼼지락"}}]), None)
+        motion_brief.clean_brief(brief_of(steps=[steps[0], {**steps[1], "does": {3: "꼼지락"}}]), None)
 
 
 def test_a_chip_s_other_parts_are_named_as_the_rows_are():
@@ -624,6 +646,8 @@ def test_the_wire_form_asks_for_every_field_and_nothing_more():
     row = schema["properties"]["rows"]["items"]
     assert set(row["required"]) == set(row["properties"]) == {"row", "choices"} and row["additionalProperties"] is False
     assert row["properties"]["row"]["enum"] == list(motion_brief.ROWS)
+    # (the AI cannot name a chip there is not: one of another row is dropped, clean_brief)
+    assert row["properties"]["choices"]["items"]["enum"] == list(motion_brief.CHIP_IDS)
     step = schema["properties"]["steps"]["items"]
     assert set(step["required"]) == set(step["properties"]) == {"name", "from", "to", "ease", "does"}
     assert step["properties"]["ease"]["enum"] == list(motion_brief.STEP_EASES) and step["additionalProperties"] is False
@@ -709,7 +733,7 @@ def test_a_mark_takes_the_briefs_place_and_size():
 def test_an_effect_is_brought_into_its_area():
     box = [-2.0, -6.0, 2.0, 0.5]
     flame = {**motion_graphics_samples.flame(), "anchor": "forehead"}   # (room on the canvas for the whole box)
-    brief = {**_with(anchor="forehead", box=box, **{"from": 0, "to": 60}), "timeline": []}
+    brief = _with(anchor="forehead", box=box, **{"from": 0, "to": 60})
     out, fixes = motion_brief.apply_brief(_edit(flame), brief)
     x0, y0, x1, y1 = motion_graphics.graphic_extent(_graphic(out, "flame"), 60)
     assert x0 >= box[0] - 1e-6 and y0 >= box[1] - 1e-6 and x1 <= box[2] + 1e-6 and y1 <= box[3] + 1e-6
@@ -745,7 +769,7 @@ def _shows(piece, frames):
 
 def test_a_graphic_is_hidden_outside_its_brief_span():
     import motion_edit
-    brief = {**_with(**{"from": 20, "to": 40}), "timeline": []}
+    brief = _with(**{"from": 20, "to": 40})
     out, fixes = motion_brief.apply_brief(_edit(motion_graphics_samples.flame()), brief)
     g = _graphic(out, "flame")
     for piece in g["pieces"]:
@@ -759,7 +783,7 @@ def test_a_graphic_is_hidden_outside_its_brief_span():
     m = motion_edit.build(out, None, "u_b")
     assert not [w for w in motion_brief.brief_warnings(m, out, brief) if "보이지 않음" in w]
     # a graphic never seen within its stretch is warned of
-    late = {**_with(**{"from": 55, "to": 60}), "timeline": []}
+    late = _with(**{"from": 55, "to": 60})
     out, _ = motion_brief.apply_brief(_edit(motion_graphics_samples.flame()), late)
     m = motion_edit.build(out, None, "u_b")
     assert any("구간 안에서 보이지 않음" in w for w in motion_brief.brief_warnings(m, out, late))
@@ -792,7 +816,7 @@ def test_moves_and_counts_off_the_brief_only_warn():
     m = motion_edit.build(edit, None, "u_b")
 
     def said(**graphic):
-        brief = {**_with(**graphic), "timeline": []}
+        brief = _with(**graphic)
         return [w for w in motion_brief.brief_warnings(m, edit, brief) if w.startswith("새 그림 flame")]
     assert any("움직임" in w for w in said(move="fall"))
     assert any("움직임" in w for w in said(move="stay"))
