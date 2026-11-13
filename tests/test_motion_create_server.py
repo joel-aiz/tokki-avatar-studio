@@ -645,7 +645,8 @@ def test_what_a_make_goes_on_from_stays_out_of_the_logs(server, tmp_path, monkey
 # ---- the brief (지시서): a job before the make, the make held to it, the parts changed outside it and each put back
 
 SELECTION = {"faceexpression": "faceexpression001-01"}
-GOOD_BRIEF = next(e["brief"] for e in motion_ai._examples() if e["id"] == "flame")  # (the flame effect only)
+# (the flame effect only, as the server cleans the fake AI's brief: the screen sends it back so)
+GOOD_BRIEF = motion_brief.clean_brief(next(e["brief"] for e in motion_ai._examples() if e["id"] == "flame"), None)[0]
 EYES_WHY = "화난 눈을 더 찡그려야 불꽃과 이어집니다"
 ZERO = {"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0}
 
@@ -719,7 +720,7 @@ def test_a_wrong_brief_or_scope_is_refused_before_asking(server, monkeypatch):
     monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
     monkeypatch.setattr(motion_ai, "ask_brief", lambda *a, **k: asked.append(1))
     jobs_before = len(server.get("/api/jobs"))
-    for body in ({"request": "x", "brief": {**GOOD_BRIEF, "parts": ["toes"]}},
+    for body in ({"request": "x", "brief": {**GOOD_BRIEF, "rows": {"toes": []}}},
                  {"request": "x", "brief": {**GOOD_BRIEF, "graphics": [{}]}}, {"request": "x", "brief": "flame"},
                  {"request": "x", "scope": {"mode": "parts", "parts": ["toes"]}},
                  {"request": "x", "scope": {"mode": "some"}}, {"request": "x", "scope": ["mouth"]}):
@@ -744,9 +745,9 @@ def test_a_make_with_a_brief_keeps_it_and_says_what_changed_outside(server, tmp_
     draft = draft_file(tmp_path, r["draftId"])
     for key in ("brief", "scope", "outside", "compare"):
         assert draft[key] == r[key], key
-    # a reason the AI gave is said only for a part changed outside the scope
-    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": {**GOOD_BRIEF, "parts": ["eyes", "graphic"]}})
-    assert r["outside"] == [] and r["scope"] == ["eyes", "graphic"]
+    # a reason the AI gave is said only for a part changed outside the scope (the parts: the rows' and the graphics')
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": {**GOOD_BRIEF, "rows": {"eyes": ["heavy"]}}})
+    assert r["outside"] == [] and r["scope"] == ["eyes", "graphic:flame"]
 
 
 def test_with_a_brief_its_parts_are_the_scope_the_ai_hears_and_the_parts_compared(server, monkeypatch):
@@ -768,8 +769,8 @@ def test_the_scope_without_a_brief_is_the_parts_compared(server, monkeypatch):
 
 def test_no_scope_no_outside(server, monkeypatch):
     monkeypatch.setattr(motion_ai, "generate", eyes_too())
+    # (a brief always has its parts: those of its rows and its graphics; one with none is not made)
     for body in ({"request": FLAME_REQUEST, "base": "angry"},
-                 {"request": FLAME_REQUEST, "base": "angry", "brief": {**GOOD_BRIEF, "parts": []}},
                  {"request": FLAME_REQUEST, "base": "angry", "scope": {"mode": "all"}}):
         r = make(server, body)
         assert r["outside"] == [] and r["scope"] == [] and r["compare"] == {"base": "angry"}, body
@@ -811,10 +812,11 @@ def test_reverting_puts_a_part_back_as_the_draft_gone_on_from_had_it(server, tmp
 
 
 def test_a_brief_s_own_graphic_is_not_a_change_outside_it(server):
-    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": {**GOOD_BRIEF, "parts": ["mouth"]}})
+    # (the parts sent are not read: the brief's are its rows' and its graphics')
+    sent = {**GOOD_BRIEF, "parts": ["mouth"], "rows": {"mouth": ["smile"]}}
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": sent})
     assert r["scope"] == r["brief"]["parts"] == ["mouth", "graphic:flame"]
     assert "graphic:flame" not in [o["part"] for o in r["outside"]]
-    assert "고칠 부위: 새 그림 flame 더함 (지시서의 새 그림)" in r["fixes"]
 
 
 def nodding():
@@ -905,7 +907,7 @@ def test_a_brief_the_ai_gave_that_cannot_be_used_fails_the_job_quietly(server, t
     """The answer is paid for (the usage stays on the job), but the brief's values are not said in the job's message,
     its log or the timing record."""
     paid = {"inputTokens": 3, "outputTokens": 4, "costUsd": 0.25}
-    bad = {**GOOD_BRIEF, "parts": ["SECRETPART"], "note": "SECRETNOTE"}
+    bad = {**GOOD_BRIEF, "rows": {"SECRETPART": []}, "note": "SECRETNOTE"}
     monkeypatch.setattr(motion_ai, "ask_brief", lambda *a, **k: {"brief": bad, "usage": paid, "mode": "api"})
     done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION},
                                    expect=202)["id"])
@@ -969,6 +971,66 @@ def test_the_brief_and_the_revert_take_json_from_this_server_only(server):
         assert status == 415, (path, status, out)
 
 
+def test_a_brief_with_asks_it_cannot_make_is_made_only_when_told_to_leave_them_out(server, monkeypatch):
+    asked = []
+    monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
+    bad = {**GOOD_BRIEF, "impossible": [{"asked": "다리로 점프", "why": "다리는 움직일 수 없음"}]}
+    out = server.post("/api/motion-create", {"request": FLAME_REQUEST, "base": "angry", "brief": bad}, expect=400)
+    assert "이 항목은 빼고 만들기" in out["error"] and asked == []
+    # (only true is the designer's leave)
+    for leave in (False, "true", 1, None):
+        out = server.post("/api/motion-create", {"request": FLAME_REQUEST, "base": "angry", "brief": bad,
+                                                 "ignoreImpossible": leave}, expect=400)
+        assert "이 항목은 빼고 만들기" in out["error"], leave
+    assert asked == []
+    monkeypatch.undo()
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "brief": bad, "ignoreImpossible": True})
+    assert r["brief"]["impossible"] == bad["impossible"]
+
+
+def test_a_brief_with_nothing_to_make_is_refused_before_asking(server, monkeypatch):
+    asked = []
+    monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
+    empty = {**GOOD_BRIEF, "graphics": [], "rows": {"mouth": []},
+             "steps": [{"name": "a", "from": 0, "to": 60, "ease": "smooth", "does": {}}]}
+    out = server.post("/api/motion-create", {"request": "몸을 뒤로 돌려줘", "base": "angry", "brief": empty,
+                                             "ignoreImpossible": True}, expect=400)
+    assert out["error"] == "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요" and asked == []
+
+
+def test_a_brief_with_a_mark_picked_has_its_graphic_and_so_something_to_make(server):
+    empty = {**GOOD_BRIEF, "graphics": [], "rows": {},
+             "steps": [{"name": "a", "from": 0, "to": 60, "ease": "smooth", "does": {}}]}
+    r = make(server, {"request": "빠직을 크게", "base": "angry", "brief": empty, "mark": "anger"})
+    assert any(g["name"] == "anger" for g in r["brief"]["graphics"])
+    assert r["brief"]["steps"][0]["does"]["graphic:anger"] == "보임"
+
+
+def test_the_brief_job_keeps_the_rows_to_the_scope_chosen(server):
+    done = server.wait(server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION,
+                                                         "scope": {"mode": "parts", "parts": ["graphic"]}},
+                                   expect=202)["id"])
+    assert done["state"] == "done" and done["result"]["brief"]["rows"] == {}, done["result"]["brief"]
+    # (an answer with rows outside the scope: those rows left out, said)
+    hungry = next(e for e in motion_ai._examples() if e["id"] == "hungry")
+    done = server.wait(server.post("/api/motion-brief", {"request": hungry["request"], "selection": SELECTION,
+                                                         "scope": {"mode": "parts", "parts": ["mouth"]}},
+                                   expect=202)["id"])
+    assert done["state"] == "done" and done["result"]["brief"]["rows"] == {"mouth": ["sad"]}, done["result"]["brief"]
+    assert done["result"]["fixes"], done["result"]
+
+
+def test_the_face_gives_the_brief_s_choices(server):
+    out = server.post("/api/motion-create/face", {"selection": SELECTION}, expect=200)
+    assert out["choices"] == motion_brief.page_choices()
+
+
+def test_an_old_brief_is_refused(server):
+    old = {"parts": [], "frames": 60, "graphics": [], "timeline": [], "note": ""}
+    out = server.post("/api/motion-create", {"request": "x", "base": "angry", "brief": old}, expect=400)
+    assert "지시서 형식이 바뀌었습니다" in out["error"]
+
+
 # ---- 사용자 설정: the area the designer draws, and the parts' places it is drawn over
 
 AREA = {"anchor": "top", "box": [-1.25, -3.5, 1.75, 0.25]}
@@ -983,7 +1045,7 @@ def within(extent, box, slack=1e-6):
 def test_the_parts_places_are_those_of_the_avatar_at_rest(server):
     ref = motion_graphics.reference()
     out = server.post("/api/motion-create/face", {"selection": {"faceexpression": ref["face"]}}, expect=200)
-    assert set(out) == {"face", "parts", "marks"}
+    assert set(out) == {"face", "parts", "marks", "choices"}
     from catalog_model import Catalog
     assert out["face"] == json.loads(json.dumps(studio_server.face_of(Catalog(), {"faceexpression": ref["face"]})))
     pieces = out["parts"]

@@ -107,10 +107,13 @@ API (JSON)
                               own base is the base, a "base" sent with it is not read; its kept edit layer, never one
                               the body carries, is what the AI changes, its reasons emptied; 400 for a draft not
                               kept), "brief"?: the brief the designer settled (motion_brief.clean_brief; 400 for one
-                              it refuses), "scope"?: {"mode": "all"} | {"mode": "parts", "parts": [...]}
-                              (motion_brief.clean_scope; 400 likewise), "area"?: {"anchor", "box"} (사용자 설정: the
-                              area the designer drew, in r from the anchor; motion_brief.clean_area, 400 likewise;
-                              without a brief the AI is told of it and the make's new graphics are brought into it)}
+                              it refuses, for one with nothing to make (motion_brief.makeable) and for one with asks
+                              it cannot make ("impossible") unless "ignoreImpossible": true, the designer's leave to
+                              make it without them; any other value is none), "scope"?: {"mode": "all"} |
+                              {"mode": "parts", "parts": [...]} (motion_brief.clean_scope; 400 likewise), "area"?:
+                              {"anchor", "box"} (사용자 설정: the area the designer drew, in r from the anchor;
+                              motion_brief.clean_area, 400 likewise; without a brief the AI is told of it and the
+                              make's new graphics are brought into it)}
                               -> a job (action "create", as /api/jobs: run
                               by a worker of its own, so the other jobs never wait behind it; 409 while a make or a
                               brief is going) asking the AI for the motion; its "result": {"draftId", "edit",
@@ -128,16 +131,18 @@ API (JSON)
                               /api/motion-create; the draft's brief is the one to change; the brief's new graphics
                               seated in the area), "selection"} -> a job (action "brief", the
                               make's queue: 409 while a make or a brief is going) asking the AI for the brief; its
-                              "result": {"brief" (cleaned), "fixes", "usage", "mode", "face": {"canvas", "r",
-                              "anchors", "sizes"} (the selection's face, px; the sizes in r) or null, "fresh" (the
-                              brief's graphics the base and the draft have not got)}
+                              "result": {"brief" (cleaned: its rows those of the scope's parts), "fixes", "usage",
+                              "mode", "face": {"canvas", "r", "anchors", "sizes"} (the selection's face, px; the
+                              sizes in r) or null, "fresh" (the brief's graphics the base and the draft have not got)}
   POST /api/motion-create/revert {"draftId", "part"} -> a new draft with that part put back as the draft compared
                               with had it (no AI, no job): a make's result with "usage" 0, "from" the draft,
                               "revertOf" the part; 400 "비교할 이전 시안이 없습니다" when there is nothing to compare
   POST /api/motion-create/face {"selection"} -> {"face" (as /api/motion-brief's), "parts": {part: [[x0, y0, x1, y1],
-                              ...] canvas px}}: the avatar's parts (motion_parts.FIXED) where they are drawn at rest,
-                              each its pieces (the two eyes apart), for the area of 사용자 설정 (the parts it covers);
-                              400 for a selection that is none or a face the catalog has not got
+                              ...] canvas px}, "marks", "choices"}: the avatar's parts (motion_parts.FIXED) where they
+                              are drawn at rest, each its pieces (the two eyes apart), for the area of 사용자 설정 (the
+                              parts it covers); the marks the 기호 box brings in; the brief's rows with their chips
+                              and the feelings (motion_brief.page_choices); 400 for a selection that is none or a face
+                              the catalog has not got
   POST /api/motion-create/base-marks {"base"} -> {"marks": [mark, ...]}: the marks of motion_brief.IMPORTABLE the base
                               plays (in that order), for 편집 to pick one in the 기호 box; 400 for a base that is none
   POST /api/motion-create/import {"lottie": a Lottie} -> a Lottie that carries no studio marker (meta.avatarStudio) is
@@ -900,14 +905,21 @@ def _compare_of(ask):
     return None, None
 
 
+NOTHING_TO_MAKE = "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요"
+LEAVE_OUT_FIRST = "지시서에 만들 수 없는 항목이 있습니다. 「이 항목은 빼고 만들기」를 체크해 주세요"
+
+
 def clean_create(body):
     """What a create job needs (create_inputs) from a POST /api/motion-create body: {"request", "baseName", "base",
     "images", "style", "previous", "fromId", "brief", "briefFixes", "scope", "parts", "compare", "compareMotion",
     "area", "had"}; ValueError (Korean) when it is not one (_clean_ask; a brief motion_brief.clean_brief refuses, a
-    scope clean_scope refuses). With "fromDraft" previous is that draft's kept, cleaned edit layer, its reasons emptied
-    (the draft keeps its own): the AI is never given an edit layer the body carries (a field the make does not take is
-    not read at all). "scope" the parts the body chose (the AI is told them only when there is no brief), "parts" those
-    the made motion is compared in (the brief's parts when there is a brief, else the scope's; [] the whole motion);
+    scope clean_scope refuses; a brief with nothing to make, motion_brief.makeable, once the mark's graphic is in it:
+    NOTHING_TO_MAKE; a brief with asks that cannot be made when the body has not "ignoreImpossible": true, the
+    designer's leave to make it without them: LEAVE_OUT_FIRST; any other value is none). With "fromDraft" previous is
+    that draft's kept, cleaned edit layer, its reasons emptied (the draft keeps its own): the AI is never given an edit
+    layer the body carries (a field the make does not take is not read at all). "scope" the parts the body chose (the
+    AI is told them only when there is no brief), "parts" those the made motion is compared in (the brief's parts when
+    there is a brief, else the scope's; [] the whole motion);
     "area" the area the designer drew (사용자 설정) or None, "had" the graphics of the base and the draft gone on from.
     "mark" the existing mark the designer brought in (기호 가져와서 고치기: a key of motion_brief.IMPORTABLE) or None;
     "markOwned" whether the base or that draft has its graphic already (then that one is changed: the AI is not told
@@ -939,6 +951,10 @@ def clean_create(body):
         if mark is not None and not owned and not any(g["name"] == name for g in brief["graphics"]):
             brief, more = motion_brief.ensure_mark_in_brief(brief, mark, ask["area"])
             brief_fixes = brief_fixes + more
+        if not motion_brief.makeable(brief):   # (no AI paid for a motion at rest)
+            raise ValueError(NOTHING_TO_MAKE)
+        if brief["impossible"] and body.get("ignoreImpossible") is not True:
+            raise ValueError(LEAVE_OUT_FIRST)
     scope = motion_brief.clean_scope(body.get("scope"))
     drop = mark_tracks(ask["base"], mark)
     parts = brief["parts"] if brief is not None else scope
@@ -1352,7 +1368,8 @@ def keep_draft(edit, fixes, motion, *, request, base_name, base, style, usage, m
         warnings = ["스타일 경고를 검사하지 못했습니다"]
     if brief is not None:
         try:
-            warnings = warnings + motion_brief.brief_warnings(motion, edit, brief)
+            # (no chip warned of over a base: the base may do what a chip asks)
+            warnings = warnings + motion_brief.brief_warnings(motion, edit, brief, base=base)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
             warnings = warnings + ["지시서와 다른 곳을 검사하지 못했습니다"]
@@ -1538,14 +1555,16 @@ def importable_marks():
 
 
 def face_places(body):
-    """POST /api/motion-create/face {"selection"} -> {"face": face_of, "parts": part_boxes, "marks": importable_marks}
-    of the avatar shown: where the screen draws the area (사용자 설정), which parts it covers and the marks it can
-    bring in. ValueError (Korean) for a selection that is none."""
+    """POST /api/motion-create/face {"selection"} -> {"face": face_of, "parts": part_boxes, "marks": importable_marks,
+    "choices": motion_brief.page_choices} of the avatar shown: where the screen draws the area (사용자 설정), which
+    parts it covers, the marks it can bring in and the brief's rows with their chips and the feelings (the card's).
+    ValueError (Korean) for a selection that is none."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     selection = clean_draft_selection(body.get("selection"))
     catalog = Catalog()
-    return {"face": face_of(catalog, selection), "parts": part_boxes(catalog, selection), "marks": importable_marks()}
+    return {"face": face_of(catalog, selection), "parts": part_boxes(catalog, selection), "marks": importable_marks(),
+            "choices": motion_brief.page_choices()}
 
 
 def base_marks(body):
@@ -1563,11 +1582,12 @@ def base_marks(body):
 
 
 def run_brief(job, progress):
-    """A brief job: the AI asked once for the brief of the request, the answer cleaned (motion_brief.clean_brief) ->
-    {"brief", "fixes", "usage", "mode", "face" (face_of the avatar shown; None when it could not be rigged), "fresh"
-    (the brief's graphics the base and the draft gone on from have not got: the ones the screen edits on the
-    preview)}. With an area the designer drew (사용자 설정) the AI is told of it and the fresh graphics are seated in it
-    (motion_brief.seat_in_area), what that changed in the fixes. With an existing mark the designer brought in the AI
+    """A brief job: the AI asked once for the brief of the request, the answer cleaned (motion_brief.clean_brief: its
+    rows held to the parts chosen, if any) -> {"brief", "fixes", "usage", "mode", "face" (face_of the avatar shown;
+    None when it could not be rigged), "fresh" (the brief's graphics the base and the draft gone on from have not got:
+    the ones the screen edits on the preview)}. With an area the designer drew (사용자 설정) the AI is told of it and
+    the fresh graphics are seated in it (motion_brief.seat_in_area), what that changed in the fixes. With an existing
+    mark the designer brought in the AI
     is told of it and its graphic is in the brief, fresh (motion_brief.ensure_mark_in_brief: as it is drawn, or with
     an area an effect whose box is the area, filled as 바로 만들기 fills it), unless the base or the draft has that
     graphic already: then that one is changed (the AI not told to bring another in; with an area it is seated there
@@ -1595,7 +1615,8 @@ def run_brief(job, progress):
     job["usage"] = got["usage"]  # (paid for, even when the answer cannot be used)
     progress(1, 2, "받은 지시서를 검사하는 중")
     try:
-        brief, fixes = motion_brief.clean_brief(got["brief"], inputs["base"])
+        # (the rows held to the parts the designer chose: one outside them left out, said)
+        brief, fixes = motion_brief.clean_brief(got["brief"], inputs["base"], inputs["scope"] or None)
     except ValueError:  # (not said here: the brief's values stay out of the job's message and log)
         raise JobFailed("AI가 준 지시서를 쓸 수 없습니다. 다시 물어 주세요") from None
     brief, more = motion_brief.own_only_imported(brief, mark)   # (own: the mark brought in's alone)
