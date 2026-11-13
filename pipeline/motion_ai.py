@@ -994,3 +994,21 @@ def generate(request, base, images, style="reuse", previous=None, brief=None, sc
     else:
         edit, usage = _ask_claude_code(system, content, model, effort)
     return {"edit": edit, "usage": usage, "mode": mode}
+
+
+def ask_item_brief(request, item, layers, rules, picture, previous=None):
+    """{"brief": the item's brief as answered (item_brief.BRIEF_SCHEMA; to be checked with item_brief.clean_brief),
+    "usage", "mode"}: a short call (BRIEF_EFFORT, at most BRIEF_MAX_TOKENS) with the item's picture, its elements
+    numbered (`picture`: item_brief.item_picture), its settings now and the brief the designer has open (previous).
+    The fake connection answers the settings there are as a brief (item_brief.fake_brief). MotionAIError (Korean)
+    when it cannot ask or the answer is no brief."""
+    import item_brief
+    mode, model = local_settings.mode(), local_settings.model()
+    if mode == "fake":
+        return {"brief": item_brief.fake_brief(rules, layers), "usage": _usage(0, 0, cost=0.0), "mode": mode}
+    system, content = item_brief.build_messages(request, item, layers, rules, picture, previous)
+    if mode == "api":
+        brief, usage = _ask_api(system, content, model, BRIEF_EFFORT, item_brief.BRIEF_SCHEMA, BRIEF_MAX_TOKENS)
+    else:
+        brief, usage = _ask_claude_code(system, content, model, BRIEF_EFFORT, item_brief.BRIEF_SCHEMA)
+    return {"brief": brief, "usage": usage, "mode": mode}

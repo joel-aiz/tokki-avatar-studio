@@ -53,6 +53,15 @@
 
 종류를 새로 만들거나 바꾸거나 지우면 가이드의 종류 표와 사례도 함께 고친다.
 
+스튜디오 「아이템」 탭(`catalog/studio/items.js`, `/api/item-motion/*`)은 아이템 하나의 보조 모션을 아바타와 상관없이 만들고
+`catalog/accessory_parts.json`에 쓴다. 고치기 전에 `docs/item-motion.md`를 읽는다.
+
+- 아이템 전용 움직임(`u_<아이템>_<번호>`, `accessories.MOVES`)은 숫자 데이터다. 새 움직임 종류를 코드로 만들지 않고 `MOVES`에 더한다.
+- 프리뷰는 `accessories.overridden`으로 저장 전 설정을 쓴다. `load()`를 거치지 않고 설정 파일을 직접 읽는 곳을 만들지 않는다.
+- 화면은 요청 → 지시서 카드다. AI는 지시서를 받을 때 한 번만 부르고, 카드를 설정으로 바꾸는 것은 서버(`item_brief.rules_of`)가 한다.
+  요소 id를 화면에 보이지 않는다(부분은 프리뷰 박스로 고른다).
+- 같은 요소의 같은 쪽을 두 종류가 고르면 서버가 거절한다(`item_brief.clash`). 뒤의 종류가 움직이지 않기 때문이다.
+
 ## 의상 팔·다리 영역
 
 의상이 팔·다리 모션에서 끌려가거나 조각이 남는 문제(`pipeline/regions.py`, `pipeline/splitting.py`)를 고치기 전에

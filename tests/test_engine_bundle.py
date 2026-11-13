@@ -180,14 +180,14 @@ def test_the_acting_data_has_every_clip_for_every_type():
 
 def test_the_secondary_motions_are_a_period_that_repeats_and_the_ones_done_once():
     """accessories.py's motions as the engine plays them: what repeats is back where it started a period on (a turn
-    a whole turn on); what is done once (ONCE_KINDS) is at rest by ONCE_FRAMES and stays so. A kind added to neither
+    a whole turn on); what is done once (once_kinds: ONCE_KINDS and the items' own moves done once) is at rest by ONCE_FRAMES and stays so. A kind added to neither
     rule fails here, named."""
     import accessories
     data = engine_bundle.accessory_data()
     json.dumps(data)
     loop, once = data["loop"], data["once"]
     assert loop["frames"] == accessories.PERIOD + 1 and once["frames"] == accessories.ONCE_FRAMES + 1
-    assert set(once["bones"]) | set(once["opacity"]) == {f"acc_{k}" for k in accessories.ONCE_KINDS}
+    assert set(once["bones"]) | set(once["opacity"]) == {f"acc_{k}" for k in accessories.once_kinds()}
     every = set(accessories.tracks(accessories.PERIOD)) | set(accessories.opacity(accessories.PERIOD))
     assert set(loop["bones"]) | set(loop["opacity"]) | set(once["bones"]) | set(once["opacity"]) == every
     for bone, values in loop["bones"].items():

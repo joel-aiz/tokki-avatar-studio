@@ -439,14 +439,14 @@ def acting_data():
 def accessory_data():
     """The items' secondary motions (accessories.py) as the engine plays them (engine/core/src/accessory.rs), each
     bone of a kind (acc_<kind>) sampled a frame: those repeating every PERIOD over one period, frames 0..PERIOD (a
-    turn's end is its start a turn on: what spins goes round on), those done once a motion (ONCE_KINDS) over
+    turn's end is its start a turn on: what spins goes round on), those done once a motion (once_kinds: ONCE_KINDS and the items' own moves done once) over
     ONCE_FRAMES; the bones as [tx, ty, rotate, sx, sy], the opacities of the parts on a bone (0..100). And the tail
     sway's turns over a period, with the items whose tails sway (their own tail bones alone: other items have tail
     bones too)."""
     import accessories
     period, once_frames = accessories.PERIOD, accessories.ONCE_FRAMES
     m = accessories.accessory_motion(-(-max(period, once_frames) // period) * period)
-    once = {f"acc_{k}" for k in accessories.ONCE_KINDS}
+    once = {f"acc_{k}" for k in accessories.once_kinds()}
 
     def clip(frames, names):
         f = range(frames + 1)

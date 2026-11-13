@@ -363,3 +363,78 @@ def test_the_ears_say_a_few_feelings_a_little():
     plain = {"idle", "talk", "wave", "sway", "wink", "tease", "nod", "shake", "look_around", "listen", "awkward"}
     assert own == {m.name: {"acc_ear_L", "acc_ear_R"} for m in (make() for make in motion_defs.ALL)
                    if m.name not in plain}
+
+
+# ---------------------------------------------------------------- an item's own moves (the studio's 아이템 tab)
+WING = {"u_backitem004_1": {"ids": ["Union"], "side": "L",
+                            "move": {"type": "swing", "amount": 8, "from": 0, "to": 20, "pivot": "right"}}}
+
+
+def test_an_items_own_move_is_cleaned_within_its_limits():
+    fixes = []
+    got = acc.clean_move({"type": "swing", "amount": 40, "from": -3, "to": 50, "count": 9}, fixes)
+    assert got == {"type": "swing", "amount": 15, "from": 0, "to": 30, "count": 1, "once": False, "pivot": "bottom",
+                   "reverse": False}
+    assert len(fixes) == 5  # (the count cut to 3, then to the one time of 20 frames a swing has room for)
+    fixes = []
+    assert acc.clean_move({"type": "float", "from": 10, "to": 12, "count": 2, "once": True}, fixes) == \
+        {"type": "float", "amount": 5, "from": 10, "to": 20, "count": 1, "once": True, "pivot": "center", "reverse": False}
+    assert len(fixes) == 2  # (the end pulled out to the type's span, then the count it leaves room for)
+    for bad in ("swing", {"type": "spin"}, {"type": "swing", "amount": "8"}, {"type": "swing", "from": 1.5},
+                {"type": "swing", "pivot": "middle"}, {"type": "swing", "speed": 2}, {"type": "swing", "once": 1},
+                {"type": "swing", "reverse": "yes"}):
+        with pytest.raises(ValueError):
+            acc.clean_move(bad, [])
+    fixes = []
+    got = acc.clean_move(got, fixes)
+    assert fixes == [] and acc.clean_move(got, []) == got  # (cleaned again: as it was)
+
+
+@pytest.mark.parametrize("kind", list(acc.MOVES))
+@pytest.mark.parametrize("once", [False, True])
+def test_an_items_own_move_starts_and_ends_at_rest_and_stays_within_its_span(kind, once):
+    span = acc.MOVES[kind]["span"]
+    to = min(4 + 2 * span, 26 if not once else 60)
+    move = acc.clean_move({"type": kind, "from": 4, "to": to, "count": 2, "once": once}, [])
+    assert move["count"] == (to - 4) // span
+    values = [acc.move_value(move, t) for t in range(0, 121)]
+    assert values[0] == 0 and values[4] == 0 and values[to] == pytest.approx(0, abs=1e-9)
+    assert all(v == 0 for v in values[to + 1:30]) and max(abs(v) for v in values[4:to + 1]) > 0.9
+    if once:
+        assert all(v == 0 for v in values[to + 1:])
+    else:
+        assert values[30:60] == values[0:30]
+    # each time eased in and out: no frame moves it more than about a third of its way
+    assert max(abs(b - a) for a, b in zip(values, values[1:])) < 0.4
+
+
+def test_an_items_own_kind_moves_its_parts_as_its_settings_say(catalog):
+    with acc.overridden({"backitem004": WING}):
+        assert acc.load()["backitem004"] == WING and acc.errors({"backitem004": WING}, catalog) == []
+        bones = acc.tracks(acc.PERIOD)
+        assert acc.pivot_rule("u_backitem004_1") == "right"
+        turn = bones["acc_u_backitem004_1"].rotate
+        assert turn.value(0) == 0 and turn.value(acc.PERIOD) == pytest.approx(0, abs=1e-9)
+        assert max(abs(float(turn.value(t))) for t in range(31)) == pytest.approx(8, abs=0.1)
+        assert "acc_u_backitem004_1" not in acc.opacity(acc.PERIOD)
+        assert "u_backitem004_1" not in acc.once_kinds()
+    flipped = {k: {**r, "move": {**r["move"], "reverse": True}} for k, r in WING.items()}
+    with acc.overridden({"backitem004": flipped}):  # (the other way: a pair's other side)
+        other = acc.tracks(acc.PERIOD)["acc_u_backitem004_1"].rotate
+        assert all(float(other.value(t)) == pytest.approx(-float(turn.value(t))) for t in range(31))
+    assert "backitem004" not in acc.load() or acc.load()["backitem004"] != WING  # (the block over: the file's)
+    blink = {"u_backitem004_1": {"ids": ["Union"], "move": {"type": "blink", "amount": 50, "once": True}}}
+    with acc.overridden({"backitem004": blink}):
+        assert "u_backitem004_1" in acc.once_kinds()
+        fade = acc.opacity(acc.ONCE_FRAMES)["acc_u_backitem004_1"]
+        assert fade.value(0) == 100 and min(float(fade.value(t)) for t in range(61)) == pytest.approx(50, abs=0.1)
+    with acc.overridden({"backitem004": {}}):
+        assert "backitem004" not in acc.load()
+
+
+def test_an_items_own_kind_is_checked(catalog):
+    bad = {"backitem004": {"u_backitem009_1": {"ids": ["Union"], "move": {"type": "swing"}},
+                           "u_backitem004_2": {"ids": ["Union"], "move": {"type": "swing", "amount": 99}},
+                           "u_backitem004_3": {"ids": ["Union"], "move": {"type": "spin"}},
+                           "u_backitem004_4": {"ids": ["Nope"], "move": {"type": "swing"}}}}
+    assert len(acc.errors(bad, catalog)) == 4

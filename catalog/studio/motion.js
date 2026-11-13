@@ -75,7 +75,9 @@
   function accessoryMotionText(item) {
     const kinds = manifest?.accessories?.[item];
     if (!kinds?.length) return "";
-    return [...new Set(kinds.map((k) => ACCESSORY_KINDS[k.replace(/_(L|R|\d+)$/, "")] || k))].join(", ");
+    // (an item's own kind, made in the 아이템 tab: u_<item>_<n>)
+    return [...new Set(kinds.map((k) => (/^u_[A-Za-z]+\d+_\d+$/.test(k) ? "직접 만든 움직임" :
+                                         ACCESSORY_KINDS[k.replace(/_(L|R|\d+)$/, "")] || k)))].join(", ");
   }
   // the store key of an item: a face's colorings share one rig (manifest "sharedRigs", catalog_rig.shared_rigs)
   const rigKey = (slot, item) => manifest?.sharedRigs?.[`${slot}/${item}`] || `${slot}/${item}`;

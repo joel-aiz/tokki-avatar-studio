@@ -681,6 +681,17 @@
   /* 모아보기: its own page in a frame (tools/joint_split/page.html) */
   .lab-frame { display: block; width: 100%; height: 1180px; border: 0; }  /* then as tall as its page says */
   .lab-frame[hidden] { display: none; }
+  /* 아이템 tab: the list, the request, the brief card (brief.js's look: .create-brief, .brief-row, .brief-chip) */
+  .items-grid { max-height: 30vh; overflow-y: auto; padding: 2px; }
+  .items-editor { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .items-head, .items-ask { display: flex; gap: 8px; align-items: center; }
+  #items-request { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border-radius: 8px; border: 1.5px solid var(--line); }
+  .item-part { cursor: pointer; }
+  .item-part input.brief-gname { font: inherit; font-weight: 600; border: 1px solid transparent; background: transparent; padding: 1px 4px; width: 9em; }
+  .item-part input.brief-gname:focus { border-color: var(--line); background: var(--panel); }
+  .item-overlay { cursor: pointer; }
+  .item-overlay .el { fill: transparent; stroke: #9aa3ad; stroke-width: 1.2; stroke-dasharray: 4 3; }
+  .item-overlay .el.on { fill: rgba(0, 249, 0, 0.12); stroke: #00b800; stroke-width: 2; stroke-dasharray: none; }
 </style>
 </head>
 <body>
@@ -695,6 +706,7 @@
     <div class="mode-group"><span class="mode-group-label">움직임</span>
       <button type="button" data-mode="motion" aria-pressed="false">모션</button>
       <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
+      <button type="button" data-mode="items" aria-pressed="false">아이템</button>
       <button type="button" data-mode="lab" aria-pressed="false">모아보기</button></div>
     <div class="mode-group"><span class="mode-group-label">연기</span>
       <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
@@ -708,6 +720,7 @@
     <div class="frame-holder">
       <div class="frame" id="frame"></div>
       <div class="brief-overlay" id="brief-overlay" hidden></div>
+      <div class="brief-overlay item-overlay" id="item-overlay" hidden></div>
       <button type="button" class="create-boxes" id="btn-create-boxes" aria-pressed="true" hidden
         title="고칠 범위의 부위 박스와 사용자 설정 박스를 프리뷰에 보이거나 숨깁니다. 숨긴 동안에는 사용자 설정 박스를 그릴 수 없습니다">박스 표시</button>
       <div class="chat-now" id="acting-now" hidden><span class="said"></span><span class="come"></span></div>
@@ -1075,6 +1088,34 @@
       </details>
     </div>
 
+    <!-- 아이템: an item's own secondary motion, apart from any avatar (items.js; the server's /api/item-motion/*) -->
+    <div class="panel" id="panel-items" hidden>
+      <div class="warn" id="items-offline" hidden>아이템 모션은 스튜디오 서버로 열어야 합니다(<code>./studio.sh --open</code>).</div>
+      <div id="items-main">
+        <div class="note info">아이템 하나의 보조 모션을 만들거나 고칩니다. 프리뷰는 편집 탭 아바타의 얼굴·스킨 컬러·헤어에
+          이 아이템만 장착한 모습입니다. 저장하면 <code>catalog/accessory_parts.json</code>에 쓰고 그 아이템을 다시 생성합니다.</div>
+        <div class="filter-row">
+          <nav class="chips" id="items-slots"></nav>
+          <nav class="chips" id="items-filter"></nav>
+        </div>
+        <div class="grid items-grid" id="items-grid"></div>
+        <div class="items-editor" id="items-editor" hidden>
+          <div class="items-head"><b id="items-title"></b><span class="spacer"></span>
+            <button type="button" id="btn-items-revert" title="저장된 설정으로 되돌립니다">되돌리기</button>
+            <button type="button" class="primary" id="btn-items-save">저장</button></div>
+          <textarea id="items-request" rows="3" maxlength="2000"
+            placeholder="예: 날개를 천천히 크게 펄럭이게. 왼쪽 귀만 가끔 까딱."></textarea>
+          <div class="items-ask">
+            <button type="button" class="primary" id="btn-items-brief">지시서 만들기</button>
+            <span class="brief-hint" id="items-connection"></span>
+            <a href="#" id="items-settings">연결 설정</a>
+          </div>
+          <div class="note" id="items-status"></div>
+          <div class="create-brief" id="items-card"></div>
+        </div>
+      </div>
+    </div>
+
     <div class="panel" id="panel-lab" hidden>
       <div class="warn" id="lab-offline" hidden>모아보기는 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
       <iframe class="lab-frame" id="lab-frame" title="모아보기"></iframe>
@@ -1222,6 +1263,7 @@
 <script src="studio/create.js"></script>
 <script src="studio/brief.js"></script>
 <script src="studio/package.js"></script>
+<script src="studio/items.js"></script>
 <script src="studio/main.js"></script>
 </body>
 </html>
