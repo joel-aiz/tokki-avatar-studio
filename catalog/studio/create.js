@@ -31,6 +31,7 @@
   let createJobStart = 0;
   let createFailure = null; // {message, usage} of the last make that failed
   let createImages = [];    // the reference images attached (IMAGES_MAX): {mediaType, data (base64), name, url}
+  let createSentImages = [];  // those the make going was sent with (the same objects): taken off when its draft comes
   let createPreviewToken = 0;
   const createPreviews = new Map();  // draftId + the avatar -> the preview's answer
   const createImports = new Map();   // the Lottie taken in as a base: "import:<id>" -> its name (kept for the page's life)
@@ -948,6 +949,7 @@
     // (refused, nothing was made: the chip and the fixed base stay, 만들기 again goes on from the same draft)
     const job = await sendCreateJob("api/motion-create", body, "create");
     if (!job) return false;
+    createSentImages = [...createImages];  // (taken off once the draft comes: pollCreate)
     if (createContinuing === sent) clearContinuing();  // (taken: the next make starts anew, from the draft chosen again)
     closeBrief();
     pollCreate(job.id, asked, "create");
@@ -1022,6 +1024,10 @@
       const d = { v: createDrafts.length + 1, ...asked, ...job.result, savedAs: null };
       createDrafts.push(d);
       createShown = d.v;
+      // the images the make was sent with are taken off (one attached while it was made stays for the next); kept when
+      // the make failed, to try again with them
+      createImages = createImages.filter((im) => !createSentImages.includes(im));
+      renderCreateImage();
       if (mode !== "create") toast(`모션 만들기: 시안 v${d.v}가 나왔습니다`);
     } else {
       createFailure = { message: job.message || "실패", usage: job.usage || null };

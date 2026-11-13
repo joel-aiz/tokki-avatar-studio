@@ -68,6 +68,13 @@ def test_the_maker_takes_dropped_files_and_picks_several():
     assert '$("create-drop").onclick' in js
 
 
+def test_the_images_a_make_was_sent_with_are_taken_off_when_its_draft_comes():
+    out = run("images-after-make")
+    assert out["failed"] == ["a.png", "b.png"], out  # (the make failed: kept, to try again)
+    assert out["sent"] == 2 and out["done"]["drafts"] == 1, out
+    assert out["done"]["names"] == ["c.png"] and out["done"]["button"] == "＋ 이미지 (1/3)", out  # (attached meanwhile: stays)
+
+
 def test_a_new_graphic_is_an_image_never_markup():
     """The studio's svg is shown as an <img> data URL; the AI's words (a name, an anchor) are escaped."""
     out = run("graphic")

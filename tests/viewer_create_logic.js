@@ -118,6 +118,7 @@ const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [
 let importAnswer = null;  // (what api/motion-create/import answers, per scenario)
 let exportGate = null;    // (holds the export's POST, in the export-draft scenario)
 let exportFails = false;
+let jobFails = false;  // (a make's job polled: failed)
 const answers = [];  // (what askText answers, in turn; null when none is left: cancelled)
 // a brief as the server's job gives it: a mark and an effect on a face of r 30, both new in the brief
 const FACE = { canvas: [545, 763], r: 30, sizes: { half: 1.75, mark: 3.5, double: 7, head: 13 },
@@ -232,6 +233,7 @@ sandbox.fetchJson = async (url, opts) => {
   if (url.startsWith("api/jobs/")) {
     seen.polls += 1;
     if (scenario === "poll-give-up" || (scenario === "poll-retry" && seen.polls <= 2)) throw new Error("network down");
+    if (jobFails) return { id: "j1", state: "failed", message: "AI가 답하지 못했습니다" };
     const result = { draftId: "d3", fixes: [], warnings: [] };
     if (scenario === "continue") Object.assign(result, { base: "angry", style: "new", from: "d1", graphics: [] });
     return { id: "j1", state: "done", message: "시안 완료", result };
@@ -297,6 +299,24 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.button = shown();
     vm.runInContext("createImages.splice(1, 1); renderCreateImage()", sandbox);
     out.after = shown();
+  } else if (scenario === "images-after-make") {
+    const img = (name) => ({ mediaType: "image/png", data: "AAA", name, url: "data:x" });
+    const names = () => vm.runInContext("createImages.map((im) => im.name)", sandbox);
+    vm.runInContext('mode = "create"', sandbox);
+    element("create-request").value = "불꽃";
+    // a make that fails: its images stay, to try again
+    vm.runInContext("createImages", sandbox).push(img("a.png"), img("b.png"));
+    jobFails = true;
+    await vm.runInContext("makeMotion()", sandbox);
+    await idle();
+    out.failed = names();
+    // a make that gives its draft: the images it was sent with are taken off; one attached while it was made stays
+    jobFails = false;
+    await vm.runInContext("makeMotion()", sandbox);
+    vm.runInContext("createImages", sandbox).push(img("c.png"));
+    await idle();
+    out.sent = seen.posts.at(-1).images.length;
+    out.done = { names: names(), button: element("btn-create-image").textContent, drafts: vm.runInContext("createDrafts.length", sandbox) };
   } else if (scenario === "graphic") {
     out.html = vm.runInContext('graphicHtml({name: "flame", anchor: "top", svg: "<svg/>"})', sandbox);
     out.evil = vm.runInContext(`graphicHtml({name: '"><img src=x onerror=1>', anchor: '"><b>', svg: '<svg onload="x"/>'})`, sandbox);
