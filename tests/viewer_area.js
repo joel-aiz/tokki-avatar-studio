@@ -3,8 +3,76 @@
 // a mark is picked under the base first: what the overlay drew of it and whether it took the pointer, then the box
 // drawn starting on it, and where the mark is drawn in the box. With `scope`, 고칠 범위's list is used first: the parts'
 // boxes over the preview, the list ticked and cleared, 박스 표시 off and on.
-// usage: node tests/viewer_area.js <viewer url> [mark|scope]
+// With `brief`, a 지시서 card is opened on a brief (no AI asked) and used as a designer would: its chips named as the
+// server names them, a cell typed in and Tab (the focus goes on, the card is not drawn again), a graphic's cells
+// emptied and filled (why 이대로 만들기 cannot go, over it), 「이 항목은 빼고 만들기」 ticked, a group folded (kept folded
+// through a chip pressed), a step's edge dragged.
+// usage: node tests/viewer_area.js <viewer url> [mark|scope|brief]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
+
+// the card of the brief scenario (out: what it saw)
+async function briefCard(page, out) {
+  await page.waitForFunction(() => !!createChoices, { timeout: 60000 });
+  await page.evaluate(() => {
+    const brief = { parts: [], frames: 60, action: "기뻐서 깡충", feeling: null, rows: { body: ["g_hop"], mouth: ["smile"] },
+      graphics: [{ name: "flame", what: "불꽃", kind: "effect", anchor: "top", at: [0, 0], box: [-1, -3, 1, 0], size: "mark",
+                   move: "rise", count: 1, from: 20, to: 60 }],
+      steps: [{ name: "준비", from: 0, to: 20, ease: "smooth", does: { mouth: "웃음 들어옴", body: "웅크림" } },
+              { name: "뛰기", from: 20, to: 60, ease: "snap", does: { body: "깡충", "graphic:flame": "솟음" } }],
+      repeat: null, extra: "", impossible: [{ asked: "다리를 굽혔다 편다", why: "다리는 움직일 수 없음" }], note: "" };
+    openBrief({ brief, fixes: [], usage: null, mode: "fake", face: createAreaFace?.face ?? null, fresh: ["flame"] },
+              { request: "기뻐서 깡충", base: "", style: "reuse", continuing: null, mark: "", scope: { mode: "all", parts: [] } });
+  });
+  const seen = () => page.evaluate(() => {
+    const card = document.getElementById('create-brief'), line = card.querySelector('.brief-block');
+    const make = card.querySelector('button[data-act="make"]');
+    return { block: line.hidden ? "" : line.textContent, makeOff: make.disabled, connection: createBlocked(),
+             focus: document.activeElement?.dataset?.target || document.activeElement?.dataset?.act || '',
+             unseen: !card.querySelector('[data-unseen="flame"]').hidden,
+             faceOpen: card.querySelector('details[data-group="face"]').open };
+  });
+  out.chips = await page.$$eval('#create-brief [data-act="chip"][data-row="mouth"]', (bs) => bs.map((b) => b.textContent));
+  out.also = await page.$eval('#create-brief .brief-row[data-row="body"]', (el) => el.textContent);
+  out.start = await seen();
+  // a cell typed in, then Tab: kept, marked, the focus on the next cell
+  await page.click('#create-brief input[data-act="step-does"][data-step="0"][data-target="mouth"]');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' 크게');
+  await page.keyboard.press('Tab');
+  out.typed = { ...(await seen()), cell: await page.evaluate(() => createBrief.brief.steps[0].does.mouth),
+                marked: await page.$eval('#create-brief td[data-field="cell|0|mouth"]', (td) => td.classList.contains('changed')) };
+  // the graphic's only cell emptied: shown in no step; filled again
+  const flame = '#create-brief input[data-act="step-does"][data-step="1"][data-target="graphic:flame"]';
+  await page.click(flame);
+  await page.$eval(flame, (el) => el.select());
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Tab');
+  out.emptied = await seen();
+  await page.click(flame);
+  await page.keyboard.type('솟음');
+  await page.keyboard.press('Tab');
+  out.filled = await seen();
+  // the asks left out
+  await page.click('#create-brief input[data-act="impossible-ok"]');
+  out.ticked = { ...(await seen()), ignore: await page.evaluate(() => createBrief.ignoreImpossible) };
+  // the face's group folded; a chip of the body pressed (the card drawn again): still folded
+  await page.click('#create-brief details[data-group="face"] > summary');
+  await page.click('#create-brief [data-act="chip"][data-row="body"]');
+  out.folded = { ...(await seen()), rows: await page.evaluate(() => createBrief.brief.rows) };
+  // the edge between the two steps dragged to the right
+  const edge = await page.$eval('#create-brief .brief-step-edge', (el) => {
+    el.scrollIntoView({ block: "center" });
+    const b = el.getBoundingClientRect(), s = el.parentElement.getBoundingClientRect();
+    return [b.left + b.width / 2, b.top + b.height / 2, s.width];
+  });
+  await page.mouse.move(edge[0], edge[1]);
+  await page.mouse.down();
+  await page.mouse.move(edge[0] + edge[2] * 0.25, edge[1], { steps: 5 });
+  await page.mouse.up();
+  out.dragged = await page.evaluate(() => ({ steps: createBrief.brief.steps.map((s) => [s.from, s.to]),
+    flame: [createBrief.brief.graphics[0].from, createBrief.brief.graphics[0].to],
+    focus: document.activeElement?.classList.contains('brief-step-edge') }));
+}
 
 (async () => {
   const [url, how] = process.argv.slice(2);
@@ -68,6 +136,11 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       out.allAgain = await seen();
       await page.keyboard.press('Escape');
       out.escaped = await seen();
+    }
+    if (how === 'brief') {
+      await briefCard(page, out);
+      process.stdout.write(JSON.stringify(out));
+      return;
     }
     await page.click('#create-scope [data-area]');
     await page.waitForFunction(() => !document.getElementById('brief-overlay').hidden && !!createAreaFace, { timeout: 60000 });

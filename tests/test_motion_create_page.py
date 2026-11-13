@@ -277,18 +277,65 @@ def test_the_brief_card_marks_what_the_designer_changed_and_escapes_the_ai_words
     assert "나머지는 쉬는 자세 그대로" in out["same"] and "나머지는 베이스" not in out["same"], out["same"]
 
 
-def test_the_brief_cards_timing_says_what_each_bar_is_and_what_moving_it_does():
-    same = run("brief-card")["same"]
-    timing = same[same.index("타이밍"):]
-    # two groups: when a part moves (told the AI, only warned of) and when a new graphic shows (held to it)
-    assert timing.index("부위가 움직이는 때") < timing.index("새 그림이 보이는 때"), timing
-    assert "6프레임 넘게 어긋나면 고치지 않고 경고만" in timing and "이 구간 밖에서는 그림을 숨깁니다" in timing, timing
-    labels = re.findall(r'class="brief-line-label">([^<]*)<', timing)
-    assert labels == ["입", "새 그림 1", "새 그림 2"], labels  # (the timeline's bar on a graphic is not a second bar)
-    # the stretch in seconds, the frames under them; the seconds over the tracks: each whole one and the end
-    assert "0.33–1.67초<small>10–50프레임</small>" in timing, timing
-    assert re.findall(r'<span style="left:[\d.]+%">([^<]+)</span>', timing) == ["0초", "1초", "2초"], timing
-    assert 'title="입: 쉬는 자세를 떠났다가 돌아오는 때' in timing and "「flame」 솟는 불꽃: 이 구간에만 보이고" in timing, timing
+def test_the_brief_card_shows_only_the_sections_the_brief_has():
+    out = run("brief-sections")
+    full, graphics_only = out["card"], out["graphicsOnly"]
+    assert "웃음" in full and "표정 바탕" in full and "준비" in full and "0.67초" in full, full
+    assert "표정 바탕" not in graphics_only and 'data-row="mouth"' not in graphics_only and "새 그림 1" in graphics_only
+    assert "만들 수 없는 항목" not in full and "반복" not in full  # (none in this brief)
+    assert out["choices"] == ["head", "body", "arm_L", "arm_R", "eyes", "brows", "mouth", "cheeks", "accents"], out
+    # the order: 개요, the face's rows, the new graphics, the steps, the length, 추가 지시
+    keys = ["동작", 'data-row="mouth"', "새 그림 1", 'class="brief-steps', "길이", "추가 지시"]
+    assert [full.index(k) for k in keys] == sorted(full.index(k) for k in keys), full
+    assert not re.search(r'data-act="chip" data-row="(head|body|arm_L|arm_R)"', full), full  # (no row of the body's)
+    assert 'data-group="moves"' not in full and 'data-group="face"' in full, full
+    # the steps: their names, times and ease; a column for the row and each graphic, cells as the brief has them
+    assert full.count('class="brief-step-edge"') == 1 and 'data-step="1"' in full, full
+    assert re.search(r'data-act="step-does" data-step="0" data-target="mouth"[^>]*value="웃음 들어옴"', full), full
+    assert re.search(r'data-act="step-does" data-step="1" data-target="graphic:flame"[^>]*value="솟음"', full), full
+    assert "0.00–0.67초" in full and "0.67–2.00초" in full, full
+    assert "새 그림은 처음 칸부터 마지막 칸까지 보입니다" in full, full  # (an emptied middle cell does not hide it)
+    # the limits of the texts held by the inputs too
+    assert re.search(r'data-act="action"[^>]*maxlength="80"', full) and re.search(r'data-act="extra"[^>]*maxlength="300"', full)
+    assert re.search(r'data-act="step-name"[^>]*maxlength="20"', full) and re.search(r'data-act="step-does"[^>]*maxlength="80"', full)
+    # asked with the whole motion: the rows not in the brief can be added; with only some parts asked, none
+    assert 'data-act="row-add" data-row="eyes"' in full and 'data-act="row-add"' not in graphics_only, graphics_only
+
+
+def test_asks_it_cannot_make_block_the_make_till_the_box_is_ticked_and_go_with_it():
+    out = run("brief-sections")
+    assert "이 항목은 빼고 만들기" in out["impossible"]["html"] and "&lt;img" in out["impossible"]["html"]
+    assert "<img src=x" not in out["impossible"]["html"]
+    assert out["impossible"]["block"] == "만들 수 없는 항목을 빼고 만들려면 위의 체크를 켜 주세요"
+    assert out["impossible"]["ticked"] == "" and out["sent"]["ignoreImpossible"] is True
+    assert out["nothing"] == "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요"
+    assert out["sent"]["brief"]["impossible"] == [{"asked": "<img src=x onerror=1>", "why": "다리는 움직일 수 없음"}], out
+
+
+def test_a_graphic_shown_in_no_step_blocks_the_make_and_a_middle_cell_emptied_is_shown_all_the_same():
+    out = run("brief-sections")
+    assert out["unseen"]["block"] == "새 그림 flame: 보이는 단계가 없습니다", out["unseen"]
+    assert 'data-unseen="flame">보이는 단계가 없습니다' in out["unseen"]["card"], out["unseen"]
+    assert 'data-unseen="note" hidden>' in out["unseen"]["card"], out["unseen"]
+    assert out["unseen"]["flame"] == [20, 60], out["unseen"]  # (left as it was: the server fills every step)
+    # nothing to make: no box to tick, the reason in its place
+    assert "이 항목은 빼고 만들기" not in out["nothingCard"], out["nothingCard"]
+    assert out["gap"] == ["보임", 0, 60], out["gap"]  # (from the first cell to the last, as the server does)
+
+
+def test_a_step_edge_moves_both_steps_and_the_graphics_with_them():
+    out = run("brief-sections")
+    assert [(s["from"], s["to"]) for s in out["moved"]["steps"]] == [(0, 21), (21, 60)]
+    assert out["moved"]["flame"] == [21, 60]
+    assert len(out["split"]) == 3 and len(out["merged"]) == 2
+    # split in the middle, the cells copied to both halves; merged back as it was
+    assert [(s["from"], s["to"]) for s in out["split"]] == [(0, 21), (21, 40), (40, 60)], out["split"]
+    assert out["split"][1]["does"] == out["split"][2]["does"] == out["moved"]["steps"][1]["does"], out["split"]
+    assert [(s["from"], s["to"]) for s in out["merged"]] == [(0, 21), (21, 60)], out["merged"]
+    assert out["merged"][1]["does"] == out["moved"]["steps"][1]["does"], out["merged"]
+    assert out["most"] == {"steps": 8, "said": "단계는 8개까지입니다"}, out["most"]
+    assert out["added"] == ["eyes", "mouth"], out  # (in the rows' order)
+    assert out["removed"] == {"rows": ["eyes"], "cells": False}, out["removed"]
 
 
 def test_a_brief_made_is_sent_as_the_designer_left_it():
@@ -303,11 +350,14 @@ def test_a_brief_made_is_sent_as_the_designer_left_it():
     assert make["brief"]["graphics"][2] == {"name": "spark", "what": "반짝", "kind": "mark", "anchor": "spot",
                                             "at": [0, 0], "box": [0, 0, 0, 0], "size": "mark", "move": "stay",
                                             "count": 1, "from": 0, "to": 60}, make
+    # (shown in every step: a cell of 「보임」 in each)
+    assert [s["does"].get("graphic:spark") for s in make["brief"]["steps"]] == ["보임", "보임"], make["brief"]["steps"]
     # a mark made an effect starts as the square of twice a mark around the spot (default_graphic); back, a mark's size
     assert out["asEffect"] == {"anchor": "spot", "at": [0, 0], "box": [-3.5, -3.5, 3.5, 3.5], "size": "mark"}, out
-    assert make["brief"]["graphics"][1]["from"] == 11 and make["brief"]["graphics"][1]["to"] == 50, make  # (→ on a bar end)
-    # the timeline's bar on that graphic goes with the graphic's own (opened at 5–40, the graphic's 10–50, then →)
-    assert {"target": "graphic:flame", "from": 11, "to": 50} in make["brief"]["timeline"], make["brief"]["timeline"]
+    # → on the first step's edge: both steps and the graphics shown in the second follow it
+    assert [(s["from"], s["to"]) for s in make["brief"]["steps"]] == [(0, 21), (21, 60)], make["brief"]["steps"]
+    assert make["brief"]["graphics"][1]["from"] == 21 and make["brief"]["graphics"][1]["to"] == 60, make
+    assert "timeline" not in make["brief"] and "ignoreImpossible" not in make, make  # (no asks it cannot make)
     assert out["badName"] and len(make["brief"]["graphics"]) == 3, out  # (a name the server would refuse is asked again)
 
 

@@ -84,6 +84,31 @@ def test_the_makers_mark_is_drawn_over_the_avatar_and_a_box_can_be_drawn_on_it(s
     assert x0 - 1 <= left and left + width <= x1 + 1 and y0 - 1 <= top and top + height <= y1 + 1, got
 
 
+def test_the_makers_brief_card_is_used_as_a_designer_would(server):
+    """The 지시서 card in a real page: its chips named as the server names them (a gesture's other parts under it); a
+    cell typed in and Tab keeps the words and moves the focus on (the card is not drawn again); the graphic's only cell
+    emptied stops 이대로 만들기 (said over it), filled again it is the asks it cannot make till the box is ticked; a group
+    folded stays folded when a chip draws the card again; the edge between two steps dragged moves both and the
+    graphic shown in the second."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_area.js"), server, "brief"],
+                         check=True, capture_output=True, text=True, cwd=ROOT).stdout
+    got = json.loads(out)
+    assert got["errors"] == [], got
+    assert got["chips"][:2] == ["웃음", "크게 벌림"] and "고개 · 왼팔 · 오른팔도 함께 움직입니다" in got["also"], got
+    assert got["start"]["block"] == "만들 수 없는 항목을 빼고 만들려면 위의 체크를 켜 주세요" and got["start"]["makeOff"], got
+    typed = got["typed"]
+    assert typed["cell"] == "웃음 들어옴 크게" and typed["marked"] and typed["focus"] == "graphic:flame", typed
+    assert got["emptied"]["block"] == "새 그림 flame: 보이는 단계가 없습니다" and got["emptied"]["unseen"], got["emptied"]
+    assert got["emptied"]["makeOff"], got["emptied"]
+    assert got["filled"]["block"] == "만들 수 없는 항목을 빼고 만들려면 위의 체크를 켜 주세요" and not got["filled"]["unseen"], got
+    ticked = got["ticked"]
+    assert ticked["ignore"] is True and ticked["block"] == "" and ticked["makeOff"] == bool(ticked["connection"]), ticked
+    assert got["folded"]["faceOpen"] is False and got["folded"]["rows"]["body"] == [], got["folded"]
+    steps = got["dragged"]["steps"]
+    assert steps[0][0] == 0 and steps[0][1] > 20 and steps[1] == [steps[0][1], 60], got["dragged"]
+    assert got["dragged"]["flame"] == [steps[0][1], 60] and got["dragged"]["focus"] is True, got["dragged"]
+
+
 def test_the_makers_scope_list_boxes_its_parts_on_the_preview(server):
     """고칠 범위's drop-down list in a real page: every part ticked at first, their boxes over the avatar at rest; the
     list opened by its button, 전체 선택 clearing them all (no box, the makes stopped), one ticked (its box alone, the

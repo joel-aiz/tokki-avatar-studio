@@ -20,8 +20,11 @@
 //                 with the brief and the make; 전체 선택 ticks or clears them all; none ticked stops the makes
 //   scope-boxes   the boxes of the parts in the scope over the preview, and 박스 표시 hiding them (and 사용자 설정's)
 //   brief-card    the brief card (catalog/studio/brief.js): what the designer changed marked, the AI's words escaped
-//   brief-make    지시서 만들기 -> the card -> a size changed, a graphic added (and its kind switched), a bar end moved ->
+//   brief-make    지시서 만들기 -> the card -> a size changed, a graphic added (and its kind switched), a step's edge moved ->
 //                 이대로 만들기: the brief sent as the designer left it
+//   brief-sections  the card shows only the sections its brief has (the rows, the steps, the asks it cannot make); what
+//                 stops 이대로 만들기 (nothing to make, a graphic shown in no step, the asks not left out); a step's edge
+//                 moved by a key, a step split and merged; the make with the asks left out
 //   outside       a draft's 범위 밖 변경, a 되돌리기 each: the revert's POST and the new draft in the history
 //   area          an area drawn on the preview kept from the nearest anchor in r, and back; the preview's boxes and
 //                 circles drawn, dragged and pulled (only the graphics new in the brief)
@@ -123,15 +126,29 @@ const answers = [];  // (what askText answers, in turn; null when none is left: 
 // a brief as the server's job gives it: a mark and an effect on a face of r 30, both new in the brief
 const FACE = { canvas: [545, 763], r: 30, sizes: { half: 1.75, mark: 3.5, double: 7, head: 13 },
                anchors: { spot: [350, 190], forehead: [240, 215], top: [230, 110], cheek_L: [200, 310], cheek_R: [290, 310] } };
+// (cleaned as the server cleans it: the mouth's row with a chip, two steps, the graphics shown from their first cell to
+// their last)
 const BRIEF = () => ({
-  parts: ["mouth", "graphic"], frames: 60, note: "화난 입에 음표와 불꽃",
+  parts: ["mouth", "graphic:note", "graphic:flame"], frames: 60, action: "화난 입으로 웃고 불꽃이 솟는다", feeling: null,
+  rows: { mouth: ["smile"] },
   graphics: [
     { name: "note", what: "음표", kind: "mark", anchor: "spot", at: [0, 0], box: [0, 0, 0, 0], size: "mark", move: "rise",
-      count: 1, from: 0, to: 60 },
+      count: 1, from: 20, to: 60 },
     { name: "flame", what: "솟는 불꽃", kind: "effect", anchor: "top", at: [0, 0], box: [-1, -3, 1, 0], size: "mark",
-      move: "rise", count: 2, from: 10, to: 50 }],
-  // (a bar of the timeline on a graphic too, off its own stretch: the card draws the graphic's own, and keeps the two alike)
-  timeline: [{ target: "mouth", from: 0, to: 60 }, { target: "graphic:flame", from: 5, to: 40 }] });
+      move: "rise", count: 2, from: 20, to: 60 }],
+  steps: [{ name: "준비", from: 0, to: 20, ease: "smooth", does: { mouth: "웃음 들어옴" } },
+          { name: "불꽃", from: 20, to: 60, ease: "snap", does: { "graphic:flame": "솟음", "graphic:note": "보임" } }],
+  repeat: null, extra: "", impossible: [], note: "화난 입에 음표와 불꽃" });
+// the rows and their chips as api/motion-create/face gives them (motion_brief.page_choices; a few chips of each row)
+const CHOICES = {
+  rows: [["head", "고개", [["nod", "끄덕", []], ["g_nod", "몸짓 끄덕", ["몸"]]]],
+         ["body", "몸", [["g_hop", "깡충", ["고개", "왼팔", "오른팔"]]]],
+         ["arm_L", "왼팔", [["raise", "바깥으로 들기", []]]], ["arm_R", "오른팔", [["raise", "바깥으로 들기", []]]],
+         ["eyes", "눈", [["wide", "크게 뜸", []], ["smile", "웃는 눈", []]]], ["brows", "눈썹", [["raise", "올림", []]]],
+         ["mouth", "입", [["smile", "웃음", []], ["open", "크게 벌림", []]]], ["cheeks", "볼", [["blush", "홍조", []]]],
+         ["accents", "곁들임", [["sweat", "관자놀이 땀", []]]]]
+    .map(([id, label, choices]) => ({ id, label, choices: choices.map(([c, l, also]) => ({ id: c, label: l, also })) })),
+  feelings: [{ id: "joy", label: "기쁨" }, { id: "angry", label: "화남" }] };
 // the parts of that face at rest, each its pieces (api/motion-create/face; the mouth first, not in FIXED's order: two
 // eyes, two cheeks with a piece of no area and one not four numbers among them), and of another avatar
 const PARTS = { mouth: [[320, 240, 380, 270]], eyes: [[300, 180, 345, 220], [355, 180, 400, 220]],
@@ -200,7 +217,7 @@ sandbox.fetchJson = async (url, opts) => {
     seen.faces.push(sel);
     if (sel.faceexpression === "faceexpression003-01") throw Object.assign(new Error("얼굴을 읽지 못했습니다"), { status: 400 });
     if (sel.faceexpression === "faceexpression002-01" && scenario === "area-scope") await faceGate;  // (being asked)
-    return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS,
+    return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS, choices: CHOICES,
              ...(scenario.startsWith("mark") || ["edit-motion", "open-new"].includes(scenario) ? { marks: MARKS } : {}) };
   }
   if (url === "api/motion-create/base-marks") {  // (angry plays 빠직; the others none)
@@ -508,13 +525,79 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('briefAct({act: "kind", g: "2", kind: "effect"})', sandbox);
     out.asEffect = vm.runInContext("(({anchor, at, box, size}) => ({anchor, at, box, size}))(createBrief.brief.graphics[2])", sandbox);
     vm.runInContext('briefAct({act: "kind", g: "2", kind: "mark"})', sandbox);
-    vm.runInContext('briefKey({act: "end", bar: "g1", end: "from"}, "ArrowRight")', sandbox);
+    vm.runInContext('briefKey({act: "step-edge", step: "1"}, "ArrowRight")', sandbox);
     // a draft gone on from after the brief came (one with no brief: the chip only): not this make's, so it stays
     vm.runInContext('createDrafts.push({v: 1, draftId: "d1", request: "a", base: "angry", graphics: []}); continueDraft(1)', sandbox);
     await vm.runInContext('briefAct({act: "make"})', sandbox);
     out.chipKept = element("create-continue").hidden === false;
     out.cardAfter = element("create-brief").hidden === true;
     await idle();
+  } else if (scenario === "brief-sections") {
+    selectLike(element("create-base"), ["", "angry"]);
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await vm.runInContext("showCreateDraft()", sandbox);  // (the maker opened: the avatar's face asked, the chips with it)
+    await settle();
+    out.choices = vm.runInContext("createChoices ? createChoices.rows.map((r) => r.id) : null", sandbox);
+    sandbox.FACE = FACE;
+    // the card opened on the brief (`edit` changes it first), as a job's result opens it: the whole motion asked
+    const open = (edit = "") => vm.runInContext(`(() => { var b = (${BRIEF.toString()})(); ${edit}
+      openBrief({brief: b, fixes: [], usage: null, mode: "fake", face: FACE, fresh: b.graphics.map((g) => g.name)},
+                {request: "불꽃", base: "", style: "reuse", continuing: null, mark: "", scope: {mode: "all", parts: []}}); })()`,
+      sandbox);
+    const act = (d, el = null) => vm.runInContext("briefAct", sandbox)(d, el);
+    const block = () => vm.runInContext("briefBlock(createBrief)", sandbox);
+    const steps = () => vm.runInContext("createBrief.brief.steps.map((s) => ({name: s.name, from: s.from, to: s.to, does: s.does}))", sandbox);
+    // (a) the brief as it is; (b) one of the graphics only (no row; asked with only some parts: no 「+ 부위」)
+    open();
+    out.card = element("create-brief").innerHTML;
+    vm.runInContext(`var g = (${BRIEF.toString()})(); g.rows = {}; g.steps[0].does = {};`, sandbox);
+    out.graphicsOnly = vm.runInContext("briefCardHtml(g, FACE, g, {whole: false, fresh: ['note', 'flame']})", sandbox);
+    // (c) an ask it cannot make, its words HTML: the box not ticked stops the make, ticked lets it go
+    open('b.impossible = [{asked: "<img src=x onerror=1>", why: "다리는 움직일 수 없음"}];');
+    out.impossible = { html: element("create-brief").innerHTML, block: block() };
+    act({ act: "impossible-ok" }, { checked: true });
+    out.impossible.ticked = block();
+    // (g) the make sent with the asks left out
+    element("create-request").value = "불꽃이 솟고 다리를 굽혀 뛴다";
+    await act({ act: "make" });
+    await idle();
+    out.sent = seen.posts[seen.posts.length - 1];
+    // (d) a graphic's cells all emptied: shown in no step; then every chip off and every graphic out: nothing to make
+    open();
+    act({ act: "step-does", step: "1", target: "graphic:flame" }, { value: "" });
+    vm.runInContext("renderBrief()", sandbox);  // (typed, the card is not drawn again: as it is the next time)
+    out.unseen = { block: block(), card: element("create-brief").innerHTML,
+                   flame: vm.runInContext("[createBrief.brief.graphics[1].from, createBrief.brief.graphics[1].to]", sandbox) };
+    act({ act: "chip", row: "mouth", choice: "smile" });
+    act({ act: "remove", g: "1" });
+    act({ act: "remove", g: "0" });
+    out.nothing = block();
+    out.nothingCard = element("create-brief").innerHTML;
+    // a middle cell emptied: still shown there (filled 「보임」, as the server does)
+    open('b.steps.splice(1, 0, {name: "중간", from: 20, to: 40, ease: "smooth", does: {"graphic:note": "보임"}}); ' +
+         'b.steps[2].from = 40; b.steps[0].does["graphic:note"] = "깜빡";');
+    act({ act: "step-does", step: "1", target: "graphic:note" }, { value: "" });
+    out.gap = vm.runInContext("[createBrief.brief.steps[1].does['graphic:note'], createBrief.brief.graphics[0].from, createBrief.brief.graphics[0].to]", sandbox);
+    // (e) the first edge a frame later by its key
+    open();
+    vm.runInContext('briefKey({act: "step-edge", step: "1"}, "ArrowRight")', sandbox);
+    out.moved = { steps: steps(), flame: vm.runInContext("[createBrief.brief.graphics[1].from, createBrief.brief.graphics[1].to]", sandbox) };
+    // (f) the second step split in two, then the third merged into the one before
+    act({ act: "step-split", step: "1" });
+    out.split = steps();
+    act({ act: "step-merge", step: "2" });
+    out.merged = steps();
+    // with as many steps as there may be, none is split (said)
+    open('b.steps = Array.from({length: 8}, (_, i) => ({name: "s" + i, from: i * 7, to: i === 7 ? 60 : i * 7 + 7, ' +
+         'ease: "smooth", does: {}})); b.steps[7].does = {"graphic:flame": "솟음", "graphic:note": "보임", mouth: "웃음"};');
+    act({ act: "step-split", step: "7" });
+    out.most = { steps: steps().length, said: seen.toasts[seen.toasts.length - 1] };
+    // the rows: one added (the whole motion asked), one taken away with its cells
+    act({ act: "row-add", row: "eyes" });
+    out.added = vm.runInContext("Object.keys(createBrief.brief.rows)", sandbox);
+    act({ act: "row-remove", row: "mouth" });
+    out.removed = { rows: vm.runInContext("Object.keys(createBrief.brief.rows)", sandbox),
+                    cells: steps().some((s) => "mouth" in s.does) };
   } else if (scenario === "outside") {
     vm.runInContext(`mode = "create"; createDrafts.push({v: 1, draftId: "d1", request: "입만", base: "angry", graphics: [],
       brief: {parts: ["mouth"], frames: 60, graphics: [], timeline: [], note: ""}, scope: ["mouth"],

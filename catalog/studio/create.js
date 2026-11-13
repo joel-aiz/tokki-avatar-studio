@@ -82,6 +82,10 @@
   // 「사용자 설정」's box), its graphic is in a scope sent (고칠 범위's list is not changed by it) and `mark` goes with the
   // brief and the make
   let createMarks = null;  // Map mark -> {label, name (the new graphic's), anchor, shapes} (cleanMarks), null till had
+  // the brief's rows and their chips, and the feelings of 표정 바탕, as the server names them (api/motion-create/face's
+  // choices, cleanChoices: {rows: [{id, label, choices: [{id, label, also}]}], feelings: [{id, label}]}), null till had
+  // (the card then names the chips by their ids)
+  let createChoices = null;
   let createMark = "";     // the mark picked, "" none
   let createPlaying = false;  // a draft plays in the preview (it plays the mark brought in: the still one is not drawn over it)
   const MARK_KEY = /^[a-z][a-z_]{0,23}$/;  // (the reference record's mark names: anger, sorry_drop, star_a…)
@@ -90,13 +94,15 @@
   // server reads the base from the draft all the same, so the box cannot say another); the reference images go along.
   // A brief settled on the card goes as it is (the server keeps the make to its parts); without one, the parts ticked go
   // as the scope (all ticked: no scope, the whole motion). The area of 「사용자 설정」 goes when one is drawn,
-  // the mark brought in when one is picked
-  function createBody({ request, style, base, images, continuing, brief, scope, area, mark }) {
+  // the mark brought in when one is picked. ignoreImpossible: the brief's asks it cannot make left out (「이 항목은 빼고
+  // 만들기」 ticked; the server refuses a brief with such asks without it)
+  function createBody({ request, style, base, images, continuing, brief, scope, area, mark, ignoreImpossible = false }) {
     const body = { request, style: style || "reuse", base: (continuing ? continuing.base : base) || null };
     if (continuing) body.fromDraft = continuing.draftId;
     if (images?.length) body.images = images.map((im) => ({ mediaType: im.mediaType, data: im.data }));
     if (brief) body.brief = brief;
     else if (scope?.mode === "parts" && scope.parts.length) body.scope = { mode: "parts", parts: [...scope.parts] };
+    if (brief && ignoreImpossible) body.ignoreImpossible = true;
     if (area) body.area = { anchor: area.anchor, box: [...area.box] };
     if (mark) body.mark = mark;
     return body;
@@ -140,6 +146,16 @@
       }
     }
     return out;
+  }
+  // the choices of api/motion-create/face as the page keeps them: a row, a chip or a feeling that is not an id and a
+  // label (a chip's `also` a list of labels) is left out; null when no row is left
+  function cleanChoices(raw) {
+    const named = (x) => x && typeof x.id === "string" && x.id && typeof x.label === "string" && x.label;
+    const list = (v) => (Array.isArray(v) ? v : []);
+    const rows = list(raw?.rows).filter(named).map((r) => ({ id: r.id, label: r.label, choices: list(r.choices).filter(named)
+      .map((c) => ({ id: c.id, label: c.label, also: list(c.also).filter((a) => typeof a === "string" && a) })) }));
+    const feelings = list(raw?.feelings).filter(named).map((f) => ({ id: f.id, label: f.label }));
+    return rows.length ? { rows, feelings } : null;
   }
   // 기호: 「선택 안 함」 and the marks (none till the face has come), the one picked shown. When the face of the avatar shown
   // could not be had (no marks to list, or the one picked cannot be drawn on it) the box says why
@@ -203,11 +219,11 @@
   // the boxes of the parts are to be drawn over the preview (the maker open, 박스 표시 on, no card: the card's boxes take it)
   const partBoxesWanted = () => mode === "create" && createBoxesShown && !createBrief;
   // the avatar's parts and face asked (api/motion-create/face) when 「사용자 설정」 is on, a mark is picked or the parts'
-  // boxes are shown and the avatar shown is not the one they are of, and once for the marks there are to pick (the first
-  // time the maker shows); the 기호 box filled with those, and the list and the preview drawn again when they come (asked
-  // for the marks alone, the preview is left as it is)
+  // boxes are shown and the avatar shown is not the one they are of, and once for the marks there are to pick and the
+  // brief's chips (the first time the maker shows); the 기호 box filled with those, and the list and the preview drawn
+  // again when they come (asked for the marks alone, the preview is left as it is)
   async function ensureAreaFace() {
-    if (!createAreaOn && !createMark && !partBoxesWanted() && createMarks) return;
+    if (!createAreaOn && !createMark && !partBoxesWanted() && createMarks && createChoices) return;
     const sel = effectiveSelection(selection), key = JSON.stringify(sel);
     if (createAreaFace?.key === key || createAreaAsking === key || createAreaFailed?.key === key) return;
     if (createAreaFace) {  // (another avatar's: what its box covered stays in the scope till these come)
@@ -236,6 +252,10 @@
       // (편집's mark, asked before the marks were had)
       else if (createMarkWanted && !createMark && createMarks.has(createMarkWanted)) createMark = createMarkWanted;
       createMarkWanted = "";
+    }
+    if (!createChoices) {
+      createChoices = cleanChoices(res?.choices);
+      if (createChoices && createBrief) renderBrief();  // (a card opened before they came: its chips named)
     }
     renderCreateMark();  // (the marks, or why there are none to show)
     if (createAreaOn || createMark || partBoxesWanted()) areaRedraw();
@@ -600,7 +620,7 @@
   // (a reference image goes to the AI in both connections: Claude Code takes it as a stream-json message,
   // motion_ai._ask_claude_code; so ＋ 이미지 is never turned off by the connection)
   // (nothing chosen in 고칠 범위 stops 지시서 만들기 and 바로 만들기, the card's 바로 만들기 and 다시 해석 too: they go with that
-  // scope; the card's 이대로 만들기 goes with the brief's own parts)
+  // scope; the card's 이대로 만들기 goes with the brief's own rows, and is stopped by what briefBlock says, written over it)
   const SCOPE_NONE = "고칠 범위를 하나 이상 골라 주세요";
   function renderCreateForm() {
     const busy = !!createJob, blocked = createBlocked(), empty = createScopeEmpty() ? SCOPE_NONE : "";
@@ -610,9 +630,12 @@
     ask.textContent = busy && createJobKind === "brief" ? "지시서를 받는 중…" : "지시서 만들기";
     make.textContent = busy && createJobKind !== "brief" ? "만드는 중…" : "바로 만들기";
     ask.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : empty ||
-      "Claude가 먼저 요청을 읽어 지시서(고칠 부위, 길이, 새 그림의 자리·크기·움직임, 타이밍)를 채웁니다. 고친 뒤 그대로 만듭니다");
+      "Claude가 먼저 요청을 읽어 지시서(부위별 움직임, 단계, 새 그림의 자리·크기·움직임, 만들 수 없는 항목)를 채웁니다. 고친 뒤 그대로 만듭니다");
     make.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : empty || "지시서 없이 이 요청으로 바로 모션을 만들어 달라고 합니다");
-    $("create-brief").querySelectorAll("button[data-act='make']").forEach((b) => { b.disabled = busy || !!blocked; });
+    const card = $("create-brief"), stop = createBrief ? briefBlock(createBrief) : "";
+    const line = card.querySelector(".brief-block");
+    if (line) { line.textContent = stop; line.hidden = !stop; }
+    card.querySelectorAll("button[data-act='make']").forEach((b) => { b.disabled = busy || !!blocked || !!stop; });
     $("create-brief").querySelectorAll("button[data-act='direct'], button[data-act='reask']")
       .forEach((b) => { b.disabled = busy || !!blocked || !!empty; });
     renderCreateProgress();
@@ -931,8 +954,9 @@
   // with what the brief was asked with, its base and the draft it goes on from, and the request and images as they are
   // now; the request the brief was asked with when the box is empty). Taken, the card is done. Whether the server took it.
   // The area of 「사용자 설정」 goes along as it is now (none when it is off or no box is drawn), with a brief too (kept on
-  // the draft); the mark brought in is the one picked now, with a brief the one it was asked with (its graphic is in it)
-  async function makeMotion({ brief = null } = {}) {
+  // the draft); the mark brought in is the one picked now, with a brief the one it was asked with (its graphic is in it);
+  // ignoreImpossible with a brief whose asks it cannot make are left out on the card
+  async function makeMotion({ brief = null, ignoreImpossible = false } = {}) {
     if (createJob) return false;
     if (!brief && createScopeEmpty()) { toast(SCOPE_NONE); return false; }
     const request = requestText(brief ? createBrief.asked.request : "");
@@ -941,7 +965,7 @@
       : { base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
           mark: createContinuing ? createContinuing.mark : createMark };
     const body = createBody({ request, style: from.style, base: from.base, images: createImages, continuing: from.continuing,
-                              brief, scope: brief ? null : createScope(), area: createArea(), mark: from.mark });
+                              brief, scope: brief ? null : createScope(), area: createArea(), mark: from.mark, ignoreImpossible });
     const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, images: createImages.length };
     // (the draft this make goes on from: another 이어서 고치기 pressed since, while the brief was out or the POST in
     // flight, is not this make's and stays)
@@ -964,9 +988,10 @@
     if (createScopeEmpty()) { toast(SCOPE_NONE); return false; }
     const request = requestText(fallback);
     if (!request) return false;
+    // (scope: what the brief was asked with; with the whole motion the card can add and take away rows)
     const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
-                    mark: createContinuing ? createContinuing.mark : createMark };
-    const body = briefBody({ request, style: asked.style, base: asked.base, images: createImages, scope: createScope(),
+                    mark: createContinuing ? createContinuing.mark : createMark, scope: createScope() };
+    const body = briefBody({ request, style: asked.style, base: asked.base, images: createImages, scope: asked.scope,
                              continuing: asked.continuing, area: createArea(), mark: asked.mark });
     asked.base = body.base;  // (a draft's own base)
     asked.style = body.style;
