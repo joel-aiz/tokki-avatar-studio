@@ -639,6 +639,40 @@ def test_the_preview_is_the_graphic_alone_at_its_most_shown_frame():
     assert x < top[0] < x + w and y < top[1] - 1.0 * r < y + h
 
 
+def candidate_root(url):
+    import base64
+    assert url.startswith("data:image/svg+xml;base64,") and url == url.strip()
+    return ET.fromstring(base64.b64decode(url.split(",", 1)[1]).decode("ascii"))
+
+
+def test_a_shape_candidate_is_a_picture_of_its_pieces_at_rest():
+    """A plan's shape candidate (pieces of a pivot and shapes, cleaned) as the card's <img>: a data URL of an SVG of the
+    pieces at rest on the reference face, cropped around them, nothing in it but numbers and the palette's colors."""
+    pieces = [{"pivot": [0.0, 0.0], "shapes": [{"type": "path", "d": "M-1.00 0.00L0.00 -4.00L1.00 0.00Z",
+                                                  "fill": "#F2463A", "opacity": 1.0}]},
+              {"pivot": [0.0, -5.0], "shapes": [{"type": "circle", "cx": 0.0, "cy": -5.0, "r": 0.5,
+                                                   "stroke": "#FFC928", "width": 0.3, "opacity": 0.8}]}]
+    root = candidate_root(motion_graphics.candidate_svg(pieces, "top"))
+    assert root.tag == f"{SVG}svg" and [el.tag for el in root] == [f"{SVG}path", f"{SVG}path"]
+    x, y, w, h = (float(v) for v in root.get("viewBox").split())
+    assert (float(root.get("width")), float(root.get("height"))) == pytest.approx((w, h), abs=0.01)
+    ref = motion_graphics.reference()
+    r, (ax, ay) = ref["r"], ref["anchors"]["top"]
+    # around the pieces alone (2 r wide, 5.5 r tall with the ring's line), with a quarter r about them
+    assert w == pytest.approx(2.5 * r, abs=0.1) and h == pytest.approx((5.5 + 0.15 + 0.5) * r, abs=0.1)
+    assert x == pytest.approx(ax - 1.25 * r, abs=0.05) and y == pytest.approx(ay - (5.5 + 0.15 + 0.25) * r, abs=0.05)
+    assert root[0].get("fill") == "#F2463A" and root[1].get("stroke") == "#FFC928"
+    assert root[1].get("stroke-opacity") == "0.80"
+    # another anchor: the same shapes, elsewhere
+    other = candidate_root(motion_graphics.candidate_svg(pieces, "cheek_L"))
+    assert other.get("viewBox") != root.get("viewBox") and other.get("width") == root.get("width")
+    # a color off the palette, an anchor or pieces there are none of: refused, never drawn
+    off = [{**pieces[0], "shapes": [{**pieces[0]["shapes"][0], "fill": '#000" onload="x'}]}]
+    for bad in ((off, "top"), (pieces, "nose"), ([], "top")):
+        with pytest.raises(ValueError):
+            motion_graphics.candidate_svg(*bad)
+
+
 # ---- warnings (shown, never fixed): motion_graphics.graphic_warnings, added by motion_style.style_warnings
 
 STILL = [{"frame": 0, "show": 0}, {"frame": 1, "show": 0}, {"frame": 6, "show": 100}, {"frame": 40, "show": 100},

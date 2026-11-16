@@ -14,6 +14,7 @@ about the pivot, then moved; show 0..100). clean_graphics brings the AI's answer
 and says what it changed, as motion_edit.clean_edit does for the rest of the layer: a wrong format or a name it does
 not know is refused (ValueError), the rest is cut, snapped or moved and said.
 """
+import base64
 import copy
 import functools
 import hashlib
@@ -925,6 +926,32 @@ def preview_svg(graphic, motion):
     (x0, y0), (x1, y1) = pts.min(axis=0) - pad, pts.max(axis=0) + pad
     return (f'<svg viewBox="{_px(x0)} {_px(y0)} {_px(x1 - x0)} {_px(y1 - y0)}" fill="none" '
             f'xmlns="http://www.w3.org/2000/svg">{"".join(groups)}</svg>')
+
+
+CANDIDATE_URL = "data:image/svg+xml;base64,"
+
+
+def candidate_svg(pieces, anchor):
+    """A shape candidate of a plan's new graphic (its cleaned pieces: {"pivot", "shapes"}, keys or none) as the plan
+    card shows it: every piece at rest and fully shown on the reference face's r at `anchor`, the later piece in front,
+    the view around them as preview_svg crops it, its size in px that view's. The palette's colors only (piece_markup
+    refuses another) and nothing but numbers and those colors in it: no word of the AI's. A data URL
+    (CANDIDATE_URL + the SVG in base64) for an <img>, never markup of the page's. ValueError for an anchor there is none
+    of, no pieces, or a color off the palette."""
+    if anchor not in ANCHORS:
+        raise ValueError(f"기준점 {_short(anchor)}이(가) 없습니다")
+    if not pieces:
+        raise ValueError("조각이 없습니다")
+    ref = reference()
+    r, at = ref["r"], np.asarray(ref["anchors"][anchor], float)
+    markup = "".join(piece_markup(piece, at, r) for piece in pieces)
+    pts = np.concatenate([place(_piece_corners(piece), piece["pivot"], {}, r, at) for piece in pieces])
+    pad = 0.25 * r
+    (x0, y0), (x1, y1) = pts.min(axis=0) - pad, pts.max(axis=0) + pad
+    svg = (f'<svg width="{_px(x1 - x0)}" height="{_px(y1 - y0)}" '
+           f'viewBox="{_px(x0)} {_px(y0)} {_px(x1 - x0)} {_px(y1 - y0)}" fill="none" '
+           f'xmlns="http://www.w3.org/2000/svg">{markup}</svg>')
+    return CANDIDATE_URL + base64.b64encode(svg.encode("ascii")).decode("ascii")
 
 
 def check_defs(graphics):
