@@ -136,8 +136,9 @@ API (JSON)
                               /api/motion-create; the plan's new graphics seated in the area), "plan"? (the card's
                               plan to refine, with the designer's picks, removals and comments: 400 for one
                               clean_plan refuses), "planRequest"? (the request that plan was asked with; when it is
-                              given and differs from "request" the refined plan is the AI's whole, else what has no
-                              comment comes back as the designer left it), "selection"} -> a job (action "plan", the
+                              given and differs from "request" the AI is told it with the new one and the refined
+                              plan is the AI's whole, else what has no comment comes back as the designer left it),
+                              "selection"} -> a job (action "plan", the
                               make's queue: 409 while a make or a plan is going) asking the AI for the plan; its
                               "result": {"plan" (cleaned: its items those of the scope's parts), "fixes" (may carry
                               the AI's words: the page escapes them), "usage", "mode", "face": {"canvas", "r",
@@ -151,7 +152,8 @@ API (JSON)
   POST /api/motion-create/face {"selection"} -> {"face" (as /api/motion-plan's), "parts": {part: [[x0, y0, x1, y1],
                               ...] canvas px}, "marks"}: the avatar's parts (motion_parts.FIXED) where they are drawn
                               at rest, each its pieces (the two eyes apart), for the area of 사용자 설정 (the parts it
-                              covers); the marks the 기호 box brings in; 400 for a selection that is none or a face
+                              covers); the marks the 기호 box brings in ({mark: {"label", "name", "anchor",
+                              "shapes", "part"}}); 400 for a selection that is none or a face
                               the catalog has not got
   POST /api/motion-create/base-marks {"base"} -> {"marks": [mark, ...]}: the marks of motion_brief.IMPORTABLE the base
                               plays (in that order), for 편집 to pick one in the 기호 box; 400 for a base that is none
@@ -941,7 +943,8 @@ def clean_create(body):
     motion_plan.OLD_PLAN; a plan motion_plan.clean_plan refuses, PLAN_UNREADABLE and why; a scope clean_scope refuses;
     a plan motion_plan.plan_block says cannot be made: that sentence, before the AI is paid). The plan is cleaned with
     the base and the scope (what cleaning fixed in "planFixes"); size own on a graphic of it other than the mark brought
-    in's is a mark's size (motion_brief.own_only_imported, said there too). With "fromDraft" previous is that draft's
+    in's is a mark's size (motion_brief.own_only_imported, said there too); the base's items of the 기호 칸's marks are
+    removed exactly when the mark picked is none of theirs (motion_plan.held_to_mark, as the card shows them). With "fromDraft" previous is that draft's
     kept, cleaned edit layer, its reasons emptied (the draft keeps its own): the AI is never given an edit layer the
     body carries (a field the make does not take is not read at all). "scope" the parts the body chose, "parts" those
     the made motion is compared in (the plan's items' parts when there is a plan and they name any, else the scope's;
@@ -976,6 +979,8 @@ def clean_create(body):
         blocked = motion_plan.plan_block(plan, mark)   # (no AI paid for a motion at rest or a pick not made)
         if blocked:
             raise ValueError(blocked)
+        plan, more = motion_plan.held_to_mark(plan, mark)   # (the base's marks: the 기호 칸 decides, as on the card)
+        plan_fixes = plan_fixes + more
     drop = mark_tracks(ask["base"], mark)
     parts = (plan_parts(plan) if plan is not None else []) or scope
     if mark is not None:
@@ -1005,24 +1010,29 @@ def clean_plan_request(body):
     card and sends it back to refine it); "keep" whether the refined plan keeps what the designer left uncommented
     (motion_plan.keep_uncommented): True when the request is the one that plan was asked with, which the body says in
     "planRequest" (the text the screen asked it with; left out: the same), False when it changed (the plan is then the
-    AI's whole). "had" the graphics' names of the base and the draft gone on from (a plan's graphic of none of them is
+    AI's whole); "planRequest" that request when it changed (the AI is told it with the new one; an empty or too long
+    one is refused), else None. "had" the graphics' names of the base and the draft gone on from (a plan's graphic of none of them is
     new); "area" the area the designer drew (사용자 설정) or None; "mark" the existing mark the designer brought in or
     None (its graphic is in the scope told, when one is chosen)."""
     ask = _clean_ask(body)
     scope = motion_brief.clean_scope(body.get("scope"))
     if ask["mark"] is not None:
         scope = _with_parts(scope, [f"graphic:{motion_brief.IMPORTABLE[ask['mark']]}"])
-    previous = keep = None
+    previous = keep = plan_request = None
     if body.get("plan") is not None:
         previous, _ = _clean_body_plan(body["plan"], ask["base"], scope)
         asked = body.get("planRequest")
         if asked is not None and not isinstance(asked, str):
             raise ValueError("planRequest는 글이어야 합니다")
         keep = asked is None or asked.strip() == ask["request"]
+        if not keep:
+            if not asked.strip() or len(asked.strip()) > CREATE_REQUEST_MAX:
+                raise ValueError(f"planRequest는 {CREATE_REQUEST_MAX}자까지의 글이어야 합니다")
+            plan_request = asked.strip()
     selection = clean_draft_selection(body.get("selection"))
     return {"request": ask["request"], "base": ask["base"], "images": ask["images"], "style": ask["style"],
-            "scope": scope, "previousPlan": previous, "keep": bool(keep), "selection": selection, "had": ask["had"],
-            "area": ask["area"], "mark": ask["mark"]}
+            "scope": scope, "previousPlan": previous, "keep": bool(keep), "planRequest": plan_request,
+            "selection": selection, "had": ask["had"], "area": ask["area"], "mark": ask["mark"]}
 
 
 def create_label(request, what="모션 만들기"):
@@ -1191,6 +1201,21 @@ def drop_plan_layers(answer, plan, base, fixes):
     return {**answer, "drop": had + more} if more else answer
 
 
+def drop_redrawn(answer, plan, base, fixes):
+    """The AI's answer (before clean_edit) with each graphic of the base named as a graphic the plan draws
+    (motion_plan.kept_graphics) in its "drop" too, said in `fixes`: the plan's graphic redraws it, so the motion holds
+    one of that name (the plan's, its picked shape locked) and clean_edit does not rename the answer's. An answer that
+    is no object or whose drop is no list is left for clean_edit to refuse; the answer given is not changed."""
+    if base is None or not isinstance(answer, dict) or not isinstance(answer.get("drop", []), list):
+        return answer
+    had = list(answer.get("drop", []))
+    theirs = {g["name"] for g in base.graphics or []}
+    more = [g["name"] for g in motion_plan.kept_graphics(plan) if g["name"] in theirs and g["name"] not in had]
+    for name in more:
+        fixes.append(f"새 그림 {name}: 베이스의 같은 이름의 그림을 빼고 연출안의 그림으로 다시 그림")
+    return {**answer, "drop": had + more} if more else answer
+
+
 def base_graphics_kept(edit, base):
     """How many of the base's graphics the edit layer keeps (those not in its drop): they count toward the cap."""
     return len({g["name"] for g in (base.graphics or [])} - set(edit["drop"])) if base is not None else 0
@@ -1266,7 +1291,8 @@ def within_graphics_cap(edit, plan, base, mark, fixes):
 def run_create(job, progress):
     """A create job: the AI asked once (never again by itself), with the plan and the scope if any; its answer
     checked (with a plan: given the plan's length and its graphics' anchors first, motion_brief.prepare of
-    motion_plan.plan_frame; the base's layers the designer removed dropped: drop_plan_layers), the picked shapes
+    motion_plan.plan_frame; the base's layers the designer removed dropped: drop_plan_layers, and the base's graphics
+    a graphic of the plan is named as: drop_redrawn), the picked shapes
     locked (motion_plan.lock_shapes, within the cap with the base's graphics: within_graphics_cap), held to the plan's
     places and spans (motion_brief.apply_brief of plan_frame: the canvas fit last) and made into a motion, the draft
     kept (keep_draft) -> {"draftId", DRAFT_RESULT...}: "from" the draft it went on from or None, "plan" the plan or
@@ -1311,10 +1337,14 @@ def run_create(job, progress):
     if plan is not None:
         answer, more = motion_brief.prepare(answer, frame)
         fixes += more
+    # (only the mark picked shows: before the plan's removed layers, so a base's mark item the 기호 칸 left out is said
+    # as the 기호 칸's)
+    answer = drop_unpicked_marks(answer, inputs["unpicked"], fixes)
+    if plan is not None:
         answer = drop_plan_layers(answer, plan, base, fixes)
+        answer = drop_redrawn(answer, plan, base, fixes)
     if inputs["markDrop"]:
         answer = drop_base_mark(answer, inputs["markDrop"], mark, fixes)
-    answer = drop_unpicked_marks(answer, inputs["unpicked"], fixes)  # (only the mark picked shows: none, none)
     try:
         edit, more = motion_edit.clean_edit(answer, base)
     except ValueError as e:
@@ -1728,13 +1758,15 @@ def _blobs(boxes):
 
 
 def importable_marks():
-    """{mark: {"label", "name", "anchor", "shapes"}} of each existing mark that can be brought in
+    """{mark: {"label", "name", "anchor", "shapes", "part"}} of each existing mark that can be brought in
     (motion_brief.IMPORTABLE, in its order): its name on the screen, the new graphic's name, the anchor and the shapes
     (in r from the anchor, from the reference face's record: motion_brief.imported_shapes, as the AI is given them),
-    for the screen to draw it on the preview."""
+    for the screen to draw it on the preview, and its part (motion_plan.MARK_PARTS: the plan card shows a base's item
+    of it as the 기호 칸 decides, motion_plan.item_marks)."""
+    parts = {m: p for p, m in motion_plan.MARK_PARTS.items()}
     return {mark: {"label": motion_brief.mark_label(mark), "name": name,
                    "anchor": motion_graphics.reference()["marks"][mark]["anchor"],
-                   "shapes": motion_brief.imported_shapes(mark)}
+                   "shapes": motion_brief.imported_shapes(mark), "part": parts[mark]}
             for mark, name in motion_brief.IMPORTABLE.items()}
 
 
@@ -1788,9 +1820,10 @@ def run_plan(job, progress):
     (the plan's graphics the base and the draft gone on from have not got: the ones the screen shows on the preview),
     "checks" (motion_plan.plan_checks: {graphic: lines said before the make}), "candidates" (candidate_pictures)}. A
     refine of the request the card's plan was asked with keeps what the designer did not comment on as they left it
-    (motion_plan.keep_uncommented, then cleaned again: the stages' indices fitted, said; where that cleaning refuses
-    it, the AI's cleaned plan as it is, KEEP_FAILED said); one of a changed request is
-    the AI's plan whole. With an area the designer drew (사용자 설정) the AI is told of it and the answer's fresh
+    (motion_plan.keep_uncommented, then cleaned again: the stages' indices fitted, said, and an ask whose picked way
+    adds a graphic left out once one is drawn, else left unpicked, said; where that cleaning refuses it, the AI's
+    cleaned plan as it is, KEEP_FAILED said); one of a changed request is asked with the request the plan was asked
+    with too (motion_ai.REQUEST_CHANGED_TEXT) and is the AI's plan whole. With an area the designer drew (사용자 설정) the AI is told of it and the answer's fresh
     graphics are seated in it (motion_brief.seat_in_area, before what is kept is put back), what that changed in the
     fixes. With an existing mark the designer brought in the AI is told of it, unless the base or the draft has that
     graphic already; the make adds its graphic where the plan has none (with_imported). Size own is the mark brought
@@ -1810,6 +1843,8 @@ def run_plan(job, progress):
     told = {"area": area} if area is not None else {}
     if mark is not None and not owned:
         told["mark"] = mark
+    if inputs["planRequest"] is not None:   # (the request changed: the AI is told the one the plan was asked with)
+        told["previous_request"] = inputs["planRequest"]
     try:
         got = motion_ai.ask_plan(inputs["request"], base, inputs["images"], inputs["style"], scope=scope,
                                  previous_plan=previous, **told)
@@ -1829,12 +1864,13 @@ def run_plan(job, progress):
         plan, more = motion_brief.seat_in_area(plan, area, fresh, mark)   # (the mark's graphic: an effect of it)
         fixes += more
     if previous is not None and inputs["keep"]:
+        said = []   # (an ask whose picked way adds a graphic: drawn and gone, or to be picked again)
         try:
-            kept, more = motion_plan.clean_plan(motion_plan.keep_uncommented(previous, plan), base, scope)
+            kept, more = motion_plan.clean_plan(motion_plan.keep_uncommented(previous, plan, said), base, scope)
         except ValueError:   # (not said with its values: they stay out of the job's message and log)
             fixes.append(KEEP_FAILED)
         else:
-            plan, fixes = kept, fixes + more
+            plan, fixes = kept, fixes + said + more
     try:
         face = face_of(Catalog(), inputs["selection"])
     except Exception:  # noqa: BLE001 - the plan is paid for: kept, the screen without the avatar's places

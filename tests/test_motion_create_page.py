@@ -370,6 +370,10 @@ def test_choosing_another_flow_applies_at_once_and_clamps_graphics():
     assert "<b>활활</b>: 처음부터 탑니다." in flow and "(0~1.5초)" in flow, flow
     assert re.search(r'data-flow="burst" checked', flow) and 'class="plan-item changed" data-item="flow"' in burst["html"]
     assert "<b>언제</b>: 「꺼짐」 구간에 보입니다" in plan_item(burst["html"], "fire"), burst["html"]
+    # the flow item tells the flow chosen (its line), and the first one's words come back with it
+    assert burst["summary"] == "폭발 없이 시작부터 불꽃이 타오릅니다." and burst["details"] == [], burst
+    assert '<div class="plan-sum">폭발 없이 시작부터 불꽃이 타오릅니다.</div>' in flow, flow
+    assert out["back"]["summary"] == "네 구간으로 나눕니다. 폭발은 아주 짧게, 활활 타는 구간을 가장 길게 둡니다.", out["back"]
     back = out["back"]
     assert back["stages"] == [["참음", 0, 12], ["폭발", 12, 18], ["활활", 18, 48], ["가라앉음", 48, 60]], back
     # (the fire's stages as they were with that flow: kept by the card, not left cut to the shorter flow)
@@ -391,6 +395,10 @@ def test_a_way_that_adds_a_graphic_needs_a_refine():
     assert out["picked"]["block"] == "" and "다시 다듬기 필요" not in out["picked"]["html"], out["picked"]
     # nothing of its own kept (every item but the flow's out or the base's, no graphic, no mark)
     assert out["nothing"] == PLAN_NOTHING, out["nothing"]
+    # as motion_plan.plan_block: a mark offered is nothing to make till it is picked in the 기호 칸; a base's layer
+    # taken out is something (the base without it)
+    assert out["offerNotPicked"] == PLAN_NOTHING and out["offered"]["block"] == "", out
+    assert out["baseRemoved"] == "", out["baseRemoved"]
 
 
 def test_comments_are_counted_on_refine_and_sent_with_the_make():
@@ -427,6 +435,35 @@ def test_removing_a_base_item_and_bringing_it_back():
     assert out["restored"]["removed"] is False, out["restored"]
     face = plan_item(out["restored"]["html"], "face")
     assert ">✕ 빼기</button>" in face and "changed" not in face.split(">")[0], face
+
+
+def test_the_mark_box_decides_the_base_s_mark_item():
+    """The base's 빠직 is out while the 기호 칸 has not got 빠직 (the make leaves it out: motion_plan.held_to_mark), said
+    so; 되돌리기 picks 빠직 in the 기호 칸, ✕ empties it (so the make never brings back a mark taken out), and picking it
+    there by hand brings the item back too. Going on from a draft the 기호 칸 is fixed: neither button."""
+    out = run("plan-acts")
+    first = out["angerOut"]
+    assert first["removed"] is False and first["mark"] == "", first   # (nothing picked: out, though not taken out)
+    item = plan_item(first["html"], "anger_mark")
+    assert 'class="plan-item removed"' in item and "기호 칸에서 고르지 않아 빠집니다" in item, item
+    assert "「되돌리기」를 누르면 기호 칸에서 「빠직」을(를) 고릅니다" in item and ">되돌리기</button>" in item, item
+    back = out["angerBack"]
+    assert back["removed"] is False and back["mark"] == back["box"] == "anger", back
+    item = plan_item(back["html"], "anger_mark")
+    assert "removed" not in item.split(">")[0] and ">✕ 빼기</button>" in item and "기호 칸을 비우고 이 기호를 뺍니다" in item, item
+    gone = out["angerRemoved"]
+    assert gone["removed"] is True and gone["mark"] == gone["box"] == "", gone
+    item = plan_item(gone["html"], "anger_mark")
+    assert "✕ 빼기로 기호 칸을 비웠습니다. 기호 칸에서 고르지 않아 빠집니다" in item and ">되돌리기</button>" in item, item
+    picked = out["angerPicked"]
+    assert picked["removed"] is False and picked["mark"] == "anger", picked
+    assert ">✕ 빼기</button>" in plan_item(picked["html"], "anger_mark"), picked["html"]
+    fixed = out["angerFixed"]
+    item = plan_item(fixed["html"], "anger_mark")
+    assert "이어서 고치는 중에는 기호 칸이 시안의 것으로 정해져 있습니다" in item and "되돌리기</button>" not in item, item
+    assert "✕ 빼기" not in item and fixed["took"] is False and fixed["mark"] == "", fixed
+    js = (ROOT / "catalog" / "studio" / "plan.js").read_text()   # (the sentence the ruling gave, as it is)
+    assert '"기호 칸에서 고르지 않아 빠집니다"' in js
 
 
 def test_the_candidates_are_images_of_the_servers_svgs_only():

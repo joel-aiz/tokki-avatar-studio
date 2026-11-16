@@ -867,7 +867,11 @@ def _graphic_item_of(items):
     return {i["graphic"]: i for i in items if i["kind"] == "graphic"}
 
 
-def keep_uncommented(old, new):
+def _way_picked(ask):
+    return next((w for w in ask["ways"] if w["id"] == ask["picked"]), None)
+
+
+def keep_uncommented(old, new, fixes=None):
     """The plan the AI refined (`new`, cleaned) with what the designer did not comment on kept as the designer left it
     (`old`, cleaned), in old's order: an old item with no comment put back by its id (its removed state and option
     picks too), and so is one with a comment the new plan lost; one with a comment taken from `new` with `revised`
@@ -875,7 +879,10 @@ def keep_uncommented(old, new):
     graphic left out). The flow item kept keeps old's length, stages and flows; a graphic whose item is kept keeps
     old's graphic (its candidates and pick; its stages within the stages' count), the others are new's, a graphic no
     item names left out; past the caps the new plan's own graphics and items go from the back. An ask keeps old's pick
-    for the same `asked` where new's ways have it. Neither plan given is changed."""
+    for the same `asked` where new's ways have it, but never a way that adds a graphic (old's or new's way of that id:
+    the refine was to draw it): where the plan now has a graphic old had not, the ask is taken as drawn and left out;
+    else it is left unpicked, to be picked again (each said in `fixes`). Neither plan given is changed."""
+    said = fixes if fixes is not None else []
     out = copy.deepcopy(new)
     olds = {i["id"] for i in old["items"]}
     news = {i["id"]: i for i in new["items"]}
@@ -917,11 +924,26 @@ def keep_uncommented(old, new):
     out["graphics"] = [g for g in graphics if g["name"] in named]
     drawn = {g["name"] for g in out["graphics"]}
     out["items"] = [i for i in items if i["kind"] != "graphic" or i["graphic"] in drawn]
-    picks = {a["asked"]: a["picked"] for a in old["asks"]}
+    olds_picked = {a["asked"]: _way_picked(a) for a in old["asks"]}
+    added_graphics = [n for n in drawn if n not in old_graphics]
+    asks = []
     for a in out["asks"]:
-        was = picks.get(a["asked"])
-        if was is not None and was in {w["id"] for w in a["ways"]}:
-            a["picked"] = was
+        was = olds_picked.get(a["asked"])
+        ways = {w["id"]: w for w in a["ways"]}
+        if was is None or was["id"] not in ways:
+            asks.append(a)
+            continue
+        where = f"그대로 만들 수 없는 요청 「{a['asked']}」"
+        if was["adds"] or ways[was["id"]]["adds"]:
+            if added_graphics:
+                said.append(f"{where}: 고른 방법 「{was['label']}」의 새 그림을 더해 뺌")
+                continue
+            said.append(f"{where}: 고른 방법 「{was['label']}」의 새 그림이 다듬은 연출안에 없어 방법을 다시 고르게 둠")
+            a["picked"] = None
+        else:
+            a["picked"] = was["id"]
+        asks.append(a)
+    out["asks"] = asks
     return out
 
 
@@ -957,17 +979,61 @@ def plan_checks(plan):
     return out
 
 
+def _makes(item, mark):
+    """Whether an item is something the make makes, `mark` the 기호 칸's (or None): a layer of the base the designer
+    removed (its layers dropped), or one of the plan's own kept (not the flow's, nor a mark offered that the 기호 칸 has
+    not got: it shows only when picked there)."""
+    if item["kind"] == "flow":
+        return False
+    if item["removed"]:
+        return item["base"]
+    if item["base"]:
+        return False
+    return not (item["kind"] == "mark" and item["offer_mark"] and item["offer_mark"] != mark)
+
+
 def plan_block(plan, mark):
-    """Why the make cannot be made of the plan as it is ("" when it can), the first that holds of: PLAN_NOTHING (no
-    layer of its own is kept: every item but the flow's is removed or the base's, no graphic is drawn and no mark is
-    picked in the 기호 칸: `mark`, or None), PLAN_PICK_WAY (an ask has no way picked), PLAN_REFINE (a way picked adds a
-    graphic the plan has not got: 「다시 다듬기」 draws it first)."""
-    own = any(not i["removed"] and not i["base"] and i["kind"] != "flow" for i in plan["items"])
-    if not own and not kept_graphics(plan) and mark is None:
+    """Why the make cannot be made of the plan as it is ("" when it can), the first that holds of: PLAN_NOTHING
+    (nothing to make: no item makes something (_makes: a base's layer removed, or a layer of the plan's own kept that
+    is not a mark offered but not picked), no graphic is drawn and no mark is picked in the 기호 칸: `mark`, or None),
+    PLAN_PICK_WAY (an ask has no way picked), PLAN_REFINE (a way picked adds a graphic the plan has not got:
+    「다시 다듬기」 draws it first). The screen's planBlock says the same in the same order."""
+    if not any(_makes(i, mark) for i in plan["items"]) and not kept_graphics(plan) and mark is None:
         return PLAN_NOTHING
-    picked = [next((w for w in a["ways"] if w["id"] == a["picked"]), None) for a in plan["asks"]]
+    picked = [_way_picked(a) for a in plan["asks"]]
     if any(w is None for w in picked):
         return PLAN_PICK_WAY
     if any(w["adds"] for w in picked):
         return PLAN_REFINE
     return ""
+
+
+# the part of each mark of the 기호 칸 (motion_brief.IMPORTABLE): `mark:<clip>`, the clip that plays its shape
+MARK_PARTS = {motion_parts.part_of_track(m): m for m in motion_brief.IMPORTABLE}
+
+
+def item_marks(item):
+    """The marks of the 기호 칸 a base item is a layer of (each of its parts a mark's part: MARK_PARTS), in its parts'
+    order; [] for an item that is not the base's or has a part of another kind. The 기호 칸 decides these: such an item
+    is in the made motion only while one of its marks is the one picked there."""
+    if not item["base"] or not item["parts"] or not all(p in MARK_PARTS for p in item["parts"]):
+        return []
+    return [MARK_PARTS[p] for p in item["parts"]]
+
+
+def held_to_mark(plan, mark):
+    """(the plan with each base item of the 기호 칸's marks (item_marks) removed exactly when the 기호 칸 (`mark`, or
+    None) has none of its marks, what that changed said): the make shows only the mark picked there
+    (studio_server.unpicked_marks drops the others' tracks, said there), so the AI is told so and the draft's plan
+    says so, as the card shows it. An item of the picked mark the designer removed comes back (said): the 기호 칸 brings
+    that mark in all the same. The plan given is not changed."""
+    out, fixes = copy.deepcopy(plan), []
+    for item in out["items"]:
+        marks = item_marks(item)
+        if not marks:
+            continue
+        gone = mark not in marks
+        if item["removed"] and not gone:
+            fixes.append(f"{_said(item)}: 기호 칸에서 고른 기호라 빼지 않음 (빼려면 기호 칸을 비움)")
+        item["removed"] = gone
+    return out, fixes

@@ -81,7 +81,9 @@
   // from the mark's anchor). Picked, it is drawn over the preview (brief.js's markSvg: at its anchor, or fitted in
   // 「사용자 설정」's box), its graphic is in a scope sent (고칠 범위's list is not changed by it) and `mark` goes with the
   // plan and the make (the plan card's 「기호 칸에서 고르기」 picks one here too)
-  let createMarks = null;  // Map mark -> {label, name (the new graphic's), anchor, shapes} (cleanMarks), null till had
+  // Map mark -> {label, name (the new graphic's), anchor, shapes, part (its part, `mark:<clip>`, or null)} (cleanMarks),
+  // null till had
+  let createMarks = null;
   let createMark = "";     // the mark picked, "" none
   let createPlaying = false;  // a draft plays in the preview (it plays the mark brought in: the still one is not drawn over it)
   const MARK_KEY = /^[a-z][a-z_]{0,23}$/;  // (the reference record's mark names: anger, sorry_drop, star_a…)
@@ -133,14 +135,16 @@
   const pickedMark = () => (createMark && createMarks?.get(createMark)) || null;
   const markLabel = (m) => createMarks?.get(m)?.label || m;
   // the marks of api/motion-create/face as the page keeps them (a Map, in the server's order): an entry that is not a
-  // label, a graphic's name, an anchor and shapes is left out
+  // label, a graphic's name, an anchor and shapes is left out; its part kept when it is one (`mark:<clip>`), else null
+  // (the plan card then cannot tell a base's item of it: planItemMarks)
   function cleanMarks(raw) {
     const out = new Map();
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
     for (const [m, x] of Object.entries(raw)) {
       if (MARK_KEY.test(m) && x && typeof x.label === "string" && x.label && typeof x.name === "string" &&
           /^[a-z][a-z0-9]{0,15}$/.test(x.name) && ANCHOR_NAMES.has(x.anchor) && Array.isArray(x.shapes) && x.shapes.length) {
-        out.set(m, { label: x.label, name: x.name, anchor: x.anchor, shapes: x.shapes });
+        const part = typeof x.part === "string" && /^mark:[a-z][a-z0-9_]{0,23}$/.test(x.part) ? x.part : null;
+        out.set(m, { label: x.label, name: x.name, anchor: x.anchor, shapes: x.shapes, part });
       }
     }
     return out;
@@ -158,12 +162,18 @@
     sel.title = why || MARK_TITLE;
   }
   // a mark picked (or "": none): its graphic in the scope sent when only some parts are ticked (the list itself is not
-  // changed), its drawing over the preview (the avatar's face asked for it when it is not had)
+  // changed), its drawing over the preview (the avatar's face asked for it when it is not had); the plan card drawn
+  // again (the base's items of the 기호 칸's marks are in or out as it says, one of the mark picked brought back:
+  // planMarkPicked)
   function setCreateMark(m) {
     const was = createMark;
     createMark = createMarks?.has(m) ? m : "";
     createMarkWanted = "";  // (a mark set by hand, or 편집's own: no mark waits for the list any more)
     $("create-mark").value = createMark;
+    if (createPlan && createMark !== was) {
+      planMarkPicked(createMark);
+      renderPlan();
+    }
     renderCreateScope();
     if (mode !== "create") return;
     ensureAreaFace();

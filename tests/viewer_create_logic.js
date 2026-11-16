@@ -207,7 +207,9 @@ const MARKS = Object.fromEntries([["anger", "빠직", "anger"], ["exclaim", "!",
   ["sorry_drop", "큰 땀방울", "sorrydrop"], ["thought", "말풍선 …", "thought"], ["bulb", "전구", "bulb"],
   ["twinkle_a", "반짝반짝", "twinkle"], ["swirl", "소용돌이", "swirl"], ["zzz", "zZ", "zzz"], ["star_a", "도는 별", "star"]]
   .map(([mark, label, name]) => [mark, { label, name, anchor: mark === "star_a" ? "top" : "spot",
-    shapes: mark === "anger" ? ANGER : [{ type: "circle", cx: 0, cy: 0, r: 0.5, fill: "#FFC928", opacity: 1 }] }]));
+    shapes: mark === "anger" ? ANGER : [{ type: "circle", cx: 0, cy: 0, r: 0.5, fill: "#FFC928", opacity: 1 }],
+    // (its part: the clip that plays it, motion_plan.MARK_PARTS)
+    part: `mark:${{ twinkle_a: "twinkle", star_a: "stars" }[mark] || mark}` }]));
 const sandbox = {
   console, Promise, Map, Set, JSON, Number, String, Math, Object, Array, Error, RegExp,
   performance: { now: () => Date.now() },
@@ -614,10 +616,11 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     const posts = seen.posts.length;
     act({ act: "flow", flow: "burst" });
     const stages = (p) => p.stages.map((s) => [s.name, s.from, s.to]);
+    const told = () => ({ summary: plan().items[0].summary, details: plan().items[0].details });
     out.burst = { stages: stages(plan()), fire: plan().graphics[0].stages, flows: plan().flows.map((f) => [f.id, f.label]),
-                  html: card(), posts: seen.posts.length - posts };
+                  html: card(), posts: seen.posts.length - posts, ...told() };
     act({ act: "flow", flow: "first" });
-    out.back = { stages: stages(plan()), fire: plan().graphics[0].stages, flows: plan().flows.map((f) => f.id) };
+    out.back = { stages: stages(plan()), fire: plan().graphics[0].stages, flows: plan().flows.map((f) => f.id), ...told() };
     // the length, from scratch: the stages and the other flows in the same proportion; with a base it is the base's
     openCard("", noBase);
     act({ act: "frames", frames: "120" });
@@ -630,16 +633,36 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.removed = { removed: plan().items[1].removed, html: card() };
     act({ act: "restore", item: "face" });
     out.restored = { removed: plan().items[1].removed, html: card() };
-    // nothing of its own kept: nothing to make; the mark offered put in the 기호 칸 makes something
+    // the base's 빠직 (a mark of the 기호 칸): out while the 기호 칸 has not got it, 되돌리기 picks it there, ✕ empties
+    // it, and picking it there by hand is 되돌리기 too
+    const anger = () => ({ removed: plan().items.find((i) => i.id === "anger_mark").removed,
+                           mark: vm.runInContext("createMark", sandbox), box: marks.value, html: card() });
+    out.angerOut = anger();
+    act({ act: "restore", item: "anger_mark" });
+    out.angerBack = anger();
+    act({ act: "remove", item: "anger_mark" });
+    out.angerRemoved = anger();
+    vm.runInContext('setCreateMark("anger")', sandbox);
+    out.angerPicked = anger();
+    vm.runInContext('setCreateMark("")', sandbox);
+    // going on from a draft: the 기호 칸 is the draft's, fixed; no ✕ or 되돌리기 on the 빠직
+    openCard("", '{request: "불꽃", base: "angry", style: "reuse", continuing: {draftId: "d1", base: "angry", mark: ""}, mark: "", scope: {mode: "all", parts: []}}');
+    out.angerFixed = { html: card(), took: act({ act: "restore", item: "anger_mark" }), mark: vm.runInContext("createMark", sandbox) };
+    // nothing of its own kept: nothing to make; the mark offered is something only once it is put in the 기호 칸
     openCard("r.plan.asks = [];");
     for (const id of ["body", "head", "fire", "offer"]) act({ act: "remove", item: id });
     out.nothing = block();
     act({ act: "restore", item: "offer" });
     out.offerCard = card();
+    out.offerNotPicked = block();
     act({ act: "offer", item: "offer" });
     act({ act: "remove", item: "offer" });
     out.offered = { mark: vm.runInContext("createMark", sandbox), box: marks.value, block: block(), card: card() };
     vm.runInContext('setCreateMark("")', sandbox);
+    // a base's layer taken out is something to make (the base without it)
+    openCard("r.plan.asks = [];");
+    for (const id of ["body", "head", "fire", "offer", "face"]) act({ act: "remove", item: id });
+    out.baseRemoved = block();
     // comments: a box opened on the fire and the body, typed in; kept when the card is drawn again; counted by 다시 다듬기
     openCard();
     act({ act: "comment-open", item: "fire" });

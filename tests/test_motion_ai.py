@@ -1160,8 +1160,36 @@ def test_a_refine_sends_the_previous_plan_with_its_comments():
     # (its shapes in the answer's form, to be kept as they are)
     shape = sent["graphics"][0]["candidates"][0]["pieces"][0]["shapes"][0]
     assert set(shape) == {"type", "d", "cx", "cy", "rx", "ry", "paint", "color", "width", "opacity"}
-    for said in ("keep every item id", "rewrite only the items with a comment", "answer each comment"):
+    for said in ("keep every item id", "rewrite only the items with a comment", "answer each comment",
+                 "an ask whose picked way adds a graphic, draw that graphic now", "leave that ask out"):
         assert said in motion_ai.REFINE_TEXT
+    assert "For an ask whose picked way adds a graphic" in motion_ai.plan_system_text()
+    assert "The request the plan was asked with" not in text and motion_ai.REQUEST_CHANGED_TEXT not in text
+    # the same request told as the one it was asked with: a refine as before
+    same = motion_ai.build_plan_messages("불꽃", None, [], previous_plan=PLAN_WITH_COMMENT, previous_request=" 불꽃 ")
+    assert same == msgs
+
+
+def test_a_refine_of_a_changed_request_sends_the_old_request_and_asks_for_the_plan_anew():
+    """「다시 다듬기」 after the request was changed: the AI is given the request the plan was asked with and the new
+    one, and told to write the plan for the new request keeping what still fits (not to keep the items as they are:
+    the studio takes its answer whole)."""
+    msgs = motion_ai.build_plan_messages("불꽃을 크게", None, [], previous_plan=PLAN_WITH_COMMENT,
+                                         previous_request="불꽃")
+    text = msgs[1][-1]["text"]
+    old, head = "The request the plan was asked with:\n불꽃\n\n", "The plan to refine:\n"
+    assert text.startswith("The designer's request:\n불꽃을 크게\n\n")
+    assert text.index(old) < text.index(head) < text.index(motion_ai.REQUEST_CHANGED_TEXT) < text.index("Style:")
+    assert motion_ai.REFINE_TEXT not in text and "더 뾰족하게" in text
+    for said in ("rewrite the plan for the new request", "what still fits", "taken whole"):
+        assert said in motion_ai.REQUEST_CHANGED_TEXT
+    assert "With \"The request the plan was asked with\" too" in motion_ai.plan_system_text()
+    # (no plan to refine: an old request means nothing; one that is too long is refused)
+    assert motion_ai.build_plan_messages("불꽃을 크게", None, [], previous_request="불꽃") == \
+        motion_ai.build_plan_messages("불꽃을 크게", None, [])
+    with pytest.raises(motion_ai.MotionAIError):
+        motion_ai.build_plan_messages("불꽃을 크게", None, [], previous_plan=PLAN_WITH_COMMENT,
+                                      previous_request="x" * (motion_ai.REQUEST_MAX + 1))
 
 
 def test_a_plan_to_refine_that_cannot_be_read_is_refused_before_calling_and_not_quoted(monkeypatch):

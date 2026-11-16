@@ -447,6 +447,59 @@ def test_refining_keeps_the_picks_of_what_had_no_comment():
     assert out["graphics"][0]["picked"] == 0 and out["graphics"][0]["candidates"][2]["label"] == "AI가 바꿈"
 
 
+def test_a_refine_never_keeps_a_picked_way_that_adds_a_graphic():
+    """「다시 다듬기」 after a way that adds a graphic was picked: the AI was to draw it. A graphic old had not in the
+    refined plan: the ask is drawn and goes; none: its pick is cleared to be picked again (not stuck at PLAN_REFINE).
+    Either is said."""
+    old, _ = motion_plan.clean_plan(PLAN, base=angry())
+    old["asks"][0]["picked"] = "two_sides"
+    assert motion_plan.plan_block(old, None) == motion_plan.PLAN_REFINE
+    drew = copy.deepcopy(PLAN)   # (the AI drew the two fires but kept the ask)
+    drew["graphics"].append({**copy.deepcopy(PLAN["graphics"][0]), "name": "sidefire", "what": "몸 양옆 불꽃"})
+    new, _ = motion_plan.clean_plan(drew, base=angry())
+    said = []
+    out, _ = motion_plan.clean_plan(motion_plan.keep_uncommented(old, new, said), base=angry())
+    assert [g["name"] for g in out["graphics"]] == ["rocketfire", "sidefire"] and out["asks"] == []
+    assert said == ["그대로 만들 수 없는 요청 「몸 주변에 큰 불꽃이 일렁임」: 고른 방법 「몸 양옆에 불꽃 두 개」의 새 그림을 더해 뺌"]
+    assert motion_plan.plan_block(out, None) == ""
+    # the AI drew nothing new: the ask stays, unpicked
+    same, _ = motion_plan.clean_plan(PLAN, base=angry())
+    said = []
+    out = motion_plan.keep_uncommented(old, same, said)
+    assert out["asks"][0]["picked"] is None and motion_plan.plan_block(out, None) == motion_plan.PLAN_PICK_WAY
+    assert said == ["그대로 만들 수 없는 요청 「몸 주변에 큰 불꽃이 일렁임」: 고른 방법 「몸 양옆에 불꽃 두 개」의 새 그림이 "
+                    "다듬은 연출안에 없어 방법을 다시 고르게 둠"]
+    # (a way that adds nothing is kept as before; a way of that id the AI now says adds a graphic is not)
+    old["asks"][0]["picked"] = "head_ring"
+    assert motion_plan.keep_uncommented(old, same)["asks"][0]["picked"] == "head_ring"
+    adds = copy.deepcopy(same)
+    adds["asks"][0]["ways"][1]["adds"] = True
+    assert motion_plan.keep_uncommented(old, adds)["asks"][0]["picked"] is None
+
+
+def test_the_mark_box_decides_the_base_s_mark_items():
+    """A base item whose parts are all marks of the 기호 칸 is in the made motion only while one of its marks is the
+    one picked there: removed otherwise; one the designer removed with its mark picked comes back, said."""
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    anger = next(i for i in plan["items"] if i["id"] == "anger_mark")
+    assert motion_plan.item_marks(anger) == ["anger"] and anger["removed"] is False
+    assert [motion_plan.item_marks(i) for i in plan["items"] if i["id"] != "anger_mark"] == [[]] * 4
+    assert motion_plan.MARK_PARTS["mark:stars"] == "star_a" and motion_plan.MARK_PARTS["mark:twinkle"] == "twinkle_a"
+    out, fixes = motion_plan.held_to_mark(plan, None)
+    assert next(i for i in out["items"] if i["id"] == "anger_mark")["removed"] is True and fixes == []
+    assert anger["removed"] is False   # (the plan given is not changed)
+    assert [i for i in out["items"] if i["id"] != "anger_mark"] == [i for i in plan["items"] if i["id"] != "anger_mark"]
+    out, fixes = motion_plan.held_to_mark(plan, "exclaim")
+    assert next(i for i in out["items"] if i["id"] == "anger_mark")["removed"] is True
+    anger["removed"] = True
+    out, fixes = motion_plan.held_to_mark(plan, "anger")
+    assert next(i for i in out["items"] if i["id"] == "anger_mark")["removed"] is False
+    assert fixes == ["항목 빠직 기호: 기호 칸에서 고른 기호라 빼지 않음 (빼려면 기호 칸을 비움)"]
+    # (an item of a mark and another part, or not the base's, is not the 기호 칸's to decide)
+    assert motion_plan.item_marks({**anger, "parts": ["mark:anger", "head"]}) == []
+    assert motion_plan.item_marks({**anger, "base": False}) == []
+
+
 def test_make_is_blocked_in_order():
     plan, _ = motion_plan.clean_plan(PLAN, base=angry())
     assert motion_plan.plan_block(plan, None) == motion_plan.PLAN_PICK_WAY
@@ -454,10 +507,23 @@ def test_make_is_blocked_in_order():
     assert motion_plan.plan_block(plan, None) == motion_plan.PLAN_REFINE
     plan["asks"][0]["picked"] = motion_plan.SKIP
     assert motion_plan.plan_block(plan, None) == ""
-    for i in plan["items"]: i["removed"] = True
-    plan["graphics"] = []
+    for i in plan["items"]:   # (every layer of the plan's own out, the base's kept)
+        i["removed"] = not i["base"]
     assert motion_plan.plan_block(plan, None) == motion_plan.PLAN_NOTHING
     assert motion_plan.plan_block(plan, "anger") == ""
+    # a mark offered is something to make only once it is picked in the 기호 칸 (it shows only then)
+    offer = {**copy.deepcopy(plan["items"][2]), "id": "offer", "kind": "mark", "parts": [], "removed": False,
+             "offer_mark": "exclaim"}
+    offered = {**plan, "items": plan["items"] + [offer]}
+    assert motion_plan.plan_block(offered, None) == motion_plan.PLAN_NOTHING
+    assert motion_plan.plan_block(offered, "anger") == "" and motion_plan.plan_block(offered, "exclaim") == ""
+    # a base's layer removed is something to make (the base without it); a removed item of the plan's own is not
+    face = next(i for i in plan["items"] if i["id"] == "face")
+    face["removed"] = True
+    assert motion_plan.plan_block(plan, None) == ""
+    face["removed"] = False
+    plan["items"][2]["removed"] = True
+    assert motion_plan.plan_block(plan, None) == motion_plan.PLAN_NOTHING
 
 
 def test_a_head_sized_mark_over_the_head_is_checked_before_the_make():

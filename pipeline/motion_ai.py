@@ -493,8 +493,11 @@ With "The plan to refine" in the request (the designer's comments, removed items
 plan again. Keep every item id. Rewrite only the items with a comment, and what the changed request needs; keep \
 the others as they are (the studio puts them back as the designer left them). Answer each comment in its item: do \
 what it asks, and say in one of its details what was changed for it. Keep the picked shape candidate of a graphic \
-whose item has no comment. Leave out the designer's fields (removed, comment, revised, picked): the studio keeps \
-them.
+whose item has no comment. For an ask whose picked way adds a graphic ("adds" true): draw that graphic now, as the \
+way says (in "graphics", with its item and {cand_lo} to {max_candidates} shape candidates), and leave that ask out \
+of "asks". Leave out the designer's fields (removed, comment, revised, picked): the studio keeps them.
+With "The request the plan was asked with" too, the request has changed: write the plan for the new request, \
+keeping of the plan to refine what still fits it (the studio takes your plan whole).
 
 # What there is (names)
 - Face channels: {channels}
@@ -905,8 +908,15 @@ def build_messages(request, base, images, style="reuse", previous=None, scope=No
 
 REFINE_TEXT = ("Refine this plan: keep every item id; rewrite only the items with a comment and what the changed "
                "request needs, and keep the others as they are; answer each comment in its item (say in one of its "
-               "details what was changed for it); keep the picked shape of a graphic whose item has no comment. The "
-               "designer's fields (removed, comment, revised, picked) are not part of the answer.")
+               "details what was changed for it); keep the picked shape of a graphic whose item has no comment; for "
+               "an ask whose picked way adds a graphic, draw that graphic now (its item and its shape candidates) and "
+               "leave that ask out. The designer's fields (removed, comment, revised, picked) are not part of the "
+               "answer.")
+# a refine whose request changed since the plan was asked: the plan is the AI's whole (the studio keeps nothing of it)
+REQUEST_CHANGED_TEXT = ("The request has changed since this plan was asked: rewrite the plan for the new request, "
+                        "keeping of it what still fits the new request (comments, removed items and picks included "
+                        "where they still fit). Your plan is taken whole. The designer's fields (removed, comment, "
+                        "revised, picked) are not part of the answer.")
 
 
 def _plan_base_head(base):
@@ -937,25 +947,34 @@ def _wire_plan(plan):
     return out
 
 
-def build_plan_messages(request, base, images, style="reuse", scope=None, previous_plan=None, area=None, mark=None):
+def build_plan_messages(request, base, images, style="reuse", scope=None, previous_plan=None, area=None, mark=None,
+                        previous_request=None):
     """(the plan's system text, the user's content blocks): the reference images first if any, then the request,
     the plan to refine (previous_plan: cleaned again here, with the designer's comments, removed items and picks,
-    its shapes in the answer's form) with REFINE_TEXT, the designer's way with new graphics (style), the parts the
-    designer chose to change (scope), the area the designer drew (area) and the existing mark brought in as a new
-    graphic (mark) in a paragraph each, and the base motion with its layers (_plan_base_head). MotionAIError (Korean)
-    for an empty or too long request, a style there is none of, a plan, a scope, an area or a mark it cannot read or
-    images it cannot send."""
+    its shapes in the answer's form) with REFINE_TEXT, or, when the request it was asked with (previous_request) is
+    given and is not this one, with that request and REQUEST_CHANGED_TEXT; the designer's way with new graphics
+    (style), the parts the designer chose to change (scope), the area the designer drew (area) and the existing mark
+    brought in as a new graphic (mark) in a paragraph each, and the base motion with its layers (_plan_base_head).
+    MotionAIError (Korean) for an empty or too long request (previous_request too), a style there is none of, a plan,
+    a scope, an area or a mark it cannot read or images it cannot send."""
     request = _checked(request, style)
+    changed = None
     if previous_plan is not None:
         if not isinstance(previous_plan, dict):
             raise MotionAIError("연출안을 읽지 못했습니다. 연출안을 다시 받아 주세요")
         previous_plan = _cleaned_plan(previous_plan, base)
+        if previous_request is not None:
+            asked = _checked(previous_request, style)
+            changed = asked if asked != request else None
     parts = _scope_parts(scope)
     area_note = _area_paragraph(area, bool(parts))
     mark_note = _mark_paragraph(mark)
     content = image_blocks(images)
     text = f"The designer's request:\n{request}\n\n"
-    if previous_plan is not None:
+    if changed is not None:
+        text += (f"The request the plan was asked with:\n{changed}\n\n"
+                 f"The plan to refine:\n{_dumped(_wire_plan(previous_plan))}\n{REQUEST_CHANGED_TEXT}\n\n")
+    elif previous_plan is not None:
         text += f"The plan to refine:\n{_dumped(_wire_plan(previous_plan))}\n{REFINE_TEXT}\n\n"
     text += f"Style: {style} — {STYLE_TEXT[style]}\n\n"
     text += (f"Parts to change: {', '.join(parts)} (the designer's choice: items of these parts only, besides the "
@@ -1162,17 +1181,20 @@ def _fake(request, base, field="edit"):
     return copy.deepcopy(ex[field])
 
 
-def ask_plan(request, base, images, style="reuse", scope=None, previous_plan=None, area=None, mark=None):
+def ask_plan(request, base, images, style="reuse", scope=None, previous_plan=None, area=None, mark=None,
+             previous_request=None):
     """{"plan": the plan as answered (motion_plan.PLAN_SCHEMA; to be checked with motion_plan.clean_plan), "usage",
     "mode"}: a call of its own (PLAN_EFFORT, at most PLAN_MAX_TOKENS, plan_system_text) for the plan of the request,
     in the designer's way with new graphics (style), with the parts the designer chose (scope: a list of part ids;
     None or [] for none), the area the designer drew (area: motion_brief.clean_area's form; None for none), the
     existing mark brought in as a new graphic (mark: a key of motion_brief.IMPORTABLE; None for none) and, to refine,
-    the plan as the designer left it (previous_plan: its comments, removed items and picks). On the usage record as a
+    the plan as the designer left it (previous_plan: its comments, removed items and picks) and, when the request
+    changed since, the request it was asked with (previous_request: build_plan_messages). On the usage record as a
     make is; claude -p runs as a make's (CLAUDE_ISOLATION). The caller cleans the plan (motion_plan.clean_plan) and
     seats its new graphics in the area (motion_brief.seat_in_area). MotionAIError (Korean) when it cannot ask or the
     answer is no JSON object."""
-    system, content = build_plan_messages(request, base, images, style, scope, previous_plan, area, mark)
+    system, content = build_plan_messages(request, base, images, style, scope, previous_plan, area, mark,
+                                          previous_request)
     mode, model = local_settings.mode(), local_settings.model()
     if mode == "fake":
         return {"plan": _fake(request.strip(), base, "plan"), "usage": _usage(0, 0, cost=0.0), "mode": mode}

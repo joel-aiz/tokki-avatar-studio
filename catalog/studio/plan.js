@@ -1,8 +1,8 @@
 // Avatar Studio (모션 만들기's plan, 연출안: the card the designer reads, picks, removes and comments on before a make).
 // One of the studio's scripts, loaded after create.js and before brief.js: it uses what create.js declares (createJob,
-// makeMotion, askPlan, showCreateDraft, setCreateMark, createMarks, createMark, createContinuing, ANCHOR_NAMES, usageText,
-// renderCreateForm…) and, when it runs, brief.js's preview overlay (renderBriefOverlay, briefDrag, briefFace); create.js
-// calls openPlan, closePlan, renderPlan, planBlock, planStatus, planDiscardOk and planMakeMark.
+// makeMotion, askPlan, showCreateDraft, setCreateMark, createMarks, createMark, markLabel, createContinuing, ANCHOR_NAMES,
+// usageText, renderCreateForm…) and, when it runs, brief.js's preview overlay (renderBriefOverlay, briefDrag, briefFace);
+// create.js calls openPlan, closePlan, renderPlan, planBlock, planStatus, planDiscardOk, planMakeMark and planMarkPicked.
 "use strict";
 
   // 연출안 받기 asks the AI for the plan of the request (api/motion-plan, a job on the make's queue). The card opens in
@@ -21,7 +21,9 @@
   // the preview), own (the v of the draft whose own plan this is, opened by 이어서 고치기), fixes, usage, mode, open (the
   // items whose comment box is open), flow ({id, label, about} of the stages the plan has now: the flow's radio of its
   // own), flowOrder (the flows' ids in the order the radios show them), flowStages ({flow id: {graphic: [first, last]}}:
-  // the graphics' shown stages last used with each flow left, given back when it is chosen again)}
+  // the graphics' shown stages last used with each flow left, given back when it is chosen again), flowTexts ({flow id:
+  // {summary, details}}: the flow item's words with each flow left, given back when it is chosen again; a flow chosen
+  // the first time is told by its own line)}
   let createPlan = null;
 
   const PLAN_FPS = 30;                       // (the motions' frame rate)
@@ -34,6 +36,8 @@
   const PLAN_REFINE = "새 그림이 더해지는 방법을 골랐습니다. 「다시 다듬기」를 눌러 주세요";
   // under the comment box of an item whose shape or stage times are locked (a graphic's, the flow's)
   const PLAN_LOCKED = "모양과 구간 시간은 「다시 다듬기」에서만 바뀝니다";
+  // a base item of a 기호 칸 mark that is not the one picked there: out of the make (motion_plan.held_to_mark)
+  const PLAN_MARK_OUT = "기호 칸에서 고르지 않아 빠집니다";
   const PLAN_FIRST_FLOW = "처음 안";         // the radio of the stages the card opened with
   const PLAN_SIZE_NAMES = new Map([["half", "기호의 ½"], ["mark", "기호만큼"], ["double", "기호의 2배"], ["head", "머리만큼"],
                                    ["own", "원래 크기"]]);
@@ -60,13 +64,38 @@
   const planMakeMark = (p) => (p?.asked?.continuing ? p.asked.continuing.mark || "" : createMark || "");
   // a plan's graphic of an item, and its index
   const planGraphicOf = (plan, item) => plan.graphics.findIndex((g) => g.name === item.graphic);
+  // the marks of the 기호 칸 a base item is a layer of (motion_plan.item_marks: each of its parts a mark's part, as
+  // api/motion-create/face gives them), in its parts' order; [] for another item, and till the marks have come
+  function planItemMarks(item) {
+    if (!item.base || !item.parts.length || !createMarks) return [];
+    const byPart = new Map([...createMarks].filter(([, x]) => x.part).map(([m, x]) => [x.part, m]));
+    return item.parts.every((part) => byPart.has(part)) ? item.parts.map((part) => byPart.get(part)) : [];
+  }
+  // whether the 기호 칸 leaves a base item of its marks out: none of its marks is the one the make goes with (the make
+  // shows only that one: motion_plan.held_to_mark)
+  const planMarkOut = (p, item) => {
+    const marks = planItemMarks(item);
+    return marks.length > 0 && !marks.includes(planMakeMark(p));
+  };
+  // the 기호 칸 fixed to the draft's mark (the card asked going on from a draft, or one gone on from now)
+  const planMarkFixed = (p) => !!p.asked?.continuing || !!createContinuing;
+  // the picked mark brought back into a base item of its marks that the designer had taken out (a mark picked in the
+  // 기호 칸 by hand is the same as 되돌리기 on its item): called when the 기호 칸 changes
+  function planMarkPicked(m) {
+    if (!createPlan || !m) return;
+    for (const item of createPlan.plan.items) if (planItemMarks(item).includes(m)) item.removed = false;
+  }
 
+  // whether an item is something the make makes (motion_plan._makes): a base's layer removed, or one of the plan's own
+  // kept (not the flow's, nor a mark offered that the 기호 칸 has not got)
+  const planMakes = (p, i) => i.kind !== "flow" &&
+    (i.removed ? i.base : !i.base && !(i.kind === "mark" && i.offer_mark && i.offer_mark !== planMakeMark(p)));
   // why 이대로 만들기 cannot go ("" it can), p a card (createPlan): as motion_plan.plan_block, in its order. Nothing to
-  // make (no item of its own kept but the flow's, no graphic kept and no mark in the 기호 칸), an ask with no way picked,
-  // a way picked that adds a graphic
+  // make (no item that makes something, no graphic kept and no mark in the 기호 칸), an ask with no way picked, a way
+  // picked that adds a graphic
   function planBlock(p) {
     const plan = p.plan;
-    const own = plan.items.some((i) => !i.removed && !i.base && i.kind !== "flow");
+    const own = plan.items.some((i) => planMakes(p, i));
     const gone = new Set(plan.items.filter((i) => i.kind === "graphic" && i.removed).map((i) => i.graphic));
     const kept = plan.graphics.some((g) => !gone.has(g.name));
     if (!own && !kept && !planMakeMark(p)) return PLAN_NOTHING;
@@ -131,7 +160,7 @@
                    own: result.own ?? null, fixes: planList(result.fixes), usage: result.usage || null, mode: result.mode,
                    open: new Set(plan.items.filter((i) => i.comment).map((i) => i.id)),
                    flow: { id: first, label: PLAN_FIRST_FLOW, about: (flowItem?.summary || "").slice(0, PLAN_MAX_ABOUT) },
-                   flowOrder: [first, ...plan.flows.map((f) => f.id)], flowStages: {} };
+                   flowOrder: [first, ...plan.flows.map((f) => f.id)], flowStages: {}, flowTexts: {} };
     briefDrag = null;
     renderPlan();
     if (mode === "create") showCreateDraft();
@@ -208,23 +237,43 @@
       `data-act="${act}" ${data}${on ? " checked" : ""}><span><b>${esc(label)}</b>${tag}` +
       `${about ? `<br>${esc(about)}` : ""}${extra}</span></label>`;
   }
+  // the ✕ / 되돌리기 of an item's head: none on the flow (the timing of every other item); a base item of the 기호 칸's
+  // marks is taken out and brought back through the 기호 칸 (none while it is fixed to a draft's mark)
+  function planXHtml(p, item, data, out) {
+    if (item.kind === "flow") return "";
+    const marks = planItemMarks(item);
+    if (marks.length && (planMarkFixed(p) || (out && !createMarks?.has(marks[0])))) return "";
+    if (out) return `<button type="button" class="link plan-x" data-act="restore" ${data}${marks.length
+      ? ` title="기호 칸에서 「${esc(markLabel(marks[0]))}」을(를) 다시 고릅니다"` : ""}>되돌리기</button>`;
+    const title = marks.length ? "기호 칸을 비우고 이 기호를 뺍니다"
+      : item.base ? "베이스의 이 층을 빼고 쉬는 자세로 둡니다" : "이 항목을 빼고 만듭니다";
+    return `<button type="button" class="link plan-x" data-act="remove" ${data} title="${title}">✕ 빼기</button>`;
+  }
+  // why an item taken out is out: the designer's ✕, or the 기호 칸 that has not got its mark (that one with what the
+  // designer can do of it)
+  function planOutHint(p, item) {
+    if (!planMarkOut(p, item)) {
+      return item.base ? "뺀 항목입니다. 베이스의 이 층을 빼고 쉬는 자세로 둡니다" : "뺀 항목입니다. 만들기에 쓰이지 않습니다";
+    }
+    const label = esc(markLabel(planItemMarks(item)[0]));
+    return `${item.removed ? "✕ 빼기로 기호 칸을 비웠습니다. " : ""}${PLAN_MARK_OUT}` +
+      (planMarkFixed(p) ? ". 이어서 고치는 중에는 기호 칸이 시안의 것으로 정해져 있습니다"
+        : `. 「되돌리기」를 누르면 기호 칸에서 「${label}」을(를) 고릅니다`);
+  }
   function planItemHtml(p, item) {
     const plan = p.plan, id = esc(item.id), data = `data-item="${id}"`;
     const said = item.comment.trim(), open = p.open.has(item.id);
+    const out = item.removed || planMarkOut(p, item);
     const head = `<div class="plan-item-head"><b>${esc(item.title || item.id)}</b>` +
       (item.revised ? `<span class="plan-badge" title="다시 다듬으며 코멘트대로 고쳐 쓴 항목입니다">코멘트 반영</span>` : "") +
       (item.base ? `<span class="plan-tag" title="베이스가 이미 하는 층입니다">베이스</span>` : "") +
       `<span class="plan-item-acts"><button type="button" class="link plan-cm-link${said ? " on" : ""}" data-act="comment-open" ${data} ` +
       `aria-expanded="${open}" title="이 항목에만 적용할 코멘트를 적습니다">💬 코멘트${said ? " 1" : ""}</button>` +
-      (item.kind === "flow" ? ""  // (the flow is the timing of every other item: not one to take out)
-        : item.removed ? `<button type="button" class="link plan-x" data-act="restore" ${data}>되돌리기</button>`
-        : `<button type="button" class="link plan-x" data-act="remove" ${data} title="${item.base
-          ? "베이스의 이 층을 빼고 쉬는 자세로 둡니다" : "이 항목을 빼고 만듭니다"}">✕ 빼기</button>`) + `</span></div>`;
+      planXHtml(p, item, data, out) + `</span></div>`;
     const body = [];
     if (item.summary) body.push(`<div class="plan-sum">${esc(item.summary)}</div>`);
-    if (item.removed) {
-      body.push(`<div class="plan-hint">${item.base ? "뺀 항목입니다. 베이스의 이 층을 빼고 쉬는 자세로 둡니다"
-        : "뺀 항목입니다. 만들기에 쓰이지 않습니다"}</div>`);
+    if (out) {
+      body.push(`<div class="plan-hint">${planOutHint(p, item)}</div>`);
     } else {
       const gi = item.kind === "graphic" ? planGraphicOf(plan, item) : -1;
       if (item.kind === "flow") {
@@ -257,7 +306,7 @@
         `<button type="button" class="link" data-act="comment-clear" ${data}>지우기</button></div>` +
         (locked ? `<div class="plan-hint plan-locked">${PLAN_LOCKED}</div>` : "") + `</div>`);
     }
-    const cls = `plan-item${planItemChanged(p, item) ? " changed" : ""}${item.removed ? " removed" : ""}` +
+    const cls = `plan-item${planItemChanged(p, item) ? " changed" : ""}${out ? " removed" : ""}` +
       `${item.kind === "graphic" && p.picked === item.graphic ? " picked" : ""}`;
     return `<div class="${cls}" ${data} data-kind="${esc(item.kind)}">${head}${body.join("")}</div>`;
   }
@@ -361,11 +410,20 @@
   }
   // another flow chosen: its stages are the plan's, the stages it had go back among the flows in its place (to choose
   // again). The graphics' shown stages of the flow left are kept by its id (the card's own: flowStages); a flow chosen
-  // before gets them back, one chosen the first time has each graphic's kept within its stages' count
+  // before gets them back, one chosen the first time has each graphic's kept within its stages' count. The flow item
+  // tells the flow chosen: its summary and details of the flow left are kept by its id (flowTexts) and given back, a
+  // flow chosen the first time told by its own line (its `about`, no details: those were of another flow)
   function swapFlow(p, id) {
     const k = p.plan.flows.findIndex((f) => f.id === id);
     if (k < 0) return false;
     const f = p.plan.flows[k], was = p.flow;
+    const item = p.plan.items.find((i) => i.kind === "flow");
+    if (item) {
+      p.flowTexts[was.id] = { summary: item.summary, details: [...item.details] };
+      const back = Object.hasOwn(p.flowTexts, f.id) ? p.flowTexts[f.id] : { summary: f.about, details: [] };
+      item.summary = back.summary;
+      item.details = [...back.details];
+    }
     p.flowStages[was.id] = Object.fromEntries(p.plan.graphics.map((g) => [g.name, [...g.stages]]));
     p.plan.flows[k] = { id: was.id, label: was.label.slice(0, PLAN_MAX_LABEL), about: was.about.slice(0, PLAN_MAX_ABOUT),
                         stages: p.plan.stages };
@@ -393,8 +451,29 @@
         item.comment = String(el?.value ?? "").slice(0, PLAN_MAX_COMMENT);
         return planSoft();
       case "comment-clear": if (!item) return false; item.comment = ""; p.open.delete(item.id); break;
-      case "remove": if (!item || item.kind === "flow") return false; item.removed = true; break;
-      case "restore": if (!item) return false; item.removed = false; break;
+      // (a base item of the 기호 칸's marks goes through the 기호 칸: ✕ empties it, 되돌리기 picks its mark again, so the
+      // make never brings back a mark taken out: the 기호 칸 decides, motion_plan.held_to_mark)
+      case "remove": {
+        if (!item || item.kind === "flow") return false;
+        const marks = planItemMarks(item);
+        if (marks.length && planMarkFixed(p)) return false;
+        item.removed = true;
+        if (marks.includes(planMakeMark(p))) setCreateMark("");
+        break;
+      }
+      case "restore": {
+        if (!item) return false;
+        const marks = planItemMarks(item);
+        if (marks.length && planMarkFixed(p)) return false;
+        if (planMarkOut(p, item)) {
+          if (!createMarks?.has(marks[0])) return false;
+          item.removed = false;
+          setCreateMark(marks[0]);
+        } else {
+          item.removed = false;
+        }
+        break;
+      }
       case "option": {
         const o = item?.options?.list.find((x) => x.id === d.option);
         if (!o) return false;

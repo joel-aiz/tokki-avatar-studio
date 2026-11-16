@@ -651,6 +651,14 @@ SELECTION = {"faceexpression": "faceexpression001-01"}
 FLAME_PLAN_ANSWER = next(e["plan"] for e in motion_ai._examples() if e["id"] == "flame")
 # (the fake AI's plan of the flame over 화남, as the server cleans it: the screen sends it back so)
 GOOD_PLAN = motion_plan.clean_plan(FLAME_PLAN_ANSWER, motions.angry())[0]
+
+
+def held(plan, mark=None):
+    """The plan a make keeps and tells the AI, of a plan the screen sent with that mark in the 기호 칸: the base's
+    item of 빠직 removed unless 빠직 is picked (motion_plan.held_to_mark: the 기호 칸 decides)."""
+    return motion_plan.held_to_mark(plan, mark)[0]
+
+
 EYES_WHY = "화난 눈을 더 찡그려야 불꽃과 이어집니다"
 ZERO = {"inputTokens": 0, "outputTokens": 0, "costUsd": 0.0}
 
@@ -754,13 +762,18 @@ def test_a_refine_keeps_the_items_without_a_comment(server, monkeypatch):
     # no planRequest: the same request
     result = plan_job(server, {"request": "불꽃", "base": "angry", "plan": left})["result"]
     assert next(i for i in result["plan"]["items"] if i["id"] == "face")["removed"] is True
-    # a changed request: every item the AI's
-    result = plan_job(server, {"request": "불꽃을 크게", "base": "angry", "plan": left, "planRequest": "불꽃"})["result"]
+    assert all("previous_request" not in k for k in asked)   # (the same request: none told)
+    # a changed request: every item the AI's, the AI told the request the plan was asked with
+    result = plan_job(server, {"request": "불꽃을 크게", "base": "angry", "plan": left, "planRequest": " 불꽃 "})["result"]
     assert all(i["title"].startswith("새 ") and not i["removed"] and not i["revised"]
                for i in result["plan"]["items"]), result["plan"]["items"]
-    # a planRequest that is no text, or a plan clean_plan refuses: 400 before the AI
+    assert asked[-1]["previous_request"] == "불꽃" and asked[-1]["previous_plan"] == left
+    # a planRequest that is no text, an empty or too long one of a changed request, or a plan clean_plan refuses: 400
+    # before the AI
     n = len(asked)
-    for body in ({"plan": left, "planRequest": 3}, {"plan": {**left, "items": "x"}}, {"plan": "plan"}):
+    for body in ({"plan": left, "planRequest": 3}, {"plan": left, "planRequest": "  "},
+                 {"plan": left, "planRequest": "x" * (studio_server.CREATE_REQUEST_MAX + 1)},
+                 {"plan": {**left, "items": "x"}}, {"plan": "plan"}):
         out = server.post("/api/motion-plan", {"request": "불꽃", "base": "angry", "selection": SELECTION, **body},
                           expect=400)
         assert out["error"], body
@@ -828,9 +841,9 @@ def test_a_make_with_a_plan_keeps_it_and_says_what_changed_outside(server, tmp_p
     seen = []
     monkeypatch.setattr(motion_ai, "generate", eyes_too(seen))
     r = make(server, {"request": FLAME_REQUEST, "base": "angry", "plan": BROWS_PLAN})
-    assert seen[0]["plan"] == BROWS_PLAN and not seen[0]["scope"]
+    assert seen[0]["plan"] == held(BROWS_PLAN) and not seen[0]["scope"]
     assert r["outside"] == [{"part": "eyes", "label": "눈", "why": EYES_WHY}]
-    assert r["compare"] == {"base": "angry"} and r["plan"] == BROWS_PLAN
+    assert r["compare"] == {"base": "angry"} and r["plan"] == held(BROWS_PLAN)
     assert r["scope"] == ["brows", "mark:anger", "graphic:flame"]   # (the plan's items' parts)
     assert any("연출안" in f for f in r["fixes"]) and not any("지시서" in f for f in r["fixes"]), r["fixes"]
     draft = draft_file(tmp_path, r["draftId"])
@@ -1107,6 +1120,106 @@ def test_a_make_with_an_unpicked_way_is_refused_before_the_ai(server, monkeypatc
     assert not any(g["name"] == "flame" for g in r["edit"]["graphics"])   # (removed: left out, said)
 
 
+def test_an_offered_mark_not_picked_is_nothing_to_make_and_a_removed_base_layer_is(server, monkeypatch):
+    """plan_block as the card's planBlock: a mark the plan offers shows only once it is picked in the 기호 칸, so alone
+    it is nothing to make; the base without one of its layers is a make."""
+    asked, real = [], motion_ai.generate
+    monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
+    body = {"request": FLAME_REQUEST, "base": "angry"}
+    offered = plan_with(flame={"removed": True})
+    offered["items"].append({**offered["items"][2], "id": "offer", "title": "느낌표", "base": False, "parts": [],
+                             "offer_mark": "exclaim"})
+    out = server.post("/api/motion-create", {**body, "plan": offered}, expect=400)
+    assert out["error"] == motion_plan.PLAN_NOTHING and asked == []
+    monkeypatch.setattr(motion_ai, "generate", real)
+    r = make(server, {**body, "plan": offered, "mark": "exclaim"})   # (picked: made, brought in)
+    assert any(g["name"] == "exclaim" for g in r["edit"]["graphics"])
+    # the base's face taken out and nothing else: the base without its angry face is made
+    r = make(server, {**body, "plan": plan_with(flame={"removed": True}, face={"removed": True})})
+    assert set(motion_plan.plan_drop(plan_with(face={"removed": True}), motions.angry())) <= set(r["edit"]["drop"])
+
+
+def test_a_refine_after_a_way_that_adds_a_graphic_draws_it_and_lets_the_make_go(server, monkeypatch):
+    """A way that adds a graphic picked: the make waits for 「다시 다듬기」. The refine's answer draws it: the ask is
+    gone and the make goes. An answer that did not draw it: the ask is left unpicked (PLAN_PICK_WAY, not stuck at
+    PLAN_REFINE). Each said."""
+    from test_motion_plan import PLAN
+    left = motion_plan.clean_plan(PLAN, motions.angry())[0]
+    left["asks"][0]["picked"] = "two_sides"
+    body = {"request": FLAME_REQUEST, "base": "angry"}
+    assert server.post("/api/motion-create", {**body, "plan": left}, expect=400)["error"] == motion_plan.PLAN_REFINE
+    drew = json.loads(json.dumps(PLAN))   # (the AI drew the two fires, and kept the ask all the same)
+    drew["graphics"].append({**json.loads(json.dumps(PLAN["graphics"][0])), "name": "sidefire", "what": "몸 양옆 불꽃",
+                             "box": [-3.0, -4.0, 3.0, 0.5]})
+    seen = []
+
+    def answers(plan):
+        def ask(*a, **k):
+            seen.append(k)
+            return {"plan": json.loads(json.dumps(plan)), "usage": ZERO, "mode": "fake"}
+        return ask
+    monkeypatch.setattr(motion_ai, "ask_plan", answers(drew))
+    result = plan_job(server, {**body, "plan": left})["result"]
+    assert seen[-1]["previous_plan"]["asks"][0]["picked"] == "two_sides" and "previous_request" not in seen[-1]
+    plan = result["plan"]
+    assert [g["name"] for g in plan["graphics"]] == ["rocketfire", "sidefire"] and plan["asks"] == [], plan["asks"]
+    assert "그대로 만들 수 없는 요청 「몸 주변에 큰 불꽃이 일렁임」: 고른 방법 「몸 양옆에 불꽃 두 개」의 새 그림을 더해 뺌" \
+        in result["fixes"], result["fixes"]
+    assert motion_plan.plan_block(plan, None) == ""
+    r = make(server, {**body, "plan": plan})
+    assert {"rocketfire", "sidefire"} <= {g["name"] for g in r["edit"]["graphics"]}, r["edit"]["graphics"]
+    # the refine drew nothing new: the pick is cleared, to be picked again
+    monkeypatch.setattr(motion_ai, "ask_plan", answers(PLAN))
+    result = plan_job(server, {**body, "plan": left})["result"]
+    assert result["plan"]["asks"][0]["picked"] is None
+    assert any("새 그림이 다듬은 연출안에 없어 방법을 다시 고르게 둠" in f for f in result["fixes"]), result["fixes"]
+    out = server.post("/api/motion-create", {**body, "plan": result["plan"]}, expect=400)
+    assert out["error"] == motion_plan.PLAN_PICK_WAY
+
+
+def test_the_mark_box_decides_the_base_s_mark_item_in_a_make(server, monkeypatch):
+    """The base's 빠직 is an item of the plan; the 기호 칸 decides it, as the card shows it: with no mark picked it is
+    left out (the AI told so, the draft's plan says so, said as the 기호 칸's); with 빠직 picked it is in, even sent
+    removed (said); taken out with the 기호 칸 emptied (the card's ✕ does both) there is no 빠직 at all."""
+    seen = []
+    monkeypatch.setattr(motion_ai, "generate", eyes_too(seen))
+    body = {"request": FLAME_REQUEST, "base": "angry"}
+    anger = studio_server.mark_tracks(motions.angry(), "anger")
+
+    def item(plan):
+        return next(i for i in plan["items"] if i["id"] == "anger")
+    r = make(server, {**body, "plan": GOOD_PLAN})
+    assert item(r["plan"])["removed"] is True and item(seen[-1]["plan"])["removed"] is True
+    assert set(anger) <= set(r["edit"]["drop"]) and "베이스의 기호 빠직: 뺌 (기호 칸에서 고르지 않음)" in r["fixes"], r["fixes"]
+    assert not any("베이스의 층을 뺌" in f for f in r["fixes"]), r["fixes"]
+    removed = plan_with(anger={"removed": True})
+    r = make(server, {**body, "plan": removed, "mark": "anger"})
+    assert item(r["plan"])["removed"] is False and any(g["name"] == "anger" for g in r["edit"]["graphics"])
+    assert "항목 빠직 기호: 기호 칸에서 고른 기호라 빼지 않음 (빼려면 기호 칸을 비움)" in r["fixes"], r["fixes"]
+    r = make(server, {**body, "plan": removed})
+    assert item(r["plan"])["removed"] is True and set(anger) <= set(r["edit"]["drop"])
+    assert not any(g["name"] == "anger" for g in r["edit"]["graphics"]) and r["mark"] is None
+
+
+def test_a_plan_graphic_named_as_the_base_s_redraws_it(server, monkeypatch):
+    """A designer's motion with a flame as the base, and a plan whose new graphic is named flame too: the base's flame
+    is dropped (said) and the plan's drawn in its place, so the motion holds one flame, never renamed."""
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry"})
+    server.post("/api/user-motions", {"action": "save", "draftId": first["draftId"], "name": "u_fire",
+                                      "label": "불꽃 화남", "kind": "감정"})
+    base = studio_server.base_motion("u_fire")
+    assert [g["name"] for g in base.graphics] == ["flame"]
+    plan = motion_plan.clean_plan(FLAME_PLAN_ANSWER, base)[0]
+    plan["graphics"][0]["picked"] = 1   # (한 줄기: another shape than the base's)
+    assert [g["name"] for g in plan["graphics"]] == ["flame"]
+    r = make(server, {"request": FLAME_REQUEST, "base": "u_fire", "plan": plan})
+    assert [g["name"] for g in r["edit"]["graphics"]] == ["flame"] and "flame" in r["edit"]["drop"], r["edit"]
+    assert len(r["edit"]["graphics"][0]["pieces"]) == 1   # (the picked shape)
+    assert "새 그림 flame: 베이스의 같은 이름의 그림을 빼고 연출안의 그림으로 다시 그림" in r["fixes"], r["fixes"]
+    assert not any("flame2" in f for f in r["fixes"]), r["fixes"]
+    assert [g["name"] for g in made_motion(r["draftId"]).graphics] == ["flame"]
+
+
 def test_a_make_with_an_old_brief_is_refused(server, monkeypatch):
     asked = []
     monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
@@ -1274,7 +1387,7 @@ def test_the_mark_s_graphic_is_in_the_scope_the_make_s_plan_is_cleaned_with(serv
 
 def test_a_refine_that_cannot_be_cleaned_again_keeps_the_ai_s_plan_quietly(server, tmp_path, monkeypatch):
     # (a kept plan the cleaning refuses: a part it does not know, its value the cleaning's message would quote)
-    monkeypatch.setattr(motion_plan, "keep_uncommented", lambda old, new: {
+    monkeypatch.setattr(motion_plan, "keep_uncommented", lambda old, new, fixes=None: {
         **new, "items": [{**new["items"][1], "parts": ["SECRETVALUE"]}]})
     left = plan_with(face={"removed": True})
     done = plan_job(server, {"request": "불꽃", "base": "angry", "plan": left})
@@ -1529,8 +1642,8 @@ def test_a_make_with_a_plan_follows_the_plan_not_the_area(server, tmp_path, monk
     seen = []
     monkeypatch.setattr(motion_ai, "generate", area_spy(seen))
     r = make(server, {"request": FLAME_REQUEST, "base": "angry", "plan": GOOD_PLAN, "area": AREA})
-    assert "area" not in seen[0] and seen[0]["plan"] == GOOD_PLAN   # (the plan's boxes are the area's already)
-    assert r["plan"] == GOOD_PLAN and r["area"] == AREA and draft_file(tmp_path, r["draftId"])["area"] == AREA
+    assert "area" not in seen[0] and seen[0]["plan"] == held(GOOD_PLAN)   # (the plan's boxes are the area's already)
+    assert r["plan"] == held(GOOD_PLAN) and r["area"] == AREA and draft_file(tmp_path, r["draftId"])["area"] == AREA
     flame = next(g for g in r["edit"]["graphics"] if g["name"] == "flame")
     assert flame["anchor"] == GOOD_PLAN["graphics"][0]["anchor"]
     assert within(motion_graphics.graphic_extent(flame, r["edit"]["frames"]), GOOD_PLAN["graphics"][0]["box"])
@@ -1665,8 +1778,10 @@ def test_the_face_gives_the_marks_that_can_be_brought_in(server):
     marks = out["marks"]
     assert list(marks) == list(motion_brief.IMPORTABLE) and len(marks) == 10
     for mark, got in marks.items():
-        assert set(got) == {"label", "name", "anchor", "shapes"}, mark
+        assert set(got) == {"label", "name", "anchor", "shapes", "part"}, mark
         assert got["name"] == motion_brief.IMPORTABLE[mark] and got["label"] == motion_brief.mark_label(mark)
+        # (its part, for the plan card to tell a base's item of it: motion_plan.item_marks)
+        assert got["part"] == f"mark:{motion_brief.mark_clip(mark)}" and motion_plan.MARK_PARTS[got["part"]] == mark
         assert got["anchor"] == ref["marks"][mark]["anchor"] and got["shapes"] == motion_brief.imported_shapes(mark)
     assert marks["anger"]["label"] == "빠직" and marks["star_a"]["label"] == "도는 별"
     # (the thought bubble's path is too long for one shape: the shapes the AI is given, cut)
@@ -1854,7 +1969,7 @@ def test_own_on_a_graphic_that_is_not_the_mark_brought_in_is_a_mark_s_size(serve
     assert said in r["fixes"], r["fixes"]
     # one without it is as before
     r = make(server, {"request": FLAME_REQUEST, "base": "angry", "plan": GOOD_PLAN})
-    assert r["plan"] == GOOD_PLAN and not any("원래 크기" in f for f in r["fixes"])
+    assert r["plan"] == held(GOOD_PLAN) and not any("원래 크기" in f for f in r["fixes"])
 
 
 def test_a_mark_the_make_goes_on_from_is_not_brought_in_twice(server, monkeypatch):
