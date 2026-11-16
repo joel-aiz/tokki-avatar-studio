@@ -1112,7 +1112,7 @@ def test_a_make_with_an_old_brief_is_refused(server, monkeypatch):
     monkeypatch.setattr(motion_ai, "generate", lambda *a, **k: asked.append(1))
     brief = {"parts": ["mouth"], "frames": 60, "action": "", "feeling": None, "rows": {"mouth": ["smile"]},
              "graphics": [], "steps": [], "repeat": None, "extra": "", "impossible": [], "note": ""}
-    old ={"parts": [], "frames": 60, "graphics": [], "timeline": [], "note": ""}
+    old = {"parts": [], "frames": 60, "graphics": [], "timeline": [], "note": ""}
     for body in ({"brief": brief}, {"brief": old}, {"brief": brief, "plan": GOOD_PLAN}, {"brief": "x"}):
         out = server.post("/api/motion-create", {"request": "x", "base": "angry", **body}, expect=400)
         assert out["error"] == motion_plan.OLD_PLAN == "지시서 형식이 바뀌었습니다. 연출안을 다시 받아 주세요", body
@@ -1199,6 +1199,90 @@ def test_a_made_motion_holds_no_more_graphics_than_the_cap_with_the_base_s():
     small = {"drop": [], "graphics": edit["graphics"][:2]}
     assert studio_server.within_graphics_cap(small, plan, base, None, fixes) is small
     assert studio_server.within_graphics_cap(edit, plan, None, None, fixes) is edit
+
+
+def test_a_full_answer_makes_room_for_the_plan_s_graphic_and_the_mark_alike(server, monkeypatch):
+    """The answer full of graphics of its own (4, none the plan's), the plan's flame missing from it and the 기호 box's
+    빠직 picked: room is made among the answer's own graphics, from the back, for both; neither is left out."""
+    real = motion_ai.generate
+
+    def full(*a, **k):
+        got = real(*a, **k)
+        flame = got["edit"]["graphics"][0]
+        got["edit"]["graphics"] = [{**json.loads(json.dumps(flame)), "name": f"extra{i}"} for i in range(1, 5)]
+        return got
+    monkeypatch.setattr(motion_ai, "generate", full)
+    plan = json.loads(json.dumps(GOOD_PLAN))
+    plan["graphics"][0]["picked"] = 1
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "plan": plan, "mark": "anger"})
+    assert [g["name"] for g in r["edit"]["graphics"]] == ["extra1", "extra2", "flame", "anger"], r["edit"]["graphics"]
+    assert len(next(g for g in r["edit"]["graphics"] if g["name"] == "flame")["pieces"]) == 1   # (the picked shape)
+    assert "새 그림 extra4: 뺌 (상한 4개에 연출안의 그림 자리를 냄)" in r["fixes"], r["fixes"]
+    assert "새 그림 extra3: 뺌 (상한 4개에 디자이너가 가져온 기호 빠직의 자리를 냄)" in r["fixes"], r["fixes"]
+    assert not any(f.startswith("새 그림 flame: 뺌") or f.startswith("새 그림 anger: 뺌") for f in r["fixes"])
+
+
+def test_the_mark_s_room_is_never_the_plan_s_graphic():
+    """with_imported and kept_owned make their room as within_graphics_cap does (make_room): the answer's own graphics
+    go from the back, a graphic named in `keep` (the plan's) never; with none of the answer's own left the mark is not
+    added (said)."""
+    def g(n):
+        return {"name": n, "anchor": "top", "pieces": []}
+    edit = {"frames": 60, "face_span": [4, 56], "drop": [], "graphics": [g("p1"), g("x1"), g("x2"), g("p2")]}
+    fixes = []
+    out = studio_server.with_imported(edit, "anger", None, fixes, keep={"p1", "p2"})
+    assert [x["name"] for x in out["graphics"]] == ["p1", "x1", "p2", "anger"]
+    assert fixes[0] == "새 그림 x2: 뺌 (상한 4개에 디자이너가 가져온 기호 빠직의 자리를 냄)"
+    # (no keep: the answer's last, as before)
+    out = studio_server.with_imported(edit, "anger", None, [], keep=())
+    assert [x["name"] for x in out["graphics"]] == ["p1", "x1", "x2", "anger"]
+    # all the plan's: not added, said, nothing left out
+    planned = {**edit, "graphics": [g(f"p{i}") for i in range(1, 5)]}
+    fixes = []
+    assert studio_server.with_imported(planned, "anger", None, fixes, keep={"p1", "p2", "p3", "p4"}) is planned
+    assert fixes == ["새 그림 anger: 그림이 상한 4개라 가져온 기호 빠직을 더하지 못함"]
+    # the draft's graphic of the mark put back the same way
+    previous = {"frames": 60, "graphics": [{**g("anger"), "pieces": []}]}
+    fixes = []
+    out = studio_server.kept_owned(edit, "anger", None, previous, fixes, keep={"p1", "p2"})
+    assert [x["name"] for x in out["graphics"]] == ["p1", "x1", "p2", "anger"]
+    assert fixes[0] == "새 그림 x2: 뺌 (상한 4개에 디자이너가 고른 기호 빠직의 자리를 냄)" and "되돌림" in fixes[1]
+    fixes = []
+    assert studio_server.kept_owned(planned, "anger", None, previous, fixes, keep={"p1", "p2", "p3", "p4"}) is planned
+    assert fixes == ["새 그림 anger: 그림이 상한 4개라 이어서 고친 시안의 그림을 되돌리지 못함"]
+
+
+def test_the_mark_s_graphic_is_in_the_scope_the_make_s_plan_is_cleaned_with(server):
+    """As the plan job cleans the plan with the scope and the 기호 box's mark's graphic, so does the make: an item of
+    the mark's graphic is not cut from a plan the designer sent under a scope of other parts."""
+    answer = json.loads(json.dumps(FLAME_PLAN_ANSWER))
+    answer["items"].append({**answer["items"][1], "id": "vein", "kind": "head", "title": "핏대",
+                            "base": False, "parts": ["head", "graphic:anger"]})
+    sent = motion_plan.clean_plan(answer, motions.angry())[0]
+    scope = {"mode": "parts", "parts": ["mouth"]}
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "plan": sent, "mark": "anger", "scope": scope})
+    vein = next(i for i in r["plan"]["items"] if i["id"] == "vein")
+    assert vein["parts"] == ["graphic:anger"] and "항목 핏대: 고칠 범위에 없어 뺌" not in r["fixes"], r["fixes"]
+    # (the plan job alike: the card's item, kept by the refine, with the mark's graphic as its part)
+    refined = plan_job(server, {"request": "불꽃", "base": "angry", "mark": "anger", "scope": scope,
+                                "plan": sent})["result"]["plan"]
+    assert next(i for i in refined["items"] if i["id"] == "vein")["parts"] == ["graphic:anger"]
+    # without the mark the item is out of the scope: left out, said
+    r = make(server, {"request": FLAME_REQUEST, "base": "angry", "plan": sent, "scope": scope})
+    assert not any(i["id"] == "vein" for i in r["plan"]["items"]) and "항목 핏대: 고칠 범위에 없어 뺌" in r["fixes"]
+
+
+def test_a_refine_that_cannot_be_cleaned_again_keeps_the_ai_s_plan_quietly(server, tmp_path, monkeypatch):
+    # (a kept plan the cleaning refuses: a part it does not know, its value the cleaning's message would quote)
+    monkeypatch.setattr(motion_plan, "keep_uncommented", lambda old, new: {
+        **new, "items": [{**new["items"][1], "parts": ["SECRETVALUE"]}]})
+    left = plan_with(face={"removed": True})
+    done = plan_job(server, {"request": "불꽃", "base": "angry", "plan": left})
+    result = done["result"]
+    assert result["plan"] == GOOD_PLAN and studio_server.KEEP_FAILED in result["fixes"]
+    shown = json.dumps([done["label"], done["log"], done["message"], result["fixes"]], ensure_ascii=False) + \
+        (tmp_path / "timing.jsonl").read_text()
+    assert "SECRETVALUE" not in shown
 
 
 def test_continuing_a_plan_draft_gives_its_plan_and_an_old_one_none(server, tmp_path, monkeypatch):

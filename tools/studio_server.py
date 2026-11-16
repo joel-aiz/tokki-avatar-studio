@@ -966,6 +966,8 @@ def clean_create(body):
     name = motion_brief.IMPORTABLE[mark] if mark is not None else None
     owned = name in ask["had"]
     scope = motion_brief.clean_scope(body.get("scope"))
+    if mark is not None:   # (before the plan is cleaned with it, as clean_plan_request does)
+        scope = _with_parts(scope, [f"graphic:{name}"])
     plan, plan_fixes = None, []
     if body.get("plan") is not None:
         plan, plan_fixes = _clean_body_plan(body["plan"], ask["base"], scope)
@@ -977,7 +979,6 @@ def clean_create(body):
     drop = mark_tracks(ask["base"], mark)
     parts = (plan_parts(plan) if plan is not None else []) or scope
     if mark is not None:
-        scope = _with_parts(scope, [f"graphic:{name}"])
         parts = _with_parts(parts, [f"graphic:{name}"] + ([motion_parts.part_of_track(mark)] if drop else []))
     compare, compare_motion = _compare_of(ask)
     return {"request": ask["request"], "baseName": ask["baseName"], "base": ask["base"], "images": ask["images"],
@@ -1196,25 +1197,75 @@ def drop_plan_layers(answer, plan, base, fixes):
     return {**answer, "drop": had + more} if more else answer
 
 
+def base_graphics_kept(edit, base):
+    """How many of the base's graphics the edit layer keeps (those not in its drop): they count toward the cap."""
+    return len({g["name"] for g in (base.graphics or [])} - set(edit["drop"])) if base is not None else 0
+
+
+def make_room(graphics, kept, keep, need, fixes, said):
+    """(the graphics with room for `need` more within motion_graphics.MAX_GRAPHICS, `kept` of the base's counted too;
+    whether there is that room): the one way a make makes room. A graphic whose name is in `keep` (the plan's, whose
+    shapes the designer picked, and the 기호 box's mark) is never left out; the others (the answer's own) are, from the
+    back, each said in `fixes` as `said` (a sentence of {name}). Where leaving all those out would not make the room,
+    nothing is left out (nor said). The list given is not changed."""
+    graphics = list(graphics)
+    fixed = sum(1 for g in graphics if g["name"] in keep)
+    if kept + fixed + need > motion_graphics.MAX_GRAPHICS:
+        return graphics, kept + len(graphics) + need <= motion_graphics.MAX_GRAPHICS
+    while kept + len(graphics) + need > motion_graphics.MAX_GRAPHICS:
+        gone = next((g for g in reversed(graphics) if g["name"] not in keep), None)
+        if gone is None:
+            break
+        graphics.remove(gone)
+        fixes.append(said.format(name=gone["name"]))
+    return graphics, kept + len(graphics) + need <= motion_graphics.MAX_GRAPHICS
+
+
+def plan_keeps(plan, mark):
+    """The names of the graphics a make never leaves out to make room: the plan's (None: none) and the mark's."""
+    names = {g["name"] for g in plan["graphics"]} if plan is not None else set()
+    return names | ({motion_brief.IMPORTABLE[mark]} if mark is not None else set())
+
+
+def room_for_plan(edit, plan, base, mark, fixes):
+    """The cleaned edit layer with room made, before motion_plan.lock_shapes, for each graphic the plan draws that the
+    answer has not got (within motion_graphics.MAX_GRAPHICS with the base's kept: make_room, so lock_shapes never
+    leaves one out itself): the answer's own graphics are left out from the back, never the plan's nor the 기호 box's
+    mark (an answer's graphic of it keeps its own shape); said. The graphics of items the designer removed are not
+    counted (lock_shapes leaves them out, said). The edit given is not changed."""
+    gone = {i["graphic"] for i in plan["items"] if i["kind"] == "graphic" and i["removed"]}
+    graphics = edit.get("graphics") or []
+    stay = [g for g in graphics if g["name"] not in gone]
+    have = {g["name"] for g in stay}
+    missing = sum(1 for g in motion_plan.kept_graphics(plan) if g["name"] not in have)
+    if not missing:
+        return edit
+    said = f"새 그림 {{name}}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 연출안의 그림 자리를 냄)"
+    left, _ = make_room(stay, base_graphics_kept(edit, base), plan_keeps(plan, mark), missing, fixes, said)
+    left = {id(g) for g in left}
+    return {**edit, "graphics": [g for g in graphics if id(g) in left or g["name"] in gone]}
+
+
 def within_graphics_cap(edit, plan, base, mark, fixes):
     """The cleaned edit layer with no more graphics than motion_graphics.MAX_GRAPHICS counting the base's it keeps
-    (those not in its drop): motion_plan.lock_shapes adds the plan's graphics knowing only the edit's. Past the cap a
-    new graphic is left out from the back, one the plan has not got first, then the plan's; the graphic of the mark
-    brought in (the designer picked it in the 기호 box) is never; each said. The edit given is not changed."""
-    kept = len({g["name"] for g in (base.graphics or [])} - set(edit["drop"])) if base is not None else 0
-    graphics = list(edit.get("graphics") or [])
-    if kept + len(graphics) <= motion_graphics.MAX_GRAPHICS:
+    (base_graphics_kept): motion_plan.lock_shapes adds the plan's graphics knowing only the edit's. Past the cap the
+    answer's own graphics are left out from the back (make_room: never the plan's nor the 기호 box's mark); only where
+    that is not enough (the plan's graphics and the base's alone are past it) the plan's from the back; the mark's
+    never; each said. The edit given is not changed."""
+    kept = base_graphics_kept(edit, base)
+    said = f"새 그림 {{name}}: 뺌 (베이스의 그림 {kept}개와 함께 상한 {motion_graphics.MAX_GRAPHICS}개를 넘어서)"
+    if kept + len(edit.get("graphics") or []) <= motion_graphics.MAX_GRAPHICS:
         return edit
-    planned = {g["name"] for g in plan["graphics"]}
-    ours = motion_brief.IMPORTABLE[mark] if mark is not None else None
-    while kept + len(graphics) > motion_graphics.MAX_GRAPHICS:
-        free = [g for g in graphics if g["name"] != ours]
+    graphics, room = make_room(edit.get("graphics") or [], kept, plan_keeps(plan, mark), 0, fixes, said)
+    planned, ours = plan_keeps(plan, None), plan_keeps(None, mark)
+    while not room:   # (the plan's and the base's alone are past it: the answer's own first, then the plan's)
+        free = [g for g in graphics if g["name"] not in ours]
         if not free:
             break
         gone = next((g for g in reversed(free) if g["name"] not in planned), free[-1])
         graphics.remove(gone)
-        fixes.append(f"새 그림 {gone['name']}: 뺌 (베이스의 그림 {kept}개와 함께 상한 {motion_graphics.MAX_GRAPHICS}개를 "
-                     "넘어서)")
+        fixes.append(said.format(name=gone["name"]))
+        room = kept + len(graphics) <= motion_graphics.MAX_GRAPHICS
     return {**edit, "graphics": graphics}
 
 
@@ -1280,11 +1331,12 @@ def run_create(job, progress):
     name = motion_brief.IMPORTABLE[mark] if mark is not None else None
     try:
         if plan is not None:   # (the picked shapes first: the mark brought in then has its room among them)
-            edit = motion_plan.lock_shapes(edit, plan, fixes)
+            edit = motion_plan.lock_shapes(room_for_plan(edit, plan, base, mark, fixes), plan, fixes)
         if imported:
-            edit = with_imported(edit, mark, base, fixes)
+            edit = with_imported(edit, mark, base, fixes, keep=plan_keeps(plan, None))
         elif mark is not None:  # (the base's or the draft's graphic of it: kept)
-            edit = kept_owned(edit, mark, base, inputs["previous"] if inputs["fromId"] is not None else None, fixes)
+            edit = kept_owned(edit, mark, base, inputs["previous"] if inputs["fromId"] is not None else None, fixes,
+                              keep=plan_keeps(plan, None))
         if plan is not None:
             edit = within_graphics_cap(edit, plan, base, mark, fixes)
             edit, more = motion_brief.apply_brief(edit, frame)   # (the canvas fit last)
@@ -1346,25 +1398,22 @@ def drop_base_mark(answer, tracks, mark, fixes):
     return {**answer, "drop": list(had) + more}
 
 
-def with_imported(edit, mark, base, fixes):
+def with_imported(edit, mark, base, fixes, keep=()):
     """The cleaned edit layer with the graphic of the mark brought in (motion_brief.imported_graphic: its shape as it
     is drawn, shown through the layer's face span) added where the answer has none of that name, said in `fixes`;
     the designer picked it, so it is not left out: where the motion is full (motion_graphics.MAX_GRAPHICS with the
-    base's graphics kept) the answer's last new graphic is left out for it (said), and only with no new graphic to
-    leave out is it not added (said). The edit given is not changed."""
+    base's graphics kept) the answer's last own graphic is left out for it (make_room: never one named in `keep`, the
+    plan's whose shapes the designer picked; said), and only with none to leave out is it not added (said). The edit
+    given is not changed."""
     name, label = motion_brief.IMPORTABLE[mark], motion_brief.mark_label(mark)
     graphics = list(edit.get("graphics") or [])
     if any(g["name"] == name for g in graphics):
         return edit
-    kept = len({g["name"] for g in (base.graphics or [])} - set(edit["drop"])) if base is not None else 0
-    if kept + len(graphics) >= motion_graphics.MAX_GRAPHICS:
-        if not graphics:
-            fixes.append(f"새 그림 {name}: 베이스의 그림이 상한 {motion_graphics.MAX_GRAPHICS}개라 가져온 기호 {label}을 "
-                         "더하지 못함")
-            return edit
-        last = graphics.pop()["name"]
-        fixes.append(f"새 그림 {last}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 디자이너가 가져온 기호 {label}의 "
-                     "자리를 냄)")
+    said = f"새 그림 {{name}}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 디자이너가 가져온 기호 {label}의 자리를 냄)"
+    graphics, room = make_room(graphics, base_graphics_kept(edit, base), set(keep) | {name}, 1, fixes, said)
+    if not room:
+        fixes.append(f"새 그림 {name}: 그림이 상한 {motion_graphics.MAX_GRAPHICS}개라 가져온 기호 {label}을 더하지 못함")
+        return edit
     # (cleaned as the answer's are: an opacity on each shape, a line's width in two decimals; nothing to say)
     graphics += motion_graphics.clean_graphics([motion_brief.imported_graphic(mark, edit["frames"], edit["face_span"])],
                                                edit["frames"], [])
@@ -1372,12 +1421,13 @@ def with_imported(edit, mark, base, fixes):
     return {**edit, "graphics": graphics}
 
 
-def kept_owned(edit, mark, base, previous, fixes):
+def kept_owned(edit, mark, base, previous, fixes, keep=()):
     """The cleaned edit layer with the graphic of the mark brought in that the make goes on from (the draft's, in
     `previous`, its cleaned edit layer, or the base's) kept where the answer left it out: the designer chose it. The
     draft's is put back (cleaned again for this layer's length; where the base has one of that name too, the base's
-    is dropped as the draft did) and the base's is taken out of the drop; each said in `fixes`. Where the motion has
-    no room for it, that is said. The edit given is not changed."""
+    is dropped as the draft did) and the base's is taken out of the drop; each said in `fixes`. Where the motion is
+    full, the answer's last own graphic is left out for it (make_room: never one named in `keep`, the plan's; said);
+    where there is still no room, that is said. The edit given is not changed."""
     name, label = motion_brief.IMPORTABLE[mark], motion_brief.mark_label(mark)
     graphics = list(edit.get("graphics") or [])
     if any(g["name"] == name for g in graphics):
@@ -1385,23 +1435,32 @@ def kept_owned(edit, mark, base, previous, fixes):
     in_base = base is not None and any(g["name"] == name for g in base.graphics or [])
     old = next((g for g in (previous or {}).get("graphics") or [] if isinstance(g, dict) and g.get("name") == name),
                None)
+    said = f"새 그림 {{name}}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 디자이너가 고른 기호 {label}의 자리를 냄)"
+    full = f"새 그림 {name}: 그림이 상한 {motion_graphics.MAX_GRAPHICS}개라 이어서 고친 시안의 그림을 되돌리지 못함"
     if old is not None:
         drop = list(edit["drop"]) + ([name] if in_base and name not in edit["drop"] else [])
         taken = {g["name"] for g in (base.graphics or [])} - set(drop) if base is not None else set()
-        room = len(taken) + len(graphics) < motion_graphics.MAX_GRAPHICS
+        graphics, room = make_room(graphics, len(taken), set(keep) | {name}, 1, fixes, said)
+        if not room:
+            fixes.append(full)
+            return edit
         if previous.get("frames") == edit["frames"]:   # (cleaned for this length already: as the draft has it)
-            got = [copy.deepcopy(old)] if room else []
+            got = [copy.deepcopy(old)]
         else:
             got = motion_graphics.clean_graphics([old], edit["frames"], [], taken, kept=len(taken) + len(graphics))
         if not got:
-            fixes.append(f"새 그림 {name}: 그림이 상한 {motion_graphics.MAX_GRAPHICS}개라 이어서 고친 시안의 그림을 "
-                         "되돌리지 못함")
+            fixes.append(full)
             return edit
         fixes.append(f"새 그림 {name}: 답에 없어 이어서 고친 시안의 그림을 되돌림 (디자이너가 고른 기호 {label})")
         return {**edit, "graphics": graphics + got, "drop": drop}
     if in_base and name in edit["drop"]:
+        # (the base's back: one more of the base's kept, so room for it among the answer's own)
+        graphics, room = make_room(graphics, base_graphics_kept(edit, base), set(keep), 1, fixes, said)
+        if not room:
+            fixes.append(f"새 그림 {name}: 그림이 상한 {motion_graphics.MAX_GRAPHICS}개라 베이스의 그림을 되돌리지 못함")
+            return edit
         fixes.append(f"새 그림 {name}: 답이 베이스의 그림을 빼서 되돌림 (디자이너가 고른 기호 {label})")
-        return {**edit, "drop": [d for d in edit["drop"] if d != name]}
+        return {**edit, "graphics": graphics, "drop": [d for d in edit["drop"] if d != name]}
     return edit
 
 
@@ -1709,6 +1768,9 @@ def candidate_pictures(plan, fixes):
     return out
 
 
+KEEP_FAILED = "코멘트 없는 항목을 그대로 두지 못해 받은 연출안을 그대로 씀"
+
+
 def run_plan(job, progress):
     """A plan job: the AI asked once for the plan of the request (to refine: with the card's plan as the designer left
     it), the answer cleaned (motion_plan.clean_plan: with the base, and its items held to the parts chosen, if any) ->
@@ -1716,7 +1778,8 @@ def run_plan(job, progress):
     (the plan's graphics the base and the draft gone on from have not got: the ones the screen shows on the preview),
     "checks" (motion_plan.plan_checks: {graphic: lines said before the make}), "candidates" (candidate_pictures)}. A
     refine of the request the card's plan was asked with keeps what the designer did not comment on as they left it
-    (motion_plan.keep_uncommented, then cleaned again: the stages' indices fitted, said); one of a changed request is
+    (motion_plan.keep_uncommented, then cleaned again: the stages' indices fitted, said; where that cleaning refuses
+    it, the AI's cleaned plan as it is, KEEP_FAILED said); one of a changed request is
     the AI's plan whole. With an area the designer drew (사용자 설정) the AI is told of it and the answer's fresh
     graphics are seated in it (motion_brief.seat_in_area, before what is kept is put back), what that changed in the
     fixes. With an existing mark the designer brought in the AI is told of it, unless the base or the draft has that
@@ -1756,8 +1819,12 @@ def run_plan(job, progress):
         plan, more = motion_brief.seat_in_area(plan, area, fresh, mark)   # (the mark's graphic: an effect of it)
         fixes += more
     if previous is not None and inputs["keep"]:
-        plan, more = motion_plan.clean_plan(motion_plan.keep_uncommented(previous, plan), base, scope)
-        fixes += more
+        try:
+            kept, more = motion_plan.clean_plan(motion_plan.keep_uncommented(previous, plan), base, scope)
+        except ValueError:   # (not said with its values: they stay out of the job's message and log)
+            fixes.append(KEEP_FAILED)
+        else:
+            plan, fixes = kept, fixes + more
     try:
         face = face_of(Catalog(), inputs["selection"])
     except Exception:  # noqa: BLE001 - the plan is paid for: kept, the screen without the avatar's places
