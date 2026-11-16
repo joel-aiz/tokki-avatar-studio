@@ -13,7 +13,8 @@ A plan is {"read", "frames", "stages", "flows", "items", "graphics", "asks"}:
             whether the base already has it (`base`: only when the base moves one of its `parts`), the parts it moves,
             the choices of it (`options`: one or many on), a graphic item's graphic, a mark item's mark offered through
             the 기호 칸 (`offer_mark`: a key of motion_brief.IMPORTABLE), and the designer's: `removed`, `comment`,
-            `revised` (rewritten from a comment)
+            `revised` (rewritten from a comment). There is one flow item, with no options (its other choices are
+            `flows`), and one item for each graphic
   graphics  the new graphics, their place as motion_brief's graphics (kind, anchor, at, box, size, move, count), the
             stages they show in ([first, last], inclusive: graphic_span gives the frames), 1 to MAX_CANDIDATES shape
             candidates (pieces of a pivot and shapes, cleaned as motion_graphics cleans an unkeyed graphic) and the one
@@ -65,7 +66,9 @@ MAX_CANDIDATE_LABEL = 20
 MAX_CANDIDATE_ABOUT = 60
 
 ITEM_KINDS = ("flow", "face", "head", "body", "graphic", "mark")
-KEEP_IN_SCOPE = ("flow", "graphic")   # kinds kept whatever the scope
+KEEP_IN_SCOPE = ("flow", "graphic", "mark")   # kinds kept whatever the scope (a mark item may have no parts)
+CAP_KEEPS = ("flow", "graphic")       # kinds never left out for MAX_ITEMS (one flow, MAX_GRAPHICS graphics at most)
+FLOW_TITLE = "흐름"
 ID = re.compile(r"[a-z][a-z0-9_]{0,23}")
 ID_MAX = 24
 WHOLE_STAGE = motion_brief.WHOLE_STEP
@@ -470,19 +473,65 @@ def _graphic_item(g, used):
             "removed": False, "comment": "", "revised": False}
 
 
-def _items(items, graphics, moves, base, scope, fixes):
-    """The items, at most MAX_ITEMS; every graphic with exactly one graphic item (a second one left out, a missing one
-    added from its `what`); with a scope only the items of a part in it, and the flow and graphic items."""
+def _flow_item(stages, used):
+    """The flow item of a plan that had none: its summary the first stage's line."""
+    return {"id": _free_id("flow", used), "kind": "flow", "title": FLOW_TITLE,
+            "summary": stages[0]["about"][:MAX_SUMMARY], "details": [], "source": {"motion": None, "text": ""},
+            "base": False, "parts": [], "options": None, "graphic": None, "offer_mark": None,
+            "removed": False, "comment": "", "revised": False}
+
+
+def _said(item):
+    return f"항목 {item['title'] or item['id']}"
+
+
+def _in_scope(item, scope, moves, fixes):
+    """Whether an item stays with a scope: a kind of KEEP_IN_SCOPE always (as it is), another when one of its parts is
+    in the scope, its parts then cut to those (said; and no longer the base's when the base moves none of them)."""
+    if item["kind"] in KEEP_IN_SCOPE:
+        return True
+    parts = [p for p in item["parts"] if motion_parts.in_scope(p, scope)]
+    if not parts:
+        fixes.append(f"{_said(item)}: 고칠 범위에 없어 뺌")
+        return False
+    if parts != item["parts"]:
+        gone = ", ".join(motion_parts.label(p) for p in item["parts"] if p not in parts)
+        fixes.append(f"{_said(item)}: 고칠 범위에 없는 부위({gone})를 뺌")
+        item["parts"] = parts
+        if item["base"] and not any(p in moves for p in parts):
+            fixes.append(f"{_said(item)}: 남은 부위를 베이스가 움직이지 않아 베이스의 층이 아님")
+            item["base"] = False
+    return True
+
+
+def _items(items, stages, graphics, moves, base, scope, fixes):
+    """The items, at most MAX_ITEMS: exactly one flow item (a second one left out, a missing one added at the front;
+    its choices are the plan's flows, so it has no options) and one item for each graphic (a second one left out, a
+    missing one added from its `what`); with a scope only the items of a part in it (their parts cut to those), and the
+    flow, graphic and mark items; past the cap the other items left out from the back. Each change said."""
     names = {g["name"] for g in graphics}
-    used, out, told = set(), [], set()
-    for i, x in enumerate(_capped(_list(items, "항목"), MAX_ITEMS, fixes, "항목")):
+    used, out, told, flow = set(), [], set(), False
+    for i, x in enumerate(_list(items, "항목")):
         item = _item(x, i, used, names, moves, base, fixes)
         if item["kind"] == "graphic":
             if item["graphic"] in told:
-                fixes.append(f"항목 {item['title'] or item['id']}: 새 그림 {item['graphic']}의 항목이 이미 있어 뺌")
+                fixes.append(f"{_said(item)}: 새 그림 {item['graphic']}의 항목이 이미 있어 뺌")
                 continue
             told.add(item["graphic"])
+        if item["kind"] == "flow":
+            if flow:
+                fixes.append(f"{_said(item)}: 흐름 항목이 이미 있어 뺌")
+                continue
+            flow = True
+            if item["options"] is not None:
+                fixes.append(f"{_said(item)}: 흐름의 다른 안은 다른 흐름(flows)에 있어 선택지를 뺌")
+                item["options"] = None
         out.append(item)
+    if not flow:
+        item = _flow_item(stages, used)
+        used.add(item["id"])
+        fixes.append(f"흐름: 항목이 없어 「{FLOW_TITLE}」 항목을 더함")
+        out.insert(0, item)
     for g in graphics:
         if g["name"] not in told:
             item = _graphic_item(g, used)
@@ -490,22 +539,24 @@ def _items(items, graphics, moves, base, scope, fixes):
             fixes.append(f"새 그림 {g['name']}: 항목이 없어 「{item['title']}」 항목을 더함")
             out.append(item)
     if scope:
-        kept = []
-        for item in out:
-            if item["kind"] in KEEP_IN_SCOPE or any(motion_parts.in_scope(p, scope) for p in item["parts"]):
-                kept.append(item)
-            else:
-                fixes.append(f"항목 {item['title'] or item['id']}: 고칠 범위에 없어 뺌")
-        out = kept
+        out = [item for item in out if _in_scope(item, scope, moves, fixes)]
+    over = len(out) - MAX_ITEMS
+    if over > 0:
+        cut = [k for k in range(len(out)) if out[k]["kind"] not in CAP_KEEPS][-over:]
+        fixes += [f"{_said(out[k])}: 항목 {len(out)}개 → {MAX_ITEMS}개 (상한이라 뒤의 항목을 뺌)" for k in cut]
+        out = [item for k, item in enumerate(out) if k not in cut]
     return out
 
 
 def _ways(x, where, fixes):
     """The ways of an ask: at most MAX_WAYS, the last SKIP (moved there, or added when missing; its name SKIP_LABEL, it
-    adds nothing), said."""
+    adds nothing; a second one left out), said."""
     out, used, skip = [], set(), None
     for j, w in enumerate(_list(x, f"{where} 방법")):
         w = _obj(w, f"{where} 방법 {j + 1}", WAY_KEYS, WAY_KEYS)
+        if w["id"] == SKIP and skip is not None:
+            fixes.append(f"{where}: 「{SKIP_LABEL}」가 둘 이상이라 앞의 것만 둠")
+            continue
         wid = _unique(w["id"], used, f"{where} 방법 {j + 1}", fixes)
         label = _text(w["label"], MAX_LABEL, f"{where} 방법 {j + 1} 이름", fixes)
         at = f"{where} 방법 {label}" if label.strip() else f"{where} 방법 {wid}"
@@ -558,11 +609,12 @@ def clean_plan(answer, base, scope=None):
     graphic of an item the plan has not got, a mark offered that cannot be brought in) are refused (ValueError, in
     Korean); the rest is fitted and said: a length other than a base's is the base's, one from rest is cut into
     motion_edit.FRAMES; the stages (and each other flow's) put in order from 0 to the end; texts and lists cut to their
-    limits; a repeated id renamed with _2; an item's `base` true only where the base moves one of its parts; every
-    graphic with one graphic item; a graphic's stages within the stage count, its candidates cleaned (none left:
-    refused) and its pick within them; every ask's last way SKIP; with a `scope` (a list of parts; None or [] limits
-    nothing) only the items of a part in it, and the flow and graphic items. The designer's fields are False / "" when
-    absent, the picks 0 and None."""
+    limits; a repeated id renamed with _2; an item's `base` true only where the base moves one of its parts; one flow
+    item (with no options: its choices are the flows) and one item for every graphic, the other items past MAX_ITEMS
+    left out from the back; a graphic's stages within the stage count, its candidates cleaned (none left: refused) and
+    its pick within them; every ask's last way SKIP; with a `scope` (a list of parts; None or [] limits nothing) only
+    the items of a part in it (their parts cut to the scope), and the flow, graphic and mark items. The designer's
+    fields are False / "" when absent, the picks 0 and None. A cleaned plan cleans to itself."""
     p = _obj(answer, "연출안", KEYS, KEYS)
     fixes = []
     frames = _whole(p["frames"], "길이")
@@ -580,7 +632,7 @@ def clean_plan(answer, base, scope=None):
     stages = _stages(p["stages"], frames, fixes, "흐름 구간")
     flows = _flows(p["flows"], frames, fixes)
     graphics = _graphics(p["graphics"], len(stages), frames, fixes)
-    items = _items(p["items"], graphics, base_parts(base), base, scope or [], fixes)
+    items = _items(p["items"], stages, graphics, base_parts(base), base, scope or [], fixes)
     return {"read": read, "frames": frames, "stages": stages, "flows": flows, "items": items, "graphics": graphics,
             "asks": _asks(p["asks"], fixes)}, fixes
 

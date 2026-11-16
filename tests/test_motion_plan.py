@@ -54,8 +54,7 @@ PLAN = {
                "stages": [_stage("참음", "오래 참습니다.", 0, 24), _stage("폭발", "터집니다.", 24, 30, "snap"),
                           _stage("활활", "탑니다.", 30, 50), _stage("가라앉음", "돌아옵니다.", 50, 60)]}],
     "items": [
-        _item("flow", "flow", "흐름", options={"multi": False, "list": [_option("main", "한순간에 터짐", True),
-                                                                      _option("slow", "천천히 끓어오름", False)]}),
+        _item("flow", "flow", "흐름"),   # (its other choices are the flows)
         _item("face", "face", "얼굴", base=True, parts=["eyes", "brows", "mouth", "cheeks"]),
         _item("body", "body", "몸 · 팔", parts=["body"], motion="surprised",
               options={"multi": True, "list": [_option("shrink", "움츠림", True), _option("jump", "들썩임", True),
@@ -204,6 +203,14 @@ def test_skip_is_moved_last_and_the_ways_are_capped():
     assert len(fixes) == 2
 
 
+def test_a_second_skip_is_left_out():
+    p = copy.deepcopy(PLAN)
+    p["asks"][0]["ways"].insert(1, _way(motion_plan.SKIP, motion_plan.SKIP_LABEL))
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert [w["id"] for w in plan["asks"][0]["ways"]] == ["two_sides", "head_ring", "aura", motion_plan.SKIP]
+    assert any("둘 이상" in f for f in fixes)
+
+
 def test_with_no_base_nothing_is_the_bases():
     plan, fixes = motion_plan.clean_plan(PLAN, base=None)
     assert not any(i["base"] for i in plan["items"]) and sum("베이스가 없어" in f for f in fixes) == 2
@@ -220,11 +227,61 @@ def test_a_graphic_with_no_item_gets_one_and_a_second_item_is_dropped():
     assert [i["id"] for i in plan["items"] if i["kind"] == "graphic"] == ["fire"] and fixes
 
 
-def test_a_scope_keeps_its_items_and_the_flow_and_graphics():
+def test_a_scope_keeps_its_items_cut_to_it_and_the_flow_graphic_and_mark_items():
     plan, fixes = motion_plan.clean_plan(PLAN, base=angry(), scope=["eyes"])
-    assert [i["id"] for i in plan["items"]] == ["flow", "face", "fire"] and len(fixes) == 2
-    plan, _ = motion_plan.clean_plan(PLAN, base=angry(), scope=["mark"])
-    assert [i["id"] for i in plan["items"]] == ["flow", "fire", "anger_mark"]
+    assert [i["id"] for i in plan["items"]] == ["flow", "face", "fire", "anger_mark"]
+    assert plan["items"][1]["parts"] == ["eyes"] and plan["items"][1]["base"] is True
+    assert len(fixes) == 2 and any("몸" in f and "고칠 범위에 없어 뺌" in f for f in fixes)
+    again, more = motion_plan.clean_plan(plan, base=angry(), scope=["eyes"])
+    assert again == plan and more == []
+    p = copy.deepcopy(PLAN); p["items"][4]["parts"] = []; p["items"][4]["base"] = False
+    plan, _ = motion_plan.clean_plan(p, base=angry(), scope=["mouth"])
+    assert [i["id"] for i in plan["items"]] == ["flow", "face", "fire", "anger_mark"]
+
+
+def test_a_base_item_cut_to_parts_the_base_does_not_move_is_no_longer_the_bases():
+    p = copy.deepcopy(PLAN); p["items"][1]["parts"] = ["eyes", "arm_R"]
+    plan, fixes = motion_plan.clean_plan(p, base=angry(), scope=["arm_R"])
+    face = next(i for i in plan["items"] if i["id"] == "face")
+    assert face["parts"] == ["arm_R"] and face["base"] is False
+    assert motion_plan.clean_plan(plan, base=angry(), scope=["arm_R"]) == (plan, [])
+
+
+def test_there_is_one_flow_item_with_no_options():
+    p = copy.deepcopy(PLAN); del p["items"][0]
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    flow = plan["items"][0]
+    assert flow["kind"] == "flow" and flow["title"] == "흐름" and flow["summary"] == PLAN["stages"][0]["about"]
+    assert flow["options"] is None and len(fixes) == 1
+    p = copy.deepcopy(PLAN)
+    p["items"][0]["options"] = {"multi": False, "list": [_option("main", "한순간에 터짐", True)]}
+    p["items"].append({**copy.deepcopy(PLAN["items"][0]), "id": "flow_again"})
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert [i["id"] for i in plan["items"] if i["kind"] == "flow"] == ["flow"] and plan["items"][0]["options"] is None
+    assert len(fixes) == 2
+
+
+def test_past_the_cap_the_other_items_go_from_the_back_and_the_plan_cleans_to_itself():
+    p = copy.deepcopy(PLAN)
+    del p["items"][3]                                             # (the graphic's item: added back)
+    p["items"] += [_item(f"extra{k}", "head", f"고개 {k}", parts=["head"]) for k in range(8)]
+    assert len(p["items"]) == motion_plan.MAX_ITEMS
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert len(plan["items"]) == motion_plan.MAX_ITEMS
+    assert [i["id"] for i in plan["items"]][-2:] == ["extra6", "rocketfire"]
+    assert any("상한" in f and "고개 7" in f for f in fixes)
+    plan["items"][-1]["comment"] = "더 뾰족하게"; plan["items"][-1]["removed"] = True
+    again, more = motion_plan.clean_plan(plan, base=angry())
+    assert again == plan and more == []
+
+
+def test_the_flows_and_the_candidates_are_capped():
+    p = copy.deepcopy(PLAN)
+    p["flows"] = [dict(copy.deepcopy(PLAN["flows"][0]), id=f"slow{k}") for k in range(motion_plan.MAX_FLOWS + 1)]
+    p["graphics"][0]["candidates"].append(copy.deepcopy(PLAN["graphics"][0]["candidates"][1]))
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert len(plan["flows"]) == motion_plan.MAX_FLOWS
+    assert len(plan["graphics"][0]["candidates"]) == motion_plan.MAX_CANDIDATES and len(fixes) == 2
 
 
 def test_the_graphic_span_follows_its_stages():
