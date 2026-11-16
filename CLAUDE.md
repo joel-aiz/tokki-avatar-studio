@@ -139,7 +139,8 @@
 ## 모션 만들기
 
 스튜디오 모션 탭의 '+' 카드로 디자이너가 말로 부탁해 모션을 만든다(`pipeline/motion_edit.py`, `motion_graphics.py`, `motion_style.py`,
-`motion_brief.py`, `motion_parts.py`, `user_motions.py`, `motion_ai.py`, `local_settings.py`, `catalog/studio/create.js`·`brief.js`·`settings.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
+`motion_plan.py`, `motion_brief.py`, `motion_parts.py`, `user_motions.py`, `motion_ai.py`, `local_settings.py`, `tools/motion_layers.py`,
+`catalog/studio/create.js`·`plan.js`·`brief.js`·`settings.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
 자주 틀린 규칙:
 
 - 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`·엔진 묶음에는
@@ -158,9 +159,12 @@
   그림이 더 크고 덜 움직인다: 알려진 한계다.
 - 기호의 모양·색·자리나 리깅의 기준점(`geometry["marks"]`)을 바꾸면 `.venv/bin/python tools/motion_graphics_reference.py`로
   `catalog/motion_graphics_reference.json`을 다시 쓴다(안 하면 `tests/test_motion_graphics.py`가 실패). AI의 팔레트는 `generated.py`의 색 상수에서 읽으므로 색을 바꾸면 팔레트도 바뀐다.
+- 코드 모션을 고치거나 더하거나 감정 모션 가이드의 모션 표를 고치면 `.venv/bin/python tools/motion_layers.py`로 `catalog/motion_layers.json`(연출안이 빌려 올
+  코드 모션마다의 이름표·길이·설명·움직이는 부위)을 다시 쓴다(안 하면 `tests/test_motion_layers.py`가 실패). 빌려 올 수 있는 것은 코드 모션(`motions.ALL`)뿐이다.
 - 「기호」 칸에서 가져온 기존 기호(`mark`, `motion_brief.IMPORTABLE`)는 `imported_graphic`으로 새 그림이 되고, 베이스의 같은 기호는 `drop`에 들어가 빠져 두 번 보이지 않는다
   (`studio_server.drop_base_mark` · `without_played_mark`). 화면이 보낸 `mark`가 목록에 없으면 400이다. 만든 모션에는 기호 칸에서 고른 기호만 나온다:
   목록의 다른 기호는 베이스 것도 AI가 재생한 것도 뺀다(`unpicked_marks` · `drop_unpicked_marks` · `without_unpicked_clips`, 베이스 프리뷰도). 목록에 없는 기호(관자놀이 땀 등)는 둔다.
+  연출안의 기호 항목은 베이스의 기호를 빼거나 「기호 칸에서 고르기」로 기호 칸을 바꾸자고 제안할 뿐이다.
 - 「이어서 고치기」의 이전 시안은 서버에 저장된 시안의 정리된 편집 층뿐이다. 요청 본문이 준 편집 층은 읽지 않는다.
 - 가져온 Lottie가 베이스가 되면 그 이름은 `import:<id>`다(`build/motion_imports/`, 최근 20개). 베이스를 이름으로 찾는 곳은 모두 `studio_server.base_motion` 한 곳을 거치고 `all_motions()`로 직접 찾지 않는다.
 - AI의 답은 이미 돈이 들었다. 맞출 수 있는 것(범위·길이·겹침·관절)은 자르거나 빼고 「고친 곳」에 적는다. 거절은 모르는 이름과 형식이 틀린 값에만.
@@ -176,22 +180,24 @@
 - 재료(채널·기호·효과·몸짓)는 리깅 탭 쪽(`face_channels.py`, `rig_pose.py`)에서 늘린다. `motion_edit.build`는 기호·효과·몸짓·팔 앞 사본의 재생을
   `rig_pose`와 따로 구현하고 있어서, `rig_pose`의 재생 규칙을 고치면 `build`의 같은 부분도 고친다.
 - 부위 판정은 `motion_parts.part_of_track` 한 곳이다. 새 기호·효과·몸짓·뼈를 더하면 그 트랙이 올바른 부위로 가는지 `tests/test_motion_parts.py`가 본다.
-- 지시서는 부위별 줄(선택지 칩), 단계표, 만들 수 없는 항목으로 이루어진다. 줄의 선택지 표는 `motion_brief.CHOICES` 한 곳이고, 화면은 서버가 준 목록(`page_choices`)으로 칩을 그린다.
-  재료를 더하거나 이름을 바꾸면 `CHOICES`를 고친다. 몸짓 칩의 부위는 몸짓이 실제로 재생하는 트랙이 가는 부위다(`gesture_parts`: 깡충은 몸·양팔·고개, 얼굴은 아님).
-- 시간은 단계표 한 곳에서 정한다. 부위별 타이밍 막대는 없다. 줄의 움직이는 때는 그 줄의 칸이 있는 단계들의 처음~끝이고, 새 그림의 보이는 때는 그 그림의 칸이 있는 첫 단계부터
-  마지막 단계까지다(사이 빈 칸은 서버가 「보임」으로 채우고 「고친 곳」에 적는다. 칸이 하나도 없는 그림은 모든 단계가 「보임」이고, 카드는 그 경우 만들기를 막는다).
-- 지시서에 맞추는 것(길이·기준점·크기·자리·영역·그림의 보이는 때)은 서버가 한다(`motion_brief.prepare`·`apply_brief`). 줄의 움직이는 때(6프레임 넘게 어긋남)·움직임·개수·고른 칩의
-  재료를 쓰지 않음은 경고만. 칩 경고는 베이스가 없을 때만 낸다(베이스가 이미 하는 것일 수 있다: 알려진 한계). 지시서의 `parts`는 읽지 않고 줄과 그림에서 계산한다.
-- 요청 중 지금 재료로 만들 수 없는 것은 지시서의 `impossible`(AI가 판단, 디자이너는 고치지 않음)로 카드 아래에 보이고, 「이 항목은 빼고 만들기」를 켜야 만든다. 서버는 AI를 부르기 전에 400으로 거절한다:
-  만들 항목이 없는 지시서(칩이 있는 줄·새 그림·고른 기호가 없음), `ignoreImpossible: true` 없이 만들 수 없는 항목이 있는 지시서, 옛 모양(`timeline`)의 지시서. 옛 지시서는 변환하지 않는다.
+- 연출안(`motion_plan.clean_plan`)은 항목(흐름·얼굴·고개와 시선·몸과 팔·새 그림·기호)마다 쉬운 문장, 빌려 온 코드 모션, 선택지를 가진다. 흐름 항목은 하나이고 선택지·✕가 없으며
+  다른 흐름은 `flows`에만 있다. 베이스의 층도 항목(`base: true`, `base_parts`)이고 ✕는 그 층을 `drop`으로 뺀다(`plan_drop`, 같은 기준). 카드는 `plan.js`, AI의 글은 `esc`로만.
+- 시간은 흐름의 구간 한 곳에서 정한다. 새 그림의 보이는 때는 그 그림의 첫 구간 시작부터 끝 구간 끝까지다(`graphic_span`). 문장과 시간만 바뀌는 선택은 화면에서 바로 반영하고(AI 없음),
+  새 그림이 더해지는 방법은 「다시 다듬기 필요」로 「다시 다듬기」를 거친다.
+- 연출안에 맞추는 것(길이·뺀 베이스의 층·고른 모양·기준점·크기·자리·영역·그림의 보이는 때)은 서버가 한다(`motion_brief.prepare`, `plan_drop`, `lock_shapes`, `motion_brief.apply_brief`
+  의 `plan_frame`). 고른 모양 후보는 고정이다: 만드는 AI는 키만 더하고 서버가 조각·pivot·도형을 덮어쓴다. 움직임·개수는 경고만(`motion_brief.graphic_warnings`).
+- 그대로 만들 수 없는 요청은 연출안의 `asks`(AI가 판단)로 보이고 대신할 방법을 하나 골라야 만든다(마지막은 늘 「빼고 만들기」). 서버는 AI를 부르기 전에 400으로 거절한다:
+  `plan_block`의 문장(만들 항목 없음 → 방법 안 고름 → 새 그림이 더해지는 방법을 고름, 화면의 `planBlock`과 같은 순서·문구), 옛 지시서(`brief`)가 든 본문(`OLD_PLAN`). 옛 지시서는 변환하지 않는다.
+- 「다시 다듬기」는 요청 글과 모든 코멘트, 지금 카드를 보낸다. 같은 요청 글이면 코멘트 없는 항목은 서버가 디자이너가 둔 그대로 되돌리고(`keep_uncommented`), 코멘트로 고쳐 쓰인 항목은
+  `revised`(「코멘트 반영」)다. 요청 글이 바뀌었으면(`planRequest`와 다르면) 통째로 새로 받는다. 코멘트는 「이대로 만들기」에서 모양과 구간 시간을 바꾸지 않는다.
 - 범위 밖 변경은 되돌리지 않고 보인다. 되돌리기는 AI 없이 편집 층에서(`motion_parts.revert_part`).
 - 고칠 범위는 드롭다운 체크 목록이다(`create.js`의 `createScopeParts`). 처음에 모두 골라져 있고, 모두 고르면 모션 전체(범위를 보내지 않는다), 하나도 없고
   「사용자 설정」 박스도 없으면 두 만들기를 막는다(`createScopeEmpty`). 베이스·기호는 목록을 바꾸지 않는다. 고른 부위는 프리뷰에 쉬는 자세의 조각 박스로 보이고
   (`studio_server.part_boxes`, 기호는 기호 자리의 정사각형, 모두 골랐으면 전체를 감싼 박스 하나: `brief.js`의 `scopeBoxesSvg`), 「박스 표시」로 그 박스와
   「사용자 설정」 박스를 함께 숨긴다.
 - 「사용자 설정」 박스는 고칠 부위(일부만 골랐을 때, 부위의 조각 하나라도 박스가 절반 이상 덮는 부위: 한쪽 눈·한쪽 볼만 덮어도 들어간다)와 새 그림의 자리를
-  함께 정한다(`motion_brief.seat_in_area`·`area_brief`). AI의 지시서와 지시서 없는 만들기에서 이번에 새로 생긴 그림만 박스에 앉히고,
-  디자이너가 고친 지시서나 지시서가 있는 만들기의 AI 요청에는 박스를 더하지 않는다. 지시서 없는 만들기는 박스보다 큰 그림만 줄이고 키우지 않는다.
+  함께 정한다(`motion_brief.seat_in_area`·`area_brief`). AI의 연출안과 연출안 없는 만들기에서 이번에 새로 생긴 그림만 박스에 앉히고,
+  디자이너가 고친 것이나 연출안이 있는 만들기의 AI 요청에는 박스를 더하지 않는다. 연출안 없는 만들기는 박스보다 큰 그림만 줄이고 키우지 않는다.
 
 ## 얼굴 연기(액팅)
 
