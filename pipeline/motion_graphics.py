@@ -667,15 +667,10 @@ def fit_coords(graphic, fixes):
         dy = y1 - SHAPE_COORD if y1 > limit else y0 + SHAPE_COORD if y0 < -limit else 0.0
         if all(abs(k["x"] + dx) <= MOVE and abs(k["y"] + dy) <= MOVE
                for p in graphic["pieces"] for k in p["keys"]):
-            fixes.append(f"그림 {name}: 도형이 기준점에서 ±{SHAPE_COORD:g}r 밖이라 모양 그대로 옮김 "
-                         f"(도형을 x {-dx:+.2f}·y {-dy:+.2f}r, 키를 반대로)")
+            fixes.append(f"그림 {name}: 도형이 기준점에서 {SHAPE_COORD:g}r을 넘어 모양 그대로 옮김")
             return _moved_whole(graphic, dx, dy)
-        why = f"옮기면 키의 이동이 ±{MOVE:g}r를 넘어"
-    else:
-        why = "옮겨도 들지 않아" if keyed else "옮길 키가 없어"
     s = SHAPE_COORD / max(-x0, -y0, x1, y1)  # (not rounded: a huge drawing's s would round to 0)
-    fixes.append(f"그림 {name}: 도형이 기준점에서 ±{SHAPE_COORD:g}r 밖이고 {why} "
-                 f"{f'{s:.2f}' if s >= 0.005 else f'{s:.2g}'}배로 줄임")
+    fixes.append(f"그림 {name}: 도형이 기준점에서 {SHAPE_COORD:g}r을 넘어 모양 그대로 {s:.2f}배로 줄임")
     return _scaled(graphic, s)
 
 

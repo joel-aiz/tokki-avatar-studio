@@ -204,21 +204,21 @@ def test_a_shape_past_the_limit_is_moved_whole_and_looks_the_same(no_canvas_fit)
     [g] = motion_graphics.clean_graphics([_graphic("M10 0L30 0L30 5Z")], 60, fixes)
     assert [x for x, _ in _points(g)] == [0.0, 20.0, 20.0]  # (moved 10 r left, the shape as it was)
     assert all(k["x"] == 10.0 for k in g["pieces"][0]["keys"] if k["show"])  # (the keys 10 r right: seen in place)
-    assert any("모양 그대로 옮김" in f for f in fixes) and not any("자름" in f for f in fixes), fixes
+    assert "그림 fire: 도형이 기준점에서 20r을 넘어 모양 그대로 옮김" in fixes and not any("자름" in f for f in fixes), fixes
 
 
 def test_a_shape_too_wide_to_move_is_shrunk_whole(no_canvas_fit):
     fixes = []
     [g] = motion_graphics.clean_graphics([_graphic("M-30 0L30 0L0 15Z")], 60, fixes)
     assert _points(g) == [(-20.0, 0.0), (20.0, 0.0), (0.0, 10.0)]  # (two thirds: the shape's proportions kept)
-    assert any("0.67배로 줄임" in f for f in fixes), fixes
+    assert "그림 fire: 도형이 기준점에서 20r을 넘어 모양 그대로 0.67배로 줄임" in fixes, fixes
 
 
 def test_a_move_past_the_moves_limit_shrinks_instead(no_canvas_fit):
     fixes = []
     [g] = motion_graphics.clean_graphics([_graphic("M10 0L30 0L30 5Z", keys_x=5.0)], 60, fixes)  # (10 + 5 > MOVE 12)
     assert max(x for x, _ in _points(g)) == pytest.approx(20.0, abs=0.01)
-    assert any("배로 줄임" in f for f in fixes), fixes
+    assert "그림 fire: 도형이 기준점에서 20r을 넘어 모양 그대로 0.67배로 줄임" in fixes, fixes
 
 
 def test_circles_count_in_the_extent(no_canvas_fit):
@@ -233,6 +233,7 @@ def test_huge_numbers_are_shrunk_not_refused():
     fixes = []
     [g] = motion_graphics.clean_graphics([_graphic("M0 0L1000000 0L0 5Z")], 60, fixes)
     assert max(abs(v) for p in _points(g) for v in p) <= motion_graphics.SHAPE_COORD
+    assert "그림 fire: 도형이 기준점에서 20r을 넘어 모양 그대로 0.00배로 줄임" in fixes, fixes
 
 
 def test_fit_coords_does_not_change_the_given_graphic_and_leaves_one_within_the_limit_alone():
