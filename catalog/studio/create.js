@@ -4,15 +4,15 @@
 "use strict";
 
   // ---------------------------------------------------------------- the maker (mode "create", the 모션 tab's)
-  // On the left a base (or none: from scratch), a mark to bring in as a new graphic (기호, or none) and, with a base,
-  // 고칠 범위 (전체 다시, or 일부만 and the parts; 「사용자 설정」
-  // draws a box on the preview, with or without a base: the parts it covers, and where the new graphics go), the
-  // request and up to 3 reference images (picked or dropped on the column); 지시서 만들기 asks the AI for a brief first
-  // (POST api/motion-brief, the card and the preview's areas: brief.js), 바로 만들기 asks the AI for the motion
-  // (POST api/motion-create, a job of its own on the server: the other tabs go on meanwhile; one at a time, 409
-  // while one is going). In the middle the draft played on the avatar of 편집 (POST api/motion-create/preview), with
-  // the player of the 모션 tab moved in. On the right the drafts made here, v1, v2…: what the studio fixed, what it
-  // warns of, what the AI used and said; the one shown is saved as a motion of this studio (POST api/user-motions).
+  // On the left the draft played on the avatar of 편집 (POST api/motion-create/preview), with the player of the 모션 tab
+  // moved in, and the new graphics of the draft shown under it. In the middle the request and up to 3 reference images
+  // (picked or dropped on the middle or the right column); 연출안 받기 asks the AI for a plan first (POST api/motion-plan,
+  // the card under the request: plan.js; the preview's areas: brief.js), 바로 만들기 asks the AI for the motion (POST
+  // api/motion-create, a job of its own on the server: the other tabs go on meanwhile; one at a time, 409 while one is
+  // going). On the right a base (or none: from scratch), a mark to bring in as a new graphic (기호, or none), 고칠 범위
+  // (the parts; 「사용자 설정」 draws a box on the preview, with or without a base: the parts it covers, and where the
+  // new graphics go) and the way, then the drafts made here, v1, v2…: what the studio fixed, what it warns of, what the
+  // AI used and said; the one shown is saved as a motion of this studio (POST api/user-motions).
   // The drafts are this page's: a reload starts again (the server keeps the 50 newest drafts' files).
   // 「Lottie 가져오기」 under the base takes a Lottie in (a .json picked or dropped on the column; POST api/motion-create/import):
   // one the studio exported carries its motion and becomes a base (import:<id>, listed under 「가져옴」), any other is drawn
@@ -26,8 +26,8 @@
   let createShown = 0;      // the draft in the preview (its v), 0: none
   let createContinuing = null;  // the draft the next make goes on from: {v, draftId, base, prevBase (the base box before)}
   let createGoneBase = null;    // the option that shows the base of that draft when it is no longer in the list
-  let createJob = null;     // the make (or brief) job going, as api/jobs/<id> gives it
-  let createJobKind = "";   // what it is: "create" (a make) or "brief" (지시서 만들기: the card opens when it is done)
+  let createJob = null;     // the make (or plan) job going, as api/jobs/<id> gives it
+  let createJobKind = "";   // what it is: "create" (a make) or "plan" (연출안 받기: the card opens when it is done)
   let createJobStart = 0;
   let createFailure = null; // {message, usage} of the last make that failed
   let createImages = [];    // the reference images attached (IMAGES_MAX): {mediaType, data (base64), name, url}
@@ -66,11 +66,11 @@
   const COVER_PART = 0.5;  // (motion_brief.COVER_PART: an area covers a part over this share of one of its pieces, or more)
   // 「사용자 설정」: while it is on one box is over the preview (drawn, dragged, pulled: brief.js's areaPointer; over the
   // avatar at rest with no draft, over the draft played with one; not while 박스 표시 is off). The box covers parts (in
-  // the list marked 「박스」, and in the scope when only some are ticked) and seats the new graphics; kept as the brief keeps an effect's area (the nearest anchor,
+  // the list marked 「박스」, and in the scope when only some are ticked) and seats the new graphics; kept as the plan keeps an effect's area (the nearest anchor,
   // r from it), so it stays on another avatar
   let createAreaOn = false;
   let createAreaBox = null;    // {anchor, box: [x0, y0, x1, y1] in r} or null (none drawn yet)
-  let createAreaFace = null;   // {key (the selection's JSON), face (as a brief's), parts: {part: [[x0, y0, x1, y1] px, ...]}}
+  let createAreaFace = null;   // {key (the selection's JSON), face (as a plan's), parts: {part: [[x0, y0, x1, y1] px, ...]}}
   let createAreaAsking = "";   // the key of the avatar whose parts are being asked
   let createAreaHeld = null;   // the parts the box covered on the avatar before, kept in the scope while those are asked
   let createAreaFailed = null; // {key, message}: why that avatar's could not be had (asked again when turned on anew)
@@ -80,36 +80,34 @@
   // The list comes with the avatar's face (api/motion-create/face's marks: the same for every avatar, the shapes in r
   // from the mark's anchor). Picked, it is drawn over the preview (brief.js's markSvg: at its anchor, or fitted in
   // 「사용자 설정」's box), its graphic is in a scope sent (고칠 범위's list is not changed by it) and `mark` goes with the
-  // brief and the make
+  // plan and the make (the plan card's 「기호 칸에서 고르기」 picks one here too)
   let createMarks = null;  // Map mark -> {label, name (the new graphic's), anchor, shapes} (cleanMarks), null till had
-  // the brief's rows and their chips, and the feelings of 표정 바탕, as the server names them (api/motion-create/face's
-  // choices, cleanChoices: {rows: [{id, label, choices: [{id, label, also}]}], feelings: [{id, label}]}), null till had
-  // (the card then names the chips by their ids)
-  let createChoices = null;
   let createMark = "";     // the mark picked, "" none
   let createPlaying = false;  // a draft plays in the preview (it plays the mark brought in: the still one is not drawn over it)
   const MARK_KEY = /^[a-z][a-z_]{0,23}$/;  // (the reference record's mark names: anger, sorry_drop, star_a…)
 
   // the body of POST api/motion-create. Going on from a draft sends it as fromDraft with that draft's own base (the
   // server reads the base from the draft all the same, so the box cannot say another); the reference images go along.
-  // A brief settled on the card goes as it is (the server keeps the make to its parts); without one, the parts ticked go
-  // as the scope (all ticked: no scope, the whole motion). The area of 「사용자 설정」 goes when one is drawn,
-  // the mark brought in when one is picked. ignoreImpossible: the brief's asks it cannot make left out (「이 항목은 빼고
-  // 만들기」 ticked; the server refuses a brief with such asks without it)
-  function createBody({ request, style, base, images, continuing, brief, scope, area, mark, ignoreImpossible = false }) {
+  // A plan settled on the card goes as the designer left it (its picks, removals and comments), with the scope it was
+  // asked with; without one, the parts ticked go as the scope (all ticked: no scope, the whole motion). The area of
+  // 「사용자 설정」 goes when one is drawn, the mark brought in when one is picked
+  function createBody({ request, style, base, images, continuing, plan, scope, area, mark }) {
     const body = { request, style: style || "reuse", base: (continuing ? continuing.base : base) || null };
     if (continuing) body.fromDraft = continuing.draftId;
     if (images?.length) body.images = images.map((im) => ({ mediaType: im.mediaType, data: im.data }));
-    if (brief) body.brief = brief;
-    else if (scope?.mode === "parts" && scope.parts.length) body.scope = { mode: "parts", parts: [...scope.parts] };
-    if (brief && ignoreImpossible) body.ignoreImpossible = true;
+    if (plan) body.plan = plan;
+    if (scope?.mode === "parts" && scope.parts.length) body.scope = { mode: "parts", parts: [...scope.parts] };
     if (area) body.area = { anchor: area.anchor, box: [...area.box] };
     if (mark) body.mark = mark;
     return body;
   }
-  // the body of POST api/motion-brief: a make's, with the avatar shown (the server sends its anchors and r back)
-  function briefBody({ request, style, base, images, scope, continuing, area, mark }) {
-    return { ...createBody({ request, style, base, images, scope, continuing, area, mark }), selection: effectiveSelection(selection) };
+  // the body of POST api/motion-plan: a make's, with the avatar shown (the server sends its anchors and r back); to
+  // refine, the card's plan and the request it was asked with (planRequest: the server keeps what has no comment when
+  // the request is the same)
+  function planBody({ request, style, base, images, scope, continuing, area, mark, plan = null, planRequest = null }) {
+    const body = { ...createBody({ request, style, base, images, scope, continuing, area, mark }), selection: effectiveSelection(selection) };
+    if (plan) Object.assign(body, { plan, planRequest });
+    return body;
   }
   // the scope the list says, with or without a base: {mode: "all", parts: []} with every part ticked (the whole motion);
   // else the parts ticked, the parts 「사용자 설정」's box covers and, with one drawn, the new graphics, then the graphic of
@@ -146,16 +144,6 @@
       }
     }
     return out;
-  }
-  // the choices of api/motion-create/face as the page keeps them: a row, a chip or a feeling that is not an id and a
-  // label (a chip's `also` a list of labels) is left out; null when no row is left
-  function cleanChoices(raw) {
-    const named = (x) => x && typeof x.id === "string" && x.id && typeof x.label === "string" && x.label;
-    const list = (v) => (Array.isArray(v) ? v : []);
-    const rows = list(raw?.rows).filter(named).map((r) => ({ id: r.id, label: r.label, choices: list(r.choices).filter(named)
-      .map((c) => ({ id: c.id, label: c.label, also: list(c.also).filter((a) => typeof a === "string" && a) })) }));
-    const feelings = list(raw?.feelings).filter(named).map((f) => ({ id: f.id, label: f.label }));
-    return rows.length ? { rows, feelings } : null;
   }
   // 기호: 「선택 안 함」 and the marks (none till the face has come), the one picked shown. When the face of the avatar shown
   // could not be had (no marks to list, or the one picked cannot be drawn on it) the box says why
@@ -217,13 +205,13 @@
     return new Set(createAreaOn && createAreaAsking && createAreaHeld ? createAreaHeld : []);
   }
   // the boxes of the parts are to be drawn over the preview (the maker open, 박스 표시 on, no card: the card's boxes take it)
-  const partBoxesWanted = () => mode === "create" && createBoxesShown && !createBrief;
+  const partBoxesWanted = () => mode === "create" && createBoxesShown && !createPlan;
   // the avatar's parts and face asked (api/motion-create/face) when 「사용자 설정」 is on, a mark is picked or the parts'
-  // boxes are shown and the avatar shown is not the one they are of, and once for the marks there are to pick and the
-  // brief's chips (the first time the maker shows); the 기호 box filled with those, and the list and the preview drawn
-  // again when they come (asked for the marks alone, the preview is left as it is)
+  // boxes are shown and the avatar shown is not the one they are of, and once for the marks there are to pick (the
+  // first time the maker shows); the 기호 box filled with those, and the list and the preview drawn again when they
+  // come (asked for the marks alone, the preview is left as it is)
   async function ensureAreaFace() {
-    if (!createAreaOn && !createMark && !partBoxesWanted() && createMarks && createChoices) return;
+    if (!createAreaOn && !createMark && !partBoxesWanted() && createMarks) return;
     const sel = effectiveSelection(selection), key = JSON.stringify(sel);
     if (createAreaFace?.key === key || createAreaAsking === key || createAreaFailed?.key === key) return;
     if (createAreaFace) {  // (another avatar's: what its box covered stays in the scope till these come)
@@ -252,10 +240,7 @@
       // (편집's mark, asked before the marks were had)
       else if (createMarkWanted && !createMark && createMarks.has(createMarkWanted)) createMark = createMarkWanted;
       createMarkWanted = "";
-    }
-    if (!createChoices) {
-      createChoices = cleanChoices(res?.choices);
-      if (createChoices && createBrief) renderBrief();  // (a card opened before they came: its chips named)
+      if (createPlan) renderPlan();  // (a card opened before they came: its 「기호 칸에서 고르기」 can go now)
     }
     renderCreateMark();  // (the marks, or why there are none to show)
     if (createAreaOn || createMark || partBoxesWanted()) areaRedraw();
@@ -279,14 +264,14 @@
   function areaRedraw() {
     renderCreateScope();
     if (mode !== "create") return;
-    if (createBrief || !createDrafts.some((x) => x.v === createShown)) { showCreateDraft(); return; }
+    if (createPlan || !createDrafts.some((x) => x.v === createShown)) { showCreateDraft(); return; }
     ensureAreaFace();
     renderBriefOverlay();
     areaSay();
   }
   // the preview's line: the area's alone with no draft shown, after the draft's with one (none while a card is open)
   function areaSay() {
-    if (mode !== "create" || createBrief) return;
+    if (mode !== "create" || createPlan) return;
     // (no draft and no base: the area's line alone; a base played keeps its line before it)
     if (!createDrafts.some((x) => x.v === createShown) && !$("create-base").value) { if (createAreaOn) createStatus(areaStatus()); return; }
     createStatus(createDraftLine + (createAreaOn ? ` · ${areaStatus()}` : ""));
@@ -312,15 +297,16 @@
     return `<figure class="create-graphic">${src ? `<img src="${src}" alt="${esc(g.name)}">` : ""}` +
       `<figcaption><b>${esc(g.name)}</b><span>${esc(ANCHOR_NAMES.get(g.anchor) || g.anchor)}</span></figcaption></figure>`;
   }
-  // the way, the draft gone on from, the part put back and the brief, as the small tags on a draft's row ("활용 우선",
-  // "v1에서", "눈 되돌림", "지시서")
+  // the way, the draft gone on from, the part put back and the plan (or the brief of a draft kept before plans), as the
+  // small tags on a draft's row ("활용 우선", "v1에서", "눈 되돌림", "연출안")
   function draftTags(d) {
     const tags = [], way = CREATE_STYLES.get(d.style);
     if (way) tags.push([way.tag, `방식: ${way.label}`]);
     const from = d.from && createDrafts.find((x) => x.draftId === d.from);
     if (from) tags.push([`v${from.v}에서`, `v${from.v}에서 이어서 고친 시안`]);
     if (typeof d.revertOf === "string") tags.push([`${partLabel(d.revertOf)} 되돌림`, "AI 없이 이 부위만 이전 것으로 되돌린 시안"]);
-    if (d.brief) tags.push(["지시서", "지시서를 고쳐서 만든 시안"]);
+    if (d.plan) tags.push(["연출안", "연출안을 골라서 만든 시안"]);
+    else if (d.brief) tags.push(["지시서", "연출안 전의 지시서로 만든 시안"]);
     if (d.area) tags.push(["사용자 설정", "프리뷰에 그린 박스로 고칠 부위와 새 그림의 자리를 정한 시안"]);
     if (typeof d.mark === "string" && d.mark) tags.push([`기호: ${markLabel(d.mark)}`, "기존 기호를 새 그림으로 가져와 고친 시안"]);
     return tags.map(([text, title]) => `<span class="create-tag" title="${esc(title)}">${esc(text)}</span>`).join("");
@@ -342,7 +328,7 @@
   // in the history)
   function openCreate() {
     if (typeof releaseMotionPick === "function") releaseMotionPick();  // (motion.js; not loaded in the maker's node tests)
-    closeBrief();
+    closePlan();
     clearContinuing(false);
     setCreateBase("");
     setCreateMark("");
@@ -366,7 +352,7 @@
   let createMarkWanted = "";
   function editMotion(name) {
     setMode("create");
-    closeBrief();
+    closePlan();
     clearContinuing(false);
     setCreateBase(name);
     setCreateMark("");
@@ -390,12 +376,12 @@
   $("btn-create-back").onclick = () => setMode("motion");
   $("btn-create-settings").onclick = () => openSettings();
 
-  // the avatar's preview (#frame) and the player under it move into the maker's middle column while it is open
+  // the avatar's preview (#frame) and the player under it move into the maker's left column while it is open
   function createPlaceStage(inCreate) {
     const holder = $("frame").parentElement, player = $("player");
     if (inCreate) { if (holder.parentElement !== $("create-stage")) $("create-stage").prepend(holder, player); }
     else if (holder.parentElement === $("create-stage")) $("current").after(holder, player);
-    if (!inCreate) $("brief-overlay").hidden = true;  // (the brief's boxes are the maker's: shown again on coming back)
+    if (!inCreate) $("brief-overlay").hidden = true;  // (the overlay's boxes are the maker's: shown again on coming back)
     $("btn-create-boxes").hidden = !inCreate;
   }
   // 박스 표시 (on the preview's corner): the boxes over the preview, the parts' and 「사용자 설정」's, shown or hidden. The
@@ -427,7 +413,7 @@
     renderCreateContinuing();
     renderCreateImage();
     renderCreateForm();
-    renderBrief();
+    renderPlan();
     renderCreateHistory();
     showCreateDraft();
     if (!aiSettings) loadAiSettings().then(renderCreateSend).catch(() => renderCreateSend());
@@ -570,18 +556,20 @@
     createContinuing = { v: d.v, draftId: d.draftId, base: d.base || null, mark: typeof d.mark === "string" ? d.mark : "",
                          prevBase: createContinuing ? createContinuing.prevBase : $("create-base").value,
                          prevMark: createContinuing ? createContinuing.prevMark : createMark };
-    // (a card bound to another draft, its own brief or one asked going on from it, is not this draft's: 이대로 만들기
+    // (a card bound to another draft, its own plan or one asked going on from it, is not this draft's: 이대로 만들기
     // would make from that draft while the chip says this one)
-    const bound = createBrief ? createBrief.own ?? createBrief.asked.continuing?.v ?? null : null;
-    if (bound !== null && bound !== d.v) closeBrief();
+    const bound = createPlan ? createPlan.own ?? createPlan.asked.continuing?.v ?? null : null;
+    if (bound !== null && bound !== d.v) closePlan();
     renderCreateContinuing();
-    // a draft made from a brief: the card opens with that brief, no AI asked (a field changed and 이대로 만들기 goes on
-    // from the draft; 다시 해석 asks the AI with it). Its graphics are the draft's own: not edited on the preview
-    if (d.brief) {
-      openBrief({ brief: d.brief, fixes: [], usage: null, mode: d.mode, face: null, fresh: [], own: d.v },
-                { request: d.request, base: d.base || null, style: d.style, continuing: createContinuing,
-                  mark: createContinuing.mark });
-    }
+    // a draft made from a plan: the card opens with that plan as the designer left it (picks, removals, shapes,
+    // comments), no AI asked (이대로 만들기 goes on from the draft; 다시 다듬기 asks the AI with it). Its graphics are the
+    // draft's own: not edited on the preview, and its shapes have no pictures (only a plan job draws them). A draft kept
+    // before plans (a brief of any form) opens no card: its request is put back to ask a plan anew
+    if (d.plan) {
+      openPlan({ plan: d.plan, fixes: [], usage: null, mode: d.mode, face: null, fresh: [], checks: {}, candidates: {}, own: d.v },
+               { request: d.request, base: d.base || null, style: d.style, continuing: createContinuing,
+                 mark: createContinuing.mark });
+    } else if (d.brief && typeof d.request === "string") $("create-request").value = d.request;
     $("create-request").focus();
   }
   // ✕, or the make taken by the server: the base box is the designer's again, with what they had chosen (restore: false when
@@ -595,8 +583,8 @@
       if (sel.value !== c.prevBase) sel.value = "";  // (a motion that is gone since: none)
       setCreateMark(c.prevMark);
     }
-    // (a card opened from that draft's own brief goes with it: nothing left to go on from)
-    if (c && createBrief?.own && createBrief.asked.continuing === c) closeBrief();
+    // (a card opened from that draft's own plan goes with it: nothing left to go on from)
+    if (c && createPlan?.own && createPlan.asked.continuing === c) closePlan();
     renderCreateScope();  // (the base box set here: the chips by it)
   }
   $("btn-create-continue-cancel").onclick = () => clearContinuing();
@@ -619,24 +607,25 @@
   }
   // (a reference image goes to the AI in both connections: Claude Code takes it as a stream-json message,
   // motion_ai._ask_claude_code; so ＋ 이미지 is never turned off by the connection)
-  // (nothing chosen in 고칠 범위 stops 지시서 만들기 and 바로 만들기, the card's 바로 만들기 and 다시 해석 too: they go with that
-  // scope; the card's 이대로 만들기 goes with the brief's own rows, and is stopped by what briefBlock says, written over it)
+  // (nothing chosen in 고칠 범위 stops 연출안 받기 and 바로 만들기, the card's 연출안 없이 바로 만들기 and 다시 다듬기 too: they go
+  // with that scope; the card's 이대로 만들기 goes with the scope the plan was asked with, and is stopped by what planBlock
+  // says, written over it)
   const SCOPE_NONE = "고칠 범위를 하나 이상 골라 주세요";
   function renderCreateForm() {
     const busy = !!createJob, blocked = createBlocked(), empty = createScopeEmpty() ? SCOPE_NONE : "";
-    const doing = createJobKind === "brief" ? "지시서를 받는 중입니다" : "만드는 중입니다";
-    const ask = $("btn-create-brief"), make = $("btn-create-make");
+    const doing = createJobKind === "plan" ? "연출안을 받는 중입니다" : "만드는 중입니다";
+    const ask = $("btn-create-plan"), make = $("btn-create-make");
     ask.disabled = make.disabled = busy || !!blocked || !!empty;
-    ask.textContent = busy && createJobKind === "brief" ? "지시서를 받는 중…" : "지시서 만들기";
-    make.textContent = busy && createJobKind !== "brief" ? "만드는 중…" : "바로 만들기";
+    ask.textContent = busy && createJobKind === "plan" ? "연출안을 받는 중…" : "연출안 받기";
+    make.textContent = busy && createJobKind !== "plan" ? "만드는 중…" : "바로 만들기";
     ask.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : empty ||
-      "Claude가 먼저 요청을 읽어 지시서(부위별 움직임, 단계, 새 그림의 자리·크기·움직임, 만들 수 없는 항목)를 채웁니다. 고친 뒤 그대로 만듭니다");
-    make.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : empty || "지시서 없이 이 요청으로 바로 모션을 만들어 달라고 합니다");
-    const card = $("create-brief"), stop = createBrief ? briefBlock(createBrief) : "";
-    const line = card.querySelector(".brief-block");
+      "Claude가 먼저 요청을 읽어 연출안(항목마다 무엇이 언제 어떻게 움직이는지, 빌려 온 기존 모션, 새 그림의 모양 후보, 그대로 만들 수 없는 요청)을 씁니다. 고르고 코멘트를 단 뒤 만듭니다");
+    make.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : empty || "연출안 없이 이 요청으로 바로 모션을 만들어 달라고 합니다");
+    const card = $("create-plan"), stop = createPlan ? planBlock(createPlan) : "";
+    const line = card.querySelector(".plan-block");
     if (line) { line.textContent = stop; line.hidden = !stop; }
     card.querySelectorAll("button[data-act='make']").forEach((b) => { b.disabled = busy || !!blocked || !!stop; });
-    $("create-brief").querySelectorAll("button[data-act='direct'], button[data-act='reask']")
+    card.querySelectorAll("button[data-act='direct'], button[data-act='refine']")
       .forEach((b) => { b.disabled = busy || !!blocked || !!empty; });
     renderCreateProgress();
   }
@@ -949,30 +938,31 @@
     $("create-progress-text").textContent = createFailure
       ? createFailure.message + (createFailure.usage ? ` · 쓴 양: ${usageText(createFailure.usage)}` : "") : "";
   }
-  // the request box's text (`fallback` when it is empty: a brief's own request), or "" said
+  // the request box's text (`fallback` when it is empty: a plan's own request), or "" said
   const requestText = (fallback = "") => {
     const request = $("create-request").value.trim() || fallback;
     if (!request) { toast("요청을 적어 주세요"); $("create-request").focus(); }
     return request;
   };
-  // 바로 만들기 (the boxes as they are, the parts ticked as the scope; none chosen: not sent), and 이대로 만들기 (a brief settled on the card: made
-  // with what the brief was asked with, its base and the draft it goes on from, and the request and images as they are
-  // now; the request the brief was asked with when the box is empty). Taken, the card is done. Whether the server took it.
-  // The area of 「사용자 설정」 goes along as it is now (none when it is off or no box is drawn), with a brief too (kept on
-  // the draft); the mark brought in is the one picked now, with a brief the one it was asked with (its graphic is in it);
-  // ignoreImpossible with a brief whose asks it cannot make are left out on the card
-  async function makeMotion({ brief = null, ignoreImpossible = false } = {}) {
+  // 바로 만들기 (the boxes as they are, the parts ticked as the scope; none chosen: not sent), and 이대로 만들기 (a plan settled
+  // on the card, as the designer left it: made with what the plan was asked with, its base, its scope and the draft it
+  // goes on from, and the request and images as they are now; the request the plan was asked with when the box is
+  // empty). Taken, the card is done. Whether the server took it. The area of 「사용자 설정」 goes along as it is now (none
+  // when it is off or no box is drawn), with a plan too (kept on the draft); the mark brought in is the one in the 기호
+  // 칸 now (with a plan going on from a draft, that draft's: planMakeMark)
+  async function makeMotion({ plan = null } = {}) {
     if (createJob) return false;
-    if (!brief && createScopeEmpty()) { toast(SCOPE_NONE); return false; }
-    const request = requestText(brief ? createBrief.asked.request : "");
+    if (!plan && createScopeEmpty()) { toast(SCOPE_NONE); return false; }
+    const card = plan ? createPlan : null;
+    const request = requestText(card ? card.asked.request : "");
     if (!request) return false;
-    const from = brief ? createBrief.asked
+    const from = card ? { ...card.asked, mark: planMakeMark(card) }
       : { base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
-          mark: createContinuing ? createContinuing.mark : createMark };
+          mark: createContinuing ? createContinuing.mark : createMark, scope: createScope() };
     const body = createBody({ request, style: from.style, base: from.base, images: createImages, continuing: from.continuing,
-                              brief, scope: brief ? null : createScope(), area: createArea(), mark: from.mark, ignoreImpossible });
+                              plan, scope: from.scope, area: createArea(), mark: from.mark });
     const asked = { request, base: body.base, style: body.style, from: body.fromDraft || null, images: createImages.length };
-    // (the draft this make goes on from: another 이어서 고치기 pressed since, while the brief was out or the POST in
+    // (the draft this make goes on from: another 이어서 고치기 pressed since, while the plan was out or the POST in
     // flight, is not this make's and stays)
     const sent = from.continuing;
     // (refused, nothing was made: the chip and the fixed base stay, 만들기 again goes on from the same draft)
@@ -980,41 +970,45 @@
     if (!job) return false;
     createSentImages = [...createImages];  // (taken off once the draft comes: pollCreate)
     if (createContinuing === sent) clearContinuing();  // (taken: the next make starts anew, from the draft chosen again)
-    closeBrief();
+    closePlan();
     pollCreate(job.id, asked, "create");
     return true;
   }
   $("btn-create-make").onclick = () => makeMotion();
-  // 지시서 만들기 (and the card's 다시 해석): the AI asked for the brief of the request, with the scope and the draft gone
-  // on from (its brief is the one the AI changes); the card opens when it comes. `fallback`: the request when the box is
-  // empty (다시 해석: the card's own). Whether the server took it
-  async function askBrief(fallback = "") {
+  // 연출안 받기 (and the card's 다시 다듬기, `refine`): the AI asked for the plan of the request, with the scope, the mark
+  // and the draft gone on from; the card opens when it comes. A refine sends the card's plan as the designer left it
+  // (its picks, removals, shapes and comments) and the request it was asked with (the server keeps what has no comment
+  // when the request is the same, and gives a plan anew when it changed). `fallback`: the request when the box is
+  // empty (다시 다듬기: the card's own). Whether the server took it
+  async function askPlan(fallback = "", { refine = false } = {}) {
     if (createJob) return false;
     if (createScopeEmpty()) { toast(SCOPE_NONE); return false; }
     const request = requestText(fallback);
     if (!request) return false;
-    if (!briefDiscardOk("지시서를 새로 받을까요")) return false;  // (the card open, changed: its changes go with a new one)
-    // (scope: what the brief was asked with; with the whole motion the card can add and take away rows)
+    const card = refine ? createPlan : null;
+    // (asked anew with the card open and changed: its changes go; a refine asks only when it would lose some)
+    if (card ? !planRefineOk(card, request) : !planDiscardOk("연출안을 새로 받을까요")) return false;
     const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
                     mark: createContinuing ? createContinuing.mark : createMark, scope: createScope() };
-    const body = briefBody({ request, style: asked.style, base: asked.base, images: createImages, scope: asked.scope,
-                             continuing: asked.continuing, area: createArea(), mark: asked.mark });
+    const body = planBody({ request, style: asked.style, base: asked.base, images: createImages, scope: asked.scope,
+                            continuing: asked.continuing, area: createArea(), mark: asked.mark,
+                            plan: card ? planClone(card.plan) : null, planRequest: card ? card.asked.request : null });
     asked.base = body.base;  // (a draft's own base)
     asked.style = body.style;
-    const job = await sendCreateJob("api/motion-brief", body, "brief");
+    const job = await sendCreateJob("api/motion-plan", body, "plan");
     if (!job) return false;
-    pollCreate(job.id, asked, "brief");
+    pollCreate(job.id, asked, "plan");
     return true;
   }
-  $("btn-create-brief").onclick = () => askBrief();
-  // the POST of a make or a brief: the job, or null when the server would not take it (said)
+  $("btn-create-plan").onclick = () => askPlan();
+  // the POST of a make or a plan: the job, or null when the server would not take it (said)
   async function sendCreateJob(url, body, kind) {
-    $("btn-create-make").disabled = $("btn-create-brief").disabled = true;  // (till the server answers)
+    $("btn-create-make").disabled = $("btn-create-plan").disabled = true;  // (till the server answers)
     let job;
     try {
       job = await fetchJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     } catch (e) {
-      toast(e.status === 409 ? e.message : (kind === "brief" ? "지시서를 묻지 못했습니다: " : "만들기를 시작하지 못했습니다: ") + e.message);
+      toast(e.status === 409 ? e.message : (kind === "plan" ? "연출안을 묻지 못했습니다: " : "만들기를 시작하지 못했습니다: ") + e.message);
       renderCreateForm();
       return null;
     }
@@ -1027,7 +1021,7 @@
   }
 
   // a poll that fails is asked again (the server goes on making, and has paid for, the motion): the make fails only
-  // after CREATE_POLL_RETRIES more in a row. A brief's job (kind "brief") opens the card when it is done
+  // after CREATE_POLL_RETRIES more in a row. A plan's job (kind "plan") opens the card when it is done
   const CREATE_POLL_RETRIES = 3;
   async function pollCreate(id, asked, kind = "create") {
     let job, failed = 0;
@@ -1048,9 +1042,9 @@
     }
     createJob = null;
     reportTiming(`job ${kind}`, performance.now() - createJobStart, { state: job.state });
-    if (job.state === "done" && kind === "brief") {
-      openBrief(job.result, asked);
-      if (mode !== "create") toast("모션 만들기: 지시서가 나왔습니다");
+    if (job.state === "done" && kind === "plan") {
+      openPlan(job.result, asked);
+      if (mode !== "create") toast("모션 만들기: 연출안이 나왔습니다");
     } else if (job.state === "done") {
       const d = { v: createDrafts.length + 1, ...asked, ...job.result, savedAs: null };
       createDrafts.push(d);
@@ -1068,7 +1062,7 @@
     if (mode === "create") {
       renderCreateForm();
       renderCreateHistory();
-      if (job.state === "done" && kind !== "brief") showCreateDraft();
+      if (job.state === "done" && kind !== "plan") showCreateDraft();
     }
   }
 
@@ -1104,7 +1098,7 @@
   function renderCreateHistory() {
     const list = $("create-history");
     if (!createDrafts.length) {
-      list.innerHTML = `<li class="empty">아직 만든 시안이 없습니다. 요청을 쓰고 「지시서 만들기」나 「바로 만들기」로 만들면 v1, v2…로 쌓입니다.</li>`;
+      list.innerHTML = `<li class="empty">아직 만든 시안이 없습니다. 요청을 쓰고 「연출안 받기」나 「바로 만들기」로 만들면 v1, v2…로 쌓입니다.</li>`;
     } else {
       list.innerHTML = [...createDrafts].reverse().map((d) => {
         const lines = (title, items, cls = "") => (items || []).length
@@ -1192,16 +1186,16 @@
     };
     ensureAreaFace();  // (「사용자 설정」 on: the parts of the avatar shown, asked again when it is another)
     renderBriefOverlay();
-    if (createBrief) {  // (the brief card is open: the avatar at rest, the brief's new graphics drawn over it to edit)
+    if (createPlan) {  // (the plan card is open: the avatar at rest, the plan's new graphics drawn over it to edit)
       still();
-      createStatus(briefStatus());
+      createStatus(planStatus());
       return;
     }
     const base = $("create-base").value;
     if (!d && base) { showCreateBase(base, token, still); return; }
     if (!d) {  // (no draft and no base: the avatar at rest; 「사용자 설정」's box drawn over it)
       still();
-      createStatus(createAreaOn ? areaStatus() : "요청을 쓰고 「지시서 만들기」나 「바로 만들기」를 누르면 여기에서 재생됩니다.");
+      createStatus(createAreaOn ? areaStatus() : "요청을 쓰고 「연출안 받기」나 「바로 만들기」를 누르면 여기에서 재생됩니다.");
       return;
     }
     // the draft's line (kept for the area's to follow: areaSay), with 「사용자 설정」's after it while it is on (its box
@@ -1242,7 +1236,7 @@
   async function showCreateBase(base, token, still) {
     const say = (text) => {
       createDraftLine = text;
-      createStatus(`${text} · 요청을 쓰고 「지시서 만들기」나 「바로 만들기」를 누르면 시안이 여기에서 재생됩니다` +
+      createStatus(`${text} · 요청을 쓰고 「연출안 받기」나 「바로 만들기」를 누르면 시안이 여기에서 재생됩니다` +
                    (createAreaOn ? ` · ${areaStatus()}` : ""));
     };
     const name = baseLabel(base);

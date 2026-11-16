@@ -3,85 +3,82 @@
 // a mark is picked under the base first: what the overlay drew of it and whether it took the pointer, then the box
 // drawn starting on it, and where the mark is drawn in the box. With `scope`, 고칠 범위's list is used first: the parts'
 // boxes over the preview, the list ticked and cleared, 박스 표시 off and on.
-// With `brief`, a 지시서 card is opened on a brief (no AI asked) and used as a designer would: its chips named as the
-// server names them, a cell typed in and Tab (the focus goes on, the card is not drawn again), a graphic's cells
-// emptied and filled (why 이대로 만들기 cannot go, over it), 「이 항목은 빼고 만들기」 ticked, a group folded (kept folded
-// through a chip pressed), a step's edge dragged.
-// usage: node tests/viewer_area.js <viewer url> [mark|scope|brief]
+// With `plan`, a 연출안 card is opened on a plan (no AI asked) and used as a designer would: a comment typed and Tab (the
+// focus goes on, the card is not drawn again, 「다시 다듬기」 counts it), a shape candidate picked (its picture the
+// page's data URL, drawn; the focus kept on it; the comment box still open after the card is drawn again), a way that
+// adds a graphic picked (why 이대로 만들기 cannot go, over it) and another, another flow, and the card fitting its column.
+// usage: node tests/viewer_area.js <viewer url> [mark|scope|plan]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
-// the card of the brief scenario (out: what it saw)
-async function briefCard(page, out) {
-  await page.waitForFunction(() => !!createChoices, { timeout: 60000 });
+// the card of the plan scenario (out: what it saw)
+async function planCard(page, out) {
+  await page.waitForFunction(() => !!createAreaFace, { timeout: 60000 });
   await page.evaluate(() => {
-    const brief = { parts: [], frames: 60, action: "기뻐서 깡충", feeling: null, rows: { body: ["g_hop"], mouth: ["smile"] },
-      graphics: [{ name: "flame", what: "불꽃", kind: "effect", anchor: "top", at: [0, 0], box: [-1, -3, 1, 0], size: "mark",
-                   move: "rise", count: 1, from: 20, to: 60 }],
-      steps: [{ name: "준비", from: 0, to: 20, ease: "smooth", does: { mouth: "웃음 들어옴", body: "웅크림" } },
-              { name: "뛰기", from: 20, to: 60, ease: "snap", does: { body: "깡충", "graphic:flame": "솟음" } }],
-      repeat: null, extra: "", impossible: [{ asked: "다리를 굽혔다 편다", why: "다리는 움직일 수 없음" }], note: "" };
-    openBrief({ brief, fixes: [], usage: null, mode: "fake", face: createAreaFace?.face ?? null, fresh: ["flame"] },
-              { request: "기뻐서 깡충", base: "", style: "reuse", continuing: null, mark: "", scope: { mode: "all", parts: [] } });
+    const svg = (fill) => "data:image/svg+xml;base64," + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40">` +
+      `<path d="M10 40L20 0L30 40Z" fill="${fill}"/></svg>`);
+    const stage = (name, about, from, to) => ({ name, about, from, to, ease: "smooth" });
+    const item = (id, kind, title, more = {}) => ({ id, kind, title, summary: `${title}이(가) 움직입니다. 아주 긴 문장으로 칸의 폭을 ` +
+      `넘겨 보아도 칸 안에서 줄을 바꿔 보여야 합니다.`, details: [`${title}의 움직임을 풀어 쓴 문장입니다.`],
+      source: { motion: null, text: "「놀람」 모션처럼 한순간에 바뀌는 빠른 전환을 씁니다" }, base: false, parts: [], options: null,
+      graphic: null, offer_mark: null, removed: false, comment: "", revised: false, ...more });
+    const piece = (x) => ({ pivot: [x, 0], shapes: [{ type: "path", d: `M${x - 1} 0L${x} -4L${x + 1} 0Z`, fill: "#F2463A", opacity: 1 }] });
+    const plan = { read: "화가 꾹 참아지다가 머리 위로 불꽃이 터지는 모션으로 읽었습니다.", frames: 60,
+      stages: [stage("참음", "힘이 들어갑니다.", 0, 12), stage("폭발", "터집니다.", 12, 18), stage("활활", "탑니다.", 18, 48),
+               stage("가라앉음", "돌아옵니다.", 48, 60)],
+      flows: [{ id: "burst", label: "처음부터 활활", about: "폭발 없이 시작부터 탑니다.",
+                stages: [stage("활활", "처음부터 탑니다.", 0, 45), stage("꺼짐", "꺼집니다.", 45, 60)] }],
+      items: [item("flow", "flow", "흐름", { details: [] }),
+              item("body", "body", "몸 · 팔", { parts: ["body"], options: { multi: true, list: [
+                { id: "jump", label: "폭발 때 들썩", about: "폭발 순간 몸이 한 번 위로 튀었다 내려옵니다. 「놀람」의 점프보다 작게.", on: true },
+                { id: "shake", label: "계속 떨림", about: "활활 타는 동안 몸이 잘게 떱니다.", on: false }] } }),
+              item("fire", "graphic", "로켓 불꽃", { parts: ["graphic:rocketfire"], graphic: "rocketfire" })],
+      graphics: [{ name: "rocketfire", what: "머리 위로 솟구치는 불꽃", kind: "effect", anchor: "top", at: [0, 0], box: [-3, -9, 3, 0.5],
+                   size: "mark", move: "rise", count: 3, stages: [1, 3], picked: 0,
+                   candidates: [{ label: "세 갈래", about: "가운데가 높은 세 갈래 불꽃", pieces: [piece(-2), piece(0), piece(2)] },
+                                { label: "한 줄기", about: "곧게 뻗는 한 줄기", pieces: [piece(0)] },
+                                { label: "두 갈래", about: "양쪽으로 갈라지는 불꽃", pieces: [piece(-1.5), piece(1.5)] }] }],
+      asks: [{ asked: "몸 주변에 큰 불꽃이 일렁임", why: "그림 하나가 몸 전체를 감쌀 만큼 크게 그려지지 않습니다.",
+               ways: [{ id: "two_sides", label: "몸 양옆에 불꽃 두 개", about: "왼쪽·오른쪽에 불꽃을 하나씩 그립니다.", adds: true },
+                      { id: "skip", label: "빼고 만들기", about: "이 요청은 빼고 나머지를 만듭니다", adds: false }], picked: null }] };
+    openPlan({ plan, fixes: [], usage: null, mode: "fake", face: createAreaFace?.face ?? null, fresh: ["rocketfire"],
+               checks: { rocketfire: ["「머리 위로 솟구치는 불꽃」의 영역이 화면 밖으로 넘칩니다"] },
+               candidates: { rocketfire: [svg("#F2463A"), svg("#FFC928"), svg("#4F8BF5")] } },
+             { request: "불꽃", base: "", style: "reuse", continuing: null, mark: "", scope: { mode: "all", parts: [] } });
   });
   const seen = () => page.evaluate(() => {
-    const card = document.getElementById('create-brief'), line = card.querySelector('.brief-block');
-    const make = card.querySelector('button[data-act="make"]');
+    const card = document.getElementById('create-plan'), line = card.querySelector('.plan-block');
+    const make = card.querySelector('button[data-act="make"]'), el = document.activeElement;
     return { block: line.hidden ? "" : line.textContent, makeOff: make.disabled, connection: createBlocked(),
-             focus: document.activeElement?.dataset?.target || document.activeElement?.dataset?.act || '',
-             unseen: !card.querySelector('[data-unseen="flame"]').hidden,
-             faceOpen: card.querySelector('details[data-group="face"]').open };
+             focus: el?.dataset?.act ? `${el.dataset.act}${el.dataset.item ? ":" + el.dataset.item : ""}` : '',
+             refine: card.querySelector('button[data-act="refine"]').textContent,
+             open: !!card.querySelector('textarea[data-item="fire"]') };
   });
-  out.chips = await page.$$eval('#create-brief [data-act="chip"][data-row="mouth"]', (bs) => bs.map((b) => b.textContent));
-  out.also = await page.$eval('#create-brief .brief-row[data-row="body"]', (el) => el.textContent);
   out.start = await seen();
-  // a cell typed in, then Tab: kept, marked, the focus on the next cell
-  await page.click('#create-brief input[data-act="step-does"][data-step="0"][data-target="mouth"]');
-  await page.keyboard.press('End');
-  await page.keyboard.type(' 크게');
+  // the fire's 💬 opened (the box takes the focus), a comment typed, then Tab: kept, counted, the focus on the box's 지우기
+  await page.click('#create-plan button[data-act="comment-open"][data-item="fire"]');
+  await page.keyboard.type('불꽃 끝이 더 뾰족하게');
   await page.keyboard.press('Tab');
-  out.typed = { ...(await seen()), cell: await page.evaluate(() => createBrief.brief.steps[0].does.mouth),
-                marked: await page.$eval('#create-brief [data-field="cell|0|mouth"]', (td) => td.classList.contains('changed')) };
-  // the graphic's only cell emptied: shown in no step; filled again
-  const flame = '#create-brief input[data-act="step-does"][data-step="1"][data-target="graphic:flame"]';
-  await page.click(flame);
-  await page.$eval(flame, (el) => el.select());
-  await page.keyboard.press('Backspace');
-  await page.keyboard.press('Tab');
-  out.emptied = await seen();
-  await page.click(flame);
-  await page.keyboard.type('솟음');
-  await page.keyboard.press('Tab');
-  out.filled = await seen();
-  // the asks left out
-  await page.click('#create-brief input[data-act="impossible-ok"]');
-  out.ticked = { ...(await seen()), ignore: await page.evaluate(() => createBrief.ignoreImpossible) };
-  // the face's group folded; a chip of the body pressed (the card drawn again): still folded
-  await page.click('#create-brief details[data-group="face"] > summary');
-  await page.click('#create-brief [data-act="chip"][data-row="body"]');
-  out.folded = { ...(await seen()), rows: await page.evaluate(() => createBrief.brief.rows) };
-  // the edge between the two steps dragged to the right
-  const edge = await page.$eval('#create-brief .brief-step-edge', (el) => {
-    el.scrollIntoView({ block: "center" });
-    const b = el.getBoundingClientRect(), s = el.parentElement.getBoundingClientRect();
-    return [b.left + b.width / 2, b.top + b.height / 2, s.width];
-  });
-  await page.mouse.move(edge[0], edge[1]);
-  await page.mouse.down();
-  await page.mouse.move(edge[0] + edge[2] * 0.25, edge[1], { steps: 5 });
-  await page.mouse.up();
-  out.dragged = await page.evaluate(() => ({ steps: createBrief.brief.steps.map((s) => [s.from, s.to]),
-    flame: [createBrief.brief.graphics[0].from, createBrief.brief.graphics[0].to],
-    focus: document.activeElement?.classList.contains('brief-step-edge') }));
-  // a step's name typed, then Tab: the strip says it (the card not drawn again)
-  await page.click('#create-brief input[data-act="step-name"][data-step="0"]');
-  await page.keyboard.press('End');
-  await page.keyboard.type('중');
-  await page.keyboard.press('Tab');
-  out.named = await page.$eval('#create-brief .brief-step-seg', (el) => el.textContent);
-  // the card fits its column: nothing in it scrolled sideways (the steps one under another, no wide table)
+  out.typed = { ...(await seen()), comment: await page.evaluate(() => createPlan.plan.items[2].comment),
+                link: await page.$eval('#create-plan button[data-act="comment-open"][data-item="fire"]', (b) => b.textContent) };
+  // the second shape picked: kept, its box lit, the focus kept on it through the card drawn again, the comment box open
+  await page.click('#create-plan input[data-act="shape"][data-k="1"]');
+  out.shape = { ...(await seen()), picked: await page.evaluate(() => createPlan.plan.graphics[0].picked),
+                on: await page.$$eval('#create-plan .plan-shape', (ls) => ls.map((l) => l.classList.contains('on'))),
+                comment: await page.$eval('#create-plan textarea[data-item="fire"]', (t) => t.value),
+                pictures: await page.$$eval('#create-plan .plan-shape img', (is) => is.map((i) => i.complete && i.naturalWidth > 0)) };
+  // a way that adds a graphic: 이대로 만들기 stopped, said over it; the other way: it can go
+  await page.click('#create-plan input[data-act="way"][data-way="two_sides"]');
+  out.adds = { ...(await seen()), need: await page.$$eval('#create-plan .plan-need', (ns) => ns.length) };
+  await page.click('#create-plan input[data-act="way"][data-way="skip"]');
+  out.skip = await seen();
+  // another flow: the stages at once
+  await page.click('#create-plan input[data-act="flow"][data-flow="burst"]');
+  out.flow = await page.evaluate(() => createPlan.plan.stages.map((s) => s.name));
+  // the card fits its column: nothing in it past its right edge, nothing scrolled sideways
   out.fits = await page.evaluate(() => {
-    const card = document.getElementById('create-brief'), right = card.getBoundingClientRect().right;
-    const inside = [...card.querySelectorAll('.brief-step, .brief-step-head, .brief-cell, .brief-cell input, .brief-row')]
+    const card = document.getElementById('create-plan'), right = card.getBoundingClientRect().right;
+    const inside = [...card.querySelectorAll('.plan-item, .plan-item-head, .plan-ck, .plan-rd, .plan-shapes, .plan-shape, ' +
+      '.plan-src, .plan-ask, .plan-cm, .plan-cm textarea, .plan-buttons, .plan-warn')]
       .every((el) => el.getBoundingClientRect().right <= right + 1);
     return { inside, width: Math.round(card.getBoundingClientRect().width), scroll: card.scrollWidth <= card.clientWidth + 1 };
   });
@@ -150,8 +147,8 @@ async function briefCard(page, out) {
       await page.keyboard.press('Escape');
       out.escaped = await seen();
     }
-    if (how === 'brief') {
-      await briefCard(page, out);
+    if (how === 'plan') {
+      await planCard(page, out);
       process.stdout.write(JSON.stringify(out));
       return;
     }

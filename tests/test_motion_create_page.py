@@ -55,7 +55,8 @@ def test_picked_or_dropped_files_attach_up_to_three_images_and_say_why_the_rest_
 
 
 def test_the_maker_takes_dropped_files_and_picks_several():
-    """Dropping files on the request column attaches them (the whole maker keeps a dropped file from opening in the
+    """Dropping files on the drop zone (the middle column, the request's, and the right one, the base's) attaches them
+    (the whole maker keeps a dropped file from opening in the
     tab); the file picker takes several at once."""
     root = Path(__file__).resolve().parent.parent / "catalog"
     js, html = (root / "studio" / "create.js").read_text(), (root / "viewer.html").read_text()
@@ -202,7 +203,7 @@ def scope_summary(html):
     return m.group(1)
 
 
-def test_the_scope_list_starts_with_all_ticked_and_its_parts_go_with_the_brief_and_the_make():
+def test_the_scope_list_starts_with_all_ticked_and_its_parts_go_with_the_plan_and_the_make():
     out = run("scope")
     # at first every part ticked (the whole motion), with or without a base; the list closed under its button
     assert out["start"]["scope"] == {"mode": "all", "parts": []} and out["start"]["buttons"] == [False, False], out["start"]
@@ -216,8 +217,8 @@ def test_the_scope_list_starts_with_all_ticked_and_its_parts_go_with_the_brief_a
     assert out["none"] == {"mode": "parts", "parts": ["mouth"]} and scope_items(out["noBase"])[2] == ("mouth", "입", True)
     assert scope_summary(out["noBase"]) == "입", out["noBase"]
     assert out["parts"] == {"mode": "parts", "parts": ["mouth"]}  # (a 「graphic」 part is none to tick)
-    assert out["briefBody"]["scope"] == out["parts"] and out["makeBody"]["scope"] == out["parts"]
-    assert out["briefBody"]["selection"] == {"faceexpression": "faceexpression001-01"}, out  # (the avatar shown)
+    assert out["planBody"]["scope"] == out["parts"] and out["makeBody"]["scope"] == out["parts"]
+    assert out["planBody"]["selection"] == {"faceexpression": "faceexpression001-01"}, out  # (the avatar shown)
     assert out["hidden"] == [False, False], out
     # beside the list 「사용자 설정」; no 「새 그림」, no 「전체 다시 / 일부만」, no chip of a mark
     chips = out["chips"]
@@ -266,119 +267,214 @@ def test_the_parts_in_the_scope_are_boxed_on_the_preview_and_the_boxes_can_be_hi
     assert out["shownAgain"] == {"names": ["눈"], "brief": True, "pressed": "박스 표시 켬"}, out["shownAgain"]
 
 
-def test_the_brief_card_marks_what_the_designer_changed_and_escapes_the_ai_words():
-    out = run("brief-card")
-    assert out["html"].count('class="changed') == 1 and "&lt;img" in out["evil"] and "<img src=x" not in out["evil"]
-    assert 'class="changed' not in out["same"], out["same"]  # (as the AI filled it: nothing marked)
-    assert "기호만큼" in out["same"] and "솟아오름" in out["same"] and "머리 위" in out["same"], out["same"]
-    assert out["based"].count("disabled") >= 1 and "베이스 길이" in out["based"], out["based"]  # (a base keeps its length)
-    # what the parts not chosen keep to: the base, the draft gone on from, or (neither) the pose at rest
-    assert "나머지는 베이스 그대로" in out["based"] and "나머지는 이전 시안 그대로" in out["drafted"], out["drafted"]
-    assert "나머지는 쉬는 자세 그대로" in out["same"] and "나머지는 베이스" not in out["same"], out["same"]
+PLAN_NOTHING = "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 다듬기」를 눌러 주세요"
+PLAN_PICK_WAY = "그대로 만들 수 없는 요청의 만들 방법을 골라 주세요"
+PLAN_REFINE = "새 그림이 더해지는 방법을 골랐습니다. 「다시 다듬기」를 눌러 주세요"
 
 
-def test_the_brief_card_shows_only_the_sections_the_brief_has():
-    out = run("brief-sections")
-    full, graphics_only = out["card"], out["graphicsOnly"]
-    assert "웃음" in full and "표정 바탕" in full and "준비" in full and "0.67초" in full, full
-    assert "표정 바탕" not in graphics_only and 'data-row="mouth"' not in graphics_only and "새 그림 1" in graphics_only
-    assert "만들 수 없는 항목" not in full and "반복" not in full  # (none in this brief)
-    assert out["choices"] == ["head", "body", "arm_L", "arm_R", "eyes", "brows", "mouth", "cheeks", "accents"], out
-    # the order: 개요, the face's rows, the new graphics, the steps, the length, 추가 지시
-    keys = ["동작", 'data-row="mouth"', "새 그림 1", 'class="brief-steps', "길이", "추가 지시"]
-    assert [full.index(k) for k in keys] == sorted(full.index(k) for k in keys), full
-    assert not re.search(r'data-act="chip" data-row="(head|body|arm_L|arm_R)"', full), full  # (no row of the body's)
-    assert 'data-group="moves"' not in full and 'data-group="face"' in full, full
-    # the steps: their names, times and ease; a column for the row and each graphic, cells as the brief has them
-    assert full.count('class="brief-step-edge"') == 1 and 'data-step="1"' in full, full
-    assert re.search(r'data-act="step-does" data-step="0" data-target="mouth"[^>]*value="웃음 들어옴"', full), full
-    assert re.search(r'data-act="step-does" data-step="1" data-target="graphic:flame"[^>]*value="솟음"', full), full
-    assert "0.00–0.67초" in full and "0.67–2.00초" in full, full
-    assert "새 그림은 글이 있는 첫 단계부터 마지막 단계까지 보입니다(사이 칸을 비워도 보임)" in full, full  # (an emptied middle cell does not hide it)
-    # the limits of the texts held by the inputs too
-    assert re.search(r'data-act="action"[^>]*maxlength="80"', full) and re.search(r'data-act="extra"[^>]*maxlength="300"', full)
-    assert re.search(r'data-act="step-name"[^>]*maxlength="20"', full) and re.search(r'data-act="step-does"[^>]*maxlength="80"', full)
-    # asked with the whole motion: the rows not in the brief can be added; with only some parts asked, none
-    assert 'data-act="row-add" data-row="eyes"' in full and 'data-act="row-add"' not in graphics_only, graphics_only
+def plan_item(html, item):
+    """The HTML of one item of the plan card (its <div> up to the next item's)."""
+    m = re.search(rf'<div class="plan-item[^"]*" data-item="{item}"(.*?)(?=<div class="plan-item[ "][^>]*data-item=|'
+                  rf'<div class="plan-item plan-length)', html, re.S)
+    assert m, (item, html)
+    return m.group(0)
 
 
-def test_asks_it_cannot_make_block_the_make_till_the_box_is_ticked_and_go_with_it():
-    out = run("brief-sections")
-    assert "이 항목은 빼고 만들기" in out["impossible"]["html"] and "&lt;img" in out["impossible"]["html"]
-    assert "<img src=x" not in out["impossible"]["html"]
-    assert out["impossible"]["block"] == "만들 수 없는 항목을 빼고 만들려면 위의 체크를 켜 주세요"
-    assert out["impossible"]["ticked"] == "" and out["sent"]["ignoreImpossible"] is True
-    assert out["nothing"] == "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요"
-    assert out["sent"]["brief"]["impossible"] == [{"asked": "<img src=x onerror=1>", "why": "다리는 움직일 수 없음"}], out
+def test_the_page_says_the_plans_block_as_the_server_does():
+    """planBlock's sentences are motion_plan's (the page says why 이대로 만들기 cannot go before the server would)."""
+    if str(ROOT / "pipeline") not in sys.path:
+        sys.path.insert(0, str(ROOT / "pipeline"))
+    import motion_plan
+    assert (PLAN_NOTHING, PLAN_PICK_WAY, PLAN_REFINE) == (motion_plan.PLAN_NOTHING, motion_plan.PLAN_PICK_WAY,
+                                                          motion_plan.PLAN_REFINE)
+    js = (ROOT / "catalog" / "studio" / "plan.js").read_text()
+    for sentence in (PLAN_NOTHING, PLAN_PICK_WAY, PLAN_REFINE):
+        assert f'"{sentence}"' in js, sentence
 
 
-def test_a_graphic_shown_in_no_step_blocks_the_make_and_a_middle_cell_emptied_is_shown_all_the_same():
-    out = run("brief-sections")
-    assert out["unseen"]["block"] == "새 그림 flame: 보이는 단계가 없습니다", out["unseen"]
-    assert 'data-unseen="flame">보이는 단계가 없습니다' in out["unseen"]["card"], out["unseen"]
-    assert 'data-unseen="note" hidden>' in out["unseen"]["card"], out["unseen"]
-    assert out["unseen"]["flame"] == [20, 60], out["unseen"]  # (left as it was: the server fills every step)
-    # nothing to make, with asks it cannot make: no box to tick, the reason in its place
-    nothing = out["nothingCard"]
-    assert "다리를 굽혀 뛰기" in nothing["html"] and 'data-act="impossible-ok"' not in nothing["html"], nothing
-    assert "이 항목은 빼고 만들기" not in nothing["html"], nothing
-    assert '<p class="brief-warn">만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요</p>' in nothing["html"], nothing
-    assert nothing["block"] == "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 해석」을 눌러 주세요", nothing
-    assert out["gap"] == ["보임", 0, 60], out["gap"]  # (from the first cell to the last, as the server does)
+def test_the_plan_card_shows_items_in_sentences_with_their_sources():
+    out = run("plan-card")
+    html = out["html"]
+    # the head: the length and how the AI read the request
+    assert "<b>연출안 (2초)</b>" in html and "한순간 머리 위로 불꽃이 터져 나오고" in html, html
+    # the flow's stages numbered, each its name, what happens and its time at the end
+    flow = plan_item(html, "flow")
+    assert re.search(r'<ol class="plan-desc"><li><b>참음</b>: 화난 얼굴로 몸이 살짝 움츠러들며 힘이 들어갑니다\. '
+                     r'<span class="plan-t">\(0~0\.4초\)</span></li>', flow), flow
+    assert "(0.4~0.6초)" in flow and "(1.6~2초)" in flow and flow.count("<li>") == 4, flow
+    # each item: its title, summary, details and the motion it borrows from in a sentence; 💬 코멘트 and ✕ 빼기 (none
+    # on the flow: the timing of every other item)
+    body = plan_item(html, "body")
+    assert "<b>몸 · 팔</b>" in body and "몸 · 팔이(가) 움직입니다." in body and "몸 · 팔의 움직임을 풀어 쓴 문장입니다." in body
+    assert '<span class="plan-src">참고: 「놀람」 모션처럼 빠르게 바뀝니다.</span>' in body, body
+    assert ">💬 코멘트</button>" in body and ">✕ 빼기</button>" in body and "✕ 빼기" not in flow, body
+    # a base's layer says so; the new graphic says when, where and how big, in the stages' names
+    face = plan_item(html, "face")
+    assert "베이스(화남) 그대로입니다." in face and '<span class="plan-tag"' in face, face
+    fire = plan_item(html, "fire")
+    assert "<b>언제</b>: 「폭발」부터 「가라앉음」까지 보입니다" in fire and "(0.4~2초)" in fire, fire
+    assert "<b>어디·크기</b>: 머리 위 기준 6×9.5r 영역" in fire and "기존 모션에 없는 그림이라 새로 그립니다" in fire, fire
+    # what the server said of it before the make, in orange
+    assert '<div class="plan-warn">「머리 위로 솟구치는 불꽃」의 영역이 화면 밖으로 넘칩니다</div>' in fire, fire
+    # then the length (a base keeps its own), what cannot be made as asked, the fixes, the buttons
+    assert "베이스 길이 60프레임(2초)으로 정해져 있습니다" in html and re.search(r'data-frames="30" disabled', html), html
+    assert "그대로는 만들 수 없는 요청: 「몸 주변에 큰 불꽃이 일렁임」" in html, html
+    assert "&lt;b&gt;몸&lt;/b&gt;" in html and "연출안: 입력 1" in html, html
+    keys = ['data-item="flow"', 'data-item="face"', 'data-item="body"', 'data-item="fire"', "plan-length", "plan-ask",
+            "고친 곳", 'data-act="refine"', 'data-act="direct"', 'data-act="make"']
+    assert [html.index(k) for k in keys] == sorted(html.index(k) for k in keys), html
+    assert ">다시 다듬기</button>" in html and ">연출안 없이 바로 만들기</button>" in html and ">이대로 만들기</button>" in html
+    assert out["block"] == PLAN_PICK_WAY, out["block"]  # (no way picked yet)
+    # from scratch the four lengths to pick
+    assert re.findall(r'data-frames="(\d+)"( checked)?', out["free"]) == [("30", ""), ("60", " checked"), ("90", ""), ("120", "")]
+    assert "베이스 길이" not in out["free"] and "흐름의 구간이 같은 비율로" in out["free"], out["free"]
+    # what the designer changed marked (the body's choice, the face taken out, the fire's shape), nothing else
+    changed = re.findall(r'class="plan-item changed[^"]*" data-item="(\w+)"', out["changed"])
+    assert changed == ["face", "body", "fire"] and 'class="plan-item changed' not in html, changed
+    face = plan_item(out["changed"], "face")
+    assert ">되돌리기</button>" in face and "베이스의 이 층을 빼고 쉬는 자세로 둡니다" in face, face
+    # an item the AI rewrote from a comment: 「코멘트 반영」, not marked as changed by the designer
+    revised = plan_item(out["revised"], "body")
+    assert '<span class="plan-badge"' in revised and ">코멘트 반영</span>" in revised and "changed" not in revised.split(">")[0]
+    assert out["revised"].count('class="plan-badge"') == 1, out["revised"]
 
 
-def test_a_step_edge_moves_both_steps_and_the_graphics_with_them():
-    out = run("brief-sections")
-    assert [(s["from"], s["to"]) for s in out["moved"]["steps"]] == [(0, 21), (21, 60)]
-    assert out["moved"]["flame"] == [21, 60]
-    assert len(out["split"]) == 3 and len(out["merged"]) == 2
-    # split in the middle, the cells copied to both halves; merged back as it was
-    assert [(s["from"], s["to"]) for s in out["split"]] == [(0, 21), (21, 40), (40, 60)], out["split"]
-    assert out["split"][1]["does"] == out["split"][2]["does"] == out["moved"]["steps"][1]["does"], out["split"]
-    assert [(s["from"], s["to"]) for s in out["merged"]] == [(0, 21), (21, 60)], out["merged"]
-    assert out["merged"][1]["does"] == out["moved"]["steps"][1]["does"], out["merged"]
-    assert out["most"] == {"steps": 8, "said": "단계는 8개까지입니다"}, out["most"]
-    assert out["added"] == ["eyes", "mouth"], out  # (in the rows' order)
-    assert out["removed"] == {"rows": ["eyes"], "cells": False}, out["removed"]
+def test_multi_options_are_checkboxes_and_single_ones_radios():
+    html = run("plan-card")["html"]
+    body, head, flow = plan_item(html, "body"), plan_item(html, "head"), plan_item(html, "flow")
+    assert body.count('type="checkbox"') == 3 and 'type="radio"' not in body, body
+    assert "여러 개 고를 수 있습니다. 하나도 고르지 않으면 이 항목은 움직이지 않습니다" in body, body
+    assert re.findall(r'data-option="(\w+)"( checked)?', body) == [("shrink", " checked"), ("jump", " checked"), ("shake", "")]
+    assert "<b>움츠림</b><br>참는 동안 움츠립니다." in body, body
+    assert head.count('type="radio" name="plan-option-head"') == 2 and ">하나만 고릅니다<" in head, head
+    # the flow's other flows: dots, the one now first (「지금 안」), each its name and line
+    assert re.findall(r'type="radio" name="plan-flow" data-act="flow" data-flow="(\w+)"( checked)?', flow) == \
+        [("first", " checked"), ("slow", ""), ("burst", "")], flow
+    assert "<b>처음 안</b> (지금 안)" in flow and "<b>천천히 끓어오름</b><br>참는 구간을 길게 두고 천천히 터집니다." in flow, flow
+    assert "흐름은 하나만 고릅니다" in flow, flow
+    # the ways of what cannot be made as asked: dots, one to pick
+    assert html.count('name="plan-ask-0"') == 3, html
 
 
-def test_a_row_with_no_chip_sends_no_cells_and_takes_the_feeling_away():
-    # (the server leaves both out, motion_brief.clean_brief, and would say so each make: the card does not send them)
-    idle = run("brief-sections")["idle"]
-    assert idle["feeling"] is False and idle["kept"] == ["joy", "웃음 들어옴"], idle  # (the card keeps them)
-    assert idle["again"] == {"feeling": True, "cell": True}, idle  # (the chip on again: as they were)
-    assert idle["sent"] == {"feeling": None, "rows": {"mouth": []},
-                            "does": [{}, {"graphic:flame": "솟음", "graphic:note": "보임"}]}, idle
-    assert idle["noChip"] is False, idle  # (표정 바탕 only with a face row with a chip, as the server keeps it)
-    assert idle["line"] is False and idle["said"] is True, idle  # (no line in the steps for it: said once)
+def test_choosing_another_flow_applies_at_once_and_clamps_graphics():
+    out = run("plan-acts")
+    burst = out["burst"]
+    assert burst["posts"] == 0, burst  # (no AI asked)
+    assert burst["stages"] == [["활활", 0, 45], ["꺼짐", 45, 60]], burst
+    assert burst["fire"] == [1, 1], burst  # (the fire's [1, 3] within the two stages it has now)
+    # the stages it had go back among the flows in its place, to choose again
+    assert burst["flows"] == [["slow", "천천히 끓어오름"], ["first", "처음 안"]], burst
+    flow = plan_item(burst["html"], "flow")
+    assert "<b>활활</b>: 처음부터 탑니다." in flow and "(0~1.5초)" in flow, flow
+    assert re.search(r'data-flow="burst" checked', flow) and 'class="plan-item changed" data-item="flow"' in burst["html"]
+    assert "<b>언제</b>: 「꺼짐」 구간에 보입니다" in plan_item(burst["html"], "fire"), burst["html"]
+    back = out["back"]
+    assert back["stages"] == [["참음", 0, 12], ["폭발", 12, 18], ["활활", 18, 48], ["가라앉음", 48, 60]], back
+    assert back["flows"] == ["slow", "burst"] and back["fire"] == [1, 1], back
+    # the length from scratch: the stages and the other flows in the same proportion; a base keeps its own
+    length = out["length"]
+    assert length["frames"] == 120 and length["stages"] == [[0, 24], [24, 36], [36, 96], [96, 120]], length
+    assert length["ends"] == [120, 120] and "<b>연출안 (4초)</b>" in length["html"], length
+    assert "plan-item plan-length changed" in length["html"], length["html"]
+    assert out["baseLength"] == {"took": False, "frames": 60}, out["baseLength"]
+
+
+def test_a_way_that_adds_a_graphic_needs_a_refine():
+    out = run("plan-acts")
+    assert out["start"]["block"] == PLAN_PICK_WAY, out["start"]
+    assert out["adds"]["block"] == PLAN_REFINE, out["adds"]
+    assert re.search(r'data-way="two_sides" checked><span><b>몸 양옆에 불꽃 두 개</b><br>[^<]*'
+                     r'<span class="plan-need">다시 다듬기 필요</span>', out["adds"]["html"]), out["adds"]["html"]
+    assert out["picked"]["block"] == "" and "다시 다듬기 필요" not in out["picked"]["html"], out["picked"]
+    # nothing of its own kept (every item but the flow's out or the base's, no graphic, no mark)
+    assert out["nothing"] == PLAN_NOTHING, out["nothing"]
+
+
+def test_comments_are_counted_on_refine_and_sent_with_the_make():
+    out = run("plan-acts")
+    comments = out["comments"]
+    assert comments["refine"] == "다시 다듬기 (코멘트 2)", comments
+    # (the boxes stay open through the card drawn again; the designer's words escaped; the locked hint on a graphic's)
+    fire, body = plan_item(comments["html"], "fire"), plan_item(comments["html"], "body")
+    assert ">&lt;b&gt;뾰족하게&lt;/b&gt;</textarea>" in fire and ">덜 튀게</textarea>" in body, comments["html"]
+    assert ">💬 코멘트 1</button>" in fire and "모양과 구간 시간은 「다시 다듬기」에서만 바뀝니다" in fire, fire
+    assert "모양과 구간 시간은" not in body and 'maxlength="300"' in body, body
+    # 다시 다듬기: the plan as left, the request it was asked with; nothing asked first with the same request
+    refined = out["refined"]
+    assert refined["confirms"] == 0 and refined["body"]["planRequest"] == "불꽃" == refined["body"]["request"], refined
+    sent = {i["id"]: i["comment"] for i in refined["body"]["plan"]["items"] if i["comment"]}
+    assert sent == {"fire": "<b>뾰족하게</b>", "body": "덜 튀게"} and refined["body"]["plan"]["asks"][0]["picked"] == "skip"
+    # another request with the card changed: asked first (the plan comes anew whole), the plan's own request told
+    anew = out["refinedAnew"]
+    assert anew["confirms"] == 1 and anew["body"]["request"] == "불꽃을 더 크게" and anew["body"]["planRequest"] == "불꽃", anew
+    # 이대로 만들기: the comment goes with its item
+    make = run("plan-make")["posts"][-1]
+    assert next(i for i in make["plan"]["items"] if i["id"] == "fire")["comment"] == "불꽃 끝이 더 뾰족하게", make
+
+
+def test_removing_a_base_item_and_bringing_it_back():
+    out = run("plan-acts")
+    assert out["removed"]["removed"] is True, out["removed"]
+    face = plan_item(out["removed"]["html"], "face")
+    assert 'class="plan-item changed removed"' in face and ">되돌리기</button>" in face and "✕ 빼기" not in face, face
+    # (taken out: its title, summary and why; its details and choices not shown)
+    assert "얼굴의 움직임을 풀어 쓴 문장입니다." not in face and "베이스의 이 층을 빼고 쉬는 자세로 둡니다" in face, face
+    assert out["restored"]["removed"] is False, out["restored"]
+    face = plan_item(out["restored"]["html"], "face")
+    assert ">✕ 빼기</button>" in face and "changed" not in face.split(">")[0], face
+
+
+def test_the_candidates_are_images_of_the_servers_svgs_only():
+    out = run("plan-card")
+    fire = plan_item(out["html"], "fire")
+    # each candidate a dot with the server's picture, its name and line; the one not an SVG data URL has no picture
+    shapes = re.findall(r'<label class="plan-shape( on)?"><input type="radio" name="plan-shape-rocketfire" data-act="shape" '
+                        r'data-g="0" data-k="(\d)"( checked)?>(<img src="([^"]*)" alt="">)?<small><b>([^<]*)</b>', fire)
+    assert [(k, src, label) for _, k, _, _, src, label in shapes] == [
+        ("0", "data:image/svg+xml;base64,PHN2Zy8+", "세 갈래"), ("1", "", "한 줄기"),
+        ("2", "data:image/svg+xml;base64,PHN2ZyAvPg==", "두 갈래")], shapes
+    assert "javascript:" not in out["html"] and "모양은 하나만 고릅니다. 고른 모양 그대로 그립니다" in fire, fire
+    # the AI's words escaped everywhere, a picture's url too
+    evil = out["evil"]
+    for raw in ("<img src=x", "<b>움츠림", "<i>참음", "<script>", "<u>세", "<b>넘침"):
+        assert raw not in evil, raw
+    assert "&lt;img src=x onerror=1&gt;" in evil and "&lt;b&gt;움츠림&lt;/b&gt;" in evil and "&lt;i&gt;참음&lt;/i&gt;" in evil
+    assert 'src="data:image/svg+xml,&quot;&gt;&lt;script&gt;y&lt;/script&gt;"' in evil, evil
+    assert "&lt;img src=x onerror=4&gt;" in evil and "&lt;b&gt;넘침&lt;/b&gt;" in evil, evil
+
+
+def test_offering_a_mark_sets_the_mark_box():
+    out = run("plan-acts")
+    offer = plan_item(out["offerCard"], "offer")
+    assert '<button type="button" data-act="offer" data-item="offer">기호 칸에서 고르기</button>' in offer, offer
+    assert "누르면 기호 칸이 「!」(으)로 바뀝니다" in offer, offer
+    offered = out["offered"]
+    assert offered["mark"] == "exclaim" and offered["box"] == "exclaim", offered
+    assert offered["block"] == "", offered  # (nothing else of its own: the mark picked makes something)
 
 
 def test_closing_a_changed_card_asks_first():
-    close = run("brief-sections")["close"]
+    close = run("plan-acts")["close"]
     assert close == {"plain": 0, "plainClosed": True, "edited": 1, "editedClosed": True}, close
 
 
-def test_a_brief_made_is_sent_as_the_designer_left_it():
-    out = run("brief-make")  # brief job done -> card -> one size changed -> 이대로 만들기
-    assert out["posts"][-1]["brief"]["graphics"][0]["size"] == "head"
-    brief_post, make = out["posts"][0], out["posts"][-1]
-    assert brief_post["base"] == "angry" and "brief" not in brief_post and brief_post["selection"], brief_post
-    assert make["base"] == "angry" and "scope" not in make and make["request"] == "화난 입에 음표", make
+def test_a_plan_made_is_sent_as_the_designer_left_it():
+    out = run("plan-make")  # plan job done -> card -> choices, a way, a shape, a comment -> 이대로 만들기
+    plan_post, make = out["posts"][0], out["posts"][-1]
+    assert plan_post["base"] == "angry" and "plan" not in plan_post and plan_post["selection"], plan_post
+    assert "planRequest" not in plan_post, plan_post  # (asked anew)
+    assert make["base"] == "angry" and "scope" not in make and make["request"] == "크게 화나서 머리 위가 폭발", make
     assert out["cardShown"] is True and out["cardAfter"] is True, out  # (the card closes once the make is taken)
-    assert out["chipKept"] is True and "fromDraft" not in make, out  # (a draft gone on from after the brief came stays)
-    # 「+ 새 그림」 starts as the server's default_graphic: the marks' spot, a mark's size, in place, one, all through
-    assert make["brief"]["graphics"][2] == {"name": "spark", "what": "반짝", "kind": "mark", "anchor": "spot",
-                                            "at": [0, 0], "box": [0, 0, 0, 0], "size": "mark", "move": "stay",
-                                            "count": 1, "from": 0, "to": 60}, make
-    # (shown in every step: a cell of 「보임」 in each)
-    assert [s["does"].get("graphic:spark") for s in make["brief"]["steps"]] == ["보임", "보임"], make["brief"]["steps"]
-    # a mark made an effect starts as the square of twice a mark around the spot (default_graphic); back, a mark's size
-    assert out["asEffect"] == {"anchor": "spot", "at": [0, 0], "box": [-3.5, -3.5, 3.5, 3.5], "size": "mark"}, out
-    # → on the first step's edge: both steps and the graphics shown in the second follow it
-    assert [(s["from"], s["to"]) for s in make["brief"]["steps"]] == [(0, 21), (21, 60)], make["brief"]["steps"]
-    assert make["brief"]["graphics"][1]["from"] == 21 and make["brief"]["graphics"][1]["to"] == 60, make
-    assert "timeline" not in make["brief"] and "ignoreImpossible" not in make, make  # (no asks it cannot make)
-    assert out["badName"] and len(make["brief"]["graphics"]) == 3, out  # (a name the server would refuse is asked again)
+    assert out["chipKept"] is True and "fromDraft" not in make, out  # (a draft gone on from after the plan came stays)
+    assert out["refine"] == "다시 다듬기 (코멘트 1)", out
+    plan = make["plan"]
+    items = {i["id"]: i for i in plan["items"]}
+    assert [o["on"] for o in items["body"]["options"]["list"]] == [True, False, False], items["body"]
+    assert [o["on"] for o in items["head"]["options"]["list"]] == [False, True], items["head"]
+    assert plan["asks"][0]["picked"] == "head_ring" and plan["graphics"][0]["picked"] == 2, plan
+    # the plan as the server gave it otherwise: its fields, nothing of the page's own
+    assert set(plan) == {"read", "frames", "stages", "flows", "items", "graphics", "asks"}, plan.keys()
+    assert "selection" not in make and "brief" not in make, make
 
 
 def test_outside_changes_list_with_a_revert_each():
@@ -405,6 +501,9 @@ def test_an_area_drawn_on_the_preview_is_kept_from_the_nearest_anchor_in_r():
     assert out["pulled"] == pytest.approx([(330 - 350) / 30, (150 - 190) / 30, (420 - 350) / 30, (260 - 190) / 30],
                                           abs=0.01), out
     assert out["markR"] == pytest.approx(3.5 * 30 / 2), out  # (a mark's circle: its size, in px)
+    # the card lights the graphic picked (its item and 「프리뷰에서 고르는 중」), and marks the one moved as changed
+    assert re.search(r'data-act="pick" data-g="2" aria-pressed="true">프리뷰에서 고르는 중<', out["pickedCard"]), out["pickedCard"]
+    assert re.search(r'class="plan-item changed picked" data-item="fire"', out["changedCard"]), out["changedCard"]
 
 
 def test_the_parts_an_area_covers_are_those_it_covers_half_of_one_piece_of_or_more():
@@ -462,7 +561,7 @@ def test_an_area_drawn_for_user_setting_picks_the_parts_it_covers_and_goes_with_
     assert out["scope"] == {"mode": "parts", "parts": ["eyes", "mouth", "graphic"]}, out["scope"]
     make = out["make"]
     assert make["scope"] == out["scope"] and make["area"] == out["area"], make
-    assert out["briefBody"]["scope"] == out["scope"] and out["briefBody"]["area"] == out["area"], out["briefBody"]
+    assert out["planBody"]["scope"] == out["scope"] and out["planBody"]["area"] == out["area"], out["planBody"]
     # the draft made is played, with the box kept over it to drag (and going with the next make)
     after = out["afterMake"]
     # (played twice: the base chosen, while no draft was shown, then v1)
@@ -515,10 +614,12 @@ def test_user_setting_with_no_box_adds_nothing_and_asks_for_one():
     assert out["drawn"] == {"mode": "parts", "parts": ["eyes", "mouth", "graphic"]}, out["drawn"]
 
 
-def test_a_brief_made_sends_the_area_as_it_is_now():
+def test_a_plan_made_sends_the_area_and_the_scope_it_was_asked_with():
     out = run("area-nobox")
-    assert out["area"] and out["cardOn"]["brief"] and out["cardOn"]["area"] == out["area"], out["cardOn"]
-    assert out["cardOff"]["brief"] and "area" not in out["cardOff"], out["cardOff"]    # (turned off with the card open)
+    assert out["area"] and out["cardOn"]["plan"] and out["cardOn"]["area"] == out["area"], out["cardOn"]
+    assert out["cardOff"]["plan"] and "area" not in out["cardOff"], out["cardOff"]    # (turned off with the card open)
+    # (the plan was asked with only some parts: its make goes with them, as the server cleaned the plan with them)
+    assert out["cardOn"]["scope"] == out["drawn"], out["cardOn"]
 
 
 def test_an_area_dragged_past_the_preview_is_cut_to_it_and_a_failure_is_said_of_its_avatar_only():
@@ -556,10 +657,10 @@ def test_a_mark_picked_under_the_base_shows_on_the_preview_and_joins_the_parts_t
     assert mark_place(shown["html"]) == pytest.approx((350, 190, 30)), shown["html"]
     assert 'stroke="#F2463A"' in shown["html"] and 'stroke-width="0.3"' in shown["html"] and "M-0.24 -0.80C" in shown["html"]
     assert "brief-box" not in shown["html"], shown  # (no 「사용자 설정」 box)
-    # the bodies: the make, the brief and the card's 이대로 만들기
+    # the bodies: the make, the plan and the card's 이대로 만들기
     assert out["make"]["mark"] == "anger" and out["make"]["scope"] == out["scope"], out["make"]
-    assert out["briefBody"]["mark"] == "anger" and out["briefBody"]["scope"] == out["scope"], out["briefBody"]
-    assert out["cardMake"]["mark"] == "anger" and out["cardMake"]["brief"], out["cardMake"]
+    assert out["planBody"]["mark"] == "anger" and out["planBody"]["scope"] == out["scope"], out["planBody"]
+    assert out["cardMake"]["mark"] == "anger" and out["cardMake"]["plan"], out["cardMake"]
     # not over a draft played (it plays the mark brought in itself); at rest again, drawn again
     assert out["overDraft"]["played"] >= 1 and "mark-pick" not in out["overDraft"]["overlay"]["html"], out["overDraft"]
     plays = out["basePlays"]  # (no draft shown, the base chosen: the base held on its first frame, the mark drawn over)
@@ -585,14 +686,13 @@ def test_a_mark_picked_under_the_base_shows_on_the_preview_and_joins_the_parts_t
     assert "기호: 빠직" in tags, tags
 
 
-def test_a_brief_with_the_mark_brought_in_draws_it_at_its_own_size():
-    """The card has 「원래 크기」 for the mark brought in (size own: not resized); on the preview its shapes are drawn
+def test_a_plan_with_the_mark_brought_in_draws_it_at_its_own_size():
+    """The card says 「원래 크기」 of the mark brought in (size own: not resized); on the preview its shapes are drawn
     at its place, and its circle is as big as it is drawn (its extent's diagonal), not a mark's size."""
     out = run("mark-card")
     card = out["card"]
-    own = re.search(r'<button[^>]*data-g="2" data-size="own"([^>]*)>원래 크기</button>', card)
-    assert own and 'aria-pressed="true"' in own.group(1), card
-    assert card.count("원래 크기") == 1, card  # (the other mark has none)
+    assert "<b>어디·크기</b>: 기호 자리에서 (1, 0.3)r · 원래 크기." in plan_item(card, "anger_g"), card
+    assert "<b>어디·크기</b>: 기호 자리 · 기호만큼." in plan_item(card, "note_g"), card  # (the other mark at a mark's size)
     x0, y0, x1, y1 = out["extent"]
     assert out["extent"] == pytest.approx([-1.25, -0.95, 1.25, 1.55]), out["extent"]  # (with half its line)
     anger = next(it for it in out["items"] if it["name"] == "anger")
@@ -609,18 +709,14 @@ def test_a_brief_with_the_mark_brought_in_draws_it_at_its_own_size():
     # 「머리만큼」 (13 r): across x, as the server holds a mark to the head's width (motion_brief._mark_size)
     x, y, k = mark_place(out["head"])
     assert k == pytest.approx(30 * 13 / (x1 - x0), rel=1e-4), out["head"]
-    assert out["ownAgain"] == "own" and out["other"].count("원래 크기") == 1, out
 
 
-def test_a_brief_with_the_mark_brought_in_and_a_box_shows_it_as_an_effect_filling_the_box():
-    """Asked with 「사용자 설정」's box the brief has the mark brought in as an effect whose box is the area: the card
-    shows its area (6×6 r) and no size, and the preview draws the mark filling that box (the spot [350, 190], r 30)."""
+def test_a_plan_with_the_mark_brought_in_and_a_box_shows_it_as_an_effect_filling_the_box():
+    """Asked with 「사용자 설정」's box the plan has the mark brought in as an effect whose box is the area: the card
+    says its area (6×6 r) and no size, and the preview draws the mark filling that box (the spot [350, 190], r 30)."""
     out = run("mark-card")
-    card = re.search(r'<div class="[^"]*brief-graphic[^"]*" data-g="2">(.*?)이 그림 빼기', out["boxCard"], re.S)
-    assert card, out["boxCard"]
-    anger = card.group(1)
-    assert re.search(r'data-g="2" data-kind="effect" aria-pressed="true"', anger), anger
-    assert "6×6r 상자" in anger and "원래 크기" not in anger and 'data-act="size"' not in anger, anger
+    anger = plan_item(out["boxCard"], "anger_g")
+    assert "<b>어디·크기</b>: 기호 자리 기준 6×6r 영역" in anger and "원래 크기" not in anger, anger
     x, y, k = mark_place(out["boxOverlay"])
     x0, y0, x1, y1 = out["extent"]
     left, top, right, bottom = x + k * x0, y + k * y0, x + k * x1, y + k * y1
@@ -639,7 +735,7 @@ def test_going_on_from_a_draft_takes_its_mark_and_gives_the_box_back_after():
     assert out["make"]["mark"] == "anger" and out["make"]["fromDraft"] == "d1", out["make"]
     assert out["afterMake"] == {"mark": "exclaim", "disabled": False, "chip": "exclaim", "base": "sad"}, out
     assert out["second"] == {"mark": "", "disabled": True, "chip": None}, out  # (v2 was made with none)
-    assert "mark" not in out["brief"] and out["brief"]["fromDraft"] == "d2", out["brief"]
+    assert "mark" not in out["plan"] and out["plan"]["fromDraft"] == "d2", out["plan"]
     assert out["cleared"] == out["start"], out
 
 
@@ -650,38 +746,50 @@ def test_a_face_that_cannot_be_had_says_why_there_are_no_marks():
     assert out["had"]["options"] == 11 and "받지 못해" not in out["had"]["title"], out  # (another avatar: had)
 
 
-def test_going_on_from_a_draft_opens_its_brief():
-    out = run("continue-brief")
-    assert out["posts"][-1]["fromDraft"] == "d1" and out["card"]  # (the brief job asked with the draft)
+def test_going_on_from_a_draft_asks_its_plan_with_it():
+    out = run("continue-plan")
+    assert out["posts"][-1]["fromDraft"] == "d1" and out["card"]  # (the plan job asked with the draft)
     assert out["chip"] is False and out["partChips"] is True, out  # (still going on from v1, its chips shown)
 
 
 def test_going_on_from_another_draft_closes_a_card_of_the_draft_before():
-    """A card bound to v1 (its own brief, or one the AI filled going on from it) is not v2's: 「이어서 고치기」 on v2 closes
+    """A card bound to v1 (its own plan, or one the AI gave going on from it) is not v2's: 「이어서 고치기」 on v2 closes
     it, so 「이대로 만들기」 never makes from v1 while the chip says v2."""
     out = run("continue-other")
     assert out["own"] is True and out["afterOwn"]["card"] is True and "v2" in out["afterOwn"]["chip"], out
     assert out["asked"] is True and out["afterAsked"] is True, out
 
 
-def test_going_on_from_a_draft_with_a_brief_opens_its_own_brief_without_asking_the_ai():
-    """「이어서 고치기」 of a draft made from a brief opens the card with that brief (no AI call, its graphics not edited on
-    the preview); a field changed and 이대로 만들기 sends it going on from the draft; 다시 해석 asks the AI with the draft."""
+def test_going_on_from_a_draft_with_a_plan_opens_its_own_plan_without_asking_the_ai():
+    """「이어서 고치기」 of a draft made from a plan opens the card with that plan as the designer left it (no AI call, its
+    graphics not edited on the preview, its shapes with no pictures); a choice changed and 이대로 만들기 sends it going on
+    from the draft; 다시 다듬기 asks the AI with the draft and the plan. A draft kept before plans opens no card: its
+    request is put back in the box."""
     out = run("continue-own")
     assert out["card"] is True and out["asked"] == 0, out
-    assert "「note」" in out["html"] and "「flame」" in out["html"] and 'class="changed' not in out["html"], out["html"]
-    # (its scope not known: no rows added or taken away)
-    assert 'data-act="row-add"' not in out["html"] and 'data-act="row-remove"' not in out["html"], out["html"]
-    assert "v1의 지시서" in out["status"] and out["overlay"] is True, out
+    html = out["html"]
+    assert 'class="plan-item changed' not in html and "<img" not in html, html  # (as left: nothing marked, no pictures)
+    face, fire = plan_item(html, "face"), plan_item(html, "fire")
+    assert 'class="plan-item removed"' in face and ">되돌리기</button>" in face, face
+    assert ">불꽃 끝이 더 뾰족하게</textarea>" in fire and ">💬 코멘트 1</button>" in fire, fire  # (its box open)
+    assert re.search(r'data-way="head_ring" checked', html) and "프리뷰에서 고르기" not in html, html
+    assert "v1의 연출안" in out["status"] and out["overlay"] is True, out
     assert out["marked"] == 1, out
     make = out["make"]
-    assert make["fromDraft"] == "d1" and make["base"] == "angry" and make["brief"]["graphics"][0]["size"] == "head", make
-    assert make["request"] == "불꽃", make  # (the box empty: the draft's own request)
+    assert make["fromDraft"] == "d1" and make["base"] == "angry" and make["request"] == "불꽃", make  # (the box empty)
+    items = {i["id"]: i for i in make["plan"]["items"]}
+    assert items["face"]["removed"] is True and items["fire"]["comment"] == "불꽃 끝이 더 뾰족하게", items
+    assert [o["on"] for o in items["body"]["options"]["list"]] == [True, True, True], items["body"]
     assert out["after"] == {"card": True, "chip": True, "scope": True}, out  # (taken: the base box is the designer's again)
-    assert out["reask"]["fromDraft"] == "d1" and out["reasked"] == {"own": None, "face": True}, out
+    refine = out["refine"]
+    assert refine["fromDraft"] == "d1" and refine["plan"]["items"][1]["removed"] is True, refine
+    assert refine["planRequest"] == "불꽃", refine
+    assert out["refined"] == {"own": None, "face": True}, out
     # ✕ closes the draft's card with the chip; 고칠 범위's list stays, base or none
     assert out["scope"] == [True, True] and out["cancelled"] == {"card": True, "scope": True, "base": ""}, out
     assert out["faces"] == [None, None, True], out  # (a face with no anchor known is no face to draw on)
+    # a draft kept before plans: no card, its request back in the box (to ask a plan anew)
+    assert out["old"] == {"card": True, "plan": None, "request": "옛 지시서의 요청", "chip": "v9를 이어서 고치는 중"}, out["old"]
 
 
 def test_the_maker_puts_the_preview_left_the_request_middle_and_the_base_with_the_history_right():
@@ -689,7 +797,7 @@ def test_the_maker_puts_the_preview_left_the_request_middle_and_the_base_with_th
     main = html[html.index('id="create-main"'):html.index('id="panel-acting"')]
     stage, middle, side = main.index('id="create-stage"'), main.index('id="create-request-col"'), main.index('id="create-side-col"')
     assert stage < middle < side
-    for id_ in ("create-request", "create-image-file", "btn-create-brief", "btn-create-make", "create-brief"):
+    for id_ in ("create-request", "create-image-file", "btn-create-plan", "btn-create-make", "create-plan"):
         assert middle < main.index(f'id="{id_}"') < side, id_
     for id_ in ("create-base", "btn-create-import", "create-mark", "create-scope", "create-style", "create-history",
                 "btn-create-save", "btn-create-export", "btn-create-v1"):
@@ -697,18 +805,26 @@ def test_the_maker_puts_the_preview_left_the_request_middle_and_the_base_with_th
     assert "minmax(280px, 1fr) minmax(360px, 1.3fr) minmax(280px, 1fr)" in html
 
 
-def test_the_page_has_the_brief_buttons_the_card_and_the_overlay():
+def test_the_page_has_the_plan_buttons_the_card_and_the_overlay():
     html = (ROOT / "catalog" / "viewer.html").read_text()
     assert html.index('id="create-base"') < html.index('id="create-mark"') < html.index('id="create-scope"')
     assert html.index('id="create-request"') < html.index('id="create-base"')  # (the request column stands before the base column)
     assert re.search(r'<label[^>]*for="create-mark"[^>]*>기호</label>', html)
-    assert re.search(r'class="primary" id="btn-create-brief"[^>]*>지시서 만들기<', html)
+    assert re.search(r'class="primary" id="btn-create-plan"[^>]*>연출안 받기<', html)
     assert re.search(r'id="btn-create-make"[^>]*>바로 만들기<', html)
-    assert html.index('id="create-stage"') < html.index('id="create-request"') < html.index('id="create-brief"')
+    assert html.index('id="create-stage"') < html.index('id="create-request"') < html.index('id="create-plan"')
+    assert "create-brief" not in html and "지시서" not in html, "the brief's card is gone"
     # the overlay is over the preview (in its holder, moved into the maker with it)
     holder = re.search(r'<div class="frame-holder">(.*?)</div>\s*<div class="player-wrap"', html, re.S).group(1)
     assert 'id="frame"' in holder and re.search(r'id="brief-overlay"[^>]*\bhidden\b', holder), holder
-    assert html.index('src="studio/create.js"') < html.index('src="studio/brief.js"') < html.index('src="studio/main.js"')
+    assert html.index('src="studio/create.js"') < html.index('src="studio/plan.js"') < html.index('src="studio/brief.js"') \
+        < html.index('src="studio/main.js"')
+    # the card's code is plan.js's; brief.js keeps the preview's overlay only
+    brief = (ROOT / "catalog" / "studio" / "brief.js").read_text()
+    for gone in ("briefCardHtml", "briefAct", "briefBlock", "openBrief", "createBrief", "step-edge", "ignoreImpossible"):
+        assert gone not in brief, gone
+    create = (ROOT / "catalog" / "studio" / "create.js").read_text()
+    assert "api/motion-brief" not in create and '"api/motion-plan"' in create and "createChoices" not in create
 
 
 def test_the_page_has_the_lottie_import_and_export_buttons():
@@ -862,12 +978,12 @@ def test_edit_motion_opens_the_maker_on_that_base_with_the_rest_cleared():
     assert after["mode"] == "create" and after["base"] == "wave" and after["baseDisabled"] is False, after
     assert after["mark"] == "" and after["createMark"] == "" and after["request"] == "", after
     assert after["parts"] == ["mouth"], after  # (the scope stays; the mark's graphic went with the mark)
-    assert after["chip"] is True and after["brief"] is True, after
+    assert after["chip"] is True and after["plan"] is True, after
     assert after["focus"] == before["focus"] + 1, (before, after)
     # going on from a draft with its card open: both end, the base box is free again
-    assert out["continuing"]["chip"] is False and out["continuing"]["baseDisabled"] is True and out["continuing"]["brief"] is False, out["continuing"]
+    assert out["continuing"]["chip"] is False and out["continuing"]["baseDisabled"] is True and out["continuing"]["plan"] is False, out["continuing"]
     fresh = out["fromDraft"]
-    assert fresh["mode"] == "create" and fresh["chip"] is True and fresh["card"] is True and fresh["brief"] is True, fresh
+    assert fresh["mode"] == "create" and fresh["chip"] is True and fresh["card"] is True and fresh["plan"] is True, fresh
     assert fresh["base"] == "wave" and fresh["baseDisabled"] is False, fresh
     busy = out["busy"]
     assert busy["mode"] == "create" and busy["base"] == "sad" and busy["buttons"] == [True, True], busy

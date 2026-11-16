@@ -84,30 +84,30 @@ def test_the_makers_mark_is_drawn_over_the_avatar_and_a_box_can_be_drawn_on_it(s
     assert x0 - 1 <= left and left + width <= x1 + 1 and y0 - 1 <= top and top + height <= y1 + 1, got
 
 
-def test_the_makers_brief_card_is_used_as_a_designer_would(server):
-    """The 지시서 card in a real page: its chips named as the server names them (a gesture's other parts under it); a
-    cell typed in and Tab keeps the words and moves the focus on (the card is not drawn again); the graphic's only cell
-    emptied stops 이대로 만들기 (said over it), filled again it is the asks it cannot make till the box is ticked; a group
-    folded stays folded when a chip draws the card again; the edge between two steps dragged moves both and the
-    graphic shown in the second."""
-    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_area.js"), server, "brief"],
+def test_the_makers_plan_card_is_used_as_a_designer_would(server):
+    """The 연출안 card in a real page: a comment typed and Tab keeps the words and moves the focus on (the card is not
+    drawn again), 「다시 다듬기」 counts it; a shape candidate picked is kept with the focus on it, its picture drawn, the
+    comment box still open after the card is drawn again; a way that adds a graphic stops 이대로 만들기 (said over it),
+    the other lets it go; another flow swaps the stages at once; nothing in the card goes past its column."""
+    out = subprocess.run(["node", str(ROOT / "tests" / "viewer_area.js"), server, "plan"],
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     got = json.loads(out)
     assert got["errors"] == [], got
-    assert got["chips"][:2] == ["웃음", "크게 벌림"] and "고개 · 왼팔 · 오른팔도 함께 움직입니다" in got["also"], got
-    assert got["start"]["block"] == "만들 수 없는 항목을 빼고 만들려면 위의 체크를 켜 주세요" and got["start"]["makeOff"], got
+    assert got["start"]["block"] == "그대로 만들 수 없는 요청의 만들 방법을 골라 주세요" and got["start"]["makeOff"], got
+    assert got["start"]["refine"] == "다시 다듬기" and got["start"]["open"] is False, got["start"]
     typed = got["typed"]
-    assert typed["cell"] == "웃음 들어옴 크게" and typed["marked"] and typed["focus"] == "graphic:flame", typed
-    assert got["emptied"]["block"] == "새 그림 flame: 보이는 단계가 없습니다" and got["emptied"]["unseen"], got["emptied"]
-    assert got["emptied"]["makeOff"], got["emptied"]
-    assert got["filled"]["block"] == "만들 수 없는 항목을 빼고 만들려면 위의 체크를 켜 주세요" and not got["filled"]["unseen"], got
-    ticked = got["ticked"]
-    assert ticked["ignore"] is True and ticked["block"] == "" and ticked["makeOff"] == bool(ticked["connection"]), ticked
-    assert got["folded"]["faceOpen"] is False and got["folded"]["rows"]["body"] == [], got["folded"]
-    steps = got["dragged"]["steps"]
-    assert steps[0][0] == 0 and steps[0][1] > 20 and steps[1] == [steps[0][1], 60], got["dragged"]
-    assert got["dragged"]["flame"] == [steps[0][1], 60] and got["dragged"]["focus"] is True, got["dragged"]
-    assert got["named"] == "준비중", got  # (a step's name typed: the strip says it too)
+    assert typed["comment"] == "불꽃 끝이 더 뾰족하게" and typed["focus"] == "comment-clear:fire", typed
+    assert typed["refine"] == "다시 다듬기 (코멘트 1)" and typed["link"] == "💬 코멘트 1", typed
+    shape = got["shape"]
+    assert shape["picked"] == 1 and shape["on"] == [False, True, False] and shape["focus"] == "shape", shape
+    assert shape["open"] and shape["comment"] == "불꽃 끝이 더 뾰족하게", shape  # (the box kept open through the redraw)
+    assert shape["pictures"] == [True, True, True], shape
+    adds = got["adds"]
+    assert adds["block"] == "새 그림이 더해지는 방법을 골랐습니다. 「다시 다듬기」를 눌러 주세요" and adds["makeOff"], adds
+    assert adds["need"] == 1, adds
+    skip = got["skip"]
+    assert skip["block"] == "" and skip["makeOff"] == bool(skip["connection"]), skip
+    assert got["flow"] == ["활활", "꺼짐"], got
     assert got["fits"]["inside"] and got["fits"]["scroll"], got["fits"]  # (nothing past the card's column)
 
 

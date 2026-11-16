@@ -13,7 +13,7 @@
     $("panel-saved").hidden = mode !== "saved";
     $("panel-motion").hidden = mode !== "motion";
     $("panel-create").hidden = mode !== "create";
-    createPlaceStage(mode === "create");  // the preview and its player in the maker's middle column, or back
+    createPlaceStage(mode === "create");  // the preview and its player in the maker's left column, or back
     $("panel-acting").hidden = mode !== "acting";
     $("panel-rig").hidden = mode !== "rig";
     $("panel-lab").hidden = mode !== "lab";
@@ -26,7 +26,7 @@
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown;
-    // the maker has the preview in its middle)
+    // the maker has the preview in its left column)
     document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();

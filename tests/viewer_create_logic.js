@@ -17,36 +17,38 @@
 //   v1-gone       「v1로 되돌리기」 when v1's base is no longer in the list: its name in the box (a temporary option), gone
 //                 once another draft is gone on from
 //   scope         고칠 범위's list: all ticked at first (the whole motion), with or without a base; the parts ticked go
-//                 with the brief and the make; 전체 선택 ticks or clears them all; none ticked stops the makes
+//                 with the plan and the make; 전체 선택 ticks or clears them all; none ticked stops the makes
 //   scope-boxes   the boxes of the parts in the scope over the preview, and 박스 표시 hiding them (and 사용자 설정's)
-//   brief-card    the brief card (catalog/studio/brief.js): what the designer changed marked, the AI's words escaped
-//   brief-make    지시서 만들기 -> the card -> a size changed, a graphic added (and its kind switched), a step's edge moved ->
-//                 이대로 만들기: the brief sent as the designer left it
-//   brief-sections  the card shows only the sections its brief has (the rows, the steps, the asks it cannot make); what
-//                 stops 이대로 만들기 (nothing to make, a graphic shown in no step, the asks not left out); a step's edge
-//                 moved by a key, a step split and merged; the make with the asks left out
+//   plan-card     the plan card (catalog/studio/plan.js): each item in sentences with its source, the flow's stages
+//                 numbered with their times, the choices as boxes or dots, the candidates as the server's pictures, what
+//                 the designer changed marked, the AI's words escaped
+//   plan-make     연출안 받기 -> the card -> a choice, a way, a shape and a comment -> 이대로 만들기: the plan sent as the
+//                 designer left it
+//   plan-acts     what the card's choices do with no AI asked (another flow, the length, a base item taken out and back,
+//                 a mark offered into the 기호 칸), what stops 이대로 만들기 (motion_plan.plan_block's), the comments
+//                 counted and sent with 다시 다듬기, 닫기 asking first
 //   outside       a draft's 범위 밖 변경, a 되돌리기 each: the revert's POST and the new draft in the history
 //   area          an area drawn on the preview kept from the nearest anchor in r, and back; the preview's boxes and
-//                 circles drawn, dragged and pulled (only the graphics new in the brief)
-//   continue-brief  「이어서 고치기」 then 지시서 만들기: the brief asked with the draft, the card opened
+//                 circles drawn, dragged and pulled (only the graphics new in the plan)
+//   continue-plan  「이어서 고치기」 then 연출안 받기: the plan asked with the draft, the card opened
 //   area-parts    the parts a box covers (half of one of a part's pieces or more), in the order of motion_parts.FIXED;
 //                 with a JSON {parts, boxes} after the name, the parts each of those boxes covers on those pieces
-//   area-nobox    「사용자 설정」 on with no box: nothing added to the scope, a box asked for; the brief's 이대로 만들기 sends
+//   area-nobox    「사용자 설정」 on with no box: nothing added to the scope, a box asked for; the plan's 이대로 만들기 sends
 //                 the area as it is now
 //   area-scope    「사용자 설정」: the avatar's parts asked, a box drawn on the preview marks the parts it covers, the make
-//                 and the brief send them with the area in r; the card's boxes over it and back; another avatar asks
+//                 and the plan send them with the area in r; the card's boxes over it and back; another avatar asks
 //                 again; off, no area
 //   mark          the 기호 box under the base: its options asked with the avatar's face; a mark picked shows on the
 //                 preview at its anchor (in a 「사용자 설정」 box, fitted in its middle), 고칠 범위's list not changed (its
 //                 graphic in a scope sent), `mark` in the bodies; 선택 안 함 takes it all away
-//   mark-card     a brief with the mark brought in: its 「원래 크기」 chip, its shapes drawn at its place and its circle
-//                 as big as it is drawn
+//   mark-card     a plan with the mark brought in: its shapes drawn at its place and its circle as big as it is drawn
 //   import-base   a Lottie taken in as the base: its option under 「가져옴」, picked, kept when the list is made anew, the
 //                 base of the make; one the studio already has is only picked; the file box and the button
 //   import-reference  a Lottie with no motion of the studio's: its scenes attached as reference images up to the places
 //                 left, and why none or fewer were
 //   import-errors  a file over 24 MB, one that is no JSON and one the server refuses are said and send nothing
-//   drop-json     files dropped on the request column: the first .json to the import, the others as images
+//   drop-json     files dropped on the drop zone (the middle column, the request's, and the right one, the base's): the
+//                 first .json to the import, the others as images
 //   export-draft  the draft shown exported as a Lottie (its preview, kept as the server sent it), the button shut while
 //                 it goes and with no draft, and a failure said
 //   save-new-name  a taken name is asked again with another, never over it (no replace, no confirm)
@@ -66,7 +68,7 @@ const element = (id) => {
       replaceChildren() {}, querySelector: () => element(id + ":q"), querySelectorAll: () => [],
       prepend() {}, after() {}, appendChild() {}, focus() { seen.focused.push(id); }, click() { seen.clicks.push(id); },
       parentElement: null,
-      // (what a page hangs on it is kept, to be called: the drop on the request column)
+      // (what a page hangs on it is kept, to be called: the drop on the middle and the right columns)
       addEventListener(type, fn) { (this.handlers || (this.handlers = {}))[type] = fn; }, contains: () => false,
     });
   }
@@ -116,19 +118,71 @@ let release;  // (lets the POST of a make go, in the race scenario)
 const gate = new Promise((r) => { release = r; });
 let releaseFace;  // (lets another avatar's parts come, in the area scenario)
 const faceGate = new Promise((r) => { releaseFace = r; });
-const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], briefs: [], faces: [],
+const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], plans: [], faces: [],
                imports: [], exports: [], saves: [], previews: 0, confirms: 0, clicks: [], focused: [], frames: [], asks: [] };
 let importAnswer = null;  // (what api/motion-create/import answers, per scenario)
 let exportGate = null;    // (holds the export's POST, in the export-draft scenario)
 let exportFails = false;
 let jobFails = false;  // (a make's job polled: failed)
 const answers = [];  // (what askText answers, in turn; null when none is left: cancelled)
-// a brief as the server's job gives it: a mark and an effect on a face of r 30, both new in the brief
+// the avatar's face as the server's jobs give it: r 30
 const FACE = { canvas: [545, 763], r: 30, sizes: { half: 1.75, mark: 3.5, double: 7, head: 13 },
                anchors: { spot: [350, 190], forehead: [240, 215], top: [230, 110], cheek_L: [200, 310], cheek_R: [290, 310] } };
-// (cleaned as the server cleans it: the mouth's row with a chip, two steps, the graphics shown from their first cell to
-// their last)
-const BRIEF = () => ({
+// a plan as the server's job gives it (motion_plan.clean_plan's form; the fire example of tests/test_motion_plan.py):
+// the flow (two other flows: one of four stages, one of two), 화남's face (the base's), the body with three choices of
+// which many may be on, the head with two of which one, the new fire with three shape candidates, 화남's 빠직 (the
+// base's), a mark offered into the 기호 칸, and an ask that cannot be made as asked with its ways (the first adds a
+// graphic, the last leaves it out)
+const STAGE = (name, about, from, to, ease = "smooth") => ({ name, about, from, to, ease });
+const ITEM = (id, kind, title, more = {}) => ({
+  id, kind, title, summary: `${title}이(가) 움직입니다.`, details: [`${title}의 움직임을 풀어 쓴 문장입니다.`],
+  source: { motion: null, text: "「놀람」 모션처럼 빠르게 바뀝니다." }, base: false, parts: [], options: null, graphic: null,
+  offer_mark: null, removed: false, comment: "", revised: false, ...more });
+const FLAME = (x, fill = "#F2463A") => ({ pivot: [x, 0], shapes: [{ type: "path", d: `M${x - 1} 0L${x} -4L${x + 1} 0Z`, fill, opacity: 1 }] });
+const PLAN = () => ({
+  read: "화가 꾹 참아지다가 한순간 머리 위로 불꽃이 터져 나오고, 잠시 활활 타다가 가라앉는 모션으로 읽었습니다.",
+  frames: 60,
+  stages: [STAGE("참음", "화난 얼굴로 몸이 살짝 움츠러들며 힘이 들어갑니다.", 0, 12), STAGE("폭발", "머리 위로 불꽃이 한순간에 솟구칩니다.", 12, 18, "snap"),
+           STAGE("활활", "불꽃이 크게 일렁이며 탑니다.", 18, 48), STAGE("가라앉음", "불꽃이 잦아들고 쉬는 얼굴로 돌아옵니다.", 48, 60)],
+  flows: [{ id: "slow", label: "천천히 끓어오름", about: "참는 구간을 길게 두고 천천히 터집니다.",
+            stages: [STAGE("참음", "오래 참습니다.", 0, 24), STAGE("폭발", "터집니다.", 24, 30, "snap"), STAGE("활활", "탑니다.", 30, 50),
+                     STAGE("가라앉음", "돌아옵니다.", 50, 60)] },
+          { id: "burst", label: "처음부터 활활", about: "폭발 없이 시작부터 불꽃이 타오릅니다.",
+            stages: [STAGE("활활", "처음부터 탑니다.", 0, 45), STAGE("꺼짐", "꺼집니다.", 45, 60)] }],
+  items: [
+    ITEM("flow", "flow", "흐름", { summary: "네 구간으로 나눕니다. 폭발은 아주 짧게, 활활 타는 구간을 가장 길게 둡니다.", details: [] }),
+    ITEM("face", "face", "얼굴", { base: true, parts: ["eyes", "brows", "mouth", "cheeks"],
+                                   source: { motion: null, text: "베이스(화남) 그대로입니다." } }),
+    ITEM("body", "body", "몸 · 팔", { parts: ["body"], source: { motion: "surprised", text: "「놀람」 모션처럼 빠르게 바뀝니다." },
+      options: { multi: true, list: [{ id: "shrink", label: "움츠림", about: "참는 동안 움츠립니다.", on: true },
+                                     { id: "jump", label: "들썩임", about: "폭발 때 한 번 튑니다.", on: true },
+                                     { id: "shake", label: "부르르 떨림", about: "타는 동안 떱니다.", on: false }] } }),
+    ITEM("head", "head", "고개 · 시선", { parts: ["head"],
+      options: { multi: false, list: [{ id: "up", label: "위를 봄", about: "불꽃을 올려다봅니다.", on: true },
+                                      { id: "front", label: "앞을 봄", about: "정면을 노려봅니다.", on: false }] } }),
+    ITEM("fire", "graphic", "로켓 불꽃", { parts: ["graphic:rocketfire"], graphic: "rocketfire",
+                                         source: { motion: null, text: "기존 모션에 없는 그림이라 새로 그립니다" } }),
+    ITEM("anger_mark", "mark", "빠직 기호", { base: true, parts: ["mark:anger"], source: { motion: null, text: "베이스(화남) 그대로입니다." } }),
+    ITEM("offer", "mark", "느낌표", { offer_mark: "exclaim", summary: "폭발 순간 느낌표를 더하면 놀라는 느낌이 납니다." }),
+  ],
+  graphics: [{ name: "rocketfire", what: "머리 위로 솟구치는 불꽃", kind: "effect", anchor: "top", at: [0, 0], box: [-3, -9, 3, 0.5],
+               size: "mark", move: "rise", count: 3, stages: [1, 3], picked: 0,
+               candidates: [{ label: "세 갈래", about: "가운데가 높은 세 갈래 불꽃", pieces: [FLAME(-2), FLAME(0), FLAME(2)] },
+                            { label: "한 줄기", about: "곧게 뻗는 한 줄기", pieces: [FLAME(0)] },
+                            { label: "두 갈래", about: "양쪽으로 갈라지는 불꽃", pieces: [FLAME(-1.5), FLAME(1.5, "#FFC928")] }] }],
+  asks: [{ asked: "몸 주변에 큰 불꽃이 일렁임", why: "그림 하나가 몸 전체를 감쌀 만큼 크게 그려지지 않습니다.",
+           ways: [{ id: "two_sides", label: "몸 양옆에 불꽃 두 개", about: "왼쪽·오른쪽에 불꽃을 하나씩 그립니다.", adds: true },
+                  { id: "head_ring", label: "머리 둘레의 불꽃", about: "머리 둘레로 줄여 일렁이게 합니다.", adds: false },
+                  { id: "skip", label: "빼고 만들기", about: "이 요청은 빼고 나머지를 만듭니다", adds: false }],
+           picked: null }] });
+// the plan job's result: the plan, what the server said of the fire before the make, and its candidates' pictures (the
+// second not a picture of the server's: never shown)
+const PLAN_RESULT = () => ({ plan: PLAN(), fixes: ["항목 <b>몸</b>: 고칠 범위에 없는 부위를 뺌"], usage: { inputTokens: 1, outputTokens: 1 },
+  mode: "fake", face: FACE, fresh: ["rocketfire"],
+  checks: { rocketfire: ["「머리 위로 솟구치는 불꽃」의 영역이 화면 밖으로 넘칩니다"] },
+  candidates: { rocketfire: ["data:image/svg+xml;base64,PHN2Zy8+", "javascript:alert(1)", "data:image/svg+xml;base64,PHN2ZyAvPg=="] } });
+// a draft kept before plans: its brief (the rows and steps form), read no more
+const OLD_BRIEF = () => ({
   parts: ["mouth", "graphic:note", "graphic:flame"], frames: 60, action: "화난 입으로 웃고 불꽃이 솟는다", feeling: null,
   rows: { mouth: ["smile"] },
   graphics: [
@@ -139,16 +193,6 @@ const BRIEF = () => ({
   steps: [{ name: "준비", from: 0, to: 20, ease: "smooth", does: { mouth: "웃음 들어옴" } },
           { name: "불꽃", from: 20, to: 60, ease: "snap", does: { "graphic:flame": "솟음", "graphic:note": "보임" } }],
   repeat: null, extra: "", impossible: [], note: "화난 입에 음표와 불꽃" });
-// the rows and their chips as api/motion-create/face gives them (motion_brief.page_choices; a few chips of each row)
-const CHOICES = {
-  rows: [["head", "고개", [["nod", "끄덕", []], ["g_nod", "몸짓 끄덕", ["몸"]]]],
-         ["body", "몸", [["g_hop", "깡충", ["고개", "왼팔", "오른팔"]]]],
-         ["arm_L", "왼팔", [["raise", "바깥으로 들기", []]]], ["arm_R", "오른팔", [["raise", "바깥으로 들기", []]]],
-         ["eyes", "눈", [["wide", "크게 뜸", []], ["smile", "웃는 눈", []]]], ["brows", "눈썹", [["raise", "올림", []]]],
-         ["mouth", "입", [["smile", "웃음", []], ["open", "크게 벌림", []]]], ["cheeks", "볼", [["blush", "홍조", []]]],
-         ["accents", "곁들임", [["sweat", "관자놀이 땀", []]]]]
-    .map(([id, label, choices]) => ({ id, label, choices: choices.map(([c, l, also]) => ({ id: c, label: l, also })) })),
-  feelings: [{ id: "joy", label: "기쁨" }, { id: "angry", label: "화남" }] };
 // the parts of that face at rest, each its pieces (api/motion-create/face; the mouth first, not in FIXED's order: two
 // eyes, two cheeks with a piece of no area and one not four numbers among them), and of another avatar
 const PARTS = { mouth: [[320, 240, 380, 270]], eyes: [[300, 180, 345, 220], [355, 180, 400, 220]],
@@ -202,23 +246,19 @@ sandbox.fetchJson = async (url, opts) => {
     if (scenario === "continue-fail") throw Object.assign(new Error("다른 만들기가 돌고 있습니다"), { status: 409 });
     return { id: "j9", state: "queued" };
   }
-  if (url === "api/motion-brief") {
+  if (url === "api/motion-plan") {
     seen.posts.push(JSON.parse(opts.body));
-    seen.briefs.push(JSON.parse(opts.body));
-    return { id: "jb", state: "queued" };
+    seen.plans.push(JSON.parse(opts.body));
+    return { id: "jp", state: "queued" };
   }
-  if (url === "api/jobs/jb") {
-    return { id: "jb", state: "done", message: "지시서 완료",
-             result: { brief: BRIEF(), fixes: [], usage: { inputTokens: 1, outputTokens: 1 }, mode: "fake", face: FACE,
-                       fresh: ["note", "flame"] } };
-  }
+  if (url === "api/jobs/jp") return { id: "jp", state: "done", message: "연출안 완료", result: PLAN_RESULT() };
   if (url === "api/motion-create/face") {
     const sel = JSON.parse(opts.body).selection;
     seen.faces.push(sel);
     if (sel.faceexpression === "faceexpression003-01") throw Object.assign(new Error("얼굴을 읽지 못했습니다"), { status: 400 });
     if (sel.faceexpression === "faceexpression002-01" && scenario === "area-scope") await faceGate;  // (being asked)
-    return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS, choices: CHOICES,
-             ...(scenario.startsWith("mark") || ["edit-motion", "open-new"].includes(scenario) ? { marks: MARKS } : {}) };
+    return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS,
+             ...(scenario.startsWith("mark") || ["edit-motion", "open-new", "plan-acts"].includes(scenario) ? { marks: MARKS } : {}) };
   }
   if (url === "api/motion-create/base-marks") {  // (angry plays 빠직; the others none)
     seen.baseMarks = [...(seen.baseMarks || []), JSON.parse(opts.body)];
@@ -266,10 +306,11 @@ sandbox.fetchJson = async (url, opts) => {
   if (url === "api/motion-create/preview") throw Object.assign(new Error("조각을 만들지 못했습니다"), { status: 500 });
   throw new Error("unexpected " + url);
 };
+Object.assign(sandbox, { FACE, PLAN, PLAN_RESULT, OLD_BRIEF, FLAME });  // (the fixtures, for the scenarios' code run in it)
 vm.createContext(sandbox);
 // (the studio's own top level: what create.js reads of the other scripts)
 vm.runInContext('var mode = "motion", selection = {}, SERVER = true, manifest = {motions: {}}, rigPaused = false, aiSettings = null;', sandbox);
-for (const name of ["create.js", "brief.js"]) {  // (in the page's order: brief.js uses what create.js declares)
+for (const name of ["create.js", "plan.js", "brief.js"]) {  // (in the page's order: each uses what those before declare)
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", name), "utf8"), sandbox, { filename: name });
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
@@ -281,7 +322,12 @@ const only = (...parts) => vm.runInContext(`(() => {
   scopeAct({scope: "all"});
   ${parts.map((p) => `scopeAct({part: "${p}"});`).join(" ")}
 })()`, sandbox);
-const makeButtons = () => [element("btn-create-brief").disabled, element("btn-create-make").disabled];
+const makeButtons = () => [element("btn-create-plan").disabled, element("btn-create-make").disabled];
+// the card opened on a plan job's result (`edit` changes the result first: `r`), as a poll opens it
+const openCard = (edit = "", asked = '{request: "불꽃", base: "angry", style: "reuse", continuing: null, mark: "", scope: {mode: "all", parts: []}}') =>
+  vm.runInContext(`(() => { var r = PLAN_RESULT(); ${edit} openPlan(r, ${asked}); })()`, sandbox);
+const act = (d, el = null) => vm.runInContext("planAct", sandbox)(d, el);
+const card = () => element("create-plan").innerHTML;
 const idle = async () => { while (vm.runInContext("createJob", sandbox)) await new Promise((r) => setImmediate(r)); };
 
 (async () => {
@@ -446,7 +492,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.hidden.push(element("create-scope").hidden);
     out.chips = html();
     out.parts = scope();
-    out.briefBody = vm.runInContext('briefBody({request: "x", style: "reuse", base: "angry", scope: createScope()})', sandbox);
+    out.planBody = vm.runInContext('planBody({request: "x", style: "reuse", base: "angry", scope: createScope()})', sandbox);
     out.makeBody = vm.runInContext('createBody({request: "x", style: "reuse", base: "angry", scope: createScope()})', sandbox);
     // 전체 선택: every part ticked (the whole motion, no scope sent); again: none, and no make can start
     vm.runInContext('scopeAct({scope: "all"})', sandbox);
@@ -455,7 +501,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('scopeAct({scope: "all"})', sandbox);
     out.empty = { scope: scope(), empty: vm.runInContext("createScopeEmpty()", sandbox), html: html(), buttons: makeButtons() };
     element("create-request").value = "x";
-    out.emptyMade = [await vm.runInContext("makeMotion()", sandbox), await vm.runInContext("askBrief()", sandbox)];
+    out.emptyMade = [await vm.runInContext("makeMotion()", sandbox), await vm.runInContext("askPlan()", sandbox)];
     out.emptyPosts = seen.posts.length;
     out.toasts = seen.toasts.slice();
     vm.runInContext('scopeAct({part: "head"})', sandbox);
@@ -501,137 +547,133 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.notDrawn = vm.runInContext("createArea()", sandbox);  // (hidden: the box as it was)
     element("btn-create-boxes").onclick();
     out.shownAgain = { names: names(), brief: overlay().html.includes("brief-box"), pressed: element("btn-create-boxes").textContent };
-  } else if (scenario === "brief-card") {
-    sandbox.FACE = FACE; sandbox.AI = BRIEF();
-    vm.runInContext("var mine = JSON.parse(JSON.stringify(AI)); mine.graphics[0].size = 'head';", sandbox);
-    out.html = vm.runInContext("briefCardHtml(mine, FACE, AI)", sandbox);
-    out.same = vm.runInContext("briefCardHtml(AI, FACE, AI)", sandbox);
-    out.based = vm.runInContext("briefCardHtml(AI, FACE, AI, {base: 'angry'})", sandbox);
-    out.drafted = vm.runInContext("briefCardHtml(AI, FACE, AI, {continuing: true})", sandbox);
-    vm.runInContext(`var evil = JSON.parse(JSON.stringify(AI)); evil.note = '<img src=x onerror=2>';
-      evil.graphics[0].name = '"><img src=x onerror=1>'; evil.graphics[1].what = '<img src=x onerror=3>';`, sandbox);
-    out.evil = vm.runInContext("briefCardHtml(evil, FACE, evil)", sandbox);
-  } else if (scenario === "brief-make") {
+  } else if (scenario === "plan-card") {
+    vm.runInContext('mode = "create"', sandbox);
+    openCard();
+    out.html = card();
+    out.block = vm.runInContext("planBlock(createPlan)", sandbox);
+    // the AI's words as HTML (the reading, a title, a choice, a stage's name, a source, an ask, a shape's name, a fix, a
+    // line said before the make) and a picture that is no SVG data URL of the server's, or one that would close the src
+    openCard(`r.plan.read = "<img src=x onerror=1>"; r.plan.items[2].title = '"><img src=x onerror=2>';
+      r.plan.items[2].options.list[0].label = "<b>움츠림</b>"; r.plan.stages[0].name = "<i>참음</i>";
+      r.plan.items[4].source.text = "<script>x</script>"; r.plan.asks[0].asked = "<img src=x onerror=3>";
+      r.plan.graphics[0].candidates[0].label = "<u>세</u>"; r.fixes = ["<img src=x onerror=4>"];
+      r.checks.rocketfire = ["<b>넘침</b>"]; r.candidates.rocketfire[2] = 'data:image/svg+xml,"><script>y</script>';`);
+    out.evil = card();
+    // from scratch: the four lengths to pick (a base keeps its own)
+    openCard("", '{request: "불꽃", base: "", style: "reuse", continuing: null, mark: "", scope: {mode: "all", parts: []}}');
+    out.free = card();
+    // as the designer changed it: a choice of the body, the face taken out, another shape of the fire
+    openCard();
+    act({ act: "option", item: "body", option: "shake" }, { checked: true });
+    act({ act: "remove", item: "face" });
+    act({ act: "shape", g: "0", k: "1" });
+    out.changed = card();
+    // an item the AI rewrote from a comment (다시 다듬기)
+    openCard("r.plan.items[2].revised = true;");
+    out.revised = card();
+  } else if (scenario === "plan-make") {
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
     selectLike(element("create-base"), ["", "angry"]).value = "angry";
-    element("create-request").value = "화난 입에 음표";
-    await vm.runInContext("askBrief()", sandbox);
+    element("create-request").value = "크게 화나서 머리 위가 폭발";
+    await vm.runInContext("askPlan()", sandbox);
     await idle();
-    out.cardShown = element("create-brief").hidden === false;
-    vm.runInContext('briefAct({act: "size", g: "0", size: "head"})', sandbox);
-    answers.push("Bad Name", "note", "spark", "반짝");  // (a name the server refuses, one taken, then a good one)
-    await vm.runInContext('briefAct({act: "add"})', sandbox);
-    out.badName = seen.toasts.filter((t) => t.includes("이름")).length === 2;
-    vm.runInContext('briefAct({act: "kind", g: "2", kind: "effect"})', sandbox);
-    out.asEffect = vm.runInContext("(({anchor, at, box, size}) => ({anchor, at, box, size}))(createBrief.brief.graphics[2])", sandbox);
-    vm.runInContext('briefAct({act: "kind", g: "2", kind: "mark"})', sandbox);
-    vm.runInContext('briefKey({act: "step-edge", step: "1"}, "ArrowRight")', sandbox);
-    // a draft gone on from after the brief came (one with no brief: the chip only): not this make's, so it stays
+    out.cardShown = element("create-plan").hidden === false;
+    // a box of the body off, the head's other dot, a way, another shape, a comment on the fire
+    act({ act: "option", item: "body", option: "jump" }, { checked: false });
+    act({ act: "option", item: "head", option: "front" });
+    act({ act: "way", ask: "0", way: "head_ring" });
+    act({ act: "shape", g: "0", k: "2" });
+    act({ act: "comment-open", item: "fire" });
+    act({ act: "comment", item: "fire" }, { value: "불꽃 끝이 더 뾰족하게" });
+    out.refine = vm.runInContext("planRefineText(createPlan)", sandbox);
+    // a draft gone on from after the plan came (one with no plan: the chip only): not this make's, so it stays
     vm.runInContext('createDrafts.push({v: 1, draftId: "d1", request: "a", base: "angry", graphics: []}); continueDraft(1)', sandbox);
-    await vm.runInContext('briefAct({act: "make"})', sandbox);
+    await act({ act: "make" });
     out.chipKept = element("create-continue").hidden === false;
-    out.cardAfter = element("create-brief").hidden === true;
+    out.cardAfter = element("create-plan").hidden === true;
     await idle();
-  } else if (scenario === "brief-sections") {
+  } else if (scenario === "plan-acts") {
     selectLike(element("create-base"), ["", "angry"]);
+    const marks = selectLike(element("create-mark"), [], { replaced: true });
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
-    await vm.runInContext("showCreateDraft()", sandbox);  // (the maker opened: the avatar's face asked, the chips with it)
+    await vm.runInContext("showCreateDraft()", sandbox);  // (the maker opened: the avatar's face asked, the marks with it)
     await settle();
-    out.choices = vm.runInContext("createChoices ? createChoices.rows.map((r) => r.id) : null", sandbox);
-    sandbox.FACE = FACE;
-    // the card opened on the brief (`edit` changes it first), as a job's result opens it: the whole motion asked
-    const open = (edit = "") => vm.runInContext(`(() => { var b = (${BRIEF.toString()})(); ${edit}
-      openBrief({brief: b, fixes: [], usage: null, mode: "fake", face: FACE, fresh: b.graphics.map((g) => g.name)},
-                {request: "불꽃", base: "", style: "reuse", continuing: null, mark: "", scope: {mode: "all", parts: []}}); })()`,
-      sandbox);
-    const act = (d, el = null) => vm.runInContext("briefAct", sandbox)(d, el);
-    const block = () => vm.runInContext("briefBlock(createBrief)", sandbox);
-    const steps = () => vm.runInContext("createBrief.brief.steps.map((s) => ({name: s.name, from: s.from, to: s.to, does: s.does}))", sandbox);
-    // (a) the brief as it is; (b) one of the graphics only (no row; asked with only some parts: no 「+ 부위」)
-    open();
-    out.card = element("create-brief").innerHTML;
-    vm.runInContext(`var g = (${BRIEF.toString()})(); g.rows = {}; g.steps[0].does = {};`, sandbox);
-    out.graphicsOnly = vm.runInContext("briefCardHtml(g, FACE, g, {whole: false, fresh: ['note', 'flame']})", sandbox);
-    // (c) an ask it cannot make, its words HTML: the box not ticked stops the make, ticked lets it go
-    open('b.impossible = [{asked: "<img src=x onerror=1>", why: "다리는 움직일 수 없음"}];');
-    out.impossible = { html: element("create-brief").innerHTML, block: block() };
-    act({ act: "impossible-ok" }, { checked: true });
-    out.impossible.ticked = block();
-    // (g) the make sent with the asks left out
-    element("create-request").value = "불꽃이 솟고 다리를 굽혀 뛴다";
-    await act({ act: "make" });
-    await idle();
-    out.sent = seen.posts[seen.posts.length - 1];
-    // (d) a graphic's cells all emptied: shown in no step; then every chip off and every graphic out: nothing to make
-    open();
-    act({ act: "step-does", step: "1", target: "graphic:flame" }, { value: "" });
-    vm.runInContext("renderBrief()", sandbox);  // (typed, the card is not drawn again: as it is the next time)
-    out.unseen = { block: block(), card: element("create-brief").innerHTML,
-                   flame: vm.runInContext("[createBrief.brief.graphics[1].from, createBrief.brief.graphics[1].to]", sandbox) };
-    act({ act: "chip", row: "mouth", choice: "smile" });
-    act({ act: "remove", g: "1" });
-    act({ act: "remove", g: "0" });
-    out.nothing = block();
-    // nothing to make with asks it cannot make: no box to tick, the reason in its place
-    open('b.impossible = [{asked: "다리를 굽혀 뛰기", why: "다리는 움직일 수 없음"}]; b.rows = {mouth: []}; b.graphics = []; ' +
-         'b.steps.forEach((s) => { s.does = {}; });');
-    out.nothingCard = { html: element("create-brief").innerHTML, block: block() };
-    // a middle cell emptied: still shown there (filled 「보임」, as the server does)
-    open('b.steps.splice(1, 0, {name: "중간", from: 20, to: 40, ease: "smooth", does: {"graphic:note": "보임"}}); ' +
-         'b.steps[2].from = 40; b.steps[0].does["graphic:note"] = "깜빡";');
-    act({ act: "step-does", step: "1", target: "graphic:note" }, { value: "" });
-    out.gap = vm.runInContext("[createBrief.brief.steps[1].does['graphic:note'], createBrief.brief.graphics[0].from, createBrief.brief.graphics[0].to]", sandbox);
-    // (e) the first edge a frame later by its key
-    open();
-    vm.runInContext('briefKey({act: "step-edge", step: "1"}, "ArrowRight")', sandbox);
-    out.moved = { steps: steps(), flame: vm.runInContext("[createBrief.brief.graphics[1].from, createBrief.brief.graphics[1].to]", sandbox) };
-    // (f) the second step split in two, then the third merged into the one before
-    act({ act: "step-split", step: "1" });
-    out.split = steps();
-    act({ act: "step-merge", step: "2" });
-    out.merged = steps();
-    // with as many steps as there may be, none is split (said)
-    open('b.steps = Array.from({length: 8}, (_, i) => ({name: "s" + i, from: i * 7, to: i === 7 ? 60 : i * 7 + 7, ' +
-         'ease: "smooth", does: {}})); b.steps[7].does = {"graphic:flame": "솟음", "graphic:note": "보임", mouth: "웃음"};');
-    act({ act: "step-split", step: "7" });
-    out.most = { steps: steps().length, said: seen.toasts[seen.toasts.length - 1] };
-    // the rows: one added (the whole motion asked), one taken away with its cells
-    act({ act: "row-add", row: "eyes" });
-    out.added = vm.runInContext("Object.keys(createBrief.brief.rows)", sandbox);
-    act({ act: "row-remove", row: "mouth" });
-    out.removed = { rows: vm.runInContext("Object.keys(createBrief.brief.rows)", sandbox),
-                    cells: steps().some((s) => "mouth" in s.does) };
-    // the mouth's chip turned off: 표정 바탕 goes from the card, the make sends neither the feeling nor the mouth's cells;
-    // the card keeps both, so the chip turned on again finds them
-    open('b.feeling = "joy";');
-    const card = () => element("create-brief").innerHTML;
-    act({ act: "chip", row: "mouth", choice: "smile" });
-    out.idle = { feeling: card().includes("표정 바탕"), kept: vm.runInContext("[createBrief.brief.feeling, createBrief.brief.steps[0].does.mouth]", sandbox),
-                 line: card().includes('data-target="mouth"'), said: card().includes("칩이 없어 바꾸지 않는 줄: 입") };
-    act({ act: "chip", row: "mouth", choice: "smile" });
-    out.idle.again = { feeling: card().includes("표정 바탕"), cell: /data-target="mouth"[^>]*value="웃음 들어옴"/.test(card()) };
-    act({ act: "chip", row: "mouth", choice: "smile" });
-    vm.runInContext("createJob = null", sandbox);  // (the make before: done with)
+    const block = () => vm.runInContext("planBlock(createPlan)", sandbox);
+    const plan = () => JSON.parse(vm.runInContext("JSON.stringify(createPlan.plan)", sandbox));
+    const refineText = () => vm.runInContext("planRefineText(createPlan)", sandbox);
+    const noBase = '{request: "불꽃", base: "", style: "reuse", continuing: null, mark: "", scope: {mode: "all", parts: []}}';
+    openCard();
+    out.start = { block: block(), refine: refineText() };
+    // a way that adds a graphic: 다시 다듬기 first; another way: none
+    act({ act: "way", ask: "0", way: "two_sides" });
+    out.adds = { block: block(), html: card() };
+    act({ act: "way", ask: "0", way: "head_ring" });
+    out.picked = { block: block(), html: card() };
+    // another flow: at once, no AI asked; the fire within the two stages it has; the first one back again
     const posts = seen.posts.length;
-    await act({ act: "make" });
+    act({ act: "flow", flow: "burst" });
+    const stages = (p) => p.stages.map((s) => [s.name, s.from, s.to]);
+    out.burst = { stages: stages(plan()), fire: plan().graphics[0].stages, flows: plan().flows.map((f) => [f.id, f.label]),
+                  html: card(), posts: seen.posts.length - posts };
+    act({ act: "flow", flow: "first" });
+    out.back = { stages: stages(plan()), fire: plan().graphics[0].stages, flows: plan().flows.map((f) => f.id) };
+    // the length, from scratch: the stages and the other flows in the same proportion; with a base it is the base's
+    openCard("", noBase);
+    act({ act: "frames", frames: "120" });
+    out.length = { frames: plan().frames, stages: plan().stages.map((s) => [s.from, s.to]),
+                   ends: plan().flows.map((f) => f.stages[f.stages.length - 1].to), html: card() };
+    openCard();
+    out.baseLength = { took: act({ act: "frames", frames: "120" }), frames: plan().frames };
+    // a base's item taken out and back
+    act({ act: "remove", item: "face" });
+    out.removed = { removed: plan().items[1].removed, html: card() };
+    act({ act: "restore", item: "face" });
+    out.restored = { removed: plan().items[1].removed, html: card() };
+    // nothing of its own kept: nothing to make; the mark offered put in the 기호 칸 makes something
+    openCard("r.plan.asks = [];");
+    for (const id of ["body", "head", "fire", "offer"]) act({ act: "remove", item: id });
+    out.nothing = block();
+    act({ act: "restore", item: "offer" });
+    out.offerCard = card();
+    act({ act: "offer", item: "offer" });
+    act({ act: "remove", item: "offer" });
+    out.offered = { mark: vm.runInContext("createMark", sandbox), box: marks.value, block: block(), card: card() };
+    vm.runInContext('setCreateMark("")', sandbox);
+    // comments: a box opened on the fire and the body, typed in; kept when the card is drawn again; counted by 다시 다듬기
+    openCard();
+    act({ act: "comment-open", item: "fire" });
+    act({ act: "comment", item: "fire" }, { value: "<b>뾰족하게</b>" });
+    act({ act: "comment-open", item: "body" });
+    act({ act: "comment", item: "body" }, { value: "덜 튀게" });
+    act({ act: "option", item: "head", option: "front" });  // (the card drawn again)
+    out.comments = { refine: refineText(), html: card() };
+    // 다시 다듬기 with the same request (the box empty: the card's own): the plan as left and the request it was asked
+    // with, nothing asked first
+    act({ act: "way", ask: "0", way: "skip" });
+    element("create-request").value = "";
+    let was = seen.confirms;
+    await act({ act: "refine" });
     await idle();
-    const sent = seen.posts.slice(posts).find((p) => p.brief)?.brief ?? null;
-    out.idle.sent = sent && { feeling: sent.feeling, rows: sent.rows, does: sent.steps.map((s) => s.does) };
-    // (an AI brief with a face row with no chip: no 표정 바탕 on the card either)
-    open('b.rows = {mouth: []}; b.feeling = "joy";');
-    out.idle.noChip = card().includes("표정 바탕");
+    out.refined = { body: seen.plans[seen.plans.length - 1], confirms: seen.confirms - was };
+    // with another request and the card changed: asked first (the plan comes anew whole)
+    act({ act: "way", ask: "0", way: "skip" });
+    element("create-request").value = "불꽃을 더 크게";
+    was = seen.confirms;
+    await act({ act: "refine" });
+    await idle();
+    out.refinedAnew = { body: seen.plans[seen.plans.length - 1], confirms: seen.confirms - was };
     // 닫기: asks before the card's changes go, not when nothing was changed
-    const asks = () => seen.confirms;
-    open();
-    let was = asks();
+    openCard();
+    was = seen.confirms;
     act({ act: "close" });
-    out.close = { plain: asks() - was, plainClosed: element("create-brief").hidden };
-    open();
-    act({ act: "chip", row: "mouth", choice: "smile" });
-    was = asks();
+    out.close = { plain: seen.confirms - was, plainClosed: element("create-plan").hidden };
+    openCard();
+    act({ act: "option", item: "body", option: "shake" }, { checked: true });
+    was = seen.confirms;
     act({ act: "close" });
-    out.close.edited = asks() - was;
-    out.close.editedClosed = element("create-brief").hidden;
+    out.close.edited = seen.confirms - was;
+    out.close.editedClosed = element("create-plan").hidden;
   } else if (scenario === "outside") {
     vm.runInContext(`mode = "create"; createDrafts.push({v: 1, draftId: "d1", request: "입만", base: "angry", graphics: [],
       brief: {parts: ["mouth"], frames: 60, graphics: [], timeline: [], note: ""}, scope: ["mouth"],
@@ -650,89 +692,100 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     sandbox.drawnBrief = out.graphic;
     out.back = vm.runInContext("fromBrief({kind: 'effect', ...drawnBrief}, FACE)", sandbox);
     out.mark = vm.runInContext("toBrief([345, 185], FACE, 'mark')", sandbox);
-    // the job's brief, with a graphic the base had (not new: not on the preview)
-    vm.runInContext(`mode = "create"; var b = (${BRIEF.toString()})();
-      b.graphics.splice(1, 0, {name: "old", what: "있던 것", kind: "mark", anchor: "top", at: [0, 0], box: [0, 0, 0, 0],
-                               size: "mark", move: "stay", count: 1, from: 0, to: 60});
-      openBrief({brief: b, fixes: [], usage: null, mode: "fake", face: FACE, fresh: ["note", "flame"]},
-                {request: "x", base: "angry", style: "reuse", continuing: null});`, sandbox);
-    const items = () => vm.runInContext("overlayItems(createBrief.brief, createBrief.face, createBrief.fresh)", sandbox);
+    // the job's plan with three graphics: a mark at the spot and an effect over the head, both new, and one the base had
+    // (not new: not on the preview)
+    vm.runInContext('mode = "create"', sandbox);
+    openCard(`const g = (name, kind, anchor, box) => ({name, what: name, kind, anchor, at: [0, 0], box, size: "mark", move: "stay",
+                count: 1, stages: [0, 3], picked: 0, candidates: [{label: "하나", about: "", pieces: [FLAME(0)]}]});
+      r.plan.graphics = [g("note", "mark", "spot", [0, 0, 0, 0]), g("old", "mark", "top", [0, 0, 0, 0]),
+                         g("flame", "effect", "top", [-1, -3, 1, 0])];
+      r.plan.items[4].graphic = "flame"; r.fresh = ["note", "flame"];`);
+    const items = () => vm.runInContext("overlayItems(createPlan.plan, createPlan.face, createPlan.fresh)", sandbox);
     out.shown = items().map((it) => it.name);
     out.markR = items().find((it) => it.name === "note").radius;
     const pointer = (what, p, hit) => vm.runInContext("briefPointer", sandbox)(what, p, hit);
     // the effect picked on the card, a new box drawn from an empty place
-    vm.runInContext('briefAct({act: "pick", g: "2"})', sandbox);
+    act({ act: "pick", g: "2" });
+    out.pickedCard = card();
     pointer("down", [330, 150], null); pointer("move", [360, 200], null); pointer("move", [390, 230], null); pointer("up", [390, 230], null);
-    out.redrawn = vm.runInContext("(({anchor, box}) => ({anchor, box}))(createBrief.brief.graphics[2])", sandbox);
+    out.redrawn = vm.runInContext("(({anchor, box}) => ({anchor, box}))(createPlan.plan.graphics[2])", sandbox);
     // the mark dragged from its place
     pointer("down", [350, 190], { act: "move", g: "0" }); pointer("move", [365, 205], { act: "move", g: "0" }); pointer("up", [365, 205], null);
-    out.moved = vm.runInContext("(({anchor, at}) => ({anchor, at}))(createBrief.brief.graphics[0])", sandbox);
+    out.moved = vm.runInContext("(({anchor, at}) => ({anchor, at}))(createPlan.plan.graphics[0])", sandbox);
     // the box's corner pulled
     pointer("down", [390, 230], { act: "corner", g: "2", corner: "se" }); pointer("move", [420, 260], null); pointer("up", [420, 260], null);
-    out.pulled = vm.runInContext("createBrief.brief.graphics[2].box", sandbox);
+    out.pulled = vm.runInContext("createPlan.plan.graphics[2].box", sandbox);
+    out.changedCard = card();  // (the fire's item marked: its place is not the AI's)
   } else if (scenario === "continue-own") {
     const base = selectLike(element("create-base"), ["", "angry"]);
+    // (a draft made from a plan: as the designer left it, the face taken out, a comment on the fire, a way picked)
     vm.runInContext(`mode = "create"; selection = {faceexpression: "faceexpression001-01"};
+      var left = PLAN(); left.items[1].removed = true; left.items[4].comment = "불꽃 끝이 더 뾰족하게"; left.asks[0].picked = "head_ring";
       createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", mode: "fake", graphics: [],
-                         brief: (${BRIEF.toString()})()}); renderCreateScope();`, sandbox);
+                         plan: left}); renderCreateScope();`, sandbox);
     out.scope = [partChips()];
-    // ✕: the card of the draft's own brief goes with the chip; the chips follow the base box put back
+    // ✕: the card of the draft's own plan goes with the chip; the chips follow the base box put back
     vm.runInContext("continueDraft(1)", sandbox);
     out.scope.push(partChips());
     vm.runInContext("clearContinuing()", sandbox);
-    out.cancelled = { card: element("create-brief").hidden, scope: partChips(), base: base.value };
-    // again: a field changed, 이대로 만들기 with the request box empty
+    out.cancelled = { card: element("create-plan").hidden, scope: partChips(), base: base.value };
+    // again: a choice changed, 이대로 만들기 with the request box empty
     vm.runInContext("continueDraft(1)", sandbox);
-    out.card = element("create-brief").hidden === false;
-    out.html = element("create-brief").innerHTML;
+    out.card = element("create-plan").hidden === false;
+    out.html = card();
     out.status = element("create-status").textContent;
     out.overlay = element("brief-overlay").hidden;
-    vm.runInContext('briefAct({act: "size", g: "0", size: "head"})', sandbox);
-    out.marked = element("create-brief").innerHTML.split('class="changed').length - 1;
+    act({ act: "option", item: "body", option: "shake" }, { checked: true });
+    out.marked = card().split('class="plan-item changed').length - 1;
     element("create-request").value = "";
-    await vm.runInContext('briefAct({act: "make"})', sandbox);
+    await act({ act: "make" });
     await idle();
-    out.asked = seen.briefs.length;  // (no AI asked for the brief)
+    out.asked = seen.plans.length;  // (no AI asked for the plan)
     out.make = seen.posts[seen.posts.length - 1];
-    out.after = { card: element("create-brief").hidden, chip: element("create-continue").hidden, scope: partChips() };
-    // 다시 해석 asks the AI with the draft
+    out.after = { card: element("create-plan").hidden, chip: element("create-continue").hidden, scope: partChips() };
+    // 다시 다듬기 asks the AI with the draft and its plan
     vm.runInContext("continueDraft(1)", sandbox);
-    await vm.runInContext('briefAct({act: "reask"})', sandbox);
+    await act({ act: "refine" });
     await idle();
-    out.reask = seen.briefs[seen.briefs.length - 1];
-    out.reasked = vm.runInContext("({own: createBrief.own, face: !!createBrief.face})", sandbox);
+    out.refine = seen.plans[seen.plans.length - 1];
+    out.refined = vm.runInContext("({own: createPlan.own, face: !!createPlan.face})", sandbox);
     out.faces = vm.runInContext(`[briefFace({canvas: [545, 763], r: 30, anchors: {}}),
       briefFace({canvas: [545, 763], r: 30, anchors: {nose: [1, 2]}}), !!briefFace({canvas: [545, 763], r: 30, anchors: {top: [1, 2]}})]`, sandbox);
+    // a draft kept before plans (a brief): no card; its request put back in the box, to ask a plan anew
+    vm.runInContext(`closePlan(); createDrafts.push({v: 9, draftId: "d9", request: "옛 지시서의 요청", base: "angry", style: "reuse",
+      mode: "fake", graphics: [], brief: OLD_BRIEF()}); continueDraft(9);`, sandbox);
+    out.old = { card: element("create-plan").hidden, plan: vm.runInContext("createPlan", sandbox),
+                request: element("create-request").value, chip: element("create-continue-text").textContent };
   } else if (scenario === "continue-other") {
-    // v1's own card open, then 이어서 고치기 on v2 (no brief): the card was v1's, so it closes
+    // v1's own card open, then 이어서 고치기 on v2 (no plan): the card was v1's, so it closes
     selectLike(element("create-base"), ["", "angry"]);
     vm.runInContext(`mode = "create"; selection = {faceexpression: "faceexpression001-01"};
       createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", mode: "fake", graphics: [],
-                         brief: (${BRIEF.toString()})()},
+                         plan: PLAN()},
                         {v: 2, draftId: "d2", request: "더", base: "angry", style: "reuse", mode: "fake", graphics: []});`,
                       sandbox);
     vm.runInContext("continueDraft(1)", sandbox);
-    out.own = element("create-brief").hidden === false;
+    out.own = element("create-plan").hidden === false;
     vm.runInContext("continueDraft(2)", sandbox);
-    out.afterOwn = { card: element("create-brief").hidden, chip: element("create-continue-text").textContent };
+    out.afterOwn = { card: element("create-plan").hidden, chip: element("create-continue-text").textContent };
     // a card the AI filled going on from v1, then 이어서 고치기 on v2: closes too
     element("create-request").value = "불꽃을 더 크게";
     vm.runInContext("continueDraft(1)", sandbox);
-    vm.runInContext("closeBrief()", sandbox);
-    await vm.runInContext("askBrief()", sandbox);
+    vm.runInContext("closePlan()", sandbox);
+    await vm.runInContext("askPlan()", sandbox);
     await idle();
-    out.asked = element("create-brief").hidden === false;
+    out.asked = element("create-plan").hidden === false;
     vm.runInContext("continueDraft(2)", sandbox);
-    out.afterAsked = element("create-brief").hidden;
-  } else if (scenario === "continue-brief") {
+    out.afterAsked = element("create-plan").hidden;
+  } else if (scenario === "continue-plan") {
     selectLike(element("create-base"), ["", "angry"]);
     vm.runInContext(`mode = "create"; createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse",
-      graphics: [], brief: (${BRIEF.toString()})()});`, sandbox);
+      graphics: [], plan: PLAN()});`, sandbox);
     vm.runInContext("continueDraft(1)", sandbox);
     element("create-request").value = "불꽃을 더 크게";
-    await vm.runInContext("askBrief()", sandbox);
+    await vm.runInContext("askPlan()", sandbox);
     await idle();
-    out.card = element("create-brief").innerHTML;
+    out.card = card();
     out.chip = element("create-continue").hidden;
     out.partChips = partChips();
   } else if (scenario === "area-parts") {
@@ -760,16 +813,17 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.make = seen.posts[seen.posts.length - 1];
     only("mouth");
     out.picked = vm.runInContext("createScope()", sandbox);
-    // a box drawn, the brief asked with it: 이대로 만들기 sends the area as it is now (on: the box; off: none)
+    // a box drawn, the plan asked with it: 이대로 만들기 sends the area as it is now (on: the box; off: none)
     const pointer = (what, p, hit) => vm.runInContext("areaPointer", sandbox)(what, p, hit);
     pointer("down", [300, 170], null); pointer("move", [360, 230], null); pointer("up", [360, 230], null);
     out.drawn = vm.runInContext("createScope()", sandbox);
     out.area = vm.runInContext("createArea()", sandbox);
     for (const off of [false, true]) {
-      await vm.runInContext("askBrief()", sandbox);
+      await vm.runInContext("askPlan()", sandbox);
       await idle();
       if (off) vm.runInContext('scopeAct({area: "1"})', sandbox);
-      await vm.runInContext('briefAct({act: "make"})', sandbox);
+      act({ act: "way", ask: "0", way: "skip" });
+      await act({ act: "make" });
       await idle();
       out[off ? "cardOff" : "cardOn"] = seen.posts[seen.posts.length - 1];
     }
@@ -802,12 +856,12 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // the draft made is played, the box kept over it (still to drag, still going with the next make)
     out.afterMake = { played: seen.played, overlay: overlay(), area: vm.runInContext("createArea()", sandbox),
                       status: element("create-status").textContent };
-    // the brief asked with it; the card's boxes over the preview while it is open, the area's again once it closes
-    await vm.runInContext("askBrief()", sandbox);
+    // the plan asked with it; the card's boxes over the preview while it is open, the area's again once it closes
+    await vm.runInContext("askPlan()", sandbox);
     await idle();
-    out.briefBody = seen.briefs[0];
+    out.planBody = seen.plans[0];
     out.card = overlay();
-    vm.runInContext("closeBrief()", sandbox);
+    vm.runInContext("closePlan()", sandbox);
     out.afterCard = overlay();
     // the box's corner pulled: the area follows
     pointer("down", [360, 230], { act: "corner", corner: "se" }); pointer("move", [420, 290], null); pointer("up", [420, 290], null);
@@ -919,11 +973,12 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // a draft played: the still mark not over it (the draft plays its own)
     await settle();
     out.overDraft = { played: seen.played, overlay: overlay() };
-    // 지시서 만들기 and its 이대로 만들기 (the mark it was asked with); the card's preview at rest
-    await vm.runInContext("askBrief()", sandbox);
+    // 연출안 받기 and its 이대로 만들기 (the mark of the 기호 칸); the card's preview at rest
+    await vm.runInContext("askPlan()", sandbox);
     await idle();
-    out.briefBody = seen.briefs[seen.briefs.length - 1];
-    await vm.runInContext('briefAct({act: "make"})', sandbox);
+    out.planBody = seen.plans[seen.plans.length - 1];
+    act({ act: "way", ask: "0", way: "skip" });
+    await act({ act: "make" });
     await idle();
     out.cardMake = seen.posts[seen.posts.length - 1];
     // no draft shown with the base chosen: the base plays (it plays its own mark: the still one not drawn over it)
@@ -980,10 +1035,10 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext("continueDraft(1)", sandbox);
     vm.runInContext("continueDraft(2)", sandbox);
     out.second = state();
-    await vm.runInContext("askBrief()", sandbox);
+    await vm.runInContext("askPlan()", sandbox);
     await idle();
-    out.brief = seen.briefs[seen.briefs.length - 1];
-    vm.runInContext("closeBrief(); clearContinuing()", sandbox);
+    out.plan = seen.plans[seen.plans.length - 1];
+    vm.runInContext("closePlan(); clearContinuing()", sandbox);
     out.cleared = state();
   } else if (scenario === "mark-fail") {
     const marks = selectLike(element("create-mark"), [], { replaced: true });
@@ -1001,32 +1056,26 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await vm.runInContext("showCreateDraft()", sandbox);
     await settle();
-    // a brief with 빠직 brought in at its own size, 1 r right of the spot, and the AI's note
-    sandbox.FACE = FACE;
-    vm.runInContext(`var b = (${BRIEF.toString()})();
-      b.graphics.push({name: "anger", what: "빠직", kind: "mark", anchor: "spot", at: [1, 0.3], box: [0, 0, 0, 0],
-                       size: "own", move: "stay", count: 1, from: 0, to: 60});
-      openBrief({brief: b, fixes: [], usage: null, mode: "fake", face: FACE, fresh: ["note", "flame", "anger"]},
-                {request: "x", base: "angry", style: "reuse", continuing: null, mark: "anger"});`, sandbox);
-    out.card = element("create-brief").innerHTML;
+    // 빠직 in the 기호 칸, and a plan with its graphic at its own size, 1 r right of the spot (with the fire and a note)
+    vm.runInContext('setCreateMark("anger")', sandbox);
+    const withAnger = (g) => `const g = (name, kind, anchor, at, box, size) => ({name, what: name, kind, anchor, at, box, size,
+        move: "stay", count: 1, stages: [0, 3], picked: 0, candidates: [{label: "하나", about: "", pieces: [FLAME(0)]}]});
+      r.plan.graphics = [g("note", "mark", "spot", [0, 0], [0, 0, 0, 0], "mark"), r.plan.graphics[0], ${g}];
+      r.plan.items.push({...r.plan.items[4], id: "anger_g", title: "빠직", graphic: "anger"},
+                        {...r.plan.items[4], id: "note_g", title: "음표", graphic: "note"});
+      r.fresh = ["note", "rocketfire", "anger"];`;
+    openCard(withAnger('g("anger", "mark", "spot", [1, 0.3], [0, 0, 0, 0], "own")'));
+    out.card = card();
     out.overlay = element("brief-overlay").innerHTML;
-    out.items = vm.runInContext("overlayItems(createBrief.brief, createBrief.face, createBrief.fresh, briefOwnSizes(createBrief))", sandbox);
+    out.items = vm.runInContext("overlayItems(createPlan.plan, createPlan.face, createPlan.fresh, briefOwnSizes(createPlan))", sandbox);
     out.extent = vm.runInContext("markExtent", sandbox)(ANGER);
-    // the size made 「기호만큼」: drawn at that size; 「원래 크기」 again
-    vm.runInContext('briefAct({act: "size", g: "2", size: "mark"})', sandbox);
-    out.marked = element("brief-overlay").innerHTML;
-    vm.runInContext('briefAct({act: "size", g: "2", size: "head"})', sandbox);
-    out.head = element("brief-overlay").innerHTML;
-    vm.runInContext('briefAct({act: "size", g: "2", size: "own"})', sandbox);
-    out.ownAgain = vm.runInContext("createBrief.brief.graphics[2].size", sandbox);
-    out.other = vm.runInContext("briefCardHtml(createBrief.brief, FACE, createBrief.ai, {fresh: createBrief.fresh})", sandbox);
+    // its size 「기호만큼」, then 「머리만큼」 (a plan's size is the AI's: set here as a refine would bring it)
+    const size = (s) => { vm.runInContext(`createPlan.plan.graphics[2].size = "${s}"; renderBriefOverlay()`, sandbox); return element("brief-overlay").innerHTML; };
+    out.marked = size("mark");
+    out.head = size("head");
     // asked with 「사용자 설정」's box: 빠직 an effect whose box is the area (6 r square around the spot)
-    vm.runInContext(`var b = (${BRIEF.toString()})();
-      b.graphics.push({name: "anger", what: "빠직", kind: "effect", anchor: "spot", at: [0, 0], box: [-3, -3, 3, 3],
-                       size: "mark", move: "stay", count: 1, from: 0, to: 60});
-      openBrief({brief: b, fixes: [], usage: null, mode: "fake", face: FACE, fresh: ["note", "flame", "anger"]},
-                {request: "x", base: "angry", style: "reuse", continuing: null, mark: "anger"});`, sandbox);
-    out.boxCard = element("create-brief").innerHTML;
+    openCard(withAnger('g("anger", "effect", "spot", [0, 0], [-3, -3, 3, 3], "mark")'));
+    out.boxCard = card();
     out.boxOverlay = element("brief-overlay").innerHTML;
   } else if (scenario === "import-base") {
     sandbox.document.createElement = groupMaker;
@@ -1243,8 +1292,8 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     const marks = selectLike(element("create-mark"), [], { replaced: true });
     const state = () => ({ mode: vm.runInContext("mode", sandbox), base: base.value, baseDisabled: base.disabled, mark: marks.value,
                            createMark: vm.runInContext("createMark", sandbox), request: element("create-request").value,
-                           chip: element("create-continue").hidden, card: element("create-brief").hidden,
-                           brief: vm.runInContext("createBrief === null", sandbox), parts: vm.runInContext("createScope()", sandbox).parts,
+                           chip: element("create-continue").hidden, card: element("create-plan").hidden,
+                           plan: vm.runInContext("createPlan === null", sandbox), parts: vm.runInContext("createScope()", sandbox).parts,
                            focus: seen.focused.filter((id) => id === "create-request").length });
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await vm.runInContext("showCreateDraft()", sandbox);  // (the maker's marks come with the avatar's face)
@@ -1261,7 +1310,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.after = state();
     // going on from a draft with its card open: both end, the base box is free
     vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "sad", style: "reuse", mode: "fake", graphics: [],
-                                       brief: (${BRIEF.toString()})()}); continueDraft(1)`, sandbox);
+                                       plan: PLAN()}); continueDraft(1)`, sandbox);
     out.continuing = state();
     vm.runInContext('mode = "motion"; editMotion("wave")', sandbox);
     out.fromDraft = state();
@@ -1291,7 +1340,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await vm.runInContext("showCreateDraft()", sandbox);
     await settle();
     vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "sad", style: "reuse", mode: "fake", graphics: [],
-                                       mark: "anger", brief: (${BRIEF.toString()})()})`, sandbox);
+                                       mark: "anger", plan: PLAN()})`, sandbox);
     vm.runInContext('mode = "motion"; editMotion("angry")', sandbox);
     await settle();
     marks.value = "anger"; element("create-mark").onchange();
@@ -1305,7 +1354,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
       request: element("create-request").value, images: vm.runInContext("createImages.length", sandbox),
       scope: vm.runInContext("createScope()", sandbox), area: vm.runInContext("createAreaOn", sandbox),
       shown: vm.runInContext("createShown", sandbox), chip: element("create-continue").hidden,
-      card: vm.runInContext("createBrief === null", sandbox), drafts: vm.runInContext("createDrafts.length", sandbox),
+      card: vm.runInContext("createPlan === null", sandbox), drafts: vm.runInContext("createDrafts.length", sandbox),
       playing: vm.runInContext("createPlaying", sandbox) });
     out.before = state();
     vm.runInContext('mode = "motion"; openCreate()', sandbox);
