@@ -119,8 +119,8 @@ def _gesture(name):
 
 def gesture_tracks(m):
     """([bone], [opacity part]) a gesture's clip (a Motion) plays in a made motion, in the clip's order: its bones but
-    the face's (rig_pose.FACE_BONES: the face is left to the keys) and the confetti it shows. build plays them, and the
-    brief's chips move their parts (motion_brief.gesture_parts)."""
+    the face's (rig_pose.FACE_BONES: the face is left to the keys) and the confetti it shows. build plays them, and
+    motion_parts.part_of_track gives the parts they move."""
     return ([b for b in m.bones if b not in rig_pose.FACE_BONES],
             [p for p in m.opacity if p.startswith("confetti")])
 

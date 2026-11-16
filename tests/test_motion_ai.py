@@ -51,14 +51,6 @@ def example(example_id):
     return copy.deepcopy(next(e["edit"] for e in EXAMPLES if e["id"] == example_id))
 
 
-def example_brief(example_id):
-    """An example's brief, as the AI would answer it."""
-    return copy.deepcopy(next(e["brief"] for e in EXAMPLES if e["id"] == example_id))
-
-
-GOOD_BRIEF = BRIEF = example_brief("flame")   # (an effect over the head top)
-
-
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     """A usage record of the test's own and the settings' defaults, whatever this Mac's environment says."""
@@ -662,284 +654,62 @@ def test_an_empty_request_is_refused(monkeypatch):
     assert calls == []
 
 
-# ---- the brief (지시서): asked first, short; the make follows it
+# ---- what goes with a make: the parts to change, the area, the mark brought in
 
 def _base_of(ex):
     return catalog_rig.all_motions()[ex["base"]] if ex.get("base") else None
 
 
-def _brief_text_sent(calls):
+def _text_sent(calls):
     return calls[0]["messages"][0]["content"][-1]["text"]
 
 
-def _cleaned(brief, base=None):
-    """A brief as the AI answers it, cleaned (motion_brief.clean_brief)."""
-    return motion_brief.clean_brief(copy.deepcopy(brief), base)[0]
-
-
-def test_each_example_has_a_brief_of_the_ai_s_form_that_cleans_with_nothing_to_fix():
-    for ex in EXAMPLES:
-        base = _base_of(ex)
-        assert set(ex["brief"]) == set(motion_brief.BRIEF_SCHEMA["properties"]), ex["id"]   # (the AI's form)
-        assert isinstance(ex["brief"]["rows"], list) and isinstance(ex["brief"]["steps"], list), ex["id"]
-        brief, fixes = motion_brief.clean_brief(copy.deepcopy(ex["brief"]), base)
-        assert fixes == [], (ex["id"], fixes)
-        assert brief["frames"] == ex["edit"]["frames"] and brief["action"] and motion_brief.makeable(brief), ex["id"]
-        # (the example's edit is the make that follows it: nothing off the brief)
-        edit, _ = motion_edit.clean_edit(copy.deepcopy(ex["edit"]), base)
-        held, _ = motion_brief.apply_brief(edit, brief)
-        made = motion_edit.build(held, base, "draft")
-        assert motion_brief.brief_warnings(made, held, brief, base=base) == [], ex["id"]
-    # (a graphic only in the flame example, as its edit has; the other three have rows of chips)
-    assert [bool(e["brief"]["graphics"]) for e in EXAMPLES] == [e["id"] == "flame" for e in EXAMPLES]
-    assert [bool(e["brief"]["rows"]) for e in EXAMPLES] == [e["id"] != "flame" for e in EXAMPLES]
-    rows = {e["id"]: _cleaned(e["brief"], _base_of(e))["rows"] for e in EXAMPLES}
-    assert "lower" in rows["hungry"]["head"] and "heavy" in rows["hungry"]["eyes"]
-    assert rows["glad_nod"]["head"] == ["g_nod"] and _cleaned(EXAMPLES[1]["brief"])["feeling"] == "joy"
-    assert "teary" in rows["sad_smile"]["eyes"] and "smile" in rows["sad_smile"]["mouth"]
+def test_no_example_keeps_the_old_brief():
+    # (the 지시서 is gone: the examples have an edit, and a plan where the fake connection answers one)
+    assert all("brief" not in e for e in EXAMPLES)
+    assert not hasattr(motion_ai, "ask_brief") and not hasattr(motion_ai, "FOLLOW_BRIEF")
 
 
 def test_the_flame_examples_effect_fits_the_canvas_at_its_anchor():
     ex = next(e for e in EXAMPLES if e["id"] == "flame")
     base = _base_of(ex)
-    brief = _cleaned(ex["brief"], base)
-    flame_g = next(g for g in brief["graphics"] if g["name"] == "flame")
+    plan = motion_plan.clean_plan(copy.deepcopy(ex["plan"]), base)[0]
+    frame = motion_plan.plan_frame(plan)
+    flame_g = next(g for g in frame["graphics"] if g["name"] == "flame")
     assert flame_g["kind"] == "effect" and flame_g["anchor"] == "top" and flame_g["box"] == [-2.0, -4.0, 2.0, 0.5]
-    assert [g["name"] for g in brief["graphics"]] == ["flame"]  # (the flame effect only, as its edit has)
-    assert brief["parts"] == ["graphic:flame"] and (flame_g["from"], flame_g["to"]) == (10, 48)
+    assert [g["name"] for g in frame["graphics"]] == ["flame"]  # (the flame effect only, as its edit has)
+    assert (flame_g["from"], flame_g["to"]) == (10, 48)
     edit, _ = motion_edit.clean_edit(copy.deepcopy(ex["edit"]), base)
-    _, fixes = motion_brief.apply_brief(edit, brief)
+    _, fixes = motion_brief.apply_brief(edit, frame)
     assert not any("캔버스" in f for f in fixes), fixes
-
-
-def test_the_brief_is_asked_short_and_low(monkeypatch):
-    calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    monkeypatch.setenv("MOTION_AI_EFFORT", "high")        # (the make's settings are not the brief's)
-    monkeypatch.setenv("MOTION_AI_MAX_TOKENS", "20000")
-    out = motion_ai.ask_brief("불꽃이 솟는 모션", catalog_rig.all_motions()["angry"], None, scope=["graphic"])
-    kw = calls[0]
-    # (room for a rich brief: 6 rows, 8 steps of many cells, 3 graphics; only what is used is paid for)
-    assert motion_ai.BRIEF_EFFORT == "low" and motion_ai.BRIEF_MAX_TOKENS == 16000
-    assert kw["max_tokens"] == 16000 and kw["output_config"]["effort"] == "low"
-    assert kw["output_config"]["format"] == {"type": "json_schema", "schema": motion_brief.BRIEF_SCHEMA}
-    assert kw["system"] == motion_ai.brief_system_text()
-    assert len(kw["system"]) < len(motion_ai.system_text()) / 2  # (the brief's own short system text)
-    assert kw["betas"] == ["server-side-fallback-2026-07-01"] and kw["fallbacks"] == "default"
-    assert "graphic" in _brief_text_sent(calls) and "불꽃이 솟는 모션" in _brief_text_sent(calls)
-    assert out["brief"] == BRIEF and out["mode"] == "api"
-    assert out["usage"] == {"inputTokens": 5200, "outputTokens": 3100, "costUsd": pytest.approx(0.0828)}
-
-
-def test_a_brief_call_is_in_the_usage_record_as_a_make_is(monkeypatch):
-    fake_anthropic(monkeypatch, edit=BRIEF)
-    motion_ai.ask_brief("배고파하는 모션", None, None)
-    row = json.loads(Path(motion_ai.usage_path()).read_text().splitlines()[-1])
-    assert row["mode"] == "api" and row["model"] == "claude-opus-5-5" and row["inputTokens"] == 5200
-    assert row["date"] == date.today().isoformat() and "배고파" not in json.dumps(row, ensure_ascii=False)
-    assert motion_ai.spent_today() == pytest.approx(0.0828)
-
-
-def test_a_brief_cut_short_does_not_point_at_the_setting(monkeypatch):
-    fake_anthropic(monkeypatch, edit=BRIEF, stop_reason="max_tokens")
-    with pytest.raises(motion_ai.MotionAIError) as e:
-        motion_ai.ask_brief("배고파하는 모션", None, None)
-    assert "잘렸" in str(e.value) and "최대 토큰" not in str(e.value)
-    assert motion_ai.spent_today() > 0  # (paid for all the same)
-
-
-def test_the_brief_through_claude_code(monkeypatch):
-    for images in (None, [{"mediaType": "image/png", "data": PNG_B64}]):
-        argv = fake_claude(monkeypatch, edit=BRIEF)
-        out = motion_ai.ask_brief("불꽃", None, images)
-        a = argv[0]
-        assert json.loads(a[a.index("--json-schema") + 1]) == motion_brief.BRIEF_SCHEMA
-        assert a[a.index("--effort") + 1] == "low" and a[a.index("--model") + 1] == "claude-opus-5-5"
-        assert a[a.index("--system-prompt") + 1] == motion_ai.brief_system_text()
-        assert a[a.index("--tools") + 1] == "" and "--strict-mcp-config" in a and "--safe-mode" in a
-        assert out["brief"] == BRIEF and out["mode"] == "claude-code"
-        assert out["usage"] == {"inputTokens": 7002, "outputTokens": 900, "costUsd": pytest.approx(0.0789)}
-    row = json.loads(Path(motion_ai.usage_path()).read_text().splitlines()[-1])
-    assert row["mode"] == "claude-code" and "불꽃" not in json.dumps(row, ensure_ascii=False)
 
 
 def test_the_make_through_claude_code_still_asks_for_the_edit_layer(monkeypatch):
     argv = fake_claude(monkeypatch, edit=example("hungry"))
-    motion_ai.generate("배고파하는 모션", None, None, brief=GOOD_BRIEF, scope=["mouth"])
+    motion_ai.generate("배고파하는 모션", None, None, scope=["mouth"])
     a = argv[0]
     assert json.loads(a[a.index("--json-schema") + 1]) == motion_edit.EDIT_SCHEMA
     assert a[a.index("--effort") + 1] == "high"
-    assert motion_brief.brief_text(_cleaned(GOOD_BRIEF)) in fake_claude.runs[0]["input"]
+    assert "Change only these parts: mouth." in fake_claude.runs[0]["input"]
 
 
-def test_the_fake_connection_answers_each_examples_brief(monkeypatch):
-    monkeypatch.setenv("MOTION_AI", "fake")
-    angry = catalog_rig.all_motions()["angry"]
-    out = motion_ai.ask_brief("아무 말", angry, None)
-    assert motion_brief.clean_brief(out["brief"], angry)[0]["graphics"][0]["name"] == "flame"
-    for ex in EXAMPLES:
-        out = motion_ai.ask_brief(ex["request"], _base_of(ex), None)
-        assert out == {"brief": ex["brief"], "mode": "fake", "usage": {"inputTokens": 0, "outputTokens": 0,
-                                                                       "costUsd": 0.0}}, ex["id"]
-    out["brief"]["rows"].append({"row": "body", "choices": []})  # (a copy: the example is not changed)
-    assert motion_ai.ask_brief(EXAMPLES[-1]["request"], _base_of(EXAMPLES[-1]), None)["brief"] == EXAMPLES[-1]["brief"]
-    assert not Path(motion_ai.usage_path()).exists()
-
-
-def test_the_brief_system_text_has_only_what_a_brief_needs():
-    t = motion_ai.brief_system_text()
-    vocab = motion_edit.vocabulary()
-    for ch in vocab["channels"]:
-        assert ch["name"] in t
-    for names in (vocab["marks"], vocab["effects"], vocab["gestures"], vocab["expressions"]):
-        for name in names:
-            assert name in t
-    for anchor in motion_graphics.ANCHORS:
-        assert f"{anchor}: {motion_ai.ANCHOR_ABOUT[anchor]}" in t
-    for size in motion_brief.SIZES_IN_R:
-        assert size in t and f"{motion_brief.size_target(size):.1f}" in t
-    assert f"- {motion_brief.OWN}: {motion_brief.SIZE_TEXT[motion_brief.OWN]}" in t     # (as drawn: no number)
-    for move in motion_brief.MOVES:
-        assert move in t
-    for part in motion_parts.FIXED:
-        assert part in t
-    assert "mark:<name>" in t and "graphic:<name>" in t
-    assert f"{motion_edit.FRAMES[0]}..{motion_edit.FRAMES[1]}" in t
-    assert str(motion_graphics.MAX_GRAPHICS) in t
-    # (not the make's: no value ranges, no motion rules, no list of motions, no examples, no drawing rules)
-    for left_out in ('"lo"', "face_span", "# The motion rules", "# New graphics", "# Examples", "Request:", "elbow"):
-        assert left_out not in t
-    for ex in EXAMPLES:
-        assert ex["request"] not in t
-    # (a brief only: the model makes no motion here)
-    assert "brief" in t.lower() and "do not make the motion" in t.lower()
-    assert len(t) < len(motion_ai.system_text()) / 2
-    assert motion_ai.brief_system_text() == t
-
-
-def test_the_brief_system_text_names_every_row_and_chip_and_how_to_fill_the_new_fields():
-    t = motion_ai.brief_system_text()
-    rows = t.split("# The rows and their chips", 1)[1].split("\n# ", 1)[0]
-    for row, cs in motion_brief.CHOICES.items():
-        assert row in t and all(c in t for c in cs)
-        line = next(line for line in rows.splitlines() if line.startswith(f"- {row}: "))
-        assert all(f"{c} ({v['label']})" in line for c, v in cs.items()), line
-    for said in ('"impossible"', '"steps"', "only the rows the request and the chosen parts need", '"note"',
-                 '"action"', '"feeling"', '"repeat"', '"extra"'):
-        assert said in t, said
-    # (the old form is gone: no timeline, no parts to write, no stretch of a graphic's own)
-    assert "timeline" not in t and 'write exactly those' not in t and '"from", "to", and by its kind' not in t
-
-
-def test_the_brief_system_text_is_the_same_both_ways_of_asking(monkeypatch):
-    calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    motion_ai.ask_brief("불꽃", None, None)
-    argv = fake_claude(monkeypatch, edit=BRIEF)
-    motion_ai.ask_brief("불꽃", None, None)
-    a = argv[0]
-    assert calls[0]["system"] == a[a.index("--system-prompt") + 1] == motion_ai.brief_system_text()
-
-
-def test_the_brief_request_has_the_request_the_style_the_scope_and_the_base():
-    angry = catalog_rig.all_motions()["angry"]
-    _, content = motion_ai.build_brief_messages("불꽃", angry, None, style="new", scope=["mouth", "graphic:flame"])
-    assert [b["type"] for b in content] == ["text"]
-    text = content[-1]["text"]
-    assert text.startswith("The designer's request:\n불꽃") and "Style: new — " in text
-    assert "Parts to change: mouth, graphic:flame" in text and "exactly" in text
-    assert 'in "parts"' not in text   # (the brief has no parts to write: they are worked out of its rows)
-    # (the parts that are no row of their own: an accent's mark is the accents row, a new graphic has none)
-    line = next(x for x in text.splitlines() if x.startswith("Parts to change:"))
-    accents = [f"mark:{u[1]}" for c in motion_brief.CHOICES["accents"].values() for u in c["uses"]]
-    assert all(m in line for m in accents) and "accents row" in line
-    assert '"graphic" and "graphic:<name>" are new graphics (no row)' in line
-    assert "Base motion: angry" in text and f"{angry.frames} frames" in text
-    assert "The brief to change" not in text
-    _, content = motion_ai.build_brief_messages("불꽃", None, None)
-    text = content[-1]["text"]
-    assert "Style: reuse — " in text and "Parts to change: none chosen" in text
-    assert "No base motion: make it from rest." in text
-
-
-def test_the_brief_request_is_short_over_a_base_with_many_tracks():
-    cry = catalog_rig.all_motions()["cry"]
-    _, content = motion_ai.build_brief_messages("입은 웃게", cry, None)
-    assert "Base motion: cry" in content[-1]["text"] and len(content[-1]["text"].encode()) < 1500
-
-
-def test_the_brief_request_lists_the_bases_graphics():
-    edit, _ = motion_edit.clean_edit({**from_rest(60), "graphics": [flame()]}, None)
-    base = motion_edit.build(edit, None, "u_b")
-    _, content = motion_ai.build_brief_messages("더", base, None)
-    assert "Its graphics: flame (top)" in content[-1]["text"]
-
-
-def test_the_draft_briefs_to_change_goes_in_as_given():
-    _, content = motion_ai.build_brief_messages("더 크게", None, None, previous_brief=GOOD_BRIEF)
-    text = content[-1]["text"]
-    head = "The brief to change (change only what the request asks; keep the rest as it is):\n"
-    assert text.index("더 크게") < text.index(head) < text.index("Style:")
-    assert json.loads(text.split(head, 1)[1].split("\n\n")[0]) == GOOD_BRIEF
-
-
-def test_the_brief_request_takes_the_images_first():
-    one = {"mediaType": "image/png", "data": PNG_B64}
-    _, content = motion_ai.build_brief_messages("불꽃", None, [one, one])
-    assert [b["type"] for b in content] == ["image", "image", "text"]
-    assert "The attached 2 images are references only" in content[-1]["text"]
-
-
-@pytest.mark.parametrize("kwargs, said", [
-    ({"scope": ["toes"]}, "부위"), ({"scope": "mouth"}, "범위"), ({"scope": [3]}, "부위"),
-    ({"previous_brief": ["not", "a", "dict"]}, "시안"), ({"style": "wild"}, "방식")])
-def test_a_bad_brief_request_is_refused_before_calling(monkeypatch, kwargs, said):
-    calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    with pytest.raises(motion_ai.MotionAIError, match=said):
-        motion_ai.ask_brief("불꽃", None, None, **kwargs)
-    for request in ("   ", None):
-        with pytest.raises(motion_ai.MotionAIError, match="요청"):
-            motion_ai.ask_brief(request, None, None)
-    assert calls == []
-
-
-def test_the_brief_and_the_scope_go_with_the_make(monkeypatch):
+def test_the_scope_goes_with_the_make(monkeypatch):
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
-    motion_ai.generate("불꽃", None, None, brief=GOOD_BRIEF, scope=["mouth"])
-    text = _brief_text_sent(calls)
-    assert motion_brief.brief_text(_cleaned(GOOD_BRIEF)) in text and "reasons" in text and "mouth" in text
-    assert "Follow the brief" in text and "Change only these parts: mouth." in text  # (the scope given wins)
+    motion_ai.generate("더 천천히", None, None, scope=["eyes", "mark:sigh"])
+    text = _text_sent(calls)
+    assert "Change only these parts: eyes, mark:sigh." in text and "reasons" in text
+    assert "Plan (the designer" not in text and "Follow the plan" not in text
     kw = calls[0]   # (the make's own schema, effort and tokens)
     assert kw["output_config"] == {"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA},
                                    "effort": "high"} and kw["max_tokens"] == 32000
     assert kw["system"] == motion_ai.system_text()
 
 
-def test_the_briefs_parts_are_the_scope_when_none_is_given(monkeypatch):
-    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
-    motion_ai.generate("불꽃", None, None, brief=GOOD_BRIEF)
-    text = _brief_text_sent(calls)
-    assert "Change only these parts: graphic:flame." in text and "reasons" in text
-
-
-def test_the_scope_without_a_brief_goes_with_the_make(monkeypatch):
-    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
-    motion_ai.generate("더 천천히", None, None, scope=["eyes", "mark:sigh"])
-    text = _brief_text_sent(calls)
-    assert "Change only these parts: eyes, mark:sigh." in text and "reasons" in text
-    assert "Brief (the designer" not in text and "Follow the brief" not in text
-
-
-def test_the_parts_a_brief_is_sent_with_are_not_read_its_rows_and_graphics_are(monkeypatch):
-    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
-    motion_ai.generate("불꽃", None, None, brief={**GOOD_BRIEF, "parts": []})
-    text = _brief_text_sent(calls)
-    assert "Follow the brief" in text and "Change only these parts: graphic:flame." in text
-
-
-def test_a_make_with_no_brief_and_no_scope_asks_as_before(monkeypatch):
+def test_a_make_with_no_plan_and_no_scope_asks_as_before(monkeypatch):
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     motion_ai.generate("배고파하는 모션", None, None)
-    text = _brief_text_sent(calls)
-    assert "Brief" not in text and "reasons" not in text and "Change only" not in text
+    text = _text_sent(calls)
+    assert "Plan" not in text and "reasons" not in text and "Change only" not in text
     system, content = motion_ai.build_messages("배고파하는 모션", None, None)
     assert text == content[-1]["text"] and system == calls[0]["system"]
     assert text == ("The designer's request:\n배고파하는 모션\n\nStyle: reuse — " + motion_ai.STYLE_TEXT["reuse"] +
@@ -953,24 +723,17 @@ def test_the_make_is_told_what_reasons_are():
         assert part in t
 
 
-@pytest.mark.parametrize("kwargs", [{"brief": {"parts": 3}}, {"brief": "brief"},
-                                    {"brief": {**GOOD_BRIEF, "graphics": [{}]}}, {"scope": ["toes"]},
-                                    {"scope": "mouth"}])
-def test_a_brief_or_scope_that_cannot_be_read_is_refused_before_calling(monkeypatch, kwargs):
+@pytest.mark.parametrize("kwargs, said", [({"scope": ["toes"]}, "부위"), ({"scope": "mouth"}, "범위"),
+                                           ({"scope": [3]}, "부위"), ({"style": "wild"}, "방식")])
+def test_a_scope_or_style_that_cannot_be_read_is_refused_before_calling(monkeypatch, kwargs, said):
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
-    with pytest.raises(motion_ai.MotionAIError):
-        motion_ai.generate("불꽃", None, None, **kwargs)
-    assert calls == []
-
-
-def test_a_brief_that_cannot_be_read_is_not_quoted_in_the_error(monkeypatch):
-    # (the error goes in the job's message: the brief's values stay out of it)
-    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
-    for brief in ({**GOOD_BRIEF, "rows": [{"row": "SECRETROW", "choices": []}]},
-                  {**GOOD_BRIEF, "note": "SECRETNOTE", "frames": "SECRET"}):
-        with pytest.raises(motion_ai.MotionAIError) as e:
-            motion_ai.generate("불꽃", None, None, brief=brief)
-        assert "SECRET" not in str(e.value) and "지시서" in str(e.value)
+    for ask in (lambda: motion_ai.generate("불꽃", None, None, **kwargs),
+                lambda: motion_ai.ask_plan("불꽃", None, None, **kwargs)):
+        with pytest.raises(motion_ai.MotionAIError, match=said):
+            ask()
+    for request in ("   ", None):
+        with pytest.raises(motion_ai.MotionAIError, match="요청"):
+            motion_ai.ask_plan(request, None, None)
     assert calls == []
 
 
@@ -981,16 +744,16 @@ AREA_PLACE = "New graphics go inside this area: anchor top, box [-1, -3, 1, 0] i
 AREA_PARAGRAPH = AREA_PLACE + " The parts it covers are the ones to change."   # (with scope parts)
 
 
-def test_the_area_is_one_paragraph_of_the_brief_request():
-    _, plain = motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"])
-    system, content = motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"], area=AREA)
+def test_the_area_is_one_paragraph_of_the_plan_request():
+    _, plain = motion_ai.build_plan_messages("불꽃", None, None, scope=["eyes"])
+    system, content = motion_ai.build_plan_messages("불꽃", None, None, scope=["eyes"], area=AREA)
     text = content[-1]["text"]
     assert text.count(AREA_PARAGRAPH) == 1 and f"\n\n{AREA_PARAGRAPH}\n\n" in text
     assert text.replace(AREA_PARAGRAPH + "\n\n", "") == plain[-1]["text"]      # (nothing else differs)
     assert text.index("Parts to change") < text.index(AREA_PARAGRAPH) < text.index("No base motion")
-    assert system == motion_ai.brief_system_text()
+    assert system == motion_ai.plan_system_text()
     # no area: the request as before, to the byte
-    assert motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"], area=None)[1] == plain
+    assert motion_ai.build_plan_messages("불꽃", None, None, scope=["eyes"], area=None)[1] == plain
 
 
 def test_the_area_is_one_paragraph_of_the_make_request():
@@ -1003,10 +766,10 @@ def test_the_area_is_one_paragraph_of_the_make_request():
     assert text.index(AREA_PARAGRAPH) < text.index("Change only these parts: eyes.") < text.index("Base motion")
     assert system == motion_ai.system_text()
     assert motion_ai.build_messages("불꽃", base, None, scope=["eyes"], area=None)[1] == plain
-    # with a brief too (it has the area's box already: the paragraph is said all the same; the brief's parts are no
-    # scope parts, so the area places the new graphics alone)
-    _, content = motion_ai.build_messages("불꽃", None, None, brief=GOOD_BRIEF, area=AREA)
-    assert content[-1]["text"].index("Follow the brief") < content[-1]["text"].index(AREA_PLACE)
+    # with a plan too (its graphics were seated in the area when it was asked: the paragraph is said all the same;
+    # with no scope parts the area places the new graphics alone)
+    _, content = motion_ai.build_messages("불꽃", base, None, plan=PLAN, area=AREA)
+    assert content[-1]["text"].index(motion_ai.FOLLOW_PLAN) < content[-1]["text"].index(AREA_PLACE)
     assert AREA_PARAGRAPH not in content[-1]["text"]
 
 
@@ -1014,7 +777,7 @@ def test_with_no_scope_parts_the_area_places_the_new_graphics_alone():
     # (from scratch, or after 전체 다시: there are no parts to change, so the AI is not told the area's are)
     base = catalog_rig.all_motions()["angry"]
     for scope in (None, []):
-        for _, content in (motion_ai.build_brief_messages("불꽃", None, None, scope=scope, area=AREA),
+        for _, content in (motion_ai.build_plan_messages("불꽃", None, None, scope=scope, area=AREA),
                            motion_ai.build_messages("불꽃", base, None, scope=scope, area=AREA),
                            motion_ai.build_messages("불꽃", None, None, scope=scope, area=AREA)):
             text = content[-1]["text"]
@@ -1023,37 +786,37 @@ def test_with_no_scope_parts_the_area_places_the_new_graphics_alone():
     assert motion_brief.area_text(AREA, scoped=True) == AREA_PARAGRAPH
 
 
-def test_the_area_goes_with_the_brief_call_and_the_make(monkeypatch):
-    calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    motion_ai.ask_brief("불꽃", None, None, scope=["eyes"], area=AREA)
-    assert AREA_PARAGRAPH in _brief_text_sent(calls)
-    calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    motion_ai.ask_brief("불꽃", None, None, area=AREA)
-    assert AREA_PLACE in _brief_text_sent(calls) and AREA_PARAGRAPH not in _brief_text_sent(calls)
+def test_the_area_goes_with_the_plan_call_and_the_make(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=PLAN)
+    motion_ai.ask_plan("불꽃", None, None, scope=["eyes"], area=AREA)
+    assert AREA_PARAGRAPH in _text_sent(calls)
+    calls = fake_anthropic(monkeypatch, edit=PLAN)
+    motion_ai.ask_plan("불꽃", None, None, area=AREA)
+    assert AREA_PLACE in _text_sent(calls) and AREA_PARAGRAPH not in _text_sent(calls)
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     motion_ai.generate("불꽃", None, None, area=AREA)
-    assert AREA_PLACE in _brief_text_sent(calls) and AREA_PARAGRAPH not in _brief_text_sent(calls)
+    assert AREA_PLACE in _text_sent(calls) and AREA_PARAGRAPH not in _text_sent(calls)
     # a drawn area changes the request only; the call is the make's own
     assert calls[0]["system"] == motion_ai.system_text() and calls[0]["max_tokens"] == 32000
 
 
 def test_a_request_with_no_area_is_the_same_as_before_the_area(monkeypatch):
-    calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    motion_ai.ask_brief("불꽃", None, None, area=None)
-    text = _brief_text_sent(calls)
+    calls = fake_anthropic(monkeypatch, edit=PLAN)
+    motion_ai.ask_plan("불꽃", None, None, area=None)
+    text = _text_sent(calls)
     assert "inside this area" not in text
-    assert text == motion_ai.build_brief_messages("불꽃", None, None)[1][-1]["text"]
+    assert text == motion_ai.build_plan_messages("불꽃", None, None)[1][-1]["text"]
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     motion_ai.generate("배고파하는 모션", None, None, area=None)
-    assert _brief_text_sent(calls) == ("The designer's request:\n배고파하는 모션\n\nStyle: reuse — " +
-                                       motion_ai.STYLE_TEXT["reuse"] + "\n\nNo base motion: make it from rest.")
+    assert _text_sent(calls) == ("The designer's request:\n배고파하는 모션\n\nStyle: reuse — " +
+                                 motion_ai.STYLE_TEXT["reuse"] + "\n\nNo base motion: make it from rest.")
 
 
 @pytest.mark.parametrize("area", [{"anchor": "chin", "box": [-1, -3, 1, 0]}, {"anchor": "top", "box": [1, -3, -1, 0]},
                                   {"anchor": "top", "box": "SECRETBOX"}, "SECRETAREA", []])
 def test_an_area_that_cannot_be_read_is_refused_before_calling_and_not_quoted(monkeypatch, area):
-    calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    for ask in (lambda: motion_ai.ask_brief("불꽃", None, None, area=area),
+    calls = fake_anthropic(monkeypatch, edit=PLAN)
+    for ask in (lambda: motion_ai.ask_plan("불꽃", None, None, area=area),
                 lambda: motion_ai.generate("불꽃", None, None, area=area)):
         with pytest.raises(motion_ai.MotionAIError) as e:
             ask()
@@ -1073,16 +836,16 @@ def _mark_paragraph(mark, label, name, anchor):
 MARK_PARAGRAPH = _mark_paragraph("anger", "빠직", "anger", "spot")
 
 
-def test_the_mark_is_one_paragraph_of_the_brief_request():
-    _, plain = motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"])
-    system, content = motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"], mark="anger")
+def test_the_mark_is_one_paragraph_of_the_plan_request():
+    _, plain = motion_ai.build_plan_messages("불꽃", None, None, scope=["eyes"])
+    system, content = motion_ai.build_plan_messages("불꽃", None, None, scope=["eyes"], mark="anger")
     text = content[-1]["text"]
     assert text.count(MARK_PARAGRAPH) == 1 and f"\n\n{MARK_PARAGRAPH}\n\n" in text
     assert text.replace(MARK_PARAGRAPH + "\n\n", "") == plain[-1]["text"]      # (nothing else differs)
     assert text.index("Parts to change") < text.index(MARK_PARAGRAPH) < text.index("No base motion")
-    assert system == motion_ai.brief_system_text()
+    assert system == motion_ai.plan_system_text()
     # no mark: the request as before, to the byte
-    assert motion_ai.build_brief_messages("불꽃", None, None, scope=["eyes"], mark=None)[1] == plain
+    assert motion_ai.build_plan_messages("불꽃", None, None, scope=["eyes"], mark=None)[1] == plain
 
 
 def test_the_mark_is_one_paragraph_of_the_make_request():
@@ -1095,13 +858,13 @@ def test_the_mark_is_one_paragraph_of_the_make_request():
     assert text.index(MARK_PARAGRAPH) < text.index("Change only these parts: eyes.") < text.index("Base motion")
     assert system == motion_ai.system_text()
     assert motion_ai.build_messages("불꽃", base, None, scope=["eyes"], mark=None)[1] == plain
-    # with a brief too: the paragraph follows the brief
-    _, content = motion_ai.build_messages("불꽃", None, None, brief=GOOD_BRIEF, mark="anger")
-    assert content[-1]["text"].index("Follow the brief") < content[-1]["text"].index(MARK_PARAGRAPH)
+    # with a plan too: the paragraph follows the plan
+    _, content = motion_ai.build_messages("불꽃", base, None, plan=PLAN, mark="anger")
+    assert content[-1]["text"].index(motion_ai.FOLLOW_PLAN) < content[-1]["text"].index(MARK_PARAGRAPH)
 
 
 def test_the_mark_paragraph_names_the_mark_as_the_screen_does_and_its_anchor():
-    _, content = motion_ai.build_brief_messages("불꽃", None, None, mark="star_a")
+    _, content = motion_ai.build_plan_messages("불꽃", None, None, mark="star_a")
     assert _mark_paragraph("star_a", "도는 별", "star", "top") in content[-1]["text"]
     _, content = motion_ai.build_messages("불꽃", None, None, mark="sorry_drop")
     assert _mark_paragraph("sorry_drop", "큰 땀방울", "sorrydrop", "spot") in content[-1]["text"]
@@ -1109,50 +872,50 @@ def test_the_mark_paragraph_names_the_mark_as_the_screen_does_and_its_anchor():
 
 def test_a_mark_drawn_in_parts_is_told_to_be_changed_as_one_picture():
     for mark in ("thought", "swirl"):
-        for _, content in (motion_ai.build_brief_messages("불꽃", None, None, mark=mark),
+        for _, content in (motion_ai.build_plan_messages("불꽃", None, None, mark=mark),
                            motion_ai.build_messages("불꽃", None, None, mark=mark)):
             assert content[-1]["text"].count(motion_brief.SPLIT_TEXT) == 1
-    for _, content in (motion_ai.build_brief_messages("불꽃", None, None, mark="anger"),
+    for _, content in (motion_ai.build_plan_messages("불꽃", None, None, mark="anger"),
                        motion_ai.build_messages("불꽃", None, None, mark="anger")):
         assert motion_brief.SPLIT_TEXT not in content[-1]["text"]
 
 
 def test_the_mark_follows_the_area_in_the_request():
     area_paragraph = "New graphics go inside this area: anchor top, box [-1, -3, 1, 0] in r (y down)."
-    for _, content in (motion_ai.build_brief_messages("불꽃", None, None, area=AREA, mark="anger"),
+    for _, content in (motion_ai.build_plan_messages("불꽃", None, None, area=AREA, mark="anger"),
                        motion_ai.build_messages("불꽃", None, None, area=AREA, mark="anger")):
         text = content[-1]["text"]
         assert text.index(area_paragraph) < text.index(MARK_PARAGRAPH)
         assert f"{area_paragraph}\n\n{MARK_PARAGRAPH}\n\n" in text
 
 
-def test_the_mark_goes_with_the_brief_call_and_the_make(monkeypatch):
-    calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    motion_ai.ask_brief("불꽃", None, None, mark="anger")
-    assert MARK_PARAGRAPH in _brief_text_sent(calls)
+def test_the_mark_goes_with_the_plan_call_and_the_make(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=PLAN)
+    motion_ai.ask_plan("불꽃", None, None, mark="anger")
+    assert MARK_PARAGRAPH in _text_sent(calls)
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     motion_ai.generate("불꽃", None, None, mark="anger")
-    assert MARK_PARAGRAPH in _brief_text_sent(calls)
+    assert MARK_PARAGRAPH in _text_sent(calls)
     # a brought-in mark changes the request only; the call is the make's own
     assert calls[0]["system"] == motion_ai.system_text() and calls[0]["max_tokens"] == 32000
 
 
 def test_a_request_with_no_mark_is_the_same_as_before_the_mark(monkeypatch):
-    calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    motion_ai.ask_brief("불꽃", None, None, mark=None)
-    text = _brief_text_sent(calls)
+    calls = fake_anthropic(monkeypatch, edit=PLAN)
+    motion_ai.ask_plan("불꽃", None, None, mark=None)
+    text = _text_sent(calls)
     assert "brought the existing mark" not in text
-    assert text == motion_ai.build_brief_messages("불꽃", None, None)[1][-1]["text"]
+    assert text == motion_ai.build_plan_messages("불꽃", None, None)[1][-1]["text"]
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
     motion_ai.generate("배고파하는 모션", None, None, mark=None)
-    assert _brief_text_sent(calls) == ("The designer's request:\n배고파하는 모션\n\nStyle: reuse — " +
-                                       motion_ai.STYLE_TEXT["reuse"] + "\n\nNo base motion: make it from rest.")
+    assert _text_sent(calls) == ("The designer's request:\n배고파하는 모션\n\nStyle: reuse — " +
+                                 motion_ai.STYLE_TEXT["reuse"] + "\n\nNo base motion: make it from rest.")
 
 
 @pytest.mark.parametrize("mark", ["SECRETMARK", "heartbeat", "", 3, ["anger"]])
 def test_a_mark_that_cannot_be_read_is_refused_before_calling_and_not_quoted(monkeypatch, mark):
-    calls = fake_anthropic(monkeypatch, edit=BRIEF)
-    for ask in (lambda: motion_ai.ask_brief("불꽃", None, None, mark=mark),
+    calls = fake_anthropic(monkeypatch, edit=PLAN)
+    for ask in (lambda: motion_ai.ask_plan("불꽃", None, None, mark=mark),
                 lambda: motion_ai.generate("불꽃", None, None, mark=mark)):
         with pytest.raises(motion_ai.MotionAIError) as e:
             ask()
@@ -1280,11 +1043,11 @@ def _schema_depth(schema):
 
 def test_the_plan_schema_is_of_the_form_the_api_takes():
     # (the schemas sent today pass the same check: it holds the plan's to what is known to be taken)
-    for schema in (motion_edit.EDIT_SCHEMA, motion_brief.BRIEF_SCHEMA, motion_plan.PLAN_SCHEMA):
+    for schema in (motion_edit.EDIT_SCHEMA, motion_brief.GRAPHIC_SCHEMA, motion_plan.PLAN_SCHEMA):
         assert _schema_problems(schema) == []
         assert json.loads(json.dumps(schema)) == schema   # (as claude -p is given it)
-    # (every field required, as the brief's: none of the optional ones the API counts; the make's has some)
-    assert _optional(motion_plan.PLAN_SCHEMA) == 0 == _optional(motion_brief.BRIEF_SCHEMA)
+    # (every field required: none of the optional ones the API counts; the make's has some)
+    assert _optional(motion_plan.PLAN_SCHEMA) == 0 == _optional(motion_brief.GRAPHIC_SCHEMA)
     # (deeper than the make's, which the API takes: noted so a deeper one is a choice, not an accident)
     assert _schema_depth(motion_edit.EDIT_SCHEMA) == 7 and _schema_depth(motion_plan.PLAN_SCHEMA) == 9
     enums = []
@@ -1310,7 +1073,7 @@ def test_the_plan_is_asked_with_its_own_text_schema_effort_and_tokens(monkeypatc
     assert kw["output_config"]["format"] == {"type": "json_schema", "schema": motion_plan.PLAN_SCHEMA}
     assert kw["system"] == motion_ai.plan_system_text()
     assert kw["betas"] == ["server-side-fallback-2026-07-01"] and kw["fallbacks"] == "default"
-    assert "불꽃이 솟는 모션" in _brief_text_sent(calls)
+    assert "불꽃이 솟는 모션" in _text_sent(calls)
     assert out == {"plan": _plan_example("flame"), "mode": "api",
                    "usage": {"inputTokens": 5200, "outputTokens": 3100, "costUsd": pytest.approx(0.0828)}}
     row = json.loads(Path(motion_ai.usage_path()).read_text().splitlines()[-1])
@@ -1422,7 +1185,7 @@ def test_a_make_from_a_plan_carries_the_borrowed_tracks_and_the_lock():
     assert f"{motion_ai.LOCK_TEXT} (rocketfire" in text
     assert text.index(motion_ai.FOLLOW_PLAN) < text.index("Borrowed layer") < text.index(motion_ai.LOCK_TEXT) \
         < text.index("Base motion: angry")
-    assert "Follow the brief" not in text and "Change only" not in text
+    assert "Change only" not in text
     assert msgs[0] == motion_ai.system_text()
 
 
@@ -1493,12 +1256,13 @@ def test_a_track_borrowed_by_two_layers_is_told_once():
     assert [b[0].split(" (for")[0] for b in blocks] == ["Borrowed layer: shy rhythm"]
 
 
-def test_a_make_follows_a_brief_or_a_plan_not_both(monkeypatch):
+def test_a_make_takes_no_brief(monkeypatch):
+    # (the 지시서 is gone: a make follows a plan or nothing)
     calls = fake_anthropic(monkeypatch, edit=example("hungry"))
-    with pytest.raises(ValueError):
-        motion_ai.build_messages("불꽃", None, None, brief=GOOD_BRIEF, plan=PLAN)
-    with pytest.raises(ValueError):
-        motion_ai.generate("불꽃", None, None, brief=GOOD_BRIEF, plan=PLAN)
+    with pytest.raises(TypeError):
+        motion_ai.build_messages("불꽃", None, None, brief={"frames": 60}, plan=PLAN)
+    with pytest.raises(TypeError):
+        motion_ai.generate("불꽃", None, None, brief={"frames": 60})
     assert calls == []
 
 
@@ -1508,7 +1272,7 @@ def test_a_make_with_a_plan_asks_for_the_edit_layer_as_a_make_does(monkeypatch):
     kw = calls[0]
     assert kw["output_config"] == {"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA},
                                    "effort": "high"} and kw["max_tokens"] == 32000
-    assert "Plan (the designer has settled these" in _brief_text_sent(calls)
+    assert "Plan (the designer has settled these" in _text_sent(calls)
 
 
 def test_a_plan_that_cannot_be_read_is_refused_before_the_make_and_not_quoted(monkeypatch):

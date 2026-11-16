@@ -19,40 +19,6 @@
         "marks": [{"name": "sigh", "frame": 66}],
         "note": "눈꺼풀이 처지고 고개가 천천히 숙여지며, 숙인 채 입김으로 한숨을 쉰다."
       },
-      "brief": {
-        "frames": 120,
-        "action": "허기져 지친 얼굴로 고개를 숙이고, 숙인 채 한숨을 쉰다",
-        "feeling": "",
-        "rows": [
-          {"row": "head", "choices": ["lower"]},
-          {"row": "eyes", "choices": ["heavy"]},
-          {"row": "brows", "choices": ["sad"]},
-          {"row": "mouth", "choices": ["sad"]},
-          {"row": "accents", "choices": ["sigh"]}
-        ],
-        "graphics": [],
-        "steps": [
-          {"name": "쉼", "from": 0, "to": 8, "ease": "smooth", "does": []},
-          {"name": "숙임", "from": 8, "to": 24, "ease": "smooth", "does": [
-            {"target": "head", "text": "천천히 숙임"}, {"target": "eyes", "text": "눈꺼풀이 처짐"},
-            {"target": "brows", "text": "처짐"}, {"target": "mouth", "text": "시무룩"}]},
-          {"name": "지침", "from": 24, "to": 66, "ease": "smooth", "does": [
-            {"target": "head", "text": "조금 더 숙임"}, {"target": "eyes", "text": "더 처짐"},
-            {"target": "brows", "text": "유지"}, {"target": "mouth", "text": "유지"}]},
-          {"name": "한숨", "from": 66, "to": 94, "ease": "smooth", "does": [
-            {"target": "head", "text": "숙인 채"}, {"target": "eyes", "text": "유지"},
-            {"target": "brows", "text": "유지"}, {"target": "mouth", "text": "유지"},
-            {"target": "accents", "text": "입김으로 한숨"}]},
-          {"name": "돌아옴", "from": 94, "to": 110, "ease": "smooth", "does": [
-            {"target": "head", "text": "천천히 듦"}, {"target": "eyes", "text": "돌아옴"},
-            {"target": "brows", "text": "돌아옴"}, {"target": "mouth", "text": "돌아옴"}]},
-          {"name": "끝", "from": 110, "to": 120, "ease": "smooth", "does": []}
-        ],
-        "repeat": 0,
-        "extra": "",
-        "impossible": [],
-        "note": "허기져 지친 얼굴로 눈꺼풀과 고개가 처지고, 숙인 채 한숨을 쉰다."
-      },
       "plan": {
         "read": "배가 고파 기운이 빠진 얼굴로 고개를 천천히 숙이고, 숙인 채 한숨을 한 번 쉬었다가 돌아오는 모션으로 읽었습니다.",
         "frames": 120,
@@ -102,34 +68,6 @@
         ],
         "gestures": [{"name": "nod", "frame": 0}],
         "note": "환하게 웃는 얼굴이 먼저 들어오고, 그 위로 고개를 두 번 끄덕인다."
-      },
-      "brief": {
-        "frames": 60,
-        "action": "반가워 환하게 웃으며 고개를 끄덕인다",
-        "feeling": "joy",
-        "rows": [
-          {"row": "head", "choices": ["g_nod"]},
-          {"row": "brows", "choices": ["raise"]},
-          {"row": "cheeks", "choices": ["blush"]}
-        ],
-        "graphics": [],
-        "steps": [
-          {"name": "쉼", "from": 0, "to": 6, "ease": "smooth", "does": []},
-          {"name": "반가움", "from": 6, "to": 16, "ease": "snap", "does": [
-            {"target": "head", "text": "끄덕이기 시작"}, {"target": "brows", "text": "올라감"},
-            {"target": "cheeks", "text": "홍조"}]},
-          {"name": "끄덕끄덕", "from": 16, "to": 40, "ease": "smooth", "does": [
-            {"target": "head", "text": "두 번 끄덕"}, {"target": "brows", "text": "유지"},
-            {"target": "cheeks", "text": "유지"}]},
-          {"name": "돌아옴", "from": 40, "to": 52, "ease": "smooth", "does": [
-            {"target": "head", "text": "멈춤"}, {"target": "brows", "text": "내려옴"},
-            {"target": "cheeks", "text": "옅어짐"}]},
-          {"name": "끝", "from": 52, "to": 60, "ease": "smooth", "does": []}
-        ],
-        "repeat": 0,
-        "extra": "",
-        "impossible": [],
-        "note": "반가워 웃는 얼굴(기쁨)로 고개를 끄덕인다."
       }
     },
     {
@@ -149,36 +87,6 @@
           {"frame": 120, "pose": []}
         ],
         "note": "우는 눈과 눈물은 그대로 두고, 우는 입을 빼고 옅은 미소를 얹었다."
-      },
-      "brief": {
-        "frames": 120,
-        "action": "눈은 울면서 입은 옅게 웃는다",
-        "feeling": "",
-        "rows": [
-          {"row": "eyes", "choices": ["teary"]},
-          {"row": "mouth", "choices": ["smile"]},
-          {"row": "cheeks", "choices": ["raise"]}
-        ],
-        "graphics": [],
-        "steps": [
-          {"name": "우는 얼굴", "from": 0, "to": 8, "ease": "smooth", "does": [
-            {"target": "eyes", "text": "그렁그렁 유지"}]},
-          {"name": "웃음", "from": 8, "to": 24, "ease": "smooth", "does": [
-            {"target": "eyes", "text": "유지"}, {"target": "mouth", "text": "웃는 입이 들어옴"},
-            {"target": "cheeks", "text": "살짝 올라감"}]},
-          {"name": "울며 웃기", "from": 24, "to": 96, "ease": "smooth", "does": [
-            {"target": "eyes", "text": "유지"}, {"target": "mouth", "text": "옅은 미소 유지"},
-            {"target": "cheeks", "text": "유지"}]},
-          {"name": "돌아옴", "from": 96, "to": 110, "ease": "smooth", "does": [
-            {"target": "eyes", "text": "유지"}, {"target": "mouth", "text": "돌아옴"},
-            {"target": "cheeks", "text": "내려옴"}]},
-          {"name": "끝", "from": 110, "to": 120, "ease": "smooth", "does": [
-            {"target": "eyes", "text": "유지"}]}
-        ],
-        "repeat": 0,
-        "extra": "",
-        "impossible": [],
-        "note": "우는 눈과 눈물은 그대로 두고 입만 웃는 입으로 바꾼다."
       }
     },
     {
@@ -251,28 +159,6 @@
           ]}
         ],
         "note": "화난 얼굴은 그대로 두고, 머리 위에서 불꽃이 로켓처럼 솟구쳐 터지며 불똥이 흩어진 뒤 줄어들며 사라진다."
-      },
-      "brief": {
-        "frames": 60,
-        "action": "화난 채 머리 위로 불꽃이 로켓처럼 솟구쳐 터진다",
-        "feeling": "",
-        "rows": [],
-        "graphics": [
-          {"name": "flame", "what": "불꽃", "kind": "effect", "anchor": "top", "at": [0, 0],
-           "box": [-2.0, -4.0, 2.0, 0.5], "size": "mark", "move": "rise", "count": 1}
-        ],
-        "steps": [
-          {"name": "화남", "from": 0, "to": 10, "ease": "smooth", "does": []},
-          {"name": "솟구침", "from": 10, "to": 24, "ease": "snap", "does": [
-            {"target": "graphic:flame", "text": "로켓처럼 솟구쳐 터짐"}]},
-          {"name": "흩어짐", "from": 24, "to": 48, "ease": "smooth", "does": [
-            {"target": "graphic:flame", "text": "불똥이 흩어지고 줄어듦"}]},
-          {"name": "끝", "from": 48, "to": 60, "ease": "smooth", "does": []}
-        ],
-        "repeat": 0,
-        "extra": "",
-        "impossible": [],
-        "note": ""
       },
       "plan": {
         "read": "화난 얼굴은 그대로 두고, 머리 위로 불꽃이 로켓처럼 솟구쳐 터진 뒤 불똥이 흩어지며 사라지는 모션으로 읽었습니다.",

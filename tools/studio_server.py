@@ -149,10 +149,9 @@ API (JSON)
                               with had it (no AI, no job): a make's result with "usage" 0, "from" the draft,
                               "revertOf" the part; 400 "비교할 이전 시안이 없습니다" when there is nothing to compare
   POST /api/motion-create/face {"selection"} -> {"face" (as /api/motion-plan's), "parts": {part: [[x0, y0, x1, y1],
-                              ...] canvas px}, "marks", "choices"}: the avatar's parts (motion_parts.FIXED) where they
-                              are drawn at rest, each its pieces (the two eyes apart), for the area of 사용자 설정 (the
-                              parts it covers); the marks the 기호 box brings in; the brief's rows with their chips
-                              and the feelings (motion_brief.page_choices); 400 for a selection that is none or a face
+                              ...] canvas px}, "marks"}: the avatar's parts (motion_parts.FIXED) where they are drawn
+                              at rest, each its pieces (the two eyes apart), for the area of 사용자 설정 (the parts it
+                              covers); the marks the 기호 box brings in; 400 for a selection that is none or a face
                               the catalog has not got
   POST /api/motion-create/base-marks {"base"} -> {"marks": [mark, ...]}: the marks of motion_brief.IMPORTABLE the base
                               plays (in that order), for 편집 to pick one in the 기호 box; 400 for a base that is none
@@ -931,7 +930,7 @@ def _clean_body_plan(given, base, scope):
 
 def plan_parts(plan):
     """The parts a plan's items name (motion_parts' ids, in the items' order, each once): what a make of it is compared
-    in (outside_of), as a brief's parts were. [] when none."""
+    in (outside_of). [] when none."""
     return list(dict.fromkeys(p for item in plan["items"] for p in item["parts"]))
 
 
@@ -1173,12 +1172,6 @@ def import_lottie(body):
     return {"base": f"import:{import_id}", "label": label, "known": False, "frames": motion.frames}
 
 
-def plan_said(lines):
-    """The lines motion_brief says of a brief (prepare, apply_brief, its graphics' warnings) as said of a plan: its
-    words name the 연출안, not the 지시서."""
-    return [line.replace("지시서", "연출안") for line in lines]
-
-
 def drop_plan_layers(answer, plan, base, fixes):
     """The AI's answer (before clean_edit) with the base's layers the designer removed (✕ on an item the base has:
     motion_plan.plan_drop) in its "drop" too, each item said in `fixes` (its title and how many names it drops). An
@@ -1317,7 +1310,7 @@ def run_create(job, progress):
     answer, fixes = got["edit"], list(inputs["planFixes"])
     if plan is not None:
         answer, more = motion_brief.prepare(answer, frame)
-        fixes += plan_said(more)
+        fixes += more
         answer = drop_plan_layers(answer, plan, base, fixes)
     if inputs["markDrop"]:
         answer = drop_base_mark(answer, inputs["markDrop"], mark, fixes)
@@ -1341,7 +1334,7 @@ def run_create(job, progress):
         if plan is not None:
             edit = within_graphics_cap(edit, plan, base, mark, fixes)
             edit, more = motion_brief.apply_brief(edit, frame)   # (the canvas fit last)
-            fixes += plan_said(more)
+            fixes += more
             ours = [g for g in edit.get("graphics") or [] if g["name"] == name
                     and g["name"] not in {b["name"] for b in frame["graphics"]}]
             if area is not None and ours:   # (the mark brought in, not placed by the plan: it fills the box)
@@ -1501,13 +1494,12 @@ NOT_ALL_BACK = "{label}: 다른 부위와 함께 움직여 다 되돌리지 못�
 def plan_warnings(edit, plan):
     """What the made motion's graphics do off the plan, in Korean (only said): of each graphic the plan draws
     (motion_plan.plan_frame), never seen within its span, smaller than its size or its box (the canvas won), another
-    move, fewer pieces seen at once than its count (motion_brief._graphic_warnings, said as the plan's). No row or chip
-    is warned of: a plan has none."""
+    move, fewer pieces seen at once than its count (motion_brief.graphic_warnings)."""
     wanted = {g["name"]: g for g in motion_plan.plan_frame(plan)["graphics"]}
     out = []
     for g in edit.get("graphics") or []:
         if g["name"] in wanted:
-            out += plan_said(motion_brief._graphic_warnings(g, wanted[g["name"]], edit["frames"]))
+            out += motion_brief.graphic_warnings(g, wanted[g["name"]], edit["frames"])
     return out
 
 
@@ -1747,16 +1739,14 @@ def importable_marks():
 
 
 def face_places(body):
-    """POST /api/motion-create/face {"selection"} -> {"face": face_of, "parts": part_boxes, "marks": importable_marks,
-    "choices": motion_brief.page_choices} of the avatar shown: where the screen draws the area (사용자 설정), which
-    parts it covers, the marks it can bring in and the brief's rows with their chips and the feelings (the card's).
-    ValueError (Korean) for a selection that is none."""
+    """POST /api/motion-create/face {"selection"} -> {"face": face_of, "parts": part_boxes, "marks": importable_marks}
+    of the avatar shown: where the screen draws the area (사용자 설정), which parts it covers and the marks it can
+    bring in. ValueError (Korean) for a selection that is none."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     selection = clean_draft_selection(body.get("selection"))
     catalog = Catalog()
-    return {"face": face_of(catalog, selection), "parts": part_boxes(catalog, selection), "marks": importable_marks(),
-            "choices": motion_brief.page_choices()}
+    return {"face": face_of(catalog, selection), "parts": part_boxes(catalog, selection), "marks": importable_marks()}
 
 
 def base_marks(body):

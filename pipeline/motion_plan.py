@@ -22,8 +22,9 @@ A plan is {"read", "frames", "stages", "flows", "items", "graphics", "asks"}:
   asks      what cannot be made as asked, why, and up to MAX_WAYS ways it can be made, the last always SKIP (leave it
             out), and the way picked (None until the designer picks)
 The AI answers in PLAN_SCHEMA's form ("" for no name, an options of an empty list for none; the designer's fields and
-the picks left out); clean_plan takes that form or a cleaned plan back, as motion_brief.clean_brief takes a brief: a
-wrong format or a name it does not know is refused (ValueError, in Korean), the rest is cut, moved or turned and said.
+the picks left out); clean_plan takes that form or a cleaned plan back, as motion_edit.clean_edit takes the edit
+layer: a wrong format or a name it does not know is refused (ValueError, in Korean), the rest is cut, moved or turned
+and said.
 """
 import copy
 import json
@@ -52,7 +53,9 @@ MAX_ITEMS = 12
 MAX_FLOWS = 3
 MAX_CANDIDATES = 3
 MAX_WAYS = 4                      # with SKIP
-MAX_STAGES = motion_brief.MAX_STEPS
+MAX_STAGES = 8
+MAX_ASKS = 6                      # what cannot be made as asked
+MAX_ASK = 80                      # characters of an ask, and of its why
 MAX_OPTIONS = 6
 MAX_DETAILS = 6
 MAX_READ = 200
@@ -73,7 +76,9 @@ CAP_KEEPS = ("flow", "graphic")       # kinds never left out for MAX_ITEMS (one 
 FLOW_TITLE = "흐름"
 ID = re.compile(r"[a-z][a-z0-9_]{0,23}")
 ID_MAX = 24
-WHOLE_STAGE = motion_brief.WHOLE_STEP
+WHOLE_STAGE = "전체"              # the name of the one stage a plan with none is given
+STAGE_EASES = ("smooth", "snap")
+STAGE_EASE_LABELS = {"smooth": "부드럽게", "snap": "튕기듯"}
 MOVED = 1e-3                      # a base's track moves when it is this far from its rest at a point
 
 # the code motions a plan may borrow from (motions.ALL: each function is named as the motion it makes); never the
@@ -108,7 +113,7 @@ _short, _obj, _list, _whole, _text = (motion_brief._short, motion_brief._obj, mo
 def _schema():
     """The AI's answer: the cleaned plan without the designer's fields (removed, comment, revised) and the picks (a
     graphic's and an ask's), an option's `on` given (the AI's first pick). Every field required (as
-    motion_brief.BRIEF_SCHEMA): no name is "", no options an options of an empty list."""
+    motion_graphics.GRAPHICS_SCHEMA): no name is "", no options an options of an empty list."""
     whole, flag = {"type": "integer"}, {"type": "boolean"}
 
     def obj(props, about=None):
@@ -125,7 +130,7 @@ def _schema():
     stage = obj({"name": text(f"the stage's name, a word or two in Korean (at most {MAX_STAGE_NAME} characters)"),
                  "about": text(f"what happens in it, a plain Korean sentence (at most {MAX_ABOUT} characters)"),
                  "from": whole, "to": whole,
-                 "ease": {"type": "string", "enum": list(motion_brief.STEP_EASES),
+                 "ease": {"type": "string", "enum": list(STAGE_EASES),
                           "description": "smooth: eased in and out; snap: quick, as if bouncing"}})
     stages = arr(stage, f"1 to {MAX_STAGES} stages in time: the first from frame 0, each from where the one before "
                         "ended, the last to the end")
@@ -154,7 +159,7 @@ def _schema():
         "graphic": text("kind graphic: the name of its graphic in graphics; else \"\""),
         "offer_mark": {"type": "string", "enum": ["", *motion_brief.IMPORTABLE],
                        "description": "kind mark: an existing mark offered for the 기호 칸; else \"\""}})
-    place = copy.deepcopy(motion_brief.BRIEF_SCHEMA["properties"]["graphics"]["items"])
+    place = copy.deepcopy(motion_brief.GRAPHIC_SCHEMA)
     shape = copy.deepcopy(motion_graphics.GRAPHICS_SCHEMA["items"]["properties"]["pieces"]["items"]["properties"]
                           ["shapes"]["items"])
     piece = obj({"pivot": arr({"type": "number"}, "[x, y] in r from the anchor: what the piece turns and sizes about"),
@@ -169,8 +174,8 @@ def _schema():
     way = obj({"id": ident, "label": text(f"its name in Korean (at most {MAX_LABEL} characters)"),
                "about": text(f"what is made instead, a Korean sentence (at most {MAX_ABOUT} characters)"),
                "adds": {**flag, "description": "it needs a new graphic the plan has not got"}})
-    ask = obj({"asked": text(f"what is asked, in Korean (at most {motion_brief.MAX_ASK} characters)"),
-               "why": text(f"why it cannot be made as asked, in Korean (at most {motion_brief.MAX_ASK} characters)"),
+    ask = obj({"asked": text(f"what is asked, in Korean (at most {MAX_ASK} characters)"),
+               "why": text(f"why it cannot be made as asked, in Korean (at most {MAX_ASK} characters)"),
                "ways": arr(way, f"at most {MAX_WAYS} ways it can be made, the last \"{SKIP}\" (leave it out)")})
     return obj({
         "read": text(f"how the request was read, a sentence or two in Korean (at most {MAX_READ} characters)"),
@@ -179,7 +184,7 @@ def _schema():
         "flows": arr(flow, f"up to {MAX_FLOWS} other flows to pick from"),
         "items": arr(item, f"the layers, at most {MAX_ITEMS}"),
         "graphics": arr(place, f"the new graphics, at most {motion_graphics.MAX_GRAPHICS}"),
-        "asks": arr(ask, f"what cannot be made as asked, at most {motion_brief.MAX_IMPOSSIBLE}")})
+        "asks": arr(ask, f"what cannot be made as asked, at most {MAX_ASKS}")})
 
 
 PLAN_SCHEMA = _schema()
@@ -228,8 +233,7 @@ def _unique(x, used, where, fixes):
 
 
 def _stages(stages, frames, fixes, where):
-    """The stages in order from 0 to `frames`, no gap and no overlap, at most MAX_STAGES (as motion_brief._steps puts
-    the steps): an ease not known is refused; a stage the wrong way round turned, one of no length or outside the
+    """The stages in order from 0 to `frames`, no gap and no overlap, at most MAX_STAGES: an ease not known is refused; a stage the wrong way round turned, one of no length or outside the
     length left out, one past it cut; each then starts where the one before ends (the first at 0), one inside the one
     before left out; the last ends at the length; none is one stage of the whole. Each change said."""
     out = []
@@ -238,9 +242,9 @@ def _stages(stages, frames, fixes, where):
         name = _text(s["name"], MAX_STAGE_NAME, f"{where} {i + 1} 이름", fixes)
         at = f"{where} {name}" if name.strip() else f"{where} {i + 1}"
         about = _text(s["about"], MAX_ABOUT, f"{at} 설명", fixes)
-        if s["ease"] not in motion_brief.STEP_EASES:
+        if s["ease"] not in STAGE_EASES:
             raise ValueError(f"{at}: 들어가는 방식(ease)은 " + ", ".join(
-                f"{e}({motion_brief.STEP_EASE_LABELS[e]})" for e in motion_brief.STEP_EASES)
+                f"{e}({STAGE_EASE_LABELS[e]})" for e in STAGE_EASES)
                 + f" 중 하나여야 합니다 ({_short(s['ease'])})")
         a, b = _whole(s["from"], f"{at}: 시작"), _whole(s["to"], f"{at}: 끝")
         if a > b:
@@ -583,15 +587,15 @@ def _ways(x, where, fixes):
 
 
 def _asks(asks, fixes):
-    """What cannot be made as asked, at most motion_brief.MAX_IMPOSSIBLE, each with its ways and the way picked (None,
-    or one of its ways: another left unpicked, said)."""
+    """What cannot be made as asked, at most MAX_ASKS, each with its ways and the way picked (None, or one of its
+    ways: another left unpicked, said)."""
     out = []
-    for i, a in enumerate(_capped(_list(asks, "그대로 만들 수 없는 요청"), motion_brief.MAX_IMPOSSIBLE, fixes,
+    for i, a in enumerate(_capped(_list(asks, "그대로 만들 수 없는 요청"), MAX_ASKS, fixes,
                                   "그대로 만들 수 없는 요청")):
         where = f"그대로 만들 수 없는 요청 {i + 1}"
         a = _obj(a, where, ASK_KEYS, ASK_REQUIRED)
-        asked = _text(a["asked"], motion_brief.MAX_ASK, f"{where} 요청", fixes)
-        why = _text(a["why"], motion_brief.MAX_ASK, f"{where} 이유", fixes)
+        asked = _text(a["asked"], MAX_ASK, f"{where} 요청", fixes)
+        why = _text(a["why"], MAX_ASK, f"{where} 이유", fixes)
         ways = _ways(a["ways"], where, fixes)
         picked = a.get("picked")
         if picked is not None:
@@ -661,7 +665,7 @@ def kept_graphics(plan):
 
 
 def plan_frame(plan):
-    """What motion_brief.prepare and motion_brief.apply_brief read of a brief, from a cleaned plan: its length and each
+    """What motion_brief.prepare and motion_brief.apply_brief read, from a cleaned plan: its length and each
     graphic the make draws (not of a removed item) with its place (PLACE_KEYS) and the frames it shows over
     (graphic_span) as its from and to."""
     graphics = []
@@ -780,7 +784,7 @@ def _q(text):
 
 
 def _place_text(g):
-    """A graphic's place as motion_brief.brief_text tells it."""
+    """A graphic's place as the make is told it: a mark's place and size in r, an effect's box."""
     if g["kind"] == "mark" and g["size"] == motion_brief.OWN:
         return f"a mark: it sits at {motion_brief._list_text(g['at'])}, at {motion_brief.SIZE_TEXT[motion_brief.OWN]}"
     if g["kind"] == "mark":

@@ -1329,9 +1329,10 @@ def test_the_plan_job_keeps_the_items_to_the_scope_chosen(server):
     assert face["parts"] == ["mouth"] and any("고칠 범위에 없는 부위" in f for f in done["result"]["fixes"])
 
 
-def test_the_face_gives_the_brief_s_choices(server):
+def test_the_face_gives_no_brief_choices(server):
+    # (the 지시서's rows of chips are gone: the plan card reads none)
     out = server.post("/api/motion-create/face", {"selection": SELECTION}, expect=200)
-    assert out["choices"] == motion_brief.page_choices()
+    assert "choices" not in out
 
 
 # ---- 사용자 설정: the area the designer draws, and the parts' places it is drawn over
@@ -1348,7 +1349,7 @@ def within(extent, box, slack=1e-6):
 def test_the_parts_places_are_those_of_the_avatar_at_rest(server):
     ref = motion_graphics.reference()
     out = server.post("/api/motion-create/face", {"selection": {"faceexpression": ref["face"]}}, expect=200)
-    assert set(out) == {"face", "parts", "marks", "choices"}
+    assert set(out) == {"face", "parts", "marks"}
     from catalog_model import Catalog
     assert out["face"] == json.loads(json.dumps(studio_server.face_of(Catalog(), {"faceexpression": ref["face"]})))
     pieces = out["parts"]
