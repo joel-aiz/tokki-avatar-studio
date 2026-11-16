@@ -654,7 +654,7 @@ def _removed_graphics(plan):
     return {i["graphic"] for i in plan["items"] if i["kind"] == "graphic" and i["removed"]}
 
 
-def _kept_graphics(plan):
+def kept_graphics(plan):
     """The plan's graphics the make draws: those whose item is not removed."""
     gone = _removed_graphics(plan)
     return [g for g in plan["graphics"] if g["name"] not in gone]
@@ -665,7 +665,7 @@ def plan_frame(plan):
     graphic the make draws (not of a removed item) with its place (PLACE_KEYS) and the frames it shows over
     (graphic_span) as its from and to."""
     graphics = []
-    for g in _kept_graphics(plan):
+    for g in kept_graphics(plan):
         start, end = graphic_span(plan, g)
         graphics.append({**{k: copy.deepcopy(g[k]) for k in PLACE_KEYS}, "from": start, "to": end})
     return {"frames": plan["frames"], "graphics": graphics}
@@ -737,7 +737,7 @@ def lock_shapes(edit, plan, fixes):
             fixes.append(f"새 그림 {g['name']}: 연출안에서 뺀 그림이라 뺌")
             continue
         graphics.append(g)
-    for pg in _kept_graphics(plan):
+    for pg in kept_graphics(plan):
         cand, where = _candidate(pg), f"새 그림 {pg['name']}"
         have = next((g for g in graphics if g["name"] == pg["name"]), None)
         if have is None:
@@ -841,7 +841,7 @@ def plan_text(plan):
     lines.append("- Layers:")
     for item in plan["items"]:
         lines += _item_text(item)
-    graphics = _kept_graphics(plan)
+    graphics = kept_graphics(plan)
     lines.append("- New graphics (r: the eye radius; x to the right, y down, both from the graphic's anchor):"
                  if graphics else "- New graphics: none")
     for g in graphics:
@@ -959,7 +959,7 @@ def plan_block(plan, mark):
     picked in the 기호 칸: `mark`, or None), PLAN_PICK_WAY (an ask has no way picked), PLAN_REFINE (a way picked adds a
     graphic the plan has not got: 「다시 다듬기」 draws it first)."""
     own = any(not i["removed"] and not i["base"] and i["kind"] != "flow" for i in plan["items"])
-    if not own and not _kept_graphics(plan) and mark is None:
+    if not own and not kept_graphics(plan) and mark is None:
         return PLAN_NOTHING
     picked = [next((w for w in a["ways"] if w["id"] == a["picked"]), None) for a in plan["asks"]]
     if any(w is None for w in picked):

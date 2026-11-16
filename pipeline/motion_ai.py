@@ -896,8 +896,9 @@ FOLLOW_PLAN = ("Follow the plan: make each layer it keeps as its sentences say, 
                "is has that motion's tracks of its parts below (\"Borrowed layer\"): take their sizes, their shape "
                "over time and their small moves (blinks, glances, sways) and fit them to this motion's stages, "
                "smaller or larger as the layer's sentences say; the borrowed keys are over that motion's own "
-               "length. A layer the designer removed is left at rest (a base's layer the studio drops; a removed "
-               "graphic is not drawn). A designer's comment is an instruction for its layer, but it changes no "
+               "length. A layer of no parts (the flow) borrows that motion's rhythm only, no tracks; a mark shows "
+               "only as the plan and the mark box say, never from a borrowed motion. A layer the designer removed "
+               "is left at rest (a base's layer the studio drops; a removed graphic is not drawn). A designer's comment is an instruction for its layer, but it changes no "
                "shape and no stage time. The new graphics are the plan's, with its names and anchors, kinds, places "
                "or boxes and sizes, moves and counts, shown over its frames; the studio fits each graphic's size "
                "and place to the plan, so draw it as the plan says. Of what was asked but cannot be made as asked, "
@@ -941,25 +942,52 @@ def _cleaned_plan(plan, base):
         raise MotionAIError("연출안을 읽지 못했습니다. 연출안을 다시 받아 주세요") from None
 
 
+def borrowed_head(name):
+    """The head line of a borrowed code motion with no tracks: its name, label, length and face_span, for a layer
+    that follows its rhythm only (the flow). ValueError (Korean) for a name that is not a code motion's."""
+    make = next((m for m in motion_defs.ALL if m.__name__ == name), None)
+    if make is None:
+        raise ValueError(f"모르는 모션입니다 ({name}; 기존 코드 모션만 빌려 올 수 있음)")
+    motion = make()
+    import catalog_rig  # (labels only)
+    kind, label = catalog_rig.motion_labels().get(name, ("", name))
+    span = list(motion.face_span) if motion.face_span else None
+    return (f"Borrowed from {name} ({label}, {kind}), {motion.frames} frames, face_span {span}: its rhythm only "
+            "(when its parts go in, hold and come back), no tracks.")
+
+
+def _borrowed_parts(part, removed):
+    """Whether a part's tracks may be borrowed: not a mark's (a mark shows only when picked in the 기호 칸) and not a
+    part of a layer the designer removed (it rests)."""
+    return not part.startswith("mark:") and part not in removed
+
+
 def _borrowed_text(plan):
-    """For each layer the plan keeps that borrows from a code motion, that motion's tracks of the layer's parts
-    (borrowed_summary) under "Borrowed layer: <motion> <parts>" (each motion and parts once; a layer of no parts
-    borrows the motion's every part, as catalog/motion_layers.json lists them), then LOCK_TEXT naming the graphics
-    drawn (their picked shapes). '' for none of either."""
-    blocks, told = [], set()
+    """For each layer the plan keeps that borrows from a code motion, under "Borrowed layer: <motion> <parts>", that
+    motion's tracks of the layer's parts (borrowed_summary), leaving out the marks' parts, the parts of every layer
+    the designer removed and the parts of that motion an earlier layer already borrowed (a track is told once); a
+    layer of no parts (the flow) gets the motion's head line only (borrowed_head, once a motion), and one whose parts
+    are all left out gets nothing. Then LOCK_TEXT naming the graphics drawn (their picked shapes). '' for none."""
+    removed = {p for i in plan["items"] if i["removed"] for p in i["parts"]}
+    blocks, told, rhythm = [], {}, set()
     for item in plan["items"]:
         motion = item["source"]["motion"]
         if item["removed"] or not motion:
             continue
-        parts = item["parts"] or _layers()[motion]["parts"]
-        key = (motion, tuple(parts))
-        if key in told:
-            continue
-        told.add(key)
         title = json.dumps(item["title"], ensure_ascii=False)
+        if not item["parts"]:
+            if motion not in rhythm:
+                rhythm.add(motion)
+                blocks.append(f"Borrowed layer: {motion} rhythm (for the layer {title}):\n{borrowed_head(motion)}")
+            continue
+        seen = told.setdefault(motion, set())
+        parts = [p for p in item["parts"] if _borrowed_parts(p, removed) and p not in seen]
+        if not parts:
+            continue
+        seen.update(parts)
         blocks.append(f"Borrowed layer: {motion} {', '.join(parts)} (for the layer {title}):\n"
                       f"{borrowed_summary(motion, parts)}")
-    drawn = [g["name"] for g in motion_plan._kept_graphics(plan)]
+    drawn = [g["name"] for g in motion_plan.kept_graphics(plan)]
     if drawn:
         blocks.append(f"{LOCK_TEXT} ({', '.join(drawn)}: one key list for each of its pieces, in the plan's order; "
                       "the studio puts the picked shapes back over what you send)")

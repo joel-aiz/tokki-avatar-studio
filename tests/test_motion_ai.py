@@ -1431,13 +1431,66 @@ def test_a_removed_layer_is_not_borrowed_and_a_removed_graphic_is_not_locked():
     next(i for i in plan["items"] if i["id"] == "fire")["removed"] = True
     text = motion_ai.build_messages("불꽃", angry(), [], plan=plan)[1][-1]["text"]
     assert "Borrowed layer: " not in text and motion_ai.LOCK_TEXT not in text
-    # (a layer of no parts borrows its motion's every part, once for a motion and parts)
-    plan = copy.deepcopy(PLAN_WITH_COMMENT)
-    flow = next(i for i in plan["items"] if i["kind"] == "flow")
-    flow["source"] = {"motion": "shy", "text": "「부끄러움」 모션처럼 천천히 들어갑니다."}
+
+
+def _borrowed_blocks(text):
+    """The "Borrowed layer" blocks of a make's text, each its lines."""
+    return [b.splitlines() for b in text.split("\n\n") if b.startswith("Borrowed layer: ")]
+
+
+def _plan_borrowing(*items):
+    """The fire plan (cleaned, over angry) with its items' sources and states set: (id, motion, parts or None (as
+    they are), removed)."""
+    plan = motion_plan.clean_plan(copy.deepcopy(PLAN), angry())[0]
+    by_id = {i["id"]: i for i in plan["items"]}
+    for iid, motion, parts, removed in items:
+        by_id[iid]["source"] = {"motion": motion, "text": "「놀람」 모션처럼 빠르게 바뀝니다."}
+        if parts is not None:
+            by_id[iid]["parts"] = parts
+        by_id[iid]["removed"] = removed
+    return plan
+
+
+def test_a_flow_borrowing_a_motion_gets_its_rhythm_and_no_tracks():
+    plan = _plan_borrowing(("flow", "surprised", None, False), ("body", "", None, False))
     text = motion_ai.build_messages("불꽃", angry(), [], plan=plan)[1][-1]["text"]
-    parts = motion_ai._layers()["shy"]["parts"]
-    assert text.count(f"Borrowed layer: shy {', '.join(parts)} ") == 1
+    blocks = _borrowed_blocks(text)
+    assert blocks == [["Borrowed layer: surprised rhythm (for the layer \"흐름\"):",
+                       motion_ai.borrowed_head("surprised")]]
+    assert "face_span [" in blocks[0][1] and "60 frames" in blocks[0][1] and "no tracks" in blocks[0][1]
+    assert "Borrowed from surprised (놀람" in blocks[0][1]
+    with pytest.raises(ValueError):
+        motion_ai.borrowed_head("import:abc")
+
+
+def test_a_removed_layers_parts_and_the_marks_are_never_borrowed():
+    # (the face is removed; the body borrows surprised's body, face and exclaim mark: only its body is told)
+    plan = _plan_borrowing(("face", "", ["eyes", "brows", "mouth", "cheeks"], True),
+                           ("body", "surprised", ["body", "eyes", "brows", "mouth", "mark:exclaim"], False))
+    text = motion_ai.build_messages("불꽃", angry(), [], plan=plan)[1][-1]["text"]
+    blocks = _borrowed_blocks(text)
+    assert [b[0] for b in blocks] == ["Borrowed layer: surprised body (for the layer \"몸 · 팔\"):"]
+    assert blocks[0][1:] == motion_ai.borrowed_summary("surprised", ["body"]).splitlines()
+    for gone in ("shapes of lids", "shapes of mouth", "shapes of brows", "exclaim"):
+        assert not any(gone in line for b in blocks for line in b), gone
+    # (a layer whose parts are all left out borrows nothing)
+    plan = _plan_borrowing(("face", "", None, True), ("body", "surprised", ["eyes", "mark:exclaim"], False))
+    assert _borrowed_blocks(motion_ai.build_messages("불꽃", angry(), [], plan=plan)[1][-1]["text"]) == []
+
+
+def test_a_track_borrowed_by_two_layers_is_told_once():
+    plan = _plan_borrowing(("face", "shy", ["eyes", "cheeks"], False), ("body", "shy", ["cheeks", "body"], False))
+    plan["items"][1]["base"] = False   # (the face is the designer's here, not the base's)
+    blocks = _borrowed_blocks(motion_ai.build_messages("불꽃", angry(), [], plan=plan)[1][-1]["text"])
+    heads = [b[0].split(" (for")[0] for b in blocks]
+    assert heads == ["Borrowed layer: shy eyes, cheeks", "Borrowed layer: shy body"]
+    lines = [line for b in blocks for line in b[2:]]
+    assert len(lines) == len(set(lines)) and any("cheeks" in line for line in blocks[0])
+    assert not any("cheeks" in line for line in blocks[1])
+    # (a second flow-like layer of the same motion: its rhythm once)
+    plan = _plan_borrowing(("flow", "shy", None, False), ("anger_mark", "shy", [], False), ("body", "", None, False))
+    blocks = _borrowed_blocks(motion_ai.build_messages("불꽃", angry(), [], plan=plan)[1][-1]["text"])
+    assert [b[0].split(" (for")[0] for b in blocks] == ["Borrowed layer: shy rhythm"]
 
 
 def test_a_make_follows_a_brief_or_a_plan_not_both(monkeypatch):
