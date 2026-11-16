@@ -27,9 +27,11 @@ import motion_brief
 import motion_edit
 import motion_graphics
 import motion_parts
+import motion_plan
 import motion_style
 from motion_graphics_samples import flame, from_rest
 from rig_model import BoneMotion, Motion, Track
+from test_motion_plan import PLAN, angry
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = json.loads((ROOT / "catalog" / "motion_create_examples.json").read_text())["examples"]
@@ -1155,4 +1157,325 @@ def test_a_mark_that_cannot_be_read_is_refused_before_calling_and_not_quoted(mon
         with pytest.raises(motion_ai.MotionAIError) as e:
             ask()
         assert "기호" in str(e.value) and "SECRET" not in str(e.value) and "heartbeat" not in str(e.value)
+    assert calls == []
+
+
+# ---- the plan (연출안): asked first, each layer borrowed from a code motion; the make follows it
+
+def _plan_with_comment():
+    """The fire plan as the designer left it: a comment on the fire, the body removed, a way and a shape picked."""
+    plan = motion_plan.clean_plan(copy.deepcopy(PLAN), angry())[0]
+    fire = next(i for i in plan["items"] if i["id"] == "fire")
+    fire["comment"] = "더 뾰족하게"
+    next(i for i in plan["items"] if i["id"] == "body")["removed"] = True
+    plan["asks"][0]["picked"] = "head_ring"
+    plan["graphics"][0]["picked"] = 1
+    return plan
+
+
+PLAN_WITH_COMMENT = _plan_with_comment()
+
+
+def _plan_example(example_id):
+    return copy.deepcopy(next(e["plan"] for e in EXAMPLES if e["id"] == example_id))
+
+
+def test_the_plan_question_lists_the_layers_and_asks_for_candidates():
+    text = motion_ai.plan_system_text()
+    assert "shy" in text and "candidates" in text and "plain Korean sentences" in text
+    layers = json.loads((ROOT / "catalog" / "motion_layers.json").read_text())["motions"]
+    listed = text.split("\n# The motions there are (", 1)[1].splitlines()[1:]
+    assert len([line for line in listed if line.startswith("- ")]) == len(motion_plan.CODE_MOTIONS)
+    for name in motion_plan.CODE_MOTIONS:
+        m = layers[name]
+        line = next(x for x in listed if x.startswith(f"- {name} ("))
+        head = f"- {name} ({m['label']}, {m['frames']} frames, {', '.join(m['parts'])}): "
+        assert line.startswith(head) and 0 < len(line) - len(head) <= motion_ai.ABOUT_MAX, line
+    for said in ("the flow item has no options", "Keep every item id", "Answer each comment", motion_plan.SKIP,
+                 motion_plan.SKIP_LABEL, motion_plan.NEW_SOURCE, '"multi": true', "pieces that must move apart",
+                 "base", "Flat, as the marks"):
+        assert said in text, said
+    for anchor in motion_graphics.ANCHORS:
+        assert f"{anchor}: {motion_ai.ANCHOR_ABOUT[anchor]}" in text
+    for name in motion_ai.PROMPT_MARKS:
+        assert f"  - {name} (" in text   # (the marks' shapes, to draw the candidates alike)
+    # (a plan's own: not the make's rules, ranges or examples)
+    for left_out in ('"lo"', "# The motion rules", "# Examples", "Request:"):
+        assert left_out not in text
+    assert motion_ai.plan_system_text() == text and len(text) < len(motion_ai.system_text())
+
+
+def test_a_code_motions_line_is_cut_at_a_sentence_end_within_200_characters():
+    about = motion_ai._about
+    assert about("짧은 줄") == "짧은 줄" and about("**눈치**: 시선") == "눈치: 시선"
+    long = "가" * 120 + ". " + "나" * 60 + ". " + "다" * 80
+    assert about(long) == "가" * 120 + ". " + "나" * 60 + "."
+    assert len(about(long)) <= motion_ai.ABOUT_MAX
+    # (no sentence end past the first quarter: cut at a space, said with …)
+    emoji = "😑. " + " ".join(["낱말"] * 120)
+    cut = about(emoji)
+    assert cut.endswith("…") and len(cut) <= motion_ai.ABOUT_MAX and cut.startswith("😑.")
+    layers = json.loads((ROOT / "catalog" / "motion_layers.json").read_text())["motions"]
+    for m in layers.values():
+        assert 0 < len(about(m["about"])) <= motion_ai.ABOUT_MAX
+
+
+def _schema_problems(schema, path="$"):
+    """What the way motion_ai sends a schema (output_config.format json_schema, as given; claude -p --json-schema)
+    holds a schema to: the keywords the API's structured outputs take and EDIT_SCHEMA already uses, every object
+    closed (additionalProperties false) with its required ones among its properties, every array with items, every
+    enum a list of distinct strings, nothing recursive ($ref) and no constraint the API does not take (minimum,
+    maxLength, maxItems, pattern...)."""
+    allowed = {"type", "properties", "required", "additionalProperties", "items", "enum", "description"}
+    types = {"object", "array", "string", "integer", "number", "boolean"}
+    out = []
+    if not isinstance(schema, dict):
+        return [f"{path}: not an object"]
+    out += [f"{path}: keyword {k}" for k in set(schema) - allowed]
+    if schema.get("type") not in types:
+        out.append(f"{path}: type {schema.get('type')}")
+    if "description" in schema and not isinstance(schema["description"], str):
+        out.append(f"{path}: description")
+    if "enum" in schema:
+        e = schema["enum"]
+        if not (isinstance(e, list) and e and all(isinstance(v, str) for v in e) and len(set(e)) == len(e)):
+            out.append(f"{path}: enum")
+    if schema.get("type") == "object":
+        props = schema.get("properties")
+        if not isinstance(props, dict) or not props:
+            out.append(f"{path}: properties")
+            props = {}
+        if schema.get("additionalProperties") is not False:
+            out.append(f"{path}: additionalProperties")
+        req = schema.get("required", [])
+        if not isinstance(req, list) or len(set(req)) != len(req) or not set(req) <= set(props):
+            out.append(f"{path}: required")
+        for k, v in props.items():
+            out += _schema_problems(v, f"{path}.{k}")
+    elif schema.get("type") == "array":
+        out += _schema_problems(schema.get("items"), f"{path}[]")
+    elif {"properties", "required", "additionalProperties", "items"} & set(schema):
+        out.append(f"{path}: object keywords on a {schema.get('type')}")
+    return out
+
+
+def _optional(schema):
+    """How many properties of a schema's objects are not required (the API limits how many a schema may have)."""
+    n = 0
+    if schema.get("type") == "object":
+        n += len(set(schema["properties"]) - set(schema.get("required", [])))
+        n += sum(_optional(v) for v in schema["properties"].values())
+    elif schema.get("type") == "array":
+        n += _optional(schema["items"])
+    return n
+
+
+def _schema_depth(schema):
+    if schema.get("type") == "object":
+        return 1 + max(_schema_depth(v) for v in schema["properties"].values())
+    if schema.get("type") == "array":
+        return 1 + _schema_depth(schema["items"])
+    return 0
+
+
+def test_the_plan_schema_is_of_the_form_the_api_takes():
+    # (the schemas sent today pass the same check: it holds the plan's to what is known to be taken)
+    for schema in (motion_edit.EDIT_SCHEMA, motion_brief.BRIEF_SCHEMA, motion_plan.PLAN_SCHEMA):
+        assert _schema_problems(schema) == []
+        assert json.loads(json.dumps(schema)) == schema   # (as claude -p is given it)
+    # (every field required, as the brief's: none of the optional ones the API counts; the make's has some)
+    assert _optional(motion_plan.PLAN_SCHEMA) == 0 == _optional(motion_brief.BRIEF_SCHEMA)
+    # (deeper than the make's, which the API takes: noted so a deeper one is a choice, not an accident)
+    assert _schema_depth(motion_edit.EDIT_SCHEMA) == 7 and _schema_depth(motion_plan.PLAN_SCHEMA) == 9
+    enums = []
+
+    def walk(s):
+        enums.extend([len(s["enum"])] if "enum" in s else [])
+        for v in (s.get("properties") or {}).values():
+            walk(v)
+        if "items" in s:
+            walk(s["items"])
+    walk(motion_plan.PLAN_SCHEMA)
+    assert max(enums) == len(motion_plan.CODE_MOTIONS) + 1   # (the borrowed motion's: every code motion and "")
+
+
+def test_the_plan_is_asked_with_its_own_text_schema_effort_and_tokens(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=_plan_example("flame"))
+    monkeypatch.setenv("MOTION_AI_EFFORT", "high")        # (the make's settings are not the plan's)
+    monkeypatch.setenv("MOTION_AI_MAX_TOKENS", "20000")
+    out = motion_ai.ask_plan("불꽃이 솟는 모션", catalog_rig.all_motions()["angry"], None)
+    kw = calls[0]
+    assert motion_ai.PLAN_EFFORT == "medium" and motion_ai.PLAN_MAX_TOKENS == 24000
+    assert kw["max_tokens"] == 24000 and kw["output_config"]["effort"] == "medium"
+    assert kw["output_config"]["format"] == {"type": "json_schema", "schema": motion_plan.PLAN_SCHEMA}
+    assert kw["system"] == motion_ai.plan_system_text()
+    assert kw["betas"] == ["server-side-fallback-2026-07-01"] and kw["fallbacks"] == "default"
+    assert "불꽃이 솟는 모션" in _brief_text_sent(calls)
+    assert out == {"plan": _plan_example("flame"), "mode": "api",
+                   "usage": {"inputTokens": 5200, "outputTokens": 3100, "costUsd": pytest.approx(0.0828)}}
+    row = json.loads(Path(motion_ai.usage_path()).read_text().splitlines()[-1])
+    assert row["mode"] == "api" and row["inputTokens"] == 5200 and "불꽃" not in json.dumps(row, ensure_ascii=False)
+
+
+def test_a_plan_cut_short_does_not_point_at_the_setting(monkeypatch):
+    fake_anthropic(monkeypatch, edit=_plan_example("flame"), stop_reason="max_tokens")
+    with pytest.raises(motion_ai.MotionAIError) as e:
+        motion_ai.ask_plan("불꽃", None, None)
+    assert "잘렸" in str(e.value) and "최대 토큰" not in str(e.value)
+    assert motion_ai.spent_today() > 0
+
+
+def test_the_plan_through_claude_code(monkeypatch):
+    for images in (None, [{"mediaType": "image/png", "data": PNG_B64}]):
+        argv = fake_claude(monkeypatch, edit=_plan_example("hungry"))
+        out = motion_ai.ask_plan("배고파", None, images)
+        a = argv[0]
+        assert json.loads(a[a.index("--json-schema") + 1]) == motion_plan.PLAN_SCHEMA
+        assert a[a.index("--effort") + 1] == "medium"
+        assert a[a.index("--system-prompt") + 1] == motion_ai.plan_system_text()
+        assert all(flag in a for flag in motion_ai.CLAUDE_ISOLATION if flag)
+        assert out["plan"] == _plan_example("hungry") and out["mode"] == "claude-code"
+    row = json.loads(Path(motion_ai.usage_path()).read_text().splitlines()[-1])
+    assert row["mode"] == "claude-code" and "배고파" not in json.dumps(row, ensure_ascii=False)
+
+
+def test_the_fake_connection_answers_the_examples_plans(monkeypatch):
+    monkeypatch.setenv("MOTION_AI", "fake")
+    angry_ = catalog_rig.all_motions()["angry"]
+    assert motion_ai.ask_plan("아무 말", angry_, None)["plan"] == _plan_example("flame")   # (the same base)
+    assert motion_ai.ask_plan("아무 말", None, None)["plan"] == _plan_example("hungry")
+    cry = catalog_rig.all_motions()["cry"]   # (an example with no plan: the first plan)
+    assert motion_ai.ask_plan("슬픈데 웃는 모습", cry, None)["plan"] == _plan_example("hungry")
+    assert not Path(motion_ai.usage_path()).exists()
+
+
+def test_the_examples_plans_clean_with_nothing_to_fix_and_are_the_edits_shapes():
+    planned = [e for e in EXAMPLES if "plan" in e]
+    assert [e["id"] for e in planned] == ["hungry", "flame"]
+    for ex in planned:
+        base = _base_of(ex)
+        assert set(ex["plan"]) == set(motion_plan.PLAN_SCHEMA["properties"]), ex["id"]   # (the AI's form)
+        plan, fixes = motion_plan.clean_plan(copy.deepcopy(ex["plan"]), base)
+        assert fixes == [] and motion_plan.plan_block(plan, None) == "", (ex["id"], fixes)
+        assert plan["frames"] == ex["edit"]["frames"]
+        assert all(not m or m in motion_plan.CODE_MOTIONS for m in (i["source"]["motion"] for i in plan["items"]))
+        edit, _ = motion_edit.clean_edit(copy.deepcopy(ex["edit"]), base)
+        fixes = []
+        assert motion_plan.lock_shapes(edit, plan, fixes) == edit and fixes == []   # (its edit draws the shape)
+
+
+def test_the_plan_request_has_the_request_the_style_the_scope_and_the_base_with_its_layers():
+    angry_ = catalog_rig.all_motions()["angry"]
+    system, content = motion_ai.build_plan_messages("불꽃", angry_, None, style="new", scope=["mouth", "graphic"])
+    assert system == motion_ai.plan_system_text() and [b["type"] for b in content] == ["text"]
+    text = content[-1]["text"]
+    assert text.startswith("The designer's request:\n불꽃") and "Style: new — " in text
+    assert "Parts to change: mouth, graphic (the designer's choice" in text
+    assert "Base motion: angry (화남" in text and "60 frames" in text and '"base" true' in text
+    assert "It already moves: " + ", ".join(sorted(motion_plan.base_parts(angry_))) in text
+    assert "What it does: " + motion_ai._about(motion_ai._layers()["angry"]["about"]) in text
+    assert "The plan to refine" not in text and "bone " not in text   # (no tracks: a plan needs none)
+    text = motion_ai.build_plan_messages("불꽃", None, None)[1][-1]["text"]
+    assert "Style: reuse — " in text and "Parts to change: none chosen" in text
+    assert text.endswith("No base motion: make it from rest.")
+    one = {"mediaType": "image/png", "data": PNG_B64}
+    content = motion_ai.build_plan_messages("불꽃", None, [one, one], area=AREA, mark="anger")[1]
+    assert [b["type"] for b in content] == ["image", "image", "text"]
+    assert AREA_PLACE in content[-1]["text"] and MARK_PARAGRAPH in content[-1]["text"]
+
+
+def test_a_refine_sends_the_previous_plan_with_its_comments():
+    msgs = motion_ai.build_plan_messages("불꽃", None, [], previous_plan=PLAN_WITH_COMMENT)
+    assert "더 뾰족하게" in json.dumps(msgs, ensure_ascii=False)
+    text = msgs[1][-1]["text"]
+    head = "The plan to refine:\n"
+    assert text.index("불꽃") < text.index(head) < text.index(motion_ai.REFINE_TEXT) < text.index("Style:")
+    sent = json.loads(text.split(head, 1)[1].split("\n", 1)[0])
+    items = {i["id"]: i for i in sent["items"]}
+    assert items["fire"]["comment"] == "더 뾰족하게" and items["body"]["removed"] is True
+    assert sent["asks"][0]["picked"] == "head_ring" and sent["graphics"][0]["picked"] == 1
+    # (its shapes in the answer's form, to be kept as they are)
+    shape = sent["graphics"][0]["candidates"][0]["pieces"][0]["shapes"][0]
+    assert set(shape) == {"type", "d", "cx", "cy", "rx", "ry", "paint", "color", "width", "opacity"}
+    for said in ("keep every item id", "rewrite only the items with a comment", "answer each comment"):
+        assert said in motion_ai.REFINE_TEXT
+
+
+def test_a_plan_to_refine_that_cannot_be_read_is_refused_before_calling_and_not_quoted(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=_plan_example("flame"))
+    for bad in (["not", "a", "plan"], {**PLAN_WITH_COMMENT, "read": 3, "frames": "SECRET"},
+                {**PLAN_WITH_COMMENT, "items": [{"id": "SECRET"}]}):
+        with pytest.raises(motion_ai.MotionAIError) as e:
+            motion_ai.ask_plan("불꽃", None, None, previous_plan=bad)
+        assert "연출안" in str(e.value) and "SECRET" not in str(e.value)
+    assert calls == []
+
+
+def test_a_make_from_a_plan_carries_the_borrowed_tracks_and_the_lock():
+    msgs = motion_ai.build_messages("불꽃", angry(), [], plan=PLAN)
+    blob = json.dumps(msgs, ensure_ascii=False)
+    assert "Borrowed layer: surprised" in blob and "add keys only" in blob
+    text = msgs[1][-1]["text"]
+    plan = motion_plan.clean_plan(copy.deepcopy(PLAN), angry())[0]
+    assert motion_plan.plan_text(plan) + "\n" + motion_ai.FOLLOW_PLAN in text
+    assert "Borrowed layer: surprised body" in text and motion_ai.borrowed_summary("surprised", ["body"]) in text
+    assert f"{motion_ai.LOCK_TEXT} (rocketfire" in text
+    assert text.index(motion_ai.FOLLOW_PLAN) < text.index("Borrowed layer") < text.index(motion_ai.LOCK_TEXT) \
+        < text.index("Base motion: angry")
+    assert "Follow the brief" not in text and "Change only" not in text
+    assert msgs[0] == motion_ai.system_text()
+
+
+def test_a_removed_layer_is_not_borrowed_and_a_removed_graphic_is_not_locked():
+    plan = copy.deepcopy(PLAN_WITH_COMMENT)
+    next(i for i in plan["items"] if i["id"] == "fire")["removed"] = True
+    text = motion_ai.build_messages("불꽃", angry(), [], plan=plan)[1][-1]["text"]
+    assert "Borrowed layer: " not in text and motion_ai.LOCK_TEXT not in text
+    # (a layer of no parts borrows its motion's every part, once for a motion and parts)
+    plan = copy.deepcopy(PLAN_WITH_COMMENT)
+    flow = next(i for i in plan["items"] if i["kind"] == "flow")
+    flow["source"] = {"motion": "shy", "text": "「부끄러움」 모션처럼 천천히 들어갑니다."}
+    text = motion_ai.build_messages("불꽃", angry(), [], plan=plan)[1][-1]["text"]
+    parts = motion_ai._layers()["shy"]["parts"]
+    assert text.count(f"Borrowed layer: shy {', '.join(parts)} ") == 1
+
+
+def test_a_make_follows_a_brief_or_a_plan_not_both(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    with pytest.raises(ValueError):
+        motion_ai.build_messages("불꽃", None, None, brief=GOOD_BRIEF, plan=PLAN)
+    with pytest.raises(ValueError):
+        motion_ai.generate("불꽃", None, None, brief=GOOD_BRIEF, plan=PLAN)
+    assert calls == []
+
+
+def test_a_make_with_a_plan_asks_for_the_edit_layer_as_a_make_does(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=example("flame"))
+    motion_ai.generate("불꽃", angry(), None, plan=_plan_example("flame"))
+    kw = calls[0]
+    assert kw["output_config"] == {"format": {"type": "json_schema", "schema": motion_edit.EDIT_SCHEMA},
+                                   "effort": "high"} and kw["max_tokens"] == 32000
+    assert "Plan (the designer has settled these" in _brief_text_sent(calls)
+
+
+def test_a_plan_that_cannot_be_read_is_refused_before_the_make_and_not_quoted(monkeypatch):
+    calls = fake_anthropic(monkeypatch, edit=example("hungry"))
+    for bad in ("plan", {**PLAN, "items": [{**PLAN["items"][2], "source": {"motion": "SECRET", "text": ""}}]}):
+        with pytest.raises(motion_ai.MotionAIError) as e:
+            motion_ai.generate("불꽃", angry(), None, plan=bad)
+        assert "연출안" in str(e.value) and "SECRET" not in str(e.value)
+    assert calls == []
+
+
+@pytest.mark.parametrize("kwargs, said", [
+    ({"mark": "SECRETMARK"}, "기호"), ({"area": {"anchor": "SECRET"}}, "영역"), ({"scope": ["toes"]}, "부위"),
+    ({"style": "wild"}, "방식")])
+def test_a_bad_plan_request_is_refused_before_calling_and_not_quoted(monkeypatch, kwargs, said):
+    calls = fake_anthropic(monkeypatch, edit=_plan_example("flame"))
+    with pytest.raises(motion_ai.MotionAIError, match=said) as e:
+        motion_ai.ask_plan("불꽃", None, None, **kwargs)
+    assert "SECRET" not in str(e.value)
+    for request in ("   ", None):
+        with pytest.raises(motion_ai.MotionAIError, match="요청"):
+            motion_ai.ask_plan(request, None, None)
     assert calls == []

@@ -52,6 +52,37 @@
         "extra": "",
         "impossible": [],
         "note": "허기져 지친 얼굴로 눈꺼풀과 고개가 처지고, 숙인 채 한숨을 쉰다."
+      },
+      "plan": {
+        "read": "배가 고파 기운이 빠진 얼굴로 고개를 천천히 숙이고, 숙인 채 한숨을 한 번 쉬었다가 돌아오는 모션으로 읽었습니다.",
+        "frames": 120,
+        "stages": [
+          {"name": "쉼", "about": "쉬는 얼굴로 잠깐 있습니다.", "from": 0, "to": 8, "ease": "smooth"},
+          {"name": "숙임", "about": "눈꺼풀이 무거워지며 고개가 천천히 숙여집니다.", "from": 8, "to": 24, "ease": "smooth"},
+          {"name": "지침", "about": "숙인 채 조금 더 처지며 힘없이 있습니다.", "from": 24, "to": 66, "ease": "smooth"},
+          {"name": "한숨", "about": "숙인 채 입김과 함께 한숨을 한 번 쉽니다.", "from": 66, "to": 94, "ease": "smooth"},
+          {"name": "돌아옴", "about": "고개를 천천히 들며 쉬는 얼굴로 돌아옵니다.", "from": 94, "to": 110, "ease": "smooth"},
+          {"name": "끝", "about": "쉬는 얼굴로 끝납니다.", "from": 110, "to": 120, "ease": "smooth"}
+        ],
+        "flows": [],
+        "items": [
+          {"id": "flow", "kind": "flow", "title": "흐름", "summary": "천천히 지쳐 가다가 한숨을 쉬고 돌아오는 느린 흐름입니다.",
+           "details": [], "source": {"motion": "", "text": ""}, "base": false, "parts": [],
+           "options": {"multi": false, "list": []}, "graphic": "", "offer_mark": ""},
+          {"id": "face", "kind": "face", "title": "얼굴", "summary": "기운 빠진 얼굴이 천천히 들어왔다가 돌아옵니다.",
+           "details": ["눈꺼풀이 무겁게 반쯤 내려옵니다.", "눈썹이 처지고 입꼬리가 살짝 내려갑니다."],
+           "source": {"motion": "tired", "text": "「피곤함」 모션처럼 눈꺼풀이 무겁게 처집니다."}, "base": false,
+           "parts": ["eyes", "brows", "mouth"], "options": {"multi": false, "list": []}, "graphic": "", "offer_mark": ""},
+          {"id": "head", "kind": "head", "title": "고개 · 시선", "summary": "고개를 천천히 숙이고 눈도 아래를 봅니다.",
+           "details": ["고개가 앞으로 숙여지며 한쪽으로 살짝 기웁니다.", "숙인 채 있다가 돌아올 때 천천히 듭니다."],
+           "source": {"motion": "shy", "text": "「부끄러움」 모션처럼 고개를 천천히 숙입니다."}, "base": false,
+           "parts": ["head"], "options": {"multi": false, "list": []}, "graphic": "", "offer_mark": ""},
+          {"id": "sigh", "kind": "mark", "title": "한숨", "summary": "숙인 채 입김과 함께 한숨을 한 번 쉽니다.",
+           "details": [], "source": {"motion": "sulky", "text": "「시무룩 · 짜증」 모션처럼 한숨과 입김을 내쉽니다."},
+           "base": false, "parts": ["mark:sigh"], "options": {"multi": false, "list": []}, "graphic": "", "offer_mark": ""}
+        ],
+        "graphics": [],
+        "asks": []
       }
     },
     {
@@ -242,6 +273,58 @@
         "extra": "",
         "impossible": [],
         "note": ""
+      },
+      "plan": {
+        "read": "화난 얼굴은 그대로 두고, 머리 위로 불꽃이 로켓처럼 솟구쳐 터진 뒤 불똥이 흩어지며 사라지는 모션으로 읽었습니다.",
+        "frames": 60,
+        "stages": [
+          {"name": "화남", "about": "화난 얼굴로 힘을 모읍니다.", "from": 0, "to": 10, "ease": "smooth"},
+          {"name": "솟구침", "about": "머리 위로 불꽃이 로켓처럼 솟구쳐 터집니다.", "from": 10, "to": 24, "ease": "snap"},
+          {"name": "흩어짐", "about": "불똥이 양옆으로 흩어지고 불꽃이 줄어듭니다.", "from": 24, "to": 48, "ease": "smooth"},
+          {"name": "끝", "about": "쉬는 얼굴로 돌아옵니다.", "from": 48, "to": 60, "ease": "smooth"}
+        ],
+        "flows": [],
+        "items": [
+          {"id": "flow", "kind": "flow", "title": "흐름", "summary": "힘을 모았다가 한순간 불꽃이 솟구치고, 불똥이 흩어지며 가라앉습니다.",
+           "details": [], "source": {"motion": "", "text": ""}, "base": false, "parts": [],
+           "options": {"multi": false, "list": []}, "graphic": "", "offer_mark": ""},
+          {"id": "face", "kind": "face", "title": "얼굴", "summary": "화난 얼굴이 처음부터 끝까지 그대로 이어집니다.",
+           "details": ["눈꺼풀 안쪽이 내려와 눈매가 날카롭습니다.", "이를 드러내고 찡그린 입과 붉은 얼굴이 그대로입니다."],
+           "source": {"motion": "", "text": "베이스(화남) 그대로입니다."}, "base": true,
+           "parts": ["eyes", "brows", "mouth", "cheeks"], "options": {"multi": false, "list": []}, "graphic": "",
+           "offer_mark": ""},
+          {"id": "anger", "kind": "mark", "title": "빠직 기호", "summary": "베이스의 빠직 핏대가 그대로 나옵니다.",
+           "details": [], "source": {"motion": "", "text": "베이스(화남) 그대로입니다."}, "base": true,
+           "parts": ["mark:anger"], "options": {"multi": false, "list": []}, "graphic": "", "offer_mark": ""},
+          {"id": "flame", "kind": "graphic", "title": "로켓 불꽃", "summary": "머리 위에서 불꽃이 로켓처럼 솟구쳐 터지고 불똥이 양옆으로 흩어집니다.",
+           "details": ["솟구침 구간에 작게 나타나 위로 솟으며 커집니다.", "흩어짐 구간에 살짝 일렁이다가 줄어들며 사라집니다."],
+           "source": {"motion": "", "text": "기존 모션에 없는 그림이라 새로 그립니다"}, "base": false,
+           "parts": ["graphic:flame"], "options": {"multi": false, "list": []}, "graphic": "flame", "offer_mark": ""}
+        ],
+        "graphics": [
+          {"name": "flame", "what": "불꽃", "kind": "effect", "anchor": "top", "at": [0, 0],
+           "box": [-2.0, -4.0, 2.0, 0.5], "size": "mark", "move": "rise", "count": 1, "stages": [1, 2],
+           "candidates": [
+             {"label": "로켓 불꽃", "about": "가운데 불꽃이 솟고 불똥 네 개가 흩어집니다", "pieces": [
+               {"pivot": [0.0, -1.2],
+                "shapes": [{"type": "path", "d": "M0.00 -2.70L0.29 -1.89L1.06 -2.26L0.69 -1.49L1.50 -1.20L0.69 -0.91L1.06 -0.14L0.29 -0.51L0.00 0.30L-0.29 -0.51L-1.06 -0.14L-0.69 -0.91L-1.50 -1.20L-0.69 -1.49L-1.06 -2.26L-0.29 -1.89Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#FFD84A", "width": 0.0, "opacity": 1.0}]},
+               {"pivot": [0.0, 0.0],
+                "shapes": [{"type": "path", "d": "M0.00 -2.40C0.30 -1.90 0.75 -1.65 0.80 -1.25C1.00 -1.40 1.05 -1.65 1.00 -1.85C1.30 -1.45 1.35 -0.95 1.20 -0.50C1.00 0.00 0.55 0.20 0.00 0.20C-0.55 0.20 -1.00 0.00 -1.20 -0.50C-1.35 -0.95 -1.30 -1.45 -1.00 -1.85C-1.05 -1.65 -1.00 -1.40 -0.80 -1.25C-0.75 -1.65 -0.30 -1.90 0.00 -2.40Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#F2463A", "width": 0.0, "opacity": 1.0}]},
+               {"pivot": [0.0, 0.0],
+                "shapes": [{"type": "path", "d": "M0.00 -1.40C0.25 -1.00 0.62 -0.72 0.62 -0.30C0.62 0.02 0.34 0.16 0.00 0.16C-0.34 0.16 -0.62 0.02 -0.62 -0.30C-0.62 -0.72 -0.25 -1.00 0.00 -1.40Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#FFC928", "width": 0.0, "opacity": 1.0}]},
+               {"pivot": [0.0, -3.0],
+                "shapes": [{"type": "circle", "d": "", "cx": 0.0, "cy": -3.0, "rx": 0.2, "ry": 0.2, "paint": "fill", "color": "#FFC928", "width": 0.0, "opacity": 1.0}]},
+               {"pivot": [0.0, -3.0],
+                "shapes": [{"type": "path", "d": "M0.00 -3.32L0.18 -3.00L0.00 -2.68L-0.18 -3.00Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#F2463A", "width": 0.0, "opacity": 1.0}]},
+               {"pivot": [0.0, -3.0],
+                "shapes": [{"type": "path", "d": "M0.00 -3.32L0.18 -3.00L0.00 -2.68L-0.18 -3.00Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#FF7A59", "width": 0.0, "opacity": 1.0}]},
+               {"pivot": [0.0, -3.0],
+                "shapes": [{"type": "circle", "d": "", "cx": 0.0, "cy": -3.0, "rx": 0.2, "ry": 0.2, "paint": "fill", "color": "#FFD84A", "width": 0.0, "opacity": 1.0}]}]},
+             {"label": "한 줄기", "about": "곧게 솟는 불꽃 한 줄기", "pieces": [
+               {"pivot": [0.0, 0.0],
+                "shapes": [{"type": "path", "d": "M0.00 -2.40C0.30 -1.90 0.75 -1.65 0.80 -1.25C1.00 -1.40 1.05 -1.65 1.00 -1.85C1.30 -1.45 1.35 -0.95 1.20 -0.50C1.00 0.00 0.55 0.20 0.00 0.20C-0.55 0.20 -1.00 0.00 -1.20 -0.50C-1.35 -0.95 -1.30 -1.45 -1.00 -1.85C-1.05 -1.65 -1.00 -1.40 -0.80 -1.25C-0.75 -1.65 -0.30 -1.90 0.00 -2.40Z", "cx": 0.0, "cy": 0.0, "rx": 0.0, "ry": 0.0, "paint": "fill", "color": "#F2463A", "width": 0.0, "opacity": 1.0}]}]}]}
+        ],
+        "asks": []
       }
     }
   ]
