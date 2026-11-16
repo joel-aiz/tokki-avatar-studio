@@ -685,25 +685,30 @@
     e.target.value = "";
     addCreateImages(files);
   };
-  // drag and drop: files dropped on the request column are attached (a .json is a Lottie to take in: the first one);
-  // anywhere else in the maker a dropped file is only kept from opening in the tab (which would leave the page and its drafts)
+  // drag and drop: files dropped on the request column or the base column are attached (a .json is a Lottie to take in:
+  // the first one); the two columns are one zone (lit together, one enter/leave count, so going from one into the other
+  // keeps the light on); anywhere else in the maker a dropped file is only kept from opening in the tab (which would
+  // leave the page and its drafts)
   (() => {
-    const zone = $("create-main").querySelector(".create-col"), panel = $("panel-create");
+    const zones = [$("create-request-col"), $("create-side-col")], panel = $("panel-create");
+    const inZone = (target) => zones.some((z) => z.contains(target));
     const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
     let depth = 0;
-    const lit = (on) => zone.classList.toggle("dropping", on);
-    zone.addEventListener("dragenter", (e) => { if (hasFiles(e)) { depth++; lit(true); } });
-    zone.addEventListener("dragleave", (e) => { if (hasFiles(e) && --depth <= 0) { depth = 0; lit(false); } });
+    const lit = (on) => zones.forEach((z) => z.classList.toggle("dropping", on));
+    for (const z of zones) {
+      z.addEventListener("dragenter", (e) => { if (hasFiles(e)) { depth++; lit(true); } });
+      z.addEventListener("dragleave", (e) => { if (hasFiles(e) && --depth <= 0) { depth = 0; lit(false); } });
+    }
     panel.addEventListener("dragover", (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
-      e.dataTransfer.dropEffect = zone.contains(e.target) ? "copy" : "none";
+      e.dataTransfer.dropEffect = inZone(e.target) ? "copy" : "none";
     });
     panel.addEventListener("drop", (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       depth = 0; lit(false);
-      if (zone.contains(e.target) && !$("create-main").hidden) dropFiles([...e.dataTransfer.files]);
+      if (inZone(e.target) && !$("create-main").hidden) dropFiles([...e.dataTransfer.files]);
     });
   })();
   const isLottieFile = (f) => /\.json$/i.test(f.name) || f.type === "application/json";

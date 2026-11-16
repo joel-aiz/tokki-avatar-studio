@@ -1123,20 +1123,48 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     const base = groupedSelect(element("create-base"), [""]);
     sandbox.lottieFrames = async () => [];
     importAnswer = { base: "import:abc", label: "불꽃", known: false, frames: 60 };
-    element("create-main:q").contains = () => true;  // (the drop lands on the request column)
-    const drop = (files) => element("panel-create").handlers.drop({ dataTransfer: { types: ["Files"], files }, target: {}, preventDefault() {} });
+    // (the maker's drop zone is two columns: the request one in the middle, the base one on the right)
+    const inRequest = {}, inSide = {}, elsewhere = {};
+    element("create-request-col").contains = (t) => t === inRequest;
+    element("create-side-col").contains = (t) => t === inSide;
+    const drop = (files, target = inRequest) => element("panel-create").handlers.drop({ dataTransfer: { types: ["Files"], files }, target, preventDefault() {} });
     const imported = async () => { await settle(); while (vm.runInContext("createImporting", sandbox)) await settle(); };
     drop([fileOf("a.png", "", { type: "image/png", size: 10 }), fileOf("fire.json", '{"nm":"fire"}'),
           fileOf("other.json", '{"nm":"other"}'), fileOf("note.txt", "x", { type: "text/plain" })]);
     await imported();
     out.mixed = { names: vm.runInContext("createImages.map((im) => im.name)", sandbox), sent: seen.imports.map((b) => b.lottie.nm),
                   base: base.value, toasts: seen.toasts.slice() };
-    // a file with no .json in its name but the type of one is a Lottie too; a drop with images only imports nothing
-    drop([fileOf("lottie-export", '{"nm":"typed"}', { type: "application/json" })]);
+    // a file with no .json in its name but the type of one is a Lottie too (dropped on the base column this time);
+    // a drop with images only imports nothing
+    drop([fileOf("lottie-export", '{"nm":"typed"}', { type: "application/json" })], inSide);
     await imported();
     drop([fileOf("b.png", "", { type: "image/png", size: 10 })]);
     await imported();
     out.more = { sent: seen.imports.map((b) => b.lottie.nm), images: vm.runInContext("createImages.length", sandbox) };
+    // a drop outside both columns takes nothing in (it is only kept from opening in the tab)
+    let prevented = 0;
+    element("panel-create").handlers.drop({ dataTransfer: { types: ["Files"], files: [fileOf("c.png", "", { type: "image/png", size: 10 }),
+      fileOf("late.json", '{"nm":"late"}')] }, target: elsewhere, preventDefault() { prevented++; } });
+    await imported();
+    out.elsewhere = { sent: seen.imports.map((b) => b.lottie.nm), images: vm.runInContext("createImages.length", sandbox), prevented };
+    // both columns light while a file is dragged over them; one count for the two, so going from one into the other
+    // keeps the light on, and a drag that holds no file lights nothing
+    const lit = { "create-request-col": false, "create-side-col": false };
+    for (const id of ["create-request-col", "create-side-col"]) element(id).classList.toggle = (cls, on) => { lit[id] = cls === "dropping" && on; };
+    const drag = (id, type, types = ["Files"]) => element(id).handlers[type]({ dataTransfer: { types } });
+    const state = () => [lit["create-request-col"], lit["create-side-col"]];
+    drag("create-request-col", "dragenter", ["text/plain"]);
+    out.lit = { text: state() };
+    drag("create-request-col", "dragenter");
+    out.lit.entered = state();
+    drag("create-side-col", "dragenter");
+    drag("create-request-col", "dragleave");
+    out.lit.intoOther = state();
+    drag("create-side-col", "dragleave");
+    out.lit.left = state();
+    drag("create-side-col", "dragenter");
+    element("panel-create").handlers.drop({ dataTransfer: { types: ["Files"], files: [] }, target: elsewhere, preventDefault() {} });
+    out.lit.dropped = state();
   } else if (scenario === "export-draft") {
     const button = () => ({ disabled: element("btn-create-export").disabled, text: element("btn-create-export").textContent });
     const last = () => seen.toasts[seen.toasts.length - 1];

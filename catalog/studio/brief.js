@@ -538,7 +538,7 @@
     const off = busy ? " disabled" : "";
     out.push(`<p class="brief-block" role="status" hidden></p>`);  // (why 이대로 만들기 cannot go: renderCreateForm)
     out.push(`<div class="brief-buttons"><button type="button" data-act="reask"${off} title="요청 글을 고친 뒤 지시서를 새로 받습니다">다시 해석</button>` +
-      `<button type="button" data-act="direct"${off} title="지시서를 쓰지 않고 왼쪽의 요청으로 바로 만듭니다">지시서 없이 바로 만들기</button>` +
+      `<button type="button" data-act="direct"${off} title="지시서를 쓰지 않고 위의 요청 글로 바로 만듭니다">지시서 없이 바로 만들기</button>` +
       `<button type="button" class="primary" data-act="make"${off} title="이 지시서와 요청 글·이미지로 모션을 만듭니다">이대로 만들기</button></div>`);
     return out.join("");
   }

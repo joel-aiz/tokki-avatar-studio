@@ -684,14 +684,27 @@ def test_going_on_from_a_draft_with_a_brief_opens_its_own_brief_without_asking_t
     assert out["faces"] == [None, None, True], out  # (a face with no anchor known is no face to draw on)
 
 
+def test_the_maker_puts_the_preview_left_the_request_middle_and_the_base_with_the_history_right():
+    html = (ROOT / "catalog" / "viewer.html").read_text()
+    main = html[html.index('id="create-main"'):html.index('id="panel-acting"')]
+    stage, middle, side = main.index('id="create-stage"'), main.index('id="create-request-col"'), main.index('id="create-side-col"')
+    assert stage < middle < side
+    for id_ in ("create-request", "create-image-file", "btn-create-brief", "btn-create-make", "create-brief"):
+        assert middle < main.index(f'id="{id_}"') < side, id_
+    for id_ in ("create-base", "btn-create-import", "create-mark", "create-scope", "create-style", "create-history",
+                "btn-create-save", "btn-create-export", "btn-create-v1"):
+        assert side < main.index(f'id="{id_}"'), id_
+    assert "minmax(280px, 1fr) minmax(360px, 1.3fr) minmax(280px, 1fr)" in html
+
+
 def test_the_page_has_the_brief_buttons_the_card_and_the_overlay():
     html = (ROOT / "catalog" / "viewer.html").read_text()
-    assert html.index('id="create-base"') < html.index('id="create-mark"') < html.index('id="create-scope"') < \
-        html.index('id="create-request"')
+    assert html.index('id="create-base"') < html.index('id="create-mark"') < html.index('id="create-scope"')
+    assert html.index('id="create-request"') < html.index('id="create-base"')  # (the request column stands before the base column)
     assert re.search(r'<label[^>]*for="create-mark"[^>]*>기호</label>', html)
     assert re.search(r'class="primary" id="btn-create-brief"[^>]*>지시서 만들기<', html)
     assert re.search(r'id="btn-create-make"[^>]*>바로 만들기<', html)
-    assert html.index('id="create-request"') < html.index('id="create-brief"') < html.index('id="create-stage"')
+    assert html.index('id="create-stage"') < html.index('id="create-request"') < html.index('id="create-brief"')
     # the overlay is over the preview (in its holder, moved into the maker with it)
     holder = re.search(r'<div class="frame-holder">(.*?)</div>\s*<div class="player-wrap"', html, re.S).group(1)
     assert 'id="frame"' in holder and re.search(r'id="brief-overlay"[^>]*\bhidden\b', holder), holder
@@ -769,15 +782,20 @@ def test_a_lottie_that_cannot_be_taken_in_is_said_and_leaves_the_maker_as_it_was
     assert out["after"] == {"base": "import:abc", "button": {"disabled": False, "text": "Lottie 가져오기"}}, out["after"]
 
 
-def test_a_json_dropped_on_the_request_column_is_taken_in_and_the_images_are_attached():
+def test_a_json_dropped_on_the_request_or_the_base_column_is_taken_in_and_the_images_are_attached():
     """The first .json (or application/json) of a drop goes to the import; the images keep being attached, and a file
-    that is neither says so as before."""
+    that is neither says so as before. The request column and the base column take a drop alike, and both are lit
+    while a file is over either; a drop elsewhere in the maker takes nothing."""
     out = run("drop-json")
     mixed = out["mixed"]
     assert mixed["names"] == ["a.png"] and mixed["sent"] == ["fire"] and mixed["base"] == "import:abc", mixed
     assert "PNG·JPEG·WebP·GIF 이미지만 붙일 수 있습니다" in mixed["toasts"], mixed
     assert "불꽃을 베이스로 가져왔습니다" in mixed["toasts"], mixed
+    # ("typed" came in on the base column, the image on the request column)
     assert out["more"] == {"sent": ["fire", "typed"], "images": 2}, out["more"]
+    assert out["elsewhere"] == {"sent": ["fire", "typed"], "images": 2, "prevented": 1}, out["elsewhere"]
+    assert out["lit"] == {"text": [False, False], "entered": [True, True], "intoOther": [True, True],
+                          "left": [False, False], "dropped": [False, False]}, out["lit"]
 
 
 def test_the_draft_shown_is_exported_as_a_lottie_from_its_preview():
