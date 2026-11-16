@@ -56,6 +56,7 @@ IMAGE_MAX = 5 * 1024 * 1024  # a reference image's bytes
 IMAGES_MAX = 3               # the reference images of one request
 REQUEST_MAX = 4000           # a request's characters
 BASE_LIMIT = 20_000          # the base motion's description, bytes
+BORROW_LIMIT = 4000          # what a borrowed motion's tracks of some parts are told in, bytes
 CLAUDE_TIMEOUT = 900         # seconds claude -p may take
 BRIEF_EFFORT = "low"         # a brief is short: the model need not think long over it
 BRIEF_MAX_TOKENS = 16000     # the most a brief is asked for, room for its rows, steps and graphics (only what is
@@ -522,42 +523,79 @@ def base_summary(base):
     head = (f"Base motion: {base.name} ({label}, {kind}), {base.frames} frames, face_span {span}. Its tracks that move "
             "(least..most over its frames); the name after \"bone\", \"shapes of\", \"opacity of\" or \"tint\" (as \"head\", "
             "\"mouth\") may go in \"drop\":")
+    return _fit_lines(head, _track_lines(base), BASE_LIMIT)
+
+
+def _track_lines(base, parts=None):
+    """The lines base_summary writes for a motion's graphics (first, by name) and the tracks that move. With `parts`
+    (part ids of motion_parts) only the tracks of those parts, as motion_plan.base_parts finds them: a morph line keeps
+    just the targets that are theirs, and a line none of whose tracks is theirs is left out."""
     graphics = base.graphics or []
     pieces = {motion_graphics.part_name(g["name"], i) for g in graphics for i in range(len(g["pieces"]))}
+    lids = motion_parts.brows_alone_on_lids(motion_parts._tracks(base))
+
+    def mine(name, kind="", target=""):
+        return parts is None or motion_parts.part_of_key((name, kind, target), lids) in parts
+
     lines = [f"- graphic {g['name']} ({g['anchor']}, {len(g['pieces'])} piece{'s' * (len(g['pieces']) != 1)}): "
-             "may go in \"drop\"" for g in graphics]
+             "may go in \"drop\"" for g in graphics if parts is None or f"graphic:{g['name']}" in parts]
     for bone, bm in sorted(base.bones.items()):
         if bone in pieces:
             continue
-        parts = [f"{k} {_fmt(*r)}" for k in ("translate", "rotate", "scale")
+        found = [f"{k} {_fmt(*r)}" for k in ("translate", "rotate", "scale") if mine(bone, k)
                  for t in [getattr(bm, k)] if t is not None for r in [_moving(t, base.frames)] if r]
-        if parts:
-            lines.append(f"- bone {bone}: " + "; ".join(parts))
+        if found:
+            lines.append(f"- bone {bone}: " + "; ".join(found))
     for part, shapes in sorted(base.morphs.items()):
-        parts = [f"{t} {_fmt(*r)}" for t, tr in sorted(shapes.items()) for r in [_moving(tr, base.frames)] if r]
-        if parts:
-            lines.append(f"- shapes of {part}: " + "; ".join(parts))
+        found = [f"{t} {_fmt(*r)}" for t, tr in sorted(shapes.items()) if mine(part, "morph", t)
+                 for r in [_moving(tr, base.frames)] if r]
+        if found:
+            lines.append(f"- shapes of {part}: " + "; ".join(found))
     for part, tr in sorted(base.opacity.items()):
-        if part in pieces:
+        if part in pieces or not mine(part, "opacity"):
             continue
         r = _moving(tr, base.frames)
         if r:
             lines.append(f"- opacity of {part}: {_fmt(*r)}")
     for role, (_, tr) in sorted(base.tints.items()):
+        if not mine(role, "tint"):
+            continue
         r = _moving(tr, base.frames)
         if r:
             lines.append(f"- tint {role}: {_fmt(*r)}")
+    return lines
+
+
+def _fit_lines(head, lines, limit):
+    """head and as many of the lines as fit within `limit` bytes; past it the rest is left out and said so."""
     out, used = [head], len(head.encode())
     for i, line in enumerate(lines):
         tail = f"- (생략: 트랙 {len(lines) - i}개 더)"
         # (room kept for the line saying what is left out, but after the last line)
-        room = BASE_LIMIT - used - (0 if i == len(lines) - 1 else len(tail.encode()) + 1)
+        room = limit - used - (0 if i == len(lines) - 1 else len(tail.encode()) + 1)
         if len(line.encode()) + 1 > room:
             out.append(tail)
             break
         out.append(line)
         used += len(line.encode()) + 1
     return "\n".join(out)
+
+
+def borrowed_summary(name, parts):
+    """What the code motion `name` (motions.ALL; never a designer's) does in `parts`, as base_summary lists a base: its
+    length and the tracks of those parts with their least and most value over its frames, within BORROW_LIMIT bytes.
+    The motion maker's make reads it for a plan item that borrows those parts from that motion (the keys are over the
+    motion's own length: it is longer or shorter than the motion made). ValueError (Korean) for a name that is not a
+    code motion's."""
+    make = next((m for m in motion_defs.ALL if m.__name__ == name), None)
+    if make is None:
+        raise ValueError(f"모르는 모션입니다 ({name}; 기존 코드 모션만 빌려 올 수 있음)")
+    motion = make()
+    import catalog_rig  # (labels only)
+    kind, label = catalog_rig.motion_labels().get(name, ("", name))
+    head = (f"Borrowed from {name} ({label}, {kind}), {motion.frames} frames: its tracks of {', '.join(parts)} that "
+            "move (least..most over its frames):")
+    return _fit_lines(head, _track_lines(motion, set(parts)), BORROW_LIMIT)
 
 
 def image_block(image):
