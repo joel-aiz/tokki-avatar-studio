@@ -1,0 +1,251 @@
+import copy
+
+import pytest
+
+import motion_graphics
+import motion_plan
+import motions
+
+
+def angry():
+    """The code motion 「화남」, the base of the fire example."""
+    return motions.angry()
+
+
+def _fill(d, color="#F2463A"):
+    return {"type": "path", "d": d, "fill": color, "opacity": 1.0}
+
+
+def _flame(x):
+    """A piece of a flame tongue at x (r from the anchor), pointing up."""
+    return {"pivot": [x, 0.0], "shapes": [_fill(f"M{x - 1} 0L{x} -4L{x + 1} 0Z")]}
+
+
+def _stage(name, about, a, b, ease="smooth"):
+    return {"name": name, "about": about, "from": a, "to": b, "ease": ease}
+
+
+def _item(id, kind, title, *, base=False, parts=(), motion="", options=None, graphic="", offer_mark=""):
+    return {"id": id, "kind": kind, "title": title, "summary": f"{title}이(가) 움직입니다.",
+            "details": [f"{title}의 움직임을 풀어 쓴 문장입니다."],
+            "source": {"motion": motion, "text": "베이스(화남) 그대로입니다." if base else "「놀람」 모션처럼 빠르게 바뀝니다."},
+            "base": base, "parts": list(parts),
+            "options": options or {"multi": False, "list": []}, "graphic": graphic, "offer_mark": offer_mark}
+
+
+def _option(id, label, on):
+    return {"id": id, "label": label, "about": f"{label}을(를) 합니다.", "on": on}
+
+
+def _way(id, label, adds=False):
+    return {"id": id, "label": label, "about": f"{label}(으)로 만듭니다.", "adds": adds}
+
+
+# the fire example of the spec, as the AI answers it (PLAN_SCHEMA's form): angry's face held in, fire bursting over the
+# head, burning, settling
+PLAN = {
+    "read": "화가 꾹 참아지다가 한순간 머리 위로 불꽃이 터져 나오고, 잠시 활활 타다가 가라앉는 모션으로 읽었습니다.",
+    "frames": 60,
+    "stages": [_stage("참음", "화난 얼굴로 몸이 살짝 움츠러들며 힘이 들어갑니다.", 0, 12),
+               _stage("폭발", "머리 위로 불꽃이 한순간에 솟구칩니다.", 12, 18, "snap"),
+               _stage("활활", "불꽃이 크게 일렁이며 탑니다.", 18, 48),
+               _stage("가라앉음", "불꽃이 잦아들고 쉬는 얼굴로 돌아옵니다.", 48, 60)],
+    "flows": [{"id": "slow", "label": "천천히 끓어오름", "about": "참는 구간을 길게 두고 천천히 터집니다.",
+               "stages": [_stage("참음", "오래 참습니다.", 0, 24), _stage("폭발", "터집니다.", 24, 30, "snap"),
+                          _stage("활활", "탑니다.", 30, 50), _stage("가라앉음", "돌아옵니다.", 50, 60)]}],
+    "items": [
+        _item("flow", "flow", "흐름", options={"multi": False, "list": [_option("main", "한순간에 터짐", True),
+                                                                      _option("slow", "천천히 끓어오름", False)]}),
+        _item("face", "face", "얼굴", base=True, parts=["eyes", "brows", "mouth", "cheeks"]),
+        _item("body", "body", "몸 · 팔", parts=["body"], motion="surprised",
+              options={"multi": True, "list": [_option("shrink", "움츠림", True), _option("jump", "들썩임", True),
+                                               _option("shake", "부르르 떨림", False)]}),
+        _item("fire", "graphic", "로켓 불꽃", parts=["graphic:rocketfire"], graphic="rocketfire"),
+        _item("anger_mark", "mark", "빠직 기호", base=True, parts=["mark:anger"]),
+    ],
+    "graphics": [{"name": "rocketfire", "what": "머리 위로 솟구치는 불꽃", "kind": "effect", "anchor": "top",
+                  "at": [0, 0], "box": [-3.0, -9.0, 3.0, 0.5], "size": "mark", "move": "rise", "count": 3,
+                  "stages": [1, 3],
+                  "candidates": [
+                      {"label": "세 갈래", "about": "가운데가 높은 세 갈래 불꽃", "pieces": [_flame(-2), _flame(0), _flame(2)]},
+                      {"label": "한 줄기", "about": "곧게 뻗는 한 줄기", "pieces": [_flame(0)]},
+                      {"label": "두 갈래", "about": "양쪽으로 갈라지는 불꽃",
+                       "pieces": [_flame(-1.5), {"pivot": [1.5, 0.0], "shapes": [
+                           {"type": "path", "d": "M0.5 0L1.5 -4L2.5 0Z", "cx": 0, "cy": 0, "rx": 0, "ry": 0,
+                            "paint": "fill", "color": "#FFC928", "width": 0, "opacity": 1}]}]}]}],
+    "asks": [{"asked": "몸 주변에 큰 불꽃이 일렁임", "why": "그림 하나가 몸 전체를 감쌀 만큼 크게 그려지지 않습니다.",
+              "ways": [_way("two_sides", "몸 양옆에 불꽃 두 개", adds=True), _way("head_ring", "머리 둘레의 불꽃"),
+                       _way("aura", "몸 뒤 붉은 기운"), _way(motion_plan.SKIP, motion_plan.SKIP_LABEL)]}],
+}
+
+
+def test_a_good_plan_cleans_to_itself():
+    plan, fixes = motion_plan.clean_plan(PLAN, base=angry())
+    again, more = motion_plan.clean_plan(plan, base=angry())
+    assert again == plan and more == [], more
+
+
+def test_the_example_needs_no_fixing_and_gets_the_designers_fields():
+    plan, fixes = motion_plan.clean_plan(PLAN, base=angry())
+    assert fixes == []
+    assert all(i["removed"] is False and i["comment"] == "" and i["revised"] is False for i in plan["items"])
+    assert plan["graphics"][0]["picked"] == 0 and plan["asks"][0]["picked"] is None
+    assert plan["items"][0]["source"]["motion"] is None and plan["items"][0]["graphic"] is None
+    assert plan["items"][4]["options"] is None and plan["items"][4]["offer_mark"] is None
+    assert [i["base"] for i in plan["items"]] == [False, True, False, False, True]
+
+
+def test_stages_are_made_gapless_and_said():
+    p = copy.deepcopy(PLAN); p["stages"][1]["from"] = 14
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert plan["stages"][1]["from"] == plan["stages"][0]["to"] and any("구간" in f for f in fixes)
+
+
+def test_the_length_is_the_bases_and_the_other_flows_end_with_it():
+    p = copy.deepcopy(PLAN); p["frames"] = 90; p["flows"][0]["stages"][-1]["to"] = 90
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert plan["frames"] == 60 and plan["flows"][0]["stages"][-1]["to"] == 60 and any("베이스 길이" in f for f in fixes)
+    p["frames"] = 500
+    plan, fixes = motion_plan.clean_plan(p, base=None)
+    assert plan["frames"] == 120 and plan["stages"][-1]["to"] == 120
+
+
+def test_a_borrowed_motion_must_be_a_code_motion():
+    p = copy.deepcopy(PLAN); p["items"][2]["source"]["motion"] = "my_user_motion"
+    with pytest.raises(ValueError, match="모르는 모션"):
+        motion_plan.clean_plan(p, base=angry())
+
+
+def test_the_code_motions_are_named_as_the_motions_they_make():
+    assert motion_plan.CODE_MOTIONS == tuple(make().name for make in motions.ALL)
+
+
+@pytest.mark.parametrize("path, value", [
+    (("items", 0, "kind"), "legs"),
+    (("items", 1, "parts"), ["tail"]),
+    (("graphics", 0, "anchor"), "knee"),
+    (("graphics", 0, "move"), "spin"),
+    (("stages", 0, "ease"), "bounce"),
+    (("items", 3, "graphic"), "nofire"),
+    (("items", 4, "offer_mark"), "sweat"),
+    (("items", 0, "id"), "Flow"),
+])
+def test_unknown_names_and_wrong_formats_are_refused(path, value):
+    p = copy.deepcopy(PLAN)
+    *head, last = path
+    target = p
+    for k in head:
+        target = target[k]
+    target[last] = value
+    with pytest.raises(ValueError):
+        motion_plan.clean_plan(p, base=angry())
+
+
+def test_a_repeated_id_is_renamed_and_said():
+    p = copy.deepcopy(PLAN); p["items"][2]["id"] = "face"
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert plan["items"][2]["id"] == "face_2" and any("face_2" in f for f in fixes)
+
+
+def test_texts_are_cut_and_said():
+    p = copy.deepcopy(PLAN); p["items"][1]["summary"] = "가" * 500; p["read"] = "나" * 500
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert len(plan["items"][1]["summary"]) == motion_plan.MAX_SUMMARY and len(plan["read"]) == motion_plan.MAX_READ
+    assert len(fixes) == 2
+
+
+def test_a_single_choice_has_exactly_one_on():
+    p = copy.deepcopy(PLAN)
+    p["items"][2]["options"] = {"multi": False, "list": [dict(o, on=True) for o in p["items"][2]["options"]["list"]]}
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert sum(o["on"] for o in plan["items"][2]["options"]["list"]) == 1 and fixes
+    p["items"][2]["options"]["list"] = [dict(o, on=False) for o in p["items"][2]["options"]["list"]]
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert [o["on"] for o in plan["items"][2]["options"]["list"]] == [True, False, False] and fixes
+
+
+def test_candidates_are_cleaned_by_the_graphics_rules():
+    p = copy.deepcopy(PLAN); p["graphics"][0]["candidates"][0]["pieces"][0]["shapes"][0]["fill"] = "#123456"
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert plan["graphics"][0]["candidates"][0]["pieces"][0]["shapes"][0]["fill"] in motion_graphics.PALETTE.values()
+    assert any(f.startswith("새 그림 rocketfire 후보 세 갈래 조각 1") for f in fixes), fixes
+
+
+def test_a_candidate_left_with_no_piece_is_dropped_and_none_left_is_refused():
+    p = copy.deepcopy(PLAN)
+    p["graphics"][0]["candidates"][1]["pieces"] = []
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert [c["label"] for c in plan["graphics"][0]["candidates"]] == ["세 갈래", "두 갈래"] and fixes
+    for c in p["graphics"][0]["candidates"]:
+        c["pieces"] = []
+    with pytest.raises(ValueError, match="모양 후보"):
+        motion_plan.clean_plan(p, base=angry())
+
+
+def test_a_pick_out_of_range_is_the_first_and_the_stages_are_kept_within_the_count():
+    p = copy.deepcopy(PLAN); p["graphics"][0]["picked"] = 7; p["graphics"][0]["stages"] = [2, 9]
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert plan["graphics"][0]["picked"] == 0 and plan["graphics"][0]["stages"] == [2, 3] and len(fixes) == 2
+
+
+def test_every_ask_ends_with_skip_and_a_base_item_without_its_parts_in_the_base_is_not_base():
+    p = copy.deepcopy(PLAN); p["asks"][0]["ways"] = p["asks"][0]["ways"][:-1]
+    p["items"][1]["parts"] = ["arm_R"]                      # (angry does not move the right arm)
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert plan["asks"][0]["ways"][-1]["id"] == motion_plan.SKIP and plan["items"][1]["base"] is False
+
+
+def test_skip_is_moved_last_and_the_ways_are_capped():
+    p = copy.deepcopy(PLAN)
+    ways = p["asks"][0]["ways"]
+    p["asks"][0]["ways"] = [ways[-1], *ways[:-1], _way("more", "하나 더")]
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert [w["id"] for w in plan["asks"][0]["ways"]] == ["two_sides", "head_ring", "aura", motion_plan.SKIP]
+    assert len(fixes) == 2
+
+
+def test_with_no_base_nothing_is_the_bases():
+    plan, fixes = motion_plan.clean_plan(PLAN, base=None)
+    assert not any(i["base"] for i in plan["items"]) and sum("베이스가 없어" in f for f in fixes) == 2
+
+
+def test_a_graphic_with_no_item_gets_one_and_a_second_item_is_dropped():
+    p = copy.deepcopy(PLAN); del p["items"][3]
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    added = [i for i in plan["items"] if i["kind"] == "graphic"]
+    assert len(added) == 1 and added[0]["graphic"] == "rocketfire" and added[0]["title"] == "머리 위로 솟구치는 불꽃"
+    assert added[0]["source"] == {"motion": None, "text": motion_plan.NEW_SOURCE} and fixes
+    p = copy.deepcopy(PLAN); p["items"].append({**copy.deepcopy(PLAN["items"][3]), "id": "fire_again"})
+    plan, fixes = motion_plan.clean_plan(p, base=angry())
+    assert [i["id"] for i in plan["items"] if i["kind"] == "graphic"] == ["fire"] and fixes
+
+
+def test_a_scope_keeps_its_items_and_the_flow_and_graphics():
+    plan, fixes = motion_plan.clean_plan(PLAN, base=angry(), scope=["eyes"])
+    assert [i["id"] for i in plan["items"]] == ["flow", "face", "fire"] and len(fixes) == 2
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry(), scope=["mark"])
+    assert [i["id"] for i in plan["items"]] == ["flow", "fire", "anger_mark"]
+
+
+def test_the_graphic_span_follows_its_stages():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    assert motion_plan.graphic_span(plan, plan["graphics"][0]) == (12, 60)
+
+
+def test_the_schema_requires_every_field_it_names():
+    def objects(s):
+        if isinstance(s, dict):
+            if s.get("type") == "object":
+                yield s
+            for v in s.values():
+                yield from objects(v)
+        elif isinstance(s, list):
+            for v in s:
+                yield from objects(v)
+    found = list(objects(motion_plan.PLAN_SCHEMA))
+    assert found and all(o["required"] == list(o["properties"]) and o["additionalProperties"] is False for o in found)
+    item = motion_plan.PLAN_SCHEMA["properties"]["items"]["items"]["properties"]
+    assert not set(item) & {"removed", "comment", "revised"}
+    graphic = motion_plan.PLAN_SCHEMA["properties"]["graphics"]["items"]["properties"]
+    assert "picked" not in graphic and {"stages", "candidates"} <= set(graphic)
+    assert "picked" not in motion_plan.PLAN_SCHEMA["properties"]["asks"]["items"]["properties"]
