@@ -294,7 +294,7 @@ def test_the_brief_card_shows_only_the_sections_the_brief_has():
     assert re.search(r'data-act="step-does" data-step="0" data-target="mouth"[^>]*value="웃음 들어옴"', full), full
     assert re.search(r'data-act="step-does" data-step="1" data-target="graphic:flame"[^>]*value="솟음"', full), full
     assert "0.00–0.67초" in full and "0.67–2.00초" in full, full
-    assert "새 그림은 처음 칸부터 마지막 칸까지 보입니다" in full, full  # (an emptied middle cell does not hide it)
+    assert "새 그림은 글이 있는 첫 단계부터 마지막 단계까지 보입니다(사이 칸을 비워도 보임)" in full, full  # (an emptied middle cell does not hide it)
     # the limits of the texts held by the inputs too
     assert re.search(r'data-act="action"[^>]*maxlength="80"', full) and re.search(r'data-act="extra"[^>]*maxlength="300"', full)
     assert re.search(r'data-act="step-name"[^>]*maxlength="20"', full) and re.search(r'data-act="step-does"[^>]*maxlength="80"', full)
@@ -350,6 +350,12 @@ def test_a_row_with_no_chip_sends_no_cells_and_takes_the_feeling_away():
     assert idle["sent"] == {"feeling": None, "rows": {"mouth": []},
                             "does": [{}, {"graphic:flame": "솟음", "graphic:note": "보임"}]}, idle
     assert idle["noChip"] is False, idle  # (표정 바탕 only with a face row with a chip, as the server keeps it)
+    assert idle["line"] is False and idle["said"] is True, idle  # (no line in the steps for it: said once)
+
+
+def test_closing_a_changed_card_asks_first():
+    close = run("brief-sections")["close"]
+    assert close == {"plain": 0, "plainClosed": True, "edited": 1, "editedClosed": True}, close
 
 
 def test_a_brief_made_is_sent_as_the_designer_left_it():
@@ -664,6 +670,8 @@ def test_going_on_from_a_draft_with_a_brief_opens_its_own_brief_without_asking_t
     out = run("continue-own")
     assert out["card"] is True and out["asked"] == 0, out
     assert "「note」" in out["html"] and "「flame」" in out["html"] and 'class="changed' not in out["html"], out["html"]
+    # (its scope not known: no rows added or taken away)
+    assert 'data-act="row-add"' not in out["html"] and 'data-act="row-remove"' not in out["html"], out["html"]
     assert "v1의 지시서" in out["status"] and out["overlay"] is True, out
     assert out["marked"] == 1, out
     make = out["make"]

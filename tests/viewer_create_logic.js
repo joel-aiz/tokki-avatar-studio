@@ -606,7 +606,8 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     open('b.feeling = "joy";');
     const card = () => element("create-brief").innerHTML;
     act({ act: "chip", row: "mouth", choice: "smile" });
-    out.idle = { feeling: card().includes("표정 바탕"), kept: vm.runInContext("[createBrief.brief.feeling, createBrief.brief.steps[0].does.mouth]", sandbox) };
+    out.idle = { feeling: card().includes("표정 바탕"), kept: vm.runInContext("[createBrief.brief.feeling, createBrief.brief.steps[0].does.mouth]", sandbox),
+                 line: card().includes('data-target="mouth"'), said: card().includes("칩이 없어 바꾸지 않는 줄: 입") };
     act({ act: "chip", row: "mouth", choice: "smile" });
     out.idle.again = { feeling: card().includes("표정 바탕"), cell: /data-target="mouth"[^>]*value="웃음 들어옴"/.test(card()) };
     act({ act: "chip", row: "mouth", choice: "smile" });
@@ -619,6 +620,18 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // (an AI brief with a face row with no chip: no 표정 바탕 on the card either)
     open('b.rows = {mouth: []}; b.feeling = "joy";');
     out.idle.noChip = card().includes("표정 바탕");
+    // 닫기: asks before the card's changes go, not when nothing was changed
+    const asks = () => seen.confirms;
+    open();
+    let was = asks();
+    act({ act: "close" });
+    out.close = { plain: asks() - was, plainClosed: element("create-brief").hidden };
+    open();
+    act({ act: "chip", row: "mouth", choice: "smile" });
+    was = asks();
+    act({ act: "close" });
+    out.close.edited = asks() - was;
+    out.close.editedClosed = element("create-brief").hidden;
   } else if (scenario === "outside") {
     vm.runInContext(`mode = "create"; createDrafts.push({v: 1, draftId: "d1", request: "입만", base: "angry", graphics: [],
       brief: {parts: ["mouth"], frames: 60, graphics: [], timeline: [], note: ""}, scope: ["mouth"],

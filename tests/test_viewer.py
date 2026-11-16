@@ -107,6 +107,8 @@ def test_the_makers_brief_card_is_used_as_a_designer_would(server):
     steps = got["dragged"]["steps"]
     assert steps[0][0] == 0 and steps[0][1] > 20 and steps[1] == [steps[0][1], 60], got["dragged"]
     assert got["dragged"]["flame"] == [steps[0][1], 60] and got["dragged"]["focus"] is True, got["dragged"]
+    assert got["named"] == "준비중", got  # (a step's name typed: the strip says it too)
+    assert got["fits"]["inside"] and got["fits"]["scroll"], got["fits"]  # (nothing past the card's column)
 
 
 def test_the_makers_scope_list_boxes_its_parts_on_the_preview(server):

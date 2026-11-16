@@ -40,7 +40,7 @@ async function briefCard(page, out) {
   await page.keyboard.type(' 크게');
   await page.keyboard.press('Tab');
   out.typed = { ...(await seen()), cell: await page.evaluate(() => createBrief.brief.steps[0].does.mouth),
-                marked: await page.$eval('#create-brief td[data-field="cell|0|mouth"]', (td) => td.classList.contains('changed')) };
+                marked: await page.$eval('#create-brief [data-field="cell|0|mouth"]', (td) => td.classList.contains('changed')) };
   // the graphic's only cell emptied: shown in no step; filled again
   const flame = '#create-brief input[data-act="step-does"][data-step="1"][data-target="graphic:flame"]';
   await page.click(flame);
@@ -72,6 +72,19 @@ async function briefCard(page, out) {
   out.dragged = await page.evaluate(() => ({ steps: createBrief.brief.steps.map((s) => [s.from, s.to]),
     flame: [createBrief.brief.graphics[0].from, createBrief.brief.graphics[0].to],
     focus: document.activeElement?.classList.contains('brief-step-edge') }));
+  // a step's name typed, then Tab: the strip says it (the card not drawn again)
+  await page.click('#create-brief input[data-act="step-name"][data-step="0"]');
+  await page.keyboard.press('End');
+  await page.keyboard.type('중');
+  await page.keyboard.press('Tab');
+  out.named = await page.$eval('#create-brief .brief-step-seg', (el) => el.textContent);
+  // the card fits its column: nothing in it scrolled sideways (the steps one under another, no wide table)
+  out.fits = await page.evaluate(() => {
+    const card = document.getElementById('create-brief'), right = card.getBoundingClientRect().right;
+    const inside = [...card.querySelectorAll('.brief-step, .brief-step-head, .brief-cell, .brief-cell input, .brief-row')]
+      .every((el) => el.getBoundingClientRect().right <= right + 1);
+    return { inside, width: Math.round(card.getBoundingClientRect().width), scroll: card.scrollWidth <= card.clientWidth + 1 };
+  });
 }
 
 (async () => {

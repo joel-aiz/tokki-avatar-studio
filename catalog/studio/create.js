@@ -988,6 +988,7 @@
     if (createScopeEmpty()) { toast(SCOPE_NONE); return false; }
     const request = requestText(fallback);
     if (!request) return false;
+    if (!briefDiscardOk("지시서를 새로 받을까요")) return false;  // (the card open, changed: its changes go with a new one)
     // (scope: what the brief was asked with; with the whole motion the card can add and take away rows)
     const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
                     mark: createContinuing ? createContinuing.mark : createMark, scope: createScope() };

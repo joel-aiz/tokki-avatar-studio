@@ -301,6 +301,14 @@
     renderBrief();
     if (mode === "create") showCreateDraft();
   }
+  // whether the card may add and take away rows: asked with the whole motion. A draft's own brief (이어서 고치기) was not
+  // asked here, its scope is not known: its rows stay as they are
+  const briefWhole = (b) => !b.own && b.asked.scope?.mode !== "parts";
+  // whether the designer changed anything on the card (what 닫기 and 다시 해석 would throw away)
+  const briefEdited = (b) => JSON.stringify(b.brief) !== JSON.stringify(b.ai) || b.ignoreImpossible;
+  // the card's changes thrown away only with a yes (what: the button's words)
+  const briefDiscardOk = (what) => !createBrief || !briefEdited(createBrief) ||
+    confirm(`지시서에서 바꾼 내용이 사라집니다. ${what}?`);
   function closeBrief() {
     if (!createBrief) return;
     createBrief = null;
@@ -312,7 +320,7 @@
     const card = $("create-brief"), b = createBrief;
     card.hidden = !b;
     card.innerHTML = b ? briefCardHtml(b.brief, b.face, b.ai, { base: b.asked.base, continuing: !!b.asked.continuing,
-      fresh: b.fresh, picked: b.picked, imported: briefMark(b)?.name ?? null, whole: b.asked.scope?.mode !== "parts",
+      fresh: b.fresh, picked: b.picked, imported: briefMark(b)?.name ?? null, whole: briefWhole(b),
       mark: b.asked.mark || "", ignore: b.ignoreImpossible, folded: b.folded,
       busy: !!createJob || !!createBlocked(), fixes: b.fixes, usage: b.usage, mode: b.mode }) : "";
     // (the card's 바로 만들기 and 다시 해석 stopped while nothing is chosen in 고칠 범위; 이대로 만들기 by briefBlock, said)
@@ -328,6 +336,9 @@
       if (el.value.trim() !== v.trim()) el.value = v;
     }
     for (const el of card.querySelectorAll("[data-field]")) el.classList.toggle("changed", briefDiffers(b.brief, b.ai, el.dataset.field));
+    // (a step's name typed: the strip over the steps says it too; no edge of it has the focus while a field is typed in)
+    const strip = card.querySelector(".brief-strip");
+    if (strip) strip.innerHTML = briefStripInner(b.brief);
     for (const el of card.querySelectorAll("[data-unseen]")) {
       const g = b.brief.graphics.find((x) => x.name === el.dataset.unseen);
       el.hidden = !g || briefShown(b.brief, g);
@@ -370,7 +381,7 @@
       JSON.stringify(g.kind === "effect" ? g.box : g.at) === JSON.stringify(w.kind === "effect" ? w.box : w.at);
     const has = (row) => Object.hasOwn(brief.rows, row);
     const out = [];
-    out.push(`<div class="brief-head"><b>지시서</b><span class="brief-hint">AI가 채운 값에서 시작합니다. 바꾼 칸은 표시됩니다</span>` +
+    out.push(`<div class="brief-head"><b>지시서</b><span class="brief-hint">AI가 채운 값에서 시작합니다. 바꾼 칸은 노란색으로 표시됩니다</span>` +
       `<button type="button" class="link" data-act="close" title="지시서를 닫습니다(만들지 않습니다)">닫기</button></div>`);
     if (brief.note) out.push(`<div class="brief-note">${esc(brief.note)}</div>`);
     // (the parts with no row to change keep to what the make is compared with: the draft gone on from, else the base,
@@ -398,7 +409,7 @@
       const chosen = brief.rows[r], listed = briefChoices(r), was = Object.hasOwn(ai.rows, r) ? ai.rows[r] : null;
       const ids = [...listed.map((c) => c.id), ...chosen.filter((c) => !listed.some((x) => x.id === c))];
       const also = [...new Set(chosen.flatMap((c) => listed.find((x) => x.id === c)?.also || []))];
-      const hint = also.length ? `${also.join(" · ")}도 함께 움직입니다` : chosen.length ? "" : "안 바꿈: 칩을 고르지 않으면 이 부위는 그대로 둡니다";
+      const hint = also.length ? `${also.join(" · ")}도 함께 움직입니다` : chosen.length ? "" : "안 바꿈(칩을 고르면 바꿉니다)";
       return row(!was || !sameSet(chosen, was), "brief-row", key(esc(briefRowName(r))) +
         `<div class="brief-chips">${ids.map((c) => chip("chip", `data-row="${esc(r)}" data-choice="${esc(c)}"`, chosen.includes(c),
           listed.find((x) => x.id === c)?.label || c)).join("")}</div>` +
@@ -447,7 +458,7 @@
       inner.push(row(changed((w) => g.count !== w.count), "brief-row", key("개수") +
         `<input type="number" data-act="count" data-g="${i}" min="1" max="${BRIEF_MAX_PIECES}" step="1" value="${g.count}">`));
       inner.push(`<p class="brief-warn" data-unseen="${esc(g.name)}"${briefShown(brief, g) ? " hidden" : ""}>보이는 단계가 ` +
-        `없습니다. 순서 표에서 이 그림의 칸을 하나 이상 채워 주세요</p>`);
+        `없습니다. 순서에서 이 그림의 칸을 하나 이상 채워 주세요</p>`);
       inner.push(`<div class="brief-acts">` +
         (fresh1 && face ? `<button type="button" data-act="pick" data-g="${i}" aria-pressed="${picked === g.name}" ` +
           `title="프리뷰에서 이 그림의 상자·원을 강조합니다">${picked === g.name ? "프리뷰에서 고르는 중" : "프리뷰에서 고르기"}</button>` : "") +
@@ -458,34 +469,41 @@
     const add = `<div class="brief-acts"><button type="button" data-act="add"${brief.graphics.length >= BRIEF_MAX_GRAPHICS ? " disabled" : ""} ` +
       `title="새 그림을 직접 더합니다(이름·설명을 묻고, 기호 자리에 기호만큼의 크기로 모든 단계에 보이게 시작합니다)">+ 새 그림</button></div>`;
     if (cards.length) out.push(group("graphics", "새 그림", cards.join("") + add));
-    // 순서: the steps over the length (their edges to drag), then a row each: its name, time, ease and a cell for each
-    // row (none for a row with no chip: it is not changed) and each graphic
-    const targets = [...[...BRIEF_ROWS.keys()].filter(has).map((r) => ({ id: r, label: briefRowName(r), idle: !brief.rows[r].length })),
+    // 순서: the steps over the length (their edges to drag), then a block each, one under another (the card's column is
+    // narrow: no table to scroll sideways): its name, time, ease and buttons, then a line for each row with a chip and
+    // each graphic. A row with no chip has no line (it is not changed), said once under the strip
+    const targets = [...[...BRIEF_ROWS.keys()].filter((r) => has(r) && brief.rows[r].length).map((r) => ({ id: r, label: briefRowName(r) })),
                      ...brief.graphics.map((g, i) => ({ id: `graphic:${g.name}`, label: `새 그림 ${i + 1}`, title: g.name }))];
+    const idle = [...BRIEF_ROWS.keys()].filter((r) => has(r) && !brief.rows[r].length).map(briefRowName);
     const steps = brief.steps, many = steps.length > 1;
-    const head = `<tr><th>단계</th><th>시간</th><th>방식</th>${targets.map((t) =>
-      `<th${t.title ? ` title="${esc(t.title)}"` : ""}>${esc(t.label)}</th>`).join("")}<th></th></tr>`;
-    const body = steps.map((s, i) => {
+    const blocks = steps.map((s, i) => {
       const w = ai.steps[i], field = (f) => ` data-field="${esc(f)}"${briefDiffers(brief, ai, f) ? ' class="changed"' : ""}`;
-      const cells = targets.map((t) => (t.idle ? `<td class="brief-idle" title="칩이 없는 줄은 바꾸지 않습니다">안 바꿈</td>`
-        : `<td${field(`cell|${i}|${t.id}`)}><input type="text" data-act="step-does" data-step="${i}" data-target="${esc(t.id)}" ` +
-          `maxlength="${BRIEF_MAX_DOES}" value="${esc(briefCell(s, t.id))}" placeholder="${t.title ? "숨김" : "쉼"}" ` +
-          `aria-label="${esc(s.name)} · ${esc(t.label)}"></td>`)).join("");
-      return `<tr><td${field(`name|${i}`)}><input type="text" data-act="step-name" data-step="${i}" maxlength="${BRIEF_MAX_STEP_NAME}" ` +
-        `value="${esc(s.name)}" aria-label="단계 ${i + 1} 이름"></td>` +
-        `<td class="brief-time${!w || w.from !== s.from || w.to !== s.to ? " changed" : ""}">${briefSecs(s)}<small>${s.from}–${s.to}프레임</small></td>` +
-        `<td${!w || w.ease !== s.ease ? ' class="changed"' : ""}><div class="brief-chips">${[...BRIEF_EASES].map(([e, text]) =>
-          chip("step-ease", `data-step="${i}" data-ease="${e}"`, s.ease === e, text)).join("")}</div></td>${cells}` +
-        `<td class="brief-step-acts"><button type="button" data-act="step-split" data-step="${i}" ` +
+      const lines = targets.map((t) => {
+        const f = `cell|${i}|${t.id}`, changed = briefDiffers(brief, ai, f) ? " changed" : "";
+        return `<div class="brief-cell${changed}" data-field="${esc(f)}">` +
+          `<span class="brief-key"${t.title ? ` title="${esc(t.title)}"` : ""}>${esc(t.label)}</span>` +
+          `<input type="text" data-act="step-does" data-step="${i}" data-target="${esc(t.id)}" maxlength="${BRIEF_MAX_DOES}" ` +
+          `value="${esc(briefCell(s, t.id))}" placeholder="${t.title ? "숨김" : "쉼"}" aria-label="${esc(s.name)} · ${esc(t.label)}"></div>`;
+      }).join("");
+      return `<div class="brief-step" data-step="${i}"><div class="brief-step-head">` +
+        `<span class="brief-step-no">${i + 1}</span>` +
+        `<input type="text" data-act="step-name" data-step="${i}" maxlength="${BRIEF_MAX_STEP_NAME}" value="${esc(s.name)}" ` +
+        `aria-label="단계 ${i + 1} 이름"${field(`name|${i}`)}>` +
+        `<span class="brief-time${!w || w.from !== s.from || w.to !== s.to ? " changed" : ""}" title="${s.from}–${s.to}프레임">` +
+        `${briefSecs(s)}</span>` +
+        `<div class="brief-chips${!w || w.ease !== s.ease ? " changed" : ""}">${[...BRIEF_EASES].map(([e, text]) =>
+          chip("step-ease", `data-step="${i}" data-ease="${e}"`, s.ease === e, text)).join("")}</div>` +
+        `<span class="brief-step-acts"><button type="button" data-act="step-split" data-step="${i}" ` +
         `title="이 단계를 반으로 나눕니다(칸의 글은 두 단계에 모두 남습니다)"${steps.length >= BRIEF_MAX_STEPS ? " disabled" : ""}>나누기</button>` +
         `<button type="button" data-act="step-merge" data-step="${i}" title="${i ? "앞 단계와" : "다음 단계와"} 합칩니다"` +
-        `${many ? "" : " disabled"}>합치기</button></td></tr>`;
+        `${many ? "" : " disabled"}>합치기</button></span></div>${lines}</div>`;
     }).join("");
-    out.push(group("steps", "순서", `<span class="brief-hint">단계마다 각 부위가 하는 일을 적습니다. 칸을 비우면 그 단계에서 ` +
-      `그 부위는 쉽니다. 새 그림은 처음 칸부터 마지막 칸까지 보입니다(사이 칸을 비워도 보임). 단계 사이의 경계를 끌어 시간을 ` +
-      `나눕니다(경계를 누르고 ←/→로 1프레임씩, 30프레임 = 1초)</span>` +
+    out.push(group("steps", "순서", `<span class="brief-hint">칸에 그 단계에서 할 일을 적습니다. 빈 칸은 쉽니다(새 그림은 숨김). ` +
+      `새 그림은 글이 있는 첫 단계부터 마지막 단계까지 보입니다(사이 칸을 비워도 보임).</span>` +
       `<div class="brief-strip">${briefStripInner(brief)}</div>` +
-      `<div class="brief-steps"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>`));
+      `<span class="brief-hint">띠의 경계를 끌어 시간을 나눕니다. 경계를 누르고 ←/→로 1프레임씩 옮깁니다(30프레임 = 1초).</span>` +
+      (idle.length ? `<span class="brief-hint">칩이 없어 바꾸지 않는 줄: ${esc(idle.join(", "))}</span>` : "") +
+      `<div class="brief-steps">${blocks}</div>`));
     if (!cards.length) out.push(add);
     // 길이 (a base keeps its own) and 반복 (only when the brief repeats; ✕ takes it away)
     const locked = !!base, repeats = brief.repeat !== null && brief.repeat !== undefined;
@@ -567,13 +585,13 @@
         break;
       }
       case "row-add": {  // (asked with the whole motion only; in the rows' order)
-        if (!row || Object.hasOwn(brief.rows, row) || b.asked.scope?.mode === "parts") return false;
+        if (!row || Object.hasOwn(brief.rows, row) || !briefWhole(b)) return false;
         brief.rows = Object.fromEntries([...BRIEF_ROWS.keys()].filter((r) => r === row || Object.hasOwn(brief.rows, r))
           .map((r) => [r, r === row ? [] : brief.rows[r]]));
         break;
       }
       case "row-remove": {
-        if (!row || !Object.hasOwn(brief.rows, row)) return false;
+        if (!row || !Object.hasOwn(brief.rows, row) || !briefWhole(b)) return false;
         delete brief.rows[row];
         for (const s of brief.steps) delete s.does[row];
         break;
@@ -621,14 +639,14 @@
       case "pick": if (g) b.picked = b.picked === g.name ? null : g.name; break;
       case "remove": if (g) removeBriefGraphic(b, Number(d.g)); break;
       case "add": return addBriefGraphic();
-      case "reask": return askBrief(b.asked.request);
+      case "reask": return askBrief(b.asked.request);  // (askBrief asks before the card's changes go: briefDiscardOk)
       case "direct": return makeMotion();
       case "make": {  // (stopped as the line over the button says: briefBlock)
         const why = briefBlock(b);
         if (why) { toast(why); return false; }
         return makeMotion({ brief: briefSent(brief), ignoreImpossible: b.ignoreImpossible && brief.impossible.length > 0 });
       }
-      case "close": closeBrief(); return true;
+      case "close": if (!briefDiscardOk("닫을까요")) return false; closeBrief(); return true;
       default: return false;
     }
     renderBrief();
