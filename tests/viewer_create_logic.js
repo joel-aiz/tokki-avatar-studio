@@ -652,6 +652,11 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // with, nothing asked first
     act({ act: "way", ask: "0", way: "skip" });
     element("create-request").value = "";
+    // (고칠 범위 narrowed and nothing in it, and another base in the box, since the card was asked: the refine goes with
+    // the card's own)
+    only();
+    element("create-base").value = "";
+    out.emptyScope = vm.runInContext("createScopeEmpty()", sandbox);
     let was = seen.confirms;
     await act({ act: "refine" });
     await idle();
@@ -663,6 +668,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await act({ act: "refine" });
     await idle();
     out.refinedAnew = { body: seen.plans[seen.plans.length - 1], confirms: seen.confirms - was };
+    vm.runInContext('scopeAct({scope: "all"})', sandbox);
     // 닫기: asks before the card's changes go, not when nothing was changed
     openCard();
     was = seen.confirms;
@@ -721,8 +727,9 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // (a draft made from a plan: as the designer left it, the face taken out, a comment on the fire, a way picked)
     vm.runInContext(`mode = "create"; selection = {faceexpression: "faceexpression001-01"};
       var left = PLAN(); left.items[1].removed = true; left.items[4].comment = "불꽃 끝이 더 뾰족하게"; left.asks[0].picked = "head_ring";
+      var given = PLAN_RESULT();
       createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", mode: "fake", graphics: [],
-                         plan: left}); renderCreateScope();`, sandbox);
+                         plan: left, candidates: given.candidates, checks: given.checks}); renderCreateScope();`, sandbox);
     out.scope = [partChips()];
     // ✕: the card of the draft's own plan goes with the chip; the chips follow the base box put back
     vm.runInContext("continueDraft(1)", sandbox);

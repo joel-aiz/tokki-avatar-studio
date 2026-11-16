@@ -1293,10 +1293,19 @@ def test_continuing_a_plan_draft_gives_its_plan_and_an_old_one_none(server, tmp_
     left["graphics"][0]["picked"] = 1
     first = make(server, {"request": FLAME_REQUEST, "base": "angry", "plan": left})
     assert first["plan"] == left and draft_file(tmp_path, first["draftId"])["plan"] == left
+    # (with its shapes drawn and what was said of them, as the plan job gives them: the card reopens with them; drawn
+    # anew, not kept on the draft's file)
+    assert first["candidates"] == studio_server.candidate_pictures(left, [])
+    assert first["checks"] == motion_plan.plan_checks(left) and set(first["checks"]) == {g["name"] for g in left["graphics"]}
+    assert len(first["candidates"][left["graphics"][0]["name"]]) == len(left["graphics"][0]["candidates"])
+    assert all(u.startswith("data:image/svg+xml") for us in first["candidates"].values() for u in us)
+    assert "candidates" not in draft_file(tmp_path, first["draftId"])
     back = server.post("/api/motion-create/revert", {"draftId": first["draftId"], "part": "eyes"}, expect=200)
     assert back["plan"] == left and draft_file(tmp_path, back["draftId"])["plan"] == left
+    assert back["candidates"] == first["candidates"] and back["checks"] == first["checks"]
     second = make(server, {"request": "더", "fromDraft": first["draftId"]})
     assert second["plan"] is None and second["from"] == first["draftId"]
+    assert second["candidates"] == {} and second["checks"] == {}
     # a draft kept before plans: its brief stays on its record, it carries no plan
     path = tmp_path / "drafts" / f"{first['draftId']}.json"
     old_brief = {"parts": [], "frames": 60, "graphics": [], "timeline": [], "note": ""}

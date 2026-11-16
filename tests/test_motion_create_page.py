@@ -333,6 +333,8 @@ def test_the_plan_card_shows_items_in_sentences_with_their_sources():
     assert changed == ["face", "body", "fire"] and 'class="plan-item changed' not in html, changed
     face = plan_item(out["changed"], "face")
     assert ">되돌리기</button>" in face and "베이스의 이 층을 빼고 쉬는 자세로 둡니다" in face, face
+    # what the server said of the fire before the make was of the AI's shape: another shape picked, no longer said
+    assert "plan-warn" not in plan_item(out["changed"], "fire"), out["changed"]
     # an item the AI rewrote from a comment: 「코멘트 반영」, not marked as changed by the designer
     revised = plan_item(out["revised"], "body")
     assert '<span class="plan-badge"' in revised and ">코멘트 반영</span>" in revised and "changed" not in revised.split(">")[0]
@@ -370,7 +372,8 @@ def test_choosing_another_flow_applies_at_once_and_clamps_graphics():
     assert "<b>언제</b>: 「꺼짐」 구간에 보입니다" in plan_item(burst["html"], "fire"), burst["html"]
     back = out["back"]
     assert back["stages"] == [["참음", 0, 12], ["폭발", 12, 18], ["활활", 18, 48], ["가라앉음", 48, 60]], back
-    assert back["flows"] == ["slow", "burst"] and back["fire"] == [1, 1], back
+    # (the fire's stages as they were with that flow: kept by the card, not left cut to the shorter flow)
+    assert back["flows"] == ["slow", "burst"] and back["fire"] == [1, 3], back
     # the length from scratch: the stages and the other flows in the same proportion; a base keeps its own
     length = out["length"]
     assert length["frames"] == 120 and length["stages"] == [[0, 24], [24, 36], [36, 96], [96, 120]], length
@@ -402,6 +405,8 @@ def test_comments_are_counted_on_refine_and_sent_with_the_make():
     # 다시 다듬기: the plan as left, the request it was asked with; nothing asked first with the same request
     refined = out["refined"]
     assert refined["confirms"] == 0 and refined["body"]["planRequest"] == "불꽃" == refined["body"]["request"], refined
+    # (with the base and the scope the card was asked with: 고칠 범위 emptied and the base box cleared since change nothing)
+    assert out["emptyScope"] is True and refined["body"]["base"] == "angry" and "scope" not in refined["body"], refined
     sent = {i["id"]: i["comment"] for i in refined["body"]["plan"]["items"] if i["comment"]}
     assert sent == {"fire": "<b>뾰족하게</b>", "body": "덜 튀게"} and refined["body"]["plan"]["asks"][0]["picked"] == "skip"
     # another request with the card changed: asked first (the plan comes anew whole), the plan's own request told
@@ -768,8 +773,13 @@ def test_going_on_from_a_draft_with_a_plan_opens_its_own_plan_without_asking_the
     out = run("continue-own")
     assert out["card"] is True and out["asked"] == 0, out
     html = out["html"]
-    assert 'class="plan-item changed' not in html and "<img" not in html, html  # (as left: nothing marked, no pictures)
+    assert 'class="plan-item changed' not in html, html  # (as left: nothing marked)
     face, fire = plan_item(html, "face"), plan_item(html, "fire")
+    # its shapes drawn and what was said of them, as the server gave them with the draft (the picture that is none of
+    # the server's left out as ever)
+    assert re.findall(r'<img src="([^"]*)"', fire) == ["data:image/svg+xml;base64,PHN2Zy8+",
+                                                      "data:image/svg+xml;base64,PHN2ZyAvPg=="], fire
+    assert '<div class="plan-warn">「머리 위로 솟구치는 불꽃」의 영역이 화면 밖으로 넘칩니다</div>' in fire, fire
     assert 'class="plan-item removed"' in face and ">되돌리기</button>" in face, face
     assert ">불꽃 끝이 더 뾰족하게</textarea>" in fire and ">💬 코멘트 1</button>" in fire, fire  # (its box open)
     assert re.search(r'data-way="head_ring" checked', html) and "프리뷰에서 고르기" not in html, html

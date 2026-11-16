@@ -562,11 +562,12 @@
     if (bound !== null && bound !== d.v) closePlan();
     renderCreateContinuing();
     // a draft made from a plan: the card opens with that plan as the designer left it (picks, removals, shapes,
-    // comments), no AI asked (이대로 만들기 goes on from the draft; 다시 다듬기 asks the AI with it). Its graphics are the
-    // draft's own: not edited on the preview, and its shapes have no pictures (only a plan job draws them). A draft kept
-    // before plans (a brief of any form) opens no card: its request is put back to ask a plan anew
+    // comments), no AI asked (이대로 만들기 goes on from the draft; 다시 다듬기 asks the AI with it), its shapes drawn and what
+    // was said of them as the server gave them with the draft. Its graphics are the draft's own: not edited on the
+    // preview. A draft kept before plans (a brief of any form) opens no card: its request is put back to ask a plan anew
     if (d.plan) {
-      openPlan({ plan: d.plan, fixes: [], usage: null, mode: d.mode, face: null, fresh: [], checks: {}, candidates: {}, own: d.v },
+      openPlan({ plan: d.plan, fixes: [], usage: null, mode: d.mode, face: null, fresh: [], checks: d.checks || {},
+                 candidates: d.candidates || {}, own: d.v },
                { request: d.request, base: d.base || null, style: d.style, continuing: createContinuing,
                  mark: createContinuing.mark });
     } else if (d.brief && typeof d.request === "string") $("create-request").value = d.request;
@@ -607,9 +608,9 @@
   }
   // (a reference image goes to the AI in both connections: Claude Code takes it as a stream-json message,
   // motion_ai._ask_claude_code; so ＋ 이미지 is never turned off by the connection)
-  // (nothing chosen in 고칠 범위 stops 연출안 받기 and 바로 만들기, the card's 연출안 없이 바로 만들기 and 다시 다듬기 too: they go
-  // with that scope; the card's 이대로 만들기 goes with the scope the plan was asked with, and is stopped by what planBlock
-  // says, written over it)
+  // (nothing chosen in 고칠 범위 stops 연출안 받기 and 바로 만들기, the card's 연출안 없이 바로 만들기 too: they go with that
+  // scope; the card's 다시 다듬기 and 이대로 만들기 go with the scope the plan was asked with, 이대로 만들기 stopped by what
+  // planBlock says, written over it)
   const SCOPE_NONE = "고칠 범위를 하나 이상 골라 주세요";
   function renderCreateForm() {
     const busy = !!createJob, blocked = createBlocked(), empty = createScopeEmpty() ? SCOPE_NONE : "";
@@ -625,8 +626,8 @@
     const line = card.querySelector(".plan-block");
     if (line) { line.textContent = stop; line.hidden = !stop; }
     card.querySelectorAll("button[data-act='make']").forEach((b) => { b.disabled = busy || !!blocked || !!stop; });
-    card.querySelectorAll("button[data-act='direct'], button[data-act='refine']")
-      .forEach((b) => { b.disabled = busy || !!blocked || !!empty; });
+    card.querySelectorAll("button[data-act='direct']").forEach((b) => { b.disabled = busy || !!blocked || !!empty; });
+    card.querySelectorAll("button[data-act='refine']").forEach((b) => { b.disabled = busy || !!blocked; });
     renderCreateProgress();
   }
 
@@ -976,20 +977,23 @@
   }
   $("btn-create-make").onclick = () => makeMotion();
   // 연출안 받기 (and the card's 다시 다듬기, `refine`): the AI asked for the plan of the request, with the scope, the mark
-  // and the draft gone on from; the card opens when it comes. A refine sends the card's plan as the designer left it
-  // (its picks, removals, shapes and comments) and the request it was asked with (the server keeps what has no comment
-  // when the request is the same, and gives a plan anew when it changed). `fallback`: the request when the box is
-  // empty (다시 다듬기: the card's own). Whether the server took it
+  // and the draft gone on from; the card opens when it comes. A refine goes with the base, the way, the scope and the
+  // draft the card was asked with, and sends the card's plan as the designer left it (its picks, removals, shapes and
+  // comments) and the request it was asked with (the server keeps what has no comment when the request is the same,
+  // and gives a plan anew when it changed). `fallback`: the request when the box is empty (다시 다듬기: the card's
+  // own). Whether the server took it
   async function askPlan(fallback = "", { refine = false } = {}) {
     if (createJob) return false;
-    if (createScopeEmpty()) { toast(SCOPE_NONE); return false; }
+    if (!refine && createScopeEmpty()) { toast(SCOPE_NONE); return false; }
     const request = requestText(fallback);
     if (!request) return false;
     const card = refine ? createPlan : null;
     // (asked anew with the card open and changed: its changes go; a refine asks only when it would lose some)
     if (card ? !planRefineOk(card, request) : !planDiscardOk("연출안을 새로 받을까요")) return false;
-    const asked = { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
-                    mark: createContinuing ? createContinuing.mark : createMark, scope: createScope() };
+    // (a refine goes with what the card was asked with, as its make does: a scope narrowed since never drops its items)
+    const asked = card ? { ...card.asked, request, mark: planMakeMark(card) }
+      : { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
+          mark: createContinuing ? createContinuing.mark : createMark, scope: createScope() };
     const body = planBody({ request, style: asked.style, base: asked.base, images: createImages, scope: asked.scope,
                             continuing: asked.continuing, area: createArea(), mark: asked.mark,
                             plan: card ? planClone(card.plan) : null, planRequest: card ? card.asked.request : null });

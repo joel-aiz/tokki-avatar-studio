@@ -20,7 +20,8 @@
   // make), candidates ({graphic: [data URLs]}: the shape candidates as the server drew them), picked (the graphic lit on
   // the preview), own (the v of the draft whose own plan this is, opened by 이어서 고치기), fixes, usage, mode, open (the
   // items whose comment box is open), flow ({id, label, about} of the stages the plan has now: the flow's radio of its
-  // own), flowOrder (the flows' ids in the order the radios show them)}
+  // own), flowOrder (the flows' ids in the order the radios show them), flowStages ({flow id: {graphic: [first, last]}}:
+  // the graphics' shown stages last used with each flow left, given back when it is chosen again)}
   let createPlan = null;
 
   const PLAN_FPS = 30;                       // (the motions' frame rate)
@@ -87,12 +88,15 @@
     if (!was) return false;
     if (item.removed !== was.removed || !planSame(item.options, was.options)) return true;
     if (item.kind === "flow") return !planSame(p.plan.stages, p.ai.stages);
-    if (item.kind === "graphic") {
-      const g = p.plan.graphics.find((x) => x.name === item.graphic), w = p.ai.graphics.find((x) => x.name === item.graphic);
-      const place = (x) => x && [x.kind, x.anchor, x.at, x.box, x.size, x.stages, x.picked];
-      return !planSame(place(g), place(w));
-    }
+    if (item.kind === "graphic") return planGraphicChanged(p, item.graphic);
     return false;
+  }
+  // whether a graphic's place, shown stages or shape picked differ from the AI's (what was said of it before the make,
+  // motion_plan.plan_checks, was worked out for the AI's: no longer shown then)
+  function planGraphicChanged(p, name) {
+    const g = p.plan.graphics.find((x) => x.name === name), w = p.ai.graphics.find((x) => x.name === name);
+    const place = (x) => x && [x.kind, x.anchor, x.at, x.box, x.size, x.stages, x.picked];
+    return !planSame(place(g), place(w));
   }
   // whether the designer changed anything on the card, comments too (what 닫기 and 연출안 받기 would throw away)
   const planEdited = (p) => !planSame(p.plan, p.ai);
@@ -127,7 +131,7 @@
                    own: result.own ?? null, fixes: planList(result.fixes), usage: result.usage || null, mode: result.mode,
                    open: new Set(plan.items.filter((i) => i.comment).map((i) => i.id)),
                    flow: { id: first, label: PLAN_FIRST_FLOW, about: (flowItem?.summary || "").slice(0, PLAN_MAX_ABOUT) },
-                   flowOrder: [first, ...plan.flows.map((f) => f.id)] };
+                   flowOrder: [first, ...plan.flows.map((f) => f.id)], flowStages: {} };
     briefDrag = null;
     renderPlan();
     if (mode === "create") showCreateDraft();
@@ -294,7 +298,8 @@
     return [`<li><b>언제</b>: ${when} <span class="plan-t">${planSpan(stages[a].from, stages[b].to)}</span></li>`,
             `<li><b>어디·크기</b>: ${where}. ${how}${pick}</li>`];
   }
-  // a graphic's shape candidates (the server's pictures, one to pick) and what is said of it before the make
+  // a graphic's shape candidates (the server's pictures, one to pick) and what is said of it before the make (only while
+  // it is as the AI gave it: the server worked it out for that shape, place and stretch)
   function planShapesHtml(p, g, gi) {
     const shapes = g.candidates.map((c, k) => {
       const url = planPicture(p, g.name, k), on = g.picked === k;
@@ -303,7 +308,7 @@
         `<small><b>${esc(c.label)}</b>${c.about ? `<br>${esc(c.about)}` : ""}</small></label>`;
     });
     return `<div class="plan-hint">모양은 하나만 고릅니다. 고른 모양 그대로 그립니다</div><div class="plan-shapes">${shapes.join("")}</div>` +
-      planChecks(p, g.name).map((t) => `<div class="plan-warn">${esc(t)}</div>`).join("");
+      (planGraphicChanged(p, g.name) ? "" : planChecks(p, g.name).map((t) => `<div class="plan-warn">${esc(t)}</div>`).join(""));
   }
   // a mark item's offer: 「기호 칸에서 고르기」 puts that mark in the 기호 칸 (the make shows only the mark picked there)
   function planOfferHtml(p, item) {
@@ -355,17 +360,22 @@
     plan.frames = frames;
   }
   // another flow chosen: its stages are the plan's, the stages it had go back among the flows in its place (to choose
-  // again), and each graphic's shown stages are kept within the stages' count
+  // again). The graphics' shown stages of the flow left are kept by its id (the card's own: flowStages); a flow chosen
+  // before gets them back, one chosen the first time has each graphic's kept within its stages' count
   function swapFlow(p, id) {
     const k = p.plan.flows.findIndex((f) => f.id === id);
     if (k < 0) return false;
     const f = p.plan.flows[k], was = p.flow;
+    p.flowStages[was.id] = Object.fromEntries(p.plan.graphics.map((g) => [g.name, [...g.stages]]));
     p.plan.flows[k] = { id: was.id, label: was.label.slice(0, PLAN_MAX_LABEL), about: was.about.slice(0, PLAN_MAX_ABOUT),
                         stages: p.plan.stages };
     p.plan.stages = planClone(f.stages);
     p.flow = { id: f.id, label: f.label, about: f.about };
-    const last = p.plan.stages.length - 1;
-    for (const g of p.plan.graphics) g.stages = g.stages.map((s) => Math.min(Math.max(s, 0), last));
+    const last = p.plan.stages.length - 1, kept = Object.hasOwn(p.flowStages, f.id) ? p.flowStages[f.id] : {};
+    for (const g of p.plan.graphics) {
+      const back = Object.hasOwn(kept, g.name) ? kept[g.name] : g.stages;
+      g.stages = back.map((s) => Math.min(Math.max(s, 0), last));
+    }
     return true;
   }
   function planAct(d, el = null) {

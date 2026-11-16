@@ -124,6 +124,7 @@ API (JSON)
                               motion's graphics, drawn by the studio from the cleaned numbers; [] when none), "plan"
                               (the plan it was made from, with the designer's picks, removals and comments: what
                               이어서 고치기 opens as the card; null without one and for a draft kept before plans),
+                              "candidates" and "checks" (of that plan, as /api/motion-plan gives them; {} without one),
                               "scope" (the parts compared in: the plan's items', else the scope's; [] the whole
                               motion), "outside": [{"part", "label", "why"}] (the parts changed outside them; [] when
                               none or no scope), "compare": {"draft": id} | {"base": name} | null (what it is
@@ -1572,8 +1573,27 @@ def keep_draft(edit, fixes, motion, *, request, base_name, base, style, usage, m
     if seated:
         draft["areaSeated"] = seated
     write_draft(draft)
-    return {"draftId": draft["id"], **{k: draft[k] for k in DRAFT_RESULT},
+    return {"draftId": draft["id"], **{k: draft[k] for k in DRAFT_RESULT}, **plan_pictures(plan),
             **({"revertOf": revert_of} if revert_of is not None else {})}
+
+
+def plan_pictures(plan):
+    """{"candidates", "checks"} of a draft's plan, as the plan job gives them (candidate_pictures, motion_plan.
+    plan_checks), so 이어서 고치기 opens the card with its shapes drawn and what was said of them; {} each with no plan.
+    Drawn anew from the kept plan, not kept on the draft's file; one that cannot be drawn is none (the draft is made)."""
+    if plan is None:
+        return {"candidates": {}, "checks": {}}
+    try:
+        candidates = candidate_pictures(plan, [])
+    except Exception:  # noqa: BLE001 - (the draft is made: its card without pictures)
+        traceback.print_exc()
+        candidates = {}
+    try:
+        checks = motion_plan.plan_checks(plan)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        checks = {}
+    return {"candidates": candidates, "checks": checks}
 
 
 def face_of(catalog, selection):
