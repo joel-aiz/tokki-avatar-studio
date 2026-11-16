@@ -2,7 +2,9 @@ import copy
 
 import pytest
 
+import motion_brief
 import motion_graphics
+import motion_parts
 import motion_plan
 import motions
 
@@ -306,3 +308,171 @@ def test_the_schema_requires_every_field_it_names():
     graphic = motion_plan.PLAN_SCHEMA["properties"]["graphics"]["items"]["properties"]
     assert "picked" not in graphic and {"stages", "candidates"} <= set(graphic)
     assert "picked" not in motion_plan.PLAN_SCHEMA["properties"]["asks"]["items"]["properties"]
+
+
+# ---- what a make takes from the plan
+
+def _keys(a, b, x=0.0):
+    """Keys of a piece shown from frame a to b, moved x r to the right meanwhile."""
+    return [{"frame": a - 6, "show": 0, "x": 0}, {"frame": a, "show": 100, "x": 0}, {"frame": b, "show": 100, "x": x},
+            {"frame": b + 6, "show": 0, "x": x}]
+
+
+def made_edit_with(name, pieces=1, other_shapes=True, frames=60):
+    """A cleaned edit layer (the part lock_shapes reads: its length and graphics) with one graphic `name` of `pieces`
+    pieces on the anchor top, each with its own keys; with `other_shapes` its shapes are not any candidate's."""
+    def piece(i):
+        shape = (_fill(f"M{i - 0.5} 0L{i} -2L{i + 0.5} 0Z", "#FFC928") if other_shapes else _flame(i)["shapes"][0])
+        return {"pivot": [float(i), 0.0], "shapes": [shape], "keys": _keys(12 + i, 40, x=0.5 * (i + 1))}
+    graphics = motion_graphics.clean_graphics([{"name": name, "anchor": "top",
+                                                "pieces": [piece(i) for i in range(pieces)]}], frames, [])
+    return {"frames": frames, "graphics": graphics, "drop": []}
+
+
+def test_the_frame_for_the_existing_fitting_has_the_spans():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    f = motion_plan.plan_frame(plan)
+    assert f["frames"] == 60 and f["graphics"][0]["from"] == 12 and f["graphics"][0]["to"] == 60
+    g = f["graphics"][0]
+    assert {k: g[k] for k in ("name", "anchor", "kind", "at", "box", "size")} == {
+        k: plan["graphics"][0][k] for k in ("name", "anchor", "kind", "at", "box", "size")}
+    edit = made_edit_with("rocketfire", pieces=3)
+    held, fixes = motion_brief.apply_brief(edit, f)
+    assert fixes and held["graphics"][0]["name"] == "rocketfire"
+
+
+def test_a_removed_graphic_is_left_out_of_the_frame():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry()); plan["items"][3]["removed"] = True
+    assert motion_plan.plan_frame(plan)["graphics"] == []
+
+
+def test_a_removed_base_face_drops_the_bases_face_tracks():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry()); plan["items"][1]["removed"] = True
+    dropped = motion_plan.plan_drop(plan, angry())
+    assert dropped and all(motion_parts.part_of_track(n) in plan["items"][1]["parts"] for n in dropped)
+    assert {"brows", "lids", "mouth", "cheeks"} <= set(dropped) and "anger" not in dropped
+
+
+def test_the_drop_is_only_of_removed_base_items_and_takes_the_base_mark():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    assert motion_plan.plan_drop(plan, angry()) == []
+    plan["items"][2]["removed"] = True                          # (not the base's: nothing to drop)
+    assert motion_plan.plan_drop(plan, angry()) == []
+    plan["items"][4]["removed"] = True
+    assert motion_plan.plan_drop(plan, angry()) == ["anger"]
+    assert motion_plan.plan_drop(plan, None) == []
+
+
+def test_locked_shapes_win_over_the_answers_and_keys_stay():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    edit = made_edit_with("rocketfire", pieces=1, other_shapes=True)   # helper: a cleaned edit
+    fixes = []
+    out = motion_plan.lock_shapes(edit, plan, fixes)
+    want = plan["graphics"][0]["candidates"][plan["graphics"][0]["picked"]]["pieces"]
+    assert [(p["pivot"], p["shapes"]) for p in out["graphics"][0]["pieces"]] == [(w["pivot"], w["shapes"]) for w in want]
+    assert out["graphics"][0]["pieces"][0]["keys"] == edit["graphics"][0]["pieces"][0]["keys"] and fixes
+    assert all(p["keys"] == edit["graphics"][0]["pieces"][-1]["keys"] for p in out["graphics"][0]["pieces"][1:])
+    assert edit == made_edit_with("rocketfire", pieces=1, other_shapes=True)   # (the edit given is not changed)
+
+
+def test_locking_drops_extra_pieces_and_says_nothing_when_the_shapes_are_the_pick():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    plan["graphics"][0]["picked"] = 1                                   # (한 줄기: one piece)
+    edit = made_edit_with("rocketfire", pieces=3)
+    fixes = []
+    out = motion_plan.lock_shapes(edit, plan, fixes)
+    assert len(out["graphics"][0]["pieces"]) == 1 and out["graphics"][0]["pieces"][0]["keys"] == \
+        edit["graphics"][0]["pieces"][0]["keys"]
+    assert any("조각 3개 → 1개" in f for f in fixes), fixes
+    again = []
+    assert motion_plan.lock_shapes(out, plan, again) == out and again == []
+
+
+def test_a_graphic_the_answer_lacks_is_added_over_its_span_and_a_removed_one_goes():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    fixes = []
+    out = motion_plan.lock_shapes({"frames": 60, "graphics": [], "drop": []}, plan, fixes)
+    g = out["graphics"][0]
+    assert g["name"] == "rocketfire" and g["anchor"] == "top" and len(g["pieces"]) == 3 and fixes
+    shown = [f for f in range(61) if motion_graphics.values_at(g["pieces"][0]["keys"], f)["show"] == 100]
+    assert shown[0] >= 12 and shown[-1] < 60
+    assert all(k["x"] == 0 and k["y"] == 0 and k["rotate"] == 0 and k["scale"] == 100
+               for p in g["pieces"] for k in p["keys"])
+    plan["items"][3]["removed"] = True
+    fixes = []
+    out = motion_plan.lock_shapes(made_edit_with("rocketfire"), plan, fixes)
+    assert out["graphics"] == [] and fixes
+
+
+def test_the_plan_text_tells_the_make_what_is_settled():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    plan["items"][2]["comment"] = "더 크게 들썩여 주세요"
+    plan["items"][4]["removed"] = True
+    plan["asks"][0]["picked"] = "head_ring"
+    text = motion_plan.plan_text(plan)
+    assert '"화가 꾹 참아지다가' in text and "60 frames" in text
+    assert '1. "참음", frames 0-12' in text and '2. "폭발", frames 12-18, snap' in text
+    assert '"움츠림"' in text and '"들썩임"' in text and '"부르르 떨림"' not in text
+    assert '"더 크게 들썩여 주세요"' in text
+    assert '"빠직 기호"' in text and "leave to rest" in text
+    assert "locked shapes: add keys only, do not change pieces or shapes" in text and '"세 갈래"' in text
+    assert "frame 12 to 60" in text and '"머리 둘레의 불꽃"' in text
+    plan["asks"][0]["picked"] = motion_plan.SKIP
+    assert "leave out" in motion_plan.plan_text(plan)
+
+
+def test_refining_keeps_what_had_no_comment():
+    old, _ = motion_plan.clean_plan(PLAN, base=angry())
+    old["items"][2]["options"]["list"][1]["on"] = False; old["items"][3]["comment"] = "더 뾰족하게"
+    new = copy.deepcopy(old); new["items"][2]["summary"] = "AI가 바꿈"; new["items"][3]["summary"] = "뾰족한 불꽃"
+    del new["items"][4]                                          # (the AI lost an item)
+    out = motion_plan.keep_uncommented(old, new)
+    assert out["items"][2] == old["items"][2] and out["items"][3]["revised"] and out["items"][3]["comment"] == ""
+    assert [i["id"] for i in out["items"]] == [i["id"] for i in old["items"]]
+
+
+def test_refining_keeps_the_picks_of_what_had_no_comment():
+    old, _ = motion_plan.clean_plan(PLAN, base=angry())
+    old["graphics"][0]["picked"] = 2; old["asks"][0]["picked"] = "aura"; old["items"][1]["removed"] = True
+    new = copy.deepcopy(old)
+    new["graphics"][0]["picked"] = 0; new["asks"][0]["picked"] = None; new["items"][1]["removed"] = False
+    new["graphics"][0]["candidates"][2]["label"] = "AI가 바꿈"
+    new["items"].append({**copy.deepcopy(old["items"][2]), "id": "extra", "title": "새 항목"})
+    out = motion_plan.keep_uncommented(old, new)
+    assert out["graphics"][0] == old["graphics"][0] and out["asks"][0]["picked"] == "aura"
+    assert out["items"][1]["removed"] is True and [i["id"] for i in out["items"]][-1] == "extra"
+    assert motion_plan.clean_plan(out, base=angry()) == (out, [])
+    old["items"][3]["comment"] = "다른 모양으로"
+    out = motion_plan.keep_uncommented(old, new)
+    assert out["graphics"][0]["picked"] == 0 and out["graphics"][0]["candidates"][2]["label"] == "AI가 바꿈"
+
+
+def test_make_is_blocked_in_order():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    assert motion_plan.plan_block(plan, None) == motion_plan.PLAN_PICK_WAY
+    plan["asks"][0]["picked"] = "two_sides"
+    assert motion_plan.plan_block(plan, None) == motion_plan.PLAN_REFINE
+    plan["asks"][0]["picked"] = motion_plan.SKIP
+    assert motion_plan.plan_block(plan, None) == ""
+    for i in plan["items"]: i["removed"] = True
+    plan["graphics"] = []
+    assert motion_plan.plan_block(plan, None) == motion_plan.PLAN_NOTHING
+    assert motion_plan.plan_block(plan, "anger") == ""
+
+
+def test_a_head_sized_mark_over_the_head_is_checked_before_the_make():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    plan["graphics"][0].update(kind="mark", anchor="top", at=[0, -1.5], size="head")
+    assert any("줄어듭니다" in t for t in motion_plan.plan_checks(plan)["rocketfire"])
+
+
+def test_an_effect_box_past_the_canvas_is_said_and_one_within_it_is_not():
+    plan, _ = motion_plan.clean_plan(PLAN, base=angry())
+    # (the example's box reaches 9 r over the head's top: past the canvas's top on the reference face)
+    assert motion_plan.plan_checks(plan) == {"rocketfire": ["「머리 위로 솟구치는 불꽃」의 영역이 화면 밖으로 넘칩니다"]}
+    plan["graphics"][0]["box"] = [-3.0, -4.0, 3.0, 0.5]
+    assert motion_plan.plan_checks(plan) == {"rocketfire": []}
+    plan["graphics"][0].update(kind="mark", at=[0, -1.0], size="mark")
+    assert motion_plan.plan_checks(plan) == {"rocketfire": []}
+    plan["items"][3]["removed"] = True
+    assert motion_plan.plan_checks(plan) == {}

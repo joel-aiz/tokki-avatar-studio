@@ -26,6 +26,7 @@ the picks left out); clean_plan takes that form or a cleaned plan back, as motio
 wrong format or a name it does not know is refused (ValueError, in Korean), the rest is cut, moved or turned and said.
 """
 import copy
+import json
 import re
 
 import numpy as np
@@ -35,6 +36,7 @@ import motion_edit
 import motion_graphics
 import motion_parts
 import motions
+import rig_pose
 
 PLAN_NOTHING = "만들 수 있는 항목이 없습니다. 요청을 고치고 「다시 다듬기」를 눌러 주세요"
 PLAN_PICK_WAY = "그대로 만들 수 없는 요청의 만들 방법을 골라 주세요"
@@ -643,3 +645,325 @@ def graphic_span(plan, g):
     last = len(plan["stages"]) - 1
     first, end = (min(max(k, 0), last) for k in g["stages"])
     return plan["stages"][first]["from"], plan["stages"][end]["to"]
+
+
+# ---- what a make takes from the plan
+
+def _removed_graphics(plan):
+    """The names of the plan's graphics whose item the designer removed (✕)."""
+    return {i["graphic"] for i in plan["items"] if i["kind"] == "graphic" and i["removed"]}
+
+
+def _kept_graphics(plan):
+    """The plan's graphics the make draws: those whose item is not removed."""
+    gone = _removed_graphics(plan)
+    return [g for g in plan["graphics"] if g["name"] not in gone]
+
+
+def plan_frame(plan):
+    """What motion_brief.prepare and motion_brief.apply_brief read of a brief, from a cleaned plan: its length and each
+    graphic the make draws (not of a removed item) with its place (PLACE_KEYS) and the frames it shows over
+    (graphic_span) as its from and to."""
+    graphics = []
+    for g in _kept_graphics(plan):
+        start, end = graphic_span(plan, g)
+        graphics.append({**{k: copy.deepcopy(g[k]) for k in PLACE_KEYS}, "from": start, "to": end})
+    return {"frames": plan["frames"], "graphics": graphics}
+
+
+def plan_drop(plan, base):
+    """The base's names the make drops (the edit's `drop`, sorted) for the base items the designer removed (✕): of
+    each such item's parts that the base moves (base_parts: the rule that made the item the base's), the base's tracks
+    of those parts (motion_parts.part_of_track), with every track of the clip of a `mark:<clip>` part
+    (rig_pose.MARK_CLIPS: a clip's part another clip plays first is part_of_track's other mark) and the base's own
+    graphic of a `graphic:<name>` part by its name (its pieces' tracks go with it). [] with no base."""
+    if base is None:
+        return []
+    moves = base_parts(base)
+    names = {*base.bones, *base.morphs, *base.opacity, *base.tints}
+    parts, clips = set(), set()
+    for item in plan["items"]:
+        if not (item["removed"] and item["base"]):
+            continue
+        for p in item["parts"]:
+            if p not in moves:
+                continue
+            parts.add(p)
+            kind, _, name = p.partition(":")
+            if kind == "mark":
+                clips.update(rig_pose.MARK_CLIPS[name][1])
+    out = {n for n in names if not motion_graphics.GRAPHIC_PART.fullmatch(n)
+           and motion_parts.part_of_track(n) in parts} | (clips & names)
+    out |= {g["name"] for g in base.graphics or [] if f"graphic:{g['name']}" in parts}
+    return sorted(out)
+
+
+def _shown_keys(start, end, frames):
+    """Cleaned keys of a piece with no move shown from `start` to `end` (as motion_brief.imported_graphic shows a mark
+    brought in): it comes in over SHOW_FRAMES to be fully shown there and goes out the same way, kept off the frames at
+    the ends that cleaning hides."""
+    pop = motion_graphics.SHOW_FRAMES
+    first = motion_graphics.HIDDEN_ENDS + pop
+    last = max(frames - first, first)
+    on = min(max(start, first), last)
+    off = max(min(end, last), on)
+    shows = dict(sorted({on - pop: 0, on: 100, off: 100, off + pop: 0}.items()))
+    return motion_graphics.clean_piece_keys([{"frame": f, "show": s} for f, s in shows.items()], frames, [], "")
+
+
+def _shape_of(pieces):
+    return [(p["pivot"], p["shapes"]) for p in pieces]
+
+
+def _candidate(g):
+    """A cleaned graphic's picked shape candidate."""
+    return g["candidates"][g["picked"]]
+
+
+def lock_shapes(edit, plan, fixes):
+    """The cleaned edit layer with the shapes of each graphic the plan draws locked to its picked candidate (the make AI
+    adds keys only), each change said in `fixes`: the edit's graphic of that name gets the candidate's pieces (pivots
+    and shapes) and the plan's anchor, each piece keeping the keys of the edit's piece in its place, a piece past the
+    edit's given the last one's keys, the edit's pieces past the candidate's left out; a graphic the edit has not got is
+    added with the candidate's pieces shown over its span (graphic_span) with no move (where the edit is full, the last
+    graphic the plan has not got is left out for it); a graphic of a removed item is left out. The other graphics are
+    the edit's. Run before motion_brief.apply_brief (plan_frame), which sizes, places and fits the locked shapes. The
+    edit given is not changed."""
+    out = copy.deepcopy(edit)
+    gone, planned = _removed_graphics(plan), {g["name"] for g in plan["graphics"]}
+    graphics = []
+    for g in out.get("graphics") or []:
+        if g["name"] in gone:
+            fixes.append(f"새 그림 {g['name']}: 연출안에서 뺀 그림이라 뺌")
+            continue
+        graphics.append(g)
+    for pg in _kept_graphics(plan):
+        cand, where = _candidate(pg), f"새 그림 {pg['name']}"
+        have = next((g for g in graphics if g["name"] == pg["name"]), None)
+        if have is None:
+            if len(graphics) >= motion_graphics.MAX_GRAPHICS:
+                other = next((g for g in reversed(graphics) if g["name"] not in planned), None)
+                if other is None:
+                    continue   # (the plan's graphics are within MAX_GRAPHICS: not reached)
+                graphics.remove(other)
+                fixes.append(f"새 그림 {other['name']}: 뺌 (상한 {motion_graphics.MAX_GRAPHICS}개에 연출안의 그림 "
+                             f"{pg['name']}의 자리를 냄)")
+            start, end = graphic_span(plan, pg)
+            keys = _shown_keys(start, end, out["frames"])
+            graphics.append({"name": pg["name"], "anchor": pg["anchor"],
+                             "pieces": [{**copy.deepcopy(p), "keys": copy.deepcopy(keys)} for p in cand["pieces"]]})
+            fixes.append(f"{where}: 답에 없어 고른 모양 후보 「{cand['label']}」로 더함 ({start}~{end}프레임에 보임, "
+                         "움직임 없음)")
+            continue
+        if have["anchor"] != pg["anchor"]:
+            fixes.append(f"{where}: 기준점 {have['anchor']} → {pg['anchor']} (연출안의 기준점: 고른 모양이 그 기준점에서 "
+                         "그려짐)")
+            have["anchor"] = pg["anchor"]
+        pieces = have["pieces"]
+        if _shape_of(pieces) == _shape_of(cand["pieces"]):
+            continue
+        n, m = len(pieces), len(cand["pieces"])
+        have["pieces"] = [{**copy.deepcopy(p), "keys": copy.deepcopy(pieces[min(i, n - 1)]["keys"])}
+                          for i, p in enumerate(cand["pieces"])]
+        fixes.append(f"{where}: 조각·도형을 고른 모양 후보 「{cand['label']}」의 것으로 바꿈 (모양은 연출안에서 정함, "
+                     "키는 답의 것)")
+        if n > m:
+            fixes.append(f"{where}: 조각 {n}개 → {m}개 (고른 모양의 조각 수라 뒤의 조각을 뺌)")
+        elif n < m:
+            fixes.append(f"{where}: 조각 {n}개 → {m}개 (고른 모양의 조각 수라 더한 조각은 마지막 조각의 키를 씀)")
+    out["graphics"] = graphics
+    return out
+
+
+def _q(text):
+    return json.dumps(text, ensure_ascii=False)
+
+
+def _place_text(g):
+    """A graphic's place as motion_brief.brief_text tells it."""
+    if g["kind"] == "mark" and g["size"] == motion_brief.OWN:
+        return f"a mark: it sits at {motion_brief._list_text(g['at'])}, at {motion_brief.SIZE_TEXT[motion_brief.OWN]}"
+    if g["kind"] == "mark":
+        return (f"a mark: it sits at {motion_brief._list_text(g['at'])}, about "
+                f"{motion_brief.size_target(g['size']):.1f} r across ({motion_brief.SIZE_TEXT[g['size']]})")
+    return (f"an effect: all it draws, over the whole time it is shown, stays inside the box "
+            f"{motion_brief._list_text(g['box'])} and fills most of it")
+
+
+def _item_text(item):
+    parts = ", ".join(item["parts"]) or "none"
+    head = f"  - {_q(item['title'])} ({item['kind']}; parts: {parts})"
+    if item["removed"]:
+        if item["kind"] == "graphic":
+            return [f"{head}: removed by the designer: leave out (do not draw it)"]
+        own = " (the base's own layer: it is dropped)" if item["base"] else ""
+        return [f"{head}: removed by the designer: leave to rest{own}"]
+    line = f"{head}: {_q(item['summary'])}"
+    if item["base"]:
+        line += " The base already has this layer."
+    if item["source"]["motion"]:
+        line += f" Borrow from the motion {item['source']['motion']}: {_q(item['source']['text'])}"
+    lines = [line] + [f"    - {_q(d)}" for d in item["details"]]
+    if item["options"]:
+        on = [o for o in item["options"]["list"] if o["on"]]
+        lines.append("    Chosen: " + ("; ".join(f"{_q(o['label'])} ({_q(o['about'])})" for o in on) or "none"))
+    if item["offer_mark"]:
+        lines.append(f"    The mark {item['offer_mark']} shows only if the designer picks it in the mark box.")
+    if item["comment"]:
+        lines.append("    The designer's comment on this layer (follow it; it does not change the locked shapes or "
+                     f"the stage times): {_q(item['comment'])}")
+    return lines
+
+
+def _ask_text(ask):
+    way = next((w for w in ask["ways"] if w["id"] == ask["picked"]), None)
+    head = f"  - {_q(ask['asked'])} (cannot be made as asked: {_q(ask['why'])})"
+    if way is None:
+        return f"{head}: no way picked"
+    if way["id"] == SKIP:
+        return f"{head}: leave out"
+    return f"{head}: make it this way: {_q(way['label'])} ({_q(way['about'])})"
+
+
+def plan_text(plan):
+    """The plan (cleaned, with the designer's picks) as the text the make AI is given: how the request was read, the
+    length, the stages numbered with their frames and ease, each layer kept with its summary, details, the code motion
+    it borrows from, the options chosen (`on`) and the designer's comment (an instruction for that layer), each removed
+    one as left to rest (a graphic's: left out); the graphics drawn with their place, move, count and frames, and their
+    picked shape as locked (keys only); the asks with the way picked (SKIP: left out). A text of the designer's or the
+    AI's is quoted: it stays within its line."""
+    lines = ["Plan (the designer has settled these: follow them):",
+             f"- Read: {_q(plan['read'])}",
+             f"- Length: {plan['frames']} frames",
+             "- Stages (each stage's keys ease as given):"]
+    lines += [f"  {n}. {_q(s['name'])}, frames {s['from']}-{s['to']}, {s['ease']}: {_q(s['about'])}"
+              for n, s in enumerate(plan["stages"], 1)]
+    lines.append("- Layers:")
+    for item in plan["items"]:
+        lines += _item_text(item)
+    graphics = _kept_graphics(plan)
+    lines.append("- New graphics (r: the eye radius; x to the right, y down, both from the graphic's anchor):"
+                 if graphics else "- New graphics: none")
+    for g in graphics:
+        start, end = graphic_span(plan, g)
+        cand = _candidate(g)
+        pieces = [{"pivot": p["pivot"], "shapes": p["shapes"]} for p in cand["pieces"]]
+        lines.append(f"  - {_q(g['name'])} ({_q(g['what'])}), anchor {g['anchor']}, {_place_text(g)}. "
+                     f"It {motion_brief.MOVE_TEXT[g['move']]}. Count {g['count']}. Shown from frame {start} to {end}. "
+                     f"Shape {_q(cand['label'])}, locked shapes: add keys only, do not change pieces or shapes "
+                     f"(one key list for each of its {len(pieces)} pieces, in this order): "
+                     + json.dumps(pieces, ensure_ascii=False))
+    if plan["asks"]:
+        lines.append("- Asked but not made as asked:")
+        lines += [_ask_text(a) for a in plan["asks"]]
+    return "\n".join(lines)
+
+
+def _graphic_item_of(items):
+    return {i["graphic"]: i for i in items if i["kind"] == "graphic"}
+
+
+def keep_uncommented(old, new):
+    """The plan the AI refined (`new`, cleaned) with what the designer did not comment on kept as the designer left it
+    (`old`, cleaned), in old's order: an old item with no comment put back by its id (its removed state and option
+    picks too), and so is one with a comment the new plan lost; one with a comment taken from `new` with `revised`
+    True and its comment cleared; the new plan's other items after them (a second flow item or a second item of one
+    graphic left out). The flow item kept keeps old's length, stages and flows; a graphic whose item is kept keeps
+    old's graphic (its candidates and pick; its stages within the stages' count), the others are new's, a graphic no
+    item names left out; past the caps the new plan's own graphics and items go from the back. An ask keeps old's pick
+    for the same `asked` where new's ways have it. Neither plan given is changed."""
+    out = copy.deepcopy(new)
+    olds = {i["id"] for i in old["items"]}
+    news = {i["id"]: i for i in new["items"]}
+    items, kept = [], set()            # kept: the ids of the items put back from old
+    for o in old["items"]:
+        if o["comment"] and o["id"] in news:
+            items.append({**copy.deepcopy(news[o["id"]]), "revised": True, "comment": ""})
+        else:
+            items.append(copy.deepcopy(o))
+            kept.add(o["id"])
+    added = []
+    for i in new["items"]:
+        if i["id"] in olds:
+            continue
+        if (i["kind"] == "flow" and any(x["kind"] == "flow" for x in items)) or (
+                i["kind"] == "graphic" and i["graphic"] in _graphic_item_of(items + added)):
+            continue
+        added.append(copy.deepcopy(i))
+    flow = next((i for i in items if i["kind"] == "flow"), None)
+    if flow is not None and flow["id"] in kept:
+        out["frames"], out["stages"], out["flows"] = (copy.deepcopy(old[k]) for k in ("frames", "stages", "flows"))
+    count = len(out["stages"])
+    from_old = {name for name, i in _graphic_item_of(items).items() if i["id"] in kept}
+    old_graphics = {g["name"]: g for g in old["graphics"]}
+
+    def from_old_graphic(name):
+        g = copy.deepcopy(old_graphics[name])
+        g["stages"] = [min(max(k, 0), count - 1) for k in g["stages"]]
+        return g
+    graphics = [from_old_graphic(g["name"]) if g["name"] in from_old else copy.deepcopy(g) for g in new["graphics"]]
+    graphics += [from_old_graphic(n) for n in old_graphics if n in from_old and n not in {g["name"] for g in graphics}]
+    while len(graphics) > motion_graphics.MAX_GRAPHICS:
+        own = [g for g in graphics if g["name"] not in from_old]
+        graphics.remove(own[-1])
+    while len(items) + len(added) > MAX_ITEMS:
+        added.pop()
+    items += added
+    named = _graphic_item_of(items)
+    out["graphics"] = [g for g in graphics if g["name"] in named]
+    drawn = {g["name"] for g in out["graphics"]}
+    out["items"] = [i for i in items if i["kind"] != "graphic" or i["graphic"] in drawn]
+    picks = {a["asked"]: a["picked"] for a in old["asks"]}
+    for a in out["asks"]:
+        was = picks.get(a["asked"])
+        if was is not None and was in {w["id"] for w in a["ways"]}:
+            a["picked"] = was
+    return out
+
+
+def plan_checks(plan):
+    """{graphic name: the lines said of it before the make} for each graphic the plan draws: a mark that, held to its
+    size (motion_brief.size_target, within the make's tolerance) and its place as the make holds it, would be shrunk
+    into the canvas of the reference face (motion_graphics.fit_graphic; its picked shape shown over its span); an
+    effect whose box reaches past that canvas."""
+    ref = motion_graphics.reference()
+    (w, h), r = ref["canvas"], ref["r"]
+    eps = 1e-6
+    frames = plan["frames"]
+    shapes = {g["name"]: g for g in plan["graphics"]}
+    out = {}
+    for b in plan_frame(plan)["graphics"]:
+        g, lines = shapes[b["name"]], []
+        if b["kind"] == "effect":
+            ax, ay = ref["anchors"][b["anchor"]]
+            x0, y0, x1, y1 = (ax + r * b["box"][0], ay + r * b["box"][1], ax + r * b["box"][2], ay + r * b["box"][3])
+            if x0 < -eps or y0 < -eps or x1 > w + eps or y1 > h + eps:
+                lines.append(f"「{g['what']}」의 영역이 화면 밖으로 넘칩니다")
+        else:
+            keys = _shown_keys(b["from"], b["to"], frames)
+            drawn = {"name": g["name"], "anchor": g["anchor"],
+                     "pieces": [{**copy.deepcopy(p), "keys": copy.deepcopy(keys)} for p in _candidate(g)["pieces"]]}
+            held = motion_brief._as_mark(drawn, b, frames, [], "")
+            fitted = motion_graphics.fit_graphic(held, frames, [])
+            if fitted is not held:
+                before = max(abs(v) for v in motion_graphics._extent(held))
+                s = max(abs(v) for v in motion_graphics._extent(fitted)) / before if before else 0.0
+                lines.append(f"「{g['what']}」을 이 크기로 이 자리에 두면 화면 밖으로 넘쳐 {s:.1f}배로 줄어듭니다")
+        out[b["name"]] = lines
+    return out
+
+
+def plan_block(plan, mark):
+    """Why the make cannot be made of the plan as it is ("" when it can), the first that holds of: PLAN_NOTHING (no
+    layer of its own is kept: every item but the flow's is removed or the base's, no graphic is drawn and no mark is
+    picked in the 기호 칸: `mark`, or None), PLAN_PICK_WAY (an ask has no way picked), PLAN_REFINE (a way picked adds a
+    graphic the plan has not got: 「다시 다듬기」 draws it first)."""
+    own = any(not i["removed"] and not i["base"] and i["kind"] != "flow" for i in plan["items"])
+    if not own and not _kept_graphics(plan) and mark is None:
+        return PLAN_NOTHING
+    picked = [next((w for w in a["ways"] if w["id"] == a["picked"]), None) for a in plan["asks"]]
+    if any(w is None for w in picked):
+        return PLAN_PICK_WAY
+    if any(w["adds"] for w in picked):
+        return PLAN_REFINE
+    return ""
