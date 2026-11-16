@@ -1172,7 +1172,7 @@ def _timed(g, b, frames, fixes, where):
 
 
 def _reach(g):
-    """The largest |value| of a graphic's shapes and pivots, in r (each is kept within motion_graphics.COORD)."""
+    """The largest |value| of a graphic's shapes and pivots, in r (each is kept within motion_graphics.SHAPE_COORD)."""
     values = []
     for piece in g["pieces"]:
         values += [abs(v) for v in piece["pivot"]]
@@ -1185,11 +1185,12 @@ def _reach(g):
 
 
 def _scale(g, s, fixes, where):
-    """The graphic s times as big about its anchor, no more than keeps its shapes within motion_graphics.COORD."""
+    """The graphic s times as big about its anchor, no more than keeps its shapes within
+    motion_graphics.SHAPE_COORD."""
     reach = _reach(g)
-    if reach * s > motion_graphics.COORD:
-        s = motion_graphics.COORD / reach
-        fixes.append(f"{where}: 도형이 기준점에서 {motion_graphics.COORD:g}r 안에 들게 {s:.2f}배까지만 바꿈")
+    if reach * s > motion_graphics.SHAPE_COORD:
+        s = motion_graphics.SHAPE_COORD / reach
+        fixes.append(f"{where}: 도형이 기준점에서 {motion_graphics.SHAPE_COORD:g}r 안에 들게 {s:.2f}배까지만 바꿈")
     return motion_graphics._scaled(g, round(s, 4))
 
 

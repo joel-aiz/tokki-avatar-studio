@@ -347,7 +347,7 @@ def _graphics_rules():
             "big": f"{g.BIG * ref['markMax']:.1f}", "speed": f"{ref['speed']:g}",
             "fast": f"{g.FAST * ref['speed']:.2f}",
             "max_graphics": g.MAX_GRAPHICS, "max_pieces": g.MAX_PIECES, "max_shapes": g.MAX_SHAPES,
-            "max_commands": g.MAX_COMMANDS, "max_keys": g.MAX_KEYS, "coord": f"{g.COORD:g}", "move": f"{g.MOVE:g}",
+            "max_commands": g.MAX_COMMANDS, "max_keys": g.MAX_KEYS, "coord": f"{g.SHAPE_COORD:g}", "move": f"{g.MOVE:g}",
             "scale_lo": g.SCALE[0], "scale_hi": g.SCALE[1], "rotate": g.ROTATE[1], "show_frames": g.SHOW_FRAMES,
             "blink": g.BLINK_TIMES, "blink_span": g.BLINK_SPAN}
 

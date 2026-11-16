@@ -59,7 +59,8 @@ MAX_SHAPES = 6       # shapes in a piece
 MAX_COMMANDS = 40    # commands in a path
 MAX_KEYS = 16        # keys of a piece of its own (the hidden keys at and next to the ends not counted)
 RAW_KEYS = 4 * MAX_KEYS  # keys of a piece of any kind looked at, the hidden ones too
-COORD = 8.0          # |shape coordinate|, |pivot| in r
+COORD = 8.0          # |a mark's place (at)| in r
+SHAPE_COORD = 20.0   # |shape coordinate|, |pivot| in r: as far as an effect's box reaches (motion_brief.REACH)
 MOVE = 12.0          # |key x, y| in r
 SCALE = (0, 300)     # key scale, %
 ROTATE = (-720, 720)  # key rotate, degrees
@@ -379,23 +380,17 @@ def _clean_shape(s, where, fixes):
         if len(cmds) > MAX_COMMANDS:
             fixes.append(f"{where}: 경로 명령 {len(cmds)}개 → {MAX_COMMANDS}개 (상한이라 뒤를 자름)")
             cmds = cmds[:MAX_COMMANDS]
-        cut = sum(abs(v) > COORD for _, pts in cmds for p in pts for v in p)
-        if cut:
-            fixes.append(f"{where}: 좌표 {cut}개를 ±{COORD:g} 안으로 자름")
-            cmds = [(c, [tuple(min(COORD, max(-COORD, v)) for v in p) for p in pts]) for c, pts in cmds]
-        out["d"] = _write_d(cmds)
+        out["d"] = _write_d(cmds)  # (past SHAPE_COORD: fit_coords moves or shrinks the whole graphic, never a point)
     else:
         for k in _SIZES[kind]:
             if k not in s:
                 raise ValueError(f"{where}: {kind}에 {k}가 없습니다")
             v = _number(s[k], f"{where} {k}")
-            if k in ("cx", "cy"):
-                v = _cut(v, -COORD, COORD, fixes, f"{where} {k}")
-            elif v <= 0:
-                fixes.append(f"{where}: 반지름 {k}가 {v:g}라 보이지 않아 뺌")
-                return None
-            else:
-                v = max(0.01, _cut(v, 0, COORD, fixes, f"{where} {k}"))
+            if k not in ("cx", "cy"):
+                if v <= 0:
+                    fixes.append(f"{where}: 반지름 {k}가 {v:g}라 보이지 않아 뺌")
+                    return None
+                v = max(0.01, v)
             out[k] = _r2(v)
     # colors: a fill or a stroke of the palette's; a white line the sigh's edge (no white outline)
     paint = {}
@@ -585,7 +580,7 @@ def _clean_piece(p, frames, fixes, where, keyed):
     if len(pivot) > 2:  # (a paid answer: the first two kept, read as numbers below)
         fixes.append(f"{where} pivot: 숫자 {len(pivot)}개 → 앞의 2개 ([x, y])")
         pivot = pivot[:2]
-    pivot = [_r2(_cut(_number(v, f"{where} pivot"), -COORD, COORD, fixes, f"{where} pivot")) for v in pivot]
+    pivot = [_r2(_number(v, f"{where} pivot")) for v in pivot]  # (past SHAPE_COORD: fit_coords fits the whole graphic)
     shapes = _capped(_list(p, "shapes", where), MAX_SHAPES, fixes, f"{where} 도형")
     shapes = [c for j, s in enumerate(shapes) if (c := _clean_shape(s, f"{where} 도형 {j + 1}", fixes)) is not None]
     if not shapes:
@@ -612,9 +607,76 @@ def _scaled(graphic, s):
             else:
                 for k in _SIZES[shape["type"]]:
                     shape[k] = _r2(shape[k] * s) if k in ("cx", "cy") else max(0.01, _r2(shape[k] * s))
-        for k in piece["keys"]:
+        for k in piece.get("keys", []):  # (an unkeyed graphic: the defs of a file, an import's)
             k["x"], k["y"] = round(k["x"] * s, 3) + 0.0, round(k["y"] * s, 3) + 0.0
     return out
+
+
+FIT_SLACK = 0.01     # r: the numbers are written to two decimals, so a graphic this near the limit is within it
+
+
+def _extent(graphic):
+    """[x0, y0, x1, y1] in r of every piece's pivot, path points (control points too) and circle's or ellipse's box."""
+    xs, ys = [], []
+    for piece in graphic["pieces"]:
+        xs.append(piece["pivot"][0])
+        ys.append(piece["pivot"][1])
+        for shape in piece["shapes"]:
+            if shape["type"] == "path":
+                for _, pts in _parse_d(shape["d"], ""):
+                    xs += [x for x, _ in pts]
+                    ys += [y for _, y in pts]
+            else:
+                rx, ry = shape.get("rx", shape.get("r")), shape.get("ry", shape.get("r"))
+                xs += [shape["cx"] - rx, shape["cx"] + rx]
+                ys += [shape["cy"] - ry, shape["cy"] + ry]
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def _moved_whole(graphic, dx, dy):
+    """The graphic with its shapes and pivots moved by (-dx, -dy) and every key's x and y by (+dx, +dy): drawn where
+    it was, in other coordinates (a piece turns and sizes about its pivot, which moves with its shapes)."""
+    out = copy.deepcopy(graphic)
+    for piece in out["pieces"]:
+        piece["pivot"] = [_r2(piece["pivot"][0] - dx), _r2(piece["pivot"][1] - dy)]
+        for shape in piece["shapes"]:
+            if shape["type"] == "path":
+                shape["d"] = _write_d([(c, [(x - dx, y - dy) for x, y in pts]) for c, pts in _parse_d(shape["d"], "")])
+            else:
+                shape["cx"], shape["cy"] = _r2(shape["cx"] - dx), _r2(shape["cy"] - dy)
+        for k in piece["keys"]:
+            k["x"], k["y"] = round(k["x"] + dx, 3) + 0.0, round(k["y"] + dy, 3) + 0.0
+    return out
+
+
+def fit_coords(graphic, fixes):
+    """A cleaned graphic with every shape coordinate and pivot within ±SHAPE_COORD (a new dict; the given one is not
+    changed). One that is within comes back as it is. One past it is moved whole first, shapes and pivots one way and
+    every key's x, y the other, so it is drawn where it was (said), when it is no wider or higher than the range and
+    the moved keys stay within ±MOVE. Otherwise (too wide, a key would move past MOVE, or no keys to move back: a
+    graphic of a file) it is shrunk whole about its anchor by one scale (said). The shape is kept either way: no point
+    is cut by itself."""
+    x0, y0, x1, y1 = _extent(graphic)
+    limit = SHAPE_COORD + FIT_SLACK
+    if max(-x0, -y0, x1, y1) <= limit:
+        return copy.deepcopy(graphic)
+    name = graphic["name"]
+    keyed = all("keys" in p for p in graphic["pieces"])
+    if keyed and x1 - x0 <= 2 * SHAPE_COORD and y1 - y0 <= 2 * SHAPE_COORD:
+        dx = x1 - SHAPE_COORD if x1 > limit else x0 + SHAPE_COORD if x0 < -limit else 0.0
+        dy = y1 - SHAPE_COORD if y1 > limit else y0 + SHAPE_COORD if y0 < -limit else 0.0
+        if all(abs(k["x"] + dx) <= MOVE and abs(k["y"] + dy) <= MOVE
+               for p in graphic["pieces"] for k in p["keys"]):
+            fixes.append(f"그림 {name}: 도형이 기준점에서 ±{SHAPE_COORD:g}r 밖이라 모양 그대로 옮김 "
+                         f"(도형을 x {-dx:+.2f}·y {-dy:+.2f}r, 키를 반대로)")
+            return _moved_whole(graphic, dx, dy)
+        why = f"옮기면 키의 이동이 ±{MOVE:g}r를 넘어"
+    else:
+        why = "옮겨도 들지 않아" if keyed else "옮길 키가 없어"
+    s = SHAPE_COORD / max(-x0, -y0, x1, y1)  # (not rounded: a huge drawing's s would round to 0)
+    fixes.append(f"그림 {name}: 도형이 기준점에서 ±{SHAPE_COORD:g}r 밖이고 {why} "
+                 f"{f'{s:.2f}' if s >= 0.005 else f'{s:.2g}'}배로 줄임")
+    return _scaled(graphic, s)
 
 
 def graphic_shifted(graphic, dx, dy):
@@ -684,7 +746,7 @@ def _clean(items, frames, fixes, taken, keyed, cap=MAX_GRAPHICS):
         if not pieces:
             fixes.append(f"{where}: 남은 조각이 없어 뺌")
             continue
-        graphic = {"name": new, "anchor": anchor, "pieces": pieces}
+        graphic = fit_coords({"name": new, "anchor": anchor, "pieces": pieces}, fixes)
         out.append(fit_graphic(graphic, frames, fixes) if keyed else graphic)
     return out
 
@@ -694,7 +756,8 @@ def clean_graphics(items, frames, fixes, taken=frozenset(), kept=0):
     not NAME, an anchor or a shape there is none of, a path command other than M L H V C Q Z raise ValueError naming
     it. Fixed and said: a graphic named as one of `taken` (the base's) or an earlier one renamed with a number; what
     is past a cap left out from the back (the graphics past MAX_GRAPHICS less the `kept` the base keeps too: the motion
-    holds both); coordinates, moves, sizes, turns, widths, opacities cut to their ranges;
+    holds both); moves, sizes, turns, widths, opacities cut to their ranges; coordinates past ±SHAPE_COORD not
+    cut point by point: the graphic moved whole or shrunk whole (fit_coords);
     paths rewritten absolute; colors snapped to the palette, a fill and a stroke the fill alone, a white line the
     sigh's edge; keys within the motion, hidden at both ends, a show never changing by POP in under SHOW_FRAMES; a
     graphic past the canvas on the reference face shrunk toward its anchor."""

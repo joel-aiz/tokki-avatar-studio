@@ -181,6 +181,96 @@ def test_relative_commands_are_rewritten_absolute():
     assert out[0]["pieces"][1]["shapes"][0]["d"] == "M1.00 1.00L2.00 1.00L3.00 1.00L3.00 2.00Z"
 
 
+def _graphic(d, keys_x=0.0, pivot=(0.0, 0.0), shapes=None):
+    return {"name": "fire", "anchor": "top", "pieces": [{
+        "pivot": list(pivot), "shapes": shapes or [{"type": "path", "d": d, "fill": "#F2463A", "opacity": 1.0}],
+        "keys": [{"frame": 10, "x": keys_x, "y": 0, "rotate": 0, "scale": 100, "show": 100, "ease": "inout"},
+                 {"frame": 20, "x": keys_x, "y": 0, "rotate": 0, "scale": 100, "show": 100, "ease": "inout"}]}]}
+
+
+def _points(g):
+    return [p for s in g["pieces"][0]["shapes"] for _, pts in motion_graphics._parse_d(s["d"], "") for p in pts]
+
+
+@pytest.fixture
+def no_canvas_fit(monkeypatch):
+    """The reference canvas is 22 r wide (anchors sit 8..14 r from its sides), so a graphic as wide as the coordinate
+    limit is always shrunk to it by fit_graphic after fit_coords: these tests look at fit_coords alone."""
+    monkeypatch.setattr(motion_graphics, "fit_graphic", lambda graphic, frames, fixes: graphic)
+
+
+def test_a_shape_past_the_limit_is_moved_whole_and_looks_the_same(no_canvas_fit):
+    fixes = []
+    [g] = motion_graphics.clean_graphics([_graphic("M10 0L30 0L30 5Z")], 60, fixes)
+    assert [x for x, _ in _points(g)] == [0.0, 20.0, 20.0]  # (moved 10 r left, the shape as it was)
+    assert all(k["x"] == 10.0 for k in g["pieces"][0]["keys"] if k["show"])  # (the keys 10 r right: seen in place)
+    assert any("모양 그대로 옮김" in f for f in fixes) and not any("자름" in f for f in fixes), fixes
+
+
+def test_a_shape_too_wide_to_move_is_shrunk_whole(no_canvas_fit):
+    fixes = []
+    [g] = motion_graphics.clean_graphics([_graphic("M-30 0L30 0L0 15Z")], 60, fixes)
+    assert _points(g) == [(-20.0, 0.0), (20.0, 0.0), (0.0, 10.0)]  # (two thirds: the shape's proportions kept)
+    assert any("0.67배로 줄임" in f for f in fixes), fixes
+
+
+def test_a_move_past_the_moves_limit_shrinks_instead(no_canvas_fit):
+    fixes = []
+    [g] = motion_graphics.clean_graphics([_graphic("M10 0L30 0L30 5Z", keys_x=5.0)], 60, fixes)  # (10 + 5 > MOVE 12)
+    assert max(x for x, _ in _points(g)) == pytest.approx(20.0, abs=0.01)
+    assert any("배로 줄임" in f for f in fixes), fixes
+
+
+def test_circles_count_in_the_extent(no_canvas_fit):
+    fixes = []
+    shapes = [{"type": "circle", "cx": 18, "cy": 0, "r": 6, "fill": "#F2463A", "opacity": 1.0}]
+    [g] = motion_graphics.clean_graphics([_graphic("", shapes=shapes)], 60, fixes)
+    c = g["pieces"][0]["shapes"][0]
+    assert c["cx"] + c["r"] <= motion_graphics.SHAPE_COORD + 1e-9 and c["r"] == 6, c
+
+
+def test_huge_numbers_are_shrunk_not_refused():
+    fixes = []
+    [g] = motion_graphics.clean_graphics([_graphic("M0 0L1000000 0L0 5Z")], 60, fixes)
+    assert max(abs(v) for p in _points(g) for v in p) <= motion_graphics.SHAPE_COORD
+
+
+def test_fit_coords_does_not_change_the_given_graphic_and_leaves_one_within_the_limit_alone():
+    inside, past = _graphic("M-3 0L3 0L0 5Z"), _graphic("M10 0L30 0L30 5Z")
+    before, fixes = copy.deepcopy((inside, past)), []
+    same, moved = motion_graphics.fit_coords(inside, fixes), motion_graphics.fit_coords(past, fixes)
+    assert (inside, past) == before and same == inside and moved != past and len(fixes) == 1
+
+
+def test_a_graphic_fitted_to_the_limit_is_then_fitted_to_the_canvas_too():
+    fixes = []
+    [g] = motion_graphics.clean_graphics([_graphic("M10 0L30 0L30 5Z")], 60, fixes)  # (the canvas is 22 r wide)
+    assert motion_graphics.inside_canvas(g, 60) and any("대표 얼굴에서 캔버스" in f for f in fixes)
+    assert motion_graphics.clean_graphics([g], 60, []) == [g]  # (a cleaned graphic cleans to itself)
+
+
+def test_an_unkeyed_graphic_past_the_limit_is_fitted_too():
+    g = _graphic("M-30 0L30 0L0 15Z")
+    del g["pieces"][0]["keys"]
+    fixes = []
+    [out] = motion_graphics._clean([g], 60, fixes, frozenset(), keyed=False)
+    assert max(abs(v) for p in _points(out) for v in p) <= motion_graphics.SHAPE_COORD
+
+
+def test_six_flames_spread_wide_keep_six_shapes():
+    # (the body fire of draft 3d73a369e18c: flames at x -14..14 r, cut to ±8 they flattened into one line)
+    flames = [{"pivot": [x, 4.0], "shapes": [{"type": "path", "d": f"M{x} 8C{x + 1} 6 {x + 1.5} 3 {x} -2C{x - 1.5} 3 {x - 1} 6 {x} 8Z",
+                                              "fill": "#F2463A", "opacity": 1.0}],
+               "keys": [{"frame": 10, "x": 0, "y": 0, "rotate": 0, "scale": 100, "show": 100, "ease": "inout"},
+                        {"frame": 20, "x": 0, "y": 0, "rotate": 0, "scale": 100, "show": 100, "ease": "inout"}]}
+              for x in (-14, -10, -6, 6, 10, 14)]
+    [g] = motion_graphics.clean_graphics([{"name": "bodyfire", "anchor": "forehead", "pieces": flames}], 60, [])
+    widths = [max(x for x, _ in pts) - min(x for x, _ in pts)
+              for pts in ([p for _, ps in motion_graphics._parse_d(pc["shapes"][0]["d"], "") for p in ps]
+                          for pc in g["pieces"])]
+    assert all(w > 1.0 for w in widths), widths  # (none squashed to a line)
+
+
 def test_a_bad_name_or_an_unknown_field_is_refused():
     for bad in ({"name": "Flame!"}, {"anchor": "nose"}, {"glow": 1}):
         with pytest.raises(ValueError):
