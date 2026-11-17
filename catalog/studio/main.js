@@ -17,6 +17,7 @@
     $("panel-acting").hidden = mode !== "acting";
     $("panel-rig").hidden = mode !== "rig";
     $("panel-lab").hidden = mode !== "lab";
+    $("panel-history").hidden = mode !== "history";
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("panel-package").hidden = mode !== "package";
@@ -27,7 +28,7 @@
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown;
     // the maker has the preview in its left column)
-    document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create"].includes(mode));
+    document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create", "history"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");
@@ -39,6 +40,7 @@
     if (mode === "check") renderCheckTab();
     if (mode === "package") renderPackageTab();
     if (mode === "lab") openLab();
+    if (mode === "history") renderHistoryTab();  // (read anew each time: the maker keeps drafts meanwhile)
     renderPreview();
   }
   document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });

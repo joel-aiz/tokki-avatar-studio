@@ -90,6 +90,78 @@ def test_a_new_graphic_is_an_image_never_markup():
         assert name in card, (name, card)
 
 
+def test_the_history_tab_lists_a_row_a_work_and_unfolds_its_versions():
+    import time
+    out = run("history-list")
+    html, t = out["html"], 1763350200
+    when = lambda s, f="%Y-%m-%d %H:%M": time.strftime(f, time.localtime(s))  # noqa: E731
+    rows = re.findall(r'<div class="history-row"[^>]*>(.*?)</div>', html, re.S)
+    assert len(rows) == 2, html
+    # the newest work first as the server listed it: its newest draft's time, the base, the first request (escaped),
+    # v1~v3, 연출안 (one of them made from a plan), the name it was saved as (escaped)
+    assert f'<span class="history-when">{when(t + 125)}</span>' in rows[0], rows[0]
+    assert '<span class="history-base">화남</span>' in rows[0] and "불꽃 &lt;b&gt;크게&lt;/b&gt;" in rows[0], rows[0]
+    assert '<span class="history-vs">v1~v3</span>' in rows[0] and ">연출안</span>" in rows[0], rows[0]
+    assert '<span class="history-saved">저장됨 u_&lt;fire&gt;</span>' in rows[0], rows[0]
+    assert "<b>" not in html and "<fire>" not in html, html
+    assert '<span class="history-base">처음부터</span>' in rows[1] and '<span class="history-vs">v1</span>' in rows[1], rows[1]
+    assert "연출안" not in rows[1] and "저장됨" not in rows[1] and when(t - 3600) in rows[1], rows[1]
+    assert out["kept"] == "최근 시안 50개까지 남습니다" and out["status"] == "", out
+    # folded at first; ▸ unfolds the versions (vK · HH:MM · request), ▾ folds them again
+    versions = lambda h: re.findall(r'<ol class="history-versions"( hidden)?>(.*?)</ol>', h, re.S)  # noqa: E731
+    assert [hidden for hidden, _ in versions(html)] == [" hidden", " hidden"] and "▸" in rows[0], html
+    shown = versions(out["unfolded"])
+    assert shown[0][0] == "" and shown[1][0] == " hidden" and "▾" in out["unfolded"], out["unfolded"]
+    items = re.findall(r'<li data-open="0" data-v="(\d)"[^>]*>([^<]*)</li>', shown[0][1])
+    assert items == [("1", f"v1 · {when(t, '%H:%M')} · 불꽃 &lt;b&gt;크게&lt;/b&gt;"),
+                     ("2", f"v2 · {when(t + 60, '%H:%M')} · 더 천천히"), ("3", f"v3 · {when(t + 125, '%H:%M')} · 조금 작게")], items
+    assert out["folded"] == html
+    assert out["empty"] == ("<li class=\"history-work empty\">아직 만든 모션이 없습니다. 모션 탭의 '+'에서 만들면 여기에 "
+                            "모입니다</li>"), out["empty"]
+    assert out["lists"] == 2 and out["opened"] == [], out  # (read each time the tab opens; nothing opened by listing)
+    assert out["offline"] == {"warn": False, "main": True, "lists": 2}, out["offline"]  # (without the server: said)
+
+
+def test_opening_a_work_puts_its_drafts_in_the_history_and_plays_the_one_picked():
+    out = run("history-open")
+    work = [{"v": 1, "draftId": "h1", "from": None, "request": "요청 h1", "savedAs": None, "images": 0, "style": "reuse"},
+            {"v": 2, "draftId": "h2", "from": "h1", "request": "요청 h2", "savedAs": "u_fire", "images": 0, "style": "new"},
+            {"v": 3, "draftId": "h3", "from": "h2", "request": "요청 h3", "savedAs": None, "images": 0, "style": "reuse"}]
+    v = out["version"]
+    # asked first (이력 held another work's draft), each draft asked, in 이력 in place of what was there, v2 shown and played
+    assert v["confirms"] == 1 and v["opened"] == ["h1", "h2", "h3"] and v["drafts"] == work, v
+    assert v["mode"] == "create" and v["shown"] == 2 and v["last"] == "h2", v
+    # the boxes as v2's: its base, its way, its mark (waiting for the marks to come); nothing going on from, no card
+    assert v["base"] == "angry" and v["style"] == "new" and v["mark"] == "anger", v
+    assert v["continuing"] is None and v["card"] is None, v
+    assert ">v1에서</span>" in v["history"] and ">v2에서</span>" in v["history"] and "다른 작업" not in v["history"], v["history"]
+    # the row: its newest version, nothing asked (이력 holds that work only)
+    r = out["row"]
+    assert r["confirms"] == 1 and r["opened"] == ["h1", "h2", "h3"] and r["shown"] == 3 and r["last"] == "h3", r
+    assert r["style"] == "reuse" and r["mark"] == "" and r["drafts"] == work, r
+    # a draft no longer kept: left out and said; v3 of the list is v2 of 이력 now
+    g = out["gone"]
+    assert [(d["v"], d["draftId"]) for d in g["drafts"]] == [(1, "h1"), (2, "h3")] and g["shown"] == 2 and g["last"] == "h3", g
+    assert "v2 시안은 더 읽을 수 없어 빼고 열었습니다" in out["toasts"], out["toasts"]
+    # another work, declined: nothing asked of the server, nothing changed
+    d = out["declined"]
+    assert d["confirms"] == 2 and d["opened"] == [] and d["mode"] == "history" and d["drafts"] == g["drafts"], d
+    # none of it read: said, nothing changed
+    u = out["unread"]
+    assert u["confirms"] == 3 and u["opened"] == ["h4"] and u["mode"] == "history" and u["drafts"] == g["drafts"], u
+    assert any(t.startswith("이 작업의 시안을 읽지 못했습니다") for t in out["toasts"]), out["toasts"]
+
+
+def test_the_history_tab_comes_after_the_joints_lab():
+    html = (ROOT / "catalog" / "viewer.html").read_text()
+    modes = re.findall(r'<button type="button" data-mode="(\w+)"', html)
+    assert modes == ["edit", "saved", "motion", "rig", "lab", "history", "acting", "chat", "check", "package"], modes
+    assert '<button type="button" data-mode="history" aria-pressed="false">히스토리</button>' in html
+    assert re.search(r'id="panel-history"[^>]*\bhidden\b', html) and 'id="history-offline"' in html
+    assert html.index('src="studio/brief.js"') < html.index('src="studio/history.js"') < html.index('src="studio/main.js"')
+    assert "움직임 (모션, 리깅, 모아보기, 히스토리)" in html
+
+
 def test_the_history_shows_the_way_and_the_draft_a_draft_went_on_from():
     html = run("history")["html"]
     tags = re.findall(r'<span class="create-tag"[^>]*>([^<]+)</span>', html)

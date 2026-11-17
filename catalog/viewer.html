@@ -9,7 +9,7 @@
     편집         pick items by editor tab; the avatar on the left updates
     세트         저장한 세트: named combinations kept in sets/ (저장하기, set file export/import); pick one to load
                  랜덤으로 만들기: a grid of random avatars (chosen slots can stay as they are); pick one, save it as a set
-  The tabs are grouped by what they are for: 아바타 (편집, 세트), 움직임 (모션, 리깅, 모아보기), 연기 (액팅, 채팅),
+  The tabs are grouped by what they are for: 아바타 (편집, 세트), 움직임 (모션, 리깅, 모아보기, 히스토리), 연기 (액팅, 채팅),
   출시 (점검, 패키지).
   The current combination is also kept in the page address (#...), so a reload
   or a bookmark reopens it.
@@ -22,7 +22,7 @@
   Scripts: studio/*.js, a file a tab (avatar.js: the catalog, 편집, 세트; motion.js, checks.js, acting.js, rig.js,
   chat.js, package.js; jobs.js: the jobs the tabs start; settings.js: 설정, the AI connection; create.js: 모션 만들기,
   the 모션 tab's '+' card; plan.js: its 연출안 card; brief.js: the new graphics' areas, the mark and the boxes drawn on
-  the preview; main.js: the tabs
+  the preview; history.js: 히스토리, the maker's drafts by work, opened in the maker; main.js: the tabs
   and the page put up). Loaded in order, they share one scope.
 -->
 <style>
@@ -695,6 +695,24 @@
   /* 모아보기: its own page in a frame (tools/joint_split/page.html) */
   .lab-frame { display: block; width: 100%; height: 1180px; border: 0; }  /* then as tall as its page says */
   .lab-frame[hidden] { display: none; }
+  /* 히스토리: a row a work (when, the base, the first request, v1~vN, its tags), its versions under it when unfolded */
+  .history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-width: 980px; }
+  .history-work { background: var(--panel); border: 1.5px solid var(--line); border-radius: 10px; font-size: 13px; }
+  .history-work:hover { border-color: var(--accent); }
+  .history-work.empty { border-style: dashed; color: var(--muted); padding: 12px; }
+  .history-row { display: flex; gap: 8px; align-items: baseline; padding: 8px 10px; cursor: pointer; min-width: 0; }
+  .history-fold { border: 0; background: none; padding: 0 4px; color: var(--muted); font-size: 12px; }
+  .history-when { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .history-base { white-space: nowrap; }
+  .history-req { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .history-vs { color: var(--muted); white-space: nowrap; }
+  .history-row .create-tag { font-size: 11px; color: var(--muted); background: var(--chip); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+  .history-saved { color: var(--free); white-space: nowrap; }
+  .history-versions { list-style: none; margin: 0; padding: 0 10px 8px 34px; display: flex; flex-direction: column; gap: 2px; }
+  .history-versions[hidden] { display: none; }
+  .history-versions li { padding: 3px 6px; border-radius: 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .history-versions li:hover { background: var(--accent-soft); }
+  @media (max-width: 760px) { .history-row { flex-wrap: wrap; } .history-req { flex-basis: 100%; white-space: normal; } }
 </style>
 </head>
 <body>
@@ -709,7 +727,8 @@
     <div class="mode-group"><span class="mode-group-label">움직임</span>
       <button type="button" data-mode="motion" aria-pressed="false">모션</button>
       <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
-      <button type="button" data-mode="lab" aria-pressed="false">모아보기</button></div>
+      <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
+      <button type="button" data-mode="history" aria-pressed="false">히스토리</button></div>
     <div class="mode-group"><span class="mode-group-label">연기</span>
       <button type="button" data-mode="acting" aria-pressed="false">액팅</button>
       <button type="button" data-mode="chat" aria-pressed="false">채팅</button></div>
@@ -1097,6 +1116,17 @@
       <iframe class="lab-frame" id="lab-frame" title="모아보기"></iframe>
     </div>
 
+    <!-- 히스토리 (history.js): the drafts the maker made and the server keeps, a row a work (a first draft and the ones
+         gone on from it), the newest first; a row or a version opens the work in the maker's 이력 -->
+    <div class="panel" id="panel-history" hidden>
+      <div class="warn" id="history-offline" hidden>히스토리는 스튜디오 서버로 열어야 볼 수 있습니다(<code>./studio.sh --open</code>).</div>
+      <div id="history-main">
+        <div class="note" id="history-status"></div>
+        <ul class="history-list" id="history-list"></ul>
+        <div class="note" id="history-kept"></div>
+      </div>
+    </div>
+
     <div class="panel" id="panel-check" hidden>
       <div class="warn" id="check-offline" hidden>점검은 스튜디오 서버로 열어야 합니다(<code>./studio.sh --open</code>).</div>
       <div class="warn need-note" id="check-fail" hidden><span class="need-text"></span></div>
@@ -1239,6 +1269,7 @@
 <script src="studio/create.js"></script>
 <script src="studio/plan.js"></script>
 <script src="studio/brief.js"></script>
+<script src="studio/history.js"></script>
 <script src="studio/package.js"></script>
 <script src="studio/main.js"></script>
 </body>

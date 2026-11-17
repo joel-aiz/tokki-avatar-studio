@@ -58,6 +58,10 @@
 //                 it goes and with no draft, and a failure said
 //   save-new-name  a taken name is asked again with another, never over it (no replace, no confirm)
 //   edit-motion   editMotion(name): the maker open on that base, no mark, nothing going on from, the request box empty
+//   history-list  히스토리 (catalog/studio/history.js): a row a work (when, the base, the first request, v1~vN, 연출안, the
+//                 name saved as), ▸ unfolding its versions, the list empty, without the server
+//   history-open  a version or a row opened: the work's drafts asked, in 이력 as v1…vN (asked first only when 이력 holds
+//                 another work's), the one picked shown and played, the boxes its own; a draft gone left out and said
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -131,6 +135,24 @@ let exportFails = false;
 let jobFails = false;  // (a make's job polled: failed)
 let planAnswer = null;  // (what a plan job's result is, per scenario: PLAN_RESULT() when none)
 const answers = [];  // (what askText answers, in turn; null when none is left: cancelled)
+let confirmAnswer = true;  // (what confirm answers)
+// 히스토리: the list api/motion-drafts gives (two works: three drafts gone on one from another, and one from scratch),
+// a time of their own (seconds), and a draft's result as api/motion-drafts/<id> gives it; the drafts no longer kept
+const HISTORY_T = 1763350200;
+let historyAnswer = null;
+const historyGone = new Set();
+const HISTORY_DRAFT = (id, created, request, more = {}) => ({ id, created, request, base: "angry", baseLabel: "화남", plan: false,
+  savedAs: null, graphics: [], from: null, ...more });
+const HISTORY = () => ({ kept: 50, works: [
+  { drafts: [HISTORY_DRAFT("h1", HISTORY_T, "불꽃 <b>크게</b>"),
+             HISTORY_DRAFT("h2", HISTORY_T + 60, "더 천천히", { plan: true, savedAs: "u_<fire>", graphics: ["flame"], from: "h1" }),
+             HISTORY_DRAFT("h3", HISTORY_T + 125, "조금 작게", { from: "h2" })] },
+  { drafts: [HISTORY_DRAFT("h4", HISTORY_T - 3600, "처음부터 만든 것", { base: null, baseLabel: null })] }] });
+const HISTORY_RESULT = (id) => ({ draftId: id, edit: {}, fixes: [], warnings: [], usage: { inputTokens: 0, outputTokens: 0 },
+  note: "", mode: "fake", base: id === "h4" ? null : "angry", style: id === "h2" ? "new" : "reuse",
+  from: { h2: "h1", h3: "h2" }[id] || null, graphics: [], plan: null, scope: [], outside: [], compare: null, area: null,
+  mark: id === "h2" ? "anger" : null, candidates: {}, checks: {}, request: `요청 ${id}`, savedAs: id === "h2" ? "u_fire" : null,
+  created: HISTORY_T });
 // the avatar's face as the server's jobs give it: r 30
 const FACE = { canvas: [545, 763], r: 30, sizes: { half: 1.75, mark: 3.5, double: 7, head: 13 },
                anchors: { spot: [350, 190], forehead: [240, 215], top: [230, 110], cheek_L: [200, 310], cheek_R: [290, 310] } };
@@ -230,7 +252,7 @@ const sandbox = {
   esc: (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])),
   jobLine: (job) => job.message || "",
   refreshManifest: () => Promise.resolve(),
-  confirm: () => { seen.confirms += 1; return true; },  // (nothing in the maker asks for a yes: counted)
+  confirm: () => { seen.confirms += 1; return confirmAnswer; },  // (nothing in the maker asks for a yes: counted)
   motionLabel: (n) => n, motionKind: () => "동작",
   selectedItemId: () => "faceexpression001-01",
   FACE_PREFIXES: ["faceexpression001-"],
@@ -248,6 +270,13 @@ const sandbox = {
   },
 };
 sandbox.fetchJson = async (url, opts) => {
+  if (url === "api/motion-drafts") { seen.lists = (seen.lists || 0) + 1; return historyAnswer; }
+  if (url.startsWith("api/motion-drafts/")) {
+    const id = url.slice("api/motion-drafts/".length);
+    seen.opened = [...(seen.opened || []), id];
+    if (historyGone.has(id)) throw Object.assign(new Error("시안을 찾지 못했습니다 (최근 50개만 남습니다)"), { status: 404 });
+    return HISTORY_RESULT(id);
+  }
   if (url === "api/motion-create") {
     seen.posts.push(JSON.parse(opts.body));
     if (scenario === "continue-race") await gate;
@@ -266,7 +295,7 @@ sandbox.fetchJson = async (url, opts) => {
     if (sel.faceexpression === "faceexpression003-01") throw Object.assign(new Error("얼굴을 읽지 못했습니다"), { status: 400 });
     if (sel.faceexpression === "faceexpression002-01" && scenario === "area-scope") await faceGate;  // (being asked)
     return { face: FACE, parts: sel.faceexpression === "faceexpression002-01" ? PARTS2 : PARTS,
-             ...(scenario.startsWith("mark") || ["edit-motion", "open-new", "plan-acts"].includes(scenario) ? { marks: MARKS } : {}) };
+             ...(scenario.startsWith("mark") || ["edit-motion", "open-new", "plan-acts", "history-open"].includes(scenario) ? { marks: MARKS } : {}) };
   }
   if (url === "api/motion-create/base-marks") {  // (angry plays 빠직; the others none)
     seen.baseMarks = [...(seen.baseMarks || []), JSON.parse(opts.body)];
@@ -314,7 +343,7 @@ sandbox.fetchJson = async (url, opts) => {
     return { lottie: { op: 30, fr: 30, layers: [{ nm: "face" }] }, frames: 30, missing: [], made: [] };
   }
   if (url === "api/motion-create/preview" &&
-      (scenario.startsWith("area-") || ["mark", "edit-motion", "open-new", "continue-play"].includes(scenario))) {
+      (scenario.startsWith("area-") || ["mark", "edit-motion", "open-new", "continue-play", "history-open"].includes(scenario))) {
     seen.previews = [...(seen.previews || []), JSON.parse(opts.body)];
     return { lottie: { op: 30, fr: 30 }, frames: 30, missing: [], made: [] };
   }
@@ -325,7 +354,7 @@ Object.assign(sandbox, { FACE, PLAN, PLAN_RESULT, OLD_BRIEF, FLAME });  // (the 
 vm.createContext(sandbox);
 // (the studio's own top level: what create.js reads of the other scripts)
 vm.runInContext('var mode = "motion", selection = {}, SERVER = true, manifest = {motions: {}}, rigPaused = false, aiSettings = null;', sandbox);
-for (const name of ["create.js", "plan.js", "brief.js"]) {  // (in the page's order: each uses what those before declare)
+for (const name of ["create.js", "plan.js", "brief.js", "history.js"]) {  // (in the page's order: each uses what those before declare)
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", name), "utf8"), sandbox, { filename: name });
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
@@ -1556,6 +1585,72 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await idle();
     out.fresh = { plan: "plan" in seen.plans.at(-1), folded: vm.runInContext("createPlan.folded.size", sandbox),
                   diff: vm.runInContext("createPlan.diff.size", sandbox) };
+  } else if (scenario === "history-list") {
+    vm.runInContext('mode = "history"', sandbox);
+    historyAnswer = HISTORY();
+    await vm.runInContext("renderHistoryTab()", sandbox);
+    out.html = element("history-list").innerHTML;
+    out.kept = element("history-kept").textContent;
+    out.status = element("history-status").textContent;
+    vm.runInContext('historyAct({fold: "0"})', sandbox);
+    out.unfolded = element("history-list").innerHTML;
+    vm.runInContext('historyAct({fold: "0"})', sandbox);
+    out.folded = element("history-list").innerHTML;
+    historyAnswer = { works: [], kept: 50 };
+    await vm.runInContext("renderHistoryTab()", sandbox);
+    out.empty = element("history-list").innerHTML;
+    out.lists = seen.lists;
+    vm.runInContext("SERVER = false", sandbox);
+    await vm.runInContext("renderHistoryTab()", sandbox);
+    out.offline = { warn: element("history-offline").hidden, main: element("history-main").hidden, lists: seen.lists };
+    out.opened = seen.opened || [];
+  } else if (scenario === "history-open") {
+    // (main.js's setMode draws the maker anew when it opens: its draft shown, as renderCreate does)
+    sandbox.setMode = (m) => { vm.runInContext(`mode = ${JSON.stringify(m)}; if (mode === "create") showCreateDraft();`, sandbox); };
+    const base = selectLike(element("create-base"), ["", "sad", "angry"]);
+    selectLike(element("create-style"), ["reuse", "new"]).value = "reuse";
+    vm.runInContext(`mode = "history"; selection = {faceexpression: "faceexpression001-01"};
+      createDrafts.push({v: 1, draftId: "other", request: "다른 작업", base: "sad", style: "reuse", from: null, graphics: []});
+      createShown = 1;`, sandbox);
+    base.value = "sad";
+    historyAnswer = HISTORY();
+    await vm.runInContext("renderHistoryTab()", sandbox);
+    const state = () => ({ ...vm.runInContext(`({mode, shown: createShown, continuing: createContinuing, card: createPlan,
+      mark: createMark || createMarkWanted,
+      drafts: createDrafts.map((d) => ({v: d.v, draftId: d.draftId, from: d.from, request: d.request, savedAs: d.savedAs,
+                                        images: d.images, style: d.style}))})`, sandbox),
+      base: base.value, style: element("create-style").value, confirms: seen.confirms, opened: [...(seen.opened || [])],
+      last: (seen.previews || []).at(-1)?.draftId ?? null, history: element("create-history").innerHTML });
+    // v2 of the first work, 이력 holding a draft of another work: asked first
+    await vm.runInContext('historyAct({open: "0", v: "2"})', sandbox);
+    await settle();
+    out.version = state();
+    // the row again (its newest), 이력 holding that work only: nothing asked
+    seen.opened = [];
+    vm.runInContext('mode = "history"', sandbox);
+    await vm.runInContext('historyAct({open: "0"})', sandbox);
+    await settle();
+    out.row = state();
+    // a draft no longer kept: left out and said, the others v1, v2 (v3 of the list picked: v2 now)
+    historyGone.add("h2");
+    seen.opened = [];
+    vm.runInContext('mode = "history"', sandbox);
+    await vm.runInContext('historyAct({open: "0", v: "3"})', sandbox);
+    await settle();
+    out.gone = state();
+    // another work, the designer saying no: nothing changes
+    confirmAnswer = false;
+    seen.opened = [];
+    vm.runInContext('mode = "history"', sandbox);
+    await vm.runInContext('historyAct({open: "1"})', sandbox);
+    await settle();
+    out.declined = state();
+    // none of the work can be read: said, nothing changes
+    confirmAnswer = true;
+    historyGone.add("h4");
+    await vm.runInContext('historyAct({open: "1"})', sandbox);
+    await settle();
+    out.unread = state();
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));

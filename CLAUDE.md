@@ -140,7 +140,7 @@
 
 스튜디오 모션 탭의 '+' 카드로 디자이너가 말로 부탁해 모션을 만든다(`pipeline/motion_edit.py`, `motion_graphics.py`, `motion_style.py`,
 `motion_plan.py`, `motion_brief.py`, `motion_parts.py`, `user_motions.py`, `motion_ai.py`, `local_settings.py`, `tools/motion_layers.py`,
-`catalog/studio/create.js`·`plan.js`·`brief.js`·`settings.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
+`catalog/studio/create.js`·`plan.js`·`brief.js`·`settings.js`·`history.js`). 고치기 전에 `docs/motion-creator.md`를 읽는다.
 자주 틀린 규칙:
 
 - 디자이너가 만든 모션은 `motions.ALL`이 아니라 `user_motions/`(git에서 빠짐, 각자 맥에만)에 있다. 시험·전체 점검·`run.sh`·엔진 묶음에는
@@ -168,6 +168,8 @@
   `item_marks`)도 기호 칸이 정한다: 그 기호가 기호 칸에 없으면 카드에 「기호 칸에서 고르지 않아 빠집니다」로 빠져 보이고 만들기도 뺀다(`held_to_mark`).
   그 항목의 ✕는 기호 칸을 비우고 되돌리기는 다시 고른다. 그래서 디자이너가 뺀 기호를 가져온 기호로 되살리지 않는다.
 - 「이어서 고치기」의 이전 시안은 서버에 저장된 시안의 정리된 편집 층뿐이다. 요청 본문이 준 편집 층은 읽지 않는다.
+- 히스토리 탭(움직임 묶음, 모아보기 뒤)은 서버가 남긴 시안(`build/motion_drafts`)을 `from`으로 이은 작업 단위로 보이고, 누르면 만들기 화면의 이력에 그 작업을 연다.
+  시안 하나의 결과는 만들기 · 되돌리기 · 다시 열기 모두 `studio_server.draft_result` 한 곳에서 만든다. 결과에 칸을 더하면 여기서 더한다.
 - 가져온 Lottie가 베이스가 되면 그 이름은 `import:<id>`다(`build/motion_imports/`, 최근 20개). 베이스를 이름으로 찾는 곳은 모두 `studio_server.base_motion` 한 곳을 거치고 `all_motions()`로 직접 찾지 않는다.
 - AI의 답은 이미 돈이 들었다. 맞출 수 있는 것(범위·길이·겹침·관절)은 자르거나 빼고 「고친 곳」에 적는다. 거절은 모르는 이름과 형식이 틀린 값에만.
   관절 범위는 `clean_edit`이 베이스·몸짓과 더한 값으로 맞춘다. `build`의 `conform`이 조용히 자르게 두지 않는다. 처음부터 만드는 길이는 120프레임까지.
