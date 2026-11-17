@@ -86,6 +86,9 @@
   let createMarks = null;
   let createMark = "";     // the mark picked, "" none
   let createPlaying = false;  // a draft plays in the preview (it plays the mark brought in: the still one is not drawn over it)
+  // 「모션 재생」 pressed: the draft shown plays even while a card with new graphics to place is open (its boxes not drawn
+  // over it), till the card needs them again (「프리뷰에서 고르기」) or another card opens (planHoldsPreview)
+  let createReplay = false;
   const MARK_KEY = /^[a-z][a-z_]{0,23}$/;  // (the reference record's mark names: anger, sorry_drop, star_a…)
 
   // the body of POST api/motion-create. Going on from a draft sends it as fromDraft with that draft's own base (the
@@ -570,17 +573,24 @@
     // would make from that draft while the chip says this one)
     const bound = createPlan ? createPlan.own ?? createPlan.asked.continuing?.v ?? null : null;
     if (bound !== null && bound !== d.v) closePlan();
+    // (the draft gone on from is the one shown and played, as when it is picked in 이력)
+    createShown = d.v;
+    renderCreateHistory();
     renderCreateContinuing();
     // a draft made from a plan: the card opens with that plan as the designer left it (picks, removals, shapes,
-    // comments), no AI asked (이대로 만들기 goes on from the draft; 다시 다듬기 asks the AI with it), its shapes drawn and what
-    // was said of them as the server gave them with the draft. Its graphics are the draft's own: not edited on the
-    // preview. A draft kept before plans (a brief of any form) opens no card: its request is put back to ask a plan anew
+    // comments), every item folded, no AI asked (이대로 만들기 goes on from the draft; 다시 다듬기 asks the AI with it), its
+    // shapes drawn and what was said of them as the server gave them with the draft. Its graphics are the draft's own:
+    // not edited on the preview, which plays the draft. A draft kept before plans (a brief of any form) opens no card:
+    // its request is put back to ask a plan anew
     if (d.plan) {
       openPlan({ plan: d.plan, fixes: [], usage: null, mode: d.mode, face: null, fresh: [], checks: d.checks || {},
                  candidates: d.candidates || {}, own: d.v },
                { request: d.request, base: d.base || null, style: d.style, continuing: createContinuing,
                  mark: createContinuing.mark });
-    } else if (d.brief && typeof d.request === "string") $("create-request").value = d.request;
+    } else {
+      if (d.brief && typeof d.request === "string") $("create-request").value = d.request;
+      if (mode === "create") showCreateDraft();
+    }
     $("create-request").focus();
   }
   // ✕, or the make taken by the server: the base box is the designer's again, with what they had chosen (restore: false when
@@ -990,23 +1000,37 @@
   // and the draft gone on from; the card opens when it comes. A refine goes with the base, the way, the scope and the
   // draft the card was asked with, and sends the card's plan as the designer left it (its picks, removals, shapes and
   // comments) and the request it was asked with (the server keeps what has no comment when the request is the same,
-  // and gives a plan anew when it changed). `fallback`: the request when the box is empty (다시 다듬기: the card's
-  // own). Whether the server took it
+  // and gives a plan anew when it changed). Going on from a draft made from a plan, 연출안 받기 sends that plan the same
+  // way, with the draft's request. `fallback`: the request when the box is empty (다시 다듬기: the card's own). Whether
+  // the server took it
   async function askPlan(fallback = "", { refine = false } = {}) {
     if (createJob) return false;
     if (!refine && createScopeEmpty()) { toast(SCOPE_NONE); return false; }
     const request = requestText(fallback);
     if (!request) return false;
     const card = refine ? createPlan : null;
-    // (asked anew with the card open and changed: its changes go; a refine asks only when it would lose some)
-    if (card ? !planRefineOk(card, request) : !planDiscardOk("연출안을 새로 받을까요")) return false;
+    // going on from a draft made from a plan (연출안 받기): that plan goes as the plan the new request changes, with the
+    // draft's request (the server tells the AI to keep what the request does not touch): the draft's own card as the
+    // designer left it when it is open (its comments go with it), else the plan kept on the draft
+    const own = !card && createContinuing && createPlan?.own === createContinuing.v ? createPlan : null;
+    const from = !card && !own && createContinuing ? createDrafts.find((x) => x.v === createContinuing.v) : null;
+    const kept = from?.plan && typeof from.request === "string" ? from.plan : null;
+    const prev = card ? card.plan : own ? own.plan : kept;
+    const prevRequest = card ? card.asked.request : own ? own.asked.request : kept ? from.request : null;
+    // (asked anew with the card open and changed: its changes go; a refine asks only when it would lose some, and so does
+    // the draft's own card sent with the same request; with another request its changes go with it)
+    const ok = card ? planRefineOk(card, request)
+      : own ? request.trim() !== prevRequest.trim() || planRefineOk(own, request) : planDiscardOk("연출안을 새로 받을까요");
+    if (!ok) return false;
     // (a refine goes with what the card was asked with, as its make does: a scope narrowed since never drops its items)
     const asked = card ? { ...card.asked, request, mark: planMakeMark(card) }
       : { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
           mark: createContinuing ? createContinuing.mark : createMark, scope: createScope() };
+    // (going on from a draft with a plan sent: the card that comes marks its items against that plan, planDiffOf)
+    asked.previous = asked.continuing && prev ? planClone(prev) : null;
     const body = planBody({ request, style: asked.style, base: asked.base, images: createImages, scope: asked.scope,
                             continuing: asked.continuing, area: createArea(), mark: asked.mark,
-                            plan: card ? planClone(card.plan) : null, planRequest: card ? card.asked.request : null });
+                            plan: prev ? planClone(prev) : null, planRequest: prev ? prevRequest : null });
     asked.base = body.base;  // (a draft's own base)
     asked.style = body.style;
     const job = await sendCreateJob("api/motion-plan", body, "plan");
@@ -1145,6 +1169,7 @@
       });
     }
     const shown = createDrafts.find((d) => d.v === createShown);
+    $("btn-create-play").disabled = !shown;
     $("btn-create-save").disabled = !shown;
     $("btn-create-save").textContent = shown ? `이 모션으로 저장 (v${shown.v})` : "이 모션으로 저장";
     $("btn-create-v1").disabled = createDrafts.length < 2 || createShown === 1;
@@ -1173,6 +1198,13 @@
 
   // ---- the preview: the draft on the avatar of 편집, played by the 모션 tab's player
   function createStatus(text) { $("create-status").textContent = text || ""; }
+  // 「모션 재생」: the draft shown in 이력 played from the start, a card open or not (over a card with new graphics to
+  // place, its boxes are not drawn while it plays: planHoldsPreview)
+  $("btn-create-play").onclick = () => {
+    if (!createDrafts.some((x) => x.v === createShown)) return;
+    createReplay = true;
+    showCreateDraft();
+  };
   // 새 그림: the graphics of the draft shown, a card each; no card, no panel
   function renderCreateGraphics() {
     const d = createDrafts.find((x) => x.v === createShown);
@@ -1200,7 +1232,9 @@
     };
     ensureAreaFace();  // (「사용자 설정」 on: the parts of the avatar shown, asked again when it is another)
     renderBriefOverlay();
-    if (createPlan) {  // (the plan card is open: the avatar at rest, the plan's new graphics drawn over it to edit)
+    // (a plan card with new graphics to place: the avatar at rest, those drawn over it to edit; a card without them, or
+    // 「모션 재생」 pressed, plays the draft shown, the draft gone on from after 이어서 고치기)
+    if (planHoldsPreview()) {
       still();
       createStatus(planStatus());
       return;
@@ -1212,9 +1246,12 @@
       createStatus(createAreaOn ? areaStatus() : "요청을 쓰고 「연출안 받기」나 「바로 만들기」를 누르면 여기에서 재생됩니다.");
       return;
     }
-    // the draft's line (kept for the area's to follow: areaSay), with 「사용자 설정」's after it while it is on (its box
-    // stays over the draft played, to drag)
-    const say = (text) => { createDraftLine = text; createStatus(text + (createAreaOn ? ` · ${areaStatus()}` : "")); };
+    // the draft's line (kept for the area's to follow: areaSay), with the card's after it while one is open, else
+    // 「사용자 설정」's while it is on (its box stays over the draft played, to drag)
+    const say = (text) => {
+      createDraftLine = text;
+      createStatus(text + (createPlan ? ` · ${planStatus()}` : createAreaOn ? ` · ${areaStatus()}` : ""));
+    };
     const face = selectedItemId("faceexpression", selection) || "";
     if (!FACE_PREFIXES.some((p) => face.startsWith(p))) {
       still();

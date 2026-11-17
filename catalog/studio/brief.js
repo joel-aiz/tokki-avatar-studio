@@ -5,7 +5,8 @@
 // that area when no card is open), toBrief, fromBrief, overlayItems and briefFace.
 "use strict";
 
-  // While the plan card is open (plan.js) the preview stands at rest and the graphics new in the plan are drawn over it
+  // While the plan card with graphics new in its plan is open (plan.js: planHoldsPreview; not while 「모션 재생」 plays the
+  // draft shown) the preview stands at rest and those graphics are drawn over it
   // (an effect's area as a dashed box, a mark as a circle of its size), to drag; what is drawn is kept from the nearest
   // anchor in r (toBrief), so it hangs on another face in the same proportion
   let briefDrag = null;  // a drag on the preview: {i, how: "move"|"corner"|"draw"|"place", corner, from, start, px} (canvas px)
@@ -153,7 +154,8 @@
   function renderBriefOverlay() {
     const box = $("brief-overlay"), p = createPlan;
     if (!p) { renderAreaOverlay(box); return; }
-    box.hidden = !p.face || mode !== "create";
+    // (none while the draft plays under the card: 「모션 재생」, or a card with no new graphics, planHoldsPreview)
+    box.hidden = !p.face || mode !== "create" || !planHoldsPreview();
     box.classList.toggle("view", false);
     if (box.hidden) { box.innerHTML = ""; return; }
     const [w, h] = p.face.canvas, n = overlayNum, m = briefMark(p);
@@ -312,8 +314,8 @@
   }
   (() => {
     const box = $("brief-overlay");
-    // the face the overlay is drawn on: the card's while it is open, else the area's
-    const face = () => (createPlan ? createPlan.face
+    // the face the overlay is drawn on: the card's while it is open and holds the preview, else the area's
+    const face = () => (createPlan ? (planHoldsPreview() ? createPlan.face : null)
       : createAreaOn && createBoxesShown && mode === "create" ? createAreaFace?.face : null);
     const point = (e, f) => {
       const r = box.getBoundingClientRect(), [w, h] = f.canvas;

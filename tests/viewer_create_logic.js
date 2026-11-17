@@ -30,7 +30,12 @@
 //   outside       a draft's 범위 밖 변경, a 되돌리기 each: the revert's POST and the new draft in the history
 //   area          an area drawn on the preview kept from the nearest anchor in r, and back; the preview's boxes and
 //                 circles drawn, dragged and pulled (only the graphics new in the plan)
-//   continue-plan  「이어서 고치기」 then 연출안 받기: the plan asked with the draft, the card opened
+//   continue-plan  「이어서 고치기」 then 연출안 받기: the plan asked with the draft (and its plan), the card opened
+//   continue-own  「이어서 고치기」 of a draft made from a plan: its own card, every item folded, the draft played
+//   continue-play  「모션 재생」: the draft shown played from the start, a card open or not; 이어서 고치기 plays the draft
+//                 gone on from; a card with new graphics holds the preview at rest till 「모션 재생」, and takes it back
+//   continue-diff  연출안 받기 going on from a draft made from a plan: that plan sent with the draft's request, the card
+//                 that comes folding the items as they were, 「바뀜」 on the changed, 「새 항목」 on the new
 //   area-parts    the parts a box covers (half of one of a part's pieces or more), in the order of motion_parts.FIXED;
 //                 with a JSON {parts, boxes} after the name, the parts each of those boxes covers on those pieces
 //   area-nobox    「사용자 설정」 on with no box: nothing added to the scope, a box asked for; the plan's 이대로 만들기 sends
@@ -124,6 +129,7 @@ let importAnswer = null;  // (what api/motion-create/import answers, per scenari
 let exportGate = null;    // (holds the export's POST, in the export-draft scenario)
 let exportFails = false;
 let jobFails = false;  // (a make's job polled: failed)
+let planAnswer = null;  // (what a plan job's result is, per scenario: PLAN_RESULT() when none)
 const answers = [];  // (what askText answers, in turn; null when none is left: cancelled)
 // the avatar's face as the server's jobs give it: r 30
 const FACE = { canvas: [545, 763], r: 30, sizes: { half: 1.75, mark: 3.5, double: 7, head: 13 },
@@ -253,7 +259,7 @@ sandbox.fetchJson = async (url, opts) => {
     seen.plans.push(JSON.parse(opts.body));
     return { id: "jp", state: "queued" };
   }
-  if (url === "api/jobs/jp") return { id: "jp", state: "done", message: "연출안 완료", result: PLAN_RESULT() };
+  if (url === "api/jobs/jp") return { id: "jp", state: "done", message: "연출안 완료", result: planAnswer ? planAnswer() : PLAN_RESULT() };
   if (url === "api/motion-create/face") {
     const sel = JSON.parse(opts.body).selection;
     seen.faces.push(sel);
@@ -301,7 +307,8 @@ sandbox.fetchJson = async (url, opts) => {
     seen.previews += 1;
     return { lottie: { op: 30, fr: 30, layers: [{ nm: "face" }] }, frames: 30, missing: [], made: [] };
   }
-  if (url === "api/motion-create/preview" && (scenario.startsWith("area-") || ["mark", "edit-motion", "open-new"].includes(scenario))) {
+  if (url === "api/motion-create/preview" &&
+      (scenario.startsWith("area-") || ["mark", "edit-motion", "open-new", "continue-play"].includes(scenario))) {
     seen.previews = [...(seen.previews || []), JSON.parse(opts.body)];
     return { lottie: { op: 30, fr: 30 }, frames: 30, missing: [], made: [] };
   }
@@ -330,6 +337,9 @@ const openCard = (edit = "", asked = '{request: "불꽃", base: "angry", style: 
   vm.runInContext(`(() => { var r = PLAN_RESULT(); ${edit} openPlan(r, ${asked}); })()`, sandbox);
 const act = (d, el = null) => vm.runInContext("planAct", sandbox)(d, el);
 const card = () => element("create-plan").innerHTML;
+// whether an item of the card is shown open (not folded)
+const plan_item_open = (id) => !vm.runInContext(`createPlan.folded.has(${JSON.stringify(id)})`, sandbox) &&
+  new RegExp(`<div class="plan-item(?![^"]*folded)[^"]*" data-item="${id}"`).test(card());
 const idle = async () => { while (vm.runInContext("createJob", sandbox)) await new Promise((r) => setImmediate(r)); };
 
 (async () => {
@@ -761,10 +771,26 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.cancelled = { card: element("create-plan").hidden, scope: partChips(), base: base.value };
     // again: a choice changed, 이대로 만들기 with the request box empty
     vm.runInContext("continueDraft(1)", sandbox);
+    await settle();
     out.card = element("create-plan").hidden === false;
-    out.html = card();
+    out.folded = card();
     out.status = element("create-status").textContent;
     out.overlay = element("brief-overlay").hidden;
+    out.shown = { shown: vm.runInContext("createShown", sandbox), holds: vm.runInContext("planHoldsPreview()", sandbox),
+                  play: element("btn-create-play").disabled };
+    // a press on a title row (not on its buttons) opens its item; the fold kept when the card is drawn again
+    const rowClick = (item) => element("create-plan").onclick({ target: {
+      closest: (sel) => (sel.startsWith("button") ? null : sel.startsWith(".plan-item-head") ? { dataset: { fold: item } } : null) } });
+    rowClick("head");
+    vm.runInContext("renderPlan()", sandbox);  // (the card drawn again)
+    out.headOpen = { head: plan_item_open("head"), body: plan_item_open("body") };
+    rowClick("head");
+    out.headFolded = plan_item_open("head");
+    // 💬 on a folded item opens it with its comment box
+    act({ act: "comment-open", item: "face" });
+    out.commentOpens = { open: plan_item_open("face"), box: card().includes('<textarea id="plan-cm-face"') };
+    vm.runInContext("createPlan.plan.items.forEach((i) => createPlan.folded.delete(i.id)); renderPlan()", sandbox);
+    out.html = card();
     act({ act: "option", item: "body", option: "shake" }, { checked: true });
     out.marked = card().split('class="plan-item changed').length - 1;
     element("create-request").value = "";
@@ -1363,7 +1389,8 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.byHand = state();
   } else if (scenario === "open-new") {
     // the '+' card after 편집 left the maker on a base: everything starts anew
-    sandbox.setMode = (m) => { vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox); };
+    // (main.js's setMode draws the maker anew when it opens: its preview shown as it says, renderCreate)
+    sandbox.setMode = (m) => { vm.runInContext(`mode = ${JSON.stringify(m)}; if (mode === "create") showCreateDraft();`, sandbox); };
     const base = selectLike(element("create-base"), ["", "sad", "angry"]);
     const marks = selectLike(element("create-mark"), [], { replaced: true });
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
@@ -1390,6 +1417,111 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('mode = "motion"; openCreate()', sandbox);
     await settle();
     out.after = state();
+  } else if (scenario === "continue-play") {
+    selectLike(element("create-base"), ["", "angry"]);
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    vm.runInContext("renderCreateHistory()", sandbox);
+    const playBtn = element("btn-create-play");
+    out.none = { disabled: playBtn.disabled };
+    playBtn.onclick();  // (no draft shown: nothing)
+    await settle();
+    out.none.previews = (seen.previews || []).length;
+    vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", mode: "fake",
+                                        graphics: [], plan: PLAN()},
+                                       {v: 2, draftId: "d2", request: "더", base: "angry", style: "reuse", mode: "fake", graphics: []});`,
+                    sandbox);
+    const state = () => ({ shown: vm.runInContext("createShown", sandbox), playing: vm.runInContext("createPlaying", sandbox),
+      holds: vm.runInContext("planHoldsPreview()", sandbox), overlay: element("brief-overlay").hidden,
+      card: vm.runInContext("createPlan !== null", sandbox), play: playBtn.disabled, last: (seen.previews || []).at(-1)?.draftId ?? null,
+      status: element("create-status").textContent });
+    // 이어서 고치기 of a draft with no plan: no card, that draft shown and played
+    vm.runInContext("continueDraft(2)", sandbox);
+    await settle();
+    out.noPlan = state();
+    // of a draft with a plan: its own card (no new graphics to place), the draft played under it, no boxes over it
+    vm.runInContext("continueDraft(1)", sandbox);
+    await settle();
+    out.own = state();
+    // a card with new graphics to place: the avatar at rest, its boxes drawn
+    const stills = seen.stills;
+    openCard();
+    await settle();
+    out.fresh = { ...state(), stilled: seen.stills > stills };
+    // 「모션 재생」: the draft shown played from the start under the card, its boxes not drawn
+    let played = seen.played;
+    playBtn.onclick();
+    await settle();
+    out.replay = { ...state(), started: seen.played - played, autoplay: seen.autoplay.at(-1) };
+    // another version picked in 이력 and played
+    vm.runInContext("createShown = 2; renderCreateHistory()", sandbox);
+    playBtn.onclick();
+    await settle();
+    out.other = state();
+    // 「프리뷰에서 고르기」 needs the boxes: the card's view again
+    act({ act: "pick", g: "0" });
+    await settle();
+    out.picked = state();
+    // pressed again and a new card opened: the card's view again too
+    playBtn.onclick();
+    await settle();
+    openCard();
+    await settle();
+    out.reopened = state();
+    // pressed with no card: the draft shown played again from the start
+    vm.runInContext("closePlan()", sandbox);
+    await settle();
+    played = seen.played;
+    playBtn.onclick();
+    await settle();
+    out.noCard = { ...state(), started: seen.played - played };
+  } else if (scenario === "continue-diff") {
+    selectLike(element("create-base"), ["", "angry"]);
+    // v1 made from a plan: the face taken out, the head's other dot, a comment on the fire
+    vm.runInContext(`mode = "create"; selection = {faceexpression: "faceexpression001-01"};
+      var left = PLAN(); left.items[1].removed = true; left.items[3].options.list.forEach((o) => { o.on = o.id === "front"; });
+      createDrafts.push({v: 1, draftId: "d1", request: "불꽃", base: "angry", style: "reuse", mode: "fake", graphics: [],
+                         plan: left});`, sandbox);
+    // the AI's answer: the head kept as it was, the body's shake on, the fire drawn 2 at a time, a new sparkle, the
+    // face back (its removal is the designer's: not in the answer), the stages as they were
+    planAnswer = () => {
+      const r = PLAN_RESULT();
+      r.fresh = [];
+      r.plan.items[3].options.list.forEach((o) => { o.on = o.id === "front"; });
+      r.plan.items[2].options.list[2].on = true;
+      r.plan.graphics[0].count = 2;
+      r.plan.items.push(ITEM("sparkle", "eyes", "<b>반짝</b> 눈", { parts: ["eyes"] }));
+      return r;
+    };
+    vm.runInContext("continueDraft(1)", sandbox);
+    // the own card as the designer leaves it: a comment on the fire
+    act({ act: "comment", item: "fire" }, { value: "불꽃을 더 크게" });
+    element("create-request").value = "불꽃을 더 크게, 몸은 부르르";
+    const was = seen.confirms;
+    await vm.runInContext("askPlan()", sandbox);
+    await idle();
+    await settle();
+    out.confirms = seen.confirms - was;
+    const sent = seen.plans.at(-1);
+    out.sent = { fromDraft: sent.fromDraft, planRequest: sent.planRequest, request: sent.request,
+                 fire: sent.plan.items.find((i) => i.id === "fire").comment, face: sent.plan.items[1].removed };
+    out.card = card();
+    out.state = vm.runInContext("({own: createPlan.own, folded: [...createPlan.folded], diff: [...createPlan.diff]})", sandbox);
+    out.playing = { holds: vm.runInContext("planHoldsPreview()", sandbox), shown: vm.runInContext("createShown", sandbox) };
+    // asked again from that card (its own plan sent now: the draft's card is closed), the stages changed this time
+    planAnswer = () => { const r = PLAN_RESULT(); r.fresh = []; r.plan.stages[0].to = 10; r.plan.stages[1].from = 10; return r; };
+    element("create-request").value = "더 빨리 터지게";
+    await vm.runInContext("askPlan()", sandbox);
+    await idle();
+    out.second = { sent: seen.plans.at(-1).planRequest, plan: !!seen.plans.at(-1).plan,
+                   diff: vm.runInContext("[...createPlan.diff]", sandbox) };
+    // not going on from a draft: no plan sent, nothing marked or folded
+    vm.runInContext("clearContinuing(); closePlan()", sandbox);
+    planAnswer = null;
+    element("create-request").value = "불꽃";
+    await vm.runInContext("askPlan()", sandbox);
+    await idle();
+    out.fresh = { plan: "plan" in seen.plans.at(-1), folded: vm.runInContext("createPlan.folded.size", sandbox),
+                  diff: vm.runInContext("createPlan.diff.size", sandbox) };
   }
   Object.assign(out, { polls: seen.polls, stills: seen.stills, played: seen.played, toasts: seen.toasts, posts: seen.posts });
   console.log(JSON.stringify(out));

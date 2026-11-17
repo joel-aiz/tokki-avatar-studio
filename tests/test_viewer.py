@@ -109,6 +109,13 @@ def test_the_makers_plan_card_is_used_as_a_designer_would(server):
     assert skip["block"] == "" and skip["makeOff"] == bool(skip["connection"]), skip
     assert got["flow"] == ["활활", "꺼짐"], got
     assert got["fits"]["inside"] and got["fits"]["scroll"], got["fits"]  # (nothing past the card's column)
+    # a title row pressed folds its item to the row and its summary, pressed again opens it
+    assert got["fold"]["folded"] == {"folded": True, "choices": 0, "sum": True}, got["fold"]
+    assert got["fold"]["open"] == {"folded": False, "choices": 2, "sum": True}, got["fold"]
+    # 「모션 재생」 right above 「이 모션으로 저장」, as wide as the buttons there, not primary, shut with no draft shown
+    play = got["play"]
+    assert play["text"] == "모션 재생" and play["disabled"] is True and play["primary"] is False, play
+    assert play["above"] and play["left"] and len(set(play["widths"])) == 1, play
 
 
 def test_the_makers_scope_list_boxes_its_parts_on_the_preview(server):

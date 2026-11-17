@@ -11,8 +11,9 @@
   // when one), a new graphic's stretch, place and shape candidates (pictures the server drew), what cannot be made as
   // asked with the ways it can (one to pick), the length. Choosing changes words and times only, at once, with no AI
   // asked; a way that adds a graphic needs 「다시 다듬기」 first. Comments are kept on their items: 「다시 다듬기」 sends
-  // them all at once, 「이대로 만들기」 sends them as instructions for their items. Meanwhile the preview stands at rest
-  // and the graphics new in this plan are drawn over it to drag (brief.js).
+  // them all at once, 「이대로 만들기」 sends them as instructions for their items. Meanwhile, when the plan has graphics
+  // new in it, the preview stands at rest and those are drawn over it to drag (brief.js); a plan without them plays the
+  // draft shown (planHoldsPreview). An item's title row folds and opens it (folded: the row and its summary only).
   // The plan job's result as the card holds it, or null (no card): {plan (as the designer leaves it), ai (as the AI and
   // the server gave it: what the card marks changes against), asked ({request, base, style, continuing, mark, scope}:
   // what it was asked with), face ({canvas, r, anchors (px), sizes (r)} of the avatar shown, or null), fresh (the names
@@ -23,7 +24,9 @@
   // own), flowOrder (the flows' ids in the order the radios show them), flowStages ({flow id: {graphic: [first, last]}}:
   // the graphics' shown stages last used with each flow left, given back when it is chosen again), flowTexts ({flow id:
   // {summary, details}}: the flow item's words with each flow left, given back when it is chosen again; a flow chosen
-  // the first time is told by its own line)}
+  // the first time is told by its own line), folded (the items shown folded: every one of a draft's own plan; going on
+  // from a draft with its plan sent, those as they were in it), diff (Map item id -> "changed" | "new": going on from a
+  // draft with its plan sent, the items not as they were in it, 「바뀜」, and those it had not, 「새 항목」)}
   let createPlan = null;
 
   const PLAN_FPS = 30;                       // (the motions' frame rate)
@@ -141,6 +144,22 @@
     return !lost || confirm("연출안에서 바꾼 내용이 사라집니다. 다시 다듬을까요?");
   }
 
+  // whether the card holds the preview at rest (its new graphics drawn over it to drag): a card open with graphics new
+  // in its plan, or with no draft shown, while 「모션 재생」 has not been pressed. Else the preview plays the draft shown
+  const planHoldsPreview = () => !!createPlan &&
+    !((createReplay || !createPlan.fresh.length) && createDrafts.some((x) => x.v === createShown));
+  // how an item of a plan asked going on from a draft differs from that draft's plan (prev): "new" (no item of its id
+  // there), "changed" (its title, summary, details, options with their `on`, source, removal or graphic not as there;
+  // the flow item by its stages), "" the same
+  function planDiffOf(plan, item, prev) {
+    const was = prev.items.find((x) => x.id === item.id);
+    if (!was) return "new";
+    if (item.kind === "flow") return planSame(plan.stages, prev.stages) ? "" : "changed";
+    const content = (pl, i) => [i.title, i.summary, i.details, i.options, i.source, !!i.removed,
+                                pl.graphics.find((g) => i.graphic && g.name === i.graphic) ?? null];
+    return planSame(content(plan, item), content(prev, was)) ? "" : "changed";
+  }
+
   // ---- the card
   function openPlan(result, asked) {
     const plan = result?.plan;
@@ -153,7 +172,17 @@
     const ids = new Set(plan.flows.map((f) => f.id));
     let first = "first";
     for (let k = 2; ids.has(first); k++) first = `first_${k}`;
-    createPlan = { plan: planClone(plan), ai: planClone(plan), asked, face: briefFace(result.face), fresh,
+    // a draft's own plan opens folded; one asked going on from a draft with its plan sent opens what changed from it
+    const prev = asked?.previous && Array.isArray(asked.previous.items) && Array.isArray(asked.previous.graphics)
+      ? asked.previous : null;
+    const folded = new Set(), diff = new Map();
+    for (const item of plan.items) {
+      const how = result.own == null && prev ? planDiffOf(plan, item, prev) : "";
+      if (how) diff.set(item.id, how);
+      else if (result.own != null || prev) folded.add(item.id);
+    }
+    createReplay = false;  // (a card anew: the preview as it says)
+    createPlan = { plan: planClone(plan), ai: planClone(plan), asked, face: briefFace(result.face), fresh, folded, diff,
                    checks: result.checks && typeof result.checks === "object" ? result.checks : {},
                    candidates: result.candidates && typeof result.candidates === "object" ? result.candidates : {},
                    picked: plan.graphics.find((g) => fresh.includes(g.name))?.name ?? null,
@@ -168,6 +197,7 @@
   function closePlan() {
     if (!createPlan) return;
     createPlan = null;
+    createReplay = false;
     briefDrag = null;
     renderPlan();
     if (mode === "create") showCreateDraft();
@@ -198,7 +228,11 @@
     const p = createPlan;
     if (p.own) return `v${p.own}의 연출안을 고치는 중 · 새 그림은 이 시안에 있던 것이라 프리뷰에서 고치지 않습니다(코멘트나 요청 글로 고칩니다).`;
     if (!p.face) return "연출안을 고르는 중 · 이 아바타의 기준점을 받지 못해 새 그림의 자리·영역은 프리뷰에서 고칠 수 없습니다.";
-    if (!overlayItems(p.plan, p.face, p.fresh).length) return "연출안을 고르는 중 · 프리뷰는 쉬는 자세입니다.";
+    const playing = !planHoldsPreview();
+    if (!overlayItems(p.plan, p.face, p.fresh).length) {
+      return playing ? "연출안을 고르는 중 · 프리뷰에서 옮길 새 그림이 없어 시안을 재생합니다." : "연출안을 고르는 중 · 프리뷰는 쉬는 자세입니다.";
+    }
+    if (playing) return "연출안을 고르는 중 · 시안을 재생하는 동안은 새 그림의 상자를 그리지 않습니다. 「프리뷰에서 고르기」를 누르면 다시 보입니다.";
     return "연출안을 고르는 중 · 새 그림의 점선 상자와 원을 끌어 자리·영역을 정합니다. 효과를 고른 채 빈 곳을 끌면 새로 그립니다.";
   }
 
@@ -262,9 +296,14 @@
   }
   function planItemHtml(p, item) {
     const plan = p.plan, id = esc(item.id), data = `data-item="${id}"`;
-    const said = item.comment.trim(), open = p.open.has(item.id);
-    const out = item.removed || planMarkOut(p, item);
-    const head = `<div class="plan-item-head"><b>${esc(item.title || item.id)}</b>` +
+    const said = item.comment.trim(), folded = p.folded.has(item.id), open = !folded && p.open.has(item.id);
+    const out = item.removed || planMarkOut(p, item), how = p.diff.get(item.id);
+    // (the title row folds and opens the item: a press on it anywhere but its buttons, or on its ▸ / ▾)
+    const head = `<div class="plan-item-head" data-fold="${id}"><button type="button" class="link plan-fold" data-act="fold" ${data} ` +
+      `aria-expanded="${!folded}" aria-label="${folded ? "항목 펼치기" : "항목 접기"}" title="${folded ? "펼칩니다" : "접습니다"}">` +
+      `${folded ? "▸" : "▾"}</button><b>${esc(item.title || item.id)}</b>` +
+      (how === "new" ? `<span class="plan-badge plan-new" title="이어서 고치는 시안의 연출안에 없던 항목입니다">새 항목</span>`
+        : how === "changed" ? `<span class="plan-badge plan-diff" title="이어서 고치는 시안의 연출안에서 바뀐 항목입니다">바뀜</span>` : "") +
       (item.revised ? `<span class="plan-badge" title="다시 다듬으며 코멘트대로 고쳐 쓴 항목입니다">코멘트 반영</span>` : "") +
       (item.base ? `<span class="plan-tag" title="베이스가 이미 하는 층입니다">베이스</span>` : "") +
       `<span class="plan-item-acts"><button type="button" class="link plan-cm-link${said ? " on" : ""}" data-act="comment-open" ${data} ` +
@@ -272,7 +311,9 @@
       planXHtml(p, item, data, out) + `</span></div>`;
     const body = [];
     if (item.summary) body.push(`<div class="plan-sum">${esc(item.summary)}</div>`);
-    if (out) {
+    if (folded) {
+      // (folded: the title row and the summary only)
+    } else if (out) {
       body.push(`<div class="plan-hint">${planOutHint(p, item)}</div>`);
     } else {
       const gi = item.kind === "graphic" ? planGraphicOf(plan, item) : -1;
@@ -306,7 +347,7 @@
         `<button type="button" class="link" data-act="comment-clear" ${data}>지우기</button></div>` +
         (locked ? `<div class="plan-hint plan-locked">${PLAN_LOCKED}</div>` : "") + `</div>`);
     }
-    const cls = `plan-item${planItemChanged(p, item) ? " changed" : ""}${out ? " removed" : ""}` +
+    const cls = `plan-item${planItemChanged(p, item) ? " changed" : ""}${out ? " removed" : ""}${folded ? " folded" : ""}` +
       `${item.kind === "graphic" && p.picked === item.graphic ? " picked" : ""}`;
     return `<div class="${cls}" ${data} data-kind="${esc(item.kind)}">${head}${body.join("")}</div>`;
   }
@@ -442,9 +483,14 @@
     const plan = p.plan, item = d.item !== undefined ? plan.items.find((i) => i.id === d.item) : null;
     const g = d.g !== undefined ? plan.graphics[Number(d.g)] : null;
     switch (d.act) {
-      case "comment-open":
+      case "fold":
         if (!item) return false;
-        if (p.open.has(item.id)) p.open.delete(item.id); else p.open.add(item.id);
+        if (p.folded.has(item.id)) p.folded.delete(item.id); else p.folded.add(item.id);
+        break;
+      case "comment-open":  // (on a folded item: it opens, with its comment box)
+        if (!item) return false;
+        if (p.folded.has(item.id)) { p.folded.delete(item.id); p.open.add(item.id); }
+        else if (p.open.has(item.id)) p.open.delete(item.id); else p.open.add(item.id);
         break;
       case "comment":  // (typed: kept without drawing the card again)
         if (!item) return false;
@@ -506,7 +552,15 @@
         setCreateMark(m);
         break;
       }
-      case "pick": if (!g) return false; p.picked = p.picked === g.name ? null : g.name; break;
+      case "pick": {  // (it needs the boxes: a draft played by 「모션 재생」 gives the preview back to the card)
+        if (!g) return false;
+        p.picked = p.picked === g.name ? null : g.name;
+        if (!createReplay) break;
+        createReplay = false;
+        renderPlan();
+        if (mode === "create") showCreateDraft();
+        return true;
+      }
       case "refine": return askPlan(p.asked.request, { refine: true });
       case "direct": return makeMotion();
       case "make": {  // (stopped as the line over the button says: planBlock)
@@ -531,11 +585,17 @@
     const card = $("create-plan");
     card.onclick = (e) => {
       const t = e.target.closest?.("button[data-act]");
-      if (!t || t.disabled) return;
-      const d = { ...t.dataset };
-      if (planAct(d, t) === true && d.act === "comment-open" && createPlan?.open.has(d.item)) {
-        $("create-plan").querySelector?.(`textarea[data-item="${d.item}"]`)?.focus?.();
+      if (!t) {  // (a press on an item's title row, not on one of its buttons: the item folded or opened)
+        const row = e.target.closest?.(".plan-item-head[data-fold]");
+        if (row && planAct({ act: "fold", item: row.dataset.fold }) === true) planRefocus({ act: "fold", item: row.dataset.fold });
+        return;
       }
+      if (t.disabled) return;
+      const d = { ...t.dataset };
+      const done = planAct(d, t) === true;
+      if (done && d.act === "comment-open" && createPlan?.open.has(d.item)) {
+        $("create-plan").querySelector?.(`textarea[data-item="${d.item}"]`)?.focus?.();
+      } else if (done && d.act === "fold") planRefocus(d);
     };
     card.onchange = (e) => {
       const t = e.target;

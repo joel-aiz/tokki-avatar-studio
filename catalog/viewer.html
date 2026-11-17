@@ -558,6 +558,11 @@
   .plan-cm-link.on { background: var(--accent-soft); border-radius: 999px; padding: 0 8px; }
   .plan-badge { font-size: 10.5px; color: var(--free); background: color-mix(in srgb, var(--free) 14%, var(--panel)); border-radius: 999px;
                 padding: 0 7px; white-space: nowrap; }
+  /* going on from a draft: an item not as in the draft's plan (바뀜), one it had not (새 항목); a title row folds and opens its item */
+  .plan-badge.plan-diff { color: color-mix(in srgb, #e0a100 65%, var(--fg)); background: color-mix(in srgb, #e0a100 18%, var(--panel)); }
+  .plan-badge.plan-new { color: var(--accent); background: var(--accent-soft); }
+  .plan-item-head[data-fold] { cursor: pointer; }
+  .plan-item-head .plan-fold { text-decoration: none; font-size: 11px; color: var(--muted); width: 1.2em; padding: 0; flex: 0 0 auto; }
   .plan-tag { font-size: 10.5px; color: var(--muted); background: var(--chip); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
   .plan-sum { line-height: 1.5; }
   .plan-desc { margin: 0; padding-left: 18px; color: var(--fg); line-height: 1.55; }
@@ -875,6 +880,7 @@
           </select>
           <span class="create-label">이력</span>
           <ol class="create-history" id="create-history"></ol>
+          <button type="button" id="btn-create-play" disabled title="이력에서 고른 시안의 모션을 처음부터 재생합니다">모션 재생</button>
           <button type="button" class="primary" id="btn-create-save" disabled title="보고 있는 시안을 이름·라벨·종류를 붙여 이 스튜디오의 모션으로 저장합니다">이 모션으로 저장</button>
           <button type="button" id="btn-create-export" disabled title="보고 있는 시안을 편집 탭의 아바타에 입힌 Lottie로 내보냅니다(output/ 아래 새 폴더). 스튜디오가 만든 모션이 담겨 있어 다시 가져오면 베이스로 쓸 수 있습니다">Lottie 내보내기</button>
           <button type="button" id="btn-create-v1" disabled title="첫 시안을 다시 보고, 그때의 베이스·요청·방식을 되돌려 놓습니다">v1로 되돌리기</button>

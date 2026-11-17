@@ -6,7 +6,8 @@
 // With `plan`, a 연출안 card is opened on a plan (no AI asked) and used as a designer would: a comment typed and Tab (the
 // focus goes on, the card is not drawn again, 「다시 다듬기」 counts it), a shape candidate picked (its picture the
 // page's data URL, drawn; the focus kept on it; the comment box still open after the card is drawn again), a way that
-// adds a graphic picked (why 이대로 만들기 cannot go, over it) and another, another flow, and the card fitting its column.
+// adds a graphic picked (why 이대로 만들기 cannot go, over it) and another, another flow, and the card fitting its column;
+// an item's title row pressed folds and opens it, and 「모션 재생」 stands right above 「이 모션으로 저장」 as wide as it.
 // usage: node tests/viewer_area.js <viewer url> [mark|scope|plan]
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
@@ -81,6 +82,25 @@ async function planCard(page, out) {
       '.plan-src, .plan-ask, .plan-cm, .plan-cm textarea, .plan-buttons, .plan-warn')]
       .every((el) => el.getBoundingClientRect().right <= right + 1);
     return { inside, width: Math.round(card.getBoundingClientRect().width), scroll: card.scrollWidth <= card.clientWidth + 1 };
+  });
+  // the body's title pressed (on its words, not a button): folded to its row and summary; pressed again: open
+  const body = () => page.evaluate(() => {
+    const el = document.querySelector('#create-plan .plan-item[data-item="body"]');
+    return { folded: el.classList.contains('folded'), choices: el.querySelectorAll('.plan-ck').length,
+             sum: !!el.querySelector('.plan-sum') };
+  });
+  await page.click('#create-plan .plan-item[data-item="body"] .plan-item-head b');
+  out.fold = { folded: await body() };
+  await page.click('#create-plan .plan-item[data-item="body"] .plan-item-head b');
+  out.fold.open = await body();
+  // 「모션 재생」 right above 「이 모션으로 저장」, as wide as it and 「Lottie 내보내기」
+  out.play = await page.evaluate(() => {
+    const box = (id) => document.getElementById(id).getBoundingClientRect();
+    const [play, save, exp] = [box('btn-create-play'), box('btn-create-save'), box('btn-create-export')];
+    return { text: document.getElementById('btn-create-play').textContent, disabled: document.getElementById('btn-create-play').disabled,
+             primary: document.getElementById('btn-create-play').classList.contains('primary'),
+             above: play.bottom <= save.top && save.top - play.bottom < 16, left: Math.abs(play.left - save.left) < 1,
+             widths: [Math.round(play.width), Math.round(save.width), Math.round(exp.width)] };
   });
 }
 

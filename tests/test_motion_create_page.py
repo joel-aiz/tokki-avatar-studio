@@ -791,6 +791,8 @@ def test_a_face_that_cannot_be_had_says_why_there_are_no_marks():
 def test_going_on_from_a_draft_asks_its_plan_with_it():
     out = run("continue-plan")
     assert out["posts"][-1]["fromDraft"] == "d1" and out["card"]  # (the plan job asked with the draft)
+    # (and with its plan, the plan the new request changes, and the request it was asked with)
+    assert out["posts"][-1]["planRequest"] == "불꽃" and out["posts"][-1]["plan"]["items"][0]["id"] == "flow", out["posts"][-1]
     assert out["chip"] is False and out["partChips"] is True, out  # (still going on from v1, its chips shown)
 
 
@@ -809,6 +811,23 @@ def test_going_on_from_a_draft_with_a_plan_opens_its_own_plan_without_asking_the
     request is put back in the box."""
     out = run("continue-own")
     assert out["card"] is True and out["asked"] == 0, out
+    # every item opens folded: its title row (title, 💬, ✕ / 되돌리기) and its summary only; the length, the ask and the
+    # buttons as ever
+    folded = out["folded"]
+    for item in ("flow", "face", "body", "head", "fire", "anger_mark", "offer"):
+        one = plan_item(folded, item)
+        assert re.match(r'<div class="plan-item[^"]* folded"', one), one
+        assert 'data-act="fold"' in one and 'aria-expanded="false"' in one and 'class="plan-sum"' in one, one
+        assert "plan-desc" not in one and "plan-ck" not in one and "plan-rd" not in one and "plan-shape" not in one, one
+        assert "<textarea" not in one and "plan-src" not in one, one
+    assert ">💬 코멘트 1</button>" in plan_item(folded, "fire") and ">되돌리기</button>" in plan_item(folded, "face")
+    assert "그대로는 만들 수 없는 요청" in folded and 'data-act="make"' in folded and "plan-length" in folded, folded
+    assert "바뀜" not in folded and "새 항목" not in folded, folded
+    # a title row pressed opens and folds its item, kept through the card drawn again; 💬 opens a folded item's box
+    assert out["headOpen"] == {"head": True, "body": False} and out["headFolded"] is False, out
+    assert out["commentOpens"] == {"open": True, "box": True}, out
+    # the preview plays the draft gone on from (shown in 이력 as when picked), not the avatar at rest
+    assert out["shown"] == {"shown": 1, "holds": False, "play": False}, out
     html = out["html"]
     assert 'class="plan-item changed' not in html, html  # (as left: nothing marked)
     face, fire = plan_item(html, "face"), plan_item(html, "fire")
@@ -837,6 +856,72 @@ def test_going_on_from_a_draft_with_a_plan_opens_its_own_plan_without_asking_the
     assert out["faces"] == [None, None, True], out  # (a face with no anchor known is no face to draw on)
     # a draft kept before plans: no card, its request back in the box (to ask a plan anew)
     assert out["old"] == {"card": True, "plan": None, "request": "옛 지시서의 요청", "chip": "v9를 이어서 고치는 중"}, out["old"]
+
+
+def test_the_draft_shown_plays_from_the_start_with_or_without_a_card():
+    """「모션 재생」 plays the draft shown in 이력 from the start at any time (shut with none shown); 이어서 고치기 shows and
+    plays the draft gone on from (its own card has no new graphics: no boxes over it); a card with new graphics holds
+    the avatar at rest till 「모션 재생」, which plays under it without its boxes, and 「프리뷰에서 고르기」 or a new card
+    gives the preview back to the card."""
+    out = run("continue-play")
+    assert out["none"] == {"disabled": True, "previews": 0}, out["none"]
+    no_plan = out["noPlan"]
+    assert no_plan["shown"] == 2 and no_plan["playing"] is True and no_plan["card"] is False, no_plan
+    assert no_plan["last"] == "d2" and no_plan["play"] is False, no_plan
+    own = out["own"]
+    assert own["shown"] == 1 and own["card"] is True and own["holds"] is False and own["playing"] is True, own
+    assert own["overlay"] is True and own["last"] == "d1" and "v1의 연출안을 고치는 중" in own["status"], own
+    fresh = out["fresh"]
+    assert fresh["holds"] is True and fresh["playing"] is False and fresh["stilled"] is True, fresh
+    assert fresh["overlay"] is False and "점선 상자와 원을 끌어" in fresh["status"], fresh
+    replay = out["replay"]
+    assert replay["holds"] is False and replay["playing"] is True and replay["overlay"] is True, replay
+    assert replay["started"] == 1 and replay["autoplay"] is True and replay["card"] is True, replay
+    assert replay["status"].startswith("v1 · 1.0초") and "새 그림의 상자를 그리지 않습니다" in replay["status"], replay
+    other = out["other"]
+    assert other["shown"] == 2 and other["status"].startswith("v2 · 1.0초") and other["playing"] is True, other
+    for back in (out["picked"], out["reopened"]):
+        assert back["holds"] is True and back["playing"] is False and back["overlay"] is False, back
+    assert out["noCard"]["started"] == 1 and out["noCard"]["playing"] is True and out["noCard"]["card"] is False, out
+
+
+def test_a_new_plan_going_on_from_a_draft_opens_what_changed_and_folds_the_rest():
+    """「연출안 받기」 going on from a draft made from a plan sends that plan (its own card as the designer left it, a
+    comment too) with the draft's request; the card that comes folds the items as they were, opens the changed ones
+    with 「바뀜」 and the new ones with 「새 항목」 (the flow by its stages). Not going on from a draft, nothing is sent
+    or marked."""
+    out = run("continue-diff")
+    assert out["confirms"] == 0, out  # (the card's changes go with the plan: nothing lost)
+    assert out["sent"] == {"fromDraft": "d1", "planRequest": "불꽃", "request": "불꽃을 더 크게, 몸은 부르르",
+                           "fire": "불꽃을 더 크게", "face": True}, out["sent"]
+    state = out["state"]
+    assert state["own"] is None and sorted(state["folded"]) == ["anger_mark", "flow", "head", "offer"], state
+    assert state["diff"] == [["face", "changed"], ["body", "changed"], ["fire", "changed"], ["sparkle", "new"]], state
+    html = out["card"]
+    for item in ("face", "body", "fire"):
+        one = plan_item(html, item)
+        assert '<span class="plan-badge plan-diff"' in one and ">바뀜</span>" in one and "folded" not in one.split(">")[0], one
+    sparkle = plan_item(html, "sparkle")
+    assert ">새 항목</span>" in sparkle and "&lt;b&gt;반짝&lt;/b&gt; 눈" in sparkle and "<b>반짝" not in sparkle, sparkle
+    for item in ("flow", "head", "anger_mark", "offer"):
+        one = plan_item(html, item)
+        assert "folded" in one.split(">")[0] and "바뀜" not in one and "새 항목" not in one, one
+    assert out["playing"] == {"holds": False, "shown": 1}, out  # (no new graphics: the draft plays)
+    # asked again going on from the draft: its plan sent; the flow marked by its stages
+    second = out["second"]
+    assert second["sent"] == "불꽃" and second["plan"] is True, second
+    assert second["diff"] == [["flow", "changed"], ["face", "changed"], ["head", "changed"]], second
+    assert out["fresh"] == {"plan": False, "folded": 0, "diff": 0}, out["fresh"]
+
+
+def test_the_page_has_the_play_button_above_the_save():
+    html = (ROOT / "catalog" / "viewer.html").read_text()
+    side = html[html.index('id="create-side-col"'):html.index('id="panel-acting"')]
+    play = re.search(r'<button type="button" id="btn-create-play" disabled title="([^"]*)">([^<]*)</button>\s*'
+                     r'<button type="button" class="primary" id="btn-create-save"', side)
+    assert play and play.group(2) == "모션 재생", side
+    assert play.group(1) == "이력에서 고른 시안의 모션을 처음부터 재생합니다"
+    assert side.index('id="create-history"') < side.index('id="btn-create-play"')
 
 
 def test_the_maker_puts_the_preview_left_the_request_middle_and_the_base_with_the_history_right():
