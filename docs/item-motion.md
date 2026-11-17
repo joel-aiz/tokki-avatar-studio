@@ -53,6 +53,14 @@
    「되돌리기」가 가는 곳)은 서버에서 다시 읽는다. 「되돌리기」는 저장된 설정으로 돌린다. 저장을 막는 것(단추 위 한 줄): 움직이는 곳이 없는 부분, 방법을 고르지 않은
    요청, 새 부분이 더해지는 방법. 부분을 모두 빼고 저장하면 그 아이템의 모션이 없어진다(확인을 묻는다).
 9. 그려 넣는 효과(반짝이 · 빗방울 · 불꽃 등)와 꼬리 살랑임은 카드에 나오지 않고 그대로 남는다.
+   - **이력**(편집 화면 오른쪽): 맨 위 「저장된 움직임」, 그 아래 이번에 연 편집 화면에서 받은 연출안 · 다듬은 연출안 · 저장이 v1, v2…로 최근 것부터
+     (「v2 · 14:05 · 연출안 · 날개를 크게」, 저장은 「저장」). 서버가 버전마다 파일을 남긴다(`build/item_drafts/`, 최근 50개, `studio_server.keep_item_draft`).
+     버전을 누르면 그 연출안이 카드로 열린다(카드를 바꿨으면 먼저 묻는다). 다음 연출안 · 다듬기 · 저장은 지금 버전을 `from`으로 이어 한 작업이 된다
+     (다른 아이템의 버전과는 잇지 않는다). 이력은 편집 화면을 열 때마다 새로 시작한다.
+   - **내보내기**: 「Lottie 내보내기」 · 「GIF로 내보내기」는 프리뷰를 보이는 그대로(아이템만이면 아이템 영역으로 잘린 것) `output/<날짜_번호>/<아이템>_item.json`
+     · `.gif`로 쓰고 오른쪽 아래 안내바로 알린다. 프리뷰가 없거나 하나가 도는 동안 둘 다 막힌다.
+   - **히스토리 탭**: 아이템 작업도 아바타 모션 작업과 함께 최근 것부터 보인다(「백아이템 · backitem004」, 첫 요청, v1~vN, 「아이템」, 저장한 버전이 있으면
+     「저장됨」). 누르면 아이템 편집 화면이 그 작업의 버전들을 이력에 넣고 열린다. 한쪽 목록을 읽지 못하면 다른 쪽을 보이고 상태 줄에 말한다.
 10. 앱에 넣으려면 패키지 탭에서 패키지를 다시 만든다. 엔진 시험(`cd engine && cargo test`)의 기준 파일은 개발자가
    `engine/scripts/fixtures.sh`로 다시 만든다(안 하면 「기준이 소스보다 낡았다」로 실패한다).
 
@@ -125,7 +133,9 @@ revised}`, 선택지 하나 = `{id, label, about, on, move, said}`. `move`는 �
 | 연출안 | `pipeline/item_plan.py`: `PLAN_SCHEMA`, `plan_of_rules`, `clean_plan`, `brief_of_plan`, `plan_block`, `keep_uncommented`, `describe`, `build_messages` |
 | 지시서 | `pipeline/item_brief.py`: `item_picture`, `brief_of_rules`, `clean_brief`, `rules_of`, `clash` (연출안을 설정으로 바꾸는 단계) |
 | AI | `motion_ai.ask_item_plan` (`ITEM_PLAN_EFFORT` low, 연결 `fake`는 지금 설정을 연출안으로 옮긴 것을 돌려준다) |
-| 화면 | `catalog/studio/items.js`(탭 `accitems` · `bodyitems`), `viewer.html`의 `#panel-items`, 프리뷰 위 `#item-overlay` (카드는 모션 만들기의 `.create-plan` 모양, 선택지는 `plan.js`의 `planChoice`) |
+| 화면 | `catalog/studio/items.js`(탭 `accitems` · `bodyitems`의 목록 · 하단 바, 연출안 카드, 프리뷰), `catalog/studio/itemedit.js`(편집 화면 `itemedit`: 탭 · 나가기 · 프리뷰 전환 · 이력 · 내보내기 · 히스토리에서 열기), `viewer.html`의 `#panel-items` · `#panel-itemedit`, 프리뷰 위 `#item-overlay` (카드는 모션 만들기의 `.create-plan` 모양, 선택지는 `plan.js`의 `planChoice`) |
+| 버전 | `build/item_drafts/<id>.json` (`ITEM_DRAFTS_DIR`, 시험은 `AVATAR_ITEM_DRAFTS_DIR`), `GET /api/item-drafts` · `/api/item-drafts/<id>` (`list_item_drafts` · `read_item_draft`, 묶기는 아바타 시안과 같은 `works_of`) |
+| 아이템만 프리뷰 | `POST /api/item-motion/preview`의 `"alone": true` → `catalog_rig.item_preview(alone=True)`, `studio_server.item_box` · `crop_lottie`, 답의 `"box"` |
 | 엔진 | `engine_bundle.accessory_data`가 `accessory_motion`과 `once_kinds()`를 읽으므로 Rust는 그대로다(뼈 이름 `acc_u_…`) |
 
 - 네 엔드포인트는 모션 만들기와 같이 다른 사이트의 요청을 받지 않는다(`MOTION_POSTS`: 이 서버가 아닌 `Origin` 403, JSON이 아닌 POST 415).
@@ -142,9 +152,12 @@ revised}`, 선택지 하나 = `{id, label, about, on, move, said}`. `move`는 �
 - AI의 글(읽은 대로 · 이름 · 문장 · 참고 · 선택지 · 요청 · 방법 · 고친 곳)과 디자이너의 코멘트는 `esc`로만 화면에 넣는다.
 - `MOVES`의 최대·최소 프레임은 가이드의 원칙에서 온 값이다. 늘리기 전에 사용자에게 확인받는다.
 - 시험: `tests/test_accessories.py`(움직임), `tests/test_item_plan.py`(연출안: 저장된 58개의 되돌림, 맞추기와 거절, 다듬기, AI에게 보내는 것),
-  `tests/test_item_brief.py`(지시서), `tests/test_item_motion_server.py`(엔드포인트: 설정 파일은 시험의 사본에 쓰고 생성 작업은 기록만 한다),
-  `tests/test_motion_create_page.py`(node `item-card` · `item-acts` · `item-ask`: 탭의 슬롯, 카드, 고르기 · 빼기 · 박스 고르기의 프리뷰, 저장 막기, 연출안 받기 · 다시
-  연출안 생성하기 · 다시 다듬기).
+  `tests/test_item_brief.py`(지시서), `tests/test_item_motion_server.py`(엔드포인트: 설정 파일은 시험의 사본에 쓰고 생성 작업은 기록만 한다; 아이템만
+  프리뷰의 영역 · 자르기와 휴대폰 재생 검사, 버전의 기록 · 작업 묶기 · 다른 아이템과 섞이지 않음 · 50개 · Origin 403),
+  `tests/test_motion_create_page.py`(node `item-list` · `item-card` · `item-acts` · `item-ask` · `itemedit-open` · `itemedit-leave` · `itemedit-save` ·
+  `itemedit-versions` · `itemedit-export` · `history-items`: 목록과 하단 바, 카드, 고르기 · 빼기 · 박스 고르기의 프리뷰, 저장 막기, 연출안 받기 · 다시 연출안
+  생성하기 · 다시 다듬기, 편집 화면 열기 · 나가기 · 저장 뒤 카드, 이력, 내보내기, 히스토리), `tests/test_viewer.py`(실제 Chrome `tests/viewer_items.js`:
+  목록 → 바 → 편집 화면, 카드 조작, 나가기 확인).
 
 ## 5. 알려진 한계
 

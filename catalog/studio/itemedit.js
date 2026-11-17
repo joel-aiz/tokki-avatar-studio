@@ -95,6 +95,31 @@
     showItemVersion(Number(li.dataset.v));
   };
 
+  // an item's work opened from the history tab: its versions asked again (all at once), those read put in 이력 as v1…vN
+  // in make order (one no longer kept left out, and said as the history tab says a draft), the editor opened on the
+  // item, and the version pressed (its place among those listed; else the newest) shown
+  async function openItemWork(work, v = null) {
+    const ids = work.drafts.map((d) => d.id);
+    const got = await Promise.allSettled(ids.map((id) => fetchJson(`api/item-drafts/${encodeURIComponent(id)}`)));
+    if (mode !== "history") return false;  // (another tab opened meanwhile)
+    const read = [], missed = [];
+    got.forEach((r, k) => {
+      if (r.status === "fulfilled" && r.value?.id === ids[k] && r.value.plan) read.push({ listed: k + 1, version: r.value });
+      else missed.push(work.drafts[k]);
+    });
+    if (!read.length) {
+      toast(`이 작업의 버전을 읽지 못했습니다${got[0]?.reason?.message ? `: ${got[0].reason.message}` : ""}`);
+      return false;
+    }
+    if (missed.length) toast(`${missed.map(historyMissed).join(", ")}은 더 읽을 수 없어 뺐습니다`);
+    await openItemEditor(read[0].version.item);
+    itemVersions = read.map(({ version: x }, k) => ({ v: k + 1, id: x.id, kind: x.kind === "save" ? "save" : "plan",
+      request: typeof x.request === "string" ? x.request : "", created: Number(x.created) || 0, plan: x.plan }));
+    const picked = v === null ? -1 : read.findIndex((r) => r.listed === v);
+    showItemVersion(picked < 0 ? itemVersions.length : picked + 1);
+    return true;
+  }
+
   // ---- the exports: the preview's Lottie as it is shown (the item alone cut to its area, or on the avatar)
   function renderItemExports() {
     const off = !itemsLottie || !!itemsExporting;

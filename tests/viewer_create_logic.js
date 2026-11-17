@@ -41,6 +41,9 @@
 //                 was changed); the request's words escaped
 //   itemedit-export  the preview's Lottie exported as a Lottie and a GIF (the notice), both shut with no preview and while
 //                 one goes; a failure said
+//   history-items  the history tab with the items' works beside the motions' (newest first): an item's row, a list that
+//                 cannot be read said on the status line while the other is shown, an item's work opened in the item editor
+//                 with its versions in 이력 (one no longer kept left out and said)
 //   item-acts     the item card's choices with no AI: a choice, ✕, the side, where it moves picked on the preview's boxes,
 //                 what stops 저장, 저장 and 되돌리기; each change previewed with the card's plan
 //   item-ask      연출안 받기 (the request), 「다시 연출안 생성하기」 asking first, 다시 다듬기 with the card and its request
@@ -163,6 +166,10 @@ let planRefused = false;  // (api/motion-plan refuses the ask, as when another j
 // a time of their own (seconds), and a draft's result as api/motion-drafts/<id> gives it; the drafts no longer kept
 const HISTORY_T = 1763350200;
 let historyAnswer = null;
+// the items' versions (api/item-drafts): none, unless a scenario gives some (an Error is thrown, as a refusal)
+let itemHistoryAnswer = { works: [], kept: 50 };
+const ITEM_VERSION = (id, created, request, kind = "plan", more = {}) => ({ id, created, request, item: "backitem004", slot: "bditem",
+  slotLabel: "백아이템", from: null, kind, ...more });
 const historyGone = new Set();
 const HISTORY_DRAFT = (id, created, request, more = {}) => ({ id, created, request, base: "angry", baseLabel: "화남", plan: false,
   savedAs: null, graphics: [], from: null, ...more });
@@ -336,6 +343,20 @@ sandbox.fetchJson = async (url, opts) => {
     seen.lists = (seen.lists || 0) + 1;
     if (historyAnswer instanceof Error) throw historyAnswer;
     return historyAnswer;
+  }
+  if (url === "api/item-drafts") {
+    seen.itemLists = (seen.itemLists || 0) + 1;
+    if (itemHistoryAnswer instanceof Error) throw itemHistoryAnswer;
+    return itemHistoryAnswer;
+  }
+  if (url.startsWith("api/item-drafts/")) {
+    const id = url.slice("api/item-drafts/".length);
+    seen.itemOpened = [...(seen.itemOpened || []), id];
+    if (historyGone.has(id)) throw Object.assign(new Error("버전을 찾지 못했습니다 (최근 50개만 남습니다)"), { status: 404 });
+    const plan = ITEM_AI();
+    plan.read = `버전 ${id}의 연출안`;
+    return { id, item: "backitem004", slot: "bditem", created: HISTORY_T, request: `요청 ${id}`, plan, from: null,
+             kind: id === "k3" ? "save" : "plan" };
   }
   if (url.startsWith("api/motion-drafts/")) {
     const id = url.slice("api/motion-drafts/".length);
@@ -932,6 +953,37 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     exportFails = true;
     await vm.runInContext('exportItem("gif")', sandbox);
     out.failed = { toast: seen.toasts[seen.toasts.length - 1], notes: seen.notes.length };
+  } else if (scenario === "history-items") {
+    vm.runInContext('mode = "history"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    sandbox.setMode = (m) => vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox);
+    historyAnswer = { kept: 50, works: [{ drafts: [HISTORY_DRAFT("h1", HISTORY_T, "불꽃")] }] };
+    itemHistoryAnswer = { kept: 50, works: [{ drafts: [ITEM_VERSION("k1", HISTORY_T + 60, "날개를 <b>크게</b>"),
+                                                       ITEM_VERSION("k2", HISTORY_T + 120, "더 천천히", "plan", { from: "k1" }),
+                                                       ITEM_VERSION("k3", HISTORY_T + 180, "더 천천히", "save", { from: "k2" })] }] };
+    await vm.runInContext("renderHistoryTab()", sandbox);
+    out.both = { html: element("history-list").innerHTML, status: element("history-status").textContent,
+                 kept: element("history-kept").textContent };
+    // the items' list cannot be read: the motions' shown, said on the status line; an old server (404) asked to restart
+    itemHistoryAnswer = Object.assign(new Error("<b>디스크</b> 오류"), { status: 500 });
+    await vm.runInContext("renderHistoryTab()", sandbox);
+    out.itemsFailed = { html: element("history-list").innerHTML, status: element("history-status").textContent };
+    itemHistoryAnswer = Object.assign(new Error("unknown endpoint"), { status: 404 });
+    await vm.runInContext("renderHistoryTab()", sandbox);
+    out.itemsOld = element("history-status").textContent;
+    // the motions' cannot be read: the items' shown
+    historyAnswer = Object.assign(new Error("연결이 끊겼습니다"), { status: 500 });
+    itemHistoryAnswer = { kept: 50, works: [{ drafts: [ITEM_VERSION("k1", HISTORY_T + 60, "날개"), ITEM_VERSION("k2", HISTORY_T + 120, "더"),
+                                                       ITEM_VERSION("k3", HISTORY_T + 180, "저장", "save")] }] };
+    await vm.runInContext("renderHistoryTab()", sandbox);
+    out.motionsFailed = { html: element("history-list").innerHTML, status: element("history-status").textContent };
+    // the item's work opened (its second version pressed), k1 no longer kept
+    historyGone.add("k1");
+    await vm.runInContext('historyAct({open: "0", v: "2"})', sandbox);
+    await settle();
+    out.opened = { mode: vm.runInContext("mode", sandbox), tab: vm.runInContext("itemEditTab", sandbox), asked: seen.itemOpened,
+                   versions: vm.runInContext("itemVersions.map((x) => [x.v, x.id, x.kind, x.request])", sandbox),
+                   shown: vm.runInContext("itemVersionShown", sandbox), read: vm.runInContext("itemsCard.plan.read", sandbox),
+                   toast: seen.toasts[seen.toasts.length - 1] };
   } else if (scenario === "item-acts") {
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await openEditor();

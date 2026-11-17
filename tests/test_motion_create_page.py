@@ -1477,3 +1477,30 @@ def test_the_item_editor_exports_its_preview_as_a_lottie_and_a_gif():
     assert gif["post"]["motion"] == "backitem004_item" and gif["note"]["text"] == "GIF를 저장했습니다", gif
     assert gif["buttons"] == {"lottie": False, "gif": False}, gif
     assert out["failed"] == {"toast": "내보내지 못했습니다: Lottie를 그리지 못했습니다", "notes": 2}, out["failed"]
+
+
+def test_the_history_tab_lists_the_items_works_beside_the_motions():
+    """The items' versions by work beside the motions' drafts, newest first: an item's row says its slot and item, its
+    first request, v1~vN, 「아이템」, 「저장됨」 when one was saved; one list that cannot be read is said on the status
+    line while the other is shown (an old server asked to be started again); an item's work opens in the item editor with
+    the versions read in 이력, the one pressed shown."""
+    out = run("history-items")
+    both = out["both"]
+    rows = re.findall(r'<li class="history-work" data-work="(\d)">(.*?)</ol></li>', both["html"], re.S)
+    assert len(rows) == 2 and "백아이템 · backitem004" in rows[0][1] and "불꽃" in rows[1][1], both["html"]  # (the item's newer)
+    item = rows[0][1]
+    assert '<span class="create-tag" title="아이템 모션 작업입니다">아이템</span>' in item and "v1~v3" in item, item
+    assert '<span class="history-saved">저장됨</span>' in item and "날개를 &lt;b&gt;크게&lt;/b&gt;" in item and "<b>크게" not in item, item
+    assert both["status"] == "" and both["kept"] == "최근 시안 50개까지 남습니다 · 아이템 버전 50개까지", both
+    failed = out["itemsFailed"]
+    assert "불꽃" in failed["html"] and "backitem004" not in failed["html"], failed
+    assert failed["status"] == "아이템 히스토리를 불러오지 못했습니다: <b>디스크</b> 오류", failed  # (textContent: shown as text)
+    assert out["itemsOld"] == ("아이템 히스토리를 불러오지 못했습니다. 스튜디오 서버가 이 기능보다 먼저 켜졌습니다. "
+                               "스튜디오를 다시 켜 주세요(./studio.sh --open)"), out["itemsOld"]
+    motions = out["motionsFailed"]
+    assert "backitem004" in motions["html"] and motions["status"] == "모션 히스토리를 불러오지 못했습니다: 연결이 끊겼습니다", motions
+    opened = out["opened"]
+    assert opened["mode"] == "itemedit" and opened["tab"] == "bodyitems" and opened["asked"] == ["k1", "k2", "k3"], opened
+    assert opened["versions"] == [[1, "k2", "plan", "요청 k2"], [2, "k3", "save", "요청 k3"]], opened
+    assert opened["shown"] == 1 and opened["read"] == "버전 k2의 연출안", opened  # (v2 pressed: k2, the first of those read)
+    assert opened["toast"].endswith("은 더 읽을 수 없어 뺐습니다") and "시안(날개)" in opened["toast"], opened
