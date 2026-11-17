@@ -118,8 +118,13 @@ def test_the_history_tab_lists_a_row_a_work_and_unfolds_its_versions():
     assert items == [("1", f"v1 · {when(t, '%H:%M')} · 불꽃 &lt;b&gt;크게&lt;/b&gt;"),
                      ("2", f"v2 · {when(t + 60, '%H:%M')} · 더 천천히"), ("3", f"v3 · {when(t + 125, '%H:%M')} · 조금 작게")], items
     assert out["folded"] == html
-    assert out["empty"] == ("<li class=\"history-work empty\">아직 만든 모션이 없습니다. 모션 탭의 '+'에서 만들면 여기에 "
-                            "모입니다</li>"), out["empty"]
+    assert out["empty"] == ("<li class=\"history-work empty\">히스토리가 없습니다. 모션 탭의 &#39;+&#39;에서 모션을 만들면 "
+                            "여기에 모입니다</li>"), out["empty"]
+    # (a list that cannot be read is said in the list too; a server started before the tab is asked to start again)
+    assert out["old"] == ("<li class=\"history-work empty\">히스토리를 불러오지 못했습니다. 스튜디오 서버가 이 기능보다 "
+                          "먼저 켜졌습니다. 스튜디오를 다시 켜 주세요(./studio.sh --open)</li>"), out["old"]
+    assert out["failed"] == ("<li class=\"history-work empty\">히스토리를 불러오지 못했습니다: "
+                             "&lt;b&gt;디스크&lt;/b&gt; 오류</li>"), out["failed"]
     assert out["lists"] == 2 and out["opened"] == [], out  # (read each time the tab opens; nothing opened by listing)
     assert out["offline"] == {"warn": False, "main": True, "lists": 2}, out["offline"]  # (without the server: said)
 

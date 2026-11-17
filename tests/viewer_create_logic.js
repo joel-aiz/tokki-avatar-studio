@@ -270,7 +270,11 @@ const sandbox = {
   },
 };
 sandbox.fetchJson = async (url, opts) => {
-  if (url === "api/motion-drafts") { seen.lists = (seen.lists || 0) + 1; return historyAnswer; }
+  if (url === "api/motion-drafts") {  // (an Error put in historyAnswer is thrown, as fetchJson throws a refusal)
+    seen.lists = (seen.lists || 0) + 1;
+    if (historyAnswer instanceof Error) throw historyAnswer;
+    return historyAnswer;
+  }
   if (url.startsWith("api/motion-drafts/")) {
     const id = url.slice("api/motion-drafts/".length);
     seen.opened = [...(seen.opened || []), id];
@@ -1600,6 +1604,14 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     historyAnswer = { works: [], kept: 50 };
     await vm.runInContext("renderHistoryTab()", sandbox);
     out.empty = element("history-list").innerHTML;
+    // the list could not be read: said in the list, a server without the list (404) asked to be started again
+    historyAnswer = Object.assign(new Error("unknown endpoint"), { status: 404 });
+    await vm.runInContext("renderHistoryTab()", sandbox);
+    out.old = element("history-list").innerHTML;
+    historyAnswer = Object.assign(new Error("<b>디스크</b> 오류"), { status: 500 });
+    await vm.runInContext("renderHistoryTab()", sandbox);
+    out.failed = element("history-list").innerHTML;
+    seen.lists -= 2;  // (the two failed reads are not the tab's openings counted below)
     out.lists = seen.lists;
     vm.runInContext("SERVER = false", sandbox);
     await vm.runInContext("renderHistoryTab()", sandbox);

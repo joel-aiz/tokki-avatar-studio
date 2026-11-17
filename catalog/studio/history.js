@@ -33,20 +33,28 @@
     const start = request.length > HISTORY_MISSED_CHARS ? request.slice(0, HISTORY_MISSED_CHARS) + "…" : request;
     return `${historyWhen(d.created).time} 시안${start ? `(${start})` : ""}`;
   }
-  const HISTORY_EMPTY ="아직 만든 모션이 없습니다. 모션 탭의 '+'에서 만들면 여기에 모입니다";
+  const HISTORY_EMPTY = "히스토리가 없습니다. 모션 탭의 '+'에서 모션을 만들면 여기에 모입니다";
+  const HISTORY_LOADING = "히스토리를 읽는 중…";
+  const HISTORY_FAILED = "히스토리를 불러오지 못했습니다";
+  // (a server started before the history tab has no list: 404. It is started again to have one)
+  const HISTORY_RESTART = "스튜디오 서버가 이 기능보다 먼저 켜졌습니다. 스튜디오를 다시 켜 주세요(./studio.sh --open)";
+  // the list area always says something: reading, nothing there, or why it could not be read
+  const historySay = (text) => { $("history-list").innerHTML = `<li class="history-work empty">${esc(text)}</li>`; };
 
   async function renderHistoryTab() {
     $("history-offline").hidden = SERVER;
     $("history-main").hidden = !SERVER;
     if (!SERVER) return;
     const token = ++historyToken;
-    $("history-status").textContent = "시안 목록을 읽는 중…";
+    $("history-status").textContent = "";
+    $("history-kept").textContent = "";
+    historySay(HISTORY_LOADING);
     let got;
     try {
       got = await fetchJson("api/motion-drafts");
     } catch (e) {
       if (token !== historyToken) return;
-      $("history-status").textContent = "시안 목록을 받지 못했습니다: " + e.message;
+      historySay(e.status === 404 ? `${HISTORY_FAILED}. ${HISTORY_RESTART}` : `${HISTORY_FAILED}: ${e.message}`);
       return;
     }
     if (token !== historyToken) return;
@@ -61,7 +69,7 @@
     const list = $("history-list");
     $("history-kept").textContent = historyKept ? `최근 시안 ${historyKept}개까지 남습니다` : "";
     if (!historyWorks.length) {
-      list.innerHTML = `<li class="history-work empty">${HISTORY_EMPTY}</li>`;
+      historySay(HISTORY_EMPTY);
       return;
     }
     list.innerHTML = historyWorks.map((w, i) => {
