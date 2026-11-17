@@ -407,6 +407,19 @@
   #btn-acting-play.stop, #btn-rig-play.stop { background: var(--danger); border-color: var(--danger); color: #fff; }  /* 중지 */
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; }
   .toast.show { opacity: 1; }
+  /* 내보내기's notices (noteSaved): bars at the bottom right, the newest on top (the list's last, drawn first), at most 5,
+     under the toast and the asked boxes */
+  .notes { position: fixed; right: 16px; bottom: 16px; z-index: 1400; display: flex; flex-direction: column-reverse; gap: 8px;
+           width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+  .note-bar { pointer-events: auto; display: flex; align-items: stretch; min-width: 0; background: var(--fg); color: var(--bg);
+              border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, .18); overflow: hidden; }
+  .note-bar button { border: 0; border-radius: 0; background: none; color: inherit; cursor: pointer; }
+  .note-bar .note-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px;
+                         text-align: left; font-size: 12.5px; line-height: 1.4; }
+  .note-bar .note-open:hover, .note-bar .note-x:hover { background: color-mix(in srgb, var(--bg) 14%, var(--fg)); }
+  .note-path { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; overflow-wrap: anywhere; }
+  .note-hint { font-size: 11px; opacity: .7; }
+  .note-bar .note-x { flex: 0 0 auto; padding: 0 12px; font-size: 12px; opacity: .75; }
   /* a line asked for in the page (askText), a yes or no (askYes), and the 설정 menu: a box over everything but the toast */
   .ask { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); display: flex; align-items: center; justify-content: center; z-index: 1500; }
   .ask[hidden] { display: none; }
@@ -1282,6 +1295,8 @@
   </section>
 </main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<!-- 내보내기's notices (noteSaved): a bar each, pressed to open it in the Finder -->
+<div class="notes" id="notes" aria-live="polite"></div>
 <div class="ask" id="ask" hidden>
   <form id="ask-form">
     <label for="ask-input" id="ask-title"></label>

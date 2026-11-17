@@ -1412,7 +1412,7 @@
   $("btn-create-save").onclick = saveDraft;
   // 「Lottie 내보내기」 and 「GIF로 내보내기」: the draft shown, on the avatar of 편집, written to output/<date>/draft_v<v>.<json|gif>.
   // Both send the same Lottie: the preview the draft played from (asked when the cache has none). `send(d, lottie)` posts it
-  // and toasts where it was saved; one export at a time (createExporting says which)
+  // and says where it was saved in a notice (noteSaved: pressed, the Finder); one export at a time (createExporting says which)
   async function exportShown(kind, send) {
     const d = createDrafts.find((x) => x.v === createShown);
     if (!d || createExporting) return;
@@ -1442,14 +1442,14 @@
   async function exportDraft() {
     await exportShown("lottie", async (d, lottie) => {
       const saved = await postExport("api/export/lottie", { motion: `draft_v${d.v}`, lottie, draftId: d.draftId });
-      toast(`Lottie를 ${saved.path}에 저장했습니다`);
+      noteSaved("Lottie를 저장했습니다", saved.path);
     });
   }
   // The GIF is drawn by the server frame by frame (a few seconds for a long motion) and carries no motion: nothing to take in again
   async function exportGif() {
     await exportShown("gif", async (d, lottie) => {
       const saved = await postExport("api/motion-create/export-gif", { motion: `draft_v${d.v}`, lottie });
-      toast(`GIF를 ${saved.path}에 저장했습니다`);
+      noteSaved("GIF를 저장했습니다", saved.path);
     });
   }
   $("btn-create-export").onclick = exportDraft;

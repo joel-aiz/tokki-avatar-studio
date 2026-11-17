@@ -200,6 +200,43 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       return { first, cancelled, second, after: attr(), hidden: document.getElementById('ask').hidden };
     });
 
+    // 내보내기's notices (noteSaved): stacked at the bottom right, the newest on top, five at most (the oldest gone), the
+    // words escaped; ✕ closes one and asks nothing, a press asks the server to show it in the Finder and the bar goes, a
+    // Finder that cannot be opened is said and the bar goes all the same
+    out.notes = await page.evaluate(async () => {
+      const real = fetchJson, asked = [];
+      let fails = false;
+      fetchJson = async (url, opts) => {
+        if (url !== 'api/export/reveal') return real(url, opts);
+        asked.push(JSON.parse(opts.body));
+        if (fails) throw new Error('output/2026-11-17_09이(가) 없습니다');
+        return { revealed: JSON.parse(opts.body).path };
+      };
+      try {
+        const list = document.getElementById('notes'), paths = () => [...list.querySelectorAll('.note-path')].map((e) => e.textContent);
+        for (let i = 1; i <= 6; i++) noteSaved(i === 6 ? '<b>GIF</b>를 저장했습니다' : 'Lottie를 저장했습니다', `output/2026-11-17_0${i}`);
+        const style = getComputedStyle(list), bars = [...list.querySelectorAll('.note-bar')];
+        const box = list.getBoundingClientRect();
+        const stacked = { paths: paths(), position: style.position, direction: style.flexDirection,
+                          right: Math.round(innerWidth - box.right), bottom: Math.round(innerHeight - box.bottom),
+                          newestOnTop: bars[4].getBoundingClientRect().bottom <= bars[3].getBoundingClientRect().top,
+                          escaped: bars[4].querySelector('b').innerHTML, hint: bars[0].querySelector('.note-hint').textContent };
+        bars[0].querySelector('.note-x').click();
+        const closed = { paths: paths(), asked: asked.length };
+        bars[4].querySelector('.note-open').click();
+        await new Promise((r) => setTimeout(r, 50));
+        const opened = { paths: paths(), asked: asked.slice() };
+        fails = true;
+        bars[3].querySelector('.note-open').click();
+        await new Promise((r) => setTimeout(r, 50));
+        const failed = { paths: paths(), toast: document.getElementById('toast').textContent };
+        list.replaceChildren();
+        return { stacked, closed, opened, failed };
+      } finally {
+        fetchJson = real;
+      }
+    });
+
     // the page's yes or no (askYes): the buttons' own words, the text as written with its line breaks, the focus on the
     // cancel; the ok answers yes, the cancel, Esc and a click outside no, and the box is hidden after each
     out.askYes = await page.evaluate(async () => {

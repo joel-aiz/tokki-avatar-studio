@@ -28,7 +28,8 @@ def run_server(store, extra_env=None):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = {**os.environ, "AVATAR_RIGGED_DIR": str(store), **(extra_env or {})}
+    # (AVATAR_REVEAL_LOG: a notice pressed writes the Finder's command there, no Finder window opens on the Mac running these)
+    env = {**os.environ, "AVATAR_RIGGED_DIR": str(store), "AVATAR_REVEAL_LOG": os.devnull, **(extra_env or {})}
     proc = subprocess.Popen([sys.executable, str(ROOT / "tools" / "studio_server.py"), "--port", str(port)],
                             cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     deadline = time.time() + 20
@@ -388,6 +389,17 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert not (mine / "u_test.json").exists() and list((mine / ".trash").iterdir()) == []
     assert got["ask"] == {"first": {"max": "40", "length": 40, "shown": True}, "cancelled": None,
                           "second": {"max": None, "length": 60}, "after": None, "hidden": True}, got["ask"]
+    notes = got["notes"]
+    stacked = notes["stacked"]
+    assert stacked["paths"] == [f"output/2026-11-17_0{i}" for i in range(2, 7)], stacked  # (five: the first gone)
+    assert (stacked["position"], stacked["direction"], stacked["right"], stacked["bottom"]) == ("fixed", "column-reverse", 16, 16), stacked
+    assert stacked["newestOnTop"] is True and stacked["escaped"] == "&lt;b&gt;GIF&lt;/b&gt;를 저장했습니다", stacked
+    assert stacked["hint"] == "클릭하면 Finder에서 엽니다", stacked
+    assert notes["closed"] == {"paths": [f"output/2026-11-17_0{i}" for i in range(3, 7)], "asked": 0}, notes["closed"]
+    assert notes["opened"] == {"paths": ["output/2026-11-17_03", "output/2026-11-17_04", "output/2026-11-17_05"],
+                               "asked": [{"path": "output/2026-11-17_06"}]}, notes["opened"]
+    assert notes["failed"] == {"paths": ["output/2026-11-17_03", "output/2026-11-17_04"],
+                               "toast": "Finder를 열지 못했습니다: output/2026-11-17_09이(가) 없습니다"}, notes["failed"]
     assert got["askYes"] == {"shown": True, "title": "제목", "text": "첫 줄\n둘째 줄", "ok": "다시 하기", "cancel": "취소",
                              "focus": "ask-yes-cancel", "breaks": "pre-line", "cancelled": False, "said": True,
                              "plain": {"ok": "확인", "cancel": "취소"}, "escaped": False, "clicked": False,
@@ -406,7 +418,8 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
     """Lottie 내보내기: the motions picked under it are written together to a new output/<YYYY-MM-DD_NN>/<motion>.json,
     each the Lottie the page composes for the preview; its own button in the pick bar, not 관리's 생성·삭제."""
     folder = f"{datetime.date.today().isoformat()}_01"
-    for url in run_server(store, {"AVATAR_OUTPUT_DIR": str(tmp_path / "output")}):
+    log = tmp_path / "reveal.jsonl"
+    for url in run_server(store, {"AVATAR_OUTPUT_DIR": str(tmp_path / "output"), "AVATAR_REVEAL_LOG": str(log)}):
         out = subprocess.run(["node", str(ROOT / "tests" / "viewer_export.js"), url,
                               json.dumps(SELECTIONS["face2"]), "wave", "smile"],
                              check=True, capture_output=True, text=True, cwd=ROOT).stdout
@@ -414,7 +427,10 @@ def test_picked_motions_are_exported_as_the_preview_plays_them(store, tmp_path):
     assert shown["opened"] == {"open": True, "gen": False, "export": True, "text": "내보내기", "disabled": True,
                                "label": "닫기"}
     assert shown["picked"]["text"] == "내보내기 (2)" and not shown["picked"]["disabled"]
-    assert f"Lottie 2개를 output/{folder}/" in shown["toast"], shown["toast"]
+    # where they went in a notice at the bottom right; pressed, the server opens that folder in the Finder and the bar goes
+    assert shown["note"] == {"text": f"Lottie 2개를 저장했습니다output/{folder}클릭하면 Finder에서 엽니다✕", "bars": 1}, shown["note"]
+    assert shown["revealed"] == {"status": 200, "bars": 0}, shown["revealed"]
+    assert [json.loads(line) for line in log.read_text().splitlines()] == [["open", str(tmp_path / "output" / folder)]]
     assert [p.name for p in (tmp_path / "output").iterdir()] == [folder]  # (both motions in one folder)
     for name in ("wave", "smile"):
         written = json.loads((tmp_path / "output" / folder / f"{name}.json").read_text())

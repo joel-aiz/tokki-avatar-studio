@@ -383,6 +383,32 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
   }
 
+  // 내보내기's notice: a bar at the bottom right saying what was saved and where (`path`: an export's path or folder, as
+  // the server answered it), stacked upward (the newest on top), NOTES_MAX at most (the oldest goes). Pressed, the
+  // server shows it in the Finder (POST api/export/reveal: a file selected, a folder opened) and the bar goes; when the
+  // Finder cannot be opened (a computer that is no Mac, the file gone) it goes all the same and the reason is toasted.
+  // ✕ closes it. A bar stays till then
+  const NOTES_MAX = 5;
+  function noteSaved(text, path) {
+    const list = $("notes"), bar = document.createElement("div");
+    bar.className = "note-bar";
+    bar.innerHTML = `<button type="button" class="note-open" title="Finder에서 엽니다"><b>${esc(text)}</b>` +
+      `<span class="note-path">${esc(path)}</span><span class="note-hint">클릭하면 Finder에서 엽니다</span></button>` +
+      `<button type="button" class="note-x" aria-label="알림 닫기" title="닫기">✕</button>`;
+    bar.querySelector(".note-x").onclick = () => bar.remove();
+    bar.querySelector(".note-open").onclick = async () => {
+      bar.remove();
+      try {
+        await fetchJson("api/export/reveal", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
+      } catch (e) {
+        toast(`Finder를 열지 못했습니다: ${e.message}`);
+      }
+    };
+    list.append(bar);
+    while (list.children.length > NOTES_MAX) list.firstElementChild.remove();
+  }
+
   // A line of text asked for in the page: the text, or null when cancelled (Esc, 취소, a click outside), as
   // prompt() answers. prompt() itself is not there in the standalone app's window. Answered by the form's own
   // submit, not a key handler: an Enter that only ends a Korean syllable being composed does not answer.

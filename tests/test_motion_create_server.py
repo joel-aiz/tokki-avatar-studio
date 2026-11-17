@@ -454,7 +454,8 @@ def test_another_site_cannot_spend_delete_or_set(server, tmp_path):
     posts = [("/api/motion-ai/settings", {"mode": "api", "apiKey": "sk-ant-evil-0000"}),
              ("/api/motion-create", {"request": "돈 쓰기"}),
              ("/api/motion-create/preview", {"draftId": done["result"]["draftId"], "selection": {}}),
-             ("/api/user-motions", {"action": "delete", "name": "u_keep"})]
+             ("/api/user-motions", {"action": "delete", "name": "u_keep"}),
+             ("/api/export/reveal", {"path": "output"})]
     for path, body in posts:
         data = json.dumps(body).encode()
         for origin in ("http://evil.example", "null", f"http://evil.example:{port}", f"https://127.0.0.1:{port}"):
@@ -2423,6 +2424,55 @@ def test_a_gif_of_a_long_motion_and_of_a_single_frame(tmp_path, monkeypatch):
     for frames in (60, 120):  # (a motion of the maker: 120 frames at most)
         out = studio_server.export_gif({"motion": f"long{frames}", "lottie": sliding_box([1, 0, 0, 1], frames=frames)})
         assert out["frames"] == frames and gif_of(tmp_path, out).n_frames == frames
+
+
+def test_an_export_is_shown_in_the_finder_and_nothing_else(server, tmp_path, monkeypatch):
+    """내보내기's notice pressed: the file an export wrote shown selected in the Finder (open -R), the 모션 tab's folder
+    opened; any other path, one gone and a computer that is no Mac refused in Korean, and nothing run for them."""
+    out = tmp_path / "output"
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", out)
+    opened = []
+    monkeypatch.setattr(studio_server, "open_in_finder", opened.append)
+    monkeypatch.setattr(studio_server, "CAN_REVEAL", True)
+    (out / "2026-11-17_01").mkdir(parents=True)
+    for name in ("draft_v1.json", "draft_v1.gif", "notes.txt"):
+        (out / "2026-11-17_01" / name).write_text("{}")
+    (tmp_path / "secret.json").write_text("{}")
+    for path in ("output/2026-11-17_01/draft_v1.json", "output/2026-11-17_01/draft_v1.gif", "output/2026-11-17_01"):
+        assert server.post("/api/export/reveal", {"path": path}) == {"revealed": path}
+    assert opened == [out / "2026-11-17_01" / "draft_v1.json", out / "2026-11-17_01" / "draft_v1.gif", out / "2026-11-17_01"]
+    for path in ("output/2026-11-17_01/notes.txt", "output/2026-11-17_01/../../secret.json", "output/../secret.json",
+                 "output/2026-11-17_01/a/draft_v1.json", "/etc/hosts", "other/2026-11-17_01", "output", "output/",
+                 "output/2026-11-17", "output/2026-11-17_01/", 3, None, ""):
+        refused = server.post("/api/export/reveal", {"path": path}, expect=400)
+        assert refused["error"] == studio_server.REVEAL_REFUSED, (path, refused)
+    assert server.post("/api/export/reveal", ["output/2026-11-17_01"], expect=400)["error"] == studio_server.REVEAL_REFUSED
+    gone = server.post("/api/export/reveal", {"path": "output/2026-11-17_02/draft_v1.json"}, expect=400)
+    assert gone["error"] == "output/2026-11-17_02/draft_v1.json이(가) 없습니다. 지워졌거나 옮겨졌습니다", gone
+    # (a file where a folder is named, and a folder where a file is: not there as asked)
+    (out / "2026-11-17_01" / "x.json").mkdir()
+    assert "없습니다" in server.post("/api/export/reveal", {"path": "output/2026-11-17_01/x.json"}, expect=400)["error"]
+    monkeypatch.setattr(studio_server, "CAN_REVEAL", False)
+    elsewhere = server.post("/api/export/reveal", {"path": "output/2026-11-17_01"}, expect=400)
+    assert elsewhere["error"] == "이 컴퓨터에서는 Finder를 열 수 없습니다", elsewhere
+    assert len(opened) == 3
+
+
+def test_the_finder_is_asked_with_open_and_a_test_only_writes_the_command(tmp_path, monkeypatch):
+    """A file is shown selected (open -R), a folder opened, in an argument list (no shell); with AVATAR_REVEAL_LOG the
+    command is written there and nothing runs."""
+    folder = tmp_path / "2026-11-17_01"
+    folder.mkdir()
+    (folder / "a b.json").write_text("{}")
+    assert studio_server.reveal_command(folder / "a b.json") == ["open", "-R", str(folder / "a b.json")]
+    assert studio_server.reveal_command(folder) == ["open", str(folder)]
+    log = tmp_path / "reveal.jsonl"
+    monkeypatch.setenv("AVATAR_REVEAL_LOG", str(log))
+    monkeypatch.setattr(studio_server.subprocess, "run", lambda *a, **k: pytest.fail("ran a command"))
+    studio_server.open_in_finder(folder)
+    studio_server.open_in_finder(folder / "a b.json")
+    assert [json.loads(line) for line in log.read_text().splitlines()] == [["open", str(folder)],
+                                                                          ["open", "-R", str(folder / "a b.json")]]
 
 
 def test_a_lottie_that_cannot_be_a_gif_is_refused_in_korean_and_leaves_no_folder(server, tmp_path, monkeypatch):

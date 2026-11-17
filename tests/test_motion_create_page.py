@@ -1212,10 +1212,12 @@ def test_the_draft_shown_is_exported_as_a_lottie_from_its_preview():
     done = out["done"]
     assert done["post"] == {"motion": "draft_v1", "lottie": {"op": 30, "fr": 30, "layers": [{"nm": "face"}]}, "draftId": "d1"}, done
     assert done["previews"] == 1, done  # (no second ask for the preview)
-    assert done["toast"] == "Lottie를 output/2026-11-12_01/draft_v1.json에 저장했습니다", done
+    # (where it went in a notice that opens the Finder, not a toast)
+    assert done["note"] == {"text": "Lottie를 저장했습니다", "path": "output/2026-11-12_01/draft_v1.json"}, done
+    assert "저장했습니다" not in (done.get("toast") or ""), done
     assert done["button"] == {"disabled": False, "text": "Lottie 내보내기"}, done
     assert out["askedAgain"] == {"previews": 2, "posts": 2}, out  # (no cache: asked, then exported)
-    assert out["failed"] == {"toast": "내보내지 못했습니다: 디스크가 가득 찼습니다",
+    assert out["failed"] == {"toast": "내보내지 못했습니다: 디스크가 가득 찼습니다", "notes": 2,  # (no notice for it)
                              "button": {"disabled": False, "text": "Lottie 내보내기"}}, out["failed"]
     assert out["noFace"]["posts"] == 0 and "모션을 지원하지 않아 내보낼 수 없습니다" in out["noFace"]["toast"], out["noFace"]
 
@@ -1233,7 +1235,7 @@ def test_the_draft_shown_is_exported_as_a_gif_from_the_same_preview():
     done = out["gifDone"]
     assert done["post"] == {"motion": "draft_v1", "lottie": {"op": 30, "fr": 30, "layers": [{"nm": "face"}]}}, done
     assert done["previews"] == 0, done  # (the cached preview: no second ask)
-    assert done["toast"] == "GIF를 output/2026-11-12_02/draft_v1.gif에 저장했습니다", done
+    assert done["note"] == {"text": "GIF를 저장했습니다", "path": "output/2026-11-12_02/draft_v1.gif"}, done
     assert done["gif"] == {"disabled": False, "text": "GIF로 내보내기"}, done
     assert done["lottie"] == {"disabled": False, "text": "Lottie 내보내기"}, done
     assert out["gifFailed"] == {"toast": "내보내지 못했습니다: Lottie를 그리지 못했습니다", "gifs": 2,

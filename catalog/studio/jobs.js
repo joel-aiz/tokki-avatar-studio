@@ -100,9 +100,10 @@
         }));
       }
       const left = names.length - saved.length;
-      toast(saved.length ? `Lottie ${saved.length}개를 ${saved[0].folder}/ 에 저장했습니다` +
-                           (left ? ` (생성되지 않은 ${left}개는 뺐습니다)` : "")
-                         : "내보낼 수 있는 모션이 없습니다");
+      // (where they went in a notice: pressed, the folder in the Finder)
+      if (saved.length) noteSaved(`Lottie ${saved.length}개를 저장했습니다${left ? ` (생성되지 않은 ${left}개는 뺐습니다)` : ""}`,
+                                  saved[0].folder);
+      else toast("내보낼 수 있는 모션이 없습니다");
     } catch (e) {
       toast("내보내지 못했습니다: " + e.message + (saved.length ? ` (${saved.length}개는 저장됨)` : ""));
     } finally {

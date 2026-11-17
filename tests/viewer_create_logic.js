@@ -132,7 +132,7 @@ let releaseFace;  // (lets another avatar's parts come, in the area scenario)
 const faceGate = new Promise((r) => { releaseFace = r; });
 const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], plans: [], faces: [],
                imports: [], exports: [], gifs: [], saves: [], previews: 0, confirms: 0, clicks: [], focused: [], frames: [], asks: [],
-               yeses: [] };
+               yeses: [], notes: [] };
 let importAnswer = null;  // (what api/motion-create/import answers, per scenario)
 let exportGate = null;    // (holds the export's POST, in the export-draft scenario)
 let exportFails = false;
@@ -251,6 +251,7 @@ const sandbox = {
   $: element,
   toast: (t) => seen.toasts.push(t),
   askText: (title, value, opts) => { seen.asks.push({ title, value, opts: opts ?? null }); return Promise.resolve(answers.length ? answers.shift() : null); },
+  noteSaved: (text, path) => seen.notes.push({ text, path }),  // (내보내기's notice: avatar.js's, seen in Chrome)
   askYes: (title, text, opts) => { seen.yeses.push({ title, text, opts: opts ?? null }); return Promise.resolve(yesAnswer); },
   reportTiming() {},
   loadAiSettings: () => Promise.resolve(null),
@@ -1394,14 +1395,15 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     go();
     await going;
     exportGate = null;
-    out.done = { button: button(), toast: last(), post: seen.exports[0], previews: seen.previews };
+    out.done = { button: button(), toast: last(), note: seen.notes[seen.notes.length - 1] ?? null, post: seen.exports[0],
+                 previews: seen.previews };
     // the cache is not there (another avatar): the preview is asked for, then exported
     vm.runInContext("createPreviews.clear()", sandbox);
     await vm.runInContext("exportDraft()", sandbox);
     out.askedAgain = { previews: seen.previews, posts: seen.exports.length };
     exportFails = true;
     await vm.runInContext("exportDraft()", sandbox);
-    out.failed = { toast: last(), button: button() };
+    out.failed = { toast: last(), button: button(), notes: seen.notes.length };
     exportFails = false;
     // 「GIF로 내보내기」: the same preview, sent to its own endpoint (no draft id: the GIF carries no motion), both buttons shut while it goes
     const luckyPosts = seen.exports.length, luckyPreviews = seen.previews;
@@ -1415,7 +1417,8 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     go();
     await goingGif;
     exportGate = null;
-    out.gifDone = { post: seen.gifs[0], toast: last(), gif: gifButton(), lottie: button(), previews: seen.previews - luckyPreviews };
+    out.gifDone = { post: seen.gifs[0], toast: last(), note: seen.notes[seen.notes.length - 1] ?? null, gif: gifButton(),
+                    lottie: button(), previews: seen.previews - luckyPreviews };
     exportFails = true;
     await vm.runInContext("exportGif()", sandbox);
     out.gifFailed = { toast: last(), gif: gifButton(), lottie: button(), gifs: seen.gifs.length };

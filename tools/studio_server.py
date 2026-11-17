@@ -157,6 +157,11 @@ API (JSON)
                               the catalog has not got
   POST /api/motion-create/base-marks {"base"} -> {"marks": [mark, ...]}: the marks of motion_brief.IMPORTABLE the base
                               plays (in that order), for 편집 to pick one in the 기호 box; 400 for a base that is none
+  POST /api/export/reveal     {"path": an export's "path" or "folder"} -> {"revealed": path}: that file shown selected in
+                              the Finder (open -R), or that folder opened; only output/<YYYY-MM-DD_NN> and a <motion>.json /
+                              .gif in it, there (400 in Korean for any other path, one gone, a computer that is no Mac);
+                              JSON from this server's own page only, as 모션 만들기's POSTs. AVATAR_REVEAL_LOG (tests): the
+                              command written to that file, not run
   POST /api/motion-create/import {"lottie": a Lottie} -> a Lottie that carries no studio marker (meta.avatarStudio) is
                               only for reference: {"reference": true, "label"}; one that carries its motion is a base:
                               {"base", "label", "known", "frames"?}: "known" true when it is a motion of the studio's
@@ -592,6 +597,52 @@ def export_gif(body):
             "folderName": folder, "bytes": size, "frames": len(drawn)}
 
 
+# 내보내기's notice pressed: what was exported shown in the Finder (POST /api/export/reveal). Only what the exports write:
+# output/<YYYY-MM-DD_NN> (the 모션 tab's 내보내기, many files) or a <motion>.json / .gif in it (the maker's)
+REVEAL_FILE = re.compile(r"[A-Za-z0-9_-]{1,64}\.(json|gif)")
+REVEAL_REFUSED = "path: 내보낸 파일이나 폴더(output/날짜_번호)의 경로가 아닙니다"
+CAN_REVEAL = sys.platform == "darwin"  # (the Finder is the Mac's: elsewhere the notice only goes away)
+
+
+def reveal_command(target):
+    """The Mac's open (an argument list, no shell): a file shown selected in its folder, a folder opened."""
+    return ["open", "-R", str(target)] if target.is_file() else ["open", str(target)]
+
+
+def open_in_finder(target):
+    """reveal_command run. With AVATAR_REVEAL_LOG set (tests) the command is added to that file as a JSON line instead and
+    nothing opens. ValueError, in Korean, when it fails."""
+    command = reveal_command(target)
+    log = os.environ.get("AVATAR_REVEAL_LOG")
+    if log:
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(json.dumps(command, ensure_ascii=False) + "\n")
+        return
+    try:
+        subprocess.run(command, check=True, capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("Finder를 열지 못했습니다") from None
+
+
+def reveal_export(body):
+    """{"path": an export's "path" or "folder" as the export answered it} -> {"revealed": path}, shown in the Finder.
+    ValueError, in Korean, for any other path (another folder, "..", a name no export writes), one no longer there, and
+    on a computer with no Finder."""
+    path = body.get("path") if isinstance(body, dict) else None
+    parts = path.split("/") if isinstance(path, str) else []
+    if not (len(parts) in (2, 3) and parts[0] == OUTPUT_DIR.name and EXPORT_FOLDER.fullmatch(parts[1])
+            and (len(parts) == 2 or REVEAL_FILE.fullmatch(parts[2]))):
+        raise ValueError(REVEAL_REFUSED)
+    target = OUTPUT_DIR.joinpath(*parts[1:])
+    there = target.is_dir() if len(parts) == 2 else target.is_file()
+    if not there or not target.resolve().is_relative_to(OUTPUT_DIR.resolve()):
+        raise ValueError(f"{path}이(가) 없습니다. 지워졌거나 옮겨졌습니다")
+    if not CAN_REVEAL:
+        raise ValueError("이 컴퓨터에서는 Finder를 열 수 없습니다")
+    open_in_finder(target)
+    return {"revealed": path}
+
+
 # ---------------------------------------------------------------- acting: a script played on the spot
 acting_lock = threading.Lock()  # one performance at a time: they share the rigs
 acting_state = {"rigs": {}, "head_box": None}  # rigged with the code the server started with
@@ -858,11 +909,13 @@ MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}")
 API_KEY_MAX = 400
 DRAFT_MOTION = "u_draft"  # a draft's motion's name until it is saved under its own
 NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"  # (user_motions' answer for an id the trash has not got: sent as it is)
-# 모션 만들기's POSTs: JSON only, and from this server's own page only (Handler.motion_post)
+# 모션 만들기's POSTs (and 내보내기's 「Finder에서 열기」: it runs a command on this Mac): JSON only, and from this
+# server's own page only (Handler.motion_post)
 MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions",
                 "/api/motion-plan", "/api/motion-create/revert", "/api/motion-create/face",
                 "/api/motion-create/import", "/api/motion-create/base-marks", "/api/motion-create/export-gif",
-                "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/brief")
+                "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/brief",
+                "/api/export/reveal")
 CREATE_ACTIONS = ("create", "plan", "itembrief")  # the jobs that ask the AI: a queue of their own, one at a time
 
 
@@ -3386,9 +3439,9 @@ class Handler(SimpleHTTPRequestHandler):
     def motion_post(self):
         """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create and /api/motion-plan (jobs),
         /api/motion-create/preview, /api/motion-create/revert, /api/motion-create/face, /api/motion-create/import,
-        /api/motion-create/export-gif, /api/user-motions. They spend
+        /api/motion-create/export-gif, /api/user-motions, /api/export/reveal. They spend
         the team's key, delete a
-        designer's motion and write .env.local, so a page of another site open in the browser must not reach them: 403
+        designer's motion, write .env.local and open the Finder, so a page of another site open in the browser must not reach them: 403
         for an Origin not this server's own (foreign_origin) and 415 for a body that is not said to be JSON (a
         cross-site POST of JSON needs a preflight, which this server never answers; a text/plain one needs none). 400
         with the reason in Korean for a request that is not one (the checks raise ValueError: the reason only in the
@@ -3434,7 +3487,7 @@ class Handler(SimpleHTTPRequestHandler):
                 act = {"/api/motion-ai/settings": save_ai_settings, "/api/user-motions": user_motion_action,
                        "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places,
                        "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
-                       "/api/motion-create/export-gif": export_gif,
+                       "/api/motion-create/export-gif": export_gif, "/api/export/reveal": reveal_export,
                        "/api/item-motion/item": item_motion_info, "/api/item-motion/preview": item_motion_preview,
                        "/api/item-motion/save": item_motion_save}[self.path]
                 return self.send_json(act(body))

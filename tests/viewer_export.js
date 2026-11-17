@@ -1,5 +1,6 @@
-// Open the studio's 모션 tab, pick motions under 내보내기 and export them; prints the bar as it was and what the
-// page composes for each motion (to compare with the files the server wrote).
+// Open the studio's 모션 tab, pick motions under 내보내기 and export them; prints the bar as it was, the notice that
+// says where they went (and what pressing it asked of the server), and what the page composes for each motion (to
+// compare with the files the server wrote).
 // usage: node tests/viewer_export.js <viewer url> <selection json> <motion> <motion> ...
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
@@ -26,9 +27,13 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     for (const m of motions) await page.click(`#motion-cards .card[data-motion="${m}"]`);
     const picked = await bar();
     await page.click('#btn-export-picked');
-    await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('저장했습니다'),
-                               { timeout: 60000 });
-    const toast = await page.$eval('#toast', (e) => e.textContent);
+    await page.waitForSelector('#notes .note-bar', { timeout: 60000 });
+    const bars = () => page.$$eval('#notes .note-bar', (els) => els.length);
+    const note = { text: await page.$eval('#notes .note-bar', (e) => e.textContent), bars: await bars() };
+    // the notice pressed: the server asked to show the folder in the Finder, the bar gone
+    const [answer] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/export/reveal')),
+                                        page.click('#notes .note-bar .note-open')]);
+    const revealed = { status: answer.status(), bars: await bars() };
     const composed = await page.evaluate(async (sel, names) => {
       const out = {};
       for (const n of names) out[n] = (await window.studioCompose(JSON.parse(sel), n)).data;
@@ -36,7 +41,7 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     }, selection, motions);
     await page.click('#btn-export-motions');
     const closed = await bar();
-    process.stdout.write(JSON.stringify({ opened, picked, toast, composed, closed }));
+    process.stdout.write(JSON.stringify({ opened, picked, note, revealed, composed, closed }));
   } finally {
     await browser.close();
   }
