@@ -489,6 +489,7 @@ GIF_MAX_WIDTH = 400   # px: a wider canvas is scaled down to this (aspect kept),
 GIF_MAX_FRAMES = 300  # the maker's longest motion has 120
 GIF_MAX_FPS = 50      # a GIF's delay is whole 1/100 s: above this a frame gets 1/100 s, which a browser plays as 1/10
 GIF_MAX_SIDE = 4096   # px of the Lottie's canvas (it is drawn at that size before it is scaled)
+GIF_NOT_DRAWN = "Lottie를 그리지 못했습니다"  # what the page is told when drawing fails (the cause is in the server's log)
 
 
 def gif_delays(frames, fr):
@@ -507,7 +508,7 @@ def gif_frames(data):
     if not isinstance(ip, (int, float)) or not 0 < fr <= GIF_MAX_FPS \
             or not all(isinstance(data[k], (int, float)) and 0 < data[k] <= GIF_MAX_SIDE for k in ("w", "h")):
         raise ValueError(f"lottie: GIF로 만들 수 없는 Lottie입니다 (초당 {GIF_MAX_FPS}프레임, 캔버스 {GIF_MAX_SIDE}px까지)")
-    if not 0.5 <= op - ip < GIF_MAX_FRAMES + 0.5:  # (a number of frames that is none, NaN or infinite, fails it too)
+    if not 1 <= op - ip < GIF_MAX_FRAMES + 0.5:  # (rounds to 1..GIF_MAX_FRAMES; a number that is none, NaN or infinite fails it too)
         raise ValueError(f"lottie: GIF는 1~{GIF_MAX_FRAMES}프레임까지 만들 수 있습니다 (이 모션은 {op - ip:g}프레임)")
     frames = round(op - ip)
     try:
@@ -517,8 +518,12 @@ def gif_frames(data):
         raise ValueError("GIF를 그리는 도구(rlottie_python, Pillow)가 설치되어 있지 않습니다") from None
     try:
         animation = LottieAnimation.from_data(json.dumps(data, separators=(",", ":")))
-        if not animation.animation_p:  # (a Lottie rlottie cannot read gives no error, only an empty picture)
-            raise ValueError
+    except Exception:  # noqa: BLE001 - what the page is told is below: the trace goes to the server's log only
+        traceback.print_exc()
+        raise ValueError(GIF_NOT_DRAWN) from None
+    if not animation.animation_p:  # (a Lottie rlottie cannot read gives no error, only an empty picture: nothing to trace)
+        raise ValueError(GIF_NOT_DRAWN)
+    try:
         out = []
         for n in range(frames):
             drawn = animation.render_pillow_frame(frame_num=n)  # (premultiplied: its colours are as strong as their alpha lets them be)
@@ -530,8 +535,9 @@ def gif_frames(data):
             if flat.width > GIF_MAX_WIDTH:
                 flat = flat.resize((GIF_MAX_WIDTH, max(1, round(flat.height * GIF_MAX_WIDTH / flat.width))), Image.LANCZOS)
             out.append(flat.convert("P", palette=Image.Palette.ADAPTIVE))
-    except Exception:  # noqa: BLE001 - rlottie's own errors: not a thing the designer can fix, and no trace for the page
-        raise ValueError("Lottie를 그리지 못했습니다") from None
+    except Exception:  # noqa: BLE001 - not a thing the designer can fix: no trace or path for the page, the trace in the log
+        traceback.print_exc()
+        raise ValueError(GIF_NOT_DRAWN) from None
     return out
 
 
@@ -542,10 +548,11 @@ def export_gif(body):
     Lottie is what the page sent for export_lottie, but need not be what iOS / Android play (lottie_compat is not asked).
     -> {"path", "folder", "folderName", "bytes", "frames"}."""
     motion, data = export_body(body)
-    drawn = gif_frames(data)  # (before the folder is made: a Lottie that cannot be drawn leaves no empty one)
-    delays = gif_delays(len(drawn), data["fr"])
     made = body.get("folder") is None
-    folder = export_folder(body.get("folder"))
+    folder = None if made else export_folder(body["folder"])  # (a folder that is none is refused before any frame is drawn)
+    drawn = gif_frames(data)  # (before a new folder is made: a Lottie that cannot be drawn leaves no empty one)
+    delays = gif_delays(len(drawn), data["fr"])
+    folder = folder or export_folder()
     out = OUTPUT_DIR / folder
     tmp = out / f".{motion}.gif.tmp"
     try:
