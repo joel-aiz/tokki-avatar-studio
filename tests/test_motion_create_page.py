@@ -979,6 +979,15 @@ def test_the_page_has_the_lottie_import_and_export_buttons():
     assert re.search(r'id="btn-create-export"[^>]*\bdisabled\b[^>]*>Lottie 내보내기</button>', html)
     for call in ("api/motion-create/import", "api/export/lottie"):
         assert call in js, call
+    # the GIF export is right under it, shut the same way, and goes to its own endpoint
+    assert html.index('id="btn-create-export"') < html.index('id="btn-create-gif"') < html.index('id="btn-create-v1"')
+    gif = re.search(r'<button type="button" id="btn-create-gif"([^>]*)>GIF로 내보내기</button>', html)
+    assert gif and re.search(r"\bdisabled\b", gif.group(1)), gif
+    assert ('title="보고 있는 시안을 편집 탭의 아바타에 입힌 GIF로 내보냅니다(output/ 아래 새 폴더). '
+            '공유해서 확인하는 용도이고 다시 가져올 수는 없습니다"') in gif.group(1)
+    assert re.search(r'<button type="button" id="btn-create-export"[^>]*>Lottie 내보내기</button>\s*'
+                     r'<button type="button" id="btn-create-gif"', html), "right under 「Lottie 내보내기」, no button between"
+    assert '"api/motion-create/export-gif"' in js and '$("btn-create-gif").onclick = exportGif' in js
     save = re.search(r"async function saveDraft\(\) \{.*?\n  \}\n", js, re.S).group(0)
     assert not re.search(r"\breplace\b(?!\()", save) and "confirm(" not in save, \
         "a motion is saved under a new name: the maker never sends replace nor asks to overwrite"
@@ -1071,6 +1080,27 @@ def test_the_draft_shown_is_exported_as_a_lottie_from_its_preview():
     assert out["failed"] == {"toast": "내보내지 못했습니다: 디스크가 가득 찼습니다",
                              "button": {"disabled": False, "text": "Lottie 내보내기"}}, out["failed"]
     assert out["noFace"]["posts"] == 0 and "모션을 지원하지 않아 내보낼 수 없습니다" in out["noFace"]["toast"], out["noFace"]
+
+
+def test_the_draft_shown_is_exported_as_a_gif_from_the_same_preview():
+    """「GIF로 내보내기」 is shut and open as 「Lottie 내보내기」 is, sends the same Lottie (the preview in the cache, no second
+    ask) to its own endpoint without the draft's id (a GIF carries no motion), and says where the GIF is. Either export
+    going shuts both buttons, and the one going says so."""
+    out = run("export-draft")
+    assert out["gifNoDraft"] == {"disabled": True, "text": "GIF로 내보내기"} and out["noDraftPosts"] == 0, out
+    assert out["gifWithDraft"] == {"disabled": False, "text": "GIF로 내보내기"}, out
+    assert out["gifWhileGoing"] == {"gif": {"disabled": True, "text": "GIF 만드는 중…"},
+                                    "lottie": {"disabled": True, "text": "Lottie 내보내기"}}, out["gifWhileGoing"]
+    assert out["gifPostsWhileGoing"] == {"gifs": 1, "lottie": 0}, out["gifPostsWhileGoing"]  # (pressed again: nothing more sent)
+    done = out["gifDone"]
+    assert done["post"] == {"motion": "draft_v1", "lottie": {"op": 30, "fr": 30, "layers": [{"nm": "face"}]}}, done
+    assert done["previews"] == 0, done  # (the cached preview: no second ask)
+    assert done["toast"] == "GIF를 output/2026-11-12_02/draft_v1.gif에 저장했습니다", done
+    assert done["gif"] == {"disabled": False, "text": "GIF로 내보내기"}, done
+    assert done["lottie"] == {"disabled": False, "text": "Lottie 내보내기"}, done
+    assert out["gifFailed"] == {"toast": "내보내지 못했습니다: Lottie를 그리지 못했습니다", "gifs": 2,
+                                "gif": {"disabled": False, "text": "GIF로 내보내기"},
+                                "lottie": {"disabled": False, "text": "Lottie 내보내기"}}, out["gifFailed"]
 
 
 def test_a_draft_is_saved_under_a_new_name_and_a_taken_name_is_asked_again():

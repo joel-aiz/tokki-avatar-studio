@@ -164,6 +164,12 @@ API (JSON)
                               build/motion_imports/<id>.json (the 20 newest) and taken as a "base" (or the base of a
                               kept draft) by every request above; a draft over it is saved as a motion made over none;
                               400 for a body that is no Lottie and a marker that cannot be read (body up to 24 MB)
+  POST /api/motion-create/export-gif {"motion": name, "lottie": {...}, "folder"?} -> {"path", "folder", "folderName",
+                              "bytes", "frames"}: the Lottie the maker's 「Lottie 내보내기」 sends, drawn frame by frame
+                              (rlottie) and written as an animated GIF, output/<YYYY-MM-DD_NN>/<motion>.gif: at the
+                              Lottie's frame rate (up to 50), looping for ever, on the preview's white, 400 px wide at most
+                              (up to 300 frames); to share, with no motion in it (up to 64 MB of body; 400 in Korean for
+                              a Lottie that cannot be a GIF)
   POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
                               the avatar (as /api/rig: its items made first); {"base", "selection"} with no draft: the
                               base as it is (the maker plays the base chosen while no draft is shown)
@@ -426,12 +432,9 @@ def export_marker(body, file_name):
     return studio_marker(made, file_name, label, kind)
 
 
-def export_lottie(body):
-    """A motion the 모션 tab composed (as it plays it), written to output/<YYYY-MM-DD_NN>/<motion>.json: the first motion
-    of a 내보내기 makes the folder (export_folder), the rest of it name that folder. The file carries the motion it was
-    made of in its meta (studio_marker, found by export_marker: the studio's motion of that name, or the kept draft
-    "draftId" names, whose file name is then only a name); a name that is no motion's is written as it came, without
-    a marker (one the page made up is left out)."""
+def export_body(body):
+    """(motion, Lottie) of the body of an export (a Lottie file's or a GIF's), ValueError for one that has a name that is
+    no file name or a Lottie that is none."""
     if not isinstance(body, dict):
         raise ValueError("JSON object expected")
     motion, data = body.get("motion"), body.get("lottie")
@@ -440,6 +443,16 @@ def export_lottie(body):
     if not isinstance(data, dict) or not isinstance(data.get("layers"), list) or not data["layers"] \
             or not all(isinstance(data.get(k), (int, float)) for k in ("fr", "op", "w", "h")):
         raise ValueError("lottie: a Lottie animation (fr, op, w, h and its layers) expected")
+    return motion, data
+
+
+def export_lottie(body):
+    """A motion the 모션 tab composed (as it plays it), written to output/<YYYY-MM-DD_NN>/<motion>.json: the first motion
+    of a 내보내기 makes the folder (export_folder), the rest of it name that folder. The file carries the motion it was
+    made of in its meta (studio_marker, found by export_marker: the studio's motion of that name, or the kept draft
+    "draftId" names, whose file name is then only a name); a name that is no motion's is written as it came, without
+    a marker (one the page made up is left out)."""
+    motion, data = export_body(body)
     off = lottie_compat.problems(data)  # (what iOS / Android would play otherwise: not written)
     if off:
         raise ValueError("iOS·Android에서 다르게 재생될 부분이 있어 저장하지 않았습니다: " + "; ".join(off))
@@ -468,6 +481,88 @@ def export_lottie(body):
         raise ValueError(f"{motion}.json을 {OUTPUT_DIR.name}/{folder}에 쓰지 못했습니다") from None
     return {"path": f"{OUTPUT_DIR.name}/{folder}/{motion}.json", "folder": f"{OUTPUT_DIR.name}/{folder}",
             "folderName": folder, "bytes": len(text.encode())}
+
+
+# ---------------------------------------------------------------- 내보내기: a motion saved as a GIF to share
+GIF_BACKGROUND = (255, 255, 255)  # what the avatar is laid on: the preview's own background (.frame in viewer.html, #fff); a GIF has no see-through
+GIF_MAX_WIDTH = 400   # px: a wider canvas is scaled down to this (aspect kept), a GIF to share being small
+GIF_MAX_FRAMES = 300  # the maker's longest motion has 120
+GIF_MAX_FPS = 50      # a GIF's delay is whole 1/100 s: above this a frame gets 1/100 s, which a browser plays as 1/10
+GIF_MAX_SIDE = 4096   # px of the Lottie's canvas (it is drawn at that size before it is scaled)
+
+
+def gif_delays(frames, fr):
+    """The delay of each of `frames` frames at `fr` a second, in ms. A GIF counts in whole 1/100 s, so the frame ends are
+    rounded to them and the delays are the differences (30 fps runs 30 30 40 ms...): every frame at 1/100 s rounded
+    would run 10 % fast at 30 fps."""
+    ends = [round(100 * i / fr) for i in range(frames + 1)]
+    return [10 * (ends[i + 1] - ends[i]) for i in range(frames)]
+
+
+def gif_frames(data):
+    """Every frame of the Lottie, 0 .. op-1, as the GIF shows it: drawn by rlottie at the Lottie's canvas, laid on
+    GIF_BACKGROUND, scaled to GIF_MAX_WIDTH if wider (LANCZOS), each with a palette of its own (Pillow's adaptive one).
+    ValueError, in Korean, for a Lottie that cannot be a GIF."""
+    ip, op, fr = data.get("ip", 0), data["op"], data["fr"]
+    if not isinstance(ip, (int, float)) or not 0 < fr <= GIF_MAX_FPS \
+            or not all(isinstance(data[k], (int, float)) and 0 < data[k] <= GIF_MAX_SIDE for k in ("w", "h")):
+        raise ValueError(f"lottie: GIF로 만들 수 없는 Lottie입니다 (초당 {GIF_MAX_FPS}프레임, 캔버스 {GIF_MAX_SIDE}px까지)")
+    if not 0.5 <= op - ip < GIF_MAX_FRAMES + 0.5:  # (a number of frames that is none, NaN or infinite, fails it too)
+        raise ValueError(f"lottie: GIF는 1~{GIF_MAX_FRAMES}프레임까지 만들 수 있습니다 (이 모션은 {op - ip:g}프레임)")
+    frames = round(op - ip)
+    try:
+        from PIL import Image, ImageChops
+        from rlottie_python import LottieAnimation
+    except ImportError:
+        raise ValueError("GIF를 그리는 도구(rlottie_python, Pillow)가 설치되어 있지 않습니다") from None
+    try:
+        animation = LottieAnimation.from_data(json.dumps(data, separators=(",", ":")))
+        if not animation.animation_p:  # (a Lottie rlottie cannot read gives no error, only an empty picture)
+            raise ValueError
+        out = []
+        for n in range(frames):
+            drawn = animation.render_pillow_frame(frame_num=n)  # (premultiplied: its colours are as strong as their alpha lets them be)
+            r, g, b, alpha = drawn.split()
+            behind = Image.new("RGB", drawn.size, GIF_BACKGROUND)
+            see_through = ImageChops.invert(alpha)
+            flat = ImageChops.add(Image.merge("RGB", (r, g, b)),
+                                  ImageChops.multiply(behind, Image.merge("RGB", (see_through,) * 3)))
+            if flat.width > GIF_MAX_WIDTH:
+                flat = flat.resize((GIF_MAX_WIDTH, max(1, round(flat.height * GIF_MAX_WIDTH / flat.width))), Image.LANCZOS)
+            out.append(flat.convert("P", palette=Image.Palette.ADAPTIVE))
+    except Exception:  # noqa: BLE001 - rlottie's own errors: not a thing the designer can fix, and no trace for the page
+        raise ValueError("Lottie를 그리지 못했습니다") from None
+    return out
+
+
+def export_gif(body):
+    """A motion the 모션 tab composed (as it plays it), written as an animated GIF to output/<YYYY-MM-DD_NN>/<motion>.gif
+    (the folder as export_lottie makes it): every frame of the Lottie at its frame rate, looping for ever, on
+    GIF_BACKGROUND. It is only to share and to look at: it carries no motion, so the studio cannot take it in again. The
+    Lottie is what the page sent for export_lottie, but need not be what iOS / Android play (lottie_compat is not asked).
+    -> {"path", "folder", "folderName", "bytes", "frames"}."""
+    motion, data = export_body(body)
+    drawn = gif_frames(data)  # (before the folder is made: a Lottie that cannot be drawn leaves no empty one)
+    delays = gif_delays(len(drawn), data["fr"])
+    made = body.get("folder") is None
+    folder = export_folder(body.get("folder"))
+    out = OUTPUT_DIR / folder
+    tmp = out / f".{motion}.gif.tmp"
+    try:
+        drawn[0].save(tmp, format="GIF", save_all=True, append_images=drawn[1:], loop=0, optimize=True,
+                      duration=delays if len(delays) > 1 else delays[0])
+        size = tmp.stat().st_size
+        tmp.replace(out / f"{motion}.gif")
+    except (OSError, ValueError):  # (no half file, and no empty dated folder of a 내보내기 that wrote nothing)
+        tmp.unlink(missing_ok=True)
+        if made:
+            try:
+                out.rmdir()  # (only when empty)
+            except OSError:
+                pass
+        raise ValueError(f"{motion}.gif를 {OUTPUT_DIR.name}/{folder}에 쓰지 못했습니다") from None
+    return {"path": f"{OUTPUT_DIR.name}/{folder}/{motion}.gif", "folder": f"{OUTPUT_DIR.name}/{folder}",
+            "folderName": folder, "bytes": size, "frames": len(drawn)}
 
 
 # ---------------------------------------------------------------- acting: a script played on the spot
@@ -739,7 +834,7 @@ NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"  # (user_motions'
 # 모션 만들기's POSTs: JSON only, and from this server's own page only (Handler.motion_post)
 MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions",
                 "/api/motion-plan", "/api/motion-create/revert", "/api/motion-create/face",
-                "/api/motion-create/import", "/api/motion-create/base-marks")
+                "/api/motion-create/import", "/api/motion-create/base-marks", "/api/motion-create/export-gif")
 CREATE_ACTIONS = ("create", "plan")  # the jobs that ask the AI: a queue of their own, one at a time
 
 
@@ -2887,7 +2982,7 @@ class Handler(SimpleHTTPRequestHandler):
     def motion_post(self):
         """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create and /api/motion-plan (jobs),
         /api/motion-create/preview, /api/motion-create/revert, /api/motion-create/face, /api/motion-create/import,
-        /api/user-motions. They spend
+        /api/motion-create/export-gif, /api/user-motions. They spend
         the team's key, delete a
         designer's motion and write .env.local, so a page of another site open in the browser must not reach them: 403
         for an Origin not this server's own (foreign_origin) and 415 for a body that is not said to be JSON (a
@@ -2903,6 +2998,7 @@ class Handler(SimpleHTTPRequestHandler):
                                   HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
         limit = {"/api/motion-create": CREATE_BODY_MAX, "/api/motion-plan": CREATE_BODY_MAX,
                  "/api/motion-create/import": CREATE_BODY_MAX,   # (a Lottie is often over 1 MB)
+                 "/api/motion-create/export-gif": MAX_EXPORT,    # (the Lottie the Lottie export takes)
                  "/api/user-motions": USER_MOTION_BODY_MAX}.get(self.path, MAX_BODY)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > limit:
@@ -2928,7 +3024,8 @@ class Handler(SimpleHTTPRequestHandler):
             else:
                 act = {"/api/motion-ai/settings": save_ai_settings, "/api/user-motions": user_motion_action,
                        "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places,
-                       "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks}[self.path]
+                       "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
+                       "/api/motion-create/export-gif": export_gif}[self.path]
                 return self.send_json(act(body))
         except ValueError as e:  # (json.JSONDecodeError is one)
             return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)

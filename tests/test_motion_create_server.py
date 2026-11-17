@@ -2298,6 +2298,150 @@ def test_a_draft_id_that_is_none_is_refused(server, tmp_path, monkeypatch):
     assert not (tmp_path / "output").exists()
 
 
+# ---------------------------------------------------------------- an exported GIF: the Lottie drawn frame by frame
+def sliding_box(color, opacity=100, frames=12, fr=30, size=(545, 763)):
+    """A small Lottie: a 120 px square of `color` (opacity %) sliding right across the canvas."""
+    ease = {"i": {"x": [0.5], "y": [0.5]}, "o": {"x": [0.5], "y": [0.5]}}
+    box = {"ty": "gr", "it": [
+        {"ty": "rc", "s": {"a": 0, "k": [120, 120]}, "p": {"a": 0, "k": [0, 0]}, "r": {"a": 0, "k": 0}},
+        {"ty": "fl", "c": {"a": 0, "k": color}, "o": {"a": 0, "k": 100}},
+        {"ty": "tr", "p": {"a": 0, "k": [0, 0]}, "a": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]},
+         "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}]}
+    return {"v": "5.7.0", "fr": fr, "ip": 0, "op": frames, "w": size[0], "h": size[1], "nm": "x", "assets": [],
+            "layers": [{"ty": 4, "ind": 1, "ip": 0, "op": frames, "st": 0, "nm": "box", "shapes": [box], "ks": {
+                "o": {"a": 0, "k": opacity}, "r": {"a": 0, "k": 0}, "a": {"a": 0, "k": [0, 0]},
+                "s": {"a": 0, "k": [100, 100]},
+                "p": {"a": 1, "k": [{"t": 0, "s": [100, size[1] // 2], **ease},
+                                    {"t": max(frames - 1, 1), "s": [400, size[1] // 2]}]}}}]}
+
+
+def gif_of(tmp_path, out):
+    from PIL import Image
+    return Image.open(tmp_path / out["path"])
+
+
+def test_a_lottie_exported_as_a_gif_has_every_frame_at_its_rate_on_the_previews_white(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    out = studio_server.export_gif({"motion": "slide", "lottie": sliding_box([1, 0, 0, 1], opacity=50)})
+    day = out["folderName"]
+    assert out["path"] == f"output/{day}/slide.gif" and out["folder"] == f"output/{day}" and re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}_01", day), out
+    assert out["frames"] == 12 and out["bytes"] == (tmp_path / out["path"]).stat().st_size > 0
+    gif = gif_of(tmp_path, out)
+    assert gif.format == "GIF" and gif.n_frames == 12 and gif.info["loop"] == 0 and "transparency" not in gif.info
+    assert gif.size == (400, 560)  # (545 x 763 scaled to 400 wide, aspect kept)
+    assert studio_server.GIF_BACKGROUND == (255, 255, 255)
+    centres, total = [], 0
+    for n in range(gif.n_frames):
+        gif.seek(n)
+        total += gif.info["duration"]
+        rgb = gif.convert("RGB")
+        assert rgb.getpixel((2, 2)) == (255, 255, 255) and rgb.getpixel((397, 557)) == (255, 255, 255)  # (opaque white)
+        centres.append(rgb.getpixel((round((100 + 300 * n / 11) * 400 / 545), round(380 * 400 / 545))))
+    assert total == 400  # (12 frames at 30 fps)
+    # the box moves (it is in the frame it should be in) and, 50 % red on white, is a pink (not the dark red of
+    # a premultiplied colour laid on as if it were not)
+    for pixel in centres:
+        assert abs(pixel[0] - 255) <= 3 and abs(pixel[1] - 128) <= 6 and abs(pixel[2] - 128) <= 6, centres
+    gif.seek(0)
+    first = gif.convert("RGB")
+    assert first.getpixel((round(100 * 400 / 545), round(380 * 400 / 545))) != (255, 255, 255)
+    assert first.getpixel((round(400 * 400 / 545), round(380 * 400 / 545))) == (255, 255, 255)  # (not there yet)
+    assert not list((tmp_path / "output" / day).glob(".*"))  # (no temporary file left)
+    # (another Lottie in the same process is its own picture, and the next export of that 내보내기 goes in its folder)
+    again = studio_server.export_gif({"motion": "blue", "lottie": sliding_box([0, 0, 1, 1], frames=3, size=(200, 280)),
+                                      "folder": day})
+    assert again["folderName"] == day and again["path"] == f"output/{day}/blue.gif" and again["frames"] == 3
+    blue = gif_of(tmp_path, again)
+    assert blue.size == (200, 280) and blue.convert("RGB").getpixel((100, 140)) == (0, 0, 255)  # (not scaled up)
+    assert sorted(p.name for p in (tmp_path / "output" / day).iterdir()) == ["blue.gif", "slide.gif"]
+    # (a new 내보내기 is the day's next folder)
+    assert studio_server.export_gif({"motion": "slide", "lottie": sliding_box([0, 1, 0, 1], frames=2)})[
+        "folderName"] == day[:-2] + "02"
+
+
+def test_the_gif_delays_add_up_to_the_lottie_time():
+    for fr, frames in ((30, 60), (24, 48), (25, 50), (12, 5), (50, 100), (29.97, 120), (30, 1)):
+        delays = studio_server.gif_delays(frames, fr)
+        assert len(delays) == frames and all(d >= 20 and d % 10 == 0 for d in delays), (fr, delays)
+        assert abs(sum(delays) - 1000 * frames / fr) <= 5, (fr, sum(delays))
+    assert studio_server.gif_delays(6, 30) == [30, 40, 30, 30, 40, 30]
+
+
+def test_a_gif_of_a_long_motion_and_of_a_single_frame(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    one = gif_of(tmp_path, studio_server.export_gif({"motion": "still", "lottie": sliding_box([1, 0, 0, 1], frames=1)}))
+    assert one.n_frames == 1 and one.info["duration"] == 30
+    for frames in (60, 120):  # (a motion of the maker: 120 frames at most)
+        out = studio_server.export_gif({"motion": f"long{frames}", "lottie": sliding_box([1, 0, 0, 1], frames=frames)})
+        assert out["frames"] == frames and gif_of(tmp_path, out).n_frames == frames
+
+
+def test_a_lottie_that_cannot_be_a_gif_is_refused_in_korean_and_leaves_no_folder(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    good = sliding_box([1, 0, 0, 1], frames=2)
+    bad = [({"motion": "../x", "lottie": good}, "motion"), ({"motion": "", "lottie": good}, "motion"),
+           ({"motion": 3, "lottie": good}, "motion"), ({"lottie": good}, "motion"),
+           ({"motion": "x", "lottie": {**good, "layers": []}}, "lottie"), ({"motion": "x", "lottie": [good]}, "lottie"),
+           ({"motion": "x", "lottie": {**good, "w": "545"}}, "lottie"),
+           ({"motion": "x", "lottie": {**good, "op": studio_server.GIF_MAX_FRAMES + 1}}, "프레임까지"),
+           ({"motion": "x", "lottie": {**good, "op": 0}}, "프레임까지"),
+           ({"motion": "x", "lottie": {**good, "ip": 5, "op": 5}}, "프레임까지"),
+           ({"motion": "x", "lottie": {**good, "fr": studio_server.GIF_MAX_FPS + 1}}, "만들 수 없는"),
+           ({"motion": "x", "lottie": {**good, "fr": 0}}, "만들 수 없는"),
+           ({"motion": "x", "lottie": {**good, "w": studio_server.GIF_MAX_SIDE + 1}}, "만들 수 없는"),
+           ({"motion": "x", "lottie": {**good, "h": 0}}, "만들 수 없는")]
+    for body, reason in bad:
+        with pytest.raises(ValueError, match=reason):
+            studio_server.export_gif(body)
+        assert server.post("/api/motion-create/export-gif", body, expect=400)["error"]
+    with pytest.raises(ValueError, match="JSON object"):
+        studio_server.export_gif([good])
+    # (a folder that is none of this 내보내기's is refused too)
+    with pytest.raises(ValueError, match="폴더"):
+        studio_server.export_gif({"motion": "x", "lottie": good, "folder": "../x"})
+    # (a Lottie rlottie cannot read is said without a trace or a path, and drawn: no empty folder)
+    broken = {**good, "layers": [{"ty": 4, "shapes": 5, "ks": []}]}
+    out = server.post("/api/motion-create/export-gif", {"motion": "x", "lottie": broken}, expect=400)
+    assert "Lottie를 그리지 못했습니다" in out["error"] and "Traceback" not in out["error"] \
+        and str(tmp_path) not in out["error"] and "/Users/" not in out["error"], out
+    assert not (tmp_path / "output").exists()
+
+
+def test_a_gif_is_made_over_http_from_a_lottie_ios_would_not_play(server, tmp_path, monkeypatch):
+    """The Lottie export refuses what iOS / Android would play otherwise (lottie_compat); a GIF is only drawn, so it
+    does not ask."""
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    lottie = sliding_box([1, 0, 0, 1], frames=4)
+    lottie["layers"][0]["ef"] = [{"ty": 29, "nm": "blur", "ef": []}]
+    assert lottie_compat.problems(lottie)
+    server.post("/api/export/lottie", {"motion": "x", "lottie": lottie}, expect=400)
+    assert not (tmp_path / "output").exists()
+    out = server.post("/api/motion-create/export-gif", {"motion": "x", "lottie": lottie})
+    assert out["frames"] == 4 and gif_of(tmp_path, out).n_frames == 4 and out["path"].endswith("/x.gif")
+
+
+def test_the_gif_endpoint_takes_json_from_this_server_only(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_server, "OUTPUT_DIR", tmp_path / "output")
+    path = "/api/motion-create/export-gif"
+    assert path in studio_server.MOTION_POSTS
+    data = json.dumps({"motion": "x", "lottie": sliding_box([1, 0, 0, 1], frames=2)}).encode()
+    status, out = _raw(server, "POST", path, data, {"Content-Type": "application/json", "Origin": "http://evil.example"})
+    assert status == 403 and "다른 사이트" in out["error"], (status, out)
+    for kind in ("text/plain", "application/x-www-form-urlencoded", None):
+        status, out = _raw(server, "POST", path, data, {"Content-Type": kind} if kind else {})
+        assert status == 415, (kind, status, out)
+    assert not (tmp_path / "output").exists()
+    port = server.base.rsplit(":", 1)[1]
+    status, out = _raw(server, "POST", path, data, {"Content-Type": "application/json",
+                                                    "Origin": f"http://127.0.0.1:{port}"})
+    assert status == 200 and out["frames"] == 2, (status, out)
+    # (its body limit is the Lottie export's, not the 1 MB of the small ones: a Lottie is often over that)
+    fat = {**sliding_box([1, 0, 0, 1], frames=2), "meta": {"pad": "x" * (2 << 20)}}
+    out = server.post(path, {"motion": "fat", "lottie": fat})
+    assert out["frames"] == 2 and out["folderName"] != ""
+
+
 # ---------------------------------------------------------------- a Lottie handed in is the base of a make (or a reference)
 UNREADABLE = "가져온 Lottie의 모션 데이터를 읽을 수 없습니다"
 

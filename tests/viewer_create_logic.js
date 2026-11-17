@@ -124,7 +124,7 @@ const gate = new Promise((r) => { release = r; });
 let releaseFace;  // (lets another avatar's parts come, in the area scenario)
 const faceGate = new Promise((r) => { releaseFace = r; });
 const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], plans: [], faces: [],
-               imports: [], exports: [], saves: [], previews: 0, confirms: 0, clicks: [], focused: [], frames: [], asks: [] };
+               imports: [], exports: [], gifs: [], saves: [], previews: 0, confirms: 0, clicks: [], focused: [], frames: [], asks: [] };
 let importAnswer = null;  // (what api/motion-create/import answers, per scenario)
 let exportGate = null;    // (holds the export's POST, in the export-draft scenario)
 let exportFails = false;
@@ -282,6 +282,12 @@ sandbox.fetchJson = async (url, opts) => {
     if (exportGate) await exportGate;
     if (exportFails) throw Object.assign(new Error("디스크가 가득 찼습니다"), { status: 500 });
     return { path: "output/2026-11-12_01/draft_v1.json", folder: "output/2026-11-12_01", folderName: "2026-11-12_01", bytes: 1234 };
+  }
+  if (url === "api/motion-create/export-gif") {
+    seen.gifs.push(JSON.parse(opts.body));
+    if (exportGate) await exportGate;
+    if (exportFails) throw Object.assign(new Error("Lottie를 그리지 못했습니다"), { status: 400 });
+    return { path: "output/2026-11-12_02/draft_v1.gif", folder: "output/2026-11-12_02", folderName: "2026-11-12_02", bytes: 5678, frames: 30 };
   }
   if (url === "api/user-motions") {
     const body = JSON.parse(opts.body);
@@ -1281,11 +1287,15 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     };
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
     vm.runInContext("renderCreateHistory()", sandbox);
+    const gifButton = () => ({ disabled: element("btn-create-gif").disabled, text: element("btn-create-gif").textContent });
     out.noDraft = button();
+    out.gifNoDraft = gifButton();
     await vm.runInContext("exportDraft()", sandbox);
-    out.noDraftPosts = seen.exports.length;
+    await vm.runInContext("exportGif()", sandbox);
+    out.noDraftPosts = seen.exports.length + seen.gifs.length;
     vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "x", base: null}); createShown = 1; renderCreateHistory()`, sandbox);
     out.withDraft = button();
+    out.gifWithDraft = gifButton();
     // the draft played first: its preview is in the cache, and the export takes that one (no second ask)
     await vm.runInContext("showCreateDraft()", sandbox);
     await settle();
@@ -1310,11 +1320,30 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     exportFails = true;
     await vm.runInContext("exportDraft()", sandbox);
     out.failed = { toast: last(), button: button() };
+    exportFails = false;
+    // 「GIF로 내보내기」: the same preview, sent to its own endpoint (no draft id: the GIF carries no motion), both buttons shut while it goes
+    const luckyPosts = seen.exports.length, luckyPreviews = seen.previews;
+    exportGate = new Promise((r) => { go = r; });
+    const goingGif = vm.runInContext("exportGif()", sandbox);
+    await settle();
+    out.gifWhileGoing = { gif: gifButton(), lottie: button() };
+    await vm.runInContext("exportDraft()", sandbox);  // (pressed meanwhile: nothing is sent)
+    await vm.runInContext("exportGif()", sandbox);
+    out.gifPostsWhileGoing = { gifs: seen.gifs.length, lottie: seen.exports.length - luckyPosts };
+    go();
+    await goingGif;
+    exportGate = null;
+    out.gifDone = { post: seen.gifs[0], toast: last(), gif: gifButton(), lottie: button(), previews: seen.previews - luckyPreviews };
+    exportFails = true;
+    await vm.runInContext("exportGif()", sandbox);
+    out.gifFailed = { toast: last(), gif: gifButton(), lottie: button(), gifs: seen.gifs.length };
+    exportFails = false;
     // a face that has no motions cannot be exported (the preview is not made for it either)
     sandbox.selectedItemId = () => "faceexpression009-01";
-    const posts = seen.exports.length;
+    const posts = seen.exports.length + seen.gifs.length;
     await vm.runInContext("exportDraft()", sandbox);
-    out.noFace = { toast: last(), posts: seen.exports.length - posts };
+    await vm.runInContext("exportGif()", sandbox);
+    out.noFace = { toast: last(), posts: seen.exports.length + seen.gifs.length - posts };
   } else if (scenario === "save-new-name") {
     vm.runInContext(`createDrafts.push({v: 1, draftId: "d1", request: "fire", base: null}); createShown = 1`, sandbox);
     answers.push("u_fire", "불꽃", "동작", "u_fire2");  // (the name, the label, the kind; then another name once it is refused)

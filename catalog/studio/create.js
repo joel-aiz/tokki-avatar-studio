@@ -36,7 +36,7 @@
   const createPreviews = new Map();  // draftId + the avatar -> the preview's answer
   const createImports = new Map();   // the Lottie taken in as a base: "import:<id>" -> its name (kept for the page's life)
   let createImporting = false;       // a Lottie is being taken in
-  let createExporting = false;       // the draft shown is being exported
+  let createExporting = false;       // the draft shown is being exported: false, or the file it is made into ("lottie" | "gif")
   const USER_NAME = /^u_[a-z0-9_]{1,40}$/;  // (user_motions.is_user_name)
   const USER_LABEL_MAX = 40;  // (user_motions.LABEL_MAX: what a Lottie exported carries as the motion's label, the import takes)
   const isUserMotion = (name) => name.startsWith("u_");
@@ -1175,11 +1175,12 @@
     $("btn-create-v1").disabled = createDrafts.length < 2 || createShown === 1;
     renderCreateExport();
   }
-  // 「Lottie 내보내기」: shut with no draft shown and while an export goes
+  // 「Lottie 내보내기」 and 「GIF로 내보내기」: both shut with no draft shown and while either export goes (the one going says so)
   function renderCreateExport() {
-    const b = $("btn-create-export");
-    b.disabled = !createDrafts.some((d) => d.v === createShown) || createExporting;
-    b.textContent = createExporting ? "내보내는 중…" : "Lottie 내보내기";
+    const shut = !createDrafts.some((d) => d.v === createShown) || !!createExporting;
+    $("btn-create-export").disabled = $("btn-create-gif").disabled = shut;
+    $("btn-create-export").textContent = createExporting === "lottie" ? "내보내는 중…" : "Lottie 내보내기";
+    $("btn-create-gif").textContent = createExporting === "gif" ? "GIF 만드는 중…" : "GIF로 내보내기";
   }
   // v1 again: shown, and its base, way and request back in the boxes (the later drafts stay in the list)
   $("btn-create-v1").onclick = () => {
@@ -1404,10 +1405,10 @@
     toast(`'${saved.label}'(${saved.name})을 저장했습니다. 모션 목록에서 생성하면 재생됩니다`);
   }
   $("btn-create-save").onclick = saveDraft;
-  // 「Lottie 내보내기」: the draft shown, on the avatar of 편집, written as a Lottie (output/<date>/draft_v<v>.json). The preview is
-  // the one the draft played from (asked when the cache has none). The server puts the draft's own motion in the file
-  // (draftId), so the studio can take the Lottie in again as a base: no motion data goes from here
-  async function exportDraft() {
+  // 「Lottie 내보내기」 and 「GIF로 내보내기」: the draft shown, on the avatar of 편집, written to output/<date>/draft_v<v>.<json|gif>.
+  // Both send the same Lottie: the preview the draft played from (asked when the cache has none). `send(d, lottie)` posts it
+  // and toasts where it was saved; one export at a time (createExporting says which)
+  async function exportShown(kind, send) {
     const d = createDrafts.find((x) => x.v === createShown);
     if (!d || createExporting) return;
     const face = selectedItemId("faceexpression", selection) || "";
@@ -1415,16 +1416,13 @@
       toast("이 아바타의 얼굴은 아직 모션을 지원하지 않아 내보낼 수 없습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요");
       return;
     }
-    createExporting = true;
+    createExporting = kind;
     renderCreateExport();
     try {
       const sel = effectiveSelection(selection);
       const res = createPreviews.get(previewKey(d, sel)) || await askPreview(d, sel);
       if (!res.lottie) { toast("조각이 없는 아이템이 있어 내보낼 수 없습니다"); return; }
-      const saved = await fetchJson("api/export/lottie", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ motion: `draft_v${d.v}`, lottie: res.lottie, draftId: d.draftId }) });
-      toast(`Lottie를 ${saved.path}에 저장했습니다`);
+      await send(d, res.lottie);
     } catch (e) {
       toast("내보내지 못했습니다: " + e.message);
     } finally {
@@ -1432,4 +1430,22 @@
       renderCreateExport();
     }
   }
+  const postExport = (url, body) => fetchJson(url, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // The server puts the draft's own motion in the Lottie file (draftId), so the studio can take it in again as a base: no
+  // motion data goes from here
+  async function exportDraft() {
+    await exportShown("lottie", async (d, lottie) => {
+      const saved = await postExport("api/export/lottie", { motion: `draft_v${d.v}`, lottie, draftId: d.draftId });
+      toast(`Lottie를 ${saved.path}에 저장했습니다`);
+    });
+  }
+  // The GIF is drawn by the server frame by frame (a few seconds for a long motion) and carries no motion: nothing to take in again
+  async function exportGif() {
+    await exportShown("gif", async (d, lottie) => {
+      const saved = await postExport("api/motion-create/export-gif", { motion: `draft_v${d.v}`, lottie });
+      toast(`GIF를 ${saved.path}에 저장했습니다`);
+    });
+  }
   $("btn-create-export").onclick = exportDraft;
+  $("btn-create-gif").onclick = exportGif;
