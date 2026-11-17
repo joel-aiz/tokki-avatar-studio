@@ -559,8 +559,9 @@
   .plan-badge { font-size: 10.5px; color: var(--free); background: color-mix(in srgb, var(--free) 14%, var(--panel)); border-radius: 999px;
                 padding: 0 7px; white-space: nowrap; }
   /* going on from a draft: an item not as in the draft's plan (바뀜), one it had not (새 항목); a title row folds and opens its item */
-  .plan-badge.plan-diff { color: color-mix(in srgb, #e0a100 65%, var(--fg)); background: color-mix(in srgb, #e0a100 18%, var(--panel)); }
-  .plan-badge.plan-new { color: var(--accent); background: var(--accent-soft); }
+  /* (the page's accent, not the yellow of the designer's own changes: 바뀜 soft, 새 항목 solid; dark mode by the tokens) */
+  .plan-badge.plan-diff { color: var(--accent); background: var(--accent-soft); }
+  .plan-badge.plan-new { color: var(--panel); background: var(--accent); }
   .plan-item-head[data-fold] { cursor: pointer; }
   .plan-item-head .plan-fold { text-decoration: none; font-size: 11px; color: var(--muted); width: 1.2em; padding: 0; flex: 0 0 auto; }
   .plan-tag { font-size: 10.5px; color: var(--muted); background: var(--chip); border-radius: 6px; padding: 0 6px; white-space: nowrap; }

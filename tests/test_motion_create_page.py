@@ -882,6 +882,8 @@ def test_the_draft_shown_plays_from_the_start_with_or_without_a_card():
     assert other["shown"] == 2 and other["status"].startswith("v2 · 1.0초") and other["playing"] is True, other
     for back in (out["picked"], out["reopened"]):
         assert back["holds"] is True and back["playing"] is False and back["overlay"] is False, back
+    # (the press while it played only brought the boxes back: the fire, picked when the card opened, stays picked)
+    assert replay["lit"] == "rocketfire" and out["picked"]["lit"] == "rocketfire", out["picked"]
     assert out["noCard"]["started"] == 1 and out["noCard"]["playing"] is True and out["noCard"]["card"] is False, out
 
 
@@ -895,22 +897,28 @@ def test_a_new_plan_going_on_from_a_draft_opens_what_changed_and_folds_the_rest(
     assert out["sent"] == {"fromDraft": "d1", "planRequest": "불꽃", "request": "불꽃을 더 크게, 몸은 부르르",
                            "fire": "불꽃을 더 크게", "face": True}, out["sent"]
     state = out["state"]
-    assert state["own"] is None and sorted(state["folded"]) == ["anger_mark", "flow", "head", "offer"], state
-    assert state["diff"] == [["face", "changed"], ["body", "changed"], ["fire", "changed"], ["sparkle", "new"]], state
+    assert state["own"] is None and sorted(state["folded"]) == ["anger_mark", "face", "flow", "head", "offer"], state
+    assert state["diff"] == [["body", "changed"], ["fire", "changed"], ["sparkle", "new"]], state
+    # the face the AI left as it was keeps the designer's removal (folded, not 바뀜, nothing marked yellow, nothing to
+    # lose); the fire the AI changed has the AI's shape picked
+    assert state["face"] is True and state["firePicked"] == 0 and state["edited"] is False, state
+    assert out["yellow"] == 0, out
     html = out["card"]
-    for item in ("face", "body", "fire"):
+    for item in ("body", "fire"):
         one = plan_item(html, item)
         assert '<span class="plan-badge plan-diff"' in one and ">바뀜</span>" in one and "folded" not in one.split(">")[0], one
     sparkle = plan_item(html, "sparkle")
     assert ">새 항목</span>" in sparkle and "&lt;b&gt;반짝&lt;/b&gt; 눈" in sparkle and "<b>반짝" not in sparkle, sparkle
-    for item in ("flow", "head", "anger_mark", "offer"):
+    for item in ("flow", "face", "head", "anger_mark", "offer"):
         one = plan_item(html, item)
         assert "folded" in one.split(">")[0] and "바뀜" not in one and "새 항목" not in one, one
     assert out["playing"] == {"holds": False, "shown": 1}, out  # (no new graphics: the draft plays)
-    # asked again going on from the draft: its plan sent; the flow marked by its stages
+    # asked again going on from the draft: its plan sent; the flow marked by its stages; the fire the AI left as it was
+    # keeps the shape the designer had picked, the face its removal
     second = out["second"]
     assert second["sent"] == "불꽃" and second["plan"] is True, second
-    assert second["diff"] == [["flow", "changed"], ["face", "changed"], ["head", "changed"]], second
+    assert second["diff"] == [["flow", "changed"], ["head", "changed"]], second
+    assert second["face"] is True and second["firePicked"] == 2 and second["edited"] is False and second["yellow"] == 0, second
     assert out["fresh"] == {"plan": False, "folded": 0, "diff": 0}, out["fresh"]
 
 

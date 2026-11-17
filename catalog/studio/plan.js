@@ -149,24 +149,37 @@
   const planHoldsPreview = () => !!createPlan &&
     !((createReplay || !createPlan.fresh.length) && createDrafts.some((x) => x.v === createShown));
   // how an item of a plan asked going on from a draft differs from that draft's plan (prev): "new" (no item of its id
-  // there), "changed" (its title, summary, details, options with their `on`, source, removal or graphic not as there;
-  // the flow item by its stages), "" the same
+  // there), "changed" (its title, summary, details, options with their `on`, source or graphic not as there; the flow
+  // item by its stages), "" the same. The designer's own fields (removed, the graphic's picked) are not in the AI's
+  // answer, so they are not compared: planCarry brings them over to an item the same
+  const planGraphicFor = (plan, item) => plan.graphics.find((g) => item.graphic && g.name === item.graphic) ?? null;
   function planDiffOf(plan, item, prev) {
     const was = prev.items.find((x) => x.id === item.id);
     if (!was) return "new";
     if (item.kind === "flow") return planSame(plan.stages, prev.stages) ? "" : "changed";
-    const content = (pl, i) => [i.title, i.summary, i.details, i.options, i.source, !!i.removed,
-                                pl.graphics.find((g) => i.graphic && g.name === i.graphic) ?? null];
+    const graphic = (pl, i) => { const g = planGraphicFor(pl, i); if (!g) return null; const { picked, ...rest } = g; return rest; };
+    const content = (pl, i) => [i.title, i.summary, i.details, i.options, i.source, graphic(pl, i)];
     return planSame(content(plan, item), content(prev, was)) ? "" : "changed";
+  }
+  // an item the AI left as it was in the draft's plan (planDiffOf ""): the designer's removal and the picked shape of
+  // its graphic as they were there (plan changed in place). Not the flow's, nor a base item of the 기호 칸's marks (the
+  // 기호 칸 decides those: planMarkOut)
+  function planCarry(plan, item, prev) {
+    const was = prev.items.find((x) => x.id === item.id);
+    if (!was || item.kind === "flow" || (item.kind === "mark" && item.base) || planItemMarks(item).length) return;
+    item.removed = !!was.removed;
+    const g = planGraphicFor(plan, item), w = planGraphicFor(prev, was);
+    if (g && w && Number.isInteger(w.picked) && w.picked >= 0 && w.picked < g.candidates.length) g.picked = w.picked;
   }
 
   // ---- the card
   function openPlan(result, asked) {
-    const plan = result?.plan;
-    if (!plan || typeof plan !== "object" || !Array.isArray(plan.items) || !Array.isArray(plan.graphics)) {
+    const given = result?.plan;
+    if (!given || typeof given !== "object" || !Array.isArray(given.items) || !Array.isArray(given.graphics)) {
       toast("연출안을 읽지 못했습니다. 다시 받아 주세요");
       return;
     }
+    const plan = planClone(given);  // (the designer's fields carried over into it: planCarry)
     const fresh = planList(result.fresh).filter((n) => typeof n === "string");
     const flowItem = plan.items.find((i) => i.kind === "flow");
     const ids = new Set(plan.flows.map((f) => f.id));
@@ -179,7 +192,11 @@
     for (const item of plan.items) {
       const how = result.own == null && prev ? planDiffOf(plan, item, prev) : "";
       if (how) diff.set(item.id, how);
-      else if (result.own != null || prev) folded.add(item.id);
+      else if (result.own != null || prev) {
+        folded.add(item.id);
+        // (as the AI left it: removed and its shape as the designer had them, so it is not marked as changed)
+        if (result.own == null) planCarry(plan, item, prev);
+      }
     }
     createReplay = false;  // (a card anew: the preview as it says)
     createPlan = { plan: planClone(plan), ai: planClone(plan), asked, face: briefFace(result.face), fresh, folded, diff,
@@ -554,7 +571,8 @@
       }
       case "pick": {  // (it needs the boxes: a draft played by 「모션 재생」 gives the preview back to the card)
         if (!g) return false;
-        p.picked = p.picked === g.name ? null : g.name;
+        // (while 「모션 재생」 plays, the press only brings the boxes back, with that graphic picked)
+        p.picked = createReplay ? g.name : p.picked === g.name ? null : g.name;
         if (!createReplay) break;
         createReplay = false;
         renderPlan();
