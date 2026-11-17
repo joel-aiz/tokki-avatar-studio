@@ -200,10 +200,19 @@ def test_lottie_frames_draws_a_lottie_from_outside_without_its_expressions_or_ou
     assert control["asked"] == files and control["hits"] == files, control
 
 
-def test_every_tab_opens_without_a_script_error(server):
+def test_every_tab_opens_without_a_script_error(store, tmp_path):  # noqa: F811
     """The page's scripts (catalog/studio/*.js) share one scope: each tab opens, its own panel shown, and nothing
     one script uses of another is missing. The scripts come never from the browser's cache (a page would mix old
-    and new ones after a pull)."""
+    and new ones after a pull). The server reads empty folders of drafts and motions of its own (히스토리 lists the
+    drafts: never this Mac's build/motion_drafts or user_motions)."""
+    (tmp_path / "drafts").mkdir()
+    (tmp_path / "user_motions").mkdir()
+    for server in run_server(store, {"AVATAR_MOTION_DRAFTS_DIR": str(tmp_path / "drafts"),
+                                     "AVATAR_USER_MOTIONS_DIR": str(tmp_path / "user_motions")}):
+        every_tab_opens(server)
+
+
+def every_tab_opens(server):
     out = subprocess.run(["node", str(ROOT / "tests" / "viewer_tabs.js"), server],
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)

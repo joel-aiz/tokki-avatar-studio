@@ -1203,9 +1203,14 @@ def note_saved(draft_id, name):
                 return
             draft["savedAs"] = name
             tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(draft, ensure_ascii=False))
-            tmp.replace(path)
-            os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns))
+            try:
+                tmp.write_text(json.dumps(draft, ensure_ascii=False))
+                # (its time set before it takes the draft's place: pruning never sees it as the newest, even briefly)
+                os.utime(tmp, ns=(was.st_atime_ns, was.st_mtime_ns))
+                tmp.replace(path)
+            except OSError:
+                tmp.unlink(missing_ok=True)   # (the draft's file left as it was)
+                raise
         except (OSError, ValueError):
             pass
 

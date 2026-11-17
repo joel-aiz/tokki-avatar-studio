@@ -112,7 +112,9 @@ def test_the_history_tab_lists_a_row_a_work_and_unfolds_its_versions():
     assert [hidden for hidden, _ in versions(html)] == [" hidden", " hidden"] and "▸" in rows[0], html
     shown = versions(out["unfolded"])
     assert shown[0][0] == "" and shown[1][0] == " hidden" and "▾" in out["unfolded"], out["unfolded"]
-    items = re.findall(r'<li data-open="0" data-v="(\d)"[^>]*>([^<]*)</li>', shown[0][1])
+    assert out["focused"] == ["history-list:q"], out["focused"]  # (the ▸ keeps the focus in the list drawn anew)
+    items = re.findall(r'<li class="history-version" data-open="0" data-v="(\d)" tabindex="0"[^>]*>([^<]*)</li>',
+                       shown[0][1])
     assert items == [("1", f"v1 · {when(t, '%H:%M')} · 불꽃 &lt;b&gt;크게&lt;/b&gt;"),
                      ("2", f"v2 · {when(t + 60, '%H:%M')} · 더 천천히"), ("3", f"v3 · {when(t + 125, '%H:%M')} · 조금 작게")], items
     assert out["folded"] == html
@@ -139,10 +141,18 @@ def test_opening_a_work_puts_its_drafts_in_the_history_and_plays_the_one_picked(
     r = out["row"]
     assert r["confirms"] == 1 and r["opened"] == ["h1", "h2", "h3"] and r["shown"] == 3 and r["last"] == "h3", r
     assert r["style"] == "reuse" and r["mark"] == "" and r["drafts"] == work, r
-    # a draft no longer kept: left out and said; v3 of the list is v2 of 이력 now
+    # a version focused, Enter: that version opened (another key: nothing)
+    assert out["otherKey"] == "history", out
+    e = out["enter"]
+    assert e["opened"] == ["h1", "h2", "h3"] and e["mode"] == "create" and e["shown"] == 1 and e["last"] == "h1", e
+    # a draft no longer kept: left out and said by its time and its request's start (its number would differ in 이력);
+    # v3 of the list is v2 of 이력 now
+    import time
     g = out["gone"]
-    assert [(d["v"], d["draftId"]) for d in g["drafts"]] == [(1, "h1"), (2, "h3")] and g["shown"] == 2 and g["last"] == "h3", g
-    assert "v2 시안은 더 읽을 수 없어 빼고 열었습니다" in out["toasts"], out["toasts"]
+    # (h3 shown: its preview played from the one kept since the row opened it)
+    assert [(d["v"], d["draftId"]) for d in g["drafts"]] == [(1, "h1"), (2, "h3")] and g["shown"] == 2, g
+    gone = time.strftime("%H:%M", time.localtime(1763350200 + 60))
+    assert f"{gone} 시안(더 천천히)은 더 읽을 수 없어 뺐습니다" in out["toasts"], out["toasts"]
     # another work, declined: nothing asked of the server, nothing changed
     d = out["declined"]
     assert d["confirms"] == 2 and d["opened"] == [] and d["mode"] == "history" and d["drafts"] == g["drafts"], d

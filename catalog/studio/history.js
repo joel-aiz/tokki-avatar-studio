@@ -26,7 +26,14 @@
     return { date: `${d.getFullYear()}-${historyPad(d.getMonth() + 1)}-${historyPad(d.getDate())}`,
              time: `${historyPad(d.getHours())}:${historyPad(d.getMinutes())}` };
   }
-  const HISTORY_EMPTY = "아직 만든 모션이 없습니다. 모션 탭의 '+'에서 만들면 여기에 모입니다";
+  // a draft left out of a work opened, as the toast says it: 「HH:MM 시안(요청 앞부분)」
+  const HISTORY_MISSED_CHARS = 12;
+  function historyMissed(d) {
+    const request = typeof d.request === "string" ? d.request : "";
+    const start = request.length > HISTORY_MISSED_CHARS ? request.slice(0, HISTORY_MISSED_CHARS) + "…" : request;
+    return `${historyWhen(d.created).time} 시안${start ? `(${start})` : ""}`;
+  }
+  const HISTORY_EMPTY ="아직 만든 모션이 없습니다. 모션 탭의 '+'에서 만들면 여기에 모입니다";
 
   async function renderHistoryTab() {
     $("history-offline").hidden = SERVER;
@@ -62,7 +69,7 @@
       const when = historyWhen(last.created), open = historyUnfolded.has(first.id);
       const saved = [...drafts].reverse().find((d) => typeof d.savedAs === "string" && d.savedAs)?.savedAs;
       const base = first.base ? (typeof first.baseLabel === "string" && first.baseLabel ? first.baseLabel : first.base) : "처음부터";
-      const versions = drafts.map((d, k) => `<li data-open="${i}" data-v="${k + 1}" title="v${k + 1}을 만들기 화면에서 엽니다">` +
+      const versions = drafts.map((d, k) => `<li class="history-version" data-open="${i}" data-v="${k + 1}" tabindex="0" title="v${k + 1}을 만들기 화면에서 엽니다">` +
         `v${k + 1} · ${historyWhen(d.created).time} · ${esc(d.request || "")}</li>`).join("");
       return `<li class="history-work" data-work="${i}">
         <div class="history-row" data-open="${i}" tabindex="0" title="이 작업을 만들기 화면에서 엽니다(가장 최근 버전)">` +
@@ -84,6 +91,7 @@
       const id = work.drafts[0].id;
       if (historyUnfolded.has(id)) historyUnfolded.delete(id); else historyUnfolded.add(id);
       renderHistoryList();
+      $("history-list").querySelector(`[data-fold="${Number(data.fold)}"]`)?.focus();  // (the list drawn anew: the focus kept on ▸)
       return;
     }
     if (data.open !== undefined) return openHistoryWork(Number(data.open), data.v !== undefined ? Number(data.v) : null);
@@ -94,11 +102,14 @@
     e.stopPropagation?.();
     historyAct({ ...el.dataset });
   };
+  // a row or a version focused (each is in the tab order): Enter or the space opens it, as a press does (the ▸ button's
+  // own keys are a button's)
   $("history-list").onkeydown = (e) => {
     const el = e.target;
-    if (!el?.classList?.contains("history-row") || (e.key !== "Enter" && e.key !== " ")) return;
+    const row = el?.classList?.contains("history-row"), version = el?.classList?.contains("history-version");
+    if (!(row || version) || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
-    historyAct({ open: el.dataset.open });
+    historyAct(version ? { open: el.dataset.open, v: el.dataset.v } : { open: el.dataset.open });
   };
 
   // a work opened in the maker: its drafts asked again (all at once), those read put in 이력 as v1…vN in make order
@@ -124,13 +135,14 @@
     const read = [], missed = [];
     got.forEach((r, k) => {
       if (r.status === "fulfilled" && r.value && r.value.draftId === ids[k]) read.push({ listed: k + 1, result: r.value });
-      else missed.push(`v${k + 1}`);
+      else missed.push(work.drafts[k]);
     });
     if (!read.length) {
       toast(`이 작업의 시안을 읽지 못했습니다${got[0]?.reason?.message ? `: ${got[0].reason.message}` : ""}`);
       return;
     }
-    if (missed.length) toast(`${missed.join(", ")} 시안은 더 읽을 수 없어 빼고 열었습니다`);
+    // (said by its time and the start of its request: its number in the list is not the one it would have had in 이력)
+    if (missed.length) toast(`${missed.map(historyMissed).join(", ")}은 더 읽을 수 없어 뺐습니다`);
     const entries = read.map(({ result }, k) => ({
       ...result, v: k + 1, request: typeof result.request === "string" ? result.request : "", images: 0,
       savedAs: typeof result.savedAs === "string" ? result.savedAs : null }));

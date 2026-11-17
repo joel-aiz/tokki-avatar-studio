@@ -1594,6 +1594,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.status = element("history-status").textContent;
     vm.runInContext('historyAct({fold: "0"})', sandbox);
     out.unfolded = element("history-list").innerHTML;
+    out.focused = [...seen.focused];  // (the ▸ found again in the list drawn anew: history-list:q here)
     vm.runInContext('historyAct({fold: "0"})', sandbox);
     out.folded = element("history-list").innerHTML;
     historyAnswer = { works: [], kept: 50 };
@@ -1631,6 +1632,17 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await vm.runInContext('historyAct({open: "0"})', sandbox);
     await settle();
     out.row = state();
+    // a version focused and Enter pressed: that version opened; a key other than Enter or the space: nothing
+    const key = (cls, data, k) => element("history-list").onkeydown({
+      key: k, preventDefault() {}, target: { classList: { contains: (c) => c === cls }, dataset: data } });
+    seen.opened = [];
+    vm.runInContext('mode = "history"', sandbox);
+    key("history-version", { open: "0", v: "1" }, "a");
+    await settle();
+    out.otherKey = vm.runInContext("mode", sandbox);
+    await key("history-version", { open: "0", v: "1" }, "Enter");
+    await settle();
+    out.enter = state();
     // a draft no longer kept: left out and said, the others v1, v2 (v3 of the list picked: v2 now)
     historyGone.add("h2");
     seen.opened = [];
