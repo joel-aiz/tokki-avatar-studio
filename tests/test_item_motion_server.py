@@ -1,4 +1,5 @@
-"""The 아이템 tab's endpoints (tools/studio_server.py: item_motion_info, item_motion_preview, item_motion_save): an
+"""The 악세사리 · 바디템 tabs' endpoints (tools/studio_server.py: item_motion_info, item_motion_preview,
+item_motion_save, run_item_plan): an
 item's own secondary motion edited apart from any avatar, previewed on the face, skin and hair of 편집's avatar, and
 written to catalog/accessory_parts.json (a copy of the tests' own here) with the item rigged again."""
 import json
@@ -113,30 +114,78 @@ def test_a_save_writes_the_settings_an_item_a_line_and_rigs_the_item_again(serve
     assert "backitem004" not in json.loads(path.read_text())
 
 
-def test_the_card_asks_the_ai_once_and_previews_and_saves_its_brief(server, parts, monkeypatch):  # noqa: F811
-    """지시서 만들기 is a job of the makers' queue (the fake connection answers the settings there are as a brief);
-    the preview and the save take the brief and turn it into settings with no AI (item_brief.rules_of)."""
+def test_the_card_asks_the_ai_once_and_previews_and_saves_its_plan(server, parts, monkeypatch):  # noqa: F811
+    """연출안 받기 is a job of the makers' queue (the fake connection answers the settings there are as a plan); the
+    preview and the save take the plan and turn it into settings with no AI (item_plan.brief_of_plan, rules_of); a
+    plan with an ask whose way is not picked is not saved."""
     path, queued = parts
-    job = server.post("/api/item-motion/brief", {"item": "backitem004", "request": "날개를 크게"}, expect=202)
-    assert job["action"] == "itembrief"
+    info = server.post("/api/item-motion/item", {"item": "backitem004"})
+    assert [i["source"]["kind"] for i in info["plan"]["items"]] == ["flap_L", "flap_R"]
+    assert all(i["base"] and len(i["options"]) == 1 and i["options"][0]["on"] for i in info["plan"]["items"])
+    job = server.post("/api/item-motion/plan", {"item": "backitem004", "request": "날개를 크게"}, expect=202)
+    assert job["action"] == "itemplan"
     done = server.wait(job["id"])
     assert done["state"] == "done", done["message"]
-    brief = done["result"]["brief"]
-    assert [p["keep"] for p in brief["parts"]] == ["flap_L", "flap_R"] and done["result"]["usage"]["costUsd"] == 0
+    plan = done["result"]["plan"]
+    assert [i["source"]["kind"] for i in plan["items"]] == ["flap_L", "flap_R"] and done["result"]["usage"]["costUsd"] == 0
+    assert done["result"]["request"] == "날개를 크게"
     for body in ({"item": "backitem004", "request": " "}, {"item": "top005", "request": "x"},
-                 {"item": "backitem004", "request": "x" * 2001}):
-        assert server.post("/api/item-motion/brief", body, expect=400)["error"], body
-    # the left wing made the item's own tilt, strong; the right one kept
-    brief["parts"][0].update(move="tilt", strength="strong", **{"from": 0, "to": 30}, pivot="right")
+                 {"item": "backitem004", "request": "x" * 2001}, {"item": "backitem004", "request": "x", "planRequest": "y"},
+                 {"item": "backitem004", "request": "x", "plan": {"items": "x"}}):
+        assert server.post("/api/item-motion/plan", body, expect=400)["error"], body
+    # the left wing given a choice of the item's own strong tilt, picked; the right one kept
+    plan["items"][0]["options"].append({"id": "big", "label": "크게 까딱", "about": "크게 들렸다 내려옵니다", "on": True,
+                                        "move": {"move": "tilt", "strength": "strong", "repeat": "loop", "from": 0,
+                                                 "to": 30, "count": 1, "pivot": "right", "reverse": False}})
+    plan["items"][0]["options"][0]["on"] = False
     monkeypatch.setattr(studio_server, "ensure_items", lambda catalog, selections, label: [])
     seen = []
     monkeypatch.setattr(catalog_rig, "item_preview", lambda catalog, selection, slot, item, rules, head_box, work:
                         seen.append(rules) or ({"layers": []}, []))
-    got = server.post("/api/item-motion/preview", {"item": "backitem004", "brief": brief,
+    got = server.post("/api/item-motion/preview", {"item": "backitem004", "plan": plan,
                                                    "selection": {"faceexpression": "faceexpression001-01"}})
     assert set(got["rules"]) == {"u_backitem004_1", "flap_R"} and seen[-1] == got["rules"]
     assert got["rules"]["u_backitem004_1"]["move"]["amount"] == 14.4
-    saved = server.post("/api/item-motion/save", {"item": "backitem004", "brief": brief})
+    # an ask with no way picked: previewed, not saved
+    asked = {**plan, "asks": [{"asked": "꼬리 살랑", "why": "꼬리가 없습니다", "ways": [], "picked": None}]}
+    server.post("/api/item-motion/preview", {"item": "backitem004", "plan": asked,
+                                             "selection": {"faceexpression": "faceexpression001-01"}})
+    stopped = server.post("/api/item-motion/save", {"item": "backitem004", "plan": asked}, expect=400)
+    assert stopped["error"] == "그대로 만들 수 없는 요청의 만들 방법을 골라 주세요" and queued == []
+    saved = server.post("/api/item-motion/save", {"item": "backitem004", "plan": plan})
     assert json.loads(path.read_text())["backitem004"] == saved["rules"] == got["rules"]
-    info = server.post("/api/item-motion/item", {"item": "backitem004"})  # (the card of what was saved)
-    assert [p["move"] for p in info["brief"]["parts"]] == ["tilt", "keep"]
+    # the right wing taken out (✕): its motion gone
+    plan["items"][1]["removed"] = True
+    gone = server.post("/api/item-motion/save", {"item": "backitem004", "plan": plan})
+    assert set(gone["rules"]) == {"u_backitem004_1"}
+
+
+def test_a_refine_keeps_what_has_no_comment(server, monkeypatch):  # noqa: F811
+    """다시 다듬기 with the same request: an item with no comment comes back as the designer left it, a commented one
+    is the AI's, marked 코멘트 반영; with another request the AI's plan as it is (the card and the request it was
+    asked with go to the AI)."""
+    import motion_ai
+    info = server.post("/api/item-motion/item", {"item": "backitem004"})
+    card = info["plan"]
+    card["items"][0]["removed"] = True
+    card["items"][1]["comment"] = "더 크게"
+    told = []
+
+    def ask(request, item, layers, rules, picture, card=None, card_request=None):
+        told.append((request, card, card_request))
+        answer = {"read": "날개를 크게", "items": [
+            {**{k: v for k, v in i.items() if k not in ("removed", "comment", "revised", "base")},
+             "title": f"새 {i['title']}", "options": [{k: v for k, v in o.items() if k != "said"} for o in i["options"]]}
+            for i in info["plan"]["items"]], "asks": []}
+        return {"plan": answer, "usage": motion_ai._usage(0, 0, cost=0.0), "mode": "fake"}
+    monkeypatch.setattr(motion_ai, "ask_item_plan", ask)
+    done = server.wait(server.post("/api/item-motion/plan", {"item": "backitem004", "request": "날개를 크게",
+                                                             "plan": card, "planRequest": "날개를 크게"})["id"])
+    left, right = done["result"]["plan"]["items"]
+    assert left["removed"] is True and left["title"] == "왼쪽 날개" and left["revised"] is False  # (as left)
+    assert right["title"] == "새 오른쪽 날개" and right["revised"] is True and right["comment"] == ""  # (rewritten)
+    assert told[-1][1]["items"][1]["comment"] == "더 크게" and told[-1][2] == "날개를 크게"
+    done = server.wait(server.post("/api/item-motion/plan", {"item": "backitem004", "request": "날개를 작게",
+                                                             "plan": card, "planRequest": "날개를 크게"})["id"])
+    assert [i["title"] for i in done["result"]["plan"]["items"]] == ["새 왼쪽 날개", "새 오른쪽 날개"]
+    assert not any(i["removed"] or i["revised"] for i in done["result"]["plan"]["items"])

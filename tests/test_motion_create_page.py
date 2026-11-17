@@ -118,7 +118,7 @@ def test_the_history_tab_lists_a_row_a_work_and_unfolds_its_versions():
     assert items == [("1", f"v1 · {when(t, '%H:%M')} · 불꽃 &lt;b&gt;크게&lt;/b&gt;"),
                      ("2", f"v2 · {when(t + 60, '%H:%M')} · 더 천천히"), ("3", f"v3 · {when(t + 125, '%H:%M')} · 조금 작게")], items
     assert out["folded"] == html
-    assert out["empty"] == ("<li class=\"history-work empty\">히스토리가 없습니다. 모션 탭의 &#39;+&#39;에서 모션을 만들면 "
+    assert out["empty"] == ("<li class=\"history-work empty\">히스토리가 없습니다. 아바타 탭의 &#39;+&#39;에서 모션을 만들면 "
                             "여기에 모입니다</li>"), out["empty"]
     # (a list that cannot be read is said in the list too; a server started before the tab is asked to start again)
     assert out["old"] == ("<li class=\"history-work empty\">히스토리를 불러오지 못했습니다. 스튜디오 서버가 이 기능보다 "
@@ -170,12 +170,15 @@ def test_opening_a_work_puts_its_drafts_in_the_history_and_plays_the_one_picked(
 def test_the_history_tab_comes_after_the_joints_lab():
     html = (ROOT / "catalog" / "viewer.html").read_text()
     modes = re.findall(r'<button type="button" data-mode="(\w+)"', html)
-    assert modes == ["edit", "saved", "motion", "rig", "items", "lab", "history", "acting", "chat", "check",
-                     "package"], modes
+    assert modes == ["edit", "saved", "motion", "accitems", "bodyitems", "rig", "lab", "history", "acting", "chat",
+                     "check", "package"], modes
     assert '<button type="button" data-mode="history" aria-pressed="false">히스토리</button>' in html
     assert re.search(r'id="panel-history"[^>]*\bhidden\b', html) and 'id="history-offline"' in html
     assert html.index('src="studio/brief.js"') < html.index('src="studio/history.js"') < html.index('src="studio/main.js"')
-    assert "움직임 (모션, 리깅, 아이템, 모아보기, 히스토리)" in html
+    assert "움직임 (아바타, 악세사리, 바디템, 리깅, 모아보기, 히스토리)" in html
+    # (the 움직임 group: 아바타 first, then the items' tabs as 편집 groups them)
+    for mode, label in (("motion", "아바타"), ("accitems", "악세사리"), ("bodyitems", "바디템")):
+        assert f'<button type="button" data-mode="{mode}" aria-pressed="false">{label}</button>' in html
 
 
 def test_the_history_shows_the_way_and_the_draft_a_draft_went_on_from():
@@ -361,9 +364,9 @@ PLAN_REFINE = "새 그림이 더해지는 방법을 골랐습니다. 「다시 �
 
 
 def plan_item(html, item):
-    """The HTML of one item of the plan card (its <div> up to the next item's)."""
+    """The HTML of one item of a plan card (its <div> up to the next item's, the length, an ask or the card's hint)."""
     m = re.search(rf'<div class="plan-item[^"]*" data-item="{item}"(.*?)(?=<div class="plan-item[ "][^>]*data-item=|'
-                  rf'<div class="plan-item plan-length)', html, re.S)
+                  rf'<div class="plan-item plan-length|<div class="plan-ask|<p class="plan-)', html, re.S)
     assert m, (item, html)
     return m.group(0)
 
@@ -1317,3 +1320,78 @@ def test_a_failed_preview_stops_the_draft_shown_before():
     out = run("preview-fail")
     assert out["stills"] == 1 and out["played"] == 0, out
     assert "미리보기를 만들지 못했습니다" in out["status"] and "v2" in out["status"], out
+
+
+# ---------------------------------------------------------------- 악세사리 · 바디템 (items.js)
+def test_the_item_tabs_show_their_slots_and_an_items_saved_motion_as_a_plan():
+    """악세사리 shows 헤드웨어 · 헤드템 · 페이스템, 바디템 아이템 · 백아이템; an item picked opens its saved motion as a plan
+    card: each part in a sentence, 「지금 있는 움직임」, its one choice 「지금 그대로」 (the server's sentence not said twice).
+    The AI's card marks 핵심, says each choice's move in the server's words, and its words are escaped; the button
+    reads 「다시 연출안 생성하기」 over it. Another tab's slots: the item goes."""
+    out = run("item-card")
+    assert out["acc"] == [["헤드웨어", True], ["헤드템", False], ["페이스템", False]], out["acc"]
+    assert out["body"] == [["아이템", True], ["백아이템", False]], out["body"]
+    assert out["title"] == "백아이템 · backitem004" and out["button"] == "연출안 받기", out
+    saved = out["saved"]
+    left = plan_item(saved, "p1")
+    assert '<span class="plan-tag" title="이 아이템이 지금 하는 움직임입니다">지금 있는 움직임</span>' in left, left
+    assert "<b>지금 그대로</b><br>저장된 움직임을 그대로 둡니다" in left and "item-said" not in left, left
+    assert "참고: 지금 이 아이템이 쓰는 「날개 파닥임」 움직임입니다" in left, left
+    assert "프리뷰 박스 1개 · 화면 왼쪽만" in left and 'data-act="pick"' in left and ">프리뷰에서 고르기</button>" in left, left
+    assert 'name="item-side-p1"' in left and "가운데에 걸친 그림은 한쪽만" in left, left  # (an element across the middle)
+    assert "저장된 움직임입니다" in saved and 'data-act="save"' in saved and 'data-act="refine"' in saved, saved
+    ai = out["ai"]
+    assert re.search(r'<div class="plan-item key[ "][^>]*data-item="p1"', ai) and "plan-key" not in plan_item(ai, "p2"), ai
+    assert '<span class="item-said">→ &lt;u&gt;말&lt;/u&gt;</span>' in ai, ai
+    for raw in ("<img src=x", "<b>왼쪽", "<i>크게", "<u>말", "<script>", "<s>고침"):
+        assert raw not in ai, raw
+    assert "그대로는 만들 수 없는 요청: 「&lt;script&gt;x&lt;/script&gt;」" in ai and 'name="item-ask-0"' in ai, ai
+    assert out["aiButton"] == "다시 연출안 생성하기", out
+    assert out["otherTab"] == {"info": None, "card": None, "editor": True}, out["otherTab"]
+
+
+def test_the_item_cards_choices_preview_at_once_and_stop_a_save_as_the_server_would():
+    """A choice, ✕, the side and the places picked on the preview's boxes change the card and the preview with no AI
+    (the card's plan sent); a part with no place moves nothing (left out of the preview) and stops 저장, then an ask
+    with no way picked; 저장 sends the plan and opens the saved settings' card again; 되돌리기 brings that back."""
+    out = run("item-acts")
+    option = out["option"]
+    assert option["previews"] == 1 and option["body"]["item"] == "backitem004", option
+    on = [o["id"] for o in option["body"]["plan"]["items"][0]["options"] if o["on"]]
+    assert on == ["now"] and re.search(r'<div class="plan-item key changed"[^>]*data-item="p1"', option["card"]), option
+    assert out["removed"]["removed"] is True and "뺀 부분입니다. 저장하면 이 움직임이 없어지고" in out["removed"]["card"], out["removed"]
+    assert out["side"] == ""
+    pick = out["pick"]
+    assert pick["focus"] == "p1" and pick["overlay"] is False and pick["boxes"].count('class="el on"') == 1, pick
+    assert out["picked"] == [1, 2]  # (the smaller box under the press: the star)
+    assert out["empty"] == {"previewed": ["p2"], "block": "왼쪽 날개: 움직일 곳을 프리뷰에서 하나 이상 골라 주세요"}, out["empty"]
+    assert out["emptySave"] == {"posts": 0, "toast": "왼쪽 날개: 움직일 곳을 프리뷰에서 하나 이상 골라 주세요"}, out["emptySave"]
+    assert out["askBlock"] == "그대로 만들 수 없는 요청의 만들 방법을 골라 주세요" and out["wayBlock"] == "", out
+    assert out["comment"] == "다시 다듬기 (코멘트 1)", out
+    save = out["save"]
+    assert save["item"] == "backitem004" and save["plan"]["asks"][0]["picked"] == "body", save
+    assert save["plan"]["items"][1]["comment"] == "더 천천히" and save["plan"]["items"][0]["elements"] == [1], save
+    assert out["afterSave"] == {"infos": 2, "fromAi": False, "saved": True}, out["afterSave"]
+    assert out["edited"] is False and out["reverted"] is True, out
+
+
+def test_asking_for_an_items_plan_and_refining_it():
+    """연출안 받기 sends the item and the request (no card); over the AI's card the button reads 「다시 연출안 생성하기」
+    and asks first (취소 sends nothing); 다시 다듬기 sends the card as left with its comments and the request it was
+    asked with; the saved card changed asks first too; refined by its comments alone it goes with a request of its own."""
+    out = run("item-ask")
+    assert out["first"] == {"took": True, "yeses": 0} and out["body"] == {"item": "backitem004", "request": "날개를 크게"}, out
+    came = out["came"]
+    assert came["fromAi"] is True and came["request"] == "날개를 크게" and came["button"] == "다시 연출안 생성하기", came
+    assert came["toast"] == "연출안을 받았습니다 (0초, 약 $0.012)" and "Claude가 쓴 안입니다" in came["card"], came
+    assert "고친 곳 1" in came["card"] and "&lt;b&gt;꼬리&lt;/b&gt;" in came["card"], came
+    anew = out["anew"]
+    assert anew["took"] is False and anew["plans"] == 1 and anew["yes"]["title"] == "연출안을 다시 생성할까요?", anew
+    assert anew["yes"]["opts"] == {"ok": "다시 하기", "cancel": "취소"} and "저장된 움직임은 그대로 남습니다" in anew["yes"]["text"], anew
+    refine = out["refine"]
+    assert refine["request"] == "날개를 크게" and refine["planRequest"] == "날개를 크게", refine
+    assert refine["plan"]["items"][1]["comment"] == "더 천천히", refine
+    assert out["savedEdited"] == {"yes": "연출안을 받을까요?", "plans": 2}, out["savedEdited"]
+    by = out["byComments"]
+    assert by["request"] == "코멘트대로 고쳐 주세요" and "planRequest" not in by, by
+    assert by["plan"]["items"][0]["comment"] == "더 크게", by

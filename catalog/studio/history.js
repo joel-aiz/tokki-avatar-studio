@@ -33,7 +33,7 @@
     const start = request.length > HISTORY_MISSED_CHARS ? request.slice(0, HISTORY_MISSED_CHARS) + "…" : request;
     return `${historyWhen(d.created).time} 시안${start ? `(${start})` : ""}`;
   }
-  const HISTORY_EMPTY = "히스토리가 없습니다. 모션 탭의 '+'에서 모션을 만들면 여기에 모입니다";
+  const HISTORY_EMPTY = "히스토리가 없습니다. 아바타 탭의 '+'에서 모션을 만들면 여기에 모입니다";
   const HISTORY_LOADING = "히스토리를 읽는 중…";
   const HISTORY_FAILED = "히스토리를 불러오지 못했습니다";
   // (a server started before the history tab has no list: 404. It is started again to have one)

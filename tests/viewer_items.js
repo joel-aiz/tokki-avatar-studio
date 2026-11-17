@@ -1,0 +1,90 @@
+// Open the studio's 바디템 tab, pick backitem004 and use its plan card in Chrome: the slots, the saved motion's parts, a
+// title row folding its part, a comment typed and kept past Tab, a side picked with the focus kept, 「프리뷰에서 고르기」
+// and a box pressed on the preview, what stops 저장, 연출안 받기 (the server's fake connection) and 「다시 연출안
+// 생성하기」 asking first. The preview's POST is stood in for in the page (recorded, a Lottie of no layer back): the
+// item is not rigged here.
+// usage: node tests/viewer_items.js <viewer url>
+const puppeteer = require('../tools/node_modules/puppeteer-core');
+
+(async () => {
+  const [url] = process.argv.slice(2);
+  const browser = await puppeteer.launch({
+    executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new' });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1400, height: 1000 });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e.message || e)));
+    await page.goto(url, { waitUntil: 'networkidle0' });
+    await page.evaluate(() => window.studioSetsReady);
+    await page.evaluate(() => {
+      const real = fetchJson;
+      window.__previews = [];
+      fetchJson = async (u, opts) => {
+        if (u !== 'api/item-motion/preview') return real(u, opts);
+        window.__previews.push(JSON.parse(opts.body));
+        return { lottie: { v: '5.7.0', fr: 30, ip: 0, op: 60, w: 545, h: 763, layers: [] }, frames: 60, missing: [], made: [], fixes: [] };
+      };
+    });
+    const out = { errors };
+    await page.click('#modes button[data-mode="bodyitems"]');
+    await page.waitForSelector('#items-slots button');
+    out.slots = await page.$$eval('#items-slots button', (bs) => bs.map((b) => b.textContent));
+    await page.evaluate(() => [...document.querySelectorAll('#items-slots button')].find((b) => b.textContent === '백아이템').click());
+    await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'backitem004'));
+    await page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')]
+      .find((c) => c.querySelector('.name')?.textContent === 'backitem004').click());
+    await page.waitForSelector('#items-card .plan-item');
+    const card = () => page.evaluate(() => ({
+      titles: [...document.querySelectorAll('#items-card .plan-item-head > b')].map((b) => b.textContent),
+      folded: [...document.querySelectorAll('#items-card .plan-item')].map((i) => i.classList.contains('folded')),
+      refine: document.querySelector('#items-card button[data-act="refine"]').textContent,
+      block: document.querySelector('#items-card .plan-block').hidden ? '' : document.querySelector('#items-card .plan-block').textContent,
+      save: document.querySelector('#items-card button[data-act="save"]').disabled,
+      where: [...document.querySelectorAll('#items-card .item-where')].map((w) => w.textContent),
+      ask: document.getElementById('btn-items-plan').textContent,
+      focus: document.activeElement && { act: document.activeElement.dataset.act, side: document.activeElement.dataset.side,
+                                         item: document.activeElement.dataset.item, tag: document.activeElement.tagName },
+    }));
+    out.opened = await card();
+    // a title row pressed (not on its buttons): its part folds, and again opens
+    await page.click('#items-card .plan-item[data-item="p1"] .plan-item-head > b');
+    out.folded = (await card()).folded;
+    await page.click('#items-card .plan-item[data-item="p1"] .plan-item-head > b');
+    // a comment typed, then Tab: kept, counted, the card not drawn over the typing
+    await page.click('#items-card button[data-act="comment-open"][data-item="p1"]');
+    await page.keyboard.type('더 천천히');
+    await page.keyboard.press('Tab');
+    out.comment = { value: await page.$eval('#items-card textarea[data-item="p1"]', (t) => t.value), ...(await card()) };
+    // the side: 화면 오른쪽 picked, the focus on it after the card is drawn again; the preview asked with it
+    const previews = await page.evaluate(() => window.__previews.length);
+    await page.click('#items-card input[data-act="side"][data-item="p1"][data-side="R"]');
+    await page.waitForFunction((n) => window.__previews.length > n, {}, previews);
+    out.side = { ...(await card()), sent: await page.evaluate(() => window.__previews.at(-1).plan.items[0].side) };
+    // 「프리뷰에서 고르기」: the boxes over the preview; the box pressed drops the only element: 저장 stopped
+    await page.click('#items-card button[data-act="pick"][data-item="p1"]');
+    out.overlay = await page.evaluate(() => ({ shown: !document.getElementById('item-overlay').hidden,
+                                               on: document.querySelectorAll('#item-overlay rect.on').length }));
+    const box = await page.$eval('#item-overlay rect.on', (r) => { const b = r.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + 8 }; });
+    await page.mouse.click(box.x, box.y);
+    out.dropped = await card();
+    await page.mouse.click(box.x, box.y);  // (and back)
+    // 연출안 받기 over the saved card changed: asked first (its changes go), 다시 하기; the fake connection answers the
+    // saved settings as a plan; then 「다시 연출안 생성하기」 asks first, 취소
+    await page.type('#items-request', '날개를 크게');
+    await page.click('#btn-items-plan');
+    await page.waitForFunction(() => !document.getElementById('ask-yes').hidden);
+    out.askedSaved = await page.$eval('#ask-yes-title', (t) => t.textContent);
+    await page.click('#ask-yes-ok');
+    await page.waitForFunction(() => document.getElementById('btn-items-plan').textContent === '다시 연출안 생성하기', { timeout: 60000 });
+    out.came = await card();
+    await page.click('#btn-items-plan');
+    out.asked = await page.evaluate(() => ({ shown: !document.getElementById('ask-yes').hidden,
+                                             title: document.getElementById('ask-yes-title').textContent }));
+    await page.click('#ask-yes-cancel');
+    out.cancelled = await page.evaluate(() => document.getElementById('ask-yes').hidden);
+    process.stdout.write(JSON.stringify(out));
+  } finally {
+    await browser.close();
+  }
+})();

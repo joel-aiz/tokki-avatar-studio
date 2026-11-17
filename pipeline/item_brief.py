@@ -1,16 +1,14 @@
-"""The 아이템 tab's brief: an item's secondary motion said in the designer's words and chips, not element ids.
+"""The item's brief: its moving parts as the server turns them into the item's settings, in element numbers.
 
-The designer writes a request; the AI is asked once (motion_ai.ask_item_brief) for a brief: the moving parts of
-the item, each with a name, the elements it is made of (by the numbers drawn on a picture of the item:
-item_picture), a side, a move (one of accessories.MOVES, or "keep": the code's kind it moves by now, as it is), a
-strength, repeating or once, the frames it moves over, how many times, a pivot and a direction. The designer edits
-the chips; the server turns the brief into the item's settings with no AI (rules_of) for the preview and the save.
-A part that keeps its code kind stays that kind (shared with the other items of it); any other move is the item's
-own (u_<item>_<n>), so a change here moves this item alone.
+A part has a name, the elements it is made of (by the numbers drawn on a picture of the item: item_picture), a side,
+a move (one of accessories.MOVES, or "keep": the code's kind it moves by now, as it is), a strength, repeating or once,
+the frames it moves over, how many times, a pivot and a direction. The 악세사리 · 바디템 tabs' plan (item_plan) is said
+in sentences and choices; the server makes it a brief (item_plan.brief_of_plan) and the brief the item's settings with
+no AI (clean_brief, then rules_of) for the preview and the save. A part that keeps its code kind stays that kind
+(shared with the other items of it); any other move is the item's own (u_<item>_<n>), so a change moves this item alone.
 """
 import copy
 import io
-import json
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -24,30 +22,6 @@ REPEATS = ("loop", "once")
 SIDES = ("", "L", "R")
 KEEP = "keep"
 PICTURE_SIDE = 900  # px: the longest side of the picture the AI is shown
-
-BRIEF_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["note", "parts", "impossible"],
-    "properties": {
-        "note": {"type": "string"},
-        "parts": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False,
-            "required": ["name", "elements", "side", "move", "keep", "strength", "repeat", "from", "to", "count",
-                         "pivot", "reverse"],
-            "properties": {
-                "name": {"type": "string"},
-                "elements": {"type": "array", "items": {"type": "integer"}},
-                "side": {"type": "string", "enum": list(SIDES)},
-                "move": {"type": "string", "enum": [KEEP, *accessories.MOVES]},
-                "keep": {"type": "string"},
-                "strength": {"type": "string", "enum": list(STRENGTHS)},
-                "repeat": {"type": "string", "enum": list(REPEATS)},
-                "from": {"type": "integer"}, "to": {"type": "integer"}, "count": {"type": "integer"},
-                "pivot": {"type": "string", "enum": list(accessories.MOVE_PIVOTS)},
-                "reverse": {"type": "boolean"}}}},
-        "impossible": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False, "required": ["asked", "why"],
-            "properties": {"asked": {"type": "string"}, "why": {"type": "string"}}}}}}
-
 
 # ---------------------------------------------------------------- the item's elements
 def elements_of(layers):
@@ -327,87 +301,10 @@ def clash(rules):
     return None
 
 
-# ---------------------------------------------------------------- what the AI is told
-SYSTEM_TEXT = """\
-You plan the secondary motion of one item of a cartoon avatar app: a back item, a held item, a hat, a hood, a face \
-item. Some of its parts move on their own, over whatever the avatar does. You answer with a brief, a JSON object \
-of the given schema; the studio turns it into the item's settings with no further AI, and the designer edits it.
-
-The picture shows the item alone, each drawn element boxed with its number, the screen's middle a dashed line. \
-"L" and "R" are the left and right of the picture (the screen), not the avatar's own. Pick a part by its \
-element numbers. One element may span both sides (two wings drawn as one shape): give it with side "L" or "R" to \
-move one side of it; side "" moves all of it. Two parts never move the same element on the same side.
-
-Each part: a short Korean name a designer would use ("왼쪽 날개", "별", "귀 끝"), its elements, a side, a move and \
-how it moves:
-{moves}
-- "keep": the part goes on moving as it does now by the code's kind named in "keep" (the item's current parts are \
-listed below with their kinds). Use it for a part the request does not ask to change. For a part the request changes, \
-pick a move instead and still name in "keep" the kind it was (its hand and layer are kept); a new part has keep "".
-- strength: "weak", "normal" or "strong" (times 0.6, 1, 1.8 of the move's usual size, within its most).
-- repeat: "loop" repeats every {period} frames (one second); "once" is done once from the motion's start, within \
-{once} frames, then stays still. Big moves are once; small ones may loop.
-- from, to: the frames it moves over (within {period} for a loop, {once} for once); the rest it keeps still. It \
-needs at least the move's frames for each time.
-- count: how many times in from..to (1 to 3).
-- pivot: where it turns or grows from: {pivots}. "parent" is where it is attached (the hand that holds it).
-- reverse: the other way round (a pair's other side mirrors: the right wing reversed when the left is not; down \
-for float and bounce; smaller for breathe).
-
-Keep to the house style: slow and calm, a move and then a rest, never on and on; turns are slight; a hard thing \
-(a sword, a stick, an ice cream) is never bent, only turned or moved as one; spinning is for things that really \
-spin. A part only moves if the picture has it as its own elements: what is asked of a thing that is not drawn \
-apart, or of a shape not drawn at all (sparkles, rain, a tail), goes into "impossible" with the reason in Korean \
-(at most {impossible}), and parts that can be made are made. "note": one Korean sentence of how you read the request.
-"""
-
-
-def system_text():
-    moves = "\n".join(f'- "{k}" ({v["label"]}): {MOVE_ABOUT[k]}; at most {v["max"]}{v["unit"]}, at least {v["span"]} '
-                      f'frames a time' for k, v in accessories.MOVES.items())
-    return SYSTEM_TEXT.format(moves=moves, period=accessories.PERIOD, once=accessories.ONCE_FRAMES,
-                              pivots=", ".join(accessories.MOVE_PIVOTS), impossible=IMPOSSIBLE_MAX)
-
-
+# ---------------------------------------------------------------- what the AI is told of the moves (item_plan)
 MOVE_ABOUT = {"swing": "turns one way, then the other, then back (a pendulum, a wand waved)",
               "tilt": "turns one way and back (a wing lifted, an ear flicked)",
               "float": "rises and comes back down (a cloud, a balloon)",
               "breathe": "grows and comes back (a heart, a jelly)",
               "blink": "fades and comes back (a light, a glow)",
               "bounce": "hops up, comes down, a small hop again"}
-
-
-def build_messages(request, item, layers, rules, picture, previous=None):
-    """(system text, content blocks) of an item brief's request: the picture, the elements' numbers and boxes, the
-    item's parts now (brief_of_rules), the brief the designer has open (previous), the request."""
-    import base64
-    elements = elements_of(layers)
-    now = [{k: p[k] for k in ("keep", "elements", "side", "move")} for p in brief_of_rules(rules, layers)["parts"]]
-    fixed = [k for k in rules if k in accessories.GENERATED or k in accessories.TRACK_KINDS]
-    text = [f"Item: {item}.",
-            "Elements (number: box x0, y0, x1, y1 in px of the avatar's canvas; across: spans the middle): " +
-            "; ".join(f'{e["n"]}: {", ".join(f"{v:g}" for v in e["box"])}{" across" if e["across"] else ""}'
-                      for e in elements),
-            "Its moving parts now (keep: the kind each moves by): " +
-            (json.dumps(now, ensure_ascii=False) if now else "none")]
-    if fixed:
-        text.append(f"Drawn by the code around it and kept as they are (not parts of the brief): {', '.join(fixed)}.")
-    if previous:
-        text.append("The brief the designer has now (change it as the request asks): " +
-                    json.dumps(previous, ensure_ascii=False))
-    text.append(f"Request: {request}")
-    content = [{"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                            "data": base64.b64encode(picture).decode()}},
-               {"type": "text", "text": "\n\n".join(text)}]
-    return system_text(), content
-
-
-def fake_brief(rules, layers):
-    """The fake connection's answer: the settings there are as a brief, else the first element tilted."""
-    brief = brief_of_rules(rules, layers)
-    if not brief["parts"] and elements_of(layers):
-        brief["parts"] = [{"name": "부분 1", "elements": [1], "side": "", "move": "tilt", "keep": "", "strength": "normal",
-                           "repeat": "loop", "from": 0, "to": 20, "count": 1, "pivot": "bottom", "reverse": False}]
-    for p in brief["parts"]:
-        p.pop("amount", None)  # (as the AI answers: no amount)
-    return {**brief, "note": "연결 방식 fake: 지금 설정을 지시서로 옮김"}

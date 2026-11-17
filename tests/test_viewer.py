@@ -201,6 +201,38 @@ def test_lottie_frames_draws_a_lottie_from_outside_without_its_expressions_or_ou
     assert control["asked"] == files and control["hits"] == files, control
 
 
+def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
+    """바디템: the slots of the tab, an item's saved motion as a plan card, a title row folding its part, a comment kept
+    past Tab, a side picked with the focus kept (and previewed), the preview's boxes picking where it moves (none left
+    stops 저장), 연출안 받기 with the fake connection and 「다시 연출안 생성하기」 asking first (tests/viewer_items.js)."""
+    (tmp_path / "drafts").mkdir()
+    for server in run_server(store, {"MOTION_AI": "fake", "AVATAR_MOTION_DRAFTS_DIR": str(tmp_path / "drafts")}):
+        done = subprocess.run(["node", str(ROOT / "tests" / "viewer_items.js"), server],
+                              capture_output=True, text=True, cwd=ROOT)
+        assert done.returncode == 0, done.stderr[-3000:]
+        out = json.loads(done.stdout)
+    assert out["errors"] == [], out["errors"]
+    assert out["slots"] == ["아이템", "백아이템"], out["slots"]
+    opened = out["opened"]
+    assert opened["titles"] == ["왼쪽 날개", "오른쪽 날개"] and opened["ask"] == "연출안 받기", opened
+    assert opened["save"] is True and opened["block"] == "", opened  # (nothing changed: nothing to save)
+    assert out["folded"] == [True, False], out["folded"]
+    comment = out["comment"]
+    # (a comment is no change to save: it goes to 다시 다듬기, never into the settings)
+    assert comment["value"] == "더 천천히" and comment["refine"] == "다시 다듬기 (코멘트 1)" and comment["save"] is True, comment
+    side = out["side"]
+    assert side["sent"] == "R" and side["focus"] == {"act": "side", "side": "R", "item": "p1", "tag": "INPUT"}, side
+    assert side["save"] is False, side  # (the side changed: something to save)
+    assert side["where"][0].startswith("움직이는 곳: 프리뷰 박스 1개 · 화면 오른쪽만"), side
+    assert out["overlay"] == {"shown": True, "on": 1}, out["overlay"]
+    dropped = out["dropped"]
+    assert dropped["where"][0].startswith("움직이는 곳: 아직 고르지 않았습니다"), dropped
+    assert dropped["block"] == "왼쪽 날개: 움직일 곳을 프리뷰에서 하나 이상 골라 주세요" and dropped["save"] is True, dropped
+    assert out["askedSaved"] == "연출안을 받을까요?", out  # (the saved card had been changed)
+    assert out["came"]["ask"] == "다시 연출안 생성하기" and out["came"]["titles"] == ["왼쪽 날개", "오른쪽 날개"], out["came"]
+    assert out["asked"] == {"shown": True, "title": "연출안을 다시 생성할까요?"} and out["cancelled"] is True, out
+
+
 def test_every_tab_opens_without_a_script_error(store, tmp_path):  # noqa: F811
     """The page's scripts (catalog/studio/*.js) share one scope: each tab opens, its own panel shown, and nothing
     one script uses of another is missing. The scripts come never from the browser's cache (a page would mix old
@@ -218,9 +250,10 @@ def every_tab_opens(server):
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["errors"] == []
-    assert shown["modes"] == ["edit", "saved", "motion", "rig", "items", "lab", "history", "acting", "chat", "check",
-                              "package"]
-    assert all(panels == [f"panel-{m}"] for m, panels in shown["tabs"].items()), shown["tabs"]
+    assert shown["modes"] == ["edit", "saved", "motion", "accitems", "bodyitems", "rig", "lab", "history", "acting", "chat",
+                              "check", "package"]
+    panel = {"accitems": "panel-items", "bodyitems": "panel-items"}  # (악세사리 and 바디템: one panel, their own slots)
+    assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in shown["tabs"].items()), shown["tabs"]
     base = server.rsplit("/", 1)[0]
     for path, cached in (("studio/main.js", False), ("rig_engine.js", False), ("vendor/lottie.min.js", True)):
         with urllib.request.urlopen(f"{base}/{path}", timeout=10) as r:

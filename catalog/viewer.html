@@ -9,7 +9,7 @@
     편집         pick items by editor tab; the avatar on the left updates
     세트         저장한 세트: named combinations kept in sets/ (저장하기, set file export/import); pick one to load
                  랜덤으로 만들기: a grid of random avatars (chosen slots can stay as they are); pick one, save it as a set
-  The tabs are grouped by what they are for: 아바타 (편집, 세트), 움직임 (모션, 리깅, 아이템, 모아보기, 히스토리), 연기 (액팅, 채팅),
+  The tabs are grouped by what they are for: 아바타 (편집, 세트), 움직임 (아바타, 악세사리, 바디템, 리깅, 모아보기, 히스토리), 연기 (액팅, 채팅),
   출시 (점검, 패키지).
   The current combination is also kept in the page address (#...), so a reload
   or a bookmark reopens it.
@@ -444,7 +444,7 @@
   .card.new-motion .plus { aspect-ratio: 200 / 280; display: grid; place-items: center; border: 1.5px dashed var(--line);
                            border-radius: 10px; font-size: 44px; font-weight: 300; color: var(--muted); }
   .card.new-motion:hover .plus { color: var(--accent); border-color: var(--accent); }
-  /* 모션 탭's bar of the picked motion (renderMotionActions): stays at the bottom of the panel while the cards scroll (over the
+  /* the 아바타 (motion) tab's bar of the picked motion (renderMotionActions): stays at the bottom of the panel while the cards scroll (over the
      cards' own badges and checkboxes, z-index 1000+, under the toast and the boxes asked for) */
   /* (the blue of the tab's notice bars, .warn; kept off the window's bottom edge and a little narrower than the cards) */
   .motion-actions { position: sticky; bottom: 16px; z-index: 1100; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
@@ -766,6 +766,10 @@
   .item-part input.brief-gname { font: inherit; font-weight: 600; border: 1px solid transparent; background: transparent; padding: 1px 4px; width: 9em; }
   .item-part input.brief-gname:focus { border-color: var(--line); background: var(--panel); }
   .item-overlay { cursor: pointer; }
+  /* the item's plan card (items.js: .create-plan's look): where a part moves, and the server's sentence of a choice */
+  .item-where { font-size: 12px; }
+  .item-where button.link { font-size: 11.5px; margin-left: 4px; }
+  .item-said { color: var(--muted); font-size: 11px; }
   .item-overlay .el { fill: transparent; stroke: #9aa3ad; stroke-width: 1.2; stroke-dasharray: 4 3; }
   .item-overlay .el.on { fill: rgba(0, 249, 0, 0.12); stroke: #00b800; stroke-width: 2; stroke-dasharray: none; }
 </style>
@@ -780,9 +784,10 @@
       <button type="button" data-mode="edit" aria-pressed="true">편집</button>
       <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button></div>
     <div class="mode-group"><span class="mode-group-label">움직임</span>
-      <button type="button" data-mode="motion" aria-pressed="false">모션</button>
+      <button type="button" data-mode="motion" aria-pressed="false">아바타</button>
+      <button type="button" data-mode="accitems" aria-pressed="false">악세사리</button>
+      <button type="button" data-mode="bodyitems" aria-pressed="false">바디템</button>
       <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
-      <button type="button" data-mode="items" aria-pressed="false">아이템</button>
       <button type="button" data-mode="lab" aria-pressed="false">모아보기</button>
       <button type="button" data-mode="history" aria-pressed="false">히스토리</button></div>
     <div class="mode-group"><span class="mode-group-label">연기</span>
@@ -1172,26 +1177,26 @@
     <div class="panel" id="panel-items" hidden>
       <div class="warn" id="items-offline" hidden>아이템 모션은 스튜디오 서버로 열어야 합니다(<code>./studio.sh --open</code>).</div>
       <div id="items-main">
-        <div class="note info">아이템 하나의 보조 모션을 만들거나 고칩니다. 프리뷰는 편집 탭 아바타의 얼굴·스킨 컬러·헤어에
-          이 아이템만 장착한 모습입니다. 저장하면 <code>catalog/accessory_parts.json</code>에 쓰고 그 아이템을 다시 생성합니다.</div>
+        <div class="note info">아이템 하나의 보조 모션을 만들거나 고칩니다. 요청을 쓰고 「연출안 받기」를 누르면 Claude가 움직이는 부분마다
+          연출안을 씁니다. 프리뷰는 편집 탭 아바타의 얼굴·스킨 컬러·헤어에 이 아이템만 장착한 모습입니다. 저장하면
+          <code>catalog/accessory_parts.json</code>에 쓰고 그 아이템을 다시 생성합니다.</div>
         <div class="filter-row">
           <nav class="chips" id="items-slots"></nav>
           <nav class="chips" id="items-filter"></nav>
         </div>
         <div class="grid items-grid" id="items-grid"></div>
         <div class="items-editor" id="items-editor" hidden>
-          <div class="items-head"><b id="items-title"></b><span class="spacer"></span>
-            <button type="button" id="btn-items-revert" title="저장된 설정으로 되돌립니다">되돌리기</button>
-            <button type="button" class="primary" id="btn-items-save">저장</button></div>
+          <div class="items-head"><b id="items-title"></b></div>
           <textarea id="items-request" rows="3" maxlength="2000"
             placeholder="예: 날개를 천천히 크게 펄럭이게. 왼쪽 귀만 가끔 까딱."></textarea>
           <div class="items-ask">
-            <button type="button" class="primary" id="btn-items-brief">지시서 만들기</button>
+            <button type="button" class="primary" id="btn-items-plan">연출안 받기</button>
             <span class="brief-hint" id="items-connection"></span>
             <a href="#" id="items-settings">연결 설정</a>
           </div>
           <div class="note" id="items-status"></div>
-          <div class="create-brief" id="items-card"></div>
+          <!-- the item's plan (items.js): its parts in sentences, choices, comments, as 모션 만들기's card -->
+          <div class="create-plan" id="items-card"></div>
         </div>
       </div>
     </div>
@@ -1225,7 +1230,7 @@
         <button type="button" class="primary" id="btn-check-all">점검 실행</button>
       </div>
       <div class="note info" id="check-note">전체는 약 5분 걸립니다(처음 한 번, 저장소 형식이 바뀐 뒤에는 대표 조합을 만드느라 더). 지난번과 같은 모션은 다시 그리지 않아 다음부터는 더 짧습니다. 묶음이 하나 끝날 때마다 결과가 먼저 나옵니다. 서버 작업으로 돌고, 끝나면 여기에 나옵니다.
-        모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 모션 탭에서 생성).</div>
+        모션·액팅 문제의 <b>열기</b>는 그 조합을 편집기로 가져와 그 프레임에서 멈춥니다(스튜디오에 아직 생성하지 않았으면 아바타 탭에서 생성).</div>
       <div class="progress warn" id="check-progress" hidden><div class="bar"><i id="check-bar"></i></div><div class="msg" id="check-msg"></div>
         <pre class="check-log" id="check-log"></pre></div>
       <!-- a run's results (기록: the latest, or one picked: the runs and the ones kept), what to show of it (보기)

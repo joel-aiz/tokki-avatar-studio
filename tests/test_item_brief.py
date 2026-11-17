@@ -1,5 +1,5 @@
-"""The 아이템 tab's brief (pipeline/item_brief.py): an item's settings said as parts with chips, turned back into
-settings with no AI."""
+"""The item's brief (pipeline/item_brief.py): an item's settings as parts in element numbers, the step the server
+turns a plan (item_plan) into settings through, with no AI."""
 import io
 import sys
 from pathlib import Path
@@ -86,7 +86,3 @@ def test_the_picture_numbers_every_element(catalog):
     elements = item_brief.elements_of(layers)
     pic = Image.open(io.BytesIO(item_brief.item_picture(catalog, "headwear", "headwear029", elements)))
     assert pic.format == "PNG" and max(pic.size) == item_brief.PICTURE_SIDE
-    system, content = item_brief.build_messages("귀를 까딱", "headwear029", layers, accessories.load()["headwear029"],
-                                                b"png")
-    assert "keep" in system and content[0]["type"] == "image" and "Request: 귀를 까딱" in content[1]["text"]
-    assert '"keep": "ear_L"' in content[1]["text"]

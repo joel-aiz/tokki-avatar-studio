@@ -27,6 +27,11 @@
 //   plan-anew     연출안 받기 with a card open reads 「다시 연출안 생성하기」 and asks first, every time (취소 / 다시 하기):
 //                 취소 sends nothing, 다시 하기 closes the card once the server took the ask (a refused one keeps it);
 //                 닫기 gives 연출안 받기 back
+//   item-card     악세사리 · 바디템 (items.js): each tab its own slots; an item's saved motion as a plan card (its parts in
+//                 sentences, 「지금 있는 움직임」, the one choice 「지금 그대로」), the AI's words escaped, 핵심 marked
+//   item-acts     the item card's choices with no AI: a choice, ✕, the side, where it moves picked on the preview's boxes,
+//                 what stops 저장, 저장 and 되돌리기; each change previewed with the card's plan
+//   item-ask      연출안 받기 (the request), 「다시 연출안 생성하기」 asking first, 다시 다듬기 with the card and its request
 //   plan-acts     what the card's choices do with no AI asked (another flow, the length, a base item taken out and back,
 //                 a mark offered into the 기호 칸), what stops 이대로 만들기 (motion_plan.plan_block's), the comments
 //                 counted and sent with 다시 다듬기, 닫기 asking first
@@ -244,14 +249,51 @@ const MARKS = Object.fromEntries([["anger", "빠직", "anger"], ["exclaim", "!",
     shapes: mark === "anger" ? ANGER : [{ type: "circle", cx: 0, cy: 0, r: 0.5, fill: "#FFC928", opacity: 1 }],
     // (its part: the clip that plays it, motion_plan.MARK_PARTS)
     part: `mark:${{ twinkle_a: "twinkle", star_a: "stars" }[mark] || mark}` }]));
+// 악세사리 · 바디템: an item's plan as the server gives it (item_plan.clean_plan's form): its saved motion (two wings of
+// one element, the code's flap each), and the AI's (the left wing given a choice of its own strong tilt, picked; an ask)
+const ITEM_MOVE = (move, more = {}) => ({ move, strength: "normal", repeat: "loop", from: 0, to: 20, count: 1, pivot: "bottom",
+                                          reverse: false, ...more });
+const ITEM_NOW = (said) => ({ id: "now", label: "지금 그대로", about: "저장된 움직임을 그대로 둡니다", on: true, move: ITEM_MOVE("keep"), said });
+const ITEM_PART = (id, title, more = {}) => ({ id, title, summary: `지금의 「날개 파닥임」 움직임 그대로입니다`, details: [],
+  source: { kind: "", text: "새 움직임입니다" }, elements: [1], side: "", base: false, key: false,
+  options: [ITEM_NOW("지금의 「날개 파닥임」 움직임 그대로입니다")], removed: false, comment: "", revised: false, ...more });
+const ITEM_SAVED = () => ({ read: "", asks: [], items: [
+  ITEM_PART("p1", "왼쪽 날개", { side: "L", base: true, source: { kind: "flap_L", text: "지금 이 아이템이 쓰는 「날개 파닥임」 움직임입니다" } }),
+  ITEM_PART("p2", "오른쪽 날개", { side: "R", base: true, source: { kind: "flap_R", text: "지금 이 아이템이 쓰는 「날개 파닥임」 움직임입니다" } })] });
+const ITEM_AI = () => {
+  const plan = ITEM_SAVED();
+  plan.read = "왼쪽 날개만 크게 움직이는 모션으로 읽었습니다";
+  Object.assign(plan.items[0], { key: true, summary: "1초마다 왼쪽 날개가 크게 들렸다 내려옵니다 (0~1초)",
+    options: [{ ...ITEM_NOW("지금의 「날개 파닥임」 움직임 그대로입니다"), on: false },
+              { id: "big", label: "크게 까딱", about: "날개 끝이 크게 들립니다", on: true,
+                move: ITEM_MOVE("tilt", { strength: "strong", to: 30, pivot: "right" }),
+                said: "1초마다 오른쪽 끝을 기준으로 크게 까딱입니다 (0~1초)" }] });
+  plan.asks = [{ asked: "꼬리 살랑", why: "그림에 꼬리가 없습니다", picked: null,
+                 ways: [{ id: "body", label: "몸통 흔들기", about: "날개 전체를 살짝 흔듭니다", adds: false },
+                        { id: "skip", label: "빼고 만들기", about: "이 요청은 빼고 나머지를 만듭니다", adds: false }] }];
+  return plan;
+};
+const ITEM_INFO = () => ({ item: "backitem004", slot: "bditem", rules: {}, layers: [], mid: 272.5, plan: ITEM_SAVED(),
+  elements: [{ n: 1, id: "Union", layer: "back_bditem", box: [100, 100, 440, 300], across: true },
+             { n: 2, id: "Star", layer: "back_bditem", box: [200, 150, 250, 200], across: false }] });
+let itemPlanAnswer = null;  // (what an item plan job's result plan is: ITEM_AI() when none)
+const ITEM_SLOT_ITEMS = { headwear: ["headwear029"], headitem: ["headitem001"], faceitem: ["faceitem001"], bddeco: ["item023"],
+                          bditem: ["backitem004"] };
 const sandbox = {
   console, Promise, Map, Set, JSON, Number, String, Math, Object, Array, Error, RegExp,
   performance: { now: () => Date.now() },
   setTimeout: (fn) => setImmediate(fn),  // (the poll's waits, at once)
+  clearTimeout: () => {},  // (a wait put off: each one runs, as setTimeout's do here)
   $: element,
   toast: (t) => seen.toasts.push(t),
   askText: (title, value, opts) => { seen.asks.push({ title, value, opts: opts ?? null }); return Promise.resolve(answers.length ? answers.shift() : null); },
   noteSaved: (text, path) => seen.notes.push({ text, path }),  // (내보내기's notice: avatar.js's, seen in Chrome)
+  // (what items.js uses of the other scripts: the slots' items, the list's buttons, the save's generate job)
+  slots: Object.fromEntries(Object.entries(ITEM_SLOT_ITEMS).map(([k, ids]) => [k, { items: ids.map((id) => ({ id })) }])),
+  THUMBS: {}, accessoryMotionText: () => "",
+  button: (text, pressed, onclick) => ({ text, pressed, onclick }),
+  slotLabel: (k) => ({ headwear: "헤드웨어", headitem: "헤드템", faceitem: "페이스템", bddeco: "아이템", bditem: "백아이템" }[k] || k),
+  renderProgress() {}, pollJob: () => Promise.resolve(), openSettings() {},
   askYes: (title, text, opts) => { seen.yeses.push({ title, text, opts: opts ?? null }); return Promise.resolve(yesAnswer); },
   reportTiming() {},
   loadAiSettings: () => Promise.resolve(null),
@@ -288,6 +330,27 @@ sandbox.fetchJson = async (url, opts) => {
     seen.opened = [...(seen.opened || []), id];
     if (historyGone.has(id)) throw Object.assign(new Error("시안을 찾지 못했습니다 (최근 50개만 남습니다)"), { status: 404 });
     return HISTORY_RESULT(id);
+  }
+  if (url === "api/item-motion/item") {
+    seen.itemInfos = [...(seen.itemInfos || []), JSON.parse(opts.body)];
+    return ITEM_INFO();
+  }
+  if (url === "api/item-motion/plan") {
+    seen.itemPlans = [...(seen.itemPlans || []), JSON.parse(opts.body)];
+    return { id: "jip", state: "queued", action: "itemplan" };
+  }
+  if (url === "api/jobs/jip") {
+    const asked = seen.itemPlans[seen.itemPlans.length - 1];
+    return { id: "jip", state: "done", message: "연출안 완료", result: { item: asked.item, plan: itemPlanAnswer ? itemPlanAnswer() : ITEM_AI(),
+      fixes: ["항목 <b>꼬리</b>: 뺌"], usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.012 }, mode: "fake", request: asked.request } };
+  }
+  if (url === "api/item-motion/preview") {
+    seen.itemPreviews = [...(seen.itemPreviews || []), JSON.parse(opts.body)];
+    return { lottie: { op: 60, fr: 30 }, frames: 60, missing: [], made: [], fixes: [] };
+  }
+  if (url === "api/item-motion/save") {
+    seen.itemSaves = [...(seen.itemSaves || []), JSON.parse(opts.body)];
+    return { item: "backitem004", rules: {}, fixes: [], job: { id: "jg", state: "queued" } };
   }
   if (url === "api/motion-create") {
     seen.posts.push(JSON.parse(opts.body));
@@ -363,11 +426,11 @@ sandbox.fetchJson = async (url, opts) => {
   if (url === "api/motion-create/preview") throw Object.assign(new Error("조각을 만들지 못했습니다"), { status: 500 });
   throw new Error("unexpected " + url);
 };
-Object.assign(sandbox, { FACE, PLAN, PLAN_RESULT, OLD_BRIEF, FLAME });  // (the fixtures, for the scenarios' code run in it)
+Object.assign(sandbox, { FACE, PLAN, PLAN_RESULT, OLD_BRIEF, FLAME, ITEM_AI, ITEM_SAVED });  // (the fixtures, for the scenarios' code run in it)
 vm.createContext(sandbox);
 // (the studio's own top level: what create.js reads of the other scripts)
-vm.runInContext('var mode = "motion", selection = {}, SERVER = true, manifest = {motions: {}}, rigPaused = false, aiSettings = null;', sandbox);
-for (const name of ["create.js", "plan.js", "brief.js", "history.js"]) {  // (in the page's order: each uses what those before declare)
+vm.runInContext('var mode = "motion", selection = {}, SERVER = true, manifest = {motions: {}}, rigPaused = false, aiSettings = null, rigJob = null;', sandbox);
+for (const name of ["create.js", "plan.js", "brief.js", "history.js", "items.js"]) {  // (in the page's order: each uses what those before declare)
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", name), "utf8"), sandbox, { filename: name });
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
@@ -693,6 +756,109 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await vm.runInContext("askPlan()", sandbox);
     await idle();
     out.closed.yeses = seen.yeses.length;
+  } else if (scenario === "item-card") {
+    let shown = [];  // (the slot buttons the list was drawn with last)
+    element("items-slots").replaceChildren = (...xs) => { shown = xs.map((x) => [x.text, x.pressed]); };
+    vm.runInContext('mode = "accitems"; openItems()', sandbox);
+    out.acc = shown;
+    vm.runInContext('mode = "bodyitems"; openItems()', sandbox);
+    out.body = shown;
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await vm.runInContext('pickItem("backitem004")', sandbox);
+    await settle();
+    out.title = element("items-title").textContent;
+    out.saved = element("items-card").innerHTML;
+    out.button = element("btn-items-plan").textContent;
+    // the AI's card: 핵심, its choices with the server's sentence, an ask; its words escaped
+    vm.runInContext(`(() => { const p = ITEM_AI(); p.read = "<img src=x onerror=1>"; p.items[0].title = "<b>왼쪽</b>";
+      p.items[0].options[1].about = "<i>크게</i>"; p.items[0].options[1].said = "<u>말</u>"; p.asks[0].asked = "<script>x</script>";
+      itemsCard = newCard(p, {fromAi: true, request: "날개", fixes: ["<s>고침</s>"]}); renderItemsCard(); })()`, sandbox);
+    out.ai = element("items-card").innerHTML;
+    out.aiButton = element("btn-items-plan").textContent;
+    // another tab: the item of the other slots goes
+    vm.runInContext('mode = "accitems"; openItems()', sandbox);
+    out.otherTab = { info: vm.runInContext("itemsInfo", sandbox), card: vm.runInContext("itemsCard", sandbox), editor: element("items-editor").hidden };
+  } else if (scenario === "item-acts") {
+    vm.runInContext('mode = "bodyitems"; selection = {faceexpression: "faceexpression001-01"}; openItems()', sandbox);
+    await vm.runInContext('pickItem("backitem004")', sandbox);
+    await settle();
+    const act = (d) => vm.runInContext("itemsAct", sandbox)(d, null);
+    const lastPreview = () => seen.itemPreviews[seen.itemPreviews.length - 1];
+    vm.runInContext('itemsCard = newCard(ITEM_AI(), {fromAi: true, request: "날개를 크게"}); renderItemsCard()', sandbox);
+    const previews = seen.itemPreviews.length;
+    act({ act: "option", item: "p1", option: "now" });
+    await settle();
+    out.option = { previews: seen.itemPreviews.length - previews, body: lastPreview(), card: element("items-card").innerHTML };
+    act({ act: "remove", item: "p2" });
+    await settle();
+    out.removed = { removed: lastPreview().plan.items[1].removed, card: element("items-card").innerHTML };
+    act({ act: "restore", item: "p2" });
+    act({ act: "side", item: "p1", side: "" });
+    await settle();
+    out.side = lastPreview().plan.items[0].side;
+    // where it moves: the preview's boxes for the part picked; a press adds the box under it (the smallest), again drops it
+    act({ act: "pick", item: "p1" });
+    out.pick = { focus: vm.runInContext("itemsFocus", sandbox), overlay: element("item-overlay").hidden, boxes: element("item-overlay").innerHTML };
+    vm.runInContext("itemsPickAt({x: 220, y: 170})", sandbox);
+    await settle();
+    out.picked = lastPreview().plan.items[0].elements;
+    vm.runInContext("itemsPickAt({x: 120, y: 120}); itemsPickAt({x: 220, y: 170})", sandbox);
+    await settle();
+    // (no box left: the part moves nothing, left out of the preview; 저장 stopped)
+    out.empty = { previewed: lastPreview().plan.items.map((i) => i.id), block: vm.runInContext("itemPlanBlock(itemsCard.plan)", sandbox) };
+    const saves = (seen.itemSaves || []).length;
+    await act({ act: "save" });
+    out.emptySave = { posts: (seen.itemSaves || []).length - saves, toast: seen.toasts[seen.toasts.length - 1] };
+    vm.runInContext("itemsPickAt({x: 120, y: 120})", sandbox);
+    out.askBlock = vm.runInContext("itemPlanBlock(itemsCard.plan)", sandbox);
+    act({ act: "way", ask: "0", way: "body" });
+    out.wayBlock = vm.runInContext("itemPlanBlock(itemsCard.plan)", sandbox);
+    // a comment: counted on 다시 다듬기, no card drawn again
+    act({ act: "comment-open", item: "p2" });
+    vm.runInContext("itemsAct", sandbox)({ act: "comment", item: "p2" }, { value: "더 천천히" });
+    out.comment = vm.runInContext("itemRefineText(itemsCard.plan)", sandbox);
+    await act({ act: "save" });
+    out.save = (seen.itemSaves || []).slice(-1)[0];
+    out.afterSave = { infos: seen.itemInfos.length, fromAi: vm.runInContext("itemsCard.fromAi", sandbox), saved: vm.runInContext("itemsSaved()", sandbox) };
+    act({ act: "remove", item: "p1" });
+    out.edited = vm.runInContext("itemsSaved()", sandbox);
+    act({ act: "revert" });
+    out.reverted = vm.runInContext("itemsSaved()", sandbox);
+  } else if (scenario === "item-ask") {
+    vm.runInContext('mode = "bodyitems"; selection = {faceexpression: "faceexpression001-01"}; openItems()', sandbox);
+    await vm.runInContext('pickItem("backitem004")', sandbox);
+    await settle();
+    const itemIdle = async () => { while (vm.runInContext("itemsJob", sandbox)) await new Promise((r) => setImmediate(r)); await settle(); };
+    element("items-request").value = "날개를 크게";
+    out.first = { took: await vm.runInContext("askItemPlan()", sandbox), yeses: seen.yeses.length };
+    out.body = seen.itemPlans[0];
+    await itemIdle();
+    out.came = { fromAi: vm.runInContext("itemsCard.fromAi", sandbox), request: vm.runInContext("itemsCard.request", sandbox),
+                 button: element("btn-items-plan").textContent, toast: seen.toasts[seen.toasts.length - 1], card: element("items-card").innerHTML };
+    // 다시 연출안 생성하기: asked first; 취소 sends nothing
+    yesAnswer = false;
+    out.anew = { took: await vm.runInContext("askItemPlan()", sandbox), yes: seen.yeses[seen.yeses.length - 1], plans: seen.itemPlans.length };
+    yesAnswer = true;
+    // 다시 다듬기: the card as left with its comment, and the request it was asked with
+    vm.runInContext("itemsAct", sandbox)({ act: "comment", item: "p2" }, { value: "더 천천히" });
+    element("items-request").value = "";
+    await vm.runInContext("itemsAct", sandbox)({ act: "refine" });
+    out.refine = seen.itemPlans[seen.itemPlans.length - 1];
+    await itemIdle();
+    // the saved card changed, then 연출안 받기: asked first (its changes go); the saved card refined by its comments alone
+    await vm.runInContext('pickItem("backitem004", {again: true})', sandbox);
+    vm.runInContext("itemsAct", sandbox)({ act: "remove", item: "p1" });
+    element("items-request").value = "날개";
+    yesAnswer = false;
+    await vm.runInContext("askItemPlan()", sandbox);
+    out.savedEdited = { yes: seen.yeses[seen.yeses.length - 1].title, plans: seen.itemPlans.length };
+    yesAnswer = true;
+    await vm.runInContext('pickItem("backitem004", {again: true})', sandbox);
+    element("items-request").value = "";
+    vm.runInContext("itemsAct", sandbox)({ act: "comment", item: "p1" }, { value: "더 크게" });
+    await vm.runInContext("itemsAct", sandbox)({ act: "refine" });
+    out.byComments = seen.itemPlans[seen.itemPlans.length - 1];
+    await itemIdle();
   } else if (scenario === "plan-acts") {
     selectLike(element("create-base"), ["", "angry"]);
     const marks = selectLike(element("create-mark"), [], { replaced: true });

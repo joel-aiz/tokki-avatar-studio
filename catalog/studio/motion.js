@@ -75,7 +75,7 @@
   function accessoryMotionText(item) {
     const kinds = manifest?.accessories?.[item];
     if (!kinds?.length) return "";
-    // (an item's own kind, made in the 아이템 tab: u_<item>_<n>)
+    // (an item's own kind, made in the 악세사리 · 바디템 tabs: u_<item>_<n>)
     return [...new Set(kinds.map((k) => (/^u_[A-Za-z]+\d+_\d+$/.test(k) ? "직접 만든 움직임" :
                                          ACCESSORY_KINDS[k.replace(/_(L|R|\d+)$/, "")] || k)))].join(", ");
   }

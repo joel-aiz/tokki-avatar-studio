@@ -188,13 +188,15 @@ API (JSON)
   GET  /api/motion-drafts/<id> a kept draft's result as a make gives it (draft_result), with its "request", "savedAs"
                               and "created": what the 히스토리 tab opens in the maker's 이력; 400 for an id that is
                               none, 404 for a draft not kept or a file that cannot be read (read_draft's sentence)
-  POST /api/item-motion/item  {"item"} -> what the 아이템 tab edits the item's own secondary motion with (item_motion_info)
-  POST /api/item-motion/preview {"item", "rules", "selection"} -> {"lottie", ...}: the item moving by those settings on
-                              the face, skin and hair of the selection (item_motion_preview)
-  POST /api/item-motion/save  {"item", "brief" or "rules"} -> the settings written to catalog/accessory_parts.json
-                              and the item rigged again (item_motion_save)
-  POST /api/item-motion/brief {"item", "request", "brief"?} -> a job (one at a time with 모션 만들기's) asking the AI
-                              once for the item's brief (run_item_brief)
+  POST /api/item-motion/item  {"item"} -> what the 악세사리 · 바디템 tabs edit the item's own secondary motion with: its
+                              saved settings as a plan among them (item_motion_info)
+  POST /api/item-motion/preview {"item", "plan" or "rules", "selection"} -> {"lottie", ...}: the item moving by those
+                              settings on the face, skin and hair of the selection (item_motion_preview)
+  POST /api/item-motion/save  {"item", "plan" or "rules"} -> the settings written to catalog/accessory_parts.json
+                              and the item rigged again (item_motion_save); a plan with an ask whose way is not picked,
+                              or a picked way that adds a part, is refused (item_plan.plan_block's sentence)
+  POST /api/item-motion/plan  {"item", "request", "plan"?, "planRequest"?} -> a job (one at a time with 모션 만들기's)
+                              asking the AI once for the item's plan (연출안), to refine the plan given (run_item_plan)
   POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
                               -> {"name", "label", "kind"} (the draft's file notes the name: "savedAs", its time
                               kept, so the drafts kept stay the same); {"action": "delete", "name"} -> {"deleted", "trashId", "job":
@@ -241,6 +243,7 @@ from svgpathtools import parse_path  # noqa: E402
 import accessories  # noqa: E402
 import catalog_rig  # noqa: E402
 import item_brief  # noqa: E402
+import item_plan  # noqa: E402
 import check_all  # noqa: E402
 import engine_package  # noqa: E402
 import face_channels  # noqa: E402
@@ -914,9 +917,9 @@ NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"  # (user_motions'
 MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions",
                 "/api/motion-plan", "/api/motion-create/revert", "/api/motion-create/face",
                 "/api/motion-create/import", "/api/motion-create/base-marks", "/api/motion-create/export-gif",
-                "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/brief",
+                "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/plan",
                 "/api/export/reveal")
-CREATE_ACTIONS = ("create", "plan", "itembrief")  # the jobs that ask the AI: a queue of their own, one at a time
+CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
 
 
 class JobFailed(Exception):
@@ -2303,7 +2306,7 @@ def create_preview(motion, selection):
     return {"lottie": lottie, "frames": motion.frames, "missing": missing, "made": ["/".join(s) for s in made]}
 
 
-# ---------------------------------------------------------------- 아이템 tab: an item's own secondary motion
+# ---------------------------------------------------------------- 악세사리 · 바디템 tabs: an item's own secondary motion
 ITEM_SLOTS = ("bditem", "bddeco", "headwear", "headitem", "faceitem")  # the slots whose items move on their own
 # the avatar an item is previewed on: the face, its skin colour and the hair of 편집's avatar (the client fills the
 # required slots' defaults), and the item
@@ -2355,7 +2358,7 @@ def clean_item_rules(catalog, item, rules):
 
 
 def item_kind_label(kind):
-    """The name the 아이템 tab gives a kind: 움직임 <n> for an item's own, else its id."""
+    """The name the 악세사리 · 바디템 tabs give a kind: 움직임 <n> for an item's own, else its id."""
     m = accessories.CUSTOM.fullmatch(kind)
     return f"움직임 {m.group(2)}" if m else kind
 
@@ -2392,8 +2395,9 @@ def item_layers(catalog, slot, item):
 
 def item_motion_info(body):
     """POST /api/item-motion/item {"item"} -> {"item", "slot", "rules" (saved), "layers" (item_layers), "elements"
-    (item_brief.elements_of: the drawn ones numbered), "brief" (the saved settings as a brief: item_brief.brief_of_rules),
-    "moves", "strengths", "pivots", "period", "once", "kinds", "mid"}: what the 아이템 tab edits an item with; "kinds"
+    (item_brief.elements_of: the drawn ones numbered), "plan" (the saved settings as a plan: item_plan.plan_of_rules,
+    cleaned),
+    "moves", "strengths", "pivots", "period", "once", "kinds", "mid"}: what the 악세사리 · 바디템 tabs edit an item with; "kinds"
     the drawn kinds of the code (accessories.KINDS but the generated ones) with their pivots."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
@@ -2403,8 +2407,9 @@ def item_motion_info(body):
     layers = item_layers(catalog, slot, item)
     rules = accessories.load().get(item, {})
     generated = {k for ks in accessories.GENERATED.values() for k in ks}
-    return {"item": item, "slot": slot, "rules": rules, "layers": layers, "elements": item_brief.elements_of(layers),
-            "brief": item_brief.brief_of_rules(rules, layers),
+    elements = item_brief.elements_of(layers)
+    plan, _ = item_plan.clean_plan(item_plan.plan_of_rules(rules, layers), elements, rules)
+    return {"item": item, "slot": slot, "rules": rules, "layers": layers, "elements": elements, "plan": plan,
             "moves": {k: {f: v[f] for f in ("label", "max", "default", "unit", "pivot", "span")}
                       for k, v in accessories.MOVES.items()},
             "strengths": {k: {"label": item_brief.STRENGTH_LABELS[k], "times": v} for k, v in item_brief.STRENGTHS.items()},
@@ -2413,23 +2418,29 @@ def item_motion_info(body):
             "generated": sorted(accessories.GENERATED) + list(accessories.TRACK_KINDS), "mid": accessories.MID_X}
 
 
-def item_rules_of_body(catalog, slot, item, body):
-    """(the settings of a preview's or a save's body, what was fitted): its "brief" turned into settings
-    (item_brief.clean_brief, then rules_of, over the item's saved settings), else its "rules" (clean_item_rules)."""
-    if "brief" in body:
+def item_rules_of_body(catalog, slot, item, body, saving=False):
+    """(the settings of a preview's or a save's body, what was fitted): its "plan" turned into settings
+    (item_plan.clean_plan, then brief_of_plan, item_brief.clean_brief and rules_of, over the item's saved settings),
+    else its "rules" (clean_item_rules). A plan saved must have every ask's way picked and none that adds a part
+    (item_plan.plan_block: ValueError with its sentence)."""
+    if "plan" in body:
         layers = item_layers(catalog, slot, item)
         elements = item_brief.elements_of(layers)
         saved = accessories.load().get(item, {})
-        brief, fixes = item_brief.clean_brief(body["brief"], elements, saved)
-        rules, more = item_brief.rules_of(item, brief, layers, saved)
-        rules, again = clean_item_rules(catalog, item, rules)
-        return rules, fixes + more + again
+        plan, fixes = item_plan.clean_plan(body["plan"], elements, saved)
+        stop = item_plan.plan_block(plan) if saving else ""
+        if stop:
+            raise ValueError(stop)
+        brief, more = item_brief.clean_brief(item_plan.brief_of_plan(plan), elements, saved)
+        rules, again = item_brief.rules_of(item, brief, layers, saved)
+        rules, last = clean_item_rules(catalog, item, rules)
+        return rules, fixes + more + again + last
     return clean_item_rules(catalog, item, body.get("rules"))
 
 
-def clean_item_brief_request(body):
-    """What an item brief job needs from a POST /api/item-motion/brief body ({"item", "request", "brief"?: the card
-    open, to change}); ValueError (Korean) otherwise."""
+def clean_item_plan_request(body):
+    """What an item plan job needs from a POST /api/item-motion/plan body ({"item", "request", "plan"?: the card open,
+    to refine, with "planRequest"?: the request it was asked with}); ValueError (Korean) otherwise."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     catalog = Catalog()
@@ -2440,39 +2451,51 @@ def clean_item_brief_request(body):
         raise ValueError("요청을 써 주세요")
     if len(request) > CREATE_REQUEST_MAX:
         raise ValueError(f"요청은 {CREATE_REQUEST_MAX}자까지 쓸 수 있습니다")
-    previous = body.get("brief")
-    if previous is not None:
+    card, card_request = body.get("plan"), body.get("planRequest")
+    if card is not None:
         layers = item_layers(catalog, slot, item)
-        previous, _ = item_brief.clean_brief(previous, item_brief.elements_of(layers), accessories.load().get(item, {}))
-    return {"item": item, "slot": slot, "request": request.strip(), "previous": previous}
+        card, _ = item_plan.clean_plan(card, item_brief.elements_of(layers), accessories.load().get(item, {}))
+        if card_request is not None and (not isinstance(card_request, str) or len(card_request) > CREATE_REQUEST_MAX):
+            raise ValueError("planRequest는 그 연출안을 받은 요청 글이어야 합니다")
+    elif card_request is not None:
+        raise ValueError("planRequest는 다듬을 연출안(plan)과 함께 보냅니다")
+    return {"item": item, "slot": slot, "request": request.strip(), "card": card,
+            "cardRequest": card_request.strip() if isinstance(card_request, str) else None}
 
 
-def run_item_brief(job, progress):
-    """An item brief job: the item drawn with its elements numbered (item_brief.item_picture), the AI asked once
-    (motion_ai.ask_item_brief), the answer cleaned (item_brief.clean_brief) -> {"brief", "fixes", "usage", "mode"}.
-    JobFailed (Korean) when the AI could not be asked or its answer is no brief (the usage on the job all the same)."""
+def run_item_plan(job, progress):
+    """An item plan job: the item drawn with its elements numbered (item_brief.item_picture), the AI asked once
+    (motion_ai.ask_item_plan, with the card to refine and its request), the answer cleaned (item_plan.clean_plan) and,
+    to refine with the same request, what the designer did not comment on put back (item_plan.keep_uncommented) ->
+    {"item", "plan", "fixes", "usage", "mode", "request"}. JobFailed (Korean) when the AI could not be asked or its
+    answer is no plan (the usage on the job all the same)."""
     inputs = create_inputs.pop(job["id"], None)
     if inputs is None:
         raise JobFailed("요청 내용을 찾지 못했습니다. 다시 해 주세요")
     catalog = Catalog()
-    item, slot = inputs["item"], inputs["slot"]
-    progress(0, 2, "Claude에게 아이템 지시서를 묻는 중")
+    item, slot, card = inputs["item"], inputs["slot"], inputs["card"]
+    progress(0, 2, "Claude에게 아이템 연출안을 묻는 중")
     layers = item_layers(catalog, slot, item)
     elements = item_brief.elements_of(layers)
     rules = accessories.load().get(item, {})
     try:
-        got = motion_ai.ask_item_brief(inputs["request"], item, layers, rules,
-                                       item_brief.item_picture(catalog, slot, item, elements), inputs["previous"])
+        got = motion_ai.ask_item_plan(inputs["request"], item, layers, rules,
+                                      item_brief.item_picture(catalog, slot, item, elements), card,
+                                      inputs["cardRequest"])
     except motion_ai.MotionAIError as e:
-        raise JobFailed(f"Claude에게 지시서를 받지 못했습니다: {e}") from None
+        raise JobFailed(f"Claude에게 연출안을 받지 못했습니다: {e}") from None
     job["usage"] = got["usage"]
-    progress(1, 2, "받은 지시서를 검사하는 중")
+    progress(1, 2, "받은 연출안을 검사하는 중")
     try:
-        brief, fixes = item_brief.clean_brief(got["brief"], elements, rules)
+        plan, fixes = item_plan.clean_plan(got["plan"], elements, rules)
     except ValueError:
-        raise JobFailed("AI가 준 지시서를 쓸 수 없습니다. 다시 물어 주세요") from None
-    progress(2, 2, "지시서 완료")
-    return {"item": item, "brief": brief, "fixes": fixes, "usage": got["usage"], "mode": got["mode"]}
+        raise JobFailed("AI가 준 연출안을 쓸 수 없습니다. 다시 물어 주세요") from None
+    if card is not None:
+        same = (inputs["cardRequest"] or inputs["request"]).strip() == inputs["request"].strip()
+        plan = item_plan.keep_uncommented(plan, card, same)
+    progress(2, 2, "연출안 완료")
+    return {"item": item, "plan": plan, "fixes": fixes, "usage": got["usage"], "mode": got["mode"],
+            "request": inputs["request"]}
 
 
 def item_motion_preview(body):
@@ -2509,7 +2532,7 @@ def write_accessory_parts(config):
 
 
 def item_motion_save(body):
-    """POST /api/item-motion/save {"item", "brief" or "rules"} -> {"item", "rules", "fixes", "job"}: the item's settings
+    """POST /api/item-motion/save {"item", "plan" or "rules"} -> {"item", "rules", "fixes", "job"}: the item's settings
     (item_rules_of_body) written
     to catalog/accessory_parts.json as cleaned (clean_item_rules; {} takes the item out of it), and the item rigged
     again for every motion (a generate job, forced: its bones are not what its fragments were made with; the
@@ -2519,7 +2542,7 @@ def item_motion_save(body):
     catalog = Catalog()
     item = body.get("item")
     slot = item_slot(catalog, item)
-    rules, fixes = item_rules_of_body(catalog, slot, item, body)
+    rules, fixes = item_rules_of_body(catalog, slot, item, body, saving=True)
     with item_motion_lock:
         config = accessories.load(accessories.ACCESSORY_PARTS)
         if rules:
@@ -2971,7 +2994,7 @@ def worker(source=None):
             continue
         job.update(state="running", started=time.time(), message="시작")
         action = {"delete": "삭제", "create": "모션 만들기", "plan": "모션 연출안",
-                  "itembrief": "아이템 지시서"}.get(job["action"], "생성")
+                  "itemplan": "아이템 연출안"}.get(job["action"], "생성")
         print(f"[job {job_id}] {action} 시작: {job['label']} ({len(job['items'])}개 아이템)", flush=True)
 
         def progress(done, total, message):
@@ -2985,10 +3008,10 @@ def worker(source=None):
                 job.update(state="done", finished=time.time(), message="시안 완료")
                 print(f"[job {job_id}] 모션 만들기 완료 ({time.time() - job['started']:.1f}s)", flush=True)
                 continue
-            if job["action"] == "itembrief":
-                job["result"] = run_item_brief(job, progress)
-                job.update(state="done", finished=time.time(), message="지시서 완료")
-                print(f"[job {job_id}] 아이템 지시서 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+            if job["action"] == "itemplan":
+                job["result"] = run_item_plan(job, progress)
+                job.update(state="done", finished=time.time(), message="연출안 완료")
+                print(f"[job {job_id}] 아이템 연출안 완료 ({time.time() - job['started']:.1f}s)", flush=True)
                 continue
             if job["action"] == "plan":
                 job["result"] = run_plan(job, progress)
@@ -3462,16 +3485,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": f"내용이 없거나 너무 큽니다 (최대 {limit >> 20} MB)"}, HTTPStatus.BAD_REQUEST)
         try:
             body = json.loads(self.rfile.read(length))
-            if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/brief"):
+            if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/plan"):
                 with create_lock:  # (the check and the queuing as one: two at once never both go)
                     going = create_going()
                     if going:
-                        busy = {"plan": "이미 연출안을 받고 있습니다", "itembrief": "이미 지시서를 만들고 있습니다"}.get(
+                        busy = {"plan": "이미 연출안을 받고 있습니다", "itemplan": "이미 아이템 연출안을 받고 있습니다"}.get(
                             going["action"], "이미 모션을 만들고 있습니다")
                         return self.send_json({"error": f"{busy}. 끝난 뒤에 다시 해 주세요."}, HTTPStatus.CONFLICT)
-                    if self.path == "/api/item-motion/brief":
-                        inputs = clean_item_brief_request(body)
-                        job = new_job([], None, False, create_label(inputs["request"], "아이템 지시서"), "itembrief",
+                    if self.path == "/api/item-motion/plan":
+                        inputs = clean_item_plan_request(body)
+                        job = new_job([], None, False, create_label(inputs["request"], "아이템 연출안"), "itemplan",
                                       inputs=inputs)
                     elif self.path == "/api/motion-create":
                         inputs = clean_create(body)

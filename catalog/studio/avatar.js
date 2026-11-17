@@ -487,7 +487,7 @@
     if (mode === "rig") { renderRig(); return; }
     if (mode === "chat") { renderChat(); return; }
     if (mode === "create") { renderCreate(); return; }
-    if (mode === "items") { renderItemsPreview(); return; }
+    if (itemsMode()) { renderItemsPreview(); return; }
     const r = drawAvatar($("frame"), selection, { animate: motion, emoji: showEmoji });
     showPartMotions(r);  // the items that move on their own play (async, once their fragments load)
     $("layers").innerHTML = r.parts.map((p) =>
