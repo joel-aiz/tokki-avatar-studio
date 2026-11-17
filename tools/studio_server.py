@@ -183,6 +183,13 @@ API (JSON)
   GET  /api/motion-drafts/<id> a kept draft's result as a make gives it (draft_result), with its "request", "savedAs"
                               and "created": what the 히스토리 tab opens in the maker's 이력; 400 for an id that is
                               none, 404 for a draft not kept or a file that cannot be read (read_draft's sentence)
+  POST /api/item-motion/item  {"item"} -> what the 아이템 tab edits the item's own secondary motion with (item_motion_info)
+  POST /api/item-motion/preview {"item", "rules", "selection"} -> {"lottie", ...}: the item moving by those settings on
+                              the face, skin and hair of the selection (item_motion_preview)
+  POST /api/item-motion/save  {"item", "brief" or "rules"} -> the settings written to catalog/accessory_parts.json
+                              and the item rigged again (item_motion_save)
+  POST /api/item-motion/brief {"item", "request", "brief"?} -> a job (one at a time with 모션 만들기's) asking the AI
+                              once for the item's brief (run_item_brief)
   POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
                               -> {"name", "label", "kind"} (the draft's file notes the name: "savedAs", its time
                               kept, so the drafts kept stay the same); {"action": "delete", "name"} -> {"deleted", "trashId", "job":
@@ -226,7 +233,9 @@ sys.path.insert(0, str(ROOT / "pipeline"))
 import numpy as np  # noqa: E402
 from svgpathtools import parse_path  # noqa: E402
 
+import accessories  # noqa: E402
 import catalog_rig  # noqa: E402
+import item_brief  # noqa: E402
 import check_all  # noqa: E402
 import engine_package  # noqa: E402
 import face_channels  # noqa: E402
@@ -852,8 +861,9 @@ NO_SUCH_TRASHED = "휴지통에 그런 모션이 없습니다"  # (user_motions'
 # 모션 만들기's POSTs: JSON only, and from this server's own page only (Handler.motion_post)
 MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-create/preview", "/api/user-motions",
                 "/api/motion-plan", "/api/motion-create/revert", "/api/motion-create/face",
-                "/api/motion-create/import", "/api/motion-create/base-marks", "/api/motion-create/export-gif")
-CREATE_ACTIONS = ("create", "plan")  # the jobs that ask the AI: a queue of their own, one at a time
+                "/api/motion-create/import", "/api/motion-create/base-marks", "/api/motion-create/export-gif",
+                "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/brief")
+CREATE_ACTIONS = ("create", "plan", "itembrief")  # the jobs that ask the AI: a queue of their own, one at a time
 
 
 class JobFailed(Exception):
@@ -982,6 +992,20 @@ def without_unpicked_marks(motion, unpicked):
         return motion
     return dataclasses.replace(motion, **{field: {k: v for k, v in getattr(motion, field).items() if k not in tracks}
                                           for field in ("bones", "morphs", "opacity", "tints")})
+
+
+def with_mark_shown(motion, mark):
+    """A copy of the base Motion that plays the mark picked (`mark`, or None: none) as a make starts it where the base
+    does not play it (mark_tracks): its graphic (motion_brief.imported_graphic, drawn as the mark is, shown through
+    the base's face span; with_imported) added. The Motion itself when there is no mark, the base plays it, or the
+    base's graphics fill the motion (motion_graphics.MAX_GRAPHICS: a make has no room for it either)."""
+    if mark is None or mark_tracks(motion, mark) or len(motion.graphics or []) >= motion_graphics.MAX_GRAPHICS:
+        return motion
+    graphics = motion_graphics.clean_graphics([motion_brief.imported_graphic(mark, motion.frames, motion.face_span)],
+                                              motion.frames, [])
+    bones, opacity = motion_graphics.graphic_tracks(graphics, motion.frames)
+    return dataclasses.replace(motion, bones={**motion.bones, **bones}, opacity={**motion.opacity, **opacity},
+                               graphics=copy.deepcopy(motion.graphics or []) + motion_graphics.defs(graphics))
 
 
 def drop_unpicked_marks(answer, unpicked, fixes):
@@ -2193,7 +2217,8 @@ def clean_preview(body):
     """(the Motion, the selection) of a POST /api/motion-create/preview body: a draft's ("draftId"), or with "base" and no
     draft a base's (the maker plays the base chosen while no draft is shown: base_motion, an imported one too) as a make
     of it will keep it: without its marks of the 기호 box other than "mark", the one picked (absent or "": none;
-    without_unpicked_marks); ValueError (Korean) otherwise."""
+    without_unpicked_marks), and the one picked shown where the base does not play it (with_mark_shown); ValueError
+    (Korean) otherwise."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     if body.get("draftId") is None and body.get("base") is not None:
@@ -2203,7 +2228,8 @@ def clean_preview(body):
             raise ValueError(f"베이스 모션을 찾지 못했습니다: {name[:64]}" if isinstance(name, str)
                              else "베이스는 모션 이름(글)이어야 합니다")
         mark = motion_brief.clean_mark(body.get("mark") or None)
-        return without_unpicked_marks(motion, unpicked_marks(motion, mark)), clean_draft_selection(body.get("selection"))
+        motion = with_mark_shown(without_unpicked_marks(motion, unpicked_marks(motion, mark)), mark)
+        return motion, clean_draft_selection(body.get("selection"))
     _, motion = read_draft(body.get("draftId"))
     return motion, clean_draft_selection(body.get("selection"))
 
@@ -2222,6 +2248,234 @@ def create_preview(motion, selection):
         lottie, missing = catalog_rig.live_compose(catalog, selection, motion_types.variant(motion, mtype),
                                                    acting_state["head_box"], acting_state["rigs"])
     return {"lottie": lottie, "frames": motion.frames, "missing": missing, "made": ["/".join(s) for s in made]}
+
+
+# ---------------------------------------------------------------- 아이템 tab: an item's own secondary motion
+ITEM_SLOTS = ("bditem", "bddeco", "headwear", "headitem", "faceitem")  # the slots whose items move on their own
+# the avatar an item is previewed on: the face, its skin colour and the hair of 편집's avatar (the client fills the
+# required slots' defaults), and the item
+ITEM_AVATAR_SLOTS = ("faceexpression", "faceexpression_palette", "hair", "hair_palette")
+ITEM_RULE_KEYS = ("ids", "side", "layer", "hand", "piece", "cut", "move", "from", "of", "around")
+ITEM_IDS_MAX = 60
+ITEM_PREVIEW_WORK = ROOT / "build" / "item_motion_preview"  # its scenes: apart from what a generate reads
+item_motion_lock = threading.Lock()  # one item rigged for a preview, or one save, at a time
+
+
+def item_slot(catalog, item):
+    """The slot (ITEM_SLOTS) of an item of the catalog; ValueError (Korean) otherwise."""
+    if not isinstance(item, str):
+        raise ValueError("item은 아이템 id(글)여야 합니다")
+    slot = next((s for s in ITEM_SLOTS if catalog.item(s, item)), None)
+    if slot is None:
+        raise ValueError(f"움직임을 넣을 수 있는 아이템이 아닙니다: {item[:64]} (악세사리·바디템만)")
+    return slot
+
+
+def clean_item_rules(catalog, item, rules):
+    """(the item's accessory settings checked, what was fitted: a line each, Korean). Each kind's rule is an object
+    of ITEM_RULE_KEYS; an item's own kind (accessories.is_custom) has its move fitted to its limits
+    (accessories.clean_move); then accessories.errors must find nothing. ValueError (Korean) otherwise."""
+    if not isinstance(rules, dict):
+        raise ValueError("rules는 {종류: 규칙} 객체여야 합니다")
+    out, fixes = {}, []
+    for kind, rule in rules.items():
+        if not isinstance(kind, str) or not isinstance(rule, dict):
+            raise ValueError("rules는 {종류: 규칙} 객체여야 합니다")
+        unknown = [k for k in rule if k not in ITEM_RULE_KEYS]
+        if unknown:
+            raise ValueError(f"{kind}: 모르는 항목 {', '.join(map(str, unknown))[:120]}")
+        ids = rule.get("ids")
+        if ids is not None and (not isinstance(ids, list) or len(ids) > ITEM_IDS_MAX
+                                or not all(isinstance(i, str) and 0 < len(i) <= 120 for i in ids)):
+            raise ValueError(f"{kind}: ids는 요소 id 목록이어야 합니다 ({ITEM_IDS_MAX}개까지)")
+        rule = copy.deepcopy(rule)
+        if accessories.is_custom(kind):
+            rule["move"] = accessories.clean_move(rule.get("move"), fixes, f"{item_kind_label(kind)}: ")
+        out[kind] = rule
+    clash = item_brief.clash(out)
+    if clash:
+        raise ValueError(clash)
+    errors = accessories.errors({item: out}, catalog) if out else []
+    if errors:
+        raise ValueError("설정을 쓸 수 없습니다: " + "; ".join(errors)[:600])
+    return out, fixes
+
+
+def item_kind_label(kind):
+    """The name the 아이템 tab gives a kind: 움직임 <n> for an item's own, else its id."""
+    m = accessories.CUSTOM.fullmatch(kind)
+    return f"움직임 {m.group(2)}" if m else kind
+
+
+def item_layers(catalog, slot, item):
+    """[{"layer", "elements": [{"id", "box": [x0, y0, x1, y1], "across", "group", "members"?}]}] of an item: the ids of
+    its drawing's id chains in canvas px (a group's too: "group", with the ids of the elements under it, "members";
+    a rule may pick a group), "across" when one spans both sides of the middle (a side picks one)."""
+    from svgpathtools import parse_path as _parse
+    from catalog_scene import FRAME, SCALE
+    from svg_flatten import flatten
+    layers = []
+    for layer in catalog.item_layers(slot, item):
+        boxes, groups = {}, {}  # (a group: the ids of the elements under it)
+        for p in flatten(layer.svg.read_text(), SCALE, frame=FRAME)[0]:
+            chain = p.get("ids") or []  # (the first is the item's own root: a group of all of it)
+            if not chain or not p.get("d"):
+                continue
+            try:  # (svgpathtools gives numpy numbers for some paths: plain floats, so the answer is JSON)
+                x0, x1, y0, y1 = (float(v) for v in _parse(p["d"]).bbox())
+            except Exception:  # noqa: BLE001 - a path svgpathtools cannot measure: no box
+                continue
+            for g in chain[:-1] if len(chain) > 1 else []:
+                groups.setdefault(g, set()).add(chain[-1])
+            for i in chain:
+                b = boxes.get(i)
+                boxes[i] = [min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])] if b else [x0, y0, x1, y1]
+        layers.append({"layer": layer.layer_key, "elements": [
+            {"id": i, "box": [round(v, 1) for v in b], "across": bool(b[0] < accessories.MID_X < b[2]),
+             "group": i in groups, **({"members": sorted(groups[i])} if i in groups else {})}
+            for i, b in boxes.items()]})
+    return layers
+
+
+def item_motion_info(body):
+    """POST /api/item-motion/item {"item"} -> {"item", "slot", "rules" (saved), "layers" (item_layers), "elements"
+    (item_brief.elements_of: the drawn ones numbered), "brief" (the saved settings as a brief: item_brief.brief_of_rules),
+    "moves", "strengths", "pivots", "period", "once", "kinds", "mid"}: what the 아이템 tab edits an item with; "kinds"
+    the drawn kinds of the code (accessories.KINDS but the generated ones) with their pivots."""
+    if not isinstance(body, dict):
+        raise ValueError("요청은 JSON 객체여야 합니다")
+    catalog = Catalog()
+    item = body.get("item")
+    slot = item_slot(catalog, item)
+    layers = item_layers(catalog, slot, item)
+    rules = accessories.load().get(item, {})
+    generated = {k for ks in accessories.GENERATED.values() for k in ks}
+    return {"item": item, "slot": slot, "rules": rules, "layers": layers, "elements": item_brief.elements_of(layers),
+            "brief": item_brief.brief_of_rules(rules, layers),
+            "moves": {k: {f: v[f] for f in ("label", "max", "default", "unit", "pivot", "span")}
+                      for k, v in accessories.MOVES.items()},
+            "strengths": {k: {"label": item_brief.STRENGTH_LABELS[k], "times": v} for k, v in item_brief.STRENGTHS.items()},
+            "pivots": list(accessories.MOVE_PIVOTS), "period": accessories.PERIOD, "once": accessories.ONCE_FRAMES,
+            "kinds": [{"id": k, "pivot": accessories.PIVOTS[k]} for k in accessories.KINDS if k not in generated],
+            "generated": sorted(accessories.GENERATED) + list(accessories.TRACK_KINDS), "mid": accessories.MID_X}
+
+
+def item_rules_of_body(catalog, slot, item, body):
+    """(the settings of a preview's or a save's body, what was fitted): its "brief" turned into settings
+    (item_brief.clean_brief, then rules_of, over the item's saved settings), else its "rules" (clean_item_rules)."""
+    if "brief" in body:
+        layers = item_layers(catalog, slot, item)
+        elements = item_brief.elements_of(layers)
+        saved = accessories.load().get(item, {})
+        brief, fixes = item_brief.clean_brief(body["brief"], elements, saved)
+        rules, more = item_brief.rules_of(item, brief, layers, saved)
+        rules, again = clean_item_rules(catalog, item, rules)
+        return rules, fixes + more + again
+    return clean_item_rules(catalog, item, body.get("rules"))
+
+
+def clean_item_brief_request(body):
+    """What an item brief job needs from a POST /api/item-motion/brief body ({"item", "request", "brief"?: the card
+    open, to change}); ValueError (Korean) otherwise."""
+    if not isinstance(body, dict):
+        raise ValueError("요청은 JSON 객체여야 합니다")
+    catalog = Catalog()
+    item = body.get("item")
+    slot = item_slot(catalog, item)
+    request = body.get("request")
+    if not isinstance(request, str) or not request.strip():
+        raise ValueError("요청을 써 주세요")
+    if len(request) > CREATE_REQUEST_MAX:
+        raise ValueError(f"요청은 {CREATE_REQUEST_MAX}자까지 쓸 수 있습니다")
+    previous = body.get("brief")
+    if previous is not None:
+        layers = item_layers(catalog, slot, item)
+        previous, _ = item_brief.clean_brief(previous, item_brief.elements_of(layers), accessories.load().get(item, {}))
+    return {"item": item, "slot": slot, "request": request.strip(), "previous": previous}
+
+
+def run_item_brief(job, progress):
+    """An item brief job: the item drawn with its elements numbered (item_brief.item_picture), the AI asked once
+    (motion_ai.ask_item_brief), the answer cleaned (item_brief.clean_brief) -> {"brief", "fixes", "usage", "mode"}.
+    JobFailed (Korean) when the AI could not be asked or its answer is no brief (the usage on the job all the same)."""
+    inputs = create_inputs.pop(job["id"], None)
+    if inputs is None:
+        raise JobFailed("요청 내용을 찾지 못했습니다. 다시 해 주세요")
+    catalog = Catalog()
+    item, slot = inputs["item"], inputs["slot"]
+    progress(0, 2, "Claude에게 아이템 지시서를 묻는 중")
+    layers = item_layers(catalog, slot, item)
+    elements = item_brief.elements_of(layers)
+    rules = accessories.load().get(item, {})
+    try:
+        got = motion_ai.ask_item_brief(inputs["request"], item, layers, rules,
+                                       item_brief.item_picture(catalog, slot, item, elements), inputs["previous"])
+    except motion_ai.MotionAIError as e:
+        raise JobFailed(f"Claude에게 지시서를 받지 못했습니다: {e}") from None
+    job["usage"] = got["usage"]
+    progress(1, 2, "받은 지시서를 검사하는 중")
+    try:
+        brief, fixes = item_brief.clean_brief(got["brief"], elements, rules)
+    except ValueError:
+        raise JobFailed("AI가 준 지시서를 쓸 수 없습니다. 다시 물어 주세요") from None
+    progress(2, 2, "지시서 완료")
+    return {"item": item, "brief": brief, "fixes": fixes, "usage": got["usage"], "mode": got["mode"]}
+
+
+def item_motion_preview(body):
+    """POST /api/item-motion/preview {"item", "rules", "selection"} -> {"lottie", "frames", "missing", "made", "fixes"}:
+    the selection's face, skin and hair (ITEM_AVATAR_SLOTS) and the required slots it fills, with the item alone,
+    the item moving by `rules` (saved or not: catalog_rig.item_preview), the rest at rest. The avatar's other items
+    are made first when they are not (as the maker's preview)."""
+    if not isinstance(body, dict):
+        raise ValueError("요청은 JSON 객체여야 합니다")
+    catalog = Catalog()
+    item = body.get("item")
+    slot = item_slot(catalog, item)
+    rules, fixes = item_rules_of_body(catalog, slot, item, body)
+    selection = clean_draft_selection(body.get("selection"))
+    avatar = {k: v for k, v in selection.items() if k not in ITEM_SLOTS}
+    with stage("ensure"):
+        made = ensure_items(catalog, [avatar], "아이템 모션 준비")
+    with item_motion_lock, stage("compose"):
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        lottie, missing = catalog_rig.item_preview(catalog, {**avatar, slot: item}, slot, item, rules,
+                                                   acting_state["head_box"], ITEM_PREVIEW_WORK)
+    return {"lottie": lottie, "frames": catalog_rig.ITEM_PREVIEW_FRAMES, "missing": missing,
+            "made": ["/".join(s) for s in made], "fixes": fixes, "rules": rules}
+
+
+def write_accessory_parts(config):
+    """catalog/accessory_parts.json written as it is kept: an item a line, in the order given."""
+    lines = [f" {json.dumps(item)}: {json.dumps(rules, ensure_ascii=False)}" for item, rules in config.items()]
+    path = accessories.ACCESSORY_PARTS
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text("{\n" + ",\n".join(lines) + "\n}\n")
+    tmp.replace(path)
+
+
+def item_motion_save(body):
+    """POST /api/item-motion/save {"item", "brief" or "rules"} -> {"item", "rules", "fixes", "job"}: the item's settings
+    (item_rules_of_body) written
+    to catalog/accessory_parts.json as cleaned (clean_item_rules; {} takes the item out of it), and the item rigged
+    again for every motion (a generate job, forced: its bones are not what its fragments were made with; the
+    manifest's accessories and their tracks are written again by it)."""
+    if not isinstance(body, dict):
+        raise ValueError("요청은 JSON 객체여야 합니다")
+    catalog = Catalog()
+    item = body.get("item")
+    slot = item_slot(catalog, item)
+    rules, fixes = item_rules_of_body(catalog, slot, item, body)
+    with item_motion_lock:
+        config = accessories.load(accessories.ACCESSORY_PARTS)
+        if rules:
+            config[item] = rules
+        else:
+            config.pop(item, None)
+        write_accessory_parts(config)
+    job = new_job([(slot, item)], None, True, f"아이템 모션 저장: {item}")
+    return {"item": item, "rules": rules, "fixes": fixes, "job": summary(job)}
 
 
 def user_motion_action(body):
@@ -2663,7 +2917,8 @@ def worker(source=None):
             create_inputs.pop(job_id, None)  # (dropped from the list before it ran)
             continue
         job.update(state="running", started=time.time(), message="시작")
-        action = {"delete": "삭제", "create": "모션 만들기", "plan": "모션 연출안"}.get(job["action"], "생성")
+        action = {"delete": "삭제", "create": "모션 만들기", "plan": "모션 연출안",
+                  "itembrief": "아이템 지시서"}.get(job["action"], "생성")
         print(f"[job {job_id}] {action} 시작: {job['label']} ({len(job['items'])}개 아이템)", flush=True)
 
         def progress(done, total, message):
@@ -2676,6 +2931,11 @@ def worker(source=None):
                 job["result"] = run_create(job, progress)
                 job.update(state="done", finished=time.time(), message="시안 완료")
                 print(f"[job {job_id}] 모션 만들기 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
+            if job["action"] == "itembrief":
+                job["result"] = run_item_brief(job, progress)
+                job.update(state="done", finished=time.time(), message="지시서 완료")
+                print(f"[job {job_id}] 아이템 지시서 완료 ({time.time() - job['started']:.1f}s)", flush=True)
                 continue
             if job["action"] == "plan":
                 job["result"] = run_plan(job, progress)
@@ -3149,13 +3409,18 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": f"내용이 없거나 너무 큽니다 (최대 {limit >> 20} MB)"}, HTTPStatus.BAD_REQUEST)
         try:
             body = json.loads(self.rfile.read(length))
-            if self.path in ("/api/motion-create", "/api/motion-plan"):
+            if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/brief"):
                 with create_lock:  # (the check and the queuing as one: two at once never both go)
                     going = create_going()
                     if going:
-                        busy = "이미 연출안을 받고 있습니다" if going["action"] == "plan" else "이미 모션을 만들고 있습니다"
+                        busy = {"plan": "이미 연출안을 받고 있습니다", "itembrief": "이미 지시서를 만들고 있습니다"}.get(
+                            going["action"], "이미 모션을 만들고 있습니다")
                         return self.send_json({"error": f"{busy}. 끝난 뒤에 다시 해 주세요."}, HTTPStatus.CONFLICT)
-                    if self.path == "/api/motion-create":
+                    if self.path == "/api/item-motion/brief":
+                        inputs = clean_item_brief_request(body)
+                        job = new_job([], None, False, create_label(inputs["request"], "아이템 지시서"), "itembrief",
+                                      inputs=inputs)
+                    elif self.path == "/api/motion-create":
                         inputs = clean_create(body)
                         job = new_job([], None, False, create_label(inputs["request"]), "create", inputs=inputs)
                     else:
@@ -3169,7 +3434,9 @@ class Handler(SimpleHTTPRequestHandler):
                 act = {"/api/motion-ai/settings": save_ai_settings, "/api/user-motions": user_motion_action,
                        "/api/motion-create/revert": revert_draft, "/api/motion-create/face": face_places,
                        "/api/motion-create/import": import_lottie, "/api/motion-create/base-marks": base_marks,
-                       "/api/motion-create/export-gif": export_gif}[self.path]
+                       "/api/motion-create/export-gif": export_gif,
+                       "/api/item-motion/item": item_motion_info, "/api/item-motion/preview": item_motion_preview,
+                       "/api/item-motion/save": item_motion_save}[self.path]
                 return self.send_json(act(body))
         except ValueError as e:  # (json.JSONDecodeError is one)
             return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)

@@ -217,7 +217,8 @@ def every_tab_opens(server):
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["errors"] == []
-    assert shown["modes"] == ["edit", "saved", "motion", "rig", "lab", "history", "acting", "chat", "check", "package"]
+    assert shown["modes"] == ["edit", "saved", "motion", "rig", "items", "lab", "history", "acting", "chat", "check",
+                              "package"]
     assert all(panels == [f"panel-{m}"] for m, panels in shown["tabs"].items()), shown["tabs"]
     base = server.rsplit("/", 1)[0]
     for path, cached in (("studio/main.js", False), ("rig_engine.js", False), ("vendor/lottie.min.js", True)):

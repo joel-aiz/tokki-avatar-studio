@@ -165,11 +165,12 @@ def test_opening_a_work_puts_its_drafts_in_the_history_and_plays_the_one_picked(
 def test_the_history_tab_comes_after_the_joints_lab():
     html = (ROOT / "catalog" / "viewer.html").read_text()
     modes = re.findall(r'<button type="button" data-mode="(\w+)"', html)
-    assert modes == ["edit", "saved", "motion", "rig", "lab", "history", "acting", "chat", "check", "package"], modes
+    assert modes == ["edit", "saved", "motion", "rig", "items", "lab", "history", "acting", "chat", "check",
+                     "package"], modes
     assert '<button type="button" data-mode="history" aria-pressed="false">히스토리</button>' in html
     assert re.search(r'id="panel-history"[^>]*\bhidden\b', html) and 'id="history-offline"' in html
     assert html.index('src="studio/brief.js"') < html.index('src="studio/history.js"') < html.index('src="studio/main.js"')
-    assert "움직임 (모션, 리깅, 모아보기, 히스토리)" in html
+    assert "움직임 (모션, 리깅, 아이템, 모아보기, 히스토리)" in html
 
 
 def test_the_history_shows_the_way_and_the_draft_a_draft_went_on_from():
@@ -1035,7 +1036,9 @@ def test_the_page_has_the_plan_buttons_the_card_and_the_overlay():
     assert re.search(r'class="primary" id="btn-create-plan"[^>]*>연출안 받기<', html)
     assert re.search(r'id="btn-create-make"[^>]*>바로 만들기<', html)
     assert html.index('id="create-stage"') < html.index('id="create-request"') < html.index('id="create-plan"')
-    assert "create-brief" not in html and "지시서" not in html, "the brief's card is gone"
+    # (the maker's brief card is gone; the 아이템 tab has a 지시서 card of its own, in its own panel)
+    maker = html[html.index('id="panel-create"'):html.index('id="panel-acting"')]
+    assert "create-brief" not in maker and "지시서" not in maker, "the brief's card is gone"
     # the overlay is over the preview (in its holder, moved into the maker with it)
     holder = re.search(r'<div class="frame-holder">(.*?)</div>\s*<div class="player-wrap"', html, re.S).group(1)
     assert 'id="frame"' in holder and re.search(r'id="brief-overlay"[^>]*\bhidden\b', holder), holder

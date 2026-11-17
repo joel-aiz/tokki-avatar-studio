@@ -1064,13 +1064,13 @@ def build_rig(scene_path, overrides_path=ROOT / "rig_overrides.json"):
                 hb = bbox(whole)
                 bones.append(Bone(parent, ((hb[0] + hb[2]) / 2, (hb[1] + hb[3]) / 2), "head"))
             parent_pivot = np.asarray(next(b.pivot for b in bones if b.name == parent), float)
-            if accessories.PIVOTS[kind] == "parent":
+            if accessories.pivot_rule(kind) == "parent":
                 pivot = parent_pivot
-            elif accessories.PIVOTS[kind] == "near_parent":
+            elif accessories.pivot_rule(kind) == "near_parent":
                 ys, xs = np.nonzero(mask)
                 pix = np.c_[xs, ys].astype(float)
                 pivot = pix[np.argmin(np.linalg.norm(pix - parent_pivot, axis=1))]
-            elif accessories.PIVOTS[kind] == "near_item" and (rest := [
+            elif accessories.pivot_rule(kind) == "near_item" and (rest := [
                     part_mask(p, canvas) for p in parts.values()
                     if p.get("slot") == slot and p.get("item") == item and p["role"] != "accessory"]):
                 # where the shape meets the rest of its item: the middle of its pixels nearest it

@@ -18,12 +18,14 @@
     $("panel-rig").hidden = mode !== "rig";
     $("panel-lab").hidden = mode !== "lab";
     $("panel-history").hidden = mode !== "history";
+    $("panel-items").hidden = mode !== "items";
+    if (mode !== "items") leaveItems();
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("panel-package").hidden = mode !== "package";
-    $("player").hidden = !["motion", "acting", "rig", "create"].includes(mode);
+    $("player").hidden = !["motion", "acting", "rig", "create", "items"].includes(mode);
     $("motion-perf").hidden = mode !== "motion";
-    $("toolbar").hidden = ["motion", "acting", "rig", "chat", "create"].includes(mode);  // these tabs play the avatar, not the editor
+    $("toolbar").hidden = ["motion", "acting", "rig", "chat", "create", "items"].includes(mode);  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown;
@@ -41,6 +43,7 @@
     if (mode === "package") renderPackageTab();
     if (mode === "lab") openLab();
     if (mode === "history") renderHistoryTab();  // (read anew each time: the maker keeps drafts meanwhile)
+    if (mode === "items") openItems();
     renderPreview();
   }
   document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });

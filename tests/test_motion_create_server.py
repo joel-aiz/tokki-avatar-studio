@@ -407,6 +407,30 @@ def test_the_preview_plays_a_base_by_its_name_when_no_draft_is_given(server, mon
     assert played[-1].name != "angry", played[-1].name  # (the draft's motion, not the base's)
 
 
+def test_the_preview_of_a_base_plays_the_mark_picked_that_the_base_does_not(server, monkeypatch):
+    """A mark picked over a base that does not play it shows in the base's preview as a make starts it (with_imported):
+    its graphic drawn as the mark is, shown through the base's face span; the base's tracks are kept. A base that plays
+    the mark plays its own (no graphic added)."""
+    played = []
+    monkeypatch.setattr(studio_server, "create_preview",
+                        lambda motion, selection: played.append(motion) or {"lottie": None, "frames": motion.frames})
+    cry = catalog_rig.all_motions()["cry"]
+    server.post("/api/motion-create/preview", {"base": "cry", "mark": "anger", "selection": SELECTION}, expect=200)
+    got = played[-1]
+    assert [g["name"] for g in got.graphics or []] == ["anger"]
+    assert "g_anger_0" in got.bones and "g_anger_0" in got.opacity
+    shown = [f for f in range(got.frames + 1) if got.opacity["g_anger_0"].value(f) > 99]
+    assert shown and shown[0] >= cry.face_span[0] and shown[-1] <= cry.face_span[1], (shown[:1], shown[-1:])
+    assert got.opacity["g_anger_0"].value(0) == 0 and got.opacity["g_anger_0"].value(got.frames) == 0
+    for field in ("bones", "morphs", "opacity", "tints"):
+        assert set(getattr(cry, field)) <= set(getattr(got, field)), field
+    assert got.frames == cry.frames and tuple(got.face_span) == tuple(cry.face_span)
+    assert cry.graphics is None  # (the base itself is not changed)
+    # the base plays it: its own, no graphic added
+    server.post("/api/motion-create/preview", {"base": "angry", "mark": "anger", "selection": SELECTION}, expect=200)
+    assert played[-1].graphics is None
+
+
 def _raw(server, method, path, data=None, headers=None):
     """(status, answer) of a request with these headers only (no JSON content type unless given)."""
     req = urllib.request.Request(server.base + path, data=data, method=method, headers=headers or {})
@@ -1116,7 +1140,7 @@ def test_the_plan_and_the_revert_take_json_from_this_server_only(server):
 
 def test_the_brief_endpoint_is_gone(server):
     assert "/api/motion-brief" not in studio_server.MOTION_POSTS
-    assert studio_server.CREATE_ACTIONS == ("create", "plan")
+    assert studio_server.CREATE_ACTIONS == ("create", "plan", "itembrief")  # (the 아이템 tab's brief shares the queue)
     jobs_before = len(server.get("/api/jobs"))
     out = server.post("/api/motion-brief", {"request": "불꽃", "base": "angry", "selection": SELECTION}, expect=404)
     assert out["error"] == "unknown endpoint" and len(server.get("/api/jobs")) == jobs_before

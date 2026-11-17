@@ -66,7 +66,9 @@ CLAUDE_TIMEOUT = 900         # seconds claude -p may take
 PLAN_EFFORT = "medium"       # a plan picks a code motion for each layer and draws shape candidates
 PLAN_MAX_TOKENS = 24000      # the most a plan is asked for: up to 12 items of sentences, 3 other flows, 3 graphics of
                              # 3 candidates each (only what is used is paid for; a make: local_settings.max_tokens)
-LAYERS = ROOT / "catalog" / "motion_layers.json"   # what each code motion does, by layer (tools/motion_layers.py)
+ITEM_BRIEF_EFFORT = "low"    # an item's brief (the 아이템 tab) is short: the model need not think long over it
+ITEM_BRIEF_MAX_TOKENS = 16000  # the most an item's brief is asked for (only what is used is paid for)
+LAYERS =ROOT / "catalog" / "motion_layers.json"   # what each code motion does, by layer (tools/motion_layers.py)
 ABOUT_MAX = 200              # a code motion's line in the plan's system text, characters
 
 # the designer's way with new graphics (the maker's menu: its labels) and what the model is told of each
@@ -1242,3 +1244,22 @@ def generate(request, base, images, style="reuse", previous=None, scope=None, ar
     else:
         edit, usage = _ask_claude_code(system, content, model, effort)
     return {"edit": edit, "usage": usage, "mode": mode}
+
+
+def ask_item_brief(request, item, layers, rules, picture, previous=None):
+    """{"brief": the item's brief as answered (item_brief.BRIEF_SCHEMA; to be checked with item_brief.clean_brief),
+    "usage", "mode"}: a short call (ITEM_BRIEF_EFFORT, at most ITEM_BRIEF_MAX_TOKENS) with the item's picture, its elements
+    numbered (`picture`: item_brief.item_picture), its settings now and the brief the designer has open (previous).
+    The fake connection answers the settings there are as a brief (item_brief.fake_brief). MotionAIError (Korean)
+    when it cannot ask or the answer is no brief."""
+    import item_brief
+    mode, model = local_settings.mode(), local_settings.model()
+    if mode == "fake":
+        return {"brief": item_brief.fake_brief(rules, layers), "usage": _usage(0, 0, cost=0.0), "mode": mode}
+    system, content = item_brief.build_messages(request, item, layers, rules, picture, previous)
+    if mode == "api":
+        brief, usage = _ask_api(system, content, model, ITEM_BRIEF_EFFORT, item_brief.BRIEF_SCHEMA,
+                                ITEM_BRIEF_MAX_TOKENS)
+    else:
+        brief, usage = _ask_claude_code(system, content, model, ITEM_BRIEF_EFFORT, item_brief.BRIEF_SCHEMA)
+    return {"brief": brief, "usage": usage, "mode": mode}

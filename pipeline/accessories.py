@@ -28,6 +28,8 @@ compose() uses them for any acc_* bone a motion does not move itself.
 tail1) sways on its own over whatever bend the motion gives it. The tail is baked into the item's
 motion fragments, so catalog_rig adds the sway to the motion before baking (with_tail_sway).
 """
+import contextlib
+import contextvars
 import dataclasses
 import json
 import math
@@ -140,9 +142,176 @@ ONCE_FRAMES = 60
 MID_X = 545 / 2  # the pipeline canvas's middle
 
 
+# ---------------------------------------------------------------- an item's own moves (the studio's 아이템 tab)
+# A kind of one item alone, made in the studio: u_<item>_<n>, its rule the parts it moves (ids, side, layer, hand,
+# piece, as any drawn kind's) and "move", how: one of MOVES, its amount, the frames it moves over (within a PERIOD
+# when it repeats, within ONCE_FRAMES when it is done once), how many times in them and where it turns. Its tracks
+# are made from those numbers (custom_tracks): no code, and no other item shares them.
+CUSTOM = re.compile(r"u_([A-Za-z]+\d+)_(\d{1,2})")
+# type -> label, the most it may be (the guide's 2.5: a slight turn), its default, its unit, the pivot it starts with,
+# the frames at the least each time it moves takes (the guide's 2.1: slow. A swing goes both ways in a time: in 11
+# frames it crossed nearly three quarters of its swing in one; the code's own swing takes 30)
+MOVES = {"swing": {"label": "흔들기", "max": 15, "default": 6, "unit": "°", "pivot": "bottom", "span": 20},
+         "tilt": {"label": "까딱", "max": 15, "default": 8, "unit": "°", "pivot": "bottom", "span": 10},
+         "float": {"label": "둥실", "max": 16, "default": 5, "unit": "px", "pivot": "center", "span": 10},
+         "breathe": {"label": "숨쉬기", "max": 20, "default": 6, "unit": "%", "pivot": "bottom", "span": 10},
+         "blink": {"label": "깜빡임", "max": 100, "default": 60, "unit": "%", "pivot": "center", "span": 10},
+         "bounce": {"label": "통통", "max": 16, "default": 6, "unit": "px", "pivot": "bottom", "span": 12}}
+MOVE_PIVOTS = ("center", "bottom", "top", "left", "right", "bottom_left", "bottom_right", "parent")
+MOVE_KEYS = ("type", "amount", "from", "to", "count", "once", "pivot", "reverse")
+MOVE_COUNTS = (1, 3)
+_OVERRIDE = contextvars.ContextVar("accessory_override", default=None)
+
+
 def load(path=None):
+    """The settings: catalog/accessory_parts.json, with the items an `overridden` block sets in their place (the
+    studio's preview of settings not saved). An item whose rules are empty has none."""
     path = Path(path or ACCESSORY_PARTS)
-    return json.loads(path.read_text()) if path.exists() else {}
+    config = json.loads(path.read_text()) if path.exists() else {}
+    override = _OVERRIDE.get()
+    if override:
+        config = {item: rules for item, rules in {**config, **override}.items() if rules}
+    return config
+
+
+@contextlib.contextmanager
+def overridden(rules_by_item):
+    """Within the block (this thread alone), load() gives these items' rules ({item: rules}, {} for none) in place of
+    the file's: the item rigged and moved as its settings would be once saved."""
+    token = _OVERRIDE.set(dict(rules_by_item))
+    try:
+        yield
+    finally:
+        _OVERRIDE.reset(token)
+
+
+def is_custom(kind, item=None):
+    """Is the kind an item's own move (u_<item>_<n>), of `item` when it is given?"""
+    m = CUSTOM.fullmatch(kind)
+    return m is not None and (item is None or m.group(1) == item)
+
+
+def custom_rule(kind):
+    """The rule of an item's own kind as load() gives it, {} when there is none."""
+    m = CUSTOM.fullmatch(kind)
+    return load().get(m.group(1), {}).get(kind, {}) if m else {}
+
+
+def clean_move(move, fixes, where=""):
+    """An item's own move (MOVES) within its rules, each change said in `fixes` (Korean): the amount within 0..max,
+    the frames within the PERIOD (or ONCE_FRAMES when done once) and at least the type's span a time, the count within
+    MOVE_COUNTS. Absent fields take their defaults; "reverse" turns it the other way (a pair's other side, as flap_R
+    is flap_L's), moves it down, shrinks it. ValueError (Korean) for one that is no move: not an object, a
+    type or a pivot not known, a field not known, a number that is none."""
+    if not isinstance(move, dict):
+        raise ValueError(f"{where}움직임은 객체여야 합니다")
+    unknown = [k for k in move if k not in MOVE_KEYS]
+    if unknown:
+        raise ValueError(f"{where}모르는 항목: {', '.join(map(str, unknown))}")
+    kind = move.get("type")
+    if kind not in MOVES:
+        raise ValueError(f"{where}움직임 종류는 {', '.join(MOVES)} 중 하나여야 합니다")
+    spec = MOVES[kind]
+    once, reverse = move.get("once", False), move.get("reverse", False)
+    if not isinstance(once, bool) or not isinstance(reverse, bool):
+        raise ValueError(f"{where}once와 reverse는 true 또는 false여야 합니다")
+    pivot = move.get("pivot", spec["pivot"])
+    if pivot not in MOVE_PIVOTS:
+        raise ValueError(f"{where}기준점은 {', '.join(MOVE_PIVOTS)} 중 하나여야 합니다")
+    end = ONCE_FRAMES if once else PERIOD
+    numbers = {}
+    for key, default, whole in (("amount", spec["default"], False), ("from", 4 if once else 0, True),
+                                ("to", 40 if once else 20, True), ("count", 1, True)):
+        v = move.get(key, default)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) \
+                or (whole and v != int(v)):
+            raise ValueError(f"{where}{key}는 {'정수' if whole else '숫자'}여야 합니다")
+        numbers[key] = int(v) if whole else round(float(v), 2)
+
+    def cut(key, lo, hi, what):
+        v = numbers[key]
+        if not lo <= v <= hi:
+            numbers[key] = min(max(v, lo), hi)
+            fixes.append(f"{where}{what}: {v} → {numbers[key]} ({lo}~{hi})")
+    cut("amount", 0, spec["max"], f"세기({spec['unit']})")
+    cut("count", *MOVE_COUNTS, "횟수")
+    span = spec["span"]
+    cut("from", 0, end - span, "시작 프레임")
+    cut("to", numbers["from"] + span, end, "끝 프레임")
+    most = (numbers["to"] - numbers["from"]) // span
+    if numbers["count"] > most:
+        fixes.append(f"{where}횟수: {numbers['count']} → {most} (한 번에 {span}프레임 이상)")
+        numbers["count"] = most
+    if isinstance(numbers["amount"], float) and numbers["amount"].is_integer():
+        numbers["amount"] = int(numbers["amount"])
+    return {"type": kind, **numbers, "once": once, "pivot": pivot, "reverse": reverse}
+
+
+def _bump(u):
+    return math.sin(math.pi * u) ** 2  # 0 -> 1 -> 0, still at both ends
+
+
+SWING_PEAK = max(math.sin(2 * math.pi * u) * math.sin(math.pi * u) for u in np.linspace(0, 1, 2001))
+
+
+def _shape(kind, u):
+    """The move's unit curve at u (0..1 of one time): 0 at both ends."""
+    if kind == "swing":  # to one side and the other, eased in and out
+        return math.sin(2 * math.pi * u) * math.sin(math.pi * u) / SWING_PEAK
+    if kind == "bounce":  # up and down, then a small one
+        return math.sin(math.pi * u / 0.65) if u < 0.65 else 0.3 * math.sin(math.pi * (u - 0.65) / 0.35)
+    return _bump(u)
+
+
+def move_value(move, t):
+    """The cleaned move's unit value at frame t (0 at rest): repeating every PERIOD, or once over ONCE_FRAMES."""
+    if move["once"]:
+        if t > ONCE_FRAMES:
+            return 0.0
+    else:
+        t = t % PERIOD
+    if not move["from"] <= t <= move["to"]:
+        return 0.0
+    u = (t - move["from"]) / (move["to"] - move["from"]) * move["count"]
+    return _shape(move["type"], u - math.floor(u)) if u < move["count"] else 0.0
+
+
+def custom_tracks(frames):
+    """({acc_<kind>: BoneMotion}, {acc_<kind>: opacity Track}) of the items' own moves (load()) over frames."""
+    bones, opacity = {}, {}
+    for item, rules in load().items():
+        for kind, rule in rules.items():
+            if not is_custom(kind, item) or not isinstance(rule.get("move"), dict):
+                continue
+            move = clean_move(rule["move"], [])
+            a, bone = move["amount"] * (-1 if move["reverse"] else 1), f"acc_{kind}"
+            v = lambda t, m=move: move_value(m, t)  # noqa: E731
+            if move["type"] in ("swing", "tilt"):  # (a tilt: one way and back, as flap_L lifts a wing)
+                bones[bone] = BoneMotion(rotate=Track.sampled(lambda t: a * v(t), frames, 1))
+            elif move["type"] in ("float", "bounce"):
+                bones[bone] = BoneMotion(translate=Track.sampled(lambda t: [0, -a * v(t)], frames, 1))
+            elif move["type"] == "breathe":
+                bones[bone] = BoneMotion(scale=Track.sampled(lambda t: [100 + a * v(t)] * 2, frames, 1))
+            else:  # blink: it only fades
+                bones[bone] = BoneMotion()
+                opacity[bone] = Track.sampled(lambda t: 100 - abs(a) * v(t), frames, 1)
+    return bones, opacity
+
+
+def once_kinds():
+    """The kinds done once a motion: ONCE_KINDS and the items' own moves done once."""
+    return ONCE_KINDS + tuple(kind for item, rules in load().items() for kind, rule in rules.items()
+                              if is_custom(kind, item) and isinstance(rule.get("move"), dict)
+                              and rule["move"].get("once") is True)
+
+
+def pivot_rule(kind):
+    """Where the kind's bone turns (PIVOTS; an item's own move: its pivot)."""
+    if kind in PIVOTS:
+        return PIVOTS[kind]
+    move = custom_rule(kind).get("move")
+    return move.get("pivot", MOVES.get(move.get("type"), {}).get("pivot", "center")) if isinstance(move, dict) \
+        else "center"
 
 
 def _slot_of(catalog, item):
@@ -173,6 +342,18 @@ def errors(config, catalog):
                     msgs.append(f"{item}.{kind}: layer must be one of {', '.join(layers)}")
                     continue
                 ids = rule.get("from", []) + rule.get("of", [])
+            elif is_custom(kind):
+                if not is_custom(kind, item):
+                    msgs.append(f"{item}.{kind}: an item's own kind is named u_{item}_<n>")
+                    continue
+                try:
+                    fixes = []
+                    clean_move(rule.get("move"), fixes)
+                    if fixes:
+                        msgs.append(f"{item}.{kind}: move out of its limits ({'; '.join(fixes)})")
+                except ValueError as e:
+                    msgs.append(f"{item}.{kind}: {e}")
+                ids = rule.get("ids") or [""]
             elif kind not in KINDS or any(kind in ks for ks in GENERATED.values()):
                 msgs.append(f"{item}: {kind!r} is not a kind ({', '.join(KINDS)})")
                 continue
@@ -520,7 +701,7 @@ def pivot(kind, mask):
     """Where the kind's bone turns: from the bounding box of its parts' shape (canvas px)."""
     ys, xs = np.nonzero(mask)
     x0, x1, y0, y1 = float(xs.min()), float(xs.max()), float(ys.min()), float(ys.max())
-    rule = PIVOTS[kind]  # "parent": auto_rig uses the parent bone's pivot
+    rule = pivot_rule(kind)  # "parent": auto_rig uses the parent bone's pivot
     if rule == "right":
         return x1, (y0 + y1) / 2
     if rule == "left":
@@ -558,6 +739,7 @@ def tracks(frames):
         return [100 - 4 * s, 100 + (10 if s > 0 else 6) * s]
 
     return {
+        **custom_tracks(frames)[0],  # (the items' own moves: kinds of their own names)
         "acc_flap_L": BoneMotion(rotate=Track.sampled(lambda t: flap(t), frames, 1)),   # left wing up: clockwise
         "acc_flap_R": BoneMotion(rotate=Track.sampled(lambda t: -flap(t), frames, 1)),
         # each ear once, slowly, outward (eased), then still to the end of the motion (not every PERIOD)
@@ -750,7 +932,8 @@ def _glint_x(t):
 
 def opacity(frames):
     """{acc_<kind>: Track of opacity 0..100} for the kinds that fade (compose sets it on their parts)."""
-    return {**{f"acc_{k}": _repeat(([(0, 0)] if o else []) + [(o, 0), (o + 3, 70), (o + RIPPLE_LIFE, 0), (30, 0)],
+    return {**custom_tracks(frames)[1],
+            **{f"acc_{k}": _repeat(([(0, 0)] if o else []) + [(o, 0), (o + 3, 70), (o + RIPPLE_LIFE, 0), (30, 0)],
                                    frames)
                for k, o in zip(RIPPLE_KINDS, RIPPLE_STARTS)},
             **{f"acc_{k}": Track.sampled(lambda t, o=o: _bubble(t, o)[2], frames, 1)

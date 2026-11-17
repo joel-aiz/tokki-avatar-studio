@@ -60,6 +60,7 @@ from generated import CONFETTI_COUNT, confetti_layout
 from fragments import EYE_COVER_FADE, FACE_ITEM_FADE, REST, compose_layers, eye_cover_opacity, item_fragment, \
     motion_hash, motion_layers, motion_tracks
 from raster import part_mask
+from rig_model import Motion
 import motions as motion_defs
 import user_motions
 
@@ -341,15 +342,16 @@ def reference_head_box(catalog):
     return rig.geometry["head_box"]
 
 
-def item_scene(catalog, slot, item, head_box):
-    """Scene of the base + sample face (the context every item is rigged in) + the item."""
+def item_scene(catalog, slot, item, head_box, work=None):
+    """Scene of the base + sample face (the context every item is rigged in) + the item, written under `work`
+    (WORK if not given: the 아이템 tab's preview writes elsewhere, not over what a generate reads)."""
     layers = catalog.item_layers("base", "-")
     face_item = item if slot == FACE_SLOT else SAMPLE_FACE
     layers += catalog.item_layers(FACE_SLOT, face_item)
     if slot not in ("base", FACE_SLOT):
         layers += catalog.item_layers(slot, item)
     layers.sort(key=lambda l: l.band)
-    path = write_scene(layers, WORK / slot / item, colors={}, extra={"headBox": head_box})
+    path = write_scene(layers, (work or WORK) / slot / item, colors={}, extra={"headBox": head_box})
     scene = json.loads(path.read_text())
     scene["headBox"] = head_box
     path.write_text(json.dumps(scene, indent=1, ensure_ascii=False))
@@ -389,9 +391,9 @@ def covers_eyes(scene, slot, item):
     return eye_cover_ratio(scene, slot, item) >= EYE_COVER_RATIO
 
 
-def item_rig(catalog, slot, item, head_box):
+def item_rig(catalog, slot, item, head_box, work=None):
     """The item rigged in its scene: (scene, rig, canvas, owned {part name: (layerKey, band)})."""
-    scene_path = item_scene(catalog, slot, item, head_box)
+    scene_path = item_scene(catalog, slot, item, head_box, work)
     scene = json.loads(scene_path.read_text())
     rig, canvas = build_rig(scene_path)
     owned = owned_parts(rig, slot, item)
@@ -750,6 +752,40 @@ def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade
         lottie = export_lottie(rig, baked, canvas, BAKE_STEP, only=names)
         return static, item_fragment(rig, lottie, owned, {"slot": src[0], "item": src[1], "motion": motion.name})
     return _stack(catalog, selection, tracks, fragments, motion.face_span, manifest, fade, motion.name)
+
+
+ITEM_PREVIEW_FRAMES = 60  # the 아이템 tab's preview: two periods, and a move done once (accessories.ONCE_FRAMES)
+
+
+def item_preview(catalog, selection, slot, item, rules, head_box, work, manifest=None, frames=ITEM_PREVIEW_FRAMES):
+    """The selection at rest with one item of it moving by its accessory settings `rules` (accessories.py's form,
+    {} for none: what the 아이템 tab has, saved or not), as one Lottie of `frames`: the item rigged anew with them
+    (under `work`), the others' stored static fragments. -> (lottie or None, missing: items with no static fragment)."""
+    manifest = manifest or load_manifest()
+    src = (slot, item)
+    with accessories.overridden({item: rules}):
+        _, rig, canvas, owned = item_rig(catalog, slot, item, head_box, work)
+        meta = {"slot": slot, "item": item}
+        static = item_fragment(rig, export_lottie(rig, REST, canvas, BAKE_STEP, only=set(owned)), owned,
+                               {**meta, "motion": "static"})
+        still = Motion("item", 30, frames)
+        own = None
+        if "tailsway" in rules:  # (the tail's sway is baked into the item's motion fragments: catalog_rig.rig_item)
+            baked = accessories.with_tail_sway(still)
+            names = motion_layers(rig, baked, owned, static)
+            if names:
+                own = item_fragment(rig, export_lottie(rig, baked, canvas, BAKE_STEP, only=names), owned,
+                                    {**meta, "motion": "item"})
+        tracks = with_accessory_tracks(motion_tracks(still), live_accessory_tracks(frames, [item]))
+    key = "/".join(src)
+    manifest = {**manifest, "items": {**manifest.get("items", {}), key: {**manifest.get("items", {}).get(key, {}),
+                                                                          "static": "preview"}}}
+
+    def fragments(at, entry):
+        if at == src:
+            return static, own
+        return (json.loads(static_path(*at).read_text()), None) if static_path(*at).exists() else None
+    return _stack(catalog, selection, tracks, fragments, None, manifest, False, f"{item}:preview")
 
 
 # ---------------------------------------------------------------- CLI
