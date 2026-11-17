@@ -195,8 +195,11 @@ def clean_plan(plan, elements, rules):
             fixes.append(f"{where}: 지금 움직임({kind[:40]})이 이 아이템에 없어 새 부분으로 봄")
             kind = ""
         options = x.get("options")
-        if not isinstance(options, list) or not options:
-            raise ValueError(f"{where}: 선택지(options)가 하나 이상 있어야 합니다")
+        if not isinstance(options, list):
+            raise ValueError(f"{where}: 선택지(options)는 목록이어야 합니다")
+        if not options:   # (the answer is paid for: the item left out, the rest kept)
+            fixes.append(f"{where}: 선택지가 없어 뺌")
+            continue
         if len(options) > OPTIONS_MAX:
             fixes.append(f"{where}: 선택지는 {OPTIONS_MAX}개까지 남김")
             options = options[:OPTIONS_MAX]

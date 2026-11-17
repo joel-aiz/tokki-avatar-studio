@@ -101,7 +101,10 @@ def test_a_plan_is_fitted_and_what_cannot_be_is_refused(catalog):
     assert [w["id"] for w in ask["ways"]] == ["body", "skip"] and ask["ways"][-1]["label"] == item_plan.SKIP_LABEL
     assert ask["picked"] is None
     assert any("99" in f for f in fixes) and any("nope" in f for f in fixes) and any("3개" in f for f in fixes)
-    for bad in ({"items": "x"}, [], {"items": [{**good, "options": []}]}, {"items": [{**good, "side": "M"}]},
+    # (an item with no choice: left out, said; the answer is paid for, the rest of it is kept)
+    empty, said = item_plan.clean_plan({"items": [{**good, "options": []}, {**good, "id": "two"}], "asks": []}, elements, rules)
+    assert [i["id"] for i in empty["items"]] == ["two"] and any("선택지가 없어 뺌" in f for f in said), said
+    for bad in ({"items": "x"}, [], {"items": [{**good, "side": "M"}]},
                 {"items": [{**good, "options": [{"id": "a", "on": True, "move": move("spin")}]}]},
                 {"items": [{**good, "key": "yes"}]}, {"items": [{**good, "elements": "1"}]}):
         with pytest.raises(ValueError):

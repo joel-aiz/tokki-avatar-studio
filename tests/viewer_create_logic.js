@@ -296,6 +296,7 @@ const ITEM_INFO = () => ({ item: "backitem004", slot: "bditem", rules: {}, layer
   elements: [{ n: 1, id: "Union", layer: "back_bditem", box: [100, 100, 440, 300], across: true },
              { n: 2, id: "Star", layer: "back_bditem", box: [200, 150, 250, 200], across: false }] });
 let itemPlanAnswer = null;  // (what an item plan job's result plan is: ITEM_AI() when none)
+let itemPreviewFails = false;  // (api/item-motion/preview refuses: a clash, 400)
 const ITEM_SLOT_ITEMS = { headwear: ["headwear029"], headitem: ["headitem001"], faceitem: ["faceitem001"], bddeco: ["item023"],
                           bditem: ["backitem004"] };
 const sandbox = {
@@ -381,6 +382,7 @@ sandbox.fetchJson = async (url, opts) => {
   if (url === "api/item-motion/preview") {
     const body = JSON.parse(opts.body);
     seen.itemPreviews = [...(seen.itemPreviews || []), body];
+    if (itemPreviewFails) throw Object.assign(new Error("두 부분이 같은 곳을 움직입니다"), { status: 400 });
     return { lottie: { op: 60, fr: 30, w: body.alone ? 533 : 545, h: body.alone ? 260 : 763 }, frames: 60, missing: [], made: [],
              fixes: [], box: body.alone ? [7, 281, 540, 541] : [0, 0, 545, 763] };
   }
@@ -929,6 +931,11 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.save = { from: seen.itemSaves[0].from, shown: shown(), history: history() };
     element("itemedit-history").onclick({ target: { closest: () => ({ dataset: { v: "1" } }) } });
     out.pressed = shown();
+    // 되돌리기: the saved settings' card, 이력 back on 「저장된 움직임」, and v1 opens again when pressed
+    vm.runInContext("itemsAct", sandbox)({ act: "revert" });
+    out.reverted = { shown: shown(), selected: /<li class="selected" data-v="0"/.test(history()) };
+    vm.runInContext("showItemVersion(1)", sandbox);
+    out.reopened = shown();
   } else if (scenario === "itemedit-export") {
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     const buttons = () => ({ lottie: element("btn-itemedit-export").disabled, gif: element("btn-itemedit-gif").disabled });
@@ -953,6 +960,15 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     exportFails = true;
     await vm.runInContext('exportItem("gif")', sandbox);
     out.failed = { toast: seen.toasts[seen.toasts.length - 1], notes: seen.notes.length };
+    exportFails = false;
+    // a preview that fails: what was shown before is not exported as if it were the card's
+    itemPreviewFails = true;
+    await vm.runInContext("renderItemsPreview()", sandbox);
+    await settle();
+    out.previewFailed = { buttons: buttons(), status: element("items-status").textContent,
+                          posts: seen.exports.length + seen.gifs.length };
+    await vm.runInContext('exportItem("lottie")', sandbox);
+    out.previewFailed.after = seen.exports.length + seen.gifs.length;
   } else if (scenario === "history-items") {
     vm.runInContext('mode = "history"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
     sandbox.setMode = (m) => vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox);
@@ -1060,8 +1076,10 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await vm.runInContext('pickItem("backitem004", {again: true})', sandbox);
     element("items-request").value = "";
     vm.runInContext("itemsAct", sandbox)({ act: "comment", item: "p1" }, { value: "더 크게" });
+    const confirmsBefore = seen.confirms;
     await vm.runInContext("itemsAct", sandbox)({ act: "refine" });
     out.byComments = seen.itemPlans[seen.itemPlans.length - 1];
+    out.byCommentsAsked = seen.confirms - confirmsBefore;  // (nothing is lost: the server keeps what has no comment)
     await itemIdle();
   } else if (scenario === "plan-acts") {
     selectLike(element("create-base"), ["", "angry"]);

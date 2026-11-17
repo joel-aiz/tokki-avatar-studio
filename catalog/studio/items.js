@@ -175,7 +175,8 @@
   // card changed, or an item with a comment the designer changed (the AI rewrites it)
   function itemRefineOk(c, request) {
     const changed = (i) => !planSame(i, { ...c.ai.items.find((x) => x.id === i.id), comment: i.comment });
-    const lost = request.trim() !== c.request.trim() ? !planSame(c.plan, c.ai)
+    // (the saved settings' card has no request of its own: the server takes it as the same one, as here)
+    const lost = request.trim() !== (c.request || request).trim() ? !planSame(c.plan, c.ai)
       : c.plan.items.some((i) => i.comment.trim() && c.ai.items.some((x) => x.id === i.id) && changed(i));
     return !lost || confirm("연출안에서 바꾼 내용이 사라집니다. 다시 다듬을까요?");
   }
@@ -428,6 +429,8 @@
       case "revert":
         itemsCard = newCard(itemsInfo.plan, { saved: true });
         itemsFocus = null;
+        itemVersionShown = 0;  // (the card is 「저장된 움직임」 now: 이력 says so, and a version pressed opens again)
+        renderItemVersions();
         break;
       case "save": return saveItemPlan();
       default: return false;
@@ -490,10 +493,12 @@
       rigJob = got.job;
       renderProgress(got.job);
       itemsSaving = false;
-      // the card stays as it was saved: what was taken out is gone, the rest is the item's now; what changes are marked
+      // the card stays as it was saved: what was taken out is gone, the rest is the item's now (the server's card as
+      // saved: each part the kind it was written as, so a second save keeps what it hangs on); what changes are marked
       // against and what is saved are it. What is saved (the item column, 되돌리기) is read again
       if (itemsCard === c) {
-        c.plan.items = c.plan.items.filter((i) => !i.removed).map((i) => ({ ...i, base: true }));
+        if (got.plan && Array.isArray(got.plan.items)) c.plan = planClone(got.plan);
+        else c.plan.items = c.plan.items.filter((i) => !i.removed).map((i) => ({ ...i, base: true }));
         c.ai = planClone(c.plan);
         c.saved = planClone(c.plan);
         if (itemsFocus && !c.plan.items.some((i) => i.id === itemsFocus)) itemsFocus = null;
@@ -543,7 +548,7 @@
         body: JSON.stringify({ item: itemsInfo.item, plan, selection: itemsAvatar(), alone }) });
       if (token !== itemsToken || mode !== "itemedit") return;
       itemsFixes = got.fixes || [];
-      if (!got.lottie) { itemsStatus("조각이 없는 아이템이 있어 재생하지 못했습니다"); return; }
+      if (!got.lottie) { itemsPreviewLost("조각이 없는 아이템이 있어 재생하지 못했습니다"); return; }
       itemsBox = Array.isArray(got.box) && got.box.length === 4 ? got.box : [0, 0, 545, 763];
       itemsLottie = got.lottie;
       playItemsLottie(got.lottie, alone);
@@ -551,8 +556,16 @@
       renderItemsOverlay();
       sayItemsState();
     } catch (e) {
-      if (token === itemsToken) itemsStatus(`프리뷰를 만들지 못했습니다: ${e.message}`);
+      if (token === itemsToken) itemsPreviewLost(`프리뷰를 만들지 못했습니다: ${e.message}`);
     }
+  }
+  // a preview the card asked for that did not come: said, and the one shown before is no longer the card's (not exported,
+  // not replayed)
+  function itemsPreviewLost(text) {
+    itemsLottie = null;
+    itemsAnim = null;
+    renderItemsViews();
+    itemsStatus(text);
   }
   function playItemsLottie(data, alone = false) {
     const frame = $("frame");

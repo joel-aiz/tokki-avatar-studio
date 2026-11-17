@@ -239,13 +239,14 @@ def _move_of(part, move):
             "once": part["repeat"] == "once", "pivot": part["pivot"], "reverse": part["reverse"]}
 
 
-def rules_of(item, brief, layers, rules):
+def rules_of(item, brief, layers, rules, written=None):
     """(the item's settings of a cleaned brief, what was fitted: a line each, Korean). The code's generated kinds and
     the tail's sway of `rules` (the settings there are) are kept as they are. A part that keeps its kind is that kind
     with the part's elements (its own ids when they pick the same elements), its other keys (hand, layer, piece, cut)
     kept; any other part is the item's own kind u_<item>_<n> in the brief's order, the hand and the layer of the kind
     it was kept. A kind kept twice, or a part moving what an earlier one moves (studio_server's clash: split gives it
-    to the first) is left out, said."""
+    to the first) is left out, said. `written` (a list), when given, gets the kind each part was written as, in the
+    brief's order (None for one left out)."""
     elements = elements_of(layers)
     by_number = {e["n"]: e for e in elements}
     out = {k: copy.deepcopy(r) for k, r in rules.items() if k in accessories.GENERATED or k in accessories.TRACK_KINDS}
@@ -266,6 +267,8 @@ def rules_of(item, brief, layers, rules):
             kind = part["keep"]
             if kind in out:
                 fixes.append(f"{part['name']}: 같은 움직임({kind})을 두 부분이 써서 뺌")
+                if written is not None:
+                    written.append(None)
                 continue
             if _numbers_of(was.get("ids"), layers, elements) == part["elements"] and \
                     (was.get("side") or "") == part["side"]:
@@ -277,8 +280,12 @@ def rules_of(item, brief, layers, rules):
         why = clash({**out, kind: rule})
         if why:
             fixes.append(f"{part['name']}: 앞의 부분과 같은 곳을 움직여 뺌")
+            if written is not None:
+                written.append(None)
             continue
         out[kind] = rule
+        if written is not None:
+            written.append(kind)
     return out, fixes
 
 

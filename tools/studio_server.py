@@ -2441,7 +2441,9 @@ def item_rules_of_body(catalog, slot, item, body, saving=False):
     """(the settings of a preview's or a save's body, what was fitted): its "plan" turned into settings
     (item_plan.clean_plan, then brief_of_plan, item_brief.clean_brief and rules_of, over the item's saved settings),
     else its "rules" (clean_item_rules). A plan saved must have every ask's way picked and none that adds a part
-    (item_plan.plan_block: ValueError with its sentence). -> (rules, fixes, the plan cleaned or None for "rules")."""
+    (item_plan.plan_block: ValueError with its sentence). -> (rules, fixes, the plan as these settings are: its parts
+    kept, each its source the kind it was written as (an own move's u_<item>_<n>), cleaned over them; None for
+    "rules"). A card saved goes on as that plan: a second save keeps what its parts hang on (hand, piece, cut)."""
     if "plan" in body:
         layers = item_layers(catalog, slot, item)
         elements = item_brief.elements_of(layers)
@@ -2451,9 +2453,14 @@ def item_rules_of_body(catalog, slot, item, body, saving=False):
         if stop:
             raise ValueError(stop)
         brief, more = item_brief.clean_brief(item_plan.brief_of_plan(plan), elements, saved)
-        rules, again = item_brief.rules_of(item, brief, layers, saved)
+        written = []
+        rules, again = item_brief.rules_of(item, brief, layers, saved, written)
         rules, last = clean_item_rules(catalog, item, rules)
-        return rules, fixes + more + again + last, plan
+        kept = [i for i in plan["items"] if not i["removed"]]
+        if len(kept) == len(written):   # (each part kept is a part of the brief, in order: clean_plan dropped the rest)
+            kept = [{**i, "source": {**i["source"], "kind": kind}} if kind else i for i, kind in zip(kept, written)]
+        as_saved, _ = item_plan.clean_plan({**plan, "items": kept}, elements, rules)
+        return rules, fixes + more + again + last, as_saved
     return (*clean_item_rules(catalog, item, body.get("rules")), None)
 
 
@@ -2612,12 +2619,37 @@ def clean_version_from(body):
 ITEM_BOX_MARGIN, ITEM_BOX_MARGIN_MIN = 0.25, 40   # the item alone's area: around its elements, a quarter of its longer side (40 px at least)
 
 
-def item_box(layers):
+ITEM_BOX_STEP = 2  # every other frame drawn to find how far the item goes (its moves are slow: none slips between)
+
+
+def drawn_box(lottie, step=ITEM_BOX_STEP):
+    """[x0, y0, x1, y1] (canvas px) around all the Lottie draws over its frames (every `step`th, by rlottie: what the
+    GIF export draws), None when it draws nothing or cannot be drawn: how far an item alone goes while it moves (a
+    whirl, a swing reach past its elements' boxes at rest)."""
+    try:
+        from rlottie_python import LottieAnimation
+        animation = LottieAnimation.from_data(json.dumps(lottie, separators=(",", ":")))
+        if not animation.animation_p:
+            return None
+        ip, op = int(lottie.get("ip", 0)), int(lottie["op"])
+        box = None
+        for n in range(0, max(op - ip, 1), step):
+            got = animation.render_pillow_frame(frame_num=n).split()[3].getbbox()
+            if got:
+                box = list(got) if box is None else [min(box[0], got[0]), min(box[1], got[1]),
+                                                     max(box[2], got[2]), max(box[3], got[3])]
+        return box
+    except Exception:  # noqa: BLE001 - only the area is lost (the elements' boxes are used): the trace in the log
+        traceback.print_exc()
+        return None
+
+
+def item_box(layers, drawn=None):
     """The area the item editor shows the item alone in: the box around its drawn elements (item_layers; a group's own
-    box is not drawn), each side out by ITEM_BOX_MARGIN of its longer side (ITEM_BOX_MARGIN_MIN px at least: its moves
-    go past what is drawn), kept in the canvas -> [x0, y0, x1, y1] in whole px."""
+    box is not drawn) and around what it draws while it moves (`drawn`: drawn_box), each side out by ITEM_BOX_MARGIN
+    of its longer side (ITEM_BOX_MARGIN_MIN px at least), kept in the canvas -> [x0, y0, x1, y1] in whole px."""
     from catalog_scene import CANVAS
-    boxes = [e["box"] for layer in layers for e in layer["elements"] if not e.get("group")]
+    boxes = [e["box"] for layer in layers for e in layer["elements"] if not e.get("group")] + ([drawn] if drawn else [])
     if not boxes:
         return [0, 0, *CANVAS]
     x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
@@ -2691,7 +2723,7 @@ def item_motion_preview(body):
     from catalog_scene import CANVAS
     box = [0, 0, *CANVAS]
     if alone:
-        box = item_box(item_layers(catalog, slot, item))
+        box = item_box(item_layers(catalog, slot, item), drawn_box(lottie) if lottie else None)
         if lottie:
             lottie = crop_lottie(lottie, box)
     return {"lottie": lottie, "frames": catalog_rig.ITEM_PREVIEW_FRAMES, "missing": missing,
@@ -2709,7 +2741,7 @@ def write_accessory_parts(config):
 
 def item_motion_save(body):
     """POST /api/item-motion/save {"item", "plan" or "rules", "request"?, "from"?} -> {"item", "rules", "fixes", "job",
-    "draftId"}: the item's settings (item_rules_of_body) written
+    "draftId", "plan" (the card as saved: item_rules_of_body's; None for "rules")}: the item's settings (item_rules_of_body) written
     to catalog/accessory_parts.json as cleaned (clean_item_rules; {} takes the item out of it), and the item rigged
     again for every motion (a generate job, forced: its bones are not what its fragments were made with; the
     manifest's accessories and their tracks are written again by it). A plan saved is kept as a version of kind "save"
@@ -2734,7 +2766,7 @@ def item_motion_save(body):
     job = new_job([(slot, item)], None, True, f"아이템 모션 저장: {item}")
     draft_id = keep_item_draft(item, slot, plan, request=request.strip(), kind="save", from_id=from_id) \
         if plan is not None else None
-    return {"item": item, "rules": rules, "fixes": fixes, "job": summary(job), "draftId": draft_id}
+    return {"item": item, "rules": rules, "fixes": fixes, "job": summary(job), "draftId": draft_id, "plan": plan}
 
 
 def user_motion_action(body):

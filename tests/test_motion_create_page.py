@@ -1409,6 +1409,7 @@ def test_asking_for_an_items_plan_and_refining_it():
     assert out["savedEdited"] == {"yes": "연출안을 받을까요?", "plans": 2}, out["savedEdited"]
     by = out["byComments"]
     assert by["request"] == "코멘트대로 고쳐 주세요" and "planRequest" not in by, by
+    assert out["byCommentsAsked"] == 0, out  # (the saved card refined by its comments: nothing to lose, nothing asked)
     assert by["plan"]["items"][0]["comment"] == "더 크게", by
 
 
@@ -1464,6 +1465,7 @@ def test_the_item_editor_keeps_each_plan_and_save_as_a_version_to_go_back_to():
     assert save["from"] == "i2" and save["shown"] == 3 and "v3 · " in save["history"] and "저장 · " in save["history"], save
     assert save["history"].index('data-v="3"') < save["history"].index('data-v="2"') < save["history"].index('data-v="1"'), save
     assert out["pressed"] == 1, out
+    assert out["reverted"] == {"shown": 0, "selected": True} and out["reopened"] == 1, out
 
 
 def test_the_item_editor_exports_its_preview_as_a_lottie_and_a_gif():
@@ -1477,6 +1479,9 @@ def test_the_item_editor_exports_its_preview_as_a_lottie_and_a_gif():
     assert gif["post"]["motion"] == "backitem004_item" and gif["note"]["text"] == "GIF를 저장했습니다", gif
     assert gif["buttons"] == {"lottie": False, "gif": False}, gif
     assert out["failed"] == {"toast": "내보내지 못했습니다: Lottie를 그리지 못했습니다", "notes": 2}, out["failed"]
+    failed = out["previewFailed"]  # (the preview the card asked for failed: the one shown before is no longer exported)
+    assert failed["buttons"] == {"lottie": True, "gif": True} and failed["after"] == failed["posts"], failed
+    assert failed["status"] == "프리뷰를 만들지 못했습니다: 두 부분이 같은 곳을 움직입니다", failed
 
 
 def test_the_history_tab_lists_the_items_works_beside_the_motions():

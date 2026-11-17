@@ -222,14 +222,17 @@ def test_the_preview_of_the_item_alone_is_cropped_to_it(server, monkeypatch):  #
     asked, made = [], []
     monkeypatch.setattr(studio_server, "ensure_items", lambda catalog, selections, label: made.append(selections) or [])
 
+    def drawn():
+        return _lottie(_bone(1, _keyframed((300, 200, 0), (300, 190, 0))), _shape(2, 1, (10, 5, 0)))
+
     def preview(catalog, selection, slot, item, rules, head_box, work, alone=False):
         asked.append((selection, alone))
-        return _lottie(_bone(1, _keyframed((300, 200, 0), (300, 190, 0))), _shape(2, 1, (10, 5, 0))), []
+        return drawn(), []
     monkeypatch.setattr(catalog_rig, "item_preview", preview)
     info = server.post("/api/item-motion/item", {"item": "backitem004"})
     body = {"item": "backitem004", "plan": info["plan"], "selection": {"faceexpression": "faceexpression001-01"}}
     got = server.post("/api/item-motion/preview", {**body, "alone": True})
-    box = studio_server.item_box(info["layers"])
+    box = studio_server.item_box(info["layers"], studio_server.drawn_box(drawn()))  # (the elements and what it draws)
     assert made == [] and asked[-1][1] is True and got["box"] == box, (made, asked, got["box"])
     assert (got["lottie"]["w"], got["lottie"]["h"]) == (box[2] - box[0], box[3] - box[1])
     bone, shape = got["lottie"]["layers"]
@@ -342,3 +345,50 @@ def test_the_versions_are_read_from_this_server_only(server, drafts):  # noqa: F
         studio_server.keep_item_draft("backitem004", "bditem", plan, request=f"new {n}", kind="plan", from_id=None)
     left = {p.stem for p in drafts.glob("*.json")}
     assert len(left) == 50 and not left & set(ids[:3]) and set(ids[3:]) <= left
+
+
+def _own_choice(plan, k, **move):
+    """The k-th item of a plan given a choice of the item's own move, picked."""
+    item = plan["items"][k]
+    for o in item["options"]:
+        o["on"] = False
+    item["options"].append({"id": f"own{len(item['options'])}", "label": "직접", "about": "", "on": True,
+                            "move": {"move": "tilt", "strength": "normal", "repeat": "loop", "from": 0, "to": 20,
+                                     "count": 1, "pivot": "bottom", "reverse": False, **move}})
+    return plan
+
+
+def test_a_card_saved_twice_keeps_what_its_parts_hang_on(server, parts, drafts):  # noqa: F811
+    """After a save the card goes on as saved (its parts the kinds they were written as): a held item's part keeps its
+    hand and pieces of one element keep their piece through a second save of the same card."""
+    for item, key, kept in (("item021", "hand", "R"), ("headitem014", "piece", None)):
+        card = _own_choice(server.post("/api/item-motion/item", {"item": item})["plan"], 0)
+        first = server.post("/api/item-motion/save", {"item": item, "plan": card})
+        assert first["plan"]["items"][0]["source"]["kind"] in first["rules"], first["plan"]["items"][0]["source"]
+        again = _own_choice(first["plan"], 0, strength="strong")
+        second = server.post("/api/item-motion/save", {"item": item, "plan": again})
+        assert second["fixes"] == [], (item, second["fixes"])
+        assert second["rules"] == {**first["rules"], **{k: {**v, "move": {**v["move"], "amount": second["rules"][k]["move"]["amount"]}}
+                                                       for k, v in first["rules"].items() if "move" in v}}, item
+        own = next(r for k, r in second["rules"].items() if k.startswith("u_"))
+        assert own.get(key) == kept if kept else key in own, (item, own)
+
+
+def test_the_area_of_the_item_alone_holds_all_it_draws_while_it_moves():
+    """A part that swings or whirls goes past its elements' boxes at rest: the area is drawn over the frames (rlottie)
+    and holds every one, the margin around that."""
+    sq = {"ty": "gr", "it": [
+        {"ty": "sh", "ks": {"a": 0, "k": {"i": [[0, 0]] * 4, "o": [[0, 0]] * 4, "v": [[0, 0], [20, 0], [20, 20], [0, 20]], "c": True}}},
+        {"ty": "fl", "c": {"a": 0, "k": [1, 0, 0, 1]}, "o": {"a": 0, "k": 100}},
+        {"ty": "tr", "p": {"a": 0, "k": [0, 0]}, "a": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]},
+         "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}]}
+    goes = {"a": 1, "k": [{"t": 0, "s": [100, 100, 0], "o": {"x": [0.5], "y": [0.5]}, "i": {"x": [0.5], "y": [0.5]}},
+                          {"t": 30, "s": [400, 300, 0]}]}  # (a square going from (100, 100) to (400, 300))
+    moving = {**_bone(1, goes), "ty": 4, "shapes": [sq]}
+    drawn = studio_server.drawn_box(_lottie(moving))
+    assert drawn == [100, 100, 420, 320], drawn
+    rest = [{"layer": "x", "elements": [{"id": "a", "box": [100, 100, 120, 120], "across": False, "group": False}]}]
+    box = studio_server.item_box(rest, drawn)
+    assert box[0] <= drawn[0] and box[1] <= drawn[1] and box[2] >= drawn[2] and box[3] >= drawn[3], (box, drawn)
+    assert studio_server.item_box(rest) == [60, 60, 160, 160]  # (nothing drawn given: the elements' boxes alone)
+    assert studio_server.drawn_box({"v": "5.7.0", "fr": 30, "ip": 0, "op": 30, "w": 545, "h": 763, "layers": []}) is None
