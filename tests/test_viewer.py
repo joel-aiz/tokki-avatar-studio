@@ -388,6 +388,10 @@ def test_the_motion_tab_bar_edits_trashes_and_makes_a_motion(store, tmp_path, mo
     assert not (mine / "u_test.json").exists() and list((mine / ".trash").iterdir()) == []
     assert got["ask"] == {"first": {"max": "40", "length": 40, "shown": True}, "cancelled": None,
                           "second": {"max": None, "length": 60}, "after": None, "hidden": True}, got["ask"]
+    assert got["askYes"] == {"shown": True, "title": "제목", "text": "첫 줄\n둘째 줄", "ok": "다시 하기", "cancel": "취소",
+                             "focus": "ask-yes-cancel", "breaks": "pre-line", "cancelled": False, "said": True,
+                             "plain": {"ok": "확인", "cancel": "취소"}, "escaped": False, "clicked": False,
+                             "hidden": True}, got["askYes"]
     # the server's delete jobs: a 초기화 reads 초기화 (the bar, the toast), the pieces removed after a trash read 삭제
     words = got["jobWords"]
     assert words["reset"]["texts"][0].startswith("초기화 중 · 0/2 · 시작"), words["reset"]

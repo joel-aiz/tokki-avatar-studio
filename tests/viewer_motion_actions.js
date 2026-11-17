@@ -200,6 +200,30 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       return { first, cancelled, second, after: attr(), hidden: document.getElementById('ask').hidden };
     });
 
+    // the page's yes or no (askYes): the buttons' own words, the text as written with its line breaks, the focus on the
+    // cancel; the ok answers yes, the cancel, Esc and a click outside no, and the box is hidden after each
+    out.askYes = await page.evaluate(async () => {
+      const q = (id) => document.getElementById(id), box = q('ask-yes');
+      const first = askYes('제목', '첫 줄\n둘째 줄', { ok: '다시 하기', cancel: '취소' });
+      const shown = { shown: !box.hidden, title: q('ask-yes-title').textContent, text: q('ask-yes-text').textContent,
+                      ok: q('ask-yes-ok').textContent, cancel: q('ask-yes-cancel').textContent,
+                      focus: document.activeElement && document.activeElement.id,
+                      breaks: getComputedStyle(q('ask-yes-text')).whiteSpace };
+      q('ask-yes-cancel').click();
+      const cancelled = await first;
+      const yes = askYes('가', '나', { ok: '다시 하기', cancel: '취소' });
+      q('ask-yes-ok').click();
+      const said = await yes;
+      const esc = askYes('가', '나');
+      const plain = { ok: q('ask-yes-ok').textContent, cancel: q('ask-yes-cancel').textContent };
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const escaped = await esc;
+      const outside = askYes('가', '나');
+      box.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      const clicked = await outside;
+      return { ...shown, cancelled, said, plain, escaped, clicked, hidden: box.hidden };
+    });
+
     // the words of the server's delete jobs: a 초기화 (deleteMotions) says 초기화, the pieces removed after a trash (trashMotion
     // polls the job it was given, untagged) say 삭제. The server's job and its polls are stubbed (the store is not touched).
     const deleteJob = (reset, final) => page.evaluate(async (reset, final) => {

@@ -408,6 +408,30 @@
     });
   }
 
+  // A yes or no asked in the page, with the buttons' own words (confirm() has only 확인 and 취소): true for `ok`, false
+  // when cancelled (Esc, `cancel`, a click outside). `text` is shown as written, its line breaks kept. The focus starts on
+  // `cancel`, so an Enter pressed by habit keeps what there is
+  function askYes(title, text, { ok = "확인", cancel = "취소" } = {}) {
+    const box = $("ask-yes");
+    return new Promise((resolve) => {
+      const done = (answer) => {
+        box.hidden = true;
+        $("ask-yes-form").onsubmit = $("ask-yes-cancel").onclick = box.onmousedown = box.onkeydown = null;
+        resolve(answer);
+      };
+      $("ask-yes-title").textContent = title;
+      $("ask-yes-text").textContent = text;
+      $("ask-yes-ok").textContent = ok;
+      $("ask-yes-cancel").textContent = cancel;
+      $("ask-yes-form").onsubmit = (e) => { e.preventDefault(); done(true); };
+      $("ask-yes-cancel").onclick = () => done(false);
+      box.onmousedown = (e) => { if (e.target === box) done(false); };
+      box.onkeydown = (e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); done(false); } };
+      box.hidden = false;
+      $("ask-yes-cancel").focus();
+    });
+  }
+
   // the combination in the page address: #s=<base64url JSON of the effective selection>
   const encodeHash = (sel) => "#s=" + btoa(unescape(encodeURIComponent(JSON.stringify(effectiveSelection(sel)))))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

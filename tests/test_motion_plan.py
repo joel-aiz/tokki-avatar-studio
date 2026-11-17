@@ -27,12 +27,12 @@ def _stage(name, about, a, b, ease="smooth"):
     return {"name": name, "about": about, "from": a, "to": b, "ease": ease}
 
 
-def _item(id, kind, title, *, base=False, parts=(), motion="", options=None, graphic="", offer_mark=""):
+def _item(id, kind, title, *, base=False, parts=(), motion="", options=None, graphic="", offer_mark="", key=False):
     return {"id": id, "kind": kind, "title": title, "summary": f"{title}이(가) 움직입니다.",
             "details": [f"{title}의 움직임을 풀어 쓴 문장입니다."],
             "source": {"motion": motion, "text": "베이스(화남) 그대로입니다." if base else "「놀람」 모션처럼 빠르게 바뀝니다."},
             "base": base, "parts": list(parts),
-            "options": options or {"multi": False, "list": []}, "graphic": graphic, "offer_mark": offer_mark}
+            "options": options or {"multi": False, "list": []}, "graphic": graphic, "offer_mark": offer_mark, "key": key}
 
 
 def _option(id, label, on):
@@ -61,7 +61,7 @@ PLAN = {
         _item("body", "body", "몸 · 팔", parts=["body"], motion="surprised",
               options={"multi": True, "list": [_option("shrink", "움츠림", True), _option("jump", "들썩임", True),
                                                _option("shake", "부르르 떨림", False)]}),
-        _item("fire", "graphic", "로켓 불꽃", parts=["graphic:rocketfire"], graphic="rocketfire"),
+        _item("fire", "graphic", "로켓 불꽃", parts=["graphic:rocketfire"], graphic="rocketfire", key=True),
         _item("anger_mark", "mark", "빠직 기호", base=True, parts=["mark:anger"]),
     ],
     "graphics": [{"name": "rocketfire", "what": "머리 위로 솟구치는 불꽃", "kind": "effect", "anchor": "top",
@@ -94,6 +94,27 @@ def test_the_example_needs_no_fixing_and_gets_the_designers_fields():
     assert plan["items"][0]["source"]["motion"] is None and plan["items"][0]["graphic"] is None
     assert plan["items"][4]["options"] is None and plan["items"][4]["offer_mark"] is None
     assert [i["base"] for i in plan["items"]] == [False, True, False, False, True]
+
+
+def test_key_marks_what_the_request_asks_for_and_a_plan_from_before_it_reads_none():
+    plan, fixes = motion_plan.clean_plan(PLAN, base=angry())
+    assert fixes == [] and [i["key"] for i in plan["items"]] == [False, False, False, True, False]
+    assert motion_plan.PLAN_SCHEMA["properties"]["items"]["items"]["properties"]["key"]["type"] == "boolean"
+    # (a plan kept on a draft before 핵심: none of its items is one, nothing said)
+    old = copy.deepcopy(PLAN)
+    for item in old["items"]:
+        del item["key"]
+    plan, fixes = motion_plan.clean_plan(old, base=angry())
+    assert fixes == [] and not any(i["key"] for i in plan["items"])
+    # (a graphic the AI gave no item: the server's item is no 핵심)
+    lost = copy.deepcopy(PLAN)
+    del lost["items"][3]
+    plan, _ = motion_plan.clean_plan(lost, base=angry())
+    assert [i["key"] for i in plan["items"] if i["kind"] == "graphic"] == [False]
+    bad = copy.deepcopy(PLAN)
+    bad["items"][3]["key"] = "yes"
+    with pytest.raises(ValueError, match="key: 참·거짓"):
+        motion_plan.clean_plan(bad, base=angry())
 
 
 def test_stages_are_made_gapless_and_said():

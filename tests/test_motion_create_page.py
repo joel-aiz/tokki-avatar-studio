@@ -583,6 +583,53 @@ def test_offering_a_mark_sets_the_mark_box():
     assert offered["block"] == "", offered  # (nothing else of its own: the mark picked makes something)
 
 
+ANEW = "다시 연출안 생성하기"
+ANEW_TIP = "지금 연출안을 초기화하고 위의 요청 글로 연출안을 새로 받습니다. 지금 연출안을 고치려면 「다시 다듬기」를 누릅니다"
+ANEW_ASKED = {"title": "연출안을 다시 생성할까요?",
+              "text": "지금 연출안이 초기화됩니다. 연출안에서 고른 선택지, 뺀 항목, 고른 모양, 코멘트가 모두 사라지고, 위의 요청 글로 "
+                      "연출안을 새로 받습니다. 요청 글과 이미지, 베이스, 이력의 시안은 그대로 남습니다.\n\n"
+                      "지금 연출안을 고쳐서 쓰려면 「취소」를 누르고 연출안 아래의 「다시 다듬기」를 누르세요.",
+              "opts": {"ok": "다시 하기", "cancel": "취소"}}
+
+
+def test_asking_for_a_plan_with_a_card_open_says_the_card_is_reset_first():
+    """With a card open 연출안 받기 reads 「다시 연출안 생성하기」 and asks every time, with 취소 and 다시 하기 (not
+    confirm): 취소 sends nothing and keeps the card as left; 다시 하기 sends the ask anew (no plan, no comments) and the
+    card goes once the server took it; a refused ask keeps the card; 닫기 gives 연출안 받기 back."""
+    out = run("plan-anew")
+    assert out["first"] == {"button": {"text": ANEW, "title": ANEW_TIP}, "yeses": 0, "plans": 1, "shown": True}, out["first"]
+    cancelled = out["cancelled"]
+    assert cancelled["took"] is False and cancelled["yeses"] == [ANEW_ASKED], cancelled
+    assert cancelled["plans"] == 1 and cancelled["shown"] is True and cancelled["kept"] is True, cancelled
+    assert cancelled["confirms"] == 0 and cancelled["button"]["text"] == ANEW, cancelled
+    again = out["again"]
+    assert again["took"] is True and again["yeses"] == 2 and again["plans"] == 2 and again["confirms"] == 0, again
+    assert again["shown"] is False and again["button"]["text"] == "연출안을 받는 중…", again
+    assert again["body"]["request"] == "크게 화나서 머리 위가 폭발" and "plan" not in again["body"], again
+    assert "planRequest" not in again["body"], again
+    assert out["came"] == {"shown": True, "button": {"text": ANEW, "title": ANEW_TIP}}, out["came"]
+    refused = out["refused"]
+    assert refused["took"] is False and refused["shown"] is True and refused["yeses"] == 3, refused
+    assert refused["button"]["text"] == ANEW and refused["toast"] == "다른 만들기가 돌고 있습니다", refused
+    closed = out["closed"]
+    assert closed["shown"] is False and closed["button"]["text"] == "연출안 받기" and closed["yeses"] == 3, closed
+    assert closed["button"]["title"].startswith("Claude가 먼저 요청을 읽어 연출안"), closed
+
+
+def test_the_items_the_ai_marks_as_the_requests_core_are_coloured():
+    out = run("plan-card")
+    fire = plan_item(out["key"], "fire")
+    assert re.match(r'<div class="plan-item key[ "]', fire), fire
+    assert ('<span class="plan-badge plan-key" title="AI가 이 요청의 핵심으로 고른 항목입니다. 먼저 확인해 보세요">핵심</span>'
+            in fire), fire
+    for item in ("flow", "face", "body", "head", "anger_mark", "offer"):
+        one = plan_item(out["key"], item)
+        assert not re.match(r'<div class="plan-item key', one) and "plan-key" not in one, one
+    assert "plan-key" not in out["html"] and 'class="plan-item key' not in out["html"]  # (none marked: none coloured)
+    css = (ROOT / "catalog" / "viewer.html").read_text()
+    assert ".plan-item.key {" in css and ".plan-badge.plan-key {" in css and "--key:" in css
+
+
 def test_closing_a_changed_card_asks_first():
     close = run("plan-acts")["close"]
     assert close == {"plain": 0, "plainClosed": True, "edited": 1, "editedClosed": True}, close
@@ -899,6 +946,7 @@ def test_going_on_from_a_draft_with_a_plan_opens_its_own_plan_without_asking_the
     request is put back in the box."""
     out = run("continue-own")
     assert out["card"] is True and out["asked"] == 0, out
+    assert out["askLabel"] == "연출안 받기", out  # (its card goes with the ask: not thrown away)
     # every item opens folded: its title row (title, 💬, ✕ / 되돌리기) and its summary only; the length, the ask and the
     # buttons as ever
     folded = out["folded"]

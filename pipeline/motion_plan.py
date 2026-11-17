@@ -12,8 +12,9 @@ A plan is {"read", "frames", "stages", "flows", "items", "graphics", "asks"}:
             code motion it borrows from (`source`: a name of motions.ALL or None, and a sentence of what is borrowed),
             whether the base already has it (`base`: only when the base moves one of its `parts`), the parts it moves,
             the choices of it (`options`: one or many on), a graphic item's graphic, a mark item's mark offered through
-            the 기호 칸 (`offer_mark`: a key of motion_brief.IMPORTABLE), and the designer's: `removed`, `comment`,
-            `revised` (rewritten from a comment). There is one flow item, with no options (its other choices are
+            the 기호 칸 (`offer_mark`: a key of motion_brief.IMPORTABLE), whether it carries what the request asks
+            for (`key`: the AI's 핵심, which the card colours; a plan kept from before it has none, read as false),
+            and the designer's: `removed`, `comment`, `revised` (rewritten from a comment). There is one flow item, with no options (its other choices are
             `flows`), and one item for each graphic
   graphics  the new graphics, their place as motion_brief's graphics (kind, anchor, at, box, size, move, count), the
             stages they show in ([first, last], inclusive: graphic_span gives the frames), 1 to MAX_CANDIDATES shape
@@ -89,9 +90,10 @@ KEYS = ("read", "frames", "stages", "flows", "items", "graphics", "asks")
 STAGE_KEYS = ("name", "about", "from", "to", "ease")
 FLOW_KEYS = ("id", "label", "about", "stages")
 OWN = ("removed", "comment", "revised")   # the designer's fields of an item (not in the AI's answer)
+LATER = ("key",)   # the AI's fields a plan kept from before them has not got (read as false)
 ITEM_KEYS = ("id", "kind", "title", "summary", "details", "source", "base", "parts", "options", "graphic",
-             "offer_mark", *OWN)
-ITEM_REQUIRED = tuple(k for k in ITEM_KEYS if k not in OWN)
+             "offer_mark", *LATER, *OWN)
+ITEM_REQUIRED = tuple(k for k in ITEM_KEYS if k not in OWN and k not in LATER)
 SOURCE_KEYS = ("motion", "text")
 OPTIONS_KEYS = ("multi", "list")
 OPTION_KEYS = ("id", "label", "about", "on")
@@ -158,7 +160,9 @@ def _schema():
                         "list": arr(option, f"at most {MAX_OPTIONS}; none when there is no real choice")}),
         "graphic": text("kind graphic: the name of its graphic in graphics; else \"\""),
         "offer_mark": {"type": "string", "enum": ["", *motion_brief.IMPORTABLE],
-                       "description": "kind mark: an existing mark offered for the 기호 칸; else \"\""}})
+                       "description": "kind mark: an existing mark offered for the 기호 칸; else \"\""},
+        "key": {**flag, "description": "it carries what the request asks for: one of the 1 to 3 items the designer "
+                                       "most needs to check"}})
     place = copy.deepcopy(motion_brief.GRAPHIC_SCHEMA)
     shape = copy.deepcopy(motion_graphics.GRAPHICS_SCHEMA["items"]["properties"]["pieces"]["items"]["properties"]
                           ["shapes"]["items"])
@@ -463,11 +467,12 @@ def _item(x, i, used, names, moves, base, fixes):
             offer = None
         else:
             motion_brief.clean_mark(offer)
+    key = _bool(x.get("key", False), f"{where} key")
     removed = _bool(x.get("removed", False), f"{where} removed")
     comment = _text(x.get("comment", ""), MAX_COMMENT, f"{where} 코멘트", fixes)
     revised = _bool(x.get("revised", False), f"{where} revised")
     return {"id": iid, "kind": kind, "title": title, "summary": summary, "details": details, "source": source,
-            "base": is_base, "parts": parts, "options": options, "graphic": graphic, "offer_mark": offer,
+            "base": is_base, "parts": parts, "options": options, "graphic": graphic, "offer_mark": offer, "key": key,
             "removed": removed, "comment": comment, "revised": revised}
 
 
@@ -476,14 +481,14 @@ def _graphic_item(g, used):
     return {"id": _free_id(g["name"], used), "kind": "graphic", "title": g["what"][:MAX_TITLE],
             "summary": g["what"], "details": [], "source": {"motion": None, "text": NEW_SOURCE}, "base": False,
             "parts": [f"graphic:{g['name']}"], "options": None, "graphic": g["name"], "offer_mark": None,
-            "removed": False, "comment": "", "revised": False}
+            "key": False, "removed": False, "comment": "", "revised": False}
 
 
 def _flow_item(stages, used):
     """The flow item of a plan that had none: its summary the first stage's line."""
     return {"id": _free_id("flow", used), "kind": "flow", "title": FLOW_TITLE,
             "summary": stages[0]["about"][:MAX_SUMMARY], "details": [], "source": {"motion": None, "text": ""},
-            "base": False, "parts": [], "options": None, "graphic": None, "offer_mark": None,
+            "base": False, "parts": [], "options": None, "graphic": None, "offer_mark": None, "key": False,
             "removed": False, "comment": "", "revised": False}
 
 

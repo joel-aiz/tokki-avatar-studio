@@ -457,6 +457,9 @@ so ("하나도 고르지 않으면 몸은 가만히 있습니다"). No real choi
   - "offer_mark": a mark item may only drop the base's mark (an item of the base's mark with "base" true) or offer \
 an existing mark the designer can pick in the mark box ({importable}); it shows only if the designer picks it there. \
 Else "".
+  - "key": true for the items that carry what the request asks for, the ones the designer most needs to check (1 to \
+3: the new graphic of a request about a graphic, the face of a request about a look); false for the flow, the base's \
+layers kept as they are and the items that only go with them.
 - "graphics": the NEW graphics, at most {max_graphics}; [] when the marks, effects and gestures there are do what is \
 asked. A graphic: "name" (a-z then a-z0-9, at most 16), "what" (a few words in Korean), "kind", "anchor", "move", \
 "count", "stages" and "candidates", and by its kind:

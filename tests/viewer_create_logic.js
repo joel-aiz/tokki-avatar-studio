@@ -24,6 +24,9 @@
 //                 the designer changed marked, the AI's words escaped
 //   plan-make     연출안 받기 -> the card -> a choice, a way, a shape and a comment -> 이대로 만들기: the plan sent as the
 //                 designer left it
+//   plan-anew     연출안 받기 with a card open reads 「다시 연출안 생성하기」 and asks first, every time (취소 / 다시 하기):
+//                 취소 sends nothing, 다시 하기 closes the card once the server took the ask (a refused one keeps it);
+//                 닫기 gives 연출안 받기 back
 //   plan-acts     what the card's choices do with no AI asked (another flow, the length, a base item taken out and back,
 //                 a mark offered into the 기호 칸), what stops 이대로 만들기 (motion_plan.plan_block's), the comments
 //                 counted and sent with 다시 다듬기, 닫기 asking first
@@ -128,7 +131,8 @@ const gate = new Promise((r) => { release = r; });
 let releaseFace;  // (lets another avatar's parts come, in the area scenario)
 const faceGate = new Promise((r) => { releaseFace = r; });
 const seen = { toasts: [], polls: 0, stills: 0, played: 0, posts: [], reverts: [], plans: [], faces: [],
-               imports: [], exports: [], gifs: [], saves: [], previews: 0, confirms: 0, clicks: [], focused: [], frames: [], asks: [] };
+               imports: [], exports: [], gifs: [], saves: [], previews: 0, confirms: 0, clicks: [], focused: [], frames: [], asks: [],
+               yeses: [] };
 let importAnswer = null;  // (what api/motion-create/import answers, per scenario)
 let exportGate = null;    // (holds the export's POST, in the export-draft scenario)
 let exportFails = false;
@@ -136,6 +140,8 @@ let jobFails = false;  // (a make's job polled: failed)
 let planAnswer = null;  // (what a plan job's result is, per scenario: PLAN_RESULT() when none)
 const answers = [];  // (what askText answers, in turn; null when none is left: cancelled)
 let confirmAnswer = true;  // (what confirm answers)
+let yesAnswer = true;  // (what askYes answers: 다시 하기 true, 취소 false)
+let planRefused = false;  // (api/motion-plan refuses the ask, as when another job is going: 409)
 // 히스토리: the list api/motion-drafts gives (two works: three drafts gone on one from another, and one from scratch),
 // a time of their own (seconds), and a draft's result as api/motion-drafts/<id> gives it; the drafts no longer kept
 const HISTORY_T = 1763350200;
@@ -165,7 +171,7 @@ const STAGE = (name, about, from, to, ease = "smooth") => ({ name, about, from, 
 const ITEM = (id, kind, title, more = {}) => ({
   id, kind, title, summary: `${title}이(가) 움직입니다.`, details: [`${title}의 움직임을 풀어 쓴 문장입니다.`],
   source: { motion: null, text: "「놀람」 모션처럼 빠르게 바뀝니다." }, base: false, parts: [], options: null, graphic: null,
-  offer_mark: null, removed: false, comment: "", revised: false, ...more });
+  offer_mark: null, key: false, removed: false, comment: "", revised: false, ...more });
 const FLAME = (x, fill = "#F2463A") => ({ pivot: [x, 0], shapes: [{ type: "path", d: `M${x - 1} 0L${x} -4L${x + 1} 0Z`, fill, opacity: 1 }] });
 const PLAN = () => ({
   read: "화가 꾹 참아지다가 한순간 머리 위로 불꽃이 터져 나오고, 잠시 활활 타다가 가라앉는 모션으로 읽었습니다.",
@@ -245,6 +251,7 @@ const sandbox = {
   $: element,
   toast: (t) => seen.toasts.push(t),
   askText: (title, value, opts) => { seen.asks.push({ title, value, opts: opts ?? null }); return Promise.resolve(answers.length ? answers.shift() : null); },
+  askYes: (title, text, opts) => { seen.yeses.push({ title, text, opts: opts ?? null }); return Promise.resolve(yesAnswer); },
   reportTiming() {},
   loadAiSettings: () => Promise.resolve(null),
   Option: function (text, value) { this.text = text; this.value = value; },
@@ -288,6 +295,7 @@ sandbox.fetchJson = async (url, opts) => {
     return { id: "j9", state: "queued" };
   }
   if (url === "api/motion-plan") {
+    if (planRefused) throw Object.assign(new Error("다른 만들기가 돌고 있습니다"), { status: 409 });
     seen.posts.push(JSON.parse(opts.body));
     seen.plans.push(JSON.parse(opts.body));
     return { id: "jp", state: "queued" };
@@ -623,6 +631,9 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     // an item the AI rewrote from a comment (다시 다듬기)
     openCard("r.plan.items[2].revised = true;");
     out.revised = card();
+    // the fire marked by the AI as the request's core (핵심)
+    openCard("r.plan.items[4].key = true;");
+    out.key = card();
   } else if (scenario === "plan-make") {
     vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
     selectLike(element("create-base"), ["", "angry"]).value = "angry";
@@ -644,6 +655,43 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.chipKept = element("create-continue").hidden === false;
     out.cardAfter = element("create-plan").hidden === true;
     await idle();
+  } else if (scenario === "plan-anew") {
+    vm.runInContext('mode = "create"; selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    selectLike(element("create-base"), ["", "angry"]).value = "angry";
+    element("create-request").value = "크게 화나서 머리 위가 폭발";
+    const button = () => ({ text: element("btn-create-plan").textContent, title: element("btn-create-plan").title });
+    const shown = () => element("create-plan").hidden === false;
+    await vm.runInContext("askPlan()", sandbox);  // (no card yet: nothing asked first)
+    await idle();
+    out.first = { button: button(), yeses: seen.yeses.length, plans: seen.plans.length, shown: shown() };
+    // 취소: nothing sent, the card as the designer left it (the head's other dot)
+    act({ act: "option", item: "head", option: "front" });
+    yesAnswer = false;
+    let confirms = seen.confirms;
+    const took = await vm.runInContext("askPlan()", sandbox);
+    out.cancelled = { took, yeses: seen.yeses.map((y) => ({ ...y })), plans: seen.plans.length, shown: shown(), button: button(),
+                      confirms: seen.confirms - confirms,
+                      kept: vm.runInContext('createPlan.plan.items.find((i) => i.id === "head").options.list[1].on', sandbox) };
+    // 다시 하기 on a card as the AI gave it (asked all the same): the ask sent anew, the card gone once the server took it
+    openCard();
+    yesAnswer = true;
+    confirms = seen.confirms;
+    const again = await vm.runInContext("askPlan()", sandbox);
+    out.again = { took: again, yeses: seen.yeses.length, plans: seen.plans.length, shown: shown(), button: button(),
+                  confirms: seen.confirms - confirms, body: seen.plans[seen.plans.length - 1] };
+    await idle();
+    out.came = { shown: shown(), button: button() };
+    // a refused ask: the card kept (asked first, then the server would not take it)
+    planRefused = true;
+    out.refused = { took: await vm.runInContext("askPlan()", sandbox), shown: shown(), yeses: seen.yeses.length, button: button(),
+                    toast: seen.toasts[seen.toasts.length - 1] };
+    planRefused = false;
+    // 닫기: 연출안 받기 again, and it asks nothing first
+    act({ act: "close" });
+    out.closed = { shown: shown(), button: button() };
+    await vm.runInContext("askPlan()", sandbox);
+    await idle();
+    out.closed.yeses = seen.yeses.length;
   } else if (scenario === "plan-acts") {
     selectLike(element("create-base"), ["", "angry"]);
     const marks = selectLike(element("create-mark"), [], { replaced: true });
@@ -812,6 +860,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext("continueDraft(1)", sandbox);
     await settle();
     out.card = element("create-plan").hidden === false;
+    out.askLabel = element("btn-create-plan").textContent;  // (the draft's own card goes with the ask: no 「다시 연출안 생성하기」)
     out.folded = card();
     out.status = element("create-status").textContent;
     out.overlay = element("brief-overlay").hidden;

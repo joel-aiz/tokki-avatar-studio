@@ -637,10 +637,12 @@
     const doing = createJobKind === "plan" ? "연출안을 받는 중입니다" : "만드는 중입니다";
     const ask = $("btn-create-plan"), make = $("btn-create-make");
     ask.disabled = make.disabled = busy || !!blocked || !!empty;
-    ask.textContent = busy && createJobKind === "plan" ? "연출안을 받는 중…" : "연출안 받기";
+    // (with a card open that it would throw away: 「다시 연출안 생성하기」, planAnew)
+    const anew = planAnew();
+    ask.textContent = busy && createJobKind === "plan" ? "연출안을 받는 중…" : anew ? PLAN_ANEW : "연출안 받기";
     make.textContent = busy && createJobKind !== "plan" ? "만드는 중…" : "바로 만들기";
-    ask.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : empty ||
-      "Claude가 먼저 요청을 읽어 연출안(항목마다 무엇이 언제 어떻게 움직이는지, 빌려 온 기존 모션, 새 그림의 모양 후보, 그대로 만들 수 없는 요청)을 씁니다. 고르고 코멘트를 단 뒤 만듭니다");
+    ask.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : empty || (anew ? PLAN_ANEW_TIP :
+      "Claude가 먼저 요청을 읽어 연출안(항목마다 무엇이 언제 어떻게 움직이는지, 빌려 온 기존 모션, 새 그림의 모양 후보, 그대로 만들 수 없는 요청)을 씁니다. 고르고 코멘트를 단 뒤 만듭니다"));
     make.title = blocked || (busy ? `${doing}. 끝나면 다시 할 수 있습니다` : empty || "연출안 없이 이 요청으로 바로 모션을 만들어 달라고 합니다");
     const card = $("create-plan"), stop = createPlan ? planBlock(createPlan) : "";
     const line = card.querySelector(".plan-block");
@@ -1017,11 +1019,13 @@
     const kept = from?.plan && typeof from.request === "string" ? from.plan : null;
     const prev = card ? card.plan : own ? own.plan : kept;
     const prevRequest = card ? card.asked.request : own ? own.asked.request : kept ? from.request : null;
-    // (asked anew with the card open and changed: its changes go; a refine asks only when it would lose some, and so does
-    // the draft's own card sent with the same request; with another request its changes go with it)
+    // (a refine asks only when it would lose some of the card's changes, and so does the draft's own card sent with the
+    // same request; with another request its changes go with it. Any other card open is thrown away: 「다시 연출안
+    // 생성하기」 says so first, every time, and the card goes once the server has taken the ask)
+    const anew = !card && !own && planAnew();
     const ok = card ? planRefineOk(card, request)
-      : own ? request.trim() !== prevRequest.trim() || planRefineOk(own, request) : planDiscardOk("연출안을 새로 받을까요");
-    if (!ok) return false;
+      : own ? request.trim() !== prevRequest.trim() || planRefineOk(own, request) : !anew || await planAnewOk();
+    if (!ok || createJob) return false;  // (a job begun while it was asked: none goes)
     // (a refine goes with what the card was asked with, as its make does: a scope narrowed since never drops its items)
     const asked = card ? { ...card.asked, request, mark: planMakeMark(card) }
       : { request, base: $("create-base").value, style: $("create-style").value, continuing: createContinuing,
@@ -1035,6 +1039,7 @@
     asked.style = body.style;
     const job = await sendCreateJob("api/motion-plan", body, "plan");
     if (!job) return false;
+    if (anew) closePlan();  // (초기화, as 「다시 연출안 생성하기」 said: the plan asked anew opens when it comes)
     pollCreate(job.id, asked, "plan");
     return true;
   }

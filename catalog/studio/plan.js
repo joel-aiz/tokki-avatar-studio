@@ -2,7 +2,8 @@
 // One of the studio's scripts, loaded after create.js and before brief.js: it uses what create.js declares (createJob,
 // makeMotion, askPlan, showCreateDraft, setCreateMark, createMarks, createMark, markLabel, createContinuing, ANCHOR_NAMES,
 // usageText, renderCreateForm…) and, when it runs, brief.js's preview overlay (renderBriefOverlay, briefDrag, briefFace);
-// create.js calls openPlan, closePlan, renderPlan, planBlock, planStatus, planDiscardOk, planMakeMark and planMarkPicked.
+// create.js calls openPlan, closePlan, renderPlan, planBlock, planStatus, planDiscardOk, planAnew, planAnewOk, planMakeMark
+// and planMarkPicked, and reads PLAN_ANEW and PLAN_ANEW_TIP.
 "use strict";
 
   // 연출안 받기 asks the AI for the plan of the request (api/motion-plan, a job on the make's queue). The card opens in
@@ -135,6 +136,17 @@
   // the card's changes thrown away only with a yes (what: the button's words)
   const planDiscardOk = (what) => !createPlan || !planEdited(createPlan) ||
     confirm(`연출안에서 바꾼 내용이 사라집니다. ${what}?`);
+  // 연출안 받기 while a card is open reads 「다시 연출안 생성하기」: it throws the card away and asks anew, and says so
+  // first, every time (planAnewOk). Not over the draft's own card opened by 이어서 고치기: that one goes with the new
+  // request as the plan it changes (askPlan)
+  const PLAN_ANEW = "다시 연출안 생성하기";
+  const PLAN_ANEW_TIP = "지금 연출안을 초기화하고 위의 요청 글로 연출안을 새로 받습니다. 지금 연출안을 고치려면 「다시 다듬기」를 누릅니다";
+  const PLAN_ANEW_TITLE = "연출안을 다시 생성할까요?";
+  const PLAN_ANEW_TEXT = "지금 연출안이 초기화됩니다. 연출안에서 고른 선택지, 뺀 항목, 고른 모양, 코멘트가 모두 사라지고, " +
+    "위의 요청 글로 연출안을 새로 받습니다. 요청 글과 이미지, 베이스, 이력의 시안은 그대로 남습니다.\n\n" +
+    "지금 연출안을 고쳐서 쓰려면 「취소」를 누르고 연출안 아래의 「다시 다듬기」를 누르세요.";
+  const planAnew = () => !!createPlan && !(createContinuing && createPlan.own === createContinuing.v);
+  const planAnewOk = () => askYes(PLAN_ANEW_TITLE, PLAN_ANEW_TEXT, { ok: "다시 하기", cancel: "취소" });
   // 다시 다듬기 asks first only when it would lose something: the request changed (the plan then comes anew whole) with
   // the card changed, or an item with a comment the designer changed (the AI rewrites it). Items with no comment come
   // back as they were left (the server keeps them)
@@ -223,8 +235,9 @@
     const card = $("create-plan"), p = createPlan;
     card.hidden = !p;
     card.innerHTML = p ? planHtml(p, { busy: !!createJob || !!createBlocked() }) : "";
-    // (the card's buttons as they may go now, and why 이대로 만들기 cannot go: renderCreateForm)
-    if (p) renderCreateForm();
+    // (the card's buttons as they may go now, why 이대로 만들기 cannot go, and 연출안 받기's words, which follow whether a
+    // card is open: renderCreateForm)
+    renderCreateForm();
   }
   // a comment typed kept without drawing the card again (that would take the focus going on to the next field, or a
   // button being clicked, away): its item's 💬 and 「다시 다듬기」's count, and the buttons (renderCreateForm)
@@ -256,7 +269,8 @@
   // the card's HTML (p: a card, as createPlan holds it). The AI's and the designer's words (the reading, the items'
   // titles, sentences and sources, the choices, the stages, the asks and their ways, the comments, the fixes) only ever
   // go through esc; a shape candidate is an <img> of the server's data URL only. An item other than the AI's is marked
-  // "changed"; one the AI rewrote from a comment 「코멘트 반영」
+  // "changed"; one the AI rewrote from a comment 「코멘트 반영」; one the AI marked as the request's core (`key`) 「핵심」,
+  // coloured (a plan kept from before 핵심 has none)
   function planHtml(p, { busy = false } = {}) {
     const plan = p.plan, out = [];
     out.push(`<div class="plan-head"><b>연출안 (${planSecs(plan.frames)}초)</b>` +
@@ -319,6 +333,7 @@
     const head = `<div class="plan-item-head" data-fold="${id}"><button type="button" class="link plan-fold" data-act="fold" ${data} ` +
       `aria-expanded="${!folded}" aria-label="${folded ? "항목 펼치기" : "항목 접기"}" title="${folded ? "펼칩니다" : "접습니다"}">` +
       `${folded ? "▸" : "▾"}</button><b>${esc(item.title || item.id)}</b>` +
+      (item.key ? `<span class="plan-badge plan-key" title="AI가 이 요청의 핵심으로 고른 항목입니다. 먼저 확인해 보세요">핵심</span>` : "") +
       (how === "new" ? `<span class="plan-badge plan-new" title="이어서 고치는 시안의 연출안에 없던 항목입니다">새 항목</span>`
         : how === "changed" ? `<span class="plan-badge plan-diff" title="이어서 고치는 시안의 연출안에서 바뀐 항목입니다">바뀜</span>` : "") +
       (item.revised ? `<span class="plan-badge" title="다시 다듬으며 코멘트대로 고쳐 쓴 항목입니다">코멘트 반영</span>` : "") +
@@ -364,7 +379,8 @@
         `<button type="button" class="link" data-act="comment-clear" ${data}>지우기</button></div>` +
         (locked ? `<div class="plan-hint plan-locked">${PLAN_LOCKED}</div>` : "") + `</div>`);
     }
-    const cls = `plan-item${planItemChanged(p, item) ? " changed" : ""}${out ? " removed" : ""}${folded ? " folded" : ""}` +
+    const cls = `plan-item${item.key ? " key" : ""}${planItemChanged(p, item) ? " changed" : ""}${out ? " removed" : ""}` +
+      `${folded ? " folded" : ""}` +
       `${item.kind === "graphic" && p.picked === item.graphic ? " picked" : ""}`;
     return `<div class="${cls}" ${data} data-kind="${esc(item.kind)}">${head}${body.join("")}</div>`;
   }

@@ -956,7 +956,7 @@ def test_the_plan_question_lists_the_layers_and_asks_for_candidates():
         assert line.startswith(head) and 0 < len(line) - len(head) <= motion_ai.ABOUT_MAX, line
     for said in ("the flow item has no options", "Keep every item id", "Answer each comment", motion_plan.SKIP,
                  motion_plan.SKIP_LABEL, motion_plan.NEW_SOURCE, '"multi": true', "pieces that must move apart",
-                 "base", "Flat, as the marks"):
+                 "base", "Flat, as the marks", '"key": true for the items that carry what the request asks for'):
         assert said in text, said
     for anchor in motion_graphics.ANCHORS:
         assert f"{anchor}: {motion_ai.ANCHOR_ABOUT[anchor]}" in text
