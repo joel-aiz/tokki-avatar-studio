@@ -27,6 +27,8 @@
 //   plan-anew     연출안 받기 with a card open reads 「다시 연출안 생성하기」 and asks first, every time (취소 / 다시 하기):
 //                 취소 sends nothing, 다시 하기 closes the card once the server took the ask (a refused one keeps it);
 //                 닫기 gives 연출안 받기 back
+//   item-list     악세사리 · 바디템's list: no preview (wide, no player), an item picked opens the bar at the bottom with
+//                 생성 (no motion) or 수정 (a motion), ✕ closes it, another tab lets the pick go
 //   item-card     악세사리 · 바디템 (items.js): each tab its own slots; an item's saved motion as a plan card (its parts in
 //                 sentences, 「지금 있는 움직임」, the one choice 「지금 그대로」), the AI's words escaped, 핵심 marked
 //   item-acts     the item card's choices with no AI: a choice, ✕, the side, where it moves picked on the preview's boxes,
@@ -756,6 +758,23 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await vm.runInContext("askPlan()", sandbox);
     await idle();
     out.closed.yeses = seen.yeses.length;
+  } else if (scenario === "item-list") {
+    // (the tab's own: its wide layout and hidden player are main.js's setMode, run in Chrome)
+    vm.runInContext('accessoryMotionText = (id) => (manifest.accessories?.[id]?.length ? "날개 파닥임" : "")', sandbox);
+    const bar = () => ({ hidden: element("items-actions").hidden, name: element("items-actions-name").textContent,
+                         state: element("items-actions-state").textContent, button: element("btn-items-edit").textContent });
+    vm.runInContext('mode = "bodyitems"; openItems()', sandbox);
+    out.first = bar();
+    out.previewed = vm.runInContext("typeof renderItemsPreview", sandbox) === "function" &&
+      (vm.runInContext("renderItemsPreview()", sandbox), seen.stills);
+    vm.runInContext('pickListItem("backitem004")', sandbox);
+    out.still = { ...bar(), picked: vm.runInContext("itemsPicked", sandbox), infos: (seen.itemInfos || []).length };
+    vm.runInContext('manifest.accessories = {backitem004: ["flap_L"]}; renderItemsActions()', sandbox);
+    out.moving = bar();
+    element("btn-items-actions-close").onclick();
+    out.closed = bar().hidden;
+    vm.runInContext('pickListItem("backitem004"); mode = "accitems"; openItems()', sandbox);
+    out.otherTab = { picked: vm.runInContext("itemsPicked", sandbox), hidden: bar().hidden };
   } else if (scenario === "item-card") {
     let shown = [];  // (the slot buttons the list was drawn with last)
     element("items-slots").replaceChildren = (...xs) => { shown = xs.map((x) => [x.text, x.pressed]); };

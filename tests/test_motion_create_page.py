@@ -1323,6 +1323,20 @@ def test_a_failed_preview_stops_the_draft_shown_before():
 
 
 # ---------------------------------------------------------------- 악세사리 · 바디템 (items.js)
+def test_the_item_tabs_list_their_items_and_a_bar_opens_on_the_one_picked():
+    """The list draws no preview (the avatar is not what these tabs are about); an item picked opens the bar at the
+    bottom, as the 아바타 tab's: the slot and the item, whether it moves, 생성 or 수정; ✕ closes it; another tab lets the
+    pick go. Nothing is asked of the server till 생성 or 수정."""
+    out = run("item-list")
+    assert out["first"]["hidden"] is True, out["first"]  # (nothing picked: no bar, not an empty one)
+    assert out["previewed"] == 0, out  # (no avatar drawn on the list)
+    assert out["still"] == {"hidden": False, "name": "백아이템 · backitem004", "state": "모션 없음", "button": "생성",
+                            "picked": "backitem004", "infos": 0}, out["still"]
+    assert out["moving"] == {"hidden": False, "name": "백아이템 · backitem004", "state": "모션 있음 · 날개 파닥임",
+                             "button": "수정"}, out["moving"]
+    assert out["closed"] is True and out["otherTab"] == {"picked": None, "hidden": True}, out
+
+
 def test_the_item_tabs_show_their_slots_and_an_items_saved_motion_as_a_plan():
     """악세사리 shows 헤드웨어 · 헤드템 · 페이스템, 바디템 아이템 · 백아이템; an item picked opens its saved motion as a plan
     card: each part in a sentence, 「지금 있는 움직임」, its one choice 「지금 그대로」 (the server's sentence not said twice).

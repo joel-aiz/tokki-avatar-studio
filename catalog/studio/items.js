@@ -36,6 +36,8 @@
   // marked against), request (what it was asked with; "" the saved settings'), fromAi, fixes, usage, mode, open (the
   // items whose comment box is open), folded (the items shown folded)}
   let itemsCard = null;
+  let itemsPicked = null;  // the item picked in the list (its bar at the bottom: 생성 or 수정), or null
+  let itemsActionsClosed = false;  // (its bar closed by ✕: open again when an item is picked)
   let itemsFocus = null;  // the item whose elements the preview's boxes pick (its id), or null
   let itemsToken = 0, itemsTimer = 0, itemsFixes = [], itemsSaving = false, itemsJob = null;
 
@@ -54,9 +56,11 @@
     $("items-offline").hidden = SERVER;
     $("items-main").hidden = !SERVER;
     if (!SERVER) return;
-    // (the item open is of the other tab's slots: the card goes, the tab's list comes)
+    // (the item open is of the other tab's slots: the card goes, the tab's list comes; the pick too)
     if (itemsInfo && !ITEM_TABS[mode].includes(itemsInfo.slot)) dropItem();
+    if (itemsPicked && !ITEM_TABS[mode].some((k) => slots[k]?.items.some((i) => i.id === itemsPicked))) itemsPicked = null;
     renderItemsList();
+    renderItemsActions();
     renderItemsEditor();
     if (!aiSettings) loadAiSettings().then(renderItemsAsk).catch(() => renderItemsAsk());
     renderItemsAsk();
@@ -87,16 +91,40 @@
     const items = slots[slot].items.filter((i) => itemsFilter === "all" || (itemsFilter === "moving") === moving(i.id));
     $("items-grid").replaceChildren(...items.map((item) => {
       const c = document.createElement("div");
-      c.className = "cell" + (itemsInfo?.item === item.id ? " selected" : "");
+      c.className = "cell" + (itemsPicked === item.id ? " selected" : "");
       const thumb = THUMBS[`${slot}/${item.id}`];
       c.innerHTML = (thumb ? `<img class="thumb" loading="lazy" src="${esc(thumb)}" alt="">` : `<div class="none">미리보기 없음</div>`) +
         `<div class="name">${esc(item.id)}</div>` + (moving(item.id) ? `<span class="badge motion">모션</span>` : "");
       c.title = accessoryMotionText(item.id) || "모션 없음";
-      c.onclick = () => pickItem(item.id);
+      c.onclick = () => pickListItem(item.id);
       return c;
     }));
     if (!items.length) $("items-grid").innerHTML = `<div class="note">이 묶음에 보일 아이템이 없습니다.</div>`;
   }
+  // an item picked in the list: its bar at the bottom (nothing asked of the server till 생성 or 수정)
+  function pickListItem(id) {
+    itemsPicked = id;
+    itemsActionsClosed = false;
+    renderItemsList();
+    renderItemsActions();
+  }
+  // the bar of the item picked, as the 아바타 tab's (#motion-actions): 「백아이템 · backitem004」, whether it moves, and
+  // 생성 (no motion yet) or 수정; none when nothing is picked or it was closed
+  function renderItemsActions() {
+    const bar = $("items-actions");
+    const slot = itemsPicked && (ITEM_TABS[mode] || []).find((k) => slots[k]?.items.some((i) => i.id === itemsPicked));
+    bar.hidden = !slot || itemsActionsClosed;
+    if (bar.hidden) return;
+    const moves = !!manifest?.accessories?.[itemsPicked]?.length;
+    $("items-actions-name").textContent = `${slotLabel(slot)} · ${itemsPicked}`;
+    $("items-actions-state").textContent = moves ? `모션 있음 · ${accessoryMotionText(itemsPicked)}` : "모션 없음";
+    const edit = $("btn-items-edit");
+    edit.textContent = moves ? "수정" : "생성";
+    edit.title = moves ? "이 아이템의 모션을 편집 화면에서 고칩니다" : "이 아이템에 모션을 편집 화면에서 만듭니다";
+  }
+  $("btn-items-actions-close").onclick = () => { itemsActionsClosed = true; renderItemsActions(); };
+  $("btn-items-edit").onclick = () => { if (itemsPicked && typeof openItemEditor === "function") openItemEditor(itemsPicked); };
+
   async function pickItem(id, { again = false } = {}) {
     if (itemsInfo?.item === id && !again) return;
     if (!again && itemsCard && !itemsUntouched() && !confirm(`${itemsInfo.item}의 저장하지 않은 연출안을 버릴까요?`)) return;
@@ -470,12 +498,7 @@
     if (!itemsMode()) return;
     const frame = $("frame"), token = ++itemsToken;
     renderItemsOverlay();
-    if (!itemsInfo) {
-      drawAvatar(frame, itemsAvatar(), { animate: false, emoji: false });
-      $("scrub").max = "0"; playerLength(0);
-      itemsStatus("");
-      return;
-    }
+    if (!itemsInfo) return;  // (the list: no avatar drawn, the preview is the editor's)
     const face = selectedItemId("faceexpression", selection) || "";
     if (!FACE_PREFIXES.some((p) => face.startsWith(p))) {
       drawAvatar(frame, itemsAvatar(), { animate: false, emoji: false });

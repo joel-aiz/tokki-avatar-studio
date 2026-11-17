@@ -768,6 +768,7 @@
   .item-overlay { cursor: pointer; }
   /* the item's plan card (items.js: .create-plan's look): where a part moves, and the server's sentence of a choice */
   .item-where { font-size: 12px; }
+  .items-actions-state { font-size: 12px; color: var(--muted); }
   .item-where button.link { font-size: 11.5px; margin-left: 4px; }
   .item-said { color: var(--muted); font-size: 11px; }
   .item-overlay .el { fill: transparent; stroke: #9aa3ad; stroke-width: 1.2; stroke-dasharray: 4 3; }
@@ -1185,6 +1186,15 @@
           <nav class="chips" id="items-filter"></nav>
         </div>
         <div class="grid items-grid" id="items-grid"></div>
+        <!-- the item picked: its bar, as the 아바타 tab's (#motion-actions), 생성 or 수정 opening the item editor -->
+        <div class="motion-actions" id="items-actions" hidden>
+          <button type="button" class="motion-actions-close" id="btn-items-actions-close" aria-label="메뉴 닫기"
+            title="이 메뉴를 닫습니다. 아이템을 다시 고르면 나타납니다">✕</button>
+          <span class="motion-actions-name" id="items-actions-name"></span>
+          <span class="items-actions-state" id="items-actions-state"></span>
+          <span class="spacer"></span>
+          <button type="button" class="primary" id="btn-items-edit">수정</button>
+        </div>
         <div class="items-editor" id="items-editor" hidden>
           <div class="items-head"><b id="items-title"></b></div>
           <textarea id="items-request" rows="3" maxlength="2000"
