@@ -1444,3 +1444,36 @@ def test_saving_in_the_item_editor_keeps_the_card():
     assert [i["removed"] for i in after["body"]["plan"]["items"]] == [False, True], after
     assert after["ids"] == ["p1"] and after["base"] is True and after["changed"] is False and after["saved"] is True, after
     assert after["fromAi"] is True and after["infos"] == 2 and after["save"] is True, after
+
+
+def test_the_item_editor_keeps_each_plan_and_save_as_a_version_to_go_back_to():
+    """이력: 「저장된 움직임」 first, then each plan asked or refined and each save as vN, newest first, going on from the
+    version shown; pressing a version opens its plan (asked first only when the card was changed); words escaped."""
+    out = run("itemedit-versions")
+    assert 'data-v="0"' in out["start"] and "저장된 움직임" in out["start"] and 'data-v="1"' not in out["start"], out["start"]
+    first = out["first"]
+    assert "from" not in first["body"] and first["shown"] == 1, first
+    assert re.search(r'<li class="[^"]*selected[^"]*" data-v="1"', first["history"]), first["history"]
+    assert "v1 · " in first["history"] and "연출안 · 날개를 &lt;b&gt;크게&lt;/b&gt;" in first["history"], first["history"]
+    assert "<b>크게" not in first["history"], first["history"]
+    assert out["second"] == {"from": "i1", "shown": 2, "count": 2}, out["second"]
+    assert out["v1"] == {"shown": 1, "asked": 0, "request": "날개를 <b>크게</b>", "fromAi": True, "comment": ""}, out["v1"]
+    assert out["kept"] == {"shown": 1, "asked": 1}, out["kept"]
+    assert out["saved"] == {"shown": 0, "fromAi": False, "savedCard": True}, out["saved"]
+    save = out["save"]
+    assert save["from"] == "i2" and save["shown"] == 3 and "v3 · " in save["history"] and "저장 · " in save["history"], save
+    assert save["history"].index('data-v="3"') < save["history"].index('data-v="2"') < save["history"].index('data-v="1"'), save
+    assert out["pressed"] == 1, out
+
+
+def test_the_item_editor_exports_its_preview_as_a_lottie_and_a_gif():
+    out = run("itemedit-export")
+    assert out["before"] == {"lottie": True, "gif": True}, out["before"]  # (no preview yet)
+    assert out["ready"] == {"lottie": False, "gif": False} and out["going"] == {"lottie": True, "gif": True}, out
+    lottie = out["lottie"]
+    assert lottie["post"] == {"motion": "backitem004_item", "lottie": {"op": 60, "fr": 30, "w": 533, "h": 260}}, lottie
+    assert lottie["note"] == {"text": "Lottie를 저장했습니다", "path": "output/2026-11-12_01/draft_v1.json"}, lottie
+    gif = out["gif"]
+    assert gif["post"]["motion"] == "backitem004_item" and gif["note"]["text"] == "GIF를 저장했습니다", gif
+    assert gif["buttons"] == {"lottie": False, "gif": False}, gif
+    assert out["failed"] == {"toast": "내보내지 못했습니다: Lottie를 그리지 못했습니다", "notes": 2}, out["failed"]

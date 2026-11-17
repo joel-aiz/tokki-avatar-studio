@@ -36,6 +36,11 @@
 //   itemedit-leave  leaving the editor with the card changed asks first (취소 stays), unchanged it does not; ← 목록
 //   itemedit-save  저장 sends the plan with the request it was asked with; the card stays, what was taken out gone, the rest
 //                 the item's now, nothing to save any more
+//   itemedit-versions  이력: each plan asked or refined and each save a version (v1, v2…, newest first under 「저장된
+//                 움직임」), going on from the one shown (from); a version pressed opens its plan (asked first when the card
+//                 was changed); the request's words escaped
+//   itemedit-export  the preview's Lottie exported as a Lottie and a GIF (the notice), both shut with no preview and while
+//                 one goes; a failure said
 //   item-acts     the item card's choices with no AI: a choice, ✕, the side, where it moves picked on the preview's boxes,
 //                 what stops 저장, 저장 and 되돌리기; each change previewed with the card's plan
 //   item-ask      연출안 받기 (the request), 「다시 연출안 생성하기」 asking first, 다시 다듬기 with the card and its request
@@ -349,7 +354,8 @@ sandbox.fetchJson = async (url, opts) => {
   if (url === "api/jobs/jip") {
     const asked = seen.itemPlans[seen.itemPlans.length - 1];
     return { id: "jip", state: "done", message: "연출안 완료", result: { item: asked.item, plan: itemPlanAnswer ? itemPlanAnswer() : ITEM_AI(),
-      fixes: ["항목 <b>꼬리</b>: 뺌"], usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.012 }, mode: "fake", request: asked.request } };
+      fixes: ["항목 <b>꼬리</b>: 뺌"], usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.012 }, mode: "fake", request: asked.request,
+      draftId: `i${seen.itemPlans.length}` } };
   }
   if (url === "api/item-motion/preview") {
     const body = JSON.parse(opts.body);
@@ -359,7 +365,7 @@ sandbox.fetchJson = async (url, opts) => {
   }
   if (url === "api/item-motion/save") {
     seen.itemSaves = [...(seen.itemSaves || []), JSON.parse(opts.body)];
-    return { item: "backitem004", rules: {}, fixes: [], job: { id: "jg", state: "queued" } };
+    return { item: "backitem004", rules: {}, fixes: [], job: { id: "jg", state: "queued" }, draftId: `s${seen.itemSaves.length}` };
   }
   if (url === "api/motion-create") {
     seen.posts.push(JSON.parse(opts.body));
@@ -864,6 +870,68 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
                   changed: vm.runInContext("itemsChangedSince()", sandbox), saved: vm.runInContext("itemsSaved()", sandbox),
                   fromAi: vm.runInContext("itemsCard.fromAi", sandbox), infos: seen.itemInfos.length,
                   save: element("btn-itemedit-save").disabled };
+  } else if (scenario === "itemedit-versions") {
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await openEditor();
+    const history = () => element("itemedit-history").innerHTML;
+    const shown = () => vm.runInContext("itemVersionShown", sandbox);
+    const itemIdle = async () => { while (vm.runInContext("itemsJob", sandbox)) await new Promise((r) => setImmediate(r)); await settle(); };
+    out.start = history();
+    element("items-request").value = "날개를 <b>크게</b>";
+    await vm.runInContext("askItemPlan()", sandbox);
+    await itemIdle();
+    out.first = { body: seen.itemPlans[0], shown: shown(), history: history() };
+    vm.runInContext("itemsAct", sandbox)({ act: "comment", item: "p2" }, { value: "더 천천히" });
+    await vm.runInContext("askItemPlan({refine: true})", sandbox);
+    await itemIdle();
+    out.second = { from: seen.itemPlans[1].from, shown: shown(), count: vm.runInContext("itemVersions.length", sandbox) };
+    // v1 pressed, the card not changed since v2 came: nothing asked
+    let confirms = seen.confirms;
+    vm.runInContext("showItemVersion(1)", sandbox);
+    await settle();
+    out.v1 = { shown: shown(), asked: seen.confirms - confirms, request: vm.runInContext("itemsCard.request", sandbox),
+               fromAi: vm.runInContext("itemsCard.fromAi", sandbox), comment: vm.runInContext('itemsCard.plan.items[1].comment', sandbox) };
+    // changed, then v2 pressed and 취소: v1 stays; 「저장된 움직임」 agreed
+    vm.runInContext("itemsAct", sandbox)({ act: "remove", item: "p1" });
+    confirmAnswer = false;
+    confirms = seen.confirms;
+    vm.runInContext("showItemVersion(2)", sandbox);
+    out.kept = { shown: shown(), asked: seen.confirms - confirms };
+    confirmAnswer = true;
+    vm.runInContext("showItemVersion(0)", sandbox);
+    out.saved = { shown: shown(), fromAi: vm.runInContext("itemsCard.fromAi", sandbox), savedCard: vm.runInContext("itemsSaved()", sandbox) };
+    // a save from v2: from v2, a version of its own
+    vm.runInContext("showItemVersion(2)", sandbox);
+    vm.runInContext("itemsAct", sandbox)({ act: "way", ask: "0", way: "skip" });
+    await element("btn-itemedit-save").onclick();
+    await settle();
+    out.save = { from: seen.itemSaves[0].from, shown: shown(), history: history() };
+    element("itemedit-history").onclick({ target: { closest: () => ({ dataset: { v: "1" } }) } });
+    out.pressed = shown();
+  } else if (scenario === "itemedit-export") {
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    const buttons = () => ({ lottie: element("btn-itemedit-export").disabled, gif: element("btn-itemedit-gif").disabled });
+    sandbox.setMode = (m) => vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox);
+    vm.runInContext('mode = "bodyitems"; openItems(); pickListItem("backitem004")', sandbox);
+    const opening = vm.runInContext('openItemEditor("backitem004")', sandbox);
+    out.before = buttons();
+    await opening;
+    await settle();
+    out.ready = buttons();
+    let go;
+    exportGate = new Promise((r) => { go = r; });
+    const going = vm.runInContext('exportItem("lottie")', sandbox);
+    await settle();
+    out.going = buttons();
+    go();
+    await going;
+    exportGate = null;
+    out.lottie = { post: seen.exports[0], note: seen.notes[seen.notes.length - 1] };
+    await vm.runInContext('exportItem("gif")', sandbox);
+    out.gif = { post: seen.gifs[0], note: seen.notes[seen.notes.length - 1], buttons: buttons() };
+    exportFails = true;
+    await vm.runInContext('exportItem("gif")', sandbox);
+    out.failed = { toast: seen.toasts[seen.toasts.length - 1], notes: seen.notes.length };
   } else if (scenario === "item-acts") {
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await openEditor();

@@ -192,7 +192,9 @@
                                                           ITEM_ANEW_TEXT, { ok: "다시 하기", cancel: "취소" }))) return false;
     if (itemsJob || createJob) return false;  // (begun while it was asked)
     const item = itemsInfo.item, started = performance.now();
-    const body = { item, request, ...(refine ? { plan: planClone(c.plan), ...(c.request ? { planRequest: c.request } : {}) } : {}) };
+    const from = itemVersionId();  // (the version the card came from: the new one goes on from it)
+    const body = { item, request, ...(refine ? { plan: planClone(c.plan), ...(c.request ? { planRequest: c.request } : {}) } : {}),
+                   ...(from ? { from } : {}) };
     try {
       itemsJob = await fetchJson("api/item-motion/plan", { method: "POST", headers: { "Content-Type": "application/json" },
                                                            body: JSON.stringify(body) });
@@ -221,6 +223,7 @@
       const r = job.result;
       itemsCard = newCard(r.plan, { fromAi: true, request: r.request || "", fixes: r.fixes || [], usage: r.usage, mode: r.mode });
       itemsFocus = null;
+      addItemVersion("plan", r.draftId, r.request || "", r.plan);
       const cost = r.usage?.costUsd;
       toast(`연출안을 받았습니다 (${((performance.now() - started) / 1000).toFixed(0)}초${cost ? `, 약 $${cost.toFixed(3)}` : ""})`);
       itemsEdited();
@@ -479,9 +482,9 @@
     renderItemsCard();
     const item = itemsInfo.item;
     try {
-      const c = itemsCard;
+      const c = itemsCard, from = itemVersionId();
       const got = await fetchJson("api/item-motion/save", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                            body: JSON.stringify({ item, plan: planClone(c.plan), request: c.request }) });
+        body: JSON.stringify({ item, plan: planClone(c.plan), request: c.request, ...(from ? { from } : {}) }) });
       toast(`${item} 저장함 · 아이템을 다시 생성합니다. 앱에 넣으려면 패키지 탭에서 다시 만듭니다` +
             (got.fixes?.length ? ` · 고친 곳: ${got.fixes.join(" · ")}` : ""));
       rigJob = got.job;
@@ -494,6 +497,7 @@
         c.ai = planClone(c.plan);
         c.saved = planClone(c.plan);
         if (itemsFocus && !c.plan.items.some((i) => i.id === itemsFocus)) itemsFocus = null;
+        addItemVersion("save", got.draftId, c.request, c.plan);
       }
       await pickItem(item, { keepCard: true });
       pollJob(got.job.id).then(() => { if (itemsMode()) renderItemsList(); });
@@ -523,6 +527,7 @@
     $("btn-itemedit-avatar").title = faceOk ? "편집 탭 아바타의 얼굴·스킨 컬러·헤어에 입혀 봅니다"
       : "이 아바타의 얼굴은 아직 모션을 지원하지 않아 입혀 볼 수 없습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요";
     $("btn-itemedit-play").disabled = !itemsAnim;
+    renderItemExports();
   }
   async function renderItemsPreview() {
     if (mode !== "itemedit") return;
