@@ -190,8 +190,9 @@ API (JSON)
                               none, 404 for a draft not kept or a file that cannot be read (read_draft's sentence)
   POST /api/item-motion/item  {"item"} -> what the 악세사리 · 바디템 tabs edit the item's own secondary motion with: its
                               saved settings as a plan among them (item_motion_info)
-  POST /api/item-motion/preview {"item", "plan" or "rules", "selection"} -> {"lottie", ...}: the item moving by those
-                              settings on the face, skin and hair of the selection (item_motion_preview)
+  POST /api/item-motion/preview {"item", "plan" or "rules", "selection", "alone"?} -> {"lottie", ..., "box"}: the item
+                              moving by those settings on the face, skin and hair of the selection, or with "alone":
+                              true by itself, cut to its area ("box", canvas px: item_box) (item_motion_preview)
   POST /api/item-motion/save  {"item", "plan" or "rules"} -> the settings written to catalog/accessory_parts.json
                               and the item rigged again (item_motion_save); a plan with an ask whose way is not picked,
                               or a picked way that adds a part, is refused (item_plan.plan_block's sentence)
@@ -219,6 +220,7 @@ import datetime
 import errno
 import hashlib
 import json
+import math
 import os
 import queue
 import re
@@ -2498,28 +2500,93 @@ def run_item_plan(job, progress):
             "request": inputs["request"]}
 
 
+ITEM_BOX_MARGIN, ITEM_BOX_MARGIN_MIN = 0.25, 40   # the item alone's area: around its elements, a quarter of its longer side (40 px at least)
+
+
+def item_box(layers):
+    """The area the item editor shows the item alone in: the box around its drawn elements (item_layers; a group's own
+    box is not drawn), each side out by ITEM_BOX_MARGIN of its longer side (ITEM_BOX_MARGIN_MIN px at least: its moves
+    go past what is drawn), kept in the canvas -> [x0, y0, x1, y1] in whole px."""
+    from catalog_scene import CANVAS
+    boxes = [e["box"] for layer in layers for e in layer["elements"] if not e.get("group")]
+    if not boxes:
+        return [0, 0, *CANVAS]
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    pad = max(ITEM_BOX_MARGIN * max(x1 - x0, y1 - y0), ITEM_BOX_MARGIN_MIN)
+    return [max(0, math.floor(x0 - pad)), max(0, math.floor(y0 - pad)),
+            min(CANVAS[0], math.ceil(x1 + pad)), min(CANVAS[1], math.ceil(y1 + pad))]
+
+
+def _shifted(prop, d):
+    """A position property moved by d (x, y): a fixed value, keyframes (their "s" and "e"), or one axis' own (d a number)."""
+    def move(v):
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return v + d
+        if isinstance(v, list) and v and not isinstance(d, (list, tuple)):
+            return [v[0] + d, *v[1:]]
+        if isinstance(v, list) and len(v) >= 2:
+            return [v[0] + d[0], v[1] + d[1], *v[2:]]
+        return v
+    if prop.get("a") == 1:
+        return {**prop, "k": [{**k, **{key: move(k[key]) for key in ("s", "e") if key in k}} if isinstance(k, dict) else k
+                              for k in prop.get("k", [])]}
+    return {**prop, "k": move(prop.get("k"))}
+
+
+def crop_lottie(lottie, box):
+    """A new Lottie of `lottie` cut to box [x0, y0, x1, y1] (canvas px): its size the box's, and the layers with no
+    parent (the bones the rest hang on) moved by (-x0, -y0), their position fixed, keyframed or split in x and y. No
+    precomp (lottie_compat would refuse it at the export)."""
+    out = copy.deepcopy(lottie)
+    x0, y0, x1, y1 = box
+    out["w"], out["h"] = x1 - x0, y1 - y0
+    for layer in out.get("layers", []):
+        if "parent" in layer or not isinstance(layer.get("ks"), dict) or not isinstance(layer["ks"].get("p"), dict):
+            continue
+        p = layer["ks"]["p"]
+        if p.get("s") is True:
+            layer["ks"]["p"] = {**p, "x": _shifted(p["x"], -x0), "y": _shifted(p["y"], -y0)}
+        else:
+            layer["ks"]["p"] = _shifted(p, (-x0, -y0))
+    return out
+
+
 def item_motion_preview(body):
-    """POST /api/item-motion/preview {"item", "rules", "selection"} -> {"lottie", "frames", "missing", "made", "fixes"}:
-    the selection's face, skin and hair (ITEM_AVATAR_SLOTS) and the required slots it fills, with the item alone,
-    the item moving by `rules` (saved or not: catalog_rig.item_preview), the rest at rest. The avatar's other items
-    are made first when they are not (as the maker's preview)."""
+    """POST /api/item-motion/preview {"item", "plan" or "rules", "selection", "alone"?} -> {"lottie", "frames",
+    "missing", "made", "fixes", "rules", "box"}: the selection's face, skin and hair (ITEM_AVATAR_SLOTS) and the
+    required slots it fills, with the item alone, the item moving by those settings (saved or not:
+    catalog_rig.item_preview), the rest at rest; the avatar's other items made first when they are not (as the maker's
+    preview), "box" the whole canvas. With "alone": true the item by itself, nothing made, cut to its area (item_box,
+    crop_lottie), "box" that area."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
+    alone = body.get("alone", False)
+    if not isinstance(alone, bool):
+        raise ValueError("alone은 true 또는 false여야 합니다")
     catalog = Catalog()
     item = body.get("item")
     slot = item_slot(catalog, item)
     rules, fixes = item_rules_of_body(catalog, slot, item, body)
     selection = clean_draft_selection(body.get("selection"))
     avatar = {k: v for k, v in selection.items() if k not in ITEM_SLOTS}
-    with stage("ensure"):
-        made = ensure_items(catalog, [avatar], "아이템 모션 준비")
+    made = []
+    if not alone:
+        with stage("ensure"):
+            made = ensure_items(catalog, [avatar], "아이템 모션 준비")
     with item_motion_lock, stage("compose"):
         if acting_state["head_box"] is None:
             acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
         lottie, missing = catalog_rig.item_preview(catalog, {**avatar, slot: item}, slot, item, rules,
-                                                   acting_state["head_box"], ITEM_PREVIEW_WORK)
+                                                   acting_state["head_box"], ITEM_PREVIEW_WORK, alone=alone)
+    from catalog_scene import CANVAS
+    box = [0, 0, *CANVAS]
+    if alone:
+        box = item_box(item_layers(catalog, slot, item))
+        if lottie:
+            lottie = crop_lottie(lottie, box)
     return {"lottie": lottie, "frames": catalog_rig.ITEM_PREVIEW_FRAMES, "missing": missing,
-            "made": ["/".join(s) for s in made], "fixes": fixes, "rules": rules}
+            "made": ["/".join(s) for s in made], "fixes": fixes, "rules": rules, "box": box}
 
 
 def write_accessory_parts(config):

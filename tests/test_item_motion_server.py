@@ -59,7 +59,7 @@ def test_an_items_drawing_and_settings_are_told(server):  # noqa: F811
 def test_the_preview_rigs_the_item_with_the_settings_given_on_the_avatars_face(server, monkeypatch):  # noqa: F811
     asked = []
     monkeypatch.setattr(studio_server, "ensure_items", lambda catalog, selections, label: asked.append(selections) or [])
-    monkeypatch.setattr(catalog_rig, "item_preview", lambda catalog, selection, slot, item, rules, head_box, work:
+    monkeypatch.setattr(catalog_rig, "item_preview", lambda catalog, selection, slot, item, rules, head_box, work, alone=False:
                         asked.append((selection, slot, item, rules, work)) or ({"layers": []}, []))
     body = {"item": "backitem004", "selection": {"faceexpression": "faceexpression002-01", "hair": "hair003",
                                                  "headwear": "headwear029"},
@@ -140,7 +140,7 @@ def test_the_card_asks_the_ai_once_and_previews_and_saves_its_plan(server, parts
     plan["items"][0]["options"][0]["on"] = False
     monkeypatch.setattr(studio_server, "ensure_items", lambda catalog, selections, label: [])
     seen = []
-    monkeypatch.setattr(catalog_rig, "item_preview", lambda catalog, selection, slot, item, rules, head_box, work:
+    monkeypatch.setattr(catalog_rig, "item_preview", lambda catalog, selection, slot, item, rules, head_box, work, alone=False:
                         seen.append(rules) or ({"layers": []}, []))
     got = server.post("/api/item-motion/preview", {"item": "backitem004", "plan": plan,
                                                    "selection": {"faceexpression": "faceexpression001-01"}})
@@ -189,3 +189,82 @@ def test_a_refine_keeps_what_has_no_comment(server, monkeypatch):  # noqa: F811
                                                              "plan": card, "planRequest": "날개를 크게"})["id"])
     assert [i["title"] for i in done["result"]["plan"]["items"]] == ["새 왼쪽 날개", "새 오른쪽 날개"]
     assert not any(i["removed"] or i["revised"] for i in done["result"]["plan"]["items"])
+
+
+# ---------------------------------------------------------------- the item alone, cropped to it (the item editor)
+def _bone(ind, p, **more):
+    return {"ddd": 0, "ind": ind, "ty": 3, "nm": f"bone{ind}", "sr": 1, "ip": 0, "op": 60, "st": 0, "bm": 0, "ao": 0,
+            "ks": {"o": {"a": 0, "k": 100}, "r": {"a": 0, "k": 0}, "a": {"a": 0, "k": [0, 0, 0]},
+                   "s": {"a": 0, "k": [100, 100, 100]}, "p": p}, **more}
+
+
+def _shape(ind, parent, p):
+    tri = {"ty": "gr", "it": [
+        {"ty": "sh", "ks": {"a": 0, "k": {"i": [[0, 0]] * 3, "o": [[0, 0]] * 3, "v": [[0, 0], [10, 0], [0, 10]], "c": True}}},
+        {"ty": "fl", "c": {"a": 0, "k": [1, 0, 0, 1]}, "o": {"a": 0, "k": 100}},
+        {"ty": "tr", "p": {"a": 0, "k": [0, 0]}, "a": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]},
+         "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}]}
+    return {**_bone(ind, {"a": 0, "k": list(p)}), "ty": 4, "nm": f"shape{ind}", "parent": parent, "shapes": [tri]}
+
+
+def _keyframed(*points):
+    return {"a": 1, "k": [{"t": 10 * i, "s": list(pt), **({"e": [pt[0] + 2, pt[1], 0]} if i == 0 else {}),
+                           "o": {"x": [0], "y": [0]}, "i": {"x": [1], "y": [1]}} for i, pt in enumerate(points)]}
+
+
+def _lottie(*layers):
+    return {"v": "5.7.0", "fr": 30, "ip": 0, "op": 60, "w": 545, "h": 763, "ddd": 0, "layers": list(layers)}
+
+
+def test_the_preview_of_the_item_alone_is_cropped_to_it(server, monkeypatch):  # noqa: F811
+    asked, made = [], []
+    monkeypatch.setattr(studio_server, "ensure_items", lambda catalog, selections, label: made.append(selections) or [])
+
+    def preview(catalog, selection, slot, item, rules, head_box, work, alone=False):
+        asked.append((selection, alone))
+        return _lottie(_bone(1, _keyframed((300, 200, 0), (300, 190, 0))), _shape(2, 1, (10, 5, 0))), []
+    monkeypatch.setattr(catalog_rig, "item_preview", preview)
+    info = server.post("/api/item-motion/item", {"item": "backitem004"})
+    body = {"item": "backitem004", "plan": info["plan"], "selection": {"faceexpression": "faceexpression001-01"}}
+    got = server.post("/api/item-motion/preview", {**body, "alone": True})
+    box = studio_server.item_box(info["layers"])
+    assert made == [] and asked[-1][1] is True and got["box"] == box, (made, asked, got["box"])
+    assert (got["lottie"]["w"], got["lottie"]["h"]) == (box[2] - box[0], box[3] - box[1])
+    bone, shape = got["lottie"]["layers"]
+    assert bone["ks"]["p"]["k"][0]["s"] == [300 - box[0], 200 - box[1], 0]
+    assert bone["ks"]["p"]["k"][0]["e"] == [302 - box[0], 200 - box[1], 0]
+    assert shape["ks"]["p"]["k"] == [10, 5, 0]  # (a child moves with its bone)
+    whole = server.post("/api/item-motion/preview", body)  # (on the avatar: the whole canvas, its items made)
+    assert whole["box"] == [0, 0, 545, 763] and asked[-1][1] is False and made and whole["lottie"]["w"] == 545
+    refused = server.post("/api/item-motion/preview", {**body, "alone": "yes"}, expect=400)
+    assert refused["error"] == "alone은 true 또는 false여야 합니다"
+
+
+def test_the_box_is_padded_and_kept_in_the_canvas():
+    def layers(*boxes, group=False):
+        return [{"layer": "x", "elements": [{"id": f"e{i}", "box": list(b), "across": False, "group": group}
+                                            for i, b in enumerate(boxes)]}]
+    assert studio_server.item_box(layers((100, 100, 140, 300))) == [50, 50, 190, 350]  # (the longer side 200: 50)
+    assert studio_server.item_box(layers((260, 380, 270, 390))) == [220, 340, 310, 430]  # (40 at least)
+    assert studio_server.item_box(layers((0, 0, 30, 30))) == [0, 0, 70, 70]  # (kept in the canvas)
+    assert studio_server.item_box(layers((500, 700, 545, 763))) == [460, 660, 545, 763]
+    both = layers((100, 100, 140, 300)) + layers((400, 400, 420, 410), group=True)
+    assert studio_server.item_box(both) == [50, 50, 190, 350]  # (a group's box is not drawn: left out)
+
+
+def test_a_cropped_lottie_still_plays_on_the_phones():
+    import copy
+    import lottie_compat
+    split = {"s": True, "x": {"a": 0, "k": 100}, "y": {"a": 1, "k": [{"t": 0, "s": [50]}, {"t": 10, "s": [60]}]}}
+    lottie = _lottie(_bone(1, {"a": 0, "k": [300, 200, 0]}), _bone(2, _keyframed((310, 210, 0), (320, 220, 0))),
+                     _bone(3, split), _shape(4, 1, (10, 5, 0)))
+    assert lottie_compat.problems(lottie) == []
+    was = copy.deepcopy(lottie)
+    cut = studio_server.crop_lottie(lottie, [100, 150, 400, 500])
+    assert lottie == was  # (a new Lottie: the one given is not changed)
+    assert lottie_compat.problems(cut) == [] and (cut["w"], cut["h"]) == (300, 350)
+    static, keyed, apart, child = cut["layers"]
+    assert static["ks"]["p"]["k"] == [200, 50, 0]
+    assert [k["s"] for k in keyed["ks"]["p"]["k"]] == [[210, 60, 0], [220, 70, 0]] and keyed["ks"]["p"]["k"][0]["e"] == [212, 60, 0]
+    assert apart["ks"]["p"]["x"]["k"] == 0 and [k["s"] for k in apart["ks"]["p"]["y"]["k"]] == [[-100], [-90]]
+    assert child["ks"]["p"]["k"] == [10, 5, 0]

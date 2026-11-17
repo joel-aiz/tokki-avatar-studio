@@ -757,10 +757,12 @@ def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade
 ITEM_PREVIEW_FRAMES = 60  # the 아이템 tab's preview: two periods, and a move done once (accessories.ONCE_FRAMES)
 
 
-def item_preview(catalog, selection, slot, item, rules, head_box, work, manifest=None, frames=ITEM_PREVIEW_FRAMES):
+def item_preview(catalog, selection, slot, item, rules, head_box, work, manifest=None, frames=ITEM_PREVIEW_FRAMES,
+                 alone=False):
     """The selection at rest with one item of it moving by its accessory settings `rules` (accessories.py's form,
     {} for none: what the 아이템 tab has, saved or not), as one Lottie of `frames`: the item rigged anew with them
-    (under `work`), the others' stored static fragments. -> (lottie or None, missing: items with no static fragment)."""
+    (under `work`), the others' stored static fragments. -> (lottie or None, missing: items with no static fragment).
+    `alone`: the item by itself (the other items left out, none said missing): the item editor's 「아이템만」."""
     manifest = manifest or load_manifest()
     src = (slot, item)
     with accessories.overridden({item: rules}):
@@ -784,8 +786,11 @@ def item_preview(catalog, selection, slot, item, rules, head_box, work, manifest
     def fragments(at, entry):
         if at == src:
             return static, own
+        if alone:
+            return None
         return (json.loads(static_path(*at).read_text()), None) if static_path(*at).exists() else None
-    return _stack(catalog, selection, tracks, fragments, None, manifest, False, f"{item}:preview")
+    lottie, missing = _stack(catalog, selection, tracks, fragments, None, manifest, False, f"{item}:preview")
+    return lottie, [] if alone else missing
 
 
 # ---------------------------------------------------------------- CLI
