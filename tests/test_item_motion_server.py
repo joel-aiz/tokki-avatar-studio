@@ -10,6 +10,8 @@ import pytest
 
 import accessories
 import catalog_rig
+import item_brief
+import item_plan
 from test_motion_create_server import _worker, server  # noqa: F401 - the server fixture (and its workers)
 
 import studio_server
@@ -268,3 +270,75 @@ def test_a_cropped_lottie_still_plays_on_the_phones():
     assert [k["s"] for k in keyed["ks"]["p"]["k"]] == [[210, 60, 0], [220, 70, 0]] and keyed["ks"]["p"]["k"][0]["e"] == [212, 60, 0]
     assert apart["ks"]["p"]["x"]["k"] == 0 and [k["s"] for k in apart["ks"]["p"]["y"]["k"]] == [[-100], [-90]]
     assert child["ks"]["p"]["k"] == [10, 5, 0]
+
+
+# ---------------------------------------------------------------- an item's versions (이력, the history tab)
+@pytest.fixture
+def drafts(tmp_path, monkeypatch):
+    """The item versions kept in the test's own folder."""
+    folder = tmp_path / "item_drafts"
+    monkeypatch.setattr(studio_server, "ITEM_DRAFTS_DIR", folder)
+    return folder
+
+
+def test_each_plan_and_save_is_kept_as_a_version_of_its_work(server, parts, drafts):  # noqa: F811
+    first = server.wait(server.post("/api/item-motion/plan", {"item": "backitem004", "request": "날개를 크게"})["id"])
+    v1 = first["result"]["draftId"]
+    card = first["result"]["plan"]
+    second = server.wait(server.post("/api/item-motion/plan", {"item": "backitem004", "request": "날개를 크게",
+                                                               "plan": card, "from": v1})["id"])
+    v2 = second["result"]["draftId"]
+    saved = server.post("/api/item-motion/save", {"item": "backitem004", "plan": second["result"]["plan"],
+                                                  "request": "날개를 크게", "from": v2})
+    v3 = saved["draftId"]
+    assert len({v1, v2, v3}) == 3 and all(isinstance(v, str) for v in (v1, v2, v3))
+    listed = server.get("/api/item-drafts")
+    assert listed["kept"] == studio_server.ITEM_DRAFTS_KEPT == 50
+    work, = listed["works"]
+    assert [d["id"] for d in work["drafts"]] == [v1, v2, v3] and [d["kind"] for d in work["drafts"]] == ["plan", "plan", "save"]
+    assert [d["from"] for d in work["drafts"]] == [None, v1, v2]
+    assert {(d["item"], d["slot"], d["slotLabel"]) for d in work["drafts"]} == {("backitem004", "bditem", "백아이템")}
+    assert work["drafts"][2]["request"] == "날개를 크게"
+    one = server.get(f"/api/item-drafts/{v3}")
+    assert one["plan"] == item_plan.clean_plan(second["result"]["plan"], item_brief.elements_of(
+        studio_server.item_layers(studio_server.Catalog(), "bditem", "backitem004")), accessories.load()["backitem004"])[0]
+    assert one["kind"] == "save" and one["item"] == "backitem004"
+    # (settings saved as rules: no version)
+    assert server.post("/api/item-motion/save", {"item": "backitem004", "rules": WING})["draftId"] is None
+    assert len(server.get("/api/item-drafts")["works"][0]["drafts"]) == 3
+    for body in ({"item": "backitem004", "plan": card, "request": 3}, {"item": "backitem004", "plan": card, "request": "x" * 2001}):
+        assert server.post("/api/item-motion/save", body, expect=400)["error"], body
+
+
+def test_a_version_goes_on_only_from_the_same_items(server, parts, drafts):  # noqa: F811
+    wing = server.wait(server.post("/api/item-motion/plan", {"item": "backitem004", "request": "날개"})["id"])
+    ears = server.wait(server.post("/api/item-motion/plan", {"item": "headwear029", "request": "귀",
+                                                             "from": wing["result"]["draftId"]})["id"])
+    gone = server.wait(server.post("/api/item-motion/plan", {"item": "headwear029", "request": "귀",
+                                                             "from": "0123456789ab"})["id"])  # (no such version)
+    kept = {d["id"]: d for w in server.get("/api/item-drafts")["works"] for d in w["drafts"]}
+    assert kept[ears["result"]["draftId"]]["from"] is None and kept[gone["result"]["draftId"]]["from"] is None
+    assert len(server.get("/api/item-drafts")["works"]) == 3
+    assert server.post("/api/item-motion/plan", {"item": "headwear029", "request": "귀", "from": 3}, expect=400)["error"]
+
+
+def test_the_versions_are_read_from_this_server_only(server, drafts):  # noqa: F811
+    from test_motion_create_server import _raw
+    for path in ("/api/item-drafts", "/api/item-drafts/0123456789ab"):
+        status, out = _raw(server, "GET", path, headers={"Origin": "http://evil.example"})
+        assert status == 403, (path, status, out)
+    assert server.get("/api/item-drafts/0123456789ab", expect=404)["error"] == "버전을 찾지 못했습니다 (최근 50개만 남습니다)"
+    assert server.get("/api/item-drafts/..%2Fx", expect=400)["error"] == "버전 id가 올바르지 않습니다"
+    drafts.mkdir(parents=True, exist_ok=True)
+    (drafts / "aaaaaaaaaaaa.json").write_text("not json")
+    assert server.get("/api/item-drafts")["works"] == []  # (a file that cannot be read: left out)
+    (drafts / "aaaaaaaaaaaa.json").unlink()
+    plan = {"read": "", "items": [], "asks": []}
+    ids = [studio_server.keep_item_draft("backitem004", "bditem", plan, request=f"{i}", kind="plan", from_id=None)
+           for i in range(studio_server.ITEM_DRAFTS_KEPT)]
+    for k, i in enumerate(ids):  # (made one second apart: the oldest first)
+        os.utime(drafts / f"{i}.json", (1_700_000_000 + k, 1_700_000_000 + k))
+    for n in range(3):  # (each one more past the kept: the oldest goes)
+        studio_server.keep_item_draft("backitem004", "bditem", plan, request=f"new {n}", kind="plan", from_id=None)
+    left = {p.stem for p in drafts.glob("*.json")}
+    assert len(left) == 50 and not left & set(ids[:3]) and set(ids[3:]) <= left

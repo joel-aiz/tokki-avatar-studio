@@ -193,11 +193,17 @@ API (JSON)
   POST /api/item-motion/preview {"item", "plan" or "rules", "selection", "alone"?} -> {"lottie", ..., "box"}: the item
                               moving by those settings on the face, skin and hair of the selection, or with "alone":
                               true by itself, cut to its area ("box", canvas px: item_box) (item_motion_preview)
-  POST /api/item-motion/save  {"item", "plan" or "rules"} -> the settings written to catalog/accessory_parts.json
+  POST /api/item-motion/save  {"item", "plan" or "rules", "request"?, "from"?} -> the settings written to
+                              catalog/accessory_parts.json (a plan kept as a version of kind "save": "draftId")
                               and the item rigged again (item_motion_save); a plan with an ask whose way is not picked,
                               or a picked way that adds a part, is refused (item_plan.plan_block's sentence)
-  POST /api/item-motion/plan  {"item", "request", "plan"?, "planRequest"?} -> a job (one at a time with 모션 만들기's)
-                              asking the AI once for the item's plan (연출안), to refine the plan given (run_item_plan)
+  POST /api/item-motion/plan  {"item", "request", "plan"?, "planRequest"?, "from"?} -> a job (one at a time with 모션
+                              만들기's) asking the AI once for the item's plan (연출안), to refine the plan given
+                              (run_item_plan); its result's "draftId" the version it was kept as (going on from "from")
+  GET  /api/item-drafts       the item editor's versions by work (list_item_drafts: {"works": [{"drafts": [{"id",
+                              "created", "request", "item", "slot", "slotLabel", "from", "kind"}]}], "kept"})
+  GET  /api/item-drafts/<id>  a kept version with its plan (read_item_draft); 400 for an id that is none, 404 for one
+                              not kept (both GETs: 403 for an Origin that is not this server's own)
   POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
                               -> {"name", "label", "kind"} (the draft's file notes the name: "savedAs", its time
                               kept, so the drafts kept stay the same); {"action": "delete", "name"} -> {"deleted", "trashId", "job":
@@ -278,6 +284,9 @@ MOTION_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # 모션 만들기: the drafts (each one the AI made, before it is saved) and what a request may carry
 DRAFTS_DIR = Path(os.environ.get("AVATAR_MOTION_DRAFTS_DIR") or ROOT / "build" / "motion_drafts")
 DRAFTS_KEPT = 50
+# the item editor's versions (이력): each plan asked, refined or saved of an item (keep_item_draft), the newest kept
+ITEM_DRAFTS_DIR = Path(os.environ.get("AVATAR_ITEM_DRAFTS_DIR") or ROOT / "build" / "item_drafts")
+ITEM_DRAFTS_KEPT = 50
 DRAFT_ID = re.compile(r"[0-9a-f]{12}")
 # a Lottie handed in that carries its motion (MARKER_KEY) is the base of a make: kept here under `import:<id>`, the
 # IMPORTS_KEEP newest (import_lottie, base_motion)
@@ -1342,22 +1351,30 @@ def list_drafts():
         paths = [p for p in DRAFTS_DIR.glob("*.json") if DRAFT_ID.fullmatch(p.stem)]
     except OSError:
         paths = []
-    drafts = {d["id"]: d for d in map(listed_draft, paths) if d is not None}
     labels = catalog_rig.motion_labels()
+    drafts = [{**d, "baseLabel": base_label(d["base"], labels)} for d in map(listed_draft, paths) if d is not None]
+    return {"works": works_of(drafts), "kept": DRAFTS_KEPT}
+
+
+def works_of(drafts):
+    """[{"drafts": [...]}] of listed drafts ({"id", "created", "from", ...}) by work: a first draft and every draft gone
+    on from it ("from", through the drafts given: one whose "from" is not among them starts a work of its own), each
+    work's drafts in make order (by "created"), the works newest first (by their newest draft's)."""
+    by_id = {d["id"]: d for d in drafts}
 
     def first(d):
         seen = {d["id"]}
-        while d["from"] in drafts and d["from"] not in seen:
-            d = drafts[d["from"]]
+        while d["from"] in by_id and d["from"] not in seen:
+            d = by_id[d["from"]]
             seen.add(d["id"])
         return d["id"]
 
     works = {}
-    for d in drafts.values():
-        works.setdefault(first(d), []).append({**d, "baseLabel": base_label(d["base"], labels)})
+    for d in by_id.values():
+        works.setdefault(first(d), []).append(d)
     listed = [sorted(w, key=lambda d: (d["created"], d["id"])) for w in works.values()]
     listed.sort(key=lambda w: (w[-1]["created"], w[-1]["id"]), reverse=True)
-    return {"works": [{"drafts": w} for w in listed], "kept": DRAFTS_KEPT}
+    return [{"drafts": w} for w in listed]
 
 
 def opened_draft(draft_id):
@@ -2424,7 +2441,7 @@ def item_rules_of_body(catalog, slot, item, body, saving=False):
     """(the settings of a preview's or a save's body, what was fitted): its "plan" turned into settings
     (item_plan.clean_plan, then brief_of_plan, item_brief.clean_brief and rules_of, over the item's saved settings),
     else its "rules" (clean_item_rules). A plan saved must have every ask's way picked and none that adds a part
-    (item_plan.plan_block: ValueError with its sentence)."""
+    (item_plan.plan_block: ValueError with its sentence). -> (rules, fixes, the plan cleaned or None for "rules")."""
     if "plan" in body:
         layers = item_layers(catalog, slot, item)
         elements = item_brief.elements_of(layers)
@@ -2436,8 +2453,8 @@ def item_rules_of_body(catalog, slot, item, body, saving=False):
         brief, more = item_brief.clean_brief(item_plan.brief_of_plan(plan), elements, saved)
         rules, again = item_brief.rules_of(item, brief, layers, saved)
         rules, last = clean_item_rules(catalog, item, rules)
-        return rules, fixes + more + again + last
-    return clean_item_rules(catalog, item, body.get("rules"))
+        return rules, fixes + more + again + last, plan
+    return (*clean_item_rules(catalog, item, body.get("rules")), None)
 
 
 def clean_item_plan_request(body):
@@ -2462,15 +2479,17 @@ def clean_item_plan_request(body):
     elif card_request is not None:
         raise ValueError("planRequest는 다듬을 연출안(plan)과 함께 보냅니다")
     return {"item": item, "slot": slot, "request": request.strip(), "card": card,
-            "cardRequest": card_request.strip() if isinstance(card_request, str) else None}
+            "cardRequest": card_request.strip() if isinstance(card_request, str) else None,
+            "from": clean_version_from(body)}
 
 
 def run_item_plan(job, progress):
     """An item plan job: the item drawn with its elements numbered (item_brief.item_picture), the AI asked once
     (motion_ai.ask_item_plan, with the card to refine and its request), the answer cleaned (item_plan.clean_plan) and,
     to refine with the same request, what the designer did not comment on put back (item_plan.keep_uncommented) ->
-    {"item", "plan", "fixes", "usage", "mode", "request"}. JobFailed (Korean) when the AI could not be asked or its
-    answer is no plan (the usage on the job all the same)."""
+    {"item", "plan", "fixes", "usage", "mode", "request", "draftId"} (the plan kept as a version: keep_item_draft, from
+    the version the body named). JobFailed (Korean) when the AI could not be asked or its answer is no plan (the usage
+    on the job all the same)."""
     inputs = create_inputs.pop(job["id"], None)
     if inputs is None:
         raise JobFailed("요청 내용을 찾지 못했습니다. 다시 해 주세요")
@@ -2495,9 +2514,99 @@ def run_item_plan(job, progress):
     if card is not None:
         same = (inputs["cardRequest"] or inputs["request"]).strip() == inputs["request"].strip()
         plan = item_plan.keep_uncommented(plan, card, same)
+    draft_id = keep_item_draft(item, slot, plan, request=inputs["request"], kind="plan", from_id=inputs.get("from"))
     progress(2, 2, "연출안 완료")
     return {"item": item, "plan": plan, "fixes": fixes, "usage": got["usage"], "mode": got["mode"],
-            "request": inputs["request"]}
+            "request": inputs["request"], "draftId": draft_id}
+
+
+# 편집 탭's names of the item slots (catalog tabs), as the history tab says an item's work
+ITEM_SLOT_LABELS = {"bditem": "백아이템", "bddeco": "아이템", "headwear": "헤드웨어", "headitem": "헤드템", "faceitem": "페이스템"}
+ITEM_DRAFT_KINDS = ("plan", "save")
+item_drafts_lock = threading.Lock()  # (a version written and the oldest pruned: one at a time)
+
+
+def keep_item_draft(item, slot, plan, *, request, kind, from_id):
+    """An item's version written to ITEM_DRAFTS_DIR: {"id", "item", "slot", "created", "request", "plan" (cleaned),
+    "from", "kind": "plan" (asked or refined) | "save"} -> its id, or None when it could not be written (what it keeps
+    goes on all the same). "from" is from_id when that is a version kept of the same item, else None (a work never
+    mixes items). Only the ITEM_DRAFTS_KEPT newest are kept."""
+    was = None
+    if isinstance(from_id, str) and DRAFT_ID.fullmatch(from_id):
+        try:
+            was = json.loads((ITEM_DRAFTS_DIR / f"{from_id}.json").read_text())
+        except (OSError, ValueError):
+            was = None
+    draft_id = uuid.uuid4().hex[:12]
+    record = {"id": draft_id, "item": item, "slot": slot, "created": time.time(), "request": request, "plan": plan,
+              "from": from_id if isinstance(was, dict) and was.get("item") == item else None, "kind": kind}
+    try:
+        with item_drafts_lock:
+            ITEM_DRAFTS_DIR.mkdir(parents=True, exist_ok=True)
+            path = ITEM_DRAFTS_DIR / f"{draft_id}.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(record, ensure_ascii=False))
+            tmp.replace(path)
+            kept = sorted(ITEM_DRAFTS_DIR.glob("*.json"), key=lambda q: q.stat().st_mtime, reverse=True)
+            for old in kept[ITEM_DRAFTS_KEPT:]:
+                old.unlink(missing_ok=True)
+    except OSError:
+        traceback.print_exc()
+        return None
+    return draft_id
+
+
+def listed_item_draft(path):
+    """{"id", "created", "request", "item", "slot", "slotLabel", "from", "kind"} of a kept version for the history
+    list, or None for a file that is not one. Its words are as kept: the page escapes them."""
+    try:
+        draft = json.loads(path.read_text())
+        created = draft.get("created")
+        if not isinstance(created, (int, float)) or isinstance(created, bool):
+            created = path.stat().st_mtime
+    except (OSError, ValueError, AttributeError):
+        return None
+    item, slot, request = draft.get("item"), draft.get("slot"), draft.get("request")
+    if not isinstance(item, str) or slot not in ITEM_SLOT_LABELS or not isinstance(draft.get("plan"), dict) \
+            or draft.get("kind") not in ITEM_DRAFT_KINDS:
+        return None
+    return {"id": path.stem, "created": created, "item": item, "slot": slot, "slotLabel": ITEM_SLOT_LABELS[slot],
+            "request": " ".join(request.split())[:DRAFT_LIST_REQUEST] if isinstance(request, str) else "",
+            "from": draft["from"] if isinstance(draft.get("from"), str) else None, "kind": draft["kind"]}
+
+
+def list_item_drafts():
+    """GET /api/item-drafts -> {"works": [{"drafts": [...]}], "kept": ITEM_DRAFTS_KEPT}: the kept versions
+    (listed_item_draft) by work, as list_drafts lists the maker's drafts (works_of)."""
+    try:
+        paths = [q for q in ITEM_DRAFTS_DIR.glob("*.json") if DRAFT_ID.fullmatch(q.stem)]
+    except OSError:
+        paths = []
+    return {"works": works_of([d for d in map(listed_item_draft, paths) if d is not None]), "kept": ITEM_DRAFTS_KEPT}
+
+
+def read_item_draft(draft_id):
+    """GET /api/item-drafts/<id>: a kept version as it was written. ValueError (Korean) for an id that is not one (400)
+    and a version not kept or not read (404)."""
+    if not isinstance(draft_id, str) or not DRAFT_ID.fullmatch(draft_id):
+        raise ValueError("버전 id가 올바르지 않습니다")
+    try:
+        draft = json.loads((ITEM_DRAFTS_DIR / f"{draft_id}.json").read_text())
+    except FileNotFoundError:
+        raise ValueError(f"버전을 찾지 못했습니다 (최근 {ITEM_DRAFTS_KEPT}개만 남습니다)") from None
+    except (OSError, ValueError):
+        raise ValueError("버전 파일을 읽지 못했습니다") from None
+    if not isinstance(draft, dict) or not isinstance(draft.get("plan"), dict):
+        raise ValueError("버전 파일을 읽지 못했습니다")
+    return draft
+
+
+def clean_version_from(body):
+    """A body's "from" (the version the card came from): None, or a string (a version not kept is noted as none)."""
+    got = body.get("from")
+    if got is not None and not isinstance(got, str):
+        raise ValueError("from은 버전 id(글)여야 합니다")
+    return got
 
 
 ITEM_BOX_MARGIN, ITEM_BOX_MARGIN_MIN = 0.25, 40   # the item alone's area: around its elements, a quarter of its longer side (40 px at least)
@@ -2567,7 +2676,7 @@ def item_motion_preview(body):
     catalog = Catalog()
     item = body.get("item")
     slot = item_slot(catalog, item)
-    rules, fixes = item_rules_of_body(catalog, slot, item, body)
+    rules, fixes, _ = item_rules_of_body(catalog, slot, item, body)
     selection = clean_draft_selection(body.get("selection"))
     avatar = {k: v for k, v in selection.items() if k not in ITEM_SLOTS}
     made = []
@@ -2599,17 +2708,22 @@ def write_accessory_parts(config):
 
 
 def item_motion_save(body):
-    """POST /api/item-motion/save {"item", "plan" or "rules"} -> {"item", "rules", "fixes", "job"}: the item's settings
-    (item_rules_of_body) written
+    """POST /api/item-motion/save {"item", "plan" or "rules", "request"?, "from"?} -> {"item", "rules", "fixes", "job",
+    "draftId"}: the item's settings (item_rules_of_body) written
     to catalog/accessory_parts.json as cleaned (clean_item_rules; {} takes the item out of it), and the item rigged
     again for every motion (a generate job, forced: its bones are not what its fragments were made with; the
-    manifest's accessories and their tracks are written again by it)."""
+    manifest's accessories and their tracks are written again by it). A plan saved is kept as a version of kind "save"
+    (keep_item_draft: the request it was asked with, the version it came from; "draftId" None when it was not written,
+    and for "rules")."""
     if not isinstance(body, dict):
         raise ValueError("요청은 JSON 객체여야 합니다")
     catalog = Catalog()
     item = body.get("item")
     slot = item_slot(catalog, item)
-    rules, fixes = item_rules_of_body(catalog, slot, item, body, saving=True)
+    request, from_id = body.get("request", ""), clean_version_from(body)
+    if not isinstance(request, str) or len(request) > CREATE_REQUEST_MAX:
+        raise ValueError(f"request는 그 연출안을 받은 요청 글이어야 합니다 ({CREATE_REQUEST_MAX}자까지)")
+    rules, fixes, plan = item_rules_of_body(catalog, slot, item, body, saving=True)
     with item_motion_lock:
         config = accessories.load(accessories.ACCESSORY_PARTS)
         if rules:
@@ -2618,7 +2732,9 @@ def item_motion_save(body):
             config.pop(item, None)
         write_accessory_parts(config)
     job = new_job([(slot, item)], None, True, f"아이템 모션 저장: {item}")
-    return {"item": item, "rules": rules, "fixes": fixes, "job": summary(job)}
+    draft_id = keep_item_draft(item, slot, plan, request=request.strip(), kind="save", from_id=from_id) \
+        if plan is not None else None
+    return {"item": item, "rules": rules, "fixes": fixes, "job": summary(job), "draftId": draft_id}
 
 
 def user_motion_action(body):
@@ -3475,7 +3591,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(check_runs())
         if path == "/api/engine-package":
             return self.send_json(engine_package.info())
-        if path in MOTION_POSTS or path.startswith(("/api/user-motions/", "/api/motion-drafts")):
+        if path in MOTION_POSTS or path.startswith(("/api/user-motions/", "/api/motion-drafts", "/api/item-drafts")):
             refused = self.foreign_origin()
             if refused:
                 return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
@@ -3483,6 +3599,15 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(local_settings.ai_settings())
         if path == "/api/motion-drafts":
             return self.send_json(list_drafts())
+        if path == "/api/item-drafts":
+            return self.send_json(list_item_drafts())
+        if path.startswith("/api/item-drafts/"):
+            draft_id = unquote(path[len("/api/item-drafts/"):])
+            try:
+                return self.send_json(read_item_draft(draft_id))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, HTTPStatus.NOT_FOUND if DRAFT_ID.fullmatch(draft_id)
+                                      else HTTPStatus.BAD_REQUEST)
         if path.startswith("/api/motion-drafts/"):
             draft_id = unquote(path[len("/api/motion-drafts/"):])
             try:
