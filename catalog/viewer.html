@@ -759,7 +759,6 @@
   .brief-acts { display: flex; flex-wrap: wrap; gap: 6px; }
   .brief-acts button { font-size: 12px; padding: 2px 10px; }
   .items-grid { max-height: 30vh; overflow-y: auto; padding: 2px; }
-  .items-editor { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
   .items-head, .items-ask { display: flex; gap: 8px; align-items: center; }
   #items-request { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border-radius: 8px; border: 1.5px solid var(--line); }
   .item-part { cursor: pointer; }
@@ -769,6 +768,14 @@
   /* the item's plan card (items.js: .create-plan's look): where a part moves, and the server's sentence of a choice */
   .item-where { font-size: 12px; }
   .items-actions-state { font-size: 12px; color: var(--muted); }
+  /* the item editor (itemedit.js): the preview's switch over it, the item in the right column */
+  .itemedit-views { display: flex; gap: 6px; justify-content: flex-end; }
+  .itemedit-views button { font-size: 12px; padding: 3px 10px; }
+  .itemedit-item { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1.5px solid var(--line);
+                   border-radius: 10px; padding: 8px 10px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+  .itemedit-item .thumb { width: 56px; height: 56px; object-fit: contain; flex: 0 0 auto; }
+  .itemedit-item .note { margin: 2px 0 0; font-size: 12px; }
+  #itemedit-block { text-align: left; }
   .item-where button.link { font-size: 11.5px; margin-left: 4px; }
   .item-said { color: var(--muted); font-size: 11px; }
   .item-overlay .el { fill: transparent; stroke: #9aa3ad; stroke-width: 1.2; stroke-dasharray: 4 3; }
@@ -1195,18 +1202,41 @@
           <span class="spacer"></span>
           <button type="button" class="primary" id="btn-items-edit">수정</button>
         </div>
-        <div class="items-editor" id="items-editor" hidden>
-          <div class="items-head"><b id="items-title"></b></div>
-          <textarea id="items-request" rows="3" maxlength="2000"
+      </div>
+    </div>
+
+    <!-- the item editor (itemedit.js): an item's motion asked for, chosen and saved, in 모션 만들기's three columns -->
+    <div class="panel" id="panel-itemedit" hidden>
+      <div class="create-top">
+        <button type="button" id="itemedit-back">← 목록</button>
+        <h2 id="itemedit-title">아이템 모션</h2>
+      </div>
+      <div class="create-main">
+        <div class="create-col create-stage" id="itemedit-stage">
+          <div class="itemedit-views" id="itemedit-views" role="group" aria-label="프리뷰">
+            <button type="button" id="btn-itemedit-alone" aria-pressed="true" title="아이템만 크게 봅니다">아이템만</button>
+            <button type="button" id="btn-itemedit-avatar" aria-pressed="false">아바타에 입혀 보기</button>
+          </div>
+          <button type="button" id="btn-itemedit-play" disabled title="프리뷰를 처음부터 재생합니다">모션 재생</button>
+          <div class="note" id="items-status"></div>
+        </div>
+        <div class="create-col">
+          <label class="create-label" for="items-request">요청</label>
+          <textarea id="items-request" rows="4" maxlength="2000"
             placeholder="예: 날개를 천천히 크게 펄럭이게. 왼쪽 귀만 가끔 까딱."></textarea>
           <div class="items-ask">
             <button type="button" class="primary" id="btn-items-plan">연출안 받기</button>
             <span class="brief-hint" id="items-connection"></span>
             <a href="#" id="items-settings">연결 설정</a>
           </div>
-          <div class="note" id="items-status"></div>
           <!-- the item's plan (items.js): its parts in sentences, choices, comments, as 모션 만들기's card -->
           <div class="create-plan" id="items-card"></div>
+        </div>
+        <div class="create-col">
+          <div class="itemedit-item" id="itemedit-item"></div>
+          <p class="plan-block" id="itemedit-block" role="status" hidden></p>
+          <button type="button" class="primary" id="btn-itemedit-save" title="이 연출안대로 아이템의 움직임을 저장하고 아이템을 다시 생성합니다">저장</button>
+          <button type="button" id="btn-itemedit-revert" title="저장된 움직임으로 되돌립니다">되돌리기</button>
         </div>
       </div>
     </div>
@@ -1382,6 +1412,7 @@
 <script src="studio/history.js"></script>
 <script src="studio/package.js"></script>
 <script src="studio/items.js"></script>
+<script src="studio/itemedit.js"></script>
 <script src="studio/main.js"></script>
 </body>
 </html>

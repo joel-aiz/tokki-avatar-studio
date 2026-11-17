@@ -1353,7 +1353,8 @@ def test_the_item_tabs_show_their_slots_and_an_items_saved_motion_as_a_plan():
     assert "참고: 지금 이 아이템이 쓰는 「날개 파닥임」 움직임입니다" in left, left
     assert "프리뷰 박스 1개 · 화면 왼쪽만" in left and 'data-act="pick"' in left and ">프리뷰에서 고르기</button>" in left, left
     assert 'name="item-side-p1"' in left and "가운데에 걸친 그림은 한쪽만" in left, left  # (an element across the middle)
-    assert "저장된 움직임입니다" in saved and 'data-act="save"' in saved and 'data-act="refine"' in saved, saved
+    # (저장 and 되돌리기 are the editor's, in its right column: the card keeps 다시 다듬기)
+    assert "저장된 움직임입니다" in saved and 'data-act="save"' not in saved and 'data-act="refine"' in saved, saved
     ai = out["ai"]
     assert re.search(r'<div class="plan-item key[ "][^>]*data-item="p1"', ai) and "plan-key" not in plan_item(ai, "p2"), ai
     assert '<span class="item-said">→ &lt;u&gt;말&lt;/u&gt;</span>' in ai, ai
@@ -1361,7 +1362,7 @@ def test_the_item_tabs_show_their_slots_and_an_items_saved_motion_as_a_plan():
         assert raw not in ai, raw
     assert "그대로는 만들 수 없는 요청: 「&lt;script&gt;x&lt;/script&gt;」" in ai and 'name="item-ask-0"' in ai, ai
     assert out["aiButton"] == "다시 연출안 생성하기", out
-    assert out["otherTab"] == {"info": None, "card": None, "editor": True}, out["otherTab"]
+    assert out["otherTab"] == {"info": None, "card": None}, out["otherTab"]
 
 
 def test_the_item_cards_choices_preview_at_once_and_stop_a_save_as_the_server_would():
@@ -1385,7 +1386,7 @@ def test_the_item_cards_choices_preview_at_once_and_stop_a_save_as_the_server_wo
     save = out["save"]
     assert save["item"] == "backitem004" and save["plan"]["asks"][0]["picked"] == "body", save
     assert save["plan"]["items"][1]["comment"] == "더 천천히" and save["plan"]["items"][0]["elements"] == [1], save
-    assert out["afterSave"] == {"infos": 2, "fromAi": False, "saved": True}, out["afterSave"]
+    assert out["afterSave"] == {"infos": 2, "fromAi": True, "saved": True}, out["afterSave"]  # (the card stays)
     assert out["edited"] is False and out["reverted"] is True, out
 
 
@@ -1409,3 +1410,37 @@ def test_asking_for_an_items_plan_and_refining_it():
     by = out["byComments"]
     assert by["request"] == "코멘트대로 고쳐 주세요" and "planRequest" not in by, by
     assert by["plan"]["items"][0]["comment"] == "더 크게", by
+
+
+def test_the_item_editor_opens_on_the_item_alone():
+    """생성 / 수정 opens the editor (its tab kept pressed), the item's saved motion as the card, the preview of the item
+    alone (its area the overlay's viewBox, so the boxes sit on it); 「아바타에 입혀 보기」 asks for the whole canvas; a
+    face of no motion shuts it and draws the item alone; 「모션 재생」 plays it from the start."""
+    out = run("itemedit-open")
+    opened = out["opened"]
+    assert opened["mode"] == "itemedit" and opened["tab"] == "bodyitems" and opened["infos"] == [{"item": "backitem004"}], opened
+    assert opened["title"] == "백아이템 · backitem004" and "백아이템 · backitem004" in opened["item"], opened
+    assert "지금 있는 움직임" in opened["card"] and opened["alone"] is True, opened
+    assert out["overlayAlone"] == "7 281 533 260", out
+    assert out["avatar"] == {"alone": False, "overlay": "0 0 545 763"}, out["avatar"]
+    assert out["replayed"] == 1, out
+    assert out["faceless"] == {"disabled": True, "alone": True}, out["faceless"]
+
+
+def test_leaving_the_item_editor_with_the_card_changed_asks_first():
+    out = run("itemedit-leave")
+    assert out["untouched"] == {"ok": True, "asked": 0}, out
+    assert out["cancelled"] == {"ok": False, "asked": 1} and out["stayed"] == "itemedit", out
+    assert out["agreed"] is True and out["back"] == {"mode": "bodyitems", "picked": "backitem004"}, out
+
+
+def test_saving_in_the_item_editor_keeps_the_card():
+    """저장 sends the card's plan with the request it was asked with; the card stays the AI's, the part taken out gone,
+    the rest the item's now; nothing is left to save (its words are the AI's, not the saved settings')."""
+    out = run("itemedit-save")
+    assert out["before"] == {"saved": False, "save": False}, out["before"]
+    after = out["after"]
+    assert after["body"]["request"] == "날개를 크게" and after["body"]["item"] == "backitem004", after
+    assert [i["removed"] for i in after["body"]["plan"]["items"]] == [False, True], after
+    assert after["ids"] == ["p1"] and after["base"] is True and after["changed"] is False and after["saved"] is True, after
+    assert after["fromAi"] is True and after["infos"] == 2 and after["save"] is True, after

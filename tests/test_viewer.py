@@ -202,7 +202,8 @@ def test_lottie_frames_draws_a_lottie_from_outside_without_its_expressions_or_ou
 
 
 def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
-    """바디템: the slots of the tab, an item's saved motion as a plan card, a title row folding its part, a comment kept
+    """바디템: the slots of the tab, the list with no preview and the bar of the item picked, 수정 opening the item editor
+    (its tab pressed, the preview moved into it, the item alone), an item's saved motion as a plan card, a title row folding its part, a comment kept
     past Tab, a side picked with the focus kept (and previewed), the preview's boxes picking where it moves (none left
     stops 저장), 연출안 받기 with the fake connection and 「다시 연출안 생성하기」 asking first (tests/viewer_items.js)."""
     (tmp_path / "drafts").mkdir()
@@ -213,6 +214,11 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
         out = json.loads(done.stdout)
     assert out["errors"] == [], out["errors"]
     assert out["slots"] == ["아이템", "백아이템"], out["slots"]
+    assert out["list"] == {"preview": "none", "player": False, "name": "백아이템 · backitem004", "button": "수정",
+                           "previews": 0}, out["list"]  # (the list: no preview, the bar of the item picked)
+    assert out["editor"] == {"panel": True, "list": False, "pressed": "bodyitems", "stage": True, "player": True,
+                             "title": "백아이템 · backitem004"}, out["editor"]
+    assert out["alone"] is True, out  # (the item alone by default)
     opened = out["opened"]
     assert opened["titles"] == ["왼쪽 날개", "오른쪽 날개"] and opened["ask"] == "연출안 받기", opened
     assert opened["save"] is True and opened["block"] == "", opened  # (nothing changed: nothing to save)
@@ -231,6 +237,8 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     assert out["askedSaved"] == "연출안을 받을까요?", out  # (the saved card had been changed)
     assert out["came"]["ask"] == "다시 연출안 생성하기" and out["came"]["titles"] == ["왼쪽 날개", "오른쪽 날개"], out["came"]
     assert out["asked"] == {"shown": True, "title": "연출안을 다시 생성할까요?"} and out["cancelled"] is True, out
+    assert out["stayed"] is True and out["left"] == {"list": True, "stage": False, "bar": True}, out
+    assert out["dialogs"] == ["backitem004의 저장하지 않은 연출안을 버릴까요?"] * 2, out["dialogs"]
 
 
 def test_every_tab_opens_without_a_script_error(store, tmp_path):  # noqa: F811

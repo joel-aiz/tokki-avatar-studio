@@ -5,9 +5,12 @@
 
   // ---------------------------------------------------------------- modes + toolbar
   function setMode(next) {
+    const was = mode;
     mode = next;
-    // 모션 만들기 ("create", the '+' card's) is the 모션 tab's: its button stays pressed
-    const tab = mode === "create" ? "motion" : mode;
+    // 모션 만들기 ("create", the '+' card's) is the 아바타 tab's, the item editor ("itemedit") its list's: their buttons stay
+    // pressed. Leaving the item editor drops its state (itemedit.js asked first: the tab buttons below)
+    if (mode !== "itemedit" && was === "itemedit") dropItem();
+    const tab = mode === "create" ? "motion" : mode === "itemedit" ? itemEditTab : mode;
     document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === tab)));
     $("panel-edit").hidden = mode !== "edit";
     $("panel-saved").hidden = mode !== "saved";
@@ -19,19 +22,21 @@
     $("panel-lab").hidden = mode !== "lab";
     $("panel-history").hidden = mode !== "history";
     $("panel-items").hidden = !itemsMode();  // (악세사리 and 바디템: one panel, each tab its own slots)
-    if (!itemsMode()) leaveItems();
+    $("panel-itemedit").hidden = mode !== "itemedit";
+    itemEditPlaceStage(mode === "itemedit");  // the preview and its player in the item editor's left column, or back
+    if (mode !== "itemedit") leaveItems();
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("panel-package").hidden = mode !== "package";
-    $("player").hidden = !["motion", "acting", "rig", "create"].includes(mode);  // (악세사리 · 바디템's list: no preview)
+    $("player").hidden = !["motion", "acting", "rig", "create", "itemedit"].includes(mode);  // (악세사리 · 바디템's list: no preview)
     $("motion-perf").hidden = mode !== "motion";
-    $("toolbar").hidden = ["motion", "acting", "rig", "chat", "create"].includes(mode) || itemsMode();  // these tabs play the avatar, not the editor
+    $("toolbar").hidden = ["motion", "acting", "rig", "chat", "create", "itemedit"].includes(mode) || itemsMode();  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown;
     // the maker has the preview in its left column)
-    document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create", "history"].includes(mode) ||
-                                                           itemsMode());
+    document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create", "history",
+                                                                     "itemedit"].includes(mode) || itemsMode());
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");
@@ -47,7 +52,11 @@
     if (itemsMode()) openItems();
     renderPreview();
   }
-  document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+  // (out of the item editor only with its card's changes given up: itemedit.js's itemEditLeaveOk)
+  document.querySelectorAll("#modes button").forEach((b) => { b.onclick = () => {
+    if (mode === "itemedit" && !itemEditLeaveOk()) return;
+    setMode(b.dataset.mode);
+  }; });
 
   // ---------------------------------------------------------------- 모아보기
   // The avatar set in 편집 in the representative outfits, in the poses picked (tools/joint_split/page.html, in a

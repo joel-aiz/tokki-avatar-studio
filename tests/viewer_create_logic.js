@@ -31,6 +31,11 @@
 //                 생성 (no motion) or 수정 (a motion), ✕ closes it, another tab lets the pick go
 //   item-card     악세사리 · 바디템 (items.js): each tab its own slots; an item's saved motion as a plan card (its parts in
 //                 sentences, 「지금 있는 움직임」, the one choice 「지금 그대로」), the AI's words escaped, 핵심 marked
+//   itemedit-open  생성 / 수정 opens the item editor: its tab kept pressed, the item's card, the item alone on the preview
+//                 (its area as the overlay's viewBox), 「아바타에 입혀 보기」 (shut for a face of no motion), 「모션 재생」
+//   itemedit-leave  leaving the editor with the card changed asks first (취소 stays), unchanged it does not; ← 목록
+//   itemedit-save  저장 sends the plan with the request it was asked with; the card stays, what was taken out gone, the rest
+//                 the item's now, nothing to save any more
 //   item-acts     the item card's choices with no AI: a choice, ✕, the side, where it moves picked on the preview's boxes,
 //                 what stops 저장, 저장 and 되돌리기; each change previewed with the card's plan
 //   item-ask      연출안 받기 (the request), 「다시 연출안 생성하기」 asking first, 다시 다듬기 with the card and its request
@@ -347,8 +352,10 @@ sandbox.fetchJson = async (url, opts) => {
       fixes: ["항목 <b>꼬리</b>: 뺌"], usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.012 }, mode: "fake", request: asked.request } };
   }
   if (url === "api/item-motion/preview") {
-    seen.itemPreviews = [...(seen.itemPreviews || []), JSON.parse(opts.body)];
-    return { lottie: { op: 60, fr: 30 }, frames: 60, missing: [], made: [], fixes: [] };
+    const body = JSON.parse(opts.body);
+    seen.itemPreviews = [...(seen.itemPreviews || []), body];
+    return { lottie: { op: 60, fr: 30, w: body.alone ? 533 : 545, h: body.alone ? 260 : 763 }, frames: 60, missing: [], made: [],
+             fixes: [], box: body.alone ? [7, 281, 540, 541] : [0, 0, 545, 763] };
   }
   if (url === "api/item-motion/save") {
     seen.itemSaves = [...(seen.itemSaves || []), JSON.parse(opts.body)];
@@ -432,7 +439,7 @@ Object.assign(sandbox, { FACE, PLAN, PLAN_RESULT, OLD_BRIEF, FLAME, ITEM_AI, ITE
 vm.createContext(sandbox);
 // (the studio's own top level: what create.js reads of the other scripts)
 vm.runInContext('var mode = "motion", selection = {}, SERVER = true, manifest = {motions: {}}, rigPaused = false, aiSettings = null, rigJob = null;', sandbox);
-for (const name of ["create.js", "plan.js", "brief.js", "history.js", "items.js"]) {  // (in the page's order: each uses what those before declare)
+for (const name of ["create.js", "plan.js", "brief.js", "history.js", "items.js", "itemedit.js"]) {  // (in the page's order: each uses what those before declare)
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "catalog", "studio", name), "utf8"), sandbox, { filename: name });
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
@@ -453,6 +460,13 @@ const card = () => element("create-plan").innerHTML;
 // whether an item of the card is shown open (not folded)
 const plan_item_open = (id) => !vm.runInContext(`createPlan.folded.has(${JSON.stringify(id)})`, sandbox) &&
   new RegExp(`<div class="plan-item(?![^"]*folded)[^"]*" data-item="${id}"`).test(card());
+// the item editor opened as the designer does (the tab, the item picked in the list, 생성 / 수정): setMode stood in for
+const openEditor = async (tab = "bodyitems", item = "backitem004") => {
+  sandbox.setMode = (m) => vm.runInContext(`mode = ${JSON.stringify(m)}`, sandbox);
+  vm.runInContext(`mode = "${tab}"; openItems(); pickListItem("${item}")`, sandbox);
+  element("btn-items-edit").onclick();
+  await settle();
+};
 const idle = async () => { while (vm.runInContext("createJob", sandbox)) await new Promise((r) => setImmediate(r)); };
 
 (async () => {
@@ -785,7 +799,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
     await vm.runInContext('pickItem("backitem004")', sandbox);
     await settle();
-    out.title = element("items-title").textContent;
+    out.title = element("itemedit-title").textContent;
     out.saved = element("items-card").innerHTML;
     out.button = element("btn-items-plan").textContent;
     // the AI's card: 핵심, its choices with the server's sentence, an ask; its words escaped
@@ -796,11 +810,63 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.aiButton = element("btn-items-plan").textContent;
     // another tab: the item of the other slots goes
     vm.runInContext('mode = "accitems"; openItems()', sandbox);
-    out.otherTab = { info: vm.runInContext("itemsInfo", sandbox), card: vm.runInContext("itemsCard", sandbox), editor: element("items-editor").hidden };
-  } else if (scenario === "item-acts") {
-    vm.runInContext('mode = "bodyitems"; selection = {faceexpression: "faceexpression001-01"}; openItems()', sandbox);
-    await vm.runInContext('pickItem("backitem004")', sandbox);
+    out.otherTab = { info: vm.runInContext("itemsInfo", sandbox), card: vm.runInContext("itemsCard", sandbox) };
+  } else if (scenario === "itemedit-open") {
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await openEditor();
+    const preview = () => seen.itemPreviews[seen.itemPreviews.length - 1];
+    out.opened = { mode: vm.runInContext("mode", sandbox), tab: vm.runInContext("itemEditTab", sandbox), infos: seen.itemInfos,
+                   title: element("itemedit-title").textContent, item: element("itemedit-item").innerHTML,
+                   card: element("items-card").innerHTML, alone: preview().alone };
+    vm.runInContext("itemsAct", sandbox)({ act: "pick", item: "p1" });
+    out.overlayAlone = element("item-overlay").innerHTML.match(/viewBox="([^"]*)"/)?.[1];
+    element("btn-itemedit-avatar").onclick();
     await settle();
+    out.avatar = { alone: preview().alone, overlay: element("item-overlay").innerHTML.match(/viewBox="([^"]*)"/)?.[1] };
+    const plays = seen.played;
+    element("btn-itemedit-play").onclick();
+    out.replayed = seen.played - plays;  // (not "played": seen's own count is printed under that name)
+    // a face that does not move: 「아바타에 입혀 보기」 shut, the item drawn alone
+    sandbox.selectedItemId = () => "faceexpression003-01";  // (편집's face: one with no motion)
+    vm.runInContext("renderItemsPreview()", sandbox);
+    await settle();
+    out.faceless = { disabled: element("btn-itemedit-avatar").disabled, alone: preview().alone };
+  } else if (scenario === "itemedit-leave") {
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await openEditor();
+    const leaveOk = () => vm.runInContext("itemEditLeaveOk()", sandbox);
+    let confirms = seen.confirms;
+    out.untouched = { ok: leaveOk(), asked: seen.confirms - confirms };
+    vm.runInContext("itemsAct", sandbox)({ act: "remove", item: "p1" });
+    confirmAnswer = false;
+    confirms = seen.confirms;
+    out.cancelled = { ok: leaveOk(), asked: seen.confirms - confirms };
+    element("itemedit-back").onclick();
+    out.stayed = vm.runInContext("mode", sandbox);
+    confirmAnswer = true;
+    out.agreed = leaveOk();
+    element("itemedit-back").onclick();
+    out.back = { mode: vm.runInContext("mode", sandbox), picked: vm.runInContext("itemsPicked", sandbox) };
+  } else if (scenario === "itemedit-save") {
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await openEditor();
+    element("items-request").value = "날개를 크게";
+    await vm.runInContext("askItemPlan()", sandbox);
+    while (vm.runInContext("itemsJob", sandbox)) await new Promise((r) => setImmediate(r));
+    await settle();
+    vm.runInContext("itemsAct", sandbox)({ act: "remove", item: "p2" });
+    vm.runInContext("itemsAct", sandbox)({ act: "way", ask: "0", way: "body" });
+    out.before = { saved: vm.runInContext("itemsSaved()", sandbox), save: element("btn-itemedit-save").disabled };
+    await element("btn-itemedit-save").onclick();
+    await settle();
+    out.after = { body: seen.itemSaves[seen.itemSaves.length - 1], ids: vm.runInContext("itemsCard.plan.items.map((i) => i.id)", sandbox),
+                  base: vm.runInContext("itemsCard.plan.items.every((i) => i.base)", sandbox),
+                  changed: vm.runInContext("itemsChangedSince()", sandbox), saved: vm.runInContext("itemsSaved()", sandbox),
+                  fromAi: vm.runInContext("itemsCard.fromAi", sandbox), infos: seen.itemInfos.length,
+                  save: element("btn-itemedit-save").disabled };
+  } else if (scenario === "item-acts") {
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await openEditor();
     const act = (d) => vm.runInContext("itemsAct", sandbox)(d, null);
     const lastPreview = () => seen.itemPreviews[seen.itemPreviews.length - 1];
     vm.runInContext('itemsCard = newCard(ITEM_AI(), {fromAi: true, request: "날개를 크게"}); renderItemsCard()', sandbox);
@@ -844,9 +910,8 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     act({ act: "revert" });
     out.reverted = vm.runInContext("itemsSaved()", sandbox);
   } else if (scenario === "item-ask") {
-    vm.runInContext('mode = "bodyitems"; selection = {faceexpression: "faceexpression001-01"}; openItems()', sandbox);
-    await vm.runInContext('pickItem("backitem004")', sandbox);
-    await settle();
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    await openEditor();
     const itemIdle = async () => { while (vm.runInContext("itemsJob", sandbox)) await new Promise((r) => setImmediate(r)); await settle(); };
     element("items-request").value = "날개를 크게";
     out.first = { took: await vm.runInContext("askItemPlan()", sandbox), yeses: seen.yeses.length };

@@ -1,8 +1,9 @@
-// Open the studio's 바디템 tab, pick backitem004 and use its plan card in Chrome: the slots, the saved motion's parts, a
-// title row folding its part, a comment typed and kept past Tab, a side picked with the focus kept, 「프리뷰에서 고르기」
+// Open the studio's 바디템 tab, pick backitem004 (its bar at the bottom, no preview on the list), open it in the item
+// editor (생성 / 수정) and use its plan card in Chrome: the slots, the saved motion's parts, a title row folding its part, a comment typed and kept past Tab, a side picked with the focus kept, 「프리뷰에서 고르기」
 // and a box pressed on the preview, what stops 저장, 연출안 받기 (the server's fake connection) and 「다시 연출안
-// 생성하기」 asking first. The preview's POST is stood in for in the page (recorded, a Lottie of no layer back): the
-// item is not rigged here.
+// 생성하기」 asking first, then leaving the editor with the card changed: 「← 목록」 dismissed stays, a tab button agreed
+// to goes back to the list. The preview's POST is stood in for in the page (recorded, a Lottie of no layer back, the
+// item's area for the item alone): the item is not rigged here.
 // usage: node tests/viewer_items.js <viewer url>
 const puppeteer = require('../tools/node_modules/puppeteer-core');
 
@@ -23,7 +24,9 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
       fetchJson = async (u, opts) => {
         if (u !== 'api/item-motion/preview') return real(u, opts);
         window.__previews.push(JSON.parse(opts.body));
-        return { lottie: { v: '5.7.0', fr: 30, ip: 0, op: 60, w: 545, h: 763, layers: [] }, frames: 60, missing: [], made: [], fixes: [] };
+        const alone = JSON.parse(opts.body).alone === true;
+        return { lottie: { v: '5.7.0', fr: 30, ip: 0, op: 60, w: alone ? 533 : 545, h: alone ? 260 : 763, layers: [] },
+                 frames: 60, missing: [], made: [], fixes: [], box: alone ? [7, 281, 540, 541] : [0, 0, 545, 763] };
       };
     });
     const out = { errors };
@@ -34,13 +37,27 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'backitem004'));
     await page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')]
       .find((c) => c.querySelector('.name')?.textContent === 'backitem004').click());
+    // the list: no preview column, no player; the bar of the item picked
+    await page.waitForFunction(() => !document.getElementById('items-actions').hidden);
+    out.list = await page.evaluate(() => ({
+      preview: getComputedStyle(document.querySelector('.preview-col')).display, player: !document.getElementById('player').hidden,
+      name: document.getElementById('items-actions-name').textContent, button: document.getElementById('btn-items-edit').textContent,
+      previews: window.__previews.length }));
+    await page.click('#btn-items-edit');
     await page.waitForSelector('#items-card .plan-item');
+    out.editor = await page.evaluate(() => ({
+      panel: !document.getElementById('panel-itemedit').hidden, list: !document.getElementById('panel-items').hidden,
+      pressed: document.querySelector('#modes button[aria-pressed="true"]').dataset.mode,
+      stage: document.getElementById('frame').closest('#itemedit-stage') !== null, player: !document.getElementById('player').hidden,
+      title: document.getElementById('itemedit-title').textContent }));
+    await page.waitForFunction(() => window.__previews.length > 0);
+    out.alone = await page.evaluate(() => window.__previews.at(-1).alone);
     const card = () => page.evaluate(() => ({
       titles: [...document.querySelectorAll('#items-card .plan-item-head > b')].map((b) => b.textContent),
       folded: [...document.querySelectorAll('#items-card .plan-item')].map((i) => i.classList.contains('folded')),
       refine: document.querySelector('#items-card button[data-act="refine"]').textContent,
-      block: document.querySelector('#items-card .plan-block').hidden ? '' : document.querySelector('#items-card .plan-block').textContent,
-      save: document.querySelector('#items-card button[data-act="save"]').disabled,
+      block: document.getElementById('itemedit-block').hidden ? '' : document.getElementById('itemedit-block').textContent,
+      save: document.getElementById('btn-itemedit-save').disabled,
       where: [...document.querySelectorAll('#items-card .item-where')].map((w) => w.textContent),
       ask: document.getElementById('btn-items-plan').textContent,
       focus: document.activeElement && { act: document.activeElement.dataset.act, side: document.activeElement.dataset.side,
@@ -83,6 +100,19 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
                                              title: document.getElementById('ask-yes-title').textContent }));
     await page.click('#ask-yes-cancel');
     out.cancelled = await page.evaluate(() => document.getElementById('ask-yes').hidden);
+    // leaving with the card changed (a part taken out): 「← 목록」 asks, dismissed stays; the tab button asks, agreed goes
+    await page.click('#items-card button[data-act="remove"][data-item="p1"]');
+    const dialogs = [];
+    page.once('dialog', (d) => { dialogs.push(d.message()); d.dismiss(); });
+    await page.click('#itemedit-back');
+    await new Promise((r) => setTimeout(r, 300));
+    out.stayed = await page.evaluate(() => !document.getElementById('panel-itemedit').hidden);
+    page.once('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
+    await page.click('#modes button[data-mode="bodyitems"]');
+    await page.waitForFunction(() => !document.getElementById('panel-items').hidden);
+    out.left = await page.evaluate(() => ({ list: !document.getElementById('panel-items').hidden,
+      stage: document.getElementById('frame').closest('#itemedit-stage') !== null, bar: !document.getElementById('items-actions').hidden }));
+    out.dialogs = dialogs;
     process.stdout.write(JSON.stringify(out));
   } finally {
     await browser.close();

@@ -1,9 +1,11 @@
 // Avatar Studio: 악세사리 · 바디템 (an item's own secondary motion, apart from any avatar).
 // One of the studio's scripts (catalog/viewer.html loads them in order): they share one scope, so what one
-// declares at its top level the others use (it is loaded after plan.js: planChoice, planSame, planClone).
+// declares at its top level the others use (it is loaded after plan.js: planChoice, planSame, planClone; itemedit.js,
+// after it, is the item editor's screen: its tab, its preview's switch, leaving it).
 // Two tabs of the 움직임 group, after 아바타, as 편집 groups the items: 악세사리 (헤드웨어 · 헤드템 · 페이스템) and 바디템
 // (아이템 · 백아이템), one panel (#panel-items) with the slots of the tab open (ITEM_TABS). The list: the items of those
-// slots, those with a motion badged. An item picked: its saved settings as a plan (연출안, POST api/item-motion/item:
+// slots, those with a motion badged, no preview; an item picked opens a bar at the bottom whose 생성 / 수정 opens the item
+// editor (mode "itemedit", #panel-itemedit) on it: its saved settings as a plan (연출안, POST api/item-motion/item:
 // pipeline/item_plan.py's plan_of_rules), shown as a card like 모션 만들기's: a moving part an item, in sentences, with
 // what it keeps or borrows, where it moves (picked on the preview's boxes: no element names shown), its choices (one
 // on), a comment, ✕. The designer writes a request and 연출안 받기 asks the AI once (POST api/item-motion/plan, a job)
@@ -33,23 +35,27 @@
   let itemsFilter = "all";
   let itemsInfo = null;   // the item as the server told it (api/item-motion/item): its elements, its saved plan
   // the card, or null (no item): {plan (as the designer leaves it), ai (as the AI or the save gave it: what changes are
-  // marked against), request (what it was asked with; "" the saved settings'), fromAi, fixes, usage, mode, open (the
-  // items whose comment box is open), folded (the items shown folded)}
+  // marked against), saved (the plan as last saved from this card: the saved settings' card as opened, the card as
+  // saved; null for one not saved), request (what it was asked with; "" the saved settings'), fromAi, fixes, usage,
+  // mode, open (the items whose comment box is open), folded (the items shown folded)}
   let itemsCard = null;
   let itemsPicked = null;  // the item picked in the list (its bar at the bottom: 생성 or 수정), or null
   let itemsActionsClosed = false;  // (its bar closed by ✕: open again when an item is picked)
   let itemsFocus = null;  // the item whose elements the preview's boxes pick (its id), or null
   let itemsToken = 0, itemsTimer = 0, itemsFixes = [], itemsSaving = false, itemsJob = null;
+  // the editor's preview: the item alone (the server cuts it to its area) or on 편집's avatar; the area its Lottie
+  // shows ([x0, y0, x1, y1], canvas px: the boxes' viewBox), the Lottie and its player (「모션 재생」, the exports)
+  let itemsAlone = true, itemsBox = [0, 0, 545, 763], itemsLottie = null, itemsAnim = null;
 
   // whether the card would save what is saved: its plan with no comment (a comment goes to 다시 다듬기, never into the
-  // settings) as the saved settings' plan; and whether it holds nothing of the designer's at all (what picking another
-  // item would throw away: comments too)
+  // settings) as last saved from it; and whether the designer changed anything since it came (comments too: what
+  // leaving the editor or opening another version would throw away)
   const noComments = (plan) => ({ ...plan, items: plan.items.map((i) => ({ ...i, comment: "" })) });
-  const itemsSaved = () => !!itemsInfo && !!itemsCard && planSame(noComments(itemsCard.plan), noComments(itemsInfo.plan));
-  const itemsUntouched = () => !!itemsInfo && planSame(itemsCard?.plan, itemsInfo.plan);
-  function newCard(plan, { fromAi = false, request = "", fixes = [], usage = null, mode: how = null } = {}) {
-    return { plan: planClone(plan), ai: planClone(plan), request, fromAi, fixes, usage, mode: how,
-             open: new Set(plan.items.filter((i) => i.comment).map((i) => i.id)), folded: new Set() };
+  const itemsSaved = () => !!itemsCard?.saved && planSame(noComments(itemsCard.plan), noComments(itemsCard.saved));
+  const itemsChangedSince = () => !!itemsCard && !planSame(itemsCard.plan, itemsCard.ai);
+  function newCard(plan, { fromAi = false, request = "", fixes = [], usage = null, mode: how = null, saved = false } = {}) {
+    return { plan: planClone(plan), ai: planClone(plan), saved: saved ? planClone(plan) : null, request, fromAi, fixes, usage,
+             mode: how, open: new Set(plan.items.filter((i) => i.comment).map((i) => i.id)), folded: new Set() };
   }
 
   function openItems() {
@@ -125,9 +131,9 @@
   $("btn-items-actions-close").onclick = () => { itemsActionsClosed = true; renderItemsActions(); };
   $("btn-items-edit").onclick = () => { if (itemsPicked && typeof openItemEditor === "function") openItemEditor(itemsPicked); };
 
-  async function pickItem(id, { again = false } = {}) {
-    if (itemsInfo?.item === id && !again) return;
-    if (!again && itemsCard && !itemsUntouched() && !confirm(`${itemsInfo.item}의 저장하지 않은 연출안을 버릴까요?`)) return;
+  // the item asked of the server (api/item-motion/item: its elements, its saved settings as a plan), its card that plan
+  // (the editor's: openItemEditor), unless `keepCard` (after a save: the card stays, only what is saved is read again)
+  async function pickItem(id, { keepCard = false } = {}) {
     const token = ++itemsToken;
     itemsStatus("불러오는 중…");
     try {
@@ -135,13 +141,14 @@
                                                              body: JSON.stringify({ item: id }) });
       if (token !== itemsToken) return;
       itemsInfo = info;
-      itemsCard = newCard(info.plan);
-      itemsFocus = null;
-      itemsFixes = [];
-      if (!again) $("items-request").value = "";
+      if (!keepCard || !itemsCard) {
+        itemsCard = newCard(info.plan, { saved: true });
+        itemsFocus = null;
+        itemsFixes = [];
+      }
       renderItemsList();
       renderItemsEditor();
-      renderItemsPreview();
+      if (!keepCard) renderItemsPreview();
     } catch (e) {
       if (token === itemsToken) itemsStatus(`불러오지 못했습니다: ${e.message}`);
     }
@@ -181,7 +188,7 @@
       (refine ? c.request || (itemComments(c.plan) ? ITEM_BY_COMMENTS : "") : "");
     if (!request) { toast(refine ? "요청을 쓰거나 코멘트를 달아 주세요" : "요청을 써 주세요"); return false; }
     if (refine ? !itemRefineOk(c, request)
-      : (itemsAnew() || !itemsUntouched()) && !(await askYes(itemsAnew() ? "연출안을 다시 생성할까요?" : "연출안을 받을까요?",
+      : (itemsAnew() || itemsChangedSince()) && !(await askYes(itemsAnew() ? "연출안을 다시 생성할까요?" : "연출안을 받을까요?",
                                                           ITEM_ANEW_TEXT, { ok: "다시 하기", cancel: "취소" }))) return false;
     if (itemsJob || createJob) return false;  // (begun while it was asked)
     const item = itemsInfo.item, started = performance.now();
@@ -253,20 +260,24 @@
     const on = (i) => i.options.find((o) => o.on)?.id;
     return item.removed !== was.removed || on(item) !== on(was) || item.side !== was.side || !planSame(item.elements, was.elements);
   }
+  // the editor's title, its item column (the item, what it does now) and its card
   function renderItemsEditor() {
-    $("items-editor").hidden = !itemsInfo;
     if (!itemsInfo) return;
-    $("items-title").textContent = `${slotLabel(itemsInfo.slot)} · ${itemsInfo.item}`;
+    const name = `${slotLabel(itemsInfo.slot)} · ${itemsInfo.item}`, thumb = THUMBS[`${itemsInfo.slot}/${itemsInfo.item}`];
+    $("itemedit-title").textContent = name;
+    $("itemedit-item").innerHTML = (thumb ? `<img class="thumb" src="${esc(thumb)}" alt="">` : "") +
+      `<div><b>${esc(name)}</b><div class="note">저장된 움직임: ${esc(accessoryMotionText(itemsInfo.item) || "없음")}</div></div>`;
     renderItemsCard();
   }
   function renderItemsCard() {
     const card = $("items-card");
     card.innerHTML = itemsCard ? itemPlanHtml(itemsCard) : "";
+    // (저장 and 되돌리기 are the editor's right column's, the reason 저장 cannot go over them)
     const stop = itemsCard ? itemPlanBlock(itemsCard.plan) : "";
-    const line = card.querySelector?.(".plan-block");
-    if (line) { line.textContent = stop; line.hidden = !stop; }
-    card.querySelectorAll?.("button[data-act='save']").forEach((b) => { b.disabled = itemsSaving || !!stop || itemsSaved(); });
-    card.querySelectorAll?.("button[data-act='revert']").forEach((b) => { b.disabled = itemsSaved(); });
+    $("itemedit-block").textContent = stop;
+    $("itemedit-block").hidden = !stop;
+    $("btn-itemedit-save").disabled = !itemsCard || itemsSaving || !!stop || itemsSaved();
+    $("btn-itemedit-revert").disabled = !itemsCard || (!!itemsCard.saved && planSame(itemsCard.plan, itemsInfo?.plan));
     renderItemsAsk();
     sayItemsState();
   }
@@ -286,11 +297,8 @@
     if (c.usage) out.push(`<div class="create-usage">연출안: ${esc(usageText(c.usage, c.mode))}</div>`);
     out.push(`<p class="plan-hint">고르거나 빼면 프리뷰가 바로 바뀝니다(Claude를 부르지 않습니다). 코멘트를 단 뒤 「다시 다듬기」를 누르면 ` +
       `코멘트 단 부분만 고쳐 씁니다. 코멘트 없는 부분은 고른 그대로 남습니다</p>`);
-    out.push(`<p class="plan-block" role="status" hidden></p>`);
     out.push(`<div class="plan-buttons"><button type="button" data-act="refine" title="요청 글과 모든 코멘트를 보내 연출안을 다시 받습니다. ` +
-      `코멘트 없는 부분은 고른 그대로 둡니다">${esc(itemRefineText(plan))}</button>` +
-      `<button type="button" data-act="revert" title="저장된 움직임으로 되돌립니다">되돌리기</button>` +
-      `<button type="button" class="primary" data-act="save" title="이 연출안대로 아이템의 움직임을 저장하고 아이템을 다시 생성합니다">저장</button></div>`);
+      `코멘트 없는 부분은 고른 그대로 둡니다">${esc(itemRefineText(plan))}</button></div>`);
     return out.join("");
   }
   function itemPartHtml(c, item) {
@@ -415,7 +423,7 @@
         return true;
       case "refine": return askItemPlan({ refine: true });
       case "revert":
-        itemsCard = newCard(itemsInfo.plan);
+        itemsCard = newCard(itemsInfo.plan, { saved: true });
         itemsFocus = null;
         break;
       case "save": return saveItemPlan();
@@ -460,6 +468,8 @@
     clearTimeout(itemsTimer);
     itemsTimer = setTimeout(renderItemsPreview, 350);  // (a few changes in a row: one preview)
   }
+  $("btn-itemedit-save").onclick = () => saveItemPlan();
+  $("btn-itemedit-revert").onclick = () => itemsAct({ act: "revert" });
   async function saveItemPlan() {
     if (!itemsInfo || itemsSaving || !itemsCard) return false;
     const why = itemPlanBlock(itemsCard.plan);
@@ -469,14 +479,23 @@
     renderItemsCard();
     const item = itemsInfo.item;
     try {
+      const c = itemsCard;
       const got = await fetchJson("api/item-motion/save", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                            body: JSON.stringify({ item, plan: planClone(itemsCard.plan) }) });
+                                                            body: JSON.stringify({ item, plan: planClone(c.plan), request: c.request }) });
       toast(`${item} 저장함 · 아이템을 다시 생성합니다. 앱에 넣으려면 패키지 탭에서 다시 만듭니다` +
             (got.fixes?.length ? ` · 고친 곳: ${got.fixes.join(" · ")}` : ""));
       rigJob = got.job;
       renderProgress(got.job);
       itemsSaving = false;
-      await pickItem(item, { again: true });   // (the card from the settings as saved)
+      // the card stays as it was saved: what was taken out is gone, the rest is the item's now; what changes are marked
+      // against and what is saved are it. What is saved (the item column, 되돌리기) is read again
+      if (itemsCard === c) {
+        c.plan.items = c.plan.items.filter((i) => !i.removed).map((i) => ({ ...i, base: true }));
+        c.ai = planClone(c.plan);
+        c.saved = planClone(c.plan);
+        if (itemsFocus && !c.plan.items.some((i) => i.id === itemsFocus)) itemsFocus = null;
+      }
+      await pickItem(item, { keepCard: true });
       pollJob(got.job.id).then(() => { if (itemsMode()) renderItemsList(); });
       return true;
     } catch (e) {
@@ -488,42 +507,53 @@
     }
   }
 
-  // ---- the preview: 편집's face, skin and hair with the item alone, moving by the card as it is
+  // ---- the editor's preview: the item alone (cut to its area), or on 편집's face, skin and hair; moving by the card
   function itemsAvatar() {
     const sel = effectiveSelection(selection), out = {};
     for (const k of ITEM_AVATAR_KEYS) if (sel[k] != null) out[k] = sel[k];
     return effectiveSelection(out);
   }
+  // whether 편집's face moves (人상 1~4): 「아바타에 입혀 보기」 needs it; the item alone does not
+  const itemsFaceMoves = () => FACE_PREFIXES.some((p) => (selectedItemId("faceexpression", selection) || "").startsWith(p));
+  function renderItemsViews() {
+    const faceOk = itemsFaceMoves(), alone = itemsAlone || !faceOk;
+    $("btn-itemedit-alone").setAttribute?.("aria-pressed", String(alone));
+    $("btn-itemedit-avatar").setAttribute?.("aria-pressed", String(!alone));
+    $("btn-itemedit-avatar").disabled = !faceOk;
+    $("btn-itemedit-avatar").title = faceOk ? "편집 탭 아바타의 얼굴·스킨 컬러·헤어에 입혀 봅니다"
+      : "이 아바타의 얼굴은 아직 모션을 지원하지 않아 입혀 볼 수 없습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요";
+    $("btn-itemedit-play").disabled = !itemsAnim;
+  }
   async function renderItemsPreview() {
-    if (!itemsMode()) return;
-    const frame = $("frame"), token = ++itemsToken;
+    if (mode !== "itemedit") return;
+    const token = ++itemsToken;
+    renderItemsViews();
     renderItemsOverlay();
-    if (!itemsInfo) return;  // (the list: no avatar drawn, the preview is the editor's)
-    const face = selectedItemId("faceexpression", selection) || "";
-    if (!FACE_PREFIXES.some((p) => face.startsWith(p))) {
-      drawAvatar(frame, itemsAvatar(), { animate: false, emoji: false });
-      itemsStatus("이 아바타의 얼굴은 아직 모션을 지원하지 않습니다. 편집 탭에서 인상 1~4 얼굴로 바꿔 주세요.");
-      return;
-    }
+    if (!itemsInfo || !itemsCard) return;
+    const alone = itemsAlone || !itemsFaceMoves();
     // (a part with no place picked yet moves nothing: left out, not said)
     const plan = { ...itemsCard.plan, items: itemsCard.plan.items.filter((i) => i.elements.length) };
     try {
       const got = await fetchJson("api/item-motion/preview", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ item: itemsInfo.item, plan, selection: itemsAvatar() }) });
-      if (token !== itemsToken || !itemsMode()) return;
+        body: JSON.stringify({ item: itemsInfo.item, plan, selection: itemsAvatar(), alone }) });
+      if (token !== itemsToken || mode !== "itemedit") return;
       itemsFixes = got.fixes || [];
       if (!got.lottie) { itemsStatus("조각이 없는 아이템이 있어 재생하지 못했습니다"); return; }
-      playItemsLottie(got.lottie);
+      itemsBox = Array.isArray(got.box) && got.box.length === 4 ? got.box : [0, 0, 545, 763];
+      itemsLottie = got.lottie;
+      playItemsLottie(got.lottie, alone);
+      renderItemsViews();
+      renderItemsOverlay();
       sayItemsState();
     } catch (e) {
       if (token === itemsToken) itemsStatus(`프리뷰를 만들지 못했습니다: ${e.message}`);
     }
   }
-  function playItemsLottie(data) {
+  function playItemsLottie(data, alone = false) {
     const frame = $("frame");
     destroyAvatar(frame);
     frame._active = 0; frame._sequence = false;
-    frame.style.background = resolveAvatar(selection).background || "#fff";
+    frame.style.background = alone ? "#fff" : resolveAvatar(selection).background || "#fff";
     const holder = document.createElement("div");
     holder.className = "layer";
     frame.appendChild(holder);
@@ -532,24 +562,26 @@
                                         animationData: data });
     anim.setSpeed(Number($("speed").value));
     frame._anims = [anim];
+    itemsAnim = anim;
     $("scrub").max = String(data.op - 1);
     playerLength(data.op, data.fr);
     anim.addEventListener("enterFrame", () => { $("scrub").value = String(Math.floor(anim.currentFrame)); });
     anim.addEventListener("complete", () => { rigPaused = true; $("btn-play").textContent = "▶"; });
     $("btn-play").textContent = "❚❚";
   }
-  // the elements' boxes over the preview (canvas px), while a part's 「프리뷰에서 고르기」 is on: its picked ones solid (one
-  // side of an element across the middle, when the part moves that side); a click picks or drops the smallest box under it
-  const CANVAS_W = 545, CANVAS_H = 763;
+  // the elements' boxes over the preview (canvas px, the preview's area as the viewBox: the item alone is cut to it),
+  // while a part's 「프리뷰에서 고르기」 is on: its picked ones solid (one side of an element across the middle, when the part
+  // moves that side); a click picks or drops the smallest box under it
   const itemFocused = () => itemsCard?.plan.items.find((i) => i.id === itemsFocus && !i.removed) || null;
   function renderItemsOverlay() {
     const box = $("item-overlay"), part = itemFocused();
-    box.hidden = !itemsMode() || !part;
+    box.hidden = mode !== "itemedit" || !part;
     if (box.hidden) return;
     const picked = new Set(part.elements);
     const shown = (e) => (picked.has(e.n) && e.across && part.side ?
       (part.side === "L" ? [e.box[0], e.box[1], itemsInfo.mid, e.box[3]] : [itemsInfo.mid, e.box[1], e.box[2], e.box[3]]) : e.box);
-    box.innerHTML = `<svg viewBox="0 0 ${CANVAS_W} ${CANVAS_H}" preserveAspectRatio="xMidYMid meet">` +
+    const [x0, y0, x1, y1] = itemsBox;
+    box.innerHTML = `<svg viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" preserveAspectRatio="xMidYMid meet">` +
       itemsInfo.elements.map((e) => {
         const b = shown(e);
         return `<rect class="el${picked.has(e.n) ? " on" : ""}" x="${b[0]}" y="${b[1]}" width="${b[2] - b[0]}" height="${b[3] - b[1]}"></rect>`;
