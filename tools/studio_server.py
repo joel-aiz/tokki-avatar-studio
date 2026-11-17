@@ -173,14 +173,25 @@ API (JSON)
   POST /api/motion-create/preview {"draftId", "selection"} -> {"lottie", "frames", "missing", "made"}: the draft played on
                               the avatar (as /api/rig: its items made first); {"base", "selection"} with no draft: the
                               base as it is (the maker plays the base chosen while no draft is shown)
+  GET  /api/motion-drafts     the 히스토리 tab's list of the kept drafts: {"works": [{"drafts": [{"id", "created",
+                              "request" (its first 120 characters, one line), "base", "baseLabel", "plan" (whether it
+                              was made from a plan), "savedAs" (the name it was saved as, or null), "graphics" (their
+                              names), "from"}, ...]}, ...], "kept": DRAFTS_KEPT}: a work a first draft and every kept
+                              draft gone on from it (by "from"; one whose "from" is not kept starts a work of its
+                              own), its drafts in make order, the works newest first (by their newest draft); a file
+                              that cannot be read is left out
+  GET  /api/motion-drafts/<id> a kept draft's result as a make gives it (draft_result), with its "request", "savedAs"
+                              and "created": what the 히스토리 tab opens in the maker's 이력; 400 for an id that is
+                              none, 404 for a draft not kept or a file that cannot be read (read_draft's sentence)
   POST /api/user-motions      {"action": "save", "draftId", "name": "u_...", "label", "kind": "동작"|"감정", "replace"?}
-                              -> {"name", "label", "kind"}; {"action": "delete", "name"} -> {"deleted", "trashId", "job":
+                              -> {"name", "label", "kind"} (the draft's file notes the name: "savedAs", its time
+                              kept, so the drafts kept stay the same); {"action": "delete", "name"} -> {"deleted", "trashId", "job":
                               the delete job of its rigged fragments or null} (the file goes to the trash);
                               {"action": "trashed"} -> {"items": [{"id", "name", "label", "kind", "trashed"}]};
                               {"action": "restore", "id"} -> {"name"}; {"action": "purge", "id"} -> {"purged"};
                               {"action": "import", "data"} -> {"name"}
   GET  /api/user-motions/<name>/export  the motion's file (user_motions.export), for import elsewhere
-                              (모션 만들기's requests above: 403 for an Origin that is not this server's own, and their
+                              (모션 만들기's requests above and the drafts' GETs: 403 for an Origin that is not this server's own, and their
                               POSTs 415 unless the body is said to be application/json: a page of another site must
                               not spend the team's key, delete a motion or write .env.local)
   GET  /lab/joints/           the 모아보기 tab's page (tools/joint_split/page.html), in a frame
@@ -1176,6 +1187,104 @@ def read_draft(draft_id):
         raise ValueError("시안 파일을 읽지 못했습니다. 다시 만들어 주세요") from None
 
 
+drafts_lock = threading.Lock()  # (a save noting its name on a draft's file: one at a time)
+
+
+def note_saved(draft_id, name):
+    """The kept draft's file with "savedAs": the name it was just saved as (the 히스토리 tab shows it), its time as it
+    was (prune_drafts keeps the newest by it: a save does not make an old draft new). A file that cannot be read or
+    written is left as it is: the motion is saved all the same."""
+    path = DRAFTS_DIR / f"{draft_id}.json"
+    with drafts_lock:
+        try:
+            was = path.stat()
+            draft = json.loads(path.read_text())
+            if not isinstance(draft, dict):
+                return
+            draft["savedAs"] = name
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(draft, ensure_ascii=False))
+            tmp.replace(path)
+            os.utime(path, ns=(was.st_atime_ns, was.st_mtime_ns))
+        except (OSError, ValueError):
+            pass
+
+
+DRAFT_LIST_REQUEST = 120  # a draft's request's characters in the 히스토리 list (one line)
+
+
+def base_label(base, labels):
+    """A draft's base as the 히스토리 list names it: None for none (made from scratch), 가져온 Lottie for one handed
+    in, a motion by its label (`labels`: catalog_rig.motion_labels), else its name."""
+    if not isinstance(base, str) or not base:
+        return None
+    if IMPORT_BASE.fullmatch(base):
+        return "가져온 Lottie"
+    return labels[base][1] if base in labels else base
+
+
+def listed_draft(path):
+    """{"id", "created", "request", "base", "from", "plan", "savedAs", "graphics"} of a kept draft's file for the
+    히스토리 list, or None for one that cannot be read (not JSON, not a draft's record). Its words are as kept: the page
+    escapes them."""
+    try:
+        draft = json.loads(path.read_text())
+        created = draft.get("created")
+        if not isinstance(created, (int, float)) or isinstance(created, bool):
+            created = path.stat().st_mtime   # (a draft kept before its time was)
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(draft.get("motion"), dict):
+        return None
+    request, base, saved = draft.get("request"), draft.get("base"), draft.get("savedAs")
+    graphics = draft.get("graphics") if isinstance(draft.get("graphics"), list) else []
+    return {"id": path.stem, "created": created,
+            "request": " ".join(request.split())[:DRAFT_LIST_REQUEST] if isinstance(request, str) else "",
+            "base": base if isinstance(base, str) and base else None,
+            "from": draft["from"] if isinstance(draft.get("from"), str) else None,
+            "plan": isinstance(draft.get("plan"), dict), "savedAs": saved if isinstance(saved, str) else None,
+            "graphics": [g["name"] for g in graphics if isinstance(g, dict) and isinstance(g.get("name"), str)]}
+
+
+def list_drafts():
+    """GET /api/motion-drafts -> {"works": [{"drafts": [...]}], "kept": DRAFTS_KEPT}: the kept drafts (listed_draft:
+    only DRAFTS_DIR is read, and the motions' labels) by work, a first draft and every draft gone on from it ("from",
+    through the drafts kept: one whose "from" is not kept starts a work of its own), each work's drafts in make order
+    (by "created"), the works newest first (by their newest draft's)."""
+    try:
+        paths = [p for p in DRAFTS_DIR.glob("*.json") if DRAFT_ID.fullmatch(p.stem)]
+    except OSError:
+        paths = []
+    drafts = {d["id"]: d for d in map(listed_draft, paths) if d is not None}
+    labels = catalog_rig.motion_labels()
+
+    def first(d):
+        seen = {d["id"]}
+        while d["from"] in drafts and d["from"] not in seen:
+            d = drafts[d["from"]]
+            seen.add(d["id"])
+        return d["id"]
+
+    works = {}
+    for d in drafts.values():
+        works.setdefault(first(d), []).append({**d, "baseLabel": base_label(d["base"], labels)})
+    listed = [sorted(w, key=lambda d: (d["created"], d["id"])) for w in works.values()]
+    listed.sort(key=lambda w: (w[-1]["created"], w[-1]["id"]), reverse=True)
+    return {"works": [{"drafts": w} for w in listed], "kept": DRAFTS_KEPT}
+
+
+def opened_draft(draft_id):
+    """GET /api/motion-drafts/<id>: the kept draft's result as a make gives it (draft_result) with its "request",
+    "savedAs" and "created", for the 히스토리 tab to put in 이력. ValueError (read_draft's Korean) otherwise."""
+    draft, _ = read_draft(draft_id)
+    if not isinstance(draft, dict):
+        raise ValueError("시안 파일을 읽지 못했습니다. 다시 만들어 주세요")
+    request, saved, created = draft.get("request"), draft.get("savedAs"), draft.get("created")
+    return {**draft_result({**draft, "id": draft_id}), "request": request if isinstance(request, str) else "",
+            "savedAs": saved if isinstance(saved, str) else None,
+            "created": created if isinstance(created, (int, float)) and not isinstance(created, bool) else None}
+
+
 def base_motion(name):
     """The Motion a make's base `name` names, or None when there is none: a motion of the studio's (the code's and the
     designer's: catalog_rig.all_motions), or `import:<id>`, a Lottie handed in (import_lottie) that is still kept. Every
@@ -1700,8 +1809,21 @@ def keep_draft(edit, fixes, motion, *, request, base_name, base, style, usage, m
     if seated:
         draft["areaSeated"] = seated
     write_draft(draft)
-    return {"draftId": draft["id"], **{k: draft[k] for k in DRAFT_RESULT}, **plan_pictures(plan),
-            **({"revertOf": revert_of} if revert_of is not None else {})}
+    return draft_result(draft)
+
+
+DRAFT_LISTS = ("fixes", "warnings", "graphics", "scope", "outside")  # (none on a draft kept before them: [])
+
+
+def draft_result(draft):
+    """The result the page gets of a kept draft's record: {"draftId", DRAFT_RESULT..., "candidates", "checks"
+    (plan_pictures of its plan), "revertOf" (a part put back: revert_draft)}. A make, a revert (keep_draft) and the
+    히스토리 tab opening a draft (opened_draft) all give it so; a field a draft was kept before is none ([] for a list)."""
+    plan = draft.get("plan") if isinstance(draft.get("plan"), dict) else None
+    revert_of = draft.get("revertOf")
+    return {"draftId": draft["id"],
+            **{k: draft.get(k, [] if k in DRAFT_LISTS else None) for k in DRAFT_RESULT}, **plan_pictures(plan),
+            **({"revertOf": revert_of} if isinstance(revert_of, str) else {})}
 
 
 def plan_pictures(plan):
@@ -2127,6 +2249,7 @@ def user_motion_action(body):
             record = user_motions.save(name, body.get("label"), body.get("kind"),
                                        dataclasses.replace(motion, name=name), draft["edit"], draft["request"],
                                        None if isinstance(base, str) and IMPORT_BASE.fullmatch(base) else base)
+        note_saved(body["draftId"], name)  # (the 히스토리 tab's row says it was saved, and as what)
         return {k: record[k] for k in ("name", "label", "kind")}
     if action == "delete":
         name = body.get("name")
@@ -2944,12 +3067,21 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(check_runs())
         if path == "/api/engine-package":
             return self.send_json(engine_package.info())
-        if path in MOTION_POSTS or path.startswith("/api/user-motions/"):
+        if path in MOTION_POSTS or path.startswith(("/api/user-motions/", "/api/motion-drafts")):
             refused = self.foreign_origin()
             if refused:
                 return self.send_json({"error": refused}, HTTPStatus.FORBIDDEN)
         if path == "/api/motion-ai/settings":
             return self.send_json(local_settings.ai_settings())
+        if path == "/api/motion-drafts":
+            return self.send_json(list_drafts())
+        if path.startswith("/api/motion-drafts/"):
+            draft_id = unquote(path[len("/api/motion-drafts/"):])
+            try:
+                return self.send_json(opened_draft(draft_id))
+            except ValueError as e:   # (read_draft's sentence: an id that is none, or a draft not kept or not read)
+                return self.send_json({"error": str(e)}, HTTPStatus.NOT_FOUND if DRAFT_ID.fullmatch(draft_id)
+                                      else HTTPStatus.BAD_REQUEST)
         if path.startswith("/api/user-motions/") and path.endswith("/export"):
             name = unquote(path[len("/api/user-motions/"):-len("/export")])
             if not user_motions.is_user_name(name):

@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -2766,3 +2767,90 @@ def test_the_import_takes_only_this_servers_json(server, tmp_path, monkeypatch):
     status, out = _raw(server, "POST", "/api/motion-create/import", big, {"Content-Type": "application/json"})
     assert status == 200 and out == {"reference": True, "label": "n"}
     assert studio_server.MOTION_POSTS.count("/api/motion-create/import") == 1
+
+
+# ---------------------------------------------------------------- 히스토리: the kept drafts listed by work, opened
+
+def kept_draft(draft_id, created, *, request="불꽃", base=None, from_id=None, **more):
+    """A draft's record as keep_draft writes it, written to the test's drafts folder (no AI, nothing built)."""
+    record = {"id": draft_id, "request": request, "base": base, "from": from_id, "created": created, "graphics": [],
+              "plan": None, "motion": {"name": "u_draft"}, **more}
+    studio_server.DRAFTS_DIR.mkdir(parents=True, exist_ok=True)
+    (studio_server.DRAFTS_DIR / f"{draft_id}.json").write_text(json.dumps(record, ensure_ascii=False))
+
+
+def test_the_history_lists_the_kept_drafts_by_work_newest_first(server):
+    a, b, c, d, e = (ch * 12 for ch in "abcde")
+    kept_draft(a, 100, request="불꽃이\n 솟는   모션 " + "가" * 200, base="angry")
+    kept_draft(b, 200, request="더 천천히", base="angry", from_id=a, graphics=[{"name": "flame", "anchor": "top"}])
+    kept_draft(c, 300, request="조금 작게", base="angry", from_id=b, plan={"items": []}, savedAs="u_fire")
+    kept_draft(d, 250, request="처음부터")
+    kept_draft(e, 150, request="놓친 시안에서", base="import:" + "1" * 16, from_id="f" * 12)   # (from a draft not kept)
+    (studio_server.DRAFTS_DIR / f"{'1' * 12}.json").write_text("{not json")       # (a file that cannot be read)
+    (studio_server.DRAFTS_DIR / f"{'2' * 12}.json").write_text(json.dumps(["x"]))  # (no draft's record)
+    (studio_server.DRAFTS_DIR / f"{'3' * 12}.json").write_text(json.dumps({"id": "3" * 12, "created": 400}))  # (no motion)
+    (studio_server.DRAFTS_DIR / "notes.json").write_text(json.dumps({"motion": {}, "created": 500}))  # (no draft's id)
+    got = server.get("/api/motion-drafts")
+    assert got["kept"] == studio_server.DRAFTS_KEPT
+    works = [[x["id"] for x in w["drafts"]] for w in got["works"]]
+    assert works == [[a, b, c], [d], [e]], works   # (by their newest draft: 300, 250, 150; each in make order)
+    first, second, third = got["works"][0]["drafts"]
+    assert first == {"id": a, "created": 100, "request": "불꽃이 솟는 모션 " + "가" * 110, "base": "angry",
+                     "baseLabel": catalog_rig.motion_labels()["angry"][1], "plan": False, "savedAs": None,
+                     "graphics": [], "from": None}, first
+    assert len(first["request"]) == studio_server.DRAFT_LIST_REQUEST
+    assert second["graphics"] == ["flame"] and second["from"] == a and second["plan"] is False
+    assert third["plan"] is True and third["savedAs"] == "u_fire" and third["from"] == b
+    assert got["works"][1]["drafts"][0]["base"] is None and got["works"][1]["drafts"][0]["baseLabel"] is None
+    assert got["works"][2]["drafts"][0]["baseLabel"] == "가져온 Lottie"
+    # a draft between two gone (pruned): the one after it starts a work of its own
+    (studio_server.DRAFTS_DIR / f"{b}.json").unlink()
+    works = [[x["id"] for x in w["drafts"]] for w in server.get("/api/motion-drafts")["works"]]
+    assert works == [[c], [d], [e], [a]], works
+    # no folder yet: no works
+    shutil.rmtree(studio_server.DRAFTS_DIR)
+    assert server.get("/api/motion-drafts") == {"works": [], "kept": studio_server.DRAFTS_KEPT}
+
+
+def test_a_draft_opens_with_the_result_a_make_gave_it(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(motion_ai, "generate", eyes_too())
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "plan": BROWS_PLAN})
+    back = server.post("/api/motion-create/revert", {"draftId": first["draftId"], "part": "eyes"}, expect=200)
+    for result in (first, back):
+        got = server.get(f"/api/motion-drafts/{result['draftId']}")
+        assert set(got) == set(result) | {"request", "savedAs", "created"}, set(got) ^ set(result)
+        assert {k: got[k] for k in result} == result
+        assert got["request"] == FLAME_REQUEST and got["savedAs"] is None and isinstance(got["created"], float)
+    assert server.get(f"/api/motion-drafts/{back['draftId']}")["revertOf"] == "eyes" and first["plan"] is not None
+    # saved: its file notes the name (its time as it was), the list and the draft say so
+    path = tmp_path / "drafts" / f"{first['draftId']}.json"
+    was = path.stat().st_mtime_ns
+    server.post("/api/user-motions", {"action": "save", "draftId": first["draftId"], "name": "u_fire", "label": "불꽃",
+                                      "kind": "동작"})
+    assert path.stat().st_mtime_ns == was and draft_file(tmp_path, first["draftId"])["savedAs"] == "u_fire"
+    assert server.get(f"/api/motion-drafts/{first['draftId']}")["savedAs"] == "u_fire"
+    listed = server.get("/api/motion-drafts")["works"]
+    assert [[x["savedAs"] for x in w["drafts"]] for w in listed] == [["u_fire", None]], listed
+    # an id that is none, a draft not kept, a file that cannot be read
+    assert server.get("/api/motion-drafts/xyz", expect=400)["error"] == "시안 id가 올바르지 않습니다"
+    assert server.get("/api/motion-drafts/..%2Fx", expect=400)["error"] == "시안 id가 올바르지 않습니다"
+    assert "최근 50개만" in server.get(f"/api/motion-drafts/{'0' * 12}", expect=404)["error"]
+    (tmp_path / "drafts" / f"{'1' * 12}.json").write_text("{not json")
+    assert "읽지 못했습니다" in server.get(f"/api/motion-drafts/{'1' * 12}", expect=404)["error"]
+    # another site's page cannot read them
+    for path in ("/api/motion-drafts", f"/api/motion-drafts/{first['draftId']}"):
+        status, out = _raw(server, "GET", path, headers={"Origin": "http://evil.example"})
+        assert status == 403 and "다른 사이트" in out["error"], (path, status, out)
+
+
+def test_a_draft_kept_before_the_fields_opens_with_none_of_them(server, monkeypatch):
+    kept_draft("a" * 12, 100, request="옛 시안", base="angry")
+    old = {"id": "b" * 12, "request": "더 옛 시안", "base": None, "edit": {}, "motion": {"name": "u_draft"}}
+    (studio_server.DRAFTS_DIR / f"{'b' * 12}.json").write_text(json.dumps(old))
+    monkeypatch.setattr(motion_data, "motion_from_data", lambda data: data)  # (no motion built: the record alone read)
+    got = server.get(f"/api/motion-drafts/{'b' * 12}")
+    assert got["draftId"] == "b" * 12 and got["request"] == "더 옛 시안" and got["created"] is None
+    assert all(got[k] == [] for k in studio_server.DRAFT_LISTS), got
+    assert got["plan"] is None and got["from"] is None and got["candidates"] == {} and "revertOf" not in got
+    # one kept with no time is listed by its file's (written now: the newest)
+    assert [w["drafts"][0]["id"] for w in server.get("/api/motion-drafts")["works"]] == ["b" * 12, "a" * 12]
