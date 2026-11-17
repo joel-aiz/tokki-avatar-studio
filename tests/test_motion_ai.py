@@ -1192,6 +1192,29 @@ def test_a_refine_of_a_changed_request_sends_the_old_request_and_asks_for_the_pl
                                       previous_request="x" * (motion_ai.REQUEST_MAX + 1))
 
 
+def test_a_new_plan_going_on_from_a_draft_keeps_what_the_new_request_does_not_touch():
+    """「연출안 받기」 going on from a draft made from a plan: that plan is sent as the plan the motion was made with,
+    with CONTINUE_TEXT in place of REQUEST_CHANGED_TEXT (keep what is not touched, change what is, add what is new,
+    remove only what is asked); the same request is a refine as before."""
+    msgs = motion_ai.build_plan_messages("불꽃을 크게", None, [], previous_plan=PLAN_WITH_COMMENT,
+                                         previous_request="불꽃", continuing=True)
+    text = msgs[1][-1]["text"]
+    old, head = "The request that plan was asked with:\n불꽃\n\n", "The plan the motion was made with:\n"
+    assert text.startswith("The designer's request:\n불꽃을 크게\n\n")
+    assert text.index(old) < text.index(head) < text.index(motion_ai.CONTINUE_TEXT) < text.index("Style:")
+    assert motion_ai.REQUEST_CHANGED_TEXT not in text and motion_ai.REFINE_TEXT not in text
+    assert "The plan to refine" not in text and "더 뾰족하게" in text   # (the designer's comment goes with it)
+    assert motion_ai.CONTINUE_TEXT == (
+        "This plan made the motion the designer goes on from. The new request asks for changes to it: keep every item "
+        "it does not touch exactly as it is (same id and words), change the items it touches, add items for what is "
+        "new, remove only what it asks to remove.")
+    assert 'With "The plan the motion was made with" in the request' in motion_ai.plan_system_text()
+    # the same request going on from a draft: a refine (the studio keeps what has no comment)
+    assert motion_ai.build_plan_messages("불꽃", None, [], previous_plan=PLAN_WITH_COMMENT, previous_request="불꽃",
+                                         continuing=True) == \
+        motion_ai.build_plan_messages("불꽃", None, [], previous_plan=PLAN_WITH_COMMENT)
+
+
 def test_a_plan_to_refine_that_cannot_be_read_is_refused_before_calling_and_not_quoted(monkeypatch):
     calls = fake_anthropic(monkeypatch, edit=_plan_example("flame"))
     for bad in (["not", "a", "plan"], {**PLAN_WITH_COMMENT, "read": 3, "frames": "SECRET"},

@@ -1037,6 +1037,45 @@ def test_a_plan_from_a_draft_asks_over_the_draft_s_base(server, monkeypatch):
     assert [i["id"] for i in done["result"]["plan"]["items"]] == ["flow", "anger", "flame"]  # (the face not in scope)
 
 
+def test_a_new_plan_going_on_from_a_draft_is_asked_to_keep_what_the_request_does_not_touch(server, monkeypatch):
+    """「연출안 받기」 going on from a draft made from a plan sends that plan with the draft's request: a changed request
+    is asked with CONTINUE_TEXT (not REQUEST_CHANGED_TEXT) and the answer is taken whole; without fromDraft a changed
+    request is REQUEST_CHANGED_TEXT as before, and the same request a refine."""
+    first = make(server, {"request": FLAME_REQUEST, "base": "angry", "plan": GOOD_PLAN})
+    texts, asked, real = [], [], motion_ai.build_plan_messages
+
+    def told(*a, **k):
+        got = real(*a, **k)
+        texts.append(got[1][-1]["text"])
+        return got
+    monkeypatch.setattr(motion_ai, "build_plan_messages", told)
+    real_ask = motion_ai.ask_plan
+
+    def rewrites(*a, **k):
+        asked.append(k)
+        got = real_ask(*a, **k)
+        for item in got["plan"]["items"]:
+            item["title"] = f"새 {item['title']}"
+        return got
+    monkeypatch.setattr(motion_ai, "ask_plan", rewrites)
+    left = plan_with(face={"removed": True}, flame={"comment": "불꽃을 더 크게"})
+    result = plan_job(server, {"request": "불꽃을 크게", "fromDraft": first["draftId"], "plan": left,
+                               "planRequest": FLAME_REQUEST})["result"]
+    assert asked[-1]["continuing"] is True and asked[-1]["previous_request"] == FLAME_REQUEST
+    assert motion_ai.CONTINUE_TEXT in texts[-1] and motion_ai.REQUEST_CHANGED_TEXT not in texts[-1], texts[-1]
+    assert "불꽃을 더 크게" in texts[-1]   # (the designer's comment goes with the plan)
+    assert all(i["title"].startswith("새 ") and not i["removed"] for i in result["plan"]["items"])  # (taken whole)
+    # no fromDraft: a changed request as before
+    plan_job(server, {"request": "불꽃을 크게", "base": "angry", "plan": left, "planRequest": FLAME_REQUEST})
+    assert "continuing" not in asked[-1] and motion_ai.REQUEST_CHANGED_TEXT in texts[-1]
+    assert motion_ai.CONTINUE_TEXT not in texts[-1]
+    # the same request going on from the draft: a refine (what has no comment kept as left)
+    result = plan_job(server, {"request": FLAME_REQUEST, "fromDraft": first["draftId"], "plan": left,
+                               "planRequest": FLAME_REQUEST})["result"]
+    assert "continuing" not in asked[-1] and motion_ai.REFINE_TEXT in texts[-1]
+    assert next(i for i in result["plan"]["items"] if i["id"] == "face")["removed"] is True
+
+
 def test_the_reasons_a_draft_kept_are_not_sent_back(server, tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(motion_ai, "generate", eyes_too(seen))

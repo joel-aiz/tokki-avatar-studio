@@ -1011,7 +1011,9 @@ def clean_plan_request(body):
     (motion_plan.keep_uncommented): True when the request is the one that plan was asked with, which the body says in
     "planRequest" (the text the screen asked it with; left out: the same), False when it changed (the plan is then the
     AI's whole); "planRequest" that request when it changed (the AI is told it with the new one; an empty or too long
-    one is refused), else None. "had" the graphics' names of the base and the draft gone on from (a plan's graphic of none of them is
+    one is refused), else None; "continuing" whether that changed request goes on from a draft ("fromDraft" with the
+    plan: the AI is told the plan made the motion gone on from, motion_ai.CONTINUE_TEXT, in place of
+    REQUEST_CHANGED_TEXT). "had" the graphics' names of the base and the draft gone on from (a plan's graphic of none of them is
     new); "area" the area the designer drew (사용자 설정) or None; "mark" the existing mark the designer brought in or
     None (its graphic is in the scope told, when one is chosen)."""
     ask = _clean_ask(body)
@@ -1032,6 +1034,7 @@ def clean_plan_request(body):
     selection = clean_draft_selection(body.get("selection"))
     return {"request": ask["request"], "base": ask["base"], "images": ask["images"], "style": ask["style"],
             "scope": scope, "previousPlan": previous, "keep": bool(keep), "planRequest": plan_request,
+            "continuing": plan_request is not None and ask["fromId"] is not None,
             "selection": selection, "had": ask["had"], "area": ask["area"], "mark": ask["mark"]}
 
 
@@ -1823,7 +1826,8 @@ def run_plan(job, progress):
     (motion_plan.keep_uncommented, then cleaned again: the stages' indices fitted, said, and an ask whose picked way
     adds a graphic left out once one is drawn, else left unpicked, said; where that cleaning refuses it, the AI's
     cleaned plan as it is, KEEP_FAILED said); one of a changed request is asked with the request the plan was asked
-    with too (motion_ai.REQUEST_CHANGED_TEXT) and is the AI's plan whole. With an area the designer drew (사용자 설정) the AI is told of it and the answer's fresh
+    with too (motion_ai.REQUEST_CHANGED_TEXT; going on from a draft, motion_ai.CONTINUE_TEXT: what the new request
+    does not touch kept as it is) and is the AI's plan whole. With an area the designer drew (사용자 설정) the AI is told of it and the answer's fresh
     graphics are seated in it (motion_brief.seat_in_area, before what is kept is put back), what that changed in the
     fixes. With an existing mark the designer brought in the AI is told of it, unless the base or the draft has that
     graphic already; the make adds its graphic where the plan has none (with_imported). Size own is the mark brought
@@ -1845,6 +1849,8 @@ def run_plan(job, progress):
         told["mark"] = mark
     if inputs["planRequest"] is not None:   # (the request changed: the AI is told the one the plan was asked with)
         told["previous_request"] = inputs["planRequest"]
+        if inputs["continuing"]:   # (going on from a draft: what the new request does not touch kept as it is)
+            told["continuing"] = True
     try:
         got = motion_ai.ask_plan(inputs["request"], base, inputs["images"], inputs["style"], scope=scope,
                                  previous_plan=previous, **told)

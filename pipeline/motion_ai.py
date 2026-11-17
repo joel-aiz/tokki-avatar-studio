@@ -499,6 +499,13 @@ of "asks". Leave out the designer's fields (removed, comment, revised, picked): 
 With "The request the plan was asked with" too, the request has changed: write the plan for the new request, \
 keeping of the plan to refine what still fits it (the studio takes your plan whole).
 
+# Going on from a draft
+With "The plan the motion was made with" in the request: that plan made the motion the designer goes on from, and \
+the new request asks for changes to it. Answer the whole plan: keep every item the new request does not touch \
+exactly as it is (same id, title, summary, details, options and graphic), change the items it touches (an item with \
+a comment is one it touches: do what the comment asks), add items for what is new, and remove only what it asks to \
+remove. Leave out the designer's fields (removed, comment, revised, picked): the studio takes your plan whole.
+
 # What there is (names)
 - Face channels: {channels}
 - Feelings: {feelings}
@@ -917,6 +924,11 @@ REQUEST_CHANGED_TEXT = ("The request has changed since this plan was asked: rewr
                         "keeping of it what still fits the new request (comments, removed items and picks included "
                         "where they still fit). Your plan is taken whole. The designer's fields (removed, comment, "
                         "revised, picked) are not part of the answer.")
+# a new plan going on from a draft made from a plan (that plan sent, the request changed): what the request does not
+# touch stays as it is; the plan is the AI's whole too
+CONTINUE_TEXT = ("This plan made the motion the designer goes on from. The new request asks for changes to it: keep "
+                 "every item it does not touch exactly as it is (same id and words), change the items it touches, add "
+                 "items for what is new, remove only what it asks to remove.")
 
 
 def _plan_base_head(base):
@@ -948,11 +960,13 @@ def _wire_plan(plan):
 
 
 def build_plan_messages(request, base, images, style="reuse", scope=None, previous_plan=None, area=None, mark=None,
-                        previous_request=None):
+                        previous_request=None, continuing=False):
     """(the plan's system text, the user's content blocks): the reference images first if any, then the request,
     the plan to refine (previous_plan: cleaned again here, with the designer's comments, removed items and picks,
     its shapes in the answer's form) with REFINE_TEXT, or, when the request it was asked with (previous_request) is
-    given and is not this one, with that request and REQUEST_CHANGED_TEXT; the designer's way with new graphics
+    given and is not this one, with that request and REQUEST_CHANGED_TEXT; going on from a draft (continuing: the
+    body had fromDraft) with a request not that one, as the plan the motion was made with and CONTINUE_TEXT
+    instead (what the new request does not touch kept as it is); the designer's way with new graphics
     (style), the parts the designer chose to change (scope), the area the designer drew (area) and the existing mark
     brought in as a new graphic (mark) in a paragraph each, and the base motion with its layers (_plan_base_head).
     MotionAIError (Korean) for an empty or too long request (previous_request too), a style there is none of, a plan,
@@ -971,7 +985,10 @@ def build_plan_messages(request, base, images, style="reuse", scope=None, previo
     mark_note = _mark_paragraph(mark)
     content = image_blocks(images)
     text = f"The designer's request:\n{request}\n\n"
-    if changed is not None:
+    if changed is not None and continuing:
+        text += (f"The request that plan was asked with:\n{changed}\n\n"
+                 f"The plan the motion was made with:\n{_dumped(_wire_plan(previous_plan))}\n{CONTINUE_TEXT}\n\n")
+    elif changed is not None:
         text += (f"The request the plan was asked with:\n{changed}\n\n"
                  f"The plan to refine:\n{_dumped(_wire_plan(previous_plan))}\n{REQUEST_CHANGED_TEXT}\n\n")
     elif previous_plan is not None:
@@ -1182,19 +1199,20 @@ def _fake(request, base, field="edit"):
 
 
 def ask_plan(request, base, images, style="reuse", scope=None, previous_plan=None, area=None, mark=None,
-             previous_request=None):
+             previous_request=None, continuing=False):
     """{"plan": the plan as answered (motion_plan.PLAN_SCHEMA; to be checked with motion_plan.clean_plan), "usage",
     "mode"}: a call of its own (PLAN_EFFORT, at most PLAN_MAX_TOKENS, plan_system_text) for the plan of the request,
     in the designer's way with new graphics (style), with the parts the designer chose (scope: a list of part ids;
     None or [] for none), the area the designer drew (area: motion_brief.clean_area's form; None for none), the
     existing mark brought in as a new graphic (mark: a key of motion_brief.IMPORTABLE; None for none) and, to refine,
     the plan as the designer left it (previous_plan: its comments, removed items and picks) and, when the request
-    changed since, the request it was asked with (previous_request: build_plan_messages). On the usage record as a
+    changed since, the request it was asked with (previous_request; continuing: going on from the draft that plan
+    made, CONTINUE_TEXT: build_plan_messages). On the usage record as a
     make is; claude -p runs as a make's (CLAUDE_ISOLATION). The caller cleans the plan (motion_plan.clean_plan) and
     seats its new graphics in the area (motion_brief.seat_in_area). MotionAIError (Korean) when it cannot ask or the
     answer is no JSON object."""
     system, content = build_plan_messages(request, base, images, style, scope, previous_plan, area, mark,
-                                          previous_request)
+                                          previous_request, continuing)
     mode, model = local_settings.mode(), local_settings.model()
     if mode == "fake":
         return {"plan": _fake(request.strip(), base, "plan"), "usage": _usage(0, 0, cost=0.0), "mode": mode}
