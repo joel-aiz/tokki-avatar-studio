@@ -53,9 +53,12 @@
 
 종류를 새로 만들거나 바꾸거나 지우면 가이드의 종류 표와 사례도 함께 고친다.
 
-스튜디오 「악세사리」 · 「바디템」 탭(움직임 묶음, `catalog/studio/items.js`, `/api/item-motion/*`)은 아이템 하나의 보조 모션을 아바타와 상관없이
-만들고 `catalog/accessory_parts.json`에 쓴다. 고치기 전에 `docs/item-motion.md`를 읽는다.
+스튜디오 「헤어」 · 「악세사리」 · 「바디템」 탭(움직임 묶음, `catalog/studio/items.js`, `/api/item-motion/*`)은 아이템 하나의 보조 모션을 아바타와 상관없이
+만들고 `catalog/accessory_parts.json`(헤어는 `catalog/hair_motion.json`)에 쓴다. 고치기 전에 `docs/item-motion.md`를 읽는다.
 
+- 헤어(`pipeline/hair_motion.py`, `hair_plan.py`, 가이드 6절)는 모든 헤어가 기본으로 끝만 휘어 고개를 따라 출렁인다(정수리 · 이마 위는 고정, 0 · 마지막 프레임은
+  쉬는 모양). 설정은 `hair_motion.load()`로만 읽는다. `with_hair`는 리그 · 모션의 사본에만 더하고 `item_rig`에 넣지 않는다(엔진 묶음이 바뀌지 않게).
+  움직임 계산을 바꾸면 `hair_motion.VERSION`을 올린다.
 - 아이템 전용 움직임(`u_<아이템>_<번호>`, `accessories.MOVES`)은 숫자 데이터다. 새 움직임 종류를 코드로 만들지 않고 `MOVES`에 더한다.
 - 프리뷰는 `accessories.overridden`으로 저장 전 설정을 쓴다. `load()`를 거치지 않고 설정 파일을 직접 읽는 곳을 만들지 않는다.
 - 목록(프리뷰 없음) → 하단 바의 「생성」 · 「수정」 → 아이템 편집 화면(`itemedit.js`, 아바타 모션 편집 화면과 같은 3단: 아이템만 / 입혀 보기 프리뷰, 이력,

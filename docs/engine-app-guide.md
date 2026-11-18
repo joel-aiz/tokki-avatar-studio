@@ -614,6 +614,7 @@ try otherEngine.playBlended(performance: others, blend: 0.2)
 | Android의 모델 판정 | | 모델 실행기가 없다. 단어 규칙으로 연기한다 |
 | Android의 GPU 그리기 | | CPU(`renderInto`)로 그린다. Vulkan 1.1 이상 기기에서 GPU로 그리는 것이 다음 단계다 |
 | 글자가 들어오는 대로 연기, 목소리에 입 맞추기 | | 없다 |
+| 헤어 끝 휘기(따라 출렁 · 바람 살랑) | 모든 헤어의 끝이 고개를 따라 출렁인다(`pipeline/hair_motion.py`, 「헤어」 탭) | 없다. 헤어는 머리에 붙어 그대로 움직인다 |
 
 
 ## 7. 바뀐 것과 앱이 할 일
