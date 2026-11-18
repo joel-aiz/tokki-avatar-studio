@@ -39,6 +39,7 @@
   // 헤어: what a hair does, as the server told it (api/item-motion/item), by hair: the bar's (asked once a hair, again
   // after a save); the motion the editor previews a hair in (#itemedit-motion; the server's pick first)
   const itemsHairInfo = {};
+  const itemsHairFailed = {};  // (a hair the server did not tell: why, said on the bar; asked again when picked again)
   let itemsHairMotion = null;
   const HAIR_PARTS = { front: "앞머리", back: "뒷머리" };
   const HAIR_STRENGTHS = { weak: "약하게", normal: "보통", strong: "세게" };
@@ -138,11 +139,13 @@
   }
   // an item picked in the list: its bar at the bottom (nothing asked of the server till 생성 or 수정)
   function pickListItem(id) {
+    const ask = mode === "hairitems" && !itemsHairInfo[id];  // (a hair not told yet, or not told last time: asked)
+    if (ask) delete itemsHairFailed[id];
     itemsPicked = id;
     itemsActionsClosed = false;
     renderItemsList();
     renderItemsActions();
-    if (mode === "hairitems" && !itemsHairInfo[id]) askHairInfo(id);
+    if (ask) askHairInfo(id);
   }
   // a hair's bar: what it does asked of the server once (the bar says 「불러오는 중…」 meanwhile)
   async function askHairInfo(id) {
@@ -150,7 +153,7 @@
       itemsHairInfo[id] = await fetchJson("api/item-motion/item", { method: "POST", headers: { "Content-Type": "application/json" },
                                                                      body: JSON.stringify({ item: id }) });
     } catch (e) {
-      itemsHairInfo[id] = { error: e.message };
+      itemsHairFailed[id] = e.message;  // (not kept as its answer: picked again, it is asked again)
     }
     if (itemsPicked === id) renderItemsActions();
   }
@@ -165,11 +168,13 @@
     $("items-actions-name").textContent = `${slotLabel(slot)} · ${itemsPicked}`;
     const edit = $("btn-items-edit");
     if (isHair(slot)) {  // (every hair bends: 수정, once the server told what it does; shut for one too short to bend)
-      const info = itemsHairInfo[itemsPicked];
-      $("items-actions-state").textContent = !info ? "불러오는 중…" : info.error ? `불러오지 못했습니다: ${info.error}` : hairMotionText(info);
+      const info = itemsHairInfo[itemsPicked], failed = itemsHairFailed[itemsPicked];
+      $("items-actions-state").textContent = info ? hairMotionText(info)
+        : failed !== undefined ? `불러오지 못했습니다: ${failed}` : "불러오는 중…";
       edit.textContent = "수정";
-      edit.disabled = !info || (!info.error && !Object.keys(info.places || {}).length);
-      edit.title = edit.disabled && info ? "이 헤어는 짧아서 휘는 곳이 없습니다" : "이 헤어의 움직임을 편집 화면에서 고칩니다";
+      // (shut while it is asked and for a hair too short to bend; open when it was not told: the editor asks again)
+      edit.disabled = info ? !Object.keys(info.places || {}).length : failed === undefined;
+      edit.title = info && edit.disabled ? "이 헤어는 짧아서 휘는 곳이 없습니다" : "이 헤어의 움직임을 편집 화면에서 고칩니다";
       return;
     }
     edit.disabled = false;

@@ -138,3 +138,15 @@ def test_a_part_whose_follow_is_off_keeps_its_item_to_turn_it_on_again():
     _, content = hair_plan.build_messages("x", "hair017", PLACES, off, b"PNG")
     assert '"front_follow"' not in content[-1]["text"]  # (its moves now: not one turned off)
     assert all(i["part"] != "front" or i["kind"] != "follow" for i in hair_plan.fake_plan(off, PLACES)["items"])
+
+
+def test_a_way_never_adds_a_part_to_a_hair():
+    """A hair has nothing more to add (its parts are its layers): a way the AI says adds one is taken as one that does
+    not, so picking it never stops the save with 「다시 다듬기」."""
+    answer = {"items": [ai_item("front", "follow")], "asks": [{"asked": "한 가닥만", "why": "그림이 한 덩어리입니다",
+                                                               "ways": [{"id": "lock", "label": "옆머리 한 가닥", "about": "",
+                                                                         "adds": True}]}]}
+    plan, _ = hair_plan.clean_plan(answer, PLACES, hair_motion.DEFAULT)
+    assert all(w["adds"] is False for w in plan["asks"][0]["ways"])
+    plan["asks"][0]["picked"] = "lock"
+    assert item_plan.plan_block(plan) == ""

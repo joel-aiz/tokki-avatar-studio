@@ -29,6 +29,7 @@
 //                 닫기 gives 연출안 받기 back
 //   hair-list     헤어's list: one slot, a hair picked asks what it does once and its bar says it; one too short to bend
 //                 shuts 수정
+//   hair-retry    a hair's bar when the server did not answer: said, 수정 open, asked again on the next pick
 //   hair-editor   the editor on a hair: the avatar by default, a motion box to preview it in, the whole part as where it
 //                 moves, a strength picked saved; an accessory after it: alone, no motion box
 //   item-list     악세사리 · 바디템's list: no preview (wide, no player), an item picked opens the bar at the bottom with
@@ -301,6 +302,7 @@ const ITEM_INFO = () => ({ item: "backitem004", slot: "bditem", rules: {}, layer
              { n: 2, id: "Star", layer: "back_bditem", box: [200, 150, 250, 200], across: false }] });
 let itemPlanAnswer = null;  // (what an item plan job's result plan is: ITEM_AI() when none)
 let itemPreviewFails = false;  // (api/item-motion/preview refuses: a clash, 400)
+let hairInfoFails = 0;  // (api/item-motion/item fails this many times more for a hair: the server not answering)
 const ITEM_SLOT_ITEMS = { headwear: ["headwear029"], headitem: ["headitem001"], faceitem: ["faceitem001"], bddeco: ["item023"],
                           bditem: ["backitem004"], hair: ["hair017", "hair005"] };
 // a hair as api/item-motion/item tells it (hair_motion, hair_plan): hair017 bends in front and behind, hair005 is too short
@@ -386,6 +388,10 @@ sandbox.fetchJson = async (url, opts) => {
   if (url === "api/item-motion/item") {
     const asked = JSON.parse(opts.body);
     seen.itemInfos = [...(seen.itemInfos || []), asked];
+    if (asked.item.startsWith("hair") && hairInfoFails > 0) {
+      hairInfoFails--;
+      throw Object.assign(new Error("서버가 응답하지 않습니다"), { status: 500 });
+    }
     return asked.item.startsWith("hair") ? HAIR_INFO(asked.item) : ITEM_INFO();
   }
   if (url === "api/item-motion/plan") {
@@ -858,6 +864,18 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
                                                                        back: { follow: "strong", wind: "weak" } } };
     vm.runInContext(`itemsHairInfo.hair017 = ${JSON.stringify(changed)}; pickListItem("hair017")`, sandbox);
     out.saved = bar().state;
+  } else if (scenario === "hair-retry") {
+    // the server did not answer once: said on the bar, 수정 left open, and the hair asked again when picked again
+    const bar = () => ({ state: element("items-actions-state").textContent, disabled: element("btn-items-edit").disabled });
+    vm.runInContext('mode = "hairitems"; openItems()', sandbox);
+    hairInfoFails = 1;
+    vm.runInContext('pickListItem("hair017")', sandbox);
+    await settle();
+    out.failed = { ...bar(), asked: (seen.itemInfos || []).length };
+    vm.runInContext('pickListItem("hair017")', sandbox);
+    out.retrying = bar().state;
+    await settle();
+    out.again = { ...bar(), asked: (seen.itemInfos || []).length };
   } else if (scenario === "hair-editor") {
     // the editor on a hair: the avatar by default, a motion to preview it in, the whole part (no boxes to pick), the
     // strength picked sent; then an accessory: the item alone, no motion box

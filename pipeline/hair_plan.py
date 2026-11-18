@@ -106,6 +106,9 @@ def clean_plan(plan, places, settings):
         raise ValueError("연출안은 {items: [...]} 객체여야 합니다")
     s = hair_motion.clean_settings(settings)
     head, fixes = item_plan.clean_plan({"read": plan.get("read"), "items": [], "asks": plan.get("asks")}, [], {})
+    for ask in head["asks"]:  # (a hair has nothing to add: its parts are its layers. A way said to add one would stop
+        for way in ask["ways"]:  # the save with 「다시 다듬기」 for good)
+            way["adds"] = False
     out = {"read": head["read"], "items": [], "asks": head["asks"]}
     used, seen = set(), set()
     for i, x in enumerate(plan["items"]):

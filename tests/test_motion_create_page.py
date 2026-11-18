@@ -1338,6 +1338,15 @@ def test_the_hair_tab_lists_hairs_and_its_bar_says_what_moves():
     assert out["saved"] == "고침 · 앞머리 움직이지 않음 · 뒷머리 따라 출렁 세게, 바람 약하게", out["saved"]
 
 
+def test_a_hair_the_server_did_not_tell_is_asked_again():
+    """The server did not answer for a hair: the bar says so and 수정 stays open (the editor asks again); picked again,
+    the hair is asked again and the bar says what it does (a failure is not kept as the answer)."""
+    out = run("hair-retry")
+    assert out["failed"] == {"state": "불러오지 못했습니다: 서버가 응답하지 않습니다", "disabled": False, "asked": 1}, out
+    assert out["retrying"] == "불러오는 중…", out
+    assert out["again"] == {"state": "앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통", "disabled": False, "asked": 2}, out
+
+
 def test_the_hair_editor_previews_a_motion_and_picks_no_place():
     """The editor on a hair: 「아바타에 입혀 보기」 by default (a hair alone is hard to read), a box of the studio's motions
     to preview it in (the server's pick first), the card's parts moving whole (no boxes to pick, no side), a strength
