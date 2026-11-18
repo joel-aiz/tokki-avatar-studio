@@ -51,6 +51,7 @@ from pathlib import Path
 import numpy as np
 
 import accessories
+import hair_motion
 from auto_rig import ARM_FRONT, ARM_FRONT_COVER, ARM_FRONT_EDGE, ARM_FRONT_FORE, arm_front_side, build_rig
 import motion_types
 from catalog_model import FIXES, Catalog
@@ -151,6 +152,10 @@ def store_info(motions=None):
             # motions: a motion made in the studio, longer or not, must not make every item's pieces stale
             "tailSwayHash": motion_hash(accessories.tail_sway_motion(_longest(motions))),
             "accessories": {item: list(parts) for item, parts in accessories.load().items()},  # item -> its kinds
+            # the hairs whose bending a designer changed (hair_motion: the others bend as by default), and how hair bends
+            # (its fragments are made from both: wanted_hash)
+            "hairSettings": {item: hair_motion.settings_for(item) for item in hair_motion.load()},
+            "hairVersion": hair_motion.VERSION,
             "effectBands": EFFECT_BANDS, "supportedFaces": list(SUPPORTED_FACE_PREFIXES), "eyeCoverFade": EYE_COVER_FADE,
             "faceItemFade": FACE_ITEM_FADE}
 
@@ -235,10 +240,15 @@ def sways(manifest, key):
 
 
 def wanted_hash(manifest, key, motion):
-    """The hash the item's fragment of the motion must be made from: the motion's (and the tail sway's)."""
+    """The hash the item's fragment of the motion must be made from: the motion's (and the tail sway's; a hair's
+    settings and how hair bends: hair_motion.fragment_tag)."""
     want = (manifest.get("motions") or {}).get(motion, {}).get("motionHash")
     if want is not None and sways(manifest, key):
         want = f"{want}+{manifest.get('tailSwayHash')}"
+    slot, item = key.split("/", 1)
+    if want is not None and slot == hair_motion.HAIR_SLOT:
+        settings = (manifest.get("hairSettings") or {}).get(item) or hair_motion.DEFAULT
+        want = f"{want}+hair:{hair_motion.fragment_tag(settings)}"
     return want
 
 
@@ -445,11 +455,14 @@ def rig_item(catalog, slot, item, need_static, motions, head_box):
     covers = covers_eyes(scene, slot, item) if need_static and slot == EYE_COVER_SLOT else None
     sway = "tailsway" in accessories.load().get(item, {})
     suit = slot == motion_types.SUIT_SLOT and item in motion_types.suits()  # (its arms stay put: its own version)
+    hair = hair_motion.settings_for(item) if slot == hair_motion.HAIR_SLOT else None  # (its ends follow the head)
     own, types = {}, {}
 
     def bake(motion, name):
         baked = accessories.with_tail_sway(motion) if sway else motion  # the tail sways over the motion's bend
         drawn, drawn_owned = drawn_rig(slot, rig, owned, baked)
+        if hair is not None:
+            drawn, baked = hair_motion.with_hair(drawn, drawn_owned, baked, hair)
         names = motion_layers(drawn, baked, drawn_owned, static_frag)
         path = fragment_path(slot, item, name)
         if names:
@@ -662,6 +675,8 @@ def _stack(catalog, selection, tracks, fragments, face_span, manifest, fade, nam
         src = rig_source(shared, slot, item)
         entry = manifest["items"].get("/".join(src))
         got = fragments(src, entry) if entry else None
+        if got is False:  # (left out on purpose: not missing)
+            continue
         if got is None:
             missing.append(f"{slot}/{item}")
             continue
@@ -724,9 +739,11 @@ def is_live(entry, src, legs=False, tracks=()):
         (legs and src[0] in LIMB_SLOTS) or any(t in tracks for t in entry.get("held") or ())
 
 
-def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade=True):
+def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade=True, only=None):
     """Stack a selection moving by a motion made on the spot (the actor's, pipeline/acting.py), not stored.
-    rigs: {(slot, item): item_rig(...)} kept between calls (rigging is the slow part).
+    rigs: {(slot, item): item_rig(...)} kept between calls (rigging is the slow part). A hair is rigged for it whenever
+    its settings bend it (hair_motion: before it is made again with them too). `only` (a (slot, item) source): that
+    item alone, the others left out and not said missing.
     Returns (lottie or None, missing: items without a stored static fragment: generate them first)."""
     manifest = manifest or load_manifest()
     legs = any(b in motion.bones for b in LEG_BONES)
@@ -735,23 +752,38 @@ def live_compose(catalog, selection, motion, head_box, rigs, manifest=None, fade
         return with_accessory_tracks(motion_tracks(motion), live_accessory_tracks(motion.frames, [i for _, i in srcs]))
 
     def fragments(src, entry):
+        if only is not None and src != tuple(only):
+            return False
         if not static_path(*src).exists():
             return None
         static = json.loads(static_path(*src).read_text())
         drawn = src[0] == FACE_SLOT and motion.graphics  # (the face draws them whatever it was rigged for)
-        if not drawn and not is_live(entry, src, legs, motion.opacity):
+        hair = hair_motion.settings_for(src[1]) if src[0] == hair_motion.HAIR_SLOT else None
+        if not drawn and not is_live(entry, src, legs, motion.opacity) and not (hair and hair_motion.moves(hair)):
             return static, None
         if src not in rigs:
             rigs[src] = item_rig(catalog, *src, head_box)
         _, rig, canvas, owned = rigs[src]
         rig, owned = drawn_rig(src[0], rig, owned, motion)  # (a copy: the kept rig stays as it is)
         baked = accessories.with_tail_sway(motion) if "tailsway" in accessories.load().get(src[1], {}) else motion
+        if hair is not None:
+            rig, baked = hair_motion.with_hair(rig, owned, baked, hair)  # (copies too)
         names = motion_layers(rig, baked, owned, static)
         if not names:
             return static, None
         lottie = export_lottie(rig, baked, canvas, BAKE_STEP, only=names)
         return static, item_fragment(rig, lottie, owned, {"slot": src[0], "item": src[1], "motion": motion.name})
-    return _stack(catalog, selection, tracks, fragments, motion.face_span, manifest, fade, motion.name)
+    lottie, missing = _stack(catalog, selection, tracks, fragments, motion.face_span, manifest, fade, motion.name)
+    if only is not None:  # (the others are left out: not made is not missing)
+        missing = [m for m in missing if tuple(m.split("/", 1)) == tuple(only)]
+    return lottie, missing
+
+
+def hair_preview(catalog, selection, item, settings, motion, head_box, rigs, alone=False):
+    """The selection moving by `motion` with the hair `item` bending by `settings` (hair_motion's form, saved or not:
+    the 헤어 tab's), as live_compose stacks it; `alone`: the hair by itself. -> (lottie or None, missing)."""
+    with hair_motion.overridden({item: settings}):
+        return live_compose(catalog, selection, motion, head_box, rigs, only=(hair_motion.HAIR_SLOT, item) if alone else None)
 
 
 ITEM_PREVIEW_FRAMES = 60  # the 아이템 tab's preview: two periods, and a move done once (accessories.ONCE_FRAMES)

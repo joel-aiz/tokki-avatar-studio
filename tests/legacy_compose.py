@@ -3,6 +3,7 @@ every item exported whole for the motion, each fragment with its own bone chain.
 import json
 
 import catalog_rig
+import hair_motion
 from export_lottie import export_lottie
 
 
@@ -29,7 +30,10 @@ def legacy_compose(catalog, selection, motion, item_rigs):
     stack, next_ind, frame = [], 1, None
     for slot, item in catalog.selected_items(selection):
         _, rig, canvas, owned = item_rigs(slot, item)
-        frag = fragment(export_lottie(rig, motion, canvas, catalog_rig.BAKE_STEP, only=set(owned)), owned)
+        moved = motion
+        if slot == hair_motion.HAIR_SLOT:  # (its ends bend as the bake bends them: catalog_rig.rig_item)
+            rig, moved = hair_motion.with_hair(rig, owned, motion, hair_motion.settings_for(item))
+        frag = fragment(export_lottie(rig, moved, canvas, catalog_rig.BAKE_STEP, only=set(owned)), owned)
         frame = frame or frag
         remap = {}
         for layer in frag["layers"]:

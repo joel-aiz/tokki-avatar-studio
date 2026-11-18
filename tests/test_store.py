@@ -18,14 +18,96 @@ def entry(key):
     return catalog_rig.load_manifest()["items"][key]
 
 
-def test_hair_gets_a_static_fragment_and_no_motion_files(store, catalog):
+def test_hair_gets_motion_files_where_the_head_moves(store, catalog):
+    # (hair_motion: its ends follow the head, so a motion that moves the head has a fragment of the hair's own)
     catalog_rig.generate([("hair", "hair001")], ["smile", "wave"], catalog=catalog)
     assert (store / "hair" / "hair001" / "static.json").exists()
-    assert not (store / "hair" / "hair001" / "smile.json").exists()
+    assert (store / "hair" / "hair001" / "smile.json").exists() and (store / "hair" / "hair001" / "wave.json").exists()
     e = entry("hair/hair001")
-    assert e["motions"]["smile"]["own"] is False and e["motions"]["wave"]["own"] is False
+    assert e["motions"]["smile"]["own"] is True and e["motions"]["wave"]["own"] is True
     assert (store / "_tracks" / "smile.json").exists()
     assert set(catalog_rig.ready_motions(catalog_rig.load_manifest(), "hair/hair001")) == {"smile", "wave"}
+
+
+@pytest.fixture
+def hair_settings(tmp_path, monkeypatch):
+    """catalog/hair_motion.json of the test's own (empty: every hair as by default)."""
+    import os
+    import hair_motion
+    path = tmp_path / "hair_motion.json"
+    path.write_text("{}\n")
+    monkeypatch.setattr(hair_motion, "HAIR_MOTION", path)
+    monkeypatch.setitem(os.environ, "AVATAR_HAIR_MOTION", str(path))
+    return path
+
+
+def keyframed(layer):
+    """Does a composed shape layer draw a path whose shape changes over the frames?"""
+    def walk(x):
+        if isinstance(x, dict):
+            if x.get("ty") == "sh" and x.get("ks", {}).get("a") == 1:
+                return True
+            return any(walk(v) for v in x.values())
+        return isinstance(x, list) and any(walk(v) for v in x)
+    return walk(layer.get("shapes", []))
+
+
+HAIR_OFF = {"front": {"follow": "off"}, "back": {"follow": "off"}}
+
+
+def test_a_hair_fragment_is_stale_when_its_settings_change(store, catalog, hair_settings):
+    import hair_motion
+    catalog_rig.generate([("hair", "hair001"), ("top", "top002")], ["smile"], catalog=catalog)
+    manifest = catalog_rig.load_manifest()
+    assert catalog_rig.is_current(manifest, "hair/hair001", "smile")
+    plain = manifest["motions"]["smile"]["motionHash"]
+    assert catalog_rig.wanted_hash(manifest, "hair/hair001", "smile") != plain
+    hair_motion.save_settings("hair001", {"back": {"follow": "strong"}})
+    manifest.update(catalog_rig.store_info())
+    assert manifest["hairSettings"] == {"hair001": hair_motion.settings_for("hair001")}
+    assert manifest["hairVersion"] == hair_motion.VERSION
+    assert not catalog_rig.is_current(manifest, "hair/hair001", "smile")
+    assert catalog_rig.is_current(manifest, "top/top002", "smile")
+    assert catalog_rig.wanted_hash(manifest, "top/top002", "smile") == plain
+
+
+def test_hair_follows_in_a_live_compose_before_it_is_made_again(store, catalog, head_box, hair_settings):
+    import hair_motion
+    with hair_motion.overridden({"hair001": HAIR_OFF}):
+        catalog_rig.generate([("hair", "hair001")], ["tease"], catalog=catalog)
+    assert entry("hair/hair001")["motions"]["tease"]["own"] is False
+    tease = catalog_rig.all_motions()["tease"]
+    lottie, missing = catalog_rig.live_compose(catalog, {"hair": "hair001", "faceexpression": "faceexpression001-01"},
+                                               tease, head_box, {}, only=("hair", "hair001"))
+    assert missing == []
+    front = next(l for l in lottie["layers"] if l.get("nm") == "front_hair")
+    assert keyframed(front)
+
+
+def test_the_hair_under_a_hat_bends_by_the_front_settings(store, catalog, head_box, hair_settings):
+    import hair_motion
+    catalog_rig.generate([("hair", "hair017")], ["tease"], catalog=catalog)
+    tease = catalog_rig.all_motions()["tease"]
+    selection = {"hair": "hair017", "headwear": "headwear004", "faceexpression": "faceexpression001-01"}
+    lottie, missing = catalog_rig.hair_preview(catalog, selection, "hair017", hair_motion.DEFAULT, tease, head_box, {},
+                                               alone=True)
+    names = [l.get("nm") for l in lottie["layers"] if l.get("ty") == 4]
+    assert missing == [] and "core_hair" in names and "front_hair" not in names, names
+    assert set(names) <= {"front_hair", "core_hair", "back_hair"}, names
+    assert keyframed(next(l for l in lottie["layers"] if l.get("nm") == "core_hair"))
+    off = {"front": {"follow": "off"}, "back": {"follow": "normal"}}
+    lottie, _ = catalog_rig.hair_preview(catalog, selection, "hair017", off, tease, head_box, {}, alone=True)
+    assert not keyframed(next(l for l in lottie["layers"] if l.get("nm") == "core_hair"))
+
+
+def test_a_hair_preview_alone_has_only_the_hair(store, catalog, head_box, hair_settings):
+    import hair_motion
+    catalog_rig.generate([("hair", "hair017")], ["tease"], catalog=catalog)
+    tease = catalog_rig.all_motions()["tease"]
+    lottie, missing = catalog_rig.hair_preview(catalog, {"hair": "hair017", "faceexpression": "faceexpression001-01"},
+                                               "hair017", hair_motion.DEFAULT, tease, head_box, {}, alone=True)
+    names = {l.get("nm") for l in lottie["layers"] if l.get("ty") == 4}
+    assert missing == [] and names and names <= {"front_hair", "core_hair", "back_hair"}, names
 
 
 def test_top_gets_a_motion_file_only_where_the_arms_move(store, catalog):
