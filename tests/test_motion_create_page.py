@@ -1364,17 +1364,37 @@ def test_the_hair_editor_previews_a_motion_and_picks_no_place():
 
 # ---------------------------------------------------------------- 악세사리 · 바디템 (items.js)
 def test_the_item_tabs_list_their_items_and_a_bar_opens_on_the_one_picked():
-    """The list draws no preview (the avatar is not what these tabs are about); an item picked opens the bar at the
-    bottom, as the 아바타 tab's: the slot and the item, whether it moves, 생성 or 수정; ✕ closes it; another tab lets the
-    pick go. Nothing is asked of the server till 생성 or 수정."""
+    """An item picked opens the bar at the bottom, as the 아바타 tab's: the slot and the item, whether it moves, 생성 or
+    수정; ✕ closes it; another tab lets the pick go. No avatar is drawn on the list (its left column shows the item
+    picked: test_the_item_lists_preview_the_item_picked); the item picked is asked of the server once, for its preview."""
     out = run("item-list")
     assert out["first"]["hidden"] is True, out["first"]  # (nothing picked: no bar, not an empty one)
     assert out["previewed"] == 0, out  # (no avatar drawn on the list)
     assert out["still"] == {"hidden": False, "name": "백아이템 · backitem004", "state": "모션 없음", "button": "생성",
-                            "picked": "backitem004", "infos": 0}, out["still"]
+                            "picked": "backitem004", "infos": 1}, out["still"]
     assert out["moving"] == {"hidden": False, "name": "백아이템 · backitem004", "state": "모션 있음 · 날개 파닥임",
                              "button": "수정"}, out["moving"]
     assert out["closed"] is True and out["otherTab"] == {"picked": None, "hidden": True}, out
+
+
+def test_the_item_lists_preview_the_item_picked():
+    """헤어 · 악세사리 · 바디템's list has the preview column: a hint till an item is picked, then the item picked moving as
+    it is saved, as the editor opens it (an accessory alone, a hair on 편집's avatar in the motion the server picks),
+    the player under it; the one shown is not asked again. Whether it moves is its saved settings' (an effect alone,
+    bubbles, is no part on its card but moves); one with no motion, or a hair too short to bend, is drawn all the same
+    with a line saying so."""
+    out = run("list-preview")
+    assert out["before"] == {"hint": "아이템을 고르면 그 아이템의 모션을 여기서 보여 줍니다", "player": False, "previews": 0}, out
+    assert out["picked"] == {"hint": "", "player": True, "previews": 1, "item": "backitem004", "alone": True,
+                             "motion": False, "parts": 2}, out["picked"]
+    assert out["again"] == 1, out
+    assert out["effect"] == {"hint": "", "player": True, "previews": 2}, out["effect"]
+    assert out["none"] == {"hint": "이 아이템은 모션이 없습니다. 「생성」으로 만듭니다", "player": True, "previews": 3}, out["none"]
+    assert out["otherTab"]["hint"].startswith("아이템을 고르면") and out["otherTab"]["player"] is False, out["otherTab"]
+    assert out["hair"] == {"hint": "", "player": True, "previews": 4, "item": "hair017", "alone": False,
+                           "motion": "tease"}, out["hair"]
+    assert out["short"] == {"hint": "이 헤어는 짧아서 휘지 않습니다(고개와 함께만 움직입니다)", "player": True,
+                            "previews": 5}, out["short"]
 
 
 def test_the_item_tabs_show_their_slots_and_an_items_saved_motion_as_a_plan():

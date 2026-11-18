@@ -214,8 +214,9 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
         out = json.loads(done.stdout)
     assert out["errors"] == [], out["errors"]
     assert out["slots"] == ["아이템", "백아이템"], out["slots"]
-    assert out["list"] == {"preview": "none", "player": False, "name": "백아이템 · backitem004", "button": "수정",
-                           "previews": 0}, out["list"]  # (the list: no preview, the bar of the item picked)
+    # (the list: the item picked playing alone in the preview column, the bar of the item picked, the grid all shown)
+    assert out["list"] == {"preview": "flex", "player": True, "name": "백아이템 · backitem004", "button": "수정",
+                           "previews": 1, "alone": True, "grid": "none"}, out["list"]
     assert out["editor"] == {"panel": True, "list": False, "pressed": "bodyitems", "stage": True, "player": True,
                              "title": "백아이템 · backitem004"}, out["editor"]
     assert out["alone"] is True, out  # (the item alone by default)

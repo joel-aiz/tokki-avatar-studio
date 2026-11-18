@@ -4,7 +4,8 @@
 // after it, is the item editor's screen: its tab, its preview's switch, leaving it).
 // Two tabs of the 움직임 group, after 아바타, as 편집 groups the items: 악세사리 (헤드웨어 · 헤드템 · 페이스템) and 바디템
 // (아이템 · 백아이템), one panel (#panel-items) with the slots of the tab open (ITEM_TABS). The list: the items of those
-// slots, those with a motion badged, no preview; an item picked opens a bar at the bottom whose 생성 / 수정 opens the item
+// slots, those with a motion badged, all shown; the preview column shows the item picked moving as it is saved (as the
+// editor opens it: an accessory alone, a hair on 편집's avatar); an item picked opens a bar at the bottom whose 생성 / 수정 opens the item
 // editor (mode "itemedit", #panel-itemedit) on it: its saved settings as a plan (연출안, POST api/item-motion/item:
 // pipeline/item_plan.py's plan_of_rules), shown as a card like 모션 만들기's: a moving part an item, in sentences, with
 // what it keeps or borrows, where it moves (picked on the preview's boxes: no element names shown), its choices (one
@@ -36,10 +37,13 @@
     "위의 요청 글로 연출안을 새로 받습니다. 저장된 움직임은 그대로 남습니다.\n\n" +
     "지금 연출안을 고쳐서 쓰려면 「취소」를 누르고 연출안 아래의 「다시 다듬기」를 누르세요.";
   const itemsSlotOf = { hairitems: "hair", accitems: "headwear", bodyitems: "bddeco" };  // (the slot each tab shows: kept as it was left)
-  // 헤어: what a hair does, as the server told it (api/item-motion/item), by hair: the bar's (asked once a hair, again
-  // after a save); the motion the editor previews a hair in (#itemedit-motion; the server's pick first)
-  const itemsHairInfo = {};
-  const itemsHairFailed = {};  // (a hair the server did not tell: why, said on the bar; asked again when picked again)
+  // the item picked in a list as the server told it (api/item-motion/item: its saved settings as a plan, a hair's
+  // places): the list's preview and a hair's bar (asked once an item, again after a save); the motion the editor
+  // previews a hair in (#itemedit-motion; the server's pick first)
+  const itemsListInfo = {};
+  const itemsListFailed = {};  // (an item the server did not tell: why, said; asked again when picked again)
+  const itemsListAsking = {};  // (an item being asked: its request, which the editor opened meanwhile waits for)
+  let itemsListToken = 0, itemsListShown = null;  // (the list's preview asked last; the item it plays)
   let itemsHairMotion = null;
   const HAIR_PARTS = { front: "앞머리", back: "뒷머리" };
   const HAIR_STRENGTHS = { weak: "약하게", normal: "보통", strong: "세게" };
@@ -98,7 +102,10 @@
   }
   function leaveItems() {
     $("item-overlay").hidden = true;
+    $("items-list-hint").hidden = true;
     itemsToken++;
+    itemsListToken++;
+    itemsListShown = null;  // (another tab draws the frame: the list plays its item anew when it is back)
     clearTimeout(itemsTimer);
   }
   function dropItem() {
@@ -139,23 +146,71 @@
   }
   // an item picked in the list: its bar at the bottom (nothing asked of the server till 생성 or 수정)
   function pickListItem(id) {
-    const ask = mode === "hairitems" && !itemsHairInfo[id];  // (a hair not told yet, or not told last time: asked)
-    if (ask) delete itemsHairFailed[id];
+    const ask = SERVER && !itemsListInfo[id];  // (not told yet, or not told last time: asked)
+    if (ask) delete itemsListFailed[id];
     itemsPicked = id;
     itemsActionsClosed = false;
     renderItemsList();
     renderItemsActions();
-    if (ask) askHairInfo(id);
+    renderListPreview();
+    if (ask) askListInfo(id);
   }
-  // a hair's bar: what it does asked of the server once (the bar says 「불러오는 중…」 meanwhile)
-  async function askHairInfo(id) {
+  // the item picked asked of the server once (its preview and a hair's bar say 「불러오는 중…」 meanwhile)
+  async function askListInfo(id) {
+    const asked = fetchJson("api/item-motion/item", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                      body: JSON.stringify({ item: id }) });
+    itemsListAsking[id] = asked.catch(() => null);
     try {
-      itemsHairInfo[id] = await fetchJson("api/item-motion/item", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                                     body: JSON.stringify({ item: id }) });
+      itemsListInfo[id] = await asked;
     } catch (e) {
-      itemsHairFailed[id] = e.message;  // (not kept as its answer: picked again, it is asked again)
+      itemsListFailed[id] = e.message;  // (not kept as its answer: picked again, it is asked again)
+    } finally {
+      delete itemsListAsking[id];
     }
-    if (itemsPicked === id) renderItemsActions();
+    if (itemsPicked !== id || !itemsMode()) return;
+    renderItemsActions();
+    renderListPreview();
+  }
+  // the list's preview column: the item picked moving as it is saved, as the editor opens it (an accessory alone, cut
+  // to its area; a hair on 편집's avatar in the motion the server picks), its player under it, a line under it when it
+  // does not move (no motion, a hair too short to bend); or a line alone when there is none to show (nothing picked,
+  // being asked, failed). The one playing is not asked again
+  function sayListPreview(text) {
+    destroyAvatar($("frame"));
+    $("frame").style.background = "#fff";
+    $("player").hidden = true;
+    itemsListShown = null;
+    $("items-list-hint").textContent = text;
+    $("items-list-hint").hidden = !text;
+  }
+  async function renderListPreview() {
+    if (!itemsMode()) return;
+    const token = ++itemsListToken, id = itemsPicked;
+    const slot = id && (ITEM_TABS[mode] || []).find((k) => slots[k]?.items.some((i) => i.id === id));
+    const info = slot && itemsListInfo[id];
+    if (!SERVER) return sayListPreview("");
+    if (!slot) return sayListPreview("아이템을 고르면 그 아이템의 모션을 여기서 보여 줍니다");
+    if (!info) return sayListPreview(itemsListFailed[id] !== undefined ? `불러오지 못했습니다: ${itemsListFailed[id]}` : "불러오는 중…");
+    if (itemsListShown === id) return;
+    // (one that does not move is drawn all the same, a line under it saying why. Whether it moves is its saved
+    // settings': an effect alone, bubbles or a tail's sway, is no part on its card but moves)
+    const note = isHair(slot) ? (Object.keys(info.places || {}).length ? "" : "이 헤어는 짧아서 휘지 않습니다(고개와 함께만 움직입니다)")
+      : Object.keys(info.rules || {}).length ? "" : "이 아이템은 모션이 없습니다. 「생성」으로 만듭니다";
+    const alone = !isHair(slot) || !itemsFaceMoves();
+    try {
+      const got = await fetchJson("api/item-motion/preview", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ item: id, plan: info.plan, selection: itemsAvatar(), alone,
+                               ...(isHair(slot) ? { motion: info.motion } : {}) }) });
+      if (token !== itemsListToken || !itemsMode() || itemsPicked !== id) return;
+      if (!got.lottie) return sayListPreview("조각이 없는 아이템이 있어 재생하지 못했습니다");
+      $("items-list-hint").textContent = note;
+      $("items-list-hint").hidden = !note;
+      playItemsLottie(got.lottie, alone);
+      itemsListShown = id;
+      $("player").hidden = false;
+    } catch (e) {
+      if (token === itemsListToken) sayListPreview(`프리뷰를 만들지 못했습니다: ${e.message}`);
+    }
   }
   // the bar of the item picked, as the 아바타 tab's (#motion-actions): 「백아이템 · backitem004」, whether it moves, and
   // 생성 (no motion yet) or 수정; none when nothing is picked or it was closed
@@ -168,7 +223,7 @@
     $("items-actions-name").textContent = `${slotLabel(slot)} · ${itemsPicked}`;
     const edit = $("btn-items-edit");
     if (isHair(slot)) {  // (every hair bends: 수정, once the server told what it does; shut for one too short to bend)
-      const info = itemsHairInfo[itemsPicked], failed = itemsHairFailed[itemsPicked];
+      const info = itemsListInfo[itemsPicked], failed = itemsListFailed[itemsPicked];
       $("items-actions-state").textContent = info ? hairMotionText(info)
         : failed !== undefined ? `불러오지 못했습니다: ${failed}` : "불러오는 중…";
       edit.textContent = "수정";
@@ -191,11 +246,14 @@
     const token = ++itemsToken;
     itemsStatus("불러오는 중…");
     try {
-      const info = await fetchJson("api/item-motion/item", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                             body: JSON.stringify({ item: id }) });
+      // (opened from the list: what the list was told of it or is being told, not asked again; after a save: anew)
+      if (!keepCard && !itemsListInfo[id] && itemsListAsking[id]) await itemsListAsking[id];
+      const info = (!keepCard && itemsListInfo[id]) ||
+        await fetchJson("api/item-motion/item", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                  body: JSON.stringify({ item: id }) });
       if (token !== itemsToken) return;
       itemsInfo = info;
-      if (isHair(info.slot)) itemsHairInfo[id] = info;
+      itemsListInfo[id] = info;  // (the list's: what it is told is this)
       if (!keepCard || !itemsCard) {
         itemsCard = newCard(info.plan, { saved: true });
         itemsFocus = null;
@@ -578,7 +636,7 @@
         if (itemsFocus && !c.plan.items.some((i) => i.id === itemsFocus)) itemsFocus = null;
         addItemVersion("save", got.draftId, c.request, c.plan);
       }
-      delete itemsHairInfo[item];  // (a hair's bar: asked again)
+      delete itemsListInfo[item];  // (the list's preview and a hair's bar: asked again)
       await pickItem(item, { keepCard: true });
       pollJob(got.job.id).then(() => { if (itemsMode()) renderItemsList(); });
       return true;
@@ -610,7 +668,9 @@
     renderItemExports();
   }
   async function renderItemsPreview() {
+    if (itemsMode()) return renderListPreview();
     if (mode !== "itemedit") return;
+    $("items-list-hint").hidden = true;
     const token = ++itemsToken;
     renderItemsViews();
     renderItemsOverlay();

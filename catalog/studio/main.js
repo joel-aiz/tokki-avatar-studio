@@ -28,15 +28,16 @@
     $("panel-chat").hidden = mode !== "chat";
     $("panel-check").hidden = mode !== "check";
     $("panel-package").hidden = mode !== "package";
-    $("player").hidden = !["motion", "acting", "rig", "create", "itemedit"].includes(mode);  // (악세사리 · 바디템's list: no preview)
+    // (헤어 · 악세사리 · 바디템's list: shown by items.js once the item picked plays)
+    $("player").hidden = !["motion", "acting", "rig", "create", "itemedit"].includes(mode);
     $("motion-perf").hidden = mode !== "motion";
     $("toolbar").hidden = ["motion", "acting", "rig", "chat", "create", "itemedit"].includes(mode) || itemsMode();  // these tabs play the avatar, not the editor
     $("frame").hidden = mode === "chat";  // (the chat's two avatars are on its panel)
     $("layers-box").hidden = $("selection-box").hidden = mode !== "edit";  // what the avatar is made of: for editing it
     // no preview column where the avatar is not what the tab is about (the chat has its own two; 세트 saves the one shown;
-    // the maker has the preview in its left column)
+    // the maker and the item editor have the preview in their left column; the items' lists show the item picked)
     document.querySelector("main.layout").classList.toggle("wide", ["chat", "check", "lab", "package", "create", "history",
-                                                                     "itemedit"].includes(mode) || itemsMode());
+                                                                     "itemedit"].includes(mode));
     if (mode !== "chat") { stopChat(); ["me", "other"].forEach((w) => destroyAvatar($(`chat-frame-${w}`))); }
     if (mode !== "rig") rigStopEngine();
     $("save-form").classList.remove("open");

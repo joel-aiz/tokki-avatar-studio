@@ -29,6 +29,8 @@
 //                 닫기 gives 연출안 받기 back
 //   hair-list     헤어's list: one slot, a hair picked asks what it does once and its bar says it; one too short to bend
 //                 shuts 수정
+//   list-preview  the list's left column: a hint till an item is picked, then the item moving as it is saved (an
+//                 accessory alone, a hair on the avatar in the server's motion), not asked again for the one shown
 //   hair-retry    a hair's bar when the server did not answer: said, 수정 open, asked again on the next pick
 //   hair-editor   the editor on a hair: the avatar by default, a motion box to preview it in, the whole part as where it
 //                 moves, a strength picked saved; an accessory after it: alone, no motion box
@@ -297,12 +299,14 @@ const ITEM_AI = () => {
                         { id: "skip", label: "빼고 만들기", about: "이 요청은 빼고 나머지를 만듭니다", adds: false }] }];
   return plan;
 };
-const ITEM_INFO = () => ({ item: "backitem004", slot: "bditem", rules: {}, layers: [], mid: 272.5, plan: ITEM_SAVED(),
+const ITEM_INFO = () => ({ item: "backitem004", slot: "bditem", rules: { flap_L: { ids: ["Union"], side: "L" },
+  flap_R: { ids: ["Union"], side: "R" } }, layers: [], mid: 272.5, plan: ITEM_SAVED(),
   elements: [{ n: 1, id: "Union", layer: "back_bditem", box: [100, 100, 440, 300], across: true },
              { n: 2, id: "Star", layer: "back_bditem", box: [200, 150, 250, 200], across: false }] });
 let itemPlanAnswer = null;  // (what an item plan job's result plan is: ITEM_AI() when none)
 let itemPreviewFails = false;  // (api/item-motion/preview refuses: a clash, 400)
 let hairInfoFails = 0;  // (api/item-motion/item fails this many times more for a hair: the server not answering)
+const itemInfoOverride = {};  // (api/item-motion/item's answer for these items in place of ITEM_INFO's)
 const ITEM_SLOT_ITEMS = { headwear: ["headwear029"], headitem: ["headitem001"], faceitem: ["faceitem001"], bddeco: ["item023"],
                           bditem: ["backitem004"], hair: ["hair017", "hair005"] };
 // a hair as api/item-motion/item tells it (hair_motion, hair_plan): hair017 bends in front and behind, hair005 is too short
@@ -388,6 +392,7 @@ sandbox.fetchJson = async (url, opts) => {
   if (url === "api/item-motion/item") {
     const asked = JSON.parse(opts.body);
     seen.itemInfos = [...(seen.itemInfos || []), asked];
+    if (itemInfoOverride[asked.item]) return itemInfoOverride[asked.item];
     if (asked.item.startsWith("hair") && hairInfoFails > 0) {
       hairInfoFails--;
       throw Object.assign(new Error("서버가 응답하지 않습니다"), { status: 500 });
@@ -827,7 +832,7 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     await idle();
     out.closed.yeses = seen.yeses.length;
   } else if (scenario === "item-list") {
-    // (the tab's own: its wide layout and hidden player are main.js's setMode, run in Chrome)
+    // (the tab's own: its layout and player are main.js's setMode, run in Chrome)
     vm.runInContext('accessoryMotionText = (id) => (manifest.accessories?.[id]?.length ? "날개 파닥임" : "")', sandbox);
     const bar = () => ({ hidden: element("items-actions").hidden, name: element("items-actions-name").textContent,
                          state: element("items-actions-state").textContent, button: element("btn-items-edit").textContent });
@@ -862,8 +867,43 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.short = bar();
     const changed = { ...HAIR_INFO("hair017"), saved: true, settings: { front: { follow: "off", wind: null },
                                                                        back: { follow: "strong", wind: "weak" } } };
-    vm.runInContext(`itemsHairInfo.hair017 = ${JSON.stringify(changed)}; pickListItem("hair017")`, sandbox);
+    vm.runInContext(`itemsListInfo.hair017 = ${JSON.stringify(changed)}; pickListItem("hair017")`, sandbox);
     out.saved = bar().state;
+  } else if (scenario === "list-preview") {
+    // the list's left column: a hint till an item is picked, then the item picked moving as it is saved (an accessory
+    // alone, a hair on the avatar in the motion the server picks), its player shown; one with nothing to move: said
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    const left = () => ({ hint: element("items-list-hint").hidden ? "" : element("items-list-hint").textContent,
+                          player: !element("player").hidden, previews: (seen.itemPreviews || []).length });
+    vm.runInContext('mode = "bodyitems"; leaveItems(); openItems(); renderItemsPreview()', sandbox);
+    out.before = left();
+    vm.runInContext('pickListItem("backitem004")', sandbox);
+    await settle();
+    const body = seen.itemPreviews[seen.itemPreviews.length - 1];
+    out.picked = { ...left(), item: body.item, alone: body.alone, motion: "motion" in body, parts: body.plan.items.length };
+    vm.runInContext('pickListItem("backitem004")', sandbox);
+    await settle();
+    out.again = left().previews;  // (the one shown: not asked again)
+    // an item whose motion is an effect alone (bubbles: no part on its card) moves: no line; one with none is drawn
+    // still, said
+    const none = { read: "", items: [], asks: [] };
+    itemInfoOverride.item023 = { ...ITEM_INFO(), item: "item023", slot: "bddeco", rules: { bubble: { layer: "bddeco" } }, plan: none };
+    itemInfoOverride.headwear029 = { ...ITEM_INFO(), item: "headwear029", slot: "headwear", rules: {}, plan: none };
+    vm.runInContext('pickListItem("item023")', sandbox);
+    await settle();
+    out.effect = left();
+    vm.runInContext('mode = "accitems"; leaveItems(); openItems(); pickListItem("headwear029")', sandbox);
+    await settle();
+    out.none = left();
+    vm.runInContext('mode = "hairitems"; leaveItems(); openItems(); renderItemsPreview()', sandbox);
+    out.otherTab = left();
+    vm.runInContext('pickListItem("hair017")', sandbox);
+    await settle();
+    const hair = seen.itemPreviews[seen.itemPreviews.length - 1];
+    out.hair = { ...left(), item: hair.item, alone: hair.alone, motion: hair.motion };
+    vm.runInContext('pickListItem("hair005")', sandbox);
+    await settle();
+    out.short = left();
   } else if (scenario === "hair-retry") {
     // the server did not answer once: said on the bar, 수정 left open, and the hair asked again when picked again
     const bar = () => ({ state: element("items-actions-state").textContent, disabled: element("btn-items-edit").disabled });

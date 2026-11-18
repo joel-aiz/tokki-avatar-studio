@@ -37,12 +37,15 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'backitem004'));
     await page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')]
       .find((c) => c.querySelector('.name')?.textContent === 'backitem004').click());
-    // the list: no preview column, no player; the bar of the item picked
+    // the list: the preview column with the item picked playing alone, its player; the bar of the item picked; the
+    // grid all shown (no height of its own to scroll in)
     await page.waitForFunction(() => !document.getElementById('items-actions').hidden);
+    await page.waitForFunction(() => window.__previews.length > 0 && !document.getElementById('player').hidden);
     out.list = await page.evaluate(() => ({
       preview: getComputedStyle(document.querySelector('.preview-col')).display, player: !document.getElementById('player').hidden,
       name: document.getElementById('items-actions-name').textContent, button: document.getElementById('btn-items-edit').textContent,
-      previews: window.__previews.length }));
+      previews: window.__previews.length, alone: window.__previews.at(-1).alone,
+      grid: getComputedStyle(document.getElementById('items-grid')).maxHeight }));
     await page.click('#btn-items-edit');
     await page.waitForSelector('#items-card .plan-item');
     out.editor = await page.evaluate(() => ({
