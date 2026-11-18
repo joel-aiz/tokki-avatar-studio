@@ -250,6 +250,8 @@ from svgpathtools import parse_path  # noqa: E402
 
 import accessories  # noqa: E402
 import catalog_rig  # noqa: E402
+import hair_motion  # noqa: E402
+import hair_plan  # noqa: E402
 import item_brief  # noqa: E402
 import item_plan  # noqa: E402
 import check_all  # noqa: E402
@@ -2327,6 +2329,8 @@ def create_preview(motion, selection):
 
 # ---------------------------------------------------------------- 악세사리 · 바디템 tabs: an item's own secondary motion
 ITEM_SLOTS = ("bditem", "bddeco", "headwear", "headitem", "faceitem")  # the slots whose items move on their own
+ITEM_EDIT_SLOTS = ITEM_SLOTS + (hair_motion.HAIR_SLOT,)  # and the hair, which bends (hair_motion): the 헤어 tab
+HAIR_PREVIEW_MOTION = "tease"  # the motion a hair is previewed in till the designer picks another (its head turns)
 # the avatar an item is previewed on: the face, its skin colour and the hair of 편집's avatar (the client fills the
 # required slots' defaults), and the item
 ITEM_AVATAR_SLOTS = ("faceexpression", "faceexpression_palette", "hair", "hair_palette")
@@ -2337,12 +2341,12 @@ item_motion_lock = threading.Lock()  # one item rigged for a preview, or one sav
 
 
 def item_slot(catalog, item):
-    """The slot (ITEM_SLOTS) of an item of the catalog; ValueError (Korean) otherwise."""
+    """The slot (ITEM_EDIT_SLOTS) of an item of the catalog; ValueError (Korean) otherwise."""
     if not isinstance(item, str):
         raise ValueError("item은 아이템 id(글)여야 합니다")
-    slot = next((s for s in ITEM_SLOTS if catalog.item(s, item)), None)
+    slot = next((s for s in ITEM_EDIT_SLOTS if catalog.item(s, item)), None)
     if slot is None:
-        raise ValueError(f"움직임을 넣을 수 있는 아이템이 아닙니다: {item[:64]} (악세사리·바디템만)")
+        raise ValueError(f"움직임을 넣을 수 있는 아이템이 아닙니다: {item[:64]} (헤어·악세사리·바디템만)")
     return slot
 
 
@@ -2423,6 +2427,8 @@ def item_motion_info(body):
     catalog = Catalog()
     item = body.get("item")
     slot = item_slot(catalog, item)
+    if slot == hair_motion.HAIR_SLOT:
+        return hair_motion_info(catalog, item)
     layers = item_layers(catalog, slot, item)
     rules = accessories.load().get(item, {})
     generated = {k for ks in accessories.GENERATED.values() for k in ks}
@@ -2443,7 +2449,10 @@ def item_rules_of_body(catalog, slot, item, body, saving=False):
     else its "rules" (clean_item_rules). A plan saved must have every ask's way picked and none that adds a part
     (item_plan.plan_block: ValueError with its sentence). -> (rules, fixes, the plan as these settings are: its parts
     kept, each its source the kind it was written as (an own move's u_<item>_<n>), cleaned over them; None for
-    "rules"). A card saved goes on as that plan: a second save keeps what its parts hang on (hand, piece, cut)."""
+    "rules"). A card saved goes on as that plan: a second save keeps what its parts hang on (hand, piece, cut). A
+    hair's: hair_settings_of_body."""
+    if slot == hair_motion.HAIR_SLOT:
+        return hair_settings_of_body(catalog, item, body, saving)
     if "plan" in body:
         layers = item_layers(catalog, slot, item)
         elements = item_brief.elements_of(layers)
@@ -2478,9 +2487,12 @@ def clean_item_plan_request(body):
     if len(request) > CREATE_REQUEST_MAX:
         raise ValueError(f"요청은 {CREATE_REQUEST_MAX}자까지 쓸 수 있습니다")
     card, card_request = body.get("plan"), body.get("planRequest")
-    if card is not None:
+    if card is not None and slot == hair_motion.HAIR_SLOT:
+        card, _ = hair_plan.clean_plan(card, hair_places(catalog, item), hair_motion.settings_for(item))
+    elif card is not None:
         layers = item_layers(catalog, slot, item)
         card, _ = item_plan.clean_plan(card, item_brief.elements_of(layers), accessories.load().get(item, {}))
+    if card is not None:
         if card_request is not None and (not isinstance(card_request, str) or len(card_request) > CREATE_REQUEST_MAX):
             raise ValueError("planRequest는 그 연출안을 받은 요청 글이어야 합니다")
     elif card_request is not None:
@@ -2505,17 +2517,22 @@ def run_item_plan(job, progress):
     progress(0, 2, "Claude에게 아이템 연출안을 묻는 중")
     layers = item_layers(catalog, slot, item)
     elements = item_brief.elements_of(layers)
-    rules = accessories.load().get(item, {})
+    hair = slot == hair_motion.HAIR_SLOT
+    rules = hair_motion.settings_for(item) if hair else accessories.load().get(item, {})
+    places = hair_places(catalog, item, layers) if hair else None
+    picture = item_brief.item_picture(catalog, slot, item, elements)
     try:
-        got = motion_ai.ask_item_plan(inputs["request"], item, layers, rules,
-                                      item_brief.item_picture(catalog, slot, item, elements), card,
-                                      inputs["cardRequest"])
+        if hair:
+            got = motion_ai.ask_hair_plan(inputs["request"], item, places, rules, picture, card, inputs["cardRequest"])
+        else:
+            got = motion_ai.ask_item_plan(inputs["request"], item, layers, rules, picture, card, inputs["cardRequest"])
     except motion_ai.MotionAIError as e:
         raise JobFailed(f"Claude에게 연출안을 받지 못했습니다: {e}") from None
     job["usage"] = got["usage"]
     progress(1, 2, "받은 연출안을 검사하는 중")
     try:
-        plan, fixes = item_plan.clean_plan(got["plan"], elements, rules)
+        plan, fixes = hair_plan.clean_plan(got["plan"], places, rules) if hair else \
+            item_plan.clean_plan(got["plan"], elements, rules)
     except ValueError:
         raise JobFailed("AI가 준 연출안을 쓸 수 없습니다. 다시 물어 주세요") from None
     if card is not None:
@@ -2528,7 +2545,8 @@ def run_item_plan(job, progress):
 
 
 # 편집 탭's names of the item slots (catalog tabs), as the history tab says an item's work
-ITEM_SLOT_LABELS = {"bditem": "백아이템", "bddeco": "아이템", "headwear": "헤드웨어", "headitem": "헤드템", "faceitem": "페이스템"}
+ITEM_SLOT_LABELS = {"bditem": "백아이템", "bddeco": "아이템", "headwear": "헤드웨어", "headitem": "헤드템", "faceitem": "페이스템",
+                    "hair": "헤어"}
 ITEM_DRAFT_KINDS = ("plan", "save")
 item_drafts_lock = threading.Lock()  # (a version written and the oldest pruned: one at a time)
 
@@ -2708,6 +2726,8 @@ def item_motion_preview(body):
     catalog = Catalog()
     item = body.get("item")
     slot = item_slot(catalog, item)
+    if slot == hair_motion.HAIR_SLOT:
+        return hair_motion_preview(catalog, item, body, alone)
     rules, fixes, _ = item_rules_of_body(catalog, slot, item, body)
     selection = clean_draft_selection(body.get("selection"))
     avatar = {k: v for k, v in selection.items() if k not in ITEM_SLOTS}
@@ -2755,6 +2775,8 @@ def item_motion_save(body):
     request, from_id = body.get("request", ""), clean_version_from(body)
     if not isinstance(request, str) or len(request) > CREATE_REQUEST_MAX:
         raise ValueError(f"request는 그 연출안을 받은 요청 글이어야 합니다 ({CREATE_REQUEST_MAX}자까지)")
+    if slot == hair_motion.HAIR_SLOT:
+        return hair_motion_save(catalog, item, body, request, from_id)
     rules, fixes, plan = item_rules_of_body(catalog, slot, item, body, saving=True)
     with item_motion_lock:
         config = accessories.load(accessories.ACCESSORY_PARTS)
@@ -2767,6 +2789,98 @@ def item_motion_save(body):
     draft_id = keep_item_draft(item, slot, plan, request=request.strip(), kind="save", from_id=from_id) \
         if plan is not None else None
     return {"item": item, "rules": rules, "fixes": fixes, "job": summary(job), "draftId": draft_id, "plan": plan}
+
+
+# ---------------------------------------------------------------- 헤어 tab: a hair's bending (hair_motion, hair_plan)
+def hair_places(catalog, item, layers=None):
+    """{"front" / "back": [element numbers]} of the hair's parts that bend (hair_motion.parts_of): the elements of
+    their layers, numbered as item_brief.elements_of numbers the hair's (the preview's boxes, the AI's picture)."""
+    elements = item_brief.elements_of(layers if layers is not None else item_layers(catalog, hair_motion.HAIR_SLOT, item))
+    out = {}
+    for part, keys in hair_motion.parts_of(hair_motion.catalog_points(catalog, item)).items():
+        numbers = [e["n"] for e in elements if e["layer"] in keys]
+        if numbers:
+            out[part] = numbers
+    return out
+
+
+def hair_motion_info(catalog, item):
+    """POST /api/item-motion/item for a hair -> {"item", "slot": "hair", "settings" (hair_motion.settings_for),
+    "saved" (whether the file has it), "places" (hair_places: none for a hair too short to bend), "layers",
+    "elements", "plan" (its settings as a plan: hair_plan.plan_of_settings, cleaned), "motions" ([{"name", "label"}]
+    the studio's: what it may be previewed in), "motion" (HAIR_PREVIEW_MOTION), "mid"}."""
+    layers = item_layers(catalog, hair_motion.HAIR_SLOT, item)
+    places = hair_places(catalog, item, layers)
+    settings = hair_motion.settings_for(item)
+    plan, _ = hair_plan.clean_plan(hair_plan.plan_of_settings(settings, places), places, settings)
+    labels = catalog_rig.motion_labels()
+    motions = [{"name": name, "label": str(labels[name][1]) if labels.get(name) else name}
+               for name in catalog_rig.all_motions()]
+    return {"item": item, "slot": hair_motion.HAIR_SLOT, "settings": settings, "saved": item in hair_motion.load(),
+            "places": places, "layers": layers, "elements": item_brief.elements_of(layers), "plan": plan,
+            "motions": motions, "motion": HAIR_PREVIEW_MOTION, "mid": accessories.MID_X}
+
+
+def hair_settings_of_body(catalog, item, body, saving=False):
+    """(the hair's settings of a preview's or a save's body, what was fitted, the plan as these settings are or None):
+    its "plan" turned into settings (hair_plan.clean_plan over the hair's saved settings, then settings_of_plan; a
+    plan saved must have every ask's way picked: item_plan.plan_block), else its "settings" (hair_motion.clean_settings).
+    ValueError (Korean) otherwise."""
+    if "plan" in body:
+        places = hair_places(catalog, item)
+        plan, fixes = hair_plan.clean_plan(body["plan"], places, hair_motion.settings_for(item))
+        stop = item_plan.plan_block(plan) if saving else ""
+        if stop:
+            raise ValueError(stop)
+        settings = hair_plan.settings_of_plan(plan, places)
+        kept = [i for i in plan["items"] if not i["removed"]]
+        as_saved, _ = hair_plan.clean_plan({**plan, "items": kept}, places, settings)
+        return settings, fixes, as_saved
+    return hair_motion.clean_settings(body.get("settings")), [], None
+
+
+def hair_motion_preview(catalog, item, body, alone):
+    """POST /api/item-motion/preview for a hair {"item", "plan" or "settings", "motion"? (a motion of the studio's,
+    HAIR_PREVIEW_MOTION when none), "selection", "alone"?} -> {"lottie", "frames", "missing", "made", "fixes",
+    "settings", "box"}: the selection's face, skin and hair slots with this hair, moving by the motion, the hair bending
+    by those settings (catalog_rig.hair_preview: live, as acting composes); the avatar's items made first when they
+    are not. With "alone" the hair by itself, cut to its area (item_box, crop_lottie)."""
+    settings, fixes, _ = hair_settings_of_body(catalog, item, body)
+    name = body.get("motion", HAIR_PREVIEW_MOTION)
+    motions = catalog_rig.all_motions()
+    if not isinstance(name, str) or name not in motions:
+        raise ValueError("프리뷰 모션을 찾지 못했습니다: 스튜디오의 모션 이름이어야 합니다")
+    motion = motions[name]
+    selection = clean_draft_selection(body.get("selection"))
+    chosen = {**{k: v for k, v in selection.items() if k not in ITEM_EDIT_SLOTS}, hair_motion.HAIR_SLOT: item}
+    with stage("ensure"):
+        made = ensure_items(catalog, [chosen], "헤어 모션 준비")
+    with acting_lock, stage("compose"):
+        if acting_state["head_box"] is None:
+            acting_state["head_box"] = catalog_rig.reference_head_box(catalog)
+        lottie, missing = catalog_rig.hair_preview(catalog, chosen, item, settings, motion, acting_state["head_box"],
+                                                   acting_state["rigs"], alone=alone)
+    from catalog_scene import CANVAS
+    box = [0, 0, *CANVAS]
+    if alone:
+        box = item_box(item_layers(catalog, hair_motion.HAIR_SLOT, item), drawn_box(lottie) if lottie else None)
+        if lottie:
+            lottie = crop_lottie(lottie, box)
+    return {"lottie": lottie, "frames": motion.frames, "missing": missing, "made": ["/".join(s) for s in made],
+            "fixes": fixes, "settings": settings, "box": box}
+
+
+def hair_motion_save(catalog, item, body, request, from_id):
+    """POST /api/item-motion/save for a hair -> {"item", "settings", "fixes", "job", "draftId", "plan"}: its settings
+    (hair_settings_of_body) written to catalog/hair_motion.json (hair_motion.save_settings: the defaults take it out),
+    the hair rigged again for every motion (a generate job, forced), a plan saved kept as a version of kind "save"."""
+    settings, fixes, plan = hair_settings_of_body(catalog, item, body, saving=True)
+    with item_motion_lock:
+        hair_motion.save_settings(item, settings)
+    job = new_job([(hair_motion.HAIR_SLOT, item)], None, True, f"헤어 모션 저장: {item}")
+    draft_id = keep_item_draft(item, hair_motion.HAIR_SLOT, plan, request=request.strip(), kind="save",
+                               from_id=from_id) if plan is not None else None
+    return {"item": item, "settings": settings, "fixes": fixes, "job": summary(job), "draftId": draft_id, "plan": plan}
 
 
 def user_motion_action(body):
@@ -3146,12 +3260,21 @@ def pipeline_mtime():
     return max((p.stat().st_mtime for p in PIPELINE_DIR.glob("*.py")), default=0.0)
 
 
+def hair_settings_mtime():
+    """The time catalog/hair_motion.json was written (0 when there is none): the 헤어 tab's saves."""
+    try:
+        return hair_motion.HAIR_MOTION.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
 def get_store_info(run=subprocess.run, mtime_fn=pipeline_mtime):
     """catalog_rig.store_info(), from a fresh subprocess (pipeline/catalog_rig.py --store-info),
     so edits to the rig or the motions apply without restarting the server. Cached until a
-    pipeline file's mtime changes or a motion made in the studio is saved, replaced or deleted (the user_motions
-    folder's time), so a repeated /api/manifest does not re-run the pipeline."""
-    mtime = (mtime_fn(), user_motions.dir_mtime())
+    pipeline file's mtime changes, a motion made in the studio is saved, replaced or deleted (the user_motions
+    folder's time) or a hair's settings are saved (its fragments are made from them: catalog_rig.wanted_hash), so a
+    repeated /api/manifest does not re-run the pipeline."""
+    mtime = (mtime_fn(), user_motions.dir_mtime(), hair_settings_mtime())
     with store_info_lock:
         if _store_info_cache["data"] is not None and _store_info_cache["mtime"] == mtime:
             return _store_info_cache["data"]

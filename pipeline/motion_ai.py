@@ -1265,3 +1265,21 @@ def ask_item_plan(request, item, layers, rules, picture, card=None, card_request
     else:
         plan, usage = _ask_claude_code(system, content, model, ITEM_PLAN_EFFORT, item_plan.PLAN_SCHEMA)
     return {"plan": plan, "usage": usage, "mode": mode}
+
+
+def ask_hair_plan(request, item, places, settings, picture, card=None, card_request=None):
+    """{"plan": the hair's plan as answered (hair_plan.PLAN_SCHEMA; to be checked with hair_plan.clean_plan), "usage",
+    "mode"}: as ask_item_plan (ITEM_PLAN_EFFORT, at most ITEM_PLAN_MAX_TOKENS), with the hair's picture, the parts that
+    bend and their element numbers (`places`), its settings and, to refine, the plan the designer has open (card) with
+    the request it was asked with (card_request). The fake connection answers the settings there are as a plan
+    (hair_plan.fake_plan). MotionAIError (Korean) when it cannot ask or the answer is no JSON object."""
+    import hair_plan
+    mode, model = local_settings.mode(), local_settings.model()
+    if mode == "fake":
+        return {"plan": hair_plan.fake_plan(settings, places), "usage": _usage(0, 0, cost=0.0), "mode": mode}
+    system, content = hair_plan.build_messages(request, item, places, settings, picture, card, card_request)
+    if mode == "api":
+        plan, usage = _ask_api(system, content, model, ITEM_PLAN_EFFORT, hair_plan.PLAN_SCHEMA, ITEM_PLAN_MAX_TOKENS)
+    else:
+        plan, usage = _ask_claude_code(system, content, model, ITEM_PLAN_EFFORT, hair_plan.PLAN_SCHEMA)
+    return {"plan": plan, "usage": usage, "mode": mode}
