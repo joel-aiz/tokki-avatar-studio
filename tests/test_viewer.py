@@ -239,6 +239,10 @@ def test_an_items_plan_card_is_used_in_chrome(store, tmp_path):  # noqa: F811
     assert out["asked"] == {"shown": True, "title": "연출안을 다시 생성할까요?"} and out["cancelled"] is True, out
     assert out["stayed"] is True and out["left"] == {"list": True, "stage": False, "bar": True}, out
     assert out["dialogs"] == ["backitem004의 저장하지 않은 연출안을 버릴까요?"] * 2, out["dialogs"]
+    # 헤어: a hair picked, its bar saying what it does, 수정 opening it on the avatar with a motion to preview it in
+    assert out["hair"] == {"state": "앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통", "button": "수정", "disabled": False,
+                           "pressed": "hairitems", "motionBox": True, "motion": "tease", "alone": False,
+                           "titles": ["앞머리 · 따라 출렁", "뒷머리 · 따라 출렁"]}, out["hair"]
 
 
 def test_every_tab_opens_without_a_script_error(store, tmp_path):  # noqa: F811
@@ -258,9 +262,10 @@ def every_tab_opens(server):
                          check=True, capture_output=True, text=True, cwd=ROOT).stdout
     shown = json.loads(out)
     assert shown["errors"] == []
-    assert shown["modes"] == ["edit", "saved", "motion", "accitems", "bodyitems", "rig", "lab", "history", "acting", "chat",
-                              "check", "package"]
-    panel = {"accitems": "panel-items", "bodyitems": "panel-items"}  # (악세사리 and 바디템: one panel, their own slots)
+    assert shown["modes"] == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "lab", "history",
+                              "acting", "chat", "check", "package"]
+    # (헤어, 악세사리 and 바디템: one panel, their own slots)
+    panel = {"hairitems": "panel-items", "accitems": "panel-items", "bodyitems": "panel-items"}
     assert all(panels == [panel.get(m, f"panel-{m}")] for m, panels in shown["tabs"].items()), shown["tabs"]
     base = server.rsplit("/", 1)[0]
     for path, cached in (("studio/main.js", False), ("rig_engine.js", False), ("vendor/lottie.min.js", True)):

@@ -113,6 +113,23 @@ const puppeteer = require('../tools/node_modules/puppeteer-core');
     out.left = await page.evaluate(() => ({ list: !document.getElementById('panel-items').hidden,
       stage: document.getElementById('frame').closest('#itemedit-stage') !== null, bar: !document.getElementById('items-actions').hidden }));
     out.dialogs = dialogs;
+    // 헤어: hair017 picked (the server tells what it does), 수정: the editor on the avatar, a motion box to preview it in
+    await page.click('#modes button[data-mode="hairitems"]');
+    await page.waitForFunction(() => [...document.querySelectorAll('#items-grid .cell .name')].some((n) => n.textContent === 'hair017'));
+    await page.evaluate(() => [...document.querySelectorAll('#items-grid .cell')]
+      .find((c) => c.querySelector('.name')?.textContent === 'hair017').click());
+    await page.waitForFunction(() => document.getElementById('items-actions-state').textContent !== '불러오는 중…');
+    const hairBar = await page.evaluate(() => ({ state: document.getElementById('items-actions-state').textContent,
+      button: document.getElementById('btn-items-edit').textContent, disabled: document.getElementById('btn-items-edit').disabled }));
+    const seenPreviews = await page.evaluate(() => window.__previews.length);
+    await page.click('#btn-items-edit');
+    await page.waitForFunction(() => [...document.querySelectorAll('#items-card .plan-item-head > b')].some((b) => b.textContent.startsWith('앞머리')));
+    await page.waitForFunction((n) => window.__previews.length > n, {}, seenPreviews);
+    out.hair = { ...hairBar, ...(await page.evaluate(() => ({
+      pressed: document.querySelector('#modes button[aria-pressed="true"]').dataset.mode,
+      motionBox: !document.getElementById('itemedit-motion').hidden, motion: window.__previews.at(-1).motion,
+      alone: window.__previews.at(-1).alone,
+      titles: [...document.querySelectorAll('#items-card .plan-item-head > b')].map((b) => b.textContent) }))) };
     process.stdout.write(JSON.stringify(out));
   } finally {
     await browser.close();

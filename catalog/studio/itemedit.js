@@ -23,7 +23,9 @@
     const slot = Object.values(ITEM_TABS).flat().find((k) => slots[k]?.items.some((i) => i.id === id));
     itemEditTab = itemsMode() ? mode : itemTabOf(slot);
     dropItem();
-    itemsAlone = true;
+    itemsAlone = !isHair(slot);  // (a hair alone is hard to read: on the avatar by default)
+    itemsHairMotion = null;
+    $("itemedit-motion").hidden = true;  // (a hair's: shown once it is told)
     itemsAnim = null;
     itemsLottie = null;
     itemVersions = [];

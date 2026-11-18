@@ -170,14 +170,14 @@ def test_opening_a_work_puts_its_drafts_in_the_history_and_plays_the_one_picked(
 def test_the_history_tab_comes_after_the_joints_lab():
     html = (ROOT / "catalog" / "viewer.html").read_text()
     modes = re.findall(r'<button type="button" data-mode="(\w+)"', html)
-    assert modes == ["edit", "saved", "motion", "accitems", "bodyitems", "rig", "lab", "history", "acting", "chat",
-                     "check", "package"], modes
+    assert modes == ["edit", "saved", "motion", "hairitems", "accitems", "bodyitems", "rig", "lab", "history", "acting",
+                     "chat", "check", "package"], modes
     assert '<button type="button" data-mode="history" aria-pressed="false">히스토리</button>' in html
     assert re.search(r'id="panel-history"[^>]*\bhidden\b', html) and 'id="history-offline"' in html
     assert html.index('src="studio/brief.js"') < html.index('src="studio/history.js"') < html.index('src="studio/main.js"')
-    assert "움직임 (아바타, 악세사리, 바디템, 리깅, 모아보기, 히스토리)" in html
+    assert "움직임 (아바타, 헤어, 악세사리, 바디템, 리깅, 모아보기, 히스토리)" in html
     # (the 움직임 group: 아바타 first, then the items' tabs as 편집 groups them)
-    for mode, label in (("motion", "아바타"), ("accitems", "악세사리"), ("bodyitems", "바디템")):
+    for mode, label in (("motion", "아바타"), ("hairitems", "헤어"), ("accitems", "악세사리"), ("bodyitems", "바디템")):
         assert f'<button type="button" data-mode="{mode}" aria-pressed="false">{label}</button>' in html
 
 
@@ -1320,6 +1320,37 @@ def test_a_failed_preview_stops_the_draft_shown_before():
     out = run("preview-fail")
     assert out["stills"] == 1 and out["played"] == 0, out
     assert "미리보기를 만들지 못했습니다" in out["status"] and "v2" in out["status"], out
+
+
+# ---------------------------------------------------------------- 헤어 (items.js, itemedit.js for a hair)
+def test_the_hair_tab_lists_hairs_and_its_bar_says_what_moves():
+    """헤어 has one slot (no chips). A hair picked asks the server once what it does (every hair bends by default) and
+    the bar says it per part; 수정 waits for it, and a hair too short to bend has it shut. A hair a designer changed
+    reads 「고침 · 」 first."""
+    out = run("hair-list")
+    assert out["chips"] is True, out
+    assert out["loading"] == {"hidden": False, "name": "헤어 · hair017", "state": "불러오는 중…", "button": "수정",
+                              "disabled": True}, out["loading"]
+    assert out["long"] == {"hidden": False, "name": "헤어 · hair017", "state": "앞머리 따라 출렁 보통 · 뒷머리 따라 출렁 보통",
+                           "button": "수정", "disabled": False, "asked": 1}, out["long"]
+    assert out["again"] == 1, out  # (asked once a hair)
+    assert out["short"]["state"] == "짧아서 움직이지 않음" and out["short"]["disabled"] is True, out["short"]
+    assert out["saved"] == "고침 · 앞머리 움직이지 않음 · 뒷머리 따라 출렁 세게, 바람 약하게", out["saved"]
+
+
+def test_the_hair_editor_previews_a_motion_and_picks_no_place():
+    """The editor on a hair: 「아바타에 입혀 보기」 by default (a hair alone is hard to read), a box of the studio's motions
+    to preview it in (the server's pick first), the card's parts moving whole (no boxes to pick, no side), a strength
+    picked sent with the save. An accessory opened after it is alone again, with no motion box."""
+    out = run("hair-editor")
+    o = out["opened"]
+    assert o["tab"] == "hairitems" and o["hidden"] is False and o["value"] == "tease", o
+    assert o["options"] == [["tease", "놀리기"], ["hop", "폴짝"]] and o["alone"] is False and o["motion"] == "tease", o
+    assert "앞머리 따라 출렁 보통" in o["item"], o
+    assert out["card"] == {"whole": True, "pick": False, "side": False}, out["card"]
+    assert out["hop"] == "hop", out
+    assert out["saved"] == {"item": "hair017", "strength": "strong"}, out["saved"]
+    assert out["accessory"] == {"hidden": True, "alone": True, "motion": False, "tab": "bodyitems"}, out["accessory"]
 
 
 # ---------------------------------------------------------------- 악세사리 · 바디템 (items.js)

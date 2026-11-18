@@ -27,6 +27,10 @@
 //   plan-anew     연출안 받기 with a card open reads 「다시 연출안 생성하기」 and asks first, every time (취소 / 다시 하기):
 //                 취소 sends nothing, 다시 하기 closes the card once the server took the ask (a refused one keeps it);
 //                 닫기 gives 연출안 받기 back
+//   hair-list     헤어's list: one slot, a hair picked asks what it does once and its bar says it; one too short to bend
+//                 shuts 수정
+//   hair-editor   the editor on a hair: the avatar by default, a motion box to preview it in, the whole part as where it
+//                 moves, a strength picked saved; an accessory after it: alone, no motion box
 //   item-list     악세사리 · 바디템's list: no preview (wide, no player), an item picked opens the bar at the bottom with
 //                 생성 (no motion) or 수정 (a motion), ✕ closes it, another tab lets the pick go
 //   item-card     악세사리 · 바디템 (items.js): each tab its own slots; an item's saved motion as a plan card (its parts in
@@ -298,7 +302,21 @@ const ITEM_INFO = () => ({ item: "backitem004", slot: "bditem", rules: {}, layer
 let itemPlanAnswer = null;  // (what an item plan job's result plan is: ITEM_AI() when none)
 let itemPreviewFails = false;  // (api/item-motion/preview refuses: a clash, 400)
 const ITEM_SLOT_ITEMS = { headwear: ["headwear029"], headitem: ["headitem001"], faceitem: ["faceitem001"], bddeco: ["item023"],
-                          bditem: ["backitem004"] };
+                          bditem: ["backitem004"], hair: ["hair017", "hair005"] };
+// a hair as api/item-motion/item tells it (hair_motion, hair_plan): hair017 bends in front and behind, hair005 is too short
+const HAIR_PART = (part, n) => ({ id: `${part}_follow`, title: `${part === "front" ? "앞머리" : "뒷머리"} · 따라 출렁`,
+  summary: "고개와 몸을 따라 끝이 출렁입니다", details: [], source: { kind: `${part}_follow`, text: "모든 헤어가 기본으로 하는 움직임입니다" },
+  part, kind: "follow", elements: [n], side: "", base: true, key: false,
+  options: [{ id: "now", label: "지금 그대로", about: "저장된 움직임을 그대로 둡니다", on: true, move: { strength: "normal" },
+              said: "고개와 몸을 따라 끝이 출렁입니다" }], removed: false, comment: "", revised: false });
+const HAIR_DEFAULT = { front: { follow: "normal", wind: null }, back: { follow: "normal", wind: null } };
+const HAIR_INFO = (id) => ({ item: id, slot: "hair", settings: HAIR_DEFAULT, saved: false, mid: 272.5, layers: [],
+  motions: [{ name: "tease", label: "놀리기" }, { name: "hop", label: "폴짝" }], motion: "tease",
+  ...(id === "hair005" ? { places: {}, elements: [], plan: { read: "", items: [], asks: [] } } : {
+    places: { front: [1], back: [2] },
+    elements: [{ n: 1, id: "Vector", layer: "front_hair", box: [140, 120, 400, 310], across: true },
+               { n: 2, id: "Vector_2", layer: "back_hair", box: [120, 250, 420, 506], across: true }],
+    plan: { read: "", items: [HAIR_PART("front", 1), HAIR_PART("back", 2)], asks: [] } }) });
 const sandbox = {
   console, Promise, Map, Set, JSON, Number, String, Math, Object, Array, Error, RegExp,
   performance: { now: () => Date.now() },
@@ -312,7 +330,7 @@ const sandbox = {
   slots: Object.fromEntries(Object.entries(ITEM_SLOT_ITEMS).map(([k, ids]) => [k, { items: ids.map((id) => ({ id })) }])),
   THUMBS: {}, accessoryMotionText: () => "",
   button: (text, pressed, onclick) => ({ text, pressed, onclick }),
-  slotLabel: (k) => ({ headwear: "헤드웨어", headitem: "헤드템", faceitem: "페이스템", bddeco: "아이템", bditem: "백아이템" }[k] || k),
+  slotLabel: (k) => ({ headwear: "헤드웨어", headitem: "헤드템", faceitem: "페이스템", bddeco: "아이템", bditem: "백아이템", hair: "헤어" }[k] || k),
   renderProgress() {}, pollJob: () => Promise.resolve(), openSettings() {},
   askYes: (title, text, opts) => { seen.yeses.push({ title, text, opts: opts ?? null }); return Promise.resolve(yesAnswer); },
   reportTiming() {},
@@ -366,8 +384,9 @@ sandbox.fetchJson = async (url, opts) => {
     return HISTORY_RESULT(id);
   }
   if (url === "api/item-motion/item") {
-    seen.itemInfos = [...(seen.itemInfos || []), JSON.parse(opts.body)];
-    return ITEM_INFO();
+    const asked = JSON.parse(opts.body);
+    seen.itemInfos = [...(seen.itemInfos || []), asked];
+    return asked.item.startsWith("hair") ? HAIR_INFO(asked.item) : ITEM_INFO();
   }
   if (url === "api/item-motion/plan") {
     seen.itemPlans = [...(seen.itemPlans || []), JSON.parse(opts.body)];
@@ -818,6 +837,55 @@ const idle = async () => { while (vm.runInContext("createJob", sandbox)) await n
     out.closed = bar().hidden;
     vm.runInContext('pickListItem("backitem004"); mode = "accitems"; openItems()', sandbox);
     out.otherTab = { picked: vm.runInContext("itemsPicked", sandbox), hidden: bar().hidden };
+  } else if (scenario === "hair-list") {
+    // 헤어: one slot (no chips); a hair picked asks what it does once, then the bar says it; one too short to bend shuts 수정
+    const bar = () => ({ hidden: element("items-actions").hidden, name: element("items-actions-name").textContent,
+                         state: element("items-actions-state").textContent, button: element("btn-items-edit").textContent,
+                         disabled: element("btn-items-edit").disabled });
+    vm.runInContext('mode = "hairitems"; openItems()', sandbox);
+    out.chips = element("items-slots").hidden;
+    vm.runInContext('pickListItem("hair017")', sandbox);
+    out.loading = bar();
+    await settle();
+    out.long = { ...bar(), asked: (seen.itemInfos || []).length };
+    vm.runInContext('pickListItem("hair017")', sandbox);
+    await settle();
+    out.again = (seen.itemInfos || []).length;
+    vm.runInContext('pickListItem("hair005")', sandbox);
+    await settle();
+    out.short = bar();
+    const changed = { ...HAIR_INFO("hair017"), saved: true, settings: { front: { follow: "off", wind: null },
+                                                                       back: { follow: "strong", wind: "weak" } } };
+    vm.runInContext(`itemsHairInfo.hair017 = ${JSON.stringify(changed)}; pickListItem("hair017")`, sandbox);
+    out.saved = bar().state;
+  } else if (scenario === "hair-editor") {
+    // the editor on a hair: the avatar by default, a motion to preview it in, the whole part (no boxes to pick), the
+    // strength picked sent; then an accessory: the item alone, no motion box
+    vm.runInContext('selection = {faceexpression: "faceexpression001-01"}', sandbox);
+    selectLike(element("itemedit-motion"), [], { replaced: true });
+    await openEditor("hairitems", "hair017");
+    const preview = () => seen.itemPreviews[seen.itemPreviews.length - 1];
+    const pick = element("itemedit-motion");
+    out.opened = { tab: vm.runInContext("itemEditTab", sandbox), hidden: pick.hidden, value: pick.value,
+                   options: pick.options().map(([v, text]) => [v, text]), alone: preview().alone, motion: preview().motion,
+                   item: element("itemedit-item").innerHTML };
+    const card = element("items-card").innerHTML;
+    out.card = { whole: card.includes("앞머리 전체") && card.includes("뒷머리 전체"), pick: card.includes('data-act="pick"'),
+                 side: card.includes('data-act="side"') };
+    pick.value = "hop";
+    pick.onchange();
+    await settle();
+    out.hop = preview().motion;
+    vm.runInContext(`itemsCard.plan.items[1].options = [{id: "strong", label: "세게", about: "", on: true, move: {strength: "strong"},
+      said: ""}]; itemsEdited()`, sandbox);
+    await settle();
+    await vm.runInContext("saveItemPlan()", sandbox);
+    await settle();
+    const saved = seen.itemSaves[seen.itemSaves.length - 1];
+    out.saved = { item: saved.item, strength: saved.plan.items[1].options[0].move.strength };
+    await vm.runInContext('openItemEditor("backitem004")', sandbox);
+    await settle();
+    out.accessory = { hidden: pick.hidden, alone: preview().alone, motion: "motion" in preview(), tab: vm.runInContext("itemEditTab", sandbox) };
   } else if (scenario === "item-card") {
     let shown = [];  // (the slot buttons the list was drawn with last)
     element("items-slots").replaceChildren = (...xs) => { shown = xs.map((x) => [x.text, x.pressed]); };

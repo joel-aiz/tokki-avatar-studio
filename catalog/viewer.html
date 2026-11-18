@@ -9,7 +9,7 @@
     편집         pick items by editor tab; the avatar on the left updates
     세트         저장한 세트: named combinations kept in sets/ (저장하기, set file export/import); pick one to load
                  랜덤으로 만들기: a grid of random avatars (chosen slots can stay as they are); pick one, save it as a set
-  The tabs are grouped by what they are for: 아바타 (편집, 세트), 움직임 (아바타, 악세사리, 바디템, 리깅, 모아보기, 히스토리), 연기 (액팅, 채팅),
+  The tabs are grouped by what they are for: 아바타 (편집, 세트), 움직임 (아바타, 헤어, 악세사리, 바디템, 리깅, 모아보기, 히스토리), 연기 (액팅, 채팅),
   출시 (점검, 패키지).
   The current combination is also kept in the page address (#...), so a reload
   or a bookmark reopens it.
@@ -771,6 +771,7 @@
   /* the item editor (itemedit.js): the preview's switch over it, the item in the right column */
   .itemedit-views { display: flex; gap: 6px; justify-content: flex-end; }
   .itemedit-views button { font-size: 12px; padding: 3px 10px; }
+  #itemedit-motion { font-size: 12px; max-width: 100%; }  /* (a hair's: the motion it is previewed in) */
   .itemedit-item { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1.5px solid var(--line);
                    border-radius: 10px; padding: 8px 10px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
   .itemedit-item .thumb { width: 56px; height: 56px; object-fit: contain; flex: 0 0 auto; }
@@ -793,6 +794,7 @@
       <button type="button" data-mode="saved" aria-pressed="false">세트 <span id="saved-count"></span></button></div>
     <div class="mode-group"><span class="mode-group-label">움직임</span>
       <button type="button" data-mode="motion" aria-pressed="false">아바타</button>
+      <button type="button" data-mode="hairitems" aria-pressed="false">헤어</button>
       <button type="button" data-mode="accitems" aria-pressed="false">악세사리</button>
       <button type="button" data-mode="bodyitems" aria-pressed="false">바디템</button>
       <button type="button" data-mode="rig" aria-pressed="false">리깅</button>
@@ -1213,6 +1215,8 @@
       </div>
       <div class="create-main">
         <div class="create-col create-stage" id="itemedit-stage">
+          <select id="itemedit-motion" hidden aria-label="프리뷰 모션"
+            title="이 모션을 재생하며 머리 움직임을 봅니다(머리는 고개와 몸을 따라 움직입니다)"></select>
           <div class="itemedit-views" id="itemedit-views" role="group" aria-label="프리뷰">
             <button type="button" id="btn-itemedit-alone" aria-pressed="true" title="아이템만 크게 봅니다">아이템만</button>
             <button type="button" id="btn-itemedit-avatar" aria-pressed="false">아바타에 입혀 보기</button>
