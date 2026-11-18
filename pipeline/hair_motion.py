@@ -56,6 +56,7 @@ STEP, PROBE = 0.25, 0.5                 # frames: the spring's step, the head's 
 # the gust: in over WIND_SPAN[0..1], out over [2..3] of the motion's length; flutter period and share; lift; the
 # end's lag in frames
 WIND_SPAN = (0.1, 0.35, 0.6, 0.9)
+WIND_MOST = 90  # frames: a longer motion (an acted script) has its gust over its first WIND_MOST, then is still
 FLUTTER = (16, 0.25)
 WIND_LIFT = 0.15
 WIND_LAG = 4
@@ -266,14 +267,18 @@ def _soft(v, limit):
     return limit * np.tanh(v / limit) if limit > 0 else 0.0 * v
 
 
-def _follow(rig, motion, base, sp, part, at, strength):
+def _grid(frames):
+    """The times the spring reads the head at: every STEP from -PROBE to frames + PROBE, held within 0..frames."""
+    half = int(round(PROBE / STEP))
+    return np.clip(np.arange(-half, frames * int(round(1 / STEP)) + half + 1) * STEP, 0, frames)
+
+
+def _follow(world, frames, sp, part, at, strength):
     """(frames + 1, 2): the lag of the point `at` of the way down what hangs, behind where the head takes it, in the
-    head's frame: a damped spring driven by the point's acceleration, cut softly to its reach, eased to rest at the end."""
-    frames = motion.frames
+    head's frame: a damped spring driven by the point's acceleration, cut softly to its reach, eased to rest at the end.
+    world: the head's (the part's bone's) matrices at _grid(frames)."""
     per = int(round(1 / STEP))
     half = int(round(PROBE / STEP))
-    times = np.clip(np.arange(-half, frames * per + half + 1) * STEP, 0, frames)
-    world = _world(rig, motion, base, times)
     rest = np.array([sp["x"], sp["root"] + at * sp["hang"], 1.0])
     target = (world @ rest)[:, :2]
     accel = (target[2 * half:] - 2 * target[half:-half] + target[:-2 * half]) / (PROBE * PROBE)  # at n*STEP, n = 0..
@@ -295,8 +300,9 @@ def _follow(rig, motion, base, sp, part, at, strength):
 
 
 def _wind(frames, sp, part, at, strength):
-    """(frames + 1, 2): the gust's push of the point `at` of the way down: once, to the screen's right, fluttering."""
-    a, b, c, d = (s * frames for s in WIND_SPAN)
+    """(frames + 1, 2): the gust's push of the point `at` of the way down: once, to the screen's right, fluttering;
+    over the motion's length, or its first WIND_MOST frames when it is longer (a move done once is short)."""
+    a, b, c, d = (s * min(frames, WIND_MOST) for s in WIND_SPAN)
     f = np.arange(frames + 1) - (WIND_LAG if at > 0.75 else 0)
     env = _smooth((f - a) / (b - a)) * _smooth((d - f) / (d - c))
     reach = REACH[part] * sp["hang"] * at * WIND_TIMES[strength]
@@ -304,18 +310,35 @@ def _wind(frames, sp, part, at, strength):
     return np.stack([x, -WIND_LIFT * reach * env], axis=1)
 
 
-def _lag(rig, motion, base, sp, part, at, part_settings):
-    out = np.zeros((motion.frames + 1, 2))
+def _lag(world, frames, sp, part, at, part_settings):
+    out = np.zeros((frames + 1, 2))
     if part_settings["follow"] != "off":
-        out += _follow(rig, motion, base, sp, part, at, part_settings["follow"])
+        out += _follow(world(), frames, sp, part, at, part_settings["follow"])
     if part_settings["wind"] is not None:
-        out += _wind(motion.frames, sp, part, at, part_settings["wind"])
+        out += _wind(frames, sp, part, at, part_settings["wind"])
     out[0] = out[-1] = 0.0
     return out
 
 
+@dataclasses.dataclass
+class _FrameTrack(Track):
+    """A track keyed at every whole frame 0..N, linear between: its value found at once. (Track.value looks for the key
+    from the first one: a hair baked a frame at a time over an acted script of thousands of frames took the square of
+    its length.)"""
+
+    def value(self, frame):
+        ks, last = self.keys, len(self.keys) - 1
+        if frame <= 0:
+            return np.asarray(ks[0][1], float)
+        if frame >= last:
+            return np.asarray(ks[last][1], float)
+        i = int(frame)
+        a, b = np.asarray(ks[i][1], float), np.asarray(ks[i + 1][1], float)
+        return a + (frame - i) * (b - a)
+
+
 def _track(values):
-    return Track([(f, [float(v[0]), float(v[1])]) for f, v in enumerate(values)], [LINEAR] * (len(values) - 1))
+    return _FrameTrack([(f, [float(v[0]), float(v[1])]) for f, v in enumerate(values)], [LINEAR] * (len(values) - 1))
 
 
 def _weights(base, mid, tip, root, hang):
@@ -348,15 +371,29 @@ def with_hair(rig, owned, motion, settings):
     new = copy.copy(rig)
     new.__dict__.pop("_world_cache", None)
     new.bones, new.skins = dict(rig.bones), dict(rig.skins)
-    tracks = {}
+    tracks, worlds = {}, {}
+    times = _grid(motion.frames)
+
+    def world_of(base):  # (the head's matrices once for every layer on it)
+        return lambda: worlds[base] if base in worlds else worlds.setdefault(base, _world(rig, motion, base, times))
     for part, which, sp in chains:
         name, base = part["name"], part["bone"]
         mid, tip = f"{name}_mid", f"{name}_tip"
         new.bones[mid] = Bone(mid, (sp["x"], sp["root"]), base)
         new.bones[tip] = Bone(tip, (sp["x"], sp["root"] + sp["hang"] / 2), mid)
         new.skins[name] = Skin(_weights(base, mid, tip, sp["root"], sp["hang"]), base=base)
-        at_mid = _lag(rig, motion, base, sp, which, 0.5, settings[which])
-        at_tip = _lag(rig, motion, base, sp, which, 1.0, settings[which])
+        at_mid = _lag(world_of(base), motion.frames, sp, which, 0.5, settings[which])
+        at_tip = _lag(world_of(base), motion.frames, sp, which, 1.0, settings[which])
         tracks[mid] = BoneMotion(translate=_track(at_mid))
         tracks[tip] = BoneMotion(translate=_track(at_tip - at_mid))
-    return new, dataclasses.replace(motion, bones={**motion.bones, **tracks})
+    moved = dataclasses.replace(motion, bones={**motion.bones, **tracks})
+    # the bake asks the bones of the chains at every whole frame, one at a time (Rig.world_matrix: each track's key
+    # looked for from the first: the square of the length over an acted script): worked out here at once, as its cache
+    frames = np.arange(motion.frames + 1)
+    bones = {b.name for part, _, _ in chains for b in new.chain(f"{part['name']}_tip")}
+    cache = {}
+    for name in bones:
+        mats = _world(new, moved, name, frames.astype(float))
+        cache.update({(name, int(f)): mats[f] for f in frames})
+    new._world_cache = (moved, cache)
+    return new, moved

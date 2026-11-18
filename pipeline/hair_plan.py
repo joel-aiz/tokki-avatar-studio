@@ -26,6 +26,7 @@ KIND_WORDS = {"follow": "따라 출렁", "wind": "바람 살랑"}
 STRENGTH_LABELS = {"weak": "약하게", "normal": "보통", "strong": "세게"}
 STRENGTH_WORDS = {"weak": "살짝 ", "normal": "", "strong": "크게 "}
 SOURCE_TEXT = {"follow": "모든 헤어가 기본으로 하는 움직임입니다", "wind": "지금 이 헤어에 설정된 바람입니다"}
+OFF_TEXT = "꺼 둔 움직임입니다. 되돌리면 다시 고개를 따라 출렁입니다"
 _text, _bool, _id = item_plan._text, item_plan._bool, item_plan._id
 
 
@@ -69,7 +70,8 @@ PLAN_SCHEMA = _schema()
 # ---------------------------------------------------------------- the plan of the settings there are (no AI)
 def plan_of_settings(settings, places):
     """The hair's settings as a plan (not cleaned): an item per part of `places` ({part: [element numbers]}, the parts
-    that bend) and move it does now, its one choice 「지금 그대로」 at its strength."""
+    that bend) and move it does now, its one choice 「지금 그대로」 at its strength. Every part's follow is there: one
+    turned off taken out (`removed`, 「되돌리기」 puts it back at normal), so it can be turned on again with no AI."""
     s = hair_motion.clean_settings(settings)
     items = []
     for part in hair_motion.PARTS:
@@ -77,6 +79,12 @@ def plan_of_settings(settings, places):
             continue
         for kind in KINDS:
             now = _now(s[part], kind)
+            if now is None and kind == "follow":
+                items.append({"id": f"{part}_{kind}", "title": title_of(part, kind),
+                              "summary": describe(part, kind, "normal"), "details": [], "part": part, "kind": kind,
+                              "source": {"kind": "", "text": OFF_TEXT}, "key": False, "removed": True,
+                              "options": [{"id": "normal", "label": STRENGTH_LABELS["normal"], "about": "", "on": True,
+                                           "strength": "normal"}]})
             if now is None:
                 continue
             items.append({"id": f"{part}_{kind}", "title": title_of(part, kind), "summary": describe(part, kind, now),
@@ -248,7 +256,7 @@ def build_messages(request, item, places, settings, picture, card=None, card_req
     numbers, the settings and the moves now, the plan the designer has open to refine (card) with the request it was
     asked with when that is not this one, the request."""
     now = [{"id": i["id"], "part": i["part"], "kind": i["kind"], "strength": i["options"][0]["strength"]}
-           for i in plan_of_settings(settings, places)["items"]]
+           for i in plan_of_settings(settings, places)["items"] if not i.get("removed")]
     text = [f"Hair: {item}.",
             "Its parts that bend (element numbers on the picture): " +
             ("; ".join(f"{p}: elements {places[p]}" for p in places) if places else "none"),
@@ -266,5 +274,7 @@ def build_messages(request, item, places, settings, picture, card=None, card_req
 
 
 def fake_plan(settings, places):
-    """The fake connection's answer: the settings there are as a plan (as the AI answers)."""
-    return {**plan_of_settings(settings, places), "read": "연결 방식 fake: 지금 설정을 연출안으로 옮김"}
+    """The fake connection's answer: the settings there are as a plan (as the AI answers: no move turned off)."""
+    plan = plan_of_settings(settings, places)
+    return {**plan, "items": [i for i in plan["items"] if not i.get("removed")],
+            "read": "연결 방식 fake: 지금 설정을 연출안으로 옮김"}

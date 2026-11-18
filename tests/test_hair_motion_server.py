@@ -149,3 +149,15 @@ def test_a_hair_save_is_seen_by_the_manifest_at_once(server, hairs, drafts):  # 
     info = server.post("/api/item-motion/item", {"item": "hair017"})
     server.post("/api/item-motion/save", {"item": "hair017", "plan": with_option(info["plan"], "back_follow", "strong")})
     assert server.get("/api/manifest")["hairSettings"]["hair017"]["back"]["follow"] == "strong"
+
+
+def test_a_part_turned_off_stays_on_the_card_to_turn_on_again(server, hairs, drafts):  # noqa: F811
+    info = server.post("/api/item-motion/item", {"item": "hair017"})
+    plan = copy.deepcopy(info["plan"])
+    next(i for i in plan["items"] if i["id"] == "front_follow")["removed"] = True
+    saved = server.post("/api/item-motion/save", {"item": "hair017", "plan": plan})
+    assert saved["settings"]["front"]["follow"] == "off"
+    front = next(i for i in saved["plan"]["items"] if i["id"] == "front_follow")
+    assert front["removed"] is True and front["base"] is False
+    again = server.post("/api/item-motion/item", {"item": "hair017"})
+    assert next(i for i in again["plan"]["items"] if i["id"] == "front_follow")["removed"] is True

@@ -76,6 +76,12 @@ def test_wrong_settings_are_named(catalog):
     assert len(errors) == 2 and any("top005" in e for e in errors) and any("hair017" in e for e in errors), errors
 
 
+def test_the_studio_hair_settings_have_no_errors(catalog):
+    """catalog/hair_motion.json as the studio keeps it: a value a hand mistyped would only make the hair move as by
+    default, unseen (settings_for)."""
+    assert hair_motion.errors(hair_motion.load(hair_motion.HAIR_MOTION), catalog) == []
+
+
 def test_the_fragment_tag_changes_with_the_settings_and_version(monkeypatch):
     a = hair_motion.fragment_tag(hair_motion.DEFAULT)
     assert a == hair_motion.fragment_tag({})  # (the defaults filled in)
@@ -182,3 +188,34 @@ def test_a_long_motion_is_followed_quickly(item_rigs):
     _, got = hair_motion.with_hair(rig, owned, long, hair_motion.DEFAULT)
     assert time.perf_counter() - started < 1.5
     assert "back_hair_tip" in got.bones
+
+
+def test_a_long_motion_bakes_quickly(item_rigs):
+    """An acted script runs thousands of frames and live_compose bakes the hair for it each time: bending it and
+    exporting its layers grows with the length, not its square (a hair track's value is found at once)."""
+    from catalog_rig import BAKE_STEP
+    from export_lottie import export_lottie
+    _, rig, canvas, owned = item_rigs("hair", "hair017")
+    n = 2820
+    long = Motion("long", 30, n, bones={
+        "head": BoneMotion(rotate=Track.sampled(lambda f: 5 * math.sin(f / 9), n, 2)),
+        "root": BoneMotion(translate=Track.sampled(lambda f: [0, 3 * math.sin(f / 13)], n, 2))})
+    started = time.perf_counter()
+    got_rig, got = hair_motion.with_hair(rig, owned, long, hair_motion.DEFAULT)
+    export_lottie(got_rig, got, canvas, BAKE_STEP, only=set(owned))
+    assert time.perf_counter() - started < 1.5  # (2.2 s when each frame looked its keys up from the first)
+    tip = got.bones["back_hair_tip"].translate
+    assert np.allclose(tip.value(7.5), (np.asarray(tip.value(7)) + np.asarray(tip.value(8))) / 2)
+
+
+def test_a_long_motion_has_one_gust_at_its_start(item_rigs):
+    """The gust is a move done once (the accessory guide: once a motion, within a few seconds): in a motion longer
+    than WIND_MOST frames it blows over the first WIND_MOST, as in a motion that long, and the rest is still."""
+    _, rig, _, owned = item_rigs("hair", "hair017")
+    wind = {"front": {"follow": "off"}, "back": {"follow": "off", "wind": "normal"}}
+    most = hair_motion.WIND_MOST
+    long = tip_lag(rig, owned, Motion("long", 30, 2820), wind)
+    short = tip_lag(rig, owned, Motion("short", 30, most), wind)
+    assert np.allclose(long[:most + 1], short)
+    assert np.abs(long[most:]).max() == 0
+    assert long[most // 2, 0] > 0

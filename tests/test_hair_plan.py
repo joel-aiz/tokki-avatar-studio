@@ -123,3 +123,18 @@ def test_the_fake_answer_is_the_settings():
     assert fake["read"].startswith("연결 방식 fake")
     plan, _ = hair_plan.clean_plan(copy.deepcopy(fake), PLACES, settings)
     assert hair_plan.settings_of_plan(plan, PLACES) == hair_motion.clean_settings(settings)
+
+
+def test_a_part_whose_follow_is_off_keeps_its_item_to_turn_it_on_again():
+    """Every part that bends has its follow item on the card (spec 6.2): one turned off comes taken out (✕), and
+    put back (되돌리기) it follows again."""
+    off = {"front": {"follow": "off"}}
+    plan, _ = cleaned(off)
+    front = next(i for i in plan["items"] if i["id"] == "front_follow")
+    assert front["removed"] is True and front["base"] is False and front["source"]["kind"] == ""
+    assert hair_plan.settings_of_plan(plan, PLACES)["front"]["follow"] == "off"
+    front["removed"] = False
+    assert hair_plan.settings_of_plan(plan, PLACES)["front"]["follow"] == "normal"
+    _, content = hair_plan.build_messages("x", "hair017", PLACES, off, b"PNG")
+    assert '"front_follow"' not in content[-1]["text"]  # (its moves now: not one turned off)
+    assert all(i["part"] != "front" or i["kind"] != "follow" for i in hair_plan.fake_plan(off, PLACES)["items"])

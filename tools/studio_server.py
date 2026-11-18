@@ -2833,7 +2833,8 @@ def hair_settings_of_body(catalog, item, body, saving=False):
         if stop:
             raise ValueError(stop)
         settings = hair_plan.settings_of_plan(plan, places)
-        kept = [i for i in plan["items"] if not i["removed"]]
+        # (what was taken out goes, but a follow turned off: it stays on the card, taken out, to turn on again)
+        kept = [i for i in plan["items"] if not i["removed"] or i["kind"] == "follow"]
         as_saved, _ = hair_plan.clean_plan({**plan, "items": kept}, places, settings)
         return settings, fixes, as_saved
     return hair_motion.clean_settings(body.get("settings")), [], None
