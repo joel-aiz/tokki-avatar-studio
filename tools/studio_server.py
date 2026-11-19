@@ -8,6 +8,25 @@ The viewer's 모션 tab needs it: a page opened from file:// can neither run
 the rigging pipeline nor load the rigged fragments. Listens on 127.0.0.1 only.
 
 API (JSON)
+  GET  /api/catalogs          {"current": the version in use or null, "versions": [meta.json + "name", ...] newest
+                              first} (pipeline/catalog_store.py: catalogs/<name>/, one folder a loaded catalog)
+  POST /api/catalogs/load     {"master": a master catalog json (an object with version, slots and tabs, up to 10 MB)}
+                              -> {"same": name} when that very master is loaded already, else checked (400 in Korean:
+                              catalog_store.check_master) and {"job": id} (202): a job (action "catalog", the general
+                              queue; the master never in the job) downloading it into a version folder of its own,
+                              its "result" {"name"}; a load that fails leaves nothing in the list. Loading does not
+                              switch. 409 while a load is going
+  POST /api/catalogs/switch   {"name"} -> {"restarting": true}: catalogs/current written, the answer sent and the server
+                              run again (every module reads the catalog's paths as it is imported); 409 "작업이 끝나면
+                              바꿀 수 있습니다" while a job is queued or running (either queue), 400 for a name not in
+                              the list
+  POST /api/catalogs/delete   {"name"} -> {"versions"}: that version's folder removed with its settings and work; 409 as
+                              the switch, 400 for a name not in the list or the version in use
+                              (the three POSTs as 모션 만들기's: JSON only, from this server's page only)
+  With no catalog loaded an API that needs one answers 409 {"error": "카탈로그를 먼저 불러오세요", "noCatalog": true},
+  /viewer-data.js a stub with no catalog in it (the page shows its load screen) and /assets/... 404. As it starts the
+  server clears a load cut off (catalogs/.incoming-*) and moves this Mac's work of before versions into catalogs/0.52.5/
+  once (catalog_store.migrate_legacy), then runs itself again.
   GET  /api/manifest          the rigged store (format 4): motions (hash, face span), items
                               (+ "ready": the motions each item has up to date) (+ "motionsNow")
   POST /api/jobs              {"selection": {...}} or {"items": [["slot","item"], ...]},
@@ -932,8 +951,91 @@ MOTION_POSTS = ("/api/motion-ai/settings", "/api/motion-create", "/api/motion-cr
                 "/api/motion-plan", "/api/motion-create/revert", "/api/motion-create/face",
                 "/api/motion-create/import", "/api/motion-create/base-marks", "/api/motion-create/export-gif",
                 "/api/item-motion/item", "/api/item-motion/preview", "/api/item-motion/save", "/api/item-motion/plan",
-                "/api/export/reveal")
+                "/api/export/reveal", "/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
 CREATE_ACTIONS = ("create", "plan", "itemplan")  # the jobs that ask the AI: a queue of their own, one at a time
+CATALOG_POSTS = ("/api/catalogs/load", "/api/catalogs/switch", "/api/catalogs/delete")
+
+
+# ---------------------------------------------------------------- catalogs: the versions loaded, one in use
+# (pipeline/catalog_store.py). A master catalog is loaded by a job (action "catalog", the general queue: its master
+# through create_inputs, never in the job); a switch writes CATALOGS/current and runs the server again (restart:
+# every module reads its catalog's paths as it is imported); a version not in use can be deleted. Switching and
+# deleting wait for the jobs going (a job runs on the version in use, and a restart would cut it).
+CATALOG_BODY_MAX = catalog_store.MAX_MASTER_BYTES + 1000  # a master catalog json and its {"master": ...}
+RESTART_DELAY = 0.3  # s: the switch's answer sent before the server stops
+catalog_lock = threading.Lock()  # a load asked for: checked against the one going and queued as one step
+NO_VIEWER_DATA = b"window.AVATAR_CATALOG = null; window.AVATAR_FILES = {}; window.AVATAR_THUMBS = {};\n"
+JOBS_GOING = "작업이 끝나면 바꿀 수 있습니다"
+
+
+def restart(server=None):
+    """Run this server again as it was started (the same python, the same arguments), so every module reads the
+    catalog in use anew. With the server running: from a thread, after RESTART_DELAY (the answer that asked for it is
+    sent), the server stopped and its port let go first; before there is one (main), at once."""
+    def again():
+        if server is not None:
+            time.sleep(RESTART_DELAY)
+            server.shutdown()
+            server.server_close()
+        print("Avatar Studio: 다시 시작합니다", flush=True)
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+    if server is None:
+        return again()
+    threading.Thread(target=again).start()  # (not a daemon: the process waits for it as serve_forever returns)
+
+
+def jobs_going():
+    """A job queued or running in either queue (the general one or the make's), or None."""
+    with lock:
+        return next((j for j in jobs.values() if j["state"] in ("queued", "running")), None)
+
+
+def catalog_name(body):
+    """The version a switch or a delete names: one in the list (catalog_store.check_version); ValueError otherwise."""
+    if not isinstance(body, dict) or not isinstance(body.get("name"), str):
+        raise ValueError("name: 불러온 카탈로그의 이름(글)이어야 합니다")
+    catalog_store.check_version(body["name"])
+    return body["name"]
+
+
+def catalogs_info():
+    """GET /api/catalogs: the version in use (None: none) and the ones loaded, newest first."""
+    return {"current": catalog_store.active_name(), "versions": catalog_store.versions()}
+
+
+def load_catalog(body):
+    """POST /api/catalogs/load {"master"} -> ({"same": name}, 200) when that master is loaded already; else checked
+    (catalog_store.check_master: ValueError, Korean) and a job queued -> ({"job": id}, 202). 409 while a load is going
+    (a second would make the same version again)."""
+    if not isinstance(body, dict) or "master" not in body:
+        raise ValueError('내용은 {"master": 카탈로그 json}이어야 합니다')
+    master = body["master"]
+    if isinstance(master, dict):
+        same = catalog_store.find_same(master)
+        if same:
+            return {"same": same}, HTTPStatus.OK
+    catalog_store.check_master(master)
+    with catalog_lock:  # (the check and the queuing as one: two at once never both go)
+        with lock:
+            going = any(j["action"] == "catalog" and j["state"] in ("queued", "running") for j in jobs.values())
+        if going:
+            return {"error": "이미 카탈로그를 불러오고 있습니다. 끝난 뒤에 다시 해 주세요."}, HTTPStatus.CONFLICT
+        job = new_job([], None, False, f"카탈로그 불러오기: {master['version']}", "catalog", inputs={"master": master})
+    return {"job": job["id"]}, HTTPStatus.ACCEPTED
+
+
+def run_catalog(job, progress):
+    """A load job: the master loaded into a version folder of its own (catalog_store.load_master: nothing is left in
+    the list when it fails) -> {"name"}. It is not switched to."""
+    inputs = create_inputs.pop(job["id"], None)
+    if inputs is None:
+        raise JobFailed("불러올 카탈로그를 찾지 못했습니다. 다시 불러와 주세요")
+    try:
+        name = catalog_store.load_master(inputs["master"],
+                                         lambda done, total: progress(done, total, f"에셋 {done}/{total}"))
+    except Exception as e:  # noqa: BLE001 - a master the bundler cannot read fails in its own words: said in Korean
+        raise JobFailed(f"카탈로그를 불러오지 못했습니다: {e}") from None
+    return {"name": name}
 
 
 class JobFailed(Exception):
@@ -3347,7 +3449,7 @@ def worker(source=None):
             continue
         job.update(state="running", started=time.time(), message="시작")
         action = {"delete": "삭제", "create": "모션 만들기", "plan": "모션 연출안",
-                  "itemplan": "아이템 연출안"}.get(job["action"], "생성")
+                  "itemplan": "아이템 연출안", "catalog": "카탈로그 불러오기"}.get(job["action"], "생성")
         print(f"[job {job_id}] {action} 시작: {job['label']} ({len(job['items'])}개 아이템)", flush=True)
 
         def progress(done, total, message):
@@ -3370,6 +3472,12 @@ def worker(source=None):
                 job["result"] = run_plan(job, progress)
                 job.update(state="done", finished=time.time(), message="연출안 완료")
                 print(f"[job {job_id}] 모션 연출안 완료 ({time.time() - job['started']:.1f}s)", flush=True)
+                continue
+            if job["action"] == "catalog":
+                job["result"] = run_catalog(job, progress)
+                job.update(state="done", finished=time.time(), message="카탈로그 불러오기 완료")
+                print(f"[job {job_id}] 카탈로그 불러오기 완료: {job['result']['name']} "
+                      f"({time.time() - job['started']:.1f}s)", flush=True)
                 continue
             if job["action"] == "checkall":
                 job["result"] = run_check_all(job, progress)
@@ -3676,10 +3784,13 @@ class Handler(SimpleHTTPRequestHandler):
             return found
         if clean.startswith("/rigged/"):
             return served_inside(catalog_rig.RIGGED, clean[len("/rigged/"):])
-        # the catalog's data and pictures come from the version in use (catalog_store), the page beside them from catalog/
-        if clean == "/viewer-data.js":
-            return str(catalog_store.viewer_data())
-        if clean.startswith("/assets/"):
+        # the catalog's data and pictures come from the version in use (catalog_store), the page beside them from
+        # catalog/; with none, not found (get answers /viewer-data.js with NO_VIEWER_DATA first)
+        if clean == "/viewer-data.js" or clean.startswith("/assets/"):
+            if catalog_store.active() is None:
+                return str(CATALOG_DIR / "__invalid__")
+            if clean == "/viewer-data.js":
+                return str(catalog_store.viewer_data())
             return served_inside(catalog_store.assets(), clean[len("/assets/"):])
         return super().translate_path(path)
 
@@ -3704,6 +3815,13 @@ class Handler(SimpleHTTPRequestHandler):
         with stage("send"):
             self.wfile.write(body)
 
+    def send_refusal(self, error):
+        """A request refused for the reason a check raised (ValueError, Korean): 400, or 409 with "noCatalog" when it
+        needs the catalog and none is loaded (catalog_store.NoCatalog: the page shows its load screen)."""
+        if isinstance(error, catalog_store.NoCatalog):
+            return self.send_json({"error": str(error), "noCatalog": True}, HTTPStatus.CONFLICT)
+        return self.send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+
     def timed(self, serve):
         """An API request answered, and how long it took with its steps (timing). Not a job's progress asked over and
         over, nor the page's own reports."""
@@ -3713,6 +3831,8 @@ class Handler(SimpleHTTPRequestHandler):
         _stages.steps, self._sent, started = {}, 0, time.time()
         try:
             return serve()
+        except catalog_store.NoCatalog as e:  # (an API that needs the catalog, asked with none loaded)
+            return self.send_refusal(e)
         finally:
             steps, _stages.steps = _stages.steps, None
             timing(f"{self.command} {path}", (time.time() - started) * 1000, kb=self._sent // 1024, **steps)
@@ -3741,7 +3861,16 @@ class Handler(SimpleHTTPRequestHandler):
 
     def get(self):
         path = self.path.split("?", 1)[0]
+        if path == "/viewer-data.js" and catalog_store.active() is None:  # (no catalog: the page shows its load screen)
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(NO_VIEWER_DATA)))
+            self.end_headers()  # (no-store: a .js)
+            return self.wfile.write(NO_VIEWER_DATA)
+        if path == "/api/catalogs":
+            return self.send_json(catalogs_info())
         if path == "/api/manifest":
+            catalog_store.require()  # (none: 409, before the store's subprocess fails on it)
             manifest = catalog_rig.load_manifest()
             manifest.update(get_store_info())  # the motions as they are now (a fresh subprocess):
             for key, entry in manifest["items"].items():  # stale fragments show, even after edits
@@ -3838,8 +3967,8 @@ class Handler(SimpleHTTPRequestHandler):
     def motion_post(self):
         """POST of 모션 만들기: /api/motion-ai/settings, /api/motion-create and /api/motion-plan (jobs),
         /api/motion-create/preview, /api/motion-create/revert, /api/motion-create/face, /api/motion-create/import,
-        /api/motion-create/export-gif, /api/user-motions, /api/export/reveal. They spend
-        the team's key, delete a
+        /api/motion-create/export-gif, /api/user-motions, /api/export/reveal, /api/catalogs/* (catalog_post). They
+        spend the team's key, delete a
         designer's motion, write .env.local and open the Finder, so a page of another site open in the browser must not reach them: 403
         for an Origin not this server's own (foreign_origin) and 415 for a body that is not said to be JSON (a
         cross-site POST of JSON needs a preflight, which this server never answers; a text/plain one needs none). 400
@@ -3855,12 +3984,17 @@ class Handler(SimpleHTTPRequestHandler):
         limit = {"/api/motion-create": CREATE_BODY_MAX, "/api/motion-plan": CREATE_BODY_MAX,
                  "/api/motion-create/import": CREATE_BODY_MAX,   # (a Lottie is often over 1 MB)
                  "/api/motion-create/export-gif": MAX_EXPORT,    # (the Lottie the Lottie export takes)
-                 "/api/user-motions": USER_MOTION_BODY_MAX}.get(self.path, MAX_BODY)
+                 "/api/user-motions": USER_MOTION_BODY_MAX,
+                 "/api/catalogs/load": CATALOG_BODY_MAX}.get(self.path, MAX_BODY)  # (a master catalog: 10 MB)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > limit:
-            return self.send_json({"error": f"내용이 없거나 너무 큽니다 (최대 {limit >> 20} MB)"}, HTTPStatus.BAD_REQUEST)
+            most = (f"{catalog_store.MAX_MASTER_BYTES // 1_000_000} MB" if self.path == "/api/catalogs/load"
+                    else f"{limit >> 20} MB")
+            return self.send_json({"error": f"내용이 없거나 너무 큽니다 (최대 {most})"}, HTTPStatus.BAD_REQUEST)
         try:
             body = json.loads(self.rfile.read(length))
+            if self.path in CATALOG_POSTS:
+                return self.catalog_post(body)
             if self.path in ("/api/motion-create", "/api/motion-plan", "/api/item-motion/plan"):
                 with create_lock:  # (the check and the queuing as one: two at once never both go)
                     going = create_going()
@@ -3890,16 +4024,35 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/item-motion/item": item_motion_info, "/api/item-motion/preview": item_motion_preview,
                        "/api/item-motion/save": item_motion_save}[self.path]
                 return self.send_json(act(body))
-        except ValueError as e:  # (json.JSONDecodeError is one)
-            return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+        except ValueError as e:  # (json.JSONDecodeError is one; NoCatalog too: 409)
+            return self.send_refusal(e)
         except Exception as e:  # noqa: BLE001 - the studio shows it
             traceback.print_exc()
             return self.send_json({"error": f"{type(e).__name__}: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
         try:
             return self.send_json(create_preview(motion, selection))
+        except catalog_store.NoCatalog as e:
+            return self.send_refusal(e)
         except Exception as e:  # noqa: BLE001 - not the request's fault: shown, and its traceback printed
             traceback.print_exc()
             return self.send_json({"error": f"{type(e).__name__}: {e}"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def catalog_post(self, body):
+        """POST /api/catalogs/load, /switch, /delete (through motion_post: this server's page only, JSON only). A switch
+        or a delete waits for the jobs going (409); a name not in the list is a 400; a switch writes current, answers
+        and runs the server again (restart)."""
+        if self.path == "/api/catalogs/load":
+            answer, status = load_catalog(body)
+            return self.send_json(answer, status)
+        if jobs_going():
+            return self.send_json({"error": JOBS_GOING}, HTTPStatus.CONFLICT)
+        name = catalog_name(body)
+        if self.path == "/api/catalogs/delete":
+            catalog_store.delete_version(name)
+            return self.send_json({"versions": catalog_store.versions()})
+        catalog_store.set_current(name)
+        self.send_json({"restarting": True})
+        restart(self.server)
 
     def post(self):
         if self.path == "/api/timing":
@@ -3913,7 +4066,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 return self.send_json(export_lottie(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:
-                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+                return self.send_refusal(e)
         if self.path not in ("/api/jobs", "/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare",
                              "/api/checks", "/api/check-runs", "/api/rig", "/api/rig/package",
                              "/api/lab/joints/package", "/api/engine-package"):
@@ -3928,7 +4081,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if not isinstance(groups, list) or not groups or not all(g in check_all.GROUPS for g in groups):
                     raise ValueError(f"groups: some of {', '.join(check_all.GROUPS)}")
             except (ValueError, TypeError, AttributeError) as e:
-                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+                return self.send_refusal(e)
             quick = bool(body.get("quick"))
             label = ("빠른 " if quick else "") + "전체 점검: " + ", ".join(check_all.GROUPS[g] for g in groups)
             job = new_job([], None, False, label, "checkall", {"groups": groups, "quick": quick})
@@ -3937,7 +4090,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 request, label = clean_package(json.loads(self.rfile.read(length)))
             except (ValueError, TypeError) as e:
-                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+                return self.send_refusal(e)
             with lock:  # (one at a time: a second would build over the first's folders)
                 going = next((j for j in jobs.values() if j["action"] == "package" and j["state"] in ("queued", "running")), None)
             job = going or new_job([], None, False, label, "package", request)
@@ -3946,7 +4099,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 check, label = clean_check(json.loads(self.rfile.read(length)))
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
-                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+                return self.send_refusal(e)
             return self.send_json(summary(new_job([], None, False, label, "check", check)), HTTPStatus.ACCEPTED)
         if self.path in ("/api/acting", "/api/acting/write", "/api/chat", "/api/chat/prepare", "/api/rig",
                          "/api/rig/package", "/api/lab/joints/package"):
@@ -3957,7 +4110,7 @@ class Handler(SimpleHTTPRequestHandler):
                        "/api/rig/package": rig_package, "/api/lab/joints/package": lab_joint_package}[self.path]
                 return self.send_json(act(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:  # json.JSONDecodeError is a ValueError
-                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+                return self.send_refusal(e)
             except dialogue_writer.WriterUnavailable as e:
                 return self.send_json({"error": str(e)}, HTTPStatus.SERVICE_UNAVAILABLE)
             except Exception as e:  # noqa: BLE001 - the studio shows it
@@ -3967,7 +4120,7 @@ class Handler(SimpleHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             items, motions = validate(body)
         except (ValueError, TypeError, json.JSONDecodeError) as e:
-            return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            return self.send_refusal(e)
         action = body.get("action", "generate")
         if action not in ("generate", "delete"):
             return self.send_json({"error": 'action must be "generate" or "delete"'}, HTTPStatus.BAD_REQUEST)
@@ -3985,14 +4138,14 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ValueError("body required")
                 return self.send_json(set_ignored(json.loads(self.rfile.read(length))))
             except (ValueError, TypeError) as e:
-                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+                return self.send_refusal(e)
         if path.startswith("/api/check-runs/") and path.endswith("/keep"):
             length = int(self.headers.get("Content-Length") or 0)
             try:
                 body = json.loads(self.rfile.read(length)) if 0 < length <= MAX_BODY else {}
                 return self.send_json(keep_run(unquote(path.split("/")[-2]), body))
             except (ValueError, TypeError) as e:
-                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+                return self.send_refusal(e)
         if not path.startswith(("/api/sets/", "/api/motion-types/")):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         length = int(self.headers.get("Content-Length") or 0)
@@ -4008,7 +4161,7 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             return self.send_json(save_set(unquote(path[len("/api/sets/"):]), body))
         except ValueError as e:
-            return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            return self.send_refusal(e)
 
     def do_DELETE(self):
         path = self.path.split("?", 1)[0]
@@ -4018,13 +4171,13 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 return self.send_json(keep_run(unquote(path.split("/")[-2]), None, keep=False))
             except ValueError as e:
-                return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+                return self.send_refusal(e)
         if not path.startswith("/api/sets/"):
             return self.send_json({"error": "unknown endpoint"}, HTTPStatus.NOT_FOUND)
         try:
             return self.send_json({"deleted": delete_set(unquote(path[len("/api/sets/"):]))})
         except ValueError as e:
-            return self.send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            return self.send_refusal(e)
 
 
 def validate(body):
@@ -4109,6 +4262,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=8765)
     args = ap.parse_args()
+    catalog_store.clear_incoming()  # (what a load cut off by a stop left)
+    moved = catalog_store.migrate_legacy()  # (this Mac's work of before versions, once)
+    if moved:
+        print(f"카탈로그 {moved}와 그 작업(rigged, 점검 기록)을 {catalog_store.catalogs_dir() / moved}로 옮겼습니다",
+              flush=True)
+        return restart()  # (every module read its paths as it was imported: run again to read the new folder's)
     server = bind(args.port)
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=create_worker, daemon=True).start()

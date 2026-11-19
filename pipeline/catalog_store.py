@@ -14,6 +14,9 @@ A master catalog (tokki's json) is loaded into a folder of its own: made aside i
 rename when it is whole, removed when anything fails, so a version in the list is always a complete one. Loading never
 changes the version in use (CATALOGS/current): switching is a separate step.
 
+A Mac that worked before versions (catalog/rigged, build/check_runs ...) has its work moved once into CATALOGS/0.52.5/,
+made of the tests' copy of that catalog (migrate_legacy, run by the studio as it starts).
+
 usage: python pipeline/catalog_store.py load <master.json> [--use] | list | use <name>
 """
 import argparse
@@ -33,6 +36,8 @@ if str(ROOT / "tools") not in sys.path:
 import fetch_catalog  # noqa: E402  standard library only: the download and its rules, shared with the script
 
 SEED = ROOT / "catalog"  # what git keeps: the settings a version folder starts from, the viewer's scripts
+FIXTURE = ROOT / "tests" / "fixtures" / "catalog"  # the catalog 0.52.5 (the tests'): the version of the work of before
+LEGACY_VERSION = "0.52.5"  # (migrate_legacy)
 SETTINGS = ("accessory_parts.json", "hair_motion.json")  # what a version folder keeps of the designers' settings
 WORK = ("rigged", "check_runs", "check_cache", "check_kept", "check_store")  # what a version folder keeps of the work
 NAME_LENGTH = 32
@@ -197,6 +202,50 @@ def clear_incoming():
     return len(left)
 
 
+def _items_of(slots):
+    return sum(len(slot["items"]) for slot in slots.values()
+               if isinstance(slot, dict) and isinstance(slot.get("items"), list))
+
+
+def migrate_legacy():
+    """Once, on a Mac that worked before versions: with no AVATAR_CATALOG_DIR, no version loaded and a
+    ROOT/catalog/rigged, the catalog of that work (FIXTURE, 0.52.5) is copied into CATALOGS/0.52.5/ with a meta.json and SEED's settings, the
+    work moved into it (catalog/rigged, build/check_runs, build/check_cache, build/check_store, check_kept: the ones
+    there) and it is made the version in use. -> its name, or None when there was nothing to move.
+    The modules read their paths as they are imported: a process that moved must run itself again."""
+    rigged = ROOT / "catalog" / "rigged"
+    if os.environ.get("AVATAR_CATALOG_DIR") or versions() or not rigged.is_dir():
+        return None
+    catalogs = catalogs_dir()
+    catalogs.mkdir(parents=True, exist_ok=True)
+    name = LEGACY_VERSION
+    incoming = catalogs / f".incoming-{uuid.uuid4().hex}"
+    try:  # (the catalog made aside as a load is; the work is moved only into the folder once it is in the list)
+        shutil.copytree(FIXTURE, incoming)
+        for setting in SETTINGS:
+            source = SEED / setting
+            if source.is_file():
+                shutil.copyfile(source, incoming / setting)
+            else:
+                (incoming / setting).write_text("{}", encoding="utf-8")
+        catalog = json.loads((incoming / "catalog.json").read_text(encoding="utf-8"))
+        slots = catalog.get("slots") if isinstance(catalog.get("slots"), dict) else {}
+        meta = {"version": name, "name": name, "loadedAt": time.time(), "sourceSha": source_sha(catalog), "from": None,
+                "items": _items_of(slots), "slots": len(slots)}
+        (incoming / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.rename(incoming, catalogs / name)
+    except BaseException:
+        shutil.rmtree(incoming, ignore_errors=True)
+        raise
+    for work, old in (("rigged", rigged), ("check_runs", ROOT / "build" / "check_runs"),
+                      ("check_cache", ROOT / "build" / "check_cache"), ("check_store", ROOT / "build" / "check_store"),
+                      ("check_kept", ROOT / "check_kept")):
+        if old.exists():
+            shutil.move(str(old), str(catalogs / name / work))
+    set_current(name)
+    return name
+
+
 def _strings(node):
     if isinstance(node, dict):
         for value in node.values():
@@ -285,8 +334,7 @@ def load_master(master, progress=None, fetch_fn=None):
         meta = {
             "version": master["version"], "name": name, "loadedAt": time.time(), "sourceSha": source_sha(master),
             "from": in_use.name if in_use is not None and is_version(in_use) else None,
-            "items": sum(len(slot["items"]) for slot in master["slots"].values()
-                         if isinstance(slot, dict) and isinstance(slot.get("items"), list)),
+            "items": _items_of(master["slots"]),
             "slots": len(master["slots"]),
         }
         (incoming / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
